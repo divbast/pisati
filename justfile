@@ -82,7 +82,7 @@ acceptance:
 # no separate format gate.
 
 # Every Go gate but the tests: nothing to change, and nothing reported
-go-gates: _goleak-in-step _one-suppression
+go-gates: _modules-in-step _one-suppression
     go build ./...
     go fix -diff -testingcontext=false ./...
     go mod tidy -diff
@@ -96,18 +96,25 @@ go-gates: _goleak-in-step _one-suppression
     go -C test/acceptance mod verify
     cd test/acceptance && golangci-lint run ./...
 
-# Renovate never reads test/acceptance, so a goleak bump it makes moves
-# the root module's alone, and the two would drift apart unseen.
+# Renovate never reads test/acceptance, so a bump it makes of a module
+# both modules require moves the root module's alone, and the two would
+# drift apart unseen: goleak, which both test with, and go-sqlite3, the
+# SQLite driver Pisati keeps its database with and the acceptance suite
+# reads copies of that database with. Each that differs is named.
 
-# Fail unless both modules require the same goleak
+# Fail unless both modules require the same goleak and go-sqlite3
 [script("mise", "exec", "--", "bash", "-euo", "pipefail")]
-_goleak-in-step:
-    root=$(go list -m -f '{{{{.Version}}' go.uber.org/goleak)
-    acceptance=$(go -C test/acceptance list -m -f '{{{{.Version}}' go.uber.org/goleak)
-    if [[ "${root}" != "${acceptance}" ]]; then
-        echo "goleak: the root module requires go.uber.org/goleak ${root} and test/acceptance ${acceptance}; to match them: go -C test/acceptance get go.uber.org/goleak@${root} && go -C test/acceptance mod tidy" >&2
-        exit 1
-    fi
+_modules-in-step:
+    status=0
+    for module in go.uber.org/goleak github.com/ncruces/go-sqlite3; do
+        root=$(go list -m -f '{{{{.Version}}' "${module}")
+        acceptance=$(go -C test/acceptance list -m -f '{{{{.Version}}' "${module}")
+        if [[ "${root}" != "${acceptance}" ]]; then
+            echo "${module##*/}: the root module requires ${module} ${root} and test/acceptance ${acceptance}; to match them: go -C test/acceptance get ${module}@${root} && go -C test/acceptance mod tidy" >&2
+            status=1
+        fi
+    done
+    exit "${status}"
 
 # //nolint is the one way to suppress a finding, and nolintlint holds it to
 # a named linter and a reason. This refuses, in any tracked file, every
