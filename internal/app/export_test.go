@@ -48,7 +48,7 @@ func (a *Accounts) CreateThen(ctx context.Context, by Actor, n NewAccount, then 
 	var made account.Account
 	err := a.store.InTx(ctx, func(q *storedb.Queries) error {
 		var err error
-		if made, err = a.create(ctx, q, by, n); err != nil {
+		if made, err = a.create(ctx, a.log.in(q), by, n); err != nil {
 			return err
 		}
 		return then(q)

@@ -36,9 +36,14 @@ var (
 	// ErrOwnerDisabled is the site's owner asked to be turned off: the
 	// operator moves ownership to another account first.
 	ErrOwnerDisabled = errors.New("the site's owner cannot be turned off: ownership moves to another account first")
-	// ErrAwaitingApproval is a pending account asked to be turned on: an
-	// application is approved, not turned on.
+	// ErrAwaitingApproval is a pending account asked to be turned off or
+	// on: an application is approved or declined, never turned off and on,
+	// which would make the account active without its approval.
 	ErrAwaitingApproval = errors.New("the account is waiting for its application to be approved")
+	// ErrNotEnrolled is an account asked to own the site before it has set
+	// up how it signs in: the site would have an owner no one can sign in
+	// as, and the sweep of accounts never set up would take it.
+	ErrNotEnrolled = errors.New("the account has not set up how it signs in")
 )
 
 // Origin is how an account was made: by the operator, with the CLI; as
@@ -164,7 +169,7 @@ func (a *Accounts) Create(ctx context.Context, by Actor, n NewAccount) (account.
 	var made account.Account
 	err := a.store.InTx(ctx, func(q *storedb.Queries) error {
 		var err error
-		made, err = a.create(ctx, q, by, n)
+		made, err = a.create(ctx, a.log.in(q), by, n)
 		return err
 	})
 	if err != nil {
@@ -173,18 +178,20 @@ func (a *Accounts) Create(ctx context.Context, by Actor, n NewAccount) (account.
 	return made, nil
 }
 
-// create makes the account n describes, by, inside the transaction q
-// runs in, so that a caller makes it together with what goes with it,
-// and records account-created in its security log. The account has a new
+// create makes the account n describes, by, inside the transaction tx is
+// the security log of, so that a caller makes it together with what goes
+// with it, and records account-created in its security log through tx, as
+// every event of the transaction is. The account has a new
 // public ID and WebAuthn user handle, no sign-in method, and has not set
 // up how it signs in. A username that an account has, or that a deleted
 // account's tombstone keeps, is an *Invalid{FieldUsername, Taken}; an
 // owner while there is one, a *Conflict. An n with a field missing, or
 // made by an actor its origin does not have, is a bug, and an error.
-func (a *Accounts) create(ctx context.Context, q *storedb.Queries, by Actor, n NewAccount) (account.Account, error) {
+func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount) (account.Account, error) {
 	if err := n.check(by); err != nil {
 		return account.Account{}, err
 	}
+	q := tx.q
 	unavailable, err := q.UsernameUnavailable(ctx, n.Username.String())
 	if err != nil {
 		return account.Account{}, fmt.Errorf("whether the username is taken cannot be read from the database: %w", err)
@@ -233,7 +240,7 @@ func (a *Accounts) create(ctx context.Context, q *storedb.Queries, by Actor, n N
 		return account.Account{}, fmt.Errorf("the new account cannot be saved in the database: %w", err)
 	}
 	user := auth.UserID(row)
-	if err := a.log.in(q).record(ctx, user, Event{At: now, Kind: EventAccountCreated, Actor: by}); err != nil {
+	if err := tx.record(ctx, user, Event{At: now, Kind: EventAccountCreated, Actor: by}); err != nil {
 		return account.Account{}, err
 	}
 	return account.Account{
@@ -312,24 +319,36 @@ func (a *Accounts) Get(ctx context.Context, id auth.UserID) (account.Account, bo
 	return acct, err == nil, err
 }
 
-// List returns every account, in the order of their usernames.
-func (a *Accounts) List(ctx context.Context) ([]account.Account, error) {
+// List calls each with every account, in the order of their usernames,
+// as it reads them: it reads rowBatch accounts at a time, so it holds no
+// more than that many however many there are. It stops at the first
+// error each returns, and returns it. Accounts made or renamed while it
+// reads may or may not be among those it gives, as each batch is a read
+// of its own.
+func (a *Accounts) List(ctx context.Context, each func(account.Account) error) error {
 	if err := a.made(); err != nil {
-		return nil, err
+		return err
 	}
-	rows, err := a.store.Queries().ListAccounts(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("the accounts cannot be read from the database: %w", err)
-	}
-	accounts := make([]account.Account, 0, len(rows))
-	for _, r := range rows {
-		acct, err := accountOf(r)
+	after := ""
+	for {
+		rows, err := a.store.Queries().ListAccounts(ctx, storedb.ListAccountsParams{After: after, Batch: rowBatch})
 		if err != nil {
-			return nil, err
+			return fmt.Errorf("the accounts cannot be read from the database: %w", err)
 		}
-		accounts = append(accounts, acct)
+		for _, r := range rows {
+			acct, err := accountOf(r)
+			if err != nil {
+				return err
+			}
+			if err := each(acct); err != nil {
+				return err
+			}
+			after = r.Username
+		}
+		if len(rows) < rowBatch {
+			return nil
+		}
 	}
-	return accounts, nil
 }
 
 // accountOf returns the Account a row of the account queries holds, its
@@ -443,14 +462,20 @@ func setState(ctx context.Context, q *storedb.Queries, id auth.UserID, st accoun
 // forgotten (its device cookies' rows deleted), all in one transaction
 // that records disabled. An account turned off already changes nothing,
 // and records nothing. The site's owner is a *Conflict wrapping
-// ErrOwnerDisabled, and no account u a *NotFound.
+// ErrOwnerDisabled; a pending account, whose application is approved or
+// declined instead, a *Conflict wrapping ErrAwaitingApproval; and no
+// account u a *NotFound.
 func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) error {
 	return a.change(ctx, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
 		if acct.Role == account.RoleOwner {
 			return fmt.Errorf("%w: %w", &Conflict{}, ErrOwnerDisabled)
 		}
-		if acct.State == account.StateDisabled {
+		switch acct.State {
+		case account.StateDisabled:
 			return nil
+		case account.StatePending:
+			return fmt.Errorf("%w: %w", &Conflict{}, ErrAwaitingApproval)
+		case account.StateActive:
 		}
 		if err := setState(ctx, q, acct.ID, account.StateDisabled); err != nil {
 			return err
@@ -487,26 +512,47 @@ func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) err
 // TransferOwner makes the account to the site's owner, by, in one
 // transaction: the owner there is, if any, becomes an admin first, as the
 // site has one owner at most, and records gave-ownership; then to becomes
-// the owner, and records became-owner. The owner itself changes nothing,
-// and records nothing. An account that is not active is a *Conflict
-// wrapping account.ErrNotActive, and no account to a *NotFound.
-func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Username) error {
-	return a.change(ctx, to, func(q *storedb.Queries, log *logTx, acct account.Account) error {
+// the owner, and records became-owner. It returns the username of the
+// account that owned the site before it, or false when none did: to
+// itself when to owned it already, which changes nothing and records
+// nothing. An account that is not active is a *Conflict wrapping
+// account.ErrNotActive; one that has not set up how it signs in, a
+// *Conflict wrapping ErrNotEnrolled; and no account to a *NotFound.
+func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Username) (account.Username, bool, error) {
+	var before account.Username
+	owned := false
+	err := a.change(ctx, to, func(q *storedb.Queries, log *logTx, acct account.Account) error {
 		if acct.Role == account.RoleOwner {
+			before, owned = acct.Username, true
 			return nil
 		}
 		if err := account.CanTakeOwnership(acct); err != nil {
 			return fmt.Errorf("%w: %w", &Conflict{}, err)
 		}
+		enrolled, err := q.UserEnrolled(ctx, int64(acct.ID))
+		if err != nil {
+			return fmt.Errorf("whether the account has set up how it signs in cannot be read from the database: %w", err)
+		}
+		if !enrolled {
+			return fmt.Errorf("%w: %w", &Conflict{}, ErrNotEnrolled)
+		}
 		switch owner, err := q.OwnerID(ctx); {
 		case err == nil:
-			old := auth.UserID(owner)
-			if err := setRole(ctx, q, old, account.RoleAdmin); err != nil {
+			row, err := q.AccountByID(ctx, owner)
+			if err != nil {
+				return fmt.Errorf("the site's owner cannot be read from the database: %w", err)
+			}
+			old, err := accountOf(storedb.ListAccountsRow(row))
+			if err != nil {
 				return err
 			}
-			if err := log.record(ctx, old, Event{Kind: EventGaveOwnership, Actor: by}); err != nil {
+			if err := setRole(ctx, q, old.ID, account.RoleAdmin); err != nil {
 				return err
 			}
+			if err := log.record(ctx, old.ID, Event{Kind: EventGaveOwnership, Actor: by}); err != nil {
+				return err
+			}
+			before, owned = old.Username, true
 		case !errors.Is(err, sql.ErrNoRows):
 			return fmt.Errorf("the site's owner cannot be read from the database: %w", err)
 		}
@@ -515,13 +561,19 @@ func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Usern
 		}
 		return log.record(ctx, acct.ID, Event{Kind: EventBecameOwner, Actor: by})
 	})
+	if err != nil {
+		return account.Username{}, false, err
+	}
+	return before, owned, nil
 }
 
 // SweepUnenrolled deletes every account that someone made for themselves,
 // through the sign-up form, an invite, the OIDC provider or the setup
 // page, and that has not set up how it signs in UnenrolledLimit after its
 // making, whatever sign-in methods it has stored so far. An account the
-// operator made with the CLI is never swept. A swept account was never
+// operator made with the CLI is never swept, nor is an owner but the one
+// the setup page made: setup's owner is swept, so that an abandoned setup
+// frees the owner's place, but no other owner's account is ever taken. A swept account was never
 // public, so it leaves no tombstone, and its username is free again; the
 // invite that made it, if any, gets its use back, in the same transaction,
 // and its sessions end. It returns how many it deleted, the oldest first,
@@ -533,7 +585,7 @@ func (a *Accounts) SweepUnenrolled(ctx context.Context) (int, error) {
 	}
 	before := a.clock().Add(-UnenrolledLimit).UnixMilli()
 	n, err := sweepInBatches(ctx, a.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
-		rows, err := q.UnenrolledAccounts(ctx, storedb.UnenrolledAccountsParams{MadeBefore: before, Batch: sweepBatch})
+		rows, err := q.UnenrolledAccounts(ctx, storedb.UnenrolledAccountsParams{MadeBefore: before, Batch: rowBatch})
 		if err != nil {
 			return 0, err
 		}

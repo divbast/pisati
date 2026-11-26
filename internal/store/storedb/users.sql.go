@@ -186,8 +186,15 @@ SELECT
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp
 FROM users AS u
+WHERE u.username > ?1
 ORDER BY u.username
+LIMIT ?2
 `
+
+type ListAccountsParams struct {
+	After string
+	Batch int64
+}
 
 type ListAccountsRow struct {
 	ID          int64
@@ -202,10 +209,12 @@ type ListAccountsRow struct {
 	HasTotp     bool
 }
 
-// ListAccounts returns every account, as AccountByUsername does, in the
-// order of their usernames.
-func (q *Queries) ListAccounts(ctx context.Context) ([]ListAccountsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAccounts)
+// ListAccounts returns at most batch of the accounts whose usernames come
+// after after, as AccountByUsername does, in the order of their
+// usernames: one page of the list, which the next page continues from its
+// last username.
+func (q *Queries) ListAccounts(ctx context.Context, arg ListAccountsParams) ([]ListAccountsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAccounts, arg.After, arg.Batch)
 	if err != nil {
 		return nil, err
 	}
@@ -293,6 +302,7 @@ const unenrolledAccounts = `-- name: UnenrolledAccounts :many
 SELECT id, invite_id FROM users
 WHERE enrolled_at IS NULL
     AND origin IN ('signup', 'invite', 'provider', 'setup')
+    AND (role <> 'owner' OR origin = 'setup')
     AND created_at <= ?1
 ORDER BY created_at, id
 LIMIT ?2
@@ -310,8 +320,8 @@ type UnenrolledAccountsRow struct {
 
 // UnenrolledAccounts returns at most batch of the accounts that have not
 // set up how they sign in, made at made_before or earlier, but those the
-// operator made with the CLI, the oldest first, each with the invite that
-// made it, if any.
+// operator made with the CLI, and an owner but the one the setup page
+// made, the oldest first, each with the invite that made it, if any.
 func (q *Queries) UnenrolledAccounts(ctx context.Context, arg UnenrolledAccountsParams) ([]UnenrolledAccountsRow, error) {
 	rows, err := q.db.QueryContext(ctx, unenrolledAccounts, arg.MadeBefore, arg.Batch)
 	if err != nil {

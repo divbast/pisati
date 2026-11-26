@@ -128,6 +128,23 @@ func (w *world) wantKinds(t *testing.T, id auth.UserID, want ...app.EventKind) [
 	return events
 }
 
+// list returns every account, as List gives them.
+func (w *world) list(t *testing.T) ([]account.Account, error) {
+	t.Helper()
+	var all []account.Account
+	err := w.accounts.List(t.Context(), func(a account.Account) error {
+		all = append(all, a)
+		return nil
+	})
+	return all, err
+}
+
+// isNotFound reports whether err is an *app.NotFound.
+func isNotFound(err error) bool {
+	_, ok := errors.AsType[*app.NotFound](err)
+	return ok
+}
+
 // count returns the one integer query returns from s.
 func count(t *testing.T, s *store.Store, query string, args ...any) int {
 	t.Helper()
@@ -208,7 +225,7 @@ func TestCreateAccount(t *testing.T) {
 	if n := count(t, w.store, `SELECT count(DISTINCT webauthn_handle) FROM users`); n != 2 {
 		t.Errorf("%d WebAuthn handles for 2 accounts, want each its own", n)
 	}
-	if got, err := w.accounts.List(ctx); err != nil || len(got) != 2 || got[0] != a || got[1] != b {
+	if got, err := w.list(t); err != nil || len(got) != 2 || got[0] != a || got[1] != b {
 		t.Errorf("List = %+v, %v; want alice then bob", got, err)
 	}
 
@@ -474,16 +491,28 @@ func TestDisableEnable(t *testing.T) {
 			}
 		}
 	})
+}
 
-	t.Run("a pending account turned off", func(t *testing.T) {
-		hank := w.createIn(t, "hank", account.RoleUser, account.StatePending, app.OriginSignup)
-		if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, hank.Username); err != nil {
-			t.Fatalf("Disable of a pending account: %v", err)
-		}
-		if got := w.get(t, hank.ID).State; got != account.StateDisabled {
-			t.Errorf("state %v, want disabled", got)
-		}
-	})
+func TestDisableRefusesPending(t *testing.T) {
+	w := newWorld(t)
+	hank := w.createIn(t, "hank", account.RoleUser, account.StatePending, app.OriginSignup)
+	session := renew(t, w.sessions, hank.ID).Value
+	err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, hank.Username)
+	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrAwaitingApproval) {
+		t.Errorf("Disable of a pending account: %v, want *app.Conflict and ErrAwaitingApproval", err)
+	}
+	if got := w.get(t, hank.ID).State; got != account.StatePending {
+		t.Errorf("state %v, want pending: an application is approved or declined, not turned off", got)
+	}
+	wantUser(t, w.sessions, session, hank.ID, "after the refused Disable")
+	w.wantKinds(t, hank.ID, app.EventAccountCreated)
+	// So no pending account becomes active by being turned off and on.
+	if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, hank.Username); !errors.Is(err, app.ErrAwaitingApproval) {
+		t.Errorf("Enable of the pending account: %v, want ErrAwaitingApproval", err)
+	}
+	if got := w.get(t, hank.ID).State; got != account.StatePending {
+		t.Errorf("state %v, want pending", got)
+	}
 }
 
 func TestTransferOwner(t *testing.T) {
@@ -491,8 +520,13 @@ func TestTransferOwner(t *testing.T) {
 	ctx := t.Context()
 	olga := w.create(t, "olga", account.RoleOwner, app.OriginCLI)
 	pat := w.create(t, "pat", account.RoleAdmin, app.OriginCLI)
-	if err := w.accounts.TransferOwner(ctx, app.ActorOperatorCLI, pat.Username); err != nil {
+	w.enrol(t, pat.ID)
+	before, owned, err := w.accounts.TransferOwner(ctx, app.ActorOperatorCLI, pat.Username)
+	if err != nil {
 		t.Fatalf("TransferOwner: %v", err)
+	}
+	if !owned || before != olga.Username {
+		t.Errorf("TransferOwner = %s, %v; want olga, who owned the site before", before, owned)
 	}
 	if w.get(t, olga.ID).Role != account.RoleAdmin || w.get(t, pat.ID).Role != account.RoleOwner {
 		t.Error("olga is not an admin, or pat not the owner")
@@ -505,8 +539,9 @@ func TestTransferOwner(t *testing.T) {
 	}
 
 	// To the owner itself: nothing changes, and nothing is recorded.
-	if err := w.accounts.TransferOwner(ctx, app.ActorOperatorCLI, pat.Username); err != nil {
-		t.Errorf("TransferOwner to the owner: %v", err)
+	if before, owned, err := w.accounts.TransferOwner(ctx, app.ActorOperatorCLI, pat.Username); err != nil || !owned ||
+		before != pat.Username {
+		t.Errorf("TransferOwner to the owner = %s, %v, %v; want pat itself", before, owned, err)
 	}
 	w.wantKinds(t, pat.ID, app.EventBecameOwner, app.EventAccountCreated)
 
@@ -516,8 +551,10 @@ func TestTransferOwner(t *testing.T) {
 		if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, rita.Username); err != nil {
 			t.Fatal(err)
 		}
+		w.enrol(t, quinn.ID)
+		w.enrol(t, rita.ID)
 		for _, who := range []account.Account{quinn, rita} {
-			err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, who.Username)
+			_, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, who.Username)
 			if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, account.ErrNotActive) {
 				t.Errorf("TransferOwner to %s: %v, want *app.Conflict and ErrNotActive", who.Username, err)
 			}
@@ -525,16 +562,29 @@ func TestTransferOwner(t *testing.T) {
 		if w.get(t, pat.ID).Role != account.RoleOwner || w.get(t, quinn.ID).Role != account.RoleUser {
 			t.Error("a refused transfer moved ownership")
 		}
-		if _, ok := errors.AsType[*app.NotFound](w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here"))); !ok {
+		if _, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
 			t.Error("TransferOwner to no account: want *app.NotFound")
 		}
 	})
 
+	t.Run("an account not set up is refused", func(t *testing.T) {
+		una := w.create(t, "una", account.RoleAdmin, app.OriginInvite)
+		_, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, una.Username)
+		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrNotEnrolled) {
+			t.Errorf("TransferOwner to an account not set up: %v, want *app.Conflict and ErrNotEnrolled", err)
+		}
+		if w.get(t, pat.ID).Role != account.RoleOwner || w.get(t, una.ID).Role != account.RoleAdmin {
+			t.Error("a refused transfer moved ownership")
+		}
+		w.wantKinds(t, pat.ID, app.EventBecameOwner, app.EventAccountCreated)
+	})
+
 	t.Run("in one transaction", func(t *testing.T) {
 		sam := w.create(t, "sam", account.RoleAdmin, app.OriginCLI)
+		w.enrol(t, sam.ID)
 		exec(t, w.store, `CREATE TRIGGER refuse_sam BEFORE UPDATE OF role ON users WHEN new.username = 'sam'
 			BEGIN SELECT RAISE(ABORT, 'refused'); END`)
-		if err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, sam.Username); err == nil {
+		if _, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, sam.Username); err == nil {
 			t.Fatal("TransferOwner succeeded past the refusal")
 		}
 		if w.get(t, pat.ID).Role != account.RoleOwner {
@@ -546,8 +596,9 @@ func TestTransferOwner(t *testing.T) {
 	t.Run("with no owner", func(t *testing.T) {
 		v := newWorld(t)
 		tess := v.create(t, "tess", account.RoleAdmin, app.OriginCLI)
-		if err := v.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, tess.Username); err != nil {
-			t.Fatalf("TransferOwner with no owner: %v", err)
+		v.enrol(t, tess.ID)
+		if before, owned, err := v.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, tess.Username); err != nil || owned {
+			t.Fatalf("TransferOwner with no owner = %s, %v, %v; want no owner before, and no error", before, owned, err)
 		}
 		if v.get(t, tess.ID).Role != account.RoleOwner {
 			t.Error("tess is not the owner")
@@ -613,6 +664,21 @@ func TestSweepUnenrolled(t *testing.T) {
 	}
 }
 
+func TestSweepUnenrolledKeepsOwners(t *testing.T) {
+	w := newWorld(t)
+	// An owner that the setup page did not make, never set up: the sweep
+	// keeps it, as a site without its owner cannot be set up again.
+	vic := w.create(t, "vic", account.RoleUser, app.OriginInvite)
+	exec(t, w.store, `UPDATE users SET role = 'owner' WHERE id = ?`, vic.ID)
+	w.clock.set(start.Add(time.Hour))
+	if n, err := w.accounts.SweepUnenrolled(t.Context()); err != nil || n != 0 {
+		t.Errorf("SweepUnenrolled = %d, %v; want 0, the owner kept", n, err)
+	}
+	if w.get(t, vic.ID).Role != account.RoleOwner {
+		t.Error("the owner is gone")
+	}
+}
+
 // TestSweepUnenrolledCommitsEachBatch has the database refuse to delete
 // the 501st account to be swept: the first 500 were deleted and committed
 // in a transaction of their own.
@@ -655,6 +721,54 @@ func TestSweepUnenrolledCommitsEachBatch(t *testing.T) {
 	}
 }
 
+func TestListInBatches(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	const many = 1203
+	if err := w.store.InTx(ctx, func(q *storedb.Queries) error {
+		for i := range many {
+			var b [16]byte
+			if _, err := rand.Read(b[:]); err != nil {
+				return err
+			}
+			id, err := account.NewPublicID(b)
+			if err != nil {
+				return err
+			}
+			if _, err := q.InsertUser(ctx, storedb.InsertUserParams{
+				PublicID: id.String(), Username: fmt.Sprintf("u%04d", many-1-i), Role: "user", State: "active",
+				Origin: "cli", WebauthnHandle: b[:], CreatedAt: ms(start),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	all, err := w.list(t)
+	if err != nil || len(all) != many {
+		t.Fatalf("List gave %d accounts, %v; want %d", len(all), err, many)
+	}
+	for i, a := range all {
+		if want := fmt.Sprintf("u%04d", i); a.Username.String() != want {
+			t.Fatalf("account %d is %s, want %s: each once, in the order of their usernames", i, a.Username, want)
+		}
+	}
+	stop := errors.New("enough")
+	seen := 0
+	err = w.accounts.List(ctx, func(account.Account) error {
+		seen++
+		if seen == 3 {
+			return stop
+		}
+		return nil
+	})
+	if !errors.Is(err, stop) || seen != 3 {
+		t.Errorf("List = %v after %d accounts; want the callback's error, after the 3rd", err, seen)
+	}
+}
+
 func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 	w := newWorld(t)
 	full := app.AccountsDeps{Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rand.Reader}
@@ -672,7 +786,7 @@ func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 		}
 	}
 	var zero *app.Accounts
-	if _, err := zero.List(t.Context()); err == nil {
+	if err := zero.List(t.Context(), func(account.Account) error { return nil }); err == nil {
 		t.Error("the nil Accounts listed accounts")
 	}
 }

@@ -442,3 +442,23 @@ func TestNewSecurityLogRefusesMissingDeps(t *testing.T) {
 		t.Error("the nil SecurityLog listed")
 	}
 }
+
+func TestEventDetailReadByKind(t *testing.T) {
+	for name, row := range map[string]string{
+		"a role change with no role": `INSERT INTO security_events (user_id, kind, actor, at) VALUES (?, 'role-changed', 'operator-cli', 1)`,
+		"a role change with no such role": `INSERT INTO security_events (user_id, kind, detail, actor, at)
+			VALUES (?, 'role-changed', 'root', 'operator-cli', 1)`,
+		"a detail on a kind with none": `INSERT INTO security_events (user_id, kind, detail, actor, at)
+			VALUES (?, 'exported', 'admin', 'account', 1)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			u := w.create(t, "wren", account.RoleUser, app.OriginCLI)
+			w.clock.set(time.UnixMilli(2))
+			exec(t, w.store, row, u.ID)
+			if events, err := w.log.List(t.Context(), u.ID); err == nil {
+				t.Errorf("List = %+v, want an error for the row", events)
+			}
+		})
+	}
+}

@@ -188,6 +188,26 @@ func TestMigrateToAccounts(t *testing.T) {
 		}
 	})
 
+	t.Run("a deleted account's ID is never given again", func(t *testing.T) {
+		insert := func(name string) int64 {
+			t.Helper()
+			var id int64
+			if err := s.DB().QueryRowContext(ctx, `
+				INSERT INTO users (public_id, username, role, state, origin, webauthn_handle, created_at)
+				VALUES (?, ?, 'user', 'active', 'cli', ?, 1) RETURNING id`, "public-"+name, name, []byte(name)).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		newest := insert("fred")
+		if _, err := s.DB().ExecContext(ctx, `DELETE FROM users WHERE id = ?`, newest); err != nil {
+			t.Fatal(err)
+		}
+		if next := insert("gina"); next <= newest {
+			t.Errorf("the account made after the newest was deleted has the ID %d, want one above %d", next, newest)
+		}
+	})
+
 	t.Run("each child's foreign key leads an index", func(t *testing.T) {
 		for _, c := range []struct{ table, column string }{
 			{"passkeys", "user_id"},

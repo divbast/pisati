@@ -43,8 +43,10 @@ FROM users AS u
 WHERE u.id = ?;
 
 -- name: ListAccounts :many
--- ListAccounts returns every account, as AccountByUsername does, in the
--- order of their usernames.
+-- ListAccounts returns at most batch of the accounts whose usernames come
+-- after after, as AccountByUsername does, in the order of their
+-- usernames: one page of the list, which the next page continues from its
+-- last username.
 SELECT
     u.id, u.public_id, u.username, u.role, u.state, u.created_at,
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
@@ -52,7 +54,9 @@ SELECT
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp
 FROM users AS u
-ORDER BY u.username;
+WHERE u.username > sqlc.arg(after)
+ORDER BY u.username
+LIMIT sqlc.arg(batch);
 
 -- name: UserEnrolled :one
 -- UserEnrolled reports whether the account id has set up how it signs in.
@@ -78,11 +82,12 @@ WHERE user_id = sqlc.arg(user_id) AND token_hash IS NOT sqlc.narg(keep);
 -- name: UnenrolledAccounts :many
 -- UnenrolledAccounts returns at most batch of the accounts that have not
 -- set up how they sign in, made at made_before or earlier, but those the
--- operator made with the CLI, the oldest first, each with the invite that
--- made it, if any.
+-- operator made with the CLI, and an owner but the one the setup page
+-- made, the oldest first, each with the invite that made it, if any.
 SELECT id, invite_id FROM users
 WHERE enrolled_at IS NULL
     AND origin IN ('signup', 'invite', 'provider', 'setup')
+    AND (role <> 'owner' OR origin = 'setup')
     AND created_at <= sqlc.arg(made_before)
 ORDER BY created_at, id
 LIMIT sqlc.arg(batch);

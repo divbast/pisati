@@ -199,8 +199,8 @@ func TestSweepNow(t *testing.T) {
 	t.Run("each once, in turn, and a failure stops none", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			log, logs := loggedTo()
-			var ran []string
-			sweep := func(name string, n int, err error) app.Sweep {
+			var ran []app.SweepName
+			sweep := func(name app.SweepName, n int, err error) app.Sweep {
 				return app.Sweep{What: name, Run: func(context.Context) (int, error) {
 					ran = append(ran, name)
 					return n, err
@@ -210,7 +210,7 @@ func TestSweepNow(t *testing.T) {
 			if err := app.SweepNow(t.Context(), log, sweeps...); err != nil {
 				t.Fatalf("SweepNow: %v", err)
 			}
-			if want := []string{"first", "old rows", "last"}; !slices.Equal(ran, want) {
+			if want := []app.SweepName{"first", "old rows", "last"}; !slices.Equal(ran, want) {
 				t.Errorf("SweepNow ran %v, want %v", ran, want)
 			}
 			wantLogged(t, logs, sweepFailed, "WARN", 1, "")
@@ -228,7 +228,7 @@ func TestSweepNow(t *testing.T) {
 			if err := <-done; err != nil {
 				t.Errorf("SweepEvery returned %v, want nil", err)
 			}
-			if want := []string{"first", "old rows", "last", "first", "old rows", "last", "first", "old rows", "last"}; !slices.Equal(ran, want) {
+			if want := []app.SweepName{"first", "old rows", "last", "first", "old rows", "last", "first", "old rows", "last"}; !slices.Equal(ran, want) {
 				t.Errorf("the sweeps ran as %v, want %v", ran, want)
 			}
 			wantLogged(t, logs, sweepFailed, "WARN", 3, "")

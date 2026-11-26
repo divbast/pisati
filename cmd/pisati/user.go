@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"text/tabwriter"
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
@@ -97,14 +96,8 @@ func openAccounts(ctx context.Context, h Host) (*accountsState, error) {
 		return nil, err
 	}
 	path := store.DatabasePath(cfg.Storage.StateDir)
-	// store.Open makes the database when there is none, so its absence is
-	// looked for first.
-	switch _, err := os.Lstat(path); {
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, fmt.Errorf("there is no database at %s yet. Run pisati migrate, or start pisati serve once, then "+
-			"try again", path)
-	case err != nil:
-		return nil, explain.New(err, "Pisati cannot read the database %s: %s", path, reason(err))
+	if err := databaseThere(path); err != nil {
+		return nil, err
 	}
 	db, err := store.Open(ctx, path)
 	if err != nil {
@@ -116,6 +109,36 @@ func openAccounts(ctx context.Context, h Host) (*accountsState, error) {
 	}
 	return st, nil
 }
+
+// databaseThere returns nil when path, followed through any symbolic
+// link, is a regular file at least as long as the 100 bytes every SQLite
+// database starts with, as /healthz checks too; and otherwise an error
+// that says what is there, and that storage.state_dir may name the wrong
+// directory. store.Open would make a database at a path that holds none,
+// or in an empty file, which these commands never do: a database is made
+// only by pisati migrate or pisati serve.
+func databaseThere(path string) error {
+	info, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("there is no database at %s. Check that %s names Pisati's state directory. If it does, run "+
+			"pisati migrate, or start pisati serve once, then try again", path, stateDirSetting)
+	case err != nil:
+		return explain.New(err, "Pisati cannot read the database %s: %s", path, reason(err))
+	case !info.Mode().IsRegular():
+		return fmt.Errorf("%s is not a file, so it holds no database. Check that %s names Pisati's state directory",
+			path, stateDirSetting)
+	case info.Size() < sqliteHeaderBytes:
+		return fmt.Errorf("the file %s holds no database: it is shorter than the 100 bytes that every SQLite database "+
+			"starts with. Check that %s names Pisati's state directory. If it does, restore your last backup with "+
+			"pisati restore", path, stateDirSetting)
+	}
+	return nil
+}
+
+// sqliteHeaderBytes is how long the header that starts every SQLite
+// database is.
+const sqliteHeaderBytes = 100
 
 // The lines a database at another schema is refused with.
 const (
@@ -205,28 +228,43 @@ func when(t time.Time) string {
 }
 
 // Run lists every account, one a line, under a line that names the
-// columns.
+// columns, writing each line as it reads the account, so that it holds
+// no more than a batch of accounts however many there are. The columns
+// are as wide as their longest value can be, so that no line waits for
+// the others.
 func (userListCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
-		all, err := st.accounts.List(ctx)
-		if err != nil {
-			return err
-		}
-		if len(all) == 0 {
-			_, err := io.WriteString(h.Stdout, "There are no accounts yet.\n")
-			return err
-		}
-		tw := tabwriter.NewWriter(h.Stdout, 0, 0, 2, ' ', 0)
-		if _, err := io.WriteString(tw, "Username\tRole\tState\tCreated\n"); err != nil {
-			return err
-		}
-		for _, a := range all {
-			if _, err := fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", a.Username, a.Role, a.State, when(a.Created)); err != nil {
-				return err
+		listed := 0
+		err := st.accounts.List(ctx, func(a account.Account) error {
+			if listed == 0 {
+				if _, err := io.WriteString(h.Stdout, listLine("Username", "Role", "State", "Created")); err != nil {
+					return err
+				}
 			}
+			listed++
+			_, err := io.WriteString(h.Stdout, listLine(a.Username.String(), a.Role.String(), a.State.String(),
+				when(a.Created)))
+			return err
+		})
+		if err != nil || listed > 0 {
+			return err
 		}
-		return tw.Flush()
+		_, err = io.WriteString(h.Stdout, "There are no accounts yet.\n")
+		return err
 	})
+}
+
+// listLine returns one line of pisati user list: the username, role and
+// state, each padded to the widest its column can be, and the time.
+func listLine(username, role, state, created string) string {
+	roles, states := 0, 0
+	for r := account.RoleUser; r.String() != ""; r++ {
+		roles = max(roles, len(r.String()))
+	}
+	for st := account.StatePending; st.String() != ""; st++ {
+		states = max(states, len(st.String()))
+	}
+	return fmt.Sprintf("%-*s  %-*s  %-*s  %s\n", account.MaxUsernameChars, username, roles, role, states, state, created)
 }
 
 // held is whether an account holds a sign-in method, as pisati user show
@@ -301,6 +339,8 @@ func (c userDisableCmd) Run(ctx context.Context, h Host) error {
 		}
 		err = st.accounts.Disable(ctx, app.ActorOperatorCLI, u)
 		switch {
+		case errors.Is(err, app.ErrAwaitingApproval):
+			return awaitingApproval(u)
 		case errors.Is(err, app.ErrOwnerDisabled):
 			return fmt.Errorf("%s owns the site, so it cannot be turned off. Make another account the owner first, "+
 				"with pisati user transfer-owner, then turn %s off", u, u)
@@ -325,8 +365,7 @@ func (c userEnableCmd) Run(ctx context.Context, h Host) error {
 		err = st.accounts.Enable(ctx, app.ActorOperatorCLI, u)
 		switch {
 		case errors.Is(err, app.ErrAwaitingApproval):
-			return fmt.Errorf("the account %s has applied to join, and its application is not approved yet. pisati "+
-				"user enable turns on only an account that was turned off", u)
+			return awaitingApproval(u)
 		case isNotFound(err):
 			return notFound(u)
 		case err != nil:
@@ -337,6 +376,13 @@ func (c userEnableCmd) Run(ctx context.Context, h Host) error {
 	})
 }
 
+// awaitingApproval is the error for the pending account u, which is not
+// turned off or on: its application is approved or declined.
+func awaitingApproval(u account.Username) error {
+	return fmt.Errorf("the account %s is waiting for its application to be approved. Approve or decline the "+
+		"application instead, with pisati signup approve %s or pisati signup decline %s", u, u, u)
+}
+
 // Run makes the account c names the site's owner.
 func (c userTransferOwnerCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
@@ -344,42 +390,29 @@ func (c userTransferOwnerCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		// For the line below alone: TransferOwner finds the owner again, in
-		// its transaction.
-		before, owned, err := st.owner(ctx)
-		if err != nil {
-			return err
-		}
-		err = st.accounts.TransferOwner(ctx, app.ActorOperatorCLI, u)
+		before, owned, err := st.accounts.TransferOwner(ctx, app.ActorOperatorCLI, u)
 		switch {
 		case errors.Is(err, account.ErrNotActive):
-			return fmt.Errorf("the account %s cannot own the site, because it is not active: an account that is "+
-				"turned off, or waiting for its application to be approved, cannot. Choose an active account", u)
+			return fmt.Errorf("the account %s is not active, so it cannot own the site. Choose an active account", u)
+		case errors.Is(err, app.ErrNotEnrolled):
+			return fmt.Errorf("the account %s has not finished setting up how it signs in, so it cannot own the site "+
+				"yet. Try again once it has", u)
 		case isNotFound(err):
 			return notFound(u)
 		case err != nil:
 			return err
 		}
-		line := fmt.Sprintf("The account %s now owns the site.", u)
-		if owned && before != u {
-			line += fmt.Sprintf(" The account %s, which owned it before, is now an admin.", before)
+		var line string
+		switch {
+		case owned && before == u:
+			line = fmt.Sprintf("The account %s already owns the site. Nothing changed.", u)
+		case owned:
+			line = fmt.Sprintf("The account %s now owns the site. The account %s, which owned it before, is now an "+
+				"admin.", u, before)
+		default:
+			line = fmt.Sprintf("The account %s now owns the site.", u)
 		}
 		_, err = fmt.Fprintln(h.Stdout, line)
 		return err
 	})
-}
-
-// owner returns the site's owner's username, or false when the site has
-// no owner.
-func (st *accountsState) owner(ctx context.Context) (account.Username, bool, error) {
-	all, err := st.accounts.List(ctx)
-	if err != nil {
-		return account.Username{}, false, err
-	}
-	for _, a := range all {
-		if a.Role == account.RoleOwner {
-			return a.Username, true, nil
-		}
-	}
-	return account.Username{}, false, nil
 }

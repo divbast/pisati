@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -135,8 +136,14 @@ func TestUserRoleDisableEnable(t *testing.T) {
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'bob' AND state = 'active'`); n != 1 {
 		t.Error("bob is not turned on")
 	}
-	wantRefused(t, s.run(t, "user", "enable", "carol"), "pisati: the account carol has applied to join, and its "+
-		"application is not approved yet. pisati user enable turns on only an account that was turned off.")
+	for _, cmd := range []string{"disable", "enable"} {
+		wantRefused(t, s.run(t, "user", cmd, "carol"), "pisati: the account carol is waiting for its application to be "+
+			"approved. Approve or decline the application instead, with pisati signup approve carol or pisati signup "+
+			"decline carol.")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'carol' AND state = 'pending'`); n != 1 {
+		t.Error("carol is no longer pending")
+	}
 	wantRefused(t, s.run(t, "user", "disable", "nobody-here"),
 		"pisati: there is no account with the username nobody-here. Run pisati user list to see every account.")
 	wantRefused(t, s.run(t, "user", "enable", "nobody-here"),
@@ -152,6 +159,8 @@ func TestUserTransferOwner(t *testing.T) {
 	alice := makeAccount(t, s.state, "alice", account.RoleOwner, account.StateActive)
 	bob := makeAccount(t, s.state, "bob", account.RoleAdmin, account.StateActive)
 	makeAccount(t, s.state, "carol", account.RoleUser, account.StatePending)
+	makeAccount(t, s.state, "dora", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `UPDATE users SET enrolled_at = 1 WHERE username IN ('bob', 'carol')`)
 
 	wantSaid(t, s.run(t, "user", "transfer-owner", "bob"),
 		"The account bob now owns the site. The account alice, which owned it before, is now an admin.\n")
@@ -162,10 +171,14 @@ func TestUserTransferOwner(t *testing.T) {
 		OR (user_id = ? AND kind = 'became-owner')`, alice.ID, bob.ID); n != 2 {
 		t.Errorf("%d of the transfer's two events recorded", n)
 	}
-	wantSaid(t, s.run(t, "user", "transfer-owner", "bob"), "The account bob now owns the site.\n")
-	wantRefused(t, s.run(t, "user", "transfer-owner", "carol"), "pisati: the account carol cannot own the site, because "+
-		"it is not active: an account that is turned off, or waiting for its application to be approved, cannot. Choose an "+
-		"active account.")
+	wantSaid(t, s.run(t, "user", "transfer-owner", "bob"), "The account bob already owns the site. Nothing changed.\n")
+	if n := query(t, s.state, `SELECT count(*) FROM security_events WHERE user_id = ? AND kind = 'became-owner'`, bob.ID); n != 1 {
+		t.Errorf("%d became-owner events of bob's, want the one: a transfer to the owner records nothing", n)
+	}
+	wantRefused(t, s.run(t, "user", "transfer-owner", "carol"), "pisati: the account carol is not active, so it cannot "+
+		"own the site. Choose an active account.")
+	wantRefused(t, s.run(t, "user", "transfer-owner", "dora"), "pisati: the account dora has not finished setting up "+
+		"how it signs in, so it cannot own the site yet. Try again once it has.")
 	wantRefused(t, s.run(t, "user", "transfer-owner", "nobody-here"),
 		"pisati: there is no account with the username nobody-here. Run pisati user list to see every account.")
 }
@@ -282,7 +295,8 @@ func TestUserCommandsRefuseEmptyState(t *testing.T) {
 	s := newSite(t)
 	for _, args := range accountCommands() {
 		wantRefused(t, s.run(t, args...), "pisati: there is no database at "+filepath.Join(s.state, "pisati.db")+
-			" yet. Run pisati migrate, or start pisati serve once, then try again.")
+			". Check that storage.state_dir (PISATI_STORAGE_STATE_DIR) names Pisati's state directory. If it does, run "+
+			"pisati migrate, or start pisati serve once, then try again.")
 	}
 	entries, err := os.ReadDir(s.state)
 	if err != nil {
@@ -290,5 +304,69 @@ func TestUserCommandsRefuseEmptyState(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("the state directory holds %d entries after the refusals, want none: no database was to be made", len(entries))
+	}
+}
+
+func TestUserCommandsRefuseEmptyDatabaseFile(t *testing.T) {
+	t.Run("a file of 0 bytes", func(t *testing.T) {
+		s := newSite(t)
+		path := filepath.Join(s.state, "pisati.db")
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range accountCommands() {
+			wantRefused(t, s.run(t, args...), "pisati: the file "+path+" holds no database: it is shorter than the 100 "+
+				"bytes that every SQLite database starts with. Check that storage.state_dir (PISATI_STORAGE_STATE_DIR) "+
+				"names Pisati's state directory. If it does, restore your last backup with pisati restore.")
+		}
+		if info, err := os.Stat(path); err != nil || info.Size() != 0 {
+			t.Errorf("the file is %v bytes (%v) after the refusals, want 0", info.Size(), err)
+		}
+		wantOnly(t, s.state, "pisati.db")
+	})
+
+	t.Run("a symbolic link to no file", func(t *testing.T) {
+		s := newSite(t)
+		path := filepath.Join(s.state, "pisati.db")
+		target := filepath.Join(t.TempDir(), "elsewhere.db")
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range accountCommands() {
+			wantRefused(t, s.run(t, args...), "pisati: there is no database at "+path+". Check that storage.state_dir "+
+				"(PISATI_STORAGE_STATE_DIR) names Pisati's state directory. If it does, run pisati migrate, or start "+
+				"pisati serve once, then try again.")
+		}
+		if _, err := os.Lstat(target); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the link's target was made (%v): no database was to be made", err)
+		}
+		wantOnly(t, s.state, "pisati.db")
+	})
+
+	t.Run("a directory", func(t *testing.T) {
+		s := newSite(t)
+		path := filepath.Join(s.state, "pisati.db")
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		wantRefused(t, s.run(t, "user", "list"), "pisati: "+path+" is not a file, so it holds no database. Check that "+
+			"storage.state_dir (PISATI_STORAGE_STATE_DIR) names Pisati's state directory.")
+	})
+}
+
+// wantOnly fails the test unless the directory dir holds exactly names:
+// no write-ahead log or shared-memory file beside them.
+func wantOnly(t *testing.T, dir string, names ...string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	if !slices.Equal(got, names) {
+		t.Errorf("%s holds %v, want %v", dir, got, names)
 	}
 }

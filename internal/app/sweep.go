@@ -14,16 +14,21 @@ import (
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// sweepBatch bounds how many rows one sweep transaction deletes, so that
-// a sweep holds the write lock only briefly at a time, however many rows
-// it has to delete.
-const sweepBatch = 500
+// rowBatch bounds how many rows one statement deletes or reads: a sweep
+// transaction, so that a sweep holds the write lock only briefly at a
+// time, and a batch of a list, so that a list holds no more rows than this
+// in memory, however many it has to give.
+const rowBatch = 500
+
+// SweepName names a sweep in the log, as in "expired sessions": what it
+// deletes, in a few plain words. The zero SweepName is none.
+type SweepName string
 
 // Sweep is one of the sweeps SweepEvery runs: Run deletes what has run
 // out, and returns how many rows it deleted, and What names it in the
-// log, as in "expired sessions".
+// log.
 type Sweep struct {
-	What string
+	What SweepName
 	Run  func(context.Context) (int, error)
 }
 
@@ -90,7 +95,7 @@ func checkSweeps(fn string, log *slog.Logger, sweeps []Sweep) error {
 	}
 	for i, sw := range sweeps {
 		if sw.What == "" || sw.Run == nil {
-			errs = append(errs, fmt.Errorf("%s was given a sweep, the %d. of %d, with no name or nothing to run, %s",
+			errs = append(errs, fmt.Errorf("%s was given a sweep with no name or nothing to run, sweep number %d of %d, %s",
 				fn, i+1, len(sweeps), bug))
 		}
 	}
@@ -109,10 +114,10 @@ func sweepRound(ctx context.Context, log *slog.Logger, sweeps []Sweep) {
 	}
 }
 
-// sweepInBatches runs batch, which deletes at most sweepBatch rows in the
+// sweepInBatches runs batch, which deletes at most rowBatch rows in the
 // transaction it is given and returns how many it deleted, in one write
 // transaction of s after another, until a batch deletes fewer than
-// sweepBatch, and returns how many rows they deleted in all. On an error
+// rowBatch, and returns how many rows they deleted in all. On an error
 // it returns the error, and how many the batches before it deleted, which
 // stay committed.
 func sweepInBatches(ctx context.Context, s *store.Store, batch func(context.Context, *storedb.Queries) (int64, error)) (int, error) {
@@ -127,7 +132,7 @@ func sweepInBatches(ctx context.Context, s *store.Store, batch func(context.Cont
 			return removed, err
 		}
 		removed += int(n)
-		if n < sweepBatch {
+		if n < rowBatch {
 			return removed, nil
 		}
 	}

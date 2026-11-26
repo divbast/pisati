@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/divbast/pisati/internal/app"
@@ -54,8 +55,17 @@ func TestWriteErrorStepUpRequired(t *testing.T) {
 		{"another route that takes no GET", http.MethodPost, "/account/delete", origin + "/_/csp-report", "/account"},
 		{"a static file", http.MethodPost, "/account/delete", origin + "/static/main.css", "/account"},
 		{"no URL at all", http.MethodPost, "/account/delete", "::not a url", "/account"},
-		{"a page asked for with GET is its own page", http.MethodGet, "/account/export?as=zip", origin + "/account", "/account/export?as=zip"},
-		{"a GET that the rule refuses", http.MethodGet, "/a//b", origin + "/login", "/account"},
+		{"a control character", http.MethodPost, "/account/delete", origin + "/%09/evil.example", "/account"},
+		{"an escaped control character inside", http.MethodPost, "/account/delete", origin + "/a%0Ab", "/account"},
+		{"an escaped double slash", http.MethodPost, "/account/delete", origin + "/%2F%2Fevil.example", "/account"},
+		{"an escaped backslash", http.MethodPost, "/account/delete", origin + "/%5Cevil.example", "/account"},
+		{"a page asked for with GET is its own page, its path alone", http.MethodGet, "/account/export?token=x", origin + "/account", "/account/export"},
+		{"a HEAD likewise", http.MethodHead, "/account/export?token=x", "", "/account/export"},
+		{"its escapes kept", http.MethodGet, "/account/a%20b?x", "", "/account/a%20b"},
+		{"a GET with two slashes", http.MethodGet, "/a//b", origin + "/login", "/account"},
+		{"a GET with escaped slashes", http.MethodGet, "/a/%2F%2Fevil.example", "", "/account"},
+		{"a GET with an escaped backslash", http.MethodGet, "/%5Cevil.example", "", "/account"},
+		{"a GET with a control character", http.MethodGet, "/a%09b", "", "/account"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -92,37 +102,82 @@ func FuzzStepUpNext(f *testing.F) {
 		origin + "/account/delete", origin + "/", origin, origin + "//evil.example", origin + "/\\evil", origin + "/%2F%2Fx",
 		origin + "/%5Cx", origin + "/a/../b", origin + "/naïve", origin + "/a b", origin + "/\t/x", "https://evil.example/x",
 		"//blog.example.org/x", "/x", "", "https:///x", "https://blog.example.org@evil.example/x", origin + ":443/x",
-		origin + "/static/x", origin + "/_/theme", origin + "/" + strings.Repeat("x", 9<<10),
+		origin + "/static/x", origin + "/_/theme", origin + "/%09/evil.example", origin + "/a%0Ab",
+		origin + "/" + strings.Repeat("x", 9<<10),
 	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, referer string) {
 		p := newPisati(t, options{})
-		w := stepUp(t, p, http.MethodPost, "/account/delete", referer)
-		if w.Code != http.StatusSeeOther {
-			t.Fatalf("Referer %q: %d, want 303", referer, w.Code)
+		wantLocalNext(t, stepUp(t, p, http.MethodPost, "/account/delete", referer), referer)
+	})
+}
+
+// stepUpGet has the site answer a GET for the URL u, which may be any
+// that url.Parse gives, with *app.StepUpRequired.
+func stepUpGet(t *testing.T, p *pisati, u *url.URL) *httptest.ResponseRecorder {
+	t.Helper()
+	w := httptest.NewRecorder()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	r.Host = host
+	r.URL = u
+	r.RequestURI = u.RequestURI()
+	p.site.WriteError(w, r, &app.StepUpRequired{})
+	return w
+}
+
+// wantLocalNext fails the test unless w is the redirect to the confirm
+// page, whose one next is a local path with one / first, no // or \, no
+// control character, no scheme or host, and no query or fragment.
+func wantLocalNext(t *testing.T, w *httptest.ResponseRecorder, given string) {
+	t.Helper()
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("%q: %d, want 303", given, w.Code)
+	}
+	loc := w.Header().Get("Location")
+	rest, ok := strings.CutPrefix(loc, "/account/confirm?next=")
+	if !ok || strings.ContainsAny(rest, "&#") {
+		t.Fatalf("%q: Location %q is not the confirm page with one next", given, loc)
+	}
+	next, err := url.QueryUnescape(rest)
+	if err != nil {
+		t.Fatalf("%q: Location %q holds a next that does not decode: %v", given, loc, err)
+	}
+	if !strings.HasPrefix(next, "/") || strings.Contains(next, "//") || strings.Contains(next, `\`) ||
+		strings.ContainsAny(next, "?#") || !utf8.ValidString(next) {
+		t.Fatalf("%q: next %q is not a local path alone, with one / first, and no // or \\", given, next)
+	}
+	u, err := url.Parse(next)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Opaque != "" {
+		t.Fatalf("%q: next %q names a scheme or a host (%v)", given, next, err)
+	}
+	decoded, err := url.PathUnescape(next)
+	if err != nil {
+		t.Fatalf("%q: next %q does not decode: %v", given, next, err)
+	}
+	for _, r := range next + decoded {
+		if unicode.IsControl(r) {
+			t.Fatalf("%q: next %q holds the control character %U", given, next, r)
 		}
-		loc := w.Header().Get("Location")
-		rest, ok := strings.CutPrefix(loc, "/account/confirm?next=")
-		if !ok || strings.ContainsAny(rest, "&#") {
-			t.Fatalf("Referer %q: Location %q is not the confirm page with one next", referer, loc)
-		}
-		next, err := url.QueryUnescape(rest)
+	}
+	if strings.Contains(decoded, "//") || strings.Contains(decoded, `\`) {
+		t.Fatalf("%q: next %q decodes to %q, which holds // or \\", given, next, decoded)
+	}
+}
+
+func FuzzStepUpNextGet(f *testing.F) {
+	for _, seed := range []string{
+		"/account/export", "/account/export?token=secret", "/a//b", "/%2F%2Fevil.example", "/%5Cevil", "/%09x",
+		"/a%0Ab", "/naïve", "/a%20b?c#d", "//evil.example/x", "/\\evil", "/?next=//evil", "/" + strings.Repeat("x", 9<<10),
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, target string) {
+		u, err := url.Parse(target)
 		if err != nil {
-			t.Fatalf("Referer %q: Location %q holds a next that does not decode: %v", referer, loc, err)
+			t.Skip()
 		}
-		if !strings.HasPrefix(next, "/") || strings.Contains(next, "//") || strings.Contains(next, `\`) ||
-			!utf8.ValidString(next) {
-			t.Fatalf("Referer %q: next %q is not a local path with one / first, and no // or \\", referer, next)
-		}
-		u, err := url.Parse(next)
-		if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Opaque != "" {
-			t.Fatalf("Referer %q: next %q names a scheme or a host (%v)", referer, next, err)
-		}
-		for _, r := range next {
-			if r < 0x20 || r == 0x7f {
-				t.Fatalf("Referer %q: next %q holds the control character %U", referer, next, r)
-			}
-		}
+		p := newPisati(t, options{})
+		wantLocalNext(t, stepUpGet(t, p, u), target)
 	})
 }

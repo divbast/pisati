@@ -394,7 +394,7 @@ func (s *Sessions) Sweep(ctx context.Context) (int, error) {
 	}
 	now := s.clock().UnixMilli()
 	n, err := sweepInBatches(ctx, s.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
-		return q.SweepSessions(ctx, storedb.SweepSessionsParams{Now: now, Batch: sweepBatch})
+		return q.SweepSessions(ctx, storedb.SweepSessionsParams{Now: now, Batch: rowBatch})
 	})
 	if err != nil {
 		return n, fmt.Errorf("the expired sessions cannot be deleted from the database: %w", err)

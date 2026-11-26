@@ -15,13 +15,15 @@
 
 -- One row an account. Its username is held in lower case, and is never
 -- given to another account once this one is gone (username_tombstones).
+-- AUTOINCREMENT keeps a deleted account's ID from ever going to a new
+-- one, so that an ID names one account for as long as the database lives.
 -- origin is how the account was made; invite_id the invite that made it,
 -- while that invite is kept. webauthn_handle is the random user handle its
 -- passkeys carry, which names no one. password_hash, totp_secret and
 -- totp_last_step are NULL until the account has a password or a TOTP key;
 -- enrolled_at is NULL until the account has set up how it signs in.
 CREATE TABLE users (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     public_id TEXT NOT NULL UNIQUE,
     username TEXT NOT NULL UNIQUE,
     role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'trusted', 'user')),
@@ -51,7 +53,7 @@ CREATE TABLE username_tombstones (
     username TEXT PRIMARY KEY
 ) STRICT, WITHOUT ROWID;
 
--- The site's settings that an admin changes with the CLI: one row, which
+-- The site's settings that the operator changes with the CLI: one row, which
 -- starts as the defaults.
 CREATE TABLE site_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),

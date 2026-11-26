@@ -88,22 +88,22 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 	})
 }
 
-// Run changes the setting c names to the value c gives, and says so;
-// for mfa relaxed, it also says what the relaxed rule allows.
+// Run changes the setting c names to the value c gives, reading and
+// saving the settings in one transaction, and says so; for mfa relaxed, it
+// also says what the relaxed rule allows.
 func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
 		setting, ok := settingNamed(c.Name)
 		if !ok {
 			return fmt.Errorf("there is no setting named %q. The settings are signup-mode, invites and mfa", c.Name)
 		}
-		s, err := st.settings.Get(ctx)
+		s, err := st.settings.Change(ctx, func(s *account.Settings) error {
+			if err := setting.set(s, c.Value); err != nil {
+				return fmt.Errorf("%q is not a value of %s. Give %s", c.Value, setting.name, setting.values)
+			}
+			return nil
+		})
 		if err != nil {
-			return err
-		}
-		if err := setting.set(&s, c.Value); err != nil {
-			return fmt.Errorf("%q is not a value of %s. Give %s", c.Value, setting.name, setting.values)
-		}
-		if err := st.settings.Set(ctx, s); err != nil {
 			return err
 		}
 		if _, err := fmt.Fprintf(h.Stdout, "The setting %s is now %s.\n", setting.name, setting.get(s)); err != nil {

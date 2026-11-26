@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/web/msg"
@@ -117,40 +118,51 @@ func (s *Site) redirectToConfirm(w http.ResponseWriter, r *http.Request) {
 
 // returnPage returns the page r comes back to once the visitor has signed
 // in, or confirmed it is them, or fallback when it has none to go back to.
-// For a GET or a HEAD, that is the page r asked for, its path and query.
-// For any other method, such as a form's POST, it is the page that sent
-// r: its Referer's path, with no query, when the Referer is a URL of this
-// site, and its path a page (isPage). It is never the path a POST was
-// sent to, which may take no GET. Either way, the page must be one that
-// pageNext takes; otherwise it is fallback.
+// For a GET or a HEAD, that is the path r asked for. For any other method,
+// such as a form's POST, it is the page that sent r: its Referer's path,
+// when the Referer is a URL of this site, and its path a page (isPage).
+// It is never the path a POST was sent to, which may take no GET. Either
+// way the path alone, never a query, which may hold what no next may
+// carry, such as a token; and the path must be one that pagePath and
+// pageNext take, or it is fallback.
 func (s *Site) returnPage(r *http.Request, fallback localPath) localPath {
+	var path string
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		if p, ok := pageNext(r.URL.RequestURI()); ok {
-			return p
+		p, ok := pagePath(r.URL)
+		if !ok {
+			return fallback
 		}
-		return fallback
+		path = p
+	} else {
+		p, ok := refererPath(s.origin, r.Referer())
+		if !ok || !s.isPage(p) {
+			return fallback
+		}
+		path = p
 	}
-	path, ok := refererPath(s.origin, r.Referer())
-	if !ok || !s.isPage(path) {
-		return fallback
-	}
-	if p, ok := pageNext(path); ok {
-		return p
+	if next, ok := pageNext(path); ok {
+		return next
 	}
 	return fallback
 }
 
-// refererPath returns the path of referer, a Referer header's value, when
-// it is a URL of the site at origin, which is a BaseURL's String: of the
-// same scheme, host and port, with no user information, and a path that
-// starts with /. The path is in the form it was sent in, its escapes kept,
-// and holds no // and no \, either as sent or once its escapes are
-// decoded. Any query or fragment is left out.
+// refererPath returns the path of referer, a Referer header's value, as
+// pagePath gives it, when referer is a URL of the site at origin, which is
+// a BaseURL's String: of the same scheme, host and port, with no user
+// information.
 func refererPath(origin, referer string) (string, bool) {
 	u, err := url.Parse(referer)
 	if err != nil || u.User != nil || u.Opaque != "" || u.Scheme+"://"+u.Host != origin {
 		return "", false
 	}
+	return pagePath(u)
+}
+
+// pagePath returns u's path in the form it was sent in, its escapes kept,
+// when it starts with / and holds no //, no \ and no control character,
+// either as sent or once its escapes are decoded. Its query and fragment
+// are left out.
+func pagePath(u *url.URL) (string, bool) {
 	path := u.EscapedPath()
 	if !strings.HasPrefix(path, "/") || unsafePath(path) || unsafePath(u.Path) {
 		return "", false
@@ -159,15 +171,16 @@ func refererPath(origin, referer string) (string, bool) {
 }
 
 // unsafePath reports whether p holds // or \, which a browser may read
-// as the start of another host.
+// as the start of another host, or a control character, which a browser
+// may drop before it reads a URL.
 func unsafePath(p string) bool {
-	return strings.Contains(p, "//") || strings.Contains(p, `\`)
+	return strings.Contains(p, "//") || strings.Contains(p, `\`) || strings.ContainsFunc(p, unicode.IsControl)
 }
 
 // pageNext returns p as the next of a sign-in or a step-up, or false
-// unless parseLocalPath takes it and it holds no // and no \ anywhere:
-// stricter than the theme switch's next, as it comes from a header a page
-// does not choose.
+// unless parseLocalPath takes it and unsafePath does not: stricter than
+// the theme switch's next, as it comes from a request's path or a header
+// that no page of the site chose.
 func pageNext(p string) (localPath, bool) {
 	if unsafePath(p) {
 		return localPath{}, false

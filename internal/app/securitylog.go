@@ -452,7 +452,8 @@ func (l *SecurityLog) oldest() int64 {
 }
 
 // eventOf returns the Event a row of the security log holds, or an error
-// when the row holds a spelling this Pisati does not write. List's rows
+// when the row holds a spelling this Pisati does not write, or a detail
+// its kind does not have. List's rows
 // are converted to All's, whose columns they share.
 func eventOf(r storedb.AllSecurityEventsRow) (Event, error) {
 	var errs []error
@@ -474,12 +475,19 @@ func eventOf(r storedb.AllSecurityEventsRow) (Event, error) {
 			errs = append(errs, err)
 		}
 	}
-	if r.Detail.Valid {
+	// The detail means what the kind says it does, and only role-changed
+	// has one yet: its role.
+	switch {
+	case e.Kind == EventRoleChanged && r.Detail.Valid:
 		role, err := account.ParseRole(r.Detail.String)
 		if err != nil {
 			errs = append(errs, err)
 		}
 		e.Detail = DetailRole(role)
+	case e.Kind == EventRoleChanged:
+		errs = append(errs, errors.New("a role change holds no role"))
+	case r.Detail.Valid:
+		errs = append(errs, fmt.Errorf("an event of the kind %s holds a detail, which that kind does not have", e.Kind))
 	}
 	if r.AgentBrowser.Valid {
 		if e.Agent.Browser, err = auth.ParseBrowser(r.AgentBrowser.String); err != nil {
@@ -507,7 +515,7 @@ func (l *SecurityLog) Sweep(ctx context.Context) (int, error) {
 	}
 	before := l.oldest()
 	n, err := sweepInBatches(ctx, l.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
-		return q.SweepSecurityEvents(ctx, storedb.SweepSecurityEventsParams{Before: before, Batch: sweepBatch})
+		return q.SweepSecurityEvents(ctx, storedb.SweepSecurityEventsParams{Before: before, Batch: rowBatch})
 	})
 	if err != nil {
 		return n, fmt.Errorf("the security events past their retention cannot be deleted from the database: %w", err)
