@@ -121,9 +121,9 @@ func TestStatePersists(t *testing.T) {
 // sameTables checks that the database in got, the copy of the state
 // directory that the container what left, holds what the one in want
 // holds: the same schema, River's job tables included, and the same rows,
-// in an order fixed by every column, in each table but River's. River
-// writes its records of its leader and its queue for as long as Pisati
-// serves. Each copy is opened read-only and immutable, so that reading it
+// in an order fixed by every column, in each table but River's, and in
+// sqlite_sequence but for River's tables' counters. River writes its
+// records of its leader and its queue for as long as Pisati serves. Each copy is opened read-only and immutable, so that reading it
 // writes nothing to it. Its details give counts alone, never a row.
 func sameTables(ctx context.Context, tb testing.TB, checks *harness.Checks, what string, want, got map[string]copied) {
 	tb.Helper()
@@ -164,7 +164,13 @@ func sameTables(ctx context.Context, tb testing.TB, checks *harness.Checks, what
 		for _, c := range columns {
 			order = append(order, quoted(c))
 		}
-		query := "SELECT * FROM " + quoted(name) + " ORDER BY " + strings.Join(order, ", ")
+		query := "SELECT * FROM " + quoted(name)
+		if name == "sqlite_sequence" {
+			// River's job and notification tables count their IDs here too,
+			// which any job River queues moves.
+			query += ` WHERE name NOT LIKE 'river\_%' ESCAPE '\'`
+		}
+		query += " ORDER BY " + strings.Join(order, ", ")
 		sameRows(ctx, checks, what+" leaves the table "+name+" as the first left it", first, second, query)
 	}
 }
