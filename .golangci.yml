@@ -196,7 +196,12 @@ linters:
             # templ itself and its runtime
             - github.com/a-h/templ$
             - github.com/a-h/templ/runtime$
-            - golang.org/x/crypto/chacha20poly1305 # XChaCha20-Poly1305, which seals fields and wraps the data keys
+            - golang.org/x/crypto/chacha20poly1305 # XChaCha20-Poly1305, with which the main key wraps the keyset of data keys
+            # Tink, which keeps the data keys as one keyset and seals fields
+            # with them: exactly these three packages
+            - github.com/tink-crypto/tink-go/v2/aead$ # the XChaCha20-Poly1305 key template, and the AEAD a keyset makes
+            - github.com/tink-crypto/tink-go/v2/keyset$ # the keyset: its handle, its manager, which adds keys, and its binary reader and writer
+            - github.com/tink-crypto/tink-go/v2/tink$ # the AEAD interface, which the main key's wrapping implements
             - github.com/alecthomas/kong$ # the command line's parser, which the design names
             - golang.org/x/sync/errgroup # serve's goroutines, which stop together
             - golang.org/x/time/rate$ # the token buckets of the per-IP limiter
@@ -230,9 +235,11 @@ linters:
             - go.uber.org/goleak
             - github.com/divbast/ci # the acceptance suite's harness and contract
             - github.com/pelletier/go-toml/v2 # decodes a file Load accepted as a map, to check each key it holds
-            - golang.org/x/crypto/chacha20poly1305 # checks the sealed format against the cipher itself
+            - golang.org/x/crypto/chacha20poly1305 # decrypts the keyset's wrapping with the cipher itself, to check it and to read the keys
+            - github.com/tink-crypto/tink-go/v2/keyset$ # reads the keyset row as Tink does
+            - github.com/tink-crypto/tink-go/v2/proto/tink_go_proto$ # the keyset's messages, to read the keys the keyset holds and change them
             - go.opentelemetry.io/proto/otlp # decodes what the OTLP exporter sends, to check it
-            - google.golang.org/protobuf/proto # the same
+            - google.golang.org/protobuf/proto # the same, and the keyset's messages
             - golang.org/x/net/html # parses a page as a browser does, to check every element it holds
         # cmd/genicons writes Go source, and its tests check that what it
         # writes is Go, formatted. $gostd leaves out the go/ packages, so

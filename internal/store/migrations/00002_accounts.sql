@@ -1,15 +1,16 @@
 -- SPDX-License-Identifier: AGPL-3.0-only
 -- SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
--- Accounts, the ways they sign in, the site's settings, and each
--- account's security log. Every table is STRICT, every timestamp is an
--- INTEGER count of milliseconds since the Unix epoch, UTC, and every
--- column that holds one of a closed set's spellings is checked against
--- the set. A row that belongs to an account goes with it: its foreign key
--- deletes it with the account (ON DELETE CASCADE) unless it says
--- otherwise, and each such key leads an index, so that the deletion, and
--- each account's lists, find the rows without reading the whole table.
--- Only a deleted account's username stays, as its tombstone.
+-- Accounts, the ways they sign in, the site's settings, each account's
+-- security log, and the keyset that holds the data keys. Every table is
+-- STRICT, every timestamp is an INTEGER count of milliseconds since the
+-- Unix epoch, UTC, and every column that holds one of a closed set's
+-- spellings is checked against the set. A row that belongs to an
+-- account goes with it: its foreign key deletes it with the account (ON
+-- DELETE CASCADE) unless it says otherwise, and each such key leads an
+-- index, so that the deletion, and each account's lists, find the rows
+-- without reading the whole table. Only a deleted account's username
+-- stays, as its tombstone.
 
 -- +goose Up
 
@@ -216,3 +217,16 @@ CREATE INDEX notices_by_user ON notices (user_id);
 -- For the sweep, which deletes the accounts never set up, the oldest
 -- first.
 CREATE INDEX users_unenrolled ON users (created_at) WHERE enrolled_at IS NULL;
+
+-- The data keys become one keyset, which the main key encrypts as a
+-- whole. Nothing ever sealed a value with a key of data_keys, so the
+-- table goes, its index with it, and the next start makes the keyset.
+DROP TABLE data_keys;
+
+-- The data keys: the one row holds Tink's EncryptedKeyset, in its binary
+-- form, as Tink writes it: the keyset, encrypted by the main key, and no
+-- list of its keys in the clear.
+CREATE TABLE keyset (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    encrypted BLOB NOT NULL
+) STRICT;

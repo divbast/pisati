@@ -4,31 +4,33 @@
 // Package crypto seals what Pisati keeps secret in its database, with
 // envelope encryption under XChaCha20-Poly1305.
 //
-// A main key, which LoadMainKey reads from a file the operator names, a
-// systemd credential, or a file Pisati generates on the data volume,
-// wraps the data keys the database keeps in data_keys. A Keyring holds the
-// data keys unwrapped, and seals values with the current one and opens
-// them with whichever sealed them, as each sealed value names its key.
-// Rotate makes a new current key and queues a crypto.reencrypt job, which
-// a Reencrypter runs to re-seal each registered Field under it. Rewrap
-// wraps the data keys under a new main key.
+// The data keys are one keyset, which the database keeps in the one row
+// of its keyset table, encrypted as a whole by the main key, which
+// LoadMainKey reads from a file the operator names, a systemd credential,
+// or a file Pisati generates on the data volume. A Keyring holds the
+// keyset decrypted: it seals values with the keyset's primary key, and
+// opens them with whichever key sealed them, as each sealed value names
+// its key. Rotate adds a new key to the keyset and makes it the primary,
+// and queues a crypto.reencrypt job, which a Reencrypter runs to re-seal
+// each registered Field under it. Rewrap encrypts the keyset under a new
+// main key.
 //
-// A database is of no use without the main key its data keys are
-// wrapped by: OpenKeyring refuses any other with ErrMainKeyMismatch, so
-// back the key up with the database, and restore the two together.
+// A database is of no use without the main key its keyset is encrypted
+// by: OpenKeyring refuses any other with ErrMainKeyMismatch, so back the
+// key up with the database, and restore the two together.
 package crypto
 
 import (
+	"bytes"
 	"context"
-	"crypto/cipher"
+	"database/sql"
+	"encoding/binary"
 	"errors"
-	"fmt"
-	"io"
-	"math"
 	"sync"
-	"time"
 
-	"golang.org/x/crypto/chacha20poly1305"
+	"github.com/tink-crypto/tink-go/v2/aead"
+	"github.com/tink-crypto/tink-go/v2/keyset"
+	"github.com/tink-crypto/tink-go/v2/tink"
 
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/store"
@@ -48,9 +50,9 @@ var (
 	// size or content, not a regular file, open to others in a way its
 	// rules forbid, or, for the key Pisati generates, a symbolic link.
 	ErrKeyFile = errors.New("refused")
-	// ErrMainKeyMismatch is a main key that does not unwrap every data
-	// key the database holds: not the key they were wrapped by, as when
-	// a database is restored without its main key.
+	// ErrMainKeyMismatch is a main key that does not decrypt the keyset
+	// of data keys the database holds: not the key it was encrypted by,
+	// as when a database is restored without its main key.
 	ErrMainKeyMismatch = errors.New("the main key does not unwrap the data keys")
 	// ErrTooShort is a sealed value shorter than any Seal makes.
 	ErrTooShort = errors.New("sealed value too short")
@@ -66,71 +68,98 @@ var (
 	ErrNotAuthentic = errors.New("sealed value failed authentication")
 )
 
-// keyState is a data key's state, as data_keys spells it.
-type keyState string
+// keysetAssoc is the associated data the main key encrypts the keyset
+// with, so that nothing else the main key might encrypt opens as the
+// keyset.
+const keysetAssoc = "pisati keyset"
 
-// The states of a data key: current, the one key that seals, or retired,
-// which only opens what it sealed.
-const (
-	stateCurrent keyState = "current"
-	stateRetired keyState = "retired"
-)
+// keyID is a data key's ID in the keyset: a 32-bit number Tink draws at
+// random for each new key, which four bytes of a sealed value name.
+type keyID uint32
 
-// dataKey is a data key, unwrapped, ready to seal and open with. The
-// cipher sits behind a function, as MainKey's key does, so that fmt never
-// reaches the key it holds.
-type dataKey struct {
-	aead func() cipher.AEAD
+// bytes returns id as a sealed value spells it: four bytes, big-endian.
+func (id keyID) bytes() []byte {
+	return binary.BigEndian.AppendUint32(nil, uint32(id))
 }
 
-// newDataKey returns key as a dataKey.
-func newDataKey(key [keySize]byte) (dataKey, error) {
-	aead, err := chacha20poly1305.NewX(key[:])
+// keys is a keyset in use: its handle, the AEAD Tink makes of it, the ID
+// of its primary key, which seals, and the ID of every key it holds, each
+// of which opens what it sealed. A Keyring swaps them together.
+type keys struct {
+	handle  *keyset.Handle
+	aead    tink.AEAD
+	primary keyID
+	held    map[keyID]struct{}
+}
+
+// newKeys returns the keyset h, ready to seal and open with.
+func newKeys(h *keyset.Handle) (keys, error) {
+	const cannot = "Pisati cannot use the data keys it decrypted from the database, which is a bug in Pisati"
+	primitive, err := aead.New(h)
 	if err != nil {
-		return dataKey{}, err
+		return keys{}, explain.New(err, cannot)
 	}
-	return dataKey{aead: func() cipher.AEAD { return aead }}, nil
+	primary, err := h.Primary()
+	if err != nil {
+		return keys{}, explain.New(err, cannot)
+	}
+	held := make(map[keyID]struct{}, h.Len())
+	for i := range h.Len() {
+		e, err := h.Entry(i)
+		if err != nil {
+			return keys{}, explain.New(err, cannot)
+		}
+		held[keyID(e.KeyID())] = struct{}{}
+	}
+	return keys{handle: h, aead: primitive, primary: keyID(primary.KeyID()), held: held}, nil
 }
 
-// Keyring holds the data keys of one database, unwrapped: the current
-// one, which Seal uses, and the retired ones, which only open what they
-// sealed. Make one with OpenKeyring. Its methods are safe for concurrent
-// use. The zero Keyring holds no key: Seal and Open return an error
-// wrapping ErrInvalid, and Rotate and NewReencrypter refuse it.
+// holds reports whether the keyset holds the key id.
+func (ks keys) holds(id keyID) bool {
+	_, ok := ks.held[id]
+	return ok
+}
+
+// header returns the header of a value the primary key seals: the
+// format's version, then the primary key's ID. It is the prefix Tink
+// writes for the key.
+func (ks keys) header() []byte {
+	return append([]byte{version}, ks.primary.bytes()...)
+}
+
+// Keyring holds the data keys of one database, decrypted: the keyset's
+// primary key, which Seal uses, and its other keys, which only open what
+// they sealed. Make one with OpenKeyring. Its methods are safe for
+// concurrent use. The zero Keyring holds no key: Seal and Open return an
+// error wrapping ErrInvalid, and Rotate and NewReencrypter refuse it.
 type Keyring struct {
 	store   *store.Store
 	mainKey MainKey
-	clock   func() time.Time
-
-	// rndMu makes reads of rnd one at a time: an io.Reader need not be
-	// safe for concurrent use.
-	rndMu sync.Mutex
-	rnd   io.Reader
 
 	// rotating makes Rotates of one Keyring one at a time, so that each
-	// retires the key the one before it made.
+	// adds its key to the keyset the one before it left.
 	rotating sync.Mutex
 
-	mu      sync.RWMutex
-	keys    map[keyID]dataKey
-	current keyID
+	mu   sync.RWMutex
+	keys keys
 }
 
-// OpenKeyring returns the keyring of the database s, with every data key
-// in it unwrapped by m. When s holds no data key yet, it makes the first,
-// current, from 32 bytes of rnd, wrapped by m and created at clock's
-// time, in one IMMEDIATE transaction.
+// OpenKeyring returns the keyring of the database s, with its keyset
+// decrypted by m. When s holds no keyset yet, it makes one, of one new
+// XChaCha20-Poly1305 key, its primary, encrypted by m, in one IMMEDIATE
+// transaction. Each key and nonce comes from crypto/rand.
 //
-// It returns an error wrapping ErrMainKeyMismatch, changing nothing, when s
-// holds data keys and m does not unwrap every one: the database is of no
-// use without the main key they were wrapped by, which must be restored
-// with it. A database whose keys are not exactly one current and the rest
-// retired is refused too. A nil or unopened s, the zero m, or a nil clock
-// or rnd is refused with an error wrapping ErrInvalid, naming every one.
+// It returns an error wrapping ErrMainKeyMismatch, changing nothing, when
+// s holds a keyset that m does not decrypt: the database is of no use
+// without the main key it was encrypted by, which must be restored with
+// it. A changed keyset is refused so too, as no key opens it. A nil or
+// unopened s, or the zero m, is refused with an error wrapping
+// ErrInvalid, naming every one.
 //
-// The Keyring reads clock when Rotate makes a key, and rnd for every key
-// and nonce, one read at a time; Pisati gives it crypto/rand.Reader.
-func OpenKeyring(ctx context.Context, s *store.Store, m MainKey, clock func() time.Time, rnd io.Reader) (*Keyring, error) {
+// The row holds the keyset as Tink writes it, with no list of its keys in
+// the clear, and OpenKeyring trusts none that a row holds: it reads the
+// keys from the keyset that m decrypts alone.
+func OpenKeyring(ctx context.Context, s *store.Store, m MainKey) (*Keyring, error) {
 	var errs []error
 	if s.DB() == nil {
 		errs = append(errs, explain.New(ErrInvalid, "crypto.OpenKeyring was given a store that is not open, %s", bug))
@@ -138,172 +167,123 @@ func OpenKeyring(ctx context.Context, s *store.Store, m MainKey, clock func() ti
 	if m.key == nil {
 		errs = append(errs, explain.New(ErrInvalid, "crypto.OpenKeyring was given a MainKey that holds no key, %s", bug))
 	}
-	if clock == nil {
-		errs = append(errs, explain.New(ErrInvalid, "crypto.OpenKeyring was given no clock, %s", bug))
-	}
-	if rnd == nil {
-		errs = append(errs, explain.New(ErrInvalid, "crypto.OpenKeyring was given no random source, %s", bug))
-	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 
-	k := &Keyring{store: s, mainKey: m, clock: clock, rnd: rnd}
-	var keys map[keyID]dataKey
-	var current keyID
+	var ks keys
 	err := s.InTx(ctx, func(q *storedb.Queries) error {
-		rows, err := q.ListDataKeys(ctx)
+		encrypted, err := q.GetKeyset(ctx)
+		if errors.Is(err, sql.ErrNoRows) {
+			h, _, err := addPrimary(keyset.NewManager())
+			if err != nil {
+				return err
+			}
+			row, err := writeKeyset(m, h)
+			if err != nil {
+				return err
+			}
+			if err := q.InsertKeyset(ctx, row); err != nil {
+				return err
+			}
+			ks, err = newKeys(h)
+			return err
+		}
 		if err != nil {
 			return err
 		}
-		if len(rows) > 0 {
-			keys, current, err = unwrapAll(m, rows)
-			return err
-		}
-		id, dk, err := k.addKey(ctx, q)
+		h, err := readKeyset(m, encrypted)
 		if err != nil {
 			return err
 		}
-		keys, current = map[keyID]dataKey{id: dk}, id
-		return nil
+		ks, err = newKeys(h)
+		return err
 	})
 	if err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot load the data keys from the database")
 	}
-	k.keys, k.current = keys, current
-	return k, nil
+	return &Keyring{store: s, mainKey: m, keys: ks}, nil
 }
 
-// unwrapAll returns every data key of rows unwrapped by m, and which is
-// current. It returns an error wrapping ErrMainKeyMismatch unless m unwraps
-// every one, and an error unless exactly one is current and the rest
-// retired.
-func unwrapAll(m MainKey, rows []storedb.ListDataKeysRow) (map[keyID]dataKey, keyID, error) {
-	keys := make(map[keyID]dataKey, len(rows))
-	var current []keyID
-	unwrapped := 0
-	for _, row := range rows {
-		id, ok := toKeyID(row.ID)
-		if !ok {
-			return nil, 0, badKeyID(row.ID)
-		}
-		key, err := m.unwrap(id, row.Wrapped)
-		if errors.Is(err, errUnwrap) {
-			continue
-		}
-		if err != nil {
-			return nil, 0, err
-		}
-		unwrapped++
-		keys[id], err = newDataKey(key)
-		clear(key[:])
-		if err != nil {
-			return nil, 0, err
-		}
-		switch keyState(row.State) {
-		case stateCurrent:
-			current = append(current, id)
-		case stateRetired:
-		default:
-			return nil, 0, fmt.Errorf("the database's data key %d has the state %q, which is neither %s nor %s, so the "+
-				"database is damaged", row.ID, row.State, stateCurrent, stateRetired)
-		}
-	}
-	if unwrapped < len(rows) {
-		return nil, 0, explain.New(ErrMainKeyMismatch, "the main key decrypts %d of the database's %s, so it is not "+
-			"the main key that encrypts them. Give Pisati the main key that encrypts this database's data keys",
-			unwrapped, explain.Count(int64(len(rows)), "data key", "data keys"))
-	}
-	if len(current) != 1 {
-		return nil, 0, fmt.Errorf("the database has %d current data keys, but it must have exactly 1, so it is damaged",
-			len(current))
-	}
-	return keys, current[0], nil
-}
-
-// addKey stores a new data key through q, which runs in a transaction,
-// as the current one, wrapped by the keyring's main key, and returns it.
-// The caller retires the key that was current first, and installs the
-// new one in the keyring only once the transaction commits.
-func (k *Keyring) addKey(ctx context.Context, q *storedb.Queries) (keyID, dataKey, error) {
-	var key [keySize]byte
-	defer clear(key[:])
-	var nonce [nonceSize]byte
-	if err := k.read(key[:], nonce[:]); err != nil {
-		return 0, dataKey{}, explain.Wrap(err, "Pisati cannot get random bytes for a new data key")
-	}
-	next, err := q.NextDataKeyID(ctx)
+// addPrimary adds a new key to the keyset km manages, and makes it the
+// primary: an XChaCha20-Poly1305 key with Tink's prefix, the format's
+// version and the key's ID, whose ID no key km holds has. It returns the
+// keyset km then holds, and the new key's ID.
+func addPrimary(km *keyset.Manager) (*keyset.Handle, keyID, error) {
+	const cannot = "Pisati cannot make a new data key, which is a bug in Pisati"
+	id, err := km.Add(aead.XChaCha20Poly1305KeyTemplate())
 	if err != nil {
-		return 0, dataKey{}, err
+		return nil, 0, explain.New(err, cannot)
 	}
-	id, ok := toKeyID(next)
-	if !ok {
-		return 0, dataKey{}, fmt.Errorf("the next data key would have the ID %d, which is larger than the largest a "+
-			"data key can have, %d", next, uint32(math.MaxUint32))
+	if err := km.SetPrimary(id); err != nil {
+		return nil, 0, explain.New(err, cannot)
 	}
-	wrapped, err := k.mainKey.wrap(nonce, id, key)
+	h, err := km.Handle()
 	if err != nil {
-		return 0, dataKey{}, err
+		return nil, 0, explain.New(err, cannot)
 	}
-	if err := q.InsertCurrentDataKey(ctx, storedb.InsertCurrentDataKeyParams{
-		ID:        next,
-		Wrapped:   wrapped,
-		CreatedAt: k.clock().UnixMilli(),
-	}); err != nil {
-		return 0, dataKey{}, err
-	}
-	dk, err := newDataKey(key)
-	return id, dk, err
+	return h, keyID(id), nil
 }
 
-// read fills each of bufs from the random source, one caller at a time.
-func (k *Keyring) read(bufs ...[]byte) error {
-	k.rndMu.Lock()
-	defer k.rndMu.Unlock()
-	for _, b := range bufs {
-		if _, err := io.ReadFull(k.rnd, b); err != nil {
-			return err
-		}
+// readKeyset returns the keyset that encrypted, the keyset row, holds,
+// decrypted by m. It returns an error wrapping ErrMainKeyMismatch when m
+// does not open it, and an error that the database is damaged when the
+// row holds no keyset. Neither shows Tink's own text.
+func readKeyset(m MainKey, encrypted []byte) (*keyset.Handle, error) {
+	kek := &mainKeyAEAD{key: m}
+	h, err := keyset.ReadWithAssociatedData(keyset.NewBinaryReader(bytes.NewReader(encrypted)), kek,
+		[]byte(keysetAssoc))
+	switch {
+	case err == nil:
+		return h, nil
+	case kek.refused:
+		return nil, explain.New(ErrMainKeyMismatch, "the main key does not decrypt the database's data keys, so it is "+
+			"not the main key that encrypts them. Give Pisati the main key that encrypts this database's data keys")
 	}
-	return nil
+	return nil, explain.New(err, "the database's data keys cannot be read, as what the database holds in their place is "+
+		"not data keys Pisati wrote, so the database is damaged. Restore the database from a backup, with the main key "+
+		"that encrypts its data keys")
+}
+
+// writeKeyset returns the keyset h encrypted by m, as the keyset row
+// holds it.
+func writeKeyset(m MainKey, h *keyset.Handle) ([]byte, error) {
+	var row bytes.Buffer
+	if err := h.WriteWithAssociatedData(keyset.NewBinaryWriter(&row), &mainKeyAEAD{key: m}, []byte(keysetAssoc)); err != nil {
+		return nil, explain.New(err, "Pisati cannot encrypt the data keys with the main key, %s", bug)
+	}
+	return row.Bytes(), nil
+}
+
+// current returns the keyset in use, and whether the keyring holds one:
+// a Keyring that OpenKeyring did not return holds none.
+func (k *Keyring) current() (keys, bool) {
+	if k == nil {
+		return keys{}, false
+	}
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.keys, k.keys.aead != nil
 }
 
 // opened returns an error wrapping ErrInvalid for a Keyring that
 // OpenKeyring did not return.
 func (k *Keyring) opened() error {
-	if k == nil || k.keys == nil {
-		return explain.New(ErrInvalid, "a crypto.Keyring that crypto.OpenKeyring did not return was used, %s", bug)
+	if _, ok := k.current(); !ok {
+		return notOpened()
 	}
 	return nil
 }
 
-// badKeyID is the error for the data key whose row has the ID id, which no
-// data key can have.
-func badKeyID(id int64) error {
-	return fmt.Errorf("the database's data key %d has an ID that is not from 1 to %d, so the database is damaged", id,
-		uint32(math.MaxUint32))
+// notOpened is the error for a Keyring that OpenKeyring did not return.
+func notOpened() error {
+	return explain.New(ErrInvalid, "a crypto.Keyring that crypto.OpenKeyring did not return was used, %s", bug)
 }
 
-// currentKey returns the current data key and its ID.
-func (k *Keyring) currentKey() (keyID, dataKey) {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
-	return k.current, k.keys[k.current]
-}
-
-// key returns the data key id, and whether the keyring holds it.
-func (k *Keyring) key(id keyID) (dataKey, bool) {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
-	dk, ok := k.keys[id]
-	return dk, ok
-}
-
-// install makes dk, the data key id, which has just been committed as the
-// current one, the key Seal uses.
-func (k *Keyring) install(id keyID, dk dataKey) {
+// install makes ks, the keyset that has just been committed, the one Seal
+// and Open use.
+func (k *Keyring) install(ks keys) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.keys[id] = dk
-	k.current = id
+	k.keys = ks
 }

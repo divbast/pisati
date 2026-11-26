@@ -399,7 +399,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
-	keyring, err := openKeyring(ctx, h, st, cfg.Keys.MainKey, key, origin)
+	keyring, err := openKeyring(ctx, st, cfg.Keys.MainKey, key, origin)
 	if err != nil {
 		return nil, err
 	}

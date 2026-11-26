@@ -9,101 +9,37 @@ import (
 	"context"
 )
 
-const insertCurrentDataKey = `-- name: InsertCurrentDataKey :exec
-INSERT INTO data_keys (id, wrapped, created_at, state)
-VALUES (?, ?, ?, 'current')
+const getKeyset = `-- name: GetKeyset :one
+SELECT encrypted FROM keyset WHERE id = 1
 `
 
-type InsertCurrentDataKeyParams struct {
-	ID        int64
-	Wrapped   []byte
-	CreatedAt int64
+// GetKeyset returns the keyset, encrypted, from its one row.
+func (q *Queries) GetKeyset(ctx context.Context) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, getKeyset)
+	var encrypted []byte
+	err := row.Scan(&encrypted)
+	return encrypted, err
 }
 
-// InsertCurrentDataKey stores the data key id, wrapped, as the current
-// one. The caller retires the key that was current first, in the same
-// transaction.
-func (q *Queries) InsertCurrentDataKey(ctx context.Context, arg InsertCurrentDataKeyParams) error {
-	_, err := q.db.ExecContext(ctx, insertCurrentDataKey, arg.ID, arg.Wrapped, arg.CreatedAt)
+const insertKeyset = `-- name: InsertKeyset :exec
+INSERT INTO keyset (id, encrypted) VALUES (1, ?)
+`
+
+// InsertKeyset stores the first keyset, encrypted, as the one row. It
+// fails when there is one already.
+func (q *Queries) InsertKeyset(ctx context.Context, encrypted []byte) error {
+	_, err := q.db.ExecContext(ctx, insertKeyset, encrypted)
 	return err
 }
 
-const listDataKeys = `-- name: ListDataKeys :many
-SELECT id, wrapped, state FROM data_keys ORDER BY id
+const updateKeyset = `-- name: UpdateKeyset :execrows
+UPDATE keyset SET encrypted = ? WHERE id = 1
 `
 
-type ListDataKeysRow struct {
-	ID      int64
-	Wrapped []byte
-	State   string
-}
-
-// ListDataKeys returns every data key, wrapped, in the order of their IDs.
-func (q *Queries) ListDataKeys(ctx context.Context) ([]ListDataKeysRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDataKeys)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListDataKeysRow
-	for rows.Next() {
-		var i ListDataKeysRow
-		if err := rows.Scan(&i.ID, &i.Wrapped, &i.State); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const nextDataKeyID = `-- name: NextDataKeyID :one
-SELECT CAST(COALESCE(MAX(id), 0) + 1 AS INTEGER) AS next_id FROM data_keys
-`
-
-// NextDataKeyID returns the ID one past the largest a data key has, or 1
-// when there is none. No data key is ever deleted, so no ID is used
-// twice. Run in an IMMEDIATE transaction, two callers never get the same
-// ID.
-func (q *Queries) NextDataKeyID(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, nextDataKeyID)
-	var next_id int64
-	err := row.Scan(&next_id)
-	return next_id, err
-}
-
-const retireDataKey = `-- name: RetireDataKey :execrows
-UPDATE data_keys SET state = 'retired' WHERE id = ? AND state = 'current'
-`
-
-// RetireDataKey makes the data key id retired, if it is the current one,
-// and returns how many rows it changed: 1, or 0 when id is not current.
-func (q *Queries) RetireDataKey(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, retireDataKey, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const rewrapDataKey = `-- name: RewrapDataKey :execrows
-UPDATE data_keys SET wrapped = ? WHERE id = ?
-`
-
-type RewrapDataKeyParams struct {
-	Wrapped []byte
-	ID      int64
-}
-
-// RewrapDataKey replaces the wrapped form of the data key id, and returns
-// how many rows it changed: 1, or 0 when there is no such key.
-func (q *Queries) RewrapDataKey(ctx context.Context, arg RewrapDataKeyParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, rewrapDataKey, arg.Wrapped, arg.ID)
+// UpdateKeyset replaces the keyset, encrypted, and returns how many rows
+// it changed: 1, or 0 when there is no keyset.
+func (q *Queries) UpdateKeyset(ctx context.Context, encrypted []byte) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateKeyset, encrypted)
 	if err != nil {
 		return 0, err
 	}

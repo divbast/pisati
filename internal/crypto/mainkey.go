@@ -9,18 +9,17 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 
+	"github.com/tink-crypto/tink-go/v2/tink"
 	"golang.org/x/crypto/chacha20poly1305"
 
 	"github.com/divbast/pisati/internal/config"
@@ -36,9 +35,6 @@ const (
 	nonceSize = chacha20poly1305.NonceSizeX
 	// tagSize is the authentication tag each ciphertext carries.
 	tagSize = chacha20poly1305.Overhead
-	// wrappedSize is a wrapped data key: its nonce, then the key
-	// encrypted, then the tag.
-	wrappedSize = nonceSize + keySize + tagSize
 
 	// keyChars is a key in a key file: 32 bytes in standard base64, with
 	// its one character of padding.
@@ -68,10 +64,10 @@ const (
 	bug = "which is a bug in Pisati"
 )
 
-// MainKey is the main key, which wraps the data keys the database keeps.
-// It never shows the key: String, fmt (every verb), slog and
-// encoding/json all show [redacted], also when a MainKey sits in another
-// value's unexported field. MainKeys do not compare with ==, which would
+// MainKey is the main key, which encrypts the keyset of data keys the
+// database keeps. It never shows the key: String, fmt (every verb), slog
+// and encoding/json all show [redacted], also when a MainKey sits in
+// another value's unexported field. MainKeys do not compare with ==, which would
 // compare keys in variable time. The zero MainKey holds no key, and
 // OpenKeyring, Rewrap and Rotate refuse it.
 type MainKey struct {
@@ -118,55 +114,78 @@ func (m MainKey) aead() (cipher.AEAD, error) {
 	return chacha20poly1305.NewX(key[:])
 }
 
-// keyID is a data key's ID, as the data_keys table numbers it: from 1 to
-// 2^32-1, so that four bytes of a sealed value name it.
-type keyID uint32
-
-// toKeyID returns n as a keyID, and whether it is one.
-func toKeyID(n int64) (keyID, bool) {
-	if n < 1 || n > math.MaxUint32 {
-		return 0, false
-	}
-	return keyID(n), true
-}
-
-// bytes returns id as a sealed value spells it: four bytes, big-endian.
-func (id keyID) bytes() []byte {
-	return binary.BigEndian.AppendUint32(nil, uint32(id))
-}
-
-// wrap returns dk wrapped by m as the data key id: nonce, then dk
-// encrypted with id as the associated data, so that the wrapped key opens
-// only as the key of row id, never moved to another.
-func (m MainKey) wrap(nonce [nonceSize]byte, id keyID, dk [keySize]byte) ([]byte, error) {
+// seal returns plain encrypted by m, with assoc as the associated data: a
+// nonce of 24 bytes from crypto/rand, then the XChaCha20-Poly1305
+// ciphertext of plain with its tag. It seals what the keyset is
+// serialised as, which is small: it is never near the 256 GiB that
+// XChaCha20-Poly1305 seals at most.
+func (m MainKey) seal(plain, assoc []byte) ([]byte, error) {
 	aead, err := m.aead()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]byte, nonceSize, wrappedSize)
-	copy(out, nonce[:])
-	return aead.Seal(out, nonce[:], dk[:], id.bytes()), nil
+	out := make([]byte, nonceSize, nonceSize+len(plain)+tagSize)
+	if _, err := rand.Read(out); err != nil {
+		return nil, err
+	}
+	return aead.Seal(out, out[:nonceSize], plain, assoc), nil
 }
 
-// errUnwrap is a wrapped key that does not open under the main key as
-// the key of its row.
-var errUnwrap = errors.New("the wrapped data key does not open")
+// errTooShort and errNotAuthentic are what open returns for a value that
+// seal did not make: one shorter than a nonce and a tag, which no key
+// made, or one that fails authentication under m and assoc.
+var (
+	errTooShort     = errors.New("the encrypted value is shorter than a nonce and a tag")
+	errNotAuthentic = errors.New("the encrypted value fails authentication")
+)
 
-// unwrap returns the data key id that m wrapped as wrapped, or errUnwrap.
-func (m MainKey) unwrap(id keyID, wrapped []byte) ([keySize]byte, error) {
+// open returns what sealed holds, once it has authenticated it under m
+// with assoc as the associated data, as seal sealed it. It returns
+// errTooShort or errNotAuthentic for a value seal did not make so.
+func (m MainKey) open(sealed, assoc []byte) ([]byte, error) {
 	aead, err := m.aead()
 	if err != nil {
-		return [keySize]byte{}, err
+		return nil, err
 	}
-	if len(wrapped) != wrappedSize {
-		return [keySize]byte{}, errUnwrap
+	if len(sealed) < nonceSize+tagSize {
+		return nil, errTooShort
 	}
-	dk, err := aead.Open(nil, wrapped[:nonceSize], wrapped[nonceSize:], id.bytes())
+	plain, err := aead.Open(nil, sealed[:nonceSize], sealed[nonceSize:], assoc)
 	if err != nil {
-		return [keySize]byte{}, errUnwrap
+		return nil, errNotAuthentic
 	}
-	defer clear(dk)
-	return [keySize]byte(dk), nil
+	return plain, nil
+}
+
+// mainKeyAEAD is the main key as the AEAD that the keyset's handle is
+// encrypted and decrypted with. Tink tells a failure to decrypt only in
+// the text of its error, so mainKeyAEAD notes whether Decrypt refused a
+// value that failed authentication: a key that does not open the
+// keyset. Make one for each read of a keyset, as the note is that read's.
+type mainKeyAEAD struct {
+	key MainKey
+	// refused is whether Decrypt has refused a value that failed
+	// authentication.
+	refused bool
+}
+
+// The keyset's handle takes the AEAD the main key is.
+var _ tink.AEAD = (*mainKeyAEAD)(nil)
+
+// Encrypt returns plain encrypted by the main key, with assoc as the
+// associated data.
+func (a *mainKeyAEAD) Encrypt(plain, assoc []byte) ([]byte, error) {
+	return a.key.seal(plain, assoc)
+}
+
+// Decrypt returns what Encrypt sealed as sealed under assoc, and notes a
+// value that fails authentication.
+func (a *mainKeyAEAD) Decrypt(sealed, assoc []byte) ([]byte, error) {
+	plain, err := a.key.open(sealed, assoc)
+	if errors.Is(err, errNotAuthentic) {
+		a.refused = true
+	}
+	return plain, err
 }
 
 // LoadMainKey returns the main key from where src says it is. It checks

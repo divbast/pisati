@@ -5,15 +5,16 @@ package crypto_test
 
 import (
 	"bytes"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
-	"time"
 
+	tinkpb "github.com/tink-crypto/tink-go/v2/proto/tink_go_proto"
 	"golang.org/x/crypto/chacha20poly1305"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/crypto"
@@ -22,8 +23,9 @@ import (
 
 func TestSealOpenRoundTrip(t *testing.T) {
 	s := newStore(t)
-	m := newMainKey(t)
+	m, key := newMainKeyBytes(t)
 	k := openKeyring(t, s, m)
+	primary := keyList(t, s, key).primary
 	const plain, assoc = "a value worth keeping", "where it lives"
 
 	first, second := seal(t, k, plain, assoc), seal(t, k, plain, assoc)
@@ -35,8 +37,8 @@ func TestSealOpenRoundTrip(t *testing.T) {
 		if len(sealed) != overhead+len(plain) {
 			t.Errorf("sealed value of %d bytes, want %d: a header, a nonce, the ciphertext and a tag", len(sealed), overhead+len(plain))
 		}
-		if sealed[0] != 0x01 || keyIDOf(sealed) != 1 {
-			t.Errorf("header % x, want version 1 and the first data key, 1", sealed[:headerSize])
+		if sealed[0] != 0x01 || keyIDOf(sealed) != primary {
+			t.Errorf("header % x, want version 1 and the primary key, %d", sealed[:headerSize], primary)
 		}
 	}
 
@@ -91,6 +93,7 @@ func TestSealOpenRoundTrip(t *testing.T) {
 	})
 
 	t.Run("refused", func(t *testing.T) {
+		unheld := unheldKeyID(keyList(t, s, key))
 		for _, c := range []struct {
 			name   string
 			sealed []byte
@@ -101,8 +104,7 @@ func TestSealOpenRoundTrip(t *testing.T) {
 			{"no associated data", first, "", crypto.ErrNotAuthentic},
 			{"version 0", append([]byte{0x00}, first[1:]...), assoc, crypto.ErrUnknownVersion},
 			{"version 2", append([]byte{0x02}, first[1:]...), assoc, crypto.ErrUnknownVersion},
-			{"an unknown key ID", withKeyID(first, 7), assoc, crypto.ErrUnknownKey},
-			{"key ID 0", withKeyID(first, 0), assoc, crypto.ErrUnknownKey},
+			{"an unknown key ID", withKeyID(first, unheld), assoc, crypto.ErrUnknownKey},
 			{"a byte more", append(bytes.Clone(first), 0), assoc, crypto.ErrNotAuthentic},
 			{"a byte less", first[:len(first)-1], assoc, crypto.ErrNotAuthentic},
 			{"nothing", nil, assoc, crypto.ErrTooShort},
@@ -120,54 +122,149 @@ func TestSealOpenRoundTrip(t *testing.T) {
 	})
 
 	t.Run("the header is authenticated", func(t *testing.T) {
-		// A random source of one byte draws the same data key twice, so
-		// keys 1 and 2 are one key under two IDs: only the header's
-		// authentication tells a value moved from one to the other.
+		// The keyset is given a second key of the primary's own bytes,
+		// under another ID: only the header's authentication tells a
+		// value moved from one to the other.
 		s := newStore(t)
-		k, err := crypto.OpenKeyring(t.Context(), s, newMainKey(t), clock, constReader(0x42))
-		if err != nil {
-			t.Fatal(err)
+		m, mainKey := newMainKeyBytes(t)
+		openKeyring(t, s, m)
+		ks := decryptKeyset(t, s, mainKey)
+		if len(ks.GetKey()) != 1 {
+			t.Fatalf("a new keyset holds %d keys, want 1", len(ks.GetKey()))
 		}
-		if err := crypto.Rotate(t.Context(), s, k); err != nil {
-			t.Fatal(err)
-		}
+		original := ks.GetKey()[0]
+		twin := proto.CloneOf(original)
+		twin.KeyId = unheldKeyID(keyList(t, s, mainKey))
+		ks.Key = append(ks.Key, twin)
+		storeKeyset(t, s, mainKey, ks)
+
+		k := openKeyring(t, s, m)
 		sealed := seal(t, k, plain, assoc)
-		if keyIDOf(sealed) != 2 {
-			t.Fatalf("sealed under key %d, want 2", keyIDOf(sealed))
+		if id := keyIDOf(sealed); id != original.GetKeyId() {
+			t.Fatalf("sealed under key %d, want the primary, %d", id, original.GetKeyId())
 		}
-		if _, err := k.Open(withKeyID(sealed, 1), []byte(assoc)); !errors.Is(err, crypto.ErrNotAuthentic) {
-			t.Errorf("a value moved to key 1: %v, want ErrNotAuthentic", err)
+		if _, err := k.Open(withKeyID(sealed, twin.GetKeyId()), []byte(assoc)); !errors.Is(err, crypto.ErrNotAuthentic) {
+			t.Errorf("a value moved to a key of the same bytes: %v, want ErrNotAuthentic", err)
 		}
-
-		// The format, checked against the cipher itself: the data key is
-		// 32 bytes of 0x42, and so is every nonce.
-		aead, err := chacha20poly1305.NewX(bytes.Repeat([]byte{0x42}, 32))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if nonce := sealed[headerSize : headerSize+nonceSize]; !bytes.Equal(nonce, bytes.Repeat([]byte{0x42}, nonceSize)) {
-			t.Fatalf("nonce % x, want the random source's", nonce)
-		}
-		body := sealed[headerSize+nonceSize:]
-		got, err := aead.Open(nil, sealed[headerSize:headerSize+nonceSize], body, append(bytes.Clone(sealed[:headerSize]), assoc...))
-		if err != nil || string(got) != plain {
-			t.Errorf("XChaCha20-Poly1305 under the header and then the associated data: %q, %v; want %q", got, err, plain)
-		}
-		if _, err := aead.Open(nil, sealed[headerSize:headerSize+nonceSize], body, []byte(assoc)); err == nil {
-			t.Error("the value opens under the associated data alone: the header is not authenticated")
-		}
+		wantOpens(t, k, sealed, assoc, plain)
 	})
+}
 
-	t.Run("a random source that fails", func(t *testing.T) {
-		// The keyring exists, so opening it draws nothing.
-		k, err := crypto.OpenKeyring(t.Context(), s, m, clock, failingReader{})
-		if err != nil {
-			t.Fatal(err)
+func TestSealedFormat(t *testing.T) {
+	s := newStore(t)
+	m, key := newMainKeyBytes(t)
+	k := openKeyring(t, s, m)
+	const plain, assoc = "a value worth keeping", "where it lives"
+	first, second := seal(t, k, plain, assoc), seal(t, k, plain, assoc)
+	primary := keyList(t, s, key).primary
+
+	for _, sealed := range [][]byte{first, second} {
+		if len(sealed) != len(plain)+45 {
+			t.Errorf("sealed value of %d bytes, want %d: 45 more than the plaintext", len(sealed), len(plain)+45)
 		}
-		if sealed, err := k.Seal([]byte(plain), nil); err == nil || sealed != nil {
-			t.Errorf("Seal with no randomness: % x, %v; want an error", sealed, err)
+		if sealed[0] != 0x01 {
+			t.Errorf("byte 0 is %#x, want the format's version, 0x01", sealed[0])
 		}
-	})
+		if id := keyIDOf(sealed); id != primary {
+			t.Errorf("bytes 1-4 name the key %d, want the keyset's primary key, %d", id, primary)
+		}
+	}
+	if bytes.Equal(first[headerSize:headerSize+nonceSize], second[headerSize:headerSize+nonceSize]) {
+		t.Error("two seals of one value share bytes 5-28, the nonce: each needs a nonce of its own")
+	}
+	wantOpens(t, k, first, assoc, plain)
+	for _, other := range []string{"", "where it does not live", assoc + "\x00"} {
+		if _, err := k.Open(first, []byte(other)); !errors.Is(err, crypto.ErrNotAuthentic) {
+			t.Errorf("Open under the associated data %q: %v, want ErrNotAuthentic", other, err)
+		}
+	}
+
+	// A value under the newest key, moved to the key before it, which
+	// the keyset holds.
+	if err := crypto.Rotate(t.Context(), s, k); err != nil {
+		t.Fatal(err)
+	}
+	newest := seal(t, k, plain, assoc)
+	if keyIDOf(newest) == primary {
+		t.Fatal("after Rotate, Seal still uses the key before")
+	}
+	if _, err := k.Open(withKeyID(newest, primary), []byte(assoc)); !errors.Is(err, crypto.ErrNotAuthentic) {
+		t.Errorf("a value moved to another key the keyset holds: %v, want ErrNotAuthentic", err)
+	}
+}
+
+func TestKeysetWrappedByMainKey(t *testing.T) {
+	s := newStore(t)
+	m, mainKey := newMainKeyBytes(t)
+	openKeyring(t, s, m)
+
+	// The row is Tink's EncryptedKeyset as its binary writer writes one:
+	// the keyset encrypted, and no list of its keys in the clear.
+	ek := encryptedKeyset(t, s)
+	if info := ek.GetKeysetInfo(); info != nil {
+		t.Errorf("the keyset row lists %d keys in the clear, which nothing could check against the keyset",
+			len(info.GetKeyInfo()))
+	}
+
+	// The wrapping, checked against the cipher itself: keyList decrypts
+	// the keyset with XChaCha20-Poly1305 under the main key's bytes and
+	// the associated data "pisati keyset", and under nothing else.
+	wantKeys(t, keyList(t, s, mainKey), 1)
+	wrapped := ek.GetEncryptedKeyset()
+	aead, err := chacha20poly1305.NewX(mainKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range []string{"", "pisati keyset ", "pisati data keys", "field \"keyset\".\"encrypted\"#1"} {
+		if _, err := aead.Open(nil, wrapped[:nonceSize], wrapped[nonceSize:], []byte(other)); err == nil {
+			t.Errorf("the encrypted keyset opens under the associated data %q too", other)
+		}
+	}
+	another, err := chacha20poly1305.NewX(randomKey(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := another.Open(nil, wrapped[:nonceSize], wrapped[nonceSize:], []byte(keysetAssoc)); err == nil {
+		t.Error("the encrypted keyset opens under another main key too")
+	}
+}
+
+func TestClearKeyListNotTrusted(t *testing.T) {
+	// Tink writes no list of the keys in the clear, but reads one should a
+	// row hold it: the keys come from the keyset the main key decrypts
+	// alone.
+	s := newStore(t)
+	m, key := newMainKeyBytes(t)
+	k := openKeyring(t, s, m)
+	sealed := seal(t, k, "value", "assoc")
+	l := keyList(t, s, key)
+	primary, extra := l.primary, unheldKeyID(l)
+
+	// Another primary, and a key the keyset does not hold. Marshalled
+	// here, as Tink's binary writer would leave the list out.
+	ek := encryptedKeyset(t, s)
+	ek.KeysetInfo = &tinkpb.KeysetInfo{PrimaryKeyId: extra, KeyInfo: []*tinkpb.KeysetInfo_KeyInfo{
+		{TypeUrl: xchachaType, Status: tinkpb.KeyStatusType_ENABLED, KeyId: primary, OutputPrefixType: tinkpb.OutputPrefixType_TINK},
+		{TypeUrl: xchachaType, Status: tinkpb.KeyStatusType_ENABLED, KeyId: extra, OutputPrefixType: tinkpb.OutputPrefixType_TINK},
+	}}
+	row, err := proto.Marshal(ek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setKeysetRow(t, s, row)
+	if info := encryptedKeyset(t, s).GetKeysetInfo(); info.GetPrimaryKeyId() != extra || len(info.GetKeyInfo()) != 2 {
+		t.Fatalf("the row does not hold the list written into it: %d keys, the primary %d", len(info.GetKeyInfo()),
+			info.GetPrimaryKeyId())
+	}
+
+	reopened := openKeyring(t, s, m)
+	if id := keyIDOf(seal(t, reopened, "value", "assoc")); id != primary {
+		t.Errorf("sealed under key %d; want the keyset's own primary, %d, not the one the row's list names", id, primary)
+	}
+	wantOpens(t, reopened, sealed, "assoc", "value")
+	if _, err := reopened.Open(withKeyID(sealed, extra), []byte("assoc")); !errors.Is(err, crypto.ErrUnknownKey) {
+		t.Errorf("a value under the key only the row's list names: %v, want ErrUnknownKey", err)
+	}
 }
 
 func TestZeroKeyring(t *testing.T) {
@@ -184,18 +281,17 @@ func TestZeroKeyring(t *testing.T) {
 func TestOpenKeyringRefusesWrongMainKey(t *testing.T) {
 	t.Run("a new database gets its first key", func(t *testing.T) {
 		s := newStore(t)
-		m := newMainKey(t)
+		m, key := newMainKeyBytes(t)
 		k := openKeyring(t, s, m)
-		keys := dataKeys(t, s)
-		if len(keys) != 1 || keys[0].id != 1 || keys[0].state != "current" || keys[0].createdAt != clock().UnixMilli() {
-			t.Fatalf("data keys %+v, want one, current, created at the clock's time", keys)
+		if n := keysetRows(t, s); n != 1 {
+			t.Fatalf("%d keyset rows, want 1", n)
 		}
+		wantKeys(t, keyList(t, s, key), 1)
+		row := keysetRow(t, s)
 		sealed := seal(t, k, "value", "assoc")
-		// Opening it again unwraps that key, and makes none.
+		// Opening it again decrypts that keyset, and makes no key.
 		wantOpens(t, openKeyring(t, s, m), sealed, "assoc", "value")
-		if again := dataKeys(t, s); !sameKeys(keys, again) {
-			t.Errorf("opening the keyring again changed the data keys: %+v, was %+v", again, keys)
-		}
+		wantRow(t, s, row, "opening the keyring again")
 	})
 
 	t.Run("another main key", func(t *testing.T) {
@@ -206,24 +302,22 @@ func TestOpenKeyringRefusesWrongMainKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		sealed := seal(t, k, "value", "assoc")
-		before := dataKeys(t, s)
+		before := keysetRow(t, s)
 
-		other, err := crypto.OpenKeyring(t.Context(), s, newMainKey(t), clock, rand.Reader)
+		other, err := crypto.OpenKeyring(t.Context(), s, newMainKey(t))
 		if !errors.Is(err, crypto.ErrMainKeyMismatch) || other != nil {
 			t.Fatalf("OpenKeyring with another main key: %v, %v; want ErrMainKeyMismatch", other, err)
 		}
-		if after := dataKeys(t, s); !sameKeys(before, after) {
-			t.Errorf("OpenKeyring with another main key changed the data keys: %+v, was %+v", after, before)
-		}
+		wantRow(t, s, before, "OpenKeyring with another main key")
 		wantOpens(t, openKeyring(t, s, m), sealed, "assoc", "value")
 	})
 
 	t.Run("a restored database without its key", func(t *testing.T) {
 		// What serve meets on a database restored without its main key:
-		// none is given, so Pisati generates one, which wraps nothing.
+		// none is given, so Pisati generates one, which encrypts nothing.
 		s := newStore(t)
 		seal(t, openKeyring(t, s, newMainKey(t)), "value", "assoc")
-		before := dataKeys(t, s)
+		before := keysetRow(t, s)
 		state, err := os.OpenRoot(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -237,109 +331,106 @@ func TestOpenKeyringRefusesWrongMainKey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := crypto.OpenKeyring(t.Context(), s, generated, clock, rand.Reader); !errors.Is(err, crypto.ErrMainKeyMismatch) {
+		if _, err := crypto.OpenKeyring(t.Context(), s, generated); !errors.Is(err, crypto.ErrMainKeyMismatch) {
 			t.Fatalf("OpenKeyring with a generated main key: %v, want ErrMainKeyMismatch", err)
 		}
-		if after := dataKeys(t, s); !sameKeys(before, after) {
-			t.Errorf("OpenKeyring with a generated main key changed the data keys: %+v, was %+v", after, before)
-		}
+		wantRow(t, s, before, "OpenKeyring with a generated main key")
 	})
 
-	t.Run("a wrapped key moved to another row", func(t *testing.T) {
-		s := newStore(t)
-		m := newMainKey(t)
-		if err := crypto.Rotate(t.Context(), s, openKeyring(t, s, m)); err != nil {
-			t.Fatal(err)
-		}
-		// Both keys are wrapped by m, each bound to its own ID: swapped,
-		// m unwraps neither.
-		keys := dataKeys(t, s)
-		setWrapped(t, s, 1, keys[1].wrapped)
-		setWrapped(t, s, 2, keys[0].wrapped)
-		swapped := dataKeys(t, s)
-		if _, err := crypto.OpenKeyring(t.Context(), s, m, clock, rand.Reader); !errors.Is(err, crypto.ErrMainKeyMismatch) {
-			t.Fatalf("OpenKeyring with the wrapped keys swapped: %v, want ErrMainKeyMismatch", err)
-		}
-		if after := dataKeys(t, s); !sameKeys(swapped, after) {
-			t.Error("OpenKeyring changed the data keys")
-		}
-	})
-
-	t.Run("a wrapped key changed", func(t *testing.T) {
+	t.Run("the keyset changed", func(t *testing.T) {
+		// An AEAD cannot tell a changed ciphertext from one under another
+		// key: either is a key that does not open it.
 		s := newStore(t)
 		m := newMainKey(t)
 		openKeyring(t, s, m)
-		damageKey(t, s, 1)
-		if _, err := crypto.OpenKeyring(t.Context(), s, m, clock, rand.Reader); !errors.Is(err, crypto.ErrMainKeyMismatch) {
-			t.Fatalf("OpenKeyring with a wrapped key changed: %v, want ErrMainKeyMismatch", err)
+		ek := encryptedKeyset(t, s)
+		ek.EncryptedKeyset[nonceSize+1] ^= 0x01
+		setEncryptedKeyset(t, s, ek)
+		changed := keysetRow(t, s)
+		if _, err := crypto.OpenKeyring(t.Context(), s, m); !errors.Is(err, crypto.ErrMainKeyMismatch) {
+			t.Fatalf("OpenKeyring with the keyset changed: %v, want ErrMainKeyMismatch", err)
 		}
-	})
-
-	t.Run("no current key", func(t *testing.T) {
-		s := newStore(t)
-		m := newMainKey(t)
-		openKeyring(t, s, m)
-		exec(t, s, `UPDATE data_keys SET state = 'retired'`)
-		if _, err := crypto.OpenKeyring(t.Context(), s, m, clock, rand.Reader); err == nil {
-			t.Fatal("OpenKeyring with no current key: no error")
-		}
-		if keys := dataKeys(t, s); len(keys) != 1 {
-			t.Errorf("OpenKeyring with no current key made one: %d keys", len(keys))
-		}
+		wantRow(t, s, changed, "OpenKeyring with the keyset changed")
 	})
 
 	t.Run("what it is given", func(t *testing.T) {
 		s := newStore(t)
 		m := newMainKey(t)
 		for _, c := range []struct {
-			name  string
-			s     *store.Store
-			m     crypto.MainKey
-			clock func() time.Time
+			name string
+			s    *store.Store
+			m    crypto.MainKey
 		}{
-			{name: "no store", m: m, clock: clock},
-			{name: "the zero store", s: new(store.Store), m: m, clock: clock},
-			{name: "the zero main key", s: s, clock: clock},
-			{name: "no clock", s: s, m: m},
+			{name: "no store", m: m},
+			{name: "the zero store", s: new(store.Store), m: m},
+			{name: "the zero main key", s: s},
 		} {
-			if _, err := crypto.OpenKeyring(t.Context(), c.s, c.m, c.clock, rand.Reader); !errors.Is(err, crypto.ErrInvalid) {
+			if _, err := crypto.OpenKeyring(t.Context(), c.s, c.m); !errors.Is(err, crypto.ErrInvalid) {
 				t.Errorf("%s: %v, want ErrInvalid", c.name, err)
 			}
 		}
-		if _, err := crypto.OpenKeyring(t.Context(), s, m, clock, nil); !errors.Is(err, crypto.ErrInvalid) {
-			t.Errorf("no random source: %v, want ErrInvalid", err)
-		}
-		if keys := dataKeys(t, s); len(keys) != 0 {
-			t.Errorf("a refused OpenKeyring made %d keys", len(keys))
+		if n := keysetRows(t, s); n != 0 {
+			t.Errorf("a refused OpenKeyring made %d keyset rows", n)
 		}
 	})
 }
 
-// setWrapped stores wrapped as the data key id's wrapped form.
-func setWrapped(t *testing.T, s *store.Store, id int64, wrapped []byte) {
-	t.Helper()
-	if _, err := s.DB().ExecContext(t.Context(), `UPDATE data_keys SET wrapped = ? WHERE id = ?`, wrapped, id); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// damageKey flips a bit of the data key id's wrapped form, in its
-// ciphertext.
-func damageKey(t *testing.T, s *store.Store, id int64) {
-	t.Helper()
-	for _, k := range dataKeys(t, s) {
-		if k.id == id {
-			k.wrapped[30] ^= 0x01
-			setWrapped(t, s, id, k.wrapped)
-			return
+func TestMainKeyMismatchShowsNoLibraryText(t *testing.T) {
+	// What the library that keeps the keyset would say: its packages'
+	// names, and its own.
+	library := []string{"keyset.handle", "chacha20poly1305", "tink"}
+	wantNoLibraryText := func(t *testing.T, what string, err error) {
+		t.Helper()
+		for _, word := range library {
+			if strings.Contains(strings.ToLower(err.Error()), word) {
+				t.Errorf("%s: %q holds %q", what, err, word)
+			}
 		}
 	}
-	t.Fatalf("no data key %d", id)
+
+	s := newStore(t)
+	m := newMainKey(t)
+	k := openKeyring(t, s, m)
+	other := newMainKey(t)
+
+	_, err := crypto.OpenKeyring(t.Context(), s, other)
+	if !errors.Is(err, crypto.ErrMainKeyMismatch) {
+		t.Fatalf("OpenKeyring with another main key: %v, want ErrMainKeyMismatch", err)
+	}
+	wantNoLibraryText(t, "OpenKeyring with another main key", err)
+
+	err = crypto.Rewrap(t.Context(), s, other, newMainKey(t))
+	if !errors.Is(err, crypto.ErrMainKeyMismatch) {
+		t.Fatalf("Rewrap from another main key: %v, want ErrMainKeyMismatch", err)
+	}
+	wantNoLibraryText(t, "Rewrap from another main key", err)
+
+	if err := crypto.Rewrap(t.Context(), s, m, other); err != nil {
+		t.Fatal(err)
+	}
+	err = crypto.Rotate(t.Context(), s, k)
+	if !errors.Is(err, crypto.ErrMainKeyMismatch) {
+		t.Fatalf("Rotate after Rewrap: %v, want ErrMainKeyMismatch", err)
+	}
+	wantNoLibraryText(t, "Rotate after Rewrap", err)
+
+	t.Run("a row that holds no keyset", func(t *testing.T) {
+		s := newStore(t)
+		m := newMainKey(t)
+		openKeyring(t, s, m)
+		setKeysetRow(t, s, []byte{0xff, 0xff, 0xff})
+		_, err := crypto.OpenKeyring(t.Context(), s, m)
+		if err == nil || errors.Is(err, crypto.ErrMainKeyMismatch) {
+			t.Fatalf("OpenKeyring on a row that holds no keyset: %v; want an error that the database is damaged", err)
+		}
+		wantNoLibraryText(t, "OpenKeyring on a row that holds no keyset", err)
+	})
 }
 
 func TestKeyringConcurrent(t *testing.T) {
 	s := newStore(t)
-	k := openKeyring(t, s, newMainKey(t))
+	m, key := newMainKeyBytes(t)
+	k := openKeyring(t, s, m)
 	const goroutines, rounds, rotations = 8, 50, 3
 
 	var wg sync.WaitGroup
@@ -371,7 +462,9 @@ func TestKeyringConcurrent(t *testing.T) {
 	for err := range errs {
 		t.Error(err)
 	}
-	if keyID := keyIDOf(seal(t, k, "last", "")); keyID != 1+rotations {
-		t.Errorf("sealed under key %d after %d rotations, want %d", keyID, rotations, 1+rotations)
+	l := keyList(t, s, key)
+	wantKeys(t, l, 1+rotations)
+	if keyID := keyIDOf(seal(t, k, "last", "")); keyID != l.primary {
+		t.Errorf("sealed under key %d after %d rotations, want the newest, %d", keyID, rotations, l.primary)
 	}
 }

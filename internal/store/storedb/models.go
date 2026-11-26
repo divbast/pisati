@@ -14,13 +14,6 @@ type AccountFailure struct {
 	LastFailedAt int64
 }
 
-type DataKey struct {
-	ID        int64
-	Wrapped   []byte
-	CreatedAt int64
-	State     string
-}
-
 type DeviceCookie struct {
 	TokenHash    []byte
 	UserID       int64
@@ -67,6 +60,11 @@ type Job struct {
 	LeaseToken     int64
 	FinishedAt     sql.NullInt64
 	LastError      sql.NullString
+}
+
+type Keyset struct {
+	ID        int64
+	Encrypted []byte
 }
 
 type Notice struct {

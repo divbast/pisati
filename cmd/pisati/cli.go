@@ -668,8 +668,8 @@ func loadMainKey(ctx context.Context, src config.SecretSource, creds fs.FS, dir 
 // openKeyring opens the keyring of the database in st with key, the main
 // key src gave. A key that does not decrypt the database's data keys is
 // reported with mainKeyMismatch.
-func openKeyring(ctx context.Context, h Host, st *state, src config.SecretSource, key crypto.MainKey, origin keyOrigin) (*crypto.Keyring, error) {
-	k, err := crypto.OpenKeyring(ctx, st.db, key, h.Clock, h.Rand)
+func openKeyring(ctx context.Context, st *state, src config.SecretSource, key crypto.MainKey, origin keyOrigin) (*crypto.Keyring, error) {
+	k, err := crypto.OpenKeyring(ctx, st.db, key)
 	if errors.Is(err, crypto.ErrMainKeyMismatch) {
 		return nil, mainKeyMismatch(err, src, st.dir, origin)
 	}

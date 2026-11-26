@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -25,36 +26,21 @@ import (
 
 func TestRewrap(t *testing.T) {
 	s := newStore(t)
-	old, next := newMainKey(t), newMainKey(t)
+	old, oldKey := newMainKeyBytes(t)
+	next, nextKey := newMainKeyBytes(t)
 	k := openKeyring(t, s, old)
 	first := seal(t, k, "first", "assoc")
 	if err := crypto.Rotate(t.Context(), s, k); err != nil {
 		t.Fatal(err)
 	}
 	second := seal(t, k, "second", "assoc")
-	before := dataKeys(t, s)
+	before, listed := keysetRow(t, s), keyList(t, s, oldKey)
 
 	t.Run("refuses a main key that does not unwrap the keys", func(t *testing.T) {
 		if err := crypto.Rewrap(t.Context(), s, newMainKey(t), next); !errors.Is(err, crypto.ErrMainKeyMismatch) {
 			t.Fatalf("Rewrap from another main key: %v, want ErrMainKeyMismatch", err)
 		}
-		if after := dataKeys(t, s); !sameKeys(before, after) {
-			t.Error("a refused Rewrap changed the data keys")
-		}
-	})
-
-	t.Run("refuses a main key that unwraps only some", func(t *testing.T) {
-		// The last key is one old cannot unwrap, so a Rewrap that wrote
-		// each key as it went would have changed the first by then.
-		damageKey(t, s, 2)
-		damaged := dataKeys(t, s)
-		if err := crypto.Rewrap(t.Context(), s, old, next); !errors.Is(err, crypto.ErrMainKeyMismatch) {
-			t.Fatalf("Rewrap with a damaged key: %v, want ErrMainKeyMismatch", err)
-		}
-		if after := dataKeys(t, s); !sameKeys(damaged, after) {
-			t.Error("a refused Rewrap changed the data keys: it committed part of its work")
-		}
-		setWrapped(t, s, 2, before[1].wrapped)
+		wantRow(t, s, before, "a refused Rewrap")
 	})
 
 	t.Run("refuses what it cannot use", func(t *testing.T) {
@@ -72,40 +58,52 @@ func TestRewrap(t *testing.T) {
 				t.Errorf("%s: %v, want ErrInvalid", c.name, err)
 			}
 		}
-		if after := dataKeys(t, s); !sameKeys(before, after) {
-			t.Error("a refused Rewrap changed the data keys")
-		}
+		wantRow(t, s, before, "a refused Rewrap")
 	})
 
 	if err := crypto.Rewrap(t.Context(), s, old, next); err != nil {
 		t.Fatalf("Rewrap: %v", err)
 	}
-	after := dataKeys(t, s)
-	if len(after) != len(before) {
-		t.Fatalf("%d data keys after Rewrap, want %d", len(after), len(before))
+	if n := keysetRows(t, s); n != 1 {
+		t.Fatalf("%d keyset rows after Rewrap, want 1", n)
 	}
-	for i := range after {
-		if after[i].id != before[i].id || after[i].state != before[i].state || after[i].createdAt != before[i].createdAt {
-			t.Errorf("Rewrap changed key %d beyond its wrapping: %+v, was %+v", before[i].id, after[i], before[i])
-		}
-		if bytes.Equal(after[i].wrapped, before[i].wrapped) {
-			t.Errorf("Rewrap left key %d wrapped as it was", before[i].id)
-		}
+	if bytes.Equal(keysetRow(t, s), before) {
+		t.Error("Rewrap left the keyset encrypted as it was")
 	}
-	if _, err := crypto.OpenKeyring(t.Context(), s, old, clock, rand.Reader); !errors.Is(err, crypto.ErrMainKeyMismatch) {
+	if after := keyList(t, s, nextKey); !slices.Equal(after.keys, listed.keys) || after.primary != listed.primary {
+		t.Errorf("Rewrap changed the keys beyond their encryption: %+v, was %+v", after, listed)
+	}
+	if _, err := crypto.OpenKeyring(t.Context(), s, old); !errors.Is(err, crypto.ErrMainKeyMismatch) {
 		t.Errorf("OpenKeyring with the old main key after Rewrap: %v, want ErrMainKeyMismatch", err)
 	}
 	reopened := openKeyring(t, s, next)
 	wantOpens(t, reopened, first, "assoc", "first")
 	wantOpens(t, reopened, second, "assoc", "second")
-	if keyIDOf(seal(t, reopened, "third", "")) != 2 {
-		t.Error("after Rewrap the current data key is not the one it was")
+	if keyIDOf(seal(t, reopened, "third", "")) != listed.primary {
+		t.Error("after Rewrap the primary data key is not the one it was")
+	}
+}
+
+func TestRewrapBeforeAnyKeyring(t *testing.T) {
+	// A database no keyring has opened holds no keyset: there is nothing
+	// to encrypt, and the first keyring makes it under the new main key.
+	s := newStore(t)
+	old, next := newMainKey(t), newMainKey(t)
+	if err := crypto.Rewrap(t.Context(), s, old, next); err != nil {
+		t.Fatalf("Rewrap of a database with no keyset: %v", err)
+	}
+	if n := keysetRows(t, s); n != 0 {
+		t.Fatalf("Rewrap of a database with no keyset made %d rows", n)
+	}
+	openKeyring(t, s, next)
+	if _, err := crypto.OpenKeyring(t.Context(), s, old); !errors.Is(err, crypto.ErrMainKeyMismatch) {
+		t.Errorf("OpenKeyring with the old main key: %v, want ErrMainKeyMismatch", err)
 	}
 }
 
 func TestRotateSwitchesOnlyAfterCommit(t *testing.T) {
 	s := newStore(t)
-	m := newMainKey(t)
+	m, key := newMainKeyBytes(t)
 	k := openKeyring(t, s, m)
 	// A trigger on the job Rotate enqueues adds a row that breaks a
 	// deferred foreign key, which SQLite checks only at the commit: the
@@ -114,20 +112,18 @@ func TestRotateSwitchesOnlyAfterCommit(t *testing.T) {
 		`CREATE TABLE guard_parent (id INTEGER PRIMARY KEY) STRICT`,
 		`CREATE TABLE guard (parent INTEGER REFERENCES guard_parent (id) DEFERRABLE INITIALLY DEFERRED) STRICT`,
 		`CREATE TRIGGER guard_jobs AFTER INSERT ON jobs BEGIN INSERT INTO guard (parent) VALUES (1); END`)
-	before := dataKeys(t, s)
+	before, first := keysetRow(t, s), keyList(t, s, key).primary
 
 	if err := crypto.Rotate(t.Context(), s, k); err == nil {
 		t.Fatal("Rotate committed despite the guard")
 	}
-	if after := dataKeys(t, s); !sameKeys(before, after) {
-		t.Fatalf("a Rotate that did not commit changed the data keys: %+v", after)
-	}
+	wantRow(t, s, before, "a Rotate that did not commit")
 	if j := jobRows(t, s); len(j) != 0 {
 		t.Fatalf("a Rotate that did not commit left %d jobs", len(j))
 	}
 	sealed := seal(t, k, "value", "assoc")
-	if id := keyIDOf(sealed); id != 1 {
-		t.Fatalf("after a Rotate that did not commit, Seal uses key %d, want 1: the keyring switched before the commit", id)
+	if id := keyIDOf(sealed); id != first {
+		t.Fatalf("after a Rotate that did not commit, Seal uses key %d, want %d: the keyring switched before the commit", id, first)
 	}
 	wantOpens(t, openKeyring(t, s, m), sealed, "assoc", "value")
 
@@ -135,21 +131,22 @@ func TestRotateSwitchesOnlyAfterCommit(t *testing.T) {
 	if err := crypto.Rotate(t.Context(), s, k); err != nil {
 		t.Fatalf("Rotate: %v", err)
 	}
-	if id := keyIDOf(seal(t, k, "value", "assoc")); id != 2 {
-		t.Errorf("after Rotate, Seal uses key %d, want 2", id)
+	l := keyList(t, s, key)
+	wantKeys(t, l, 2)
+	if l.keys[0].id != first {
+		t.Errorf("the keyset's first key is %d, want the one before the rotation, %d", l.keys[0].id, first)
+	}
+	if id := keyIDOf(seal(t, k, "value", "assoc")); id != l.primary {
+		t.Errorf("after Rotate, Seal uses key %d, want the new one, %d", id, l.primary)
 	}
 	wantOpens(t, k, sealed, "assoc", "value")
-	keys := dataKeys(t, s)
-	if len(keys) != 2 || keys[0].state != "retired" || keys[1].state != "current" || keys[1].createdAt != clock().UnixMilli() {
-		t.Errorf("data keys %+v, want key 1 retired and key 2 current", keys)
-	}
 }
 
 func TestRotateRefusesWhatItCannotUse(t *testing.T) {
 	s := newStore(t)
-	m := newMainKey(t)
+	m, key := newMainKeyBytes(t)
 	k := openKeyring(t, s, m)
-	before := dataKeys(t, s)
+	before, first := keysetRow(t, s), keyList(t, s, key).primary
 	for _, c := range []struct {
 		name string
 		s    *store.Store
@@ -164,21 +161,53 @@ func TestRotateRefusesWhatItCannotUse(t *testing.T) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
 	}
+	wantRow(t, s, before, "a refused Rotate")
 
-	// A keyring whose main key the database's keys are no longer wrapped
-	// by would wrap a new key so that nothing could open the keyring.
+	// A keyring whose main key the database's keyset is no longer
+	// encrypted by would encrypt it so that nothing could open it.
 	if err := crypto.Rewrap(t.Context(), s, m, newMainKey(t)); err != nil {
 		t.Fatal(err)
 	}
-	rewrapped := dataKeys(t, s)
+	rewrapped := keysetRow(t, s)
 	if err := crypto.Rotate(t.Context(), s, k); !errors.Is(err, crypto.ErrMainKeyMismatch) {
 		t.Errorf("Rotate after Rewrap, on the keyring opened before: %v, want ErrMainKeyMismatch", err)
 	}
-	if after := dataKeys(t, s); !sameKeys(rewrapped, after) || len(after) != len(before) {
-		t.Error("a refused Rotate changed the data keys")
+	wantRow(t, s, rewrapped, "a refused Rotate")
+	if id := keyIDOf(seal(t, k, "value", "")); id != first {
+		t.Errorf("after a refused Rotate, Seal uses key %d, want %d", id, first)
 	}
-	if id := keyIDOf(seal(t, k, "value", "")); id != 1 {
-		t.Errorf("after a refused Rotate, Seal uses key %d, want 1", id)
+
+	// The row gone, there is no keyset to add a key to.
+	exec(t, s, `DELETE FROM keyset`)
+	if err := crypto.Rotate(t.Context(), s, k); err == nil {
+		t.Error("Rotate with no keyset row: no error")
+	}
+	if n := keysetRows(t, s); n != 0 {
+		t.Errorf("a refused Rotate made %d keyset rows", n)
+	}
+}
+
+func TestRotateKeepsEveryKey(t *testing.T) {
+	s := newStore(t)
+	m, key := newMainKeyBytes(t)
+	k := openKeyring(t, s, m)
+	var sealed [][]byte
+	for range 2 {
+		sealed = append(sealed, seal(t, k, "value", "assoc"))
+		if err := crypto.Rotate(t.Context(), s, k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sealed = append(sealed, seal(t, k, "value", "assoc"))
+
+	l := keyList(t, s, key)
+	wantKeys(t, l, 3)
+	for i, v := range sealed {
+		if id := keyIDOf(v); id != l.keys[i].id {
+			t.Errorf("value %d is sealed under key %d, want key %d of the keyset, %d", i, id, i, l.keys[i].id)
+		}
+		wantOpens(t, k, v, "assoc", "value")
+		wantOpens(t, openKeyring(t, s, m), v, "assoc", "value")
 	}
 }
 
@@ -255,7 +284,8 @@ func plainNote(id int64) []byte {
 func TestRotateReencryptsRegisteredFields(t *testing.T) {
 	s := newStore(t)
 	exec(t, s, secrets)
-	k := openKeyring(t, s, newMainKey(t))
+	m, key := newMainKeyBytes(t)
+	k := openKeyring(t, s, m)
 	re, err := crypto.NewReencrypter(k, valueField(), noteField())
 	if err != nil {
 		t.Fatalf("NewReencrypter: %v", err)
@@ -272,12 +302,16 @@ func TestRotateReencryptsRegisteredFields(t *testing.T) {
 	if err := crypto.Rotate(t.Context(), s, k); err != nil {
 		t.Fatalf("Rotate: %v", err)
 	}
+	newest := keyList(t, s, key).primary
 	queued := jobRows(t, s)
 	if len(queued) != 1 || queued[0].kind != "crypto.reencrypt" || queued[0].state != "ready" || queued[0].key == "" {
 		t.Fatalf("jobs %+v, want one crypto.reencrypt job, ready, with an idempotency key", queued)
 	}
-	if !strings.Contains(queued[0].key, "2") {
-		t.Errorf("the job's idempotency key %q does not come from the new key's ID, 2", queued[0].key)
+	if !strings.Contains(queued[0].key, strconv.FormatUint(uint64(newest), 10)) {
+		t.Errorf("the job's idempotency key %q does not come from the new key's ID, %d", queued[0].key, newest)
+	}
+	if !bytes.Equal(queued[0].payload, binary.BigEndian.AppendUint32(nil, newest)) {
+		t.Errorf("the job's payload is % x, want the new key's ID, %d, in 4 bytes", queued[0].payload, newest)
 	}
 	// Rows written after the rotation are sealed under the new key from
 	// the start, and the job leaves them as they are.
@@ -325,8 +359,8 @@ func TestRotateReencryptsRegisteredFields(t *testing.T) {
 					}
 					continue
 				}
-				if id := keyIDOf(c.sealed); id != 2 {
-					t.Errorf("row %d %s: sealed under key %d, want 2", r.id, c.f.Column, id)
+				if id := keyIDOf(c.sealed); id != newest {
+					t.Errorf("row %d %s: sealed under key %d, want %d", r.id, c.f.Column, id, newest)
 				}
 				// Re-sealed for the field and row it lives in.
 				wantOpens(t, k, c.sealed, string(c.f.Assoc(r.id)), string(c.plain))
@@ -352,7 +386,8 @@ func TestRotateReencryptsRegisteredFields(t *testing.T) {
 func TestReencryptLeavesWhatItCannotOpen(t *testing.T) {
 	s := newStore(t)
 	exec(t, s, secrets)
-	k := openKeyring(t, s, newMainKey(t))
+	m, key := newMainKeyBytes(t)
+	k := openKeyring(t, s, m)
 	re, err := crypto.NewReencrypter(k, valueField())
 	if err != nil {
 		t.Fatal(err)
@@ -374,6 +409,7 @@ func TestReencryptLeavesWhatItCannotOpen(t *testing.T) {
 	if err := crypto.Rotate(t.Context(), s, k); err != nil {
 		t.Fatal(err)
 	}
+	newest := keyList(t, s, key).primary
 	payload := jobRows(t, s)[0].payload
 
 	err = re.Handle(t.Context(), payload)
@@ -400,8 +436,9 @@ func TestReencryptLeavesWhatItCannotOpen(t *testing.T) {
 			if r.id == math.MinInt64 {
 				wantOpens(t, k, r.value, string(valueField().Assoc(r.id)), string(plainValue(0)))
 			}
-			if keyIDOf(r.value) != 2 {
-				t.Errorf("row %d: sealed under key %d, want 2: the rows it can open are re-sealed all the same", r.id, keyIDOf(r.value))
+			if keyIDOf(r.value) != newest {
+				t.Errorf("row %d: sealed under key %d, want %d: the rows it can open are re-sealed all the same", r.id,
+					keyIDOf(r.value), newest)
 			}
 			if r.id != math.MinInt64 {
 				wantOpens(t, k, r.value, string(valueField().Assoc(r.id)), string(plainValue(r.id)))
@@ -418,12 +455,13 @@ func TestReencryptLeavesWhatItCannotOpen(t *testing.T) {
 		}
 	})
 	t.Run("a key the keyring does not hold", func(t *testing.T) {
-		err := re.Handle(t.Context(), binary.BigEndian.AppendUint32(nil, 9))
+		unheld := unheldKeyID(keyList(t, s, key))
+		err := re.Handle(t.Context(), binary.BigEndian.AppendUint32(nil, unheld))
 		if err == nil {
-			t.Fatal("Handle for key 9: no error")
+			t.Fatalf("Handle for key %d: no error", unheld)
 		}
 		if _, permanent := errors.AsType[*jobs.Permanent](err); permanent {
-			t.Errorf("Handle for key 9: %v, a permanent failure; a restart would know the key", err)
+			t.Errorf("Handle for key %d: %v, a permanent failure; a restart would know the key", unheld, err)
 		}
 	})
 }
@@ -496,7 +534,7 @@ func TestFieldAssoc(t *testing.T) {
 
 func TestOneCurrentKey(t *testing.T) {
 	s := newStore(t)
-	m := newMainKey(t)
+	m, key := newMainKeyBytes(t)
 	// Two keyrings on one database, as two processes would have: the
 	// second's current key is no longer the database's once the first
 	// rotates.
@@ -504,39 +542,36 @@ func TestOneCurrentKey(t *testing.T) {
 	if err := crypto.Rotate(t.Context(), s, first); err != nil {
 		t.Fatalf("Rotate the first keyring: %v", err)
 	}
-	before := dataKeys(t, s)
+	before, listed := keysetRow(t, s), keyList(t, s, key)
 	if err := crypto.Rotate(t.Context(), s, second); err == nil {
-		t.Fatal("Rotate of a keyring whose current key is retired: no error")
+		t.Fatal("Rotate of a keyring whose primary key is no longer the keyset's: no error")
 	}
-	keys := dataKeys(t, s)
-	if !sameKeys(before, keys) {
-		t.Errorf("the refused Rotate changed the data keys: %+v, was %+v", keys, before)
+	wantRow(t, s, before, "the refused Rotate")
+	wantKeys(t, listed, 2)
+	if id := keyIDOf(seal(t, first, "value", "")); id != listed.primary {
+		t.Errorf("the first keyring seals under key %d, want the primary, %d", id, listed.primary)
 	}
-	var current []int64
-	for _, k := range keys {
-		if k.state == "current" {
-			current = append(current, k.id)
-		}
-	}
-	if len(current) != 1 || current[0] != 2 {
-		t.Errorf("current data keys %v, want key 2 alone", current)
-	}
+}
 
-	// The schema holds it too, whatever writes to the table.
-	if _, err := s.DB().ExecContext(t.Context(),
-		`INSERT INTO data_keys (id, wrapped, created_at, state) VALUES (9, x'00', 0, 'current')`); err == nil {
-		t.Error("the schema let a second data key be current")
+func TestOneKeysetRow(t *testing.T) {
+	s := newStore(t)
+	openKeyring(t, s, newMainKey(t))
+	row := keysetRow(t, s)
+	// The schema holds it, whatever writes to the table.
+	_, err := s.DB().ExecContext(t.Context(), `INSERT INTO keyset (id, encrypted) VALUES (2, ?)`, row)
+	if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
+		t.Errorf("a second keyset row: %v, want the schema's CHECK (id = 1) to refuse it", err)
 	}
-	if _, err := s.DB().ExecContext(t.Context(),
-		`INSERT INTO data_keys (id, wrapped, created_at, state) VALUES (10, x'00', 0, 'retired')`); err != nil {
-		t.Errorf("the schema refused another retired data key: %v", err)
+	if n := keysetRows(t, s); n != 1 {
+		t.Errorf("%d keyset rows, want 1", n)
 	}
 }
 
 func TestReencryptCommitsEachBatch(t *testing.T) {
 	s := newStore(t)
 	exec(t, s, secrets)
-	k := openKeyring(t, s, newMainKey(t))
+	m, key := newMainKeyBytes(t)
+	k := openKeyring(t, s, m)
 	re, err := crypto.NewReencrypter(k, valueField())
 	if err != nil {
 		t.Fatal(err)
@@ -545,9 +580,11 @@ func TestReencryptCommitsEachBatch(t *testing.T) {
 	for id := int64(1); id <= rows; id++ {
 		insertSecret(t, s, k, id, plainValue(id), nil)
 	}
+	old := keyList(t, s, key).primary
 	if err := crypto.Rotate(t.Context(), s, k); err != nil {
 		t.Fatal(err)
 	}
+	newest := keyList(t, s, key).primary
 	payload := jobRows(t, s)[0].payload
 
 	// Stopped in its second batch, the job keeps the first.
@@ -557,9 +594,9 @@ func TestReencryptCommitsEachBatch(t *testing.T) {
 		t.Fatal("Handle stopped at row 150: no error")
 	}
 	for _, r := range secretRows(t, s) {
-		want := uint32(1)
+		want := old
 		if r.id <= 100 {
-			want = 2
+			want = newest
 		}
 		if got := keyIDOf(r.value); got != want {
 			t.Errorf("row %d under key %d after the stop, want %d: each batch of 100 commits on its own", r.id, got, want)
@@ -573,8 +610,8 @@ func TestReencryptCommitsEachBatch(t *testing.T) {
 		t.Fatalf("Handle again: %v", err)
 	}
 	for _, r := range secretRows(t, s) {
-		if got := keyIDOf(r.value); got != 2 {
-			t.Errorf("row %d under key %d, want 2", r.id, got)
+		if got := keyIDOf(r.value); got != newest {
+			t.Errorf("row %d under key %d, want %d", r.id, got, newest)
 		}
 		wantOpens(t, k, r.value, string(valueField().Assoc(r.id)), string(plainValue(r.id)))
 	}

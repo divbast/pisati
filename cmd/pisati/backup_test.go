@@ -40,14 +40,16 @@ func liveSession(t *testing.T, state string) []byte {
 	return id
 }
 
-// dataKeys returns how many data keys the database at state holds.
-func dataKeys(t *testing.T, state string) int {
+// dataKeys returns how many data keys the keyset in the site s's
+// database holds, in its one row.
+func dataKeys(t *testing.T, s *site) int {
 	t.Helper()
-	n := 0
-	withStore(t, state, func(db *store.Store) {
-		n = count(t, db, `SELECT count(*) FROM data_keys`)
+	withStore(t, s.state, func(db *store.Store) {
+		if n := count(t, db, `SELECT count(*) FROM keyset`); n != 1 {
+			t.Fatalf("%d keyset rows, want 1", n)
+		}
 	})
-	return n
+	return len(keyStates(t, s))
 }
 
 func TestBackupRestoreCommands(t *testing.T) {
@@ -104,13 +106,13 @@ func TestBackupRestoreCommands(t *testing.T) {
 		// A second data key, made after the backup, is gone once it is
 		// restored.
 		s.mustRun(t, "keys", "rotate")
-		if n := dataKeys(t, s.state); n != 2 {
+		if n := dataKeys(t, s); n != 2 {
 			t.Fatalf("%d data keys after the rotation, want 2", n)
 		}
 		if r := s.mustRun(t, "restore", "copy.db"); r.stdout != "" || r.stderr != "" {
 			t.Errorf("pisati restore wrote %q and %q, want nothing", r.stdout, r.stderr)
 		}
-		if n := dataKeys(t, s.state); n != 1 {
+		if n := dataKeys(t, s); n != 1 {
 			t.Errorf("%d data keys after the restore, want the backup's 1", n)
 		}
 	})

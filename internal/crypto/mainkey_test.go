@@ -6,7 +6,6 @@ package crypto_test
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -35,7 +34,7 @@ func wantSameMainKey(t *testing.T, want, got crypto.MainKey) {
 	t.Helper()
 	s := newStore(t)
 	openKeyring(t, s, want)
-	if _, err := crypto.OpenKeyring(t.Context(), s, got, clock, rand.Reader); err != nil {
+	if _, err := crypto.OpenKeyring(t.Context(), s, got); err != nil {
 		t.Fatalf("the main key loaded is not the one written: %v", err)
 	}
 }
