@@ -12,8 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,6 +28,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -393,4 +397,107 @@ func (r *shortRand) Read(p []byte) (int, error) {
 	}
 	r.n -= k
 	return k, nil
+}
+
+// newKeyring returns the keyring of s, opened with a main key of its own
+// with every field Pisati seals given, and that main key.
+func newKeyring(t testing.TB, s *store.Store) (*crypto.Keyring, crypto.MainKey) {
+	t.Helper()
+	m := newMainKey(t)
+	k, err := crypto.OpenKeyring(t.Context(), s, m, app.SealedFields()...)
+	if err != nil {
+		t.Fatalf("OpenKeyring: %v", err)
+	}
+	return k, m
+}
+
+// newMainKey returns a main key of its own, loaded from a key file mode
+// 0400, as the operator gives one.
+func newMainKey(t testing.TB) crypto.MainKey {
+	t.Helper()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "main.key")
+	if err := os.WriteFile(path, append(base64.StdEncoding.AppendEncode(nil, key), '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	m, err := crypto.LoadMainKey(t.Context(), config.FromFile{Path: path}, nil, nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("LoadMainKey: %v", err)
+	}
+	return m
+}
+
+// newCredentials returns the Credentials of s and k, served from
+// https://blog.example.org, reading the time from clock and drawing keys
+// and codes from crypto/rand.
+func newCredentials(t testing.TB, s *store.Store, k *crypto.Keyring, clock func() time.Time) *app.Credentials {
+	t.Helper()
+	c, err := app.NewCredentials(s, k, baseURL(t, "https://blog.example.org"), clock, rand.Reader)
+	if err != nil {
+		t.Fatalf("NewCredentials: %v", err)
+	}
+	return c
+}
+
+// newFlows returns the Flows of s and k, served from base, reading the
+// time from clock and drawing tokens from crypto/rand.
+func newFlows(t testing.TB, s *store.Store, k *crypto.Keyring, clock func() time.Time, base string) *app.Flows {
+	t.Helper()
+	f, err := app.NewFlows(s, k, baseURL(t, base), clock, rand.Reader)
+	if err != nil {
+		t.Fatalf("NewFlows: %v", err)
+	}
+	return f
+}
+
+// fileBytes returns what the database in the state directory dir holds
+// on disk: its file and its write-ahead log, which holds what is not yet
+// checkpointed into the file.
+func fileBytes(t testing.TB, dir string) []byte {
+	t.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	var all []byte
+	for _, name := range []string{"pisati.db", "pisati.db-wal"} {
+		b, err := root.ReadFile(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, b...)
+	}
+	if len(all) == 0 {
+		t.Fatalf("no database file in %s", dir)
+	}
+	return all
+}
+
+// wantNowhere fails the test if the database on disk in dir holds any of
+// secrets, as bytes.
+func wantNowhere(t testing.TB, dir, what string, secrets ...[]byte) {
+	t.Helper()
+	disk := fileBytes(t, dir)
+	for i, secret := range secrets {
+		if len(secret) == 0 {
+			t.Fatalf("%s: secret number %d is empty, which proves nothing", what, i+1)
+		}
+		if bytes.Contains(disk, secret) {
+			t.Errorf("%s: the database file holds secret number %d of %d in the clear", what, i+1, len(secrets))
+		}
+	}
 }

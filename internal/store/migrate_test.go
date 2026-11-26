@@ -166,6 +166,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"one_time_links_by_user":       "index",
 		"flows":                        "strict table",
 		"flows_by_user":                "index",
+		"flows_by_expiry":              "index",
 		"account_failures":             "strict table",
 		"device_cookies":               "strict table",
 		"device_cookies_by_user":       "index",

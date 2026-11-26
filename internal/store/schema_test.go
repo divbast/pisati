@@ -233,6 +233,7 @@ func TestMigrateToAccounts(t *testing.T) {
 			{"security_events", "at"},
 			{"sessions", "user_id"},
 			{"sessions", "expires_at"},
+			{"flows", "expires_at"},
 			{"notice_dismissals", "notice_id"},
 			{"notice_dismissals", "session_id"},
 		} {

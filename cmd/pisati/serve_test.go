@@ -736,7 +736,11 @@ func TestHealthzSeesTheDatabaseZeroed(t *testing.T) {
 
 func TestServeRunsTheAccountSweeps(t *testing.T) {
 	s := newSite(t)
-	s.mustRun(t, "migrate")
+	// A first start makes the data keys, which the flows below need: a
+	// database that holds a flow and no keys is refused.
+	if code := s.serve(t).stop(); code != 0 {
+		t.Fatalf("serve exited %d", code)
+	}
 	kept := makeAccount(t, s.state, "kept", account.RoleUser, account.StateActive)
 	long := time.Now().Add(-91 * 24 * time.Hour).UnixMilli()
 	// An account someone made for themselves an hour ago and never set up,
@@ -744,6 +748,11 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 	execIn(t, s.state, `INSERT INTO users (public_id, username, role, state, origin, webauthn_handle, created_at)
 		VALUES ('abandoned', 'abandoned', 'user', 'active', 'signup', x'01', ?)`, time.Now().Add(-time.Hour).UnixMilli())
 	execIn(t, s.state, `INSERT INTO security_events (user_id, kind, actor, at) VALUES (?, 'exported', 'account', ?)`, kept.ID, long)
+	// A flow that expired a minute ago, and one that lives an hour more.
+	execIn(t, s.state, `INSERT INTO flows (id_hash, kind, payload, created_at, expires_at) VALUES
+		(x'01', 'second-step', x'00', ?, ?), (x'02', 'second-step', x'00', ?, ?)`,
+		time.Now().Add(-6*time.Minute).UnixMilli(), time.Now().Add(-time.Minute).UnixMilli(),
+		time.Now().UnixMilli(), time.Now().Add(time.Hour).UnixMilli())
 
 	v := s.serve(t)
 	within(t, "the account never set up is deleted", func() bool {
@@ -752,8 +761,14 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 	within(t, "the event past the retention is deleted", func() bool {
 		return query(t, s.state, `SELECT count(*) FROM security_events WHERE at = ?`, long) == 0
 	})
+	within(t, "the expired flow is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM flows WHERE id_hash = x'01'`) == 0
+	})
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'kept'`); n != 1 {
 		t.Error("the sweep deleted an account the operator made")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM flows WHERE id_hash = x'02'`); n != 1 {
+		t.Error("the sweep deleted a flow that has not expired")
 	}
 	if code := v.stop(); code != 0 {
 		t.Errorf("serve exited %d:\n%s", code, v.stderr.String())

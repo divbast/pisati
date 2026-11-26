@@ -17,6 +17,8 @@ type cookieStem string
 const (
 	// sessionStem names the session cookie.
 	sessionStem cookieStem = "pisati"
+	// flowStem names the cookie of the browser's flow.
+	flowStem cookieStem = "pisati-flow"
 )
 
 // hostPrefix is the prefix a browser takes a cookie with only when it is

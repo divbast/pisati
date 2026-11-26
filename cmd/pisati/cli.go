@@ -21,6 +21,7 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/riverqueue/river"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
@@ -74,7 +75,7 @@ type cli struct {
 	Migrate  migrateCmd  `cmd:"" help:"Update the database's schema to the one this Pisati uses. Print the schema's number before and after, as: schema <before> -> <after>."`
 	Backup   backupCmd   `cmd:"" help:"Copy the database to a new file. pisati serve can keep running. The copy does not hold the main key, so keep a copy of the main key too: pisati serve refuses to start with a restored database whose main key it does not have."`
 	Restore  restoreCmd  `cmd:"" help:"Replace the database with a copy that pisati backup made. Stop pisati serve first. Pisati then needs the main key that was in use when the copy was made."`
-	Keys     keysCmd     `cmd:"" help:"Change the encryption keys: the main key, and the data keys that the main key encrypts. In this version of Pisati, no data is encrypted with the data keys yet."`
+	Keys     keysCmd     `cmd:"" help:"Change the encryption keys: the main key, and the data keys that the main key encrypts."`
 	User     userCmd     `cmd:"" help:"Look after the accounts: list them, show one, change an account's role, turn an account off or on, move the site's ownership, and sign accounts out. pisati serve can keep running."`
 	Settings settingsCmd `cmd:"" help:"Show or change the site's settings: who may sign up, who may make invites, and the MFA rule. pisati serve can keep running."`
 	Health   healthCmd   `cmd:"" help:"Send GET /healthz to the running pisati serve, on server.internal_listen. Print nothing and exit 0 when it answers 200, which means that it runs and its database answers. Otherwise print why, and exit 1."`
@@ -668,10 +669,12 @@ func loadMainKey(ctx context.Context, src config.SecretSource, creds fs.FS, dir 
 }
 
 // openKeyring opens the keyring of the database in st with key, the main
-// key src gave. A key that does not decrypt the database's data keys is
-// reported with mainKeyMismatch.
+// key src gave, given every field Pisati seals, so that a database that
+// has lost its data keys, but holds values they sealed, is refused rather
+// than given new keys. A key that does not decrypt the database's data
+// keys is reported with mainKeyMismatch.
 func openKeyring(ctx context.Context, st *state, src config.SecretSource, key crypto.MainKey, origin keyOrigin) (*crypto.Keyring, error) {
-	k, err := crypto.OpenKeyring(ctx, st.db, key)
+	k, err := crypto.OpenKeyring(ctx, st.db, key, app.SealedFields()...)
 	if errors.Is(err, crypto.ErrMainKeyMismatch) {
 		return nil, mainKeyMismatch(err, src, st.dir, origin)
 	}
@@ -679,11 +682,12 @@ func openKeyring(ctx context.Context, st *state, src config.SecretSource, key cr
 }
 
 // newJobs returns the jobs Client of the database in st: River, running
-// the re-encryption of keyring's sealed fields, reading h's clock and
-// random source, logging to log, and stopping within serve's deadline. It
-// queues jobs only until Run is called, as pisati keys rotate's does.
+// the re-encryption of every field Pisati seals with keyring, reading h's
+// clock and random source, logging to log, and stopping within serve's
+// deadline. It queues jobs only until Run is called, as pisati keys
+// rotate's does.
 func newJobs(st *state, keyring *crypto.Keyring, h Host, log *slog.Logger) (*jobs.Client, error) {
-	reencrypt, err := crypto.NewReencrypter(keyring)
+	reencrypt, err := crypto.NewReencrypter(keyring, app.SealedFields()...)
 	if err != nil {
 		return nil, err
 	}

@@ -3,11 +3,20 @@
 
 package web
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/auth"
+)
 
 // StoreNothing is storeNothing, for the tests: no route of the site marks
 // a page a cache could otherwise keep.
 func StoreNothing(h http.Handler) http.Handler { return storeNothing(h) }
+
+// FlowToken is flowToken, for the tests: no handler reads the flow
+// cookie yet.
+func FlowToken(r *http.Request, flows *app.Flows) (auth.Token, bool) { return flowToken(r, flows) }
 
 // CachePolicy is cachePolicy, for the tests.
 func CachePolicy(h http.Handler) http.Handler { return cachePolicy(h) }

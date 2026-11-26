@@ -11,6 +11,35 @@ import (
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
+// CheckPassword is checkPassword, for the tests.
+func (c *Credentials) CheckPassword(raw string, u account.Username) (auth.Password, error) {
+	return c.checkPassword(raw, u)
+}
+
+// SetPasswordHash runs setPassword in a transaction of its own, as a use
+// case runs it in its own, with the hash made before it.
+func (c *Credentials) SetPasswordHash(ctx context.Context, user auth.UserID, h auth.Hash) error {
+	return c.store.InTx(ctx, func(q *storedb.Queries) error { return c.setPassword(ctx, q, user, h) })
+}
+
+// ActivateTOTP runs activateTOTP in a transaction of its own.
+func (c *Credentials) ActivateTOTP(ctx context.Context, user auth.UserID, k auth.TOTPKey, used auth.Step) error {
+	return c.store.InTx(ctx, func(q *storedb.Queries) error { return c.activateTOTP(ctx, q, user, k, used) })
+}
+
+// ReplaceRecoveryCodes runs replaceRecoveryCodes in a transaction of its
+// own.
+func (c *Credentials) ReplaceRecoveryCodes(ctx context.Context, user auth.UserID, set []auth.RecoveryCode) error {
+	return c.store.InTx(ctx, func(q *storedb.Queries) error { return c.replaceRecoveryCodes(ctx, q, user, set) })
+}
+
+// EncodeFlowState is encodeFlowState, for the tests: the kind of st, and
+// st as a flow's payload holds it before it is sealed.
+func EncodeFlowState(st FlowState) (FlowKind, []byte, error) { return encodeFlowState(st) }
+
+// DecodeFlowState is decodeFlowState, for the tests.
+func DecodeFlowState(k FlowKind, b []byte) (FlowState, error) { return decodeFlowState(k, b) }
+
 // Record records events in the security log of user in one transaction,
 // as a use case that records them together does: every event through the
 // one log the transaction has.

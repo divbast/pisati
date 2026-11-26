@@ -146,6 +146,9 @@ CREATE TABLE flows (
 
 CREATE INDEX flows_by_user ON flows (user_id);
 
+-- For the sweep, which deletes the flows that have expired.
+CREATE INDEX flows_by_expiry ON flows (expires_at);
+
 -- The failed sign-ins an account's throttle counts.
 CREATE TABLE account_failures (
     user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,

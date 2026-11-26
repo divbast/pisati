@@ -390,10 +390,10 @@ type running struct {
 }
 
 // start makes everything serve runs, in the database st has open: the
-// keyring, the jobs Client, the sessions, the security log, the accounts
-// and the settings, with a first round of their sweeps, telemetry, both
-// listeners' handlers, and, last, the two listeners. On an error it
-// leaves nothing open but st.
+// keyring, the jobs Client, the sessions, the security log, the accounts,
+// the settings and the flows, with a first round of their sweeps,
+// telemetry, both listeners' handlers, and, last, the two listeners. On an
+// error it leaves nothing open but st.
 func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *state, log *slog.Logger, l *life) (_ *running, err error) {
 	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
 	if err != nil {
@@ -423,12 +423,17 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
+	flows, err := app.NewFlows(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand)
+	if err != nil {
+		return nil, err
+	}
 	// The first round, before anything listens, so that it runs beside no
 	// request; SweepEvery runs the next ones.
 	sweeps := []app.Sweep{
 		{What: "expired sessions", Run: sessions.Sweep},
 		{What: "security events past their retention", Run: securityLog.Sweep},
 		{What: "accounts never set up", Run: accounts.SweepUnenrolled},
+		{What: "expired flows", Run: flows.Sweep},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
 		return nil, err

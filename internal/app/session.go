@@ -231,17 +231,24 @@ type SessionInfo struct {
 	Created, LastSeen time.Time
 }
 
-// newToken draws a new session ID from the random source, refusing 32
-// bytes that are all zero, which a source that never filled them leaves.
+// newToken draws a new session ID from the random source, as drawToken
+// does.
 func (s *Sessions) newToken() (auth.Token, error) {
-	var id [32]byte
-	if _, err := io.ReadFull(s.rnd, id[:]); err != nil {
-		return auth.Token{}, fmt.Errorf("the %d random bytes of a new session ID cannot be read: %w", len(id), err)
+	return drawToken(s.rnd, "a new session ID")
+}
+
+// drawToken draws a new token, what, from rnd, refusing 32 bytes that are
+// all zero, which a source that never filled them leaves.
+func drawToken(rnd io.Reader, what string) (auth.Token, error) {
+	var b [32]byte
+	if _, err := io.ReadFull(rnd, b[:]); err != nil {
+		return auth.Token{}, fmt.Errorf("the %d random bytes of %s cannot be read: %w", len(b), what, err)
 	}
-	t, err := auth.NewToken(id)
+	t, err := auth.NewToken(b)
+	clear(b[:])
 	if err != nil {
-		return auth.Token{}, fmt.Errorf("every one of the %d random bytes read for a new session ID is zero, which a "+
-			"working random source does not give: %w", len(id), err)
+		return auth.Token{}, fmt.Errorf("every one of the %d random bytes read for %s is zero, which a working random "+
+			"source does not give: %w", len(b), what, err)
 	}
 	return t, nil
 }

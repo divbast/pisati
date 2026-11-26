@@ -1,0 +1,53 @@
+-- name: SetPasswordHash :execrows
+-- SetPasswordHash stores password_hash, a password's argon2id hash in its
+-- PHC form, as the password of the account id, and returns how many rows
+-- it changed: 1, or 0 when there is no such account.
+UPDATE users SET password_hash = ? WHERE id = ?;
+
+-- name: SetTOTP :execrows
+-- SetTOTP stores totp_secret, the account's TOTP key, sealed, and
+-- totp_last_step, the step of the code last accepted for it, as the TOTP
+-- of the account id, and returns how many rows it changed: 1, or 0 when
+-- there is no such account.
+UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ?;
+
+-- name: GetTOTP :one
+-- GetTOTP returns the sealed TOTP key of the account id, and the step of
+-- the code last accepted for it: each NULL when the account has no TOTP.
+SELECT totp_secret, totp_last_step FROM users WHERE id = ?;
+
+-- name: AcceptTOTPStep :execrows
+-- AcceptTOTPStep records step as the step of the code last accepted for
+-- the account id, unless a code of that step or a later one has been
+-- accepted already, or the account no longer holds sealed, the TOTP key
+-- the code was checked against. So of two checks of one code at once,
+-- only one changes the row. It returns how many rows it changed.
+UPDATE users SET totp_last_step = CAST(sqlc.arg(step) AS INTEGER)
+WHERE id = sqlc.arg(id) AND totp_secret = sqlc.arg(sealed) AND totp_last_step < sqlc.arg(step);
+
+-- name: DeleteRecoveryCodes :exec
+-- DeleteRecoveryCodes deletes every recovery code of the account user_id.
+DELETE FROM recovery_codes WHERE user_id = ?;
+
+-- name: InsertRecoveryCode :exec
+-- InsertRecoveryCode stores code_hash, the SHA-256 of a recovery code, as
+-- one of the account user_id.
+INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?);
+
+-- name: UseRecoveryCode :one
+-- UseRecoveryCode deletes the recovery code of the account user_id whose
+-- SHA-256 is code_hash, and returns it: no row when there is none. Of two
+-- uses of one code at once, only one deletes it.
+DELETE FROM recovery_codes WHERE user_id = ? AND code_hash = ? RETURNING code_hash;
+
+-- name: CountRecoveryCodes :one
+-- CountRecoveryCodes returns how many recovery codes the account user_id
+-- has left.
+SELECT count(*) FROM recovery_codes WHERE user_id = ?;
+
+-- The licence closes this file rather than opening it: sqlc copies the
+-- comments above a query into the code it generates, so a new query goes
+-- above these lines.
+--
+-- SPDX-License-Identifier: AGPL-3.0-only
+-- SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
