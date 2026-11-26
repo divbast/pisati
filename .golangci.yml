@@ -139,6 +139,9 @@ linters:
         - pattern: '^rate\.Limiter\.SetBurst$'
           pkg: '^golang\.org/x/time/rate$'
           msg: '(*rate.Limiter).SetBurst reads the wall clock: use SetBurstAt(now, burst), with the time the caller passes down'
+        - pattern: '^rate\.Sometimes\.Do$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Sometimes).Do reads the wall clock and has no twin that takes the time: use the limiter methods that take the time, such as AllowN(now, 1), with the time the caller passes down'
     sloglint:
       no-global: all
       context: scope
