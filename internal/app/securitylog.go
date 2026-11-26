@@ -287,9 +287,10 @@ func NewSecurityLog(s *store.Store, clock func() time.Time, rnd io.Reader) (*Sec
 	return &SecurityLog{store: s, clock: clock, rnd: rnd}, nil
 }
 
-// made returns an error for a SecurityLog that NewSecurityLog did not
-// make.
-func (l *SecurityLog) made() error {
+// Made returns nil for a SecurityLog that NewSecurityLog made, and an
+// error for any other, the zero SecurityLog and a nil one among them,
+// whose methods can do nothing: as a caller wiring it up checks.
+func (l *SecurityLog) Made() error {
 	if l == nil || l.store == nil {
 		return errors.New("app.SecurityLog was used without app.NewSecurityLog, " + bug)
 	}
@@ -329,7 +330,7 @@ func (l *SecurityLog) in(q *storedb.Queries) *logTx {
 // events before it marks the account set up. An event that check refuses
 // is a bug, and an error.
 func (t *logTx) record(ctx context.Context, user auth.UserID, e Event) error {
-	if err := t.log.made(); err != nil {
+	if err := t.log.Made(); err != nil {
 		return err
 	}
 	if user <= 0 {
@@ -401,7 +402,7 @@ func nullable(s string) sql.NullString {
 // security page shows. An account with no events, or no account, has an
 // empty log.
 func (l *SecurityLog) List(ctx context.Context, user auth.UserID) ([]Event, error) {
-	if err := l.made(); err != nil {
+	if err := l.Made(); err != nil {
 		return nil, err
 	}
 	rows, err := l.store.Queries().NewestSecurityEvents(ctx, storedb.NewestSecurityEventsParams{
@@ -425,7 +426,7 @@ func (l *SecurityLog) List(ctx context.Context, user auth.UserID) ([]Event, erro
 // SecurityLogRetention, oldest first: what the account's export holds. The
 // retention bounds it.
 func (l *SecurityLog) All(ctx context.Context, user auth.UserID) ([]Event, error) {
-	if err := l.made(); err != nil {
+	if err := l.Made(); err != nil {
 		return nil, err
 	}
 	rows, err := l.store.Queries().AllSecurityEvents(ctx, storedb.AllSecurityEventsParams{
@@ -510,7 +511,7 @@ func eventOf(r storedb.AllSecurityEventsRow) (Event, error) {
 // 500 in each write transaction. On an error it returns the error and how
 // many it had deleted before it.
 func (l *SecurityLog) Sweep(ctx context.Context) (int, error) {
-	if err := l.made(); err != nil {
+	if err := l.Made(); err != nil {
 		return 0, err
 	}
 	before := l.oldest()

@@ -249,8 +249,11 @@ func FuzzThemeNext(f *testing.F) {
 	} {
 		f.Add(seed)
 	}
+	// One store for every input: a site of its own for each, as the theme
+	// switch reads no session.
+	s := newStore(f)
 	f.Fuzz(func(t *testing.T, next string) {
-		p := newPisati(t, options{})
+		p := newPisati(t, options{store: s})
 		w := switchTheme(p, "dark", next)
 		if w.Code != http.StatusSeeOther {
 			t.Fatalf("next %q: %d, want 303", next, w.Code)

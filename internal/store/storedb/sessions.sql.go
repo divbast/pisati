@@ -47,7 +47,7 @@ SELECT
     settings.mfa_rule
 FROM sessions AS s
 JOIN users AS u ON u.id = s.user_id
-JOIN site_settings AS settings ON settings.id = 1
+LEFT JOIN site_settings AS settings ON settings.id = 1
 WHERE s.id_hash = ?
 `
 
@@ -73,12 +73,14 @@ type GetSessionRow struct {
 	Providers     int64
 	HasPassword   bool
 	HasTotp       bool
-	MfaRule       string
+	MfaRule       sql.NullString
 }
 
 // GetSession returns the session whose ID hashes to id_hash, in one read
 // with its account, the sign-in methods the account holds counted as
-// AccountByID counts them, and the site's MFA rule.
+// AccountByID counts them, and the site's MFA rule: NULL when the row of
+// the site's settings is missing, which the outer join tells apart from
+// no session.
 func (q *Queries) GetSession(ctx context.Context, idHash []byte) (GetSessionRow, error) {
 	row := q.db.QueryRowContext(ctx, getSession, idHash)
 	var i GetSessionRow

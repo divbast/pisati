@@ -44,5 +44,6 @@ func (s *Site) accountPage(w http.ResponseWriter, r *http.Request) {
 			this:     info.ID == sess.PublicID(),
 		})
 	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.SecurityTitle(l)), accountContent(l, views))
 }

@@ -306,6 +306,7 @@ func TestRenewRefuses(t *testing.T) {
 	}{
 		{"no method", uma.ID, 0, firefoxOnMac},
 		{"a method outside the set", uma.ID, auth.MethodEnrolment + 1, firefoxOnMac},
+		{"a recovered session, which only a rotation makes", uma.ID, auth.MethodRecovered, firefoxOnMac},
 		{"a browser outside the set", uma.ID, auth.MethodPasskey, auth.Agent{Browser: auth.BrowserSamsung + 1}},
 		{"a system outside the set", uma.ID, auth.MethodPasskey, auth.Agent{System: auth.SystemChromeOS + 1}},
 		{"the zero user", 0, auth.MethodPasskey, firefoxOnMac},
@@ -379,26 +380,37 @@ func TestLoadCarriesAccountAndScope(t *testing.T) {
 	t.Run("by the account's state, role and methods, and the rule now", func(t *testing.T) {
 		pam := w.createIn(t, "pam", account.RoleUser, account.StatePending, app.OriginSignup)
 		ada := w.create(t, "ada", account.RoleAdmin, app.OriginCLI)
+		// A recovered session is never signed in as one: it is a session of
+		// a password and a recovery code, rotated once it has set up a new
+		// second factor (rotateTo).
 		for _, tc := range []struct {
-			name  string
-			acct  account.Account
-			rule  account.MFARule
-			m     auth.Method
-			scope account.Scope
-			fresh bool
+			name     string
+			acct     account.Account
+			rule     account.MFARule
+			m        auth.Method
+			rotateTo auth.Method
+			scope    account.Scope
+			fresh    bool
 		}{
-			{"a passkey", uma, account.MFARequired, auth.MethodPasskey, account.ScopeFull, true},
-			{"a password alone, the rule relaxed", uma, account.MFARelaxed, auth.MethodPassword, account.ScopeFull, true},
-			{"a password alone, the rule required", uma, account.MFARequired, auth.MethodPassword, account.ScopeEnrol, false},
-			{"an admin's password alone, the rule relaxed", ada, account.MFARelaxed, auth.MethodPassword, account.ScopeEnrol, false},
-			{"a password and a recovery code", uma, account.MFARequired, auth.MethodPasswordRecovery, account.ScopeRecover, false},
-			{"a recovered session", uma, account.MFARequired, auth.MethodRecovered, account.ScopeFull, false},
-			{"an enrolment", uma, account.MFARequired, auth.MethodEnrolment, account.ScopeEnrol, false},
-			{"a pending account's passkey", pam, account.MFARequired, auth.MethodPasskey, account.ScopeEnrol, true},
+			{"a passkey", uma, account.MFARequired, auth.MethodPasskey, 0, account.ScopeFull, true},
+			{"a password alone, the rule relaxed", uma, account.MFARelaxed, auth.MethodPassword, 0, account.ScopeFull, true},
+			{"a password alone, the rule required", uma, account.MFARequired, auth.MethodPassword, 0, account.ScopeEnrol, false},
+			{"an admin's password alone, the rule relaxed", ada, account.MFARelaxed, auth.MethodPassword, 0, account.ScopeEnrol, false},
+			{"a password and a recovery code", uma, account.MFARequired, auth.MethodPasswordRecovery, 0, account.ScopeRecover, false},
+			{"a recovered session", uma, account.MFARequired, auth.MethodPasswordRecovery, auth.MethodRecovered, account.ScopeFull, false},
+			{"an enrolment", uma, account.MFARequired, auth.MethodEnrolment, 0, account.ScopeEnrol, false},
+			{"a pending account's passkey", pam, account.MFARequired, auth.MethodPasskey, 0, account.ScopeEnrol, true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				w.setRule(t, tc.rule)
 				c := renewWith(t, w.sessions, tc.acct.ID, tc.m, firefoxOnMac)
+				if tc.rotateTo != 0 {
+					rotated, err := w.sessions.Rotate(t.Context(), loaded(t, w.sessions, c.Value, tc.name), tc.rotateTo, app.StepUpNone)
+					if err != nil {
+						t.Fatal(err)
+					}
+					c = rotated
+				}
 				sess := loaded(t, w.sessions, c.Value, tc.name)
 				if sess.Scope() != tc.scope || sess.Fresh(start) != tc.fresh {
 					t.Errorf("Scope() = %d, Fresh = %t; want %d, %t", sess.Scope(), sess.Fresh(start), tc.scope, tc.fresh)
@@ -1353,5 +1365,27 @@ func TestLoadFailsOnAClosedStore(t *testing.T) {
 	}
 	if _, err := sessions.Sweep(t.Context()); err == nil {
 		t.Error("Sweep on a closed store: no error")
+	}
+}
+
+// TestLoadFailsWithoutSettings checks a database whose row of the site's
+// settings is gone is an error, at Load as at Renew: never taken for no
+// session, which would sign everyone out for the server's fault.
+func TestLoadFailsWithoutSettings(t *testing.T) {
+	w := newWorld(t)
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	c := renew(t, w.sessions, uma.ID)
+	exec(t, w.store, `DELETE FROM site_settings`)
+	sess, ok, err := w.sessions.Load(t.Context(), token(t, c.Value))
+	if err == nil || ok {
+		t.Errorf("Load with no settings row = %v, %t, %v; want an error", sess, ok, err)
+	} else if !strings.Contains(err.Error(), "settings") {
+		t.Errorf("Load's error %q does not say the site's settings are missing", err)
+	}
+	if _, err := w.sessions.Renew(t.Context(), uma.ID, auth.MethodPasskey, firefoxOnMac); err == nil {
+		t.Error("Renew with no settings row: no error")
+	}
+	if n := userSessions(t, w.store, uma.ID); n != 1 {
+		t.Errorf("%d sessions, want the one there was: neither Load nor Renew changes anything", n)
 	}
 }

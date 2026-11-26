@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -202,5 +203,20 @@ func TestNewSiteRefuses(t *testing.T) {
 	}
 	if site, err := web.NewSite(full); err != nil || site == nil {
 		t.Errorf("NewSite with every field = %v, %v; want a site", site, err)
+	}
+
+	// A use case its constructor did not make is no use case.
+	for f, zero := range map[string]func(*web.Deps){
+		"Sessions":    func(d *web.Deps) { d.Sessions = &app.Sessions{} },
+		"Accounts":    func(d *web.Deps) { d.Accounts = &app.Accounts{} },
+		"Settings":    func(d *web.Deps) { d.Settings = &app.Settings{} },
+		"SecurityLog": func(d *web.Deps) { d.SecurityLog = &app.SecurityLog{} },
+	} {
+		d := full
+		zero(&d)
+		site, err := web.NewSite(d)
+		if err == nil || site != nil || !strings.Contains(err.Error(), "Deps."+f+":") {
+			t.Errorf("NewSite with the zero %s = %v, %v; want nil and an error naming Deps.%s", f, site, err, f)
+		}
 	}
 }

@@ -244,9 +244,10 @@ DROP TABLE sessions;
 
 -- One row a signed-in browser, of one account. Only the SHA-256 of the
 -- session's ID is kept, never the ID itself; public_id names the session
--- in pages. method is how the session signed in, at signed_in_at, and
--- step_up_at when it last signed in with a method that counts as a
--- step-up, NULL if it never has. role_seen is the account's role when
+-- in pages. signed_in_at is when the session first signed in; method is
+-- how it last proved who it is, at that sign-in or at its last new ID,
+-- as a step-up or a recovery gives it one; step_up_at is when it last
+-- stepped up, NULL if it never has. role_seen is the account's role when
 -- the session got its ID: once the role is another, the session's next
 -- request gives it a new ID. The browser and system are a coarse reading
 -- of the User-Agent the session signed in from, never the string, and no

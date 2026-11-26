@@ -78,10 +78,11 @@ func expiresAt(created, lastSeen int64) int64 {
 // stored. A session lives for auth.IdleLimit after it was last used and
 // for auth.AbsoluteLimit at most, as auth.Evaluate decides, and its time
 // of last use is written at most once every auth.TouchInterval. It
-// records how it signed in, when, from which browser and system (a
-// coarse reading of the User-Agent, never the string), the account's
-// role when it got its ID, and when it last stepped up. An account has at
-// most SessionsPerAccount live sessions.
+// records when it first signed in, how it last proved who it is, when it
+// last stepped up, the browser and system it signed in from (a coarse
+// reading of the User-Agent, never the string), and the account's role
+// when it got its ID. An account has at most SessionsPerAccount live
+// sessions.
 //
 // Each cookie it returns has HttpOnly, SameSite=Lax, Path=/ and no
 // Domain. Served over https, the cookie is __Host-pisati and Secure; over
@@ -163,8 +164,10 @@ func (s *Sessions) cookie(value string, maxAge int) http.Cookie {
 	}
 }
 
-// made returns an error for Sessions that NewSessions did not make.
-func (s *Sessions) made() error {
+// Made returns nil for Sessions that NewSessions made, and an error for
+// any other, the zero Sessions and a nil one among them, whose methods can
+// do nothing: as a caller wiring it up checks.
+func (s *Sessions) Made() error {
 	if s == nil || s.store == nil {
 		return errors.New("app.Sessions was used without app.NewSessions, " + bug)
 	}
@@ -203,8 +206,9 @@ func (s Session) Account() account.Account {
 	return s.account
 }
 
-// Method returns how the session signed in: the method of its sign-in,
-// or of its last rotation; the zero Method for the zero Session.
+// Method returns how the session last proved who it is: the method of its
+// sign-in, or of its last rotation, as a step-up or a recovery records
+// one; the zero Method for the zero Session.
 func (s Session) Method() auth.Method {
 	return s.method
 }
@@ -267,7 +271,7 @@ func (s *Sessions) newToken() (auth.Token, error) {
 // agent, and returns its cookie, with Max-Age the session's absolute
 // lifetime, as renew does, in a transaction of its own.
 func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, agent auth.Agent) (http.Cookie, error) {
-	if err := s.made(); err != nil {
+	if err := s.Made(); err != nil {
 		return http.Cookie{}, err
 	}
 	var c http.Cookie
@@ -285,9 +289,9 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 // renew starts a new session of the account user, signed in with m from
 // agent, inside the transaction q runs in, so that a caller signs a
 // session in together with what goes with it. The session has a new ID
-// and public ID, and records m, the time, agent, the account's role, and
-// a step-up at the time when m counts as one for the account under the
-// site's rule. It leaves every other session as it is, but that it ends
+// and public ID, and records m, the time as when it first signed in,
+// agent, the account's role, and a step-up at the time when m counts as
+// one for the account under the site's rule. It leaves every other session as it is, but that it ends
 // those of the account that have expired, and, of its live ones, all but
 // the SessionsPerAccount most recently used: a caller signing a user in
 // destroys the session the request came with itself, so that an ID known
@@ -295,15 +299,20 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 //
 // An account turned off gets no session: a *Conflict. A user that is not
 // positive, or names no account, an m that is not one of auth's methods,
-// and an agent whose browser or system is not one of auth's, are each a
-// bug, and an error; so is a random source that fails.
+// or is auth.MethodRecovered, which only Rotate gives a session, and an
+// agent whose browser or system is not one of auth's, are each a bug, and
+// an error; so is a random source that fails.
 func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, user auth.UserID, m auth.Method, agent auth.Agent) (http.Cookie, error) {
 	var errs []error
 	if user <= 0 {
 		errs = append(errs, fmt.Errorf("the user ID %d is not above 0", user))
 	}
-	if m.String() == "" {
+	switch {
+	case m.String() == "":
 		errs = append(errs, fmt.Errorf("the sign-in method %d is not one of auth's", m))
+	case m == auth.MethodRecovered:
+		errs = append(errs, fmt.Errorf("the method %s is no sign-in: a session becomes recovered only by Rotate, "+
+			"once it has set up a new second factor", m))
 	}
 	if agent.Browser.String() == "" || agent.System.String() == "" {
 		errs = append(errs, fmt.Errorf("the browser %d or the system %d is not one of auth's", agent.Browser, agent.System))
@@ -387,7 +396,7 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, user auth.User
 // warning, without the ID, unless ctx has ended, the request gone, which
 // is no failure.
 func (s *Sessions) Load(ctx context.Context, t auth.Token) (Session, bool, error) {
-	if err := s.made(); err != nil {
+	if err := s.Made(); err != nil {
 		return Session{}, false, err
 	}
 	digest := t.Digest()
@@ -442,7 +451,7 @@ func (s *Sessions) Load(ctx context.Context, t auth.Token) (Session, bool, error
 
 // sessionOf returns the Session a row of GetSession holds, loaded by the
 // ID whose SHA-256 is digest, or an error when the row holds a value this
-// Pisati does not write.
+// Pisati does not write, or no MFA rule, the settings' row missing.
 func sessionOf(r storedb.GetSessionRow, digest auth.Digest) (Session, error) {
 	var errs []error
 	row := storedb.ListAccountsRow{
@@ -456,9 +465,9 @@ func sessionOf(r storedb.GetSessionRow, digest auth.Digest) (Session, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
-	public, ok := account.ParsePublicID(r.PublicID)
-	if !ok {
-		errs = append(errs, errors.New("its public ID is not one that Pisati makes"))
+	public, err := parsePublicID(r.PublicID)
+	if err != nil {
+		errs = append(errs, err)
 	}
 	method, err := auth.ParseMethod(r.Method)
 	if err != nil {
@@ -468,8 +477,11 @@ func sessionOf(r storedb.GetSessionRow, digest auth.Digest) (Session, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
-	rule, err := account.ParseMFARule(r.MfaRule)
-	if err != nil {
+	var rule account.MFARule
+	if !r.MfaRule.Valid {
+		errs = append(errs, errors.New("the row of the site's settings is missing: the database's schema is damaged; "+
+			"restore a backup with pisati restore"))
+	} else if rule, err = account.ParseMFARule(r.MfaRule.String); err != nil {
 		errs = append(errs, err)
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -488,8 +500,9 @@ func sessionOf(r storedb.GetSessionRow, digest auth.Digest) (Session, error) {
 // Rotate gives sess, a session Load returned, a new ID, and returns its
 // cookie, with Max-Age what is left of the session's absolute lifetime.
 // It changes the session's row in place: the session keeps its public ID,
-// when it was made, signed in and last used, its browser and system, and
-// the notices it has dismissed. It records m as the session's method,
+// when it was made, first signed in and last used, its browser and
+// system, and the notices it has dismissed. It records m as how the
+// session last proved who it is,
 // does with its step-up what su says, and records the account's role as
 // it is now as the role the session has seen, so that RotateDue is false
 // again. The ID sess was loaded by no longer names a session.
@@ -500,7 +513,7 @@ func sessionOf(r storedb.GetSessionRow, digest auth.Digest) (Session, error) {
 // one of the marks are each a bug, and an error; so is a random source
 // that fails.
 func (s *Sessions) Rotate(ctx context.Context, sess Session, m auth.Method, su StepUpMark) (http.Cookie, error) {
-	if err := s.made(); err != nil {
+	if err := s.Made(); err != nil {
 		return http.Cookie{}, err
 	}
 	var errs []error
@@ -554,7 +567,7 @@ func secondsLeft(left time.Duration) int {
 // and returns Clear's cookie, which expires it in the browser too. The
 // zero Session, which names none, is no error, and reads no database.
 func (s *Sessions) Destroy(ctx context.Context, sess Session) (http.Cookie, error) {
-	if err := s.made(); err != nil {
+	if err := s.Made(); err != nil {
 		return http.Cookie{}, err
 	}
 	if sess.id > 0 {
@@ -570,7 +583,7 @@ func (s *Sessions) Destroy(ctx context.Context, sess Session) (http.Cookie, erro
 // one with no session, has an empty list. A row holding what this Pisati
 // does not write is an error.
 func (s *Sessions) List(ctx context.Context, user auth.UserID) ([]SessionInfo, error) {
-	if err := s.made(); err != nil {
+	if err := s.Made(); err != nil {
 		return nil, err
 	}
 	rows, err := s.store.Queries().ListUserSessions(ctx, storedb.ListUserSessionsParams{
@@ -582,9 +595,9 @@ func (s *Sessions) List(ctx context.Context, user auth.UserID) ([]SessionInfo, e
 	infos := make([]SessionInfo, 0, len(rows))
 	for _, r := range rows {
 		var errs []error
-		id, ok := account.ParsePublicID(r.PublicID)
-		if !ok {
-			errs = append(errs, errors.New("its public ID is not one that Pisati makes"))
+		id, err := parsePublicID(r.PublicID)
+		if err != nil {
+			errs = append(errs, err)
 		}
 		browser, err := auth.ParseBrowser(r.AgentBrowser)
 		if err != nil {
@@ -610,7 +623,7 @@ func (s *Sessions) List(ctx context.Context, user auth.UserID) ([]SessionInfo, e
 // DestroyAllForUser deletes every session of user, which must be
 // positive: it signs the user out everywhere.
 func (s *Sessions) DestroyAllForUser(ctx context.Context, user auth.UserID) error {
-	if err := s.made(); err != nil {
+	if err := s.Made(); err != nil {
 		return err
 	}
 	if user <= 0 {
@@ -638,7 +651,7 @@ func (s *Sessions) endAll(ctx context.Context, q *storedb.Queries, user auth.Use
 // transaction, so that other writers get the lock between them. On an
 // error it returns the error and how many it had deleted before it.
 func (s *Sessions) Sweep(ctx context.Context) (int, error) {
-	if err := s.made(); err != nil {
+	if err := s.Made(); err != nil {
 		return 0, err
 	}
 	now := s.clock().UnixMilli()

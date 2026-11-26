@@ -43,8 +43,8 @@ type Public struct{}
 type SignedIn struct{}
 
 // Enrolling is a route any visitor with a live session may use, whatever
-// it may do: signing out, and setting up how the account signs in. A
-// visitor with no session is sent to sign in, as for SignedIn.
+// it may do, as setting up how the account signs in is. A visitor with no
+// session is sent to sign in, as for SignedIn.
 type Enrolling struct{}
 
 func (*Public) access()    {}
@@ -175,9 +175,9 @@ type Site struct {
 }
 
 // NewSite returns the site d describes. It returns an error naming each
-// field of d that is missing: nil, the zero BaseURL, or Sessions that
-// app.NewSessions did not make. A Limiter not made by httpx.NewLimiter is
-// a bug, and NewSite panics on it.
+// field of d that is missing: nil, the zero BaseURL, or a use case its
+// constructor did not make, as its Made says. A Limiter not made by
+// httpx.NewLimiter is a bug, and NewSite panics on it.
 func NewSite(d Deps) (*Site, error) {
 	var errs []error
 	missing := func(field, what string) {
@@ -198,17 +198,17 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Log == nil {
 		missing("Log", "the logger")
 	}
-	if d.Sessions.CookieName() == "" {
-		missing("Sessions", "the Sessions that app.NewSessions makes")
+	if d.Sessions.Made() != nil {
+		missing("Sessions", "Sessions that app.NewSessions made")
 	}
-	if d.Accounts == nil {
-		missing("Accounts", "the Accounts that app.NewAccounts makes")
+	if d.Accounts.Made() != nil {
+		missing("Accounts", "Accounts that app.NewAccounts made")
 	}
-	if d.Settings == nil {
-		missing("Settings", "the Settings that app.NewSettings makes")
+	if d.Settings.Made() != nil {
+		missing("Settings", "Settings that app.NewSettings made")
 	}
-	if d.SecurityLog == nil {
-		missing("SecurityLog", "the SecurityLog that app.NewSecurityLog makes")
+	if d.SecurityLog.Made() != nil {
+		missing("SecurityLog", "a SecurityLog that app.NewSecurityLog made")
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
@@ -242,7 +242,8 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
 	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
 	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))
-	s.Route(mux, "POST "+signOutPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
+	// Public, as signing out signs out whether or not a session is live.
+	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
 	// Every other GET finds no page. Other methods to a path no route
 	// takes are the mux's own 405.

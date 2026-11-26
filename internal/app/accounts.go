@@ -152,8 +152,10 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	return &Accounts{store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand}, nil
 }
 
-// made returns an error for Accounts that NewAccounts did not make.
-func (a *Accounts) made() error {
+// Made returns nil for Accounts that NewAccounts made, and an error for
+// any other, the zero Accounts and a nil one among them, whose methods
+// can do nothing: as a caller wiring it up checks.
+func (a *Accounts) Made() error {
 	if a == nil || a.store == nil {
 		return errors.New("app.Accounts was used without app.NewAccounts, " + bug)
 	}
@@ -163,7 +165,7 @@ func (a *Accounts) made() error {
 // Create makes the account n describes, by, and records account-created
 // in its security log, in one transaction, as create does.
 func (a *Accounts) Create(ctx context.Context, by Actor, n NewAccount) (account.Account, error) {
-	if err := a.made(); err != nil {
+	if err := a.Made(); err != nil {
 		return account.Account{}, err
 	}
 	var made account.Account
@@ -281,7 +283,7 @@ func (n NewAccount) check(by Actor) error {
 // Find returns the account named u, or false when there is none. The zero
 // Username names none.
 func (a *Accounts) Find(ctx context.Context, u account.Username) (account.Account, bool, error) {
-	if err := a.made(); err != nil {
+	if err := a.Made(); err != nil {
 		return account.Account{}, false, err
 	}
 	return a.find(ctx, a.store.Queries(), u)
@@ -305,7 +307,7 @@ func (a *Accounts) find(ctx context.Context, q *storedb.Queries, u account.Usern
 
 // Get returns the account id, or false when there is none.
 func (a *Accounts) Get(ctx context.Context, id auth.UserID) (account.Account, bool, error) {
-	if err := a.made(); err != nil {
+	if err := a.Made(); err != nil {
 		return account.Account{}, false, err
 	}
 	return accountIn(ctx, a.store.Queries(), id)
@@ -332,7 +334,7 @@ func accountIn(ctx context.Context, q *storedb.Queries, id auth.UserID) (account
 // reads may or may not be among those it gives, as each batch is a read
 // of its own.
 func (a *Accounts) List(ctx context.Context, each func(account.Account) error) error {
-	if err := a.made(); err != nil {
+	if err := a.Made(); err != nil {
 		return err
 	}
 	after := ""
@@ -368,9 +370,9 @@ func accountOf(r storedb.ListAccountsRow) (account.Account, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
-	id, ok := account.ParsePublicID(r.PublicID)
-	if !ok {
-		errs = append(errs, errors.New("its public ID is not one that Pisati makes"))
+	id, err := parsePublicID(r.PublicID)
+	if err != nil {
+		errs = append(errs, err)
 	}
 	role, err := account.ParseRole(r.Role)
 	if err != nil {
@@ -402,10 +404,21 @@ func accountOf(r storedb.ListAccountsRow) (account.Account, error) {
 	}, nil
 }
 
+// parsePublicID returns the public ID that s, as a row holds it, spells,
+// or an error when s spells none: the database holds what this Pisati
+// never writes.
+func parsePublicID(s string) (account.PublicID, error) {
+	id, ok := account.ParsePublicID(s)
+	if !ok {
+		return account.PublicID{}, errors.New("its public ID is not one that Pisati makes")
+	}
+	return id, nil
+}
+
 // change runs fn on the account u, by, in one write transaction, with the
 // security log inside it: a *NotFound when there is no such account.
 func (a *Accounts) change(ctx context.Context, u account.Username, fn func(*storedb.Queries, *logTx, account.Account) error) error {
-	if err := a.made(); err != nil {
+	if err := a.Made(); err != nil {
 		return err
 	}
 	return a.store.InTx(ctx, func(q *storedb.Queries) error {
@@ -587,7 +600,7 @@ func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Usern
 // at most 500 in each write transaction. On an error it returns the error
 // and how many it had deleted before it.
 func (a *Accounts) SweepUnenrolled(ctx context.Context) (int, error) {
-	if err := a.made(); err != nil {
+	if err := a.Made(); err != nil {
 		return 0, err
 	}
 	before := a.clock().Add(-UnenrolledLimit).UnixMilli()
@@ -644,7 +657,7 @@ func (a *Accounts) SignOutUser(ctx context.Context, by Actor, u account.Username
 // sign-in after the sign-out. An actor that is not one of the constants
 // is a bug, and an error that changes nothing.
 func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
-	if err := a.made(); err != nil {
+	if err := a.Made(); err != nil {
 		return 0, err
 	}
 	if by.String() == "" {

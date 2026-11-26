@@ -32,8 +32,10 @@ func NewSettings(s *store.Store) (*Settings, error) {
 	return &Settings{store: s}, nil
 }
 
-// made returns an error for Settings that NewSettings did not make.
-func (s *Settings) made() error {
+// Made returns nil for Settings that NewSettings made, and an error for
+// any other, the zero Settings and a nil one among them, whose methods can
+// do nothing: as a caller wiring it up checks.
+func (s *Settings) Made() error {
 	if s == nil || s.store == nil {
 		return errors.New("app.Settings was used without app.NewSettings, " + bug)
 	}
@@ -43,7 +45,7 @@ func (s *Settings) made() error {
 // Get returns the site's settings, as the database holds them now. A
 // value the database holds that this Pisati does not write is an error.
 func (s *Settings) Get(ctx context.Context) (account.Settings, error) {
-	if err := s.made(); err != nil {
+	if err := s.Made(); err != nil {
 		return account.Settings{}, err
 	}
 	return settingsIn(ctx, s.store.Queries())
@@ -92,7 +94,7 @@ func (s *Settings) Set(ctx context.Context, set account.Settings) error {
 // is, and changes nothing; so does a value change leaves that is not one
 // of its set's constants, which is a bug.
 func (s *Settings) Change(ctx context.Context, change func(*account.Settings) error) (account.Settings, error) {
-	if err := s.made(); err != nil {
+	if err := s.Made(); err != nil {
 		return account.Settings{}, err
 	}
 	var saved account.Settings

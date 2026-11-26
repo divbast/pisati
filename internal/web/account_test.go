@@ -317,10 +317,6 @@ func TestLapsedPostReturnsToPage(t *testing.T) {
 	if reached {
 		t.Error("a POST with no session reached its handler")
 	}
-
-	// Through the site, a lapsed sign-out comes back the same way.
-	w := p.do(request{method: http.MethodPost, target: "/logout", header: map[string]string{"Referer": origin + "/account"}})
-	wantRedirect(t, w, "/login?next=%2Faccount", "a sign-out with no session")
 }
 
 func TestAccountPageSessions(t *testing.T) {

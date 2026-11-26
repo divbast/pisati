@@ -48,10 +48,15 @@ const (
 // (Session.RotateDue), as the operator's CLI changes it, is given a new
 // ID first, with sessions.Rotate, keeping its step-up: the answer sets
 // the new cookie, and the request goes on with the session under its new
-// ID, while the old one names no session any more. When another request
-// has given the session a new ID first, or it has ended, the request goes
-// on with no session, and its cookie is left as it is, since the other
-// request's answer may set the new one.
+// ID, while the old one names no session any more. There is no grace
+// window for the old ID. A request that loaded the session before another
+// request rotated it, and finds at its own rotation that it has another ID
+// or has ended, goes on with no session and leaves its cookie as it is. A
+// request that comes with the old ID after the rotation finds no session,
+// and clears the cookie as for any other ID that names none, which can
+// overwrite the new cookie the rotating request's answer set: the browser
+// then signs in once more. That is the cost of browsers that send several
+// requests at once just after a role change.
 //
 // When the session cannot be looked up or given its new ID, the database
 // failing, the failure is logged to log, once and without the cookie, and
