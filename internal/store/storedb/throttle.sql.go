@@ -10,32 +10,14 @@ import (
 	"database/sql"
 )
 
-const accountFailures = `-- name: AccountFailures :one
-SELECT failures, last_failed_at FROM account_failures WHERE user_id = ?
+const deleteNameFailures = `-- name: DeleteNameFailures :exec
+DELETE FROM name_failures WHERE name_hash = ?
 `
 
-type AccountFailuresRow struct {
-	Failures     int64
-	LastFailedAt int64
-}
-
-// AccountFailures returns the failed sign-ins the throttle counts against
-// the account user_id, and when the last was: no row when it counts none.
-func (q *Queries) AccountFailures(ctx context.Context, userID int64) (AccountFailuresRow, error) {
-	row := q.db.QueryRowContext(ctx, accountFailures, userID)
-	var i AccountFailuresRow
-	err := row.Scan(&i.Failures, &i.LastFailedAt)
-	return i, err
-}
-
-const deleteAccountFailures = `-- name: DeleteAccountFailures :exec
-DELETE FROM account_failures WHERE user_id = ?
-`
-
-// DeleteAccountFailures deletes the failed sign-ins the throttle counts
-// against the account user_id, as a sign-in judged by them resets them.
-func (q *Queries) DeleteAccountFailures(ctx context.Context, userID int64) error {
-	_, err := q.db.ExecContext(ctx, deleteAccountFailures, userID)
+// DeleteNameFailures deletes the failed sign-ins the throttle counts
+// against the name whose HMAC is name_hash.
+func (q *Queries) DeleteNameFailures(ctx context.Context, nameHash []byte) error {
+	_, err := q.db.ExecContext(ctx, deleteNameFailures, nameHash)
 	return err
 }
 
@@ -87,6 +69,42 @@ func (q *Queries) DeviceFailures(ctx context.Context, arg DeviceFailuresParams) 
 	return i, err
 }
 
+const dropOldestNames = `-- name: DropOldestNames :execrows
+DELETE FROM name_failures
+WHERE name_hash IN (
+    SELECT old.name_hash FROM name_failures AS old
+    WHERE old.name_hash <> ?1
+    ORDER BY old.last_failed_at, old.name_hash
+    LIMIT ?2
+)
+`
+
+type DropOldestNamesParams struct {
+	Kept []byte
+	Drop int64
+}
+
+// DropOldestNames deletes the drop names whose last failure is the
+// oldest, but the one whose HMAC is kept, and returns how many it
+// deleted.
+func (q *Queries) DropOldestNames(ctx context.Context, arg DropOldestNamesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, dropOldestNames, arg.Kept, arg.Drop)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const insertThrottleKey = `-- name: InsertThrottleKey :exec
+INSERT INTO throttle_key (id, sealed) VALUES (1, ?)
+`
+
+// InsertThrottleKey stores sealed as the throttle's key.
+func (q *Queries) InsertThrottleKey(ctx context.Context, sealed []byte) error {
+	_, err := q.db.ExecContext(ctx, insertThrottleKey, sealed)
+	return err
+}
+
 const keepDeviceCookie = `-- name: KeepDeviceCookie :exec
 INSERT INTO device_cookies (token_hash, user_id, failures, last_failed_at, created_at, expires_at)
 VALUES (?1, ?2, 0, NULL, ?3, ?4)
@@ -122,6 +140,37 @@ func (q *Queries) KeepDeviceCookie(ctx context.Context, arg KeepDeviceCookiePara
 		arg.ExpiresAt,
 	)
 	return err
+}
+
+const nameFailures = `-- name: NameFailures :one
+SELECT failures, last_failed_at FROM name_failures WHERE name_hash = ?
+`
+
+type NameFailuresRow struct {
+	Failures     int64
+	LastFailedAt int64
+}
+
+// NameFailures returns the failed sign-ins the throttle counts against
+// the name whose HMAC is name_hash, and when the last was: no row when it
+// counts none.
+func (q *Queries) NameFailures(ctx context.Context, nameHash []byte) (NameFailuresRow, error) {
+	row := q.db.QueryRowContext(ctx, nameFailures, nameHash)
+	var i NameFailuresRow
+	err := row.Scan(&i.Failures, &i.LastFailedAt)
+	return i, err
+}
+
+const namesCounted = `-- name: NamesCounted :one
+SELECT names FROM name_failure_count WHERE id = 1
+`
+
+// NamesCounted returns how many names name_failures holds.
+func (q *Queries) NamesCounted(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, namesCounted)
+	var names int64
+	err := row.Scan(&names)
+	return names, err
 }
 
 const pruneUserDeviceCookies = `-- name: PruneUserDeviceCookies :execrows
@@ -160,23 +209,27 @@ func (q *Queries) PruneUserDeviceCookies(ctx context.Context, arg PruneUserDevic
 	return result.RowsAffected()
 }
 
-const setAccountFailures = `-- name: SetAccountFailures :exec
-INSERT INTO account_failures (user_id, failures, last_failed_at)
-VALUES (?, ?, ?)
-ON CONFLICT (user_id) DO UPDATE SET failures = excluded.failures, last_failed_at = excluded.last_failed_at
+const rekeyDeviceCookies = `-- name: RekeyDeviceCookies :execrows
+UPDATE device_cookies SET token_hash = ?1
+WHERE token_hash = ?2 AND expires_at > ?3
 `
 
-type SetAccountFailuresParams struct {
-	UserID       int64
-	Failures     int64
-	LastFailedAt int64
+type RekeyDeviceCookiesParams struct {
+	NewHash []byte
+	OldHash []byte
+	Now     int64
 }
 
-// SetAccountFailures stores failures, the last at last_failed_at, as the
-// failed sign-ins the throttle counts against the account user_id.
-func (q *Queries) SetAccountFailures(ctx context.Context, arg SetAccountFailuresParams) error {
-	_, err := q.db.ExecContext(ctx, setAccountFailures, arg.UserID, arg.Failures, arg.LastFailedAt)
-	return err
+// RekeyDeviceCookies moves every row of the browser whose device cookie's
+// token hashed to old_hash that still lives at now to the token that
+// hashes to new_hash, the browser's new cookie, and returns how many it
+// moved.
+func (q *Queries) RekeyDeviceCookies(ctx context.Context, arg RekeyDeviceCookiesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rekeyDeviceCookies, arg.NewHash, arg.OldHash, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setDeviceFailures = `-- name: SetDeviceFailures :execrows
@@ -208,31 +261,24 @@ func (q *Queries) SetDeviceFailures(ctx context.Context, arg SetDeviceFailuresPa
 	return result.RowsAffected()
 }
 
-const sweepAccountFailures = `-- name: SweepAccountFailures :execrows
-DELETE FROM account_failures
-WHERE user_id IN (
-    SELECT old.user_id FROM account_failures AS old
-    WHERE old.last_failed_at <= ?1
-    ORDER BY old.last_failed_at
-    LIMIT ?2
-)
+const setNameFailures = `-- name: SetNameFailures :exec
+INSERT INTO name_failures (name_hash, failures, last_failed_at)
+VALUES (?, ?, ?)
+ON CONFLICT (name_hash) DO UPDATE SET failures = excluded.failures, last_failed_at = excluded.last_failed_at
 `
 
-type SweepAccountFailuresParams struct {
-	ForgottenBy int64
-	Batch       int64
+type SetNameFailuresParams struct {
+	NameHash     []byte
+	Failures     int64
+	LastFailedAt int64
 }
 
-// SweepAccountFailures deletes at most batch of the accounts' failed
-// sign-ins whose last was at forgotten_by or before, which the throttle
-// has forgotten, those that failed first first, and returns how many it
-// deleted.
-func (q *Queries) SweepAccountFailures(ctx context.Context, arg SweepAccountFailuresParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sweepAccountFailures, arg.ForgottenBy, arg.Batch)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+// SetNameFailures stores failures, the last at last_failed_at, as the
+// failed sign-ins the throttle counts against the name whose HMAC is
+// name_hash.
+func (q *Queries) SetNameFailures(ctx context.Context, arg SetNameFailuresParams) error {
+	_, err := q.db.ExecContext(ctx, setNameFailures, arg.NameHash, arg.Failures, arg.LastFailedAt)
+	return err
 }
 
 const sweepDeviceCookies = `-- name: SweepDeviceCookies :execrows
@@ -259,4 +305,44 @@ func (q *Queries) SweepDeviceCookies(ctx context.Context, arg SweepDeviceCookies
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const sweepNameFailures = `-- name: SweepNameFailures :execrows
+DELETE FROM name_failures
+WHERE name_hash IN (
+    SELECT old.name_hash FROM name_failures AS old
+    WHERE old.last_failed_at <= ?1
+    ORDER BY old.last_failed_at
+    LIMIT ?2
+)
+`
+
+type SweepNameFailuresParams struct {
+	ForgottenBy int64
+	Batch       int64
+}
+
+// SweepNameFailures deletes at most batch of the names' failed sign-ins
+// whose last was at forgotten_by or before, which the throttle has
+// forgotten, those that failed first first, and returns how many it
+// deleted.
+func (q *Queries) SweepNameFailures(ctx context.Context, arg SweepNameFailuresParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sweepNameFailures, arg.ForgottenBy, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const throttleKey = `-- name: ThrottleKey :one
+SELECT sealed FROM throttle_key WHERE id = 1
+`
+
+// ThrottleKey returns the throttle's key, sealed: no row until it is
+// made.
+func (q *Queries) ThrottleKey(ctx context.Context) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, throttleKey)
+	var sealed []byte
+	err := row.Scan(&sealed)
+	return sealed, err
 }

@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -20,27 +21,31 @@ import (
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/throttle"
 )
 
 func TestSealedFields(t *testing.T) {
 	want := []crypto.Field{
 		{Table: "users", IDColumn: "id", Column: "totp_secret"},
 		{Table: "flows", IDColumn: "id", Column: "payload"},
+		{Table: "throttle_key", IDColumn: "id", Column: "sealed"},
 	}
 	got := app.SealedFields()
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+	if !slices.Equal(got, want) {
 		t.Fatalf("SealedFields = %v, want %v", got, want)
 	}
-	if app.TOTPField() != want[0] || app.FlowField() != want[1] {
-		t.Errorf("TOTPField, FlowField = %v, %v; want %v", app.TOTPField(), app.FlowField(), want)
+	if app.TOTPField() != want[0] || app.FlowField() != want[1] || app.ThrottleKeyField() != want[2] {
+		t.Errorf("TOTPField, FlowField, ThrottleKeyField = %v, %v, %v; want %v", app.TOTPField(), app.FlowField(),
+			app.ThrottleKeyField(), want)
 	}
 	got[0].Column = "changed"
 	if app.SealedFields()[0] != want[0] {
 		t.Error("a change to the list SealedFields returned changed the next one")
 	}
 	// Each opens only in its own row of its own column.
-	if string(app.TOTPField().Assoc(1)) == string(app.FlowField().Assoc(1)) {
-		t.Error("the two fields share associated data")
+	if a, b, c := string(app.TOTPField().Assoc(1)), string(app.FlowField().Assoc(1)),
+		string(app.ThrottleKeyField().Assoc(1)); a == b || b == c || a == c {
+		t.Error("two fields share associated data")
 	}
 }
 
@@ -213,6 +218,15 @@ func TestOpenKeyringRefusesLostDataKeys(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "flows.payload"},
+		{"the sealed throttle key", func(t *testing.T, s *store.Store, k *crypto.Keyring) {
+			th, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := th.Record(t.Context(), app.UnknownName("someone"), auth.Token{}, throttle.Failed); err != nil {
+				t.Fatal(err)
+			}
+		}, "throttle_key.sealed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := newStore(t)

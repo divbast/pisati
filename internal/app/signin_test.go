@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -101,6 +102,7 @@ type signInWorld struct {
 	settings *app.Settings
 	creds    *app.Credentials
 	flows    *app.Flows
+	keys     *crypto.Keyring
 	throttle *app.Throttle
 	verifier *countingVerifier
 	signIn   *app.SignIn
@@ -122,7 +124,7 @@ func newSignInWorld(t *testing.T) *signInWorld {
 func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner verify) *signInWorld {
 	t.Helper()
 	k, _ := newKeyring(t, s)
-	w := &signInWorld{s: s, now: now, verifier: &countingVerifier{inner: inner}}
+	w := &signInWorld{s: s, now: now, keys: k, verifier: &countingVerifier{inner: inner}}
 	w.sessions = newSessions(t, s, now, httpsBase)
 	var err error
 	if w.log, err = app.NewSecurityLog(s, now, rand.Reader); err != nil {
@@ -138,7 +140,7 @@ func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner 
 	}
 	w.creds = newCredentials(t, s, k, now)
 	w.flows = newFlows(t, s, k, now, httpsBase)
-	if w.throttle, err = app.NewThrottle(s, baseURL(t, httpsBase), now, rand.Reader, app.DefaultThrottleOptions()); err != nil {
+	if w.throttle, err = app.NewThrottle(s, k, baseURL(t, httpsBase), now, rand.Reader, app.DefaultThrottleOptions()); err != nil {
 		t.Fatalf("NewThrottle: %v", err)
 	}
 	if w.signIn, err = app.NewSignIn(w.deps()); err != nil {

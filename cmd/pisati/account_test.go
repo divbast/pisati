@@ -206,13 +206,13 @@ func TestServeSignsInWithAPassword(t *testing.T) {
 		t.Errorf("GET /account with the new session = %d; want 200 and the sign-in and security page", got.status)
 	}
 
-	// Two sign-in steps so far, from one address: 23 more, a name each so
-	// that no counter of an account's answers, then the sign-in's own
-	// limiter refuses the 26th.
+	// Two sign-in steps so far, from one address: 23 more, at the second
+	// step with no flow, which hashes nothing and passes the same limiter,
+	// then the sign-in's own limiter refuses the 26th.
 	for i := range 23 {
-		f := form(typed)
-		f.Set("username", "someone"+strconv.Itoa(i))
-		if got := send(http.MethodPost, "/login", f, nil); got.status != http.StatusOK {
+		code := url.Values{}
+		code.Set("code", "123456")
+		if got := send(http.MethodPost, "/login/code", code, nil); got.status != http.StatusOK {
 			t.Fatalf("sign-in step number %d = %d, want 200", i+3, got.status)
 		}
 	}

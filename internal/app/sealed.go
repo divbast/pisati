@@ -18,10 +18,16 @@ func FlowField() crypto.Field {
 	return crypto.Field{Table: "flows", IDColumn: "id", Column: "payload"}
 }
 
+// ThrottleKeyField is where the sign-in throttle's key is kept:
+// throttle_key.sealed, sealed with the keyring for its one row.
+func ThrottleKeyField() crypto.Field {
+	return crypto.Field{Table: "throttle_key", IDColumn: "id", Column: "sealed"}
+}
+
 // SealedFields returns every field Pisati seals with the keyring, a new
 // list on each call: what crypto.NewReencrypter re-seals after a
 // rotation, and what crypto.OpenKeyring looks in before it makes data
 // keys for a database that has none.
 func SealedFields() []crypto.Field {
-	return []crypto.Field{TOTPField(), FlowField()}
+	return []crypto.Field{TOTPField(), FlowField(), ThrottleKeyField()}
 }

@@ -134,7 +134,8 @@ func TestThrottledCodeKeepsTheStep(t *testing.T) {
 func TestSignInLimiterPerIP(t *testing.T) {
 	t.Parallel()
 
-	p := newPisati(t, options{})
+	clock := newTestClock(throttledAt)
+	p := newPisati(t, options{clock: clock.now})
 	const one, other = "192.0.2.1:1234", "198.51.100.7:4321"
 	post := func(target string, form url.Values, remote string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -162,11 +163,11 @@ func TestSignInLimiterPerIP(t *testing.T) {
 	}
 }
 
-// TestSignInSetsDeviceCookie: a sign-in sets the device cookie, which the
-// browser's next sign-in sends back and gets renewed, the same token; at
-// the second step too, the cookie is read, so a wrong code from that
-// browser counts on its own counter. Over https, a cookie of the name
-// without its prefix is not read.
+// TestSignInSetsDeviceCookie: a sign-in sets the device cookie, and the
+// browser's next sign-in, which sends it back, gets a new one in its
+// place; at the second step too, the cookie is read and replaced, so a
+// wrong code from that browser counts on its own counter. Over https, a
+// cookie of the name without its prefix is not read.
 func TestSignInSetsDeviceCookie(t *testing.T) {
 	t.Parallel()
 
@@ -181,26 +182,29 @@ func TestSignInSetsDeviceCookie(t *testing.T) {
 		t.Fatalf("the sign-in's device cookie: set %t; want one for a year, HttpOnly, Secure, Lax, at /: %s", ok,
 			attributesOf(c))
 	}
-	device := requestCookie(c.Name, c.Value)
 
-	again := p.post("/login", fields("alice", phrase, ""), device)
+	again := p.post("/login", fields("alice", phrase, ""), requestCookie(c.Name, c.Value))
 	p.wantSignedIn(again, alice, "/account")
-	if renewed, ok := setCookie(t, again, deviceCookie); !ok || renewed.Value != c.Value || renewed.MaxAge != c.MaxAge {
-		t.Errorf("the next sign-in's device cookie: set %t, the same token %t; want the same token, renewed: %s", ok,
-			ok && renewed.Value == c.Value, attributesOf(renewed))
+	next, ok := setCookie(t, again, deviceCookie)
+	if !ok || next.Value == c.Value || next.MaxAge != c.MaxAge {
+		t.Fatalf("the next sign-in's device cookie: set %t, a new token %t; want a new one for a year: %s", ok,
+			ok && next.Value != c.Value, attributesOf(next))
 	}
 
-	// The browser signs in to bob too, through both steps; then its own
-	// wrong codes and passwords count on its counter at bob.
+	// The browser signs in to bob too, through both steps, and gets a new
+	// cookie again; then its own wrong codes and passwords count on its
+	// counter at bob, and nothing on any name's.
 	bob, key := p.withCode("bob")
-	flow := p.toCode("bob", "", device)
-	signedIn := p.submitCode(p.code(key), "", flow, device)
+	flow := p.toCode("bob", "", requestCookie(next.Name, next.Value))
+	signedIn := p.submitCode(p.code(key), "", flow, requestCookie(next.Name, next.Value))
 	p.wantSignedIn(signedIn, bob, "/account")
-	if c2, ok := setCookie(t, signedIn, deviceCookie); !ok || c2.Value != c.Value {
-		t.Fatalf("the second step's sign-in set the device cookie %t, the same token %t; want the browser's",
-			ok, ok && c2.Value == c.Value)
+	last, ok := setCookie(t, signedIn, deviceCookie)
+	if !ok || last.Value == next.Value {
+		t.Fatalf("the second step's sign-in set the device cookie %t, a new token %t; want a new one", ok,
+			ok && last.Value != next.Value)
 	}
-	tok, _ := auth.ParseToken(c.Value)
+	device := requestCookie(last.Name, last.Value)
+	tok, _ := auth.ParseToken(last.Value)
 	d := tok.Digest()
 	flow = p.toCode("bob", "", device)
 	p.submitCode(p.otherCode(), "", flow, device)
@@ -208,12 +212,11 @@ func TestSignInSetsDeviceCookie(t *testing.T) {
 	if n := countRows(t, p, `SELECT failures FROM device_cookies WHERE token_hash = ? AND user_id = ?`, d[:], bob.ID); n != 2 {
 		t.Errorf("bob's browser's counter holds %d failures after a wrong code and a wrong password, want 2", n)
 	}
-	if n := countRows(t, p, `SELECT count(*) FROM account_failures WHERE user_id = ?`, bob.ID); n != 0 {
-		t.Errorf("bob's own counter has %d rows, want none: his browser judged both", n)
+	if n := countRows(t, p, `SELECT count(*) FROM name_failures`); n != 0 {
+		t.Errorf("%d names have counters, want none: the browser judged both", n)
 	}
-	unprefixed := requestCookie("pisati-device", c.Value)
-	p.post("/login", fields("bob", wrongPhrase, ""), unprefixed)
-	if n := countRows(t, p, `SELECT failures FROM account_failures WHERE user_id = ?`, bob.ID); n != 1 {
-		t.Errorf("a wrong password with the unprefixed cookie left bob's own counter at %d, want 1", n)
+	p.post("/login", fields("bob", wrongPhrase, ""), requestCookie("pisati-device", last.Value))
+	if n := countRows(t, p, `SELECT count(*) FROM name_failures`); n != 1 {
+		t.Errorf("after a wrong password with the unprefixed cookie, %d names have counters, want bob's", n)
 	}
 }

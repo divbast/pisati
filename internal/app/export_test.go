@@ -5,10 +5,13 @@ package app
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/throttle"
 )
 
 // CheckPassword is checkPassword, for the tests.
@@ -89,4 +92,66 @@ func (a *Accounts) CreateThen(ctx context.Context, by Actor, n NewAccount, then 
 		return then(q)
 	})
 	return made, err
+}
+
+// NameHash returns the HMAC that name's counter is kept by, under the
+// throttle's key as the database holds it, or false when it holds none
+// yet.
+func (t *Throttle) NameHash(ctx context.Context, name string) ([]byte, bool, error) {
+	key, ok, err := t.readKey(ctx, t.store.Queries())
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	return t.counters(nil, key, UnknownName(name), auth.Token{}, time.Time{}).name, true, nil
+}
+
+// Key returns the throttle's key, opened, as the database holds it, or
+// false when it holds none yet.
+func (t *Throttle) Key(ctx context.Context) ([]byte, bool, error) {
+	key, ok, err := t.readKey(ctx, t.store.Queries())
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	return key[:], true, nil
+}
+
+// NameFailures returns the failures name's counter holds.
+func (t *Throttle) NameFailures(ctx context.Context, name string) (throttle.Failures, error) {
+	key, _, err := t.readKey(ctx, t.store.Queries())
+	if err != nil {
+		return throttle.Failures{}, err
+	}
+	return t.counters(t.store.Queries(), key, UnknownName(name), auth.Token{}, time.Time{}).Subject(ctx)
+}
+
+// SetNameFailures stores f as name's counter, making the throttle's key
+// when there is none yet, in a transaction of its own, as a stranger's
+// failures before a test leave it.
+func (t *Throttle) SetNameFailures(ctx context.Context, name string, f throttle.Failures) error {
+	return t.store.InTx(ctx, func(q *storedb.Queries) error {
+		key, err := t.keyIn(ctx, q)
+		if err != nil {
+			return err
+		}
+		return t.counters(q, key, UnknownName(name), auth.Token{}, time.Time{}).UpdateSubject(ctx,
+			func(throttle.Failures) throttle.Failures { return f })
+	})
+}
+
+// errRolledBack ends RecordRolledBack's transaction.
+var errRolledBack = errors.New("rolled back by the test")
+
+// RecordRolledBack records a failure of name in a transaction that then
+// rolls back, as one does that fails after the record.
+func (t *Throttle) RecordRolledBack(ctx context.Context, name string) error {
+	err := t.store.InTx(ctx, func(q *storedb.Queries) error {
+		if _, _, err := t.record(ctx, q, UnknownName(name), auth.Token{}, throttle.Failed); err != nil {
+			return err
+		}
+		return errRolledBack
+	})
+	if errors.Is(err, errRolledBack) {
+		return nil
+	}
+	return err
 }

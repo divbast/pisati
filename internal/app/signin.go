@@ -13,15 +13,17 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/throttle"
 )
 
 // SecondStepTries is how many wrong codes a sign-in's second step takes:
 // at the fifth, the browser starts again from its password.
 const SecondStepTries = 5
 
-// errThrottled rolls back the transaction of a second step whose code the
-// throttle holds back: the flow's claim goes back with it, and no try is
-// counted anywhere, as no code was judged.
+// errThrottled rolls back the transaction of a step that the throttle
+// holds back: at the second step, the flow's claim goes back with it, and
+// no try is counted anywhere, as no code was judged; at the first, the
+// session it would have made.
 var errThrottled = errors.New("the throttle holds the code back")
 
 // verifier says whether a password is the one a stored hash was made
@@ -179,8 +181,10 @@ var (
 //   - *Throttled, with the wait, when the failures before it hold the
 //     attempt back, as the Throttle judges it: by the browser's own
 //     counter at the account when a.Device names a browser that has
-//     signed in to it, and else by the account's, or, for a name that no
-//     account has, by that name's;
+//     signed in to it, and else by the name's own, whether or not an
+//     account has it; before the password is checked, and again as the
+//     outcome is recorded, whatever the outcome, a right password
+//     included;
 //   - *WrongCredentials, unless a.Username, with the space around it
 //     dropped, names an account whose password is a.Password, exactly as
 //     it was typed, which counts a failure on the counter that judged it;
@@ -194,15 +198,17 @@ var (
 //
 // Every attempt reads the database once, in one statement that finds the
 // account and its hash, for a name that is no username too. Then the
-// throttle judges it, before any hashing, so that an attempt held back
-// costs no hash; and an attempt let through verifies exactly one
-// password, against the decoy when no account's hash is there to check:
-// for an unknown, malformed or tombstoned name, and an account with no
-// password. So each wrong answer is the same after the same work, and so
-// is each held back; and the hashing runs before any write transaction
-// begins. A password that auth.ParsePassword refuses is checked as the
-// zero Password, which costs nothing and matches nothing, whatever the
-// account.
+// throttle judges it, before any hashing, by the name's counter, which a
+// name with an account and one with none share the table and the reads
+// of, so that an attempt held back costs no hash; and an attempt let
+// through verifies exactly one password, against the decoy when no
+// account's hash is there to check: for an unknown, malformed or
+// tombstoned name, and an account with no password. Its outcome is then
+// recorded, in a write transaction for every name. So each wrong answer
+// is the same after the same work, and so is each held back; and the
+// hashing runs before any write transaction begins. A password that
+// auth.ParsePassword refuses is checked as the zero Password, which costs
+// nothing and matches nothing, whatever the account.
 func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error) {
 	if err := s.Made(); err != nil {
 		return nil, err
@@ -213,7 +219,7 @@ func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error
 	}
 	who := UnknownName(a.Username)
 	if found {
-		who = KnownAccount(acct.ID)
+		who = AccountName(acct)
 	}
 	wait, admitted, err := s.throttle.Check(ctx, who, a.Device)
 	if err != nil {
@@ -227,8 +233,12 @@ func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error
 		return nil, err
 	}
 	if _, match := verdict.(auth.Match); !match || !found {
-		if err := s.throttle.Fail(ctx, who, a.Device); err != nil {
+		wait, admitted, err := s.throttle.Record(ctx, who, a.Device, throttle.Failed)
+		switch {
+		case err != nil:
 			return nil, err
+		case !admitted:
+			return &Throttled{RetryAfter: wait}, nil
 		}
 		return &WrongCredentials{}, nil
 	}
@@ -237,21 +247,34 @@ func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error
 		return nil, err
 	}
 	switch next := acct.AfterPassword(settings.MFA); next {
-	case account.NextSecondFactor:
+	case account.NextSecondFactor, account.NextPasskey:
+		// A right password that another factor follows: judged again,
+		// counted nowhere.
+		wait, admitted, err := s.throttle.Record(ctx, who, a.Device, throttle.Passed)
+		switch {
+		case err != nil:
+			return nil, err
+		case !admitted:
+			return &Throttled{RetryAfter: wait}, nil
+		case next == account.NextPasskey:
+			return &NeedPasskey{}, nil
+		}
 		c, err := s.flows.Start(ctx, a.Flow, FlowSecondStep, ForUser(acct.ID), &SecondStepState{First: FirstPassword})
 		if err != nil {
 			return nil, err
 		}
 		return &NeedSecondFactor{Flow: c}, nil
-	case account.NextPasskey:
-		return &NeedPasskey{}, nil
 	case account.NextSignIn:
 		var r Result
-		if err := s.store.InTx(ctx, func(q *storedb.Queries) error {
+		err := s.store.InTx(ctx, func(q *storedb.Queries) error {
 			var err error
 			r, err = s.finish(ctx, q, acct.ID, auth.MethodPassword, a.Agent, a.Session, a.Device)
 			return err
-		}); err != nil {
+		})
+		if errors.Is(err, errThrottled) {
+			return r, nil
+		}
+		if err != nil {
 			return nil, err
 		}
 		return r, nil
@@ -382,7 +405,17 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, c CodeAtt
 	if !mine || !isStep {
 		return nil, fmt.Errorf("a second step's flow names no account, or holds no second step's state, %s", bug)
 	}
-	wait, admitted, err := s.throttle.check(ctx, q, KnownAccount(user), c.Device)
+	acct, ok, err := accountIn(ctx, q, user)
+	switch {
+	case err != nil:
+		return nil, err
+	case !ok:
+		// The account and, with it, its flow went between the claim and
+		// the read.
+		return &StartOver{}, nil
+	}
+	who := AccountName(acct)
+	wait, admitted, err := s.throttle.check(ctx, q, who, c.Device)
 	if err != nil {
 		return nil, err
 	}
@@ -394,7 +427,9 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, c CodeAtt
 		return nil, err
 	}
 	if !right {
-		if err := s.throttle.fail(ctx, q, KnownAccount(user), c.Device); err != nil {
+		// The check above ran in this transaction, so the record admits
+		// the code still: it counts.
+		if _, _, err := s.throttle.record(ctx, q, who, c.Device, throttle.Failed); err != nil {
 			return nil, err
 		}
 		left, err := s.flows.Fail(ctx, q, claim, SecondStepTries)
@@ -474,9 +509,15 @@ func withTOTP(first FirstFactor) (auth.Method, error) {
 //   - for an active account, *SignedIn: old, the session the request came
 //     with, ended; a new session, as Sessions.renew starts one, with the
 //     scope account.Account.Scope gives m under the site's MFA rule; the
-//     browser's device cookie set or renewed, and the throttle's counter
-//     that judged the sign-in reset, as Throttle.succeed does; and
+//     browser's new device cookie, as Throttle.succeed gives it; and
 //     signed-in recorded, through the transaction's one log;
+//   - *Throttled, beside errThrottled, so that the transaction rolls back,
+//     when the throttle, judging the sign-in again as it records it, no
+//     longer admits it, whatever the account's state.
+//
+// The throttle records the sign-in first, as a success for an active
+// account, which resets the browser's own counter when that judged it,
+// and as a pass for any other, which resets nothing.
 //   - *WrongCredentials for an account gone since its password was right.
 func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, user auth.UserID, m auth.Method, agent auth.Agent, old Session,
 	device auth.Token,
@@ -487,6 +528,17 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, user auth.UserI
 		return nil, err
 	case !ok:
 		return &WrongCredentials{}, nil
+	}
+	outcome := throttle.Passed
+	if acct.Admission() == account.AdmitActive {
+		outcome = throttle.Succeeded
+	}
+	wait, admitted, err := s.throttle.record(ctx, q, AccountName(acct), device, outcome)
+	switch {
+	case err != nil:
+		return nil, err
+	case !admitted:
+		return &Throttled{RetryAfter: wait}, errThrottled
 	}
 	log := s.log.in(q)
 	if m == auth.MethodPasswordRecovery {
@@ -514,12 +566,12 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, user auth.UserI
 	if err != nil {
 		return nil, err
 	}
-	known, err := s.throttle.succeed(ctx, q, user, device)
+	fresh, err := s.throttle.succeed(ctx, q, user, device)
 	if err != nil {
 		return nil, err
 	}
 	if err := log.record(ctx, user, Event{Kind: EventSignedIn, Method: m, Actor: ActorAccount, Agent: agent}); err != nil {
 		return nil, err
 	}
-	return &SignedIn{Session: cookie, Device: known, Scope: acct.Scope(settings.MFA, m)}, nil
+	return &SignedIn{Session: cookie, Device: fresh, Scope: acct.Scope(settings.MFA, m)}, nil
 }

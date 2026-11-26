@@ -5,16 +5,21 @@ package app
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 	"github.com/divbast/pisati/internal/throttle"
@@ -33,59 +38,68 @@ const deviceMaxAge = int(DeviceLifetime / time.Second)
 // one more drops the row of the browser whose last sign-in is the oldest.
 const DevicesPerAccount = 50
 
-// ThrottleOptions are how Throttle judges sign-ins. Account is the policy
-// of an account's own counter, which judges a browser that has not signed
-// in to the account before, and of each unknown name's; Device is the
-// policy of a browser's own counter at an account it has signed in to;
-// UnknownNames is how many names that no account has the throttle keeps a
-// counter for, in memory. NewThrottle refuses what throttle.New or
-// throttle.NewTable refuses.
+// NamesKept is how many names the throttle keeps a counter for by
+// default: 1,048,576. A failure of a new name when it keeps as many drops
+// the name whose last failure is the oldest, whether or not an account
+// has either.
+const NamesKept = 1 << 20
+
+// throttleKeySize is how many random bytes the throttle's key holds.
+const throttleKeySize = 32
+
+// ThrottleOptions are how Throttle judges sign-ins. Name is the policy of
+// each name's own counter, which judges a browser that has not signed in
+// to the name's account before, whether or not an account has the name;
+// Device is the policy of a browser's own counter at an account it has
+// signed in to; Names is how many names the throttle keeps a counter for
+// at most, 1 or more. NewThrottle refuses what throttle.New refuses.
 type ThrottleOptions struct {
-	Account, Device throttle.Policy
-	UnknownNames    int
+	Name, Device throttle.Policy
+	Names        int
 }
 
 // DefaultThrottleOptions returns the options Pisati throttles sign-ins
-// with: throttle.SubjectPolicy for accounts and unknown names, 5 failures
-// free, then 2 s doubling up to 5 minutes, forgotten 24 hours after the
-// last; throttle.DevicePolicy for browsers, as that with 10 free; and
-// 65,536 unknown names.
+// with: throttle.SubjectPolicy for names, 5 failures free, then 2 s
+// doubling up to 5 minutes, forgotten 24 hours after the last;
+// throttle.DevicePolicy for browsers, as that with 10 free; and NamesKept
+// names.
 func DefaultThrottleOptions() ThrottleOptions {
-	return ThrottleOptions{
-		Account: throttle.SubjectPolicy(), Device: throttle.DevicePolicy(), UnknownNames: throttle.DefaultTableSize,
-	}
+	return ThrottleOptions{Name: throttle.SubjectPolicy(), Device: throttle.DevicePolicy(), Names: NamesKept}
 }
 
-// Who is the counter that judges a sign-in attempt when the browser has
-// no device cookie for it: a known account's, which the database keeps,
-// or an unknown name's, which the throttle keeps in memory, so that a
-// name no account has waits as an account does. Make one with
-// KnownAccount or UnknownName. The zero Who is the unknown name "", the
-// empty name, which no account has.
+// Who is a sign-in attempt as the throttle judges it: the name it was
+// typed with, lowered and trimmed of the space around it, whose counter
+// judges it when the browser has no device cookie for the name's account,
+// whether or not an account has the name; and that account, if any,
+// whose browsers' device cookies judge the attempts that come from them.
+// Make one with UnknownName or AccountName. The zero Who is the empty
+// name, which no account has.
 type Who struct {
-	known bool
-	user  auth.UserID
 	name  string
+	user  auth.UserID
+	known bool
 }
 
-// KnownAccount returns the Who of the account id.
-func KnownAccount(id auth.UserID) Who {
-	return Who{known: true, user: id}
+// UnknownName returns the Who of a name that no account has, as a form
+// sent it: its counter is that of the name lowered and trimmed, so that
+// each spelling a sign-in reads as one name shares one counter.
+func UnknownName(typed string) Who {
+	return Who{name: strings.ToLower(strings.TrimSpace(typed))}
 }
 
-// UnknownName returns the Who of name, a name that no account has, as a
-// form sent it: its counter is that of name lowered and trimmed of the
-// space around it, so that each spelling a sign-in reads as one name
-// shares one counter. The name serves as its counter's key alone.
-func UnknownName(name string) Who {
-	return Who{name: strings.ToLower(strings.TrimSpace(name))}
+// AccountName returns the Who of a's username, whose counter is the one
+// UnknownName gives the name typed for it, and of a, whose browsers'
+// device cookies judge the attempts that come from them.
+func AccountName(a account.Account) Who {
+	return Who{name: a.Username.String(), user: a.ID, known: true}
 }
 
-// check returns an error unless w is an unknown name, or the account of a
-// user ID above 0.
+// check returns an error unless w is an unknown name, or the name of an
+// account of a user ID above 0.
 func (w Who) check(method string) error {
-	if w.known && w.user <= 0 {
-		return fmt.Errorf("app.Throttle.%s was given the account %d, but a user ID is above 0, %s", method, w.user, bug)
+	if w.known && (w.user <= 0 || w.name == "") {
+		return fmt.Errorf("app.Throttle.%s was given the account %d, of no ID above 0 or no username, %s", method,
+			w.user, bug)
 	}
 	return nil
 }
@@ -94,43 +108,59 @@ func (w Who) check(method string) error {
 // ever locking anyone out, as OWASP describes: each attempt after a run
 // of failures waits, the wait answered at once and never slept, and grows
 // with each further failure, up to a cap. It is the throttle package's
-// judgement, on Pisati's storage.
+// judgement, on Pisati's database.
 //
-// A browser that has signed in to an account before holds a device
-// cookie, __Host-pisati-device, and the database a row for it at that
-// account, its token's SHA-256 alone: such a browser is judged by its own
-// counter at the account, under ThrottleOptions.Device, so that a stranger
-// guessing at the account never slows it. Any other attempt at an account
-// is judged by the account's own counter. A name that no account has is
-// judged by a counter of its own, in memory, under the same policy, so
-// that the waits show nothing of which names have accounts. A success
-// resets only the counter that judged it, and sets or renews the
-// browser's device cookie.
+// Every name typed at sign-in has a counter of its own, in one table,
+// whether or not an account has the name: kept by the name's HMAC-SHA-256
+// under a key of its own, sealed with the keyring, never by the name; at
+// most ThrottleOptions.Names of them, the names whose last failure is the
+// oldest dropped first; forgotten a day after their last failure. So a
+// name with an account is kept, judged, timed and forgotten as one with
+// none, across a restart and a flood of names alike. A success never
+// resets a name's counter.
+//
+// A browser that has signed in to an account holds a device cookie,
+// __Host-pisati-device, and the database a row for it at that account,
+// its token's SHA-256 alone: such a browser is judged by its own counter
+// at the account, under ThrottleOptions.Device, so that a stranger
+// guessing at the name never slows it. A success that this counter judged
+// resets it. Every successful sign-in gives the browser a new token, so
+// that a copy of an old one is trusted nowhere.
 //
 // Its methods are safe for concurrent use. The zero Throttle has no
 // database: its methods return an error.
 type Throttle struct {
 	store  *store.Store
+	keys   *crypto.Keyring
 	judge  *throttle.Throttle
-	names  *throttle.Table
 	clock  func() time.Time
 	rnd    io.Reader
 	cookie cookieSpec
-	// memory is how long the account's counter remembers a failure, after
-	// which SweepFailures deletes it.
+	// memory is how long a name's counter remembers a failure, after
+	// which SweepFailures deletes it; names is the most names it keeps.
 	memory time.Duration
+	names  int
+	// key is the throttle's key, once read from the database: nil until
+	// then.
+	key atomic.Pointer[[throttleKeySize]byte]
 }
 
-// NewThrottle returns a Throttle kept in s, reading the time from clock
-// and drawing device cookies' tokens from rnd, which must be safe for
-// concurrent use, as crypto/rand's Reader is. Its device cookie is named,
-// and Secure or not, as every cookie of Pisati's is for base's scheme. It
-// returns an error for a store Open did not return, the zero base, a nil
-// clock or rnd, or options it refuses.
-func NewThrottle(s *store.Store, base config.BaseURL, clock func() time.Time, rnd io.Reader, o ThrottleOptions) (*Throttle, error) {
+// NewThrottle returns a Throttle kept in s, its key sealed with k, reading
+// the time from clock and drawing its key and device cookies' tokens from
+// rnd, which must be safe for concurrent use, as crypto/rand's Reader is.
+// Its device cookie is named, and Secure or not, as every cookie of
+// Pisati's is for base's scheme. It returns an error for a store Open did
+// not return, a nil keyring, the zero base, a nil clock or rnd, or options
+// it refuses.
+func NewThrottle(s *store.Store, k *crypto.Keyring, base config.BaseURL, clock func() time.Time, rnd io.Reader,
+	o ThrottleOptions,
+) (*Throttle, error) {
 	var errs []error
 	if s.DB() == nil {
 		errs = append(errs, errors.New("app.NewThrottle was given a store that store.Open did not return, "+bug))
+	}
+	if k == nil {
+		errs = append(errs, errors.New("app.NewThrottle was given no keyring, "+bug))
 	}
 	if base == (config.BaseURL{}) {
 		errs = append(errs, errors.New("app.NewThrottle was given no base URL (the zero BaseURL), "+bug))
@@ -141,20 +171,20 @@ func NewThrottle(s *store.Store, base config.BaseURL, clock func() time.Time, rn
 	if rnd == nil {
 		errs = append(errs, errors.New("app.NewThrottle was given no random source, "+bug))
 	}
-	judge, err := throttle.New(throttle.Options{Subject: o.Account, Device: o.Device})
+	judge, err := throttle.New(throttle.Options{Subject: o.Name, Device: o.Device})
 	if err != nil {
 		errs = append(errs, fmt.Errorf("app.NewThrottle was given options it cannot use, %s: %w", bug, err))
 	}
-	names, err := throttle.NewTable(o.UnknownNames)
-	if err != nil {
-		errs = append(errs, fmt.Errorf("app.NewThrottle was given options it cannot use, %s: %w", bug, err))
+	if o.Names < 1 {
+		errs = append(errs, fmt.Errorf("app.NewThrottle was given options whose Names is %d, but it must keep 1 name or "+
+			"more, %s", o.Names, bug))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	return &Throttle{
-		store: s, judge: judge, names: names, clock: clock, rnd: rnd, cookie: newCookieSpec(base, deviceStem),
-		memory: o.Account.Memory,
+		store: s, keys: k, judge: judge, clock: clock, rnd: rnd, cookie: newCookieSpec(base, deviceStem),
+		memory: o.Name.Memory, names: o.Names,
 	}, nil
 }
 
@@ -181,8 +211,9 @@ func (t *Throttle) CookieName() string {
 // Check reports whether a sign-in attempt for w, from the browser whose
 // device cookie holds device, the zero Token for none, may be judged now,
 // as Throttle describes; when it may not, retryAfter is how long is left
-// of its wait. It reads the database, and never writes it. A Who of no
-// account is a bug, and an error.
+// of its wait. It reads the database, and never writes it: before the
+// first failure, when there is no key yet, no name has a counter. A Who
+// of no account is a bug, and an error.
 func (t *Throttle) Check(ctx context.Context, w Who, device auth.Token) (retryAfter time.Duration, admitted bool, err error) {
 	if err := t.Made(); err != nil {
 		return 0, false, err
@@ -195,47 +226,62 @@ func (t *Throttle) check(ctx context.Context, q *storedb.Queries, w Who, device 
 	if err := w.check("Check"); err != nil {
 		return 0, false, err
 	}
-	now := t.clock()
-	if !w.known {
-		return t.judge.Check(ctx, t.names.Counters(w.name), now)
+	key, _, err := t.readKey(ctx, q)
+	if err != nil {
+		return 0, false, err
 	}
-	return t.judge.Check(ctx, t.atAccount(q, w.user, device, now), now)
+	now := t.clock()
+	return t.judge.Check(ctx, t.counters(q, key, w, device, now), now)
 }
 
-// Fail counts a failed sign-in attempt for w, from the browser whose
-// device cookie holds device, the zero Token for none, on the counter
-// that judges it, as Check chooses it: an account's in a write
-// transaction of its own, and an unknown name's in memory.
-func (t *Throttle) Fail(ctx context.Context, w Who, device auth.Token) error {
+// Record records o, what a sign-in attempt for w from the browser whose
+// device cookie holds device came to, as throttle.Throttle.Record does: it
+// judges the attempt again against its counter as it stands, and records
+// o only when that counter still admits it, so that attempts sent
+// together are judged no more often than one at a time would be. When it
+// no longer does, the caller answers the attempt as held back, whatever
+// it came to. It runs in a write transaction of its own, for a name an
+// account has and one no account has alike, and makes the throttle's key
+// there when there is none yet.
+func (t *Throttle) Record(ctx context.Context, w Who, device auth.Token, o throttle.Outcome) (retryAfter time.Duration,
+	admitted bool, err error,
+) {
 	if err := t.Made(); err != nil {
+		return 0, false, err
+	}
+	err = t.store.InTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		retryAfter, admitted, err = t.record(ctx, q, w, device, o)
 		return err
-	}
-	if !w.known {
-		return t.fail(ctx, t.store.Queries(), w, device)
-	}
-	return t.store.InTx(ctx, func(q *storedb.Queries) error {
-		return t.fail(ctx, q, w, device)
 	})
+	if err != nil {
+		return 0, false, err
+	}
+	return retryAfter, admitted, nil
 }
 
-// fail is Fail, through q, inside a write transaction that q runs in, so
-// that a caller counts the failure together with what goes with it.
-func (t *Throttle) fail(ctx context.Context, q *storedb.Queries, w Who, device auth.Token) error {
-	if err := w.check("Fail"); err != nil {
-		return err
+// record is Record, inside the write transaction q runs in, so that a
+// caller records the outcome together with what goes with it, and judges
+// it again in the same step.
+func (t *Throttle) record(ctx context.Context, q *storedb.Queries, w Who, device auth.Token, o throttle.Outcome) (time.Duration,
+	bool, error,
+) {
+	if err := w.check("Record"); err != nil {
+		return 0, false, err
+	}
+	key, err := t.keyIn(ctx, q)
+	if err != nil {
+		return 0, false, err
 	}
 	now := t.clock()
-	if !w.known {
-		return t.judge.Fail(ctx, t.names.Counters(w.name), now)
-	}
-	return t.judge.Fail(ctx, t.atAccount(q, w.user, device, now), now)
+	return t.judge.Record(ctx, t.counters(q, key, w, device, now), o, now)
 }
 
-// Succeed records that the account user signed in from the browser whose
-// device cookie holds device, the zero Token for none, in a write
-// transaction of its own, as succeed does, and returns the device cookie
-// to set. It consults no counter: every sign-in that succeeds sets or
-// renews the cookie, whatever way it signed in.
+// Succeed gives the browser whose device cookie holds device, the zero
+// Token for none, which has signed in to the account user, a new device
+// cookie, in a write transaction of its own, as succeed does, and returns
+// it. It consults no counter and resets none, so a sign-in the throttle
+// never judged, as a passkey's, calls it alone.
 func (t *Throttle) Succeed(ctx context.Context, user auth.UserID, device auth.Token) (http.Cookie, error) {
 	if err := t.Made(); err != nil {
 		return http.Cookie{}, err
@@ -252,34 +298,38 @@ func (t *Throttle) Succeed(ctx context.Context, user auth.UserID, device auth.To
 	return c, nil
 }
 
-// succeed records a sign-in of the account user from the browser whose
-// device cookie holds device, inside the transaction q runs in, so that a
-// caller records it together with the sign-in. It resets the counter that
-// judged the sign-in, and that one alone: the browser's own, when it has
-// a live row at the account, else the account's. It keeps the browser's
-// row at the account, a new one or the one it had renewed, for
-// DeviceLifetime from now, under the browser's token, or a new token when
-// device is the zero Token; and drops the account's rows past the
-// DevicesPerAccount whose last sign-in is the newest, never this one. It
-// returns the cookie that holds the token, for DeviceLifetime. A user that
-// is not above 0, or names no account, is a bug, and an error; so is a
-// random source that fails.
+// succeed gives the browser whose device cookie holds device, which has
+// signed in to the account user, a new device cookie, inside the
+// transaction q runs in, so that a caller gives it together with the
+// sign-in, and returns the cookie, for DeviceLifetime. It draws a new
+// token, and moves to it each row the browser's old token has that still
+// lives, at whichever account, so that a copy of the old token is trusted
+// nowhere; then it keeps the row at user, the one moved or a new one, for
+// DeviceLifetime from now; then, when the account has rows of more than
+// DevicesPerAccount browsers, it drops those whose last sign-in is the
+// oldest, never this one. It resets no counter. A user that is not above
+// 0, or names no account, is a bug, and an error; so is a random source
+// that fails.
 func (t *Throttle) succeed(ctx context.Context, q *storedb.Queries, user auth.UserID, device auth.Token) (http.Cookie, error) {
-	if err := KnownAccount(user).check("Succeed"); err != nil {
-		return http.Cookie{}, err
+	if user <= 0 {
+		return http.Cookie{}, fmt.Errorf("app.Throttle.Succeed was given the account %d, but a user ID is above 0, %s",
+			user, bug)
 	}
 	now := t.clock()
-	if err := t.judge.Succeed(ctx, t.atAccount(q, user, device, now)); err != nil {
+	tok, err := drawToken(t.rnd, "a new device cookie's token")
+	if err != nil {
 		return http.Cookie{}, err
 	}
-	tok := device
-	if !tokenGiven(tok) {
-		var err error
-		if tok, err = drawToken(t.rnd, "a new device cookie's token"); err != nil {
-			return http.Cookie{}, err
+	digest := tok.Digest()
+	if tokenGiven(device) {
+		old := device.Digest()
+		if _, err := q.RekeyDeviceCookies(ctx, storedb.RekeyDeviceCookiesParams{
+			NewHash: digest[:], OldHash: old[:], Now: now.UnixMilli(),
+		}); err != nil {
+			return http.Cookie{}, fmt.Errorf("the browser's device cookies cannot be moved to its new one in the database: %w",
+				err)
 		}
 	}
-	digest := tok.Digest()
 	if err := q.KeepDeviceCookie(ctx, storedb.KeepDeviceCookieParams{
 		TokenHash: digest[:], UserID: int64(user), Now: now.UnixMilli(), ExpiresAt: now.Add(DeviceLifetime).UnixMilli(),
 	}); err != nil {
@@ -299,26 +349,83 @@ func tokenGiven(t auth.Token) bool {
 	return t.Digest() != (auth.Digest{})
 }
 
-// atAccount returns the counters that judge an attempt at the account
-// user from the browser whose device cookie holds device, at now, through
-// q: the account's, and the browser's at the account. An unknown name's
-// are the names table's instead.
-func (*Throttle) atAccount(q *storedb.Queries, user auth.UserID, device auth.Token, now time.Time) accountCounters {
-	return accountCounters{q: q, user: user, device: device.Digest(), now: now}
+// readKey returns the throttle's key as the database holds it, read
+// through q and opened with the keyring, or false when there is none yet:
+// then it returns the zero key, under which no name has a counter. A key
+// read is kept, so that it is read once.
+func (t *Throttle) readKey(ctx context.Context, q *storedb.Queries) (*[throttleKeySize]byte, bool, error) {
+	if k := t.key.Load(); k != nil {
+		return k, true, nil
+	}
+	sealed, err := q.ThrottleKey(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &[throttleKeySize]byte{}, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("the sign-in throttle's key cannot be read from the database: %w", err)
+	}
+	raw, err := t.keys.Open(sealed, ThrottleKeyField().Assoc(1))
+	if err != nil {
+		return nil, false, fmt.Errorf("the sign-in throttle's key in the database cannot be opened, %s: %w", restoreAdvice,
+			err)
+	}
+	if len(raw) != throttleKeySize {
+		return nil, false, fmt.Errorf("the sign-in throttle's key in the database holds %d bytes, not %d, %s", len(raw),
+			throttleKeySize, restoreAdvice)
+	}
+	k := (*[throttleKeySize]byte)(raw)
+	t.key.Store(k)
+	return k, true, nil
 }
 
-// SweepFailures deletes the accounts' failed sign-ins whose last was
-// longer ago than the account's policy remembers, and which so count for
-// nothing, and returns how many accounts' it deleted, at most 500 in each
-// write transaction. On an error it returns the error and how many it
-// had deleted before it.
+// keyIn returns the throttle's key, read through q, or made and kept
+// there, sealed, when there is none yet, inside the write transaction q
+// runs in. A key it makes is not kept in memory, as the transaction may
+// yet roll back: the next read finds it once it has committed.
+func (t *Throttle) keyIn(ctx context.Context, q *storedb.Queries) (*[throttleKeySize]byte, error) {
+	k, ok, err := t.readKey(ctx, q)
+	if err != nil || ok {
+		return k, err
+	}
+	var b [throttleKeySize]byte
+	if _, err := io.ReadFull(t.rnd, b[:]); err != nil {
+		return nil, fmt.Errorf("the %d random bytes of the sign-in throttle's key cannot be read: %w", len(b), err)
+	}
+	if b == ([throttleKeySize]byte{}) {
+		return nil, fmt.Errorf("every one of the %d random bytes read for the sign-in throttle's key is zero, which a "+
+			"working random source does not give", len(b))
+	}
+	sealed, err := t.keys.Seal(b[:], ThrottleKeyField().Assoc(1))
+	if err != nil {
+		return nil, fmt.Errorf("the sign-in throttle's key cannot be sealed: %w", err)
+	}
+	if err := q.InsertThrottleKey(ctx, sealed); err != nil {
+		return nil, fmt.Errorf("the sign-in throttle's key cannot be saved in the database: %w", err)
+	}
+	return &b, nil
+}
+
+// counters returns the counters that judge an attempt for w from the
+// browser whose device cookie holds device, at now, through q: w's name's,
+// kept by its HMAC under key, and the browser's at w's account.
+func (t *Throttle) counters(q *storedb.Queries, key *[throttleKeySize]byte, w Who, device auth.Token, now time.Time) nameCounters {
+	mac := hmac.New(sha256.New, key[:])
+	mac.Write([]byte(w.name))
+	return nameCounters{q: q, name: mac.Sum(nil), user: w.user, device: device.Digest(), now: now, most: t.names}
+}
+
+// SweepFailures deletes the names' failed sign-ins whose last was longer
+// ago than the name's policy remembers, and which so count for nothing,
+// and returns how many names' it deleted, at most 500 in each write
+// transaction. On an error it returns the error and how many it had
+// deleted before it.
 func (t *Throttle) SweepFailures(ctx context.Context) (int, error) {
 	if err := t.Made(); err != nil {
 		return 0, err
 	}
 	forgottenBy := t.clock().Add(-t.memory).UnixMilli()
 	n, err := sweepInBatches(ctx, t.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
-		return q.SweepAccountFailures(ctx, storedb.SweepAccountFailuresParams{ForgottenBy: forgottenBy, Batch: rowBatch})
+		return q.SweepNameFailures(ctx, storedb.SweepNameFailuresParams{ForgottenBy: forgottenBy, Batch: rowBatch})
 	})
 	if err != nil {
 		return n, fmt.Errorf("the forgotten sign-in failures cannot be deleted from the database: %w", err)
@@ -348,7 +455,7 @@ func (t *Throttle) SweepDevices(ctx context.Context) (int, error) {
 // It deletes their rows through q, inside the caller's transaction, so
 // that the browsers are forgotten together with the change that calls
 // for it, as turning the account off or signing it out everywhere does.
-// Each browser forgotten is judged by the account's own counter again.
+// Each browser forgotten is judged by the name's own counter again.
 func revokeDevices(ctx context.Context, q *storedb.Queries, user auth.UserID, keep auth.Token) error {
 	var kept []byte
 	if tokenGiven(keep) {
@@ -361,33 +468,39 @@ func revokeDevices(ctx context.Context, q *storedb.Queries, user auth.UserID, ke
 	return nil
 }
 
-// accountCounters are the counters of an attempt at the account user from
-// the browser whose device cookie's token has the SHA-256 device, the
-// zero Digest for none, at now, through q. Their updates read and write
-// in two statements, so they are one step only inside a write
-// transaction, which q runs in when they are called.
-type accountCounters struct {
+// nameCounters are the counters of an attempt for the name whose HMAC is
+// name, at the account user, the zero UserID for a name no account has,
+// from the browser whose device cookie's token has the SHA-256 device, the
+// zero Digest for none, at now, through q. A name keeps at most most
+// counters. Their updates read and write in more than one statement, so
+// they are one step only inside a write transaction, which q runs in when
+// they are called.
+type nameCounters struct {
 	q      *storedb.Queries
+	name   []byte
 	user   auth.UserID
 	device auth.Digest
 	now    time.Time
+	most   int
 }
 
-// Subject returns the account's failures.
-func (c accountCounters) Subject(ctx context.Context) (throttle.Failures, error) {
-	row, err := c.q.AccountFailures(ctx, int64(c.user))
+// Subject returns the name's failures.
+func (c nameCounters) Subject(ctx context.Context) (throttle.Failures, error) {
+	row, err := c.q.NameFailures(ctx, c.name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return throttle.Failures{}, nil
 	}
 	if err != nil {
-		return throttle.Failures{}, fmt.Errorf("the account's failed sign-ins cannot be read from the database: %w", err)
+		return throttle.Failures{}, fmt.Errorf("the name's failed sign-ins cannot be read from the database: %w", err)
 	}
 	return throttle.Failures{Count: int(row.Failures), Last: time.UnixMilli(row.LastFailedAt).UTC()}, nil
 }
 
 // Device returns the browser's failures at the account, or false when
-// the browser has no live row there, as when it has no device cookie.
-func (c accountCounters) Device(ctx context.Context) (throttle.Failures, bool, error) {
+// the browser has no live row there, as when it has no device cookie. A
+// name no account has is read for all the same, at no account, so that
+// it costs what an account's name does.
+func (c nameCounters) Device(ctx context.Context) (throttle.Failures, bool, error) {
 	if c.device == (auth.Digest{}) {
 		return throttle.Failures{}, false, nil
 	}
@@ -407,35 +520,53 @@ func (c accountCounters) Device(ctx context.Context) (throttle.Failures, bool, e
 	return f, true, nil
 }
 
-// UpdateSubject stores next's result as the account's failures: none
-// deletes its row.
-func (c accountCounters) UpdateSubject(ctx context.Context, next func(throttle.Failures) throttle.Failures) error {
+// UpdateSubject stores next's result as the name's failures: none deletes
+// its row, and a result that changes nothing writes nothing. A name new
+// to the table, when the table then holds more than most, drops the names
+// whose last failure is the oldest, as many as are past most.
+func (c nameCounters) UpdateSubject(ctx context.Context, next func(throttle.Failures) throttle.Failures) error {
 	cur, err := c.Subject(ctx)
 	if err != nil {
 		return err
 	}
 	f := next(cur)
-	if f.Count <= 0 {
-		err = c.q.DeleteAccountFailures(ctx, int64(c.user))
-	} else {
-		err = c.q.SetAccountFailures(ctx, storedb.SetAccountFailuresParams{
-			UserID: int64(c.user), Failures: int64(f.Count), LastFailedAt: f.Last.UnixMilli(),
-		})
+	switch {
+	case f.Count == cur.Count && f.Last.Equal(cur.Last):
+		return nil
+	case f.Count <= 0:
+		if err := c.q.DeleteNameFailures(ctx, c.name); err != nil {
+			return fmt.Errorf("the name's failed sign-ins cannot be deleted from the database: %w", err)
+		}
+		return nil
 	}
+	if err := c.q.SetNameFailures(ctx, storedb.SetNameFailuresParams{
+		NameHash: c.name, Failures: int64(f.Count), LastFailedAt: f.Last.UnixMilli(),
+	}); err != nil {
+		return fmt.Errorf("the name's failed sign-ins cannot be saved in the database: %w", err)
+	}
+	held, err := c.q.NamesCounted(ctx)
 	if err != nil {
-		return fmt.Errorf("the account's failed sign-ins cannot be saved in the database: %w", err)
+		return fmt.Errorf("how many names the throttle keeps cannot be read from the database: %w", err)
+	}
+	if past := held - int64(c.most); past > 0 {
+		if _, err := c.q.DropOldestNames(ctx, storedb.DropOldestNamesParams{Kept: c.name, Drop: past}); err != nil {
+			return fmt.Errorf("the names past the %d the throttle keeps cannot be deleted from the database: %w", c.most, err)
+		}
 	}
 	return nil
 }
 
 // UpdateDevice stores next's result as the browser's failures at the
 // account, or returns false when it has no live row there.
-func (c accountCounters) UpdateDevice(ctx context.Context, next func(throttle.Failures) throttle.Failures) (bool, error) {
+func (c nameCounters) UpdateDevice(ctx context.Context, next func(throttle.Failures) throttle.Failures) (bool, error) {
 	cur, ok, err := c.Device(ctx)
 	if err != nil || !ok {
 		return false, err
 	}
 	f := next(cur)
+	if f.Count == cur.Count && f.Last.Equal(cur.Last) {
+		return true, nil
+	}
 	last := sql.NullInt64{}
 	if f.Count > 0 {
 		last = sql.NullInt64{Int64: f.Last.UnixMilli(), Valid: true}

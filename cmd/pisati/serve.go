@@ -432,7 +432,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
-	throttle, err := app.NewThrottle(st.db, cfg.Server.BaseURL, h.Clock, h.Rand, app.DefaultThrottleOptions())
+	throttle, err := app.NewThrottle(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand, app.DefaultThrottleOptions())
 	if err != nil {
 		return nil, err
 	}

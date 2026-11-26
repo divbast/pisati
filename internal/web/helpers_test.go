@@ -134,7 +134,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.flows, err = app.NewFlows(o.store, p.keys, base, o.clock, rand.Reader); err != nil {
 		t.Fatalf("NewFlows: %v", err)
 	}
-	if p.throttle, err = app.NewThrottle(o.store, base, o.clock, rand.Reader, app.DefaultThrottleOptions()); err != nil {
+	if p.throttle, err = app.NewThrottle(o.store, p.keys, base, o.clock, rand.Reader, app.DefaultThrottleOptions()); err != nil {
 		t.Fatalf("NewThrottle: %v", err)
 	}
 	if p.steps, err = app.NewSignIn(app.SignInDeps{

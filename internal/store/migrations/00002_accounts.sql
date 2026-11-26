@@ -149,16 +149,50 @@ CREATE INDEX flows_by_user ON flows (user_id);
 -- For the sweep, which deletes the flows that have expired.
 CREATE INDEX flows_by_expiry ON flows (expires_at);
 
--- The failed sign-ins an account's throttle counts. A row with no
--- failures is deleted rather than kept.
-CREATE TABLE account_failures (
-    user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+-- The failed sign-ins the throttle counts against each name typed at
+-- sign-in, whether or not an account has it, so that every name is kept,
+-- judged and forgotten alike. A name is kept as its HMAC-SHA-256 under
+-- the key throttle_key holds, never as itself. A row with no failures is
+-- deleted rather than kept.
+CREATE TABLE name_failures (
+    name_hash BLOB PRIMARY KEY,
     failures INTEGER NOT NULL,
     last_failed_at INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- For the sweep, which deletes the failures the throttle has forgotten,
+-- and for the cap, which drops the names whose last failure is the
+-- oldest.
+CREATE INDEX name_failures_by_time ON name_failures (last_failed_at);
+
+-- How many names name_failures holds, kept by the two triggers below, so
+-- that the cap reads one row rather than counting the table.
+CREATE TABLE name_failure_count (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    names INTEGER NOT NULL
 ) STRICT;
 
--- For the sweep, which deletes the failures the throttle has forgotten.
-CREATE INDEX account_failures_by_time ON account_failures (last_failed_at);
+INSERT INTO name_failure_count (id, names) VALUES (1, 0);
+
+-- +goose StatementBegin
+CREATE TRIGGER name_failures_counted AFTER INSERT ON name_failures BEGIN
+    UPDATE name_failure_count SET names = names + 1 WHERE id = 1;
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE TRIGGER name_failures_uncounted AFTER DELETE ON name_failures BEGIN
+    UPDATE name_failure_count SET names = names - 1 WHERE id = 1;
+END;
+-- +goose StatementEnd
+
+-- The key the names in name_failures are kept under: one row, made at the
+-- first failure the throttle counts, 32 random bytes sealed with the
+-- keyring for this row.
+CREATE TABLE throttle_key (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    sealed BLOB NOT NULL
+) STRICT;
 
 -- The browsers that have signed in to an account, by their device
 -- cookie's hash, each with its own count of failed sign-ins.

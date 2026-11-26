@@ -5,18 +5,26 @@ package app_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"fmt"
+	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/throttle"
 )
@@ -39,12 +47,27 @@ func (w *signInWorld) wantDevice(t *testing.T, c http.Cookie, user auth.UserID) 
 			c.Secure, c.SameSite, c.Path, c.Domain)
 	}
 	tok := token(t, c.Value)
-	d := tok.Digest()
-	if n := count(t, w.s, `SELECT count(*) FROM device_cookies WHERE token_hash = ? AND user_id = ? AND expires_at > ?`,
-		d[:], user, ms(w.now())); n != 1 {
+	if n := w.liveRowsOf(t, user, tok); n != 1 {
 		t.Errorf("%d live rows of the account %d hold the device cookie's SHA-256, want 1", n, user)
 	}
 	return tok
+}
+
+// rowsOf returns how many rows the browser that holds device has at the
+// account user, live or not.
+func (w *signInWorld) rowsOf(t *testing.T, user auth.UserID, device auth.Token) int {
+	t.Helper()
+	d := device.Digest()
+	return count(t, w.s, `SELECT count(*) FROM device_cookies WHERE token_hash = ? AND user_id = ?`, d[:], user)
+}
+
+// liveRowsOf returns how many rows the browser that holds device has at
+// the account user that live now.
+func (w *signInWorld) liveRowsOf(t *testing.T, user auth.UserID, device auth.Token) int {
+	t.Helper()
+	d := device.Digest()
+	return count(t, w.s, `SELECT count(*) FROM device_cookies WHERE token_hash = ? AND user_id = ? AND expires_at > ?`,
+		d[:], user, ms(w.now()))
 }
 
 // passwordAlone makes the active user name, whom a password alone signs
@@ -65,34 +88,48 @@ func from(name, typed string, device auth.Token) app.PasswordAttempt {
 	return a
 }
 
+// signedIn runs the password step a, failing the test unless it signs in
+// user, and returns the device cookie's token the browser then holds.
+func (w *signInWorld) signedIn(t *testing.T, a app.PasswordAttempt, user auth.UserID) auth.Token {
+	t.Helper()
+	in, ok := w.attempt(t, a).(*app.SignedIn)
+	if !ok {
+		t.Fatalf("%s did not sign in", a.Username)
+	}
+	return w.wantDevice(t, in.Device, user)
+}
+
 // browser signs name in with alicePhrase from a browser with no device
 // cookie, failing the test unless it signs in, and returns the device
 // cookie's token the browser then holds.
 func (w *signInWorld) browser(t *testing.T, name string, user auth.UserID) auth.Token {
 	t.Helper()
-	in, ok := w.attempt(t, from(name, alicePhrase, auth.Token{})).(*app.SignedIn)
-	if !ok {
-		t.Fatalf("%s did not sign in from a new browser", name)
-	}
-	return w.wantDevice(t, in.Device, user)
+	return w.signedIn(t, from(name, alicePhrase, auth.Token{}), user)
 }
 
-// strangerFails counts n failed sign-ins at the account user from
-// browsers with no device cookie, as a stranger guessing at it causes,
-// failing the test on an error.
-func (w *signInWorld) strangerFails(t *testing.T, user auth.UserID, n int) {
+// setFailures sets name's counter to n failures, the last now, as a
+// stranger guessing at it leaves it, failing the test on an error.
+func (w *signInWorld) setFailures(t *testing.T, name string, n int) {
 	t.Helper()
-	for range n {
-		if err := w.throttle.Fail(t.Context(), app.KnownAccount(user), auth.Token{}); err != nil {
-			t.Fatalf("Fail: %v", err)
-		}
+	w.setFailuresAt(t, name, n, w.now())
+}
+
+// setFailuresAt sets name's counter to n failures, the last at last.
+func (w *signInWorld) setFailuresAt(t *testing.T, name string, n int, last time.Time) {
+	t.Helper()
+	if err := w.throttle.SetNameFailures(t.Context(), name, throttle.Failures{Count: n, Last: last}); err != nil {
+		t.Fatalf("SetNameFailures(%s): %v", name, err)
 	}
 }
 
-// failuresOf returns the failures the account user's own counter holds.
-func (w *signInWorld) failuresOf(t *testing.T, user auth.UserID) int {
+// failuresOf returns the failures name's counter holds.
+func (w *signInWorld) failuresOf(t *testing.T, name string) throttle.Failures {
 	t.Helper()
-	return count(t, w.s, `SELECT coalesce(sum(failures), 0) FROM account_failures WHERE user_id = ?`, user)
+	f, err := w.throttle.NameFailures(t.Context(), name)
+	if err != nil {
+		t.Fatalf("NameFailures(%s): %v", name, err)
+	}
+	return f
 }
 
 // deviceFailuresOf returns the failures the counter of the browser that
@@ -102,6 +139,17 @@ func (w *signInWorld) deviceFailuresOf(t *testing.T, user auth.UserID, device au
 	d := device.Digest()
 	return count(t, w.s, `SELECT coalesce(sum(failures), 0) FROM device_cookies WHERE token_hash = ? AND user_id = ?`,
 		d[:], user)
+}
+
+// judged reports whether an attempt for w from the browser that holds
+// device would be judged now, failing the test on an error.
+func (w *signInWorld) judged(t *testing.T, who app.Who, device auth.Token) bool {
+	t.Helper()
+	_, admitted, err := w.throttle.Check(t.Context(), who, device)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	return admitted
 }
 
 // wantResult fails the test unless r is want, as sameResult compares
@@ -115,12 +163,12 @@ func wantResult(t *testing.T, what string, r, want app.Result) {
 
 func TestDefaultThrottleOptions(t *testing.T) {
 	o := app.DefaultThrottleOptions()
-	if o.Account != throttle.SubjectPolicy() || o.Device != throttle.DevicePolicy() || o.UnknownNames != 65536 {
-		t.Errorf("DefaultThrottleOptions() = %+v, want the subject's and the device's policies, and 65,536 names", o)
+	if o.Name != throttle.SubjectPolicy() || o.Device != throttle.DevicePolicy() || o.Names != 1<<20 {
+		t.Errorf("DefaultThrottleOptions() = %+v, want the subject's and the device's policies, and 1,048,576 names", o)
 	}
-	if app.DeviceLifetime != 365*24*time.Hour || app.DevicesPerAccount != 50 {
-		t.Errorf("a device cookie lives %v, and an account keeps %d; want 365 days and 50", app.DeviceLifetime,
-			app.DevicesPerAccount)
+	if app.DeviceLifetime != 365*24*time.Hour || app.DevicesPerAccount != 50 || app.NamesKept != 1_048_576 {
+		t.Errorf("a device cookie lives %v, an account keeps %d, and the throttle %d names; want 365 days, 50 and "+
+			"1,048,576", app.DeviceLifetime, app.DevicesPerAccount, app.NamesKept)
 	}
 }
 
@@ -140,24 +188,14 @@ func TestAccountThrottleAfterFive(t *testing.T) {
 	if n := w.verifier.calls.Load() - calls; n != 0 {
 		t.Errorf("the throttled attempt verified %d passwords, want none", n)
 	}
-	if n := w.failuresOf(t, w.accountOf(t, "alice")); n != 6 {
-		t.Errorf("alice's counter holds %d failures, want 6: a throttled attempt counts none", n)
+	if f := w.failuresOf(t, "alice"); f.Count != 6 {
+		t.Errorf("alice's counter holds %d failures, want 6: a throttled attempt counts none", f.Count)
 	}
-}
-
-// accountOf returns the ID of the account name.
-func (w *signInWorld) accountOf(t *testing.T, name string) auth.UserID {
-	t.Helper()
-	a, ok, err := w.accounts.Find(t.Context(), username(t, name))
-	if err != nil || !ok {
-		t.Fatalf("Find(%s) = %t, %v", name, ok, err)
-	}
-	return a.ID
 }
 
 // throttledWaits fails name's sign-in six times, then, n times over, asks
-// again and records the wait it is given, waits it out on the world's
-// clock, and fails once more.
+// again and records the wait it is given, waits it out with sleep, and
+// fails once more.
 func (w *signInWorld) throttledWaits(t *testing.T, name string, n int, sleep func(time.Duration)) []time.Duration {
 	t.Helper()
 	for range 6 {
@@ -188,79 +226,508 @@ func TestThrottleGrowsAndCaps(t *testing.T) {
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		w := newSignInWorldOn(t, s, time.Now, newCheapVerifier(t))
 		w.alice(t)
-		if got := w.throttledWaits(t, "alice", len(growingWaits), time.Sleep); !slicesEqual(got, growingWaits) {
+		if got := w.throttledWaits(t, "alice", len(growingWaits), time.Sleep); !slices.Equal(got, growingWaits) {
 			t.Errorf("the waits = %v, want %v", got, growingWaits)
 		}
 	})
 }
 
-func slicesEqual(a, b []time.Duration) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// TestUnknownNameSameWaits: a name no account has waits as an account
-// does, and the names kept in memory are bounded: of ten times as many as
-// the table holds, the oldest are forgotten, while an account's counter,
-// in the database, stays.
+// TestUnknownNameSameWaits: a name no account has waits as an account's
+// does, and each spelling sign-in reads as the name shares its counter.
 func TestUnknownNameSameWaits(t *testing.T) {
 	w := newSignInWorld(t)
 	w.alice(t)
 	sleep := func(d time.Duration) { w.clock.set(w.now().Add(d)) }
 	known := w.throttledWaits(t, "alice", len(growingWaits), sleep)
 	unknown := w.throttledWaits(t, "zoe", len(growingWaits), sleep)
-	if !slicesEqual(known, growingWaits) || !slicesEqual(unknown, known) {
+	if !slices.Equal(known, growingWaits) || !slices.Equal(unknown, known) {
 		t.Errorf("the unknown name's waits = %v, and the account's %v; want both %v", unknown, known, growingWaits)
 	}
-	// Spellings that sign-in reads as one name share its counter.
-	if _, admitted, err := w.throttle.Check(t.Context(), app.UnknownName(" ZOE\t"), auth.Token{}); err != nil || admitted {
-		t.Errorf("Check(\" ZOE\\t\") = %t, %v; want zoe's wait", admitted, err)
-	}
-
-	alice := w.accountOf(t, "alice")
-	for i := range 10 * throttle.DefaultTableSize {
-		w.strangerFailsName(t, "someone "+strconv.Itoa(i))
-	}
-	if _, admitted, err := w.throttle.Check(t.Context(), app.UnknownName("zoe"), auth.Token{}); err != nil || !admitted {
-		t.Errorf("after %d other names, zoe's counter = %t, %v; want it forgotten", 10*throttle.DefaultTableSize,
-			admitted, err)
-	}
-	// Each of alice's 16 failures is still counted: her wait has passed
-	// meanwhile, on the clock zoe's waits moved, but the database forgets
-	// nothing for the names in memory.
-	if n := w.failuresOf(t, alice); n != 6+len(growingWaits) {
-		t.Errorf("after as many names, alice's counter holds %d failures, want %d", n, 6+len(growingWaits))
+	if w.judged(t, app.UnknownName(" ZOE\t"), auth.Token{}) {
+		t.Error(`" ZOE\t" was let through: it is zoe, whose wait is not over`)
 	}
 }
 
-// strangerFailsName counts one failed sign-in of name, which no account
-// has, failing the test on an error.
-func (w *signInWorld) strangerFailsName(t *testing.T, name string) {
+// newStoreToClose returns a store at Pisati's schema in a new state
+// directory, and that directory, as newStore does, but for the test to
+// close.
+func newStoreToClose(t *testing.T) (*store.Store, config.StateDir) {
 	t.Helper()
-	if err := w.throttle.Fail(t.Context(), app.UnknownName(name), auth.Token{}); err != nil {
-		t.Fatalf("Fail(%s): %v", name, err)
+	state, err := config.ParseStateDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := store.AcquireLock(t.Context(), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(t.Context(), store.DatabasePath(state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = s.Migrate(t.Context(), lock)
+	if rerr := lock.Release(); rerr != nil {
+		t.Fatal(rerr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, state
+}
+
+// TestNamesAlikeAcrossARestart: a name with an account and one with none,
+// each failed 7 times at the same moments, still wait alike once the
+// store is closed and opened again, with a new keyring and throttle, as
+// a new process has.
+func TestNamesAlikeAcrossARestart(t *testing.T) {
+	s, state := newStoreToClose(t)
+	clock := newFakeClock(at)
+	k, main := newKeyring(t, s)
+	th, err := app.NewThrottle(s, k, baseURL(t, httpsBase), clock.now, rand.Reader, app.DefaultThrottleOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	addUsers(t, s, 1)
+	names := []app.Who{app.AccountName(account.Account{ID: 1, Username: username(t, "user-1")}), app.UnknownName("zoe")}
+	for i := range 7 {
+		for _, who := range names {
+			if _, admitted, err := th.Record(t.Context(), who, auth.Token{}, throttle.Failed); err != nil || !admitted {
+				t.Fatalf("failure number %d = %t, %v", i+1, admitted, err)
+			}
+		}
+		clock.set(clock.now().Add(2 * time.Second))
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := store.Open(t.Context(), store.DatabasePath(state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := again.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	k, err = crypto.OpenKeyring(t.Context(), again, main, app.SealedFields()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, err = app.NewThrottle(again, k, baseURL(t, httpsBase), clock.now, rand.Reader, app.DefaultThrottleOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seven failures wait 4 s after the last, 2 s ago.
+	for _, who := range names {
+		if wait, admitted, err := th.Check(t.Context(), who, auth.Token{}); err != nil || admitted || wait != 2*time.Second {
+			t.Errorf("after the restart, Check = %v, %t, %v; want 2s left of the wait", wait, admitted, err)
+		}
+	}
+}
+
+// TestNamesAlikeAcrossAFlood: with room for 8 names, the names whose last
+// failure is the oldest are dropped first and the newest kept, whether an
+// account has them or not.
+func TestNamesAlikeAcrossAFlood(t *testing.T) {
+	s, _ := newStore(t)
+	clock := newFakeClock(at)
+	k, _ := newKeyring(t, s)
+	o := app.DefaultThrottleOptions()
+	o.Names = 8
+	th, err := app.NewThrottle(s, k, baseURL(t, httpsBase), clock.now, rand.Reader, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addUsers(t, s, 1, 2)
+	oldReal := app.AccountName(account.Account{ID: 1, Username: username(t, "user-1")})
+	newReal := app.AccountName(account.Account{ID: 2, Username: username(t, "user-2")})
+	fail := func(who app.Who) {
+		t.Helper()
+		if _, admitted, err := th.Record(t.Context(), who, auth.Token{}, throttle.Failed); err != nil || !admitted {
+			t.Fatalf("Record = %t, %v", admitted, err)
+		}
+		clock.set(clock.now().Add(time.Millisecond))
+		if n := count(t, s, `SELECT count(*) FROM name_failures`); n > 8 {
+			t.Fatalf("the table holds %d names, more than 8", n)
+		}
+	}
+	fail(oldReal)
+	fail(app.UnknownName("old-unknown"))
+	for i := range 6 {
+		fail(app.UnknownName("flood-" + strconv.Itoa(i)))
+	}
+	// The 9th name is one no account has, and the 10th one an account
+	// has: each drops one, the oldest.
+	fail(app.UnknownName("new-unknown"))
+	fail(newReal)
+	if n := count(t, s, `SELECT count(*) FROM name_failures`); n != 8 {
+		t.Errorf("the table holds %d names, want 8", n)
+	}
+	if n := count(t, s, `SELECT names FROM name_failure_count`); n != 8 {
+		t.Errorf("the count says %d names, want 8", n)
+	}
+	for name, kept := range map[string]bool{"user-1": false, "old-unknown": false, "user-2": true, "new-unknown": true} {
+		f, err := th.NameFailures(t.Context(), name)
+		if err != nil || (f.Count == 1) != kept {
+			t.Errorf("%s has %d failures (%v); kept %t wanted", name, f.Count, err, kept)
+		}
+	}
+}
+
+// TestNoNameInClear: no column keeps a name as it was typed, nor its
+// plain SHA-256: each is kept as its HMAC alone.
+func TestNoNameInClear(t *testing.T) {
+	s, dir := newStore(t)
+	k, _ := newKeyring(t, s)
+	th, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const typed = "Someone-Nobody-Has"
+	if _, _, err := th.Record(t.Context(), app.UnknownName(" "+typed), auth.Token{}, throttle.Failed); err != nil {
+		t.Fatal(err)
+	}
+	files := fileBytes(t, dir)
+	plain := sha256.Sum256([]byte(strings.ToLower(typed)))
+	for _, b := range [][]byte{[]byte(typed), []byte(strings.ToLower(typed)), plain[:]} {
+		if bytes.Contains(files, b) {
+			t.Errorf("the database's files hold %q", b)
+		}
+	}
+	mac, ok, err := th.NameHash(t.Context(), typed)
+	if err != nil || !ok || len(mac) != sha256.Size {
+		t.Fatalf("NameHash = %d bytes, %t, %v", len(mac), ok, err)
+	}
+	if n := count(t, s, `SELECT count(*) FROM name_failures WHERE name_hash = ?`, mac); n != 1 {
+		t.Errorf("%d rows kept by the name's HMAC, want 1", n)
+	}
+}
+
+// TestThrottleKeySealed: the key is made at the first failure, once, kept
+// sealed, never in the clear, and a rotation of the data keys seals it
+// again with the new one, under which it still opens to the same key.
+func TestThrottleKeySealed(t *testing.T) {
+	s, dir := newStore(t)
+	k, _ := newKeyring(t, s)
+	th, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, admitted, err := th.Check(t.Context(), app.UnknownName("someone"), auth.Token{}); err != nil || !admitted {
+		t.Fatalf("Check before any failure = %t, %v", admitted, err)
+	}
+	if n := count(t, s, `SELECT count(*) FROM throttle_key`); n != 0 {
+		t.Errorf("a check made %d keys, want none: it writes nothing", n)
+	}
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			if _, _, err := th.Record(t.Context(), app.UnknownName("someone "+strconv.Itoa(i)), auth.Token{},
+				throttle.Failed); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := count(t, s, `SELECT count(*) FROM throttle_key`); n != 1 {
+		t.Fatalf("%d keys after the first failures at once, want 1", n)
+	}
+	raw, ok, err := th.Key(t.Context())
+	if err != nil || !ok || len(raw) != 32 {
+		t.Fatalf("Key = %d bytes, %t, %v", len(raw), ok, err)
+	}
+	if bytes.Contains(fileBytes(t, dir), raw) {
+		t.Error("the database's files hold the throttle's key in the clear")
+	}
+	before := sealedKey(t, s)
+	rotate(t, s, k)
+	after := sealedKey(t, s)
+	if keyIDOf(t, after) == keyIDOf(t, before) {
+		t.Errorf("after a rotation, the key is sealed with the same data key, %x", keyIDOf(t, after))
+	}
+	fresh, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, ok, err := fresh.Key(t.Context())
+	if err != nil || !ok || !bytes.Equal(again, raw) {
+		t.Errorf("after the rotation, the key opens to another (%t, %v)", ok, err)
+	}
+	if f, err := fresh.NameFailures(t.Context(), "someone 3"); err != nil || f.Count != 1 {
+		t.Errorf("after the rotation, a name's counter = %+v, %v; want its failure", f, err)
+	}
+}
+
+// TestKeyMadeInARolledBackTransaction: a key made inside a transaction
+// that rolls back is not kept, in the database or in memory, so the next
+// record makes the key that stays, and a new process finds each counter
+// it kept.
+func TestKeyMadeInARolledBackTransaction(t *testing.T) {
+	s, _ := newStore(t)
+	k, _ := newKeyring(t, s)
+	th, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := th.RecordRolledBack(t.Context(), "zoe"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, `SELECT (SELECT count(*) FROM throttle_key) + (SELECT count(*) FROM name_failures)`); n != 0 {
+		t.Fatalf("%d rows after the rolled-back record, want none", n)
+	}
+	if _, admitted, err := th.Record(t.Context(), app.UnknownName("zoe"), auth.Token{}, throttle.Failed); err != nil || !admitted {
+		t.Fatalf("Record = %t, %v", admitted, err)
+	}
+	fresh, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err := fresh.NameFailures(t.Context(), "zoe"); err != nil || f.Count != 1 {
+		t.Errorf("a new process finds zoe's counter at %+v, %v; want her failure", f, err)
+	}
+}
+
+// sealedKey returns the throttle's key, sealed, as its row holds it.
+func sealedKey(t *testing.T, s *store.Store) []byte {
+	t.Helper()
+	var b []byte
+	if err := s.DB().QueryRowContext(t.Context(), `SELECT sealed FROM throttle_key WHERE id = 1`).Scan(&b); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// rotate makes a new data key the keyring seals with, and runs the jobs
+// that seal every sealed field again with it.
+func rotate(t *testing.T, s *store.Store, k *crypto.Keyring) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		re, err := crypto.NewReencrypter(k, app.SealedFields()...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := crypto.Rotate(t.Context(), s, k, jobsWith(t, s, re, slog.New(slog.DiscardHandler))); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		runner := jobsWith(t, s, re, slog.New(slog.DiscardHandler))
+		go func() { done <- runner.Run(ctx) }()
+		time.Sleep(jobs.DefaultOptions().Poll)
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Run: %v", err)
+		}
+	})
+}
+
+// TestNoResetOnSuccess: a sign-in never resets the name's counter, which
+// fades a day after its last failure; the browser it came from gets a
+// device cookie, whose own counter judges that browser from then on.
+func TestNoResetOnSuccess(t *testing.T) {
+	t.Run("with the password", func(t *testing.T) {
+		w := newSignInWorld(t)
+		alice := w.passwordAlone(t, "alice")
+		// Six failures, the last 3 s ago: one attempt may be judged.
+		last := w.now().Add(-3 * time.Second)
+		w.setFailuresAt(t, "alice", 6, last)
+		mine := w.browser(t, "alice", alice.ID)
+		if f := w.failuresOf(t, "alice"); f.Count != 6 || !f.Last.Equal(last) {
+			t.Errorf("after alice signed in, her name's counter = %+v, want 6 failures, the last at %v", f, last)
+		}
+		w.attempt(t, from("alice", wrongPhrase, auth.Token{}))
+		if w.judged(t, app.AccountName(alice), auth.Token{}) {
+			t.Error("a stranger was let through after 7 failures: the sign-in reset the name's counter")
+		}
+		w.signedIn(t, from("alice", alicePhrase, mine), alice.ID)
+	})
+	t.Run("with no password", func(t *testing.T) {
+		// A sign-in the throttle never judged, as a passkey's, stands in
+		// with Succeed alone.
+		w := newSignInWorld(t)
+		alice := w.passwordAlone(t, "alice")
+		w.setFailures(t, "alice", 50)
+		c, err := w.throttle.Succeed(t.Context(), alice.ID, auth.Token{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mine := w.wantDevice(t, c, alice.ID)
+		if f := w.failuresOf(t, "alice"); f.Count != 50 {
+			t.Errorf("after the sign-in, alice's name holds %d failures, want 50", f.Count)
+		}
+		wantResult(t, "a stranger's browser", w.attempt(t, from("alice", alicePhrase, auth.Token{})),
+			&app.Throttled{RetryAfter: 5 * time.Minute})
+		w.signedIn(t, from("alice", alicePhrase, mine), alice.ID)
+	})
+}
+
+// heldVerifier verifies with inner, then holds each call until its kind
+// may go on: a right password until right is closed, any other until
+// wrong is. It signals entered as each call comes in.
+type heldVerifier struct {
+	inner        verify
+	entered      chan struct{}
+	wrong, right chan struct{}
+	wrongOnce    sync.Once
+	rightOnce    sync.Once
+}
+
+func newHeldVerifier(t testing.TB, n int) *heldVerifier {
+	return &heldVerifier{
+		inner: newCheapVerifier(t), entered: make(chan struct{}, n), wrong: make(chan struct{}), right: make(chan struct{}),
+	}
+}
+
+func (v *heldVerifier) Verify(ctx context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error) {
+	verdict, err := v.inner.Verify(ctx, p, h)
+	v.entered <- struct{}{}
+	gate := v.wrong
+	if _, match := verdict.(auth.Match); match {
+		gate = v.right
+	}
+	select {
+	case <-gate:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return verdict, err
+}
+
+func (v *heldVerifier) letWrongGo() { v.wrongOnce.Do(func() { close(v.wrong) }) }
+func (v *heldVerifier) letRightGo() { v.rightOnce.Do(func() { close(v.right) }) }
+
+// tally counts the results of attempts sent together, by kind.
+type tally struct {
+	mu                       sync.Mutex
+	wrong, signedIn, refused int
+	other                    []string
+}
+
+func (y *tally) add(r app.Result) {
+	y.mu.Lock()
+	defer y.mu.Unlock()
+	switch r := r.(type) {
+	case *app.WrongCredentials:
+		y.wrong++
+	case *app.SignedIn:
+		y.signedIn++
+	case *app.Throttled:
+		if r.RetryAfter == 4*time.Second {
+			y.refused++
+			return
+		}
+		y.other = append(y.other, fmt.Sprintf("Throttled %v", r.RetryAfter))
+	case *app.NeedSecondFactor:
+		y.signedIn++
+	case *app.NeedPasskey, *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Waiting, *app.Disabled, *app.Continue:
+		y.other = append(y.other, fmt.Sprintf("%T", r))
+	default:
+		y.other = append(y.other, fmt.Sprintf("%T, of no variant", r))
+	}
+}
+
+// TestSimultaneousAttemptsWithinTheBound: attempts that all pass the
+// first check before any outcome is recorded are judged again as each is
+// recorded, so at a name whose counter admits one more, one wrong
+// password is judged and every other is held back, a right one among
+// them included, which then makes no session.
+func TestSimultaneousAttemptsWithinTheBound(t *testing.T) {
+	const n = 8
+	for _, c := range []struct {
+		name string
+		// rightLast holds the right password back until every wrong one
+		// is answered; with no right password, all are wrong. A second
+		// step makes alice's right password lead to one; unknown tries a
+		// name no account has.
+		withRight, rightLast, secondStep, unknown bool
+	}{
+		{"all wrong", false, false, false, false},
+		{"a right one among them", true, false, false, false},
+		{"a right one recorded last", true, true, false, false},
+		{"a right one before a second step, recorded last", true, true, true, false},
+		{"a name no account has", false, false, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _ := newStore(t)
+			clock := newFakeClock(at)
+			held := newHeldVerifier(t, n)
+			w := newSignInWorldOn(t, s, clock.now, held)
+			w.clock = clock
+			var alice account.Account
+			if c.secondStep {
+				alice, _, _ = w.alice(t)
+			} else {
+				alice = w.passwordAlone(t, "alice")
+			}
+			name := "alice"
+			if c.unknown {
+				name = "zoe"
+			}
+			w.setFailuresAt(t, name, 6, w.now().Add(-3*time.Second))
+			var y tally
+			var wrongs, all sync.WaitGroup
+			for i := range n {
+				typed := wrongPhrase
+				if c.withRight && i == 0 {
+					typed = alicePhrase
+				}
+				group := &wrongs
+				if typed == alicePhrase {
+					group = &all
+				}
+				group.Go(func() {
+					r, err := w.signIn.Password(t.Context(), from(name, typed, auth.Token{}))
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					y.add(r)
+				})
+			}
+			for range n {
+				<-held.entered
+			}
+			held.letWrongGo()
+			if !c.rightLast {
+				held.letRightGo()
+			}
+			wrongs.Wait()
+			held.letRightGo()
+			all.Wait()
+			if y.wrong != 1 || y.signedIn > 1 || y.wrong+y.signedIn+y.refused != n || len(y.other) != 0 {
+				t.Errorf("of %d at once: %d wrong, %d signed in, %d held back, others %v; want 1 wrong, at most 1 "+
+					"signed in, the rest held back 4 s", n, y.wrong, y.signedIn, y.refused, y.other)
+			}
+			if c.rightLast && (y.signedIn != 0 || y.refused != n-1) {
+				t.Error("the right password recorded after the wrong ones was let through")
+			}
+			if got := w.sessionsOf(t, alice.ID); got != y.signedIn {
+				t.Errorf("%d sessions, want %d", got, y.signedIn)
+			}
+			if n := count(t, w.s, `SELECT count(*) FROM flows`); n != 0 {
+				t.Errorf("%d second steps started, want none", n)
+			}
+			if f := w.failuresOf(t, name); f.Count != 7 {
+				t.Errorf("%s's name holds %d failures, want 7", name, f.Count)
+			}
+		})
 	}
 }
 
 // TestDeviceCookieExempts: a browser that has signed in to an account
-// before is not slowed by a stranger's failures there, and is judged by
-// its own counter: 10 failures free, so after 11 the next attempt waits.
+// before is not slowed by a stranger's failures at its name, and is
+// judged by its own counter: 10 failures free, so after 11 the next
+// attempt waits.
 func TestDeviceCookieExempts(t *testing.T) {
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
 	mine := w.browser(t, "alice", alice.ID)
 
-	w.strangerFails(t, alice.ID, 50)
+	w.setFailures(t, "alice", 50)
 	wantResult(t, "a stranger's browser", w.attempt(t, from("alice", alicePhrase, auth.Token{})),
 		&app.Throttled{RetryAfter: 5 * time.Minute})
-	w.wantSignedIn(t, w.attempt(t, from("alice", alicePhrase, mine)), alice.ID, auth.MethodPassword, account.ScopeFull)
+	mine = w.signedIn(t, from("alice", alicePhrase, mine), alice.ID)
 
 	for i := range 11 {
 		wantResult(t, "alice's own wrong password number "+strconv.Itoa(i+1), w.attempt(t, from("alice", wrongPhrase, mine)),
@@ -268,8 +735,8 @@ func TestDeviceCookieExempts(t *testing.T) {
 	}
 	wantResult(t, "alice's own twelfth attempt", w.attempt(t, from("alice", alicePhrase, mine)),
 		&app.Throttled{RetryAfter: 2 * time.Second})
-	if a, d := w.failuresOf(t, alice.ID), w.deviceFailuresOf(t, alice.ID, mine); a != 50 || d != 11 {
-		t.Errorf("alice's counter holds %d failures, and her browser's %d; want 50 and 11", a, d)
+	if a, d := w.failuresOf(t, "alice").Count, w.deviceFailuresOf(t, alice.ID, mine); a != 50 || d != 11 {
+		t.Errorf("alice's name holds %d failures, and her browser's %d; want 50 and 11", a, d)
 	}
 }
 
@@ -280,11 +747,11 @@ func TestDeviceCookieIssued(t *testing.T) {
 	if !ok {
 		t.Fatal("alice did not sign in")
 	}
-	tok := w.wantDevice(t, in.Device, alice.ID)
+	first := w.wantDevice(t, in.Device, alice.ID)
 	if len(in.Device.Value) != 43 {
 		t.Errorf("the device cookie holds %d characters, want a token's 43", len(in.Device.Value))
 	}
-	d := tok.Digest()
+	d := first.Digest()
 	created := ms(w.now())
 	if n := count(t, w.s, `SELECT count(*) FROM device_cookies WHERE token_hash = ? AND user_id = ? AND failures = 0
 		AND last_failed_at IS NULL AND created_at = ? AND expires_at = ?`, d[:], alice.ID, created,
@@ -297,22 +764,29 @@ func TestDeviceCookieIssued(t *testing.T) {
 		t.Errorf("%d rows hold the device cookie's value, want none", n)
 	}
 
-	// A sign-in later from the same browser keeps its token, and renews
-	// its row for a year from then.
+	// A sign-in a day later from the same browser gives it a new token,
+	// its row moved to it and renewed a year from then.
 	w.clock.set(w.now().Add(24 * time.Hour))
-	again, ok := w.attempt(t, from("alice", alicePhrase, tok)).(*app.SignedIn)
-	if !ok || again.Device.Value != in.Device.Value {
-		t.Fatalf("the browser's next sign-in set the device cookie %t, the same %t; want the same token",
-			ok, again != nil && again.Device.Value == in.Device.Value)
+	again, ok := w.attempt(t, from("alice", alicePhrase, first)).(*app.SignedIn)
+	if !ok {
+		t.Fatal("the browser's next sign-in did not sign in")
 	}
-	if n := count(t, w.s, `SELECT count(*) FROM device_cookies WHERE user_id = ? AND created_at = ? AND expires_at = ?`,
-		alice.ID, created, ms(w.now().Add(app.DeviceLifetime))); n != 1 {
-		t.Errorf("%d rows of alice's browser renewed a year from its last sign-in, want 1 in all", n)
+	second := w.wantDevice(t, again.Device, alice.ID)
+	if again.Device.Value == in.Device.Value {
+		t.Error("the browser's next sign-in kept its token, want a new one")
+	}
+	if n := w.rowsOf(t, alice.ID, first); n != 0 {
+		t.Errorf("%d rows left under the old token, want none", n)
+	}
+	d = second.Digest()
+	if n := count(t, w.s, `SELECT count(*) FROM device_cookies WHERE token_hash = ? AND created_at = ? AND expires_at = ?`,
+		d[:], created, ms(w.now().Add(app.DeviceLifetime))); n != 1 {
+		t.Errorf("%d rows of alice's browser moved, made when it first signed in and renewed a year from now, want 1", n)
 	}
 
 	// Over plain http on localhost, the cookie has no prefix and is not
 	// Secure.
-	local, err := app.NewThrottle(w.s, baseURL(t, localBase), w.now, rand.Reader, app.DefaultThrottleOptions())
+	local, err := app.NewThrottle(w.s, w.keys, baseURL(t, localBase), w.now, rand.Reader, app.DefaultThrottleOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,73 +800,9 @@ func TestDeviceCookieIssued(t *testing.T) {
 	}
 }
 
-// TestExpiredDeviceIsNone: a browser whose row has expired is judged by
-// the account's counter, as one that never signed in; its next sign-in
-// makes its row again, as new.
-func TestExpiredDeviceIsNone(t *testing.T) {
-	w := newSignInWorld(t)
-	alice := w.passwordAlone(t, "alice")
-	mine := w.browser(t, "alice", alice.ID)
-	w.clock.set(w.now().Add(app.DeviceLifetime))
-	w.strangerFails(t, alice.ID, 50)
-	wantResult(t, "the browser whose row has expired", w.attempt(t, from("alice", alicePhrase, mine)),
-		&app.Throttled{RetryAfter: 5 * time.Minute})
-	w.clock.set(w.now().Add(5 * time.Minute))
-	w.wantSignedIn(t, w.attempt(t, from("alice", alicePhrase, mine)), alice.ID, auth.MethodPassword, account.ScopeFull)
-	d := mine.Digest()
-	if n := count(t, w.s, `SELECT count(*) FROM device_cookies WHERE token_hash = ? AND user_id = ? AND created_at = ?`,
-		d[:], alice.ID, ms(w.now())); n != 1 {
-		t.Errorf("%d rows of the browser made again now, want 1", n)
-	}
-}
-
-// TestNoDeviceWithoutASession: an account whose state admits it to no
-// session gets no device cookie either, and its counter is not reset.
-func TestNoDeviceWithoutASession(t *testing.T) {
-	for _, st := range []account.State{account.StatePending, account.StateDisabled} {
-		t.Run(st.String(), func(t *testing.T) {
-			w := newSignInWorld(t)
-			w.rule(t, account.MFARelaxed)
-			a := w.account(t, "alice", account.RoleUser, st)
-			w.password(t, a.ID, alicePhrase)
-			w.strangerFails(t, a.ID, 3)
-			r := w.attempt(t, from("alice", alicePhrase, auth.Token{}))
-			if _, in := r.(*app.SignedIn); in {
-				t.Fatalf("a %s account signed in", st)
-			}
-			if n := count(t, w.s, `SELECT count(*) FROM device_cookies`); n != 0 {
-				t.Errorf("%d rows of browsers after a %s account's password, want none", n, st)
-			}
-			if n := w.failuresOf(t, a.ID); n != 3 {
-				t.Errorf("a %s account's counter holds %d failures after its password, want 3", st, n)
-			}
-		})
-	}
-}
-
-// TestConcurrentFailuresCount: failures at once at one account each
-// count, as each counts in a write transaction of its own.
-func TestConcurrentFailuresCount(t *testing.T) {
-	w := newSignInWorld(t)
-	alice := w.passwordAlone(t, "alice")
-	const n = 16
-	var wg sync.WaitGroup
-	for range n {
-		wg.Go(func() {
-			if err := w.throttle.Fail(t.Context(), app.KnownAccount(alice.ID), auth.Token{}); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-	wg.Wait()
-	if got := w.failuresOf(t, alice.ID); got != n {
-		t.Errorf("after %d failures at once, alice's counter holds %d", n, got)
-	}
-}
-
 // TestDeviceCookieOtherAccount: a browser's row at one account gives it
-// nothing at another; once it signs in there too, its one token has a
-// row at each, and it is not slowed at either.
+// nothing at another; once it signs in there too, its one new token has a
+// row at each, its old one none, and it is not slowed at either.
 func TestDeviceCookieOtherAccount(t *testing.T) {
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
@@ -400,50 +810,91 @@ func TestDeviceCookieOtherAccount(t *testing.T) {
 	w.password(t, bob.ID, alicePhrase)
 	bobs := w.browser(t, "bob", bob.ID)
 
-	w.strangerFails(t, alice.ID, 50)
+	w.setFailures(t, "alice", 50)
 	wantResult(t, "bob's browser at alice", w.attempt(t, from("alice", alicePhrase, bobs)),
 		&app.Throttled{RetryAfter: 5 * time.Minute})
 
 	w.clock.set(w.now().Add(5 * time.Minute))
-	in, ok := w.attempt(t, from("alice", alicePhrase, bobs)).(*app.SignedIn)
-	if !ok {
-		t.Fatal("bob's browser did not sign in to alice once the wait passed")
+	both := w.signedIn(t, from("alice", alicePhrase, bobs), alice.ID)
+	if n := w.liveRowsOf(t, bob.ID, both); n != 1 {
+		t.Errorf("the browser's new token has %d rows at bob, want 1: its row moved with it", n)
 	}
-	w.wantDevice(t, in.Device, alice.ID)
-	if in.Device.Value != bobs.Reveal() {
-		t.Error("the browser's device cookie changed at its second account")
+	if n := w.rowsOf(t, bob.ID, bobs); n != 0 {
+		t.Errorf("the browser's old token still has %d rows at bob", n)
 	}
-	w.wantDevice(t, in.Device, bob.ID)
-	w.strangerFails(t, alice.ID, 50)
-	w.strangerFails(t, bob.ID, 50)
+	w.setFailures(t, "alice", 50)
+	w.setFailures(t, "bob", 50)
 	for _, name := range []string{"alice", "bob"} {
-		wantResult(t, "the browser at "+name, w.attempt(t, from(name, wrongPhrase, bobs)), &app.WrongCredentials{})
+		wantResult(t, "the browser at "+name, w.attempt(t, from(name, wrongPhrase, both)), &app.WrongCredentials{})
+		wantResult(t, "the browser's old token at "+name, w.attempt(t, from(name, wrongPhrase, bobs)),
+			&app.Throttled{RetryAfter: 5 * time.Minute})
 	}
 }
 
-// TestSuccessResetsOnlyItsCounter: a sign-in resets the counter that
-// judged it, and that one alone.
-func TestSuccessResetsOnlyItsCounter(t *testing.T) {
+// TestCopiedDeviceCookie: a copy of a browser's device cookie, made before
+// the browser signs in again, is trusted nowhere after it, whether the
+// account was signed out everywhere meanwhile or not.
+func TestCopiedDeviceCookie(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		before func(w *signInWorld, t *testing.T)
+	}{
+		{"signed out everywhere first", func(w *signInWorld, t *testing.T) {
+			if _, err := w.accounts.SignOutUser(t.Context(), app.ActorOperatorCLI, username(t, "alice")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"the owner's next sign-in alone", func(*signInWorld, *testing.T) {}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newSignInWorld(t)
+			alice := w.passwordAlone(t, "alice")
+			copied := w.browser(t, "alice", alice.ID)
+			c.before(w, t)
+			w.signedIn(t, from("alice", alicePhrase, copied), alice.ID)
+			w.setFailures(t, "alice", 50)
+			if w.judged(t, app.AccountName(alice), copied) {
+				t.Error("the copy is still trusted after the browser signed in again")
+			}
+			if n := w.rowsOf(t, alice.ID, copied); n != 0 {
+				t.Errorf("%d rows under the copy's token, want none", n)
+			}
+		})
+	}
+}
+
+// TestDeviceSuccessResetsItsCounter: a sign-in its browser's own counter
+// judged resets that counter, and leaves the name's as it was.
+func TestDeviceSuccessResetsItsCounter(t *testing.T) {
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
-	for range 3 {
-		w.attempt(t, from("alice", wrongPhrase, auth.Token{}))
-	}
 	mine := w.browser(t, "alice", alice.ID)
-	if n := w.failuresOf(t, alice.ID); n != 0 {
-		t.Errorf("a sign-in judged by alice's counter left it %d failures, want none", n)
-	}
-
-	w.strangerFails(t, alice.ID, 40)
+	w.setFailures(t, "alice", 40)
 	for range 3 {
 		w.attempt(t, from("alice", wrongPhrase, mine))
 	}
-	w.wantSignedIn(t, w.attempt(t, from("alice", alicePhrase, mine)), alice.ID, auth.MethodPassword, account.ScopeFull)
-	if a, d := w.failuresOf(t, alice.ID), w.deviceFailuresOf(t, alice.ID, mine); a != 40 || d != 0 {
-		t.Errorf("after her browser signed in, alice's counter holds %d and her browser's %d; want 40 and none", a, d)
+	if d := w.deviceFailuresOf(t, alice.ID, mine); d != 3 {
+		t.Fatalf("alice's browser holds %d failures, want 3", d)
 	}
-	wantResult(t, "a stranger's browser after alice's sign-in", w.attempt(t, from("alice", alicePhrase, auth.Token{})),
-		&app.Throttled{RetryAfter: 5 * time.Minute})
+	mine = w.signedIn(t, from("alice", alicePhrase, mine), alice.ID)
+	if a, d := w.failuresOf(t, "alice").Count, w.deviceFailuresOf(t, alice.ID, mine); a != 40 || d != 0 {
+		t.Errorf("after her browser signed in, alice's name holds %d and her browser %d; want 40 and none", a, d)
+	}
+
+	// A sign-in the throttle never judged resets nothing, the browser's
+	// counter included, which moves to its new token.
+	for range 3 {
+		w.attempt(t, from("alice", wrongPhrase, mine))
+	}
+	c, err := w.throttle.Succeed(t.Context(), alice.ID, mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine = w.wantDevice(t, c, alice.ID)
+	if a, d := w.failuresOf(t, "alice").Count, w.deviceFailuresOf(t, alice.ID, mine); a != 40 || d != 3 {
+		t.Errorf("after a sign-in the throttle never judged, alice's name holds %d and her browser %d; want 40 and 3",
+			a, d)
+	}
 }
 
 // TestSecondStepFailuresCount: each wrong code counts on the counter that
@@ -456,29 +907,29 @@ func TestSecondStepFailuresCount(t *testing.T) {
 	for range app.SecondStepTries {
 		w.second(t, tok, w.wrongCode(t), firefoxOnMac)
 	}
-	if n := w.failuresOf(t, alice.ID); n != app.SecondStepTries {
-		t.Errorf("alice's counter holds %d failures after %d wrong codes", n, app.SecondStepTries)
+	if f := w.failuresOf(t, "alice"); f.Count != app.SecondStepTries {
+		t.Errorf("alice's name holds %d failures after %d wrong codes", f.Count, app.SecondStepTries)
 	}
 	tok = w.toSecondStep(t, "alice", tok)
 	wantResult(t, "the sixth wrong code", w.second(t, tok, w.wrongCode(t), firefoxOnMac),
 		&app.WrongCode{Left: app.SecondStepTries - 1})
-	if f, n := w.flowOf(t, tok), w.failuresOf(t, alice.ID); f.Attempts != 1 || n != 6 {
-		t.Errorf("the step holds %d tries and alice's counter %d failures, want 1 and 6", f.Attempts, n)
+	if f, n := w.flowOf(t, tok), w.failuresOf(t, "alice").Count; f.Attempts != 1 || n != 6 {
+		t.Errorf("the step holds %d tries and alice's name %d failures, want 1 and 6", f.Attempts, n)
 	}
 
 	wantResult(t, "the right code after 6 failures", w.second(t, tok, w.totpCode(t, key), firefoxOnMac),
 		&app.Throttled{RetryAfter: 2 * time.Second})
 	wantResult(t, "the password after 6 failures", w.attempt(t, from("alice", alicePhrase, auth.Token{})),
 		&app.Throttled{RetryAfter: 2 * time.Second})
-	if f, n := w.flowOf(t, tok), w.failuresOf(t, alice.ID); f.Spent || f.Attempts != 1 || n != 6 {
-		t.Errorf("after the throttled code, the step is spent %t with %d tries, and alice's counter holds %d; want "+
+	if f, n := w.flowOf(t, tok), w.failuresOf(t, "alice").Count; f.Spent || f.Attempts != 1 || n != 6 {
+		t.Errorf("after the held-back code, the step is spent %t with %d tries, and alice's name holds %d; want "+
 			"neither touched", f.Spent, f.Attempts, n)
 	}
 	w.clock.set(w.now().Add(2 * time.Second))
 	in := w.wantSignedIn(t, w.second(t, tok, w.totpCode(t, key), firefoxOnMac), alice.ID, auth.MethodPasswordTOTP,
 		account.ScopeFull)
-	if n := w.failuresOf(t, alice.ID); n != 0 {
-		t.Errorf("after the sign-in, alice's counter holds %d failures, want none", n)
+	if n := w.failuresOf(t, "alice").Count; n != 6 {
+		t.Errorf("after the sign-in, alice's name holds %d failures, want 6: a sign-in resets none", n)
 	}
 
 	// From her own browser, wrong codes count on its counter.
@@ -489,8 +940,8 @@ func TestSecondStepFailuresCount(t *testing.T) {
 		t.Fatal("alice's password did not lead to a second step")
 	}
 	w.secondWith(t, app.CodeAttempt{Flow: token(t, need.Flow.Value), Code: w.wrongCode(t), Agent: firefoxOnMac, Device: mine})
-	if a, d := w.failuresOf(t, alice.ID), w.deviceFailuresOf(t, alice.ID, mine); a != 0 || d != 1 {
-		t.Errorf("a wrong code from alice's browser: her counter holds %d, the browser's %d; want none and 1", a, d)
+	if a, d := w.failuresOf(t, "alice").Count, w.deviceFailuresOf(t, alice.ID, mine); a != 6 || d != 1 {
+		t.Errorf("a wrong code from alice's browser: her name holds %d, the browser's %d; want 6 and 1", a, d)
 	}
 }
 
@@ -499,9 +950,9 @@ func TestSecondStepFailuresCount(t *testing.T) {
 func TestThrottleNeverSleeps(t *testing.T) {
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		w := newSignInWorldOn(t, s, time.Now, newCheapVerifier(t))
-		alice, _, _ := w.alice(t)
+		w.alice(t)
 		tok := w.toSecondStep(t, "alice", auth.Token{})
-		w.strangerFails(t, alice.ID, 1000)
+		w.setFailures(t, "alice", 1000)
 		before := time.Now()
 		wantResult(t, "the password step", w.attempt(t, from("alice", alicePhrase, auth.Token{})),
 			&app.Throttled{RetryAfter: 5 * time.Minute})
@@ -544,13 +995,13 @@ func TestDevicesRevoked(t *testing.T) {
 			w := newSignInWorld(t)
 			alice := w.passwordAlone(t, "alice")
 			mine := w.browser(t, "alice", alice.ID)
-			w.strangerFails(t, alice.ID, 50)
-			if _, admitted, err := w.throttle.Check(t.Context(), app.KnownAccount(alice.ID), mine); err != nil || !admitted {
-				t.Fatalf("before, alice's browser = %t, %v; want it let through", admitted, err)
+			w.setFailures(t, "alice", 50)
+			if !w.judged(t, app.AccountName(alice), mine) {
+				t.Fatal("before, alice's browser was not let through")
 			}
 			c.revoke(w, t)
-			if _, admitted, err := w.throttle.Check(t.Context(), app.KnownAccount(alice.ID), mine); err != nil || admitted {
-				t.Errorf("after, alice's browser = %t, %v; want it judged by her counter, and slowed", admitted, err)
+			if w.judged(t, app.AccountName(alice), mine) {
+				t.Error("after, alice's browser was let through, judged by no counter of her name's")
 			}
 			if n := count(t, w.s, `SELECT count(*) FROM device_cookies WHERE user_id = ?`, alice.ID); n != 0 {
 				t.Errorf("%d rows of alice's browsers are left", n)
@@ -569,22 +1020,17 @@ func TestDeviceRowsCapped(t *testing.T) {
 		browsers = append(browsers, w.browser(t, "alice", alice.ID))
 		w.clock.set(w.now().Add(time.Second))
 	}
-	// The second browser signs in again, so the third is now the one
-	// whose last sign-in is the second oldest.
-	w.wantSignedIn(t, w.attempt(t, from("alice", alicePhrase, browsers[1])), alice.ID, auth.MethodPassword,
-		account.ScopeFull)
+	// The second browser signs in again, with a new token, so the third is
+	// now the one whose last sign-in is the second oldest.
+	browsers[1] = w.signedIn(t, from("alice", alicePhrase, browsers[1]), alice.ID)
 	w.clock.set(w.now().Add(time.Second))
 	for i := range 2 {
-		newest := w.browser(t, "alice", alice.ID)
+		w.browser(t, "alice", alice.ID)
 		w.clock.set(w.now().Add(time.Second))
 		if n := count(t, w.s, `SELECT count(*) FROM device_cookies WHERE user_id = ?`, alice.ID); n != app.DevicesPerAccount {
 			t.Errorf("after new browser number %d, alice has %d rows, want %d", app.DevicesPerAccount+i+1, n,
 				app.DevicesPerAccount)
 		}
-		w.wantDevice(t, http.Cookie{
-			Name: "__Host-pisati-device", Value: newest.Reveal(), MaxAge: aYear, HttpOnly: true, Secure: true,
-			SameSite: http.SameSiteLaxMode, Path: "/",
-		}, alice.ID)
 	}
 	for i, want := range map[int]int{0: 0, 1: 1, 2: 0, 3: 1} {
 		if n := w.rowsOf(t, alice.ID, browsers[i]); n != want {
@@ -593,17 +1039,83 @@ func TestDeviceRowsCapped(t *testing.T) {
 	}
 }
 
-// rowsOf returns how many rows the browser that holds device has at the
-// account user.
-func (w *signInWorld) rowsOf(t *testing.T, user auth.UserID, device auth.Token) int {
-	t.Helper()
-	d := device.Digest()
-	return count(t, w.s, `SELECT count(*) FROM device_cookies WHERE token_hash = ? AND user_id = ?`, d[:], user)
+// TestExpiredDeviceIsNone: a browser whose row has expired is judged by
+// the name's counter, as one that never signed in; its next sign-in makes
+// its row again, as new.
+func TestExpiredDeviceIsNone(t *testing.T) {
+	w := newSignInWorld(t)
+	alice := w.passwordAlone(t, "alice")
+	mine := w.browser(t, "alice", alice.ID)
+	w.clock.set(w.now().Add(app.DeviceLifetime))
+	w.setFailures(t, "alice", 50)
+	wantResult(t, "the browser whose row has expired", w.attempt(t, from("alice", alicePhrase, mine)),
+		&app.Throttled{RetryAfter: 5 * time.Minute})
+	w.clock.set(w.now().Add(5 * time.Minute))
+	fresh := w.signedIn(t, from("alice", alicePhrase, mine), alice.ID)
+	d := fresh.Digest()
+	if n := count(t, w.s, `SELECT count(*) FROM device_cookies WHERE token_hash = ? AND user_id = ? AND created_at = ?`,
+		d[:], alice.ID, ms(w.now())); n != 1 {
+		t.Errorf("%d rows of the browser made again now, want 1", n)
+	}
 }
 
-// TestThrottleSweeps: the sweeps delete an account's failures once the
-// throttle has forgotten them, and a browser's row once it has expired,
-// and nothing before.
+// TestNoDeviceWithoutASession: an account whose state admits it to no
+// session gets no device cookie either.
+func TestNoDeviceWithoutASession(t *testing.T) {
+	for _, st := range []account.State{account.StatePending, account.StateDisabled} {
+		t.Run(st.String(), func(t *testing.T) {
+			w := newSignInWorld(t)
+			w.rule(t, account.MFARelaxed)
+			a := w.account(t, "alice", account.RoleUser, st)
+			w.password(t, a.ID, alicePhrase)
+			w.setFailures(t, "alice", 3)
+			if _, in := w.attempt(t, from("alice", alicePhrase, auth.Token{})).(*app.SignedIn); in {
+				t.Fatalf("a %s account signed in", st)
+			}
+			if n := count(t, w.s, `SELECT count(*) FROM device_cookies`); n != 0 {
+				t.Errorf("%d rows of browsers after a %s account's password, want none", n, st)
+			}
+			if n := w.failuresOf(t, "alice").Count; n != 3 {
+				t.Errorf("a %s account's name holds %d failures after its password, want 3", st, n)
+			}
+		})
+	}
+}
+
+// deletingVerifier verifies with inner, after it has run then, as an
+// account deleted while its password is checked.
+type deletingVerifier struct {
+	inner verify
+	then  func()
+}
+
+func (v deletingVerifier) Verify(ctx context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error) {
+	v.then()
+	return v.inner.Verify(ctx, p, h)
+}
+
+// TestDeletedMidAttempt: an account deleted while its password is checked
+// is a wrong attempt at its name, as at any name, and no error.
+func TestDeletedMidAttempt(t *testing.T) {
+	s, _ := newStore(t)
+	var w *signInWorld
+	w = newSignInWorldOn(t, s, newFakeClock(at).now, deletingVerifier{inner: newCheapVerifier(t), then: func() {
+		exec(t, w.s, `DELETE FROM users WHERE username = 'alice'`)
+	}})
+	w.passwordAlone(t, "alice")
+	r, err := w.signIn.Password(t.Context(), from("alice", wrongPhrase, auth.Token{}))
+	if err != nil || !sameResult(r, &app.WrongCredentials{}) {
+		t.Errorf("Password = %#v, %v; want *app.WrongCredentials and no error", r, err)
+	}
+	if f := w.failuresOf(t, "alice"); f.Count != 1 {
+		t.Errorf("the name holds %d failures, want 1, as any name's", f.Count)
+	}
+}
+
+// TestThrottleSweeps: the sweeps delete a name's failures once the
+// throttle has forgotten them, 500 in each transaction, and a browser's
+// row once it has expired; nothing before, and nothing at all is written
+// when nothing is due.
 func TestThrottleSweeps(t *testing.T) {
 	s, dir := newStore(t)
 	c := newFakeClock(at)
@@ -611,7 +1123,7 @@ func TestThrottleSweeps(t *testing.T) {
 	w.clock = c
 	alice := w.passwordAlone(t, "alice")
 	w.browser(t, "alice", alice.ID)
-	w.strangerFails(t, alice.ID, 3)
+	w.setFailures(t, "alice", 3)
 	start := w.now()
 
 	before := fileBytes(t, dir)
@@ -640,43 +1152,69 @@ func TestThrottleSweeps(t *testing.T) {
 		f, ferr := w.throttle.SweepFailures(t.Context())
 		d, derr := w.throttle.SweepDevices(t.Context())
 		if f != step.failures || d != step.devices || ferr != nil || derr != nil {
-			t.Errorf("%v after: the sweeps deleted %d accounts' failures (%v) and %d rows (%v); want %d and %d",
+			t.Errorf("%v after: the sweeps deleted %d names' failures (%v) and %d rows (%v); want %d and %d",
 				step.at, f, ferr, d, derr, step.failures, step.devices)
 		}
+	}
+	if n := count(t, s, `SELECT names FROM name_failure_count`); n != 0 {
+		t.Errorf("after the sweep, the count says %d names, want 0", n)
+	}
+
+	// 1,203 forgotten names, the 501st of which the database refuses to
+	// delete: the first batch of 500 is kept deleted.
+	const many, refused = 1203, 500
+	for i := range many {
+		w.setFailuresAt(t, "forgotten "+strconv.Itoa(i), 1, start.Add(time.Duration(i)*time.Millisecond))
+	}
+	exec(t, s, fmt.Sprintf(`CREATE TRIGGER refuse_one BEFORE DELETE ON name_failures WHEN old.last_failed_at = %d
+		BEGIN SELECT RAISE(ABORT, 'refused'); END`, ms(start)+refused))
+	c.set(start.Add(48 * time.Hour))
+	n, err := w.throttle.SweepFailures(t.Context())
+	if err == nil || n != refused {
+		t.Errorf("SweepFailures = %d, %v; want %d and the refusal", n, err, refused)
+	}
+	if left := count(t, s, `SELECT count(*) FROM name_failures`); left != many-refused {
+		t.Errorf("%d names left, want %d", left, many-refused)
+	}
+	exec(t, s, `DROP TRIGGER refuse_one`)
+	if n, err := w.throttle.SweepFailures(t.Context()); err != nil || n != many-refused {
+		t.Errorf("SweepFailures after = %d, %v; want %d", n, err, many-refused)
 	}
 }
 
 func TestNewThrottleRefuses(t *testing.T) {
 	s, _ := newStore(t)
+	k, _ := newKeyring(t, s)
 	base := baseURL(t, httpsBase)
 	good := app.DefaultThrottleOptions()
 	bad := good
-	bad.Device.First, bad.UnknownNames = 0, 0
+	bad.Device.First, bad.Names = 0, 0
 	for _, c := range []struct {
 		name  string
 		make  func() (*app.Throttle, error)
 		words []string
 	}{
+		{"no store", func() (*app.Throttle, error) {
+			return app.NewThrottle(&store.Store{}, k, base, time.Now, rand.Reader, good)
+		}, []string{"store"}},
 		{
-			"no store", func() (*app.Throttle, error) {
-				return app.NewThrottle(&store.Store{}, base, time.Now, rand.Reader, good)
-			},
-			[]string{"store"},
+			"no keyring", func() (*app.Throttle, error) { return app.NewThrottle(s, nil, base, time.Now, rand.Reader, good) },
+			[]string{"keyring"},
 		},
 		{"no base", func() (*app.Throttle, error) {
-			return app.NewThrottle(s, config.BaseURL{}, time.Now, rand.Reader, good)
+			return app.NewThrottle(s, k, config.BaseURL{}, time.Now, rand.Reader, good)
 		}, []string{"base URL"}},
 		{
-			"no clock", func() (*app.Throttle, error) { return app.NewThrottle(s, base, nil, rand.Reader, good) },
+			"no clock", func() (*app.Throttle, error) { return app.NewThrottle(s, k, base, nil, rand.Reader, good) },
 			[]string{"clock"},
 		},
 		{
-			"no random source", func() (*app.Throttle, error) { return app.NewThrottle(s, base, time.Now, nil, good) },
+			"no random source", func() (*app.Throttle, error) { return app.NewThrottle(s, k, base, time.Now, nil, good) },
 			[]string{"random source"},
 		},
 		{
-			"options refused", func() (*app.Throttle, error) { return app.NewThrottle(s, base, time.Now, rand.Reader, bad) },
-			[]string{"Device.First", "size 0"},
+			"options refused", func() (*app.Throttle, error) { return app.NewThrottle(s, k, base, time.Now, rand.Reader, bad) },
+			[]string{"Device.First", "Names is 0"},
 		},
 	} {
 		th, err := c.make()
@@ -695,8 +1233,8 @@ func TestNewThrottleRefuses(t *testing.T) {
 	if _, _, err := zero.Check(t.Context(), app.UnknownName("x"), auth.Token{}); err == nil {
 		t.Error("the zero Throttle's Check = nil error, want one")
 	}
-	if err := zero.Fail(t.Context(), app.UnknownName("x"), auth.Token{}); err == nil {
-		t.Error("the zero Throttle's Fail = nil error, want one")
+	if _, _, err := zero.Record(t.Context(), app.UnknownName("x"), auth.Token{}, throttle.Failed); err == nil {
+		t.Error("the zero Throttle's Record = nil error, want one")
 	}
 	if _, err := zero.Succeed(t.Context(), 1, auth.Token{}); err == nil {
 		t.Error("the zero Throttle's Succeed = nil error, want one")
@@ -712,20 +1250,22 @@ func TestNewThrottleRefuses(t *testing.T) {
 	}
 }
 
-// TestThrottleRefusesNoAccount: an account's Who, or a sign-in, of a user
-// ID that is not above 0 is a bug, never judged.
+// TestThrottleRefusesNoAccount: an account's Who of no account, or a
+// sign-in of a user ID that is not above 0, is a bug, never judged; and a
+// random source that fails gives no cookie and no key.
 func TestThrottleRefusesNoAccount(t *testing.T) {
 	w := newSignInWorld(t)
-	if _, admitted, err := w.throttle.Check(t.Context(), app.KnownAccount(0), auth.Token{}); err == nil || admitted {
-		t.Errorf("Check(KnownAccount(0)) = %t, %v; want an error", admitted, err)
+	none := app.AccountName(account.Account{})
+	if _, admitted, err := w.throttle.Check(t.Context(), none, auth.Token{}); err == nil || admitted {
+		t.Errorf("Check(AccountName of no account) = %t, %v; want an error", admitted, err)
 	}
-	if err := w.throttle.Fail(t.Context(), app.KnownAccount(-1), auth.Token{}); err == nil {
-		t.Error("Fail(KnownAccount(-1)) = nil, want an error")
+	if _, admitted, err := w.throttle.Record(t.Context(), none, auth.Token{}, throttle.Failed); err == nil || admitted {
+		t.Errorf("Record(AccountName of no account) = %t, %v; want an error", admitted, err)
 	}
 	if _, err := w.throttle.Succeed(t.Context(), 0, auth.Token{}); err == nil {
 		t.Error("Succeed(0) = nil error, want one")
 	}
-	broken, err := app.NewThrottle(w.s, baseURL(t, httpsBase), w.now, failingRand{}, app.DefaultThrottleOptions())
+	broken, err := app.NewThrottle(w.s, w.keys, baseURL(t, httpsBase), w.now, failingRand{}, app.DefaultThrottleOptions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -733,7 +1273,10 @@ func TestThrottleRefusesNoAccount(t *testing.T) {
 	if _, err := broken.Succeed(t.Context(), alice.ID, auth.Token{}); err == nil {
 		t.Error("Succeed with a random source that fails = nil error, want one")
 	}
-	if n := count(t, w.s, `SELECT count(*) FROM device_cookies`); n != 0 {
-		t.Errorf("%d rows after a sign-in whose token could not be drawn, want none", n)
+	if _, _, err := broken.Record(t.Context(), app.UnknownName("x"), auth.Token{}, throttle.Failed); err == nil {
+		t.Error("Record with a random source that fails, and no key yet, = nil error, want one")
+	}
+	if n := count(t, w.s, `SELECT (SELECT count(*) FROM device_cookies) + (SELECT count(*) FROM throttle_key)`); n != 0 {
+		t.Errorf("%d rows after a sign-in and a failure whose random bytes could not be drawn, want none", n)
 	}
 }

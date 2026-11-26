@@ -8,12 +8,6 @@ import (
 	"database/sql"
 )
 
-type AccountFailure struct {
-	UserID       int64
-	Failures     int64
-	LastFailedAt int64
-}
-
 type DeviceCookie struct {
 	TokenHash    []byte
 	UserID       int64
@@ -51,6 +45,17 @@ type Invite struct {
 type Keyset struct {
 	ID        int64
 	Encrypted []byte
+}
+
+type NameFailure struct {
+	NameHash     []byte
+	Failures     int64
+	LastFailedAt int64
+}
+
+type NameFailureCount struct {
+	ID    int64
+	Names int64
 }
 
 type Notice struct {
@@ -134,6 +139,11 @@ type SiteSetting struct {
 	SignupMode   string
 	InviteMakers string
 	MfaRule      string
+}
+
+type ThrottleKey struct {
+	ID     int64
+	Sealed []byte
 }
 
 type User struct {

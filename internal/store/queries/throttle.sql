@@ -1,19 +1,46 @@
--- name: AccountFailures :one
--- AccountFailures returns the failed sign-ins the throttle counts against
--- the account user_id, and when the last was: no row when it counts none.
-SELECT failures, last_failed_at FROM account_failures WHERE user_id = ?;
+-- name: NameFailures :one
+-- NameFailures returns the failed sign-ins the throttle counts against
+-- the name whose HMAC is name_hash, and when the last was: no row when it
+-- counts none.
+SELECT failures, last_failed_at FROM name_failures WHERE name_hash = ?;
 
--- name: SetAccountFailures :exec
--- SetAccountFailures stores failures, the last at last_failed_at, as the
--- failed sign-ins the throttle counts against the account user_id.
-INSERT INTO account_failures (user_id, failures, last_failed_at)
+-- name: SetNameFailures :exec
+-- SetNameFailures stores failures, the last at last_failed_at, as the
+-- failed sign-ins the throttle counts against the name whose HMAC is
+-- name_hash.
+INSERT INTO name_failures (name_hash, failures, last_failed_at)
 VALUES (?, ?, ?)
-ON CONFLICT (user_id) DO UPDATE SET failures = excluded.failures, last_failed_at = excluded.last_failed_at;
+ON CONFLICT (name_hash) DO UPDATE SET failures = excluded.failures, last_failed_at = excluded.last_failed_at;
 
--- name: DeleteAccountFailures :exec
--- DeleteAccountFailures deletes the failed sign-ins the throttle counts
--- against the account user_id, as a sign-in judged by them resets them.
-DELETE FROM account_failures WHERE user_id = ?;
+-- name: DeleteNameFailures :exec
+-- DeleteNameFailures deletes the failed sign-ins the throttle counts
+-- against the name whose HMAC is name_hash.
+DELETE FROM name_failures WHERE name_hash = ?;
+
+-- name: NamesCounted :one
+-- NamesCounted returns how many names name_failures holds.
+SELECT names FROM name_failure_count WHERE id = 1;
+
+-- name: DropOldestNames :execrows
+-- DropOldestNames deletes the drop names whose last failure is the
+-- oldest, but the one whose HMAC is kept, and returns how many it
+-- deleted.
+DELETE FROM name_failures
+WHERE name_hash IN (
+    SELECT old.name_hash FROM name_failures AS old
+    WHERE old.name_hash <> sqlc.arg(kept)
+    ORDER BY old.last_failed_at, old.name_hash
+    LIMIT sqlc.arg(drop)
+);
+
+-- name: ThrottleKey :one
+-- ThrottleKey returns the throttle's key, sealed: no row until it is
+-- made.
+SELECT sealed FROM throttle_key WHERE id = 1;
+
+-- name: InsertThrottleKey :exec
+-- InsertThrottleKey stores sealed as the throttle's key.
+INSERT INTO throttle_key (id, sealed) VALUES (1, ?);
 
 -- name: DeviceFailures :one
 -- DeviceFailures returns the failed sign-ins of the browser whose device
@@ -50,6 +77,14 @@ ON CONFLICT (token_hash, user_id) DO UPDATE SET
     END,
     expires_at = excluded.expires_at;
 
+-- name: RekeyDeviceCookies :execrows
+-- RekeyDeviceCookies moves every row of the browser whose device cookie's
+-- token hashed to old_hash that still lives at now to the token that
+-- hashes to new_hash, the browser's new cookie, and returns how many it
+-- moved.
+UPDATE device_cookies SET token_hash = sqlc.arg(new_hash)
+WHERE token_hash = sqlc.arg(old_hash) AND expires_at > sqlc.arg(now);
+
 -- name: PruneUserDeviceCookies :execrows
 -- PruneUserDeviceCookies deletes the rows of the account user_id but the
 -- one whose token hashes to renewed, which it never deletes: those that
@@ -72,14 +107,14 @@ WHERE device_cookies.user_id = sqlc.arg(user_id) AND device_cookies.token_hash <
 DELETE FROM device_cookies
 WHERE user_id = sqlc.arg(user_id) AND token_hash IS NOT sqlc.narg(keep);
 
--- name: SweepAccountFailures :execrows
--- SweepAccountFailures deletes at most batch of the accounts' failed
--- sign-ins whose last was at forgotten_by or before, which the throttle
--- has forgotten, those that failed first first, and returns how many it
+-- name: SweepNameFailures :execrows
+-- SweepNameFailures deletes at most batch of the names' failed sign-ins
+-- whose last was at forgotten_by or before, which the throttle has
+-- forgotten, those that failed first first, and returns how many it
 -- deleted.
-DELETE FROM account_failures
-WHERE user_id IN (
-    SELECT old.user_id FROM account_failures AS old
+DELETE FROM name_failures
+WHERE name_hash IN (
+    SELECT old.name_hash FROM name_failures AS old
     WHERE old.last_failed_at <= sqlc.arg(forgotten_by)
     ORDER BY old.last_failed_at
     LIMIT sqlc.arg(batch)

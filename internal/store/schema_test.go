@@ -139,7 +139,6 @@ func TestMigrateToAccounts(t *testing.T) {
 				[]byte(tag), id)
 			exec(t, s, `INSERT INTO flows (id_hash, kind, user_id, payload, created_at, expires_at) VALUES (?, 'second-step', ?, x'00', 1, 2)`,
 				[]byte(tag), id)
-			exec(t, s, `INSERT INTO account_failures (user_id, failures, last_failed_at) VALUES (?, 1, 1)`, id)
 			exec(t, s, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'aa', ?, 1, 2)`, id)
 			exec(t, s, `INSERT INTO security_events (user_id, kind, actor, at) VALUES (?, 'account-created', 'operator-cli', 1)`, id)
 			exec(t, s, `INSERT INTO notices (public_id, user_id, kind, created_at, expires_at) VALUES (?, ?, 'recovery', 1, 2)`,
@@ -152,8 +151,8 @@ func TestMigrateToAccounts(t *testing.T) {
 
 		exec(t, s, `DELETE FROM users WHERE id = 1`)
 		for _, table := range []string{
-			"recovery_codes", "passkeys", "oidc_identities", "one_time_links", "flows", "account_failures",
-			"device_cookies", "security_events", "notices",
+			"recovery_codes", "passkeys", "oidc_identities", "one_time_links", "flows", "device_cookies",
+			"security_events", "notices",
 		} {
 			if n := countRows(t, s, `SELECT count(*) FROM `+table+` WHERE user_id = 1`); n != 0 {
 				t.Errorf("%s holds %d rows of the deleted account, want 0", table, n)
