@@ -106,6 +106,22 @@ linters:
         - pattern: '^http\.(ServeMux\.)?Handle(Func)?$'
           pkg: '^net/http$'
           msg: register a route only with web.Route
+        # Four methods of *rate.Limiter read the wall clock themselves.
+        # Each has a twin that takes the time, so the clock stays read in
+        # main alone. Matched by type, so a method of the same name on
+        # another type is not caught.
+        - pattern: '^rate\.Limiter\.Allow$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).Allow reads the wall clock: use AllowN(now, 1), with the time the caller passes down'
+        - pattern: '^rate\.Limiter\.Reserve$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).Reserve reads the wall clock: use ReserveN(now, 1), with the time the caller passes down'
+        - pattern: '^rate\.Limiter\.Wait$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).Wait reads the wall clock: take the token with ReserveN(now, 1), with the time the caller passes down, and wait for its DelayFrom(now) on a timer of your own'
+        - pattern: '^rate\.Limiter\.Tokens$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).Tokens reads the wall clock: use TokensAt(now), with the time the caller passes down'
     sloglint:
       no-global: all
       context: scope
