@@ -208,37 +208,6 @@ func (t *Throttle) Record(ctx context.Context, c Counters, o Outcome, now time.T
 	return retryAfter, admitted, nil
 }
 
-// Fail counts a failed attempt at now on the counter that judges it, as
-// Check chooses it, and on that counter alone: the device's when c has a
-// record of the device, else the subject's.
-func (t *Throttle) Fail(ctx context.Context, c Counters, now time.Time) error {
-	if err := t.usable("Fail", c); err != nil {
-		return err
-	}
-	onDevice, err := c.UpdateDevice(ctx, func(f Failures) Failures { return t.device.Fail(f, now) })
-	if err != nil || onDevice {
-		return err
-	}
-	return c.UpdateSubject(ctx, func(f Failures) Failures { return t.subject.Fail(f, now) })
-}
-
-// Succeed resets the counter that judges an attempt that succeeded, as
-// Check chooses it, to the zero Failures, and leaves the other as it is:
-// so a success from a device with a record resets the device's counter
-// alone, and the failures others caused the subject still count against
-// them.
-func (t *Throttle) Succeed(ctx context.Context, c Counters) error {
-	if err := t.usable("Succeed", c); err != nil {
-		return err
-	}
-	reset := func(Failures) Failures { return Failures{} }
-	onDevice, err := c.UpdateDevice(ctx, reset)
-	if err != nil || onDevice {
-		return err
-	}
-	return c.UpdateSubject(ctx, reset)
-}
-
 // usable returns an error, naming method, unless New made t and c is
 // Counters: a Throttle New made has a subject policy whose First is above
 // zero.
