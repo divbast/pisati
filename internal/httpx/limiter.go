@@ -18,9 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/explain"
 )
 
-// ErrInvalid is a value its rule refuses: options given to NewLimiter or
-// NewGuardedClient, a request GuardedClient.Do will not send as it is, or
-// a response it will not return as it came, as its body is still encoded.
+// ErrInvalid is a value its rule refuses: options given to NewLimiter.
 // Every error the package returns for one wraps it and says which rule.
 var ErrInvalid = errors.New("invalid")
 

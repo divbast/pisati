@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-package httpx
+package outbound
 
 import (
 	"context"
@@ -16,29 +16,27 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/divbast/pisati/internal/explain"
 )
 
-// ErrAddressRefused is a request the GuardedClient will not send: its
+// ErrAddressRefused is a request the Client will not send: its
 // URL's scheme, or a redirect's, is not http or https, or its host has
 // no address but ones the client refuses. Do's error for one wraps it.
 var ErrAddressRefused = errors.New("address refused")
 
-// ErrTooLarge is a response larger than the GuardedClient takes: a body
-// longer than GuardedOptions.MaxBody, which fails to read past the limit
+// ErrTooLarge is a response larger than the Client takes: a body
+// longer than Options.MaxBody, which fails to read past the limit
 // with an error wrapping it, or a header over 64 KiB, for which Do's
 // error wraps it.
 var ErrTooLarge = errors.New("response too large")
 
 // ErrTooManyRedirects is a request that is redirected more often than
-// GuardedOptions.MaxRedirects allows. Do's error for one wraps it.
+// Options.MaxRedirects allows. Do's error for one wraps it.
 var ErrTooManyRedirects = errors.New("too many redirects")
 
-// GuardedOptions are how a GuardedClient sends. NewGuardedClient refuses
-// options with any field outside its range, the zero GuardedOptions
-// included. DefaultGuardedOptions returns the values Pisati sends with.
-type GuardedOptions struct {
+// Options are how a Client sends. New refuses
+// options with any field outside its range, the zero Options
+// included. DefaultOptions returns the values a program sends with unless it knows better.
+type Options struct {
 	// Timeout bounds a whole exchange: looking up the host, connecting,
 	// the request, every redirect, and reading the response's body.
 	// Positive.
@@ -50,28 +48,28 @@ type GuardedOptions struct {
 	// none. Not negative.
 	MaxRedirects int
 	// Lookup returns the addresses of a host name, in the order they are
-	// to be tried. Nil, as Pisati leaves it, asks the system's resolver.
+	// to be tried. Nil, the default, asks the system's resolver.
 	// Tests set it, so that no name is looked up on the network.
 	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 	// Connect opens a connection to an address the client's check has
 	// passed: an IP address and port, never a name. ctx bounds the
-	// connecting alone. Nil, as Pisati leaves it, dials with a net.Dialer
+	// connecting alone. Nil, the default, dials with a net.Dialer
 	// whose Control checks the address again, on the socket about to
 	// connect. Tests set it, to reach a server on loopback, or none,
 	// without leaving the machine.
 	Connect func(ctx context.Context, network string, to netip.AddrPort) (net.Conn, error)
 }
 
-// DefaultGuardedOptions returns the GuardedOptions Pisati sends with: a
+// DefaultOptions returns the default Options: a
 // 10 s timeout, 1 MiB of response body, and up to 3 redirects.
-func DefaultGuardedOptions() GuardedOptions {
-	return GuardedOptions{Timeout: 10 * time.Second, MaxBody: 1 << 20, MaxRedirects: 3}
+func DefaultOptions() Options {
+	return Options{Timeout: 10 * time.Second, MaxBody: 1 << 20, MaxRedirects: 3}
 }
 
 // problems returns an error for each field of o outside its range.
-func (o GuardedOptions) problems() []error {
+func (o Options) problems() []error {
 	var errs []error
-	const made = "httpx.NewGuardedClient"
+	const made = "outbound.New"
 	if o.Timeout <= 0 {
 		errs = append(errs, badOptions(made, "Timeout is %v, but it must be longer than 0", o.Timeout))
 	}
@@ -84,11 +82,11 @@ func (o GuardedOptions) problems() []error {
 	return errs
 }
 
-// GuardedClient is the client every request Pisati sends out goes
+// Client is the client every outbound request goes
 // through: an address-checked client, which refuses private and reserved
 // addresses, and bounds how long an exchange takes and how much of an
-// answer it reads. Make one with NewGuardedClient; it is safe for
-// concurrent use. The zero GuardedClient sends nothing: its Do returns
+// answer it reads. Make one with New; it is safe for
+// concurrent use. The zero Client sends nothing: its Do returns
 // an error.
 //
 // It sends only http and https URLs, and connects only to addresses
@@ -129,8 +127,8 @@ func (o GuardedOptions) problems() []error {
 // request is, and connects through the same check, so a name whose
 // answer changes between lookups is checked on every connection it
 // makes. No proxy is used, whatever the environment says. A response's
-// header may be up to 64 KiB, as a request's may be to Pisati's server.
-type GuardedClient struct {
+// header may be up to 64 KiB.
+type Client struct {
 	client  *http.Client
 	check   addressCheck
 	lookup  func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -139,14 +137,14 @@ type GuardedClient struct {
 	maxBody int64
 }
 
-// NewGuardedClient returns a GuardedClient that sends within o's bounds.
+// New returns a Client that sends within o's bounds.
 // It returns an error wrapping ErrInvalid, naming every problem at once,
 // when o has a field outside its range.
-func NewGuardedClient(o GuardedOptions) (*GuardedClient, error) {
+func New(o Options) (*Client, error) {
 	if err := errors.Join(o.problems()...); err != nil {
 		return nil, err
 	}
-	c := &GuardedClient{
+	c := &Client{
 		check:   newAddressCheck(),
 		lookup:  o.Lookup,
 		connect: o.Connect,
@@ -185,10 +183,10 @@ func NewGuardedClient(o GuardedOptions) (*GuardedClient, error) {
 		Timeout: o.Timeout,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) > maxRedirects {
-				return explain.New(ErrTooManyRedirects, "the request was redirected more than %s: each answer "+
-					"told Pisati to ask another URL instead, and Pisati follows no more than %s",
-					explain.Count(int64(maxRedirects), "time", "times"),
-					explain.Count(int64(maxRedirects), "such answer", "such answers"))
+				return newError(ErrTooManyRedirects, "the request was redirected more than %s: each answer "+
+					"told the guard to ask another URL instead, and the guard follows no more than %s",
+					count(int64(maxRedirects), "time", "times"),
+					count(int64(maxRedirects), "such answer", "such answers"))
 			}
 			return c.check.url(req.URL)
 		},
@@ -201,26 +199,26 @@ func NewGuardedClient(o GuardedOptions) (*GuardedClient, error) {
 // refuses, with an error wrapping ErrAddressRefused, a URL whose scheme
 // is not http or https, or whose host is an address the client refuses.
 //
-// The response's body fails to read past GuardedOptions.MaxBody bytes,
+// The response's body fails to read past Options.MaxBody bytes,
 // with an error wrapping ErrTooLarge, and closing it still works as
 // ever. The caller closes it. The bytes counted are the ones the caller
 // reads: a body the server gzips, which the transport asks for and
 // decodes itself, counts once decoded. So that no caller is left to
 // decode a body past the limit, Do refuses, with an error wrapping
 // ErrInvalid, a request that sets Accept-Encoding.
-func (c *GuardedClient) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
+func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error) {
 	if c == nil || c.client == nil {
-		return nil, errors.New("httpx.GuardedClient.Do was called on a client that httpx.NewGuardedClient did not " +
+		return nil, errors.New("outbound.Client.Do was called on a client that outbound.New did not " +
 			"make, " + bug)
 	}
 	if req == nil || req.URL == nil {
-		return nil, errors.New("httpx.GuardedClient.Do was given a request with no URL, " + bug)
+		return nil, errors.New("outbound.Client.Do was given a request with no URL, " + bug)
 	}
 	for key := range req.Header {
 		// Under any key the transport would send: a caller may write to
 		// the map without canonicalising.
 		if strings.EqualFold(key, "Accept-Encoding") {
-			return nil, explain.New(ErrInvalid, "httpx.GuardedClient.Do was given a request that sets Accept-Encoding, "+
+			return nil, newError(ErrInvalid, "outbound.Client.Do was given a request that sets Accept-Encoding, "+
 				"%s: only a body that the transport decodes itself is held to MaxBody as it is read", bug)
 		}
 	}
@@ -230,14 +228,14 @@ func (c *GuardedClient) Do(ctx context.Context, req *http.Request) (*http.Respon
 	resp, err := c.client.Do(req.WithContext(ctx)) //nolint:gosec // G704: this is the address-checked client; the check above, CheckRedirect and dial check every URL and address
 	if err != nil {
 		if headerTooLarge(err) {
-			return nil, explain.New(errors.Join(ErrTooLarge, err), "the server's answer has a header of more than %s, "+
-				"which is more than Pisati reads", explain.Bytes(maxResponseHeader))
+			return nil, newError(errors.Join(ErrTooLarge, err), "the server's answer has a header of more than %s, "+
+				"which is more than the guard reads", byteCount(maxResponseHeader))
 		}
 		return nil, err
 	}
 	if !resp.Uncompressed && mayHaveBody(resp) && encoded(resp.Header) {
-		return nil, errors.Join(explain.New(ErrInvalid, "the server sent its answer encoded as %q, which Pisati does "+
-			"not decode, so Pisati does not read it", strings.Join(resp.Header.Values("Content-Encoding"), ", ")),
+		return nil, errors.Join(newError(ErrInvalid, "the server sent its answer encoded as %q, which the guard does "+
+			"not decode, so the guard does not read it", strings.Join(resp.Header.Values("Content-Encoding"), ", ")),
 			resp.Body.Close())
 	}
 	resp.Body = &cappedBody{body: resp.Body, left: c.maxBody, limit: c.maxBody}
@@ -281,9 +279,9 @@ func encoded(h http.Header) bool {
 }
 
 // CloseIdleConnections closes the connections c keeps open between
-// requests, which ends the goroutines that serve them. Pisati calls it as
-// it shuts down. The zero GuardedClient has none.
-func (c *GuardedClient) CloseIdleConnections() {
+// requests, which ends the goroutines that serve them. Call it when
+// the program shuts down. The zero Client has none.
+func (c *Client) CloseIdleConnections() {
 	if c == nil || c.client == nil {
 		return
 	}
@@ -292,18 +290,18 @@ func (c *GuardedClient) CloseIdleConnections() {
 
 // dial connects to address, a host and port, for the transport: to the
 // first of the host's addresses the check passes that answers.
-func (c *GuardedClient) dial(ctx context.Context, network, address string) (net.Conn, error) {
+func (c *Client) dial(ctx context.Context, network, address string) (net.Conn, error) {
 	// The transport dials on past the request it dials for, without the
 	// request's deadline.
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	host, portText, err := net.SplitHostPort(address)
 	if err != nil {
-		return nil, explain.Wrap(err, "Pisati cannot connect to %q, which is not written as host:port", address)
+		return nil, wrapError(err, "the guard cannot connect to %q, which is not written as host:port", address)
 	}
 	port, err := strconv.ParseUint(portText, 10, 16)
 	if err != nil {
-		return nil, explain.New(nil, "Pisati cannot connect to %q, whose port is not a number from 0 to 65535", address)
+		return nil, newError(nil, "the guard cannot connect to %q, whose port is not a number from 0 to 65535", address)
 	}
 	addrs, err := c.addresses(ctx, host)
 	if err != nil {
@@ -316,7 +314,7 @@ func (c *GuardedClient) dial(ctx context.Context, network, address string) (net.
 		}
 	}
 	if len(allowed) == 0 {
-		return nil, explain.New(ErrAddressRefused, "Pisati does not connect to %s, because each of its addresses, %v, is "+
+		return nil, newError(ErrAddressRefused, "the guard does not connect to %s, because each of its addresses, %v, is "+
 			"private or reserved", host, addrs)
 	}
 	errs := make([]error, 0, len(allowed))
@@ -327,23 +325,23 @@ func (c *GuardedClient) dial(ctx context.Context, network, address string) (net.
 		if err == nil {
 			return conn, nil
 		}
-		errs = append(errs, explain.Wrap(err, "Pisati cannot connect to %v, an address of %s", to, host))
+		errs = append(errs, wrapError(err, "the guard cannot connect to %v, an address of %s", to, host))
 	}
 	return nil, errors.Join(errs...)
 }
 
 // addresses returns the addresses of host: itself when it is an address,
 // and otherwise what a lookup returns.
-func (c *GuardedClient) addresses(ctx context.Context, host string) ([]netip.Addr, error) {
+func (c *Client) addresses(ctx context.Context, host string) ([]netip.Addr, error) {
 	if a, err := netip.ParseAddr(host); err == nil {
 		return []netip.Addr{a}, nil
 	}
 	addrs, err := c.lookup(ctx, host)
 	if err != nil {
-		return nil, explain.Wrap(err, "Pisati cannot look up the addresses of %s", host)
+		return nil, wrapError(err, "the guard cannot look up the addresses of %s", host)
 	}
 	if len(addrs) == 0 {
-		return nil, explain.New(nil, "Pisati looked up %s, and found no address for it", host)
+		return nil, newError(nil, "the guard looked up %s, and found no address for it", host)
 	}
 	return addrs, nil
 }
@@ -354,11 +352,11 @@ func systemLookup(ctx context.Context, host string) ([]netip.Addr, error) {
 	return r.LookupNetIP(ctx, "ip", host)
 }
 
-// maxResponseHeader bounds a response's header: 64 KiB, the bound
-// DefaultTimeouts puts on a request's.
+// maxResponseHeader bounds a response's header: 64 KiB, as much
+// as an HTTP server commonly takes of a request's.
 const maxResponseHeader = 64 << 10
 
-// addressCheck says which addresses a GuardedClient may connect to.
+// addressCheck says which addresses a Client may connect to.
 type addressCheck struct {
 	// refused4 is refused outright. Of IPv6, only global6 may be
 	// connected to, less refused6, and NAT64's addresses.
@@ -369,7 +367,7 @@ type addressCheck struct {
 	nat64, sixToFour netip.Prefix
 }
 
-// newAddressCheck returns the check GuardedClient's doc describes.
+// newAddressCheck returns the check Client's doc describes.
 func newAddressCheck() addressCheck {
 	parse := func(prefixes ...string) []netip.Prefix {
 		out := make([]netip.Prefix, 0, len(prefixes))
@@ -413,7 +411,7 @@ func newAddressCheck() addressCheck {
 	}
 }
 
-// allows reports whether a GuardedClient may connect to a.
+// allows reports whether a Client may connect to a.
 func (k addressCheck) allows(a netip.Addr) bool {
 	// Unmapping checks an IPv4-mapped address as the IPv4 address it is.
 	a = plain(a)
@@ -440,14 +438,14 @@ func (k addressCheck) allows(a netip.Addr) bool {
 func (k addressCheck) url(u *url.URL) error {
 	switch {
 	case u.Scheme == "":
-		return explain.New(ErrAddressRefused, "Pisati sends requests only to http and https URLs, and this URL does "+
+		return newError(ErrAddressRefused, "the guard sends requests only to http and https URLs, and this URL does "+
 			"not start with http:// or https://")
 	case u.Scheme != "http" && u.Scheme != "https":
-		return explain.New(ErrAddressRefused, "Pisati sends requests only to http and https URLs, and not to one that "+
+		return newError(ErrAddressRefused, "the guard sends requests only to http and https URLs, and not to one that "+
 			"starts with %q", u.Scheme+":")
 	}
 	if a, err := netip.ParseAddr(u.Hostname()); err == nil && !k.allows(a) {
-		return explain.New(ErrAddressRefused, "Pisati does not send requests to %v, because it is a private or reserved "+
+		return newError(ErrAddressRefused, "the guard does not send requests to %v, because it is a private or reserved "+
 			"address", plain(a))
 	}
 	return nil
@@ -462,10 +460,10 @@ func (k addressCheck) url(u *url.URL) error {
 func (k addressCheck) control(_, address string, _ syscall.RawConn) error {
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
-		return explain.New(ErrAddressRefused, "Pisati does not connect to %q, which is not an address and a port", address)
+		return newError(ErrAddressRefused, "the guard does not connect to %q, which is not an address and a port", address)
 	}
 	if !k.allows(ap.Addr()) {
-		return explain.New(ErrAddressRefused, "Pisati does not connect to %v, because it is a private or reserved address",
+		return newError(ErrAddressRefused, "the guard does not connect to %v, because it is a private or reserved address",
 			plain(ap.Addr()))
 	}
 	return nil
@@ -501,12 +499,18 @@ func (b *cappedBody) Read(p []byte) (int, error) {
 	}
 	n = int(b.left)
 	b.left = 0
-	b.err = explain.New(ErrTooLarge, "the server's answer has a body of more than %s, which is more than Pisati "+
-		"reads", explain.Bytes(b.limit))
+	b.err = newError(ErrTooLarge, "the server's answer has a body of more than %s, which is more than the guard "+
+		"reads", byteCount(b.limit))
 	return n, b.err
 }
 
 // Close closes the body.
 func (b *cappedBody) Close() error {
 	return b.body.Close()
+}
+
+// plain returns a without its zone, and unmapped from IPv6 when it is an
+// IPv4 address.
+func plain(a netip.Addr) netip.Addr {
+	return a.WithZone("").Unmap()
 }

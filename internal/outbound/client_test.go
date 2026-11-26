@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-package httpx_test
+package outbound_test
 
 import (
 	"bytes"
@@ -24,14 +24,14 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/outbound"
 )
 
 // errNoConnection is what a fakeNet without connect answers each
 // connection with.
 var errNoConnection = errors.New("test: the fake network makes no connections")
 
-// fakeNet is the network a GuardedClient under test reaches: the names it
+// fakeNet is the network a Client under test reaches: the names it
 // holds resolve to their addresses, and each connection goes to connect,
 // or fails with errNoConnection when connect is nil. It records every name
 // looked up and every address connected to. Nothing it does leaves the
@@ -73,15 +73,15 @@ func (n *fakeNet) seen() ([]string, []netip.AddrPort) {
 	return slices.Clone(n.lookups), slices.Clone(n.dialled)
 }
 
-// guarded returns a GuardedClient of o on n, whose idle connections are
+// guarded returns a Client of o on n, whose idle connections are
 // closed when the test ends.
-func guarded(t *testing.T, o httpx.GuardedOptions, n *fakeNet) *httpx.GuardedClient {
+func guarded(t *testing.T, o outbound.Options, n *fakeNet) *outbound.Client {
 	t.Helper()
 	o.Lookup = n.lookup
 	o.Connect = n.dial
-	c, err := httpx.NewGuardedClient(o)
+	c, err := outbound.New(o)
 	if err != nil {
-		t.Fatalf("NewGuardedClient(%+v): %v", o, err)
+		t.Fatalf("New(%+v): %v", o, err)
 	}
 	t.Cleanup(c.CloseIdleConnections)
 	return c
@@ -90,7 +90,7 @@ func guarded(t *testing.T, o httpx.GuardedOptions, n *fakeNet) *httpx.GuardedCli
 // fetch sends GET url through c with ctx, and returns the answer's status
 // and as much of its body as could be read, with the error from sending
 // or reading, if any.
-func fetch(ctx context.Context, t *testing.T, c *httpx.GuardedClient, url string) (int, string, error) {
+func fetch(ctx context.Context, t *testing.T, c *outbound.Client, url string) (int, string, error) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -137,7 +137,7 @@ func spellings(a netip.Addr) []netip.Addr {
 	return []netip.Addr{a, mapped, netip.AddrFrom16(nat64), netip.AddrFrom16(sixToFour)}
 }
 
-// refusedRanges are the ranges the GuardedClient refuses, each with
+// refusedRanges are the ranges the Client refuses, each with
 // addresses at its edges.
 func refusedRanges() []struct {
 	name  string
@@ -214,10 +214,10 @@ func allowedAddrs() []string {
 	}
 }
 
-func TestGuardedClientRefuses(t *testing.T) {
+func TestClientRefuses(t *testing.T) {
 	t.Parallel()
 
-	opts := httpx.DefaultGuardedOptions()
+	opts := outbound.DefaultOptions()
 	for _, r := range refusedRanges() {
 		t.Run(r.name, func(t *testing.T) {
 			t.Parallel()
@@ -226,10 +226,10 @@ func TestGuardedClientRefuses(t *testing.T) {
 				for _, a := range spellings(netip.MustParseAddr(s)) {
 					n := &fakeNet{names: map[string][]netip.Addr{"refused.example": {a}}}
 					c := guarded(t, opts, n)
-					if _, _, err := fetch(t.Context(), t, c, "http://refused.example/"); !errors.Is(err, httpx.ErrAddressRefused) {
+					if _, _, err := fetch(t.Context(), t, c, "http://refused.example/"); !errors.Is(err, outbound.ErrAddressRefused) {
 						t.Errorf("a name for %v: %v, want an error wrapping ErrAddressRefused", a, err)
 					}
-					if _, _, err := fetch(t.Context(), t, c, urlOf(a)); !errors.Is(err, httpx.ErrAddressRefused) {
+					if _, _, err := fetch(t.Context(), t, c, urlOf(a)); !errors.Is(err, outbound.ErrAddressRefused) {
 						t.Errorf("%s: %v, want an error wrapping ErrAddressRefused", urlOf(a), err)
 					}
 					if lookups, dialled := n.seen(); len(dialled) != 0 || !slices.Equal(lookups, []string{"refused.example"}) {
@@ -249,7 +249,7 @@ func TestGuardedClientRefuses(t *testing.T) {
 				c := guarded(t, opts, n)
 				for _, url := range []string{"http://public.example/", urlOf(a)} {
 					_, _, err := fetch(t.Context(), t, c, url)
-					if errors.Is(err, httpx.ErrAddressRefused) || !errors.Is(err, errNoConnection) {
+					if errors.Is(err, outbound.ErrAddressRefused) || !errors.Is(err, errNoConnection) {
 						t.Errorf("%s for %v: %v, want it connected to", url, a, err)
 					}
 				}
@@ -281,7 +281,7 @@ func TestGuardedClientRefuses(t *testing.T) {
 		n := &fakeNet{names: map[string][]netip.Addr{"empty.example": {}}}
 		c := guarded(t, opts, n)
 		for _, url := range []string{"http://empty.example/", "http://missing.example/"} {
-			if _, _, err := fetch(t.Context(), t, c, url); err == nil || errors.Is(err, httpx.ErrAddressRefused) {
+			if _, _, err := fetch(t.Context(), t, c, url); err == nil || errors.Is(err, outbound.ErrAddressRefused) {
 				t.Errorf("%s: %v, want an error that is not ErrAddressRefused", url, err)
 			}
 		}
@@ -295,7 +295,7 @@ func TestGuardedClientRefuses(t *testing.T) {
 
 		n := &fakeNet{}
 		c := guarded(t, opts, n)
-		if _, _, err := fetch(t.Context(), t, c, "http://[fe80::1%25en0]/"); !errors.Is(err, httpx.ErrAddressRefused) {
+		if _, _, err := fetch(t.Context(), t, c, "http://[fe80::1%25en0]/"); !errors.Is(err, outbound.ErrAddressRefused) {
 			t.Errorf("a link-local address with a zone: %v, want an error wrapping ErrAddressRefused", err)
 		}
 	})
@@ -303,15 +303,15 @@ func TestGuardedClientRefuses(t *testing.T) {
 	t.Run("a refused literal never reaches the system's resolver or dialler", func(t *testing.T) {
 		t.Parallel()
 
-		// Pisati's own Lookup and Connect, with literals only: each is
+		// the package's own Lookup and Connect, with literals only: each is
 		// refused before anything is looked up or connected to.
-		c, err := httpx.NewGuardedClient(opts)
+		c, err := outbound.New(opts)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(c.CloseIdleConnections)
 		for _, url := range []string{"http://127.0.0.1:1/", "http://[::1]:1/", "http://[::ffff:127.0.0.1]:1/", "http://0.0.0.0:1/"} {
-			if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, httpx.ErrAddressRefused) {
+			if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, outbound.ErrAddressRefused) {
 				t.Errorf("%s: %v, want an error wrapping ErrAddressRefused", url, err)
 			}
 		}
@@ -375,11 +375,11 @@ func TestRefusesEveryRegistryRange(t *testing.T) {
 	refused := func(t *testing.T, a netip.Addr) bool {
 		t.Helper()
 		n := &fakeNet{}
-		_, _, err := fetch(t.Context(), t, guarded(t, httpx.DefaultGuardedOptions(), n), urlOf(a))
-		if !errors.Is(err, httpx.ErrAddressRefused) && !errors.Is(err, errNoConnection) {
+		_, _, err := fetch(t.Context(), t, guarded(t, outbound.DefaultOptions(), n), urlOf(a))
+		if !errors.Is(err, outbound.ErrAddressRefused) && !errors.Is(err, errNoConnection) {
 			t.Fatalf("%v: %v, want it refused or connected to", a, err)
 		}
-		return errors.Is(err, httpx.ErrAddressRefused)
+		return errors.Is(err, outbound.ErrAddressRefused)
 	}
 
 	// The registries, as downloaded on 2026-11-26 from
@@ -429,7 +429,7 @@ func TestRefusesEveryRegistryRange(t *testing.T) {
 	}
 }
 
-// refusedV4 reports whether the GuardedClient should refuse a, an IPv4
+// refusedV4 reports whether the Client should refuse a, an IPv4
 // address, worked out from net/netip's own classes where they cover a
 // range, and otherwise from the range itself.
 func refusedV4(a netip.Addr) bool {
@@ -459,10 +459,10 @@ func FuzzAddressSpellings(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b0, b1, b2, b3 byte) {
 		v4 := netip.AddrFrom4([4]byte{b0, b1, b2, b3})
 		want := refusedV4(v4)
-		c := guarded(t, httpx.DefaultGuardedOptions(), &fakeNet{})
+		c := guarded(t, outbound.DefaultOptions(), &fakeNet{})
 		for _, a := range spellings(v4) {
 			_, _, err := fetch(t.Context(), t, c, urlOf(a))
-			switch got := errors.Is(err, httpx.ErrAddressRefused); {
+			switch got := errors.Is(err, outbound.ErrAddressRefused); {
 			case !got && !errors.Is(err, errNoConnection):
 				t.Fatalf("%v: %v, want it refused or connected to", a, err)
 			case got != want:
@@ -472,39 +472,39 @@ func FuzzAddressSpellings(f *testing.F) {
 	})
 }
 
-func TestNewGuardedClient(t *testing.T) {
+func TestNewClient(t *testing.T) {
 	t.Parallel()
 
 	t.Run("defaults", func(t *testing.T) {
 		t.Parallel()
 
-		got := httpx.DefaultGuardedOptions()
+		got := outbound.DefaultOptions()
 		if got.Timeout != 10*time.Second || got.MaxBody != 1<<20 || got.MaxRedirects != 3 || got.Lookup != nil || got.Connect != nil {
-			t.Errorf("DefaultGuardedOptions() = %+v, want a 10 s timeout, 1 MiB of body, 3 redirects and no test hooks", got)
+			t.Errorf("DefaultOptions() = %+v, want a 10 s timeout, 1 MiB of body, 3 redirects and no test hooks", got)
 		}
-		if _, err := httpx.NewGuardedClient(got); err != nil {
-			t.Errorf("NewGuardedClient(DefaultGuardedOptions()): %v", err)
+		if _, err := outbound.New(got); err != nil {
+			t.Errorf("New(DefaultOptions()): %v", err)
 		}
 	})
 
 	for _, tt := range []struct {
 		name  string
-		o     httpx.GuardedOptions
+		o     outbound.Options
 		names []string
 	}{
-		{name: "zero", o: httpx.GuardedOptions{}, names: []string{"Timeout", "MaxBody"}},
-		{name: "negative", o: httpx.GuardedOptions{Timeout: -1, MaxBody: -1, MaxRedirects: -1}, names: []string{"Timeout", "MaxBody", "MaxRedirects"}},
+		{name: "zero", o: outbound.Options{}, names: []string{"Timeout", "MaxBody"}},
+		{name: "negative", o: outbound.Options{Timeout: -1, MaxBody: -1, MaxRedirects: -1}, names: []string{"Timeout", "MaxBody", "MaxRedirects"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c, err := httpx.NewGuardedClient(tt.o)
-			if !errors.Is(err, httpx.ErrInvalid) || c != nil {
-				t.Fatalf("NewGuardedClient(%+v) = %v, %v; want nil and an error wrapping ErrInvalid", tt.o, c, err)
+			c, err := outbound.New(tt.o)
+			if !errors.Is(err, outbound.ErrInvalid) || c != nil {
+				t.Fatalf("New(%+v) = %v, %v; want nil and an error wrapping ErrInvalid", tt.o, c, err)
 			}
 			for _, name := range tt.names {
 				if !strings.Contains(err.Error(), name) {
-					t.Errorf("NewGuardedClient(%+v)'s error %q does not name %s", tt.o, err, name)
+					t.Errorf("New(%+v)'s error %q does not name %s", tt.o, err, name)
 				}
 			}
 		})
@@ -513,24 +513,24 @@ func TestNewGuardedClient(t *testing.T) {
 	t.Run("no redirects is a limit", func(t *testing.T) {
 		t.Parallel()
 
-		o := httpx.DefaultGuardedOptions()
+		o := outbound.DefaultOptions()
 		o.MaxRedirects = 0
-		if _, err := httpx.NewGuardedClient(o); err != nil {
-			t.Errorf("NewGuardedClient with MaxRedirects 0: %v", err)
+		if _, err := outbound.New(o); err != nil {
+			t.Errorf("New with MaxRedirects 0: %v", err)
 		}
 	})
 
-	t.Run("the zero GuardedClient sends nothing", func(t *testing.T) {
+	t.Run("the zero Client sends nothing", func(t *testing.T) {
 		t.Parallel()
 
-		var c httpx.GuardedClient
+		var c outbound.Client
 		req := getRequest(t.Context(), t, "http://public.example/")
 		resp, err := c.Do(t.Context(), req)
 		if err == nil {
 			if cerr := resp.Body.Close(); cerr != nil {
 				t.Error(cerr)
 			}
-			t.Error("the zero GuardedClient's Do sent a request, want an error")
+			t.Error("the zero Client's Do sent a request, want an error")
 		}
 		c.CloseIdleConnections()
 	})
@@ -538,7 +538,7 @@ func TestNewGuardedClient(t *testing.T) {
 	t.Run("a nil request", func(t *testing.T) {
 		t.Parallel()
 
-		c := guarded(t, httpx.DefaultGuardedOptions(), &fakeNet{})
+		c := guarded(t, outbound.DefaultOptions(), &fakeNet{})
 		resp, err := c.Do(t.Context(), nil)
 		if err == nil {
 			if cerr := resp.Body.Close(); cerr != nil {
@@ -549,7 +549,7 @@ func TestNewGuardedClient(t *testing.T) {
 	})
 }
 
-// origin serves what TestGuardedClientLimits asks for:
+// origin serves what TestClientLimits asks for:
 //
 //   - /bytes/{n}: n bytes, with their Content-Length;
 //   - /chunked/{n}: n bytes, chunked;
@@ -636,7 +636,7 @@ func origin(t *testing.T, redirects ...string) http.Handler {
 	return mux
 }
 
-// public holds the names TestGuardedClientLimits reaches: two public
+// public holds the names TestClientLimits reaches: two public
 // hosts, and two that resolve to refused addresses.
 func public() map[string][]netip.Addr {
 	return map[string][]netip.Addr{
@@ -670,14 +670,14 @@ func (l *pipeListener) connect(ctx context.Context, _ netip.AddrPort) (net.Conn,
 	}
 }
 
-func TestGuardedClientLimits(t *testing.T) {
+func TestClientLimits(t *testing.T) {
 	t.Parallel()
 
 	const limit = 1024
-	opts := httpx.GuardedOptions{Timeout: 10 * time.Second, MaxBody: limit, MaxRedirects: 3}
+	opts := outbound.Options{Timeout: 10 * time.Second, MaxBody: limit, MaxRedirects: 3}
 	// over serves origin, redirecting /to/{i} to redirects[i], over
 	// loopback, which the client reaches by any name public resolves.
-	over := func(t *testing.T, o httpx.GuardedOptions, redirects ...string) (*httpx.GuardedClient, *fakeNet) {
+	over := func(t *testing.T, o outbound.Options, redirects ...string) (*outbound.Client, *fakeNet) {
 		t.Helper()
 		srv := serve(t, origin(t, redirects...))
 		n := &fakeNet{names: public(), connect: toLoopback(srv)}
@@ -689,7 +689,7 @@ func TestGuardedClientLimits(t *testing.T) {
 
 		c, n := over(t, opts)
 		for _, url := range []string{"ftp://public.example/", "file:///etc/hostname", "gopher://public.example/", "ws://public.example/"} {
-			if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, httpx.ErrAddressRefused) {
+			if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, outbound.ErrAddressRefused) {
 				t.Errorf("%s: %v, want an error wrapping ErrAddressRefused", url, err)
 			}
 		}
@@ -717,7 +717,7 @@ func TestGuardedClientLimits(t *testing.T) {
 					t.Errorf("%s = %d, %v; want 200", url, status, err)
 				case tt.ok && (err != nil || len(body) != tt.size):
 					t.Errorf("%s read %d bytes, %v; want all %d", url, len(body), err, tt.size)
-				case !tt.ok && (!errors.Is(err, httpx.ErrTooLarge) || len(body) != limit):
+				case !tt.ok && (!errors.Is(err, outbound.ErrTooLarge) || len(body) != limit):
 					t.Errorf("%s read %d bytes, %v; want %d and an error wrapping ErrTooLarge", url, len(body), err, limit)
 				}
 			}
@@ -739,7 +739,7 @@ func TestGuardedClientLimits(t *testing.T) {
 				t.Errorf("%s = %d, %v; want 200, gzipped", url, status, err)
 			case tt.ok && (err != nil || len(body) != tt.size):
 				t.Errorf("%s read %d bytes, %v; want all %d", url, len(body), err, tt.size)
-			case !tt.ok && (!errors.Is(err, httpx.ErrTooLarge) || len(body) != limit):
+			case !tt.ok && (!errors.Is(err, outbound.ErrTooLarge) || len(body) != limit):
 				t.Errorf("%s read %d bytes, %v; want %d and an error wrapping ErrTooLarge", url, len(body), err, limit)
 			}
 		}
@@ -758,7 +758,7 @@ func TestGuardedClientLimits(t *testing.T) {
 					t.Error(cerr)
 				}
 			}
-			if !errors.Is(err, httpx.ErrInvalid) {
+			if !errors.Is(err, outbound.ErrInvalid) {
 				t.Errorf("Accept-Encoding: %s: %v, want an error wrapping ErrInvalid", value, err)
 			}
 		}
@@ -773,7 +773,7 @@ func TestGuardedClientLimits(t *testing.T) {
 					t.Error(cerr)
 				}
 			}
-			if !errors.Is(err, httpx.ErrInvalid) {
+			if !errors.Is(err, outbound.ErrInvalid) {
 				t.Errorf("%s: gzip, under that key: %v, want an error wrapping ErrInvalid", key, err)
 			}
 		}
@@ -813,7 +813,7 @@ func TestGuardedClientLimits(t *testing.T) {
 					t.Error(cerr)
 				}
 			}
-			if refused := errors.Is(err, httpx.ErrInvalid); refused != tt.refused || (!refused && err != nil) {
+			if refused := errors.Is(err, outbound.ErrInvalid); refused != tt.refused || (!refused && err != nil) {
 				t.Errorf("%s: %v; want refused: %t", tt.name, err, tt.refused)
 			}
 		}
@@ -842,7 +842,7 @@ func TestGuardedClientLimits(t *testing.T) {
 			t.Errorf("a 60 KiB header: %d %q, %v; want 200 done", status, body, err)
 		}
 		url = "http://public.example/header/" + strconv.Itoa(64<<10)
-		if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, httpx.ErrTooLarge) {
+		if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, outbound.ErrTooLarge) {
 			t.Errorf("a 64 KiB header: %v, want an error wrapping ErrTooLarge", err)
 		}
 	})
@@ -858,10 +858,10 @@ func TestGuardedClientLimits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := io.ReadAll(resp.Body); !errors.Is(err, httpx.ErrTooLarge) {
+		if _, err := io.ReadAll(resp.Body); !errors.Is(err, outbound.ErrTooLarge) {
 			t.Errorf("ReadAll: %v, want an error wrapping ErrTooLarge", err)
 		}
-		if n, err := resp.Body.Read(make([]byte, 16)); n != 0 || !errors.Is(err, httpx.ErrTooLarge) {
+		if n, err := resp.Body.Read(make([]byte, 16)); n != 0 || !errors.Is(err, outbound.ErrTooLarge) {
 			t.Errorf("Read after the limit = %d, %v; want 0 and an error wrapping ErrTooLarge", n, err)
 		}
 		if err := resp.Body.Close(); err != nil {
@@ -883,6 +883,26 @@ func TestGuardedClientLimits(t *testing.T) {
 		}
 	})
 
+	t.Run("each refusal is a sentence that names no program", func(t *testing.T) {
+		t.Parallel()
+
+		o := opts
+		o.MaxRedirects = 1
+		c, _ := over(t, o)
+		for _, tt := range []struct{ url, want string }{
+			{"ftp://public.example/", `the guard sends requests only to http and https URLs, and not to one that starts with "ftp:"`},
+			{"http://10.0.0.1/", "the guard does not send requests to 10.0.0.1, because it is a private or reserved address"},
+			{"http://public.example/bytes/" + strconv.Itoa(limit+1), "the server's answer has a body of more than 1,024 bytes, which is more than the guard reads"},
+			{"http://public.example/header/" + strconv.Itoa(64<<10), "the server's answer has a header of more than 65,536 bytes, which is more than the guard reads"},
+			{"http://public.example/hop/2", "the request was redirected more than 1 time: each answer told the guard to ask another URL instead, and the guard follows no more than 1 such answer"},
+		} {
+			_, _, err := fetch(t.Context(), t, c, tt.url)
+			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "Pisati") {
+				t.Errorf("%s: %v, want a message with %q and no product name", tt.url, err, tt.want)
+			}
+		}
+	})
+
 	t.Run("MaxRedirects", func(t *testing.T) {
 		t.Parallel()
 
@@ -898,7 +918,7 @@ func TestGuardedClientLimits(t *testing.T) {
 			if tt.ok && (err != nil || status != http.StatusOK || body != "done") {
 				t.Errorf("%s with MaxRedirects %d = %d %q, %v; want 200 done", url, tt.max, status, body, err)
 			}
-			if !tt.ok && !errors.Is(err, httpx.ErrTooManyRedirects) {
+			if !tt.ok && !errors.Is(err, outbound.ErrTooManyRedirects) {
 				t.Errorf("%s with MaxRedirects %d: %v, want an error wrapping ErrTooManyRedirects", url, tt.max, err)
 			}
 		}
@@ -913,7 +933,7 @@ func TestGuardedClientLimits(t *testing.T) {
 		} {
 			c, n := over(t, opts, to)
 			url := "http://public.example/to/0"
-			if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, httpx.ErrAddressRefused) {
+			if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, outbound.ErrAddressRefused) {
 				t.Errorf("a redirect to %s: %v, want an error wrapping ErrAddressRefused", to, err)
 			}
 			if _, dialled := n.seen(); !slices.Equal(dialled, []netip.AddrPort{netip.MustParseAddrPort("1.2.3.4:80")}) {
@@ -1019,11 +1039,11 @@ func TestGuardedClientLimits(t *testing.T) {
 	})
 }
 
-// TestGuardedClientIgnoresProxyEnvironment cannot run in parallel, as it
+// TestClientIgnoresProxyEnvironment cannot run in parallel, as it
 // sets the environment. net/http reads the proxy variables once a
 // process, the first time a transport asks for them, and as a test that
 // is not parallel, this runs before any test that is.
-func TestGuardedClientIgnoresProxyEnvironment(t *testing.T) {
+func TestClientIgnoresProxyEnvironment(t *testing.T) {
 	for _, name := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"} {
 		t.Setenv(name, "http://proxy.example:3128")
 	}
@@ -1031,7 +1051,7 @@ func TestGuardedClientIgnoresProxyEnvironment(t *testing.T) {
 		"public.example": {netip.MustParseAddr("1.2.3.4")},
 		"proxy.example":  {netip.MustParseAddr("1.2.3.9")},
 	}}
-	c := guarded(t, httpx.DefaultGuardedOptions(), n)
+	c := guarded(t, outbound.DefaultOptions(), n)
 	for _, url := range []string{"http://public.example/", "https://public.example/"} {
 		if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, errNoConnection) {
 			t.Errorf("%s: %v, want it connected to", url, err)

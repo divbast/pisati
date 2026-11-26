@@ -179,6 +179,30 @@ linters:
               desc: the core does no I/O
             - pkg: os
               desc: the core does no I/O
+        # internal/outbound becomes a library of its own, in a repository of
+        # its own, so it imports the standard library and nothing else:
+        # no Pisati package and no third-party module. These two rules hold
+        # it so while it is still here. They are strict, and the shell and
+        # tests rules below also match its files; a file must pass every
+        # rule that matches it, so the stricter one decides. Its tests may
+        # import its own package, as an external test package must, and
+        # goleak, as every test package does.
+        outbound:
+          list-mode: strict
+          files:
+            - "**/internal/outbound/**"
+            - "!$test"
+          allow:
+            - $gostd
+        outbound-tests:
+          list-mode: strict
+          files:
+            - "**/internal/outbound/*_test.go"
+            - "**/internal/outbound/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/outbound$
+            - go.uber.org/goleak
         shell:
           list-mode: strict
           files:
