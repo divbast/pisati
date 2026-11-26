@@ -55,7 +55,8 @@ func SweepNow(ctx context.Context, log *slog.Logger, sweeps ...Sweep) error {
 // passed, until ctx ends; it returns nil then. Every sweep of Pisati's
 // runs this way, in the one goroutine that calls SweepEvery, after
 // SweepNow has run them once: the expired sessions', the security log's,
-// the unenrolled accounts' and the expired flows'. One after another, they
+// the unenrolled accounts', the expired flows', and the throttle's
+// forgotten failures and expired device cookies. One after another, they
 // hold no more than one of the database's connections, and its write
 // lock, at a time. Each round is as SweepNow's: a failure is logged and
 // stops none of the others, and the next round runs on time.

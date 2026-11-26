@@ -19,6 +19,11 @@ import (
 // at the fifth, the browser starts again from its password.
 const SecondStepTries = 5
 
+// errThrottled rolls back the transaction of a second step whose code the
+// throttle holds back: the flow's claim goes back with it, and no try is
+// counted anywhere, as no code was judged.
+var errThrottled = errors.New("the throttle holds the code back")
+
 // verifier says whether a password is the one a stored hash was made
 // from, as Hasher.Verify does: the zero Hash stands for an account with
 // no password, or none at all, and costs as much to check as a real one.
@@ -29,7 +34,8 @@ type verifier interface {
 // SignInDeps is what NewSignIn builds SignIn from, each required: the
 // store the sign-in's transactions run in; the use cases whose accounts,
 // credentials, flows, sessions, security log and settings it reads and
-// writes; and Verifier, which checks passwords, the Hasher in main.
+// writes; Throttle, which slows guessing; and Verifier, which checks
+// passwords, the Hasher in main.
 type SignInDeps struct {
 	Store       *store.Store
 	Accounts    *Accounts
@@ -38,13 +44,16 @@ type SignInDeps struct {
 	Sessions    *Sessions
 	Log         *SecurityLog
 	Settings    *Settings
+	Throttle    *Throttle
 	Verifier    verifier
 }
 
 // SignIn signs a browser in with a password and then, where the
 // account's rule asks for one, a code: a TOTP code, or a recovery code in
-// its place. Its methods are safe for concurrent use. The zero SignIn has
-// no database: its methods return an error.
+// its place. Every password and code it judges goes through its Throttle
+// first, and each wrong one counts there. Its methods are safe for
+// concurrent use. The zero SignIn has no database: its methods return an
+// error.
 type SignIn struct {
 	store    *store.Store
 	accounts *Accounts
@@ -53,6 +62,7 @@ type SignIn struct {
 	sessions *Sessions
 	log      *SecurityLog
 	settings *Settings
+	throttle *Throttle
 	verify   verifier
 }
 
@@ -85,6 +95,9 @@ func NewSignIn(d SignInDeps) (*SignIn, error) {
 	if d.Settings.Made() != nil {
 		missing("Settings", "Settings that NewSettings made")
 	}
+	if d.Throttle.Made() != nil {
+		missing("Throttle", "a Throttle that NewThrottle made")
+	}
 	if d.Verifier == nil {
 		missing("Verifier", "the password verifier, a Hasher")
 	}
@@ -93,7 +106,7 @@ func NewSignIn(d SignInDeps) (*SignIn, error) {
 	}
 	return &SignIn{
 		store: d.Store, accounts: d.Accounts, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log,
-		settings: d.Settings, verify: d.Verifier,
+		settings: d.Settings, throttle: d.Throttle, verify: d.Verifier,
 	}, nil
 }
 
@@ -163,25 +176,33 @@ var (
 
 // Password runs a sign-in's first step, a's username and password, and
 // returns what it comes to:
+//   - *Throttled, with the wait, when the failures before it hold the
+//     attempt back, as the Throttle judges it: by the browser's own
+//     counter at the account when a.Device names a browser that has
+//     signed in to it, and else by the account's, or, for a name that no
+//     account has, by that name's;
 //   - *WrongCredentials, unless a.Username, with the space around it
 //     dropped, names an account whose password is a.Password, exactly as
-//     it was typed;
+//     it was typed, which counts a failure on the counter that judged it;
 //   - for the right password, what the account's rule asks for next, as
 //     account.Account.AfterPassword says under the site's MFA rule:
 //     *NeedSecondFactor, with the cookie of a new second step, which
 //     replaces the browser's flow a.Flow; *NeedPasskey; or, when the
 //     password is all the rule asks for, the end of the sign-in, with
-//     auth.MethodPassword and a.Session, as finish gives it, in a
-//     transaction of its own.
+//     auth.MethodPassword, a.Session and a.Device, as finish gives it, in
+//     a transaction of its own.
 //
 // Every attempt reads the database once, in one statement that finds the
-// account and its hash, for a name that is no username too; and verifies
-// exactly one password, against the decoy when no account's hash is there
-// to check: for an unknown, malformed or tombstoned name, and an account
-// with no password. So each wrong answer is the same after the same work;
-// and the hashing runs before any write transaction begins. A password
-// that auth.ParsePassword refuses is checked as the zero Password, which
-// costs nothing and matches nothing, whatever the account.
+// account and its hash, for a name that is no username too. Then the
+// throttle judges it, before any hashing, so that an attempt held back
+// costs no hash; and an attempt let through verifies exactly one
+// password, against the decoy when no account's hash is there to check:
+// for an unknown, malformed or tombstoned name, and an account with no
+// password. So each wrong answer is the same after the same work, and so
+// is each held back; and the hashing runs before any write transaction
+// begins. A password that auth.ParsePassword refuses is checked as the
+// zero Password, which costs nothing and matches nothing, whatever the
+// account.
 func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error) {
 	if err := s.Made(); err != nil {
 		return nil, err
@@ -190,11 +211,25 @@ func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error
 	if err != nil {
 		return nil, err
 	}
+	who := UnknownName(a.Username)
+	if found {
+		who = KnownAccount(acct.ID)
+	}
+	wait, admitted, err := s.throttle.Check(ctx, who, a.Device)
+	if err != nil {
+		return nil, err
+	}
+	if !admitted {
+		return &Throttled{RetryAfter: wait}, nil
+	}
 	verdict, err := s.verify.Verify(ctx, typed(a.Password), hash)
 	if err != nil {
 		return nil, err
 	}
 	if _, match := verdict.(auth.Match); !match || !found {
+		if err := s.throttle.Fail(ctx, who, a.Device); err != nil {
+			return nil, err
+		}
 		return &WrongCredentials{}, nil
 	}
 	settings, err := s.settings.Get(ctx)
@@ -214,7 +249,7 @@ func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error
 		var r Result
 		if err := s.store.InTx(ctx, func(q *storedb.Queries) error {
 			var err error
-			r, err = s.finish(ctx, q, acct.ID, auth.MethodPassword, a.Agent, a.Session)
+			r, err = s.finish(ctx, q, acct.ID, auth.MethodPassword, a.Agent, a.Session, a.Device)
 			return err
 		}); err != nil {
 			return nil, err
@@ -265,8 +300,12 @@ func (s *SignIn) lookUp(ctx context.Context, raw string) (account.Account, auth.
 //     browser's next flow replaced, one that has expired, or one whose
 //     tries have run out;
 //   - *AlreadyDone when another submit of the step has signed in;
+//   - *Throttled, with the wait, when the failures before it hold the code
+//     back, as the Throttle judges an attempt at the step's account from
+//     c.Device's browser: the step stays as it was, its try not counted;
 //   - *WrongCode, with the tries left, for a code that is not right, and
-//     *StartOver for the SecondStepTries-th. A recovery code is never
+//     *StartOver for the SecondStepTries-th; either counts a failure on
+//     the throttle's counter that judged it too. A recovery code is never
 //     right after a first factor it does not stand in for, as
 //     FirstFactor.TakesRecoveryCode says;
 //   - for the right code, the end of the sign-in, as finish gives it:
@@ -276,10 +315,11 @@ func (s *SignIn) lookUp(ctx context.Context, raw string) (account.Account, auth.
 //
 // It runs in one write transaction, which holds, in this order: the
 // claim of the flow, which another submit of it waits for and then
-// loses; the check of the code, which takes it when it is right; and the
-// outcome, which is the session, its events and the flow kept spent, or
-// the failure counted and the claim given back. So a code is taken only
-// together with the outcome it pays for. For an account whose state
+// loses; the throttle's judgement; the check of the code, which takes it
+// when it is right; and the outcome, which is the session, its events,
+// the browser's device cookie and the flow kept spent, or the failure
+// counted, on the flow and on the throttle's counter, and the claim given
+// back. So a code is taken only together with the outcome it pays for. For an account whose state
 // admits it to no session, the right code is taken all the same, and the
 // step kept done, so that no one can replay it; its use is recorded for a
 // recovery code, and no sign-in is. A nil code, or a code of no variant,
@@ -297,6 +337,9 @@ func (s *SignIn) SecondFactor(ctx context.Context, c CodeAttempt) (Result, error
 		r, err = s.secondFactor(ctx, q, c)
 		return err
 	})
+	if errors.Is(err, errThrottled) {
+		return r, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -316,6 +359,8 @@ func given(code SecondCode) bool {
 }
 
 // secondFactor is SecondFactor's step, inside the transaction q runs in.
+// It returns errThrottled, beside the result, for a code the throttle
+// holds back, so that the transaction rolls back.
 func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, c CodeAttempt) (Result, error) {
 	claim, won, err := s.flows.Claim(ctx, q, c.Flow, FlowSecondStep)
 	if err != nil {
@@ -337,11 +382,21 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, c CodeAtt
 	if !mine || !isStep {
 		return nil, fmt.Errorf("a second step's flow names no account, or holds no second step's state, %s", bug)
 	}
+	wait, admitted, err := s.throttle.check(ctx, q, KnownAccount(user), c.Device)
+	if err != nil {
+		return nil, err
+	}
+	if !admitted {
+		return &Throttled{RetryAfter: wait}, errThrottled
+	}
 	m, right, err := s.check(ctx, q, user, st.First, c.Code)
 	if err != nil {
 		return nil, err
 	}
 	if !right {
+		if err := s.throttle.fail(ctx, q, KnownAccount(user), c.Device); err != nil {
+			return nil, err
+		}
 		left, err := s.flows.Fail(ctx, q, claim, SecondStepTries)
 		if err != nil {
 			return nil, err
@@ -351,7 +406,7 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, c CodeAtt
 		}
 		return &WrongCode{Left: left}, nil
 	}
-	r, err := s.finish(ctx, q, user, m, c.Agent, c.Session)
+	r, err := s.finish(ctx, q, user, m, c.Agent, c.Session, c.Device)
 	if err != nil {
 		return nil, err
 	}
@@ -408,19 +463,24 @@ func withTOTP(first FirstFactor) (auth.Method, error) {
 	return 0, fmt.Errorf("a second step's state has the first factor %d, which app.SignIn does not know, %s", first, bug)
 }
 
-// finish ends the sign-in of the account user with m, from agent, once
-// every factor its rule asks for is right, inside the transaction q runs
-// in, and returns what it comes to, by the account as q reads it. For a
+// finish ends the sign-in of the account user with m, from agent and the
+// browser whose device cookie holds device, once every factor its rule
+// asks for is right, inside the transaction q runs in, and returns what it
+// comes to, by the account as q reads it. For a
 // sign-in with a recovery code, which the step has spent, it records
 // recovery-code-used first, whatever the account's state. Then:
 //   - *Waiting for an account whose application is waiting, and *Disabled
 //     for one turned off, each with no session;
 //   - for an active account, *SignedIn: old, the session the request came
 //     with, ended; a new session, as Sessions.renew starts one, with the
-//     scope account.Account.Scope gives m under the site's MFA rule; and
+//     scope account.Account.Scope gives m under the site's MFA rule; the
+//     browser's device cookie set or renewed, and the throttle's counter
+//     that judged the sign-in reset, as Throttle.succeed does; and
 //     signed-in recorded, through the transaction's one log;
 //   - *WrongCredentials for an account gone since its password was right.
-func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, user auth.UserID, m auth.Method, agent auth.Agent, old Session) (Result, error) {
+func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, user auth.UserID, m auth.Method, agent auth.Agent, old Session,
+	device auth.Token,
+) (Result, error) {
 	acct, ok, err := accountIn(ctx, q, user)
 	switch {
 	case err != nil:
@@ -454,8 +514,12 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, user auth.UserI
 	if err != nil {
 		return nil, err
 	}
+	known, err := s.throttle.succeed(ctx, q, user, device)
+	if err != nil {
+		return nil, err
+	}
 	if err := log.record(ctx, user, Event{Kind: EventSignedIn, Method: m, Actor: ActorAccount, Agent: agent}); err != nil {
 		return nil, err
 	}
-	return &SignedIn{Session: cookie, Scope: acct.Scope(settings.MFA, m)}, nil
+	return &SignedIn{Session: cookie, Device: known, Scope: acct.Scope(settings.MFA, m)}, nil
 }

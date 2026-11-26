@@ -18,14 +18,5 @@ import (
 // flow only once flows.Load finds one, of the kind the page expects. The
 // zero Flows names no cookie, so it finds none.
 func flowToken(r *http.Request, flows *app.Flows) (auth.Token, bool) {
-	name := flows.CookieName()
-	if name == "" {
-		return auth.Token{}, false
-	}
-	// r.Cookie fails only with http.ErrNoCookie.
-	c, err := r.Cookie(name)
-	if err != nil {
-		return auth.Token{}, false
-	}
-	return auth.ParseToken(c.Value)
+	return cookieToken(r, flows.CookieName())
 }

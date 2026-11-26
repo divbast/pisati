@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -134,12 +135,13 @@ func TestServeSignsInWithAPassword(t *testing.T) {
 			return http.ErrUseLastResponse
 		},
 	}
-	// answer is what send gets back: its status, Location, the session
-	// cookie it sets, if any, and its body.
+	// answer is what send gets back: its status, Location and
+	// Retry-After, the session and device cookies it sets, if any, and its
+	// body.
 	type answer struct {
-		status         int
-		location, body string
-		session        *http.Cookie
+		status                     int
+		location, retryAfter, body string
+		session, device            *http.Cookie
 	}
 	// send sends method to path, with body as a form and cookie when it is
 	// not nil, and returns the answer.
@@ -165,10 +167,17 @@ func TestServeSignsInWithAPassword(t *testing.T) {
 		if cerr := resp.Body.Close(); err != nil || cerr != nil {
 			t.Fatal(err, cerr)
 		}
-		a := answer{status: resp.StatusCode, location: resp.Header.Get("Location"), body: string(b)}
+		a := answer{
+			status: resp.StatusCode, location: resp.Header.Get("Location"), retryAfter: resp.Header.Get("Retry-After"),
+			body: string(b),
+		}
 		for _, c := range resp.Cookies() {
-			if c.Name == "pisati" && c.Value != "" {
+			switch {
+			case c.Value == "":
+			case c.Name == "pisati":
 				a.session = c
+			case c.Name == "pisati-device":
+				a.device = c
 			}
 		}
 		return a
@@ -189,9 +198,31 @@ func TestServeSignsInWithAPassword(t *testing.T) {
 		t.Fatalf("the right password = %d to %q, session cookie %t; want 303 to /account with one", a.status,
 			a.location, a.session != nil)
 	}
+	if a.device == nil || a.device.MaxAge != 365*24*60*60 || !a.device.HttpOnly {
+		t.Errorf("the right password set the device cookie %t; want one for a year, HttpOnly", a.device != nil)
+	}
 	if got := send(http.MethodGet, "/account", nil, a.session); got.status != http.StatusOK ||
 		!strings.Contains(got.body, "Sign-in and security") {
 		t.Errorf("GET /account with the new session = %d; want 200 and the sign-in and security page", got.status)
+	}
+
+	// Two sign-in steps so far, from one address: 23 more, a name each so
+	// that no counter of an account's answers, then the sign-in's own
+	// limiter refuses the 26th.
+	for i := range 23 {
+		f := form(typed)
+		f.Set("username", "someone"+strconv.Itoa(i))
+		if got := send(http.MethodPost, "/login", f, nil); got.status != http.StatusOK {
+			t.Fatalf("sign-in step number %d = %d, want 200", i+3, got.status)
+		}
+	}
+	// serve reads the real clock, so the bucket may have refilled part of
+	// a token meanwhile: the wait is at most the 12 s one token takes.
+	got := send(http.MethodPost, "/login", form(typed), nil)
+	if wait, err := strconv.Atoi(got.retryAfter); got.status != http.StatusTooManyRequests || err != nil || wait < 1 ||
+		wait > 12 {
+		t.Errorf("the 26th sign-in step = %d, Retry-After %q; want 429, and a wait of 1 to 12 seconds", got.status,
+			got.retryAfter)
 	}
 	if code := v.stop(); code != 0 {
 		t.Errorf("serve exited %d:\n%s", code, v.stderr.String())

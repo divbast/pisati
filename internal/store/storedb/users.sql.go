@@ -162,27 +162,6 @@ func (q *Queries) DeleteUser(ctx context.Context, id int64) (int64, error) {
 	return result.RowsAffected()
 }
 
-const deleteUserDeviceCookies = `-- name: DeleteUserDeviceCookies :execrows
-DELETE FROM device_cookies
-WHERE user_id = ?1 AND token_hash IS NOT ?2
-`
-
-type DeleteUserDeviceCookiesParams struct {
-	UserID int64
-	Keep   []byte
-}
-
-// DeleteUserDeviceCookies deletes the device cookies of user_id, but the
-// one whose hash is keep, if keep is not NULL, and returns how many it
-// deleted. With keep NULL, it deletes them all.
-func (q *Queries) DeleteUserDeviceCookies(ctx context.Context, arg DeleteUserDeviceCookiesParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteUserDeviceCookies, arg.UserID, arg.Keep)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const giveBackInviteUse = `-- name: GiveBackInviteUse :exec
 UPDATE invites SET uses = uses - 1 WHERE id = ? AND uses > 0
 `

@@ -8,9 +8,10 @@
 // site's settings; SecurityLog keeps each account's security log, and
 // raises the notices its events call for. Credentials keeps passwords,
 // TOTP keys and recovery codes, and Flows the state of a sign-in or a
-// set-up between its steps. SignIn signs a browser in with a password and
-// then a code, and says what each step comes to as a Result. SweepEvery
-// runs their sweeps.
+// set-up between its steps. Throttle slows the guessing of passwords and
+// codes, and keeps the browsers' device cookies. SignIn signs a browser in
+// with a password and then a code, and says what each step comes to as a
+// Result. SweepEvery runs their sweeps.
 //
 // Every use case returns an error as error. When the caller can act on
 // it, it is, or wraps, an Error, which a transport finds with
@@ -143,13 +144,23 @@ type RateLimited struct {
 // that a client that waits that long has waited long enough: 0 when
 // RetryAfter is zero or negative, and for a nil RateLimited.
 func (e *RateLimited) RetryAfterSeconds() int64 {
-	if e == nil || e.RetryAfter <= 0 {
+	if e == nil {
+		return 0
+	}
+	return wholeSeconds(e.RetryAfter)
+}
+
+// wholeSeconds returns d in whole seconds, rounded up, so that a client
+// that waits that long has waited long enough: 0 when d is zero or
+// negative.
+func wholeSeconds(d time.Duration) int64 {
+	if d <= 0 {
 		return 0
 	}
 	// Rounded up by the remainder, not by adding a second less a
 	// nanosecond, which would overflow the longest Duration.
-	seconds := int64(e.RetryAfter / time.Second)
-	if e.RetryAfter%time.Second != 0 {
+	seconds := int64(d / time.Second)
+	if d%time.Second != 0 {
 		seconds++
 	}
 	return seconds

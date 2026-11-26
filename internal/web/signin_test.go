@@ -694,9 +694,15 @@ func FuzzSignInForm(f *testing.F) {
 	setup.withCode("tess")
 	f.Fuzz(func(t *testing.T, username, typed, next, code string) {
 		p := newPisati(t, options{store: s, keys: keys})
+		// Each input starts with no failures counted, as the store is
+		// every input's.
+		p.exec(`DELETE FROM account_failures`)
 		w := p.post("/login", fields(username, typed, next))
 		switch w.Code {
-		case http.StatusOK:
+		case http.StatusOK, http.StatusTooManyRequests:
+			if w.Code == http.StatusTooManyRequests && w.Header().Get("Retry-After") == "" {
+				t.Fatalf("username %q: held back with no Retry-After", username)
+			}
 			doc := parse(t, w)
 			for _, input := range byAttr(doc, "input", "name", "password") {
 				if _, ok := attr(input, "value"); ok {
@@ -706,7 +712,7 @@ func FuzzSignInForm(f *testing.F) {
 		case http.StatusSeeOther:
 			wantOnSite(t, w.Header().Get("Location"), next)
 		default:
-			t.Fatalf("POST /login = %d, want 200 or 303; body:\n%s", w.Code, w.Body.String())
+			t.Fatalf("POST /login = %d, want 200, 303 or 429; body:\n%s", w.Code, w.Body.String())
 		}
 		if got := w.Header().Get("Cache-Control"); got != noStore {
 			t.Fatalf("POST /login: Cache-Control %q, want no-store", got)

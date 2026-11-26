@@ -64,6 +64,7 @@ type pisati struct {
 	keys     *crypto.Keyring
 	creds    *app.Credentials
 	flows    *app.Flows
+	throttle *app.Throttle
 	steps    *app.SignIn
 }
 
@@ -133,16 +134,19 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.flows, err = app.NewFlows(o.store, p.keys, base, o.clock, rand.Reader); err != nil {
 		t.Fatalf("NewFlows: %v", err)
 	}
+	if p.throttle, err = app.NewThrottle(o.store, base, o.clock, rand.Reader, app.DefaultThrottleOptions()); err != nil {
+		t.Fatalf("NewThrottle: %v", err)
+	}
 	if p.steps, err = app.NewSignIn(app.SignInDeps{
 		Store: o.store, Accounts: p.accounts, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions,
-		Log: securityLog, Settings: p.settings, Verifier: newCheapVerifier(t),
+		Log: securityLog, Settings: p.settings, Throttle: p.throttle, Verifier: newCheapVerifier(t),
 	}); err != nil {
 		t.Fatalf("NewSignIn: %v", err)
 	}
 	p.deps = web.Deps{
-		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Log: log,
+		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Limiters: limiters(t, o.clock), Log: log,
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
-		Flows: p.flows, Credentials: p.creds, SignIn: p.steps,
+		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -150,6 +154,24 @@ func newPisati(t testing.TB, o options) *pisati {
 	h := web.SessionMiddleware(p.sessions, log)(p.site.Handler())
 	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base))
 	return p
+}
+
+// limiters returns the account pages' limiters, each made with its
+// preset, reading the time from clock, failing the test on an error.
+func limiters(t testing.TB, clock func() time.Time) web.Limiters {
+	t.Helper()
+	made := func(o httpx.LimiterOptions) *httpx.Limiter {
+		l, err := httpx.NewLimiter(o, clock)
+		if err != nil {
+			t.Fatalf("NewLimiter(%+v): %v", o, err)
+		}
+		return l
+	}
+	return web.Limiters{
+		SignIn:     made(httpx.SignInLimiterOptions()),
+		NewAccount: made(httpx.NewAccountLimiterOptions()),
+		Setup:      made(httpx.SetupLimiterOptions()),
+	}
 }
 
 // account makes the active account name, with the role r, as the

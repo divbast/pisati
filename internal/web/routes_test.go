@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -178,13 +179,14 @@ func TestNewSiteRefuses(t *testing.T) {
 
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "Sessions", "Accounts", "Settings", "SecurityLog", "Flows",
-		"Credentials", "SignIn",
+		"Credentials", "Throttle", "SignIn",
 	}
+	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup"}
 	site, err := web.NewSite(web.Deps{})
 	if err == nil || site != nil {
 		t.Fatalf("NewSite(Deps{}) = %v, %v; want nil and an error", site, err)
 	}
-	for _, f := range fields {
+	for _, f := range append(slices.Clone(fields), limiters...) {
 		if !strings.Contains(err.Error(), "Deps."+f) {
 			t.Errorf("the error %q does not name Deps.%s", err, f)
 		}
@@ -192,6 +194,20 @@ func TestNewSiteRefuses(t *testing.T) {
 
 	// Each field missing alone is named alone.
 	full := newPisati(t, options{}).deps
+	for i, f := range limiters {
+		d := full
+		reflect.ValueOf(&d.Limiters).Elem().FieldByName(strings.TrimPrefix(f, "Limiters.")).SetZero()
+		site, err := web.NewSite(d)
+		if err == nil || site != nil {
+			t.Errorf("NewSite without Deps.%s = %v, %v; want nil and an error", f, site, err)
+			continue
+		}
+		for j, other := range append(slices.Clone(fields), limiters...) {
+			if named := strings.Contains(err.Error(), "Deps."+other+":"); named != (j == len(fields)+i) {
+				t.Errorf("NewSite without Deps.%s: the error %q names Deps.%s: %t", f, err, other, named)
+			}
+		}
+	}
 	for i, f := range fields {
 		d := full
 		reflect.ValueOf(&d).Elem().FieldByName(f).SetZero()
@@ -218,6 +234,7 @@ func TestNewSiteRefuses(t *testing.T) {
 		"SecurityLog": func(d *web.Deps) { d.SecurityLog = &app.SecurityLog{} },
 		"Flows":       func(d *web.Deps) { d.Flows = &app.Flows{} },
 		"Credentials": func(d *web.Deps) { d.Credentials = &app.Credentials{} },
+		"Throttle":    func(d *web.Deps) { d.Throttle = &app.Throttle{} },
 		"SignIn":      func(d *web.Deps) { d.SignIn = &app.SignIn{} },
 	} {
 		d := full

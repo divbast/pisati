@@ -753,6 +753,15 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 		(x'01', 'second-step', x'00', ?, ?), (x'02', 'second-step', x'00', ?, ?)`,
 		time.Now().Add(-6*time.Minute).UnixMilli(), time.Now().Add(-time.Minute).UnixMilli(),
 		time.Now().UnixMilli(), time.Now().Add(time.Hour).UnixMilli())
+	// Failed sign-ins the throttle forgot a day after the last, and some it
+	// still counts; a browser's row that expired a minute ago, and one
+	// that lives a day more.
+	other := makeAccount(t, s.state, "other", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `INSERT INTO account_failures (user_id, failures, last_failed_at) VALUES (?, 7, ?), (?, 7, ?)`,
+		kept.ID, time.Now().Add(-25*time.Hour).UnixMilli(), other.ID, time.Now().Add(-time.Hour).UnixMilli())
+	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES
+		(x'01', ?, ?, ?), (x'02', ?, ?, ?)`, kept.ID, long, time.Now().Add(-time.Minute).UnixMilli(),
+		kept.ID, long, time.Now().Add(24*time.Hour).UnixMilli())
 
 	v := s.serve(t)
 	within(t, "the account never set up is deleted", func() bool {
@@ -764,6 +773,18 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 	within(t, "the expired flow is deleted", func() bool {
 		return query(t, s.state, `SELECT count(*) FROM flows WHERE id_hash = x'01'`) == 0
 	})
+	within(t, "the forgotten failures are deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM account_failures WHERE user_id = ?`, kept.ID) == 0
+	})
+	within(t, "the expired device cookie is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM device_cookies WHERE token_hash = x'01'`) == 0
+	})
+	if n := query(t, s.state, `SELECT count(*) FROM account_failures WHERE user_id = ?`, other.ID); n != 1 {
+		t.Error("the sweep deleted failures the throttle still counts")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM device_cookies WHERE token_hash = x'02'`); n != 1 {
+		t.Error("the sweep deleted a device cookie that has not expired")
+	}
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'kept'`); n != 1 {
 		t.Error("the sweep deleted an account the operator made")
 	}

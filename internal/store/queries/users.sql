@@ -87,13 +87,6 @@ UPDATE users SET role = ? WHERE id = ?;
 -- many rows it changed: 1, or 0 when there is no such account.
 UPDATE users SET state = ? WHERE id = ?;
 
--- name: DeleteUserDeviceCookies :execrows
--- DeleteUserDeviceCookies deletes the device cookies of user_id, but the
--- one whose hash is keep, if keep is not NULL, and returns how many it
--- deleted. With keep NULL, it deletes them all.
-DELETE FROM device_cookies
-WHERE user_id = sqlc.arg(user_id) AND token_hash IS NOT sqlc.narg(keep);
-
 -- name: UnenrolledAccounts :many
 -- UnenrolledAccounts returns at most batch of the accounts that have not
 -- set up how they sign in, made at made_before or earlier, but those the

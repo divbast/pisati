@@ -89,26 +89,32 @@ func cheapHash(t testing.TB, raw string) auth.Hash {
 }
 
 // signInWorld is a site's accounts and the sign-in they share, on one
-// store, reading the time from now.
+// store, reading the time from now. clock is the fake clock now reads,
+// when newSignInWorld made the world.
 type signInWorld struct {
 	s        *store.Store
 	now      func() time.Time
+	clock    *fakeClock
 	sessions *app.Sessions
 	log      *app.SecurityLog
 	accounts *app.Accounts
 	settings *app.Settings
 	creds    *app.Credentials
 	flows    *app.Flows
+	throttle *app.Throttle
 	verifier *countingVerifier
 	signIn   *app.SignIn
 }
 
-// newSignInWorld returns a sign-in on a new store, its clock at the time
-// at, verifying with a cheapVerifier.
+// newSignInWorld returns a sign-in on a new store, its clock a fake one
+// at the time at, verifying with a cheapVerifier.
 func newSignInWorld(t *testing.T) *signInWorld {
 	t.Helper()
 	s, _ := newStore(t)
-	return newSignInWorldOn(t, s, newFakeClock(at).now, newCheapVerifier(t))
+	c := newFakeClock(at)
+	w := newSignInWorldOn(t, s, c.now, newCheapVerifier(t))
+	w.clock = c
+	return w
 }
 
 // newSignInWorldOn returns a sign-in on s, reading the time from now and
@@ -132,6 +138,9 @@ func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner 
 	}
 	w.creds = newCredentials(t, s, k, now)
 	w.flows = newFlows(t, s, k, now, httpsBase)
+	if w.throttle, err = app.NewThrottle(s, baseURL(t, httpsBase), now, rand.Reader, app.DefaultThrottleOptions()); err != nil {
+		t.Fatalf("NewThrottle: %v", err)
+	}
 	if w.signIn, err = app.NewSignIn(w.deps()); err != nil {
 		t.Fatalf("NewSignIn: %v", err)
 	}
@@ -142,7 +151,7 @@ func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner 
 func (w *signInWorld) deps() app.SignInDeps {
 	return app.SignInDeps{
 		Store: w.s, Accounts: w.accounts, Credentials: w.creds, Flows: w.flows, Sessions: w.sessions, Log: w.log,
-		Settings: w.settings, Verifier: w.verifier,
+		Settings: w.settings, Throttle: w.throttle, Verifier: w.verifier,
 	}
 }
 
@@ -294,8 +303,8 @@ func (w *signInWorld) wrongCode(t *testing.T) app.SecondCode {
 }
 
 // wantSignedIn fails the test unless r is a *app.SignedIn of scope, whose
-// session cookie loads a session of user signed in with m, and returns
-// it.
+// session cookie loads a session of user signed in with m, and whose
+// device cookie is one of user's, as wantDevice says, and returns it.
 func (w *signInWorld) wantSignedIn(t *testing.T, r app.Result, user auth.UserID, m auth.Method, scope account.Scope) *app.SignedIn {
 	t.Helper()
 	in, ok := r.(*app.SignedIn)
@@ -309,10 +318,7 @@ func (w *signInWorld) wantSignedIn(t *testing.T, r app.Result, user auth.UserID,
 		t.Errorf("the session cookie is %s with Max-Age %d, want __Host-pisati with %d", in.Session.Name,
 			in.Session.MaxAge, thirtyDays)
 	}
-	// No device cookie is set yet.
-	if in.Device.Name != "" || in.Device.Value != "" || in.Device.MaxAge != 0 {
-		t.Errorf("Device = %s, want the zero cookie", in.Device.Name)
-	}
+	w.wantDevice(t, in.Device, user)
 	sess, live, err := w.sessions.Load(t.Context(), token(t, in.Session.Value))
 	if err != nil || !live {
 		t.Fatalf("Load of the new session = %t, %v; want it live", live, err)
@@ -1091,7 +1097,7 @@ func TestSecondFactorRefusesNoCode(t *testing.T) {
 // TestNewSignInRefuses: a sign-in without one of its use cases, or with
 // one its constructor did not make, is refused, each such field named.
 func TestNewSignInRefuses(t *testing.T) {
-	fields := []string{"Store", "Accounts", "Credentials", "Flows", "Sessions", "Log", "Settings", "Verifier"}
+	fields := []string{"Store", "Accounts", "Credentials", "Flows", "Sessions", "Log", "Settings", "Throttle", "Verifier"}
 	if s, err := app.NewSignIn(app.SignInDeps{}); err == nil || s != nil {
 		t.Errorf("NewSignIn(SignInDeps{}) = %v, %v; want nil and an error", s, err)
 	} else {
@@ -1110,6 +1116,7 @@ func TestNewSignInRefuses(t *testing.T) {
 		"Sessions":    func(d *app.SignInDeps) { d.Sessions = &app.Sessions{} },
 		"Log":         func(d *app.SignInDeps) { d.Log = &app.SecurityLog{} },
 		"Settings":    func(d *app.SignInDeps) { d.Settings = &app.Settings{} },
+		"Throttle":    func(d *app.SignInDeps) { d.Throttle = &app.Throttle{} },
 		"Verifier":    func(d *app.SignInDeps) { d.Verifier = nil },
 	} {
 		d := w.deps()

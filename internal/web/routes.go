@@ -161,8 +161,10 @@ type Site struct {
 	// with.
 	origin string
 	log    *slog.Logger
-	// reports is the limiter of CSP reports, as middleware.
-	reports httpx.Middleware
+	// reports is the limiter of CSP reports, as middleware, and
+	// signInLimit the sign-in's limiter, which every one of its steps
+	// passes.
+	reports, signInLimit httpx.Middleware
 	// The use cases the account pages run on. The sessions, the flows and
 	// the sign-in have pages; the others are for the account pages still
 	// to be built.
@@ -172,6 +174,7 @@ type Site struct {
 	securityLog *app.SecurityLog
 	flows       *app.Flows
 	credentials *app.Credentials
+	throttle    *app.Throttle
 	signIn      *app.SignIn
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
@@ -199,6 +202,15 @@ func NewSite(d Deps) (*Site, error) {
 	if d.IP == nil {
 		missing("IP", "the ClientIP that finds each client")
 	}
+	if d.Limiters.SignIn == nil {
+		missing("Limiters.SignIn", "the limiter of the sign-in's steps")
+	}
+	if d.Limiters.NewAccount == nil {
+		missing("Limiters.NewAccount", "the limiter of the forms that make an account")
+	}
+	if d.Limiters.Setup == nil {
+		missing("Limiters.Setup", "the limiter of the setup page")
+	}
 	if d.Log == nil {
 		missing("Log", "the logger")
 	}
@@ -220,6 +232,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Credentials.Made() != nil {
 		missing("Credentials", "Credentials that app.NewCredentials made")
 	}
+	if d.Throttle.Made() != nil {
+		missing("Throttle", "a Throttle that app.NewThrottle made")
+	}
 	if d.SignIn.Made() != nil {
 		missing("SignIn", "a SignIn that app.NewSignIn made")
 	}
@@ -228,8 +243,9 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	s := &Site{
 		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log,
-		reports: d.Reports.Middleware(d.IP), sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings,
-		securityLog: d.SecurityLog, flows: d.Flows, credentials: d.Credentials, signIn: d.SignIn,
+		reports: d.Reports.Middleware(d.IP), signInLimit: d.Limiters.SignIn.Middleware(d.IP),
+		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
+		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.mux)
@@ -251,11 +267,12 @@ func (s *Site) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	s.Route(mux, "GET /{$}", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.home))
 	// The sign-in's pages depend on the site's settings and the browser's
-	// flow, so no cache keeps them.
+	// flow, so no cache keeps them. Each of its steps passes the sign-in's
+	// own limiter.
 	s.Route(mux, "GET "+signInPath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.signInPage)))
-	s.Route(mux, "POST "+signInPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signInPost))
+	s.Route(mux, "POST "+signInPath, &Public{}, httpx.Isolated, httpx.FormLimit, s.signInLimit(http.HandlerFunc(s.signInPost)))
 	s.Route(mux, "GET "+codePath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.codePage)))
-	s.Route(mux, "POST "+codePath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.codePost))
+	s.Route(mux, "POST "+codePath, &Public{}, httpx.Isolated, httpx.FormLimit, s.signInLimit(http.HandlerFunc(s.codePost)))
 	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
 	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
 	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))

@@ -532,8 +532,8 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 		if _, err := a.sessions.endAll(ctx, q, acct.ID); err != nil {
 			return err
 		}
-		if _, err := q.DeleteUserDeviceCookies(ctx, storedb.DeleteUserDeviceCookiesParams{UserID: int64(acct.ID)}); err != nil {
-			return fmt.Errorf("the account's device cookies cannot be deleted from the database: %w", err)
+		if err := revokeDevices(ctx, q, acct.ID, auth.Token{}); err != nil {
+			return err
 		}
 		return log.record(ctx, acct.ID, Event{Kind: EventDisabled, Actor: by})
 	})
@@ -725,16 +725,17 @@ func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
 	}
 }
 
-// signOut ends every session of the account id and deletes its device
-// cookies, through q, and records signed-out-everywhere, by, through log,
-// in the transaction q runs in. It returns how many sessions it ended.
+// signOut ends every session of the account id and forgets every browser
+// it signed in from, as revokeDevices does, through q, and records
+// signed-out-everywhere, by, through log, in the transaction q runs in. It
+// returns how many sessions it ended.
 func (a *Accounts) signOut(ctx context.Context, q *storedb.Queries, log *logTx, by Actor, id auth.UserID) (int, error) {
 	n, err := a.sessions.endAll(ctx, q, id)
 	if err != nil {
 		return 0, err
 	}
-	if _, err := q.DeleteUserDeviceCookies(ctx, storedb.DeleteUserDeviceCookiesParams{UserID: int64(id)}); err != nil {
-		return 0, fmt.Errorf("the account's device cookies cannot be deleted from the database: %w", err)
+	if err := revokeDevices(ctx, q, id, auth.Token{}); err != nil {
+		return 0, err
 	}
 	if err := log.record(ctx, id, Event{Kind: EventSignedOutEverywhere, Actor: by}); err != nil {
 		return 0, err

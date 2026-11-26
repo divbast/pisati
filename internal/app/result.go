@@ -78,6 +78,16 @@ type Throttled struct {
 	RetryAfter time.Duration
 }
 
+// RetryAfterSeconds returns RetryAfter in whole seconds, rounded up, as a
+// Retry-After header takes it and a page says it: 0 when RetryAfter is
+// zero or negative, and for a nil Throttled.
+func (t *Throttled) RetryAfterSeconds() int64 {
+	if t == nil {
+		return 0
+	}
+	return wholeSeconds(t.RetryAfter)
+}
+
 // Continue is a step of an enrolment done, which the browser goes on
 // from.
 type Continue struct{}

@@ -20,14 +20,18 @@ import (
 //     httpx.CSPReportLimiterOptions, which limits /_/csp-report alone,
 //     beside the page limiter every request passes; IP finds each
 //     client for it;
+//   - Limiters are the account pages' own per-IP limiters, each beside
+//     the page limiter too, which IP finds each client for as well;
 //   - Log takes what the site logs;
-//   - Sessions, Accounts, Settings, SecurityLog, Flows, Credentials and
-//     SignIn are the use cases of the accounts the site's pages serve.
+//   - Sessions, Accounts, Settings, SecurityLog, Flows, Credentials,
+//     Throttle and SignIn are the use cases of the accounts the site's
+//     pages serve.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
 	Reports     *httpx.Limiter
 	IP          httpx.ClientIP
+	Limiters    Limiters
 	Log         *slog.Logger
 	Sessions    *app.Sessions
 	Accounts    *app.Accounts
@@ -35,5 +39,16 @@ type Deps struct {
 	SecurityLog *app.SecurityLog
 	Flows       *app.Flows
 	Credentials *app.Credentials
+	Throttle    *app.Throttle
 	SignIn      *app.SignIn
+}
+
+// Limiters are the per-IP limiters of the account pages, each a Limiter
+// of its own, made with its preset: SignIn, with
+// httpx.SignInLimiterOptions, limits every step of a sign-in; NewAccount,
+// with httpx.NewAccountLimiterOptions, the forms that make an account;
+// and Setup, with httpx.SetupLimiterOptions, the setup page. Each is
+// required.
+type Limiters struct {
+	SignIn, NewAccount, Setup *httpx.Limiter
 }

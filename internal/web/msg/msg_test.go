@@ -209,6 +209,25 @@ func TestSecondStepWrongCounts(t *testing.T) {
 	}
 }
 
+// TestSignInTryLaterCounts: the seconds to wait take their plural form by
+// CLDR's rules for English, as the tries left do.
+func TestSignInTryLaterCounts(t *testing.T) {
+	t.Parallel()
+
+	for n, want := range map[int]string{
+		1:   "Too many tries. Try again in 1 second.",
+		2:   "Too many tries. Try again in 2 seconds.",
+		0:   "Too many tries. Try again in 0 seconds.",
+		21:  "Too many tries. Try again in 21 seconds.",
+		300: "Too many tries. Try again in 300 seconds.",
+		-1:  "Too many tries. Try again in -1 second.",
+	} {
+		if got := msg.SignInTryLater(msg.English, n); got != want {
+			t.Errorf("SignInTryLater(English, %d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
 func TestSignInTextsApproved(t *testing.T) {
 	t.Parallel()
 

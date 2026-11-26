@@ -234,3 +234,9 @@ func SessionLastUsed(l Lang, at time.Time) string { return l.text().sessionLastU
 // wrong, and that left more tries are left, in the plural form left
 // takes in l.
 func SecondStepWrong(l Lang, left int) string { return l.text().secondStepWrong(left, l.form(left)) }
+
+// SignInTryLater says a sign-in was held back for the failed tries before
+// it, and to try again in seconds, in the plural form seconds takes in l.
+func SignInTryLater(l Lang, seconds int) string {
+	return l.text().signInTryLater(seconds, l.form(seconds))
+}

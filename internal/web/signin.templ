@@ -8,13 +8,13 @@ import "github.com/divbast/pisati/internal/web/msg"
 // signInForm is the sign-in page: a plain form, which works without
 // script, posting a username and a password to /login, and the next v
 // carries, when it carries one. Each field says what it is to the
-// browser's password manager by its autocomplete. After a wrong attempt
-// the page says so first, keeps the username as it was typed, and never
-// fills in the password.
+// browser's password manager by its autocomplete. After a wrong attempt,
+// or one held back, the page says so first, keeps the username as it was
+// typed, and never fills in the password.
 templ signInForm(l msg.Lang, v signInView) {
 	<h1>{ msg.SignInTitle(l) }</h1>
-	if v.wrong {
-		<p role="alert">{ msg.SignInWrong(l) }</p>
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
 	}
 	<form method="post" action="/login">
 		if v.next != "" {

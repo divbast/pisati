@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -25,10 +26,9 @@ const (
 
 // signInView is what the sign-in page shows: the username to fill its
 // field with, as it was typed; the next its form carries, "" for none;
-// and whether the attempt it answers was wrong.
+// and what was wrong with the attempt it answers, "" for nothing.
 type signInView struct {
-	username, next string
-	wrong          bool
+	username, next, problem string
 }
 
 // codeView is what a second step's page shows: the next its form
@@ -84,21 +84,31 @@ func (n nextPage) on(path string) string {
 // own query names.
 func (s *Site) signInPage(w http.ResponseWriter, r *http.Request) {
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.showSignIn(w, r, signInView{next: nextIn(r.URL.Query()).field()})
+	s.showSignIn(w, r, http.StatusOK, signInView{next: nextIn(r.URL.Query()).field()})
 }
 
-// showSignIn answers with the sign-in page that v describes.
-func (s *Site) showSignIn(w http.ResponseWriter, r *http.Request, v signInView) {
+// showSignIn answers with status and the sign-in page that v describes.
+func (s *Site) showSignIn(w http.ResponseWriter, r *http.Request, status int, v signInView) {
 	l := msg.English
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.SignInTitle(l)), signInForm(l, v))
+	s.render(w, r, status, msg.PageTitle(l, msg.SignInTitle(l)), signInForm(l, v))
+}
+
+// heldBack readies the answer to a sign-in's step that the throttle held
+// back, for res's wait: a Retry-After of its whole seconds, and the text
+// that says so, which the step's page shows with 429.
+func heldBack(w http.ResponseWriter, res *app.Throttled) string {
+	seconds := res.RetryAfterSeconds()
+	w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
+	return msg.SignInTryLater(msg.English, int(seconds))
 }
 
 // signInPost answers the sign-in form: the username and the password, as
 // they were typed, go to app.SignIn.Password, with the browser and system
-// the request came from and the browser's flow cookie, which a second
-// step replaces. A wrong attempt gets the page again, saying so; a right
-// password, the second step, the passkey's page, or the end of the
-// sign-in, as Password says.
+// the request came from, the browser's device cookie, and its flow
+// cookie, which a second step replaces. A wrong attempt gets the page
+// again, saying so; one the throttle holds back, the page again with 429,
+// saying how long to wait; a right password, the second step, the
+// passkey's page, or the end of the sign-in, as Password says.
 func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 	form, ok := s.readForm(w, r, usernameField, passwordField, nextField)
 	if !ok {
@@ -106,12 +116,14 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 	}
 	next := nextIn(form)
 	flow, _ := flowToken(r, s.flows)
+	device, _ := deviceToken(r, s.throttle)
 	// The zero Session, for a request with none, ends nothing.
 	old, _ := SessionFrom(r.Context())
 	res, err := s.signIn.Password(r.Context(), app.PasswordAttempt{
 		Username: form.Get(string(usernameField)),
 		Password: form.Get(string(passwordField)),
 		Agent:    auth.ReadAgent(r.UserAgent()),
+		Device:   device,
 		Flow:     flow,
 		Session:  old,
 	})
@@ -130,13 +142,19 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.ProveTitle(l)), provePasskey(l))
 	case *app.WrongCredentials:
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-		s.showSignIn(w, r, signInView{username: form.Get(string(usernameField)), next: next.field(), wrong: true})
+		s.showSignIn(w, r, http.StatusOK, signInView{
+			username: form.Get(string(usernameField)), next: next.field(), problem: msg.SignInWrong(l),
+		})
 	case *app.Waiting:
 		s.page200(w, r, msg.WaitingTitle(l), msg.WaitingBody(l))
 	case *app.Disabled:
 		s.page200(w, r, msg.DisabledTitle(l), msg.DisabledBody(l))
 	case *app.Throttled:
-		s.WriteError(w, r, &app.RateLimited{RetryAfter: res.RetryAfter})
+		problem := heldBack(w, res)
+		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+		s.showSignIn(w, r, http.StatusTooManyRequests, signInView{
+			username: form.Get(string(usernameField)), next: next.field(), problem: problem,
+		})
 	case *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue:
 		s.serverError(w, r, fmt.Errorf("app.SignIn.Password gave %T, which no password step gives, which is a bug "+
 			"in Pisati", res))
@@ -167,21 +185,30 @@ func (s *Site) codePage(w http.ResponseWriter, r *http.Request) {
 	redirectTo(w, next.on(signInPath))
 }
 
-// showCode answers with the second step's page that v describes.
+// showCode answers with the second step's page that v describes, with
+// 200.
 func (s *Site) showCode(w http.ResponseWriter, r *http.Request, v codeView) {
+	s.showCodeWith(w, r, http.StatusOK, v)
+}
+
+// showCodeWith answers with status and the second step's page that v
+// describes.
+func (s *Site) showCodeWith(w http.ResponseWriter, r *http.Request, status int, v codeView) {
 	l := msg.English
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.SecondStepTitle(l)), codeForm(l, v))
+	s.render(w, r, status, msg.PageTitle(l, msg.SecondStepTitle(l)), codeForm(l, v))
 }
 
 // codePost answers the second step's form. The step comes first: with no
 // live one, whatever was posted as its code, the page says to start again.
 // Then the code, read here as a TOTP code or a recovery code, goes to
-// app.SignIn.SecondFactor with the browser's flow cookie. A code of
-// neither form gets the page again, saying so, and counts no try; a wrong
-// one, the page again with the tries left; a step that has ended, the
-// page that says to start again; a step done already, the next page; and
-// the right code, the end of the sign-in, as SecondFactor says. Every
-// answer that ends the step expires the flow cookie.
+// app.SignIn.SecondFactor with the browser's flow cookie and device
+// cookie. A code of neither form gets the page again, saying so, and
+// counts no try; a wrong one, the page again with the tries left; one the
+// throttle holds back, the page again with 429, saying how long to wait,
+// the step kept; a step that has ended, the page that says to start
+// again; a step done already, the next page; and the right code, the end
+// of the sign-in, as SecondFactor says. Every answer that ends the step
+// expires the flow cookie.
 func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 	form, ok := s.readForm(w, r, codeField, nextField)
 	if !ok {
@@ -206,8 +233,9 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	old, _ := SessionFrom(r.Context())
+	device, _ := deviceToken(r, s.throttle)
 	res, err := s.signIn.SecondFactor(r.Context(), app.CodeAttempt{
-		Code: code, Flow: flow, Agent: auth.ReadAgent(r.UserAgent()), Session: old,
+		Code: code, Flow: flow, Device: device, Agent: auth.ReadAgent(r.UserAgent()), Session: old,
 	})
 	if err != nil {
 		s.WriteError(w, r, err)
@@ -231,7 +259,9 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 		s.clearFlow(w, r)
 		s.page200(w, r, msg.DisabledTitle(l), msg.DisabledBody(l))
 	case *app.Throttled:
-		s.WriteError(w, r, &app.RateLimited{RetryAfter: res.RetryAfter})
+		problem := heldBack(w, res)
+		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+		s.showCodeWith(w, r, http.StatusTooManyRequests, codeView{next: next.field(), problem: problem})
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.Continue:
 		s.serverError(w, r, fmt.Errorf("app.SignIn.SecondFactor gave %T, which no second step gives, which is a bug "+
 			"in Pisati", res))

@@ -19,6 +19,8 @@ const (
 	sessionStem cookieStem = "pisati"
 	// flowStem names the cookie of the browser's flow.
 	flowStem cookieStem = "pisati-flow"
+	// deviceStem names the browser's device cookie.
+	deviceStem cookieStem = "pisati-device"
 )
 
 // hostPrefix is the prefix a browser takes a cookie with only when it is

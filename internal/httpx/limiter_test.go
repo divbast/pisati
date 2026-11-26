@@ -715,27 +715,43 @@ func TestLimiterBounded(t *testing.T) {
 }
 
 // TestLimiterAcceptsTheStageOneValues checks that the limits the account
-// pages use are accepted, and that each admits its burst from one address,
-// a /48 eight times as many, then refuses with the wait one token takes
-// in the bucket that is empty.
+// pages use are the values the presets return, that each is accepted, and
+// that each admits its burst from one address, a /48 eight times as many,
+// then refuses with the wait one token takes in the bucket that is empty.
 func TestLimiterAcceptsTheStageOneValues(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		o    httpx.LimiterOptions
+		name   string
+		preset func() httpx.LimiterOptions
+		o      httpx.LimiterOptions
 		// retry is the whole seconds a token takes, and networkRetry the
 		// same for a /48's bucket, which gains 8 times as fast.
 		retry, networkRetry string
 	}{
-		{"sign-in", httpx.LimiterOptions{Rate: 1.0 / 12, Burst: 25, MaxEntries: 65536, Idle: 10 * time.Minute}, "12", "2"},
-		{"new accounts", httpx.LimiterOptions{Rate: 1.0 / 720, Burst: 5, MaxEntries: 65536, Idle: time.Hour}, "720", "90"},
-		{"setup", httpx.LimiterOptions{Rate: 1.0 / 60, Burst: 5, MaxEntries: 65536, Idle: 10 * time.Minute}, "60", "8"},
+		{
+			"sign-in", httpx.SignInLimiterOptions,
+			httpx.LimiterOptions{Rate: 1.0 / 12, Burst: 25, MaxEntries: 65536, Idle: 10 * time.Minute},
+			"12", "2",
+		},
+		{
+			"new accounts", httpx.NewAccountLimiterOptions,
+			httpx.LimiterOptions{Rate: 1.0 / 720, Burst: 5, MaxEntries: 65536, Idle: time.Hour},
+			"720", "90",
+		},
+		{
+			"setup", httpx.SetupLimiterOptions,
+			httpx.LimiterOptions{Rate: 1.0 / 60, Burst: 5, MaxEntries: 65536, Idle: 10 * time.Minute},
+			"60", "8",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			if got := tt.preset(); got != tt.o {
+				t.Errorf("the %s preset = %+v, want %+v", tt.name, got, tt.o)
+			}
 			synctest.Test(t, func(t *testing.T) {
 				l, err := httpx.NewLimiter(tt.o, time.Now)
 				if err != nil {
@@ -757,7 +773,8 @@ func TestLimiterAcceptsTheStageOneValues(t *testing.T) {
 
 func FuzzLimiterOptions(f *testing.F) {
 	for _, o := range []httpx.LimiterOptions{
-		httpx.PageLimiterOptions(), httpx.CSPReportLimiterOptions(),
+		httpx.PageLimiterOptions(), httpx.CSPReportLimiterOptions(), httpx.SignInLimiterOptions(),
+		httpx.NewAccountLimiterOptions(), httpx.SetupLimiterOptions(),
 		{Rate: 0.25, Burst: 1, MaxEntries: 16, Idle: 4 * time.Second},
 		{Rate: httpx.Rate(math.Ldexp(1953125, -54)), Burst: 1, MaxEntries: 16, Idle: math.MaxInt64},
 		{Rate: 1.25e8, Burst: 3, MaxEntries: 16, Idle: time.Second},

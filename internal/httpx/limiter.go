@@ -50,8 +50,9 @@ const maxRate = Rate(time.Second) / networkFactor
 
 // LimiterOptions are how a Limiter limits. NewLimiter refuses options with
 // any field outside its range, the zero LimiterOptions included.
-// PageLimiterOptions and CSPReportLimiterOptions return the values Pisati
-// limits with.
+// PageLimiterOptions, CSPReportLimiterOptions, SignInLimiterOptions,
+// NewAccountLimiterOptions and SetupLimiterOptions return the values
+// Pisati limits with.
 type LimiterOptions struct {
 	// Rate is how fast a client's bucket refills, in requests a second.
 	// Positive, and at most 125,000,000 a second, so that a /48's bucket,
@@ -84,6 +85,30 @@ func PageLimiterOptions() LimiterOptions {
 // 65,536 buckets, each forgotten after 10 minutes unused.
 func CSPReportLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 1, Burst: 5, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// SignInLimiterOptions returns the LimiterOptions Pisati limits every step
+// of a sign-in with, beside the page limiter: 25 requests in 5 minutes, a
+// token every 12 seconds in bursts of up to 25, in up to 65,536 buckets,
+// each forgotten after 10 minutes unused.
+func SignInLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1.0 / 12, Burst: 25, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// NewAccountLimiterOptions returns the LimiterOptions Pisati limits the
+// forms that make an account with, beside the page limiter: 5 requests an
+// hour, a token every 12 minutes in bursts of up to 5, in up to 65,536
+// buckets, each forgotten after an hour unused.
+func NewAccountLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1.0 / 720, Burst: 5, MaxEntries: 1 << 16, Idle: time.Hour}
+}
+
+// SetupLimiterOptions returns the LimiterOptions Pisati limits the setup
+// page with, beside the page limiter: 5 requests in 5 minutes, a token a
+// minute in bursts of up to 5, in up to 65,536 buckets, each forgotten
+// after 10 minutes unused.
+func SetupLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1.0 / 60, Burst: 5, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
 }
 
 // rule is how one kind of bucket fills: limit tokens a second, to as many

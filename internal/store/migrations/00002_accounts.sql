@@ -149,15 +149,22 @@ CREATE INDEX flows_by_user ON flows (user_id);
 -- For the sweep, which deletes the flows that have expired.
 CREATE INDEX flows_by_expiry ON flows (expires_at);
 
--- The failed sign-ins an account's throttle counts.
+-- The failed sign-ins an account's throttle counts. A row with no
+-- failures is deleted rather than kept.
 CREATE TABLE account_failures (
     user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
     failures INTEGER NOT NULL,
     last_failed_at INTEGER NOT NULL
 ) STRICT;
 
+-- For the sweep, which deletes the failures the throttle has forgotten.
+CREATE INDEX account_failures_by_time ON account_failures (last_failed_at);
+
 -- The browsers that have signed in to an account, by their device
 -- cookie's hash, each with its own count of failed sign-ins.
+-- last_failed_at is NULL while it has none; created_at is when the
+-- browser first signed in to the account, and expires_at a lifetime
+-- after its last sign-in, which renews it.
 CREATE TABLE device_cookies (
     token_hash BLOB NOT NULL,
     user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -169,6 +176,9 @@ CREATE TABLE device_cookies (
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX device_cookies_by_user ON device_cookies (user_id);
+
+-- For the sweep, which deletes the rows past their lifetime.
+CREATE INDEX device_cookies_by_expiry ON device_cookies (expires_at);
 
 -- Each account's security log: what happened to its sign-in methods and
 -- its sessions, who did it, from which browser and system, and never an

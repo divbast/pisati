@@ -164,6 +164,21 @@ func (english) secondStepWrong(left int, f plural.Form) string {
 	return "That code is wrong. You have " + strconv.Itoa(left) + " more " + tries(f) + "."
 }
 
+func (english) signInTryLater(seconds int, f plural.Form) string {
+	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
+}
+
+// secondsWord is "second" or "seconds", by the plural form f of its
+// count, as tries picks its word.
+func secondsWord(f plural.Form) string {
+	switch f {
+	case plural.One:
+		return "second"
+	case plural.Other, plural.Zero, plural.Two, plural.Few, plural.Many:
+	}
+	return "seconds"
+}
+
 // tries is "try" or "tries", by the plural form f of its count: English
 // has one form for 1 and another for every other count.
 func tries(f plural.Form) string {

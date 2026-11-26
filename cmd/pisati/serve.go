@@ -391,10 +391,10 @@ type running struct {
 
 // start makes everything serve runs, in the database st has open: the
 // keyring, the jobs Client, the sessions, the security log, the accounts,
-// the settings, the flows, the credentials, the password hasher and the
-// sign-in, with a first round of their sweeps, telemetry, both listeners'
-// handlers, and, last, the two listeners. On an error it leaves nothing
-// open but st.
+// the settings, the flows, the credentials, the sign-in throttle, the
+// password hasher and the sign-in, with a first round of their sweeps,
+// telemetry, both listeners' handlers, and, last, the two listeners. On an
+// error it leaves nothing open but st.
 func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *state, log *slog.Logger, l *life) (_ *running, err error) {
 	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
 	if err != nil {
@@ -432,6 +432,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
+	throttle, err := app.NewThrottle(st.db, cfg.Server.BaseURL, h.Clock, h.Rand, app.DefaultThrottleOptions())
+	if err != nil {
+		return nil, err
+	}
 	// The hasher makes its decoy now, one hash's time, so that the first
 	// sign-in of a name no account has costs what every later one does.
 	hasher, err := app.NewHasher(ctx, h.Rand)
@@ -440,7 +444,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	}
 	signIn, err := app.NewSignIn(app.SignInDeps{
 		Store: st.db, Accounts: accounts, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog,
-		Settings: settings, Verifier: hasher,
+		Settings: settings, Throttle: throttle, Verifier: hasher,
 	})
 	if err != nil {
 		return nil, err
@@ -452,6 +456,8 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		{What: "security events past their retention", Run: securityLog.Sweep},
 		{What: "accounts never set up", Run: accounts.SweepUnenrolled},
 		{What: "expired flows", Run: flows.Sweep},
+		{What: "forgotten sign-in failures", Run: throttle.SweepFailures},
+		{What: "expired device cookies", Run: throttle.SweepDevices},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
 		return nil, err
@@ -487,7 +493,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	}()
 	public, err := publicHandler(ctx, h, cfg, tel, accountUseCases{
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
-		credentials: credentials, signIn: signIn,
+		credentials: credentials, throttle: throttle, signIn: signIn,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -586,6 +592,7 @@ type accountUseCases struct {
 	securityLog *app.SecurityLog
 	flows       *app.Flows
 	credentials *app.Credentials
+	throttle    *app.Throttle
 	signIn      *app.SignIn
 }
 
@@ -606,10 +613,14 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	if err != nil {
 		return nil, err
 	}
+	limiters, err := accountLimiters(h.Clock)
+	if err != nil {
+		return nil, err
+	}
 	site, err := web.NewSite(web.Deps{
-		Assets: assets, Base: base, Reports: reports, IP: clientIP, Log: log,
+		Assets: assets, Base: base, Reports: reports, IP: clientIP, Limiters: limiters, Log: log,
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
-		Flows: uc.flows, Credentials: uc.credentials, SignIn: uc.signIn,
+		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn,
 	})
 	if err != nil {
 		return nil, err
@@ -624,6 +635,24 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		pages.Middleware(clientIP),
 		web.SessionMiddleware(uc.sessions, log),
 	), nil
+}
+
+// accountLimiters returns the account pages' limiters, each made with its
+// preset, reading the time from clock.
+func accountLimiters(clock func() time.Time) (web.Limiters, error) {
+	signIn, err := httpx.NewLimiter(httpx.SignInLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	newAccount, err := httpx.NewLimiter(httpx.NewAccountLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	setup, err := httpx.NewLimiter(httpx.SetupLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	return web.Limiters{SignIn: signIn, NewAccount: newAccount, Setup: setup}, nil
 }
 
 // internalHandler returns the internal listener's handler: /healthz,
