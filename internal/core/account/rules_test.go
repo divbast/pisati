@@ -309,6 +309,8 @@ func TestStepUpCounts(t *testing.T) {
 func TestCanRemove(t *testing.T) {
 	passkeyPassword := account.Methods{Passkeys: 1, Password: true}
 	passkeyPasswordTOTP := account.Methods{Passkeys: 1, Password: true, TOTP: true}
+	// A TOTP key is a second factor, not a way to sign in: a removal that
+	// leaves it alone leaves no way to sign in.
 	for _, c := range []struct {
 		a    account.Account
 		rule account.MFARule
@@ -324,11 +326,12 @@ func TestCanRemove(t *testing.T) {
 		{active(user, passkeyPassword), required, account.RemovePasskey, account.ErrBelowRule},
 		{active(user, passkeyPassword), relaxed, account.RemovePasskey, nil},
 		{active(admin, passkeyPassword), relaxed, account.RemovePasskey, account.ErrBelowRule},
-		{active(user, account.Methods{Passkeys: 1, TOTP: true}), required, account.RemovePasskey, account.ErrBelowRule},
+		{active(user, account.Methods{Passkeys: 1, TOTP: true}), required, account.RemovePasskey, account.ErrLastMethod},
 		// The password.
 		{active(user, passkeyPassword), required, account.RemovePassword, nil},
 		{active(user, passkeyPasswordTOTP), required, account.RemovePassword, nil},
-		{active(user, passwordTOTP), required, account.RemovePassword, account.ErrBelowRule},
+		{active(user, passwordTOTP), required, account.RemovePassword, account.ErrLastMethod},
+		{active(admin, passwordTOTP), relaxed, account.RemovePassword, account.ErrLastMethod},
 		{active(user, password), relaxed, account.RemovePassword, account.ErrLastMethod},
 		// TOTP.
 		{active(user, passwordTOTP), required, account.RemoveTOTP, account.ErrBelowRule},
@@ -345,7 +348,7 @@ func TestCanRemove(t *testing.T) {
 		{active(user, provider), relaxed, account.UnlinkProvider, account.ErrLastMethod},
 		{active(user, account.Methods{Providers: 1, Passkeys: 1}), required, account.UnlinkProvider, nil},
 		{active(user, account.Methods{Providers: 1, Password: true, TOTP: true}), required, account.UnlinkProvider, nil},
-		{active(user, account.Methods{Providers: 1, TOTP: true}), required, account.UnlinkProvider, account.ErrBelowRule},
+		{active(user, account.Methods{Providers: 1, TOTP: true}), required, account.UnlinkProvider, account.ErrLastMethod},
 		{active(user, account.Methods{Providers: 1, Passkeys: 1}), required, account.RemovePasskey, account.ErrBelowRule},
 		{active(user, account.Methods{Providers: 1, Passkeys: 1}), relaxed, account.RemovePasskey, nil},
 		// Nothing of that kind to remove, or no removal at all.

@@ -142,18 +142,20 @@ const (
 
 // The ways CanRemove refuses a removal that the account holds.
 var (
-	// ErrLastMethod is a removal that would leave the account with no
-	// sign-in method at all: no passkey, provider, password or TOTP key.
-	ErrLastMethod = errors.New("removing it would leave the account with no sign-in method")
-	// ErrBelowRule is a removal that would leave the account with sign-in
-	// methods that do not meet its MFA rule, as Missing judges them.
+	// ErrLastMethod is a removal that would leave the account with no way
+	// to sign in: no passkey, password or linked provider account. A TOTP
+	// key is a second factor, not a way to sign in, so it does not count.
+	ErrLastMethod = errors.New("removing it would leave the account with no way to sign in")
+	// ErrBelowRule is a removal that would leave the account a way to sign
+	// in that does not meet its MFA rule, as Missing judges it.
 	ErrBelowRule = errors.New("removing it would leave the account without the sign-in methods that the site's MFA " +
 		"rule asks for")
 )
 
 // CanRemove returns nil when a may remove x under rule: what is left
-// meets the rule, as Missing judges it. It returns ErrLastMethod when
-// nothing at all would be left, ErrBelowRule when what would be left does
+// meets the rule, as Missing judges it. It returns ErrLastMethod when no
+// way to sign in would be left (a passkey, a password or a provider; a
+// TOTP key alone is not one), ErrBelowRule when what would be left does
 // not meet the rule, and an error wrapping ErrInvalid when a holds no x,
 // or x is not one of the constants.
 func (a Account) CanRemove(rule MFARule, x Removal) error {
@@ -186,9 +188,11 @@ func (a Account) CanRemove(rule MFARule, x Removal) error {
 	switch left.Missing(rule) {
 	case MissingNothing:
 		return nil
-	case MissingFirstMethod:
+	case MissingFirstMethod, MissingPassword:
+		// Missing gives these only when no passkey, password or provider is
+		// left.
 		return ErrLastMethod
-	case MissingPassword, MissingSecondFactor:
+	case MissingSecondFactor:
 	}
 	return ErrBelowRule
 }
