@@ -4,8 +4,10 @@
 package httpx_test
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/csv"
 	"errors"
 	"io"
 	"math"
@@ -13,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -315,25 +318,45 @@ func TestGuardedClientRefuses(t *testing.T) {
 	})
 }
 
-// registryRanges are the address blocks of IANA's IPv4 and IPv6
-// special-purpose registries as fetched on 2026-11-26, one per block.
-// Each is refused from its first address to its last, but the two that
-// embed an IPv4 address: NAT64's well-known prefix and 6to4, which are
-// judged by the address they embed.
-func registryRanges() []string {
-	return []string{
-		// iana-ipv4-special-registry-1.csv
-		"0.0.0.0/8", "0.0.0.0/32", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
-		"172.16.0.0/12", "192.0.0.0/24", "192.0.0.0/29", "192.0.0.8/32", "192.0.0.9/32", "192.0.0.10/32",
-		"192.0.0.170/32", "192.0.0.171/32", "192.0.2.0/24", "192.31.196.0/24", "192.52.193.0/24",
-		"192.88.99.0/24", "192.88.99.2/32", "192.168.0.0/16", "192.175.48.0/24", "198.18.0.0/15",
-		"198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "255.255.255.255/32",
-		// iana-ipv6-special-registry-1.csv
-		"::1/128", "::/128", "::ffff:0:0/96", "64:ff9b:1::/48", "100::/64", "100:0:0:1::/64", "2001::/23",
-		"2001::/32", "2001:1::1/128", "2001:1::2/128", "2001:1::3/128", "2001:2::/48", "2001:3::/32",
-		"2001:4:112::/48", "2001:10::/28", "2001:20::/28", "2001:30::/28", "2001:db8::/32",
-		"2620:4f:8000::/48", "3fff::/20", "5f00::/16", "fc00::/7", "fe80::/10",
+// registryPrefixes returns every prefix in the "Address Block" column of
+// the IANA special-purpose registry file called name in testdata. A cell may carry a
+// footnote, as in "192.0.0.0/24 [2]", and may hold several prefixes
+// separated by commas. A cell it cannot read fails the test.
+func registryPrefixes(t *testing.T, name string) []netip.Prefix {
+	t.Helper()
+
+	dir, err := os.OpenRoot("testdata")
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer func() {
+		if err := dir.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	data, err := dir.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if len(rows) == 0 || len(rows[0]) == 0 || rows[0][0] != "Address Block" {
+		t.Fatalf("%s: the first column is not \"Address Block\"", name)
+	}
+	var out []netip.Prefix
+	for i, row := range rows[1:] {
+		for cell := range strings.SplitSeq(row[0], ",") {
+			cell, _, _ = strings.Cut(strings.TrimSpace(cell), " ")
+			p, err := netip.ParsePrefix(cell)
+			if err != nil {
+				t.Fatalf("%s, row %d: cannot read %q as a prefix: %v", name, i+2, row[0], err)
+			}
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // last returns the final address of p.
@@ -359,13 +382,34 @@ func TestRefusesEveryRegistryRange(t *testing.T) {
 		return errors.Is(err, httpx.ErrAddressRefused)
 	}
 
-	for _, s := range registryRanges() {
-		p := netip.MustParsePrefix(s)
-		for _, a := range []netip.Addr{p.Addr(), last(p)} {
-			if !refused(t, a) {
-				t.Errorf("%v, the edge of %v: connected to, want refused", a, p)
+	// The registries, as downloaded on 2026-11-26 from
+	// https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry-1.csv and
+	// https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry-1.csv.
+	// To refresh them, download both again, replace the files in testdata,
+	// and update this date and the counts.
+	const minV4, minV6 = 26, 25
+	var v4, v6 int
+	for _, f := range []string{"iana-ipv4-special-registry-1.csv", "iana-ipv6-special-registry-1.csv"} {
+		for _, p := range registryPrefixes(t, f) {
+			if p.Addr().Is4() {
+				v4++
+			} else {
+				v6++
+			}
+			// NAT64's well-known prefix and 6to4 embed an IPv4 address,
+			// and are judged by it: they are tested below.
+			if p.String() == "64:ff9b::/96" || p.String() == "2002::/16" {
+				continue
+			}
+			for _, a := range []netip.Addr{p.Addr(), last(p)} {
+				if !refused(t, a) {
+					t.Errorf("%v, the edge of %v: connected to, want refused", a, p)
+				}
 			}
 		}
+	}
+	if v4 < minV4 || v6 < minV6 {
+		t.Errorf("read %d IPv4 and %d IPv6 prefixes, want at least %d and %d", v4, v6, minV4, minV6)
 	}
 
 	// The two blocks that embed an IPv4 address: their edges embed
