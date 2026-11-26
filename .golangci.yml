@@ -234,6 +234,11 @@ linters:
             - github.com/alecthomas/kong$ # the command line's parser, which the design names
             - golang.org/x/sync/errgroup # serve's goroutines, which stop together
             - golang.org/x/time/rate$ # the token buckets of the per-IP limiter
+            # The Unicode CLDR's plural rules, which pick the form of a message
+            # that counts, and the language tags they are keyed by: exactly
+            # these two packages of x/text
+            - golang.org/x/text/feature/plural$ # the cardinal rules, which give a count's plural form in a language
+            - golang.org/x/text/language$ # the tag of each catalogue's language, which those rules are looked up by
             - go.opentelemetry.io/otel$ # SetErrorHandler alone, which serve sets once, so the SDK's errors reach the log
             # The OpenTelemetry SDK and its exporters, for metrics and traces
             - go.opentelemetry.io/otel/attribute

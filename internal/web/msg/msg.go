@@ -7,13 +7,18 @@
 // so that each message is written once, and a language that lacks one
 // fails to build rather than show a page without it.
 //
-// English is the only language yet. Messages that count something, and
-// so need plural forms, arrive with golang.org/x/text's plural rules when
-// the first of them does.
+// English is the only language yet. A message that counts something
+// takes the plural form its count takes in its language, by the Unicode
+// CLDR's plural rules, which golang.org/x/text's plural package holds: a
+// catalogue's method gets the count and its form, and picks its words
+// by the form.
 package msg
 
 import (
+	"math"
 	"time"
+
+	"golang.org/x/text/feature/plural"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -35,6 +40,21 @@ func (Lang) text() english {
 // Code returns l's language tag, as a page's lang attribute takes it: en
 // for English.
 func (l Lang) Code() string { return l.text().code() }
+
+// form returns the plural form a count of n takes in l, by CLDR's
+// cardinal rules, which judge a count by its absolute value. For the one
+// count whose absolute value no int holds, math.MinInt, it gives that
+// value modulo 10,000,000, as plural.Rules.MatchPlural takes an operand
+// too large for an int.
+func (l Lang) form(n int) plural.Form {
+	switch {
+	case n == math.MinInt:
+		n = -(n % 10_000_000)
+	case n < 0:
+		n = -n
+	}
+	return plural.Cardinal.MatchPlural(l.text().tag(), n, 0, 0, 0, 0)
+}
 
 // SiteName is the site's name, as the header shows it and every page's
 // title ends with it.
@@ -175,3 +195,8 @@ func SessionSignedIn(l Lang, at time.Time) string { return l.text().sessionSigne
 // SessionLastUsed says when a session was last used, at, as DateTime
 // shows it.
 func SessionLastUsed(l Lang, at time.Time) string { return l.text().sessionLastUsed(DateTime(l, at)) }
+
+// SecondStepWrong says the code given at a sign-in's second step was
+// wrong, and that left more tries are left, in the plural form left
+// takes in l.
+func SecondStepWrong(l Lang, left int) string { return l.text().secondStepWrong(left, l.form(left)) }

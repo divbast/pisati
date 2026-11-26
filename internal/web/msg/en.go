@@ -4,7 +4,11 @@
 package msg
 
 import (
+	"strconv"
 	"time"
+
+	"golang.org/x/text/feature/plural"
+	"golang.org/x/text/language"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -16,6 +20,9 @@ type english struct{}
 
 func (english) code() string     { return "en" }
 func (english) siteName() string { return "Pisati" }
+
+// tag is the language whose plural rules English's counts take.
+func (english) tag() language.Tag { return language.English }
 
 func (e english) pageTitle(page string) string { return page + " · " + e.siteName() }
 
@@ -129,4 +136,19 @@ func (e english) systemName(s auth.System) string {
 	case auth.SystemOther:
 	}
 	return e.unknownSystem()
+}
+
+func (english) secondStepWrong(left int, f plural.Form) string {
+	return "That code is wrong. You have " + strconv.Itoa(left) + " more " + tries(f) + "."
+}
+
+// tries is "try" or "tries", by the plural form f of its count: English
+// has one form for 1 and another for every other count.
+func tries(f plural.Form) string {
+	switch f {
+	case plural.One:
+		return "try"
+	case plural.Other, plural.Zero, plural.Two, plural.Few, plural.Many:
+	}
+	return "tries"
 }

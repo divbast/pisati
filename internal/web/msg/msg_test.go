@@ -4,6 +4,8 @@
 package msg_test
 
 import (
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +163,39 @@ func TestSessionTextsApproved(t *testing.T) {
 	}
 	if got := msg.DateTime(en, time.Date(2026, 1, 5, 9, 7, 0, 0, time.UTC)); got != "5 January 2026, 09:07 UTC" {
 		t.Errorf("DateTime of a day with one digit = %q, want 5 January 2026, 09:07 UTC", got)
+	}
+}
+
+// TestSecondStepWrongCounts: the count of tries left takes its plural
+// form by CLDR's rules for English: one for 1, other for every other
+// count, 0 among them.
+func TestSecondStepWrongCounts(t *testing.T) {
+	t.Parallel()
+
+	for n, want := range map[int]string{
+		1:  "That code is wrong. You have 1 more try.",
+		2:  "That code is wrong. You have 2 more tries.",
+		4:  "That code is wrong. You have 4 more tries.",
+		0:  "That code is wrong. You have 0 more tries.",
+		11: "That code is wrong. You have 11 more tries.",
+		21: "That code is wrong. You have 21 more tries.",
+	} {
+		if got := msg.SecondStepWrong(msg.English, n); got != want {
+			t.Errorf("SecondStepWrong(English, %d) = %q, want %q", n, got, want)
+		}
+	}
+	// A count below 0, which no caller gives, still gets a form, by its
+	// absolute value, as CLDR judges a count, and is written as it is; so
+	// does the one whose absolute value no int holds.
+	for n, want := range map[int]string{
+		-1:          "That code is wrong. You have -1 more try.",
+		-4:          "That code is wrong. You have -4 more tries.",
+		10_000_001:  "That code is wrong. You have 10000001 more tries.",
+		math.MinInt: "That code is wrong. You have " + strconv.Itoa(math.MinInt) + " more tries.",
+	} {
+		if got := msg.SecondStepWrong(msg.English, n); got != want {
+			t.Errorf("SecondStepWrong(English, %d) = %q, want %q", n, got, want)
+		}
 	}
 }
 
