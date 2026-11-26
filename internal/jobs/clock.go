@@ -9,9 +9,12 @@ import "time"
 // rivertype.TimeGenerator, which River takes in its configuration for
 // tests. River then takes from it the times its queries compare and
 // write: an insert's created_at and scheduled_at, each try's, and each
-// outcome's. Without it, an insert would take them from SQLite's
-// datetime('now'), which the SQLite driver reads from time.Now. River's own
-// services, its cleaner, rescuer and elector, read time.Now themselves.
+// outcome's, and every one of its services takes it, the elector among
+// them. Without it, an insert would take them from SQLite's
+// datetime('now'), which the SQLite driver reads from time.Now. The
+// services that measure an age read time.Now themselves: the job cleaner,
+// the rescuer, the queue and notification cleaners, and the reindexer's
+// schedule.
 type clock struct {
 	now func() time.Time
 }

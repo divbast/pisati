@@ -71,24 +71,36 @@ func (c *Client) Run(ctx context.Context) error {
 	return nil
 }
 
-// releaseOnStop is River's worker middleware that gives back a try the
+// workerMiddleware is River's worker middleware. It gives back a try the
 // stop cut off: one whose context River ended with context.Canceled while
 // Run stops. River would give one back itself only if its worker returned
 // that error, and not one of the worker's own, such as SQLite's for a
 // query the context interrupted. A JobSnooze of 0 makes the job ready at
 // once, and River takes back the attempt the try counted.
-type releaseOnStop struct {
+//
+// It logs a job its worker cancelled with river.JobCancel, River's way to
+// say that no try can succeed, as one that will not be tried again: River
+// logs it below what Pisati takes from River, and calls no error handler
+// for it. A try that panics never returns here.
+type workerMiddleware struct {
 	river.MiddlewareDefaults
 	client *Client
 }
 
-func (m *releaseOnStop) Work(ctx context.Context, _ *rivertype.JobRow, doInner func(context.Context) error) error {
+func (m *workerMiddleware) Work(ctx context.Context, job *rivertype.JobRow, doInner func(context.Context) error) error {
 	err := doInner(ctx)
 	// A try's time limit ends only the context River gives the worker,
 	// inside doInner, so a try that ran out of time ends with its error,
 	// and counts.
 	if err != nil && m.client.stopping.Load() && errors.Is(ctx.Err(), context.Canceled) {
 		return river.JobSnooze(0)
+	}
+	if cancelled, ok := errors.AsType[*rivertype.JobCancelError](err); ok {
+		var why string
+		if inner := cancelled.Unwrap(); inner != nil {
+			why = inner.Error()
+		}
+		logFailed(ctx, m.client.log, job, why)
 	}
 	return err
 }

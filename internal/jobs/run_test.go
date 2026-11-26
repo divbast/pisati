@@ -6,6 +6,7 @@ package jobs_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode/utf8"
 
 	"github.com/riverqueue/river"
 
@@ -146,7 +148,7 @@ func TestRetryBacksOffThenDiscards(t *testing.T) {
 		for k, rec := range retries {
 			want := map[string]string{
 				"kind": "test.job", "job_id": strconv.FormatInt(row.id, 10), "attempt": strconv.Itoa(k + 1),
-				"retry_in": jobs.Backoff(k+1, at(0.5)).String(), "error": "the far end is down",
+				"retry_in": jobs.Backoff(k+1, at(0.5)).String(), "error": "The far end is down.",
 			}
 			if !maps.Equal(rec.attrs, want) {
 				t.Errorf("retry %d logged %v, want %v", k+1, rec.attrs, want)
@@ -154,7 +156,7 @@ func TestRetryBacksOffThenDiscards(t *testing.T) {
 		}
 		if want := map[string]string{
 			"kind": "test.job", "job_id": strconv.FormatInt(row.id, 10), "attempt": strconv.Itoa(opts.MaxAttempts),
-			"error": "the far end is down",
+			"error": "The far end is down.",
 		}; !maps.Equal(failed[0].attrs, want) {
 			t.Errorf("the failure logged %v, want %v", failed[0].attrs, want)
 		}
@@ -262,41 +264,132 @@ func TestJobTimeoutEndsTheTry(t *testing.T) {
 }
 
 func TestPanicCancelsAtOnce(t *testing.T) {
+	// The arguments are a number the log must never show.
+	const args = 7_340_219
+	for _, c := range []struct {
+		name string
+		do   work[testArgs]
+		// logged is what the record gives for the panic: only the type of a
+		// value, which may hold the job's data, and a runtime error's own
+		// message, which holds none.
+		logged string
+	}{
+		{"a value that holds the job's data", func(_ context.Context, j *river.Job[testArgs]) error {
+			panic(fmt.Sprintf("the worker cannot handle job %d", j.Args.N))
+		}, "a value of type string"},
+		{"a runtime error", func(_ context.Context, j *river.Job[testArgs]) error {
+			// The first try's attempt is 1.
+			return fmt.Errorf("%d", 1/(j.Attempt-1))
+		}, "runtime error: integer divide by zero"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inBubble(t, func(t *testing.T, s *store.Store) {
+				var ts tries[testArgs]
+				opts := jobs.DefaultOptions()
+				cl, rec := newClient(t, s, registry{do: func(ctx context.Context, j *river.Job[testArgs]) error {
+					ts.add(j)
+					return c.do(ctx, j)
+				}}, opts, half)
+				insert(t, s, cl, testArgs{N: args})
+				stop := start(t, cl)
+				time.Sleep(opts.Poll)
+
+				row := onlyRow(t, s)
+				wantRow(t, row, "cancelled", 1)
+				if !row.finalizedAt.Valid || row.errors == "" {
+					t.Errorf("the cancelled job finished at %v with errors %s, want a time and the panic", row.finalizedAt,
+						row.errors)
+				}
+				// Never tried again, as a bug would only repeat: a retry would
+				// come after the first backoff.
+				time.Sleep(2 * jobs.Backoff(1, at(0.5)))
+				stopped(t, stop)
+				if n := len(ts.list()); n != 1 {
+					t.Errorf("%d tries, want 1", n)
+				}
+
+				errs := rec.atLeast(slog.LevelError)
+				if len(errs) != 1 {
+					t.Fatalf("%d records at error level, want Pisati's one: %+v", len(errs), errs)
+				}
+				got := errs[0]
+				if got.msg != "job handler crashed with a panic" || got.attrs["kind"] != "test.job" ||
+					got.attrs["job_id"] != strconv.FormatInt(row.id, 10) || got.attrs["attempt"] != "1" ||
+					got.attrs["panic"] != c.logged || got.attrs["stack"] == "" {
+					t.Errorf("the record %+v does not give the job's kind, ID and attempt, %q and a stack", got, c.logged)
+				}
+				if rec.mentions(strconv.Itoa(args)) {
+					t.Error("the log shows the job's arguments")
+				}
+			})
+		})
+	}
+}
+
+func TestCancelledJobLogged(t *testing.T) {
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var ts tries[testArgs]
 		opts := jobs.DefaultOptions()
 		c, rec := newClient(t, s, registry{do: func(_ context.Context, j *river.Job[testArgs]) error {
 			ts.add(j)
-			panic("the worker has a bug")
+			// River's way to say that no try can succeed.
+			return river.JobCancel(errors.New("this job can never run"))
 		}}, opts, half)
-		// The arguments are a number the log must never show.
-		const args = 7_340_219
-		insert(t, s, c, testArgs{N: args})
+		insert(t, s, c, testArgs{N: 1})
 		stop := start(t, c)
-		time.Sleep(opts.Poll)
+		time.Sleep(2 * jobs.Backoff(1, at(0.5)))
+		stopped(t, stop)
 
 		row := onlyRow(t, s)
 		wantRow(t, row, "cancelled", 1)
-		if !row.finalizedAt.Valid || !strings.Contains(row.errors, "the worker has a bug") {
-			t.Errorf("the cancelled job finished at %v with errors %s, want a time and the panic", row.finalizedAt, row.errors)
-		}
-		// Never tried again, as a bug would only repeat: a retry would come
-		// after the first backoff.
-		time.Sleep(2 * jobs.Backoff(1, at(0.5)))
-		stopped(t, stop)
 		if n := len(ts.list()); n != 1 {
 			t.Errorf("%d tries, want 1", n)
 		}
+		all := rec.all()
+		want := map[string]string{
+			"kind": "test.job", "job_id": strconv.FormatInt(row.id, 10), "attempt": "1", "error": "This job can never run.",
+		}
+		if len(all) != 1 || all[0].level != slog.LevelError ||
+			all[0].msg != "job marked as failed: it will not be tried again" || !maps.Equal(all[0].attrs, want) {
+			t.Errorf("logged %+v, want one error that the job will not be tried again, with %v", all, want)
+		}
+	})
+}
 
-		errs := rec.atLeast(slog.LevelError)
-		if len(errs) != 1 {
-			t.Fatalf("%d records at error level, want 1: %+v", len(errs), errs)
+func TestLoggedErrorsAreBounded(t *testing.T) {
+	// 3,000 bytes of two-byte letters: past the 1 KiB a logged error takes.
+	long := strings.Repeat("é", 1500)
+	inBubble(t, func(t *testing.T, s *store.Store) {
+		opts := jobs.DefaultOptions()
+		c, rec := newClient(t, s, registry{
+			do: func(_ context.Context, j *river.Job[testArgs]) error {
+				if j.Args.N == 2 {
+					return river.JobCancel(errors.New(long))
+				}
+				return errors.New(long)
+			},
+			once: func(context.Context, *river.Job[onceArgs]) error { return errors.New(long) },
+		}, opts, half)
+		// A retry, a job cancelled, and a job out of attempts.
+		insert(t, s, c, testArgs{N: 1}, testArgs{N: 2}, onceArgs{N: 3})
+		stop := start(t, c)
+		time.Sleep(opts.Poll)
+		stopped(t, stop)
+
+		all := rec.all()
+		if len(all) != 3 {
+			t.Fatalf("%d records, want 3: %+v", len(all), all)
 		}
-		if errs[0].attrs["kind"] != "test.job" || errs[0].attrs["job_id"] != strconv.FormatInt(row.id, 10) {
-			t.Errorf("the record %+v does not give the job's kind and ID, test.job and %d", errs[0], row.id)
-		}
-		if rec.mentions(strconv.Itoa(args)) {
-			t.Error("the log shows the job's arguments")
+		// The sentence of the error: its first letter a capital, and a full
+		// stop at its end.
+		whole := "É" + long[len("é"):] + "."
+		for _, r := range all {
+			got := r.attrs["error"]
+			if len(got) > 1024 || !utf8.ValidString(got) || !strings.HasSuffix(got, ".") ||
+				!strings.HasPrefix(whole, strings.TrimSuffix(got, ".")) || len(got) < 1000 {
+				t.Errorf("%q gives an error of %d bytes, valid UTF-8 %t; want at most 1 KiB of the error's sentence, "+
+					"cut at a letter, ending with its full stop", r.msg, len(got), utf8.ValidString(got))
+			}
 		}
 	})
 }
@@ -410,6 +503,13 @@ func TestRunDrainsOnShutdown(t *testing.T) {
 		}
 		if n := len(rec.find(deadlineWarning)); n != 0 {
 			t.Errorf("Run warned %d times that jobs were left at the deadline", n)
+		}
+		// A try the stop cut off says nothing of the job: no retry or
+		// failure of it is logged.
+		for _, msg := range []string{"job will be tried again", "job marked as failed: it will not be tried again"} {
+			if n := len(rec.find(msg)); n != 0 {
+				t.Errorf("%d records %q for the tries the stop cut off, want none", n, msg)
+			}
 		}
 	})
 }

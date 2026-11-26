@@ -92,13 +92,16 @@ func (p *retryPolicy) jitter() func() float64 {
 
 // errorHandler is River's error handler. A worker that panicked has its
 // job cancelled at once, kept as a discarded job is: a panic is a bug,
-// which trying again would only repeat. River logs the panic, with the
-// job's kind and ID, and keeps its value and stack with the job.
+// which trying again would only repeat. The panic is logged with the job's
+// kind, ID and attempt, the stack, and what describePanic says of its
+// value, never the value itself; River keeps its value and stack with the
+// job.
 //
 // A job whose worker returned an error is left to the retry policy, and
 // logged: as a warning while another try follows, with the wait the policy
 // plans for it, and as an error once its attempts are used up, when River
-// discards it. River calls neither for a try that the stop cut off.
+// discards it. River calls neither for a try that the stop cut off, nor
+// for a job its worker cancelled, which the worker middleware logs.
 type errorHandler struct {
 	policy *retryPolicy
 	log    *slog.Logger
@@ -107,14 +110,22 @@ type errorHandler struct {
 func (h errorHandler) HandleError(ctx context.Context, job *rivertype.JobRow, err error) *river.ErrorHandlerResult {
 	if job.Attempt < job.MaxAttempts {
 		h.log.WarnContext(ctx, "job will be tried again", "kind", job.Kind, "job_id", job.ID, "attempt", job.Attempt,
-			"retry_in", h.policy.plan(job).String(), "error", err.Error())
+			"retry_in", h.policy.plan(job).String(), "error", loggedError(err.Error()))
 		return nil
 	}
-	h.log.ErrorContext(ctx, "job marked as failed: it will not be tried again", "kind", job.Kind, "job_id", job.ID,
-		"attempt", job.Attempt, "error", err.Error())
+	logFailed(ctx, h.log, job, err.Error())
 	return nil
 }
 
-func (errorHandler) HandlePanic(context.Context, *rivertype.JobRow, any, string) *river.ErrorHandlerResult {
+func (h errorHandler) HandlePanic(ctx context.Context, job *rivertype.JobRow, panicVal any, trace string) *river.ErrorHandlerResult {
+	h.log.ErrorContext(ctx, "job handler crashed with a panic", "kind", job.Kind, "job_id", job.ID,
+		"attempt", job.Attempt, "panic", describePanic(panicVal), "stack", trace)
 	return &river.ErrorHandlerResult{SetCancelled: true}
+}
+
+// logFailed logs that job, whose try failed with the error message why,
+// will not be tried again.
+func logFailed(ctx context.Context, log *slog.Logger, job *rivertype.JobRow, why string) {
+	log.ErrorContext(ctx, "job marked as failed: it will not be tried again", "kind", job.Kind, "job_id", job.ID,
+		"attempt", job.Attempt, "error", loggedError(why))
 }

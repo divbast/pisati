@@ -5,8 +5,13 @@ package jobs
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"runtime"
+	"strings"
 	"sync/atomic"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ncruces/go-sqlite3"
 )
@@ -18,25 +23,40 @@ import (
 const riverLevel = slog.LevelWarn
 
 // fromRiver is the slog.Handler River logs through: it passes River's
-// records at riverLevel and above to inner, and drops the rest.
+// records at riverLevel and above to inner, and drops the rest, and two
+// more.
 //
-// It drops too, once stopping is set, a record whose error is SQLite's
-// for a query its context interrupted. River ends the contexts of its
-// services as it stops, and SQLite's driver then returns that error,
-// which wraps no context error. One of River's services, the elector,
-// tells a stop from a failure by the context error alone, and so would
-// log an error for each query it had running when Pisati stopped.
+// It drops River's record of a worker's panic, which gives the panic's
+// value as it is: a value that may hold the job's data. The error handler
+// logs Pisati's own record of the panic in its place.
+//
+// It drops too, once stopping is set, the elector's record of a failed
+// re-election whose error is SQLite's for a query its context interrupted.
+// River ends the contexts of its services as it stops, and SQLite's driver
+// then returns that error, which wraps no context error. The elector tells
+// a stop from a failure by the context error alone, and so would log an
+// error for each re-election it had running when Pisati stopped.
 type fromRiver struct {
 	inner    slog.Handler
 	stopping *atomic.Bool
 }
+
+// The ends of the messages of the two records of River's that fromRiver
+// drops: each starts with the name of the River service that logs it.
+const (
+	riverPanicked    = ": panic recovery; possible bug with Worker"
+	riverReelectFail = ": Error attempting reelection"
+)
 
 func (h fromRiver) Enabled(ctx context.Context, level slog.Level) bool {
 	return level >= riverLevel && h.inner.Enabled(ctx, level)
 }
 
 func (h fromRiver) Handle(ctx context.Context, r slog.Record) error {
-	if r.Level < riverLevel || h.stopping.Load() && interrupted(r) {
+	switch {
+	case r.Level < riverLevel,
+		strings.HasSuffix(r.Message, riverPanicked),
+		h.stopping.Load() && strings.HasSuffix(r.Message, riverReelectFail) && interrupted(r):
 		return nil
 	}
 	return h.inner.Handle(ctx, r)
@@ -59,4 +79,49 @@ func (h fromRiver) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h fromRiver) WithGroup(name string) slog.Handler {
 	return fromRiver{inner: h.inner.WithGroup(name), stopping: h.stopping}
+}
+
+// maxLoggedError bounds the error a record gives, in bytes.
+const maxLoggedError = 1 << 10
+
+// loggedError returns msg, an error's message, as a record gives it: a
+// sentence, as sentence makes it, cut to at most 1 KiB at the start of a
+// character, so that valid UTF-8 stays valid, and ending with its full
+// stop still.
+func loggedError(msg string) string {
+	msg = sentence(msg)
+	if len(msg) > maxLoggedError {
+		cut := maxLoggedError - len(".")
+		for cut > 0 && !utf8.RuneStart(msg[cut]) {
+			cut--
+		}
+		msg = msg[:cut] + "."
+	}
+	return msg
+}
+
+// sentence returns msg, an error's message, as a sentence: its first
+// letter a capital, and a full stop at its end, each added only where msg
+// has none. An empty msg says that the job gave no reason.
+func sentence(msg string) string {
+	if msg == "" {
+		return "The job failed, and gave no reason."
+	}
+	if r, n := utf8.DecodeRuneInString(msg); unicode.IsLower(r) {
+		msg = string(unicode.ToUpper(r)) + msg[n:]
+	}
+	if !strings.HasSuffix(msg, ".") {
+		msg += "."
+	}
+	return msg
+}
+
+// describePanic describes the value a worker panicked with, for the log.
+// A runtime error's message holds no data of the job's. Any other value
+// might hold the job's arguments, so only its type is given.
+func describePanic(v any) string {
+	if re, ok := v.(runtime.Error); ok {
+		return re.Error()
+	}
+	return fmt.Sprintf("a value of type %T", v)
 }

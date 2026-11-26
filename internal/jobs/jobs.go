@@ -57,7 +57,10 @@ type Options struct {
 	JobTimeout time.Duration
 	// RescueAfter is how long after a try began River gives it back, as
 	// one that a stopped process left running, its try counted. Longer
-	// than JobTimeout, so that no try still running is given back.
+	// than JobTimeout, so that a try whose worker returns once its context
+	// ends has ended before then. A worker that ignores its context may
+	// still be running when River gives its try back, and its job then
+	// runs twice at once.
 	RescueAfter time.Duration
 	// BackoffBase is how long a job waits after its first failed attempt,
 	// doubling after each attempt after it up to BackoffCap. Positive,
@@ -172,9 +175,10 @@ type Deps struct {
 	// keeps it as it is: register every worker before New.
 	Workers *river.Workers
 	// Clock gives the time each insert, try, retry and outcome is
-	// recorded at: time.Now in Pisati, as River's own services read
-	// time.Now. It is called from many goroutines at once, so it must be
-	// safe for concurrent use.
+	// recorded at, and the time River's elector, producer and scheduler
+	// read: time.Now in Pisati, as River's services that measure an age
+	// read time.Now themselves. It is called from many goroutines at
+	// once, so it must be safe for concurrent use.
 	Clock func() time.Time
 	// Rand is the source of the backoff's jitter, crypto/rand.Reader in
 	// Pisati. It is read from one goroutine at a time.
@@ -204,9 +208,11 @@ type Client struct {
 // New returns a Client of d.Store's job tables, which runs each job with
 // the worker d.Workers holds for its kind. River runs in poll-only mode,
 // so that it opens nothing but the database: no listener, process or
-// connection out. It reads its time from d.Clock, through its
-// configuration for tests, as in production; its own services, the
-// cleaner, the rescuer and the elector, read time.Now.
+// connection out. River reads its time from d.Clock, through its
+// configuration for tests, as in production: every one of its services
+// takes that clock. Those that measure an age read time.Now themselves:
+// the job cleaner, the rescuer, the queue and notification cleaners, and
+// the reindexer's schedule.
 //
 // New returns an error wrapping ErrInvalid, naming every problem at once,
 // when d.Store is not open, d.Workers, d.Clock, d.Rand or d.Log is nil,
@@ -245,7 +251,7 @@ func New(d Deps) (*Client, error) {
 		JobTimeout:                  o.JobTimeout,
 		Logger:                      slog.New(fromRiver{inner: d.Log.Handler(), stopping: &c.stopping}),
 		MaxAttempts:                 o.MaxAttempts,
-		Middleware:                  []rivertype.Middleware{&releaseOnStop{client: c}},
+		Middleware:                  []rivertype.Middleware{&workerMiddleware{client: c}},
 		PollOnly:                    true,
 		Queues:                      map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.Workers}},
 		// River's reindexer runs at midnight UTC, and its own list of
