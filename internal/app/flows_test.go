@@ -10,7 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -120,15 +120,22 @@ func (w *flowWorld) load(t *testing.T, tok auth.Token, k app.FlowKind) (app.Flow
 	return f, ok
 }
 
-// claim claims t's flow in a transaction of its own, as a submit does
-// before it checks a code, failing the test on an error.
-func (w *flowWorld) claim(t *testing.T, tok auth.Token) bool {
+// claim claims t's flow of kind k in a transaction of its own, and runs
+// then in it with the claim when it wins, as a submit does, failing the
+// test on an error; it reports whether the claim won.
+func (w *flowWorld) claim(t *testing.T, tok auth.Token, k app.FlowKind, then func(*storedb.Queries, app.Claimed) error) bool {
 	t.Helper()
 	var won bool
 	if err := w.s.InTx(t.Context(), func(q *storedb.Queries) error {
-		var err error
-		won, err = w.flows.Claim(t.Context(), q, tok)
-		return err
+		c, ok, err := w.flows.Claim(t.Context(), q, tok, k)
+		if err != nil || !ok {
+			return err
+		}
+		won = true
+		if then == nil {
+			return nil
+		}
+		return then(q, c)
 	}); err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
@@ -290,15 +297,10 @@ func TestFlowExpires(t *testing.T) {
 				var won bool
 				if err := s.InTx(t.Context(), func(q *storedb.Queries) error {
 					var err error
-					won, err = flows.Claim(t.Context(), q, tok)
+					_, won, err = flows.Claim(t.Context(), q, tok, kind.kind)
 					return err
 				}); err != nil || won {
 					t.Errorf("Claim of an expired flow = %t, %v; want false", won, err)
-				}
-				if err := s.InTx(t.Context(), func(q *storedb.Queries) error {
-					return flows.Spend(t.Context(), q, tok)
-				}); !errors.Is(err, app.ErrFlowGone) {
-					t.Errorf("Spend of an expired flow: %v, want ErrFlowGone", err)
 				}
 			})
 		})
@@ -318,12 +320,12 @@ func TestFlowSealed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open with FlowField().Assoc(%d): %v", id, err)
 	}
-	_, want, err := app.EncodeFlowState(st)
+	want, err := app.EncodeFlow(app.FlowTOTPSetup, app.ForUser(1), tok.Digest(), st)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(plain) != string(want) {
-		t.Error("the payload opens to something other than the state's encoding")
+		t.Error("the payload opens to something other than the flow's encoding: its kind, account, token and state")
 	}
 	for name, assoc := range map[string][]byte{
 		"another flow's row":    app.FlowField().Assoc(id + 1),
@@ -407,11 +409,11 @@ func TestFlowSave(t *testing.T) {
 			t.Errorf("Save of %s: %v, want an error that is not ErrFlowGone", name, err)
 		}
 	}
-	if !w.claim(t, tok) {
+	if !w.claim(t, tok, app.FlowTOTPSetup, nil) {
 		t.Fatal("the claim was lost")
 	}
 	if err := w.flows.Save(t.Context(), tok, totpSetup(t)); !errors.Is(err, app.ErrFlowGone) {
-		t.Errorf("Save of a spent flow: %v, want ErrFlowGone", err)
+		t.Errorf("Save of a claimed flow: %v, want ErrFlowGone", err)
 	}
 }
 
@@ -419,21 +421,25 @@ func TestFlowAttempts(t *testing.T) {
 	w := newFlowWorld(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	const limit = 5
-	if _, err := w.flows.Fail(t.Context(), tok, limit); err == nil || errors.Is(err, app.ErrFlowGone) {
-		t.Errorf("Fail of a flow no submit claimed: %v, want an error that is not ErrFlowGone", err)
-	}
-	if f, _ := w.load(t, tok, app.FlowSecondStep); f.Attempts != 0 || f.Spent {
-		t.Fatalf("a refused Fail changed the flow: %d attempts, spent %t", f.Attempts, f.Spent)
-	}
 	for n := 1; n <= limit; n++ {
-		if !w.claim(t, tok) {
+		// The claim commits first here, so that the flow loads as spent
+		// while it holds; a Claimed counts in a later transaction too.
+		var c app.Claimed
+		if !w.claim(t, tok, app.FlowSecondStep, func(_ *storedb.Queries, claimed app.Claimed) error {
+			c = claimed
+			return nil
+		}) {
 			t.Fatalf("attempt %d: the claim was lost", n)
 		}
 		if f, _ := w.load(t, tok, app.FlowSecondStep); !f.Spent {
 			t.Errorf("attempt %d: the claimed flow loads as not spent", n)
 		}
-		left, err := w.flows.Fail(t.Context(), tok, limit)
-		if err != nil {
+		var left int
+		if err := w.s.InTx(t.Context(), func(q *storedb.Queries) error {
+			var err error
+			left, err = w.flows.Fail(t.Context(), q, c, limit)
+			return err
+		}); err != nil {
 			t.Fatalf("attempt %d: Fail: %v", n, err)
 		}
 		if left != limit-n {
@@ -447,78 +453,91 @@ func TestFlowAttempts(t *testing.T) {
 			t.Errorf("attempt %d: spent %t, want %t", n, f.Spent, spent)
 		}
 	}
-	if w.claim(t, tok) {
+	if w.claim(t, tok, app.FlowSecondStep, nil) {
 		t.Error("a flow at its limit was claimed again")
 	}
-	if _, err := w.flows.Fail(t.Context(), randomToken(t), limit); !errors.Is(err, app.ErrFlowGone) {
-		t.Errorf("Fail of no flow: %v, want ErrFlowGone", err)
-	}
+
 	_, other := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
-	w.claim(t, other)
-	for _, bad := range []int{0, -1} {
-		if _, err := w.flows.Fail(t.Context(), other, bad); err == nil {
-			t.Errorf("Fail with the limit %d: no error", bad)
+	if w.claim(t, other, app.FlowTOTPSetup, nil) {
+		t.Error("a second step was claimed as a flow of another kind")
+	}
+	var stale app.Claimed
+	w.claim(t, other, app.FlowSecondStep, func(q *storedb.Queries, c app.Claimed) error {
+		stale = c
+		for _, bad := range []int{0, -1} {
+			if _, err := w.flows.Fail(t.Context(), q, c, bad); err == nil || errors.Is(err, app.ErrFlowGone) {
+				t.Errorf("Fail with the limit %d: %v, want a bug's error", bad, err)
+			}
 		}
+		if _, err := w.flows.Fail(t.Context(), q, app.Claimed{}, limit); err == nil || errors.Is(err, app.ErrFlowGone) {
+			t.Errorf("Fail of the zero Claimed: %v, want a bug's error", err)
+		}
+		if err := w.flows.Spend(t.Context(), q, app.Claimed{}); err == nil || errors.Is(err, app.ErrFlowGone) {
+			t.Errorf("Spend of the zero Claimed: %v, want a bug's error", err)
+		}
+		if _, err := w.flows.Fail(t.Context(), nil, c, limit); err == nil {
+			t.Error("Fail with no Queries: no error")
+		}
+		left, err := w.flows.Fail(t.Context(), q, c, limit)
+		if err != nil || left != limit-1 {
+			t.Errorf("Fail = %d, %v; want %d left", left, err, limit-1)
+		}
+		return nil
+	})
+	// The claim was given back: it counts and spends nothing any more.
+	if err := w.s.InTx(t.Context(), func(q *storedb.Queries) error {
+		if _, err := w.flows.Fail(t.Context(), q, stale, limit); !errors.Is(err, app.ErrFlowGone) {
+			t.Errorf("Fail of a claim given back: %v, want ErrFlowGone", err)
+		}
+		if err := w.flows.Spend(t.Context(), q, stale); !errors.Is(err, app.ErrFlowGone) {
+			t.Errorf("Spend of a claim given back: %v, want ErrFlowGone", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if left, err := w.flows.Fail(t.Context(), other, 1); err != nil || left != 0 {
-		t.Errorf("Fail with the limit 1 = %d, %v; want 0 left", left, err)
+	if f, _ := w.load(t, other, app.FlowSecondStep); f.Attempts != 1 || f.Spent {
+		t.Errorf("after a stale Fail and Spend: %d attempts, spent %t; want 1 and not spent", f.Attempts, f.Spent)
 	}
-	if f, _ := w.load(t, other, app.FlowSecondStep); !f.Spent {
+
+	_, third := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	w.claim(t, third, app.FlowSecondStep, func(q *storedb.Queries, c app.Claimed) error {
+		left, err := w.flows.Fail(t.Context(), q, c, 1)
+		if err != nil || left != 0 {
+			t.Errorf("Fail with the limit 1 = %d, %v; want 0 left", left, err)
+		}
+		return nil
+	})
+	if f, _ := w.load(t, third, app.FlowSecondStep); !f.Spent {
 		t.Error("the flow past a limit of 1 is not spent")
 	}
 }
 
-// TestFlowClaimOnce: of submits that claim one flow at once, one wins, and
-// only its failure is counted; every other sees the flow spent.
+// TestFlowClaimOnce: of submits that claim one flow at once, each in the
+// write transaction that holds its outcome, one wins; every other waits
+// for the lock, then finds the flow spent, and counts no failure.
 func TestFlowClaimOnce(t *testing.T) {
 	w := newFlowWorld(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	const submits = 8
-	start := make(chan struct{})
-	won := make(chan bool, submits)
-	// Every submit loads the flow, unspent, before any claims it.
-	var wg, loaded sync.WaitGroup
-	loaded.Add(submits)
-	for range submits {
-		wg.Go(func() {
-			if f, ok, err := w.flows.Load(t.Context(), tok, app.FlowSecondStep); err != nil || !ok || f.Spent {
-				t.Errorf("Load before the claims = %+v, %t, %v; want the flow, not spent", f, ok, err)
-			}
-			loaded.Done()
-			<-start
-			var claimed bool
-			if err := w.s.InTx(t.Context(), func(q *storedb.Queries) error {
-				var err error
-				claimed, err = w.flows.Claim(t.Context(), q, tok)
+	var winners atomic.Int64
+	together(t, submits, func() {
+		if err := w.s.InTx(t.Context(), func(q *storedb.Queries) error {
+			c, won, err := w.flows.Claim(t.Context(), q, tok, app.FlowSecondStep)
+			if err != nil || !won {
 				return err
-			}); err != nil {
-				t.Errorf("Claim: %v", err)
 			}
-			won <- claimed
-		})
-	}
-	loaded.Wait()
-	close(start)
-	wg.Wait()
-	close(won)
-	winners := 0
-	for claimed := range won {
-		if claimed {
-			winners++
+			winners.Add(1)
+			return w.flows.Spend(t.Context(), q, c)
+		}); err != nil {
+			t.Errorf("a submit's transaction: %v", err)
 		}
-	}
-	if winners != 1 {
-		t.Fatalf("%d of %d claims at once won, want exactly 1", winners, submits)
+	})
+	if n := winners.Load(); n != 1 {
+		t.Fatalf("%d of %d claims at once won, want exactly 1", n, submits)
 	}
 	if f, _ := w.load(t, tok, app.FlowSecondStep); !f.Spent || f.Attempts != 0 {
 		t.Errorf("after the claims: spent %t, %d attempts; want spent, and no failure counted", f.Spent, f.Attempts)
-	}
-	if _, err := w.flows.Fail(t.Context(), tok, 5); err != nil {
-		t.Fatalf("the winner's Fail: %v", err)
-	}
-	if f, _ := w.load(t, tok, app.FlowSecondStep); f.Spent || f.Attempts != 1 {
-		t.Errorf("after the winner's failure: spent %t, %d attempts; want 1 attempt, and the flow free again",
-			f.Spent, f.Attempts)
 	}
 }
 
@@ -534,12 +553,14 @@ func TestFlowSpentKept(t *testing.T) {
 		}
 		tok := token(t, c.Value)
 		time.Sleep(time.Minute)
-		if err := s.InTx(t.Context(), func(q *storedb.Queries) error { return flows.Spend(t.Context(), q, tok) }); err != nil {
-			t.Fatalf("Spend: %v", err)
-		}
-		// Spent twice, as a claim then the success it was for: still spent.
-		if err := s.InTx(t.Context(), func(q *storedb.Queries) error { return flows.Spend(t.Context(), q, tok) }); err != nil {
-			t.Fatalf("Spend again: %v", err)
+		if err := s.InTx(t.Context(), func(q *storedb.Queries) error {
+			claim, won, err := flows.Claim(t.Context(), q, tok, app.FlowSecondStep)
+			if err != nil || !won {
+				return errors.Join(err, errors.New("the claim was lost"))
+			}
+			return flows.Spend(t.Context(), q, claim)
+		}); err != nil {
+			t.Fatalf("Claim and Spend: %v", err)
 		}
 		time.Sleep(app.SecondStepLifetime - time.Minute - time.Millisecond)
 		f, ok, err := flows.Load(t.Context(), tok, app.FlowSecondStep)
@@ -692,6 +713,63 @@ func TestFlowLoadRefusesDamage(t *testing.T) {
 	}
 }
 
+// TestFlowRowBoundToItsState: a flow's row moved by hand to another
+// account, kind or token no longer agrees with its sealed state, and is
+// refused, never served as a flow of theirs.
+func TestFlowRowBoundToItsState(t *testing.T) {
+	idOf := func(t *testing.T, w *flowWorld, tok auth.Token) int64 {
+		t.Helper()
+		d := tok.Digest()
+		var id int64
+		if err := w.s.DB().QueryRowContext(t.Context(), `SELECT id FROM flows WHERE id_hash = ?`, d[:]).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	for name, change := range map[string]string{
+		"moved to another account": `UPDATE flows SET user_id = 2 WHERE id = ?`,
+		"moved to no account":      `UPDATE flows SET user_id = NULL WHERE id = ?`,
+		"given another kind":       `UPDATE flows SET kind = 'totp-setup' WHERE id = ?`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newFlowWorld(t)
+			_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+			exec(t, w.s, change, idOf(t, w, tok))
+			for _, k := range []app.FlowKind{app.FlowSecondStep, app.FlowTOTPSetup} {
+				if f, ok, err := w.flows.Load(t.Context(), tok, k); ok {
+					t.Errorf("Load(%s) of the changed row = %+v, %v; want it refused", k, f, err)
+				}
+			}
+			if _, _, err := w.flows.Load(t.Context(), tok, app.FlowSecondStep); name != "given another kind" && err == nil {
+				t.Error("Load of the changed row gave no error")
+			}
+			if _, _, err := w.flows.Load(t.Context(), tok, app.FlowTOTPSetup); name == "given another kind" && err == nil {
+				t.Error("Load of the row as its new kind gave no error")
+			}
+			if err := w.flows.Save(t.Context(), tok, totpSetup(t)); name == "given another kind" &&
+				(err == nil || errors.Is(err, app.ErrFlowGone)) {
+				t.Errorf("Save into the changed row: %v, want an error that is not ErrFlowGone", err)
+			}
+		})
+	}
+
+	t.Run("tokens swapped between rows", func(t *testing.T) {
+		w := newFlowWorld(t)
+		_, a := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+		_, b := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstProvider})
+		ida, idb := idOf(t, w, a), idOf(t, w, b)
+		da, db := a.Digest(), b.Digest()
+		exec(t, w.s, `UPDATE flows SET id_hash = x'00' WHERE id = ?`, ida)
+		exec(t, w.s, `UPDATE flows SET id_hash = ? WHERE id = ?`, da[:], idb)
+		exec(t, w.s, `UPDATE flows SET id_hash = ? WHERE id = ?`, db[:], ida)
+		for name, tok := range map[string]auth.Token{"the first": a, "the second": b} {
+			if f, ok, err := w.flows.Load(t.Context(), tok, app.FlowSecondStep); ok || err == nil {
+				t.Errorf("Load by %s token of the other's row = %+v, %t, %v; want an error", name, f, ok, err)
+			}
+		}
+	})
+}
+
 func TestFlowSweep(t *testing.T) {
 	w := newFlowWorld(t)
 	// 501 that expire at once, past one batch of 500, and one that lives.
@@ -750,24 +828,39 @@ func TestNewFlowsRefuses(t *testing.T) {
 		if err := f.Save(t.Context(), tok, &app.SecondStepState{First: 1}); err == nil {
 			t.Errorf("Save of %s: no error", name)
 		}
-		if _, err := f.Fail(t.Context(), tok, 5); err == nil {
-			t.Errorf("Fail of %s: no error", name)
-		}
 		if _, err := f.Sweep(t.Context()); err == nil {
 			t.Errorf("Sweep of %s: no error", name)
 		}
 		if err := s.InTx(t.Context(), func(q *storedb.Queries) error {
-			_, err := f.Claim(t.Context(), q, tok)
-			return err
-		}); err == nil {
-			t.Errorf("Claim of %s: no error", name)
-		}
-		if err := s.InTx(t.Context(), func(q *storedb.Queries) error { return f.Spend(t.Context(), q, tok) }); err == nil {
-			t.Errorf("Spend of %s: no error", name)
+			_, _, err := f.Claim(t.Context(), q, tok, app.FlowSecondStep)
+			if err == nil {
+				t.Errorf("Claim of %s: no error", name)
+			}
+			if _, err := f.Fail(t.Context(), q, app.Claimed{}, 5); err == nil {
+				t.Errorf("Fail of %s: no error", name)
+			}
+			if err := f.Spend(t.Context(), q, app.Claimed{}); err == nil {
+				t.Errorf("Spend of %s: no error", name)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if err := newFlows(t, s, k, time.Now, httpsBase).Made(); err != nil {
+	made := newFlows(t, s, k, time.Now, httpsBase)
+	if err := made.Made(); err != nil {
 		t.Errorf("Made of Flows NewFlows made: %v", err)
+	}
+	if _, _, err := made.Claim(t.Context(), nil, tok, app.FlowSecondStep); err == nil {
+		t.Error("Claim with no Queries: no error")
+	}
+	if err := s.InTx(t.Context(), func(q *storedb.Queries) error {
+		if _, _, err := made.Claim(t.Context(), q, tok, 0); err == nil {
+			t.Error("Claim of the zero kind: no error")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -794,16 +887,22 @@ func sameState(a, b app.FlowState) bool {
 	}
 }
 
-// FuzzFlowState: a payload's state decodes to a state that encodes and
-// decodes back to itself, or not at all, whatever the bytes; and every
-// variant comes back whole from its encoding.
+// FuzzFlowState: a payload decodes to a flow, of a kind, an account or
+// none, a token's SHA-256 and a state, that encodes and decodes back to
+// itself, or not at all, whatever the bytes; and every variant, for an
+// account or none, comes back whole from its encoding.
 func FuzzFlowState(f *testing.F) {
-	// The seeds' keys and codes are counted bytes, and their payloads are
-	// encoded as the test runs, so that no key is spelt in the source.
+	// The seeds' keys, codes and digest are counted bytes, and their
+	// payloads are encoded as the test runs, so that no key is spelt in
+	// the source.
 	keyBytes := make([]byte, 20)
+	digestBytes := make([]byte, 32)
 	codeBytes := make([]byte, 15*auth.RecoveryCodesPerSet)
 	for i := range codeBytes {
 		codeBytes[i] = byte(i + 1)
+		if i < len(digestBytes) {
+			digestBytes[i] = byte(i + 1)
+		}
 		if i < len(keyBytes) {
 			keyBytes[i] = byte(i + 1)
 		}
@@ -816,35 +915,44 @@ func FuzzFlowState(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	_, unconfirmed, err := app.EncodeFlowState(&app.TOTPSetupState{Key: seedKey})
+	digest := auth.Digest(digestBytes)
+	second, err := app.EncodeFlow(app.FlowSecondStep, app.ForUser(7), digest, &app.SecondStepState{First: app.FirstPassword})
 	if err != nil {
 		f.Fatal(err)
 	}
-	f.Add(uint8(1), []byte(`{"first":"password"}`), uint8(1), keyBytes, []byte{}, false)
-	f.Add(uint8(2), unconfirmed, uint8(2), keyBytes, codeBytes, true)
+	unconfirmed, err := app.EncodeFlow(app.FlowTOTPSetup, app.ForNoUser(), digest, &app.TOTPSetupState{Key: seedKey})
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(second, int64(7), digestBytes, uint8(1), keyBytes, []byte{}, false)
+	f.Add(unconfirmed, int64(0), digestBytes, uint8(2), keyBytes, codeBytes, true)
 	// A confirmed set-up of one code, which its rules refuse.
 	oneCode := strings.Replace(string(unconfirmed), `"codes":[]`, `"codes":["`+seedCode.Reveal()+`"]`, 1)
 	oneCode = strings.Replace(oneCode, `"confirmed":false`, `"confirmed":true`, 1)
-	f.Add(uint8(2), []byte(oneCode), uint8(1), keyBytes, codeBytes[:15], true)
-	f.Add(uint8(2), []byte(`{"key":"","codes":null,"confirmed":true}`), uint8(0), []byte{}, []byte{1}, true)
-	f.Add(uint8(1), []byte(`{"first":"password"} {}`), uint8(9), []byte{}, []byte{}, false)
-	f.Add(uint8(3), []byte(`null`), uint8(2), []byte{}, []byte{}, false)
-	f.Fuzz(func(t *testing.T, kind uint8, payload []byte, first uint8, key, codes []byte, confirmed bool) {
-		k := app.FlowKind(kind % 6)
-		if st, err := app.DecodeFlowState(k, payload); err == nil {
-			gotKind, again, err := app.EncodeFlowState(st)
-			if err != nil || gotKind != k {
-				t.Fatalf("a decoded state does not encode as its kind: %v, %v", gotKind, err)
+	f.Add([]byte(oneCode), int64(-3), digestBytes[:31], uint8(1), keyBytes, codeBytes[:15], true)
+	f.Add([]byte(strings.Replace(string(second), `"user":7`, `"user":0`, 1)), int64(1), []byte{}, uint8(0), []byte{},
+		[]byte{1}, true)
+	f.Add(append(append([]byte{}, second...), "{}"...), int64(2), digestBytes, uint8(9), []byte{}, []byte{}, false)
+	f.Add([]byte(`null`), int64(1), make([]byte, 32), uint8(2), []byte{}, []byte{}, false)
+	f.Fuzz(func(t *testing.T, payload []byte, user int64, digestIn []byte, first uint8, key, codes []byte, confirmed bool) {
+		if k, who, d, st, err := app.DecodeFlow(payload); err == nil {
+			again, err := app.EncodeFlow(k, who, d, st)
+			if err != nil {
+				t.Fatalf("a decoded flow of %s does not encode: %v", k, err)
 			}
-			back, err := app.DecodeFlowState(k, again)
-			if err != nil || !sameState(st, back) {
-				t.Fatalf("a decoded state does not come back from its encoding: %v", err)
+			k2, who2, d2, back, err := app.DecodeFlow(again)
+			if err != nil || k2 != k || who2 != who || d2 != d || !sameState(st, back) {
+				t.Fatalf("a decoded flow of %s does not come back from its encoding: %v", k, err)
 			}
 		}
 
 		// Every variant, built from the input, round trips.
-		var states []app.FlowState
-		states = append(states, &app.SecondStepState{First: app.FirstFactor(first % 4)})
+		who := app.ForNoUser()
+		if user > 0 {
+			who = app.ForUser(auth.UserID(user))
+		}
+		var d auth.Digest
+		copy(d[:], digestIn)
 		setup := &app.TOTPSetupState{Confirmed: confirmed}
 		if len(key) >= 20 {
 			if tk, err := auth.NewTOTPKey([20]byte(key[:20])); err == nil {
@@ -856,15 +964,17 @@ func FuzzFlowState(f *testing.F) {
 				setup.Codes = append(setup.Codes, c)
 			}
 		}
-		states = append(states, setup)
-		for _, st := range states {
-			gotKind, b, err := app.EncodeFlowState(st)
+		for k, st := range map[app.FlowKind]app.FlowState{
+			app.FlowSecondStep: &app.SecondStepState{First: app.FirstFactor(first % 4)},
+			app.FlowTOTPSetup:  setup,
+		} {
+			b, err := app.EncodeFlow(k, who, d, st)
 			if err != nil {
 				continue
 			}
-			back, err := app.DecodeFlowState(gotKind, b)
-			if err != nil || !sameState(st, back) {
-				t.Fatalf("a state of %s does not come back from its encoding: %v", gotKind, err)
+			k2, who2, d2, back, err := app.DecodeFlow(b)
+			if err != nil || k2 != k || who2 != who || d2 != d || !sameState(st, back) {
+				t.Fatalf("a flow of %s does not come back from its encoding: %v", k, err)
 			}
 		}
 	})

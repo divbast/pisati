@@ -33,12 +33,18 @@ func (c *Credentials) ReplaceRecoveryCodes(ctx context.Context, user auth.UserID
 	return c.store.InTx(ctx, func(q *storedb.Queries) error { return c.replaceRecoveryCodes(ctx, q, user, set) })
 }
 
-// EncodeFlowState is encodeFlowState, for the tests: the kind of st, and
-// st as a flow's payload holds it before it is sealed.
-func EncodeFlowState(st FlowState) (FlowKind, []byte, error) { return encodeFlowState(st) }
+// EncodeFlow is encodeFlow, for the tests: a flow of kind k for who, whose
+// token's SHA-256 is digest, holding st, as its payload holds it before
+// it is sealed.
+func EncodeFlow(k FlowKind, who FlowFor, digest auth.Digest, st FlowState) ([]byte, error) {
+	return encodeFlow(sealedFlow{kind: k, who: who, digest: digest, state: st})
+}
 
-// DecodeFlowState is decodeFlowState, for the tests.
-func DecodeFlowState(k FlowKind, b []byte) (FlowState, error) { return decodeFlowState(k, b) }
+// DecodeFlow is decodeFlow, for the tests.
+func DecodeFlow(b []byte) (FlowKind, FlowFor, auth.Digest, FlowState, error) {
+	sf, err := decodeFlow(b)
+	return sf.kind, sf.who, sf.digest, sf.state, err
+}
 
 // Record records events in the security log of user in one transaction,
 // as a use case that records them together does: every event through the

@@ -40,7 +40,8 @@ const (
 
 // ErrFlowGone is a flow that a token no longer names for what was asked:
 // there is none, it was replaced by the browser's next one, it has
-// expired, it is of another kind, or, for Save, it is spent.
+// expired, it is of another kind, or, for Save, it is spent; or, for Fail
+// and Spend, a claim that no longer holds.
 var ErrFlowGone = errors.New("the flow has ended, or another has replaced it")
 
 // FlowKind is what a flow is for, which sets its lifetime and the state it
@@ -176,7 +177,8 @@ const (
 
 // FlowFor is whom a flow is for: an account, ForUser, or none yet,
 // ForNoUser, as a sign-in with a passkey or the OIDC provider begins.
-// The zero FlowFor says neither, and Start refuses it.
+// The zero FlowFor says neither, and Start refuses it. FlowFors compare
+// with ==.
 type FlowFor struct {
 	user  auth.UserID
 	owner flowOwner
@@ -193,6 +195,37 @@ func ForNoUser() FlowFor {
 	return FlowFor{owner: ownedByNoUser}
 }
 
+// User returns the account w names, or false when it names none: for
+// ForNoUser and the zero FlowFor.
+func (w FlowFor) User() (auth.UserID, bool) {
+	if w.owner != ownedByUser {
+		return 0, false
+	}
+	return w.user, true
+}
+
+// check returns an error for the zero FlowFor, and for a ForUser of a
+// user that is not positive.
+func (w FlowFor) check() error {
+	switch w.owner {
+	case ownedByUser:
+		if w.user <= 0 {
+			return fmt.Errorf("the flow is for the user ID %d, which is not above 0", w.user)
+		}
+		return nil
+	case ownedByNoUser:
+		return nil
+	}
+	return errors.New("the flow is for no one: it was given the zero FlowFor")
+}
+
+// column returns w as the flows table's user_id holds it: NULL for no
+// account.
+func (w FlowFor) column() sql.NullInt64 {
+	user, ok := w.User()
+	return sql.NullInt64{Int64: int64(user), Valid: ok}
+}
+
 // Flow is a flow as Load finds it: its state, how many failed attempts
 // Fail has counted on it, and whether it is spent, by a submit that
 // claimed it or by the success it was for. A spent flow is kept until it
@@ -201,23 +234,48 @@ type Flow struct {
 	State    FlowState
 	Attempts int
 	Spent    bool
-	// user is the flow's account, 0 for none.
-	user auth.UserID
+	// who is whom the flow is for, as its sealed state says, which Load
+	// has checked against the row.
+	who FlowFor
 }
 
 // User returns the account the flow is for, or false for a flow with none
 // yet.
 func (f Flow) User() (auth.UserID, bool) {
-	return f.user, f.user > 0
+	return f.who.User()
+}
+
+// Claimed is a flow that one submit claimed with Claim, and holds still:
+// the proof Fail and Spend ask for, so that only the winner of a claim
+// counts a failure or spends the flow. Its fields are unexported, so a
+// Claimed comes from Claim alone. The zero Claimed is no claim: Fail and
+// Spend refuse it.
+type Claimed struct {
+	// id is the flow's row, and at the time the claim marked it spent at,
+	// which the row keeps while the claim holds.
+	id, at int64
 }
 
 // Flows keeps each browser's flow: the state of a sign-in or a set-up
 // between the requests of its steps, in the database, named by a cookie
 // that holds its token. The token is an auth.Token, 256 bits from the
 // random source, and only its SHA-256 is stored, with the flow's kind,
-// its account, its state sealed with the keyring for FlowField in its
-// row, the failed attempts on it, and when it was spent. A browser has
-// one flow at a time: Start replaces the one before.
+// its account, the failed attempts on it, when it was spent, and its
+// state, sealed with the keyring for FlowField in its row. The sealed
+// state names the flow's kind, account and token's SHA-256 too, and a
+// flow whose row disagrees with them is refused: a row moved to another
+// account or another token opens as no flow of theirs. A browser has one
+// flow at a time: Start replaces the one before.
+//
+// A submit that checks a code, or ends a ceremony, does it in one write
+// transaction, through the Queries it runs: it claims the flow first,
+// with Claim; only the winner checks the credential, with
+// Credentials.CheckTOTP or UseRecoveryCode in the same transaction; and
+// the same transaction then holds the outcome. On success, the session,
+// the events and Spend; on failure, Fail, which gives the claim back
+// until the limit. The transaction holds the database's write lock from
+// its start, so a second submit of the same code waits for it, then finds
+// the flow spent, and counts no failure.
 //
 // The cookie is set as every cookie of Pisati's is (HttpOnly,
 // SameSite=Lax, Path=/, no Domain): __Host-pisati-flow and Secure over
@@ -284,7 +342,8 @@ func (f *Flows) CookieName() string {
 }
 
 // Clear returns a cookie that expires the flow cookie at once: of the same
-// name and attributes, empty and with Max-Age=0. It touches no database.
+// name and attributes, empty and with a Max-Age below 0. It touches no
+// database.
 func (f *Flows) Clear() http.Cookie {
 	if f == nil {
 		return cookieSpec{}.cookie("", -1)
@@ -297,7 +356,8 @@ func (f *Flows) Clear() http.Cookie {
 // flow: prev is the token of the flow cookie the request came with, whose
 // flow it deletes, of whatever kind, in the same transaction; the zero
 // Token, for a request with no flow cookie, deletes none. The state is
-// sealed for the new row, which is inserted and sealed in one transaction.
+// sealed for the new row, with the kind, who and the token's SHA-256,
+// and the row is inserted and sealed in one transaction.
 //
 // A st that is not of kind k, or that breaks its variant's rules, the zero
 // FlowFor, and a ForUser of a user that is not positive or has no
@@ -308,25 +368,14 @@ func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who Flow
 		return http.Cookie{}, err
 	}
 	var errs []error
-	kind, plain, err := encodeFlowState(st)
-	defer clear(plain)
-	switch {
-	case err != nil:
+	if kind, err := kindOf(st); err != nil {
 		errs = append(errs, err)
-	case kind != k:
+	} else if kind != k {
 		errs = append(errs, fmt.Errorf("the state is a flow of %s, but the flow asked for is of the kind %d %q", kind, k,
 			k.String()))
 	}
-	user := sql.NullInt64{}
-	switch who.owner {
-	case ownedByUser:
-		if who.user <= 0 {
-			errs = append(errs, fmt.Errorf("the flow is for the user ID %d, which is not above 0", who.user))
-		}
-		user = sql.NullInt64{Int64: int64(who.user), Valid: true}
-	case ownedByNoUser:
-	default:
-		errs = append(errs, errors.New("the flow is for no one: it was given the zero FlowFor"))
+	if err := who.check(); err != nil {
+		errs = append(errs, err)
 	}
 	if err := errors.Join(errs...); err != nil {
 		return http.Cookie{}, fmt.Errorf("app.Flows.Start cannot start the flow asked for, %s: %w", bug, err)
@@ -336,6 +385,11 @@ func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who Flow
 		return http.Cookie{}, err
 	}
 	digest := tok.Digest()
+	plain, err := encodeFlow(sealedFlow{kind: k, who: who, digest: digest, state: st})
+	defer clear(plain)
+	if err != nil {
+		return http.Cookie{}, fmt.Errorf("app.Flows.Start cannot start the flow asked for, %s: %w", bug, err)
+	}
 	now := f.clock()
 	if err := f.store.InTx(ctx, func(q *storedb.Queries) error {
 		if old := prev.Digest(); old != (auth.Digest{}) {
@@ -344,7 +398,7 @@ func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who Flow
 			}
 		}
 		id, err := q.InsertFlow(ctx, storedb.InsertFlowParams{
-			IDHash: digest[:], Kind: k.String(), UserID: user,
+			IDHash: digest[:], Kind: k.String(), UserID: who.column(),
 			CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(k.Lifetime()).UnixMilli(),
 		})
 		if err != nil {
@@ -357,8 +411,8 @@ func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who Flow
 	return f.cookie.cookie(tok.Reveal(), int(k.Lifetime()/time.Second)), nil
 }
 
-// seal stores plain, a state as encodeFlowState writes it, sealed for the
-// row id, as that flow's state, through q.
+// seal stores plain, a flow as encodeFlow writes it, sealed for the row
+// id, as that flow's payload, through q.
 func (f *Flows) seal(ctx context.Context, q *storedb.Queries, id int64, plain []byte) error {
 	sealed, err := f.keys.Seal(plain, FlowField().Assoc(id))
 	if err != nil {
@@ -374,12 +428,53 @@ func (f *Flows) seal(ctx context.Context, q *storedb.Queries, id int64, plain []
 	return nil
 }
 
+// storedFlow is a flow's row, as read reads it, its sealed payload
+// opened and checked against the row.
+type storedFlow struct {
+	id   int64
+	flow Flow
+}
+
+// read returns the flow of kind k whose token hashes to digest, through
+// q, unless it has expired: its payload opened and decoded, and refused,
+// as no flow this Pisati writes, unless the kind, the account and the
+// token's SHA-256 it names are the row's.
+func (f *Flows) read(ctx context.Context, q *storedb.Queries, digest auth.Digest, k FlowKind) (storedFlow, bool, error) {
+	row, err := q.GetFlow(ctx, storedb.GetFlowParams{IDHash: digest[:], Kind: k.String(), Now: f.clock().UnixMilli()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return storedFlow{}, false, nil
+	}
+	if err != nil {
+		return storedFlow{}, false, fmt.Errorf("the flow cannot be read from the database: %w", err)
+	}
+	plain, err := f.keys.Open(row.Payload, FlowField().Assoc(row.ID))
+	if err != nil {
+		return storedFlow{}, false, fmt.Errorf("the state of a flow of %s cannot be decrypted: %w", k, err)
+	}
+	sf, err := decodeFlow(plain)
+	clear(plain)
+	if err != nil {
+		return storedFlow{}, false, err
+	}
+	if sf.kind != k || sf.who.column() != row.UserID || !sf.digest.Equal(digest) {
+		return storedFlow{}, false, fmt.Errorf("a flow's row in the database is not the one its sealed state names: its "+
+			"kind, account or token was changed outside Pisati. The flow is not used; %s", restoreAdvice)
+	}
+	return storedFlow{id: row.ID, flow: Flow{
+		State: sf.state, Attempts: int(row.Attempts), Spent: row.SpentAt.Valid, who: sf.who,
+	}}, true, nil
+}
+
+// restoreAdvice ends the message of a row that this Pisati never writes.
+const restoreAdvice = "if the database was changed by hand, restore a backup with pisati restore"
+
 // Load returns the flow of kind k that t names, or false when it names
 // none: the zero Token, which reads no database, a token with no flow, a
 // flow replaced or expired, and a flow of another kind. A spent flow
-// loads, with Spent, until it expires. A flow whose state does not open
-// or decode, as no flow this Pisati writes, is an error, never taken for
-// none; so is a kind that is not one of the constants.
+// loads, with Spent, until it expires. It reads outside any transaction.
+// A flow whose state does not open or decode, or whose row disagrees with
+// the kind, account or token its sealed state names, is an error, never
+// taken for none; so is a kind that is not one of the constants.
 func (f *Flows) Load(ctx context.Context, t auth.Token, k FlowKind) (Flow, bool, error) {
 	if err := f.Made(); err != nil {
 		return Flow{}, false, err
@@ -391,41 +486,37 @@ func (f *Flows) Load(ctx context.Context, t auth.Token, k FlowKind) (Flow, bool,
 	if digest == (auth.Digest{}) {
 		return Flow{}, false, nil
 	}
-	row, err := f.store.Queries().GetFlow(ctx, storedb.GetFlowParams{
-		IDHash: digest[:], Kind: k.String(), Now: f.clock().UnixMilli(),
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return Flow{}, false, nil
-	}
-	if err != nil {
-		return Flow{}, false, fmt.Errorf("the flow cannot be read from the database: %w", err)
-	}
-	plain, err := f.keys.Open(row.Payload, FlowField().Assoc(row.ID))
-	if err != nil {
-		return Flow{}, false, fmt.Errorf("the state of a flow of %s cannot be decrypted: %w", k, err)
-	}
-	st, err := decodeFlowState(k, plain)
-	clear(plain)
-	if err != nil {
+	sf, ok, err := f.read(ctx, f.store.Queries(), digest, k)
+	if err != nil || !ok {
 		return Flow{}, false, err
 	}
-	flow := Flow{State: st, Attempts: int(row.Attempts), Spent: row.SpentAt.Valid}
-	if row.UserID.Valid {
-		flow.user = auth.UserID(row.UserID.Int64)
-	}
-	return flow, true, nil
+	return sf.flow, true, nil
 }
 
-// Save stores st as the state of the flow t names, sealed for its row, in
-// place of the state it held. It returns ErrFlowGone, changing nothing,
-// unless t names an unspent flow of st's kind that has not expired. A st
-// that breaks its variant's rules is a bug, and an error.
+// Save stores st as the state of the flow t names, sealed for its row,
+// in place of the state it held, in a transaction of its own. It returns
+// ErrFlowGone, changing nothing, unless t names an unspent flow of st's
+// kind that has not expired. A st that breaks its variant's rules is a
+// bug, and an error, and so is a row that disagrees with its sealed
+// state, as Load says.
+//
+// Save is last-writer-wins: of two Saves of one flow at once, each
+// succeeds, and the state kept is the one that commits last. A step whose
+// saves must not race claims the flow first: Save refuses a claimed flow,
+// as it refuses any spent one, so while a step holds the claim no other
+// request's Save lands.
 func (f *Flows) Save(ctx context.Context, t auth.Token, st FlowState) error {
 	if err := f.Made(); err != nil {
 		return err
 	}
-	k, plain, err := encodeFlowState(st)
-	defer clear(plain)
+	k, err := kindOf(st)
+	if err == nil {
+		// The state's own rules first, so that a bug is never taken for a
+		// flow that is gone.
+		var state []byte
+		state, err = encodeState(st)
+		clear(state)
+	}
 	if err != nil {
 		return fmt.Errorf("app.Flows.Save cannot save the state it was given, %s: %w", bug, err)
 	}
@@ -434,114 +525,96 @@ func (f *Flows) Save(ctx context.Context, t auth.Token, st FlowState) error {
 		return ErrFlowGone
 	}
 	return f.store.InTx(ctx, func(q *storedb.Queries) error {
-		id, err := q.UnspentFlowID(ctx, storedb.UnspentFlowIDParams{
-			IDHash: digest[:], Kind: k.String(), Now: f.clock().UnixMilli(),
-		})
-		if errors.Is(err, sql.ErrNoRows) {
+		sf, ok, err := f.read(ctx, q, digest, k)
+		switch {
+		case err != nil:
+			return err
+		case !ok, sf.flow.Spent:
 			return ErrFlowGone
 		}
+		plain, err := encodeFlow(sealedFlow{kind: k, who: sf.flow.who, digest: digest, state: st})
+		defer clear(plain)
 		if err != nil {
-			return fmt.Errorf("the flow cannot be read from the database: %w", err)
+			return fmt.Errorf("app.Flows.Save cannot save the state it was given, %s: %w", bug, err)
 		}
-		return f.seal(ctx, q, id, plain)
+		return f.seal(ctx, q, sf.id, plain)
 	})
 }
 
-// Claim marks the flow t names spent, through q, as Spend does, and
-// reports whether this call did: false when the flow was spent already,
-// by another submit's claim or by its success, or when there is no such
-// flow, or it has expired. Of claims of one flow at once, exactly one
-// wins. A submit that checks a code on a flow claims it first, in a
-// transaction of its own that commits at once, and only the winner checks
-// the code: so a second submit of the same code, or one that overlaps it,
-// finds the flow spent, and counts no failure. The winner then either
-// keeps the flow spent, as its success, or gives it back with Fail.
-// CheckTOTP and UseRecoveryCode run outside any transaction, so they come
-// after the claim's transaction, never inside it.
-func (f *Flows) Claim(ctx context.Context, q *storedb.Queries, t auth.Token) (bool, error) {
+// Claim claims the flow of kind k that t names, through q, by marking it
+// spent, and returns the claim, and whether this call won it: false when
+// the flow was spent already, by another submit's claim or by its
+// success, or when there is no such flow of kind k, or it has expired. Of
+// claims of one flow at once, exactly one wins. A submit claims its flow
+// first, in the write transaction that then checks the credential and
+// holds the outcome, as Flows describes: the winner then keeps the flow
+// spent with Spend, or gives it back with Fail.
+func (f *Flows) Claim(ctx context.Context, q *storedb.Queries, t auth.Token, k FlowKind) (Claimed, bool, error) {
 	if err := f.Made(); err != nil {
-		return false, err
+		return Claimed{}, false, err
+	}
+	if q == nil || k.String() == "" {
+		return Claimed{}, false, fmt.Errorf("app.Flows.Claim was given no Queries, or the kind %d, which is none, %s", k,
+			bug)
 	}
 	digest := t.Digest()
 	if digest == (auth.Digest{}) {
-		return false, nil
+		return Claimed{}, false, nil
 	}
-	n, err := q.ClaimFlow(ctx, storedb.ClaimFlowParams{Now: f.clock().UnixMilli(), IDHash: digest[:]})
+	now := f.clock().UnixMilli()
+	id, err := q.ClaimFlow(ctx, storedb.ClaimFlowParams{Now: now, IDHash: digest[:], Kind: k.String()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return Claimed{}, false, nil
+	}
 	if err != nil {
-		return false, fmt.Errorf("the flow cannot be claimed in the database: %w", err)
+		return Claimed{}, false, fmt.Errorf("the flow cannot be claimed in the database: %w", err)
 	}
-	return n == 1, nil
+	return Claimed{id: id, at: now}, true, nil
 }
 
-// Fail counts a failed attempt on the flow t names, which this submit
-// claimed with Claim before its check failed, and returns how many
-// attempts are left before limit: limit less the attempts counted. While
-// some are left, it gives the flow back, unspent, for the browser's next
-// try; at the limit, it leaves the flow spent, and the browser starts
-// again. It returns ErrFlowGone when t names no flow, or one that has
-// expired. A flow that no submit has claimed, and a limit that is not
-// positive, are each a bug, and an error, and change nothing.
-func (f *Flows) Fail(ctx context.Context, t auth.Token, limit int) (int, error) {
+// Fail counts a failed attempt on the flow c claimed, through q, and
+// returns how many attempts are left before limit: limit less the
+// attempts counted. While some are left, it gives the flow back, unspent,
+// for the browser's next try; at the limit, it leaves the flow spent, and
+// the browser starts again. It returns ErrFlowGone, counting nothing,
+// when c's claim no longer holds: given back already, or the flow gone.
+// The zero Claimed, a nil q and a limit that is not positive are each a
+// bug, and an error.
+func (f *Flows) Fail(ctx context.Context, q *storedb.Queries, c Claimed, limit int) (int, error) {
 	if err := f.Made(); err != nil {
 		return 0, err
 	}
-	if limit <= 0 {
-		return 0, fmt.Errorf("app.Flows.Fail was given the limit %d, but a limit is above 0, %s", limit, bug)
+	if q == nil || c.id <= 0 || limit <= 0 {
+		return 0, fmt.Errorf("app.Flows.Fail was given no Queries, the zero Claimed or the limit %d, but it takes a claim "+
+			"that Claim won and a limit above 0, %s", limit, bug)
 	}
-	digest := t.Digest()
-	if digest == (auth.Digest{}) {
+	attempts, err := q.FailClaimedFlow(ctx, storedb.FailClaimedFlowParams{Tries: int64(limit), ID: c.id, ClaimedAt: c.at})
+	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrFlowGone
 	}
-	var left int
-	err := f.store.InTx(ctx, func(q *storedb.Queries) error {
-		row, err := q.FlowAttempts(ctx, storedb.FlowAttemptsParams{IDHash: digest[:], Now: f.clock().UnixMilli()})
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrFlowGone
-		}
-		if err != nil {
-			return fmt.Errorf("the flow cannot be read from the database: %w", err)
-		}
-		if !row.SpentAt.Valid {
-			return fmt.Errorf("app.Flows.Fail was called for a flow that no submit claimed, but a submit claims its "+
-				"flow before it checks a code, %s", bug)
-		}
-		attempts := row.Attempts + 1
-		spent := row.SpentAt
-		if attempts < int64(limit) {
-			spent = sql.NullInt64{}
-		}
-		if _, err := q.SetFlowAttempts(ctx, storedb.SetFlowAttemptsParams{
-			Attempts: attempts, SpentAt: spent, IDHash: digest[:],
-		}); err != nil {
-			return fmt.Errorf("the failed attempt cannot be counted in the database: %w", err)
-		}
-		left = max(limit-int(attempts), 0)
-		return nil
-	})
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("the failed attempt cannot be counted in the database: %w", err)
 	}
-	return left, nil
+	return max(limit-int(attempts), 0), nil
 }
 
-// Spend marks the flow t names spent, through q, so that a use case
-// spends it in the transaction that does what it was for. A flow spent
-// already, as by the submit's own claim, keeps the time it was spent at.
-// A spent flow is kept until it expires. It returns ErrFlowGone when t
-// names no flow, or one that has expired.
-func (f *Flows) Spend(ctx context.Context, q *storedb.Queries, t auth.Token) error {
+// Spend keeps the flow c claimed spent, through q, as the success its
+// claim was for: a spent flow is kept until it expires, so that a second
+// submit finds it spent. It returns ErrFlowGone when c's claim no longer
+// holds. The zero Claimed and a nil q are each a bug, and an error.
+func (f *Flows) Spend(ctx context.Context, q *storedb.Queries, c Claimed) error {
 	if err := f.Made(); err != nil {
 		return err
 	}
-	digest := t.Digest()
-	if digest == (auth.Digest{}) {
-		return ErrFlowGone
+	if q == nil || c.id <= 0 {
+		return fmt.Errorf("app.Flows.Spend was given no Queries, or the zero Claimed, but it takes a claim that Claim "+
+			"won, %s", bug)
 	}
-	n, err := q.SpendFlow(ctx, storedb.SpendFlowParams{Now: f.clock().UnixMilli(), IDHash: digest[:]})
+	held, err := q.FlowClaimHeld(ctx, storedb.FlowClaimHeldParams{ID: c.id, ClaimedAt: c.at})
 	if err != nil {
-		return fmt.Errorf("the flow cannot be marked spent in the database: %w", err)
+		return fmt.Errorf("the flow's claim cannot be read from the database: %w", err)
 	}
-	if n == 0 {
+	if !held {
 		return ErrFlowGone
 	}
 	return nil
@@ -563,6 +636,25 @@ func (f *Flows) Sweep(ctx context.Context) (int, error) {
 		return n, fmt.Errorf("the expired flows cannot be deleted from the database: %w", err)
 	}
 	return n, nil
+}
+
+// sealedFlow is what a flow's payload holds, sealed: its kind, whom it is
+// for, the SHA-256 of its token, and its state.
+type sealedFlow struct {
+	kind   FlowKind
+	who    FlowFor
+	digest auth.Digest
+	state  FlowState
+}
+
+// flowWire is a flow's payload as it is spelt before it is sealed: the
+// kind as its column spells it, the account's ID or null for none, the
+// token's SHA-256, and the state in its variant's wire form.
+type flowWire struct {
+	Kind   string          `json:"kind"`
+	User   *int64          `json:"user"`
+	IDHash []byte          `json:"id_hash"`
+	State  json.RawMessage `json:"state"`
 }
 
 // secondStepWire is a SecondStepState as a flow's payload spells it.
@@ -602,43 +694,132 @@ func (s *TOTPSetupState) check() error {
 	return errors.Join(errs...)
 }
 
-// encodeFlowState returns the kind of st and st as a flow's payload holds
-// it, before it is sealed: JSON of its variant's wire form. A nil st, or
-// one that breaks its variant's rules, is an error.
-func encodeFlowState(st FlowState) (FlowKind, []byte, error) {
+// kindOf returns the kind of flow st is the state of, or an error for no
+// state, a nil one, or a type outside app.
+func kindOf(st FlowState) (FlowKind, error) {
+	switch s := st.(type) {
+	case *SecondStepState:
+		if s == nil {
+			return 0, errors.New("the second step's state is nil")
+		}
+		return FlowSecondStep, nil
+	case *TOTPSetupState:
+		if s == nil {
+			return 0, errors.New("the TOTP set-up's state is nil")
+		}
+		return FlowTOTPSetup, nil
+	default:
+		return 0, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
+	}
+}
+
+// encodeFlow returns sf as a flow's payload holds it, before it is sealed:
+// JSON of flowWire, with the state in its variant's wire form. A state
+// not of sf's kind, or that breaks its variant's rules, the zero FlowFor,
+// and the zero Digest are each an error.
+func encodeFlow(sf sealedFlow) ([]byte, error) {
+	var errs []error
+	k, err := kindOf(sf.state)
+	if err != nil {
+		errs = append(errs, err)
+	} else if k != sf.kind {
+		errs = append(errs, fmt.Errorf("the state is of %s, but the flow is of the kind %d", k, sf.kind))
+	}
+	if err := sf.who.check(); err != nil {
+		errs = append(errs, err)
+	}
+	if sf.digest == (auth.Digest{}) {
+		errs = append(errs, errors.New("the flow's token has the zero Digest"))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	state, err := encodeState(sf.state)
+	defer clear(state)
+	if err != nil {
+		return nil, err
+	}
+	w := flowWire{Kind: k.String(), IDHash: sf.digest[:], State: state}
+	if user, ok := sf.who.User(); ok {
+		id := int64(user)
+		w.User = &id
+	}
+	return json.Marshal(w)
+}
+
+// encodeState returns st in its variant's wire form, as JSON. A state
+// that breaks its variant's rules is an error.
+func encodeState(st FlowState) ([]byte, error) {
 	switch s := st.(type) {
 	case *SecondStepState:
 		if s == nil || s.First.String() == "" {
-			return 0, nil, errors.New("the second step's state has no first factor")
+			return nil, errors.New("the second step's state has no first factor")
 		}
-		b, err := json.Marshal(secondStepWire{First: s.First.String()})
-		return FlowSecondStep, b, err
+		return json.Marshal(secondStepWire{First: s.First.String()})
 	case *TOTPSetupState:
 		if s == nil {
-			return 0, nil, errors.New("the TOTP set-up's state is nil")
+			return nil, errors.New("the TOTP set-up's state is nil")
 		}
 		if err := s.check(); err != nil {
-			return 0, nil, fmt.Errorf("the TOTP set-up's state breaks its rules: %w", err)
+			return nil, fmt.Errorf("the TOTP set-up's state breaks its rules: %w", err)
 		}
 		w := totpSetupWire{Key: s.Key.Raw(), Codes: make([]string, 0, len(s.Codes)), Confirmed: s.Confirmed}
 		defer clear(w.Key)
 		for _, c := range s.Codes {
 			w.Codes = append(w.Codes, c.Reveal())
 		}
-		b, err := json.Marshal(w)
-		return FlowTOTPSetup, b, err
+		return json.Marshal(w)
 	default:
 		// No state, or a type outside app that embeds a variant: a bug.
-		return 0, nil, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
+		return nil, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
 	}
 }
 
-// decodeFlowState returns the state of a flow of kind k that b, a payload
-// opened, holds, as encodeFlowState wrote it. It refuses, with an error
-// that does not repeat b, what this Pisati never writes: anything but one
-// JSON object of the kind's wire form, a field it does not hold, a value
-// its rules refuse, and a kind whose state this version does not hold.
-func decodeFlowState(k FlowKind, b []byte) (FlowState, error) {
+// decodeFlow returns the flow that b, a payload opened, holds, as
+// encodeFlow wrote it. It refuses, with an error that does not repeat b,
+// what it checks this Pisati never writes:
+//   - anything but one JSON object, with nothing after it, of flowWire and,
+//     inside it, of the kind's wire form;
+//   - a key that names no field of the form: keys match the fields' names
+//     in any case, as encoding/json matches them, and of a key given
+//     twice, the last counts;
+//   - a kind that is not one of the constants, or one whose state this
+//     version does not hold;
+//   - an account ID that is not positive, a token's SHA-256 of other than
+//     32 bytes or all zero, and a state its constructors or its rules
+//     refuse.
+func decodeFlow(b []byte) (sealedFlow, error) {
+	var w flowWire
+	if err := decodeStrict(b, &w); err != nil {
+		return sealedFlow{}, fmt.Errorf("a flow's sealed state holds what this Pisati never writes: %w", err)
+	}
+	k, err := parseSpelt(w.Kind, FlowSecondStep, "a kind of flow")
+	if err != nil {
+		return sealedFlow{}, fmt.Errorf("a flow's sealed state holds what this Pisati never writes: %w", err)
+	}
+	sf := sealedFlow{kind: k, who: ForNoUser()}
+	if w.User != nil {
+		if *w.User <= 0 {
+			return sealedFlow{}, flowDamaged(k, errors.New("its account ID is not above 0"))
+		}
+		sf.who = ForUser(auth.UserID(*w.User))
+	}
+	if len(w.IDHash) != len(sf.digest) {
+		return sealedFlow{}, flowDamaged(k, errors.New("its token's SHA-256 is not 32 bytes"))
+	}
+	copy(sf.digest[:], w.IDHash)
+	if sf.digest == (auth.Digest{}) {
+		return sealedFlow{}, flowDamaged(k, errors.New("its token's SHA-256 is all zero"))
+	}
+	if sf.state, err = decodeState(k, w.State); err != nil {
+		return sealedFlow{}, err
+	}
+	return sf, nil
+}
+
+// decodeState returns the state of a flow of kind k that b holds in its
+// variant's wire form, as decodeFlow says.
+func decodeState(k FlowKind, b []byte) (FlowState, error) {
 	switch k {
 	case FlowSecondStep:
 		var w secondStepWire
@@ -680,12 +861,13 @@ func decodeFlowState(k FlowKind, b []byte) (FlowState, error) {
 }
 
 // decodeStrict decodes b, one JSON object and nothing after it, into v,
-// refusing any field v does not have.
+// refusing a key that names no field of v. encoding/json matches a key to
+// a field's name in any case, and of a key given twice keeps the last.
 func decodeStrict(b []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		return errors.New("it is not one JSON object of the fields a flow's state has")
+		return errors.New("it is not one JSON object of the fields its form has")
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return errors.New("it holds more after its JSON object")
@@ -693,8 +875,8 @@ func decodeStrict(b []byte, v any) error {
 	return nil
 }
 
-// flowDamaged returns the error for the state of a flow of kind k that
-// does not decode, as cause says.
+// flowDamaged returns the error for the sealed state of a flow of kind k
+// that does not decode, as cause says.
 func flowDamaged(k FlowKind, cause error) error {
-	return fmt.Errorf("the state of a flow of %s holds what this Pisati never writes: %w", k, cause)
+	return fmt.Errorf("the sealed state of a flow of %s holds what this Pisati never writes: %w", k, cause)
 }

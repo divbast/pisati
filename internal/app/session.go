@@ -127,8 +127,9 @@ func (s *Sessions) CookieName() string {
 }
 
 // Clear returns a cookie that expires the session cookie at once: of the
-// same name and attributes, empty and with Max-Age=0. It touches no
-// database, so it serves for a cookie that names no session.
+// same name and attributes, empty and with a MaxAge below 0, which
+// net/http sends as Max-Age=0. It touches no database, so it serves for a
+// cookie that names no session.
 func (s *Sessions) Clear() http.Cookie {
 	return s.sessionCookie("", -1)
 }
@@ -544,7 +545,8 @@ func (s *Sessions) Rotate(ctx context.Context, sess Session, m auth.Method, su S
 
 // secondsLeft returns left as a cookie's Max-Age: in whole seconds,
 // rounded up, so that the cookie lasts as long as the session, and at
-// least 1, as a Max-Age of 0 or less would expire it at once.
+// least 1: an http.Cookie's MaxAge below 0 would expire it at once, and 0
+// would send no Max-Age, making it last until the browser closes.
 func secondsLeft(left time.Duration) int {
 	return max(int((left+time.Second-1)/time.Second), 1)
 }

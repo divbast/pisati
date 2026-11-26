@@ -97,17 +97,23 @@ func TestReencryptsSealedFields(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewReencrypter: %v", err)
 		}
-		if err := crypto.Rotate(t.Context(), s, k, jobsWith(t, s, re)); err != nil {
+		if err := crypto.Rotate(t.Context(), s, k, jobsWith(t, s, re, slog.New(slog.DiscardHandler))); err != nil {
 			t.Fatalf("Rotate: %v", err)
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
-		runner := jobsWith(t, s, re)
+		logs := &logBuffer{}
+		runner := jobsWith(t, s, re, slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
 		go func() { done <- runner.Run(ctx) }()
 		time.Sleep(jobs.DefaultOptions().Poll)
 		cancel()
 		if err := <-done; err != nil {
 			t.Errorf("Run: %v", err)
+		}
+		for line := range strings.SplitSeq(strings.TrimSpace(logs.String()), "\n") {
+			if strings.Contains(line, `"level":"WARN`) || strings.Contains(line, `"level":"ERROR`) {
+				t.Errorf("the jobs logged at Warn or above: %s", line)
+			}
 		}
 	})
 
@@ -131,7 +137,7 @@ func TestReencryptsSealedFields(t *testing.T) {
 	}
 	// Each still opens, through the use cases that read it.
 	for _, u := range users {
-		if ok, err := c.CheckTOTP(t.Context(), u, codeAt(t, keys[u], at)); err != nil || !ok {
+		if ok, err := c.CheckTOTP(t.Context(), s.Queries(), u, codeAt(t, keys[u], at)); err != nil || !ok {
 			t.Errorf("after the rotation, account %d's code: %t, %v; want it to pass", u, ok, err)
 		}
 	}
@@ -171,15 +177,15 @@ func sealedValues(t *testing.T, s *store.Store) [][]byte {
 }
 
 // jobsWith returns a jobs Client of s with re registered for its jobs,
-// logging nowhere.
-func jobsWith(t testing.TB, s *store.Store, re *crypto.Reencrypter) *jobs.Client {
+// logging to log.
+func jobsWith(t testing.TB, s *store.Store, re *crypto.Reencrypter, log *slog.Logger) *jobs.Client {
 	t.Helper()
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, re); err != nil {
 		t.Fatal(err)
 	}
 	c, err := jobs.New(jobs.Deps{
-		Store: s, Workers: workers, Clock: time.Now, Rand: rand.Reader, Log: slog.New(slog.DiscardHandler),
+		Store: s, Workers: workers, Clock: time.Now, Rand: rand.Reader, Log: log,
 		Options: jobs.DefaultOptions(),
 	})
 	if err != nil {

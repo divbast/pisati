@@ -10,25 +10,27 @@ import (
 	"database/sql"
 )
 
-const claimFlow = `-- name: ClaimFlow :execrows
+const claimFlow = `-- name: ClaimFlow :one
 UPDATE flows SET spent_at = CAST(?1 AS INTEGER)
-WHERE id_hash = ?2 AND spent_at IS NULL AND expires_at > ?1
+WHERE id_hash = ?2 AND kind = ?3 AND spent_at IS NULL AND expires_at > ?1
+RETURNING id
 `
 
 type ClaimFlowParams struct {
 	Now    int64
 	IDHash []byte
+	Kind   string
 }
 
-// ClaimFlow marks the flow whose token hashes to id_hash spent at now,
-// unless it is spent already or has expired, and returns how many rows it
-// changed: of two claims at once, only one changes the row.
+// ClaimFlow marks the flow of kind whose token hashes to id_hash spent at
+// now, unless it is spent already or has expired, and returns its ID: no
+// row when it does not change one, so of two claims at once only one gets
+// the ID.
 func (q *Queries) ClaimFlow(ctx context.Context, arg ClaimFlowParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimFlow, arg.Now, arg.IDHash)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	row := q.db.QueryRowContext(ctx, claimFlow, arg.Now, arg.IDHash, arg.Kind)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const deleteFlow = `-- name: DeleteFlow :exec
@@ -42,30 +44,47 @@ func (q *Queries) DeleteFlow(ctx context.Context, idHash []byte) error {
 	return err
 }
 
-const flowAttempts = `-- name: FlowAttempts :one
-SELECT attempts, spent_at
-FROM flows
-WHERE id_hash = ?1 AND expires_at > ?2
+const failClaimedFlow = `-- name: FailClaimedFlow :one
+UPDATE flows
+SET attempts = attempts + 1,
+    spent_at = CASE WHEN attempts + 1 >= CAST(?1 AS INTEGER) THEN spent_at ELSE NULL END
+WHERE id = ?2 AND spent_at = CAST(?3 AS INTEGER)
+RETURNING attempts
 `
 
-type FlowAttemptsParams struct {
-	IDHash []byte
-	Now    int64
+type FailClaimedFlowParams struct {
+	Tries     int64
+	ID        int64
+	ClaimedAt int64
 }
 
-type FlowAttemptsRow struct {
-	Attempts int64
-	SpentAt  sql.NullInt64
+// FailClaimedFlow counts a failed attempt on the flow id, while its claim
+// is still the one made at claimed_at, and gives the flow back, unspent,
+// unless the attempts then reach tries. It returns the attempts counted:
+// no row when the claim is no longer that one, or the flow is gone.
+func (q *Queries) FailClaimedFlow(ctx context.Context, arg FailClaimedFlowParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, failClaimedFlow, arg.Tries, arg.ID, arg.ClaimedAt)
+	var attempts int64
+	err := row.Scan(&attempts)
+	return attempts, err
 }
 
-// FlowAttempts returns the failed attempts on the flow whose token hashes
-// to id_hash, and when it was spent, NULL when it is not, unless it has
-// expired at now.
-func (q *Queries) FlowAttempts(ctx context.Context, arg FlowAttemptsParams) (FlowAttemptsRow, error) {
-	row := q.db.QueryRowContext(ctx, flowAttempts, arg.IDHash, arg.Now)
-	var i FlowAttemptsRow
-	err := row.Scan(&i.Attempts, &i.SpentAt)
-	return i, err
+const flowClaimHeld = `-- name: FlowClaimHeld :one
+SELECT EXISTS (SELECT 1 FROM flows WHERE id = ?1 AND spent_at = CAST(?2 AS INTEGER)) AS held
+`
+
+type FlowClaimHeldParams struct {
+	ID        int64
+	ClaimedAt int64
+}
+
+// FlowClaimHeld reports whether the flow id is still spent by the claim
+// made at claimed_at.
+func (q *Queries) FlowClaimHeld(ctx context.Context, arg FlowClaimHeldParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, flowClaimHeld, arg.ID, arg.ClaimedAt)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
 }
 
 const getFlow = `-- name: GetFlow :one
@@ -133,26 +152,6 @@ func (q *Queries) InsertFlow(ctx context.Context, arg InsertFlowParams) (int64, 
 	return id, err
 }
 
-const setFlowAttempts = `-- name: SetFlowAttempts :execrows
-UPDATE flows SET attempts = ?, spent_at = ? WHERE id_hash = ?
-`
-
-type SetFlowAttemptsParams struct {
-	Attempts int64
-	SpentAt  sql.NullInt64
-	IDHash   []byte
-}
-
-// SetFlowAttempts stores attempts and spent_at for the flow whose token
-// hashes to id_hash, and returns how many rows it changed.
-func (q *Queries) SetFlowAttempts(ctx context.Context, arg SetFlowAttemptsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setFlowAttempts, arg.Attempts, arg.SpentAt, arg.IDHash)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const setFlowPayload = `-- name: SetFlowPayload :execrows
 UPDATE flows SET payload = ? WHERE id = ?
 `
@@ -166,27 +165,6 @@ type SetFlowPayloadParams struct {
 // returns how many rows it changed.
 func (q *Queries) SetFlowPayload(ctx context.Context, arg SetFlowPayloadParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setFlowPayload, arg.Payload, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const spendFlow = `-- name: SpendFlow :execrows
-UPDATE flows SET spent_at = coalesce(spent_at, CAST(?1 AS INTEGER))
-WHERE id_hash = ?2 AND expires_at > ?1
-`
-
-type SpendFlowParams struct {
-	Now    int64
-	IDHash []byte
-}
-
-// SpendFlow marks the flow whose token hashes to id_hash spent at now,
-// keeping the time it was spent at when it is spent already, unless it
-// has expired, and returns how many rows it changed.
-func (q *Queries) SpendFlow(ctx context.Context, arg SpendFlowParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, spendFlow, arg.Now, arg.IDHash)
 	if err != nil {
 		return 0, err
 	}
@@ -217,25 +195,4 @@ func (q *Queries) SweepFlows(ctx context.Context, arg SweepFlowsParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected()
-}
-
-const unspentFlowID = `-- name: UnspentFlowID :one
-SELECT id
-FROM flows
-WHERE id_hash = ?1 AND kind = ?2 AND spent_at IS NULL AND expires_at > ?3
-`
-
-type UnspentFlowIDParams struct {
-	IDHash []byte
-	Kind   string
-	Now    int64
-}
-
-// UnspentFlowID returns the ID of the flow of kind whose token hashes to
-// id_hash, unless it is spent or has expired at now.
-func (q *Queries) UnspentFlowID(ctx context.Context, arg UnspentFlowIDParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, unspentFlowID, arg.IDHash, arg.Kind, arg.Now)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
 }

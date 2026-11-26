@@ -46,8 +46,10 @@ func newCookieSpec(base config.BaseURL, stem cookieStem) cookieSpec {
 	return cookieSpec{name: string(stem)}
 }
 
-// cookie returns the cookie holding value, with maxAge in seconds: 0 or
-// less expires it at once.
+// cookie returns the cookie holding value, with maxAge in seconds, as
+// net/http reads http.Cookie's MaxAge: below 0 expires the cookie at once
+// (net/http sends Max-Age=0), and 0 sends no Max-Age, which makes a
+// cookie that lasts until the browser closes, which no caller asks for.
 func (c cookieSpec) cookie(value string, maxAge int) http.Cookie {
 	//nolint:gosec // G124: Secure is false only for a plain-http base URL, which config.ParseBaseURL allows on localhost alone, for development, where Safari refuses a Secure cookie.
 	return http.Cookie{

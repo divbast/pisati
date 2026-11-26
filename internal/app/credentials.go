@@ -4,6 +4,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -33,14 +34,14 @@ const siteWord = "pisati"
 // code is accepted twice; and its recovery codes, each kept as its
 // SHA-256 alone, and gone once used.
 //
-// What changes an account's credentials runs inside the transaction of
-// the use case that changes them (setPassword, activateTOTP,
-// replaceRecoveryCodes), so that they commit together with its events and
-// its session; what checks a credential (CheckTOTP, UseRecoveryCode) is
-// one statement of its own, whose row count says whether the credential
-// was taken, so that one code passes once however many requests bring
-// it. Its methods are safe for concurrent use. The zero Credentials has
-// no database: its methods return an error.
+// Everything that changes or uses a credential runs through the Queries
+// of the caller's write transaction, so that it commits together with the
+// events and the session that go with it: setPassword, activateTOTP and
+// replaceRecoveryCodes change them; CheckTOTP and UseRecoveryCode each
+// take a code in one statement, whose row count says whether it was
+// taken, so that one code passes once however many requests bring it.
+// Its methods are safe for concurrent use. The zero Credentials has no
+// database: its methods return an error.
 type Credentials struct {
 	store *store.Store
 	keys  *crypto.Keyring
@@ -215,49 +216,100 @@ func (c *Credentials) activateTOTP(ctx context.Context, q *storedb.Queries, user
 // step after the one last accepted; and, when it is, records its step as
 // the last accepted, in one statement that takes it only while no other
 // check has taken that step or a later one, and only while the account
-// still holds the key it was checked against. So a code passes once,
-// however many checks of it run at once, and never after the account's
-// key was replaced. It runs outside any transaction: a caller that holds
-// one, holding the write lock, would wait on itself.
+// still holds, sealed, the key it was checked against. So a code passes
+// once, however many checks of it run at once, and never after the
+// account's key was replaced.
+//
+// It reads and writes through q: a submit runs it in the write
+// transaction that claimed its flow first and then holds the outcome, as
+// Flows describes, so that the code is taken only together with the
+// sign-in it pays for. When the key's sealed value changed between the
+// read and the update, as the re-encryption job re-seals a key in place
+// when q runs outside a transaction, and the step last accepted is still
+// below this code's, it reads the key once more and checks the code
+// again, so that a right code is not refused for the re-sealing.
 //
 // It returns false, and no error, for an account with no TOTP and for one
 // that does not exist. A key that does not open, or a key without the
-// step last accepted, is an error, never taken for a wrong code.
-func (c *Credentials) CheckTOTP(ctx context.Context, user auth.UserID, code auth.Code) (bool, error) {
+// step last accepted, is an error, never taken for a wrong code; so is a
+// nil q, which is a bug.
+func (c *Credentials) CheckTOTP(ctx context.Context, q *storedb.Queries, user auth.UserID, code auth.Code) (bool, error) {
 	if err := c.Made(); err != nil {
 		return false, err
 	}
-	q := c.store.Queries()
+	if q == nil {
+		return false, errors.New("app.Credentials.CheckTOTP was given no Queries, " + bug)
+	}
+	key, ok, err := c.totpOf(ctx, q, user)
+	if err != nil || !ok {
+		return false, err
+	}
+	for retried := false; ; retried = true {
+		taken, step, err := c.takeCode(ctx, q, user, key, code)
+		if err != nil || taken || step == 0 || retried {
+			return taken, err
+		}
+		again, ok, err := c.totpOf(ctx, q, user)
+		if err != nil || !ok {
+			return false, err
+		}
+		// Another check took this step or a later one, or the key was
+		// replaced and its last step with it: the code is spent.
+		if bytes.Equal(again.sealed, key.sealed) || again.last >= step {
+			return false, nil
+		}
+		key = again
+	}
+}
+
+// storedTOTP is an account's TOTP key as the database holds it: sealed,
+// and the step of the code last accepted for it.
+type storedTOTP struct {
+	sealed []byte
+	last   auth.Step
+}
+
+// totpOf returns the account user's TOTP key as the database holds it,
+// through q, or false when the account has none, or does not exist.
+func (c *Credentials) totpOf(ctx context.Context, q *storedb.Queries, user auth.UserID) (storedTOTP, bool, error) {
 	row, err := q.GetTOTP(ctx, int64(user))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return false, nil
+		return storedTOTP{}, false, nil
 	case err != nil:
-		return false, fmt.Errorf("the account's TOTP key cannot be read from the database: %w", err)
+		return storedTOTP{}, false, fmt.Errorf("the account's TOTP key cannot be read from the database: %w", err)
 	case row.TotpSecret == nil:
-		return false, nil
+		return storedTOTP{}, false, nil
 	case !row.TotpLastStep.Valid:
-		return false, fmt.Errorf("the account %d has a TOTP key but no step last accepted, which this Pisati never "+
-			"writes: the database is damaged; restore a backup with pisati restore", user)
+		return storedTOTP{}, false, fmt.Errorf("the account %d has a TOTP key but no step last accepted, which this "+
+			"Pisati never writes: the database is damaged; restore a backup with pisati restore", user)
 	}
-	raw, err := c.keys.Open(row.TotpSecret, TOTPField().Assoc(int64(user)))
+	return storedTOTP{sealed: row.TotpSecret, last: auth.Step(row.TotpLastStep.Int64)}, true, nil
+}
+
+// takeCode checks code against key, the account user's key as read, and,
+// when it is right, takes its step through q while the account still
+// holds key and has taken no step as late. It returns whether it took
+// it, and the code's step: 0 when the code is not right for key.
+func (c *Credentials) takeCode(ctx context.Context, q *storedb.Queries, user auth.UserID, key storedTOTP, code auth.Code) (bool, auth.Step, error) {
+	raw, err := c.keys.Open(key.sealed, TOTPField().Assoc(int64(user)))
 	if err != nil {
-		return false, fmt.Errorf("the account's TOTP key cannot be decrypted: %w", err)
+		return false, 0, fmt.Errorf("the account's TOTP key cannot be decrypted: %w", err)
 	}
 	k, err := auth.ParseTOTPKey(raw)
 	clear(raw)
 	if err != nil {
-		return false, fmt.Errorf("the account's TOTP key, decrypted, is not one: %w", err)
+		return false, 0, fmt.Errorf("the account's TOTP key, decrypted, is not one: %w", err)
 	}
-	step, ok := auth.CheckTOTP(k, code, c.clock(), auth.Step(row.TotpLastStep.Int64))
+	step, ok := auth.CheckTOTP(k, code, c.clock(), key.last)
 	if !ok {
-		return false, nil
+		return false, 0, nil
 	}
-	n, err := q.AcceptTOTPStep(ctx, storedb.AcceptTOTPStepParams{Step: int64(step), ID: int64(user), Sealed: row.TotpSecret})
+	n, err := q.AcceptTOTPStep(ctx, storedb.AcceptTOTPStepParams{Step: int64(step), ID: int64(user), Sealed: key.sealed})
 	if err != nil {
-		return false, fmt.Errorf("the step of the TOTP code accepted cannot be saved in the database: %w", err)
+		return false, 0, fmt.Errorf("the step of the TOTP code accepted cannot be saved in the database: %w", err)
 	}
-	return n == 1, nil
+	return n == 1, step, nil
 }
 
 // NewRecoverySet returns a new set of auth.RecoveryCodesPerSet recovery
@@ -335,20 +387,25 @@ func (c *Credentials) replaceRecoveryCodes(ctx context.Context, q *storedb.Queri
 }
 
 // UseRecoveryCode spends code, if it is one of the account user's recovery
-// codes, and reports whether it was: it deletes the code, in one statement
-// that only one use of a code wins, so a code works once, however many
-// requests bring it at once. It runs outside any transaction, as
-// CheckTOTP does. The zero RecoveryCode is no code of anyone's, and reads
-// no database.
-func (c *Credentials) UseRecoveryCode(ctx context.Context, user auth.UserID, code auth.RecoveryCode) (bool, error) {
+// codes, and reports whether it was: it deletes the code through q, in one
+// statement that only one use of a code wins, so a code works once,
+// however many requests bring it at once. A submit runs it in the write
+// transaction that claimed its flow first and then holds the outcome, as
+// CheckTOTP does, so that the code is gone only together with the sign-in
+// and the event it pays for. The zero RecoveryCode is no code of anyone's,
+// and reads no database. A nil q is a bug, and an error.
+func (c *Credentials) UseRecoveryCode(ctx context.Context, q *storedb.Queries, user auth.UserID, code auth.RecoveryCode) (bool, error) {
 	if err := c.Made(); err != nil {
 		return false, err
+	}
+	if q == nil {
+		return false, errors.New("app.Credentials.UseRecoveryCode was given no Queries, " + bug)
 	}
 	d := code.Digest()
 	if d == (auth.Digest{}) {
 		return false, nil
 	}
-	_, err := c.store.Queries().UseRecoveryCode(ctx, storedb.UseRecoveryCodeParams{UserID: int64(user), CodeHash: d[:]})
+	_, err := q.UseRecoveryCode(ctx, storedb.UseRecoveryCodeParams{UserID: int64(user), CodeHash: d[:]})
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return false, nil

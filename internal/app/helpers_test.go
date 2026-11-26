@@ -501,3 +501,65 @@ func wantNowhere(t testing.TB, dir, what string, secrets ...[]byte) {
 		}
 	}
 }
+
+// gateWait is how long a goroutine waits at a gate for the others, and
+// together for every goroutine to finish: long past what any of them
+// takes, short of go test's timeout.
+const gateWait = 20 * time.Second
+
+// gate holds n goroutines until all n have reached it, then lets them go
+// on together; any that reach it after that pass at once. One that waits
+// gateWait without the others fails the test, saying how many came, and
+// opens the gate, so that no test hangs on it.
+type gate struct {
+	t    testing.TB
+	n    int64
+	came atomic.Int64
+	open chan struct{}
+	once sync.Once
+}
+
+func newGate(t testing.TB, n int) *gate {
+	return &gate{t: t, n: int64(n), open: make(chan struct{})}
+}
+
+// wait holds the caller at the gate, as gate says.
+func (g *gate) wait() {
+	if g.came.Add(1) >= g.n {
+		g.release()
+	}
+	timer := time.NewTimer(gateWait)
+	defer timer.Stop()
+	select {
+	case <-g.open:
+	case <-timer.C:
+		g.t.Errorf("%d of %d goroutines reached the gate within %s", g.came.Load(), g.n, gateWait)
+		g.release()
+	}
+}
+
+func (g *gate) release() { g.once.Do(func() { close(g.open) }) }
+
+// together runs f in n goroutines, started at one gate, and waits for
+// them all, failing the test if they take longer than gateWait.
+func together(t testing.TB, n int, f func()) {
+	t.Helper()
+	start := newGate(t, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			start.wait()
+			f()
+		})
+	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * gateWait):
+		t.Fatalf("%d goroutines did not finish within %s", n, 2*gateWait)
+	}
+}

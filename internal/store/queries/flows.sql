@@ -23,39 +23,30 @@ SELECT id, user_id, payload, attempts, spent_at
 FROM flows
 WHERE id_hash = sqlc.arg(id_hash) AND kind = sqlc.arg(kind) AND expires_at > sqlc.arg(now);
 
--- name: UnspentFlowID :one
--- UnspentFlowID returns the ID of the flow of kind whose token hashes to
--- id_hash, unless it is spent or has expired at now.
-SELECT id
-FROM flows
-WHERE id_hash = sqlc.arg(id_hash) AND kind = sqlc.arg(kind) AND spent_at IS NULL AND expires_at > sqlc.arg(now);
-
--- name: ClaimFlow :execrows
--- ClaimFlow marks the flow whose token hashes to id_hash spent at now,
--- unless it is spent already or has expired, and returns how many rows it
--- changed: of two claims at once, only one changes the row.
+-- name: ClaimFlow :one
+-- ClaimFlow marks the flow of kind whose token hashes to id_hash spent at
+-- now, unless it is spent already or has expired, and returns its ID: no
+-- row when it does not change one, so of two claims at once only one gets
+-- the ID.
 UPDATE flows SET spent_at = CAST(sqlc.arg(now) AS INTEGER)
-WHERE id_hash = sqlc.arg(id_hash) AND spent_at IS NULL AND expires_at > sqlc.arg(now);
+WHERE id_hash = sqlc.arg(id_hash) AND kind = sqlc.arg(kind) AND spent_at IS NULL AND expires_at > sqlc.arg(now)
+RETURNING id;
 
--- name: SpendFlow :execrows
--- SpendFlow marks the flow whose token hashes to id_hash spent at now,
--- keeping the time it was spent at when it is spent already, unless it
--- has expired, and returns how many rows it changed.
-UPDATE flows SET spent_at = coalesce(spent_at, CAST(sqlc.arg(now) AS INTEGER))
-WHERE id_hash = sqlc.arg(id_hash) AND expires_at > sqlc.arg(now);
+-- name: FailClaimedFlow :one
+-- FailClaimedFlow counts a failed attempt on the flow id, while its claim
+-- is still the one made at claimed_at, and gives the flow back, unspent,
+-- unless the attempts then reach tries. It returns the attempts counted:
+-- no row when the claim is no longer that one, or the flow is gone.
+UPDATE flows
+SET attempts = attempts + 1,
+    spent_at = CASE WHEN attempts + 1 >= CAST(sqlc.arg(tries) AS INTEGER) THEN spent_at ELSE NULL END
+WHERE id = sqlc.arg(id) AND spent_at = CAST(sqlc.arg(claimed_at) AS INTEGER)
+RETURNING attempts;
 
--- name: FlowAttempts :one
--- FlowAttempts returns the failed attempts on the flow whose token hashes
--- to id_hash, and when it was spent, NULL when it is not, unless it has
--- expired at now.
-SELECT attempts, spent_at
-FROM flows
-WHERE id_hash = sqlc.arg(id_hash) AND expires_at > sqlc.arg(now);
-
--- name: SetFlowAttempts :execrows
--- SetFlowAttempts stores attempts and spent_at for the flow whose token
--- hashes to id_hash, and returns how many rows it changed.
-UPDATE flows SET attempts = ?, spent_at = ? WHERE id_hash = ?;
+-- name: FlowClaimHeld :one
+-- FlowClaimHeld reports whether the flow id is still spent by the claim
+-- made at claimed_at.
+SELECT EXISTS (SELECT 1 FROM flows WHERE id = sqlc.arg(id) AND spent_at = CAST(sqlc.arg(claimed_at) AS INTEGER)) AS held;
 
 -- name: SweepFlows :execrows
 -- SweepFlows deletes at most batch of the flows that expire at now or

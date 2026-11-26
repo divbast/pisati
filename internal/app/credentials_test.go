@@ -8,7 +8,7 @@ import (
 	"errors"
 	"io"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -330,7 +330,7 @@ func TestCheckTOTPOnce(t *testing.T) {
 
 	check := func(user auth.UserID, code auth.Code) bool {
 		t.Helper()
-		ok, err := c.CheckTOTP(t.Context(), user, code)
+		ok, err := c.CheckTOTP(t.Context(), s.Queries(), user, code)
 		if err != nil {
 			t.Fatalf("CheckTOTP: %v", err)
 		}
@@ -379,6 +379,10 @@ func TestCheckTOTPOnce(t *testing.T) {
 	}
 }
 
+// TestCheckTOTPConcurrent: checks of one code that run outside any
+// transaction, each reading the key before any takes the code, still pass
+// it once: the update that takes a step is one statement, which only one
+// of them wins.
 func TestCheckTOTPConcurrent(t *testing.T) {
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
@@ -389,45 +393,69 @@ func TestCheckTOTPConcurrent(t *testing.T) {
 	code := codeAt(t, key, at)
 
 	const checks = 8
-	// CheckTOTP reads the clock once, after it has read the key: there each
-	// check waits until every one has read it, so that all of them find the
-	// code new, and only the update can tell them apart.
-	var read sync.WaitGroup
-	read.Add(checks)
-	barrier := func() {
-		read.Done()
-		read.Wait()
-	}
-	clock.onRead.Store(&barrier)
-	var wg sync.WaitGroup
-	results := make(chan bool, checks)
-	errs := make(chan error, checks)
-	start := make(chan struct{})
-	for range checks {
-		wg.Go(func() {
-			<-start
-			ok, err := c.CheckTOTP(t.Context(), 1, code)
-			if err != nil {
-				errs <- err
-			}
-			results <- ok
-		})
-	}
-	close(start)
-	wg.Wait()
-	close(results)
-	close(errs)
-	for err := range errs {
-		t.Errorf("CheckTOTP: %v", err)
-	}
-	n := 0
-	for ok := range results {
-		if ok {
-			n++
+	// CheckTOTP reads the clock once it has read the key: there each check
+	// waits until every one has read it, so that all of them find the code
+	// new, and only the update can tell them apart.
+	read := newGate(t, checks)
+	hold := read.wait
+	clock.onRead.Store(&hold)
+	var passed atomic.Int64
+	together(t, checks, func() {
+		ok, err := c.CheckTOTP(t.Context(), s.Queries(), 1, code)
+		if err != nil {
+			t.Errorf("CheckTOTP: %v", err)
 		}
-	}
-	if n != 1 {
+		if ok {
+			passed.Add(1)
+		}
+	})
+	if n := passed.Load(); n != 1 {
 		t.Errorf("%d of %d checks of one code at once passed, want exactly 1", n, checks)
+	}
+}
+
+// TestCheckTOTPAcrossReseal: a key re-sealed in place between a check's
+// read and its update, as the re-encryption job does, is read once more,
+// so a right code still passes, and only once.
+func TestCheckTOTPAcrossReseal(t *testing.T) {
+	s, _ := newStore(t)
+	k, _ := newKeyring(t, s)
+	clock := newFakeClock(at)
+	c := newCredentials(t, s, k, clock.now)
+	addUsers(t, s, 1)
+	key := activate(t, c, 1, auth.StepOf(at)-1)
+	before, _ := totpRow(t, s, 1)
+	reseals := 0
+	// CheckTOTP reads the clock once it has read the key: the key is
+	// sealed again then, the same key under a new nonce.
+	reseal := func() {
+		if reseals > 0 {
+			return
+		}
+		reseals++
+		again, err := k.Seal(key.Raw(), app.TOTPField().Assoc(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(t, s, `UPDATE users SET totp_secret = ? WHERE id = 1`, again)
+	}
+	clock.onRead.Store(&reseal)
+	ok, err := c.CheckTOTP(t.Context(), s.Queries(), 1, codeAt(t, key, at))
+	if err != nil {
+		t.Fatalf("CheckTOTP: %v", err)
+	}
+	if after, _ := totpRow(t, s, 1); reseals != 1 || string(after) == string(before) {
+		t.Fatal("the key was not sealed again between the read and the update")
+	}
+	if !ok {
+		t.Error("a right code was refused because its key was sealed again meanwhile")
+	}
+	if _, last := totpRow(t, s, 1); last == nil || *last != int64(auth.StepOf(at)) {
+		t.Errorf("totp_last_step = %v, want the code's step, %d", last, auth.StepOf(at))
+	}
+	clock.onRead.Store(nil)
+	if ok, err := c.CheckTOTP(t.Context(), s.Queries(), 1, codeAt(t, key, at)); err != nil || ok {
+		t.Errorf("the same code again = %t, %v; want it refused", ok, err)
 	}
 }
 
@@ -452,7 +480,7 @@ func TestCheckTOTPForTheKeyItRead(t *testing.T) {
 		activate(t, c, 1, auth.StepOf(at)-2)
 	}
 	clock.onRead.Store(&replace)
-	ok, err := c.CheckTOTP(t.Context(), 1, codeAt(t, old, at))
+	ok, err := c.CheckTOTP(t.Context(), s.Queries(), 1, codeAt(t, old, at))
 	if err != nil {
 		t.Fatalf("CheckTOTP: %v", err)
 	}
@@ -478,11 +506,11 @@ func recoverySet(t *testing.T, c *app.Credentials) []auth.RecoveryCode {
 	return set
 }
 
-// use spends user's recovery code, failing the test on an error, and
-// reports whether it was one of theirs.
-func use(t *testing.T, c *app.Credentials, user auth.UserID, code auth.RecoveryCode) bool {
+// use spends user's recovery code, outside any transaction, failing the
+// test on an error, and reports whether it was one of theirs.
+func use(t *testing.T, s *store.Store, c *app.Credentials, user auth.UserID, code auth.RecoveryCode) bool {
 	t.Helper()
-	ok, err := c.UseRecoveryCode(t.Context(), user, code)
+	ok, err := c.UseRecoveryCode(t.Context(), s.Queries(), user, code)
 	if err != nil {
 		t.Fatalf("UseRecoveryCode: %v", err)
 	}
@@ -537,11 +565,11 @@ func TestRecoverySetReplacesOld(t *testing.T) {
 		t.Errorf("%d codes left after the new set, want %d", n, auth.RecoveryCodesPerSet)
 	}
 	for i, code := range first {
-		if use(t, c, 1, code) {
+		if use(t, s, c, 1, code) {
 			t.Errorf("code %d of the set replaced still works", i+1)
 		}
 	}
-	if !use(t, c, 1, second[0]) {
+	if !use(t, s, c, 1, second[0]) {
 		t.Error("a code of the new set does not work")
 	}
 	if n := left(t, c, 2); n != auth.RecoveryCodesPerSet {
@@ -591,52 +619,37 @@ func TestUseRecoveryCodeOnce(t *testing.T) {
 	if err := c.ReplaceRecoveryCodes(t.Context(), 1, set); err != nil {
 		t.Fatal(err)
 	}
-	if use(t, c, 2, set[1]) {
+	if use(t, s, c, 2, set[1]) {
 		t.Error("another account's code worked")
 	}
-	if use(t, c, 1, auth.RecoveryCode{}) {
+	if use(t, s, c, 1, auth.RecoveryCode{}) {
 		t.Error("the zero code worked")
 	}
 	typed, err := auth.ParseRecoveryCode(strings.ToLower(strings.ReplaceAll(set[1].Reveal(), "-", " ")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !use(t, c, 1, typed) {
+	if !use(t, s, c, 1, typed) {
 		t.Fatal("the code, as typed, did not work")
 	}
-	if use(t, c, 1, set[1]) {
+	if use(t, s, c, 1, set[1]) {
 		t.Error("a code worked twice")
 	}
 
+	// Released together, outside any transaction: the delete that spends a
+	// code is one statement, which only one of them wins.
 	const uses = 8
-	var wg sync.WaitGroup
-	results := make(chan bool, uses)
-	errs := make(chan error, uses)
-	start := make(chan struct{})
-	for range uses {
-		wg.Go(func() {
-			<-start
-			ok, err := c.UseRecoveryCode(t.Context(), 1, set[2])
-			if err != nil {
-				errs <- err
-			}
-			results <- ok
-		})
-	}
-	close(start)
-	wg.Wait()
-	close(results)
-	close(errs)
-	for err := range errs {
-		t.Errorf("UseRecoveryCode: %v", err)
-	}
-	n := 0
-	for ok := range results {
-		if ok {
-			n++
+	var worked atomic.Int64
+	together(t, uses, func() {
+		ok, err := c.UseRecoveryCode(t.Context(), s.Queries(), 1, set[2])
+		if err != nil {
+			t.Errorf("UseRecoveryCode: %v", err)
 		}
-	}
-	if n != 1 {
+		if ok {
+			worked.Add(1)
+		}
+	})
+	if n := worked.Load(); n != 1 {
 		t.Errorf("%d of %d uses of one code at once worked, want exactly 1", n, uses)
 	}
 }
@@ -660,7 +673,7 @@ func TestRecoveryCodesLeft(t *testing.T) {
 		if n := left(t, c, 1); n != auth.RecoveryCodesPerSet-i {
 			t.Errorf("%d codes left after %d used, want %d", n, i, auth.RecoveryCodesPerSet-i)
 		}
-		use(t, c, 1, code)
+		use(t, s, c, 1, code)
 	}
 	if n := left(t, c, 1); n != 0 {
 		t.Errorf("%d codes left after every one was used, want 0", n)
@@ -692,10 +705,10 @@ func TestNewCredentialsRefuses(t *testing.T) {
 		if err := c.Made(); err == nil {
 			t.Errorf("Made of %s: nil", name)
 		}
-		if _, err := c.CheckTOTP(t.Context(), 1, auth.Code{}); err == nil {
+		if _, err := c.CheckTOTP(t.Context(), s.Queries(), 1, auth.Code{}); err == nil {
 			t.Errorf("CheckTOTP of %s: no error", name)
 		}
-		if _, err := c.UseRecoveryCode(t.Context(), 1, auth.RecoveryCode{}); err == nil {
+		if _, err := c.UseRecoveryCode(t.Context(), s.Queries(), 1, auth.RecoveryCode{}); err == nil {
 			t.Errorf("UseRecoveryCode of %s: no error", name)
 		}
 		if _, err := c.RecoveryCodesLeft(t.Context(), 1); err == nil {
@@ -705,7 +718,14 @@ func TestNewCredentialsRefuses(t *testing.T) {
 			t.Errorf("CheckPassword of %s: no error", name)
 		}
 	}
-	if err := newCredentials(t, s, k, time.Now).Made(); err != nil {
+	made := newCredentials(t, s, k, time.Now)
+	if err := made.Made(); err != nil {
 		t.Errorf("Made of Credentials NewCredentials made: %v", err)
+	}
+	if _, err := made.CheckTOTP(t.Context(), nil, 1, auth.Code{}); err == nil {
+		t.Error("CheckTOTP with no Queries: no error")
+	}
+	if _, err := made.UseRecoveryCode(t.Context(), nil, 1, auth.RecoveryCode{}); err == nil {
+		t.Error("UseRecoveryCode with no Queries: no error")
 	}
 }
