@@ -72,11 +72,8 @@ func TestNewLimiter(t *testing.T) {
 			o:    with(func(o *httpx.LimiterOptions) { o.Rate = 2e8 }), names: []string{"Rate"},
 		},
 		{
-			// A /64's token each 12.5 ns rounds to 13, so its bucket fills
-			// in 13 ns; a /48's each 1.5625 ns rounds to 2, and its 8
-			// tokens take 16 ns.
-			name: "idle as long as a /64's bucket takes to fill, but not a /48's",
-			o:    httpx.LimiterOptions{Rate: 8e7, Burst: 1, MaxEntries: 8, Idle: 13}, names: []string{"Idle"},
+			name: "a burst a /48's bucket cannot count exactly",
+			o:    with(func(o *httpx.LimiterOptions) { o.Burst = 1<<50 + 1 }), names: []string{"Burst is"},
 		},
 		{
 			name: "a rate whose interval a Duration cannot hold",
@@ -115,6 +112,19 @@ func TestNewLimiter(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("the largest burst", func(t *testing.T) {
+		t.Parallel()
+
+		o := httpx.LimiterOptions{Rate: 1.25e8, Burst: 1 << 50, MaxEntries: 8, Idle: math.MaxInt64}
+		l, err := httpx.NewLimiter(o, time.Now)
+		if err != nil {
+			t.Fatalf("NewLimiter(%+v): %v", o, err)
+		}
+		if w := newLimited(t, l).from("192.0.2.1:1"); w.Code != http.StatusOK {
+			t.Errorf("the first request = %d, want 200", w.Code)
+		}
+	})
 
 	t.Run("a nil clock", func(t *testing.T) {
 		t.Parallel()
@@ -704,6 +714,47 @@ func TestLimiterBounded(t *testing.T) {
 	})
 }
 
+// TestLimiterAcceptsTheStageOneValues checks that the limits the account
+// pages use are accepted, and that each admits its burst from one address,
+// a /48 eight times as many, then refuses with the wait one token takes
+// in the bucket that is empty.
+func TestLimiterAcceptsTheStageOneValues(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		o    httpx.LimiterOptions
+		// retry is the whole seconds a token takes, and networkRetry the
+		// same for a /48's bucket, which gains 8 times as fast.
+		retry, networkRetry string
+	}{
+		{"sign-in", httpx.LimiterOptions{Rate: 1.0 / 12, Burst: 25, MaxEntries: 65536, Idle: 10 * time.Minute}, "12", "2"},
+		{"new accounts", httpx.LimiterOptions{Rate: 1.0 / 720, Burst: 5, MaxEntries: 65536, Idle: time.Hour}, "720", "90"},
+		{"setup", httpx.LimiterOptions{Rate: 1.0 / 60, Burst: 5, MaxEntries: 65536, Idle: 10 * time.Minute}, "60", "8"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				l, err := httpx.NewLimiter(tt.o, time.Now)
+				if err != nil {
+					t.Fatalf("NewLimiter(%+v): %v", tt.o, err)
+				}
+				lt := newLimited(t, l)
+				lt.burst("192.0.2.1:1", tt.o.Burst)
+				lt.refused("192.0.2.1:1", tt.retry)
+
+				// A /48 holds eight bursts, spent by eight /64s in it.
+				for n := range 8 {
+					lt.burst(fmt.Sprintf("[2001:db8:1:%x::1]:1", n), tt.o.Burst)
+				}
+				lt.refused("[2001:db8:1:ff::1]:1", tt.networkRetry)
+			})
+		})
+	}
+}
+
 func FuzzLimiterOptions(f *testing.F) {
 	for _, o := range []httpx.LimiterOptions{
 		httpx.PageLimiterOptions(), httpx.CSPReportLimiterOptions(),
@@ -711,6 +762,7 @@ func FuzzLimiterOptions(f *testing.F) {
 		{Rate: httpx.Rate(math.Ldexp(1953125, -54)), Burst: 1, MaxEntries: 16, Idle: math.MaxInt64},
 		{Rate: 1.25e8, Burst: 3, MaxEntries: 16, Idle: time.Second},
 		{Rate: 3, Burst: 7, MaxEntries: 16, Idle: 2334 * time.Millisecond},
+		{Rate: 1.25e8, Burst: 1 << 50, MaxEntries: 16, Idle: math.MaxInt64},
 	} {
 		f.Add(float64(o.Rate), o.Burst, int64(o.Idle))
 	}

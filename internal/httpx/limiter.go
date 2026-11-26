@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/time/rate"
+
 	"github.com/divbast/pisati/internal/explain"
 )
 
@@ -39,6 +41,11 @@ type Rate float64
 // holds, and how many times as fast it refills, as a client's.
 const networkFactor = 8
 
+// maxBurst is the largest Burst a Limiter takes: the largest for which a
+// /48's bucket, networkFactor times as deep, still counts its tokens
+// exactly in a float64, and holds them in an int.
+const maxBurst = 1 << 50
+
 // maxRate is the fastest Rate a Limiter takes: one at which even a /48's
 // bucket gains at most one token a nanosecond.
 const maxRate = Rate(time.Second) / networkFactor
@@ -53,7 +60,9 @@ type LimiterOptions struct {
 	// 8 times as fast, gains at most one token a nanosecond.
 	Rate Rate
 	// Burst is how many requests a client's full bucket holds: how many a
-	// client that has rested may make at once. At least 1.
+	// client that has rested may make at once. At least 1, and at most
+	// 2^50, so that a /48's bucket, 8 times as deep, counts its tokens
+	// exactly.
 	Burst int
 	// MaxEntries is how many buckets the Limiter keeps at most: one for
 	// each IPv4 address, and one for each IPv6 /64 and each IPv6 /48 that
@@ -79,29 +88,31 @@ func CSPReportLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 1, Burst: 5, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
 }
 
-// rule is how one kind of bucket fills: a token each interval, to as many
-// as depth holds.
+// rule is how one kind of bucket fills: limit tokens a second, to as many
+// as burst holds.
 type rule struct {
-	interval, depth time.Duration
+	limit rate.Limit
+	burst int
 }
 
 // newRule returns the rule of a bucket that holds factor times burst
-// tokens and gains factor times rate of them a second, and whether a
-// Duration can hold it with the bucket filling within idle. rate, burst
-// and idle are positive, and rate at most maxRate.
-func newRule(rate Rate, burst, factor int, idle time.Duration) (rule, bool) {
-	per := float64(time.Second) / (float64(rate) * float64(factor))
+// tokens and gains factor times r of them a second. r and burst are in
+// their ranges, and factor is positive.
+func newRule(r Rate, burst, factor int) rule {
+	return rule{limit: rate.Limit(float64(r) * float64(factor)), burst: burst * factor}
+}
+
+// fillTime returns how long an empty bucket of Rate r and the given burst
+// takes to fill, as x/time/rate counts it: cut to a whole nanosecond, and
+// false when a Duration cannot hold it. r and burst are in their ranges.
+func fillTime(r Rate, burst int) (time.Duration, bool) {
+	d := float64(burst) / float64(r) * float64(time.Second)
 	// float64(math.MaxInt64) is 2⁶³, which no Duration holds, and which
 	// a conversion would wrap or saturate.
-	if per >= float64(math.MaxInt64) {
-		return rule{}, false
+	if !(d < float64(math.MaxInt64)) {
+		return 0, false
 	}
-	interval := time.Duration(math.Round(per))
-	// Dividing, rather than multiplying, cannot overflow.
-	if interval < 1 || interval > idle/time.Duration(burst)/time.Duration(factor) {
-		return rule{}, false
-	}
-	return rule{interval: interval, depth: interval * time.Duration(burst) * time.Duration(factor)}, true
+	return time.Duration(d), true
 }
 
 // problems returns an error for each field of o outside its range.
@@ -113,8 +124,10 @@ func (o LimiterOptions) problems() []error {
 	if !rateOK {
 		errs = append(errs, badOptions(made, "Rate is %v, but it must be above 0 and at most %v", o.Rate, maxRate))
 	}
-	if o.Burst < 1 {
-		errs = append(errs, badOptions(made, "Burst is %d, but it must be at least 1", o.Burst))
+	burstOK := o.Burst >= 1 && o.Burst <= maxBurst
+	if !burstOK {
+		errs = append(errs, badOptions(made, "Burst is %d, but it must be at least 1 and at most %d, so that "+
+			"a /48's bucket counts its tokens exactly", o.Burst, maxBurst))
 	}
 	if o.MaxEntries < 2 {
 		errs = append(errs, badOptions(made, "MaxEntries is %d, but it must be at least 2, room for the two buckets "+
@@ -123,10 +136,10 @@ func (o LimiterOptions) problems() []error {
 	switch {
 	case o.Idle <= 0:
 		errs = append(errs, badOptions(made, "Idle is %v, but it must be longer than 0", o.Idle))
-	case rateOK && o.Burst >= 1:
-		_, client := newRule(o.Rate, o.Burst, 1, o.Idle)
-		_, network := newRule(o.Rate, o.Burst, networkFactor, o.Idle)
-		if !client || !network {
+	case rateOK && burstOK:
+		// A /48's bucket fills as fast as a /64's: 8 times the tokens
+		// at 8 times the rate.
+		if fill, ok := fillTime(o.Rate, o.Burst); !ok || o.Idle < fill {
 			errs = append(errs, badOptions(made, "Idle is %v, but it must be no shorter than Burst / Rate, the time "+
 				"an empty bucket takes to fill", o.Idle))
 		}
@@ -176,13 +189,14 @@ type Limiter struct {
 	newest, oldest *bucket
 }
 
-// bucket is one token bucket, kept as the time it is full again. A
-// request moves that time an interval later, and is refused when that
-// would put it more than the rule's depth from now. A whole number of
-// nanoseconds, it never drifts as a count of tokens would.
+// bucket is one token bucket: x/time/rate's, which counts the tokens, and
+// the links that keep the table bounded. Every call on lim is made with
+// the Limiter's own time, as rate's methods that read the clock are
+// banned.
 type bucket struct {
 	key          netip.Prefix
-	full, seen   time.Time
+	lim          *rate.Limiter
+	seen         time.Time
 	newer, older *bucket
 }
 
@@ -209,12 +223,9 @@ func NewLimiter(o LimiterOptions, clock func() time.Time) (*Limiter, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	// problems has checked that both rules hold.
-	client, _ := newRule(o.Rate, o.Burst, 1, o.Idle)
-	network, _ := newRule(o.Rate, o.Burst, networkFactor, o.Idle)
 	return &Limiter{
-		client:     client,
-		network:    network,
+		client:     newRule(o.Rate, o.Burst, 1),
+		network:    newRule(o.Rate, o.Burst, networkFactor),
 		idle:       o.Idle,
 		maxEntries: o.MaxEntries,
 		clock:      clock,
@@ -295,14 +306,17 @@ func (l *Limiter) take(claims ...claim) (time.Duration, bool) {
 	now := l.tick()
 	l.sweep(now)
 	held := make([]*bucket, len(claims))
+	var reserved []*rate.Reservation
 	var wait time.Duration
 	for i, c := range claims {
-		full := now
 		if b, ok := l.buckets[c.key]; ok {
 			held[i] = b
-			full = later(b.full, now)
+			// Rate gives every reservation its token, to be waited
+			// for, so that the wait is the reservation's delay.
+			r := b.lim.ReserveN(now, 1)
+			reserved = append(reserved, r)
+			wait = max(wait, r.DelayFrom(now))
 		}
-		wait = max(wait, full.Add(c.rule.interval).Sub(now)-c.rule.depth)
 	}
 	// Buckets that exist are used, refused or not, so that a busy
 	// client's are kept, and the list stays in the order of seen.
@@ -312,15 +326,19 @@ func (l *Limiter) take(claims ...claim) (time.Duration, bool) {
 		}
 	}
 	if wait > 0 {
+		// Nothing else can touch the buckets while l.mu is held, so
+		// each cancelled reservation gives back all of its token.
+		for _, r := range reserved {
+			r.CancelAt(now)
+		}
 		return wait, false
 	}
 	for i, c := range claims {
 		if held[i] == nil {
 			// Every bucket held was just used, so this evicts none of
 			// them: MaxEntries leaves room for two.
-			held[i] = l.add(c.key, now)
+			l.add(c, now)
 		}
-		held[i].full = later(held[i].full, now).Add(c.rule.interval)
 	}
 	return 0, true
 }
@@ -349,16 +367,17 @@ func (l *Limiter) use(b *bucket, now time.Time) {
 	l.pushNewest(b)
 }
 
-// add returns a new, full bucket for key, used at now, forgetting the
-// bucket used longest ago when the table is full.
-func (l *Limiter) add(key netip.Prefix, now time.Time) *bucket {
+// add makes the bucket of c, used at now, and spends its first token:
+// it starts full, and holds at least one. It forgets the bucket used
+// longest ago when the table is full.
+func (l *Limiter) add(c claim, now time.Time) {
 	if len(l.buckets) >= l.maxEntries {
 		l.remove(l.oldest)
 	}
-	b := &bucket{key: key, full: now, seen: now}
-	l.buckets[key] = b
+	b := &bucket{key: c.key, lim: rate.NewLimiter(c.rule.limit, c.rule.burst), seen: now}
+	b.lim.AllowN(now, 1)
+	l.buckets[c.key] = b
 	l.pushNewest(b)
-	return b
 }
 
 // sweep forgets up to sweepBatch of the buckets unused for l.idle by now,
@@ -404,14 +423,6 @@ func (l *Limiter) pushNewest(b *bucket) {
 	if l.oldest == nil {
 		l.oldest = b
 	}
-}
-
-// later returns the later of a and b.
-func later(a, b time.Time) time.Time {
-	if a.Before(b) {
-		return b
-	}
-	return a
 }
 
 // wholeSeconds returns d, which is positive, in whole seconds, rounded
