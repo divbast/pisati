@@ -6,18 +6,18 @@ package crypto_test
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/jobs"
@@ -30,7 +30,7 @@ func TestRewrap(t *testing.T) {
 	next, nextKey := newMainKeyBytes(t)
 	k := openKeyring(t, s, old)
 	first := seal(t, k, "first", "assoc")
-	if err := crypto.Rotate(t.Context(), s, k); err != nil {
+	if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); err != nil {
 		t.Fatal(err)
 	}
 	second := seal(t, k, "second", "assoc")
@@ -111,10 +111,10 @@ func TestRotateSwitchesOnlyAfterCommit(t *testing.T) {
 	exec(t, s,
 		`CREATE TABLE guard_parent (id INTEGER PRIMARY KEY) STRICT`,
 		`CREATE TABLE guard (parent INTEGER REFERENCES guard_parent (id) DEFERRABLE INITIALLY DEFERRED) STRICT`,
-		`CREATE TRIGGER guard_jobs AFTER INSERT ON jobs BEGIN INSERT INTO guard (parent) VALUES (1); END`)
+		`CREATE TRIGGER guard_jobs AFTER INSERT ON river_job BEGIN INSERT INTO guard (parent) VALUES (1); END`)
 	before, first := keysetRow(t, s), keyList(t, s, key).primary
 
-	if err := crypto.Rotate(t.Context(), s, k); err == nil {
+	if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); err == nil {
 		t.Fatal("Rotate committed despite the guard")
 	}
 	wantRow(t, s, before, "a Rotate that did not commit")
@@ -128,7 +128,7 @@ func TestRotateSwitchesOnlyAfterCommit(t *testing.T) {
 	wantOpens(t, openKeyring(t, s, m), sealed, "assoc", "value")
 
 	exec(t, s, `DROP TRIGGER guard_jobs`)
-	if err := crypto.Rotate(t.Context(), s, k); err != nil {
+	if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); err != nil {
 		t.Fatalf("Rotate: %v", err)
 	}
 	l := keyList(t, s, key)
@@ -147,21 +147,27 @@ func TestRotateRefusesWhatItCannotUse(t *testing.T) {
 	m, key := newMainKeyBytes(t)
 	k := openKeyring(t, s, m)
 	before, first := keysetRow(t, s), keyList(t, s, key).primary
+	j := newJobs(t, s, k)
 	for _, c := range []struct {
 		name string
 		s    *store.Store
 		k    *crypto.Keyring
+		j    *jobs.Client
 		want error
 	}{
-		{"no keyring", s, nil, crypto.ErrInvalid},
-		{"the zero keyring", s, new(crypto.Keyring), crypto.ErrInvalid},
-		{"another store", newStore(t), k, crypto.ErrInvalid},
+		{"no keyring", s, nil, j, crypto.ErrInvalid},
+		{"the zero keyring", s, new(crypto.Keyring), j, crypto.ErrInvalid},
+		{"another store", newStore(t), k, j, crypto.ErrInvalid},
+		{"no jobs client", s, k, nil, crypto.ErrInvalid},
 	} {
-		if err := crypto.Rotate(t.Context(), c.s, c.k); !errors.Is(err, c.want) {
+		if err := crypto.Rotate(t.Context(), c.s, c.k, c.j); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
 	}
 	wantRow(t, s, before, "a refused Rotate")
+	if q := jobRows(t, s); len(q) != 0 {
+		t.Errorf("a refused Rotate queued %+v", q)
+	}
 
 	// A keyring whose main key the database's keyset is no longer
 	// encrypted by would encrypt it so that nothing could open it.
@@ -169,7 +175,7 @@ func TestRotateRefusesWhatItCannotUse(t *testing.T) {
 		t.Fatal(err)
 	}
 	rewrapped := keysetRow(t, s)
-	if err := crypto.Rotate(t.Context(), s, k); !errors.Is(err, crypto.ErrMainKeyMismatch) {
+	if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); !errors.Is(err, crypto.ErrMainKeyMismatch) {
 		t.Errorf("Rotate after Rewrap, on the keyring opened before: %v, want ErrMainKeyMismatch", err)
 	}
 	wantRow(t, s, rewrapped, "a refused Rotate")
@@ -180,7 +186,7 @@ func TestRotateRefusesWhatItCannotUse(t *testing.T) {
 	// The row gone, there is no keyset to add a key to, and opening the
 	// keyring again would make a new one: the database is damaged.
 	exec(t, s, `DELETE FROM keyset`)
-	err := crypto.Rotate(t.Context(), s, k)
+	err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k))
 	wantDamaged(t, "Rotate with no keyset row", err)
 	if strings.Contains(err.Error(), "Open the keyring again") {
 		t.Errorf("Rotate with no keyset row: %q; opening the keyring again would make a new keyset", err)
@@ -197,7 +203,7 @@ func TestRotateKeepsEveryKey(t *testing.T) {
 	var sealed [][]byte
 	for range 2 {
 		sealed = append(sealed, seal(t, k, "value", "assoc"))
-		if err := crypto.Rotate(t.Context(), s, k); err != nil {
+		if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -293,97 +299,111 @@ func TestRotateReencryptsRegisteredFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewReencrypter: %v", err)
 	}
-	if re.Kind().String() != "crypto.reencrypt" {
-		t.Errorf("the job kind is %q, want crypto.reencrypt", re.Kind())
-	}
 	// More than two batches of 100.
 	const rows = 250
 	for id := int64(1); id <= rows; id++ {
 		insertSecret(t, s, k, id, plainValue(id), plainNote(id))
 	}
 
-	if err := crypto.Rotate(t.Context(), s, k); err != nil {
-		t.Fatalf("Rotate: %v", err)
-	}
-	newest := keyList(t, s, key).primary
-	queued := jobRows(t, s)
-	if len(queued) != 1 || queued[0].kind != "crypto.reencrypt" || queued[0].state != "ready" || queued[0].key == "" {
-		t.Fatalf("jobs %+v, want one crypto.reencrypt job, ready, with an idempotency key", queued)
-	}
-	if !strings.Contains(queued[0].key, strconv.FormatUint(uint64(newest), 10)) {
-		t.Errorf("the job's idempotency key %q does not come from the new key's ID, %d", queued[0].key, newest)
-	}
-	if !bytes.Equal(queued[0].payload, binary.BigEndian.AppendUint32(nil, newest)) {
-		t.Errorf("the job's payload is % x, want the new key's ID, %d, in 4 bytes", queued[0].payload, newest)
-	}
-	// Rows written after the rotation are sealed under the new key from
-	// the start, and the job leaves them as they are.
-	insertSecret(t, s, k, rows+1, plainValue(rows+1), plainNote(rows+1))
-	fresh := secretRows(t, s)[rows]
-
+	var newest uint32
+	var fresh secretRow
+	// Rotate too runs in the bubble: River queues the job at the clock it
+	// is given, which the bubble starts in 2000, and runs it once that
+	// clock reaches the time it was queued at.
 	synctest.Test(t, func(t *testing.T) {
-		log, rec := newLogger()
-		opts := jobs.DefaultOptions()
-		opts.Workers = 1
-		w, err := jobs.NewWorker(s, map[jobs.Kind]jobs.Handler{re.Kind(): re.Handle}, time.Now, rand.Reader, log, opts)
-		if err != nil {
-			t.Fatal(err)
+		if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); err != nil {
+			t.Fatalf("Rotate: %v", err)
 		}
+		newest = keyList(t, s, key).primary
+		queued := jobRows(t, s)
+		if len(queued) != 1 || queued[0].kind != "crypto.reencrypt" || queued[0].state != "available" {
+			t.Fatalf("jobs %+v, want one crypto.reencrypt job, available", queued)
+		}
+		if want := fmt.Sprintf(`{"key_id":%d}`, newest); queued[0].args != want {
+			t.Errorf("the job's arguments are %s, want the new key's ID, %s", queued[0].args, want)
+		}
+		// Rows written after the rotation are sealed under the new key from
+		// the start, and the job leaves them as they are.
+		insertSecret(t, s, k, rows+1, plainValue(rows+1), plainNote(rows+1))
+		fresh = secretRows(t, s)[rows]
+
+		log, rec := newLogger()
+		c := jobsClient(t, s, re, log)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
-		go func() { done <- w.Run(ctx) }()
-		synctest.Wait()
+		go func() { done <- c.Run(ctx) }()
+		time.Sleep(jobs.DefaultOptions().Poll)
 		cancel()
 		if err := <-done; err != nil {
 			t.Errorf("Run: %v", err)
 		}
 		for _, r := range rec.all() {
 			if r.level >= slog.LevelWarn {
-				t.Errorf("the worker logged %s %q %v", r.level, r.msg, r.attrs)
-			}
-		}
-
-		ran := jobRows(t, s)
-		if len(ran) != 1 || ran[0].state != "done" || ran[0].attempts != 1 {
-			t.Fatalf("jobs %+v, want the one done at its first attempt", ran)
-		}
-		stored := secretRows(t, s)
-		if len(stored) != rows+1 {
-			t.Fatalf("%d rows, want %d", len(stored), rows+1)
-		}
-		for _, r := range stored {
-			for _, c := range []struct {
-				f             crypto.Field
-				sealed, plain []byte
-			}{{valueField(), r.value, plainValue(r.id)}, {noteField(), r.note, plainNote(r.id)}} {
-				if c.plain == nil {
-					if c.sealed != nil {
-						t.Errorf("row %d %s: an empty field was given a value", r.id, c.f.Column)
-					}
-					continue
-				}
-				if id := keyIDOf(c.sealed); id != newest {
-					t.Errorf("row %d %s: sealed under key %d, want %d", r.id, c.f.Column, id, newest)
-				}
-				// Re-sealed for the field and row it lives in.
-				wantOpens(t, k, c.sealed, string(c.f.Assoc(r.id)), string(c.plain))
-			}
-		}
-		if last := stored[rows]; !bytes.Equal(last.value, fresh.value) || !bytes.Equal(last.note, fresh.note) {
-			t.Error("the job re-sealed a value already under the current key")
-		}
-
-		// Run again, it finds nothing to do: idempotent.
-		if err := re.Handle(t.Context(), ran[0].payload); err != nil {
-			t.Fatalf("Handle again: %v", err)
-		}
-		again := secretRows(t, s)
-		for i := range again {
-			if !bytes.Equal(again[i].value, stored[i].value) || !bytes.Equal(again[i].note, stored[i].note) {
-				t.Fatalf("running the job again changed row %d", again[i].id)
+				t.Errorf("the jobs logged %s %q %v", r.level, r.msg, r.attrs)
 			}
 		}
 	})
+
+	ran := jobRows(t, s)
+	if len(ran) != 1 || ran[0].state != "completed" || ran[0].attempt != 1 {
+		t.Fatalf("jobs %+v, want the one completed at its first attempt", ran)
+	}
+	stored := secretRows(t, s)
+	if len(stored) != rows+1 {
+		t.Fatalf("%d rows, want %d", len(stored), rows+1)
+	}
+	for _, r := range stored {
+		for _, c := range []struct {
+			f             crypto.Field
+			sealed, plain []byte
+		}{{valueField(), r.value, plainValue(r.id)}, {noteField(), r.note, plainNote(r.id)}} {
+			if c.plain == nil {
+				if c.sealed != nil {
+					t.Errorf("row %d %s: an empty field was given a value", r.id, c.f.Column)
+				}
+				continue
+			}
+			if id := keyIDOf(c.sealed); id != newest {
+				t.Errorf("row %d %s: sealed under key %d, want %d", r.id, c.f.Column, id, newest)
+			}
+			// Re-sealed for the field and row it lives in.
+			wantOpens(t, k, c.sealed, string(c.f.Assoc(r.id)), string(c.plain))
+		}
+	}
+	if last := stored[rows]; !bytes.Equal(last.value, fresh.value) || !bytes.Equal(last.note, fresh.note) {
+		t.Error("the job re-sealed a value already under the current key")
+	}
+
+	// Run again, it finds nothing to do: idempotent.
+	if err := re.Work(t.Context(), queuedJob(t, s)); err != nil {
+		t.Fatalf("Work again: %v", err)
+	}
+	again := secretRows(t, s)
+	for i := range again {
+		if !bytes.Equal(again[i].value, stored[i].value) || !bytes.Equal(again[i].note, stored[i].note) {
+			t.Fatalf("running the job again changed row %d", again[i].id)
+		}
+	}
+}
+
+func TestReencryptArgs(t *testing.T) {
+	a := crypto.ReencryptArgs{KeyID: 3_000_000_001}
+	if kind := a.Kind(); kind != "crypto.reencrypt" {
+		t.Errorf("the kind is %q, want crypto.reencrypt", kind)
+	}
+	// Queued once by the key's ID: Rotate counts a second job for one key
+	// as a bug.
+	if opts := a.InsertOpts(); !opts.UniqueOpts.ByArgs {
+		t.Errorf("InsertOpts = %+v, want a job unique by its arguments", opts)
+	}
+	b, err := json.Marshal(a)
+	if err != nil || string(b) != `{"key_id":3000000001}` {
+		t.Errorf("the arguments as JSON = %s, %v; want {\"key_id\":3000000001}", b, err)
+	}
+	var back crypto.ReencryptArgs
+	if err := json.Unmarshal(b, &back); err != nil || back != a {
+		t.Errorf("the JSON read back = %+v, %v; want %+v", back, err, a)
+	}
 }
 
 func TestReencryptLeavesWhatItCannotOpen(t *testing.T) {
@@ -409,21 +429,20 @@ func TestReencryptLeavesWhatItCannotOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(t, s, `UPDATE secrets SET value = x'0102' WHERE id = 4`)
-	if err := crypto.Rotate(t.Context(), s, k); err != nil {
+	if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); err != nil {
 		t.Fatal(err)
 	}
 	newest := keyList(t, s, key).primary
-	payload := jobRows(t, s)[0].payload
 
-	err = re.Handle(t.Context(), payload)
+	err = re.Work(t.Context(), queuedJob(t, s))
 	if err == nil {
-		t.Fatal("Handle with two values it cannot open: no error")
+		t.Fatal("Work with two values it cannot open: no error")
 	}
-	if _, permanent := errors.AsType[*jobs.Permanent](err); permanent {
-		t.Errorf("Handle: %v, a permanent failure; the job should be tried again", err)
+	if _, cancelled := errors.AsType[*rivertype.JobCancelError](err); cancelled {
+		t.Errorf("Work: %v, which cancels the job; the job should be tried again", err)
 	}
 	if msg := err.Error(); !strings.Contains(msg, "secrets.value") || !strings.Contains(msg, "2") {
-		t.Errorf("Handle: %q; want it to name the field and how many values it left", msg)
+		t.Errorf("Work: %q; want it to name the field and how many values it left", msg)
 	}
 	for _, r := range secretRows(t, s) {
 		switch r.id {
@@ -449,22 +468,25 @@ func TestReencryptLeavesWhatItCannotOpen(t *testing.T) {
 		}
 	}
 
-	t.Run("a payload that is no key ID", func(t *testing.T) {
-		for _, p := range [][]byte{nil, {1, 2, 3}, {0, 0, 0, 0, 2}} {
-			err := re.Handle(t.Context(), p)
-			if _, permanent := errors.AsType[*jobs.Permanent](err); !permanent {
-				t.Errorf("Handle(% x): %v, want a permanent failure", p, err)
-			}
-		}
-	})
 	t.Run("a key the keyring does not hold", func(t *testing.T) {
 		unheld := unheldKeyID(keyList(t, s, key))
-		err := re.Handle(t.Context(), binary.BigEndian.AppendUint32(nil, unheld))
+		err := re.Work(t.Context(), reencryptJob(unheld))
 		if err == nil {
-			t.Fatalf("Handle for key %d: no error", unheld)
+			t.Fatalf("Work for key %d: no error", unheld)
 		}
-		if _, permanent := errors.AsType[*jobs.Permanent](err); permanent {
-			t.Errorf("Handle for key %d: %v, a permanent failure; a restart would know the key", unheld, err)
+		if _, cancelled := errors.AsType[*rivertype.JobCancelError](err); cancelled {
+			t.Errorf("Work for key %d: %v, which cancels the job; a restart would know the key", unheld, err)
+		}
+	})
+	t.Run("a Reencrypter NewReencrypter did not make", func(t *testing.T) {
+		for _, r := range []*crypto.Reencrypter{nil, new(crypto.Reencrypter)} {
+			// A bug, which trying again would only repeat.
+			if _, cancelled := errors.AsType[*rivertype.JobCancelError](r.Work(t.Context(), reencryptJob(newest))); !cancelled {
+				t.Errorf("Work of %#v: want an error that cancels the job", r)
+			}
+		}
+		if _, cancelled := errors.AsType[*rivertype.JobCancelError](re.Work(t.Context(), nil)); !cancelled {
+			t.Error("Work of no job: want an error that cancels it")
 		}
 	})
 }
@@ -542,11 +564,11 @@ func TestOneCurrentKey(t *testing.T) {
 	// second's current key is no longer the database's once the first
 	// rotates.
 	first, second := openKeyring(t, s, m), openKeyring(t, s, m)
-	if err := crypto.Rotate(t.Context(), s, first); err != nil {
+	if err := crypto.Rotate(t.Context(), s, first, newJobs(t, s, first)); err != nil {
 		t.Fatalf("Rotate the first keyring: %v", err)
 	}
 	before, listed := keysetRow(t, s), keyList(t, s, key)
-	if err := crypto.Rotate(t.Context(), s, second); err == nil {
+	if err := crypto.Rotate(t.Context(), s, second, newJobs(t, s, second)); err == nil {
 		t.Fatal("Rotate of a keyring whose primary key is no longer the keyset's: no error")
 	}
 	wantRow(t, s, before, "the refused Rotate")
@@ -584,17 +606,17 @@ func TestReencryptCommitsEachBatch(t *testing.T) {
 		insertSecret(t, s, k, id, plainValue(id), nil)
 	}
 	old := keyList(t, s, key).primary
-	if err := crypto.Rotate(t.Context(), s, k); err != nil {
+	if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); err != nil {
 		t.Fatal(err)
 	}
 	newest := keyList(t, s, key).primary
-	payload := jobRows(t, s)[0].payload
+	job := queuedJob(t, s)
 
 	// Stopped in its second batch, the job keeps the first.
 	exec(t, s, `CREATE TRIGGER stop_at_150 BEFORE UPDATE ON secrets WHEN NEW.id = 150
 		BEGIN SELECT RAISE(ABORT, 'stopped at row 150'); END`)
-	if err := re.Handle(t.Context(), payload); err == nil {
-		t.Fatal("Handle stopped at row 150: no error")
+	if err := re.Work(t.Context(), job); err == nil {
+		t.Fatal("Work stopped at row 150: no error")
 	}
 	for _, r := range secretRows(t, s) {
 		want := old
@@ -609,8 +631,8 @@ func TestReencryptCommitsEachBatch(t *testing.T) {
 
 	// Run again, it takes up where it stopped.
 	exec(t, s, `DROP TRIGGER stop_at_150`)
-	if err := re.Handle(t.Context(), payload); err != nil {
-		t.Fatalf("Handle again: %v", err)
+	if err := re.Work(t.Context(), job); err != nil {
+		t.Fatalf("Work again: %v", err)
 	}
 	for _, r := range secretRows(t, s) {
 		if got := keyIDOf(r.value); got != newest {
@@ -638,19 +660,19 @@ func TestReencryptRefusesAnIDColumnThatIsNotUnique(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := crypto.Rotate(t.Context(), s, k); err != nil {
+	if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); err != nil {
 		t.Fatal(err)
 	}
 	before := dupeValues(t, s)
 
 	// Re-sealing row 1 would write both rows of ID 1, the one value over
 	// the other.
-	err = re.Handle(t.Context(), jobRows(t, s)[0].payload)
+	err = re.Work(t.Context(), queuedJob(t, s))
 	if err == nil || !strings.Contains(err.Error(), "unique") {
-		t.Fatalf("Handle with an ID column that is not unique: %v; want an error saying it must be unique", err)
+		t.Fatalf("Work with an ID column that is not unique: %v; want an error saying it must be unique", err)
 	}
 	if after := dupeValues(t, s); !slices.EqualFunc(before, after, bytes.Equal) {
-		t.Error("Handle changed rows of an ID column that is not unique")
+		t.Error("Work changed rows of an ID column that is not unique")
 	}
 }
 

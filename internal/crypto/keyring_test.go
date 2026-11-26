@@ -182,7 +182,7 @@ func TestSealedFormat(t *testing.T) {
 
 	// A value under the newest key, moved to the key before it, which
 	// the keyset holds.
-	if err := crypto.Rotate(t.Context(), s, k); err != nil {
+	if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); err != nil {
 		t.Fatal(err)
 	}
 	newest := seal(t, k, plain, assoc)
@@ -299,7 +299,7 @@ func TestOpenKeyringRefusesWrongMainKey(t *testing.T) {
 		s := newStore(t)
 		m := newMainKey(t)
 		k := openKeyring(t, s, m)
-		if err := crypto.Rotate(t.Context(), s, k); err != nil {
+		if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); err != nil {
 			t.Fatal(err)
 		}
 		sealed := seal(t, k, "value", "assoc")
@@ -397,7 +397,7 @@ func TestMainKeyMismatchShowsNoLibraryText(t *testing.T) {
 	if err := crypto.Rewrap(t.Context(), s, m, other); err != nil {
 		t.Fatal(err)
 	}
-	err = crypto.Rotate(t.Context(), s, k)
+	err = crypto.Rotate(t.Context(), s, k, newJobs(t, s, k))
 	if !errors.Is(err, crypto.ErrMainKeyMismatch) {
 		t.Fatalf("Rotate after Rewrap: %v, want ErrMainKeyMismatch", err)
 	}
@@ -456,7 +456,7 @@ func TestKeysetDamaged(t *testing.T) {
 			}
 			wantDamaged(t, "OpenKeyring", err)
 			wantDamaged(t, "Rewrap", crypto.Rewrap(t.Context(), s, m, newMainKey(t)))
-			wantDamaged(t, "Rotate", crypto.Rotate(t.Context(), s, k))
+			wantDamaged(t, "Rotate", crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)))
 			wantRow(t, s, row, "a refused call")
 		})
 	}
@@ -480,7 +480,7 @@ func TestKeysetRowCap(t *testing.T) {
 
 		// One more key would make a row OpenKeyring refuses: Rotate makes
 		// none.
-		err := crypto.Rotate(t.Context(), s, k)
+		err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k))
 		if err == nil || errors.Is(err, crypto.ErrKeysetDamaged) {
 			t.Fatalf("Rotate of a keyset at the cap: %v; want an error that the data keys would take too much", err)
 		}
@@ -513,7 +513,7 @@ func TestKeysetRowCap(t *testing.T) {
 			t.Errorf("OpenKeyring on a row over the cap: %q; want it to name the row's size, 1,048,577 bytes", err)
 		}
 		wantDamaged(t, "Rewrap of a row over the cap", crypto.Rewrap(t.Context(), s, m, newMainKey(t)))
-		wantDamaged(t, "Rotate of a row over the cap", crypto.Rotate(t.Context(), s, k))
+		wantDamaged(t, "Rotate of a row over the cap", crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)))
 		wantRow(t, s, row, "a refused call")
 	})
 }
@@ -585,7 +585,7 @@ func TestKeyringConcurrent(t *testing.T) {
 		})
 	}
 	for range rotations {
-		if err := crypto.Rotate(t.Context(), s, k); err != nil {
+		if err := crypto.Rotate(t.Context(), s, k, newJobs(t, s, k)); err != nil {
 			t.Error(err)
 		}
 	}

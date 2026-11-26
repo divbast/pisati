@@ -48,20 +48,6 @@ type Invite struct {
 	CreatedAt int64
 }
 
-type Job struct {
-	ID             int64
-	Kind           string
-	Payload        []byte
-	IdempotencyKey sql.NullString
-	State          string
-	Attempts       int64
-	RunAt          int64
-	LeaseUntil     sql.NullInt64
-	LeaseToken     int64
-	FinishedAt     sql.NullInt64
-	LastError      sql.NullString
-}
-
 type Keyset struct {
 	ID        int64
 	Encrypted []byte

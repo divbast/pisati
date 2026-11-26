@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -17,7 +18,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	"github.com/tink-crypto/tink-go/v2/keyset"
 	tinkpb "github.com/tink-crypto/tink-go/v2/proto/tink_go_proto"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -25,6 +29,7 @@ import (
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -366,26 +371,25 @@ func randomBytes(t testing.TB, n int) []byte {
 	return b
 }
 
-// job is the part of a row of the jobs table the tests look at.
+// job is the part of a row of River's job table the tests look at.
 type job struct {
-	kind, key, state string
-	payload          []byte
-	attempts         int64
+	id                int64
+	kind, state, args string
+	attempt           int64
 }
 
-// jobRows returns every row of the jobs table, in the order they were
+// jobRows returns every row of River's job table, in the order they were
 // added.
 func jobRows(t testing.TB, s *store.Store) []job {
 	t.Helper()
-	rows, err := s.DB().QueryContext(t.Context(),
-		`SELECT kind, coalesce(idempotency_key, ''), state, payload, attempts FROM jobs ORDER BY id`)
+	rows, err := s.DB().QueryContext(t.Context(), `SELECT id, kind, state, json(args), attempt FROM river_job ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var all []job
 	for rows.Next() {
 		var j job
-		if err := rows.Scan(&j.kind, &j.key, &j.state, &j.payload, &j.attempts); err != nil {
+		if err := rows.Scan(&j.id, &j.kind, &j.state, &j.args, &j.attempt); err != nil {
 			t.Fatal(errors.Join(err, rows.Close()))
 		}
 		all = append(all, j)
@@ -394,6 +398,63 @@ func jobRows(t testing.TB, s *store.Store) []job {
 		t.Fatal(err)
 	}
 	return all
+}
+
+// queuedJob returns the one job queued in s, a crypto.reencrypt job, as
+// River hands it to its worker, failing the test unless there is exactly
+// one.
+func queuedJob(t testing.TB, s *store.Store) *river.Job[crypto.ReencryptArgs] {
+	t.Helper()
+	all := jobRows(t, s)
+	if len(all) != 1 || all[0].kind != "crypto.reencrypt" {
+		t.Fatalf("jobs %+v, want one crypto.reencrypt job", all)
+	}
+	var args crypto.ReencryptArgs
+	if err := json.Unmarshal([]byte(all[0].args), &args); err != nil {
+		t.Fatalf("the job's arguments, %s: %v", all[0].args, err)
+	}
+	return &river.Job[crypto.ReencryptArgs]{
+		JobRow: &rivertype.JobRow{ID: all[0].id, Kind: all[0].kind, Attempt: 1},
+		Args:   args,
+	}
+}
+
+// reencryptJob returns a crypto.reencrypt job for the data key id, as
+// River hands it to its worker.
+func reencryptJob(id uint32) *river.Job[crypto.ReencryptArgs] {
+	return &river.Job[crypto.ReencryptArgs]{
+		JobRow: &rivertype.JobRow{ID: 1, Kind: "crypto.reencrypt", Attempt: 1},
+		Args:   crypto.ReencryptArgs{KeyID: id},
+	}
+}
+
+// jobsClient returns a Client of s's job tables that runs re's jobs, with
+// Pisati's Options, the clock time.Now (the bubble's inside one), and log.
+func jobsClient(t testing.TB, s *store.Store, re *crypto.Reencrypter, log *slog.Logger) *jobs.Client {
+	t.Helper()
+	workers := river.NewWorkers()
+	if err := river.AddWorkerSafely(workers, re); err != nil {
+		t.Fatal(err)
+	}
+	c, err := jobs.New(jobs.Deps{
+		Store: s, Workers: workers, Clock: time.Now, Rand: rand.Reader, Log: log, Options: jobs.DefaultOptions(),
+	})
+	if err != nil {
+		t.Fatalf("jobs.New: %v", err)
+	}
+	return c
+}
+
+// newJobs returns a Client of s's job tables that only queues, as pisati
+// keys rotate's does, with a Reencrypter of k registered for its jobs.
+func newJobs(t testing.TB, s *store.Store, k *crypto.Keyring) *jobs.Client {
+	t.Helper()
+	re, err := crypto.NewReencrypter(k)
+	if err != nil {
+		t.Fatalf("NewReencrypter: %v", err)
+	}
+	log, _ := newLogger()
+	return jobsClient(t, s, re, log)
 }
 
 // logRecord is one record a recorder kept: its level, message and

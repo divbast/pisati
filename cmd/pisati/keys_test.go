@@ -146,23 +146,23 @@ func TestKeysRewrapAndRotate(t *testing.T) {
 	}
 	reencrypt := func() (state string) {
 		withStore(t, s.state, func(db *store.Store) {
-			if n := count(t, db, `SELECT count(*) FROM jobs WHERE kind = 'crypto.reencrypt'`); n != 1 {
+			if n := count(t, db, `SELECT count(*) FROM river_job WHERE kind = 'crypto.reencrypt'`); n != 1 {
 				t.Errorf("%d re-encryption jobs, want 1", n)
 			}
-			if err := db.DB().QueryRowContext(t.Context(), `SELECT state FROM jobs WHERE kind = 'crypto.reencrypt'`).
+			if err := db.DB().QueryRowContext(t.Context(), `SELECT state FROM river_job WHERE kind = 'crypto.reencrypt'`).
 				Scan(&state); err != nil {
 				t.Fatal(err)
 			}
 		})
 		return state
 	}
-	if state := reencrypt(); state != "ready" {
-		t.Errorf("the re-encryption job is %s after the rotation, want ready", state)
+	if state := reencrypt(); state != "available" {
+		t.Errorf("the re-encryption job is %s after the rotation, want available", state)
 	}
 
 	// The next serve runs the re-encryption.
 	v = s.serve(t)
-	within(t, "the re-encryption job is done", func() bool { return reencrypt() == "done" })
+	within(t, "the re-encryption job is completed", func() bool { return reencrypt() == "completed" })
 	if code := v.stop(); code != 0 {
 		t.Errorf("serve exited %d", code)
 	}

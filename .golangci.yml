@@ -203,8 +203,10 @@ linters:
             - github.com/tink-crypto/tink-go/v2/keyset$ # the keyset: its handle, its manager, which adds keys, and its binary reader and writer
             - github.com/tink-crypto/tink-go/v2/tink$ # the AEAD interface, which the main key's wrapping implements
             # River, which runs the jobs: exactly these packages
+            - github.com/riverqueue/river$ # the client, its workers, job arguments and middleware
             - github.com/riverqueue/river/riverdriver/riversqlite$ # River's driver for SQLite, through database/sql
             - github.com/riverqueue/river/rivermigrate$ # River's migrations, which make the job tables beside goose's
+            - github.com/riverqueue/river/rivertype$ # the job row and the interfaces its hooks implement
             - github.com/alecthomas/kong$ # the command line's parser, which the design names
             - golang.org/x/sync/errgroup # serve's goroutines, which stop together
             - golang.org/x/time/rate$ # the token buckets of the per-IP limiter
@@ -244,6 +246,9 @@ linters:
             - go.opentelemetry.io/proto/otlp # decodes what the OTLP exporter sends, to check it
             - google.golang.org/protobuf/proto # the same, and the keyset's messages
             - golang.org/x/net/html # parses a page as a browser does, to check every element it holds
+            - github.com/ncruces/go-sqlite3/driver$ # opens copies of a database read-only, to compare their tables
+            - github.com/riverqueue/river$ # the tests' own jobs and workers, which River runs
+            - github.com/riverqueue/river/rivertype$ # River's errors for a job, which the tests look for
         # cmd/genicons writes Go source, and its tests check that what it
         # writes is Go, formatted. $gostd leaves out the go/ packages, so
         # these two rules allow the ones it needs, there alone. Between them

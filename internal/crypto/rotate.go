@@ -6,12 +6,12 @@ package crypto
 import (
 	"context"
 	"database/sql"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 
+	"github.com/riverqueue/river"
 	"github.com/tink-crypto/tink-go/v2/keyset"
 
 	"github.com/divbast/pisati/internal/explain"
@@ -91,17 +91,38 @@ func updateKeyset(ctx context.Context, q *storedb.Queries, row []byte) error {
 	return nil
 }
 
+// ReencryptArgs are the arguments of the crypto.reencrypt job, which Rotate
+// queues and a Reencrypter runs: the ID of the data key it made, which the
+// job re-seals the registered fields under. River queues one job only for
+// each key.
+type ReencryptArgs struct {
+	KeyID uint32 `json:"key_id"`
+}
+
+// Kind returns the kind of the job, crypto.reencrypt.
+func (ReencryptArgs) Kind() string {
+	return reencryptKind
+}
+
+// InsertOpts has River queue a job only if no job kept with the same
+// arguments is waiting, running or completed: one job for each key.
+func (ReencryptArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{UniqueOpts: river.UniqueOpts{ByArgs: true}}
+}
+
 // Rotate makes a new data key the primary, in one IMMEDIATE transaction
 // on s, the database k was opened on: the key is added to the database's
 // keyset, which keeps every key it held, enabled, and is stored encrypted
-// by k's main key, and a crypto.reencrypt job is queued, keyed by the new
-// key's ID, for a Reencrypter to re-seal the registered fields under it.
-// Only once that commits does Seal use the new key: a Rotate that fails
-// leaves k and the database as they were. The job waits for a worker's
-// next poll, as Rotate has no Worker to notify.
+// by k's main key, and j queues a crypto.reencrypt job for the new key, for
+// a Reencrypter to re-seal the registered fields under it. Only once that
+// commits does Seal use the new key: a Rotate that fails leaves k and the
+// database as they were, with no job. A running pisati serve's jobs Client
+// finds the job at its next poll; one that j only queues for, as pisati
+// keys rotate's, leaves it for serve's next start.
 //
 // Rotate refuses, with an error wrapping ErrInvalid, a Keyring OpenKeyring
-// did not return, or an s other than the one it was opened on. It returns
+// did not return, an s other than the one it was opened on, or a nil j.
+// j must have a Reencrypter registered for crypto.reencrypt. It returns
 // an error wrapping ErrMainKeyMismatch when the database's keyset is no
 // longer encrypted by k's main key, as after a Rewrap, and an error when
 // k's primary key is no longer the database's: either way, open the
@@ -109,23 +130,22 @@ func updateKeyset(ctx context.Context, q *storedb.Queries, row []byte) error {
 // keyset row is gone or damaged, and an error when one more key would
 // take the row past the 1 MiB Pisati reads. Rotates of one Keyring run
 // one at a time.
-func Rotate(ctx context.Context, s *store.Store, k *Keyring) error {
+func Rotate(ctx context.Context, s *store.Store, k *Keyring, j *jobs.Client) error {
 	if err := k.opened(); err != nil {
 		return err
 	}
 	if s != k.store {
 		return explain.New(ErrInvalid, "crypto.Rotate was given a store other than the one its keyring was opened on, %s", bug)
 	}
-	kind, err := jobs.NewKind(reencryptKind)
-	if err != nil {
-		return err
+	if j == nil {
+		return explain.New(ErrInvalid, "crypto.Rotate was given no jobs client to queue the re-encryption with, %s", bug)
 	}
 	k.rotating.Lock()
 	defer k.rotating.Unlock()
 	old, _ := k.current()
 
 	var next keys
-	err = s.InTx(ctx, func(q *storedb.Queries) error {
+	err := s.InSQLTx(ctx, func(tx *sql.Tx, q *storedb.Queries) error {
 		encrypted, err := q.GetKeyset(ctx)
 		if errors.Is(err, sql.ErrNoRows) {
 			return damaged("the database's data keys are missing: the row that holds them is gone")
@@ -158,11 +178,7 @@ func Rotate(ctx context.Context, s *store.Store, k *Keyring) error {
 		if next, err = newKeys(h); err != nil {
 			return explain.New(err, "Pisati cannot use the data keys it made, %s", bug)
 		}
-		key, err := jobs.NewIdempotencyKey(reencryptKind + " " + strconv.FormatUint(uint64(id), 10))
-		if err != nil {
-			return err
-		}
-		added, err := jobs.Enqueue(ctx, q, jobs.Job{Kind: kind, Payload: id.bytes(), Key: key})
+		added, err := j.InsertTx(ctx, tx, ReencryptArgs{KeyID: uint32(id)})
 		if err == nil && !added {
 			// No key's ID is used twice, as no key is ever deleted from
 			// the keyset, so this is a bug: say so, rather than leave the
@@ -226,13 +242,14 @@ func (f Field) check() error {
 	return nil
 }
 
-// Reencrypter runs the crypto.reencrypt job, which re-seals the values of
-// the fields registered with it under the current data key. Make one
-// with NewReencrypter, once, at start. The zero Reencrypter has no keyring:
-// its Handle fails permanently.
+// Reencrypter is River's worker of the crypto.reencrypt job, which
+// re-seals the values of the fields registered with it under the current
+// data key. Make one with NewReencrypter, once, at start, and register it
+// with River (river.AddWorkerSafely). The zero Reencrypter has no keyring:
+// its Work fails, cancelling the job.
 type Reencrypter struct {
+	river.WorkerDefaults[ReencryptArgs]
 	keyring *Keyring
-	kind    jobs.Kind
 	fields  []registered
 }
 
@@ -274,12 +291,10 @@ func NewReencrypter(k *Keyring, fields ...Field) (*Reencrypter, error) {
 		seen[where] = true
 		regs = append(regs, register(f))
 	}
-	kind, err := jobs.NewKind(reencryptKind)
-	errs = append(errs, err)
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Reencrypter{keyring: k, kind: kind, fields: regs}, nil
+	return &Reencrypter{keyring: k, fields: regs}, nil
 }
 
 // register returns f with its statements. f's names are identifiers, as
@@ -296,24 +311,15 @@ func register(f Field) registered {
 	}
 }
 
-// Kind returns the kind of job the Reencrypter runs, crypto.reencrypt, to
-// give the Worker as the key of Handle.
-func (r *Reencrypter) Kind() jobs.Kind {
-	if r == nil {
-		return jobs.Kind{}
-	}
-	return r.kind
-}
-
-// Handle runs a crypto.reencrypt job, whose payload is the four-byte ID of
-// the data key Rotate made. It re-seals, under the keyring's current key,
-// each value of each registered field that is sealed under another, with
-// the Field's Assoc for its row, in batches of up to 100 rows, each in an
-// IMMEDIATE transaction of its own. So it can stop at any point and be
-// run again: what it committed stays done, and what it did not is
-// pending still. It makes passes over each field until one re-seals
-// nothing, so that a value written under the old key while a pass ran is
-// caught by the next, and running it again changes nothing.
+// Work runs a crypto.reencrypt job, for the data key job.Args.KeyID, which
+// Rotate made. It re-seals, under the keyring's current key, each value of
+// each registered field that is sealed under another, with the Field's
+// Assoc for its row, in batches of up to 100 rows, each in an IMMEDIATE
+// transaction of its own. So it can stop at any point and be run again:
+// what it committed stays done, and what it did not is pending still. It
+// makes passes over each field until one re-seals nothing, so that a value
+// written under the old key while a pass ran is caught by the next, and
+// running it again changes nothing.
 //
 // A job done does not mean that no value is left under an older key: a
 // writer that sealed a value under the old key before Rotate switched the
@@ -322,22 +328,22 @@ func (r *Reencrypter) Kind() jobs.Kind {
 // the job of the next rotation re-seals it.
 //
 // A value that no key in the keyring opens, under its row's Assoc, is
-// left as it is, and once every other is re-sealed Handle fails, naming
-// the field and how many, so that the job is tried again and, failing
-// still, lands in the dead letter for an operator to see. A payload that
-// is no key ID fails permanently. A key the keyring does not hold, as when
-// another process rotated it, fails for a later try, once Pisati restarts
-// with it.
-func (r *Reencrypter) Handle(ctx context.Context, payload []byte) error {
+// left as it is, and once every other is re-sealed Work fails, naming the
+// field and how many, so that the job is tried again and, failing still,
+// is discarded for an operator to see. A key the keyring does not hold, as
+// when another process rotated it, fails for a later try, once Pisati
+// restarts with it. A Reencrypter that NewReencrypter did not make, or no
+// job, is a bug, which trying again would only repeat: Work's error then
+// cancels the job (river.JobCancel).
+func (r *Reencrypter) Work(ctx context.Context, job *river.Job[ReencryptArgs]) error {
 	if r == nil || r.keyring == nil {
-		return &jobs.Permanent{Err: explain.New(nil, "The re-encryption job ran on a crypto.Reencrypter that "+
-			"crypto.NewReencrypter did not make, %s", bug)}
+		return river.JobCancel(explain.New(nil, "The re-encryption job ran on a crypto.Reencrypter that "+
+			"crypto.NewReencrypter did not make, %s", bug))
 	}
-	if len(payload) != 4 {
-		return &jobs.Permanent{Err: explain.New(nil, "The re-encryption job's payload is %s long, but it must be the "+
-			"4-byte ID of a data key, so the job cannot run", explain.Bytes(int64(len(payload))))}
+	if job == nil {
+		return river.JobCancel(explain.New(nil, "The re-encryption job ran with no job, %s", bug))
 	}
-	target := keyID(binary.BigEndian.Uint32(payload))
+	target := keyID(job.Args.KeyID)
 	if ks, _ := r.keyring.current(); !ks.holds(target) {
 		return explain.New(nil, "The re-encryption job is for the data key %d, which this Pisati has not loaded, as "+
 			"the key was made after this Pisati loaded its keys. The job can run once pisati serve restarts", target)

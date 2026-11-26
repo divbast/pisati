@@ -25,7 +25,6 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/jobs"
@@ -36,10 +35,10 @@ import (
 
 const (
 	// drain is the one deadline a stop has, from the signal: the two
-	// listeners, the job worker and the sweeps finish what they
-	// have within it, and telemetry sends what it holds in the time left.
-	// The job worker keeps the last second of it to record the outcomes
-	// of the jobs it cut off (jobs.Options.Reserve).
+	// listeners, the jobs and the sweeps finish what they have within it,
+	// and telemetry sends what it holds in the time left. River ends the
+	// contexts of the jobs still running a second before it, and keeps
+	// that second to record their outcomes (jobs.Options.Reserve).
 	drain = 8 * time.Second
 	// sweepEvery is how often serve deletes what has run out: the
 	// sessions that have expired, the security log's events past their
@@ -70,7 +69,7 @@ func (serveCmd) Run(ctx context.Context, h Host) error {
 }
 
 // serve checks and wires everything, and then serves the public listener,
-// the internal listener, the job worker and the sweeps together
+// the internal listener, the jobs and the sweeps together
 // until ctx ends or one of them fails. Nothing listens or runs until every
 // check has passed, so a refusal never leaves Pisati half started. A stop
 // during the start is no failure: serve returns nil then. It records in l
@@ -384,16 +383,17 @@ type running struct {
 	telStopping          *atomic.Bool
 	public, internal     *http.Server
 	publicLn, internalLn net.Listener
-	worker               *jobs.Worker
+	// jobs runs the jobs queued in the database, on River.
+	jobs *jobs.Client
 	// sweeps are what serve sweeps, in the order it sweeps them.
 	sweeps []app.Sweep
 }
 
 // start makes everything serve runs, in the database st has open: the
-// keyring, the job worker, with the leases a stopped run left released,
-// the sessions, the security log and the accounts, with a first round of
-// their sweeps, telemetry, both listeners' handlers, and, last, the two
-// listeners. On an error it leaves nothing open but st.
+// keyring, the jobs Client, the sessions, the security log and the
+// accounts, with a first round of their sweeps, telemetry, both
+// listeners' handlers, and, last, the two listeners. On an error it
+// leaves nothing open but st.
 func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *state, log *slog.Logger, l *life) (_ *running, err error) {
 	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
 	if err != nil {
@@ -403,19 +403,8 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
-	reencrypt, err := crypto.NewReencrypter(keyring)
+	queue, err := newJobs(st, keyring, h, log)
 	if err != nil {
-		return nil, err
-	}
-	opts := jobs.DefaultOptions()
-	opts.Drain = drain
-	worker, err := jobs.NewWorker(st.db, map[jobs.Kind]jobs.Handler{reencrypt.Kind(): reencrypt.Handle}, h.Clock, h.Rand, log, opts)
-	if err != nil {
-		return nil, err
-	}
-	// Under the lock, and before the worker runs: every lease is one a run
-	// that stopped left.
-	if _, err := worker.ReleaseOrphans(ctx); err != nil {
 		return nil, err
 	}
 	sessions, err := app.NewSessions(st.db, h.Clock, h.Rand, cfg.Server.BaseURL, log)
@@ -487,7 +476,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		internal:    httpx.NewServer(cfg.Server.InternalListen, internal, httpx.DefaultTimeouts(), log),
 		publicLn:    publicLn,
 		internalLn:  internalLn,
-		worker:      worker,
+		jobs:        queue,
 		sweeps:      sweeps,
 	}, nil
 }
@@ -627,23 +616,24 @@ func healthz(db *store.Store, log *slog.Logger) http.Handler {
 	})
 }
 
-// serve runs both listeners, the job worker and the sweeps under
-// one group, until ctx ends or one of them fails. Then each stops taking
-// work, and they finish what they have together, within one deadline set
-// as the stop begins: drain from h.Clock's time. The servers' Shutdown
-// and the worker's own drain both run to it, and a server still busy at
-// the deadline is closed, cutting its connections. Then telemetry sends
-// what it holds, within what is left of the deadline.
+// serve runs both listeners, the jobs and the sweeps under one group,
+// until ctx ends or one of them fails. Then each stops taking work, and
+// they finish what they have together, within one deadline set as the
+// stop begins: drain from h.Clock's time. The servers' Shutdown and the
+// jobs Client's own drain both run to it, and a server still busy at the
+// deadline is closed, cutting its connections. Then telemetry sends what
+// it holds, within what is left of the deadline.
 //
 // It records the servers in l, and the end of the group's work, for a halt
-// to close: the halt does not wait for the job worker, whose running jobs
-// the next start's ReleaseOrphans makes ready again.
+// to close: the halt does not wait for the jobs, whose tries still running
+// River gives back after a later start, once they are older than
+// jobs.Options.RescueAfter.
 //
 // It returns nil once stopped, even when the deadline cut work off, and
 // every error of a listener that failed, joined.
 func (r *running) serve(ctx context.Context, h Host, l *life) error {
-	// Ended by a halt too, so that the worker and the sweeps stop taking
-	// work then, even had no signal ended ctx first.
+	// Ended by a halt too, so that the jobs and the sweeps stop taking work
+	// then, even had no signal ended ctx first.
 	serving, stopServing := context.WithCancel(ctx)
 	defer stopServing()
 	l.opened(r.public.Close)
@@ -677,7 +667,7 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 			return shutdown(deadline, l.srv, l.setting, r.log)
 		})
 	}
-	g.Go(func() error { return r.worker.Run(gctx) })
+	g.Go(func() error { return r.jobs.Run(gctx) })
 	g.Go(func() error { return app.SweepEvery(gctx, r.log, sweepEvery, r.sweeps...) })
 
 	err := g.Wait()

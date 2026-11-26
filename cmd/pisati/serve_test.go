@@ -45,7 +45,6 @@ func TestServeAndShutdown(t *testing.T) {
 	s.env["PISATI_TELEMETRY_OTLP_ENDPOINT"] = collector.URL
 	s.mustRun(t, "migrate")
 	session := expiredSession(t, s.state)
-	orphan := orphanJob(t, s.state, "test.orphan")
 
 	// The commands before set the umask too: set it back, so that what
 	// serve creates is under the umask it was started with.
@@ -75,29 +74,13 @@ func TestServeAndShutdown(t *testing.T) {
 		}
 	}
 
-	// The sweep at start deletes the session that had expired, and the
-	// job the stopped run left leased is released at once: claimed again,
-	// its cut-off try counted, and dead-lettered, as nothing handles its
-	// kind.
+	// The sweep at start deletes the session that had expired.
 	within(t, "the expired session is deleted", func() bool {
 		n := 0
 		withStore(t, s.state, func(db *store.Store) {
 			n = count(t, db, `SELECT count(*) FROM sessions WHERE id_hash = ?`, session)
 		})
 		return n == 0
-	})
-	within(t, "the orphaned job is claimed again", func() bool {
-		var state string
-		withStore(t, s.state, func(db *store.Store) {
-			state, _, _ = jobRow(t, db, orphan)
-		})
-		return state == "dead"
-	})
-	withStore(t, s.state, func(db *store.Store) {
-		if state, attempts, lastError := jobRow(t, db, orphan); state != "dead" || attempts != 2 ||
-			!strings.Contains(lastError, "no handler for jobs of the kind test.orphan") {
-			t.Errorf("the orphaned job is %s after %d tries (%q), want dead after 2, for its kind", state, attempts, lastError)
-		}
 	})
 	mustOwnerOnly(t, s.state, "pisati.db", "pisati.db-wal", "pisati.db-shm", "pisati.lock", "keys", filepath.Join("keys", "main.key"))
 	if n := len(v.stdout.logged(t, "serving started")); n != 1 {

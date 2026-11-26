@@ -19,10 +19,12 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
+	"github.com/riverqueue/river"
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
+	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -674,6 +676,25 @@ func openKeyring(ctx context.Context, st *state, src config.SecretSource, key cr
 		return nil, mainKeyMismatch(err, src, st.dir, origin)
 	}
 	return k, err
+}
+
+// newJobs returns the jobs Client of the database in st: River, running
+// the re-encryption of keyring's sealed fields, reading h's clock and
+// random source, logging to log, and stopping within serve's deadline. It
+// queues jobs only until Run is called, as pisati keys rotate's does.
+func newJobs(st *state, keyring *crypto.Keyring, h Host, log *slog.Logger) (*jobs.Client, error) {
+	reencrypt, err := crypto.NewReencrypter(keyring)
+	if err != nil {
+		return nil, err
+	}
+	workers := river.NewWorkers()
+	if err := river.AddWorkerSafely(workers, reencrypt); err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot register the worker that runs its re-encryption jobs, which is a "+
+			"bug in Pisati")
+	}
+	opts := jobs.DefaultOptions()
+	opts.Drain = drain
+	return jobs.New(jobs.Deps{Store: st.db, Workers: workers, Clock: h.Clock, Rand: h.Rand, Log: log, Options: opts})
 }
 
 // mainKeyMismatch is the error, around cause, for a main key that does

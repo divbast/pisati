@@ -24,7 +24,7 @@ import (
 func FuzzOpen(f *testing.F) {
 	s := newStore(f)
 	k := openKeyring(f, s, newMainKey(f))
-	if err := crypto.Rotate(f.Context(), s, k); err != nil {
+	if err := crypto.Rotate(f.Context(), s, k, newJobs(f, s, k)); err != nil {
 		f.Fatal(err)
 	}
 

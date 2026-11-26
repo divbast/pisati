@@ -230,3 +230,9 @@ CREATE TABLE keyset (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     encrypted BLOB NOT NULL
 ) STRICT;
+
+-- The jobs move to River, whose own migrations make the job tables it
+-- keeps them in. The one kind of job stage 0 queued re-sealed values under
+-- a key of data_keys, which sealed none, so the queue goes, its two
+-- indexes with it.
+DROP TABLE jobs;

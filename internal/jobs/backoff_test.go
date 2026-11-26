@@ -22,7 +22,8 @@ const (
 func TestDefaultOptions(t *testing.T) {
 	want := jobs.Options{
 		Workers:     4,
-		Lease:       5 * time.Minute,
+		JobTimeout:  5 * time.Minute,
+		RescueAfter: 6 * time.Minute,
 		BackoffBase: base,
 		BackoffCap:  backCap,
 		Jitter:      0.2,
@@ -30,7 +31,6 @@ func TestDefaultOptions(t *testing.T) {
 		Poll:        time.Second,
 		Drain:       8 * time.Second,
 		Reserve:     time.Second,
-		SweepEvery:  10 * time.Minute,
 		KeepDone:    7 * 24 * time.Hour,
 		KeepDead:    30 * 24 * time.Hour,
 	}

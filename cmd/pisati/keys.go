@@ -110,7 +110,11 @@ func (rotateCmd) rotate(ctx context.Context, h Host) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := crypto.Rotate(ctx, st.db, keyring); err != nil {
+	queue, err := newJobs(st, keyring, h, log)
+	if err != nil {
+		return err
+	}
+	if err := crypto.Rotate(ctx, st.db, keyring, queue); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(h.Stdout, "A new data key is now in use.")

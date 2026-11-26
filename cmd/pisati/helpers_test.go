@@ -471,19 +471,6 @@ func count(t *testing.T, db *store.Store, query string, args ...any) int {
 	return n
 }
 
-// jobRow returns the state, attempts and last error of the job id.
-func jobRow(t *testing.T, db *store.Store, id int64) (string, int64, string) {
-	t.Helper()
-	var state string
-	var attempts int64
-	var lastError sql.NullString
-	if err := db.DB().QueryRowContext(t.Context(), `SELECT state, attempts, last_error FROM jobs WHERE id = ?`, id).
-		Scan(&state, &attempts, &lastError); err != nil {
-		t.Fatalf("job %d: %v", id, err)
-	}
-	return state, attempts, lastError.String
-}
-
 // within polls cond every 20 ms until it holds, failing the test with what
 // if it does not within 10 s.
 func within(t *testing.T, what string, cond func() bool) {
@@ -613,32 +600,6 @@ func holdReadLock(t *testing.T, state string) (release func()) {
 	})
 	t.Cleanup(release)
 	return release
-}
-
-// orphanJob leaves a job of kind in the database at state as a run of
-// Pisati that stopped mid-job would: claimed, its try counted, and leased
-// until long after the test. It returns the job's ID.
-func orphanJob(t *testing.T, state, kind string) int64 {
-	t.Helper()
-	ctx := t.Context()
-	var id int64
-	withStore(t, state, func(db *store.Store) {
-		if err := db.InTx(ctx, func(q *storedb.Queries) error {
-			if _, err := q.EnqueueJob(ctx, storedb.EnqueueJobParams{Kind: kind, Payload: []byte{}}); err != nil {
-				return err
-			}
-			now := time.Now()
-			j, err := q.ClaimJob(ctx, storedb.ClaimJobParams{
-				Now:        now.UnixMilli(),
-				LeaseUntil: sql.NullInt64{Int64: now.Add(time.Hour).UnixMilli(), Valid: true},
-			})
-			id = j.ID
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-	})
-	return id
 }
 
 // expiredSession stores a session in the database at state that expired a
