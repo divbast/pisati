@@ -20,21 +20,9 @@ import (
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-const (
-	// httpsCookieName is the session cookie's name over https. A browser
-	// takes a cookie with the __Host- prefix only when it is Secure, has
-	// Path=/ and no Domain: so it is sent only over https, only to this
-	// host, and no other host can set one in its place.
-	httpsCookieName = "__Host-pisati"
-	// localCookieName is the session cookie's name over plain http on
-	// localhost, which serves development alone. A __Host- cookie must be
-	// Secure, and Safari refuses a Secure cookie from http://localhost.
-	localCookieName = "pisati"
-
-	// liveMaxAge is a new session cookie's Max-Age, in seconds: the
-	// session's absolute lifetime, which it is made with whole.
-	liveMaxAge = int(auth.AbsoluteLimit / time.Second)
-)
+// liveMaxAge is a new session cookie's Max-Age, in seconds: the session's
+// absolute lifetime, which it is made with whole.
+const liveMaxAge = int(auth.AbsoluteLimit / time.Second)
 
 // SessionsPerAccount is how many live sessions an account may have at
 // once: 50, more than any person's browsers. A sign-in past that ends the
@@ -84,9 +72,10 @@ func expiresAt(created, lastSeen int64) int64 {
 // when it got its ID. An account has at most SessionsPerAccount live
 // sessions.
 //
-// Each cookie it returns has HttpOnly, SameSite=Lax, Path=/ and no
-// Domain. Served over https, the cookie is __Host-pisati and Secure; over
-// plain http on localhost, for development, it is pisati, without Secure.
+// Each cookie it returns is set as every cookie of Pisati's is: HttpOnly,
+// SameSite=Lax, Path=/ and no Domain. Served over https, the cookie is
+// __Host-pisati and Secure; over plain http on localhost, for
+// development, it is pisati, without Secure.
 //
 // Its methods are safe for concurrent use. The zero Sessions has no
 // database: its methods return an error.
@@ -95,8 +84,7 @@ type Sessions struct {
 	clock  func() time.Time
 	rnd    io.Reader
 	log    *slog.Logger
-	name   string
-	secure bool
+	cookie cookieSpec
 }
 
 // NewSessions returns Sessions kept in s, reading the time from clock,
@@ -125,11 +113,7 @@ func NewSessions(s *store.Store, clock func() time.Time, rnd io.Reader, base con
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	name, secure := localCookieName, false
-	if base.IsHTTPS() {
-		name, secure = httpsCookieName, true
-	}
-	return &Sessions{store: s, clock: clock, rnd: rnd, log: log, name: name, secure: secure}, nil
+	return &Sessions{store: s, clock: clock, rnd: rnd, log: log, cookie: newCookieSpec(base, sessionStem)}, nil
 }
 
 // CookieName returns the name of the session cookie: __Host-pisati over
@@ -139,29 +123,24 @@ func (s *Sessions) CookieName() string {
 	if s == nil {
 		return ""
 	}
-	return s.name
+	return s.cookie.name
 }
 
 // Clear returns a cookie that expires the session cookie at once: of the
 // same name and attributes, empty and with Max-Age=0. It touches no
 // database, so it serves for a cookie that names no session.
 func (s *Sessions) Clear() http.Cookie {
-	return s.cookie("", -1)
+	return s.sessionCookie("", -1)
 }
 
-// cookie returns the session cookie with value and maxAge in seconds,
-// with the attributes Sessions describes.
-func (s *Sessions) cookie(value string, maxAge int) http.Cookie {
-	//nolint:gosec // G124: Secure is false only for a plain-http base URL, which config.ParseBaseURL allows on localhost alone, for development, where Safari refuses a Secure cookie.
-	return http.Cookie{
-		Name:     s.CookieName(),
-		Value:    value,
-		Path:     "/",
-		MaxAge:   maxAge,
-		Secure:   s != nil && s.secure,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
+// sessionCookie returns the session cookie with value and maxAge in
+// seconds, with the attributes Sessions describes; a cookie of no name
+// for the zero Sessions or a nil one.
+func (s *Sessions) sessionCookie(value string, maxAge int) http.Cookie {
+	if s == nil {
+		return cookieSpec{}.cookie(value, maxAge)
 	}
+	return s.cookie.cookie(value, maxAge)
 }
 
 // Made returns nil for Sessions that NewSessions made, and an error for
@@ -374,7 +353,7 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, user auth.User
 		return http.Cookie{}, fmt.Errorf("the account's sessions past the %d it may have cannot be ended: %w",
 			SessionsPerAccount, err)
 	}
-	return s.cookie(tok.Reveal(), liveMaxAge), nil
+	return s.sessionCookie(tok.Reveal(), liveMaxAge), nil
 }
 
 // Load returns the live session that t names, or false when it names
@@ -553,7 +532,7 @@ func (s *Sessions) Rotate(ctx context.Context, sess Session, m auth.Method, su S
 	if n == 0 {
 		return http.Cookie{}, ErrSessionGone
 	}
-	return s.cookie(tok.Reveal(), secondsLeft(sess.created.Add(auth.AbsoluteLimit).Sub(now))), nil
+	return s.sessionCookie(tok.Reveal(), secondsLeft(sess.created.Add(auth.AbsoluteLimit).Sub(now))), nil
 }
 
 // secondsLeft returns left as a cookie's Max-Age: in whole seconds,
