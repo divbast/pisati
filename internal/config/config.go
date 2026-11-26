@@ -229,9 +229,10 @@ func (o Origin) IsLocal() bool {
 // when it is the scheme's default. The zero BaseURL is not valid: its
 // String is empty.
 type BaseURL struct {
-	origin string
-	https  bool
-	local  bool
+	origin   string
+	hostname string
+	https    bool
+	local    bool
 }
 
 // ParseBaseURL returns s as a BaseURL, or an error wrapping ErrInvalid
@@ -249,10 +250,12 @@ func ParseBaseURL(s string) (BaseURL, error) {
 	if why != "" {
 		return BaseURL{}, &badValue{hidden: whyURLHidden, why: why, fix: baseURLFix}
 	}
+	// u.Host is in canonical form, so its Hostname is too.
 	return BaseURL{
-		origin: u.Scheme + "://" + u.Host,
-		https:  u.Scheme == "https",
-		local:  loopback(u.Hostname()),
+		origin:   u.Scheme + "://" + u.Host,
+		hostname: u.Hostname(),
+		https:    u.Scheme == "https",
+		local:    loopback(u.Hostname()),
 	}, nil
 }
 
@@ -271,6 +274,17 @@ func (b BaseURL) IsLocal() bool {
 // back unchanged.
 func (b BaseURL) String() string {
 	return b.origin
+}
+
+// Hostname returns the host the site is served at, without the port: a
+// name in lower case, as in blog.example.org or localhost, or an IP
+// address in its shortest form, an IPv6 address without its brackets, as
+// in 127.0.0.1 or ::1. It is what names the site where a port has no
+// place: the context words a password is checked against, the issuer an
+// authenticator app shows, and the relying party of a passkey. It is ""
+// for the zero BaseURL.
+func (b BaseURL) Hostname() string {
+	return b.hostname
 }
 
 // ListenAddr is an address to listen on: a host, which may be empty for

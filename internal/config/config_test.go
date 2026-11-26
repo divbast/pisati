@@ -2003,6 +2003,35 @@ func TestBaseURLIsLocal(t *testing.T) {
 	}
 }
 
+func TestBaseURLHostname(t *testing.T) {
+	t.Parallel()
+
+	for base, want := range map[string]string{
+		"https://blog.example.org":            "blog.example.org",
+		"https://Blog.Example.ORG:8443/":      "blog.example.org",
+		"https://blog.example.org:443":        "blog.example.org",
+		"http://localhost:8080":               "localhost",
+		"http://LocalHost":                    "localhost",
+		"http://127.0.0.1:7331":               "127.0.0.1",
+		"http://[::1]:8080":                   "::1",
+		"https://[2001:0DB8:0:0::1]:8443":     "2001:db8::1",
+		"https://[::ffff:192.0.2.1]":          "::ffff:192.0.2.1",
+		"https://192.0.2.10:8443":             "192.0.2.10",
+		"https://xn--bcher-kva.example:10443": "xn--bcher-kva.example",
+	} {
+		b, err := config.ParseBaseURL(base)
+		if err != nil {
+			t.Fatalf("ParseBaseURL(%q): %v", base, err)
+		}
+		if got := b.Hostname(); got != want {
+			t.Errorf("%q.Hostname() = %q, want %q", base, got, want)
+		}
+	}
+	if got := (config.BaseURL{}).Hostname(); got != "" {
+		t.Errorf("the zero BaseURL's Hostname is %q, want none", got)
+	}
+}
+
 func TestDevViteOrigin(t *testing.T) {
 	t.Parallel()
 
@@ -2550,6 +2579,9 @@ func valid(t *testing.T, c config.Config) {
 	}
 	if !base.IsHTTPS() && !localhost(bu.Hostname()) {
 		t.Errorf("base URL %q is plain http away from localhost", base)
+	}
+	if h := base.Hostname(); h == "" || h != bu.Hostname() || h != strings.ToLower(h) {
+		t.Errorf("base URL %q: Hostname = %q, want its host in lower case without the port, %q", base, h, bu.Hostname())
 	}
 
 	for _, a := range []config.ListenAddr{c.Server.Listen, c.Server.InternalListen} {
