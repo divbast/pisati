@@ -6,7 +6,11 @@
 // database, behind a cookie; Hasher hashes and verifies passwords, one at
 // a time. Accounts makes, reads and changes accounts; Settings keeps the
 // site's settings; SecurityLog keeps each account's security log, and
-// raises the notices its events call for. SweepEvery runs their sweeps.
+// raises the notices its events call for. Credentials keeps passwords,
+// TOTP keys and recovery codes, and Flows the state of a sign-in or a
+// set-up between its steps. SignIn signs a browser in with a password and
+// then a code, and says what each step comes to as a Result. SweepEvery
+// runs their sweeps.
 //
 // Every use case returns an error as error. When the caller can act on
 // it, it is, or wraps, an Error, which a transport finds with

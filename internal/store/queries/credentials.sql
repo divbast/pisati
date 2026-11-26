@@ -4,6 +4,12 @@
 -- it changed: 1, or 0 when there is no such account.
 UPDATE users SET password_hash = ? WHERE id = ?;
 
+-- name: PasswordHash :one
+-- PasswordHash returns the password hash of the account id, in its PHC
+-- form: NULL when the account has no password, and no row when there is
+-- no such account.
+SELECT password_hash FROM users WHERE id = ?;
+
 -- name: SetTOTP :execrows
 -- SetTOTP stores totp_secret, the account's TOTP key, sealed, and
 -- totp_last_step, the step of the code last accepted for it, as the TOTP

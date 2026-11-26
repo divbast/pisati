@@ -249,7 +249,9 @@ func (f Flow) User() (auth.UserID, bool) {
 // the proof Fail and Spend ask for, so that only the winner of a claim
 // counts a failure or spends the flow. Its fields are unexported, so a
 // Claimed comes from Claim alone. The zero Claimed is no claim: Fail and
-// Spend refuse it.
+// Spend refuse it. A Claimed is used once, within the transaction whose
+// Claim won it: it is never kept past that transaction, and never given
+// to Fail after Spend.
 type Claimed struct {
 	// id is the flow's row, and at the time the claim marked it spent at,
 	// which the row keeps while the claim holds.

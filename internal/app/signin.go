@@ -1,0 +1,453 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
+)
+
+// SecondStepTries is how many wrong codes a sign-in's second step takes:
+// at the fifth, the browser starts again from its password.
+const SecondStepTries = 5
+
+// verifier says whether a password is the one a stored hash was made
+// from, as Hasher.Verify does: the zero Hash stands for an account with
+// no password, or none at all, and costs as much to check as a real one.
+type verifier interface {
+	Verify(ctx context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error)
+}
+
+// SignInDeps is what NewSignIn builds SignIn from, each required: the
+// store the sign-in's transactions run in; the use cases whose accounts,
+// credentials, flows, sessions, security log and settings it reads and
+// writes; and Verifier, which checks passwords, the Hasher in main.
+type SignInDeps struct {
+	Store       *store.Store
+	Accounts    *Accounts
+	Credentials *Credentials
+	Flows       *Flows
+	Sessions    *Sessions
+	Log         *SecurityLog
+	Settings    *Settings
+	Verifier    verifier
+}
+
+// SignIn signs a browser in with a password and then, where the
+// account's rule asks for one, a code: a TOTP code, or a recovery code in
+// its place. Its methods are safe for concurrent use. The zero SignIn has
+// no database: its methods return an error.
+type SignIn struct {
+	store    *store.Store
+	accounts *Accounts
+	creds    *Credentials
+	flows    *Flows
+	sessions *Sessions
+	log      *SecurityLog
+	settings *Settings
+	verify   verifier
+}
+
+// NewSignIn returns the SignIn d describes, or an error naming each of d's
+// fields that is missing: a store Open did not return, a use case its
+// constructor did not make, or no Verifier.
+func NewSignIn(d SignInDeps) (*SignIn, error) {
+	var errs []error
+	missing := func(field, what string) {
+		errs = append(errs, fmt.Errorf("app.NewSignIn was given no SignInDeps.%s: %s, %s", field, what, bug))
+	}
+	if d.Store.DB() == nil {
+		missing("Store", "a store that store.Open returned")
+	}
+	if d.Accounts.Made() != nil {
+		missing("Accounts", "Accounts that NewAccounts made")
+	}
+	if d.Credentials.Made() != nil {
+		missing("Credentials", "Credentials that NewCredentials made")
+	}
+	if d.Flows.Made() != nil {
+		missing("Flows", "Flows that NewFlows made")
+	}
+	if d.Sessions.Made() != nil {
+		missing("Sessions", "Sessions that NewSessions made")
+	}
+	if d.Log.Made() != nil {
+		missing("Log", "a SecurityLog that NewSecurityLog made")
+	}
+	if d.Settings.Made() != nil {
+		missing("Settings", "Settings that NewSettings made")
+	}
+	if d.Verifier == nil {
+		missing("Verifier", "the password verifier, a Hasher")
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &SignIn{
+		store: d.Store, accounts: d.Accounts, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log,
+		settings: d.Settings, verify: d.Verifier,
+	}, nil
+}
+
+// Made returns nil for a SignIn that NewSignIn made, and an error for any
+// other, the zero SignIn and a nil one among them, whose methods can do
+// nothing: as a caller wiring it up checks.
+func (s *SignIn) Made() error {
+	if s == nil || s.store == nil {
+		return errors.New("app.SignIn was used without app.NewSignIn, " + bug)
+	}
+	return nil
+}
+
+// PasswordAttempt is a sign-in's first step as the form sent it: Username
+// and Password are its two fields exactly as they came, which Password
+// parses itself, so that a malformed one gets the same answer as a wrong
+// one. Agent is the browser and system it came from; Device the token of
+// the browser's device cookie, and Flow that of its flow cookie, each the
+// zero Token for none.
+type PasswordAttempt struct {
+	Username, Password string
+	Agent              auth.Agent
+	Device, Flow       auth.Token
+}
+
+// SecondCode is a code given at a sign-in's second step, as the form's
+// one field parses: *TOTPCode or *RecoveryCode. Each is a pointer type,
+// so a value of the struct alone is no SecondCode.
+//
+//sumtype:decl
+type SecondCode interface {
+	secondCode()
+}
+
+// TOTPCode is a TOTP code, from the account's authenticator app.
+type TOTPCode struct {
+	Code auth.Code
+}
+
+// RecoveryCode is one of the account's recovery codes, in place of a TOTP
+// code.
+type RecoveryCode struct {
+	Code auth.RecoveryCode
+}
+
+func (*TOTPCode) secondCode()     {}
+func (*RecoveryCode) secondCode() {}
+
+// Each variant is a SecondCode as a pointer, and only as one.
+var (
+	_ SecondCode = (*TOTPCode)(nil)
+	_ SecondCode = (*RecoveryCode)(nil)
+)
+
+// errNotSignedIn rolls back the transaction of a second step whose code
+// was right, of an account whose state admits it to no session: the code
+// it took and the flow's claim go back with the transaction, and nothing
+// is recorded, as no sign-in happened.
+var errNotSignedIn = errors.New("the account's state admits it to no session")
+
+// Password runs a sign-in's first step, a's username and password, and
+// returns what it comes to:
+//   - *WrongCredentials, unless a.Username, with the space around it
+//     dropped, names an account whose password is a.Password, exactly as
+//     it was typed;
+//   - for the right password, what the account's rule asks for next, as
+//     account.Account.AfterPassword says under the site's MFA rule:
+//     *NeedSecondFactor, with the cookie of a new second step, which
+//     replaces the browser's flow a.Flow; *NeedPasskey; or, when the
+//     password is all the rule asks for, the end of the sign-in, with
+//     auth.MethodPassword, as finish gives it, in a transaction of its own.
+//
+// Every attempt verifies exactly one password, against the decoy when no
+// account's hash is there to check: for an unknown, malformed or
+// tombstoned name, and an account with no password. So each wrong answer
+// is the same after the same work; and the hashing runs before any write
+// transaction begins. A password that auth.ParsePassword refuses is
+// checked as the zero Password, which costs nothing and matches nothing,
+// whatever the account.
+func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error) {
+	if err := s.Made(); err != nil {
+		return nil, err
+	}
+	acct, found, err := s.lookUp(ctx, a.Username)
+	if err != nil {
+		return nil, err
+	}
+	var hash auth.Hash
+	if found {
+		if hash, err = s.creds.passwordHash(ctx, acct.ID); err != nil {
+			return nil, err
+		}
+	}
+	verdict, err := s.verify.Verify(ctx, typed(a.Password), hash)
+	if err != nil {
+		return nil, err
+	}
+	if _, match := verdict.(auth.Match); !match || !found {
+		return &WrongCredentials{}, nil
+	}
+	settings, err := s.settings.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	switch next := acct.AfterPassword(settings.MFA); next {
+	case account.NextSecondFactor:
+		c, err := s.flows.Start(ctx, a.Flow, FlowSecondStep, ForUser(acct.ID), &SecondStepState{First: FirstPassword})
+		if err != nil {
+			return nil, err
+		}
+		return &NeedSecondFactor{Flow: c}, nil
+	case account.NextPasskey:
+		return &NeedPasskey{}, nil
+	case account.NextSignIn:
+		var r Result
+		if err := s.store.InTx(ctx, func(q *storedb.Queries) error {
+			var err error
+			r, err = s.finish(ctx, q, acct.ID, auth.MethodPassword, a.Agent)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		return r, nil
+	default:
+		return nil, fmt.Errorf("account.Account.AfterPassword gave %d, which app.SignIn does not know, %s", next, bug)
+	}
+}
+
+// typed returns raw as a Password, exactly as it was typed, or the zero
+// Password when auth.ParsePassword refuses it: Verify checks the zero
+// Password at once, and it matches no hash.
+func typed(raw string) auth.Password {
+	p, err := auth.ParsePassword(raw)
+	if err != nil {
+		return auth.Password{}
+	}
+	return p
+}
+
+// lookUp returns the account that raw, a username as a form sent it,
+// names once the space around it is dropped, and false when it names
+// none: when it is no username, as account.ParseUsername reads one, or
+// no account has it.
+func (s *SignIn) lookUp(ctx context.Context, raw string) (account.Account, bool, error) {
+	u, err := account.ParseUsername(strings.TrimSpace(raw))
+	if err == nil {
+		return s.accounts.Find(ctx, u)
+	}
+	// A name ParseUsername refuses names no account.
+	return account.Account{}, false, nil
+}
+
+// SecondFactor runs a sign-in's second step: code, on the second step
+// that flow, the token of the browser's flow cookie, names, from agent;
+// device is the token of the browser's device cookie, the zero Token for
+// none. It returns what the step comes to:
+//   - *StartOver when flow names no second step: none, one that the
+//     browser's next flow replaced, one that has expired, or one whose
+//     tries have run out;
+//   - *AlreadyDone when another submit of the step has signed in;
+//   - *WrongCode, with the tries left, for a code that is not right, and
+//     *StartOver for the SecondStepTries-th. A recovery code is never
+//     right after a first factor it does not stand in for, as
+//     FirstFactor.TakesRecoveryCode says;
+//   - for the right code, the end of the sign-in, as finish gives it:
+//     with auth.MethodPasswordTOTP, or auth.MethodProviderTOTP after the
+//     OIDC provider, for a TOTP code, and auth.MethodPasswordRecovery for
+//     a recovery code.
+//
+// It runs in one write transaction, which holds, in this order: the
+// claim of the flow, which another submit of it waits for and then
+// loses; the check of the code, which takes it when it is right; and the
+// outcome, which is the session, its events and the flow kept spent, or
+// the failure counted and the claim given back. So a code is taken only
+// together with the sign-in it pays for. For an account whose state
+// admits it to no session, the transaction rolls back once the code is
+// found right: the code and the claim go back, and nothing is recorded.
+// A nil code, or a code of no variant, is a bug, and an error.
+func (s *SignIn) SecondFactor(ctx context.Context, flow auth.Token, code SecondCode, agent auth.Agent, device auth.Token) (Result, error) {
+	if err := s.Made(); err != nil {
+		return nil, err
+	}
+	if !given(code) {
+		return nil, fmt.Errorf("app.SignIn.SecondFactor was given no code, %s", bug)
+	}
+	var r Result
+	err := s.store.InTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		r, err = s.secondFactor(ctx, q, flow, code, agent)
+		return err
+	})
+	if errors.Is(err, errNotSignedIn) {
+		return r, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// given reports whether code is a code: one of SecondCode's variants, and
+// not a nil one.
+func given(code SecondCode) bool {
+	switch c := code.(type) {
+	case *TOTPCode:
+		return c != nil
+	case *RecoveryCode:
+		return c != nil
+	}
+	return false
+}
+
+// secondFactor is SecondFactor's step, inside the transaction q runs in.
+// It returns errNotSignedIn, beside the result, for an account whose
+// state admits it to no session, so that the transaction rolls back.
+func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, flow auth.Token, code SecondCode, agent auth.Agent) (Result, error) {
+	claim, won, err := s.flows.Claim(ctx, q, flow, FlowSecondStep)
+	if err != nil {
+		return nil, err
+	}
+	if !won {
+		return s.lost(ctx, q, flow)
+	}
+	sf, ok, err := s.flows.read(ctx, q, flow.Digest(), FlowSecondStep)
+	switch {
+	case err != nil:
+		return nil, err
+	case !ok:
+		// It expired between the claim and the read.
+		return &StartOver{}, nil
+	}
+	user, mine := sf.flow.User()
+	st, isStep := sf.flow.State.(*SecondStepState)
+	if !mine || !isStep {
+		return nil, fmt.Errorf("a second step's flow names no account, or holds no second step's state, %s", bug)
+	}
+	m, right, err := s.check(ctx, q, user, st.First, code)
+	if err != nil {
+		return nil, err
+	}
+	if !right {
+		left, err := s.flows.Fail(ctx, q, claim, SecondStepTries)
+		if err != nil {
+			return nil, err
+		}
+		if left == 0 {
+			return &StartOver{}, nil
+		}
+		return &WrongCode{Left: left}, nil
+	}
+	r, err := s.finish(ctx, q, user, m, agent)
+	if err != nil {
+		return nil, err
+	}
+	if _, in := r.(*SignedIn); !in {
+		return r, errNotSignedIn
+	}
+	return r, s.flows.Spend(ctx, q, claim)
+}
+
+// lost returns what a submit that lost the claim of flow comes to, read
+// through q once the submit that won it has committed: *AlreadyDone when
+// that submit signed in, and the flow is kept spent with fewer failures
+// than SecondStepTries; *StartOver when the flow is gone, or its tries
+// ran out.
+func (s *SignIn) lost(ctx context.Context, q *storedb.Queries, flow auth.Token) (Result, error) {
+	sf, ok, err := s.flows.read(ctx, q, flow.Digest(), FlowSecondStep)
+	switch {
+	case err != nil:
+		return nil, err
+	case ok && sf.flow.Spent && sf.flow.Attempts < SecondStepTries:
+		return &AlreadyDone{}, nil
+	}
+	return &StartOver{}, nil
+}
+
+// check checks code for the account user, whose second step comes after
+// first, through q, taking the code when it is right, and returns the
+// method a sign-in with it signs in with, and whether it was right.
+func (s *SignIn) check(ctx context.Context, q *storedb.Queries, user auth.UserID, first FirstFactor, code SecondCode) (auth.Method, bool, error) {
+	switch c := code.(type) {
+	case *TOTPCode:
+		m, err := withTOTP(first)
+		if err != nil {
+			return 0, false, err
+		}
+		right, err := s.creds.CheckTOTP(ctx, q, user, c.Code)
+		return m, right, err
+	case *RecoveryCode:
+		if !first.TakesRecoveryCode() {
+			return 0, false, nil
+		}
+		right, err := s.creds.UseRecoveryCode(ctx, q, user, c.Code)
+		return auth.MethodPasswordRecovery, right, err
+	}
+	return 0, false, fmt.Errorf("app.SignIn was given a code of no kind it knows, %s", bug)
+}
+
+// withTOTP returns the method of a sign-in that gave a TOTP code after
+// first.
+func withTOTP(first FirstFactor) (auth.Method, error) {
+	switch first {
+	case FirstPassword:
+		return auth.MethodPasswordTOTP, nil
+	case FirstProvider:
+		return auth.MethodProviderTOTP, nil
+	}
+	return 0, fmt.Errorf("a second step's state has the first factor %d, which app.SignIn does not know, %s", first, bug)
+}
+
+// finish ends the sign-in of the account user with m, from agent, once
+// every factor its rule asks for is right, inside the transaction q runs
+// in, and returns what it comes to, by the account as q reads it:
+//   - *Waiting for an account whose application is waiting, and *Disabled
+//     for one turned off, each with no session, and nothing written;
+//   - for an active account, *SignedIn: a new session, as Sessions.renew
+//     starts one, with the scope account.Account.Scope gives m under the
+//     site's MFA rule, and signed-in recorded in its security log, after
+//     recovery-code-used for a sign-in with a recovery code, both through
+//     the transaction's one log;
+//   - *WrongCredentials for an account gone since its password was right.
+func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, user auth.UserID, m auth.Method, agent auth.Agent) (Result, error) {
+	acct, ok, err := accountIn(ctx, q, user)
+	switch {
+	case err != nil:
+		return nil, err
+	case !ok:
+		return &WrongCredentials{}, nil
+	}
+	switch admit := acct.Admission(); admit {
+	case account.AdmitActive:
+	case account.AdmitPending:
+		return &Waiting{}, nil
+	case account.AdmitDisabled:
+		return &Disabled{}, nil
+	default:
+		return nil, fmt.Errorf("the account %d has the state %d, which app.SignIn does not know, %s", user, acct.State, bug)
+	}
+	settings, err := settingsIn(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	cookie, err := s.sessions.renew(ctx, q, user, m, agent)
+	if err != nil {
+		return nil, err
+	}
+	log := s.log.in(q)
+	if m == auth.MethodPasswordRecovery {
+		if err := log.record(ctx, user, Event{Kind: EventRecoveryCodeUsed, Actor: ActorAccount, Agent: agent}); err != nil {
+			return nil, err
+		}
+	}
+	if err := log.record(ctx, user, Event{Kind: EventSignedIn, Method: m, Actor: ActorAccount, Agent: agent}); err != nil {
+		return nil, err
+	}
+	return &SignedIn{Session: cookie, Scope: acct.Scope(settings.MFA, m)}, nil
+}
