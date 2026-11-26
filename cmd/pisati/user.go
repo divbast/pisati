@@ -28,6 +28,7 @@ type userCmd struct {
 	Disable       userDisableCmd       `cmd:"" help:"Turn an account off: it can no longer sign in, and every one of its sessions ends. The site's owner cannot be turned off."`
 	Enable        userEnableCmd        `cmd:"" help:"Turn an account that was turned off on again, so that it can sign in."`
 	TransferOwner userTransferOwnerCmd `cmd:"" help:"Make an active account the site's owner. The account that owned the site becomes an admin."`
+	SignOut       userSignOutCmd       `cmd:"" help:"Sign an account out everywhere: end every one of its sessions, and forget each browser it signed in from. With --all instead of a username, sign every account out."`
 }
 
 // userListCmd is pisati user list.
@@ -57,6 +58,24 @@ type userEnableCmd struct {
 // userTransferOwnerCmd is pisati user transfer-owner.
 type userTransferOwnerCmd struct {
 	Username string `arg:"" help:"The username of the account that is to own the site."`
+}
+
+// userSignOutCmd is pisati user sign-out.
+type userSignOutCmd struct {
+	Username string `arg:"" optional:"" help:"The account's username."`
+	All      bool   `help:"Sign every account out, rather than one."`
+}
+
+// Validate refuses a command line that names no account and no --all, or
+// both, before anything runs.
+func (c userSignOutCmd) Validate() error {
+	switch {
+	case c.All && c.Username != "":
+		return errors.New("give the username of one account, or --all, but not both")
+	case !c.All && c.Username == "":
+		return errors.New("give the username of the account to sign out, or --all to sign every account out")
+	}
+	return nil
 }
 
 // accountsState is the database in the state directory, open beside any
@@ -415,4 +434,40 @@ func (c userTransferOwnerCmd) Run(ctx context.Context, h Host) error {
 		_, err = fmt.Fprintln(h.Stdout, line)
 		return err
 	})
+}
+
+// Run signs out everywhere the account c names, or every account with
+// --all, and says how many sessions ended.
+func (c userSignOutCmd) Run(ctx context.Context, h Host) error {
+	return withAccounts(ctx, h, func(st *accountsState) error {
+		if c.All {
+			n, err := st.accounts.SignOutEveryone(ctx, app.ActorOperatorCLI)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(h.Stdout, "Every account is now signed out everywhere: %s ended.\n", sessionsEnded(n))
+			return err
+		}
+		u, err := parseUsernameArg(c.Username)
+		if err != nil {
+			return err
+		}
+		n, err := st.accounts.SignOutUser(ctx, app.ActorOperatorCLI, u)
+		switch {
+		case isNotFound(err):
+			return notFound(u)
+		case err != nil:
+			return err
+		}
+		_, err = fmt.Fprintf(h.Stdout, "The account %s is now signed out everywhere: %s ended.\n", u, sessionsEnded(n))
+		return err
+	})
+}
+
+// sessionsEnded is n sessions, as the sign-out commands count them.
+func sessionsEnded(n int) string {
+	if n == 1 {
+		return "1 session"
+	}
+	return fmt.Sprintf("%d sessions", n)
 }

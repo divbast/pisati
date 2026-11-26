@@ -26,6 +26,9 @@ type response struct {
 	signedIn bool
 	// setsCookie is whether the response sets or clears a cookie.
 	setsCookie bool
+	// storeNothing is whether the route marked its response with
+	// storeNothing.
+	storeNothing bool
 	// own is the Cache-Control the static files' handler set itself,
 	// during this request, if any. A Cache-Control the response held
 	// before that handler ran, or that any other handler sets, is not
@@ -36,18 +39,20 @@ type response struct {
 // cacheControl returns the Cache-Control resp is sent with, and whether
 // it varies by the request's cookies. The first rule that applies wins:
 //
-//  1. a response that sets or clears a cookie is stored by no cache, even
+//  1. a response its route marked with storeNothing is stored by no
+//     cache;
+//  2. a response that sets or clears a cookie is stored by no cache, even
 //     one that would otherwise be kept;
-//  2. a static file's response keeps a Cache-Control its handler set
+//  3. a static file's response keeps a Cache-Control its handler set
 //     during this request, which is immutable: the only handler whose own
 //     is kept;
-//  3. a response to a signed-in visitor is stored by no cache;
-//  4. a GET or HEAD answered 200 or 404 may be kept by any cache for 5
+//  4. a response to a signed-in visitor is stored by no cache;
+//  5. a GET or HEAD answered 200 or 404 may be kept by any cache for 5
 //     minutes, apart for each set of cookies: Vary: Cookie;
-//  5. every other response is stored by no cache.
+//  6. every other response is stored by no cache.
 func (resp response) cacheControl() (value string, varyCookie bool) {
 	switch {
-	case resp.setsCookie:
+	case resp.storeNothing, resp.setsCookie:
 		return noStore, false
 	case resp.own != "":
 		return resp.own, false
@@ -62,7 +67,8 @@ func (resp response) cacheControl() (value string, varyCookie bool) {
 // cachePolicy sets the Cache-Control of every response next sends, and
 // Vary: Cookie where it may be kept, as response.cacheControl decides,
 // just before its header is written, replacing whatever Cache-Control the
-// response carries but a static file's (see keepsOwnCaching). A cookie
+// response carries but a static file's (see keepsOwnCaching, and
+// storeNothing for the routes that no cache may keep). A cookie
 // set before next runs, as SessionMiddleware clears a stale one, counts
 // as the response's.
 func cachePolicy(next http.Handler) http.Handler {
@@ -80,7 +86,7 @@ func cachePolicy(next http.Handler) http.Handler {
 			}
 			value, vary := response{
 				status: status, page: page, signedIn: signedIn,
-				setsCookie: len(h.Values("Set-Cookie")) > 0, own: own,
+				setsCookie: len(h.Values("Set-Cookie")) > 0, storeNothing: served.storeNothing, own: own,
 			}.cacheControl()
 			h.Set("Cache-Control", value)
 			if vary {
@@ -98,10 +104,12 @@ func cachePolicy(next http.Handler) http.Handler {
 }
 
 // servedBy records, for the cache policy, whether a request was served by
-// the static files' handler. A pointer to it rides in the request's
-// context, so the copy the handler gets shares it.
+// the static files' handler, and whether its route marked it with
+// storeNothing. A pointer to it rides in the request's context, so the
+// copy the handler gets shares it.
 type servedBy struct {
-	staticFiles bool
+	staticFiles  bool
+	storeNothing bool
 }
 
 // servedByKey keys a request's servedBy in its context.

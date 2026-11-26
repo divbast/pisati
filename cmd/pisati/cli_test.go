@@ -54,7 +54,8 @@ func TestHelp(t *testing.T) {
 			"Usage: pisati <command>", "serve", "migrate", "backup <dest>", "restore <src>",
 			"keys rewrap --new-main-key-file=PATH", "keys rotate", "user list", "user show <username>",
 			"user role <username> <role>", "user disable <username>", "user enable <username>",
-			"user transfer-owner <username>", "settings show", "settings set <name> <value>", "health", "version",
+			"user transfer-owner <username>", "user sign-out [<username>]", "--all", "settings show",
+			"settings set <name> <value>", "health", "version",
 		} {
 			if !strings.Contains(r.stdout, want) {
 				t.Errorf("pisati %q: the help does not name %q:\n%s", args, want, r.stdout)

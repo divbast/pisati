@@ -6,8 +6,10 @@ package msg_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -39,6 +41,12 @@ var messages = map[string]func(msg.Lang) string{
 	"ServerErrorTitle":  msg.ServerErrorTitle,
 	"ServerErrorBody":   msg.ServerErrorBody,
 	"BackHome":          msg.BackHome,
+	"SignOutButton":     msg.SignOutButton,
+	"SecurityTitle":     msg.SecurityTitle,
+	"SessionsHeading":   msg.SessionsHeading,
+	"UnknownBrowser":    msg.UnknownBrowser,
+	"UnknownSystem":     msg.UnknownSystem,
+	"SessionThis":       msg.SessionThis,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -114,6 +122,81 @@ func TestInvalidReasonApprovedTexts(t *testing.T) {
 	} {
 		if got := msg.InvalidReason(msg.English, r); got != want {
 			t.Errorf("InvalidReason(English, %v) = %q, want %q", r, got, want)
+		}
+	}
+}
+
+func TestSessionTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SignOutButton":   {msg.SignOutButton(en), "Sign out"},
+		"SecurityTitle":   {msg.SecurityTitle(en), "Sign-in and security"},
+		"SessionsHeading": {msg.SessionsHeading(en), "Where you're signed in"},
+		"UnknownBrowser":  {msg.UnknownBrowser(en), "Unknown browser"},
+		"UnknownSystem":   {msg.UnknownSystem(en), "an unknown system"},
+		"SessionThis":     {msg.SessionThis(en), "This browser"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+	at := time.Date(2026, 11, 26, 14, 5, 59, 0, time.FixedZone("AEDT", 11*60*60))
+	for name, c := range map[string]struct{ got, want string }{
+		"DateTime":        {msg.DateTime(en, at), "26 November 2026, 03:05 UTC"},
+		"SessionSignedIn": {msg.SessionSignedIn(en, at), "Signed in 26 November 2026, 03:05 UTC"},
+		"SessionLastUsed": {msg.SessionLastUsed(en, at), "Last used 26 November 2026, 03:05 UTC"},
+		"SessionAgent":    {msg.SessionAgent(en, auth.Agent{Browser: auth.BrowserFirefox, System: auth.SystemMacOS}), "Firefox on macOS"},
+		"SessionAgent of an unknown browser": {
+			msg.SessionAgent(en, auth.Agent{System: auth.SystemLinux}), "Unknown browser on Linux",
+		},
+		"SessionAgent of an unknown system": {
+			msg.SessionAgent(en, auth.Agent{Browser: auth.BrowserSamsung}), "Samsung Internet on an unknown system",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", name, c.got, c.want)
+		}
+	}
+	if got := msg.DateTime(en, time.Date(2026, 1, 5, 9, 7, 0, 0, time.UTC)); got != "5 January 2026, 09:07 UTC" {
+		t.Errorf("DateTime of a day with one digit = %q, want 5 January 2026, 09:07 UTC", got)
+	}
+}
+
+func TestBrowserAndSystemNames(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	browsers := map[auth.Browser]string{
+		auth.BrowserOther: "Unknown browser", auth.BrowserFirefox: "Firefox", auth.BrowserChrome: "Chrome",
+		auth.BrowserSafari: "Safari", auth.BrowserEdge: "Edge", auth.BrowserOpera: "Opera",
+		auth.BrowserSamsung: "Samsung Internet", auth.BrowserSamsung + 1: "Unknown browser",
+	}
+	for b, want := range browsers {
+		if got := msg.BrowserName(en, b); got != want {
+			t.Errorf("BrowserName(English, %d) = %q, want %q", b, got, want)
+		}
+	}
+	systems := map[auth.System]string{
+		auth.SystemOther: "an unknown system", auth.SystemWindows: "Windows", auth.SystemMacOS: "macOS",
+		auth.SystemIOS: "iOS", auth.SystemAndroid: "Android", auth.SystemLinux: "Linux", auth.SystemChromeOS: "ChromeOS",
+		auth.SystemChromeOS + 1: "an unknown system",
+	}
+	for s, want := range systems {
+		if got := msg.SystemName(en, s); got != want {
+			t.Errorf("SystemName(English, %d) = %q, want %q", s, got, want)
+		}
+	}
+	// Every browser and system ReadAgent tells apart has a name.
+	for b := auth.BrowserOther; b.String() != ""; b++ {
+		if _, ok := browsers[b]; !ok {
+			t.Errorf("the browser %s has no name in this test", b)
+		}
+	}
+	for s := auth.SystemOther; s.String() != ""; s++ {
+		if _, ok := systems[s]; !ok {
+			t.Errorf("the system %s has no name in this test", s)
 		}
 	}
 }

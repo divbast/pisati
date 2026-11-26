@@ -34,13 +34,16 @@ func TestWriteErrorExhaustive(t *testing.T) {
 		{name: "NotFound", err: &app.NotFound{}, status: http.StatusNotFound, heading: msg.NotFoundTitle(en), body: msg.NotFoundBody(en)},
 		{name: "Forbidden", err: &app.Forbidden{}, status: http.StatusForbidden, heading: msg.ForbiddenTitle(en), body: msg.ForbiddenBody(en)},
 		{
+			// The page asked for comes back after the sign-in, its path
+			// alone, as a step-up's does.
 			name: "Unauthenticated", err: &app.Unauthenticated{}, target: "/drafts?page=2",
-			status: http.StatusSeeOther, location: "/login?next=%2Fdrafts%3Fpage%3D2",
+			status: http.StatusSeeOther, location: "/login?next=%2Fdrafts",
 		},
 		{
-			// A path the next rule refuses is not carried to the sign-in page.
+			// A path the next rule refuses is not carried to the sign-in
+			// page: the account's page is.
 			name: "Unauthenticated from a path next refuses", err: &app.Unauthenticated{}, target: "//evil.example/x",
-			status: http.StatusSeeOther, location: "/login",
+			status: http.StatusSeeOther, location: "/login?next=%2Faccount",
 		},
 		{
 			name: "Invalid", err: &app.Invalid{Field: "slug-field-name", Reason: app.Malformed},

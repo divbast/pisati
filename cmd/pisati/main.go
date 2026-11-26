@@ -12,7 +12,7 @@
 //	pisati restore <src>                         replace the database with a copy
 //	pisati keys rewrap --new-main-key-file=PATH  encrypt the data keys with a new main key
 //	pisati keys rotate                           make a new data key
-//	pisati user list | show | role | disable | enable | transfer-owner
+//	pisati user list | show | role | disable | enable | transfer-owner | sign-out
 //	                                             look after the accounts
 //	pisati settings show | set                   show or change the site's settings
 //	pisati health                                check the running serve

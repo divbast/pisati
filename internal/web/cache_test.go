@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
 )
 
 // TestCachePolicy holds each row of the caching table to a response of
@@ -14,13 +17,9 @@ import (
 func TestCachePolicy(t *testing.T) {
 	t.Parallel()
 
-	p := newPisati(t, options{store: newStore(t)})
+	p := newPisati(t, options{})
 	live := p.sessions
-	session, err := live.Renew(t.Context(), 3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signedIn := []*http.Cookie{requestCookie(session.Name, session.Value)}
+	signedIn := []*http.Cookie{p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)}
 	stale := []*http.Cookie{requestCookie(live.CookieName(), unknownValue(t))}
 	staticFile := "/static/" + script
 
@@ -96,12 +95,8 @@ func TestCachePolicy(t *testing.T) {
 func TestCachePolicyKeepsOnlyTheStaticFilesOwn(t *testing.T) {
 	t.Parallel()
 
-	p := newPisati(t, options{store: newStore(t)})
-	session, err := p.sessions.Renew(t.Context(), 4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signedIn := []*http.Cookie{requestCookie(session.Name, session.Value)}
+	p := newPisati(t, options{})
+	signedIn := []*http.Cookie{p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)}
 	site := p.h
 	p.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=86400")

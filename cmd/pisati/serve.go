@@ -390,8 +390,8 @@ type running struct {
 }
 
 // start makes everything serve runs, in the database st has open: the
-// keyring, the jobs Client, the sessions, the security log and the
-// accounts, with a first round of their sweeps, telemetry, both
+// keyring, the jobs Client, the sessions, the security log, the accounts
+// and the settings, with a first round of their sweeps, telemetry, both
 // listeners' handlers, and, last, the two listeners. On an error it
 // leaves nothing open but st.
 func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *state, log *slog.Logger, l *life) (_ *running, err error) {
@@ -416,6 +416,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		return nil, err
 	}
 	accounts, err := app.NewAccounts(app.AccountsDeps{Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand})
+	if err != nil {
+		return nil, err
+	}
+	settings, err := app.NewSettings(st.db)
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +462,9 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 			err = errors.Join(err, tel.Shutdown(stop))
 		}
 	}()
-	public, err := publicHandler(ctx, h, cfg, tel, sessions, log)
+	public, err := publicHandler(ctx, h, cfg, tel, accountUseCases{
+		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog,
+	}, log)
 	if err != nil {
 		return nil, err
 	}
@@ -547,9 +553,18 @@ func listen(ctx context.Context, lc *net.ListenConfig, addr config.ListenAddr, s
 	return ln, nil
 }
 
+// accountUseCases are the use cases of the accounts that serve's site
+// serves.
+type accountUseCases struct {
+	sessions    *app.Sessions
+	accounts    *app.Accounts
+	settings    *app.Settings
+	securityLog *app.SecurityLog
+}
+
 // publicHandler returns the public listener's handler: the site, inside
 // the chain every request passes, outermost first.
-func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry.Providers, sessions *app.Sessions, log *slog.Logger) (http.Handler, error) {
+func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry.Providers, uc accountUseCases, log *slog.Logger) (http.Handler, error) {
 	base := cfg.Server.BaseURL
 	assets, err := web.NewAssets(ctx, web.Dist(), base, cfg.Dev)
 	if err != nil {
@@ -564,7 +579,10 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	if err != nil {
 		return nil, err
 	}
-	site, err := web.NewSite(assets, base, reports, clientIP, log)
+	site, err := web.NewSite(web.Deps{
+		Assets: assets, Base: base, Reports: reports, IP: clientIP, Log: log,
+		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -576,7 +594,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		httpx.SecurityHeaders(base, cfg.Server.HSTS, cfg.Dev),
 		httpx.CrossOrigin(base),
 		pages.Middleware(clientIP),
-		web.SessionMiddleware(sessions, log),
+		web.SessionMiddleware(uc.sessions, log),
 	), nil
 }
 

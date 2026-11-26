@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 // Package web serves Pisati's website. Site holds every route, each
-// registered with Route, which declares who may use it, whether it is
+// registered with Site.Route, which declares who may use it, whether it is
 // cross-origin isolated and its body limit, behind one cache policy; it
 // renders the pages through templ, with text from package msg, and maps
 // each app.Error to its page with WriteError. SessionMiddleware loads
@@ -19,11 +19,18 @@ import (
 	"net/http"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/httpx"
 )
 
 // sessionKey keys the request's session in its context.
 type sessionKey struct{}
+
+// The messages SessionMiddleware logs a failure with, each answered 500.
+const (
+	loadFailed   = "session not read from the database, so the request was answered with status 500"
+	rotateFailed = "session not given a new ID, so the request was answered with status 500"
+)
 
 // SessionMiddleware loads the session that each request's session cookie
 // names, with sessions.Load, and hands it on in the request's context,
@@ -31,21 +38,30 @@ type sessionKey struct{}
 // https, a pisati cookie, which another host could have set, is not
 // read. A request without the cookie goes on with no session.
 //
-// It parses the cookie's value with app.ParseToken, once, here at the
+// It parses the cookie's value with auth.ParseToken, once, here at the
 // edge. A cookie that names no live session, being malformed, unknown,
 // destroyed or expired, is cleared with sessions.Clear's expiring cookie,
 // and the request goes on with no session. A malformed one never reaches
 // the database.
 //
-// When the session cannot be looked up, the database failing, the
-// failure is logged to log, once and without the cookie, and the request
-// is answered 500 with Cache-Control: no-store, its handler never called.
-// It is not served as signed out: a signed-in user would then be sent to
-// sign in again for the server's fault, which signing in would not mend,
-// and the cookie is left as it is, since it may well name a live
-// session. A failed touch fails nothing: sessions.Load serves the session
-// and logs it. A request whose context ends first, its client gone, is
-// answered with nothing and logged nowhere.
+// A session whose account's role has changed since it got its ID
+// (Session.RotateDue), as the operator's CLI changes it, is given a new
+// ID first, with sessions.Rotate, keeping its step-up: the answer sets
+// the new cookie, and the request goes on with the session under its new
+// ID, while the old one names no session any more. When another request
+// has given the session a new ID first, or it has ended, the request goes
+// on with no session, and its cookie is left as it is, since the other
+// request's answer may set the new one.
+//
+// When the session cannot be looked up or given its new ID, the database
+// failing, the failure is logged to log, once and without the cookie, and
+// the request is answered 500 with Cache-Control: no-store, its handler
+// never called. It is not served as signed out: a signed-in user would
+// then be sent to sign in again for the server's fault, which signing in
+// would not mend, and the cookie is left as it is, since it may well name
+// a live session. A failed touch fails nothing: sessions.Load serves the
+// session and logs it. A request whose context ends first, its client
+// gone, is answered with nothing and logged nowhere.
 //
 // A nil sessions or log, or the zero Sessions, is a bug, and
 // SessionMiddleware panics on it.
@@ -65,34 +81,68 @@ func SessionMiddleware(sessions *app.Sessions, log *slog.Logger) httpx.Middlewar
 				next.ServeHTTP(w, r)
 				return
 			}
+			ctx := r.Context()
+			// failed answers 500 for err, and reports whether it did, for
+			// the caller to log: not when the client has gone, as there is
+			// no one to answer then, and nothing went wrong to log.
+			failed := func(err error) bool {
+				if errors.Is(err, context.Canceled) {
+					return false
+				}
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+				return true
+			}
 			signedOut := func() {
 				expired := sessions.Clear()
 				http.SetCookie(w, &expired)
 				next.ServeHTTP(w, r)
 			}
-			t, ok := app.ParseToken(c.Value)
+			t, ok := auth.ParseToken(c.Value)
 			if !ok {
 				signedOut()
 				return
 			}
-			sess, ok, err := sessions.Load(r.Context(), t)
+			sess, ok, err := sessions.Load(ctx, t)
 			if err != nil {
-				// The client has gone: there is no one to answer, and
-				// nothing went wrong to log.
-				if errors.Is(err, context.Canceled) {
+				if failed(err) {
+					log.ErrorContext(ctx, loadFailed, "error", err)
+				}
+				return
+			}
+			if !ok {
+				signedOut()
+				return
+			}
+			if sess.RotateDue() {
+				rotated, err := sessions.Rotate(ctx, sess, sess.Method(), app.StepUpKept)
+				if errors.Is(err, app.ErrSessionGone) {
+					// The ID names no session any more; its cookie is the
+					// other request's answer's to set.
+					next.ServeHTTP(w, r)
 					return
 				}
-				log.ErrorContext(r.Context(), "session not read from the database, so the request was answered with "+
-					"status 500", "error", err)
-				w.Header().Set("Cache-Control", "no-store")
-				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-				return
+				if err != nil {
+					if failed(err) {
+						log.ErrorContext(ctx, rotateFailed, "error", err)
+					}
+					return
+				}
+				http.SetCookie(w, &rotated)
+				// Our own cookie's value: it always parses.
+				t, _ = auth.ParseToken(rotated.Value)
+				if sess, ok, err = sessions.Load(ctx, t); err != nil {
+					if failed(err) {
+						log.ErrorContext(ctx, loadFailed, "error", err)
+					}
+					return
+				}
+				if !ok {
+					next.ServeHTTP(w, r)
+					return
+				}
 			}
-			if !ok {
-				signedOut()
-				return
-			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, sess)))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, sessionKey{}, sess)))
 		})
 	}
 }

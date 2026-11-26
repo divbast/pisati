@@ -79,7 +79,7 @@ func shutdown(t *testing.T, p telemetry.Providers) {
 	}
 }
 
-// route registers h on mux at pattern as web.Route does: the handler it
+// route registers h on mux at pattern as web.Site.Route does: the handler it
 // registers reports the matched route before anything else.
 func route(mux *http.ServeMux, pattern string, h http.HandlerFunc) {
 	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {

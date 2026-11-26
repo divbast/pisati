@@ -1,11 +1,29 @@
 -- name: InsertSession :exec
-INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, expires_at)
-VALUES (?, ?, ?, ?, ?);
+-- InsertSession stores a new session of the account user_id.
+INSERT INTO sessions (
+    public_id, id_hash, user_id, method, role_seen, agent_browser, agent_system,
+    signed_in_at, step_up_at, created_at, last_seen_at, expires_at
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetSession :one
-SELECT id_hash, user_id, created_at, last_seen_at, expires_at
-FROM sessions
-WHERE id_hash = ?;
+-- GetSession returns the session whose ID hashes to id_hash, in one read
+-- with its account, the sign-in methods the account holds counted as
+-- AccountByID counts them, and the site's MFA rule.
+SELECT
+    s.id, s.public_id, s.method, s.role_seen, s.agent_browser, s.agent_system,
+    s.signed_in_at, s.step_up_at, s.created_at, s.last_seen_at, s.expires_at,
+    u.id AS user_id, u.public_id AS user_public_id, u.username, u.role, u.state,
+    u.created_at AS user_created_at,
+    (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    u.password_hash IS NOT NULL AS has_password,
+    u.totp_secret IS NOT NULL AS has_totp,
+    settings.mfa_rule
+FROM sessions AS s
+JOIN users AS u ON u.id = s.user_id
+JOIN site_settings AS settings ON settings.id = 1
+WHERE s.id_hash = ?;
 
 -- name: TouchSession :execrows
 -- TouchSession sets a session's last_seen_at and expires_at, unless it was
@@ -15,10 +33,43 @@ UPDATE sessions
 SET last_seen_at = sqlc.arg(last_seen_at), expires_at = sqlc.arg(expires_at)
 WHERE id_hash = sqlc.arg(id_hash) AND last_seen_at <= sqlc.arg(touch_before);
 
+-- name: RotateSession :execrows
+-- RotateSession gives the session id the ID hash new_hash, the method
+-- method and the step-up time step_up_at, and as role_seen the role its
+-- account has now, keeping every other column, so that what belongs to
+-- the session stays with it. It changes nothing when the session's ID
+-- hash is no longer old_hash, as when another request has replaced it, or
+-- the session has ended, and returns how many rows it changed.
+UPDATE sessions
+SET id_hash = sqlc.arg(new_hash), method = sqlc.arg(method), step_up_at = sqlc.narg(step_up_at),
+    role_seen = (SELECT u.role FROM users AS u WHERE u.id = sessions.user_id)
+WHERE sessions.id = sqlc.arg(id) AND sessions.id_hash = sqlc.arg(old_hash);
+
+-- name: PruneUserSessions :execrows
+-- PruneUserSessions deletes the sessions of user_id that have expired at
+-- now, and of its live ones all but the keep most recently used, and
+-- returns how many it deleted. Of sessions last used at the same time,
+-- the newer is kept.
+DELETE FROM sessions
+WHERE sessions.user_id = sqlc.arg(user_id) AND (sessions.expires_at <= sqlc.arg(now) OR sessions.id IN (
+    SELECT live.id FROM sessions AS live
+    WHERE live.user_id = sqlc.arg(user_id) AND live.expires_at > sqlc.arg(now)
+    ORDER BY live.last_seen_at DESC, live.id DESC
+    LIMIT -1 OFFSET sqlc.arg(keep)
+));
+
+-- name: ListUserSessions :many
+-- ListUserSessions returns at most most of the sessions of user_id that
+-- are live at now, the most recently used first.
+SELECT public_id, agent_browser, agent_system, created_at, last_seen_at
+FROM sessions
+WHERE user_id = sqlc.arg(user_id) AND expires_at > sqlc.arg(now)
+ORDER BY last_seen_at DESC, id DESC
+LIMIT sqlc.arg(most);
+
 -- name: DeleteSession :exec
--- DeleteSession deletes the session with the ID hash id_hash, if there is
--- one.
-DELETE FROM sessions WHERE id_hash = ?;
+-- DeleteSession deletes the session id, if there is one.
+DELETE FROM sessions WHERE id = ?;
 
 -- name: DeleteUserSessions :execrows
 -- DeleteUserSessions deletes every session of user_id, and returns how
@@ -30,8 +81,8 @@ DELETE FROM sessions WHERE user_id = ?;
 -- or before, those that expired first first, and returns how many it
 -- deleted.
 DELETE FROM sessions
-WHERE id_hash IN (
-    SELECT old.id_hash FROM sessions AS old
+WHERE id IN (
+    SELECT old.id FROM sessions AS old
     WHERE old.expires_at <= sqlc.arg(now)
     ORDER BY old.expires_at
     LIMIT sqlc.arg(batch)

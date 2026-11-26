@@ -19,13 +19,20 @@ import (
 // Referer referer when it is not "", with *app.StepUpRequired.
 func stepUp(t *testing.T, p *pisati, method, target, referer string) *httptest.ResponseRecorder {
 	t.Helper()
+	return answerWith(t, p, method, target, referer, &app.StepUpRequired{})
+}
+
+// answerWith has the site answer a request of method to target, with the
+// Referer referer when it is not "", with err.
+func answerWith(t *testing.T, p *pisati, method, target, referer string, err error) *httptest.ResponseRecorder {
+	t.Helper()
 	w := httptest.NewRecorder()
 	r := httptest.NewRequestWithContext(t.Context(), method, target, nil)
 	r.Host = host
 	if referer != "" {
 		r.Header.Set("Referer", referer)
 	}
-	p.site.WriteError(w, r, &app.StepUpRequired{})
+	p.site.WriteError(w, r, err)
 	return w
 }
 
@@ -107,37 +114,45 @@ func FuzzStepUpNext(f *testing.F) {
 	} {
 		f.Add(seed)
 	}
+	p := newPisati(f, options{})
 	f.Fuzz(func(t *testing.T, referer string) {
-		p := newPisati(t, options{})
-		wantLocalNext(t, stepUp(t, p, http.MethodPost, "/account/delete", referer), referer)
+		wantLocalNext(t, stepUp(t, p, http.MethodPost, "/account/delete", referer), confirmPage, referer)
+		wantLocalNext(t, answerWith(t, p, http.MethodPost, "/account/delete", referer, &app.Unauthenticated{}),
+			signInPage, referer)
 	})
 }
 
 // stepUpGet has the site answer a GET for the URL u, which may be any
-// that url.Parse gives, with *app.StepUpRequired.
-func stepUpGet(t *testing.T, p *pisati, u *url.URL) *httptest.ResponseRecorder {
+// that url.Parse gives, with err.
+func stepUpGet(t *testing.T, p *pisati, u *url.URL, err error) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 	r.Host = host
 	r.URL = u
 	r.RequestURI = u.RequestURI()
-	p.site.WriteError(w, r, &app.StepUpRequired{})
+	p.site.WriteError(w, r, err)
 	return w
 }
 
-// wantLocalNext fails the test unless w is the redirect to the confirm
-// page, whose one next is a local path with one / first, no // or \, no
-// control character, no scheme or host, and no query or fragment.
-func wantLocalNext(t *testing.T, w *httptest.ResponseRecorder, given string) {
+// The pages a redirect with a next goes to.
+const (
+	confirmPage = "/account/confirm"
+	signInPage  = "/login"
+)
+
+// wantLocalNext fails the test unless w is the redirect to page, whose one
+// next is a local path with one / first, no // or \, no control
+// character, no scheme or host, and no query or fragment.
+func wantLocalNext(t *testing.T, w *httptest.ResponseRecorder, page, given string) {
 	t.Helper()
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("%q: %d, want 303", given, w.Code)
 	}
 	loc := w.Header().Get("Location")
-	rest, ok := strings.CutPrefix(loc, "/account/confirm?next=")
+	rest, ok := strings.CutPrefix(loc, page+"?next=")
 	if !ok || strings.ContainsAny(rest, "&#") {
-		t.Fatalf("%q: Location %q is not the confirm page with one next", given, loc)
+		t.Fatalf("%q: Location %q is not %s with one next", given, loc, page)
 	}
 	next, err := url.QueryUnescape(rest)
 	if err != nil {
@@ -172,12 +187,13 @@ func FuzzStepUpNextGet(f *testing.F) {
 	} {
 		f.Add(seed)
 	}
+	p := newPisati(f, options{})
 	f.Fuzz(func(t *testing.T, target string) {
 		u, err := url.Parse(target)
 		if err != nil {
 			t.Skip()
 		}
-		p := newPisati(t, options{})
-		wantLocalNext(t, stepUpGet(t, p, u), target)
+		wantLocalNext(t, stepUpGet(t, p, u, &app.StepUpRequired{}), confirmPage, target)
+		wantLocalNext(t, stepUpGet(t, p, u, &app.Unauthenticated{}), signInPage, target)
 	})
 }

@@ -11,13 +11,12 @@ import (
 )
 
 const deleteSession = `-- name: DeleteSession :exec
-DELETE FROM sessions WHERE id_hash = ?
+DELETE FROM sessions WHERE id = ?
 `
 
-// DeleteSession deletes the session with the ID hash id_hash, if there is
-// one.
-func (q *Queries) DeleteSession(ctx context.Context, idHash []byte) error {
-	_, err := q.db.ExecContext(ctx, deleteSession, idHash)
+// DeleteSession deletes the session id, if there is one.
+func (q *Queries) DeleteSession(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteSession, id)
 	return err
 }
 
@@ -27,7 +26,7 @@ DELETE FROM sessions WHERE user_id = ?
 
 // DeleteUserSessions deletes every session of user_id, and returns how
 // many it deleted.
-func (q *Queries) DeleteUserSessions(ctx context.Context, userID sql.NullInt64) (int64, error) {
+func (q *Queries) DeleteUserSessions(ctx context.Context, userID int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteUserSessions, userID)
 	if err != nil {
 		return 0, err
@@ -36,41 +35,115 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID sql.NullInt64) 
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id_hash, user_id, created_at, last_seen_at, expires_at
-FROM sessions
-WHERE id_hash = ?
+SELECT
+    s.id, s.public_id, s.method, s.role_seen, s.agent_browser, s.agent_system,
+    s.signed_in_at, s.step_up_at, s.created_at, s.last_seen_at, s.expires_at,
+    u.id AS user_id, u.public_id AS user_public_id, u.username, u.role, u.state,
+    u.created_at AS user_created_at,
+    (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    u.password_hash IS NOT NULL AS has_password,
+    u.totp_secret IS NOT NULL AS has_totp,
+    settings.mfa_rule
+FROM sessions AS s
+JOIN users AS u ON u.id = s.user_id
+JOIN site_settings AS settings ON settings.id = 1
+WHERE s.id_hash = ?
 `
 
-func (q *Queries) GetSession(ctx context.Context, idHash []byte) (Session, error) {
+type GetSessionRow struct {
+	ID            int64
+	PublicID      string
+	Method        string
+	RoleSeen      string
+	AgentBrowser  string
+	AgentSystem   string
+	SignedInAt    int64
+	StepUpAt      sql.NullInt64
+	CreatedAt     int64
+	LastSeenAt    int64
+	ExpiresAt     int64
+	UserID        int64
+	UserPublicID  string
+	Username      string
+	Role          string
+	State         string
+	UserCreatedAt int64
+	Passkeys      int64
+	Providers     int64
+	HasPassword   bool
+	HasTotp       bool
+	MfaRule       string
+}
+
+// GetSession returns the session whose ID hashes to id_hash, in one read
+// with its account, the sign-in methods the account holds counted as
+// AccountByID counts them, and the site's MFA rule.
+func (q *Queries) GetSession(ctx context.Context, idHash []byte) (GetSessionRow, error) {
 	row := q.db.QueryRowContext(ctx, getSession, idHash)
-	var i Session
+	var i GetSessionRow
 	err := row.Scan(
-		&i.IDHash,
-		&i.UserID,
+		&i.ID,
+		&i.PublicID,
+		&i.Method,
+		&i.RoleSeen,
+		&i.AgentBrowser,
+		&i.AgentSystem,
+		&i.SignedInAt,
+		&i.StepUpAt,
 		&i.CreatedAt,
 		&i.LastSeenAt,
 		&i.ExpiresAt,
+		&i.UserID,
+		&i.UserPublicID,
+		&i.Username,
+		&i.Role,
+		&i.State,
+		&i.UserCreatedAt,
+		&i.Passkeys,
+		&i.Providers,
+		&i.HasPassword,
+		&i.HasTotp,
+		&i.MfaRule,
 	)
 	return i, err
 }
 
 const insertSession = `-- name: InsertSession :exec
-INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, expires_at)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO sessions (
+    public_id, id_hash, user_id, method, role_seen, agent_browser, agent_system,
+    signed_in_at, step_up_at, created_at, last_seen_at, expires_at
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertSessionParams struct {
-	IDHash     []byte
-	UserID     sql.NullInt64
-	CreatedAt  int64
-	LastSeenAt int64
-	ExpiresAt  int64
+	PublicID     string
+	IDHash       []byte
+	UserID       int64
+	Method       string
+	RoleSeen     string
+	AgentBrowser string
+	AgentSystem  string
+	SignedInAt   int64
+	StepUpAt     sql.NullInt64
+	CreatedAt    int64
+	LastSeenAt   int64
+	ExpiresAt    int64
 }
 
+// InsertSession stores a new session of the account user_id.
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) error {
 	_, err := q.db.ExecContext(ctx, insertSession,
+		arg.PublicID,
 		arg.IDHash,
 		arg.UserID,
+		arg.Method,
+		arg.RoleSeen,
+		arg.AgentBrowser,
+		arg.AgentSystem,
+		arg.SignedInAt,
+		arg.StepUpAt,
 		arg.CreatedAt,
 		arg.LastSeenAt,
 		arg.ExpiresAt,
@@ -78,10 +151,126 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 	return err
 }
 
+const listUserSessions = `-- name: ListUserSessions :many
+SELECT public_id, agent_browser, agent_system, created_at, last_seen_at
+FROM sessions
+WHERE user_id = ?1 AND expires_at > ?2
+ORDER BY last_seen_at DESC, id DESC
+LIMIT ?3
+`
+
+type ListUserSessionsParams struct {
+	UserID int64
+	Now    int64
+	Most   int64
+}
+
+type ListUserSessionsRow struct {
+	PublicID     string
+	AgentBrowser string
+	AgentSystem  string
+	CreatedAt    int64
+	LastSeenAt   int64
+}
+
+// ListUserSessions returns at most most of the sessions of user_id that
+// are live at now, the most recently used first.
+func (q *Queries) ListUserSessions(ctx context.Context, arg ListUserSessionsParams) ([]ListUserSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUserSessions, arg.UserID, arg.Now, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserSessionsRow
+	for rows.Next() {
+		var i ListUserSessionsRow
+		if err := rows.Scan(
+			&i.PublicID,
+			&i.AgentBrowser,
+			&i.AgentSystem,
+			&i.CreatedAt,
+			&i.LastSeenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pruneUserSessions = `-- name: PruneUserSessions :execrows
+DELETE FROM sessions
+WHERE sessions.user_id = ?1 AND (sessions.expires_at <= ?2 OR sessions.id IN (
+    SELECT live.id FROM sessions AS live
+    WHERE live.user_id = ?1 AND live.expires_at > ?2
+    ORDER BY live.last_seen_at DESC, live.id DESC
+    LIMIT -1 OFFSET ?3
+))
+`
+
+type PruneUserSessionsParams struct {
+	UserID int64
+	Now    int64
+	Keep   int64
+}
+
+// PruneUserSessions deletes the sessions of user_id that have expired at
+// now, and of its live ones all but the keep most recently used, and
+// returns how many it deleted. Of sessions last used at the same time,
+// the newer is kept.
+func (q *Queries) PruneUserSessions(ctx context.Context, arg PruneUserSessionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pruneUserSessions, arg.UserID, arg.Now, arg.Keep)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const rotateSession = `-- name: RotateSession :execrows
+UPDATE sessions
+SET id_hash = ?1, method = ?2, step_up_at = ?3,
+    role_seen = (SELECT u.role FROM users AS u WHERE u.id = sessions.user_id)
+WHERE sessions.id = ?4 AND sessions.id_hash = ?5
+`
+
+type RotateSessionParams struct {
+	NewHash  []byte
+	Method   string
+	StepUpAt sql.NullInt64
+	ID       int64
+	OldHash  []byte
+}
+
+// RotateSession gives the session id the ID hash new_hash, the method
+// method and the step-up time step_up_at, and as role_seen the role its
+// account has now, keeping every other column, so that what belongs to
+// the session stays with it. It changes nothing when the session's ID
+// hash is no longer old_hash, as when another request has replaced it, or
+// the session has ended, and returns how many rows it changed.
+func (q *Queries) RotateSession(ctx context.Context, arg RotateSessionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rotateSession,
+		arg.NewHash,
+		arg.Method,
+		arg.StepUpAt,
+		arg.ID,
+		arg.OldHash,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const sweepSessions = `-- name: SweepSessions :execrows
 DELETE FROM sessions
-WHERE id_hash IN (
-    SELECT old.id_hash FROM sessions AS old
+WHERE id IN (
+    SELECT old.id FROM sessions AS old
     WHERE old.expires_at <= ?1
     ORDER BY old.expires_at
     LIMIT ?2

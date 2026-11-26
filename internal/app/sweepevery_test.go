@@ -5,8 +5,6 @@ package app_test
 
 import (
 	"context"
-	"crypto/rand"
-	"database/sql"
 	"errors"
 	"log/slog"
 	"slices"
@@ -17,28 +15,22 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
 )
 
 // sweepFailed is the message SweepEvery logs a failed sweep with.
 const sweepFailed = "sweep did not finish"
 
-// insertExpiring stores a session of user 1 that expires at expires, and
-// returns its ID's hash.
+// insertExpiring stores a session of user 1, storing the account first
+// when it is not there, that expires at expires, and returns its ID's
+// hash.
 func insertExpiring(t *testing.T, s *store.Store, expires time.Time) []byte {
 	t.Helper()
-	id := make([]byte, 32)
-	if _, err := rand.Read(id); err != nil {
-		t.Fatal(err)
+	if count(t, s, `SELECT count(*) FROM users WHERE id = 1`) == 0 {
+		addUsers(t, s, 1)
 	}
 	now := ms(time.Now())
-	if err := s.Queries().InsertSession(t.Context(), storedb.InsertSessionParams{
-		IDHash:     id,
-		UserID:     sql.NullInt64{Int64: 1, Valid: true},
-		CreatedAt:  now,
-		LastSeenAt: now,
-		ExpiresAt:  ms(expires),
-	}); err != nil {
+	id, err := insertRawSession(t.Context(), s.Queries(), 1, now, ms(expires))
+	if err != nil {
 		t.Fatalf("InsertSession: %v", err)
 	}
 	return id

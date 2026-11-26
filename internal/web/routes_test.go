@@ -9,11 +9,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web"
@@ -42,6 +45,8 @@ var siteRoutes = []route{
 		method: http.MethodPost, target: "/_/csp-report", pattern: "/_/csp-report", limit: httpx.CSPReportLimit,
 		contentType: "application/reports+json",
 	},
+	{method: http.MethodGet, target: "/account", pattern: "/account", isolated: true},
+	{method: http.MethodPost, target: "/logout", pattern: "/logout", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
 	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
 }
@@ -77,6 +82,14 @@ func TestEveryRouteDeclaresAccess(t *testing.T) {
 		if rt.isolated != (coep == "require-corp") {
 			t.Errorf("%s %s: Cross-Origin-Embedder-Policy %q, want isolated %t", rt.method, rt.target, coep, rt.isolated)
 		}
+		// At its limit, the body is taken.
+		if rt.limit > 0 {
+			at := strings.Repeat("a", int(rt.limit))
+			w = p.do(request{method: rt.method, target: rt.target, body: at, length: int64(len(at)), header: header})
+			if w.Code == http.StatusRequestEntityTooLarge {
+				t.Errorf("%s %s with a body of %d bytes, its limit, = 413", rt.method, rt.target, len(at))
+			}
+		}
 		// Past it, by a byte, the body is refused.
 		over := strings.Repeat("a", int(rt.limit)+1)
 		w = p.do(request{method: rt.method, target: rt.target, body: over, length: int64(len(over)), header: header})
@@ -105,29 +118,30 @@ func TestEveryRouteDeclaresAccess(t *testing.T) {
 func TestSignedInRouteNeedsASession(t *testing.T) {
 	t.Parallel()
 
-	s := newStore(t)
-	st := newSite(t, s, origin, time.Now)
-	mux := http.NewServeMux()
-	reached := false
-	web.Route(mux, "GET /drafts", &web.SignedIn{}, httpx.NotIsolated, 0, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		reached = true
-		w.WriteHeader(http.StatusOK)
-	}))
-	h := web.SessionMiddleware(st.sessions, st.log)(mux)
+	p := newPisati(t, options{})
+	for name, access := range map[string]web.Access{"signed-in": &web.SignedIn{}, "enrolling": &web.Enrolling{}} {
+		mux := http.NewServeMux()
+		reached := false
+		p.site.Route(mux, "GET /drafts", access, httpx.NotIsolated, 0, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached = true
+			w.WriteHeader(http.StatusOK)
+		}))
+		h := web.SessionMiddleware(p.sessions, p.log)(mux)
 
-	w := get(t, h, http.MethodGet, "/drafts?page=2")
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login?next=%2Fdrafts%3Fpage%3D2" || reached {
-		t.Errorf("signed out: %d to %q, reached %t; want 303 to /login?next=%%2Fdrafts%%3Fpage%%3D2, not reached",
-			w.Code, w.Header().Get("Location"), reached)
-	}
+		w := get(t, h, http.MethodGet, "/drafts?page=2")
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login?next=%2Fdrafts" || reached {
+			t.Errorf("%T, signed out: %d to %q, reached %t; want 303 to /login?next=%%2Fdrafts, not reached",
+				access, w.Code, w.Header().Get("Location"), reached)
+		}
 
-	c := st.renew(t, 7)
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/drafts", nil)
-	r.AddCookie(requestCookie(c.Name, c.Value))
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	if w.Code != http.StatusOK || !reached {
-		t.Errorf("signed in: %d, reached %t; want the handler's 200", w.Code, reached)
+		c := p.signIn(p.account(name, account.RoleUser), auth.MethodPasskey, firefoxOnMac)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/drafts", nil)
+		r.AddCookie(c)
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK || !reached {
+			t.Errorf("%T, signed in: %d, reached %t; want the handler's 200", access, w.Code, reached)
+		}
 	}
 }
 
@@ -135,10 +149,13 @@ func TestRoutePanicsOnABug(t *testing.T) {
 	t.Parallel()
 
 	ok := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	site := newPisati(t, options{}).site
+	var none *web.Site
 	for name, register := range map[string]func(){
-		"no access":  func() { web.Route(http.NewServeMux(), "GET /x", nil, httpx.NotIsolated, 0, ok) },
-		"no mux":     func() { web.Route(nil, "GET /x", &web.Public{}, httpx.NotIsolated, 0, ok) },
-		"no handler": func() { web.Route(http.NewServeMux(), "GET /x", &web.Public{}, httpx.NotIsolated, 0, nil) },
+		"no access":  func() { site.Route(http.NewServeMux(), "GET /x", nil, httpx.NotIsolated, 0, ok) },
+		"no mux":     func() { site.Route(nil, "GET /x", &web.Public{}, httpx.NotIsolated, 0, ok) },
+		"no handler": func() { site.Route(http.NewServeMux(), "GET /x", &web.Public{}, httpx.NotIsolated, 0, nil) },
+		"no site":    func() { none.Route(http.NewServeMux(), "GET /x", &web.Public{}, httpx.NotIsolated, 0, ok) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -156,13 +173,34 @@ func TestRoutePanicsOnABug(t *testing.T) {
 func TestNewSiteRefuses(t *testing.T) {
 	t.Parallel()
 
-	site, err := web.NewSite(nil, config.BaseURL{}, nil, nil, nil)
+	fields := []string{"Assets", "Base", "Reports", "IP", "Log", "Sessions", "Accounts", "Settings", "SecurityLog"}
+	site, err := web.NewSite(web.Deps{})
 	if err == nil || site != nil {
-		t.Fatalf("NewSite(nothing) = %v, %v; want nil and an error", site, err)
+		t.Fatalf("NewSite(Deps{}) = %v, %v; want nil and an error", site, err)
 	}
-	for _, want := range []string{"assets", "base URL", "limiter", "ClientIP", "logger"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the error %q does not name the %s", err, want)
+	for _, f := range fields {
+		if !strings.Contains(err.Error(), "Deps."+f) {
+			t.Errorf("the error %q does not name Deps.%s", err, f)
 		}
+	}
+
+	// Each field missing alone is named alone.
+	full := newPisati(t, options{}).deps
+	for i, f := range fields {
+		d := full
+		reflect.ValueOf(&d).Elem().FieldByName(f).SetZero()
+		site, err := web.NewSite(d)
+		if err == nil || site != nil {
+			t.Errorf("NewSite without Deps.%s = %v, %v; want nil and an error", f, site, err)
+			continue
+		}
+		for j, other := range fields {
+			if named := strings.Contains(err.Error(), "Deps."+other+":"); named != (i == j) {
+				t.Errorf("NewSite without Deps.%s: the error %q names Deps.%s: %t", f, err, other, named)
+			}
+		}
+	}
+	if site, err := web.NewSite(full); err != nil || site == nil {
+		t.Errorf("NewSite with every field = %v, %v; want a site", site, err)
 	}
 }

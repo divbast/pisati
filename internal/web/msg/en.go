@@ -3,7 +3,12 @@
 
 package msg
 
-import "github.com/divbast/pisati/internal/app"
+import (
+	"time"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/auth"
+)
 
 // english is the English catalogue: each message's text, as msg.go's
 // function of the same name gives it.
@@ -70,3 +75,58 @@ func (english) reasonTaken() string    { return "That username is taken. Choose 
 func (english) reasonWrong() string    { return "That isn't right. Check it and try again." }
 func (english) reasonExpired() string  { return "This has expired." }
 func (english) reasonMismatch() string { return "That doesn't match." }
+
+func (english) signOutButton() string { return "Sign out" }
+
+// dateTime is DateTime's form: 26 November 2026, 14:05 UTC.
+func (english) dateTime(t time.Time) string { return t.UTC().Format("2 January 2006, 15:04 UTC") }
+
+func (english) securityTitle() string   { return "Sign-in and security" }
+func (english) sessionsHeading() string { return "Where you're signed in" }
+func (english) unknownBrowser() string  { return "Unknown browser" }
+func (english) unknownSystem() string   { return "an unknown system" }
+func (english) sessionThis() string     { return "This browser" }
+
+func (english) sessionAgent(browser, system string) string { return browser + " on " + system }
+func (english) sessionSignedIn(date string) string         { return "Signed in " + date }
+func (english) sessionLastUsed(date string) string         { return "Last used " + date }
+
+// The browsers' and systems' names are proper names, the same in every
+// language.
+func (e english) browserName(b auth.Browser) string {
+	switch b {
+	case auth.BrowserFirefox:
+		return "Firefox"
+	case auth.BrowserChrome:
+		return "Chrome"
+	case auth.BrowserSafari:
+		return "Safari"
+	case auth.BrowserEdge:
+		return "Edge"
+	case auth.BrowserOpera:
+		return "Opera"
+	case auth.BrowserSamsung:
+		return "Samsung Internet"
+	case auth.BrowserOther:
+	}
+	return e.unknownBrowser()
+}
+
+func (e english) systemName(s auth.System) string {
+	switch s {
+	case auth.SystemWindows:
+		return "Windows"
+	case auth.SystemMacOS:
+		return "macOS"
+	case auth.SystemIOS:
+		return "iOS"
+	case auth.SystemAndroid:
+		return "Android"
+	case auth.SystemLinux:
+		return "Linux"
+	case auth.SystemChromeOS:
+		return "ChromeOS"
+	case auth.SystemOther:
+	}
+	return e.unknownSystem()
+}

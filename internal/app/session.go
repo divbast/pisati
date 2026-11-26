@@ -5,9 +5,7 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +14,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -32,92 +31,38 @@ const (
 	// Secure, and Safari refuses a Secure cookie from http://localhost.
 	localCookieName = "pisati"
 
-	// idBytes is how long a session ID is: 256 bits from the random
-	// source.
-	idBytes = 32
-	// idChars is how long a session ID is in its cookie: 32 bytes in
-	// unpadded base64.
-	idChars = 43
-
 	// liveMaxAge is a new session cookie's Max-Age, in seconds: the
 	// session's absolute lifetime, which it is made with whole.
 	liveMaxAge = int(auth.AbsoluteLimit / time.Second)
 )
 
-// idEncoding returns how a session ID is spelt in its cookie: unpadded
-// base64url. Strict refuses a spelling whose two unused bits are set, so
-// that an ID has one spelling.
-func idEncoding() *base64.Encoding {
-	return base64.RawURLEncoding.Strict()
-}
+// SessionsPerAccount is how many live sessions an account may have at
+// once: 50, more than any person's browsers. A sign-in past that ends the
+// session the account used least recently.
+const SessionsPerAccount = 50
 
-// sessionID is a session's ID, which only its cookie holds. It never goes
-// to the database or a log: the database keys a session by its key.
-type sessionID [idBytes]byte
+// StepUpMark is what Rotate does with a session's step-up, the time of
+// its last sign-in that counts as one, which Fresh reads. The zero
+// StepUpMark is none, which Rotate refuses.
+type StepUpMark uint8
 
-// redacted stands in for a session ID wherever a Token would show one.
-const redacted = "[redacted]"
+// The step-up marks.
+const (
+	// StepUpNow records a step-up at the rotation: the user has just
+	// signed in again, in a way that counts as one.
+	StepUpNow StepUpMark = iota + 1
+	// StepUpKept keeps the session's step-up as it is, or its lack of one,
+	// as a new ID for a role change does.
+	StepUpKept
+	// StepUpNone clears the session's step-up, as a recovered session's
+	// rotation does.
+	StepUpNone
+)
 
-// Token is a session cookie's value, parsed: the 256-bit session ID it
-// spells. The edge makes one with ParseToken from the cookie a request
-// carries, once, and Load and Destroy take it. fmt (every verb), slog and
-// encoding/json show a Token as [redacted], also when it sits in another
-// value's unexported field, so that it never reaches a log. The zero
-// Token names no session: Load finds none for it and Destroy deletes
-// none, neither reading the database. Tokens do not compare with ==.
-type Token struct {
-	// A function rather than the ID, as auth.Password holds one: fmt
-	// prints a function as its address, so a Token in another value's
-	// unexported field, where fmt cannot call Format, still does not
-	// print the ID.
-	id func() sessionID
-}
-
-// ParseToken returns the Token a session cookie's value spells, or false
-// unless the value is exactly 43 characters of unpadded base64url whose
-// last leaves the two unused bits clear: the one spelling of 32 bytes,
-// which is what Renew's cookies hold. It reads no database.
-func ParseToken(value string) (Token, bool) {
-	var id sessionID
-	if len(value) != idChars {
-		return Token{}, false
-	}
-	if n, err := idEncoding().Decode(id[:], []byte(value)); err != nil || n != idBytes {
-		return Token{}, false
-	}
-	return Token{id: func() sessionID { return id }}, true
-}
-
-// key returns the SHA-256 of t's ID, or false for the zero Token.
-func (t Token) key() ([]byte, bool) {
-	if t.id == nil {
-		return nil, false
-	}
-	return t.id().key(), true
-}
-
-// Format prints the Token as [redacted], whatever the verb and flags.
-func (Token) Format(f fmt.State, _ rune) {
-	io.WriteString(f, redacted) //nolint:errcheck // fmt.State writes into fmt's own buffer, which cannot fail, and Format has no error to return
-}
-
-// MarshalText returns [redacted], so encoding/json never shows the ID.
-func (Token) MarshalText() ([]byte, error) {
-	return []byte(redacted), nil
-}
-
-// LogValue returns [redacted], so slog never shows the ID.
-func (Token) LogValue() slog.Value {
-	return slog.StringValue(redacted)
-}
-
-// key returns the SHA-256 of id, which the database keys its session by.
-// Someone who reads the database, or a backup, learns no ID from it, so
-// cannot use any session.
-func (id sessionID) key() []byte {
-	sum := sha256.Sum256(id[:])
-	return sum[:]
-}
+// ErrSessionGone is a session that Rotate finds has ended, or has been
+// given another ID by another request, since it was loaded: nothing is
+// changed, and the ID the request came with no longer names a session.
+var ErrSessionGone = errors.New("the session has ended, or another request has given it a new ID, since it was loaded")
 
 // expiresAt returns when a session created at created and last seen at
 // lastSeen expires, both in Unix milliseconds: whichever comes first of
@@ -128,11 +73,15 @@ func expiresAt(created, lastSeen int64) int64 {
 }
 
 // Sessions keeps the sessions of signed-in browsers in the database, each
-// named by a cookie that holds its ID. The ID is 256 bits from the random
-// source, and only its SHA-256 is stored. A session lives for
-// auth.IdleLimit after it was last used and for auth.AbsoluteLimit at
-// most, as auth.Evaluate decides, and its time of last use is written at
-// most once every auth.TouchInterval.
+// of one account and named by a cookie that holds its ID. The ID is an
+// auth.Token, 256 bits from the random source, and only its SHA-256 is
+// stored. A session lives for auth.IdleLimit after it was last used and
+// for auth.AbsoluteLimit at most, as auth.Evaluate decides, and its time
+// of last use is written at most once every auth.TouchInterval. It
+// records how it signed in, when, from which browser and system (a
+// coarse reading of the User-Agent, never the string), the account's
+// role when it got its ID, and when it last stepped up. An account has at
+// most SessionsPerAccount live sessions.
 //
 // Each cookie it returns has HttpOnly, SameSite=Lax, Path=/ and no
 // Domain. Served over https, the cookie is __Host-pisati and Secure; over
@@ -222,34 +171,213 @@ func (s *Sessions) made() error {
 	return nil
 }
 
-// Session is a live session, as Load finds it. The zero Session is no
-// session: it has no user.
+// Session is a live session, as Load finds it: its account, as the
+// database holds it at the load, sign-in methods counted, with the site's
+// MFA rule then, and how and when the session signed in. What it may do
+// is decided from those, as they are now: a change to the account or the
+// rule applies at the session's next request. The zero Session is no
+// session: it has no account, its Scope is none, and it is never Fresh.
 type Session struct {
-	user auth.UserID
+	// id is the session's row, and digest its ID's SHA-256 when it was
+	// loaded, which Rotate replaces only while it is still the row's.
+	id       int64
+	digest   auth.Digest
+	publicID account.PublicID
+	account  account.Account
+	rule     account.MFARule
+	method   auth.Method
+	roleSeen account.Role
+	// stepUp is the session's last step-up, the zero time when it has
+	// none, and created when the session was made.
+	stepUp, created time.Time
 }
 
 // User returns the user the session is signed in as, or false when it
 // has none.
 func (s Session) User() (auth.UserID, bool) {
-	return s.user, s.user > 0
+	return s.account.ID, s.account.ID > 0
 }
 
-// sessionOf returns the Session of a row of the sessions table.
-func sessionOf(row storedb.Session) Session {
-	if !row.UserID.Valid || row.UserID.Int64 <= 0 {
-		return Session{}
+// Account returns the session's account, as Load read it.
+func (s Session) Account() account.Account {
+	return s.account
+}
+
+// Method returns how the session signed in: the method of its sign-in,
+// or of its last rotation; the zero Method for the zero Session.
+func (s Session) Method() auth.Method {
+	return s.method
+}
+
+// PublicID returns the public ID that names the session in pages, which
+// it keeps for its life; the zero PublicID for the zero Session.
+func (s Session) PublicID() account.PublicID {
+	return s.publicID
+}
+
+// Scope returns what the session may do: account.Account.Scope of its
+// account and method, under the site's MFA rule, as Load read them. So a
+// pending or disabled account's session is never account.ScopeFull, and
+// a rule made stricter since the sign-in applies to it.
+func (s Session) Scope() account.Scope {
+	return s.account.Scope(s.rule, s.method)
+}
+
+// Fresh reports whether, at now, the session may do what needs a step-up:
+// its last step-up is less than auth.StepUpWindow before now, by
+// auth.StepUpFresh, and its method counts as one for its account under the
+// rule, by account.Account.StepUpCounts. A session that never stepped up
+// is not fresh.
+func (s Session) Fresh(now time.Time) bool {
+	return auth.StepUpFresh(s.stepUp, now) && s.account.StepUpCounts(s.rule, s.method)
+}
+
+// RotateDue reports whether the session's account has another role than
+// it had when the session got its ID, as after the operator changed it
+// with the CLI: the session is then given a new ID, at its next request.
+func (s Session) RotateDue() bool {
+	return s.roleSeen != s.account.Role
+}
+
+// SessionInfo is a live session as an account's list of its sessions
+// shows it: its public ID, the browser and system it signed in from, when
+// it was made and when it was last used, each in UTC.
+type SessionInfo struct {
+	ID                account.PublicID
+	Agent             auth.Agent
+	Created, LastSeen time.Time
+}
+
+// newToken draws a new session ID from the random source, refusing 32
+// bytes that are all zero, which a source that never filled them leaves.
+func (s *Sessions) newToken() (auth.Token, error) {
+	var id [32]byte
+	if _, err := io.ReadFull(s.rnd, id[:]); err != nil {
+		return auth.Token{}, fmt.Errorf("the %d random bytes of a new session ID cannot be read: %w", len(id), err)
 	}
-	return Session{user: auth.UserID(row.UserID.Int64)}
+	t, err := auth.NewToken(id)
+	if err != nil {
+		return auth.Token{}, fmt.Errorf("every one of the %d random bytes read for a new session ID is zero, which a "+
+			"working random source does not give: %w", len(id), err)
+	}
+	return t, nil
+}
+
+// Renew starts a new session of the account user, signed in with m from
+// agent, and returns its cookie, with Max-Age the session's absolute
+// lifetime, as renew does, in a transaction of its own.
+func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, agent auth.Agent) (http.Cookie, error) {
+	if err := s.made(); err != nil {
+		return http.Cookie{}, err
+	}
+	var c http.Cookie
+	err := s.store.InTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		c, err = s.renew(ctx, q, user, m, agent)
+		return err
+	})
+	if err != nil {
+		return http.Cookie{}, err
+	}
+	return c, nil
+}
+
+// renew starts a new session of the account user, signed in with m from
+// agent, inside the transaction q runs in, so that a caller signs a
+// session in together with what goes with it. The session has a new ID
+// and public ID, and records m, the time, agent, the account's role, and
+// a step-up at the time when m counts as one for the account under the
+// site's rule. It leaves every other session as it is, but that it ends
+// those of the account that have expired, and, of its live ones, all but
+// the SessionsPerAccount most recently used: a caller signing a user in
+// destroys the session the request came with itself, so that an ID known
+// before never names the new session.
+//
+// An account turned off gets no session: a *Conflict. A user that is not
+// positive, or names no account, an m that is not one of auth's methods,
+// and an agent whose browser or system is not one of auth's, are each a
+// bug, and an error; so is a random source that fails.
+func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, user auth.UserID, m auth.Method, agent auth.Agent) (http.Cookie, error) {
+	var errs []error
+	if user <= 0 {
+		errs = append(errs, fmt.Errorf("the user ID %d is not above 0", user))
+	}
+	if m.String() == "" {
+		errs = append(errs, fmt.Errorf("the sign-in method %d is not one of auth's", m))
+	}
+	if agent.Browser.String() == "" || agent.System.String() == "" {
+		errs = append(errs, fmt.Errorf("the browser %d or the system %d is not one of auth's", agent.Browser, agent.System))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return http.Cookie{}, fmt.Errorf("app.Sessions.Renew cannot start the session asked for, %s: %w", bug, err)
+	}
+	acct, ok, err := accountIn(ctx, q, user)
+	switch {
+	case err != nil:
+		return http.Cookie{}, err
+	case !ok:
+		return http.Cookie{}, fmt.Errorf("app.Sessions.Renew was asked to start a session of the account %d, which does "+
+			"not exist, %s", user, bug)
+	case acct.State == account.StateDisabled:
+		return http.Cookie{}, fmt.Errorf("the account %d is turned off, so no session is started for it: %w", user, &Conflict{})
+	}
+	settings, err := settingsIn(ctx, q)
+	if err != nil {
+		return http.Cookie{}, err
+	}
+	tok, err := s.newToken()
+	if err != nil {
+		return http.Cookie{}, err
+	}
+	var b [16]byte
+	if _, err := io.ReadFull(s.rnd, b[:]); err != nil {
+		return http.Cookie{}, fmt.Errorf("the %d random bytes of a new session's public ID cannot be read: %w", len(b), err)
+	}
+	public, err := account.NewPublicID(b)
+	if err != nil {
+		return http.Cookie{}, fmt.Errorf("a new session's public ID cannot be made: %w", err)
+	}
+	now := s.clock().UnixMilli()
+	var stepUp sql.NullInt64
+	if acct.StepUpCounts(settings.MFA, m) {
+		stepUp = sql.NullInt64{Int64: now, Valid: true}
+	}
+	digest := tok.Digest()
+	if err := q.InsertSession(ctx, storedb.InsertSessionParams{
+		PublicID:     public.String(),
+		IDHash:       digest[:],
+		UserID:       int64(user),
+		Method:       m.String(),
+		RoleSeen:     acct.Role.String(),
+		AgentBrowser: agent.Browser.String(),
+		AgentSystem:  agent.System.String(),
+		SignedInAt:   now,
+		StepUpAt:     stepUp,
+		CreatedAt:    now,
+		LastSeenAt:   now,
+		ExpiresAt:    expiresAt(now, now),
+	}); err != nil {
+		return http.Cookie{}, fmt.Errorf("the new session cannot be saved in the database: %w", err)
+	}
+	if _, err := q.PruneUserSessions(ctx, storedb.PruneUserSessionsParams{
+		UserID: int64(user), Now: now, Keep: SessionsPerAccount,
+	}); err != nil {
+		return http.Cookie{}, fmt.Errorf("the account's sessions past the %d it may have cannot be ended: %w",
+			SessionsPerAccount, err)
+	}
+	return s.cookie(tok.Reveal(), liveMaxAge), nil
 }
 
 // Load returns the live session that t names, or false when it names
 // none: the zero Token, which it refuses without reading the database, an
-// ID with no session, or a session that has expired, which it deletes. A
-// live session last seen auth.TouchInterval or more ago is touched: its
-// time of last use set to now, and its expiry moved to match. Concurrent
-// loads of one session touch it once. A failure to read the session is
-// an error, never taken for no session, and its errors never hold the
-// ID.
+// ID with no session, or a session that has expired, which it deletes. It
+// reads the session, its account with the sign-in methods the account
+// holds, and the site's MFA rule, in one read. A live session last seen
+// auth.TouchInterval or more ago is touched: its time of last use set to
+// now, and its expiry moved to match. Concurrent loads of one session
+// touch it once. A failure to read the session, or a row holding what
+// this Pisati does not write, is an error, never taken for no session,
+// and its errors never hold the ID.
 //
 // The touch and the delete are bookkeeping, and never fail the load: a
 // touch that fails, as when another writer holds the database past the
@@ -258,16 +386,16 @@ func sessionOf(row storedb.Session) Session {
 // and Sweep deletes it later. Each such failure is logged once, as a
 // warning, without the ID, unless ctx has ended, the request gone, which
 // is no failure.
-func (s *Sessions) Load(ctx context.Context, t Token) (Session, bool, error) {
+func (s *Sessions) Load(ctx context.Context, t auth.Token) (Session, bool, error) {
 	if err := s.made(); err != nil {
 		return Session{}, false, err
 	}
-	key, ok := t.key()
-	if !ok {
+	digest := t.Digest()
+	if digest == (auth.Digest{}) {
 		return Session{}, false, nil
 	}
 	q := s.store.Queries()
-	row, err := q.GetSession(ctx, key)
+	row, err := q.GetSession(ctx, digest[:])
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, false, nil
 	}
@@ -279,6 +407,10 @@ func (s *Sessions) Load(ctx context.Context, t Token) (Session, bool, error) {
 	times := auth.SessionTimes{Created: time.UnixMilli(row.CreatedAt), LastSeen: time.UnixMilli(row.LastSeenAt)}
 	switch state := auth.Evaluate(times, now).(type) {
 	case auth.Live:
+		sess, err := sessionOf(row, digest)
+		if err != nil {
+			return Session{}, false, err
+		}
 		if state.TouchDue {
 			// The condition on last_seen_at has a touch that another
 			// load made first, since this one read the row, win: the
@@ -288,15 +420,15 @@ func (s *Sessions) Load(ctx context.Context, t Token) (Session, bool, error) {
 			if _, err := q.TouchSession(ctx, storedb.TouchSessionParams{
 				LastSeenAt:  now.UnixMilli(),
 				ExpiresAt:   expiresAt(row.CreatedAt, now.UnixMilli()),
-				IDHash:      key,
+				IDHash:      digest[:],
 				TouchBefore: now.Add(-auth.TouchInterval).UnixMilli(),
 			}); err != nil && ctx.Err() == nil {
 				s.log.WarnContext(ctx, "session's last-seen time not saved", "error", err)
 			}
 		}
-		return sessionOf(row), true, nil
+		return sess, true, nil
 	case auth.IdleExpired, auth.AbsoluteExpired:
-		if err := q.DeleteSession(ctx, key); err != nil && ctx.Err() == nil {
+		if err := q.DeleteSession(ctx, row.ID); err != nil && ctx.Err() == nil {
 			s.log.WarnContext(ctx, "expired session not deleted", "error", err)
 		}
 		return Session{}, false, nil
@@ -308,56 +440,171 @@ func (s *Sessions) Load(ctx context.Context, t Token) (Session, bool, error) {
 	}
 }
 
-// Renew starts a new session for user, which must be positive, and
-// returns its cookie, with Max-Age the session's absolute lifetime. Every
-// call makes a session with a new ID and leaves every other session as
-// it is: a caller signing a user in, or changing what a user may do,
-// destroys the session the request came with first, so that an ID known
-// before never names the new session. It returns an error when the
-// random source fails, or the session cannot be stored.
-func (s *Sessions) Renew(ctx context.Context, user auth.UserID) (http.Cookie, error) {
-	if err := s.made(); err != nil {
-		return http.Cookie{}, err
+// sessionOf returns the Session a row of GetSession holds, loaded by the
+// ID whose SHA-256 is digest, or an error when the row holds a value this
+// Pisati does not write.
+func sessionOf(r storedb.GetSessionRow, digest auth.Digest) (Session, error) {
+	var errs []error
+	row := storedb.ListAccountsRow{
+		ID: r.UserID, PublicID: r.UserPublicID, Username: r.Username, Role: r.Role, State: r.State,
+		CreatedAt: r.UserCreatedAt, Passkeys: r.Passkeys, Providers: r.Providers,
 	}
-	if user <= 0 {
-		return http.Cookie{}, fmt.Errorf("app.Sessions.Renew was given the user ID %d, but a user ID is above 0, %s",
-			user, bug)
+	// Assigned apart from the literal: the secret scanner takes a field
+	// named for a password, given a value in a literal, for a password.
+	row.HasPassword, row.HasTotp = r.HasPassword, r.HasTotp
+	acct, err := accountOf(row)
+	if err != nil {
+		errs = append(errs, err)
 	}
-	var id sessionID
-	if _, err := io.ReadFull(s.rnd, id[:]); err != nil {
-		return http.Cookie{}, fmt.Errorf("the %d random bytes of a new session's ID cannot be read: %w", len(id), err)
+	public, ok := account.ParsePublicID(r.PublicID)
+	if !ok {
+		errs = append(errs, errors.New("its public ID is not one that Pisati makes"))
 	}
-	// All zero is what a source that never filled the buffer leaves.
-	if id == (sessionID{}) {
-		return http.Cookie{}, fmt.Errorf("every one of the %d random bytes read for a new session's ID is zero, which "+
-			"a working random source does not give, so no session is started", len(id))
+	method, err := auth.ParseMethod(r.Method)
+	if err != nil {
+		errs = append(errs, err)
 	}
-	now := s.clock().UnixMilli()
-	if err := s.store.Queries().InsertSession(ctx, storedb.InsertSessionParams{
-		IDHash:     id.key(),
-		UserID:     sql.NullInt64{Int64: int64(user), Valid: true},
-		CreatedAt:  now,
-		LastSeenAt: now,
-		ExpiresAt:  expiresAt(now, now),
-	}); err != nil {
-		return http.Cookie{}, fmt.Errorf("the new session cannot be saved in the database: %w", err)
+	roleSeen, err := account.ParseRole(r.RoleSeen)
+	if err != nil {
+		errs = append(errs, err)
 	}
-	return s.cookie(idEncoding().EncodeToString(id[:]), liveMaxAge), nil
+	rule, err := account.ParseMFARule(r.MfaRule)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	if err := errors.Join(errs...); err != nil {
+		return Session{}, fmt.Errorf("a session in the database cannot be read: %w", err)
+	}
+	sess := Session{
+		id: r.ID, digest: digest, publicID: public, account: acct, rule: rule, method: method, roleSeen: roleSeen,
+		created: time.UnixMilli(r.CreatedAt).UTC(),
+	}
+	if r.StepUpAt.Valid {
+		sess.stepUp = time.UnixMilli(r.StepUpAt.Int64).UTC()
+	}
+	return sess, nil
 }
 
-// Destroy deletes the session t names, if there is one, and returns
-// Clear's cookie, which expires it in the browser too. A Token that names
-// no session, the zero Token included, is no error.
-func (s *Sessions) Destroy(ctx context.Context, t Token) (http.Cookie, error) {
+// Rotate gives sess, a session Load returned, a new ID, and returns its
+// cookie, with Max-Age what is left of the session's absolute lifetime.
+// It changes the session's row in place: the session keeps its public ID,
+// when it was made, signed in and last used, its browser and system, and
+// the notices it has dismissed. It records m as the session's method,
+// does with its step-up what su says, and records the account's role as
+// it is now as the role the session has seen, so that RotateDue is false
+// again. The ID sess was loaded by no longer names a session.
+//
+// A session that has ended since it was loaded, or that another request
+// has rotated since, is ErrSessionGone, and nothing is changed. The zero
+// Session, an m that is not one of auth's methods, and an su that is not
+// one of the marks are each a bug, and an error; so is a random source
+// that fails.
+func (s *Sessions) Rotate(ctx context.Context, sess Session, m auth.Method, su StepUpMark) (http.Cookie, error) {
 	if err := s.made(); err != nil {
 		return http.Cookie{}, err
 	}
-	if key, ok := t.key(); ok {
-		if err := s.store.Queries().DeleteSession(ctx, key); err != nil {
+	var errs []error
+	if sess.id <= 0 {
+		errs = append(errs, errors.New("it was given the zero Session, which names no session"))
+	}
+	if m.String() == "" {
+		errs = append(errs, fmt.Errorf("the sign-in method %d is not one of auth's", m))
+	}
+	now := s.clock()
+	var stepUp sql.NullInt64
+	switch su {
+	case StepUpNow:
+		stepUp = sql.NullInt64{Int64: now.UnixMilli(), Valid: true}
+	case StepUpKept:
+		if !sess.stepUp.IsZero() {
+			stepUp = sql.NullInt64{Int64: sess.stepUp.UnixMilli(), Valid: true}
+		}
+	case StepUpNone:
+	default:
+		errs = append(errs, fmt.Errorf("the step-up mark %d is not one of the marks", su))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return http.Cookie{}, fmt.Errorf("app.Sessions.Rotate cannot give the session a new ID, %s: %w", bug, err)
+	}
+	tok, err := s.newToken()
+	if err != nil {
+		return http.Cookie{}, err
+	}
+	digest := tok.Digest()
+	n, err := s.store.Queries().RotateSession(ctx, storedb.RotateSessionParams{
+		NewHash: digest[:], Method: m.String(), StepUpAt: stepUp, ID: sess.id, OldHash: sess.digest[:],
+	})
+	if err != nil {
+		return http.Cookie{}, fmt.Errorf("the session's new ID cannot be saved in the database: %w", err)
+	}
+	if n == 0 {
+		return http.Cookie{}, ErrSessionGone
+	}
+	return s.cookie(tok.Reveal(), secondsLeft(sess.created.Add(auth.AbsoluteLimit).Sub(now))), nil
+}
+
+// secondsLeft returns left as a cookie's Max-Age: in whole seconds,
+// rounded up, so that the cookie lasts as long as the session, and at
+// least 1, as a Max-Age of 0 or less would expire it at once.
+func secondsLeft(left time.Duration) int {
+	return max(int((left+time.Second-1)/time.Second), 1)
+}
+
+// Destroy deletes sess, a session Load returned, if it is still stored,
+// and returns Clear's cookie, which expires it in the browser too. The
+// zero Session, which names none, is no error, and reads no database.
+func (s *Sessions) Destroy(ctx context.Context, sess Session) (http.Cookie, error) {
+	if err := s.made(); err != nil {
+		return http.Cookie{}, err
+	}
+	if sess.id > 0 {
+		if err := s.store.Queries().DeleteSession(ctx, sess.id); err != nil {
 			return http.Cookie{}, fmt.Errorf("the session cannot be deleted from the database: %w", err)
 		}
 	}
 	return s.Clear(), nil
+}
+
+// List returns the live sessions of user, the most recently used first:
+// SessionsPerAccount at most, as an account has no more. No account, or
+// one with no session, has an empty list. A row holding what this Pisati
+// does not write is an error.
+func (s *Sessions) List(ctx context.Context, user auth.UserID) ([]SessionInfo, error) {
+	if err := s.made(); err != nil {
+		return nil, err
+	}
+	rows, err := s.store.Queries().ListUserSessions(ctx, storedb.ListUserSessionsParams{
+		UserID: int64(user), Now: s.clock().UnixMilli(), Most: SessionsPerAccount,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("the account's sessions cannot be read from the database: %w", err)
+	}
+	infos := make([]SessionInfo, 0, len(rows))
+	for _, r := range rows {
+		var errs []error
+		id, ok := account.ParsePublicID(r.PublicID)
+		if !ok {
+			errs = append(errs, errors.New("its public ID is not one that Pisati makes"))
+		}
+		browser, err := auth.ParseBrowser(r.AgentBrowser)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		system, err := auth.ParseSystem(r.AgentSystem)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		if err := errors.Join(errs...); err != nil {
+			return nil, fmt.Errorf("a session in the database cannot be read: %w", err)
+		}
+		infos = append(infos, SessionInfo{
+			ID:       id,
+			Agent:    auth.Agent{Browser: browser, System: system},
+			Created:  time.UnixMilli(r.CreatedAt).UTC(),
+			LastSeen: time.UnixMilli(r.LastSeenAt).UTC(),
+		})
+	}
+	return infos, nil
 }
 
 // DestroyAllForUser deletes every session of user, which must be
@@ -370,17 +617,19 @@ func (s *Sessions) DestroyAllForUser(ctx context.Context, user auth.UserID) erro
 		return fmt.Errorf("app.Sessions.DestroyAllForUser was given the user ID %d, but a user ID is above 0, %s",
 			user, bug)
 	}
-	return s.endAll(ctx, s.store.Queries(), user)
+	_, err := s.endAll(ctx, s.store.Queries(), user)
+	return err
 }
 
 // endAll deletes every session of user through q, which may run in a
 // caller's transaction, so that a change to the account and the end of its
-// sessions commit together.
-func (s *Sessions) endAll(ctx context.Context, q *storedb.Queries, user auth.UserID) error {
-	if _, err := q.DeleteUserSessions(ctx, sql.NullInt64{Int64: int64(user), Valid: true}); err != nil {
-		return fmt.Errorf("the user's sessions cannot be deleted from the database: %w", err)
+// sessions commit together, and returns how many it deleted.
+func (s *Sessions) endAll(ctx context.Context, q *storedb.Queries, user auth.UserID) (int, error) {
+	n, err := q.DeleteUserSessions(ctx, int64(user))
+	if err != nil {
+		return 0, fmt.Errorf("the account's sessions cannot be deleted from the database: %w", err)
 	}
-	return nil
+	return int(n), nil
 }
 
 // Sweep deletes every session that has expired by now, whether or not its

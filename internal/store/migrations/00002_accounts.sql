@@ -1,16 +1,16 @@
 -- SPDX-License-Identifier: AGPL-3.0-only
 -- SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
--- Accounts, the ways they sign in, the site's settings, each account's
--- security log, and the keyset that holds the data keys. Every table is
--- STRICT, every timestamp is an INTEGER count of milliseconds since the
--- Unix epoch, UTC, and every column that holds one of a closed set's
--- spellings is checked against the set. A row that belongs to an
--- account goes with it: its foreign key deletes it with the account (ON
--- DELETE CASCADE) unless it says otherwise, and each such key leads an
--- index, so that the deletion, and each account's lists, find the rows
--- without reading the whole table. Only a deleted account's username
--- stays, as its tombstone.
+-- Accounts, the ways they sign in, their sessions, the site's settings,
+-- each account's security log, and the keyset that holds the data keys.
+-- Every table is STRICT, every timestamp is an INTEGER count of
+-- milliseconds since the Unix epoch, UTC, and every column that holds one
+-- of a closed set's spellings is checked against the set. A row that
+-- belongs to an account goes with it: its foreign key deletes it with the
+-- account (ON DELETE CASCADE) unless it says otherwise, and each such key
+-- leads an index, so that the deletion, and each account's lists, find
+-- the rows without reading the whole table. Only a deleted account's
+-- username stays, as its tombstone.
 
 -- +goose Up
 
@@ -236,3 +236,54 @@ CREATE TABLE keyset (
 -- a key of data_keys, which sealed none, so the queue goes, its two
 -- indexes with it.
 DROP TABLE jobs;
+
+-- A session now belongs to an account, which SQLite cannot add to a
+-- table as a foreign key: the table is made again. Stage 0's sessions
+-- named no account, as it had none to sign in, so none is lost.
+DROP TABLE sessions;
+
+-- One row a signed-in browser, of one account. Only the SHA-256 of the
+-- session's ID is kept, never the ID itself; public_id names the session
+-- in pages. method is how the session signed in, at signed_in_at, and
+-- step_up_at when it last signed in with a method that counts as a
+-- step-up, NULL if it never has. role_seen is the account's role when
+-- the session got its ID: once the role is another, the session's next
+-- request gives it a new ID. The browser and system are a coarse reading
+-- of the User-Agent the session signed in from, never the string, and no
+-- IP address is kept.
+CREATE TABLE sessions (
+    id INTEGER PRIMARY KEY,
+    public_id TEXT NOT NULL UNIQUE,
+    id_hash BLOB NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    method TEXT NOT NULL CHECK (method IN (
+        'passkey', 'password+totp', 'password', 'password+recovery', 'recovered', 'provider+mfa',
+        'provider+totp', 'provider', 'enrolment'
+    )),
+    role_seen TEXT NOT NULL CHECK (role_seen IN ('owner', 'admin', 'trusted', 'user')),
+    agent_browser TEXT NOT NULL CHECK (agent_browser IN ('other', 'firefox', 'chrome', 'safari', 'edge', 'opera', 'samsung')),
+    agent_system TEXT NOT NULL CHECK (agent_system IN ('other', 'windows', 'macos', 'ios', 'android', 'linux', 'chromeos')),
+    signed_in_at INTEGER NOT NULL,
+    step_up_at INTEGER,
+    created_at INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+) STRICT;
+
+-- For the sweep, which deletes the sessions that have expired.
+CREATE INDEX sessions_by_expiry ON sessions (expires_at);
+
+-- For an account's sessions: its list, its cap, and signing it out
+-- everywhere.
+CREATE INDEX sessions_by_user ON sessions (user_id);
+
+-- The notices each session has dismissed: a notice shows in every session
+-- of its account until that session dismisses it, or it expires.
+CREATE TABLE notice_dismissals (
+    notice_id INTEGER NOT NULL REFERENCES notices (id) ON DELETE CASCADE,
+    session_id INTEGER NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    PRIMARY KEY (notice_id, session_id)
+) STRICT, WITHOUT ROWID;
+
+-- For the end of a session, which deletes its dismissals.
+CREATE INDEX notice_dismissals_by_session ON notice_dismissals (session_id);

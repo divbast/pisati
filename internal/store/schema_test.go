@@ -231,10 +231,97 @@ func TestMigrateToAccounts(t *testing.T) {
 			{"oidc_identities", "user_id"},
 			{"security_events", "user_id"},
 			{"security_events", "at"},
+			{"sessions", "user_id"},
+			{"sessions", "expires_at"},
+			{"notice_dismissals", "notice_id"},
+			{"notice_dismissals", "session_id"},
 		} {
 			if !leadingIndex(t, s, c.table, c.column) {
 				t.Errorf("no index of %s starts with %s", c.table, c.column)
 			}
+		}
+	})
+}
+
+// insertSessionRow stores a session of the account user, with the ID
+// hash and public ID tag names, signed in with a password from Firefox on
+// Linux, and returns its ID.
+func insertSessionRow(t *testing.T, s *store.Store, user int64, tag string) (int64, error) {
+	t.Helper()
+	var id int64
+	err := s.DB().QueryRowContext(t.Context(), `
+		INSERT INTO sessions (public_id, id_hash, user_id, method, role_seen, agent_browser, agent_system,
+			signed_in_at, created_at, last_seen_at, expires_at)
+		VALUES (?, ?, ?, 'password', 'user', 'firefox', 'linux', 1, 1, 1, 2) RETURNING id`,
+		"session-"+tag, []byte(tag), user).Scan(&id)
+	return id, err
+}
+
+func TestSessionsForeignKey(t *testing.T) {
+	s := migratedStore(t, dbPath(t))
+	for id, name := range map[int64]string{1: "alice", 2: "bob"} {
+		if err := insertUser(t, s, id, name, "user"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(t, s, `INSERT INTO notices (id, public_id, user_id, kind, created_at, expires_at) VALUES (1, 'n1', 1, 'recovery', 1, 2)`)
+	exec(t, s, `INSERT INTO notices (id, public_id, user_id, kind, created_at, expires_at) VALUES (2, 'n2', 2, 'recovery', 1, 2)`)
+	alices, err := insertSessionRow(t, s, 1, "alice")
+	if err != nil {
+		t.Fatalf("a session of an account: %v", err)
+	}
+	bobs, err := insertSessionRow(t, s, 2, "bob")
+	if err != nil {
+		t.Fatalf("a session of another account: %v", err)
+	}
+	exec(t, s, `INSERT INTO notice_dismissals (notice_id, session_id) VALUES (1, ?)`, alices)
+	exec(t, s, `INSERT INTO notice_dismissals (notice_id, session_id) VALUES (2, ?)`, bobs)
+
+	t.Run("a session of no account is refused", func(t *testing.T) {
+		ctx := t.Context()
+		if _, err := insertSessionRow(t, s, 99, "nobody"); err == nil ||
+			!strings.Contains(err.Error(), "FOREIGN KEY constraint failed") {
+			t.Errorf("a session of no account: %v, want the foreign key to refuse it", err)
+		}
+		if _, err := s.DB().ExecContext(ctx, `INSERT INTO notice_dismissals (notice_id, session_id) VALUES (1, 999)`); err == nil {
+			t.Error("a dismissal by no session was stored")
+		}
+	})
+
+	t.Run("each closed set is checked", func(t *testing.T) {
+		ctx := t.Context()
+		for column, value := range map[string]string{
+			"method": "magic", "role_seen": "root", "agent_browser": "lynx", "agent_system": "plan9",
+		} {
+			if _, err := s.DB().ExecContext(ctx, `UPDATE sessions SET `+column+` = ? WHERE id = ?`, value, alices); err == nil {
+				t.Errorf("%s %q, outside its set, was stored", column, value)
+			}
+		}
+	})
+
+	t.Run("deleting an account deletes its sessions and their dismissals", func(t *testing.T) {
+		exec(t, s, `DELETE FROM users WHERE id = 1`)
+		if n := countRows(t, s, `SELECT count(*) FROM sessions WHERE user_id = 1`); n != 0 {
+			t.Errorf("%d sessions of the deleted account are left, want 0", n)
+		}
+		if n := countRows(t, s, `SELECT count(*) FROM notice_dismissals WHERE session_id = ?`, alices); n != 0 {
+			t.Errorf("%d dismissals by the deleted account's session are left, want 0", n)
+		}
+		if n := countRows(t, s, `SELECT count(*) FROM sessions WHERE user_id = 2`); n != 1 {
+			t.Errorf("%d sessions of another account, want 1", n)
+		}
+		if n := countRows(t, s, `SELECT count(*) FROM notice_dismissals WHERE session_id = ?`, bobs); n != 1 {
+			t.Errorf("%d dismissals by another account's session, want 1", n)
+		}
+	})
+
+	t.Run("ending a session deletes its dismissals", func(t *testing.T) {
+		exec(t, s, `DELETE FROM sessions WHERE id = ?`, bobs)
+		if n := countRows(t, s, `SELECT count(*) FROM notice_dismissals`); n != 0 {
+			t.Errorf("%d dismissals are left, want 0", n)
+		}
+		if n := countRows(t, s, `SELECT count(*) FROM notices`); n != 1 {
+			t.Errorf("%d notices are left, want bob's 1: a dismissal's end leaves its notice", n)
 		}
 	})
 }

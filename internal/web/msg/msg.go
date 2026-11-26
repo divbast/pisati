@@ -12,7 +12,12 @@
 // the first of them does.
 package msg
 
-import "github.com/divbast/pisati/internal/app"
+import (
+	"time"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/auth"
+)
 
 // Lang is a language Pisati's pages are written in.
 type Lang uint8
@@ -122,3 +127,51 @@ func ServerErrorBody(l Lang) string { return l.text().serverErrorBody() }
 
 // BackHome is every error page's link to the home page.
 func BackHome(l Lang) string { return l.text().backHome() }
+
+// SignOutButton is the button that signs the visitor out.
+func SignOutButton(l Lang) string { return l.text().signOutButton() }
+
+// DateTime is a moment as pages show it: its day, month and year, and its
+// hours and minutes in UTC, as in 26 November 2026, 14:05 UTC, whatever
+// time zone t is in.
+func DateTime(l Lang, t time.Time) string { return l.text().dateTime(t) }
+
+// SecurityTitle is the sign-in and security page's name and heading.
+func SecurityTitle(l Lang) string { return l.text().securityTitle() }
+
+// SessionsHeading heads the list of the browsers the account is signed in
+// from.
+func SessionsHeading(l Lang) string { return l.text().sessionsHeading() }
+
+// SessionAgent names the browser and the system a session signed in
+// from, by their names (BrowserName, SystemName).
+func SessionAgent(l Lang, a auth.Agent) string {
+	return l.text().sessionAgent(BrowserName(l, a.Browser), SystemName(l, a.System))
+}
+
+// BrowserName is the name of the browser b: its proper name, or
+// UnknownBrowser for auth.BrowserOther and any value no constant names.
+func BrowserName(l Lang, b auth.Browser) string { return l.text().browserName(b) }
+
+// SystemName is the name of the operating system s: its proper name, or
+// UnknownSystem for auth.SystemOther and any value no constant names.
+func SystemName(l Lang, s auth.System) string { return l.text().systemName(s) }
+
+// UnknownBrowser names a browser that the User-Agent's coarse reading
+// does not tell apart.
+func UnknownBrowser(l Lang) string { return l.text().unknownBrowser() }
+
+// UnknownSystem names an operating system that the User-Agent's coarse
+// reading does not tell apart, as it follows "on".
+func UnknownSystem(l Lang) string { return l.text().unknownSystem() }
+
+// SessionThis marks, in the list of sessions, the one the visitor is
+// using.
+func SessionThis(l Lang) string { return l.text().sessionThis() }
+
+// SessionSignedIn says when a session signed in, at, as DateTime shows it.
+func SessionSignedIn(l Lang, at time.Time) string { return l.text().sessionSignedIn(DateTime(l, at)) }
+
+// SessionLastUsed says when a session was last used, at, as DateTime
+// shows it.
+func SessionLastUsed(l Lang, at time.Time) string { return l.text().sessionLastUsed(DateTime(l, at)) }

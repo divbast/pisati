@@ -308,7 +308,13 @@ func (a *Accounts) Get(ctx context.Context, id auth.UserID) (account.Account, bo
 	if err := a.made(); err != nil {
 		return account.Account{}, false, err
 	}
-	row, err := a.store.Queries().AccountByID(ctx, int64(id))
+	return accountIn(ctx, a.store.Queries(), id)
+}
+
+// accountIn returns the account id, read through q, or false when there
+// is none.
+func accountIn(ctx context.Context, q *storedb.Queries, id auth.UserID) (account.Account, bool, error) {
+	row, err := q.AccountByID(ctx, int64(id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return account.Account{}, false, nil
 	}
@@ -480,7 +486,7 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 		if err := setState(ctx, q, acct.ID, account.StateDisabled); err != nil {
 			return err
 		}
-		if err := a.sessions.endAll(ctx, q, acct.ID); err != nil {
+		if _, err := a.sessions.endAll(ctx, q, acct.ID); err != nil {
 			return err
 		}
 		if _, err := q.DeleteUserDeviceCookies(ctx, storedb.DeleteUserDeviceCookiesParams{UserID: int64(acct.ID)}); err != nil {
@@ -573,10 +579,11 @@ func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Usern
 // making, whatever sign-in methods it has stored so far. An account the
 // operator made with the CLI is never swept, nor is an owner but the one
 // the setup page made: setup's owner is swept, so that an abandoned setup
-// frees the owner's place, but no other owner's account is ever taken. A swept account was never
-// public, so it leaves no tombstone, and its username is free again; the
-// invite that made it, if any, gets its use back, in the same transaction,
-// and its sessions end. It returns how many it deleted, the oldest first,
+// frees the owner's place, but no other owner's account is ever taken. A
+// swept account was never public, so it leaves no tombstone, and its
+// username is free again; the invite that made it, if any, gets its use
+// back, in the same transaction, and its sessions end with it, as every
+// row of an account does. It returns how many it deleted, the oldest first,
 // at most 500 in each write transaction. On an error it returns the error
 // and how many it had deleted before it.
 func (a *Accounts) SweepUnenrolled(ctx context.Context) (int, error) {
@@ -595,9 +602,6 @@ func (a *Accounts) SweepUnenrolled(ctx context.Context) (int, error) {
 					return 0, err
 				}
 			}
-			if err := a.sessions.endAll(ctx, q, auth.UserID(r.ID)); err != nil {
-				return 0, err
-			}
 			if _, err := q.DeleteUser(ctx, r.ID); err != nil {
 				return 0, err
 			}
@@ -606,6 +610,91 @@ func (a *Accounts) SweepUnenrolled(ctx context.Context) (int, error) {
 	})
 	if err != nil {
 		return n, fmt.Errorf("the accounts that were never set up cannot be deleted from the database: %w", err)
+	}
+	return n, nil
+}
+
+// SignOutUser signs the account u out everywhere, by: it ends every one
+// of its sessions and forgets every browser it signed in from, its device
+// cookies' rows deleted, in one transaction that records
+// signed-out-everywhere, and returns how many sessions it ended. The event
+// is recorded however many there were, none included, as the account was
+// signed out all the same. No account u is a *NotFound; an actor that is
+// not one of the constants, a bug, and an error that changes nothing.
+func (a *Accounts) SignOutUser(ctx context.Context, by Actor, u account.Username) (int, error) {
+	ended := 0
+	err := a.change(ctx, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
+		var err error
+		ended, err = a.signOut(ctx, q, log, by, acct.ID)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return ended, nil
+}
+
+// SignOutEveryone signs every account out everywhere, by, as SignOutUser
+// does each, and returns how many sessions it ended in all. It goes
+// through the accounts in the order of their usernames, rowBatch of them
+// in each write transaction, so that other writers get the lock between
+// them. On an error it returns the error and how many sessions the
+// transactions before it ended, whose accounts stay signed out. An
+// account that signs in again while it runs may keep that session, as a
+// sign-in after the sign-out. An actor that is not one of the constants
+// is a bug, and an error that changes nothing.
+func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
+	if err := a.made(); err != nil {
+		return 0, err
+	}
+	if by.String() == "" {
+		return 0, fmt.Errorf("app.Accounts.SignOutEveryone was given the actor %d, which is not one of the actors, %s",
+			by, bug)
+	}
+	ended, after := 0, ""
+	for {
+		n, read := 0, 0
+		err := a.store.InTx(ctx, func(q *storedb.Queries) error {
+			rows, err := q.ListAccounts(ctx, storedb.ListAccountsParams{After: after, Batch: rowBatch})
+			if err != nil {
+				return fmt.Errorf("the accounts cannot be read from the database: %w", err)
+			}
+			log := a.log.in(q)
+			for _, r := range rows {
+				m, err := a.signOut(ctx, q, log, by, auth.UserID(r.ID))
+				if err != nil {
+					return err
+				}
+				n += m
+			}
+			if read = len(rows); read > 0 {
+				after = rows[read-1].Username
+			}
+			return nil
+		})
+		if err != nil {
+			return ended, err
+		}
+		ended += n
+		if read < rowBatch {
+			return ended, nil
+		}
+	}
+}
+
+// signOut ends every session of the account id and deletes its device
+// cookies, through q, and records signed-out-everywhere, by, through log,
+// in the transaction q runs in. It returns how many sessions it ended.
+func (a *Accounts) signOut(ctx context.Context, q *storedb.Queries, log *logTx, by Actor, id auth.UserID) (int, error) {
+	n, err := a.sessions.endAll(ctx, q, id)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := q.DeleteUserDeviceCookies(ctx, storedb.DeleteUserDeviceCookiesParams{UserID: int64(id)}); err != nil {
+		return 0, fmt.Errorf("the account's device cookies cannot be deleted from the database: %w", err)
+	}
+	if err := log.record(ctx, id, Event{Kind: EventSignedOutEverywhere, Actor: by}); err != nil {
+		return 0, err
 	}
 	return n, nil
 }

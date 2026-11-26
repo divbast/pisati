@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// accountContent is the sign-in and security page: where the account is
+// signed in, each session with its browser and system and its two
+// times, the one the page is shown to marked, as aria-current says to a
+// screen reader, and the plain form that signs this browser out.
+templ accountContent(l msg.Lang, sessions []sessionView) {
+	<h1>{ msg.SecurityTitle(l) }</h1>
+	<section aria-labelledby="sessions-heading">
+		<h2 id="sessions-heading">{ msg.SessionsHeading(l) }</h2>
+		<ul>
+			for _, v := range sessions {
+				<li
+					if v.this {
+						aria-current="true"
+					}
+				>
+					<p>{ v.agent }</p>
+					if v.this {
+						<p><strong>{ msg.SessionThis(l) }</strong></p>
+					}
+					<p>{ v.signedIn }</p>
+					<p>{ v.lastUsed }</p>
+				</li>
+			}
+		</ul>
+		<form method="post" action="/logout">
+			<button type="submit">{ msg.SignOutButton(l) }</button>
+		</form>
+	</section>
+}

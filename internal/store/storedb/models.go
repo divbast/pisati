@@ -62,6 +62,11 @@ type Notice struct {
 	ExpiresAt int64
 }
 
+type NoticeDismissal struct {
+	NoticeID  int64
+	SessionID int64
+}
+
 type OidcIdentity struct {
 	ID        int64
 	UserID    int64
@@ -109,11 +114,19 @@ type SecurityEvent struct {
 }
 
 type Session struct {
-	IDHash     []byte
-	UserID     sql.NullInt64
-	CreatedAt  int64
-	LastSeenAt int64
-	ExpiresAt  int64
+	ID           int64
+	PublicID     string
+	IDHash       []byte
+	UserID       int64
+	Method       string
+	RoleSeen     string
+	AgentBrowser string
+	AgentSystem  string
+	SignedInAt   int64
+	StepUpAt     sql.NullInt64
+	CreatedAt    int64
+	LastSeenAt   int64
+	ExpiresAt    int64
 }
 
 type SiteSetting struct {

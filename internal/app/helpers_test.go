@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
 )
@@ -150,26 +152,71 @@ func wantLogged(t *testing.T, logs *logBuffer, msg, level string, n int, value s
 	}
 }
 
-// renew starts a session for user, failing the test on an error, and
-// returns its cookie.
+// addUsers stores an active user account, made with the CLI, with each of
+// ids as its ID, so that sessions of it may be stored: a session is of an
+// account, by its foreign key. Its username is user-<id>.
+func addUsers(t testing.TB, s *store.Store, ids ...auth.UserID) {
+	t.Helper()
+	for _, id := range ids {
+		var b [16]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			t.Fatal(err)
+		}
+		public, err := account.NewPublicID(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		handle := sha256.Sum256(b[:])
+		if _, err := s.DB().ExecContext(t.Context(), `
+			INSERT INTO users (id, public_id, username, role, state, origin, webauthn_handle, created_at)
+			VALUES (?, ?, ?, 'user', 'active', 'cli', ?, 1)`, id, public.String(), fmt.Sprintf("user-%d", id), handle[:]); err != nil {
+			t.Fatalf("store the account %d: %v", id, err)
+		}
+	}
+}
+
+// firefoxOnMac is the agent the tests' sessions sign in from, unless
+// they say otherwise.
+var firefoxOnMac = auth.Agent{Browser: auth.BrowserFirefox, System: auth.SystemMacOS}
+
+// renew starts a session for user, signed in with a passkey from
+// firefoxOnMac, failing the test on an error, and returns its cookie.
 func renew(t testing.TB, sessions *app.Sessions, user auth.UserID) http.Cookie {
 	t.Helper()
-	c, err := sessions.Renew(t.Context(), user)
+	return renewWith(t, sessions, user, auth.MethodPasskey, firefoxOnMac)
+}
+
+// renewWith starts a session for user, signed in with m from agent,
+// failing the test on an error, and returns its cookie.
+func renewWith(t testing.TB, sessions *app.Sessions, user auth.UserID, m auth.Method, agent auth.Agent) http.Cookie {
+	t.Helper()
+	c, err := sessions.Renew(t.Context(), user, m, agent)
 	if err != nil {
-		t.Fatalf("Renew(%d): %v", user, err)
+		t.Fatalf("Renew(%d, %s): %v", user, m, err)
 	}
 	return c
 }
 
 // token returns the Token a cookie value spells, failing the test if it
 // spells none.
-func token(t testing.TB, value string) app.Token {
+func token(t testing.TB, value string) auth.Token {
 	t.Helper()
-	tok, ok := app.ParseToken(value)
+	tok, ok := auth.ParseToken(value)
 	if !ok {
 		t.Fatalf("ParseToken refused a cookie value of %d characters", len(value))
 	}
 	return tok
+}
+
+// loaded returns the session the cookie value names, failing the test on
+// an error or when there is no live one.
+func loaded(t *testing.T, sessions *app.Sessions, value, when string) app.Session {
+	t.Helper()
+	sess, ok, err := sessions.Load(t.Context(), token(t, value))
+	if err != nil || !ok {
+		t.Fatalf("%s: Load = %t, %v; want the session", when, ok, err)
+	}
+	return sess
 }
 
 // load loads the session of the cookie value, failing the test on an
@@ -239,8 +286,13 @@ func hashOf(t testing.TB, value string) []byte {
 
 // sessionRow is one row of the sessions table.
 type sessionRow struct {
-	user                         sql.NullInt64
-	created, lastSeen, expiresAt int64
+	id                                int64
+	publicID                          string
+	user                              int64
+	method, roleSeen, browser, system string
+	signedIn                          int64
+	stepUp                            sql.NullInt64
+	created, lastSeen, expiresAt      int64
 }
 
 // rowOf returns the row of the session the cookie value names, or false
@@ -248,9 +300,11 @@ type sessionRow struct {
 func rowOf(t *testing.T, s *store.Store, value string) (sessionRow, bool) {
 	t.Helper()
 	var r sessionRow
-	err := s.DB().QueryRowContext(t.Context(),
-		`SELECT user_id, created_at, last_seen_at, expires_at FROM sessions WHERE id_hash = ?`,
-		hashOf(t, value)).Scan(&r.user, &r.created, &r.lastSeen, &r.expiresAt)
+	err := s.DB().QueryRowContext(t.Context(), `
+		SELECT id, public_id, user_id, method, role_seen, agent_browser, agent_system, signed_in_at, step_up_at,
+			created_at, last_seen_at, expires_at
+		FROM sessions WHERE id_hash = ?`, hashOf(t, value)).Scan(&r.id, &r.publicID, &r.user, &r.method, &r.roleSeen,
+		&r.browser, &r.system, &r.signedIn, &r.stepUp, &r.created, &r.lastSeen, &r.expiresAt)
 	switch {
 	case err == nil:
 		return r, true

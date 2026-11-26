@@ -69,7 +69,7 @@ func sri(data []byte) string {
 }
 
 // baseURL returns s as a base URL, failing the test when it is not one.
-func baseURL(t *testing.T, s string) config.BaseURL {
+func baseURL(t testing.TB, s string) config.BaseURL {
 	t.Helper()
 	b, err := config.ParseBaseURL(s)
 	if err != nil {

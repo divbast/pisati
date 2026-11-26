@@ -4,6 +4,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"errors"
 	"io/fs"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -118,8 +120,9 @@ func TestUserRoleDisableEnable(t *testing.T) {
 		"pisati: there is no account with the username nobody-here. Run pisati user list to see every account.")
 
 	// A session and a device cookie of bob's, which turning bob off ends.
-	execIn(t, s.state, `INSERT INTO sessions (id_hash, user_id, created_at, last_seen_at, expires_at) VALUES (x'01', ?, 1, 1, ?)`,
-		bob.ID, time.Now().Add(time.Hour).UnixMilli())
+	execIn(t, s.state, `INSERT INTO sessions (public_id, id_hash, user_id, method, role_seen, agent_browser, agent_system,
+		signed_in_at, created_at, last_seen_at, expires_at) VALUES ('bob-session', x'01', ?, 'passkey', 'admin', 'firefox', 'linux',
+		1, 1, 1, ?)`, bob.ID, time.Now().Add(time.Hour).UnixMilli())
 	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'02', ?, 1, 2)`, bob.ID)
 	wantSaid(t, s.run(t, "user", "disable", "bob"),
 		"The account bob is now turned off. It cannot sign in, and its sessions have ended.\n")
@@ -211,6 +214,8 @@ func accountCommands() [][]string {
 		{"user", "disable", "alice"},
 		{"user", "enable", "alice"},
 		{"user", "transfer-owner", "alice"},
+		{"user", "sign-out", "alice"},
+		{"user", "sign-out", "--all"},
 		{"settings", "show"},
 		{"settings", "set", "mfa", "relaxed"},
 	}
@@ -368,5 +373,122 @@ func wantOnly(t *testing.T, dir string, names ...string) {
 	}
 	if !slices.Equal(got, names) {
 		t.Errorf("%s holds %v, want %v", dir, got, names)
+	}
+}
+
+// sessionOf stores a session of the account id in the database at state,
+// live for an hour.
+func sessionOf(t *testing.T, state string, id auth.UserID) {
+	t.Helper()
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatal(err)
+	}
+	public, err := account.NewPublicID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	execIn(t, state, `INSERT INTO sessions (public_id, id_hash, user_id, method, role_seen, agent_browser, agent_system,
+		signed_in_at, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, 'passkey', 'user', 'firefox', 'linux', ?, ?, ?, ?)`,
+		public.String(), b[:], id, now.UnixMilli(), now.UnixMilli(), now.UnixMilli(), now.Add(time.Hour).UnixMilli())
+}
+
+// signedOutEvents returns how many signed-out-everywhere events, by the
+// operator with no browser, the account id's security log holds.
+func signedOutEvents(t *testing.T, state string, id auth.UserID) int {
+	t.Helper()
+	return query(t, state, `SELECT count(*) FROM security_events WHERE user_id = ? AND kind = 'signed-out-everywhere'
+		AND actor = 'operator-cli' AND agent_browser IS NULL AND agent_system IS NULL`, id)
+}
+
+func TestUserSignOut(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	alice := makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
+	bob := makeAccount(t, s.state, "bob", account.RoleUser, account.StateActive)
+	sessionOf(t, s.state, alice.ID)
+	sessionOf(t, s.state, alice.ID)
+	sessionOf(t, s.state, bob.ID)
+	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'02', ?, 1, 2)`, alice.ID)
+	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'03', ?, 1, 2)`, bob.ID)
+
+	wantSaid(t, s.run(t, "user", "sign-out", "alice"), "The account alice is now signed out everywhere: 2 sessions ended.\n")
+	if n := query(t, s.state, `SELECT (SELECT count(*) FROM sessions WHERE user_id = ?) + (SELECT count(*) FROM device_cookies WHERE user_id = ?)`,
+		alice.ID, alice.ID); n != 0 {
+		t.Errorf("%d sessions and device cookies of alice's are left, want none", n)
+	}
+	if n := query(t, s.state, `SELECT (SELECT count(*) FROM sessions WHERE user_id = ?) + (SELECT count(*) FROM device_cookies WHERE user_id = ?)`,
+		bob.ID, bob.ID); n != 2 {
+		t.Errorf("%d sessions and device cookies of bob's are left, want his 2", n)
+	}
+	if n := signedOutEvents(t, s.state, alice.ID); n != 1 {
+		t.Errorf("%d signed-out-everywhere events of the operator's in alice's log, want 1", n)
+	}
+	if n := signedOutEvents(t, s.state, bob.ID); n != 0 {
+		t.Errorf("%d signed-out-everywhere events in bob's log, want none", n)
+	}
+
+	sessionOf(t, s.state, bob.ID)
+	wantSaid(t, s.run(t, "user", "sign-out", "Bob"), "The account bob is now signed out everywhere: 2 sessions ended.\n")
+	wantSaid(t, s.run(t, "user", "sign-out", "bob"), "The account bob is now signed out everywhere: 0 sessions ended.\n")
+	sessionOf(t, s.state, bob.ID)
+	wantSaid(t, s.run(t, "user", "sign-out", "bob"), "The account bob is now signed out everywhere: 1 session ended.\n")
+	if n := signedOutEvents(t, s.state, bob.ID); n != 3 {
+		t.Errorf("%d signed-out-everywhere events in bob's log, want 3, one each time", n)
+	}
+
+	wantRefused(t, s.run(t, "user", "sign-out", "nobody-here"),
+		"pisati: there is no account with the username nobody-here. Run pisati user list to see every account.")
+	wantRefused(t, s.run(t, "user", "sign-out", "admin"), "pisati: no account has the username admin: Pisati keeps that name for itself.")
+}
+
+func TestUserSignOutAll(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	wantSaid(t, s.run(t, "user", "sign-out", "--all"), "Every account is now signed out everywhere: 0 sessions ended.\n")
+	alice := makeAccount(t, s.state, "alice", account.RoleOwner, account.StateActive)
+	bob := makeAccount(t, s.state, "bob", account.RoleAdmin, account.StateActive)
+	carol := makeAccount(t, s.state, "carol", account.RoleUser, account.StatePending)
+	for _, id := range []auth.UserID{alice.ID, alice.ID, bob.ID, carol.ID} {
+		sessionOf(t, s.state, id)
+	}
+	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'02', ?, 1, 2)`, bob.ID)
+
+	wantSaid(t, s.run(t, "user", "sign-out", "--all"), "Every account is now signed out everywhere: 4 sessions ended.\n")
+	if n := query(t, s.state, `SELECT (SELECT count(*) FROM sessions) + (SELECT count(*) FROM device_cookies)`); n != 0 {
+		t.Errorf("%d sessions and device cookies are left, want none", n)
+	}
+	for _, a := range []account.Account{alice, bob, carol} {
+		if n := signedOutEvents(t, s.state, a.ID); n != 1 {
+			t.Errorf("%d signed-out-everywhere events of the operator's in %s's log, want 1", n, a.Username)
+		}
+	}
+	sessionOf(t, s.state, carol.ID)
+	wantSaid(t, s.run(t, "user", "sign-out", "--all"), "Every account is now signed out everywhere: 1 session ended.\n")
+}
+
+func TestUserSignOutNeedsOneTarget(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
+	for _, tc := range []struct {
+		args []string
+		line string
+	}{
+		{[]string{"user", "sign-out"}, "pisati: user sign-out: give the username of the account to sign out, or --all to sign " +
+			"every account out"},
+		{[]string{"user", "sign-out", "alice", "--all"}, "pisati: user sign-out: give the username of one account, or --all, " +
+			"but not both"},
+	} {
+		r := s.run(t, tc.args...)
+		first, _, _ := strings.Cut(r.stderr, "\n")
+		if r.code != 2 || r.stdout != "" || !strings.HasPrefix(first, tc.line) {
+			t.Errorf("pisati %q = %d, %q, %q; want 2, nothing on stdout, and %q first on stderr", tc.args, r.code, r.stdout,
+				r.stderr, tc.line)
+		}
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM security_events WHERE kind = 'signed-out-everywhere'`); n != 0 {
+		t.Errorf("%d sign-outs recorded, want none", n)
 	}
 }

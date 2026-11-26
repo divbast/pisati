@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/web"
@@ -32,7 +34,7 @@ const (
 
 // newStore returns a store at Pisati's schema, in a new state directory of
 // its own, and closes it when the test ends.
-func newStore(t *testing.T) *store.Store {
+func newStore(t testing.TB) *store.Store {
 	t.Helper()
 	dir := t.TempDir()
 	state, err := config.ParseStateDir(dir)
@@ -82,6 +84,7 @@ func (b *logBuffer) String() string {
 
 // site is SessionMiddleware on Sessions, both logging to one buffer.
 type site struct {
+	store    *store.Store
 	sessions *app.Sessions
 	logs     *logBuffer
 	log      *slog.Logger
@@ -101,13 +104,35 @@ func newSite(t *testing.T, s *store.Store, base string, clock func() time.Time) 
 	if err != nil {
 		t.Fatalf("NewSessions: %v", err)
 	}
-	return &site{sessions: sessions, logs: logs, log: log}
+	return &site{store: s, sessions: sessions, logs: logs, log: log}
 }
 
-// renew starts a session for user, failing the test on an error.
+// addUser stores an active user account with the ID id, made with the
+// CLI, unless there is one: a session is of an account, by its foreign
+// key. Its username is user-<id>.
+func addUser(t *testing.T, s *store.Store, id auth.UserID) {
+	t.Helper()
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatal(err)
+	}
+	public, err := account.NewPublicID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().ExecContext(t.Context(), `
+		INSERT OR IGNORE INTO users (id, public_id, username, role, state, origin, webauthn_handle, created_at)
+		VALUES (?, ?, ?, 'user', 'active', 'cli', ?, 1)`, id, public.String(), fmt.Sprintf("user-%d", id), b[:]); err != nil {
+		t.Fatalf("store the account %d: %v", id, err)
+	}
+}
+
+// renew starts a session of the account user, which it stores first when
+// there is none, signed in with a passkey, failing the test on an error.
 func (st *site) renew(t *testing.T, user auth.UserID) http.Cookie {
 	t.Helper()
-	c, err := st.sessions.Renew(t.Context(), user)
+	addUser(t, st.store, user)
+	c, err := st.sessions.Renew(t.Context(), user, auth.MethodPasskey, firefoxOnMac)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,11 +250,15 @@ func TestUnknownCookieCleared(t *testing.T) {
 			wantSignedIn(t, resp, got, 8, "live cookie")
 			wantNoCookie(t, resp, "live cookie")
 
-			tok, ok := app.ParseToken(live.Value)
+			tok, ok := auth.ParseToken(live.Value)
 			if !ok {
 				t.Fatal("ParseToken refused Renew's cookie")
 			}
-			if _, err := st.sessions.Destroy(t.Context(), tok); err != nil {
+			sess, found, err := st.sessions.Load(t.Context(), tok)
+			if err != nil || !found {
+				t.Fatalf("Load = %t, %v; want the session", found, err)
+			}
+			if _, err := st.sessions.Destroy(t.Context(), sess); err != nil {
 				t.Fatal(err)
 			}
 			resp, got, _ = st.serve(t.Context(), t, &live)

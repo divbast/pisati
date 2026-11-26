@@ -20,8 +20,9 @@ import (
 //
 //   - *app.NotFound: 404;
 //   - *app.Forbidden: 403;
-//   - *app.Unauthenticated: 303 See Other to /login, with the page asked
-//     for as next when parseLocalPath takes it;
+//   - *app.Unauthenticated: 303 See Other to /login, with the page to come
+//     back to once the visitor has signed in as next (returnPage), and
+//     Cache-Control: no-store;
 //   - *app.StepUpRequired: 303 See Other to /account/confirm, with the
 //     page to come back to once the visitor has confirmed it is them as
 //     next (returnPage), and Cache-Control: no-store;
@@ -48,7 +49,7 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	case *app.Forbidden:
 		s.problem(w, r, http.StatusForbidden, msg.ForbiddenTitle(l), msg.ForbiddenBody(l))
 	case *app.Unauthenticated:
-		redirectToSignIn(w, r)
+		s.redirectToSignIn(w, r)
 	case *app.StepUpRequired:
 		s.redirectToConfirm(w, r)
 	case *app.Invalid:
@@ -85,25 +86,24 @@ func (s *Site) problem(w http.ResponseWriter, r *http.Request, status int, headi
 	s.render(w, r, status, msg.PageTitle(l, heading), problemContent(l, heading, body))
 }
 
-// redirectToSignIn sends r to sign in: 303 See Other to /login, with r's
-// path and query as next when parseLocalPath takes them, and with none
-// otherwise.
-func redirectToSignIn(w http.ResponseWriter, r *http.Request) {
-	target := "/login"
-	if next, ok := parseLocalPath(r.URL.RequestURI()); ok {
-		target += "?" + url.Values{string(nextField): {next.String()}}.Encode()
-	}
-	w.Header().Set("Location", target)
-	w.WriteHeader(http.StatusSeeOther)
+// redirectToSignIn sends r to sign in: 303 See Other to the sign-in page,
+// with the page returnPage gives as next, as a step-up's redirect does, and
+// no cache keeping the answer, which depends on the Referer.
+func (s *Site) redirectToSignIn(w http.ResponseWriter, r *http.Request) {
+	next := s.returnPage(r, localPath{path: accountPath})
+	redirectTo(w, signInPath+"?"+url.Values{string(nextField): {next.String()}}.Encode())
 }
 
-// The pages a step-up involves.
+// The account pages that the sign-in and step-up redirects name.
 const (
 	// confirmPath is the page where a visitor confirms it is them.
 	confirmPath = "/account/confirm"
-	// accountPath is the account's own page, where a step-up comes back
-	// to when it has no page of its own to go back to.
+	// accountPath is the account's own page, the sign-in and security
+	// page, where a sign-in or a step-up comes back to when it has no page
+	// of its own to go back to.
 	accountPath = "/account"
+	// signOutPath is where the sign-out form posts.
+	signOutPath = "/logout"
 )
 
 // redirectToConfirm sends r to confirm that it is the account's own user:
@@ -111,13 +111,12 @@ const (
 // next, and no cache keeping the answer, which depends on the Referer.
 func (s *Site) redirectToConfirm(w http.ResponseWriter, r *http.Request) {
 	next := s.returnPage(r, localPath{path: accountPath})
-	w.Header().Set("Location", confirmPath+"?"+url.Values{string(nextField): {next.String()}}.Encode())
-	w.Header().Set("Cache-Control", noStore)
-	w.WriteHeader(http.StatusSeeOther)
+	redirectTo(w, confirmPath+"?"+url.Values{string(nextField): {next.String()}}.Encode())
 }
 
 // returnPage returns the page r comes back to once the visitor has signed
-// in, or confirmed it is them, or fallback when it has none to go back to.
+// in, or confirmed it is them, or fallback when it has none to go back to:
+// the one rule of both redirects.
 // For a GET or a HEAD, that is the path r asked for. For any other method,
 // such as a form's POST, it is the page that sent r: its Referer's path,
 // when the Referer is a URL of this site, and its path a page (isPage).

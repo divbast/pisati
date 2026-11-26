@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ type world struct {
 	sessions *app.Sessions
 	log      *app.SecurityLog
 	accounts *app.Accounts
+	settings *app.Settings
 }
 
 // newWorld returns the use cases on a new store, their clock at start.
@@ -48,7 +50,22 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
-	return &world{store: s, clock: clock, sessions: sessions, log: log, accounts: accounts}
+	settings, err := app.NewSettings(s)
+	if err != nil {
+		t.Fatalf("NewSettings: %v", err)
+	}
+	return &world{store: s, clock: clock, sessions: sessions, log: log, accounts: accounts, settings: settings}
+}
+
+// setRule sets the site's MFA rule to rule, failing the test on an error.
+func (w *world) setRule(t *testing.T, rule account.MFARule) {
+	t.Helper()
+	if _, err := w.settings.Change(t.Context(), func(s *account.Settings) error {
+		s.MFA = rule
+		return nil
+	}); err != nil {
+		t.Fatalf("set the MFA rule to %s: %v", rule, err)
+	}
 }
 
 // username returns s as a Username, failing the test if it is none.
@@ -653,6 +670,9 @@ func TestSweepUnenrolled(t *testing.T) {
 		t.Errorf("%d events of a swept account, want none", n)
 	}
 	wantNoSession(t, w.sessions, session, "after the sweep")
+	if n := count(t, w.store, `SELECT count(*) FROM sessions WHERE user_id = ?`, signup.ID); n != 0 {
+		t.Errorf("%d sessions of the swept account are left, want them gone with it", n)
+	}
 	if _, ok, err := w.accounts.Find(ctx, signup.Username); ok || err != nil {
 		t.Error("the swept account's name is still taken")
 	}
@@ -788,5 +808,162 @@ func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 	var zero *app.Accounts
 	if err := zero.List(t.Context(), func(account.Account) error { return nil }); err == nil {
 		t.Error("the nil Accounts listed accounts")
+	}
+}
+
+// devices returns how many device cookies of user are stored.
+func devices(t *testing.T, s *store.Store, user auth.UserID) int {
+	t.Helper()
+	return count(t, s, `SELECT count(*) FROM device_cookies WHERE user_id = ?`, user)
+}
+
+func TestSignOutUser(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	vic := w.create(t, "vic", account.RoleUser, app.OriginCLI)
+	umas := []string{renew(t, w.sessions, uma.ID).Value, renew(t, w.sessions, uma.ID).Value}
+	vics := renew(t, w.sessions, vic.ID).Value
+	insertDevice(t, w.store, uma.ID, "uma-phone")
+	insertDevice(t, w.store, uma.ID, "uma-laptop")
+	insertDevice(t, w.store, vic.ID, "vic-phone")
+
+	n, err := w.accounts.SignOutUser(ctx, app.ActorOperatorCLI, uma.Username)
+	if err != nil || n != 2 {
+		t.Fatalf("SignOutUser = %d, %v; want 2 sessions ended", n, err)
+	}
+	for _, v := range umas {
+		wantNoSession(t, w.sessions, v, "after SignOutUser")
+	}
+	if d := devices(t, w.store, uma.ID); d != 0 {
+		t.Errorf("%d device cookies of the account signed out, want 0", d)
+	}
+	wantUser(t, w.sessions, vics, vic.ID, "another account's session")
+	if d := devices(t, w.store, vic.ID); d != 1 {
+		t.Errorf("%d device cookies of another account, want 1", d)
+	}
+	e := w.wantKinds(t, uma.ID, app.EventSignedOutEverywhere, app.EventAccountCreated)[0]
+	if e.Actor != app.ActorOperatorCLI || e.Agent != (auth.Agent{}) || !e.At.Equal(start) {
+		t.Errorf("the event %+v, want the operator's, with no browser, at %s", e, start)
+	}
+	w.wantKinds(t, vic.ID, app.EventAccountCreated)
+	if got := w.notices(t, uma.ID); len(got) != 0 {
+		t.Errorf("notices %v, want none: signing out changes no sign-in method", got)
+	}
+
+	// An account with no session is signed out all the same, and the log
+	// says so: the operator asked.
+	n, err = w.accounts.SignOutUser(ctx, app.ActorOperatorCLI, uma.Username)
+	if err != nil || n != 0 {
+		t.Errorf("SignOutUser again = %d, %v; want 0", n, err)
+	}
+	w.wantKinds(t, uma.ID, app.EventSignedOutEverywhere, app.EventSignedOutEverywhere, app.EventAccountCreated)
+
+	if _, err := w.accounts.SignOutUser(ctx, app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
+		t.Errorf("SignOutUser of no account: %v, want *app.NotFound", err)
+	}
+	if _, err := w.accounts.SignOutUser(ctx, 0, vic.Username); err == nil {
+		t.Error("SignOutUser by no actor: no error")
+	}
+	wantUser(t, w.sessions, vics, vic.ID, "after the refusals")
+	w.wantKinds(t, vic.ID, app.EventAccountCreated)
+}
+
+func TestSignOutEveryone(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	vic := w.create(t, "vic", account.RoleAdmin, app.OriginCLI)
+	pam := w.createIn(t, "pam", account.RoleUser, account.StatePending, app.OriginSignup)
+	var all []string
+	for _, a := range []account.Account{uma, uma, vic, pam} {
+		all = append(all, renew(t, w.sessions, a.ID).Value)
+	}
+	insertDevice(t, w.store, uma.ID, "uma-phone")
+	insertDevice(t, w.store, vic.ID, "vic-phone")
+
+	n, err := w.accounts.SignOutEveryone(ctx, app.ActorOperatorCLI)
+	if err != nil || n != 4 {
+		t.Fatalf("SignOutEveryone = %d, %v; want 4 sessions ended", n, err)
+	}
+	for _, v := range all {
+		wantNoSession(t, w.sessions, v, "after SignOutEveryone")
+	}
+	if d := count(t, w.store, `SELECT count(*) FROM device_cookies`); d != 0 {
+		t.Errorf("%d device cookies, want 0", d)
+	}
+	for _, a := range []account.Account{uma, vic, pam} {
+		e := w.wantKinds(t, a.ID, app.EventSignedOutEverywhere, app.EventAccountCreated)[0]
+		if e.Actor != app.ActorOperatorCLI {
+			t.Errorf("%s: the event's actor %v, want the operator", a.Username, e.Actor)
+		}
+	}
+	if _, err := w.accounts.SignOutEveryone(ctx, 0); err == nil {
+		t.Error("SignOutEveryone by no actor: no error")
+	}
+	// The actor is refused as a bug before any account is read, so also
+	// where there is none.
+	if _, err := newWorld(t).accounts.SignOutEveryone(ctx, 0); err == nil || !strings.Contains(err.Error(), "bug in Pisati") {
+		t.Errorf("SignOutEveryone by no actor, with no account = %v; want the bug's error", err)
+	}
+}
+
+// TestSignOutEveryoneInBatches checks every account is signed out, and
+// gets its event, however many there are, rowBatch accounts in each
+// transaction: the 501st's refusal leaves the first 500 signed out, and
+// stops the rest.
+func TestSignOutEveryoneInBatches(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	const many, refused = 1203, 500
+	var ids []auth.UserID
+	if err := w.store.InTx(ctx, func(q *storedb.Queries) error {
+		for i := range many {
+			var b [16]byte
+			if _, err := rand.Read(b[:]); err != nil {
+				return err
+			}
+			public, err := account.NewPublicID(b)
+			if err != nil {
+				return err
+			}
+			id, err := q.InsertUser(ctx, storedb.InsertUserParams{
+				PublicID: public.String(), Username: fmt.Sprintf("u%04d", i), Role: "user", State: "active",
+				Origin: "cli", WebauthnHandle: b[:], CreatedAt: ms(start),
+			})
+			if err != nil {
+				return err
+			}
+			ids = append(ids, auth.UserID(id))
+			if _, err := insertRawSession(ctx, q, auth.UserID(id), ms(start), ms(start.Add(time.Hour))); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, w.store, fmt.Sprintf(`CREATE TRIGGER refuse_one BEFORE DELETE ON sessions WHEN old.user_id = %d
+		BEGIN SELECT RAISE(ABORT, 'refused'); END`, ids[refused]))
+	n, err := w.accounts.SignOutEveryone(ctx, app.ActorOperatorCLI)
+	if err == nil || n != refused {
+		t.Errorf("SignOutEveryone = %d, %v; want %d and the refusal", n, err, refused)
+	}
+	if left := countSessions(t, w.store); left != many-refused {
+		t.Errorf("%d sessions left, want %d: the batches before the refusal stay committed", left, many-refused)
+	}
+	if e := count(t, w.store, `SELECT count(*) FROM security_events WHERE kind = 'signed-out-everywhere'`); e != refused {
+		t.Errorf("%d accounts have the event, want the %d signed out", e, refused)
+	}
+
+	exec(t, w.store, `DROP TRIGGER refuse_one`)
+	if n, err := w.accounts.SignOutEveryone(ctx, app.ActorOperatorCLI); err != nil || n != many-refused {
+		t.Errorf("SignOutEveryone again = %d, %v; want the other %d", n, err, many-refused)
+	}
+	if left := countSessions(t, w.store); left != 0 {
+		t.Errorf("%d sessions left, want none", left)
+	}
+	if e := count(t, w.store, `SELECT count(DISTINCT user_id) FROM security_events WHERE kind = 'signed-out-everywhere'`); e != many {
+		t.Errorf("%d accounts have the event, want every one of the %d", e, many)
 	}
 }

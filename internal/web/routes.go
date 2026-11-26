@@ -7,20 +7,24 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
 	"github.com/a-h/templ"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
-// Access is who may use a route: *Public, anyone, or *SignedIn, a
-// visitor with a live session. Each is a pointer type, so a value of the
-// struct alone is no Access.
+// Access is who may use a route: *Public, anyone; *SignedIn, a visitor
+// whose session may do all its account's role allows; or *Enrolling, a
+// visitor with any live session. Each is a pointer type, so a value of
+// the struct alone is no Access.
 //
 //sumtype:decl
 type Access interface {
@@ -30,66 +34,120 @@ type Access interface {
 // Public is a route anyone may use.
 type Public struct{}
 
-// SignedIn is a route only a visitor signed in as a user may use. Anyone
-// else is sent to sign in, with 303 See Other to /login, which carries
-// the page they asked for as next when the rule the theme switch's next
-// follows takes it.
+// SignedIn is a route only a visitor signed in with a session of
+// account.ScopeFull may use. A visitor with no session is sent to sign
+// in, with 303 See Other to /login, which carries as next the page to
+// come back to, as returnPage gives it; one whose session may only set up
+// its sign-in methods, or set up a new second factor after a recovery, is
+// sent to do that, with 303 See Other to /enrol.
 type SignedIn struct{}
 
-func (*Public) access()   {}
-func (*SignedIn) access() {}
+// Enrolling is a route any visitor with a live session may use, whatever
+// it may do: signing out, and setting up how the account signs in. A
+// visitor with no session is sent to sign in, as for SignedIn.
+type Enrolling struct{}
+
+func (*Public) access()    {}
+func (*SignedIn) access()  {}
+func (*Enrolling) access() {}
 
 // Each variant is an Access as a pointer, and only as one.
 var (
 	_ Access = (*Public)(nil)
 	_ Access = (*SignedIn)(nil)
+	_ Access = (*Enrolling)(nil)
 )
 
 // noBody is the body limit of a route that takes none, as a GET: a
 // request that declares a body is answered 413.
 const noBody httpx.ByteLimit = 0
 
+// The pages the access checks send a visitor to.
+const (
+	// signInPath is the sign-in page.
+	signInPath = "/login"
+	// enrolPath is where a session sets up its account's sign-in methods.
+	enrolPath = "/enrol"
+)
+
 // Route registers h on mux for pattern, and is the only way a route is
 // registered: it declares who may use the route, a, whether its
 // responses are cross-origin isolated, iso, and how much body a request
 // to it may carry, limit, in one place. A request it matches first tells
 // telemetry its route (telemetry.RecordRoute), then gets iso's headers,
-// then a's check, and then reaches h with its body held to limit
-// (httpx.BodyLimit), or is answered 413 when it declares more.
+// then is answered 413 when it declares more body than limit, then gets
+// a's check, and then reaches h with its body held to limit
+// (httpx.BodyLimit). A visitor a's check refuses is sent on as s sends
+// one, with returnPage's next: a request too large is refused before
+// anything looks at who sent it. NewSite registers the site's routes on
+// its own mux; a test may register one on another.
 //
-// A nil mux, Access or h, or a pattern mux refuses, is a bug, and Route
+// A nil s, mux, Access or h, or a pattern mux refuses, is a bug, and Route
 // panics on it, as the site's routes are registered once, at start.
-func Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Isolation, limit httpx.ByteLimit, h http.Handler) {
-	if mux == nil || h == nil {
-		panic("web.Route was given no mux or no handler for " + pattern + ", which is a bug in Pisati")
+func (s *Site) Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Isolation, limit httpx.ByteLimit, h http.Handler) {
+	if s == nil || mux == nil || h == nil {
+		panic("web.Site.Route was given no site, no mux or no handler for " + pattern + ", which is a bug in Pisati")
 	}
-	inner := httpx.BodyLimit(limit)(h)
+	var checked http.Handler
 	switch a.(type) {
 	case *Public:
+		checked = h
 	case *SignedIn:
-		inner = signedIn(inner)
+		checked = s.signedIn(h)
+	case *Enrolling:
+		checked = s.enrolling(h)
 	default:
-		panic("web.Route was given no Access for " + pattern + ", which is a bug in Pisati")
+		panic("web.Site.Route was given no Access for " + pattern + ", which is a bug in Pisati")
 	}
-	isolated := iso.Middleware()(inner)
+	isolated := iso.Middleware()(httpx.BodyLimit(limit)(checked))
 	mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		telemetry.RecordRoute(r)
 		isolated.ServeHTTP(w, r)
 	}))
 }
 
-// signedIn serves next a request whose session has a user, and sends any
+// signedIn serves next a request whose session is of account.ScopeFull,
+// sends one whose session may only enrol or recover to /enrol, and any
 // other to sign in.
-func signedIn(next http.Handler) http.Handler {
+func (s *Site) signedIn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if sess, ok := SessionFrom(r.Context()); ok {
-			if _, ok := sess.User(); ok {
-				next.ServeHTTP(w, r)
-				return
-			}
+		sess, ok := SessionFrom(r.Context())
+		if !ok {
+			s.redirectToSignIn(w, r)
+			return
 		}
-		redirectToSignIn(w, r)
+		switch scope := sess.Scope(); scope {
+		case account.ScopeFull:
+			next.ServeHTTP(w, r)
+		case account.ScopeEnrol, account.ScopeRecover:
+			redirectTo(w, enrolPath)
+		default:
+			// Only a session whose method is not one of auth's has no
+			// scope: a bug, which may do nothing.
+			s.serverError(w, r, fmt.Errorf("a session has the scope %d, which web does not know, which is a bug in "+
+				"Pisati", scope))
+		}
 	})
+}
+
+// enrolling serves next a request with a live session, and sends any
+// other to sign in.
+func (s *Site) enrolling(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := SessionFrom(r.Context()); !ok {
+			s.redirectToSignIn(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// redirectTo answers with 303 See Other to path, a page of the site, which
+// no cache keeps: where it sends depends on the session.
+func redirectTo(w http.ResponseWriter, path string) {
+	w.Header().Set("Location", path)
+	w.Header().Set("Cache-Control", noStore)
+	w.WriteHeader(http.StatusSeeOther)
 }
 
 // Site is Pisati's public website: every route it serves, behind one
@@ -105,41 +163,61 @@ type Site struct {
 	log    *slog.Logger
 	// reports is the limiter of CSP reports, as middleware.
 	reports httpx.Middleware
+	// The use cases the account pages run on. Only the sessions have a
+	// page yet; the others are for the account pages still to be built.
+	sessions    *app.Sessions
+	accounts    *app.Accounts
+	settings    *app.Settings
+	securityLog *app.SecurityLog
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
 }
 
-// NewSite returns the site that shows assets' stylesheet and script on
-// its pages, sets its cookies Secure when base is https, logs to log, and
-// limits CSP reports with reports, finding each client with ip. reports
-// is a Limiter of its own, made with httpx.CSPReportLimiterOptions, which
-// limits /_/csp-report alone, beside the page limiter every request
-// passes. It returns an error naming each argument that is nil, or the
-// zero base. A Limiter not made by httpx.NewLimiter is a bug, and
-// NewSite panics on it.
-func NewSite(assets *Assets, base config.BaseURL, reports *httpx.Limiter, ip httpx.ClientIP, log *slog.Logger) (*Site, error) {
+// NewSite returns the site d describes. It returns an error naming each
+// field of d that is missing: nil, the zero BaseURL, or Sessions that
+// app.NewSessions did not make. A Limiter not made by httpx.NewLimiter is
+// a bug, and NewSite panics on it.
+func NewSite(d Deps) (*Site, error) {
 	var errs []error
-	const bug = "which is a bug in Pisati"
-	if assets == nil {
-		errs = append(errs, errors.New("web.NewSite was given no assets, the stylesheets and scripts that pages load, "+bug))
+	missing := func(field, what string) {
+		errs = append(errs, fmt.Errorf("web.NewSite was given no Deps.%s: %s, which is a bug in Pisati", field, what))
 	}
-	if base == (config.BaseURL{}) {
-		errs = append(errs, errors.New("web.NewSite was given no base URL (the zero BaseURL), "+bug))
+	if d.Assets == nil {
+		missing("Assets", "the stylesheets and scripts that pages load")
 	}
-	if reports == nil {
-		errs = append(errs, errors.New("web.NewSite was given no limiter for CSP reports, "+bug))
+	if d.Base == (config.BaseURL{}) {
+		missing("Base", "the site's base URL (the zero BaseURL)")
 	}
-	if ip == nil {
-		errs = append(errs, errors.New("web.NewSite was given no ClientIP, "+bug))
+	if d.Reports == nil {
+		missing("Reports", "the limiter of CSP reports")
 	}
-	if log == nil {
-		errs = append(errs, errors.New("web.NewSite was given no logger, "+bug))
+	if d.IP == nil {
+		missing("IP", "the ClientIP that finds each client")
+	}
+	if d.Log == nil {
+		missing("Log", "the logger")
+	}
+	if d.Sessions.CookieName() == "" {
+		missing("Sessions", "the Sessions that app.NewSessions makes")
+	}
+	if d.Accounts == nil {
+		missing("Accounts", "the Accounts that app.NewAccounts makes")
+	}
+	if d.Settings == nil {
+		missing("Settings", "the Settings that app.NewSettings makes")
+	}
+	if d.SecurityLog == nil {
+		missing("SecurityLog", "the SecurityLog that app.NewSecurityLog makes")
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	s := &Site{assets: assets, secure: base.IsHTTPS(), origin: base.String(), log: log, reports: reports.Middleware(ip)}
+	s := &Site{
+		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log,
+		reports: d.Reports.Middleware(d.IP), sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings,
+		securityLog: d.SecurityLog,
+	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.mux)
 	return s, nil
@@ -158,15 +236,17 @@ func (s *Site) Handler() http.Handler {
 // routes returns the mux with every route of the site.
 func (s *Site) routes() *http.ServeMux {
 	mux := http.NewServeMux()
-	Route(mux, "GET /{$}", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.home))
-	Route(mux, "GET /login", &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.signIn))
-	Route(mux, "POST /login", &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signInPost))
-	Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
-	Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
-	Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
+	s.Route(mux, "GET /{$}", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.home))
+	s.Route(mux, "GET "+signInPath, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.signIn))
+	s.Route(mux, "POST "+signInPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signInPost))
+	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
+	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
+	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))
+	s.Route(mux, "POST "+signOutPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
+	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
 	// Every other GET finds no page. Other methods to a path no route
 	// takes are the mux's own 405.
-	Route(mux, pagesMissing, &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.notFound))
+	s.Route(mux, pagesMissing, &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.notFound))
 	return mux
 }
 

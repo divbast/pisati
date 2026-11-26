@@ -5,8 +5,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,30 +12,14 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
 )
 
 // liveSession stores a session in the database at state that expires in
 // an hour, and returns its ID's hash.
 func liveSession(t *testing.T, state string) []byte {
 	t.Helper()
-	id := make([]byte, 32)
-	if _, err := rand.Read(id); err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now()
-	withStore(t, state, func(db *store.Store) {
-		if err := db.Queries().InsertSession(t.Context(), storedb.InsertSessionParams{
-			IDHash:     id,
-			UserID:     sql.NullInt64{Int64: 1, Valid: true},
-			CreatedAt:  now.UnixMilli(),
-			LastSeenAt: now.UnixMilli(),
-			ExpiresAt:  now.Add(time.Hour).UnixMilli(),
-		}); err != nil {
-			t.Fatal(err)
-		}
-	})
-	return id
+	return storeSession(t, state, now, now.Add(time.Hour))
 }
 
 // dataKeys returns how many data keys the keyset in the site s's

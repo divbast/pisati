@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -606,18 +605,36 @@ func holdReadLock(t *testing.T, state string) (release func()) {
 // minute ago, and returns its ID's hash.
 func expiredSession(t *testing.T, state string) []byte {
 	t.Helper()
+	return storeSession(t, state, time.Now().Add(-time.Hour), time.Now().Add(-time.Minute))
+}
+
+// storeSession stores a session in the database at state, made and last
+// seen at seen and expiring at expires, of the account with the ID 1,
+// which it stores first when there is none, and returns its ID's hash.
+func storeSession(t *testing.T, state string, seen, expires time.Time) []byte {
+	t.Helper()
 	id := make([]byte, 32)
 	if _, err := rand.Read(id); err != nil {
 		t.Fatal(err)
 	}
-	then := time.Now().Add(-time.Hour).UnixMilli()
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatal(err)
+	}
+	public, err := account.NewPublicID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
 	withStore(t, state, func(db *store.Store) {
+		if _, err := db.DB().ExecContext(t.Context(), `
+			INSERT OR IGNORE INTO users (id, public_id, username, role, state, origin, webauthn_handle, created_at)
+			VALUES (1, ?, 'sessions-owner', 'user', 'active', 'cli', ?, 1)`, public.String(), id); err != nil {
+			t.Fatal(err)
+		}
 		if err := db.Queries().InsertSession(t.Context(), storedb.InsertSessionParams{
-			IDHash:     id,
-			UserID:     sql.NullInt64{Int64: 1, Valid: true},
-			CreatedAt:  then,
-			LastSeenAt: then,
-			ExpiresAt:  time.Now().Add(-time.Minute).UnixMilli(),
+			PublicID: public.String(), IDHash: id, UserID: 1, Method: "passkey", RoleSeen: "user",
+			AgentBrowser: "firefox", AgentSystem: "linux", SignedInAt: seen.UnixMilli(), CreatedAt: seen.UnixMilli(),
+			LastSeenAt: seen.UnixMilli(), ExpiresAt: expires.UnixMilli(),
 		}); err != nil {
 			t.Fatal(err)
 		}

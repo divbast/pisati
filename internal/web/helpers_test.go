@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,8 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/web"
@@ -38,31 +41,43 @@ const (
 )
 
 // pisati is the public site as a browser reaches it: SecurityHeaders,
-// CrossOrigin, SessionMiddleware when it has sessions, then the site's
-// own handler.
+// CrossOrigin, SessionMiddleware, then the site's own handler, with the
+// use cases it was built with.
 type pisati struct {
-	t        *testing.T
+	t        testing.TB
 	site     *web.Site
+	deps     web.Deps
 	h        http.Handler
 	logs     *logBuffer
+	log      *slog.Logger
+	store    *store.Store
 	sessions *app.Sessions
+	accounts *app.Accounts
+	settings *app.Settings
 }
 
 // options change what newPisati makes. The zero options serve origin,
 // with the build's assets, the CSP-report limiter Pisati uses on the
-// wall clock, and no sessions.
+// wall clock, on a new store, reading the wall clock.
 type options struct {
 	base    string
 	dev     config.Dev
 	reports *httpx.LimiterOptions
 	store   *store.Store
+	clock   func() time.Time
 }
 
 // newPisati returns the site o describes.
-func newPisati(t *testing.T, o options) *pisati {
+func newPisati(t testing.TB, o options) *pisati {
 	t.Helper()
 	if o.base == "" {
 		o.base = origin
+	}
+	if o.store == nil {
+		o.store = newStore(t)
+	}
+	if o.clock == nil {
+		o.clock = time.Now
 	}
 	base := baseURL(t, o.base)
 	assets, err := web.NewAssets(t.Context(), build(manifest), base, o.dev)
@@ -79,22 +94,112 @@ func newPisati(t *testing.T, o options) *pisati {
 	}
 	logs := &logBuffer{}
 	log := slog.New(slog.NewJSONHandler(logs, nil))
-	site, err := web.NewSite(assets, base, reports, httpx.NewClientIP(nil), log)
+	p := &pisati{t: t, logs: logs, log: log, store: o.store}
+	if p.sessions, err = app.NewSessions(o.store, o.clock, rand.Reader, base, log); err != nil {
+		t.Fatalf("NewSessions: %v", err)
+	}
+	securityLog, err := app.NewSecurityLog(o.store, o.clock, rand.Reader)
 	if err != nil {
+		t.Fatalf("NewSecurityLog: %v", err)
+	}
+	if p.accounts, err = app.NewAccounts(app.AccountsDeps{
+		Store: o.store, Sessions: p.sessions, Log: securityLog, Clock: o.clock, Rand: rand.Reader,
+	}); err != nil {
+		t.Fatalf("NewAccounts: %v", err)
+	}
+	if p.settings, err = app.NewSettings(o.store); err != nil {
+		t.Fatalf("NewSettings: %v", err)
+	}
+	p.deps = web.Deps{
+		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Log: log,
+		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
+	}
+	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
 	}
-	p := &pisati{t: t, site: site, logs: logs}
-	h := site.Handler()
-	if o.store != nil {
-		p.sessions, err = app.NewSessions(o.store, time.Now, rand.Reader, base, log)
-		if err != nil {
-			t.Fatalf("NewSessions: %v", err)
-		}
-		h = web.SessionMiddleware(p.sessions, log)(h)
-	}
+	h := web.SessionMiddleware(p.sessions, log)(p.site.Handler())
 	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base))
 	return p
 }
+
+// account makes the active account name, with the role r, as the
+// operator does with the CLI, failing the test on an error.
+func (p *pisati) account(name string, r account.Role) account.Account {
+	p.t.Helper()
+	u, err := account.ParseUsername(name)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	a, err := p.accounts.Create(p.t.Context(), app.ActorOperatorCLI, app.NewAccount{
+		Username: u, Role: r, State: account.StateActive, Origin: app.OriginCLI,
+	})
+	if err != nil {
+		p.t.Fatalf("Create(%s): %v", name, err)
+	}
+	return a
+}
+
+// firefoxOnMac is the agent the tests' sessions sign in from, unless
+// they say otherwise.
+var firefoxOnMac = auth.Agent{Browser: auth.BrowserFirefox, System: auth.SystemMacOS}
+
+// signIn starts a session of a, signed in with m from agent, failing the
+// test on an error, and returns its cookie as the browser sends it back.
+func (p *pisati) signIn(a account.Account, m auth.Method, agent auth.Agent) *http.Cookie {
+	p.t.Helper()
+	c, err := p.sessions.Renew(p.t.Context(), a.ID, m, agent)
+	if err != nil {
+		p.t.Fatalf("Renew(%s, %s): %v", a.Username, m, err)
+	}
+	return requestCookie(c.Name, c.Value)
+}
+
+// setRule sets the site's MFA rule to rule, failing the test on an error.
+func (p *pisati) setRule(rule account.MFARule) {
+	p.t.Helper()
+	if _, err := p.settings.Change(p.t.Context(), func(s *account.Settings) error {
+		s.MFA = rule
+		return nil
+	}); err != nil {
+		p.t.Fatalf("set the MFA rule to %s: %v", rule, err)
+	}
+}
+
+// loads reports whether the session cookie value names a live session.
+func (p *pisati) loads(value string) bool {
+	p.t.Helper()
+	tok, ok := auth.ParseToken(value)
+	if !ok {
+		return false
+	}
+	_, live, err := p.sessions.Load(p.t.Context(), tok)
+	if err != nil {
+		p.t.Fatalf("Load: %v", err)
+	}
+	return live
+}
+
+// testClock is a clock a test sets, safe for concurrent use. When onRead
+// is set, each reading of the clock calls it first.
+type testClock struct {
+	millis atomic.Int64
+	onRead atomic.Pointer[func()]
+}
+
+func newTestClock(at time.Time) *testClock {
+	c := &testClock{}
+	c.set(at)
+	return c
+}
+
+func (c *testClock) now() time.Time {
+	if f := c.onRead.Load(); f != nil {
+		(*f)()
+	}
+	return time.UnixMilli(c.millis.Load())
+}
+
+func (c *testClock) set(at time.Time) { c.millis.Store(at.UnixMilli()) }
 
 // request is one request a test sends: a browser's, unless it says
 // otherwise.
@@ -190,7 +295,7 @@ func (p *pisati) records() []map[string]any {
 
 // parse returns w's body parsed as HTML, failing the test unless it is
 // sent as HTML.
-func parse(t *testing.T, w *httptest.ResponseRecorder) *html.Node {
+func parse(t testing.TB, w *httptest.ResponseRecorder) *html.Node {
 	t.Helper()
 	if ct := w.Header().Get("Content-Type"); ct != "text/html; charset=utf-8" {
 		t.Fatalf("Content-Type %q, want text/html; charset=utf-8", ct)
