@@ -122,6 +122,23 @@ linters:
         - pattern: '^rate\.Limiter\.Tokens$'
           pkg: '^golang\.org/x/time/rate$'
           msg: '(*rate.Limiter).Tokens reads the wall clock: use TokensAt(now), with the time the caller passes down'
+        # The rest of the methods that read the wall clock, each with a
+        # twin that takes the time.
+        - pattern: '^rate\.Limiter\.WaitN$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).WaitN reads the wall clock: take the token with ReserveN(now, 1), with the time the caller passes down, and wait for its DelayFrom(now) on a timer of your own'
+        - pattern: '^rate\.Reservation\.Delay$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Reservation).Delay reads the wall clock: use DelayFrom(now), with the time the caller passes down'
+        - pattern: '^rate\.Reservation\.Cancel$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Reservation).Cancel reads the wall clock: use CancelAt(now), with the time the caller passes down'
+        - pattern: '^rate\.Limiter\.SetLimit$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).SetLimit reads the wall clock: use SetLimitAt(now, limit), with the time the caller passes down'
+        - pattern: '^rate\.Limiter\.SetBurst$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).SetBurst reads the wall clock: use SetBurstAt(now, burst), with the time the caller passes down'
     sloglint:
       no-global: all
       context: scope
