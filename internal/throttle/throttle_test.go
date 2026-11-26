@@ -45,8 +45,11 @@ func (c *fakeCounters) UpdateSubject(_ context.Context, next func(throttle.Failu
 	if c.fail != nil {
 		return c.fail
 	}
-	c.subject = next(c.subject)
-	c.subjectW++
+	// An update that changes nothing writes nothing, as Counters allows.
+	if f := next(c.subject); f != c.subject {
+		c.subject = f
+		c.subjectW++
+	}
 	return nil
 }
 
@@ -56,8 +59,10 @@ func (c *fakeCounters) UpdateDevice(_ context.Context, next func(throttle.Failur
 	if c.fail != nil || !c.hasDevice {
 		return false, c.fail
 	}
-	c.device = next(c.device)
-	c.deviceW++
+	if f := next(c.device); f != c.device {
+		c.device = f
+		c.deviceW++
+	}
 	return true, nil
 }
 
@@ -176,6 +181,43 @@ func TestEachCounterForgetsByItsPolicy(t *testing.T) {
 	}
 	if subject.subject.Count != 1 {
 		t.Errorf("the subject forgets failures after an hour, so it has %d, want 1", subject.subject.Count)
+	}
+}
+
+// TestDeviceDistrusted: a device whose failures have reached its
+// policy's Distrust, 100 by default, is judged as one with no record: by
+// the subject's counter, which then counts its failures. Its failures are
+// not forgotten for this: it stays distrusted until its record goes.
+func TestDeviceDistrusted(t *testing.T) {
+	th := newThrottle(t)
+	for _, c := range []struct {
+		name     string
+		device   throttle.Failures
+		onDevice bool
+	}{
+		{"99 failures", throttle.Failures{Count: 99, Last: failedAt}, true},
+		{"100 failures", throttle.Failures{Count: 100, Last: failedAt}, false},
+		{"100 failures, the last two days ago", throttle.Failures{Count: 100, Last: failedAt.Add(-48 * time.Hour)}, false},
+	} {
+		f := &fakeCounters{device: c.device, hasDevice: true}
+		// Judged by the device, 99 failures wait the cap; judged by the
+		// subject, which has none, nothing.
+		wait, admitted, err := th.Check(t.Context(), f, failedAt)
+		if err != nil || admitted == c.onDevice || (c.onDevice && wait != 5*time.Minute) {
+			t.Errorf("%s: Check = %v, %t, %v; judged by the device %t wanted", c.name, wait, admitted, err, c.onDevice)
+		}
+		if c.onDevice {
+			continue
+		}
+		record(t, th, f, throttle.Failed, failedAt)
+		if f.subject.Count != 1 || f.device != c.device || f.deviceW != 0 {
+			t.Errorf("%s: a failure counted the subject %d and the device %+v (%d writes); want the subject's alone",
+				c.name, f.subject.Count, f.device, f.deviceW)
+		}
+		record(t, th, f, throttle.Succeeded, failedAt)
+		if f.device != c.device {
+			t.Errorf("%s: a success the subject judged reset the distrusted device to %+v", c.name, f.device)
+		}
 	}
 }
 
@@ -419,6 +461,11 @@ func TestNewRefuses(t *testing.T) {
 			"a Cap below First",
 			throttle.Options{Subject: good, Device: throttle.Policy{First: 2, Cap: 1, Memory: 1}},
 			[]string{"Device.Cap"},
+		},
+		{
+			"Distrust below zero",
+			throttle.Options{Subject: good, Device: throttle.Policy{First: 1, Cap: 1, Memory: 1, Distrust: -1}},
+			[]string{"Device.Distrust"},
 		},
 	} {
 		th, err := throttle.New(c.o)

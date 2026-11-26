@@ -21,7 +21,7 @@ func TestDefaultPolicies(t *testing.T) {
 		t.Errorf("SubjectPolicy() = %+v, want %+v", got, want)
 	}
 	if got, want := throttle.DevicePolicy(), (throttle.Policy{
-		Free: 10, First: 2 * time.Second, Cap: 5 * time.Minute, Memory: 24 * time.Hour,
+		Free: 10, First: 2 * time.Second, Cap: 5 * time.Minute, Memory: 24 * time.Hour, Distrust: 100,
 	}); got != want {
 		t.Errorf("DevicePolicy() = %+v, want %+v", got, want)
 	}

@@ -15,11 +15,19 @@ import (
 // has passed since the last one. The wait is answered at once ("try
 // again in…"), never slept.
 //
+// Distrust is for a device's policy alone, and a subject's ignores it:
+// once a device's failures in a row reach it, the device is trusted no
+// longer, and is judged as a device with no record is, by the subject's
+// counter, until its record goes. Those failures are not forgotten for
+// this, as they are for the wait, so a device stays distrusted however
+// long ago they were. 0 is never.
+//
 // SubjectPolicy and DevicePolicy return the package's default policies.
 // The zero Policy forgets every failure at once, so it throttles nothing.
 type Policy struct {
 	Free               int
 	First, Cap, Memory time.Duration
+	Distrust           int
 }
 
 // SubjectPolicy returns the default policy for a subject's own counter,
@@ -32,10 +40,13 @@ func SubjectPolicy() Policy {
 
 // DevicePolicy returns the default policy for a device's own counter,
 // which judges an attempt from a device that has succeeded for the
-// subject before: 10 failures free, then as SubjectPolicy.
+// subject before: 10 failures free, then as SubjectPolicy, and distrusted
+// at 100 failures, ten times its free ones, as OWASP's device-cookie
+// protocol proposes.
 func DevicePolicy() Policy {
 	p := SubjectPolicy()
 	p.Free = 10
+	p.Distrust = 100
 	return p
 }
 

@@ -58,7 +58,10 @@ type Counters interface {
 // subject's, under Options.Subject. So a device that has succeeded for a
 // subject before is not slowed by failures from anywhere else; a success
 // that the device's counter judged resets it, and a success never resets
-// the subject's. Make one with New. It
+// the subject's. A device whose failures reach Options.Device's Distrust
+// is trusted no longer: its record judges nothing, and its attempts are
+// the subject's counter's, as OWASP's device-cookie protocol proposes for
+// a device cookie that fails ten times as often as its policy allows. Make one with New. It
 // holds nothing but its options, so its methods are safe for concurrent
 // use; the Counters each is given keep the failures.
 //
@@ -99,12 +102,21 @@ func (p Policy) problems(field string) []error {
 	if p.Memory <= 0 {
 		errs = append(errs, invalid("%s %s.Memory is %v, but it must be longer than 0", made, field, p.Memory))
 	}
+	if p.Distrust < 0 {
+		errs = append(errs, invalid("%s %s.Distrust is %d, but it must be 0 or more", made, field, p.Distrust))
+	}
 	return errs
+}
+
+// distrusts reports whether f, a device's failures, have reached p's
+// Distrust, however long ago the last was.
+func (p Policy) distrusts(f Failures) bool {
+	return p.Distrust > 0 && f.Count >= p.Distrust
 }
 
 // Check reports whether an attempt at now may be judged, by the counter
 // that judges it, as c holds it: the device's when c has a record of the
-// device, else the subject's. When it may not, retryAfter is how long is
+// device that its policy still trusts, else the subject's. When it may not, retryAfter is how long is
 // left of its wait. An error from c is returned, and admits nothing.
 func (t *Throttle) Check(ctx context.Context, c Counters, now time.Time) (retryAfter time.Duration, admitted bool, err error) {
 	if err := t.usable("Check", c); err != nil {
@@ -115,6 +127,9 @@ func (t *Throttle) Check(ctx context.Context, c Counters, now time.Time) (retryA
 		return 0, false, err
 	}
 	p := t.device
+	if onDevice && p.distrusts(f) {
+		onDevice = false
+	}
 	if !onDevice {
 		p = t.subject
 		if f, err = c.Subject(ctx); err != nil {
@@ -178,9 +193,15 @@ func (t *Throttle) Record(ctx context.Context, c Counters, o Outcome, now time.T
 		return 0, false, misused("throttle.Throttle.Record was given the outcome %d, which is none of the outcomes", o)
 	}
 	// judged judges an attempt by p, and records o: success is what a
-	// success leaves of the counter's failures.
+	// success leaves of the counter's failures. A device p distrusts it
+	// leaves as it is, and marks, for the subject's counter to judge.
+	distrusted := false
 	judged := func(p Policy, success func(Failures) Failures) func(Failures) Failures {
 		return func(f Failures) Failures {
+			if p.distrusts(f) {
+				distrusted = true
+				return f
+			}
 			if retryAfter, admitted = p.Admit(f, now); !admitted {
 				return f
 			}
@@ -200,7 +221,7 @@ func (t *Throttle) Record(ctx context.Context, c Counters, o Outcome, now time.T
 	if err != nil {
 		return 0, false, err
 	}
-	if !onDevice {
+	if !onDevice || distrusted {
 		if err := c.UpdateSubject(ctx, judged(t.subject, kept)); err != nil {
 			return 0, false, err
 		}
