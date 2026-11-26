@@ -351,6 +351,11 @@ func TestCanRemove(t *testing.T) {
 		{active(user, account.Methods{Providers: 1, TOTP: true}), required, account.UnlinkProvider, account.ErrLastMethod},
 		{active(user, account.Methods{Providers: 1, Passkeys: 1}), required, account.RemovePasskey, account.ErrBelowRule},
 		{active(user, account.Methods{Providers: 1, Passkeys: 1}), relaxed, account.RemovePasskey, nil},
+		// A provider is a way to sign in, so the password may go beside one
+		// when what is left meets the rule, as Missing judges it.
+		{active(user, account.Methods{Providers: 1, Password: true, TOTP: true}), required, account.RemovePassword, nil},
+		{active(user, account.Methods{Providers: 1, Password: true}), relaxed, account.RemovePassword, nil},
+		{active(user, account.Methods{Providers: 1, Password: true}), required, account.RemovePassword, account.ErrBelowRule},
 		// Nothing of that kind to remove, or no removal at all.
 		{active(user, passwordTOTP), required, account.RemovePasskey, account.ErrInvalid},
 		{active(user, passkey), required, account.RemovePassword, account.ErrInvalid},
@@ -367,17 +372,31 @@ func TestCanRemove(t *testing.T) {
 }
 
 func TestAfterPasswordAndProvider(t *testing.T) {
+	passkeyPassword := account.Methods{Passkeys: 1, Password: true}
 	for _, c := range []struct {
-		m    account.Methods
+		a    account.Account
+		rule account.MFARule
 		want account.Next
 	}{
-		{passwordTOTP, account.NextSecondFactor},
-		{account.Methods{Passkeys: 1, Password: true, TOTP: true}, account.NextSecondFactor},
-		{password, account.NextSignIn},
-		{account.Methods{Passkeys: 1, Password: true}, account.NextSignIn},
+		{active(user, passwordTOTP), required, account.NextSecondFactor},
+		{active(user, passwordTOTP), relaxed, account.NextSecondFactor},
+		{active(admin, account.Methods{Passkeys: 1, Password: true, TOTP: true}), required, account.NextSecondFactor},
+		// A password alone signs in only where the rule lets the account
+		// keep one, or, with no passkey, to enrol a second factor.
+		{active(user, password), required, account.NextSignIn},
+		{active(user, password), relaxed, account.NextSignIn},
+		{active(admin, password), relaxed, account.NextSignIn},
+		// Otherwise an account with a passkey is asked for it, so that a
+		// password alone never reaches it.
+		{active(user, passkeyPassword), required, account.NextPasskey},
+		{active(user, passkeyPassword), relaxed, account.NextSignIn},
+		{active(trusted, passkeyPassword), relaxed, account.NextSignIn},
+		{active(admin, passkeyPassword), relaxed, account.NextPasskey},
+		{active(owner, account.Methods{Passkeys: 2, Password: true}), required, account.NextPasskey},
+		{active(0, passkeyPassword), relaxed, account.NextPasskey},
 	} {
-		if got := active(user, c.m).AfterPassword(); got != c.want {
-			t.Errorf("%+v: AfterPassword() = %d, want %d", c.m, got, c.want)
+		if got := c.a.AfterPassword(c.rule); got != c.want {
+			t.Errorf("%v %+v, rule %v: AfterPassword = %d, want %d", c.a.Role, c.a.Methods, c.rule, got, c.want)
 		}
 	}
 	for _, c := range []struct {
@@ -436,8 +455,8 @@ func TestMissing(t *testing.T) {
 		{active(user, passkey), required, nothing},
 		{active(owner, passkey), required, nothing},
 		{active(user, account.Methods{Passkeys: 1, TOTP: true}), required, nothing},
-		// A password needs its second factor even beside a passkey, as
-		// AfterPassword never offers the passkey.
+		// A password account keeps its TOTP key while the rule is required,
+		// even beside a passkey.
 		{active(user, account.Methods{Passkeys: 1, Password: true}), required, second},
 		{active(user, account.Methods{Passkeys: 1, Password: true}), relaxed, nothing},
 		{active(user, everyMethod), required, nothing},

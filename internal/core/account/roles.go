@@ -215,16 +215,24 @@ func CanDelete(a Account) error {
 }
 
 // CanSetRole returns nil when a role change may move an account from the
-// role from to the role to, ErrOwnerByTransfer when either is RoleOwner,
-// and an error wrapping ErrInvalid when either is not one of the
-// constants. A change to the role an account already has is allowed: it
-// changes nothing.
+// role from to the role to, an error wrapping ErrInvalid when either is
+// not one of the constants, and otherwise ErrOwnerByTransfer when either
+// is RoleOwner. A change to the role an account already has is allowed:
+// it changes nothing.
 func CanSetRole(from, to Role) error {
-	// String spells every constant and nothing else.
-	switch {
-	case from.String() == "" || to.String() == "":
-		return unknown(RoleUser, "a role")
-	case from == RoleOwner || to == RoleOwner:
+	owner := false
+	// Both roles are read before either answer, so that a role outside the
+	// constants is reported whatever the other is.
+	for _, r := range [...]Role{from, to} {
+		switch r {
+		case RoleOwner:
+			owner = true
+		case RoleUser, RoleTrusted, RoleAdmin:
+		default:
+			return unknown(RoleUser, "a role")
+		}
+	}
+	if owner {
 		return ErrOwnerByTransfer
 	}
 	return nil

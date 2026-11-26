@@ -209,17 +209,28 @@ const (
 	// NextSecondFactor is a code: a TOTP code, or, after a password, a
 	// recovery code.
 	NextSecondFactor
-	// NextPasskey is one of the account's passkeys.
+	// NextPasskey is one of the account's passkeys, which then signs in on
+	// its own, as auth.MethodPasskey.
 	NextPasskey
 )
 
 // AfterPassword returns what a sign-in asks for once a's password was
-// right: NextSecondFactor when a has a TOTP key, and NextSignIn, with
-// auth.MethodPassword, when it has none. Scope then says what that
-// session may do.
-func (a Account) AfterPassword() Next {
-	if a.Methods.TOTP {
+// right, under rule:
+//   - NextSecondFactor when a has a TOTP key;
+//   - otherwise NextSignIn, with auth.MethodPassword, where
+//     PasswordAlone(rule) holds;
+//   - otherwise NextPasskey when a has a passkey, so that a password alone
+//     never reaches an account that holds one;
+//   - otherwise NextSignIn, with auth.MethodPassword, which Scope makes a
+//     ScopeEnrol session: a password-only account enrols a second factor.
+func (a Account) AfterPassword(rule MFARule) Next {
+	switch {
+	case a.Methods.TOTP:
 		return NextSecondFactor
+	case a.PasswordAlone(rule):
+		return NextSignIn
+	case a.Methods.Passkeys > 0:
+		return NextPasskey
 	}
 	return NextSignIn
 }
@@ -320,11 +331,12 @@ const (
 //   - MissingFirstMethod when a holds nothing, and MissingPassword when
 //     it holds a TOTP key alone;
 //   - MissingSecondFactor when a password has no TOTP key beside it, even
-//     where a has a passkey, as AfterPassword never offers one; or when a
-//     linked provider has neither a TOTP key nor a passkey beside it, as
-//     AfterProvider asks for one of those. Missing cannot know whether the
-//     provider's token will assert MFA, so it judges it as one that does
-//     not. Neither applies where PasswordAlone(rule) holds;
+//     where a has a passkey, as a password account keeps its TOTP key
+//     while the rule is required; or when a linked provider has neither a
+//     TOTP key nor a passkey beside it, as AfterProvider asks for one of
+//     those. Missing cannot know whether the provider's token will assert
+//     MFA, so it judges it as one that does not. Neither applies where
+//     PasswordAlone(rule) holds;
 //   - MissingNothing otherwise.
 func (a Account) Missing(rule MFARule) Missing {
 	m := a.Methods
