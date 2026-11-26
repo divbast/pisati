@@ -532,7 +532,7 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 		if _, err := a.sessions.endAll(ctx, q, acct.ID); err != nil {
 			return err
 		}
-		if err := revokeDevices(ctx, q, acct.ID, auth.Token{}); err != nil {
+		if err := revokeDevices(ctx, q, acct.ID, DeviceCookie{}); err != nil {
 			return err
 		}
 		return log.record(ctx, acct.ID, Event{Kind: EventDisabled, Actor: by})
@@ -734,7 +734,7 @@ func (a *Accounts) signOut(ctx context.Context, q *storedb.Queries, log *logTx, 
 	if err != nil {
 		return 0, err
 	}
-	if err := revokeDevices(ctx, q, id, auth.Token{}); err != nil {
+	if err := revokeDevices(ctx, q, id, DeviceCookie{}); err != nil {
 		return 0, err
 	}
 	if err := log.record(ctx, id, Event{Kind: EventSignedOutEverywhere, Actor: by}); err != nil {

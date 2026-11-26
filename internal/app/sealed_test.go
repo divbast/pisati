@@ -223,7 +223,7 @@ func TestOpenKeyringRefusesLostDataKeys(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := th.Record(t.Context(), app.UnknownName("someone"), auth.Token{}, throttle.Failed); err != nil {
+			if _, _, err := th.Record(t.Context(), app.UnknownName("someone"), app.DeviceCookie{}, throttle.Failed); err != nil {
 				t.Fatal(err)
 			}
 		}, "throttle_key.sealed"},

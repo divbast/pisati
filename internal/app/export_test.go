@@ -102,7 +102,7 @@ func (t *Throttle) NameHash(ctx context.Context, name string) ([]byte, bool, err
 	if err != nil || !ok {
 		return nil, ok, err
 	}
-	return t.counters(nil, key, UnknownName(name), auth.Token{}, time.Time{}).name, true, nil
+	return t.counters(nil, key, UnknownName(name), DeviceCookie{}, time.Time{}).name, true, nil
 }
 
 // Key returns the throttle's key, opened, as the database holds it, or
@@ -121,7 +121,7 @@ func (t *Throttle) NameFailures(ctx context.Context, name string) (throttle.Fail
 	if err != nil {
 		return throttle.Failures{}, err
 	}
-	return t.counters(t.store.Queries(), key, UnknownName(name), auth.Token{}, time.Time{}).Subject(ctx)
+	return t.counters(t.store.Queries(), key, UnknownName(name), DeviceCookie{}, time.Time{}).Subject(ctx)
 }
 
 // SetNameFailures stores f as name's counter, making the throttle's key
@@ -133,7 +133,7 @@ func (t *Throttle) SetNameFailures(ctx context.Context, name string, f throttle.
 		if err != nil {
 			return err
 		}
-		return t.counters(q, key, UnknownName(name), auth.Token{}, time.Time{}).UpdateSubject(ctx,
+		return t.counters(q, key, UnknownName(name), DeviceCookie{}, time.Time{}).UpdateSubject(ctx,
 			func(throttle.Failures) throttle.Failures { return f })
 	})
 }
@@ -145,7 +145,7 @@ var errRolledBack = errors.New("rolled back by the test")
 // rolls back, as one does that fails after the record.
 func (t *Throttle) RecordRolledBack(ctx context.Context, name string) error {
 	err := t.store.InTx(ctx, func(q *storedb.Queries) error {
-		if _, _, err := t.record(ctx, q, UnknownName(name), auth.Token{}, throttle.Failed); err != nil {
+		if _, _, err := t.record(ctx, q, UnknownName(name), DeviceCookie{}, throttle.Failed); err != nil {
 			return err
 		}
 		return errRolledBack
@@ -154,4 +154,14 @@ func (t *Throttle) RecordRolledBack(ctx context.Context, name string) error {
 		return nil
 	}
 	return err
+}
+
+// Digests returns the SHA-256 of each of d's tokens, in d's order.
+func (d DeviceCookie) Digests() []auth.Digest {
+	return d.digests()
+}
+
+// Value returns d as its cookie holds it.
+func (d DeviceCookie) Value() string {
+	return d.value()
 }

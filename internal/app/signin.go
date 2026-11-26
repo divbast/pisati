@@ -125,14 +125,15 @@ func (s *SignIn) Made() error {
 // PasswordAttempt is a sign-in's first step as the form sent it: Username
 // and Password are its two fields exactly as they came, which Password
 // parses itself, so that a malformed one gets the same answer as a wrong
-// one. Agent is the browser and system it came from; Device the token of
-// the browser's device cookie, and Flow that of its flow cookie, each the
-// zero Token for none; Session the session the request came with, which a
-// sign-in ends, the zero Session for none.
+// one. Agent is the browser and system it came from; Device the browser's
+// device cookie, the zero DeviceCookie for none; Flow the token of its
+// flow cookie, the zero Token for none; Session the session the request
+// came with, which a sign-in ends, the zero Session for none.
 type PasswordAttempt struct {
 	Username, Password string
 	Agent              auth.Agent
-	Device, Flow       auth.Token
+	Device             DeviceCookie
+	Flow               auth.Token
 	Session            Session
 }
 
@@ -141,10 +142,11 @@ type PasswordAttempt struct {
 // cookie, which names the step; and, as for a PasswordAttempt, Agent,
 // Device and Session.
 type CodeAttempt struct {
-	Code         SecondCode
-	Flow, Device auth.Token
-	Agent        auth.Agent
-	Session      Session
+	Code    SecondCode
+	Flow    auth.Token
+	Device  DeviceCookie
+	Agent   auth.Agent
+	Session Session
 }
 
 // SecondCode is a code given at a sign-in's second step, as the form's
@@ -499,7 +501,7 @@ func withTOTP(first FirstFactor) (auth.Method, error) {
 }
 
 // finish ends the sign-in of the account user with m, from agent and the
-// browser whose device cookie holds device, once every factor its rule
+// browser whose device cookie is device, once every factor its rule
 // asks for is right, inside the transaction q runs in, and returns what it
 // comes to, by the account as q reads it. For a
 // sign-in with a recovery code, which the step has spent, it records
@@ -520,7 +522,7 @@ func withTOTP(first FirstFactor) (auth.Method, error) {
 // and as a pass for any other, which resets nothing.
 //   - *WrongCredentials for an account gone since its password was right.
 func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, user auth.UserID, m auth.Method, agent auth.Agent, old Session,
-	device auth.Token,
+	device DeviceCookie,
 ) (Result, error) {
 	acct, ok, err := accountIn(ctx, q, user)
 	switch {

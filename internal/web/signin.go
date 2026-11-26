@@ -116,7 +116,7 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 	}
 	next := nextIn(form)
 	flow, _ := flowToken(r, s.flows)
-	device, _ := deviceToken(r, s.throttle)
+	device := deviceCookie(r, s.throttle)
 	// The zero Session, for a request with none, ends nothing.
 	old, _ := SessionFrom(r.Context())
 	res, err := s.signIn.Password(r.Context(), app.PasswordAttempt{
@@ -233,7 +233,7 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	old, _ := SessionFrom(r.Context())
-	device, _ := deviceToken(r, s.throttle)
+	device := deviceCookie(r, s.throttle)
 	res, err := s.signIn.SecondFactor(r.Context(), app.CodeAttempt{
 		Code: code, Flow: flow, Device: device, Agent: auth.ReadAgent(r.UserAgent()), Session: old,
 	})

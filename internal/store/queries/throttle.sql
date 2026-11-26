@@ -58,32 +58,34 @@ WHERE token_hash = sqlc.arg(token_hash) AND user_id = sqlc.arg(user_id) AND expi
 UPDATE device_cookies SET failures = sqlc.arg(failures), last_failed_at = sqlc.narg(last_failed_at)
 WHERE token_hash = sqlc.arg(token_hash) AND user_id = sqlc.arg(user_id);
 
--- name: KeepDeviceCookie :exec
--- KeepDeviceCookie keeps the row of the browser whose device cookie's
--- token hashes to token_hash, at the account user_id, which has signed in
--- at now, until expires_at: a new row, with no failures, or the browser's
--- row renewed. A row that still lived at now keeps its failures and when
--- it was made; one that had expired starts again, as a new one.
+-- name: InsertDeviceCookie :exec
+-- InsertDeviceCookie stores the row of the browser whose device token for
+-- the account user_id hashes to token_hash, which has signed in at now,
+-- with no failures, until expires_at.
 INSERT INTO device_cookies (token_hash, user_id, failures, last_failed_at, created_at, expires_at)
-VALUES (sqlc.arg(token_hash), sqlc.arg(user_id), 0, NULL, sqlc.arg(now), sqlc.arg(expires_at))
-ON CONFLICT (token_hash, user_id) DO UPDATE SET
-    failures = CASE WHEN device_cookies.expires_at > excluded.created_at THEN device_cookies.failures ELSE 0 END,
-    last_failed_at = CASE
-        WHEN device_cookies.expires_at > excluded.created_at THEN device_cookies.last_failed_at
-    END,
-    created_at = CASE
-        WHEN device_cookies.expires_at > excluded.created_at THEN device_cookies.created_at
-        ELSE excluded.created_at
-    END,
-    expires_at = excluded.expires_at;
+VALUES (sqlc.arg(token_hash), sqlc.arg(user_id), 0, NULL, sqlc.arg(now), sqlc.arg(expires_at));
 
--- name: RekeyDeviceCookies :execrows
--- RekeyDeviceCookies moves every row of the browser whose device cookie's
--- token hashed to old_hash that still lives at now to the token that
--- hashes to new_hash, the browser's new cookie, and returns how many it
--- moved.
-UPDATE device_cookies SET token_hash = sqlc.arg(new_hash)
-WHERE token_hash = sqlc.arg(old_hash) AND expires_at > sqlc.arg(now);
+-- name: RotateDeviceCookie :execrows
+-- RotateDeviceCookie gives the live row of the browser whose device token
+-- for the account user_id hashed to old_hash the token that hashes to
+-- new_hash, with no failures, until expires_at, keeping when the browser
+-- first signed in to the account, and returns how many rows it changed:
+-- 1, or 0 when that token has no live row of that account.
+UPDATE device_cookies
+SET token_hash = sqlc.arg(new_hash), failures = 0, last_failed_at = NULL, expires_at = sqlc.arg(expires_at)
+WHERE token_hash = sqlc.arg(old_hash) AND user_id = sqlc.arg(user_id) AND expires_at > sqlc.arg(now);
+
+-- name: DeviceTokenLive :one
+-- DeviceTokenLive reports whether the device token that hashes to
+-- token_hash has a row, of whichever account, that lives at now.
+SELECT EXISTS (
+    SELECT 1 FROM device_cookies WHERE token_hash = sqlc.arg(token_hash) AND expires_at > sqlc.arg(now)
+) AS live;
+
+-- name: DeleteDeviceToken :exec
+-- DeleteDeviceToken deletes the rows of the device token that hashes to
+-- token_hash, as when the browser's cookie no longer holds it.
+DELETE FROM device_cookies WHERE token_hash = ?;
 
 -- name: PruneUserDeviceCookies :execrows
 -- PruneUserDeviceCookies deletes the rows of the account user_id but the

@@ -10,6 +10,17 @@ import (
 	"database/sql"
 )
 
+const deleteDeviceToken = `-- name: DeleteDeviceToken :exec
+DELETE FROM device_cookies WHERE token_hash = ?
+`
+
+// DeleteDeviceToken deletes the rows of the device token that hashes to
+// token_hash, as when the browser's cookie no longer holds it.
+func (q *Queries) DeleteDeviceToken(ctx context.Context, tokenHash []byte) error {
+	_, err := q.db.ExecContext(ctx, deleteDeviceToken, tokenHash)
+	return err
+}
+
 const deleteNameFailures = `-- name: DeleteNameFailures :exec
 DELETE FROM name_failures WHERE name_hash = ?
 `
@@ -69,6 +80,26 @@ func (q *Queries) DeviceFailures(ctx context.Context, arg DeviceFailuresParams) 
 	return i, err
 }
 
+const deviceTokenLive = `-- name: DeviceTokenLive :one
+SELECT EXISTS (
+    SELECT 1 FROM device_cookies WHERE token_hash = ?1 AND expires_at > ?2
+) AS live
+`
+
+type DeviceTokenLiveParams struct {
+	TokenHash []byte
+	Now       int64
+}
+
+// DeviceTokenLive reports whether the device token that hashes to
+// token_hash has a row, of whichever account, that lives at now.
+func (q *Queries) DeviceTokenLive(ctx context.Context, arg DeviceTokenLiveParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, deviceTokenLive, arg.TokenHash, arg.Now)
+	var live bool
+	err := row.Scan(&live)
+	return live, err
+}
+
 const dropOldestNames = `-- name: DropOldestNames :execrows
 DELETE FROM name_failures
 WHERE name_hash IN (
@@ -95,6 +126,31 @@ func (q *Queries) DropOldestNames(ctx context.Context, arg DropOldestNamesParams
 	return result.RowsAffected()
 }
 
+const insertDeviceCookie = `-- name: InsertDeviceCookie :exec
+INSERT INTO device_cookies (token_hash, user_id, failures, last_failed_at, created_at, expires_at)
+VALUES (?1, ?2, 0, NULL, ?3, ?4)
+`
+
+type InsertDeviceCookieParams struct {
+	TokenHash []byte
+	UserID    int64
+	Now       int64
+	ExpiresAt int64
+}
+
+// InsertDeviceCookie stores the row of the browser whose device token for
+// the account user_id hashes to token_hash, which has signed in at now,
+// with no failures, until expires_at.
+func (q *Queries) InsertDeviceCookie(ctx context.Context, arg InsertDeviceCookieParams) error {
+	_, err := q.db.ExecContext(ctx, insertDeviceCookie,
+		arg.TokenHash,
+		arg.UserID,
+		arg.Now,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
 const insertThrottleKey = `-- name: InsertThrottleKey :exec
 INSERT INTO throttle_key (id, sealed) VALUES (1, ?)
 `
@@ -102,43 +158,6 @@ INSERT INTO throttle_key (id, sealed) VALUES (1, ?)
 // InsertThrottleKey stores sealed as the throttle's key.
 func (q *Queries) InsertThrottleKey(ctx context.Context, sealed []byte) error {
 	_, err := q.db.ExecContext(ctx, insertThrottleKey, sealed)
-	return err
-}
-
-const keepDeviceCookie = `-- name: KeepDeviceCookie :exec
-INSERT INTO device_cookies (token_hash, user_id, failures, last_failed_at, created_at, expires_at)
-VALUES (?1, ?2, 0, NULL, ?3, ?4)
-ON CONFLICT (token_hash, user_id) DO UPDATE SET
-    failures = CASE WHEN device_cookies.expires_at > excluded.created_at THEN device_cookies.failures ELSE 0 END,
-    last_failed_at = CASE
-        WHEN device_cookies.expires_at > excluded.created_at THEN device_cookies.last_failed_at
-    END,
-    created_at = CASE
-        WHEN device_cookies.expires_at > excluded.created_at THEN device_cookies.created_at
-        ELSE excluded.created_at
-    END,
-    expires_at = excluded.expires_at
-`
-
-type KeepDeviceCookieParams struct {
-	TokenHash []byte
-	UserID    int64
-	Now       int64
-	ExpiresAt int64
-}
-
-// KeepDeviceCookie keeps the row of the browser whose device cookie's
-// token hashes to token_hash, at the account user_id, which has signed in
-// at now, until expires_at: a new row, with no failures, or the browser's
-// row renewed. A row that still lived at now keeps its failures and when
-// it was made; one that had expired starts again, as a new one.
-func (q *Queries) KeepDeviceCookie(ctx context.Context, arg KeepDeviceCookieParams) error {
-	_, err := q.db.ExecContext(ctx, keepDeviceCookie,
-		arg.TokenHash,
-		arg.UserID,
-		arg.Now,
-		arg.ExpiresAt,
-	)
 	return err
 }
 
@@ -209,23 +228,33 @@ func (q *Queries) PruneUserDeviceCookies(ctx context.Context, arg PruneUserDevic
 	return result.RowsAffected()
 }
 
-const rekeyDeviceCookies = `-- name: RekeyDeviceCookies :execrows
-UPDATE device_cookies SET token_hash = ?1
-WHERE token_hash = ?2 AND expires_at > ?3
+const rotateDeviceCookie = `-- name: RotateDeviceCookie :execrows
+UPDATE device_cookies
+SET token_hash = ?1, failures = 0, last_failed_at = NULL, expires_at = ?2
+WHERE token_hash = ?3 AND user_id = ?4 AND expires_at > ?5
 `
 
-type RekeyDeviceCookiesParams struct {
-	NewHash []byte
-	OldHash []byte
-	Now     int64
+type RotateDeviceCookieParams struct {
+	NewHash   []byte
+	ExpiresAt int64
+	OldHash   []byte
+	UserID    int64
+	Now       int64
 }
 
-// RekeyDeviceCookies moves every row of the browser whose device cookie's
-// token hashed to old_hash that still lives at now to the token that
-// hashes to new_hash, the browser's new cookie, and returns how many it
-// moved.
-func (q *Queries) RekeyDeviceCookies(ctx context.Context, arg RekeyDeviceCookiesParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, rekeyDeviceCookies, arg.NewHash, arg.OldHash, arg.Now)
+// RotateDeviceCookie gives the live row of the browser whose device token
+// for the account user_id hashed to old_hash the token that hashes to
+// new_hash, with no failures, until expires_at, keeping when the browser
+// first signed in to the account, and returns how many rows it changed:
+// 1, or 0 when that token has no live row of that account.
+func (q *Queries) RotateDeviceCookie(ctx context.Context, arg RotateDeviceCookieParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, rotateDeviceCookie,
+		arg.NewHash,
+		arg.ExpiresAt,
+		arg.OldHash,
+		arg.UserID,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}

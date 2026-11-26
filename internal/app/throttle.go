@@ -209,12 +209,12 @@ func (t *Throttle) CookieName() string {
 }
 
 // Check reports whether a sign-in attempt for w, from the browser whose
-// device cookie holds device, the zero Token for none, may be judged now,
+// device cookie is device, the zero DeviceCookie for none, may be judged now,
 // as Throttle describes; when it may not, retryAfter is how long is left
 // of its wait. It reads the database, and never writes it: before the
 // first failure, when there is no key yet, no name has a counter. A Who
 // of no account is a bug, and an error.
-func (t *Throttle) Check(ctx context.Context, w Who, device auth.Token) (retryAfter time.Duration, admitted bool, err error) {
+func (t *Throttle) Check(ctx context.Context, w Who, device DeviceCookie) (retryAfter time.Duration, admitted bool, err error) {
 	if err := t.Made(); err != nil {
 		return 0, false, err
 	}
@@ -222,7 +222,7 @@ func (t *Throttle) Check(ctx context.Context, w Who, device auth.Token) (retryAf
 }
 
 // check is Check, through q, which may run in a caller's transaction.
-func (t *Throttle) check(ctx context.Context, q *storedb.Queries, w Who, device auth.Token) (time.Duration, bool, error) {
+func (t *Throttle) check(ctx context.Context, q *storedb.Queries, w Who, device DeviceCookie) (time.Duration, bool, error) {
 	if err := w.check("Check"); err != nil {
 		return 0, false, err
 	}
@@ -235,7 +235,7 @@ func (t *Throttle) check(ctx context.Context, q *storedb.Queries, w Who, device 
 }
 
 // Record records o, what a sign-in attempt for w from the browser whose
-// device cookie holds device came to, as throttle.Throttle.Record does: it
+// device cookie is device came to, as throttle.Throttle.Record does: it
 // judges the attempt again against its counter as it stands, and records
 // o only when that counter still admits it, so that attempts sent
 // together are judged no more often than one at a time would be. When it
@@ -243,7 +243,7 @@ func (t *Throttle) check(ctx context.Context, q *storedb.Queries, w Who, device 
 // it came to. It runs in a write transaction of its own, for a name an
 // account has and one no account has alike, and makes the throttle's key
 // there when there is none yet.
-func (t *Throttle) Record(ctx context.Context, w Who, device auth.Token, o throttle.Outcome) (retryAfter time.Duration,
+func (t *Throttle) Record(ctx context.Context, w Who, device DeviceCookie, o throttle.Outcome) (retryAfter time.Duration,
 	admitted bool, err error,
 ) {
 	if err := t.Made(); err != nil {
@@ -263,7 +263,7 @@ func (t *Throttle) Record(ctx context.Context, w Who, device auth.Token, o throt
 // record is Record, inside the write transaction q runs in, so that a
 // caller records the outcome together with what goes with it, and judges
 // it again in the same step.
-func (t *Throttle) record(ctx context.Context, q *storedb.Queries, w Who, device auth.Token, o throttle.Outcome) (time.Duration,
+func (t *Throttle) record(ctx context.Context, q *storedb.Queries, w Who, device DeviceCookie, o throttle.Outcome) (time.Duration,
 	bool, error,
 ) {
 	if err := w.check("Record"); err != nil {
@@ -277,12 +277,12 @@ func (t *Throttle) record(ctx context.Context, q *storedb.Queries, w Who, device
 	return t.judge.Record(ctx, t.counters(q, key, w, device, now), o, now)
 }
 
-// Succeed gives the browser whose device cookie holds device, the zero
-// Token for none, which has signed in to the account user, a new device
-// cookie, in a write transaction of its own, as succeed does, and returns
-// it. It consults no counter and resets none, so a sign-in the throttle
-// never judged, as a passkey's, calls it alone.
-func (t *Throttle) Succeed(ctx context.Context, user auth.UserID, device auth.Token) (http.Cookie, error) {
+// Succeed gives the browser whose device cookie is device, the zero
+// DeviceCookie for none, which has signed in to the account user, a new
+// token for that account, in a write transaction of its own, as succeed
+// does, and returns the cookie that holds it. It consults no counter, so a
+// sign-in the throttle never judged, as a passkey's, calls it alone.
+func (t *Throttle) Succeed(ctx context.Context, user auth.UserID, device DeviceCookie) (http.Cookie, error) {
 	if err := t.Made(); err != nil {
 		return http.Cookie{}, err
 	}
@@ -298,42 +298,72 @@ func (t *Throttle) Succeed(ctx context.Context, user auth.UserID, device auth.To
 	return c, nil
 }
 
-// succeed gives the browser whose device cookie holds device, which has
-// signed in to the account user, a new device cookie, inside the
-// transaction q runs in, so that a caller gives it together with the
-// sign-in, and returns the cookie, for DeviceLifetime. It draws a new
-// token, and moves to it each row the browser's old token has that still
-// lives, at whichever account, so that a copy of the old token is trusted
-// nowhere; then it keeps the row at user, the one moved or a new one, for
-// DeviceLifetime from now; then, when the account has rows of more than
-// DevicesPerAccount browsers, it drops those whose last sign-in is the
-// oldest, never this one. It resets no counter. A user that is not above
-// 0, or names no account, is a bug, and an error; so is a random source
-// that fails.
-func (t *Throttle) succeed(ctx context.Context, q *storedb.Queries, user auth.UserID, device auth.Token) (http.Cookie, error) {
+// succeed gives the browser whose device cookie is device, which has
+// signed in to the account user, a new token for that account, as OWASP's
+// device-cookie protocol issues a new cookie after each successful sign-in,
+// inside the transaction q runs in, so that a caller gives it together
+// with the sign-in, and returns the cookie, for DeviceLifetime. It draws
+// the new token; when one of device's tokens has a live row at user, it
+// gives that row the new token, with no failures, renewed for
+// DeviceLifetime, and else it makes a row for it. Every other account's
+// token and row stay as they are, so a copy of the browser's cookie keeps
+// nothing of user's, and user's sign-in takes nothing of another's. The
+// cookie keeps the browser's other tokens that still have a live row, in
+// their order, then the new one; past DeviceTokensKept it drops those
+// given longest ago, and their rows. When the account then has rows of
+// more than DevicesPerAccount browsers, it drops those whose last sign-in
+// is the oldest, never this one. A user that is not above 0, or names no
+// account, is a bug, and an error; so is a random source that fails.
+func (t *Throttle) succeed(ctx context.Context, q *storedb.Queries, user auth.UserID, device DeviceCookie) (http.Cookie, error) {
 	if user <= 0 {
 		return http.Cookie{}, fmt.Errorf("app.Throttle.Succeed was given the account %d, but a user ID is above 0, %s",
 			user, bug)
 	}
 	now := t.clock()
-	tok, err := drawToken(t.rnd, "a new device cookie's token")
+	fresh, err := drawToken(t.rnd, "a new device cookie's token")
 	if err != nil {
 		return http.Cookie{}, err
 	}
-	digest := tok.Digest()
-	if tokenGiven(device) {
-		old := device.Digest()
-		if _, err := q.RekeyDeviceCookies(ctx, storedb.RekeyDeviceCookiesParams{
-			NewHash: digest[:], OldHash: old[:], Now: now.UnixMilli(),
-		}); err != nil {
-			return http.Cookie{}, fmt.Errorf("the browser's device cookies cannot be moved to its new one in the database: %w",
-				err)
+	digest := fresh.Digest()
+	expires := now.Add(DeviceLifetime).UnixMilli()
+	rotated := false
+	kept := make([]auth.Token, 0, len(device.tokens)+1)
+	for _, old := range device.tokens {
+		d := old.Digest()
+		if !rotated {
+			n, err := q.RotateDeviceCookie(ctx, storedb.RotateDeviceCookieParams{
+				NewHash: digest[:], ExpiresAt: expires, OldHash: d[:], UserID: int64(user), Now: now.UnixMilli(),
+			})
+			if err != nil {
+				return http.Cookie{}, fmt.Errorf("the browser's device token cannot be replaced in the database: %w", err)
+			}
+			if rotated = n > 0; rotated {
+				continue
+			}
+		}
+		live, err := q.DeviceTokenLive(ctx, storedb.DeviceTokenLiveParams{TokenHash: d[:], Now: now.UnixMilli()})
+		if err != nil {
+			return http.Cookie{}, fmt.Errorf("whether a device token still has a row cannot be read from the database: %w", err)
+		}
+		if live {
+			kept = append(kept, old)
 		}
 	}
-	if err := q.KeepDeviceCookie(ctx, storedb.KeepDeviceCookieParams{
-		TokenHash: digest[:], UserID: int64(user), Now: now.UnixMilli(), ExpiresAt: now.Add(DeviceLifetime).UnixMilli(),
-	}); err != nil {
-		return http.Cookie{}, fmt.Errorf("the browser's device cookie cannot be saved in the database: %w", err)
+	if !rotated {
+		if err := q.InsertDeviceCookie(ctx, storedb.InsertDeviceCookieParams{
+			TokenHash: digest[:], UserID: int64(user), Now: now.UnixMilli(), ExpiresAt: expires,
+		}); err != nil {
+			return http.Cookie{}, fmt.Errorf("the browser's device cookie cannot be saved in the database: %w", err)
+		}
+	}
+	kept = append(kept, fresh)
+	for len(kept) > DeviceTokensKept {
+		d := kept[0].Digest()
+		if err := q.DeleteDeviceToken(ctx, d[:]); err != nil {
+			return http.Cookie{}, fmt.Errorf("a device token the cookie no longer holds cannot be deleted from the database: %w",
+				err)
+		}
+		kept = kept[1:]
 	}
 	if _, err := q.PruneUserDeviceCookies(ctx, storedb.PruneUserDeviceCookiesParams{
 		UserID: int64(user), Renewed: digest[:], Now: now.UnixMilli(), AlsoKept: DevicesPerAccount - 1,
@@ -341,7 +371,7 @@ func (t *Throttle) succeed(ctx context.Context, q *storedb.Queries, user auth.Us
 		return http.Cookie{}, fmt.Errorf("the account's device cookies past the %d it may have cannot be deleted: %w",
 			DevicesPerAccount, err)
 	}
-	return t.cookie.cookie(tok.Reveal(), deviceMaxAge), nil
+	return t.cookie.cookie(DeviceCookie{tokens: kept}.value(), deviceMaxAge), nil
 }
 
 // tokenGiven reports whether t is a token, and not the zero Token.
@@ -406,12 +436,12 @@ func (t *Throttle) keyIn(ctx context.Context, q *storedb.Queries) (*[throttleKey
 }
 
 // counters returns the counters that judge an attempt for w from the
-// browser whose device cookie holds device, at now, through q: w's name's,
+// browser whose device cookie is device, at now, through q: w's name's,
 // kept by its HMAC under key, and the browser's at w's account.
-func (t *Throttle) counters(q *storedb.Queries, key *[throttleKeySize]byte, w Who, device auth.Token, now time.Time) nameCounters {
+func (t *Throttle) counters(q *storedb.Queries, key *[throttleKeySize]byte, w Who, device DeviceCookie, now time.Time) nameCounters {
 	mac := hmac.New(sha256.New, key[:])
 	mac.Write([]byte(w.name))
-	return nameCounters{q: q, name: mac.Sum(nil), user: w.user, device: device.Digest(), now: now, most: t.names}
+	return nameCounters{q: q, name: mac.Sum(nil), user: w.user, devices: device.digests(), now: now, most: t.names}
 }
 
 // SweepFailures deletes the names' failed sign-ins whose last was longer
@@ -451,16 +481,21 @@ func (t *Throttle) SweepDevices(ctx context.Context) (int, error) {
 }
 
 // revokeDevices forgets every browser the account user signed in from,
-// but the one whose device cookie holds keep: the zero Token keeps none.
-// It deletes their rows through q, inside the caller's transaction, so
-// that the browsers are forgotten together with the change that calls
+// but the one whose device cookie is keep: the zero DeviceCookie keeps
+// none. It deletes their rows through q, inside the caller's transaction,
+// so that the browsers are forgotten together with the change that calls
 // for it, as turning the account off or signing it out everywhere does.
 // Each browser forgotten is judged by the name's own counter again.
-func revokeDevices(ctx context.Context, q *storedb.Queries, user auth.UserID, keep auth.Token) error {
+func revokeDevices(ctx context.Context, q *storedb.Queries, user auth.UserID, keep DeviceCookie) error {
 	var kept []byte
-	if tokenGiven(keep) {
-		d := keep.Digest()
-		kept = d[:]
+	for _, d := range keep.digests() {
+		// Now 0: any row of the account's, as every row expires after it.
+		if _, err := q.DeviceFailures(ctx, storedb.DeviceFailuresParams{TokenHash: d[:], UserID: int64(user), Now: 0}); err == nil {
+			kept = d[:]
+			break
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("the browser's device token cannot be read from the database: %w", err)
+		}
 	}
 	if _, err := q.DeleteUserDeviceCookies(ctx, storedb.DeleteUserDeviceCookiesParams{UserID: int64(user), Keep: kept}); err != nil {
 		return fmt.Errorf("the account's device cookies cannot be deleted from the database: %w", err)
@@ -470,18 +505,18 @@ func revokeDevices(ctx context.Context, q *storedb.Queries, user auth.UserID, ke
 
 // nameCounters are the counters of an attempt for the name whose HMAC is
 // name, at the account user, the zero UserID for a name no account has,
-// from the browser whose device cookie's token has the SHA-256 device, the
-// zero Digest for none, at now, through q. A name keeps at most most
+// from the browser whose device cookie's tokens have the SHA-256s devices,
+// none for no cookie, at now, through q. A name keeps at most most
 // counters. Their updates read and write in more than one statement, so
 // they are one step only inside a write transaction, which q runs in when
 // they are called.
 type nameCounters struct {
-	q      *storedb.Queries
-	name   []byte
-	user   auth.UserID
-	device auth.Digest
-	now    time.Time
-	most   int
+	q       *storedb.Queries
+	name    []byte
+	user    auth.UserID
+	devices []auth.Digest
+	now     time.Time
+	most    int
 }
 
 // Subject returns the name's failures.
@@ -497,27 +532,34 @@ func (c nameCounters) Subject(ctx context.Context) (throttle.Failures, error) {
 }
 
 // Device returns the browser's failures at the account, or false when
-// the browser has no live row there, as when it has no device cookie. A
-// name no account has is read for all the same, at no account, so that
-// it costs what an account's name does.
+// the browser has no live row there, as when it has no device cookie. It
+// reads the row of each of the cookie's tokens at the account in turn,
+// until one has one; a name no account has is read for all the same, at
+// no account, so that it costs what an account's name does.
 func (c nameCounters) Device(ctx context.Context) (throttle.Failures, bool, error) {
-	if c.device == (auth.Digest{}) {
-		return throttle.Failures{}, false, nil
+	_, f, ok, err := c.device(ctx)
+	return f, ok, err
+}
+
+// device returns which of the cookie's tokens has a live row at the
+// account, and that row's failures, or false when none has.
+func (c nameCounters) device(ctx context.Context) (auth.Digest, throttle.Failures, bool, error) {
+	for _, d := range c.devices {
+		row, err := c.q.DeviceFailures(ctx, storedb.DeviceFailuresParams{TokenHash: d[:], UserID: int64(c.user), Now: c.now.UnixMilli()})
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return auth.Digest{}, throttle.Failures{}, false,
+				fmt.Errorf("the browser's failed sign-ins cannot be read from the database: %w", err)
+		}
+		f := throttle.Failures{Count: int(row.Failures)}
+		if row.LastFailedAt.Valid {
+			f.Last = time.UnixMilli(row.LastFailedAt.Int64).UTC()
+		}
+		return d, f, true, nil
 	}
-	row, err := c.q.DeviceFailures(ctx, storedb.DeviceFailuresParams{
-		TokenHash: c.device[:], UserID: int64(c.user), Now: c.now.UnixMilli(),
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return throttle.Failures{}, false, nil
-	}
-	if err != nil {
-		return throttle.Failures{}, false, fmt.Errorf("the browser's failed sign-ins cannot be read from the database: %w", err)
-	}
-	f := throttle.Failures{Count: int(row.Failures)}
-	if row.LastFailedAt.Valid {
-		f.Last = time.UnixMilli(row.LastFailedAt.Int64).UTC()
-	}
-	return f, true, nil
+	return auth.Digest{}, throttle.Failures{}, false, nil
 }
 
 // UpdateSubject stores next's result as the name's failures: none deletes
@@ -559,7 +601,7 @@ func (c nameCounters) UpdateSubject(ctx context.Context, next func(throttle.Fail
 // UpdateDevice stores next's result as the browser's failures at the
 // account, or returns false when it has no live row there.
 func (c nameCounters) UpdateDevice(ctx context.Context, next func(throttle.Failures) throttle.Failures) (bool, error) {
-	cur, ok, err := c.Device(ctx)
+	d, cur, ok, err := c.device(ctx)
 	if err != nil || !ok {
 		return false, err
 	}
@@ -572,7 +614,7 @@ func (c nameCounters) UpdateDevice(ctx context.Context, next func(throttle.Failu
 		last = sql.NullInt64{Int64: f.Last.UnixMilli(), Valid: true}
 	}
 	if _, err := c.q.SetDeviceFailures(ctx, storedb.SetDeviceFailuresParams{
-		Failures: int64(max(f.Count, 0)), LastFailedAt: last, TokenHash: c.device[:], UserID: int64(c.user),
+		Failures: int64(max(f.Count, 0)), LastFailedAt: last, TokenHash: d[:], UserID: int64(c.user),
 	}); err != nil {
 		return false, fmt.Errorf("the browser's failed sign-ins cannot be saved in the database: %w", err)
 	}

@@ -164,10 +164,11 @@ func TestSignInLimiterPerIP(t *testing.T) {
 }
 
 // TestSignInSetsDeviceCookie: a sign-in sets the device cookie, and the
-// browser's next sign-in, which sends it back, gets a new one in its
-// place; at the second step too, the cookie is read and replaced, so a
-// wrong code from that browser counts on its own counter. Over https, a
-// cookie of the name without its prefix is not read.
+// browser's next sign-in, which sends it back, gets a new token in its
+// place; a sign-in to another account adds that account's token beside
+// it, at the second step too, so a wrong code from that browser counts on
+// its own counter. Over https, a cookie of the name without its prefix is
+// not read, and no cookie's value is ever logged.
 func TestSignInSetsDeviceCookie(t *testing.T) {
 	t.Parallel()
 
@@ -199,12 +200,13 @@ func TestSignInSetsDeviceCookie(t *testing.T) {
 	signedIn := p.submitCode(p.code(key), "", flow, requestCookie(next.Name, next.Value))
 	p.wantSignedIn(signedIn, bob, "/account")
 	last, ok := setCookie(t, signedIn, deviceCookie)
-	if !ok || last.Value == next.Value {
-		t.Fatalf("the second step's sign-in set the device cookie %t, a new token %t; want a new one", ok,
-			ok && last.Value != next.Value)
+	parts := strings.Split(last.Value, ".")
+	if !ok || len(parts) != 2 || parts[0] != next.Value {
+		t.Fatalf("the second step's sign-in set the device cookie %t, with %d tokens; want alice's, as it was, then "+
+			"bob's new one", ok, len(parts))
 	}
 	device := requestCookie(last.Name, last.Value)
-	tok, _ := auth.ParseToken(last.Value)
+	tok, _ := auth.ParseToken(parts[1])
 	d := tok.Digest()
 	flow = p.toCode("bob", "", device)
 	p.submitCode(p.otherCode(), "", flow, device)
@@ -218,5 +220,10 @@ func TestSignInSetsDeviceCookie(t *testing.T) {
 	p.post("/login", fields("bob", wrongPhrase, ""), requestCookie("pisati-device", last.Value))
 	if n := countRows(t, p, `SELECT count(*) FROM name_failures`); n != 1 {
 		t.Errorf("after a wrong password with the unprefixed cookie, %d names have counters, want bob's", n)
+	}
+	for _, v := range append([]string{c.Value, next.Value}, parts...) {
+		if strings.Contains(p.logs.String(), v) {
+			t.Error("the log holds a device cookie's token")
+		}
 	}
 }
