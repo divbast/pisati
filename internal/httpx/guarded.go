@@ -93,28 +93,29 @@ func (o GuardedOptions) problems() []error {
 //
 // It sends only http and https URLs, and connects only to addresses
 // outside the ranges it refuses: private, shared, loopback, link-local,
-// multicast and reserved ones, and every range IANA's two
-// special-purpose registries list, the deprecated ones included. Four of
-// them are marked globally reachable, but serve the AS112 DNS sink and
-// AMT multicast tunnelling, never the web. One is read as the IPv4
-// address it maps: an IPv4-mapped address (::ffff:0:0/96), which is how
-// a dual-stack socket spells IPv4.
+// multicast and reserved ones, and every range IANA's two special-purpose
+// registries list, the deprecated ones included. Four of the globally
+// reachable ones serve only the AS112 DNS sink and AMT multicast
+// tunnelling, never the web. One is read as the IPv4 address it maps: an
+// IPv4-mapped address (::ffff:0:0/96), which is how a dual-stack socket
+// spells IPv4.
 // A range is refused whole, with the few globally reachable service
 // addresses some hold, none of which serves the web:
 //
 //   - IPv4: 0.0.0.0/8, which holds the unspecified address, 10.0.0.0/8,
 //     100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
 //     192.0.0.0/24, 192.0.2.0/24, 192.31.196.0/24, 192.52.193.0/24,
-//     192.88.99.0/24, 192.168.0.0/16, 192.175.48.0/24, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4 and
-//     240.0.0.0/4;
+//     192.88.99.0/24, 192.168.0.0/16, 192.175.48.0/24, 198.18.0.0/15,
+//     198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4 and 240.0.0.0/4;
 //   - IPv6: every address outside 2000::/3, the global unicast space,
 //     but NAT64's, and within it 2001::/23, which holds Teredo and
-//     2001:2::/48, 2001:db8::/32, 2620:4f:8000::/48 and 3fff::/20. Outside 2000::/3 lie,
-//     among others, the unspecified, loopback, IPv4-compatible and
-//     IPv4-translated addresses, the unique local, link-local, site-local
-//     and multicast ranges, 100::/64, 100:0:0:1::/64, 5f00::/16, and
-//     64:ff9b:1::/48, the local-use translation prefix, which embeds an
-//     IPv4 address wherever the local network chooses;
+//     2001:2::/48, 2001:db8::/32, 2620:4f:8000::/48 and 3fff::/20.
+//     Outside 2000::/3 lie, among others, the unspecified, loopback,
+//     IPv4-compatible and IPv4-translated addresses, the unique local,
+//     link-local, site-local and multicast ranges, 100::/64,
+//     100:0:0:1::/64, 5f00::/16, and 64:ff9b:1::/48, the local-use
+//     translation prefix, which embeds an IPv4 address wherever the local
+//     network chooses;
 //   - a NAT64 address (64:ff9b::/96), whose last 32 bits are the IPv4
 //     address it reaches, or a 6to4 address (2002::/16), when the IPv4
 //     address it embeds is refused above. A NAT64 address that embeds a
