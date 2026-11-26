@@ -152,11 +152,14 @@ func TestHashRedacts(t *testing.T) {
 	}
 }
 
-// TestSecretsDoNotCompare holds Password and Hash to being incomparable:
-// == on either would compare secrets in time that depends on where they
+// TestSecretsDoNotCompare holds the secret types to being incomparable:
+// == on any would compare secrets in time that depends on where they
 // first differ.
 func TestSecretsDoNotCompare(t *testing.T) {
-	for _, typ := range []reflect.Type{reflect.TypeFor[auth.Password](), reflect.TypeFor[auth.Hash]()} {
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[auth.Password](), reflect.TypeFor[auth.Hash](), reflect.TypeFor[auth.Token](),
+		reflect.TypeFor[auth.RecoveryCode](), reflect.TypeFor[auth.TOTPKey](), reflect.TypeFor[auth.Code](),
+	} {
 		if typ.Comparable() {
 			t.Errorf("%v is comparable with ==", typ)
 		}

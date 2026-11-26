@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-// Package auth holds Pisati's rules for passwords, password hashes and
+// Package auth holds Pisati's rules for credentials, sign-in and
 // sessions, as pure functions that take values and return decisions. It
 // reads no clock, draws no random numbers and does no I/O: callers pass
-// the time and the salt.
+// the time, the salt and the random bytes.
 //
 // A password enters as a Password, from ParsePassword, and a stored hash
 // as a Hash, from ParseHash. CheckPassword decides whether a new password
@@ -12,6 +12,15 @@
 // whether a password matches a hash. Evaluate says whether a session is
 // still live, and StepUpFresh whether a sign-in is recent enough for a
 // sensitive action.
+//
+// A Token, a RecoveryCode and a TOTPKey are made from random bytes
+// (NewToken, NewRecoveryCode, NewTOTPKey) and read back from what a
+// browser sent, a user typed or the database holds (ParseToken,
+// ParseRecoveryCode, ParseTOTPKey); a typed TOTP code enters as a Code,
+// from ParseCode, and CheckTOTP says whether it is right. A ThrottlePolicy
+// says how long a sign-in attempt waits after failed ones, a Method how a
+// session was signed in, and ReadAgent which browser and system it came
+// from.
 package auth
 
 import (
@@ -44,7 +53,9 @@ var (
 )
 
 // ErrInvalid is a value that one of this package's rules refuses, other
-// than a password: a salt, Params or a stored hash. Every error the package returns for one wraps it and says which
+// than a password or a code a user typed: a salt, Params, a stored hash,
+// a stored TOTP key, method, factor, browser or system, or random bytes
+// that are all zero. Every error the package returns for one wraps it and says which
 // rule, without repeating the value, in plain words of its own: ErrInvalid's
 // text does not show in it.
 var ErrInvalid = errors.New("auth: invalid")
