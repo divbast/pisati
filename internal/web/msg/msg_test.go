@@ -17,38 +17,48 @@ import (
 
 // messages is every message without arguments, by its function's name.
 var messages = map[string]func(msg.Lang) string{
-	"SiteName":          msg.SiteName,
-	"SkipToContent":     msg.SkipToContent,
-	"ThemeLabel":        msg.ThemeLabel,
-	"ThemeLight":        msg.ThemeLight,
-	"ThemeDark":         msg.ThemeDark,
-	"ThemeAuto":         msg.ThemeAuto,
-	"HomeBody":          msg.HomeBody,
-	"SignInLink":        msg.SignInLink,
-	"SignInTitle":       msg.SignInTitle,
-	"UsernameLabel":     msg.UsernameLabel,
-	"PasswordLabel":     msg.PasswordLabel,
-	"SignInButton":      msg.SignInButton,
-	"NotAvailableTitle": msg.NotAvailableTitle,
-	"NotAvailableBody":  msg.NotAvailableBody,
-	"NotFoundTitle":     msg.NotFoundTitle,
-	"NotFoundBody":      msg.NotFoundBody,
-	"ForbiddenTitle":    msg.ForbiddenTitle,
-	"ForbiddenBody":     msg.ForbiddenBody,
-	"InvalidTitle":      msg.InvalidTitle,
-	"ConflictTitle":     msg.ConflictTitle,
-	"ConflictBody":      msg.ConflictBody,
-	"TooManyTitle":      msg.TooManyTitle,
-	"TooManyBody":       msg.TooManyBody,
-	"ServerErrorTitle":  msg.ServerErrorTitle,
-	"ServerErrorBody":   msg.ServerErrorBody,
-	"BackHome":          msg.BackHome,
-	"SignOutButton":     msg.SignOutButton,
-	"SecurityTitle":     msg.SecurityTitle,
-	"SessionsHeading":   msg.SessionsHeading,
-	"UnknownBrowser":    msg.UnknownBrowser,
-	"UnknownSystem":     msg.UnknownSystem,
-	"SessionThis":       msg.SessionThis,
+	"SiteName":            msg.SiteName,
+	"SkipToContent":       msg.SkipToContent,
+	"ThemeLabel":          msg.ThemeLabel,
+	"ThemeLight":          msg.ThemeLight,
+	"ThemeDark":           msg.ThemeDark,
+	"ThemeAuto":           msg.ThemeAuto,
+	"HomeBody":            msg.HomeBody,
+	"SignInLink":          msg.SignInLink,
+	"SignInTitle":         msg.SignInTitle,
+	"UsernameLabel":       msg.UsernameLabel,
+	"PasswordLabel":       msg.PasswordLabel,
+	"SignInButton":        msg.SignInButton,
+	"NotFoundTitle":       msg.NotFoundTitle,
+	"NotFoundBody":        msg.NotFoundBody,
+	"ForbiddenTitle":      msg.ForbiddenTitle,
+	"ForbiddenBody":       msg.ForbiddenBody,
+	"InvalidTitle":        msg.InvalidTitle,
+	"ConflictTitle":       msg.ConflictTitle,
+	"ConflictBody":        msg.ConflictBody,
+	"TooManyTitle":        msg.TooManyTitle,
+	"TooManyBody":         msg.TooManyBody,
+	"ServerErrorTitle":    msg.ServerErrorTitle,
+	"ServerErrorBody":     msg.ServerErrorBody,
+	"BackHome":            msg.BackHome,
+	"SignOutButton":       msg.SignOutButton,
+	"SecurityTitle":       msg.SecurityTitle,
+	"SessionsHeading":     msg.SessionsHeading,
+	"UnknownBrowser":      msg.UnknownBrowser,
+	"UnknownSystem":       msg.UnknownSystem,
+	"SessionThis":         msg.SessionThis,
+	"SignInWrong":         msg.SignInWrong,
+	"SecondStepTitle":     msg.SecondStepTitle,
+	"SecondStepIntro":     msg.SecondStepIntro,
+	"CodeLabel":           msg.CodeLabel,
+	"StartOverTitle":      msg.StartOverTitle,
+	"StartOverBody":       msg.StartOverBody,
+	"WaitingTitle":        msg.WaitingTitle,
+	"WaitingBody":         msg.WaitingBody,
+	"DisabledTitle":       msg.DisabledTitle,
+	"DisabledBody":        msg.DisabledBody,
+	"ProveTitle":          msg.ProveTitle,
+	"PasskeySignInButton": msg.PasskeySignInButton,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -195,6 +205,36 @@ func TestSecondStepWrongCounts(t *testing.T) {
 	} {
 		if got := msg.SecondStepWrong(msg.English, n); got != want {
 			t.Errorf("SecondStepWrong(English, %d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestSignInTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SignInWrong":     {msg.SignInWrong(en), "The username or password is wrong."},
+		"SecondStepTitle": {msg.SecondStepTitle(en), "Enter your code"},
+		"SecondStepIntro": {
+			msg.SecondStepIntro(en), "Enter the 6-digit code from your authenticator app, or one of your recovery codes.",
+		},
+		"CodeLabel":      {msg.CodeLabel(en), "Code"},
+		"StartOverTitle": {msg.StartOverTitle(en), "Start again"},
+		"StartOverBody": {
+			msg.StartOverBody(en), "This step timed out, or it was already used. Start again from the beginning.",
+		},
+		"WaitingTitle": {msg.WaitingTitle(en), "Your application is waiting"},
+		"WaitingBody": {
+			msg.WaitingBody(en), "An admin will look at it. Sign in again later to see whether it has been approved.",
+		},
+		"DisabledTitle":       {msg.DisabledTitle(en), "This account is turned off"},
+		"DisabledBody":        {msg.DisabledBody(en), "An admin turned it off. Contact the site's admin to find out more."},
+		"ProveTitle":          {msg.ProveTitle(en), "Confirm it's you"},
+		"PasskeySignInButton": {msg.PasskeySignInButton(en), "Sign in with a passkey"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
 		}
 	}
 }

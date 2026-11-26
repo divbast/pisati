@@ -41,6 +41,8 @@ var siteRoutes = []route{
 	{method: http.MethodGet, target: "/", pattern: "/{$}"},
 	{method: http.MethodGet, target: "/login", pattern: "/login", isolated: true},
 	{method: http.MethodPost, target: "/login", pattern: "/login", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/login/code", pattern: "/login/code", isolated: true},
+	{method: http.MethodPost, target: "/login/code", pattern: "/login/code", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodPost, target: "/_/theme", pattern: "/_/theme", limit: httpx.FormLimit},
 	{
 		method: http.MethodPost, target: "/_/csp-report", pattern: "/_/csp-report", limit: httpx.CSPReportLimit,
@@ -174,7 +176,10 @@ func TestRoutePanicsOnABug(t *testing.T) {
 func TestNewSiteRefuses(t *testing.T) {
 	t.Parallel()
 
-	fields := []string{"Assets", "Base", "Reports", "IP", "Log", "Sessions", "Accounts", "Settings", "SecurityLog"}
+	fields := []string{
+		"Assets", "Base", "Reports", "IP", "Log", "Sessions", "Accounts", "Settings", "SecurityLog", "Flows",
+		"Credentials", "SignIn",
+	}
 	site, err := web.NewSite(web.Deps{})
 	if err == nil || site != nil {
 		t.Fatalf("NewSite(Deps{}) = %v, %v; want nil and an error", site, err)
@@ -211,6 +216,9 @@ func TestNewSiteRefuses(t *testing.T) {
 		"Accounts":    func(d *web.Deps) { d.Accounts = &app.Accounts{} },
 		"Settings":    func(d *web.Deps) { d.Settings = &app.Settings{} },
 		"SecurityLog": func(d *web.Deps) { d.SecurityLog = &app.SecurityLog{} },
+		"Flows":       func(d *web.Deps) { d.Flows = &app.Flows{} },
+		"Credentials": func(d *web.Deps) { d.Credentials = &app.Credentials{} },
+		"SignIn":      func(d *web.Deps) { d.SignIn = &app.SignIn{} },
 	} {
 		d := full
 		zero(&d)

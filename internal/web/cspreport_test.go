@@ -440,11 +440,12 @@ func FuzzCSPReport(f *testing.F) {
 	f.Add([]byte(`{"type":"csp-violation"}`))
 	reports := slices.Repeat([]string{violation(map[string]any{"blockedURL": "inline"})}, 30)
 	f.Add([]byte("[" + strings.Join(reports, ",") + "]"))
-	// One store for every input, and a site of its own for each, so that
-	// each input's log is its own.
+	// One store for every input, with its keyring, and a site of its own
+	// for each, so that each input's log is its own.
 	s := newStore(f)
+	keys := newKeyring(f, s)
 	f.Fuzz(func(t *testing.T, body []byte) {
-		p := newPisati(t, options{reports: unlimited(), store: s})
+		p := newPisati(t, options{reports: unlimited(), store: s, keys: keys})
 		w := p.do(chromeUpload(string(body)))
 		switch w.Code {
 		case http.StatusNoContent, http.StatusBadRequest, http.StatusRequestEntityTooLarge:

@@ -26,33 +26,55 @@ func (english) tag() language.Tag { return language.English }
 
 func (e english) pageTitle(page string) string { return page + " · " + e.siteName() }
 
-func (english) skipToContent() string     { return "Skip to content" }
-func (english) themeLabel() string        { return "Theme" }
-func (english) themeLight() string        { return "Light" }
-func (english) themeDark() string         { return "Dark" }
-func (english) themeAuto() string         { return "Auto" }
-func (english) homeBody() string          { return "Nothing has been published here yet." }
-func (english) signInLink() string        { return "Sign in" }
-func (english) signInTitle() string       { return "Sign in" }
-func (english) usernameLabel() string     { return "Username" }
-func (english) passwordLabel() string     { return "Password" }
-func (english) signInButton() string      { return "Sign in" }
-func (english) notAvailableTitle() string { return "Not available yet" }
-func (english) notAvailableBody() string  { return "Signing in isn't available yet." }
-func (english) notFoundTitle() string     { return "Page not found" }
-func (english) notFoundBody() string      { return "There's no page at this address." }
-func (english) forbiddenTitle() string    { return "Not allowed" }
-func (english) forbiddenBody() string     { return "You don't have permission to do that." }
-func (english) invalidTitle() string      { return "Check what you entered" }
-func (english) conflictTitle() string     { return "Can't make that change" }
-func (english) conflictBody() string      { return "It conflicts with something that already exists." }
-func (english) tooManyTitle() string      { return "Too many requests" }
-func (english) tooManyBody() string       { return "Wait a moment, then try again." }
-func (english) serverErrorTitle() string  { return "Something went wrong" }
+func (english) skipToContent() string       { return "Skip to content" }
+func (english) themeLabel() string          { return "Theme" }
+func (english) themeLight() string          { return "Light" }
+func (english) themeDark() string           { return "Dark" }
+func (english) themeAuto() string           { return "Auto" }
+func (english) homeBody() string            { return "Nothing has been published here yet." }
+func (english) signInLink() string          { return "Sign in" }
+func (english) signInTitle() string         { return "Sign in" }
+func (english) usernameLabel() string       { return "Username" }
+func (english) passwordLabel() string       { return "Password" }
+func (english) signInButton() string        { return "Sign in" }
+func (english) signInWrong() string         { return "The username or password is wrong." }
+func (english) secondStepTitle() string     { return "Enter your code" }
+func (english) codeLabel() string           { return "Code" }
+func (english) startOverTitle() string      { return "Start again" }
+func (english) waitingTitle() string        { return "Your application is waiting" }
+func (english) disabledTitle() string       { return "This account is turned off" }
+func (english) proveTitle() string          { return "Confirm it's you" }
+func (english) passkeySignInButton() string { return "Sign in with a passkey" }
+func (english) notFoundTitle() string       { return "Page not found" }
+func (english) notFoundBody() string        { return "There's no page at this address." }
+func (english) forbiddenTitle() string      { return "Not allowed" }
+func (english) forbiddenBody() string       { return "You don't have permission to do that." }
+func (english) invalidTitle() string        { return "Check what you entered" }
+func (english) conflictTitle() string       { return "Can't make that change" }
+func (english) conflictBody() string        { return "It conflicts with something that already exists." }
+func (english) tooManyTitle() string        { return "Too many requests" }
+func (english) tooManyBody() string         { return "Wait a moment, then try again." }
+func (english) serverErrorTitle() string    { return "Something went wrong" }
 func (english) serverErrorBody() string {
 	return "The server couldn't handle this request. Try again later."
 }
 func (english) backHome() string { return "Go to the home page" }
+
+func (english) secondStepIntro() string {
+	return "Enter the 6-digit code from your authenticator app, or one of your recovery codes."
+}
+
+func (english) startOverBody() string {
+	return "This step timed out, or it was already used. Start again from the beginning."
+}
+
+func (english) waitingBody() string {
+	return "An admin will look at it. Sign in again later to see whether it has been approved."
+}
+
+func (english) disabledBody() string {
+	return "An admin turned it off. Contact the site's admin to find out more."
+}
 
 func (e english) invalidReason(r app.Reason) string {
 	switch r {

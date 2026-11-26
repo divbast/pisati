@@ -98,12 +98,46 @@ func PasswordLabel(l Lang) string { return l.text().passwordLabel() }
 // SignInButton is the sign-in form's button.
 func SignInButton(l Lang) string { return l.text().signInButton() }
 
-// NotAvailableTitle heads the page a feature that is not built yet
-// answers with.
-func NotAvailableTitle(l Lang) string { return l.text().notAvailableTitle() }
+// SignInWrong says the username or the password was wrong, and never
+// which.
+func SignInWrong(l Lang) string { return l.text().signInWrong() }
 
-// NotAvailableBody says signing in is not built yet.
-func NotAvailableBody(l Lang) string { return l.text().notAvailableBody() }
+// SecondStepTitle is the name and heading of a sign-in's second step,
+// which asks for a code.
+func SecondStepTitle(l Lang) string { return l.text().secondStepTitle() }
+
+// SecondStepIntro says which codes the second step takes.
+func SecondStepIntro(l Lang) string { return l.text().secondStepIntro() }
+
+// CodeLabel labels the second step's code field.
+func CodeLabel(l Lang) string { return l.text().codeLabel() }
+
+// StartOverTitle heads the page a step that has ended answers with.
+func StartOverTitle(l Lang) string { return l.text().startOverTitle() }
+
+// StartOverBody says why the step ended, and to start again.
+func StartOverBody(l Lang) string { return l.text().startOverBody() }
+
+// WaitingTitle heads the page a sign-in of an account whose application
+// is waiting ends at.
+func WaitingTitle(l Lang) string { return l.text().waitingTitle() }
+
+// WaitingBody says an admin will look at the application.
+func WaitingBody(l Lang) string { return l.text().waitingBody() }
+
+// DisabledTitle heads the page a sign-in of an account that is turned
+// off ends at.
+func DisabledTitle(l Lang) string { return l.text().disabledTitle() }
+
+// DisabledBody says who turned the account off, and whom to ask.
+func DisabledBody(l Lang) string { return l.text().disabledBody() }
+
+// ProveTitle heads the page that asks a signed-in visitor, or one part
+// way through a sign-in, to prove it is them.
+func ProveTitle(l Lang) string { return l.text().proveTitle() }
+
+// PasskeySignInButton is the button that signs in with a passkey.
+func PasskeySignInButton(l Lang) string { return l.text().passkeySignInButton() }
 
 // NotFoundTitle heads the page a 404 shows.
 func NotFoundTitle(l Lang) string { return l.text().notFoundTitle() }

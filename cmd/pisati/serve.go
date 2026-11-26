@@ -391,9 +391,10 @@ type running struct {
 
 // start makes everything serve runs, in the database st has open: the
 // keyring, the jobs Client, the sessions, the security log, the accounts,
-// the settings and the flows, with a first round of their sweeps,
-// telemetry, both listeners' handlers, and, last, the two listeners. On an
-// error it leaves nothing open but st.
+// the settings, the flows, the credentials, the password hasher and the
+// sign-in, with a first round of their sweeps, telemetry, both listeners'
+// handlers, and, last, the two listeners. On an error it leaves nothing
+// open but st.
 func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *state, log *slog.Logger, l *life) (_ *running, err error) {
 	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
 	if err != nil {
@@ -424,6 +425,23 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		return nil, err
 	}
 	flows, err := app.NewFlows(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	credentials, err := app.NewCredentials(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	// The hasher makes its decoy now, one hash's time, so that the first
+	// sign-in of a name no account has costs what every later one does.
+	hasher, err := app.NewHasher(ctx, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	signIn, err := app.NewSignIn(app.SignInDeps{
+		Store: st.db, Accounts: accounts, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog,
+		Settings: settings, Verifier: hasher,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -468,7 +486,8 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		}
 	}()
 	public, err := publicHandler(ctx, h, cfg, tel, accountUseCases{
-		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog,
+		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
+		credentials: credentials, signIn: signIn,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -565,6 +584,9 @@ type accountUseCases struct {
 	accounts    *app.Accounts
 	settings    *app.Settings
 	securityLog *app.SecurityLog
+	flows       *app.Flows
+	credentials *app.Credentials
+	signIn      *app.SignIn
 }
 
 // publicHandler returns the public listener's handler: the site, inside
@@ -587,6 +609,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	site, err := web.NewSite(web.Deps{
 		Assets: assets, Base: base, Reports: reports, IP: clientIP, Log: log,
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
+		Flows: uc.flows, Credentials: uc.credentials, SignIn: uc.signIn,
 	})
 	if err != nil {
 		return nil, err

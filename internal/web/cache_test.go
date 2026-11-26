@@ -34,14 +34,19 @@ func TestCachePolicy(t *testing.T) {
 		// A signed-out visitor's pages, and every 404, may be kept by any
 		// cache for 5 minutes, apart for each set of cookies.
 		{name: "the home page", req: request{target: "/"}, status: http.StatusOK, want: publicPage},
-		{name: "the sign-in page", req: request{target: "/login"}, status: http.StatusOK, want: publicPage},
-		{name: "HEAD of a page", req: request{method: http.MethodHead, target: "/login"}, status: http.StatusOK, want: publicPage},
+		{name: "HEAD of a page", req: request{method: http.MethodHead, target: "/"}, status: http.StatusOK, want: publicPage},
 		{name: "a page not found", req: request{target: "/nothing-here"}, status: http.StatusNotFound, want: publicPage},
 		{name: "a static file not found", req: request{target: "/static/assets/gone-0000.js"}, status: http.StatusNotFound, want: publicPage},
 
 		// The build's files keep their own caching, for every visitor.
 		{name: "a static file", req: request{target: staticFile}, status: http.StatusOK, want: immutable},
 		{name: "a static file, signed in", req: request{target: staticFile, cookies: signedIn}, status: http.StatusOK, want: immutable},
+
+		// The sign-in's pages, whose answers depend on the site's settings
+		// and the browser's flow, are kept by no cache, signed out too.
+		{name: "the sign-in page", req: request{target: "/login"}, status: http.StatusOK, want: noStore},
+		{name: "HEAD of the sign-in page", req: request{method: http.MethodHead, target: "/login"}, status: http.StatusOK, want: noStore},
+		{name: "the second step without a flow", req: request{target: "/login/code"}, status: http.StatusSeeOther, want: noStore},
 
 		// A signed-in visitor's answers are theirs alone.
 		{name: "a page, signed in", req: request{target: "/", cookies: signedIn}, status: http.StatusOK, want: noStore},
@@ -65,7 +70,7 @@ func TestCachePolicy(t *testing.T) {
 			name: "a 416", req: request{target: staticFile, header: map[string]string{"Range": "bytes=100000-"}},
 			status: http.StatusRequestedRangeNotSatisfiable, want: noStore,
 		},
-		{name: "the 501 of signing in", req: request{method: http.MethodPost, target: "/login", body: "username=a&password=b"}, status: http.StatusNotImplemented, want: noStore},
+		{name: "a wrong sign-in", req: request{method: http.MethodPost, target: "/login", body: "username=a&password=b"}, status: http.StatusOK, want: noStore},
 	}
 	for _, tt := range tests {
 		w := p.do(tt.req)

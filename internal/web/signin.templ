@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// signInForm is the sign-in page: a plain form, which works without
+// script, posting a username and a password to /login, and the next v
+// carries, when it carries one. Each field says what it is to the
+// browser's password manager by its autocomplete. After a wrong attempt
+// the page says so first, keeps the username as it was typed, and never
+// fills in the password.
+templ signInForm(l msg.Lang, v signInView) {
+	<h1>{ msg.SignInTitle(l) }</h1>
+	if v.wrong {
+		<p role="alert">{ msg.SignInWrong(l) }</p>
+	}
+	<form method="post" action="/login">
+		if v.next != "" {
+			<input type="hidden" name="next" value={ v.next }/>
+		}
+		<div>
+			<label for="username">{ msg.UsernameLabel(l) }</label>
+			<input
+				id="username"
+				name="username"
+				type="text"
+				autocomplete="username"
+				required
+				if v.username != "" {
+					value={ v.username }
+				}
+			/>
+		</div>
+		<div>
+			<label for="password">{ msg.PasswordLabel(l) }</label>
+			<input id="password" name="password" type="password" autocomplete="current-password" required/>
+		</div>
+		<button type="submit">{ msg.SignInButton(l) }</button>
+	</form>
+}
+
+// codeForm is a sign-in's second step: a plain form posting the one code
+// field to /login/code, with the next v carries, when it carries one. The
+// field takes a TOTP code or a recovery code, which holds letters, so it
+// asks for no numeric keypad; its autocomplete lets the browser fill in a
+// code it has. What was wrong with the code before, if anything, comes
+// first.
+templ codeForm(l msg.Lang, v codeView) {
+	<h1>{ msg.SecondStepTitle(l) }</h1>
+	<p id="code-intro">{ msg.SecondStepIntro(l) }</p>
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
+	}
+	<form method="post" action="/login/code">
+		if v.next != "" {
+			<input type="hidden" name="next" value={ v.next }/>
+		}
+		<div>
+			<label for="code">{ msg.CodeLabel(l) }</label>
+			<input id="code" name="code" type="text" autocomplete="one-time-code" aria-describedby="code-intro" required/>
+		</div>
+		<button type="submit">{ msg.SignInButton(l) }</button>
+	</form>
+}
+
+// provePasskey asks for the account's passkey, after a password that was
+// right, for an account whose rule lets no password alone through. Its
+// button is hidden: the passkey script shows it, once it can run the
+// ceremony, and a browser without script sees the heading alone.
+templ provePasskey(l msg.Lang) {
+	<h1>{ msg.ProveTitle(l) }</h1>
+	<button type="button" hidden>{ msg.PasskeySignInButton(l) }</button>
+}
+
+// startOver is the page of a step that has ended: why, and a link to sign
+// in again from the first step.
+templ startOver(l msg.Lang) {
+	<h1>{ msg.StartOverTitle(l) }</h1>
+	<p>{ msg.StartOverBody(l) }</p>
+	<p><a href="/login">{ msg.SignInLink(l) }</a></p>
+}

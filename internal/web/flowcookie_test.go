@@ -5,19 +5,13 @@ package web_test
 
 import (
 	"crypto/rand"
-	"encoding/base64"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/web"
 )
 
@@ -26,26 +20,7 @@ import (
 func newFlows(t *testing.T, base string) *app.Flows {
 	t.Helper()
 	s := newStore(t)
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "main.key")
-	if err := os.WriteFile(path, append(base64.StdEncoding.AppendEncode(nil, key), '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, 0o400); err != nil {
-		t.Fatal(err)
-	}
-	m, err := crypto.LoadMainKey(t.Context(), config.FromFile{Path: path}, nil, nil, slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	k, err := crypto.OpenKeyring(t.Context(), s, m, app.SealedFields()...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	flows, err := app.NewFlows(s, k, baseURL(t, base), time.Now, rand.Reader)
+	flows, err := app.NewFlows(s, newKeyring(t, s), baseURL(t, base), time.Now, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

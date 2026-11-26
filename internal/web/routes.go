@@ -163,12 +163,16 @@ type Site struct {
 	log    *slog.Logger
 	// reports is the limiter of CSP reports, as middleware.
 	reports httpx.Middleware
-	// The use cases the account pages run on. Only the sessions have a
-	// page yet; the others are for the account pages still to be built.
+	// The use cases the account pages run on. The sessions, the flows and
+	// the sign-in have pages; the others are for the account pages still
+	// to be built.
 	sessions    *app.Sessions
 	accounts    *app.Accounts
 	settings    *app.Settings
 	securityLog *app.SecurityLog
+	flows       *app.Flows
+	credentials *app.Credentials
+	signIn      *app.SignIn
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -210,13 +214,22 @@ func NewSite(d Deps) (*Site, error) {
 	if d.SecurityLog.Made() != nil {
 		missing("SecurityLog", "a SecurityLog that app.NewSecurityLog made")
 	}
+	if d.Flows.Made() != nil {
+		missing("Flows", "Flows that app.NewFlows made")
+	}
+	if d.Credentials.Made() != nil {
+		missing("Credentials", "Credentials that app.NewCredentials made")
+	}
+	if d.SignIn.Made() != nil {
+		missing("SignIn", "a SignIn that app.NewSignIn made")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	s := &Site{
 		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log,
 		reports: d.Reports.Middleware(d.IP), sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings,
-		securityLog: d.SecurityLog,
+		securityLog: d.SecurityLog, flows: d.Flows, credentials: d.Credentials, signIn: d.SignIn,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.mux)
@@ -237,8 +250,12 @@ func (s *Site) Handler() http.Handler {
 func (s *Site) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	s.Route(mux, "GET /{$}", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.home))
-	s.Route(mux, "GET "+signInPath, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.signIn))
+	// The sign-in's pages depend on the site's settings and the browser's
+	// flow, so no cache keeps them.
+	s.Route(mux, "GET "+signInPath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.signInPage)))
 	s.Route(mux, "POST "+signInPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signInPost))
+	s.Route(mux, "GET "+codePath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.codePage)))
+	s.Route(mux, "POST "+codePath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.codePost))
 	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
 	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
 	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))
@@ -270,20 +287,6 @@ func (s *Site) made() {
 func (s *Site) home(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	s.render(w, r, http.StatusOK, msg.SiteName(l), home(l))
-}
-
-// signIn serves the sign-in page.
-func (s *Site) signIn(w http.ResponseWriter, r *http.Request) {
-	l := msg.English
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.SignInTitle(l)), signInForm(l))
-}
-
-// signInPost answers the sign-in form with 501: signing in arrives with
-// users. It reads nothing the form sent.
-func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
-	l := msg.English
-	s.render(w, r, http.StatusNotImplemented, msg.PageTitle(l, msg.NotAvailableTitle(l)),
-		problemContent(l, msg.NotAvailableTitle(l), msg.NotAvailableBody(l)))
 }
 
 // render answers with status and the page content shows, inside the

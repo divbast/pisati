@@ -5,12 +5,17 @@ package web_test
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -23,6 +28,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/web"
@@ -54,16 +60,23 @@ type pisati struct {
 	sessions *app.Sessions
 	accounts *app.Accounts
 	settings *app.Settings
+	clock    func() time.Time
+	keys     *crypto.Keyring
+	creds    *app.Credentials
+	flows    *app.Flows
+	steps    *app.SignIn
 }
 
 // options change what newPisati makes. The zero options serve origin,
 // with the build's assets, the CSP-report limiter Pisati uses on the
-// wall clock, on a new store, reading the wall clock.
+// wall clock, on a new store with a keyring of its own, reading the wall
+// clock. A store shared by several sites comes with its keyring, keys.
 type options struct {
 	base    string
 	dev     config.Dev
 	reports *httpx.LimiterOptions
 	store   *store.Store
+	keys    *crypto.Keyring
 	clock   func() time.Time
 }
 
@@ -110,9 +123,26 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.settings, err = app.NewSettings(o.store); err != nil {
 		t.Fatalf("NewSettings: %v", err)
 	}
+	p.clock, p.keys = o.clock, o.keys
+	if p.keys == nil {
+		p.keys = newKeyring(t, o.store)
+	}
+	if p.creds, err = app.NewCredentials(o.store, p.keys, base, o.clock, rand.Reader); err != nil {
+		t.Fatalf("NewCredentials: %v", err)
+	}
+	if p.flows, err = app.NewFlows(o.store, p.keys, base, o.clock, rand.Reader); err != nil {
+		t.Fatalf("NewFlows: %v", err)
+	}
+	if p.steps, err = app.NewSignIn(app.SignInDeps{
+		Store: o.store, Accounts: p.accounts, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions,
+		Log: securityLog, Settings: p.settings, Verifier: newCheapVerifier(t),
+	}); err != nil {
+		t.Fatalf("NewSignIn: %v", err)
+	}
 	p.deps = web.Deps{
 		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Log: log,
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
+		Flows: p.flows, Credentials: p.creds, SignIn: p.steps,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -137,6 +167,197 @@ func (p *pisati) account(name string, r account.Role) account.Account {
 		p.t.Fatalf("Create(%s): %v", name, err)
 	}
 	return a
+}
+
+// newKeyring returns the keyring of s, opened with a main key of its own,
+// loaded from a key file mode 0400, as the operator gives one, with every
+// field Pisati seals given.
+func newKeyring(t testing.TB, s *store.Store) *crypto.Keyring {
+	t.Helper()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "main.key")
+	if err := os.WriteFile(path, append(base64.StdEncoding.AppendEncode(nil, key), '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	m, err := crypto.LoadMainKey(t.Context(), config.FromFile{Path: path}, nil, nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := crypto.OpenKeyring(t.Context(), s, m, app.SealedFields()...)
+	if err != nil {
+		t.Fatalf("OpenKeyring: %v", err)
+	}
+	return k
+}
+
+// cheapParams are the least argon2id params that ParseHash takes, which
+// the tests hash passwords with: Verify uses the params a hash was made
+// with, so each check takes microseconds.
+var cheapParams = auth.Params{Memory: 8, Time: 1, Threads: 1}
+
+// cheapVerifier verifies passwords as the Hasher does: a hash with the
+// params it was made with, and the zero Hash, which stands for no
+// account, against a decoy, here one made with cheapParams.
+type cheapVerifier struct {
+	decoy auth.Hash
+}
+
+func newCheapVerifier(t testing.TB) cheapVerifier {
+	t.Helper()
+	return cheapVerifier{decoy: cheapHash(t, "a decoy that no account has")}
+}
+
+func (v cheapVerifier) Verify(_ context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error) {
+	if h.String() == "" {
+		auth.Verify(p, v.decoy)
+		return auth.Mismatch{}, nil
+	}
+	return auth.Verify(p, h), nil
+}
+
+// cheapHash returns typed's hash, made with cheapParams.
+func cheapHash(t testing.TB, typed string) auth.Hash {
+	t.Helper()
+	p, err := auth.ParsePassword(typed)
+	if err != nil {
+		t.Fatalf("ParsePassword: %v", err)
+	}
+	var salt auth.Salt
+	if _, err := rand.Read(salt[:]); err != nil {
+		t.Fatal(err)
+	}
+	h, err := auth.HashPassword(p, salt, cheapParams)
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	return h
+}
+
+// exec runs a statement on the site's database, failing the test on an
+// error.
+func (p *pisati) exec(query string, args ...any) {
+	p.t.Helper()
+	if _, err := p.store.DB().ExecContext(p.t.Context(), query, args...); err != nil {
+		p.t.Fatalf("%s: %v", query, err)
+	}
+}
+
+// password gives a the password typed, hashed with cheapParams.
+func (p *pisati) password(a account.Account, typed string) {
+	p.t.Helper()
+	p.exec(`UPDATE users SET password_hash = ? WHERE id = ?`, cheapHash(p.t, typed).PHC(), a.ID)
+}
+
+// totp gives a a new TOTP key, sealed as Pisati seals one, confirmed by
+// the code of the step before now's, and returns it.
+func (p *pisati) totp(a account.Account) auth.TOTPKey {
+	p.t.Helper()
+	var b [20]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		p.t.Fatal(err)
+	}
+	key, err := auth.NewTOTPKey(b)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	sealed, err := p.keys.Seal(key.Raw(), app.TOTPField().Assoc(int64(a.ID)))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.exec(`UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ?`, sealed,
+		int64(auth.StepOf(p.clock()))-1, a.ID)
+	return key
+}
+
+// code returns key's code now, as a person types it.
+func (p *pisati) code(key auth.TOTPKey) string {
+	p.t.Helper()
+	step := auth.StepOf(p.clock())
+	if step < 0 {
+		p.t.Fatal("the clock is before 1970, which has no TOTP step")
+		return ""
+	}
+	return auth.HOTP(key, uint64(step)).Reveal()
+}
+
+// recoveryCodes gives a a set of recovery codes, and returns it.
+func (p *pisati) recoveryCodes(a account.Account) []auth.RecoveryCode {
+	p.t.Helper()
+	set := make([]auth.RecoveryCode, 0, auth.RecoveryCodesPerSet)
+	for range auth.RecoveryCodesPerSet {
+		var b [15]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			p.t.Fatal(err)
+		}
+		c, err := auth.NewRecoveryCode(b)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		d := c.Digest()
+		p.exec(`INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)`, a.ID, d[:])
+		set = append(set, c)
+	}
+	return set
+}
+
+// passkey gives a a passkey.
+func (p *pisati) passkey(a account.Account) {
+	p.t.Helper()
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		p.t.Fatal(err)
+	}
+	public, err := account.NewPublicID(b)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.exec(`INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
+		VALUES (?, ?, ?, x'00', 'Passkey', 1)`, public.String(), a.ID, b[:])
+}
+
+// fields returns the form the sign-in page posts: name and typed, and
+// next when it is not empty.
+func fields(name, typed, next string) url.Values {
+	v := url.Values{}
+	v.Set("username", name)
+	v.Set("password", typed)
+	if next != "" {
+		v.Set("next", next)
+	}
+	return v
+}
+
+// post sends form, as a browser posts it, to target, with cookies.
+func (p *pisati) post(target string, form url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	p.t.Helper()
+	return p.do(request{method: http.MethodPost, target: target, body: form.Encode(), cookies: cookies})
+}
+
+// setCookie returns the cookie named name that w sets, as the browser
+// sends it back, and whether w sets one, failing the test if it sets two.
+func setCookie(t testing.TB, w *httptest.ResponseRecorder, name string) (*http.Cookie, bool) {
+	t.Helper()
+	var found *http.Cookie
+	for _, v := range w.Header().Values("Set-Cookie") {
+		c, err := http.ParseSetCookie(v)
+		if err != nil {
+			t.Fatalf("Set-Cookie %q: %v", v, err)
+		}
+		if c.Name != name {
+			continue
+		}
+		if found != nil {
+			t.Fatalf("two Set-Cookie of %s: %q", name, w.Header().Values("Set-Cookie"))
+		}
+		found = c
+	}
+	return found, found != nil
 }
 
 // firefoxOnMac is the agent the tests' sessions sign in from, unless
@@ -376,7 +597,7 @@ func nonceOf(t *testing.T, w *httptest.ResponseRecorder) string {
 
 // wantCache fails the test unless w has Cache-Control cc, and, for the
 // public answer, Vary: Cookie.
-func wantCache(t *testing.T, w *httptest.ResponseRecorder, cc, when string) {
+func wantCache(t testing.TB, w *httptest.ResponseRecorder, cc, when string) {
 	t.Helper()
 	if got := w.Header().Get("Cache-Control"); got != cc {
 		t.Errorf("%s: Cache-Control %q, want %q", when, got, cc)

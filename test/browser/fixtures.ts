@@ -17,6 +17,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
 
 import { serve, type Pisati } from "./pisati.ts";
+import type { User } from "./users.ts";
 
 /** The options the configuration sets for every test. */
 export interface Options {
@@ -35,17 +36,20 @@ async function attachLog(testInfo: TestInfo, dir: string): Promise<void> {
 
 /**
  * The browser tests' test: each gets a Pisati of its own, pisati, whose
- * URL is the test's baseURL, so that page.goto("/login") visits it.
+ * URL is the test's baseURL, so that page.goto("/login") visits it, and
+ * which starts with the users the test asks for, with test.use, none by
+ * default.
  */
-export const test = base.extend<{ pisati: Pisati }, Options>({
+export const test = base.extend<{ pisati: Pisati; users: readonly User[] }, Options>({
   pisatiBinary: ["", { option: true, scope: "worker" }],
-  pisati: async ({ pisatiBinary }, use, testInfo) => {
+  users: [[], { option: true }],
+  pisati: async ({ pisatiBinary, users }, use, testInfo) => {
     if (pisatiBinary === "") {
       throw new Error("no pisati binary: run the suite with just browser, which builds one");
     }
     const dir = await mkdtemp(join(tmpdir(), "pisati-browser-"));
     try {
-      await serve(pisatiBinary, dir, use);
+      await serve(pisatiBinary, dir, users, use);
       if (testInfo.status !== testInfo.expectedStatus) {
         await attachLog(testInfo, dir);
       }

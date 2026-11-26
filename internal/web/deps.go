@@ -21,8 +21,8 @@ import (
 //     beside the page limiter every request passes; IP finds each
 //     client for it;
 //   - Log takes what the site logs;
-//   - Sessions, Accounts, Settings and SecurityLog are the use cases of
-//     the accounts the site's pages serve.
+//   - Sessions, Accounts, Settings, SecurityLog, Flows, Credentials and
+//     SignIn are the use cases of the accounts the site's pages serve.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
@@ -33,4 +33,7 @@ type Deps struct {
 	Accounts    *app.Accounts
 	Settings    *app.Settings
 	SecurityLog *app.SecurityLog
+	Flows       *app.Flows
+	Credentials *app.Credentials
+	SignIn      *app.SignIn
 }

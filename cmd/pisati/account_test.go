@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +93,105 @@ func TestServeSignedIn(t *testing.T) {
 	}
 	if status, _, _ := request(http.MethodGet, "/account", true); status != http.StatusSeeOther {
 		t.Errorf("GET /account after signing out = %d, want 303 to sign in", status)
+	}
+	if code := v.stop(); code != 0 {
+		t.Errorf("serve exited %d:\n%s", code, v.stderr.String())
+	}
+}
+
+// TestServeSignsInWithAPassword checks serve's site signs in with the
+// password an account holds, through its own hasher: a wrong password
+// gets the sign-in page again, and the right one a session, which is
+// served the account's page.
+func TestServeSignsInWithAPassword(t *testing.T) {
+	s := newSite(t)
+	v := s.serve(t)
+	alice := makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
+	const typed = "correct horse battery staple"
+	p, err := auth.ParsePassword(typed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var salt auth.Salt
+	if _, err := rand.Read(salt[:]); err != nil {
+		t.Fatal(err)
+	}
+	// The least params the hash takes, so that the check is quick: the
+	// hasher verifies with the params a hash was made with.
+	hash, err := auth.HashPassword(p, salt, auth.Params{Memory: 8, Time: 1, Threads: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	execIn(t, s.state, `UPDATE users SET password_hash = ? WHERE id = ?`, hash.PHC(), alice.ID)
+	// The rule that lets a user sign in with a password alone.
+	execIn(t, s.state, `UPDATE site_settings SET mfa_rule = 'relaxed'`)
+
+	public := fmt.Sprintf("http://127.0.0.1:%d", s.public)
+	shows := &http.Client{
+		Transport: client.Transport,
+		Timeout:   client.Timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	// answer is what send gets back: its status, Location, the session
+	// cookie it sets, if any, and its body.
+	type answer struct {
+		status         int
+		location, body string
+		session        *http.Cookie
+	}
+	// send sends method to path, with body as a form and cookie when it is
+	// not nil, and returns the answer.
+	send := func(method, path string, body url.Values, cookie *http.Cookie) answer {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, public+path, strings.NewReader(body.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if method == http.MethodPost {
+			req.Header.Set("Origin", s.env["PISATI_SERVER_BASE_URL"])
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		resp, err := shows.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if cerr := resp.Body.Close(); err != nil || cerr != nil {
+			t.Fatal(err, cerr)
+		}
+		a := answer{status: resp.StatusCode, location: resp.Header.Get("Location"), body: string(b)}
+		for _, c := range resp.Cookies() {
+			if c.Name == "pisati" && c.Value != "" {
+				a.session = c
+			}
+		}
+		return a
+	}
+	form := func(password string) url.Values {
+		f := url.Values{}
+		f.Set("username", "alice")
+		f.Set("password", password)
+		return f
+	}
+
+	if a := send(http.MethodPost, "/login", form(typed+"!"), nil); a.status != http.StatusOK ||
+		!strings.Contains(a.body, "The username or password is wrong.") || a.session != nil {
+		t.Errorf("a wrong password = %d; want 200 and the page saying so, and no session:\n%s", a.status, a.body)
+	}
+	a := send(http.MethodPost, "/login", form(typed), nil)
+	if a.status != http.StatusSeeOther || a.location != "/account" || a.session == nil {
+		t.Fatalf("the right password = %d to %q, session cookie %t; want 303 to /account with one", a.status,
+			a.location, a.session != nil)
+	}
+	if got := send(http.MethodGet, "/account", nil, a.session); got.status != http.StatusOK ||
+		!strings.Contains(got.body, "Sign-in and security") {
+		t.Errorf("GET /account with the new session = %d; want 200 and the sign-in and security page", got.status)
 	}
 	if code := v.stop(); code != 0 {
 		t.Errorf("serve exited %d:\n%s", code, v.stderr.String())

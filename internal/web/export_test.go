@@ -14,9 +14,11 @@ import (
 // a page a cache could otherwise keep.
 func StoreNothing(h http.Handler) http.Handler { return storeNothing(h) }
 
-// FlowToken is flowToken, for the tests: no handler reads the flow
-// cookie yet.
+// FlowToken is flowToken, for the tests.
 func FlowToken(r *http.Request, flows *app.Flows) (auth.Token, bool) { return flowToken(r, flows) }
+
+// ParseSecondCode is parseSecondCode, for the tests.
+func ParseSecondCode(s string) (app.SecondCode, bool) { return parseSecondCode(s) }
 
 // CachePolicy is cachePolicy, for the tests.
 func CachePolicy(h http.Handler) http.Handler { return cachePolicy(h) }

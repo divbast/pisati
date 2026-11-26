@@ -130,18 +130,23 @@ func TestLoginWorksWithoutJS(t *testing.T) {
 	}
 	w := p.do(request{method: strings.ToUpper(method), target: action, body: values.Encode()})
 
-	if w.Code != http.StatusNotImplemented {
-		t.Fatalf("posting the sign-in form = %d, want 501", w.Code)
+	// No account is someone: the answer is the sign-in page again, saying
+	// so, with the username kept and the password field empty.
+	if w.Code != http.StatusOK {
+		t.Fatalf("posting the sign-in form = %d, want 200", w.Code)
 	}
 	doc = parse(t, w)
-	if got := text(one(t, all(doc, "h1"), "headings")); got != msg.NotAvailableTitle(msg.English) {
-		t.Errorf("heading %q, want %q", got, msg.NotAvailableTitle(msg.English))
+	if got := text(one(t, all(doc, "h1"), "headings")); got != msg.SignInTitle(msg.English) {
+		t.Errorf("heading %q, want %q", got, msg.SignInTitle(msg.English))
 	}
-	if !strings.Contains(text(doc), msg.NotAvailableBody(msg.English)) {
-		t.Errorf("the page does not say %q", msg.NotAvailableBody(msg.English))
+	if !strings.Contains(text(doc), msg.SignInWrong(msg.English)) {
+		t.Errorf("the page does not say %q", msg.SignInWrong(msg.English))
 	}
-	if strings.Contains(w.Body.String(), typed) || strings.Contains(w.Body.String(), "someone") {
-		t.Error("the answer repeats what was posted")
+	if strings.Contains(w.Body.String(), typed) {
+		t.Error("the answer repeats the password posted")
+	}
+	if v, _ := attr(one(t, byAttr(doc, "input", "name", "username"), "username fields"), "value"); v != "someone" {
+		t.Errorf("the username field holds %q, want what was posted, someone", v)
 	}
 	wantCache(t, w, noStore, "POST /login")
 }

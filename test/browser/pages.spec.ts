@@ -7,14 +7,7 @@
 
 import type { Page } from "@playwright/test";
 
-import {
-  expectAtRest,
-  expectNoAxeViolations,
-  expect,
-  settle,
-  test,
-  themeCookie,
-} from "./fixtures.ts";
+import { expectAtRest, expectNoAxeViolations, expect, test, themeCookie } from "./fixtures.ts";
 
 /** A page a reader can reach by its address. */
 interface Visited {
@@ -76,25 +69,6 @@ for (const theme of themes) {
           await expectPage(page, visit, theme, `${visit.name}-${theme}-phone.png`);
         });
       }
-    });
-
-    // Sending the sign-in form answers that signing in is not available
-    // yet: the same error page as the 404's, with its own text.
-    test("the page the sign-in form answers with", async ({ page }) => {
-      await page.goto("/login");
-      await page.getByLabel("Username").fill("reader");
-      await page.getByLabel("Password").fill("a passphrase of some length");
-      const answer = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" && new URL(response.url()).pathname === "/login",
-      );
-      await page.getByRole("button", { name: "Sign in" }).click();
-      expect((await answer).status()).toBe(501);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not available yet");
-      // The pointer still rests where it clicked, and a button the new
-      // page has there takes its hover colour.
-      await settle(page);
-      await expectNoAxeViolations(page);
     });
   });
 }
