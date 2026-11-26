@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/tink-crypto/tink-go/v2/keyset"
 	tinkpb "github.com/tink-crypto/tink-go/v2/proto/tink_go_proto"
 	"golang.org/x/crypto/chacha20poly1305"
 	"google.golang.org/protobuf/proto"
@@ -376,18 +377,6 @@ func TestOpenKeyringRefusesWrongMainKey(t *testing.T) {
 }
 
 func TestMainKeyMismatchShowsNoLibraryText(t *testing.T) {
-	// What the library that keeps the keyset would say: its packages'
-	// names, and its own.
-	library := []string{"keyset.handle", "chacha20poly1305", "tink"}
-	wantNoLibraryText := func(t *testing.T, what string, err error) {
-		t.Helper()
-		for _, word := range library {
-			if strings.Contains(strings.ToLower(err.Error()), word) {
-				t.Errorf("%s: %q holds %q", what, err, word)
-			}
-		}
-	}
-
 	s := newStore(t)
 	m := newMainKey(t)
 	k := openKeyring(t, s, m)
@@ -420,11 +409,154 @@ func TestMainKeyMismatchShowsNoLibraryText(t *testing.T) {
 		openKeyring(t, s, m)
 		setKeysetRow(t, s, []byte{0xff, 0xff, 0xff})
 		_, err := crypto.OpenKeyring(t.Context(), s, m)
-		if err == nil || errors.Is(err, crypto.ErrMainKeyMismatch) {
-			t.Fatalf("OpenKeyring on a row that holds no keyset: %v; want an error that the database is damaged", err)
+		if !errors.Is(err, crypto.ErrKeysetDamaged) || errors.Is(err, crypto.ErrMainKeyMismatch) {
+			t.Fatalf("OpenKeyring on a row that holds no keyset: %v; want ErrKeysetDamaged", err)
 		}
 		wantNoLibraryText(t, "OpenKeyring on a row that holds no keyset", err)
 	})
+}
+
+// wantDamaged fails the test unless err wraps ErrKeysetDamaged, and not
+// ErrMainKeyMismatch, says what to do, and shows no library text.
+func wantDamaged(t *testing.T, what string, err error) {
+	t.Helper()
+	if !errors.Is(err, crypto.ErrKeysetDamaged) || errors.Is(err, crypto.ErrMainKeyMismatch) {
+		t.Fatalf("%s: %v; want ErrKeysetDamaged", what, err)
+	}
+	if !strings.Contains(err.Error(), "Restore the database from a backup, with the main key that encrypts its data keys") {
+		t.Errorf("%s: %q; want it to say to restore the database from a backup, with its main key", what, err)
+	}
+	wantNoLibraryText(t, what, err)
+}
+
+func TestKeysetDamaged(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		damage func(t *testing.T, s *store.Store, mainKey []byte)
+	}{
+		{"a row that holds no keyset", func(t *testing.T, s *store.Store, _ []byte) {
+			setKeysetRow(t, s, []byte("not a keyset"))
+		}},
+		{"a keyset of a key Pisati cannot use", func(t *testing.T, s *store.Store, mainKey []byte) {
+			ks := decryptKeyset(t, s, mainKey)
+			ks.Key[0].KeyData.TypeUrl = "type.googleapis.com/google.crypto.tink.NoSuchKey"
+			storeKeyset(t, s, mainKey, ks)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStore(t)
+			m, key := newMainKeyBytes(t)
+			k := openKeyring(t, s, m)
+			c.damage(t, s, key)
+			row := keysetRow(t, s)
+
+			other, err := crypto.OpenKeyring(t.Context(), s, m)
+			if other != nil {
+				t.Error("OpenKeyring on a damaged keyset returned a keyring")
+			}
+			wantDamaged(t, "OpenKeyring", err)
+			wantDamaged(t, "Rewrap", crypto.Rewrap(t.Context(), s, m, newMainKey(t)))
+			wantDamaged(t, "Rotate", crypto.Rotate(t.Context(), s, k))
+			wantRow(t, s, row, "a refused call")
+		})
+	}
+}
+
+func TestKeysetRowCap(t *testing.T) {
+	const limit = 1 << 20
+	t.Run("at the cap", func(t *testing.T) {
+		s := newStore(t)
+		m, key := newMainKeyBytes(t)
+		openKeyring(t, s, m)
+		primary := fillKeyset(t, s, key, limit)
+		row := keysetRow(t, s)
+
+		k := openKeyring(t, s, m)
+		sealed := seal(t, k, "value", "assoc")
+		if id := keyIDOf(sealed); id != primary {
+			t.Errorf("sealed under key %d, want the keyset's primary, %d", id, primary)
+		}
+		wantOpens(t, k, sealed, "assoc", "value")
+
+		// One more key would make a row OpenKeyring refuses: Rotate makes
+		// none.
+		err := crypto.Rotate(t.Context(), s, k)
+		if err == nil || errors.Is(err, crypto.ErrKeysetDamaged) {
+			t.Fatalf("Rotate of a keyset at the cap: %v; want an error that the data keys would take too much", err)
+		}
+		if !strings.Contains(err.Error(), "1,048,576 bytes") {
+			t.Errorf("Rotate of a keyset at the cap: %q; want it to name the cap, 1,048,576 bytes", err)
+		}
+		wantNoLibraryText(t, "Rotate of a keyset at the cap", err)
+		wantRow(t, s, row, "a refused Rotate")
+		if id := keyIDOf(seal(t, k, "value", "assoc")); id != primary {
+			t.Errorf("after a refused Rotate, Seal uses key %d, want %d", id, primary)
+		}
+		if j := jobRows(t, s); len(j) != 0 {
+			t.Errorf("a refused Rotate left %d jobs", len(j))
+		}
+	})
+
+	t.Run("a byte over the cap", func(t *testing.T) {
+		s := newStore(t)
+		m, key := newMainKeyBytes(t)
+		k := openKeyring(t, s, m)
+		fillKeyset(t, s, key, limit+1)
+		row := keysetRow(t, s)
+
+		other, err := crypto.OpenKeyring(t.Context(), s, m)
+		if other != nil {
+			t.Error("OpenKeyring on a row over the cap returned a keyring")
+		}
+		wantDamaged(t, "OpenKeyring on a row over the cap", err)
+		if !strings.Contains(err.Error(), "1,048,577 bytes") {
+			t.Errorf("OpenKeyring on a row over the cap: %q; want it to name the row's size, 1,048,577 bytes", err)
+		}
+		wantDamaged(t, "Rewrap of a row over the cap", crypto.Rewrap(t.Context(), s, m, newMainKey(t)))
+		wantDamaged(t, "Rotate of a row over the cap", crypto.Rotate(t.Context(), s, k))
+		wantRow(t, s, row, "a refused call")
+	})
+}
+
+func TestSealRefusesAnotherFormat(t *testing.T) {
+	// Pisati makes only XChaCha20-Poly1305 keys with Tink's prefix, whose
+	// values are 45 bytes longer and start 0x01 and the key's ID. A primary
+	// key of another kind, made here, writes another format.
+	for _, c := range []struct {
+		name     string
+		template *tinkpb.KeyTemplate
+	}{
+		{"no prefix", &tinkpb.KeyTemplate{TypeUrl: xchachaType, OutputPrefixType: tinkpb.OutputPrefixType_RAW}},
+		{"another prefix of the same length", &tinkpb.KeyTemplate{TypeUrl: xchachaType, OutputPrefixType: tinkpb.OutputPrefixType_CRUNCHY}},
+		{"another cipher, of a shorter nonce", &tinkpb.KeyTemplate{
+			TypeUrl: "type.googleapis.com/google.crypto.tink.ChaCha20Poly1305Key", OutputPrefixType: tinkpb.OutputPrefixType_TINK,
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newStore(t)
+			m, key := newMainKeyBytes(t)
+			openKeyring(t, s, m)
+			km := keyset.NewManager()
+			id, err := km.Add(c.template)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := km.SetPrimary(id); err != nil {
+				t.Fatal(err)
+			}
+			storeManaged(t, s, key, km)
+
+			k := openKeyring(t, s, m)
+			sealed, err := k.Seal([]byte("value"), []byte("assoc"))
+			if err == nil || sealed != nil {
+				t.Fatalf("Seal under a primary key of another format: % x, %v; want an error and no value", sealed, err)
+			}
+			if !strings.Contains(err.Error(), "bug in Pisati") {
+				t.Errorf("Seal under a primary key of another format: %q; want it to say it is a bug", err)
+			}
+			wantNoLibraryText(t, "Seal under a primary key of another format", err)
+		})
+	}
 }
 
 func TestKeyringConcurrent(t *testing.T) {

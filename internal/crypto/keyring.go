@@ -26,6 +26,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/tink-crypto/tink-go/v2/aead"
@@ -54,6 +55,12 @@ var (
 	// of data keys the database holds: not the key it was encrypted by,
 	// as when a database is restored without its main key.
 	ErrMainKeyMismatch = errors.New("the main key does not unwrap the data keys")
+	// ErrKeysetDamaged is a database whose row of data keys holds no
+	// keyset Pisati can use: the row is gone, larger than any Pisati
+	// writes, not a keyset, or a keyset of a key Pisati cannot use. A row
+	// the main key does not open is ErrMainKeyMismatch instead, as an AEAD
+	// cannot tell a changed row from one under another key.
+	ErrKeysetDamaged = errors.New("the database's data keys are damaged")
 	// ErrTooShort is a sealed value shorter than any Seal makes.
 	ErrTooShort = errors.New("sealed value too short")
 	// ErrUnknownVersion is a sealed value of a format version Open does
@@ -72,6 +79,21 @@ var (
 // with, so that nothing else the main key might encrypt opens as the
 // keyset.
 const keysetAssoc = "pisati keyset"
+
+// maxKeysetRow is the most bytes the keyset row may hold, 1 MiB: about
+// 9,000 keys, far more than rotations ever make. Pisati refuses a larger
+// row before it parses it, and writes none.
+const maxKeysetRow = 1 << 20
+
+// restoreFix is what an error about a damaged keyset says to do.
+const restoreFix = "Restore the database from a backup, with the main key that encrypts its data keys"
+
+// damaged returns an error wrapping ErrKeysetDamaged that says, as format
+// and args do, what is wrong with the database's data keys, and what to
+// do. It shows no error of Tink's.
+func damaged(format string, args ...any) error {
+	return explain.New(ErrKeysetDamaged, "%s, so the database is damaged. %s", fmt.Sprintf(format, args...), restoreFix)
+}
 
 // keyID is a data key's ID in the keyset: a 32-bit number Tink draws at
 // random for each new key, which four bytes of a sealed value name.
@@ -92,22 +114,23 @@ type keys struct {
 	held    map[keyID]struct{}
 }
 
-// newKeys returns the keyset h, ready to seal and open with.
+// newKeys returns the keyset h, ready to seal and open with. Its error is
+// Tink's, for the caller to word: a keyset read from the database that
+// fails here is damaged, and one Pisati has just made is a bug.
 func newKeys(h *keyset.Handle) (keys, error) {
-	const cannot = "Pisati cannot use the data keys it decrypted from the database, which is a bug in Pisati"
 	primitive, err := aead.New(h)
 	if err != nil {
-		return keys{}, explain.New(err, cannot)
+		return keys{}, err
 	}
 	primary, err := h.Primary()
 	if err != nil {
-		return keys{}, explain.New(err, cannot)
+		return keys{}, err
 	}
 	held := make(map[keyID]struct{}, h.Len())
 	for i := range h.Len() {
 		e, err := h.Entry(i)
 		if err != nil {
-			return keys{}, explain.New(err, cannot)
+			return keys{}, err
 		}
 		held[keyID(e.KeyID())] = struct{}{}
 	}
@@ -152,9 +175,11 @@ type Keyring struct {
 // It returns an error wrapping ErrMainKeyMismatch, changing nothing, when
 // s holds a keyset that m does not decrypt: the database is of no use
 // without the main key it was encrypted by, which must be restored with
-// it. A changed keyset is refused so too, as no key opens it. A nil or
-// unopened s, or the zero m, is refused with an error wrapping
-// ErrInvalid, naming every one.
+// it. A changed keyset is refused so too, as no key opens it. A row that
+// m opens but that holds no keyset Pisati can use, or one over 1 MiB, is
+// refused with an error wrapping ErrKeysetDamaged. A nil or unopened s,
+// or the zero m, is refused with an error wrapping ErrInvalid, naming
+// every one.
 //
 // The row holds the keyset as Tink writes it, with no list of its keys in
 // the clear, and OpenKeyring trusts none that a row holds: it reads the
@@ -186,17 +211,15 @@ func OpenKeyring(ctx context.Context, s *store.Store, m MainKey) (*Keyring, erro
 			if err := q.InsertKeyset(ctx, row); err != nil {
 				return err
 			}
-			ks, err = newKeys(h)
-			return err
+			if ks, err = newKeys(h); err != nil {
+				return explain.New(err, "Pisati cannot use the data keys it made, %s", bug)
+			}
+			return nil
 		}
 		if err != nil {
 			return err
 		}
-		h, err := readKeyset(m, encrypted)
-		if err != nil {
-			return err
-		}
-		ks, err = newKeys(h)
+		ks, err = readKeyset(m, encrypted)
 		return err
 	})
 	if err != nil {
@@ -226,31 +249,48 @@ func addPrimary(km *keyset.Manager) (*keyset.Handle, keyID, error) {
 }
 
 // readKeyset returns the keyset that encrypted, the keyset row, holds,
-// decrypted by m. It returns an error wrapping ErrMainKeyMismatch when m
-// does not open it, and an error that the database is damaged when the
-// row holds no keyset. Neither shows Tink's own text.
-func readKeyset(m MainKey, encrypted []byte) (*keyset.Handle, error) {
+// decrypted by m, ready to seal and open with. It returns an error
+// wrapping ErrMainKeyMismatch when m does not open it, and one wrapping
+// ErrKeysetDamaged for a row over 1 MiB, which it does not parse, for a
+// row that holds no keyset, and for a keyset of a key Pisati cannot use.
+// None shows Tink's own text. Once Tink has parsed the keyset, the
+// decrypted bytes are cleared.
+func readKeyset(m MainKey, encrypted []byte) (keys, error) {
+	if len(encrypted) > maxKeysetRow {
+		return keys{}, damaged("the database's data keys take %s, more than the %s Pisati ever writes",
+			explain.Bytes(int64(len(encrypted))), explain.Bytes(maxKeysetRow))
+	}
 	kek := &mainKeyAEAD{key: m}
+	defer kek.forget()
 	h, err := keyset.ReadWithAssociatedData(keyset.NewBinaryReader(bytes.NewReader(encrypted)), kek,
 		[]byte(keysetAssoc))
-	switch {
-	case err == nil:
-		return h, nil
-	case kek.refused:
-		return nil, explain.New(ErrMainKeyMismatch, "the main key does not decrypt the database's data keys, so it is "+
-			"not the main key that encrypts them. Give Pisati the main key that encrypts this database's data keys")
+	if err != nil {
+		if kek.refused {
+			return keys{}, explain.New(ErrMainKeyMismatch, "the main key does not decrypt the database's data keys, so "+
+				"it is not the main key that encrypts them. Give Pisati the main key that encrypts this database's "+
+				"data keys")
+		}
+		return keys{}, damaged("the database's data keys cannot be read, as what the database holds in their place is " +
+			"not data keys Pisati wrote")
 	}
-	return nil, explain.New(err, "the database's data keys cannot be read, as what the database holds in their place is "+
-		"not data keys Pisati wrote, so the database is damaged. Restore the database from a backup, with the main key "+
-		"that encrypts its data keys")
+	ks, err := newKeys(h)
+	if err != nil {
+		return keys{}, damaged("the database's data keys hold a key Pisati cannot use")
+	}
+	return ks, nil
 }
 
 // writeKeyset returns the keyset h encrypted by m, as the keyset row
-// holds it.
+// holds it. It refuses a row over 1 MiB, which readKeyset would refuse.
 func writeKeyset(m MainKey, h *keyset.Handle) ([]byte, error) {
 	var row bytes.Buffer
 	if err := h.WriteWithAssociatedData(keyset.NewBinaryWriter(&row), &mainKeyAEAD{key: m}, []byte(keysetAssoc)); err != nil {
 		return nil, explain.New(err, "Pisati cannot encrypt the data keys with the main key, %s", bug)
+	}
+	if row.Len() > maxKeysetRow {
+		return nil, fmt.Errorf("the data keys would take %s in the database, more than the %s Pisati reads, so Pisati "+
+			"stores no more of them. The data keys in use stay in use", explain.Bytes(int64(row.Len())),
+			explain.Bytes(maxKeysetRow))
 	}
 	return row.Bytes(), nil
 }

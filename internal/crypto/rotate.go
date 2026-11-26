@@ -62,11 +62,11 @@ func Rewrap(ctx context.Context, s *store.Store, from, to MainKey) error {
 		if err != nil {
 			return err
 		}
-		h, err := readKeyset(from, encrypted)
+		ks, err := readKeyset(from, encrypted)
 		if err != nil {
 			return err
 		}
-		row, err := writeKeyset(to, h)
+		row, err := writeKeyset(to, ks.handle)
 		if err != nil {
 			return err
 		}
@@ -104,8 +104,10 @@ func updateKeyset(ctx context.Context, q *storedb.Queries, row []byte) error {
 // did not return, or an s other than the one it was opened on. It returns
 // an error wrapping ErrMainKeyMismatch when the database's keyset is no
 // longer encrypted by k's main key, as after a Rewrap, and an error when
-// k's primary key is no longer the database's, or the database holds no
-// keyset: either way, open the keyring again. Rotates of one Keyring run
+// k's primary key is no longer the database's: either way, open the
+// keyring again. It returns an error wrapping ErrKeysetDamaged when the
+// keyset row is gone or damaged, and an error when one more key would
+// take the row past the 1 MiB Pisati reads. Rotates of one Keyring run
 // one at a time.
 func Rotate(ctx context.Context, s *store.Store, k *Keyring) error {
 	if err := k.opened(); err != nil {
@@ -126,8 +128,7 @@ func Rotate(ctx context.Context, s *store.Store, k *Keyring) error {
 	err = s.InTx(ctx, func(q *storedb.Queries) error {
 		encrypted, err := q.GetKeyset(ctx)
 		if errors.Is(err, sql.ErrNoRows) {
-			return explain.New(err, "the database holds no data keys, though the keyring was opened on it, so the "+
-				"keys changed after the keyring was opened. Open the keyring again")
+			return damaged("the database's data keys are missing: the row that holds them is gone")
 		}
 		if err != nil {
 			return err
@@ -135,19 +136,15 @@ func Rotate(ctx context.Context, s *store.Store, k *Keyring) error {
 		// Read here, under the write lock: after a Rewrap, a keyset
 		// encrypted by the keyring's old main key would leave no main key
 		// that opens it.
-		h, err := readKeyset(k.mainKey, encrypted)
+		stored, err := readKeyset(k.mainKey, encrypted)
 		if err != nil {
 			return err
 		}
-		primary, err := h.Primary()
-		if err != nil {
-			return explain.New(err, "Pisati cannot find the primary data key in the keys it decrypted, %s", bug)
-		}
-		if current := keyID(primary.KeyID()); current != old.primary {
+		if stored.primary != old.primary {
 			return fmt.Errorf("the database's primary data key is %d, but the keyring's is %d, so the keys changed "+
-				"after the keyring was opened. Open the keyring again", current, old.primary)
+				"after the keyring was opened. Open the keyring again", stored.primary, old.primary)
 		}
-		h, id, err := addPrimary(keyset.NewManagerFromHandle(h))
+		h, id, err := addPrimary(keyset.NewManagerFromHandle(stored.handle))
 		if err != nil {
 			return err
 		}
@@ -159,7 +156,7 @@ func Rotate(ctx context.Context, s *store.Store, k *Keyring) error {
 			return err
 		}
 		if next, err = newKeys(h); err != nil {
-			return err
+			return explain.New(err, "Pisati cannot use the data keys it made, %s", bug)
 		}
 		key, err := jobs.NewIdempotencyKey(reencryptKind + " " + strconv.FormatUint(uint64(id), 10))
 		if err != nil {

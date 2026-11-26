@@ -67,9 +67,9 @@ const (
 // MainKey is the main key, which encrypts the keyset of data keys the
 // database keeps. It never shows the key: String, fmt (every verb), slog
 // and encoding/json all show [redacted], also when a MainKey sits in
-// another value's unexported field. MainKeys do not compare with ==, which would
-// compare keys in variable time. The zero MainKey holds no key, and
-// OpenKeyring, Rewrap and Rotate refuse it.
+// another value's unexported field. MainKeys do not compare with ==,
+// which would compare keys in variable time. The zero MainKey holds no
+// key, and OpenKeyring, Rewrap and Rotate refuse it.
 type MainKey struct {
 	// A function rather than the key, as config.Secret holds one: fmt
 	// prints a function as its address, so even where it cannot call
@@ -167,6 +167,10 @@ type mainKeyAEAD struct {
 	// refused is whether Decrypt has refused a value that failed
 	// authentication.
 	refused bool
+	// opened holds what Decrypt returned, the keyset's keys in the clear,
+	// for forget to clear once Tink has parsed them: protobuf copies the
+	// bytes it parses, so nothing reads these after.
+	opened [][]byte
 }
 
 // The keyset's handle takes the AEAD the main key is.
@@ -185,7 +189,19 @@ func (a *mainKeyAEAD) Decrypt(sealed, assoc []byte) ([]byte, error) {
 	if errors.Is(err, errNotAuthentic) {
 		a.refused = true
 	}
+	if err == nil {
+		a.opened = append(a.opened, plain)
+	}
 	return plain, err
+}
+
+// forget clears every value Decrypt returned, as a best effort: the keys'
+// copies in memory are fewer, though Go and Tink keep others.
+func (a *mainKeyAEAD) forget() {
+	for _, b := range a.opened {
+		clear(b)
+	}
+	a.opened = nil
 }
 
 // LoadMainKey returns the main key from where src says it is. It checks

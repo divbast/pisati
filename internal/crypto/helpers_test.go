@@ -457,3 +457,117 @@ func (r *recorder) mentions(text string) bool {
 	}
 	return false
 }
+
+// testKEK is the main key's wrapping of the keyset as the package
+// documents it, rebuilt with x/crypto: XChaCha20-Poly1305 under the main
+// key's bytes, the nonce first. Tests hand it to Tink to write keysets of
+// their own making, as the AEAD Tink's keyset handle takes.
+type testKEK []byte
+
+func (k testKEK) Encrypt(plain, assoc []byte) ([]byte, error) {
+	aead, err := chacha20poly1305.NewX(k)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, nonceSize, nonceSize+len(plain)+tagSize)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return aead.Seal(nonce, nonce, plain, assoc), nil
+}
+
+func (k testKEK) Decrypt(sealed, assoc []byte) ([]byte, error) {
+	aead, err := chacha20poly1305.NewX(k)
+	if err != nil {
+		return nil, err
+	}
+	if len(sealed) < nonceSize {
+		return nil, errors.New("shorter than a nonce")
+	}
+	return aead.Open(nil, sealed[:nonceSize], sealed[nonceSize:], assoc)
+}
+
+// storeManaged stores the keyset km manages as the keyset row, encrypted
+// under mainKey, the main key's bytes, and written as Tink writes one.
+func storeManaged(t testing.TB, s *store.Store, mainKey []byte, km *keyset.Manager) {
+	t.Helper()
+	h, err := km.Handle()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row bytes.Buffer
+	if err := h.WriteWithAssociatedData(keyset.NewBinaryWriter(&row), testKEK(mainKey), []byte(keysetAssoc)); err != nil {
+		t.Fatal(err)
+	}
+	setKeysetRow(t, s, row.Bytes())
+}
+
+// fillKeyset stores as the keyset row a keyset of exactly size bytes,
+// written as Tink writes one, and returns its primary key's ID. It holds
+// the row's own primary key, then copies of that key under other IDs,
+// whose varint lengths it picks so that the row comes to size: IDs from
+// 1<<14 take 3 bytes, from 1<<21 4, and from 1<<28 5.
+func fillKeyset(t testing.TB, s *store.Store, mainKey []byte, size int) uint32 {
+	t.Helper()
+	ks := decryptKeyset(t, s, mainKey)
+	model := ks.GetKey()[0]
+	rowSize := func() int {
+		return proto.Size(&tinkpb.EncryptedKeyset{EncryptedKeyset: make([]byte, nonceSize+proto.Size(ks)+tagSize)})
+	}
+	free := func(id uint32) bool { return id != model.GetKeyId() }
+	next := uint32(1 << 14)
+	add := func() {
+		for !free(next) {
+			next++
+		}
+		k := proto.CloneOf(model)
+		k.KeyId = next
+		ks.Key = append(ks.Key, k)
+		next++
+	}
+	before := rowSize()
+	add()
+	per := rowSize() - before
+	for rowSize()+per <= size {
+		for range max(1, (size-rowSize())/per-1) {
+			add()
+		}
+	}
+	// Each key's ID raised from 3 bytes to 4, then 5, adds a byte.
+	for i := 1; rowSize() < size; i++ {
+		k := ks.Key[1+(i-1)%(len(ks.Key)-1)]
+		switch id := k.GetKeyId(); {
+		case id < 1<<21:
+			k.KeyId = id - 1<<14 + 1<<21
+		case id < 1<<28:
+			k.KeyId = id - 1<<21 + 1<<28
+		default:
+			t.Fatalf("cannot raise the keyset row from %d to %d bytes", rowSize(), size)
+		}
+		if !free(k.KeyId) {
+			t.Fatalf("the key ID %d is the primary's", k.KeyId)
+		}
+	}
+	if got := rowSize(); got != size {
+		t.Fatalf("the keyset row comes to %d bytes, want %d", got, size)
+	}
+	storeKeyset(t, s, mainKey, ks)
+	if got := len(keysetRow(t, s)); got != size {
+		t.Fatalf("the keyset row stored is %d bytes, want %d", got, size)
+	}
+	return model.GetKeyId()
+}
+
+// library is what the library that keeps the keyset says in its own
+// errors: its packages' names, and its own.
+var library = []string{"keyset.handle", "chacha20poly1305", "tink", "proto"}
+
+// wantNoLibraryText fails the test if err says any of library's words.
+func wantNoLibraryText(t testing.TB, what string, err error) {
+	t.Helper()
+	for _, word := range library {
+		if strings.Contains(strings.ToLower(err.Error()), word) {
+			t.Errorf("%s: %q holds %q", what, err, word)
+		}
+	}
+}

@@ -177,10 +177,13 @@ func TestRotateRefusesWhatItCannotUse(t *testing.T) {
 		t.Errorf("after a refused Rotate, Seal uses key %d, want %d", id, first)
 	}
 
-	// The row gone, there is no keyset to add a key to.
+	// The row gone, there is no keyset to add a key to, and opening the
+	// keyring again would make a new one: the database is damaged.
 	exec(t, s, `DELETE FROM keyset`)
-	if err := crypto.Rotate(t.Context(), s, k); err == nil {
-		t.Error("Rotate with no keyset row: no error")
+	err := crypto.Rotate(t.Context(), s, k)
+	wantDamaged(t, "Rotate with no keyset row", err)
+	if strings.Contains(err.Error(), "Open the keyring again") {
+		t.Errorf("Rotate with no keyset row: %q; opening the keyring again would make a new keyset", err)
 	}
 	if n := keysetRows(t, s); n != 0 {
 		t.Errorf("a refused Rotate made %d keyset rows", n)

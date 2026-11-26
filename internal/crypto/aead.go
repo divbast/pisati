@@ -4,6 +4,7 @@
 package crypto
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math"
 
@@ -59,10 +60,18 @@ func (k *Keyring) Seal(plain, assoc []byte) ([]byte, error) {
 	// Tink writes the header as its prefix, but does not authenticate it:
 	// it goes in the associated data, so that a value moved to another
 	// key's ID does not open, even under a key of the same bytes.
-	sealed, err := ks.aead.Encrypt(plain, associated(ks.header(), assoc))
+	header := ks.header()
+	sealed, err := ks.aead.Encrypt(plain, associated(header, assoc))
 	if err != nil {
 		return nil, explain.New(err, "Pisati cannot encrypt a value of %s, which is a bug in Pisati",
 			explain.Bytes(int64(len(plain))))
+	}
+	// The format is what the primary key writes: one that is not an
+	// XChaCha20-Poly1305 key with Tink's prefix would write another, which
+	// Open and the Reencrypter do not read as Pisati's.
+	if len(sealed) != len(plain)+sealedOverhead || !bytes.HasPrefix(sealed, header) {
+		return nil, explain.New(nil, "Pisati cannot encrypt a value of %s, as the primary data key does not write "+
+			"Pisati's format, %s", explain.Bytes(int64(len(plain))), bug)
 	}
 	return sealed, nil
 }
