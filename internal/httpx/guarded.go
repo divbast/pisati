@@ -93,21 +93,23 @@ func (o GuardedOptions) problems() []error {
 //
 // It sends only http and https URLs, and connects only to addresses
 // outside the ranges it refuses: private, shared, loopback, link-local,
-// multicast and reserved ones, and every special-purpose range IANA's
-// registries mark as not globally reachable, with the deprecated ones,
-// save one: an IPv4-mapped address (::ffff:0:0/96), which is how a
-// dual-stack socket spells IPv4, is checked as the IPv4 address it maps.
+// multicast and reserved ones, and every range IANA's two
+// special-purpose registries list, the deprecated ones included. Four of
+// them are marked globally reachable, but serve the AS112 DNS sink and
+// AMT multicast tunnelling, never the web. One is read as the IPv4
+// address it maps: an IPv4-mapped address (::ffff:0:0/96), which is how
+// a dual-stack socket spells IPv4.
 // A range is refused whole, with the few globally reachable service
 // addresses some hold, none of which serves the web:
 //
 //   - IPv4: 0.0.0.0/8, which holds the unspecified address, 10.0.0.0/8,
 //     100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
-//     192.0.0.0/24, 192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16,
-//     198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4 and
+//     192.0.0.0/24, 192.0.2.0/24, 192.31.196.0/24, 192.52.193.0/24,
+//     192.88.99.0/24, 192.168.0.0/16, 192.175.48.0/24, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4 and
 //     240.0.0.0/4;
 //   - IPv6: every address outside 2000::/3, the global unicast space,
 //     but NAT64's, and within it 2001::/23, which holds Teredo and
-//     2001:2::/48, 2001:db8::/32 and 3fff::/20. Outside 2000::/3 lie,
+//     2001:2::/48, 2001:db8::/32, 2620:4f:8000::/48 and 3fff::/20. Outside 2000::/3 lie,
 //     among others, the unspecified, loopback, IPv4-compatible and
 //     IPv4-translated addresses, the unique local, link-local, site-local
 //     and multicast ranges, 100::/64, 100:0:0:1::/64, 5f00::/16, and
@@ -385,8 +387,11 @@ func newAddressCheck() addressCheck {
 			"172.16.0.0/12",   // private (RFC 1918)
 			"192.0.0.0/24",    // IETF protocol assignments (RFC 6890)
 			"192.0.2.0/24",    // documentation, TEST-NET-1 (RFC 5737)
+			"192.31.196.0/24", // AS112 DNS sink (RFC 7535)
+			"192.52.193.0/24", // AMT multicast tunnelling (RFC 7450)
 			"192.88.99.0/24",  // deprecated 6to4 relay anycast (RFC 7526)
 			"192.168.0.0/16",  // private (RFC 1918)
+			"192.175.48.0/24", // direct delegation AS112 service (RFC 7534)
 			"198.18.0.0/15",   // benchmarking (RFC 2544)
 			"198.51.100.0/24", // documentation, TEST-NET-2 (RFC 5737)
 			"203.0.113.0/24",  // documentation, TEST-NET-3 (RFC 5737)
@@ -396,9 +401,10 @@ func newAddressCheck() addressCheck {
 		// The special-purpose ranges inside 2000::/3: every other one,
 		// IPv4-mapped addresses aside, lies outside it.
 		refused6: parse(
-			"2001::/23",     // IETF protocol assignments, with Teredo and benchmarking (RFC 2928)
-			"2001:db8::/32", // documentation (RFC 3849)
-			"3fff::/20",     // documentation (RFC 9637)
+			"2001::/23",         // IETF protocol assignments, with Teredo and benchmarking (RFC 2928)
+			"2001:db8::/32",     // documentation (RFC 3849)
+			"2620:4f:8000::/48", // direct delegation AS112 service (RFC 7534)
+			"3fff::/20",         // documentation (RFC 9637)
 		),
 		global6:   netip.MustParsePrefix("2000::/3"),     // global unicast (RFC 4291)
 		nat64:     netip.MustParsePrefix("64:ff9b::/96"), // the NAT64 well-known prefix (RFC 6052)

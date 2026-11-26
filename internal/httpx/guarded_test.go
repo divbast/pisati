@@ -155,6 +155,10 @@ func refusedRanges() []struct {
 		{name: "100.64.0.0/10", addrs: []string{"100.64.0.0", "100.127.255.255"}},
 		{name: "multicast", addrs: []string{"224.0.0.0", "239.255.255.255", "ff00::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"}},
 		{name: "240.0.0.0/4", addrs: []string{"240.0.0.0", "255.255.255.255"}},
+		{name: "AS112-v4 192.31.196.0/24", addrs: []string{"192.31.196.0", "192.31.196.1", "192.31.196.255"}},
+		{name: "AMT 192.52.193.0/24", addrs: []string{"192.52.193.0", "192.52.193.1", "192.52.193.255"}},
+		{name: "Direct Delegation AS112 192.175.48.0/24", addrs: []string{"192.175.48.0", "192.175.48.1", "192.175.48.255"}},
+		{name: "Direct Delegation AS112 2620:4f:8000::/48", addrs: []string{"2620:4f:8000::", "2620:4f:8000::1", "2620:4f:8000:ffff:ffff:ffff:ffff:ffff"}},
 		{name: "TEST-NET-1", addrs: []string{"192.0.2.0", "192.0.2.255"}},
 		{name: "TEST-NET-2", addrs: []string{"198.51.100.0", "198.51.100.255"}},
 		{name: "TEST-NET-3", addrs: []string{"203.0.113.0", "203.0.113.255"}},
@@ -197,6 +201,8 @@ func allowedAddrs() []string {
 		"192.88.98.255", "192.88.100.0", "192.167.255.255", "192.169.0.0",
 		"198.17.255.255", "198.20.0.0", "198.51.99.255", "198.51.101.0", "203.0.112.255",
 		"203.0.114.0", "223.255.255.255",
+		"192.31.195.255", "192.31.197.0", "192.52.192.255", "192.52.194.0", "192.175.47.255", "192.175.49.0",
+		"2620:4f:7fff:ffff:ffff:ffff:ffff:ffff", "2620:4f:8001::",
 		"2000::", "2001:db7:ffff:ffff:ffff:ffff:ffff:ffff", "2001:db9::", "2001:200::1", "2a00:1450:4001::1",
 		"2606:4700::1111", "3ffe:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "3fff:1000::",
 		"3fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
@@ -309,6 +315,76 @@ func TestGuardedClientRefuses(t *testing.T) {
 	})
 }
 
+// registryRanges are the address blocks of IANA's IPv4 and IPv6
+// special-purpose registries as fetched on 2026-11-26, one per block.
+// Each is refused from its first address to its last, but the two that
+// embed an IPv4 address: NAT64's well-known prefix and 6to4, which are
+// judged by the address they embed.
+func registryRanges() []string {
+	return []string{
+		// iana-ipv4-special-registry-1.csv
+		"0.0.0.0/8", "0.0.0.0/32", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+		"172.16.0.0/12", "192.0.0.0/24", "192.0.0.0/29", "192.0.0.8/32", "192.0.0.9/32", "192.0.0.10/32",
+		"192.0.0.170/32", "192.0.0.171/32", "192.0.2.0/24", "192.31.196.0/24", "192.52.193.0/24",
+		"192.88.99.0/24", "192.88.99.2/32", "192.168.0.0/16", "192.175.48.0/24", "198.18.0.0/15",
+		"198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4", "255.255.255.255/32",
+		// iana-ipv6-special-registry-1.csv
+		"::1/128", "::/128", "::ffff:0:0/96", "64:ff9b:1::/48", "100::/64", "100:0:0:1::/64", "2001::/23",
+		"2001::/32", "2001:1::1/128", "2001:1::2/128", "2001:1::3/128", "2001:2::/48", "2001:3::/32",
+		"2001:4:112::/48", "2001:10::/28", "2001:20::/28", "2001:30::/28", "2001:db8::/32",
+		"2620:4f:8000::/48", "3fff::/20", "5f00::/16", "fc00::/7", "fe80::/10",
+	}
+}
+
+// last returns the final address of p.
+func last(p netip.Prefix) netip.Addr {
+	b := p.Addr().AsSlice()
+	for i := p.Bits(); i < len(b)*8; i++ {
+		b[i/8] |= 0x80 >> (i % 8)
+	}
+	a, _ := netip.AddrFromSlice(b)
+	return a
+}
+
+func TestRefusesEveryRegistryRange(t *testing.T) {
+	t.Parallel()
+
+	refused := func(t *testing.T, a netip.Addr) bool {
+		t.Helper()
+		n := &fakeNet{}
+		_, _, err := fetch(t.Context(), t, guarded(t, httpx.DefaultGuardedOptions(), n), urlOf(a))
+		if !errors.Is(err, httpx.ErrAddressRefused) && !errors.Is(err, errNoConnection) {
+			t.Fatalf("%v: %v, want it refused or connected to", a, err)
+		}
+		return errors.Is(err, httpx.ErrAddressRefused)
+	}
+
+	for _, s := range registryRanges() {
+		p := netip.MustParsePrefix(s)
+		for _, a := range []netip.Addr{p.Addr(), last(p)} {
+			if !refused(t, a) {
+				t.Errorf("%v, the edge of %v: connected to, want refused", a, p)
+			}
+		}
+	}
+
+	// The two blocks that embed an IPv4 address: their edges embed
+	// refused addresses, and a public embedded address is allowed.
+	for _, s := range []string{"64:ff9b::/96", "2002::/16"} {
+		p := netip.MustParsePrefix(s)
+		for _, a := range []netip.Addr{p.Addr(), last(p)} {
+			if !refused(t, a) {
+				t.Errorf("%v, the edge of %v: connected to, want refused", a, p)
+			}
+		}
+	}
+	for _, s := range []string{"64:ff9b::808:808", "2002:808:808::1"} {
+		if a := netip.MustParseAddr(s); refused(t, a) {
+			t.Errorf("%v, which embeds 8.8.8.8: refused, want connected to", a)
+		}
+	}
+}
+
 // refusedV4 reports whether the GuardedClient should refuse a, an IPv4
 // address, worked out from net/netip's own classes where they cover a
 // range, and otherwise from the range itself.
@@ -319,6 +395,7 @@ func refusedV4(a netip.Addr) bool {
 	for _, p := range []string{
 		"0.0.0.0/8", "100.64.0.0/10", "240.0.0.0/4", "192.0.0.0/24", "192.0.2.0/24",
 		"192.88.99.0/24", "198.51.100.0/24", "203.0.113.0/24", "198.18.0.0/15",
+		"192.31.196.0/24", "192.52.193.0/24", "192.175.48.0/24",
 	} {
 		if netip.MustParsePrefix(p).Contains(a) {
 			return true
@@ -328,7 +405,10 @@ func refusedV4(a netip.Addr) bool {
 }
 
 func FuzzAddressSpellings(f *testing.F) {
-	for _, s := range []string{"10.0.0.1", "127.0.0.1", "1.2.3.4", "100.64.0.0", "255.255.255.255", "198.19.0.1", "8.8.8.8"} {
+	for _, s := range []string{
+		"10.0.0.1", "127.0.0.1", "1.2.3.4", "100.64.0.0", "255.255.255.255", "198.19.0.1", "8.8.8.8",
+		"192.31.196.1", "192.52.193.1", "192.175.48.1",
+	} {
 		b := netip.MustParseAddr(s).As4()
 		f.Add(b[0], b[1], b[2], b[3])
 	}
