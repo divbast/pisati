@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -747,5 +748,34 @@ func TestHealthzSeesTheDatabaseZeroed(t *testing.T) {
 	if found := v.stdout.logged(t, failed); len(found) != 1 || found[0]["level"] != "ERROR" ||
 		!strings.Contains(fmt.Sprint(found[0]["error"]), "the database file "+db+" does not start as a SQLite database does") {
 		t.Errorf("serve logged %v, want one error record of the check, naming the database file", found)
+	}
+}
+
+func TestServeRunsTheAccountSweeps(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	kept := makeAccount(t, s.state, "kept", account.RoleUser, account.StateActive)
+	long := time.Now().Add(-91 * 24 * time.Hour).UnixMilli()
+	// An account someone made for themselves an hour ago and never set up,
+	// and an event older than the security log keeps.
+	execIn(t, s.state, `INSERT INTO users (public_id, username, role, state, origin, webauthn_handle, created_at)
+		VALUES ('abandoned', 'abandoned', 'user', 'active', 'signup', x'01', ?)`, time.Now().Add(-time.Hour).UnixMilli())
+	execIn(t, s.state, `INSERT INTO security_events (user_id, kind, actor, at) VALUES (?, 'exported', 'account', ?)`, kept.ID, long)
+
+	v := s.serve(t)
+	within(t, "the account never set up is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM users WHERE username = 'abandoned'`) == 0
+	})
+	within(t, "the event past the retention is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM security_events WHERE at = ?`, long) == 0
+	})
+	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'kept'`); n != 1 {
+		t.Error("the sweep deleted an account the operator made")
+	}
+	if code := v.stop(); code != 0 {
+		t.Errorf("serve exited %d:\n%s", code, v.stderr.String())
+	}
+	if found := v.stdout.logged(t, "sweep did not finish"); len(found) != 0 {
+		t.Errorf("serve logged sweeps that did not finish: %v", found)
 	}
 }

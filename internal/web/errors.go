@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/web/msg"
@@ -20,6 +21,9 @@ import (
 //   - *app.Forbidden: 403;
 //   - *app.Unauthenticated: 303 See Other to /login, with the page asked
 //     for as next when parseLocalPath takes it;
+//   - *app.StepUpRequired: 303 See Other to /account/confirm, with the
+//     page to come back to once the visitor has confirmed it is them as
+//     next (returnPage), and Cache-Control: no-store;
 //   - *app.Invalid: 400, saying which rule its Reason names, and never
 //     what was sent;
 //   - *app.Conflict: 409;
@@ -44,6 +48,8 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		s.problem(w, r, http.StatusForbidden, msg.ForbiddenTitle(l), msg.ForbiddenBody(l))
 	case *app.Unauthenticated:
 		redirectToSignIn(w, r)
+	case *app.StepUpRequired:
+		s.redirectToConfirm(w, r)
 	case *app.Invalid:
 		s.problem(w, r, http.StatusBadRequest, msg.InvalidTitle(l), msg.InvalidReason(l, e.Reason))
 	case *app.Conflict:
@@ -88,4 +94,105 @@ func redirectToSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", target)
 	w.WriteHeader(http.StatusSeeOther)
+}
+
+// The pages a step-up involves.
+const (
+	// confirmPath is the page where a visitor confirms it is them.
+	confirmPath = "/account/confirm"
+	// accountPath is the account's own page, where a step-up comes back
+	// to when it has no page of its own to go back to.
+	accountPath = "/account"
+)
+
+// redirectToConfirm sends r to confirm that it is the account's own user:
+// 303 See Other to the confirm page, with the page returnPage gives as
+// next, and no cache keeping the answer, which depends on the Referer.
+func (s *Site) redirectToConfirm(w http.ResponseWriter, r *http.Request) {
+	next := s.returnPage(r, localPath{path: accountPath})
+	w.Header().Set("Location", confirmPath+"?"+url.Values{string(nextField): {next.String()}}.Encode())
+	w.Header().Set("Cache-Control", noStore)
+	w.WriteHeader(http.StatusSeeOther)
+}
+
+// returnPage returns the page r comes back to once the visitor has signed
+// in, or confirmed it is them, or fallback when it has none to go back to.
+// For a GET or a HEAD, that is the page r asked for, its path and query.
+// For any other method, such as a form's POST, it is the page that sent
+// r: its Referer's path, with no query, when the Referer is a URL of this
+// site, and its path a page (isPage). It is never the path a POST was
+// sent to, which may take no GET. Either way, the page must be one that
+// pageNext takes; otherwise it is fallback.
+func (s *Site) returnPage(r *http.Request, fallback localPath) localPath {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		if p, ok := pageNext(r.URL.RequestURI()); ok {
+			return p
+		}
+		return fallback
+	}
+	path, ok := refererPath(s.origin, r.Referer())
+	if !ok || !s.isPage(path) {
+		return fallback
+	}
+	if p, ok := pageNext(path); ok {
+		return p
+	}
+	return fallback
+}
+
+// refererPath returns the path of referer, a Referer header's value, when
+// it is a URL of the site at origin, which is a BaseURL's String: of the
+// same scheme, host and port, with no user information, and a path that
+// starts with /. The path is in the form it was sent in, its escapes kept,
+// and holds no // and no \, either as sent or once its escapes are
+// decoded. Any query or fragment is left out.
+func refererPath(origin, referer string) (string, bool) {
+	u, err := url.Parse(referer)
+	if err != nil || u.User != nil || u.Opaque != "" || u.Scheme+"://"+u.Host != origin {
+		return "", false
+	}
+	path := u.EscapedPath()
+	if !strings.HasPrefix(path, "/") || unsafePath(path) || unsafePath(u.Path) {
+		return "", false
+	}
+	return path, true
+}
+
+// unsafePath reports whether p holds // or \, which a browser may read
+// as the start of another host.
+func unsafePath(p string) bool {
+	return strings.Contains(p, "//") || strings.Contains(p, `\`)
+}
+
+// pageNext returns p as the next of a sign-in or a step-up, or false
+// unless parseLocalPath takes it and it holds no // and no \ anywhere:
+// stricter than the theme switch's next, as it comes from a header a page
+// does not choose.
+func pageNext(p string) (localPath, bool) {
+	if unsafePath(p) {
+		return localPath{}, false
+	}
+	return parseLocalPath(p)
+}
+
+// isPage reports whether a GET of path, a path of this site, shows a page
+// to come back to: any path but the static files', and but a route that
+// takes another method and no GET, as a form's target does, whose answer
+// the browser may be showing. A path no route takes is the 404 page, and
+// counts as one.
+func (s *Site) isPage(path string) bool {
+	u := &url.URL{Path: path}
+	if unescaped, err := url.PathUnescape(path); err == nil {
+		u.Path, u.RawPath = unescaped, path
+	}
+	// No route names a host, so the request needs none.
+	_, get := s.mux.Handler(&http.Request{Method: http.MethodGet, URL: u})
+	switch get {
+	case staticRoute:
+		return false
+	case pagesMissing:
+		_, post := s.mux.Handler(&http.Request{Method: http.MethodPost, URL: u})
+		return post == ""
+	}
+	return get != ""
 }

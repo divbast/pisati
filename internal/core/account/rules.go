@@ -5,6 +5,7 @@ package account
 
 import (
 	"errors"
+	"time"
 
 	"github.com/divbast/pisati/internal/core/auth"
 )
@@ -20,7 +21,8 @@ type Methods struct {
 
 // Account is an account as the rules see it, each field read and parsed
 // from what the store holds. ID is a real UserID, never zero: a function
-// that may find no account returns (Account, bool).
+// that may find no account returns (Account, bool). Created is when the
+// account was made, which pages and the CLI show; no rule reads it.
 type Account struct {
 	ID       auth.UserID
 	PublicID PublicID
@@ -28,6 +30,7 @@ type Account struct {
 	Role     Role
 	State    State
 	Methods  Methods
+	Created  time.Time
 }
 
 // Scope is what a session may do. The zero Scope is none, which allows

@@ -8,11 +8,51 @@ import (
 	"database/sql"
 )
 
+type AccountFailure struct {
+	UserID       int64
+	Failures     int64
+	LastFailedAt int64
+}
+
 type DataKey struct {
 	ID        int64
 	Wrapped   []byte
 	CreatedAt int64
 	State     string
+}
+
+type DeviceCookie struct {
+	TokenHash    []byte
+	UserID       int64
+	Failures     int64
+	LastFailedAt sql.NullInt64
+	CreatedAt    int64
+	ExpiresAt    int64
+}
+
+type Flow struct {
+	ID        int64
+	IDHash    []byte
+	Kind      string
+	UserID    sql.NullInt64
+	Payload   []byte
+	Attempts  int64
+	SpentAt   sql.NullInt64
+	CreatedAt int64
+	ExpiresAt int64
+}
+
+type Invite struct {
+	ID        int64
+	PublicID  string
+	TokenHash []byte
+	MakerID   sql.NullInt64
+	MadeBy    string
+	MaxUses   int64
+	Uses      int64
+	ExpiresAt int64
+	RevokedAt sql.NullInt64
+	CreatedAt int64
 }
 
 type Job struct {
@@ -29,10 +69,93 @@ type Job struct {
 	LastError      sql.NullString
 }
 
+type Notice struct {
+	ID        int64
+	PublicID  string
+	UserID    int64
+	Kind      string
+	CreatedAt int64
+	ExpiresAt int64
+}
+
+type OidcIdentity struct {
+	ID        int64
+	UserID    int64
+	Issuer    string
+	Subject   string
+	CreatedAt int64
+}
+
+type OneTimeLink struct {
+	ID        int64
+	TokenHash []byte
+	UserID    int64
+	Purpose   string
+	CreatedAt int64
+	ExpiresAt int64
+}
+
+type Passkey struct {
+	ID           int64
+	PublicID     string
+	UserID       int64
+	CredentialID []byte
+	Credential   []byte
+	Name         string
+	CreatedAt    int64
+	LastUsedAt   sql.NullInt64
+}
+
+type RecoveryCode struct {
+	UserID   int64
+	CodeHash []byte
+}
+
+type SecurityEvent struct {
+	ID           int64
+	UserID       int64
+	Kind         string
+	Method       sql.NullString
+	Factor       sql.NullString
+	Detail       sql.NullString
+	Actor        string
+	AgentBrowser sql.NullString
+	AgentSystem  sql.NullString
+	At           int64
+}
+
 type Session struct {
 	IDHash     []byte
 	UserID     sql.NullInt64
 	CreatedAt  int64
 	LastSeenAt int64
 	ExpiresAt  int64
+}
+
+type SiteSetting struct {
+	ID           int64
+	SignupMode   string
+	InviteMakers string
+	MfaRule      string
+}
+
+type User struct {
+	ID              int64
+	PublicID        string
+	Username        string
+	Role            string
+	State           string
+	Origin          string
+	InviteID        sql.NullInt64
+	WebauthnHandle  []byte
+	PasswordHash    sql.NullString
+	TotpSecret      []byte
+	TotpLastStep    sql.NullInt64
+	ApplicationNote sql.NullString
+	CreatedAt       int64
+	EnrolledAt      sql.NullInt64
+}
+
+type UsernameTombstone struct {
+	Username string
 }

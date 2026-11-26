@@ -42,7 +42,7 @@ func (english) serverErrorBody() string {
 }
 func (english) backHome() string { return "Go to the home page" }
 
-func (english) invalidReason(r app.Reason) string {
+func (e english) invalidReason(r app.Reason) string {
 	switch r {
 	case app.Required:
 		return "Something required was left empty."
@@ -54,6 +54,19 @@ func (english) invalidReason(r app.Reason) string {
 		return "Something you entered isn't allowed."
 	case app.Malformed:
 		return "Something you entered isn't in the right form."
+	case app.Taken:
+		return e.reasonTaken()
+	case app.Wrong:
+		return e.reasonWrong()
+	case app.Expired:
+		return e.reasonExpired()
+	case app.Mismatch:
+		return e.reasonMismatch()
 	}
 	return "Something you entered can't be used."
 }
+
+func (english) reasonTaken() string    { return "That username is taken. Choose another." }
+func (english) reasonWrong() string    { return "That isn't right. Check it and try again." }
+func (english) reasonExpired() string  { return "This has expired." }
+func (english) reasonMismatch() string { return "That doesn't match." }

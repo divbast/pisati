@@ -1,0 +1,216 @@
+-- SPDX-License-Identifier: AGPL-3.0-only
+-- SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+-- Accounts, the ways they sign in, the site's settings, and each
+-- account's security log. Every table is STRICT, every timestamp is an
+-- INTEGER count of milliseconds since the Unix epoch, UTC, and every
+-- column that holds one of a closed set's spellings is checked against
+-- the set. A row that belongs to an account goes with it: its foreign key
+-- deletes it with the account (ON DELETE CASCADE) unless it says
+-- otherwise, and each such key leads an index, so that the deletion, and
+-- each account's lists, find the rows without reading the whole table.
+-- Only a deleted account's username stays, as its tombstone.
+
+-- +goose Up
+
+-- One row an account. Its username is held in lower case, and is never
+-- given to another account once this one is gone (username_tombstones).
+-- origin is how the account was made; invite_id the invite that made it,
+-- while that invite is kept. webauthn_handle is the random user handle its
+-- passkeys carry, which names no one. password_hash, totp_secret and
+-- totp_last_step are NULL until the account has a password or a TOTP key;
+-- enrolled_at is NULL until the account has set up how it signs in.
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    public_id TEXT NOT NULL UNIQUE,
+    username TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'trusted', 'user')),
+    state TEXT NOT NULL CHECK (state IN ('pending', 'active', 'disabled')),
+    origin TEXT NOT NULL CHECK (origin IN ('cli', 'setup', 'signup', 'invite', 'provider')),
+    invite_id INTEGER REFERENCES invites (id) ON DELETE SET NULL,
+    webauthn_handle BLOB NOT NULL UNIQUE,
+    password_hash TEXT,
+    totp_secret BLOB,
+    totp_last_step INTEGER,
+    application_note TEXT,
+    created_at INTEGER NOT NULL,
+    enrolled_at INTEGER
+) STRICT;
+
+-- The site has one owner at most: a transfer of ownership demotes the
+-- owner before it promotes the next, in one transaction.
+CREATE UNIQUE INDEX users_one_owner ON users (role) WHERE role = 'owner';
+
+-- For the accounts an invite made, which lose it when it is deleted, and
+-- for the sweep, which gives back the use of an invite whose account it
+-- deletes.
+CREATE INDEX users_by_invite ON users (invite_id);
+
+-- The usernames of deleted accounts, which no account may take again.
+CREATE TABLE username_tombstones (
+    username TEXT PRIMARY KEY
+) STRICT, WITHOUT ROWID;
+
+-- The site's settings that an admin changes with the CLI: one row, which
+-- starts as the defaults.
+CREATE TABLE site_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    signup_mode TEXT NOT NULL DEFAULT 'closed' CHECK (signup_mode IN ('closed', 'approval', 'open')),
+    invite_makers TEXT NOT NULL DEFAULT 'admins' CHECK (invite_makers IN ('admins', 'everyone')),
+    mfa_rule TEXT NOT NULL DEFAULT 'required' CHECK (mfa_rule IN ('required', 'relaxed'))
+) STRICT;
+
+INSERT INTO site_settings (id) VALUES (1);
+
+-- An account's recovery codes, each kept only as its hash.
+CREATE TABLE recovery_codes (
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    code_hash BLOB NOT NULL,
+    PRIMARY KEY (user_id, code_hash)
+) STRICT, WITHOUT ROWID;
+
+-- An account's passkeys: each WebAuthn credential, as the library stores
+-- it, with the name its user gave it.
+CREATE TABLE passkeys (
+    id INTEGER PRIMARY KEY,
+    public_id TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    credential_id BLOB NOT NULL UNIQUE,
+    credential BLOB NOT NULL,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER
+) STRICT;
+
+CREATE INDEX passkeys_by_user ON passkeys (user_id);
+
+-- The OIDC provider accounts linked to an account: one a provider, and
+-- each provider account linked to one account at most.
+CREATE TABLE oidc_identities (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    issuer TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (issuer, subject),
+    UNIQUE (user_id, issuer)
+) STRICT;
+
+-- Invites, each kept only as its token's hash. An account made one, or the
+-- operator did, with the CLI, and an invite has a maker exactly when an
+-- account made it. uses counts the accounts it has made.
+CREATE TABLE invites (
+    id INTEGER PRIMARY KEY,
+    public_id TEXT NOT NULL UNIQUE,
+    token_hash BLOB NOT NULL UNIQUE,
+    maker_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
+    made_by TEXT NOT NULL CHECK (made_by IN ('user', 'operator')),
+    max_uses INTEGER NOT NULL CHECK (max_uses BETWEEN 1 AND 100),
+    uses INTEGER NOT NULL DEFAULT 0 CHECK (uses BETWEEN 0 AND max_uses),
+    expires_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    created_at INTEGER NOT NULL,
+    CHECK ((made_by = 'user') = (maker_id IS NOT NULL))
+) STRICT;
+
+CREATE INDEX invites_by_maker ON invites (maker_id);
+
+-- The one-time links the CLI prints, each kept only as its token's hash.
+CREATE TABLE one_time_links (
+    id INTEGER PRIMARY KEY,
+    token_hash BLOB NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('enrol', 'password')),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX one_time_links_by_user ON one_time_links (user_id);
+
+-- The steps of a sign-in or a set-up in progress, one a browser, each
+-- named by its ID's hash. payload is sealed with the keyring.
+CREATE TABLE flows (
+    id INTEGER PRIMARY KEY,
+    id_hash BLOB NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK (kind IN ('second-step', 'totp-setup', 'passkey', 'provider')),
+    user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
+    payload BLOB NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    spent_at INTEGER,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX flows_by_user ON flows (user_id);
+
+-- The failed sign-ins an account's throttle counts.
+CREATE TABLE account_failures (
+    user_id INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    failures INTEGER NOT NULL,
+    last_failed_at INTEGER NOT NULL
+) STRICT;
+
+-- The browsers that have signed in to an account, by their device
+-- cookie's hash, each with its own count of failed sign-ins.
+CREATE TABLE device_cookies (
+    token_hash BLOB NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    failures INTEGER NOT NULL DEFAULT 0,
+    last_failed_at INTEGER,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (token_hash, user_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX device_cookies_by_user ON device_cookies (user_id);
+
+-- Each account's security log: what happened to its sign-in methods and
+-- its sessions, who did it, from which browser and system, and never an
+-- IP address. method is the method of a sign-in, factor the factor added
+-- or removed, and detail what else the kind of event names, such as the
+-- role given. The browser and system are NULL for the operator's actions.
+CREATE TABLE security_events (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN (
+        'account-created', 'signed-in', 'method-added', 'method-removed', 'password-changed',
+        'recovery-codes-made', 'recovery-code-used', 'recovery-completed', 'provider-linked',
+        'provider-unlinked', 'session-revoked', 'other-sessions-revoked', 'signed-out-everywhere',
+        'exported', 'role-changed', 'disabled', 'enabled', 'reset', 'became-owner', 'gave-ownership',
+        'approved'
+    )),
+    method TEXT CHECK (method IN (
+        'passkey', 'password+totp', 'password', 'password+recovery', 'recovered', 'provider+mfa',
+        'provider+totp', 'provider', 'enrolment'
+    )),
+    factor TEXT CHECK (factor IN ('passkey', 'password', 'totp')),
+    detail TEXT,
+    actor TEXT NOT NULL CHECK (actor IN ('account', 'operator-cli')),
+    agent_browser TEXT CHECK (agent_browser IN ('other', 'firefox', 'chrome', 'safari', 'edge', 'opera', 'samsung')),
+    agent_system TEXT CHECK (agent_system IN ('other', 'windows', 'macos', 'ios', 'android', 'linux', 'chromeos')),
+    at INTEGER NOT NULL
+) STRICT;
+
+-- For an account's log, newest first.
+CREATE INDEX security_events_by_user ON security_events (user_id, at);
+
+-- For the sweep, which deletes the events past their retention.
+CREATE INDEX security_events_by_time ON security_events (at);
+
+-- The notices a change to an account's sign-in methods, or a recovery,
+-- raises, which every session of the account shows until they expire.
+CREATE TABLE notices (
+    id INTEGER PRIMARY KEY,
+    public_id TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('method-changed', 'recovery')),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX notices_by_user ON notices (user_id);
+
+
+-- For the sweep, which deletes the accounts never set up, the oldest
+-- first.
+CREATE INDEX users_unenrolled ON users (created_at) WHERE enrolled_at IS NULL;

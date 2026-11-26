@@ -18,7 +18,7 @@ import (
 )
 
 // newestVersion is the version of Pisati's newest migration.
-const newestVersion store.SchemaVersion = 1
+const newestVersion store.SchemaVersion = 2
 
 // migration is a goose migration that runs up.
 func migration(up string) *fstest.MapFile {
@@ -105,6 +105,30 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"jobs_by_state_finished_at": "index",
 		"data_keys":                 "strict table",
 		"data_keys_one_current":     "index",
+		"users":                     "strict table",
+		"users_one_owner":           "index",
+		"users_by_invite":           "index",
+		"users_unenrolled":          "index",
+		"username_tombstones":       "strict table",
+		"site_settings":             "strict table",
+		"recovery_codes":            "strict table",
+		"passkeys":                  "strict table",
+		"passkeys_by_user":          "index",
+		"oidc_identities":           "strict table",
+		"invites":                   "strict table",
+		"invites_by_maker":          "index",
+		"one_time_links":            "strict table",
+		"one_time_links_by_user":    "index",
+		"flows":                     "strict table",
+		"flows_by_user":             "index",
+		"account_failures":          "strict table",
+		"device_cookies":            "strict table",
+		"device_cookies_by_user":    "index",
+		"security_events":           "strict table",
+		"security_events_by_user":   "index",
+		"security_events_by_time":   "index",
+		"notices":                   "strict table",
+		"notices_by_user":           "index",
 	}
 	if got := tables(t, s); !maps.Equal(got, want) {
 		t.Errorf("schema = %v, want %v", got, want)

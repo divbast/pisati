@@ -36,14 +36,16 @@ import (
 
 const (
 	// drain is the one deadline a stop has, from the signal: the two
-	// listeners, the job worker and the session sweeper finish what they
+	// listeners, the job worker and the sweeps finish what they
 	// have within it, and telemetry sends what it holds in the time left.
 	// The job worker keeps the last second of it to record the outcomes
 	// of the jobs it cut off (jobs.Options.Reserve).
 	drain = 8 * time.Second
-	// sessionSweepEvery is how often serve deletes the sessions that have
-	// expired, after a first sweep as it starts.
-	sessionSweepEvery = 10 * time.Minute
+	// sweepEvery is how often serve deletes what has run out: the
+	// sessions that have expired, the security log's events past their
+	// retention, and the accounts never set up in time. Each sweep runs a
+	// first time as serve starts, before it serves anything.
+	sweepEvery = 10 * time.Minute
 	// checkWithin bounds /healthz's read of the database.
 	checkWithin = 2 * time.Second
 )
@@ -68,7 +70,7 @@ func (serveCmd) Run(ctx context.Context, h Host) error {
 }
 
 // serve checks and wires everything, and then serves the public listener,
-// the internal listener, the job worker and the session sweeper together
+// the internal listener, the job worker and the sweeps together
 // until ctx ends or one of them fails. Nothing listens or runs until every
 // check has passed, so a refusal never leaves Pisati half started. A stop
 // during the start is no failure: serve returns nil then. It records in l
@@ -383,12 +385,14 @@ type running struct {
 	public, internal     *http.Server
 	publicLn, internalLn net.Listener
 	worker               *jobs.Worker
-	sessions             *app.Sessions
+	// sweeps are what serve sweeps, in the order it sweeps them.
+	sweeps []app.Sweep
 }
 
 // start makes everything serve runs, in the database st has open: the
 // keyring, the job worker, with the leases a stopped run left released,
-// the sessions, telemetry, both listeners' handlers, and, last, the two
+// the sessions, the security log and the accounts, with a first round of
+// their sweeps, telemetry, both listeners' handlers, and, last, the two
 // listeners. On an error it leaves nothing open but st.
 func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *state, log *slog.Logger, l *life) (_ *running, err error) {
 	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
@@ -416,6 +420,24 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	}
 	sessions, err := app.NewSessions(st.db, h.Clock, h.Rand, cfg.Server.BaseURL, log)
 	if err != nil {
+		return nil, err
+	}
+	securityLog, err := app.NewSecurityLog(st.db, h.Clock, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := app.NewAccounts(app.AccountsDeps{Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand})
+	if err != nil {
+		return nil, err
+	}
+	// The first round, before anything listens, so that it runs beside no
+	// request; SweepEvery runs the next ones.
+	sweeps := []app.Sweep{
+		{What: "expired sessions", Run: sessions.Sweep},
+		{What: "security events past their retention", Run: securityLog.Sweep},
+		{What: "accounts never set up", Run: accounts.SweepUnenrolled},
+	}
+	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
 		return nil, err
 	}
 
@@ -466,7 +488,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		publicLn:    publicLn,
 		internalLn:  internalLn,
 		worker:      worker,
-		sessions:    sessions,
+		sweeps:      sweeps,
 	}, nil
 }
 
@@ -605,7 +627,7 @@ func healthz(db *store.Store, log *slog.Logger) http.Handler {
 	})
 }
 
-// serve runs both listeners, the job worker and the session sweeper under
+// serve runs both listeners, the job worker and the sweeps under
 // one group, until ctx ends or one of them fails. Then each stops taking
 // work, and they finish what they have together, within one deadline set
 // as the stop begins: drain from h.Clock's time. The servers' Shutdown
@@ -620,7 +642,7 @@ func healthz(db *store.Store, log *slog.Logger) http.Handler {
 // It returns nil once stopped, even when the deadline cut work off, and
 // every error of a listener that failed, joined.
 func (r *running) serve(ctx context.Context, h Host, l *life) error {
-	// Ended by a halt too, so that the worker and the sweeper stop taking
+	// Ended by a halt too, so that the worker and the sweeps stop taking
 	// work then, even had no signal ended ctx first.
 	serving, stopServing := context.WithCancel(ctx)
 	defer stopServing()
@@ -656,7 +678,7 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 		})
 	}
 	g.Go(func() error { return r.worker.Run(gctx) })
-	g.Go(func() error { return r.sessions.SweepEvery(gctx, sessionSweepEvery) })
+	g.Go(func() error { return app.SweepEvery(gctx, r.log, sweepEvery, r.sweeps...) })
 
 	err := g.Wait()
 	if !r.telStopping.CompareAndSwap(false, true) {

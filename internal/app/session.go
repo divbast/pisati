@@ -42,11 +42,6 @@ const (
 	// liveMaxAge is a new session cookie's Max-Age, in seconds: the
 	// session's absolute lifetime, which it is made with whole.
 	liveMaxAge = int(auth.AbsoluteLimit / time.Second)
-
-	// sweepBatch bounds how many sessions one sweep transaction deletes,
-	// so that a sweep holds the write lock only briefly at a time,
-	// however many sessions it has to delete.
-	sweepBatch = 500
 )
 
 // idEncoding returns how a session ID is spelt in its cookie: unpadded
@@ -375,7 +370,14 @@ func (s *Sessions) DestroyAllForUser(ctx context.Context, user auth.UserID) erro
 		return fmt.Errorf("app.Sessions.DestroyAllForUser was given the user ID %d, but a user ID is above 0, %s",
 			user, bug)
 	}
-	if _, err := s.store.Queries().DeleteUserSessions(ctx, sql.NullInt64{Int64: int64(user), Valid: true}); err != nil {
+	return s.endAll(ctx, s.store.Queries(), user)
+}
+
+// endAll deletes every session of user through q, which may run in a
+// caller's transaction, so that a change to the account and the end of its
+// sessions commit together.
+func (s *Sessions) endAll(ctx context.Context, q *storedb.Queries, user auth.UserID) error {
+	if _, err := q.DeleteUserSessions(ctx, sql.NullInt64{Int64: int64(user), Valid: true}); err != nil {
 		return fmt.Errorf("the user's sessions cannot be deleted from the database: %w", err)
 	}
 	return nil
@@ -391,51 +393,11 @@ func (s *Sessions) Sweep(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	now := s.clock().UnixMilli()
-	removed := 0
-	for {
-		var n int64
-		err := s.store.InTx(ctx, func(q *storedb.Queries) error {
-			var err error
-			n, err = q.SweepSessions(ctx, storedb.SweepSessionsParams{Now: now, Batch: sweepBatch})
-			return err
-		})
-		if err != nil {
-			return removed, fmt.Errorf("the expired sessions cannot be deleted from the database: %w", err)
-		}
-		removed += int(n)
-		if n < sweepBatch {
-			return removed, nil
-		}
+	n, err := sweepInBatches(ctx, s.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
+		return q.SweepSessions(ctx, storedb.SweepSessionsParams{Now: now, Batch: sweepBatch})
+	})
+	if err != nil {
+		return n, fmt.Errorf("the expired sessions cannot be deleted from the database: %w", err)
 	}
-}
-
-// SweepEvery runs Sweep at once, and then again each time every has
-// passed, until ctx ends; it returns nil then. A sweep that fails is
-// logged as a warning and changes nothing else: the next one runs on
-// time. A sweep cut off because ctx ended is no failure, and is not
-// logged. The batches a sweep committed before it was cut off stay
-// deleted.
-//
-// It returns an error at once, sweeping nothing, for an every that is not
-// positive, or for Sessions NewSessions did not make.
-func (s *Sessions) SweepEvery(ctx context.Context, every time.Duration) error {
-	if err := s.made(); err != nil {
-		return err
-	}
-	if every <= 0 {
-		return fmt.Errorf("app.Sessions.SweepEvery was given the interval %v, but it must be longer than 0, %s",
-			every, bug)
-	}
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-	for {
-		if _, err := s.Sweep(ctx); err != nil && ctx.Err() == nil {
-			s.log.WarnContext(ctx, "expired sessions not deleted", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-tick.C:
-		}
-	}
+	return n, nil
 }

@@ -1,0 +1,516 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
+)
+
+// The security log's numbers.
+const (
+	// SecurityLogRetention is how long the log keeps an event: 90 days,
+	// after which Sweep deletes it, and the log no longer shows it.
+	SecurityLogRetention = 90 * 24 * time.Hour
+	// SecurityPageEvents is how many events List gives: the newest 200,
+	// which the security page shows. All gives every event, for the
+	// export.
+	SecurityPageEvents = 200
+	// NoticeWindow is how long a notice shows in every session of its
+	// account: 14 days from the change that raised it.
+	NoticeWindow = 14 * 24 * time.Hour
+)
+
+// EventKind is what happened, as an account's security log records it.
+// String spells each as the database holds it. The zero EventKind is
+// none, which no event has.
+type EventKind uint8
+
+// The kinds of event.
+const (
+	// EventAccountCreated is the account made.
+	EventAccountCreated EventKind = iota + 1
+	// EventSignedIn is a completed sign-in, with its Method.
+	EventSignedIn
+	// EventMethodAdded is a sign-in factor set up, with its Factor.
+	EventMethodAdded
+	// EventMethodRemoved is a sign-in factor removed, with its Factor.
+	EventMethodRemoved
+	// EventPasswordChanged is the password replaced by another.
+	EventPasswordChanged
+	// EventRecoveryCodesMade is a new set of recovery codes made.
+	EventRecoveryCodesMade
+	// EventRecoveryCodeUsed is a sign-in with a recovery code.
+	EventRecoveryCodeUsed
+	// EventRecoveryCompleted is a new second factor set up after a
+	// sign-in with a recovery code.
+	EventRecoveryCompleted
+	// EventProviderLinked is an OIDC provider account linked.
+	EventProviderLinked
+	// EventProviderUnlinked is an OIDC provider account unlinked.
+	EventProviderUnlinked
+	// EventSessionRevoked is one session signed out.
+	EventSessionRevoked
+	// EventOtherSessionsRevoked is every session but the one asking
+	// signed out.
+	EventOtherSessionsRevoked
+	// EventSignedOutEverywhere is every session signed out.
+	EventSignedOutEverywhere
+	// EventExported is the account's data exported.
+	EventExported
+	// EventRoleChanged is a new role, which its Detail names.
+	EventRoleChanged
+	// EventDisabled is the account turned off.
+	EventDisabled
+	// EventEnabled is the account turned on again.
+	EventEnabled
+	// EventReset is the password, or every sign-in method, removed by the
+	// operator, so that the account sets up again.
+	EventReset
+	// EventBecameOwner is the account made the site's owner.
+	EventBecameOwner
+	// EventGaveOwnership is the site's ownership moved from the account to
+	// another.
+	EventGaveOwnership
+	// EventApproved is the account's application approved.
+	EventApproved
+)
+
+// String returns k as the database spells it, as in method-added; "" for
+// the zero EventKind and for any value that is not one of the constants.
+func (k EventKind) String() string {
+	switch k {
+	case EventAccountCreated:
+		return "account-created"
+	case EventSignedIn:
+		return "signed-in"
+	case EventMethodAdded:
+		return "method-added"
+	case EventMethodRemoved:
+		return "method-removed"
+	case EventPasswordChanged:
+		return "password-changed"
+	case EventRecoveryCodesMade:
+		return "recovery-codes-made"
+	case EventRecoveryCodeUsed:
+		return "recovery-code-used"
+	case EventRecoveryCompleted:
+		return "recovery-completed"
+	case EventProviderLinked:
+		return "provider-linked"
+	case EventProviderUnlinked:
+		return "provider-unlinked"
+	case EventSessionRevoked:
+		return "session-revoked"
+	case EventOtherSessionsRevoked:
+		return "other-sessions-revoked"
+	case EventSignedOutEverywhere:
+		return "signed-out-everywhere"
+	case EventExported:
+		return "exported"
+	case EventRoleChanged:
+		return "role-changed"
+	case EventDisabled:
+		return "disabled"
+	case EventEnabled:
+		return "enabled"
+	case EventReset:
+		return "reset"
+	case EventBecameOwner:
+		return "became-owner"
+	case EventGaveOwnership:
+		return "gave-ownership"
+	case EventApproved:
+		return "approved"
+	}
+	return ""
+}
+
+// Notice returns the notice an event of kind k raises, and false for a
+// kind that raises none: a change to the account's sign-in methods raises
+// NoticeMethodChanged, and a sign-in with a recovery code NoticeRecovery.
+func (k EventKind) Notice() (NoticeKind, bool) {
+	switch k {
+	case EventMethodAdded, EventMethodRemoved, EventPasswordChanged, EventRecoveryCodesMade, EventProviderLinked,
+		EventProviderUnlinked, EventReset, EventRecoveryCompleted:
+		return NoticeMethodChanged, true
+	case EventRecoveryCodeUsed:
+		return NoticeRecovery, true
+	case EventAccountCreated, EventSignedIn, EventSessionRevoked, EventOtherSessionsRevoked, EventSignedOutEverywhere,
+		EventExported, EventRoleChanged, EventDisabled, EventEnabled, EventBecameOwner, EventGaveOwnership,
+		EventApproved:
+	}
+	return 0, false
+}
+
+// NoticeKind is what a notice tells every session of its account. String
+// spells each as the database holds it. The zero NoticeKind is none.
+type NoticeKind uint8
+
+// The kinds of notice.
+const (
+	// NoticeMethodChanged says the account's sign-in methods changed.
+	NoticeMethodChanged NoticeKind = iota + 1
+	// NoticeRecovery says someone signed in with a recovery code.
+	NoticeRecovery
+)
+
+// String returns n as the database spells it, as in method-changed; ""
+// for the zero NoticeKind and for any value that is not one of the
+// constants.
+func (n NoticeKind) String() string {
+	switch n {
+	case NoticeMethodChanged:
+		return "method-changed"
+	case NoticeRecovery:
+		return "recovery"
+	}
+	return ""
+}
+
+// EventDetail is what an event names beyond its kind, its Method and its
+// Factor: for role-changed, the role given. It is built only from the
+// values of closed sets, by DetailRole, so it never holds text that a
+// request carried. The zero EventDetail is none.
+type EventDetail struct {
+	role account.Role
+}
+
+// DetailRole is the detail of a role-changed event: the role r given.
+func DetailRole(r account.Role) EventDetail {
+	return EventDetail{role: r}
+}
+
+// Role returns the role the detail names, or false when it names none.
+func (d EventDetail) Role() (account.Role, bool) {
+	return d.role, d.role != 0
+}
+
+// String returns the detail as the database spells it, as in admin; ""
+// for the zero EventDetail.
+func (d EventDetail) String() string {
+	return d.role.String()
+}
+
+// Event is one entry of an account's security log: when it happened,
+// what happened, with the sign-in Method of a signed-in, the Factor of a
+// method-added or method-removed, and the Detail its kind names, who did
+// it, and from which browser and system. The log records no IP address.
+// An operator's action has no browser: its Agent is the zero Agent.
+type Event struct {
+	At     time.Time
+	Kind   EventKind
+	Method auth.Method
+	Factor auth.Factor
+	Detail EventDetail
+	Actor  Actor
+	Agent  auth.Agent
+}
+
+// check returns an error unless e is an event that the log records, as
+// its kind says: a kind and an actor that are constants; a sign-in Method
+// on signed-in alone, and never enrolment or a recovered session, which
+// are no sign-ins; a Factor on method-added and method-removed alone; and
+// a role on role-changed alone. Each refusal is a bug in the caller.
+func (e Event) check() error {
+	var errs []error
+	if e.Kind.String() == "" {
+		errs = append(errs, fmt.Errorf("the event kind %d is not one the security log records", e.Kind))
+	}
+	if e.Actor.String() == "" {
+		errs = append(errs, fmt.Errorf("the actor %d is not one the security log records", e.Actor))
+	}
+	signIn := e.Method.String() != "" && e.Method != auth.MethodEnrolment && e.Method != auth.MethodRecovered
+	switch {
+	case e.Kind == EventSignedIn && !signIn:
+		errs = append(errs, fmt.Errorf("a sign-in is recorded with the method it signed in with, not %q", e.Method))
+	case e.Kind != EventSignedIn && e.Method != 0:
+		errs = append(errs, fmt.Errorf("an event of the kind %s has no sign-in method", e.Kind))
+	}
+	factored := e.Kind == EventMethodAdded || e.Kind == EventMethodRemoved
+	switch {
+	case factored && e.Factor.String() == "":
+		errs = append(errs, fmt.Errorf("an event of the kind %s is recorded with the factor it adds or removes", e.Kind))
+	case !factored && e.Factor != 0:
+		errs = append(errs, fmt.Errorf("an event of the kind %s has no factor", e.Kind))
+	}
+	role, named := e.Detail.Role()
+	switch {
+	case e.Kind == EventRoleChanged && role.String() == "":
+		errs = append(errs, errors.New("a role change is recorded with the role it gives"))
+	case e.Kind != EventRoleChanged && named:
+		errs = append(errs, fmt.Errorf("an event of the kind %s names no role", e.Kind))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("app.SecurityLog cannot record the event, %s: %w", bug, err)
+	}
+	return nil
+}
+
+// SecurityLog keeps each account's security log, and raises the notices
+// its events call for. Its methods are safe for concurrent use. The zero
+// SecurityLog has no database: its methods return an error.
+type SecurityLog struct {
+	store *store.Store
+	clock func() time.Time
+	rnd   io.Reader
+}
+
+// NewSecurityLog returns the security log kept in s, reading the time
+// from clock and drawing notices' public IDs from rnd, which must be safe
+// for concurrent use, as crypto/rand's Reader is. It returns an error for
+// a store Open did not return, or a nil clock or rnd.
+func NewSecurityLog(s *store.Store, clock func() time.Time, rnd io.Reader) (*SecurityLog, error) {
+	var errs []error
+	if s.DB() == nil {
+		errs = append(errs, errors.New("app.NewSecurityLog was given a store that store.Open did not return, "+bug))
+	}
+	if clock == nil {
+		errs = append(errs, errors.New("app.NewSecurityLog was given no clock, "+bug))
+	}
+	if rnd == nil {
+		errs = append(errs, errors.New("app.NewSecurityLog was given no random source, "+bug))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &SecurityLog{store: s, clock: clock, rnd: rnd}, nil
+}
+
+// made returns an error for a SecurityLog that NewSecurityLog did not
+// make.
+func (l *SecurityLog) made() error {
+	if l == nil || l.store == nil {
+		return errors.New("app.SecurityLog was used without app.NewSecurityLog, " + bug)
+	}
+	return nil
+}
+
+// logTx is the security log inside one write transaction, the one its
+// Queries run in. A use case makes one for its transaction, with in, and
+// records every event of that transaction through it: so it raises at
+// most one notice of each kind for each account, however many events of
+// the transaction call for one, as two changes made together are one
+// change to warn of.
+type logTx struct {
+	log *SecurityLog
+	q   *storedb.Queries
+	// raised holds each notice this transaction has raised.
+	raised map[raisedNotice]bool
+}
+
+// raisedNotice is a notice of kind raised for user.
+type raisedNotice struct {
+	user auth.UserID
+	kind NoticeKind
+}
+
+// in returns the security log inside the transaction q runs in.
+func (l *SecurityLog) in(q *storedb.Queries) *logTx {
+	return &logTx{log: l, q: q, raised: map[raisedNotice]bool{}}
+}
+
+// record adds e to the security log of user, which must be positive, in
+// the transaction. An e whose At is zero happened now, by the log's clock.
+// When e's kind raises a notice, record raises it too, expiring
+// NoticeWindow after e, unless this transaction has raised one of that
+// kind for user already, or user has not yet set up how it signs in: a
+// first enrolment is no change to warn of, so the enrolment records its
+// events before it marks the account set up. An event that check refuses
+// is a bug, and an error.
+func (t *logTx) record(ctx context.Context, user auth.UserID, e Event) error {
+	if err := t.log.made(); err != nil {
+		return err
+	}
+	if user <= 0 {
+		return fmt.Errorf("app.SecurityLog cannot record an event for the user ID %d, but a user ID is above 0, %s",
+			user, bug)
+	}
+	if err := e.check(); err != nil {
+		return err
+	}
+	if e.At.IsZero() {
+		e.At = t.log.clock()
+	}
+	p := storedb.InsertSecurityEventParams{
+		UserID: int64(user),
+		Kind:   e.Kind.String(),
+		Method: nullable(e.Method.String()),
+		Factor: nullable(e.Factor.String()),
+		Detail: nullable(e.Detail.String()),
+		Actor:  e.Actor.String(),
+		At:     e.At.UnixMilli(),
+	}
+	// The command line has no browser to record.
+	if e.Actor == ActorAccount {
+		p.AgentBrowser = nullable(e.Agent.Browser.String())
+		p.AgentSystem = nullable(e.Agent.System.String())
+	}
+	if err := t.q.InsertSecurityEvent(ctx, p); err != nil {
+		return fmt.Errorf("the event %s cannot be added to the security log: %w", e.Kind, err)
+	}
+	kind, ok := e.Kind.Notice()
+	if !ok || t.raised[raisedNotice{user, kind}] {
+		return nil
+	}
+	enrolled, err := t.q.UserEnrolled(ctx, int64(user))
+	if err != nil {
+		return fmt.Errorf("whether the account has set up how it signs in cannot be read from the database: %w", err)
+	}
+	if !enrolled {
+		return nil
+	}
+	var b [16]byte
+	if _, err := io.ReadFull(t.log.rnd, b[:]); err != nil {
+		return fmt.Errorf("the %d random bytes of a new notice's public ID cannot be read: %w", len(b), err)
+	}
+	id, err := account.NewPublicID(b)
+	if err != nil {
+		return fmt.Errorf("a new notice's public ID cannot be made: %w", err)
+	}
+	if err := t.q.InsertNotice(ctx, storedb.InsertNoticeParams{
+		PublicID:  id.String(),
+		UserID:    int64(user),
+		Kind:      kind.String(),
+		CreatedAt: e.At.UnixMilli(),
+		ExpiresAt: e.At.Add(NoticeWindow).UnixMilli(),
+	}); err != nil {
+		return fmt.Errorf("the notice %s cannot be stored: %w", kind, err)
+	}
+	t.raised[raisedNotice{user, kind}] = true
+	return nil
+}
+
+// nullable returns s as a column that may be NULL: NULL for "".
+func nullable(s string) sql.NullString {
+	return sql.NullString{String: s, Valid: s != ""}
+}
+
+// List returns the newest SecurityPageEvents events in the security log
+// of user, newest first, of those within SecurityLogRetention: what the
+// security page shows. An account with no events, or no account, has an
+// empty log.
+func (l *SecurityLog) List(ctx context.Context, user auth.UserID) ([]Event, error) {
+	if err := l.made(); err != nil {
+		return nil, err
+	}
+	rows, err := l.store.Queries().NewestSecurityEvents(ctx, storedb.NewestSecurityEventsParams{
+		UserID: int64(user), After: l.oldest(), Most: SecurityPageEvents,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("the security log cannot be read from the database: %w", err)
+	}
+	events := make([]Event, 0, len(rows))
+	for _, r := range rows {
+		e, err := eventOf(storedb.AllSecurityEventsRow(r))
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, e)
+	}
+	return events, nil
+}
+
+// All returns every event in the security log of user within
+// SecurityLogRetention, oldest first: what the account's export holds. The
+// retention bounds it.
+func (l *SecurityLog) All(ctx context.Context, user auth.UserID) ([]Event, error) {
+	if err := l.made(); err != nil {
+		return nil, err
+	}
+	rows, err := l.store.Queries().AllSecurityEvents(ctx, storedb.AllSecurityEventsParams{
+		UserID: int64(user), After: l.oldest(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("the security log cannot be read from the database: %w", err)
+	}
+	events := make([]Event, 0, len(rows))
+	for _, r := range rows {
+		e, err := eventOf(r)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, e)
+	}
+	return events, nil
+}
+
+// oldest returns the time, in Unix milliseconds, at or before which an
+// event is past SecurityLogRetention.
+func (l *SecurityLog) oldest() int64 {
+	return l.clock().Add(-SecurityLogRetention).UnixMilli()
+}
+
+// eventOf returns the Event a row of the security log holds, or an error
+// when the row holds a spelling this Pisati does not write. List's rows
+// are converted to All's, whose columns they share.
+func eventOf(r storedb.AllSecurityEventsRow) (Event, error) {
+	var errs []error
+	e := Event{At: time.UnixMilli(r.At).UTC()}
+	var err error
+	if e.Kind, err = parseSpelt(r.Kind, EventAccountCreated, "a kind of security event"); err != nil {
+		errs = append(errs, err)
+	}
+	if e.Actor, err = parseActor(r.Actor); err != nil {
+		errs = append(errs, err)
+	}
+	if r.Method.Valid {
+		if e.Method, err = auth.ParseMethod(r.Method.String); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if r.Factor.Valid {
+		if e.Factor, err = auth.ParseFactor(r.Factor.String); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if r.Detail.Valid {
+		role, err := account.ParseRole(r.Detail.String)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		e.Detail = DetailRole(role)
+	}
+	if r.AgentBrowser.Valid {
+		if e.Agent.Browser, err = auth.ParseBrowser(r.AgentBrowser.String); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if r.AgentSystem.Valid {
+		if e.Agent.System, err = auth.ParseSystem(r.AgentSystem.String); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return Event{}, fmt.Errorf("an event in the security log cannot be read: %w", err)
+	}
+	return e, nil
+}
+
+// Sweep deletes every event that is SecurityLogRetention old or older,
+// and returns how many it deleted. It deletes the oldest first, at most
+// 500 in each write transaction. On an error it returns the error and how
+// many it had deleted before it.
+func (l *SecurityLog) Sweep(ctx context.Context) (int, error) {
+	if err := l.made(); err != nil {
+		return 0, err
+	}
+	before := l.oldest()
+	n, err := sweepInBatches(ctx, l.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
+		return q.SweepSecurityEvents(ctx, storedb.SweepSecurityEventsParams{Before: before, Batch: sweepBatch})
+	})
+	if err != nil {
+		return n, fmt.Errorf("the security events past their retention cannot be deleted from the database: %w", err)
+	}
+	return n, nil
+}

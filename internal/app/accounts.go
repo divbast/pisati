@@ -1,0 +1,559 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
+)
+
+// The fields the account use cases name in an Invalid.
+const (
+	// FieldUsername is an account's username.
+	FieldUsername Field = "username"
+	// FieldRole is the role an account is given.
+	FieldRole Field = "role"
+)
+
+// UnenrolledLimit is how long an account that someone made for
+// themselves may go without setting up how it signs in: 30 minutes from
+// its making, after which SweepUnenrolled deletes it.
+const UnenrolledLimit = 30 * time.Minute
+
+// The ways the account use cases refuse a change that the account's state
+// does not allow, each beside a *Conflict.
+var (
+	// ErrOwnerDisabled is the site's owner asked to be turned off: the
+	// operator moves ownership to another account first.
+	ErrOwnerDisabled = errors.New("the site's owner cannot be turned off: ownership moves to another account first")
+	// ErrAwaitingApproval is a pending account asked to be turned on: an
+	// application is approved, not turned on.
+	ErrAwaitingApproval = errors.New("the account is waiting for its application to be approved")
+)
+
+// Origin is how an account was made: by the operator, with the CLI; as
+// the site's owner, through the setup page; by its user, through the
+// sign-up form, an invite or a first sign-in with the OIDC provider.
+// String spells each as the database holds it. The zero Origin is none.
+type Origin uint8
+
+// The origins.
+const (
+	// OriginCLI is the operator, with pisati user create.
+	OriginCLI Origin = iota + 1
+	// OriginSetup is the setup page, which makes the site's owner.
+	OriginSetup
+	// OriginSignup is the sign-up form, open or by application.
+	OriginSignup
+	// OriginInvite is an invite.
+	OriginInvite
+	// OriginProvider is a first sign-in with the OIDC provider.
+	OriginProvider
+)
+
+// String returns o as the database spells it, as in signup; "" for the
+// zero Origin and for any value that is not one of the constants.
+func (o Origin) String() string {
+	switch o {
+	case OriginCLI:
+		return "cli"
+	case OriginSetup:
+		return "setup"
+	case OriginSignup:
+		return "signup"
+	case OriginInvite:
+		return "invite"
+	case OriginProvider:
+		return "provider"
+	}
+	return ""
+}
+
+// actor returns who makes an account of origin o: the operator for
+// OriginCLI, and the visitor, as the account, for every other.
+func (o Origin) actor() Actor {
+	if o == OriginCLI {
+		return ActorOperatorCLI
+	}
+	return ActorAccount
+}
+
+// NewAccount is an account to make: its username, role and state, and how
+// it is made. It holds no sign-in method: every account starts with none,
+// and sets them up as it enrols.
+type NewAccount struct {
+	Username account.Username
+	Role     account.Role
+	State    account.State
+	Origin   Origin
+}
+
+// AccountsDeps is what NewAccounts builds Accounts from. Clock reads the
+// time; Rand, which must be safe for concurrent use, as crypto/rand's
+// Reader is, gives the accounts' public IDs and WebAuthn user handles.
+type AccountsDeps struct {
+	Store    *store.Store
+	Sessions *Sessions
+	Log      *SecurityLog
+	Clock    func() time.Time
+	Rand     io.Reader
+}
+
+// Accounts makes, reads and changes accounts, each change in one write
+// transaction with the events it adds to the account's security log. Its
+// methods are safe for concurrent use. The zero Accounts has no database:
+// its methods return an error.
+type Accounts struct {
+	store    *store.Store
+	sessions *Sessions
+	log      *SecurityLog
+	clock    func() time.Time
+	rnd      io.Reader
+}
+
+// NewAccounts returns the Accounts d describes, or an error naming each of
+// d's fields that is missing: a store Open did not return, or a nil
+// Sessions, SecurityLog, Clock or Rand.
+func NewAccounts(d AccountsDeps) (*Accounts, error) {
+	var errs []error
+	if d.Store.DB() == nil {
+		errs = append(errs, errors.New("app.NewAccounts was given a store that store.Open did not return, "+bug))
+	}
+	if d.Sessions == nil {
+		errs = append(errs, errors.New("app.NewAccounts was given no Sessions, "+bug))
+	}
+	if d.Log == nil {
+		errs = append(errs, errors.New("app.NewAccounts was given no SecurityLog, "+bug))
+	}
+	if d.Clock == nil {
+		errs = append(errs, errors.New("app.NewAccounts was given no clock, "+bug))
+	}
+	if d.Rand == nil {
+		errs = append(errs, errors.New("app.NewAccounts was given no random source, "+bug))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &Accounts{store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand}, nil
+}
+
+// made returns an error for Accounts that NewAccounts did not make.
+func (a *Accounts) made() error {
+	if a == nil || a.store == nil {
+		return errors.New("app.Accounts was used without app.NewAccounts, " + bug)
+	}
+	return nil
+}
+
+// Create makes the account n describes, by, and records account-created
+// in its security log, in one transaction, as create does.
+func (a *Accounts) Create(ctx context.Context, by Actor, n NewAccount) (account.Account, error) {
+	if err := a.made(); err != nil {
+		return account.Account{}, err
+	}
+	var made account.Account
+	err := a.store.InTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		made, err = a.create(ctx, q, by, n)
+		return err
+	})
+	if err != nil {
+		return account.Account{}, err
+	}
+	return made, nil
+}
+
+// create makes the account n describes, by, inside the transaction q
+// runs in, so that a caller makes it together with what goes with it,
+// and records account-created in its security log. The account has a new
+// public ID and WebAuthn user handle, no sign-in method, and has not set
+// up how it signs in. A username that an account has, or that a deleted
+// account's tombstone keeps, is an *Invalid{FieldUsername, Taken}; an
+// owner while there is one, a *Conflict. An n with a field missing, or
+// made by an actor its origin does not have, is a bug, and an error.
+func (a *Accounts) create(ctx context.Context, q *storedb.Queries, by Actor, n NewAccount) (account.Account, error) {
+	if err := n.check(by); err != nil {
+		return account.Account{}, err
+	}
+	unavailable, err := q.UsernameUnavailable(ctx, n.Username.String())
+	if err != nil {
+		return account.Account{}, fmt.Errorf("whether the username is taken cannot be read from the database: %w", err)
+	}
+	if unavailable != 0 {
+		return account.Account{}, &Invalid{Field: FieldUsername, Reason: Taken}
+	}
+	if n.Role == account.RoleOwner {
+		switch _, err := q.OwnerID(ctx); {
+		case err == nil:
+			return account.Account{}, fmt.Errorf("the site has an owner already: %w", &Conflict{})
+		case !errors.Is(err, sql.ErrNoRows):
+			return account.Account{}, fmt.Errorf("the site's owner cannot be read from the database: %w", err)
+		}
+	}
+	var publicID [16]byte
+	var handle [32]byte
+	if _, err := io.ReadFull(a.rnd, publicID[:]); err != nil {
+		return account.Account{}, fmt.Errorf("the %d random bytes of a new account's public ID cannot be read: %w",
+			len(publicID), err)
+	}
+	if _, err := io.ReadFull(a.rnd, handle[:]); err != nil {
+		return account.Account{}, fmt.Errorf("the %d random bytes of a new account's WebAuthn user handle cannot be "+
+			"read: %w", len(handle), err)
+	}
+	id, err := account.NewPublicID(publicID)
+	if err != nil {
+		return account.Account{}, fmt.Errorf("a new account's public ID cannot be made: %w", err)
+	}
+	// All zero is what a source that never filled the buffer leaves.
+	if handle == ([32]byte{}) {
+		return account.Account{}, fmt.Errorf("every one of the %d random bytes read for a new account's WebAuthn "+
+			"user handle is zero, which a working random source does not give, so no account is made", len(handle))
+	}
+	now := a.clock()
+	row, err := q.InsertUser(ctx, storedb.InsertUserParams{
+		PublicID:       id.String(),
+		Username:       n.Username.String(),
+		Role:           n.Role.String(),
+		State:          n.State.String(),
+		Origin:         n.Origin.String(),
+		WebauthnHandle: handle[:],
+		CreatedAt:      now.UnixMilli(),
+	})
+	if err != nil {
+		return account.Account{}, fmt.Errorf("the new account cannot be saved in the database: %w", err)
+	}
+	user := auth.UserID(row)
+	if err := a.log.in(q).record(ctx, user, Event{At: now, Kind: EventAccountCreated, Actor: by}); err != nil {
+		return account.Account{}, err
+	}
+	return account.Account{
+		ID:       user,
+		PublicID: id,
+		Username: n.Username,
+		Role:     n.Role,
+		State:    n.State,
+		Created:  time.UnixMilli(now.UnixMilli()).UTC(),
+	}, nil
+}
+
+// check returns an error unless n has every field, each a constant, and
+// is made by the actor its origin has: the operator for OriginCLI, and the
+// account for every other. Each refusal is a bug in the caller.
+func (n NewAccount) check(by Actor) error {
+	var errs []error
+	if n.Username == (account.Username{}) {
+		errs = append(errs, errors.New("it has no username"))
+	}
+	if n.Role.String() == "" {
+		errs = append(errs, fmt.Errorf("its role %d is not a role", n.Role))
+	}
+	if n.State.String() == "" {
+		errs = append(errs, fmt.Errorf("its state %d is not a state", n.State))
+	}
+	if n.Origin.String() == "" {
+		errs = append(errs, fmt.Errorf("its origin %d is not an origin", n.Origin))
+	} else if by != n.Origin.actor() {
+		errs = append(errs, fmt.Errorf("an account of the origin %s is made by %s, not %q", n.Origin, n.Origin.actor(), by))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("app.Accounts cannot make the account asked for, %s: %w", bug, err)
+	}
+	return nil
+}
+
+// Find returns the account named u, or false when there is none. The zero
+// Username names none.
+func (a *Accounts) Find(ctx context.Context, u account.Username) (account.Account, bool, error) {
+	if err := a.made(); err != nil {
+		return account.Account{}, false, err
+	}
+	return a.find(ctx, a.store.Queries(), u)
+}
+
+// find is Find, through q.
+func (a *Accounts) find(ctx context.Context, q *storedb.Queries, u account.Username) (account.Account, bool, error) {
+	if u == (account.Username{}) {
+		return account.Account{}, false, nil
+	}
+	row, err := q.AccountByUsername(ctx, u.String())
+	if errors.Is(err, sql.ErrNoRows) {
+		return account.Account{}, false, nil
+	}
+	if err != nil {
+		return account.Account{}, false, fmt.Errorf("the account cannot be read from the database: %w", err)
+	}
+	acct, err := accountOf(storedb.ListAccountsRow(row))
+	return acct, err == nil, err
+}
+
+// Get returns the account id, or false when there is none.
+func (a *Accounts) Get(ctx context.Context, id auth.UserID) (account.Account, bool, error) {
+	if err := a.made(); err != nil {
+		return account.Account{}, false, err
+	}
+	row, err := a.store.Queries().AccountByID(ctx, int64(id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return account.Account{}, false, nil
+	}
+	if err != nil {
+		return account.Account{}, false, fmt.Errorf("the account cannot be read from the database: %w", err)
+	}
+	acct, err := accountOf(storedb.ListAccountsRow(row))
+	return acct, err == nil, err
+}
+
+// List returns every account, in the order of their usernames.
+func (a *Accounts) List(ctx context.Context) ([]account.Account, error) {
+	if err := a.made(); err != nil {
+		return nil, err
+	}
+	rows, err := a.store.Queries().ListAccounts(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("the accounts cannot be read from the database: %w", err)
+	}
+	accounts := make([]account.Account, 0, len(rows))
+	for _, r := range rows {
+		acct, err := accountOf(r)
+		if err != nil {
+			return nil, err
+		}
+		accounts = append(accounts, acct)
+	}
+	return accounts, nil
+}
+
+// accountOf returns the Account a row of the account queries holds, its
+// sign-in methods counted in the same query, or an error when the row
+// holds a value this Pisati does not write. AccountByUsername's and
+// AccountByID's rows are converted to ListAccounts', whose columns they
+// share.
+func accountOf(r storedb.ListAccountsRow) (account.Account, error) {
+	var errs []error
+	username, err := account.ParseUsername(r.Username)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	id, ok := account.ParsePublicID(r.PublicID)
+	if !ok {
+		errs = append(errs, errors.New("its public ID is not one that Pisati makes"))
+	}
+	role, err := account.ParseRole(r.Role)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	state, err := account.ParseState(r.State)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	if r.ID <= 0 {
+		errs = append(errs, fmt.Errorf("its ID %d is not above 0", r.ID))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return account.Account{}, fmt.Errorf("an account in the database cannot be read: %w", err)
+	}
+	return account.Account{
+		ID:       auth.UserID(r.ID),
+		PublicID: id,
+		Username: username,
+		Role:     role,
+		State:    state,
+		Methods: account.Methods{
+			Passkeys:  int(r.Passkeys),
+			Providers: int(r.Providers),
+			Password:  r.HasPassword,
+			TOTP:      r.HasTotp,
+		},
+		Created: time.UnixMilli(r.CreatedAt).UTC(),
+	}, nil
+}
+
+// change runs fn on the account u, by, in one write transaction, with the
+// security log inside it: a *NotFound when there is no such account.
+func (a *Accounts) change(ctx context.Context, u account.Username, fn func(*storedb.Queries, *logTx, account.Account) error) error {
+	if err := a.made(); err != nil {
+		return err
+	}
+	return a.store.InTx(ctx, func(q *storedb.Queries) error {
+		acct, ok, err := a.find(ctx, q, u)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return &NotFound{}
+		}
+		return fn(q, a.log.in(q), acct)
+	})
+}
+
+// SetRole gives the account u the role r, by, and records role-changed,
+// naming r. A role it has already changes nothing, and records nothing.
+// Ownership moves only by TransferOwner: a change to or from the owner is
+// an *Invalid{FieldRole, NotAllowed} that wraps
+// account.ErrOwnerByTransfer. No account u is a *NotFound; an r that is
+// not a role, a bug, and an error.
+func (a *Accounts) SetRole(ctx context.Context, by Actor, u account.Username, r account.Role) error {
+	if r.String() == "" {
+		return fmt.Errorf("app.Accounts.SetRole was given the role %d, which is not a role, %s", r, bug)
+	}
+	return a.change(ctx, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
+		if err := account.CanSetRole(acct.Role, r); err != nil {
+			if errors.Is(err, account.ErrOwnerByTransfer) {
+				return fmt.Errorf("%w: %w", &Invalid{Field: FieldRole, Reason: NotAllowed}, err)
+			}
+			return fmt.Errorf("the account's role cannot be changed: %w", err)
+		}
+		if acct.Role == r {
+			return nil
+		}
+		if err := setRole(ctx, q, acct.ID, r); err != nil {
+			return err
+		}
+		return log.record(ctx, acct.ID, Event{Kind: EventRoleChanged, Detail: DetailRole(r), Actor: by})
+	})
+}
+
+// setRole gives the account id the role r, through q.
+func setRole(ctx context.Context, q *storedb.Queries, id auth.UserID, r account.Role) error {
+	if _, err := q.SetUserRole(ctx, storedb.SetUserRoleParams{Role: r.String(), ID: int64(id)}); err != nil {
+		return fmt.Errorf("the account's role cannot be changed in the database: %w", err)
+	}
+	return nil
+}
+
+// setState puts the account id in the state st, through q.
+func setState(ctx context.Context, q *storedb.Queries, id auth.UserID, st account.State) error {
+	if _, err := q.SetUserState(ctx, storedb.SetUserStateParams{State: st.String(), ID: int64(id)}); err != nil {
+		return fmt.Errorf("the account's state cannot be changed in the database: %w", err)
+	}
+	return nil
+}
+
+// Disable turns the account u off, by: it can no longer sign in, every
+// one of its sessions ends, and every browser it signed in from is
+// forgotten (its device cookies' rows deleted), all in one transaction
+// that records disabled. An account turned off already changes nothing,
+// and records nothing. The site's owner is a *Conflict wrapping
+// ErrOwnerDisabled, and no account u a *NotFound.
+func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) error {
+	return a.change(ctx, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
+		if acct.Role == account.RoleOwner {
+			return fmt.Errorf("%w: %w", &Conflict{}, ErrOwnerDisabled)
+		}
+		if acct.State == account.StateDisabled {
+			return nil
+		}
+		if err := setState(ctx, q, acct.ID, account.StateDisabled); err != nil {
+			return err
+		}
+		if err := a.sessions.endAll(ctx, q, acct.ID); err != nil {
+			return err
+		}
+		if _, err := q.DeleteUserDeviceCookies(ctx, storedb.DeleteUserDeviceCookiesParams{UserID: int64(acct.ID)}); err != nil {
+			return fmt.Errorf("the account's device cookies cannot be deleted from the database: %w", err)
+		}
+		return log.record(ctx, acct.ID, Event{Kind: EventDisabled, Actor: by})
+	})
+}
+
+// Enable turns the account u on again, by, and records enabled. An active
+// account changes nothing, and records nothing. A pending account is a
+// *Conflict wrapping ErrAwaitingApproval, and no account u a *NotFound.
+func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) error {
+	return a.change(ctx, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
+		switch acct.State {
+		case account.StateActive:
+			return nil
+		case account.StatePending:
+			return fmt.Errorf("%w: %w", &Conflict{}, ErrAwaitingApproval)
+		case account.StateDisabled:
+		}
+		if err := setState(ctx, q, acct.ID, account.StateActive); err != nil {
+			return err
+		}
+		return log.record(ctx, acct.ID, Event{Kind: EventEnabled, Actor: by})
+	})
+}
+
+// TransferOwner makes the account to the site's owner, by, in one
+// transaction: the owner there is, if any, becomes an admin first, as the
+// site has one owner at most, and records gave-ownership; then to becomes
+// the owner, and records became-owner. The owner itself changes nothing,
+// and records nothing. An account that is not active is a *Conflict
+// wrapping account.ErrNotActive, and no account to a *NotFound.
+func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Username) error {
+	return a.change(ctx, to, func(q *storedb.Queries, log *logTx, acct account.Account) error {
+		if acct.Role == account.RoleOwner {
+			return nil
+		}
+		if err := account.CanTakeOwnership(acct); err != nil {
+			return fmt.Errorf("%w: %w", &Conflict{}, err)
+		}
+		switch owner, err := q.OwnerID(ctx); {
+		case err == nil:
+			old := auth.UserID(owner)
+			if err := setRole(ctx, q, old, account.RoleAdmin); err != nil {
+				return err
+			}
+			if err := log.record(ctx, old, Event{Kind: EventGaveOwnership, Actor: by}); err != nil {
+				return err
+			}
+		case !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("the site's owner cannot be read from the database: %w", err)
+		}
+		if err := setRole(ctx, q, acct.ID, account.RoleOwner); err != nil {
+			return err
+		}
+		return log.record(ctx, acct.ID, Event{Kind: EventBecameOwner, Actor: by})
+	})
+}
+
+// SweepUnenrolled deletes every account that someone made for themselves,
+// through the sign-up form, an invite, the OIDC provider or the setup
+// page, and that has not set up how it signs in UnenrolledLimit after its
+// making, whatever sign-in methods it has stored so far. An account the
+// operator made with the CLI is never swept. A swept account was never
+// public, so it leaves no tombstone, and its username is free again; the
+// invite that made it, if any, gets its use back, in the same transaction,
+// and its sessions end. It returns how many it deleted, the oldest first,
+// at most 500 in each write transaction. On an error it returns the error
+// and how many it had deleted before it.
+func (a *Accounts) SweepUnenrolled(ctx context.Context) (int, error) {
+	if err := a.made(); err != nil {
+		return 0, err
+	}
+	before := a.clock().Add(-UnenrolledLimit).UnixMilli()
+	n, err := sweepInBatches(ctx, a.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
+		rows, err := q.UnenrolledAccounts(ctx, storedb.UnenrolledAccountsParams{MadeBefore: before, Batch: sweepBatch})
+		if err != nil {
+			return 0, err
+		}
+		for _, r := range rows {
+			if r.InviteID.Valid {
+				if err := q.GiveBackInviteUse(ctx, r.InviteID.Int64); err != nil {
+					return 0, err
+				}
+			}
+			if err := a.sessions.endAll(ctx, q, auth.UserID(r.ID)); err != nil {
+				return 0, err
+			}
+			if _, err := q.DeleteUser(ctx, r.ID); err != nil {
+				return 0, err
+			}
+		}
+		return int64(len(rows)), nil
+	})
+	if err != nil {
+		return n, fmt.Errorf("the accounts that were never set up cannot be deleted from the database: %w", err)
+	}
+	return n, nil
+}

@@ -99,9 +99,14 @@ func signedIn(next http.Handler) http.Handler {
 type Site struct {
 	assets *Assets
 	secure bool
+	// origin is the base URL's String: what a Referer of this site starts
+	// with.
+	origin string
 	log    *slog.Logger
 	// reports is the limiter of CSP reports, as middleware.
 	reports httpx.Middleware
+	// mux holds every route, and handler is mux inside the cache policy.
+	mux     *http.ServeMux
 	handler http.Handler
 }
 
@@ -134,8 +139,9 @@ func NewSite(assets *Assets, base config.BaseURL, reports *httpx.Limiter, ip htt
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	s := &Site{assets: assets, secure: base.IsHTTPS(), log: log, reports: reports.Middleware(ip)}
-	s.handler = cachePolicy(s.routes())
+	s := &Site{assets: assets, secure: base.IsHTTPS(), origin: base.String(), log: log, reports: reports.Middleware(ip)}
+	s.mux = s.routes()
+	s.handler = cachePolicy(s.mux)
 	return s, nil
 }
 
@@ -157,12 +163,20 @@ func (s *Site) routes() *http.ServeMux {
 	Route(mux, "POST /login", &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signInPost))
 	Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
 	Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
-	Route(mux, "GET /static/", &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
+	Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
 	// Every other GET finds no page. Other methods to a path no route
 	// takes are the mux's own 405.
-	Route(mux, "GET /", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.notFound))
+	Route(mux, pagesMissing, &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.notFound))
 	return mux
 }
+
+// The routes that serve no page of their own: the static files, and
+// every GET that no other route takes, which is answered with the 404
+// page. isPage knows them by these patterns.
+const (
+	staticRoute  = "GET /static/"
+	pagesMissing = "GET /"
+)
 
 // made panics unless NewSite made s.
 func (s *Site) made() {

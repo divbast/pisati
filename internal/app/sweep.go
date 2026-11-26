@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
+)
+
+// sweepBatch bounds how many rows one sweep transaction deletes, so that
+// a sweep holds the write lock only briefly at a time, however many rows
+// it has to delete.
+const sweepBatch = 500
+
+// Sweep is one of the sweeps SweepEvery runs: Run deletes what has run
+// out, and returns how many rows it deleted, and What names it in the
+// log, as in "expired sessions".
+type Sweep struct {
+	What string
+	Run  func(context.Context) (int, error)
+}
+
+// SweepNow runs each of sweeps once, one after another, as serve does
+// before it starts serving, so that nothing is left to sweep from before
+// it started, and no sweep runs beside its first requests. A sweep that
+// fails is logged to log as a warning, naming the sweep by its What and
+// saying how many rows it had deleted, and the sweeps after it run. A
+// sweep cut off because ctx ended is no failure, and is not logged, and
+// no sweep after it starts. What a sweep committed before it was cut off
+// stays deleted.
+//
+// It returns an error, sweeping nothing, for a nil log, no sweeps, or a
+// sweep with no What or no Run, each a bug.
+func SweepNow(ctx context.Context, log *slog.Logger, sweeps ...Sweep) error {
+	if err := checkSweeps("app.SweepNow", log, sweeps); err != nil {
+		return err
+	}
+	sweepRound(ctx, log, sweeps)
+	return nil
+}
+
+// SweepEvery runs each of sweeps, one after another, each time every has
+// passed, until ctx ends; it returns nil then. Every sweep of Pisati's
+// runs this way, in the one goroutine that calls SweepEvery, after
+// SweepNow has run them once: the expired sessions', the security log's
+// and the unenrolled accounts'. One after another, they hold no more than
+// one of the database's connections, and its write lock, at a time. Each
+// round is as SweepNow's: a failure is logged and stops none of the
+// others, and the next round runs on time.
+//
+// It returns an error at once, sweeping nothing, for an every that is not
+// positive, and as SweepNow does.
+func SweepEvery(ctx context.Context, log *slog.Logger, every time.Duration, sweeps ...Sweep) error {
+	err := checkSweeps("app.SweepEvery", log, sweeps)
+	if every <= 0 {
+		err = errors.Join(err, fmt.Errorf("app.SweepEvery was given the interval %v, but it must be longer than 0, %s",
+			every, bug))
+	}
+	if err != nil {
+		return err
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+		sweepRound(ctx, log, sweeps)
+	}
+}
+
+// checkSweeps returns an error, naming fn, for a nil log, no sweeps, or a
+// sweep with no What or no Run.
+func checkSweeps(fn string, log *slog.Logger, sweeps []Sweep) error {
+	var errs []error
+	if log == nil {
+		errs = append(errs, fmt.Errorf("%s was given no logger, %s", fn, bug))
+	}
+	if len(sweeps) == 0 {
+		errs = append(errs, fmt.Errorf("%s was given no sweep to run, %s", fn, bug))
+	}
+	for i, sw := range sweeps {
+		if sw.What == "" || sw.Run == nil {
+			errs = append(errs, fmt.Errorf("%s was given a sweep, the %d. of %d, with no name or nothing to run, %s",
+				fn, i+1, len(sweeps), bug))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// sweepRound runs each of sweeps once, in turn, as SweepNow says.
+func sweepRound(ctx context.Context, log *slog.Logger, sweeps []Sweep) {
+	for _, sw := range sweeps {
+		if ctx.Err() != nil {
+			return
+		}
+		if n, err := sw.Run(ctx); err != nil && ctx.Err() == nil {
+			log.WarnContext(ctx, "sweep did not finish", "sweep", sw.What, "deleted", n, "error", err)
+		}
+	}
+}
+
+// sweepInBatches runs batch, which deletes at most sweepBatch rows in the
+// transaction it is given and returns how many it deleted, in one write
+// transaction of s after another, until a batch deletes fewer than
+// sweepBatch, and returns how many rows they deleted in all. On an error
+// it returns the error, and how many the batches before it deleted, which
+// stay committed.
+func sweepInBatches(ctx context.Context, s *store.Store, batch func(context.Context, *storedb.Queries) (int64, error)) (int, error) {
+	removed := 0
+	for {
+		var n int64
+		if err := s.InTx(ctx, func(q *storedb.Queries) error {
+			var err error
+			n, err = batch(ctx, q)
+			return err
+		}); err != nil {
+			return removed, err
+		}
+		removed += int(n)
+		if n < sweepBatch {
+			return removed, nil
+		}
+	}
+}

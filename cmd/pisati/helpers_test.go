@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -27,7 +28,9 @@ import (
 
 	"go.uber.org/goleak"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -659,4 +662,58 @@ func expiredSession(t *testing.T, state string) []byte {
 		}
 	})
 	return id
+}
+
+// makeAccount makes the account name, with role r and in state st, in the
+// database of the state directory state, as pisati user create will, and
+// returns it.
+func makeAccount(t *testing.T, state, name string, r account.Role, st account.State) account.Account {
+	t.Helper()
+	var made account.Account
+	withStore(t, state, func(db *store.Store) {
+		base, err := config.ParseBaseURL("http://localhost:8080")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions, err := app.NewSessions(db, time.Now, rand.Reader, base, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		log, err := app.NewSecurityLog(db, time.Now, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		accounts, err := app.NewAccounts(app.AccountsDeps{Store: db, Sessions: sessions, Log: log, Clock: time.Now, Rand: rand.Reader})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := account.ParseUsername(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made, err = accounts.Create(t.Context(), app.ActorOperatorCLI, app.NewAccount{Username: u, Role: r, State: st, Origin: app.OriginCLI})
+		if err != nil {
+			t.Fatalf("Create(%s): %v", name, err)
+		}
+	})
+	return made
+}
+
+// query returns the one integer query returns from the database of the
+// state directory state.
+func query(t *testing.T, state, q string, args ...any) int {
+	t.Helper()
+	var n int
+	withStore(t, state, func(db *store.Store) { n = count(t, db, q, args...) })
+	return n
+}
+
+// execIn runs q on the database of the state directory state.
+func execIn(t *testing.T, state, q string, args ...any) {
+	t.Helper()
+	withStore(t, state, func(db *store.Store) {
+		if _, err := db.DB().ExecContext(t.Context(), q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	})
 }
