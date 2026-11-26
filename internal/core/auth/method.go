@@ -65,7 +65,9 @@ func (m Method) String() string {
 // wrapping ErrInvalid for any other s, "" included. Its errors never
 // repeat s.
 func ParseMethod(s string) (Method, error) {
-	for m := MethodPasskey; m <= MethodEnrolment; m++ {
+	// The constants are consecutive and String spells each, so the first
+	// value it does not spell is past the last, however many are added.
+	for m := MethodPasskey; m.String() != ""; m++ {
 		if m.String() == s {
 			return m, nil
 		}
@@ -107,7 +109,9 @@ func (f Factor) String() string {
 // wrapping ErrInvalid for any other s, "" included. Its errors never
 // repeat s.
 func ParseFactor(s string) (Factor, error) {
-	for f := FactorPasskey; f <= FactorTOTP; f++ {
+	// The constants are consecutive and String spells each, so the first
+	// value it does not spell is past the last, however many are added.
+	for f := FactorPasskey; f.String() != ""; f++ {
 		if f.String() == s {
 			return f, nil
 		}

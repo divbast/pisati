@@ -44,10 +44,12 @@ func tokenEncoding() *base64.Encoding {
 // from random bytes and ParseToken reads one back. Reveal gives its
 // spelling, to send, and Digest what to store in its place.
 //
-// fmt (every verb), slog and encoding/json show a Token as [redacted],
-// also when it sits in another value's unexported field. The zero Token
-// is no token: its Reveal is "" and its Digest the zero Digest, which
-// matches nothing. Tokens do not compare with ==.
+// fmt (every verb), slog and encoding/json show a Token as [redacted].
+// The token never shows, also when a Token sits in another value's
+// unexported field: fmt prints only a func's address there, and
+// encoding/json skips the field. The zero Token is no token: its Reveal
+// is "" and its Digest the zero Digest, which matches nothing. Tokens do
+// not compare with ==.
 type Token struct {
 	// A function rather than the bytes, for the reason Password holds one:
 	// fmt prints a function as its address.
@@ -112,11 +114,4 @@ func (Token) Format(f fmt.State, _ rune) {
 // which use it, never show the token.
 func (Token) MarshalText() ([]byte, error) {
 	return []byte(redacted), nil
-}
-
-// refuseZero returns the error a constructor named fn returns when the n
-// random bytes it was given for what are all zero.
-func refuseZero(fn, what string, n int) error {
-	return refuse("auth.%s was given %d bytes that are all zero, but %s is %d bytes from crypto/rand, which is a bug "+
-		"in Pisati", fn, n, what, n)
 }

@@ -25,11 +25,13 @@ const (
 // ErrRecoveryCodeForm is what a user typed for a recovery code that does
 // not read as one. ParseRecoveryCode returns it as it is, unwrapped, so
 // its message is fixed and never holds what was typed.
-var ErrRecoveryCodeForm = errors.New("the recovery code is not 24 characters, each a letter or a digit from 2 to 7")
+var ErrRecoveryCodeForm = errors.New("the recovery code is not one Pisati could have given: those are 24 of the " +
+	"letters A to Z and the digits 2 to 7, in either case, where 0, 1 and 8 count as O, I and B, and spaces and " +
+	"hyphens do not count")
 
-// recoveryEncoding returns RFC 4648 base32 without padding, which 15 bytes
-// do not need.
-func recoveryEncoding() *base32.Encoding {
+// unpaddedBase32 returns RFC 4648 base32 without padding, as a recovery
+// code and a TOTP key are written: their 15 and 20 bytes need none.
+func unpaddedBase32() *base32.Encoding {
 	return base32.StdEncoding.WithPadding(base32.NoPadding)
 }
 
@@ -40,9 +42,11 @@ func recoveryEncoding() *base32.Encoding {
 // what to store in its place.
 //
 // fmt (every verb), slog and encoding/json show a RecoveryCode as
-// [redacted], also when it sits in another value's unexported field. The
-// zero RecoveryCode is no code: its Reveal is "" and its Digest the zero
-// Digest, which matches nothing. RecoveryCodes do not compare with ==.
+// [redacted]. The code never shows, also when a RecoveryCode sits in
+// another value's unexported field: fmt prints only a func's address
+// there, and encoding/json skips the field. The zero RecoveryCode is no
+// code: its Reveal is "" and its Digest the zero Digest, which matches
+// nothing. RecoveryCodes do not compare with ==.
 type RecoveryCode struct {
 	// A function rather than the bytes, for the reason Password holds one.
 	secret func() [15]byte
@@ -81,8 +85,9 @@ func ParseRecoveryCode(s string) (RecoveryCode, error) {
 		case c == '8':
 			c = 'B'
 		}
-		// Refused as soon as it is too long, so that a long input costs
-		// little.
+		// Refused at the first character past the 24th that counts;
+		// spaces and hyphens are skipped wherever they are, so s is read
+		// to its end when it holds no such character.
 		if n == len(typed) {
 			return RecoveryCode{}, ErrRecoveryCodeForm
 		}
@@ -95,7 +100,7 @@ func ParseRecoveryCode(s string) (RecoveryCode, error) {
 	// The decoder refuses every character outside base32 but newlines,
 	// which it skips, so a newline leaves fewer than 15 bytes.
 	var b [15]byte
-	if m, err := recoveryEncoding().Decode(b[:], typed[:]); err != nil || m != len(b) {
+	if m, err := unpaddedBase32().Decode(b[:], typed[:]); err != nil || m != len(b) {
 		return RecoveryCode{}, ErrRecoveryCodeForm
 	}
 	c, err := NewRecoveryCode(b)
@@ -114,7 +119,7 @@ func (c RecoveryCode) Reveal() string {
 		return ""
 	}
 	b := c.secret()
-	s := recoveryEncoding().EncodeToString(b[:])
+	s := unpaddedBase32().EncodeToString(b[:])
 	var shown strings.Builder
 	for i := 0; i < len(s); i += recoveryGroup {
 		if i > 0 {

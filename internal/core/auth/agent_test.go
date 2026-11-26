@@ -228,3 +228,44 @@ func FuzzReadAgent(f *testing.F) {
 		}
 	})
 }
+
+// FuzzParseBrowser checks that ParseBrowser never panics, that a spelling
+// it accepts is a browser's String, and that what it refuses is
+// ErrInvalid with BrowserOther.
+func FuzzParseBrowser(f *testing.F) {
+	for _, s := range []string{"other", "firefox", "samsung", "", "Firefox", "msie", "\xff"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		b, err := auth.ParseBrowser(s)
+		if err != nil {
+			if !errors.Is(err, auth.ErrInvalid) || b != auth.BrowserOther {
+				t.Fatalf("ParseBrowser(%q) = %d, %v; want BrowserOther and ErrInvalid", s, b, err)
+			}
+			return
+		}
+		if b.String() != s {
+			t.Fatalf("ParseBrowser(%q) = %d, whose String is %q", s, b, b.String())
+		}
+	})
+}
+
+// FuzzParseSystem checks ParseSystem as FuzzParseBrowser checks
+// ParseBrowser.
+func FuzzParseSystem(f *testing.F) {
+	for _, s := range []string{"other", "windows", "chromeos", "", "Windows", "macOS", "\xff"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		sys, err := auth.ParseSystem(s)
+		if err != nil {
+			if !errors.Is(err, auth.ErrInvalid) || sys != auth.SystemOther {
+				t.Fatalf("ParseSystem(%q) = %d, %v; want SystemOther and ErrInvalid", s, sys, err)
+			}
+			return
+		}
+		if sys.String() != s {
+			t.Fatalf("ParseSystem(%q) = %d, whose String is %q", s, sys, sys.String())
+		}
+	})
+}

@@ -87,3 +87,44 @@ func TestFactorRoundTrip(t *testing.T) {
 		t.Errorf("Factor(200).String() = %q, want \"\"", got)
 	}
 }
+
+// FuzzParseMethod checks that ParseMethod never panics, that a spelling
+// it accepts is a method's String, and that what it refuses is
+// ErrInvalid with no method.
+func FuzzParseMethod(f *testing.F) {
+	for _, s := range []string{"passkey", "password+totp", "enrolment", "", "Passkey", "password+", "\xff"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		m, err := auth.ParseMethod(s)
+		if err != nil {
+			if !errors.Is(err, auth.ErrInvalid) || m != 0 {
+				t.Fatalf("ParseMethod(%q) = %d, %v; want no method and ErrInvalid", s, m, err)
+			}
+			return
+		}
+		if m == 0 || m.String() != s {
+			t.Fatalf("ParseMethod(%q) = %d, whose String is %q", s, m, m.String())
+		}
+	})
+}
+
+// FuzzParseFactor checks ParseFactor as FuzzParseMethod checks
+// ParseMethod.
+func FuzzParseFactor(f *testing.F) {
+	for _, s := range []string{"passkey", "password", "totp", "", "TOTP", "password+totp", "\xff"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		got, err := auth.ParseFactor(s)
+		if err != nil {
+			if !errors.Is(err, auth.ErrInvalid) || got != 0 {
+				t.Fatalf("ParseFactor(%q) = %d, %v; want no factor and ErrInvalid", s, got, err)
+			}
+			return
+		}
+		if got == 0 || got.String() != s {
+			t.Fatalf("ParseFactor(%q) = %d, whose String is %q", s, got, got.String())
+		}
+	})
+}

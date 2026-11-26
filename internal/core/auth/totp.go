@@ -7,7 +7,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/subtle"
-	"encoding/base32"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -36,10 +35,11 @@ var ErrCodeForm = errors.New("the code is not 6 digits")
 // seal, and Base32 the text an authenticator app takes; OTPAuthURI puts
 // it in a QR code's URI.
 //
-// fmt (every verb), slog and encoding/json show a TOTPKey as [redacted],
-// also when it sits in another value's unexported field. The zero TOTPKey
-// is no key: CheckTOTP accepts no code for it. TOTPKeys do not compare
-// with ==.
+// fmt (every verb), slog and encoding/json show a TOTPKey as [redacted].
+// The key never shows, also when a TOTPKey sits in another value's
+// unexported field: fmt prints only a func's address there, and
+// encoding/json skips the field. The zero TOTPKey is no key: CheckTOTP
+// accepts no code for it. TOTPKeys do not compare with ==.
 type TOTPKey struct {
 	// A function rather than the bytes, for the reason Password holds one.
 	secret func() [20]byte
@@ -89,7 +89,7 @@ func (k TOTPKey) Base32() string {
 		return ""
 	}
 	b := k.secret()
-	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b[:])
+	return unpaddedBase32().EncodeToString(b[:])
 }
 
 // Format prints the TOTPKey as [redacted], whatever the verb and flags.
@@ -121,9 +121,10 @@ func StepOf(t time.Time) Step {
 
 // Code is a TOTP or HOTP code: 6 ASCII digits. ParseCode reads one a user
 // typed, and HOTP gives one. fmt (every verb), slog and encoding/json show
-// a Code as [redacted], also when it sits in another value's unexported
-// field. The zero Code is no code: CheckTOTP accepts it for no key. Codes
-// do not compare with ==.
+// a Code as [redacted]. The code never shows, also when a Code sits in
+// another value's unexported field: fmt prints only a func's address
+// there, and encoding/json skips the field. The zero Code is no code:
+// CheckTOTP accepts it for no key. Codes do not compare with ==.
 type Code struct {
 	// A function rather than the digits, for the reason Password holds
 	// one.
@@ -146,8 +147,9 @@ func ParseCode(s string) (Code, error) {
 		if c == ' ' {
 			continue
 		}
-		// Refused as soon as it is too long, so that a long input costs
-		// little.
+		// Refused at the first character that is not a digit, or is a
+		// 7th; spaces are skipped wherever they are, so s is read to its
+		// end when it holds no such character.
 		if c < '0' || c > '9' || n == len(digits) {
 			return Code{}, ErrCodeForm
 		}

@@ -35,7 +35,9 @@ func AccountThrottle() ThrottlePolicy {
 // judges a browser that has signed in to the account before: 10 failures
 // free, then as AccountThrottle.
 func DeviceThrottle() ThrottlePolicy {
-	return ThrottlePolicy{Free: 10, First: 2 * time.Second, Cap: 5 * time.Minute, Memory: 24 * time.Hour}
+	p := AccountThrottle()
+	p.Free = 10
+	return p
 }
 
 // Failures are a counter's failed attempts in a row: how many, and when

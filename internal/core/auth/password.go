@@ -16,11 +16,12 @@
 // A Token, a RecoveryCode and a TOTPKey are made from random bytes
 // (NewToken, NewRecoveryCode, NewTOTPKey) and read back from what a
 // browser sent, a user typed or the database holds (ParseToken,
-// ParseRecoveryCode, ParseTOTPKey); a typed TOTP code enters as a Code,
-// from ParseCode, and CheckTOTP says whether it is right. A ThrottlePolicy
-// says how long a sign-in attempt waits after failed ones, a Method how a
-// session was signed in, and ReadAgent which browser and system it came
-// from.
+// ParseRecoveryCode, ParseTOTPKey); a token or recovery code is stored as
+// its Digest. A typed TOTP code enters as a Code, from ParseCode, and
+// CheckTOTP says whether it is right. A ThrottlePolicy says how long a
+// sign-in attempt waits after failed ones, a Method how a session was
+// signed in, a Factor which kind of method an account added or removed,
+// and ReadAgent which browser and system a session came from.
 package auth
 
 import (
@@ -74,6 +75,13 @@ func (r *refusal) Unwrap() error { return ErrInvalid }
 // refuse returns the refusal format and args say.
 func refuse(format string, args ...any) error {
 	return &refusal{msg: fmt.Sprintf(format, args...)}
+}
+
+// refuseZero returns the refusal of a constructor named fn whose n random
+// bytes for what are all zero.
+func refuseZero(fn, what string, n int) error {
+	return refuse("auth.%s was given %d bytes that are all zero, but %s is %d bytes from crypto/rand, which is a bug "+
+		"in Pisati", fn, n, what, n)
 }
 
 // count returns n, its digits in groups of three joined by commas, then

@@ -193,9 +193,22 @@ func assertRedacted[T any](t *testing.T, v T, leaks ...string) {
 	}
 	shown = append(shown, fmt.Sprint(v), fmt.Errorf("checking %v: %w", v, auth.ErrInvalid).Error())
 
+	// Without the time, which holds digits that could spell a short
+	// secret by chance.
+	untimed := &slog.HandlerOptions{ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) == 0 && a.Key == slog.TimeKey {
+			return slog.Attr{}
+		}
+		return a
+	}}
 	var text, js bytes.Buffer
-	for _, log := range []*slog.Logger{slog.New(slog.NewTextHandler(&text, nil)), slog.New(slog.NewJSONHandler(&js, nil))} {
+	for _, log := range []*slog.Logger{
+		slog.New(slog.NewTextHandler(&text, untimed)), slog.New(slog.NewJSONHandler(&js, untimed)),
+	} {
 		log.Info("sign-in", "secret", v, "exported", exportedField[T]{S: v})
+	}
+	if strings.Contains(text.String(), "time=") || strings.Contains(js.String(), `"time"`) {
+		t.Errorf("slog wrote the time: %q, %q", text.String(), js.String())
 	}
 	if !strings.Contains(text.String(), "secret=[redacted]") {
 		t.Errorf("slog's text handler shows %T as %q, want secret=[redacted]", v, text.String())

@@ -59,7 +59,9 @@ func (b Browser) String() string {
 // ParseBrowser returns the Browser that String spells as s, or an error
 // wrapping ErrInvalid for any other s. Its errors never repeat s.
 func ParseBrowser(s string) (Browser, error) {
-	for b := BrowserOther; b <= BrowserSamsung; b++ {
+	// The constants are consecutive and String spells each, so the first
+	// value it does not spell is past the last, however many are added.
+	for b := BrowserOther; b.String() != ""; b++ {
 		if b.String() == s {
 			return b, nil
 		}
@@ -109,7 +111,9 @@ func (s System) String() string {
 // ParseSystem returns the System that String spells as s, or an error
 // wrapping ErrInvalid for any other s. Its errors never repeat s.
 func ParseSystem(s string) (System, error) {
-	for sys := SystemOther; sys <= SystemChromeOS; sys++ {
+	// The constants are consecutive and String spells each, so the first
+	// value it does not spell is past the last, however many are added.
+	for sys := SystemOther; sys.String() != ""; sys++ {
 		if sys.String() == s {
 			return sys, nil
 		}
