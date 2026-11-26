@@ -203,6 +203,26 @@ linters:
             - $gostd
             - github.com/divbast/pisati/internal/outbound$
             - go.uber.org/goleak
+        # internal/throttle, the sign-in throttle, becomes a library of its
+        # own in the same way, and these two rules hold it as the two above
+        # hold internal/outbound: the standard library alone, and in its
+        # tests its own package and goleak.
+        throttle:
+          list-mode: strict
+          files:
+            - "**/internal/throttle/**"
+            - "!$test"
+          allow:
+            - $gostd
+        throttle-tests:
+          list-mode: strict
+          files:
+            - "**/internal/throttle/*_test.go"
+            - "**/internal/throttle/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/throttle$
+            - go.uber.org/goleak
         shell:
           list-mode: strict
           files:

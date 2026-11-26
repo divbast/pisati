@@ -18,8 +18,7 @@
 // browser sent, a user typed or the database holds (ParseToken,
 // ParseRecoveryCode, ParseTOTPKey); a token or recovery code is stored as
 // its Digest. A typed TOTP code enters as a Code, from ParseCode, and
-// CheckTOTP says whether it is right. A ThrottlePolicy says how long a
-// sign-in attempt waits after failed ones, a Method how a session was
+// CheckTOTP says whether it is right. A Method says how a session was
 // signed in, a Factor which kind of method an account added or removed,
 // and ReadAgent which browser and system a session came from.
 package auth

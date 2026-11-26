@@ -1,41 +1,40 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-package auth
+package throttle
 
 import (
 	"math"
 	"time"
 )
 
-// ThrottlePolicy says how long a sign-in attempt waits after failed ones,
-// so that guessing is slow and nothing ever locks an account for good.
-// After Free failures in a row, the next attempt waits First, and each
-// further failure doubles the wait, up to Cap. Failures are forgotten
-// once Memory has passed since the last one. The wait is answered at once
-// ("try again in…"), never slept.
+// Policy says how long an attempt waits after failed ones, so that
+// guessing is slow and nothing is ever refused for good. After Free
+// failures in a row, the next attempt waits First, and each further
+// failure doubles the wait, up to Cap. Failures are forgotten once Memory
+// has passed since the last one. The wait is answered at once ("try
+// again in…"), never slept.
 //
-// AccountThrottle and DeviceThrottle are the policies Pisati uses. The
-// zero ThrottlePolicy forgets every failure at once, so it throttles
-// nothing.
-type ThrottlePolicy struct {
+// SubjectPolicy and DevicePolicy return the package's default policies.
+// The zero Policy forgets every failure at once, so it throttles nothing.
+type Policy struct {
 	Free               int
 	First, Cap, Memory time.Duration
 }
 
-// AccountThrottle returns the policy for an account's own counter, which
-// judges a browser that has not signed in to the account before: 5
-// failures free, then 2 s, doubling up to 5 minutes, forgotten 24 hours
-// after the last failure.
-func AccountThrottle() ThrottlePolicy {
-	return ThrottlePolicy{Free: 5, First: 2 * time.Second, Cap: 5 * time.Minute, Memory: 24 * time.Hour}
+// SubjectPolicy returns the default policy for a subject's own counter,
+// which judges an attempt from a device that has not succeeded for the
+// subject before: 5 failures free, then 2 s, doubling up to 5 minutes,
+// forgotten 24 hours after the last failure.
+func SubjectPolicy() Policy {
+	return Policy{Free: 5, First: 2 * time.Second, Cap: 5 * time.Minute, Memory: 24 * time.Hour}
 }
 
-// DeviceThrottle returns the policy for a device cookie's counter, which
-// judges a browser that has signed in to the account before: 10 failures
-// free, then as AccountThrottle.
-func DeviceThrottle() ThrottlePolicy {
-	p := AccountThrottle()
+// DevicePolicy returns the default policy for a device's own counter,
+// which judges an attempt from a device that has succeeded for the
+// subject before: 10 failures free, then as SubjectPolicy.
+func DevicePolicy() Policy {
+	p := SubjectPolicy()
 	p.Free = 10
 	return p
 }
@@ -56,7 +55,7 @@ type Failures struct {
 // A Last after now, as when the clock has moved back, is not waited for:
 // the failures still count, and the next one, which Fail dates now,
 // starts its wait, so that no wait lasts longer than Cap.
-func (p ThrottlePolicy) Admit(f Failures, now time.Time) (retryAfter time.Duration, admitted bool) {
+func (p Policy) Admit(f Failures, now time.Time) (retryAfter time.Duration, admitted bool) {
 	wait := p.wait(p.standing(f, now))
 	if wait <= 0 || f.Last.After(now) {
 		return 0, true
@@ -70,7 +69,7 @@ func (p ThrottlePolicy) Admit(f Failures, now time.Time) (retryAfter time.Durati
 // Fail returns f with one more failure, at now: an attempt that Admit
 // admitted, and that failed. Failures that Memory has forgotten count as
 // none, so the new count starts again from 1.
-func (p ThrottlePolicy) Fail(f Failures, now time.Time) Failures {
+func (p Policy) Fail(f Failures, now time.Time) Failures {
 	n := p.standing(f, now)
 	// Saturated, as a count that wrapped below zero would be free.
 	if n < math.MaxInt {
@@ -82,7 +81,7 @@ func (p ThrottlePolicy) Fail(f Failures, now time.Time) Failures {
 // standing returns how many of f's failures still count at now: none once
 // Memory has passed since the last, and never fewer than none, as a
 // damaged count might be.
-func (p ThrottlePolicy) standing(f Failures, now time.Time) int {
+func (p Policy) standing(f Failures, now time.Time) int {
 	if since(f.Last, now) >= p.Memory {
 		return 0
 	}
@@ -94,7 +93,7 @@ func (p ThrottlePolicy) standing(f Failures, now time.Time) int {
 // never more than Cap. It compares First with Cap halved as often as the
 // wait would double, so that no count overflows the wait: when First is
 // no more than that, First doubled as often is no more than Cap.
-func (p ThrottlePolicy) wait(n int) time.Duration {
+func (p Policy) wait(n int) time.Duration {
 	if n <= p.Free {
 		return 0
 	}
@@ -104,4 +103,10 @@ func (p ThrottlePolicy) wait(n int) time.Duration {
 		return p.Cap
 	}
 	return p.First << doublings
+}
+
+// since returns how long before now t was, or 0 when t is after now.
+// time.Time.Sub saturates, so the zero time gives the longest Duration.
+func since(t, now time.Time) time.Duration {
+	return max(now.Sub(t), 0)
 }
