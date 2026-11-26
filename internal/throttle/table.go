@@ -13,9 +13,9 @@ import (
 const DefaultTableSize = 1 << 16
 
 // Table keeps the failures of subjects in memory, for subjects a caller
-// keeps no record of in its storage, so that they wait as the subjects it
-// keeps do, as SubjectPolicy says, and the waits show nothing of which a
-// subject is. It keeps no devices. Its memory is bounded: it holds at most
+// keeps no record of in its storage, so that a Throttle judges them by its
+// subject policy, Options.Subject, as it judges the subjects the caller
+// keeps, and the waits show nothing of which a subject is. It keeps no devices. Its memory is bounded: it holds at most
 // its size of subjects, each by its key's SHA-256, whatever the key's
 // length. A failure of a new subject when it is full forgets the subject
 // whose last failure is the oldest; a subject reset to no failures is
@@ -167,14 +167,18 @@ func (TableCounters) Device(context.Context) (Failures, bool, error) {
 }
 
 // UpdateSubject stores next's result as the subject's failures, with the
-// table's lock held throughout.
+// table's lock held throughout: a result that changes nothing leaves the
+// subject where it is among the others.
 func (c TableCounters) UpdateSubject(_ context.Context, next func(Failures) Failures) error {
 	if err := c.table.made(); err != nil {
 		return err
 	}
 	c.table.mu.Lock()
 	defer c.table.mu.Unlock()
-	c.table.store(c.key, next(c.table.failures(c.key)))
+	cur := c.table.failures(c.key)
+	if f := next(cur); f.Count != cur.Count || !f.Last.Equal(cur.Last) {
+		c.table.store(c.key, f)
+	}
 	return nil
 }
 

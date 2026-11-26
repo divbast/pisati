@@ -33,7 +33,9 @@ func DefaultOptions() Options {
 // subjects in memory, with no devices.
 //
 // Each method may do I/O, and takes ctx. The zero Failures is none: a
-// subject or device with no failures stored has the zero Failures.
+// subject or device with no failures stored has the zero Failures. An
+// update whose next returns the failures it was given changes nothing,
+// and need not write.
 type Counters interface {
 	// Subject returns the subject's failures.
 	Subject(ctx context.Context) (Failures, error)
@@ -54,8 +56,9 @@ type Counters interface {
 // say: an attempt from a device with a record for the subject by the
 // device's own counter, under Options.Device, and any other by the
 // subject's, under Options.Subject. So a device that has succeeded for a
-// subject before is not slowed by failures from anywhere else, and a
-// success resets only the counter that judged it. Make one with New. It
+// subject before is not slowed by failures from anywhere else; a success
+// that the device's counter judged resets it, and a success never resets
+// the subject's. Make one with New. It
 // holds nothing but its options, so its methods are safe for concurrent
 // use; the Counters each is given keep the failures.
 //
@@ -119,6 +122,89 @@ func (t *Throttle) Check(ctx context.Context, c Counters, now time.Time) (retryA
 		}
 	}
 	retryAfter, admitted = p.Admit(f, now)
+	return retryAfter, admitted, nil
+}
+
+// Outcome is what an attempt came to, as Record records it. The zero
+// Outcome is none, which Record refuses.
+type Outcome uint8
+
+// The outcomes.
+const (
+	// Failed is an attempt that failed: it counts one failure on the
+	// counter that judges it.
+	Failed Outcome = iota + 1
+	// Passed is an attempt that was right, but that its caller does not
+	// count as done, as a first factor that a second one follows: it
+	// counts nothing and resets nothing.
+	Passed
+	// Succeeded is an attempt that succeeded: when the device's own
+	// counter judges it, it resets that counter; when the subject's does,
+	// it resets nothing. A success never resets a subject's counter, which
+	// forgets its failures only as its policy's Memory passes, so that no
+	// success, the subject's own owner's included, ends the wait of others
+	// guessing at the subject, as OWASP's device-cookie protocol has it.
+	Succeeded
+)
+
+// Record records o, what an attempt at now came to, on the counter that
+// judges it, as Check chooses it, and judges the attempt again against
+// that counter as it stands then, in the same update. When the counter
+// still admits the attempt, Failed counts a failure on it and Succeeded
+// resets it when it is the device's, as Succeeded says, and Record
+// reports it admitted. When the counter no longer
+// admits it, Record records nothing and returns the wait, and the caller
+// answers the attempt as Check's refusal, whatever its own outcome, a
+// right secret included.
+//
+// Judging again is what keeps attempts sent together within the bound.
+// Each passes Check before any of their failures is counted, so Check
+// alone would let every one of them be judged. Recorded one at a time,
+// each against the counter as the others left it, no more are admitted
+// than the counter allows, and the rest learn nothing. A caller checks
+// with Check before the costly part of judging an attempt, such as
+// hashing a password, so that an attempt the counter already refuses
+// costs nothing, and records with Record after it.
+//
+// For the judgement and the record to be one step, each update of c is
+// one, as Counters requires; when c keeps both counters in one store, the
+// caller runs Record in one transaction of it. An outcome that is none of
+// the constants is a bug, and an error that records nothing.
+func (t *Throttle) Record(ctx context.Context, c Counters, o Outcome, now time.Time) (retryAfter time.Duration, admitted bool, err error) {
+	if err := t.usable("Record", c); err != nil {
+		return 0, false, err
+	}
+	if o < Failed || o > Succeeded {
+		return 0, false, misused("throttle.Throttle.Record was given the outcome %d, which is none of the outcomes", o)
+	}
+	// judged judges an attempt by p, and records o: success is what a
+	// success leaves of the counter's failures.
+	judged := func(p Policy, success func(Failures) Failures) func(Failures) Failures {
+		return func(f Failures) Failures {
+			if retryAfter, admitted = p.Admit(f, now); !admitted {
+				return f
+			}
+			switch o {
+			case Failed:
+				return p.Fail(f, now)
+			case Succeeded:
+				return success(f)
+			case Passed:
+			}
+			return f
+		}
+	}
+	reset := func(Failures) Failures { return Failures{} }
+	kept := func(f Failures) Failures { return f }
+	onDevice, err := c.UpdateDevice(ctx, judged(t.device, reset))
+	if err != nil {
+		return 0, false, err
+	}
+	if !onDevice {
+		if err := c.UpdateSubject(ctx, judged(t.subject, kept)); err != nil {
+			return 0, false, err
+		}
+	}
 	return retryAfter, admitted, nil
 }
 

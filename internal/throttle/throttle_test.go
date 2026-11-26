@@ -6,6 +6,7 @@ package throttle_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -71,8 +72,10 @@ func newThrottle(t *testing.T) *throttle.Throttle {
 	return th
 }
 
-// waitsOf fails at now, over and over, through th on c, and returns the
-// wait Check gives before each of n attempts.
+// waitsOf makes n failed attempts through th on c, from now on: each
+// asks Check, waits out what it is told to, and fails, as Record records
+// it. It returns the wait Check gives before each, and the time after the
+// last.
 func waitsOf(t *testing.T, th *throttle.Throttle, c throttle.Counters, now time.Time, n int) []time.Duration {
 	t.Helper()
 	waits := make([]time.Duration, 0, n)
@@ -85,31 +88,32 @@ func waitsOf(t *testing.T, th *throttle.Throttle, c throttle.Counters, now time.
 			t.Fatalf("Check = %v, %t: a wait of 0 is admitted, and only that", wait, admitted)
 		}
 		waits = append(waits, wait)
-		if err := th.Fail(t.Context(), c, now); err != nil {
-			t.Fatalf("Fail: %v", err)
+		now = now.Add(wait)
+		if _, admitted, err := th.Record(t.Context(), c, throttle.Failed, now); err != nil || !admitted {
+			t.Fatalf("Record once the wait passed = %t, %v; want it counted", admitted, err)
 		}
 	}
 	return waits
 }
 
-// growing is the waits before each of the first 16 attempts that all
-// fail at once, under SubjectPolicy: 6 free, then 2 s doubling to the cap.
+// growing is the waits before each of the first 16 failed attempts,
+// each made once the one before it may be, under SubjectPolicy: 6 free,
+// then 2 s doubling to the cap.
 var growing = []time.Duration{
 	0, 0, 0, 0, 0, 0,
 	2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second, 64 * time.Second,
 	128 * time.Second, 256 * time.Second, 5 * time.Minute, 5 * time.Minute,
 }
 
-func equalWaits(a, b []time.Duration) bool {
-	if len(a) != len(b) {
-		return false
+// record records o at now through th on c, failing the test on an error,
+// and returns what Record reports.
+func record(t *testing.T, th *throttle.Throttle, c throttle.Counters, o throttle.Outcome, now time.Time) (time.Duration, bool) {
+	t.Helper()
+	wait, admitted, err := th.Record(t.Context(), c, o, now)
+	if err != nil {
+		t.Fatalf("Record(%d): %v", o, err)
 	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
+	return wait, admitted
 }
 
 func TestDefaultOptions(t *testing.T) {
@@ -124,12 +128,12 @@ func TestDefaultOptions(t *testing.T) {
 func TestThrottleJudgesBySubject(t *testing.T) {
 	th := newThrottle(t)
 	c := &fakeCounters{}
-	if got := waitsOf(t, th, c, failedAt, len(growing)); !equalWaits(got, growing) {
+	if got := waitsOf(t, th, c, failedAt, len(growing)); !slices.Equal(got, growing) {
 		t.Errorf("the waits = %v, want %v", got, growing)
 	}
-	if c.subject.Count != len(growing) || !c.subject.Last.Equal(failedAt) || c.deviceW != 0 {
-		t.Errorf("the subject's counter = %+v and %d device writes; want %d failures at %v and none", c.subject,
-			c.deviceW, len(growing), failedAt)
+	if c.subject.Count != len(growing) || c.deviceW != 0 {
+		t.Errorf("the subject's counter = %+v and %d device writes; want %d failures and none", c.subject,
+			c.deviceW, len(growing))
 	}
 }
 
@@ -141,7 +145,7 @@ func TestThrottleJudgesByDevice(t *testing.T) {
 	th := newThrottle(t)
 	c := &fakeCounters{subject: throttle.Failures{Count: 50, Last: failedAt}, hasDevice: true}
 	want := append([]time.Duration{0, 0, 0, 0, 0}, growing...)
-	if got := waitsOf(t, th, c, failedAt, len(want)); !equalWaits(got, want) {
+	if got := waitsOf(t, th, c, failedAt, len(want)); !slices.Equal(got, want) {
 		t.Errorf("the device's waits = %v, want %v", got, want)
 	}
 	if c.subject.Count != 50 || c.subjectW != 0 || c.device.Count != len(want) {
@@ -165,9 +169,7 @@ func TestEachCounterForgetsByItsPolicy(t *testing.T) {
 	device := &fakeCounters{device: twoHoursAgo, hasDevice: true}
 	subject := &fakeCounters{subject: twoHoursAgo}
 	for _, c := range []*fakeCounters{device, subject} {
-		if err := th.Fail(t.Context(), c, failedAt); err != nil {
-			t.Fatal(err)
-		}
+		record(t, th, c, throttle.Failed, failedAt)
 	}
 	if device.device.Count != 10 {
 		t.Errorf("the device remembers failures for a day, so it has %d, want 10", device.device.Count)
@@ -197,26 +199,146 @@ func TestThrottleWaitPasses(t *testing.T) {
 	}
 }
 
-// TestSucceedResetsOnlyItsCounter: a success resets the counter that
-// judged it, and leaves the other as it is.
+// TestSucceedResetsOnlyItsCounter: a success resets the device's counter
+// that judged it, and leaves the subject's as it is; a success judged by
+// the subject's counter resets nothing.
 func TestSucceedResetsOnlyItsCounter(t *testing.T) {
 	th := newThrottle(t)
 	stranger := throttle.Failures{Count: 40, Last: failedAt}
 	c := &fakeCounters{subject: stranger, device: throttle.Failures{Count: 3, Last: failedAt}, hasDevice: true}
-	if err := th.Succeed(t.Context(), c); err != nil {
-		t.Fatalf("Succeed: %v", err)
+	if _, admitted := record(t, th, c, throttle.Succeeded, failedAt); !admitted {
+		t.Fatal("a success the device's counter admits was not admitted")
 	}
 	if c.device != (throttle.Failures{}) || c.subject != stranger {
 		t.Errorf("after a success judged by the device, the device has %+v and the subject %+v; want none and %+v",
 			c.device, c.subject, stranger)
 	}
 
-	c = &fakeCounters{subject: stranger}
-	if err := th.Succeed(t.Context(), c); err != nil {
-		t.Fatalf("Succeed: %v", err)
+	three := throttle.Failures{Count: 3, Last: failedAt}
+	c = &fakeCounters{subject: three}
+	if _, admitted := record(t, th, c, throttle.Succeeded, failedAt); !admitted {
+		t.Fatal("a success the subject's counter admits was not admitted")
 	}
-	if c.subject != (throttle.Failures{}) {
-		t.Errorf("after a success judged by the subject, it has %+v, want none", c.subject)
+	if c.subject != three {
+		t.Errorf("after a success judged by the subject, it has %+v, want %+v, as before", c.subject, three)
+	}
+}
+
+// TestRecordJudgesAgain: Record judges each outcome against the counter
+// as it stands when it is recorded, and records it only when that
+// counter admits it, however the attempt came out.
+func TestRecordJudgesAgain(t *testing.T) {
+	th := newThrottle(t)
+	// free is how many failures each counter's policy has free: after
+	// free+1 failures, the last 3 s ago, one more attempt may be judged,
+	// and after free+2 at once the next waits 4 s.
+	for _, counter := range []struct {
+		name string
+		free int
+		make func(f throttle.Failures) *fakeCounters
+		of   func(c *fakeCounters) throttle.Failures
+	}{
+		{
+			"the subject", 5, func(f throttle.Failures) *fakeCounters { return &fakeCounters{subject: f} },
+			func(c *fakeCounters) throttle.Failures { return c.subject },
+		},
+		{"a device", 10, func(f throttle.Failures) *fakeCounters {
+			return &fakeCounters{subject: throttle.Failures{Count: 99, Last: failedAt}, device: f, hasDevice: true}
+		}, func(c *fakeCounters) throttle.Failures { return c.device }},
+	} {
+		admits := throttle.Failures{Count: counter.free + 1, Last: failedAt.Add(-3 * time.Second)}
+		refuses := throttle.Failures{Count: counter.free + 2, Last: failedAt}
+		for _, c := range []struct {
+			name     string
+			o        throttle.Outcome
+			before   throttle.Failures
+			admitted bool
+			after    int
+		}{
+			{"a failure admitted", throttle.Failed, admits, true, counter.free + 2},
+			{"a failure refused", throttle.Failed, refuses, false, counter.free + 2},
+			{"a pass admitted", throttle.Passed, admits, true, counter.free + 1},
+			{"a pass refused", throttle.Passed, refuses, false, counter.free + 2},
+			{"a success admitted", throttle.Succeeded, admits, true, map[int]int{5: 6, 10: 0}[counter.free]},
+			{"a success refused", throttle.Succeeded, refuses, false, counter.free + 2},
+		} {
+			f := counter.make(c.before)
+			wait, admitted := record(t, th, f, c.o, failedAt)
+			want := time.Duration(0)
+			if !c.admitted {
+				want = 4 * time.Second
+			}
+			if wait != want || admitted != c.admitted || counter.of(f).Count != c.after {
+				t.Errorf("%s, %s: Record = %v, %t, leaving %d failures; want %v, %t, %d", counter.name, c.name, wait,
+					admitted, counter.of(f).Count, want, c.admitted, c.after)
+			}
+			if counter.free == 10 && f.subject.Count != 99 {
+				t.Errorf("%s, %s: the subject's counter changed to %d", counter.name, c.name, f.subject.Count)
+			}
+		}
+	}
+}
+
+// TestRecordBoundsAttemptsSentTogether: attempts that all passed Check
+// before any was recorded are admitted, as Record judges them again, no
+// more often than one at a time would be: of 16 failures at a counter
+// that admits one more, one counts, and the rest are refused.
+func TestRecordBoundsAttemptsSentTogether(t *testing.T) {
+	th := newThrottle(t)
+	tb := newTable(t, 4)
+	for name, c := range map[string]throttle.Counters{
+		"a caller's storage": &fakeCounters{subject: throttle.Failures{Count: 6, Last: failedAt.Add(-3 * time.Second)}},
+		"the table":          tb.Counters("someone"),
+	} {
+		if name == "the table" {
+			for i := range 6 {
+				record(t, th, c, throttle.Failed, failedAt.Add(time.Duration(i-1000)*time.Second))
+			}
+		}
+		const n = 16
+		for range n {
+			if _, admitted, err := th.Check(t.Context(), c, failedAt); err != nil || !admitted {
+				t.Fatalf("%s: Check before any record = %t, %v; want each admitted", name, admitted, err)
+			}
+		}
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		admitted, refused := 0, 0
+		for range n {
+			wg.Go(func() {
+				wait, ok, err := th.Record(t.Context(), c, throttle.Failed, failedAt)
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case err != nil:
+					t.Error(err)
+				case ok:
+					admitted++
+				case wait == 4*time.Second:
+					refused++
+				default:
+					t.Errorf("%s: a refusal with the wait %v, want 4s", name, wait)
+				}
+			})
+		}
+		wg.Wait()
+		f, err := c.Subject(t.Context())
+		if admitted != 1 || refused != n-1 || err != nil || f.Count != 7 {
+			t.Errorf("%s: of %d failures together, %d counted and %d refused, leaving %d failures (%v); want 1, %d and 7",
+				name, n, admitted, refused, f.Count, err, n-1)
+		}
+	}
+}
+
+// TestRecordRefusesNoOutcome: an outcome that is none of the constants is
+// a bug, and records nothing.
+func TestRecordRefusesNoOutcome(t *testing.T) {
+	th := newThrottle(t)
+	for _, o := range []throttle.Outcome{0, throttle.Succeeded + 1} {
+		c := &fakeCounters{subject: throttle.Failures{Count: 3, Last: failedAt}}
+		if _, admitted, err := th.Record(t.Context(), c, o, failedAt); err == nil || admitted || c.subjectW != 0 {
+			t.Errorf("Record(%d) = %t, %v, with %d writes; want an error and nothing written", o, admitted, err, c.subjectW)
+		}
 	}
 }
 
@@ -231,11 +353,10 @@ func TestCheckNeverWaits(t *testing.T) {
 		if err != nil || admitted || wait != 5*time.Minute {
 			t.Fatalf("Check = %v, %t, %v; want 5m0s, refused", wait, admitted, err)
 		}
-		if err := th.Fail(t.Context(), c, before); err != nil {
-			t.Fatal(err)
-		}
-		if err := th.Succeed(t.Context(), c); err != nil {
-			t.Fatal(err)
+		for _, o := range []throttle.Outcome{throttle.Failed, throttle.Passed, throttle.Succeeded} {
+			if _, _, err := th.Record(t.Context(), c, o, before); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if after := time.Now(); !after.Equal(before) {
 			t.Errorf("the clock moved %v while the throttle judged", after.Sub(before))
@@ -253,11 +374,8 @@ func TestThrottleReturnsCountersErrors(t *testing.T) {
 		if _, admitted, err := th.Check(t.Context(), c, failedAt); !errors.Is(err, broken) || admitted {
 			t.Errorf("Check with a broken storage = %t, %v; want refused, and its error", admitted, err)
 		}
-		if err := th.Fail(t.Context(), c, failedAt); !errors.Is(err, broken) {
-			t.Errorf("Fail with a broken storage = %v, want its error", err)
-		}
-		if err := th.Succeed(t.Context(), c); !errors.Is(err, broken) {
-			t.Errorf("Succeed with a broken storage = %v, want its error", err)
+		if _, admitted, err := th.Record(t.Context(), c, throttle.Failed, failedAt); !errors.Is(err, broken) || admitted {
+			t.Errorf("Record with a broken storage = %t, %v; want refused, and its error", admitted, err)
 		}
 	}
 }
@@ -278,11 +396,8 @@ func TestThrottleRefusesMisuse(t *testing.T) {
 		if _, admitted, err := c.th.Check(t.Context(), c.counters, failedAt); err == nil || admitted {
 			t.Errorf("%s: Check = %t, %v; want refused, and an error", c.name, admitted, err)
 		}
-		if err := c.th.Fail(t.Context(), c.counters, failedAt); err == nil {
-			t.Errorf("%s: Fail = nil, want an error", c.name)
-		}
-		if err := c.th.Succeed(t.Context(), c.counters); err == nil {
-			t.Errorf("%s: Succeed = nil, want an error", c.name)
+		if _, admitted, err := c.th.Record(t.Context(), c.counters, throttle.Failed, failedAt); err == nil || admitted {
+			t.Errorf("%s: Record = %t, %v; want refused, and an error", c.name, admitted, err)
 		}
 	}
 }
