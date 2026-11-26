@@ -31,6 +31,21 @@ SELECT
 FROM users AS u
 WHERE u.username = ?;
 
+-- name: AccountForSignIn :one
+-- AccountForSignIn returns the account named username as AccountByUsername
+-- does, and its password hash, in its PHC form: NULL when it has none. A
+-- sign-in reads both in this one statement, for every name it is given,
+-- so that a name no account has costs the read that an account's does.
+SELECT
+    u.id, u.public_id, u.username, u.role, u.state, u.created_at,
+    (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    u.password_hash IS NOT NULL AS has_password,
+    u.totp_secret IS NOT NULL AS has_totp,
+    u.password_hash
+FROM users AS u
+WHERE u.username = ?;
+
 -- name: AccountByID :one
 -- AccountByID returns the account id, as AccountByUsername does.
 SELECT

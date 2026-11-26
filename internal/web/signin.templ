@@ -45,8 +45,8 @@ templ signInForm(l msg.Lang, v signInView) {
 // field to /login/code, with the next v carries, when it carries one. The
 // field takes a TOTP code or a recovery code, which holds letters, so it
 // asks for no numeric keypad; its autocomplete lets the browser fill in a
-// code it has. What was wrong with the code before, if anything, comes
-// first.
+// code it has; a phone's keyboard neither capitalises nor corrects it.
+// What was wrong with the code before, if anything, comes first.
 templ codeForm(l msg.Lang, v codeView) {
 	<h1>{ msg.SecondStepTitle(l) }</h1>
 	<p id="code-intro">{ msg.SecondStepIntro(l) }</p>
@@ -59,7 +59,16 @@ templ codeForm(l msg.Lang, v codeView) {
 		}
 		<div>
 			<label for="code">{ msg.CodeLabel(l) }</label>
-			<input id="code" name="code" type="text" autocomplete="one-time-code" aria-describedby="code-intro" required/>
+			<input
+				id="code"
+				name="code"
+				type="text"
+				autocomplete="one-time-code"
+				autocapitalize="none"
+				spellcheck="false"
+				aria-describedby="code-intro"
+				required
+			/>
 		</div>
 		<button type="submit">{ msg.SignInButton(l) }</button>
 	</form>

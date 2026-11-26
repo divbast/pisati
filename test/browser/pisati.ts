@@ -12,7 +12,7 @@ import { mkdir, open } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 
-import { addUsers, type User } from "./users.ts";
+import { seed, type User } from "./users.ts";
 
 /** A Pisati serving one test. */
 export interface Pisati {
@@ -105,15 +105,15 @@ async function waitUntilHealthy(
   await waitUntilHealthy(child, healthz, deadline);
 }
 
-/** A pisati command, started, and the error it reported since, if any. */
+/** pisati serve, started, and the error it reported since, if any. */
 interface Started {
   readonly child: ChildProcess;
   readonly fault: () => unknown;
 }
 
 /**
- * Starts the pisati command from binary with env alone, writing to the
- * file descriptor log. It fails with what kept the process from starting,
+ * Starts pisati serve from binary with env alone, writing to the file
+ * descriptor log. It fails with what kept the process from starting,
  * such as a binary that is not there, which would otherwise be an error
  * event no one hears, and end the worker. Once started, the one error a
  * process reports is a signal it could not be sent: fault keeps it, so
@@ -121,11 +121,10 @@ interface Started {
  */
 async function start(
   binary: string,
-  command: "serve" | "migrate",
   env: Readonly<Record<string, string>>,
   log: number,
 ): Promise<Started> {
-  const child = spawn(binary, [command], { env, stdio: ["ignore", log, log] });
+  const child = spawn(binary, ["serve"], { env, stdio: ["ignore", log, log] });
   let fault: unknown;
   child.on("error", (error: unknown) => {
     fault = error;
@@ -133,27 +132,9 @@ async function start(
   try {
     await once(child, "spawn");
   } catch (error) {
-    throw new Error(`pisati ${command} could not start from ${binary}`, { cause: error });
+    throw new Error(`pisati serve could not start from ${binary}`, { cause: error });
   }
   return { child, fault: () => fault };
-}
-
-/**
- * Runs pisati migrate from binary with env, writing to log, which makes
- * the database at Pisati's schema, and fails unless it exits 0.
- */
-async function migrate(
-  binary: string,
-  env: Readonly<Record<string, string>>,
-  log: number,
-): Promise<void> {
-  const { child } = await start(binary, "migrate", env, log);
-  if (!exited(child)) {
-    await once(child, "exit");
-  }
-  if (child.exitCode !== 0) {
-    throw new Error(`pisati migrate stopped with ${describeExit(child)}`);
-  }
 }
 
 /** How child ended, as a failure message names it. */
@@ -191,9 +172,8 @@ async function stop(child: ChildProcess): Promise<void> {
  * environment is only what it is given here: the base URL, both
  * listeners on loopback, the state directory, and an empty configuration
  * directory, so that it reads nothing from /etc/pisati or the suite's
- * own environment. What it logs goes to pisati.log in dir. When the test
- * asks for users, pisati migrate makes the database first, and they are
- * written into it, before serve, or any process, has it open.
+ * own environment. What it logs goes to pisati.log in dir. It starts
+ * with users, which seed writes into its database first.
  */
 export async function serve(
   binary: string,
@@ -216,11 +196,8 @@ export async function serve(
       PISATI_SERVER_INTERNAL_LISTEN: `127.0.0.1:${internalPort}`,
       PISATI_STORAGE_STATE_DIR: state,
     };
-    if (users.length > 0) {
-      await migrate(binary, env, log.fd);
-      addUsers(join(state, "pisati.db"), users);
-    }
-    const { child, fault } = await start(binary, "serve", env, log.fd);
+    await seed(binary, env, state, users);
+    const { child, fault } = await start(binary, env, log.fd);
     try {
       await waitUntilHealthy(
         child,

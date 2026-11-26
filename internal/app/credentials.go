@@ -159,22 +159,13 @@ func (c *Credentials) setPassword(ctx context.Context, q *storedb.Queries, user 
 	return nil
 }
 
-// passwordHash returns the hash of the account user's password, as
-// Hasher.Verify takes it: the zero Hash for an account with no password,
-// and for no account, which Verify checks against its decoy all the
-// same. A stored hash that auth.ParseHash refuses is an error, never
-// taken for no password.
-func (c *Credentials) passwordHash(ctx context.Context, user auth.UserID) (auth.Hash, error) {
-	if err := c.Made(); err != nil {
-		return auth.Hash{}, err
-	}
-	phc, err := c.store.Queries().PasswordHash(ctx, int64(user))
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return auth.Hash{}, nil
-	case err != nil:
-		return auth.Hash{}, fmt.Errorf("the account's password hash cannot be read from the database: %w", err)
-	case !phc.Valid:
+// storedHash returns phc, the password hash that the account user's row
+// holds, as Hasher.Verify takes it: the zero Hash for NULL, an account
+// with no password, which Verify checks against its decoy all the same.
+// A hash that auth.ParseHash refuses is an error, never taken for no
+// password.
+func storedHash(user auth.UserID, phc sql.NullString) (auth.Hash, error) {
+	if !phc.Valid {
 		return auth.Hash{}, nil
 	}
 	h, err := auth.ParseHash(phc.String)

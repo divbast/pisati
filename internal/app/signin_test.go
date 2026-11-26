@@ -6,6 +6,7 @@ package app_test
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -256,11 +257,17 @@ func (w *signInWorld) toSecondStep(t *testing.T, name string, prev auth.Token) a
 	return token(t, need.Flow.Value)
 }
 
-// second runs the second step with code on the flow tok from agent,
-// failing the test on an error.
+// second runs the second step with code on the flow tok from agent, with
+// no session and no device cookie, failing the test on an error.
 func (w *signInWorld) second(t *testing.T, tok auth.Token, code app.SecondCode, agent auth.Agent) app.Result {
 	t.Helper()
-	r, err := w.signIn.SecondFactor(t.Context(), tok, code, agent, auth.Token{})
+	return w.secondWith(t, app.CodeAttempt{Flow: tok, Code: code, Agent: agent})
+}
+
+// secondWith runs the second step c, failing the test on an error.
+func (w *signInWorld) secondWith(t *testing.T, c app.CodeAttempt) app.Result {
+	t.Helper()
+	r, err := w.signIn.SecondFactor(t.Context(), c)
 	if err != nil {
 		t.Fatalf("SecondFactor: %v", err)
 	}
@@ -419,7 +426,7 @@ func TestPasswordStepSameAnswer(t *testing.T) {
 		name               string
 		username, password string
 	}{
-		{"an unknown name", "nobody", alicePhrase},
+		{"an unknown name", "zoe", alicePhrase},
 		{"a tombstoned name", "gone", alicePhrase},
 		{"a passkey-only account", "pat", alicePhrase},
 		{"a password too short", "alice", "short"},
@@ -481,6 +488,27 @@ func TestPasswordStepDamagedHash(t *testing.T) {
 	}
 	if n := countSessions(t, w.s); n != 0 {
 		t.Errorf("%d sessions, want none", n)
+	}
+}
+
+// TestPasswordStepReadsEveryName: the password step reads the database
+// for every name it is given, an account's or not, malformed or reserved
+// or empty, in the one statement that reads an account's hash: with that
+// statement made to fail, each attempt is an error, and none verifies.
+// So no name is answered sooner than another for being no username.
+func TestPasswordStepReadsEveryName(t *testing.T) {
+	w := newSignInWorld(t)
+	alice := w.account(t, "alice", account.RoleUser, account.StateActive)
+	w.password(t, alice.ID, alicePhrase)
+	exec(t, w.s, `ALTER TABLE users RENAME COLUMN password_hash TO password_hash_elsewhere`)
+	for _, name := range []string{"alice", "zoe", "Bad_Name!", "admin", "", " x "} {
+		before := w.verifier.calls.Load()
+		if r, err := w.signIn.Password(t.Context(), attemptOf(name, alicePhrase, firefoxOnMac)); err == nil {
+			t.Errorf("Password(%q) with the hash unreadable = %#v, nil; want an error", name, r)
+		}
+		if n := w.verifier.calls.Load() - before; n != 0 {
+			t.Errorf("Password(%q) verified %d times before its read, want none", name, n)
+		}
 	}
 }
 
@@ -744,7 +772,7 @@ func TestDoubleSubmitSecondStep(t *testing.T) {
 			var mu sync.Mutex
 			var results []app.Result
 			together(t, 2, func() {
-				r, err := w.signIn.SecondFactor(t.Context(), tok, code, firefoxOnMac, auth.Token{})
+				r, err := w.signIn.SecondFactor(t.Context(), app.CodeAttempt{Flow: tok, Code: code, Agent: firefoxOnMac})
 				if err != nil {
 					t.Errorf("SecondFactor: %v", err)
 				}
@@ -818,8 +846,11 @@ func TestStaleFlowStartsOver(t *testing.T) {
 
 // TestPendingDisabledAfterAllFactors: an account waiting for its
 // application, or turned off, is told so only once every factor its rule
-// asks for is right, and gets no session. A right code it gives is not
-// taken, and nothing is recorded: the sign-in did not happen.
+// asks for is right, and gets no session. The right code it gives is
+// taken all the same, so that no one who watched it typed can replay it:
+// a TOTP code's step is recorded, a recovery code is spent, with its event
+// and its notice, and the step is done. No sign-in is recorded, as none
+// happened.
 func TestPendingDisabledAfterAllFactors(t *testing.T) {
 	for _, tc := range []struct {
 		state account.State
@@ -834,38 +865,55 @@ func TestPendingDisabledAfterAllFactors(t *testing.T) {
 			w.password(t, a.ID, alicePhrase)
 			key := w.totp(t, a.ID)
 			codes := w.recoveryCodes(t, a.ID)
-			_, lastBefore := totpRow(t, w.s, a.ID)
 
 			r := w.attempt(t, attemptOf("penny", alicePhrase+"!", firefoxOnMac))
 			if !sameResult(r, &app.WrongCredentials{}) {
 				t.Errorf("a wrong password = %#v, want *app.WrongCredentials", r)
 			}
+
+			// The right TOTP code: the account's state, and the code taken.
 			tok := w.toSecondStep(t, "penny", auth.Token{})
 			if r := w.second(t, tok, w.wrongCode(t), firefoxOnMac); !sameResult(r, &app.WrongCode{Left: 4}) {
 				t.Errorf("a wrong code = %#v, want *app.WrongCode{Left: 4}", r)
 			}
-			for name, code := range map[string]app.SecondCode{
-				"the right TOTP code": w.totpCode(t, key), "a recovery code": &app.RecoveryCode{Code: codes[0]},
-			} {
-				if r := w.second(t, tok, code, firefoxOnMac); !sameResult(r, tc.want) {
-					t.Errorf("%s = %#v, want %#v", name, r, tc.want)
-				}
+			totp := w.totpCode(t, key)
+			if r := w.second(t, tok, totp, firefoxOnMac); !sameResult(r, tc.want) {
+				t.Errorf("the right TOTP code = %#v, want %#v", r, tc.want)
+			}
+			if _, last := totpRow(t, w.s, a.ID); last == nil || *last != int64(auth.StepOf(w.now())) {
+				t.Errorf("totp_last_step = %v, want the code's step, %d", last, auth.StepOf(w.now()))
+			}
+			if f := w.flowOf(t, tok); !f.Spent || f.Attempts != 1 {
+				t.Errorf("the flow: spent %t, %d attempts; want spent, the one wrong code counted", f.Spent, f.Attempts)
+			}
+			// Replayed on a new second step, the code is a wrong one.
+			tok = w.toSecondStep(t, "penny", tok)
+			if r := w.second(t, tok, totp, firefoxOnMac); !sameResult(r, &app.WrongCode{Left: 4}) {
+				t.Errorf("the TOTP code replayed = %#v, want *app.WrongCode{Left: 4}", r)
+			}
+
+			// A recovery code: the account's state, and the code spent.
+			tok = w.toSecondStep(t, "penny", tok)
+			recovery := &app.RecoveryCode{Code: codes[0]}
+			if r := w.second(t, tok, recovery, safariOnIOS); !sameResult(r, tc.want) {
+				t.Errorf("a recovery code = %#v, want %#v", r, tc.want)
+			}
+			if n := left(t, w.creds, a.ID); n != len(codes)-1 {
+				t.Errorf("%d recovery codes left, want one fewer than %d", n, len(codes))
+			}
+			tok = w.toSecondStep(t, "penny", tok)
+			if r := w.second(t, tok, recovery, safariOnIOS); !sameResult(r, &app.WrongCode{Left: 4}) {
+				t.Errorf("the recovery code replayed = %#v, want *app.WrongCode{Left: 4}", r)
+			}
+			want := []logged{{"recovery-code-used", "", "safari", "ios", "account"}}
+			if got := w.loggedOf(t, a.ID); !slices.Equal(got, want) {
+				t.Errorf("the security log: %v, want %v, and no sign-in", got, want)
+			}
+			if got := w.noticesOf(t, a.ID); !slices.Equal(got, []string{"recovery"}) {
+				t.Errorf("notices %v, want [recovery]", got)
 			}
 			if n := w.sessionsOf(t, a.ID); n != 0 {
 				t.Errorf("%d sessions, want none", n)
-			}
-			if got := w.loggedOf(t, a.ID); len(got) != 0 {
-				t.Errorf("the security log: %v, want nothing", got)
-			}
-			if n := left(t, w.creds, a.ID); n != len(codes) {
-				t.Errorf("%d recovery codes left, want all %d", n, len(codes))
-			}
-			if _, last := totpRow(t, w.s, a.ID); last == nil || lastBefore == nil || *last != *lastBefore {
-				t.Errorf("totp_last_step = %v, want it unchanged, %v", last, lastBefore)
-			}
-			// The one wrong code counted, and the step is still there.
-			if f := w.flowOf(t, tok); f.Spent || f.Attempts != 1 {
-				t.Errorf("the flow: spent %t, %d attempts; want unspent, one", f.Spent, f.Attempts)
 			}
 
 			// An account a password alone signs in is told at the password.
@@ -881,7 +929,82 @@ func TestPendingDisabledAfterAllFactors(t *testing.T) {
 			if n := w.sessionsOf(t, b.ID); n != 0 {
 				t.Errorf("%d sessions of pete, want none", n)
 			}
+			if got := w.loggedOf(t, b.ID); len(got) != 0 {
+				t.Errorf("pete's security log: %v, want nothing", got)
+			}
 		})
+	}
+}
+
+// TestSignInEndsTheOldSession: a sign-in ends the session the request
+// came with, whoever's it is, in the transaction that starts the new one:
+// when that session cannot be ended, nothing of the sign-in is kept, and
+// the code is not taken. With no session, nothing is ended.
+func TestSignInEndsTheOldSession(t *testing.T) {
+	w := newSignInWorld(t)
+	alice, key, _ := w.alice(t)
+	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
+	loadedOf := func(c http.Cookie) app.Session {
+		t.Helper()
+		sess, live, err := w.sessions.Load(t.Context(), token(t, c.Value))
+		if err != nil || !live {
+			t.Fatalf("Load = %t, %v; want the session", live, err)
+		}
+		return sess
+	}
+
+	// Bob's session, in the browser alice signs in from.
+	old := loadedOf(renew(t, w.sessions, bob.ID))
+	tok := w.toSecondStep(t, "alice", auth.Token{})
+	w.wantSignedIn(t, w.secondWith(t, app.CodeAttempt{Flow: tok, Code: w.totpCode(t, key), Session: old}),
+		alice.ID, auth.MethodPasswordTOTP, account.ScopeFull)
+	if n := w.sessionsOf(t, bob.ID); n != 0 {
+		t.Errorf("bob has %d sessions after alice signed in from his browser, want none", n)
+	}
+
+	// A password alone ends it too.
+	w.rule(t, account.MFARelaxed)
+	carol := w.account(t, "carol", account.RoleUser, account.StateActive)
+	w.password(t, carol.ID, alicePhrase)
+	old = loadedOf(renew(t, w.sessions, bob.ID))
+	a := attemptOf("carol", alicePhrase, firefoxOnMac)
+	a.Session = old
+	w.wantSignedIn(t, w.attempt(t, a), carol.ID, auth.MethodPassword, account.ScopeFull)
+	if n := w.sessionsOf(t, bob.ID); n != 0 {
+		t.Errorf("bob has %d sessions after carol signed in from his browser, want none", n)
+	}
+
+	// No session: nothing else is ended.
+	before := countSessions(t, w.s)
+	w.wantSignedIn(t, w.attempt(t, attemptOf("carol", alicePhrase, firefoxOnMac)), carol.ID, auth.MethodPassword,
+		account.ScopeFull)
+	if n := countSessions(t, w.s); n != before+1 {
+		t.Errorf("%d sessions after a sign-in with none, want one more than %d", n, before)
+	}
+
+	// A session the database refuses to end keeps the whole sign-in out.
+	old = loadedOf(renew(t, w.sessions, bob.ID))
+	exec(t, w.s, fmt.Sprintf(`CREATE TRIGGER keep_bob BEFORE DELETE ON sessions WHEN OLD.user_id = %d
+		BEGIN SELECT RAISE(ABORT, 'bob keeps his session'); END`, bob.ID))
+	tok = w.toSecondStep(t, "alice", auth.Token{})
+	sessionsBefore, logBefore := w.sessionsOf(t, alice.ID), len(w.loggedOf(t, alice.ID))
+	_, lastBefore := totpRow(t, w.s, alice.ID)
+	// The next step's code, as the code of now's is taken: a right one.
+	right := &app.TOTPCode{Code: codeAt(t, key, w.now().Add(30*time.Second))}
+	if r, err := w.signIn.SecondFactor(t.Context(), app.CodeAttempt{Flow: tok, Code: right, Session: old}); err == nil {
+		t.Fatalf("SecondFactor with a session the database cannot end = %#v, nil; want an error", r)
+	}
+	if n := w.sessionsOf(t, alice.ID); n != sessionsBefore {
+		t.Errorf("alice has %d sessions after the failed sign-in, want %d", n, sessionsBefore)
+	}
+	if n := len(w.loggedOf(t, alice.ID)); n != logBefore {
+		t.Errorf("alice's security log has %d events after the failed sign-in, want %d", n, logBefore)
+	}
+	if _, last := totpRow(t, w.s, alice.ID); last == nil || lastBefore == nil || *last != *lastBefore {
+		t.Errorf("totp_last_step = %v after the failed sign-in, want it unchanged, %v", last, lastBefore)
+	}
+	if f := w.flowOf(t, tok); f.Spent || f.Attempts != 0 {
+		t.Errorf("the flow after the failed sign-in: spent %t, %d attempts; want neither", f.Spent, f.Attempts)
 	}
 }
 
@@ -948,7 +1071,7 @@ func TestSecondFactorRefusesNoCode(t *testing.T) {
 		"the zero TOTP code":     &app.TOTPCode{},
 		"the zero recovery code": &app.RecoveryCode{},
 	} {
-		r, err := w.signIn.SecondFactor(t.Context(), tok, code, firefoxOnMac, auth.Token{})
+		r, err := w.signIn.SecondFactor(t.Context(), app.CodeAttempt{Flow: tok, Code: code, Agent: firefoxOnMac})
 		if name == "the zero TOTP code" || name == "the zero recovery code" {
 			// The zero code is no one's code: a wrong one.
 			if err != nil || r == nil {
@@ -1006,7 +1129,7 @@ func TestNewSignInRefuses(t *testing.T) {
 	if _, err := zero.Password(t.Context(), app.PasswordAttempt{}); err == nil {
 		t.Error("the zero SignIn's Password = nil error, want one")
 	}
-	if _, err := zero.SecondFactor(t.Context(), auth.Token{}, &app.TOTPCode{}, auth.Agent{}, auth.Token{}); err == nil {
+	if _, err := zero.SecondFactor(t.Context(), app.CodeAttempt{Code: &app.TOTPCode{}}); err == nil {
 		t.Error("the zero SignIn's SecondFactor = nil error, want one")
 	}
 	if err := zero.Made(); err == nil {

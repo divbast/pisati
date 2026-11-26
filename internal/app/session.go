@@ -558,12 +558,24 @@ func (s *Sessions) Destroy(ctx context.Context, sess Session) (http.Cookie, erro
 	if err := s.Made(); err != nil {
 		return http.Cookie{}, err
 	}
-	if sess.id > 0 {
-		if err := s.store.Queries().DeleteSession(ctx, sess.id); err != nil {
-			return http.Cookie{}, fmt.Errorf("the session cannot be deleted from the database: %w", err)
-		}
+	if err := s.destroyIn(ctx, s.store.Queries(), sess); err != nil {
+		return http.Cookie{}, err
 	}
 	return s.Clear(), nil
+}
+
+// destroyIn deletes sess, a session Load returned, if it is still stored,
+// through q, which may run in a caller's transaction, so that a sign-in
+// ends the session the request came with together with starting its own.
+// The zero Session deletes nothing, and reads no database.
+func (s *Sessions) destroyIn(ctx context.Context, q *storedb.Queries, sess Session) error {
+	if sess.id <= 0 {
+		return nil
+	}
+	if err := q.DeleteSession(ctx, sess.id); err != nil {
+		return fmt.Errorf("the session cannot be deleted from the database: %w", err)
+	}
+	return nil
 }
 
 // List returns the live sessions of user, the most recently used first:

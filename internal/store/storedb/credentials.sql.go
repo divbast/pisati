@@ -91,20 +91,6 @@ func (q *Queries) InsertRecoveryCode(ctx context.Context, arg InsertRecoveryCode
 	return err
 }
 
-const passwordHash = `-- name: PasswordHash :one
-SELECT password_hash FROM users WHERE id = ?
-`
-
-// PasswordHash returns the password hash of the account id, in its PHC
-// form: NULL when the account has no password, and no row when there is
-// no such account.
-func (q *Queries) PasswordHash(ctx context.Context, id int64) (sql.NullString, error) {
-	row := q.db.QueryRowContext(ctx, passwordHash, id)
-	var password_hash sql.NullString
-	err := row.Scan(&password_hash)
-	return password_hash, err
-}
-
 const setPasswordHash = `-- name: SetPasswordHash :execrows
 UPDATE users SET password_hash = ? WHERE id = ?
 `

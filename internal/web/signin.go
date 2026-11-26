@@ -106,11 +106,14 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 	}
 	next := nextIn(form)
 	flow, _ := flowToken(r, s.flows)
+	// The zero Session, for a request with none, ends nothing.
+	old, _ := SessionFrom(r.Context())
 	res, err := s.signIn.Password(r.Context(), app.PasswordAttempt{
 		Username: form.Get(string(usernameField)),
 		Password: form.Get(string(passwordField)),
 		Agent:    auth.ReadAgent(r.UserAgent()),
 		Flow:     flow,
+		Session:  old,
 	})
 	if err != nil {
 		s.WriteError(w, r, err)
@@ -170,14 +173,15 @@ func (s *Site) showCode(w http.ResponseWriter, r *http.Request, v codeView) {
 	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.SecondStepTitle(l)), codeForm(l, v))
 }
 
-// codePost answers the second step's form: its code, read here as a TOTP
-// code or a recovery code, goes to app.SignIn.SecondFactor with the
-// browser's flow cookie. A code of neither form gets the page again,
-// saying so, and counts no try; a wrong one, the page again with the
-// tries left; a step that has ended, the page that says to start again;
-// a step done already, the next page; and the right code, the end of the
-// sign-in, as SecondFactor says. Every answer that ends the step expires
-// the flow cookie.
+// codePost answers the second step's form. The step comes first: with no
+// live one, whatever was posted as its code, the page says to start again.
+// Then the code, read here as a TOTP code or a recovery code, goes to
+// app.SignIn.SecondFactor with the browser's flow cookie. A code of
+// neither form gets the page again, saying so, and counts no try; a wrong
+// one, the page again with the tries left; a step that has ended, the
+// page that says to start again; a step done already, the next page; and
+// the right code, the end of the sign-in, as SecondFactor says. Every
+// answer that ends the step expires the flow cookie.
 func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 	form, ok := s.readForm(w, r, codeField, nextField)
 	if !ok {
@@ -185,14 +189,26 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 	}
 	next := nextIn(form)
 	l := msg.English
+	flow, _ := flowToken(r, s.flows)
+	f, live, err := s.flows.Load(r.Context(), flow, app.FlowSecondStep)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
 	code, ok := parseSecondCode(form.Get(string(codeField)))
-	if !ok {
+	switch {
+	case !live, !ok && f.Spent:
+		s.showStartOver(w, r)
+		return
+	case !ok:
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showCode(w, r, codeView{next: next.field(), problem: msg.InvalidReason(l, app.Malformed)})
 		return
 	}
-	flow, _ := flowToken(r, s.flows)
-	res, err := s.signIn.SecondFactor(r.Context(), flow, code, auth.ReadAgent(r.UserAgent()), auth.Token{})
+	old, _ := SessionFrom(r.Context())
+	res, err := s.signIn.SecondFactor(r.Context(), app.CodeAttempt{
+		Code: code, Flow: flow, Agent: auth.ReadAgent(r.UserAgent()), Session: old,
+	})
 	if err != nil {
 		s.WriteError(w, r, err)
 		return
@@ -204,8 +220,7 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showCode(w, r, codeView{next: next.field(), problem: msg.SecondStepWrong(l, res.Left)})
 	case *app.StartOver:
-		s.clearFlow(w, r)
-		s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.StartOverTitle(l)), startOver(l))
+		s.showStartOver(w, r)
 	case *app.AlreadyDone:
 		s.clearFlow(w, r)
 		redirectTo(w, next.done())
@@ -241,20 +256,21 @@ func parseSecondCode(s string) (app.SecondCode, bool) {
 	return nil, false
 }
 
-// finishSignIn answers a sign-in done: it ends the session the request came
-// with, if it had one, so that an ID known before never names the new
-// session; sets the new session's cookie in place of any session cookie
-// the answer would set; sets the device cookie, when the sign-in gives
+// showStartOver answers a step that has ended with the page that says to
+// start again, and expires the flow cookie.
+func (s *Site) showStartOver(w http.ResponseWriter, r *http.Request) {
+	l := msg.English
+	s.clearFlow(w, r)
+	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.StartOverTitle(l)), startOver(l))
+}
+
+// finishSignIn answers a sign-in done, whose transaction has ended the
+// session the request came with: it sets the new session's cookie in
+// place of any session cookie the answer would set, so that the browser
+// holds the new one alone; sets the device cookie, when the sign-in gives
 // one; expires the flow cookie, when the request came with one; and sends
-// the browser to next. A session that cannot be ended is the server's
-// fault, and its page.
+// the browser to next.
 func (s *Site) finishSignIn(w http.ResponseWriter, r *http.Request, in *app.SignedIn, next nextPage) {
-	if old, ok := SessionFrom(r.Context()); ok {
-		if _, err := s.sessions.Destroy(r.Context(), old); err != nil {
-			s.WriteError(w, r, err)
-			return
-		}
-	}
 	replaceCookie(w.Header(), &in.Session)
 	if in.Device.Name != "" {
 		http.SetCookie(w, &in.Device)

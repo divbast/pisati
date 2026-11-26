@@ -98,6 +98,55 @@ func (q *Queries) AccountByUsername(ctx context.Context, username string) (Accou
 	return i, err
 }
 
+const accountForSignIn = `-- name: AccountForSignIn :one
+SELECT
+    u.id, u.public_id, u.username, u.role, u.state, u.created_at,
+    (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    u.password_hash IS NOT NULL AS has_password,
+    u.totp_secret IS NOT NULL AS has_totp,
+    u.password_hash
+FROM users AS u
+WHERE u.username = ?
+`
+
+type AccountForSignInRow struct {
+	ID           int64
+	PublicID     string
+	Username     string
+	Role         string
+	State        string
+	CreatedAt    int64
+	Passkeys     int64
+	Providers    int64
+	HasPassword  bool
+	HasTotp      bool
+	PasswordHash sql.NullString
+}
+
+// AccountForSignIn returns the account named username as AccountByUsername
+// does, and its password hash, in its PHC form: NULL when it has none. A
+// sign-in reads both in this one statement, for every name it is given,
+// so that a name no account has costs the read that an account's does.
+func (q *Queries) AccountForSignIn(ctx context.Context, username string) (AccountForSignInRow, error) {
+	row := q.db.QueryRowContext(ctx, accountForSignIn, username)
+	var i AccountForSignInRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.Username,
+		&i.Role,
+		&i.State,
+		&i.CreatedAt,
+		&i.Passkeys,
+		&i.Providers,
+		&i.HasPassword,
+		&i.HasTotp,
+		&i.PasswordHash,
+	)
+	return i, err
+}
+
 const deleteUser = `-- name: DeleteUser :execrows
 DELETE FROM users WHERE id = ?
 `

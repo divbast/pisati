@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/net/html"
 
@@ -228,7 +229,11 @@ func TestSignInPages(t *testing.T) {
 		t.Errorf("the code form's method is %q, want post", method)
 	}
 	field := one(t, byAttr(form, "input", "name", "code"), "code fields")
-	for k, want := range map[string]string{"type": "text", "autocomplete": "one-time-code"} {
+	// A phone's keyboard neither capitalises nor corrects what is typed:
+	// a recovery code holds letters.
+	for k, want := range map[string]string{
+		"type": "text", "autocomplete": "one-time-code", "autocapitalize": "none", "spellcheck": "false",
+	} {
 		if got, _ := attr(field, k); got != want {
 			t.Errorf("the code field's %s is %q, want %q", k, got, want)
 		}
@@ -284,6 +289,7 @@ func TestSignInPages(t *testing.T) {
 		t.Errorf("the same code again = %d to %q, want 303 to /account", w.Code, w.Header().Get("Location"))
 	}
 	wantNoSessionSet(t, w, "the same code again")
+	wantFlowCleared(t, w, "the same code again")
 	// The step done, its page sends the browser to sign in.
 	if w := p.do(request{target: "/login/code", cookies: []*http.Cookie{flow}}); w.Code != http.StatusSeeOther ||
 		w.Header().Get("Location") != "/login" {
@@ -349,6 +355,69 @@ func TestSignInFormsRefuseMalformed(t *testing.T) {
 		}
 		wantCache(t, w, noStore, "a malformed form")
 		wantNoSessionSet(t, w, "a malformed form")
+	}
+}
+
+// TestSignInCodeWithoutAFlow: with no live second step, whatever is
+// posted as its code, of a code's form or not, the answer is to start
+// again, and the flow cookie, when the browser has one, is expired.
+func TestSignInCodeWithoutAFlow(t *testing.T) {
+	t.Parallel()
+
+	clock := newTestClock(time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC))
+	p := newPisati(t, options{clock: clock.now})
+	p.withCode("alice")
+	expired := p.toCode("alice", "")
+	clock.set(time.Date(2026, 11, 27, 9, 5, 0, 0, time.UTC))
+	for name, cookies := range map[string][]*http.Cookie{
+		"no flow cookie":           nil,
+		"a flow cookie of no flow": {requestCookie(flowCookie, unknownValue(t))},
+		"an expired step":          {expired},
+	} {
+		for _, code := range []string{"abc", "123456"} {
+			when := name + ", the code " + code
+			w := p.submitCode(code, "", cookies...)
+			wantPage(t, w, msg.StartOverTitle(en), msg.StartOverBody(en), when)
+			if len(cookies) > 0 {
+				wantFlowCleared(t, w, when)
+			} else if _, ok := setCookie(t, w, flowCookie); ok {
+				t.Errorf("%s: a flow cookie was set, for a browser that had none", when)
+			}
+		}
+	}
+}
+
+// TestSignInWrongAnswersAlike: every wrong password step gets the same
+// page, byte for byte, but for the name the visitor typed, which it keeps,
+// and the nonce every page has of its own: an unknown name, a name no
+// account may have, an account with no password, and a wrong password.
+func TestSignInWrongAnswersAlike(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	alice := p.account("alice", account.RoleUser)
+	p.password(alice, phrase)
+	p.passkey(p.account("pat", account.RoleUser))
+	p.exec(`INSERT INTO username_tombstones (username) VALUES ('gone')`)
+	// page returns w's page with what is the request's own made the same.
+	page := func(w *httptest.ResponseRecorder, typed string) string {
+		t.Helper()
+		body := strings.ReplaceAll(w.Body.String(), nonceOf(t, w), "NONCE")
+		return strings.ReplaceAll(body, `value="`+html.EscapeString(typed)+`"`, `value="NAME"`)
+	}
+	wrong := p.post("/login", fields("alice", phrase+"!", ""))
+	want := page(wrong, "alice")
+	for _, typed := range []string{"zoe", "admin", "Bad_Name!", "gone", "pat"} {
+		w := p.post("/login", fields(typed, phrase, ""))
+		if w.Code != wrong.Code || w.Header().Get("Cache-Control") != wrong.Header().Get("Cache-Control") ||
+			len(w.Header().Values("Set-Cookie")) != 0 {
+			t.Errorf("%q: %d, Cache-Control %q, Set-Cookie %q; want what a wrong password gets, %d, %q, none", typed,
+				w.Code, w.Header().Get("Cache-Control"), w.Header().Values("Set-Cookie"), wrong.Code,
+				wrong.Header().Get("Cache-Control"))
+		}
+		if got := page(w, typed); got != want {
+			t.Errorf("%q: the page differs from a wrong password's:\n%s\nwant:\n%s", typed, got, want)
+		}
 	}
 }
 

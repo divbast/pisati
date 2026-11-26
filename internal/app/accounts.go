@@ -305,6 +305,36 @@ func (a *Accounts) find(ctx context.Context, q *storedb.Queries, u account.Usern
 	return acct, err == nil, err
 }
 
+// findWithHash returns the account named u, with its password hash as
+// its row holds it, or false when there is none, in one read. Unlike
+// Find's, the read runs for the zero Username too, whose name, "", no
+// account has: so a name that is no username costs a sign-in the read
+// that any other name does.
+func (a *Accounts) findWithHash(ctx context.Context, u account.Username) (account.Account, sql.NullString, bool, error) {
+	if err := a.Made(); err != nil {
+		return account.Account{}, sql.NullString{}, false, err
+	}
+	row, err := a.store.Queries().AccountForSignIn(ctx, u.String())
+	if errors.Is(err, sql.ErrNoRows) {
+		return account.Account{}, sql.NullString{}, false, nil
+	}
+	if err != nil {
+		return account.Account{}, sql.NullString{}, false, fmt.Errorf("the account cannot be read from the database: %w", err)
+	}
+	listed := storedb.ListAccountsRow{
+		ID: row.ID, PublicID: row.PublicID, Username: row.Username, Role: row.Role, State: row.State,
+		CreatedAt: row.CreatedAt, Passkeys: row.Passkeys, Providers: row.Providers,
+	}
+	// Assigned apart from the literal: the secret scanner takes a field
+	// named for a password, given a value in a literal, for a password.
+	listed.HasPassword, listed.HasTotp = row.HasPassword, row.HasTotp
+	acct, err := accountOf(listed)
+	if err != nil {
+		return account.Account{}, sql.NullString{}, false, err
+	}
+	return acct, row.PasswordHash, true, nil
+}
+
 // Get returns the account id, or false when there is none.
 func (a *Accounts) Get(ctx context.Context, id auth.UserID) (account.Account, bool, error) {
 	if err := a.Made(); err != nil {

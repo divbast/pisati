@@ -5,9 +5,14 @@
 // saying so, and the right one the sign-in and security page, which lists
 // this browser's session and signs it out. Neither has a baseline yet.
 
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type { Page } from "@playwright/test";
 
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
+import { serve } from "./pisati.ts";
 import { user } from "./users.ts";
 
 /** The password robin signs in with. */
@@ -59,4 +64,20 @@ test("signing in shows the sign-in and security page, which signs out", async ({
   await expect(page).toHaveURL("/");
   await page.goto("/account");
   await expect(page).toHaveURL("/login?next=%2Faccount");
+});
+
+// The suite refuses a user Pisati would refuse, before anything serves, in
+// Pisati's own words, rather than let a test fail later as if its password
+// were wrong.
+test("a test's user that Pisati refuses stops the test at once", async ({ pisatiBinary }) => {
+  const dir = await mkdtemp(join(tmpdir(), "pisati-browser-"));
+  try {
+    await expect(
+      serve(pisatiBinary, dir, [user("admin", phrase)], async () => {
+        await Promise.resolve();
+      }),
+    ).rejects.toThrow("Pisati keeps that name for itself");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
