@@ -192,6 +192,20 @@ func checksum(t *testing.T, path string) [sha256.Size]byte {
 	return sha256.Sum256(readFile(t, path))
 }
 
+func TestPath(t *testing.T) {
+	path := dbPath(t)
+	if got := openStore(t, path).Path(); got != path {
+		t.Errorf("Path = %q, want the path Open was given, %q", got, path)
+	}
+	var zero *store.Store
+	if got := zero.Path(); got != "" {
+		t.Errorf("a nil Store's Path = %q, want none", got)
+	}
+	if got := (&store.Store{}).Path(); got != "" {
+		t.Errorf("the zero Store's Path = %q, want none", got)
+	}
+}
+
 func TestOpenSetsPragmas(t *testing.T) {
 	s := openStore(t, dbPath(t))
 	ctx := t.Context()

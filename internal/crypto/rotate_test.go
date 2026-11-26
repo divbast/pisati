@@ -507,8 +507,14 @@ func TestReencrypterRegistersFields(t *testing.T) {
 			{Table: "secrets", IDColumn: bad, Column: "value"},
 			{Table: "secrets", IDColumn: "id", Column: bad},
 		} {
-			if _, err := crypto.NewReencrypter(k, f); !errors.Is(err, crypto.ErrInvalid) {
-				t.Errorf("NewReencrypter(%+v): %v, want ErrInvalid", f, err)
+			if _, err := crypto.NewReencrypter(k, f); !errors.Is(err, crypto.ErrInvalid) ||
+				!strings.HasPrefix(err.Error(), "crypto.NewReencrypter was given a Field whose ") {
+				t.Errorf("NewReencrypter(%+v): %v, want ErrInvalid, naming NewReencrypter", f, err)
+			}
+			// OpenKeyring takes the same fields, by the same rule.
+			if _, err := crypto.OpenKeyring(t.Context(), s, newMainKey(t), f); !errors.Is(err, crypto.ErrInvalid) ||
+				!strings.HasPrefix(err.Error(), "crypto.OpenKeyring was given a Field whose ") {
+				t.Errorf("OpenKeyring(%+v): %v, want ErrInvalid, naming OpenKeyring", f, err)
 			}
 		}
 	}

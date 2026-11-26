@@ -202,6 +202,15 @@ func (s *Store) Close() error {
 	return s.dir.Close()
 }
 
+// Path returns the path of the database file, as Open was given it, for
+// a message that names the database. It is "" for the zero Store.
+func (s *Store) Path() string {
+	if s == nil {
+		return ""
+	}
+	return s.path
+}
+
 // DB returns the pool of connections, for what the generated queries do
 // not cover. It is nil for the zero Store.
 func (s *Store) DB() *sql.DB {

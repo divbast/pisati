@@ -27,6 +27,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/tink-crypto/tink-go/v2/aead"
@@ -57,9 +58,10 @@ var (
 	ErrMainKeyMismatch = errors.New("the main key does not unwrap the data keys")
 	// ErrKeysetDamaged is a database whose row of data keys holds no
 	// keyset Pisati can use: the row is gone, larger than any Pisati
-	// writes, not a keyset, or a keyset of a key Pisati cannot use. A row
-	// the main key does not open is ErrMainKeyMismatch instead, as an AEAD
-	// cannot tell a changed row from one under another key.
+	// writes, not a keyset, or a keyset of a key Pisati cannot use; or a
+	// database with no row of data keys that holds values they sealed. A
+	// row the main key does not open is ErrMainKeyMismatch instead, as an
+	// AEAD cannot tell a changed row from one under another key.
 	ErrKeysetDamaged = errors.New("the database's data keys are damaged")
 	// ErrTooShort is a sealed value shorter than any Seal makes.
 	ErrTooShort = errors.New("sealed value too short")
@@ -172,19 +174,29 @@ type Keyring struct {
 // XChaCha20-Poly1305 key, its primary, encrypted by m, in one IMMEDIATE
 // transaction. Each key and nonce comes from crypto/rand.
 //
+// sealed are the fields whose values are sealed, the ones NewReencrypter
+// is given. When s holds no keyset, but one of them holds a value,
+// OpenKeyring makes none, and returns an error wrapping ErrKeysetDamaged
+// that names the database and each such field, and says to restore it:
+// those values were sealed by keys that are gone, which no new keyset can
+// open, and a new keyset would let Pisati start on a database whose
+// secrets it could never read. A database new to Pisati holds no value in
+// any of them.
+//
 // It returns an error wrapping ErrMainKeyMismatch, changing nothing, when
 // s holds a keyset that m does not decrypt: the database is of no use
 // without the main key it was encrypted by, which must be restored with
 // it. A changed keyset is refused so too, as no key opens it. A row that
 // m opens but that holds no keyset Pisati can use, or one over 1 MiB, is
 // refused with an error wrapping ErrKeysetDamaged. A nil or unopened s,
-// or the zero m, is refused with an error wrapping ErrInvalid, naming
-// every one.
+// or the zero m, or a Field whose names are not lower-case identifiers,
+// as NewReencrypter says, is refused with an error wrapping ErrInvalid,
+// naming every one.
 //
 // The row holds the keyset as Tink writes it, with no list of its keys in
 // the clear, and OpenKeyring trusts none that a row holds: it reads the
 // keys from the keyset that m decrypts alone.
-func OpenKeyring(ctx context.Context, s *store.Store, m MainKey) (*Keyring, error) {
+func OpenKeyring(ctx context.Context, s *store.Store, m MainKey, sealed ...Field) (*Keyring, error) {
 	var errs []error
 	if s.DB() == nil {
 		errs = append(errs, explain.New(ErrInvalid, "crypto.OpenKeyring was given a store that is not open, %s", bug))
@@ -192,14 +204,25 @@ func OpenKeyring(ctx context.Context, s *store.Store, m MainKey) (*Keyring, erro
 	if m.key == nil {
 		errs = append(errs, explain.New(ErrInvalid, "crypto.OpenKeyring was given a MainKey that holds no key, %s", bug))
 	}
+	fields := make([]registered, 0, len(sealed))
+	for _, f := range sealed {
+		if err := f.check("crypto.OpenKeyring"); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		fields = append(fields, register(f))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 
 	var ks keys
-	err := s.InTx(ctx, func(q *storedb.Queries) error {
+	err := s.InSQLTx(ctx, func(tx *sql.Tx, q *storedb.Queries) error {
 		encrypted, err := q.GetKeyset(ctx)
 		if errors.Is(err, sql.ErrNoRows) {
+			if err := keysLost(ctx, tx, s.Path(), fields); err != nil {
+				return err
+			}
 			h, _, err := addPrimary(keyset.NewManager())
 			if err != nil {
 				return err
@@ -226,6 +249,36 @@ func OpenKeyring(ctx context.Context, s *store.Store, m MainKey) (*Keyring, erro
 		return nil, explain.Wrap(err, "Pisati cannot load the data keys from the database")
 	}
 	return &Keyring{store: s, mainKey: m, keys: ks}, nil
+}
+
+// keysLost returns an error wrapping ErrKeysetDamaged, naming the
+// database at path, when any of fields holds a value in the database tx
+// runs in, which holds no keyset: values that keys no longer there
+// sealed. It returns nil when none does.
+func keysLost(ctx context.Context, tx *sql.Tx, path string, fields []registered) error {
+	var holding []string
+	for _, f := range fields {
+		var held bool
+		if err := tx.QueryRowContext(ctx, f.anyValue).Scan(&held); err != nil {
+			return err
+		}
+		if held {
+			holding = append(holding, f.Table+"."+f.Column)
+		}
+	}
+	if len(holding) == 0 {
+		return nil
+	}
+	return damaged("the database %s holds values that data keys encrypted, in %s, but the row that holds those keys is "+
+		"gone", path, joinNames(holding))
+}
+
+// joinNames returns names as a sentence lists them: a, b and c.
+func joinNames(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // addPrimary adds a new key to the keyset km manages, and makes it the

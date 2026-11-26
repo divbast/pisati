@@ -227,16 +227,16 @@ func (f Field) Assoc(id int64) []byte {
 	return strconv.AppendInt(b, id, 10)
 }
 
-// check returns an error wrapping ErrInvalid unless each of f's names is
-// an identifier: a lower-case ASCII letter or underscore, then any of
-// those and digits.
-func (f Field) check() error {
+// check returns an error wrapping ErrInvalid, naming fn, the function f
+// was given to, unless each of f's names is an identifier: a lower-case
+// ASCII letter or underscore, then any of those and digits.
+func (f Field) check(fn string) error {
 	for _, n := range []struct{ what, name string }{
 		{"table", f.Table}, {"ID column", f.IDColumn}, {"column", f.Column},
 	} {
 		if !identifier.MatchString(n.name) {
-			return explain.New(ErrInvalid, "crypto.NewReencrypter was given a Field whose %s name, %q, is not a lower-case "+
-				"letter or underscore followed by lower-case letters, digits and underscores, %s", n.what, n.name, bug)
+			return explain.New(ErrInvalid, "%s was given a Field whose %s name, %q, is not a lower-case letter or "+
+				"underscore followed by lower-case letters, digits and underscores, %s", fn, n.what, n.name, bug)
 		}
 	}
 	return nil
@@ -261,8 +261,8 @@ type registered struct {
 	// after an ID. They are two, not one with an optional ID: SQLite seeks
 	// by the ID only when the condition on it is plain, and would read
 	// every row before it in each batch otherwise. reseal writes one
-	// row's value.
-	first, next, reseal string
+	// row's value, and anyValue reports whether any row holds one.
+	first, next, reseal, anyValue string
 }
 
 // NewReencrypter returns the Reencrypter of k, for fields: the registry
@@ -278,7 +278,7 @@ func NewReencrypter(k *Keyring, fields ...Field) (*Reencrypter, error) {
 	regs := make([]registered, 0, len(fields))
 	seen := map[[2]string]bool{}
 	for _, f := range fields {
-		if err := f.check(); err != nil {
+		if err := f.check("crypto.NewReencrypter"); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -304,10 +304,11 @@ func register(f Field) registered {
 	selected := "SELECT " + id + ", " + col + " FROM " + table + " WHERE "
 	pending := col + " IS NOT NULL AND substr(" + col + ", 1, " + strconv.Itoa(headerSize) + ") <> ?"
 	return registered{
-		Field:  f,
-		first:  selected + pending + " ORDER BY " + id + " LIMIT ?",
-		next:   selected + id + " > ? AND " + pending + " ORDER BY " + id + " LIMIT ?",
-		reseal: "UPDATE " + table + " SET " + col + " = ? WHERE " + id + " = ?",
+		Field:    f,
+		first:    selected + pending + " ORDER BY " + id + " LIMIT ?",
+		next:     selected + id + " > ? AND " + pending + " ORDER BY " + id + " LIMIT ?",
+		reseal:   "UPDATE " + table + " SET " + col + " = ? WHERE " + id + " = ?",
+		anyValue: "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE " + col + " IS NOT NULL)",
 	}
 }
 

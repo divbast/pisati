@@ -376,6 +376,97 @@ func TestOpenKeyringRefusesWrongMainKey(t *testing.T) {
 	})
 }
 
+// TestOpenKeyringRefusesLostDataKeys: a database whose keyset row is gone
+// while a registered field holds a sealed value gets no new keyset, which
+// could never open those values, but a refusal that says to restore it.
+func TestOpenKeyringRefusesLostDataKeys(t *testing.T) {
+	// lose stores a database with the given values sealed, then deletes
+	// its keyset row, as a damaged or half-restored database has it.
+	lose := func(t *testing.T, value, note []byte) *store.Store {
+		t.Helper()
+		s := newStore(t)
+		exec(t, s, secrets)
+		insertSecret(t, s, openKeyring(t, s, newMainKey(t)), 1, value, note)
+		exec(t, s, `DELETE FROM keyset`)
+		return s
+	}
+	for _, c := range []struct {
+		name        string
+		value, note []byte
+		names       []string
+	}{
+		{name: "a value", value: []byte("v"), names: []string{"secrets.value"}},
+		{name: "a note", note: []byte("n"), names: []string{"secrets.note"}},
+		{name: "both", value: []byte("v"), note: []byte("n"), names: []string{"secrets.value and secrets.note"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := lose(t, c.value, c.note)
+			_, err := crypto.OpenKeyring(t.Context(), s, newMainKey(t), valueField(), noteField())
+			if !errors.Is(err, crypto.ErrKeysetDamaged) {
+				t.Fatalf("OpenKeyring = %v, want ErrKeysetDamaged", err)
+			}
+			msg := err.Error()
+			for _, want := range append([]string{
+				"the database " + s.Path() + " holds values that data keys encrypted",
+				"but the row that holds those keys is gone, so the database is damaged",
+				"Restore the database from a backup, with the main key that encrypts its data keys",
+			}, c.names...) {
+				if !strings.Contains(msg, want) {
+					t.Errorf("OpenKeyring's error %q does not say %q", msg, want)
+				}
+			}
+			wantNoLibraryText(t, "OpenKeyring", err)
+			if n := keysetRows(t, s); n != 0 {
+				t.Errorf("the refused OpenKeyring made %d keyset rows, want none", n)
+			}
+		})
+	}
+
+	t.Run("a database whose fields hold nothing gets its keyset", func(t *testing.T) {
+		s := lose(t, nil, nil)
+		if _, err := crypto.OpenKeyring(t.Context(), s, newMainKey(t), valueField(), noteField()); err != nil {
+			t.Fatalf("OpenKeyring: %v", err)
+		}
+		if n := keysetRows(t, s); n != 1 {
+			t.Errorf("%d keyset rows, want 1", n)
+		}
+	})
+
+	t.Run("a value in a field not registered does not count", func(t *testing.T) {
+		s := lose(t, nil, []byte("n"))
+		if _, err := crypto.OpenKeyring(t.Context(), s, newMainKey(t), valueField()); err != nil {
+			t.Fatalf("OpenKeyring with only secrets.value registered: %v", err)
+		}
+	})
+
+	t.Run("a database that keeps its keyset opens as before", func(t *testing.T) {
+		s := newStore(t)
+		exec(t, s, secrets)
+		m := newMainKey(t)
+		insertSecret(t, s, openKeyring(t, s, m), 1, []byte("v"), nil)
+		k, err := crypto.OpenKeyring(t.Context(), s, m, valueField(), noteField())
+		if err != nil {
+			t.Fatalf("OpenKeyring: %v", err)
+		}
+		var sealed []byte
+		if err := s.DB().QueryRowContext(t.Context(), `SELECT value FROM secrets WHERE id = 1`).Scan(&sealed); err != nil {
+			t.Fatal(err)
+		}
+		wantOpens(t, k, sealed, string(valueField().Assoc(1)), "v")
+	})
+
+	t.Run("a field whose names are not identifiers", func(t *testing.T) {
+		s := newStore(t)
+		bad := crypto.Field{Table: `secrets"; DROP TABLE keyset; --`, IDColumn: "id", Column: "value"}
+		if _, err := crypto.OpenKeyring(t.Context(), s, newMainKey(t), bad); !errors.Is(err, crypto.ErrInvalid) {
+			t.Fatalf("OpenKeyring = %v, want ErrInvalid", err)
+		}
+		if n := keysetRows(t, s); n != 0 {
+			t.Errorf("the refused OpenKeyring made %d keyset rows", n)
+		}
+	})
+}
+
 func TestMainKeyMismatchShowsNoLibraryText(t *testing.T) {
 	s := newStore(t)
 	m := newMainKey(t)
