@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -416,6 +417,64 @@ func TestInTxRollsBackOnError(t *testing.T) {
 			t.Error("the session fn inserted was not committed")
 		}
 	})
+}
+
+func TestInSQLTx(t *testing.T) {
+	s := migratedStore(t, dbPath(t))
+	// One session through the transaction itself, as a library given the
+	// *sql.Tx writes, and one through the generated queries.
+	both := func(name string) func(*sql.Tx, *storedb.Queries) error {
+		return func(tx *sql.Tx, q *storedb.Queries) error {
+			p := newSession(name+" by SQL", 1)
+			if _, err := tx.ExecContext(t.Context(), `INSERT INTO sessions (id_hash, created_at, last_seen_at, expires_at)
+				VALUES (?, ?, ?, ?)`, p.IDHash, p.CreatedAt, p.LastSeenAt, p.ExpiresAt); err != nil {
+				return err
+			}
+			if err := q.InsertSession(t.Context(), newSession(name+" by queries", 1)); err != nil {
+				return err
+			}
+			// The queries run in the transaction: it sees what they wrote.
+			var n int
+			if err := tx.QueryRowContext(t.Context(), `SELECT count(*) FROM sessions WHERE id_hash IN (?, ?)`,
+				sessionID(name+" by SQL"), sessionID(name+" by queries")).Scan(&n); err != nil {
+				return err
+			}
+			if n != 2 {
+				return fmt.Errorf("the transaction sees %d of its two sessions", n)
+			}
+			return nil
+		}
+	}
+
+	errStop := errors.New("stop")
+	err := s.InSQLTx(t.Context(), func(tx *sql.Tx, q *storedb.Queries) error {
+		if err := both("undone")(tx, q); err != nil {
+			return err
+		}
+		return errStop
+	})
+	if !errors.Is(err, errStop) {
+		t.Fatalf("InSQLTx: %v, want the error fn returned", err)
+	}
+	for _, name := range []string{"undone by SQL", "undone by queries"} {
+		if hasSession(t, s, name) {
+			t.Errorf("the session %q was kept, though fn failed", name)
+		}
+	}
+
+	if err := s.InSQLTx(t.Context(), both("kept")); err != nil {
+		t.Fatalf("InSQLTx: %v", err)
+	}
+	for _, name := range []string{"kept by SQL", "kept by queries"} {
+		if !hasSession(t, s, name) {
+			t.Errorf("the session %q was not committed", name)
+		}
+	}
+
+	var zero *store.Store
+	if err := zero.InSQLTx(t.Context(), both("never")); err == nil {
+		t.Error("InSQLTx of the nil Store returned no error")
+	}
 }
 
 // TestInTxConcurrentReadThenWrite runs transactions that each read a row

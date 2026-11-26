@@ -169,6 +169,23 @@ func newerSource(t *testing.T) string {
 	return backup(t, s, "newer.db")
 }
 
+func TestRestoreRefusesNewerRiverSchema(t *testing.T) {
+	tg := newTarget(t)
+	lock := tg.lock(t)
+	// Pisati's own schema is this Pisati's; the job tables, a newer one's.
+	s := migratedStore(t, dbPath(t))
+	setJobsVersion(t, s, newestJobsVersion+1)
+	src := backup(t, s, "newer-jobs.db")
+	before := checksum(t, tg.path)
+
+	err := store.Restore(t.Context(), src, lock)
+	if !errors.Is(err, store.ErrSchemaNewer) {
+		t.Fatalf("Restore: %v, want ErrSchemaNewer", err)
+	}
+	wantNamed(t, err, src, "job tables", fmt.Sprintf("version %d", newestJobsVersion+1), "a newer Pisati")
+	tg.assertUntouched(t, before)
+}
+
 // emptySource returns an SQLite database that was never migrated.
 func emptySource(t *testing.T) string {
 	t.Helper()

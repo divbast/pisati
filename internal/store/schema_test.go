@@ -57,6 +57,16 @@ func leadingIndex(t *testing.T, s *store.Store, table, column string) bool {
 		WHERE (SELECT i.name FROM pragma_index_info(l.name) AS i WHERE i.seqno = 0) = ?`, table, column) > 0
 }
 
+// wantNamed fails the test unless err's message holds each of words.
+func wantNamed(t *testing.T, err error, words ...string) {
+	t.Helper()
+	for _, w := range words {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("%v; want the error to say %q", err, w)
+		}
+	}
+}
+
 // stageZeroMigrations is what Pisati's first release was built with: its
 // first migration alone.
 func stageZeroMigrations(t *testing.T) fstest.MapFS {
@@ -291,6 +301,55 @@ func TestCheckSchema(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), path) {
 			t.Errorf("CheckSchema: %v; want the error to name %s", err, path)
+		}
+	})
+
+	// The job tables, which River's migrations make, have a version of
+	// their own, which CheckSchema reads as it reads goose's: from the
+	// table River keeps it in, read only.
+	t.Run("the job tables absent", func(t *testing.T) {
+		path := dbPath(t)
+		s := migratedStore(t, path)
+		exec(t, s, `DROP TABLE river_migration`)
+		size, before := schemaSize(t, s), checksum(t, path)
+		err := s.CheckSchema(t.Context())
+		if !errors.Is(err, store.ErrSchemaOlder) || errors.Is(err, store.ErrSchemaNewer) {
+			t.Fatalf("CheckSchema: %v, want ErrSchemaOlder", err)
+		}
+		wantNamed(t, err, path, "job tables", "version 0", "run pisati migrate")
+		if n := schemaSize(t, s); n != size || checksum(t, path) != before {
+			t.Errorf("CheckSchema changed the database: %d schema entries, were %d", n, size)
+		}
+	})
+
+	t.Run("the job tables part-way updated, before River kept a line", func(t *testing.T) {
+		// What River's migrations leave when the process stops after the
+		// fourth: its table of versions as it was before the fifth gave
+		// it a line column.
+		s := migratedStore(t, dbPath(t))
+		exec(t, s, `DROP TABLE river_migration`)
+		exec(t, s, `CREATE TABLE river_migration (id integer PRIMARY KEY, created_at timestamp NOT NULL DEFAULT
+			CURRENT_TIMESTAMP, version integer NOT NULL)`)
+		exec(t, s, `INSERT INTO river_migration (version) VALUES (1), (2), (3), (4)`)
+		err := s.CheckSchema(t.Context())
+		if !errors.Is(err, store.ErrSchemaOlder) {
+			t.Fatalf("CheckSchema: %v, want ErrSchemaOlder", err)
+		}
+		wantNamed(t, err, "job tables", "version 4")
+	})
+
+	t.Run("the job tables newer", func(t *testing.T) {
+		path := dbPath(t)
+		s := migratedStore(t, path)
+		setJobsVersion(t, s, newestJobsVersion+1)
+		before := checksum(t, path)
+		err := s.CheckSchema(t.Context())
+		if !errors.Is(err, store.ErrSchemaNewer) || errors.Is(err, store.ErrSchemaOlder) {
+			t.Fatalf("CheckSchema: %v, want ErrSchemaNewer", err)
+		}
+		wantNamed(t, err, path, "job tables", fmt.Sprintf("version %d", newestJobsVersion+1), "a newer Pisati")
+		if checksum(t, path) != before {
+			t.Error("CheckSchema changed the database")
 		}
 	})
 

@@ -4,9 +4,10 @@
 // Package store keeps Pisati's state in one SQLite database,
 // <state>/pisati.db. It opens the database with the settings every
 // connection needs, migrates its schema with the goose migrations built
-// into Pisati, runs write transactions, and backs the database up and
-// restores it. The lock that keeps one Pisati to a state directory lives
-// here too, since migrating and restoring are safe only while it is held.
+// into Pisati and the job tables with River's, runs write transactions,
+// and backs the database up and restores it. The lock that keeps one
+// Pisati to a state directory lives here too, since migrating and
+// restoring are safe only while it is held.
 //
 // Every path the package is given must be absolute: it never resolves one
 // against the working directory.
@@ -61,8 +62,8 @@ const (
 
 // Store is Pisati's database: a pool of connections to one SQLite file,
 // each set up as Open describes. Its methods are safe for concurrent use.
-// The zero Store holds no database: InTx, Migrate and Backup return an
-// error, and DB and Queries return nil.
+// The zero Store holds no database: InTx, InSQLTx, Migrate and Backup
+// return an error, and DB and Queries return nil.
 type Store struct {
 	db         *sql.DB
 	queries    *storedb.Queries
@@ -288,7 +289,17 @@ func (s *Store) Queries() *storedb.Queries {
 // The transaction takes the database's write lock as it begins, so
 // concurrent calls queue for the lock for up to the busy timeout, 5 s,
 // rather than fail with SQLITE_BUSY when fn reads before it writes.
-func (s *Store) InTx(ctx context.Context, fn func(*storedb.Queries) error) (err error) {
+func (s *Store) InTx(ctx context.Context, fn func(*storedb.Queries) error) error {
+	return s.InSQLTx(ctx, func(_ *sql.Tx, q *storedb.Queries) error {
+		return fn(q)
+	})
+}
+
+// InSQLTx is InTx for a change that a library writes too, such as a job
+// queued with the change that causes it: fn is given the transaction
+// itself as well as the Queries that run in it, and what either writes
+// commits or rolls back together, as InTx describes.
+func (s *Store) InSQLTx(ctx context.Context, fn func(tx *sql.Tx, q *storedb.Queries) error) (err error) {
 	if err := s.open(); err != nil {
 		return err
 	}
@@ -305,7 +316,7 @@ func (s *Store) InTx(ctx context.Context, fn func(*storedb.Queries) error) (err 
 			err = errors.Join(err, s.rollback(tx))
 		}
 	}()
-	if err := fn(s.queries.WithTx(tx)); err != nil {
+	if err := fn(tx, s.queries.WithTx(tx)); err != nil {
 		return err
 	}
 	committing = true

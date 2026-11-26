@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 
 	"github.com/pressly/goose/v3"
+	"github.com/riverqueue/river/rivermigrate"
 
 	"github.com/divbast/pisati/internal/explain"
 )
@@ -22,8 +23,9 @@ import (
 // database never migrated is at 0.
 type SchemaVersion int64
 
-// ErrSchemaNewer is a database whose schema a newer Pisati migrated. This
-// Pisati cannot know what that schema means, so it changes nothing in it.
+// ErrSchemaNewer is a database whose schema, or whose job tables, a newer
+// Pisati migrated. This Pisati cannot know what that schema means, so it
+// changes nothing in it.
 var ErrSchemaNewer = errors.New("a newer version of Pisati has updated its schema, the layout of its tables")
 
 // migrations are the goose migrations Pisati is built with.
@@ -44,7 +46,10 @@ func pisatiMigrations() (fs.FS, error) {
 
 // Migrate applies, in version order, each migration the database has not
 // had, each in a transaction of its own, and returns the schema version it
-// found, from, and the one it left, to.
+// found, from, and the one it left, to. Then it brings the job tables up
+// to date with River's migrations, each in a transaction of its own too:
+// from and to are the versions of Pisati's own schema alone, which the job
+// tables follow.
 //
 // lock must hold the lock on the state directory whose database the Store
 // has open, DatabasePath of it, so that no other Pisati migrates the same
@@ -54,11 +59,13 @@ func pisatiMigrations() (fs.FS, error) {
 // waits for a Migrate that runs.
 //
 // A step that fails is rolled back, and Migrate returns its error, with to
-// the version of the last step that succeeded. A database at a version
-// newer than any migration the Store has (Pisati's own, or those
-// WithMigrations gave) is refused with an error wrapping
-// ErrSchemaNewer before anything is written to it, and from and to are
-// both its version.
+// the version of the last step that succeeded; a step of the job tables'
+// that fails leaves to as the schema's steps left it. A database whose
+// schema is at a version newer than any migration the Store has (Pisati's
+// own, or those WithMigrations gave), or whose job tables are at a version
+// newer than any of River's migrations Pisati is built with, is refused
+// with an error wrapping ErrSchemaNewer before anything is written to it,
+// and from and to are both its schema's version.
 func (s *Store) Migrate(ctx context.Context, lock Lock) (from, to SchemaVersion, err error) {
 	if err := s.open(); err != nil {
 		return 0, 0, err
@@ -78,10 +85,14 @@ func (s *Store) Migrate(ctx context.Context, lock Lock) (from, to SchemaVersion,
 		return 0, 0, explain.Wrap(err, "Pisati cannot update the schema of the database %s, the layout of its tables",
 			s.path)
 	}
-	// goose creates its table of versions if there is none, as in a
-	// database never migrated. A newer database has the table, so reading
-	// its version writes nothing to it.
-	current, latest, err := p.GetVersions(ctx)
+	jobs, err := newMigrator(s.db)
+	if err != nil {
+		return 0, 0, err
+	}
+	// Read without writing, so that a database a newer Pisati updated is
+	// refused as it is: goose's own reading of the version would create its
+	// table of versions where there is none.
+	current, err := readVersions(ctx, s.db)
 	if stop := stoppedBy(ctx, err, "Pisati stopped before it had read the schema version of the database %s",
 		s.path); stop != nil {
 		return 0, 0, stop
@@ -90,11 +101,25 @@ func (s *Store) Migrate(ctx context.Context, lock Lock) (from, to SchemaVersion,
 		return 0, 0, explain.Wrap(err, "Pisati cannot read the schema version of the database %s, the version of "+
 			"the layout of its tables", s.path)
 	}
-	from, newest := SchemaVersion(current), SchemaVersion(latest)
+	var newest SchemaVersion
+	for _, src := range p.ListSources() {
+		newest = max(newest, SchemaVersion(src.Version))
+	}
+	newestJobs := newestOf(jobs)
+	from = current.schema
+	var newer []error
 	if from > newest {
-		return from, from, explain.New(ErrSchemaNewer, "the database %s has schema version %d, the version of the "+
+		newer = append(newer, explain.New(ErrSchemaNewer, "the database %s has schema version %d, the version of the "+
 			"layout of its tables, but this Pisati knows versions up to %d only: a newer Pisati has updated it. Pisati "+
-			"changes nothing in it. Run a version of Pisati that knows schema version %d", s.path, from, newest, from)
+			"changes nothing in it. Run a version of Pisati that knows schema version %d", s.path, from, newest, from))
+	}
+	if current.jobs > newestJobs {
+		newer = append(newer, explain.New(ErrSchemaNewer, "the job tables in the database %s are at version %d, but "+
+			"this Pisati knows versions up to %d only: a newer Pisati has updated them. Pisati changes nothing in the "+
+			"database. Run a version of Pisati that knows version %d", s.path, current.jobs, newestJobs, current.jobs))
+	}
+	if err := errors.Join(newer...); err != nil {
+		return from, from, err
 	}
 
 	// goose applies the steps in order, and stops at the first that fails,
@@ -114,6 +139,18 @@ func (s *Store) Migrate(ctx context.Context, lock Lock) (from, to SchemaVersion,
 	if err != nil {
 		return from, to, explain.Wrap(err, "Pisati cannot update the schema of the database %s, the layout of its "+
 			"tables, past version %d", s.path, to)
+	}
+
+	// River applies its steps in order too, each with its record of the
+	// version, and stops at the first that fails.
+	_, err = jobs.Migrate(ctx, rivermigrate.DirectionUp, nil)
+	if stop := stoppedBy(ctx, err, "Pisati stopped before it had updated the job tables of the database %s",
+		s.path); stop != nil {
+		return from, to, stop
+	}
+	if err != nil {
+		return from, to, explain.Wrap(err, "Pisati cannot update the job tables of the database %s, the tables that "+
+			"hold its queue of jobs", s.path)
 	}
 	return from, to, nil
 }

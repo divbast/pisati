@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -19,6 +20,10 @@ import (
 
 // newestVersion is the version of Pisati's newest migration.
 const newestVersion store.SchemaVersion = 2
+
+// newestJobsVersion is the version of the newest of River's migrations,
+// which make the job tables: River v0.51.2's.
+const newestJobsVersion = 8
 
 // migration is a goose migration that runs up.
 func migration(up string) *fstest.MapFile {
@@ -47,14 +52,16 @@ func newerMigrations(t *testing.T) fstest.MapFS {
 }
 
 // tables returns the name of each table and index s holds, with whether
-// each table is STRICT, leaving out SQLite's own and goose's.
+// each table is STRICT, leaving out SQLite's own, goose's, and River's job
+// tables with their indexes, which River's migrations make.
 func tables(t *testing.T, s *store.Store) map[string]string {
 	t.Helper()
 	rows, err := s.DB().QueryContext(t.Context(), `
 		SELECT s.type, s.name, coalesce(l.strict, 0)
 		FROM sqlite_schema AS s
 		LEFT JOIN pragma_table_list AS l ON l.schema = 'main' AND l.name = s.name
-		WHERE s.name NOT LIKE 'sqlite_%' AND s.name <> 'goose_db_version'`)
+		WHERE s.name NOT LIKE 'sqlite_%' AND s.name <> 'goose_db_version'
+			AND s.tbl_name NOT LIKE 'river\_%' ESCAPE '\'`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +91,48 @@ func schemaSize(t *testing.T, s *store.Store) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// jobsVersion returns the version River's migrations have brought the job
+// tables of s to: the newest of the main line in river_migration.
+func jobsVersion(t *testing.T, s *store.Store) int {
+	t.Helper()
+	return countRows(t, s, `SELECT coalesce(max(version), 0) FROM river_migration WHERE line = 'main'`)
+}
+
+// setJobsVersion records in river_migration that River's migrations have
+// brought the job tables of s to version, as a newer Pisati's would.
+func setJobsVersion(t *testing.T, s *store.Store, version int) {
+	t.Helper()
+	exec(t, s, `INSERT INTO river_migration (line, version) VALUES ('main', ?)`, version)
+}
+
+// schemaOf returns every entry of the schema of s, each as its type, name
+// and SQL, and every row of river_migration, so that two calls show
+// whether anything in either changed.
+func schemaOf(t *testing.T, s *store.Store) []string {
+	t.Helper()
+	var all []string
+	for _, query := range []string{
+		`SELECT type || ' ' || name || ' ' || coalesce(sql, '') FROM sqlite_schema ORDER BY type, name`,
+		`SELECT line || ' ' || version || ' ' || created_at FROM river_migration ORDER BY line, version`,
+	} {
+		rows, err := s.DB().QueryContext(t.Context(), query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var entry string
+			if err := rows.Scan(&entry); err != nil {
+				t.Fatal(errors.Join(err, rows.Close()))
+			}
+			all = append(all, entry)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return all
 }
 
 func TestMigrateFreshThenNoop(t *testing.T) {
@@ -132,10 +181,67 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 	if got := tables(t, s); !maps.Equal(got, want) {
 		t.Errorf("schema = %v, want %v", got, want)
 	}
+	// River's own tables, which its migrations make and Pisati only
+	// counts.
+	if v := jobsVersion(t, s); v != newestJobsVersion {
+		t.Errorf("the job tables are at version %d, want %d", v, newestJobsVersion)
+	}
+	if n := countRows(t, s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'river_job'`); n != 1 {
+		t.Errorf("%d tables named river_job, want 1", n)
+	}
+	before := schemaOf(t, s)
 
 	from, to, err = s.Migrate(ctx, lock)
 	if err != nil || from != newestVersion || to != newestVersion {
 		t.Fatalf("second Migrate = %d, %d, %v; want %d, %d, nil", from, to, err, newestVersion, newestVersion)
+	}
+	if after := schemaOf(t, s); !slices.Equal(after, before) {
+		t.Errorf("the second Migrate changed the schema:\n%v\nwas\n%v", after, before)
+	}
+}
+
+func TestMigrateRefusesNewerRiverSchema(t *testing.T) {
+	path := dbPath(t)
+	lock := lockOn(t, filepath.Dir(path))
+	ctx := t.Context()
+
+	// The job tables a newer Pisati's River brought past this one's, on a
+	// database whose own schema is older, so that a step of it would
+	// show.
+	old, err := store.Open(ctx, path, store.WithMigrations(stageZeroMigrations(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, oldVersion, err := old.Migrate(ctx, lock)
+	if err == nil {
+		setJobsVersion(t, old, newestJobsVersion+1)
+	}
+	if err := errors.Join(err, old.Close()); err != nil {
+		t.Fatal(err)
+	}
+	before := checksum(t, path)
+
+	s, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, to, err := s.Migrate(ctx, lock)
+	if cerr := s.Close(); cerr != nil {
+		t.Fatal(cerr)
+	}
+	if !errors.Is(err, store.ErrSchemaNewer) {
+		t.Fatalf("Migrate: %v, want ErrSchemaNewer", err)
+	}
+	for _, want := range []string{path, "job tables", strconv.Itoa(newestJobsVersion + 1)} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Migrate: %v; want the error to name %s", err, want)
+		}
+	}
+	if from != oldVersion || to != oldVersion {
+		t.Errorf("Migrate = %d, %d; want %d, %d: the schema version found, left as it was", from, to, oldVersion, oldVersion)
+	}
+	if checksum(t, path) != before {
+		t.Error("Migrate changed the database it refused")
 	}
 }
 

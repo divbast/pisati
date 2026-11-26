@@ -202,6 +202,9 @@ linters:
             - github.com/tink-crypto/tink-go/v2/aead$ # the XChaCha20-Poly1305 key template, and the AEAD a keyset makes
             - github.com/tink-crypto/tink-go/v2/keyset$ # the keyset: its handle, its manager, which adds keys, and its binary reader and writer
             - github.com/tink-crypto/tink-go/v2/tink$ # the AEAD interface, which the main key's wrapping implements
+            # River, which runs the jobs: exactly these packages
+            - github.com/riverqueue/river/riverdriver/riversqlite$ # River's driver for SQLite, through database/sql
+            - github.com/riverqueue/river/rivermigrate$ # River's migrations, which make the job tables beside goose's
             - github.com/alecthomas/kong$ # the command line's parser, which the design names
             - golang.org/x/sync/errgroup # serve's goroutines, which stop together
             - golang.org/x/time/rate$ # the token buckets of the per-IP limiter

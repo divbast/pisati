@@ -31,7 +31,10 @@ const restoreSuffix = ".restore"
 // the copy, and refuses it, changing nothing in the state directory,
 // unless PRAGMA integrity_check finds nothing wrong with it (ErrCorrupt)
 // and its schema is one this Pisati knows: at least version 1, and no
-// newer than Pisati's newest migration (ErrSchemaNewer).
+// newer than Pisati's newest migration, with job tables no newer than
+// the newest of River's migrations Pisati is built with (ErrSchemaNewer).
+// A copy whose job tables are older, or absent, is restored: the next
+// Migrate brings them up to date.
 //
 // lock must hold its lock, as proof that no Pisati serves from the state
 // directory; otherwise Restore returns ErrLockNotHeld. Migrate and Restore
@@ -218,20 +221,33 @@ func check(ctx context.Context, path string) (err error) {
 	if err != nil {
 		return err
 	}
-	version, newest, err := p.GetVersions(ctx)
+	var newest SchemaVersion
+	for _, src := range p.ListSources() {
+		newest = max(newest, SchemaVersion(src.Version))
+	}
+	jobs, err := newMigrator(s.db)
+	if err != nil {
+		return err
+	}
+	newestJobs := newestOf(jobs)
+	found, err := readVersions(ctx, s.db)
 	if stop := stoppedBy(ctx, err, "Pisati stopped before it had read the schema version of the copy %s", path); stop != nil {
 		return stop
 	}
 	switch {
 	case err != nil:
 		return explain.Wrap(err, "Pisati cannot read the schema version of the copy")
-	case version < 1:
+	case found.schema < 1:
 		return errors.New("it holds none of Pisati's tables, so it is not a copy of a database that Pisati made. " +
 			"Restore from a copy that pisati backup made")
-	case version > newest:
+	case found.schema > newest:
 		return explain.New(ErrSchemaNewer, "it has schema version %d, the version of the layout of its tables, but "+
 			"this Pisati knows versions up to %d only: a newer Pisati made it. Restore it with a version of Pisati "+
-			"that knows schema version %d", version, newest, version)
+			"that knows schema version %d", found.schema, newest, found.schema)
+	case found.jobs > newestJobs:
+		return explain.New(ErrSchemaNewer, "its job tables are at version %d, but this Pisati knows versions up to %d "+
+			"only: a newer Pisati made them. Restore it with a version of Pisati that knows version %d of the job "+
+			"tables", found.jobs, newestJobs, found.jobs)
 	}
 	return nil
 }
