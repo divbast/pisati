@@ -62,18 +62,21 @@ const (
 const defaultConfigDir = "/etc/pisati"
 
 // description is the help's description of the program.
-const description = "Pisati serves a blog. These commands run it, and look after its database and its keys."
+const description = "Pisati serves a blog. These commands run it, look after its database and its keys, and " +
+	"manage its accounts and settings."
 
 // cli is the command line: one field for each command, each with a Run
 // method that kong calls with the context and the Host.
 type cli struct {
-	Serve   serveCmd   `cmd:"" help:"Serve the blog on server.listen, and /healthz and /metrics on server.internal_listen. Keep running until a SIGTERM or SIGINT signal arrives."`
-	Migrate migrateCmd `cmd:"" help:"Update the database's schema to the one this Pisati uses. Print the schema's number before and after, as: schema <before> -> <after>."`
-	Backup  backupCmd  `cmd:"" help:"Copy the database to a new file. pisati serve can keep running. The copy does not hold the main key, so keep a copy of the main key too: pisati serve refuses to start with a restored database whose main key it does not have."`
-	Restore restoreCmd `cmd:"" help:"Replace the database with a copy that pisati backup made. Stop pisati serve first. Pisati then needs the main key that was in use when the copy was made."`
-	Keys    keysCmd    `cmd:"" help:"Change the encryption keys: the main key, and the data keys that the main key encrypts. In this version of Pisati, no data is encrypted with the data keys yet."`
-	Health  healthCmd  `cmd:"" help:"Send GET /healthz to the running pisati serve, on server.internal_listen. Print nothing and exit 0 when it answers 200, which means that it runs and its database answers. Otherwise print why, and exit 1."`
-	Version versionCmd `cmd:"" help:"Print the version of Pisati."`
+	Serve    serveCmd    `cmd:"" help:"Serve the blog on server.listen, and /healthz and /metrics on server.internal_listen. Keep running until a SIGTERM or SIGINT signal arrives."`
+	Migrate  migrateCmd  `cmd:"" help:"Update the database's schema to the one this Pisati uses. Print the schema's number before and after, as: schema <before> -> <after>."`
+	Backup   backupCmd   `cmd:"" help:"Copy the database to a new file. pisati serve can keep running. The copy does not hold the main key, so keep a copy of the main key too: pisati serve refuses to start with a restored database whose main key it does not have."`
+	Restore  restoreCmd  `cmd:"" help:"Replace the database with a copy that pisati backup made. Stop pisati serve first. Pisati then needs the main key that was in use when the copy was made."`
+	Keys     keysCmd     `cmd:"" help:"Change the encryption keys: the main key, and the data keys that the main key encrypts. In this version of Pisati, no data is encrypted with the data keys yet."`
+	User     userCmd     `cmd:"" help:"Look after the accounts: list them, show one, change an account's role, turn an account off or on, and move the site's ownership. pisati serve can keep running."`
+	Settings settingsCmd `cmd:"" help:"Show or change the site's settings: who may sign up, who may make invites, and the MFA rule. pisati serve can keep running."`
+	Health   healthCmd   `cmd:"" help:"Send GET /healthz to the running pisati serve, on server.internal_listen. Print nothing and exit 0 when it answers 200, which means that it runs and its database answers. Otherwise print why, and exit 1."`
+	Version  versionCmd  `cmd:"" help:"Print the version of Pisati."`
 }
 
 // errReported is the error of a command that has already reported why it

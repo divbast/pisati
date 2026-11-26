@@ -12,11 +12,17 @@
 //	pisati restore <src>                         replace the database with a copy
 //	pisati keys rewrap --new-main-key-file=PATH  encrypt the data keys with a new main key
 //	pisati keys rotate                           make a new data key
+//	pisati user list | show | role | disable | enable | transfer-owner
+//	                                             look after the accounts
+//	pisati settings show | set                   show or change the site's settings
 //	pisati health                                check the running serve
 //	pisati version                               print the version
 //
 // Every command but version reads the whole configuration first, as serve
-// does, and refuses to run when serve would refuse to start. serve logs to
+// does, and refuses to run when serve would refuse to start. The user and
+// settings commands take no lock, so they run beside serve; they refuse a
+// state directory with no database, and a database whose schema is not
+// this Pisati's, and never make or migrate one. serve logs to
 // stdout; the other commands log to stderr, so that stdout carries only a
 // command's result. The errors that end a command are reported on stderr,
 // one line for each problem, each starting "pisati: ".
