@@ -395,11 +395,11 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 	case LinkEnrol:
 		// A new account's link: the account holds nothing to reset.
 	case LinkPassword:
-		if err := resetSignIn(ctx, l.sessions, log, acct, ResetPassword, endReset); err != nil {
+		if err := resetSignIn(ctx, l.sessions, log, acct, ResetPassword, ResetWhenLinkUsed); err != nil {
 			return UsedLink{}, err
 		}
 	case LinkMethods:
-		if err := resetSignIn(ctx, l.sessions, log, acct, ResetMethods, endReset); err != nil {
+		if err := resetSignIn(ctx, l.sessions, log, acct, ResetMethods, ResetWhenLinkUsed); err != nil {
 			return UsedLink{}, err
 		}
 	default:
@@ -424,14 +424,25 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 }
 
 // resetSignIn removes from acct, as log's transaction reads it, what k
-// resets, ends every session of it, for why, through sessions, forgets
-// every browser it signed in from, and ends its pending second steps.
-// When acct held anything k removes, it records reset, of kind k, by the
-// operator; so a reset made at once is recorded then, and the spend of its
-// link, which finds nothing left to remove, records none. The reset raises
-// no notice here: the enrolment that follows raises the change's one, once
-// the account has set up what the reset removed.
-func resetSignIn(ctx context.Context, sessions *Sessions, log *logTx, acct account.Account, k ResetKind, why endReason) error {
+// resets, ends every session of it through sessions, forgets every
+// browser it signed in from, and ends its pending second steps, at the
+// time at names: the operator's reset at once, or the spend of a reset's
+// link. It records reset, of kind k, by the operator: always for a reset at
+// once, which is the operator's action taking effect whatever is left to
+// remove; and for a spend, only when acct held anything k removes, so that
+// the spend of a reset at once's link, which finds nothing left, records
+// none. The reset raises no notice here: the enrolment that follows raises
+// the change's one, once the account has set up what the reset removed. An
+// at that is none of the times is a bug, and an error.
+func resetSignIn(ctx context.Context, sessions *Sessions, log *logTx, acct account.Account, k ResetKind, at ResetTime) error {
+	why := endReset
+	switch at {
+	case ResetWhenLinkUsed:
+	case ResetAtOnce:
+		why = endResetAtOnce
+	default:
+		return fmt.Errorf("app cannot reset at the time %d, which is none of the times, %s", at, bug)
+	}
 	q, user := log.q, acct.ID
 	if _, err := q.ClearPasswordHash(ctx, int64(user)); err != nil {
 		return fmt.Errorf("the account's password cannot be removed from the database: %w", err)
@@ -461,7 +472,7 @@ func resetSignIn(ctx context.Context, sessions *Sessions, log *logTx, acct accou
 	if err := endSecondSteps(ctx, log, user, steps); err != nil {
 		return err
 	}
-	if !held {
+	if !held && at == ResetWhenLinkUsed {
 		return nil
 	}
 	return log.recordWithoutNotice(ctx, user, Event{Kind: EventReset, Detail: DetailReset(k), Actor: ActorOperatorCLI})

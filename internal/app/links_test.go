@@ -497,6 +497,91 @@ func TestResetNowClearsAtOnce(t *testing.T) {
 	}
 }
 
+// resetTimes returns the kind and the time of each of user's reset events,
+// oldest first.
+func (w *linkWorld) resetTimes(t *testing.T, user auth.UserID) ([]app.ResetKind, []time.Time) {
+	t.Helper()
+	events, err := w.log.All(t.Context(), user)
+	if err != nil {
+		t.Fatalf("All: %v", err)
+	}
+	var kinds []app.ResetKind
+	var at []time.Time
+	for _, e := range events {
+		if e.Kind == app.EventReset {
+			k, _ := e.Detail.Reset()
+			kinds, at = append(kinds, k), append(at, e.At)
+		}
+	}
+	return kinds, at
+}
+
+// TestResetNowAfterASpentLink: a reset at once after an older reset's link
+// was spent, which left nothing to remove, is recorded all the same: two
+// resets in all, each when it took effect, by the operator.
+func TestResetNowAfterASpentLink(t *testing.T) {
+	w := newResetWorld(t)
+	w.use(t, w.reset(t, "rae", app.ResetPassword))
+	w.clock.set(w.now().Add(time.Minute))
+	w.resetAtOnce(t, "rae", app.ResetPassword)
+	kinds, at := w.resetTimes(t, w.rae.ID)
+	if !slices.Equal(kinds, []app.ResetKind{app.ResetPassword, app.ResetPassword}) || len(at) != 2 || !at[0].Before(at[1]) {
+		t.Errorf("the resets are %v at %v, want two of the password, the spend's first, then the one at once", kinds, at)
+	}
+	if got := w.resets(t, w.rae.ID); !slices.Equal(got, []string{"password by operator-cli", "password by operator-cli"}) {
+		t.Errorf("the resets recorded are %q, want both by the operator", got)
+	}
+}
+
+// TestResetNowStopsAnInterceptedLink: an account part-way through setting
+// up after its link was spent elsewhere, as by someone who intercepted
+// it, is reset at once all the same: the reset is recorded, and the
+// set-up's session and its browser's device row end. The new link's spend
+// records no third reset, and the re-enrolment raises one method-changed.
+func TestResetNowStopsAnInterceptedLink(t *testing.T) {
+	w := newResetWorld(t)
+	link := w.reset(t, "rae", app.ResetPassword)
+	intercepted, err := w.links.Use(t.Context(), link.Token, app.Session{}, chromeOnLinux, app.DeviceCookie{})
+	if err != nil {
+		t.Fatalf("Use: %v", err)
+	}
+	device := w.wantDevice(t, intercepted.Device, w.rae.ID)
+	again := w.resetAtOnce(t, "rae", app.ResetPassword)
+	if got := w.resets(t, w.rae.ID); len(got) != 2 {
+		t.Errorf("the resets recorded are %q, want the spend's and the one at once", got)
+	}
+	wantNoSession(t, w.sessions, intercepted.Session.Value, "the intercepted link's session")
+	if w.knownDevice(t, device) {
+		t.Error("the intercepted link's browser is still known after a reset at once")
+	}
+	used := w.use(t, again)
+	if got := w.resets(t, w.rae.ID); len(got) != 2 {
+		t.Errorf("the spend of the link of a reset at once recorded another: %q", got)
+	}
+	r, err := w.enrol.SetPassword(t.Context(), w.session(t, used.Session.Value), newPhrase, newPhrase)
+	if _, ok := r.(*app.SignInNext); err != nil || !ok {
+		t.Fatalf("SetPassword = %T, %v; want *app.SignInNext", r, err)
+	}
+	if got := w.noticesOf(t, w.rae.ID); !slices.Equal(got, []string{"second-step-failed", "method-changed"}) {
+		t.Errorf("the notices are %q, want the first spend's ended step's and exactly one method-changed", got)
+	}
+}
+
+// TestResetNowOfANewAccount: a reset of every method at once of an account
+// never set up, which holds nothing to remove, is recorded all the same.
+func TestResetNowOfANewAccount(t *testing.T) {
+	w := newLinkWorld(t)
+	a, _ := w.created(t, "nell", account.RoleUser)
+	link := w.resetAtOnce(t, "nell", app.ResetMethods)
+	if got := w.resets(t, a.ID); !slices.Equal(got, []string{"methods by operator-cli"}) {
+		t.Errorf("the resets recorded are %q, want one of every method, by the operator", got)
+	}
+	w.use(t, link)
+	if got := w.resets(t, a.ID); len(got) != 1 {
+		t.Errorf("the spend of the link recorded another reset: %q", got)
+	}
+}
+
 // TestResetNowMethods: a reset of every method at once removes them all
 // then, ends both second steps, and is recorded once; the link leads to a
 // first method, and its finish raises exactly one method-changed.

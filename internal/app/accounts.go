@@ -218,8 +218,9 @@ func (a *Accounts) CreateWithLink(ctx context.Context, by Actor, n NewAccount) (
 // is ResetAtOnce, as for an account that someone else may sign in to, it
 // does in the same transaction what the spend would: it removes what k
 // resets, ends every session, forgets every browser, ends the pending
-// second steps and records the reset; the link then sets the account up
-// again, and its spend records no second reset. A reset of the password alone,
+// second steps and records the reset, whatever was left to remove; the
+// link then sets the account up again, and its spend records no second
+// reset. A reset of the password alone,
 // ResetPassword, keeps the authenticator app, so only an account that
 // signs in with a password and an app and nothing else may have one: any
 // other is a *Conflict wrapping ErrResetNeedsMethods, and ResetMethods
@@ -252,7 +253,7 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNeedsMethods)
 		}
 		if at == ResetAtOnce {
-			if err := resetSignIn(ctx, a.sessions, log, found, k, endResetAtOnce); err != nil {
+			if err := resetSignIn(ctx, a.sessions, log, found, k, ResetAtOnce); err != nil {
 				return err
 			}
 		}
