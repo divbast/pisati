@@ -55,7 +55,8 @@ func TestHelp(t *testing.T) {
 			"keys rewrap --new-main-key-file=PATH", "keys rotate", "user create <username>", "user reset <username>",
 			"--methods", "user list", "user show <username>",
 			"user role <username> <role>", "user disable <username>", "user enable <username>",
-			"user transfer-owner <username>", "user sign-out [<username>]", "--all", "settings show",
+			"user transfer-owner <username>", "user sign-out [<username>]", "--all", "invite create", "invite list",
+			"invite revoke <id>", "signup list", "signup approve <username>", "signup decline <username>", "settings show",
 			"settings set <name> <value>", "health", "version",
 		} {
 			if !strings.Contains(r.stdout, want) {

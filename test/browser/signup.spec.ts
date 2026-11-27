@@ -5,7 +5,8 @@
 // open, the sign-in page offers the sign-up page, whose account sets
 // itself up and is signed in; by approval, the form asks for a note, and
 // the applicant's enrolment ends on the page that says the application
-// waits; closed, the sign-up page says so, and an admin's invite, made on
+// waits, and, once the operator approves it, the applicant signs in;
+// closed, the sign-up page says so, and an admin's invite, made on
 // its invites page and shown once, makes an account all the same. None
 // has a baseline yet.
 
@@ -90,9 +91,18 @@ test("an application asks for a note, and its enrolment ends on the page that sa
 
   await page.getByLabel("Why do you want to join?").fill("I write about birds.");
   await page.getByRole("button", { name: "Apply" }).click();
-  await enrol(page);
+  const key = await enrol(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your application is waiting");
   await axe(page);
+
+  // Approved with the command line, it signs in.
+  const listed = await pisati.run(["signup", "list"]);
+  expect(listed.stdout, listed.said).toContain('"I write about birds."');
+  const approved = await pisati.run(["signup", "approve", "pat"]);
+  expect(approved.code, approved.said).toBe(0);
+  await signIn(page, "pat", phrase);
+  await giveCode(page, key);
+  await expect(page).toHaveURL("/account");
 });
 
 /**

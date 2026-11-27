@@ -14,15 +14,17 @@
 //	pisati keys rotate                           make a new data key
 //	pisati user create | reset | list | show | role | disable | enable |
 //	            transfer-owner | sign-out        look after the accounts
+//	pisati invite create | list | revoke         make, list and withdraw invites
+//	pisati signup list | approve | decline       look at the applications
 //	pisati settings show | set                   show or change the site's settings
 //	pisati health                                check the running serve
 //	pisati version                               print the version
 //
 // Every command but version reads the whole configuration first, as serve
-// does, and refuses to run when serve would refuse to start. The user and
-// settings commands take no lock, so they run beside serve; they refuse a
-// state directory with no database, and a database whose schema is not
-// this Pisati's, and never make or migrate one. serve logs to
+// does, and refuses to run when serve would refuse to start. The user,
+// invite, signup and settings commands take no lock, so they run beside
+// serve; they refuse a state directory with no database, and a database
+// whose schema is not this Pisati's, and never make or migrate one. serve logs to
 // stdout; the other commands log to stderr, so that stdout carries only a
 // command's result. The errors that end a command are reported on stderr,
 // one line for each problem, each starting "pisati: ".

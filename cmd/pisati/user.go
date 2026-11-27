@@ -82,12 +82,14 @@ func (c userSignOutCmd) Validate() error {
 }
 
 // accountsState is the database in the state directory, open beside any
-// pisati serve that runs on it, and the use cases the account and
-// settings commands run on it.
+// pisati serve that runs on it, and the use cases the account, invite,
+// sign-up and settings commands run on it.
 type accountsState struct {
 	db       *store.Store
 	accounts *app.Accounts
 	settings *app.Settings
+	signups  *app.Signups
+	invites  *app.Invites
 	// base is the site's base URL, which a one-time link is at.
 	base config.BaseURL
 	// log is the operator's log, on stderr, as log.format and log.level
@@ -202,7 +204,17 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config) (
 	if err != nil {
 		return nil, err
 	}
-	return &accountsState{db: db, accounts: accounts, settings: settings, base: cfg.Server.BaseURL, log: log}, nil
+	signups, err := app.NewSignups(app.SignupDeps{Store: db, Accounts: accounts, Sessions: sessions, Logger: log, Clock: h.Clock})
+	if err != nil {
+		return nil, err
+	}
+	invites, err := app.NewInvites(app.InvitesDeps{Store: db, Logger: log, Clock: h.Clock, Rand: h.Rand})
+	if err != nil {
+		return nil, err
+	}
+	return &accountsState{
+		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, base: cfg.Server.BaseURL, log: log,
+	}, nil
 }
 
 // parseUsernameArg returns s, a username the command line gave, as a
