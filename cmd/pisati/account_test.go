@@ -182,9 +182,9 @@ func TestServeSignsInWithAPassword(t *testing.T) {
 		for _, c := range resp.Cookies() {
 			switch {
 			case c.Value == "":
-			case c.Name == "sid":
+			case c.Name == "pisati-sid":
 				a.session = c
-			case c.Name == "device":
+			case c.Name == "pisati-device":
 				a.device = c
 			}
 		}

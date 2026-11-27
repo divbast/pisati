@@ -56,6 +56,18 @@ func TestCrossOriginRefusesForeignPost(t *testing.T) {
 			want: http.StatusForbidden,
 		},
 		{
+			name: "no browser headers, PUT", method: http.MethodPut, host: "blog.example",
+			want: http.StatusForbidden,
+		},
+		{
+			name: "no browser headers, PATCH", method: http.MethodPatch, host: "blog.example",
+			want: http.StatusForbidden,
+		},
+		{
+			name: "no browser headers, OPTIONS", method: http.MethodOptions, host: "blog.example",
+			want: http.StatusOK,
+		},
+		{
 			name: "no browser headers, GET", method: http.MethodGet, host: "blog.example",
 			want: http.StatusOK,
 		},

@@ -7,7 +7,14 @@
 
 import type { Page } from "@playwright/test";
 
-import { expectAtRest, expectNoAxeViolations, expect, test, themeCookie } from "./fixtures.ts";
+import {
+  expectAtRest,
+  expectNoAxeViolations,
+  expectScreenshot,
+  expect,
+  test,
+  themeCookie,
+} from "./fixtures.ts";
 
 /** A page a reader can reach by its address. */
 interface Visited {
@@ -43,7 +50,7 @@ async function expectPage(page: Page, visit: Visited, theme: Theme, image: strin
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(visit.heading);
   await expectNoAxeViolations(page);
-  await expect(page).toHaveScreenshot(image, { fullPage: true });
+  await expectScreenshot(page, image, { fullPage: true });
 }
 
 for (const theme of themes) {

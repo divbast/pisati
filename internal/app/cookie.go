@@ -9,8 +9,8 @@ import (
 	"github.com/divbast/pisati/internal/config"
 )
 
-// cookieStem is a cookie's name without the __Host- prefix, as in
-// flow: the name it has over plain http on localhost.
+// cookieStem is a cookie's name without its prefix: __Host- over https,
+// pisati- over plain http on localhost.
 type cookieStem string
 
 // The stems of the cookies Pisati sets.
@@ -28,11 +28,17 @@ const (
 // this host, and no other host can set one in its place.
 const hostPrefix = "__Host-"
 
+// localPrefix begins the name a cookie has over plain http on localhost.
+// Cookies ignore ports, so another local app's cookie of a bare name such
+// as sid would be sent to, and overwritten by, this one: the prefix keeps
+// Pisati's own apart. Production names stay generic.
+const localPrefix = "pisati-"
+
 // cookieSpec is how one of Pisati's cookies is named and set, as every
 // one of them is: HttpOnly, SameSite=Lax, Path=/ and no Domain. Served
 // over https, its name is its stem with the __Host- prefix, and it is
 // Secure. Over plain http on localhost, which serves development alone,
-// its name is the stem alone and it is not Secure: a __Host- cookie must
+// its name is the stem with the pisati- prefix and it is not Secure: a __Host- cookie must
 // be Secure, and Safari refuses a Secure cookie from http://localhost.
 // The zero cookieSpec names no cookie.
 type cookieSpec struct {
@@ -45,7 +51,7 @@ func newCookieSpec(base config.BaseURL, stem cookieStem) cookieSpec {
 	if base.IsHTTPS() {
 		return cookieSpec{name: hostPrefix + string(stem), secure: true}
 	}
-	return cookieSpec{name: string(stem)}
+	return cookieSpec{name: localPrefix + string(stem)}
 }
 
 // cookie returns the cookie holding value, with maxAge in seconds, as

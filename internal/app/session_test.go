@@ -73,9 +73,9 @@ func TestNewSessionCookie(t *testing.T) {
 	}{
 		{base: httpsBase, name: "__Host-sid", secure: true},
 		{base: "https://localhost:8443", name: "__Host-sid", secure: true},
-		{base: localBase, name: "sid", secure: false},
-		{base: "http://127.0.0.1:8080", name: "sid", secure: false},
-		{base: "http://[::1]:8080", name: "sid", secure: false},
+		{base: localBase, name: "pisati-sid", secure: false},
+		{base: "http://127.0.0.1:8080", name: "pisati-sid", secure: false},
+		{base: "http://[::1]:8080", name: "pisati-sid", secure: false},
 	} {
 		t.Run(tc.base, func(t *testing.T) {
 			s, dir := newStore(t)

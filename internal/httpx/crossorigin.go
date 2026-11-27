@@ -16,9 +16,9 @@ import (
 // base's origin trusted too, since a reverse proxy may pass another Host.
 // A refused request gets 403 with a generic body and Cache-Control:
 // no-store, as the refusal answers that request alone, and never reaches
-// the handler. So is a request by any of those methods with neither header:
-// a browser sends at least one of them, so a request with neither is not
-// one it made, and passes no check. GET, HEAD and OPTIONS pass whatever
+// the handler. So is a request by any of those methods with neither
+// header: a browser sends at least one of them, so a request with neither
+// is not one it made, and is refused. GET, HEAD and OPTIONS pass whatever
 // they carry.
 //
 // The zero BaseURL is a bug, since config.Load never returns one, and
@@ -32,17 +32,17 @@ func CrossOrigin(base config.BaseURL) Middleware {
 		panic("httpx.CrossOrigin was given a base URL that net/http does not take as an origin, " + bug +
 			": config.Load never gives one")
 	}
-	p.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	deny := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
-	}))
+	})
+	p.SetDenyHandler(deny)
 	check := p.Handler
 	return func(next http.Handler) http.Handler {
 		guarded := check(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !safeMethod(r.Method) && r.Header.Get("Sec-Fetch-Site") == "" && r.Header.Get("Origin") == "" {
-				w.Header().Set("Cache-Control", "no-store")
-				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+				deny.ServeHTTP(w, r)
 				return
 			}
 			guarded.ServeHTTP(w, r)

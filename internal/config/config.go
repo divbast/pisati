@@ -629,6 +629,9 @@ func loopback(host string) bool {
 type choices[T comparable] struct {
 	spell func(T) string
 	all   []T
+	// fix, when set, is what a refusal tells the operator to do, in place
+	// of listing the spellings.
+	fix string
 }
 
 // oneOf returns the closed set of first and the rest.
@@ -657,5 +660,14 @@ func (c choices[T]) parse(s string) (T, error) {
 		}
 	}
 	var zero T
-	return zero, &badValue{value: s, why: "is not one of the values it takes", fix: "Set it to " + c.spelling()}
+	return zero, &badValue{value: s, why: "is not one of the values it takes", fix: c.refusalFix()}
+}
+
+// refusalFix returns what to tell the operator to do about a value that
+// is not one of c's spellings.
+func (c choices[T]) refusalFix() string {
+	if c.fix != "" {
+		return c.fix
+	}
+	return "Set it to " + c.spelling()
 }

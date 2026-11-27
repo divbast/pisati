@@ -205,7 +205,7 @@ func (t *Throttle) Made() error {
 }
 
 // CookieName returns the name of the device cookie: __Host-device
-// over https, and device over plain http on localhost. It is "" for
+// over https, and pisati-device over plain http on localhost. It is "" for
 // the zero Throttle.
 func (t *Throttle) CookieName() string {
 	if t == nil {

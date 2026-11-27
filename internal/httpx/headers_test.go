@@ -97,16 +97,16 @@ func TestSecurityHeadersByScheme(t *testing.T) {
 	}
 }
 
-// wantPermissionsPolicy is the Permissions-Policy every response has: the
-// features of OWASP's HTTP Headers cheat sheet denied, but for the two
-// passkeys need on the site's own pages.
-const wantPermissionsPolicy = "accelerometer=(), ambient-light-sensor=(), autoplay=(), battery=(), camera=(), " +
-	"display-capture=(), document-domain=(), encrypted-media=(), execution-while-not-rendered=(), " +
-	"execution-while-out-of-viewport=(), fullscreen=(), gamepad=(), geolocation=(), gyroscope=(), hid=(), " +
-	"identity-credentials-get=(), idle-detection=(), local-fonts=(), magnetometer=(), microphone=(), midi=(), " +
-	"otp-credentials=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), " +
-	"publickey-credentials-get=(self), screen-wake-lock=(), serial=(), speaker-selection=(), storage-access=(), " +
-	"usb=(), web-share=(), window-management=(), xr-spatial-tracking=()"
+// wantPermissionsPolicy is the Permissions-Policy every response has:
+// the OWASP Secure Headers Project's list, with passkeys allowed to the
+// site's own pages.
+const wantPermissionsPolicy = "accelerometer=(), autoplay=(), camera=(), cross-origin-isolated=(), display-capture=(), " +
+	"encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), keyboard-map=(), magnetometer=(), " +
+	"microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), " +
+	"publickey-credentials-get=(self), screen-wake-lock=(), sync-xhr=(self), usb=(), web-share=(), " +
+	"xr-spatial-tracking=(), clipboard-read=(), clipboard-write=(), gamepad=(), hid=(), " +
+	"idle-detection=(), interest-cohort=(), serial=(), unload=(), local-fonts=(self), bluetooth=(), " +
+	"compute-pressure=()"
 
 // wantHeaders is every header SecurityHeaders sets for base, with csp as
 // the policy and hsts as Strict-Transport-Security, or none when it is

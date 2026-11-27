@@ -28,7 +28,8 @@ const cspHeader = "Content-Security-Policy"
 // one response. The only other widening is dev mode's, which
 // SecurityHeaders makes for the Vite dev server.
 //
-// The zero CSP is the strict policy without a nonce, which runs no script. SecurityHeaders makes each response's.
+// The zero CSP is the strict policy without a nonce, which runs no script.
+// SecurityHeaders makes each response's.
 type CSP struct {
 	nonce       string
 	upgrade     bool

@@ -145,7 +145,7 @@ func expiresAt(created, lastSeen int64) int64 {
 // Each cookie it returns is set as every cookie of Pisati's is: HttpOnly,
 // SameSite=Lax, Path=/ and no Domain. Served over https, the cookie is
 // __Host-sid and Secure; over plain http on localhost, for
-// development, it is sid, without Secure.
+// development, it is pisati-sid, without Secure.
 //
 // It logs the life of each session to its log at info level: started,
 // given a new ID, with what became of its step-up, and ended, with why, as
@@ -199,7 +199,7 @@ func NewSessions(s *store.Store, clock func() time.Time, rnd io.Reader, base con
 }
 
 // CookieName returns the name of the session cookie: __Host-sid over
-// https, and sid over plain http on localhost. It is "" for the zero
+// https, and pisati-sid over plain http on localhost. It is "" for the zero
 // Sessions.
 func (s *Sessions) CookieName() string {
 	if s == nil {

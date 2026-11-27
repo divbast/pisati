@@ -285,7 +285,7 @@ type Claimed struct {
 //
 // The cookie is set as every cookie of Pisati's is (HttpOnly,
 // SameSite=Lax, Path=/, no Domain): __Host-flow and Secure over
-// https, and flow over plain http on localhost, for development.
+// https, and pisati-flow over plain http on localhost, for development.
 // It lives as long as its flow.
 //
 // Its methods are safe for concurrent use. The zero Flows has no
@@ -345,7 +345,7 @@ func (f *Flows) Made() error {
 }
 
 // CookieName returns the name of the flow cookie: __Host-flow over
-// https, and flow over plain http on localhost. It is "" for the
+// https, and pisati-flow over plain http on localhost. It is "" for the
 // zero Flows.
 func (f *Flows) CookieName() string {
 	if f == nil {

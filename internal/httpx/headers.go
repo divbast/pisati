@@ -14,17 +14,21 @@ import (
 // hstsMaxAge has a browser keep to https for two years.
 const hstsMaxAge = "max-age=63072000"
 
-// permissionsPolicy denies the features OWASP's HTTP Headers cheat sheet
-// lists for a site to switch off, since Pisati uses none of them, but for
-// publickey-credentials-create and -get, which its own pages need for
-// passkeys: they are allowed to the page's own origin alone.
-const permissionsPolicy = "accelerometer=(), ambient-light-sensor=(), autoplay=(), battery=(), camera=(), " +
-	"display-capture=(), document-domain=(), encrypted-media=(), execution-while-not-rendered=(), " +
-	"execution-while-out-of-viewport=(), fullscreen=(), gamepad=(), geolocation=(), gyroscope=(), hid=(), " +
-	"identity-credentials-get=(), idle-detection=(), local-fonts=(), magnetometer=(), microphone=(), midi=(), " +
-	"otp-credentials=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), " +
-	"publickey-credentials-get=(self), screen-wake-lock=(), serial=(), speaker-selection=(), storage-access=(), " +
-	"usb=(), web-share=(), window-management=(), xr-spatial-tracking=()"
+// permissionsPolicy is the Permissions-Policy of every response: the
+// features the OWASP Secure Headers Project's current list
+// (headers_add.json, 2026-11-23) switches off, which follows the HTTP
+// Headers cheat sheet's rule to "disable all the features that your site
+// does not need". Where the list leaves a feature open to the page's own
+// origin, sync-xhr and local-fonts, so does this. Passkeys need
+// publickey-credentials-create and -get on the site's own pages, so those
+// two are (self) here, where the list denies -get and names no -create.
+const permissionsPolicy = "accelerometer=(), autoplay=(), camera=(), cross-origin-isolated=(), display-capture=(), " +
+	"encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), keyboard-map=(), magnetometer=(), " +
+	"microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), " +
+	"publickey-credentials-get=(self), screen-wake-lock=(), sync-xhr=(self), usb=(), web-share=(), " +
+	"xr-spatial-tracking=(), clipboard-read=(), clipboard-write=(), gamepad=(), hid=(), " +
+	"idle-detection=(), interest-cohort=(), serial=(), unload=(), local-fonts=(self), bluetooth=(), " +
+	"compute-pressure=()"
 
 // header is one response header and its value.
 type header struct {

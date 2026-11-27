@@ -73,39 +73,68 @@ export const test = base.extend<{ pisati: Pisati; users: readonly User[] }, Opti
   baseURL: async ({ pisati }, use) => {
     await use(pisati.url);
   },
-  // Every page the test opens reports each script-src violation the
-  // browser raises, and the test fails if there was one: the policy has no
-  // 'self' for scripts, so a script tag without the nonce shows here.
-  // (WebKit also reports an inline style element, a style-src matter that
-  // this check leaves out.)
+  // Every page the test opens reports each content-security-policy
+  // violation the browser raises, and the test fails if there was one, so
+  // that a script, style or other load the policy refuses shows here. Not
+  // counted are the violations raised while a screenshot is taken
+  // (expectScreenshot): WebKit reports the style element Playwright adds
+  // to hide the text caret, which Pisati does not send.
   page: async ({ page }, use) => {
-    await page.addInitScript((key: string) => {
+    await page.addInitScript((keys: Readonly<{ violations: string; shooting: string }>) => {
       document.addEventListener("securitypolicyviolation", (event: unknown) => {
         if (
           event instanceof SecurityPolicyViolationEvent &&
-          event.effectiveDirective.startsWith("script-src")
+          sessionStorage.getItem(keys.shooting) === null
         ) {
-          const seen = sessionStorage.getItem(key) ?? "";
+          const seen = sessionStorage.getItem(keys.violations) ?? "";
           sessionStorage.setItem(
-            key,
+            keys.violations,
             `${seen}${event.effectiveDirective} blocked ${event.blockedURI}\n`,
           );
         }
       });
-    }, violationsKey);
+    }, storageKeys);
     await use(page);
     // A page the test left on another origin, or closed, shows nothing.
     const seen = await page
-      .evaluate((key: string) => sessionStorage.getItem(key) ?? "", violationsKey)
+      .evaluate((key: string) => sessionStorage.getItem(key) ?? "", storageKeys.violations)
       .catch(() => "");
-    expect(seen, "script-src violations").toBe("");
+    expect(seen, "content-security-policy violations").toBe("");
   },
 });
 
 export { expect };
 
-/** The session storage key where a page keeps the script-src violations it saw. */
-const violationsKey = "pisati-script-violations";
+/**
+ * The session storage keys a page keeps its violations under, and the
+ * mark it carries while a screenshot is taken.
+ */
+const storageKeys = {
+  violations: "pisati-csp-violations",
+  shooting: "pisati-csp-shooting",
+} as const;
+
+/**
+ * Fails the test unless page looks as the baseline named image shows it.
+ * The violations the browser raises meanwhile are not counted: WebKit
+ * reports the style element Playwright adds to hide the text caret.
+ */
+export async function expectScreenshot(
+  page: Page,
+  image: string,
+  options?: { readonly fullPage: boolean },
+): Promise<void> {
+  await page.evaluate((key: string) => {
+    sessionStorage.setItem(key, "1");
+  }, storageKeys.shooting);
+  try {
+    await expect(page).toHaveScreenshot(image, options);
+  } finally {
+    await page.evaluate((key: string) => {
+      sessionStorage.removeItem(key);
+    }, storageKeys.shooting);
+  }
+}
 
 /** The theme cookie's name, which the theme switch sets. */
 export const themeCookie = "pisati-theme";

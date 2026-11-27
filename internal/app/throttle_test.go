@@ -923,11 +923,11 @@ func TestDeviceCookieIssued(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := local.Succeed(t.Context(), alice.ID, app.DeviceCookie{})
-	if err != nil || c.Name != "device" || c.Secure || !c.HttpOnly || c.MaxAge != aYear {
-		t.Errorf("over http, Succeed = %s, Secure %t, HttpOnly %t, Max-Age %d, %v; want device, not Secure",
+	if err != nil || c.Name != "pisati-device" || c.Secure || !c.HttpOnly || c.MaxAge != aYear {
+		t.Errorf("over http, Succeed = %s, Secure %t, HttpOnly %t, Max-Age %d, %v; want pisati-device, not Secure",
 			c.Name, c.Secure, c.HttpOnly, c.MaxAge, err)
 	}
-	if local.CookieName() != "device" || w.throttle.CookieName() != "__Host-device" {
+	if local.CookieName() != "pisati-device" || w.throttle.CookieName() != "__Host-device" {
 		t.Errorf("CookieName = %q over http and %q over https", local.CookieName(), w.throttle.CookieName())
 	}
 }

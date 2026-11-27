@@ -20,6 +20,10 @@ const (
 	// reportsType is the media type a browser posts Reporting API uploads
 	// with.
 	reportsType = "application/reports+json"
+	// legacyType is the media type of the older upload format, which
+	// WebKit sends to a report-to endpoint, and every browser sends to a
+	// report-uri one.
+	legacyType = "application/csp-report"
 	// violationType is the type of a CSP violation's report.
 	violationType = "csp-violation"
 	// maxLoggedReports is how many reports of one upload are logged: a
@@ -98,7 +102,11 @@ func decodeField(fields map[string]json.RawMessage, key string, into any) error 
 
 // cspReport logs the CSP violations a browser reports, as the Reporting
 // API uploads them to the endpoint SecurityHeaders names: a JSON array of
-// reports, posted as application/reports+json. It answers 204.
+// reports, posted as application/reports+json, or, as WebKit and the
+// browsers that know only report-uri send it, one report posted as
+// application/csp-report: either {"csp-report": {...}}, whose fields are
+// spelt in kebab case, or, as WebKit sends it, one report of the newer
+// format, not in an array. All are logged alike, and answer 204.
 //
 // Each report of the csp-violation type, up to 25 an upload, is logged
 // as one record at warn level, csp violation, holding exactly these, and
@@ -123,11 +131,20 @@ func decodeField(fields map[string]json.RawMessage, key string, into any) error 
 // of reports, 400, each logging nothing. A body over its limit is
 // answered 413.
 func (s *Site) cspReport(w http.ResponseWriter, r *http.Request) {
-	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != reportsType {
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	var decode func(io.Reader) ([]report, error)
+	switch {
+	case err != nil:
+	case mt == reportsType:
+		decode = decodeReports
+	case mt == legacyType:
+		decode = decodeLegacyReport
+	}
+	if decode == nil {
 		http.Error(w, http.StatusText(http.StatusUnsupportedMediaType), http.StatusUnsupportedMediaType)
 		return
 	}
-	reports, err := decodeReports(r.Body)
+	reports, err := decode(r.Body)
 	if err != nil {
 		if httpx.RefuseTooLarge(w, err) {
 			return
@@ -181,6 +198,89 @@ func decodeReports(body io.Reader) ([]report, error) {
 		return nil, err
 	}
 	return reports, nil
+}
+
+// legacyBody is the object under the csp-report key of an upload in the
+// older format. It keeps the fields cspReport logs, as a reportBody does,
+// each by its key exactly as written, in kebab case.
+type legacyBody struct {
+	reportBody
+	// violatedDirective is the directive with its sources, as an older
+	// browser writes it, which stands in for an effective directive the
+	// report lacks.
+	violatedDirective string
+}
+
+// UnmarshalJSON decodes the object, matching its keys in their own case
+// alone.
+func (b *legacyBody) UnmarshalJSON(data []byte) error {
+	fields, err := jsonFields(data)
+	if err != nil {
+		return err
+	}
+	return errors.Join(
+		decodeField(fields, "blocked-uri", &b.BlockedURL),
+		decodeField(fields, "document-uri", &b.DocumentURL),
+		decodeField(fields, "effective-directive", &b.EffectiveDirective),
+		decodeField(fields, "violated-directive", &b.violatedDirective),
+		decodeField(fields, "disposition", &b.Disposition),
+		decodeField(fields, "status-code", &b.StatusCode),
+	)
+}
+
+// decodeLegacyReport decodes body as one JSON object, and nothing after
+// it, in either of the two shapes an application/csp-report upload has:
+// a report under the key csp-report, with kebab case fields, as
+// report-uri has always uploaded it; or, as WebKit uploads it to a
+// report-to endpoint, one report of the newer format, not in an array. It
+// returns the one report. A violated directive stands in, by its name
+// alone, for an effective one the older shape lacks.
+func decodeLegacyReport(body io.Reader) ([]report, error) {
+	dec := json.NewDecoder(body)
+	var raw json.RawMessage
+	if err := dec.Decode(&raw); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		if err == nil {
+			err = errors.New("web: the upload holds more than one JSON value")
+		}
+		return nil, err
+	}
+	fields, err := jsonFields(raw)
+	if err != nil {
+		return nil, err
+	}
+	if inner, ok := fields["csp-report"]; ok {
+		return decodeKebabReport(inner)
+	}
+	if _, ok := fields["type"]; !ok {
+		return nil, errors.New("web: the upload is neither a csp-report object nor a report")
+	}
+	var rep report
+	if err := rep.UnmarshalJSON(raw); err != nil {
+		return nil, err
+	}
+	return []report{rep}, nil
+}
+
+// decodeKebabReport decodes the object under the csp-report key as the
+// one report of an upload.
+func decodeKebabReport(raw json.RawMessage) ([]report, error) {
+	if string(raw) == "null" {
+		return nil, errors.New("web: the upload's csp-report is null")
+	}
+	var legacy legacyBody
+	if err := legacy.UnmarshalJSON(raw); err != nil {
+		return nil, err
+	}
+	b := legacy.reportBody
+	if b.EffectiveDirective == "" {
+		if name, _, _ := strings.Cut(strings.TrimSpace(legacy.violatedDirective), " "); name != "" {
+			b.EffectiveDirective = name
+		}
+	}
+	return []report{{Type: violationType, Body: b}}, nil
 }
 
 // directiveOf returns d when it is one of CSP Level 3's directives, the

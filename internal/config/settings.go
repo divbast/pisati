@@ -137,6 +137,8 @@ func (refused) isKind() {}
 // server.base_url, as its rule reads the base URL build has stored.
 func settings() []setting {
 	hsts := oneOf(HSTSScope.String, HSTSHostOnly, HSTSIncludeSubdomains, HSTSPreload)
+	hsts.fix = "Set server.hsts to include-subdomains (the default), host-only or preload. include-subdomains " +
+		"also covers every name under the site's host; use host-only only if one of those names serves plain http."
 	levels := oneOf(levelName, slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError)
 	formats := oneOf(LogFormat.String, LogJSON, LogText)
 	switches := oneOf(Switch.String, Off, On)
@@ -180,10 +182,9 @@ func settings() []setting {
 			},
 		},
 		{
-			key: "server.hsts",
-			value: "one of " + hsts.spelling() + ". The default, include-subdomains, also covers every name under " +
-				"the site's host. Choose host-only only when such a name serves plain http",
-			def: HSTSIncludeSubdomains.String(),
+			key:   "server.hsts",
+			value: "one of " + hsts.spelling(),
+			def:   HSTSIncludeSubdomains.String(),
 			kind: text{
 				field: func(l *layer) **string { return &l.Server.HSTS },
 				apply: into(hsts.parse, func(c *Config) *HSTSScope { return &c.Server.HSTS }),

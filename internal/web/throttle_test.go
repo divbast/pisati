@@ -257,7 +257,7 @@ func TestSignInSetsDeviceCookie(t *testing.T) {
 	if n := countRows(t, p, `SELECT count(*) FROM name_failures`); n != 0 {
 		t.Errorf("%d names have counters, want none: the browser judged both", n)
 	}
-	p.post("/login", fields("bob", wrongPhrase, ""), requestCookie("device", last.Value))
+	p.post("/login", fields("bob", wrongPhrase, ""), requestCookie("pisati-device", last.Value))
 	if n := countRows(t, p, `SELECT count(*) FROM name_failures`); n != 1 {
 		t.Errorf("after a wrong password with the unprefixed cookie, %d names have counters, want bob's", n)
 	}

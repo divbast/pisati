@@ -35,8 +35,8 @@ func TestFlowToken(t *testing.T) {
 	for _, tc := range []struct {
 		base, name, other string
 	}{
-		{origin, "__Host-flow", "flow"},
-		{"http://localhost:8080", "flow", "__Host-flow"},
+		{origin, "__Host-flow", "pisati-flow"},
+		{"http://localhost:8080", "pisati-flow", "__Host-flow"},
 	} {
 		t.Run(tc.base, func(t *testing.T) {
 			flows := newFlows(t, tc.base)

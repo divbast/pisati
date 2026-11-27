@@ -6,7 +6,7 @@
 
 import type { Locator, Page } from "@playwright/test";
 
-import { expect, test } from "./fixtures.ts";
+import { expect, expectScreenshot, test } from "./fixtures.ts";
 
 /**
  * The key that moves focus to the next item. Safari's Tab skips links
@@ -94,7 +94,7 @@ test("the skip link shows when focused, and moves focus to the content", async (
   await page.keyboard.press(nextKey(browserName));
   await expect(skip).toBeFocused();
   await expect(skip).toBeInViewport({ ratio: 1 });
-  await expect(page).toHaveScreenshot("sign-in-skip-link.png");
+  await expectScreenshot(page, "sign-in-skip-link.png");
 
   await page.keyboard.press("Enter");
   await page.keyboard.press(nextKey(browserName));

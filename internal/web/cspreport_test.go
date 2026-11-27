@@ -141,6 +141,119 @@ func TestCSPReportFromABrowserPasses(t *testing.T) {
 	}
 }
 
+// webkitUpload is a CSP report upload as WebKit sends one, in the legacy
+// format: Content-Type application/csp-report and one object under the key
+// csp-report, whose fields are spelt in kebab case.
+func webkitUpload(body string) request {
+	req := chromeUpload(body)
+	req.header["Content-Type"] = "application/csp-report"
+	return req
+}
+
+// webkitReport is the body of a report WebKit sent for an inline script
+// of the site's own page.
+const webkitReport = `{"csp-report":{"document-uri":"https://blog.example.org/login?next=%2Fsecret","referrer":"",` +
+	`"violated-directive":"script-src-elem","effective-directive":"script-src-elem",` +
+	`"original-policy":"default-src 'none'; script-src 'nonce-x'; report-uri /_/csp-report; report-to csp",` +
+	`"blocked-uri":"inline","status-code":200,"disposition":"enforce","source-file":"https://blog.example.org/",` +
+	`"line-number":4,"column-number":9}}`
+
+// webkitReportObject is the body WebKit posted, with the content type
+// application/csp-report, to the report-to endpoint for an image the
+// policy refused: one report of the newer format, not in an array.
+const webkitReportObject = `{"type":"csp-violation","url":"https://blog.example.org/login","body":{` +
+	`"documentURL":"https://blog.example.org/login","disposition":"enforce","referrer":"",` +
+	`"effectiveDirective":"img-src","blockedURL":"https://example.invalid:443/pixel.png",` +
+	`"originalPolicy":"default-src 'none'; img-src 'self'; report-uri /_/csp-report; report-to csp",` +
+	`"statusCode":200,"sample":""}}`
+
+func TestCSPReportAsWebKitSendsIt(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	if w := p.do(webkitUpload(webkitReportObject)); w.Code != http.StatusNoContent {
+		t.Fatalf("WebKit's upload = %d, want 204; body %q", w.Code, w.Body.String())
+	}
+	got := violations(t, p)
+	if len(got) != 1 || got[0]["effective_directive"] != "img-src" || got[0]["blocked_url"] != "https://example.invalid:443" ||
+		got[0]["page_url"] != "https://blog.example.org" || fmt.Sprint(got[0]["status_code"]) != "200" {
+		t.Errorf("records %v, want one for img-src, https://example.invalid:443 on https://blog.example.org, 200", got)
+	}
+}
+
+func TestCSPReportInTheLegacyFormat(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	w := p.do(webkitUpload(webkitReport))
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("WebKit's upload = %d, want 204; body %q", w.Code, w.Body.String())
+	}
+	wantCache(t, w, noStore, "a legacy CSP report")
+	got := violations(t, p)
+	if len(got) != 1 {
+		t.Fatalf("%d records, want 1: %v", len(got), got)
+	}
+	want := map[string]string{
+		"type": "csp-violation", "effective_directive": "script-src-elem", "disposition": "enforce", "status_code": "200",
+		"blocked_url": "inline", "page_url": "https://blog.example.org",
+	}
+	if keys := slices.Sorted(maps.Keys(got[0])); !slices.Equal(keys, slices.Sorted(slices.Values(recordKeys))) {
+		t.Errorf("the record has the keys %v, want exactly %v", keys, recordKeys)
+	}
+	for k, v := range want {
+		if fmt.Sprint(got[0][k]) != v {
+			t.Errorf("%s = %v, want %s", k, got[0][k], v)
+		}
+	}
+
+	t.Run("a violated directive with its sources stands in for the effective one", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPisati(t, options{})
+		body := `{"csp-report":{"document-uri":"https://blog.example.org/","violated-directive":"img-src 'self'",` +
+			`"blocked-uri":"https://example.com/pixel.png","disposition":"report"}}`
+		if w := p.do(webkitUpload(body)); w.Code != http.StatusNoContent {
+			t.Fatalf("upload = %d, want 204", w.Code)
+		}
+		got := violations(t, p)
+		if len(got) != 1 || got[0]["effective_directive"] != "img-src" || got[0]["disposition"] != "report" ||
+			got[0]["blocked_url"] != "https://example.com" {
+			t.Errorf("records %v, want one for img-src, report, https://example.com", got)
+		}
+	})
+
+	t.Run("a body that is no legacy report is refused with 400", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPisati(t, options{reports: unlimited()})
+		for _, body := range []string{
+			``, `{}`, `null`, `[]`, `"x"`, `{"csp-report":null}`, `{"csp-report":[]}`, `{"csp-report":5}`,
+			`{"CSP-Report":{}}`, `{"csp-report":{}} {}`, `{"csp-report":{"status-code":"200"}}`,
+			`{"csp-report":{"status-code":200.5}}`, `{"csp-report":{"blocked-uri":7}}`,
+			`{"csp-report":{"disposition":false}}`, `[{"csp-report":{}}]`,
+		} {
+			w := p.do(webkitUpload(body))
+			if w.Code != http.StatusBadRequest {
+				t.Errorf("the body %q = %d, want 400", body, w.Code)
+			}
+		}
+		if recs := p.records(); len(recs) != 0 {
+			t.Errorf("a refused upload logged %v", recs)
+		}
+	})
+
+	t.Run("a body over the limit is refused with 413", func(t *testing.T) {
+		t.Parallel()
+
+		p := newPisati(t, options{})
+		body := `{"csp-report":{"blocked-uri":"` + strings.Repeat("a", 64<<10) + `"}}`
+		if w := p.do(webkitUpload(body)); w.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("an upload of %d bytes = %d, want 413", len(body), w.Code)
+		}
+	})
+}
+
 func TestCSPReportEndpointBounded(t *testing.T) {
 	t.Parallel()
 
@@ -256,7 +369,7 @@ func TestCSPReportEndpointBounded(t *testing.T) {
 		t.Parallel()
 
 		p := newPisati(t, options{reports: unlimited()})
-		for _, ct := range []string{"application/json", "application/csp-report", "text/plain", "application/reports+json;;", "-"} {
+		for _, ct := range []string{"application/json", "application/csp-report+json", "text/plain", "application/reports+json;;", "-"} {
 			req := chromeUpload(chromeReports)
 			req.header["Content-Type"] = ct
 			if ct == "-" {
@@ -500,6 +613,62 @@ func FuzzCSPReport(f *testing.F) {
 		}
 		if logged > 25 || dropped > 1 || (dropped == 1 && logged != 25) {
 			t.Errorf("%d reports logged and %d drop records, want at most 25, and a drop record only after 25", logged, dropped)
+		}
+	})
+}
+
+func FuzzCSPLegacyReport(f *testing.F) {
+	f.Add([]byte(webkitReport))
+	f.Add([]byte(webkitReportObject))
+	f.Add([]byte(`{"type":"other"}`))
+	f.Add([]byte(`{"csp-report":{}}`))
+	f.Add([]byte(`{"csp-report":{"blocked-uri":"https://a:b@c.example:1/p?q#f","status-code":999}}`))
+	f.Add([]byte(`{"csp-report":{"document-uri":"javascript:alert(1)","effective-directive":"img-src\n"}}`))
+	f.Add([]byte(`{"csp-report":{"violated-directive":"img-src 'self'","disposition":"report"}}`))
+	f.Add([]byte(`{"csp-report":null}`))
+	f.Add([]byte(`[]`))
+	s := newStore(f)
+	keys := newKeyring(f, s)
+	f.Fuzz(func(t *testing.T, body []byte) {
+		p := newPisati(t, options{reports: unlimited(), store: s, keys: keys})
+		w := p.do(webkitUpload(string(body)))
+		switch w.Code {
+		case http.StatusNoContent, http.StatusBadRequest, http.StatusRequestEntityTooLarge:
+		default:
+			t.Fatalf("status %d, want 204, 400 or 413", w.Code)
+		}
+		recs := p.records()
+		if w.Code != http.StatusNoContent && len(recs) != 0 {
+			t.Fatalf("a refused upload (%d) logged %v", w.Code, recs)
+		}
+		if len(recs) > 1 {
+			t.Fatalf("a legacy upload holds one report, and logged %d records: %v", len(recs), recs)
+		}
+		for _, rec := range recs {
+			for k, v := range rec {
+				s := fmt.Sprint(v)
+				switch k {
+				case "time", "level", "msg", "type":
+				case "effective_directive":
+					if !directiveRE.MatchString(s) {
+						t.Errorf("effective_directive %q, outside the closed set", s)
+					}
+				case "disposition":
+					if s != "enforce" && s != "report" && s != "other" {
+						t.Errorf("disposition %q, outside the closed set", s)
+					}
+				case "status_code":
+					if n, err := strconv.Atoi(s); err != nil || n < 0 || n > 999 {
+						t.Errorf("status_code %q, not 0 to 999", s)
+					}
+				case "blocked_url", "page_url":
+					if !urlRE.MatchString(s) {
+						t.Errorf("%s %q holds more than a scheme and host", k, s)
+					}
+				default:
+					t.Errorf("a record with the key %q", k)
+				}
+			}
 		}
 	})
 }

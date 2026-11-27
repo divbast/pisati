@@ -97,12 +97,13 @@ func cachePolicy(next http.Handler) http.Handler {
 			if served.staticFiles {
 				own = h.Get("Cache-Control")
 			}
-			value, vary := response{
+			resp := response{
 				status: status, page: page, signedIn: signedIn,
 				setsCookie: len(h.Values("Set-Cookie")) > 0, storeNothing: served.storeNothing, own: own,
-			}.cacheControl()
+			}
+			value, vary := resp.cacheControl()
 			h.Set("Cache-Control", value)
-			if (response{signedIn: signedIn, storeNothing: served.storeNothing}).private() {
+			if resp.private() {
 				h.Set("X-Robots-Tag", robotsHidden)
 			}
 			if vary {

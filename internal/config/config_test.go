@@ -1155,7 +1155,9 @@ func TestLoadListsEveryError(t *testing.T) {
 	refused(t, err, config.ErrInvalid,
 		"server.listen (PISATI_SERVER_LISTEN)", `"nope"`,
 		"log.level (PISATI_LOG_LEVEL)", `"loud"`, "debug, info, warn or error",
-		"server.hsts (PISATI_SERVER_HSTS)", `"always"`, "host-only, include-subdomains or preload",
+		"server.hsts (PISATI_SERVER_HSTS)", `"always"`,
+		"Set server.hsts to include-subdomains (the default), host-only or preload. include-subdomains also covers "+
+			"every name under the site's host; use host-only only if one of those names serves plain http.",
 	)
 	joined, ok := errors.AsType[interface {
 		error
