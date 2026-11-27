@@ -18,7 +18,7 @@ import (
 // representation is what a handler may set for the response it means to
 // send, none of which fits the 500 that replaces it.
 var representation = map[string]string{
-	"Set-Cookie":          "pisati-session=renewed; Path=/; HttpOnly",
+	"Set-Cookie":          "sid=renewed; Path=/; HttpOnly",
 	"ETag":                `"v1"`,
 	"Last-Modified":       "Mon, 23 Nov 2026 00:00:00 GMT",
 	"Expires":             "Tue, 23 Nov 2027 00:00:00 GMT",

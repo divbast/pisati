@@ -57,7 +57,7 @@ func TestAccessLogOmitsQueryAndIP(t *testing.T) {
 			req.RemoteAddr = "203.0.113.7:4321"
 			req.Header.Set("X-Forwarded-For", "198.51.100.23")
 			req.Header.Set("User-Agent", "probe/1.0")
-			req.Header.Set("Cookie", "pisati-session=quokka-cookie")
+			req.Header.Set("Cookie", "sid=quokka-cookie")
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 

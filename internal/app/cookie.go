@@ -10,17 +10,17 @@ import (
 )
 
 // cookieStem is a cookie's name without the __Host- prefix, as in
-// pisati-flow: the name it has over plain http on localhost.
+// flow: the name it has over plain http on localhost.
 type cookieStem string
 
 // The stems of the cookies Pisati sets.
 const (
 	// sessionStem names the session cookie.
-	sessionStem cookieStem = "pisati"
+	sessionStem cookieStem = "sid"
 	// flowStem names the cookie of the browser's flow.
-	flowStem cookieStem = "pisati-flow"
+	flowStem cookieStem = "flow"
 	// deviceStem names the browser's device cookie.
-	deviceStem cookieStem = "pisati-device"
+	deviceStem cookieStem = "device"
 )
 
 // hostPrefix is the prefix a browser takes a cookie with only when it is

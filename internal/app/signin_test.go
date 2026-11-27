@@ -330,8 +330,8 @@ func (w *signInWorld) wantSignedIn(t *testing.T, r app.Result, user auth.UserID,
 	if in.Scope != scope {
 		t.Errorf("Scope = %d, want %d", in.Scope, scope)
 	}
-	if in.Session.Name != "__Host-pisati" || in.Session.MaxAge != oneDay {
-		t.Errorf("the session cookie is %s with Max-Age %d, want __Host-pisati with %d", in.Session.Name,
+	if in.Session.Name != "__Host-sid" || in.Session.MaxAge != oneDay {
+		t.Errorf("the session cookie is %s with Max-Age %d, want __Host-sid with %d", in.Session.Name,
 			in.Session.MaxAge, oneDay)
 	}
 	w.wantDevice(t, in.Device, user)
@@ -545,9 +545,9 @@ func TestPasswordStepToSecondStep(t *testing.T) {
 		t.Fatalf("Password = %T, want *app.NeedSecondFactor", r)
 	}
 	c := need.Flow
-	if c.Name != "__Host-pisati-flow" || c.MaxAge != int(app.SecondStepLifetime/time.Second) || !c.HttpOnly ||
+	if c.Name != "__Host-flow" || c.MaxAge != int(app.SecondStepLifetime/time.Second) || !c.HttpOnly ||
 		!c.Secure || c.SameSite != http.SameSiteLaxMode || c.Path != "/" {
-		t.Errorf("the flow cookie is %s, want __Host-pisati-flow, Max-Age 300, HttpOnly, Secure, SameSite=Lax, Path=/", c.String())
+		t.Errorf("the flow cookie is %s, want __Host-flow, Max-Age 300, HttpOnly, Secure, SameSite=Lax, Path=/", c.String())
 	}
 	f := w.flowOf(t, token(t, c.Value))
 	if user, ok := f.User(); !ok || user != alice.ID || f.Spent || f.Attempts != 0 {

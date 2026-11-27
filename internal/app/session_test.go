@@ -71,11 +71,11 @@ func TestNewSessionCookie(t *testing.T) {
 		base, name string
 		secure     bool
 	}{
-		{base: httpsBase, name: "__Host-pisati", secure: true},
-		{base: "https://localhost:8443", name: "__Host-pisati", secure: true},
-		{base: localBase, name: "pisati", secure: false},
-		{base: "http://127.0.0.1:8080", name: "pisati", secure: false},
-		{base: "http://[::1]:8080", name: "pisati", secure: false},
+		{base: httpsBase, name: "__Host-sid", secure: true},
+		{base: "https://localhost:8443", name: "__Host-sid", secure: true},
+		{base: localBase, name: "sid", secure: false},
+		{base: "http://127.0.0.1:8080", name: "sid", secure: false},
+		{base: "http://[::1]:8080", name: "sid", secure: false},
 	} {
 		t.Run(tc.base, func(t *testing.T) {
 			s, dir := newStore(t)
@@ -514,7 +514,7 @@ func TestRenewGivesEachSessionItsOwnID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Destroy: %v", err)
 	}
-	want := "__Host-pisati=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+	want := "__Host-sid=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
 	if got := gone.String(); got != want || gone.MaxAge >= 0 {
 		t.Errorf("Destroy's cookie: %s (MaxAge %d), want %s", got, gone.MaxAge, want)
 	}
@@ -656,9 +656,9 @@ func TestRotateKeepsDismissals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Rotate: %v", err)
 	}
-	if next.Value == c.Value || next.Name != "__Host-pisati" || !next.HttpOnly || !next.Secure || next.Path != "/" ||
+	if next.Value == c.Value || next.Name != "__Host-sid" || !next.HttpOnly || !next.Secure || next.Path != "/" ||
 		next.SameSite != http.SameSiteLaxMode {
-		t.Errorf("Rotate's cookie %s: want a new __Host-pisati value, with the session cookie's attributes", next.String())
+		t.Errorf("Rotate's cookie %s: want a new __Host-sid value, with the session cookie's attributes", next.String())
 	}
 	if want := oneDay - 3*60; next.MaxAge != want {
 		t.Errorf("Rotate's cookie has Max-Age %d, want %d: what is left of the session's lifetime", next.MaxAge, want)

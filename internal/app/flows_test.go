@@ -201,8 +201,8 @@ func TestFlowCookie(t *testing.T) {
 		base, name string
 		secure     bool
 	}{
-		{httpsBase, "__Host-pisati-flow", true},
-		{localBase, "pisati-flow", false},
+		{httpsBase, "__Host-flow", true},
+		{localBase, "flow", false},
 	} {
 		t.Run(tc.base, func(t *testing.T) {
 			s, _ := newStore(t)

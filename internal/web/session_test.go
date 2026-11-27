@@ -29,8 +29,8 @@ import (
 
 // The expiring cookies the middleware clears an unknown one with.
 const (
-	clearHTTPS = "__Host-pisati=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
-	clearLocal = "pisati=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+	clearHTTPS = "__Host-sid=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+	clearLocal = "sid=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
 )
 
 // newStore returns a store at Pisati's schema, in a new state directory of
@@ -243,8 +243,8 @@ func TestUnknownCookieCleared(t *testing.T) {
 	for _, tc := range []struct {
 		base, name, other, clear string
 	}{
-		{base: "https://blog.example", name: "__Host-pisati", other: "pisati", clear: clearHTTPS},
-		{base: "http://localhost:8080", name: "pisati", other: "__Host-pisati", clear: clearLocal},
+		{base: "https://blog.example", name: "__Host-sid", other: "sid", clear: clearHTTPS},
+		{base: "http://localhost:8080", name: "sid", other: "__Host-sid", clear: clearLocal},
 	} {
 		t.Run(tc.base, func(t *testing.T) {
 			st := newSite(t, newStore(t), tc.base, time.Now)
@@ -338,7 +338,7 @@ func TestSessionMiddlewareDatabaseError(t *testing.T) {
 		t.Errorf("the log holds the cookie value:\n%s", logged)
 	}
 
-	resp, got, logged = st.serve(t.Context(), t, requestCookie("__Host-pisati", "not-a-session"))
+	resp, got, logged = st.serve(t.Context(), t, requestCookie("__Host-sid", "not-a-session"))
 	wantSignedOut(t, resp, got, "a malformed value on a closed store")
 	wantCleared(t, resp, clearHTTPS, "a malformed value on a closed store")
 	// A malformed value is counted against its client, and the first is

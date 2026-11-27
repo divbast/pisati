@@ -13,7 +13,7 @@ import (
 // deviceCookie returns what r's device cookie holds, parsed with
 // app.ParseDeviceCookie, once, here at the edge, or the zero DeviceCookie
 // when r has no device cookie, or its value is not one. It reads only the
-// cookie of throttle.CookieName: over https, a pisati-device cookie, which
+// cookie of throttle.CookieName: over https, a device cookie, which
 // another host could have set, is never read. It reads no database: a
 // token names a browser only where the throttle finds a row of it. The
 // zero Throttle names no cookie, so it finds none.

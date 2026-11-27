@@ -21,7 +21,7 @@ func TestSignOut(t *testing.T) {
 
 	p := newPisati(t, options{})
 	uma := p.account("uma", account.RoleUser)
-	device := requestCookie("__Host-pisati-device", strings.Repeat("Q", 43))
+	device := requestCookie("__Host-device", strings.Repeat("Q", 43))
 	for _, tc := range []struct {
 		name string
 		m    auth.Method
@@ -38,7 +38,7 @@ func TestSignOut(t *testing.T) {
 				t.Fatalf("POST /logout = %d to %q, want 303 to /", w.Code, w.Header().Get("Location"))
 			}
 			if got := w.Header().Values("Set-Cookie"); len(got) != 1 ||
-				got[0] != "__Host-pisati=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax" {
+				got[0] != "__Host-sid=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax" {
 				t.Errorf("Set-Cookie %q, want the session cookie expired, and the device cookie left alone", got)
 			}
 			if got := w.Header().Values("Clear-Site-Data"); len(got) != 1 || got[0] != `"cache", "storage"` {
@@ -120,8 +120,8 @@ func TestSignOutWithoutSession(t *testing.T) {
 	clock.set(start.Add(auth.IdleLimit))
 	for name, cookies := range map[string][]*http.Cookie{
 		"no session cookie":         nil,
-		"a cookie naming none":      {requestCookie("__Host-pisati", unknownValue(t))},
-		"a malformed cookie":        {requestCookie("__Host-pisati", "not-a-session")},
+		"a cookie naming none":      {requestCookie("__Host-sid", unknownValue(t))},
+		"a malformed cookie":        {requestCookie("__Host-sid", "not-a-session")},
 		"a session that has lapsed": {lapsed},
 	} {
 		w := p.do(request{
@@ -165,7 +165,7 @@ func TestSignOutKeepsOtherCookies(t *testing.T) {
 		http.SetCookie(w, requestCookie("pisati-theme", "dark"))
 		site.ServeHTTP(w, r)
 	})
-	w := p.do(request{method: http.MethodPost, target: "/logout", cookies: []*http.Cookie{requestCookie("__Host-pisati", unknownValue(t))}})
+	w := p.do(request{method: http.MethodPost, target: "/logout", cookies: []*http.Cookie{requestCookie("__Host-sid", unknownValue(t))}})
 	got := w.Header().Values("Set-Cookie")
 	if len(got) != 2 || !strings.HasPrefix(got[0], "pisati-theme=dark;") || got[1] != clearHTTPS {
 		t.Errorf("Set-Cookie %q, want the theme cookie kept, then the session cookie expired once", got)

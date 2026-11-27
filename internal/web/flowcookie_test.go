@@ -35,8 +35,8 @@ func TestFlowToken(t *testing.T) {
 	for _, tc := range []struct {
 		base, name, other string
 	}{
-		{origin, "__Host-pisati-flow", "pisati-flow"},
-		{"http://localhost:8080", "pisati-flow", "__Host-pisati-flow"},
+		{origin, "__Host-flow", "flow"},
+		{"http://localhost:8080", "flow", "__Host-flow"},
 	} {
 		t.Run(tc.base, func(t *testing.T) {
 			flows := newFlows(t, tc.base)
@@ -72,7 +72,7 @@ func TestFlowToken(t *testing.T) {
 
 			for what, r := range map[string]*http.Request{
 				"no cookie":                     request(),
-				"the session cookie alone":      request(requestCookie("__Host-pisati", started.Value)),
+				"the session cookie alone":      request(requestCookie("__Host-sid", started.Value)),
 				"a cookie of the other name":    request(requestCookie(tc.other, started.Value)),
 				"a value of 42 characters":      request(requestCookie(tc.name, started.Value[:42])),
 				"a value that is not base64url": request(requestCookie(tc.name, "!"+started.Value[1:])),

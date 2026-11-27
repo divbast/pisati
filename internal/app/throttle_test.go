@@ -41,10 +41,10 @@ const aYear = 365 * 24 * 60 * 60
 // and returns what it holds.
 func (w *signInWorld) wantDevice(t *testing.T, c http.Cookie, user auth.UserID) app.DeviceCookie {
 	t.Helper()
-	if c.Name != "__Host-pisati-device" || c.MaxAge != aYear || !c.HttpOnly || !c.Secure ||
+	if c.Name != "__Host-device" || c.MaxAge != aYear || !c.HttpOnly || !c.Secure ||
 		c.SameSite != http.SameSiteLaxMode || c.Path != "/" || c.Domain != "" {
 		t.Errorf("the device cookie is %s, Max-Age %d, HttpOnly %t, Secure %t, SameSite %v, Path %q, Domain %q; want "+
-			"__Host-pisati-device for a year, HttpOnly, Secure, Lax, at / and on no domain", c.Name, c.MaxAge, c.HttpOnly,
+			"__Host-device for a year, HttpOnly, Secure, Lax, at / and on no domain", c.Name, c.MaxAge, c.HttpOnly,
 			c.Secure, c.SameSite, c.Path, c.Domain)
 	}
 	d, ok := app.ParseDeviceCookie(c.Value)
@@ -923,11 +923,11 @@ func TestDeviceCookieIssued(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := local.Succeed(t.Context(), alice.ID, app.DeviceCookie{})
-	if err != nil || c.Name != "pisati-device" || c.Secure || !c.HttpOnly || c.MaxAge != aYear {
-		t.Errorf("over http, Succeed = %s, Secure %t, HttpOnly %t, Max-Age %d, %v; want pisati-device, not Secure",
+	if err != nil || c.Name != "device" || c.Secure || !c.HttpOnly || c.MaxAge != aYear {
+		t.Errorf("over http, Succeed = %s, Secure %t, HttpOnly %t, Max-Age %d, %v; want device, not Secure",
 			c.Name, c.Secure, c.HttpOnly, c.MaxAge, err)
 	}
-	if local.CookieName() != "pisati-device" || w.throttle.CookieName() != "__Host-pisati-device" {
+	if local.CookieName() != "device" || w.throttle.CookieName() != "__Host-device" {
 		t.Errorf("CookieName = %q over http and %q over https", local.CookieName(), w.throttle.CookieName())
 	}
 }

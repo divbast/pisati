@@ -121,7 +121,7 @@ func (w Who) check(method string) error {
 // counts a flood of names or a restart would take, which would tell the
 // names it keeps from those the database does.
 //
-// A browser's device cookie, __Host-pisati-device, holds a token of its
+// A browser's device cookie, __Host-device, holds a token of its
 // own for each account the browser has signed in to, at most
 // DeviceTokensKept, and the database a row for each at its account, the
 // token's SHA-256 alone. A browser with a row at an account is judged
@@ -204,8 +204,8 @@ func (t *Throttle) Made() error {
 	return nil
 }
 
-// CookieName returns the name of the device cookie: __Host-pisati-device
-// over https, and pisati-device over plain http on localhost. It is "" for
+// CookieName returns the name of the device cookie: __Host-device
+// over https, and device over plain http on localhost. It is "" for
 // the zero Throttle.
 func (t *Throttle) CookieName() string {
 	if t == nil {

@@ -26,7 +26,7 @@ func sessionCookieOf(t *testing.T, w *httptest.ResponseRecorder) (*http.Cookie, 
 	switch {
 	case len(cookies) == 0:
 		return nil, false
-	case len(cookies) > 1 || cookies[0].Name != "__Host-pisati":
+	case len(cookies) > 1 || cookies[0].Name != "__Host-sid":
 		t.Fatalf("Set-Cookie %q, want the session cookie alone", w.Header().Values("Set-Cookie"))
 	}
 	return cookies[0], true

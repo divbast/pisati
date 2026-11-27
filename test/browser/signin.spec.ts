@@ -60,7 +60,7 @@ test("the sign-in and security page lists this browser's session, and signs it o
   pisati,
 }) => {
   // Over plain http, on loopback, the session cookie has no __Host- prefix.
-  await context.addCookies([{ name: "pisati", value: robinsSession, url: pisati.url }]);
+  await context.addCookies([{ name: "sid", value: robinsSession, url: pisati.url }]);
   await page.goto("/account");
   await expect(page).toHaveURL("/account");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign-in and security");

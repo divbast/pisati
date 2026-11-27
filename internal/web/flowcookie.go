@@ -13,7 +13,7 @@ import (
 // flowToken returns the token that r's flow cookie holds, parsed with
 // auth.ParseToken, once, here at the edge, or false when r has no flow
 // cookie, or its value is not a token. It reads only the cookie of
-// flows.CookieName: over https, a pisati-flow cookie, which another host
+// flows.CookieName: over https, a flow cookie, which another host
 // could have set, is never read. It reads no database: the token names a
 // flow only once flows.Load finds one, of the kind the page expects. The
 // zero Flows names no cookie, so it finds none.

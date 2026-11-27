@@ -29,8 +29,8 @@ const phrase = "correct horse battery staple"
 
 // The cookies a sign-in sets, as the site serves them over https.
 const (
-	sessionCookie = "__Host-pisati"
-	flowCookie    = "__Host-pisati-flow"
+	sessionCookie = "__Host-sid"
+	flowCookie    = "__Host-flow"
 )
 
 // en is the language every page is in.
@@ -212,7 +212,7 @@ func TestSignInPages(t *testing.T) {
 	wantNoSessionSet(t, w, "the right password")
 	c, ok := setCookie(t, w, flowCookie)
 	if !ok || c.MaxAge != 300 || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode || c.Path != "/" {
-		t.Fatalf("the flow cookie: %q, want __Host-pisati-flow for 300 s, HttpOnly, Secure, SameSite=Lax, Path=/",
+		t.Fatalf("the flow cookie: %q, want __Host-flow for 300 s, HttpOnly, Secure, SameSite=Lax, Path=/",
 			w.Header().Values("Set-Cookie"))
 	}
 	flow := requestCookie(c.Name, c.Value)
