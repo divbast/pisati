@@ -4,11 +4,14 @@
 package web
 
 import (
+	"context"
+	"io"
 	"net/http"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/web/msg"
 )
 
 // StoreNothing is storeNothing, for the tests: no route of the site marks
@@ -45,3 +48,12 @@ func (c *agentChanges) Back(session account.PublicID) { c.back(session) }
 
 // Len is len, for the tests.
 func (c *agentChanges) Len() int { return c.len() }
+
+// QRSVG is qrSVG, for the tests, as the function that renders it.
+func QRSVG(l msg.Lang, content string) (func(context.Context, io.Writer) error, error) {
+	c, err := qrSVG(l, content)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}

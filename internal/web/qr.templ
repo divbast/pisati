@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "strconv"
+
+// qrImage is a QR code as an SVG image side modules square, named label
+// for a screen reader: a light square, and on it, as the one path d, its
+// dark modules. Its colours are presentation attributes, as the page's
+// policy refuses a style attribute, and stay dark on light in either
+// theme, as a reader needs. It is drawn four pixels a module, which a
+// stylesheet may scale.
+templ qrImage(label string, side int, d string) {
+	<svg
+		xmlns="http://www.w3.org/2000/svg"
+		class="qr-code"
+		width={ strconv.Itoa(4 * side) }
+		height={ strconv.Itoa(4 * side) }
+		viewBox={ "0 0 " + strconv.Itoa(side) + " " + strconv.Itoa(side) }
+		role="img"
+		aria-label={ label }
+		shape-rendering="crispEdges"
+	>
+		<rect width={ strconv.Itoa(side) } height={ strconv.Itoa(side) } fill="#fff"></rect>
+		<path d={ d } fill="#000"></path>
+	</svg>
+}

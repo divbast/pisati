@@ -168,6 +168,10 @@ func ServerErrorBody(l Lang) string { return l.text().serverErrorBody() }
 // BackHome is every error page's link to the home page.
 func BackHome(l Lang) string { return l.text().backHome() }
 
+// TOTPQRLabel names the QR code that holds the authenticator app's key,
+// for a screen reader.
+func TOTPQRLabel(l Lang) string { return l.text().totpQRLabel() }
+
 // SignOutButton is the button that signs the visitor out.
 func SignOutButton(l Lang) string { return l.text().signOutButton() }
 

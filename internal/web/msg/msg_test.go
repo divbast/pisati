@@ -55,6 +55,7 @@ var messages = map[string]func(msg.Lang) string{
 	"StartOverBody":       msg.StartOverBody,
 	"ProveTitle":          msg.ProveTitle,
 	"PasskeySignInButton": msg.PasskeySignInButton,
+	"TOTPQRLabel":         msg.TOTPQRLabel,
 }
 
 func TestEveryMessageHasText(t *testing.T) {

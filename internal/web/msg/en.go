@@ -97,6 +97,8 @@ func (english) reasonMismatch() string { return "That doesn't match." }
 
 func (english) signOutButton() string { return "Sign out" }
 
+func (english) totpQRLabel() string { return "QR code for your authenticator app" }
+
 // dateTime is DateTime's form: 26 November 2026, 14:05 UTC.
 func (english) dateTime(t time.Time) string { return t.UTC().Format("2 January 2006, 15:04 UTC") }
 
