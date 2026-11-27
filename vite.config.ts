@@ -214,7 +214,7 @@ export default defineConfig({
   },
   test: {
     environment: "happy-dom",
-    include: ["web/ts/**/*.test.ts", "vite.config.test.ts"],
+    include: ["web/ts/**/*.test.ts", "vite.*.test.ts"],
     // The stylesheets as they are written, for the tests that read them.
     css: { include: [/\/web\/css\/[^/]+\.css(?:\?raw)?$/u] },
   },

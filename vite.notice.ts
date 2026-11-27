@@ -26,6 +26,53 @@ const termsFiles = [
   "THIRD_PARTY_LICENSES.md",
 ] as const;
 
+// The folder of the licence texts that addedTerms names, which a package
+// does not ship: from the repository's root, where the build runs, as the
+// config's other paths are.
+export const noticesDir = "web/notices/";
+
+// The terms a package's own files leave out, which its notice adds after
+// them: what each source of its data asks a copy to say, and the files of
+// noticesDir that hold the text of each licence a copy must carry.
+interface AddedTerms {
+  readonly sources: readonly string[];
+  readonly texts: readonly string[];
+}
+
+// The MIT licence of zxcvbn-ts, whose packages ship none.
+const zxcvbnLicence = "zxcvbn-ts.txt";
+
+// The added terms of each package that needs them, by its name.
+export const addedTerms: Readonly<Record<string, AddedTerms>> = {
+  "@zxcvbn-ts/core": { sources: [], texts: [zxcvbnLicence] },
+  "@zxcvbn-ts/language-common": {
+    sources: [
+      "adjacencyGraphs.json: part of zxcvbn-ts, under the MIT licence of zxcvbn-ts.txt below.",
+      "passwords.json: from Mark Burnett's ten million passwords, which he placed in the public domain, as NOTICE.md says.",
+      "diceware.json: the wordlist of the Electronic Frontier Foundation, under the Creative Commons " +
+        "Attribution 4.0 International licence, https://creativecommons.org/licenses/by/4.0/, as NOTICE.md says.",
+    ],
+    texts: [zxcvbnLicence],
+  },
+  "@zxcvbn-ts/language-en": {
+    sources: [
+      "commonWords.json: from OpenSubtitles 2024, via OPUS, by Helsinki-NLP, as NOTICE.md says, under the Open " +
+        "Data Commons Attribution License 1.0, https://opendatacommons.org/licenses/by/1-0/.",
+      "firstnames.json: from random-name, https://github.com/dominictarr/random-name, by Dominic Tarr, under the " +
+        "MIT licence of random-name.txt below. Its names are from the Moby Word Lists by Grady Ward, which he " +
+        "placed in the public domain, https://www.gutenberg.org/ebooks/3201.",
+      "lastnames.json: from lib/last-names.txt of arincli, https://github.com/arineng/arincli, by the American " +
+        "Registry for Internet Numbers, under the Apache License 2.0 of arincli.txt below, " +
+        "https://www.apache.org/licenses/LICENSE-2.0.",
+      "wikipedia.json: words counted in the English Wikipedia, https://en.wikipedia.org/, whose text is by " +
+        "Wikipedia's contributors, under the Creative Commons Attribution-ShareAlike 4.0 International licence, " +
+        "https://creativecommons.org/licenses/by-sa/4.0/.",
+      "wordSequences.json: part of zxcvbn-ts, under the MIT licence of zxcvbn-ts.txt below.",
+    ],
+    texts: [zxcvbnLicence, "random-name.txt", "arincli.txt"],
+  },
+};
+
 // The package a module of a bundle comes from, by its id: the directory
 // after its path's last node_modules/, a scope and a name, or a name;
 // none for a module of the repository's own.
@@ -61,12 +108,35 @@ function bundledPackage(dir: string, manifest: string): BundledPackage {
   return { name: field("name"), version: field("version"), license: field("license"), dir };
 }
 
+// The sections added gives a package's notice: what its data's sources
+// ask, then each licence text it names, read from noticesDir through read.
+// A text that is not there is refused: the notice would lack it.
+function addedSections(
+  name: string,
+  added: AddedTerms | undefined,
+  read: (path: string) => string | undefined,
+): string[] {
+  if (added === undefined) {
+    return [];
+  }
+  const texts = added.texts.map((file) => {
+    const text = read(`${noticesDir}${file}`);
+    if (text === undefined) {
+      throw new Error(`${noticesDir}${file} is not there, and the notice of ${name} needs it`);
+    }
+    return `${file}:\n\n${text.trim()}`;
+  });
+  const sources = added.sources.length === 0 ? [] : ["Its data's sources:", ...added.sources];
+  return [...sources, ...texts];
+}
+
 // The legal notice a bundle starts with, for the modules ids holds, read
 // through read, which gives a file's text or nothing when there is none:
 // for each package of node_modules the bundle holds, in the order of
-// their names, its name, version and licence, and the text of each terms
-// file it ships. A bundle of the repository's code alone has none. It is
-// a comment the minifier never sees, as it is added after.
+// their names, its name, version and licence, the text of each terms file
+// it ships, and the terms addedTerms adds for it. A bundle of the
+// repository's code alone has none. It is a comment the minifier never
+// sees, as it is added after.
 export function legalNotice(
   ids: readonly string[],
   read: (path: string) => string | undefined,
@@ -89,7 +159,8 @@ export function legalNotice(
       const text = read(`${p.dir}/${file}`);
       return text === undefined ? [] : [`${file}:\n\n${text.trim()}`];
     });
-    return [`${p.name} ${p.version}, licensed ${p.license}.`, ...terms].join("\n\n");
+    const added = addedSections(p.name, addedTerms[p.name], read);
+    return [`${p.name} ${p.version}, licensed ${p.license}.`, ...terms, ...added].join("\n\n");
   });
   const body = ["This file bundles these packages:", ...sections].join("\n\n");
   // Nothing in the terms may end the comment early.
