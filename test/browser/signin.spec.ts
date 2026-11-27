@@ -99,9 +99,15 @@ test("a test's user that Pisati refuses stops the test at once", async ({
   const dir = await mkdtemp(join(tmpdir(), "pisati-browser-"));
   try {
     await expect(
-      serve(pisatiBinary, seedBinary, dir, [user("admin", phrase)], async () => {
-        await Promise.resolve();
-      }),
+      serve(
+        pisatiBinary,
+        seedBinary,
+        dir,
+        { users: [user("admin", phrase)], setUp: "token" },
+        async () => {
+          await Promise.resolve();
+        },
+      ),
     ).rejects.toThrow("Pisati keeps that name for itself");
   } finally {
     await rm(dir, { recursive: true, force: true });

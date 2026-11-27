@@ -66,7 +66,9 @@ func TestServeAndShutdown(t *testing.T) {
 		{http.MethodPost, internal + "/healthz", http.StatusNotFound, "", false},
 		{http.MethodGet, internal + "/debug/pprof/", http.StatusNotFound, "", false},
 		{http.MethodGet, public + "/healthz", http.StatusNotFound, "", true},
-		{http.MethodGet, public + "/login", http.StatusOK, "", true},
+		// A site with no owner and no setup token is not set up: its pages
+		// say so, from the public listener.
+		{http.MethodGet, public + "/login", http.StatusServiceUnavailable, "", true},
 	} {
 		status, body := get(t, tc.method, tc.url)
 		if status != tc.status || (!tc.anyBody && body != tc.body) {

@@ -154,6 +154,7 @@ func TestRobotsTag(t *testing.T) {
 		{name: "a 404, signed in", req: request{target: "/nothing-here", cookies: signedIn}, want: "noindex, nofollow"},
 		{name: "a one-time link's page", req: request{target: link}, want: "noindex, nofollow"},
 		{name: "a one-time link that does not work", req: request{target: "/link/" + aToken}, want: "noindex, nofollow"},
+		{name: "the setup page", req: request{target: "/setup"}, want: "noindex, nofollow"},
 	}
 	for _, tt := range tests {
 		w := p.do(tt.req)

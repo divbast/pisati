@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// setupForm is the setup page: its heading, the sentence under it, what
+// was wrong with the attempt it answers, and a plain form posting the
+// setup token and the owner's username to /setup. The token's field is a
+// password's, which no browser fills in or keeps, and the page never fills
+// it in: a refused token is typed afresh. The username is kept as it was
+// typed, with its hint under it. A phone's keyboard neither capitalises
+// nor corrects either.
+templ setupForm(l msg.Lang, v setupView) {
+	<h1>{ msg.SetupTitle(l) }</h1>
+	<p id="setup-intro">{ msg.SetupIntro(l) }</p>
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
+	}
+	<form method="post" action={ templ.SafeURL(setupPath) }>
+		<div>
+			<label for="setup-token">{ msg.SetupTokenLabel(l) }</label>
+			<input
+				id="setup-token"
+				name="token"
+				type="password"
+				autocomplete="off"
+				autocapitalize="none"
+				spellcheck="false"
+				required
+			/>
+		</div>
+		<div>
+			<label for="username">{ msg.UsernameLabel(l) }</label>
+			<input
+				id="username"
+				name="username"
+				type="text"
+				autocomplete="username"
+				autocapitalize="none"
+				spellcheck="false"
+				aria-describedby="username-hint"
+				required
+				if v.username != "" {
+					value={ v.username }
+				}
+			/>
+			<p id="username-hint">{ msg.UsernameHint(l) }</p>
+		</div>
+		<button type="submit">{ msg.SetUpButton(l) }</button>
+	</form>
+}
+
+// notSetUpContent is the page every page of a site not yet set up
+// answers with: that it is not set up yet, and to try again later.
+templ notSetUpContent(l msg.Lang) {
+	<h1>{ msg.NotSetUpTitle(l) }</h1>
+	<p>{ msg.NotSetUpBody(l) }</p>
+}

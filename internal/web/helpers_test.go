@@ -72,6 +72,7 @@ type pisati struct {
 	stepUp   *app.StepUp
 	manage   *app.Manage
 	links    *app.Links
+	setup    *app.Setup
 	// tel holds the counter of sign-in attempts, which Metrics serves.
 	tel telemetry.Providers
 	// bad counts the session cookies that name no session.
@@ -91,6 +92,11 @@ type options struct {
 	clock   func() time.Time
 	// level is the least level the site logs; nil for info.
 	level slog.Leveler
+	// notSetUp gives the site no setup token, so that, with no owner set
+	// up, its pages say it is not set up yet. Every other site is given
+	// the token setupTyped spells, with which its pages serve while it has
+	// no owner.
+	notSetUp bool
 }
 
 // newPisati returns the site o describes.
@@ -179,6 +185,17 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewLinks: %v", err)
 	}
+	var tok auth.SetupToken
+	if !o.notSetUp {
+		if tok, err = auth.ParseSetupToken([]byte(setupTyped())); err != nil {
+			t.Fatalf("ParseSetupToken: %v", err)
+		}
+	}
+	if p.setup, err = app.NewSetup(app.SetupDeps{
+		Store: o.store, Accounts: p.accounts, Sessions: p.sessions, Token: tok, Logger: log,
+	}); err != nil {
+		t.Fatalf("NewSetup: %v", err)
+	}
 	if p.tel, err = telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", log); err != nil {
 		t.Fatalf("NewProviders: %v", err)
 	}
@@ -192,7 +209,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		SignIns:  p.tel.SignIns(),
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
-		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links,
+		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)

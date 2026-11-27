@@ -25,6 +25,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/jobs"
@@ -94,6 +95,12 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 	}))
 
 	warnWithoutProxy(ctx, cfg.Server, log)
+	// Read before the state directory is touched, so that a token refused
+	// leaves nothing done.
+	token, err := loadSetupToken(ctx, cfg.Setup.Token, creds, log)
+	if err != nil {
+		return ignoreStop(ctx, err)
+	}
 
 	st, err := openServingState(ctx, cfg.Storage.StateDir, l)
 	if err != nil {
@@ -106,7 +113,7 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 			log.InfoContext(ctx, "stopped")
 		}
 	}()
-	r, err = start(ctx, h, cfg, creds, st, log, l)
+	r, err = start(ctx, h, cfg, creds, token, st, log, l)
 	if err != nil {
 		return ignoreStop(ctx, err)
 	}
@@ -393,11 +400,15 @@ type running struct {
 // keyring, the jobs Client, the sessions, the security log, the accounts,
 // the settings, which it logs as they are at start, the flows, the
 // credentials, the sign-in throttle, the password pepper and hasher, the
-// sign-in, the notices, and the count of session cookies that name no
-// session, with a
-// first round of their sweeps, telemetry, both listeners' handlers, and,
-// last, the two listeners. On an error it leaves nothing open but st.
-func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *state, log *slog.Logger, l *life) (_ *running, err error) {
+// sign-in, the notices, the one-time links, the setup page's use case,
+// given token, and the count of session cookies that name no session,
+// with a first round of their sweeps; then it logs what the operator
+// should know of the setup page (setupLine), and makes telemetry, both
+// listeners' handlers, and, last, the two listeners. On an error it
+// leaves nothing open but st.
+func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token auth.SetupToken, st *state, log *slog.Logger,
+	l *life,
+) (_ *running, err error) {
 	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
 	if err != nil {
 		return nil, err
@@ -495,6 +506,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
+	setup, err := app.NewSetup(app.SetupDeps{Store: st.db, Accounts: accounts, Sessions: sessions, Token: token, Logger: log})
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -514,6 +529,11 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
+		return nil, err
+	}
+	// After the sweep, which takes an owner the setup page made and that
+	// was never set up.
+	if err := setupLine(ctx, setup, cfg.Setup.Token, log); err != nil {
 		return nil, err
 	}
 
@@ -548,7 +568,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	public, err := publicHandler(ctx, h, cfg, tel, clientIP, accountUseCases{
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
-		stepUp: stepUp, manage: manage, links: links, badCookies: badCookies,
+		stepUp: stepUp, manage: manage, links: links, setup: setup, badCookies: badCookies,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -654,6 +674,7 @@ type accountUseCases struct {
 	stepUp      *app.StepUp
 	manage      *app.Manage
 	links       *app.Links
+	setup       *app.Setup
 	// badCookies counts the session cookies that name no session.
 	badCookies *web.BadCookies
 }
@@ -685,7 +706,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Assets: assets, Base: base, Reports: reports, IP: clientIP, Limiters: limiters, Log: log, SignIns: tel.SignIns(),
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
-		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links,
+		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
 	})
 	if err != nil {
 		return nil, err

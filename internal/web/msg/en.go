@@ -128,6 +128,25 @@ func (english) linkDead() string {
 	return "This link doesn't work any more. It has expired or been used. Ask the site's admin for a new one."
 }
 
+func (english) setupTitle() string       { return "Set up this site" }
+func (english) setupTokenLabel() string  { return "Setup token" }
+func (english) setupWrongToken() string  { return "That setup token is wrong." }
+func (english) setupDone() string        { return "This site is already set up." }
+func (english) notSetUpTitle() string    { return "This site isn't set up yet" }
+func (english) usernameReserved() string { return "That username is reserved. Choose another." }
+
+func (english) setupIntro() string {
+	return "Enter the setup token the site's operator gave you, and choose the owner's username."
+}
+
+func (english) notSetUpBody() string {
+	return "Its owner hasn't finished setting it up. Try again later."
+}
+
+func (english) usernameHint() string {
+	return "2 to 30 characters: lowercase letters a to z, digits, and single hyphens, not at the start or end."
+}
+
 func (english) enrolIntro() string {
 	return "Choose how you'll sign in. A passkey is the simplest and safest."
 }

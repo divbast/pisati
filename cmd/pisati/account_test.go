@@ -29,6 +29,7 @@ import (
 // and security page, and signing out ends it.
 func TestServeSignedIn(t *testing.T) {
 	s := newSite(t)
+	withSetupToken(t, s)
 	v := s.serve(t)
 	alice := makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
 	var c http.Cookie
@@ -108,6 +109,7 @@ func TestServeSignedIn(t *testing.T) {
 // account has no second factor, is sent to set one up.
 func TestServeSignsInWithAPassword(t *testing.T) {
 	s := newSite(t)
+	withSetupToken(t, s)
 	v := s.serve(t)
 	alice := makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
 	const typed = "correct horse battery staple"

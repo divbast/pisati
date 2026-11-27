@@ -7,12 +7,18 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
+	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +44,66 @@ const (
 // with: the base URL, and nothing else.
 func pisatiEnv() map[string]string {
 	return map[string]string{baseURLVar: baseURL}
+}
+
+// Where a container here finds the setup token it is given: a file in a
+// directory of the test's own, mounted read-only, which setup.token_file
+// names in its variable.
+const (
+	setupTokenVar = "PISATI_SETUP_TOKEN_FILE"
+	setupTokenDir = "/run/pisati-setup"
+	setupTokenAt  = setupTokenDir + "/setup-token"
+)
+
+// withSetupToken returns spec with a new setup token: 32 random bytes in
+// standard base64 and a newline, as openssl rand -base64 32 writes them,
+// in a file of a directory tb removes when it ends, mounted read-only at
+// setupTokenDir, which setup.token_file names. With a setup token, the
+// site serves its pages while it has no owner. The container's user does
+// not own the file, so it reads it, and enters its directory, as others
+// do: the file is 0444, and the directory 0755.
+func withSetupToken(tb testing.TB, spec harness.RunSpec) harness.RunSpec {
+	tb.Helper()
+	token := make([]byte, 32)
+	if _, err := rand.Read(token); err != nil {
+		tb.Fatal(err)
+	}
+	dir := tb.TempDir()
+	file := filepath.Join(dir, "setup-token")
+	if err := os.WriteFile(file, []byte(base64.StdEncoding.EncodeToString(token)+"\n"), 0o400); err != nil {
+		tb.Fatal(err)
+	}
+	//nolint:gosec // G302: the container's user is not the file's owner, so it reads the file as others do; the token is this test's alone
+	if err := os.Chmod(file, 0o444); err != nil {
+		tb.Fatal(err)
+	}
+	//nolint:gosec // G302: the container's user enters the directory as others do; it holds the one file above
+	if err := os.Chmod(dir, 0o755); err != nil {
+		tb.Fatal(err)
+	}
+	spec.Env = maps.Clone(spec.Env)
+	spec.Env[setupTokenVar] = setupTokenAt
+	spec.Mounts = append(slices.Clone(spec.Mounts), harness.Mount{Source: dir, Target: setupTokenDir, ReadOnly: true})
+	return spec
+}
+
+// cliOwner makes the site's owner name in s's container, as the operator
+// does, with pisati user create name --role owner, beside the serve that
+// runs there, and returns the path of the one-time link it prints, which
+// sets the owner up.
+func cliOwner(ctx context.Context, tb testing.TB, s *harness.Serving, name string) (string, error) {
+	tb.Helper()
+	res, err := s.C.Exec(ctx, nil, binary, "user", "create", name, "--role", "owner")
+	if err != nil {
+		return "", err
+	}
+	line := strings.TrimSpace(string(res.Stdout))
+	at := strings.LastIndex(line, "/link/")
+	if res.Code != 0 || at < 0 {
+		return "", fmt.Errorf("pisati user create %s --role owner exited %d, printing %q: %s", name, res.Code, line,
+			bytes.TrimSpace(res.Stderr))
+	}
+	return line[at:], nil
 }
 
 // stateMount makes a volume, which tb removes when it ends, and returns

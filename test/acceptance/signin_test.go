@@ -22,13 +22,14 @@ import (
 // refuses. Its stylesheet and script tags each name a file the image
 // serves, with the integrity value of exactly that file, which only a
 // build whose manifest Pisati read can give: without one, the page
-// renders without either.
+// renders without either. The site is given a setup token, with which it
+// serves its pages while it has no owner.
 func TestSignInPageServed(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
 	ctx := t.Context()
 
-	s, err := e.Serve(ctx, t, &harness.ServeSpec{Run: serving(image, stateMount(t, e)), AppPort: appPort})
+	s, err := e.Serve(ctx, t, &harness.ServeSpec{Run: withSetupToken(t, serving(image, stateMount(t, e))), AppPort: appPort})
 	checks := harness.NewChecks(t)
 	if err != nil {
 		checks.True("GET /login from the host gets an answer", false, err.Error())

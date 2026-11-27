@@ -47,7 +47,8 @@ var written = []string{database, lock, mainKey}
 // for as long as it runs, so the third is compared table by table: the
 // schema whole, River's job tables included, and every table but River's,
 // row by row. The third must also start with the main key the first
-// generated.
+// generated. The two that serve are given a setup token, with which the
+// site serves its pages while it has no owner.
 func TestStatePersists(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
@@ -55,7 +56,7 @@ func TestStatePersists(t *testing.T) {
 	checks := harness.NewChecks(t)
 	state := stateMount(t, e)
 
-	first, err := e.Serve(ctx, t, &harness.ServeSpec{Run: serving(image, state), AppPort: appPort})
+	first, err := e.Serve(ctx, t, &harness.ServeSpec{Run: withSetupToken(t, serving(image, state)), AppPort: appPort})
 	if err != nil {
 		checks.True("the first container serves", false, err.Error())
 		return
@@ -104,7 +105,7 @@ func TestStatePersists(t *testing.T) {
 	}
 	same(checks, "pisati migrate leaves the database the first start left", database, left, migrated)
 
-	third, err := e.Serve(ctx, t, &harness.ServeSpec{Run: serving(image, state), AppPort: appPort})
+	third, err := e.Serve(ctx, t, &harness.ServeSpec{Run: withSetupToken(t, serving(image, state)), AppPort: appPort})
 	if err != nil {
 		checks.True("a third container serves from the same volume", false, err.Error())
 		return

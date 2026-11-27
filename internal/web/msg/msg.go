@@ -312,6 +312,35 @@ func LinkIntro(l Lang) string { return l.text().linkIntro() }
 // and whom to ask for another.
 func LinkDead(l Lang) string { return l.text().linkDead() }
 
+// SetupTitle heads the setup page, where the site's first owner is made.
+func SetupTitle(l Lang) string { return l.text().setupTitle() }
+
+// SetupIntro says what the setup page asks for.
+func SetupIntro(l Lang) string { return l.text().setupIntro() }
+
+// SetupTokenLabel labels the setup token's field.
+func SetupTokenLabel(l Lang) string { return l.text().setupTokenLabel() }
+
+// SetupWrongToken says the setup token typed is not the site's.
+func SetupWrongToken(l Lang) string { return l.text().setupWrongToken() }
+
+// SetupDone says the site has an owner already, to a setup that came
+// after it.
+func SetupDone(l Lang) string { return l.text().setupDone() }
+
+// NotSetUpTitle heads the page every page of a site not set up answers
+// with.
+func NotSetUpTitle(l Lang) string { return l.text().notSetUpTitle() }
+
+// NotSetUpBody says why the site is not set up, and to come back later.
+func NotSetUpBody(l Lang) string { return l.text().notSetUpBody() }
+
+// UsernameHint says what a new username may hold, under its field.
+func UsernameHint(l Lang) string { return l.text().usernameHint() }
+
+// UsernameReserved says the username typed is one no account may have.
+func UsernameReserved(l Lang) string { return l.text().usernameReserved() }
+
 // WaitingTitle heads the page that says an application waits for an
 // admin.
 func WaitingTitle(l Lang) string { return l.text().waitingTitle() }

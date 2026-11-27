@@ -440,6 +440,33 @@ func TestLinkTextsApproved(t *testing.T) {
 	}
 }
 
+func TestSetupTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SetupTitle": {msg.SetupTitle(en), "Set up this site"},
+		"SetupIntro": {
+			msg.SetupIntro(en), "Enter the setup token the site's operator gave you, and choose the owner's username.",
+		},
+		"SetupTokenLabel":  {msg.SetupTokenLabel(en), "Setup token"},
+		"SetupWrongToken":  {msg.SetupWrongToken(en), "That setup token is wrong."},
+		"SetupDone":        {msg.SetupDone(en), "This site is already set up."},
+		"NotSetUpTitle":    {msg.NotSetUpTitle(en), "This site isn't set up yet"},
+		"NotSetUpBody":     {msg.NotSetUpBody(en), "Its owner hasn't finished setting it up. Try again later."},
+		"SetUpButton":      {msg.SetUpButton(en), "Set up"},
+		"UsernameReserved": {msg.UsernameReserved(en), "That username is reserved. Choose another."},
+		"UsernameHint": {
+			msg.UsernameHint(en),
+			"2 to 30 characters: lowercase letters a to z, digits, and single hyphens, not at the start or end.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
 // TestPasswordStrength: each of zxcvbn's five scores has its level, the
 // weakest first, and a strength no constant names is a bug's error.
 func TestPasswordStrength(t *testing.T) {

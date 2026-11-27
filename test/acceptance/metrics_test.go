@@ -18,14 +18,15 @@ const promType = "# TYPE "
 // has had a request to count, and the app port answers it with its 404
 // page. The profiler is off, as it is unless configured, so the internal
 // port answers its path with an empty 404, as it does every path but
-// /healthz and /metrics.
+// /healthz and /metrics. The site is given a setup token, with which it
+// serves its pages while it has no owner.
 func TestMetricsOnlyInternal(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
 	ctx := t.Context()
 
 	s, err := e.Serve(ctx, t, &harness.ServeSpec{
-		Run:        serving(image, stateMount(t, e)),
+		Run:        withSetupToken(t, serving(image, stateMount(t, e))),
 		AppPort:    appPort,
 		HealthPort: healthPort,
 	})

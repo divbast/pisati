@@ -90,6 +90,11 @@ const (
 // Referrer-Policy: no-referrer. Its path must be one of TokenPaths, from
 // which main masks the access log's paths by their prefix.
 //
+// While the site is not set up, a page's route, a GET's, answers with the
+// page that says so, as setUpFirst does, once iso's headers are set and
+// before the body limit and a's check: but the routes beforeSetUp names,
+// which serve all the same.
+//
 // A nil s, mux, Access or h, a pattern mux refuses, and a token in a
 // path TokenPaths does not name, is a bug, and Route panics on it, as the
 // site's routes are registered once, at start.
@@ -114,7 +119,11 @@ func (s *Site) Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Iso
 	default:
 		panic("web.Site.Route was given no Access for " + pattern + ", which is a bug in Pisati")
 	}
-	served := iso.Middleware()(httpx.BodyLimit(limit)(checked))
+	limited := httpx.BodyLimit(limit)(checked)
+	if !beforeSetUp(pattern) {
+		limited = s.setUpFirst(limited)
+	}
+	served := iso.Middleware()(limited)
 	if tokened {
 		served = hideToken(served, shown)
 	}
@@ -181,10 +190,10 @@ type Site struct {
 	log    *slog.Logger
 	// signIns counts the answers to the sign-in's steps.
 	signIns telemetry.SignIns
-	// reports is the limiter of CSP reports, as middleware, and
-	// signInLimit the sign-in's limiter, which every one of its steps
-	// passes.
-	reports, signInLimit httpx.Middleware
+	// reports is the limiter of CSP reports, as middleware; signInLimit
+	// the sign-in's limiter, which every one of its steps passes; and
+	// setupLimit the setup page's, which its form passes.
+	reports, signInLimit, setupLimit httpx.Middleware
 	// The use cases the account pages run on. The sessions, the flows and
 	// the sign-in have pages; the others are for the account pages still
 	// to be built.
@@ -201,6 +210,7 @@ type Site struct {
 	stepUp      *app.StepUp
 	manage      *app.Manage
 	links       *app.Links
+	setup       *app.Setup
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -281,15 +291,19 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Links.Made() != nil {
 		missing("Links", "Links that app.NewLinks made")
 	}
+	if d.Setup.Made() != nil {
+		missing("Setup", "a Setup that app.NewSetup made")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	s := &Site{
 		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log, signIns: d.SignIns,
 		reports: d.Reports.Middleware(d.IP), signInLimit: d.Limiters.SignIn.Middleware(d.IP),
-		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
+		setupLimit: d.Limiters.Setup.Middleware(d.IP),
+		sessions:   d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
-		stepUp: d.StepUp, manage: d.Manage, links: d.Links,
+		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -366,6 +380,12 @@ func (s *Site) routes() *http.ServeMux {
 	// token of each.
 	s.Route(mux, "GET "+linkPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.linkPage))
 	s.Route(mux, "POST "+linkPattern, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.linkPost))
+	// The setup page is anyone's, as the setup token is all its visitor
+	// has, and its own 404 while it is not offered; its form passes the
+	// setup page's limiter. No cache keeps either.
+	s.Route(mux, "GET "+setupPath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.setupPage)))
+	s.Route(mux, "POST "+setupPath, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(s.setupLimit(http.HandlerFunc(s.setupPost))))
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))

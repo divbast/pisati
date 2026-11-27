@@ -6,7 +6,9 @@
 // of the front end that go:embed compiled into it. Each test gets a new
 // one, with a state directory of its own and free loopback ports, so that
 // no two tests share a database, a limiter's buckets or a port, and the
-// browser visits the base URL Pisati is set to.
+// browser visits the base URL Pisati is set to. Each is given a setup
+// token, so that its pages serve while it has no owner, unless the test
+// asks for none.
 
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -16,7 +18,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
 
-import { serve, type Pisati } from "./pisati.ts";
+import { serve, type Pisati, type SetUp } from "./pisati.ts";
 import type { User } from "./users.ts";
 
 /** The options the configuration sets for every test. */
@@ -43,13 +45,14 @@ async function attachLog(testInfo: TestInfo, dir: string): Promise<void> {
  * The browser tests' test: each gets a Pisati of its own, pisati, whose
  * URL is the test's baseURL, so that page.goto("/login") visits it, and
  * which starts with the users the test asks for, with test.use, none by
- * default.
+ * default, and a setup token, unless the test asks for setUp "none".
  */
-export const test = base.extend<{ pisati: Pisati; users: readonly User[] }, Options>({
+export const test = base.extend<{ pisati: Pisati; users: readonly User[]; setUp: SetUp }, Options>({
   pisatiBinary: ["", { option: true, scope: "worker" }],
   seedBinary: ["", { option: true, scope: "worker" }],
   users: [[], { option: true }],
-  pisati: async ({ pisatiBinary, seedBinary, users }, use, testInfo) => {
+  setUp: ["token", { option: true }],
+  pisati: async ({ pisatiBinary, seedBinary, users, setUp }, use, testInfo) => {
     if (pisatiBinary === "" || seedBinary === "") {
       throw new Error(
         "no pisati or browserseed binary: run the suite with just browser, which builds both",
@@ -57,7 +60,7 @@ export const test = base.extend<{ pisati: Pisati; users: readonly User[] }, Opti
     }
     const dir = await mkdtemp(join(tmpdir(), "pisati-browser-"));
     try {
-      await serve(pisatiBinary, seedBinary, dir, users, use);
+      await serve(pisatiBinary, seedBinary, dir, { users, setUp }, use);
       if (testInfo.status !== testInfo.expectedStatus) {
         await attachLog(testInfo, dir);
       }

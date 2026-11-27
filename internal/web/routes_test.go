@@ -91,6 +91,8 @@ var siteRoutes = []route{
 	{method: http.MethodPost, target: "/enrol/prove", pattern: "/enrol/prove", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/link/" + aToken, pattern: "/link/{token}", isolated: true},
 	{method: http.MethodPost, target: "/link/" + aToken, pattern: "/link/{token}", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/setup", pattern: "/setup", isolated: true},
+	{method: http.MethodPost, target: "/setup", pattern: "/setup", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodPost, target: "/logout", pattern: "/logout", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
 	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
@@ -220,7 +222,7 @@ func TestNewSiteRefuses(t *testing.T) {
 
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
-		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links",
+		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links", "Setup",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup"}
 	site, err := web.NewSite(web.Deps{})
