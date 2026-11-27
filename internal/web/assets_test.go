@@ -26,9 +26,10 @@ import (
 // The files of a build as vp build writes them, with the manifest it
 // writes beside them.
 const (
-	stylesheet = "assets/layers-CzttEyLW.css"
-	script     = "assets/main-BvRk9kiK.js"
-	manifest   = `{
+	stylesheet     = "assets/layers-CzttEyLW.css"
+	script         = "assets/main-BvRk9kiK.js"
+	passwordScript = "assets/password-Dk3s9aQ1.js"
+	manifest       = `{
   "web/css/layers.css": {
     "file": "assets/layers-CzttEyLW.css",
     "name": "layers",
@@ -41,12 +42,18 @@ const (
     "name": "main",
     "src": "web/ts/main.ts",
     "isEntry": true
+  },
+  "web/ts/password.ts": {
+    "file": "assets/password-Dk3s9aQ1.js",
+    "name": "password",
+    "src": "web/ts/password.ts",
+    "isEntry": true
   }
 }`
 	immutable = "public, max-age=31536000, immutable"
 )
 
-// build returns a build's files: manifest, the two files the manifest
+// build returns a build's files: manifest, the three files the manifest
 // above names, a picture only some manifests name, an older build's
 // script, a script beside the manifest, and the placeholder every
 // checkout has.
@@ -55,6 +62,7 @@ func build(manifest string) fstest.MapFS {
 		".vite/manifest.json":         {Data: []byte(manifest)},
 		stylesheet:                    {Data: []byte("@layer reset{*{box-sizing:border-box}}")},
 		script:                        {Data: []byte(`document.documentElement.dataset.theme="auto";`)},
+		passwordScript:                {Data: []byte(`/*! the packages' terms */document.title="";`)},
 		"assets/stale-Q1w2e3r4.js":    {Data: []byte("an older build's file")},
 		".vite/stale-Q1w2e3r4.js":     {Data: []byte("not the build's")},
 		"PLACEHOLDER":                 {Data: []byte("keeps go:embed compiling")},
@@ -112,13 +120,14 @@ func get(t testing.TB, h http.Handler, method, target string, header ...string) 
 	return w
 }
 
-// tags are the two ways a page asks for an entry's tag.
+// tags are the three ways a page asks for an entry's tag.
 var tags = []struct {
 	name string
 	of   func(*web.Assets) (web.AssetTag, bool)
 }{
 	{name: "StyleTag", of: (*web.Assets).StyleTag},
 	{name: "ScriptTag", of: (*web.Assets).ScriptTag},
+	{name: "PasswordTag", of: (*web.Assets).PasswordTag},
 }
 
 func TestAssetsHashedImmutableWithSRI(t *testing.T) {
@@ -132,6 +141,10 @@ func TestAssetsHashedImmutableWithSRI(t *testing.T) {
 	}{
 		{name: "StyleTag", of: (*web.Assets).StyleTag, file: stylesheet, kind: web.Stylesheet, contentType: "text/css; charset=utf-8"},
 		{name: "ScriptTag", of: (*web.Assets).ScriptTag, file: script, kind: web.Script, contentType: "text/javascript; charset=utf-8"},
+		{
+			name: "PasswordTag", of: (*web.Assets).PasswordTag, file: passwordScript, kind: web.Script,
+			contentType: "text/javascript; charset=utf-8",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tag, ok := tt.of(a)
@@ -289,12 +302,14 @@ func TestNewAssetsRefusesABadBuild(t *testing.T) {
 }
 
 // TestNewAssetsRefusesAnInputOfTheWrongKind checks that StyleTag can only
-// ever give a stylesheet and ScriptTag a script: a manifest that builds
-// either input to the other kind of file is refused, naming the input.
+// ever give a stylesheet, and ScriptTag and PasswordTag a script: a
+// manifest that builds an input to the other kind of file is refused,
+// naming the input.
 func TestNewAssetsRefusesAnInputOfTheWrongKind(t *testing.T) {
 	for input, m := range map[string]string{
 		"web/css/layers.css": `{"web/css/layers.css": {"file": "assets/main-BvRk9kiK.js", "isEntry": true}}`,
 		"web/ts/main.ts":     `{"web/ts/main.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
+		"web/ts/password.ts": `{"web/ts/password.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
 	} {
 		t.Run(input, func(t *testing.T) {
 			a, err := web.NewAssets(t.Context(), build(m), baseURL(t, "https://blog.example.org"), config.Dev{})
@@ -353,6 +368,7 @@ func TestDevModeOnlyOnLocalhost(t *testing.T) {
 			}{
 				{name: "ScriptTag", input: "web/ts/main.ts", of: (*web.Assets).ScriptTag, kind: web.Script},
 				{name: "StyleTag", input: "web/css/layers.css", of: (*web.Assets).StyleTag, kind: web.Stylesheet},
+				{name: "PasswordTag", input: "web/ts/password.ts", of: (*web.Assets).PasswordTag, kind: web.Script},
 			} {
 				tag, ok := want.of(a)
 				if !ok {
@@ -405,13 +421,13 @@ func viteInputs(t *testing.T) []string {
 	return inputs
 }
 
-// TestTagsAreViteInputs checks that StyleTag and ScriptTag answer for
-// exactly the inputs vite.config.ts builds: a stylesheet and a script, by
-// the keys Vite's manifest gives them.
+// TestTagsAreViteInputs checks that StyleTag, ScriptTag and PasswordTag
+// answer for exactly the inputs vite.config.ts builds: a stylesheet and
+// two scripts, by the keys Vite's manifest gives them.
 func TestTagsAreViteInputs(t *testing.T) {
 	inputs := viteInputs(t)
-	if len(inputs) != 2 {
-		t.Fatalf("vite.config.ts builds %q, and Assets has tags for two inputs", inputs)
+	if len(inputs) != len(tags) {
+		t.Fatalf("vite.config.ts builds %q, and Assets has tags for %d inputs", inputs, len(tags))
 	}
 	files := map[string]string{".css": stylesheet, ".js": script, ".ts": script}
 	var b strings.Builder
@@ -438,7 +454,8 @@ func TestTagsOnlyForTheBuildInputs(t *testing.T) {
 		"other entries": `{"web/css/other.css": {"file": "assets/layers-CzttEyLW.css", "isEntry": true},
 			"web/ts/other.ts": {"file": "assets/main-BvRk9kiK.js", "isEntry": true}}`,
 		"the inputs, as chunks alone": `{"web/css/layers.css": {"file": "assets/layers-CzttEyLW.css"},
-			"web/ts/main.ts": {"file": "assets/main-BvRk9kiK.js"}}`,
+			"web/ts/main.ts": {"file": "assets/main-BvRk9kiK.js"},
+			"web/ts/password.ts": {"file": "assets/password-Dk3s9aQ1.js"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := production(t, build(m))

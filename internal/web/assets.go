@@ -75,8 +75,8 @@ func Dist() fs.FS {
 	return sub
 }
 
-// The front end's two entries, the inputs vite.config.ts builds, by their
-// paths from the repository's root, which are also the keys Vite's
+// The front end's three entries, the inputs vite.config.ts builds, by
+// their paths from the repository's root, which are also the keys Vite's
 // manifest gives them.
 const (
 	// styleInput is the stylesheet every page links, a build of its own so
@@ -84,6 +84,10 @@ const (
 	styleInput = "web/css/layers.css"
 	// scriptInput is the script a page with something to enhance loads.
 	scriptInput = "web/ts/main.ts"
+	// passwordInput is the script a page that sets a password loads
+	// beside it, which says how strong the password typed is: a build of
+	// its own, as it holds dictionaries no other page needs.
+	passwordInput = "web/ts/password.ts"
 )
 
 // AssetKind is the element a page loads an asset with. The zero AssetKind
@@ -148,16 +152,17 @@ func (t AssetTag) CrossOrigin() bool {
 	return t.crossOrigin
 }
 
-// Assets is the front end as pages load it: the tags of its two entries,
-// the stylesheet and the script, and the handler that serves its files.
+// Assets is the front end as pages load it: the tags of its three
+// entries, the stylesheet, the script and the script of the pages that
+// set a password, and the handler that serves its files.
 // Outside dev mode both come from a build's manifest; in dev mode, every
 // tag points at the Vite dev server. An Assets never changes once made,
 // and is safe for concurrent use. The zero Assets has no tags and serves
 // nothing, as for a build with no manifest.
 type Assets struct {
-	// style and script are the entries' tags: the zero AssetTag where
-	// there is none.
-	style, script AssetTag
+	// style, script and password are the entries' tags: the zero AssetTag
+	// where there is none.
+	style, script, password AssetTag
 	// files holds each file Handler serves, by its path in the build.
 	files map[string]file
 	// dev is the Vite dev server's origin in dev mode, and empty outside.
@@ -201,9 +206,10 @@ func NewAssets(ctx context.Context, fsys fs.FS, base config.BaseURL, dev config.
 			return nil, err
 		}
 		return &Assets{
-			style:  AssetTag{kind: Stylesheet, url: origin + staticURL(styleInput), crossOrigin: true},
-			script: AssetTag{kind: Script, url: origin + staticURL(scriptInput), crossOrigin: true},
-			dev:    origin,
+			style:    AssetTag{kind: Stylesheet, url: origin + staticURL(styleInput), crossOrigin: true},
+			script:   AssetTag{kind: Script, url: origin + staticURL(scriptInput), crossOrigin: true},
+			password: AssetTag{kind: Script, url: origin + staticURL(passwordInput), crossOrigin: true},
+			dev:      origin,
 		}, nil
 	}
 	raw, err := readFile(ctx, fsys, manifestPath, maxManifest)
@@ -226,9 +232,10 @@ func NewAssets(ctx context.Context, fsys fs.FS, base config.BaseURL, dev config.
 		files[name] = f
 	}
 	return &Assets{
-		style:  m.tag(styleInput, Stylesheet, files),
-		script: m.tag(scriptInput, Script, files),
-		files:  files,
+		style:    m.tag(styleInput, Stylesheet, files),
+		script:   m.tag(scriptInput, Script, files),
+		password: m.tag(passwordInput, Script, files),
+		files:    files,
 	}, nil
 }
 
@@ -255,6 +262,14 @@ func (a *Assets) StyleTag() (AssetTag, bool) {
 // build's manifest has the script's entry, and in dev mode always.
 func (a *Assets) ScriptTag() (AssetTag, bool) {
 	return a.script, a.script.url != ""
+}
+
+// PasswordTag returns the tag of the script a page that sets a password
+// loads beside ScriptTag's, which says how strong the password typed is,
+// and whether there is one: outside dev mode when the build's manifest
+// has the script's entry, and in dev mode always.
+func (a *Assets) PasswordTag() (AssetTag, bool) {
+	return a.password, a.password.url != ""
 }
 
 // DevClient returns the tag of Vite's client, which keeps a page in step
@@ -338,7 +353,7 @@ type chunk struct {
 // parseManifest decodes raw as Vite's manifest, refusing any field Vite's
 // ManifestChunk lacks, and checks that every file it names can be served,
 // a stylesheet or a script, that the stylesheet input builds to a .css
-// file and the script input to a .js file, and that no entry loads another
+// file and each script input to a .js file, and that no entry loads another
 // file, which a page's tag could not check. Its errors wrap
 // ErrBuild, and report every such problem at once.
 func parseManifest(raw []byte) (manifest, error) {
@@ -368,9 +383,10 @@ func parseManifest(raw []byte) (manifest, error) {
 			}
 		}
 	}
-	// StyleTag gives a stylesheet and ScriptTag a script, whatever the
-	// manifest says the inputs build to.
-	for _, want := range [...]struct{ input, ext string }{{styleInput, ".css"}, {scriptInput, ".js"}} {
+	// StyleTag gives a stylesheet, and ScriptTag and PasswordTag a script,
+	// whatever the manifest says the inputs build to.
+	inputs := [...]struct{ input, ext string }{{styleInput, ".css"}, {scriptInput, ".js"}, {passwordInput, ".js"}}
+	for _, want := range inputs {
 		if c, ok := m[want.input]; ok && c.IsEntry && path.Ext(c.File) != want.ext {
 			errs = append(errs, fmt.Errorf("%w: Vite's manifest says the input %q builds to %q, which is not a %s file",
 				ErrBuild, want.input, c.File, want.ext))

@@ -10,6 +10,7 @@ import viteURLs from "./internal/config/testdata/dev-vite-urls.json";
 
 import { certificateFiles, devCertificate, devHTTPS, scriptTargets } from "./vite.config.ts";
 import { devServerURL } from "./vite.devserver.ts";
+import { legalNotice } from "./vite.notice.ts";
 
 it("targets the oldest version of each engine, comparing versions as numbers", () => {
   expect(
@@ -218,4 +219,78 @@ it("refuses to load the configuration with a malformed certificate variable", as
     vi.unstubAllEnvs();
     vi.resetModules();
   }
+});
+
+// The files a fake node_modules holds, by path, as legalNotice reads them.
+function files(entries: Readonly<Record<string, string>>): (path: string) => string | undefined {
+  return (path) => entries[path];
+}
+
+it("gives a bundle of the repository's code alone no notice", () => {
+  expect(legalNotice(["/src/web/ts/main.ts", "\0rolldown/runtime.js"], files({}))).toBe("");
+});
+
+it("starts a bundle with the terms of each package it holds, in the order of their names", () => {
+  const nm = "/src/node_modules/.pnpm";
+  const scoped = `${nm}/@scope+data@2.0.0/node_modules/@scope/data`;
+  const plain = `${nm}/lev@1.0.0/node_modules/lev`;
+  const notice = legalNotice(
+    [
+      "/src/web/ts/password.ts",
+      `${scoped}/dist/index.mjs`,
+      `${plain}/mod.js`,
+      `${scoped}/dist/words.json.mjs`,
+    ],
+    files({
+      [`${scoped}/package.json`]: '{"name": "@scope/data", "version": "2.0.0", "license": "MIT"}',
+      [`${scoped}/NOTICE.md`]: "Data from a source that asks to be named.\n",
+      [`${plain}/package.json`]: '{"name": "lev", "version": "1.0.0", "license": "MIT"}',
+      [`${plain}/LICENSE.md`]: "MIT License\n\nCopyright (c) 2020 Someone\n",
+    }),
+  );
+  expect(notice).toBe(
+    [
+      "/*!",
+      "This file bundles these packages:",
+      "",
+      "@scope/data 2.0.0, licensed MIT.",
+      "",
+      "NOTICE.md:",
+      "",
+      "Data from a source that asks to be named.",
+      "",
+      "lev 1.0.0, licensed MIT.",
+      "",
+      "LICENSE.md:",
+      "",
+      "MIT License",
+      "",
+      "Copyright (c) 2020 Someone",
+      "*/",
+    ].join("\n"),
+  );
+});
+
+it("keeps a terms file from ending the notice early", () => {
+  const dir = "/src/node_modules/odd";
+  const notice = legalNotice(
+    [`${dir}/index.js`],
+    files({
+      [`${dir}/package.json`]: '{"name": "odd", "version": "1.0.0", "license": "MIT"}',
+      [`${dir}/LICENSE`]: "a comment ends with */ here",
+    }),
+  );
+  expect(notice.indexOf("*/")).toBe(notice.length - 2);
+  expect(notice).toContain("a comment ends with * / here");
+});
+
+it("refuses a package without its package.json, or one that names no licence", () => {
+  const dir = "/src/node_modules/bare";
+  expect(() => legalNotice([`${dir}/index.js`], files({}))).toThrow(`${dir} holds no package.json`);
+  expect(() =>
+    legalNotice(
+      [`${dir}/index.js`],
+      files({ [`${dir}/package.json`]: '{"name": "bare", "version": "1.0.0"}' }),
+    ),
+  ).toThrow(`${dir}/package.json names no license`);
 });

@@ -12,6 +12,7 @@ import { browserslistToTargets } from "lightningcss";
 import { defineConfig, loadEnv, type ConfigEnv, type Plugin, type UserConfig } from "vite-plus";
 
 import { devServerURL } from "./vite.devserver.ts";
+import { legalNotice, readIfThere } from "./vite.notice.ts";
 
 // The browsers package.json's browserslist names, read once, so the
 // stylesheets and the scripts are built for the same ones.
@@ -194,8 +195,14 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     rolldownOptions: {
       // The stylesheet is an entry of its own, so a page links it with no
-      // script at all.
-      input: ["web/css/layers.css", "web/ts/main.ts"],
+      // script at all, and so is password.ts, which only the pages that
+      // set a password load.
+      input: ["web/css/layers.css", "web/ts/main.ts", "web/ts/password.ts"],
+      // A bundle of a package's code or data carries its terms.
+      output: {
+        postBanner: ({ moduleIds }: Readonly<{ moduleIds: readonly string[] }>) =>
+          legalNotice(moduleIds, readIfThere),
+      },
     },
   },
   server: {
