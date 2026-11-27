@@ -660,12 +660,6 @@ func sameResult(got, want app.Result) bool {
 	case *app.AlreadyDone:
 		_, ok := got.(*app.AlreadyDone)
 		return ok
-	case *app.Waiting:
-		_, ok := got.(*app.Waiting)
-		return ok
-	case *app.Disabled:
-		_, ok := got.(*app.Disabled)
-		return ok
 	case *app.Continue:
 		_, ok := got.(*app.Continue)
 		return ok
@@ -826,41 +820,46 @@ func TestStaleFlowStartsOver(t *testing.T) {
 }
 
 // TestPendingDisabledAfterAllFactors: an account waiting for its
-// application, or turned off, is told so only once every factor it asks
-// for is right, and gets no session. The right code it gives is taken all
-// the same, so that no one who watched it typed can replay it:
-// a TOTP code's step is recorded, a recovery code is spent, with its event
-// and its notice, and the step is done. No sign-in is recorded, as none
-// happened.
+// application, or turned off, gets exactly what a wrong password gets once
+// every factor it asks for is right: *app.WrongCredentials, a failure
+// counted on its name, as a wrong password counts one, and no session.
+// The right code it gives is taken all the same, so that no one who
+// watched it typed can replay it: a TOTP code's step is recorded, a
+// recovery code is spent, with its event and its notice, and the step is
+// done. No sign-in is recorded, as none happened.
 func TestPendingDisabledAfterAllFactors(t *testing.T) {
-	for _, tc := range []struct {
-		state account.State
-		want  app.Result
-	}{
-		{account.StatePending, &app.Waiting{}},
-		{account.StateDisabled, &app.Disabled{}},
-	} {
-		t.Run(tc.state.String(), func(t *testing.T) {
+	for _, state := range []account.State{account.StatePending, account.StateDisabled} {
+		t.Run(state.String(), func(t *testing.T) {
 			w := newSignInWorld(t)
-			a := w.account(t, "penny", account.RoleUser, tc.state)
+			a := w.account(t, "penny", account.RoleUser, state)
 			w.password(t, a.ID, alicePhrase)
 			key := w.totp(t, a.ID)
 			codes := w.recoveryCodes(t, a.ID)
-
-			r := w.attempt(t, attemptOf("penny", alicePhrase+"!", firefoxOnMac))
-			if !sameResult(r, &app.WrongCredentials{}) {
-				t.Errorf("a wrong password = %#v, want *app.WrongCredentials", r)
+			// refused fails the test unless r is what a wrong password gets,
+			// with one more failure on the name than before.
+			refused := func(what string, r app.Result, name string, before int) {
+				t.Helper()
+				if !sameResult(r, &app.WrongCredentials{}) {
+					t.Errorf("%s = %#v, want *app.WrongCredentials, as a wrong password gets", what, r)
+				}
+				if n := w.failuresOf(t, name).Count; n != before+1 {
+					t.Errorf("%s: the name holds %d failures, want %d: one more, as a wrong password counts", what, n,
+						before+1)
+				}
 			}
 
-			// The right TOTP code: the account's state, and the code taken.
+			before := w.failuresOf(t, "penny").Count
+			refused("a wrong password", w.attempt(t, attemptOf("penny", alicePhrase+"!", firefoxOnMac)), "penny", before)
+
+			// The right TOTP code: answered as a wrong password, and the code
+			// taken.
 			tok := w.toSecondStep(t, "penny", auth.Token{})
 			if r := w.second(t, tok, w.wrongCode(t), firefoxOnMac); !sameResult(r, &app.WrongCode{Left: 4}) {
 				t.Errorf("a wrong code = %#v, want *app.WrongCode{Left: 4}", r)
 			}
 			totp := w.totpCode(t, key)
-			if r := w.second(t, tok, totp, firefoxOnMac); !sameResult(r, tc.want) {
-				t.Errorf("the right TOTP code = %#v, want %#v", r, tc.want)
-			}
+			before = w.failuresOf(t, "penny").Count
+			refused("the right TOTP code", w.second(t, tok, totp, firefoxOnMac), "penny", before)
 			if _, last := totpRow(t, w.s, a.ID); last == nil || *last != int64(auth.StepOf(w.now())) {
 				t.Errorf("totp_last_step = %v, want the code's step, %d", last, auth.StepOf(w.now()))
 			}
@@ -873,12 +872,12 @@ func TestPendingDisabledAfterAllFactors(t *testing.T) {
 				t.Errorf("the TOTP code replayed = %#v, want *app.WrongCode{Left: 4}", r)
 			}
 
-			// A recovery code: the account's state, and the code spent.
+			// A recovery code: answered as a wrong password, and the code
+			// spent.
 			tok = w.toSecondStep(t, "penny", tok)
 			recovery := &app.RecoveryCode{Code: codes[0]}
-			if r := w.second(t, tok, recovery, safariOnIOS); !sameResult(r, tc.want) {
-				t.Errorf("a recovery code = %#v, want %#v", r, tc.want)
-			}
+			before = w.failuresOf(t, "penny").Count
+			refused("a recovery code", w.second(t, tok, recovery, safariOnIOS), "penny", before)
 			if n := left(t, w.creds, a.ID); n != len(codes)-1 {
 				t.Errorf("%d recovery codes left, want one fewer than %d", n, len(codes))
 			}
@@ -897,20 +896,21 @@ func TestPendingDisabledAfterAllFactors(t *testing.T) {
 				t.Errorf("%d sessions, want none", n)
 			}
 
-			// An account with no second factor is told at the password.
-			b := w.account(t, "pete", account.RoleUser, tc.state)
+			// An account with no second factor gets the same at the password.
+			b := w.account(t, "pete", account.RoleUser, state)
 			w.password(t, b.ID, alicePhrase)
-			if r := w.attempt(t, attemptOf("pete", alicePhrase, firefoxOnMac)); !sameResult(r, tc.want) {
-				t.Errorf("a password alone = %#v, want %#v", r, tc.want)
-			}
-			if r := w.attempt(t, attemptOf("pete", "not pete's own phrase", firefoxOnMac)); !sameResult(r, &app.WrongCredentials{}) {
-				t.Errorf("a wrong password alone = %#v, want *app.WrongCredentials", r)
-			}
+			before = w.failuresOf(t, "pete").Count
+			refused("a password alone", w.attempt(t, attemptOf("pete", alicePhrase, firefoxOnMac)), "pete", before)
+			refused("a wrong password alone", w.attempt(t, attemptOf("pete", "not pete's own phrase", firefoxOnMac)), "pete",
+				before+1)
 			if n := w.sessionsOf(t, b.ID); n != 0 {
 				t.Errorf("%d sessions of pete, want none", n)
 			}
 			if got := w.loggedOf(t, b.ID); len(got) != 0 {
 				t.Errorf("pete's security log: %v, want nothing", got)
+			}
+			if n := count(t, w.s, `SELECT count(*) FROM device_cookies`); n != 0 {
+				t.Errorf("%d rows of browsers, want none", n)
 			}
 		})
 	}

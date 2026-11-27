@@ -41,8 +41,6 @@ func (english) signInWrong() string         { return "The username or password i
 func (english) secondStepTitle() string     { return "Enter your code" }
 func (english) codeLabel() string           { return "Code" }
 func (english) startOverTitle() string      { return "Start again" }
-func (english) waitingTitle() string        { return "Your application is waiting" }
-func (english) disabledTitle() string       { return "This account is turned off" }
 func (english) proveTitle() string          { return "Confirm it's you" }
 func (english) passkeySignInButton() string { return "Sign in with a passkey" }
 func (english) notFoundTitle() string       { return "Page not found" }
@@ -66,14 +64,6 @@ func (english) secondStepIntro() string {
 
 func (english) startOverBody() string {
 	return "This step timed out, or it was already used. Start again from the beginning."
-}
-
-func (english) waitingBody() string {
-	return "An admin will look at it. Sign in again later to see whether it has been approved."
-}
-
-func (english) disabledBody() string {
-	return "An admin turned it off. Contact the site's admin to find out more."
 }
 
 func (e english) invalidReason(r app.Reason) string {

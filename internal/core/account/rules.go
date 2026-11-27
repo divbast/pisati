@@ -264,11 +264,13 @@ type Admission uint8
 const (
 	// AdmitActive is a session.
 	AdmitActive Admission = iota + 1
-	// AdmitPending is the page that says the application is waiting, and
-	// no session for anything else.
+	// AdmitPending is no session, as the account's application waits for
+	// an admin. A sign-in gets the answer a wrong password gets, so that
+	// it shows nothing of the account's state.
 	AdmitPending
-	// AdmitDisabled is the page that says the account is disabled, and no
-	// session.
+	// AdmitDisabled is no session, as the account is turned off. A sign-in
+	// gets the answer a wrong password gets, so that it shows nothing of
+	// the account's state.
 	AdmitDisabled
 )
 

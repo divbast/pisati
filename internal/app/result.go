@@ -43,10 +43,13 @@ type NeedSecondFactor struct {
 // signs in on its own. No session is signed in.
 type NeedPasskey struct{}
 
-// WrongCredentials is a password step that is not right: an unknown or
-// malformed username, an account with no password, a password of a form
-// no password has, or the wrong one. Each is the same answer, after the
-// same work, so the answer shows nothing of which it was.
+// WrongCredentials is a sign-in refused: a password step that is not
+// right (an unknown or malformed username, an account with no password, a
+// password of a form no password has, or the wrong one), and a sign-in
+// whose every factor was right, of an account whose application is
+// waiting, or that is turned off, or that has gone. Each is the same
+// answer, after the same work, so the answer shows nothing of which it
+// was.
 type WrongCredentials struct{}
 
 // WrongCode is a code that is not right, at a second step that has Left
@@ -63,14 +66,6 @@ type StartOver struct{}
 // AlreadyDone is a step that another submit of the same flow has done
 // already, as the second of a double submit finds it.
 type AlreadyDone struct{}
-
-// Waiting is a sign-in whose every factor was right, of an account whose
-// application is waiting to be approved. No session is signed in.
-type Waiting struct{}
-
-// Disabled is a sign-in whose every factor was right, of an account that
-// is turned off. No session is signed in.
-type Disabled struct{}
 
 // Throttled is a sign-in refused because the attempts before it failed:
 // the browser tries again once RetryAfter has passed.
@@ -99,8 +94,6 @@ func (*WrongCredentials) result() {}
 func (*WrongCode) result()        {}
 func (*StartOver) result()        {}
 func (*AlreadyDone) result()      {}
-func (*Waiting) result()          {}
-func (*Disabled) result()         {}
 func (*Throttled) result()        {}
 func (*Continue) result()         {}
 
@@ -113,8 +106,6 @@ var (
 	_ Result = (*WrongCode)(nil)
 	_ Result = (*StartOver)(nil)
 	_ Result = (*AlreadyDone)(nil)
-	_ Result = (*Waiting)(nil)
-	_ Result = (*Disabled)(nil)
 	_ Result = (*Throttled)(nil)
 	_ Result = (*Continue)(nil)
 )

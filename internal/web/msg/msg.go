@@ -118,20 +118,6 @@ func StartOverTitle(l Lang) string { return l.text().startOverTitle() }
 // StartOverBody says why the step ended, and to start again.
 func StartOverBody(l Lang) string { return l.text().startOverBody() }
 
-// WaitingTitle heads the page a sign-in of an account whose application
-// is waiting ends at.
-func WaitingTitle(l Lang) string { return l.text().waitingTitle() }
-
-// WaitingBody says an admin will look at the application.
-func WaitingBody(l Lang) string { return l.text().waitingBody() }
-
-// DisabledTitle heads the page a sign-in of an account that is turned
-// off ends at.
-func DisabledTitle(l Lang) string { return l.text().disabledTitle() }
-
-// DisabledBody says who turned the account off, and whom to ask.
-func DisabledBody(l Lang) string { return l.text().disabledBody() }
-
 // ProveTitle heads the page that asks a signed-in visitor, or one part
 // way through a sign-in, to prove it is them.
 func ProveTitle(l Lang) string { return l.text().proveTitle() }

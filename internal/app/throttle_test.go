@@ -561,21 +561,37 @@ func TestDeviceDistrustedAtTheAccount(t *testing.T) {
 }
 
 // TestRightPasswordOfADeletedAccount: an account deleted after its right
-// password was checked, before its second step starts, gets the answer a
-// wrong password gets, and no error.
+// password was checked gets exactly the answer a wrong password gets,
+// with a failure counted on its name, and no error: whether a second step
+// would have come next, its passkey, or a session to enrol a second
+// factor. Nothing starts.
 func TestRightPasswordOfADeletedAccount(t *testing.T) {
-	s, _ := newStore(t)
-	var w *signInWorld
-	w = newSignInWorldOn(t, s, newFakeClock(at).now, deletingVerifier{inner: newCheapVerifier(t), then: func() {
-		exec(t, w.s, `DELETE FROM users WHERE username = 'alice'`)
-	}})
-	w.alice(t)
-	r, err := w.signIn.Password(t.Context(), from("alice", alicePhrase, app.DeviceCookie{}))
-	if err != nil || !sameResult(r, &app.WrongCredentials{}) {
-		t.Errorf("Password = %#v, %v; want *app.WrongCredentials and no error", r, err)
-	}
-	if n := count(t, w.s, `SELECT count(*) FROM flows`); n != 0 {
-		t.Errorf("%d flows started, want none", n)
+	for _, tc := range []struct {
+		name string
+		make func(t *testing.T, w *signInWorld)
+	}{
+		{"before its second step", func(t *testing.T, w *signInWorld) { w.alice(t) }},
+		{"before its passkey", func(t *testing.T, w *signInWorld) { w.passkey(t, w.passwordAlone(t, "alice").ID) }},
+		{"before a session to enrol a second factor", func(t *testing.T, w *signInWorld) { w.passwordAlone(t, "alice") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := newStore(t)
+			var w *signInWorld
+			w = newSignInWorldOn(t, s, newFakeClock(at).now, deletingVerifier{inner: newCheapVerifier(t), then: func() {
+				exec(t, w.s, `DELETE FROM users WHERE username = 'alice'`)
+			}})
+			tc.make(t, w)
+			r, err := w.signIn.Password(t.Context(), from("alice", alicePhrase, app.DeviceCookie{}))
+			if err != nil || !sameResult(r, &app.WrongCredentials{}) {
+				t.Errorf("Password = %#v, %v; want *app.WrongCredentials and no error", r, err)
+			}
+			if f := w.failuresOf(t, "alice"); f.Count != 1 {
+				t.Errorf("the name holds %d failures, want 1, as a wrong password counts", f.Count)
+			}
+			if n := count(t, w.s, `SELECT count(*) FROM flows`) + countSessions(t, w.s); n != 0 {
+				t.Errorf("%d flows and sessions started, want none", n)
+			}
+		})
 	}
 }
 
@@ -711,7 +727,7 @@ func (y *tally) add(r app.Result) {
 		y.other = append(y.other, fmt.Sprintf("Throttled %v", r.RetryAfter))
 	case *app.NeedSecondFactor:
 		y.signedIn++
-	case *app.NeedPasskey, *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Waiting, *app.Disabled, *app.Continue:
+	case *app.NeedPasskey, *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue:
 		y.other = append(y.other, fmt.Sprintf("%T", r))
 	default:
 		y.other = append(y.other, fmt.Sprintf("%T, of no variant", r))
@@ -1312,8 +1328,9 @@ func TestNoDeviceWithoutASession(t *testing.T) {
 			if n := count(t, w.s, `SELECT count(*) FROM device_cookies`); n != 0 {
 				t.Errorf("%d rows of browsers after a %s account's password, want none", n, st)
 			}
-			if n := w.failuresOf(t, "alice").Count; n != 3 {
-				t.Errorf("a %s account's name holds %d failures after its password, want 3", st, n)
+			if n := w.failuresOf(t, "alice").Count; n != 4 {
+				t.Errorf("a %s account's name holds %d failures after its right password, want 4: one more, as a "+
+					"wrong password counts", st, n)
 			}
 		})
 	}

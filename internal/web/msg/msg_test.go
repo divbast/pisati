@@ -53,10 +53,6 @@ var messages = map[string]func(msg.Lang) string{
 	"CodeLabel":           msg.CodeLabel,
 	"StartOverTitle":      msg.StartOverTitle,
 	"StartOverBody":       msg.StartOverBody,
-	"WaitingTitle":        msg.WaitingTitle,
-	"WaitingBody":         msg.WaitingBody,
-	"DisabledTitle":       msg.DisabledTitle,
-	"DisabledBody":        msg.DisabledBody,
 	"ProveTitle":          msg.ProveTitle,
 	"PasskeySignInButton": msg.PasskeySignInButton,
 }
@@ -243,12 +239,6 @@ func TestSignInTextsApproved(t *testing.T) {
 		"StartOverBody": {
 			msg.StartOverBody(en), "This step timed out, or it was already used. Start again from the beginning.",
 		},
-		"WaitingTitle": {msg.WaitingTitle(en), "Your application is waiting"},
-		"WaitingBody": {
-			msg.WaitingBody(en), "An admin will look at it. Sign in again later to see whether it has been approved.",
-		},
-		"DisabledTitle":       {msg.DisabledTitle(en), "This account is turned off"},
-		"DisabledBody":        {msg.DisabledBody(en), "An admin turned it off. Contact the site's admin to find out more."},
 		"ProveTitle":          {msg.ProveTitle(en), "Confirm it's you"},
 		"PasskeySignInButton": {msg.PasskeySignInButton(en), "Sign in with a passkey"},
 	} {
