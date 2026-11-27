@@ -566,6 +566,24 @@ func TestDeviceDistrustedAtTheAccount(t *testing.T) {
 // would have come next, its passkey, or a session to enrol a second
 // factor. Nothing starts.
 func TestRightPasswordOfADeletedAccount(t *testing.T) {
+	wantRightPasswordRefused(t, `DELETE FROM users WHERE username = 'alice'`)
+}
+
+// TestRightPasswordOfAClearedPassword: an account whose password is
+// cleared after its right password was checked, as a reset clears it,
+// gets the answer a wrong password gets, as a deleted one does: the
+// password it was checked against is no longer the account's.
+func TestRightPasswordOfAClearedPassword(t *testing.T) {
+	wantRightPasswordRefused(t, `UPDATE users SET password_hash = NULL WHERE username = 'alice'`)
+}
+
+// wantRightPasswordRefused runs alice's right password, with change made
+// to the database while it is checked, for an account that a second
+// step, its passkey and a session to enrol would each follow, and fails
+// the test unless each is answered as a wrong password is, with a failure
+// counted, and starts nothing.
+func wantRightPasswordRefused(t *testing.T, change string) {
+	t.Helper()
 	for _, tc := range []struct {
 		name string
 		make func(t *testing.T, w *signInWorld)
@@ -578,7 +596,7 @@ func TestRightPasswordOfADeletedAccount(t *testing.T) {
 			s, _ := newStore(t)
 			var w *signInWorld
 			w = newSignInWorldOn(t, s, newFakeClock(at).now, deletingVerifier{inner: newCheapVerifier(t), then: func() {
-				exec(t, w.s, `DELETE FROM users WHERE username = 'alice'`)
+				exec(t, w.s, change)
 			}})
 			tc.make(t, w)
 			r, err := w.signIn.Password(t.Context(), from("alice", alicePhrase, app.DeviceCookie{}))

@@ -193,8 +193,9 @@ var (
 //     auth.MethodPassword, a.Session and a.Device, as finish gives it, to
 //     a session that may only enrol a second factor, or, for an account
 //     that is not active, the answer to a wrong password. An account gone
-//     since its password was checked gets the answer to a wrong password
-//     too. All of it runs in one write transaction, after the hashing.
+//     since its password was checked, or whose password has been cleared
+//     since, gets the answer to a wrong password too. All of it runs in
+//     one write transaction, after the hashing.
 //
 // Every attempt reads the database once, in one statement that finds the
 // account and its hash, for a name that is no username too. Then the
@@ -260,9 +261,11 @@ func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error
 // rightPassword is Password's step once a's password was right for the
 // account user, judged as who's, inside the transaction q runs in, which
 // reads the account again, so that what it asks for next follows the
-// account as it is now. It returns errThrottled, beside *Throttled, for
-// an attempt the throttle no longer admits, so that the transaction rolls
-// back.
+// account as it is now: one that has gone, or has no password now, as a
+// reset leaves it, is answered as a wrong password, as the password it
+// was checked against is no longer the account's. It returns errThrottled,
+// beside *Throttled, for an attempt the throttle no longer admits, so
+// that the transaction rolls back.
 func (s *SignIn) rightPassword(ctx context.Context, q *storedb.Queries, who Who, user auth.UserID, a PasswordAttempt) (Result,
 	error,
 ) {
@@ -270,8 +273,8 @@ func (s *SignIn) rightPassword(ctx context.Context, q *storedb.Queries, who Who,
 	switch {
 	case err != nil:
 		return nil, err
-	case !ok:
-		// Deleted since its password was checked: as no account, a wrong
+	case !ok, !acct.Methods.Password:
+		// Deleted, or reset, since its password was checked: a wrong
 		// password.
 		return s.refuse(ctx, q, who, a.Device)
 	}

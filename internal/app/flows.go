@@ -358,8 +358,18 @@ func (f *Flows) Clear() http.Cookie {
 }
 
 // Start starts a flow of kind k for who, holding st, and returns its
-// cookie, with Max-Age the kind's lifetime, in a transaction of its own,
-// as start does.
+// cookie, with Max-Age the kind's lifetime. It replaces this browser's
+// flow: prev is the token of the flow cookie the request came with, whose
+// flow it deletes, of whatever kind, in the same transaction; the zero
+// Token, for a request with no flow cookie, deletes none. The state is
+// sealed for the new row, with the kind, who and the token's SHA-256,
+// and the row is inserted and sealed in one transaction.
+//
+// A ForUser of an account that no longer exists, as one deleted while its
+// sign-in was under way, is ErrAccountGone, and starts nothing. A st that
+// is not of kind k, or that breaks its variant's rules, the zero FlowFor,
+// and a ForUser of a user that is not positive, are each a bug, and an
+// error; so is a random source that fails.
 func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who FlowFor, st FlowState) (http.Cookie, error) {
 	if err := f.Made(); err != nil {
 		return http.Cookie{}, err
@@ -375,19 +385,8 @@ func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who Flow
 	return c, nil
 }
 
-// start starts a flow of kind k for who, holding st, inside the
-// transaction q runs in, so that a caller starts it together with what
-// goes with it, and returns its cookie, with Max-Age the kind's lifetime.
-// It replaces this browser's flow: prev is the token of the flow cookie
-// the request came with, whose flow it deletes, of whatever kind; the
-// zero Token, for a request with no flow cookie, deletes none. The state
-// is sealed for the new row, with the kind, who and the token's SHA-256.
-//
-// A ForUser of an account that no longer exists, as one deleted while its
-// sign-in was under way, is ErrAccountGone, and starts nothing. A st that
-// is not of kind k, or that breaks its variant's rules, the zero FlowFor,
-// and a ForUser of a user that is not positive, are each a bug, and an
-// error; so is a random source that fails.
+// start is Start inside the transaction q runs in, so that a caller
+// starts a flow together with what goes with it.
 func (f *Flows) start(ctx context.Context, q *storedb.Queries, prev auth.Token, k FlowKind, who FlowFor,
 	st FlowState,
 ) (http.Cookie, error) {
