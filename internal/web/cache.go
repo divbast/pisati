@@ -36,6 +36,18 @@ type response struct {
 	own string
 }
 
+// robotsHidden is the X-Robots-Tag of a page no search engine should
+// keep or follow, as OWASP's HTTP Headers cheat sheet gives it for
+// private content.
+const robotsHidden = "noindex, nofollow"
+
+// private reports whether resp is one no search engine should keep: an
+// answer to a signed-in visitor, or a page its route marked with
+// storeNothing, since it holds a token or depends on the browser's flow.
+func (resp response) private() bool {
+	return resp.signedIn || resp.storeNothing
+}
+
 // cacheControl returns the Cache-Control resp is sent with, and whether
 // it varies by the request's cookies. The first rule that applies wins:
 //
@@ -70,7 +82,8 @@ func (resp response) cacheControl() (value string, varyCookie bool) {
 // response carries but a static file's (see keepsOwnCaching, and
 // storeNothing for the routes that no cache may keep). A cookie
 // set before next runs, as SessionMiddleware clears a stale one, counts
-// as the response's.
+// as the response's. It also sends X-Robots-Tag: noindex, nofollow on
+// every response that is private (see response.private).
 func cachePolicy(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, signedIn := SessionFrom(r.Context())
@@ -89,6 +102,9 @@ func cachePolicy(next http.Handler) http.Handler {
 				setsCookie: len(h.Values("Set-Cookie")) > 0, storeNothing: served.storeNothing, own: own,
 			}.cacheControl()
 			h.Set("Cache-Control", value)
+			if (response{signedIn: signedIn, storeNothing: served.storeNothing}).private() {
+				h.Set("X-Robots-Tag", robotsHidden)
+			}
 			if vary {
 				h.Add("Vary", "Cookie")
 			}

@@ -48,8 +48,30 @@ func TestCrossOriginRefusesForeignPost(t *testing.T) {
 			want:   http.StatusOK,
 		},
 		{
-			name: "no browser headers", method: http.MethodPost, host: "blog.example",
+			name: "no browser headers, POST", method: http.MethodPost, host: "blog.example",
+			want: http.StatusForbidden,
+		},
+		{
+			name: "no browser headers, DELETE", method: http.MethodDelete, host: "blog.example",
+			want: http.StatusForbidden,
+		},
+		{
+			name: "no browser headers, GET", method: http.MethodGet, host: "blog.example",
 			want: http.StatusOK,
+		},
+		{
+			name: "no browser headers, HEAD", method: http.MethodHead, host: "blog.example",
+			want: http.StatusOK,
+		},
+		{
+			name: "Sec-Fetch-Site alone, same-origin", method: http.MethodPost, host: "blog.example",
+			header: map[string]string{"Sec-Fetch-Site": "same-origin"},
+			want:   http.StatusOK,
+		},
+		{
+			name: "Origin alone, its own host", method: http.MethodPost, host: "blog.example",
+			header: map[string]string{"Origin": "https://blog.example"},
+			want:   http.StatusOK,
 		},
 		{
 			name: "cross-site GET", method: http.MethodGet, host: "blog.example",

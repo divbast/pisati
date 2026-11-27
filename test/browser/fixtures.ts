@@ -73,9 +73,39 @@ export const test = base.extend<{ pisati: Pisati; users: readonly User[] }, Opti
   baseURL: async ({ pisati }, use) => {
     await use(pisati.url);
   },
+  // Every page the test opens reports each script-src violation the
+  // browser raises, and the test fails if there was one: the policy has no
+  // 'self' for scripts, so a script tag without the nonce shows here.
+  // (WebKit also reports an inline style element, a style-src matter that
+  // this check leaves out.)
+  page: async ({ page }, use) => {
+    await page.addInitScript((key: string) => {
+      document.addEventListener("securitypolicyviolation", (event: unknown) => {
+        if (
+          event instanceof SecurityPolicyViolationEvent &&
+          event.effectiveDirective.startsWith("script-src")
+        ) {
+          const seen = sessionStorage.getItem(key) ?? "";
+          sessionStorage.setItem(
+            key,
+            `${seen}${event.effectiveDirective} blocked ${event.blockedURI}\n`,
+          );
+        }
+      });
+    }, violationsKey);
+    await use(page);
+    // A page the test left on another origin, or closed, shows nothing.
+    const seen = await page
+      .evaluate((key: string) => sessionStorage.getItem(key) ?? "", violationsKey)
+      .catch(() => "");
+    expect(seen, "script-src violations").toBe("");
+  },
 });
 
 export { expect };
+
+/** The session storage key where a page keeps the script-src violations it saw. */
+const violationsKey = "pisati-script-violations";
 
 /** The theme cookie's name, which the theme switch sets. */
 export const themeCookie = "pisati-theme";

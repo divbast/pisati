@@ -359,10 +359,11 @@ func (a ListenAddr) Port() uint16 {
 type HSTSScope uint8
 
 const (
-	// HSTSHostOnly covers the base URL's host alone. It is the default.
-	HSTSHostOnly HSTSScope = iota
-	// HSTSIncludeSubdomains covers its subdomains too.
-	HSTSIncludeSubdomains
+	// HSTSIncludeSubdomains covers the base URL's host and every name
+	// under it. It is the default, and the zero HSTSScope.
+	HSTSIncludeSubdomains HSTSScope = iota
+	// HSTSHostOnly covers the base URL's host alone.
+	HSTSHostOnly
 	// HSTSPreload covers its subdomains, and asks to be preloaded.
 	HSTSPreload
 )

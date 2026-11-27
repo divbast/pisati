@@ -128,3 +128,34 @@ func TestCachePolicyKeepsOnlyTheStaticFilesOwn(t *testing.T) {
 		wantCache(t, p.do(tt.req), tt.want, tt.name)
 	}
 }
+
+// TestRobotsTag holds the pages no search engine should keep to
+// X-Robots-Tag: noindex, nofollow: every response to a signed-in visitor,
+// and every page its route marks as holding a token or a flow, signed out
+// too. Public pages carry none.
+func TestRobotsTag(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	signedIn := []*http.Cookie{p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)}
+
+	tests := []struct {
+		name string
+		req  request
+		want string
+	}{
+		{name: "the home page, signed out", req: request{target: "/"}},
+		{name: "a page not found, signed out", req: request{target: "/nothing-here"}},
+		{name: "the sign-in page", req: request{target: "/login"}, want: "noindex, nofollow"},
+		{name: "the second step without a flow", req: request{target: "/login/code"}, want: "noindex, nofollow"},
+		{name: "the home page, signed in", req: request{target: "/", cookies: signedIn}, want: "noindex, nofollow"},
+		{name: "the account page, signed in", req: request{target: "/account", cookies: signedIn}, want: "noindex, nofollow"},
+		{name: "a 404, signed in", req: request{target: "/nothing-here", cookies: signedIn}, want: "noindex, nofollow"},
+	}
+	for _, tt := range tests {
+		w := p.do(tt.req)
+		if got := w.Header().Get("X-Robots-Tag"); got != tt.want {
+			t.Errorf("%s: X-Robots-Tag %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}

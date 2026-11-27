@@ -178,7 +178,7 @@ func TestLoadDefaults(t *testing.T) {
 		"server.listen":           ":8080",
 		"server.internal_listen":  ":8081",
 		"server.trusted_proxies":  "[]",
-		"server.hsts":             "host-only",
+		"server.hsts":             "include-subdomains",
 		"storage.state_dir":       "/var/lib/pisati",
 		"log.level":               "INFO",
 		"log.format":              "json",
@@ -198,11 +198,11 @@ func TestLoadDefaults(t *testing.T) {
 
 	// Each closed set's default is its zero value.
 	var zero config.Config
-	if zero.Server.HSTS != config.HSTSHostOnly || zero.Log.Format != config.LogJSON || zero.Telemetry.Pprof != config.Off {
-		t.Errorf("zero values %v, %v, %v, want host-only, json, off", zero.Server.HSTS, zero.Log.Format, zero.Telemetry.Pprof)
+	if zero.Server.HSTS != config.HSTSIncludeSubdomains || zero.Log.Format != config.LogJSON || zero.Telemetry.Pprof != config.Off {
+		t.Errorf("zero values %v, %v, %v, want include-subdomains, json, off", zero.Server.HSTS, zero.Log.Format, zero.Telemetry.Pprof)
 	}
-	if cfg.Server.HSTS != config.HSTSHostOnly || cfg.Log.Format != config.LogJSON || cfg.Telemetry.Pprof != config.Off {
-		t.Errorf("defaults %v, %v, %v, want host-only, json, off", cfg.Server.HSTS, cfg.Log.Format, cfg.Telemetry.Pprof)
+	if cfg.Server.HSTS != config.HSTSIncludeSubdomains || cfg.Log.Format != config.LogJSON || cfg.Telemetry.Pprof != config.Off {
+		t.Errorf("defaults %v, %v, %v, want include-subdomains, json, off", cfg.Server.HSTS, cfg.Log.Format, cfg.Telemetry.Pprof)
 	}
 	if _, ok := zero.Telemetry.OTLPEndpoint.Get(); ok {
 		t.Error("the zero OptionalURL is set")

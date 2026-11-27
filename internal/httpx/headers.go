@@ -14,6 +14,18 @@ import (
 // hstsMaxAge has a browser keep to https for two years.
 const hstsMaxAge = "max-age=63072000"
 
+// permissionsPolicy denies the features OWASP's HTTP Headers cheat sheet
+// lists for a site to switch off, since Pisati uses none of them, but for
+// publickey-credentials-create and -get, which its own pages need for
+// passkeys: they are allowed to the page's own origin alone.
+const permissionsPolicy = "accelerometer=(), ambient-light-sensor=(), autoplay=(), battery=(), camera=(), " +
+	"display-capture=(), document-domain=(), encrypted-media=(), execution-while-not-rendered=(), " +
+	"execution-while-out-of-viewport=(), fullscreen=(), gamepad=(), geolocation=(), gyroscope=(), hid=(), " +
+	"identity-credentials-get=(), idle-detection=(), local-fonts=(), magnetometer=(), microphone=(), midi=(), " +
+	"otp-credentials=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), " +
+	"publickey-credentials-get=(self), screen-wake-lock=(), serial=(), speaker-selection=(), storage-access=(), " +
+	"usb=(), web-share=(), window-management=(), xr-spatial-tracking=()"
+
 // header is one response header and its value.
 type header struct {
 	name, value string
@@ -32,8 +44,8 @@ type header struct {
 //   - Referrer-Policy: strict-origin-when-cross-origin;
 //   - Cross-Origin-Opener-Policy and Cross-Origin-Resource-Policy:
 //     same-origin;
-//   - Permissions-Policy, which allows no page the camera, microphone,
-//     geolocation, payment or USB;
+//   - Permissions-Policy, which denies every feature in permissionsPolicy
+//     but passkeys, for the site's own pages;
 //   - when base is https: upgrade-insecure-requests in the policy, and,
 //     unless base is on localhost, 127.0.0.1 or [::1],
 //     Strict-Transport-Security for two years, reaching as far as hsts
@@ -71,7 +83,7 @@ func SecurityHeaders(base config.BaseURL, hsts config.HSTSScope, dev config.Dev)
 		{name: "Referrer-Policy", value: "strict-origin-when-cross-origin"},
 		{name: "Cross-Origin-Opener-Policy", value: "same-origin"},
 		{name: "Cross-Origin-Resource-Policy", value: "same-origin"},
-		{name: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()"},
+		{name: "Permissions-Policy", value: permissionsPolicy},
 	}
 	if https && !base.IsLocal() {
 		fixed = append(fixed, header{name: "Strict-Transport-Security", value: sts})

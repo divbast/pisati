@@ -15,10 +15,10 @@ const cspHeader = "Content-Security-Policy"
 // CSP is the Content-Security-Policy of one response. It starts as the
 // strict policy every response has,
 //
-//	default-src 'none'; script-src 'self' 'nonce-<n>'; style-src 'self';
+//	default-src 'none'; script-src 'nonce-<n>'; style-src 'self';
 //	img-src 'self'; font-src 'self'; connect-src 'self';
 //	form-action 'self'; frame-ancestors 'none'; base-uri 'none';
-//	object-src 'none'; report-to csp
+//	object-src 'none'; report-uri /_/csp-report; report-to csp
 //
 // in one line, with the response's nonce as <n>, and with
 // upgrade-insecure-requests at the end over https. A handler widens its
@@ -28,8 +28,7 @@ const cspHeader = "Content-Security-Policy"
 // one response. The only other widening is dev mode's, which
 // SecurityHeaders makes for the Vite dev server.
 //
-// The zero CSP is the strict policy without a nonce, which runs no script
-// but its origin's own files. SecurityHeaders makes each response's.
+// The zero CSP is the strict policy without a nonce, which runs no script. SecurityHeaders makes each response's.
 type CSP struct {
 	nonce       string
 	upgrade     bool
@@ -66,9 +65,11 @@ func (c *CSP) AllowHTTPSMedia() {
 // value returns the policy as Content-Security-Policy's value.
 func (c *CSP) value() string {
 	var b strings.Builder
-	b.WriteString("default-src 'none'; script-src 'self'")
+	b.WriteString("default-src 'none'; script-src")
 	if c.nonce != "" {
 		b.WriteString(" 'nonce-" + c.nonce + "'")
+	} else {
+		b.WriteString(" 'none'")
 	}
 	b.WriteString("; style-src 'self'")
 	if c.dev.origin != "" {
@@ -101,7 +102,9 @@ func (c *CSP) value() string {
 	if c.styleAttrs {
 		b.WriteString("; style-src-attr 'unsafe-inline'")
 	}
-	b.WriteString("; report-to csp")
+	// report-uri is for the browsers that know no report-to, which the
+	// policy declares beside it.
+	b.WriteString("; report-uri /_/csp-report; report-to csp")
 	if c.upgrade {
 		b.WriteString("; upgrade-insecure-requests")
 	}

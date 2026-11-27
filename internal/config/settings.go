@@ -180,9 +180,10 @@ func settings() []setting {
 			},
 		},
 		{
-			key:   "server.hsts",
-			value: "one of " + hsts.spelling(),
-			def:   HSTSHostOnly.String(),
+			key: "server.hsts",
+			value: "one of " + hsts.spelling() + ". The default, include-subdomains, also covers every name under " +
+				"the site's host. Choose host-only only when such a name serves plain http",
+			def: HSTSIncludeSubdomains.String(),
 			kind: text{
 				field: func(l *layer) **string { return &l.Server.HSTS },
 				apply: into(hsts.parse, func(c *Config) *HSTSScope { return &c.Server.HSTS }),

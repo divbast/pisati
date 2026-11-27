@@ -16,8 +16,10 @@ import (
 // base's origin trusted too, since a reverse proxy may pass another Host.
 // A refused request gets 403 with a generic body and Cache-Control:
 // no-store, as the refusal answers that request alone, and never reaches
-// the handler. A request with neither header comes from outside a browser,
-// and passes.
+// the handler. So is a request by any of those methods with neither header:
+// a browser sends at least one of them, so a request with neither is not
+// one it made, and passes no check. GET, HEAD and OPTIONS pass whatever
+// they carry.
 //
 // The zero BaseURL is a bug, since config.Load never returns one, and
 // CrossOrigin panics on it.
@@ -34,5 +36,22 @@ func CrossOrigin(base config.BaseURL) Middleware {
 		w.Header().Set("Cache-Control", "no-store")
 		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
 	}))
-	return p.Handler
+	check := p.Handler
+	return func(next http.Handler) http.Handler {
+		guarded := check(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !safeMethod(r.Method) && r.Header.Get("Sec-Fetch-Site") == "" && r.Header.Get("Origin") == "" {
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+				return
+			}
+			guarded.ServeHTTP(w, r)
+		})
+	}
+}
+
+// safeMethod reports whether m is one http.CrossOriginProtection lets
+// through whatever the request carries.
+func safeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }
