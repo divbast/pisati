@@ -192,7 +192,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		SignIns:  p.tel.SignIns(),
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
-		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage,
+		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)

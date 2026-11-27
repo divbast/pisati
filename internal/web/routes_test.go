@@ -89,6 +89,8 @@ var siteRoutes = []route{
 		limit: httpx.FormLimit,
 	},
 	{method: http.MethodPost, target: "/enrol/prove", pattern: "/enrol/prove", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/link/" + aToken, pattern: "/link/{token}", isolated: true},
+	{method: http.MethodPost, target: "/link/" + aToken, pattern: "/link/{token}", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodPost, target: "/logout", pattern: "/logout", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
 	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
@@ -218,7 +220,7 @@ func TestNewSiteRefuses(t *testing.T) {
 
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
-		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage",
+		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup"}
 	site, err := web.NewSite(web.Deps{})
@@ -278,6 +280,7 @@ func TestNewSiteRefuses(t *testing.T) {
 		"SignIn":      func(d *web.Deps) { d.SignIn = &app.SignIn{} },
 		"Enrolment":   func(d *web.Deps) { d.Enrolment = &app.Enrolment{} },
 		"StepUp":      func(d *web.Deps) { d.StepUp = &app.StepUp{} },
+		"Links":       func(d *web.Deps) { d.Links = &app.Links{} },
 		"Manage":      func(d *web.Deps) { d.Manage = &app.Manage{} },
 	} {
 		d := full

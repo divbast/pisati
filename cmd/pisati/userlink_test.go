@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/store"
+)
+
+// linkLine matches the one line pisati user create and pisati user reset
+// print: what was made, the link's expiry, and the link, at base.
+func linkLine(t *testing.T, base, made string) *regexp.Regexp {
+	t.Helper()
+	return regexp.MustCompile(`^` + regexp.QuoteMeta(made) + ` Give this link to its user\. It works once, until ` +
+		`\d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2} UTC: ` + regexp.QuoteMeta(base) + `/link/([A-Za-z0-9_-]{43})\n$`)
+}
+
+// wantLinkPrinted fails the test unless r exited 0 with the one line
+// made, at base, on stdout, and on stderr the operator's one record, msg,
+// with fields, which holds no token; and returns the token.
+func wantLinkPrinted(t *testing.T, r result, base, made, msg string, fields map[string]string) string {
+	t.Helper()
+	m := linkLine(t, base, made).FindStringSubmatch(r.stdout)
+	if r.code != 0 || m == nil {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want 0 and one line: %s ... %s/link/<43 characters>", r.code, r.stdout,
+			r.stderr, made, base)
+	}
+	wantSaidLogging(t, r, r.stdout, logged{level: "INFO", msg: msg, fields: fields})
+	if strings.Contains(r.stderr, m[1]) {
+		t.Errorf("stderr holds the token: %s", r.stderr)
+	}
+	return m[1]
+}
+
+// storedLinks returns how many links the database of state holds, and
+// how many of them are stored as the SHA-256 of tok's bytes.
+func storedLinks(t *testing.T, state, tok string) (int, int) {
+	t.Helper()
+	raw, err := base64.RawURLEncoding.DecodeString(tok)
+	if err != nil {
+		t.Fatalf("the token is not base64url: %v", err)
+	}
+	digest := sha256.Sum256(raw)
+	return query(t, state, `SELECT count(*) FROM one_time_links`),
+		query(t, state, `SELECT count(*) FROM one_time_links WHERE token_hash = ?`, digest[:])
+}
+
+// publicIDOf returns the public ID of the account name in the database of
+// state.
+func publicIDOf(t *testing.T, state, name string) string {
+	t.Helper()
+	var id string
+	withStore(t, state, func(db *store.Store) {
+		if err := db.DB().QueryRowContext(t.Context(), `SELECT public_id FROM users WHERE username = ?`, name).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+	})
+	return id
+}
+
+func TestUserCreatePrintsLink(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	base := s.env["PISATI_SERVER_BASE_URL"]
+
+	r := s.run(t, "user", "create", "alice", "--role", "admin")
+	tok := wantLinkPrinted(t, r, base, "Created the account alice (admin).",
+		"account made with pisati user create, with a one-time link that sets it up", map[string]string{
+			"account": publicIDOf(t, s.state, "alice"), "role": "admin",
+		})
+	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'alice' AND role = 'admin' AND state = 'active'
+		AND origin = 'cli' AND password_hash IS NULL AND totp_secret IS NULL AND enrolled_at IS NULL`); n != 1 {
+		t.Error("alice is not an active admin the CLI made, with no sign-in method, not yet set up")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM passkeys`) + query(t, s.state, `SELECT count(*) FROM oidc_identities`); n != 0 {
+		t.Error("alice has a passkey or a provider")
+	}
+	if all, hashed := storedLinks(t, s.state, tok); all != 1 || hashed != 1 {
+		t.Errorf("the database holds %d links, %d of them the token's SHA-256; want the one, by its hash", all, hashed)
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM one_time_links WHERE instr(token_hash, ?) > 0`, tok); n != 0 {
+		t.Error("the database holds the token itself")
+	}
+
+	r = s.run(t, "user", "create", "bob")
+	wantLinkPrinted(t, r, base, "Created the account bob (user).",
+		"account made with pisati user create, with a one-time link that sets it up", map[string]string{"role": "user"})
+}
+
+func TestUserCreateRefuses(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	s.mustRun(t, "user", "create", "olga", "--role", "owner")
+	for _, tc := range []struct {
+		args []string
+		line string
+	}{
+		{[]string{"oscar", "--role", "owner"}, "pisati: the site has an owner already, so oscar cannot be made its owner. " +
+			"Make oscar with another role. Once it has set up how it signs in, pisati user transfer-owner oscar makes it " +
+			"the owner."},
+		{[]string{"olga"}, "pisati: the username olga is taken, or was used by an account that was deleted. Choose another."},
+		{[]string{"Bad_Name"}, `pisati: "Bad_Name" cannot be a username: a username holds only the letters a to z, ` +
+			`digits and single hyphens, not at the start or end.`},
+		{[]string{"x"}, `pisati: "x" cannot be a username: a username has 2 to 30 characters.`},
+		{[]string{"admin"}, "pisati: admin cannot be a username: Pisati keeps that name for itself. Choose another."},
+		{[]string{"rolf", "--role", "root"}, `pisati: "root" is not a role. Give user, trusted, admin or owner.`},
+	} {
+		wantRefused(t, s.run(t, append([]string{"user", "create"}, tc.args...)...), tc.line)
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM users`); n != 1 {
+		t.Errorf("%d accounts, want olga alone", n)
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM one_time_links`); n != 1 {
+		t.Errorf("%d links, want olga's alone", n)
+	}
+}
+
+func TestUserReset(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	base := s.env["PISATI_SERVER_BASE_URL"]
+	carl := makeAccount(t, s.state, "carl", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `UPDATE users SET password_hash = '$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA',
+		totp_secret = x'0102', enrolled_at = 1 WHERE id = ?`, carl.ID)
+
+	r := s.run(t, "user", "reset", "carl")
+	first := wantLinkPrinted(t, r, base, "Made a link that resets the password of the account carl.",
+		"reset link made with pisati user reset; the account changes only once the link is used",
+		map[string]string{"account": carl.PublicID.String(), "reset": "password"})
+	if n := query(t, s.state, `SELECT count(*) FROM users WHERE id = ? AND password_hash IS NOT NULL AND totp_secret IS NOT NULL`,
+		carl.ID); n != 1 {
+		t.Error("the reset changed the account before its link was used")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM security_events WHERE user_id = ? AND kind = 'reset'`, carl.ID); n != 0 {
+		t.Error("the reset is recorded before its link was used")
+	}
+	r = s.run(t, "user", "reset", "carl", "--methods")
+	second := wantLinkPrinted(t, r, base, "Made a link that resets every way the account carl signs in.",
+		"reset link made with pisati user reset; the account changes only once the link is used",
+		map[string]string{"account": carl.PublicID.String(), "reset": "methods"})
+	if all, hashed := storedLinks(t, s.state, second); all != 1 || hashed != 1 {
+		t.Errorf("the database holds %d links, %d of them the second's; want the second alone", all, hashed)
+	}
+	if _, hashed := storedLinks(t, s.state, first); hashed != 0 {
+		t.Error("the first link is still stored")
+	}
+}
+
+func TestUserResetRefused(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	dana := makeAccount(t, s.state, "dana", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `UPDATE users SET password_hash = '$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA' WHERE id = ?`, dana.ID)
+	erik := makeAccount(t, s.state, "erik", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
+		VALUES ('p1', ?, x'01', x'00', 'Passkey', 1)`, erik.ID)
+	makeAccount(t, s.state, "fay", account.RoleUser, account.StateDisabled)
+	for _, tc := range []struct {
+		args []string
+		line string
+	}{
+		{[]string{"dana"}, "pisati: the password of dana cannot be reset alone: only an account that signs in with a " +
+			"password and an authenticator app, and in no other way, keeps its app through a reset. Run pisati user reset " +
+			"dana --methods instead, which resets every way dana signs in."},
+		{[]string{"erik"}, "pisati: the password of erik cannot be reset alone: only an account that signs in with a " +
+			"password and an authenticator app, and in no other way, keeps its app through a reset. Run pisati user reset " +
+			"erik --methods instead, which resets every way erik signs in."},
+		{[]string{"fay", "--methods"}, "pisati: the account fay is turned off, so it could not use a reset link. Turn it " +
+			"on first, with pisati user enable fay, then run this command again."},
+		{[]string{"nobody-here"}, "pisati: there is no account with the username nobody-here. Run pisati user list to " +
+			"see every account."},
+	} {
+		wantRefused(t, s.run(t, append([]string{"user", "reset"}, tc.args...)...), tc.line)
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM one_time_links`); n != 0 {
+		t.Errorf("the refusals made %d links", n)
+	}
+	r := s.run(t, "user", "reset", "dana", "--methods")
+	if r.code != 0 {
+		t.Errorf("a reset of every method of dana: exit %d, %q", r.code, r.stderr)
+	}
+}
+
+// TestServeLogsNoToken: serve's access log names the pattern of a link's
+// path, never its token, for an answer the routes never see, such as the
+// refusal of a post with neither Sec-Fetch-Site nor Origin, as well as for
+// the link's page.
+func TestServeLogsNoToken(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	tok := wantLinkPrinted(t, s.run(t, "user", "create", "ruth"), s.env["PISATI_SERVER_BASE_URL"],
+		"Created the account ruth (user).", "account made with pisati user create, with a one-time link that sets it up",
+		map[string]string{"role": "user"})
+	v := s.serve(t)
+	page := fmt.Sprintf("http://127.0.0.1:%d/link/%s", s.public, tok)
+	if status, _ := get(t, http.MethodPost, page); status != http.StatusForbidden {
+		t.Errorf("a POST with no browser's headers = %d, want 403", status)
+	}
+	if status, _ := get(t, http.MethodGet, page); status != http.StatusOK {
+		t.Errorf("the link's page = %d, want 200", status)
+	}
+	if code := v.stop(); code != 0 {
+		t.Fatalf("serve exited %d", code)
+	}
+	answered := v.stdout.logged(t, "request answered")
+	var paths []string
+	for _, rec := range answered {
+		if rec["path"] != "/healthz" {
+			paths = append(paths, fmt.Sprint(rec["method"], " ", rec["path"], " ", rec["status"]))
+		}
+	}
+	if want := []string{"POST /link/{token} 403", "GET /link/{token} 200"}; !slices.Equal(paths, want) {
+		t.Errorf("serve logged %q, want %q", paths, want)
+	}
+	if strings.Contains(v.stdout.String(), tok) || strings.Contains(v.stderr.String(), tok) {
+		t.Error("serve's log holds the token")
+	}
+}

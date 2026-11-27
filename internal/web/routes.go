@@ -200,6 +200,7 @@ type Site struct {
 	enrolment   *app.Enrolment
 	stepUp      *app.StepUp
 	manage      *app.Manage
+	links       *app.Links
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -277,6 +278,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Manage.Made() != nil {
 		missing("Manage", "a Manage that app.NewManage made")
 	}
+	if d.Links.Made() != nil {
+		missing("Links", "Links that app.NewLinks made")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -285,7 +289,7 @@ func NewSite(d Deps) (*Site, error) {
 		reports: d.Reports.Middleware(d.IP), signInLimit: d.Limiters.SignIn.Middleware(d.IP),
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
-		stepUp: d.StepUp, manage: d.Manage,
+		stepUp: d.StepUp, manage: d.Manage, links: d.Links,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -357,6 +361,11 @@ func (s *Site) routes() *http.ServeMux {
 		storeNothing(http.HandlerFunc(s.codesPost)))
 	s.Route(mux, "POST "+enrolProvePath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
 		s.signInLimit(storeNothing(http.HandlerFunc(s.provePost))))
+	// A one-time link's page shows it, and its form spends it: both are
+	// anyone's, as the link is all its visitor has. Route hides the
+	// token of each.
+	s.Route(mux, "GET "+linkPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.linkPage))
+	s.Route(mux, "POST "+linkPattern, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.linkPost))
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))

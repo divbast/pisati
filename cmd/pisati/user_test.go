@@ -271,6 +271,9 @@ func TestUserCommandsBesideServe(t *testing.T) {
 // tests run them.
 func accountCommands() [][]string {
 	return [][]string{
+		{"user", "create", "alice"},
+		{"user", "reset", "alice"},
+		{"user", "reset", "alice", "--methods"},
 		{"user", "list"},
 		{"user", "show", "alice"},
 		{"user", "role", "alice", "admin"},

@@ -22,6 +22,7 @@ import (
 	"golang.org/x/text/feature/plural"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 )
 
@@ -289,6 +290,27 @@ func RecoverTitle(l Lang) string { return l.text().recoverTitle() }
 
 // RecoverIntro says why that session must set up a new second step.
 func RecoverIntro(l Lang) string { return l.text().recoverIntro() }
+
+// ContinueButton is the button that goes on to the next step.
+func ContinueButton(l Lang) string { return l.text().continueButton() }
+
+// DeadLinkTitle heads the page of a link that does not work.
+func DeadLinkTitle(l Lang) string { return l.text().deadLinkTitle() }
+
+// LinkTitle heads the page of a one-time link that sets up how the
+// account named u signs in.
+func LinkTitle(l Lang, u account.Username) string { return l.text().linkTitle(u.String()) }
+
+// LinkResetTitle heads the page of a one-time link that resets a
+// password.
+func LinkResetTitle(l Lang) string { return l.text().linkResetTitle() }
+
+// LinkIntro says a one-time link works once, and what its button does.
+func LinkIntro(l Lang) string { return l.text().linkIntro() }
+
+// LinkDead says a one-time link does not work any more, why it may not,
+// and whom to ask for another.
+func LinkDead(l Lang) string { return l.text().linkDead() }
 
 // WaitingTitle heads the page that says an application waits for an
 // admin.

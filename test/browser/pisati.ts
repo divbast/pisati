@@ -12,12 +12,18 @@ import { mkdir, open } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 
-import { seed, type User } from "./users.ts";
+import { run, seed, type Ran, type User } from "./users.ts";
 
 /** A Pisati serving one test. */
 export interface Pisati {
   /** Where it serves its pages, and the base URL it is set to. */
   readonly url: string;
+  /**
+   * Runs a pisati command with args, from the same binary and in the same
+   * environment, beside the serve that runs, as the operator runs one,
+   * and resolves once it ends.
+   */
+  readonly run: (args: readonly string[]) => Promise<Ran>;
 }
 
 /** How long Pisati has to answer /healthz once started. */
@@ -206,7 +212,7 @@ export async function serve(
         `http://127.0.0.1:${internalPort}/healthz`,
         Date.now() + startWithin,
       );
-      await use({ url });
+      await use({ url, run: (args) => run(binary, args, env) });
       if (exited(child)) {
         throw new Error(`pisati serve stopped during the test, with ${describeExit(child)}`);
       }

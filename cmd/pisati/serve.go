@@ -489,6 +489,12 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
+	links, err := app.NewLinks(app.LinksDeps{
+		Store: st.db, Sessions: sessions, Log: securityLog, Flows: flows, Throttle: throttle, Logger: log, Clock: h.Clock,
+	})
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -504,6 +510,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		{What: "expired flows", Run: flows.Sweep},
 		{What: "forgotten sign-in failures", Run: throttle.SweepFailures},
 		{What: "expired device cookies", Run: throttle.SweepDevices},
+		{What: "expired one-time links", Run: links.Sweep},
 		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
@@ -541,7 +548,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	public, err := publicHandler(ctx, h, cfg, tel, clientIP, accountUseCases{
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
-		stepUp: stepUp, manage: manage, badCookies: badCookies,
+		stepUp: stepUp, manage: manage, links: links, badCookies: badCookies,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -646,6 +653,7 @@ type accountUseCases struct {
 	enrolment   *app.Enrolment
 	stepUp      *app.StepUp
 	manage      *app.Manage
+	links       *app.Links
 	// badCookies counts the session cookies that name no session.
 	badCookies *web.BadCookies
 }
@@ -677,7 +685,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Assets: assets, Base: base, Reports: reports, IP: clientIP, Limiters: limiters, Log: log, SignIns: tel.SignIns(),
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
-		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage,
+		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links,
 	})
 	if err != nil {
 		return nil, err

@@ -8,9 +8,10 @@
 // second factor, as every account must; or a newcomer, an account not yet
 // set up, and the session a new account starts with, which may only set
 // it up. Then pisati user show must read each back, so that a name Pisati
-// refuses fails at once. Pisati has no command yet that makes an account
-// and its link, which a newcomer's session stands in for; a full session
-// comes only from a real enrolment and sign-in, in the browser.
+// refuses fails at once. A newcomer's session stands in for the one a
+// one-time link starts, which link.spec.ts follows from pisati user
+// create itself, and for an applicant's, which no command makes; a full
+// session comes only from a real enrolment and sign-in, in the browser.
 
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -147,7 +148,7 @@ function addUsers(path: string, users: readonly User[], seeded: Seeded): void {
  * How a command ended, what it wrote to stdout, and what it wrote to its
  * two streams together.
  */
-interface Ran {
+export interface Ran {
   readonly code: number | null;
   readonly stdout: string;
   readonly said: string;
@@ -157,7 +158,7 @@ interface Ran {
  * Runs binary with args and env alone, input on its stdin, until it
  * ends.
  */
-async function run(
+export async function run(
   binary: string,
   args: readonly string[],
   env: Readonly<Record<string, string>>,

@@ -116,6 +116,17 @@ func (english) recoverySavedLabel() string    { return "I have saved these codes
 func (english) finishButton() string          { return "Finish" }
 func (english) recoverTitle() string          { return "Set up a new second step" }
 func (english) waitingTitle() string          { return "Your application is waiting" }
+func (english) continueButton() string        { return "Continue" }
+func (english) deadLinkTitle() string         { return "This link doesn't work" }
+func (english) linkResetTitle() string        { return "Reset your password" }
+
+func (english) linkTitle(username string) string { return "Set up sign-in for " + username }
+
+func (english) linkIntro() string { return "This link works once. Continue to set up how you sign in." }
+
+func (english) linkDead() string {
+	return "This link doesn't work any more. It has expired or been used. Ask the site's admin for a new one."
+}
 
 func (english) enrolIntro() string {
 	return "Choose how you'll sign in. A passkey is the simplest and safest."

@@ -237,6 +237,9 @@ func TestLinkCheckThenUse(t *testing.T) {
 		t.Errorf("the session cookie is %s for %d s", used.Session.Name, used.Session.MaxAge)
 	}
 	w.wantDevice(t, used.Device, a.ID)
+	wantRecord(t, w.sessionLogs, "session started", map[string]string{
+		"account": a.PublicID.String(), "session": sess.PublicID().String(), "method": "enrolment",
+	})
 	w.wantDead(t, "a link used", link.Token)
 	wantRecord(t, w.linkLogs, "one-time link used, and its browser sent to set up how the account signs in",
 		map[string]string{"level": "INFO", "account": a.PublicID.String(), "purpose": "enrol"})

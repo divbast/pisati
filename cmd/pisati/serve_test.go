@@ -772,6 +772,12 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 	// whose cookie lives an hour more.
 	execIn(t, s.state, `INSERT INTO ended_sessions (id_hash, ends_at) VALUES (x'01', ?), (x'02', ?)`,
 		time.Now().Add(-time.Minute).UnixMilli(), time.Now().Add(time.Hour).UnixMilli())
+	// A one-time link that expired a minute ago, and one that works an hour
+	// more.
+	other := makeAccount(t, s.state, "other", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `INSERT INTO one_time_links (token_hash, user_id, purpose, created_at, expires_at) VALUES
+		(x'01', ?, 'enrol', ?, ?), (x'02', ?, 'enrol', ?, ?)`, kept.ID, long, time.Now().Add(-time.Minute).UnixMilli(),
+		other.ID, long, time.Now().Add(time.Hour).UnixMilli())
 
 	v := s.serve(t)
 	within(t, "the account never set up is deleted", func() bool {
@@ -792,6 +798,12 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 	within(t, "the ended session's ID past its cookie's life is deleted", func() bool {
 		return query(t, s.state, `SELECT count(*) FROM ended_sessions WHERE id_hash = x'01'`) == 0
 	})
+	within(t, "the expired one-time link is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM one_time_links WHERE token_hash = x'01'`) == 0
+	})
+	if n := query(t, s.state, `SELECT count(*) FROM one_time_links WHERE token_hash = x'02'`); n != 1 {
+		t.Error("the sweep deleted a one-time link that still works")
+	}
 	if n := query(t, s.state, `SELECT count(*) FROM ended_sessions WHERE id_hash = x'02'`); n != 1 {
 		t.Error("the sweep deleted an ended session's ID whose cookie still lives")
 	}

@@ -23,6 +23,8 @@ import (
 
 // userCmd is pisati user.
 type userCmd struct {
+	Create        userCreateCmd        `cmd:"" help:"Make an account, and print a one-time link that sets it up, for you to give to its user. The link works once, for 24 hours. The account has no way to sign in until its user uses the link."`
+	Reset         userResetCmd         `cmd:"" help:"Make a one-time link that resets how an account signs in, and print it, for you to give to its user. Without --methods, the link resets the password, and the account keeps its authenticator app. The reset takes effect when the link is used, not before: to sign the account out of every session at once, run pisati user sign-out <name> as well."`
 	List          userListCmd          `cmd:"" help:"List every account: its username, role and state, and when it was made."`
 	Show          userShowCmd          `cmd:"" help:"Show one account: its role and state, when it was made, and how it signs in."`
 	Role          userRoleCmd          `cmd:"" help:"Give an account the role admin, trusted or user. The site's owner changes only with pisati user transfer-owner."`
@@ -86,6 +88,8 @@ type accountsState struct {
 	db       *store.Store
 	accounts *app.Accounts
 	settings *app.Settings
+	// base is the site's base URL, which a one-time link is at.
+	base config.BaseURL
 	// log is the operator's log, on stderr, as log.format and log.level
 	// say.
 	log *slog.Logger
@@ -198,7 +202,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config) (
 	if err != nil {
 		return nil, err
 	}
-	return &accountsState{db: db, accounts: accounts, settings: settings, log: log}, nil
+	return &accountsState{db: db, accounts: accounts, settings: settings, base: cfg.Server.BaseURL, log: log}, nil
 }
 
 // parseUsernameArg returns s, a username the command line gave, as a

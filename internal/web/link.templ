@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// linkContent is a one-time link's page: its heading, title, the sentence
+// that says the link works once, and a plain form with one button, which
+// spends it. The form names no action, so that it posts to the page's own
+// address, and the page writes no token of its own.
+templ linkContent(l msg.Lang, title string) {
+	<h1>{ title }</h1>
+	<p id="link-intro">{ msg.LinkIntro(l) }</p>
+	<form method="post">
+		<button type="submit" aria-describedby="link-intro">{ msg.ContinueButton(l) }</button>
+	</form>
+}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -84,6 +85,11 @@ var messages = map[string]func(msg.Lang) string{
 	"WaitingTitle":          msg.WaitingTitle,
 	"WaitingBody":           msg.WaitingBody,
 	"ConfirmWrong":          msg.ConfirmWrong,
+	"ContinueButton":        msg.ContinueButton,
+	"DeadLinkTitle":         msg.DeadLinkTitle,
+	"LinkResetTitle":        msg.LinkResetTitle,
+	"LinkIntro":             msg.LinkIntro,
+	"LinkDead":              msg.LinkDead,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -400,6 +406,32 @@ func TestEnrolTextsApproved(t *testing.T) {
 		"ConfirmWrong": {msg.ConfirmWrong(en), "That password or code is wrong."},
 		"WaitingBody": {
 			msg.WaitingBody(en), "An admin will look at it. Sign in again later to see whether it has been approved.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestLinkTextsApproved: the one-time link's pages, in the approved
+// words.
+func TestLinkTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	u, err := account.ParseUsername("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ got, want string }{
+		"ContinueButton": {msg.ContinueButton(en), "Continue"},
+		"DeadLinkTitle":  {msg.DeadLinkTitle(en), "This link doesn't work"},
+		"LinkTitle":      {msg.LinkTitle(en, u), "Set up sign-in for alice"},
+		"LinkResetTitle": {msg.LinkResetTitle(en), "Reset your password"},
+		"LinkIntro":      {msg.LinkIntro(en), "This link works once. Continue to set up how you sign in."},
+		"LinkDead": {
+			msg.LinkDead(en), "This link doesn't work any more. It has expired or been used. Ask the site's admin for a new one.",
 		},
 	} {
 		if c.got != c.want {
