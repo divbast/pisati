@@ -77,6 +77,11 @@ LIMIT sqlc.arg(batch);
 -- UserEnrolled reports whether the account id has set up how it signs in.
 SELECT enrolled_at IS NOT NULL AS enrolled FROM users WHERE id = ?;
 
+-- name: OwnerEnrolled :one
+-- OwnerEnrolled reports whether the site's owner has set up how it signs
+-- in, or gives no row when the site has no owner.
+SELECT enrolled_at IS NOT NULL AS enrolled FROM users WHERE role = 'owner';
+
 -- name: SetUserRole :execrows
 -- SetUserRole gives the account id the role role, and returns how many
 -- rows it changed: 1, or 0 when there is no such account.

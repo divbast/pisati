@@ -315,6 +315,19 @@ func (q *Queries) MarkFirstSignIn(ctx context.Context, arg MarkFirstSignInParams
 	return result.RowsAffected()
 }
 
+const ownerEnrolled = `-- name: OwnerEnrolled :one
+SELECT enrolled_at IS NOT NULL AS enrolled FROM users WHERE role = 'owner'
+`
+
+// OwnerEnrolled reports whether the site's owner has set up how it signs
+// in, or gives no row when the site has no owner.
+func (q *Queries) OwnerEnrolled(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, ownerEnrolled)
+	var enrolled bool
+	err := row.Scan(&enrolled)
+	return enrolled, err
+}
+
 const ownerID = `-- name: OwnerID :one
 SELECT id FROM users WHERE role = 'owner'
 `
