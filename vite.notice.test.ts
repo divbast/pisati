@@ -5,7 +5,16 @@ import { realpathSync } from "node:fs";
 
 import { expect, it } from "vite-plus/test";
 
-import { addedTerms, legalNotice, noticesDir, readIfThere } from "./vite.notice.ts";
+import { adjacencyGraphs, dictionary as commonData } from "@zxcvbn-ts/language-common";
+import { dictionary as englishData } from "@zxcvbn-ts/language-en";
+
+import {
+  addedTerms,
+  checkSourcesNamed,
+  legalNotice,
+  noticesDir,
+  readIfThere,
+} from "./vite.notice.ts";
 
 // The files a fake node_modules holds, by path, as legalNotice reads them.
 function files(entries: Readonly<Record<string, string>>): (path: string) => string | undefined {
@@ -93,7 +102,7 @@ it("adds the sources and the licence texts a package's own files leave out", () 
       [`${noticesDir}arincli.txt`]: "the Apache License 2.0\n",
     }),
   );
-  const sources = addedTerms["@zxcvbn-ts/language-en"]?.sources ?? [];
+  const sources = (addedTerms["@zxcvbn-ts/language-en"]?.sources ?? []).map((s) => s.says);
   expect(sources).toHaveLength(5);
   expect(notice).toBe(
     [
@@ -164,4 +173,28 @@ it("gives the installed dictionaries the terms of each of their sources", () => 
   }
   // zxcvbn-ts's licence, once for each of its three packages.
   expect(notice.split("zxcvbn-ts.txt:\n").length - 1).toBe(3);
+});
+
+it("names a source for every dictionary the installed language packages ship", () => {
+  expect(() => {
+    checkSourcesNamed("@zxcvbn-ts/language-common", [
+      ...Object.keys(commonData),
+      ...Object.keys(adjacencyGraphs),
+    ]);
+  }).not.toThrow();
+  expect(() => {
+    checkSourcesNamed("@zxcvbn-ts/language-en", Object.keys(englishData));
+  }).not.toThrow();
+});
+
+it("refuses a dictionary the notice names no source of, naming it", () => {
+  expect(() => {
+    checkSourcesNamed("@zxcvbn-ts/language-en", ["commonWords-en", "dogBreeds-en"]);
+  }).toThrow(
+    "@zxcvbn-ts/language-en ships dogBreeds-en, which the bundle's notice names no source of: add the " +
+      "source and licence of each to addedTerms in vite.notice.ts",
+  );
+  expect(() => {
+    checkSourcesNamed("@zxcvbn-ts/language-xx", ["words-xx"]);
+  }).toThrow("@zxcvbn-ts/language-xx ships words-xx");
 });

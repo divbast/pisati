@@ -89,7 +89,8 @@ type TOTPSetup struct {
 // AsksPassword reports whether the form that confirms the app also asks
 // for the account's current password, as ConfirmTOTP then needs it: for
 // an account set up before that has a password, which adding an app
-// changes; a first enrolment has nothing to confirm.
+// changes, unless the session set that password itself; a first
+// enrolment has nothing to confirm.
 func (s TOTPSetup) AsksPassword() bool { return s.asks }
 
 // Key returns the key as an authenticator app takes it typed in: 32
@@ -353,11 +354,12 @@ func stillLacks(s Session, a account.Account) error {
 // asksPassword reports whether the form that confirms an app for s asks
 // for its account's current password: for a session that may only enrol,
 // or one after a recovery, of an account set up before that has a
-// password. A full session confirmed its current credential on its
-// security page, which began the set-up.
+// password, unless s set that password itself, as setOwnPassword says,
+// and so has just proved it. A full session confirmed its current
+// credential on its security page, which began the set-up.
 func (e *Enrolment) asksPassword(ctx context.Context, s Session) (bool, error) {
 	user, _ := s.User()
-	if s.Scope() == account.ScopeFull || !s.Account().Methods.Password {
+	if s.Scope() == account.ScopeFull || !s.Account().Methods.Password || setOwnPassword(s) {
 		return false, nil
 	}
 	enrolled, err := e.store.Queries().UserEnrolled(ctx, int64(user))

@@ -1151,6 +1151,34 @@ func TestEnrolAsksCurrentPassword(t *testing.T) {
 	}
 }
 
+// TestEnrolAsksPasswordUnlessSetHere: an account set up before, every
+// method of which was reset, whose session sets a new password, adds its
+// app without typing that password again: it has just proved it. An
+// account set up before whose session signed in with its password, a
+// fresh sign-in included, confirms it to add an app.
+func TestEnrolAsksPasswordUnlessSetHere(t *testing.T) {
+	w := newEnrolWorld(t)
+	rae := w.account(t, "rae", account.RoleUser, account.StateActive)
+	value := renewWith(t, w.sessions, rae.ID, auth.MethodEnrolment, firefoxOnMac).Value
+	w.setPassword(t, value)
+	setup, tok, key := w.startTOTP(t, value, auth.Token{})
+	if setup.AsksPassword() {
+		t.Error("the form asks the session that set the password for it again")
+	}
+	if err := w.confirmWith(t, value, tok, codeAt(t, key, w.now()), ""); err != nil {
+		t.Fatalf("ConfirmTOTP with no current password: %v", err)
+	}
+
+	sam := w.account(t, "sam", account.RoleUser, account.StateActive)
+	w.password(t, sam.ID, alicePhrase)
+	fresh := renewWith(t, w.sessions, sam.ID, auth.MethodPassword, firefoxOnMac).Value
+	setup, tok, key = w.startTOTP(t, fresh, auth.Token{})
+	if !setup.AsksPassword() {
+		t.Fatal("the form asks a password's session for no current password")
+	}
+	wantInvalid(t, w.confirmWith(t, fresh, tok, codeAt(t, key, w.now()), ""), app.FieldCurrentPassword, app.Wrong)
+}
+
 // TestResetReenrolmentRaisesOneNotice: an account set up before, every
 // method of which was reset, sets a password and then an app: one change,
 // told of once, by the app's finish.

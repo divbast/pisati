@@ -31,43 +31,101 @@ const termsFiles = [
 // config's other paths are.
 export const noticesDir = "web/notices/";
 
+// A source of a package's data: the dictionaries, and keyboard graphs,
+// the package ships from it, by the names it exports them under, and
+// what the source asks a copy to say.
+interface DataSource {
+  readonly data: readonly string[];
+  readonly says: string;
+}
+
 // The terms a package's own files leave out, which its notice adds after
-// them: what each source of its data asks a copy to say, and the files of
-// noticesDir that hold the text of each licence a copy must carry.
+// them: each source of its data, and the files of noticesDir that hold
+// the text of each licence a copy must carry.
 interface AddedTerms {
-  readonly sources: readonly string[];
+  readonly sources: readonly DataSource[];
   readonly texts: readonly string[];
 }
 
 // The MIT licence of zxcvbn-ts, whose packages ship none.
 const zxcvbnLicence = "zxcvbn-ts.txt";
 
+// The dictionaries of wordSequences.json, which @zxcvbn-ts/language-en
+// ships each under its own name.
+const wordSequences = [
+  "cardinalNumbers-en",
+  "ordinalNumbers-en",
+  "daysOfWeek-en",
+  "months-en",
+  "seasons-en",
+  "timePeriods-en",
+  "rainbowColors-en",
+  "directions-en",
+  "intermediateDirections-en",
+  "sizeProgression-en",
+  "militaryAlphabet-en",
+  "planets-en",
+  "zodiacSigns-en",
+  "chineseZodiac-en",
+] as const;
+
 // The added terms of each package that needs them, by its name.
 export const addedTerms: Readonly<Record<string, AddedTerms>> = {
   "@zxcvbn-ts/core": { sources: [], texts: [zxcvbnLicence] },
   "@zxcvbn-ts/language-common": {
     sources: [
-      "adjacencyGraphs.json: part of zxcvbn-ts, under the MIT licence of zxcvbn-ts.txt below.",
-      "passwords.json: from Mark Burnett's ten million passwords, which he placed in the public domain, as NOTICE.md says.",
-      "diceware.json: the wordlist of the Electronic Frontier Foundation, under the Creative Commons " +
-        "Attribution 4.0 International licence, https://creativecommons.org/licenses/by/4.0/, as NOTICE.md says.",
+      {
+        data: ["azerty", "dvorak", "jcuken", "keypad", "keypadMac", "qwerty", "qwertz"],
+        says: "adjacencyGraphs.json: part of zxcvbn-ts, under the MIT licence of zxcvbn-ts.txt below.",
+      },
+      {
+        data: ["passwords-common"],
+        says:
+          "passwords.json: from Mark Burnett's ten million passwords, which he placed in the public domain, " +
+          "as NOTICE.md says.",
+      },
+      {
+        data: ["diceware-common"],
+        says:
+          "diceware.json: the wordlist of the Electronic Frontier Foundation, under the Creative Commons " +
+          "Attribution 4.0 International licence, https://creativecommons.org/licenses/by/4.0/, as NOTICE.md says.",
+      },
     ],
     texts: [zxcvbnLicence],
   },
   "@zxcvbn-ts/language-en": {
     sources: [
-      "commonWords.json: from OpenSubtitles 2024, via OPUS, by Helsinki-NLP, as NOTICE.md says, under the Open " +
-        "Data Commons Attribution License 1.0, https://opendatacommons.org/licenses/by/1-0/.",
-      "firstnames.json: from random-name, https://github.com/dominictarr/random-name, by Dominic Tarr, under the " +
-        "MIT licence of random-name.txt below. Its names are from the Moby Word Lists by Grady Ward, which he " +
-        "placed in the public domain, https://www.gutenberg.org/ebooks/3201.",
-      "lastnames.json: from lib/last-names.txt of arincli, https://github.com/arineng/arincli, by the American " +
-        "Registry for Internet Numbers, under the Apache License 2.0 of arincli.txt below, " +
-        "https://www.apache.org/licenses/LICENSE-2.0.",
-      "wikipedia.json: words counted in the English Wikipedia, https://en.wikipedia.org/, whose text is by " +
-        "Wikipedia's contributors, under the Creative Commons Attribution-ShareAlike 4.0 International licence, " +
-        "https://creativecommons.org/licenses/by-sa/4.0/.",
-      "wordSequences.json: part of zxcvbn-ts, under the MIT licence of zxcvbn-ts.txt below.",
+      {
+        data: ["commonWords-en"],
+        says:
+          "commonWords.json: from OpenSubtitles 2024, via OPUS, by Helsinki-NLP, as NOTICE.md says, under the " +
+          "Open Data Commons Attribution License 1.0, https://opendatacommons.org/licenses/by/1-0/.",
+      },
+      {
+        data: ["firstnames-en"],
+        says:
+          "firstnames.json: from random-name, https://github.com/dominictarr/random-name, by Dominic Tarr, " +
+          "under the MIT licence of random-name.txt below. Its names are from the Moby Word Lists by Grady " +
+          "Ward, which he placed in the public domain, https://www.gutenberg.org/ebooks/3201.",
+      },
+      {
+        data: ["lastnames-en"],
+        says:
+          "lastnames.json: from lib/last-names.txt of arincli, https://github.com/arineng/arincli, by the " +
+          "American Registry for Internet Numbers, under the Apache License 2.0 of arincli.txt below, " +
+          "https://www.apache.org/licenses/LICENSE-2.0.",
+      },
+      {
+        data: ["wikipedia-en"],
+        says:
+          "wikipedia.json: words counted in the English Wikipedia, https://en.wikipedia.org/, whose text is " +
+          "by Wikipedia's contributors, under the Creative Commons Attribution-ShareAlike 4.0 International " +
+          "licence, https://creativecommons.org/licenses/by-sa/4.0/.",
+      },
+      {
+        data: wordSequences,
+        says: "wordSequences.json: part of zxcvbn-ts, under the MIT licence of zxcvbn-ts.txt below.",
+      },
     ],
     texts: [zxcvbnLicence, "random-name.txt", "arincli.txt"],
   },
@@ -126,8 +184,25 @@ function addedSections(
     }
     return `${file}:\n\n${text.trim()}`;
   });
-  const sources = added.sources.length === 0 ? [] : ["Its data's sources:", ...added.sources];
+  const sources =
+    added.sources.length === 0 ? [] : ["Its data's sources:", ...added.sources.map((s) => s.says)];
   return [...sources, ...texts];
+}
+
+// Refuses the dictionaries, and keyboard graphs, the package name ships,
+// by the names in shipped, when addedTerms names no source of one of them:
+// a release of the package that adds data would otherwise reach every
+// visitor without its source or licence in the notice. The error names
+// each such dictionary.
+export function checkSourcesNamed(name: string, shipped: readonly string[]): void {
+  const named = new Set(addedTerms[name]?.sources.flatMap((s) => s.data));
+  const unnamed = shipped.filter((data) => !named.has(data));
+  if (unnamed.length > 0) {
+    throw new Error(
+      `${name} ships ${unnamed.join(", ")}, which the bundle's notice names no source of: add the ` +
+        "source and licence of each to addedTerms in vite.notice.ts",
+    );
+  }
 }
 
 // The legal notice a bundle starts with, for the modules ids holds, read

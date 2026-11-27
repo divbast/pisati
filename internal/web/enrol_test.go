@@ -528,6 +528,22 @@ func TestSecondBrowserCannotReplaceTheApp(t *testing.T) {
 	}
 }
 
+// TestResetReenrolsWithoutPasswordAgain: an account set up before, every
+// method of which was reset, sets a new password and then an app, whose
+// form asks for no password: the session has just set it.
+func TestResetReenrolsWithoutPasswordAgain(t *testing.T) {
+	p := newPisati(t, options{})
+	rae := p.account("rae", account.RoleUser)
+	p.exec(`UPDATE users SET enrolled_at = 1 WHERE id = ?`, rae.ID)
+	b := p.newBrowser(t, p.signIn(rae, auth.MethodEnrolment, firefoxOnMac))
+	wantRedirect(t, b.post("/enrol/password", passwordForm(newPhrase, newPhrase)), "/enrol/totp", "the password")
+	if fields := byAttr(b.page("/enrol/totp", http.StatusOK), "input", "id", "current-password"); len(fields) != 0 {
+		t.Error("the app's form asks the session that set the password for it again")
+	}
+	enrolTOTP(t, b)
+	wantRedirect(t, b.post("/enrol/recovery-codes", url.Values{"saved": {"yes"}}), "/account", "the codes saved")
+}
+
 // TestProveAfterReset: a reset that keeps the app leaves the account a
 // session that sets a password alone, then proves its app's code; a
 // wrong one says so.

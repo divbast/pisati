@@ -837,14 +837,22 @@ func (s *SignIn) proven(ctx context.Context, q *storedb.Queries, at *attempt, se
 // stepUpOf returns what becomes of the step-up of sess, a session that may
 // only enrol, once it has proved its second factor: StepUpNow when its
 // first factor is fresh too, as when the session set the account's
-// password itself, an enrolment's, or signed in within auth.StepUpWindow
-// of now; else StepUpKept, so that a session that signed in long ago is no
-// fresher for a factor it has just proved.
+// password itself, as setOwnPassword says, or signed in within
+// auth.StepUpWindow of now; else StepUpKept, so that a session that signed
+// in long ago is no fresher for a factor it has just proved.
 func stepUpOf(sess Session, now time.Time) StepUpMark {
-	if sess.Method() == auth.MethodEnrolment || auth.StepUpFresh(sess.created, now) {
+	if setOwnPassword(sess) || auth.StepUpFresh(sess.created, now) {
 		return StepUpNow
 	}
 	return StepUpKept
+}
+
+// setOwnPassword reports whether sess set its account's password itself,
+// in its own enrolment: a session of the enrolment's method, which signs
+// in with no password, so that a password its account holds is one it
+// set. It has just proved that password, as a sign-in would.
+func setOwnPassword(sess Session) bool {
+	return sess.Method() == auth.MethodEnrolment
 }
 
 // checkCurrent checks raw, the current password typed on a form that
