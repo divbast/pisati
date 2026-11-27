@@ -6,9 +6,11 @@ package web_test
 import (
 	"crypto/rand"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -456,73 +458,69 @@ func nameFailures(t *testing.T, p *pisati) int {
 	return countRows(t, p, `SELECT coalesce(sum(failures), 0) FROM name_failures`)
 }
 
+// asSeen returns w as a visitor sees it, its status, every header, its
+// cookies among them, and its body, with its nonce, which every answer
+// has of its own, made the same.
+func asSeen(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	nonce := nonceOf(t, w)
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d\n", w.Code)
+	for _, name := range slices.Sorted(maps.Keys(w.Header())) {
+		for _, v := range w.Header()[name] {
+			fmt.Fprintf(&b, "%s: %s\n", name, strings.ReplaceAll(v, nonce, "NONCE"))
+		}
+	}
+	b.WriteString(strings.ReplaceAll(w.Body.String(), nonce, "NONCE"))
+	return b.String()
+}
+
 // TestSignInRefusedStateLooksWrong: an account waiting for approval, or
-// turned off, gets the page a wrong password gets, byte for byte, once
-// every factor is right, whatever its state: but for what every page has
-// of its own request, its nonce and the path its theme switch comes back
-// to, and, at the password, the name the visitor typed, which the page
-// keeps. At the second step, where no name is typed, it is the page of a
-// wrong password typed with no name. Either way the attempt counts one
-// failure, as a wrong password does, and signs nothing in; the second
-// step is done, and its flow cookie expired.
+// turned off, is answered as a wrong attempt is, whatever its state. At
+// the password, for an account with no second factor, it gets the page a
+// wrong password gets, byte for byte but for the nonce and the name the
+// visitor typed, which the page keeps. At the second step its right codes
+// get exactly what a wrong code gets at the same try, every header and
+// cookie included, down to the page that says to start again, with a
+// failure counted for each; none is taken, so they sign in once the
+// account is turned on. Until then nothing signs in.
 func TestSignInRefusedStateLooksWrong(t *testing.T) {
 	t.Parallel()
 
-	p := newPisati(t, options{})
-	// page returns w's page with what is the request's own made the same:
-	// the theme switch comes back to the page's own path, the second
-	// step's included, which no other next on these pages is.
-	page := func(w *httptest.ResponseRecorder, typed string) string {
-		t.Helper()
-		body := strings.ReplaceAll(w.Body.String(), nonceOf(t, w), "NONCE")
-		body = strings.Replace(body, `name="next" value="/login/code"`, `name="next" value="/login"`, 1)
-		if typed == "" {
-			return body
-		}
-		return strings.ReplaceAll(body, `value="`+html.EscapeString(typed)+`"`, `value="NAME"`)
-	}
-	// alike fails the test unless w is answered as wrong is, but for the
-	// flow cookie's expiry when flowSpent, with one failure more than
-	// before.
-	alike := func(w, wrong *httptest.ResponseRecorder, typed, wrongTyped string, before int, flowSpent bool, what string) {
-		t.Helper()
-		if w.Code != wrong.Code || w.Header().Get("Cache-Control") != wrong.Header().Get("Cache-Control") {
-			t.Errorf("%s: %d, Cache-Control %q; want what a wrong password gets, %d, %q", what, w.Code,
-				w.Header().Get("Cache-Control"), wrong.Code, wrong.Header().Get("Cache-Control"))
-		}
-		if got, want := page(w, typed), page(wrong, wrongTyped); got != want {
-			t.Errorf("%s: the page differs from a wrong password's:\n%s\nwant:\n%s", what, got, want)
-		}
-		wantNoSessionSet(t, w, what)
-		if flowSpent {
-			wantFlowCleared(t, w, what)
-			if n := len(w.Header().Values("Set-Cookie")); n != 1 {
-				t.Errorf("%s set %d cookies, want the flow cookie's expiry alone: %q", what, n, w.Header().Values("Set-Cookie"))
-			}
-		} else if n := len(w.Header().Values("Set-Cookie")); n != 0 {
-			t.Errorf("%s set cookies %q, want none, as a wrong password sets", what, w.Header().Values("Set-Cookie"))
-		}
-		if n := nameFailures(t, p); n != before+1 {
-			t.Errorf("%s: %d failures counted, want %d: one more, as a wrong password counts", what, n, before+1)
-		}
-	}
 	for _, state := range []account.State{account.StatePending, account.StateDisabled} {
-		// The right code, at the second step, with a next and without.
-		var users []auth.UserID
-		for i, next := range []string{"", "/drafts?page=2"} {
-			a, key := p.withCode(fmt.Sprintf("code-%s-%d", state, i))
-			p.exec(`UPDATE users SET state = ? WHERE id = ?`, state.String(), a.ID)
-			users = append(users, a.ID)
-			wrong := p.post("/login", fields("", phrase+"!", next))
-			flow := p.toCode(a.Username.String(), next)
+		// A site of its own for each state, as its sign-in steps would
+		// otherwise pass the limit of one address.
+		p := newPisati(t, options{})
+		// The right codes, at the second step, beside an active account's
+		// wrong ones.
+		ada, _ := p.withCode("ada-" + state.String())
+		a, key := p.withCode("code-" + state.String())
+		codes := p.recoveryCodes(a)
+		p.exec(`UPDATE users SET state = ? WHERE id = ?`, state.String(), a.ID)
+		theirs, ours := p.toCode(ada.Username.String(), ""), p.toCode(a.Username.String(), "")
+		given := []string{p.code(key), codes[0].Reveal(), p.code(key), codes[1].Reveal(), p.code(key)}
+		for i, code := range given {
+			what := fmt.Sprintf("the right code number %d of a %s account", i+1, state)
+			wrong := p.submitCode(p.otherCode(), "", theirs)
 			before := nameFailures(t, p)
-			w := p.submitCode(p.code(key), next, flow)
-			what := fmt.Sprintf("the right code of a %s account, next %q", state, next)
-			alike(w, wrong, "", "", before, true, what)
-			if r := p.do(request{target: withNext("/login/code", next), cookies: []*http.Cookie{flow}}); r.Code != http.StatusSeeOther {
-				t.Errorf("%s: the second step's page after it = %d, want 303: the step is done", what, r.Code)
+			w := p.submitCode(code, "", ours)
+			if got, want := asSeen(t, w), asSeen(t, wrong); got != want {
+				t.Errorf("%s: the answer differs from a wrong code's:\n%s\nwant:\n%s", what, got, want)
+			}
+			if n := nameFailures(t, p); n != before+1 {
+				t.Errorf("%s: %d failures counted, want %d: one more, as a wrong code counts", what, n, before+1)
+			}
+			if i == len(given)-1 {
+				wantPage(t, w, msg.StartOverTitle(en), msg.StartOverBody(en), what)
 			}
 		}
+		if n := countRows(t, p, `SELECT count(*) FROM sessions WHERE user_id = ?`, a.ID); n != 0 {
+			t.Errorf("%d sessions of the %s account, want none", n, state)
+		}
+		// Turned on, it signs in with the codes it gave.
+		p.exec(`UPDATE users SET state = 'active' WHERE id = ?`, a.ID)
+		p.wantSignedIn(p.submitCode(codes[0].Reveal(), "", p.toCode(a.Username.String(), "")), a, "/account")
+		p.wantSignedIn(p.submitCode(p.code(key), "", p.toCode(a.Username.String(), "")), a, "/account")
 
 		// A password alone, of an account with no second factor, is the last
 		// factor.
@@ -532,10 +530,28 @@ func TestSignInRefusedStateLooksWrong(t *testing.T) {
 		name := b.Username.String()
 		wrong := p.post("/login", fields(name, phrase+"!", ""))
 		before := nameFailures(t, p)
-		alike(p.post("/login", fields(name, phrase, "")), wrong, name, name, before, false,
-			"the password alone of a "+state.String()+" account")
-		if n := countRows(t, p, `SELECT count(*) FROM sessions WHERE user_id IN (?, ?, ?)`, users[0], users[1], b.ID); n != 0 {
-			t.Errorf("%d sessions of %s accounts, want none", n, state)
+		w := p.post("/login", fields(name, phrase, ""))
+		what := "the password alone of a " + state.String() + " account"
+		// page is an answer's body with what is the request's own made the
+		// same.
+		page := func(w *httptest.ResponseRecorder) string {
+			body := strings.ReplaceAll(w.Body.String(), nonceOf(t, w), "NONCE")
+			return strings.ReplaceAll(body, `value="`+html.EscapeString(name)+`"`, `value="NAME"`)
+		}
+		if w.Code != wrong.Code || w.Header().Get("Cache-Control") != wrong.Header().Get("Cache-Control") ||
+			len(w.Header().Values("Set-Cookie")) != 0 {
+			t.Errorf("%s: %d, Cache-Control %q, Set-Cookie %q; want what a wrong password gets, %d, %q, none", what,
+				w.Code, w.Header().Get("Cache-Control"), w.Header().Values("Set-Cookie"), wrong.Code,
+				wrong.Header().Get("Cache-Control"))
+		}
+		if got, want := page(w), page(wrong); got != want {
+			t.Errorf("%s: the page differs from a wrong password's:\n%s\nwant:\n%s", what, got, want)
+		}
+		if n := nameFailures(t, p); n != before+1 {
+			t.Errorf("%s: %d failures counted, want %d: one more, as a wrong password counts", what, n, before+1)
+		}
+		if n := countRows(t, p, `SELECT count(*) FROM sessions WHERE user_id = ?`, b.ID); n != 0 {
+			t.Errorf("%d sessions of %s, want none", n, name)
 		}
 	}
 }

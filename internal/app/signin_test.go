@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -820,13 +821,13 @@ func TestStaleFlowStartsOver(t *testing.T) {
 }
 
 // TestPendingDisabledAfterAllFactors: an account waiting for its
-// application, or turned off, gets exactly what a wrong password gets once
-// every factor it asks for is right: *app.WrongCredentials, a failure
-// counted on its name, as a wrong password counts one, and no session.
-// The right code it gives is taken all the same, so that no one who
-// watched it typed can replay it: a TOTP code's step is recorded, a
-// recovery code is spent, with its event and its notice, and the step is
-// done. No sign-in is recorded, as none happened.
+// application, or turned off, gets exactly what a wrong password gets at
+// the password, and at the second step exactly what a wrong code gets,
+// its right codes included: the try counted on the step and a failure on
+// its name, down to the answer that says to start again. No code of its
+// is checked, so none is taken: its TOTP step and its recovery codes stay
+// as they were, nothing is recorded, and its codes work once it is turned
+// on again. Until then it gets no session.
 func TestPendingDisabledAfterAllFactors(t *testing.T) {
 	for _, state := range []account.State{account.StatePending, account.StateDisabled} {
 		t.Run(state.String(), func(t *testing.T) {
@@ -835,85 +836,94 @@ func TestPendingDisabledAfterAllFactors(t *testing.T) {
 			w.password(t, a.ID, alicePhrase)
 			key := w.totp(t, a.ID)
 			codes := w.recoveryCodes(t, a.ID)
-			// refused fails the test unless r is what a wrong password gets,
-			// with one more failure on the name than before.
-			refused := func(what string, r app.Result, name string, before int) {
+			_, lastBefore := totpRow(t, w.s, a.ID)
+			// counted fails the test unless r is want, with one more failure
+			// on the name than before, as a wrong password or code counts.
+			counted := func(what string, r, want app.Result, name string, before int) {
 				t.Helper()
-				if !sameResult(r, &app.WrongCredentials{}) {
-					t.Errorf("%s = %#v, want *app.WrongCredentials, as a wrong password gets", what, r)
+				if !sameResult(r, want) {
+					t.Errorf("%s = %#v, want %#v", what, r, want)
 				}
 				if n := w.failuresOf(t, name).Count; n != before+1 {
-					t.Errorf("%s: the name holds %d failures, want %d: one more, as a wrong password counts", what, n,
-						before+1)
+					t.Errorf("%s: the name holds %d failures, want %d: one more, as a wrong one counts", what, n, before+1)
 				}
 			}
 
 			before := w.failuresOf(t, "penny").Count
-			refused("a wrong password", w.attempt(t, attemptOf("penny", alicePhrase+"!", firefoxOnMac)), "penny", before)
+			counted("a wrong password", w.attempt(t, attemptOf("penny", alicePhrase+"!", firefoxOnMac)),
+				&app.WrongCredentials{}, "penny", before)
 
-			// The right TOTP code: answered as a wrong password, and the code
-			// taken.
+			// Every code is a wrong one, the right ones as a wrong one: each
+			// counts down the step's tries, and the fifth starts again.
 			tok := w.toSecondStep(t, "penny", auth.Token{})
-			if r := w.second(t, tok, w.wrongCode(t), firefoxOnMac); !sameResult(r, &app.WrongCode{Left: 4}) {
-				t.Errorf("a wrong code = %#v, want *app.WrongCode{Left: 4}", r)
+			for i, code := range []app.SecondCode{
+				w.totpCode(t, key), &app.RecoveryCode{Code: codes[0]}, w.wrongCode(t), w.totpCode(t, key),
+				&app.RecoveryCode{Code: codes[1]},
+			} {
+				var want app.Result = &app.WrongCode{Left: app.SecondStepTries - 1 - i}
+				if i == app.SecondStepTries-1 {
+					want = &app.StartOver{}
+				}
+				before := w.failuresOf(t, "penny").Count
+				counted(fmt.Sprintf("code %d, a %T", i+1, code), w.second(t, tok, code, safariOnIOS), want, "penny", before)
 			}
-			totp := w.totpCode(t, key)
-			before = w.failuresOf(t, "penny").Count
-			refused("the right TOTP code", w.second(t, tok, totp, firefoxOnMac), "penny", before)
-			if _, last := totpRow(t, w.s, a.ID); last == nil || *last != int64(auth.StepOf(w.now())) {
-				t.Errorf("totp_last_step = %v, want the code's step, %d", last, auth.StepOf(w.now()))
+			if f := w.flowOf(t, tok); f.Attempts != app.SecondStepTries {
+				t.Errorf("the flow holds %d attempts, want %d, one a code", f.Attempts, app.SecondStepTries)
 			}
-			if f := w.flowOf(t, tok); !f.Spent || f.Attempts != 1 {
-				t.Errorf("the flow: spent %t, %d attempts; want spent, the one wrong code counted", f.Spent, f.Attempts)
+			// Nothing of the codes was taken, and nothing was recorded.
+			if _, last := totpRow(t, w.s, a.ID); last == nil || lastBefore == nil || *last != *lastBefore {
+				t.Errorf("totp_last_step changed from %s to %s, want it as it was: no code was taken", stepIn(lastBefore),
+					stepIn(last))
 			}
-			// Replayed on a new second step, the code is a wrong one.
-			tok = w.toSecondStep(t, "penny", tok)
-			if r := w.second(t, tok, totp, firefoxOnMac); !sameResult(r, &app.WrongCode{Left: 4}) {
-				t.Errorf("the TOTP code replayed = %#v, want *app.WrongCode{Left: 4}", r)
+			if n := left(t, w.creds, a.ID); n != len(codes) {
+				t.Errorf("%d recovery codes left, want all %d: none was spent", n, len(codes))
 			}
-
-			// A recovery code: answered as a wrong password, and the code
-			// spent.
-			tok = w.toSecondStep(t, "penny", tok)
-			recovery := &app.RecoveryCode{Code: codes[0]}
-			before = w.failuresOf(t, "penny").Count
-			refused("a recovery code", w.second(t, tok, recovery, safariOnIOS), "penny", before)
-			if n := left(t, w.creds, a.ID); n != len(codes)-1 {
-				t.Errorf("%d recovery codes left, want one fewer than %d", n, len(codes))
+			if got := w.loggedOf(t, a.ID); len(got) != 0 {
+				t.Errorf("the security log: %v, want nothing", got)
 			}
-			tok = w.toSecondStep(t, "penny", tok)
-			if r := w.second(t, tok, recovery, safariOnIOS); !sameResult(r, &app.WrongCode{Left: 4}) {
-				t.Errorf("the recovery code replayed = %#v, want *app.WrongCode{Left: 4}", r)
-			}
-			want := []logged{{"recovery-code-used", "", "safari", "ios", "account"}}
-			if got := w.loggedOf(t, a.ID); !slices.Equal(got, want) {
-				t.Errorf("the security log: %v, want %v, and no sign-in", got, want)
-			}
-			if got := w.noticesOf(t, a.ID); !slices.Equal(got, []string{"recovery"}) {
-				t.Errorf("notices %v, want [recovery]", got)
+			if got := w.noticesOf(t, a.ID); len(got) != 0 {
+				t.Errorf("notices %v, want none", got)
 			}
 			if n := w.sessionsOf(t, a.ID); n != 0 {
 				t.Errorf("%d sessions, want none", n)
 			}
 
-			// An account with no second factor gets the same at the password.
+			// Turned on, the account signs in with those codes; first past
+			// the wait its failures earned.
+			exec(t, w.s, `UPDATE users SET state = 'active' WHERE id = ?`, a.ID)
+			w.clock.set(w.now().Add(time.Minute))
+			tok = w.toSecondStep(t, "penny", tok)
+			w.wantSignedIn(t, w.second(t, tok, &app.RecoveryCode{Code: codes[0]}, safariOnIOS), a.ID,
+				auth.MethodPasswordRecovery, account.ScopeRecover)
+			tok = w.toSecondStep(t, "penny", tok)
+			w.wantSignedIn(t, w.second(t, tok, w.totpCode(t, key), safariOnIOS), a.ID, auth.MethodPasswordTOTP,
+				account.ScopeFull)
+
+			// An account with no second factor gets the same as a wrong
+			// password at the password.
 			b := w.account(t, "pete", account.RoleUser, state)
 			w.password(t, b.ID, alicePhrase)
 			before = w.failuresOf(t, "pete").Count
-			refused("a password alone", w.attempt(t, attemptOf("pete", alicePhrase, firefoxOnMac)), "pete", before)
-			refused("a wrong password alone", w.attempt(t, attemptOf("pete", "not pete's own phrase", firefoxOnMac)), "pete",
-				before+1)
+			counted("a password alone", w.attempt(t, attemptOf("pete", alicePhrase, firefoxOnMac)), &app.WrongCredentials{},
+				"pete", before)
+			counted("a wrong password alone", w.attempt(t, attemptOf("pete", "not pete's own phrase", firefoxOnMac)),
+				&app.WrongCredentials{}, "pete", before+1)
 			if n := w.sessionsOf(t, b.ID); n != 0 {
 				t.Errorf("%d sessions of pete, want none", n)
 			}
 			if got := w.loggedOf(t, b.ID); len(got) != 0 {
 				t.Errorf("pete's security log: %v, want nothing", got)
 			}
-			if n := count(t, w.s, `SELECT count(*) FROM device_cookies`); n != 0 {
-				t.Errorf("%d rows of browsers, want none", n)
-			}
 		})
 	}
+}
+
+// stepIn returns the step that a totp_last_step column holds, or NULL.
+func stepIn(last *int64) string {
+	if last == nil {
+		return "NULL"
+	}
+	return strconv.FormatInt(*last, 10)
 }
 
 // TestSignInEndsTheOldSession: a sign-in ends the session the request

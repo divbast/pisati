@@ -43,13 +43,14 @@ type NeedSecondFactor struct {
 // signs in on its own. No session is signed in.
 type NeedPasskey struct{}
 
-// WrongCredentials is a sign-in refused: a password step that is not
-// right (an unknown or malformed username, an account with no password, a
-// password of a form no password has, or the wrong one), and a sign-in
-// whose every factor was right, of an account whose application is
-// waiting, or that is turned off, or that has gone. Each is the same
-// answer, after the same work, so the answer shows nothing of which it
-// was.
+// WrongCredentials is a password step refused: one that is not right (an
+// unknown or malformed username, an account with no password, a password
+// of a form no password has, or the wrong one), and a right password of
+// an account that has gone since it was checked, or, when the password is
+// all the account asks for, of one whose application is waiting or that
+// is turned off. Each is the same answer, after the same work, so the
+// answer shows nothing of which it was. The second step answers those
+// states as a wrong code, *WrongCode.
 type WrongCredentials struct{}
 
 // WrongCode is a code that is not right, at a second step that has Left

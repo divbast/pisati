@@ -203,10 +203,8 @@ func (s *Site) showCodeWith(w http.ResponseWriter, r *http.Request, status int, 
 // throttle holds back, the page again with 429, saying how long to wait,
 // the step kept; a step that has ended, the page that says to start
 // again; a step done already, the next page; and the right code, the end
-// of the sign-in, as SecondFactor says, or, for an account that is not
-// active, the sign-in page a wrong password gets, with no name in it, as
-// none was typed here. Every answer that ends the step expires the flow
-// cookie.
+// of the sign-in, as SecondFactor says. Every answer that ends the step
+// expires the flow cookie.
 func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 	form, ok := s.readForm(w, r, codeField, nextField)
 	if !ok {
@@ -250,15 +248,11 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 	case *app.AlreadyDone:
 		s.clearFlow(w, r)
 		redirectTo(w, next.done())
-	case *app.WrongCredentials:
-		s.clearFlow(w, r)
-		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-		s.showSignIn(w, r, http.StatusOK, signInView{next: next.field(), problem: msg.SignInWrong(l)})
 	case *app.Throttled:
 		problem := heldBack(w, res)
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showCodeWith(w, r, http.StatusTooManyRequests, codeView{next: next.field(), problem: problem})
-	case *app.NeedSecondFactor, *app.NeedPasskey, *app.Continue:
+	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.Continue:
 		s.serverError(w, r, fmt.Errorf("app.SignIn.SecondFactor gave %T, which no second step gives, which is a bug "+
 			"in Pisati", res))
 	default:

@@ -364,12 +364,12 @@ func (s *SignIn) lookUp(ctx context.Context, raw string) (account.Account, auth.
 //     *StartOver for the SecondStepTries-th; either counts a failure on
 //     the throttle's counter that judged it too. A recovery code is never
 //     right after a first factor it does not stand in for, as
-//     FirstFactor.TakesRecoveryCode says;
+//     FirstFactor.TakesRecoveryCode says, and no code is right for an
+//     account that is not active, whose codes are never checked;
 //   - for the right code, the end of the sign-in, as finish gives it:
 //     with auth.MethodPasswordTOTP, or auth.MethodProviderTOTP after the
 //     OIDC provider, for a TOTP code, and auth.MethodPasswordRecovery for
-//     a recovery code; for an account that is not active, the answer to a
-//     wrong password.
+//     a recovery code.
 //
 // It runs in one write transaction, which holds, in this order: the
 // claim of the flow, which another submit of it waits for and then
@@ -378,10 +378,11 @@ func (s *SignIn) lookUp(ctx context.Context, raw string) (account.Account, auth.
 // the browser's device cookie and the flow kept spent, or the failure
 // counted, on the flow and on the throttle's counter, and the claim given
 // back. So a code is taken only together with the outcome it pays for.
-// For an account whose state admits it to no session, the right code is
-// taken all the same, and the step kept done, so that no one can replay
-// it; its use is recorded for a recovery code, and no sign-in is. A nil
-// code, or a code of no variant, is a bug, and an error.
+// For an account whose state admits it to no session, the code is never
+// checked: every code is answered as a wrong one, and none is taken or
+// recorded, so that its codes still work once the account is turned on
+// again, and the answer shows nothing of its state. A nil code, or a code
+// of no variant, is a bug, and an error.
 func (s *SignIn) SecondFactor(ctx context.Context, c CodeAttempt) (Result, error) {
 	if err := s.Made(); err != nil {
 		return nil, err
@@ -457,7 +458,7 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, c CodeAtt
 	if !admitted {
 		return &Throttled{RetryAfter: wait}, errThrottled
 	}
-	m, right, err := s.check(ctx, q, user, st.First, c.Code)
+	m, right, err := s.checkIfAdmitted(ctx, q, acct, st.First, c.Code)
 	if err != nil {
 		return nil, err
 	}
@@ -504,6 +505,25 @@ func (s *SignIn) lost(ctx context.Context, q *storedb.Queries, flow auth.Token) 
 	return &StartOver{}, nil
 }
 
+// checkIfAdmitted checks code for acct, whose second step comes after
+// first, through q, as check does, when acct's state admits it to a
+// session. For an account whose application is waiting, or one turned
+// off, it checks nothing and takes nothing, and reports the code as not
+// right, whatever it is.
+func (s *SignIn) checkIfAdmitted(ctx context.Context, q *storedb.Queries, acct account.Account, first FirstFactor,
+	code SecondCode,
+) (auth.Method, bool, error) {
+	switch admit := acct.Admission(); admit {
+	case account.AdmitActive:
+		return s.check(ctx, q, acct.ID, first, code)
+	case account.AdmitPending, account.AdmitDisabled:
+		return 0, false, nil
+	default:
+		return 0, false, fmt.Errorf("the account %d has the state %d, which app.SignIn does not know, %s", acct.ID,
+			acct.State, bug)
+	}
+}
+
 // check checks code for the account user, whose second step comes after
 // first, through q, taking the code when it is right, and returns the
 // method a sign-in with it signs in with, and whether it was right.
@@ -541,19 +561,19 @@ func withTOTP(first FirstFactor) (auth.Method, error) {
 // finish ends the sign-in of acct, as the transaction q runs in read it,
 // with m, from agent and the browser whose device cookie is device, once
 // every factor it asks for is right, inside that transaction, and returns
-// what it comes to. For a sign-in with a recovery code, which the step
-// has spent, it records recovery-code-used first, whatever the account's
-// state. Then:
+// what it comes to:
 //   - for an account whose application is waiting, or one turned off,
 //     exactly the answer to a wrong password, as refuse gives it:
 //     *WrongCredentials, a failure counted on the counter that judged the
 //     attempt, and no session, so that nothing tells such an account's
-//     right factors from a wrong guess;
+//     right password from a wrong guess. Only a password alone brings
+//     such an account here: the second step never takes its codes;
 //   - for an active account, *SignedIn: old, the session the request came
 //     with, ended; a new session, as Sessions.renew starts one, with the
 //     scope account.Account.Scope gives m; the browser's new device
-//     cookie, as Throttle.succeed gives it; and signed-in recorded,
-//     through the transaction's one log;
+//     cookie, as Throttle.succeed gives it; and, through the
+//     transaction's one log, recovery-code-used for a recovery code,
+//     which the step has spent, then signed-in;
 //   - *Throttled, beside errThrottled, so that the transaction rolls back,
 //     when the throttle, judging the sign-in again as it records it, no
 //     longer admits it, whatever the account's state.
@@ -563,12 +583,6 @@ func withTOTP(first FirstFactor) (auth.Method, error) {
 func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, acct account.Account, m auth.Method, agent auth.Agent,
 	old Session, device DeviceCookie,
 ) (Result, error) {
-	log := s.log.in(q)
-	if m == auth.MethodPasswordRecovery {
-		if err := log.record(ctx, acct.ID, Event{Kind: EventRecoveryCodeUsed, Actor: ActorAccount, Agent: agent}); err != nil {
-			return nil, err
-		}
-	}
 	who := AccountName(acct)
 	switch admit := acct.Admission(); admit {
 	case account.AdmitActive:
@@ -595,6 +609,12 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, acct account.Ac
 	fresh, err := s.throttle.succeed(ctx, q, acct.ID, device)
 	if err != nil {
 		return nil, err
+	}
+	log := s.log.in(q)
+	if m == auth.MethodPasswordRecovery {
+		if err := log.record(ctx, acct.ID, Event{Kind: EventRecoveryCodeUsed, Actor: ActorAccount, Agent: agent}); err != nil {
+			return nil, err
+		}
 	}
 	if err := log.record(ctx, acct.ID, Event{Kind: EventSignedIn, Method: m, Actor: ActorAccount, Agent: agent}); err != nil {
 		return nil, err
