@@ -36,6 +36,10 @@ const (
 	// ProviderLifetime is how long a sign-in with the OIDC provider waits
 	// for the provider's answer: 10 minutes.
 	ProviderLifetime = 10 * time.Minute
+	// NewCodesLifetime is how long a new set of recovery codes waits to be
+	// saved: 30 minutes, as long as an app's set-up waits for its last
+	// step, the same codes page.
+	NewCodesLifetime = TOTPSetupLifetime
 )
 
 // ErrFlowGone is a flow that a token no longer names for what was asked:
@@ -65,6 +69,10 @@ const (
 	FlowPasskey
 	// FlowProvider is a sign-in with the OIDC provider.
 	FlowProvider
+	// FlowNewCodes is a new set of recovery codes, made from the sign-in
+	// and security page, held in a NewCodesState until the user confirms
+	// they are saved.
+	FlowNewCodes
 )
 
 // String returns k as the database spells it, as in second-step; "" for
@@ -79,6 +87,8 @@ func (k FlowKind) String() string {
 		return "passkey"
 	case FlowProvider:
 		return "provider"
+	case FlowNewCodes:
+		return "new-codes"
 	}
 	return ""
 }
@@ -95,6 +105,8 @@ func (k FlowKind) Lifetime() time.Duration {
 		return PasskeyLifetime
 	case FlowProvider:
 		return ProviderLifetime
+	case FlowNewCodes:
+		return NewCodesLifetime
 	}
 	return 0
 }
@@ -132,7 +144,8 @@ func (f FirstFactor) TakesRecoveryCode() bool {
 }
 
 // FlowState is what a flow holds between the requests of its steps:
-// *SecondStepState or *TOTPSetupState. Each is a pointer type, so a value
+// *SecondStepState, *TOTPSetupState or *NewCodesState. Each is a pointer
+// type, so a value
 // of the struct alone is no FlowState. Flows seals it with the keyring,
 // with each secret whole, and Load gives it back as it was saved.
 //
@@ -157,21 +170,35 @@ type SecondStepState struct {
 // set-up may have none, as an account with no password gets no recovery
 // codes. Used is above 0 once Confirmed and 0 before, and Drift is
 // auth.DriftBehind or auth.DriftNone, and DriftNone before.
+// CredentialChecked is whether the set-up began on the sign-in and
+// security page, after the account's current credential was checked
+// there: a full session takes up no other set-up.
 type TOTPSetupState struct {
-	Key       auth.TOTPKey
-	Codes     []auth.RecoveryCode
-	Confirmed bool
-	Used      auth.Step
-	Drift     auth.Drift
+	Key               auth.TOTPKey
+	Codes             []auth.RecoveryCode
+	Confirmed         bool
+	Used              auth.Step
+	Drift             auth.Drift
+	CredentialChecked bool
+}
+
+// NewCodesState is the state of a FlowNewCodes: a whole set of
+// auth.RecoveryCodesPerSet recovery codes, which nothing makes active
+// until the user says they are saved, so that the account's old codes
+// work until then.
+type NewCodesState struct {
+	Codes []auth.RecoveryCode
 }
 
 func (*SecondStepState) flowState() {}
 func (*TOTPSetupState) flowState()  {}
+func (*NewCodesState) flowState()   {}
 
 // Each variant is a FlowState as a pointer, and only as one.
 var (
 	_ FlowState = (*SecondStepState)(nil)
 	_ FlowState = (*TOTPSetupState)(nil)
+	_ FlowState = (*NewCodesState)(nil)
 )
 
 // flowOwner is whether a FlowFor names an account. The zero flowOwner is
@@ -799,6 +826,26 @@ func (f *Flows) Spend(ctx context.Context, q *storedb.Queries, c Claimed) error 
 	return nil
 }
 
+// endSetUp deletes the flow t names when it sets something up, an
+// authenticator app or a new set of recovery codes, through q, inside the
+// caller's transaction: a sign-in, or a proof of a second factor, ends
+// the browser's set-up, on the server and not only in its cookie, so that
+// a session never takes up a set-up begun before it proved more. A flow
+// of any other kind, and the zero Token, are left as they are.
+func (f *Flows) endSetUp(ctx context.Context, q *storedb.Queries, t auth.Token) error {
+	if err := f.Made(); err != nil {
+		return err
+	}
+	digest := t.Digest()
+	if digest == (auth.Digest{}) {
+		return nil
+	}
+	if err := q.DeleteSetUpFlow(ctx, digest[:]); err != nil {
+		return fmt.Errorf("the browser's set-up cannot be deleted from the database: %w", err)
+	}
+	return nil
+}
+
 // Sweep deletes every flow that has expired by now, spent or not, and
 // returns how many it deleted, those that expired first first, at most
 // 500 in each write transaction. With none expired, it writes nothing.
@@ -862,13 +909,36 @@ type secondStepWire struct {
 // totpSetupWire is a TOTPSetupState as a flow's payload spells it: the
 // key's bytes, through Raw, and each code's display form, through Reveal,
 // each whole, never through their MarshalText, which writes [redacted] in
-// their place; and the step and drift of the code that confirmed it.
+// their place; the step and drift of the code that confirmed it; and
+// whether it began after the current credential.
 type totpSetupWire struct {
-	Key       []byte   `json:"key"`
-	Codes     []string `json:"codes"`
-	Confirmed bool     `json:"confirmed"`
-	Used      int64    `json:"used"`
-	Drift     int8     `json:"drift"`
+	Key               []byte   `json:"key"`
+	Codes             []string `json:"codes"`
+	Confirmed         bool     `json:"confirmed"`
+	Used              int64    `json:"used"`
+	Drift             int8     `json:"drift"`
+	CredentialChecked bool     `json:"credential_checked"`
+}
+
+// newCodesWire is a NewCodesState as a flow's payload spells it: each
+// code's display form, whole, as totpSetupWire spells its codes.
+type newCodesWire struct {
+	Codes []string `json:"codes"`
+}
+
+// check returns an error for a NewCodesState that breaks its rules: other
+// than a whole set of codes, or a zero code among them.
+func (s *NewCodesState) check() error {
+	var errs []error
+	if n := len(s.Codes); n != auth.RecoveryCodesPerSet {
+		errs = append(errs, fmt.Errorf("it holds %d recovery codes, but a set holds %d", n, auth.RecoveryCodesPerSet))
+	}
+	for i, c := range s.Codes {
+		if c.Reveal() == "" {
+			errs = append(errs, fmt.Errorf("its recovery code number %d is the zero RecoveryCode", i+1))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // check returns an error for a TOTPSetupState that breaks its rules: no
@@ -918,6 +988,11 @@ func kindOf(st FlowState) (FlowKind, error) {
 			return 0, errors.New("the TOTP set-up's state is nil")
 		}
 		return FlowTOTPSetup, nil
+	case *NewCodesState:
+		if s == nil {
+			return 0, errors.New("the new recovery codes' state is nil")
+		}
+		return FlowNewCodes, nil
 	default:
 		return 0, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
 	}
@@ -974,14 +1049,19 @@ func encodeState(st FlowState) ([]byte, error) {
 			return nil, fmt.Errorf("the TOTP set-up's state breaks its rules: %w", err)
 		}
 		w := totpSetupWire{
-			Key: s.Key.Raw(), Codes: make([]string, 0, len(s.Codes)), Confirmed: s.Confirmed, Used: int64(s.Used),
-			Drift: int8(s.Drift),
+			Key: s.Key.Raw(), Codes: reveal(s.Codes), Confirmed: s.Confirmed, Used: int64(s.Used),
+			Drift: int8(s.Drift), CredentialChecked: s.CredentialChecked,
 		}
 		defer clear(w.Key)
-		for _, c := range s.Codes {
-			w.Codes = append(w.Codes, c.Reveal())
-		}
 		return json.Marshal(w)
+	case *NewCodesState:
+		if s == nil {
+			return nil, errors.New("the new recovery codes' state is nil")
+		}
+		if err := s.check(); err != nil {
+			return nil, fmt.Errorf("the new recovery codes' state breaks its rules: %w", err)
+		}
+		return json.Marshal(newCodesWire{Codes: reveal(s.Codes)})
 	default:
 		// No state, or a type outside app that embeds a variant: a bug.
 		return nil, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
@@ -1055,14 +1135,27 @@ func decodeState(k FlowKind, b []byte) (FlowState, error) {
 		if err != nil {
 			return nil, flowDamaged(k, err)
 		}
-		st := &TOTPSetupState{Key: key, Confirmed: w.Confirmed, Used: auth.Step(w.Used), Drift: auth.Drift(w.Drift)}
-		for _, shown := range w.Codes {
-			c, err := auth.ParseRecoveryCode(shown)
-			if err != nil {
-				return nil, flowDamaged(k, err)
-			}
-			st.Codes = append(st.Codes, c)
+		st := &TOTPSetupState{
+			Key: key, Confirmed: w.Confirmed, Used: auth.Step(w.Used), Drift: auth.Drift(w.Drift),
+			CredentialChecked: w.CredentialChecked,
 		}
+		if st.Codes, err = parseCodes(w.Codes); err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		if err := st.check(); err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		return st, nil
+	case FlowNewCodes:
+		var w newCodesWire
+		if err := decodeStrict(b, &w); err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		codes, err := parseCodes(w.Codes)
+		if err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		st := &NewCodesState{Codes: codes}
 		if err := st.check(); err != nil {
 			return nil, flowDamaged(k, err)
 		}
@@ -1071,6 +1164,30 @@ func decodeState(k FlowKind, b []byte) (FlowState, error) {
 		return nil, flowDamaged(k, errors.New("this version of Pisati holds no state for it"))
 	}
 	return nil, fmt.Errorf("a flow's state was read as the kind %d, which is none, %s", k, bug)
+}
+
+// reveal returns each of codes in its display form, whole, as a flow's
+// payload spells them.
+func reveal(codes []auth.RecoveryCode) []string {
+	shown := make([]string, 0, len(codes))
+	for _, c := range codes {
+		shown = append(shown, c.Reveal())
+	}
+	return shown
+}
+
+// parseCodes returns the recovery codes a flow's payload spells as shown,
+// or the error of the first that auth.ParseRecoveryCode refuses.
+func parseCodes(shown []string) ([]auth.RecoveryCode, error) {
+	var codes []auth.RecoveryCode
+	for _, s := range shown {
+		c, err := auth.ParseRecoveryCode(s)
+		if err != nil {
+			return nil, err
+		}
+		codes = append(codes, c)
+	}
+	return codes, nil
 }
 
 // decodeStrict decodes b, one JSON object and nothing after it, into v,

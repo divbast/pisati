@@ -10,6 +10,41 @@ import (
 	"database/sql"
 )
 
+const deleteOtherUserSessions = `-- name: DeleteOtherUserSessions :many
+DELETE FROM sessions WHERE user_id = ?1 AND id <> ?2
+RETURNING public_id
+`
+
+type DeleteOtherUserSessionsParams struct {
+	UserID int64
+	Keep   int64
+}
+
+// DeleteOtherUserSessions deletes every session of user_id but the
+// session keep, and returns the public ID of each it deleted.
+func (q *Queries) DeleteOtherUserSessions(ctx context.Context, arg DeleteOtherUserSessionsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, deleteOtherUserSessions, arg.UserID, arg.Keep)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var public_id string
+		if err := rows.Scan(&public_id); err != nil {
+			return nil, err
+		}
+		items = append(items, public_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteSession = `-- name: DeleteSession :execrows
 DELETE FROM sessions WHERE id = ?
 `
@@ -18,6 +53,35 @@ DELETE FROM sessions WHERE id = ?
 // many rows it deleted.
 func (q *Queries) DeleteSession(ctx context.Context, id int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteSession, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteUserSession = `-- name: DeleteUserSession :execrows
+DELETE FROM sessions
+WHERE user_id = ?1 AND public_id = ?2 AND id <> ?3
+    AND expires_at > ?4
+`
+
+type DeleteUserSessionParams struct {
+	UserID   int64
+	PublicID string
+	Keep     int64
+	Now      int64
+}
+
+// DeleteUserSession deletes the session of user_id whose public ID is
+// public_id, unless it is the session keep, or has expired at now, and
+// returns how many rows it deleted: 1, or 0.
+func (q *Queries) DeleteUserSession(ctx context.Context, arg DeleteUserSessionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUserSession,
+		arg.UserID,
+		arg.PublicID,
+		arg.Keep,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}

@@ -107,6 +107,20 @@ WHERE id_hash IN (
     LIMIT sqlc.arg(batch)
 );
 
+-- name: DeleteUserSession :execrows
+-- DeleteUserSession deletes the session of user_id whose public ID is
+-- public_id, unless it is the session keep, or has expired at now, and
+-- returns how many rows it deleted: 1, or 0.
+DELETE FROM sessions
+WHERE user_id = sqlc.arg(user_id) AND public_id = sqlc.arg(public_id) AND id <> sqlc.arg(keep)
+    AND expires_at > sqlc.arg(now);
+
+-- name: DeleteOtherUserSessions :many
+-- DeleteOtherUserSessions deletes every session of user_id but the
+-- session keep, and returns the public ID of each it deleted.
+DELETE FROM sessions WHERE user_id = sqlc.arg(user_id) AND id <> sqlc.arg(keep)
+RETURNING public_id;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

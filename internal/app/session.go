@@ -88,6 +88,9 @@ const (
 	// endAwaitingApproval is the session of an applicant whose account is
 	// set up, and waits for an admin to approve it.
 	endAwaitingApproval
+	// endRevoked is a session signed out from another session of its
+	// account, on its sign-in and security page.
+	endRevoked
 )
 
 // String returns r as the operator's log spells it, in a few plain
@@ -110,6 +113,8 @@ func (r endReason) String() string {
 		return "account never set up"
 	case endAwaitingApproval:
 		return "account set up, and waiting for an admin to approve it"
+	case endRevoked:
+		return "signed out from another of the account's sessions"
 	}
 	return ""
 }
@@ -841,6 +846,43 @@ func (s *Sessions) endAll(ctx context.Context, q *storedb.Queries, ops *opLog, u
 			return 0, fmt.Errorf("a session in the database cannot be read: %w", err)
 		}
 		s.ended(ops, public, session, why)
+	}
+	return len(ended), nil
+}
+
+// revoke ends the live session of sess's account whose public ID is id,
+// through q, inside the caller's transaction, unless it is sess itself,
+// and reports whether it ended one; ops gets the record of its end.
+func (s *Sessions) revoke(ctx context.Context, q *storedb.Queries, ops *opLog, sess Session, id account.PublicID) (bool, error) {
+	n, err := q.DeleteUserSession(ctx, storedb.DeleteUserSessionParams{
+		UserID: int64(sess.account.ID), PublicID: id.String(), Keep: sess.id, Now: s.clock().UnixMilli(),
+	})
+	if err != nil {
+		return false, fmt.Errorf("the session cannot be deleted from the database: %w", err)
+	}
+	if n == 0 {
+		return false, nil
+	}
+	s.ended(ops, sess.account.PublicID, id, endRevoked)
+	return true, nil
+}
+
+// endOthers ends every session of sess's account but sess, through q,
+// inside the caller's transaction, and returns how many it ended; ops gets
+// the record of each one's end.
+func (s *Sessions) endOthers(ctx context.Context, q *storedb.Queries, ops *opLog, sess Session) (int, error) {
+	ended, err := q.DeleteOtherUserSessions(ctx, storedb.DeleteOtherUserSessionsParams{
+		UserID: int64(sess.account.ID), Keep: sess.id,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("the account's other sessions cannot be deleted from the database: %w", err)
+	}
+	for _, id := range ended {
+		session, err := parsePublicID(id)
+		if err != nil {
+			return 0, fmt.Errorf("a session in the database cannot be read: %w", err)
+		}
+		s.ended(ops, sess.account.PublicID, session, endRevoked)
 	}
 	return len(ended), nil
 }

@@ -446,8 +446,9 @@ func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again strin
 // the page is shown, with the zero http.Cookie, as the browser keeps its
 // flow cookie; or, when prev names none that is live, unspent and of the
 // account, a new key, in a new flow that replaces the browser's, and that
-// flow's cookie. A full session resumes a set-up the sign-in and security
-// page began, and starts none. Any other session, a full one with nothing
+// flow's cookie. A full session resumes only a set-up the sign-in and
+// security page began, after its current credential, as resumable says,
+// and starts none. Any other session, a full one with nothing
 // to resume among them, and one that may only enrol, of an account that
 // has a second factor already, is *Forbidden: the enrolment page has
 // another step for it. The set-up says whether its form asks for the
@@ -474,7 +475,7 @@ func (e *Enrolment) StartTOTP(ctx context.Context, s Session, prev auth.Token) (
 	if err != nil {
 		return TOTPSetup{}, http.Cookie{}, err
 	}
-	if st, ok := setupOf(f, a.ID); live && !f.Spent && ok {
+	if st, ok := setupOf(f, a.ID); live && !f.Spent && ok && resumable(s, st) {
 		return setup(st.Key), http.Cookie{}, nil
 	}
 	if s.Scope() == account.ScopeFull {
@@ -492,6 +493,15 @@ func (e *Enrolment) StartTOTP(ctx context.Context, s Session, prev auth.Token) (
 		return TOTPSetup{}, http.Cookie{}, err
 	}
 	return setup(k), c, nil
+}
+
+// resumable reports whether s may take up st, a set-up of its account's
+// app: a full session only one that the sign-in and security page began,
+// after the account's current credential, so that a session that began a
+// set-up before it proved its second factor never takes it up once it
+// has, without that credential; any other session, whatever began it.
+func resumable(s Session, st *TOTPSetupState) bool {
+	return s.Scope() != account.ScopeFull || st.CredentialChecked
 }
 
 // setupOf returns f's state as the set-up of an app for user, or false
@@ -521,7 +531,8 @@ func setupOf(f Flow, user auth.UserID) (*TOTPSetupState, bool) {
 // outside the transaction, as a sign-in's password is; a wrong one counts
 // a failure and is *Invalid of FieldCurrentPassword with Wrong, one held
 // back a *RateLimited, and the transaction then holds the account to the
-// password checked. Otherwise current is not read.
+// password checked: one changed since is answered as a wrong one, its
+// failure counted. Otherwise current is not read.
 //
 // It returns ErrFlowGone when flow names no live set-up of the account;
 // setUpAlready's *Conflict, before the transaction and again inside it,
@@ -547,10 +558,13 @@ func (e *Enrolment) ConfirmTOTP(ctx context.Context, s Session, flow auth.Token,
 		}
 	}
 	user, _ := s.User()
-	return inTx(ctx, e.store, func(q *storedb.Queries, _ *opLog) error {
+	err = inTx(ctx, e.store, func(q *storedb.Queries, _ *opLog) error {
 		claim, st, err := e.claimSetup(ctx, q, flow, user)
 		if err != nil {
 			return err
+		}
+		if !resumable(s, st) {
+			return ErrFlowGone
 		}
 		a, found, err := accountIn(ctx, q, user)
 		switch {
@@ -574,7 +588,9 @@ func (e *Enrolment) ConfirmTOTP(ctx context.Context, s Session, flow auth.Token,
 		if !ok {
 			return &Invalid{Field: FieldCode, Reason: Wrong}
 		}
-		confirmed := &TOTPSetupState{Key: st.Key, Confirmed: true, Used: step, Drift: drift}
+		confirmed := &TOTPSetupState{
+			Key: st.Key, Confirmed: true, Used: step, Drift: drift, CredentialChecked: st.CredentialChecked,
+		}
 		if a.Methods.Password {
 			if confirmed.Codes, err = e.creds.NewRecoverySet(); err != nil {
 				return err
@@ -582,6 +598,7 @@ func (e *Enrolment) ConfirmTOTP(ctx context.Context, s Session, flow auth.Token,
 		}
 		return e.flows.SaveClaimed(ctx, q, claim, confirmed)
 	})
+	return e.signIn.countChanged(ctx, s.Account(), device, err)
 }
 
 // claimSetup claims the set-up of an app that flow names, of the account
@@ -628,7 +645,7 @@ func (e *Enrolment) Codes(ctx context.Context, s Session, flow auth.Token) ([]au
 		return nil, err
 	}
 	st, mine := setupOf(f, user)
-	if !live || f.Spent || !mine || !st.Confirmed {
+	if !live || f.Spent || !mine || !st.Confirmed || !resumable(s, st) {
 		return nil, ErrFlowGone
 	}
 	return slices.Clone(st.Codes), nil
@@ -694,7 +711,7 @@ func (e *Enrolment) Finish(ctx context.Context, s Session, flow auth.Token, save
 		switch {
 		case err != nil:
 			return err
-		case !st.Confirmed:
+		case !st.Confirmed, !resumable(s, st):
 			return ErrFlowGone
 		case len(st.Codes) > 0 && saved != CodesSavedTicked:
 			return &Invalid{Field: FieldCodesSaved, Reason: Required}
@@ -826,11 +843,14 @@ func provenBy(s Session, a account.Account, now time.Time) (auth.Method, StepUpM
 //     in with a password and the code, stepped up now, or, for a
 //     recovery code, which the step spends, with the password and the
 //     recovery code, a session that may only set up a new second factor,
-//     telling every session of the account; and the browser, whose
-//     device cookie is device, a new device cookie.
+//     telling every session of the account; the browser, whose device
+//     cookie is device, a new device cookie; and the browser's set-up,
+//     flow, its flow cookie's, ended, as Flows.endSetUp says.
 //
 // It returns *Forbidden for any other session, and the gate's errors.
-func (e *Enrolment) ProveTOTP(ctx context.Context, s Session, code SecondCode, device DeviceCookie) (Result, error) {
+func (e *Enrolment) ProveTOTP(ctx context.Context, s Session, code SecondCode, device DeviceCookie, flow auth.Token) (Result,
+	error,
+) {
 	if err := e.gate(s); err != nil {
 		return nil, err
 	}
@@ -842,5 +862,5 @@ func (e *Enrolment) ProveTOTP(ctx context.Context, s Session, code SecondCode, d
 	} else if !ok {
 		return nil, &Forbidden{}
 	}
-	return e.signIn.prove(ctx, s, code, device)
+	return e.signIn.prove(ctx, s, code, device, flow)
 }

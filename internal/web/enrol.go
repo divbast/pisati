@@ -455,7 +455,8 @@ func (s *Site) signedInAgain(w http.ResponseWriter, r *http.Request, in *app.Sig
 // provePost answers the form that proves the second factor of an
 // enrolling session's account: the code, read here as a TOTP code or a
 // recovery code, goes to app.Enrolment.ProveTOTP with the browser's
-// device cookie. A code of neither form gets the enrolment page again,
+// device cookie, and its flow cookie, whose set-up a proof ends. A code
+// of neither form gets the enrolment page again,
 // saying so, and counts no try; a wrong one, the page saying so; one the
 // throttle holds back, the page with 429, saying how long to wait; the
 // right one, what signedInAgain answers. Each answer to a code is
@@ -472,7 +473,8 @@ func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
-	res, err := s.enrolment.ProveTOTP(r.Context(), sess, code, deviceCookie(r, s.throttle))
+	flow, _ := flowToken(r, s.flows)
+	res, err := s.enrolment.ProveTOTP(r.Context(), sess, code, deviceCookie(r, s.throttle), flow)
 	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCode {
 		s.signIns.Count(r.Context(), telemetry.SignInWrong)
 		s.showEnrol(w, r, http.StatusOK, msg.InvalidReason(l, app.Wrong))

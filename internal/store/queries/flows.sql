@@ -75,6 +75,12 @@ WHERE id IN (
 )
 RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at;
 
+-- name: DeleteSetUpFlow :exec
+-- DeleteSetUpFlow deletes the flow whose token hashes to id_hash when it
+-- sets something up, an authenticator app or a new set of recovery codes,
+-- as a sign-in or a proof ends the browser's set-up.
+DELETE FROM flows WHERE id_hash = ? AND kind IN ('totp-setup', 'new-codes');
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

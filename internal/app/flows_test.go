@@ -33,14 +33,19 @@ var flowKinds = []struct {
 	{app.FlowTOTPSetup, 30 * time.Minute, "totp-setup"},
 	{app.FlowPasskey, 5 * time.Minute, "passkey"},
 	{app.FlowProvider, 10 * time.Minute, "provider"},
+	{app.FlowNewCodes, 30 * time.Minute, "new-codes"},
 }
 
 // stateOf returns a state of kind k. The flowKinds whose states later tasks
 // add take a second step's state, which Start refuses for them.
 func stateOf(t testing.TB, k app.FlowKind) app.FlowState {
 	t.Helper()
-	if k == app.FlowTOTPSetup {
+	switch k {
+	case app.FlowTOTPSetup:
 		return confirmedSetup(t)
+	case app.FlowNewCodes:
+		return &app.NewCodesState{Codes: confirmedSetup(t).Codes}
+	case app.FlowSecondStep, app.FlowPasskey, app.FlowProvider:
 	}
 	return &app.SecondStepState{First: app.FirstPassword}
 }
@@ -176,7 +181,7 @@ func TestFlowKinds(t *testing.T) {
 			t.Errorf("%s.Lifetime() = %v, want %v", k.kind, got, k.lifetime)
 		}
 	}
-	for _, none := range []app.FlowKind{0, app.FlowProvider + 1} {
+	for _, none := range []app.FlowKind{0, app.FlowNewCodes + 1} {
 		if none.String() != "" || none.Lifetime() != 0 {
 			t.Errorf("FlowKind(%d) = %q, %v; want no spelling and no lifetime", none, none.String(), none.Lifetime())
 		}
@@ -257,12 +262,12 @@ func TestFlowBoundToBrowser(t *testing.T) {
 	if _, ok := w.load(t, auth.Token{}, app.FlowSecondStep); ok {
 		t.Error("the zero Token loads a flow")
 	}
-	for _, other := range []app.FlowKind{app.FlowTOTPSetup, app.FlowPasskey, app.FlowProvider} {
+	for _, other := range []app.FlowKind{app.FlowTOTPSetup, app.FlowPasskey, app.FlowProvider, app.FlowNewCodes} {
 		if _, ok := w.load(t, tok, other); ok {
 			t.Errorf("the second step's token loads a flow of %s", other)
 		}
 	}
-	for _, other := range []app.FlowKind{0, app.FlowProvider + 1} {
+	for _, other := range []app.FlowKind{0, app.FlowNewCodes + 1} {
 		if _, ok, err := w.flows.Load(t.Context(), tok, other); ok || err == nil {
 			t.Errorf("Load of the kind %d = %t, %v; want none and an error", other, ok, err)
 		}
@@ -661,6 +666,21 @@ func TestStartRefuses(t *testing.T) {
 		"a kind whose state this version does not hold": func() (http.Cookie, error) {
 			return w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForNoUser(), firefoxOnMac, second)
 		},
+		"new codes short of a set": func() (http.Cookie, error) {
+			codes := confirmedSetup(t).Codes
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowNewCodes, app.ForUser(1), firefoxOnMac,
+				&app.NewCodesState{Codes: codes[:len(codes)-1]})
+		},
+		"new codes with a zero code": func() (http.Cookie, error) {
+			codes := confirmedSetup(t).Codes
+			codes[3] = auth.RecoveryCode{}
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowNewCodes, app.ForUser(1), firefoxOnMac,
+				&app.NewCodesState{Codes: codes})
+		},
+		"no new codes": func() (http.Cookie, error) {
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowNewCodes, app.ForUser(1), firefoxOnMac,
+				&app.NewCodesState{})
+		},
 	} {
 		if c, err := call(); err == nil || c.Value != "" {
 			t.Errorf("Start with %s = %v, %v; want no cookie and an error", name, c.String(), err)
@@ -892,18 +912,29 @@ func sameState(a, b app.FlowState) bool {
 	case *app.TOTPSetupState:
 		y, ok := b.(*app.TOTPSetupState)
 		if !ok || string(x.Key.Raw()) != string(y.Key.Raw()) || x.Confirmed != y.Confirmed || x.Used != y.Used ||
-			x.Drift != y.Drift || len(x.Codes) != len(y.Codes) {
+			x.Drift != y.Drift || x.CredentialChecked != y.CredentialChecked {
 			return false
 		}
-		for i := range x.Codes {
-			if x.Codes[i].Reveal() != y.Codes[i].Reveal() {
-				return false
-			}
-		}
-		return true
+		return sameCodes(x.Codes, y.Codes)
+	case *app.NewCodesState:
+		y, ok := b.(*app.NewCodesState)
+		return ok && sameCodes(x.Codes, y.Codes)
 	default:
 		return false
 	}
+}
+
+// sameCodes reports whether a and b are the same codes, in order.
+func sameCodes(a, b []auth.RecoveryCode) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Reveal() != b[i].Reveal() {
+			return false
+		}
+	}
+	return true
 }
 
 // FuzzFlowState: a payload decodes to a flow, of a kind, an account or
@@ -943,7 +974,29 @@ func FuzzFlowState(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
+	codeSet := make([]auth.RecoveryCode, 0, auth.RecoveryCodesPerSet)
+	for i := 0; i < len(codeBytes); i += 15 {
+		c, err := auth.NewRecoveryCode([15]byte(codeBytes[i : i+15]))
+		if err != nil {
+			f.Fatal(err)
+		}
+		codeSet = append(codeSet, c)
+	}
+	newCodes, err := app.EncodeFlow(app.FlowNewCodes, app.ForUser(3), digest, &app.NewCodesState{Codes: codeSet})
+	if err != nil {
+		f.Fatal(err)
+	}
+	checked, err := app.EncodeFlow(app.FlowTOTPSetup, app.ForUser(3), digest,
+		&app.TOTPSetupState{Key: seedKey, CredentialChecked: true})
+	if err != nil {
+		f.Fatal(err)
+	}
 	f.Add(second, int64(7), digestBytes, uint8(1), keyBytes, []byte{}, false, int64(0), int8(0))
+	f.Add(newCodes, int64(3), digestBytes, uint8(5), keyBytes, codeBytes, false, int64(0), int8(0))
+	f.Add(checked, int64(3), digestBytes, uint8(6), keyBytes, codeBytes[:30], false, int64(0), int8(0))
+	// A set of new codes short of a whole set, which its rules refuse.
+	f.Add([]byte(strings.Replace(string(newCodes), `"codes":["`+codeSet[0].Reveal()+`",`, `"codes":[`, 1)), int64(3),
+		digestBytes, uint8(5), keyBytes, codeBytes[:15], false, int64(0), int8(0))
 	f.Add(unconfirmed, int64(0), digestBytes, uint8(2), keyBytes, codeBytes, true, int64(59_000_000), int8(-1))
 	// A confirmed set-up of one code, which its rules refuse.
 	oneCode := strings.Replace(string(unconfirmed), `"codes":[]`, `"codes":["`+seedCode.Reveal()+`"]`, 1)
@@ -975,7 +1028,11 @@ func FuzzFlowState(f *testing.F) {
 		}
 		var d auth.Digest
 		copy(d[:], digestIn)
-		setup := &app.TOTPSetupState{Confirmed: confirmed, Used: auth.Step(used), Drift: auth.Drift(drift)}
+		// The fourth bit of first says whether the set-up began after the
+		// current credential, as the sign-in and security page begins one.
+		setup := &app.TOTPSetupState{
+			Confirmed: confirmed, Used: auth.Step(used), Drift: auth.Drift(drift), CredentialChecked: first&4 != 0,
+		}
 		if len(key) >= 20 {
 			if tk, err := auth.NewTOTPKey([20]byte(key[:20])); err == nil {
 				setup.Key = tk
@@ -989,6 +1046,7 @@ func FuzzFlowState(f *testing.F) {
 		for k, st := range map[app.FlowKind]app.FlowState{
 			app.FlowSecondStep: &app.SecondStepState{First: app.FirstFactor(first % 4)},
 			app.FlowTOTPSetup:  setup,
+			app.FlowNewCodes:   &app.NewCodesState{Codes: setup.Codes},
 		} {
 			b, err := app.EncodeFlow(k, who, d, st)
 			if err != nil {

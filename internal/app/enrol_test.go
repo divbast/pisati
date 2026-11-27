@@ -448,7 +448,7 @@ func TestEnrolNeedsStepUpWhenFull(t *testing.T) {
 		confirmErr := w.enrol.ConfirmTOTP(ctx, sess, randomToken(t), codeAt(t, key, w.now()), alicePhrase, app.DeviceCookie{})
 		_, codesErr := w.enrol.Codes(ctx, sess, randomToken(t))
 		_, finishErr := w.enrol.Finish(ctx, sess, randomToken(t), app.CodesSavedTicked, app.DeviceCookie{})
-		_, proveErr := w.enrol.ProveTOTP(ctx, sess, w.totpCode(t, key), app.DeviceCookie{})
+		_, proveErr := w.enrol.ProveTOTP(ctx, sess, w.totpCode(t, key), app.DeviceCookie{}, auth.Token{})
 		named := []struct {
 			name string
 			err  error
@@ -714,7 +714,7 @@ func TestProveAfterReset(t *testing.T) {
 			v.Missing != account.MissingNothing {
 			t.Errorf("View once the password is set = %+v, %v; want the proof", v, err)
 		}
-		_, err := w.enrol.ProveTOTP(t.Context(), w.session(t, value), w.wrongCode(t), app.DeviceCookie{})
+		_, err := w.enrol.ProveTOTP(t.Context(), w.session(t, value), w.wrongCode(t), app.DeviceCookie{}, auth.Token{})
 		wantInvalid(t, err, app.FieldCode, app.Wrong)
 		if f, err := w.throttle.NameFailures(t.Context(), "alice"); err != nil || f.Count != 1 {
 			t.Errorf("a wrong proof counted %+v, %v; want one failure on the name", f, err)
@@ -732,7 +732,7 @@ func TestProveAfterReset(t *testing.T) {
 			wantEvents = []string{"method-added password", "recovery-code-used", "signed-in password+recovery"}
 			wantNotices = []string{"method-changed", "recovery"}
 		}
-		r, err := w.enrol.ProveTOTP(t.Context(), w.session(t, value), code, app.DeviceCookie{})
+		r, err := w.enrol.ProveTOTP(t.Context(), w.session(t, value), code, app.DeviceCookie{}, auth.Token{})
 		if err != nil {
 			t.Fatalf("ProveTOTP: %v", err)
 		}
@@ -1082,7 +1082,7 @@ func TestProveStepsUpOnlyWhenFresh(t *testing.T) {
 		alice, key, _ := w.alice(t)
 		value := renewWith(t, w.sessions, alice.ID, auth.MethodPassword, firefoxOnMac).Value
 		w.clock.set(at.Add(tt.after))
-		r, err := w.enrol.ProveTOTP(t.Context(), w.session(t, value), w.totpCode(t, key), app.DeviceCookie{})
+		r, err := w.enrol.ProveTOTP(t.Context(), w.session(t, value), w.totpCode(t, key), app.DeviceCookie{}, auth.Token{})
 		if err != nil {
 			t.Fatalf("ProveTOTP: %v", err)
 		}

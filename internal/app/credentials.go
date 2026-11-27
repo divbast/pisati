@@ -185,6 +185,52 @@ func (c *Credentials) rehashPassword(ctx context.Context, q *storedb.Queries, us
 	return nil
 }
 
+// clearPassword removes the password of the account user, inside the
+// transaction q runs in, and its recovery codes, which stand in for a
+// second factor beside a password alone, so that a removal never leaves
+// codes that could no longer be used. A user that is not positive, and
+// one with no account, are each a bug, and an error.
+func (c *Credentials) clearPassword(ctx context.Context, q *storedb.Queries, user auth.UserID) error {
+	if err := c.Made(); err != nil {
+		return err
+	}
+	n, err := q.ClearPasswordHash(ctx, int64(user))
+	if err != nil {
+		return fmt.Errorf("the account's password cannot be removed from the database: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("app.Credentials.clearPassword was given the account %d, which does not exist, %s", user, bug)
+	}
+	return c.clearRecoveryCodes(ctx, q, user)
+}
+
+// clearTOTP removes the TOTP key of the account user, with the step last
+// accepted for it and its drift, inside the transaction q runs in, and its
+// recovery codes, which stand in for that key. A user that is not
+// positive, and one with no account, are each a bug, and an error.
+func (c *Credentials) clearTOTP(ctx context.Context, q *storedb.Queries, user auth.UserID) error {
+	if err := c.Made(); err != nil {
+		return err
+	}
+	n, err := q.ClearTOTP(ctx, int64(user))
+	if err != nil {
+		return fmt.Errorf("the account's TOTP key cannot be removed from the database: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("app.Credentials.clearTOTP was given the account %d, which does not exist, %s", user, bug)
+	}
+	return c.clearRecoveryCodes(ctx, q, user)
+}
+
+// clearRecoveryCodes deletes every recovery code of the account user,
+// through q.
+func (c *Credentials) clearRecoveryCodes(ctx context.Context, q *storedb.Queries, user auth.UserID) error {
+	if err := q.DeleteRecoveryCodes(ctx, int64(user)); err != nil {
+		return fmt.Errorf("the account's recovery codes cannot be deleted from the database: %w", err)
+	}
+	return nil
+}
+
 // storedHash returns phc, the password hash that the account user's row
 // holds, as Hasher.Verify takes it: the zero Hash for NULL, an account
 // with no password, which Verify checks against its decoy all the same.

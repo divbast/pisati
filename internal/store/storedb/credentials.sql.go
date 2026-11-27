@@ -41,6 +41,35 @@ func (q *Queries) AcceptTOTPStep(ctx context.Context, arg AcceptTOTPStepParams) 
 	return result.RowsAffected()
 }
 
+const clearPasswordHash = `-- name: ClearPasswordHash :execrows
+UPDATE users SET password_hash = NULL WHERE id = ?
+`
+
+// ClearPasswordHash removes the password of the account id, and returns
+// how many rows it changed: 1, or 0 when there is no such account.
+func (q *Queries) ClearPasswordHash(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearPasswordHash, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const clearTOTP = `-- name: ClearTOTP :execrows
+UPDATE users SET totp_secret = NULL, totp_last_step = NULL, totp_drift = 0 WHERE id = ?
+`
+
+// ClearTOTP removes the TOTP key of the account id, with the step last
+// accepted for it and its drift, and returns how many rows it changed: 1,
+// or 0 when there is no such account.
+func (q *Queries) ClearTOTP(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearTOTP, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countRecoveryCodes = `-- name: CountRecoveryCodes :one
 SELECT count(*) FROM recovery_codes WHERE user_id = ?
 `

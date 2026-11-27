@@ -66,6 +66,17 @@ SELECT sealed FROM password_pepper WHERE id = 1;
 -- every password hash is made under.
 INSERT INTO password_pepper (id, sealed) VALUES (1, ?);
 
+-- name: ClearPasswordHash :execrows
+-- ClearPasswordHash removes the password of the account id, and returns
+-- how many rows it changed: 1, or 0 when there is no such account.
+UPDATE users SET password_hash = NULL WHERE id = ?;
+
+-- name: ClearTOTP :execrows
+-- ClearTOTP removes the TOTP key of the account id, with the step last
+-- accepted for it and its drift, and returns how many rows it changed: 1,
+-- or 0 when there is no such account.
+UPDATE users SET totp_secret = NULL, totp_last_step = NULL, totp_drift = 0 WHERE id = ?;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

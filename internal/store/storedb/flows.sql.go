@@ -83,6 +83,18 @@ func (q *Queries) DeleteFlow(ctx context.Context, idHash []byte) ([]DeleteFlowRo
 	return items, nil
 }
 
+const deleteSetUpFlow = `-- name: DeleteSetUpFlow :exec
+DELETE FROM flows WHERE id_hash = ? AND kind IN ('totp-setup', 'new-codes')
+`
+
+// DeleteSetUpFlow deletes the flow whose token hashes to id_hash when it
+// sets something up, an authenticator app or a new set of recovery codes,
+// as a sign-in or a proof ends the browser's set-up.
+func (q *Queries) DeleteSetUpFlow(ctx context.Context, idHash []byte) error {
+	_, err := q.db.ExecContext(ctx, deleteSetUpFlow, idHash)
+	return err
+}
+
 const failClaimedFlow = `-- name: FailClaimedFlow :one
 UPDATE flows
 SET attempts = attempts + 1,

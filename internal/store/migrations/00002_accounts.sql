@@ -146,7 +146,7 @@ CREATE INDEX one_time_links_by_user ON one_time_links (user_id);
 CREATE TABLE flows (
     id INTEGER PRIMARY KEY,
     id_hash BLOB NOT NULL UNIQUE,
-    kind TEXT NOT NULL CHECK (kind IN ('second-step', 'totp-setup', 'passkey', 'provider')),
+    kind TEXT NOT NULL CHECK (kind IN ('second-step', 'totp-setup', 'passkey', 'provider', 'new-codes')),
     user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
     payload BLOB NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
