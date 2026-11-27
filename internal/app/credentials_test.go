@@ -191,6 +191,105 @@ func totpRow(t *testing.T, s *store.Store, id auth.UserID) (sealed []byte, last 
 	return sealed, last
 }
 
+// totpDrift returns the drift the account id has recorded for its TOTP
+// key.
+func totpDrift(t *testing.T, s *store.Store, id auth.UserID) int64 {
+	t.Helper()
+	var d int64
+	if err := s.DB().QueryRowContext(t.Context(), `SELECT totp_drift FROM users WHERE id = ?`, id).Scan(&d); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// TestTOTPDriftRecorded: each code taken records its drift, -1 for the
+// previous step's code and 0 for the current step's, in the statement
+// that takes its step; a code is taken for the current step and the one
+// before, and never the next, whatever drift is recorded; and a new key
+// starts with none.
+func TestTOTPDriftRecorded(t *testing.T) {
+	s, _ := newStore(t)
+	k, _ := newKeyring(t, s)
+	clock := newFakeClock(at)
+	c := newCredentials(t, s, k, clock.now)
+	addUsers(t, s, 1)
+	key := activate(t, c, 1, auth.StepOf(at)-2)
+	check := func(code auth.Code) bool {
+		t.Helper()
+		ok, err := c.CheckTOTP(t.Context(), s.Queries(), 1, code)
+		if err != nil {
+			t.Fatalf("CheckTOTP: %v", err)
+		}
+		return ok
+	}
+	wantRow := func(when string, step auth.Step, drift int64) {
+		t.Helper()
+		if _, last := totpRow(t, s, 1); last == nil || *last != int64(step) {
+			t.Errorf("%s: totp_last_step = %v, want %d", when, last, step)
+		}
+		if d := totpDrift(t, s, 1); d != drift {
+			t.Errorf("%s: totp_drift = %d, want %d", when, d, drift)
+		}
+	}
+	step := auth.StepOf(at)
+
+	if check(codeAt(t, key, at.Add(30*time.Second))) {
+		t.Error("the next step's code passed")
+	}
+	wantRow("after the next step's code", step-2, 0)
+	if !check(codeAt(t, key, at.Add(-30*time.Second))) {
+		t.Fatal("the previous step's code did not pass")
+	}
+	wantRow("after the previous step's code", step-1, -1)
+	if check(codeAt(t, key, at.Add(-30*time.Second))) {
+		t.Error("the previous step's code passed twice")
+	}
+	wantRow("after the previous step's code again", step-1, -1)
+
+	// With -1 recorded, the window is as it always is: the next step's
+	// code and the code of two steps back are refused, and the current
+	// step's is taken, recording 0.
+	if check(codeAt(t, key, at.Add(30*time.Second))) {
+		t.Error("with -1 recorded, the next step's code passed")
+	}
+	if !check(codeAt(t, key, at)) {
+		t.Fatal("with -1 recorded, the current step's code did not pass")
+	}
+	wantRow("after the current step's code", step, 0)
+
+	// A later step: -1 recorded again, and then, whatever is recorded, only
+	// the current and the previous step are taken.
+	later := at.Add(5 * time.Minute)
+	clock.set(later)
+	if !check(codeAt(t, key, later.Add(-30*time.Second))) {
+		t.Fatal("a later previous step's code did not pass")
+	}
+	wantRow("after a later previous step's code", auth.StepOf(later)-1, -1)
+	exec(t, s, `UPDATE users SET totp_last_step = ? WHERE id = 1`, int64(auth.StepOf(later))-3)
+	for _, d := range []int64{-1, 0} {
+		exec(t, s, `UPDATE users SET totp_drift = ? WHERE id = 1`, d)
+		if check(codeAt(t, key, later.Add(-time.Minute))) {
+			t.Errorf("with %d recorded, the code of two steps back passed", d)
+		}
+		if check(codeAt(t, key, later.Add(30*time.Second))) {
+			t.Errorf("with %d recorded, the next step's code passed", d)
+		}
+	}
+
+	// A new key has no drift recorded.
+	exec(t, s, `UPDATE users SET totp_drift = -1 WHERE id = 1`)
+	activate(t, c, 1, auth.StepOf(later)-1)
+	if d := totpDrift(t, s, 1); d != 0 {
+		t.Errorf("a new key has the drift %d recorded, want 0", d)
+	}
+	for _, d := range []int64{1, -2} {
+		if _, err := s.DB().ExecContext(t.Context(), `UPDATE users SET totp_drift = ? WHERE id = 1`, d); err == nil ||
+			!strings.Contains(err.Error(), "CHECK") {
+			t.Errorf("the database took the drift %d, which no check records (%v)", d, err)
+		}
+	}
+}
+
 // activate gives the account id a new TOTP key, as confirmed by a code of
 // the step used, and returns the key.
 func activate(t *testing.T, c *app.Credentials, id auth.UserID, used auth.Step) auth.TOTPKey {
@@ -343,14 +442,17 @@ func TestCheckTOTPOnce(t *testing.T) {
 	if _, last := totpRow(t, s, 1); last == nil || *last != int64(auth.StepOf(at)) {
 		t.Errorf("totp_last_step = %v, want the step of the code accepted, %d", last, auth.StepOf(at))
 	}
-	// The next step's code, which the window takes early, then nothing
-	// before it.
-	if !check(1, codeAt(t, key, at.Add(30*time.Second))) {
-		t.Error("the next step's code did not pass")
+	// The next step's code is refused before its step, and passes in it,
+	// once; then nothing before it passes.
+	if check(1, codeAt(t, key, at.Add(30*time.Second))) {
+		t.Error("the next step's code passed before its step")
 	}
 	clock.set(at.Add(30 * time.Second))
+	if !check(1, codeAt(t, key, at.Add(30*time.Second))) {
+		t.Error("the next step's code did not pass in its own step")
+	}
 	if check(1, codeAt(t, key, at.Add(30*time.Second))) {
-		t.Error("the next step's code passed again in its own step")
+		t.Error("the next step's code passed twice")
 	}
 	if check(1, codeAt(t, key, at)) {
 		t.Error("an older code passed after a newer one")

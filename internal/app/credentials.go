@@ -225,7 +225,8 @@ func (c *Credentials) NewTOTPKey() (auth.TOTPKey, error) {
 // the keyring for TOTPField in the account's row, inside the transaction
 // q runs in, and used, the step of the code that confirmed it, as the
 // step last accepted: that code, and every one before it, never passes
-// CheckTOTP. It replaces any key the account had. The zero TOTPKey, a
+// CheckTOTP. It replaces any key the account had, and the drift recorded
+// for it. The zero TOTPKey, a
 // step that is not positive, a user that is not positive, and one with no
 // account, are each a bug, and an error.
 func (c *Credentials) activateTOTP(ctx context.Context, q *storedb.Queries, user auth.UserID, k auth.TOTPKey, used auth.Step) error {
@@ -255,13 +256,15 @@ func (c *Credentials) activateTOTP(ctx context.Context, q *storedb.Queries, user
 }
 
 // CheckTOTP reports whether code is the TOTP code of the account user's
-// key now, or one step before or after, as auth.CheckTOTP decides, for a
-// step after the one last accepted; and, when it is, records its step as
-// the last accepted, in one statement that takes it only while no other
-// check has taken that step or a later one, and only while the account
-// still holds, sealed, the key it was checked against. So a code passes
-// once, however many checks of it run at once, and never after the
-// account's key was replaced.
+// key for the step now is in, or for the one before it, never a later
+// one, as auth.CheckTOTP decides, for a step after the one last accepted;
+// and, when it is, records its step as the last accepted and its drift,
+// 0 or -1, in one statement that takes it only while no other check has
+// taken that step or a later one, and only while the account still holds,
+// sealed, the key it was checked against. So a code passes once, however
+// many checks of it run at once, and never after the account's key was
+// replaced. The drift is a record for the account's security page, and
+// never moves which steps are taken.
 //
 // It reads and writes through q: a submit runs it in the write
 // transaction that claimed its flow first and then holds the outcome, as
@@ -344,11 +347,13 @@ func (c *Credentials) takeCode(ctx context.Context, q *storedb.Queries, user aut
 	if err != nil {
 		return false, 0, fmt.Errorf("the account's TOTP key, decrypted, is not one: %w", err)
 	}
-	step, ok := auth.CheckTOTP(k, code, c.clock(), key.last)
+	step, drift, ok := auth.CheckTOTP(k, code, c.clock(), key.last)
 	if !ok {
 		return false, 0, nil
 	}
-	n, err := q.AcceptTOTPStep(ctx, storedb.AcceptTOTPStepParams{Step: int64(step), ID: int64(user), Sealed: key.sealed})
+	n, err := q.AcceptTOTPStep(ctx, storedb.AcceptTOTPStepParams{
+		Step: int64(step), Drift: int64(drift), ID: int64(user), Sealed: key.sealed,
+	})
 	if err != nil {
 		return false, 0, fmt.Errorf("the step of the TOTP code accepted cannot be saved in the database: %w", err)
 	}

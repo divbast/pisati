@@ -1002,8 +1002,10 @@ func TestSignInEndsTheOldSession(t *testing.T) {
 	tok = w.toSecondStep(t, "alice", auth.Token{})
 	sessionsBefore, logBefore := w.sessionsOf(t, alice.ID), len(w.loggedOf(t, alice.ID))
 	_, lastBefore := totpRow(t, w.s, alice.ID)
-	// The next step's code, as the code of now's is taken: a right one.
-	right := &app.TOTPCode{Code: codeAt(t, key, w.now().Add(30*time.Second))}
+	// A right code: the next step's, once the clock is in it, as the code
+	// of the step before it is taken.
+	w.clock.set(w.now().Add(30 * time.Second))
+	right := &app.TOTPCode{Code: codeAt(t, key, w.now())}
 	if r, err := w.signIn.SecondFactor(t.Context(), app.CodeAttempt{Flow: tok, Code: right, Session: old}); err == nil {
 		t.Fatalf("SecondFactor with a session the database cannot end = %#v, nil; want an error", r)
 	}

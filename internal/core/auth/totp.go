@@ -17,11 +17,12 @@ import (
 )
 
 // TOTP as authenticator apps take it (RFC 6238): HMAC-SHA-1, codes of 6
-// digits, steps of 30 seconds, and a code accepted one step early or late.
+// digits and steps of 30 seconds. A code is taken for the step now is in
+// and for the one before it, so that a code read just before its step
+// ends still passes, and never for a later step.
 const (
 	codeDigits  = 6
 	stepSeconds = 30
-	stepWindow  = 1
 )
 
 // ErrCodeForm is what a user typed for a TOTP code that is not 6 digits.
@@ -209,36 +210,52 @@ func hotp(key [20]byte, counter uint64) [codeDigits]byte {
 	return digits
 }
 
-// CheckTOTP reports whether c is k's code for the step now is in, or the
-// step before or after it, and is for a step after last, the step of the
-// code last accepted for k; it returns that step, which the caller stores
-// as k's new last, so that no code is accepted twice. A key never used has
-// last 0, before every step a working clock gives.
+// Drift is how far a code's step was from the step it was checked in:
+// DriftNone when it was the code of that step, and DriftBehind when it
+// was the code of the step before, as when the code was typed just after
+// it changed, or the authenticator's clock is slow. A record of it, and
+// nothing more: it never moves which steps CheckTOTP takes.
+type Drift int8
+
+// The drifts CheckTOTP finds.
+const (
+	DriftBehind Drift = -1
+	DriftNone   Drift = 0
+)
+
+// CheckTOTP reports whether c is k's code for the step now is in, or for
+// the step before it, never a later step, and is for a step after last,
+// the step of the code last accepted for k. It returns that step, which
+// the caller stores as k's new last, so that no code is accepted twice,
+// and the code's Drift. A key never used has last 0, before every step a
+// working clock gives.
 //
-// When c is the code of more than one such step, it returns the latest, so
-// that c is refused at each of them afterwards. It compares each code in
-// constant time, and works out every step's code whichever matches. It
-// returns 0 and false when no step matches, and for the zero TOTPKey or
-// the zero Code.
-func CheckTOTP(k TOTPKey, c Code, now time.Time, last Step) (Step, bool) {
+// When c is the code of both steps, it returns the later, now's, so that c
+// is refused at each of them afterwards. It compares each code in constant
+// time, and works out both steps' codes whichever matches. It returns 0,
+// DriftNone and false when neither step matches, and for the zero TOTPKey
+// or the zero Code.
+func CheckTOTP(k TOTPKey, c Code, now time.Time, last Step) (Step, Drift, bool) {
 	if k.secret == nil || c.secret == nil {
-		return 0, false
+		return 0, DriftNone, false
 	}
 	key, typed := k.secret(), c.secret()
 	var found Step
+	drift := DriftNone
 	matched := false
 	current := StepOf(now)
-	for step := current - stepWindow; step <= current+stepWindow; step++ {
+	for _, d := range []Drift{DriftBehind, DriftNone} {
+		step := current + Step(d)
 		// A step before 1970 has no counter.
 		if step <= last || step < 0 {
 			continue
 		}
 		want := hotp(key, uint64(step))
 		if subtle.ConstantTimeCompare(want[:], typed[:]) == 1 {
-			found, matched = step, true
+			found, drift, matched = step, d, true
 		}
 	}
-	return found, matched
+	return found, drift, matched
 }
 
 // OTPAuthURI returns the otpauth URI an authenticator app reads from a QR

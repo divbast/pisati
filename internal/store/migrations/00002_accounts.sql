@@ -23,6 +23,9 @@
 -- passkeys carry, which names no one. password_hash, totp_secret and
 -- totp_last_step are NULL until the account has a password or a TOTP key;
 -- enrolled_at is NULL until the account has set up how it signs in.
+-- totp_drift is how far the code last accepted was from the step it was
+-- checked in: 0 for that step's code, -1 for the step before's. It is a
+-- record alone, and never moves which codes are taken.
 CREATE TABLE users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     public_id TEXT NOT NULL UNIQUE,
@@ -35,6 +38,7 @@ CREATE TABLE users (
     password_hash TEXT,
     totp_secret BLOB,
     totp_last_step INTEGER,
+    totp_drift INTEGER NOT NULL DEFAULT 0 CHECK (totp_drift IN (-1, 0)),
     application_note TEXT,
     created_at INTEGER NOT NULL,
     enrolled_at INTEGER

@@ -80,12 +80,17 @@ func TestTOTPRFC6238SHA1(t *testing.T) {
 		if got := auth.HOTP(k, c.counter).Reveal(); got != c.want {
 			t.Errorf("HOTP(RFC key, %#x) = %s, want %s", c.counter, got, c.want)
 		}
-		if step, ok := auth.CheckTOTP(k, parseCode(t, c.want), at, 0); !ok || step != c.step {
-			t.Errorf("CheckTOTP(RFC key, %s, Unix %d, 0) = %#x, %v; want %#x, true", c.want, c.unix, step, ok, c.step)
+		if step, drift, ok := auth.CheckTOTP(k, parseCode(t, c.want), at, 0); !ok || step != c.step || drift != auth.DriftNone {
+			t.Errorf("CheckTOTP(RFC key, %s, Unix %d, 0) = %#x, %d, %v; want %#x, no drift, true", c.want, c.unix, step,
+				drift, ok, c.step)
 		}
 	}
 }
 
+// TestCheckTOTPWindow: a code is taken in its own step, with no drift,
+// and in the step after it, as the code of the previous step, with a
+// drift of one step behind; never before its step, as a code of the next
+// step, nor two steps after it.
 func TestCheckTOTPWindow(t *testing.T) {
 	k := rfcKey(t)
 	const s = 59_000_000 // a step in 2026
@@ -94,64 +99,71 @@ func TestCheckTOTPWindow(t *testing.T) {
 		name      string
 		now, last auth.Step
 		want      bool
+		drift     auth.Drift
 	}{
-		{"at its own step", s, 0, true},
-		{"one step before it", s - 1, 0, true},
-		{"one step after it", s + 1, 0, true},
-		{"two steps before it", s - 2, 0, false},
-		{"two steps after it", s + 2, 0, false},
-		{"at its own step, already used", s, s, false},
-		{"one step after it, already used", s + 1, s, false},
-		{"one step before it, a later step used", s - 1, s + 1, false},
-		{"at its own step, the step before it used", s, s - 1, true},
+		{"now its own step", s, 0, true, auth.DriftNone},
+		{"now one step after it: the previous step's code", s + 1, 0, true, auth.DriftBehind},
+		{"now one step before it: the next step's code", s - 1, 0, false, auth.DriftNone},
+		{"now two steps before it", s - 2, 0, false, auth.DriftNone},
+		{"now two steps after it", s + 2, 0, false, auth.DriftNone},
+		{"now its own step, already used", s, s, false, auth.DriftNone},
+		{"now one step after it, already used", s + 1, s, false, auth.DriftNone},
+		{"now one step after it, a later step used", s + 1, s + 1, false, auth.DriftNone},
+		{"now its own step, the step before it used", s, s - 1, true, auth.DriftNone},
 	} {
 		// The first and the last second of the step.
 		for _, at := range []time.Time{time.Unix(int64(c.now)*30, 0), time.Unix(int64(c.now)*30+29, 0)} {
-			step, ok := auth.CheckTOTP(k, code, at, c.last)
-			if ok != c.want || (ok && step != s) || (!ok && step != 0) {
-				t.Errorf("%s: CheckTOTP(code of step %d, %v, last %d) = %d, %v; want %v", c.name, s, at.Unix(), c.last, step, ok,
-					c.want)
+			step, drift, ok := auth.CheckTOTP(k, code, at, c.last)
+			if ok != c.want || drift != c.drift || (ok && step != s) || (!ok && step != 0) {
+				t.Errorf("%s: CheckTOTP(code of step %d, %v, last %d) = %d, %d, %v; want %v, drift %d", c.name, s, at.Unix(),
+					c.last, step, drift, ok, c.want, c.drift)
 			}
 		}
 	}
 
 	r := code.Reveal()
 	wrong := parseCode(t, r[:5]+string("0123456789"[(strings.IndexByte("0123456789", r[5])+1)%10]))
-	if step, ok := auth.CheckTOTP(k, wrong, time.Unix(s*30, 0), 0); ok {
+	if step, _, ok := auth.CheckTOTP(k, wrong, time.Unix(s*30, 0), 0); ok {
 		t.Errorf("CheckTOTP(%s, the step of %s) = %d, true; want false", wrong.Reveal(), r, step)
 	}
-	if step, ok := auth.CheckTOTP(k, auth.Code{}, time.Unix(s*30, 0), 0); ok {
+	if step, _, ok := auth.CheckTOTP(k, auth.Code{}, time.Unix(s*30, 0), 0); ok {
 		t.Errorf("CheckTOTP(the zero Code) = %d, true; want false", step)
 	}
-	if step, ok := auth.CheckTOTP(auth.TOTPKey{}, code, time.Unix(s*30, 0), 0); ok {
+	if step, _, ok := auth.CheckTOTP(auth.TOTPKey{}, code, time.Unix(s*30, 0), 0); ok {
 		t.Errorf("CheckTOTP(the zero TOTPKey) = %d, true; want false", step)
 	}
-	// Before 1970 the steps are negative, and HOTP has no counter for them.
-	if step, ok := auth.CheckTOTP(k, auth.HOTP(k, 0), time.Unix(-30, 0), math.MinInt64); !ok || step != 0 {
-		t.Errorf("CheckTOTP(code of step 0, Unix -30) = %d, %v; want 0, true", step, ok)
+	// Before 1970 the steps are negative, and HOTP has no counter for them:
+	// in step 0, the step before is skipped.
+	if step, drift, ok := auth.CheckTOTP(k, auth.HOTP(k, 0), time.Unix(0, 0), math.MinInt64); !ok || step != 0 ||
+		drift != auth.DriftNone {
+		t.Errorf("CheckTOTP(code of step 0, Unix 0) = %d, %d, %v; want 0, no drift, true", step, drift, ok)
+	}
+	if step, drift, ok := auth.CheckTOTP(k, auth.HOTP(k, 0), time.Unix(30, 0), math.MinInt64); !ok || step != 0 ||
+		drift != auth.DriftBehind {
+		t.Errorf("CheckTOTP(code of step 0, Unix 30) = %d, %d, %v; want 0, a step behind, true", step, drift, ok)
 	}
 }
 
-// TestCheckTOTPTakesTheLatestStep: when a code is the code of two steps in
-// the window, CheckTOTP returns the later, so that once the caller stores
-// it as last, the code is refused at both.
+// TestCheckTOTPTakesTheLatestStep: when a code is the code of both steps
+// it may be for, CheckTOTP returns the later, now's, with no drift, so
+// that once the caller stores it as last, the code is refused at both.
 func TestCheckTOTPTakesTheLatestStep(t *testing.T) {
 	k := rfcKey(t)
-	// A search over the RFC key's steps from 59,000,000 found these: the
-	// same code two steps apart, and another code between them.
-	const early, late = 61_331_809, 61_331_811
+	// A search over the RFC key's steps from 59,000,000 found these: one
+	// code for two steps in a row.
+	const early, late = 59_061_240, 59_061_241
 	code := auth.HOTP(k, early)
-	if code.Reveal() != "768734" || auth.HOTP(k, late).Reveal() != "768734" || auth.HOTP(k, early+1).Reveal() == "768734" {
-		t.Fatalf("HOTP of steps %d, %d and %d = %s, %s and %s; want 768734, another code, 768734", early, early+1, late,
-			code.Reveal(), auth.HOTP(k, early+1).Reveal(), auth.HOTP(k, late).Reveal())
+	if code.Reveal() != "963181" || auth.HOTP(k, late).Reveal() != "963181" || auth.HOTP(k, late+1).Reveal() == "963181" {
+		t.Fatalf("HOTP of steps %d, %d and %d = %s, %s and %s; want 963181, 963181 and another code", early, late, late+1,
+			code.Reveal(), auth.HOTP(k, late).Reveal(), auth.HOTP(k, late+1).Reveal())
 	}
-	at := time.Unix((early+1)*30, 0)
-	step, ok := auth.CheckTOTP(k, code, at, 0)
-	if !ok || step != late {
-		t.Fatalf("CheckTOTP(768734, step %d) = %d, %v; want %d, true", early+1, step, ok, late)
+	at := time.Unix(late*30, 0)
+	step, drift, ok := auth.CheckTOTP(k, code, at, 0)
+	if !ok || step != late || drift != auth.DriftNone {
+		t.Fatalf("CheckTOTP(963181, step %d) = %d, %d, %v; want %d, no drift, true", late, step, drift, ok, late)
 	}
-	if again, ok := auth.CheckTOTP(k, code, at, step); ok {
-		t.Errorf("CheckTOTP(768734, step %d, last %d) = %d, true; want the code refused once used", early+1, step, again)
+	if again, _, ok := auth.CheckTOTP(k, code, at, step); ok {
+		t.Errorf("CheckTOTP(963181, step %d, last %d) = %d, true; want the code refused once used", late, step, again)
 	}
 }
 

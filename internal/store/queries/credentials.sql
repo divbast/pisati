@@ -7,9 +7,9 @@ UPDATE users SET password_hash = ? WHERE id = ?;
 -- name: SetTOTP :execrows
 -- SetTOTP stores totp_secret, the account's TOTP key, sealed, and
 -- totp_last_step, the step of the code last accepted for it, as the TOTP
--- of the account id, and returns how many rows it changed: 1, or 0 when
--- there is no such account.
-UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = ?;
+-- of the account id, with no drift recorded for the new key, and returns
+-- how many rows it changed: 1, or 0 when there is no such account.
+UPDATE users SET totp_secret = ?, totp_last_step = ?, totp_drift = 0 WHERE id = ?;
 
 -- name: GetTOTP :one
 -- GetTOTP returns the sealed TOTP key of the account id, and the step of
@@ -18,11 +18,12 @@ SELECT totp_secret, totp_last_step FROM users WHERE id = ?;
 
 -- name: AcceptTOTPStep :execrows
 -- AcceptTOTPStep records step as the step of the code last accepted for
--- the account id, unless a code of that step or a later one has been
--- accepted already, or the account no longer holds sealed, the TOTP key
--- the code was checked against. So of two checks of one code at once,
--- only one changes the row. It returns how many rows it changed.
-UPDATE users SET totp_last_step = CAST(sqlc.arg(step) AS INTEGER)
+-- the account id, and drift as that code's drift, in the one statement,
+-- unless a code of that step or a later one has been accepted already, or
+-- the account no longer holds sealed, the TOTP key the code was checked
+-- against. So of two checks of one code at once, only one changes the
+-- row. It returns how many rows it changed.
+UPDATE users SET totp_last_step = CAST(sqlc.arg(step) AS INTEGER), totp_drift = CAST(sqlc.arg(drift) AS INTEGER)
 WHERE id = sqlc.arg(id) AND totp_secret = sqlc.arg(sealed) AND totp_last_step < sqlc.arg(step);
 
 -- name: DeleteRecoveryCodes :exec

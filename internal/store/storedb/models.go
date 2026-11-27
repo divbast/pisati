@@ -162,6 +162,7 @@ type User struct {
 	PasswordHash    sql.NullString
 	TotpSecret      []byte
 	TotpLastStep    sql.NullInt64
+	TotpDrift       int64
 	ApplicationNote sql.NullString
 	CreatedAt       int64
 	EnrolledAt      sql.NullInt64
