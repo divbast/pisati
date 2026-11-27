@@ -88,10 +88,12 @@ export const addedTerms: Readonly<Record<string, AddedTerms>> = {
         data: ["diceware-common"],
         says:
           "diceware.json: the wordlist of the Electronic Frontier Foundation, under the Creative Commons " +
-          "Attribution 4.0 International licence, https://creativecommons.org/licenses/by/4.0/, as NOTICE.md says.",
+          "Attribution 4.0 International licence, https://creativecommons.org/licenses/by/4.0/, as NOTICE.md says, " +
+          "taken from diceware, https://github.com/dmuth/diceware, by Douglas T. Muth, under the Apache License " +
+          "2.0 of diceware.txt below, https://www.apache.org/licenses/LICENSE-2.0.",
       },
     ],
-    texts: [zxcvbnLicence],
+    texts: [zxcvbnLicence, "diceware.txt"],
   },
   "@zxcvbn-ts/language-en": {
     sources: [

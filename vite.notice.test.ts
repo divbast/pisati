@@ -166,6 +166,9 @@ it("gives the installed dictionaries the terms of each of their sources", () => 
     "https://www.gutenberg.org/ebooks/3201",
     "Copyright (c) 2012-2016 Dan Wheeler and Dropbox, Inc.\nCopyright (c) 2021 @zxcvbn-ts",
     "Copyright (c) 2012 'Dominic Tarr'",
+    "https://github.com/dmuth/diceware, by Douglas T. Muth, under the Apache License 2.0 of diceware.txt below",
+    "diceware.txt:\n",
+    "Copyright 2015-2023 Douglas T. Muth",
     "Apache License\n                           Version 2.0, January 2004",
     "Any redistribution of this package must retain this notice.",
   ]) {
