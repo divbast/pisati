@@ -11,19 +11,21 @@ import (
 )
 
 const deleteOtherUserSessions = `-- name: DeleteOtherUserSessions :many
-DELETE FROM sessions WHERE user_id = ?1 AND id <> ?2
+DELETE FROM sessions WHERE user_id = ?1 AND id <> ?2 AND expires_at > ?3
 RETURNING public_id
 `
 
 type DeleteOtherUserSessionsParams struct {
 	UserID int64
 	Keep   int64
+	Now    int64
 }
 
 // DeleteOtherUserSessions deletes every session of user_id but the
-// session keep, and returns the public ID of each it deleted.
+// session keep and those that have expired at now, which the sweep
+// deletes, and returns the public ID of each it deleted.
 func (q *Queries) DeleteOtherUserSessions(ctx context.Context, arg DeleteOtherUserSessionsParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, deleteOtherUserSessions, arg.UserID, arg.Keep)
+	rows, err := q.db.QueryContext(ctx, deleteOtherUserSessions, arg.UserID, arg.Keep, arg.Now)
 	if err != nil {
 		return nil, err
 	}

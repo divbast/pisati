@@ -117,8 +117,9 @@ WHERE user_id = sqlc.arg(user_id) AND public_id = sqlc.arg(public_id) AND id <> 
 
 -- name: DeleteOtherUserSessions :many
 -- DeleteOtherUserSessions deletes every session of user_id but the
--- session keep, and returns the public ID of each it deleted.
-DELETE FROM sessions WHERE user_id = sqlc.arg(user_id) AND id <> sqlc.arg(keep)
+-- session keep and those that have expired at now, which the sweep
+-- deletes, and returns the public ID of each it deleted.
+DELETE FROM sessions WHERE user_id = sqlc.arg(user_id) AND id <> sqlc.arg(keep) AND expires_at > sqlc.arg(now)
 RETURNING public_id;
 
 -- The licence closes this file rather than opening it: sqlc copies the

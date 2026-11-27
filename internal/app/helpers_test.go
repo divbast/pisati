@@ -129,13 +129,18 @@ func newSessionsLogging(t testing.TB, s *store.Store, clock func() time.Time, ba
 }
 
 // logBuffer holds what a JSON slog handler writes to it, and is safe for
-// concurrent use.
+// concurrent use. When onWrite is set, each record written is given to it
+// first, as it is written.
 type logBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	mu      sync.Mutex
+	buf     bytes.Buffer
+	onWrite atomic.Pointer[func(record string)]
 }
 
 func (b *logBuffer) Write(p []byte) (int, error) {
+	if f := b.onWrite.Load(); f != nil {
+		(*f)(string(p))
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.Write(p)

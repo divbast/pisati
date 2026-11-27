@@ -846,6 +846,61 @@ func (f *Flows) endSetUp(ctx context.Context, q *storedb.Queries, t auth.Token) 
 	return nil
 }
 
+// stepsEnded is which of an account's second steps a change ends. The
+// zero stepsEnded is none, which endSecondSteps refuses.
+type stepsEnded uint8
+
+const (
+	// passwordSteps are the second steps after the account's password,
+	// which a change or a removal of the password, or of a factor beside
+	// it, ends: the password they proved may no longer be the account's.
+	passwordSteps stepsEnded = iota + 1
+	// allSteps are every second step of the account, as signing out
+	// everywhere else ends them.
+	allSteps
+)
+
+// endSecondSteps deletes the account user's second steps that which
+// names, through log's transaction, so that no sign-in whose first
+// factor passed before the change that ends them finishes after it. For
+// each one deleted unspent after a right password, whose code will never
+// come, it raises NoticeSecondStepFailed through log, as Sweep would
+// have once it expired. A which of no constant is a bug, and an error.
+func (f *Flows) endSecondSteps(ctx context.Context, log *logTx, user auth.UserID, which stepsEnded) error {
+	if err := f.Made(); err != nil {
+		return err
+	}
+	var ended []storedb.SweepFlowsRow
+	switch which {
+	case passwordSteps:
+		rows, err := log.q.DeletePasswordSecondSteps(ctx, sql.NullInt64{Int64: int64(user), Valid: true})
+		if err != nil {
+			return fmt.Errorf("the account's second steps cannot be deleted from the database: %w", err)
+		}
+		for _, r := range rows {
+			ended = append(ended, storedb.SweepFlowsRow(r))
+		}
+	case allSteps:
+		rows, err := log.q.DeleteUserSecondSteps(ctx, sql.NullInt64{Int64: int64(user), Valid: true})
+		if err != nil {
+			return fmt.Errorf("the account's second steps cannot be deleted from the database: %w", err)
+		}
+		for _, r := range rows {
+			ended = append(ended, storedb.SweepFlowsRow(r))
+		}
+	default:
+		return fmt.Errorf("app.Flows.endSecondSteps was asked to end the second steps %d, which are none, %s", which, bug)
+	}
+	for _, g := range ended {
+		if owner, ok := passwordUnfinished(g); ok {
+			if err := f.noticeUnfinished(ctx, log, owner, g); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // Sweep deletes every flow that has expired by now, spent or not, and
 // returns how many it deleted, those that expired first first, at most
 // 500 in each write transaction. With none expired, it writes nothing.

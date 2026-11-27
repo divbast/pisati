@@ -174,8 +174,10 @@ func (m *Manage) gate(s Session) error {
 // and current is the account's current password. It hashes the new
 // password with today's params and pepper before its transaction, which
 // holds the account to the password checked, stores the hash, records
-// password-changed, which raises the change's notice, and gives s a new
-// ID, its step-up kept; it returns the new session cookie. It returns:
+// password-changed, which raises the change's notice, ends the account's
+// second steps after a password, as Flows.endSecondSteps says, and gives
+// s a new ID, its step-up kept; it returns the new session cookie. It
+// returns:
 //   - the gate's errors, and *Forbidden for an account with no password;
 //   - *Invalid of FieldPasswordAgain with Mismatch when again is not raw,
 //     compared in constant time, before any other rule;
@@ -215,8 +217,12 @@ func (m *Manage) ChangePassword(ctx context.Context, s Session, current string, 
 		if err := m.creds.setPassword(ctx, q, now.ID, h); err != nil {
 			return err
 		}
+		log := m.log.in(q, ops)
 		ev := Event{Kind: EventPasswordChanged, Actor: ActorAccount, Agent: s.Agent()}
-		if err := m.log.in(q, ops).record(ctx, now.ID, ev); err != nil {
+		if err := log.record(ctx, now.ID, ev); err != nil {
+			return err
+		}
+		if err := m.flows.endSecondSteps(ctx, log, now.ID, passwordSteps); err != nil {
 			return err
 		}
 		var err error
@@ -234,8 +240,9 @@ func (m *Manage) ChangePassword(ctx context.Context, s Session, current string, 
 // is the account's current password and what is left meets the rules, as
 // account.Account.CanRemove says: judged first, and again inside the
 // transaction, which records method-removed for the password, raising
-// the change's notice, and gives s a new ID, its step-up kept; it returns
-// the new session cookie. A removal the rules refuse is a *Conflict that
+// the change's notice, ends the account's second steps after a password,
+// and gives s a new ID, its step-up kept; it returns the new session
+// cookie. A removal the rules refuse is a *Conflict that
 // wraps account.ErrLastMethod or account.ErrBelowRule; one of a password
 // the account no longer holds a *Conflict. It returns the gate's errors,
 // and the current credential's answers, as proveCurrent gives them.
@@ -284,8 +291,12 @@ func (m *Manage) remove(ctx context.Context, s Session, current string, device D
 		if err := clear(q, now.ID); err != nil {
 			return err
 		}
+		log := m.log.in(q, ops)
 		ev := Event{Kind: EventMethodRemoved, Factor: f, Actor: ActorAccount, Agent: s.Agent()}
-		if err := m.log.in(q, ops).record(ctx, now.ID, ev); err != nil {
+		if err := log.record(ctx, now.ID, ev); err != nil {
+			return err
+		}
+		if err := m.flows.endSecondSteps(ctx, log, now.ID, passwordSteps); err != nil {
 			return err
 		}
 		var err error
@@ -345,7 +356,7 @@ func (m *Manage) change(ctx context.Context, s Session, pr proof, device DeviceC
 		case !ok:
 			return &Unauthenticated{}
 		}
-		right, err := m.signIn.holdCurrent(ctx, q, now, pr, device)
+		right, err := m.signIn.holdCurrent(ctx, q, ops, now, pr, device)
 		switch {
 		case err != nil:
 			return err
@@ -553,8 +564,9 @@ func (m *Manage) RevokeSession(ctx context.Context, s Session, id account.Public
 // RevokeOthers signs out every session of s's account but s, and forgets
 // every browser the account signed in from but this one, whose device
 // cookie is device, so that each is judged by the name's own counter
-// again; it records other-sessions-revoked, and returns how many sessions
-// it ended. It returns the gate's errors.
+// again, and ends every second step of the account's sign-ins, so that
+// none under way finishes after; it records other-sessions-revoked, and
+// returns how many live sessions it ended. It returns the gate's errors.
 func (m *Manage) RevokeOthers(ctx context.Context, s Session, device DeviceCookie) (int, error) {
 	if err := m.gate(s); err != nil {
 		return 0, err
@@ -569,7 +581,11 @@ func (m *Manage) RevokeOthers(ctx context.Context, s Session, device DeviceCooki
 		if err := revokeDevices(ctx, q, user, device); err != nil {
 			return err
 		}
-		return m.log.in(q, ops).record(ctx, user, Event{Kind: EventOtherSessionsRevoked, Actor: ActorAccount, Agent: s.Agent()})
+		log := m.log.in(q, ops)
+		if err := m.flows.endSecondSteps(ctx, log, user, allSteps); err != nil {
+			return err
+		}
+		return log.record(ctx, user, Event{Kind: EventOtherSessionsRevoked, Actor: ActorAccount, Agent: s.Agent()})
 	})
 	if err != nil {
 		return 0, err

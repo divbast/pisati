@@ -867,12 +867,13 @@ func (s *Sessions) revoke(ctx context.Context, q *storedb.Queries, ops *opLog, s
 	return true, nil
 }
 
-// endOthers ends every session of sess's account but sess, through q,
-// inside the caller's transaction, and returns how many it ended; ops gets
-// the record of each one's end.
+// endOthers ends every live session of sess's account but sess, through
+// q, inside the caller's transaction, and returns how many it ended; ops
+// gets the record of each one's end. Sessions that have expired are left
+// to the sweep, as revoke leaves them, and are not counted.
 func (s *Sessions) endOthers(ctx context.Context, q *storedb.Queries, ops *opLog, sess Session) (int, error) {
 	ended, err := q.DeleteOtherUserSessions(ctx, storedb.DeleteOtherUserSessionsParams{
-		UserID: int64(sess.account.ID), Keep: sess.id,
+		UserID: int64(sess.account.ID), Keep: sess.id, Now: s.clock().UnixMilli(),
 	})
 	if err != nil {
 		return 0, fmt.Errorf("the account's other sessions cannot be deleted from the database: %w", err)

@@ -83,6 +83,55 @@ func (q *Queries) DeleteFlow(ctx context.Context, idHash []byte) ([]DeleteFlowRo
 	return items, nil
 }
 
+const deletePasswordSecondSteps = `-- name: DeletePasswordSecondSteps :many
+DELETE FROM flows WHERE user_id = ? AND kind = 'second-step' AND first_factor = 'password'
+RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at
+`
+
+type DeletePasswordSecondStepsRow struct {
+	Kind         string
+	UserID       sql.NullInt64
+	SpentAt      sql.NullInt64
+	FirstFactor  sql.NullString
+	AgentBrowser string
+	AgentSystem  string
+	CreatedAt    int64
+}
+
+// DeletePasswordSecondSteps deletes every second step of a sign-in of the
+// account user_id that followed its password, and returns each as
+// DeleteFlow returns a flow.
+func (q *Queries) DeletePasswordSecondSteps(ctx context.Context, userID sql.NullInt64) ([]DeletePasswordSecondStepsRow, error) {
+	rows, err := q.db.QueryContext(ctx, deletePasswordSecondSteps, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeletePasswordSecondStepsRow
+	for rows.Next() {
+		var i DeletePasswordSecondStepsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.UserID,
+			&i.SpentAt,
+			&i.FirstFactor,
+			&i.AgentBrowser,
+			&i.AgentSystem,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteSetUpFlow = `-- name: DeleteSetUpFlow :exec
 DELETE FROM flows WHERE id_hash = ? AND kind IN ('totp-setup', 'new-codes')
 `
@@ -93,6 +142,54 @@ DELETE FROM flows WHERE id_hash = ? AND kind IN ('totp-setup', 'new-codes')
 func (q *Queries) DeleteSetUpFlow(ctx context.Context, idHash []byte) error {
 	_, err := q.db.ExecContext(ctx, deleteSetUpFlow, idHash)
 	return err
+}
+
+const deleteUserSecondSteps = `-- name: DeleteUserSecondSteps :many
+DELETE FROM flows WHERE user_id = ? AND kind = 'second-step'
+RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at
+`
+
+type DeleteUserSecondStepsRow struct {
+	Kind         string
+	UserID       sql.NullInt64
+	SpentAt      sql.NullInt64
+	FirstFactor  sql.NullString
+	AgentBrowser string
+	AgentSystem  string
+	CreatedAt    int64
+}
+
+// DeleteUserSecondSteps deletes every second step of a sign-in of the
+// account user_id, and returns each as DeleteFlow returns a flow.
+func (q *Queries) DeleteUserSecondSteps(ctx context.Context, userID sql.NullInt64) ([]DeleteUserSecondStepsRow, error) {
+	rows, err := q.db.QueryContext(ctx, deleteUserSecondSteps, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteUserSecondStepsRow
+	for rows.Next() {
+		var i DeleteUserSecondStepsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.UserID,
+			&i.SpentAt,
+			&i.FirstFactor,
+			&i.AgentBrowser,
+			&i.AgentSystem,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const failClaimedFlow = `-- name: FailClaimedFlow :one

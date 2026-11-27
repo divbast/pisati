@@ -1045,14 +1045,36 @@ func (s *SignIn) countChanged(ctx context.Context, acct account.Account, device 
 }
 
 // proof is what a check of the current credential found before the
-// change it guards: for a password, the hash it matched; for a code, the
-// code as it parsed, the zero Code for one of no form, which matches
-// nothing. holdCurrent ends the check inside the change's transaction.
-type proof struct {
-	ask  Ask
+// change it guards, which holdCurrent ends inside the change's
+// transaction: *passwordProof or *codeProof. Each is a pointer type, so a
+// value of the struct alone is no proof.
+//
+//sumtype:decl
+type proof interface {
+	proof()
+}
+
+// passwordProof is a current password that was right: hash is the hash
+// it matched.
+type passwordProof struct {
 	hash auth.Hash
+}
+
+// codeProof is a code of the account's app, as it parsed, the zero Code
+// for one of no form, which matches nothing: only the change's
+// transaction checks it, as it takes it.
+type codeProof struct {
 	code auth.Code
 }
+
+func (*passwordProof) proof() {}
+func (*codeProof) proof()     {}
+
+// Each variant is a proof as a pointer, and only as one.
+var (
+	_ proof = (*passwordProof)(nil)
+	_ proof = (*codeProof)(nil)
+)
 
 // proveCurrent checks current, the current credential a form gave for
 // acct, as it was typed, before the change it guards, as what Asks says
@@ -1067,54 +1089,69 @@ func (s *SignIn) proveCurrent(ctx context.Context, acct account.Account, current
 	error,
 ) {
 	if err := s.Made(); err != nil {
-		return proof{}, err
+		return nil, err
 	}
 	switch ask := Asks(acct); ask {
 	case AskPassword:
 		h, err := s.checkCurrent(ctx, acct, current, device)
-		return proof{ask: ask, hash: h}, err
+		if err != nil {
+			return nil, err
+		}
+		return &passwordProof{hash: h}, nil
 	case AskCode:
 		at := &attempt{step: stepCurrentCode, account: acct.PublicID, known: true}
 		who := AccountName(acct)
 		wait, admitted, err := s.throttle.Check(ctx, who, device)
 		if err != nil {
-			return proof{}, err
+			return nil, err
 		}
 		if !admitted {
 			if err := s.note(ctx, s.store.Queries(), at, who, device); err != nil {
-				return proof{}, err
+				return nil, err
 			}
 			s.tell(ctx, at, &Throttled{RetryAfter: wait})
-			return proof{}, &RateLimited{RetryAfter: wait}
+			return nil, &RateLimited{RetryAfter: wait}
 		}
 		code, err := auth.ParseCode(current)
 		if err != nil {
 			code = auth.Code{}
 		}
-		return proof{ask: ask, code: code}, nil
+		return &codeProof{code: code}, nil
 	case AskPasskey:
-		return proof{}, &Forbidden{}
+		return nil, &Forbidden{}
 	default:
-		return proof{}, fmt.Errorf("app.Asks gave %d, which app.SignIn does not know, %s", ask, bug)
+		return nil, fmt.Errorf("app.Asks gave %d, which app.SignIn does not know, %s", ask, bug)
 	}
 }
 
 // holdCurrent ends proveCurrent's check of pr inside the transaction q
 // runs in, the one that makes the change it guards, with acct as that
-// transaction reads it, and reports whether the change may go on. A
-// password is held to the hash it matched, by passCurrent. A code is
-// judged by the throttle again, then checked against the account's app,
-// which takes it when it is right, and its outcome recorded: a right one
-// passed, a wrong one a failure, logged as refused; then it returns false,
-// and the caller commits that failure alone. A code the throttle no
-// longer admits is a *RateLimited, which rolls the transaction back.
-func (s *SignIn) holdCurrent(ctx context.Context, q *storedb.Queries, acct account.Account, pr proof,
+// transaction reads it, and reports whether the change may go on; never
+// true beside an error. A password is held to the hash it matched, by
+// passCurrent. A code is judged by the throttle again, then checked
+// against the account's app, which takes it when it is right, and its
+// outcome recorded: a right one passed, a wrong one a failure, whose
+// refusal ops holds for the operator's log, written once the transaction
+// commits; then it returns false, and the caller commits that failure
+// alone. A code the throttle no longer admits is a *RateLimited, which
+// rolls the transaction back. A nil pr, or one of no variant, is a bug,
+// and an error.
+func (s *SignIn) holdCurrent(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account, pr proof,
 	device DeviceCookie,
 ) (bool, error) {
-	switch pr.ask {
-	case AskPassword:
-		return true, s.passCurrent(ctx, q, acct, pr.hash, device)
-	case AskCode:
+	switch pr := pr.(type) {
+	case *passwordProof:
+		if pr == nil {
+			break
+		}
+		if err := s.passCurrent(ctx, q, acct, pr.hash, device); err != nil {
+			return false, err
+		}
+		return true, nil
+	case *codeProof:
+		if pr == nil {
+			break
+		}
 		at := &attempt{step: stepCurrentCode, account: acct.PublicID, known: true}
 		who := AccountName(acct)
 		wait, admitted, err := s.throttle.check(ctx, q, who, device)
@@ -1139,14 +1176,11 @@ func (s *SignIn) holdCurrent(ctx context.Context, q *storedb.Queries, acct accou
 		case !admitted:
 			return false, &RateLimited{RetryAfter: wait}
 		case !right:
-			s.refusedLog(ctx, at, acct.PublicID.String())
+			ops.add(func(ctx context.Context) { s.refusedLog(ctx, at, acct.PublicID.String()) })
 		}
 		return right, nil
-	case AskPasskey:
-		return false, &Forbidden{}
-	default:
-		return false, fmt.Errorf("a current credential's proof asks for %d, which app.SignIn does not know, %s", pr.ask, bug)
 	}
+	return false, fmt.Errorf("a current credential's proof of the type %T is none that app.SignIn knows, %s", pr, bug)
 }
 
 // stepUp steps sess up, as StepUp.Password describes, through the

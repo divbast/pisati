@@ -4,9 +4,11 @@
 package app_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -659,24 +661,31 @@ func TestRevokeSession(t *testing.T) {
 	}
 }
 
-// TestRevokeOthers: a fresh session signs out every other session of its
-// account, and the other browsers' device rows go with them, but this
-// browser's: the log tells of it once; another account is untouched.
+// TestRevokeOthers: a fresh session signs out every other live session of
+// its account, and the other browsers' device rows go with them, but this
+// browser's; a session that has expired already is left to the sweep, and
+// not counted; the log tells of it once, with no notice; another account
+// is untouched.
 func TestRevokeOthers(t *testing.T) {
 	w := newManageWorld(t)
-	a, key, _ := w.alice(t)
+	a, _, _ := w.alice(t)
 	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
-	signIn := func(device app.DeviceCookie) (string, app.DeviceCookie) {
-		t.Helper()
-		w.clock.set(w.now().Add(totpStep))
-		tok := w.toSecondStep(t, "alice", auth.Token{})
-		r := w.secondWith(t, app.CodeAttempt{Flow: tok, Code: w.totpCode(t, key), Agent: firefoxOnMac, Device: device})
-		in := w.wantSignedIn(t, r, a.ID, auth.MethodPasswordTOTP, account.ScopeFull)
-		return in.Session.Value, w.wantDevice(t, in.Device, a.ID)
-	}
-	value, here := signIn(app.DeviceCookie{})
-	other, there := signIn(app.DeviceCookie{})
+	value, other, expired := w.signedIn(t, a), w.signedIn(t, a), w.signedIn(t, a)
+	// Expired an hour ago, unused since: the sweep's to delete. A new
+	// session prunes such ones, so it is aged once the others are made.
+	old := ms(at.Add(-2 * auth.IdleLimit))
+	exec(t, w.s, `UPDATE sessions SET created_at = ?, last_seen_at = ?, expires_at = ? WHERE id_hash = ?`, old, old,
+		old+auth.IdleLimit.Milliseconds(), hashOf(t, expired))
 	bobs := renewWith(t, w.sessions, bob.ID, auth.MethodPasskey, firefoxOnMac).Value
+	device := func() app.DeviceCookie {
+		t.Helper()
+		c, err := w.throttle.Succeed(t.Context(), a.ID, app.DeviceCookie{})
+		if err != nil {
+			t.Fatalf("Succeed: %v", err)
+		}
+		return w.wantDevice(t, c, a.ID)
+	}
+	here, there := device(), device()
 	devices := func() int {
 		t.Helper()
 		return count(t, w.s, `SELECT count(*) FROM device_cookies WHERE user_id = ?`, a.ID)
@@ -686,9 +695,10 @@ func TestRevokeOthers(t *testing.T) {
 	}
 	n, err := w.manage.RevokeOthers(t.Context(), loaded(t, w.sessions, value, "alice"), here)
 	if err != nil || n != 1 {
-		t.Fatalf("RevokeOthers = %d, %v; want 1", n, err)
+		t.Fatalf("RevokeOthers = %d, %v; want 1, the live other session alone", n, err)
 	}
 	wantNoSession(t, w.sessions, other, "the other session")
+	wantNoSession(t, w.sessions, expired, "the expired session")
 	wantUser(t, w.sessions, value, a.ID, "this session")
 	wantUser(t, w.sessions, bobs, bob.ID, "bob's session")
 	if devices() != 1 {
@@ -704,8 +714,96 @@ func TestRevokeOthers(t *testing.T) {
 			t.Error("this browser's device row went")
 		}
 	}
-	if got := w.eventsOf(t, a.ID); !slices.Contains(got, "other-sessions-revoked") {
-		t.Errorf("events %q, want other-sessions-revoked", got)
+	if got := w.eventsOf(t, a.ID); !slices.Equal(got, []string{"other-sessions-revoked"}) {
+		t.Errorf("events %q, want other-sessions-revoked alone", got)
+	}
+	if got := w.noticesOf(t, a.ID); len(got) != 0 {
+		t.Errorf("notices %q, want none", got)
+	}
+}
+
+// TestChangesEndPendingSecondSteps: a sign-in whose password passed
+// before a change of the password, its removal, or "sign out everywhere
+// else", never finishes after it: its second step starts over, and,
+// unfinished after a right password, tells the account so, as its
+// sweep would have. A password's change and removal end only the second
+// steps after a password; signing out everywhere else ends every one.
+func TestChangesEndPendingSecondSteps(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// change makes the change for the session sess.
+		change func(w *manageWorld, sess app.Session) error
+		// providerEnded is whether the change ends a second step after
+		// the provider too.
+		providerEnded bool
+	}{
+		{"a change of the password", func(w *manageWorld, sess app.Session) error {
+			_, err := w.manage.ChangePassword(t.Context(), sess, aliceTyped, newPhrase, newPhrase, app.DeviceCookie{})
+			return err
+		}, false},
+		{"the password's removal", func(w *manageWorld, sess app.Session) error {
+			_, err := w.manage.RemovePassword(t.Context(), sess, aliceTyped, app.DeviceCookie{})
+			return err
+		}, false},
+		{"signing out everywhere else", func(w *manageWorld, sess app.Session) error {
+			_, err := w.manage.RevokeOthers(t.Context(), sess, app.DeviceCookie{})
+			return err
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newManageWorld(t)
+			a, key, _ := w.alice(t)
+			w.passkey(t, a.ID)
+			sess := loaded(t, w.sessions, w.signedIn(t, a), "alice")
+			pending := w.toSecondStep(t, "alice", auth.Token{})
+			provider, err := w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(a.ID), chromeOnLinux,
+				&app.SecondStepState{First: app.FirstProvider})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.change(w, sess); err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			if r := w.second(t, pending, w.totpCode(t, key), firefoxOnMac); !sameResult(r, &app.StartOver{}) {
+				t.Errorf("the second step after %s: %T, want *app.StartOver", tc.name, r)
+			}
+			if _, live, err := w.flows.Load(t.Context(), token(t, provider.Value), app.FlowSecondStep); err != nil ||
+				live == tc.providerEnded {
+				t.Errorf("after %s the provider's second step loads %t, %v; want it ended %t", tc.name, live, err,
+					tc.providerEnded)
+			}
+			if got := w.noticesOf(t, a.ID); !slices.Contains(got, "second-step-failed") {
+				t.Errorf("notices %q, want second-step-failed among them", got)
+			}
+		})
+	}
+}
+
+// TestCurrentCodeRefusalLoggedOnceCommitted: a wrong current code is told
+// to the operator's log once its failure has committed, not before: a
+// request whose context ends as that line is written still counts the
+// failure.
+func TestCurrentCodeRefusalLoggedOnceCommitted(t *testing.T) {
+	w := newManageWorld(t)
+	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
+	w.passkey(t, bob.ID)
+	w.totp(t, bob.ID)
+	sess := loaded(t, w.sessions, renewWith(t, w.sessions, bob.ID, auth.MethodPasskey, firefoxOnMac).Value, "bob")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ends := func(record string) {
+		if strings.Contains(record, `"step":"current-code"`) {
+			cancel()
+		}
+	}
+	w.logs.onWrite.Store(&ends)
+	_, err := w.manage.RemoveTOTP(ctx, sess, "000000", app.DeviceCookie{})
+	wantRefusedAs(t, "a wrong current code", err, app.FieldCurrentCode, app.Wrong)
+	if got := w.failures(t, "bob"); got != 1 {
+		t.Errorf("%d failures, want the wrong code's, committed before its log line", got)
+	}
+	if n := strings.Count(w.logs.String(), `"step":"current-code"`); n != 1 {
+		t.Errorf("the wrong code logged %d times, want once", n)
 	}
 }
 

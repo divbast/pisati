@@ -81,6 +81,19 @@ RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, cr
 -- as a sign-in or a proof ends the browser's set-up.
 DELETE FROM flows WHERE id_hash = ? AND kind IN ('totp-setup', 'new-codes');
 
+-- name: DeleteUserSecondSteps :many
+-- DeleteUserSecondSteps deletes every second step of a sign-in of the
+-- account user_id, and returns each as DeleteFlow returns a flow.
+DELETE FROM flows WHERE user_id = ? AND kind = 'second-step'
+RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at;
+
+-- name: DeletePasswordSecondSteps :many
+-- DeletePasswordSecondSteps deletes every second step of a sign-in of the
+-- account user_id that followed its password, and returns each as
+-- DeleteFlow returns a flow.
+DELETE FROM flows WHERE user_id = ? AND kind = 'second-step' AND first_factor = 'password'
+RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

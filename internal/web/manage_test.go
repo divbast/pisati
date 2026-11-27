@@ -422,26 +422,26 @@ func loadedID(t *testing.T, p *pisati, c *http.Cookie) string {
 
 // TestRevokeOthers: signing out everywhere else ends every other session
 // of the account, and forgets the other browsers' device rows, but this
-// browser's; another account is untouched.
+// browser's; the log tells of it once, with no notice; another account is
+// untouched.
 func TestRevokeOthers(t *testing.T) {
 	t.Parallel()
 
-	p, clock, a, key, _, _ := managed(t)
+	p, _, a, _, _, here := managed(t)
 	bob := p.account("bob", account.RoleUser)
 	bobs := p.signIn(bob, auth.MethodPasskey, firefoxOnMac)
-	signIn := func() *browser {
+	other := p.signIn(a, auth.MethodPasswordTOTP, auth.Agent{Browser: auth.BrowserChrome, System: auth.SystemWindows})
+	device := func() *http.Cookie {
 		t.Helper()
-		clock.set(clock.now().Add(30 * time.Second))
-		b := p.newBrowser(t, nil)
-		flow := b.keep(b.p.post("/login", fields("alice", phrase, ""))).Header().Get("Location")
-		if flow != "/login/code" {
-			t.Fatalf("the sign-in went to %q", flow)
+		c, err := p.throttle.Succeed(t.Context(), a.ID, app.DeviceCookie{})
+		if err != nil {
+			t.Fatalf("Succeed: %v", err)
 		}
-		w := b.post("/login/code", url.Values{"code": {p.code(key)}})
-		wantRedirect(t, w, "/account", "the sign-in")
-		return b
+		return requestCookie(c.Name, c.Value)
 	}
-	here, there := signIn(), signIn()
+	mine := device()
+	here.cookies[mine.Name] = mine
+	device()
 	if n := p.count(`SELECT count(*) FROM device_cookies WHERE user_id = ?`, a.ID); n != 2 {
 		t.Fatalf("%d device rows, want 2", n)
 	}
@@ -453,7 +453,7 @@ func TestRevokeOthers(t *testing.T) {
 	}
 	wantRedirect(t, here.postFrom("/account", "/account/sessions/revoke-others", url.Values{}), "/account",
 		"signing out everywhere else")
-	if p.loads(there.cookies[sessionCookie].Value) {
+	if p.loads(other.Value) {
 		t.Error("the other browser's session still loads")
 	}
 	if !p.loads(here.cookies[sessionCookie].Value) || !p.loads(bobs.Value) {
@@ -462,9 +462,27 @@ func TestRevokeOthers(t *testing.T) {
 	if n := p.count(`SELECT count(*) FROM device_cookies WHERE user_id = ?`, a.ID); n != 1 {
 		t.Errorf("%d device rows, want this browser's alone", n)
 	}
-	if got := p.eventKinds(a.ID); !slices.Contains(got, "other-sessions-revoked") {
-		t.Errorf("events %q, want other-sessions-revoked", got)
+	if got := p.eventKinds(a.ID); !slices.Equal(got, []string{"other-sessions-revoked"}) {
+		t.Errorf("events %q, want other-sessions-revoked alone", got)
 	}
+	if got := p.noticeKinds(a.ID); len(got) != 0 {
+		t.Errorf("notices %q, want none", got)
+	}
+}
+
+// TestPasswordChangeEndsPendingSecondSteps: a sign-in whose password
+// passed in another browser before the password changed is sent to start
+// again at its code, even with the right one.
+func TestPasswordChangeEndsPendingSecondSteps(t *testing.T) {
+	t.Parallel()
+
+	p, _, _, key, _, b := managed(t)
+	flow := p.toCode("alice", "")
+	wantRedirect(t, b.postFrom("/account", "/account/password", current(phrase, "password", newPhrase, "password-again",
+		newPhrase)), "/account?changed", "the change")
+	w := p.submitCode(p.code(key), "", flow)
+	wantPage(t, w, "Start again", "", "the code after the change")
+	wantNoSessionSet(t, w, "the code after the change")
 }
 
 // TestChangePassword: the account's page changes the password with the
