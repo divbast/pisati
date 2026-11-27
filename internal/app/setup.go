@@ -58,8 +58,8 @@ type Setup struct {
 	sessions *Sessions
 	token    auth.SetupToken
 	logger   *slog.Logger
-	// done is whether Done has found an owner that has set up how it signs
-	// in. It is never cleared: the site keeps an owner once it has one,
+	// done is whether State has found an owner that has set up how it
+	// signs in. It is never cleared: the site keeps an owner once it has one,
 	// as ownership only moves, and the owner's account is never deleted.
 	done atomic.Bool
 }
@@ -105,30 +105,53 @@ func (s *Setup) HasToken() bool {
 	return s != nil && s.token.Configured()
 }
 
-// Done reports whether the site is set up: whether it has an owner that
-// has set up how it signs in, which pisati user create may have made as
-// well as Begin. Once it finds one, it answers true from then on without
-// reading the database; until then, each call reads it, so that the owner
-// counts as soon as it has set up how it signs in.
-func (s *Setup) Done(ctx context.Context) (bool, error) {
+// SiteState is how far the site is set up. The zero SiteState is none.
+type SiteState uint8
+
+// The states of a site.
+const (
+	// SiteNoOwner is a site with no owner.
+	SiteNoOwner SiteState = iota + 1
+	// SiteOwnerNotSetUp is a site whose owner has not set up how it signs
+	// in.
+	SiteOwnerNotSetUp
+	// SiteSetUp is a site whose owner has set up how it signs in.
+	SiteSetUp
+)
+
+// State reports how far the site is set up: SiteSetUp once it has an
+// owner that has set up how it signs in, which pisati user create may have
+// made as well as Begin, and from then on without reading the database;
+// until then, each call reads it, so that the owner counts as soon as it
+// has set up how it signs in.
+func (s *Setup) State(ctx context.Context) (SiteState, error) {
 	if err := s.Made(); err != nil {
-		return false, err
+		return 0, err
 	}
 	if s.done.Load() {
-		return true, nil
+		return SiteSetUp, nil
 	}
 	enrolled, err := s.store.Queries().OwnerEnrolled(ctx)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return false, nil
+		return SiteNoOwner, nil
 	case err != nil:
-		return false, fmt.Errorf("whether the site's owner has set up how it signs in cannot be read from the database: %w",
+		return 0, fmt.Errorf("whether the site's owner has set up how it signs in cannot be read from the database: %w",
 			err)
+	case !enrolled:
+		return SiteOwnerNotSetUp, nil
 	}
-	if enrolled {
-		s.done.Store(true)
+	s.done.Store(true)
+	return SiteSetUp, nil
+}
+
+// Done reports whether the site is set up, as State says: SiteSetUp.
+func (s *Setup) Done(ctx context.Context) (bool, error) {
+	st, err := s.State(ctx)
+	if err != nil {
+		return false, err
 	}
-	return enrolled, nil
+	return st == SiteSetUp, nil
 }
 
 // Begin makes the site's owner for the visitor who typed the setup token

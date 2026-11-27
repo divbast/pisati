@@ -55,8 +55,9 @@ func TestStatePersists(t *testing.T) {
 	ctx := t.Context()
 	checks := harness.NewChecks(t)
 	state := stateMount(t, e)
+	tokened := withSetupToken(t, e, image, serving(image, state))
 
-	first, err := e.Serve(ctx, t, &harness.ServeSpec{Run: withSetupToken(t, serving(image, state)), AppPort: appPort})
+	first, err := e.Serve(ctx, t, &harness.ServeSpec{Run: tokened, AppPort: appPort})
 	if err != nil {
 		checks.True("the first container serves", false, err.Error())
 		return
@@ -105,7 +106,7 @@ func TestStatePersists(t *testing.T) {
 	}
 	same(checks, "pisati migrate leaves the database the first start left", database, left, migrated)
 
-	third, err := e.Serve(ctx, t, &harness.ServeSpec{Run: withSetupToken(t, serving(image, state)), AppPort: appPort})
+	third, err := e.Serve(ctx, t, &harness.ServeSpec{Run: tokened, AppPort: appPort})
 	if err != nil {
 		checks.True("a third container serves from the same volume", false, err.Error())
 		return

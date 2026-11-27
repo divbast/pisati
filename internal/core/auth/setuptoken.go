@@ -26,6 +26,9 @@ var (
 	// ErrSetupTokenForm is a setup token not written in base64, in one
 	// alphabet, standard or URL.
 	ErrSetupTokenForm = errors.New("the setup token is not written in base64")
+	// ErrSetupTokenZero is a setup token whose bytes are all zero, which
+	// no random source gives.
+	ErrSetupTokenZero = errors.New("the setup token's bytes are all zero")
 )
 
 // SetupToken is the secret the operator gives Pisati, in a file, so that
@@ -49,8 +52,9 @@ type SetupToken struct {
 // none, as openssl rand -base64 32 writes it. Any other line break, a
 // space, a character of neither alphabet, characters of both, padding out
 // of place, and bits the last character leaves unused set, are
-// ErrSetupTokenForm; fewer bytes, ErrSetupTokenShort. It does not change
-// text.
+// ErrSetupTokenForm; fewer bytes, ErrSetupTokenShort; bytes that are all
+// zero, which no random source gives, ErrSetupTokenZero. It does not
+// change text.
 func ParseSetupToken(text []byte) (SetupToken, error) {
 	b, err := decodeSetupToken(text)
 	// Cleared as a best effort: the token's copies in memory are fewer,
@@ -82,6 +86,16 @@ func decodeSetupToken(text []byte) ([]byte, error) {
 	if n < SetupTokenMinBytes {
 		clear(b)
 		return nil, ErrSetupTokenShort
+	}
+	// OR'd byte by byte, so that the check takes the same time for every
+	// token of its length.
+	var seen byte
+	for _, c := range b[:n] {
+		seen |= c
+	}
+	if seen == 0 {
+		clear(b)
+		return nil, ErrSetupTokenZero
 	}
 	return b[:n], nil
 }

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 
@@ -84,6 +85,9 @@ func TestParseSetupToken(t *testing.T) {
 		{"padding where none belongs", raw[:40] + "====", auth.ErrSetupTokenForm},
 		{"= inside it", std[:20] + "=" + std[21:], auth.ErrSetupTokenForm},
 		{"the unused bits set", unused, auth.ErrSetupTokenForm},
+		{"32 zero bytes", base64.StdEncoding.EncodeToString(make([]byte, 32)) + "\n", auth.ErrSetupTokenZero},
+		{"48 zero bytes in base64url", base64.RawURLEncoding.EncodeToString(make([]byte, 48)), auth.ErrSetupTokenZero},
+		{"31 zero bytes", base64.StdEncoding.EncodeToString(make([]byte, 31)), auth.ErrSetupTokenShort},
 	}
 	for _, c := range refused {
 		tok, err := auth.ParseSetupToken([]byte(c.text))
@@ -96,6 +100,13 @@ func TestParseSetupToken(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), strings.TrimSpace(c.text)) && strings.TrimSpace(c.text) != "" {
 			t.Errorf("%s: the error %q repeats the text", c.name, err)
 		}
+	}
+
+	// One byte not zero is enough.
+	almost := make([]byte, 32)
+	almost[31] = 1
+	if _, err := auth.ParseSetupToken([]byte(base64.StdEncoding.EncodeToString(almost))); err != nil {
+		t.Errorf("31 zero bytes and a one: ParseSetupToken error %v, want none", err)
 	}
 
 	// The text is the caller's: ParseSetupToken changes none of it.
@@ -186,6 +197,8 @@ func FuzzParseSetupToken(f *testing.F) {
 		base64.StdEncoding.EncodeToString(seed) + "\r\n",
 		base64.StdEncoding.EncodeToString(seed)[:20] + "\n" + base64.StdEncoding.EncodeToString(seed)[20:],
 		"+" + base64.RawURLEncoding.EncodeToString(seed)[1:],
+		base64.StdEncoding.EncodeToString(make([]byte, 32)) + "\n",
+		base64.RawURLEncoding.EncodeToString(make([]byte, 64)),
 	} {
 		f.Add([]byte(s))
 	}
@@ -197,8 +210,8 @@ func FuzzParseSetupToken(f *testing.F) {
 		}
 		b, decodes := decodeLeniently(text)
 		if err != nil {
-			if err != auth.ErrSetupTokenShort && err != auth.ErrSetupTokenForm { //nolint:errorlint // its sentinels come unwrapped, as its doc says
-				t.Fatalf("ParseSetupToken(%q) error %v, which is neither of its two", text, err)
+			if err != auth.ErrSetupTokenShort && err != auth.ErrSetupTokenForm && err != auth.ErrSetupTokenZero { //nolint:errorlint // its sentinels come unwrapped, as its doc says
+				t.Fatalf("ParseSetupToken(%q) error %v, which is none of its three", text, err)
 			}
 			if tok.Configured() || tok.Matches(string(text)) {
 				t.Fatalf("ParseSetupToken(%q) refused it with %v, but gave a token", text, err)
@@ -206,10 +219,13 @@ func FuzzParseSetupToken(f *testing.F) {
 			if err == auth.ErrSetupTokenShort && (!decodes || len(b) >= auth.SetupTokenMinBytes) { //nolint:errorlint // as above
 				t.Fatalf("ParseSetupToken(%q) found it short, but it decodes to %d bytes, %t", text, len(b), decodes)
 			}
+			if err == auth.ErrSetupTokenZero && (!decodes || len(b) < auth.SetupTokenMinBytes || !allZero(b)) { //nolint:errorlint // as above
+				t.Fatalf("ParseSetupToken(%q) found it all zero, but it decodes to %x, %t", text, b, decodes)
+			}
 			return
 		}
-		if !decodes || len(b) < auth.SetupTokenMinBytes {
-			t.Fatalf("ParseSetupToken(%q) took it, but it decodes to %d bytes, %t", text, len(b), decodes)
+		if !decodes || len(b) < auth.SetupTokenMinBytes || allZero(b) {
+			t.Fatalf("ParseSetupToken(%q) took it, but it decodes to %x, %t", text, b, decodes)
 		}
 		if !tok.Configured() || !tok.Matches(string(text)) {
 			t.Fatalf("ParseSetupToken(%q) gave a token that is configured %t, or does not match its text", text, tok.Configured())
@@ -227,6 +243,11 @@ func FuzzParseSetupToken(f *testing.F) {
 			t.Fatalf("the token of %q matches %q, other bytes", text, s)
 		}
 	})
+}
+
+// allZero reports whether every byte of b is zero.
+func allZero(b []byte) bool {
+	return !slices.ContainsFunc(b, func(c byte) bool { return c != 0 })
 }
 
 // decodeLeniently returns the bytes text spells in base64, either

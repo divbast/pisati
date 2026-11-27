@@ -26,7 +26,7 @@ func TestMetricsOnlyInternal(t *testing.T) {
 	ctx := t.Context()
 
 	s, err := e.Serve(ctx, t, &harness.ServeSpec{
-		Run:        withSetupToken(t, serving(image, stateMount(t, e))),
+		Run:        withSetupToken(t, e, image, serving(image, stateMount(t, e))),
 		AppPort:    appPort,
 		HealthPort: healthPort,
 	})

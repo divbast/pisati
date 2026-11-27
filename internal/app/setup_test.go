@@ -364,6 +364,51 @@ func TestSetupDone(t *testing.T) {
 	}
 }
 
+// state returns what State says, failing the test on an error.
+func (w *setupWorld) state(t *testing.T) app.SiteState {
+	t.Helper()
+	st, err := w.setup.State(t.Context())
+	if err != nil {
+		t.Fatalf("State: %v", err)
+	}
+	return st
+}
+
+// TestSetupState reads how far the site is set up: no owner, though other
+// accounts; an owner the command line made, not yet set up; and the owner
+// set up, from then on without reading the database again, as Done.
+func TestSetupState(t *testing.T) {
+	t.Parallel()
+
+	w := newSetupWorld(t, auth.SetupToken{})
+	if got := w.state(t); got != app.SiteNoOwner {
+		t.Errorf("State with no account = %d, want SiteNoOwner", got)
+	}
+	w.newcomer(t, "uma", account.StateActive)
+	if got := w.state(t); got != app.SiteNoOwner {
+		t.Errorf("State with an account but no owner = %d, want SiteNoOwner", got)
+	}
+	owner, err := w.accounts.Create(t.Context(), app.ActorOperatorCLI, app.NewAccount{
+		Username: username(t, "olga"), Role: account.RoleOwner, State: account.StateActive, Origin: app.OriginCLI,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := w.state(t); got != app.SiteOwnerNotSetUp {
+			t.Errorf("State with an owner not yet set up = %d, want SiteOwnerNotSetUp", got)
+		}
+	}
+	exec(t, w.s, `UPDATE users SET enrolled_at = ? WHERE id = ?`, ms(w.now()), owner.ID)
+	if got := w.state(t); got != app.SiteSetUp || !w.done(t) {
+		t.Errorf("State once the owner is set up = %d, Done %t; want SiteSetUp, true", got, w.done(t))
+	}
+	exec(t, w.s, `UPDATE users SET enrolled_at = NULL WHERE id = ?`, owner.ID)
+	if got := w.state(t); got != app.SiteSetUp {
+		t.Errorf("State after it found the site set up = %d, want SiteSetUp", got)
+	}
+}
+
 // TestSetupAbandonedFreesThePlace leaves the owner the setup page made
 // without setting it up: until UnenrolledLimit after its making, a second
 // owner is refused; then the sweep of accounts never set up takes it, and

@@ -31,7 +31,7 @@ func TestServes(t *testing.T) {
 	e, image := underTest(t)
 	ctx := t.Context()
 
-	s, err := e.Serve(ctx, t, &harness.ServeSpec{Run: withSetupToken(t, serving(image, stateMount(t, e))), AppPort: appPort})
+	s, err := e.Serve(ctx, t, &harness.ServeSpec{Run: withSetupToken(t, e, image, serving(image, stateMount(t, e))), AppPort: appPort})
 	checks := harness.NewChecks(t)
 	if err != nil {
 		checks.True("GET / from the host gets an answer", false, err.Error())
@@ -52,6 +52,16 @@ func TestServes(t *testing.T) {
 			isPage(checks, what, resp)
 		}
 	}
+
+	// The token is given as an operator gives one, the container user's
+	// alone, so serve takes it and warns of nothing.
+	logs, err := s.C.Logs(ctx)
+	if err != nil {
+		checks.True("the container's log can be read", false, err.Error())
+		return
+	}
+	harness.Lacks(t, "serve's log warns of no setup token file", "setup token file", logs)
+	harness.Lacks(t, "serve's log says nothing of the site not set up", "site not set up", logs)
 }
 
 // notSetUpTitle heads the page every page of a site not set up answers

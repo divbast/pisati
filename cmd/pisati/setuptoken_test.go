@@ -96,9 +96,10 @@ func TestServeRefusesShortSetupToken(t *testing.T) {
 		s.env["PISATI_SETUP_TOKEN_FILE"] = writeSetupToken(t, setupText(shortSetupSeed), 0o400)
 		holdPorts(t, s)
 		r := s.run(t, "serve")
+		// The approved line exactly, with no full stop after the command.
 		mustRefuseBeforeState(t, r, s.state, "pisati: the setup token in the file that setup.token_file "+
 			"(PISATI_SETUP_TOKEN_FILE) names is too short. It must hold at least 32 random bytes, written in base64. "+
-			"Make one with: openssl rand -base64 32.")
+			"Make one with: openssl rand -base64 32")
 		mustHoldNoToken(t, "serve's output", r.stdout+r.stderr, shortSetupSeed)
 	})
 	t.Run("in the credential", func(t *testing.T) {
@@ -107,7 +108,7 @@ func TestServeRefusesShortSetupToken(t *testing.T) {
 		holdPorts(t, s)
 		r := s.run(t, "serve")
 		mustRefuseBeforeState(t, r, s.state, "pisati: the setup token in the credential pisati-setup-token is too short. "+
-			"It must hold at least 32 random bytes, written in base64. Make one with: openssl rand -base64 32.")
+			"It must hold at least 32 random bytes, written in base64. Make one with: openssl rand -base64 32")
 		mustHoldNoToken(t, "serve's output", r.stdout+r.stderr, shortSetupSeed)
 	})
 }
@@ -130,10 +131,21 @@ func TestServeRefusesSetupTokenFiles(t *testing.T) {
 			file: func(t *testing.T) string { return writeSetupToken(t, "not base64!\n", 0o400) },
 			want: func(string) string {
 				return "pisati: the setup token in the file that setup.token_file (PISATI_SETUP_TOKEN_FILE) names is not " +
-					"written in base64, on one line. It must hold at least 32 random bytes, written in base64. Make one " +
-					"with: openssl rand -base64 32. Pisati does not show what it holds."
+					"written in base64, on one line. Pisati does not show what it holds. It must hold at least 32 random " +
+					"bytes, written in base64. Make one with: openssl rand -base64 32"
 			},
 			hide: "not base64!",
+		},
+		{
+			name: "zero bytes",
+			file: func(t *testing.T) string {
+				return writeSetupToken(t, base64.StdEncoding.EncodeToString(make([]byte, 32))+"\n", 0o400)
+			},
+			want: func(string) string {
+				return "pisati: the setup token in the file that setup.token_file (PISATI_SETUP_TOKEN_FILE) names holds " +
+					"only zero bytes, which are not random. It must hold at least 32 random bytes, written in base64. " +
+					"Make one with: openssl rand -base64 32"
+			},
 		},
 		{
 			name: "no such file",
@@ -236,6 +248,20 @@ func TestNotSetUpPage(t *testing.T) {
 	if status, body := get(t, http.MethodGet, public+"/link/"+tok); status != http.StatusOK ||
 		!strings.Contains(body, "Set up sign-in for oscar") {
 		t.Errorf("GET of the owner's link = %d, want 200 with its page:\n%s", status, body)
+	}
+	if code := v.stop(); code != 0 {
+		t.Errorf("serve exited %d", code)
+	}
+
+	// Started again with that owner not yet set up, serve names the fix
+	// that works: a setup token would make no second owner, nor would
+	// pisati user create.
+	v = s.serve(t)
+	found = v.stdout.logged(t, "site not set up")
+	if len(found) != 1 || found[0]["level"] != "WARN" || found[0]["fix"] != "the site has an owner that has not set up "+
+		"how it signs in. Run pisati user list to find the owner, then pisati user reset <name> --methods, which "+
+		"prints a new link that sets it up" {
+		t.Errorf("serve logged %v, want one warning naming pisati user list and pisati user reset --methods", found)
 	}
 	if code := v.stop(); code != 0 {
 		t.Errorf("serve exited %d", code)

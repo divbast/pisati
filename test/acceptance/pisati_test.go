@@ -14,10 +14,8 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -47,43 +45,77 @@ func pisatiEnv() map[string]string {
 }
 
 // Where a container here finds the setup token it is given: a file in a
-// directory of the test's own, mounted read-only, which setup.token_file
-// names in its variable.
+// volume of the test's own, mounted read-only, which setup.token_file
+// names in its variable. The file is the container's user's alone, as
+// the contract's user, uid and gid 65532, runs every container here.
 const (
-	setupTokenVar = "PISATI_SETUP_TOKEN_FILE"
-	setupTokenDir = "/run/pisati-setup"
-	setupTokenAt  = setupTokenDir + "/setup-token"
+	setupTokenVar  = "PISATI_SETUP_TOKEN_FILE"
+	setupTokenDir  = "/run/pisati-setup"
+	setupTokenName = "setup-token"
+	setupTokenAt   = setupTokenDir + "/" + setupTokenName
+	containerUser  = 65532
 )
 
-// withSetupToken returns spec with a new setup token: 32 random bytes in
-// standard base64 and a newline, as openssl rand -base64 32 writes them,
-// in a file of a directory tb removes when it ends, mounted read-only at
+// withSetupToken returns spec with a new setup token, as an operator
+// gives one: 32 random bytes in standard base64 and a newline, as openssl
+// rand -base64 32 writes them, in a file the container's user owns, mode
+// 0400, in a volume tb removes when it ends, mounted read-only at
 // setupTokenDir, which setup.token_file names. With a setup token, the
-// site serves its pages while it has no owner. The container's user does
-// not own the file, so it reads it, and enters its directory, as others
-// do: the file is 0444, and the directory 0755.
-func withSetupToken(tb testing.TB, spec harness.RunSpec) harness.RunSpec {
+// site serves its pages while it has no owner, and serve warns of nothing
+// about the file. A host file would be another user's, which the
+// container's user could read only as others do, and serve warns of that;
+// so the file is copied into the volume, through a container of image,
+// under the contract, that mounts it and has stopped: the engine's cp
+// gives the file to the container's user, as Docker's keeps the tar's
+// owner and Podman's makes it the container's.
+func withSetupToken(tb testing.TB, e harness.Engine, image string, spec harness.RunSpec) harness.RunSpec {
 	tb.Helper()
+	ctx := tb.Context()
+	vol, err := e.Volume(ctx, tb, "")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	mount := harness.Mount{Source: vol, Target: setupTokenDir, Volume: true}
+	copier, err := e.Start(ctx, tb, &harness.RunSpec{
+		Image: image, Network: "none", Confine: harness.Contract(tmpfsSize), Mounts: []harness.Mount{mount},
+		Entrypoint: []string{binary, "version"},
+	})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	if code, err := copier.WaitExit(ctx, harness.ServeWithin); err != nil || code != 0 {
+		tb.Fatalf("the container that takes the setup token exited %d: %v", code, err)
+	}
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
 		tb.Fatal(err)
 	}
-	dir := tb.TempDir()
-	file := filepath.Join(dir, "setup-token")
-	if err := os.WriteFile(file, []byte(base64.StdEncoding.EncodeToString(token)+"\n"), 0o400); err != nil {
+	text := []byte(base64.StdEncoding.EncodeToString(token) + "\n")
+	var archive bytes.Buffer
+	tw := tar.NewWriter(&archive)
+	if err := tw.WriteHeader(&tar.Header{
+		Typeflag: tar.TypeReg, Name: setupTokenName, Mode: 0o400, Size: int64(len(text)),
+		Uid: containerUser, Gid: containerUser,
+	}); err != nil {
 		tb.Fatal(err)
 	}
-	//nolint:gosec // G302: the container's user is not the file's owner, so it reads the file as others do; the token is this test's alone
-	if err := os.Chmod(file, 0o444); err != nil {
+	if _, err := tw.Write(text); err != nil {
 		tb.Fatal(err)
 	}
-	//nolint:gosec // G302: the container's user enters the directory as others do; it holds the one file above
-	if err := os.Chmod(dir, 0o755); err != nil {
+	if err := tw.Close(); err != nil {
 		tb.Fatal(err)
+	}
+	cpCtx, cancel := context.WithTimeout(ctx, copyWithin)
+	defer cancel()
+	cmd := exec.CommandContext(cpCtx, e.Name(), "cp", "-a", "-", copier.ID+":"+setupTokenDir) //nolint:gosec // G204: the engine and the container are the harness's own
+	cmd.Stdin = &archive
+	if out, err := cmd.CombinedOutput(); err != nil {
+		tb.Fatalf("%s cp of the setup token into %s: %v: %s", e.Name(), copier, err, bytes.TrimSpace(out))
 	}
 	spec.Env = maps.Clone(spec.Env)
 	spec.Env[setupTokenVar] = setupTokenAt
-	spec.Mounts = append(slices.Clone(spec.Mounts), harness.Mount{Source: dir, Target: setupTokenDir, ReadOnly: true})
+	mount.ReadOnly = true
+	spec.Mounts = append(slices.Clone(spec.Mounts), mount)
 	return spec
 }
 

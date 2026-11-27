@@ -29,7 +29,7 @@ func TestSignInPageServed(t *testing.T) {
 	e, image := underTest(t)
 	ctx := t.Context()
 
-	s, err := e.Serve(ctx, t, &harness.ServeSpec{Run: withSetupToken(t, serving(image, stateMount(t, e))), AppPort: appPort})
+	s, err := e.Serve(ctx, t, &harness.ServeSpec{Run: withSetupToken(t, e, image, serving(image, stateMount(t, e))), AppPort: appPort})
 	checks := harness.NewChecks(t)
 	if err != nil {
 		checks.True("GET /login from the host gets an answer", false, err.Error())

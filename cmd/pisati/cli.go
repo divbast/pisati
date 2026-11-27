@@ -266,25 +266,38 @@ func report(w io.Writer, err error) {
 
 // problems returns each problem err reports, one a line, each a whole
 // sentence: it ends with a full stop, which takes the place of a trailing
-// ":". Each error a join holds is a problem of its own, and so is each of
-// a wrapped join's, with the wrapper's words before it. Any other error,
-// one from fmt.Errorf with several %w among them, is one problem, its
-// lines joined with spaces.
+// ":", but for a problem that is an *asWritten, which ends as it is. Each
+// error a join holds is a problem of its own, and so is each of a wrapped
+// join's, with the wrapper's words before it. Any other error, one from
+// fmt.Errorf with several %w among them, is one problem, its lines joined
+// with spaces.
 func problems(err error) []string {
 	var lines []string
-	for _, p := range leaves(err) {
-		p = strings.Join(strings.Fields(p), " ")
-		if p == "" {
+	for _, p := range separate(err) {
+		line := strings.Join(strings.Fields(p.msg), " ")
+		if line == "" {
 			continue
 		}
-		p = strings.TrimSuffix(p, ":")
-		if !strings.HasSuffix(p, ".") {
-			p += "."
+		if _, ends := errors.AsType[*asWritten](p.err); !ends {
+			line = strings.TrimSuffix(line, ":")
+			if !strings.HasSuffix(line, ".") {
+				line += "."
+			}
 		}
-		lines = append(lines, p)
+		lines = append(lines, line)
 	}
 	return lines
 }
+
+// asWritten is a problem that report writes as it is, with no full stop
+// added: an approved line that ends with a command to run, which a full
+// stop after it would seem part of. It wraps err.
+type asWritten struct {
+	err error
+}
+
+func (e *asWritten) Error() string { return e.err.Error() }
+func (e *asWritten) Unwrap() error { return e.err }
 
 // joined returns the errors err joins, when it is a join of separate
 // problems, as errors.Join makes: its message is theirs, a line each, and
@@ -337,16 +350,6 @@ func separate(err error) []problem {
 type problem struct {
 	msg string
 	err error
-}
-
-// leaves returns the messages of the separate problems err reports, as
-// separate says.
-func leaves(err error) []string {
-	var out []string
-	for _, p := range separate(err) {
-		out = append(out, p.msg)
-	}
-	return out
 }
 
 // say writes to stderr, w. A failure to write is not reported: stderr is

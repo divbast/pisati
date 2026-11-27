@@ -86,13 +86,19 @@ func loadSetupToken(ctx context.Context, src config.SecretSource, creds fs.FS, l
 	if err != nil {
 		return auth.SetupToken{}, err
 	}
+	// Each refusal ends with the command that makes a token, as the approved
+	// one does, and report adds no full stop after it.
 	tok, err := auth.ParseSetupToken(text)
 	switch {
 	case errors.Is(err, auth.ErrSetupTokenShort):
-		return auth.SetupToken{}, explain.New(err, "the setup token in %s is too short. %s", in, setupTokenHow)
+		return auth.SetupToken{}, &asWritten{err: explain.New(err, "the setup token in %s is too short. %s", in,
+			setupTokenHow)}
+	case errors.Is(err, auth.ErrSetupTokenZero):
+		return auth.SetupToken{}, &asWritten{err: explain.New(err, "the setup token in %s holds only zero bytes, which "+
+			"are not random. %s", in, setupTokenHow)}
 	case errors.Is(err, auth.ErrSetupTokenForm):
-		return auth.SetupToken{}, explain.New(err, "the setup token in %s is not written in base64, on one line. %s. "+
-			"Pisati does not show what it holds", in, setupTokenHow)
+		return auth.SetupToken{}, &asWritten{err: explain.New(err, "the setup token in %s is not written in base64, on "+
+			"one line. Pisati does not show what it holds. %s", in, setupTokenHow)}
 	case err != nil:
 		return auth.SetupToken{}, err
 	}
@@ -209,24 +215,35 @@ func setupTokenUnread(err error, where string) error {
 }
 
 // setupLine logs, as serve starts, what the operator should know of the
-// setup page: that the site is not set up, and how to set it up, when it
-// has no owner set up and no setup token; that the token is no longer
-// needed, when it has both. src is where the token came from.
+// setup page, given no setup token: that the site is not set up, and how
+// to set it up, while it has no owner set up: with a token, or an owner
+// made with the command line, when it has no owner; with a new link for
+// its owner, when it has one not set up, since neither a token nor another
+// owner would help. Given a token, that the token is no longer needed,
+// once the site is set up. src is where the token came from.
 func setupLine(ctx context.Context, setup *app.Setup, src config.SecretSource, log *slog.Logger) error {
-	done, err := setup.Done(ctx)
+	st, err := setup.State(ctx)
 	if err != nil {
 		return err
 	}
 	switch {
-	case !done && !setup.HasToken():
-		log.WarnContext(ctx, "site not set up", "fix",
-			"set setup.token_file (PISATI_SETUP_TOKEN_FILE), or run pisati user create <name> --role owner")
-	case done && setup.HasToken():
+	case setup.HasToken() && st == app.SiteSetUp:
 		if c, ok := src.(config.FromCredential); ok {
 			log.InfoContext(ctx, "setup token no longer needed", "credential", c.Name)
 		} else {
 			log.InfoContext(ctx, "setup token no longer needed", "setting", setupTokenSetting)
 		}
+	case setup.HasToken():
+	case st == app.SiteNoOwner:
+		log.WarnContext(ctx, "site not set up", "fix",
+			"set setup.token_file (PISATI_SETUP_TOKEN_FILE), or run pisati user create <name> --role owner")
+	case st == app.SiteOwnerNotSetUp:
+		log.WarnContext(ctx, "site not set up", "fix", "the site has an owner that has not set up how it signs in. "+
+			"Run pisati user list to find the owner, then pisati user reset <name> --methods, which prints a new link "+
+			"that sets it up")
+	case st == app.SiteSetUp:
+	default:
+		return fmt.Errorf("app.Setup.State gave %d, which serve does not know, which is a bug in Pisati", st)
 	}
 	return nil
 }
