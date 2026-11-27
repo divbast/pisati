@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web/msg"
@@ -27,9 +28,12 @@ const (
 
 // signInView is what the sign-in page shows: the username to fill its
 // field with, as it was typed; the next its form carries, "" for none;
-// and what was wrong with the attempt it answers, "" for nothing.
+// what was wrong with the attempt it answers, "" for nothing; and whether
+// it offers the sign-up page, as it does while anyone may sign up or
+// apply.
 type signInView struct {
 	username, next, problem string
+	signUp                  bool
 }
 
 // codeView is what a second step's page shows: the next its form
@@ -84,13 +88,21 @@ func (n nextPage) on(path string) string {
 // signInPage serves the sign-in page, whose form carries on the next its
 // own query names.
 func (s *Site) signInPage(w http.ResponseWriter, r *http.Request) {
-	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.showSignIn(w, r, http.StatusOK, signInView{next: nextIn(r.URL.Query()).field()})
 }
 
-// showSignIn answers with status and the sign-in page that v describes.
+// showSignIn answers with status and the sign-in page that v describes,
+// which offers the sign-up page while the site's sign-up mode, as it is
+// now, lets anyone sign up or apply.
 func (s *Site) showSignIn(w http.ResponseWriter, r *http.Request, status int, v signInView) {
+	set, err := s.settings.Get(r.Context())
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	v.signUp = set.Signup != account.SignupClosed
 	l := msg.English
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.render(w, r, status, msg.PageTitle(l, msg.SignInTitle(l)), signInForm(l, v))
 }
 
@@ -148,13 +160,11 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 	case *app.NeedPasskey:
 		s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.ProveTitle(l)), provePasskey(l))
 	case *app.WrongCredentials:
-		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showSignIn(w, r, http.StatusOK, signInView{
 			username: form.Get(string(usernameField)), next: next.field(), problem: msg.SignInWrong(l),
 		})
 	case *app.Throttled:
 		problem := heldBack(w, res)
-		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showSignIn(w, r, http.StatusTooManyRequests, signInView{
 			username: form.Get(string(usernameField)), next: next.field(), problem: problem,
 		})

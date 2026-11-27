@@ -93,6 +93,16 @@ var siteRoutes = []route{
 	{method: http.MethodPost, target: "/link/" + aToken, pattern: "/link/{token}", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/setup", pattern: "/setup", isolated: true},
 	{method: http.MethodPost, target: "/setup", pattern: "/setup", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/signup", pattern: "/signup", isolated: true},
+	{method: http.MethodPost, target: "/signup", pattern: "/signup", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/invite/" + aToken, pattern: "/invite/{token}", isolated: true},
+	{method: http.MethodPost, target: "/invite/" + aToken, pattern: "/invite/{token}", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/account/invites", pattern: "/account/invites", isolated: true},
+	{method: http.MethodPost, target: "/account/invites", pattern: "/account/invites", isolated: true, limit: httpx.FormLimit},
+	{
+		method: http.MethodPost, target: "/account/invites/abc/revoke", pattern: "/account/invites/{id}/revoke",
+		isolated: true, limit: httpx.FormLimit,
+	},
 	{method: http.MethodPost, target: "/logout", pattern: "/logout", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
 	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
@@ -223,6 +233,7 @@ func TestNewSiteRefuses(t *testing.T) {
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
 		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links", "Setup",
+		"Signups", "Invites",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup"}
 	site, err := web.NewSite(web.Deps{})
@@ -284,6 +295,8 @@ func TestNewSiteRefuses(t *testing.T) {
 		"StepUp":      func(d *web.Deps) { d.StepUp = &app.StepUp{} },
 		"Links":       func(d *web.Deps) { d.Links = &app.Links{} },
 		"Manage":      func(d *web.Deps) { d.Manage = &app.Manage{} },
+		"Signups":     func(d *web.Deps) { d.Signups = &app.Signups{} },
+		"Invites":     func(d *web.Deps) { d.Invites = &app.Invites{} },
 	} {
 		d := full
 		zero(&d)

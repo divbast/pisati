@@ -4,6 +4,8 @@
 package web_test
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -234,13 +236,33 @@ func TestLinkPostRefusedCrossOrigin(t *testing.T) {
 
 // TestTokenPathNeverLogged: through serve's chain, with the access log's
 // and Recover's mask built from TokenPaths, every record of a request to
-// a link's path names the pattern, never the token: the page, its form,
-// a cross-origin refusal, the limiter's 429, the session middleware's
-// 500, the mux's 405, the 404 page for a longer path, and a panic in a
-// route of a token path.
+// a one-time link's path, or an invite's, names the pattern, never the
+// token: the page, its form, a cross-origin refusal, the limiter's 429,
+// the session middleware's 500, the mux's 405, the 404 page for a longer
+// path, and a panic in a route of a token path.
 func TestTokenPathNeverLogged(t *testing.T) {
 	t.Parallel()
 
+	for pattern, made := range map[string]func(t *testing.T, p *pisati) (string, string){
+		"/link/{token}": func(t *testing.T, p *pisati) (string, string) {
+			_, link, path := p.created(t, fmt.Sprintf("lars-%d", p.count(`SELECT count(*) FROM users`)))
+			return link.Token.Reveal(), path
+		},
+		"/invite/{token}": func(_ *testing.T, p *pisati) (string, string) {
+			_, tok := p.operatorInvite(1)
+			return tok.Reveal(), "/invite/" + tok.Reveal()
+		},
+	} {
+		t.Run(pattern, func(t *testing.T) {
+			t.Parallel()
+			tokenPathNeverLogged(t, pattern, made)
+		})
+	}
+}
+
+// tokenPathNeverLogged is TestTokenPathNeverLogged for the token path of
+// pattern, whose tokens made makes, returning each with its path.
+func tokenPathNeverLogged(t *testing.T, pattern string, made func(*testing.T, *pisati) (string, string)) {
 	p := newPisati(t, options{})
 	mask, err := httpx.NewPathMask(web.TokenPaths()...)
 	if err != nil {
@@ -260,11 +282,17 @@ func TestTokenPathNeverLogged(t *testing.T) {
 			pages.Middleware(httpx.NewClientIP(nil)), web.SessionMiddleware(p.sessions, p.bad, p.log))
 	}
 	h := chain(p.site.Handler())
-	_, link, path := p.created(t, "lars")
-	_, other, otherPath := p.created(t, "lene")
+	secret, path := made(t, p)
+	otherSecret, otherPath := made(t, p)
+	// A form posted names an account, as an invite's asks for one; a
+	// link's form takes none, and its body is not read.
 	send := func(method, target string, header map[string]string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequestWithContext(t.Context(), method, target, nil)
+		var body io.Reader
+		if method == http.MethodPost {
+			body = strings.NewReader(fmt.Sprintf("username=tara-%d", p.count(`SELECT count(*) FROM users`)))
+		}
+		r := httptest.NewRequestWithContext(t.Context(), method, target, body)
 		r.Host, r.RemoteAddr = host, "192.0.2.1:1234"
 		if method != http.MethodGet {
 			r.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -309,8 +337,8 @@ func TestTokenPathNeverLogged(t *testing.T) {
 	}
 	// A panic in a route of a token path.
 	mux := http.NewServeMux()
-	p.site.Route(mux, "GET /link/{token}", &web.Public{}, httpx.Isolated, 0, http.HandlerFunc(
-		func(http.ResponseWriter, *http.Request) { panic("a handler of a link") }))
+	p.site.Route(mux, "GET "+pattern, &web.Public{}, httpx.Isolated, 0, http.HandlerFunc(
+		func(http.ResponseWriter, *http.Request) { panic("a handler of a token path") }))
 	h = chain(web.CachePolicy(mux))
 	if w := send(http.MethodGet, path, nil); w.Code != http.StatusInternalServerError {
 		t.Errorf("the panicking route = %d, want 500", w.Code)
@@ -321,28 +349,28 @@ func TestTokenPathNeverLogged(t *testing.T) {
 	for _, rec := range p.records() {
 		switch rec["msg"] {
 		case "request answered":
-			if rec["path"] != "/link/{token}" {
-				t.Errorf("a record of a link's request has the path %v, want /link/{token}", rec["path"])
+			if rec["path"] != pattern {
+				t.Errorf("a record of a request to a token path has the path %v, want %s", rec["path"], pattern)
 			}
 			if status, ok := rec["status"].(float64); ok {
 				answered[status] = true
 			}
 		case "request handler crashed with a panic":
 			panicked++
-			if rec["path"] != "/link/{token}" {
-				t.Errorf("the panic's record has the path %v, want /link/{token}", rec["path"])
+			if rec["path"] != pattern {
+				t.Errorf("the panic's record has the path %v, want %s", rec["path"], pattern)
 			}
 		}
 	}
 	for _, status := range []float64{200, 303, 403, 405, 404, 500, 429} {
 		if !answered[status] {
-			t.Errorf("no record of an answer %v to a link's path", status)
+			t.Errorf("no record of an answer %v to a path of %s", status, pattern)
 		}
 	}
 	if panicked != 1 {
 		t.Errorf("%d records of the panic, want 1", panicked)
 	}
-	for _, secret := range []string{link.Token.Reveal(), other.Token.Reveal()} {
+	for _, secret := range []string{secret, otherSecret} {
 		if strings.Contains(p.logs.String(), secret) {
 			t.Errorf("the log holds a token: %s", p.logs)
 		}

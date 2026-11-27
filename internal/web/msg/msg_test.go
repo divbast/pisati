@@ -90,6 +90,26 @@ var messages = map[string]func(msg.Lang) string{
 	"LinkResetTitle":        msg.LinkResetTitle,
 	"LinkIntro":             msg.LinkIntro,
 	"LinkDead":              msg.LinkDead,
+	"SignUpLink":            msg.SignUpLink,
+	"SignupTitle":           msg.SignupTitle,
+	"SignupClosed":          msg.SignupClosed,
+	"SignupApprovalIntro":   msg.SignupApprovalIntro,
+	"NoteLabel":             msg.NoteLabel,
+	"NoteHint":              msg.NoteHint,
+	"ApplyButton":           msg.ApplyButton,
+	"InviteTitle":           msg.InviteTitle,
+	"InviteIntro":           msg.InviteIntro,
+	"InviteDead":            msg.InviteDead,
+	"InvitesTitle":          msg.InvitesTitle,
+	"MakeInviteButton":      msg.MakeInviteButton,
+	"ExpiresLabel":          msg.ExpiresLabel,
+	"Expiry1Day":            msg.Expiry1Day,
+	"Expiry7Days":           msg.Expiry7Days,
+	"Expiry30Days":          msg.Expiry30Days,
+	"UsesLabel":             msg.UsesLabel,
+	"InviteLinkShownOnce":   msg.InviteLinkShownOnce,
+	"InviteEnded":           msg.InviteEnded,
+	"WithdrawButton":        msg.WithdrawButton,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -460,6 +480,50 @@ func TestSetupTextsApproved(t *testing.T) {
 			msg.UsernameHint(en),
 			"2 to 30 characters: lowercase letters a to z, digits, and single hyphens, not at the start or end.",
 		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestSignupTextsApproved holds the sign-up's and the invites' texts to
+// the approved table, the counted one in each of its forms.
+func TestSignupTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	at := time.Date(2026, 12, 5, 14, 5, 0, 0, time.UTC)
+	for name, c := range map[string]struct{ got, want string }{
+		"SignUpLink":   {msg.SignUpLink(en), "Don't have an account? Sign up"},
+		"SignupTitle":  {msg.SignupTitle(en), "Create an account"},
+		"SignupClosed": {msg.SignupClosed(en), "This site isn't taking new accounts. You need an invite."},
+		"SignupApprovalIntro": {
+			msg.SignupApprovalIntro(en), "An admin looks at each application. Tell them a little about yourself.",
+		},
+		"NoteLabel":   {msg.NoteLabel(en), "Why do you want to join?"},
+		"NoteHint":    {msg.NoteHint(en), "Up to 500 characters."},
+		"ApplyButton": {msg.ApplyButton(en), "Apply"},
+		"InviteTitle": {msg.InviteTitle(en), "You're invited"},
+		"InviteIntro": {msg.InviteIntro(en), "Choose a username to create your account."},
+		"InviteDead": {
+			msg.InviteDead(en), "This invite doesn't work any more. It has expired, been used up or been withdrawn.",
+		},
+		"InvitesTitle":        {msg.InvitesTitle(en), "Invites"},
+		"MakeInviteButton":    {msg.MakeInviteButton(en), "Make an invite"},
+		"ExpiresLabel":        {msg.ExpiresLabel(en), "Expires after"},
+		"Expiry1Day":          {msg.Expiry1Day(en), "1 day"},
+		"Expiry7Days":         {msg.Expiry7Days(en), "7 days"},
+		"Expiry30Days":        {msg.Expiry30Days(en), "30 days"},
+		"UsesLabel":           {msg.UsesLabel(en), "How many accounts it can make"},
+		"InviteLinkShownOnce": {msg.InviteLinkShownOnce(en), "Copy this link now. It won't be shown again."},
+		"InviteMade(0)":       {msg.InviteMade(en, 0), "0 accounts made"},
+		"InviteMade(1)":       {msg.InviteMade(en, 1), "1 account made"},
+		"InviteMade(2)":       {msg.InviteMade(en, 2), "2 accounts made"},
+		"InviteMade(100)":     {msg.InviteMade(en, 100), "100 accounts made"},
+		"InviteExpires":       {msg.InviteExpires(en, at), "Expires 5 December 2026, 14:05 UTC"},
+		"InviteEnded":         {msg.InviteEnded(en), "No longer works"},
+		"WithdrawButton":      {msg.WithdrawButton(en), "Withdraw"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

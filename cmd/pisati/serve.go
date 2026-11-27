@@ -401,7 +401,8 @@ type running struct {
 // the settings, which it logs as they are at start, the flows, the
 // credentials, the sign-in throttle, the password pepper and hasher, the
 // sign-in, the notices, the one-time links, the setup page's use case,
-// given token, and the count of session cookies that name no session,
+// given token, the sign-up and the invites, and the count of session
+// cookies that name no session,
 // with a first round of their sweeps; then it logs what the operator
 // should know of the setup page (setupLine), and makes telemetry, both
 // listeners' handlers, and, last, the two listeners. On an error it
@@ -510,6 +511,16 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 	if err != nil {
 		return nil, err
 	}
+	signups, err := app.NewSignups(app.SignupDeps{
+		Store: st.db, Accounts: accounts, Sessions: sessions, Logger: log, Clock: h.Clock,
+	})
+	if err != nil {
+		return nil, err
+	}
+	invites, err := app.NewInvites(app.InvitesDeps{Store: st.db, Logger: log, Clock: h.Clock, Rand: h.Rand})
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -526,6 +537,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 		{What: "forgotten sign-in failures", Run: throttle.SweepFailures},
 		{What: "expired device cookies", Run: throttle.SweepDevices},
 		{What: "expired one-time links", Run: links.Sweep},
+		{What: "invites ended 30 days ago", Run: invites.Sweep},
 		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
@@ -568,7 +580,8 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 	public, err := publicHandler(ctx, h, cfg, tel, clientIP, accountUseCases{
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
-		stepUp: stepUp, manage: manage, links: links, setup: setup, badCookies: badCookies,
+		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
+		badCookies: badCookies,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -675,6 +688,8 @@ type accountUseCases struct {
 	manage      *app.Manage
 	links       *app.Links
 	setup       *app.Setup
+	signups     *app.Signups
+	invites     *app.Invites
 	// badCookies counts the session cookies that name no session.
 	badCookies *web.BadCookies
 }
@@ -707,6 +722,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
+		Signups: uc.signups, Invites: uc.invites,
 	})
 	if err != nil {
 		return nil, err

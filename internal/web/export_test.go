@@ -57,3 +57,6 @@ func QRSVG(l msg.Lang, content string) (func(context.Context, io.Writer) error, 
 	}
 	return c, nil
 }
+
+// ParseUses is parseUses, for the tests.
+func ParseUses(s string) (int, bool) { return parseUses(s) }

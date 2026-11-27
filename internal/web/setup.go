@@ -17,32 +17,14 @@ import (
 // the site's first owner.
 const setupPath = "/setup"
 
-// setupView is what the setup page shows: the username as it was typed,
-// after an attempt, which the page keeps, and what was wrong with the
-// field at fault, tokenError or usernameError, which the page shows beside
-// it; "" for none. The token is never kept: it is typed afresh.
+// setupView is what the setup page shows: the username's field, as it
+// was typed after an attempt, which the page keeps, with what was wrong
+// with it; and what was wrong with the token, tokenError, "" for nothing,
+// which the page shows beside its field. The token is never kept: it is
+// typed afresh.
 type setupView struct {
-	username, tokenError, usernameError string
-}
-
-// usernameHinted reports whether the page shows the username's hint, as
-// it does but when the username's error is the hint itself, which l's
-// UsernameHint words, and would only repeat it.
-func (v setupView) usernameHinted(l msg.Lang) bool {
-	return v.usernameError != msg.UsernameHint(l)
-}
-
-// usernameDescribedBy returns what describes the username's field: its
-// error, when there is one, then its hint, when the page shows it.
-func (v setupView) usernameDescribedBy(l msg.Lang) string {
-	var ids []string
-	if v.usernameError != "" {
-		ids = append(ids, "username-error")
-	}
-	if v.usernameHinted(l) {
-		ids = append(ids, "username-hint")
-	}
-	return strings.Join(ids, " ")
+	tokenError string
+	user       usernameView
 }
 
 // asciiSpace is the ASCII white space a pasted token may come with: tab,
@@ -115,7 +97,7 @@ func (s *Site) setupPost(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	if inv, ok := errors.AsType[*app.Invalid](err); ok {
 		if v, ours := setupProblem(l, inv); ours {
-			v.username = typed
+			v.user.value = typed
 			//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 			s.showSetup(w, r, http.StatusOK, v)
 			return
@@ -134,15 +116,11 @@ func (s *Site) setupPost(w http.ResponseWriter, r *http.Request) {
 // username's form, which the username's rules answer, as its hint words
 // them, is reserved, or is taken.
 func setupProblem(l msg.Lang, inv *app.Invalid) (setupView, bool) {
-	switch {
-	case inv.Field == app.FieldToken && inv.Reason == app.Wrong:
+	if inv.Field == app.FieldToken && inv.Reason == app.Wrong {
 		return setupView{tokenError: msg.SetupWrongToken(l)}, true
-	case inv.Field == app.FieldUsername && inv.Reason == app.Malformed:
-		return setupView{usernameError: msg.UsernameHint(l)}, true
-	case inv.Field == app.FieldUsername && inv.Reason == app.NotAllowed:
-		return setupView{usernameError: msg.UsernameReserved(l)}, true
-	case inv.Field == app.FieldUsername && inv.Reason == app.Taken:
-		return setupView{usernameError: msg.InvalidReason(l, app.Taken)}, true
+	}
+	if problem, ok := usernameProblem(l, inv); ok {
+		return setupView{user: usernameView{problem: problem}}, true
 	}
 	return setupView{}, false
 }

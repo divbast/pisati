@@ -139,6 +139,7 @@ func TestRobotsTag(t *testing.T) {
 	p := newPisati(t, options{})
 	signedIn := []*http.Cookie{p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)}
 	_, _, link := p.created(t, "ursa")
+	_, invite := p.operatorInvite(1)
 
 	tests := []struct {
 		name string
@@ -155,6 +156,10 @@ func TestRobotsTag(t *testing.T) {
 		{name: "a one-time link's page", req: request{target: link}, want: "noindex, nofollow"},
 		{name: "a one-time link that does not work", req: request{target: "/link/" + aToken}, want: "noindex, nofollow"},
 		{name: "the setup page", req: request{target: "/setup"}, want: "noindex, nofollow"},
+		{name: "the sign-up page", req: request{target: "/signup"}, want: "noindex, nofollow"},
+		{name: "an invite's page", req: request{target: "/invite/" + invite.Reveal()}, want: "noindex, nofollow"},
+		{name: "an invite that does not work", req: request{target: "/invite/" + aToken}, want: "noindex, nofollow"},
+		{name: "the invites page", req: request{target: "/account/invites", cookies: signedIn}, want: "noindex, nofollow"},
 	}
 	for _, tt := range tests {
 		w := p.do(tt.req)

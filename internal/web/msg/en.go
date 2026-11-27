@@ -355,3 +355,51 @@ func codesWord(f plural.Form) string {
 	}
 	return "codes"
 }
+
+func (english) signUpLink() string  { return "Don't have an account? Sign up" }
+func (english) signupTitle() string { return "Create an account" }
+func (english) signupClosed() string {
+	return "This site isn't taking new accounts. You need an invite."
+}
+
+func (english) signupApprovalIntro() string {
+	return "An admin looks at each application. Tell them a little about yourself."
+}
+
+func (english) noteLabel() string    { return "Why do you want to join?" }
+func (english) noteHint() string     { return "Up to 500 characters." }
+func (english) applyButton() string  { return "Apply" }
+func (english) inviteTitle() string  { return "You're invited" }
+func (english) inviteIntro() string  { return "Choose a username to create your account." }
+func (english) invitesTitle() string { return "Invites" }
+
+func (english) inviteDead() string {
+	return "This invite doesn't work any more. It has expired, been used up or been withdrawn."
+}
+
+func (english) makeInviteButton() string    { return "Make an invite" }
+func (english) expiresLabel() string        { return "Expires after" }
+func (english) expiry1Day() string          { return "1 day" }
+func (english) expiry7Days() string         { return "7 days" }
+func (english) expiry30Days() string        { return "30 days" }
+func (english) usesLabel() string           { return "How many accounts it can make" }
+func (english) inviteLinkShownOnce() string { return "Copy this link now. It won't be shown again." }
+func (english) inviteEnded() string         { return "No longer works" }
+func (english) withdrawButton() string      { return "Withdraw" }
+
+func (english) inviteExpires(date string) string { return "Expires " + date }
+
+func (english) inviteMade(n int, f plural.Form) string {
+	return strconv.Itoa(n) + " " + accountsWord(f) + " made"
+}
+
+// accountsWord is "account" or "accounts", by the plural form f of its
+// count, as codesWord picks its word.
+func accountsWord(f plural.Form) string {
+	switch f {
+	case plural.One:
+		return "account"
+	case plural.Other, plural.Zero, plural.Two, plural.Few, plural.Many:
+	}
+	return "accounts"
+}

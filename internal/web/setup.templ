@@ -10,10 +10,10 @@ import "github.com/divbast/pisati/internal/web/msg"
 // The token's field is text a password manager keeps as no password, as
 // a one-time code is, and the page never fills it in: a refused token is
 // typed afresh. The username is kept as it was typed, with its hint under
-// it. What was wrong with the attempt the page answers is said beside
-// the field at fault, as an alert, between its label and the field, which
-// is marked aria-invalid and described by it. A phone's keyboard neither
-// capitalises nor corrects either field.
+// it, as usernameInput shows it. What was wrong with the attempt the page
+// answers is said beside the field at fault, as an alert, between its
+// label and the field, which is marked aria-invalid and described by it.
+// A phone's keyboard neither capitalises nor corrects either field.
 templ setupForm(l msg.Lang, v setupView) {
 	<h1>{ msg.SetupTitle(l) }</h1>
 	<p id="setup-intro">{ msg.SetupIntro(l) }</p>
@@ -37,31 +37,7 @@ templ setupForm(l msg.Lang, v setupView) {
 				}
 			/>
 		</div>
-		<div>
-			<label for="username">{ msg.UsernameLabel(l) }</label>
-			if v.usernameError != "" {
-				<p id="username-error" role="alert">{ v.usernameError }</p>
-			}
-			<input
-				id="username"
-				name="username"
-				type="text"
-				autocomplete="username"
-				autocapitalize="none"
-				spellcheck="false"
-				aria-describedby={ v.usernameDescribedBy(l) }
-				required
-				if v.usernameError != "" {
-					aria-invalid="true"
-				}
-				if v.username != "" {
-					value={ v.username }
-				}
-			/>
-			if v.usernameHinted(l) {
-				<p id="username-hint">{ msg.UsernameHint(l) }</p>
-			}
-		</div>
+		@usernameInput(l, v.user)
 		<button type="submit">{ msg.SetUpButton(l) }</button>
 	</form>
 }

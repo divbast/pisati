@@ -73,6 +73,8 @@ type pisati struct {
 	manage   *app.Manage
 	links    *app.Links
 	setup    *app.Setup
+	signups  *app.Signups
+	invites  *app.Invites
 	// tel holds the counter of sign-in attempts, which Metrics serves.
 	tel telemetry.Providers
 	// bad counts the session cookies that name no session.
@@ -196,6 +198,14 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewSetup: %v", err)
 	}
+	if p.signups, err = app.NewSignups(app.SignupDeps{
+		Store: o.store, Accounts: p.accounts, Sessions: p.sessions, Logger: log, Clock: o.clock,
+	}); err != nil {
+		t.Fatalf("NewSignups: %v", err)
+	}
+	if p.invites, err = app.NewInvites(app.InvitesDeps{Store: o.store, Logger: log, Clock: o.clock, Rand: rand.Reader}); err != nil {
+		t.Fatalf("NewInvites: %v", err)
+	}
 	if p.tel, err = telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", log); err != nil {
 		t.Fatalf("NewProviders: %v", err)
 	}
@@ -209,7 +219,8 @@ func newPisati(t testing.TB, o options) *pisati {
 		SignIns:  p.tel.SignIns(),
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
-		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup,
+		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
+		Invites: p.invites,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)

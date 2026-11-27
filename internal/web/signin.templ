@@ -10,7 +10,8 @@ import "github.com/divbast/pisati/internal/web/msg"
 // carries, when it carries one. Each field says what it is to the
 // browser's password manager by its autocomplete. After a wrong attempt,
 // or one held back, the page says so first, keeps the username as it was
-// typed, and never fills in the password.
+// typed, and never fills in the password. Below the form, while anyone
+// may sign up or apply, a link to the sign-up page.
 templ signInForm(l msg.Lang, v signInView) {
 	<h1>{ msg.SignInTitle(l) }</h1>
 	if v.problem != "" {
@@ -39,6 +40,9 @@ templ signInForm(l msg.Lang, v signInView) {
 		</div>
 		<button type="submit">{ msg.SignInButton(l) }</button>
 	</form>
+	if v.signUp {
+		<p><a href={ templ.SafeURL(signupPath) }>{ msg.SignUpLink(l) }</a></p>
+	}
 }
 
 // codeForm is a sign-in's second step: a plain form posting the one code

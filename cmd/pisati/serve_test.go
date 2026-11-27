@@ -781,7 +781,19 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 		(x'01', ?, 'enrol', ?, ?), (x'02', ?, 'enrol', ?, ?)`, kept.ID, long, time.Now().Add(-time.Minute).UnixMilli(),
 		other.ID, long, time.Now().Add(time.Hour).UnixMilli())
 
+	// An invite that ran out of time 31 days ago, past the 30 an ended one
+	// is kept, and one that ran out a day ago.
+	execIn(t, s.state, `INSERT INTO invites (public_id, token_hash, made_by, max_uses, expires_at, created_at) VALUES
+		('ended-long-ago', x'01', 'operator', 1, ?, ?), ('ended-lately', x'02', 'operator', 1, ?, ?)`,
+		time.Now().Add(-31*24*time.Hour).UnixMilli(), long, time.Now().Add(-24*time.Hour).UnixMilli(), long)
+
 	v := s.serve(t)
+	within(t, "the invite ended 31 days ago is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM invites WHERE public_id = 'ended-long-ago'`) == 0
+	})
+	if n := query(t, s.state, `SELECT count(*) FROM invites WHERE public_id = 'ended-lately'`); n != 1 {
+		t.Error("the sweep deleted an invite that ended a day ago")
+	}
 	within(t, "the account never set up is deleted", func() bool {
 		return query(t, s.state, `SELECT count(*) FROM users WHERE username = 'abandoned'`) == 0
 	})

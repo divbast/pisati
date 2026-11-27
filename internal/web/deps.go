@@ -27,10 +27,10 @@ import (
 //   - SignIns counts the answers to the sign-in's steps, by how each
 //     ended, for /metrics: telemetry.Providers.SignIns;
 //   - Sessions, Accounts, Settings, SecurityLog, Flows, Credentials,
-//     Throttle, SignIn, Notices, Enrolment, StepUp, Manage, Links and Setup
-//     are the use cases of the accounts the site's pages serve; Setup also
-//     says whether the site is set up, without which its pages say it is
-//     not.
+//     Throttle, SignIn, Notices, Enrolment, StepUp, Manage, Links, Setup,
+//     Signups and Invites are the use cases of the accounts the site's
+//     pages serve; Setup also says whether the site is set up, without
+//     which its pages say it is not.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
@@ -53,6 +53,8 @@ type Deps struct {
 	Manage      *app.Manage
 	Links       *app.Links
 	Setup       *app.Setup
+	Signups     *app.Signups
+	Invites     *app.Invites
 }
 
 // Limiters are the per-IP limiters of the account pages, each a Limiter
@@ -60,7 +62,8 @@ type Deps struct {
 // httpx.SignInLimiterOptions and httpx.SignInDailyLimiterOptions at once,
 // as httpx.NewLimiterOf makes one, limits every step of a sign-in by the 5
 // minutes and by the day; NewAccount,
-// with httpx.NewAccountLimiterOptions, the forms that make an account;
+// with httpx.NewAccountLimiterOptions, the forms that make an account,
+// the sign-up page's and an invite's, which share it;
 // and Setup, with httpx.SetupLimiterOptions, the setup page. Each is
 // required.
 type Limiters struct {

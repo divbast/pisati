@@ -24,8 +24,13 @@ const (
 	// InvitesPerAccount is how many invites that still work an account
 	// may have at once: 20.
 	InvitesPerAccount = 20
-	// MaxInviteUses is the most accounts one invite may make: 100.
+	// MinInviteUses and MaxInviteUses are the fewest and the most
+	// accounts one invite may make: 1 and 100.
+	MinInviteUses = 1
 	MaxInviteUses = 100
+	// DefaultInviteUses is how many accounts an invite makes when its
+	// maker does not say: 1.
+	DefaultInviteUses = 1
 	// InviteKept is how long an invite is kept once it no longer works,
 	// so that its maker still sees what it made: 30 days, after which
 	// Sweep deletes it.
@@ -310,7 +315,7 @@ func (i *Invites) Make(ctx context.Context, by InviteMaker, spec InviteSpec) (In
 	case lifetime == 0:
 		return Invite{}, auth.Token{}, fmt.Errorf("app.Invites.Make was given the expiry %d, which is none of the "+
 			"expiries, %s", spec.Expiry, bug)
-	case spec.Uses < 1 || spec.Uses > MaxInviteUses:
+	case spec.Uses < MinInviteUses || spec.Uses > MaxInviteUses:
 		return Invite{}, auth.Token{}, &Invalid{Field: FieldUses, Reason: NotAllowed}
 	}
 	var made Invite

@@ -348,6 +348,76 @@ func WaitingTitle(l Lang) string { return l.text().waitingTitle() }
 // WaitingBody says what happens to the application next.
 func WaitingBody(l Lang) string { return l.text().waitingBody() }
 
+// SignUpLink is the sign-in page's link to the sign-up page, while anyone
+// may sign up or apply.
+func SignUpLink(l Lang) string { return l.text().signUpLink() }
+
+// SignupTitle is the sign-up page's name and heading.
+func SignupTitle(l Lang) string { return l.text().signupTitle() }
+
+// SignupClosed says the site takes no new accounts but by invite.
+func SignupClosed(l Lang) string { return l.text().signupClosed() }
+
+// SignupApprovalIntro says an admin looks at each application, and asks
+// for the note.
+func SignupApprovalIntro(l Lang) string { return l.text().signupApprovalIntro() }
+
+// NoteLabel names the application's note.
+func NoteLabel(l Lang) string { return l.text().noteLabel() }
+
+// NoteHint says how long the note may be.
+func NoteHint(l Lang) string { return l.text().noteHint() }
+
+// ApplyButton is the button that sends an application.
+func ApplyButton(l Lang) string { return l.text().applyButton() }
+
+// InviteTitle is an invite's page's name and heading.
+func InviteTitle(l Lang) string { return l.text().inviteTitle() }
+
+// InviteIntro says what an invite's page asks for.
+func InviteIntro(l Lang) string { return l.text().inviteIntro() }
+
+// InviteDead says an invite no longer works, and why it may not.
+func InviteDead(l Lang) string { return l.text().inviteDead() }
+
+// InvitesTitle is the invites page's name and heading.
+func InvitesTitle(l Lang) string { return l.text().invitesTitle() }
+
+// MakeInviteButton is the button that makes an invite.
+func MakeInviteButton(l Lang) string { return l.text().makeInviteButton() }
+
+// ExpiresLabel names how long a new invite works.
+func ExpiresLabel(l Lang) string { return l.text().expiresLabel() }
+
+// Expiry1Day is the shortest a new invite may work: a day.
+func Expiry1Day(l Lang) string { return l.text().expiry1Day() }
+
+// Expiry7Days is how long a new invite works unless its maker chooses
+// otherwise: 7 days.
+func Expiry7Days(l Lang) string { return l.text().expiry7Days() }
+
+// Expiry30Days is the longest a new invite may work: 30 days.
+func Expiry30Days(l Lang) string { return l.text().expiry30Days() }
+
+// UsesLabel names how many accounts a new invite may make.
+func UsesLabel(l Lang) string { return l.text().usesLabel() }
+
+// InviteLinkShownOnce says to copy a new invite's link now.
+func InviteLinkShownOnce(l Lang) string { return l.text().inviteLinkShownOnce() }
+
+// InviteMade says how many accounts an invite has made, n, in the plural
+// form n takes.
+func InviteMade(l Lang, n int) string { return l.text().inviteMade(n, l.form(n)) }
+
+// InviteExpires says when an invite stops working, at.
+func InviteExpires(l Lang, at time.Time) string { return l.text().inviteExpires(DateTime(l, at)) }
+
+// InviteEnded says an invite no longer works.
+func InviteEnded(l Lang) string { return l.text().inviteEnded() }
+
+// WithdrawButton is the button that withdraws an invite.
+func WithdrawButton(l Lang) string { return l.text().withdrawButton() }
+
 // TOTPQRLabel names the QR code that holds the authenticator app's key,
 // for a screen reader.
 func TOTPQRLabel(l Lang) string { return l.text().totpQRLabel() }

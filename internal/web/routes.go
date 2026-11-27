@@ -191,9 +191,11 @@ type Site struct {
 	// signIns counts the answers to the sign-in's steps.
 	signIns telemetry.SignIns
 	// reports is the limiter of CSP reports, as middleware; signInLimit
-	// the sign-in's limiter, which every one of its steps passes; and
-	// setupLimit the setup page's, which its form passes.
-	reports, signInLimit, setupLimit httpx.Middleware
+	// the sign-in's limiter, which every one of its steps passes;
+	// setupLimit the setup page's, which its form passes; and
+	// newAccountLimit the one the forms that make an account share: the
+	// sign-up page's and an invite's.
+	reports, signInLimit, setupLimit, newAccountLimit httpx.Middleware
 	// The use cases the account pages run on. The sessions, the flows and
 	// the sign-in have pages; the others are for the account pages still
 	// to be built.
@@ -211,6 +213,8 @@ type Site struct {
 	manage      *app.Manage
 	links       *app.Links
 	setup       *app.Setup
+	signups     *app.Signups
+	invites     *app.Invites
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -294,16 +298,22 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Setup.Made() != nil {
 		missing("Setup", "a Setup that app.NewSetup made")
 	}
+	if d.Signups.Made() != nil {
+		missing("Signups", "Signups that app.NewSignups made")
+	}
+	if d.Invites.Made() != nil {
+		missing("Invites", "Invites that app.NewInvites made")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	s := &Site{
 		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log, signIns: d.SignIns,
 		reports: d.Reports.Middleware(d.IP), signInLimit: d.Limiters.SignIn.Middleware(d.IP),
-		setupLimit: d.Limiters.Setup.Middleware(d.IP),
-		sessions:   d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
+		setupLimit: d.Limiters.Setup.Middleware(d.IP), newAccountLimit: d.Limiters.NewAccount.Middleware(d.IP),
+		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
-		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup,
+		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -386,6 +396,23 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "GET "+setupPath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.setupPage)))
 	s.Route(mux, "POST "+setupPath, &Public{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(s.setupLimit(http.HandlerFunc(s.setupPost))))
+	// The sign-up page depends on the site's settings, so no cache keeps
+	// it; an invite's page and its form are anyone's, as the invite is all
+	// its visitor has, and Route hides the token of each. Both forms pass
+	// the new-account limiter, a refusal of a name included.
+	s.Route(mux, "GET "+signupPath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.signupPage)))
+	s.Route(mux, "POST "+signupPath, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(s.newAccountLimit(http.HandlerFunc(s.signupPost))))
+	s.Route(mux, "GET "+invitePattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.invitePage))
+	s.Route(mux, "POST "+invitePattern, &Public{}, httpx.Isolated, httpx.FormLimit,
+		s.newAccountLimit(http.HandlerFunc(s.invitePost)))
+	// The invites page lists the account's own, and the answer to its form
+	// holds a new invite's link, so no cache keeps either.
+	s.Route(mux, "GET "+accountInvitesPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.invitesPage)))
+	s.Route(mux, "POST "+accountInvitesPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.makeInvite)))
+	s.Route(mux, "POST "+accountRevokeInvite, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.revokeInvite)))
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))

@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"strconv"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// signupContent is the sign-up page, as the site's sign-up mode has it:
+// while closed, that the site takes no new accounts but by invite, and no
+// form; while open, a plain form posting a username to /signup; while by
+// approval, a sentence that says an admin looks at each application, and
+// the form with the note too. What was wrong with the attempt the page
+// answers is said beside the field at fault.
+templ signupContent(l msg.Lang, v signupView) {
+	<h1>{ msg.SignupTitle(l) }</h1>
+	switch v.mode {
+		case account.SignupApproval:
+			<p id="signup-intro">{ msg.SignupApprovalIntro(l) }</p>
+			<form method="post" action={ templ.SafeURL(signupPath) }>
+				@usernameInput(l, v.username)
+				@noteInput(l, v.note)
+				<button type="submit">{ msg.ApplyButton(l) }</button>
+			</form>
+		case account.SignupOpen:
+			<form method="post" action={ templ.SafeURL(signupPath) }>
+				@usernameInput(l, v.username)
+				<button type="submit">{ msg.ContinueButton(l) }</button>
+			</form>
+		default:
+			<p>{ msg.SignupClosed(l) }</p>
+	}
+}
+
+// inviteContent is an invite's page: its heading, the sentence that says
+// what to do, and a plain form posting a username, which makes the
+// account. The form names no action, so that it posts to the page's own
+// address, and the page writes no token of its own.
+templ inviteContent(l msg.Lang, v usernameView) {
+	<h1>{ msg.InviteTitle(l) }</h1>
+	<p id="invite-intro">{ msg.InviteIntro(l) }</p>
+	<form method="post">
+		@usernameInput(l, v)
+		<button type="submit">{ msg.ContinueButton(l) }</button>
+	</form>
+}
+
+// usernameInput is a form's username field: its label; what was wrong
+// with it, if anything, as an alert between the label and the field,
+// which is then marked aria-invalid and described by it; the field, with
+// the name as it was typed; and its hint, the username's rules, which
+// describe it too, unless the error is the hint itself. A phone's
+// keyboard neither capitalises nor corrects it.
+templ usernameInput(l msg.Lang, v usernameView) {
+	<div>
+		<label for="username">{ msg.UsernameLabel(l) }</label>
+		if v.problem != "" {
+			<p id="username-error" role="alert">{ v.problem }</p>
+		}
+		<input
+			id="username"
+			name="username"
+			type="text"
+			autocomplete="username"
+			autocapitalize="none"
+			spellcheck="false"
+			aria-describedby={ v.describedBy(l) }
+			required
+			if v.problem != "" {
+				aria-invalid="true"
+			}
+			if v.value != "" {
+				value={ v.value }
+			}
+		/>
+		if v.hinted(l) {
+			<p id="username-hint">{ msg.UsernameHint(l) }</p>
+		}
+	</div>
+}
+
+// noteInput is the application's note: its label; what was wrong with
+// it, as usernameInput says the username's; the field, of up to
+// account.MaxNoteChars characters, holding the note as it was typed; and its hint, unless the
+// error is the hint itself. The field's content starts with a line break,
+// which a page's parser drops, so that a note that starts with one keeps
+// it.
+templ noteInput(l msg.Lang, v noteView) {
+	<div>
+		<label for="note">{ msg.NoteLabel(l) }</label>
+		if v.problem != "" {
+			<p id="note-error" role="alert">{ v.problem }</p>
+		}
+		<textarea
+			id="note"
+			name="note"
+			rows="5"
+			maxlength={ strconv.Itoa(account.MaxNoteChars) }
+			aria-describedby={ v.describedBy(l) }
+			required
+			if v.problem != "" {
+				aria-invalid="true"
+			}
+		>{ "\n" + v.value }</textarea>
+		if v.hinted(l) {
+			<p id="note-hint">{ msg.NoteHint(l) }</p>
+		}
+	</div>
+}
