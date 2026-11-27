@@ -60,9 +60,20 @@ type WrongCode struct {
 }
 
 // StartOver is a step whose flow has ended: it expired, the browser's
-// next flow replaced it, or its tries ran out. The browser starts again
-// from the sign-in's first step.
-type StartOver struct{}
+// next flow replaced it, or its tries ran out, as TriesRanOut says. The
+// browser starts again from the sign-in's first step.
+type StartOver struct {
+	// triesRanOut is whether the step's last try was this one, a wrong
+	// code.
+	triesRanOut bool
+}
+
+// TriesRanOut reports whether the step ended with a wrong code, the last
+// of its tries, which counts as a wrong one: false for a step that had
+// ended before, which the code reached too late.
+func (s *StartOver) TriesRanOut() bool {
+	return s != nil && s.triesRanOut
+}
 
 // AlreadyDone is a step that another submit of the same flow has done
 // already, as the second of a double submit finds it.

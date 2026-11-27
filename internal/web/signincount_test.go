@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/divbast/pisati/internal/app"
 )
 
 // attemptLine matches one series of the counter of sign-in attempts in
@@ -91,6 +93,20 @@ func TestSignInCountsEachAnswer(t *testing.T) {
 	p.submitCode(p.code(key), "")
 	want["start_over"]++
 	check("a code with no step to give it to")
+
+	// The last of a step's tries is a wrong code, as the others are, though
+	// its answer is the page that says to start again. bob's, whose name
+	// has failed nowhere yet, so that no try is held back.
+	p.withCode("bob")
+	flow = p.toCode("bob", "")
+	for range app.SecondStepTries {
+		p.submitCode(p.otherCode(), "", flow)
+		want["wrong"]++
+	}
+	check("a step's tries used up")
+	p.submitCode(p.otherCode(), "", flow)
+	want["start_over"]++
+	check("a code after the tries ran out")
 
 	// A name no account has: its 5 free failures and one more, each
 	// wrong, then one held back.

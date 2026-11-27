@@ -696,8 +696,14 @@ func TestSweepUnenrolledCommitsEachBatch(t *testing.T) {
 			if _, err := rand.Read(handle); err != nil {
 				return err
 			}
+			var b [16]byte
+			b[0], b[1], b[2] = 1, byte(i>>8), byte(i)
+			public, err := account.NewPublicID(b)
+			if err != nil {
+				return err
+			}
 			if _, err := q.InsertUser(ctx, storedb.InsertUserParams{
-				PublicID: fmt.Sprintf("p%04d", i), Username: fmt.Sprintf("u%04d", i),
+				PublicID: public.String(), Username: fmt.Sprintf("u%04d", i),
 				Role: "user", State: "active", Origin: "signup", WebauthnHandle: handle,
 				CreatedAt: ms(start) + int64(i),
 			}); err != nil {

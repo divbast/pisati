@@ -188,3 +188,30 @@ func (t *Throttle) RecordTwiceRolledBack(ctx context.Context, names ...string) e
 func (t *Throttle) RevokeDevices(ctx context.Context, user auth.UserID, keep DeviceCookie) error {
 	return t.store.InTx(ctx, func(q *storedb.Queries) error { return revokeDevices(ctx, q, user, keep) })
 }
+
+// Record records o, what a sign-in attempt for w from the browser whose
+// device cookie is device came to, as throttle.Throttle.Record does: it
+// judges the attempt again against its counter as it stands, and records
+// o only when that counter still admits it, so that attempts sent
+// together are judged no more often than one at a time would be. When it
+// no longer does, the caller answers the attempt as held back, whatever
+// it came to. It runs in a write transaction of its own, for a name an
+// account has and one no account has alike, and makes the throttle's key
+// there when there is none yet. It is for the tests: the sign-in records
+// inside its own transactions.
+func (t *Throttle) Record(ctx context.Context, w Who, device DeviceCookie, o throttle.Outcome) (retryAfter time.Duration,
+	admitted bool, err error,
+) {
+	if err := t.Made(); err != nil {
+		return 0, false, err
+	}
+	err = t.store.InTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		retryAfter, admitted, err = t.record(ctx, q, w, device, o)
+		return err
+	})
+	if err != nil {
+		return 0, false, err
+	}
+	return retryAfter, admitted, nil
+}

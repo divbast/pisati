@@ -305,3 +305,75 @@ func TestNewBrowserNoticeOnceForADoubleSubmit(t *testing.T) {
 	}
 	w.wantNotices(t, "a double submit from a new browser", alice.ID, newBrowserRow(w.now(), safariOnIOS))
 }
+
+// TestSecondStepFailedOnlyAfterAPassword: a second step after the OIDC
+// provider tells of no password: neither its tries running out nor its
+// expiry raises the notice.
+func TestSecondStepFailedOnlyAfterAPassword(t *testing.T) {
+	w := newSignInWorld(t)
+	alice, _, _ := w.alice(t)
+	provider := func() auth.Token {
+		t.Helper()
+		c, err := w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(alice.ID), firefoxOnMac,
+			&app.SecondStepState{First: app.FirstProvider})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token(t, c.Value)
+	}
+	tok := provider()
+	for range app.SecondStepTries {
+		w.second(t, tok, w.wrongCode(t), firefoxOnMac)
+	}
+	w.wantNotices(t, "the provider's step, its tries run out", alice.ID)
+	provider()
+	w.clock.set(w.now().Add(app.SecondStepLifetime))
+	if n, err := w.flows.Sweep(t.Context()); err != nil || n != 2 {
+		t.Fatalf("Sweep = %d, %v; want the 2 steps", n, err)
+	}
+	w.wantNotices(t, "the provider's step expired", alice.ID)
+}
+
+// TestSecondStepFailedWhenReplaced: a second step after a right password
+// that a new flow replaces in the same browser, other than a new second
+// step for the same account, raises the notice as its expiry would have;
+// a spent step's replacement, and the same account's new one, raise none.
+func TestSecondStepFailedWhenReplaced(t *testing.T) {
+	w := newSignInWorld(t)
+	alice, key, _ := w.alice(t)
+	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
+	w.password(t, bob.ID, alicePhrase)
+	w.totp(t, bob.ID)
+	began := w.now()
+
+	// alice gives her password again in the same browser: no notice.
+	first := w.toSecondStep(t, "alice", auth.Token{})
+	w.clock.set(began.Add(time.Second))
+	again := w.toSecondStep(t, "alice", first)
+	w.wantNotices(t, "alice's step replaced by her own", alice.ID)
+
+	// bob's password in that browser replaces alice's step: she is told.
+	w.clock.set(began.Add(2 * time.Second))
+	bobs := w.toSecondStep(t, "bob", again)
+	w.wantNotices(t, "alice's step replaced by bob's", alice.ID, failedRow(began.Add(time.Second), firefoxOnMac))
+	w.wantNotices(t, "bob's own step", bob.ID)
+
+	// A step that signed in is spent: its replacement tells of nothing.
+	w.clock.set(began.Add(time.Minute))
+	tok := w.toSecondStep(t, "alice", bobs)
+	w.wantNotices(t, "bob's step replaced by alice's", bob.ID, failedRow(began.Add(2*time.Second), firefoxOnMac))
+	w.wantSignedIn(t, w.second(t, tok, w.totpCode(t, key), firefoxOnMac), alice.ID, auth.MethodPasswordTOTP,
+		account.ScopeFull)
+	w.toSecondStep(t, "bob", tok)
+	w.wantNotices(t, "alice's spent step replaced", alice.ID, failedRow(began.Add(time.Second), firefoxOnMac))
+
+	// A flow of another kind for the same account replaces the step too.
+	w.clock.set(began.Add(2 * time.Minute))
+	step := w.toSecondStep(t, "alice", auth.Token{})
+	if _, err := w.flows.Start(t.Context(), step, app.FlowTOTPSetup, app.ForUser(alice.ID), firefoxOnMac,
+		totpSetup(t)); err != nil {
+		t.Fatal(err)
+	}
+	w.wantNotices(t, "alice's step replaced by a set-up", alice.ID, failedRow(began.Add(time.Second), firefoxOnMac),
+		failedRow(began.Add(2*time.Minute), firefoxOnMac))
+}

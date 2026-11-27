@@ -745,12 +745,19 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 	long := time.Now().Add(-91 * 24 * time.Hour).UnixMilli()
 	// An account someone made for themselves an hour ago and never set up,
 	// and an event older than the security log keeps.
+	var b [16]byte
+	b[0] = 1
+	abandoned, err := account.NewPublicID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
 	execIn(t, s.state, `INSERT INTO users (public_id, username, role, state, origin, webauthn_handle, created_at)
-		VALUES ('abandoned', 'abandoned', 'user', 'active', 'signup', x'01', ?)`, time.Now().Add(-time.Hour).UnixMilli())
+		VALUES (?, 'abandoned', 'user', 'active', 'signup', x'01', ?)`, abandoned.String(), time.Now().Add(-time.Hour).UnixMilli())
 	execIn(t, s.state, `INSERT INTO security_events (user_id, kind, actor, at) VALUES (?, 'exported', 'account', ?)`, kept.ID, long)
 	// A flow that expired a minute ago, and one that lives an hour more.
-	execIn(t, s.state, `INSERT INTO flows (id_hash, kind, payload, agent_browser, agent_system, created_at, expires_at) VALUES
-		(x'01', 'second-step', x'00', 'other', 'other', ?, ?), (x'02', 'second-step', x'00', 'other', 'other', ?, ?)`,
+	execIn(t, s.state, `INSERT INTO flows (id_hash, kind, payload, first_factor, agent_browser, agent_system, created_at,
+		expires_at) VALUES (x'01', 'second-step', x'00', 'password', 'other', 'other', ?, ?),
+		(x'02', 'second-step', x'00', 'password', 'other', 'other', ?, ?)`,
 		time.Now().Add(-6*time.Minute).UnixMilli(), time.Now().Add(-time.Minute).UnixMilli(),
 		time.Now().UnixMilli(), time.Now().Add(time.Hour).UnixMilli())
 	// Failed sign-ins the throttle forgot a day after the last, and some it
@@ -816,9 +823,9 @@ func TestServeLogsTheSettings(t *testing.T) {
 	s.mustRun(t, "settings", "set", "invites", "everyone")
 	v := s.serve(t)
 	found := v.stdout.logged(t, "the site's settings at start")
-	if len(found) != 1 || found[0]["level"] != "INFO" || found[0]["signup_mode"] != "closed" ||
+	if len(found) != 1 || found[0]["level"] != "INFO" || found[0]["signup-mode"] != "closed" ||
 		found[0]["invites"] != "everyone" {
-		t.Errorf("serve logged %v, want one record of signup_mode closed and invites everyone", found)
+		t.Errorf("serve logged %v, want one record of signup-mode closed and invites everyone", found)
 	}
 	if code := v.stop(); code != 0 {
 		t.Errorf("serve exited %d", code)

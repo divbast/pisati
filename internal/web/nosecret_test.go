@@ -55,6 +55,7 @@ func TestNoSecretLogged(t *testing.T) {
 	}
 	p.exec(`UPDATE users SET totp_secret = ?, totp_last_step = ?, enrolled_at = 1 WHERE id = ?`, sealed,
 		int64(auth.StepOf(clock.now()))-1, z.ID)
+	recovery := p.recoveryCodes(z)[0].Reveal()
 	code := p.code(key)
 	n, err := strconv.Atoi(code)
 	if err != nil {
@@ -108,13 +109,32 @@ func TestNoSecretLogged(t *testing.T) {
 	}
 	signedIn := requestCookie(sess.Name, sess.Value)
 	send(http.MethodGet, "/account", "", chromeWindows, signedIn)
-	send(http.MethodGet, "/", "", firefoxMacUA, requestCookie(sessionCookie, sess.Value[:len(sess.Value)-2]+"AA"))
+	tampered := sess.Value[:len(sess.Value)-2] + "AA"
+	send(http.MethodGet, "/", "", firefoxMacUA, requestCookie(sessionCookie, tampered))
 	send(http.MethodPost, "/logout", "", firefoxMacUA, signedIn)
+	// A recovery code in place of the code, from another browser.
+	w = send(http.MethodPost, "/login", form("username", name, "password", phrase), chromeWindows)
+	flow, ok = setCookie(t, w, flowCookie)
+	if !ok {
+		t.Fatalf("the right password again set no flow cookie: %d", w.Code)
+	}
+	if w = send(http.MethodPost, "/login/code", form("code", recovery), chromeWindows, requestCookie(flow.Name, flow.Value)); w.Code != http.StatusSeeOther {
+		t.Fatalf("the recovery code = %d, want 303", w.Code)
+	}
+	// A name's guesses past its free ones, the last held back.
+	for range 7 {
+		w = send(http.MethodPost, "/login", form("username", unknown, "password", wrong), firefoxMacUA)
+	}
+	if w.Code != http.StatusTooManyRequests {
+		t.Fatalf("the seventh guess = %d, want 429", w.Code)
+	}
+	cookies = append(cookies, tampered)
 
 	records := p.records()
 	// The records this test is about are there, so that none is missed.
 	for _, msg := range []string{
-		"sign-in refused, and counted as a failed try for its name or its browser", "session started", agentChanged,
+		"sign-in refused, and counted as a failed try for its name or its browser",
+		"sign-in held back, as too many tries failed before it, and told to wait", "session started", agentChanged,
 		badCookies, "session ended", "request answered",
 	} {
 		if !slices.ContainsFunc(records, func(r map[string]any) bool { return r["msg"] == msg }) {
@@ -123,7 +143,10 @@ func TestNoSecretLogged(t *testing.T) {
 	}
 	digits := func(s string) *regexp.Regexp { return regexp.MustCompile(`(^|\D)` + s + `(\D|$)`) }
 	codes := []*regexp.Regexp{digits(code), digits(wrongCode)}
-	words := append([]string{name, unknown, phrase, wrong, strings.ReplaceAll(phrase, " ", "+")}, cookies...)
+	words := append([]string{
+		name, unknown, phrase, wrong, strings.ReplaceAll(phrase, " ", "+"), recovery,
+		strings.ReplaceAll(recovery, "-", ""),
+	}, cookies...)
 	for _, r := range records {
 		for k, v := range r {
 			if k == "time" {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/divbast/pisati/internal/core/account"
 )
@@ -32,14 +33,21 @@ const settingChanged = "a site setting was set with pisati settings set"
 
 // siteSetting is one of the settings pisati settings shows and sets:
 // its name on the command line, what it may be, how it is read from and
-// written to account.Settings, and widest, the value that opens the site
-// most, which a change to is logged as a warning.
+// written to account.Settings, and opening, its values from the one that
+// opens the site least to the one that opens it most: a change to a value
+// later in it is logged as a warning.
 type siteSetting struct {
-	name   string
-	values string
-	get    func(account.Settings) string
-	set    func(*account.Settings, string) error
-	widest string
+	name    string
+	values  string
+	get     func(account.Settings) string
+	set     func(*account.Settings, string) error
+	opening []string
+}
+
+// opens reports whether a change of s from old to now opens the site
+// more: lets more people apply, join or invite.
+func (s siteSetting) opens(old, now string) bool {
+	return slices.Index(s.opening, now) > slices.Index(s.opening, old)
 }
 
 // siteSettings returns the settings, in the order pisati settings show
@@ -47,16 +55,18 @@ type siteSetting struct {
 func siteSettings() []siteSetting {
 	return []siteSetting{
 		{
-			name: "signup-mode", values: "closed, approval or open", widest: account.SignupOpen.String(),
-			get: func(s account.Settings) string { return s.Signup.String() },
+			name: "signup-mode", values: "closed, approval or open",
+			opening: []string{account.SignupClosed.String(), account.SignupApproval.String(), account.SignupOpen.String()},
+			get:     func(s account.Settings) string { return s.Signup.String() },
 			set: func(s *account.Settings, v string) (err error) {
 				s.Signup, err = account.ParseSignupMode(v)
 				return err
 			},
 		},
 		{
-			name: "invites", values: "admins or everyone", widest: account.InvitesByEveryone.String(),
-			get: func(s account.Settings) string { return s.Invites.String() },
+			name: "invites", values: "admins or everyone",
+			opening: []string{account.InvitesByAdmins.String(), account.InvitesByEveryone.String()},
+			get:     func(s account.Settings) string { return s.Invites.String() },
 			set: func(s *account.Settings, v string) (err error) {
 				s.Invites, err = account.ParseInviteMakers(v)
 				return err
@@ -84,8 +94,9 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 // Run changes the setting c names to the value c gives, reading and
 // saving the settings in one transaction, and says so. It logs the
 // change to the operator's log, with the setting and its value before
-// and after, whatever they are: as a warning when it opens sign-up to
-// everyone or lets everyone make invites, and at info level otherwise.
+// and after, whatever they are: as a warning when it opens the site more,
+// sign-up from closed to approval or open, or from approval to open, or
+// invites from admins to everyone; and at info level otherwise.
 // The command line acts as no account, so no account's security log
 // records it.
 func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
@@ -107,7 +118,7 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 		}
 		now := setting.get(s)
 		level := slog.LevelInfo
-		if now == setting.widest && old != now {
+		if setting.opens(old, now) {
 			level = slog.LevelWarn
 		}
 		st.log.Log(ctx, level, settingChanged, "setting", setting.name, "old", old, "new", now)

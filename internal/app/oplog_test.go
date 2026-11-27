@@ -261,7 +261,7 @@ func TestSessionLifeLogged(t *testing.T) {
 	for _, mark := range []struct {
 		su   app.StepUpMark
 		word string
-	}{{app.StepUpKept, "kept"}, {app.StepUpNow, "now"}, {app.StepUpNone, "none"}} {
+	}{{app.StepUpKept, "kept"}, {app.StepUpNow, "now"}, {app.StepUpNone, "cleared"}, {app.StepUpKept, "none, as before"}} {
 		if c, err = w.sessions.Rotate(t.Context(), sess, auth.MethodPasskey, mark.su); err != nil {
 			t.Fatal(err)
 		}
@@ -321,7 +321,7 @@ func TestSessionLifeLogged(t *testing.T) {
 	n += len(got)
 	wantRecords(t, "the 51st session", got,
 		sessionRecord(started, bobID, publicOf(t, w.sessions, newest.Value), "method", "passkey"),
-		sessionRecord(ended, bobID, oldest, "reason", "the account had more sessions than it may"))
+		sessionRecord(ended, bobID, oldest, "reason", "the account had more sessions than it may have"))
 
 	// Signed out everywhere, by the operator, and turned off.
 	if _, err := w.accounts.SignOutUser(t.Context(), app.ActorOperatorCLI, bob.Username); err != nil {

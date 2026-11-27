@@ -57,15 +57,13 @@ const (
 // gathered as the step runs and written once it ends: the step; the
 // public ID of the account its name has, unless known is false, for a
 // name no account has; how the throttle's counters stood once the step
-// was refused or held back; whether its code was counted wrong, the last
-// of a second step's tries included; and ops, the operator's records of
-// its transaction, written once that commits.
+// was refused or held back; and ops, the operator's records of its
+// transaction, written once that commits.
 type attempt struct {
 	step     signInStep
 	account  account.PublicID
 	known    bool
 	standing standing
-	wrong    bool
 	ops      opLog
 }
 
@@ -85,7 +83,7 @@ func (s *SignIn) tell(ctx context.Context, at *attempt, r Result) {
 	case *WrongCredentials, *WrongCode:
 		s.refusedLog(ctx, at, acct)
 	case *StartOver:
-		if at.wrong {
+		if r.TriesRanOut() {
 			s.refusedLog(ctx, at, acct)
 		}
 	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *AlreadyDone, *Continue:
@@ -478,7 +476,7 @@ func (s *SignIn) rightPassword(ctx context.Context, q *storedb.Queries, at *atte
 		case next == account.NextPasskey:
 			return &NeedPasskey{}, nil
 		}
-		c, err := s.flows.start(ctx, q, a.Flow, FlowSecondStep, ForUser(acct.ID), a.Agent,
+		c, err := s.flows.start(ctx, q, &at.ops, a.Flow, FlowSecondStep, ForUser(acct.ID), a.Agent,
 			&SecondStepState{First: FirstPassword})
 		if err != nil {
 			return nil, err
@@ -553,9 +551,9 @@ func (s *SignIn) lookUp(ctx context.Context, raw string) (account.Account, auth.
 //     back, as the Throttle judges an attempt at the step's account from
 //     c.Device's browser: the step stays as it was, its try not counted;
 //   - *WrongCode, with the tries left, for a code that is not right, and
-//     *StartOver for the SecondStepTries-th, which raises
-//     NoticeSecondStepFailed, naming when the step began and the browser it
-//     began in; either counts a failure on the throttle's counter that
+//     *StartOver for the SecondStepTries-th, which, after a password,
+//     raises NoticeSecondStepFailed, naming when the step began and the
+//     browser it began in; either counts a failure on the throttle's counter that
 //     judged it too. A recovery code is never
 //     right after a first factor it does not stand in for, as
 //     FirstFactor.TakesRecoveryCode says, and no code is right for an
@@ -683,7 +681,6 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attem
 		case !admitted:
 			return &Throttled{RetryAfter: held}, errThrottled
 		}
-		at.wrong = true
 		left, err := s.flows.Fail(ctx, q, claim, SecondStepTries)
 		if err != nil {
 			return nil, err
@@ -691,12 +688,14 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attem
 		if left > 0 {
 			return &WrongCode{Left: left}, nil
 		}
-		// The tries ran out after a right password: the account is told
+		// The tries ran out: after a right password, the account is told
 		// when, and from which browser, the password was given.
-		if err := s.log.in(q, &at.ops).notice(ctx, acct.ID, NoticeSecondStepFailed, sf.started, sf.agent); err != nil {
-			return nil, err
+		if st.First == FirstPassword {
+			if err := s.log.in(q, &at.ops).notice(ctx, acct.ID, NoticeSecondStepFailed, sf.started, sf.agent); err != nil {
+				return nil, err
+			}
 		}
-		return &StartOver{}, nil
+		return &StartOver{triesRanOut: true}, nil
 	}
 	r, err := s.finish(ctx, q, at, acct, m, c.Agent, c.Session, c.Device)
 	if err != nil {
@@ -840,15 +839,16 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, at *attempt, ac
 	if err := log.record(ctx, acct.ID, Event{Kind: EventSignedIn, Method: m, Actor: ActorAccount, Agent: agent}); err != nil {
 		return nil, err
 	}
-	first, err := q.MarkFirstSignIn(ctx, storedb.MarkFirstSignInParams{Now: s.log.clock().UnixMilli(), ID: int64(acct.ID)})
+	marked, err := q.MarkFirstSignIn(ctx, storedb.MarkFirstSignInParams{Now: s.log.clock().UnixMilli(), ID: int64(acct.ID)})
 	if err != nil {
 		return nil, fmt.Errorf("the account's first sign-in cannot be recorded in the database: %w", err)
 	}
+	firstEver := marked > 0
 	// A browser new to the account: no device row of it there, and no
 	// session of it either. A new account's first sign-in has no browser
 	// to tell it apart from, and a browser already signed in to the
 	// account, as the one it has just set up how it signs in from, is none.
-	if user, signedIn := old.User(); !known && first == 0 && (!signedIn || user != acct.ID) {
+	if user, signedIn := old.User(); !known && !firstEver && (!signedIn || user != acct.ID) {
 		if err := log.notice(ctx, acct.ID, NoticeNewBrowser, time.Time{}, agent); err != nil {
 			return nil, err
 		}

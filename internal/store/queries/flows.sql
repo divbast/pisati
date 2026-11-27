@@ -1,25 +1,29 @@
--- name: DeleteFlow :exec
+-- name: DeleteFlow :many
 -- DeleteFlow deletes the flow whose token hashes to id_hash, if there is
--- one.
-DELETE FROM flows WHERE id_hash = ?;
+-- one, and returns it: its kind, account, when it was spent, if it was,
+-- its first factor, the browser and system it was started from, and
+-- when.
+DELETE FROM flows WHERE id_hash = ?
+RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at;
 
 -- name: InsertFlow :one
 -- InsertFlow stores a new flow and returns its ID. Its payload is empty,
 -- for SetFlowPayload to replace in the same transaction: the payload is
 -- sealed for the row's ID, which is known only now.
-INSERT INTO flows (id_hash, kind, user_id, payload, agent_browser, agent_system, created_at, expires_at)
-VALUES (?, ?, ?, x'', ?, ?, ?, ?)
+INSERT INTO flows (id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, created_at, expires_at)
+VALUES (?, ?, ?, x'', ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: SetFlowPayload :execrows
 -- SetFlowPayload stores payload, sealed, as the state of the flow id, and
--- returns how many rows it changed.
-UPDATE flows SET payload = ? WHERE id = ?;
+-- first_factor as the first factor that state names, if any, and returns
+-- how many rows it changed.
+UPDATE flows SET payload = ?, first_factor = ? WHERE id = ?;
 
 -- name: GetFlow :one
 -- GetFlow returns the flow of kind whose token hashes to id_hash, unless
 -- it has expired at now.
-SELECT id, user_id, payload, attempts, spent_at, agent_browser, agent_system, created_at
+SELECT id, user_id, payload, attempts, spent_at, first_factor, agent_browser, agent_system, created_at
 FROM flows
 WHERE id_hash = sqlc.arg(id_hash) AND kind = sqlc.arg(kind) AND expires_at > sqlc.arg(now);
 
@@ -60,7 +64,7 @@ WHERE id IN (
     ORDER BY old.expires_at
     LIMIT sqlc.arg(batch)
 )
-RETURNING kind, user_id, spent_at, agent_browser, agent_system, created_at;
+RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at;
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes

@@ -30,6 +30,7 @@ type Flow struct {
 	Payload      []byte
 	Attempts     int64
 	SpentAt      sql.NullInt64
+	FirstFactor  sql.NullString
 	AgentBrowser string
 	AgentSystem  string
 	CreatedAt    int64

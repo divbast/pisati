@@ -240,35 +240,15 @@ func (t *Throttle) check(ctx context.Context, q *storedb.Queries, w Who, device 
 	return t.judge.Check(ctx, t.counters(q, key, w, device, now), now)
 }
 
-// Record records o, what a sign-in attempt for w from the browser whose
-// device cookie is device came to, as throttle.Throttle.Record does: it
-// judges the attempt again against its counter as it stands, and records
-// o only when that counter still admits it, so that attempts sent
-// together are judged no more often than one at a time would be. When it
-// no longer does, the caller answers the attempt as held back, whatever
-// it came to. It runs in a write transaction of its own, for a name an
-// account has and one no account has alike, and makes the throttle's key
-// there when there is none yet.
-func (t *Throttle) Record(ctx context.Context, w Who, device DeviceCookie, o throttle.Outcome) (retryAfter time.Duration,
-	admitted bool, err error,
-) {
-	if err := t.Made(); err != nil {
-		return 0, false, err
-	}
-	err = t.store.InTx(ctx, func(q *storedb.Queries) error {
-		var err error
-		retryAfter, admitted, err = t.record(ctx, q, w, device, o)
-		return err
-	})
-	if err != nil {
-		return 0, false, err
-	}
-	return retryAfter, admitted, nil
-}
-
-// record is Record, inside the write transaction q runs in, so that a
-// caller records the outcome together with what goes with it, and judges
-// it again in the same step.
+// record records o, what a sign-in attempt for w from the browser whose
+// device cookie is device came to, as throttle.Throttle.Record does,
+// inside the write transaction q runs in, so that a caller records the
+// outcome together with what goes with it: it judges the attempt again
+// against its counter as it stands, and records o only when that counter
+// still admits it, so that attempts sent together are judged no more
+// often than one at a time would be. When it no longer does, the caller
+// answers the attempt as held back, whatever it came to. It makes the
+// throttle's key in that transaction when there is none yet.
 func (t *Throttle) record(ctx context.Context, q *storedb.Queries, w Who, device DeviceCookie, o throttle.Outcome) (time.Duration,
 	bool, error,
 ) {

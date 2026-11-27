@@ -135,7 +135,10 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := msg.English
-	s.countSignIn(r, res)
+	if err := s.countSignIn(r, res); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	switch res := res.(type) {
 	case *app.SignedIn:
 		s.finishSignIn(w, r, res, next)
@@ -244,7 +247,10 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 		s.WriteError(w, r, err)
 		return
 	}
-	s.countSignIn(r, res)
+	if err := s.countSignIn(r, res); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	switch res := res.(type) {
 	case *app.SignedIn:
 		s.finishSignIn(w, r, res, next)
@@ -270,13 +276,14 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 }
 
 // countSignIn counts res, the answer to the sign-in step r asked for, by
-// how it ended: a sign-in, a wrong password or code, a step held back, or
-// a step that had ended. A step that goes on, to a second step or a
-// passkey, and a step done already are counted nowhere: their sign-in
-// ends elsewhere.
-func (s *Site) countSignIn(r *http.Request, res app.Result) {
+// how it ended: a sign-in, a wrong password or code, the last try's wrong
+// code included, a step held back, or a step that had ended. A step that
+// goes on, to a second step or a passkey, and a step done already are
+// counted nowhere: their sign-in ends elsewhere. A variant it does not
+// know is a bug, and an error, counted nowhere.
+func (s *Site) countSignIn(r *http.Request, res app.Result) error {
 	var o telemetry.SignInOutcome
-	switch res.(type) {
+	switch res := res.(type) {
 	case *app.SignedIn:
 		o = telemetry.SignInSignedIn
 	case *app.WrongCredentials, *app.WrongCode:
@@ -285,12 +292,16 @@ func (s *Site) countSignIn(r *http.Request, res app.Result) {
 		o = telemetry.SignInThrottled
 	case *app.StartOver:
 		o = telemetry.SignInStartOver
+		if res.TriesRanOut() {
+			o = telemetry.SignInWrong
+		}
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.AlreadyDone, *app.Continue:
-		return
+		return nil
 	default:
-		return
+		return fmt.Errorf("a sign-in's step gave %T, which web does not know, which is a bug in Pisati", res)
 	}
 	s.signIns.Count(r.Context(), o)
+	return nil
 }
 
 // parseSecondCode reads s, the code field as it was typed, once, here at

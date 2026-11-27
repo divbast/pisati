@@ -47,8 +47,9 @@ const (
 	StepUpNone
 )
 
-// String returns su as the operator's log spells it: now, kept or none;
-// "" for the zero StepUpMark and any value that is not one of the marks.
+// String returns su as the operator's log spells it: now, kept or
+// cleared; "" for the zero StepUpMark and any value that is not one of the
+// marks.
 func (su StepUpMark) String() string {
 	switch su {
 	case StepUpNow:
@@ -56,7 +57,7 @@ func (su StepUpMark) String() string {
 	case StepUpKept:
 		return "kept"
 	case StepUpNone:
-		return "none"
+		return "cleared"
 	}
 	return ""
 }
@@ -99,7 +100,7 @@ func (r endReason) String() string {
 	case endExpired:
 		return "expired"
 	case endTooMany:
-		return "the account had more sessions than it may"
+		return "the account had more sessions than it may have"
 	case endSignedInAgain:
 		return "the browser signed in again"
 	case endNeverSetUp:
@@ -459,16 +460,20 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, us
 		if p.ExpiresAt <= now {
 			why = endExpired
 		}
-		s.ended(ops, acct.PublicID.String(), p.PublicID, why)
+		session, err := parsePublicID(p.PublicID)
+		if err != nil {
+			return http.Cookie{}, fmt.Errorf("a session in the database cannot be read: %w", err)
+		}
+		s.ended(ops, acct.PublicID, session, why)
 	}
 	return s.sessionCookie(tok.Reveal(), liveMaxAge), nil
 }
 
 // ended holds, in ops, the record of the session whose public ID is
 // session, of the account whose public ID is acct, ended for why.
-func (s *Sessions) ended(ops *opLog, acct, session string, why endReason) {
+func (s *Sessions) ended(ops *opLog, acct, session account.PublicID, why endReason) {
 	ops.add(func(ctx context.Context) {
-		s.log.InfoContext(ctx, sessionEnded, "account", acct, "session", session, "reason", why.String())
+		s.log.InfoContext(ctx, sessionEnded, "account", acct.String(), "session", session.String(), "reason", why.String())
 	})
 }
 
@@ -532,14 +537,17 @@ func (s *Sessions) Load(ctx context.Context, t auth.Token) (Session, bool, error
 		}
 		return sess, true, nil
 	case auth.IdleExpired, auth.AbsoluteExpired:
-		n, err := q.DeleteSession(ctx, row.ID)
-		switch {
-		case err != nil && ctx.Err() == nil:
-			s.log.WarnContext(ctx, "expired session not deleted", "error", err)
-		case err == nil && n > 0:
-			s.log.InfoContext(ctx, sessionEnded, "account", row.UserPublicID, "session", row.PublicID,
-				"reason", endExpired.String())
+		acct, aerr := parsePublicID(row.UserPublicID)
+		session, serr := parsePublicID(row.PublicID)
+		if err := errors.Join(aerr, serr); err != nil {
+			return Session{}, false, fmt.Errorf("a session in the database cannot be read: %w", err)
 		}
+		var ops opLog
+		if err := s.destroyIn(ctx, q, &ops, Session{id: row.ID, publicID: session, account: account.Account{PublicID: acct}},
+			endExpired); err != nil && ctx.Err() == nil {
+			s.log.WarnContext(ctx, "expired session not deleted", "error", err)
+		}
+		ops.write(ctx)
 		return Session{}, false, nil
 	default:
 		// Only a type outside auth that embeds a state reaches here: a
@@ -678,8 +686,13 @@ func (s *Sessions) Rotate(ctx context.Context, sess Session, m auth.Method, su S
 	if n == 0 {
 		return http.Cookie{}, ErrSessionGone
 	}
+	// A step-up kept that was never made is none, as it was.
+	stepped := su.String()
+	if su == StepUpKept && sess.stepUp.IsZero() {
+		stepped = "none, as before"
+	}
 	s.log.InfoContext(ctx, sessionRotated, "account", sess.account.PublicID.String(), "session", sess.publicID.String(),
-		"method", m.String(), "step_up", su.String())
+		"method", m.String(), "step_up", stepped)
 	return s.sessionCookie(tok.Reveal(), secondsLeft(sess.created.Add(auth.AbsoluteLimit).Sub(now))), nil
 }
 
@@ -721,7 +734,7 @@ func (s *Sessions) destroyIn(ctx context.Context, q *storedb.Queries, ops *opLog
 		return fmt.Errorf("the session cannot be deleted from the database: %w", err)
 	}
 	if n > 0 {
-		s.ended(ops, sess.account.PublicID.String(), sess.publicID.String(), why)
+		s.ended(ops, sess.account.PublicID, sess.publicID, why)
 	}
 	return nil
 }
@@ -783,24 +796,28 @@ func (s *Sessions) DestroyAllForUser(ctx context.Context, user auth.UserID) erro
 		if err != nil || !ok {
 			return err
 		}
-		_, err = s.endAll(ctx, q, ops, acct.ID, acct.PublicID.String(), endSignedOutEverywhere)
+		_, err = s.endAll(ctx, q, ops, acct.ID, acct.PublicID, endSignedOutEverywhere)
 		return err
 	})
 }
 
-// endAll deletes every session of the account user, whose public ID, as
-// the database holds it, is public, for why, through q, which may run in
-// a caller's transaction, so that a change to the account and the end of
-// its sessions commit together, and returns how many it deleted; ops gets
-// the record of each one's end.
-func (s *Sessions) endAll(ctx context.Context, q *storedb.Queries, ops *opLog, user auth.UserID, public string,
+// endAll deletes every session of the account user, whose public ID is
+// public, for why, through q, which may run in a caller's transaction, so
+// that a change to the account and the end of its sessions commit
+// together, and returns how many it deleted; ops gets the record of each
+// one's end.
+func (s *Sessions) endAll(ctx context.Context, q *storedb.Queries, ops *opLog, user auth.UserID, public account.PublicID,
 	why endReason,
 ) (int, error) {
 	ended, err := q.DeleteUserSessions(ctx, int64(user))
 	if err != nil {
 		return 0, fmt.Errorf("the account's sessions cannot be deleted from the database: %w", err)
 	}
-	for _, session := range ended {
+	for _, id := range ended {
+		session, err := parsePublicID(id)
+		if err != nil {
+			return 0, fmt.Errorf("a session in the database cannot be read: %w", err)
+		}
 		s.ended(ops, public, session, why)
 	}
 	return len(ended), nil
@@ -822,10 +839,15 @@ func (s *Sessions) Sweep(ctx context.Context) (int, error) {
 			return 0, err
 		}
 		for _, e := range expired {
+			acct, aerr := parsePublicID(e.UserPublicID)
+			session, serr := parsePublicID(e.PublicID)
+			if err := errors.Join(aerr, serr); err != nil {
+				return 0, fmt.Errorf("a session in the database cannot be read: %w", err)
+			}
 			if _, err := q.DeleteSession(ctx, e.ID); err != nil {
 				return 0, err
 			}
-			s.ended(ops, e.UserPublicID, e.PublicID, endExpired)
+			s.ended(ops, acct, session, endExpired)
 		}
 		return int64(len(expired)), nil
 	})

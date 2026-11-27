@@ -19,9 +19,10 @@ func TestSettingsShowSet(t *testing.T) {
 	wantSaid(t, s.run(t, "settings", "show"), "signup-mode: closed\ninvites: admins\n")
 
 	// Each change is logged, with the value before and after: as a warning
-	// when it lets everyone invite, or opens sign-up to everyone.
+	// when it opens the site more, to applications, to everyone, or to
+	// everyone's invites.
 	wantSaidLogging(t, s.run(t, "settings", "set", "signup-mode", "approval"), "The setting signup-mode is now approval.\n",
-		settingSet("INFO", "signup-mode", "closed", "approval"))
+		settingSet("WARN", "signup-mode", "closed", "approval"))
 	wantSaidLogging(t, s.run(t, "settings", "set", "invites", "everyone"), "The setting invites is now everyone.\n",
 		settingSet("WARN", "invites", "admins", "everyone"))
 	wantSaid(t, s.run(t, "settings", "show"), "signup-mode: approval\ninvites: everyone\n")
@@ -46,8 +47,11 @@ func TestSettingsShowSet(t *testing.T) {
 		settingSet("INFO", "signup-mode", "open", "open"))
 	wantSaidLogging(t, s.run(t, "settings", "set", "invites", "admins"), "The setting invites is now admins.\n",
 		settingSet("INFO", "invites", "everyone", "admins"))
+	// Closing the site more is no warning.
+	wantSaidLogging(t, s.run(t, "settings", "set", "signup-mode", "approval"), "The setting signup-mode is now approval.\n",
+		settingSet("INFO", "signup-mode", "open", "approval"))
 	wantSaidLogging(t, s.run(t, "settings", "set", "signup-mode", "closed"), "The setting signup-mode is now closed.\n",
-		settingSet("INFO", "signup-mode", "open", "closed"))
+		settingSet("INFO", "signup-mode", "approval", "closed"))
 	if r := s.run(t, "settings", "set", "invites"); r.code != 2 {
 		t.Errorf("pisati settings set with no value exited %d, want 2", r.code)
 	}

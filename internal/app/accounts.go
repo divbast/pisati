@@ -169,9 +169,9 @@ func (a *Accounts) Create(ctx context.Context, by Actor, n NewAccount) (account.
 		return account.Account{}, err
 	}
 	var made account.Account
-	err := a.store.InTx(ctx, func(q *storedb.Queries) error {
+	err := inTx(ctx, a.store, func(q *storedb.Queries, ops *opLog) error {
 		var err error
-		made, err = a.create(ctx, a.log.in(q, &opLog{}), by, n)
+		made, err = a.create(ctx, a.log.in(q, ops), by, n)
 		return err
 	})
 	if err != nil {
@@ -530,7 +530,7 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 		if err := setState(ctx, q, acct.ID, account.StateDisabled); err != nil {
 			return err
 		}
-		if _, err := a.sessions.endAll(ctx, q, log.ops, acct.ID, acct.PublicID.String(), endTurnedOff); err != nil {
+		if _, err := a.sessions.endAll(ctx, q, log.ops, acct.ID, acct.PublicID, endTurnedOff); err != nil {
 			return err
 		}
 		if err := revokeDevices(ctx, q, acct.ID, DeviceCookie{}); err != nil {
@@ -641,9 +641,13 @@ func (a *Accounts) SweepUnenrolled(ctx context.Context) (int, error) {
 			return 0, err
 		}
 		for _, r := range rows {
+			public, err := parsePublicID(r.PublicID)
+			if err != nil {
+				return 0, fmt.Errorf("an account in the database cannot be read: %w", err)
+			}
 			// Its sessions would go with it; they end first, so that the
 			// operator's log tells of their end.
-			if _, err := a.sessions.endAll(ctx, q, ops, auth.UserID(r.ID), r.PublicID, endNeverSetUp); err != nil {
+			if _, err := a.sessions.endAll(ctx, q, ops, auth.UserID(r.ID), public, endNeverSetUp); err != nil {
 				return 0, err
 			}
 			if r.InviteID.Valid {
@@ -674,7 +678,7 @@ func (a *Accounts) SignOutUser(ctx context.Context, by Actor, u account.Username
 	ended := 0
 	err := a.change(ctx, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
 		var err error
-		ended, err = a.signOut(ctx, q, log, by, acct.ID, acct.PublicID.String())
+		ended, err = a.signOut(ctx, q, log, by, acct.ID, acct.PublicID)
 		return err
 	})
 	if err != nil {
@@ -710,7 +714,11 @@ func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
 			}
 			log := a.log.in(q, ops)
 			for _, r := range rows {
-				m, err := a.signOut(ctx, q, log, by, auth.UserID(r.ID), r.PublicID)
+				public, err := parsePublicID(r.PublicID)
+				if err != nil {
+					return fmt.Errorf("an account in the database cannot be read: %w", err)
+				}
+				m, err := a.signOut(ctx, q, log, by, auth.UserID(r.ID), public)
 				if err != nil {
 					return err
 				}
@@ -731,13 +739,12 @@ func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
 	}
 }
 
-// signOut ends every session of the account id, whose public ID, as the
-// database holds it, is public, and forgets every browser it signed in
-// from, as revokeDevices does, through q, and records
-// signed-out-everywhere, by, through log, in the transaction q runs in.
-// It returns how many sessions it ended.
+// signOut ends every session of the account id, whose public ID is
+// public, and forgets every browser it signed in from, as revokeDevices
+// does, through q, and records signed-out-everywhere, by, through log, in
+// the transaction q runs in. It returns how many sessions it ended.
 func (a *Accounts) signOut(ctx context.Context, q *storedb.Queries, log *logTx, by Actor, id auth.UserID,
-	public string,
+	public account.PublicID,
 ) (int, error) {
 	n, err := a.sessions.endAll(ctx, q, log.ops, id, public, endSignedOutEverywhere)
 	if err != nil {

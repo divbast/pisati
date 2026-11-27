@@ -33,15 +33,54 @@ func (q *Queries) ClaimFlow(ctx context.Context, arg ClaimFlowParams) (int64, er
 	return id, err
 }
 
-const deleteFlow = `-- name: DeleteFlow :exec
+const deleteFlow = `-- name: DeleteFlow :many
 DELETE FROM flows WHERE id_hash = ?
+RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at
 `
 
+type DeleteFlowRow struct {
+	Kind         string
+	UserID       sql.NullInt64
+	SpentAt      sql.NullInt64
+	FirstFactor  sql.NullString
+	AgentBrowser string
+	AgentSystem  string
+	CreatedAt    int64
+}
+
 // DeleteFlow deletes the flow whose token hashes to id_hash, if there is
-// one.
-func (q *Queries) DeleteFlow(ctx context.Context, idHash []byte) error {
-	_, err := q.db.ExecContext(ctx, deleteFlow, idHash)
-	return err
+// one, and returns it: its kind, account, when it was spent, if it was,
+// its first factor, the browser and system it was started from, and
+// when.
+func (q *Queries) DeleteFlow(ctx context.Context, idHash []byte) ([]DeleteFlowRow, error) {
+	rows, err := q.db.QueryContext(ctx, deleteFlow, idHash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteFlowRow
+	for rows.Next() {
+		var i DeleteFlowRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.UserID,
+			&i.SpentAt,
+			&i.FirstFactor,
+			&i.AgentBrowser,
+			&i.AgentSystem,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const failClaimedFlow = `-- name: FailClaimedFlow :one
@@ -88,7 +127,7 @@ func (q *Queries) FlowClaimHeld(ctx context.Context, arg FlowClaimHeldParams) (b
 }
 
 const getFlow = `-- name: GetFlow :one
-SELECT id, user_id, payload, attempts, spent_at, agent_browser, agent_system, created_at
+SELECT id, user_id, payload, attempts, spent_at, first_factor, agent_browser, agent_system, created_at
 FROM flows
 WHERE id_hash = ?1 AND kind = ?2 AND expires_at > ?3
 `
@@ -105,6 +144,7 @@ type GetFlowRow struct {
 	Payload      []byte
 	Attempts     int64
 	SpentAt      sql.NullInt64
+	FirstFactor  sql.NullString
 	AgentBrowser string
 	AgentSystem  string
 	CreatedAt    int64
@@ -121,6 +161,7 @@ func (q *Queries) GetFlow(ctx context.Context, arg GetFlowParams) (GetFlowRow, e
 		&i.Payload,
 		&i.Attempts,
 		&i.SpentAt,
+		&i.FirstFactor,
 		&i.AgentBrowser,
 		&i.AgentSystem,
 		&i.CreatedAt,
@@ -129,8 +170,8 @@ func (q *Queries) GetFlow(ctx context.Context, arg GetFlowParams) (GetFlowRow, e
 }
 
 const insertFlow = `-- name: InsertFlow :one
-INSERT INTO flows (id_hash, kind, user_id, payload, agent_browser, agent_system, created_at, expires_at)
-VALUES (?, ?, ?, x'', ?, ?, ?, ?)
+INSERT INTO flows (id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, created_at, expires_at)
+VALUES (?, ?, ?, x'', ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -138,6 +179,7 @@ type InsertFlowParams struct {
 	IDHash       []byte
 	Kind         string
 	UserID       sql.NullInt64
+	FirstFactor  sql.NullString
 	AgentBrowser string
 	AgentSystem  string
 	CreatedAt    int64
@@ -152,6 +194,7 @@ func (q *Queries) InsertFlow(ctx context.Context, arg InsertFlowParams) (int64, 
 		arg.IDHash,
 		arg.Kind,
 		arg.UserID,
+		arg.FirstFactor,
 		arg.AgentBrowser,
 		arg.AgentSystem,
 		arg.CreatedAt,
@@ -163,18 +206,20 @@ func (q *Queries) InsertFlow(ctx context.Context, arg InsertFlowParams) (int64, 
 }
 
 const setFlowPayload = `-- name: SetFlowPayload :execrows
-UPDATE flows SET payload = ? WHERE id = ?
+UPDATE flows SET payload = ?, first_factor = ? WHERE id = ?
 `
 
 type SetFlowPayloadParams struct {
-	Payload []byte
-	ID      int64
+	Payload     []byte
+	FirstFactor sql.NullString
+	ID          int64
 }
 
 // SetFlowPayload stores payload, sealed, as the state of the flow id, and
-// returns how many rows it changed.
+// first_factor as the first factor that state names, if any, and returns
+// how many rows it changed.
 func (q *Queries) SetFlowPayload(ctx context.Context, arg SetFlowPayloadParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setFlowPayload, arg.Payload, arg.ID)
+	result, err := q.db.ExecContext(ctx, setFlowPayload, arg.Payload, arg.FirstFactor, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -189,7 +234,7 @@ WHERE id IN (
     ORDER BY old.expires_at
     LIMIT ?2
 )
-RETURNING kind, user_id, spent_at, agent_browser, agent_system, created_at
+RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at
 `
 
 type SweepFlowsParams struct {
@@ -201,6 +246,7 @@ type SweepFlowsRow struct {
 	Kind         string
 	UserID       sql.NullInt64
 	SpentAt      sql.NullInt64
+	FirstFactor  sql.NullString
 	AgentBrowser string
 	AgentSystem  string
 	CreatedAt    int64
@@ -223,6 +269,7 @@ func (q *Queries) SweepFlows(ctx context.Context, arg SweepFlowsParams) ([]Sweep
 			&i.Kind,
 			&i.UserID,
 			&i.SpentAt,
+			&i.FirstFactor,
 			&i.AgentBrowser,
 			&i.AgentSystem,
 			&i.CreatedAt,

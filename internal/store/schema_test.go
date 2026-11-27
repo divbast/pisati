@@ -164,9 +164,30 @@ func TestMigrateToAccounts(t *testing.T) {
 			}
 		}
 		for _, agent := range [][2]any{{nil, "linux"}, {"chrome", nil}, {"lynx", "linux"}, {"chrome", "plan9"}} {
-			if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO flows (id_hash, kind, payload, agent_browser, agent_system,
-				created_at, expires_at) VALUES (randomblob(32), 'second-step', x'00', ?, ?, 1, 2)`, agent[0], agent[1]); err == nil {
+			if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO flows (id_hash, kind, payload, first_factor, agent_browser,
+				agent_system, created_at, expires_at) VALUES (randomblob(32), 'second-step', x'00', 'password', ?, ?, 1, 2)`,
+				agent[0], agent[1]); err == nil {
 				t.Errorf("a flow started from %v on %v was stored", agent[0], agent[1])
+			}
+		}
+		// A second step names its first factor, and no other kind does.
+		for _, tc := range []struct {
+			kind   string
+			first  any
+			stored bool
+		}{
+			{"second-step", "password", true},
+			{"second-step", "provider", true},
+			{"totp-setup", nil, true},
+			{"second-step", nil, false},
+			{"totp-setup", "password", false},
+			{"second-step", "passkey", false},
+		} {
+			_, err := s.DB().ExecContext(t.Context(), `INSERT INTO flows (id_hash, kind, payload, first_factor, agent_browser,
+				agent_system, created_at, expires_at) VALUES (randomblob(32), ?, x'00', ?, 'other', 'other', 1, 2)`, tc.kind, tc.first)
+			if stored := err == nil; stored != tc.stored {
+				t.Errorf("a flow of %s with the first factor %v: stored %t (%v), want %t", tc.kind, tc.first, stored, err,
+					tc.stored)
 			}
 		}
 		// The subtests after this one start from no account and no flow.
@@ -208,7 +229,7 @@ func TestMigrateToAccounts(t *testing.T) {
 				VALUES (?, ?, ?, 'user', 1, 2, 1)`, "inv-"+tag, []byte(tag), id)
 			exec(t, s, `INSERT INTO one_time_links (token_hash, user_id, purpose, created_at, expires_at) VALUES (?, ?, 'enrol', 1, 2)`,
 				[]byte(tag), id)
-			exec(t, s, `INSERT INTO flows (id_hash, kind, user_id, payload, agent_browser, agent_system, created_at, expires_at) VALUES (?, 'second-step', ?, x'00', 'other', 'other', 1, 2)`,
+			exec(t, s, `INSERT INTO flows (id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, created_at, expires_at) VALUES (?, 'second-step', ?, x'00', 'password', 'other', 'other', 1, 2)`,
 				[]byte(tag), id)
 			exec(t, s, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'aa', ?, 1, 2)`, id)
 			exec(t, s, `INSERT INTO security_events (user_id, kind, actor, at) VALUES (?, 'account-created', 'operator-cli', 1)`, id)

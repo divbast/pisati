@@ -140,7 +140,9 @@ CREATE INDEX one_time_links_by_user ON one_time_links (user_id);
 -- named by its ID's hash. payload is sealed with the keyring. The browser
 -- and system are a coarse reading of the User-Agent the flow was started
 -- from, never the string, which a notice of a second step never finished
--- names.
+-- names. first_factor is what a second step's sign-in proved before it,
+-- as its sealed state says too, and NULL for every other kind, so that
+-- the sweep tells a password's unfinished step from the provider's.
 CREATE TABLE flows (
     id INTEGER PRIMARY KEY,
     id_hash BLOB NOT NULL UNIQUE,
@@ -149,10 +151,12 @@ CREATE TABLE flows (
     payload BLOB NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
     spent_at INTEGER,
+    first_factor TEXT CHECK (first_factor IN ('password', 'provider')),
     agent_browser TEXT NOT NULL CHECK (agent_browser IN ('other', 'firefox', 'chrome', 'safari', 'edge', 'opera', 'samsung')),
     agent_system TEXT NOT NULL CHECK (agent_system IN ('other', 'windows', 'macos', 'ios', 'android', 'linux', 'chromeos')),
     created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
+    expires_at INTEGER NOT NULL,
+    CHECK ((kind = 'second-step') = (first_factor IS NOT NULL))
 ) STRICT;
 
 CREATE INDEX flows_by_user ON flows (user_id);

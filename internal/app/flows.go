@@ -366,7 +366,11 @@ func (f *Flows) Clear() http.Cookie {
 
 // Start starts a flow of kind k for who, from the browser and system
 // agent, holding st, and returns its cookie, with Max-Age the kind's
-// lifetime. It replaces this browser's
+// lifetime. When the flow it replaces was a second step after a right
+// password that never came to its code, and this one is not a second
+// step for the same account, it raises NoticeSecondStepFailed for that
+// step's account, as Sweep would have, in the same transaction. It
+// replaces this browser's
 // flow: prev is the token of the flow cookie the request came with, whose
 // flow it deletes, of whatever kind, in the same transaction; the zero
 // Token, for a request with no flow cookie, deletes none. The state is
@@ -386,9 +390,9 @@ func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who Flow
 		return http.Cookie{}, err
 	}
 	var c http.Cookie
-	if err := f.store.InTx(ctx, func(q *storedb.Queries) error {
+	if err := inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
 		var err error
-		c, err = f.start(ctx, q, prev, k, who, agent, st)
+		c, err = f.start(ctx, q, ops, prev, k, who, agent, st)
 		return err
 	}); err != nil {
 		return http.Cookie{}, err
@@ -396,9 +400,10 @@ func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who Flow
 	return c, nil
 }
 
-// start is Start inside the transaction q runs in, so that a caller
-// starts a flow together with what goes with it.
-func (f *Flows) start(ctx context.Context, q *storedb.Queries, prev auth.Token, k FlowKind, who FlowFor,
+// start is Start inside the transaction q runs in, whose operator's
+// records ops holds, so that a caller starts a flow together with what
+// goes with it.
+func (f *Flows) start(ctx context.Context, q *storedb.Queries, ops *opLog, prev auth.Token, k FlowKind, who FlowFor,
 	agent auth.Agent, st FlowState,
 ) (http.Cookie, error) {
 	var errs []error
@@ -437,31 +442,77 @@ func (f *Flows) start(ctx context.Context, q *storedb.Queries, prev auth.Token, 
 		}
 	}
 	if old := prev.Digest(); old != (auth.Digest{}) {
-		if err := q.DeleteFlow(ctx, old[:]); err != nil {
+		replaced, err := q.DeleteFlow(ctx, old[:])
+		if err != nil {
 			return http.Cookie{}, fmt.Errorf("the browser's flow before this one cannot be deleted from the database: %w", err)
 		}
+		log := f.log.in(q, ops)
+		for _, r := range replaced {
+			// A new second step for the same account is the browser giving
+			// that password again: the step it replaces tells of nothing.
+			if user, ok := passwordUnfinished(storedb.SweepFlowsRow(r)); ok && (k != FlowSecondStep || who != ForUser(user)) {
+				if err := f.noticeUnfinished(ctx, log, user, storedb.SweepFlowsRow(r)); err != nil {
+					return http.Cookie{}, err
+				}
+			}
+		}
 	}
+	first := firstFactorColumn(st)
 	id, err := q.InsertFlow(ctx, storedb.InsertFlowParams{
-		IDHash: digest[:], Kind: k.String(), UserID: who.column(), AgentBrowser: agent.Browser.String(),
+		IDHash: digest[:], Kind: k.String(), UserID: who.column(), FirstFactor: first, AgentBrowser: agent.Browser.String(),
 		AgentSystem: agent.System.String(), CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(k.Lifetime()).UnixMilli(),
 	})
 	if err != nil {
 		return http.Cookie{}, fmt.Errorf("the new flow cannot be saved in the database: %w", err)
 	}
-	if err := f.seal(ctx, q, id, plain); err != nil {
+	if err := f.seal(ctx, q, id, plain, first); err != nil {
 		return http.Cookie{}, err
 	}
 	return f.cookie.cookie(tok.Reveal(), int(k.Lifetime()/time.Second)), nil
 }
 
+// firstFactorColumn returns the first factor st names, as the flows
+// table's first_factor holds it: a second step's, and NULL for any other
+// state.
+func firstFactorColumn(st FlowState) sql.NullString {
+	if s, ok := st.(*SecondStepState); ok && s != nil {
+		return nullable(s.First.String())
+	}
+	return sql.NullString{}
+}
+
+// passwordUnfinished returns the account of g, a flow deleted, and true,
+// when g was a second step that followed a right password and never came
+// to its right code: unspent, of an account, its first factor the
+// password; and false for any other flow.
+func passwordUnfinished(g storedb.SweepFlowsRow) (auth.UserID, bool) {
+	if g.Kind != FlowSecondStep.String() || g.SpentAt.Valid || !g.UserID.Valid ||
+		g.FirstFactor.String != FirstPassword.String() {
+		return 0, false
+	}
+	return auth.UserID(g.UserID.Int64), true
+}
+
+// noticeUnfinished raises NoticeSecondStepFailed for user, through log,
+// for g, a second step after its right password that will never come to
+// its code, naming when the step began and the browser it began in.
+func (f *Flows) noticeUnfinished(ctx context.Context, log *logTx, user auth.UserID, g storedb.SweepFlowsRow) error {
+	agent, err := agentOf(g.AgentBrowser, g.AgentSystem)
+	if err != nil {
+		return fmt.Errorf("a flow in the database cannot be read: %w", err)
+	}
+	return log.notice(ctx, user, NoticeSecondStepFailed, time.UnixMilli(g.CreatedAt).UTC(), agent)
+}
+
 // seal stores plain, a flow as encodeFlow writes it, sealed for the row
-// id, as that flow's payload, through q.
-func (f *Flows) seal(ctx context.Context, q *storedb.Queries, id int64, plain []byte) error {
+// id, as that flow's payload, and first, the first factor it names, if
+// any, through q.
+func (f *Flows) seal(ctx context.Context, q *storedb.Queries, id int64, plain []byte, first sql.NullString) error {
 	sealed, err := f.keys.Seal(plain, FlowField().Assoc(id))
 	if err != nil {
 		return fmt.Errorf("the flow's state cannot be encrypted: %w", err)
 	}
-	n, err := q.SetFlowPayload(ctx, storedb.SetFlowPayloadParams{Payload: sealed, ID: id})
+	n, err := q.SetFlowPayload(ctx, storedb.SetFlowPayloadParams{Payload: sealed, FirstFactor: first, ID: id})
 	if err != nil {
 		return fmt.Errorf("the flow's state cannot be saved in the database: %w", err)
 	}
@@ -502,9 +553,9 @@ func (f *Flows) read(ctx context.Context, q *storedb.Queries, digest auth.Digest
 	if err != nil {
 		return storedFlow{}, false, err
 	}
-	if sf.kind != k || sf.who.column() != row.UserID || !sf.digest.Equal(digest) {
+	if sf.kind != k || sf.who.column() != row.UserID || !sf.digest.Equal(digest) || firstFactorColumn(sf.state) != row.FirstFactor {
 		return storedFlow{}, false, fmt.Errorf("a flow's row in the database is not the one its sealed state names: its "+
-			"kind, account or token was changed outside Pisati. The flow is not used; %s", restoreAdvice)
+			"kind, account, token or first factor was changed outside Pisati. The flow is not used; %s", restoreAdvice)
 	}
 	agent, err := agentOf(row.AgentBrowser, row.AgentSystem)
 	if err != nil {
@@ -601,7 +652,7 @@ func (f *Flows) Save(ctx context.Context, t auth.Token, st FlowState) error {
 		if err != nil {
 			return fmt.Errorf("app.Flows.Save cannot save the state it was given, %s: %w", bug, err)
 		}
-		return f.seal(ctx, q, sf.id, plain)
+		return f.seal(ctx, q, sf.id, plain, firstFactorColumn(st))
 	})
 }
 
@@ -687,11 +738,12 @@ func (f *Flows) Spend(ctx context.Context, q *storedb.Queries, c Claimed) error 
 // Sweep deletes every flow that has expired by now, spent or not, and
 // returns how many it deleted, those that expired first first, at most
 // 500 in each write transaction. With none expired, it writes nothing.
-// For each second step it deletes unspent, a right password whose code
-// never came, it raises NoticeSecondStepFailed for its account in the
-// same transaction, naming when the step began and the browser it began
-// in, as the security log raises notices: at most one for an account in
-// each transaction. On an error it returns the error and how many it had
+// For each second step it deletes unspent after a right password, whose
+// code never came, it raises NoticeSecondStepFailed for its account in
+// the same transaction, naming when the step began and the browser it
+// began in, as the security log raises notices: at most one for an
+// account in each transaction. A second step after the OIDC provider
+// tells of no password, and raises none. On an error it returns the error and how many it had
 // deleted before it.
 func (f *Flows) Sweep(ctx context.Context) (int, error) {
 	if err := f.Made(); err != nil {
@@ -705,16 +757,10 @@ func (f *Flows) Sweep(ctx context.Context) (int, error) {
 		}
 		log := f.log.in(q, ops)
 		for _, g := range gone {
-			if g.Kind != FlowSecondStep.String() || g.SpentAt.Valid || !g.UserID.Valid {
-				continue
-			}
-			agent, err := agentOf(g.AgentBrowser, g.AgentSystem)
-			if err != nil {
-				return 0, fmt.Errorf("a flow in the database cannot be read: %w", err)
-			}
-			if err := log.notice(ctx, auth.UserID(g.UserID.Int64), NoticeSecondStepFailed, time.UnixMilli(g.CreatedAt).UTC(),
-				agent); err != nil {
-				return 0, err
+			if user, ok := passwordUnfinished(g); ok {
+				if err := f.noticeUnfinished(ctx, log, user, g); err != nil {
+					return 0, err
+				}
 			}
 		}
 		return int64(len(gone)), nil

@@ -731,9 +731,10 @@ func TestFlowRowBoundToItsState(t *testing.T) {
 		return id
 	}
 	for name, change := range map[string]string{
-		"moved to another account": `UPDATE flows SET user_id = 2 WHERE id = ?`,
-		"moved to no account":      `UPDATE flows SET user_id = NULL WHERE id = ?`,
-		"given another kind":       `UPDATE flows SET kind = 'totp-setup' WHERE id = ?`,
+		"moved to another account":   `UPDATE flows SET user_id = 2 WHERE id = ?`,
+		"moved to no account":        `UPDATE flows SET user_id = NULL WHERE id = ?`,
+		"given another kind":         `UPDATE flows SET kind = 'totp-setup', first_factor = NULL WHERE id = ?`,
+		"given another first factor": `UPDATE flows SET first_factor = 'provider' WHERE id = ?`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newFlowWorld(t)
@@ -778,8 +779,8 @@ func TestFlowSweep(t *testing.T) {
 	w := newFlowWorld(t)
 	// 501 that expire at once, past one batch of 500, and one that lives.
 	exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 501)
-		INSERT INTO flows (id_hash, kind, user_id, payload, agent_browser, agent_system, created_at, expires_at)
-		SELECT randomblob(32), 'second-step', 1, x'00', 'other', 'other', ?, ? FROM n`, ms(at), ms(at.Add(time.Minute)))
+		INSERT INTO flows (id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, created_at, expires_at)
+		SELECT randomblob(32), 'second-step', 1, x'00', 'password', 'other', 'other', ?, ? FROM n`, ms(at), ms(at.Add(time.Minute)))
 	_, live := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
 	if n, err := w.flows.Sweep(t.Context()); err != nil || n != 0 {
 		t.Errorf("Sweep before any expired = %d, %v; want 0", n, err)
@@ -987,4 +988,39 @@ func FuzzFlowState(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestFlowFirstFactorKept: a second step's row keeps its first factor
+// beside its sealed state, and a Save keeps the two alike.
+func TestFlowFirstFactorKept(t *testing.T) {
+	w := newFlowWorld(t)
+	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	d := tok.Digest()
+	column := func() string {
+		t.Helper()
+		var first string
+		if err := w.s.DB().QueryRowContext(t.Context(), `SELECT coalesce(first_factor, '') FROM flows WHERE id_hash = ?`,
+			d[:]).Scan(&first); err != nil {
+			t.Fatal(err)
+		}
+		return first
+	}
+	if got := column(); got != "password" {
+		t.Errorf("a password's second step has the first factor %q, want password", got)
+	}
+	if err := w.flows.Save(t.Context(), tok, &app.SecondStepState{First: app.FirstProvider}); err != nil {
+		t.Fatal(err)
+	}
+	if got := column(); got != "provider" {
+		t.Errorf("after a Save of the provider's state, the first factor is %q, want provider", got)
+	}
+	f, ok, err := w.flows.Load(t.Context(), tok, app.FlowSecondStep)
+	if st, isStep := f.State.(*app.SecondStepState); err != nil || !ok || !isStep || st.First != app.FirstProvider {
+		t.Errorf("Load after the Save = %+v, %t, %v; want the provider's step", f, ok, err)
+	}
+	_, setup := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
+	ds := setup.Digest()
+	if n := count(t, w.s, `SELECT count(*) FROM flows WHERE id_hash = ? AND first_factor IS NULL`, ds[:]); n != 1 {
+		t.Error("a TOTP set-up names a first factor")
+	}
 }

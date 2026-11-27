@@ -173,14 +173,20 @@ func TestUserRoleDisableEnable(t *testing.T) {
 		"pisati: there is no account with the username nobody-here. Run pisati user list to see every account.")
 
 	// A session and a device cookie of bob's, which turning bob off ends.
+	var b [16]byte
+	b[0] = 1
+	bobSession, err := account.NewPublicID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
 	execIn(t, s.state, `INSERT INTO sessions (public_id, id_hash, user_id, method, role_seen, agent_browser, agent_system,
-		signed_in_at, created_at, last_seen_at, expires_at) VALUES ('bob-session', x'01', ?, 'passkey', 'admin', 'firefox', 'linux',
-		1, 1, 1, ?)`, bob.ID, time.Now().Add(time.Hour).UnixMilli())
+		signed_in_at, created_at, last_seen_at, expires_at) VALUES (?, x'01', ?, 'passkey', 'admin', 'firefox', 'linux',
+		1, 1, 1, ?)`, bobSession.String(), bob.ID, time.Now().Add(time.Hour).UnixMilli())
 	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'02', ?, 1, 2)`, bob.ID)
 	wantSaidLogging(t, s.run(t, "user", "disable", "bob"),
 		"The account bob is now turned off. It cannot sign in, and its sessions have ended.\n",
 		logged{level: "INFO", msg: "session ended", fields: map[string]string{
-			"account": bob.PublicID.String(), "session": "bob-session", "reason": "account turned off",
+			"account": bob.PublicID.String(), "session": bobSession.String(), "reason": "account turned off",
 		}})
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'bob' AND state = 'disabled'`); n != 1 {
 		t.Error("bob is not turned off")

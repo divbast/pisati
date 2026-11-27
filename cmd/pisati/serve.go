@@ -430,8 +430,12 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
-	log.InfoContext(ctx, "the site's settings at start", "signup_mode", live.Signup.String(), "invites",
-		live.Invites.String())
+	// Named as pisati settings names them.
+	inForce := make([]any, 0, 2*len(siteSettings()))
+	for _, setting := range siteSettings() {
+		inForce = append(inForce, setting.name, setting.get(live))
+	}
+	log.InfoContext(ctx, "the site's settings at start", inForce...)
 	flows, err := app.NewFlows(st.db, keyring, securityLog, cfg.Server.BaseURL, h.Clock, h.Rand)
 	if err != nil {
 		return nil, err
