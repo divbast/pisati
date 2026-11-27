@@ -77,6 +77,15 @@ UPDATE users SET password_hash = NULL WHERE id = ?;
 -- or 0 when there is no such account.
 UPDATE users SET totp_secret = NULL, totp_last_step = NULL, totp_drift = 0 WHERE id = ?;
 
+-- name: DeleteUserPasskeys :exec
+-- DeleteUserPasskeys deletes every passkey of the account user_id.
+DELETE FROM passkeys WHERE user_id = ?;
+
+-- name: DeleteUserIdentities :exec
+-- DeleteUserIdentities unlinks every OIDC provider account linked to the
+-- account user_id.
+DELETE FROM oidc_identities WHERE user_id = ?;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

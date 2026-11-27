@@ -71,6 +71,7 @@ type pisati struct {
 	enrol    *app.Enrolment
 	stepUp   *app.StepUp
 	manage   *app.Manage
+	links    *app.Links
 	// tel holds the counter of sign-in attempts, which Metrics serves.
 	tel telemetry.Providers
 	// bad counts the session cookies that name no session.
@@ -171,6 +172,12 @@ func newPisati(t testing.TB, o options) *pisati {
 		Throttle: p.throttle, SignIn: p.steps, Hasher: newCheapVerifier(t), Clock: o.clock,
 	}); err != nil {
 		t.Fatalf("NewManage: %v", err)
+	}
+	if p.links, err = app.NewLinks(app.LinksDeps{
+		Store: o.store, Sessions: p.sessions, Log: securityLog, Flows: p.flows, Throttle: p.throttle, Logger: log,
+		Clock: o.clock,
+	}); err != nil {
+		t.Fatalf("NewLinks: %v", err)
 	}
 	if p.tel, err = telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", log); err != nil {
 		t.Fatalf("NewProviders: %v", err)

@@ -103,7 +103,7 @@ func (s *SignIn) tell(ctx context.Context, at *attempt, r Result) {
 		if r.TriesRanOut() {
 			s.refusedLog(ctx, at, acct)
 		}
-	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *AlreadyDone, *Continue, *Waiting:
+	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *AlreadyDone, *Continue, *Waiting, *SignInNext:
 	}
 }
 
@@ -437,7 +437,7 @@ func passwordTaken(r Result) bool {
 	switch r.(type) {
 	case *SignedIn, *NeedSecondFactor, *NeedPasskey:
 		return true
-	case *WrongCredentials, *Throttled, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting:
+	case *WrongCredentials, *Throttled, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting, *SignInNext:
 		return false
 	default:
 		return false
@@ -959,7 +959,8 @@ func (s *SignIn) checkCurrent(ctx context.Context, acct account.Account, raw str
 		return auth.Hash{}, &RateLimited{RetryAfter: r.RetryAfter}
 	case *WrongCredentials:
 		return auth.Hash{}, &Invalid{Field: FieldCurrentPassword, Reason: Wrong}
-	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting:
+	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting,
+		*SignInNext:
 		return auth.Hash{}, fmt.Errorf("app.SignIn.passwordOf gave %T, which it never gives, %s", r, bug)
 	default:
 		return auth.Hash{}, fmt.Errorf("app.SignIn.passwordOf gave %T, which app does not know, %s", r, bug)
@@ -1394,7 +1395,7 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, at *attempt, ac
 	if err := s.sessions.destroyIn(ctx, q, &at.ops, old, endSignedInAgain); err != nil {
 		return nil, err
 	}
-	cookie, err := s.sessions.renew(ctx, q, &at.ops, acct.ID, m, agent)
+	cookie, err := s.sessions.renew(ctx, q, &at.ops, acct.ID, m, agent, startSignIn)
 	if err != nil {
 		return nil, err
 	}

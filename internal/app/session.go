@@ -62,6 +62,20 @@ func (su StepUpMark) String() string {
 	return ""
 }
 
+// sessionStart is how a session began: by a sign-in of the browser's own,
+// or from a one-time link the operator made, whose session ends once it
+// has set its account up, so that the browser signs in next, as any other
+// does. The zero sessionStart is none.
+type sessionStart uint8
+
+// The ways a session begins.
+const (
+	// startSignIn is a sign-in, or a new account's own enrolment.
+	startSignIn sessionStart = iota + 1
+	// startLink is a one-time link spent.
+	startLink
+)
+
 // endReason is why a session ended, as the operator's log says it. The
 // zero endReason is none.
 type endReason uint8
@@ -91,6 +105,14 @@ const (
 	// endRevoked is a session signed out from another session of its
 	// account, on its sign-in and security page.
 	endRevoked
+	// endLinkUsed is a session of an account whose one-time link was
+	// spent, which starts the one session that may set it up.
+	endLinkUsed
+	// endReset is a session of an account whose reset link was spent.
+	endReset
+	// endSetUpFromLink is the session a one-time link started, ended once
+	// it has set its account up, so that the browser signs in next.
+	endSetUpFromLink
 )
 
 // String returns r as the operator's log spells it, in a few plain
@@ -115,6 +137,12 @@ func (r endReason) String() string {
 		return "account set up, and waiting for an admin to approve it"
 	case endRevoked:
 		return "signed out from another of the account's sessions"
+	case endLinkUsed:
+		return "a one-time link of the account was used"
+	case endReset:
+		return "the account's sign-in was reset with a one-time link"
+	case endSetUpFromLink:
+		return "set up from a one-time link, so the browser signs in next"
 	}
 	return ""
 }
@@ -263,6 +291,8 @@ type Session struct {
 	roleSeen account.Role
 	// agent is the browser and system the session signed in from.
 	agent auth.Agent
+	// start is how the session began.
+	start sessionStart
 	// stepUp is the session's last step-up, the zero time when it has
 	// none, and created when the session was made.
 	stepUp, created time.Time
@@ -290,6 +320,12 @@ func (s Session) Method() auth.Method {
 // it keeps for its life; the zero PublicID for the zero Session.
 func (s Session) PublicID() account.PublicID {
 	return s.publicID
+}
+
+// fromLink reports whether a one-time link started the session, so that it
+// ends once it has set its account up.
+func (s Session) fromLink() bool {
+	return s.start == startLink
 }
 
 // Agent returns the browser and system the session signed in from, as the
@@ -364,7 +400,7 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 	var c http.Cookie
 	err := inTx(ctx, s.store, func(q *storedb.Queries, ops *opLog) error {
 		var err error
-		c, err = s.renew(ctx, q, ops, user, m, agent)
+		c, err = s.renew(ctx, q, ops, user, m, agent, startSignIn)
 		return err
 	})
 	if err != nil {
@@ -374,8 +410,9 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 }
 
 // renew starts a new session of the account user, signed in with m from
-// agent, inside the transaction q runs in, so that a caller signs a
-// session in together with what goes with it. The session has a new ID
+// agent, begun as how says, inside the transaction q runs in, so that a
+// caller signs a session in together with what goes with it. The session
+// has a new ID
 // and public ID, and records m, the time as when it first signed in,
 // agent, the account's role, and a step-up at the time when m counts as
 // one for the account. It leaves every other session as it is, but that
@@ -387,11 +424,12 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 //
 // An account turned off gets no session: a *Conflict. A user that is not
 // positive, or names no account, an m that is not one of auth's methods,
-// or is auth.MethodRecovered, which only Rotate gives a session, and an
-// agent whose browser or system is not one of auth's, are each a bug, and
-// an error; so is a random source that fails.
+// or is auth.MethodRecovered, which only Rotate gives a session, an agent
+// whose browser or system is not one of auth's, and a how that is none of
+// the ways, or startLink for any method but auth.MethodEnrolment, are
+// each a bug, and an error; so is a random source that fails.
 func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, user auth.UserID, m auth.Method,
-	agent auth.Agent,
+	agent auth.Agent, how sessionStart,
 ) (http.Cookie, error) {
 	var errs []error
 	if user <= 0 {
@@ -407,8 +445,22 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, us
 	if agent.Browser.String() == "" || agent.System.String() == "" {
 		errs = append(errs, fmt.Errorf("the browser %d or the system %d is not one of auth's", agent.Browser, agent.System))
 	}
+	switch how {
+	case startSignIn:
+	case startLink:
+		if m != auth.MethodEnrolment {
+			errs = append(errs, fmt.Errorf("a one-time link starts a session of the method %s, not %s",
+				auth.MethodEnrolment, m))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("the start %d is none of the ways a session begins", how))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return http.Cookie{}, fmt.Errorf("app.Sessions.Renew cannot start the session asked for, %s: %w", bug, err)
+	}
+	var fromLink int64
+	if how == startLink {
+		fromLink = 1
 	}
 	acct, ok, err := accountIn(ctx, q, user)
 	switch {
@@ -446,6 +498,7 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, us
 		RoleSeen:     acct.Role.String(),
 		AgentBrowser: agent.Browser.String(),
 		AgentSystem:  agent.System.String(),
+		FromLink:     fromLink,
 		SignedInAt:   now,
 		StepUpAt:     stepUp,
 		CreatedAt:    now,
@@ -627,12 +680,20 @@ func sessionOf(r storedb.GetSessionRow, digest auth.Digest) (Session, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
+	start := startSignIn
+	switch r.FromLink {
+	case 0:
+	case 1:
+		start = startLink
+	default:
+		errs = append(errs, fmt.Errorf("its from_link is %d, not 0 or 1", r.FromLink))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return Session{}, fmt.Errorf("a session in the database cannot be read: %w", err)
 	}
 	sess := Session{
 		id: r.ID, digest: digest, publicID: public, account: acct, method: method, roleSeen: roleSeen,
-		agent: auth.Agent{Browser: browser, System: system}, created: time.UnixMilli(r.CreatedAt).UTC(),
+		agent: auth.Agent{Browser: browser, System: system}, start: start, created: time.UnixMilli(r.CreatedAt).UTC(),
 	}
 	if r.StepUpAt.Valid {
 		sess.stepUp = time.UnixMilli(r.StepUpAt.Int64).UTC()

@@ -142,6 +142,7 @@ type Session struct {
 	RoleSeen     string
 	AgentBrowser string
 	AgentSystem  string
+	FromLink     int64
 	SignedInAt   int64
 	StepUpAt     sql.NullInt64
 	CreatedAt    int64

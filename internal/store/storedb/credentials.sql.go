@@ -93,6 +93,27 @@ func (q *Queries) DeleteRecoveryCodes(ctx context.Context, userID int64) error {
 	return err
 }
 
+const deleteUserIdentities = `-- name: DeleteUserIdentities :exec
+DELETE FROM oidc_identities WHERE user_id = ?
+`
+
+// DeleteUserIdentities unlinks every OIDC provider account linked to the
+// account user_id.
+func (q *Queries) DeleteUserIdentities(ctx context.Context, userID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteUserIdentities, userID)
+	return err
+}
+
+const deleteUserPasskeys = `-- name: DeleteUserPasskeys :exec
+DELETE FROM passkeys WHERE user_id = ?
+`
+
+// DeleteUserPasskeys deletes every passkey of the account user_id.
+func (q *Queries) DeleteUserPasskeys(ctx context.Context, userID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteUserPasskeys, userID)
+	return err
+}
+
 const getTOTP = `-- name: GetTOTP :one
 SELECT totp_secret, totp_last_step FROM users WHERE id = ?
 `

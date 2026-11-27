@@ -99,7 +99,7 @@ func (s *Site) confirmPost(w http.ResponseWriter, r *http.Request) {
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showConfirm(w, r, http.StatusTooManyRequests, again)
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue,
-		*app.Waiting:
+		*app.Waiting, *app.SignInNext:
 		s.serverError(w, r, fmt.Errorf("app.StepUp.Password gave %T, which it never gives, which is a bug in Pisati", res))
 	default:
 		s.serverError(w, r, fmt.Errorf("app.StepUp.Password gave %T, which web does not know, which is a bug in Pisati",

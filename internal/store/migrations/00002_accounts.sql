@@ -124,17 +124,24 @@ CREATE TABLE invites (
 
 CREATE INDEX invites_by_maker ON invites (maker_id);
 
--- The one-time links the CLI prints, each kept only as its token's hash.
+-- The one-time links the CLI prints, each kept only as its token's hash:
+-- one that sets up a new account (enrol), or one that, once it is used,
+-- resets an account's password (password) or every way it signs in
+-- (methods). An account has one at most: a new link replaces the one
+-- before.
 CREATE TABLE one_time_links (
     id INTEGER PRIMARY KEY,
     token_hash BLOB NOT NULL UNIQUE,
     user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    purpose TEXT NOT NULL CHECK (purpose IN ('enrol', 'password')),
+    purpose TEXT NOT NULL CHECK (purpose IN ('enrol', 'password', 'methods')),
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX one_time_links_by_user ON one_time_links (user_id);
+CREATE UNIQUE INDEX one_time_links_by_user ON one_time_links (user_id);
+
+-- For the sweep, which deletes the links past their lifetime.
+CREATE INDEX one_time_links_by_expiry ON one_time_links (expires_at);
 
 -- The steps of a sign-in or a set-up in progress, one a browser, each
 -- named by its ID's hash. payload is sealed with the keyring. The browser
@@ -330,7 +337,9 @@ DROP TABLE sessions;
 -- the session got its ID: once the role is another, the session's next
 -- request gives it a new ID. The browser and system are a coarse reading
 -- of the User-Agent the session signed in from, never the string, and no
--- IP address is kept.
+-- IP address is kept. from_link is 1 for a session that a one-time link
+-- started, which ends once it has set its account up, so that the browser
+-- signs in as any other does, and 0 for every other.
 CREATE TABLE sessions (
     id INTEGER PRIMARY KEY,
     public_id TEXT NOT NULL UNIQUE,
@@ -343,6 +352,7 @@ CREATE TABLE sessions (
     role_seen TEXT NOT NULL CHECK (role_seen IN ('owner', 'admin', 'trusted', 'user')),
     agent_browser TEXT NOT NULL CHECK (agent_browser IN ('other', 'firefox', 'chrome', 'safari', 'edge', 'opera', 'samsung')),
     agent_system TEXT NOT NULL CHECK (agent_system IN ('other', 'windows', 'macos', 'ios', 'android', 'linux', 'chromeos')),
+    from_link INTEGER NOT NULL DEFAULT 0 CHECK (from_link IN (0, 1)),
     signed_in_at INTEGER NOT NULL,
     step_up_at INTEGER,
     created_at INTEGER NOT NULL,

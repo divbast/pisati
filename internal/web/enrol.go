@@ -165,6 +165,8 @@ func (s *Site) enrolPassword(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		redirectTo(w, enrolTOTPPath)
+	case *app.SignInNext:
+		s.signInNext(w, r, res)
 	case *app.SignedIn, *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode,
 		*app.StartOver, *app.AlreadyDone, *app.Throttled, *app.Waiting:
 		s.serverError(w, r, fmt.Errorf("app.Enrolment.SetPassword gave %T, which it never gives, which is a bug in "+
@@ -429,6 +431,8 @@ func (s *Site) finishEnrol(w http.ResponseWriter, r *http.Request, res app.Resul
 		p := s.page(r, msg.PageTitle(l, msg.WaitingTitle(l)))
 		p.signedIn = false
 		s.renderPage(w, r, http.StatusOK, p, waitingContent(l))
+	case *app.SignInNext:
+		s.signInNext(w, r, res)
 	case *app.AlreadyDone:
 		s.clearFlow(w, r)
 		redirectTo(w, accountPath)
@@ -440,6 +444,19 @@ func (s *Site) finishEnrol(w http.ResponseWriter, r *http.Request, res app.Resul
 		s.serverError(w, r, fmt.Errorf("app.Enrolment.Finish gave %T, which web does not know, which is a bug in Pisati",
 			res))
 	}
+}
+
+// signInNext answers next, an enrolment that a one-time link began, done:
+// the session cookie expired in place of any the middleware set, the
+// device cookie, the flow cookie expired, and the sign-in page, where the
+// browser signs in with what it has just set up.
+func (s *Site) signInNext(w http.ResponseWriter, r *http.Request, next *app.SignInNext) {
+	replaceCookie(w.Header(), &next.Session)
+	if next.Device.Name != "" {
+		http.SetCookie(w, &next.Device)
+	}
+	s.clearFlow(w, r)
+	redirectTo(w, signInPath)
 }
 
 // signedInAgain answers in, a session that has just proved more than it
@@ -503,7 +520,7 @@ func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
 		problem := heldBack(w, res)
 		s.showEnrol(w, r, http.StatusTooManyRequests, problem)
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode, *app.StartOver,
-		*app.AlreadyDone, *app.Continue, *app.Waiting:
+		*app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext:
 		s.serverError(w, r, fmt.Errorf("app.Enrolment.ProveTOTP gave %T, which it never gives, which is a bug in Pisati",
 			res))
 	default:

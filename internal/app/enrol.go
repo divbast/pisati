@@ -379,7 +379,12 @@ func (e *Enrolment) asksPassword(ctx context.Context, s Session) (bool, error) {
 // method-added for the password, from the browser s signed in from. An
 // account set up before, as one reset is, is told of the change once:
 // here, when it keeps its app and the password ends the change; or by
-// Finish, when the app's set-up follows. It returns:
+// Finish, when the app's set-up follows. When the password ends the
+// change for a session that a one-time link started, as after a reset of
+// the password, the account is set up again, and the session ends with
+// the transaction: the result is *SignInNext, and the browser signs in
+// with the new password, as OWASP's Forgot Password cheat sheet asks.
+// It returns:
 //   - the gate's errors, and *Forbidden when View offers s no password:
 //     a full session, whose password changes on the sign-in and security
 //     page, a session after a recovery, and an account that has a
@@ -412,6 +417,7 @@ func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again strin
 	if err != nil {
 		return nil, err
 	}
+	var r Result = &Continue{}
 	err = inTx(ctx, e.store, func(q *storedb.Queries, ops *opLog) error {
 		now, ok, err := accountIn(ctx, q, a.ID)
 		switch {
@@ -432,12 +438,22 @@ func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again strin
 			// one notice.
 			return log.recordWithoutNotice(ctx, a.ID, ev)
 		}
-		return log.record(ctx, a.ID, ev)
+		if err := log.record(ctx, a.ID, ev); err != nil {
+			return err
+		}
+		if !s.fromLink() {
+			return nil
+		}
+		if err := e.sessions.destroyIn(ctx, q, ops, s, endSetUpFromLink); err != nil {
+			return err
+		}
+		r = &SignInNext{Session: e.sessions.Clear()}
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &Continue{}, nil
+	return r, nil
 }
 
 // StartTOTP returns the set-up of an authenticator app for s's account,
@@ -664,6 +680,10 @@ func (e *Enrolment) Codes(ctx context.Context, s Session, flow auth.Token) ([]au
 // another browser is told of; and spends the flow. Then:
 //   - for an account whose application is waiting, s ends, and the result
 //     is *Waiting;
+//   - for a session that a one-time link started, s ends too, and the
+//     result is *SignInNext, with the device cookie: the browser signs in
+//     with what it has just set up, as OWASP's Forgot Password cheat
+//     sheet asks that a link sign no one in;
 //   - for an active account, s gets a new ID, in place, proving what the
 //     account now holds: a session that may only enrol, as a password,
 //     then a code, or the provider, then a code, with a step-up now when
@@ -794,6 +814,12 @@ func (e *Enrolment) finish(ctx context.Context, q *storedb.Queries, ops *opLog, 
 		}
 		return &Waiting{Session: e.sessions.Clear(), Device: fresh}, nil
 	}
+	if s.fromLink() {
+		if err := e.sessions.destroyIn(ctx, q, ops, s, endSetUpFromLink); err != nil {
+			return nil, err
+		}
+		return &SignInNext{Session: e.sessions.Clear(), Device: fresh}, nil
+	}
 	c, err := e.sessions.rotate(ctx, q, ops, s, m, su)
 	if errors.Is(err, ErrSessionGone) {
 		return nil, &Unauthenticated{}
@@ -847,14 +873,15 @@ func provenBy(s Session, a account.Account, now time.Time) (auth.Method, StepUpM
 //     cookie is device, a new device cookie; and the browser's set-up,
 //     flow, its flow cookie's, ended, as Flows.endSetUp says.
 //
-// It returns *Forbidden for any other session, and the gate's errors.
+// It returns *Forbidden for any other session, and for a session that a
+// one-time link started, which signs no one in; and the gate's errors.
 func (e *Enrolment) ProveTOTP(ctx context.Context, s Session, code SecondCode, device DeviceCookie, flow auth.Token) (Result,
 	error,
 ) {
 	if err := e.gate(s); err != nil {
 		return nil, err
 	}
-	if s.Scope() != account.ScopeEnrol {
+	if s.Scope() != account.ScopeEnrol || s.fromLink() {
 		return nil, &Forbidden{}
 	}
 	if ok, err := offered(s, ChooseProve); err != nil {

@@ -270,6 +270,24 @@ func TestMigrateToAccounts(t *testing.T) {
 		}
 	})
 
+	t.Run("an account has one link at most, of the three purposes", func(t *testing.T) {
+		if err := insertUser(t, s, 21, "lina", "user"); err != nil {
+			t.Fatal(err)
+		}
+		insert := `INSERT INTO one_time_links (token_hash, user_id, purpose, created_at, expires_at) VALUES (?, 21, ?, 1, 2)`
+		for i, purpose := range []string{"enrol", "password", "methods"} {
+			exec(t, s, `DELETE FROM one_time_links WHERE user_id = 21`)
+			exec(t, s, insert, []byte{0x21, byte(i)}, purpose)
+		}
+		if _, err := s.DB().ExecContext(t.Context(), insert, []byte{0x21, 9}, "enrol"); err == nil {
+			t.Error("a second link of one account was stored")
+		}
+		exec(t, s, `DELETE FROM one_time_links WHERE user_id = 21`)
+		if _, err := s.DB().ExecContext(t.Context(), insert, []byte{0x21, 10}, "invite"); err == nil {
+			t.Error("a link of a purpose outside the set was stored")
+		}
+	})
+
 	t.Run("invites count their uses within their bounds", func(t *testing.T) {
 		for name, insert := range map[string]string{
 			"no maker for a user's invite": `INSERT INTO invites (public_id, token_hash, made_by, max_uses, expires_at, created_at)
@@ -387,6 +405,11 @@ func TestSessionsForeignKey(t *testing.T) {
 		} {
 			if _, err := s.DB().ExecContext(ctx, `UPDATE sessions SET `+column+` = ? WHERE id = ?`, value, alices); err == nil {
 				t.Errorf("%s %q, outside its set, was stored", column, value)
+			}
+		}
+		for _, mark := range []int{-1, 2} {
+			if _, err := s.DB().ExecContext(ctx, `UPDATE sessions SET from_link = ? WHERE id = ?`, mark, alices); err == nil {
+				t.Errorf("from_link %d, neither 0 nor 1, was stored", mark)
 			}
 		}
 	})

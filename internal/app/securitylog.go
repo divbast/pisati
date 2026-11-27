@@ -201,11 +201,13 @@ func (n NoticeKind) namesAgent() bool {
 }
 
 // EventDetail is what an event names beyond its kind, its Method and its
-// Factor: for role-changed, the role given. It is built only from the
-// values of closed sets, by DetailRole, so it never holds text that a
-// request carried. The zero EventDetail is none.
+// Factor: for role-changed, the role given; for reset, what was reset. It
+// is built only from the values of closed sets, by DetailRole and
+// DetailReset, so it never holds text that a request carried, and names
+// one thing at most. The zero EventDetail is none.
 type EventDetail struct {
-	role account.Role
+	role  account.Role
+	reset ResetKind
 }
 
 // DetailRole is the detail of a role-changed event: the role r given.
@@ -213,15 +215,28 @@ func DetailRole(r account.Role) EventDetail {
 	return EventDetail{role: r}
 }
 
+// DetailReset is the detail of a reset event: k, what was reset.
+func DetailReset(k ResetKind) EventDetail {
+	return EventDetail{reset: k}
+}
+
 // Role returns the role the detail names, or false when it names none.
 func (d EventDetail) Role() (account.Role, bool) {
 	return d.role, d.role != 0
 }
 
-// String returns the detail as the database spells it, as in admin; ""
-// for the zero EventDetail.
+// Reset returns what reset the detail names, or false when it names none.
+func (d EventDetail) Reset() (ResetKind, bool) {
+	return d.reset, d.reset != 0
+}
+
+// String returns the detail as the database spells it, as in admin, or in
+// methods; "" for the zero EventDetail.
 func (d EventDetail) String() string {
-	return d.role.String()
+	if d.role != 0 {
+		return d.role.String()
+	}
+	return d.reset.String()
 }
 
 // Event is one entry of an account's security log: when it happened,
@@ -242,8 +257,9 @@ type Event struct {
 // check returns an error unless e is an event that the log records, as
 // its kind says: a kind and an actor that are constants; a sign-in Method
 // on signed-in alone, and never enrolment or a recovered session, which
-// are no sign-ins; a Factor on method-added and method-removed alone; and
-// a role on role-changed alone. Each refusal is a bug in the caller.
+// are no sign-ins; a Factor on method-added and method-removed alone; a
+// role on role-changed alone; and a reset's kind on reset alone. Each
+// refusal is a bug in the caller.
 func (e Event) check() error {
 	var errs []error
 	if e.Kind.String() == "" {
@@ -272,6 +288,13 @@ func (e Event) check() error {
 		errs = append(errs, errors.New("a role change is recorded with the role it gives"))
 	case e.Kind != EventRoleChanged && named:
 		errs = append(errs, fmt.Errorf("an event of the kind %s names no role", e.Kind))
+	}
+	reset, resets := e.Detail.Reset()
+	switch {
+	case e.Kind == EventReset && reset.String() == "":
+		errs = append(errs, errors.New("a reset is recorded with what it reset"))
+	case e.Kind != EventReset && resets:
+		errs = append(errs, fmt.Errorf("an event of the kind %s names no reset", e.Kind))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("app.SecurityLog cannot record the event, %s: %w", bug, err)
@@ -546,8 +569,8 @@ func eventOf(r storedb.AllSecurityEventsRow) (Event, error) {
 			errs = append(errs, err)
 		}
 	}
-	// The detail means what the kind says it does, and only role-changed
-	// has one yet: its role.
+	// The detail means what the kind says it does: a role-changed's role,
+	// and a reset's kind.
 	switch {
 	case e.Kind == EventRoleChanged && r.Detail.Valid:
 		role, err := account.ParseRole(r.Detail.String)
@@ -557,6 +580,14 @@ func eventOf(r storedb.AllSecurityEventsRow) (Event, error) {
 		e.Detail = DetailRole(role)
 	case e.Kind == EventRoleChanged:
 		errs = append(errs, errors.New("a role change holds no role"))
+	case e.Kind == EventReset && r.Detail.Valid:
+		k, err := parseSpelt(r.Detail.String, ResetPassword, "a kind of reset")
+		if err != nil {
+			errs = append(errs, err)
+		}
+		e.Detail = DetailReset(k)
+	case e.Kind == EventReset:
+		errs = append(errs, errors.New("a reset holds no kind"))
 	case r.Detail.Valid:
 		errs = append(errs, fmt.Errorf("an event of the kind %s holds a detail, which that kind does not have", e.Kind))
 	}

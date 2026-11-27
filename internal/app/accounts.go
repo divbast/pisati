@@ -44,6 +44,9 @@ var (
 	// up how it signs in: the site would have an owner no one can sign in
 	// as, and the sweep of accounts never set up would take it.
 	ErrNotEnrolled = errors.New("the account has not set up how it signs in")
+	// ErrOwnerExists is a new account asked to be the site's owner while
+	// the site has one: ownership moves only by TransferOwner.
+	ErrOwnerExists = errors.New("the site has an owner already")
 )
 
 // Origin is how an account was made: by the operator, with the CLI; as
@@ -180,6 +183,78 @@ func (a *Accounts) Create(ctx context.Context, by Actor, n NewAccount) (account.
 	return made, nil
 }
 
+// CreateWithLink makes the account n describes, by, as Create does, and a
+// one-time link that sets it up, of LinkEnrol, in one transaction, so that
+// there is never an account without its link, and returns them both. The
+// account holds no sign-in method until its link is spent, which starts
+// the one session that may set it up (Links.Use). It refuses what Create
+// refuses, the same way: a second owner among them.
+func (a *Accounts) CreateWithLink(ctx context.Context, by Actor, n NewAccount) (account.Account, IssuedLink, error) {
+	if err := a.Made(); err != nil {
+		return account.Account{}, IssuedLink{}, err
+	}
+	var made account.Account
+	var link IssuedLink
+	err := inTx(ctx, a.store, func(q *storedb.Queries, ops *opLog) error {
+		var err error
+		if made, err = a.create(ctx, a.log.in(q, ops), by, n); err != nil {
+			return err
+		}
+		link, err = issueLink(ctx, q, a.rnd, made.Created, made.ID, LinkEnrol)
+		return err
+	})
+	if err != nil {
+		return account.Account{}, IssuedLink{}, err
+	}
+	return made, link, nil
+}
+
+// Reset makes a one-time link that resets how the account u signs in, as
+// k says, for the operator, by, to pass on, and returns the account and
+// the link. It changes nothing else, as OWASP's Forgot Password cheat
+// sheet asks: the account keeps its password, its sessions and the
+// browsers it signed in from until the link is spent (Links.Use), and its
+// link before, if any, no longer works. A reset of the password alone,
+// ResetPassword, keeps the authenticator app, so only an account that
+// signs in with a password and an app and nothing else may have one: any
+// other is a *Conflict wrapping ErrResetNeedsMethods, and ResetMethods
+// serves it. An account turned off, which could not use the link, is a
+// *Conflict wrapping ErrResetTurnedOff, and no account u a *NotFound. A k
+// that is none of the kinds, and an actor but the operator, the one the
+// link's reset is recorded by, are each a bug, and an error that changes
+// nothing.
+func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k ResetKind) (account.Account, IssuedLink,
+	error,
+) {
+	p, ok := k.purpose()
+	if !ok || by != ActorOperatorCLI {
+		return account.Account{}, IssuedLink{}, fmt.Errorf("app.Accounts.Reset was given the kind %d and the actor %d, but "+
+			"it takes a kind of reset, by the operator, %s", k, by, bug)
+	}
+	var acct account.Account
+	var link IssuedLink
+	err := a.change(ctx, u, func(q *storedb.Queries, _ *logTx, found account.Account) error {
+		if found.State == account.StateDisabled {
+			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetTurnedOff)
+		}
+		// The password alone is reset only when the enrolment then asks for
+		// a new one, beside the app the account keeps.
+		left := found
+		left.Methods.Password = false
+		if k == ResetPassword && left.Missing() != account.MissingPassword {
+			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNeedsMethods)
+		}
+		var err error
+		acct = found
+		link, err = issueLink(ctx, q, a.rnd, a.clock(), found.ID, p)
+		return err
+	})
+	if err != nil {
+		return account.Account{}, IssuedLink{}, err
+	}
+	return acct, link, nil
+}
+
 // create makes the account n describes, by, inside the transaction tx is
 // the security log of, so that a caller makes it together with what goes
 // with it, and records account-created in its security log through tx, as
@@ -187,7 +262,8 @@ func (a *Accounts) Create(ctx context.Context, by Actor, n NewAccount) (account.
 // public ID and WebAuthn user handle, no sign-in method, and has not set
 // up how it signs in. A username that an account has, or that a deleted
 // account's tombstone keeps, is an *Invalid{FieldUsername, Taken}; an
-// owner while there is one, a *Conflict. An n with a field missing, or
+// owner while there is one, a *Conflict wrapping ErrOwnerExists. An n
+// with a field missing, or
 // made by an actor its origin does not have, is a bug, and an error.
 func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount) (account.Account, error) {
 	if err := n.check(by); err != nil {
@@ -204,7 +280,7 @@ func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount
 	if n.Role == account.RoleOwner {
 		switch _, err := q.OwnerID(ctx); {
 		case err == nil:
-			return account.Account{}, fmt.Errorf("the site has an owner already: %w", &Conflict{})
+			return account.Account{}, fmt.Errorf("%w: %w", &Conflict{}, ErrOwnerExists)
 		case !errors.Is(err, sql.ErrNoRows):
 			return account.Account{}, fmt.Errorf("the site's owner cannot be read from the database: %w", err)
 		}

@@ -168,7 +168,7 @@ func (q *Queries) ExpiredSessions(ctx context.Context, arg ExpiredSessionsParams
 
 const getSession = `-- name: GetSession :one
 SELECT
-    s.id, s.public_id, s.method, s.role_seen, s.agent_browser, s.agent_system,
+    s.id, s.public_id, s.method, s.role_seen, s.agent_browser, s.agent_system, s.from_link,
     s.signed_in_at, s.step_up_at, s.created_at, s.last_seen_at, s.expires_at,
     u.id AS user_id, u.public_id AS user_public_id, u.username, u.role, u.state,
     u.created_at AS user_created_at,
@@ -188,6 +188,7 @@ type GetSessionRow struct {
 	RoleSeen      string
 	AgentBrowser  string
 	AgentSystem   string
+	FromLink      int64
 	SignedInAt    int64
 	StepUpAt      sql.NullInt64
 	CreatedAt     int64
@@ -218,6 +219,7 @@ func (q *Queries) GetSession(ctx context.Context, idHash []byte) (GetSessionRow,
 		&i.RoleSeen,
 		&i.AgentBrowser,
 		&i.AgentSystem,
+		&i.FromLink,
 		&i.SignedInAt,
 		&i.StepUpAt,
 		&i.CreatedAt,
@@ -240,9 +242,9 @@ func (q *Queries) GetSession(ctx context.Context, idHash []byte) (GetSessionRow,
 const insertSession = `-- name: InsertSession :exec
 INSERT INTO sessions (
     public_id, id_hash, user_id, method, role_seen, agent_browser, agent_system,
-    signed_in_at, step_up_at, created_at, last_seen_at, expires_at
+    from_link, signed_in_at, step_up_at, created_at, last_seen_at, expires_at
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertSessionParams struct {
@@ -253,6 +255,7 @@ type InsertSessionParams struct {
 	RoleSeen     string
 	AgentBrowser string
 	AgentSystem  string
+	FromLink     int64
 	SignedInAt   int64
 	StepUpAt     sql.NullInt64
 	CreatedAt    int64
@@ -270,6 +273,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.RoleSeen,
 		arg.AgentBrowser,
 		arg.AgentSystem,
+		arg.FromLink,
 		arg.SignedInAt,
 		arg.StepUpAt,
 		arg.CreatedAt,

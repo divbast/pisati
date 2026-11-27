@@ -110,6 +110,16 @@ type Waiting struct {
 	Session, Device http.Cookie
 }
 
+// SignInNext is an enrolment done by a session that a one-time link
+// started: the session has ended, as OWASP's Forgot Password cheat sheet
+// asks that a link sign no one in, and the browser signs in next, as any
+// other does. Session is the cookie that expires the session in the
+// browser; Device is the browser's new device cookie, the zero cookie for
+// a step that gives none.
+type SignInNext struct {
+	Session, Device http.Cookie
+}
+
 func (*SignedIn) result()         {}
 func (*NeedSecondFactor) result() {}
 func (*NeedPasskey) result()      {}
@@ -120,6 +130,7 @@ func (*AlreadyDone) result()      {}
 func (*Throttled) result()        {}
 func (*Continue) result()         {}
 func (*Waiting) result()          {}
+func (*SignInNext) result()       {}
 
 // Each variant is a Result as a pointer, and only as one.
 var (
@@ -133,4 +144,5 @@ var (
 	_ Result = (*Throttled)(nil)
 	_ Result = (*Continue)(nil)
 	_ Result = (*Waiting)(nil)
+	_ Result = (*SignInNext)(nil)
 )

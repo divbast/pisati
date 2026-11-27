@@ -2,16 +2,16 @@
 -- InsertSession stores a new session of the account user_id.
 INSERT INTO sessions (
     public_id, id_hash, user_id, method, role_seen, agent_browser, agent_system,
-    signed_in_at, step_up_at, created_at, last_seen_at, expires_at
+    from_link, signed_in_at, step_up_at, created_at, last_seen_at, expires_at
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetSession :one
 -- GetSession returns the session whose ID hashes to id_hash, in one read
 -- with its account and the sign-in methods the account holds, counted as
 -- AccountByID counts them.
 SELECT
-    s.id, s.public_id, s.method, s.role_seen, s.agent_browser, s.agent_system,
+    s.id, s.public_id, s.method, s.role_seen, s.agent_browser, s.agent_system, s.from_link,
     s.signed_in_at, s.step_up_at, s.created_at, s.last_seen_at, s.expires_at,
     u.id AS user_id, u.public_id AS user_public_id, u.username, u.role, u.state,
     u.created_at AS user_created_at,

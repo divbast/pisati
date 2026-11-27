@@ -164,6 +164,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"invites_by_maker":             "index",
 		"one_time_links":               "strict table",
 		"one_time_links_by_user":       "index",
+		"one_time_links_by_expiry":     "index",
 		"flows":                        "strict table",
 		"flows_by_user":                "index",
 		"flows_by_expiry":              "index",

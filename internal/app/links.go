@@ -1,0 +1,458 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
+)
+
+// LinkLifetime is how long a one-time link works: 24 hours from its
+// making, long enough for the operator to pass it on.
+const LinkLifetime = 24 * time.Hour
+
+// LinkPurpose is what a one-time link does when it is used. String spells
+// each as the database holds it. The zero LinkPurpose is none.
+type LinkPurpose uint8
+
+// The purposes of a one-time link.
+const (
+	// LinkEnrol sets up a new account, which holds no sign-in method.
+	LinkEnrol LinkPurpose = iota + 1
+	// LinkPassword resets the account's password: used, it removes the
+	// password, and the account sets a new one beside the authenticator
+	// app it keeps.
+	LinkPassword
+	// LinkMethods resets every way the account signs in: used, it removes
+	// the password, the authenticator app and its recovery codes, every
+	// passkey and every linked provider account, and the account sets
+	// them up again.
+	LinkMethods
+)
+
+// String returns p as the database spells it, as in password; "" for the
+// zero LinkPurpose and for any value that is not one of the constants.
+func (p LinkPurpose) String() string {
+	switch p {
+	case LinkEnrol:
+		return "enrol"
+	case LinkPassword:
+		return "password"
+	case LinkMethods:
+		return "methods"
+	}
+	return ""
+}
+
+// ResetKind is what pisati user reset resets: the password alone, or every
+// way the account signs in. String spells each as the security log's
+// reset event names it. The zero ResetKind is none.
+type ResetKind uint8
+
+// The kinds of reset.
+const (
+	// ResetPassword resets the password, and keeps the authenticator app.
+	ResetPassword ResetKind = iota + 1
+	// ResetMethods resets every way the account signs in.
+	ResetMethods
+)
+
+// String returns k as the security log spells it, as in methods; "" for
+// the zero ResetKind and for any value that is not one of the constants.
+func (k ResetKind) String() string {
+	switch k {
+	case ResetPassword:
+		return "password"
+	case ResetMethods:
+		return "methods"
+	}
+	return ""
+}
+
+// purpose returns the purpose of the link that resets as k says, and false
+// for a k that is none of the constants.
+func (k ResetKind) purpose() (LinkPurpose, bool) {
+	switch k {
+	case ResetPassword:
+		return LinkPassword, true
+	case ResetMethods:
+		return LinkMethods, true
+	}
+	return 0, false
+}
+
+// The refusals of a reset that the account's state does not allow, each
+// beside a *Conflict.
+var (
+	// ErrResetNeedsMethods is a reset of the password alone of an account
+	// that does not sign in with a password and an authenticator app and
+	// nothing else: without an app it would keep no second factor, and
+	// beside a passkey or a provider the enrolment would ask for no new
+	// password. A reset of every method serves it.
+	ErrResetNeedsMethods = errors.New("only the password of an account that signs in with a password and an " +
+		"authenticator app alone can be reset on its own")
+	// ErrResetTurnedOff is a reset of an account that is turned off,
+	// which could not use the link: it is turned on first.
+	ErrResetTurnedOff = errors.New("the account is turned off, so it could not use a reset link")
+)
+
+// IssuedLink is a one-time link just made: its token, which only the
+// operator sees, once, as the URL that holds it, and when it stops
+// working. The token redacts itself wherever it is formatted.
+type IssuedLink struct {
+	Token   auth.Token
+	Expires time.Time
+}
+
+// issueLink makes a one-time link for the account user, for p, inside the
+// transaction q runs in, at now, with a token drawn from rnd, and returns
+// it: the account's earlier link, if any, is deleted first, as an account
+// has one link at most, so that a new link cancels the old. Only the
+// token's SHA-256 is stored.
+func issueLink(ctx context.Context, q *storedb.Queries, rnd io.Reader, now time.Time, user auth.UserID, p LinkPurpose) (
+	IssuedLink, error,
+) {
+	if user <= 0 || p.String() == "" {
+		return IssuedLink{}, fmt.Errorf("app cannot make a one-time link of the purpose %d for the account %d, but it "+
+			"takes a purpose and a user ID above 0, %s", p, user, bug)
+	}
+	if err := q.DeleteUserLinks(ctx, int64(user)); err != nil {
+		return IssuedLink{}, fmt.Errorf("the account's earlier one-time link cannot be deleted from the database: %w", err)
+	}
+	tok, err := drawToken(rnd, "a one-time link's token")
+	if err != nil {
+		return IssuedLink{}, err
+	}
+	digest := tok.Digest()
+	expires := now.Add(LinkLifetime)
+	if err := q.InsertLink(ctx, storedb.InsertLinkParams{
+		TokenHash: digest[:], UserID: int64(user), Purpose: p.String(), CreatedAt: now.UnixMilli(),
+		ExpiresAt: expires.UnixMilli(),
+	}); err != nil {
+		return IssuedLink{}, fmt.Errorf("the one-time link cannot be saved in the database: %w", err)
+	}
+	return IssuedLink{Token: tok, Expires: time.UnixMilli(expires.UnixMilli()).UTC()}, nil
+}
+
+// LinkView is what a live one-time link's page shows: whose account it is
+// for, and what it does.
+type LinkView struct {
+	Username account.Username
+	Purpose  LinkPurpose
+}
+
+// UsedLink is what spending a one-time link gives its browser: Session,
+// the cookie of a new session that may only set up how its account signs
+// in, which the browser sets in place of the one it had; and Device, the
+// browser's new device cookie for the account.
+type UsedLink struct {
+	Session, Device http.Cookie
+}
+
+// LinksDeps is what NewLinks builds Links from, each required: the store
+// its transactions run in; the sessions a link starts and ends; the
+// security log a reset is recorded in; the flows whose pending second
+// steps a reset ends; the throttle that gives the browser its device
+// cookie; Logger, the operator's log; and Clock.
+type LinksDeps struct {
+	Store    *store.Store
+	Sessions *Sessions
+	Log      *SecurityLog
+	Flows    *Flows
+	Throttle *Throttle
+	Logger   *slog.Logger
+	Clock    func() time.Time
+}
+
+// Links shows and spends the one-time links that the operator's pisati
+// user create and pisati user reset make, as OWASP's Forgot Password
+// cheat sheet asks of a reset: a link works once, for LinkLifetime, and
+// an account has one at most, a new one cancelling the old; its page
+// changes nothing, so that a link's preview in a chat spends nothing,
+// and only its form, posted, spends it; a reset changes nothing of the
+// account until then; and spending it signs no one in, but starts a
+// session that may only set up how the account signs in, which ends once
+// it has, so that the browser signs in as any other does.
+//
+// Its methods are safe for concurrent use. The zero Links has no
+// database: its methods return an error.
+type Links struct {
+	store    *store.Store
+	sessions *Sessions
+	log      *SecurityLog
+	flows    *Flows
+	throttle *Throttle
+	logger   *slog.Logger
+	clock    func() time.Time
+}
+
+// NewLinks returns the Links d describes, or an error naming each of d's
+// fields that is missing.
+func NewLinks(d LinksDeps) (*Links, error) {
+	var errs []error
+	missing := func(field, what string) {
+		errs = append(errs, fmt.Errorf("app.NewLinks was given no LinksDeps.%s: %s, %s", field, what, bug))
+	}
+	if d.Store.DB() == nil {
+		missing("Store", "a store that store.Open returned")
+	}
+	if d.Sessions.Made() != nil {
+		missing("Sessions", "Sessions that NewSessions made")
+	}
+	if d.Log.Made() != nil {
+		missing("Log", "a SecurityLog that NewSecurityLog made")
+	}
+	if d.Flows.Made() != nil {
+		missing("Flows", "Flows that NewFlows made")
+	}
+	if d.Throttle.Made() != nil {
+		missing("Throttle", "a Throttle that NewThrottle made")
+	}
+	if d.Logger == nil {
+		missing("Logger", "the operator's log")
+	}
+	if d.Clock == nil {
+		missing("Clock", "a clock")
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &Links{
+		store: d.Store, sessions: d.Sessions, log: d.Log, flows: d.Flows, throttle: d.Throttle, logger: d.Logger,
+		clock: d.Clock,
+	}, nil
+}
+
+// Made returns nil for Links that NewLinks made, and an error for any
+// other, the zero Links and a nil one among them, whose methods can do
+// nothing: as a caller wiring it up checks.
+func (l *Links) Made() error {
+	if l == nil || l.store == nil {
+		return errors.New("app.Links was used without app.NewLinks, " + bug)
+	}
+	return nil
+}
+
+// Check returns what the page of the one-time link t shows, and changes
+// nothing: a link that does not exist, has expired or been used, been
+// replaced by a newer one, or whose account is turned off, is a
+// *NotFound, as each is a link that does not work, and the zero Token is
+// one too, which reads no database.
+func (l *Links) Check(ctx context.Context, t auth.Token) (LinkView, error) {
+	if err := l.Made(); err != nil {
+		return LinkView{}, err
+	}
+	digest := t.Digest()
+	if digest == (auth.Digest{}) {
+		return LinkView{}, &NotFound{}
+	}
+	row, err := l.store.Queries().LiveLink(ctx, storedb.LiveLinkParams{TokenHash: digest[:], Now: l.clock().UnixMilli()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return LinkView{}, &NotFound{}
+	}
+	if err != nil {
+		return LinkView{}, fmt.Errorf("the one-time link cannot be read from the database: %w", err)
+	}
+	var errs []error
+	p, err := parseSpelt(row.Purpose, LinkEnrol, "a one-time link's purpose")
+	if err != nil {
+		errs = append(errs, err)
+	}
+	u, err := account.ParseUsername(row.Username)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	st, err := account.ParseState(row.State)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	if err := errors.Join(errs...); err != nil {
+		return LinkView{}, fmt.Errorf("a one-time link in the database cannot be read: %w", err)
+	}
+	if st == account.StateDisabled {
+		return LinkView{}, &NotFound{}
+	}
+	return LinkView{Username: u, Purpose: p}, nil
+}
+
+// errLinkTurnedOff is a one-time link spent for an account turned off,
+// whose spending rolls back, so that the link still works once the
+// account is turned on again.
+var errLinkTurnedOff = errors.New("the one-time link's account is turned off")
+
+// Use spends the one-time link t, from agent, the browser whose device
+// cookie is device, and whose session, if any, is prev, and returns what
+// it gives the browser, in one transaction:
+//   - the link is deleted, so that of two requests that spend it at once
+//     one alone finds it;
+//   - prev ends, as a sign-in ends the session its browser came with;
+//   - for a reset, the account loses what the link resets: its password,
+//     for LinkPassword, and every sign-in method, for LinkMethods; every
+//     one of its sessions ends, every browser it signed in from is
+//     forgotten, its pending second steps end, as a change of password
+//     ends them, and its security log records reset, of the kind the
+//     link names, by the operator, who made the link;
+//   - for every link, any other session of the account ends, so that the
+//     one this link starts is the only session that may only set it up;
+//   - a new session of the account starts, of auth.MethodEnrolment,
+//     marked as a link's, so that it ends once it has set the account up;
+//   - the browser gets a new device cookie for the account, as OWASP's
+//     device-cookie scheme gives one when a reset link is used.
+//
+// A link that does not work, as Check says, is a *NotFound, and changes
+// nothing.
+func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.Agent, device DeviceCookie) (UsedLink,
+	error,
+) {
+	if err := l.Made(); err != nil {
+		return UsedLink{}, err
+	}
+	digest := t.Digest()
+	if digest == (auth.Digest{}) {
+		return UsedLink{}, &NotFound{}
+	}
+	var used UsedLink
+	err := inTx(ctx, l.store, func(q *storedb.Queries, ops *opLog) error {
+		row, err := q.SpendLink(ctx, storedb.SpendLinkParams{TokenHash: digest[:], Now: l.clock().UnixMilli()})
+		if errors.Is(err, sql.ErrNoRows) {
+			return &NotFound{}
+		}
+		if err != nil {
+			return fmt.Errorf("the one-time link cannot be spent in the database: %w", err)
+		}
+		p, err := parseSpelt(row.Purpose, LinkEnrol, "a one-time link's purpose")
+		if err != nil {
+			return fmt.Errorf("a one-time link in the database cannot be read: %w", err)
+		}
+		acct, ok, err := accountIn(ctx, q, auth.UserID(row.UserID))
+		switch {
+		case err != nil:
+			return err
+		case !ok:
+			return &NotFound{}
+		case acct.State == account.StateDisabled:
+			return errLinkTurnedOff
+		}
+		used, err = l.spend(ctx, q, ops, acct, p, prev, agent, device)
+		return err
+	})
+	if errors.Is(err, errLinkTurnedOff) {
+		return UsedLink{}, &NotFound{}
+	}
+	if err != nil {
+		return UsedLink{}, err
+	}
+	return used, nil
+}
+
+// The messages the operator's log tells of a link with.
+const linkUsed = "one-time link used, and its browser sent to set up how the account signs in"
+
+// spend is Use's change, inside the transaction q runs in, for acct, the
+// account of a link of purpose p just deleted.
+func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account, p LinkPurpose,
+	prev Session, agent auth.Agent, device DeviceCookie,
+) (UsedLink, error) {
+	if err := l.sessions.destroyIn(ctx, q, ops, prev, endSignedInAgain); err != nil {
+		return UsedLink{}, err
+	}
+	log := l.log.in(q, ops)
+	switch p {
+	case LinkEnrol:
+		// A new account's link: the account holds nothing to reset.
+	case LinkPassword:
+		if err := l.reset(ctx, log, acct, ResetPassword); err != nil {
+			return UsedLink{}, err
+		}
+	case LinkMethods:
+		if err := l.reset(ctx, log, acct, ResetMethods); err != nil {
+			return UsedLink{}, err
+		}
+	default:
+		return UsedLink{}, fmt.Errorf("a one-time link has the purpose %d, which app.Links does not know, %s", p, bug)
+	}
+	if _, err := l.sessions.endAll(ctx, q, ops, acct.ID, acct.PublicID, endLinkUsed); err != nil {
+		return UsedLink{}, err
+	}
+	session, err := l.sessions.renew(ctx, q, ops, acct.ID, auth.MethodEnrolment, agent, startLink)
+	if err != nil {
+		return UsedLink{}, err
+	}
+	// After the reset forgot every browser, so that this one is known.
+	fresh, _, err := l.throttle.succeed(ctx, q, acct.ID, device)
+	if err != nil {
+		return UsedLink{}, err
+	}
+	ops.add(func(ctx context.Context) {
+		l.logger.InfoContext(ctx, linkUsed, "account", acct.PublicID.String(), "purpose", p.String())
+	})
+	return UsedLink{Session: session, Device: fresh}, nil
+}
+
+// reset removes from acct, through log's transaction, what k resets, ends
+// every session of it, forgets every browser it signed in from, ends its
+// pending second steps, and records reset, of kind k, by the operator.
+// The reset raises no notice here: the enrolment that follows raises the
+// change's one, once the account has set up what the reset removed.
+func (l *Links) reset(ctx context.Context, log *logTx, acct account.Account, k ResetKind) error {
+	q, user := log.q, acct.ID
+	if _, err := q.ClearPasswordHash(ctx, int64(user)); err != nil {
+		return fmt.Errorf("the account's password cannot be removed from the database: %w", err)
+	}
+	steps := passwordSteps
+	if k == ResetMethods {
+		steps = allSteps
+		if _, err := q.ClearTOTP(ctx, int64(user)); err != nil {
+			return fmt.Errorf("the account's TOTP key cannot be removed from the database: %w", err)
+		}
+		if err := q.DeleteRecoveryCodes(ctx, int64(user)); err != nil {
+			return fmt.Errorf("the account's recovery codes cannot be deleted from the database: %w", err)
+		}
+		if err := q.DeleteUserPasskeys(ctx, int64(user)); err != nil {
+			return fmt.Errorf("the account's passkeys cannot be deleted from the database: %w", err)
+		}
+		if err := q.DeleteUserIdentities(ctx, int64(user)); err != nil {
+			return fmt.Errorf("the account's linked provider accounts cannot be unlinked in the database: %w", err)
+		}
+	}
+	if _, err := l.sessions.endAll(ctx, q, log.ops, user, acct.PublicID, endReset); err != nil {
+		return err
+	}
+	if err := revokeDevices(ctx, q, user, DeviceCookie{}); err != nil {
+		return err
+	}
+	if err := l.flows.endSecondSteps(ctx, log, user, steps); err != nil {
+		return err
+	}
+	return log.recordWithoutNotice(ctx, user, Event{Kind: EventReset, Detail: DetailReset(k), Actor: ActorOperatorCLI})
+}
+
+// Sweep deletes every one-time link that has expired by now, and returns
+// how many it deleted, those that expired first first, at most 500 in
+// each write transaction. On an error it returns the error and how many it
+// had deleted before it.
+func (l *Links) Sweep(ctx context.Context) (int, error) {
+	if err := l.Made(); err != nil {
+		return 0, err
+	}
+	now := l.clock().UnixMilli()
+	n, err := sweepInBatches(ctx, l.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
+		return q.SweepLinks(ctx, storedb.SweepLinksParams{Now: now, Batch: rowBatch})
+	})
+	if err != nil {
+		return n, fmt.Errorf("the expired one-time links cannot be deleted from the database: %w", err)
+	}
+	return n, nil
+}

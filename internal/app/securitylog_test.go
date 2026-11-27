@@ -49,6 +49,9 @@ func shaped(k app.EventKind) app.Event {
 	if k == app.EventRoleChanged {
 		e.Detail = app.DetailRole(account.RoleTrusted)
 	}
+	if k == app.EventReset {
+		e.Detail = app.DetailReset(app.ResetMethods)
+	}
 	return e
 }
 
@@ -227,6 +230,9 @@ func TestSecurityLogRecordsActorAndAgent(t *testing.T) {
 			"a method on another kind":   {Kind: app.EventExported, Method: auth.MethodPasskey, Actor: app.ActorAccount},
 			"a factor on another kind":   {Kind: app.EventExported, Factor: auth.FactorPasskey, Actor: app.ActorAccount},
 			"a role past the last":       {Kind: app.EventRoleChanged, Detail: app.DetailRole(account.RoleOwner + 1), Actor: app.ActorOperatorCLI},
+			"a reset with no kind":       {Kind: app.EventReset, Actor: app.ActorOperatorCLI},
+			"a reset's kind elsewhere":   {Kind: app.EventDisabled, Detail: app.DetailReset(app.ResetPassword), Actor: app.ActorOperatorCLI},
+			"a reset past the last":      {Kind: app.EventReset, Detail: app.DetailReset(app.ResetMethods + 1), Actor: app.ActorOperatorCLI},
 		} {
 			if err := w.log.Record(t.Context(), u.ID, e); err == nil {
 				t.Errorf("%s: Record succeeded", name)
