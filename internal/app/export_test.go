@@ -183,3 +183,8 @@ func (t *Throttle) RecordTwiceRolledBack(ctx context.Context, names ...string) e
 	}
 	return err
 }
+
+// RevokeDevices runs revokeDevices in a transaction of its own.
+func (t *Throttle) RevokeDevices(ctx context.Context, user auth.UserID, keep DeviceCookie) error {
+	return t.store.InTx(ctx, func(q *storedb.Queries) error { return revokeDevices(ctx, q, user, keep) })
+}

@@ -121,13 +121,17 @@ func (w Who) check(method string) error {
 // counts a flood of names or a restart would take, which would tell the
 // names it keeps from those the database does.
 //
-// A browser that has signed in to an account holds a device cookie,
-// __Host-pisati-device, and the database a row for it at that account,
-// its token's SHA-256 alone: such a browser is judged by its own counter
-// at the account, under ThrottleOptions.Device, so that a stranger
-// guessing at the name never slows it. A success that this counter judged
-// resets it. Every successful sign-in gives the browser a new token, so
-// that a copy of an old one is trusted nowhere.
+// A browser's device cookie, __Host-pisati-device, holds a token of its
+// own for each account the browser has signed in to, at most
+// DeviceTokensKept, and the database a row for each at its account, the
+// token's SHA-256 alone. A browser with a row at an account is judged
+// there by that row's counter, under ThrottleOptions.Device, so that a
+// stranger guessing at the name never slows it, until the row's failures
+// reach the policy's Distrust, after which the name's counter judges it.
+// Every successful sign-in gives the browser a new token for that
+// account, its row's failures none, and leaves the browser's tokens for
+// other accounts as they were; so a copy of the cookie made before is
+// trusted no longer at that account.
 //
 // Its methods are safe for concurrent use. The zero Throttle has no
 // database: its methods return an error.
@@ -376,11 +380,6 @@ func (t *Throttle) succeed(ctx context.Context, q *storedb.Queries, user auth.Us
 	return t.cookie.cookie(DeviceCookie{tokens: kept}.value(), deviceMaxAge), nil
 }
 
-// tokenGiven reports whether t is a token, and not the zero Token.
-func tokenGiven(t auth.Token) bool {
-	return t.Digest() != (auth.Digest{})
-}
-
 // readKey returns the throttle's key as q sees it: the committed one,
 // which committedKey reads and keeps; else, inside a transaction that has
 // made one, that one, which is not kept, as the transaction may yet roll
@@ -515,12 +514,13 @@ func (t *Throttle) SweepDevices(ctx context.Context) (int, error) {
 func revokeDevices(ctx context.Context, q *storedb.Queries, user auth.UserID, keep DeviceCookie) error {
 	var kept []byte
 	for _, d := range keep.digests() {
-		// Now 0: any row of the account's, as every row expires after it.
-		if _, err := q.DeviceFailures(ctx, storedb.DeviceFailuresParams{TokenHash: d[:], UserID: int64(user), Now: 0}); err == nil {
+		held, err := q.DeviceTokenAtAccount(ctx, storedb.DeviceTokenAtAccountParams{TokenHash: d[:], UserID: int64(user)})
+		if err != nil {
+			return fmt.Errorf("the browser's device token cannot be read from the database: %w", err)
+		}
+		if held {
 			kept = d[:]
 			break
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("the browser's device token cannot be read from the database: %w", err)
 		}
 	}
 	if _, err := q.DeleteUserDeviceCookies(ctx, storedb.DeleteUserDeviceCookiesParams{UserID: int64(user), Keep: kept}); err != nil {

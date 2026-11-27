@@ -1220,6 +1220,35 @@ func TestDevicesRevoked(t *testing.T) {
 	}
 }
 
+// TestRevokeKeepsOneBrowser: revoking an account's browsers but one keeps
+// the row of the token the kept cookie holds for that account, even
+// expired, and none of the others; the zero DeviceCookie keeps none.
+func TestRevokeKeepsOneBrowser(t *testing.T) {
+	w := newSignInWorld(t)
+	alice := w.passwordAlone(t, "alice")
+	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
+	w.password(t, bob.ID, alicePhrase)
+	other := w.browser(t, "alice", alice.ID)
+	// This browser holds bob's token first, then alice's.
+	this := w.signedIn(t, from("alice", alicePhrase, w.browser(t, "bob", bob.ID)), alice.ID)
+	w.clock.set(w.now().Add(app.DeviceLifetime))
+	if err := w.throttle.RevokeDevices(t.Context(), alice.ID, this); err != nil {
+		t.Fatal(err)
+	}
+	if kept, gone := w.rowsOf(t, alice.ID, this), w.rowsOf(t, alice.ID, other); kept != 1 || gone != 0 {
+		t.Errorf("after revoking all but this browser, it has %d rows at alice and the other %d; want 1 and none", kept, gone)
+	}
+	if n := w.rowsOf(t, bob.ID, this); n != 1 {
+		t.Errorf("bob's row went with alice's revocation: %d left", n)
+	}
+	if err := w.throttle.RevokeDevices(t.Context(), alice.ID, app.DeviceCookie{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, w.s, `SELECT count(*) FROM device_cookies WHERE user_id = ?`, alice.ID); n != 0 {
+		t.Errorf("%d rows of alice's after revoking them all, want none", n)
+	}
+}
+
 // TestDeviceRowsCapped: an account keeps the rows of the 50 browsers whose
 // last sign-in is the newest: a 51st new browser drops the oldest.
 func TestDeviceRowsCapped(t *testing.T) {

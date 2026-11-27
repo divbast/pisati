@@ -80,6 +80,26 @@ func (q *Queries) DeviceFailures(ctx context.Context, arg DeviceFailuresParams) 
 	return i, err
 }
 
+const deviceTokenAtAccount = `-- name: DeviceTokenAtAccount :one
+SELECT EXISTS (
+    SELECT 1 FROM device_cookies WHERE token_hash = ?1 AND user_id = ?2
+) AS held
+`
+
+type DeviceTokenAtAccountParams struct {
+	TokenHash []byte
+	UserID    int64
+}
+
+// DeviceTokenAtAccount reports whether the device token that hashes to
+// token_hash has a row at the account user_id, live or not.
+func (q *Queries) DeviceTokenAtAccount(ctx context.Context, arg DeviceTokenAtAccountParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, deviceTokenAtAccount, arg.TokenHash, arg.UserID)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
+}
+
 const deviceTokenLive = `-- name: DeviceTokenLive :one
 SELECT EXISTS (
     SELECT 1 FROM device_cookies WHERE token_hash = ?1 AND expires_at > ?2

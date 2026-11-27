@@ -82,6 +82,13 @@ SELECT EXISTS (
     SELECT 1 FROM device_cookies WHERE token_hash = sqlc.arg(token_hash) AND expires_at > sqlc.arg(now)
 ) AS live;
 
+-- name: DeviceTokenAtAccount :one
+-- DeviceTokenAtAccount reports whether the device token that hashes to
+-- token_hash has a row at the account user_id, live or not.
+SELECT EXISTS (
+    SELECT 1 FROM device_cookies WHERE token_hash = sqlc.arg(token_hash) AND user_id = sqlc.arg(user_id)
+) AS held;
+
 -- name: DeleteDeviceToken :exec
 -- DeleteDeviceToken deletes the rows of the device token that hashes to
 -- token_hash, as when the browser's cookie no longer holds it.

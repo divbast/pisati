@@ -40,7 +40,9 @@ type DeviceCookie struct {
 // reads one, joined by dots, none twice: the one spelling the throttle
 // writes. A caller takes a cookie it refuses for none.
 func ParseDeviceCookie(value string) (DeviceCookie, bool) {
-	parts := strings.Split(value, deviceSeparator)
+	// One part more than may be kept is enough to refuse a longer value,
+	// whatever its length.
+	parts := strings.SplitN(value, deviceSeparator, DeviceTokensKept+1)
 	if value == "" || len(parts) > DeviceTokensKept {
 		return DeviceCookie{}, false
 	}
