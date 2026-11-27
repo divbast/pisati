@@ -175,7 +175,7 @@ func (m *Manage) gate(s Session) error {
 // password with today's params and pepper before its transaction, which
 // holds the account to the password checked, stores the hash, records
 // password-changed, which raises the change's notice, ends the account's
-// second steps after a password, as Flows.endSecondSteps says, and gives
+// second steps after a password, as endSecondSteps says, and gives
 // s a new ID, its step-up kept; it returns the new session cookie. It
 // returns:
 //   - the gate's errors, and *Forbidden for an account with no password;
@@ -222,7 +222,7 @@ func (m *Manage) ChangePassword(ctx context.Context, s Session, current string, 
 		if err := log.record(ctx, now.ID, ev); err != nil {
 			return err
 		}
-		if err := m.flows.endSecondSteps(ctx, log, now.ID, passwordSteps); err != nil {
+		if err := endSecondSteps(ctx, log, now.ID, passwordSteps); err != nil {
 			return err
 		}
 		var err error
@@ -296,7 +296,7 @@ func (m *Manage) remove(ctx context.Context, s Session, current string, device D
 		if err := log.record(ctx, now.ID, ev); err != nil {
 			return err
 		}
-		if err := m.flows.endSecondSteps(ctx, log, now.ID, passwordSteps); err != nil {
+		if err := endSecondSteps(ctx, log, now.ID, passwordSteps); err != nil {
 			return err
 		}
 		var err error
@@ -582,7 +582,7 @@ func (m *Manage) RevokeOthers(ctx context.Context, s Session, device DeviceCooki
 			return err
 		}
 		log := m.log.in(q, ops)
-		if err := m.flows.endSecondSteps(ctx, log, user, allSteps); err != nil {
+		if err := endSecondSteps(ctx, log, user, allSteps); err != nil {
 			return err
 		}
 		return log.record(ctx, user, Event{Kind: EventOtherSessionsRevoked, Actor: ActorAccount, Agent: s.Agent()})

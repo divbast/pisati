@@ -83,7 +83,8 @@ func TestResetPasswordEndsAtPassword(t *testing.T) {
 	p.password(a, "the old passphrase of hugo")
 	key := p.totp(a)
 	p.exec(`UPDATE users SET enrolled_at = 1 WHERE id = ?`, a.ID)
-	_, link, err := p.accounts.Reset(t.Context(), app.ActorOperatorCLI, a.Username, app.ResetPassword)
+	_, link, err := p.accounts.Reset(t.Context(), app.ActorOperatorCLI, a.Username, app.ResetPassword,
+		app.ResetWhenLinkUsed)
 	if err != nil {
 		t.Fatalf("Reset: %v", err)
 	}

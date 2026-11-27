@@ -127,7 +127,7 @@ func TestLinkPageOfAReset(t *testing.T) {
 	headings := []string{"Reset your password", "Set up sign-in for gita"}
 	for i, k := range []app.ResetKind{app.ResetPassword, app.ResetMethods} {
 		want := headings[i]
-		_, link, err := p.accounts.Reset(t.Context(), app.ActorOperatorCLI, a.Username, k)
+		_, link, err := p.accounts.Reset(t.Context(), app.ActorOperatorCLI, a.Username, k, app.ResetWhenLinkUsed)
 		if err != nil {
 			t.Fatalf("Reset(%s): %v", k, err)
 		}

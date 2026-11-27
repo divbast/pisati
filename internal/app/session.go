@@ -110,6 +110,9 @@ const (
 	endLinkUsed
 	// endReset is a session of an account whose reset link was spent.
 	endReset
+	// endResetAtOnce is a session of an account the operator reset at
+	// once.
+	endResetAtOnce
 	// endSetUpFromLink is the session a one-time link started, ended once
 	// it has set its account up, so that the browser signs in next.
 	endSetUpFromLink
@@ -141,6 +144,8 @@ func (r endReason) String() string {
 		return "a one-time link of the account was used"
 	case endReset:
 		return "the account's sign-in was reset with a one-time link"
+	case endResetAtOnce:
+		return "the account's sign-in was reset at once by the operator"
 	case endSetUpFromLink:
 		return "set up from a one-time link, so the browser signs in next"
 	}

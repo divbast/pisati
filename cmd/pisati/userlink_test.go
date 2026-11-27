@@ -156,6 +156,83 @@ func TestUserReset(t *testing.T) {
 	}
 }
 
+// TestUserResetNow: --now resets at once, records the reset then, and
+// prints the one line with the link, which sets the account up again;
+// stderr holds the session ends and the reset's record alone, and no
+// token; --methods with it removes every method.
+func TestUserResetNow(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	base := s.env["PISATI_SERVER_BASE_URL"]
+	carl := makeAccount(t, s.state, "carl", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `UPDATE users SET password_hash = '$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA',
+		totp_secret = x'0102', enrolled_at = 1 WHERE id = ?`, carl.ID)
+	for i := range 2 {
+		var b [16]byte
+		b[0] = byte(i + 1)
+		session, err := account.NewPublicID(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		execIn(t, s.state, `INSERT INTO sessions (public_id, id_hash, user_id, method, role_seen, agent_browser,
+			agent_system, signed_in_at, created_at, last_seen_at, expires_at)
+			VALUES (?, ?, ?, 'password+totp', 'user', 'other', 'other', 1, 1, 1, 9999999999999)`,
+			session.String(), []byte{byte(i + 1)}, carl.ID)
+	}
+	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'aa', ?, 1, 9999999999999)`,
+		carl.ID)
+
+	r := s.run(t, "user", "reset", "carl", "--now")
+	m := linkLine(t, base, "Reset the password of the account carl at once, and made a link that sets a new one.").
+		FindStringSubmatch(r.stdout)
+	if r.code != 0 || m == nil {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want 0 and the one line", r.code, r.stdout, r.stderr)
+	}
+	wantSaidLogging(t, r, r.stdout, append(endedRecords(carl.PublicID, "the account's sign-in was reset at once by the operator", 2),
+		logged{
+			level: "INFO", msg: "sign-in reset at once with pisati user reset --now; the link sets it up again",
+			fields: map[string]string{"account": carl.PublicID.String(), "reset": "password"},
+		})...)
+	if strings.Contains(r.stderr, m[1]) {
+		t.Errorf("stderr holds the token: %s", r.stderr)
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM users WHERE id = ? AND password_hash IS NULL AND totp_secret IS NOT NULL`,
+		carl.ID); n != 1 {
+		t.Error("the reset at once kept the password, or took the app")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM sessions WHERE user_id = ?`, carl.ID) +
+		query(t, s.state, `SELECT count(*) FROM device_cookies WHERE user_id = ?`, carl.ID); n != 0 {
+		t.Errorf("%d sessions or browsers of carl are left, want none", n)
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM security_events WHERE user_id = ? AND kind = 'reset' AND detail = 'password'
+		AND actor = 'operator-cli'`, carl.ID); n != 1 {
+		t.Errorf("%d reset events of the password by the operator, want 1", n)
+	}
+	if all, hashed := storedLinks(t, s.state, m[1]); all != 1 || hashed != 1 {
+		t.Errorf("the database holds %d links, %d of them the printed one's; want it alone", all, hashed)
+	}
+
+	r = s.run(t, "user", "reset", "carl", "--now", "--methods")
+	m = linkLine(t, base, "Reset every way the account carl signs in at once, and made a link that sets them up again.").
+		FindStringSubmatch(r.stdout)
+	if r.code != 0 || m == nil {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want 0 and the one line", r.code, r.stdout, r.stderr)
+	}
+	wantSaidLogging(t, r, r.stdout, logged{
+		level:  "INFO",
+		msg:    "sign-in reset at once with pisati user reset --now; the link sets it up again",
+		fields: map[string]string{"account": carl.PublicID.String(), "reset": "methods"},
+	})
+	if n := query(t, s.state, `SELECT count(*) FROM users WHERE id = ? AND password_hash IS NULL AND totp_secret IS NULL`,
+		carl.ID); n != 1 {
+		t.Error("the reset of every method at once kept the app")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM security_events WHERE user_id = ? AND kind = 'reset' AND detail = 'methods'`,
+		carl.ID); n != 1 {
+		t.Errorf("%d reset events of every method, want 1", n)
+	}
+}
+
 func TestUserResetRefused(t *testing.T) {
 	s := newSite(t)
 	s.mustRun(t, "migrate")
@@ -177,6 +254,11 @@ func TestUserResetRefused(t *testing.T) {
 			"erik --methods instead, which resets every way erik signs in."},
 		{[]string{"fay", "--methods"}, "pisati: the account fay is turned off, so it could not use a reset link. Turn it " +
 			"on first, with pisati user enable fay, then run this command again."},
+		{[]string{"fay", "--now"}, "pisati: the account fay is turned off, so it could not use a reset link. Turn it " +
+			"on first, with pisati user enable fay, then run this command again."},
+		{[]string{"dana", "--now"}, "pisati: the password of dana cannot be reset alone: only an account that signs in " +
+			"with a password and an authenticator app, and in no other way, keeps its app through a reset. Run pisati user " +
+			"reset dana --methods instead, which resets every way dana signs in."},
 		{[]string{"nobody-here"}, "pisati: there is no account with the username nobody-here. Run pisati user list to " +
 			"see every account."},
 	} {
@@ -184,6 +266,9 @@ func TestUserResetRefused(t *testing.T) {
 	}
 	if n := query(t, s.state, `SELECT count(*) FROM one_time_links`); n != 0 {
 		t.Errorf("the refusals made %d links", n)
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM users WHERE id = ? AND password_hash IS NOT NULL`, dana.ID); n != 1 {
+		t.Error("a refused reset at once removed dana's password")
 	}
 	r := s.run(t, "user", "reset", "dana", "--methods")
 	if r.code != 0 {

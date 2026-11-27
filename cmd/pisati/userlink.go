@@ -23,6 +23,7 @@ type userCreateCmd struct {
 type userResetCmd struct {
 	Username string `arg:"" help:"The account's username."`
 	Methods  bool   `help:"Reset every way the account signs in: its password, its authenticator app and recovery codes, its passkeys and its linked provider accounts. Without it, only the password is reset, and the account keeps its authenticator app."`
+	Now      bool   `help:"Reset at once, rather than when the link is used: every session of the account ends, and the account can no longer sign in with what was reset. Use it when you think someone else can sign in to the account."`
 }
 
 // The operator's log records of the link commands, at info level, each
@@ -30,6 +31,7 @@ type userResetCmd struct {
 const (
 	accountMadeWithLink = "account made with pisati user create, with a one-time link that sets it up"
 	resetLinkMade       = "reset link made with pisati user reset; the account changes only once the link is used"
+	resetAtOnce         = "sign-in reset at once with pisati user reset --now; the link sets it up again"
 )
 
 // parseNewUsername returns s, the username the command line gives a new
@@ -94,7 +96,11 @@ func (c userResetCmd) Run(ctx context.Context, h Host) error {
 		if c.Methods {
 			k = app.ResetMethods
 		}
-		a, link, err := st.accounts.Reset(ctx, app.ActorOperatorCLI, u, k)
+		at := app.ResetWhenLinkUsed
+		if c.Now {
+			at = app.ResetAtOnce
+		}
+		a, link, err := st.accounts.Reset(ctx, app.ActorOperatorCLI, u, k, at)
 		switch {
 		case errors.Is(err, app.ErrResetNeedsMethods):
 			return fmt.Errorf("the password of %s cannot be reset alone: only an account that signs in with a password "+
@@ -108,13 +114,23 @@ func (c userResetCmd) Run(ctx context.Context, h Host) error {
 		case err != nil:
 			return err
 		}
-		st.log.InfoContext(ctx, resetLinkMade, "account", a.PublicID.String(), "reset", k.String())
-		what := "the password of the account " + u.String()
-		if c.Methods {
-			what = "every way the account " + u.String() + " signs in"
+		var made string
+		switch {
+		case c.Now && c.Methods:
+			st.log.InfoContext(ctx, resetAtOnce, "account", a.PublicID.String(), "reset", k.String())
+			made = fmt.Sprintf("Reset every way the account %s signs in at once, and made a link that sets them up again.", u)
+		case c.Now:
+			st.log.InfoContext(ctx, resetAtOnce, "account", a.PublicID.String(), "reset", k.String())
+			made = fmt.Sprintf("Reset the password of the account %s at once, and made a link that sets a new one.", u)
+		case c.Methods:
+			st.log.InfoContext(ctx, resetLinkMade, "account", a.PublicID.String(), "reset", k.String())
+			made = fmt.Sprintf("Made a link that resets every way the account %s signs in.", u)
+		default:
+			st.log.InfoContext(ctx, resetLinkMade, "account", a.PublicID.String(), "reset", k.String())
+			made = fmt.Sprintf("Made a link that resets the password of the account %s.", u)
 		}
-		_, err = fmt.Fprintf(h.Stdout, "Made a link that resets %s. Give this link to its user. It works once, until %s: "+
-			"%s\n", what, when(link.Expires), web.LinkURL(st.base, link.Token))
+		_, err = fmt.Fprintf(h.Stdout, "%s Give this link to its user. It works once, until %s: %s\n", made,
+			when(link.Expires), web.LinkURL(st.base, link.Token))
 		return err
 	})
 }

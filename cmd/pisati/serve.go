@@ -490,7 +490,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		return nil, err
 	}
 	links, err := app.NewLinks(app.LinksDeps{
-		Store: st.db, Sessions: sessions, Log: securityLog, Flows: flows, Throttle: throttle, Logger: log, Clock: h.Clock,
+		Store: st.db, Sessions: sessions, Log: securityLog, Throttle: throttle, Logger: log, Clock: h.Clock,
 	})
 	if err != nil {
 		return nil, err

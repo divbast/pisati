@@ -65,9 +65,9 @@ func TestHelp(t *testing.T) {
 	}
 }
 
-// TestLinkCommandsHelp: each link command's help names its flag, and
-// what it does, and the reset's says when it takes effect, and how to end
-// every session at once.
+// TestLinkCommandsHelp: each link command's help names its flags, and
+// what it does, and the reset's says when it takes effect without --now,
+// and what --now is for.
 func TestLinkCommandsHelp(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
@@ -78,8 +78,10 @@ func TestLinkCommandsHelp(t *testing.T) {
 			"The role owner is given only while the site has no owner.",
 		}},
 		{[]string{"user", "reset", "--help"}, []string{
-			"--methods", "The reset takes effect when the link is used, not before",
-			"run pisati user sign-out <name> as well",
+			"--methods", "--now", "Without --now, nothing changes until the link is used: until then, the old password " +
+				"and the authenticator app still sign in.",
+			"With --now, the reset happens at once: every session of the account ends, and what was reset stops working.",
+			"Use --now when you think someone else can sign in to the account.",
 		}},
 	} {
 		r := newSite(t).run(t, tc.args...)

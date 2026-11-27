@@ -174,7 +174,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("NewManage: %v", err)
 	}
 	if p.links, err = app.NewLinks(app.LinksDeps{
-		Store: o.store, Sessions: p.sessions, Log: securityLog, Flows: p.flows, Throttle: p.throttle, Logger: log,
+		Store: o.store, Sessions: p.sessions, Log: securityLog, Throttle: p.throttle, Logger: log,
 		Clock: o.clock,
 	}); err != nil {
 		t.Fatalf("NewLinks: %v", err)

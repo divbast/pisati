@@ -488,7 +488,7 @@ func (f *Flows) start(ctx context.Context, q *storedb.Queries, ops *opLog, prev 
 			// A new second step for the same account is the browser giving
 			// that password again: the step it replaces tells of nothing.
 			if user, ok := passwordUnfinished(storedb.SweepFlowsRow(r)); ok && (k != FlowSecondStep || who != ForUser(user)) {
-				if err := f.noticeUnfinished(ctx, log, user, storedb.SweepFlowsRow(r)); err != nil {
+				if err := noticeUnfinished(ctx, log, user, storedb.SweepFlowsRow(r)); err != nil {
 					return http.Cookie{}, err
 				}
 			}
@@ -533,7 +533,7 @@ func passwordUnfinished(g storedb.SweepFlowsRow) (auth.UserID, bool) {
 // noticeUnfinished raises NoticeSecondStepFailed for user, through log,
 // for g, a second step after its right password that will never come to
 // its code, naming when the step began and the browser it began in.
-func (f *Flows) noticeUnfinished(ctx context.Context, log *logTx, user auth.UserID, g storedb.SweepFlowsRow) error {
+func noticeUnfinished(ctx context.Context, log *logTx, user auth.UserID, g storedb.SweepFlowsRow) error {
 	agent, err := agentOf(g.AgentBrowser, g.AgentSystem)
 	if err != nil {
 		return fmt.Errorf("a flow in the database cannot be read: %w", err)
@@ -865,11 +865,10 @@ const (
 // factor passed before the change that ends them finishes after it. For
 // each one deleted unspent after a right password, whose code will never
 // come, it raises NoticeSecondStepFailed through log, as Sweep would
-// have once it expired. A which of no constant is a bug, and an error.
-func (f *Flows) endSecondSteps(ctx context.Context, log *logTx, user auth.UserID, which stepsEnded) error {
-	if err := f.Made(); err != nil {
-		return err
-	}
+// have once it expired. It needs no Flows, as it reads no flow's sealed
+// state, so the command line, which has no keyring, ends them too. A which
+// of no constant is a bug, and an error.
+func endSecondSteps(ctx context.Context, log *logTx, user auth.UserID, which stepsEnded) error {
 	var ended []storedb.SweepFlowsRow
 	switch which {
 	case passwordSteps:
@@ -889,11 +888,11 @@ func (f *Flows) endSecondSteps(ctx context.Context, log *logTx, user auth.UserID
 			ended = append(ended, storedb.SweepFlowsRow(r))
 		}
 	default:
-		return fmt.Errorf("app.Flows.endSecondSteps was asked to end the second steps %d, which are none, %s", which, bug)
+		return fmt.Errorf("app cannot end the second steps %d, which are none, %s", which, bug)
 	}
 	for _, g := range ended {
 		if owner, ok := passwordUnfinished(g); ok {
-			if err := f.noticeUnfinished(ctx, log, owner, g); err != nil {
+			if err := noticeUnfinished(ctx, log, owner, g); err != nil {
 				return err
 			}
 		}
@@ -924,7 +923,7 @@ func (f *Flows) Sweep(ctx context.Context) (int, error) {
 		log := f.log.in(q, ops)
 		for _, g := range gone {
 			if user, ok := passwordUnfinished(g); ok {
-				if err := f.noticeUnfinished(ctx, log, user, g); err != nil {
+				if err := noticeUnfinished(ctx, log, user, g); err != nil {
 					return 0, err
 				}
 			}

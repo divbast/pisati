@@ -41,7 +41,7 @@ func newLinkWorld(t *testing.T) *linkWorld {
 // linksDeps returns what the world's links are made from.
 func (w *linkWorld) linksDeps() app.LinksDeps {
 	return app.LinksDeps{
-		Store: w.s, Sessions: w.sessions, Log: w.log, Flows: w.flows, Throttle: w.throttle,
+		Store: w.s, Sessions: w.sessions, Log: w.log, Throttle: w.throttle,
 		Logger: slog.New(slog.NewJSONHandler(w.linkLogs, nil)), Clock: w.now,
 	}
 }
@@ -63,9 +63,21 @@ func (w *linkWorld) created(t *testing.T, name string, r account.Role) (account.
 // does, failing the test on an error.
 func (w *linkWorld) reset(t *testing.T, name string, k app.ResetKind) app.IssuedLink {
 	t.Helper()
-	_, link, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, name), k)
+	_, link, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, name), k, app.ResetWhenLinkUsed)
 	if err != nil {
 		t.Fatalf("Reset(%s, %s): %v", name, k, err)
+	}
+	return link
+}
+
+// resetAtOnce resets name as k says, at once, and makes the link that sets
+// it up again, as pisati user reset --now does, failing the test on an
+// error.
+func (w *linkWorld) resetAtOnce(t *testing.T, name string, k app.ResetKind) app.IssuedLink {
+	t.Helper()
+	_, link, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, name), k, app.ResetAtOnce)
+	if err != nil {
+		t.Fatalf("Reset(%s, %s, at once): %v", name, k, err)
 	}
 	return link
 }
@@ -308,6 +320,8 @@ type resetWorld struct {
 	// step is a second step after rae's password, and providerStep one
 	// after the provider, each begun and unfinished.
 	step, providerStep auth.Token
+	// device is the device cookie of the last browser that signed in.
+	device app.DeviceCookie
 }
 
 func newResetWorld(t *testing.T) *resetWorld {
@@ -319,9 +333,11 @@ func newResetWorld(t *testing.T) *resetWorld {
 	for range 2 {
 		w.before = append(w.before, renewWith(t, w.sessions, w.rae.ID, auth.MethodPasswordTOTP,
 			firefoxOnMac).Value)
-		if _, err := w.throttle.Succeed(t.Context(), w.rae.ID, app.DeviceCookie{}); err != nil {
+		c, err := w.throttle.Succeed(t.Context(), w.rae.ID, app.DeviceCookie{})
+		if err != nil {
 			t.Fatal(err)
 		}
+		w.device = w.wantDevice(t, c, w.rae.ID)
 	}
 	w.step = w.toSecondStep(t, "rae", auth.Token{})
 	provider, err := w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(w.rae.ID), chromeOnLinux,
@@ -407,6 +423,113 @@ func isNeed(r app.Result) bool {
 func isStartOver(r app.Result) bool {
 	_, ok := r.(*app.StartOver)
 	return ok
+}
+
+// knownDevice reports whether a row of the account user still holds one of
+// device's tokens, which a browser's counter is judged by in place of the
+// name's.
+func (w *resetWorld) knownDevice(t *testing.T, device app.DeviceCookie) bool {
+	t.Helper()
+	for _, d := range device.Digests() {
+		if count(t, w.s, `SELECT count(*) FROM device_cookies WHERE token_hash = ? AND user_id = ?`, d[:], w.rae.ID) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// TestResetNowClearsAtOnce: a reset of the password at once removes it
+// then, in one transaction with the rest: the old password no longer
+// signs in, every session ends, every browser is forgotten, so its device
+// cookie exempts it from nothing, and the pending second step after the
+// password ends, with its notice. The reset is recorded then, once, by the
+// operator. The link then sets a new password: its spend records no second
+// reset, and the re-enrolment raises exactly one method-changed.
+func TestResetNowClearsAtOnce(t *testing.T) {
+	w := newResetWorld(t)
+	link := w.resetAtOnce(t, "rae", app.ResetPassword)
+	if count(t, w.s, `SELECT count(*) FROM users WHERE id = ? AND password_hash IS NULL AND totp_secret IS NOT NULL`,
+		w.rae.ID) != 1 {
+		t.Error("a reset at once kept the password, or took the app")
+	}
+	if r := w.attempt(t, attemptOf("rae", alicePhrase, firefoxOnMac)); !isWrong(r) {
+		t.Errorf("the old password after a reset at once: %T, want *app.WrongCredentials", r)
+	}
+	for _, v := range w.before {
+		wantNoSession(t, w.sessions, v, "a session from before the reset")
+	}
+	if got := w.sessionsOf(t, w.rae.ID); got != 0 {
+		t.Errorf("rae has %d sessions after a reset at once, want none", got)
+	}
+	if w.knownDevice(t, w.device) || w.devicesOf(t, w.rae.ID) != 0 {
+		t.Error("a browser rae signed in from is still known after a reset at once")
+	}
+	if r := w.second(t, w.step, w.totpCode(t, w.key), firefoxOnMac); !isStartOver(r) {
+		t.Errorf("the second step begun before the reset: %T, want *app.StartOver", r)
+	}
+	if !w.providerStepLive(t) {
+		t.Error("a reset of the password ended the second step after the provider")
+	}
+	wantRecord(t, w.sessionLogs, "session ended", map[string]string{
+		"account": w.rae.PublicID.String(), "reason": "the account's sign-in was reset at once by the operator",
+	})
+	if got := w.resets(t, w.rae.ID); !slices.Equal(got, []string{"password by operator-cli"}) {
+		t.Errorf("the resets recorded are %q, want one of the password, by the operator, at the reset", got)
+	}
+	if got := w.noticesOf(t, w.rae.ID); !slices.Equal(got, []string{"second-step-failed"}) {
+		t.Errorf("the notices are %q, want the ended second step's alone", got)
+	}
+
+	used := w.use(t, link)
+	if got := w.resets(t, w.rae.ID); len(got) != 1 {
+		t.Errorf("the link's spend recorded another reset: %q", got)
+	}
+	w.wantDevice(t, used.Device, w.rae.ID)
+	if v, err := w.enrol.View(w.session(t, used.Session.Value)); err != nil || v.Missing != account.MissingPassword {
+		t.Fatalf("View = %+v, %v; want a new password alone", v, err)
+	}
+	r, err := w.enrol.SetPassword(t.Context(), w.session(t, used.Session.Value), newPhrase, newPhrase)
+	if _, ok := r.(*app.SignInNext); err != nil || !ok {
+		t.Fatalf("SetPassword = %T, %v; want *app.SignInNext", r, err)
+	}
+	if got := w.noticesOf(t, w.rae.ID); !slices.Equal(got, []string{"second-step-failed", "method-changed"}) {
+		t.Errorf("the notices are %q, want the ended step's and exactly one method-changed", got)
+	}
+}
+
+// TestResetNowMethods: a reset of every method at once removes them all
+// then, ends both second steps, and is recorded once; the link leads to a
+// first method, and its finish raises exactly one method-changed.
+func TestResetNowMethods(t *testing.T) {
+	w := newResetWorld(t)
+	w.passkey(t, w.rae.ID)
+	w.provider(t, w.rae.ID)
+	link := w.resetAtOnce(t, "rae", app.ResetMethods)
+	if got := count(t, w.s, `SELECT
+		(SELECT count(*) FROM users WHERE id = ?1 AND (password_hash IS NOT NULL OR totp_secret IS NOT NULL)) +
+		(SELECT count(*) FROM recovery_codes WHERE user_id = ?1) + (SELECT count(*) FROM passkeys WHERE user_id = ?1) +
+		(SELECT count(*) FROM oidc_identities WHERE user_id = ?1)`, w.rae.ID); got != 0 {
+		t.Errorf("%d of rae's sign-in methods are left after a reset at once, want none", got)
+	}
+	if w.providerStepLive(t) || w.sessionsOf(t, w.rae.ID) != 0 || w.devicesOf(t, w.rae.ID) != 0 {
+		t.Error("a reset of every method at once kept a second step, a session or a browser")
+	}
+	used := w.use(t, link)
+	if got := w.resets(t, w.rae.ID); !slices.Equal(got, []string{"methods by operator-cli"}) {
+		t.Errorf("the resets recorded are %q, want one of every method, by the operator", got)
+	}
+	if v, err := w.enrol.View(w.session(t, used.Session.Value)); err != nil || v.Missing != account.MissingFirstMethod {
+		t.Fatalf("View = %+v, %v; want a first method to choose", v, err)
+	}
+	w.setPassword(t, used.Session.Value)
+	_, tok, key := w.startTOTP(t, used.Session.Value, auth.Token{})
+	w.confirm(t, used.Session.Value, tok, key)
+	if _, ok := w.finish(t, used.Session.Value, tok, w.wantDevice(t, used.Device, w.rae.ID)).(*app.SignInNext); !ok {
+		t.Fatal("the finish after a reset at once signs its session in, want *app.SignInNext")
+	}
+	if got := w.noticesOf(t, w.rae.ID); !slices.Equal(got, []string{"second-step-failed", "method-changed"}) {
+		t.Errorf("the notices are %q, want the ended step's and exactly one method-changed", got)
+	}
 }
 
 // TestResetPassword: the link of a password reset leads to a new password
@@ -600,7 +723,7 @@ func TestResetRefusedWithoutSecondFactor(t *testing.T) {
 	w.totp(t, beside.ID)
 	w.passkey(t, beside.ID)
 	for _, name := range []string{"pia", "pete", "petra"} {
-		_, link, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, name), app.ResetPassword)
+		_, link, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, name), app.ResetPassword, app.ResetWhenLinkUsed)
 		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrResetNeedsMethods) {
 			t.Errorf("a reset of %s's password alone: %v, want *app.Conflict wrapping ErrResetNeedsMethods", name, err)
 		}
@@ -611,28 +734,52 @@ func TestResetRefusedWithoutSecondFactor(t *testing.T) {
 	for _, name := range []string{"pia", "pete", "petra"} {
 		w.reset(t, name, app.ResetMethods)
 	}
+	// A passkey alone is something a reset of every method removes, and
+	// records.
+	w.use(t, w.reset(t, "pete", app.ResetMethods))
+	if got := w.resets(t, keyOnly.ID); !slices.Equal(got, []string{"methods by operator-cli"}) {
+		t.Errorf("the spend of a reset of pete's passkey recorded %q, want one reset of every method", got)
+	}
 	off := w.account(t, "olaf", account.RoleUser, account.StateActive)
 	w.password(t, off.ID, alicePhrase)
 	w.totp(t, off.ID)
 	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, username(t, "olaf")); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []app.ResetKind{app.ResetPassword, app.ResetMethods} {
-		_, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, "olaf"), k)
-		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrResetTurnedOff) {
-			t.Errorf("a reset (%s) of an account turned off: %v, want *app.Conflict wrapping ErrResetTurnedOff", k, err)
+	for _, at := range []app.ResetTime{app.ResetWhenLinkUsed, app.ResetAtOnce} {
+		for _, k := range []app.ResetKind{app.ResetPassword, app.ResetMethods} {
+			_, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, "olaf"), k, at)
+			if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrResetTurnedOff) {
+				t.Errorf("a reset (%s, %s) of an account turned off: %v, want *app.Conflict wrapping ErrResetTurnedOff", k, at,
+					err)
+			}
 		}
 	}
-	if _, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here"), app.ResetMethods); !isNotFound(err) {
+	if count(t, w.s, `SELECT count(*) FROM users WHERE id = ? AND password_hash IS NOT NULL AND totp_secret IS NOT NULL`,
+		off.ID) != 1 {
+		t.Error("a refused reset at once changed the account turned off")
+	}
+	_, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, "pia"), app.ResetPassword, app.ResetAtOnce)
+	if !errors.Is(err, app.ErrResetNeedsMethods) {
+		t.Errorf("a reset at once of pia's password alone: %v, want ErrResetNeedsMethods", err)
+	}
+	if count(t, w.s, `SELECT count(*) FROM users WHERE id = ? AND password_hash IS NOT NULL`, alone.ID) != 1 {
+		t.Error("a refused reset at once removed pia's password")
+	}
+	if _, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here"), app.ResetMethods, app.ResetWhenLinkUsed); !isNotFound(err) {
 		t.Errorf("a reset of no account: %v, want *app.NotFound", err)
 	}
 	for name, call := range map[string]func() error{
 		"no kind": func() error {
-			_, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, "pia"), 0)
+			_, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, "pia"), 0, app.ResetWhenLinkUsed)
+			return err
+		},
+		"no time": func() error {
+			_, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, "pia"), app.ResetMethods, 0)
 			return err
 		},
 		"the account as actor": func() error {
-			_, _, err := w.accounts.Reset(t.Context(), app.ActorAccount, username(t, "pia"), app.ResetMethods)
+			_, _, err := w.accounts.Reset(t.Context(), app.ActorAccount, username(t, "pia"), app.ResetMethods, app.ResetWhenLinkUsed)
 			return err
 		},
 	} {
@@ -683,13 +830,12 @@ func TestNewLinksRefusesMissingDeps(t *testing.T) {
 	w := newLinkWorld(t)
 	full := w.linksDeps()
 	for name, d := range map[string]app.LinksDeps{
-		"Store":    {Sessions: full.Sessions, Log: full.Log, Flows: full.Flows, Throttle: full.Throttle, Logger: full.Logger, Clock: full.Clock},
-		"Sessions": {Store: full.Store, Log: full.Log, Flows: full.Flows, Throttle: full.Throttle, Logger: full.Logger, Clock: full.Clock},
-		"Log":      {Store: full.Store, Sessions: full.Sessions, Flows: full.Flows, Throttle: full.Throttle, Logger: full.Logger, Clock: full.Clock},
-		"Flows":    {Store: full.Store, Sessions: full.Sessions, Log: full.Log, Throttle: full.Throttle, Logger: full.Logger, Clock: full.Clock},
-		"Throttle": {Store: full.Store, Sessions: full.Sessions, Log: full.Log, Flows: full.Flows, Logger: full.Logger, Clock: full.Clock},
-		"Logger":   {Store: full.Store, Sessions: full.Sessions, Log: full.Log, Flows: full.Flows, Throttle: full.Throttle, Clock: full.Clock},
-		"Clock":    {Store: full.Store, Sessions: full.Sessions, Log: full.Log, Flows: full.Flows, Throttle: full.Throttle, Logger: full.Logger},
+		"Store":    {Sessions: full.Sessions, Log: full.Log, Throttle: full.Throttle, Logger: full.Logger, Clock: full.Clock},
+		"Sessions": {Store: full.Store, Log: full.Log, Throttle: full.Throttle, Logger: full.Logger, Clock: full.Clock},
+		"Log":      {Store: full.Store, Sessions: full.Sessions, Throttle: full.Throttle, Logger: full.Logger, Clock: full.Clock},
+		"Throttle": {Store: full.Store, Sessions: full.Sessions, Log: full.Log, Logger: full.Logger, Clock: full.Clock},
+		"Logger":   {Store: full.Store, Sessions: full.Sessions, Log: full.Log, Throttle: full.Throttle, Clock: full.Clock},
+		"Clock":    {Store: full.Store, Sessions: full.Sessions, Log: full.Log, Throttle: full.Throttle, Logger: full.Logger},
 	} {
 		if l, err := app.NewLinks(d); err == nil || !strings.Contains(err.Error(), "LinksDeps."+name) {
 			t.Errorf("NewLinks without %s = %v, %v; want an error naming it", name, l, err)

@@ -211,38 +211,50 @@ func (a *Accounts) CreateWithLink(ctx context.Context, by Actor, n NewAccount) (
 
 // Reset makes a one-time link that resets how the account u signs in, as
 // k says, for the operator, by, to pass on, and returns the account and
-// the link. It changes nothing else, as OWASP's Forgot Password cheat
-// sheet asks: the account keeps its password, its sessions and the
-// browsers it signed in from until the link is spent (Links.Use), and its
-// link before, if any, no longer works. A reset of the password alone,
+// the link; its link before, if any, no longer works. When at is
+// ResetWhenLinkUsed, it changes nothing else, as OWASP's Forgot Password
+// cheat sheet asks: the account keeps its password, its sessions and the
+// browsers it signed in from until the link is spent (Links.Use). When at
+// is ResetAtOnce, as for an account that someone else may sign in to, it
+// does in the same transaction what the spend would: it removes what k
+// resets, ends every session, forgets every browser, ends the pending
+// second steps and records the reset; the link then sets the account up
+// again, and its spend records no second reset. A reset of the password alone,
 // ResetPassword, keeps the authenticator app, so only an account that
 // signs in with a password and an app and nothing else may have one: any
 // other is a *Conflict wrapping ErrResetNeedsMethods, and ResetMethods
 // serves it. An account turned off, which could not use the link, is a
 // *Conflict wrapping ErrResetTurnedOff, and no account u a *NotFound. A k
-// that is none of the kinds, and an actor but the operator, the one the
-// link's reset is recorded by, are each a bug, and an error that changes
-// nothing.
-func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k ResetKind) (account.Account, IssuedLink,
-	error,
+// that is none of the kinds, an at that is none of the times, and an
+// actor but the operator, the one the link's reset is recorded by, are
+// each a bug, and an error that changes nothing.
+func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k ResetKind, at ResetTime) (account.Account,
+	IssuedLink, error,
 ) {
 	p, ok := k.purpose()
-	if !ok || by != ActorOperatorCLI {
-		return account.Account{}, IssuedLink{}, fmt.Errorf("app.Accounts.Reset was given the kind %d and the actor %d, but "+
-			"it takes a kind of reset, by the operator, %s", k, by, bug)
+	if !ok || by != ActorOperatorCLI || at.String() == "" {
+		return account.Account{}, IssuedLink{}, fmt.Errorf("app.Accounts.Reset was given the kind %d, the time %d and the "+
+			"actor %d, but it takes a kind of reset and a time, by the operator, %s", k, at, by, bug)
 	}
 	var acct account.Account
 	var link IssuedLink
-	err := a.change(ctx, u, func(q *storedb.Queries, _ *logTx, found account.Account) error {
+	err := a.change(ctx, u, func(q *storedb.Queries, log *logTx, found account.Account) error {
 		if found.State == account.StateDisabled {
 			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetTurnedOff)
 		}
 		// The password alone is reset only when the enrolment then asks for
-		// a new one, beside the app the account keeps.
+		// a new one, beside the app the account keeps: beside a passkey or a
+		// provider it asks for none, and the link would lead nowhere, until
+		// the enrolment offers a link's session a new password there too.
 		left := found
 		left.Methods.Password = false
 		if k == ResetPassword && left.Missing() != account.MissingPassword {
 			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNeedsMethods)
+		}
+		if at == ResetAtOnce {
+			if err := resetSignIn(ctx, a.sessions, log, found, k, endResetAtOnce); err != nil {
+				return err
+			}
 		}
 		var err error
 		acct = found

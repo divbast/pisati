@@ -81,6 +81,35 @@ func (k ResetKind) String() string {
 	return ""
 }
 
+// ResetTime is when a reset removes what it resets: once its link is
+// used, or at once, as for an account that someone else may sign in to.
+// String spells each as the operator's log names it. The zero ResetTime is
+// none.
+type ResetTime uint8
+
+// The times a reset takes effect.
+const (
+	// ResetWhenLinkUsed changes nothing until the link is used, as OWASP's
+	// Forgot Password cheat sheet asks: until then, the account signs in
+	// as it did.
+	ResetWhenLinkUsed ResetTime = iota + 1
+	// ResetAtOnce removes what the reset removes now, and the link sets
+	// the account up again.
+	ResetAtOnce
+)
+
+// String returns t as the operator's log spells it: when-link-used or
+// at-once; "" for the zero ResetTime and any value no constant names.
+func (t ResetTime) String() string {
+	switch t {
+	case ResetWhenLinkUsed:
+		return "when-link-used"
+	case ResetAtOnce:
+		return "at-once"
+	}
+	return ""
+}
+
 // purpose returns the purpose of the link that resets as k says, and false
 // for a k that is none of the constants.
 func (k ResetKind) purpose() (LinkPurpose, bool) {
@@ -163,14 +192,12 @@ type UsedLink struct {
 
 // LinksDeps is what NewLinks builds Links from, each required: the store
 // its transactions run in; the sessions a link starts and ends; the
-// security log a reset is recorded in; the flows whose pending second
-// steps a reset ends; the throttle that gives the browser its device
-// cookie; Logger, the operator's log; and Clock.
+// security log a reset is recorded in; the throttle that gives the
+// browser its device cookie; Logger, the operator's log; and Clock.
 type LinksDeps struct {
 	Store    *store.Store
 	Sessions *Sessions
 	Log      *SecurityLog
-	Flows    *Flows
 	Throttle *Throttle
 	Logger   *slog.Logger
 	Clock    func() time.Time
@@ -192,7 +219,6 @@ type Links struct {
 	store    *store.Store
 	sessions *Sessions
 	log      *SecurityLog
-	flows    *Flows
 	throttle *Throttle
 	logger   *slog.Logger
 	clock    func() time.Time
@@ -214,9 +240,6 @@ func NewLinks(d LinksDeps) (*Links, error) {
 	if d.Log.Made() != nil {
 		missing("Log", "a SecurityLog that NewSecurityLog made")
 	}
-	if d.Flows.Made() != nil {
-		missing("Flows", "Flows that NewFlows made")
-	}
 	if d.Throttle.Made() != nil {
 		missing("Throttle", "a Throttle that NewThrottle made")
 	}
@@ -230,8 +253,7 @@ func NewLinks(d LinksDeps) (*Links, error) {
 		return nil, err
 	}
 	return &Links{
-		store: d.Store, sessions: d.Sessions, log: d.Log, flows: d.Flows, throttle: d.Throttle, logger: d.Logger,
-		clock: d.Clock,
+		store: d.Store, sessions: d.Sessions, log: d.Log, throttle: d.Throttle, logger: d.Logger, clock: d.Clock,
 	}, nil
 }
 
@@ -373,11 +395,11 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 	case LinkEnrol:
 		// A new account's link: the account holds nothing to reset.
 	case LinkPassword:
-		if err := l.reset(ctx, log, acct, ResetPassword); err != nil {
+		if err := resetSignIn(ctx, l.sessions, log, acct, ResetPassword, endReset); err != nil {
 			return UsedLink{}, err
 		}
 	case LinkMethods:
-		if err := l.reset(ctx, log, acct, ResetMethods); err != nil {
+		if err := resetSignIn(ctx, l.sessions, log, acct, ResetMethods, endReset); err != nil {
 			return UsedLink{}, err
 		}
 	default:
@@ -401,19 +423,22 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 	return UsedLink{Session: session, Device: fresh}, nil
 }
 
-// reset removes from acct, through log's transaction, what k resets, ends
-// every session of it, forgets every browser it signed in from, ends its
-// pending second steps, and records reset, of kind k, by the operator.
-// The reset raises no notice here: the enrolment that follows raises the
-// change's one, once the account has set up what the reset removed.
-func (l *Links) reset(ctx context.Context, log *logTx, acct account.Account, k ResetKind) error {
+// resetSignIn removes from acct, as log's transaction reads it, what k
+// resets, ends every session of it, for why, through sessions, forgets
+// every browser it signed in from, and ends its pending second steps.
+// When acct held anything k removes, it records reset, of kind k, by the
+// operator; so a reset made at once is recorded then, and the spend of its
+// link, which finds nothing left to remove, records none. The reset raises
+// no notice here: the enrolment that follows raises the change's one, once
+// the account has set up what the reset removed.
+func resetSignIn(ctx context.Context, sessions *Sessions, log *logTx, acct account.Account, k ResetKind, why endReason) error {
 	q, user := log.q, acct.ID
 	if _, err := q.ClearPasswordHash(ctx, int64(user)); err != nil {
 		return fmt.Errorf("the account's password cannot be removed from the database: %w", err)
 	}
-	steps := passwordSteps
+	steps, held := passwordSteps, acct.Methods.Password
 	if k == ResetMethods {
-		steps = allSteps
+		steps, held = allSteps, acct.Methods != (account.Methods{})
 		if _, err := q.ClearTOTP(ctx, int64(user)); err != nil {
 			return fmt.Errorf("the account's TOTP key cannot be removed from the database: %w", err)
 		}
@@ -427,14 +452,17 @@ func (l *Links) reset(ctx context.Context, log *logTx, acct account.Account, k R
 			return fmt.Errorf("the account's linked provider accounts cannot be unlinked in the database: %w", err)
 		}
 	}
-	if _, err := l.sessions.endAll(ctx, q, log.ops, user, acct.PublicID, endReset); err != nil {
+	if _, err := sessions.endAll(ctx, q, log.ops, user, acct.PublicID, why); err != nil {
 		return err
 	}
 	if err := revokeDevices(ctx, q, user, DeviceCookie{}); err != nil {
 		return err
 	}
-	if err := l.flows.endSecondSteps(ctx, log, user, steps); err != nil {
+	if err := endSecondSteps(ctx, log, user, steps); err != nil {
 		return err
+	}
+	if !held {
+		return nil
 	}
 	return log.recordWithoutNotice(ctx, user, Event{Kind: EventReset, Detail: DetailReset(k), Actor: ActorOperatorCLI})
 }
