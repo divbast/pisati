@@ -11,13 +11,14 @@ import "time"
 type UserID int64
 
 // The session lifetimes and the step-up window. A limit is reached when
-// the time elapsed is equal to it or longer.
+// the time elapsed is equal to it or longer. The lifetimes are NIST SP
+// 800-63B's for AAL2: an hour without use, and a day at most.
 const (
 	// IdleLimit is how long a session lives without being used.
-	IdleLimit = 7 * 24 * time.Hour
+	IdleLimit = time.Hour
 	// AbsoluteLimit is how long a session lives at most, however much it
 	// is used.
-	AbsoluteLimit = 30 * 24 * time.Hour
+	AbsoluteLimit = 24 * time.Hour
 	// TouchInterval is how often a session's LastSeen is written, at most:
 	// once a minute, rather than on every request.
 	TouchInterval = time.Minute

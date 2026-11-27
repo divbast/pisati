@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -29,9 +30,9 @@ import (
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// thirtyDays is a new session cookie's Max-Age: its absolute lifetime, in
+// oneDay is a new session cookie's Max-Age: its absolute lifetime, in
 // seconds.
-const thirtyDays = 30 * 24 * 60 * 60
+const oneDay = 24 * 60 * 60
 
 // safariOnIOS is an agent other than firefoxOnMac.
 var safariOnIOS = auth.Agent{Browser: auth.BrowserSafari, System: auth.SystemIOS}
@@ -83,14 +84,14 @@ func TestNewSessionCookie(t *testing.T) {
 			c := renew(t, sessions, 7)
 
 			if c.Name != tc.name || c.Path != "/" || c.Domain != "" || c.Secure != tc.secure ||
-				!c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.MaxAge != thirtyDays ||
+				!c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.MaxAge != oneDay ||
 				!c.Expires.IsZero() || c.Partitioned {
 				t.Errorf("Renew's cookie = %+v, want %s, Path=/, no Domain, Secure %t, HttpOnly, SameSite=Lax, Max-Age %d and nothing else",
-					c, tc.name, tc.secure, thirtyDays)
+					c, tc.name, tc.secure, oneDay)
 			}
-			want := tc.name + "=" + c.Value + "; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax"
+			want := tc.name + "=" + c.Value + "; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax"
 			if tc.secure {
-				want = tc.name + "=" + c.Value + "; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax"
+				want = tc.name + "=" + c.Value + "; Path=/; Max-Age=86400; HttpOnly; Secure; SameSite=Lax"
 			}
 			if got := c.String(); got != want {
 				t.Errorf("Set-Cookie: %s, want %s", got, want)
@@ -659,7 +660,7 @@ func TestRotateKeepsDismissals(t *testing.T) {
 		next.SameSite != http.SameSiteLaxMode {
 		t.Errorf("Rotate's cookie %s: want a new __Host-pisati value, with the session cookie's attributes", next.String())
 	}
-	if want := thirtyDays - 3*60; next.MaxAge != want {
+	if want := oneDay - 3*60; next.MaxAge != want {
 		t.Errorf("Rotate's cookie has Max-Age %d, want %d: what is left of the session's lifetime", next.MaxAge, want)
 	}
 	wantNoSession(t, w.sessions, c.Value, "the old ID")
@@ -855,11 +856,11 @@ func TestIdleAndAbsoluteExpiry(t *testing.T) {
 			sessions := newSessions(t, s, time.Now, httpsBase)
 			start := time.Now()
 			c := renew(t, sessions, 9)
-			for range 4 {
-				time.Sleep(6 * 24 * time.Hour)
-				wantUser(t, sessions, c.Value, 9, "used every six days")
-				// The row expires when the first limit comes: a week after
-				// it was last seen, but never past 30 days.
+			for time.Until(start.Add(auth.AbsoluteLimit)) > 50*time.Minute {
+				time.Sleep(50 * time.Minute)
+				wantUser(t, sessions, c.Value, 9, "used every 50 minutes")
+				// The row expires when the first limit comes: an hour
+				// after it was last seen, but never past a day.
 				now := time.Now()
 				want := min(ms(start.Add(auth.AbsoluteLimit)), ms(now.Add(auth.IdleLimit)))
 				if r := mustRow(t, s, c.Value, "touched"); r.lastSeen != ms(now) || r.expiresAt != want {
@@ -867,12 +868,47 @@ func TestIdleAndAbsoluteExpiry(t *testing.T) {
 				}
 			}
 			time.Sleep(time.Until(start.Add(auth.AbsoluteLimit)) - time.Millisecond)
-			wantUser(t, sessions, c.Value, 9, "a millisecond short of 30 days")
+			wantUser(t, sessions, c.Value, 9, "a millisecond short of a day")
 			time.Sleep(time.Millisecond)
-			wantNoSession(t, sessions, c.Value, "30 days old, though used a millisecond ago")
+			wantNoSession(t, sessions, c.Value, "a day old, though used a millisecond ago")
 			if _, ok := rowOf(t, s, c.Value); ok {
 				t.Error("Load left the expired session's row")
 			}
+		})
+	})
+}
+
+// TestSessionLifetimesAAL2 holds the session lifetimes to NIST SP 800-63B's
+// AAL2: a session ends after an hour without use, and a day after it
+// signed in, however much it is used. Its times are written out, so that
+// a change to the limits fails here.
+func TestSessionLifetimesAAL2(t *testing.T) {
+	t.Run("an hour without use", func(t *testing.T) {
+		inBubble(t, func(t *testing.T, s *store.Store) {
+			addUsers(t, s, 3)
+			sessions := newSessions(t, s, time.Now, httpsBase)
+			first, second := renew(t, sessions, 3), renew(t, sessions, 3)
+			time.Sleep(59 * time.Minute)
+			wantUser(t, sessions, first.Value, 3, "59 minutes without use")
+			time.Sleep(time.Minute)
+			wantNoSession(t, sessions, second.Value, "an hour without use")
+		})
+	})
+
+	t.Run("used every 30 minutes", func(t *testing.T) {
+		inBubble(t, func(t *testing.T, s *store.Store) {
+			addUsers(t, s, 5)
+			sessions := newSessions(t, s, time.Now, httpsBase)
+			start := time.Now()
+			c := renew(t, sessions, 5)
+			for time.Until(start.Add(24*time.Hour)) > 30*time.Minute {
+				time.Sleep(30 * time.Minute)
+				wantUser(t, sessions, c.Value, 5, fmt.Sprintf("used after %s", time.Since(start)))
+			}
+			time.Sleep(time.Until(start.Add(24*time.Hour)) - time.Millisecond)
+			wantUser(t, sessions, c.Value, 5, "a millisecond short of a day")
+			time.Sleep(time.Millisecond)
+			wantNoSession(t, sessions, c.Value, "a day after it signed in, though used a millisecond ago")
 		})
 	})
 }
@@ -923,7 +959,7 @@ func TestSweep(t *testing.T) {
 		for range 3 {
 			old = append(old, renew(t, sessions, 1).Value)
 		}
-		time.Sleep(24 * time.Hour)
+		time.Sleep(10 * time.Minute)
 		var young []string
 		for range 2 {
 			young = append(young, renew(t, sessions, 2).Value)
@@ -953,7 +989,7 @@ func TestSweep(t *testing.T) {
 			}
 		}
 		for _, v := range young {
-			mustRow(t, s, v, "a day younger")
+			mustRow(t, s, v, "ten minutes younger")
 		}
 
 		// More than one batch's worth, each deleted in a transaction of
@@ -975,7 +1011,7 @@ func TestSweep(t *testing.T) {
 			t.Errorf("%d sessions, want the 2 younger", n)
 		}
 		for _, v := range young {
-			wantUser(t, sessions, v, 2, "a day younger, after the sweeps")
+			wantUser(t, sessions, v, 2, "ten minutes younger, after the sweeps")
 		}
 	})
 }
@@ -989,22 +1025,33 @@ func TestSessionsConcurrent(t *testing.T) {
 	for g := range goroutines {
 		addUsers(t, s, auth.UserID(g+1))
 	}
-	var clockMillis atomic.Int64
-	clockMillis.Store(time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC).UnixMilli())
-	// Each reading of the clock is 61 s after the last, so every load
-	// finds a touch due. The 1,500 or so readings span about a day.
-	clock := func() time.Time {
-		return time.UnixMilli(clockMillis.Add(61_000))
+	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
+	// Each request has Sessions of its own, on the one store, whose clock
+	// is 61 s on at each reading, so that every load finds a touch due.
+	// A clock of its own keeps its session's 30 or so readings well
+	// inside an hour, however the requests interleave, where one shared
+	// clock would pass the idle limit between one request's loads. All
+	// log to one buffer, so that a touch that failed under the load, which
+	// Load logs and does not return, still fails the test.
+	logs := &logBuffer{}
+	perRequest := make([]*app.Sessions, goroutines)
+	for g := range perRequest {
+		var clockMillis atomic.Int64
+		clockMillis.Store(start.UnixMilli())
+		clock := func() time.Time {
+			return time.UnixMilli(clockMillis.Add(61_000))
+		}
+		sessions, err := app.NewSessions(s, clock, rand.Reader, baseURL(t, httpsBase), slog.New(slog.NewJSONHandler(logs, nil)))
+		if err != nil {
+			t.Fatalf("NewSessions: %v", err)
+		}
+		perRequest[g] = sessions
 	}
-	// Logged, so that a touch that failed under the load, which Load logs
-	// and does not return, still fails the test.
-	sessions, logs := newLoggedSessions(t, s, clock, httpsBase)
 	ctx := t.Context()
 
 	// The sweeps read a clock of their own, which stays at the start, so
-	// that they neither move the requests' clock nor find a session
+	// that they neither move the requests' clocks nor find a session
 	// expired.
-	start := time.UnixMilli(clockMillis.Load())
 	sweeper, sweeperLogs := newLoggedSessions(t, s, func() time.Time { return start }, httpsBase)
 
 	var requests, sweeping sync.WaitGroup
@@ -1024,6 +1071,7 @@ func TestSessionsConcurrent(t *testing.T) {
 	})
 	for g := range goroutines {
 		user := auth.UserID(g + 1)
+		sessions := perRequest[g]
 		requests.Go(func() {
 			c, err := sessions.Renew(ctx, user, auth.MethodPasskey, firefoxOnMac)
 			if err != nil {
@@ -1205,7 +1253,7 @@ func TestLoadSignsOutWhenTheExpiredDeleteFails(t *testing.T) {
 	exec(t, s, `CREATE TRIGGER refuse_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'delete refused'); END`)
 
 	clock.set(start.Add(auth.IdleLimit))
-	wantNoSession(t, sessions, c.Value, "idle for a week, its delete failing")
+	wantNoSession(t, sessions, c.Value, "idle for an hour, its delete failing")
 	wantLogged(t, logs, "expired session not deleted", "WARN", 1, c.Value)
 	mustRow(t, s, c.Value, "after the failed delete")
 

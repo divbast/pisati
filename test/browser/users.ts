@@ -49,8 +49,8 @@ export function newSession(): string {
   return randomBytes(32).toString("base64url");
 }
 
-/** How long a session is live after its last use, as Pisati's is. */
-const sessionIdle = 7 * 24 * 60 * 60 * 1000;
+/** How long a session is live after its last use, as Pisati's is: an hour. */
+const sessionIdle = 60 * 60 * 1000;
 
 /** The argon2id settings Pisati hashes a password with. */
 const argon2 = { memory: 65_536, passes: 3, parallelism: 4, tagLength: 32 } as const;

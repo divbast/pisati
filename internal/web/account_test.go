@@ -314,9 +314,9 @@ func TestAccountPageSessions(t *testing.T) {
 	vic := p.account("vic", account.RoleUser)
 	p.signIn(uma, auth.MethodPasskey, firefoxOnMac)
 	p.signIn(vic, auth.MethodPasskey, auth.Agent{Browser: auth.BrowserOpera, System: auth.SystemAndroid})
-	clock.set(start.Add(time.Hour))
+	clock.set(start.Add(20 * time.Minute))
 	this := p.signIn(uma, auth.MethodPasskey, auth.Agent{Browser: auth.BrowserChrome, System: auth.SystemWindows})
-	clock.set(start.Add(2 * time.Hour))
+	clock.set(start.Add(40 * time.Minute))
 
 	w := p.do(request{target: "/account", cookies: []*http.Cookie{this}, remote: "192.0.2.77:4242"})
 	if w.Code != http.StatusOK {
@@ -338,7 +338,7 @@ func TestAccountPageSessions(t *testing.T) {
 		t.Fatalf("%d sessions listed, want uma's 2", len(items))
 	}
 	for i, want := range [][]string{
-		{"Chrome on Windows", "This browser", "Signed in 26 November 2026, 15:05 UTC", "Last used 26 November 2026, 16:05 UTC"},
+		{"Chrome on Windows", "This browser", "Signed in 26 November 2026, 14:25 UTC", "Last used 26 November 2026, 14:45 UTC"},
 		{"Firefox on macOS", "Signed in 26 November 2026, 14:05 UTC", "Last used 26 November 2026, 14:05 UTC"},
 	} {
 		var got []string

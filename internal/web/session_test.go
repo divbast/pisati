@@ -290,8 +290,8 @@ func TestUnknownCookieCleared(t *testing.T) {
 
 			time.Sleep(auth.IdleLimit)
 			resp, got, _ = st.serve(t.Context(), t, &c)
-			wantSignedOut(t, resp, got, "idle for a week")
-			wantCleared(t, resp, clearHTTPS, "idle for a week")
+			wantSignedOut(t, resp, got, "idle for an hour")
+			wantCleared(t, resp, clearHTTPS, "idle for an hour")
 		})
 	})
 }

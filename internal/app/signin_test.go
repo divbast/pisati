@@ -302,9 +302,9 @@ func (w *signInWorld) wantSignedIn(t *testing.T, r app.Result, user auth.UserID,
 	if in.Scope != scope {
 		t.Errorf("Scope = %d, want %d", in.Scope, scope)
 	}
-	if in.Session.Name != "__Host-pisati" || in.Session.MaxAge != thirtyDays {
+	if in.Session.Name != "__Host-pisati" || in.Session.MaxAge != oneDay {
 		t.Errorf("the session cookie is %s with Max-Age %d, want __Host-pisati with %d", in.Session.Name,
-			in.Session.MaxAge, thirtyDays)
+			in.Session.MaxAge, oneDay)
 	}
 	w.wantDevice(t, in.Device, user)
 	sess, live, err := w.sessions.Load(t.Context(), token(t, in.Session.Value))
