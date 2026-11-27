@@ -1,0 +1,474 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/a-h/templ"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/telemetry"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// The enrolment's pages beside enrolPath, its first.
+const (
+	// enrolPasswordPath takes the new password.
+	enrolPasswordPath = "/enrol/password"
+	// enrolTOTPPath sets up the authenticator app.
+	enrolTOTPPath = "/enrol/totp"
+	// enrolCodesPath shows the recovery codes, and finishes.
+	enrolCodesPath = "/enrol/recovery-codes"
+	// enrolProvePath takes the code a session proves its account's second
+	// factor with.
+	enrolProvePath = "/enrol/prove"
+)
+
+// codesSavedValue is what the box that says the codes are saved sends
+// when it is ticked.
+const codesSavedValue = "yes"
+
+// enrolView is what the enrolment page shows: its heading and the
+// sentence under it, if any; what was wrong with the form it answers, ""
+// for nothing; and the ways it offers: the passkey button, which the
+// passkey script shows; a new password, under the heading
+// passwordHeading when it has one; the link to set up an app; and the
+// form that proves the app's code.
+type enrolView struct {
+	title, intro, problem string
+	passkey, totp, prove  bool
+	password              bool
+	passwordHeading       string
+}
+
+// enrolViewOf returns the enrolment page that v describes, in l: the
+// heading and sentence of a session after a recovery, or of one that
+// proves its app, or the enrolment's own, with the sentence that says
+// the page offers more than one way when it does; and each way v offers.
+func enrolViewOf(l msg.Lang, v app.EnrolView) enrolView {
+	e := enrolView{title: msg.EnrolTitle(l)}
+	for _, c := range v.Offers {
+		switch c {
+		case app.ChoosePasskey:
+			e.passkey = true
+		case app.ChoosePasswordTOTP:
+			e.password, e.passwordHeading = true, msg.EnrolPasswordChoice(l)
+		case app.ChoosePassword:
+			e.password = true
+		case app.ChooseTOTP:
+			e.totp = true
+		case app.ChooseProve:
+			e.prove = true
+		}
+	}
+	switch {
+	case v.Scope == account.ScopeRecover:
+		e.title, e.intro = msg.RecoverTitle(l), msg.RecoverIntro(l)
+	case e.prove:
+		e.title, e.intro = msg.ProveTitle(l), msg.ProveIntro(l)
+	case len(v.Offers) > 1:
+		e.intro = msg.EnrolIntro(l)
+	}
+	return e
+}
+
+// enrolPage serves the enrolment page of the request's session, as
+// app.Enrolment.View says: a full session has nothing to set up here,
+// and is sent to its account's page.
+func (s *Site) enrolPage(w http.ResponseWriter, r *http.Request) {
+	s.showEnrol(w, r, http.StatusOK, "")
+}
+
+// showEnrol answers with status and the enrolment page of r's session,
+// which says problem first, when it is not "". A page with a password
+// form loads the script that says how strong the password typed is.
+func (s *Site) showEnrol(w http.ResponseWriter, r *http.Request, status int, problem string) {
+	sess, ok := SessionFrom(r.Context())
+	if !ok {
+		s.WriteError(w, r, &app.Unauthenticated{})
+		return
+	}
+	v, err := s.enrolment.View(sess)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	if v.Scope == account.ScopeFull {
+		redirectTo(w, accountPath)
+		return
+	}
+	l := msg.English
+	e := enrolViewOf(l, v)
+	e.problem = problem
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	title, content := msg.PageTitle(l, e.title), enrolContent(l, e, strengthLevels(l))
+	if e.password {
+		s.renderSettingPassword(w, r, status, title, content)
+		return
+	}
+	s.render(w, r, status, title, content)
+}
+
+// strengthLevels returns the words of each strength a new password's
+// line may show, as the strength script reads them: data-strength-0 to
+// data-strength-4, by zxcvbn's score.
+func strengthLevels(l msg.Lang) templ.Attributes {
+	levels := templ.Attributes{}
+	for _, st := range msg.Strengths() {
+		levels[fmt.Sprintf("data-strength-%d", st)] = msg.PasswordStrength(l, st)
+	}
+	return levels
+}
+
+// enrolPassword answers the new password's form: the password and the
+// same typed again, exactly as they came, go to app.Enrolment.SetPassword.
+// A password refused gets the enrolment page again, saying why, with
+// both fields empty; one set sends the browser on to the authenticator
+// app, or, for an account that keeps its app through a reset, back to
+// the enrolment page, which then asks for the app's code.
+func (s *Site) enrolPassword(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, app.FieldPassword, app.FieldPasswordAgain)
+	if !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	before := sess.Account().Missing()
+	res, err := s.enrolment.SetPassword(r.Context(), sess, form.Get(string(app.FieldPassword)),
+		form.Get(string(app.FieldPasswordAgain)))
+	if problem, ours := passwordProblem(msg.English, err); ours {
+		s.showEnrol(w, r, http.StatusOK, problem)
+		return
+	}
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	switch res := res.(type) {
+	case *app.Continue:
+		if before == account.MissingPassword {
+			redirectTo(w, enrolPath)
+			return
+		}
+		redirectTo(w, enrolTOTPPath)
+	case *app.SignedIn, *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode,
+		*app.StartOver, *app.AlreadyDone, *app.Throttled, *app.Waiting:
+		s.serverError(w, r, fmt.Errorf("app.Enrolment.SetPassword gave %T, which it never gives, which is a bug in "+
+			"Pisati", res))
+	default:
+		s.serverError(w, r, fmt.Errorf("app.Enrolment.SetPassword gave %T, which web does not know, which is a bug in "+
+			"Pisati", res))
+	}
+}
+
+// passwordProblem returns what the enrolment page says of err, a new
+// password refused, and true; false for any other error.
+func passwordProblem(l msg.Lang, err error) (string, bool) {
+	inv, ok := errors.AsType[*app.Invalid](err)
+	if !ok {
+		return "", false
+	}
+	switch {
+	case inv.Field == app.FieldPasswordAgain && inv.Reason == app.Mismatch:
+		return msg.PasswordsDiffer(l), true
+	case inv.Field != app.FieldPassword:
+		return "", false
+	case inv.Reason == app.TooShort:
+		return msg.PasswordTooShort(l), true
+	case inv.Reason == app.TooLong:
+		return msg.PasswordTooLong(l), true
+	case inv.Reason == app.NotAllowed:
+		return msg.PasswordContextWord(l), true
+	}
+	return msg.InvalidReason(l, inv.Reason), true
+}
+
+// totpView is what the page that sets up an authenticator app shows: the
+// QR code, the key as text, and what was wrong with the code it answers,
+// "" for nothing.
+type totpView struct {
+	qr           templ.Component
+	key, problem string
+}
+
+// totpPage serves the page that sets up an authenticator app, for the
+// set-up of the browser's flow cookie, or a new one, as
+// app.Enrolment.StartTOTP says, whose flow cookie it sets. A session
+// that sets up no app here is sent to the enrolment page.
+func (s *Site) totpPage(w http.ResponseWriter, r *http.Request) {
+	s.showTOTP(w, r, "")
+}
+
+// showTOTP answers with the page that sets up an authenticator app, saying
+// problem first, when it is not "".
+func (s *Site) showTOTP(w http.ResponseWriter, r *http.Request, problem string) {
+	sess, _ := SessionFrom(r.Context())
+	flow, _ := flowToken(r, s.flows)
+	setup, c, err := s.enrolment.StartTOTP(r.Context(), sess, flow)
+	if _, refused := errors.AsType[*app.Forbidden](err); refused {
+		redirectTo(w, enrolPath)
+		return
+	}
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	qr, err := qrSVG(msg.English, setup.URI())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if c.Name != "" {
+		http.SetCookie(w, &c)
+	}
+	l := msg.English
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.TOTPTitle(l)), totpContent(l, totpView{
+		qr: qr, key: setup.Key(), problem: problem,
+	}))
+}
+
+// totpPost answers the authenticator app's code: a code that reads as
+// one goes to app.Enrolment.ConfirmTOTP with the browser's flow cookie. A
+// code of no TOTP code's form, or a wrong one, gets the page again,
+// saying so; a set-up that has ended, the page that says to start again;
+// the right one sends the browser on to its recovery codes, or, for an
+// account that gets none, finishes the set-up at once.
+func (s *Site) totpPost(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, codeField)
+	if !ok {
+		return
+	}
+	l := msg.English
+	code, err := auth.ParseCode(form.Get(string(codeField)))
+	if err != nil {
+		s.showTOTP(w, r, msg.InvalidReason(l, app.Malformed))
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	flow, _ := flowToken(r, s.flows)
+	err = s.enrolment.ConfirmTOTP(r.Context(), sess, flow, code)
+	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCode {
+		s.showTOTP(w, r, msg.TOTPWrong(l))
+		return
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	if s.enrolGone(w, r, err) {
+		return
+	}
+	codes, err := s.enrolment.Codes(r.Context(), sess, flow)
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	if s.enrolGone(w, r, err) {
+		return
+	}
+	if len(codes) > 0 {
+		redirectTo(w, enrolCodesPath)
+		return
+	}
+	// No codes, for an account that signs in with the provider: nothing
+	// to save, so the set-up ends here.
+	res, err := s.enrolment.Finish(r.Context(), sess, flow, app.CodesSavedNotTicked, deviceCookie(r, s.throttle))
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	if s.enrolGone(w, r, err) {
+		return
+	}
+	s.finishEnrol(w, r, res)
+}
+
+// enrolGone answers err, an enrolment step's error, and reports whether
+// it did: the page that says to start again for a set-up that has ended,
+// as app.ErrFlowGone says, expiring the flow cookie; WriteError's page
+// for any other error; nothing for none.
+func (s *Site) enrolGone(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, app.ErrFlowGone):
+		l := msg.English
+		s.clearFlow(w, r)
+		s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.StartOverTitle(l)), enrolStartOver(l))
+	default:
+		s.WriteError(w, r, err)
+	}
+	return true
+}
+
+// codesView is what the page of the recovery codes shows: each code in
+// its display form, and what was wrong with the form it answers, "" for
+// nothing.
+type codesView struct {
+	codes   []string
+	problem string
+}
+
+// codesPage serves the page of the recovery codes of the browser's
+// set-up, once a code has confirmed it: the same codes each time, until
+// the user says they are saved. A browser with no such set-up is sent
+// back: a full session to its account's page, any other to enrol.
+func (s *Site) codesPage(w http.ResponseWriter, r *http.Request) {
+	s.showCodes(w, r, "")
+}
+
+// showCodes answers with the page of the recovery codes, saying problem
+// first, when it is not "".
+func (s *Site) showCodes(w http.ResponseWriter, r *http.Request, problem string) {
+	sess, _ := SessionFrom(r.Context())
+	flow, _ := flowToken(r, s.flows)
+	codes, err := s.enrolment.Codes(r.Context(), sess, flow)
+	if errors.Is(err, app.ErrFlowGone) || err == nil && len(codes) == 0 {
+		if sess.Scope() == account.ScopeFull {
+			redirectTo(w, accountPath)
+			return
+		}
+		redirectTo(w, enrolPath)
+		return
+	}
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	shown := make([]string, 0, len(codes))
+	for _, c := range codes {
+		shown = append(shown, c.Reveal())
+	}
+	l := msg.English
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.RecoveryTitle(l)), codesContent(l, codesView{
+		codes: shown, problem: problem,
+	}))
+}
+
+// codesPost answers the recovery codes' form: whether the box is ticked,
+// with the browser's flow cookie and device cookie, goes to
+// app.Enrolment.Finish. A box left unticked gets the page again, the
+// same codes, saying so; a set-up that has ended, the page that says to
+// start again; and a finish, what finishEnrol answers.
+func (s *Site) codesPost(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, app.FieldCodesSaved)
+	if !ok {
+		return
+	}
+	saved := app.CodesSavedNotTicked
+	if form.Get(string(app.FieldCodesSaved)) == codesSavedValue {
+		saved = app.CodesSavedTicked
+	}
+	sess, _ := SessionFrom(r.Context())
+	flow, _ := flowToken(r, s.flows)
+	res, err := s.enrolment.Finish(r.Context(), sess, flow, saved, deviceCookie(r, s.throttle))
+	if inv, unticked := errors.AsType[*app.Invalid](err); unticked && inv.Field == app.FieldCodesSaved {
+		s.showCodes(w, r, msg.RecoverySavedRequired(msg.English))
+		return
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	if s.enrolGone(w, r, err) {
+		return
+	}
+	s.finishEnrol(w, r, res)
+}
+
+// finishEnrol answers res, what a finished set-up comes to: the new
+// session's cookie in place of the old, the device cookie, the flow
+// cookie expired, and the account's page; for an applicant whose account
+// waits, the session cookie expired and the page that says so; and for a
+// finish sent twice, the account's page.
+func (s *Site) finishEnrol(w http.ResponseWriter, r *http.Request, res app.Result) {
+	switch res := res.(type) {
+	case *app.SignedIn:
+		s.signedInAgain(w, r, res)
+	case *app.Waiting:
+		replaceCookie(w.Header(), &res.Session)
+		if res.Device.Name != "" {
+			http.SetCookie(w, &res.Device)
+		}
+		s.clearFlow(w, r)
+		l := msg.English
+		// The session the request came with has ended: the page has none
+		// to sign out.
+		p := s.page(r, msg.PageTitle(l, msg.WaitingTitle(l)))
+		p.signedIn = false
+		s.renderPage(w, r, http.StatusOK, p, waitingContent(l))
+	case *app.AlreadyDone:
+		s.clearFlow(w, r)
+		redirectTo(w, accountPath)
+	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode, *app.StartOver,
+		*app.Throttled, *app.Continue:
+		s.serverError(w, r, fmt.Errorf("app.Enrolment.Finish gave %T, which it never gives, which is a bug in Pisati",
+			res))
+	default:
+		s.serverError(w, r, fmt.Errorf("app.Enrolment.Finish gave %T, which web does not know, which is a bug in Pisati",
+			res))
+	}
+}
+
+// signedInAgain answers in, a session that has just proved more than it
+// did, under a new ID: its cookie in place of the old, the device cookie,
+// the flow cookie expired, and the account's page for a full session, or
+// the enrolment page for one that must still set up a new second factor.
+func (s *Site) signedInAgain(w http.ResponseWriter, r *http.Request, in *app.SignedIn) {
+	replaceCookie(w.Header(), &in.Session)
+	if in.Device.Name != "" {
+		http.SetCookie(w, &in.Device)
+	}
+	s.clearFlow(w, r)
+	if in.Scope == account.ScopeFull {
+		redirectTo(w, accountPath)
+		return
+	}
+	redirectTo(w, enrolPath)
+}
+
+// provePost answers the form that proves the second factor of an
+// enrolling session's account: the code, read here as a TOTP code or a
+// recovery code, goes to app.Enrolment.ProveTOTP with the browser's
+// device cookie. A code of neither form gets the enrolment page again,
+// saying so, and counts no try; a wrong one, the page saying so; one the
+// throttle holds back, the page with 429, saying how long to wait; the
+// right one, what signedInAgain answers. Each answer to a code is
+// counted, as a sign-in's steps are.
+func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, codeField)
+	if !ok {
+		return
+	}
+	l := msg.English
+	code, ok := parseSecondCode(form.Get(string(codeField)))
+	if !ok {
+		s.showEnrol(w, r, http.StatusOK, msg.InvalidReason(l, app.Malformed))
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	res, err := s.enrolment.ProveTOTP(r.Context(), sess, code, deviceCookie(r, s.throttle))
+	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCode {
+		s.signIns.Count(r.Context(), telemetry.SignInWrong)
+		s.showEnrol(w, r, http.StatusOK, msg.InvalidReason(l, app.Wrong))
+		return
+	}
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	if err := s.countSignIn(r, res); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	switch res := res.(type) {
+	case *app.SignedIn:
+		s.signedInAgain(w, r, res)
+	case *app.Throttled:
+		problem := heldBack(w, res)
+		s.showEnrol(w, r, http.StatusTooManyRequests, problem)
+	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode, *app.StartOver,
+		*app.AlreadyDone, *app.Continue, *app.Waiting:
+		s.serverError(w, r, fmt.Errorf("app.Enrolment.ProveTOTP gave %T, which it never gives, which is a bug in Pisati",
+			res))
+	default:
+		s.serverError(w, r, fmt.Errorf("app.Enrolment.ProveTOTP gave %T, which web does not know, which is a bug in "+
+			"Pisati", res))
+	}
+}

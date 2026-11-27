@@ -50,6 +50,16 @@ var siteRoutes = []route{
 		contentType: "application/reports+json",
 	},
 	{method: http.MethodGet, target: "/account", pattern: "/account", isolated: true},
+	{method: http.MethodGet, target: "/enrol", pattern: "/enrol", isolated: true},
+	{method: http.MethodPost, target: "/enrol/password", pattern: "/enrol/password", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/enrol/totp", pattern: "/enrol/totp", isolated: true},
+	{method: http.MethodPost, target: "/enrol/totp", pattern: "/enrol/totp", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/enrol/recovery-codes", pattern: "/enrol/recovery-codes", isolated: true},
+	{
+		method: http.MethodPost, target: "/enrol/recovery-codes", pattern: "/enrol/recovery-codes", isolated: true,
+		limit: httpx.FormLimit,
+	},
+	{method: http.MethodPost, target: "/enrol/prove", pattern: "/enrol/prove", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodPost, target: "/logout", pattern: "/logout", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
 	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
@@ -179,7 +189,7 @@ func TestNewSiteRefuses(t *testing.T) {
 
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
-		"Flows", "Credentials", "Throttle", "SignIn", "Notices",
+		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup"}
 	site, err := web.NewSite(web.Deps{})
@@ -237,6 +247,7 @@ func TestNewSiteRefuses(t *testing.T) {
 		"Throttle":    func(d *web.Deps) { d.Throttle = &app.Throttle{} },
 		"Notices":     func(d *web.Deps) { d.Notices = &app.Notices{} },
 		"SignIn":      func(d *web.Deps) { d.SignIn = &app.SignIn{} },
+		"Enrolment":   func(d *web.Deps) { d.Enrolment = &app.Enrolment{} },
 	} {
 		d := full
 		zero(&d)

@@ -3,8 +3,9 @@
 
 // The sign-in form, answered: a wrong password gets the page again,
 // saying so, and the right one, of an account with no second factor, a
-// session that may only set one up. The sign-in and security page lists
-// this browser's full session, and signs it out. None has a baseline yet.
+// session that may only set one up, on the enrolment page. Once it has
+// set up an app, the sign-in and security page lists this browser's full
+// session, and signs it out. None has a baseline yet.
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,17 +13,15 @@ import { join } from "node:path";
 
 import type { Page } from "@playwright/test";
 
+import { saveCodes, setUpApp } from "./enrolment.ts";
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
 import { serve } from "./pisati.ts";
-import { newSession, signedIn, user } from "./users.ts";
+import { user } from "./users.ts";
 
 /** The password robin signs in with. */
 const phrase = "a passphrase of some length";
 
-/** The full session of robin's that a test's browser may send. */
-const robinsSession = newSession();
-
-test.use({ users: [signedIn(user("robin", phrase), robinsSession)] });
+test.use({ users: [user("robin", phrase)] });
 
 /** Signs in from the sign-in page as robin, with typed, and waits for the answer. */
 async function signIn(page: Page, typed: string): Promise<number> {
@@ -52,16 +51,22 @@ test("a wrong password gets the sign-in page again, saying so", async ({ page })
 test("the right password alone is sent to set up a second factor", async ({ page }) => {
   expect(await signIn(page, phrase)).toBe(303);
   await expect(page).toHaveURL("/enrol");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Set up how you sign in");
+  await expect(page.getByRole("link", { name: "Set up an authenticator app" })).toBeVisible();
+  // The passkey button waits for the passkey script, which shows it.
+  await expect(page.getByRole("button", { name: "Create a passkey" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await settle(page);
+  await expectNoAxeViolations(page);
 });
 
 test("the sign-in and security page lists this browser's session, and signs it out", async ({
-  context,
   page,
-  pisati,
 }) => {
-  // Over plain http, on loopback, the session cookie has no __Host- prefix.
-  await context.addCookies([{ name: "pisati-sid", value: robinsSession, url: pisati.url }]);
-  await page.goto("/account");
+  expect(await signIn(page, phrase)).toBe(303);
+  await page.getByRole("link", { name: "Set up an authenticator app" }).click();
+  await setUpApp(page);
+  await saveCodes(page);
   await expect(page).toHaveURL("/account");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign-in and security");
   await expect(page.getByRole("heading", { level: 2 })).toHaveText("Where you're signed in");

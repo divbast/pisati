@@ -168,6 +168,122 @@ func ServerErrorBody(l Lang) string { return l.text().serverErrorBody() }
 // BackHome is every error page's link to the home page.
 func BackHome(l Lang) string { return l.text().backHome() }
 
+// EnrolTitle is the name and heading of the page where a session sets up
+// how its account signs in.
+func EnrolTitle(l Lang) string { return l.text().enrolTitle() }
+
+// EnrolIntro says the enrolment page offers more than one way, and which
+// is the simplest.
+func EnrolIntro(l Lang) string { return l.text().enrolIntro() }
+
+// EnrolPasskeyButton is the button that creates a passkey.
+func EnrolPasskeyButton(l Lang) string { return l.text().enrolPasskeyButton() }
+
+// EnrolPasswordChoice heads the way of a password and an authenticator
+// app.
+func EnrolPasswordChoice(l Lang) string { return l.text().enrolPasswordChoice() }
+
+// NewPasswordLabel labels the field of a new password.
+func NewPasswordLabel(l Lang) string { return l.text().newPasswordLabel() }
+
+// NewPasswordHint says what a new password needs.
+func NewPasswordHint(l Lang) string { return l.text().newPasswordHint() }
+
+// NewPasswordAgainLabel labels the field the new password is typed in a
+// second time.
+func NewPasswordAgainLabel(l Lang) string { return l.text().newPasswordAgainLabel() }
+
+// PasswordsDiffer says the new password was typed differently the second
+// time.
+func PasswordsDiffer(l Lang) string { return l.text().passwordsDiffer() }
+
+// PasswordTooShort says the new password is too short.
+func PasswordTooShort(l Lang) string { return l.text().passwordTooShort() }
+
+// PasswordTooLong says the new password is too long.
+func PasswordTooLong(l Lang) string { return l.text().passwordTooLong() }
+
+// PasswordContextWord says the new password holds the username or the
+// site's name.
+func PasswordContextWord(l Lang) string { return l.text().passwordContextWord() }
+
+// SavePasswordButton is the button that saves a new password.
+func SavePasswordButton(l Lang) string { return l.text().savePasswordButton() }
+
+// Strength is how strong a new password is, as the strength meter judges
+// it as it is typed: zxcvbn's score, from StrengthVeryWeak, 0, to
+// StrengthVeryStrong, 4. The zero Strength is the weakest.
+type Strength uint8
+
+// The strengths, weakest first.
+const (
+	StrengthVeryWeak Strength = iota
+	StrengthWeak
+	StrengthFair
+	StrengthStrong
+	StrengthVeryStrong
+)
+
+// Strengths returns every Strength, weakest first, in a new slice.
+func Strengths() []Strength {
+	return []Strength{StrengthVeryWeak, StrengthWeak, StrengthFair, StrengthStrong, StrengthVeryStrong}
+}
+
+// PasswordStrength says how strong the new password typed is, s, as the
+// line under its field does.
+func PasswordStrength(l Lang, s Strength) string { return l.text().passwordStrength(s) }
+
+// TOTPTitle is the name and heading of the page that sets up an
+// authenticator app.
+func TOTPTitle(l Lang) string { return l.text().totpTitle() }
+
+// TOTPIntro says how to set the authenticator app up.
+func TOTPIntro(l Lang) string { return l.text().totpIntro() }
+
+// TOTPKeyLabel names the authenticator app's key, shown as text.
+func TOTPKeyLabel(l Lang) string { return l.text().totpKeyLabel() }
+
+// ConfirmButton is the button that sends a code that confirms.
+func ConfirmButton(l Lang) string { return l.text().confirmButton() }
+
+// TOTPWrong says the code that was to confirm the authenticator app was
+// wrong, and what to check.
+func TOTPWrong(l Lang) string { return l.text().totpWrong() }
+
+// RecoveryTitle is the name and heading of the page of the recovery
+// codes.
+func RecoveryTitle(l Lang) string { return l.text().recoveryTitle() }
+
+// RecoveryIntro says what the recovery codes are for, and to save them.
+func RecoveryIntro(l Lang) string { return l.text().recoveryIntro() }
+
+// RecoverySavedLabel labels the box ticked to say the codes are saved.
+func RecoverySavedLabel(l Lang) string { return l.text().recoverySavedLabel() }
+
+// RecoverySavedRequired says the box was not ticked.
+func RecoverySavedRequired(l Lang) string { return l.text().recoverySavedRequired() }
+
+// FinishButton is the button that finishes setting up how the account
+// signs in.
+func FinishButton(l Lang) string { return l.text().finishButton() }
+
+// ProveIntro asks for the authenticator app's code, to finish.
+func ProveIntro(l Lang) string { return l.text().proveIntro() }
+
+// RecoverTitle is the name and heading of the page of a session signed
+// in with a recovery code.
+func RecoverTitle(l Lang) string { return l.text().recoverTitle() }
+
+// RecoverIntro says why that session must set up a new second step.
+func RecoverIntro(l Lang) string { return l.text().recoverIntro() }
+
+// WaitingTitle heads the page that says an application waits for an
+// admin.
+func WaitingTitle(l Lang) string { return l.text().waitingTitle() }
+
+// WaitingBody says what happens to the application next.
+func WaitingBody(l Lang) string { return l.text().waitingBody() }
+
 // TOTPQRLabel names the QR code that holds the authenticator app's key,
 // for a screen reader.
 func TOTPQRLabel(l Lang) string { return l.text().totpQRLabel() }

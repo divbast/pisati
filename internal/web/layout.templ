@@ -11,10 +11,12 @@ import (
 )
 
 // layout is every page around its content: the head, with the front
-// end's tags, then a link to skip to the content, the header, with the
-// site's name and the theme form, and main, holding the content. Its
-// scripts carry the response's nonce and, outside dev mode, the
-// integrity of what they load. It holds no inline script or style.
+// end's tags, the password script among them on a page that sets a
+// password, then a link to skip to the content, the header, with the
+// site's name, the theme form and, for a request with a session, the
+// form that signs it out, and main, holding the content. Its scripts
+// carry the response's nonce and, outside dev mode, the integrity of
+// what they load. It holds no inline script or style.
 templ layout(p page) {
 	{{ nonce := templ.GetNonce(ctx) }}
 	<!DOCTYPE html>
@@ -44,12 +46,20 @@ templ layout(p page) {
 			if p.script.url != "" {
 				@scriptTag(p.script, nonce)
 			}
+			if p.password.url != "" {
+				@scriptTag(p.password, nonce)
+			}
 		</head>
 		<body>
 			<a class="skip-link visually-hidden" href="#main">{ msg.SkipToContent(p.lang) }</a>
 			<header class="site-header">
 				<a class="site-name" href="/">{ msg.SiteName(p.lang) }</a>
 				@themeForm(p)
+				if p.signedIn {
+					<form class="sign-out" method="post" action={ signOutPath }>
+						<button type="submit">{ msg.SignOutButton(p.lang) }</button>
+					</form>
+				}
 			</header>
 			<main id="main">
 				{ children... }

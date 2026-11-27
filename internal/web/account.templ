@@ -7,10 +7,11 @@ import "github.com/divbast/pisati/internal/web/msg"
 
 // accountContent is the sign-in and security page: the notices this
 // session shows, each one's text in a paragraph of its own, the newest
-// first; where the account is signed in, each session with its browser
-// and system and its two times, the one the page is shown to marked, as
-// aria-current says to a screen reader; and the plain form that signs
-// this browser out.
+// first; and where the account is signed in, each session with its
+// browser and system and its two times, the one the page is shown to
+// marked, as aria-current says to a screen reader. The layout's header
+// holds the form that signs this browser out, as on every page a session
+// sees.
 templ accountContent(l msg.Lang, notices []string, sessions []sessionView) {
 	<h1>{ msg.SecurityTitle(l) }</h1>
 	for _, n := range notices {
@@ -34,8 +35,5 @@ templ accountContent(l msg.Lang, notices []string, sessions []sessionView) {
 				</li>
 			}
 		</ul>
-		<form method="post" action={ signOutPath }>
-			<button type="submit">{ msg.SignOutButton(l) }</button>
-		</form>
 	</section>
 }

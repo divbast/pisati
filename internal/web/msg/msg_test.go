@@ -17,45 +17,72 @@ import (
 
 // messages is every message without arguments, by its function's name.
 var messages = map[string]func(msg.Lang) string{
-	"SiteName":            msg.SiteName,
-	"SkipToContent":       msg.SkipToContent,
-	"ThemeLabel":          msg.ThemeLabel,
-	"ThemeLight":          msg.ThemeLight,
-	"ThemeDark":           msg.ThemeDark,
-	"ThemeAuto":           msg.ThemeAuto,
-	"HomeBody":            msg.HomeBody,
-	"SignInLink":          msg.SignInLink,
-	"SignInTitle":         msg.SignInTitle,
-	"UsernameLabel":       msg.UsernameLabel,
-	"PasswordLabel":       msg.PasswordLabel,
-	"SignInButton":        msg.SignInButton,
-	"NotFoundTitle":       msg.NotFoundTitle,
-	"NotFoundBody":        msg.NotFoundBody,
-	"ForbiddenTitle":      msg.ForbiddenTitle,
-	"ForbiddenBody":       msg.ForbiddenBody,
-	"InvalidTitle":        msg.InvalidTitle,
-	"ConflictTitle":       msg.ConflictTitle,
-	"ConflictBody":        msg.ConflictBody,
-	"TooManyTitle":        msg.TooManyTitle,
-	"TooManyBody":         msg.TooManyBody,
-	"ServerErrorTitle":    msg.ServerErrorTitle,
-	"ServerErrorBody":     msg.ServerErrorBody,
-	"BackHome":            msg.BackHome,
-	"SignOutButton":       msg.SignOutButton,
-	"SecurityTitle":       msg.SecurityTitle,
-	"SessionsHeading":     msg.SessionsHeading,
-	"UnknownBrowser":      msg.UnknownBrowser,
-	"UnknownSystem":       msg.UnknownSystem,
-	"SessionThis":         msg.SessionThis,
-	"SignInWrong":         msg.SignInWrong,
-	"SecondStepTitle":     msg.SecondStepTitle,
-	"SecondStepIntro":     msg.SecondStepIntro,
-	"CodeLabel":           msg.CodeLabel,
-	"StartOverTitle":      msg.StartOverTitle,
-	"StartOverBody":       msg.StartOverBody,
-	"ProveTitle":          msg.ProveTitle,
-	"PasskeySignInButton": msg.PasskeySignInButton,
-	"TOTPQRLabel":         msg.TOTPQRLabel,
+	"SiteName":              msg.SiteName,
+	"SkipToContent":         msg.SkipToContent,
+	"ThemeLabel":            msg.ThemeLabel,
+	"ThemeLight":            msg.ThemeLight,
+	"ThemeDark":             msg.ThemeDark,
+	"ThemeAuto":             msg.ThemeAuto,
+	"HomeBody":              msg.HomeBody,
+	"SignInLink":            msg.SignInLink,
+	"SignInTitle":           msg.SignInTitle,
+	"UsernameLabel":         msg.UsernameLabel,
+	"PasswordLabel":         msg.PasswordLabel,
+	"SignInButton":          msg.SignInButton,
+	"NotFoundTitle":         msg.NotFoundTitle,
+	"NotFoundBody":          msg.NotFoundBody,
+	"ForbiddenTitle":        msg.ForbiddenTitle,
+	"ForbiddenBody":         msg.ForbiddenBody,
+	"InvalidTitle":          msg.InvalidTitle,
+	"ConflictTitle":         msg.ConflictTitle,
+	"ConflictBody":          msg.ConflictBody,
+	"TooManyTitle":          msg.TooManyTitle,
+	"TooManyBody":           msg.TooManyBody,
+	"ServerErrorTitle":      msg.ServerErrorTitle,
+	"ServerErrorBody":       msg.ServerErrorBody,
+	"BackHome":              msg.BackHome,
+	"SignOutButton":         msg.SignOutButton,
+	"SecurityTitle":         msg.SecurityTitle,
+	"SessionsHeading":       msg.SessionsHeading,
+	"UnknownBrowser":        msg.UnknownBrowser,
+	"UnknownSystem":         msg.UnknownSystem,
+	"SessionThis":           msg.SessionThis,
+	"SignInWrong":           msg.SignInWrong,
+	"SecondStepTitle":       msg.SecondStepTitle,
+	"SecondStepIntro":       msg.SecondStepIntro,
+	"CodeLabel":             msg.CodeLabel,
+	"StartOverTitle":        msg.StartOverTitle,
+	"StartOverBody":         msg.StartOverBody,
+	"ProveTitle":            msg.ProveTitle,
+	"PasskeySignInButton":   msg.PasskeySignInButton,
+	"TOTPQRLabel":           msg.TOTPQRLabel,
+	"EnrolTitle":            msg.EnrolTitle,
+	"EnrolIntro":            msg.EnrolIntro,
+	"EnrolPasskeyButton":    msg.EnrolPasskeyButton,
+	"EnrolPasswordChoice":   msg.EnrolPasswordChoice,
+	"NewPasswordLabel":      msg.NewPasswordLabel,
+	"NewPasswordHint":       msg.NewPasswordHint,
+	"NewPasswordAgainLabel": msg.NewPasswordAgainLabel,
+	"PasswordsDiffer":       msg.PasswordsDiffer,
+	"PasswordTooShort":      msg.PasswordTooShort,
+	"PasswordTooLong":       msg.PasswordTooLong,
+	"PasswordContextWord":   msg.PasswordContextWord,
+	"SavePasswordButton":    msg.SavePasswordButton,
+	"TOTPTitle":             msg.TOTPTitle,
+	"TOTPIntro":             msg.TOTPIntro,
+	"TOTPKeyLabel":          msg.TOTPKeyLabel,
+	"ConfirmButton":         msg.ConfirmButton,
+	"TOTPWrong":             msg.TOTPWrong,
+	"RecoveryTitle":         msg.RecoveryTitle,
+	"RecoveryIntro":         msg.RecoveryIntro,
+	"RecoverySavedLabel":    msg.RecoverySavedLabel,
+	"RecoverySavedRequired": msg.RecoverySavedRequired,
+	"FinishButton":          msg.FinishButton,
+	"ProveIntro":            msg.ProveIntro,
+	"RecoverTitle":          msg.RecoverTitle,
+	"RecoverIntro":          msg.RecoverIntro,
+	"WaitingTitle":          msg.WaitingTitle,
+	"WaitingBody":           msg.WaitingBody,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -322,5 +349,88 @@ func TestNoticeTextsApproved(t *testing.T) {
 		if c.got != c.want {
 			t.Errorf("%s = %q, want %q", name, c.got, c.want)
 		}
+	}
+}
+
+func TestEnrolTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"EnrolTitle":            {msg.EnrolTitle(en), "Set up how you sign in"},
+		"EnrolIntro":            {msg.EnrolIntro(en), "Choose how you'll sign in. A passkey is the simplest and safest."},
+		"EnrolPasskeyButton":    {msg.EnrolPasskeyButton(en), "Create a passkey"},
+		"EnrolPasswordChoice":   {msg.EnrolPasswordChoice(en), "Use a password and an authenticator app"},
+		"NewPasswordLabel":      {msg.NewPasswordLabel(en), "New password"},
+		"NewPasswordHint":       {msg.NewPasswordHint(en), "At least 15 characters. Spaces are fine. Your password manager can make one."},
+		"NewPasswordAgainLabel": {msg.NewPasswordAgainLabel(en), "Type the new password again"},
+		"PasswordsDiffer":       {msg.PasswordsDiffer(en), "The two passwords are different."},
+		"PasswordTooShort":      {msg.PasswordTooShort(en), "Use at least 15 characters."},
+		"PasswordTooLong":       {msg.PasswordTooLong(en), "That password is too long."},
+		"PasswordContextWord":   {msg.PasswordContextWord(en), "Don't use your username or the site's name in your password."},
+		"SavePasswordButton":    {msg.SavePasswordButton(en), "Save password"},
+		"TOTPTitle":             {msg.TOTPTitle(en), "Set up an authenticator app"},
+		"TOTPIntro": {
+			msg.TOTPIntro(en),
+			"Scan this code with your authenticator app, or type the key into it. Then enter the 6-digit code it shows.",
+		},
+		"TOTPQRLabel":   {msg.TOTPQRLabel(en), "QR code for your authenticator app"},
+		"TOTPKeyLabel":  {msg.TOTPKeyLabel(en), "Key"},
+		"ConfirmButton": {msg.ConfirmButton(en), "Confirm"},
+		"TOTPWrong": {
+			msg.TOTPWrong(en), "That code is wrong. Check that your phone's clock is right, and try the newest code.",
+		},
+		"RecoveryTitle": {msg.RecoveryTitle(en), "Save your recovery codes"},
+		"RecoveryIntro": {
+			msg.RecoveryIntro(en),
+			"If you lose your authenticator app, your password and one of these codes get you back in. Each code works " +
+				"once. Keep them somewhere safe, such as your password manager. They are shown only until you finish.",
+		},
+		"RecoverySavedLabel":    {msg.RecoverySavedLabel(en), "I have saved these codes"},
+		"RecoverySavedRequired": {msg.RecoverySavedRequired(en), "Tick the box to say you've saved the codes."},
+		"FinishButton":          {msg.FinishButton(en), "Finish"},
+		"ProveIntro":            {msg.ProveIntro(en), "Enter the code from your authenticator app to finish."},
+		"RecoverTitle":          {msg.RecoverTitle(en), "Set up a new second step"},
+		"RecoverIntro": {
+			msg.RecoverIntro(en),
+			"You signed in with a recovery code. Set up a new authenticator app or add a passkey before you do anything else.",
+		},
+		"WaitingTitle": {msg.WaitingTitle(en), "Your application is waiting"},
+		"WaitingBody": {
+			msg.WaitingBody(en), "An admin will look at it. Sign in again later to see whether it has been approved.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestPasswordStrength: each of zxcvbn's five scores has its level, the
+// weakest first, and a strength no constant names reads as the weakest.
+func TestPasswordStrength(t *testing.T) {
+	t.Parallel()
+
+	want := []string{
+		"Strength: very weak", "Strength: weak", "Strength: fair", "Strength: strong", "Strength: very strong",
+	}
+	strengths := msg.Strengths()
+	if len(strengths) != len(want) {
+		t.Fatalf("%d strengths, want %d", len(strengths), len(want))
+	}
+	for i, s := range strengths {
+		if int(s) != i {
+			t.Errorf("strength number %d is %d, want zxcvbn's score %d", i, s, i)
+		}
+		if got := msg.PasswordStrength(msg.English, s); got != want[i] {
+			t.Errorf("PasswordStrength(English, %d) = %q, want %q", s, got, want[i])
+		}
+	}
+	strengths[0] = msg.StrengthVeryStrong
+	if msg.Strengths()[0] != msg.StrengthVeryWeak {
+		t.Error("Strengths shares its slice with its callers")
+	}
+	if got := msg.PasswordStrength(msg.English, msg.StrengthVeryStrong+1); got != want[0] {
+		t.Errorf("PasswordStrength of no strength = %q, want %q", got, want[0])
 	}
 }

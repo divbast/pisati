@@ -99,6 +99,79 @@ func (english) signOutButton() string { return "Sign out" }
 
 func (english) totpQRLabel() string { return "QR code for your authenticator app" }
 
+func (english) enrolTitle() string            { return "Set up how you sign in" }
+func (english) enrolPasskeyButton() string    { return "Create a passkey" }
+func (english) enrolPasswordChoice() string   { return "Use a password and an authenticator app" }
+func (english) newPasswordLabel() string      { return "New password" }
+func (english) newPasswordAgainLabel() string { return "Type the new password again" }
+func (english) passwordsDiffer() string       { return "The two passwords are different." }
+func (english) passwordTooShort() string      { return "Use at least 15 characters." }
+func (english) passwordTooLong() string       { return "That password is too long." }
+func (english) savePasswordButton() string    { return "Save password" }
+func (english) totpTitle() string             { return "Set up an authenticator app" }
+func (english) totpKeyLabel() string          { return "Key" }
+func (english) confirmButton() string         { return "Confirm" }
+func (english) recoveryTitle() string         { return "Save your recovery codes" }
+func (english) recoverySavedLabel() string    { return "I have saved these codes" }
+func (english) finishButton() string          { return "Finish" }
+func (english) recoverTitle() string          { return "Set up a new second step" }
+func (english) waitingTitle() string          { return "Your application is waiting" }
+
+func (english) enrolIntro() string {
+	return "Choose how you'll sign in. A passkey is the simplest and safest."
+}
+
+func (english) newPasswordHint() string {
+	return "At least 15 characters. Spaces are fine. Your password manager can make one."
+}
+
+func (english) passwordContextWord() string {
+	return "Don't use your username or the site's name in your password."
+}
+
+// passwordStrength is "Strength: " and the level, by zxcvbn's score.
+func (english) passwordStrength(s Strength) string {
+	level := "very weak"
+	switch s {
+	case StrengthVeryWeak:
+	case StrengthWeak:
+		level = "weak"
+	case StrengthFair:
+		level = "fair"
+	case StrengthStrong:
+		level = "strong"
+	case StrengthVeryStrong:
+		level = "very strong"
+	}
+	return "Strength: " + level
+}
+
+func (english) totpIntro() string {
+	return "Scan this code with your authenticator app, or type the key into it. Then enter the 6-digit code it shows."
+}
+
+func (english) totpWrong() string {
+	return "That code is wrong. Check that your phone's clock is right, and try the newest code."
+}
+
+func (english) recoveryIntro() string {
+	return "If you lose your authenticator app, your password and one of these codes get you back in. Each code " +
+		"works once. Keep them somewhere safe, such as your password manager. They are shown only until you finish."
+}
+
+func (english) recoverySavedRequired() string { return "Tick the box to say you've saved the codes." }
+
+func (english) proveIntro() string { return "Enter the code from your authenticator app to finish." }
+
+func (english) recoverIntro() string {
+	return "You signed in with a recovery code. Set up a new authenticator app or add a passkey before you do " +
+		"anything else."
+}
+
+func (english) waitingBody() string {
+	return "An admin will look at it. Sign in again later to see whether it has been approved."
+}
+
 // dateTime is DateTime's form: 26 November 2026, 14:05 UTC.
 func (english) dateTime(t time.Time) string { return t.UTC().Format("2 January 2006, 15:04 UTC") }
 

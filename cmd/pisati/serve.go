@@ -471,6 +471,13 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
+	enrolment, err := app.NewEnrolment(app.EnrolDeps{
+		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
+		SignIn: signIn, Hasher: hasher, Base: cfg.Server.BaseURL, Clock: h.Clock,
+	})
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -522,7 +529,8 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	}()
 	public, err := publicHandler(ctx, h, cfg, tel, clientIP, accountUseCases{
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
-		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, badCookies: badCookies,
+		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
+		badCookies: badCookies,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -624,6 +632,7 @@ type accountUseCases struct {
 	throttle    *app.Throttle
 	signIn      *app.SignIn
 	notices     *app.Notices
+	enrolment   *app.Enrolment
 	// badCookies counts the session cookies that name no session.
 	badCookies *web.BadCookies
 }
@@ -655,6 +664,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Assets: assets, Base: base, Reports: reports, IP: clientIP, Limiters: limiters, Log: log, SignIns: tel.SignIns(),
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
+		Enrolment: uc.enrolment,
 	})
 	if err != nil {
 		return nil, err

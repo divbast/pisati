@@ -2,16 +2,15 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 // The accounts a browser test's Pisati starts with, written into its
-// database before pisati serve starts: each an active user, made as the
-// operator makes one and set up, with its password hashed by Pisati's own
-// code, browserseed, under the database's pepper, and, when the test asks,
-// a session it is signed in to, which lives unused as long as browserseed
-// says Pisati's does, while no process has the database open; then pisati
-// user show must read each back, so that a name Pisati refuses fails at
-// once. Pisati has no command that makes an account yet, and no way yet
-// for a browser to set up a second factor, which every full sign-in
-// needs: this gives way to pisati user create and enrolment once they
-// exist.
+// database before pisati serve starts, each made as the operator makes
+// one: a user who signs in with a password, hashed by Pisati's own code,
+// browserseed, under the database's pepper, and who must then set up a
+// second factor, as every account must; or a newcomer, an account not yet
+// set up, and the session a new account starts with, which may only set
+// it up. Then pisati user show must read each back, so that a name Pisati
+// refuses fails at once. Pisati has no command yet that makes an account
+// and its link, which a newcomer's session stands in for; a full session
+// comes only from a real enrolment and sign-in, in the browser.
 
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -19,42 +18,44 @@ import { once } from "node:events";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-/** An account a test's Pisati starts with: an active user, set up. */
+/** An account's state, as the users table spells it. */
+export type State = "active" | "pending";
+
+/** An account a test's Pisati starts with. */
 export interface User {
   readonly username: string;
+  /** The password it signs in with; "" for none. */
   readonly password: string;
+  readonly state: State;
   /**
-   * The value of a session cookie that names a full session of the user,
-   * as a passkey signs one in; "" for none.
+   * The value of a session cookie that names a session of the account
+   * that may only set it up, as a new account starts with; "" for none.
    */
-  readonly session: string;
+  readonly enrolment: string;
 }
 
-/** The user username, who signs in with password, with no session. */
+/**
+ * The active user username, who signs in with password, set up under a
+ * rule that let a password stand alone, so that a sign-in now sends it to
+ * set up a second factor; with no session.
+ */
 export function user(username: string, password: string): User {
-  return { username, password, session: "" };
+  return { username, password, state: "active", enrolment: "" };
 }
 
 /**
- * someone, signed in to a full session that the cookie value session
- * names: a value that newSession made.
+ * The account username, in state, not yet set up, with a new session
+ * that may only set it up: the one a new account starts with, before any
+ * sign-in method.
  */
-export function signedIn(someone: User, session: string): User {
-  return { ...someone, session };
+export function newcomer(username: string, state: State = "active"): User {
+  return { username, password: "", state, enrolment: randomBytes(32).toString("base64url") };
 }
 
 /**
- * A new session cookie's value, as Pisati spells a session's ID: 32
- * random bytes, in base64url, unpadded.
- */
-export function newSession(): string {
-  return randomBytes(32).toString("base64url");
-}
-
-/**
- * What browserseed gives for a test's users: each one's password hashed
- * as Pisati hashes one, under the pepper of the test's database, in the
- * users' order, and how long a session lives unused, as Pisati's does.
+ * What browserseed gives for a test's passwords: each one hashed as
+ * Pisati hashes one, under the pepper of the test's database, in their
+ * order, and how long a session lives unused, as Pisati's does.
  */
 interface Seeded {
   readonly hashes: readonly string[];
@@ -86,8 +87,9 @@ function publicID(bytes: readonly number[]): string {
 
 /**
  * Writes users into the database at path, which pisati migrate has made
- * and no process has open, each with the hash seeded gives its password,
- * and its session, if it has one: signed in with a passkey now, from a
+ * and no process has open: each user with the hash seeded gives its
+ * password, in the users' order, set up; each newcomer with no method,
+ * not set up, and its session, signed in for enrolment now, from a
  * browser and system Pisati does not know, kept, as Pisati keeps one, by
  * the SHA-256 of its ID's 32 bytes, and expiring once unused as long as
  * seeded says.
@@ -98,25 +100,33 @@ function addUsers(path: string, users: readonly User[], seeded: Seeded): void {
     const insert = db.prepare(
       `INSERT INTO users (public_id, username, role, state, origin, webauthn_handle, password_hash, created_at,
         enrolled_at)
-      VALUES (?, ?, 'user', 'active', 'cli', ?, ?, ?, ?)`,
+      VALUES (?, ?, 'user', ?, 'cli', ?, ?, ?, ?)`,
     );
     const session = db.prepare(
       `INSERT INTO sessions (public_id, id_hash, user_id, method, role_seen, agent_browser, agent_system,
         signed_in_at, created_at, last_seen_at, expires_at)
-      VALUES (?, ?, ?, 'passkey', 'user', 'other', 'other', ?, ?, ?, ?)`,
+      VALUES (?, ?, ?, 'enrolment', 'user', 'other', 'other', ?, ?, ?, ?)`,
     );
     const now = Date.now();
-    for (const [i, each] of users.entries()) {
+    let nextHash = 0;
+    for (const each of users) {
+      const setUp = each.password !== "";
       const made = insert.run(
         publicID([...randomBytes(16)]),
         each.username,
+        each.state,
         randomBytes(32),
-        seeded.hashes[i] ?? "",
+        setUp ? (seeded.hashes[nextHash] ?? "") : null,
         now,
-        now,
+        setUp ? now : null,
       );
-      if (each.session !== "") {
-        const digest = createHash("sha256").update(Buffer.from(each.session, "base64url")).digest();
+      if (setUp) {
+        nextHash += 1;
+      }
+      if (each.enrolment !== "") {
+        const digest = createHash("sha256")
+          .update(Buffer.from(each.enrolment, "base64url"))
+          .digest();
         session.run(
           publicID([...randomBytes(16)]),
           digest,
@@ -170,12 +180,12 @@ async function run(
 }
 
 /**
- * Has browserseed, at seeder, hash the users' passwords under the pepper
- * of the database in state, and say how long a session lives unused,
- * failing unless it gives a hash for each.
+ * Has browserseed, at seeder, hash the passwords of those of users that
+ * have one, under the pepper of the database in state, and say how long a
+ * session lives unused, failing unless it gives a hash for each.
  */
 async function hashed(seeder: string, state: string, users: readonly User[]): Promise<Seeded> {
-  const passwords = users.map((someone) => someone.password);
+  const passwords = users.map((someone) => someone.password).filter((password) => password !== "");
   const { code, stdout, said } = await run(seeder, [state], {}, JSON.stringify(passwords));
   if (code !== 0) {
     throw new Error(`browserseed exited ${code}, saying: ${said.trim()}`);
@@ -206,10 +216,11 @@ async function hashed(seeder: string, state: string, users: readonly User[]): Pr
 }
 
 /**
- * Fails unless Pisati reads someone back as an account that can sign in,
- * as pisati user show reads one: a name Pisati refuses, such as a reserved
- * one, or a row it cannot read, fails here, saying why in Pisati's own
- * words, rather than as a wrong password later.
+ * Fails unless Pisati reads someone back as the account it was written
+ * as, as pisati user show reads one: its state, and a password exactly
+ * when it has one. A name Pisati refuses, such as a reserved one, or a
+ * row it cannot read, fails here, saying why in Pisati's own words,
+ * rather than as a wrong password later.
  */
 async function check(
   binary: string,
@@ -217,14 +228,16 @@ async function check(
   someone: User,
 ): Promise<void> {
   const { code, said } = await run(binary, ["user", "show", someone.username], env);
+  const password = someone.password === "" ? "no" : "yes";
   if (
     code !== 0 ||
     !said.includes(`Username: ${someone.username}\n`) ||
-    !said.includes("Password: yes")
+    !said.includes(`State: ${someone.state}\n`) ||
+    !said.includes(`Password: ${password}\n`)
   ) {
     throw new Error(
-      `the test's user ${JSON.stringify(someone.username)} is not one Pisati can sign in: pisati user show ` +
-        `exited ${code}, saying: ${said.trim()}`,
+      `the test's user ${JSON.stringify(someone.username)} is not the account Pisati reads back: pisati user ` +
+        `show exited ${code}, saying: ${said.trim()}`,
     );
   }
 }

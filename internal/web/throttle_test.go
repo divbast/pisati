@@ -147,8 +147,15 @@ func TestSignInLimiterPerIP(t *testing.T) {
 			t.Fatalf("sign-in number %d from one address = %d, want 200", i+1, w.Code)
 		}
 	}
-	for _, target := range []string{"/login", "/login/code"} {
-		w := post(target, url.Values{"username": {"someone"}, "password": {phrase}, "code": {"123456"}}, one)
+	// The code an enrolling session proves its account's second factor
+	// with is a step too, for a visitor with that session.
+	enrolling := p.signIn(p.account("rae", account.RoleUser), auth.MethodEnrolment, firefoxOnMac)
+	for _, target := range []string{"/login", "/login/code", "/enrol/prove"} {
+		form := url.Values{"username": {"someone"}, "password": {phrase}, "code": {"123456"}}
+		w := p.do(request{
+			method: http.MethodPost, target: target, body: form.Encode(), remote: one,
+			cookies: []*http.Cookie{enrolling},
+		})
 		if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "12" ||
 			w.Header().Get("Cache-Control") != noStore {
 			t.Errorf("POST %s after 25 from one address = %d, Retry-After %q, Cache-Control %q; want 429, 12, no-store",

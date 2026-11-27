@@ -27,8 +27,8 @@ import (
 //   - SignIns counts the answers to the sign-in's steps, by how each
 //     ended, for /metrics: telemetry.Providers.SignIns;
 //   - Sessions, Accounts, Settings, SecurityLog, Flows, Credentials,
-//     Throttle, SignIn and Notices are the use cases of the accounts the
-//     site's pages serve.
+//     Throttle, SignIn, Notices and Enrolment are the use cases of the
+//     accounts the site's pages serve.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
@@ -46,6 +46,7 @@ type Deps struct {
 	Throttle    *app.Throttle
 	SignIn      *app.SignIn
 	Notices     *app.Notices
+	Enrolment   *app.Enrolment
 }
 
 // Limiters are the per-IP limiters of the account pages, each a Limiter

@@ -179,6 +179,7 @@ type Site struct {
 	throttle    *app.Throttle
 	signIn      *app.SignIn
 	notices     *app.Notices
+	enrolment   *app.Enrolment
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -247,6 +248,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Notices.Made() != nil {
 		missing("Notices", "Notices that app.NewNotices made")
 	}
+	if d.Enrolment.Made() != nil {
+		missing("Enrolment", "an Enrolment that app.NewEnrolment made")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -254,7 +258,7 @@ func NewSite(d Deps) (*Site, error) {
 		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log, signIns: d.SignIns,
 		reports: d.Reports.Middleware(d.IP), signInLimit: d.Limiters.SignIn.Middleware(d.IP),
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
-		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices,
+		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.mux)
@@ -285,6 +289,20 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
 	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
 	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))
+	// The enrolment's pages are the session's alone, and hold a key or
+	// codes, so no cache keeps them. A code that proves the account's
+	// second factor passes the sign-in's limiter, as a sign-in's code does.
+	s.Route(mux, "GET "+enrolPath, &Enrolling{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.enrolPage)))
+	s.Route(mux, "POST "+enrolPasswordPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.enrolPassword)))
+	s.Route(mux, "GET "+enrolTOTPPath, &Enrolling{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.totpPage)))
+	s.Route(mux, "POST "+enrolTOTPPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.totpPost)))
+	s.Route(mux, "GET "+enrolCodesPath, &Enrolling{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.codesPage)))
+	s.Route(mux, "POST "+enrolCodesPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.codesPost)))
+	s.Route(mux, "POST "+enrolProvePath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.provePost))))
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
@@ -316,18 +334,35 @@ func (s *Site) home(w http.ResponseWriter, r *http.Request) {
 }
 
 // render answers with status and the page content shows, inside the
-// layout, titled title. It renders the page whole before it writes
+// layout, titled title, as renderPage does.
+func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
+	s.renderPage(w, r, status, s.page(r, title), content)
+}
+
+// renderSettingPassword answers as render does, for a page that sets a
+// password, which loads the script that says how strong the password
+// typed is beside the page's own.
+func (s *Site) renderSettingPassword(w http.ResponseWriter, r *http.Request, status int, title string,
+	content templ.Component,
+) {
+	p := s.page(r, title)
+	p.password = assetOf(s.assets.PasswordTag)
+	s.renderPage(w, r, status, p, content)
+}
+
+// renderPage answers with status and the page content shows, inside the
+// layout p describes. It renders the page whole before it writes
 // anything, so that a failure to render is answered 500 rather than sent
 // as half a page. A failure is logged, but for a request whose client
 // has gone.
-func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
+func (s *Site) renderPage(w http.ResponseWriter, r *http.Request, status int, p page, content templ.Component) {
 	ctx := r.Context()
 	if nonce, ok := httpx.Nonce(ctx); ok {
 		ctx = templ.WithNonce(ctx, nonce)
 	}
 	var b bytes.Buffer
 	//nolint:contextcheck // templ's generated components take their context from Render, which this call passes; contextcheck reads the closures they are built from as functions that drop it
-	if err := layout(s.page(r, title)).Render(templ.WithChildren(ctx, content), &b); err != nil {
+	if err := layout(p).Render(templ.WithChildren(ctx, content), &b); err != nil {
 		if !errors.Is(err, context.Canceled) {
 			s.log.ErrorContext(ctx, "page not rendered, so the request was answered with status 500", "error", err)
 		}
@@ -349,6 +384,12 @@ type page struct {
 	// back to, or / when parseLocalPath refuses them.
 	next                     localPath
 	style, script, devClient asset
+	// password is the script of a page that sets a password, which the
+	// page loads beside script: none for any other page.
+	password asset
+	// signedIn is whether the request came with a session, which the
+	// header then offers to sign out.
+	signedIn bool
 }
 
 // asset is one tag the layout writes for the front end. Its url is empty
@@ -374,7 +415,9 @@ func assetOf(tagOf func() (AssetTag, bool)) asset {
 func (s *Site) page(r *http.Request, title string) page {
 	// A path refused is the zero localPath: the home page.
 	next, _ := parseLocalPath(r.URL.RequestURI())
+	_, signedIn := SessionFrom(r.Context())
 	return page{
+		signedIn:  signedIn,
 		lang:      msg.English,
 		title:     title,
 		theme:     themeOf(r),
