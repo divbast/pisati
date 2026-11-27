@@ -59,8 +59,7 @@ CREATE TABLE username_tombstones (
 CREATE TABLE site_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     signup_mode TEXT NOT NULL DEFAULT 'closed' CHECK (signup_mode IN ('closed', 'approval', 'open')),
-    invite_makers TEXT NOT NULL DEFAULT 'admins' CHECK (invite_makers IN ('admins', 'everyone')),
-    mfa_rule TEXT NOT NULL DEFAULT 'required' CHECK (mfa_rule IN ('required', 'relaxed'))
+    invite_makers TEXT NOT NULL DEFAULT 'admins' CHECK (invite_makers IN ('admins', 'everyone'))
 ) STRICT;
 
 INSERT INTO site_settings (id) VALUES (1);

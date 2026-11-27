@@ -11,15 +11,16 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 )
 
-// The roles and rules each table row is read under.
+// The roles each table row is read under.
 const (
-	user     = account.RoleUser
-	trusted  = account.RoleTrusted
-	admin    = account.RoleAdmin
-	owner    = account.RoleOwner
-	required = account.MFARequired
-	relaxed  = account.MFARelaxed
+	user    = account.RoleUser
+	trusted = account.RoleTrusted
+	admin   = account.RoleAdmin
+	owner   = account.RoleOwner
 )
+
+// everyRole is each role, and two values that are none of them.
+var everyRole = []account.Role{user, trusted, admin, owner, 0, 200}
 
 // active returns an active account of role r holding m.
 func active(r account.Role, m account.Methods) account.Account {
@@ -110,9 +111,6 @@ func TestClosedSetsRoundTrip(t *testing.T) {
 	roundTrip(t, "State", account.ParseState, []spelling[account.State]{
 		{account.StatePending, "pending"}, {account.StateActive, "active"}, {account.StateDisabled, "disabled"},
 	}, "enabled", "approved")
-	roundTrip(t, "MFARule", account.ParseMFARule, []spelling[account.MFARule]{
-		{account.MFARequired, "required"}, {account.MFARelaxed, "relaxed"},
-	}, "off", "on", "optional")
 	roundTrip(t, "SignupMode", account.ParseSignupMode, []spelling[account.SignupMode]{
 		{account.SignupClosed, "closed"}, {account.SignupApproval, "approval"}, {account.SignupOpen, "open"},
 	}, "invite", "approve")
@@ -125,7 +123,7 @@ func TestClosedSetsRoundTrip(t *testing.T) {
 	var noState account.State
 	for _, s := range []string{
 		noRole.String(), account.Role(200).String(), noState.String(), account.State(200).String(),
-		account.MFARule(200).String(), account.SignupMode(200).String(), account.InviteMakers(200).String(),
+		account.SignupMode(200).String(), account.InviteMakers(200).String(),
 	} {
 		if s != "" {
 			t.Errorf("a value outside its set's constants spells %q, want \"\"", s)
@@ -143,7 +141,6 @@ func TestParseRefusalsNameEachSpelling(t *testing.T) {
 	}{
 		{func(s string) error { _, err := account.ParseRole(s); return err }, "a role must be user, trusted, admin or owner"},
 		{func(s string) error { _, err := account.ParseState(s); return err }, "an account's state must be pending, active or disabled"},
-		{func(s string) error { _, err := account.ParseMFARule(s); return err }, "the MFA rule must be required or relaxed"},
 		{func(s string) error { _, err := account.ParseSignupMode(s); return err }, "the sign-up mode must be closed, approval or open"},
 		{func(s string) error { _, err := account.ParseInviteMakers(s); return err }, "the invites setting must be admins or everyone"},
 	} {
@@ -156,36 +153,25 @@ func TestParseRefusalsNameEachSpelling(t *testing.T) {
 // The zero value of each setting is its default.
 func TestZeroSettingsAreTheDefaults(t *testing.T) {
 	var s account.Settings
-	if s.Signup != account.SignupClosed || s.Invites != account.InvitesByAdmins || s.MFA != account.MFARequired {
-		t.Errorf("the zero Settings = %+v; want sign-up closed, invites by admins and MFA required", s)
+	if s.Signup != account.SignupClosed || s.Invites != account.InvitesByAdmins {
+		t.Errorf("the zero Settings = %+v; want sign-up closed and invites by admins", s)
 	}
 }
 
-func TestPrivilegedAndPasswordAlone(t *testing.T) {
+func TestPrivileged(t *testing.T) {
 	for _, c := range []struct {
 		role       account.Role
 		privileged bool
-		alone      bool // under the relaxed rule
 	}{
-		{user, false, true},
-		{trusted, false, true},
-		{admin, true, false},
-		{owner, true, false},
-		{0, false, false},
-		{200, false, false},
+		{user, false},
+		{trusted, false},
+		{admin, true},
+		{owner, true},
+		{0, false},
+		{200, false},
 	} {
-		a := active(c.role, password)
 		if got := c.role.Privileged(); got != c.privileged {
 			t.Errorf("Role %v Privileged() = %t, want %t", c.role, got, c.privileged)
-		}
-		if got := a.PasswordAlone(relaxed); got != c.alone {
-			t.Errorf("Role %v PasswordAlone(relaxed) = %t, want %t", c.role, got, c.alone)
-		}
-		if a.PasswordAlone(required) {
-			t.Errorf("Role %v PasswordAlone(required) = true, want false", c.role)
-		}
-		if a.PasswordAlone(account.MFARule(200)) {
-			t.Errorf("Role %v PasswordAlone(MFARule(200)) = true, want false", c.role)
 		}
 	}
 }
@@ -212,95 +198,70 @@ func TestScope(t *testing.T) {
 	providerTOTP := account.Methods{Providers: 1, TOTP: true}
 	type row struct {
 		a    account.Account
-		rule account.MFARule
 		m    auth.Method
 		want account.Scope
 	}
 	rows := []row{
-		{active(user, passkey), required, auth.MethodPasskey, full},
-		{active(owner, passkey), required, auth.MethodPasskey, full},
-		{active(user, passwordTOTP), required, auth.MethodPasswordTOTP, full},
-		{active(admin, passwordTOTP), required, auth.MethodPasswordTOTP, full},
-		{active(user, password), relaxed, auth.MethodPassword, full},
-		{active(trusted, password), relaxed, auth.MethodPassword, full},
-		// The required rule, and always the owner and admins: a password
-		// alone leaves a session that can only enrol a second factor.
-		{active(user, password), required, auth.MethodPassword, enrol},
-		{active(trusted, password), required, auth.MethodPassword, enrol},
-		{active(admin, password), relaxed, auth.MethodPassword, enrol},
-		{active(owner, password), relaxed, auth.MethodPassword, enrol},
-		{active(user, passwordTOTP), required, auth.MethodRecovered, full},
-		{active(owner, passwordTOTP), relaxed, auth.MethodRecovered, full},
-		{active(user, provider), required, auth.MethodProviderMFA, full},
-		{active(admin, provider), required, auth.MethodProviderMFA, full},
-		{active(user, providerTOTP), required, auth.MethodProviderTOTP, full},
-		{active(owner, providerTOTP), required, auth.MethodProviderTOTP, full},
-		// The provider alone is treated as a password is.
-		{active(user, provider), required, auth.MethodProvider, enrol},
-		{active(user, provider), relaxed, auth.MethodProvider, full},
-		{active(trusted, provider), relaxed, auth.MethodProvider, full},
-		{active(admin, provider), relaxed, auth.MethodProvider, enrol},
-		{active(owner, provider), relaxed, auth.MethodProvider, enrol},
+		{active(user, passkey), auth.MethodPasskey, full},
+		{active(owner, passkey), auth.MethodPasskey, full},
+		{active(user, passwordTOTP), auth.MethodPasswordTOTP, full},
+		{active(admin, passwordTOTP), auth.MethodPasswordTOTP, full},
+		{active(user, passwordTOTP), auth.MethodRecovered, full},
+		{active(user, provider), auth.MethodProviderMFA, full},
+		{active(admin, provider), auth.MethodProviderMFA, full},
+		{active(user, providerTOTP), auth.MethodProviderTOTP, full},
+		{active(owner, providerTOTP), auth.MethodProviderTOTP, full},
 		// An account that is not active gets no full session, whatever the
 		// method.
-		{inState(account.StatePending, active(user, passkey)), required, auth.MethodPasskey, enrol},
-		{inState(account.StateDisabled, active(user, passkey)), required, auth.MethodPasskey, enrol},
-		{inState(account.StatePending, active(user, password)), relaxed, auth.MethodPassword, enrol},
-		{inState(account.StateDisabled, active(admin, passwordTOTP)), required, auth.MethodRecovered, enrol},
-		{inState(account.StatePending, active(user, provider)), required, auth.MethodProviderMFA, enrol},
-		{inState(0, active(user, passkey)), required, auth.MethodPasskey, enrol},
-		{inState(200, active(user, passkey)), required, auth.MethodPasskey, enrol},
-		{inState(account.StatePending, active(user, passwordTOTP)), required, auth.MethodPasswordRecovery, rec},
-		// A role that is not one of the constants never keeps a password
-		// alone.
-		{active(0, password), relaxed, auth.MethodPassword, enrol},
-		{active(0, passkey), required, 0, 0},
-		{active(user, passkey), required, notAMethod, 0},
+		{inState(account.StatePending, active(user, passkey)), auth.MethodPasskey, enrol},
+		{inState(account.StateDisabled, active(user, passkey)), auth.MethodPasskey, enrol},
+		{inState(account.StateDisabled, active(admin, passwordTOTP)), auth.MethodRecovered, enrol},
+		{inState(account.StatePending, active(user, provider)), auth.MethodProviderMFA, enrol},
+		{inState(0, active(user, passkey)), auth.MethodPasskey, enrol},
+		{inState(200, active(user, passkey)), auth.MethodPasskey, enrol},
+		{inState(account.StatePending, active(user, passwordTOTP)), auth.MethodPasswordRecovery, rec},
+		{active(0, passkey), 0, 0},
+		{active(user, passkey), notAMethod, 0},
 	}
-	// A password and a recovery code, and an enrolment, give the same
-	// scope whatever the account, its methods and the rule.
-	for _, r := range []account.Role{user, trusted, admin, owner} {
+	// A password alone, and the provider alone, which is treated as a
+	// password is, leave a session that can only enrol a second factor,
+	// whatever the role and the methods. A password and a recovery code,
+	// and an enrolment, give the same scope whatever the account and its
+	// methods.
+	for _, r := range everyRole {
 		for _, m := range []account.Methods{noMethods, passkey, password, passwordTOTP, provider, everyMethod} {
-			for _, rule := range []account.MFARule{required, relaxed} {
+			for _, a := range []account.Account{active(r, m), inState(account.StatePending, active(r, m))} {
 				rows = append(rows,
-					row{active(r, m), rule, auth.MethodPasswordRecovery, rec},
-					row{active(r, m), rule, auth.MethodEnrolment, enrol},
-					row{inState(account.StatePending, active(r, m)), rule, auth.MethodEnrolment, enrol})
+					row{a, auth.MethodPassword, enrol},
+					row{a, auth.MethodProvider, enrol},
+					row{a, auth.MethodEnrolment, enrol})
 			}
+			rows = append(rows, row{active(r, m), auth.MethodPasswordRecovery, rec})
 		}
 	}
 	for _, c := range rows {
-		if got := c.a.Scope(c.rule, c.m); got != c.want {
-			t.Errorf("%v %v %+v, rule %v, signed in with %q: Scope = %d, want %d",
-				c.a.State, c.a.Role, c.a.Methods, c.rule, c.m, got, c.want)
+		if got := c.a.Scope(c.m); got != c.want {
+			t.Errorf("%v %v %+v, signed in with %q: Scope = %d, want %d", c.a.State, c.a.Role, c.a.Methods, c.m, got,
+				c.want)
 		}
 	}
 }
 
 func TestStepUpCounts(t *testing.T) {
-	for _, c := range []struct {
-		a     account.Account
-		rule  account.MFARule
-		alone bool // whether PasswordAlone holds
-	}{
-		{active(user, password), relaxed, true},
-		{active(trusted, password), relaxed, true},
-		{active(user, password), required, false},
-		{active(admin, password), relaxed, false},
-		{active(owner, everyMethod), relaxed, false},
-	} {
-		for _, m := range append([]auth.Method{0, notAMethod}, allSignInWays...) {
-			var want bool
-			switch m {
-			case auth.MethodPasskey, auth.MethodPasswordTOTP, auth.MethodProviderMFA, auth.MethodProviderTOTP:
-				want = true
-			case auth.MethodPassword, auth.MethodProvider:
-				want = c.alone
-			case auth.MethodPasswordRecovery, auth.MethodRecovered, auth.MethodEnrolment:
-				want = false
-			}
-			if got := c.a.StepUpCounts(c.rule, m); got != want {
-				t.Errorf("%v, rule %v: StepUpCounts(%q) = %t, want %t", c.a.Role, c.rule, m, got, want)
+	for _, r := range everyRole {
+		for _, a := range []account.Account{active(r, password), active(r, everyMethod)} {
+			for _, m := range append([]auth.Method{0, notAMethod}, allSignInWays...) {
+				var want bool
+				switch m {
+				case auth.MethodPasskey, auth.MethodPasswordTOTP, auth.MethodProviderMFA, auth.MethodProviderTOTP:
+					want = true
+				case auth.MethodPassword, auth.MethodProvider, auth.MethodPasswordRecovery, auth.MethodRecovered,
+					auth.MethodEnrolment:
+					want = false
+				}
+				if got := a.StepUpCounts(m); got != want {
+					t.Errorf("%v %+v: StepUpCounts(%q) = %t, want %t", a.Role, a.Methods, m, got, want)
+				}
 			}
 		}
 	}
@@ -313,60 +274,53 @@ func TestCanRemove(t *testing.T) {
 	// leaves it alone leaves no way to sign in.
 	for _, c := range []struct {
 		a    account.Account
-		rule account.MFARule
 		x    account.Removal
 		want error
 	}{
 		// Passkeys.
-		{active(user, passkey), required, account.RemovePasskey, account.ErrLastMethod},
-		{active(user, passkey), relaxed, account.RemovePasskey, account.ErrLastMethod},
-		{active(user, account.Methods{Passkeys: 2}), required, account.RemovePasskey, nil},
-		{active(user, passkeyPasswordTOTP), required, account.RemovePasskey, nil},
-		{active(owner, passkeyPasswordTOTP), required, account.RemovePasskey, nil},
-		{active(user, passkeyPassword), required, account.RemovePasskey, account.ErrBelowRule},
-		{active(user, passkeyPassword), relaxed, account.RemovePasskey, nil},
-		{active(admin, passkeyPassword), relaxed, account.RemovePasskey, account.ErrBelowRule},
-		{active(user, account.Methods{Passkeys: 1, TOTP: true}), required, account.RemovePasskey, account.ErrLastMethod},
+		{active(user, passkey), account.RemovePasskey, account.ErrLastMethod},
+		{active(user, account.Methods{Passkeys: 2}), account.RemovePasskey, nil},
+		{active(user, passkeyPasswordTOTP), account.RemovePasskey, nil},
+		{active(owner, passkeyPasswordTOTP), account.RemovePasskey, nil},
+		{active(user, passkeyPassword), account.RemovePasskey, account.ErrBelowRule},
+		{active(admin, passkeyPassword), account.RemovePasskey, account.ErrBelowRule},
+		{active(user, account.Methods{Passkeys: 1, TOTP: true}), account.RemovePasskey, account.ErrLastMethod},
 		// The password.
-		{active(user, passkeyPassword), required, account.RemovePassword, nil},
-		{active(user, passkeyPasswordTOTP), required, account.RemovePassword, nil},
-		{active(user, passwordTOTP), required, account.RemovePassword, account.ErrLastMethod},
-		{active(admin, passwordTOTP), relaxed, account.RemovePassword, account.ErrLastMethod},
-		{active(user, password), relaxed, account.RemovePassword, account.ErrLastMethod},
+		{active(user, passkeyPassword), account.RemovePassword, nil},
+		{active(user, passkeyPasswordTOTP), account.RemovePassword, nil},
+		{active(user, passwordTOTP), account.RemovePassword, account.ErrLastMethod},
+		{active(admin, passwordTOTP), account.RemovePassword, account.ErrLastMethod},
+		{active(user, password), account.RemovePassword, account.ErrLastMethod},
 		// TOTP.
-		{active(user, passwordTOTP), required, account.RemoveTOTP, account.ErrBelowRule},
-		{active(user, passkeyPasswordTOTP), required, account.RemoveTOTP, account.ErrBelowRule},
-		{active(user, passwordTOTP), relaxed, account.RemoveTOTP, nil},
-		{active(trusted, passwordTOTP), relaxed, account.RemoveTOTP, nil},
-		{active(admin, passwordTOTP), relaxed, account.RemoveTOTP, account.ErrBelowRule},
-		{active(owner, passwordTOTP), relaxed, account.RemoveTOTP, account.ErrBelowRule},
-		{active(user, account.Methods{Passkeys: 1, TOTP: true}), required, account.RemoveTOTP, nil},
-		{active(user, account.Methods{Providers: 1, TOTP: true}), required, account.RemoveTOTP, account.ErrBelowRule},
-		{active(user, account.Methods{Providers: 1, Passkeys: 1, TOTP: true}), required, account.RemoveTOTP, nil},
+		{active(user, passwordTOTP), account.RemoveTOTP, account.ErrBelowRule},
+		{active(trusted, passwordTOTP), account.RemoveTOTP, account.ErrBelowRule},
+		{active(admin, passwordTOTP), account.RemoveTOTP, account.ErrBelowRule},
+		{active(owner, passwordTOTP), account.RemoveTOTP, account.ErrBelowRule},
+		{active(user, passkeyPasswordTOTP), account.RemoveTOTP, account.ErrBelowRule},
+		{active(user, account.Methods{Passkeys: 1, TOTP: true}), account.RemoveTOTP, nil},
+		{active(user, account.Methods{Providers: 1, TOTP: true}), account.RemoveTOTP, account.ErrBelowRule},
+		{active(user, account.Methods{Providers: 1, Passkeys: 1, TOTP: true}), account.RemoveTOTP, nil},
 		// The provider.
-		{active(user, provider), required, account.UnlinkProvider, account.ErrLastMethod},
-		{active(user, provider), relaxed, account.UnlinkProvider, account.ErrLastMethod},
-		{active(user, account.Methods{Providers: 1, Passkeys: 1}), required, account.UnlinkProvider, nil},
-		{active(user, account.Methods{Providers: 1, Password: true, TOTP: true}), required, account.UnlinkProvider, nil},
-		{active(user, account.Methods{Providers: 1, TOTP: true}), required, account.UnlinkProvider, account.ErrLastMethod},
-		{active(user, account.Methods{Providers: 1, Passkeys: 1}), required, account.RemovePasskey, account.ErrBelowRule},
-		{active(user, account.Methods{Providers: 1, Passkeys: 1}), relaxed, account.RemovePasskey, nil},
+		{active(user, provider), account.UnlinkProvider, account.ErrLastMethod},
+		{active(user, account.Methods{Providers: 1, Passkeys: 1}), account.UnlinkProvider, nil},
+		{active(user, account.Methods{Providers: 1, Password: true, TOTP: true}), account.UnlinkProvider, nil},
+		{active(user, account.Methods{Providers: 1, TOTP: true}), account.UnlinkProvider, account.ErrLastMethod},
+		{active(user, account.Methods{Providers: 1, Passkeys: 1}), account.RemovePasskey, account.ErrBelowRule},
 		// A provider is a way to sign in, so the password may go beside one
-		// when what is left meets the rule, as Missing judges it.
-		{active(user, account.Methods{Providers: 1, Password: true, TOTP: true}), required, account.RemovePassword, nil},
-		{active(user, account.Methods{Providers: 1, Password: true}), relaxed, account.RemovePassword, nil},
-		{active(user, account.Methods{Providers: 1, Password: true}), required, account.RemovePassword, account.ErrBelowRule},
+		// when what is left holds a second factor, as Missing judges it.
+		{active(user, account.Methods{Providers: 1, Password: true, TOTP: true}), account.RemovePassword, nil},
+		{active(user, account.Methods{Providers: 1, Password: true}), account.RemovePassword, account.ErrBelowRule},
 		// Nothing of that kind to remove, or no removal at all.
-		{active(user, passwordTOTP), required, account.RemovePasskey, account.ErrInvalid},
-		{active(user, passkey), required, account.RemovePassword, account.ErrInvalid},
-		{active(user, passkey), required, account.RemoveTOTP, account.ErrInvalid},
-		{active(user, passkey), required, account.UnlinkProvider, account.ErrInvalid},
-		{active(user, account.Methods{Passkeys: -1}), required, account.RemovePasskey, account.ErrInvalid},
-		{active(user, everyMethod), required, 0, account.ErrInvalid},
-		{active(user, everyMethod), required, 200, account.ErrInvalid},
+		{active(user, passwordTOTP), account.RemovePasskey, account.ErrInvalid},
+		{active(user, passkey), account.RemovePassword, account.ErrInvalid},
+		{active(user, passkey), account.RemoveTOTP, account.ErrInvalid},
+		{active(user, passkey), account.UnlinkProvider, account.ErrInvalid},
+		{active(user, account.Methods{Passkeys: -1}), account.RemovePasskey, account.ErrInvalid},
+		{active(user, everyMethod), 0, account.ErrInvalid},
+		{active(user, everyMethod), 200, account.ErrInvalid},
 	} {
-		if err := c.a.CanRemove(c.rule, c.x); !sameError(err, c.want) {
-			t.Errorf("%v %+v, rule %v: CanRemove(%d) = %v, want %v", c.a.Role, c.a.Methods, c.rule, c.x, err, c.want)
+		if err := c.a.CanRemove(c.x); !sameError(err, c.want) {
+			t.Errorf("%v %+v: CanRemove(%d) = %v, want %v", c.a.Role, c.a.Methods, c.x, err, c.want)
 		}
 	}
 }
@@ -375,28 +329,27 @@ func TestAfterPasswordAndProvider(t *testing.T) {
 	passkeyPassword := account.Methods{Passkeys: 1, Password: true}
 	for _, c := range []struct {
 		a    account.Account
-		rule account.MFARule
 		want account.Next
 	}{
-		{active(user, passwordTOTP), required, account.NextSecondFactor},
-		{active(user, passwordTOTP), relaxed, account.NextSecondFactor},
-		{active(admin, account.Methods{Passkeys: 1, Password: true, TOTP: true}), required, account.NextSecondFactor},
-		// A password alone signs in only where the rule lets the account
-		// keep one, or, with no passkey, to enrol a second factor.
-		{active(user, password), required, account.NextSignIn},
-		{active(user, password), relaxed, account.NextSignIn},
-		{active(admin, password), relaxed, account.NextSignIn},
+		{active(user, passwordTOTP), account.NextSecondFactor},
+		{active(admin, account.Methods{Passkeys: 1, Password: true, TOTP: true}), account.NextSecondFactor},
 		// Otherwise an account with a passkey is asked for it, so that a
 		// password alone never reaches it.
-		{active(user, passkeyPassword), required, account.NextPasskey},
-		{active(user, passkeyPassword), relaxed, account.NextSignIn},
-		{active(trusted, passkeyPassword), relaxed, account.NextSignIn},
-		{active(admin, passkeyPassword), relaxed, account.NextPasskey},
-		{active(owner, account.Methods{Passkeys: 2, Password: true}), required, account.NextPasskey},
-		{active(0, passkeyPassword), relaxed, account.NextPasskey},
+		{active(user, passkeyPassword), account.NextPasskey},
+		{active(trusted, passkeyPassword), account.NextPasskey},
+		{active(admin, passkeyPassword), account.NextPasskey},
+		{active(owner, account.Methods{Passkeys: 2, Password: true}), account.NextPasskey},
+		{active(0, passkeyPassword), account.NextPasskey},
 	} {
-		if got := c.a.AfterPassword(c.rule); got != c.want {
-			t.Errorf("%v %+v, rule %v: AfterPassword = %d, want %d", c.a.Role, c.a.Methods, c.rule, got, c.want)
+		if got := c.a.AfterPassword(); got != c.want {
+			t.Errorf("%v %+v: AfterPassword = %d, want %d", c.a.Role, c.a.Methods, got, c.want)
+		}
+	}
+	// A password alone, with no second factor and no passkey, signs in to
+	// enrol a second factor, whatever the role.
+	for _, r := range everyRole {
+		if got := active(r, password).AfterPassword(); got != account.NextSignIn {
+			t.Errorf("%v %+v: AfterPassword = %d, want NextSignIn", r, password, got)
 		}
 	}
 	for _, c := range []struct {
@@ -431,39 +384,35 @@ func TestMissing(t *testing.T) {
 	pw, second := account.MissingPassword, account.MissingSecondFactor
 	for _, c := range []struct {
 		a    account.Account
-		rule account.MFARule
 		want account.Missing
 	}{
-		{active(user, noMethods), required, first},
-		{active(owner, noMethods), relaxed, first},
-		{active(user, provider), required, second},
-		{active(user, provider), relaxed, nothing},
-		{active(trusted, provider), relaxed, nothing},
-		{active(admin, provider), relaxed, second},
-		{active(user, account.Methods{Providers: 1, TOTP: true}), required, nothing},
-		{active(user, account.Methods{Providers: 1, Passkeys: 1}), required, nothing},
+		{active(user, noMethods), first},
+		{active(owner, noMethods), first},
+		{active(user, account.Methods{Providers: 1, TOTP: true}), nothing},
+		{active(user, account.Methods{Providers: 1, Passkeys: 1}), nothing},
 		// A password reset keeps the second factor: the password is next.
-		{active(user, totpAlone), required, pw},
-		{active(admin, totpAlone), relaxed, pw},
-		{active(user, password), required, second},
-		{active(user, password), relaxed, nothing},
-		{active(trusted, password), relaxed, nothing},
-		{active(admin, password), relaxed, second},
-		{active(owner, password), relaxed, second},
-		{active(0, password), relaxed, second},
-		{active(owner, passwordTOTP), required, nothing},
-		{active(user, passkey), required, nothing},
-		{active(owner, passkey), required, nothing},
-		{active(user, account.Methods{Passkeys: 1, TOTP: true}), required, nothing},
-		// A password account keeps its TOTP key while the rule is required,
-		// even beside a passkey.
-		{active(user, account.Methods{Passkeys: 1, Password: true}), required, second},
-		{active(user, account.Methods{Passkeys: 1, Password: true}), relaxed, nothing},
-		{active(user, everyMethod), required, nothing},
-		{active(user, account.Methods{Passkeys: -1, Providers: -1}), required, first},
+		{active(user, totpAlone), pw},
+		{active(admin, totpAlone), pw},
+		{active(owner, passwordTOTP), nothing},
+		{active(user, passkey), nothing},
+		{active(owner, passkey), nothing},
+		{active(user, account.Methods{Passkeys: 1, TOTP: true}), nothing},
+		// A password account keeps its TOTP key, even beside a passkey.
+		{active(user, account.Methods{Passkeys: 1, Password: true}), second},
+		{active(user, everyMethod), nothing},
+		{active(user, account.Methods{Passkeys: -1, Providers: -1}), first},
 	} {
-		if got := c.a.Missing(c.rule); got != c.want {
-			t.Errorf("%v %+v, rule %v: Missing = %d, want %d", c.a.Role, c.a.Methods, c.rule, got, c.want)
+		if got := c.a.Missing(); got != c.want {
+			t.Errorf("%v %+v: Missing = %d, want %d", c.a.Role, c.a.Methods, got, c.want)
+		}
+	}
+	// A password, or a linked provider, with no second factor beside it is
+	// short of one, whatever the role.
+	for _, r := range everyRole {
+		for _, m := range []account.Methods{password, provider} {
+			if got := active(r, m).Missing(); got != second {
+				t.Errorf("%v %+v: Missing = %d, want MissingSecondFactor", r, m, got)
+			}
 		}
 	}
 }

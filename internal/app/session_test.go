@@ -218,7 +218,8 @@ func TestRenewRefusesWithoutRandomness(t *testing.T) {
 
 // TestRenewRecordsMethodAgentTime checks a session records how it signed
 // in, when, from which browser and system, the account's role, and a
-// step-up exactly when the method counts as one under the site's rule.
+// step-up exactly when the method counts as one: never for a password
+// alone, or the provider alone, whatever the account's role.
 func TestRenewRecordsMethodAgentTime(t *testing.T) {
 	w := newWorld(t)
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
@@ -226,24 +227,21 @@ func TestRenewRecordsMethodAgentTime(t *testing.T) {
 	for i, tc := range []struct {
 		name    string
 		acct    account.Account
-		rule    account.MFARule
 		m       auth.Method
 		spelt   string
 		stepsUp bool
 	}{
-		{"a passkey", uma, account.MFARequired, auth.MethodPasskey, "passkey", true},
-		{"a password and a code", ada, account.MFARequired, auth.MethodPasswordTOTP, "password+totp", true},
-		{"the provider with its own second factor", uma, account.MFARequired, auth.MethodProviderMFA, "provider+mfa", true},
-		{"the provider and a code", uma, account.MFARequired, auth.MethodProviderTOTP, "provider+totp", true},
-		{"a password alone, the rule required", uma, account.MFARequired, auth.MethodPassword, "password", false},
-		{"a password alone, the rule relaxed", uma, account.MFARelaxed, auth.MethodPassword, "password", true},
-		{"the provider alone, the rule relaxed", uma, account.MFARelaxed, auth.MethodProvider, "provider", true},
-		{"an admin's password alone, the rule relaxed", ada, account.MFARelaxed, auth.MethodPassword, "password", false},
-		{"a password and a recovery code", uma, account.MFARequired, auth.MethodPasswordRecovery, "password+recovery", false},
-		{"an enrolment", uma, account.MFARequired, auth.MethodEnrolment, "enrolment", false},
+		{"a passkey", uma, auth.MethodPasskey, "passkey", true},
+		{"a password and a code", ada, auth.MethodPasswordTOTP, "password+totp", true},
+		{"the provider with its own second factor", uma, auth.MethodProviderMFA, "provider+mfa", true},
+		{"the provider and a code", uma, auth.MethodProviderTOTP, "provider+totp", true},
+		{"a password alone", uma, auth.MethodPassword, "password", false},
+		{"the provider alone", uma, auth.MethodProvider, "provider", false},
+		{"an admin's password alone", ada, auth.MethodPassword, "password", false},
+		{"a password and a recovery code", uma, auth.MethodPasswordRecovery, "password+recovery", false},
+		{"an enrolment", uma, auth.MethodEnrolment, "enrolment", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w.setRule(t, tc.rule)
 			now := start.Add(time.Duration(i) * time.Minute)
 			w.clock.set(now)
 			c := renewWith(t, w.sessions, tc.acct.ID, tc.m, safariOnIOS)
@@ -284,8 +282,8 @@ func TestRenewRecordsMethodAgentTime(t *testing.T) {
 	}(); err != nil {
 		t.Fatal(err)
 	}
-	if len(ids) != 10 {
-		t.Errorf("%d public IDs among 10 sessions, want each its own", len(ids))
+	if len(ids) != 9 {
+		t.Errorf("%d public IDs among 9 sessions, want each its own", len(ids))
 	}
 }
 
@@ -336,7 +334,7 @@ func TestRenewRefuses(t *testing.T) {
 
 // TestLoadCarriesAccountAndScope checks a loaded session holds its
 // account as the database has it now, with its sign-in methods, and what
-// it may do under the site's rule now: Scope and Fresh.
+// it may do now: Scope and Fresh.
 func TestLoadCarriesAccountAndScope(t *testing.T) {
 	w := newWorld(t)
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
@@ -377,7 +375,7 @@ func TestLoadCarriesAccountAndScope(t *testing.T) {
 		}
 	}
 
-	t.Run("by the account's state, role and methods, and the rule now", func(t *testing.T) {
+	t.Run("by the account's state, role and methods, as they are now", func(t *testing.T) {
 		pam := w.createIn(t, "pam", account.RoleUser, account.StatePending, app.OriginSignup)
 		ada := w.create(t, "ada", account.RoleAdmin, app.OriginCLI)
 		// A recovered session is never signed in as one: it is a session of
@@ -386,23 +384,20 @@ func TestLoadCarriesAccountAndScope(t *testing.T) {
 		for _, tc := range []struct {
 			name     string
 			acct     account.Account
-			rule     account.MFARule
 			m        auth.Method
 			rotateTo auth.Method
 			scope    account.Scope
 			fresh    bool
 		}{
-			{"a passkey", uma, account.MFARequired, auth.MethodPasskey, 0, account.ScopeFull, true},
-			{"a password alone, the rule relaxed", uma, account.MFARelaxed, auth.MethodPassword, 0, account.ScopeFull, true},
-			{"a password alone, the rule required", uma, account.MFARequired, auth.MethodPassword, 0, account.ScopeEnrol, false},
-			{"an admin's password alone, the rule relaxed", ada, account.MFARelaxed, auth.MethodPassword, 0, account.ScopeEnrol, false},
-			{"a password and a recovery code", uma, account.MFARequired, auth.MethodPasswordRecovery, 0, account.ScopeRecover, false},
-			{"a recovered session", uma, account.MFARequired, auth.MethodPasswordRecovery, auth.MethodRecovered, account.ScopeFull, false},
-			{"an enrolment", uma, account.MFARequired, auth.MethodEnrolment, 0, account.ScopeEnrol, false},
-			{"a pending account's passkey", pam, account.MFARequired, auth.MethodPasskey, 0, account.ScopeEnrol, true},
+			{"a passkey", uma, auth.MethodPasskey, 0, account.ScopeFull, true},
+			{"a password alone", uma, auth.MethodPassword, 0, account.ScopeEnrol, false},
+			{"an admin's password alone", ada, auth.MethodPassword, 0, account.ScopeEnrol, false},
+			{"a password and a recovery code", uma, auth.MethodPasswordRecovery, 0, account.ScopeRecover, false},
+			{"a recovered session", uma, auth.MethodPasswordRecovery, auth.MethodRecovered, account.ScopeFull, false},
+			{"an enrolment", uma, auth.MethodEnrolment, 0, account.ScopeEnrol, false},
+			{"a pending account's passkey", pam, auth.MethodPasskey, 0, account.ScopeEnrol, true},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				w.setRule(t, tc.rule)
 				c := renewWith(t, w.sessions, tc.acct.ID, tc.m, firefoxOnMac)
 				if tc.rotateTo != 0 {
 					rotated, err := w.sessions.Rotate(t.Context(), loaded(t, w.sessions, c.Value, tc.name), tc.rotateTo, app.StepUpNone)
@@ -416,20 +411,6 @@ func TestLoadCarriesAccountAndScope(t *testing.T) {
 					t.Errorf("Scope() = %d, Fresh = %t; want %d, %t", sess.Scope(), sess.Fresh(start), tc.scope, tc.fresh)
 				}
 			})
-		}
-	})
-
-	t.Run("a rule changed after the sign-in applies at the next load", func(t *testing.T) {
-		w.setRule(t, account.MFARelaxed)
-		c := renewWith(t, w.sessions, uma.ID, auth.MethodPassword, firefoxOnMac)
-		if s := loaded(t, w.sessions, c.Value, "relaxed").Scope(); s != account.ScopeFull {
-			t.Fatalf("Scope() = %d under the relaxed rule, want full", s)
-		}
-		w.setRule(t, account.MFARequired)
-		again := loaded(t, w.sessions, c.Value, "required again")
-		if again.Scope() != account.ScopeEnrol || again.Fresh(start) {
-			t.Errorf("Scope() = %d, Fresh = %t once the rule is required again; want enrol, and not fresh: a "+
-				"password alone no longer counts as a step-up", again.Scope(), again.Fresh(start))
 		}
 	})
 
@@ -1368,24 +1349,22 @@ func TestLoadFailsOnAClosedStore(t *testing.T) {
 	}
 }
 
-// TestLoadFailsWithoutSettings checks a database whose row of the site's
-// settings is gone is an error, at Load as at Renew: never taken for no
-// session, which would sign everyone out for the server's fault.
-func TestLoadFailsWithoutSettings(t *testing.T) {
+// TestSessionsReadNoSettings checks a session is loaded and started from
+// its own row and its account's alone: no setting says what a session may
+// do, so a database whose row of the site's settings is gone loads and
+// starts sessions as ever. Settings.Get is what refuses that database.
+func TestSessionsReadNoSettings(t *testing.T) {
 	w := newWorld(t)
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
 	c := renew(t, w.sessions, uma.ID)
 	exec(t, w.store, `DELETE FROM site_settings`)
-	sess, ok, err := w.sessions.Load(t.Context(), token(t, c.Value))
-	if err == nil || ok {
-		t.Errorf("Load with no settings row = %v, %t, %v; want an error", sess, ok, err)
-	} else if !strings.Contains(err.Error(), "settings") {
-		t.Errorf("Load's error %q does not say the site's settings are missing", err)
+	if sess := loaded(t, w.sessions, c.Value, "with no settings row"); sess.Scope() != account.ScopeFull {
+		t.Errorf("Scope() = %d with no settings row, want full", sess.Scope())
 	}
-	if _, err := w.sessions.Renew(t.Context(), uma.ID, auth.MethodPasskey, firefoxOnMac); err == nil {
-		t.Error("Renew with no settings row: no error")
+	if _, err := w.sessions.Renew(t.Context(), uma.ID, auth.MethodPasskey, firefoxOnMac); err != nil {
+		t.Errorf("Renew with no settings row: %v", err)
 	}
-	if n := userSessions(t, w.store, uma.ID); n != 1 {
-		t.Errorf("%d sessions, want the one there was: neither Load nor Renew changes anything", n)
+	if n := userSessions(t, w.store, uma.ID); n != 2 {
+		t.Errorf("%d sessions, want 2", n)
 	}
 }

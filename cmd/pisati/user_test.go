@@ -217,7 +217,7 @@ func accountCommands() [][]string {
 		{"user", "sign-out", "alice"},
 		{"user", "sign-out", "--all"},
 		{"settings", "show"},
-		{"settings", "set", "mfa", "relaxed"},
+		{"settings", "set", "signup-mode", "approval"},
 	}
 }
 

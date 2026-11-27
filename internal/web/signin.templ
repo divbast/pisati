@@ -75,9 +75,10 @@ templ codeForm(l msg.Lang, v codeView) {
 }
 
 // provePasskey asks for the account's passkey, after a password that was
-// right, for an account whose rule lets no password alone through. Its
-// button is hidden: the passkey script shows it, once it can run the
-// ceremony, and a browser without script sees the heading alone.
+// right, for an account with a passkey and no TOTP key, which a password
+// alone never reaches. Its button is hidden: the passkey script shows it,
+// once it can run the ceremony, and a browser without script sees the
+// heading alone.
 templ provePasskey(l msg.Lang) {
 	<h1>{ msg.ProveTitle(l) }</h1>
 	<button type="button" hidden>{ msg.PasskeySignInButton(l) }</button>

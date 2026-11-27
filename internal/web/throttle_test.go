@@ -214,7 +214,6 @@ func TestSignInSetsDeviceCookie(t *testing.T) {
 	t.Parallel()
 
 	p := newPisati(t, options{})
-	p.setRule(account.MFARelaxed)
 	alice := p.account("alice", account.RoleUser)
 	p.password(alice, phrase)
 	w := p.post("/login", fields("alice", phrase, ""))

@@ -38,9 +38,9 @@ type NeedSecondFactor struct {
 }
 
 // NeedPasskey is a password that was right, of an account that holds a
-// passkey and whose rule does not let a password alone through: the
-// sign-in asks for one of its passkeys next, which then signs in on its
-// own. No session is signed in.
+// passkey and no TOTP key: a password alone never reaches such an
+// account, so the sign-in asks for one of its passkeys next, which then
+// signs in on its own. No session is signed in.
 type NeedPasskey struct{}
 
 // WrongCredentials is a password step that is not right: an unknown or

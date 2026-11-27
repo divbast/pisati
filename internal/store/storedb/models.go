@@ -138,7 +138,6 @@ type SiteSetting struct {
 	ID           int64
 	SignupMode   string
 	InviteMakers string
-	MfaRule      string
 }
 
 type ThrottleKey struct {

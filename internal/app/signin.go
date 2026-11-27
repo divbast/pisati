@@ -35,9 +35,9 @@ type verifier interface {
 
 // SignInDeps is what NewSignIn builds SignIn from, each required: the
 // store the sign-in's transactions run in; the use cases whose accounts,
-// credentials, flows, sessions, security log and settings it reads and
-// writes; Throttle, which slows guessing; and Verifier, which checks
-// passwords, the Hasher in main.
+// credentials, flows, sessions and security log it reads and writes;
+// Throttle, which slows guessing; and Verifier, which checks passwords,
+// the Hasher in main.
 type SignInDeps struct {
 	Store       *store.Store
 	Accounts    *Accounts
@@ -45,14 +45,13 @@ type SignInDeps struct {
 	Flows       *Flows
 	Sessions    *Sessions
 	Log         *SecurityLog
-	Settings    *Settings
 	Throttle    *Throttle
 	Verifier    verifier
 }
 
-// SignIn signs a browser in with a password and then, where the
-// account's rule asks for one, a code: a TOTP code, or a recovery code in
-// its place. Every password and code it judges goes through its Throttle
+// SignIn signs a browser in with a password and then, where the account
+// has an authenticator app, a code: a TOTP code, or a recovery code in its
+// place. Every password and code it judges goes through its Throttle
 // first, and each wrong one counts there. Its methods are safe for
 // concurrent use. The zero SignIn has no database: its methods return an
 // error.
@@ -63,7 +62,6 @@ type SignIn struct {
 	flows    *Flows
 	sessions *Sessions
 	log      *SecurityLog
-	settings *Settings
 	throttle *Throttle
 	verify   verifier
 }
@@ -94,9 +92,6 @@ func NewSignIn(d SignInDeps) (*SignIn, error) {
 	if d.Log.Made() != nil {
 		missing("Log", "a SecurityLog that NewSecurityLog made")
 	}
-	if d.Settings.Made() != nil {
-		missing("Settings", "Settings that NewSettings made")
-	}
 	if d.Throttle.Made() != nil {
 		missing("Throttle", "a Throttle that NewThrottle made")
 	}
@@ -108,7 +103,7 @@ func NewSignIn(d SignInDeps) (*SignIn, error) {
 	}
 	return &SignIn{
 		store: d.Store, accounts: d.Accounts, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log,
-		settings: d.Settings, throttle: d.Throttle, verify: d.Verifier,
+		throttle: d.Throttle, verify: d.Verifier,
 	}, nil
 }
 
@@ -190,13 +185,13 @@ var (
 //   - *WrongCredentials, unless a.Username, with the space around it
 //     dropped, names an account whose password is a.Password, exactly as
 //     it was typed, which counts a failure on the counter that judged it;
-//   - for the right password, what the account's rule asks for next, as
-//     account.Account.AfterPassword says under the site's MFA rule:
-//     *NeedSecondFactor, with the cookie of a new second step, which
-//     replaces the browser's flow a.Flow; *NeedPasskey; or, when the
-//     password is all the rule asks for, the end of the sign-in, with
-//     auth.MethodPassword, a.Session and a.Device, as finish gives it, in
-//     a transaction of its own.
+//   - for the right password, what the account asks for next, as
+//     account.Account.AfterPassword says: *NeedSecondFactor, with the
+//     cookie of a new second step, which replaces the browser's flow
+//     a.Flow; *NeedPasskey; or, for an account with neither a TOTP key nor
+//     a passkey, the end of the sign-in, with auth.MethodPassword,
+//     a.Session and a.Device, as finish gives it, in a transaction of its
+//     own, to a session that may only enrol a second factor.
 //
 // Every attempt reads the database once, in one statement that finds the
 // account and its hash, for a name that is no username too. Then the
@@ -244,11 +239,7 @@ func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error
 		}
 		return &WrongCredentials{}, nil
 	}
-	settings, err := s.settings.Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	switch next := acct.AfterPassword(settings.MFA); next {
+	switch next := acct.AfterPassword(); next {
 	case account.NextSecondFactor, account.NextPasskey:
 		// A right password that another factor follows: judged again,
 		// counted nowhere.
@@ -510,18 +501,18 @@ func withTOTP(first FirstFactor) (auth.Method, error) {
 }
 
 // finish ends the sign-in of the account user with m, from agent and the
-// browser whose device cookie is device, once every factor its rule
-// asks for is right, inside the transaction q runs in, and returns what it
-// comes to, by the account as q reads it. For a
-// sign-in with a recovery code, which the step has spent, it records
-// recovery-code-used first, whatever the account's state. Then:
+// browser whose device cookie is device, once every factor it asks for is
+// right, inside the transaction q runs in, and returns what it comes to,
+// by the account as q reads it. For a sign-in with a recovery code, which
+// the step has spent, it records recovery-code-used first, whatever the
+// account's state. Then:
 //   - *Waiting for an account whose application is waiting, and *Disabled
 //     for one turned off, each with no session;
 //   - for an active account, *SignedIn: old, the session the request came
 //     with, ended; a new session, as Sessions.renew starts one, with the
-//     scope account.Account.Scope gives m under the site's MFA rule; the
-//     browser's new device cookie, as Throttle.succeed gives it; and
-//     signed-in recorded, through the transaction's one log;
+//     scope account.Account.Scope gives m; the browser's new device
+//     cookie, as Throttle.succeed gives it; and signed-in recorded,
+//     through the transaction's one log;
 //   - *Throttled, beside errThrottled, so that the transaction rolls back,
 //     when the throttle, judging the sign-in again as it records it, no
 //     longer admits it, whatever the account's state;
@@ -566,10 +557,6 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, user auth.UserI
 	default:
 		return nil, fmt.Errorf("the account %d has the state %d, which app.SignIn does not know, %s", user, acct.State, bug)
 	}
-	settings, err := settingsIn(ctx, q)
-	if err != nil {
-		return nil, err
-	}
 	if err := s.sessions.destroyIn(ctx, q, old); err != nil {
 		return nil, err
 	}
@@ -584,5 +571,5 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, user auth.UserI
 	if err := log.record(ctx, user, Event{Kind: EventSignedIn, Method: m, Actor: ActorAccount, Agent: agent}); err != nil {
 		return nil, err
 	}
-	return &SignedIn{Session: cookie, Device: fresh, Scope: acct.Scope(settings.MFA, m)}, nil
+	return &SignedIn{Session: cookie, Device: fresh, Scope: acct.Scope(m)}, nil
 }

@@ -4,13 +4,15 @@
 // The accounts a browser test's Pisati starts with, written into its
 // database before pisati serve starts: each an active user, made as the
 // operator makes one and set up, with its password hashed as Pisati
-// hashes one, while no process has the database open; then pisati user
-// show must read each back, so that a name Pisati refuses fails at once.
-// Pisati has no command that makes an account yet: this gives way to
-// pisati user create once that exists.
+// hashes one, and, when the test asks, a session it is signed in to,
+// while no process has the database open; then pisati user show must read
+// each back, so that a name Pisati refuses fails at once. Pisati has no
+// command that makes an account yet, and no way yet for a browser to set
+// up a second factor, which every full sign-in needs: this gives way to
+// pisati user create and enrolment once they exist.
 
 import { spawn } from "node:child_process";
-import { argon2Sync, randomBytes } from "node:crypto";
+import { argon2Sync, createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -19,12 +21,36 @@ import { DatabaseSync } from "node:sqlite";
 export interface User {
   readonly username: string;
   readonly password: string;
+  /**
+   * The value of a session cookie that names a full session of the user,
+   * as a passkey signs one in; "" for none.
+   */
+  readonly session: string;
 }
 
-/** The user username, who signs in with password. */
+/** The user username, who signs in with password, with no session. */
 export function user(username: string, password: string): User {
-  return { username, password };
+  return { username, password, session: "" };
 }
+
+/**
+ * someone, signed in to a full session that the cookie value session
+ * names: a value that newSession made.
+ */
+export function signedIn(someone: User, session: string): User {
+  return { ...someone, session };
+}
+
+/**
+ * A new session cookie's value, as Pisati spells a session's ID: 32
+ * random bytes, in base64url, unpadded.
+ */
+export function newSession(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+/** How long a session is live after its last use, as Pisati's is. */
+const sessionIdle = 7 * 24 * 60 * 60 * 1000;
 
 /** The argon2id settings Pisati hashes a password with. */
 const argon2 = { memory: 65_536, passes: 3, parallelism: 4, tagLength: 32 } as const;
@@ -67,8 +93,9 @@ function hashOf(password: string): string {
 
 /**
  * Writes users into the database at path, which pisati migrate has made
- * and no process has open, and sets the site's MFA rule to relaxed, so
- * that a password alone signs a user in.
+ * and no process has open, each with its session, if it has one: signed
+ * in with a passkey now, from a browser and system Pisati does not know,
+ * and kept, as Pisati keeps one, by the SHA-256 of its ID's 32 bytes.
  */
 function addUsers(path: string, users: readonly User[]): void {
   const db = new DatabaseSync(path);
@@ -78,9 +105,14 @@ function addUsers(path: string, users: readonly User[]): void {
         enrolled_at)
       VALUES (?, ?, 'user', 'active', 'cli', ?, ?, ?, ?)`,
     );
+    const session = db.prepare(
+      `INSERT INTO sessions (public_id, id_hash, user_id, method, role_seen, agent_browser, agent_system,
+        signed_in_at, created_at, last_seen_at, expires_at)
+      VALUES (?, ?, ?, 'passkey', 'user', 'other', 'other', ?, ?, ?, ?)`,
+    );
     const now = Date.now();
     for (const each of users) {
-      insert.run(
+      const made = insert.run(
         publicID([...randomBytes(16)]),
         each.username,
         randomBytes(32),
@@ -88,8 +120,19 @@ function addUsers(path: string, users: readonly User[]): void {
         now,
         now,
       );
+      if (each.session !== "") {
+        const digest = createHash("sha256").update(Buffer.from(each.session, "base64url")).digest();
+        session.run(
+          publicID([...randomBytes(16)]),
+          digest,
+          made.lastInsertRowid,
+          now,
+          now,
+          now,
+          now + sessionIdle,
+        );
+      }
     }
-    db.exec("UPDATE site_settings SET mfa_rule = 'relaxed'");
   } finally {
     db.close();
   }

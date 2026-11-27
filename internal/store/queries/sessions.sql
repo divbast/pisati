@@ -8,10 +8,8 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetSession :one
 -- GetSession returns the session whose ID hashes to id_hash, in one read
--- with its account, the sign-in methods the account holds counted as
--- AccountByID counts them, and the site's MFA rule: NULL when the row of
--- the site's settings is missing, which the outer join tells apart from
--- no session.
+-- with its account and the sign-in methods the account holds, counted as
+-- AccountByID counts them.
 SELECT
     s.id, s.public_id, s.method, s.role_seen, s.agent_browser, s.agent_system,
     s.signed_in_at, s.step_up_at, s.created_at, s.last_seen_at, s.expires_at,
@@ -20,11 +18,9 @@ SELECT
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
     (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
     u.password_hash IS NOT NULL AS has_password,
-    u.totp_secret IS NOT NULL AS has_totp,
-    settings.mfa_rule
+    u.totp_secret IS NOT NULL AS has_totp
 FROM sessions AS s
 JOIN users AS u ON u.id = s.user_id
-LEFT JOIN site_settings AS settings ON settings.id = 1
 WHERE s.id_hash = ?;
 
 -- name: TouchSession :execrows

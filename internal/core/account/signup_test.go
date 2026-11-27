@@ -39,7 +39,7 @@ func TestEntryFor(t *testing.T) {
 
 func TestCanInviteDeleteSetRole(t *testing.T) {
 	byAdmins := account.Settings{Invites: account.InvitesByAdmins}
-	byEveryone := account.Settings{Invites: account.InvitesByEveryone, Signup: account.SignupOpen, MFA: relaxed}
+	byEveryone := account.Settings{Invites: account.InvitesByEveryone, Signup: account.SignupOpen}
 	for _, c := range []struct {
 		r             account.Role
 		admins, every bool

@@ -8,9 +8,8 @@
 // An account is named by a Username, from ParseUsername, and shown in
 // URLs and pages by a PublicID, which NewPublicID makes from random bytes
 // and ParsePublicID reads back. Its Role and State, and the site's
-// Settings (its SignupMode, its InviteMakers and its MFARule), are closed
-// sets that the database holds as their String, and Parse functions read
-// back.
+// Settings (its SignupMode and its InviteMakers), are closed sets that the
+// database holds as their String, and Parse functions read back.
 //
 // An Account says what a session signed in with a given auth.Method may
 // do (Scope), whether that sign-in counts as a step-up (StepUpCounts),
@@ -102,15 +101,12 @@ type Role uint8
 const (
 	// RoleUser is an account with no rights beyond its own.
 	RoleUser Role = iota + 1
-	// RoleTrusted is a user the site's admins trust. The relaxed MFA rule
-	// reaches it as it reaches a user.
+	// RoleTrusted is a user the site's admins trust.
 	RoleTrusted
-	// RoleAdmin is an account that runs the site beside its owner. The
-	// relaxed MFA rule never reaches it.
+	// RoleAdmin is an account that runs the site beside its owner.
 	RoleAdmin
 	// RoleOwner is the one account that owns the site. It is given and
-	// taken only by moving ownership, never by a role change, and the
-	// relaxed MFA rule never reaches it.
+	// taken only by moving ownership, never by a role change.
 	RoleOwner
 )
 
@@ -136,9 +132,9 @@ func ParseRole(s string) (Role, error) {
 	return parse(s, RoleUser, "a role")
 }
 
-// Privileged reports whether r is the owner or an admin: a role that the
-// relaxed MFA rule never reaches, and that may always make invites. It is
-// false for the zero Role and any value that is not one of the constants.
+// Privileged reports whether r is the owner or an admin: a role that may
+// always make invites. It is false for the zero Role and any value that is
+// not one of the constants.
 func (r Role) Privileged() bool {
 	switch r {
 	case RoleAdmin, RoleOwner:

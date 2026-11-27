@@ -54,6 +54,8 @@ func TestAccessByScope(t *testing.T) {
 		location string
 	}{
 		{"a full session", auth.MethodPasskey, http.StatusOK, ""},
+		{"a password alone", auth.MethodPassword, http.StatusSeeOther, "/enrol"},
+		{"the provider alone", auth.MethodProvider, http.StatusSeeOther, "/enrol"},
 		{"an enrolment session", auth.MethodEnrolment, http.StatusSeeOther, "/enrol"},
 		{"a recovered session not yet set up", auth.MethodPasswordRecovery, http.StatusSeeOther, "/enrol"},
 	} {
@@ -70,49 +72,32 @@ func TestAccessByScope(t *testing.T) {
 	wantRedirect(t, p.do(request{method: http.MethodHead, target: "/account"}), "/login?next=%2Faccount", "a HEAD with no session")
 }
 
-func TestRuleBackToRequiredLimitsSessions(t *testing.T) {
+// TestPasswordOnlyMustEnrolWhateverItsRole: a session signed in with a
+// password alone may only enrol a second factor, whatever its account's
+// role, and is kept to do that. Promoted to admin, it is still sent to
+// enrol, under a new ID.
+func TestPasswordOnlyMustEnrolWhateverItsRole(t *testing.T) {
 	t.Parallel()
 
 	p := newPisati(t, options{})
-	p.setRule(account.MFARelaxed)
 	uma := p.account("uma", account.RoleUser)
 	if _, err := p.store.DB().ExecContext(t.Context(), `UPDATE users SET password_hash = 'stored' WHERE id = ?`, uma.ID); err != nil {
 		t.Fatal(err)
 	}
 	c := p.signIn(uma, auth.MethodPassword, firefoxOnMac)
-	if w := p.do(request{target: "/account", cookies: []*http.Cookie{c}}); w.Code != http.StatusOK {
-		t.Fatalf("a password alone under the relaxed rule: GET /account = %d, want 200", w.Code)
-	}
-
-	p.setRule(account.MFARequired)
 	w := p.do(request{target: "/account", cookies: []*http.Cookie{c}})
-	wantRedirect(t, w, "/enrol", "the rule required again")
+	wantRedirect(t, w, "/enrol", "a user's password alone")
 	if _, set := sessionCookieOf(t, w); set {
 		t.Error("the answer sets a session cookie, want the session kept as it is")
 	}
 	if !p.loads(c.Value) {
 		t.Error("the session is gone, want it kept, to set up a second factor")
 	}
-}
-
-func TestPromotedPasswordOnlyMustEnrol(t *testing.T) {
-	t.Parallel()
-
-	p := newPisati(t, options{})
-	p.setRule(account.MFARelaxed)
-	uma := p.account("uma", account.RoleUser)
-	if _, err := p.store.DB().ExecContext(t.Context(), `UPDATE users SET password_hash = 'stored' WHERE id = ?`, uma.ID); err != nil {
-		t.Fatal(err)
-	}
-	c := p.signIn(uma, auth.MethodPassword, firefoxOnMac)
-	if w := p.do(request{target: "/account", cookies: []*http.Cookie{c}}); w.Code != http.StatusOK {
-		t.Fatalf("a password alone under the relaxed rule: GET /account = %d, want 200", w.Code)
-	}
 
 	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
-	w := p.do(request{target: "/account", cookies: []*http.Cookie{c}})
+	w = p.do(request{target: "/account", cookies: []*http.Cookie{c}})
 	wantRedirect(t, w, "/enrol", "promoted to admin")
 	next, set := sessionCookieOf(t, w)
 	if !set || next.Value == c.Value {

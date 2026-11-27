@@ -66,14 +66,10 @@ func settingsIn(ctx context.Context, q *storedb.Queries) (account.Settings, erro
 	if err != nil {
 		errs = append(errs, err)
 	}
-	mfa, err := account.ParseMFARule(row.MfaRule)
-	if err != nil {
-		errs = append(errs, err)
-	}
 	if err := errors.Join(errs...); err != nil {
 		return account.Settings{}, fmt.Errorf("the site's settings in the database cannot be read: %w", err)
 	}
-	return account.Settings{Signup: signup, Invites: invites, MFA: mfa}, nil
+	return account.Settings{Signup: signup, Invites: invites}, nil
 }
 
 // Set replaces the site's settings with set. A value that is not one of
@@ -106,11 +102,11 @@ func (s *Settings) Change(ctx context.Context, change func(*account.Settings) er
 		if err := change(&set); err != nil {
 			return err
 		}
-		signup, invites, mfa := set.Signup.String(), set.Invites.String(), set.MFA.String()
-		if signup == "" || invites == "" || mfa == "" {
+		signup, invites := set.Signup.String(), set.Invites.String()
+		if signup == "" || invites == "" {
 			return fmt.Errorf("app.Settings was given a setting that is not one of its constants, %s", bug)
 		}
-		n, err := q.SetSiteSettings(ctx, storedb.SetSiteSettingsParams{SignupMode: signup, InviteMakers: invites, MfaRule: mfa})
+		n, err := q.SetSiteSettings(ctx, storedb.SetSiteSettingsParams{SignupMode: signup, InviteMakers: invites})
 		if err != nil {
 			return fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
 		}

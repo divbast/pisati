@@ -139,7 +139,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.steps, err = app.NewSignIn(app.SignInDeps{
 		Store: o.store, Accounts: p.accounts, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions,
-		Log: securityLog, Settings: p.settings, Throttle: p.throttle, Verifier: newCheapVerifier(t),
+		Log: securityLog, Throttle: p.throttle, Verifier: newCheapVerifier(t),
 	}); err != nil {
 		t.Fatalf("NewSignIn: %v", err)
 	}
@@ -400,17 +400,6 @@ func (p *pisati) signIn(a account.Account, m auth.Method, agent auth.Agent) *htt
 		p.t.Fatalf("Renew(%s, %s): %v", a.Username, m, err)
 	}
 	return requestCookie(c.Name, c.Value)
-}
-
-// setRule sets the site's MFA rule to rule, failing the test on an error.
-func (p *pisati) setRule(rule account.MFARule) {
-	p.t.Helper()
-	if _, err := p.settings.Change(p.t.Context(), func(s *account.Settings) error {
-		s.MFA = rule
-		return nil
-	}); err != nil {
-		p.t.Fatalf("set the MFA rule to %s: %v", rule, err)
-	}
 }
 
 // loads reports whether the session cookie value names a live session.

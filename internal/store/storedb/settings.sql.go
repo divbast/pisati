@@ -10,19 +10,18 @@ import (
 )
 
 const setSiteSettings = `-- name: SetSiteSettings :execrows
-UPDATE site_settings SET signup_mode = ?, invite_makers = ?, mfa_rule = ? WHERE id = 1
+UPDATE site_settings SET signup_mode = ?, invite_makers = ? WHERE id = 1
 `
 
 type SetSiteSettingsParams struct {
 	SignupMode   string
 	InviteMakers string
-	MfaRule      string
 }
 
 // SetSiteSettings replaces the site's settings, and returns how many rows
 // it changed: 1, as the migration makes the one row.
 func (q *Queries) SetSiteSettings(ctx context.Context, arg SetSiteSettingsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setSiteSettings, arg.SignupMode, arg.InviteMakers, arg.MfaRule)
+	result, err := q.db.ExecContext(ctx, setSiteSettings, arg.SignupMode, arg.InviteMakers)
 	if err != nil {
 		return 0, err
 	}
@@ -30,19 +29,18 @@ func (q *Queries) SetSiteSettings(ctx context.Context, arg SetSiteSettingsParams
 }
 
 const siteSettings = `-- name: SiteSettings :one
-SELECT signup_mode, invite_makers, mfa_rule FROM site_settings WHERE id = 1
+SELECT signup_mode, invite_makers FROM site_settings WHERE id = 1
 `
 
 type SiteSettingsRow struct {
 	SignupMode   string
 	InviteMakers string
-	MfaRule      string
 }
 
 // SiteSettings returns the site's settings, from their one row.
 func (q *Queries) SiteSettings(ctx context.Context) (SiteSettingsRow, error) {
 	row := q.db.QueryRowContext(ctx, siteSettings)
 	var i SiteSettingsRow
-	err := row.Scan(&i.SignupMode, &i.InviteMakers, &i.MfaRule)
+	err := row.Scan(&i.SignupMode, &i.InviteMakers)
 	return i, err
 }

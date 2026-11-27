@@ -5,46 +5,10 @@ package account
 
 // Settings are the site's settings that an admin changes with the CLI,
 // and the database keeps. The zero Settings are the defaults: sign-up
-// closed, invites made by admins, and MFA required.
+// closed, and invites made by admins.
 type Settings struct {
 	Signup  SignupMode
 	Invites InviteMakers
-	MFA     MFARule
-}
-
-// MFARule is how much a sign-in must prove. The zero MFARule is
-// MFARequired, the default; String spells each as the database holds it,
-// and ParseMFARule reads that spelling back.
-type MFARule uint8
-
-// The MFA rules.
-const (
-	// MFARequired is the default: a sign-in is a passkey, or a password
-	// or the OIDC provider with a second factor.
-	MFARequired MFARule = iota
-	// MFARelaxed lets users and trusted users keep a password alone, and
-	// sign in with the OIDC provider alone when its token asserts no
-	// second factor. It never reaches the owner or admins.
-	MFARelaxed
-)
-
-// String returns r as the database spells it, as in relaxed; "" for any
-// value that is not one of the constants.
-func (r MFARule) String() string {
-	switch r {
-	case MFARequired:
-		return "required"
-	case MFARelaxed:
-		return "relaxed"
-	}
-	return ""
-}
-
-// ParseMFARule returns the MFARule that String spells as s, or
-// MFARequired and an error wrapping ErrInvalid for any other s, ""
-// included. Its errors never repeat s.
-func ParseMFARule(s string) (MFARule, error) {
-	return parse(s, MFARequired, "the MFA rule")
 }
 
 // SignupMode is how someone without an invite may get an account. The

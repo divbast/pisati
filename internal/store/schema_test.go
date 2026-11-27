@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,19 +88,42 @@ func TestMigrateToAccounts(t *testing.T) {
 	ctx := t.Context()
 
 	t.Run("the site's settings start as the defaults, in one row", func(t *testing.T) {
-		var signup, invites, mfa string
-		if err := s.DB().QueryRowContext(ctx, `SELECT signup_mode, invite_makers, mfa_rule FROM site_settings WHERE id = 1`).
-			Scan(&signup, &invites, &mfa); err != nil {
+		var signup, invites string
+		if err := s.DB().QueryRowContext(ctx, `SELECT signup_mode, invite_makers FROM site_settings WHERE id = 1`).
+			Scan(&signup, &invites); err != nil {
 			t.Fatal(err)
 		}
-		if signup != "closed" || invites != "admins" || mfa != "required" {
-			t.Errorf("settings = %s, %s, %s; want closed, admins, required", signup, invites, mfa)
+		if signup != "closed" || invites != "admins" {
+			t.Errorf("settings = %s, %s; want closed, admins", signup, invites)
+		}
+		// Every account proves a second factor, so no setting says
+		// otherwise.
+		var columns []string
+		rows, err := s.DB().QueryContext(ctx, `SELECT name FROM pragma_table_info('site_settings') ORDER BY cid`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatal(err)
+			}
+			columns = append(columns, name)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"id", "signup_mode", "invite_makers"}; !slices.Equal(columns, want) {
+			t.Errorf("site_settings has the columns %q, want %q", columns, want)
 		}
 		if _, err := s.DB().ExecContext(ctx, `INSERT INTO site_settings (id) VALUES (2)`); err == nil {
 			t.Error("a second settings row was stored")
 		}
-		if _, err := s.DB().ExecContext(ctx, `UPDATE site_settings SET mfa_rule = 'none'`); err == nil {
-			t.Error("an MFA rule outside the set was stored")
+		if _, err := s.DB().ExecContext(ctx, `UPDATE site_settings SET signup_mode = 'none'`); err == nil {
+			t.Error("a sign-up mode outside the set was stored")
+		}
+		if _, err := s.DB().ExecContext(ctx, `UPDATE site_settings SET invite_makers = 'none'`); err == nil {
+			t.Error("an invites setting outside the set was stored")
 		}
 	})
 

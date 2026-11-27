@@ -80,11 +80,11 @@ func (w *signInWorld) liveRowsOf(t *testing.T, user auth.UserID, device app.Devi
 	return n
 }
 
-// passwordAlone makes the active user name, whom a password alone signs
-// in, as the relaxed rule allows, and returns the account.
+// passwordAlone makes the active user name, with a password and no second
+// factor, whom a password alone signs in to a session that may only enrol
+// one, and returns the account.
 func (w *signInWorld) passwordAlone(t *testing.T, name string) account.Account {
 	t.Helper()
-	w.rule(t, account.MFARelaxed)
 	a := w.account(t, name, account.RoleUser, account.StateActive)
 	w.password(t, a.ID, alicePhrase)
 	return a
@@ -988,7 +988,6 @@ func TestCopiedDeviceCookie(t *testing.T) {
 // its row with it.
 func TestDeviceCookieKeepsTwenty(t *testing.T) {
 	w := newSignInWorld(t)
-	w.rule(t, account.MFARelaxed)
 	var cookie app.DeviceCookie
 	var first app.DeviceCookie
 	var accounts []account.Account
@@ -1304,7 +1303,6 @@ func TestNoDeviceWithoutASession(t *testing.T) {
 	for _, st := range []account.State{account.StatePending, account.StateDisabled} {
 		t.Run(st.String(), func(t *testing.T) {
 			w := newSignInWorld(t)
-			w.rule(t, account.MFARelaxed)
 			a := w.account(t, "alice", account.RoleUser, st)
 			w.password(t, a.ID, alicePhrase)
 			w.setFailures(t, "alice", 3)

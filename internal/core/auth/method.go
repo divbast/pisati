@@ -14,8 +14,8 @@ const (
 	MethodPasskey Method = iota + 1
 	// MethodPasswordTOTP is a password, then a TOTP code.
 	MethodPasswordTOTP
-	// MethodPassword is a password alone, for an account the rule lets
-	// keep one.
+	// MethodPassword is a password alone, for an account with no second
+	// factor, which then signs in to set one up.
 	MethodPassword
 	// MethodPasswordRecovery is a password, then a recovery code: it signs
 	// in a recovered session.

@@ -155,11 +155,11 @@ func (s *Sessions) Made() error {
 }
 
 // Session is a live session, as Load finds it: its account, as the
-// database holds it at the load, sign-in methods counted, with the site's
-// MFA rule then, and how and when the session signed in. What it may do
-// is decided from those, as they are now: a change to the account or the
-// rule applies at the session's next request. The zero Session is no
-// session: it has no account, its Scope is none, and it is never Fresh.
+// database holds it at the load, sign-in methods counted, and how and
+// when the session signed in. What it may do is decided from those, as
+// they are now: a change to the account applies at the session's next
+// request. The zero Session is no session: it has no account, its Scope
+// is none, and it is never Fresh.
 type Session struct {
 	// id is the session's row, and digest its ID's SHA-256 when it was
 	// loaded, which Rotate replaces only while it is still the row's.
@@ -167,7 +167,6 @@ type Session struct {
 	digest   auth.Digest
 	publicID account.PublicID
 	account  account.Account
-	rule     account.MFARule
 	method   auth.Method
 	roleSeen account.Role
 	// stepUp is the session's last step-up, the zero time when it has
@@ -200,20 +199,20 @@ func (s Session) PublicID() account.PublicID {
 }
 
 // Scope returns what the session may do: account.Account.Scope of its
-// account and method, under the site's MFA rule, as Load read them. So a
-// pending or disabled account's session is never account.ScopeFull, and
-// a rule made stricter since the sign-in applies to it.
+// account and method, as Load read them. So a pending or disabled
+// account's session is never account.ScopeFull, and nor is a session
+// signed in with a password alone.
 func (s Session) Scope() account.Scope {
-	return s.account.Scope(s.rule, s.method)
+	return s.account.Scope(s.method)
 }
 
 // Fresh reports whether, at now, the session may do what needs a step-up:
 // its last step-up is less than auth.StepUpWindow before now, by
-// auth.StepUpFresh, and its method counts as one for its account under the
-// rule, by account.Account.StepUpCounts. A session that never stepped up
-// is not fresh.
+// auth.StepUpFresh, and its method counts as one for its account, by
+// account.Account.StepUpCounts. A session that never stepped up is not
+// fresh.
 func (s Session) Fresh(now time.Time) bool {
-	return auth.StepUpFresh(s.stepUp, now) && s.account.StepUpCounts(s.rule, s.method)
+	return auth.StepUpFresh(s.stepUp, now) && s.account.StepUpCounts(s.method)
 }
 
 // RotateDue reports whether the session's account has another role than
@@ -278,11 +277,11 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 // session in together with what goes with it. The session has a new ID
 // and public ID, and records m, the time as when it first signed in,
 // agent, the account's role, and a step-up at the time when m counts as
-// one for the account under the site's rule. It leaves every other session as it is, but that it ends
-// those of the account that have expired, and, of its live ones, all but
-// the SessionsPerAccount most recently used: a caller signing a user in
-// destroys the session the request came with itself, so that an ID known
-// before never names the new session.
+// one for the account. It leaves every other session as it is, but that
+// it ends those of the account that have expired, and, of its live ones,
+// all but the SessionsPerAccount most recently used: a caller signing a
+// user in destroys the session the request came with itself, so that an
+// ID known before never names the new session.
 //
 // An account turned off gets no session: a *Conflict. A user that is not
 // positive, or names no account, an m that is not one of auth's methods,
@@ -317,10 +316,6 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, user auth.User
 	case acct.State == account.StateDisabled:
 		return http.Cookie{}, fmt.Errorf("the account %d is turned off, so no session is started for it: %w", user, &Conflict{})
 	}
-	settings, err := settingsIn(ctx, q)
-	if err != nil {
-		return http.Cookie{}, err
-	}
 	tok, err := s.newToken()
 	if err != nil {
 		return http.Cookie{}, err
@@ -335,7 +330,7 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, user auth.User
 	}
 	now := s.clock().UnixMilli()
 	var stepUp sql.NullInt64
-	if acct.StepUpCounts(settings.MFA, m) {
+	if acct.StepUpCounts(m) {
 		stepUp = sql.NullInt64{Int64: now, Valid: true}
 	}
 	digest := tok.Digest()
@@ -367,8 +362,8 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, user auth.User
 // Load returns the live session that t names, or false when it names
 // none: the zero Token, which it refuses without reading the database, an
 // ID with no session, or a session that has expired, which it deletes. It
-// reads the session, its account with the sign-in methods the account
-// holds, and the site's MFA rule, in one read. A live session last seen
+// reads the session and its account with the sign-in methods the account
+// holds, in one read. A live session last seen
 // auth.TouchInterval or more ago is touched: its time of last use set to
 // now, and its expiry moved to match. Concurrent loads of one session
 // touch it once. A failure to read the session, or a row holding what
@@ -438,7 +433,7 @@ func (s *Sessions) Load(ctx context.Context, t auth.Token) (Session, bool, error
 
 // sessionOf returns the Session a row of GetSession holds, loaded by the
 // ID whose SHA-256 is digest, or an error when the row holds a value this
-// Pisati does not write, or no MFA rule, the settings' row missing.
+// Pisati does not write.
 func sessionOf(r storedb.GetSessionRow, digest auth.Digest) (Session, error) {
 	var errs []error
 	row := storedb.ListAccountsRow{
@@ -464,18 +459,11 @@ func sessionOf(r storedb.GetSessionRow, digest auth.Digest) (Session, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
-	var rule account.MFARule
-	if !r.MfaRule.Valid {
-		errs = append(errs, errors.New("the row of the site's settings is missing: the database's schema is damaged; "+
-			"restore a backup with pisati restore"))
-	} else if rule, err = account.ParseMFARule(r.MfaRule.String); err != nil {
-		errs = append(errs, err)
-	}
 	if err := errors.Join(errs...); err != nil {
 		return Session{}, fmt.Errorf("a session in the database cannot be read: %w", err)
 	}
 	sess := Session{
-		id: r.ID, digest: digest, publicID: public, account: acct, rule: rule, method: method, roleSeen: roleSeen,
+		id: r.ID, digest: digest, publicID: public, account: acct, method: method, roleSeen: roleSeen,
 		created: time.UnixMilli(r.CreatedAt).UTC(),
 	}
 	if r.StepUpAt.Valid {

@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 
 	"github.com/divbast/pisati/internal/core/account"
 )
@@ -14,7 +13,7 @@ import (
 // settingsCmd is pisati settings.
 type settingsCmd struct {
 	Show settingsShowCmd `cmd:"" help:"Show the site's settings."`
-	Set  settingsSetCmd  `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open), invites (admins or everyone) or mfa (required or relaxed). The change applies at once, also to a pisati serve that runs."`
+	Set  settingsSetCmd  `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open) or invites (admins or everyone). The change applies at once, also to a pisati serve that runs."`
 }
 
 // settingsShowCmd is pisati settings show.
@@ -22,14 +21,9 @@ type settingsShowCmd struct{}
 
 // settingsSetCmd is pisati settings set.
 type settingsSetCmd struct {
-	Name  string `arg:"" help:"The setting: signup-mode, invites or mfa."`
-	Value string `arg:"" help:"Its new value: for signup-mode, closed, approval or open; for invites, admins or everyone; for mfa, required or relaxed."`
+	Name  string `arg:"" help:"The setting: signup-mode or invites."`
+	Value string `arg:"" help:"Its new value: for signup-mode, closed, approval or open; for invites, admins or everyone."`
 }
-
-// relaxedLine is what pisati settings set mfa relaxed prints after the
-// change.
-const relaxedLine = "The MFA rule is now relaxed: users and trusted users may sign in with a password alone. The " +
-	"owner and admins still need a passkey, or a password and a code. This is a recorded deviation from ASVS."
 
 // siteSetting is one of the settings pisati settings shows and sets:
 // its name on the command line, what it may be, and how it is read from
@@ -61,14 +55,6 @@ func siteSettings() []siteSetting {
 				return err
 			},
 		},
-		{
-			name: "mfa", values: "required or relaxed",
-			get: func(s account.Settings) string { return s.MFA.String() },
-			set: func(s *account.Settings, v string) (err error) {
-				s.MFA, err = account.ParseMFARule(v)
-				return err
-			},
-		},
 	}
 }
 
@@ -89,13 +75,12 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 }
 
 // Run changes the setting c names to the value c gives, reading and
-// saving the settings in one transaction, and says so; for mfa relaxed, it
-// also says what the relaxed rule allows.
+// saving the settings in one transaction, and says so.
 func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
 		setting, ok := settingNamed(c.Name)
 		if !ok {
-			return fmt.Errorf("there is no setting named %q. The settings are signup-mode, invites and mfa", c.Name)
+			return fmt.Errorf("there is no setting named %q. The settings are signup-mode and invites", c.Name)
 		}
 		s, err := st.settings.Change(ctx, func(s *account.Settings) error {
 			if err := setting.set(s, c.Value); err != nil {
@@ -106,14 +91,8 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(h.Stdout, "The setting %s is now %s.\n", setting.name, setting.get(s)); err != nil {
-			return err
-		}
-		if setting.name == "mfa" && s.MFA == account.MFARelaxed {
-			_, err := io.WriteString(h.Stdout, relaxedLine+"\n")
-			return err
-		}
-		return nil
+		_, err = fmt.Fprintf(h.Stdout, "The setting %s is now %s.\n", setting.name, setting.get(s))
+		return err
 	})
 }
 

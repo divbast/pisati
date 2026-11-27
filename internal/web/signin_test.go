@@ -472,7 +472,8 @@ func TestSignInEndsAtTheAccountsState(t *testing.T) {
 		wantFlowCleared(t, w, "the right code of a "+tc.state.String()+" account")
 	}
 
-	// The passkey of an account whose rule lets no password alone through.
+	// The passkey of an account with a passkey and no TOTP key, which a
+	// password alone never reaches.
 	a := p.account("pat", account.RoleUser)
 	p.password(a, phrase)
 	p.passkey(a)
@@ -493,9 +494,8 @@ func TestSignInEndsAtTheAccountsState(t *testing.T) {
 		t.Error("the password of a passkey account started a flow")
 	}
 
-	// A password alone, where the rule lets one through, is the last
+	// A password alone, of an account with no second factor, is the last
 	// factor.
-	p.setRule(account.MFARelaxed)
 	for _, tc := range []struct {
 		state       account.State
 		title, body string
@@ -557,7 +557,6 @@ func TestSignInHonoursNext(t *testing.T) {
 	t.Parallel()
 
 	p := newPisati(t, options{})
-	p.setRule(account.MFARelaxed)
 	bob := p.account("bob", account.RoleUser)
 	p.password(bob, phrase)
 	alice, key := p.withCode("alice")
@@ -615,7 +614,6 @@ func TestSignInReplacesSession(t *testing.T) {
 	t.Parallel()
 
 	p := newPisati(t, options{})
-	p.setRule(account.MFARelaxed)
 	bob := p.account("bob", account.RoleUser)
 	alice := p.account("alice", account.RoleUser)
 	p.password(alice, phrase)
@@ -628,13 +626,13 @@ func TestSignInReplacesSession(t *testing.T) {
 		method: http.MethodPost, target: "/login", body: fields("alice", phrase, "").Encode(), header: firefox,
 		cookies: []*http.Cookie{old},
 	})
-	session := p.wantSignedIn(w, alice, "/account")
+	p.wantSignedIn(w, alice, "/account")
 	if p.loads(old.Value) {
 		t.Error("bob's session is still live after alice signed in from its browser")
 	}
-	_, doc := p.page("/account", http.StatusOK, session)
-	if !strings.Contains(text(doc), "Firefox on macOS") {
-		t.Error("the account's page does not list the new session as Firefox on macOS, the browser it signed in from")
+	if n := countRows(t, p, `SELECT count(*) FROM sessions WHERE user_id = ? AND agent_browser = 'firefox' AND
+		agent_system = 'macos'`, alice.ID); n != 1 {
+		t.Errorf("alice has %d sessions from Firefox on macOS, the browser she signed in from, want 1", n)
 	}
 	if n := countRows(t, p, `SELECT count(*) FROM sessions WHERE user_id = ?`, bob.ID); n != 0 {
 		t.Errorf("bob has %d sessions, want none", n)
@@ -684,12 +682,11 @@ func FuzzSignInForm(f *testing.F) {
 		f.Add(seed[0], seed[1], seed[2], seed[3])
 	}
 	// One store, with its keyring, for every input, holding an account a
-	// password alone signs in and one with a second step; a site of its
-	// own for each input.
+	// password alone signs in to enrol a second factor, and one with a
+	// second step; a site of its own for each input.
 	s := newStore(f)
 	keys := newKeyring(f, s)
 	setup := newPisati(f, options{store: s, keys: keys})
-	setup.setRule(account.MFARelaxed)
 	setup.password(setup.account("alice", account.RoleUser), phrase)
 	setup.withCode("tess")
 	f.Fuzz(func(t *testing.T, username, typed, next, code string) {

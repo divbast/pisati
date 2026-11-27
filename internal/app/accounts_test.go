@@ -31,7 +31,6 @@ type world struct {
 	sessions *app.Sessions
 	log      *app.SecurityLog
 	accounts *app.Accounts
-	settings *app.Settings
 }
 
 // newWorld returns the use cases on a new store, their clock at start.
@@ -50,22 +49,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
-	settings, err := app.NewSettings(s)
-	if err != nil {
-		t.Fatalf("NewSettings: %v", err)
-	}
-	return &world{store: s, clock: clock, sessions: sessions, log: log, accounts: accounts, settings: settings}
-}
-
-// setRule sets the site's MFA rule to rule, failing the test on an error.
-func (w *world) setRule(t *testing.T, rule account.MFARule) {
-	t.Helper()
-	if _, err := w.settings.Change(t.Context(), func(s *account.Settings) error {
-		s.MFA = rule
-		return nil
-	}); err != nil {
-		t.Fatalf("set the MFA rule to %s: %v", rule, err)
-	}
+	return &world{store: s, clock: clock, sessions: sessions, log: log, accounts: accounts}
 }
 
 // username returns s as a Username, failing the test if it is none.

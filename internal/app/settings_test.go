@@ -21,11 +21,11 @@ func TestSettingsGetSet(t *testing.T) {
 	}
 	got, err := settings.Get(ctx)
 	if err != nil || got != (account.Settings{}) {
-		t.Errorf("Get = %+v, %v; want the defaults: closed, admins, required", got, err)
+		t.Errorf("Get = %+v, %v; want the defaults: closed, admins", got, err)
 	}
 	for _, want := range []account.Settings{
-		{Signup: account.SignupApproval, Invites: account.InvitesByEveryone, MFA: account.MFARelaxed},
-		{Signup: account.SignupOpen, Invites: account.InvitesByAdmins, MFA: account.MFARequired},
+		{Signup: account.SignupApproval, Invites: account.InvitesByEveryone},
+		{Signup: account.SignupOpen, Invites: account.InvitesByAdmins},
 		{},
 	} {
 		if err := settings.Set(ctx, want); err != nil {
@@ -45,7 +45,6 @@ func TestSettingsGetSet(t *testing.T) {
 	for name, bad := range map[string]account.Settings{
 		"sign-up": {Signup: account.SignupOpen + 1},
 		"invites": {Invites: account.InvitesByEveryone + 1},
-		"MFA":     {MFA: account.MFARelaxed + 1},
 	} {
 		if err := settings.Set(ctx, bad); err == nil {
 			t.Errorf("Set with a %s value outside its set succeeded", name)
@@ -83,10 +82,10 @@ func TestSettingsChange(t *testing.T) {
 		if set.Signup != account.SignupApproval {
 			t.Errorf("Change was given %+v, want sign-up by approval", *set)
 		}
-		set.MFA = account.MFARelaxed
+		set.Invites = account.InvitesByEveryone
 		return nil
 	})
-	want := account.Settings{Signup: account.SignupApproval, MFA: account.MFARelaxed}
+	want := account.Settings{Signup: account.SignupApproval, Invites: account.InvitesByEveryone}
 	if err != nil || got != want {
 		t.Errorf("Change = %+v, %v; want %+v", got, err, want)
 	}
@@ -119,7 +118,7 @@ func TestSettingsChange(t *testing.T) {
 	finished := false
 	if _, err := settings.Change(ctx, func(set *account.Settings) error {
 		go func() {
-			beside <- settings.Set(ctx, account.Settings{Signup: account.SignupOpen, MFA: account.MFARelaxed})
+			beside <- settings.Set(ctx, account.Settings{Signup: account.SignupOpen})
 		}()
 		select {
 		case err := <-beside:

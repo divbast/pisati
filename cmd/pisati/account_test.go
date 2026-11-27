@@ -102,8 +102,8 @@ func TestServeSignedIn(t *testing.T) {
 
 // TestServeSignsInWithAPassword checks serve's site signs in with the
 // password an account holds, through its own hasher: a wrong password
-// gets the sign-in page again, and the right one a session, which is
-// served the account's page.
+// gets the sign-in page again, and the right one a session, which, as the
+// account has no second factor, is sent to set one up.
 func TestServeSignsInWithAPassword(t *testing.T) {
 	s := newSite(t)
 	v := s.serve(t)
@@ -124,8 +124,6 @@ func TestServeSignsInWithAPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	execIn(t, s.state, `UPDATE users SET password_hash = ? WHERE id = ?`, hash.PHC(), alice.ID)
-	// The rule that lets a user sign in with a password alone.
-	execIn(t, s.state, `UPDATE site_settings SET mfa_rule = 'relaxed'`)
 
 	public := fmt.Sprintf("http://127.0.0.1:%d", s.public)
 	shows := &http.Client{
@@ -201,9 +199,10 @@ func TestServeSignsInWithAPassword(t *testing.T) {
 	if a.device == nil || a.device.MaxAge != 365*24*60*60 || !a.device.HttpOnly {
 		t.Errorf("the right password set the device cookie %t; want one for a year, HttpOnly", a.device != nil)
 	}
-	if got := send(http.MethodGet, "/account", nil, a.session); got.status != http.StatusOK ||
-		!strings.Contains(got.body, "Sign-in and security") {
-		t.Errorf("GET /account with the new session = %d; want 200 and the sign-in and security page", got.status)
+	if got := send(http.MethodGet, "/account", nil, a.session); got.status != http.StatusSeeOther ||
+		got.location != "/enrol" {
+		t.Errorf("GET /account with the new session = %d to %q; want 303 to /enrol, to set up a second factor",
+			got.status, got.location)
 	}
 
 	// Two sign-in steps so far, from one address: 23 more, at the second

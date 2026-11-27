@@ -99,7 +99,6 @@ type signInWorld struct {
 	sessions *app.Sessions
 	log      *app.SecurityLog
 	accounts *app.Accounts
-	settings *app.Settings
 	creds    *app.Credentials
 	flows    *app.Flows
 	keys     *crypto.Keyring
@@ -135,9 +134,6 @@ func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner 
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
-	if w.settings, err = app.NewSettings(s); err != nil {
-		t.Fatalf("NewSettings: %v", err)
-	}
 	w.creds = newCredentials(t, s, k, now)
 	w.flows = newFlows(t, s, k, now, httpsBase)
 	if w.throttle, err = app.NewThrottle(s, k, baseURL(t, httpsBase), now, rand.Reader, app.DefaultThrottleOptions()); err != nil {
@@ -153,7 +149,7 @@ func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner 
 func (w *signInWorld) deps() app.SignInDeps {
 	return app.SignInDeps{
 		Store: w.s, Accounts: w.accounts, Credentials: w.creds, Flows: w.flows, Sessions: w.sessions, Log: w.log,
-		Settings: w.settings, Throttle: w.throttle, Verifier: w.verifier,
+		Throttle: w.throttle, Verifier: w.verifier,
 	}
 }
 
@@ -212,17 +208,6 @@ func (w *signInWorld) passkey(t *testing.T, id auth.UserID) {
 	}
 	exec(t, w.s, `INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
 		VALUES (?, ?, ?, x'00', 'Passkey', ?)`, public.String(), id, b, ms(w.now()))
-}
-
-// rule sets the site's MFA rule.
-func (w *signInWorld) rule(t *testing.T, rule account.MFARule) {
-	t.Helper()
-	if _, err := w.settings.Change(t.Context(), func(s *account.Settings) error {
-		s.MFA = rule
-		return nil
-	}); err != nil {
-		t.Fatalf("set the MFA rule to %s: %v", rule, err)
-	}
 }
 
 // alice makes the active user alice, with alicePhrase, a TOTP key and a
@@ -468,8 +453,7 @@ func TestPasswordStepSameAnswer(t *testing.T) {
 	}
 
 	// The right password, verified once too, gets through: alice has no
-	// second factor, so the required rule gives her a session that may
-	// only enrol one.
+	// second factor, so she gets a session that may only enrol one.
 	before := w.verifier.calls.Load()
 	r := w.attempt(t, attemptOf("alice", alicePhrase, firefoxOnMac))
 	w.wantSignedIn(t, r, alice.ID, auth.MethodPassword, account.ScopeEnrol)
@@ -552,56 +536,45 @@ func TestPasswordStepToSecondStep(t *testing.T) {
 	}
 }
 
-// TestPasswordAlone: the right password signs a session in at once when
-// the account has no TOTP key and the rule lets it, or asks for no
-// passkey: with the scope that account.Scope gives a password alone,
-// which honours PasswordAlone. An account with a passkey, whose rule does
-// not let a password alone through, is asked for its passkey, and gets
-// no session.
-func TestPasswordAlone(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		role    account.Role
-		rule    account.MFARule
-		passkey bool
-		// scope is the session's, or none when a passkey is asked for.
-		scope account.Scope
-	}{
-		{"a user, relaxed", account.RoleUser, account.MFARelaxed, false, account.ScopeFull},
-		{"a trusted user, relaxed", account.RoleTrusted, account.MFARelaxed, false, account.ScopeFull},
-		{"a user, required", account.RoleUser, account.MFARequired, false, account.ScopeEnrol},
-		{"an admin, relaxed", account.RoleAdmin, account.MFARelaxed, false, account.ScopeEnrol},
-		{"a user with a passkey, relaxed", account.RoleUser, account.MFARelaxed, true, account.ScopeFull},
-		{"a user with a passkey, required", account.RoleUser, account.MFARequired, true, 0},
-		{"an admin with a passkey, relaxed", account.RoleAdmin, account.MFARelaxed, true, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := newSignInWorld(t)
-			w.rule(t, tc.rule)
-			a := w.account(t, "bob", tc.role, account.StateActive)
-			w.password(t, a.ID, alicePhrase)
-			if tc.passkey {
-				w.passkey(t, a.ID)
+// TestPasswordAloneNeverSignsIn: a password alone never signs a full
+// session in, whatever the account's role. The right password of an
+// account with neither a TOTP key nor a passkey signs in a session that
+// may only enrol a second factor, which records the sign-in; an account
+// with a passkey is asked for it, and gets no session.
+func TestPasswordAloneNeverSignsIn(t *testing.T) {
+	for _, role := range []account.Role{account.RoleUser, account.RoleTrusted, account.RoleAdmin, account.RoleOwner} {
+		for _, passkey := range []bool{false, true} {
+			name := role.String()
+			if passkey {
+				name += " with a passkey"
 			}
-			r := w.attempt(t, attemptOf("bob", alicePhrase, safariOnIOS))
-			if tc.scope == 0 {
-				if _, ok := r.(*app.NeedPasskey); !ok {
-					t.Errorf("Password = %T, want *app.NeedPasskey", r)
+			t.Run(name, func(t *testing.T) {
+				w := newSignInWorld(t)
+				a := w.account(t, "bob", role, account.StateActive)
+				w.password(t, a.ID, alicePhrase)
+				if passkey {
+					w.passkey(t, a.ID)
 				}
-				if n := countSessions(t, w.s); n != 0 {
-					t.Errorf("%d sessions, want none", n)
+				r := w.attempt(t, attemptOf("bob", alicePhrase, safariOnIOS))
+				if passkey {
+					if _, ok := r.(*app.NeedPasskey); !ok {
+						t.Errorf("Password = %T, want *app.NeedPasskey", r)
+					}
+					if n := countSessions(t, w.s); n != 0 {
+						t.Errorf("%d sessions, want none", n)
+					}
+					if got := w.loggedOf(t, a.ID); len(got) != 0 {
+						t.Errorf("the security log: %v, want nothing", got)
+					}
+					return
 				}
-				if got := w.loggedOf(t, a.ID); len(got) != 0 {
-					t.Errorf("the security log: %v, want nothing", got)
+				w.wantSignedIn(t, r, a.ID, auth.MethodPassword, account.ScopeEnrol)
+				want := []logged{{"signed-in", "password", "safari", "ios", "account"}}
+				if got := w.loggedOf(t, a.ID); !slices.Equal(got, want) {
+					t.Errorf("the security log: %v, want %v", got, want)
 				}
-				return
-			}
-			w.wantSignedIn(t, r, a.ID, auth.MethodPassword, tc.scope)
-			want := []logged{{"signed-in", "password", "safari", "ios", "account"}}
-			if got := w.loggedOf(t, a.ID); !slices.Equal(got, want) {
-				t.Errorf("the security log: %v, want %v", got, want)
-			}
-		})
+			})
+		}
 	}
 }
 
@@ -853,9 +826,9 @@ func TestStaleFlowStartsOver(t *testing.T) {
 }
 
 // TestPendingDisabledAfterAllFactors: an account waiting for its
-// application, or turned off, is told so only once every factor its rule
-// asks for is right, and gets no session. The right code it gives is
-// taken all the same, so that no one who watched it typed can replay it:
+// application, or turned off, is told so only once every factor it asks
+// for is right, and gets no session. The right code it gives is taken all
+// the same, so that no one who watched it typed can replay it:
 // a TOTP code's step is recorded, a recovery code is spent, with its event
 // and its notice, and the step is done. No sign-in is recorded, as none
 // happened.
@@ -924,8 +897,7 @@ func TestPendingDisabledAfterAllFactors(t *testing.T) {
 				t.Errorf("%d sessions, want none", n)
 			}
 
-			// An account a password alone signs in is told at the password.
-			w.rule(t, account.MFARelaxed)
+			// An account with no second factor is told at the password.
 			b := w.account(t, "pete", account.RoleUser, tc.state)
 			w.password(t, b.ID, alicePhrase)
 			if r := w.attempt(t, attemptOf("pete", alicePhrase, firefoxOnMac)); !sameResult(r, tc.want) {
@@ -970,14 +942,14 @@ func TestSignInEndsTheOldSession(t *testing.T) {
 		t.Errorf("bob has %d sessions after alice signed in from his browser, want none", n)
 	}
 
-	// A password alone ends it too.
-	w.rule(t, account.MFARelaxed)
+	// A password alone, which signs in to enrol a second factor, ends it
+	// too.
 	carol := w.account(t, "carol", account.RoleUser, account.StateActive)
 	w.password(t, carol.ID, alicePhrase)
 	old = loadedOf(renew(t, w.sessions, bob.ID))
 	a := attemptOf("carol", alicePhrase, firefoxOnMac)
 	a.Session = old
-	w.wantSignedIn(t, w.attempt(t, a), carol.ID, auth.MethodPassword, account.ScopeFull)
+	w.wantSignedIn(t, w.attempt(t, a), carol.ID, auth.MethodPassword, account.ScopeEnrol)
 	if n := w.sessionsOf(t, bob.ID); n != 0 {
 		t.Errorf("bob has %d sessions after carol signed in from his browser, want none", n)
 	}
@@ -985,7 +957,7 @@ func TestSignInEndsTheOldSession(t *testing.T) {
 	// No session: nothing else is ended.
 	before := countSessions(t, w.s)
 	w.wantSignedIn(t, w.attempt(t, attemptOf("carol", alicePhrase, firefoxOnMac)), carol.ID, auth.MethodPassword,
-		account.ScopeFull)
+		account.ScopeEnrol)
 	if n := countSessions(t, w.s); n != before+1 {
 		t.Errorf("%d sessions after a sign-in with none, want one more than %d", n, before)
 	}
@@ -1021,13 +993,12 @@ func TestSignInEndsTheOldSession(t *testing.T) {
 // is taken exactly as it was typed.
 func TestSignInTrimsUsernameNotPassword(t *testing.T) {
 	w := newSignInWorld(t)
-	w.rule(t, account.MFARelaxed)
 	alice := w.account(t, "alice", account.RoleUser, account.StateActive)
 	const spaced = alicePhrase + " "
 	w.password(t, alice.ID, spaced)
 	for _, name := range []string{" Alice ", "\tALICE\n", "alice"} {
 		r := w.attempt(t, attemptOf(name, spaced, firefoxOnMac))
-		w.wantSignedIn(t, r, alice.ID, auth.MethodPassword, account.ScopeFull)
+		w.wantSignedIn(t, r, alice.ID, auth.MethodPassword, account.ScopeEnrol)
 	}
 	for name, a := range map[string]app.PasswordAttempt{
 		"the password without its space":   attemptOf("alice", alicePhrase, firefoxOnMac),
@@ -1099,7 +1070,7 @@ func TestSecondFactorRefusesNoCode(t *testing.T) {
 // TestNewSignInRefuses: a sign-in without one of its use cases, or with
 // one its constructor did not make, is refused, each such field named.
 func TestNewSignInRefuses(t *testing.T) {
-	fields := []string{"Store", "Accounts", "Credentials", "Flows", "Sessions", "Log", "Settings", "Throttle", "Verifier"}
+	fields := []string{"Store", "Accounts", "Credentials", "Flows", "Sessions", "Log", "Throttle", "Verifier"}
 	if s, err := app.NewSignIn(app.SignInDeps{}); err == nil || s != nil {
 		t.Errorf("NewSignIn(SignInDeps{}) = %v, %v; want nil and an error", s, err)
 	} else {
@@ -1117,7 +1088,6 @@ func TestNewSignInRefuses(t *testing.T) {
 		"Flows":       func(d *app.SignInDeps) { d.Flows = &app.Flows{} },
 		"Sessions":    func(d *app.SignInDeps) { d.Sessions = &app.Sessions{} },
 		"Log":         func(d *app.SignInDeps) { d.Log = &app.SecurityLog{} },
-		"Settings":    func(d *app.SignInDeps) { d.Settings = &app.Settings{} },
 		"Throttle":    func(d *app.SignInDeps) { d.Throttle = &app.Throttle{} },
 		"Verifier":    func(d *app.SignInDeps) { d.Verifier = nil },
 	} {
