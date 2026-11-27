@@ -6,6 +6,7 @@ package web_test
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/binary"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/httpx"
@@ -25,7 +27,7 @@ import (
 // The messages the site warns with of bad session cookies and of a
 // session's change of browser.
 const (
-	badCookies   = "requests from one client came with a session cookie that names no live session"
+	badCookies   = "requests from one client came with a session cookie that names no session Pisati knows of"
 	agentChanged = "a session's request came from another browser or system than the one it signed in from; " +
 		"the session was kept"
 )
@@ -208,6 +210,72 @@ func TestBadCookiesBounded(t *testing.T) {
 	}
 }
 
+// TestEndedSessionCookiesNotWarned: a cookie of a session that has ended,
+// as a browser comes back with after an hour away, a sign-out everywhere
+// or a new ID, is cleared and warned of nowhere, and logs no second
+// record; one never issued is warned of, and so is one older than a
+// cookie lives.
+func TestEndedSessionCookiesNotWarned(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+	clock := newTestClock(start)
+	p := newPisati(t, options{clock: clock.now})
+	uma := p.account("uma", account.RoleUser)
+	vic := p.account("vic", account.RoleUser)
+	idle := p.signIn(uma, auth.MethodPasskey, firefoxOnMac)
+	everywhere := p.signIn(vic, auth.MethodPasskey, firefoxOnMac)
+	rotated := p.signIn(vic, auth.MethodPasskey, firefoxOnMac)
+	get := func(c *http.Cookie) *httptest.ResponseRecorder {
+		t.Helper()
+		return p.do(request{target: "/", header: map[string]string{"User-Agent": firefoxMacUA}, cookies: []*http.Cookie{c}})
+	}
+	// vic's role changes: his next request gets a new ID, and the old
+	// cookie names a session that has a new one.
+	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, vic.Username, account.RoleTrusted); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := setCookie(t, get(rotated), sessionCookie); !ok {
+		t.Fatal("the role change gave the session no new ID")
+	}
+	get(rotated)
+	if _, err := p.accounts.SignOutUser(t.Context(), app.ActorOperatorCLI, vic.Username); err != nil {
+		t.Fatal(err)
+	}
+	get(everywhere)
+	clock.set(start.Add(auth.IdleLimit))
+	get(idle)
+	get(idle)
+	if got := warnings(p, badCookies); len(got) != 0 {
+		t.Errorf("ended sessions' cookies were warned of: %v", got)
+	}
+	if got := warnings(p, "session ended"); len(got) != 1+2+0 || got[0]["reason"] != "signed out everywhere" ||
+		got[2]["reason"] != "expired" {
+		t.Errorf("the ends logged: %v; want vic's two signed out everywhere, then uma's one expiry", got)
+	}
+
+	// A forged ID is warned of.
+	var b [32]byte
+	b[0] = 7
+	forged, err := auth.NewToken(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get(requestCookie(sessionCookie, forged.Reveal()))
+	if got := warnings(p, badCookies); len(got) != 1 {
+		t.Fatalf("a forged ID: %d warnings, want 1", len(got))
+	}
+	// Past a cookie's life, an ended session's ID is as unknown as any.
+	clock.set(start.Add(auth.AbsoluteLimit + web.BadCookieWindow))
+	if _, err := p.sessions.SweepEnded(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	get(idle)
+	if got := warnings(p, badCookies); len(got) != 2 {
+		t.Errorf("an ID ended a day ago: %d warnings, want 2", len(got))
+	}
+}
+
 func TestBadCookiesRefusesMissingDeps(t *testing.T) {
 	t.Parallel()
 
@@ -275,5 +343,63 @@ func TestSessionAgentChangeWarned(t *testing.T) {
 	}
 	if strings.Contains(p.logs.String(), c.Value) {
 		t.Error("the log holds the session's ID")
+	}
+
+	// Once a change: the next requests from Chrome on Windows warn of
+	// nothing more, /static/ included; back to the session's own browser
+	// warns of nothing, and away again is a change once more.
+	sess(chromeWindows)
+	sess(chromeWindows)
+	p.do(request{
+		target: "/static/no-such-file.css", header: map[string]string{"User-Agent": chromeWindows},
+		cookies: []*http.Cookie{c},
+	})
+	sess(firefoxMacUA)
+	if got := warnings(p, agentChanged); len(got) != 2 {
+		t.Errorf("after the same change again and the way back, %d warnings, want the 2 so far", len(got))
+	}
+	sess(chromeWindows)
+	if got := warnings(p, agentChanged); len(got) != 3 || got[2]["browser"] != "chrome" {
+		t.Errorf("away again: %d warnings, want 3, the last of Chrome: %v", len(got), got)
+	}
+}
+
+// TestAgentChangesBounded: the memory of changes keeps 65,536 sessions at
+// most, the one heard from longest ago forgotten first, which then warns
+// of its change again.
+func TestAgentChangesBounded(t *testing.T) {
+	t.Parallel()
+
+	c := web.NewAgentChanges()
+	chrome := auth.Agent{Browser: auth.BrowserChrome, System: auth.SystemWindows}
+	id := func(i uint32) account.PublicID {
+		var b [16]byte
+		binary.BigEndian.PutUint32(b[:4], i)
+		b[4] = 1
+		p, err := account.NewPublicID(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	const most = 1 << 16
+	if !c.Changed(id(0), chrome) || c.Changed(id(0), chrome) {
+		t.Fatal("a session's first change is not told once")
+	}
+	for i := uint32(1); i <= most; i++ {
+		c.Changed(id(i), chrome)
+		if n := c.Len(); n > most {
+			t.Fatalf("after %d sessions, %d kept, more than %d", i+1, n, most)
+		}
+	}
+	if !c.Changed(id(0), chrome) {
+		t.Error("the session heard from longest ago was not forgotten")
+	}
+	if c.Changed(id(most), chrome) {
+		t.Error("the session heard from last was forgotten")
+	}
+	c.Back(id(most))
+	if !c.Changed(id(most), chrome) {
+		t.Error("a change after the way back is not told")
 	}
 }

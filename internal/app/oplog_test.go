@@ -4,7 +4,9 @@
 package app_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -410,5 +412,147 @@ func TestSessionLifeLoggedOnlyOnceCommitted(t *testing.T) {
 	}
 	if n := w.sessionsOf(t, bob.ID); n != 1 {
 		t.Errorf("bob has %d sessions, want his one: turning him off rolled back", n)
+	}
+}
+
+// endedID reports whether the session cookie value names a session that has
+// ended, as Sessions.Ended says, failing the test on an error.
+func endedID(t *testing.T, s *app.Sessions, value string) bool {
+	t.Helper()
+	got, err := s.Ended(t.Context(), token(t, value))
+	if err != nil {
+		t.Fatalf("Ended: %v", err)
+	}
+	return got
+}
+
+// TestEndedSessionsRemembered: an ID whose session ended, whatever ended
+// it, or that a new ID replaced, is known as ended until its cookie's life
+// ends, the session's absolute lifetime after it was made; an ID never
+// issued is not; and the sweep forgets them then, writing nothing when
+// nothing is due.
+func TestEndedSessionsRemembered(t *testing.T) {
+	s, dir := newStore(t)
+	c := newFakeClock(at)
+	w := newSignInWorldOn(t, s, c.now, newCheapVerifier(t))
+	w.clock = c
+	bob := w.passwordAlone(t, "bob")
+	made := w.now()
+	loaded := func(value string) app.Session {
+		t.Helper()
+		sess, ok, err := w.sessions.Load(t.Context(), token(t, value))
+		if err != nil || !ok {
+			t.Fatalf("Load = %t, %v; want the session", ok, err)
+		}
+		return sess
+	}
+
+	signedOut := renew(t, w.sessions, bob.ID).Value
+	if _, err := w.sessions.Destroy(t.Context(), loaded(signedOut)); err != nil {
+		t.Fatal(err)
+	}
+	rotated := renew(t, w.sessions, bob.ID).Value
+	if _, err := w.sessions.Rotate(t.Context(), loaded(rotated), auth.MethodPasskey, app.StepUpKept); err != nil {
+		t.Fatal(err)
+	}
+	everywhere := renew(t, w.sessions, bob.ID).Value
+	if _, err := w.accounts.SignOutUser(t.Context(), app.ActorOperatorCLI, bob.Username); err != nil {
+		t.Fatal(err)
+	}
+	idle := renew(t, w.sessions, bob.ID).Value
+	var b [32]byte
+	b[0] = 1
+	forged, err := auth.NewToken(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, value := range map[string]string{"signed out": signedOut, "rotated away": rotated, "signed out everywhere": everywhere} {
+		if !endedID(t, w.sessions, value) {
+			t.Errorf("a session %s is not known as ended", what)
+		}
+	}
+	if endedID(t, w.sessions, forged.Reveal()) {
+		t.Error("an ID never issued is known as ended")
+	}
+	if got, err := w.sessions.Ended(t.Context(), auth.Token{}); err != nil || got {
+		t.Errorf("Ended of the zero Token = %t, %v; want false", got, err)
+	}
+	// Each is kept until the session's absolute lifetime after it was made.
+	if n := count(t, w.s, `SELECT count(*) FROM ended_sessions WHERE ends_at = ?`, ms(made.Add(auth.AbsoluteLimit))); n != 4 {
+		t.Errorf("%d ended IDs kept until 24 hours after their sessions began, want 4", n)
+	}
+	// The session list and the cap see none of them.
+	if infos, err := w.sessions.List(t.Context(), bob.ID); err != nil || len(infos) != 1 {
+		t.Errorf("List = %d sessions, %v; want the idle one alone", len(infos), err)
+	}
+
+	w.clock.set(made.Add(auth.IdleLimit))
+	wantNoSession(t, w.sessions, idle, "idle for an hour")
+	if !endedID(t, w.sessions, idle) {
+		t.Error("a session expired at its load is not known as ended")
+	}
+
+	// Nothing due: the sweep writes nothing.
+	before := fileBytes(t, dir)
+	if n, err := w.sessions.SweepEnded(t.Context()); err != nil || n != 0 {
+		t.Errorf("SweepEnded with nothing due = %d, %v; want 0", n, err)
+	}
+	if after := fileBytes(t, dir); !bytes.Equal(before, after) {
+		t.Error("SweepEnded with nothing due changed the database's files")
+	}
+
+	w.clock.set(made.Add(auth.AbsoluteLimit - time.Millisecond))
+	if !endedID(t, w.sessions, signedOut) {
+		t.Error("a millisecond before its cookie's life ends, a signed-out session is not known as ended")
+	}
+	w.clock.set(made.Add(auth.AbsoluteLimit))
+	for _, value := range []string{signedOut, rotated, everywhere, idle} {
+		if endedID(t, w.sessions, value) {
+			t.Error("once its cookie's life has ended, an ID is still known as ended")
+		}
+	}
+	if n, err := w.sessions.SweepEnded(t.Context()); err != nil || n != 5 {
+		t.Errorf("SweepEnded = %d, %v; want the 5 ended IDs", n, err)
+	}
+	if n := count(t, w.s, `SELECT count(*) FROM ended_sessions`); n != 0 {
+		t.Errorf("%d ended IDs left, want none", n)
+	}
+}
+
+// TestSweepEndedInBatches: the sweep of ended IDs commits 500 at a time,
+// those whose cookies' life ended first first: of 1,203, the 501st of
+// which the database refuses to delete, the first 500 stay deleted.
+func TestSweepEndedInBatches(t *testing.T) {
+	w := newSignInWorld(t)
+	const many, refused = 1203, 500
+	start := w.now()
+	exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ? - 1)
+		INSERT INTO ended_sessions (id_hash, ends_at) SELECT randomblob(32), ? + i FROM n`, many, ms(start))
+	exec(t, w.s, fmt.Sprintf(`CREATE TRIGGER refuse_one BEFORE DELETE ON ended_sessions WHEN old.ends_at = %d
+		BEGIN SELECT RAISE(ABORT, 'refused'); END`, ms(start)+refused))
+	w.clock.set(start.Add(time.Hour))
+	if n, err := w.sessions.SweepEnded(t.Context()); err == nil || n != refused {
+		t.Errorf("SweepEnded = %d, %v; want %d and the refusal", n, err, refused)
+	}
+	if first := count(t, w.s, `SELECT min(ends_at) FROM ended_sessions`); int64(first) != ms(start)+refused {
+		t.Errorf("the first ended ID left ends at %+d ms, want %+d: the oldest go first", int64(first)-ms(start), refused)
+	}
+	exec(t, w.s, `DROP TRIGGER refuse_one`)
+	if n, err := w.sessions.SweepEnded(t.Context()); err != nil || n != many-refused {
+		t.Errorf("SweepEnded after = %d, %v; want %d", n, err, many-refused)
+	}
+}
+
+// TestEndedWhileTheExpiredRowStays: an expired session whose row a load
+// could not delete is known as ended all the same.
+func TestEndedWhileTheExpiredRowStays(t *testing.T) {
+	w := newSignInWorld(t)
+	bob := w.passwordAlone(t, "bob")
+	c := renew(t, w.sessions, bob.ID)
+	exec(t, w.s, `CREATE TRIGGER refuse_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'delete refused'); END`)
+	w.clock.set(w.now().Add(auth.IdleLimit))
+	wantNoSession(t, w.sessions, c.Value, "idle for an hour, its delete refused")
+	if !endedID(t, w.sessions, c.Value) {
+		t.Error("an expired session still stored is not known as ended")
 	}
 }

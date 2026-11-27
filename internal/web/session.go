@@ -47,14 +47,22 @@ const agentChanged = "a session's request came from another browser or system th
 // edge. A cookie that names no live session, being malformed, unknown,
 // destroyed or expired, is cleared with sessions.Clear's expiring cookie,
 // and the request goes on with no session. A malformed one never reaches
-// the database. Each such request is counted against its client by bad,
-// which warns of them as BadCookies says.
+// the database. Each such request whose ID Pisati never issued, or
+// issued longer ago than its cookie lives, is counted against its client
+// by bad, which warns of them as BadCookies says. A cookie of a session
+// that has ended, as sessions.Ended says, as a browser comes back with
+// after a sign-out or an hour away, is cleared and counted nowhere.
 //
 // A session whose request comes from another browser or system than the
 // session signed in from, as auth.ReadAgent reads its User-Agent, is
 // logged to log at warn level, with the public IDs of the session and its
 // account and the two browsers and systems, and the session is kept: the
-// reading is coarse, and a browser may change how it names itself.
+// reading is coarse, and a browser may change how it names itself, as a
+// phone's desktop-site switch does. Each change is logged once: the
+// session's next request from the same one logs nothing, and only a
+// change to yet another, or back and then away again, logs again. The
+// middleware remembers this for 65,536 sessions at most, in memory, the
+// one heard from longest ago forgotten first.
 //
 // A session whose account's role has changed since it got its ID
 // (Session.RotateDue), as the operator's CLI changes it, is given a new
@@ -94,6 +102,7 @@ func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger
 	if log == nil {
 		panic("web.SessionMiddleware was given no logger, which is a bug in Pisati")
 	}
+	changes := newAgentChanges()
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// r.Cookie fails only with http.ErrNoCookie.
@@ -115,13 +124,13 @@ func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger
 				return true
 			}
 			signedOut := func() {
-				bad.seen(r)
 				expired := sessions.Clear()
 				http.SetCookie(w, &expired)
 				next.ServeHTTP(w, r)
 			}
 			t, ok := auth.ParseToken(c.Value)
 			if !ok {
+				bad.seen(r)
 				signedOut()
 				return
 			}
@@ -133,6 +142,16 @@ func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger
 				return
 			}
 			if !ok {
+				ended, err := sessions.Ended(ctx, t)
+				if err != nil {
+					if failed(err) {
+						log.ErrorContext(ctx, loadFailed, "error", err)
+					}
+					return
+				}
+				if !ended {
+					bad.seen(r)
+				}
 				signedOut()
 				return
 			}
@@ -164,7 +183,10 @@ func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger
 					return
 				}
 			}
-			if now := auth.ReadAgent(r.UserAgent()); now != sess.Agent() {
+			switch now := auth.ReadAgent(r.UserAgent()); {
+			case now == sess.Agent():
+				changes.back(sess.PublicID())
+			case changes.changed(sess.PublicID(), now):
 				signedIn := sess.Agent()
 				log.WarnContext(ctx, agentChanged, "account", sess.Account().PublicID.String(),
 					"session", sess.PublicID().String(), "signed_in_browser", signedIn.Browser.String(),

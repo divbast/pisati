@@ -153,6 +153,11 @@ func expiresAt(created, lastSeen int64) int64 {
 // never the session's ID. What a transaction changed is logged once it
 // has committed.
 //
+// The database remembers the ID hash of each session that ends, and of
+// each ID a new one replaces, until a cookie of it can no longer be sent,
+// so that Ended tells such a cookie from one Pisati never issued;
+// SweepEnded forgets them after that.
+//
 // Its methods are safe for concurrent use. The zero Sessions has no
 // database: its methods return an error.
 type Sessions struct {
@@ -544,6 +549,30 @@ func (s *Sessions) Load(ctx context.Context, t auth.Token) (Session, bool, error
 	}
 }
 
+// Ended reports whether t, which Load found names no live session, is
+// the ID of a session that has ended, or that a new ID replaced, while a
+// cookie of it may still be sent: up to auth.AbsoluteLimit after the
+// session was made, as its cookie's Max-Age is. A sign-out, a sign-out
+// everywhere, an expiry, a sign-in from the same browser and a new ID
+// each leave one. So a browser that comes back with its old cookie is
+// told apart from one that sends an ID Pisati never issued, or one older
+// than that, for which Ended is false. The zero Token is no such ID, and
+// reads no database.
+func (s *Sessions) Ended(ctx context.Context, t auth.Token) (bool, error) {
+	if err := s.Made(); err != nil {
+		return false, err
+	}
+	digest := t.Digest()
+	if digest == (auth.Digest{}) {
+		return false, nil
+	}
+	ended, err := s.store.Queries().SessionEnded(ctx, storedb.SessionEndedParams{IDHash: digest[:], Now: s.clock().UnixMilli()})
+	if err != nil {
+		return false, fmt.Errorf("whether the session has ended cannot be read from the database: %w", err)
+	}
+	return ended.Bool, nil
+}
+
 // sessionOf returns the Session a row of GetSession holds, loaded by the
 // ID whose SHA-256 is digest, or an error when the row holds a value this
 // Pisati does not write.
@@ -802,6 +831,25 @@ func (s *Sessions) Sweep(ctx context.Context) (int, error) {
 	})
 	if err != nil {
 		return n, fmt.Errorf("the expired sessions cannot be deleted from the database: %w", err)
+	}
+	return n, nil
+}
+
+// SweepEnded forgets the IDs of the sessions that have ended, as Ended
+// reads them, once a cookie of them can no longer be sent, and returns how
+// many it forgot, at most 500 in each write transaction, those whose
+// cookies' life ended first first. With none due, it writes nothing. On an
+// error it returns the error and how many it had forgotten before it.
+func (s *Sessions) SweepEnded(ctx context.Context) (int, error) {
+	if err := s.Made(); err != nil {
+		return 0, err
+	}
+	now := s.clock().UnixMilli()
+	n, err := sweepInBatches(ctx, s.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
+		return q.SweepEndedSessions(ctx, storedb.SweepEndedSessionsParams{Now: now, Batch: rowBatch})
+	})
+	if err != nil {
+		return n, fmt.Errorf("the IDs of sessions that have ended cannot be deleted from the database: %w", err)
 	}
 	return n, nil
 }

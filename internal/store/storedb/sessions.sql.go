@@ -350,6 +350,52 @@ func (q *Queries) RotateSession(ctx context.Context, arg RotateSessionParams) (i
 	return result.RowsAffected()
 }
 
+const sessionEnded = `-- name: SessionEnded :one
+SELECT EXISTS (SELECT 1 FROM ended_sessions AS e WHERE e.id_hash = ?1 AND e.ends_at > ?2)
+    OR EXISTS (SELECT 1 FROM sessions AS s WHERE s.id_hash = ?1) AS ended
+`
+
+type SessionEndedParams struct {
+	IDHash []byte
+	Now    int64
+}
+
+// SessionEnded reports whether id_hash is the hash of a session's ID that
+// has ended, or that a new ID replaced, while a cookie of it may still be
+// sent at now; or of a session that is still stored, expired or not.
+func (q *Queries) SessionEnded(ctx context.Context, arg SessionEndedParams) (sql.NullBool, error) {
+	row := q.db.QueryRowContext(ctx, sessionEnded, arg.IDHash, arg.Now)
+	var ended sql.NullBool
+	err := row.Scan(&ended)
+	return ended, err
+}
+
+const sweepEndedSessions = `-- name: SweepEndedSessions :execrows
+DELETE FROM ended_sessions
+WHERE id_hash IN (
+    SELECT old.id_hash FROM ended_sessions AS old
+    WHERE old.ends_at <= ?1
+    ORDER BY old.ends_at
+    LIMIT ?2
+)
+`
+
+type SweepEndedSessionsParams struct {
+	Now   int64
+	Batch int64
+}
+
+// SweepEndedSessions deletes at most batch of the ended sessions' ID
+// hashes whose cookies' life has ended at now or before, those that ended
+// first first, and returns how many it deleted.
+func (q *Queries) SweepEndedSessions(ctx context.Context, arg SweepEndedSessionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sweepEndedSessions, arg.Now, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const touchSession = `-- name: TouchSession :execrows
 UPDATE sessions
 SET last_seen_at = ?1, expires_at = ?2

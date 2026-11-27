@@ -184,6 +184,10 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"notices_by_user":              "index",
 		"notice_dismissals":            "strict table",
 		"notice_dismissals_by_session": "index",
+		"ended_sessions":               "strict table",
+		"ended_sessions_by_end":        "index",
+		"sessions_ended":               "trigger",
+		"sessions_given_new_ids":       "trigger",
 	}
 	if got := tables(t, s); !maps.Equal(got, want) {
 		t.Errorf("schema = %v, want %v", got, want)

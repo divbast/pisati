@@ -88,6 +88,25 @@ WHERE s.expires_at <= sqlc.arg(now)
 ORDER BY s.expires_at
 LIMIT sqlc.arg(batch);
 
+-- name: SessionEnded :one
+-- SessionEnded reports whether id_hash is the hash of a session's ID that
+-- has ended, or that a new ID replaced, while a cookie of it may still be
+-- sent at now; or of a session that is still stored, expired or not.
+SELECT EXISTS (SELECT 1 FROM ended_sessions AS e WHERE e.id_hash = sqlc.arg(id_hash) AND e.ends_at > sqlc.arg(now))
+    OR EXISTS (SELECT 1 FROM sessions AS s WHERE s.id_hash = sqlc.arg(id_hash)) AS ended;
+
+-- name: SweepEndedSessions :execrows
+-- SweepEndedSessions deletes at most batch of the ended sessions' ID
+-- hashes whose cookies' life has ended at now or before, those that ended
+-- first first, and returns how many it deleted.
+DELETE FROM ended_sessions
+WHERE id_hash IN (
+    SELECT old.id_hash FROM ended_sessions AS old
+    WHERE old.ends_at <= sqlc.arg(now)
+    ORDER BY old.ends_at
+    LIMIT sqlc.arg(batch)
+);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

@@ -363,3 +363,30 @@ CREATE TABLE notice_dismissals (
 
 -- For the end of a session, which deletes its dismissals.
 CREATE INDEX notice_dismissals_by_session ON notice_dismissals (session_id);
+
+-- The ID hashes of sessions that have ended, whatever ended them, and of
+-- IDs a new one replaced, each kept until a cookie that held it can no
+-- longer be sent: the session's absolute lifetime after it was made, as
+-- its cookie's Max-Age is. A cookie that names one is a session that
+-- ended, not an ID Pisati never issued. The two triggers keep the table:
+-- 86400000 is the absolute lifetime, 24 hours, in milliseconds, as
+-- auth.AbsoluteLimit says, which a test holds them to.
+CREATE TABLE ended_sessions (
+    id_hash BLOB PRIMARY KEY,
+    ends_at INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- For the sweep, which deletes those past their cookies' life.
+CREATE INDEX ended_sessions_by_end ON ended_sessions (ends_at);
+
+-- +goose StatementBegin
+CREATE TRIGGER sessions_ended AFTER DELETE ON sessions BEGIN
+    INSERT OR REPLACE INTO ended_sessions (id_hash, ends_at) VALUES (old.id_hash, old.created_at + 86400000);
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE TRIGGER sessions_given_new_ids AFTER UPDATE OF id_hash ON sessions WHEN old.id_hash <> new.id_hash BEGIN
+    INSERT OR REPLACE INTO ended_sessions (id_hash, ends_at) VALUES (old.id_hash, old.created_at + 86400000);
+END;
+-- +goose StatementEnd

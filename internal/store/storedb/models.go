@@ -17,6 +17,11 @@ type DeviceCookie struct {
 	ExpiresAt    int64
 }
 
+type EndedSession struct {
+	IDHash []byte
+	EndsAt int64
+}
+
 type Flow struct {
 	ID           int64
 	IDHash       []byte

@@ -343,7 +343,7 @@ func TestSessionMiddlewareDatabaseError(t *testing.T) {
 	wantCleared(t, resp, clearHTTPS, "a malformed value on a closed store")
 	// A malformed value is counted against its client, and the first is
 	// warned of at once; never with its value.
-	if strings.Count(logged, `"msg":"requests from one client came with a session cookie that names no live session"`) != 1 ||
+	if strings.Count(logged, `"msg":"requests from one client came with a session cookie that names no session Pisati knows of"`) != 1 ||
 		strings.Count(logged, "\n") != 1 || !strings.Contains(logged, `"requests":1`) {
 		t.Errorf("want exactly the warning of one request with a bad cookie, for a malformed value:\n%s", logged)
 	}

@@ -476,6 +476,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	// request; SweepEvery runs the next ones.
 	sweeps := []app.Sweep{
 		{What: "expired sessions", Run: sessions.Sweep},
+		{What: "ended sessions' IDs past their cookies' life", Run: sessions.SweepEnded},
 		{What: "security events past their retention", Run: securityLog.Sweep},
 		{What: "accounts never set up", Run: accounts.SweepUnenrolled},
 		{What: "expired flows", Run: flows.Sweep},

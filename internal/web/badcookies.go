@@ -16,8 +16,8 @@ import (
 )
 
 // BadCookieWindow is how often, at most, the operator's log warns of one
-// client's requests whose session cookie names no live session: once in
-// each 10 minutes.
+// client's requests whose session cookie names no session Pisati knows
+// of: once in each 10 minutes.
 const BadCookieWindow = 10 * time.Minute
 
 // badCookieClients is how many clients BadCookies keeps a count for at
@@ -30,11 +30,11 @@ const badCookieClients = 1 << 16
 const badCookieSweep = 64
 
 // badCookiesSeen is the message BadCookies warns with.
-const badCookiesSeen = "requests from one client came with a session cookie that names no live session"
+const badCookiesSeen = "requests from one client came with a session cookie that names no session Pisati knows of"
 
 // BadCookies counts, for each client, the requests that come with a
-// session cookie that names no live session, whether malformed or
-// unknown, and warns of them in the operator's log: at once for a client
+// session cookie that names no session Pisati knows of: malformed, never
+// issued, or older than a cookie lives; and warns of them in the operator's log: at once for a client
 // it holds no count for, and then at most once in each BadCookieWindow,
 // with how many such requests the client sent since it was last warned
 // of. Once a client's window has passed, the next such request from it is
@@ -103,8 +103,8 @@ func (b *BadCookies) made() bool {
 	return b != nil && b.clients != nil
 }
 
-// seen counts r, a request whose session cookie names no live session,
-// against its client, and warns as BadCookies says.
+// seen counts r, a request whose session cookie names no session Pisati
+// knows of, against its client, and warns as BadCookies says.
 func (b *BadCookies) seen(r *http.Request) {
 	key := clientKey(b.ip(r))
 	b.mu.Lock()
