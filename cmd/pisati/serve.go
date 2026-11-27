@@ -682,11 +682,17 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	if err != nil {
 		return nil, err
 	}
+	// A path that holds a token is logged as its route's pattern, whatever
+	// answers it, a refusal before the site's routes included.
+	tokens, err := httpx.NewPathMask(web.TokenPaths()...)
+	if err != nil {
+		return nil, err
+	}
 	return httpx.Chain(site.Handler(),
 		httpx.RequestID(),
-		httpx.Recover(log),
+		httpx.Recover(log, tokens),
 		tel.HTTP(h.Clock, cfg.Server.TrustedProxies),
-		httpx.AccessLog(log, h.Clock),
+		httpx.AccessLog(log, h.Clock, tokens),
 		httpx.SecurityHeaders(base, cfg.Server.HSTS, cfg.Dev),
 		httpx.CrossOrigin(base),
 		pages.Middleware(clientIP),
@@ -727,7 +733,10 @@ func internalHandler(db *store.Store, tel telemetry.Providers, pprof config.Swit
 	// The health probe asks every few seconds, and a scraper about as
 	// often: their records are at debug level, so that the log at info
 	// level shows the rest.
-	return httpx.Chain(mux, httpx.RequestID(), httpx.Recover(log), httpx.AccessLog(log, clock, "/healthz", "/metrics"))
+	// No path of the internal listener holds a secret: the zero PathMask
+	// masks none.
+	return httpx.Chain(mux, httpx.RequestID(), httpx.Recover(log, httpx.PathMask{}),
+		httpx.AccessLog(log, clock, httpx.PathMask{}, "/healthz", "/metrics"))
 }
 
 // healthz answers 200 ok while Pisati reads its database from disk within

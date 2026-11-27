@@ -50,7 +50,7 @@ func TestAccessLogOmitsQueryAndIP(t *testing.T) {
 
 			log, buf := newLog()
 			clock := steppingClock(time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC), 1500*time.Millisecond)
-			h := httpx.Chain(tt.handler, httpx.RequestID(), httpx.AccessLog(log, clock))
+			h := httpx.Chain(tt.handler, httpx.RequestID(), httpx.AccessLog(log, clock, httpx.PathMask{}))
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
 				"/posts/hello?token=quokka-token&email=reader%40mail.example", http.NoBody)
@@ -101,7 +101,7 @@ func TestAccessLogRoutineAtDebug(t *testing.T) {
 
 	log, buf := newLog()
 	h := httpx.Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
-		httpx.AccessLog(log, time.Now, "/healthz", "/metrics"))
+		httpx.AccessLog(log, time.Now, httpx.PathMask{}, "/healthz", "/metrics"))
 	for _, path := range []string{"/healthz", "/metrics", "/healthz/", "/metrics?x=1", "/other", "/"} {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody))
 	}

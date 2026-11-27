@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/a-h/templ"
 
@@ -82,11 +84,24 @@ const (
 // anything looks at who sent it. NewSite registers the site's routes on
 // its own mux; a test may register one on another.
 //
-// A nil s, mux, Access or h, or a pattern mux refuses, is a bug, and Route
-// panics on it, as the site's routes are registered once, at start.
+// A route whose path holds a token, as its pattern's {token} names it,
+// hides it as hideToken does, before anything else: its log records show
+// the pattern's path, no cache stores its answers, and they are sent with
+// Referrer-Policy: no-referrer. Its path must be one of TokenPaths, from
+// which main masks the access log's paths by their prefix.
+//
+// A nil s, mux, Access or h, a pattern mux refuses, and a token in a
+// path TokenPaths does not name, is a bug, and Route panics on it, as the
+// site's routes are registered once, at start.
 func (s *Site) Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Isolation, limit httpx.ByteLimit, h http.Handler) {
 	if s == nil || mux == nil || h == nil {
 		panic("web.Site.Route was given no site, no mux or no handler for " + pattern + ", which is a bug in Pisati")
+	}
+	shown := pattern[max(strings.IndexByte(pattern, '/'), 0):]
+	tokened := strings.Contains(shown, tokenWildcard)
+	if tokened && !slices.Contains(TokenPaths(), shown) {
+		panic("web.Site.Route was given " + pattern + ", whose path holds a token but is not one of web.TokenPaths, " +
+			"which is a bug in Pisati")
 	}
 	var checked http.Handler
 	switch a.(type) {
@@ -99,10 +114,13 @@ func (s *Site) Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Iso
 	default:
 		panic("web.Site.Route was given no Access for " + pattern + ", which is a bug in Pisati")
 	}
-	isolated := iso.Middleware()(httpx.BodyLimit(limit)(checked))
+	served := iso.Middleware()(httpx.BodyLimit(limit)(checked))
+	if tokened {
+		served = hideToken(served, shown)
+	}
 	mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		telemetry.RecordRoute(r)
-		isolated.ServeHTTP(w, r)
+		served.ServeHTTP(w, r)
 	}))
 }
 
@@ -270,13 +288,14 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage,
 	}
 	s.mux = s.routes()
-	s.handler = cachePolicy(s.mux)
+	s.handler = cachePolicy(s.hideTokens(s.mux))
 	return s, nil
 }
 
 // Handler returns the site's handler: a mux holding every route, each
 // registered with Route, inside the cache policy, which decides what a
-// cache may keep of every response it sends. It is the last of the
+// cache may keep of every response it sends, and hiding the token of any
+// path that holds one, whatever answers it, as hideTokens does. It is the last of the
 // public listener's middleware, after SessionMiddleware, whose session it
 // reads. Every call returns the same handler.
 func (s *Site) Handler() http.Handler {
@@ -416,7 +435,8 @@ type page struct {
 	title string
 	theme theme
 	// next is the page's own path and query, which the theme form comes
-	// back to, or / when parseLocalPath refuses them.
+	// back to, or / when parseLocalPath refuses them, as it refuses a
+	// page's that holds a token.
 	next                     localPath
 	style, script, devClient asset
 	// password is the script of a page that sets a password, which the

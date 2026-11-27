@@ -110,7 +110,7 @@ func FuzzStepUpNext(f *testing.F) {
 		origin + "/%5Cx", origin + "/a/../b", origin + "/naïve", origin + "/a b", origin + "/\t/x", "https://evil.example/x",
 		"//blog.example.org/x", "/x", "", "https:///x", "https://blog.example.org@evil.example/x", origin + ":443/x",
 		origin + "/static/x", origin + "/_/theme", origin + "/%09/evil.example", origin + "/a%0Ab",
-		origin + "/" + strings.Repeat("x", 9<<10),
+		origin + "/" + strings.Repeat("x", 9<<10), origin + "/link/" + aToken, origin + "/%6Cink/" + aToken + "/x",
 	} {
 		f.Add(seed)
 	}
@@ -143,7 +143,7 @@ const (
 
 // wantLocalNext fails the test unless w is the redirect to page, whose one
 // next is a local path with one / first, no // or \, no control
-// character, no scheme or host, and no query or fragment.
+// character, no scheme or host, no query or fragment, and no token path.
 func wantLocalNext(t *testing.T, w *httptest.ResponseRecorder, page, given string) {
 	t.Helper()
 	if w.Code != http.StatusSeeOther {
@@ -178,12 +178,16 @@ func wantLocalNext(t *testing.T, w *httptest.ResponseRecorder, page, given strin
 	if strings.Contains(decoded, "//") || strings.Contains(decoded, `\`) {
 		t.Fatalf("%q: next %q decodes to %q, which holds // or \\", given, next, decoded)
 	}
+	if underTokenPath(decoded) {
+		t.Fatalf("%q: next %q leads to a path that holds a token", given, next)
+	}
 }
 
 func FuzzStepUpNextGet(f *testing.F) {
 	for _, seed := range []string{
 		"/account/export", "/account/export?token=secret", "/a//b", "/%2F%2Fevil.example", "/%5Cevil", "/%09x",
 		"/a%0Ab", "/naïve", "/a%20b?c#d", "//evil.example/x", "/\\evil", "/?next=//evil", "/" + strings.Repeat("x", 9<<10),
+		"/link/" + aToken, "/%6Cink/" + aToken,
 	} {
 		f.Add(seed)
 	}

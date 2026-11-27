@@ -14,7 +14,8 @@ import (
 
 // Recover answers a request whose handler panics with 500 and a generic
 // body, and logs the panic to log at error level, with the request's ID
-// (see RequestID), its method and path, and the stack. It logs what the
+// (see RequestID), its method and path, as mask shows it (see
+// AccessLog), and the stack. It logs what the
 // handler panicked with only when that is a runtime error, as any other
 // value might hold the request's data. The connection stays open for the
 // client's next request.
@@ -29,7 +30,7 @@ import (
 // the client sees it cut off rather than take what it has for the whole.
 // A handler that panics with http.ErrAbortHandler has chosen to abort:
 // Recover lets it, and logs nothing, as net/http does.
-func Recover(log *slog.Logger) Middleware {
+func Recover(log *slog.Logger, mask PathMask) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
@@ -46,7 +47,7 @@ func Recover(log *slog.Logger) Middleware {
 				}
 				id, _ := RequestIDFrom(ctx)
 				log.ErrorContext(ctx, "request handler crashed with a panic", "request_id", id, "method", r.Method,
-					"path", r.URL.Path, "panic", describePanic(v), "stack", string(debug.Stack()))
+					"path", mask.pathOf(r), "panic", describePanic(v), "stack", string(debug.Stack()))
 				if rec.wroteHeader {
 					panic(http.ErrAbortHandler)
 				}

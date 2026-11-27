@@ -75,7 +75,7 @@ func TestOTLPExportsSpan(t *testing.T) {
 			route(mux, "GET /p/{id}", ok)
 			route(mux, "GET /boom", func(http.ResponseWriter, *http.Request) { panic("quokka") })
 			route(mux, "GET /busy", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
-			h := httpx.Chain(mux, httpx.Recover(slog.New(slog.DiscardHandler)), p.HTTP(steppingClock(250*time.Millisecond), nil))
+			h := httpx.Chain(mux, httpx.Recover(slog.New(slog.DiscardHandler), httpx.PathMask{}), p.HTTP(steppingClock(250*time.Millisecond), nil))
 			serve(t, h, http.MethodGet, "/p/123?q=quokka-query")
 			serve(t, h, http.MethodGet, "/boom")
 			serve(t, h, http.MethodGet, "/busy")

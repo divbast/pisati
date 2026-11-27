@@ -119,9 +119,11 @@ type localPath struct {
 // single / first, so it names no scheme or host, and neither // nor /\
 // first, which a browser would read as another host; valid UTF-8, with no
 // control character anywhere, as browsers drop some of them before they
-// read a URL; and at most 8 KiB.
+// read a URL; at most 8 KiB; and not a path that holds a token, sent or
+// once its escapes are decoded (see TokenPaths), which no redirect ever
+// carries.
 func parseLocalPath(s string) (localPath, bool) {
-	if len(s) == 0 || len(s) > maxNext || s[0] != '/' {
+	if len(s) == 0 || len(s) > maxNext || s[0] != '/' || leadsToToken(s) {
 		return localPath{}, false
 	}
 	if len(s) > 1 && (s[1] == '/' || s[1] == '\\') {

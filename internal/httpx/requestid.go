@@ -17,14 +17,18 @@ type requestIDKey struct{}
 // crypto/rand, as 32 lower-case hex digits. It never takes one from the
 // request, whatever its headers say, so a client cannot choose the ID its
 // log lines carry. It sets the ID as the response's X-Request-ID, and in
-// the request's context, where RequestIDFrom finds it.
+// the request's context, where RequestIDFrom finds it. It also puts in
+// the context the place where MaskPath records the path that the
+// request's log records show, so RequestID comes before AccessLog and
+// Recover, as the outermost layer.
 func RequestID() Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			b := random128()
 			id := hex.EncodeToString(b[:])
 			w.Header().Set("X-Request-ID", id)
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id)))
+			ctx := context.WithValue(r.Context(), requestIDKey{}, id)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, shownKey{}, &shownPath{})))
 		})
 	}
 }

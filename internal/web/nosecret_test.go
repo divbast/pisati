@@ -32,7 +32,7 @@ func TestNoSecretLogged(t *testing.T) {
 
 	clock := newTestClock(time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC))
 	p := newPisati(t, options{clock: clock.now, level: slog.LevelDebug})
-	h := httpx.Chain(p.h, httpx.RequestID(), httpx.Recover(p.log), httpx.AccessLog(p.log, clock.now))
+	h := httpx.Chain(p.h, httpx.RequestID(), httpx.Recover(p.log, httpx.PathMask{}), httpx.AccessLog(p.log, clock.now, httpx.PathMask{}))
 	const (
 		name    = "zephyrine"
 		phrase  = "a known passphrase for the log test"
