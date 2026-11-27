@@ -7,6 +7,8 @@
 // set up yet, until the owner pisati user create makes sets itself up by
 // its link. None has a baseline yet.
 
+import type { Page } from "@playwright/test";
+
 import { giveCode, saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
 
@@ -15,6 +17,26 @@ const phrase = "a passphrase for the site's owner";
 
 /** The URL pisati user create prints at the end of its one line. */
 const printed = /: (\S+\/link\/[\w-]{43})\n$/u;
+
+/**
+ * Sends the setup page that page shows a wrong token, with the name owen,
+ * and checks the page that answers: it says so beside the token's field,
+ * which is marked at fault and described by it, the username's not; it
+ * keeps the name, and not the token.
+ */
+async function sendWrongToken(page: Page): Promise<void> {
+  await page.getByLabel("Setup token").fill(`${"A".repeat(42)}E=`);
+  await page.getByLabel("Username").fill("owen");
+  await page.getByRole("button", { name: "Set up" }).click();
+  await expect(page.getByRole("alert")).toHaveText("That setup token is wrong.");
+  await expect(page.getByLabel("Setup token")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Setup token")).toHaveAccessibleDescription(
+    "That setup token is wrong.",
+  );
+  await expect(page.getByLabel("Username")).not.toHaveAttribute("aria-invalid");
+  await expect(page.getByLabel("Username")).toHaveValue("owen");
+  await expect(page.getByLabel("Setup token")).toHaveValue("");
+}
 
 test("the setup page makes the owner, who sets up how it signs in, and is then gone", async ({
   page,
@@ -26,18 +48,16 @@ test("the setup page makes the owner, who sets up how it signs in, and is then g
   await settle(page);
   await expectNoAxeViolations(page);
 
-  // A wrong token: the page again, saying so, the name kept, the token not.
-  // 32 bytes of base64, which no random token is.
-  await page.getByLabel("Setup token").fill(`${"A".repeat(43)}=`);
-  await page.getByLabel("Username").fill("owen");
-  await page.getByRole("button", { name: "Set up" }).click();
-  await expect(page.getByRole("alert")).toHaveText("That setup token is wrong.");
-  await expect(page.getByLabel("Username")).toHaveValue("owen");
-  await expect(page.getByLabel("Setup token")).toHaveValue("");
+  // The token's field is text, which no password manager keeps.
+  await expect(page.getByLabel("Setup token")).toHaveAttribute("type", "text");
+  await expect(page.getByLabel("Setup token")).toHaveAttribute("autocomplete", "one-time-code");
+
+  await sendWrongToken(page);
   await settle(page);
   await expectNoAxeViolations(page);
 
-  await page.getByLabel("Setup token").fill(pisati.setupToken);
+  // Pasted with space around it, which is trimmed.
+  await page.getByLabel("Setup token").fill(` ${pisati.setupToken} `);
   await page.getByRole("button", { name: "Set up" }).click();
   await expect(page).toHaveURL("/enrol");
   await page.locator("#new-password").fill(phrase);

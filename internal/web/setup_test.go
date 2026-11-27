@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -78,21 +80,14 @@ func (p *pisati) owners(t *testing.T) []string {
 	return names
 }
 
-// alertOf returns the text of the page's role="alert", or "" when it has
-// none.
-func alertOf(t *testing.T, w *httptest.ResponseRecorder) string {
-	t.Helper()
-	alerts := byAttr(parse(t, w), "p", "role", "alert")
-	if len(alerts) == 0 {
-		return ""
-	}
-	return text(alerts[0])
-}
-
 // wantSetupForm fails the test unless w is the setup page, with the
-// username field holding name, the token field holding nothing, and the
-// alert problem, or none when it is "".
-func wantSetupForm(t *testing.T, w *httptest.ResponseRecorder, name, problem, what string) {
+// username field holding name and the token field holding nothing, of a
+// field no browser keeps as a password; and, when problem is not "", the
+// page's one alert saying problem beside the field at, which is marked
+// aria-invalid and described by it, the other field marked as neither.
+// The username's hint describes its field too, unless its error is the
+// hint itself, which is then shown once.
+func wantSetupForm(t *testing.T, w *httptest.ResponseRecorder, name, problem string, at app.Field, what string) {
 	t.Helper()
 	l := msg.English
 	doc := parse(t, w)
@@ -104,7 +99,9 @@ func wantSetupForm(t *testing.T, w *httptest.ResponseRecorder, name, problem, wh
 		t.Errorf("%s: the form's method is %q, want post", what, m)
 	}
 	tok := one(t, byAttr(form, "input", "name", "token"), "the token's field")
-	for key, want := range map[string]string{"type": "password", "autocomplete": "off", "id": "setup-token"} {
+	for key, want := range map[string]string{
+		"type": "text", "autocomplete": "one-time-code", "autocapitalize": "none", "spellcheck": "false", "id": "setup-token",
+	} {
 		if got, _ := attr(tok, key); got != want {
 			t.Errorf("%s: the token's field has %s %q, want %q", what, key, got, want)
 		}
@@ -116,12 +113,39 @@ func wantSetupForm(t *testing.T, w *httptest.ResponseRecorder, name, problem, wh
 	if v, _ := attr(user, "value"); v != name {
 		t.Errorf("%s: the username's field holds %q, want %q", what, v, name)
 	}
-	if d, _ := attr(user, "aria-describedby"); d != "username-hint" ||
-		text(one(t, byAttr(doc, "p", "id", "username-hint"), "the hint")) != msg.UsernameHint(l) {
-		t.Errorf("%s: the username's field is not described by its hint", what)
+	errorID := map[app.Field]string{app.FieldToken: "setup-token-error", app.FieldUsername: "username-error"}
+	for field, input := range map[app.Field]*html.Node{app.FieldToken: tok, app.FieldUsername: user} {
+		invalid, _ := attr(input, "aria-invalid")
+		described, _ := attr(input, "aria-describedby")
+		shown := byAttr(doc, "p", "id", errorID[field])
+		if field != at || problem == "" {
+			if invalid != "" || len(shown) != 0 || slices.Contains(strings.Fields(described), errorID[field]) {
+				t.Errorf("%s: the %s field is marked at fault: aria-invalid %q, described by %q, %d errors shown", what,
+					field, invalid, described, len(shown))
+			}
+			continue
+		}
+		e := one(t, shown, "the "+string(field)+" field's error")
+		if role, _ := attr(e, "role"); text(e) != problem || role != "alert" {
+			t.Errorf("%s: the %s field's error says %q, role %q; want %q, an alert", what, field, text(e), role, problem)
+		}
+		if invalid != "true" || !slices.Contains(strings.Fields(described), errorID[field]) {
+			t.Errorf("%s: the %s field is aria-invalid %q, described by %q; want true, by its error", what, field, invalid,
+				described)
+		}
 	}
-	if got := alertOf(t, w); got != problem {
-		t.Errorf("%s: the alert says %q, want %q", what, got, problem)
+	if alerts := byAttr(doc, "p", "role", "alert"); (problem == "") != (len(alerts) == 0) || len(alerts) > 1 {
+		t.Errorf("%s: %d alerts, want one only for a problem", what, len(alerts))
+	}
+	hints := byAttr(doc, "p", "id", "username-hint")
+	described, _ := attr(user, "aria-describedby")
+	if at == app.FieldUsername && problem == msg.UsernameHint(l) {
+		if len(hints) != 0 {
+			t.Errorf("%s: the hint is shown beside the error that says the same", what)
+		}
+	} else if len(hints) != 1 || text(hints[0]) != msg.UsernameHint(l) ||
+		!slices.Contains(strings.Fields(described), "username-hint") {
+		t.Errorf("%s: the username's field is not described by its hint", what)
 	}
 }
 
@@ -136,7 +160,7 @@ func TestSetupFlow(t *testing.T) {
 	l := msg.English
 	p := newPisati(t, options{})
 	w, _ := p.page("/setup", http.StatusOK)
-	wantSetupForm(t, w, "", "", "GET /setup")
+	wantSetupForm(t, w, "", "", "", "GET /setup")
 	wantCache(t, w, noStore, "GET /setup")
 	if got := w.Header().Get("X-Robots-Tag"); got != "noindex, nofollow" {
 		t.Errorf("GET /setup: X-Robots-Tag %q, want noindex, nofollow", got)
@@ -152,16 +176,17 @@ func TestSetupFlow(t *testing.T) {
 			t.Errorf("POST /setup with a wrong token = %d, setting %q; want 200, setting nothing", w.Code,
 				w.Header().Values("Set-Cookie"))
 		}
-		wantSetupForm(t, w, "owner-name", msg.SetupWrongToken(l), "a wrong token")
+		wantSetupForm(t, w, "owner-name", msg.SetupWrongToken(l), app.FieldToken, "a wrong token")
 		wantCache(t, w, noStore, "a wrong token")
 	}
 	if got := p.owners(t); len(got) != 0 {
 		t.Errorf("owners %q after wrong tokens, want none", got)
 	}
 
-	// The browser's own session, of another account, ends.
+	// The browser's own session, of another account, ends. The token, as
+	// pasted with space around it, which base64 never holds, is trimmed.
 	before := p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)
-	w = p.post("/setup", setupFields(setupTyped(), "  owner-name\t"), before)
+	w = p.post("/setup", setupFields(" \t"+setupTyped()+"\r\n ", "  owner-name\t"), before)
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/enrol" {
 		t.Fatalf("POST /setup = %d to %q, want 303 to /enrol", w.Code, w.Header().Get("Location"))
 	}
@@ -199,8 +224,10 @@ func TestSetupFlow(t *testing.T) {
 }
 
 // TestSetupRefusesNames gives the right token with a username that cannot
-// be the owner's: each is the page again, saying why, with the name as it
-// was typed.
+// be the owner's: each is the page again, with the name as it was typed,
+// saying why beside the username's field, which is marked at fault, and
+// the token's field not: for a name of the wrong form, the username's
+// rules, as its hint words them.
 func TestSetupRefusesNames(t *testing.T) {
 	t.Parallel()
 
@@ -208,9 +235,9 @@ func TestSetupRefusesNames(t *testing.T) {
 	p := newPisati(t, options{})
 	p.account("taken", account.RoleUser)
 	for _, c := range []struct{ name, problem string }{
-		{"Bad_Name", msg.InvalidReason(l, app.Malformed)},
-		{"x", msg.InvalidReason(l, app.Malformed)},
-		{"   ", msg.InvalidReason(l, app.Malformed)},
+		{"Bad_Name", msg.UsernameHint(l)},
+		{"x", msg.UsernameHint(l)},
+		{"   ", msg.UsernameHint(l)},
 		{"admin", msg.UsernameReserved(l)},
 		{"taken", msg.InvalidReason(l, app.Taken)},
 	} {
@@ -218,7 +245,7 @@ func TestSetupRefusesNames(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Errorf("the name %q = %d, want 200", c.name, w.Code)
 		}
-		wantSetupForm(t, w, c.name, c.problem, "the name "+c.name)
+		wantSetupForm(t, w, c.name, c.problem, app.FieldUsername, "the name "+c.name)
 	}
 	if got := p.owners(t); len(got) != 0 {
 		t.Errorf("owners %q, want none", got)
@@ -285,6 +312,9 @@ func TestNotSetUpPage(t *testing.T) {
 			continue
 		}
 		w := p.do(request{target: rt.target})
+		if rt.pattern == "/static/" && w.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200: the static files serve before the site is set up", rt.target, w.Code)
+		}
 		if gated := w.Code == http.StatusServiceUnavailable; gated != gatedPage(rt.pattern) {
 			t.Errorf("GET %s = %d, want the not-set-up page %t", rt.target, w.Code, gatedPage(rt.pattern))
 			continue
@@ -353,17 +383,24 @@ func TestSetupRaceOneOwner(t *testing.T) {
 
 	for range 5 {
 		p := newPisati(t, options{})
-		codes := make([]int, 2)
+		answers := make([]*httptest.ResponseRecorder, 2)
 		var start, wg sync.WaitGroup
 		start.Add(1)
 		for i, name := range []string{"first", "second"} {
 			wg.Go(func() {
 				start.Wait()
-				codes[i] = p.post("/setup", setupFields(setupTyped(), name)).Code
+				answers[i] = p.post("/setup", setupFields(setupTyped(), name))
 			})
 		}
 		start.Done()
 		wg.Wait()
+		codes := []int{answers[0].Code, answers[1].Code}
+		for _, a := range answers {
+			if a.Code == http.StatusConflict && !strings.Contains(a.Body.String(), msg.SetupDone(msg.English)) {
+				t.Errorf("the second of two setups at once is 409 without saying %q:\n%s", msg.SetupDone(msg.English),
+					a.Body.String())
+			}
+		}
 		slices.Sort(codes)
 		if !slices.Equal(codes, []int{http.StatusSeeOther, http.StatusConflict}) {
 			t.Errorf("two setups at once = %v, want one 303 and one 409", codes)
