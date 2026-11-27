@@ -117,7 +117,9 @@ func (w Who) check(method string) error {
 // oldest dropped first; forgotten a day after their last failure. So a
 // name with an account is kept, judged, timed and forgotten as one with
 // none, across a restart and a flood of names alike. A success never
-// resets a name's counter.
+// resets a name's counter. It keeps no name in throttle.Table, whose
+// counts a flood of names or a restart would take, which would tell the
+// names it keeps from those the database does.
 //
 // A browser that has signed in to an account holds a device cookie,
 // __Host-pisati-device, and the database a row for it at that account,
@@ -379,14 +381,37 @@ func tokenGiven(t auth.Token) bool {
 	return t.Digest() != (auth.Digest{})
 }
 
-// readKey returns the throttle's key as the database holds it, read
-// through q and opened with the keyring, or false when there is none yet:
-// then it returns the zero key, under which no name has a counter. A key
-// read is kept, so that it is read once.
+// readKey returns the throttle's key as q sees it: the committed one,
+// which committedKey reads and keeps; else, inside a transaction that has
+// made one, that one, which is not kept, as the transaction may yet roll
+// back; else the zero key, under which no name has a counter, and false.
 func (t *Throttle) readKey(ctx context.Context, q *storedb.Queries) (*[throttleKeySize]byte, bool, error) {
+	k, ok, err := t.committedKey(ctx)
+	if err != nil || ok {
+		return k, ok, err
+	}
+	return t.keyThrough(ctx, q)
+}
+
+// committedKey returns the throttle's key as the database has committed
+// it, read through the store's own queries, which see no transaction's
+// uncommitted rows, and keeps it, so that it is read once; or false when
+// none is committed yet.
+func (t *Throttle) committedKey(ctx context.Context) (*[throttleKeySize]byte, bool, error) {
 	if k := t.key.Load(); k != nil {
 		return k, true, nil
 	}
+	k, ok, err := t.keyThrough(ctx, t.store.Queries())
+	if err != nil || !ok {
+		return k, ok, err
+	}
+	t.key.Store(k)
+	return k, true, nil
+}
+
+// keyThrough returns the throttle's key as q reads it, opened with the
+// keyring, and keeps nothing: the zero key and false when there is none.
+func (t *Throttle) keyThrough(ctx context.Context, q *storedb.Queries) (*[throttleKeySize]byte, bool, error) {
 	sealed, err := q.ThrottleKey(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &[throttleKeySize]byte{}, false, nil
@@ -403,15 +428,16 @@ func (t *Throttle) readKey(ctx context.Context, q *storedb.Queries) (*[throttleK
 		return nil, false, fmt.Errorf("the sign-in throttle's key in the database holds %d bytes, not %d, %s", len(raw),
 			throttleKeySize, restoreAdvice)
 	}
-	k := (*[throttleKeySize]byte)(raw)
-	t.key.Store(k)
-	return k, true, nil
+	return (*[throttleKeySize]byte)(raw), true, nil
 }
 
-// keyIn returns the throttle's key, read through q, or made and kept
-// there, sealed, when there is none yet, inside the write transaction q
-// runs in. A key it makes is not kept in memory, as the transaction may
-// yet roll back: the next read finds it once it has committed.
+// keyIn returns the throttle's key as q sees it, as readKey does, or makes
+// one and keeps it there, sealed, when there is none yet, inside the write
+// transaction q runs in. A key it makes is not kept in memory: until the
+// transaction commits, only reads through it see the key, and the first
+// read through the store's own queries after the commit, as the next
+// Check or Record makes first, finds it and keeps it. A transaction that
+// rolls back takes the key with it, and the next record makes another.
 func (t *Throttle) keyIn(ctx context.Context, q *storedb.Queries) (*[throttleKeySize]byte, error) {
 	k, ok, err := t.readKey(ctx, q)
 	if err != nil || ok {

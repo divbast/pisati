@@ -21,6 +21,13 @@ const DefaultTableSize = 1 << 16
 // whose last failure is the oldest; a subject reset to no failures is
 // forgotten at once. What it holds is lost when the program stops.
 //
+// So a table forgets: a flood of new subjects takes the counts of those
+// failed longest ago, and a restart takes them all, after which their
+// attempts are free again. It suits a caller that can bear that, for
+// subjects it keeps apart from all others. A caller that must not tell
+// subjects apart by how they are kept, or must keep their counts across
+// a flood and a restart, keeps every subject in its own storage instead.
+//
 // Make one with NewTable. Its methods are safe for concurrent use. A nil
 // Table, or one NewTable did not make, holds nothing, and its Counters
 // return errors.

@@ -501,6 +501,84 @@ func TestKeyMadeInARolledBackTransaction(t *testing.T) {
 	}
 }
 
+// TestKeyReadInARolledBackTransaction: a key made, then read again, in
+// one transaction that rolls back is not kept in memory either: only a
+// key known to be committed is.
+func TestKeyReadInARolledBackTransaction(t *testing.T) {
+	s, _ := newStore(t)
+	k, _ := newKeyring(t, s)
+	th, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := th.RecordTwiceRolledBack(t.Context(), "zoe", "yan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, admitted, err := th.Record(t.Context(), app.UnknownName("zoe"), app.DeviceCookie{}, throttle.Failed); err != nil || !admitted {
+		t.Fatalf("Record = %t, %v", admitted, err)
+	}
+	fresh, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err := fresh.NameFailures(t.Context(), "zoe"); err != nil || f.Count != 1 {
+		t.Errorf("a new process finds zoe's counter at %+v, %v; want her failure", f, err)
+	}
+}
+
+// TestDeviceDistrustedAtTheAccount: a browser whose row reaches 100
+// failures is judged by the name's counter, as a browser with no device
+// cookie is; its next right password, which the name's counter admits,
+// gives it a new token, trusted again, its row's failures none.
+func TestDeviceDistrustedAtTheAccount(t *testing.T) {
+	w := newSignInWorld(t)
+	alice := w.passwordAlone(t, "alice")
+	mine := w.browser(t, "alice", alice.ID)
+	setDevice := func(n int) {
+		t.Helper()
+		for _, d := range mine.Digests() {
+			exec(t, w.s, `UPDATE device_cookies SET failures = ?, last_failed_at = ? WHERE token_hash = ?`, n, ms(w.now()),
+				d[:])
+		}
+	}
+	// The name has no failures: whatever holds the browser back is its
+	// own counter.
+	setDevice(99)
+	wantResult(t, "the browser at 99 failures", w.attempt(t, from("alice", alicePhrase, mine)),
+		&app.Throttled{RetryAfter: 5 * time.Minute})
+	setDevice(100)
+	fresh := w.signedIn(t, from("alice", alicePhrase, mine), alice.ID)
+	if d := w.deviceFailuresOf(t, alice.ID, fresh); d != 0 {
+		t.Errorf("the browser's new token holds %d failures, want none", d)
+	}
+	w.setFailures(t, "alice", 50)
+	if !w.judged(t, app.AccountName(alice), fresh) {
+		t.Error("the browser's new token is not trusted")
+	}
+	if w.judged(t, app.AccountName(alice), mine) {
+		t.Error("the browser's old token is still trusted")
+	}
+}
+
+// TestRightPasswordOfADeletedAccount: an account deleted after its right
+// password was checked, before its second step starts, gets the answer a
+// wrong password gets, and no error.
+func TestRightPasswordOfADeletedAccount(t *testing.T) {
+	s, _ := newStore(t)
+	var w *signInWorld
+	w = newSignInWorldOn(t, s, newFakeClock(at).now, deletingVerifier{inner: newCheapVerifier(t), then: func() {
+		exec(t, w.s, `DELETE FROM users WHERE username = 'alice'`)
+	}})
+	w.alice(t)
+	r, err := w.signIn.Password(t.Context(), from("alice", alicePhrase, app.DeviceCookie{}))
+	if err != nil || !sameResult(r, &app.WrongCredentials{}) {
+		t.Errorf("Password = %#v, %v; want *app.WrongCredentials and no error", r, err)
+	}
+	if n := count(t, w.s, `SELECT count(*) FROM flows`); n != 0 {
+		t.Errorf("%d flows started, want none", n)
+	}
+}
+
 // sealedKey returns the throttle's key, sealed, as its row holds it.
 func sealedKey(t *testing.T, s *store.Store) []byte {
 	t.Helper()

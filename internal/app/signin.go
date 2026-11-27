@@ -24,7 +24,7 @@ const SecondStepTries = 5
 // holds back: at the second step, the flow's claim goes back with it, and
 // no try is counted anywhere, as no code was judged; at the first, the
 // session it would have made.
-var errThrottled = errors.New("the throttle holds the code back")
+var errThrottled = errors.New("the throttle holds the attempt back")
 
 // verifier says whether a password is the one a stored hash was made
 // from, as Hasher.Verify does: the zero Hash stands for an account with
@@ -262,6 +262,10 @@ func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error
 			return &NeedPasskey{}, nil
 		}
 		c, err := s.flows.Start(ctx, a.Flow, FlowSecondStep, ForUser(acct.ID), &SecondStepState{First: FirstPassword})
+		if errors.Is(err, ErrAccountGone) {
+			// Deleted since its password was checked: as no account.
+			return &WrongCredentials{}, nil
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -430,9 +434,14 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, c CodeAtt
 	}
 	if !right {
 		// The check above ran in this transaction, so the record admits
-		// the code still: it counts.
-		if _, _, err := s.throttle.record(ctx, q, who, c.Device, throttle.Failed); err != nil {
+		// the code still, and counts it; were it to refuse it, the step is
+		// held back, as for the check.
+		held, admitted, err := s.throttle.record(ctx, q, who, c.Device, throttle.Failed)
+		switch {
+		case err != nil:
 			return nil, err
+		case !admitted:
+			return &Throttled{RetryAfter: held}, errThrottled
 		}
 		left, err := s.flows.Fail(ctx, q, claim, SecondStepTries)
 		if err != nil {
@@ -515,12 +524,12 @@ func withTOTP(first FirstFactor) (auth.Method, error) {
 //     signed-in recorded, through the transaction's one log;
 //   - *Throttled, beside errThrottled, so that the transaction rolls back,
 //     when the throttle, judging the sign-in again as it records it, no
-//     longer admits it, whatever the account's state.
+//     longer admits it, whatever the account's state;
+//   - *WrongCredentials for an account gone since its password was right.
 //
 // The throttle records the sign-in first, as a success for an active
 // account, which resets the browser's own counter when that judged it,
 // and as a pass for any other, which resets nothing.
-//   - *WrongCredentials for an account gone since its password was right.
 func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, user auth.UserID, m auth.Method, agent auth.Agent, old Session,
 	device DeviceCookie,
 ) (Result, error) {

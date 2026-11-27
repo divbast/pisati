@@ -44,6 +44,10 @@ const (
 // and Spend, a claim that no longer holds.
 var ErrFlowGone = errors.New("the flow has ended, or another has replaced it")
 
+// ErrAccountGone is a flow asked for an account that no longer exists, as
+// one deleted while its sign-in was under way: Start starts none.
+var ErrAccountGone = errors.New("the account has gone")
+
 // FlowKind is what a flow is for, which sets its lifetime and the state it
 // holds. String spells each as the database holds it. The zero FlowKind
 // is none, which no flow has.
@@ -361,10 +365,11 @@ func (f *Flows) Clear() http.Cookie {
 // sealed for the new row, with the kind, who and the token's SHA-256,
 // and the row is inserted and sealed in one transaction.
 //
-// A st that is not of kind k, or that breaks its variant's rules, the zero
-// FlowFor, and a ForUser of a user that is not positive or has no
-// account, are each a bug, and an error; so is a random source that
-// fails.
+// A ForUser of an account that no longer exists, as one deleted while its
+// sign-in was under way, is ErrAccountGone, and starts nothing. A st that
+// is not of kind k, or that breaks its variant's rules, the zero FlowFor,
+// and a ForUser of a user that is not positive, are each a bug, and an
+// error; so is a random source that fails.
 func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who FlowFor, st FlowState) (http.Cookie, error) {
 	if err := f.Made(); err != nil {
 		return http.Cookie{}, err
@@ -394,6 +399,14 @@ func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who Flow
 	}
 	now := f.clock()
 	if err := f.store.InTx(ctx, func(q *storedb.Queries) error {
+		if user, mine := who.User(); mine {
+			switch _, found, err := accountIn(ctx, q, user); {
+			case err != nil:
+				return err
+			case !found:
+				return ErrAccountGone
+			}
+		}
 		if old := prev.Digest(); old != (auth.Digest{}) {
 			if err := q.DeleteFlow(ctx, old[:]); err != nil {
 				return fmt.Errorf("the browser's flow before this one cannot be deleted from the database: %w", err)

@@ -165,3 +165,21 @@ func (d DeviceCookie) Digests() []auth.Digest {
 func (d DeviceCookie) Value() string {
 	return d.value()
 }
+
+// RecordTwiceRolledBack records a failure of each of names, in one
+// transaction that then rolls back, as one does that reads the key it made
+// and fails after.
+func (t *Throttle) RecordTwiceRolledBack(ctx context.Context, names ...string) error {
+	err := t.store.InTx(ctx, func(q *storedb.Queries) error {
+		for _, name := range names {
+			if _, _, err := t.record(ctx, q, UnknownName(name), DeviceCookie{}, throttle.Failed); err != nil {
+				return err
+			}
+		}
+		return errRolledBack
+	})
+	if errors.Is(err, errRolledBack) {
+		return nil
+	}
+	return err
+}
