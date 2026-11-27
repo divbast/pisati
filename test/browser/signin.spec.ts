@@ -65,7 +65,7 @@ test("the sign-in and security page lists this browser's session, and signs it o
 }) => {
   expect(await signIn(page, phrase)).toBe(303);
   await page.getByRole("link", { name: "Set up an authenticator app" }).click();
-  await setUpApp(page);
+  await setUpApp(page, phrase);
   await saveCodes(page);
   await expect(page).toHaveURL("/account");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign-in and security");

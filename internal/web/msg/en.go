@@ -129,11 +129,13 @@ func (english) passwordContextWord() string {
 	return "Don't use your username or the site's name in your password."
 }
 
-// passwordStrength is "Strength: " and the level, by zxcvbn's score.
-func (english) passwordStrength(s Strength) string {
-	level := "very weak"
+// passwordStrength is "Strength: " and the level, by zxcvbn's score, and
+// false for a Strength no constant names.
+func (english) passwordStrength(s Strength) (string, bool) {
+	var level string
 	switch s {
 	case StrengthVeryWeak:
+		level = "very weak"
 	case StrengthWeak:
 		level = "weak"
 	case StrengthFair:
@@ -142,9 +144,13 @@ func (english) passwordStrength(s Strength) string {
 		level = "strong"
 	case StrengthVeryStrong:
 		level = "very strong"
+	default:
+		return "", false
 	}
-	return "Strength: " + level
+	return "Strength: " + level, true
 }
+
+func (english) confirmWrong() string { return "That password or code is wrong." }
 
 func (english) totpIntro() string {
 	return "Scan this code with your authenticator app, or type the key into it. Then enter the 6-digit code it shows."

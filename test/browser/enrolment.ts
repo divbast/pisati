@@ -4,6 +4,8 @@
 // The steps a browser test takes to set up an authenticator app and sign
 // in with it, as a person does, from the pages alone.
 
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { Page } from "@playwright/test";
 
 import { expect } from "./fixtures.ts";
@@ -13,17 +15,37 @@ import { totpCode } from "./totp.ts";
  * Sets up an app from the page that sets one up, which page shows: reads
  * the key the page writes, and confirms it with the code of the step
  * before now's, as a phone a little slow shows it, so that now's code
- * still signs in after. It returns the key once the codes page shows.
+ * still signs in after. An account set up before confirms its current
+ * password, current, on the same form, which asks for it; a first
+ * enrolment, current "", is asked for none. It returns the key once the
+ * codes page shows.
  */
-export async function setUpApp(page: Page): Promise<string> {
+export async function setUpApp(page: Page, current = ""): Promise<string> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Set up an authenticator app");
   const key = (await page.locator(".totp-key code").textContent()) ?? "";
   expect(key).toMatch(/^[A-Z2-7]{32}$/u);
+  // Found by its id, as the fields of enrol.spec.ts are.
+  const field = page.locator("#current-password");
+  if (current === "") {
+    await expect(field).toHaveCount(0);
+  } else {
+    await field.fill(current);
+  }
+  // The step before now's code is refused once the next step begins, so
+  // none is sent in the last seconds of a step: they are waited out.
+  const left = 30_000 - (Date.now() % 30_000);
+  if (left < stepMargin) {
+    await sleep(left + 100);
+  }
   await page.getByLabel("Code", { exact: true }).fill(totpCode(key, Date.now() - 30_000));
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page).toHaveURL("/enrol/recovery-codes");
   return key;
 }
+
+// How long before a step ends setUpApp sends no code, in milliseconds:
+// more than a code takes to reach the server, in any engine.
+const stepMargin = 5_000;
 
 /** Ticks the box that says the codes are saved, and finishes. */
 export async function saveCodes(page: Page): Promise<void> {

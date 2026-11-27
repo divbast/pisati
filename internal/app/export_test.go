@@ -215,3 +215,8 @@ func (t *Throttle) Record(ctx context.Context, w Who, device DeviceCookie, o thr
 	}
 	return retryAfter, admitted, nil
 }
+
+// OffersFor is offers, for the tests.
+func OffersFor(scope account.Scope, a account.Account) ([]EnrolChoice, error) {
+	return offers(scope, a)
+}

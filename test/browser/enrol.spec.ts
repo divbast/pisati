@@ -166,7 +166,7 @@ test("another session of an account proves the app one of its sessions set up", 
     await expect(second).toHaveURL("/enrol");
 
     await page.getByRole("link", { name: "Set up an authenticator app" }).click();
-    const key = await setUpApp(page);
+    const key = await setUpApp(page, phrase);
     await saveCodes(page);
     await expect(page).toHaveURL("/account");
 

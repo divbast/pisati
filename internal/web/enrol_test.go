@@ -91,6 +91,12 @@ func (b *browser) post(target string, form url.Values) *httptest.ResponseRecorde
 	return b.keep(b.p.post(target, form, b.sent()...))
 }
 
+// send sends body, as it is, to target with method.
+func (b *browser) send(method, target, body string) *httptest.ResponseRecorder {
+	b.t.Helper()
+	return b.keep(b.p.do(request{method: method, target: target, body: body, cookies: b.sent()}))
+}
+
 // alert returns the text of the page's alert, "" for none.
 func alert(n *html.Node) string {
 	for _, p := range byAttr(n, "p", "role", "alert") {
@@ -184,10 +190,27 @@ func (p *pisati) count(query string, args ...any) int {
 // page's codes, failing the test at any step.
 func enrolTOTP(t *testing.T, b *browser) (auth.TOTPKey, []string) {
 	t.Helper()
+	return enrolTOTPWith(t, b, "")
+}
+
+// enrolTOTPWith is enrolTOTP, confirming current as the current password
+// of an account set up before.
+func enrolTOTPWith(t *testing.T, b *browser, current string) (auth.TOTPKey, []string) {
+	t.Helper()
 	key := shownKey(t, b.page("/enrol/totp", http.StatusOK))
-	wantRedirect(t, b.post("/enrol/totp", url.Values{"code": {codeAt(t, key, b.p.clock().Add(-30*time.Second))}}),
+	wantRedirect(t, b.post("/enrol/totp", appForm(codeAt(t, key, b.p.clock().Add(-30*time.Second)), current)),
 		"/enrol/recovery-codes", "the right code")
 	return key, shownCodes(t, b.page("/enrol/recovery-codes", http.StatusOK))
+}
+
+// appForm returns the app's form as a browser sends it: the code, and,
+// when current is not "", the current password typed.
+func appForm(code, current string) url.Values {
+	form := url.Values{"code": {code}}
+	if current != "" {
+		form.Set(string(app.FieldCurrentPassword), current)
+	}
+	return form
 }
 
 // TestEnrolPasswordAndTOTP: an account the operator made, with nothing to
@@ -407,7 +430,8 @@ func TestEnrolWrongCodeNotCounted(t *testing.T) {
 // TestPromotedAdminEnrols: an account set up with a password alone,
 // before every account needed a second factor, made an admin by the
 // operator, keeps its session, which may reach only the enrolment until it
-// sets up an app, and is then full.
+// sets up an app, confirming its current password on the app's form, and
+// is then full.
 func TestPromotedAdminEnrols(t *testing.T) {
 	p := newPisati(t, options{})
 	sam := p.account("sam", account.RoleUser)
@@ -430,11 +454,77 @@ func TestPromotedAdminEnrols(t *testing.T) {
 	if forms := byAttr(enrol, "form", "action", "/enrol/password"); len(forms) != 0 {
 		t.Error("the enrolment page offers an account with a password another one")
 	}
-	enrolTOTP(t, b)
+	totp := b.page("/enrol/totp", http.StatusOK)
+	current := one(t, byAttr(totp, "input", "id", "current-password"), "the current password")
+	if v, _ := attr(current, "autocomplete"); v != "current-password" {
+		t.Errorf("the current password has autocomplete %q", v)
+	}
+	if l := one(t, byAttr(totp, "label", "for", "current-password"), "its label"); text(l) != "Password" {
+		t.Errorf("the current password's label is %q", text(l))
+	}
+	key := shownKey(t, totp)
+	w := b.post("/enrol/totp", appForm(codeAt(t, key, p.clock()), "not "+newPhrase))
+	if page := parse(t, w); w.Code != http.StatusOK || alert(page) != "That password or code is wrong." {
+		t.Errorf("a wrong current password = %d, alert %q", w.Code, alert(page))
+	}
+	enrolTOTPWith(t, b, newPhrase)
 	wantRedirect(t, b.post("/enrol/recovery-codes", url.Values{"saved": {"yes"}}), "/account", "the codes saved")
 	b.page("/account", http.StatusOK)
 	if n := p.count(`SELECT count(*) FROM notices WHERE user_id = ? AND kind = 'method-changed'`, sam.ID); n != 1 {
 		t.Errorf("%d method-changed notices, want 1: the account was set up before", n)
+	}
+}
+
+// TestEnrolHeldBackCurrentPassword: wrong current passwords on the app's
+// form count as a sign-in's do, and once they pass the free ones, even the
+// right one gets the app's page with 429, saying how long to wait.
+func TestEnrolHeldBackCurrentPassword(t *testing.T) {
+	p := newPisati(t, options{})
+	sam := p.account("sam", account.RoleUser)
+	p.password(sam, newPhrase)
+	p.exec(`UPDATE users SET enrolled_at = 1 WHERE id = ?`, sam.ID)
+	b := p.newBrowser(t, p.signIn(sam, auth.MethodPassword, firefoxOnMac))
+	key := shownKey(t, b.page("/enrol/totp", http.StatusOK))
+	for range 6 {
+		w := b.post("/enrol/totp", appForm(codeAt(t, key, p.clock()), wrongPhrase))
+		if page := parse(t, w); w.Code != http.StatusOK || alert(page) != "That password or code is wrong." {
+			t.Fatalf("a free wrong current password = %d, alert %q", w.Code, alert(page))
+		}
+	}
+	w := b.post("/enrol/totp", appForm(codeAt(t, key, p.clock()), newPhrase))
+	wantHeldBack(t, w, "Set up an authenticator app", "2", "Too many tries. Try again in 2 seconds.")
+	if n := p.count(`SELECT count(*) FROM users WHERE id = ? AND totp_secret IS NOT NULL`, sam.ID); n != 0 {
+		t.Error("a held-back form set up the app")
+	}
+}
+
+// TestSecondBrowserCannotReplaceTheApp: once one browser has set up the
+// account's app, another whose session may only enrol, and that began its
+// own set-up, is sent to start again, and its key is never the
+// account's.
+func TestSecondBrowserCannotReplaceTheApp(t *testing.T) {
+	p := newPisati(t, options{})
+	nina := p.account("nina", account.RoleUser)
+	a := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
+	wantRedirect(t, a.post("/enrol/password", passwordForm(newPhrase, newPhrase)), "/enrol/totp", "the password")
+	b := p.newBrowser(t, nil)
+	wantRedirect(t, b.post("/login", fields("nina", newPhrase, "")), "/account", "the password alone")
+	bKey := shownKey(t, b.page("/enrol/totp", http.StatusOK))
+
+	enrolTOTP(t, a)
+	wantRedirect(t, a.post("/enrol/recovery-codes", url.Values{"saved": {"yes"}}), "/account", "the codes saved")
+
+	w := b.post("/enrol/totp", appForm(codeAt(t, bKey, p.clock()), newPhrase))
+	if page := parse(t, w); w.Code != http.StatusOK || text(one(t, all(page, "h1"), "h1")) != "Start again" {
+		t.Errorf("the second browser's code = %d, heading %q", w.Code, text(one(t, all(page, "h1"), "h1")))
+	}
+	if _, ok := b.cookies["__Host-flow"]; ok {
+		t.Error("the second browser kept its flow cookie")
+	}
+	wantRedirect(t, b.get("/enrol/totp"), "/enrol", "the second browser at the app's page")
+	wantRedirect(t, b.get("/enrol/recovery-codes"), "/enrol", "the second browser at the codes page")
+	if n := p.count(`SELECT count(*) FROM users WHERE id = ? AND totp_secret IS NOT NULL`, nina.ID); n != 1 {
+		t.Error("the account lost its app")
 	}
 }
 
@@ -463,6 +553,138 @@ func TestProveAfterReset(t *testing.T) {
 	}
 	wantRedirect(t, b.post("/enrol/prove", url.Values{"code": {codeAt(t, key, p.clock())}}), "/account", "the right code")
 	b.page("/account", http.StatusOK)
+}
+
+// TestEnrolPasswordRefused: a new password the rules refuse gets the
+// enrolment page again, saying why, and sets nothing.
+func TestEnrolPasswordRefused(t *testing.T) {
+	p := newPisati(t, options{})
+	nina := p.account("nina", account.RoleUser)
+	b := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
+	for _, tt := range []struct{ typed, says string }{
+		{typed: "fourteen chars", says: "Use at least 15 characters."},
+		{typed: strings.Repeat("a long passphrase ", 57), says: "That password is too long."},
+		{typed: "nina's long passphrase", says: "Don't use your username or the site's name in your password."},
+		{typed: "a long passphrase \xff", says: "Something you entered isn't in the right form."},
+	} {
+		w := b.post("/enrol/password", passwordForm(tt.typed, tt.typed))
+		if page := parse(t, w); w.Code != http.StatusOK || alert(page) != tt.says {
+			t.Errorf("the password %q = %d, alert %q; want %q", tt.typed, w.Code, alert(page), tt.says)
+		}
+	}
+	if n := p.count(`SELECT count(*) FROM users WHERE id = ? AND password_hash IS NOT NULL`, nina.ID); n != 0 {
+		t.Error("a refused password was set")
+	}
+}
+
+// TestEnrolFormsMalformed: a form body no form parser reads is refused
+// with 400, at each enrolment step, and changes nothing.
+func TestEnrolFormsMalformed(t *testing.T) {
+	p := newPisati(t, options{})
+	nina := p.account("nina", account.RoleUser)
+	b := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
+	events := func() int { return p.count(`SELECT count(*) FROM security_events WHERE user_id = ?`, nina.ID) }
+	before := events()
+	for _, target := range []string{"/enrol/password", "/enrol/totp", "/enrol/recovery-codes", "/enrol/prove"} {
+		w := b.send(http.MethodPost, target, "code=%zz")
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("POST %s of a malformed form = %d, want 400", target, w.Code)
+		}
+	}
+	if n := events() - before; n != 0 {
+		t.Errorf("the malformed forms logged %d events, want none", n)
+	}
+}
+
+// TestProveCodeMalformedAndHeldBack: a proof of no code's form gets the
+// enrolment page again, saying so, and counts no failure; wrong codes
+// count as a sign-in's do, and once they pass the free ones, even the
+// right code gets the page with 429, saying how long to wait.
+func TestProveCodeMalformedAndHeldBack(t *testing.T) {
+	p := newPisati(t, options{})
+	rae := p.account("rae", account.RoleUser)
+	key := p.totp(rae)
+	p.exec(`UPDATE users SET enrolled_at = 1 WHERE id = ?`, rae.ID)
+	b := p.newBrowser(t, p.signIn(rae, auth.MethodEnrolment, firefoxOnMac))
+	wantRedirect(t, b.post("/enrol/password", passwordForm(newPhrase, newPhrase)), "/enrol", "the password")
+	w := b.post("/enrol/prove", url.Values{"code": {"12345"}})
+	if page := parse(t, w); w.Code != http.StatusOK || alert(page) != "Something you entered isn't in the right form." {
+		t.Errorf("a code of 5 digits = %d, alert %q", w.Code, alert(page))
+	}
+	if n := p.count(`SELECT count(*) FROM name_failures`); n != 0 {
+		t.Errorf("%d names' counters hold failures after a malformed code, want none", n)
+	}
+	for range 6 {
+		w := b.post("/enrol/prove", url.Values{"code": {codeAt(t, key, p.clock().Add(time.Hour))}})
+		if page := parse(t, w); w.Code != http.StatusOK || alert(page) != "That isn't right. Check it and try again." {
+			t.Fatalf("a free wrong code = %d, alert %q", w.Code, alert(page))
+		}
+	}
+	w = b.post("/enrol/prove", url.Values{"code": {codeAt(t, key, p.clock())}})
+	wantHeldBack(t, w, "Confirm it's you", "2", "Too many tries. Try again in 2 seconds.")
+}
+
+// TestEnrolProviderAccountWeb: an account that signs in with a provider
+// sets up an app, which asks for no password and gives no recovery codes:
+// the right code finishes the set-up at once.
+func TestEnrolProviderAccountWeb(t *testing.T) {
+	p := newPisati(t, options{})
+	pia := p.account("pia", account.RoleUser)
+	p.exec(`INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, 'https://id.example', 'pia', 1)`,
+		pia.ID)
+	b := p.newBrowser(t, p.signIn(pia, auth.MethodProvider, firefoxOnMac))
+	totp := b.page("/enrol/totp", http.StatusOK)
+	if fields := byAttr(totp, "input", "id", "current-password"); len(fields) != 0 {
+		t.Error("the app's page of an account with no password asks for one")
+	}
+	key := shownKey(t, totp)
+	wantRedirect(t, b.post("/enrol/totp", url.Values{"code": {codeAt(t, key, p.clock())}}), "/account", "the right code")
+	b.page("/account", http.StatusOK)
+	if n := p.count(`SELECT count(*) FROM recovery_codes WHERE user_id = ?`, pia.ID); n != 0 {
+		t.Errorf("%d recovery codes stored, want none", n)
+	}
+}
+
+// TestEnrolRecoveredWeb: a session signed in with a recovery code is
+// offered a new second step, and sets up a new app, confirming its
+// current password on the app's form, with new codes: then it is full.
+func TestEnrolRecoveredWeb(t *testing.T) {
+	p := newPisati(t, options{})
+	alice := p.account("alice", account.RoleUser)
+	p.password(alice, newPhrase)
+	p.totp(alice)
+	p.exec(`UPDATE users SET enrolled_at = 1 WHERE id = ?`, alice.ID)
+	b := p.newBrowser(t, p.signIn(alice, auth.MethodPasswordRecovery, firefoxOnMac))
+	enrol := b.page("/enrol", http.StatusOK)
+	if h := text(one(t, all(enrol, "h1"), "h1")); h != "Set up a new second step" {
+		t.Errorf("the recovered session's enrolment page is headed %q", h)
+	}
+	enrolTOTPWith(t, b, newPhrase)
+	wantRedirect(t, b.post("/enrol/recovery-codes", url.Values{"saved": {"yes"}}), "/account", "the codes saved")
+	b.page("/account", http.StatusOK)
+}
+
+// TestEnrolFinishSentAgain: a finish of a set-up that is finished already,
+// as from a browser that still sends the set-up's flow cookie, sends the
+// browser to its account's page, expiring the cookie, and changes
+// nothing.
+func TestEnrolFinishSentAgain(t *testing.T) {
+	p := newPisati(t, options{})
+	nina := p.account("nina", account.RoleUser)
+	b := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
+	wantRedirect(t, b.post("/enrol/password", passwordForm(newPhrase, newPhrase)), "/enrol/totp", "the password")
+	enrolTOTP(t, b)
+	flow := b.cookies["__Host-flow"]
+	wantRedirect(t, b.post("/enrol/recovery-codes", url.Values{"saved": {"yes"}}), "/account", "the codes saved")
+	codes := p.count(`SELECT count(*) FROM recovery_codes WHERE user_id = ?`, nina.ID)
+	b.cookies["__Host-flow"] = flow
+	wantRedirect(t, b.post("/enrol/recovery-codes", url.Values{"saved": {"yes"}}), "/account", "the finish sent again")
+	if _, kept := b.cookies["__Host-flow"]; kept {
+		t.Error("the finish sent again kept the flow cookie")
+	}
+	if n := p.count(`SELECT count(*) FROM recovery_codes WHERE user_id = ?`, nina.ID); n != codes {
+		t.Errorf("the finish sent again left %d recovery codes, want %d", n, codes)
+	}
 }
 
 // enrolRoutes are the enrolment's routes.

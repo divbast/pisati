@@ -15,6 +15,7 @@
 package msg
 
 import (
+	"fmt"
 	"math"
 	"time"
 
@@ -230,8 +231,20 @@ func Strengths() []Strength {
 }
 
 // PasswordStrength says how strong the new password typed is, s, as the
-// line under its field does.
-func PasswordStrength(l Lang, s Strength) string { return l.text().passwordStrength(s) }
+// line under its field does. A Strength no constant names is a bug, and
+// an error.
+func PasswordStrength(l Lang, s Strength) (string, error) {
+	text, ok := l.text().passwordStrength(s)
+	if !ok {
+		return "", fmt.Errorf("msg.PasswordStrength was given the strength %d, which is none of zxcvbn's scores, 0 to 4, "+
+			"which is a bug in Pisati", s)
+	}
+	return text, nil
+}
+
+// ConfirmWrong says the password or the code given to confirm it is the
+// account's own user was wrong, and never which.
+func ConfirmWrong(l Lang) string { return l.text().confirmWrong() }
 
 // TOTPTitle is the name and heading of the page that sets up an
 // authenticator app.

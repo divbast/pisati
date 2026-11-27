@@ -83,6 +83,7 @@ var messages = map[string]func(msg.Lang) string{
 	"RecoverIntro":          msg.RecoverIntro,
 	"WaitingTitle":          msg.WaitingTitle,
 	"WaitingBody":           msg.WaitingBody,
+	"ConfirmWrong":          msg.ConfirmWrong,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -396,6 +397,7 @@ func TestEnrolTextsApproved(t *testing.T) {
 			"You signed in with a recovery code. Set up a new authenticator app or add a passkey before you do anything else.",
 		},
 		"WaitingTitle": {msg.WaitingTitle(en), "Your application is waiting"},
+		"ConfirmWrong": {msg.ConfirmWrong(en), "That password or code is wrong."},
 		"WaitingBody": {
 			msg.WaitingBody(en), "An admin will look at it. Sign in again later to see whether it has been approved.",
 		},
@@ -407,7 +409,7 @@ func TestEnrolTextsApproved(t *testing.T) {
 }
 
 // TestPasswordStrength: each of zxcvbn's five scores has its level, the
-// weakest first, and a strength no constant names reads as the weakest.
+// weakest first, and a strength no constant names is a bug's error.
 func TestPasswordStrength(t *testing.T) {
 	t.Parallel()
 
@@ -422,15 +424,15 @@ func TestPasswordStrength(t *testing.T) {
 		if int(s) != i {
 			t.Errorf("strength number %d is %d, want zxcvbn's score %d", i, s, i)
 		}
-		if got := msg.PasswordStrength(msg.English, s); got != want[i] {
-			t.Errorf("PasswordStrength(English, %d) = %q, want %q", s, got, want[i])
+		if got, err := msg.PasswordStrength(msg.English, s); err != nil || got != want[i] {
+			t.Errorf("PasswordStrength(English, %d) = %q, %v; want %q", s, got, err, want[i])
 		}
 	}
 	strengths[0] = msg.StrengthVeryStrong
 	if msg.Strengths()[0] != msg.StrengthVeryWeak {
 		t.Error("Strengths shares its slice with its callers")
 	}
-	if got := msg.PasswordStrength(msg.English, msg.StrengthVeryStrong+1); got != want[0] {
-		t.Errorf("PasswordStrength of no strength = %q, want %q", got, want[0])
+	if got, err := msg.PasswordStrength(msg.English, msg.StrengthVeryStrong+1); err == nil || got != "" {
+		t.Errorf("PasswordStrength of no strength = %q, %v; want a bug's error", got, err)
 	}
 }

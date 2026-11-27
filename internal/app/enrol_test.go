@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/throttle"
 )
 
 // newPhrase is the password the enrolment tests set, unless they say
@@ -130,12 +131,20 @@ func keyOf(t testing.TB, setup app.TOTPSetup) auth.TOTPKey {
 }
 
 // confirm confirms the set-up tok names with key's code now, failing the
-// test on an error.
+// test on an error, giving newPhrase when the form asks for the current
+// password.
 func (w *enrolWorld) confirm(t *testing.T, value string, tok auth.Token, key auth.TOTPKey) {
 	t.Helper()
-	if err := w.enrol.ConfirmTOTP(t.Context(), w.session(t, value), tok, codeAt(t, key, w.now())); err != nil {
+	if err := w.confirmWith(t, value, tok, codeAt(t, key, w.now()), newPhrase); err != nil {
 		t.Fatalf("ConfirmTOTP: %v", err)
 	}
+}
+
+// confirmWith confirms the set-up tok names with code, and current as the
+// current password, from no device cookie.
+func (w *enrolWorld) confirmWith(t *testing.T, value string, tok auth.Token, code auth.Code, current string) error {
+	t.Helper()
+	return w.enrol.ConfirmTOTP(t.Context(), w.session(t, value), tok, code, current, app.DeviceCookie{})
 }
 
 // codes returns the recovery codes of the set-up tok names, failing the
@@ -436,7 +445,7 @@ func TestEnrolNeedsStepUpWhenFull(t *testing.T) {
 		_, viewErr := w.enrol.View(sess)
 		_, setErr := w.enrol.SetPassword(ctx, sess, newPhrase, newPhrase)
 		_, _, startErr := w.enrol.StartTOTP(ctx, sess, auth.Token{})
-		confirmErr := w.enrol.ConfirmTOTP(ctx, sess, randomToken(t), codeAt(t, key, w.now()))
+		confirmErr := w.enrol.ConfirmTOTP(ctx, sess, randomToken(t), codeAt(t, key, w.now()), alicePhrase, app.DeviceCookie{})
 		_, codesErr := w.enrol.Codes(ctx, sess, randomToken(t))
 		_, finishErr := w.enrol.Finish(ctx, sess, randomToken(t), app.CodesSavedTicked, app.DeviceCookie{})
 		_, proveErr := w.enrol.ProveTOTP(ctx, sess, w.totpCode(t, key), app.DeviceCookie{})
@@ -578,7 +587,7 @@ func TestEnrolWrongCodeNotCounted(t *testing.T) {
 	w.setPassword(t, value)
 	_, tok, key := w.startTOTP(t, value, auth.Token{})
 	for range 20 {
-		err := w.enrol.ConfirmTOTP(t.Context(), w.session(t, value), tok, codeAt(t, key, w.now().Add(time.Hour)))
+		err := w.confirmWith(t, value, tok, codeAt(t, key, w.now().Add(time.Hour)), "")
 		wantInvalid(t, err, app.FieldCode, app.Wrong)
 	}
 	if f, err := w.throttle.NameFailures(t.Context(), "alice"); err != nil || f.Count != 0 {
@@ -607,7 +616,7 @@ func TestConfirmTOTPOnce(t *testing.T) {
 	drawn := w.drawn.n.Load()
 	var failed atomic.Int64
 	together(t, 2, func() {
-		if err := w.enrol.ConfirmTOTP(t.Context(), sess, tok, code); err != nil {
+		if err := w.enrol.ConfirmTOTP(t.Context(), sess, tok, code, "", app.DeviceCookie{}); err != nil {
 			failed.Add(1)
 			t.Errorf("ConfirmTOTP: %v", err)
 		}
@@ -767,16 +776,28 @@ func TestEnrolProviderAccount(t *testing.T) {
 }
 
 // TestEnrolLaterRaisesOneNotice: an account set up before that sets up an
-// app now, as a password-only account must, changes how it signs in:
-// every session of it is told, once.
+// app now, as a password-only account must, confirms its current password
+// on the app's form, and changes how it signs in: every session of it is
+// told, once. A session that signed in with the password longer ago than
+// the step-up window has not stepped up for the app it adds.
 func TestEnrolLaterRaisesOneNotice(t *testing.T) {
 	w := newEnrolWorld(t)
 	sam := w.account(t, "sam", account.RoleAdmin, account.StateActive)
 	w.password(t, sam.ID, alicePhrase)
 	value := renewWith(t, w.sessions, sam.ID, auth.MethodPassword, firefoxOnMac).Value
-	_, tok, key := w.startTOTP(t, value, auth.Token{})
-	w.confirm(t, value, tok, key)
-	w.wantFinished(t, w.finish(t, value, tok, app.DeviceCookie{}), sam.ID, auth.MethodPasswordTOTP, account.ScopeFull)
+	w.clock.set(at.Add(auth.StepUpWindow + time.Minute))
+	setup, tok, key := w.startTOTP(t, value, auth.Token{})
+	if !setup.AsksPassword() {
+		t.Error("the app's form of an account set up before asks for no current password")
+	}
+	if err := w.confirmWith(t, value, tok, codeAt(t, key, w.now()), alicePhrase); err != nil {
+		t.Fatalf("ConfirmTOTP: %v", err)
+	}
+	in, _ := w.wantFinished(t, w.finish(t, value, tok, app.DeviceCookie{}), sam.ID, auth.MethodPasswordTOTP,
+		account.ScopeFull)
+	if w.session(t, in.Session.Value).Fresh(w.now()) {
+		t.Error("a session that signed in 11 minutes ago stepped up by adding an app")
+	}
 	w.wantEvents(t, "the later enrolment", sam.ID, "method-added totp", "recovery-codes-made")
 	if got := w.noticesOf(t, sam.ID); !slices.Equal(got, []string{"method-changed"}) {
 		t.Errorf("notices %q, want one method-changed", got)
@@ -791,7 +812,9 @@ func TestEnrolRecoveredSession(t *testing.T) {
 	alice, old, _ := w.alice(t)
 	value := renewWith(t, w.sessions, alice.ID, auth.MethodPasswordRecovery, firefoxOnMac).Value
 	_, tok, key := w.startTOTP(t, value, auth.Token{})
-	w.confirm(t, value, tok, key)
+	if err := w.confirmWith(t, value, tok, codeAt(t, key, w.now()), alicePhrase); err != nil {
+		t.Fatalf("ConfirmTOTP: %v", err)
+	}
 	codes := w.codes(t, value, tok)
 	in, _ := w.wantFinished(t, w.finish(t, value, tok, app.DeviceCookie{}), alice.ID, auth.MethodRecovered,
 		account.ScopeFull)
@@ -817,7 +840,8 @@ func TestEnrolRecoveredSession(t *testing.T) {
 
 // TestEnrolmentGivesTheBrowserADevice: the browser that set the account
 // up is one it has signed in from, so that a sign-in from it later is no
-// new browser to tell of.
+// new browser to tell of, and the account's first sign-in, so that a
+// later one from another browser is.
 func TestEnrolmentGivesTheBrowserADevice(t *testing.T) {
 	for _, keep := range []bool{true, false} {
 		w := newEnrolWorld(t)
@@ -830,15 +854,15 @@ func TestEnrolmentGivesTheBrowserADevice(t *testing.T) {
 		if !keep {
 			device = app.DeviceCookie{}
 		}
-		// A first sign-in elsewhere, which tells of no browser, then one
-		// from the browser that enrolled.
+		// A sign-in elsewhere, which is told of, then one from the browser
+		// that enrolled, which is not, when it keeps its device cookie.
 		w.clock.set(at.Add(time.Minute))
 		w.signInFully(t, "alice", key, chromeOnLinux, app.DeviceCookie{})
 		w.clock.set(at.Add(2 * time.Minute))
 		w.signInFully(t, "alice", key, firefoxOnMac, device)
-		want := []string(nil)
+		want := []string{"new-browser"}
 		if !keep {
-			want = []string{"new-browser"}
+			want = []string{"new-browser", "new-browser"}
 		}
 		if got := w.noticesOf(t, alice.ID); !slices.Equal(got, want) {
 			t.Errorf("with the enrolling browser's device cookie kept %t: notices %q, want %q", keep, got, want)
@@ -898,12 +922,261 @@ func TestEnrolKeepsTheCodesDrift(t *testing.T) {
 	alice, value := w.newcomer(t, "alice", account.StateActive)
 	w.setPassword(t, value)
 	_, tok, key := w.startTOTP(t, value, auth.Token{})
-	if err := w.enrol.ConfirmTOTP(t.Context(), w.session(t, value), tok, codeAt(t, key, w.now().Add(-30*time.Second))); err != nil {
+	if err := w.confirmWith(t, value, tok, codeAt(t, key, w.now().Add(-30*time.Second)), ""); err != nil {
 		t.Fatalf("ConfirmTOTP with the step before's code: %v", err)
 	}
 	w.finish(t, value, tok, app.DeviceCookie{})
 	if last, drift, ok := w.totpOf(t, alice.ID); !ok || last != int64(auth.StepOf(w.now())-1) || drift != -1 {
 		t.Errorf("the app is active %t, its last step %d, drift %d; want the step before now's, %d, and -1", ok, last,
 			drift, auth.StepOf(w.now())-1)
+	}
+}
+
+// wantSetUpAlready fails the test unless err is the *app.Conflict of a
+// set-up whose account holds a second factor already.
+func wantSetUpAlready(t *testing.T, what string, err error) {
+	t.Helper()
+	if _, ok := errors.AsType[*app.Conflict](err); !ok {
+		t.Errorf("%s: %v, want *app.Conflict", what, err)
+	}
+}
+
+// signedInWithPassword signs name in with newPhrase alone, from agent,
+// and returns the cookie value of the session it gives, which may only
+// enrol.
+func (w *enrolWorld) signedInWithPassword(t *testing.T, name string, agent auth.Agent) string {
+	t.Helper()
+	in, ok := w.attempt(t, attemptOf(name, newPhrase, agent)).(*app.SignedIn)
+	if !ok || in.Scope != account.ScopeEnrol {
+		t.Fatalf("the password alone does not sign in a session that may only enrol")
+	}
+	return in.Session.Value
+}
+
+// TestSecondSessionCannotReplaceTheApp: once one session of an account has
+// set up its app, another that may only enrol, as a sign-in with the
+// password alone gives, takes no step of a set-up of its own: it would
+// replace the app and the codes without proving them. Its page offers to
+// prove the app instead.
+func TestSecondSessionCannotReplaceTheApp(t *testing.T) {
+	w := newEnrolWorld(t)
+	alice, a := w.newcomer(t, "alice", account.StateActive)
+	w.setPassword(t, a)
+	b := w.signedInWithPassword(t, "alice", chromeOnLinux)
+	_, bTok, bKey := w.startTOTP(t, b, auth.Token{})
+
+	_, aTok, aKey := w.startTOTP(t, a, auth.Token{})
+	w.confirm(t, a, aTok, aKey)
+	codes := w.codes(t, a, aTok)
+	w.finish(t, a, aTok, app.DeviceCookie{})
+
+	if v, err := w.enrol.View(w.session(t, b)); err != nil || !slices.Equal(v.Offers, []app.EnrolChoice{app.ChooseProve}) {
+		t.Errorf("View of the second session = %+v, %v; want the proof alone", v, err)
+	}
+	if _, _, err := w.enrol.StartTOTP(t.Context(), w.session(t, b), bTok); err == nil {
+		t.Error("the second session resumed its set-up")
+	} else {
+		wantForbidden(t, "StartTOTP of the second session", err)
+	}
+	wantSetUpAlready(t, "ConfirmTOTP of the second session", w.confirmWith(t, b, bTok, codeAt(t, bKey, w.now()), ""))
+	_, err := w.enrol.Codes(t.Context(), w.session(t, b), bTok)
+	wantSetUpAlready(t, "Codes of the second session", err)
+	_, err = w.enrol.Finish(t.Context(), w.session(t, b), bTok, app.CodesSavedTicked, app.DeviceCookie{})
+	wantSetUpAlready(t, "Finish of the second session", err)
+
+	// Alice's app and codes are the account's still; the second's key is
+	// nothing.
+	w.clock.set(at.Add(time.Minute))
+	w.signInFully(t, "alice", aKey, firefoxOnMac, app.DeviceCookie{})
+	need, ok := w.attempt(t, attemptOf("alice", newPhrase, safariOnIOS)).(*app.NeedSecondFactor)
+	if !ok {
+		t.Fatal("the password asks for no code")
+	}
+	if r := w.second(t, token(t, need.Flow.Value), w.totpCode(t, bKey), safariOnIOS); !sameResult(r,
+		&app.WrongCode{Left: app.SecondStepTries - 1}) {
+		t.Errorf("the second session's key = %#v, want a wrong code", r)
+	}
+	w.wantFinishedSecond(t, w.second(t, token(t, need.Flow.Value), &app.RecoveryCode{Code: codes[0]}, safariOnIOS),
+		alice.ID)
+}
+
+// TestSecondSessionStaleCheckedInTheTransaction: a second session's step
+// that began, its account read, before the first finished, is refused in
+// its own transaction, which reads the account again: its confirmation,
+// and its finish of a set-up it had confirmed.
+func TestSecondSessionStaleCheckedInTheTransaction(t *testing.T) {
+	w := newEnrolWorld(t)
+	_, a := w.newcomer(t, "alice", account.StateActive)
+	w.setPassword(t, a)
+	b := w.signedInWithPassword(t, "alice", chromeOnLinux)
+	c := w.signedInWithPassword(t, "alice", safariOnIOS)
+	_, bTok, bKey := w.startTOTP(t, b, auth.Token{})
+	w.confirm(t, b, bTok, bKey)
+	_, cTok, cKey := w.startTOTP(t, c, auth.Token{})
+	// Each loaded before the first session finishes.
+	staleB, staleC := w.session(t, b), w.session(t, c)
+
+	_, aTok, aKey := w.startTOTP(t, a, auth.Token{})
+	w.confirm(t, a, aTok, aKey)
+	w.finish(t, a, aTok, app.DeviceCookie{})
+	last, _, _ := w.totpOf(t, staleB.Account().ID)
+
+	// The account is set up now, so the form asks for its password, which
+	// is right: the transaction's own read refuses the step.
+	err := w.enrol.ConfirmTOTP(t.Context(), staleC, cTok, codeAt(t, cKey, w.now()), newPhrase, app.DeviceCookie{})
+	wantSetUpAlready(t, "the stale confirmation", err)
+	_, err = w.enrol.Finish(t.Context(), staleB, bTok, app.CodesSavedTicked, app.DeviceCookie{})
+	wantSetUpAlready(t, "the stale finish", err)
+	if now, _, _ := w.totpOf(t, staleB.Account().ID); now != last {
+		t.Error("a stale step changed the account's app")
+	}
+	if f, ok, err := w.flows.Load(t.Context(), bTok, app.FlowTOTPSetup); err != nil || !ok || f.Spent {
+		t.Errorf("the refused finish spent its flow: %t, %t, %v", ok, f.Spent, err)
+	}
+}
+
+// TestEnrolStepUpOnlyWhenFresh: a session that proves its second factor
+// steps up only when its first is fresh too: the session set the
+// password itself, or signed in within the step-up window.
+func TestEnrolStepUpOnlyWhenFresh(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		enrolling bool
+		after     time.Duration
+		fresh     bool
+	}{
+		{name: "the session that set the password, after the window", enrolling: true, after: auth.StepUpWindow + time.Minute, fresh: true},
+		{name: "a password's session within the window", after: auth.StepUpWindow - time.Minute, fresh: true},
+		{name: "a password's session after the window", after: auth.StepUpWindow + time.Minute},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newEnrolWorld(t)
+			alice, value := w.newcomer(t, "alice", account.StateActive)
+			w.setPassword(t, value)
+			if !tt.enrolling {
+				value = w.signedInWithPassword(t, "alice", firefoxOnMac)
+			}
+			w.clock.set(at.Add(tt.after))
+			_, tok, key := w.startTOTP(t, value, auth.Token{})
+			w.confirm(t, value, tok, key)
+			in, _ := w.wantFinished(t, w.finish(t, value, tok, app.DeviceCookie{}), alice.ID, auth.MethodPasswordTOTP,
+				account.ScopeFull)
+			if fresh := w.session(t, in.Session.Value).Fresh(w.now()); fresh != tt.fresh {
+				t.Errorf("Fresh = %t, want %t", fresh, tt.fresh)
+			}
+		})
+	}
+}
+
+// TestProveStepsUpOnlyWhenFresh: a proof of the app steps up only when the
+// session's password is fresh too, as for an enrolment.
+func TestProveStepsUpOnlyWhenFresh(t *testing.T) {
+	for _, tt := range []struct {
+		after time.Duration
+		fresh bool
+	}{
+		{after: auth.StepUpWindow - time.Minute, fresh: true},
+		{after: auth.StepUpWindow + time.Minute},
+	} {
+		w := newEnrolWorld(t)
+		alice, key, _ := w.alice(t)
+		value := renewWith(t, w.sessions, alice.ID, auth.MethodPassword, firefoxOnMac).Value
+		w.clock.set(at.Add(tt.after))
+		r, err := w.enrol.ProveTOTP(t.Context(), w.session(t, value), w.totpCode(t, key), app.DeviceCookie{})
+		if err != nil {
+			t.Fatalf("ProveTOTP: %v", err)
+		}
+		in, _ := w.wantFinished(t, r, alice.ID, auth.MethodPasswordTOTP, account.ScopeFull)
+		if fresh := w.session(t, in.Session.Value).Fresh(w.now()); fresh != tt.fresh {
+			t.Errorf("%s after the sign-in: Fresh = %t, want %t", tt.after, fresh, tt.fresh)
+		}
+	}
+}
+
+// TestEnrolAsksCurrentPassword: the app's form asks an account set up
+// before for its current password, which goes through the throttle as a
+// sign-in's does: a wrong one changes nothing and counts a failure, and
+// once the failures hold the name back, the form is held back too. A
+// first enrolment has nothing to confirm, and its form asks for none.
+func TestEnrolAsksCurrentPassword(t *testing.T) {
+	w := newEnrolWorld(t)
+	_, nina := w.newcomer(t, "nina", account.StateActive)
+	w.setPassword(t, nina)
+	if setup, _, _ := w.startTOTP(t, nina, auth.Token{}); setup.AsksPassword() {
+		t.Error("a first enrolment's app form asks for the current password")
+	}
+
+	sam := w.account(t, "sam", account.RoleUser, account.StateActive)
+	w.password(t, sam.ID, alicePhrase)
+	value := renewWith(t, w.sessions, sam.ID, auth.MethodPassword, firefoxOnMac).Value
+	setup, tok, key := w.startTOTP(t, value, auth.Token{})
+	if !setup.AsksPassword() {
+		t.Fatal("the app's form of an account set up before asks for no current password")
+	}
+	for _, typed := range []string{"", newPhrase} {
+		wantInvalid(t, w.confirmWith(t, value, tok, codeAt(t, key, w.now()), typed), app.FieldCurrentPassword, app.Wrong)
+	}
+	if f, err := w.throttle.NameFailures(t.Context(), "sam"); err != nil || f.Count != 2 {
+		t.Errorf("the name's counter holds %+v, %v; want the 2 wrong passwords", f, err)
+	}
+	if _, err := w.enrol.Codes(t.Context(), w.session(t, value), tok); !errors.Is(err, app.ErrFlowGone) {
+		t.Errorf("a wrong current password confirmed the set-up: Codes = %v", err)
+	}
+	if err := w.confirmWith(t, value, tok, codeAt(t, key, w.now()), alicePhrase); err != nil {
+		t.Fatalf("ConfirmTOTP with the current password: %v", err)
+	}
+
+	// Held back once the name's failures pass the free ones.
+	held := w.account(t, "held", account.RoleUser, account.StateActive)
+	w.password(t, held.ID, alicePhrase)
+	if err := w.throttle.SetNameFailures(t.Context(), "held", throttle.Failures{Count: 6, Last: w.now()}); err != nil {
+		t.Fatal(err)
+	}
+	heldValue := renewWith(t, w.sessions, held.ID, auth.MethodPassword, firefoxOnMac).Value
+	_, heldTok, heldKey := w.startTOTP(t, heldValue, auth.Token{})
+	err := w.confirmWith(t, heldValue, heldTok, codeAt(t, heldKey, w.now()), alicePhrase)
+	if limited, ok := errors.AsType[*app.RateLimited](err); !ok || limited.RetryAfter <= 0 {
+		t.Errorf("a held-back current password: %v, want *app.RateLimited with a wait", err)
+	}
+
+	// The operator's log tells of each, as of a sign-in's step: the two
+	// wrong, then the one held back before its password was checked, and
+	// never the password.
+	got := w.logs.String()
+	if n := strings.Count(got, `"step":"current-password"`); n != 3 || strings.Contains(got, alicePhrase) {
+		t.Errorf("the log tells of %d current passwords, want 3, and never the password:\n%s", n, got)
+	}
+	if n := strings.Count(got, `"msg":"sign-in held back, as too many tries failed before it, and told to wait","step":"current-password"`); n != 1 {
+		t.Errorf("the log tells of %d held-back current passwords, want 1:\n%s", n, got)
+	}
+}
+
+// TestResetReenrolmentRaisesOneNotice: an account set up before, every
+// method of which was reset, sets a password and then an app: one change,
+// told of once, by the app's finish.
+func TestResetReenrolmentRaisesOneNotice(t *testing.T) {
+	w := newEnrolWorld(t)
+	rae := w.account(t, "rae", account.RoleUser, account.StateActive)
+	value := renewWith(t, w.sessions, rae.ID, auth.MethodEnrolment, firefoxOnMac).Value
+	w.setPassword(t, value)
+	if got := w.noticesOf(t, rae.ID); len(got) != 0 {
+		t.Errorf("the password, which the app follows, raised %q", got)
+	}
+	_, tok, key := w.startTOTP(t, value, auth.Token{})
+	w.confirm(t, value, tok, key)
+	w.finish(t, value, tok, app.DeviceCookie{})
+	if got := w.noticesOf(t, rae.ID); !slices.Equal(got, []string{"method-changed"}) {
+		t.Errorf("the re-enrolment raised %q, want one method-changed", got)
+	}
+}
+
+// TestOffersRefusesWhatItDoesNotKnow: a scope that is none of account's is
+// a bug, and an error, not a page with nothing on it.
+func TestOffersRefusesWhatItDoesNotKnow(t *testing.T) {
+	if o, err := app.OffersFor(0, account.Account{}); err == nil || o != nil {
+		t.Errorf("offers of the zero scope = %v, %v; want an error", o, err)
+	}
+	if o, err := app.OffersFor(account.ScopeRecover+1, account.Account{}); err == nil || o != nil {
+		t.Errorf("offers of an unknown scope = %v, %v; want an error", o, err)
 	}
 }

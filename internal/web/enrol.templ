@@ -95,10 +95,11 @@ templ proveForm(l msg.Lang) {
 }
 
 // totpContent is the page that sets up an authenticator app: what to do,
-// what was wrong with the code it answers, the QR code of the key, the
+// what was wrong with the form it answers, the QR code of the key, the
 // key as text, to type into an app that cannot scan, and a plain form
-// posting the code the app then shows to /enrol/totp, which asks a phone
-// for its numeric keypad.
+// posting to /enrol/totp the code the app then shows, which asks a phone
+// for its numeric keypad, and, for an account set up before, its current
+// password first, which the browser's password manager may fill.
 templ totpContent(l msg.Lang, v totpView) {
 	<h1>{ msg.TOTPTitle(l) }</h1>
 	<p id="totp-intro">{ msg.TOTPIntro(l) }</p>
@@ -111,6 +112,12 @@ templ totpContent(l msg.Lang, v totpView) {
 		<dd><code>{ v.key }</code></dd>
 	</dl>
 	<form method="post" action={ templ.SafeURL(enrolTOTPPath) }>
+		if v.asks {
+			<div>
+				<label for="current-password">{ msg.PasswordLabel(l) }</label>
+				<input id="current-password" name="current-password" type="password" autocomplete="current-password" required/>
+			</div>
+		}
 		<div>
 			<label for="code">{ msg.CodeLabel(l) }</label>
 			<input

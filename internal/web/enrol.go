@@ -106,8 +106,13 @@ func (s *Site) showEnrol(w http.ResponseWriter, r *http.Request, status int, pro
 	l := msg.English
 	e := enrolViewOf(l, v)
 	e.problem = problem
+	levels, err := strengthLevels(l)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	title, content := msg.PageTitle(l, e.title), enrolContent(l, e, strengthLevels(l))
+	title, content := msg.PageTitle(l, e.title), enrolContent(l, e, levels)
 	if e.password {
 		s.renderSettingPassword(w, r, status, title, content)
 		return
@@ -118,12 +123,16 @@ func (s *Site) showEnrol(w http.ResponseWriter, r *http.Request, status int, pro
 // strengthLevels returns the words of each strength a new password's
 // line may show, as the strength script reads them: data-strength-0 to
 // data-strength-4, by zxcvbn's score.
-func strengthLevels(l msg.Lang) templ.Attributes {
+func strengthLevels(l msg.Lang) (templ.Attributes, error) {
 	levels := templ.Attributes{}
 	for _, st := range msg.Strengths() {
-		levels[fmt.Sprintf("data-strength-%d", st)] = msg.PasswordStrength(l, st)
+		words, err := msg.PasswordStrength(l, st)
+		if err != nil {
+			return nil, err
+		}
+		levels[fmt.Sprintf("data-strength-%d", st)] = words
 	}
-	return levels
+	return levels, nil
 }
 
 // enrolPassword answers the new password's form: the password and the
@@ -189,11 +198,12 @@ func passwordProblem(l msg.Lang, err error) (string, bool) {
 }
 
 // totpView is what the page that sets up an authenticator app shows: the
-// QR code, the key as text, and what was wrong with the code it answers,
-// "" for nothing.
+// QR code, the key as text, whether its form asks for the current
+// password, and what was wrong with the form it answers, "" for nothing.
 type totpView struct {
 	qr           templ.Component
 	key, problem string
+	asks         bool
 }
 
 // totpPage serves the page that sets up an authenticator app, for the
@@ -201,12 +211,12 @@ type totpView struct {
 // app.Enrolment.StartTOTP says, whose flow cookie it sets. A session
 // that sets up no app here is sent to the enrolment page.
 func (s *Site) totpPage(w http.ResponseWriter, r *http.Request) {
-	s.showTOTP(w, r, "")
+	s.showTOTP(w, r, http.StatusOK, "")
 }
 
-// showTOTP answers with the page that sets up an authenticator app, saying
-// problem first, when it is not "".
-func (s *Site) showTOTP(w http.ResponseWriter, r *http.Request, problem string) {
+// showTOTP answers with status and the page that sets up an
+// authenticator app, saying problem first, when it is not "".
+func (s *Site) showTOTP(w http.ResponseWriter, r *http.Request, status int, problem string) {
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
 	setup, c, err := s.enrolment.StartTOTP(r.Context(), sess, flow)
@@ -229,33 +239,48 @@ func (s *Site) showTOTP(w http.ResponseWriter, r *http.Request, problem string) 
 	}
 	l := msg.English
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.TOTPTitle(l)), totpContent(l, totpView{
-		qr: qr, key: setup.Key(), problem: problem,
+	s.render(w, r, status, msg.PageTitle(l, msg.TOTPTitle(l)), totpContent(l, totpView{
+		qr: qr, key: setup.Key(), problem: problem, asks: setup.AsksPassword(),
 	}))
 }
 
 // totpPost answers the authenticator app's code: a code that reads as
-// one goes to app.Enrolment.ConfirmTOTP with the browser's flow cookie. A
+// one goes to app.Enrolment.ConfirmTOTP with the browser's flow cookie,
+// and, as the form of an account set up before asks for it, the current
+// password, exactly as it was typed, with the browser's device cookie. A
 // code of no TOTP code's form, or a wrong one, gets the page again,
-// saying so; a set-up that has ended, the page that says to start again;
+// saying so; a wrong current password, the page saying the password or
+// the code is wrong; one the throttle holds back, the page with 429,
+// saying how long to wait; a set-up that has ended, or whose account has
+// set up a second factor meanwhile, the page that says to start again;
 // the right one sends the browser on to its recovery codes, or, for an
 // account that gets none, finishes the set-up at once.
 func (s *Site) totpPost(w http.ResponseWriter, r *http.Request) {
-	form, ok := s.readForm(w, r, codeField)
+	form, ok := s.readForm(w, r, codeField, app.FieldCurrentPassword)
 	if !ok {
 		return
 	}
 	l := msg.English
 	code, err := auth.ParseCode(form.Get(string(codeField)))
 	if err != nil {
-		s.showTOTP(w, r, msg.InvalidReason(l, app.Malformed))
+		s.showTOTP(w, r, http.StatusOK, msg.InvalidReason(l, app.Malformed))
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
-	err = s.enrolment.ConfirmTOTP(r.Context(), sess, flow, code)
+	err = s.enrolment.ConfirmTOTP(r.Context(), sess, flow, code, form.Get(string(app.FieldCurrentPassword)),
+		deviceCookie(r, s.throttle))
 	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCode {
-		s.showTOTP(w, r, msg.TOTPWrong(l))
+		s.showTOTP(w, r, http.StatusOK, msg.TOTPWrong(l))
+		return
+	}
+	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCurrentPassword {
+		s.showTOTP(w, r, http.StatusOK, msg.ConfirmWrong(l))
+		return
+	}
+	if limited, held := errors.AsType[*app.RateLimited](err); held {
+		problem := heldBack(w, &app.Throttled{RetryAfter: limited.RetryAfter})
+		s.showTOTP(w, r, http.StatusTooManyRequests, problem)
 		return
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
@@ -283,13 +308,16 @@ func (s *Site) totpPost(w http.ResponseWriter, r *http.Request) {
 
 // enrolGone answers err, an enrolment step's error, and reports whether
 // it did: the page that says to start again for a set-up that has ended,
-// as app.ErrFlowGone says, expiring the flow cookie; WriteError's page
-// for any other error; nothing for none.
+// as app.ErrFlowGone says, or one that cannot go on, an *app.Conflict, as
+// when another session of the account has set up its second factor
+// meanwhile, expiring the flow cookie; WriteError's page for any other
+// error; nothing for none.
 func (s *Site) enrolGone(w http.ResponseWriter, r *http.Request, err error) bool {
+	_, conflict := errors.AsType[*app.Conflict](err)
 	switch {
 	case err == nil:
 		return false
-	case errors.Is(err, app.ErrFlowGone):
+	case errors.Is(err, app.ErrFlowGone), conflict:
 		l := msg.English
 		s.clearFlow(w, r)
 		s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.StartOverTitle(l)), enrolStartOver(l))
@@ -321,7 +349,8 @@ func (s *Site) showCodes(w http.ResponseWriter, r *http.Request, problem string)
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
 	codes, err := s.enrolment.Codes(r.Context(), sess, flow)
-	if errors.Is(err, app.ErrFlowGone) || err == nil && len(codes) == 0 {
+	_, conflict := errors.AsType[*app.Conflict](err)
+	if errors.Is(err, app.ErrFlowGone) || conflict || err == nil && len(codes) == 0 {
 		if sess.Scope() == account.ScopeFull {
 			redirectTo(w, accountPath)
 			return

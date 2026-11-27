@@ -351,15 +351,38 @@ func (l *SecurityLog) in(q *storedb.Queries, ops *opLog) *logTx {
 // When e's kind raises a notice, record raises it too, at e's time, as
 // notice does. An event that check refuses is a bug, and an error.
 func (t *logTx) record(ctx context.Context, user auth.UserID, e Event) error {
-	if err := t.log.Made(); err != nil {
+	at, err := t.insert(ctx, user, e)
+	if err != nil {
 		return err
+	}
+	kind, ok := e.Kind.Notice()
+	if !ok {
+		return nil
+	}
+	return t.notice(ctx, user, kind, at, auth.Agent{})
+}
+
+// recordWithoutNotice adds e to the security log of user as record does,
+// but raises no notice: for one part of a change whose last step, in a
+// transaction of its own, raises the change's one notice, as an
+// enrolment's password is followed by its authenticator app.
+func (t *logTx) recordWithoutNotice(ctx context.Context, user auth.UserID, e Event) error {
+	_, err := t.insert(ctx, user, e)
+	return err
+}
+
+// insert adds e to the security log of user, as record describes, and
+// returns its time.
+func (t *logTx) insert(ctx context.Context, user auth.UserID, e Event) (time.Time, error) {
+	if err := t.log.Made(); err != nil {
+		return time.Time{}, err
 	}
 	if user <= 0 {
-		return fmt.Errorf("app.SecurityLog cannot record an event for the user ID %d, but a user ID is above 0, %s",
-			user, bug)
+		return time.Time{}, fmt.Errorf("app.SecurityLog cannot record an event for the user ID %d, but a user ID is "+
+			"above 0, %s", user, bug)
 	}
 	if err := e.check(); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	if e.At.IsZero() {
 		e.At = t.log.clock()
@@ -379,13 +402,9 @@ func (t *logTx) record(ctx context.Context, user auth.UserID, e Event) error {
 		p.AgentSystem = nullable(e.Agent.System.String())
 	}
 	if err := t.q.InsertSecurityEvent(ctx, p); err != nil {
-		return fmt.Errorf("the event %s cannot be added to the security log: %w", e.Kind, err)
+		return time.Time{}, fmt.Errorf("the event %s cannot be added to the security log: %w", e.Kind, err)
 	}
-	kind, ok := e.Kind.Notice()
-	if !ok {
-		return nil
-	}
-	return t.notice(ctx, user, kind, e.At, auth.Agent{})
+	return e.At, nil
 }
 
 // notice raises a notice of kind for user, which must be positive, in the
