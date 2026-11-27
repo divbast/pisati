@@ -61,9 +61,10 @@ type Counters interface {
 // the subject's. A device whose failures reach Options.Device's Distrust
 // is trusted no longer: its record judges nothing, and its attempts are
 // the subject's counter's, as OWASP's device-cookie protocol proposes for
-// a device cookie that fails ten times as often as its policy allows. Make one with New. It
-// holds nothing but its options, so its methods are safe for concurrent
-// use; the Counters each is given keep the failures.
+// a device cookie after ten times as many failures as it may make before
+// it waits, as DevicePolicy's 100 is. Make one with New. It holds nothing
+// but its options, so its methods are safe for concurrent use; the
+// Counters each is given keep the failures.
 //
 // A Throttle never sleeps: an attempt refused is answered at once, with
 // how long it has to wait. It reads no clock either: each method that
@@ -74,10 +75,16 @@ type Throttle struct {
 
 // New returns a Throttle that judges by o, or an error wrapping
 // ErrInvalid, naming each field outside its range, when a policy's Free
-// is below zero, its First or Memory not above zero, or its Cap below
-// its First.
+// is below zero, its First or Memory not above zero, its Cap below its
+// First, or its Distrust below zero, or when the subject's policy has a
+// Distrust at all: a subject is never distrusted, so that none is refused
+// for good.
 func New(o Options) (*Throttle, error) {
 	errs := append(o.Subject.problems("Subject"), o.Device.problems("Device")...)
+	if o.Subject.Distrust != 0 {
+		errs = append(errs, invalid("throttle.New was given options whose Subject.Distrust is %d, but it must be 0: "+
+			"Distrust is a device's policy's alone, and a subject is never distrusted", o.Subject.Distrust))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -116,8 +123,9 @@ func (p Policy) distrusts(f Failures) bool {
 
 // Check reports whether an attempt at now may be judged, by the counter
 // that judges it, as c holds it: the device's when c has a record of the
-// device that its policy still trusts, else the subject's. When it may not, retryAfter is how long is
-// left of its wait. An error from c is returned, and admits nothing.
+// device that its policy still trusts, else the subject's. When it may
+// not, retryAfter is how long is left of its wait. An error from c is
+// returned, and admits nothing.
 func (t *Throttle) Check(ctx context.Context, c Counters, now time.Time) (retryAfter time.Duration, admitted bool, err error) {
 	if err := t.usable("Check", c); err != nil {
 		return 0, false, err
@@ -193,15 +201,9 @@ func (t *Throttle) Record(ctx context.Context, c Counters, o Outcome, now time.T
 		return 0, false, misused("throttle.Throttle.Record was given the outcome %d, which is none of the outcomes", o)
 	}
 	// judged judges an attempt by p, and records o: success is what a
-	// success leaves of the counter's failures. A device p distrusts it
-	// leaves as it is, and marks, for the subject's counter to judge.
-	distrusted := false
+	// success leaves of the counter's failures.
 	judged := func(p Policy, success func(Failures) Failures) func(Failures) Failures {
 		return func(f Failures) Failures {
-			if p.distrusts(f) {
-				distrusted = true
-				return f
-			}
 			if retryAfter, admitted = p.Admit(f, now); !admitted {
 				return f
 			}
@@ -217,7 +219,18 @@ func (t *Throttle) Record(ctx context.Context, c Counters, o Outcome, now time.T
 	}
 	reset := func(Failures) Failures { return Failures{} }
 	kept := func(f Failures) Failures { return f }
-	onDevice, err := c.UpdateDevice(ctx, judged(t.device, reset))
+	// A device the device's policy distrusts is left as it is, and
+	// marked, for the subject's counter to judge, as Check does: distrust
+	// is tested here alone, never on the subject's counter.
+	distrusted := false
+	byDevice := judged(t.device, reset)
+	onDevice, err := c.UpdateDevice(ctx, func(f Failures) Failures {
+		if t.device.distrusts(f) {
+			distrusted = true
+			return f
+		}
+		return byDevice(f)
+	})
 	if err != nil {
 		return 0, false, err
 	}

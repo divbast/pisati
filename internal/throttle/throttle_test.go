@@ -221,6 +221,22 @@ func TestDeviceDistrusted(t *testing.T) {
 	}
 }
 
+// TestSubjectNeverDistrusted: Distrust is a device's alone: a subject
+// with as many failures as the device's Distrust, or more, is judged by
+// its wait, and Record judges it as Check does, so it is never refused
+// for good.
+func TestSubjectNeverDistrusted(t *testing.T) {
+	th := newThrottle(t)
+	// 150 failures, the last an hour ago: the 5-minute cap has passed.
+	c := &fakeCounters{subject: throttle.Failures{Count: 150, Last: failedAt.Add(-time.Hour)}}
+	if _, admitted, err := th.Check(t.Context(), c, failedAt); err != nil || !admitted {
+		t.Fatalf("Check = %t, %v; want admitted, its wait over", admitted, err)
+	}
+	if wait, admitted := record(t, th, c, throttle.Failed, failedAt); !admitted || wait != 0 || c.subject.Count != 151 {
+		t.Errorf("Record = %v, %t, leaving %d failures; want admitted, as Check, and 151", wait, admitted, c.subject.Count)
+	}
+}
+
 // TestThrottleWaitPasses: once its wait has passed, an attempt is admitted
 // with the same failures, and the wait is what is left of it.
 func TestThrottleWaitPasses(t *testing.T) {
@@ -466,6 +482,11 @@ func TestNewRefuses(t *testing.T) {
 			"Distrust below zero",
 			throttle.Options{Subject: good, Device: throttle.Policy{First: 1, Cap: 1, Memory: 1, Distrust: -1}},
 			[]string{"Device.Distrust"},
+		},
+		{
+			"a subject's Distrust",
+			throttle.Options{Subject: throttle.Policy{First: 1, Cap: 1, Memory: 1, Distrust: 3}, Device: good},
+			[]string{"Subject.Distrust is 3"},
 		},
 	} {
 		th, err := throttle.New(c.o)

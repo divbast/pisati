@@ -15,11 +15,12 @@ const DefaultTableSize = 1 << 16
 // Table keeps the failures of subjects in memory, for subjects a caller
 // keeps no record of in its storage, so that a Throttle judges them by its
 // subject policy, Options.Subject, as it judges the subjects the caller
-// keeps, and the waits show nothing of which a subject is. It keeps no devices. Its memory is bounded: it holds at most
-// its size of subjects, each by its key's SHA-256, whatever the key's
-// length. A failure of a new subject when it is full forgets the subject
-// whose last failure is the oldest; a subject reset to no failures is
-// forgotten at once. What it holds is lost when the program stops.
+// keeps, and the waits show nothing of which a subject is. It keeps no
+// devices. Its memory is bounded: it holds at most its size of subjects,
+// each by its key's SHA-256, whatever the key's length. A failure of a
+// new subject when it is full forgets the subject whose last failure is
+// the oldest; a subject reset to no failures is forgotten at once. What
+// it holds is lost when the program stops.
 //
 // So a table forgets: a flood of new subjects takes the counts of those
 // failed longest ago, and a restart takes them all, after which their

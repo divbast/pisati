@@ -15,12 +15,12 @@ import (
 // has passed since the last one. The wait is answered at once ("try
 // again in…"), never slept.
 //
-// Distrust is for a device's policy alone, and a subject's ignores it:
-// once a device's failures in a row reach it, the device is trusted no
-// longer, and is judged as a device with no record is, by the subject's
-// counter, until its record goes. Those failures are not forgotten for
-// this, as they are for the wait, so a device stays distrusted however
-// long ago they were. 0 is never.
+// Distrust is for a device's policy alone, and New refuses it in a
+// subject's, which must leave it 0: once a device's failures in a row
+// reach it, the device is trusted no longer, and is judged as a device
+// with no record is, by the subject's counter, until its record goes.
+// Those failures are not forgotten for this, as they are for the wait, so
+// a device stays distrusted however long ago they were. 0 is never.
 //
 // SubjectPolicy and DevicePolicy return the package's default policies.
 // The zero Policy forgets every failure at once, so it throttles nothing.
