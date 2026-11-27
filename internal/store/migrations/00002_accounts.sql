@@ -25,7 +25,9 @@
 -- enrolled_at is NULL until the account has set up how it signs in.
 -- totp_drift is how far the code last accepted was from the step it was
 -- checked in: 0 for that step's code, -1 for the step before's. It is a
--- record alone, and never moves which codes are taken.
+-- record alone, and never moves which codes are taken. first_signed_in_at
+-- is when the account first finished a sign-in, NULL until then: a new
+-- account's first sign-in tells of no new browser.
 CREATE TABLE users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     public_id TEXT NOT NULL UNIQUE,
@@ -41,7 +43,8 @@ CREATE TABLE users (
     totp_drift INTEGER NOT NULL DEFAULT 0 CHECK (totp_drift IN (-1, 0)),
     application_note TEXT,
     created_at INTEGER NOT NULL,
-    enrolled_at INTEGER
+    enrolled_at INTEGER,
+    first_signed_in_at INTEGER
 ) STRICT;
 
 -- The site has one owner at most: a transfer of ownership demotes the
@@ -134,7 +137,10 @@ CREATE TABLE one_time_links (
 CREATE INDEX one_time_links_by_user ON one_time_links (user_id);
 
 -- The steps of a sign-in or a set-up in progress, one a browser, each
--- named by its ID's hash. payload is sealed with the keyring.
+-- named by its ID's hash. payload is sealed with the keyring. The browser
+-- and system are a coarse reading of the User-Agent the flow was started
+-- from, never the string, which a notice of a second step never finished
+-- names.
 CREATE TABLE flows (
     id INTEGER PRIMARY KEY,
     id_hash BLOB NOT NULL UNIQUE,
@@ -143,6 +149,8 @@ CREATE TABLE flows (
     payload BLOB NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
     spent_at INTEGER,
+    agent_browser TEXT NOT NULL CHECK (agent_browser IN ('other', 'firefox', 'chrome', 'safari', 'edge', 'opera', 'samsung')),
+    agent_system TEXT NOT NULL CHECK (agent_system IN ('other', 'windows', 'macos', 'ios', 'android', 'linux', 'chromeos')),
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
 ) STRICT;
@@ -259,15 +267,23 @@ CREATE INDEX security_events_by_user ON security_events (user_id, at);
 -- For the sweep, which deletes the events past their retention.
 CREATE INDEX security_events_by_time ON security_events (at);
 
--- The notices a change to an account's sign-in methods, or a recovery,
--- raises, which every session of the account shows until they expire.
+-- The notices a change to an account's sign-in methods, a recovery, a
+-- right password whose second step was never finished, or a sign-in from
+-- a new browser raises, which every session of the account shows until
+-- they expire. created_at is when what it tells of happened. The last two
+-- kinds name the browser and system it happened from, a coarse reading of
+-- the User-Agent, never the string; the first two name none.
 CREATE TABLE notices (
     id INTEGER PRIMARY KEY,
     public_id TEXT NOT NULL UNIQUE,
     user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    kind TEXT NOT NULL CHECK (kind IN ('method-changed', 'recovery')),
+    kind TEXT NOT NULL CHECK (kind IN ('method-changed', 'recovery', 'second-step-failed', 'new-browser')),
+    agent_browser TEXT CHECK (agent_browser IN ('other', 'firefox', 'chrome', 'safari', 'edge', 'opera', 'samsung')),
+    agent_system TEXT CHECK (agent_system IN ('other', 'windows', 'macos', 'ios', 'android', 'linux', 'chromeos')),
     created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
+    expires_at INTEGER NOT NULL,
+    CHECK ((kind IN ('second-step-failed', 'new-browser')) = (agent_browser IS NOT NULL AND agent_system IS NOT NULL)),
+    CHECK ((agent_browser IS NULL) = (agent_system IS NULL))
 ) STRICT;
 
 CREATE INDEX notices_by_user ON notices (user_id);

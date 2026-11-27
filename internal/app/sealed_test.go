@@ -91,7 +91,7 @@ func TestReencryptsSealedFields(t *testing.T) {
 		if _, ok := st.(*app.TOTPSetupState); ok {
 			kind = app.FlowTOTPSetup
 		}
-		ck, err := flows.Start(t.Context(), auth.Token{}, kind, app.ForUser(1), st)
+		ck, err := flows.Start(t.Context(), auth.Token{}, kind, app.ForUser(1), firefoxOnMac, st)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -220,7 +220,7 @@ func TestOpenKeyringRefusesLostDataKeys(t *testing.T) {
 		}, "users.totp_secret"},
 		{"a sealed flow", func(t *testing.T, s *store.Store, k *crypto.Keyring) {
 			if _, err := newFlows(t, s, k, time.Now, httpsBase).Start(t.Context(), auth.Token{}, app.FlowSecondStep,
-				app.ForNoUser(), &app.SecondStepState{First: app.FirstProvider}); err != nil {
+				app.ForNoUser(), firefoxOnMac, &app.SecondStepState{First: app.FirstProvider}); err != nil {
 				t.Fatal(err)
 			}
 		}, "flows.payload"},

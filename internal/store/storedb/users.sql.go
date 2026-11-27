@@ -275,6 +275,26 @@ func (q *Queries) ListAccounts(ctx context.Context, arg ListAccountsParams) ([]L
 	return items, nil
 }
 
+const markFirstSignIn = `-- name: MarkFirstSignIn :execrows
+UPDATE users SET first_signed_in_at = CAST(?1 AS INTEGER) WHERE id = ?2 AND first_signed_in_at IS NULL
+`
+
+type MarkFirstSignInParams struct {
+	Now int64
+	ID  int64
+}
+
+// MarkFirstSignIn records now as when the account id first finished a
+// sign-in, unless it has before, and returns how many rows it changed: 1
+// for its first sign-in ever, 0 for any other.
+func (q *Queries) MarkFirstSignIn(ctx context.Context, arg MarkFirstSignInParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markFirstSignIn, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const ownerID = `-- name: OwnerID :one
 SELECT id FROM users WHERE role = 'owner'
 `

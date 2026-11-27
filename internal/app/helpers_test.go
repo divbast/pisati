@@ -460,7 +460,11 @@ func newCredentials(t testing.TB, s *store.Store, k *crypto.Keyring, clock func(
 // time from clock and drawing tokens from crypto/rand.
 func newFlows(t testing.TB, s *store.Store, k *crypto.Keyring, clock func() time.Time, base string) *app.Flows {
 	t.Helper()
-	f, err := app.NewFlows(s, k, baseURL(t, base), clock, rand.Reader)
+	log, err := app.NewSecurityLog(s, clock, rand.Reader)
+	if err != nil {
+		t.Fatalf("NewSecurityLog: %v", err)
+	}
+	f, err := app.NewFlows(s, k, log, baseURL(t, base), clock, rand.Reader)
 	if err != nil {
 		t.Fatalf("NewFlows: %v", err)
 	}

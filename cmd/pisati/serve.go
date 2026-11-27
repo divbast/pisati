@@ -393,7 +393,8 @@ type running struct {
 // keyring, the jobs Client, the sessions, the security log, the accounts,
 // the settings, which it logs as they are at start, the flows, the
 // credentials, the sign-in throttle, the password pepper and hasher, the
-// sign-in, and the count of session cookies that name no session, with a
+// sign-in, the notices, and the count of session cookies that name no
+// session, with a
 // first round of their sweeps, telemetry, both listeners' handlers, and,
 // last, the two listeners. On an error it leaves nothing open but st.
 func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *state, log *slog.Logger, l *life) (_ *running, err error) {
@@ -431,7 +432,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	}
 	log.InfoContext(ctx, "the site's settings at start", "signup_mode", live.Signup.String(), "invites",
 		live.Invites.String())
-	flows, err := app.NewFlows(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand)
+	flows, err := app.NewFlows(st.db, keyring, securityLog, cfg.Server.BaseURL, h.Clock, h.Rand)
 	if err != nil {
 		return nil, err
 	}
@@ -459,6 +460,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		Store: st.db, Accounts: accounts, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog,
 		Throttle: throttle, Hasher: hasher, Logger: log,
 	})
+	if err != nil {
+		return nil, err
+	}
+	notices, err := app.NewNotices(st.db, h.Clock)
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +517,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	}()
 	public, err := publicHandler(ctx, h, cfg, tel, clientIP, accountUseCases{
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
-		credentials: credentials, throttle: throttle, signIn: signIn, badCookies: badCookies,
+		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, badCookies: badCookies,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -613,6 +618,7 @@ type accountUseCases struct {
 	credentials *app.Credentials
 	throttle    *app.Throttle
 	signIn      *app.SignIn
+	notices     *app.Notices
 	// badCookies counts the session cookies that name no session.
 	badCookies *web.BadCookies
 }
@@ -643,7 +649,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	site, err := web.NewSite(web.Deps{
 		Assets: assets, Base: base, Reports: reports, IP: clientIP, Limiters: limiters, Log: log, SignIns: tel.SignIns(),
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
-		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn,
+		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 	})
 	if err != nil {
 		return nil, err

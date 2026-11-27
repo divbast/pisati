@@ -20,7 +20,11 @@ import (
 func newFlows(t *testing.T, base string) *app.Flows {
 	t.Helper()
 	s := newStore(t)
-	flows, err := app.NewFlows(s, newKeyring(t, s), baseURL(t, base), time.Now, rand.Reader)
+	log, err := app.NewSecurityLog(s, time.Now, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flows, err := app.NewFlows(s, newKeyring(t, s), log, baseURL(t, base), time.Now, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +40,7 @@ func TestFlowToken(t *testing.T) {
 	} {
 		t.Run(tc.base, func(t *testing.T) {
 			flows := newFlows(t, tc.base)
-			started, err := flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForNoUser(),
+			started, err := flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForNoUser(), firefoxOnMac,
 				&app.SecondStepState{First: app.FirstProvider})
 			if err != nil {
 				t.Fatal(err)

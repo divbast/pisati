@@ -478,7 +478,8 @@ func (s *SignIn) rightPassword(ctx context.Context, q *storedb.Queries, at *atte
 		case next == account.NextPasskey:
 			return &NeedPasskey{}, nil
 		}
-		c, err := s.flows.start(ctx, q, a.Flow, FlowSecondStep, ForUser(acct.ID), &SecondStepState{First: FirstPassword})
+		c, err := s.flows.start(ctx, q, a.Flow, FlowSecondStep, ForUser(acct.ID), a.Agent,
+			&SecondStepState{First: FirstPassword})
 		if err != nil {
 			return nil, err
 		}
@@ -552,8 +553,10 @@ func (s *SignIn) lookUp(ctx context.Context, raw string) (account.Account, auth.
 //     back, as the Throttle judges an attempt at the step's account from
 //     c.Device's browser: the step stays as it was, its try not counted;
 //   - *WrongCode, with the tries left, for a code that is not right, and
-//     *StartOver for the SecondStepTries-th; either counts a failure on
-//     the throttle's counter that judged it too. A recovery code is never
+//     *StartOver for the SecondStepTries-th, which raises
+//     NoticeSecondStepFailed, naming when the step began and the browser it
+//     began in; either counts a failure on the throttle's counter that
+//     judged it too. A recovery code is never
 //     right after a first factor it does not stand in for, as
 //     FirstFactor.TakesRecoveryCode says, and no code is right for an
 //     account that is not active, whose codes are never checked;
@@ -685,10 +688,15 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attem
 		if err != nil {
 			return nil, err
 		}
-		if left == 0 {
-			return &StartOver{}, nil
+		if left > 0 {
+			return &WrongCode{Left: left}, nil
 		}
-		return &WrongCode{Left: left}, nil
+		// The tries ran out after a right password: the account is told
+		// when, and from which browser, the password was given.
+		if err := s.log.in(q, &at.ops).notice(ctx, acct.ID, NoticeSecondStepFailed, sf.started, sf.agent); err != nil {
+			return nil, err
+		}
+		return &StartOver{}, nil
 	}
 	r, err := s.finish(ctx, q, at, acct, m, c.Agent, c.Session, c.Device)
 	if err != nil {
@@ -781,7 +789,10 @@ func withTOTP(first FirstFactor) (auth.Method, error) {
 //     scope account.Account.Scope gives m; the browser's new device
 //     cookie, as Throttle.succeed gives it; and, through the
 //     transaction's one log, recovery-code-used for a recovery code,
-//     which the step has spent, then signed-in;
+//     which the step has spent, then signed-in; and NoticeNewBrowser, for
+//     a browser that had no device row at the account and came with no
+//     session of it, unless this is the account's first sign-in ever,
+//     which it records;
 //   - *Throttled, beside errThrottled, so that the transaction rolls back,
 //     when the throttle, judging the sign-in again as it records it, no
 //     longer admits it, whatever the account's state.
@@ -816,7 +827,7 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, at *attempt, ac
 	if err != nil {
 		return nil, err
 	}
-	fresh, err := s.throttle.succeed(ctx, q, acct.ID, device)
+	fresh, known, err := s.throttle.succeed(ctx, q, acct.ID, device)
 	if err != nil {
 		return nil, err
 	}
@@ -828,6 +839,19 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, at *attempt, ac
 	}
 	if err := log.record(ctx, acct.ID, Event{Kind: EventSignedIn, Method: m, Actor: ActorAccount, Agent: agent}); err != nil {
 		return nil, err
+	}
+	first, err := q.MarkFirstSignIn(ctx, storedb.MarkFirstSignInParams{Now: s.log.clock().UnixMilli(), ID: int64(acct.ID)})
+	if err != nil {
+		return nil, fmt.Errorf("the account's first sign-in cannot be recorded in the database: %w", err)
+	}
+	// A browser new to the account: no device row of it there, and no
+	// session of it either. A new account's first sign-in has no browser
+	// to tell it apart from, and a browser already signed in to the
+	// account, as the one it has just set up how it signs in from, is none.
+	if user, signedIn := old.User(); !known && first == 0 && (!signedIn || user != acct.ID) {
+		if err := log.notice(ctx, acct.ID, NoticeNewBrowser, time.Time{}, agent); err != nil {
+			return nil, err
+		}
 	}
 	return &SignedIn{Session: cookie, Device: fresh, Scope: acct.Scope(m)}, nil
 }

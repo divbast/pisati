@@ -284,3 +284,42 @@ func TestBrowserAndSystemNames(t *testing.T) {
 		}
 	}
 }
+
+func TestNoticeTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	at := time.Date(2026, 11, 26, 14, 5, 59, 0, time.FixedZone("AEDT", 11*60*60))
+	safari := auth.Agent{Browser: auth.BrowserSafari, System: auth.SystemIOS}
+	for name, c := range map[string]struct{ got, want string }{
+		"NoticeMethodChanged": {
+			msg.NoticeMethodChanged(en, at),
+			"Your sign-in methods changed on 26 November 2026, 03:05 UTC. If this wasn't you, sign out everywhere " +
+				"else, then contact the site's admin.",
+		},
+		"NoticeRecovery": {
+			msg.NoticeRecovery(en, at),
+			"Someone signed in to your account with a recovery code on 26 November 2026, 03:05 UTC. If this wasn't " +
+				"you, sign out everywhere else, then contact the site's admin.",
+		},
+		"NoticeSecondStepFailed": {
+			msg.NoticeSecondStepFailed(en, at, safari),
+			"Someone gave your password on 26 November 2026, 03:05 UTC, using Safari on iOS, but not the code. If " +
+				"this wasn't you, change your password.",
+		},
+		"NoticeNewBrowser": {
+			msg.NoticeNewBrowser(en, at, safari),
+			"New sign-in on 26 November 2026, 03:05 UTC, using Safari on iOS. If this wasn't you, sign out " +
+				"everywhere and change your password.",
+		},
+		"NoticeNewBrowser of an unknown browser and system": {
+			msg.NoticeNewBrowser(en, at, auth.Agent{}),
+			"New sign-in on 26 November 2026, 03:05 UTC, using Unknown browser on an unknown system. If this " +
+				"wasn't you, sign out everywhere and change your password.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", name, c.got, c.want)
+		}
+	}
+}

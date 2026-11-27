@@ -179,7 +179,7 @@ func TestNewSiteRefuses(t *testing.T) {
 
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
-		"Flows", "Credentials", "Throttle", "SignIn",
+		"Flows", "Credentials", "Throttle", "SignIn", "Notices",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup"}
 	site, err := web.NewSite(web.Deps{})
@@ -235,6 +235,7 @@ func TestNewSiteRefuses(t *testing.T) {
 		"Flows":       func(d *web.Deps) { d.Flows = &app.Flows{} },
 		"Credentials": func(d *web.Deps) { d.Credentials = &app.Credentials{} },
 		"Throttle":    func(d *web.Deps) { d.Throttle = &app.Throttle{} },
+		"Notices":     func(d *web.Deps) { d.Notices = &app.Notices{} },
 		"SignIn":      func(d *web.Deps) { d.SignIn = &app.SignIn{} },
 	} {
 		d := full

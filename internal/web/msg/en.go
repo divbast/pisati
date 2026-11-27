@@ -179,3 +179,23 @@ func tries(f plural.Form) string {
 	}
 	return "tries"
 }
+
+func (english) noticeMethodChanged(date string) string {
+	return "Your sign-in methods changed on " + date +
+		". If this wasn't you, sign out everywhere else, then contact the site's admin."
+}
+
+func (english) noticeRecovery(date string) string {
+	return "Someone signed in to your account with a recovery code on " + date +
+		". If this wasn't you, sign out everywhere else, then contact the site's admin."
+}
+
+func (english) noticeSecondStepFailed(date, browser, system string) string {
+	return "Someone gave your password on " + date + ", using " + browser + " on " + system +
+		", but not the code. If this wasn't you, change your password."
+}
+
+func (english) noticeNewBrowser(date, browser, system string) string {
+	return "New sign-in on " + date + ", using " + browser + " on " + system +
+		". If this wasn't you, sign out everywhere and change your password."
+}

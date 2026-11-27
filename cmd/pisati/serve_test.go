@@ -749,8 +749,8 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 		VALUES ('abandoned', 'abandoned', 'user', 'active', 'signup', x'01', ?)`, time.Now().Add(-time.Hour).UnixMilli())
 	execIn(t, s.state, `INSERT INTO security_events (user_id, kind, actor, at) VALUES (?, 'exported', 'account', ?)`, kept.ID, long)
 	// A flow that expired a minute ago, and one that lives an hour more.
-	execIn(t, s.state, `INSERT INTO flows (id_hash, kind, payload, created_at, expires_at) VALUES
-		(x'01', 'second-step', x'00', ?, ?), (x'02', 'second-step', x'00', ?, ?)`,
+	execIn(t, s.state, `INSERT INTO flows (id_hash, kind, payload, agent_browser, agent_system, created_at, expires_at) VALUES
+		(x'01', 'second-step', x'00', 'other', 'other', ?, ?), (x'02', 'second-step', x'00', 'other', 'other', ?, ?)`,
 		time.Now().Add(-6*time.Minute).UnixMilli(), time.Now().Add(-time.Minute).UnixMilli(),
 		time.Now().UnixMilli(), time.Now().Add(time.Hour).UnixMilli())
 	// Failed sign-ins the throttle forgot a day after the last, and some it

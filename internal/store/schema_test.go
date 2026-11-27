@@ -127,6 +127,53 @@ func TestMigrateToAccounts(t *testing.T) {
 		}
 	})
 
+	t.Run("a notice names a browser and system exactly when its kind does", func(t *testing.T) {
+		if err := insertUser(t, s, 9, "nora", "user"); err != nil {
+			t.Fatal(err)
+		}
+		for i, tc := range []struct {
+			kind, browser, system string
+			stored                bool
+		}{
+			{"method-changed", "", "", true},
+			{"recovery", "", "", true},
+			{"second-step-failed", "safari", "ios", true},
+			{"new-browser", "firefox", "macos", true},
+			{"new-browser", "other", "other", true},
+			{"second-step-failed", "", "", false},
+			{"new-browser", "firefox", "", false},
+			{"new-browser", "", "macos", false},
+			{"method-changed", "firefox", "macos", false},
+			{"recovery", "chrome", "", false},
+			{"new-browser", "lynx", "macos", false},
+			{"new-browser", "firefox", "plan9", false},
+			{"signed-in", "", "", false},
+		} {
+			var browser, system any
+			if tc.browser != "" {
+				browser = tc.browser
+			}
+			if tc.system != "" {
+				system = tc.system
+			}
+			_, err := s.DB().ExecContext(t.Context(), `INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system,
+				created_at, expires_at) VALUES (?, 9, ?, ?, ?, 1, 2)`, fmt.Sprintf("agent-check-%d", i), tc.kind, browser, system)
+			if stored := err == nil; stored != tc.stored {
+				t.Errorf("a notice of %s naming %q on %q: stored %t (%v), want %t", tc.kind, tc.browser, tc.system, stored,
+					err, tc.stored)
+			}
+		}
+		for _, agent := range [][2]any{{nil, "linux"}, {"chrome", nil}, {"lynx", "linux"}, {"chrome", "plan9"}} {
+			if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO flows (id_hash, kind, payload, agent_browser, agent_system,
+				created_at, expires_at) VALUES (randomblob(32), 'second-step', x'00', ?, ?, 1, 2)`, agent[0], agent[1]); err == nil {
+				t.Errorf("a flow started from %v on %v was stored", agent[0], agent[1])
+			}
+		}
+		// The subtests after this one start from no account and no flow.
+		exec(t, s, `DELETE FROM users WHERE id = 9`)
+		exec(t, s, `DELETE FROM flows`)
+	})
+
 	t.Run("one owner at most", func(t *testing.T) {
 		if err := insertUser(t, s, 1, "alice", "owner"); err != nil {
 			t.Fatal(err)
@@ -161,7 +208,7 @@ func TestMigrateToAccounts(t *testing.T) {
 				VALUES (?, ?, ?, 'user', 1, 2, 1)`, "inv-"+tag, []byte(tag), id)
 			exec(t, s, `INSERT INTO one_time_links (token_hash, user_id, purpose, created_at, expires_at) VALUES (?, ?, 'enrol', 1, 2)`,
 				[]byte(tag), id)
-			exec(t, s, `INSERT INTO flows (id_hash, kind, user_id, payload, created_at, expires_at) VALUES (?, 'second-step', ?, x'00', 1, 2)`,
+			exec(t, s, `INSERT INTO flows (id_hash, kind, user_id, payload, agent_browser, agent_system, created_at, expires_at) VALUES (?, 'second-step', ?, x'00', 'other', 'other', 1, 2)`,
 				[]byte(tag), id)
 			exec(t, s, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'aa', ?, 1, 2)`, id)
 			exec(t, s, `INSERT INTO security_events (user_id, kind, actor, at) VALUES (?, 'account-created', 'operator-cli', 1)`, id)

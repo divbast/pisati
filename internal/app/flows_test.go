@@ -103,7 +103,7 @@ func newFlowWorld(t *testing.T) *flowWorld {
 // returns its cookie and token.
 func (w *flowWorld) start(t *testing.T, prev auth.Token, k app.FlowKind, st app.FlowState) (http.Cookie, auth.Token) {
 	t.Helper()
-	c, err := w.flows.Start(t.Context(), prev, k, app.ForUser(1), st)
+	c, err := w.flows.Start(t.Context(), prev, k, app.ForUser(1), firefoxOnMac, st)
 	if err != nil {
 		t.Fatalf("Start(%s): %v", k, err)
 	}
@@ -216,7 +216,7 @@ func TestFlowCookie(t *testing.T) {
 				if kind.kind == app.FlowPasskey || kind.kind == app.FlowProvider {
 					continue
 				}
-				c, err := flows.Start(t.Context(), auth.Token{}, kind.kind, app.ForUser(1), stateOf(t, kind.kind))
+				c, err := flows.Start(t.Context(), auth.Token{}, kind.kind, app.ForUser(1), firefoxOnMac, stateOf(t, kind.kind))
 				if err != nil {
 					t.Fatalf("Start(%s): %v", kind.kind, err)
 				}
@@ -278,7 +278,7 @@ func TestFlowExpires(t *testing.T) {
 				k, _ := newKeyring(t, s)
 				addUsers(t, s, 1)
 				flows := newFlows(t, s, k, time.Now, httpsBase)
-				c, err := flows.Start(t.Context(), auth.Token{}, kind.kind, app.ForUser(1), stateOf(t, kind.kind))
+				c, err := flows.Start(t.Context(), auth.Token{}, kind.kind, app.ForUser(1), firefoxOnMac, stateOf(t, kind.kind))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -546,7 +546,7 @@ func TestFlowSpentKept(t *testing.T) {
 		k, _ := newKeyring(t, s)
 		addUsers(t, s, 1)
 		flows := newFlows(t, s, k, time.Now, httpsBase)
-		c, err := flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(1),
+		c, err := flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(1), firefoxOnMac,
 			&app.SecondStepState{First: app.FirstProvider})
 		if err != nil {
 			t.Fatal(err)
@@ -605,7 +605,7 @@ func TestFlowReplaced(t *testing.T) {
 
 func TestFlowUser(t *testing.T) {
 	w := newFlowWorld(t)
-	c, err := w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(2),
+	c, err := w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(2), firefoxOnMac,
 		&app.SecondStepState{First: app.FirstPassword})
 	if err != nil {
 		t.Fatal(err)
@@ -614,7 +614,7 @@ func TestFlowUser(t *testing.T) {
 	if user, ok := f.User(); !ok || user != 2 {
 		t.Errorf("User() = %d, %t; want 2, true", user, ok)
 	}
-	c, err = w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForNoUser(),
+	c, err = w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForNoUser(), firefoxOnMac,
 		&app.SecondStepState{First: app.FirstProvider})
 	if err != nil {
 		t.Fatal(err)
@@ -633,25 +633,25 @@ func TestStartRefuses(t *testing.T) {
 	second := &app.SecondStepState{First: app.FirstPassword}
 	for name, call := range map[string]func() (http.Cookie, error){
 		"the zero FlowFor": func() (http.Cookie, error) {
-			return w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.FlowFor{}, second)
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.FlowFor{}, firefoxOnMac, second)
 		},
 		"the user 0": func() (http.Cookie, error) {
-			return w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(0), second)
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(0), firefoxOnMac, second)
 		},
 		"a user that does not exist": func() (http.Cookie, error) {
-			return w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(99), second)
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(99), firefoxOnMac, second)
 		},
 		"no state": func() (http.Cookie, error) {
-			return w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(1), nil)
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(1), firefoxOnMac, nil)
 		},
 		"a state of another kind": func() (http.Cookie, error) {
-			return w.flows.Start(t.Context(), auth.Token{}, app.FlowTOTPSetup, app.ForUser(1), second)
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowTOTPSetup, app.ForUser(1), firefoxOnMac, second)
 		},
 		"the zero kind": func() (http.Cookie, error) {
-			return w.flows.Start(t.Context(), auth.Token{}, 0, app.ForUser(1), second)
+			return w.flows.Start(t.Context(), auth.Token{}, 0, app.ForUser(1), firefoxOnMac, second)
 		},
 		"a kind whose state this version does not hold": func() (http.Cookie, error) {
-			return w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForNoUser(), second)
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForNoUser(), firefoxOnMac, second)
 		},
 	} {
 		if c, err := call(); err == nil || c.Value != "" {
@@ -664,11 +664,15 @@ func TestStartRefuses(t *testing.T) {
 	for name, rnd := range map[string]io.Reader{
 		"fails": failingRand{}, "gives zeros": zeroRand{},
 	} {
-		broken, err := app.NewFlows(w.s, w.k, baseURL(t, httpsBase), w.clock.now, rnd)
+		log, err := app.NewSecurityLog(w.s, w.clock.now, rand.Reader)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := broken.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(1), second); err == nil {
+		broken, err := app.NewFlows(w.s, w.k, log, baseURL(t, httpsBase), w.clock.now, rnd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := broken.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(1), firefoxOnMac, second); err == nil {
 			t.Errorf("Start with a random source that %s: no error", name)
 		}
 	}
@@ -774,8 +778,8 @@ func TestFlowSweep(t *testing.T) {
 	w := newFlowWorld(t)
 	// 501 that expire at once, past one batch of 500, and one that lives.
 	exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 501)
-		INSERT INTO flows (id_hash, kind, user_id, payload, created_at, expires_at)
-		SELECT randomblob(32), 'second-step', 1, x'00', ?, ? FROM n`, ms(at), ms(at.Add(time.Minute)))
+		INSERT INTO flows (id_hash, kind, user_id, payload, agent_browser, agent_system, created_at, expires_at)
+		SELECT randomblob(32), 'second-step', 1, x'00', 'other', 'other', ?, ? FROM n`, ms(at), ms(at.Add(time.Minute)))
 	_, live := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
 	if n, err := w.flows.Sweep(t.Context()); err != nil || n != 0 {
 		t.Errorf("Sweep before any expired = %d, %v; want 0", n, err)
@@ -800,12 +804,17 @@ func TestNewFlowsRefuses(t *testing.T) {
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	base := baseURL(t, httpsBase)
+	log, err := app.NewSecurityLog(s, time.Now, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, build := range map[string]func() (*app.Flows, error){
-		"no store":      func() (*app.Flows, error) { return app.NewFlows(new(store.Store), k, base, time.Now, rand.Reader) },
-		"no keyring":    func() (*app.Flows, error) { return app.NewFlows(s, nil, base, time.Now, rand.Reader) },
-		"no base URL":   func() (*app.Flows, error) { return app.NewFlows(s, k, config.BaseURL{}, time.Now, rand.Reader) },
-		"no clock":      func() (*app.Flows, error) { return app.NewFlows(s, k, base, nil, rand.Reader) },
-		"no randomness": func() (*app.Flows, error) { return app.NewFlows(s, k, base, time.Now, nil) },
+		"no store":      func() (*app.Flows, error) { return app.NewFlows(new(store.Store), k, log, base, time.Now, rand.Reader) },
+		"no keyring":    func() (*app.Flows, error) { return app.NewFlows(s, nil, log, base, time.Now, rand.Reader) },
+		"no log":        func() (*app.Flows, error) { return app.NewFlows(s, k, nil, base, time.Now, rand.Reader) },
+		"no base URL":   func() (*app.Flows, error) { return app.NewFlows(s, k, log, config.BaseURL{}, time.Now, rand.Reader) },
+		"no clock":      func() (*app.Flows, error) { return app.NewFlows(s, k, log, base, nil, rand.Reader) },
+		"no randomness": func() (*app.Flows, error) { return app.NewFlows(s, k, log, base, time.Now, nil) },
 	} {
 		if f, err := build(); err == nil || f != nil {
 			t.Errorf("NewFlows with %s = %v, %v; want nil and an error", name, f, err)
@@ -819,7 +828,7 @@ func TestNewFlowsRefuses(t *testing.T) {
 		if f.CookieName() != "" {
 			t.Errorf("%s has a cookie name", name)
 		}
-		if _, err := f.Start(t.Context(), tok, app.FlowSecondStep, app.ForNoUser(), &app.SecondStepState{First: 1}); err == nil {
+		if _, err := f.Start(t.Context(), tok, app.FlowSecondStep, app.ForNoUser(), firefoxOnMac, &app.SecondStepState{First: 1}); err == nil {
 			t.Errorf("Start of %s: no error", name)
 		}
 		if _, _, err := f.Load(t.Context(), tok, app.FlowSecondStep); err == nil {

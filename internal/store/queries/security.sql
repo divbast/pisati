@@ -34,9 +34,10 @@ WHERE id IN (
 
 -- name: InsertNotice :exec
 -- InsertNotice raises a notice for user_id, which its sessions show until
--- expires_at.
-INSERT INTO notices (public_id, user_id, kind, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?);
+-- expires_at, naming the browser and system of what it tells of, when its
+-- kind names one.
+INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes

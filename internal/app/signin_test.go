@@ -898,7 +898,9 @@ func TestPendingDisabledAfterAllFactors(t *testing.T) {
 			if f := w.flowOf(t, tok); f.Attempts != app.SecondStepTries {
 				t.Errorf("the flow holds %d attempts, want %d, one a code", f.Attempts, app.SecondStepTries)
 			}
-			// Nothing of the codes was taken, and nothing was recorded.
+			// Nothing of the codes was taken, and nothing was recorded but
+			// the notice that a password came without its code, which an
+			// active account's tries running out raise too.
 			if _, last := totpRow(t, w.s, a.ID); last == nil || lastBefore == nil || *last != *lastBefore {
 				t.Errorf("totp_last_step changed from %s to %s, want it as it was: no code was taken", stepIn(lastBefore),
 					stepIn(last))
@@ -909,8 +911,8 @@ func TestPendingDisabledAfterAllFactors(t *testing.T) {
 			if got := w.loggedOf(t, a.ID); len(got) != 0 {
 				t.Errorf("the security log: %v, want nothing", got)
 			}
-			if got := w.noticesOf(t, a.ID); len(got) != 0 {
-				t.Errorf("notices %v, want none", got)
+			if got := w.noticesOf(t, a.ID); !slices.Equal(got, []string{"second-step-failed"}) {
+				t.Errorf("notices %v, want [second-step-failed]", got)
 			}
 			if n := w.sessionsOf(t, a.ID); n != 0 {
 				t.Errorf("%d sessions, want none", n)
@@ -1059,7 +1061,7 @@ func TestSecondStepAfterProvider(t *testing.T) {
 	w := newSignInWorld(t)
 	alice, key, codes := w.alice(t)
 	start := func() auth.Token {
-		c, err := w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(alice.ID),
+		c, err := w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(alice.ID), firefoxOnMac,
 			&app.SecondStepState{First: app.FirstProvider})
 		if err != nil {
 			t.Fatal(err)

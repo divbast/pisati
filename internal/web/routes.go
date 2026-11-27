@@ -178,6 +178,7 @@ type Site struct {
 	credentials *app.Credentials
 	throttle    *app.Throttle
 	signIn      *app.SignIn
+	notices     *app.Notices
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -243,6 +244,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.SignIn.Made() != nil {
 		missing("SignIn", "a SignIn that app.NewSignIn made")
 	}
+	if d.Notices.Made() != nil {
+		missing("Notices", "Notices that app.NewNotices made")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -250,7 +254,7 @@ func NewSite(d Deps) (*Site, error) {
 		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log, signIns: d.SignIns,
 		reports: d.Reports.Middleware(d.IP), signInLimit: d.Limiters.SignIn.Middleware(d.IP),
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
-		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn,
+		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.mux)

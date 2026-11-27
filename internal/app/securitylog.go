@@ -163,6 +163,13 @@ const (
 	NoticeMethodChanged NoticeKind = iota + 1
 	// NoticeRecovery says someone signed in with a recovery code.
 	NoticeRecovery
+	// NoticeSecondStepFailed says someone gave the account's password, from
+	// a browser it names, but not the code after it: the second step's
+	// tries ran out, or it expired unused.
+	NoticeSecondStepFailed
+	// NoticeNewBrowser says the account signed in from a browser it had not
+	// signed in from before, which it names.
+	NoticeNewBrowser
 )
 
 // String returns n as the database spells it, as in method-changed; ""
@@ -174,8 +181,23 @@ func (n NoticeKind) String() string {
 		return "method-changed"
 	case NoticeRecovery:
 		return "recovery"
+	case NoticeSecondStepFailed:
+		return "second-step-failed"
+	case NoticeNewBrowser:
+		return "new-browser"
 	}
 	return ""
+}
+
+// namesAgent reports whether a notice of kind n names the browser and
+// system of what it tells of.
+func (n NoticeKind) namesAgent() bool {
+	switch n {
+	case NoticeSecondStepFailed, NoticeNewBrowser:
+		return true
+	case NoticeMethodChanged, NoticeRecovery:
+	}
+	return false
 }
 
 // EventDetail is what an event names beyond its kind, its Method and its
@@ -326,12 +348,8 @@ func (l *SecurityLog) in(q *storedb.Queries, ops *opLog) *logTx {
 
 // record adds e to the security log of user, which must be positive, in
 // the transaction. An e whose At is zero happened now, by the log's clock.
-// When e's kind raises a notice, record raises it too, expiring
-// NoticeWindow after e, unless this transaction has raised one of that
-// kind for user already, or user has not yet set up how it signs in: a
-// first enrolment is no change to warn of, so the enrolment records its
-// events before it marks the account set up. An event that check refuses
-// is a bug, and an error.
+// When e's kind raises a notice, record raises it too, at e's time, as
+// notice does. An event that check refuses is a bug, and an error.
 func (t *logTx) record(ctx context.Context, user auth.UserID, e Event) error {
 	if err := t.log.Made(); err != nil {
 		return err
@@ -364,7 +382,32 @@ func (t *logTx) record(ctx context.Context, user auth.UserID, e Event) error {
 		return fmt.Errorf("the event %s cannot be added to the security log: %w", e.Kind, err)
 	}
 	kind, ok := e.Kind.Notice()
-	if !ok || t.raised[raisedNotice{user, kind}] {
+	if !ok {
+		return nil
+	}
+	return t.notice(ctx, user, kind, e.At, auth.Agent{})
+}
+
+// notice raises a notice of kind for user, which must be positive, in the
+// transaction, telling of what happened at at, the zero time for now by
+// the log's clock, from agent's browser and system when kind names them,
+// and expiring NoticeWindow after at: unless this transaction has raised
+// one of that kind for user already, or user has not yet set up how it
+// signs in. A first enrolment is no change to warn of, so the enrolment
+// records its events before it marks the account set up. A kind that is
+// not one of the constants is a bug, and an error.
+func (t *logTx) notice(ctx context.Context, user auth.UserID, kind NoticeKind, at time.Time, agent auth.Agent) error {
+	if err := t.log.Made(); err != nil {
+		return err
+	}
+	if user <= 0 || kind.String() == "" {
+		return fmt.Errorf("app.SecurityLog cannot raise the notice %d for the user ID %d, but it takes a kind of notice "+
+			"and a user ID above 0, %s", kind, user, bug)
+	}
+	if at.IsZero() {
+		at = t.log.clock()
+	}
+	if t.raised[raisedNotice{user, kind}] {
 		return nil
 	}
 	enrolled, err := t.q.UserEnrolled(ctx, int64(user))
@@ -382,13 +425,18 @@ func (t *logTx) record(ctx context.Context, user auth.UserID, e Event) error {
 	if err != nil {
 		return fmt.Errorf("a new notice's public ID cannot be made: %w", err)
 	}
-	if err := t.q.InsertNotice(ctx, storedb.InsertNoticeParams{
+	p := storedb.InsertNoticeParams{
 		PublicID:  id.String(),
 		UserID:    int64(user),
 		Kind:      kind.String(),
-		CreatedAt: e.At.UnixMilli(),
-		ExpiresAt: e.At.Add(NoticeWindow).UnixMilli(),
-	}); err != nil {
+		CreatedAt: at.UnixMilli(),
+		ExpiresAt: at.Add(NoticeWindow).UnixMilli(),
+	}
+	if kind.namesAgent() {
+		p.AgentBrowser = nullable(agent.Browser.String())
+		p.AgentSystem = nullable(agent.System.String())
+	}
+	if err := t.q.InsertNotice(ctx, p); err != nil {
 		return fmt.Errorf("the notice %s cannot be stored: %w", kind, err)
 	}
 	t.raised[raisedNotice{user, kind}] = true

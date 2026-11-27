@@ -336,7 +336,7 @@ func (t *Throttle) Succeed(ctx context.Context, user auth.UserID, device DeviceC
 	var c http.Cookie
 	err := t.store.InTx(ctx, func(q *storedb.Queries) error {
 		var err error
-		c, err = t.succeed(ctx, q, user, device)
+		c, _, err = t.succeed(ctx, q, user, device)
 		return err
 	})
 	if err != nil {
@@ -359,17 +359,21 @@ func (t *Throttle) Succeed(ctx context.Context, user auth.UserID, device DeviceC
 // their order, then the new one; past DeviceTokensKept it drops those
 // given longest ago, and their rows. When the account then has rows of
 // more than DevicesPerAccount browsers, it drops those whose last sign-in
-// is the oldest, never this one. A user that is not above 0, or names no
-// account, is a bug, and an error; so is a random source that fails.
-func (t *Throttle) succeed(ctx context.Context, q *storedb.Queries, user auth.UserID, device DeviceCookie) (http.Cookie, error) {
+// is the oldest, never this one. It reports whether the browser had a
+// live row at user, as a browser that has signed in to it before has. A
+// user that is not above 0, or names no account, is a bug, and an error;
+// so is a random source that fails.
+func (t *Throttle) succeed(ctx context.Context, q *storedb.Queries, user auth.UserID, device DeviceCookie) (http.Cookie,
+	bool, error,
+) {
 	if user <= 0 {
-		return http.Cookie{}, fmt.Errorf("app.Throttle.Succeed was given the account %d, but a user ID is above 0, %s",
+		return http.Cookie{}, false, fmt.Errorf("app.Throttle.Succeed was given the account %d, but a user ID is above 0, %s",
 			user, bug)
 	}
 	now := t.clock()
 	fresh, err := drawToken(t.rnd, "a new device cookie's token")
 	if err != nil {
-		return http.Cookie{}, err
+		return http.Cookie{}, false, err
 	}
 	digest := fresh.Digest()
 	expires := now.Add(DeviceLifetime).UnixMilli()
@@ -382,7 +386,7 @@ func (t *Throttle) succeed(ctx context.Context, q *storedb.Queries, user auth.Us
 				NewHash: digest[:], ExpiresAt: expires, OldHash: d[:], UserID: int64(user), Now: now.UnixMilli(),
 			})
 			if err != nil {
-				return http.Cookie{}, fmt.Errorf("the browser's device token cannot be replaced in the database: %w", err)
+				return http.Cookie{}, false, fmt.Errorf("the browser's device token cannot be replaced in the database: %w", err)
 			}
 			if rotated = n > 0; rotated {
 				continue
@@ -390,7 +394,7 @@ func (t *Throttle) succeed(ctx context.Context, q *storedb.Queries, user auth.Us
 		}
 		live, err := q.DeviceTokenLive(ctx, storedb.DeviceTokenLiveParams{TokenHash: d[:], Now: now.UnixMilli()})
 		if err != nil {
-			return http.Cookie{}, fmt.Errorf("whether a device token still has a row cannot be read from the database: %w", err)
+			return http.Cookie{}, false, fmt.Errorf("whether a device token still has a row cannot be read from the database: %w", err)
 		}
 		if live {
 			kept = append(kept, old)
@@ -400,14 +404,14 @@ func (t *Throttle) succeed(ctx context.Context, q *storedb.Queries, user auth.Us
 		if err := q.InsertDeviceCookie(ctx, storedb.InsertDeviceCookieParams{
 			TokenHash: digest[:], UserID: int64(user), Now: now.UnixMilli(), ExpiresAt: expires,
 		}); err != nil {
-			return http.Cookie{}, fmt.Errorf("the browser's device cookie cannot be saved in the database: %w", err)
+			return http.Cookie{}, false, fmt.Errorf("the browser's device cookie cannot be saved in the database: %w", err)
 		}
 	}
 	kept = append(kept, fresh)
 	for len(kept) > DeviceTokensKept {
 		d := kept[0].Digest()
 		if err := q.DeleteDeviceToken(ctx, d[:]); err != nil {
-			return http.Cookie{}, fmt.Errorf("a device token the cookie no longer holds cannot be deleted from the database: %w",
+			return http.Cookie{}, false, fmt.Errorf("a device token the cookie no longer holds cannot be deleted from the database: %w",
 				err)
 		}
 		kept = kept[1:]
@@ -415,10 +419,10 @@ func (t *Throttle) succeed(ctx context.Context, q *storedb.Queries, user auth.Us
 	if _, err := q.PruneUserDeviceCookies(ctx, storedb.PruneUserDeviceCookiesParams{
 		UserID: int64(user), Renewed: digest[:], Now: now.UnixMilli(), AlsoKept: DevicesPerAccount - 1,
 	}); err != nil {
-		return http.Cookie{}, fmt.Errorf("the account's device cookies past the %d it may have cannot be deleted: %w",
+		return http.Cookie{}, false, fmt.Errorf("the account's device cookies past the %d it may have cannot be deleted: %w",
 			DevicesPerAccount, err)
 	}
-	return t.cookie.cookie(DeviceCookie{tokens: kept}.value(), deviceMaxAge), nil
+	return t.cookie.cookie(DeviceCookie{tokens: kept}.value(), deviceMaxAge), rotated, nil
 }
 
 // readKey returns the throttle's key as q sees it: the committed one,

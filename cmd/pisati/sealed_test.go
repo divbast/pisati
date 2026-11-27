@@ -44,7 +44,11 @@ func flowsOf(t *testing.T, s *site, db *store.Store, k *crypto.Keyring) *app.Flo
 	if err != nil {
 		t.Fatal(err)
 	}
-	flows, err := app.NewFlows(db, k, base, time.Now, rand.Reader)
+	log, err := app.NewSecurityLog(db, time.Now, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	flows, err := app.NewFlows(db, k, log, base, time.Now, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +81,7 @@ func TestKeysRotateReencryptsSealedFields(t *testing.T) {
 			sealed, alice.ID); err != nil {
 			t.Fatal(err)
 		}
-		if cookie, err = flowsOf(t, s, db, k).Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(alice.ID),
+		if cookie, err = flowsOf(t, s, db, k).Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(alice.ID), auth.Agent{},
 			&app.SecondStepState{First: app.FirstPassword}); err != nil {
 			t.Fatal(err)
 		}
@@ -148,7 +152,7 @@ func TestServeRefusesLostDataKeys(t *testing.T) {
 	}
 	alice := makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
 	execIn(t, s.state, `UPDATE users SET totp_secret = x'0102', totp_last_step = 1 WHERE id = ?`, alice.ID)
-	execIn(t, s.state, `INSERT INTO flows (id_hash, kind, payload, created_at, expires_at) VALUES (x'01', 'passkey', x'02', ?, ?)`,
+	execIn(t, s.state, `INSERT INTO flows (id_hash, kind, payload, agent_browser, agent_system, created_at, expires_at) VALUES (x'01', 'passkey', x'02', 'other', 'other', ?, ?)`,
 		time.Now().UnixMilli(), time.Now().Add(time.Hour).UnixMilli())
 	execIn(t, s.state, `DELETE FROM keyset`)
 

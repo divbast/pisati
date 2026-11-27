@@ -226,3 +226,29 @@ func SecondStepWrong(l Lang, left int) string { return l.text().secondStepWrong(
 func SignInTryLater(l Lang, seconds int) string {
 	return l.text().signInTryLater(seconds, l.form(seconds))
 }
+
+// NoticeMethodChanged tells every session of an account that its sign-in
+// methods changed at at, as DateTime shows it, and what to do if that
+// was not its user.
+func NoticeMethodChanged(l Lang, at time.Time) string {
+	return l.text().noticeMethodChanged(DateTime(l, at))
+}
+
+// NoticeRecovery tells every session of an account that someone signed in
+// to it with a recovery code at at, and what to do if that was not its
+// user.
+func NoticeRecovery(l Lang, at time.Time) string { return l.text().noticeRecovery(DateTime(l, at)) }
+
+// NoticeSecondStepFailed tells every session of an account that someone
+// gave its password at at, from the browser and system a, by their names,
+// but not the code after it, and what to do if that was not its user.
+func NoticeSecondStepFailed(l Lang, at time.Time, a auth.Agent) string {
+	return l.text().noticeSecondStepFailed(DateTime(l, at), BrowserName(l, a.Browser), SystemName(l, a.System))
+}
+
+// NoticeNewBrowser tells every session of an account that it signed in at
+// at from a browser it had not signed in from before, a's browser and
+// system, by their names, and what to do if that was not its user.
+func NoticeNewBrowser(l Lang, at time.Time, a auth.Agent) string {
+	return l.text().noticeNewBrowser(DateTime(l, at), BrowserName(l, a.Browser), SystemName(l, a.System))
+}

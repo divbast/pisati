@@ -18,15 +18,17 @@ type DeviceCookie struct {
 }
 
 type Flow struct {
-	ID        int64
-	IDHash    []byte
-	Kind      string
-	UserID    sql.NullInt64
-	Payload   []byte
-	Attempts  int64
-	SpentAt   sql.NullInt64
-	CreatedAt int64
-	ExpiresAt int64
+	ID           int64
+	IDHash       []byte
+	Kind         string
+	UserID       sql.NullInt64
+	Payload      []byte
+	Attempts     int64
+	SpentAt      sql.NullInt64
+	AgentBrowser string
+	AgentSystem  string
+	CreatedAt    int64
+	ExpiresAt    int64
 }
 
 type Invite struct {
@@ -59,12 +61,14 @@ type NameFailureCount struct {
 }
 
 type Notice struct {
-	ID        int64
-	PublicID  string
-	UserID    int64
-	Kind      string
-	CreatedAt int64
-	ExpiresAt int64
+	ID           int64
+	PublicID     string
+	UserID       int64
+	Kind         string
+	AgentBrowser sql.NullString
+	AgentSystem  sql.NullString
+	CreatedAt    int64
+	ExpiresAt    int64
 }
 
 type NoticeDismissal struct {
@@ -166,6 +170,7 @@ type User struct {
 	ApplicationNote sql.NullString
 	CreatedAt       int64
 	EnrolledAt      sql.NullInt64
+	FirstSignedInAt sql.NullInt64
 }
 
 type UsernameTombstone struct {

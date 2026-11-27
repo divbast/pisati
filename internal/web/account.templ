@@ -5,12 +5,17 @@ package web
 
 import "github.com/divbast/pisati/internal/web/msg"
 
-// accountContent is the sign-in and security page: where the account is
-// signed in, each session with its browser and system and its two
-// times, the one the page is shown to marked, as aria-current says to a
-// screen reader, and the plain form that signs this browser out.
-templ accountContent(l msg.Lang, sessions []sessionView) {
+// accountContent is the sign-in and security page: the notices this
+// session shows, each one's text in a paragraph of its own, the newest
+// first; where the account is signed in, each session with its browser
+// and system and its two times, the one the page is shown to marked, as
+// aria-current says to a screen reader; and the plain form that signs
+// this browser out.
+templ accountContent(l msg.Lang, notices []string, sessions []sessionView) {
 	<h1>{ msg.SecurityTitle(l) }</h1>
+	for _, n := range notices {
+		<p>{ n }</p>
+	}
 	<section aria-labelledby="sessions-heading">
 		<h2 id="sessions-heading">{ msg.SessionsHeading(l) }</h2>
 		<ul>

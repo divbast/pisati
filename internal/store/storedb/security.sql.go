@@ -68,25 +68,30 @@ func (q *Queries) AllSecurityEvents(ctx context.Context, arg AllSecurityEventsPa
 }
 
 const insertNotice = `-- name: InsertNotice :exec
-INSERT INTO notices (public_id, user_id, kind, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertNoticeParams struct {
-	PublicID  string
-	UserID    int64
-	Kind      string
-	CreatedAt int64
-	ExpiresAt int64
+	PublicID     string
+	UserID       int64
+	Kind         string
+	AgentBrowser sql.NullString
+	AgentSystem  sql.NullString
+	CreatedAt    int64
+	ExpiresAt    int64
 }
 
 // InsertNotice raises a notice for user_id, which its sessions show until
-// expires_at.
+// expires_at, naming the browser and system of what it tells of, when its
+// kind names one.
 func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) error {
 	_, err := q.db.ExecContext(ctx, insertNotice,
 		arg.PublicID,
 		arg.UserID,
 		arg.Kind,
+		arg.AgentBrowser,
+		arg.AgentSystem,
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)

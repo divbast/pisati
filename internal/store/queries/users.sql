@@ -87,6 +87,12 @@ UPDATE users SET role = ? WHERE id = ?;
 -- many rows it changed: 1, or 0 when there is no such account.
 UPDATE users SET state = ? WHERE id = ?;
 
+-- name: MarkFirstSignIn :execrows
+-- MarkFirstSignIn records now as when the account id first finished a
+-- sign-in, unless it has before, and returns how many rows it changed: 1
+-- for its first sign-in ever, 0 for any other.
+UPDATE users SET first_signed_in_at = CAST(sqlc.arg(now) AS INTEGER) WHERE id = sqlc.arg(id) AND first_signed_in_at IS NULL;
+
 -- name: UnenrolledAccounts :many
 -- UnenrolledAccounts returns at most batch of the accounts that have not
 -- set up how they sign in, made at made_before or earlier, but those the

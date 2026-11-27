@@ -88,7 +88,7 @@ func (q *Queries) FlowClaimHeld(ctx context.Context, arg FlowClaimHeldParams) (b
 }
 
 const getFlow = `-- name: GetFlow :one
-SELECT id, user_id, payload, attempts, spent_at
+SELECT id, user_id, payload, attempts, spent_at, agent_browser, agent_system, created_at
 FROM flows
 WHERE id_hash = ?1 AND kind = ?2 AND expires_at > ?3
 `
@@ -100,11 +100,14 @@ type GetFlowParams struct {
 }
 
 type GetFlowRow struct {
-	ID       int64
-	UserID   sql.NullInt64
-	Payload  []byte
-	Attempts int64
-	SpentAt  sql.NullInt64
+	ID           int64
+	UserID       sql.NullInt64
+	Payload      []byte
+	Attempts     int64
+	SpentAt      sql.NullInt64
+	AgentBrowser string
+	AgentSystem  string
+	CreatedAt    int64
 }
 
 // GetFlow returns the flow of kind whose token hashes to id_hash, unless
@@ -118,22 +121,27 @@ func (q *Queries) GetFlow(ctx context.Context, arg GetFlowParams) (GetFlowRow, e
 		&i.Payload,
 		&i.Attempts,
 		&i.SpentAt,
+		&i.AgentBrowser,
+		&i.AgentSystem,
+		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const insertFlow = `-- name: InsertFlow :one
-INSERT INTO flows (id_hash, kind, user_id, payload, created_at, expires_at)
-VALUES (?, ?, ?, x'', ?, ?)
+INSERT INTO flows (id_hash, kind, user_id, payload, agent_browser, agent_system, created_at, expires_at)
+VALUES (?, ?, ?, x'', ?, ?, ?, ?)
 RETURNING id
 `
 
 type InsertFlowParams struct {
-	IDHash    []byte
-	Kind      string
-	UserID    sql.NullInt64
-	CreatedAt int64
-	ExpiresAt int64
+	IDHash       []byte
+	Kind         string
+	UserID       sql.NullInt64
+	AgentBrowser string
+	AgentSystem  string
+	CreatedAt    int64
+	ExpiresAt    int64
 }
 
 // InsertFlow stores a new flow and returns its ID. Its payload is empty,
@@ -144,6 +152,8 @@ func (q *Queries) InsertFlow(ctx context.Context, arg InsertFlowParams) (int64, 
 		arg.IDHash,
 		arg.Kind,
 		arg.UserID,
+		arg.AgentBrowser,
+		arg.AgentSystem,
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)
@@ -171,7 +181,7 @@ func (q *Queries) SetFlowPayload(ctx context.Context, arg SetFlowPayloadParams) 
 	return result.RowsAffected()
 }
 
-const sweepFlows = `-- name: SweepFlows :execrows
+const sweepFlows = `-- name: SweepFlows :many
 DELETE FROM flows
 WHERE id IN (
     SELECT old.id FROM flows AS old
@@ -179,6 +189,7 @@ WHERE id IN (
     ORDER BY old.expires_at
     LIMIT ?2
 )
+RETURNING kind, user_id, spent_at, agent_browser, agent_system, created_at
 `
 
 type SweepFlowsParams struct {
@@ -186,13 +197,45 @@ type SweepFlowsParams struct {
 	Batch int64
 }
 
+type SweepFlowsRow struct {
+	Kind         string
+	UserID       sql.NullInt64
+	SpentAt      sql.NullInt64
+	AgentBrowser string
+	AgentSystem  string
+	CreatedAt    int64
+}
+
 // SweepFlows deletes at most batch of the flows that expire at now or
-// before, those that expired first first, and returns how many it
-// deleted.
-func (q *Queries) SweepFlows(ctx context.Context, arg SweepFlowsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sweepFlows, arg.Now, arg.Batch)
+// before, those that expired first first, and returns each it deleted:
+// its kind, account, when it was spent, if it was, the browser and system
+// it was started from, and when.
+func (q *Queries) SweepFlows(ctx context.Context, arg SweepFlowsParams) ([]SweepFlowsRow, error) {
+	rows, err := q.db.QueryContext(ctx, sweepFlows, arg.Now, arg.Batch)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	var items []SweepFlowsRow
+	for rows.Next() {
+		var i SweepFlowsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.UserID,
+			&i.SpentAt,
+			&i.AgentBrowser,
+			&i.AgentSystem,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

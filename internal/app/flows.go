@@ -293,24 +293,31 @@ type Claimed struct {
 type Flows struct {
 	store  *store.Store
 	keys   *crypto.Keyring
+	log    *SecurityLog
 	cookie cookieSpec
 	clock  func() time.Time
 	rnd    io.Reader
 }
 
 // NewFlows returns the Flows kept in s, sealing their states with k,
-// reading the time from clock, and drawing tokens from rnd, which must be
-// safe for concurrent use, as crypto/rand's Reader is. Its cookie is
-// named, and Secure or not, as Flows describes for base's scheme. It
-// returns an error for a store Open did not return, a nil keyring, clock
-// or rnd, or the zero base.
-func NewFlows(s *store.Store, k *crypto.Keyring, base config.BaseURL, clock func() time.Time, rnd io.Reader) (*Flows, error) {
+// raising in log the notices their sweep calls for, reading the time from
+// clock, and drawing tokens from rnd, which must be safe for concurrent
+// use, as crypto/rand's Reader is. Its cookie is named, and Secure or not,
+// as Flows describes for base's scheme. It returns an error for a store
+// Open did not return, a nil keyring, clock or rnd, a SecurityLog that
+// NewSecurityLog did not make, or the zero base.
+func NewFlows(s *store.Store, k *crypto.Keyring, log *SecurityLog, base config.BaseURL, clock func() time.Time,
+	rnd io.Reader,
+) (*Flows, error) {
 	var errs []error
 	if s.DB() == nil {
 		errs = append(errs, errors.New("app.NewFlows was given a store that store.Open did not return, "+bug))
 	}
 	if k == nil {
 		errs = append(errs, errors.New("app.NewFlows was given no keyring, "+bug))
+	}
+	if log.Made() != nil {
+		errs = append(errs, errors.New("app.NewFlows was given no SecurityLog that app.NewSecurityLog made, "+bug))
 	}
 	if base == (config.BaseURL{}) {
 		errs = append(errs, errors.New("app.NewFlows was given no base URL (the zero BaseURL), "+bug))
@@ -324,7 +331,7 @@ func NewFlows(s *store.Store, k *crypto.Keyring, base config.BaseURL, clock func
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Flows{store: s, keys: k, cookie: newCookieSpec(base, flowStem), clock: clock, rnd: rnd}, nil
+	return &Flows{store: s, keys: k, log: log, cookie: newCookieSpec(base, flowStem), clock: clock, rnd: rnd}, nil
 }
 
 // Made returns nil for Flows that NewFlows made, and an error for any
@@ -357,8 +364,9 @@ func (f *Flows) Clear() http.Cookie {
 	return f.cookie.cookie("", -1)
 }
 
-// Start starts a flow of kind k for who, holding st, and returns its
-// cookie, with Max-Age the kind's lifetime. It replaces this browser's
+// Start starts a flow of kind k for who, from the browser and system
+// agent, holding st, and returns its cookie, with Max-Age the kind's
+// lifetime. It replaces this browser's
 // flow: prev is the token of the flow cookie the request came with, whose
 // flow it deletes, of whatever kind, in the same transaction; the zero
 // Token, for a request with no flow cookie, deletes none. The state is
@@ -369,15 +377,18 @@ func (f *Flows) Clear() http.Cookie {
 // sign-in was under way, is ErrAccountGone, and starts nothing. A st that
 // is not of kind k, or that breaks its variant's rules, the zero FlowFor,
 // and a ForUser of a user that is not positive, are each a bug, and an
-// error; so is a random source that fails.
-func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who FlowFor, st FlowState) (http.Cookie, error) {
+// error; so is an agent whose browser or system is not one of auth's,
+// and a random source that fails.
+func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who FlowFor, agent auth.Agent, st FlowState) (http.Cookie,
+	error,
+) {
 	if err := f.Made(); err != nil {
 		return http.Cookie{}, err
 	}
 	var c http.Cookie
 	if err := f.store.InTx(ctx, func(q *storedb.Queries) error {
 		var err error
-		c, err = f.start(ctx, q, prev, k, who, st)
+		c, err = f.start(ctx, q, prev, k, who, agent, st)
 		return err
 	}); err != nil {
 		return http.Cookie{}, err
@@ -388,9 +399,12 @@ func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who Flow
 // start is Start inside the transaction q runs in, so that a caller
 // starts a flow together with what goes with it.
 func (f *Flows) start(ctx context.Context, q *storedb.Queries, prev auth.Token, k FlowKind, who FlowFor,
-	st FlowState,
+	agent auth.Agent, st FlowState,
 ) (http.Cookie, error) {
 	var errs []error
+	if agent.Browser.String() == "" || agent.System.String() == "" {
+		errs = append(errs, fmt.Errorf("the browser %d or the system %d is not one of auth's", agent.Browser, agent.System))
+	}
 	if kind, err := kindOf(st); err != nil {
 		errs = append(errs, err)
 	} else if kind != k {
@@ -428,8 +442,8 @@ func (f *Flows) start(ctx context.Context, q *storedb.Queries, prev auth.Token, 
 		}
 	}
 	id, err := q.InsertFlow(ctx, storedb.InsertFlowParams{
-		IDHash: digest[:], Kind: k.String(), UserID: who.column(),
-		CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(k.Lifetime()).UnixMilli(),
+		IDHash: digest[:], Kind: k.String(), UserID: who.column(), AgentBrowser: agent.Browser.String(),
+		AgentSystem: agent.System.String(), CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(k.Lifetime()).UnixMilli(),
 	})
 	if err != nil {
 		return http.Cookie{}, fmt.Errorf("the new flow cannot be saved in the database: %w", err)
@@ -458,10 +472,13 @@ func (f *Flows) seal(ctx context.Context, q *storedb.Queries, id int64, plain []
 }
 
 // storedFlow is a flow's row, as read reads it, its sealed payload
-// opened and checked against the row.
+// opened and checked against the row: with the browser and system it was
+// started from, and when.
 type storedFlow struct {
-	id   int64
-	flow Flow
+	id      int64
+	flow    Flow
+	agent   auth.Agent
+	started time.Time
 }
 
 // read returns the flow of kind k whose token hashes to digest, through
@@ -489,9 +506,27 @@ func (f *Flows) read(ctx context.Context, q *storedb.Queries, digest auth.Digest
 		return storedFlow{}, false, fmt.Errorf("a flow's row in the database is not the one its sealed state names: its "+
 			"kind, account or token was changed outside Pisati. The flow is not used; %s", restoreAdvice)
 	}
+	agent, err := agentOf(row.AgentBrowser, row.AgentSystem)
+	if err != nil {
+		return storedFlow{}, false, fmt.Errorf("a flow in the database cannot be read: %w", err)
+	}
 	return storedFlow{id: row.ID, flow: Flow{
 		State: sf.state, Attempts: int(row.Attempts), Spent: row.SpentAt.Valid, who: sf.who,
-	}}, true, nil
+	}, agent: agent, started: time.UnixMilli(row.CreatedAt).UTC()}, true, nil
+}
+
+// agentOf returns the browser and system that two columns spell.
+func agentOf(browser, system string) (auth.Agent, error) {
+	var errs []error
+	b, err := auth.ParseBrowser(browser)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	sys, err := auth.ParseSystem(system)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	return auth.Agent{Browser: b, System: sys}, errors.Join(errs...)
 }
 
 // restoreAdvice ends the message of a row that this Pisati never writes.
@@ -651,15 +686,38 @@ func (f *Flows) Spend(ctx context.Context, q *storedb.Queries, c Claimed) error 
 
 // Sweep deletes every flow that has expired by now, spent or not, and
 // returns how many it deleted, those that expired first first, at most
-// 500 in each write transaction. With none expired, it writes nothing. On
-// an error it returns the error and how many it had deleted before it.
+// 500 in each write transaction. With none expired, it writes nothing.
+// For each second step it deletes unspent, a right password whose code
+// never came, it raises NoticeSecondStepFailed for its account in the
+// same transaction, naming when the step began and the browser it began
+// in, as the security log raises notices: at most one for an account in
+// each transaction. On an error it returns the error and how many it had
+// deleted before it.
 func (f *Flows) Sweep(ctx context.Context) (int, error) {
 	if err := f.Made(); err != nil {
 		return 0, err
 	}
 	now := f.clock().UnixMilli()
-	n, err := sweepInBatches(ctx, f.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
-		return q.SweepFlows(ctx, storedb.SweepFlowsParams{Now: now, Batch: rowBatch})
+	n, err := sweepInBatches(ctx, f.store, func(ctx context.Context, q *storedb.Queries, ops *opLog) (int64, error) {
+		gone, err := q.SweepFlows(ctx, storedb.SweepFlowsParams{Now: now, Batch: rowBatch})
+		if err != nil {
+			return 0, err
+		}
+		log := f.log.in(q, ops)
+		for _, g := range gone {
+			if g.Kind != FlowSecondStep.String() || g.SpentAt.Valid || !g.UserID.Valid {
+				continue
+			}
+			agent, err := agentOf(g.AgentBrowser, g.AgentSystem)
+			if err != nil {
+				return 0, fmt.Errorf("a flow in the database cannot be read: %w", err)
+			}
+			if err := log.notice(ctx, auth.UserID(g.UserID.Int64), NoticeSecondStepFailed, time.UnixMilli(g.CreatedAt).UTC(),
+				agent); err != nil {
+				return 0, err
+			}
+		}
+		return int64(len(gone)), nil
 	})
 	if err != nil {
 		return n, fmt.Errorf("the expired flows cannot be deleted from the database: %w", err)

@@ -67,6 +67,7 @@ type pisati struct {
 	flows    *app.Flows
 	throttle *app.Throttle
 	steps    *app.SignIn
+	notices  *app.Notices
 	// tel holds the counter of sign-in attempts, which Metrics serves.
 	tel telemetry.Providers
 	// bad counts the session cookies that name no session.
@@ -138,7 +139,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.creds, err = app.NewCredentials(o.store, p.keys, base, o.clock, rand.Reader); err != nil {
 		t.Fatalf("NewCredentials: %v", err)
 	}
-	if p.flows, err = app.NewFlows(o.store, p.keys, base, o.clock, rand.Reader); err != nil {
+	if p.flows, err = app.NewFlows(o.store, p.keys, securityLog, base, o.clock, rand.Reader); err != nil {
 		t.Fatalf("NewFlows: %v", err)
 	}
 	if p.throttle, err = app.NewThrottle(o.store, p.keys, base, o.clock, rand.Reader, app.DefaultThrottleOptions()); err != nil {
@@ -149,6 +150,9 @@ func newPisati(t testing.TB, o options) *pisati {
 		Log: securityLog, Throttle: p.throttle, Hasher: newCheapVerifier(t), Logger: log,
 	}); err != nil {
 		t.Fatalf("NewSignIn: %v", err)
+	}
+	if p.notices, err = app.NewNotices(o.store, o.clock); err != nil {
+		t.Fatalf("NewNotices: %v", err)
 	}
 	if p.tel, err = telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", log); err != nil {
 		t.Fatalf("NewProviders: %v", err)
@@ -162,7 +166,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Limiters: limiters(t, o.clock), Log: log,
 		SignIns:  p.tel.SignIns(),
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
-		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps,
+		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
