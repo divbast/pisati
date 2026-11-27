@@ -148,15 +148,21 @@ type SecondStepState struct {
 }
 
 // TOTPSetupState is the state of a FlowTOTPSetup: the key being set up,
-// and, once a code has confirmed it, Confirmed and the set of recovery
-// codes made for it, which nothing makes active until the user says they
-// are saved. Codes is empty, or a whole set of auth.RecoveryCodesPerSet,
-// and is empty until Confirmed: a confirmed set-up may have none, as an
-// account with no password gets no recovery codes.
+// and, once a code has confirmed it, Confirmed, Used and Drift, the step
+// and the drift of that code, as auth.CheckTOTP found them, which the key
+// is made active with, so that the code never signs in, and the set of
+// recovery codes made for it, which nothing makes active until the user
+// says they are saved. Codes is empty, or a whole set of
+// auth.RecoveryCodesPerSet, and is empty until Confirmed: a confirmed
+// set-up may have none, as an account with no password gets no recovery
+// codes. Used is above 0 once Confirmed and 0 before, and Drift is
+// auth.DriftBehind or auth.DriftNone, and DriftNone before.
 type TOTPSetupState struct {
 	Key       auth.TOTPKey
 	Codes     []auth.RecoveryCode
 	Confirmed bool
+	Used      auth.Step
+	Drift     auth.Drift
 }
 
 func (*SecondStepState) flowState() {}
@@ -250,16 +256,20 @@ func (f Flow) User() (auth.UserID, bool) {
 }
 
 // Claimed is a flow that one submit claimed with Claim, and holds still:
-// the proof Fail and Spend ask for, so that only the winner of a claim
-// counts a failure or spends the flow. Its fields are unexported, so a
-// Claimed comes from Claim alone. The zero Claimed is no claim: Fail and
-// Spend refuse it. A Claimed is used once, within the transaction whose
-// Claim won it: it is never kept past that transaction, and never given
-// to Fail after Spend.
+// the proof Fail, Spend and SaveClaimed ask for, so that only the winner
+// of a claim counts a failure, spends the flow or changes its state. Its
+// fields are unexported, so a Claimed comes from Claim alone. The zero
+// Claimed is no claim: Fail, Spend and SaveClaimed refuse it. A Claimed
+// is used once, within the transaction whose Claim won it: it is never
+// kept past that transaction, and never given to Fail after Spend.
 type Claimed struct {
 	// id is the flow's row, and at the time the claim marked it spent at,
 	// which the row keeps while the claim holds.
 	id, at int64
+	// digest is the SHA-256 of the flow's token, and kind its kind, as
+	// its sealed state names them.
+	digest auth.Digest
+	kind   FlowKind
 }
 
 // Flows keeps each browser's flow: the state of a sign-in or a set-up
@@ -684,7 +694,61 @@ func (f *Flows) Claim(ctx context.Context, q *storedb.Queries, t auth.Token, k F
 	if err != nil {
 		return Claimed{}, false, fmt.Errorf("the flow cannot be claimed in the database: %w", err)
 	}
-	return Claimed{id: id, at: now}, true, nil
+	return Claimed{id: id, at: now, digest: digest, kind: k}, true, nil
+}
+
+// SaveClaimed stores st as the state of the flow c claimed, sealed for its
+// row, in place of the state it held, through q, the transaction whose
+// Claim won c, and gives the flow back, unspent, so that the browser's
+// next step claims it again. So a step that changes a flow's state, and
+// must not race another submit of it, claims the flow, decides, and saves
+// its state, all in one transaction: of two such submits, the second
+// claims the flow only once the first has committed, and finds its
+// state. It returns ErrFlowGone, changing nothing, when c's claim no
+// longer holds: given back already, or the flow gone. The zero Claimed, a
+// nil q, a st that is not of c's flow's kind, or that breaks its
+// variant's rules, are each a bug, and an error; so is a row that
+// disagrees with its sealed state, as Load says.
+func (f *Flows) SaveClaimed(ctx context.Context, q *storedb.Queries, c Claimed, st FlowState) error {
+	if err := f.Made(); err != nil {
+		return err
+	}
+	k, err := kindOf(st)
+	if err == nil && k != c.kind {
+		err = fmt.Errorf("the state is of %s, but the flow claimed is of the kind %d", k, c.kind)
+	}
+	if q == nil || c.id <= 0 {
+		err = errors.Join(err, errors.New("it was given no Queries, or the zero Claimed"))
+	}
+	if err != nil {
+		return fmt.Errorf("app.Flows.SaveClaimed cannot save the state it was given, %s: %w", bug, err)
+	}
+	sf, ok, err := f.read(ctx, q, c.digest, c.kind)
+	switch {
+	case err != nil:
+		return err
+	case !ok, sf.id != c.id:
+		return ErrFlowGone
+	}
+	plain, err := encodeFlow(sealedFlow{kind: c.kind, who: sf.flow.who, digest: c.digest, state: st})
+	defer clear(plain)
+	if err != nil {
+		return fmt.Errorf("app.Flows.SaveClaimed cannot save the state it was given, %s: %w", bug, err)
+	}
+	sealed, err := f.keys.Seal(plain, FlowField().Assoc(c.id))
+	if err != nil {
+		return fmt.Errorf("the flow's state cannot be encrypted: %w", err)
+	}
+	n, err := q.SaveClaimedFlow(ctx, storedb.SaveClaimedFlowParams{
+		Payload: sealed, FirstFactor: firstFactorColumn(st), ID: c.id, ClaimedAt: c.at,
+	})
+	if err != nil {
+		return fmt.Errorf("the flow's state cannot be saved in the database: %w", err)
+	}
+	if n != 1 {
+		return ErrFlowGone
+	}
+	return nil
 }
 
 // Fail counts a failed attempt on the flow c claimed, through q, and
@@ -797,21 +861,34 @@ type secondStepWire struct {
 
 // totpSetupWire is a TOTPSetupState as a flow's payload spells it: the
 // key's bytes, through Raw, and each code's display form, through Reveal,
-// each whole. Never through their MarshalText, which writes [redacted] in
-// their place.
+// each whole, never through their MarshalText, which writes [redacted] in
+// their place; and the step and drift of the code that confirmed it.
 type totpSetupWire struct {
 	Key       []byte   `json:"key"`
 	Codes     []string `json:"codes"`
 	Confirmed bool     `json:"confirmed"`
+	Used      int64    `json:"used"`
+	Drift     int8     `json:"drift"`
 }
 
 // check returns an error for a TOTPSetupState that breaks its rules: no
 // key, codes other than none or a whole set, a zero code, or codes before
-// it is confirmed.
+// it is confirmed; a step of the code that confirmed it that is not above
+// 0 once it is confirmed, or a step or a drift before; or a drift that is
+// not auth.DriftBehind or auth.DriftNone.
 func (s *TOTPSetupState) check() error {
 	var errs []error
 	if s.Key.Raw() == nil {
 		errs = append(errs, errors.New("it holds no key"))
+	}
+	switch {
+	case s.Confirmed && s.Used <= 0:
+		errs = append(errs, fmt.Errorf("it is confirmed by a code of the step %d, which is not above 0", s.Used))
+	case !s.Confirmed && (s.Used != 0 || s.Drift != auth.DriftNone):
+		errs = append(errs, errors.New("it holds the step or the drift of a code before a code has confirmed its key"))
+	}
+	if s.Drift != auth.DriftBehind && s.Drift != auth.DriftNone {
+		errs = append(errs, fmt.Errorf("its code's drift is %d, which is neither -1 nor 0", s.Drift))
 	}
 	if n := len(s.Codes); n != 0 && n != auth.RecoveryCodesPerSet {
 		errs = append(errs, fmt.Errorf("it holds %d recovery codes, but a set holds %d", n, auth.RecoveryCodesPerSet))
@@ -896,7 +973,10 @@ func encodeState(st FlowState) ([]byte, error) {
 		if err := s.check(); err != nil {
 			return nil, fmt.Errorf("the TOTP set-up's state breaks its rules: %w", err)
 		}
-		w := totpSetupWire{Key: s.Key.Raw(), Codes: make([]string, 0, len(s.Codes)), Confirmed: s.Confirmed}
+		w := totpSetupWire{
+			Key: s.Key.Raw(), Codes: make([]string, 0, len(s.Codes)), Confirmed: s.Confirmed, Used: int64(s.Used),
+			Drift: int8(s.Drift),
+		}
 		defer clear(w.Key)
 		for _, c := range s.Codes {
 			w.Codes = append(w.Codes, c.Reveal())
@@ -975,7 +1055,7 @@ func decodeState(k FlowKind, b []byte) (FlowState, error) {
 		if err != nil {
 			return nil, flowDamaged(k, err)
 		}
-		st := &TOTPSetupState{Key: key, Confirmed: w.Confirmed}
+		st := &TOTPSetupState{Key: key, Confirmed: w.Confirmed, Used: auth.Step(w.Used), Drift: auth.Drift(w.Drift)}
 		for _, shown := range w.Codes {
 			c, err := auth.ParseRecoveryCode(shown)
 			if err != nil {

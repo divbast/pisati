@@ -99,6 +99,17 @@ func (t *Throttled) RetryAfterSeconds() int64 {
 // from.
 type Continue struct{}
 
+// Waiting is an enrolment done by an applicant whose account waits for an
+// admin to approve it: its session has ended, and Session is the cookie
+// that expires it in the browser; Device is the browser's new device
+// cookie, so that its next sign-in, once the account is approved, is
+// judged as a browser that has signed in to it before. It answers the
+// applicant's own application, never a sign-in, which answers a pending
+// account as a wrong password.
+type Waiting struct {
+	Session, Device http.Cookie
+}
+
 func (*SignedIn) result()         {}
 func (*NeedSecondFactor) result() {}
 func (*NeedPasskey) result()      {}
@@ -108,6 +119,7 @@ func (*StartOver) result()        {}
 func (*AlreadyDone) result()      {}
 func (*Throttled) result()        {}
 func (*Continue) result()         {}
+func (*Waiting) result()          {}
 
 // Each variant is a Result as a pointer, and only as one.
 var (
@@ -120,4 +132,5 @@ var (
 	_ Result = (*AlreadyDone)(nil)
 	_ Result = (*Throttled)(nil)
 	_ Result = (*Continue)(nil)
+	_ Result = (*Waiting)(nil)
 )

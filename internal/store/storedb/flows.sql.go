@@ -205,6 +205,36 @@ func (q *Queries) InsertFlow(ctx context.Context, arg InsertFlowParams) (int64, 
 	return id, err
 }
 
+const saveClaimedFlow = `-- name: SaveClaimedFlow :execrows
+UPDATE flows SET payload = ?1, first_factor = ?2, spent_at = NULL
+WHERE id = ?3 AND spent_at = CAST(?4 AS INTEGER)
+`
+
+type SaveClaimedFlowParams struct {
+	Payload     []byte
+	FirstFactor sql.NullString
+	ID          int64
+	ClaimedAt   int64
+}
+
+// SaveClaimedFlow stores payload, sealed, as the state of the flow id,
+// and first_factor as the first factor that state names, if any, and
+// gives the flow back, unspent, while its claim is still the one made at
+// claimed_at, and returns how many rows it changed: 1, or 0 when the
+// claim is no longer that one, or the flow is gone.
+func (q *Queries) SaveClaimedFlow(ctx context.Context, arg SaveClaimedFlowParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, saveClaimedFlow,
+		arg.Payload,
+		arg.FirstFactor,
+		arg.ID,
+		arg.ClaimedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setFlowPayload = `-- name: SetFlowPayload :execrows
 UPDATE flows SET payload = ?, first_factor = ? WHERE id = ?
 `

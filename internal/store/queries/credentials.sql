@@ -5,11 +5,12 @@
 UPDATE users SET password_hash = ? WHERE id = ?;
 
 -- name: SetTOTP :execrows
--- SetTOTP stores totp_secret, the account's TOTP key, sealed, and
--- totp_last_step, the step of the code last accepted for it, as the TOTP
--- of the account id, with no drift recorded for the new key, and returns
--- how many rows it changed: 1, or 0 when there is no such account.
-UPDATE users SET totp_secret = ?, totp_last_step = ?, totp_drift = 0 WHERE id = ?;
+-- SetTOTP stores totp_secret, the account's TOTP key, sealed,
+-- totp_last_step, the step of the code last accepted for it, and
+-- totp_drift, that code's drift, as the TOTP of the account id, and
+-- returns how many rows it changed: 1, or 0 when there is no such
+-- account.
+UPDATE users SET totp_secret = ?, totp_last_step = ?, totp_drift = ? WHERE id = ?;
 
 -- name: GetTOTP :one
 -- GetTOTP returns the sealed TOTP key of the account id, and the step of

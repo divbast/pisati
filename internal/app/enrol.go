@@ -1,0 +1,671 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
+)
+
+// The fields of the enrolment's forms, beside FieldPassword.
+const (
+	// FieldPasswordAgain is the new password, typed a second time.
+	FieldPasswordAgain Field = "password-again"
+	// FieldCode is a code: the authenticator app's, or a recovery code.
+	FieldCode Field = "code"
+	// FieldCodesSaved is the box ticked to say the recovery codes are
+	// saved.
+	FieldCodesSaved Field = "saved"
+)
+
+// EnrolChoice is one way the enrolment page offers a session to set up
+// how its account signs in. The zero EnrolChoice is none.
+type EnrolChoice uint8
+
+// The ways to set up how an account signs in.
+const (
+	// ChoosePasskey is a passkey, whose ceremony the passkey script runs.
+	ChoosePasskey EnrolChoice = iota + 1
+	// ChoosePasswordTOTP is a new password, then an authenticator app.
+	ChoosePasswordTOTP
+	// ChoosePassword is a new password alone, for an account that keeps
+	// its authenticator app, as a password reset leaves it.
+	ChoosePassword
+	// ChooseTOTP is an authenticator app, beside the password or the
+	// OIDC provider the account signs in with already.
+	ChooseTOTP
+	// ChooseProve is a code from the account's authenticator app, or one
+	// of its recovery codes, for a session whose account has every factor
+	// it needs, but that has proved only one.
+	ChooseProve
+)
+
+// EnrolView is what the enrolment page shows a session: what its account
+// must still set up, what the session may do, and the ways the page
+// offers, in the order it shows them.
+type EnrolView struct {
+	Missing account.Missing
+	Scope   account.Scope
+	Offers  []EnrolChoice
+}
+
+// CodesSaved is whether the box that says the recovery codes are saved
+// was ticked. The zero CodesSaved is not ticked, as a form sends no field
+// for a box left unticked.
+type CodesSaved uint8
+
+// Whether the box was ticked.
+const (
+	// CodesSavedNotTicked is the box left as it was.
+	CodesSavedNotTicked CodesSaved = iota
+	// CodesSavedTicked is the box ticked.
+	CodesSavedTicked
+)
+
+// TOTPSetup is the set-up of an authenticator app as its page shows it:
+// Key, the key as text, and URI, the otpauth URI its QR code holds. Both
+// hold the key, which is a secret, so its fields are unexported: fmt
+// shows the key as no more than a function's address.
+type TOTPSetup struct {
+	key              auth.TOTPKey
+	issuer, username string
+}
+
+// Key returns the key as an authenticator app takes it typed in: 32
+// characters of base32.
+func (s TOTPSetup) Key() string { return s.key.Base32() }
+
+// URI returns the otpauth URI the page's QR code holds, which names the
+// site's host as the issuer, and the account's username.
+func (s TOTPSetup) URI() string { return auth.OTPAuthURI(s.key, s.issuer, s.username) }
+
+// passwordMaker hashes a new password, as Hasher does.
+type passwordMaker interface {
+	Hash(ctx context.Context, p auth.Password) (auth.Hash, error)
+}
+
+// EnrolDeps is what NewEnrolment builds Enrolment from, each required:
+// the store its transactions run in; the use cases whose credentials,
+// flows, sessions, security log and device cookies it reads and writes;
+// SignIn, whose check of a code, and the throttle around it, a session
+// proving its second factor goes through, as a sign-in's does; Hasher,
+// which hashes a new password, the Hasher in main; Base, the site's base
+// URL, whose host names the site in an authenticator app; and Clock.
+type EnrolDeps struct {
+	Store       *store.Store
+	Credentials *Credentials
+	Flows       *Flows
+	Sessions    *Sessions
+	Log         *SecurityLog
+	Throttle    *Throttle
+	SignIn      *SignIn
+	Hasher      passwordMaker
+	Base        config.BaseURL
+	Clock       func() time.Time
+}
+
+// Enrolment sets up how an account signs in: a new account's first
+// methods, a second factor beside a password or the OIDC provider, a new
+// password after a reset that kept the authenticator app, and a new
+// second factor after a sign-in with a recovery code. Its steps are
+// those of its page: the password, then the authenticator app, whose key
+// a code confirms, then the recovery codes, which the user says are
+// saved; nothing is active until that last step, Finish, which also sets
+// the account up and gives its session a new ID, proving what the
+// account now holds.
+//
+// Every step asks first what the session may do: a session that may only
+// enrol, or only set up a new second factor after a recovery, may take
+// the steps its account needs; a full session may take none unless it
+// stepped up within auth.StepUpWindow, and then only those of a set-up
+// the sign-in and security page began. Its methods are safe for
+// concurrent use. The zero Enrolment has no database: its methods return
+// an error.
+type Enrolment struct {
+	store    *store.Store
+	creds    *Credentials
+	flows    *Flows
+	sessions *Sessions
+	log      *SecurityLog
+	throttle *Throttle
+	signIn   *SignIn
+	hasher   passwordMaker
+	issuer   string
+	clock    func() time.Time
+}
+
+// NewEnrolment returns the Enrolment d describes, or an error naming each
+// of d's fields that is missing.
+func NewEnrolment(d EnrolDeps) (*Enrolment, error) {
+	var errs []error
+	missing := func(field, what string) {
+		errs = append(errs, fmt.Errorf("app.NewEnrolment was given no EnrolDeps.%s: %s, %s", field, what, bug))
+	}
+	if d.Store.DB() == nil {
+		missing("Store", "a store that store.Open returned")
+	}
+	if d.Credentials.Made() != nil {
+		missing("Credentials", "Credentials that NewCredentials made")
+	}
+	if d.Flows.Made() != nil {
+		missing("Flows", "Flows that NewFlows made")
+	}
+	if d.Sessions.Made() != nil {
+		missing("Sessions", "Sessions that NewSessions made")
+	}
+	if d.Log.Made() != nil {
+		missing("Log", "a SecurityLog that NewSecurityLog made")
+	}
+	if d.Throttle.Made() != nil {
+		missing("Throttle", "a Throttle that NewThrottle made")
+	}
+	if d.SignIn.Made() != nil {
+		missing("SignIn", "a SignIn that NewSignIn made")
+	}
+	if d.Hasher == nil {
+		missing("Hasher", "the password hasher, a Hasher")
+	}
+	if d.Base == (config.BaseURL{}) {
+		missing("Base", "the site's base URL (the zero BaseURL)")
+	}
+	if d.Clock == nil {
+		missing("Clock", "a clock")
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &Enrolment{
+		store: d.Store, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log, throttle: d.Throttle,
+		signIn: d.SignIn, hasher: d.Hasher, issuer: d.Base.Hostname(), clock: d.Clock,
+	}, nil
+}
+
+// Made returns nil for an Enrolment that NewEnrolment made, and an error
+// for any other, the zero Enrolment and a nil one among them, whose
+// methods can do nothing: as a caller wiring it up checks.
+func (e *Enrolment) Made() error {
+	if e == nil || e.store == nil {
+		return errors.New("app.Enrolment was used without app.NewEnrolment, " + bug)
+	}
+	return nil
+}
+
+// gate returns nil when s may take an enrolment step, as every step asks
+// first: s is a session, and either it may only enrol, or only set up a
+// new second factor after a recovery, or it is a full session that
+// stepped up within auth.StepUpWindow, as Session.Fresh says. A full
+// session that has not is a *StepUpRequired, and the zero Session an
+// *Unauthenticated.
+func (e *Enrolment) gate(s Session) error {
+	if err := e.Made(); err != nil {
+		return err
+	}
+	if _, ok := s.User(); !ok {
+		return &Unauthenticated{}
+	}
+	switch scope := s.Scope(); scope {
+	case account.ScopeFull:
+		if !s.Fresh(e.clock()) {
+			return &StepUpRequired{}
+		}
+	case account.ScopeEnrol, account.ScopeRecover:
+	default:
+		return fmt.Errorf("a session has the scope %d, which app.Enrolment does not know, %s", scope, bug)
+	}
+	return nil
+}
+
+// View returns what the enrolment page shows s, once gate admits it. Its
+// offers, in order:
+//   - after a recovery, a passkey or a new authenticator app, never a
+//     password;
+//   - for a session that may only enrol, by what its account must still
+//     set up: a passkey, or a password and then an app, for an account
+//     that holds nothing; a new password alone, for one that keeps its
+//     app through a reset; a passkey, or an app, beside the password or
+//     the provider it has; and, once it has every factor, proving one:
+//     its app's code, or a passkey;
+//   - for a full session, none: it adds or changes a factor from the
+//     sign-in and security page, which asks for its current one first.
+func (e *Enrolment) View(s Session) (EnrolView, error) {
+	if err := e.gate(s); err != nil {
+		return EnrolView{}, err
+	}
+	a := s.Account()
+	return EnrolView{Missing: a.Missing(), Scope: s.Scope(), Offers: offers(s.Scope(), a)}, nil
+}
+
+// offers returns what View offers a session of scope, of the account a.
+func offers(scope account.Scope, a account.Account) []EnrolChoice {
+	switch scope {
+	case account.ScopeRecover:
+		return []EnrolChoice{ChoosePasskey, ChooseTOTP}
+	case account.ScopeEnrol:
+		switch a.Missing() {
+		case account.MissingFirstMethod:
+			return []EnrolChoice{ChoosePasskey, ChoosePasswordTOTP}
+		case account.MissingPassword:
+			return []EnrolChoice{ChoosePassword}
+		case account.MissingSecondFactor:
+			return []EnrolChoice{ChoosePasskey, ChooseTOTP}
+		case account.MissingNothing:
+			var proofs []EnrolChoice
+			if a.Methods.Passkeys > 0 {
+				proofs = append(proofs, ChoosePasskey)
+			}
+			if a.Methods.TOTP {
+				proofs = append(proofs, ChooseProve)
+			}
+			return proofs
+		}
+	case account.ScopeFull:
+	}
+	return nil
+}
+
+// offered reports whether the page offers s any of choices.
+func offered(s Session, choices ...EnrolChoice) bool {
+	return slices.ContainsFunc(offers(s.Scope(), s.Account()), func(c EnrolChoice) bool {
+		return slices.Contains(choices, c)
+	})
+}
+
+// SetPassword sets raw, exactly as it was typed, never trimmed, as the
+// password of s's account, when View offers s a password, and again is
+// raw typed a second time, and returns *Continue. It hashes the password
+// before its transaction, which stores the hash and records
+// method-added for the password, from the browser s signed in from:
+// with no notice for an account not yet set up, and one for an account
+// set up before, as one reset is. It returns:
+//   - the gate's errors, and *Forbidden when View offers s no password:
+//     a full session, whose password changes on the sign-in and security
+//     page, a session after a recovery, and an account that has a
+//     password already, also one that another submit has just set;
+//   - *Invalid of FieldPasswordAgain with Mismatch when again is not raw,
+//     compared in constant time, before any other rule;
+//   - *Invalid of FieldPassword for a password the rules refuse, as
+//     Credentials says.
+func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again string) (Result, error) {
+	if err := e.gate(s); err != nil {
+		return nil, err
+	}
+	if s.Scope() != account.ScopeEnrol || !offered(s, ChoosePasswordTOTP, ChoosePassword) {
+		return nil, &Forbidden{}
+	}
+	if subtle.ConstantTimeCompare([]byte(raw), []byte(again)) != 1 {
+		return nil, &Invalid{Field: FieldPasswordAgain, Reason: Mismatch}
+	}
+	a := s.Account()
+	p, err := e.creds.checkPassword(raw, a.Username)
+	if err != nil {
+		return nil, err
+	}
+	h, err := e.hasher.Hash(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	err = inTx(ctx, e.store, func(q *storedb.Queries, ops *opLog) error {
+		now, ok, err := accountIn(ctx, q, a.ID)
+		switch {
+		case err != nil:
+			return err
+		case !ok:
+			return &Unauthenticated{}
+		case now.Methods.Password:
+			return &Forbidden{}
+		}
+		if err := e.creds.setPassword(ctx, q, a.ID, h); err != nil {
+			return err
+		}
+		return e.log.in(q, ops).record(ctx, a.ID, Event{
+			Kind: EventMethodAdded, Factor: auth.FactorPassword, Actor: ActorAccount, Agent: s.Agent(),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Continue{}, nil
+}
+
+// StartTOTP returns the set-up of an authenticator app for s's account:
+// the set-up the browser's live flow, prev, holds for it, its key the
+// same however often the page is shown, with the zero http.Cookie, as the
+// browser keeps its flow cookie; or, when prev names none that is live,
+// unspent and of the account, a new key, in a new flow that replaces the
+// browser's, and that flow's cookie. It starts one only for a session
+// View offers an app, or one after a recovery: a full session resumes a
+// set-up the sign-in and security page began, and starts none, which is
+// *Forbidden, as is any other. It returns the gate's errors too.
+func (e *Enrolment) StartTOTP(ctx context.Context, s Session, prev auth.Token) (TOTPSetup, http.Cookie, error) {
+	if err := e.gate(s); err != nil {
+		return TOTPSetup{}, http.Cookie{}, err
+	}
+	a := s.Account()
+	setup := func(k auth.TOTPKey) TOTPSetup {
+		return TOTPSetup{key: k, issuer: e.issuer, username: a.Username.String()}
+	}
+	f, live, err := e.flows.Load(ctx, prev, FlowTOTPSetup)
+	if err != nil {
+		return TOTPSetup{}, http.Cookie{}, err
+	}
+	if st, ok := setupOf(f, a.ID); live && !f.Spent && ok {
+		return setup(st.Key), http.Cookie{}, nil
+	}
+	if s.Scope() != account.ScopeRecover && (s.Scope() != account.ScopeEnrol || !offered(s, ChooseTOTP)) {
+		return TOTPSetup{}, http.Cookie{}, &Forbidden{}
+	}
+	k, err := e.creds.NewTOTPKey()
+	if err != nil {
+		return TOTPSetup{}, http.Cookie{}, err
+	}
+	c, err := e.flows.Start(ctx, prev, FlowTOTPSetup, ForUser(a.ID), s.Agent(), &TOTPSetupState{Key: k})
+	if errors.Is(err, ErrAccountGone) {
+		return TOTPSetup{}, http.Cookie{}, &Unauthenticated{}
+	}
+	if err != nil {
+		return TOTPSetup{}, http.Cookie{}, err
+	}
+	return setup(k), c, nil
+}
+
+// setupOf returns f's state as the set-up of an app for user, or false
+// when f is of another account, or none.
+func setupOf(f Flow, user auth.UserID) (*TOTPSetupState, bool) {
+	st, ok := f.State.(*TOTPSetupState)
+	owner, mine := f.User()
+	return st, ok && st != nil && mine && owner == user
+}
+
+// ConfirmTOTP confirms the set-up that flow names, of s's account, with
+// code: when it is the key's code for the step now is in, or the one
+// before, as auth.CheckTOTP says, it keeps that code's step and drift in
+// the set-up, so that Finish makes the key active with them and the code
+// never signs in, and, for an account that has a password, makes the set
+// of recovery codes the set-up shows until Finish. Nothing is active
+// yet. A wrong code is *Invalid of FieldCode with Wrong, which changes
+// nothing and counts no failure: its user has the key on the page.
+//
+// It claims the flow first, in the transaction that decides and saves,
+// so that of two confirmations at once the second finds the first's, and
+// a confirmed set-up is confirmed again with no change. It returns
+// ErrFlowGone when flow names no live set-up of the account, and the
+// gate's errors.
+func (e *Enrolment) ConfirmTOTP(ctx context.Context, s Session, flow auth.Token, code auth.Code) error {
+	if err := e.gate(s); err != nil {
+		return err
+	}
+	user, _ := s.User()
+	return inTx(ctx, e.store, func(q *storedb.Queries, _ *opLog) error {
+		claim, st, err := e.claimSetup(ctx, q, flow, user)
+		if err != nil {
+			return err
+		}
+		if st.Confirmed {
+			return e.flows.SaveClaimed(ctx, q, claim, st)
+		}
+		step, drift, ok := auth.CheckTOTP(st.Key, code, e.clock(), 0)
+		if !ok {
+			return &Invalid{Field: FieldCode, Reason: Wrong}
+		}
+		a, found, err := accountIn(ctx, q, user)
+		switch {
+		case err != nil:
+			return err
+		case !found:
+			return ErrFlowGone
+		}
+		confirmed := &TOTPSetupState{Key: st.Key, Confirmed: true, Used: step, Drift: drift}
+		if a.Methods.Password {
+			if confirmed.Codes, err = e.creds.NewRecoverySet(); err != nil {
+				return err
+			}
+		}
+		return e.flows.SaveClaimed(ctx, q, claim, confirmed)
+	})
+}
+
+// claimSetup claims the set-up of an app that flow names, of the account
+// user, through q, and returns the claim and its state; ErrFlowGone when
+// flow names none that is live and unspent, or names another account's.
+func (e *Enrolment) claimSetup(ctx context.Context, q *storedb.Queries, flow auth.Token, user auth.UserID) (Claimed,
+	*TOTPSetupState, error,
+) {
+	claim, won, err := e.flows.Claim(ctx, q, flow, FlowTOTPSetup)
+	if err != nil {
+		return Claimed{}, nil, err
+	}
+	if !won {
+		return Claimed{}, nil, ErrFlowGone
+	}
+	sf, ok, err := e.flows.read(ctx, q, flow.Digest(), FlowTOTPSetup)
+	if err != nil {
+		return Claimed{}, nil, err
+	}
+	st, mine := setupOf(sf.flow, user)
+	if !ok || !mine {
+		return Claimed{}, nil, ErrFlowGone
+	}
+	return claim, st, nil
+}
+
+// Codes returns the recovery codes of the set-up that flow names, of s's
+// account, once a code has confirmed it: the same set each time, until
+// Finish makes them active, and none for an account with no password.
+// It returns ErrFlowGone when flow names no such set-up that is live,
+// confirmed and unfinished, and the gate's errors.
+func (e *Enrolment) Codes(ctx context.Context, s Session, flow auth.Token) ([]auth.RecoveryCode, error) {
+	if err := e.gate(s); err != nil {
+		return nil, err
+	}
+	user, _ := s.User()
+	f, live, err := e.flows.Load(ctx, flow, FlowTOTPSetup)
+	if err != nil {
+		return nil, err
+	}
+	st, mine := setupOf(f, user)
+	if !live || f.Spent || !mine || !st.Confirmed {
+		return nil, ErrFlowGone
+	}
+	return slices.Clone(st.Codes), nil
+}
+
+// Finish ends the set-up that flow names, of s's account, once a code
+// has confirmed it, and saved says the codes are saved, when there are
+// any: in one transaction, it makes the key active, with the step and
+// drift of the code that confirmed it, and the codes, in place of any
+// the account had; records method-added for the app, recovery-codes-made
+// for the codes, and recovery-completed after a recovery; then marks the
+// account as set up, so that a first enrolment raises no notice, and one
+// by an account set up before raises one; gives the browser, whose device
+// cookie is device, a new device cookie for the account; and spends the
+// flow. Then:
+//   - for an account whose application is waiting, s ends, and the result
+//     is *Waiting;
+//   - for an active account, s gets a new ID, in place, proving what the
+//     account now holds: a session that may only enrol, as a password,
+//     then a code, or the provider, then a code, with a step-up now; a
+//     session after a recovery, as recovered, with no step-up, so that
+//     what else needs one needs the new factor; and a full session as it
+//     was; the result is *SignedIn, with the new cookie and the device
+//     cookie.
+//
+// It returns:
+//   - *AlreadyDone for a flow that another submit of Finish has spent;
+//   - *Invalid of FieldCodesSaved with Required when the set-up holds
+//     codes and saved is not CodesSavedTicked, which changes nothing, so
+//     that the page shows the same codes again;
+//   - ErrFlowGone when flow names no such set-up, live and confirmed;
+//   - *Unauthenticated when the account was turned off, or s ended,
+//     meanwhile;
+//   - and the gate's errors.
+func (e *Enrolment) Finish(ctx context.Context, s Session, flow auth.Token, saved CodesSaved, device DeviceCookie) (Result,
+	error,
+) {
+	if err := e.gate(s); err != nil {
+		return nil, err
+	}
+	user, _ := s.User()
+	var r Result
+	err := inTx(ctx, e.store, func(q *storedb.Queries, ops *opLog) error {
+		claim, st, err := e.claimSetup(ctx, q, flow, user)
+		if errors.Is(err, ErrFlowGone) {
+			// A finish sent twice: the first spent the flow.
+			sf, ok, rerr := e.flows.read(ctx, q, flow.Digest(), FlowTOTPSetup)
+			if _, mine := setupOf(sf.flow, user); rerr == nil && ok && mine && sf.flow.Spent {
+				r = &AlreadyDone{}
+				return nil
+			}
+			return errors.Join(err, rerr)
+		}
+		switch {
+		case err != nil:
+			return err
+		case !st.Confirmed:
+			return ErrFlowGone
+		case len(st.Codes) > 0 && saved != CodesSavedTicked:
+			return &Invalid{Field: FieldCodesSaved, Reason: Required}
+		}
+		if r, err = e.finish(ctx, q, ops, s, st, device); err != nil {
+			return err
+		}
+		return e.flows.Spend(ctx, q, claim)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// finish is Finish's change, inside the transaction q runs in, for s,
+// with the confirmed set-up st.
+func (e *Enrolment) finish(ctx context.Context, q *storedb.Queries, ops *opLog, s Session, st *TOTPSetupState,
+	device DeviceCookie,
+) (Result, error) {
+	user, _ := s.User()
+	a, ok, err := accountIn(ctx, q, user)
+	switch {
+	case err != nil:
+		return nil, err
+	case !ok:
+		return nil, &Unauthenticated{}
+	}
+	switch admit := a.Admission(); admit {
+	case account.AdmitActive, account.AdmitPending:
+	case account.AdmitDisabled:
+		return nil, &Unauthenticated{}
+	default:
+		return nil, fmt.Errorf("the account %d has the state %d, which app.Enrolment does not know, %s", a.ID, a.State, bug)
+	}
+	m, su, err := provenBy(s, a)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.creds.activateTOTP(ctx, q, a.ID, st.Key, st.Used, st.Drift); err != nil {
+		return nil, err
+	}
+	log := e.log.in(q, ops)
+	events := []Event{{Kind: EventMethodAdded, Factor: auth.FactorTOTP}}
+	if len(st.Codes) > 0 {
+		if err := e.creds.replaceRecoveryCodes(ctx, q, a.ID, st.Codes); err != nil {
+			return nil, err
+		}
+		events = append(events, Event{Kind: EventRecoveryCodesMade})
+	}
+	if s.Scope() == account.ScopeRecover {
+		events = append(events, Event{Kind: EventRecoveryCompleted})
+	}
+	// Recorded before the account is marked as set up: a first enrolment
+	// is no change to warn of, and a later one raises one notice.
+	for _, ev := range events {
+		ev.Actor, ev.Agent = ActorAccount, s.Agent()
+		if err := log.record(ctx, a.ID, ev); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: e.clock().UnixMilli(), ID: int64(a.ID)}); err != nil {
+		return nil, fmt.Errorf("the account cannot be marked as set up in the database: %w", err)
+	}
+	fresh, _, err := e.throttle.succeed(ctx, q, a.ID, device)
+	if err != nil {
+		return nil, err
+	}
+	if a.Admission() == account.AdmitPending {
+		if err := e.sessions.destroyIn(ctx, q, ops, s, endAwaitingApproval); err != nil {
+			return nil, err
+		}
+		return &Waiting{Session: e.sessions.Clear(), Device: fresh}, nil
+	}
+	c, err := e.sessions.rotate(ctx, q, ops, s, m, su)
+	if errors.Is(err, ErrSessionGone) {
+		return nil, &Unauthenticated{}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &SignedIn{Session: c, Device: fresh, Scope: a.Scope(m)}, nil
+}
+
+// provenBy returns the method s proves once a, as it is now, has set up
+// its app, and what becomes of its step-up: for a session that may only
+// enrol, a password then a code, or the provider then a code, stepped up
+// now; for a session after a recovery, recovered, with no step-up; and
+// for a full session, its own method and step-up. An account that may
+// only enrol and has neither a password nor a provider has nothing for
+// the app to stand beside: a *Conflict.
+func provenBy(s Session, a account.Account) (auth.Method, StepUpMark, error) {
+	switch scope := s.Scope(); scope {
+	case account.ScopeEnrol:
+		switch {
+		case a.Methods.Password:
+			return auth.MethodPasswordTOTP, StepUpNow, nil
+		case a.Methods.Providers > 0:
+			return auth.MethodProviderTOTP, StepUpNow, nil
+		}
+		return 0, 0, fmt.Errorf("the account %d has neither a password nor a provider for its app to stand beside: %w",
+			a.ID, &Conflict{})
+	case account.ScopeRecover:
+		return auth.MethodRecovered, StepUpNone, nil
+	case account.ScopeFull:
+		return s.Method(), StepUpKept, nil
+	default:
+		return 0, 0, fmt.Errorf("a session has the scope %d, which app.Enrolment does not know, %s", scope, bug)
+	}
+}
+
+// ProveTOTP proves the second factor of s, a session that may only enrol,
+// whose account has every factor it needs, as View offers ChooseProve
+// for: code, a code from its app or one of its recovery codes, as web
+// parsed it. It goes through SignIn's throttle and check of a code, as a
+// sign-in's second step does, and returns what that comes to:
+//   - *Throttled when the failures before it hold it back;
+//   - *Invalid of FieldCode with Wrong for a code that is not right, a
+//     failure counted on the throttle's counter that judged it;
+//   - for the right code, *SignedIn: s gets a new ID, in place, signed
+//     in with a password and the code, stepped up now, or, for a
+//     recovery code, which the step spends, with the password and the
+//     recovery code, a session that may only set up a new second factor,
+//     telling every session of the account; and the browser, whose
+//     device cookie is device, a new device cookie.
+//
+// It returns *Forbidden for any other session, and the gate's errors.
+func (e *Enrolment) ProveTOTP(ctx context.Context, s Session, code SecondCode, device DeviceCookie) (Result, error) {
+	if err := e.gate(s); err != nil {
+		return nil, err
+	}
+	if s.Scope() != account.ScopeEnrol || !offered(s, ChooseProve) {
+		return nil, &Forbidden{}
+	}
+	return e.signIn.prove(ctx, s, code, device)
+}

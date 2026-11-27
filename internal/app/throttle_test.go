@@ -749,7 +749,7 @@ func (y *tally) add(r app.Result) {
 		y.other = append(y.other, fmt.Sprintf("Throttled %v", r.RetryAfter))
 	case *app.NeedSecondFactor:
 		y.signedIn++
-	case *app.NeedPasskey, *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue:
+	case *app.NeedPasskey, *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue, *app.Waiting:
 		y.other = append(y.other, fmt.Sprintf("%T", r))
 	default:
 		y.other = append(y.other, fmt.Sprintf("%T, of no variant", r))

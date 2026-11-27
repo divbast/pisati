@@ -26,8 +26,8 @@ func (c *Credentials) SetPasswordHash(ctx context.Context, user auth.UserID, h a
 }
 
 // ActivateTOTP runs activateTOTP in a transaction of its own.
-func (c *Credentials) ActivateTOTP(ctx context.Context, user auth.UserID, k auth.TOTPKey, used auth.Step) error {
-	return c.store.InTx(ctx, func(q *storedb.Queries) error { return c.activateTOTP(ctx, q, user, k, used) })
+func (c *Credentials) ActivateTOTP(ctx context.Context, user auth.UserID, k auth.TOTPKey, used auth.Step, d auth.Drift) error {
+	return c.store.InTx(ctx, func(q *storedb.Queries) error { return c.activateTOTP(ctx, q, user, k, used, d) })
 }
 
 // ReplaceRecoveryCodes runs replaceRecoveryCodes in a transaction of its

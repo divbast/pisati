@@ -61,11 +61,12 @@ func totpSetup(t testing.TB) *app.TOTPSetupState {
 }
 
 // confirmedSetup returns the state of a TOTP set-up with a new key,
-// confirmed, and a set of recovery codes.
+// confirmed by a code of the step before at's, and a set of recovery
+// codes.
 func confirmedSetup(t testing.TB) *app.TOTPSetupState {
 	t.Helper()
 	st := totpSetup(t)
-	st.Confirmed = true
+	st.Confirmed, st.Used, st.Drift = true, auth.StepOf(at)-1, auth.DriftBehind
 	for range auth.RecoveryCodesPerSet {
 		var c [15]byte
 		if _, err := rand.Read(c[:]); err != nil {
@@ -356,7 +357,7 @@ func TestFlowRoundTripKeepsSecrets(t *testing.T) {
 		t.Fatalf("the state loaded is %+v, want the key alone, unconfirmed", f.State)
 	}
 
-	confirmed := &app.TOTPSetupState{Key: st.Key, Codes: confirmedSetup(t).Codes, Confirmed: true}
+	confirmed := &app.TOTPSetupState{Key: st.Key, Codes: confirmedSetup(t).Codes, Confirmed: true, Used: auth.StepOf(at)}
 	if err := w.flows.Save(t.Context(), tok, confirmed); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -365,8 +366,9 @@ func TestFlowRoundTripKeepsSecrets(t *testing.T) {
 		t.Fatal("no flow after Save")
 	}
 	got, isSetup = f.State.(*app.TOTPSetupState)
-	if !isSetup || string(got.Key.Raw()) != string(st.Key.Raw()) || !got.Confirmed {
-		t.Fatalf("the state saved is %+v, want the key, confirmed", f.State)
+	if !isSetup || string(got.Key.Raw()) != string(st.Key.Raw()) || !got.Confirmed || got.Used != auth.StepOf(at) ||
+		got.Drift != auth.DriftNone {
+		t.Fatalf("the state saved is %+v, want the key, confirmed by a code of at's step", f.State)
 	}
 	if len(got.Codes) != len(confirmed.Codes) {
 		t.Fatalf("%d codes came back, want %d", len(got.Codes), len(confirmed.Codes))
@@ -396,14 +398,20 @@ func TestFlowSave(t *testing.T) {
 		t.Errorf("Save under another token: %v, want ErrFlowGone", err)
 	}
 	for name, st := range map[string]app.FlowState{
-		"no state":                         nil,
-		"a nil state":                      (*app.TOTPSetupState)(nil),
-		"the zero key":                     &app.TOTPSetupState{},
-		"codes before it is confirmed":     &app.TOTPSetupState{Key: totpSetup(t).Key, Codes: confirmedSetup(t).Codes},
-		"a set of fewer codes":             &app.TOTPSetupState{Key: totpSetup(t).Key, Codes: confirmedSetup(t).Codes[:3], Confirmed: true},
-		"a zero code":                      &app.TOTPSetupState{Key: totpSetup(t).Key, Codes: make([]auth.RecoveryCode, auth.RecoveryCodesPerSet), Confirmed: true},
-		"a second step of no factor":       &app.SecondStepState{},
-		"a second step of no known factor": &app.SecondStepState{First: 3},
+		"no state":                             nil,
+		"a nil state":                          (*app.TOTPSetupState)(nil),
+		"the zero key":                         &app.TOTPSetupState{},
+		"codes before it is confirmed":         &app.TOTPSetupState{Key: totpSetup(t).Key, Codes: confirmedSetup(t).Codes},
+		"a set of fewer codes":                 &app.TOTPSetupState{Key: totpSetup(t).Key, Codes: confirmedSetup(t).Codes[:3], Confirmed: true, Used: 1},
+		"a zero code":                          &app.TOTPSetupState{Key: totpSetup(t).Key, Codes: make([]auth.RecoveryCode, auth.RecoveryCodesPerSet), Confirmed: true, Used: 1},
+		"confirmed by no code's step":          &app.TOTPSetupState{Key: totpSetup(t).Key, Confirmed: true},
+		"confirmed by a negative step":         &app.TOTPSetupState{Key: totpSetup(t).Key, Confirmed: true, Used: -1},
+		"a code's step before it is confirmed": &app.TOTPSetupState{Key: totpSetup(t).Key, Used: 1},
+		"a drift before it is confirmed":       &app.TOTPSetupState{Key: totpSetup(t).Key, Drift: auth.DriftBehind},
+		"a drift ahead":                        &app.TOTPSetupState{Key: totpSetup(t).Key, Confirmed: true, Used: 1, Drift: 1},
+		"a drift of two steps":                 &app.TOTPSetupState{Key: totpSetup(t).Key, Confirmed: true, Used: 1, Drift: -2},
+		"a second step of no factor":           &app.SecondStepState{},
+		"a second step of no known factor":     &app.SecondStepState{First: 3},
 	} {
 		if err := w.flows.Save(t.Context(), tok, st); err == nil || errors.Is(err, app.ErrFlowGone) {
 			t.Errorf("Save of %s: %v, want an error that is not ErrFlowGone", name, err)
@@ -883,7 +891,8 @@ func sameState(a, b app.FlowState) bool {
 		return ok && x.First == y.First
 	case *app.TOTPSetupState:
 		y, ok := b.(*app.TOTPSetupState)
-		if !ok || string(x.Key.Raw()) != string(y.Key.Raw()) || x.Confirmed != y.Confirmed || len(x.Codes) != len(y.Codes) {
+		if !ok || string(x.Key.Raw()) != string(y.Key.Raw()) || x.Confirmed != y.Confirmed || x.Used != y.Used ||
+			x.Drift != y.Drift || len(x.Codes) != len(y.Codes) {
 			return false
 		}
 		for i := range x.Codes {
@@ -934,17 +943,20 @@ func FuzzFlowState(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	f.Add(second, int64(7), digestBytes, uint8(1), keyBytes, []byte{}, false)
-	f.Add(unconfirmed, int64(0), digestBytes, uint8(2), keyBytes, codeBytes, true)
+	f.Add(second, int64(7), digestBytes, uint8(1), keyBytes, []byte{}, false, int64(0), int8(0))
+	f.Add(unconfirmed, int64(0), digestBytes, uint8(2), keyBytes, codeBytes, true, int64(59_000_000), int8(-1))
 	// A confirmed set-up of one code, which its rules refuse.
 	oneCode := strings.Replace(string(unconfirmed), `"codes":[]`, `"codes":["`+seedCode.Reveal()+`"]`, 1)
 	oneCode = strings.Replace(oneCode, `"confirmed":false`, `"confirmed":true`, 1)
-	f.Add([]byte(oneCode), int64(-3), digestBytes[:31], uint8(1), keyBytes, codeBytes[:15], true)
+	f.Add([]byte(oneCode), int64(-3), digestBytes[:31], uint8(1), keyBytes, codeBytes[:15], true, int64(1), int8(1))
 	f.Add([]byte(strings.Replace(string(second), `"user":7`, `"user":0`, 1)), int64(1), []byte{}, uint8(0), []byte{},
-		[]byte{1}, true)
-	f.Add(append(append([]byte{}, second...), "{}"...), int64(2), digestBytes, uint8(9), []byte{}, []byte{}, false)
-	f.Add([]byte(`null`), int64(1), make([]byte, 32), uint8(2), []byte{}, []byte{}, false)
-	f.Fuzz(func(t *testing.T, payload []byte, user int64, digestIn []byte, first uint8, key, codes []byte, confirmed bool) {
+		[]byte{1}, true, int64(-1), int8(0))
+	f.Add(append(append([]byte{}, second...), "{}"...), int64(2), digestBytes, uint8(9), []byte{}, []byte{}, false,
+		int64(1), int8(-1))
+	f.Add([]byte(`null`), int64(1), make([]byte, 32), uint8(2), []byte{}, []byte{}, false, int64(0), int8(-2))
+	f.Fuzz(func(t *testing.T, payload []byte, user int64, digestIn []byte, first uint8, key, codes []byte, confirmed bool,
+		used int64, drift int8,
+	) {
 		if k, who, d, st, err := app.DecodeFlow(payload); err == nil {
 			again, err := app.EncodeFlow(k, who, d, st)
 			if err != nil {
@@ -963,7 +975,7 @@ func FuzzFlowState(f *testing.F) {
 		}
 		var d auth.Digest
 		copy(d[:], digestIn)
-		setup := &app.TOTPSetupState{Confirmed: confirmed}
+		setup := &app.TOTPSetupState{Confirmed: confirmed, Used: auth.Step(used), Drift: auth.Drift(drift)}
 		if len(key) >= 20 {
 			if tk, err := auth.NewTOTPKey([20]byte(key[:20])); err == nil {
 				setup.Key = tk
@@ -1022,5 +1034,82 @@ func TestFlowFirstFactorKept(t *testing.T) {
 	ds := setup.Digest()
 	if n := count(t, w.s, `SELECT count(*) FROM flows WHERE id_hash = ? AND first_factor IS NULL`, ds[:]); n != 1 {
 		t.Error("a TOTP set-up names a first factor")
+	}
+}
+
+// TestFlowSaveClaimed: SaveClaimed stores a state in the flow a claim
+// holds, in the claim's transaction, and gives the flow back, unspent, so
+// that the next step claims it again; it refuses a claim that no longer
+// holds, and a state of another kind, and changes nothing then.
+func TestFlowSaveClaimed(t *testing.T) {
+	w := newFlowWorld(t)
+	st := totpSetup(t)
+	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, st)
+	confirmed := confirmedSetup(t)
+	confirmed.Key = st.Key
+	if !w.claim(t, tok, app.FlowTOTPSetup, func(q *storedb.Queries, c app.Claimed) error {
+		return w.flows.SaveClaimed(t.Context(), q, c, confirmed)
+	}) {
+		t.Fatal("the claim was lost")
+	}
+	f, ok := w.load(t, tok, app.FlowTOTPSetup)
+	if !ok || f.Spent || f.Attempts != 0 {
+		t.Fatalf("after SaveClaimed the flow loads %t, spent %t, with %d attempts; want it live, unspent, with none", ok,
+			f.Spent, f.Attempts)
+	}
+	if !sameState(f.State, confirmed) {
+		t.Errorf("the flow holds %+v, want the state saved", f.State)
+	}
+	if user, mine := f.User(); !mine || user != 1 {
+		t.Errorf("the flow is of %d, %t; want the account 1's still", user, mine)
+	}
+
+	// A claim given back, or of a flow gone, is no claim to save in.
+	var stale app.Claimed
+	if !w.claim(t, tok, app.FlowTOTPSetup, func(q *storedb.Queries, c app.Claimed) error {
+		stale = c
+		_, err := w.flows.Fail(t.Context(), q, c, 5)
+		return err
+	}) {
+		t.Fatal("the second claim was lost")
+	}
+	if err := w.s.InTx(t.Context(), func(q *storedb.Queries) error {
+		return w.flows.SaveClaimed(t.Context(), q, stale, totpSetup(t))
+	}); !errors.Is(err, app.ErrFlowGone) {
+		t.Errorf("SaveClaimed with a claim given back: %v, want ErrFlowGone", err)
+	}
+	if f, _ := w.load(t, tok, app.FlowTOTPSetup); !sameState(f.State, confirmed) {
+		t.Error("a refused SaveClaimed changed the state")
+	}
+
+	// A state of another kind, one that breaks its rules, and no claim at
+	// all are bugs.
+	for name, save := range map[string]func(*storedb.Queries, app.Claimed) error{
+		"another kind's state": func(q *storedb.Queries, c app.Claimed) error {
+			return w.flows.SaveClaimed(t.Context(), q, c, &app.SecondStepState{First: app.FirstPassword})
+		},
+		"a state its rules refuse": func(q *storedb.Queries, c app.Claimed) error {
+			return w.flows.SaveClaimed(t.Context(), q, c, &app.TOTPSetupState{Key: st.Key, Confirmed: true})
+		},
+		"the zero Claimed": func(q *storedb.Queries, _ app.Claimed) error {
+			return w.flows.SaveClaimed(t.Context(), q, app.Claimed{}, totpSetup(t))
+		},
+		"no Queries": func(_ *storedb.Queries, c app.Claimed) error {
+			return w.flows.SaveClaimed(t.Context(), nil, c, totpSetup(t))
+		},
+	} {
+		err := w.s.InTx(t.Context(), func(q *storedb.Queries) error {
+			c, ok, err := w.flows.Claim(t.Context(), q, tok, app.FlowTOTPSetup)
+			if err != nil || !ok {
+				return fmt.Errorf("claim: %t, %w", ok, err)
+			}
+			return save(q, c)
+		})
+		if err == nil || errors.Is(err, app.ErrFlowGone) {
+			t.Errorf("SaveClaimed of %s: %v, want an error that is not ErrFlowGone", name, err)
+		}
+	}
+	if f, _ := w.load(t, tok, app.FlowTOTPSetup); f.Spent || !sameState(f.State, confirmed) {
+		t.Error("a SaveClaimed refused as a bug changed the flow")
 	}
 }

@@ -674,7 +674,7 @@ func sameResult(got, want app.Result) bool {
 	case *app.Throttled:
 		g, ok := got.(*app.Throttled)
 		return ok && *g == *w
-	case *app.NeedSecondFactor, *app.SignedIn:
+	case *app.NeedSecondFactor, *app.SignedIn, *app.Waiting:
 		// Each holds a cookie of its own, which no test can want.
 		return false
 	case *app.NeedPasskey:

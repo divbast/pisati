@@ -10,8 +10,10 @@
 // TOTP keys and recovery codes, and Flows the state of a sign-in or a
 // set-up between its steps. Throttle slows the guessing of passwords and
 // codes, and keeps the browsers' device cookies. SignIn signs a browser in
-// with a password and then a code, and says what each step comes to as a
-// Result. SweepEvery runs their sweeps.
+// with a password and then a code, and Enrolment sets up how an account
+// signs in, a password and an authenticator app with recovery codes;
+// each says what a step comes to as a Result. SweepEvery runs their
+// sweeps.
 //
 // Every use case returns an error as error. When the caller can act on
 // it, it is, or wraps, an Error, which a transport finds with

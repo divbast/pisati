@@ -93,6 +93,12 @@ UPDATE users SET state = ? WHERE id = ?;
 -- for its first sign-in ever, 0 for any other.
 UPDATE users SET first_signed_in_at = CAST(sqlc.arg(now) AS INTEGER) WHERE id = sqlc.arg(id) AND first_signed_in_at IS NULL;
 
+-- name: MarkEnrolled :execrows
+-- MarkEnrolled records now as when the account id set up how it signs
+-- in, unless it has before, and returns how many rows it changed: 1 for
+-- its first enrolment, 0 for any other.
+UPDATE users SET enrolled_at = CAST(sqlc.arg(now) AS INTEGER) WHERE id = sqlc.arg(id) AND enrolled_at IS NULL;
+
 -- name: UnenrolledAccounts :many
 -- UnenrolledAccounts returns at most batch of the accounts that have not
 -- set up how they sign in, made at made_before or earlier, but those the

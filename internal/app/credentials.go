@@ -223,28 +223,33 @@ func (c *Credentials) NewTOTPKey() (auth.TOTPKey, error) {
 
 // activateTOTP stores k as the TOTP key of the account user, sealed with
 // the keyring for TOTPField in the account's row, inside the transaction
-// q runs in, and used, the step of the code that confirmed it, as the
-// step last accepted: that code, and every one before it, never passes
-// CheckTOTP. It replaces any key the account had, and the drift recorded
-// for it. The zero TOTPKey, a
-// step that is not positive, a user that is not positive, and one with no
-// account, are each a bug, and an error.
-func (c *Credentials) activateTOTP(ctx context.Context, q *storedb.Queries, user auth.UserID, k auth.TOTPKey, used auth.Step) error {
+// q runs in, with used, the step of the code that confirmed it, as the
+// step last accepted, so that that code, and every one before it, never
+// passes CheckTOTP, and d, that code's drift, as auth.CheckTOTP found it,
+// as the drift recorded. It replaces any key the account had, and the
+// drift recorded for it. The zero TOTPKey, a step that is not positive, a
+// drift that is not one of auth's, a user that is not positive, and one
+// with no account, are each a bug, and an error.
+func (c *Credentials) activateTOTP(ctx context.Context, q *storedb.Queries, user auth.UserID, k auth.TOTPKey, used auth.Step,
+	d auth.Drift,
+) error {
 	if err := c.Made(); err != nil {
 		return err
 	}
 	raw := k.Raw()
 	defer clear(raw)
-	if user <= 0 || used <= 0 || raw == nil {
-		return fmt.Errorf("app.Credentials.activateTOTP was given the user ID %d, the step %d and a key of %d bytes, but "+
-			"it takes a user ID and a step above 0 and a key, %s", user, used, len(raw), bug)
+	if user <= 0 || used <= 0 || raw == nil || (d != auth.DriftBehind && d != auth.DriftNone) {
+		return fmt.Errorf("app.Credentials.activateTOTP was given the user ID %d, the step %d, the drift %d and a key of "+
+			"%d bytes, but it takes a user ID and a step above 0, a drift of -1 or 0 and a key, %s", user, used, d,
+			len(raw), bug)
 	}
 	sealed, err := c.keys.Seal(raw, TOTPField().Assoc(int64(user)))
 	if err != nil {
 		return fmt.Errorf("the account's TOTP key cannot be encrypted: %w", err)
 	}
 	n, err := q.SetTOTP(ctx, storedb.SetTOTPParams{
-		TotpSecret: sealed, TotpLastStep: sql.NullInt64{Int64: int64(used), Valid: true}, ID: int64(user),
+		TotpSecret: sealed, TotpLastStep: sql.NullInt64{Int64: int64(used), Valid: true}, TotpDrift: int64(d),
+		ID: int64(user),
 	})
 	if err != nil {
 		return fmt.Errorf("the account's TOTP key cannot be saved in the database: %w", err)

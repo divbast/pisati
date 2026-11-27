@@ -276,11 +276,22 @@ func TestTOTPDriftRecorded(t *testing.T) {
 		}
 	}
 
-	// A new key has no drift recorded.
+	// A new key records the drift of the code that confirmed it, in place
+	// of the old key's.
 	exec(t, s, `UPDATE users SET totp_drift = -1 WHERE id = 1`)
 	activate(t, c, 1, auth.StepOf(later)-1)
 	if d := totpDrift(t, s, 1); d != 0 {
-		t.Errorf("a new key has the drift %d recorded, want 0", d)
+		t.Errorf("a new key confirmed by its step's code has the drift %d recorded, want 0", d)
+	}
+	newKey, err := c.NewTOTPKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ActivateTOTP(t.Context(), 1, newKey, auth.StepOf(later)-1, auth.DriftBehind); err != nil {
+		t.Fatalf("ActivateTOTP: %v", err)
+	}
+	if d := totpDrift(t, s, 1); d != -1 {
+		t.Errorf("a new key confirmed by the step before's code has the drift %d recorded, want -1", d)
 	}
 	for _, d := range []int64{1, -2} {
 		if _, err := s.DB().ExecContext(t.Context(), `UPDATE users SET totp_drift = ? WHERE id = 1`, d); err == nil ||
@@ -291,14 +302,14 @@ func TestTOTPDriftRecorded(t *testing.T) {
 }
 
 // activate gives the account id a new TOTP key, as confirmed by a code of
-// the step used, and returns the key.
+// the step used, the step it was checked in, and returns the key.
 func activate(t *testing.T, c *app.Credentials, id auth.UserID, used auth.Step) auth.TOTPKey {
 	t.Helper()
 	key, err := c.NewTOTPKey()
 	if err != nil {
 		t.Fatalf("NewTOTPKey: %v", err)
 	}
-	if err := c.ActivateTOTP(t.Context(), id, key, used); err != nil {
+	if err := c.ActivateTOTP(t.Context(), id, key, used, auth.DriftNone); err != nil {
 		t.Fatalf("ActivateTOTP: %v", err)
 	}
 	return key
@@ -355,13 +366,16 @@ func TestActivateTOTPRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	none := auth.DriftNone
 	for name, call := range map[string]func() error{
-		"the zero key":       func() error { return c.ActivateTOTP(t.Context(), 1, auth.TOTPKey{}, auth.StepOf(at)) },
-		"no step":            func() error { return c.ActivateTOTP(t.Context(), 1, key, 0) },
-		"no account":         func() error { return c.ActivateTOTP(t.Context(), 99, key, auth.StepOf(at)) },
-		"the zero UserID":    func() error { return c.ActivateTOTP(t.Context(), 0, key, auth.StepOf(at)) },
-		"a negative step":    func() error { return c.ActivateTOTP(t.Context(), 1, key, -1) },
-		"a negative account": func() error { return c.ActivateTOTP(t.Context(), -1, key, auth.StepOf(at)) },
+		"the zero key":       func() error { return c.ActivateTOTP(t.Context(), 1, auth.TOTPKey{}, auth.StepOf(at), none) },
+		"no step":            func() error { return c.ActivateTOTP(t.Context(), 1, key, 0, none) },
+		"no account":         func() error { return c.ActivateTOTP(t.Context(), 99, key, auth.StepOf(at), none) },
+		"the zero UserID":    func() error { return c.ActivateTOTP(t.Context(), 0, key, auth.StepOf(at), none) },
+		"a negative step":    func() error { return c.ActivateTOTP(t.Context(), 1, key, -1, none) },
+		"a negative account": func() error { return c.ActivateTOTP(t.Context(), -1, key, auth.StepOf(at), none) },
+		"a drift ahead":      func() error { return c.ActivateTOTP(t.Context(), 1, key, auth.StepOf(at), 1) },
+		"a drift of two":     func() error { return c.ActivateTOTP(t.Context(), 1, key, auth.StepOf(at), -2) },
 	} {
 		if err := call(); err == nil {
 			t.Errorf("%s: no error", name)

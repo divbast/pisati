@@ -47,6 +47,15 @@ SET attempts = attempts + 1,
 WHERE id = sqlc.arg(id) AND spent_at = CAST(sqlc.arg(claimed_at) AS INTEGER)
 RETURNING attempts;
 
+-- name: SaveClaimedFlow :execrows
+-- SaveClaimedFlow stores payload, sealed, as the state of the flow id,
+-- and first_factor as the first factor that state names, if any, and
+-- gives the flow back, unspent, while its claim is still the one made at
+-- claimed_at, and returns how many rows it changed: 1, or 0 when the
+-- claim is no longer that one, or the flow is gone.
+UPDATE flows SET payload = sqlc.arg(payload), first_factor = sqlc.arg(first_factor), spent_at = NULL
+WHERE id = sqlc.arg(id) AND spent_at = CAST(sqlc.arg(claimed_at) AS INTEGER);
+
 -- name: FlowClaimHeld :one
 -- FlowClaimHeld reports whether the flow id is still spent by the claim
 -- made at claimed_at.

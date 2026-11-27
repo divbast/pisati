@@ -167,21 +167,28 @@ func (q *Queries) SetPasswordHash(ctx context.Context, arg SetPasswordHashParams
 }
 
 const setTOTP = `-- name: SetTOTP :execrows
-UPDATE users SET totp_secret = ?, totp_last_step = ?, totp_drift = 0 WHERE id = ?
+UPDATE users SET totp_secret = ?, totp_last_step = ?, totp_drift = ? WHERE id = ?
 `
 
 type SetTOTPParams struct {
 	TotpSecret   []byte
 	TotpLastStep sql.NullInt64
+	TotpDrift    int64
 	ID           int64
 }
 
-// SetTOTP stores totp_secret, the account's TOTP key, sealed, and
-// totp_last_step, the step of the code last accepted for it, as the TOTP
-// of the account id, with no drift recorded for the new key, and returns
-// how many rows it changed: 1, or 0 when there is no such account.
+// SetTOTP stores totp_secret, the account's TOTP key, sealed,
+// totp_last_step, the step of the code last accepted for it, and
+// totp_drift, that code's drift, as the TOTP of the account id, and
+// returns how many rows it changed: 1, or 0 when there is no such
+// account.
 func (q *Queries) SetTOTP(ctx context.Context, arg SetTOTPParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setTOTP, arg.TotpSecret, arg.TotpLastStep, arg.ID)
+	result, err := q.db.ExecContext(ctx, setTOTP,
+		arg.TotpSecret,
+		arg.TotpLastStep,
+		arg.TotpDrift,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}

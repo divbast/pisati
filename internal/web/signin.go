@@ -158,7 +158,7 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 		s.showSignIn(w, r, http.StatusTooManyRequests, signInView{
 			username: form.Get(string(usernameField)), next: next.field(), problem: problem,
 		})
-	case *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue:
+	case *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue, *app.Waiting:
 		s.serverError(w, r, fmt.Errorf("app.SignIn.Password gave %T, which no password step gives, which is a bug "+
 			"in Pisati", res))
 	default:
@@ -266,7 +266,7 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 		problem := heldBack(w, res)
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showCodeWith(w, r, http.StatusTooManyRequests, codeView{next: next.field(), problem: problem})
-	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.Continue:
+	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.Continue, *app.Waiting:
 		s.serverError(w, r, fmt.Errorf("app.SignIn.SecondFactor gave %T, which no second step gives, which is a bug "+
 			"in Pisati", res))
 	default:
@@ -295,7 +295,7 @@ func (s *Site) countSignIn(r *http.Request, res app.Result) error {
 		if res.TriesRanOut() {
 			o = telemetry.SignInWrong
 		}
-	case *app.NeedSecondFactor, *app.NeedPasskey, *app.AlreadyDone, *app.Continue:
+	case *app.NeedSecondFactor, *app.NeedPasskey, *app.AlreadyDone, *app.Continue, *app.Waiting:
 		return nil
 	default:
 		return fmt.Errorf("a sign-in's step gave %T, which web does not know, which is a bug in Pisati", res)

@@ -275,6 +275,26 @@ func (q *Queries) ListAccounts(ctx context.Context, arg ListAccountsParams) ([]L
 	return items, nil
 }
 
+const markEnrolled = `-- name: MarkEnrolled :execrows
+UPDATE users SET enrolled_at = CAST(?1 AS INTEGER) WHERE id = ?2 AND enrolled_at IS NULL
+`
+
+type MarkEnrolledParams struct {
+	Now int64
+	ID  int64
+}
+
+// MarkEnrolled records now as when the account id set up how it signs
+// in, unless it has before, and returns how many rows it changed: 1 for
+// its first enrolment, 0 for any other.
+func (q *Queries) MarkEnrolled(ctx context.Context, arg MarkEnrolledParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markEnrolled, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const markFirstSignIn = `-- name: MarkFirstSignIn :execrows
 UPDATE users SET first_signed_in_at = CAST(?1 AS INTEGER) WHERE id = ?2 AND first_signed_in_at IS NULL
 `

@@ -85,6 +85,9 @@ const (
 	endSignedInAgain
 	// endNeverSetUp is the session of an account swept as never set up.
 	endNeverSetUp
+	// endAwaitingApproval is the session of an applicant whose account is
+	// set up, and waits for an admin to approve it.
+	endAwaitingApproval
 )
 
 // String returns r as the operator's log spells it, in a few plain
@@ -105,6 +108,8 @@ func (r endReason) String() string {
 		return "the browser signed in again"
 	case endNeverSetUp:
 		return "account never set up"
+	case endAwaitingApproval:
+		return "account set up, and waiting for an admin to approve it"
 	}
 	return ""
 }
@@ -649,6 +654,21 @@ func (s *Sessions) Rotate(ctx context.Context, sess Session, m auth.Method, su S
 	if err := s.Made(); err != nil {
 		return http.Cookie{}, err
 	}
+	var ops opLog
+	c, err := s.rotate(ctx, s.store.Queries(), &ops, sess, m, su)
+	if err != nil {
+		return http.Cookie{}, err
+	}
+	ops.write(ctx)
+	return c, nil
+}
+
+// rotate is Rotate through q, which may run in a caller's transaction, so
+// that a use case gives the session a new ID together with the change it
+// proves, as an enrolment does; ops gets the record of the new ID.
+func (s *Sessions) rotate(ctx context.Context, q *storedb.Queries, ops *opLog, sess Session, m auth.Method,
+	su StepUpMark,
+) (http.Cookie, error) {
 	var errs []error
 	if sess.id <= 0 {
 		errs = append(errs, errors.New("it was given the zero Session, which names no session"))
@@ -677,7 +697,7 @@ func (s *Sessions) Rotate(ctx context.Context, sess Session, m auth.Method, su S
 		return http.Cookie{}, err
 	}
 	digest := tok.Digest()
-	n, err := s.store.Queries().RotateSession(ctx, storedb.RotateSessionParams{
+	n, err := q.RotateSession(ctx, storedb.RotateSessionParams{
 		NewHash: digest[:], Method: m.String(), StepUpAt: stepUp, ID: sess.id, OldHash: sess.digest[:],
 	})
 	if err != nil {
@@ -691,8 +711,10 @@ func (s *Sessions) Rotate(ctx context.Context, sess Session, m auth.Method, su S
 	if su == StepUpKept && sess.stepUp.IsZero() {
 		stepped = "none, as before"
 	}
-	s.log.InfoContext(ctx, sessionRotated, "account", sess.account.PublicID.String(), "session", sess.publicID.String(),
-		"method", m.String(), "step_up", stepped)
+	ops.add(func(ctx context.Context) {
+		s.log.InfoContext(ctx, sessionRotated, "account", sess.account.PublicID.String(), "session", sess.publicID.String(),
+			"method", m.String(), "step_up", stepped)
+	})
 	return s.sessionCookie(tok.Reveal(), secondsLeft(sess.created.Add(auth.AbsoluteLimit).Sub(now))), nil
 }
 
