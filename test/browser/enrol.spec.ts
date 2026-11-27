@@ -110,8 +110,9 @@ test("a new account sets a password and an app, saves its codes, and signs in wi
   await expect(page).toHaveURL("/account");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign-in and security");
 
-  // Signed out, it signs in with the password and the app's code.
-  await page.getByRole("button", { name: "Sign out" }).click();
+  // Signed out, from the header, it signs in with the password and the
+  // app's code.
+  await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL("/");
   await signIn(page, "nina", phrase);
   await expect(page).toHaveURL("/login/code");

@@ -753,3 +753,42 @@ func TestAsks(t *testing.T) {
 		}
 	}
 }
+
+// TestSignInEndsTheBrowsersSetUp: a sign-in that ends with a session ends
+// the set-up its browser's flow cookie names, on the server: the session
+// it replaces began it, and the new one never takes it up.
+func TestSignInEndsTheBrowsersSetUp(t *testing.T) {
+	w := newManageWorld(t)
+	a := w.account(t, "alice", account.RoleUser, account.StateActive)
+	w.password(t, a.ID, alicePhrase)
+	first := w.attempt(t, attemptOf("alice", alicePhrase, chromeOnLinux))
+	in, ok := first.(*app.SignedIn)
+	if !ok {
+		t.Fatalf("the password alone = %T, want *app.SignedIn", first)
+	}
+	_, c, err := w.enrol.StartTOTP(t.Context(), loaded(t, w.sessions, in.Session.Value, "the first"), auth.Token{})
+	if err != nil {
+		t.Fatalf("StartTOTP: %v", err)
+	}
+	started := token(t, c.Value)
+	again := attemptOf("alice", alicePhrase, chromeOnLinux)
+	again.Flow = started
+	if r := w.attempt(t, again); !isSignedIn(r) {
+		t.Fatalf("the sign-in again = %T, want *app.SignedIn", r)
+	}
+	if _, live, err := w.flows.Load(t.Context(), started, app.FlowTOTPSetup); err != nil || live {
+		t.Errorf("after the sign-in the browser's set-up loads %t, %v; want none", live, err)
+	}
+	// A refused sign-in leaves the browser's flow as it was.
+	_, c, err = w.enrol.StartTOTP(t.Context(), loaded(t, w.sessions, in.Session.Value, "the first"), auth.Token{})
+	if err != nil {
+		t.Fatalf("StartTOTP: %v", err)
+	}
+	kept := token(t, c.Value)
+	wrong := attemptOf("alice", alicePhrase+"!", chromeOnLinux)
+	wrong.Flow = kept
+	w.attempt(t, wrong)
+	if _, live, err := w.flows.Load(t.Context(), kept, app.FlowTOTPSetup); err != nil || !live {
+		t.Errorf("after a wrong password the browser's set-up loads %t, %v; want it kept", live, err)
+	}
+}

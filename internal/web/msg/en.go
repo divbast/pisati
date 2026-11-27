@@ -280,3 +280,48 @@ func (english) noticeNewBrowser(date, browser, system string) string {
 	return "New sign-in on " + date + ", using " + browser + " on " + system +
 		". If this wasn't you, sign out everywhere and change your password."
 }
+
+func (english) confirmTitle() string         { return "Confirm it's you" }
+func (english) confirmIntro() string         { return "For your safety, sign in again before you do this." }
+func (english) passwordHeading() string      { return "Password" }
+func (english) noPassword() string           { return "You don't have a password." }
+func (english) changePasswordButton() string { return "Change password" }
+func (english) removePasswordButton() string { return "Remove password" }
+func (english) totpHeading() string          { return "Authenticator app" }
+func (english) totpOn() string               { return "On" }
+func (english) totpOff() string              { return "Not set up" }
+func (english) setUpButton() string          { return "Set up" }
+func (english) removeButton() string         { return "Remove" }
+func (english) recoveryHeading() string      { return "Recovery codes" }
+func (english) newCodesButton() string       { return "Make new codes" }
+func (english) newCodesWarning() string      { return "Making new codes cancels your old ones." }
+func (english) signOutOthersButton() string  { return "Sign out everywhere else" }
+
+func (english) lastMethodCannotGo() string {
+	return "This is your only way to sign in, so it can't be removed."
+}
+
+func (english) removeRefused() string {
+	return "You can't remove this. Without it, your account wouldn't meet this site's sign-in rules."
+}
+
+func (english) recoveryLow() string { return "You're running low on recovery codes. Make a new set." }
+
+func (english) signOutOthersOffer() string {
+	return "Your sign-in methods changed. Sign out everywhere else too?"
+}
+
+func (english) recoveryLeft(n int, f plural.Form) string {
+	return strconv.Itoa(n) + " " + codesWord(f) + " left"
+}
+
+// codesWord is "code" or "codes", by the plural form f of its count, as
+// tries picks its word.
+func codesWord(f plural.Form) string {
+	switch f {
+	case plural.One:
+		return "code"
+	case plural.Other, plural.Zero, plural.Two, plural.Few, plural.Many:
+	}
+	return "codes"
+}

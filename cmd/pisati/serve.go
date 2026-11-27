@@ -478,6 +478,17 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
+	stepUp, err := app.NewStepUp(app.StepUpDeps{SignIn: signIn})
+	if err != nil {
+		return nil, err
+	}
+	manage, err := app.NewManage(app.ManageDeps{
+		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
+		SignIn: signIn, Hasher: hasher, Clock: h.Clock,
+	})
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -530,7 +541,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	public, err := publicHandler(ctx, h, cfg, tel, clientIP, accountUseCases{
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
-		badCookies: badCookies,
+		stepUp: stepUp, manage: manage, badCookies: badCookies,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -633,6 +644,8 @@ type accountUseCases struct {
 	signIn      *app.SignIn
 	notices     *app.Notices
 	enrolment   *app.Enrolment
+	stepUp      *app.StepUp
+	manage      *app.Manage
 	// badCookies counts the session cookies that name no session.
 	badCookies *web.BadCookies
 }
@@ -664,7 +677,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Assets: assets, Base: base, Reports: reports, IP: clientIP, Limiters: limiters, Log: log, SignIns: tel.SignIns(),
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
-		Enrolment: uc.enrolment,
+		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage,
 	})
 	if err != nil {
 		return nil, err

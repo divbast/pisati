@@ -50,25 +50,31 @@ templ enrolContent(l msg.Lang, v enrolView, levels templ.Attributes) {
 // without script never sees it.
 templ newPasswordForm(l msg.Lang, levels templ.Attributes) {
 	<form method="post" action={ templ.SafeURL(enrolPasswordPath) }>
-		<div>
-			<label for="new-password">{ msg.NewPasswordLabel(l) }</label>
-			<input
-				id="new-password"
-				name="password"
-				type="password"
-				autocomplete="new-password"
-				aria-describedby="new-password-hint"
-				required
-			/>
-			<p id="new-password-hint">{ msg.NewPasswordHint(l) }</p>
-			<p id="new-password-strength" data-password-strength="new-password" aria-live="polite" hidden { levels... }></p>
-		</div>
-		<div>
-			<label for="new-password-again">{ msg.NewPasswordAgainLabel(l) }</label>
-			<input id="new-password-again" name="password-again" type="password" autocomplete="new-password" required/>
-		</div>
+		@newPasswordFields(l, levels)
 		<button type="submit">{ msg.SavePasswordButton(l) }</button>
 	</form>
+}
+
+// newPasswordFields are a new password's two fields, as newPasswordForm
+// describes them, for any form that sets a password.
+templ newPasswordFields(l msg.Lang, levels templ.Attributes) {
+	<div>
+		<label for="new-password">{ msg.NewPasswordLabel(l) }</label>
+		<input
+			id="new-password"
+			name="password"
+			type="password"
+			autocomplete="new-password"
+			aria-describedby="new-password-hint"
+			required
+		/>
+		<p id="new-password-hint">{ msg.NewPasswordHint(l) }</p>
+		<p id="new-password-strength" data-password-strength="new-password" aria-live="polite" hidden { levels... }></p>
+	</div>
+	<div>
+		<label for="new-password-again">{ msg.NewPasswordAgainLabel(l) }</label>
+		<input id="new-password-again" name="password-again" type="password" autocomplete="new-password" required/>
+	</div>
 }
 
 // proveForm is a plain form posting the one code field to /enrol/prove:
@@ -136,9 +142,10 @@ templ totpContent(l msg.Lang, v totpView) {
 
 // codesContent is the page of the recovery codes: what they are for, what
 // was wrong with the form it answers, each code, and a plain form posting
-// to /enrol/recovery-codes whether the box that says they are saved is
-// ticked. The box is not required of the browser, so that the page's own
-// words say it is needed.
+// to v's action, /enrol/recovery-codes or the security page's own,
+// whether the box that says they are saved is ticked. The box is not
+// required of the browser, so that the page's own words say it is
+// needed.
 templ codesContent(l msg.Lang, v codesView) {
 	<h1>{ msg.RecoveryTitle(l) }</h1>
 	<p>{ msg.RecoveryIntro(l) }</p>
@@ -150,7 +157,7 @@ templ codesContent(l msg.Lang, v codesView) {
 			<li><code>{ c }</code></li>
 		}
 	</ul>
-	<form method="post" action={ templ.SafeURL(enrolCodesPath) }>
+	<form method="post" action={ templ.SafeURL(v.action) }>
 		<div>
 			<input id="codes-saved" name="saved" type="checkbox" value={ codesSavedValue }/>
 			<label for="codes-saved">{ msg.RecoverySavedLabel(l) }</label>

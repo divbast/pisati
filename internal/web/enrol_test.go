@@ -676,7 +676,7 @@ func TestEnrolRecoveredWeb(t *testing.T) {
 		t.Errorf("the recovered session's enrolment page is headed %q", h)
 	}
 	enrolTOTPWith(t, b, newPhrase)
-	wantRedirect(t, b.post("/enrol/recovery-codes", url.Values{"saved": {"yes"}}), "/account", "the codes saved")
+	wantRedirect(t, b.post("/enrol/recovery-codes", url.Values{"saved": {"yes"}}), "/account?changed", "the codes saved")
 	b.page("/account", http.StatusOK)
 }
 

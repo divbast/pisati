@@ -50,6 +50,35 @@ var siteRoutes = []route{
 		contentType: "application/reports+json",
 	},
 	{method: http.MethodGet, target: "/account", pattern: "/account", isolated: true},
+	{method: http.MethodGet, target: "/account/confirm", pattern: "/account/confirm", isolated: true},
+	{method: http.MethodPost, target: "/account/confirm", pattern: "/account/confirm", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodPost, target: "/account/password", pattern: "/account/password", isolated: true, limit: httpx.FormLimit},
+	{
+		method: http.MethodPost, target: "/account/password/remove", pattern: "/account/password/remove", isolated: true,
+		limit: httpx.FormLimit,
+	},
+	{method: http.MethodPost, target: "/account/totp", pattern: "/account/totp", isolated: true, limit: httpx.FormLimit},
+	{
+		method: http.MethodPost, target: "/account/totp/remove", pattern: "/account/totp/remove", isolated: true,
+		limit: httpx.FormLimit,
+	},
+	{method: http.MethodGet, target: "/account/recovery-codes", pattern: "/account/recovery-codes", isolated: true},
+	{
+		method: http.MethodPost, target: "/account/recovery-codes", pattern: "/account/recovery-codes", isolated: true,
+		limit: httpx.FormLimit,
+	},
+	{
+		method: http.MethodPost, target: "/account/recovery-codes/save", pattern: "/account/recovery-codes/save",
+		isolated: true, limit: httpx.FormLimit,
+	},
+	{
+		method: http.MethodPost, target: "/account/sessions/abc/revoke", pattern: "/account/sessions/{id}/revoke",
+		isolated: true, limit: httpx.FormLimit,
+	},
+	{
+		method: http.MethodPost, target: "/account/sessions/revoke-others", pattern: "/account/sessions/revoke-others",
+		isolated: true, limit: httpx.FormLimit,
+	},
 	{method: http.MethodGet, target: "/enrol", pattern: "/enrol", isolated: true},
 	{method: http.MethodPost, target: "/enrol/password", pattern: "/enrol/password", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/enrol/totp", pattern: "/enrol/totp", isolated: true},
@@ -189,7 +218,7 @@ func TestNewSiteRefuses(t *testing.T) {
 
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
-		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment",
+		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup"}
 	site, err := web.NewSite(web.Deps{})
@@ -248,6 +277,8 @@ func TestNewSiteRefuses(t *testing.T) {
 		"Notices":     func(d *web.Deps) { d.Notices = &app.Notices{} },
 		"SignIn":      func(d *web.Deps) { d.SignIn = &app.SignIn{} },
 		"Enrolment":   func(d *web.Deps) { d.Enrolment = &app.Enrolment{} },
+		"StepUp":      func(d *web.Deps) { d.StepUp = &app.StepUp{} },
+		"Manage":      func(d *web.Deps) { d.Manage = &app.Manage{} },
 	} {
 		d := full
 		zero(&d)

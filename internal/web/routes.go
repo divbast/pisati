@@ -180,6 +180,8 @@ type Site struct {
 	signIn      *app.SignIn
 	notices     *app.Notices
 	enrolment   *app.Enrolment
+	stepUp      *app.StepUp
+	manage      *app.Manage
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -251,6 +253,12 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Enrolment.Made() != nil {
 		missing("Enrolment", "an Enrolment that app.NewEnrolment made")
 	}
+	if d.StepUp.Made() != nil {
+		missing("StepUp", "a StepUp that app.NewStepUp made")
+	}
+	if d.Manage.Made() != nil {
+		missing("Manage", "a Manage that app.NewManage made")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -259,6 +267,7 @@ func NewSite(d Deps) (*Site, error) {
 		reports: d.Reports.Middleware(d.IP), signInLimit: d.Limiters.SignIn.Middleware(d.IP),
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
+		stepUp: d.StepUp, manage: d.Manage,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.mux)
@@ -289,15 +298,41 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
 	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
 	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))
+	// A step-up and every form of the account's page that checks a
+	// password or a code pass the sign-in's limiter, as a sign-in's steps
+	// do. The confirm page takes any session, which it sends to set up
+	// what it lacks first when it is not full.
+	s.Route(mux, "GET "+confirmPath, &Enrolling{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.confirmPage)))
+	s.Route(mux, "POST "+confirmPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.confirmPost))))
+	for path, h := range map[string]http.HandlerFunc{
+		accountPasswordPath:       s.changePassword,
+		accountPasswordRemovePath: s.removePassword,
+		accountTOTPPath:           s.setUpTOTP,
+		accountTOTPRemovePath:     s.removeTOTP,
+		accountCodesPath:          s.newCodes,
+	} {
+		s.Route(mux, "POST "+path, &SignedIn{}, httpx.Isolated, httpx.FormLimit, s.signInLimit(storeNothing(h)))
+	}
+	// The new set of recovery codes is the session's alone, so no cache
+	// keeps its page.
+	s.Route(mux, "GET "+accountCodesPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.newCodesPage)))
+	s.Route(mux, "POST "+accountCodesSavePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.saveCodes)))
+	s.Route(mux, "POST "+accountRevokePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.revokeSession)))
+	s.Route(mux, "POST "+accountRevokeOthersPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.revokeOthers)))
 	// The enrolment's pages are the session's alone, and hold a key or
 	// codes, so no cache keeps them. A code that proves the account's
-	// second factor passes the sign-in's limiter, as a sign-in's code does.
+	// second factor, and the app's form, which may check the current
+	// password, pass the sign-in's limiter, as a sign-in's code does.
 	s.Route(mux, "GET "+enrolPath, &Enrolling{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.enrolPage)))
 	s.Route(mux, "POST "+enrolPasswordPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.enrolPassword)))
 	s.Route(mux, "GET "+enrolTOTPPath, &Enrolling{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.totpPage)))
 	s.Route(mux, "POST "+enrolTOTPPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
-		storeNothing(http.HandlerFunc(s.totpPost)))
+		s.signInLimit(storeNothing(http.HandlerFunc(s.totpPost))))
 	s.Route(mux, "GET "+enrolCodesPath, &Enrolling{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.codesPage)))
 	s.Route(mux, "POST "+enrolCodesPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.codesPost)))

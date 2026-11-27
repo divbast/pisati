@@ -3,37 +3,151 @@
 
 package web
 
-import "github.com/divbast/pisati/internal/web/msg"
+import (
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/web/msg"
+)
 
 // accountContent is the sign-in and security page: the notices this
 // session shows, each one's text in a paragraph of its own, the newest
-// first; and where the account is signed in, each session with its
+// first; what was wrong with the form it answers; after a change of how
+// the account signs in, the offer to sign out everywhere else; then the
+// password, the authenticator app and the recovery codes, each with the
+// forms that change it, each form asking first for the current
+// credential; and where the account is signed in, each session with its
 // browser and system and its two times, the one the page is shown to
-// marked, as aria-current says to a screen reader. The layout's header
-// holds the form that signs this browser out, as on every page a session
-// sees.
-templ accountContent(l msg.Lang, notices []string, sessions []sessionView) {
+// marked, as aria-current says to a screen reader, and each other with
+// the form that signs it out, then the form that signs out every other.
+// The layout's header holds the form that signs this browser out, as on
+// every page a session sees. Every form is a plain one, which works
+// without script.
+templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 	<h1>{ msg.SecurityTitle(l) }</h1>
-	for _, n := range notices {
+	for _, n := range v.notices {
 		<p>{ n }</p>
+	}
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
+	}
+	if v.offer {
+		<p>{ msg.SignOutOthersOffer(l) }</p>
+		@signOutOthersForm(l)
+	}
+	<section aria-labelledby="password-heading">
+		<h2 id="password-heading">{ msg.PasswordHeading(l) }</h2>
+		if v.password {
+			<form method="post" action={ templ.SafeURL(accountPasswordPath) }>
+				@currentField(l, v.asks, "change-password")
+				@newPasswordFields(l, levels)
+				<button type="submit">{ msg.ChangePasswordButton(l) }</button>
+			</form>
+			<form method="post" action={ templ.SafeURL(accountPasswordRemovePath) }>
+				@currentField(l, v.asks, "remove-password")
+				<button type="submit">{ msg.RemovePasswordButton(l) }</button>
+			</form>
+		} else {
+			<p>{ msg.NoPassword(l) }</p>
+		}
+	</section>
+	<section aria-labelledby="totp-heading">
+		<h2 id="totp-heading">{ msg.TOTPHeading(l) }</h2>
+		if v.totp {
+			<p>{ msg.TOTPOn(l) }</p>
+		} else {
+			<p>{ msg.TOTPOff(l) }</p>
+		}
+		if v.asks != app.AskPasskey {
+			<form method="post" action={ templ.SafeURL(accountTOTPPath) }>
+				@currentField(l, v.asks, "set-up-totp")
+				<button type="submit">{ msg.SetUpButton(l) }</button>
+			</form>
+		}
+		if v.totp {
+			<form method="post" action={ templ.SafeURL(accountTOTPRemovePath) }>
+				@currentField(l, v.asks, "remove-totp")
+				<button type="submit">{ msg.RemoveButton(l) }</button>
+			</form>
+		}
+	</section>
+	if v.codes {
+		<section aria-labelledby="recovery-heading">
+			<h2 id="recovery-heading">{ msg.RecoveryHeading(l) }</h2>
+			<p>{ v.codesLeft }</p>
+			if v.codesLow {
+				<p>{ msg.RecoveryLow(l) }</p>
+			}
+			<form method="post" action={ templ.SafeURL(accountCodesPath) }>
+				@currentField(l, v.asks, "new-codes")
+				<p id="new-codes-warning">{ msg.NewCodesWarning(l) }</p>
+				<button type="submit" aria-describedby="new-codes-warning">{ msg.NewCodesButton(l) }</button>
+			</form>
+		</section>
 	}
 	<section aria-labelledby="sessions-heading">
 		<h2 id="sessions-heading">{ msg.SessionsHeading(l) }</h2>
 		<ul>
-			for _, v := range sessions {
+			for _, s := range v.sessions {
 				<li
-					if v.this {
+					if s.this {
 						aria-current="true"
 					}
 				>
-					<p>{ v.agent }</p>
-					if v.this {
+					<p id={ "session-" + s.id }>{ s.agent }</p>
+					if s.this {
 						<p><strong>{ msg.SessionThis(l) }</strong></p>
 					}
-					<p>{ v.signedIn }</p>
-					<p>{ v.lastUsed }</p>
+					<p>{ s.signedIn }</p>
+					<p>{ s.lastUsed }</p>
+					if !s.this {
+						<form method="post" action={ templ.SafeURL(revokePath(s.id)) }>
+							<button type="submit" aria-describedby={ "session-" + s.id }>{ msg.SignOutButton(l) }</button>
+						</form>
+					}
 				</li>
 			}
 		</ul>
+		@signOutOthersForm(l)
 	</section>
+}
+
+// currentField is the field a form that changes how the account signs in
+// asks for first, as ask says: the current password, which the browser's
+// password manager may fill, or the code of the authenticator app, which
+// asks a phone for its numeric keypad. form names the form, so that each
+// field's id is the page's own.
+templ currentField(l msg.Lang, ask app.Ask, form string) {
+	switch ask {
+		case app.AskPassword:
+			<div>
+				<label for={ form + "-current" }>{ msg.PasswordLabel(l) }</label>
+				<input
+					id={ form + "-current" }
+					name={ string(app.FieldCurrentPassword) }
+					type="password"
+					autocomplete="current-password"
+					required
+				/>
+			</div>
+		case app.AskCode:
+			<div>
+				<label for={ form + "-current" }>{ msg.CodeLabel(l) }</label>
+				<input
+					id={ form + "-current" }
+					name={ string(app.FieldCurrentCode) }
+					type="text"
+					inputmode="numeric"
+					autocomplete="one-time-code"
+					required
+				/>
+			</div>
+		case app.AskPasskey:
+	}
+}
+
+// signOutOthersForm is the plain form that signs out every other session
+// of the account.
+templ signOutOthersForm(l msg.Lang) {
+	<form method="post" action={ templ.SafeURL(accountRevokeOthersPath) }>
+		<button type="submit">{ msg.SignOutOthersButton(l) }</button>
+	</form>
 }

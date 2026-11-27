@@ -4,62 +4,154 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
+// The forms of the sign-in and security page, each posting to its own
+// path, and the page that shows a new set of recovery codes.
+const (
+	// accountPasswordPath changes the password.
+	accountPasswordPath = "/account/password"
+	// accountPasswordRemovePath removes the password.
+	accountPasswordRemovePath = "/account/password/remove"
+	// accountTOTPPath begins the set-up of an authenticator app.
+	accountTOTPPath = "/account/totp"
+	// accountTOTPRemovePath removes the authenticator app.
+	accountTOTPRemovePath = "/account/totp/remove"
+	// accountCodesPath makes a new set of recovery codes, and shows it.
+	accountCodesPath = "/account/recovery-codes"
+	// accountCodesSavePath saves the new set.
+	accountCodesSavePath = "/account/recovery-codes/save"
+	// accountRevokeOthersPath signs out every other session.
+	accountRevokeOthersPath = "/account/sessions/revoke-others"
+	// accountRevokePattern signs out the session whose public ID is id.
+	accountRevokePattern = "/account/sessions/{id}/revoke"
+)
+
+// changedQuery marks the account's page that a change of how the account
+// signs in comes back to, which then offers to sign out everywhere else.
+const changedQuery = "changed"
+
+// changedPath is the account's page after such a change.
+const changedPath = accountPath + "?" + changedQuery
+
+// revokePath returns the path of the form that signs out the session
+// whose public ID is id.
+func revokePath(id string) string {
+	return "/account/sessions/" + url.PathEscape(id) + "/revoke"
+}
+
 // sessionView is one session as the sign-in and security page lists it:
-// the browser and system it signed in from, when it signed in and was
-// last used, each in the catalogue's words, and whether it is the
-// session the page is shown to.
+// its public ID; the browser and system it signed in from, when it signed
+// in and was last used, each in the catalogue's words; and whether it is
+// the session the page is shown to.
 type sessionView struct {
-	agent, signedIn, lastUsed string
-	this                      bool
+	id, agent, signedIn, lastUsed string
+	this                          bool
+}
+
+// accountView is what the sign-in and security page shows: the notices
+// this session shows; what was wrong with the form it answers, "" for
+// nothing; whether it offers to sign out everywhere else; whether the
+// account has a password and an app; whether it shows the recovery codes,
+// how many are left, in the catalogue's words, and whether that is few;
+// what its forms ask for first; and its sessions.
+type accountView struct {
+	notices         []string
+	problem         string
+	offer           bool
+	password, totp  bool
+	codes, codesLow bool
+	codesLeft       string
+	asks            app.Ask
+	sessions        []sessionView
 }
 
 // accountPage serves the sign-in and security page: the notices this
-// session shows, the newest first; the browsers the account is signed in
-// from, the most recently used first, this one marked; and the form that
-// signs this browser out. It shows no IP address, as Pisati keeps none.
+// session shows, the newest first; after a change of how the account
+// signs in, the offer to sign out everywhere else; the password, the
+// app and the recovery codes, with the forms that change them; and the
+// browsers the account is signed in from, the most recently used first,
+// this one marked, each other with the form that signs it out. It shows
+// no IP address, as Pisati keeps none.
 func (s *Site) accountPage(w http.ResponseWriter, r *http.Request) {
+	s.showAccount(w, r, http.StatusOK, "")
+}
+
+// showAccount answers with status and the sign-in and security page of
+// r's session, which says problem first, when it is not "". It loads the
+// script that says how strong a new password is when the page has the
+// form that changes the password.
+func (s *Site) showAccount(w http.ResponseWriter, r *http.Request, status int, problem string) {
 	sess, ok := SessionFrom(r.Context())
 	if !ok {
 		s.WriteError(w, r, &app.Unauthenticated{})
 		return
 	}
+	a := sess.Account()
 	live, err := s.notices.Live(r.Context(), sess)
 	if err != nil {
 		s.WriteError(w, r, err)
 		return
 	}
-	infos, err := s.sessions.List(r.Context(), sess.Account().ID)
+	infos, err := s.sessions.List(r.Context(), a.ID)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	left, err := s.credentials.RecoveryCodesLeft(r.Context(), a.ID)
 	if err != nil {
 		s.WriteError(w, r, err)
 		return
 	}
 	l := msg.English
-	notices := make([]string, 0, len(live))
+	v := accountView{
+		problem:  problem,
+		offer:    r.URL.Query().Has(changedQuery),
+		password: a.Methods.Password,
+		totp:     a.Methods.TOTP,
+		// Codes stand in for the app beside a password alone.
+		codes:     a.Methods.Password && a.Methods.TOTP,
+		codesLeft: msg.RecoveryLeft(l, left),
+		codesLow:  left <= app.RecoveryCodesLow,
+		asks:      app.Asks(a),
+	}
 	for _, n := range live {
 		text, err := noticeText(l, n)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}
-		notices = append(notices, text)
+		v.notices = append(v.notices, text)
 	}
-	views := make([]sessionView, 0, len(infos))
 	for _, info := range infos {
-		views = append(views, sessionView{
+		v.sessions = append(v.sessions, sessionView{
+			id:       info.ID.String(),
 			agent:    msg.SessionAgent(l, info.Agent),
 			signedIn: msg.SessionSignedIn(l, info.Created),
 			lastUsed: msg.SessionLastUsed(l, info.LastSeen),
 			this:     info.ID == sess.PublicID(),
 		})
 	}
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.SecurityTitle(l)), accountContent(l, notices, views))
+	levels, err := strengthLevels(l)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	title, content := msg.PageTitle(l, msg.SecurityTitle(l)), accountContent(l, v, levels)
+	if v.password {
+		s.renderSettingPassword(w, r, status, title, content)
+		return
+	}
+	s.render(w, r, status, title, content)
 }
 
 // noticeText returns n's text in l, as the catalogue words its kind, with
@@ -77,4 +169,259 @@ func noticeText(l msg.Lang, n app.Notice) (string, error) {
 		return msg.NoticeNewBrowser(l, n.At, n.Agent), nil
 	}
 	return "", fmt.Errorf("a notice of the kind %d, which web does not know, which is a bug in Pisati", n.Kind)
+}
+
+// currentFields returns the fields a form of the page may give its
+// current credential in, as app.Asks says it asks for one, and more, the
+// form's own.
+func currentFields(more ...app.Field) []app.Field {
+	return append([]app.Field{app.FieldCurrentPassword, app.FieldCurrentCode}, more...)
+}
+
+// currentOf returns what form gives as the current credential of sess's
+// account, exactly as it was typed: its password's field, or, for an
+// account that asks for its app's code, that field.
+func currentOf(form url.Values, sess app.Session) string {
+	if app.Asks(sess.Account()) == app.AskCode {
+		return form.Get(string(app.FieldCurrentCode))
+	}
+	return form.Get(string(app.FieldCurrentPassword))
+}
+
+// changed answers a change of how the account signs in, which gave the
+// session the new cookie c: c in place of any session cookie the answer
+// would set, and the account's page, which offers to sign out
+// everywhere else.
+func (s *Site) changed(w http.ResponseWriter, c *http.Cookie) {
+	replaceCookie(w.Header(), c)
+	redirectTo(w, changedPath)
+}
+
+// changeRefused answers err, what a change from the page came to, and
+// reports whether it did: for nil, nothing. The page again, saying why,
+// for a new password the rules refuse, a current credential that is
+// wrong, a removal the site's rules refuse, as the last way to sign in or
+// below the rules, and, with 429 and how long to wait, a current
+// credential the throttle holds back; WriteError's answer for any other
+// error, as a step-up's redirect.
+func (s *Site) changeRefused(w http.ResponseWriter, r *http.Request, err error) bool {
+	if err == nil {
+		return false
+	}
+	l := msg.English
+	if problem, ours := passwordProblem(l, err); ours {
+		s.showAccount(w, r, http.StatusOK, problem)
+		return true
+	}
+	if inv, ok := errors.AsType[*app.Invalid](err); ok &&
+		(inv.Field == app.FieldCurrentPassword || inv.Field == app.FieldCurrentCode) {
+		s.showAccount(w, r, http.StatusOK, msg.ConfirmWrong(l))
+		return true
+	}
+	if limited, held := errors.AsType[*app.RateLimited](err); held {
+		problem := heldBack(w, &app.Throttled{RetryAfter: limited.RetryAfter})
+		s.showAccount(w, r, http.StatusTooManyRequests, problem)
+		return true
+	}
+	switch {
+	case errors.Is(err, account.ErrLastMethod):
+		s.showAccount(w, r, http.StatusOK, msg.LastMethodCannotGo(l))
+	case errors.Is(err, account.ErrBelowRule):
+		s.showAccount(w, r, http.StatusOK, msg.RemoveRefused(l))
+	default:
+		s.WriteError(w, r, err)
+	}
+	return true
+}
+
+// changePassword answers the form that changes the password: the current
+// credential, and the new password and the same typed again, exactly as
+// they came, go to app.Manage.ChangePassword with the browser's device
+// cookie; what that comes to is answered as changeRefused and changed
+// say.
+func (s *Site) changePassword(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, currentFields(app.FieldPassword, app.FieldPasswordAgain)...)
+	if !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	c, err := s.manage.ChangePassword(r.Context(), sess, currentOf(form, sess), form.Get(string(app.FieldPassword)),
+		form.Get(string(app.FieldPasswordAgain)), deviceCookie(r, s.throttle))
+	if s.changeRefused(w, r, err) {
+		return
+	}
+	s.changed(w, &c)
+}
+
+// removePassword answers the form that removes the password, as
+// changePassword answers its own.
+func (s *Site) removePassword(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, currentFields()...)
+	if !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	c, err := s.manage.RemovePassword(r.Context(), sess, currentOf(form, sess), deviceCookie(r, s.throttle))
+	if s.changeRefused(w, r, err) {
+		return
+	}
+	s.changed(w, &c)
+}
+
+// removeTOTP answers the form that removes the authenticator app, as
+// changePassword answers its own.
+func (s *Site) removeTOTP(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, currentFields()...)
+	if !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	c, err := s.manage.RemoveTOTP(r.Context(), sess, currentOf(form, sess), deviceCookie(r, s.throttle))
+	if s.changeRefused(w, r, err) {
+		return
+	}
+	s.changed(w, &c)
+}
+
+// setUpTOTP answers the form that sets up an authenticator app: the
+// current credential goes to app.Manage.SetUpTOTP with the browser's flow
+// cookie, which the set-up replaces, and its device cookie; a set-up
+// begun sets its flow cookie and sends the browser on to the app's page,
+// whose steps finish it. A refusal is answered as changeRefused says.
+func (s *Site) setUpTOTP(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, currentFields()...)
+	if !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	prev, _ := flowToken(r, s.flows)
+	c, err := s.manage.SetUpTOTP(r.Context(), sess, currentOf(form, sess), prev, deviceCookie(r, s.throttle))
+	if s.changeRefused(w, r, err) {
+		return
+	}
+	http.SetCookie(w, &c)
+	redirectTo(w, enrolTOTPPath)
+}
+
+// newCodes answers the form that makes a new set of recovery codes: the
+// current credential goes to app.Manage.NewRecoveryCodes with the
+// browser's flow cookie, which the new set replaces, and its device
+// cookie; a set made sets its flow cookie and sends the browser to the
+// page that shows it. A refusal is answered as changeRefused says.
+func (s *Site) newCodes(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, currentFields()...)
+	if !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	prev, _ := flowToken(r, s.flows)
+	c, err := s.manage.NewRecoveryCodes(r.Context(), sess, currentOf(form, sess), prev, deviceCookie(r, s.throttle))
+	if s.changeRefused(w, r, err) {
+		return
+	}
+	http.SetCookie(w, &c)
+	redirectTo(w, accountCodesPath)
+}
+
+// newCodesPage serves the page of the new set of recovery codes the
+// browser's flow cookie names: the same codes each time, until they are
+// saved. A browser with no such set is sent to its account's page.
+func (s *Site) newCodesPage(w http.ResponseWriter, r *http.Request) {
+	s.showNewCodes(w, r, "")
+}
+
+// showNewCodes answers with the page of the browser's new set of recovery
+// codes, saying problem first, when it is not "".
+func (s *Site) showNewCodes(w http.ResponseWriter, r *http.Request, problem string) {
+	sess, _ := SessionFrom(r.Context())
+	flow, _ := flowToken(r, s.flows)
+	codes, err := s.manage.RecoveryCodes(r.Context(), sess, flow)
+	if errors.Is(err, app.ErrFlowGone) {
+		redirectTo(w, accountPath)
+		return
+	}
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	shown := make([]string, 0, len(codes))
+	for _, c := range codes {
+		shown = append(shown, c.Reveal())
+	}
+	l := msg.English
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.RecoveryTitle(l)), codesContent(l, codesView{
+		codes: shown, problem: problem, action: accountCodesSavePath,
+	}))
+}
+
+// saveCodes answers the new set's form: whether the box is ticked, with
+// the browser's flow cookie, goes to app.Manage.SaveRecoveryCodes. A box
+// left unticked gets the page again, the same codes, saying so; a set
+// saved, or one that has ended, expires the flow cookie and sends the
+// browser to its account's page, which, for a set saved, offers to sign
+// out everywhere else.
+func (s *Site) saveCodes(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, app.FieldCodesSaved)
+	if !ok {
+		return
+	}
+	saved := app.CodesSavedNotTicked
+	if form.Get(string(app.FieldCodesSaved)) == codesSavedValue {
+		saved = app.CodesSavedTicked
+	}
+	sess, _ := SessionFrom(r.Context())
+	flow, _ := flowToken(r, s.flows)
+	err := s.manage.SaveRecoveryCodes(r.Context(), sess, flow, saved)
+	if inv, unticked := errors.AsType[*app.Invalid](err); unticked && inv.Field == app.FieldCodesSaved {
+		s.showNewCodes(w, r, msg.RecoverySavedRequired(msg.English))
+		return
+	}
+	switch {
+	case errors.Is(err, app.ErrFlowGone):
+		s.clearFlow(w, r)
+		redirectTo(w, accountPath)
+	case err != nil:
+		s.WriteError(w, r, err)
+	default:
+		s.clearFlow(w, r)
+		redirectTo(w, changedPath)
+	}
+}
+
+// revokeSession answers the form that signs out one other session of the
+// account, the one its path names by its public ID: it goes to
+// app.Manage.RevokeSession, and the browser back to its account's page.
+// A path that names no such session is 404.
+func (s *Site) revokeSession(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.readForm(w, r); !ok {
+		return
+	}
+	id, ok := account.ParsePublicID(r.PathValue("id"))
+	if !ok {
+		s.WriteError(w, r, &app.NotFound{})
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	if err := s.manage.RevokeSession(r.Context(), sess, id); err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	redirectTo(w, accountPath)
+}
+
+// revokeOthers answers the form that signs out every other session of the
+// account: it goes to app.Manage.RevokeOthers with the browser's device
+// cookie, whose browser it keeps, and the browser back to its account's
+// page.
+func (s *Site) revokeOthers(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.readForm(w, r); !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	if _, err := s.manage.RevokeOthers(r.Context(), sess, deviceCookie(r, s.throttle)); err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	redirectTo(w, accountPath)
 }

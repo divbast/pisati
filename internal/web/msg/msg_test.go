@@ -436,3 +436,44 @@ func TestPasswordStrength(t *testing.T) {
 		t.Errorf("PasswordStrength of no strength = %q, %v; want a bug's error", got, err)
 	}
 }
+
+// TestSecurityTextsApproved: the step-up page's and the sign-in and
+// security page's texts are the approved ones, word for word.
+func TestSecurityTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"ConfirmTitle":         {msg.ConfirmTitle(en), "Confirm it's you"},
+		"ConfirmIntro":         {msg.ConfirmIntro(en), "For your safety, sign in again before you do this."},
+		"PasswordHeading":      {msg.PasswordHeading(en), "Password"},
+		"NoPassword":           {msg.NoPassword(en), "You don't have a password."},
+		"ChangePasswordButton": {msg.ChangePasswordButton(en), "Change password"},
+		"RemovePasswordButton": {msg.RemovePasswordButton(en), "Remove password"},
+		"TOTPHeading":          {msg.TOTPHeading(en), "Authenticator app"},
+		"TOTPOn":               {msg.TOTPOn(en), "On"},
+		"TOTPOff":              {msg.TOTPOff(en), "Not set up"},
+		"SetUpButton":          {msg.SetUpButton(en), "Set up"},
+		"RemoveButton":         {msg.RemoveButton(en), "Remove"},
+		"LastMethodCannotGo":   {msg.LastMethodCannotGo(en), "This is your only way to sign in, so it can't be removed."},
+		"RemoveRefused": {
+			msg.RemoveRefused(en),
+			"You can't remove this. Without it, your account wouldn't meet this site's sign-in rules.",
+		},
+		"RecoveryHeading":     {msg.RecoveryHeading(en), "Recovery codes"},
+		"RecoveryLeft(1)":     {msg.RecoveryLeft(en, 1), "1 code left"},
+		"RecoveryLeft(0)":     {msg.RecoveryLeft(en, 0), "0 codes left"},
+		"RecoveryLeft(10)":    {msg.RecoveryLeft(en, 10), "10 codes left"},
+		"NewCodesButton":      {msg.NewCodesButton(en), "Make new codes"},
+		"NewCodesWarning":     {msg.NewCodesWarning(en), "Making new codes cancels your old ones."},
+		"RecoveryLow":         {msg.RecoveryLow(en), "You're running low on recovery codes. Make a new set."},
+		"SignOutOthersButton": {msg.SignOutOthersButton(en), "Sign out everywhere else"},
+		"SignOutOthersOffer": {
+			msg.SignOutOthersOffer(en), "Your sign-in methods changed. Sign out everywhere else too?",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}

@@ -328,11 +328,11 @@ func (s *Site) enrolGone(w http.ResponseWriter, r *http.Request, err error) bool
 }
 
 // codesView is what the page of the recovery codes shows: each code in
-// its display form, and what was wrong with the form it answers, "" for
-// nothing.
+// its display form, what was wrong with the form it answers, "" for
+// nothing, and where its form posts.
 type codesView struct {
-	codes   []string
-	problem string
+	codes           []string
+	problem, action string
 }
 
 // codesPage serves the page of the recovery codes of the browser's
@@ -369,7 +369,7 @@ func (s *Site) showCodes(w http.ResponseWriter, r *http.Request, problem string)
 	l := msg.English
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.RecoveryTitle(l)), codesContent(l, codesView{
-		codes: shown, problem: problem,
+		codes: shown, problem: problem, action: enrolCodesPath,
 	}))
 }
 
@@ -403,13 +403,20 @@ func (s *Site) codesPost(w http.ResponseWriter, r *http.Request) {
 
 // finishEnrol answers res, what a finished set-up comes to: the new
 // session's cookie in place of the old, the device cookie, the flow
-// cookie expired, and the account's page; for an applicant whose account
-// waits, the session cookie expired and the page that says so; and for a
-// finish sent twice, the account's page.
+// cookie expired, and the account's page, which offers to sign out
+// everywhere else when the set-up changed how a signed-in account signs
+// in, as one a full session began on its sign-in and security page, or
+// one after a recovery; for an applicant whose account waits, the
+// session cookie expired and the page that says so; and for a finish
+// sent twice, the account's page.
 func (s *Site) finishEnrol(w http.ResponseWriter, r *http.Request, res app.Result) {
 	switch res := res.(type) {
 	case *app.SignedIn:
-		s.signedInAgain(w, r, res)
+		done := accountPath
+		if before, _ := SessionFrom(r.Context()); before.Scope() != account.ScopeEnrol {
+			done = changedPath
+		}
+		s.signedInAgain(w, r, res, done)
 	case *app.Waiting:
 		replaceCookie(w.Header(), &res.Session)
 		if res.Device.Name != "" {
@@ -437,16 +444,17 @@ func (s *Site) finishEnrol(w http.ResponseWriter, r *http.Request, res app.Resul
 
 // signedInAgain answers in, a session that has just proved more than it
 // did, under a new ID: its cookie in place of the old, the device cookie,
-// the flow cookie expired, and the account's page for a full session, or
-// the enrolment page for one that must still set up a new second factor.
-func (s *Site) signedInAgain(w http.ResponseWriter, r *http.Request, in *app.SignedIn) {
+// the flow cookie expired, and full, a page of the account, for a full
+// session, or the enrolment page for one that must still set up a new
+// second factor.
+func (s *Site) signedInAgain(w http.ResponseWriter, r *http.Request, in *app.SignedIn, full string) {
 	replaceCookie(w.Header(), &in.Session)
 	if in.Device.Name != "" {
 		http.SetCookie(w, &in.Device)
 	}
 	s.clearFlow(w, r)
 	if in.Scope == account.ScopeFull {
-		redirectTo(w, accountPath)
+		redirectTo(w, full)
 		return
 	}
 	redirectTo(w, enrolPath)
@@ -490,7 +498,7 @@ func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
 	}
 	switch res := res.(type) {
 	case *app.SignedIn:
-		s.signedInAgain(w, r, res)
+		s.signedInAgain(w, r, res, accountPath)
 	case *app.Throttled:
 		problem := heldBack(w, res)
 		s.showEnrol(w, r, http.StatusTooManyRequests, problem)

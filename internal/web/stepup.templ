@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// confirmContent is the page where a signed-in visitor confirms it is
+// them before a sensitive change: why, what was wrong with the form it
+// answers, and, for an account with a password and an app, a plain form
+// posting both to /account/confirm, with the page to come back to. The
+// password manager may fill the password; the code asks a phone for its
+// numeric keypad. An account that signs in with a passkey alone gets its
+// ceremony from the passkey script, which this page does not yet load.
+templ confirmContent(l msg.Lang, v confirmView) {
+	<h1>{ msg.ConfirmTitle(l) }</h1>
+	<p id="confirm-intro">{ msg.ConfirmIntro(l) }</p>
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
+	}
+	if v.form {
+		<form method="post" action={ templ.SafeURL(confirmPath) }>
+			if v.next != "" {
+				<input type="hidden" name="next" value={ v.next }/>
+			}
+			<div>
+				<label for="confirm-password">{ msg.PasswordLabel(l) }</label>
+				<input id="confirm-password" name="password" type="password" autocomplete="current-password" required/>
+			</div>
+			<div>
+				<label for="confirm-code">{ msg.CodeLabel(l) }</label>
+				<input
+					id="confirm-code"
+					name="code"
+					type="text"
+					inputmode="numeric"
+					autocomplete="one-time-code"
+					aria-describedby="confirm-intro"
+					required
+				/>
+			</div>
+			<button type="submit">{ msg.ConfirmButton(l) }</button>
+		</form>
+	}
+}

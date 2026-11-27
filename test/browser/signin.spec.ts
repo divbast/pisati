@@ -69,7 +69,9 @@ test("the sign-in and security page lists this browser's session, and signs it o
   await saveCodes(page);
   await expect(page).toHaveURL("/account");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign-in and security");
-  await expect(page.getByRole("heading", { level: 2 })).toHaveText("Where you're signed in");
+  // The page has a heading for each of its parts: this one is found by
+  // its id.
+  await expect(page.locator("#sessions-heading")).toHaveText("Where you're signed in");
   // Found within main, not by the section's region and name: in
   // Playwright's Firefox, a region looked up by name beside axe-core's run
   // crashes the page.
@@ -80,7 +82,8 @@ test("the sign-in and security page lists this browser's session, and signs it o
   await settle(page);
   await expectNoAxeViolations(page);
 
-  await page.getByRole("button", { name: "Sign out" }).click();
+  // The header's, exactly: the page has "Sign out everywhere else" too.
+  await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL("/");
   await page.goto("/account");
   await expect(page).toHaveURL("/login?next=%2Faccount");

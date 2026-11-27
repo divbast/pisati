@@ -385,3 +385,70 @@ func NoticeSecondStepFailed(l Lang, at time.Time, a auth.Agent) string {
 func NoticeNewBrowser(l Lang, at time.Time, a auth.Agent) string {
 	return l.text().noticeNewBrowser(DateTime(l, at), BrowserName(l, a.Browser), SystemName(l, a.System))
 }
+
+// ConfirmTitle is the name and heading of the page where a signed-in
+// visitor confirms it is them before a sensitive change.
+func ConfirmTitle(l Lang) string { return l.text().confirmTitle() }
+
+// ConfirmIntro says why that page asks the visitor to sign in again.
+func ConfirmIntro(l Lang) string { return l.text().confirmIntro() }
+
+// PasswordHeading heads the password's part of the sign-in and security
+// page.
+func PasswordHeading(l Lang) string { return l.text().passwordHeading() }
+
+// NoPassword says the account has no password.
+func NoPassword(l Lang) string { return l.text().noPassword() }
+
+// ChangePasswordButton is the button that changes the password.
+func ChangePasswordButton(l Lang) string { return l.text().changePasswordButton() }
+
+// RemovePasswordButton is the button that removes the password.
+func RemovePasswordButton(l Lang) string { return l.text().removePasswordButton() }
+
+// TOTPHeading heads the authenticator app's part of the page.
+func TOTPHeading(l Lang) string { return l.text().totpHeading() }
+
+// TOTPOn says the account has an authenticator app.
+func TOTPOn(l Lang) string { return l.text().totpOn() }
+
+// TOTPOff says the account has no authenticator app.
+func TOTPOff(l Lang) string { return l.text().totpOff() }
+
+// SetUpButton is the button that sets an authenticator app up.
+func SetUpButton(l Lang) string { return l.text().setUpButton() }
+
+// RemoveButton is the button that removes a sign-in method.
+func RemoveButton(l Lang) string { return l.text().removeButton() }
+
+// LastMethodCannotGo says a sign-in method is the account's only way to
+// sign in, so it is not removed.
+func LastMethodCannotGo(l Lang) string { return l.text().lastMethodCannotGo() }
+
+// RemoveRefused says a sign-in method is not removed, as the account
+// would no longer meet the site's sign-in rules without it.
+func RemoveRefused(l Lang) string { return l.text().removeRefused() }
+
+// RecoveryHeading heads the recovery codes' part of the page.
+func RecoveryHeading(l Lang) string { return l.text().recoveryHeading() }
+
+// RecoveryLeft says how many recovery codes are left, n, in the plural
+// form n takes in l.
+func RecoveryLeft(l Lang, n int) string { return l.text().recoveryLeft(n, l.form(n)) }
+
+// NewCodesButton is the button that makes a new set of recovery codes.
+func NewCodesButton(l Lang) string { return l.text().newCodesButton() }
+
+// NewCodesWarning says that a new set cancels the old one.
+func NewCodesWarning(l Lang) string { return l.text().newCodesWarning() }
+
+// RecoveryLow asks for a new set when few recovery codes are left.
+func RecoveryLow(l Lang) string { return l.text().recoveryLow() }
+
+// SignOutOthersButton is the button that signs out every other session of
+// the account.
+func SignOutOthersButton(l Lang) string { return l.text().signOutOthersButton() }
+
+// SignOutOthersOffer offers, once the account's sign-in methods changed,
+// to sign out everywhere else.
+func SignOutOthersOffer(l Lang) string { return l.text().signOutOthersOffer() }

@@ -121,3 +121,24 @@ func TestSignInCountsEachAnswer(t *testing.T) {
 	want["throttled"]++
 	check("a sign-in held back")
 }
+
+// TestStepUpCountsEachAnswer: a step-up's answers are counted as a
+// sign-in's are: wrong, held back, and signed in.
+func TestStepUpCountsEachAnswer(t *testing.T) {
+	t.Parallel()
+
+	p, clock, _, key, _, b := managed(t)
+	clock.set(manageAt.Add(10 * time.Minute))
+	for range 6 {
+		b.post("/account/confirm", confirmForm(phrase+"!", "", "/account"))
+	}
+	b.post("/account/confirm", confirmForm(phrase, p.code(key), "/account"))
+	if got, want := signInCounts(t, p), map[string]int{"wrong": 6, "throttled": 1}; !maps.Equal(got, want) {
+		t.Errorf("after six wrong step-ups and one held back, the counts are %v, want %v", got, want)
+	}
+	clock.set(clock.now().Add(2 * time.Second))
+	wantRedirect(t, b.post("/account/confirm", confirmForm(phrase, p.code(key), "/account")), "/account", "the step-up")
+	if got := signInCounts(t, p)["signed_in"]; got != 1 {
+		t.Errorf("%d step-ups counted as signed in, want 1", got)
+	}
+}

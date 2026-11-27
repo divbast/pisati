@@ -251,3 +251,145 @@ func withPassword(t *testing.T, p *pisati) *browser {
 	wantRedirect(t, b.post("/enrol/password", passwordForm(newPhrase, newPhrase)), "/enrol/totp", "the password")
 	return b
 }
+
+// fullAlice gives p alice, with newPhrase and an app, set up, and returns
+// her, the app's key and a browser signed in as her with both, stepped up
+// now.
+func fullAlice(t *testing.T, p *pisati) (account.Account, auth.TOTPKey, *browser) {
+	t.Helper()
+	alice := p.account("alice", account.RoleUser)
+	p.password(alice, newPhrase)
+	key := p.totp(alice)
+	p.exec(`UPDATE users SET enrolled_at = 1 WHERE id = ?`, alice.ID)
+	return alice, key, p.newBrowser(t, p.signIn(alice, auth.MethodPasswordTOTP, firefoxOnMac))
+}
+
+// TestManageStoreFailuresAnswer500: the step-up's and the account page's
+// steps answer a database that fails as every other step does: 500,
+// with the server error page, logged.
+func TestManageStoreFailuresAnswer500(t *testing.T) {
+	t.Parallel()
+
+	withCurrent := func(more ...string) url.Values { return current(newPhrase, more...) }
+	for _, tt := range []struct {
+		name   string
+		ready  func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder
+		breaks string
+	}{
+		{
+			name: "the account's page, its codes", breaks: hide("recovery_codes"),
+			ready: func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder {
+				_, _, b := fullAlice(t, p)
+				return func() *httptest.ResponseRecorder { return b.get("/account") }
+			},
+		},
+		{
+			name: "the step-up", breaks: refuse("UPDATE", "sessions"),
+			ready: func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder {
+				_, key, b := fullAlice(t, p)
+				return func() *httptest.ResponseRecorder {
+					return b.post("/account/confirm", confirmForm(newPhrase, codeAt(t, key, p.clock()), "/account"))
+				}
+			},
+		},
+		{
+			name: "the password's change", breaks: refuse("INSERT", "security_events"),
+			ready: func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder {
+				_, _, b := fullAlice(t, p)
+				return func() *httptest.ResponseRecorder {
+					return b.post("/account/password", withCurrent("password", phrase, "password-again", phrase))
+				}
+			},
+		},
+		{
+			name: "the password's removal", breaks: refuse("UPDATE", "users"),
+			ready: func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder {
+				a, _, b := fullAlice(t, p)
+				p.passkey(a)
+				return func() *httptest.ResponseRecorder { return b.post("/account/password/remove", withCurrent()) }
+			},
+		},
+		{
+			name: "the app's removal", breaks: refuse("UPDATE", "users"),
+			ready: func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder {
+				bob := p.account("bob", account.RoleUser)
+				p.passkey(bob)
+				key := p.totp(bob)
+				b := p.newBrowser(t, p.signIn(bob, auth.MethodPasskey, firefoxOnMac))
+				return func() *httptest.ResponseRecorder {
+					v := url.Values{}
+					v.Set("current-code", codeAt(t, key, p.clock()))
+					return b.post("/account/totp/remove", v)
+				}
+			},
+		},
+		{
+			name: "the app's set-up", breaks: refuse("INSERT", "flows"),
+			ready: func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder {
+				_, _, b := fullAlice(t, p)
+				return func() *httptest.ResponseRecorder { return b.post("/account/totp", withCurrent()) }
+			},
+		},
+		{
+			name: "the new codes", breaks: refuse("INSERT", "flows"),
+			ready: func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder {
+				_, _, b := fullAlice(t, p)
+				return func() *httptest.ResponseRecorder { return b.post("/account/recovery-codes", withCurrent()) }
+			},
+		},
+		{
+			name: "the new codes' page", breaks: hide("flows"),
+			ready: func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder {
+				_, _, b := fullAlice(t, p)
+				wantRedirect(t, b.post("/account/recovery-codes", withCurrent()), "/account/recovery-codes", "new codes")
+				return func() *httptest.ResponseRecorder { return b.get("/account/recovery-codes") }
+			},
+		},
+		{
+			name: "the new codes' save", breaks: refuse("INSERT", "recovery_codes"),
+			ready: func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder {
+				_, _, b := fullAlice(t, p)
+				wantRedirect(t, b.post("/account/recovery-codes", withCurrent()), "/account/recovery-codes", "new codes")
+				return func() *httptest.ResponseRecorder {
+					return b.post("/account/recovery-codes/save", url.Values{"saved": {"yes"}})
+				}
+			},
+		},
+		{
+			name: "a session's revoke", breaks: refuse("DELETE", "sessions"),
+			ready: func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder {
+				a, _, b := fullAlice(t, p)
+				id := loadedID(t, p, p.signIn(a, auth.MethodPasswordTOTP, firefoxOnMac))
+				return func() *httptest.ResponseRecorder {
+					return b.post("/account/sessions/"+id+"/revoke", url.Values{})
+				}
+			},
+		},
+		{
+			name: "signing out everywhere else", breaks: refuse("INSERT", "security_events"),
+			ready: func(t *testing.T, p *pisati) func() *httptest.ResponseRecorder {
+				_, _, b := fullAlice(t, p)
+				return func() *httptest.ResponseRecorder { return b.post("/account/sessions/revoke-others", url.Values{}) }
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newPisati(t, options{})
+			send := tt.ready(t, p)
+			p.exec(tt.breaks)
+			w := send()
+			if w.Code != http.StatusInternalServerError {
+				t.Fatalf("status %d, want 500; body:\n%s", w.Code, w.Body.String())
+			}
+			if h := heading(t, parse(t, w)); h != msg.ServerErrorTitle(msg.English) {
+				t.Errorf("the page's heading is %q, want the server error's", h)
+			}
+			wantCache(t, w, noStore, tt.name)
+			if !loggedError(p) {
+				t.Error("the failure was not logged as an error")
+			}
+		})
+	}
+}

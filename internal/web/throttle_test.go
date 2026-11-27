@@ -148,13 +148,21 @@ func TestSignInLimiterPerIP(t *testing.T) {
 		}
 	}
 	// The code an enrolling session proves its account's second factor
-	// with is a step too, for a visitor with that session.
+	// with is a step too, for a visitor with that session, and so is the
+	// app's form, which may check the current password; and a step-up,
+	// and each form of the account's page that checks the current
+	// credential, for a full session.
 	enrolling := p.signIn(p.account("rae", account.RoleUser), auth.MethodEnrolment, firefoxOnMac)
-	for _, target := range []string{"/login", "/login/code", "/enrol/prove"} {
+	full := p.signIn(p.account("sam", account.RoleUser), auth.MethodPasswordTOTP, firefoxOnMac)
+	for target, session := range map[string]*http.Cookie{
+		"/login": enrolling, "/login/code": enrolling, "/enrol/prove": enrolling, "/enrol/totp": enrolling,
+		"/account/confirm": full, "/account/password": full, "/account/password/remove": full, "/account/totp": full,
+		"/account/totp/remove": full, "/account/recovery-codes": full,
+	} {
 		form := url.Values{"username": {"someone"}, "password": {phrase}, "code": {"123456"}}
 		w := p.do(request{
 			method: http.MethodPost, target: target, body: form.Encode(), remote: one,
-			cookies: []*http.Cookie{enrolling},
+			cookies: []*http.Cookie{session},
 		})
 		if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "12" ||
 			w.Header().Get("Cache-Control") != noStore {
