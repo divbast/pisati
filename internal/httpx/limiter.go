@@ -51,8 +51,8 @@ const maxRate = Rate(time.Second) / networkFactor
 // LimiterOptions are how a Limiter limits. NewLimiter refuses options with
 // any field outside its range, the zero LimiterOptions included.
 // PageLimiterOptions, CSPReportLimiterOptions, SignInLimiterOptions,
-// NewAccountLimiterOptions and SetupLimiterOptions return the values
-// Pisati limits with.
+// SignInDailyLimiterOptions, NewAccountLimiterOptions and
+// SetupLimiterOptions return the values Pisati limits with.
 type LimiterOptions struct {
 	// Rate is how fast a client's bucket refills, in requests a second.
 	// Positive, and at most 125,000,000 a second, so that a /48's bucket,
@@ -103,6 +103,15 @@ func NewAccountLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 1.0 / 720, Burst: 5, MaxEntries: 1 << 16, Idle: time.Hour}
 }
 
+// SignInDailyLimiterOptions returns the LimiterOptions Pisati limits
+// every step of a sign-in with over a day, beside SignInLimiterOptions'
+// 5 minutes, as one Limiter of both, made with NewLimiterOf: 200 requests
+// a day, a token every 432 seconds in bursts of up to 200, in up to
+// 65,536 buckets, each forgotten after a day unused.
+func SignInDailyLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1.0 / 432, Burst: 200, MaxEntries: 1 << 16, Idle: 24 * time.Hour}
+}
+
 // SetupLimiterOptions returns the LimiterOptions Pisati limits the setup
 // page with, beside the page limiter: 5 requests in 5 minutes, a token a
 // minute in bursts of up to 5, in up to 65,536 buckets, each forgotten
@@ -138,12 +147,12 @@ func fillTime(r Rate, burst int) (time.Duration, bool) {
 	return time.Duration(d), true
 }
 
-// problems returns an error for each field of o outside its range.
-func (o LimiterOptions) problems() []error {
+// problems returns an error for each field of o outside its range, o
+// being given to the constructor made.
+func (o LimiterOptions) problems(made string) []error {
 	var errs []error
 	// NaN fails both comparisons, and +Inf the second.
 	rateOK := o.Rate > 0 && o.Rate <= maxRate
-	const made = "httpx.NewLimiter"
 	if !rateOK {
 		errs = append(errs, badOptions(made, "Rate is %v, but it must be above 0 and at most %v", o.Rate, maxRate))
 	}
@@ -181,24 +190,31 @@ func (o LimiterOptions) problems() []error {
 // with no client address, or an invalid one, share one bucket. A refused
 // request makes no bucket, so that a client refused cannot crowd others
 // out of the table with buckets for addresses it never had served. Make
-// a Limiter with NewLimiter. The zero Limiter limits nothing: its
-// Middleware is a bug, and panics.
+// a Limiter with NewLimiter, or one of several bands with NewLimiterOf.
+// The zero Limiter limits nothing: its Middleware is a bug, and panics.
+//
+// A Limiter made with NewLimiterOf limits by several bands at once, each
+// with buckets of its own as LimiterOptions describe, such as a few
+// minutes' and a day's: a request is served only when every band's
+// buckets of its client have a token, a refused one takes a token from
+// none of them, and it is told to wait the longest of the waits that
+// refused it, so that the stricter limit answers.
 //
 // The table of buckets is bounded, and starts no goroutine to keep it
-// so. It holds at most MaxEntries buckets, of both kinds. A bucket unused
-// for Idle is forgotten, which costs its client nothing, as it is full by
-// then: each request forgets up to 64 such buckets, those used longest
+// so. It holds at most MaxEntries buckets, of both kinds, the sum of its
+// bands' MaxEntries for a Limiter of several. A bucket unused for its
+// band's Idle is forgotten, which costs its client nothing, as it is full
+// by then: each request forgets up to 64 such buckets, those used longest
 // ago first. A new bucket that finds the table full of buckets used
-// within Idle takes the place of the one used longest ago, which is full
-// again if its client returns, so that new clients are never all
+// within their Idle takes the place of the one used longest ago, which is
+// full again if its client returns, so that new clients are never all
 // refused.
 type Limiter struct {
-	// client is how a bucket of an IPv4 address or an IPv6 /64 fills, and
-	// network how an IPv6 /48's does.
-	client, network rule
-	idle            time.Duration
-	maxEntries      int
-	clock           func() time.Time
+	// bands are how the Limiter's buckets fill, one band for each
+	// LimiterOptions it was made with.
+	bands      []band
+	maxEntries int
+	clock      func() time.Time
 
 	mu sync.Mutex
 	// now is the Limiter's own time, which moves on as far as the clock
@@ -206,27 +222,46 @@ type Limiter struct {
 	// ticked is whether the clock has been read yet.
 	read, now time.Time
 	ticked    bool
-	buckets   map[netip.Prefix]*bucket
+	buckets   map[bucketKey]*bucket
 	// newest and oldest end the list of buckets in the order they were
 	// last used, which is also the order of their seen times.
 	newest, oldest *bucket
 }
 
+// band is one LimiterOptions of a Limiter: client is how a bucket of an
+// IPv4 address or an IPv6 /64 fills, and network how an IPv6 /48's does;
+// idle is how long a bucket of the band goes unused before it is
+// forgotten.
+type band struct {
+	client, network rule
+	idle            time.Duration
+}
+
+// bucketKey names a bucket: the band it is of, and the client or network
+// it counts.
+type bucketKey struct {
+	band   int
+	prefix netip.Prefix
+}
+
 // bucket is one token bucket: x/time/rate's, which counts the tokens, and
 // the links that keep the table bounded. Every call on lim is made with
 // the Limiter's own time, as rate's methods that read the clock are
-// banned.
+// banned. idle is its band's.
 type bucket struct {
-	key          netip.Prefix
+	key          bucketKey
 	lim          *rate.Limiter
 	seen         time.Time
+	idle         time.Duration
 	newer, older *bucket
 }
 
-// claim is a bucket a request needs a token from, and how it fills.
+// claim is a bucket a request needs a token from, how it fills, and how
+// long it may go unused.
 type claim struct {
-	key  netip.Prefix
+	key  bucketKey
 	rule rule
+	idle time.Duration
 }
 
 // NewLimiter returns a Limiter that limits by o, reading the time from
@@ -239,21 +274,39 @@ type claim struct {
 // NewLimiter returns an error wrapping ErrInvalid, naming every problem
 // at once, when clock is nil or o has a field outside its range.
 func NewLimiter(o LimiterOptions, clock func() time.Time) (*Limiter, error) {
-	errs := o.problems()
+	return newLimiter("httpx.NewLimiter", clock, []LimiterOptions{o})
+}
+
+// NewLimiterOf returns a Limiter that limits by every one of bands at
+// once, as Limiter describes, reading the time from clock, as NewLimiter
+// does. It returns an error wrapping ErrInvalid, naming every problem at
+// once, when clock is nil, bands holds none, or a band has a field outside
+// its range.
+func NewLimiterOf(clock func() time.Time, bands ...LimiterOptions) (*Limiter, error) {
+	return newLimiter("httpx.NewLimiterOf", clock, bands)
+}
+
+// newLimiter is NewLimiter and NewLimiterOf, named made in their errors.
+func newLimiter(made string, clock func() time.Time, bands []LimiterOptions) (*Limiter, error) {
+	var errs []error
+	if len(bands) == 0 {
+		errs = append(errs, explain.New(ErrInvalid, "%s was given no options to limit by, %s", made, bug))
+	}
+	l := &Limiter{clock: clock, buckets: make(map[bucketKey]*bucket)}
+	for _, o := range bands {
+		errs = append(errs, o.problems(made)...)
+		l.bands = append(l.bands, band{
+			client: newRule(o.Rate, o.Burst, 1), network: newRule(o.Rate, o.Burst, networkFactor), idle: o.Idle,
+		})
+		l.maxEntries += o.MaxEntries
+	}
 	if clock == nil {
-		errs = append(errs, explain.New(ErrInvalid, "httpx.NewLimiter was given no clock, %s", bug))
+		errs = append(errs, explain.New(ErrInvalid, "%s was given no clock, %s", made, bug))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Limiter{
-		client:     newRule(o.Rate, o.Burst, 1),
-		network:    newRule(o.Rate, o.Burst, networkFactor),
-		idle:       o.Idle,
-		maxEntries: o.MaxEntries,
-		clock:      clock,
-		buckets:    make(map[netip.Prefix]*bucket),
-	}, nil
+	return l, nil
 }
 
 // Middleware returns the middleware that serves a request only when each
@@ -295,23 +348,28 @@ func (l *Limiter) Len() int {
 	return len(l.buckets)
 }
 
-// admit takes a token from each bucket of r's client, as ip finds it, and
-// reports whether each had one. When one did not, it returns how long
-// until all do.
+// admit takes a token from each bucket of r's client, as ip finds it, in
+// every band, and reports whether each had one. When one did not, it
+// returns how long until all do.
 func (l *Limiter) admit(r *http.Request, ip ClientIP) (time.Duration, bool) {
 	a, ok := ip(r)
 	a = plain(a)
-	switch {
-	case !ok || !a.IsValid():
-		return l.take(claim{rule: l.client})
-	case a.Is4():
-		return l.take(claim{key: netip.PrefixFrom(a, 32), rule: l.client})
-	default:
-		return l.take(
-			claim{key: netip.PrefixFrom(a, 64).Masked(), rule: l.client},
-			claim{key: netip.PrefixFrom(a, 48).Masked(), rule: l.network},
-		)
+	claims := make([]claim, 0, 2*len(l.bands))
+	for i, b := range l.bands {
+		at := func(p netip.Prefix, rl rule) claim {
+			return claim{key: bucketKey{band: i, prefix: p}, rule: rl, idle: b.idle}
+		}
+		switch {
+		case !ok || !a.IsValid():
+			claims = append(claims, at(netip.Prefix{}, b.client))
+		case a.Is4():
+			claims = append(claims, at(netip.PrefixFrom(a, 32), b.client))
+		default:
+			claims = append(claims, at(netip.PrefixFrom(a, 64).Masked(), b.client),
+				at(netip.PrefixFrom(a, 48).Masked(), b.network))
+		}
 	}
+	return l.take(claims...)
 }
 
 // sweepBatch bounds how many idle buckets one request forgets, so that no
@@ -397,18 +455,20 @@ func (l *Limiter) add(c claim, now time.Time) {
 	if len(l.buckets) >= l.maxEntries {
 		l.remove(l.oldest)
 	}
-	b := &bucket{key: c.key, lim: rate.NewLimiter(c.rule.limit, c.rule.burst), seen: now}
+	b := &bucket{key: c.key, lim: rate.NewLimiter(c.rule.limit, c.rule.burst), seen: now, idle: c.idle}
 	b.lim.AllowN(now, 1)
 	l.buckets[c.key] = b
 	l.pushNewest(b)
 }
 
-// sweep forgets up to sweepBatch of the buckets unused for l.idle by now,
-// those used longest ago first.
+// sweep forgets up to sweepBatch of the buckets unused for their band's
+// idle by now, those used longest ago first: it stops at the first that
+// may stay, as a day's bucket may where a few minutes' one, used as
+// long ago, may not.
 func (l *Limiter) sweep(now time.Time) {
 	for range sweepBatch {
 		b := l.oldest
-		if b == nil || now.Sub(b.seen) < l.idle {
+		if b == nil || now.Sub(b.seen) < b.idle {
 			return
 		}
 		l.remove(b)

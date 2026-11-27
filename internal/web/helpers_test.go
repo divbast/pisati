@@ -157,7 +157,8 @@ func newPisati(t testing.TB, o options) *pisati {
 }
 
 // limiters returns the account pages' limiters, each made with its
-// preset, reading the time from clock, failing the test on an error.
+// presets, the sign-in's of both its bands, reading the time from clock,
+// failing the test on an error.
 func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 	t.Helper()
 	made := func(o httpx.LimiterOptions) *httpx.Limiter {
@@ -167,8 +168,12 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		}
 		return l
 	}
+	signIn, err := httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
+	if err != nil {
+		t.Fatalf("NewLimiterOf: %v", err)
+	}
 	return web.Limiters{
-		SignIn:     made(httpx.SignInLimiterOptions()),
+		SignIn:     signIn,
 		NewAccount: made(httpx.NewAccountLimiterOptions()),
 		Setup:      made(httpx.SetupLimiterOptions()),
 	}

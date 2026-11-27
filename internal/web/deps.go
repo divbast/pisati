@@ -44,8 +44,10 @@ type Deps struct {
 }
 
 // Limiters are the per-IP limiters of the account pages, each a Limiter
-// of its own, made with its preset: SignIn, with
-// httpx.SignInLimiterOptions, limits every step of a sign-in; NewAccount,
+// of its own, made with its presets: SignIn, with
+// httpx.SignInLimiterOptions and httpx.SignInDailyLimiterOptions at once,
+// as httpx.NewLimiterOf makes one, limits every step of a sign-in by the 5
+// minutes and by the day; NewAccount,
 // with httpx.NewAccountLimiterOptions, the forms that make an account;
 // and Setup, with httpx.SetupLimiterOptions, the setup page. Each is
 // required.

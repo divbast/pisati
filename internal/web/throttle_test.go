@@ -163,6 +163,47 @@ func TestSignInLimiterPerIP(t *testing.T) {
 	}
 }
 
+// TestSignInLimitedByTheDay: at the pace the 5-minute limit allows, a
+// step every 12 s from one address, the day's limit refuses once its 200
+// and what it gained meanwhile are spent, with its own wait, longer than
+// the 12 s of the 5-minute one; another address passes.
+func TestSignInLimitedByTheDay(t *testing.T) {
+	t.Parallel()
+
+	clock := newTestClock(throttledAt)
+	p := newPisati(t, options{clock: clock.now})
+	const one, other = "192.0.2.1:1234", "198.51.100.7:4321"
+	step := func(remote string) *httptest.ResponseRecorder {
+		t.Helper()
+		// The second step with no flow, which hashes nothing.
+		return p.do(request{
+			method: http.MethodPost, target: "/login/code", body: url.Values{"code": {"123456"}}.Encode(),
+			remote: remote,
+		})
+	}
+	served := 0
+	var w *httptest.ResponseRecorder
+	for range 400 {
+		if w = step(one); w.Code != http.StatusOK {
+			break
+		}
+		served++
+		clock.set(clock.now().Add(12 * time.Second))
+	}
+	retry, err := strconv.Atoi(w.Header().Get("Retry-After"))
+	if w.Code != http.StatusTooManyRequests || err != nil || retry <= 12 || w.Header().Get("Cache-Control") != noStore {
+		t.Fatalf("after %d steps, the refusal = %d, Retry-After %q, Cache-Control %q; want 429, the day's wait, no-store",
+			served, w.Code, w.Header().Get("Retry-After"), w.Header().Get("Cache-Control"))
+	}
+	if served < 200 || served > 210 {
+		t.Errorf("%d steps were served before the day's limit refused, want 200 and what it gained in about 40 minutes",
+			served)
+	}
+	if w := step(other); w.Code != http.StatusOK {
+		t.Errorf("a step from another address = %d, want 200", w.Code)
+	}
+}
+
 // TestSignInSetsDeviceCookie: a sign-in sets the device cookie, and the
 // browser's next sign-in, which sends it back, gets a new token in its
 // place; a sign-in to another account adds that account's token beside

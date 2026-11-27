@@ -638,9 +638,10 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 }
 
 // accountLimiters returns the account pages' limiters, each made with its
-// preset, reading the time from clock.
+// presets, reading the time from clock: the sign-in's of its 5 minutes'
+// and its day's.
 func accountLimiters(clock func() time.Time) (web.Limiters, error) {
-	signIn, err := httpx.NewLimiter(httpx.SignInLimiterOptions(), clock)
+	signIn, err := httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
 	if err != nil {
 		return web.Limiters{}, err
 	}
