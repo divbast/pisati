@@ -3,16 +3,18 @@
 
 // The accounts a browser test's Pisati starts with, written into its
 // database before pisati serve starts: each an active user, made as the
-// operator makes one and set up, with its password hashed as Pisati
-// hashes one, and, when the test asks, a session it is signed in to,
-// while no process has the database open; then pisati user show must read
-// each back, so that a name Pisati refuses fails at once. Pisati has no
-// command that makes an account yet, and no way yet for a browser to set
-// up a second factor, which every full sign-in needs: this gives way to
-// pisati user create and enrolment once they exist.
+// operator makes one and set up, with its password hashed by Pisati's own
+// code, browserseed, under the database's pepper, and, when the test asks,
+// a session it is signed in to, which lives unused as long as browserseed
+// says Pisati's does, while no process has the database open; then pisati
+// user show must read each back, so that a name Pisati refuses fails at
+// once. Pisati has no command that makes an account yet, and no way yet
+// for a browser to set up a second factor, which every full sign-in
+// needs: this gives way to pisati user create and enrolment once they
+// exist.
 
 import { spawn } from "node:child_process";
-import { argon2Sync, createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -49,11 +51,15 @@ export function newSession(): string {
   return randomBytes(32).toString("base64url");
 }
 
-/** How long a session is live after its last use, as Pisati's is: an hour. */
-const sessionIdle = 60 * 60 * 1000;
-
-/** The argon2id settings Pisati hashes a password with. */
-const argon2 = { memory: 65_536, passes: 3, parallelism: 4, tagLength: 32 } as const;
+/**
+ * What browserseed gives for a test's users: each one's password hashed
+ * as Pisati hashes one, under the pepper of the test's database, in the
+ * users' order, and how long a session lives unused, as Pisati's does.
+ */
+interface Seeded {
+  readonly hashes: readonly string[];
+  readonly sessionIdleMilliseconds: number;
+}
 
 /** The letters of RFC 4648 base32, in lower case, as a public ID is spelt. */
 const base32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -78,26 +84,15 @@ function publicID(bytes: readonly number[]): string {
   return out;
 }
 
-/** Drops base64's padding, as a PHC string holds no padding. */
-function unpadded(base64: string): string {
-  return base64.replace(/=+$/u, "");
-}
-
-/** password's argon2id hash, in the PHC form Pisati stores. */
-function hashOf(password: string): string {
-  const salt = randomBytes(16);
-  const key = argon2Sync("argon2id", { message: password, nonce: salt, ...argon2 });
-  const settings = `m=${argon2.memory},t=${argon2.passes},p=${argon2.parallelism}`;
-  return `$argon2id$v=19$${settings}$${unpadded(salt.toString("base64"))}$${unpadded(key.toString("base64"))}`;
-}
-
 /**
  * Writes users into the database at path, which pisati migrate has made
- * and no process has open, each with its session, if it has one: signed
- * in with a passkey now, from a browser and system Pisati does not know,
- * and kept, as Pisati keeps one, by the SHA-256 of its ID's 32 bytes.
+ * and no process has open, each with the hash seeded gives its password,
+ * and its session, if it has one: signed in with a passkey now, from a
+ * browser and system Pisati does not know, kept, as Pisati keeps one, by
+ * the SHA-256 of its ID's 32 bytes, and expiring once unused as long as
+ * seeded says.
  */
-function addUsers(path: string, users: readonly User[]): void {
+function addUsers(path: string, users: readonly User[], seeded: Seeded): void {
   const db = new DatabaseSync(path);
   try {
     const insert = db.prepare(
@@ -111,12 +106,12 @@ function addUsers(path: string, users: readonly User[]): void {
       VALUES (?, ?, ?, 'passkey', 'user', 'other', 'other', ?, ?, ?, ?)`,
     );
     const now = Date.now();
-    for (const each of users) {
+    for (const [i, each] of users.entries()) {
       const made = insert.run(
         publicID([...randomBytes(16)]),
         each.username,
         randomBytes(32),
-        hashOf(each.password),
+        seeded.hashes[i] ?? "",
         now,
         now,
       );
@@ -129,7 +124,7 @@ function addUsers(path: string, users: readonly User[]): void {
           now,
           now,
           now,
-          now + sessionIdle,
+          now + seeded.sessionIdleMilliseconds,
         );
       }
     }
@@ -138,29 +133,76 @@ function addUsers(path: string, users: readonly User[]): void {
   }
 }
 
-/** How a pisati command ended, and what it wrote to its two streams. */
+/**
+ * How a command ended, what it wrote to stdout, and what it wrote to its
+ * two streams together.
+ */
 interface Ran {
   readonly code: number | null;
+  readonly stdout: string;
   readonly said: string;
 }
 
-/** Runs pisati with args, from binary with env alone, until it ends. */
+/**
+ * Runs binary with args and env alone, input on its stdin, until it
+ * ends.
+ */
 async function run(
   binary: string,
   args: readonly string[],
   env: Readonly<Record<string, string>>,
+  input = "",
 ): Promise<Ran> {
-  const child = spawn(binary, [...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(binary, [...args], { env, stdio: ["pipe", "pipe", "pipe"] });
+  let stdout = "";
   let said = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    stdout += chunk;
     said += chunk;
   });
   child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
     said += chunk;
   });
+  child.stdin.end(input);
   // Close comes once the process has exited and both streams have ended.
   await once(child, "close");
-  return { code: child.exitCode, said };
+  return { code: child.exitCode, stdout, said };
+}
+
+/**
+ * Has browserseed, at seeder, hash the users' passwords under the pepper
+ * of the database in state, and say how long a session lives unused,
+ * failing unless it gives a hash for each.
+ */
+async function hashed(seeder: string, state: string, users: readonly User[]): Promise<Seeded> {
+  const passwords = users.map((someone) => someone.password);
+  const { code, stdout, said } = await run(seeder, [state], {}, JSON.stringify(passwords));
+  if (code !== 0) {
+    throw new Error(`browserseed exited ${code}, saying: ${said.trim()}`);
+  }
+  const value: unknown = JSON.parse(stdout);
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "hashes" in value &&
+    "sessionIdleMilliseconds" in value
+  ) {
+    const {
+      hashes,
+      sessionIdleMilliseconds,
+    }: { hashes: unknown; sessionIdleMilliseconds: unknown } = value;
+    if (
+      Array.isArray(hashes) &&
+      hashes.length === passwords.length &&
+      hashes.every((hash: unknown) => typeof hash === "string") &&
+      typeof sessionIdleMilliseconds === "number"
+    ) {
+      return { hashes, sessionIdleMilliseconds };
+    }
+  }
+  throw new Error(
+    `browserseed wrote ${stdout.trim()}, not a hash for each of ${passwords.length} passwords`,
+  );
 }
 
 /**
@@ -189,12 +231,14 @@ async function check(
 
 /**
  * When there are users, makes the database in state with pisati migrate,
- * writes them into it, and has pisati user show read each back, each read
- * a command of its own, beside the others. Every command runs from binary
- * with env alone.
+ * has browserseed, at seeder, hash their passwords, writes them into it,
+ * and has pisati user show read each back, each read a command of its
+ * own, beside the others. Every pisati command runs from binary with env
+ * alone.
  */
 export async function seed(
   binary: string,
+  seeder: string,
   env: Readonly<Record<string, string>>,
   state: string,
   users: readonly User[],
@@ -206,7 +250,7 @@ export async function seed(
   if (migrated.code !== 0) {
     throw new Error(`pisati migrate exited ${migrated.code}, saying: ${migrated.said.trim()}`);
   }
-  addUsers(join(state, "pisati.db"), users);
+  addUsers(join(state, "pisati.db"), users, await hashed(seeder, state, users));
   await Promise.all(
     users.map(async (someone) => {
       await check(binary, env, someone);

@@ -29,23 +29,29 @@ func TestSealedFields(t *testing.T) {
 		{Table: "users", IDColumn: "id", Column: "totp_secret"},
 		{Table: "flows", IDColumn: "id", Column: "payload"},
 		{Table: "throttle_key", IDColumn: "id", Column: "sealed"},
+		{Table: "password_pepper", IDColumn: "id", Column: "sealed"},
 	}
 	got := app.SealedFields()
 	if !slices.Equal(got, want) {
 		t.Fatalf("SealedFields = %v, want %v", got, want)
 	}
-	if app.TOTPField() != want[0] || app.FlowField() != want[1] || app.ThrottleKeyField() != want[2] {
-		t.Errorf("TOTPField, FlowField, ThrottleKeyField = %v, %v, %v; want %v", app.TOTPField(), app.FlowField(),
-			app.ThrottleKeyField(), want)
+	if app.TOTPField() != want[0] || app.FlowField() != want[1] || app.ThrottleKeyField() != want[2] ||
+		app.PepperField() != want[3] {
+		t.Errorf("TOTPField, FlowField, ThrottleKeyField, PepperField = %v, %v, %v, %v; want %v", app.TOTPField(),
+			app.FlowField(), app.ThrottleKeyField(), app.PepperField(), want)
 	}
 	got[0].Column = "changed"
 	if app.SealedFields()[0] != want[0] {
 		t.Error("a change to the list SealedFields returned changed the next one")
 	}
 	// Each opens only in its own row of its own column.
-	if a, b, c := string(app.TOTPField().Assoc(1)), string(app.FlowField().Assoc(1)),
-		string(app.ThrottleKeyField().Assoc(1)); a == b || b == c || a == c {
-		t.Error("two fields share associated data")
+	seen := map[string]bool{}
+	for _, f := range want {
+		if a := string(f.Assoc(1)); seen[a] {
+			t.Errorf("%v shares its associated data with another field", f)
+		} else {
+			seen[a] = true
+		}
 	}
 }
 
@@ -227,6 +233,9 @@ func TestOpenKeyringRefusesLostDataKeys(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "throttle_key.sealed"},
+		{"the sealed pepper", func(t *testing.T, s *store.Store, k *crypto.Keyring) {
+			loadPepper(t, s, k)
+		}, "password_pepper.sealed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := newStore(t)

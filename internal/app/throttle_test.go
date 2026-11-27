@@ -691,7 +691,7 @@ func TestNoResetOnSuccess(t *testing.T) {
 // may go on: a right password until right is closed, any other until
 // wrong is. It signals entered as each call comes in.
 type heldVerifier struct {
-	inner        verify
+	inner        hasher
 	entered      chan struct{}
 	wrong, right chan struct{}
 	wrongOnce    sync.Once
@@ -717,6 +717,10 @@ func (v *heldVerifier) Verify(ctx context.Context, p auth.Password, h auth.Hash)
 		return nil, ctx.Err()
 	}
 	return verdict, err
+}
+
+func (v *heldVerifier) Hash(ctx context.Context, p auth.Password) (auth.Hash, error) {
+	return v.inner.Hash(ctx, p)
 }
 
 func (v *heldVerifier) letWrongGo() { v.wrongOnce.Do(func() { close(v.wrong) }) }
@@ -1357,13 +1361,17 @@ func TestNoDeviceWithoutASession(t *testing.T) {
 // deletingVerifier verifies with inner, after it has run then, as an
 // account deleted while its password is checked.
 type deletingVerifier struct {
-	inner verify
+	inner hasher
 	then  func()
 }
 
 func (v deletingVerifier) Verify(ctx context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error) {
 	v.then()
 	return v.inner.Verify(ctx, p, h)
+}
+
+func (v deletingVerifier) Hash(ctx context.Context, p auth.Password) (auth.Hash, error) {
+	return v.inner.Hash(ctx, p)
 }
 
 // TestDeletedMidAttempt: an account deleted while its password is checked

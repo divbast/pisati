@@ -392,7 +392,7 @@ type running struct {
 // start makes everything serve runs, in the database st has open: the
 // keyring, the jobs Client, the sessions, the security log, the accounts,
 // the settings, the flows, the credentials, the sign-in throttle, the
-// password hasher and the sign-in, with a first round of their sweeps,
+// password pepper and hasher, and the sign-in, with a first round of their sweeps,
 // telemetry, both listeners' handlers, and, last, the two listeners. On an
 // error it leaves nothing open but st.
 func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *state, log *slog.Logger, l *life) (_ *running, err error) {
@@ -436,15 +436,21 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
-	// The hasher makes its decoy now, one hash's time, so that the first
-	// sign-in of a name no account has costs what every later one does.
-	hasher, err := app.NewHasher(ctx, h.Rand)
+	// The pepper every password is hashed under, made on the first start.
+	// The hasher makes its decoy under it now, one hash's time, so that
+	// the first sign-in of a name no account has costs what every later one
+	// does.
+	pepper, err := app.LoadPepper(ctx, st.db, keyring, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	hasher, err := app.NewHasher(ctx, pepper, h.Rand)
 	if err != nil {
 		return nil, err
 	}
 	signIn, err := app.NewSignIn(app.SignInDeps{
 		Store: st.db, Accounts: accounts, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog,
-		Throttle: throttle, Verifier: hasher,
+		Throttle: throttle, Hasher: hasher,
 	})
 	if err != nil {
 		return nil, err

@@ -84,11 +84,8 @@ func TestCheckPasswordRules(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CheckPassword(%d characters with spaces at each end): %v", len(spaced), err)
 		}
-		var salt auth.Salt
-		if _, err := rand.Read(salt[:]); err != nil {
-			t.Fatal(err)
-		}
-		h, err := auth.HashPassword(p, salt, auth.DefaultParams())
+		pepper := testPepper(t)
+		h, err := hashWithParams(p, pepper, auth.DefaultParams())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +96,7 @@ func TestCheckPasswordRules(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := auth.Verify(typedP, h).(auth.Match); ok != want {
+			if _, ok := auth.Verify(typedP, pepper, h).(auth.Match); ok != want {
 				t.Errorf("the password taken matches %q: %t, want %t", typed, ok, want)
 			}
 		}
@@ -138,10 +135,8 @@ func TestSetPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Hashed first, outside any transaction, as every caller must.
-	hasher, err := app.NewHasher(t.Context(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pepper := loadPepper(t, s, k)
+	hasher := newHasher(t, pepper)
 	h, err := hasher.Hash(t.Context(), p)
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +148,7 @@ func TestSetPassword(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the stored password: %v", err)
 	}
-	if _, ok := auth.Verify(p, stored).(auth.Match); !ok {
+	if _, ok := auth.Verify(p, pepper, stored).(auth.Match); !ok {
 		t.Error("the stored hash does not match the password")
 	}
 

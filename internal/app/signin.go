@@ -26,18 +26,21 @@ const SecondStepTries = 5
 // flow or the session it would have made.
 var errThrottled = errors.New("the throttle holds the attempt back")
 
-// verifier says whether a password is the one a stored hash was made
-// from, as Hasher.Verify does: the zero Hash stands for an account with
-// no password, or none at all, and costs as much to check as a real one.
-type verifier interface {
+// passwordHasher checks passwords against their hashes, and hashes them,
+// as Hasher does: Verify says whether a password is the one a stored hash
+// was made from, the zero Hash standing for an account with no password,
+// or none at all, at the cost of a real one; Hash makes the hash a rehash
+// stores.
+type passwordHasher interface {
 	Verify(ctx context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error)
+	Hash(ctx context.Context, p auth.Password) (auth.Hash, error)
 }
 
 // SignInDeps is what NewSignIn builds SignIn from, each required: the
 // store the sign-in's transactions run in; the use cases whose accounts,
 // credentials, flows, sessions and security log it reads and writes;
-// Throttle, which slows guessing; and Verifier, which checks passwords,
-// the Hasher in main.
+// Throttle, which slows guessing; and Hasher, which checks passwords and
+// hashes them again, the Hasher in main.
 type SignInDeps struct {
 	Store       *store.Store
 	Accounts    *Accounts
@@ -46,7 +49,7 @@ type SignInDeps struct {
 	Sessions    *Sessions
 	Log         *SecurityLog
 	Throttle    *Throttle
-	Verifier    verifier
+	Hasher      passwordHasher
 }
 
 // SignIn signs a browser in with a password and then, where the account
@@ -63,12 +66,12 @@ type SignIn struct {
 	sessions *Sessions
 	log      *SecurityLog
 	throttle *Throttle
-	verify   verifier
+	hasher   passwordHasher
 }
 
 // NewSignIn returns the SignIn d describes, or an error naming each of d's
 // fields that is missing: a store Open did not return, a use case its
-// constructor did not make, or no Verifier.
+// constructor did not make, or no Hasher.
 func NewSignIn(d SignInDeps) (*SignIn, error) {
 	var errs []error
 	missing := func(field, what string) {
@@ -95,15 +98,15 @@ func NewSignIn(d SignInDeps) (*SignIn, error) {
 	if d.Throttle.Made() != nil {
 		missing("Throttle", "a Throttle that NewThrottle made")
 	}
-	if d.Verifier == nil {
-		missing("Verifier", "the password verifier, a Hasher")
+	if d.Hasher == nil {
+		missing("Hasher", "the password hasher, a Hasher")
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	return &SignIn{
 		store: d.Store, accounts: d.Accounts, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log,
-		throttle: d.Throttle, verify: d.Verifier,
+		throttle: d.Throttle, hasher: d.Hasher,
 	}, nil
 }
 
@@ -195,7 +198,15 @@ var (
 //     that is not active, the answer to a wrong password. An account gone
 //     since its password was checked, or whose password has been cleared
 //     since, gets the answer to a wrong password too. All of it runs in
-//     one write transaction, after the hashing.
+//     one write transaction, after the hashing. When the right password's
+//     hash was made with other params than today's, as auth.Match's
+//     NeedsRehash says, and the step comes to a second step, a passkey to
+//     prove or a session, the password is hashed again, after that
+//     transaction has committed, and the new hash stored in a short one,
+//     in place of the one checked, as OWASP's Password Storage Cheat
+//     Sheet upgrades a work factor at the next sign-in. An answer that
+//     shows nothing of the password, a wrong password's or a held-back
+//     one's, never costs that second hash.
 //
 // Every attempt reads the database once, in one statement that finds the
 // account and its hash, for a name that is no username too. Then the
@@ -229,11 +240,13 @@ func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error
 	if !admitted {
 		return &Throttled{RetryAfter: wait}, nil
 	}
-	verdict, err := s.verify.Verify(ctx, typed(a.Password), hash)
+	p := typed(a.Password)
+	verdict, err := s.hasher.Verify(ctx, p, hash)
 	if err != nil {
 		return nil, err
 	}
-	if _, match := verdict.(auth.Match); !match || !found {
+	match, ok := verdict.(auth.Match)
+	if !ok || !found {
 		wait, admitted, err := s.throttle.Record(ctx, who, a.Device, throttle.Failed)
 		switch {
 		case err != nil:
@@ -255,7 +268,41 @@ func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error
 	if err != nil {
 		return nil, err
 	}
+	if match.NeedsRehash && passwordTaken(r) {
+		if err := s.rehash(ctx, acct.ID, hash, p); err != nil {
+			return nil, err
+		}
+	}
 	return r, nil
+}
+
+// passwordTaken reports whether r, what a right password came to, says
+// that the password was right: a session, a second step or a passkey to
+// prove, and not the answer to a wrong password, nor a held-back one.
+func passwordTaken(r Result) bool {
+	switch r.(type) {
+	case *SignedIn, *NeedSecondFactor, *NeedPasskey:
+		return true
+	case *WrongCredentials, *Throttled, *WrongCode, *StartOver, *AlreadyDone, *Continue:
+		return false
+	default:
+		return false
+	}
+}
+
+// rehash hashes p, the right password of the account user, again, with
+// today's params, and stores the new hash in place of checked, the hash p
+// was checked against, in a write transaction of its own, which changes
+// nothing when the account no longer holds checked. The hashing runs
+// before that transaction begins, as every hashing does.
+func (s *SignIn) rehash(ctx context.Context, user auth.UserID, checked auth.Hash, p auth.Password) error {
+	rehashed, err := s.hasher.Hash(ctx, p)
+	if err != nil {
+		return err
+	}
+	return s.store.InTx(ctx, func(q *storedb.Queries) error {
+		return s.creds.rehashPassword(ctx, q, user, checked, rehashed)
+	})
 }
 
 // rightPassword is Password's step once a's password was right for the

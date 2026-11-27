@@ -139,7 +139,8 @@ func sealedPair(t *testing.T, db *store.Store, user auth.UserID) (totp, flow []b
 
 // TestServeRefusesLostDataKeys: a database that has lost its data keys,
 // but holds values they sealed, is refused, naming each field, rather
-// than given new keys that open none of them.
+// than given new keys that open none of them. The first serve has sealed
+// the pepper already.
 func TestServeRefusesLostDataKeys(t *testing.T) {
 	s := newSite(t)
 	if code := s.serve(t).stop(); code != 0 {
@@ -158,8 +159,8 @@ func TestServeRefusesLostDataKeys(t *testing.T) {
 			t.Errorf("pisati %s = %d, want 1", strings.Join(args, " "), r.code)
 		}
 		for _, want := range []string{
-			"the database " + path + " holds values that data keys encrypted, in users.totp_secret and flows.payload, but " +
-				"the row that holds those keys is gone, so the database is damaged.",
+			"the database " + path + " holds values that data keys encrypted, in users.totp_secret, flows.payload and " +
+				"password_pepper.sealed, but the row that holds those keys is gone, so the database is damaged.",
 			"Restore the database from a backup, with the main key that encrypts its data keys",
 		} {
 			if !strings.Contains(r.stderr, want) {

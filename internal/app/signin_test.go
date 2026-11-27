@@ -35,16 +35,18 @@ var cheapParams = auth.Params{Memory: 8, Time: 1, Threads: 1}
 // chromeOnLinux is an agent other than firefoxOnMac and safariOnIOS.
 var chromeOnLinux = auth.Agent{Browser: auth.BrowserChrome, System: auth.SystemLinux}
 
-// verify is what SignInDeps.Verifier takes, as the tests name it.
-type verify interface {
+// hasher is what SignInDeps.Hasher takes, as the tests name it.
+type hasher interface {
 	Verify(ctx context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error)
+	Hash(ctx context.Context, p auth.Password) (auth.Hash, error)
 }
 
-// countingVerifier is the tests' verifier: it verifies with inner, and
-// counts every call.
+// countingVerifier is the tests' hasher: it verifies and hashes with
+// inner, and counts every call of each.
 type countingVerifier struct {
-	inner verify
-	calls atomic.Int64
+	inner  hasher
+	calls  atomic.Int64
+	hashes atomic.Int64
 }
 
 func (v *countingVerifier) Verify(ctx context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error) {
@@ -52,38 +54,59 @@ func (v *countingVerifier) Verify(ctx context.Context, p auth.Password, h auth.H
 	return v.inner.Verify(ctx, p, h)
 }
 
-// cheapVerifier verifies as the Hasher does: a hash with the params it was
-// made with, and the zero Hash, which stands for no account, against a
-// decoy, here one made with cheapParams.
+func (v *countingVerifier) Hash(ctx context.Context, p auth.Password) (auth.Hash, error) {
+	v.hashes.Add(1)
+	return v.inner.Hash(ctx, p)
+}
+
+// cheapVerifier checks and hashes passwords as the Hasher does, under
+// testPepper, but with cheapParams: a hash with the params it was made
+// with, and the zero Hash, which stands for no account, against a decoy.
+// Its hashes are cheap for speed, which is no reason to hash them again,
+// so a Match never asks for a rehash: the rehash's own tests use the real
+// Hasher.
 type cheapVerifier struct {
-	decoy auth.Hash
+	pepper auth.Pepper
+	decoy  auth.Hash
 }
 
 func newCheapVerifier(t testing.TB) cheapVerifier {
 	t.Helper()
-	return cheapVerifier{decoy: cheapHash(t, "a decoy that no account has")}
+	return cheapVerifier{pepper: testPepper(t), decoy: cheapHash(t, "a decoy that no account has")}
 }
 
 func (v cheapVerifier) Verify(_ context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error) {
 	if h.String() == "" {
-		auth.Verify(p, v.decoy)
+		auth.Verify(p, v.pepper, v.decoy)
 		return auth.Mismatch{}, nil
 	}
-	return auth.Verify(p, h), nil
+	if _, ok := auth.Verify(p, v.pepper, h).(auth.Match); ok {
+		return auth.Match{}, nil
+	}
+	return auth.Mismatch{}, nil
 }
 
-// cheapHash returns raw's hash, made with cheapParams.
+func (v cheapVerifier) Hash(_ context.Context, p auth.Password) (auth.Hash, error) {
+	return hashWithParams(p, v.pepper, cheapParams)
+}
+
+// hashWithParams returns p's hash under pepper, made with params.
+func hashWithParams(p auth.Password, pepper auth.Pepper, params auth.Params) (auth.Hash, error) {
+	var salt auth.Salt
+	if _, err := rand.Read(salt[:]); err != nil {
+		return auth.Hash{}, err
+	}
+	return auth.HashPassword(p, pepper, salt, params)
+}
+
+// cheapHash returns raw's hash under testPepper, made with cheapParams.
 func cheapHash(t testing.TB, raw string) auth.Hash {
 	t.Helper()
 	p, err := auth.ParsePassword(raw)
 	if err != nil {
 		t.Fatalf("ParsePassword: %v", err)
 	}
-	var salt auth.Salt
-	if _, err := rand.Read(salt[:]); err != nil {
-		t.Fatal(err)
-	}
-	h, err := auth.HashPassword(p, salt, cheapParams)
+	h, err := hashWithParams(p, testPepper(t), cheapParams)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
@@ -121,7 +144,7 @@ func newSignInWorld(t *testing.T) *signInWorld {
 
 // newSignInWorldOn returns a sign-in on s, reading the time from now and
 // verifying with inner, counted.
-func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner verify) *signInWorld {
+func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner hasher) *signInWorld {
 	t.Helper()
 	k, _ := newKeyring(t, s)
 	w := &signInWorld{s: s, now: now, keys: k, verifier: &countingVerifier{inner: inner}}
@@ -150,7 +173,7 @@ func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner 
 func (w *signInWorld) deps() app.SignInDeps {
 	return app.SignInDeps{
 		Store: w.s, Accounts: w.accounts, Credentials: w.creds, Flows: w.flows, Sessions: w.sessions, Log: w.log,
-		Throttle: w.throttle, Verifier: w.verifier,
+		Throttle: w.throttle, Hasher: w.verifier,
 	}
 }
 
@@ -402,7 +425,7 @@ func (w *signInWorld) flowOf(t *testing.T, tok auth.Token) app.Flow {
 // verifier is the real Hasher.
 func TestPasswordStepSameAnswer(t *testing.T) {
 	s, _ := newStore(t)
-	h := newHasher(t)
+	h := newHasher(t, testPepper(t))
 	w := newSignInWorldOn(t, s, newFakeClock(at).now, h)
 	alice := w.account(t, "alice", account.RoleUser, account.StateActive)
 	stored, err := h.Hash(t.Context(), password(t, alicePhrase))
@@ -1080,7 +1103,7 @@ func TestSecondFactorRefusesNoCode(t *testing.T) {
 // TestNewSignInRefuses: a sign-in without one of its use cases, or with
 // one its constructor did not make, is refused, each such field named.
 func TestNewSignInRefuses(t *testing.T) {
-	fields := []string{"Store", "Accounts", "Credentials", "Flows", "Sessions", "Log", "Throttle", "Verifier"}
+	fields := []string{"Store", "Accounts", "Credentials", "Flows", "Sessions", "Log", "Throttle", "Hasher"}
 	if s, err := app.NewSignIn(app.SignInDeps{}); err == nil || s != nil {
 		t.Errorf("NewSignIn(SignInDeps{}) = %v, %v; want nil and an error", s, err)
 	} else {
@@ -1099,7 +1122,7 @@ func TestNewSignInRefuses(t *testing.T) {
 		"Sessions":    func(d *app.SignInDeps) { d.Sessions = &app.Sessions{} },
 		"Log":         func(d *app.SignInDeps) { d.Log = &app.SecurityLog{} },
 		"Throttle":    func(d *app.SignInDeps) { d.Throttle = &app.Throttle{} },
-		"Verifier":    func(d *app.SignInDeps) { d.Verifier = nil },
+		"Hasher":      func(d *app.SignInDeps) { d.Hasher = nil },
 	} {
 		d := w.deps()
 		change(&d)
@@ -1124,4 +1147,166 @@ func TestNewSignInRefuses(t *testing.T) {
 	if err := zero.Made(); err == nil {
 		t.Error("the zero SignIn's Made = nil, want an error")
 	}
+}
+
+// changingHasher hashes with inner, after it has run then, as a password
+// changed while the sign-in that rehashes it hashes it again.
+type changingHasher struct {
+	hasher
+	then func()
+}
+
+func (h changingHasher) Hash(ctx context.Context, p auth.Password) (auth.Hash, error) {
+	h.then()
+	return h.hasher.Hash(ctx, p)
+}
+
+// TestSignInRehashes: a right password whose hash was made with other
+// params than today's is hashed again at the sign-in's first step, with
+// today's, once the step has come to a session, a second step or a
+// passkey to prove, and the new hash takes the old one's place: once, as
+// the next sign-in has nothing to do. Here the hasher is the real Hasher,
+// and the old hash is one made with cheapParams, under the same pepper.
+func TestSignInRehashes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(w *signInWorld, id auth.UserID)
+		want func(t *testing.T, r app.Result)
+	}{
+		{"a password alone", func(*signInWorld, auth.UserID) {}, func(t *testing.T, r app.Result) {
+			if _, ok := r.(*app.SignedIn); !ok {
+				t.Fatalf("Password = %T, want *app.SignedIn", r)
+			}
+		}},
+		{"before a second step", func(w *signInWorld, id auth.UserID) { w.totp(t, id) }, func(t *testing.T, r app.Result) {
+			if _, ok := r.(*app.NeedSecondFactor); !ok {
+				t.Fatalf("Password = %T, want *app.NeedSecondFactor", r)
+			}
+		}},
+		{"before a passkey", func(w *signInWorld, id auth.UserID) { w.passkey(t, id) }, func(t *testing.T, r app.Result) {
+			if _, ok := r.(*app.NeedPasskey); !ok {
+				t.Fatalf("Password = %T, want *app.NeedPasskey", r)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := newStore(t)
+			pepper := testPepper(t)
+			h := newHasher(t, pepper)
+			w := newSignInWorldOn(t, s, newFakeClock(at).now, h)
+			alice := w.account(t, "alice", account.RoleUser, account.StateActive)
+			p := password(t, alicePhrase)
+			old, err := hashWithParams(p, pepper, cheapParams)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := w.creds.SetPasswordHash(t.Context(), alice.ID, old); err != nil {
+				t.Fatal(err)
+			}
+			tc.set(w, alice.ID)
+
+			tc.want(t, w.attempt(t, attemptOf("alice", alicePhrase, firefoxOnMac)))
+			rehashed := storedPassword(t, s, alice.ID)
+			if rehashed == old.PHC() || !strings.HasPrefix(rehashed, "$argon2id$v=19$m=65536,t=3,p=4,pepper=1$") {
+				t.Fatalf("after the sign-in, the stored hash is %s, want a new one with today's params",
+					strings.SplitAfterN(rehashed, "$", 5)[3])
+			}
+			back, err := auth.ParseHash(rehashed)
+			if err != nil {
+				t.Fatalf("ParseHash(the new hash): %v", err)
+			}
+			if v, err := h.Verify(t.Context(), p, back); err != nil || v != (auth.Match{}) {
+				t.Errorf("the new hash checks the password as %#v, %v; want a Match that needs nothing", v, err)
+			}
+			if n := w.verifier.hashes.Load(); n != 1 {
+				t.Errorf("the sign-in hashed %d times, want once", n)
+			}
+
+			tc.want(t, w.attempt(t, attemptOf("alice", alicePhrase, firefoxOnMac)))
+			if again := storedPassword(t, s, alice.ID); again != rehashed {
+				t.Error("the next sign-in hashed the password again")
+			}
+			if n := w.verifier.hashes.Load(); n != 1 {
+				t.Errorf("after the next sign-in, %d hashes, want the one", n)
+			}
+		})
+	}
+}
+
+// TestSignInRehashesOnlyWhatItTakes: an attempt whose answer shows nothing
+// of the password, a wrong password's, an account's that is not active,
+// or a held-back one's, never hashes the password again, so that it costs
+// what a wrong one does; and a rehash never replaces a password changed
+// while it hashed.
+func TestSignInRehashesOnlyWhatItTakes(t *testing.T) {
+	s, _ := newStore(t)
+	pepper := testPepper(t)
+	var w *signInWorld
+	var change func()
+	w = newSignInWorldOn(t, s, newFakeClock(at).now, changingHasher{hasher: newHasher(t, pepper), then: func() {
+		if change != nil {
+			change()
+		}
+	}})
+	p := password(t, alicePhrase)
+	oldHash := func(t *testing.T, id auth.UserID) string {
+		t.Helper()
+		old, err := hashWithParams(p, pepper, cheapParams)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.creds.SetPasswordHash(t.Context(), id, old); err != nil {
+			t.Fatal(err)
+		}
+		return old.PHC()
+	}
+	wantUnchanged := func(t *testing.T, id auth.UserID, old, when string) {
+		t.Helper()
+		if storedPassword(t, s, id) != old {
+			t.Errorf("%s: the stored hash changed", when)
+		}
+		if n := w.verifier.hashes.Load(); n != 0 {
+			t.Errorf("%s: %d hashes, want none", when, n)
+		}
+	}
+
+	alice := w.account(t, "alice", account.RoleUser, account.StateActive)
+	old := oldHash(t, alice.ID)
+	wantResult(t, "a wrong password", w.attempt(t, attemptOf("alice", alicePhrase+"!", firefoxOnMac)), &app.WrongCredentials{})
+	wantUnchanged(t, alice.ID, old, "a wrong password")
+
+	for _, st := range []account.State{account.StatePending, account.StateDisabled} {
+		name := "pat-" + st.String()
+		pat := w.account(t, name, account.RoleUser, st)
+		old := oldHash(t, pat.ID)
+		wantResult(t, name, w.attempt(t, attemptOf(name, alicePhrase, firefoxOnMac)), &app.WrongCredentials{})
+		wantUnchanged(t, pat.ID, old, "the right password of a "+st.String()+" account")
+	}
+
+	held := w.account(t, "held", account.RoleUser, account.StateActive)
+	old = oldHash(t, held.ID)
+	w.setFailures(t, "held", 6)
+	if r := w.attempt(t, attemptOf("held", alicePhrase, firefoxOnMac)); !isThrottled(r) {
+		t.Fatalf("Password = %T, want *app.Throttled", r)
+	}
+	wantUnchanged(t, held.ID, old, "a held-back right password")
+
+	// The password changes, as a reset sets a new one, while the sign-in
+	// hashes the old one again: the new password stays.
+	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
+	oldHash(t, bob.ID)
+	changed := cheapHash(t, "a password set while bob signed in").PHC()
+	change = func() { exec(t, s, `UPDATE users SET password_hash = ? WHERE id = ?`, changed, bob.ID) }
+	if _, ok := w.attempt(t, attemptOf("bob", alicePhrase, firefoxOnMac)).(*app.SignedIn); !ok {
+		t.Fatal("bob's right password did not sign in")
+	}
+	if got := storedPassword(t, s, bob.ID); got != changed {
+		t.Errorf("the rehash replaced the password set meanwhile")
+	}
+}
+
+// isThrottled reports whether r is *app.Throttled.
+func isThrottled(r app.Result) bool {
+	_, ok := r.(*app.Throttled)
+	return ok
 }

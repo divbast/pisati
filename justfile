@@ -434,7 +434,9 @@ dev:
 # against this platform's baselines under test/browser/baselines. Each
 # test starts its own Pisati, as test/browser/fixtures.ts says: pisati
 # serve, built here from the tree, serving the production build of the
-# front end that go:embed compiles in, so no Vite runs. Playwright fetches
+# front end that go:embed compiles in, so no Vite runs, beside
+# cmd/browserseed, built here too, which hashes the test accounts'
+# passwords as Pisati does. Playwright fetches
 # the browsers its release drives the first time; on Linux their system
 # libraries come first, from playwright install-deps, as root. ARGS go to
 # playwright test: --update-snapshots writes this platform's baselines
@@ -453,7 +455,7 @@ browser *ARGS:
     finish() {
         pkill -KILL -f -- "${run}/pisati" || true
         if [[ "${keep}" == yes ]]; then
-            rm -f -- "${run}/pisati"
+            rm -f -- "${run}/pisati" "${run}/browserseed"
         else
             rm -rf -- "${run}"
         fi
@@ -462,9 +464,11 @@ browser *ARGS:
     {{ just_executable() }} fe-build
     results="${BROWSER_RESULTS:-${run}/results}"
     go build -o "${run}/pisati" ./cmd/pisati
+    go build -o "${run}/browserseed" ./cmd/browserseed
     pnpm exec playwright install chromium firefox webkit
     status=0
-    BROWSER_PISATI="${run}/pisati" pnpm exec playwright test --config test/browser/playwright.config.ts \
+    BROWSER_PISATI="${run}/pisati" BROWSER_SEED="${run}/browserseed" pnpm exec playwright test \
+        --config test/browser/playwright.config.ts \
         --output "${results}" "$@" || status=$?
     if [[ "${status}" -ne 0 ]]; then
         if [[ -z "${BROWSER_RESULTS:-}" ]]; then

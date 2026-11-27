@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -117,12 +119,20 @@ func TestServeSignsInWithAPassword(t *testing.T) {
 	if _, err := rand.Read(salt[:]); err != nil {
 		t.Fatal(err)
 	}
-	// The least params the hash takes, so that the check is quick: the
-	// hasher verifies with the params a hash was made with.
-	hash, err := auth.HashPassword(p, salt, auth.Params{Memory: 8, Time: 1, Threads: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Under the pepper serve made as it started, with the least params the
+	// hash takes, so that the first check is quick: the hasher verifies
+	// with the params a hash was made with, and then hashes the password
+	// again with today's.
+	var hash auth.Hash
+	withKeyring(t, s, filepath.Join(s.state, "keys", "main.key"), func(db *store.Store, k *crypto.Keyring) {
+		pepper, err := app.LoadPepper(t.Context(), db, k, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hash, err = auth.HashPassword(p, pepper, salt, auth.Params{Memory: 8, Time: 1, Threads: 1}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	execIn(t, s.state, `UPDATE users SET password_hash = ? WHERE id = ?`, hash.PHC(), alice.ID)
 
 	public := fmt.Sprintf("http://127.0.0.1:%d", s.public)
@@ -198,6 +208,17 @@ func TestServeSignsInWithAPassword(t *testing.T) {
 	}
 	if a.device == nil || a.device.MaxAge != 365*24*60*60 || !a.device.HttpOnly {
 		t.Errorf("the right password set the device cookie %t; want one for a year, HttpOnly", a.device != nil)
+	}
+	var rehashed string
+	withStore(t, s.state, func(db *store.Store) {
+		if err := db.DB().QueryRowContext(t.Context(), `SELECT password_hash FROM users WHERE id = ?`, alice.ID).
+			Scan(&rehashed); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.HasPrefix(rehashed, "$argon2id$v=19$m=65536,t=3,p=4,pepper=1$") {
+		t.Errorf("after the right password, the stored hash is %s; want it made again with today's params",
+			strings.SplitAfterN(rehashed, "$", 5)[3])
 	}
 	if got := send(http.MethodGet, "/account", nil, a.session); got.status != http.StatusSeeOther ||
 		got.location != "/enrol" {

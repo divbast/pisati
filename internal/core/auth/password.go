@@ -8,8 +8,8 @@
 //
 // A password enters as a Password, from ParsePassword, and a stored hash
 // as a Hash, from ParseHash. CheckPassword decides whether a new password
-// may be used, HashPassword hashes it with argon2id, and Verify says
-// whether a password matches a hash. Evaluate says whether a session is
+// may be used, HashPassword hashes it with argon2id under the site's
+// Pepper, and Verify says whether a password matches a hash. Evaluate says whether a session is
 // still live, and StepUpFresh whether a sign-in is recent enough for a
 // sensitive action.
 //
@@ -54,10 +54,10 @@ var (
 
 // ErrInvalid is a value that one of this package's rules refuses, other
 // than a password or a code a user typed: a salt, Params, a stored hash,
-// a stored TOTP key, method, factor, browser or system, or random bytes
-// that are all zero. Every error the package returns for one wraps it and says which
-// rule, without repeating the value, in plain words of its own: ErrInvalid's
-// text does not show in it.
+// a pepper, a stored TOTP key, method, factor, browser or system, or
+// random bytes that are all zero. Every error the package returns for one
+// wraps it and says which rule, without repeating the value, in plain
+// words of its own: ErrInvalid's text does not show in it.
 var ErrInvalid = errors.New("auth: invalid")
 
 // refusal is an error the package returns for a value its rules refuse:

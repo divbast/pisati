@@ -23,6 +23,11 @@ import type { User } from "./users.ts";
 export interface Options {
   /** The pisati binary to serve, which just browser builds. */
   readonly pisatiBinary: string;
+  /**
+   * The browserseed binary, which just browser builds beside it, and
+   * which hashes the test's users' passwords as Pisati does.
+   */
+  readonly seedBinary: string;
 }
 
 /** Attaches what Pisati logged in dir to the test, if it logged at all. */
@@ -42,14 +47,17 @@ async function attachLog(testInfo: TestInfo, dir: string): Promise<void> {
  */
 export const test = base.extend<{ pisati: Pisati; users: readonly User[] }, Options>({
   pisatiBinary: ["", { option: true, scope: "worker" }],
+  seedBinary: ["", { option: true, scope: "worker" }],
   users: [[], { option: true }],
-  pisati: async ({ pisatiBinary, users }, use, testInfo) => {
-    if (pisatiBinary === "") {
-      throw new Error("no pisati binary: run the suite with just browser, which builds one");
+  pisati: async ({ pisatiBinary, seedBinary, users }, use, testInfo) => {
+    if (pisatiBinary === "" || seedBinary === "") {
+      throw new Error(
+        "no pisati or browserseed binary: run the suite with just browser, which builds both",
+      );
     }
     const dir = await mkdtemp(join(tmpdir(), "pisati-browser-"));
     try {
-      await serve(pisatiBinary, dir, users, use);
+      await serve(pisatiBinary, seedBinary, dir, users, use);
       if (testInfo.status !== testInfo.expectedStatus) {
         await attachLog(testInfo, dir);
       }

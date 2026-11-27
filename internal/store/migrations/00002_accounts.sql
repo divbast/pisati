@@ -193,6 +193,15 @@ CREATE TABLE throttle_key (
     sealed BLOB NOT NULL
 ) STRICT;
 
+-- The pepper every password hash is made under: one row, made when Pisati
+-- first needs it, 32 random bytes sealed with the keyring for this row, so
+-- that a copy of the database without the main key holds hashes no one
+-- can check a guess against. Its id is its version, which each hash names.
+CREATE TABLE password_pepper (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    sealed BLOB NOT NULL
+) STRICT;
+
 -- The browsers that have signed in to an account, by their device
 -- cookie's hash, each with its own count of failed sign-ins.
 -- last_failed_at is NULL while it has none; created_at is when the

@@ -157,6 +157,7 @@ func TestSecretsRedacted(t *testing.T) {
 	assertRedacted(t, rc, forms(rb[:], rc.Reveal(), strings.ReplaceAll(rc.Reveal(), "-", ""))...)
 	assertRedacted(t, key, forms([]byte(rfcKeySeed), key.Base32())...)
 	assertRedacted(t, code, forms([]byte("287082"), "287082")...)
+	assertRedacted(t, katPepper(t), forms([]byte(katPepperSeed))...)
 }
 
 // forms returns the ways a secret could show: its spellings, and its

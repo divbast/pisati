@@ -24,10 +24,16 @@ func ThrottleKeyField() crypto.Field {
 	return crypto.Field{Table: "throttle_key", IDColumn: "id", Column: "sealed"}
 }
 
+// PepperField is where the pepper every password hash is made under is
+// kept: password_pepper.sealed, sealed with the keyring for its one row.
+func PepperField() crypto.Field {
+	return crypto.Field{Table: "password_pepper", IDColumn: "id", Column: "sealed"}
+}
+
 // SealedFields returns every field Pisati seals with the keyring, a new
 // list on each call: what crypto.NewReencrypter re-seals after a
 // rotation, and what crypto.OpenKeyring looks in before it makes data
 // keys for a database that has none.
 func SealedFields() []crypto.Field {
-	return []crypto.Field{TOTPField(), FlowField(), ThrottleKeyField()}
+	return []crypto.Field{TOTPField(), FlowField(), ThrottleKeyField(), PepperField()}
 }

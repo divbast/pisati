@@ -45,6 +45,25 @@ DELETE FROM recovery_codes WHERE user_id = ? AND code_hash = ? RETURNING code_ha
 -- has left.
 SELECT count(*) FROM recovery_codes WHERE user_id = ?;
 
+-- name: ReplacePasswordHash :execrows
+-- ReplacePasswordHash stores rehashed, a new hash of the password that
+-- checked hashes, as the password hash of the account id, only while the
+-- account still holds checked, so that a hash made again never replaces a
+-- password changed meanwhile. It returns how many rows it changed: 1, or
+-- 0.
+UPDATE users SET password_hash = sqlc.arg(rehashed)
+WHERE id = sqlc.arg(id) AND password_hash = sqlc.arg(checked);
+
+-- name: PasswordPepper :one
+-- PasswordPepper returns the pepper every password hash is made under,
+-- sealed: no row before Pisati has made it.
+SELECT sealed FROM password_pepper WHERE id = 1;
+
+-- name: InsertPasswordPepper :exec
+-- InsertPasswordPepper stores sealed, the new pepper, sealed, as the one
+-- every password hash is made under.
+INSERT INTO password_pepper (id, sealed) VALUES (1, ?);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

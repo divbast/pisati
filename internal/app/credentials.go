@@ -29,19 +29,19 @@ const FieldPassword Field = "password"
 const siteWord = "pisati"
 
 // Credentials keeps each account's credentials but its passkeys: its
-// password, as an argon2id hash; its TOTP key, sealed with the keyring in
-// TOTPField, with the step of the code last accepted for it, so that no
-// code is accepted twice; and its recovery codes, each kept as its
-// SHA-256 alone, and gone once used.
+// password, as an argon2id hash under the site's pepper; its TOTP key,
+// sealed with the keyring in TOTPField, with the step of the code last
+// accepted for it, so that no code is accepted twice; and its recovery
+// codes, each kept as its SHA-256 alone, and gone once used.
 //
 // Everything that changes or uses a credential runs through the Queries
 // of the caller's write transaction, so that it commits together with the
-// events and the session that go with it: setPassword, activateTOTP and
-// replaceRecoveryCodes change them; CheckTOTP and UseRecoveryCode each
-// take a code in one statement, whose row count says whether it was
-// taken, so that one code passes once however many requests bring it.
-// Its methods are safe for concurrent use. The zero Credentials has no
-// database: its methods return an error.
+// events and the session that go with it: setPassword, rehashPassword,
+// activateTOTP and replaceRecoveryCodes change them; CheckTOTP and
+// UseRecoveryCode each take a code in one statement, whose row count says
+// whether it was taken, so that one code passes once however many
+// requests bring it. Its methods are safe for concurrent use. The zero
+// Credentials has no database: its methods return an error.
 type Credentials struct {
 	store *store.Store
 	keys  *crypto.Keyring
@@ -155,6 +155,32 @@ func (c *Credentials) setPassword(ctx context.Context, q *storedb.Queries, user 
 	}
 	if n != 1 {
 		return fmt.Errorf("app.Credentials.setPassword was given the account %d, which does not exist, %s", user, bug)
+	}
+	return nil
+}
+
+// rehashPassword stores rehashed, a new hash of the password that checked
+// hashes, as the password of the account user, in place of checked, inside
+// the transaction q runs in: a password hash made again with today's
+// params. It changes nothing when the account no longer holds checked, as
+// when its password was changed or cleared meanwhile, so that a hash made
+// again never replaces a password set since. As for setPassword, rehashed
+// was made with Hasher.Hash before the transaction began. The zero Hash
+// for either, and a user that is not positive, are each a bug, and an
+// error.
+func (c *Credentials) rehashPassword(ctx context.Context, q *storedb.Queries, user auth.UserID, checked, rehashed auth.Hash) error {
+	if err := c.Made(); err != nil {
+		return err
+	}
+	old, made := checked.PHC(), rehashed.PHC()
+	if user <= 0 || old == "" || made == "" {
+		return fmt.Errorf("app.Credentials.rehashPassword was given the user ID %d and hashes of %d and %d characters, "+
+			"but it takes a user ID above 0 and two hashes, %s", user, len(old), len(made), bug)
+	}
+	if _, err := q.ReplacePasswordHash(ctx, storedb.ReplacePasswordHashParams{
+		Rehashed: sql.NullString{String: made, Valid: true}, ID: int64(user), Checked: sql.NullString{String: old, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("the account's password, hashed again, cannot be saved in the database: %w", err)
 	}
 	return nil
 }

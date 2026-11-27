@@ -139,7 +139,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.steps, err = app.NewSignIn(app.SignInDeps{
 		Store: o.store, Accounts: p.accounts, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions,
-		Log: securityLog, Throttle: p.throttle, Verifier: newCheapVerifier(t),
+		Log: securityLog, Throttle: p.throttle, Hasher: newCheapVerifier(t),
 	}); err != nil {
 		t.Fatalf("NewSignIn: %v", err)
 	}
@@ -228,38 +228,63 @@ func newKeyring(t testing.TB, s *store.Store) *crypto.Keyring {
 // with, so each check takes microseconds.
 var cheapParams = auth.Params{Memory: 8, Time: 1, Threads: 1}
 
-// cheapVerifier verifies passwords as the Hasher does: a hash with the
-// params it was made with, and the zero Hash, which stands for no
-// account, against a decoy, here one made with cheapParams.
+// testPepper returns the pepper the tests hash passwords under.
+func testPepper(t testing.TB) auth.Pepper {
+	t.Helper()
+	p, err := auth.NewPepper(1, [32]byte([]byte("the web tests' pepper, 32 bytes!")))
+	if err != nil {
+		t.Fatalf("NewPepper: %v", err)
+	}
+	return p
+}
+
+// cheapVerifier checks and hashes passwords as the Hasher does, under
+// testPepper, but with cheapParams: a hash with the params it was made
+// with, and the zero Hash, which stands for no account, against a decoy.
+// Its hashes are cheap for speed, which is no reason to hash them again,
+// so a Match never asks for a rehash.
 type cheapVerifier struct {
-	decoy auth.Hash
+	pepper auth.Pepper
+	decoy  auth.Hash
 }
 
 func newCheapVerifier(t testing.TB) cheapVerifier {
 	t.Helper()
-	return cheapVerifier{decoy: cheapHash(t, "a decoy that no account has")}
+	return cheapVerifier{pepper: testPepper(t), decoy: cheapHash(t, "a decoy that no account has")}
 }
 
 func (v cheapVerifier) Verify(_ context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error) {
 	if h.String() == "" {
-		auth.Verify(p, v.decoy)
+		auth.Verify(p, v.pepper, v.decoy)
 		return auth.Mismatch{}, nil
 	}
-	return auth.Verify(p, h), nil
+	if _, ok := auth.Verify(p, v.pepper, h).(auth.Match); ok {
+		return auth.Match{}, nil
+	}
+	return auth.Mismatch{}, nil
 }
 
-// cheapHash returns typed's hash, made with cheapParams.
+func (v cheapVerifier) Hash(_ context.Context, p auth.Password) (auth.Hash, error) {
+	return hashCheaply(p, v.pepper)
+}
+
+// hashCheaply returns p's hash under pepper, made with cheapParams.
+func hashCheaply(p auth.Password, pepper auth.Pepper) (auth.Hash, error) {
+	var salt auth.Salt
+	if _, err := rand.Read(salt[:]); err != nil {
+		return auth.Hash{}, err
+	}
+	return auth.HashPassword(p, pepper, salt, cheapParams)
+}
+
+// cheapHash returns typed's hash under testPepper, made with cheapParams.
 func cheapHash(t testing.TB, typed string) auth.Hash {
 	t.Helper()
 	p, err := auth.ParsePassword(typed)
 	if err != nil {
 		t.Fatalf("ParsePassword: %v", err)
 	}
-	var salt auth.Salt
-	if _, err := rand.Read(salt[:]); err != nil {
-		t.Fatal(err)
-	}
-	h, err := auth.HashPassword(p, salt, cheapParams)
+	h, err := hashCheaply(p, testPepper(t))
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}

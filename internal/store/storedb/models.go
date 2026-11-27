@@ -100,6 +100,11 @@ type Passkey struct {
 	LastUsedAt   sql.NullInt64
 }
 
+type PasswordPepper struct {
+	ID     int64
+	Sealed []byte
+}
+
 type RecoveryCode struct {
 	UserID   int64
 	CodeHash []byte

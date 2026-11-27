@@ -84,11 +84,14 @@ test("the sign-in and security page lists this browser's session, and signs it o
 // The suite refuses a user Pisati would refuse, before anything serves, in
 // Pisati's own words, rather than let a test fail later as if its password
 // were wrong.
-test("a test's user that Pisati refuses stops the test at once", async ({ pisatiBinary }) => {
+test("a test's user that Pisati refuses stops the test at once", async ({
+  pisatiBinary,
+  seedBinary,
+}) => {
   const dir = await mkdtemp(join(tmpdir(), "pisati-browser-"));
   try {
     await expect(
-      serve(pisatiBinary, dir, [user("admin", phrase)], async () => {
+      serve(pisatiBinary, seedBinary, dir, [user("admin", phrase)], async () => {
         await Promise.resolve();
       }),
     ).rejects.toThrow("Pisati keeps that name for itself");

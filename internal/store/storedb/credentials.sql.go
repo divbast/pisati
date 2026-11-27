@@ -75,6 +75,17 @@ func (q *Queries) GetTOTP(ctx context.Context, id int64) (GetTOTPRow, error) {
 	return i, err
 }
 
+const insertPasswordPepper = `-- name: InsertPasswordPepper :exec
+INSERT INTO password_pepper (id, sealed) VALUES (1, ?)
+`
+
+// InsertPasswordPepper stores sealed, the new pepper, sealed, as the one
+// every password hash is made under.
+func (q *Queries) InsertPasswordPepper(ctx context.Context, sealed []byte) error {
+	_, err := q.db.ExecContext(ctx, insertPasswordPepper, sealed)
+	return err
+}
+
 const insertRecoveryCode = `-- name: InsertRecoveryCode :exec
 INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)
 `
@@ -89,6 +100,43 @@ type InsertRecoveryCodeParams struct {
 func (q *Queries) InsertRecoveryCode(ctx context.Context, arg InsertRecoveryCodeParams) error {
 	_, err := q.db.ExecContext(ctx, insertRecoveryCode, arg.UserID, arg.CodeHash)
 	return err
+}
+
+const passwordPepper = `-- name: PasswordPepper :one
+SELECT sealed FROM password_pepper WHERE id = 1
+`
+
+// PasswordPepper returns the pepper every password hash is made under,
+// sealed: no row before Pisati has made it.
+func (q *Queries) PasswordPepper(ctx context.Context) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, passwordPepper)
+	var sealed []byte
+	err := row.Scan(&sealed)
+	return sealed, err
+}
+
+const replacePasswordHash = `-- name: ReplacePasswordHash :execrows
+UPDATE users SET password_hash = ?1
+WHERE id = ?2 AND password_hash = ?3
+`
+
+type ReplacePasswordHashParams struct {
+	Rehashed sql.NullString
+	ID       int64
+	Checked  sql.NullString
+}
+
+// ReplacePasswordHash stores rehashed, a new hash of the password that
+// checked hashes, as the password hash of the account id, only while the
+// account still holds checked, so that a hash made again never replaces a
+// password changed meanwhile. It returns how many rows it changed: 1, or
+// 0.
+func (q *Queries) ReplacePasswordHash(ctx context.Context, arg ReplacePasswordHashParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, replacePasswordHash, arg.Rehashed, arg.ID, arg.Checked)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setPasswordHash = `-- name: SetPasswordHash :execrows

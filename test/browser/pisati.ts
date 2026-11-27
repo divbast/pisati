@@ -173,10 +173,12 @@ async function stop(child: ChildProcess): Promise<void> {
  * listeners on loopback, the state directory, and an empty configuration
  * directory, so that it reads nothing from /etc/pisati or the suite's
  * own environment. What it logs goes to pisati.log in dir. It starts
- * with users, which seed writes into its database first.
+ * with users, which seed writes into its database first, with browserseed
+ * from seeder.
  */
 export async function serve(
   binary: string,
+  seeder: string,
   dir: string,
   users: readonly User[],
   use: (p: Pisati) => Promise<void>,
@@ -196,7 +198,7 @@ export async function serve(
       PISATI_SERVER_INTERNAL_LISTEN: `127.0.0.1:${internalPort}`,
       PISATI_STORAGE_STATE_DIR: state,
     };
-    await seed(binary, env, state, users);
+    await seed(binary, seeder, env, state, users);
     const { child, fault } = await start(binary, env, log.fd);
     try {
       await waitUntilHealthy(

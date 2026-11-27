@@ -63,34 +63,39 @@ func (p Params) check() error {
 // salt the caller forgot to fill holds.
 type Salt [16]byte
 
-// Hash is an argon2id hash of a password, with the salt and params it was
-// made with, as HashPassword makes it and ParseHash reads it. PHC gives the
-// form to store. Everything else shows only the params: String, fmt (every
-// verb), slog and encoding/json show $argon2id$v=19$m=…,t=…,p=…$[redacted],
-// also when a Hash sits in another value's unexported field. The zero Hash
-// matches no password, and its PHC and String are empty. Hashes do not
-// compare with ==, which would compare salts and keys in variable time.
+// Hash is an argon2id hash of a password under a Pepper, with the salt and
+// params it was made with and the version of its pepper, as HashPassword
+// makes it and ParseHash reads it. PHC gives the form to store. Everything
+// else shows only the params and the pepper's version: String, fmt (every
+// verb), slog and encoding/json show
+// $argon2id$v=19$m=…,t=…,p=…,pepper=…$[redacted], also when a Hash sits in
+// another value's unexported field. The zero Hash matches no password, and
+// its PHC and String are empty. Hashes do not compare with ==, which would
+// compare salts and keys in variable time.
 type Hash struct {
 	params Params
+	pepper PepperVersion
 	// A function rather than the salt and key, for the reason Password
 	// holds one: fmt prints a function as its address.
 	secret func() (Salt, [keyLen]byte)
 }
 
-// newHash returns the Hash of params, s and key, which must be valid.
-func newHash(params Params, s Salt, key [keyLen]byte) Hash {
-	return Hash{params: params, secret: func() (Salt, [keyLen]byte) { return s, key }}
+// newHash returns the Hash of params, pepper, s and key, which must be
+// valid.
+func newHash(params Params, pepper PepperVersion, s Salt, key [keyLen]byte) Hash {
+	return Hash{params: params, pepper: pepper, secret: func() (Salt, [keyLen]byte) { return s, key }}
 }
 
-// HashPassword returns p's argon2id hash, made with s and params, with a
-// 32-byte key. It returns ErrPasswordTooShort for the zero Password, and an
-// error wrapping ErrInvalid for the zero Salt or for params outside the
-// bounds Params documents.
+// HashPassword returns p's hash under pepper: argon2id of HMAC-SHA-256 of
+// p under pepper's key, made with s and params, with a 32-byte key, and
+// naming pepper's version. It returns ErrPasswordTooShort for the zero
+// Password, and an error wrapping ErrInvalid for the zero Salt, the zero
+// Pepper, or params outside the bounds Params documents.
 //
 // It allocates params.Memory KiB, 64 MiB with DefaultParams, and runs on
 // params.Threads goroutines of its own until it returns, so callers bound
 // how many hashes run at once.
-func HashPassword(p Password, s Salt, params Params) (Hash, error) {
+func HashPassword(p Password, pepper Pepper, s Salt, params Params) (Hash, error) {
 	if p.reveal == nil {
 		return Hash{}, ErrPasswordTooShort
 	}
@@ -98,34 +103,44 @@ func HashPassword(p Password, s Salt, params Params) (Hash, error) {
 		return Hash{}, refuse("auth.HashPassword was given a salt whose 16 bytes are all zero, but a salt is 16 bytes " +
 			"from crypto/rand, which is a bug in Pisati")
 	}
+	if pepper.secret == nil {
+		return Hash{}, refuse("auth.HashPassword was given no pepper (the zero Pepper), but every password is hashed " +
+			"under the site's pepper, which is a bug in Pisati")
+	}
 	if err := params.check(); err != nil {
 		return Hash{}, err
 	}
-	return newHash(params, s, derive(p, s, params)), nil
+	return newHash(params, pepper.version, s, derive(p, pepper, s, params)), nil
 }
 
-// derive returns argon2id's key for p, s and params, which must be valid.
-func derive(p Password, s Salt, params Params) [keyLen]byte {
-	return [keyLen]byte(argon2.IDKey([]byte(p.value()), s[:], params.Time, params.Memory, params.Threads, keyLen))
+// derive returns argon2id's key for p under pepper, with s and params,
+// each of which must be valid.
+func derive(p Password, pepper Pepper, s Salt, params Params) [keyLen]byte {
+	in := peppered(p, pepper)
+	defer clear(in)
+	return [keyLen]byte(argon2.IDKey(in, s[:], params.Time, params.Memory, params.Threads, keyLen))
 }
 
-// Verify returns Match when p is the password h was made from, and
-// Mismatch otherwise. It compares the keys in constant time, so the time
-// it takes does not depend on how much of them matched, and it costs as
-// much as HashPassword with h's params.
+// Verify returns Match when p is the password h was made from, under
+// pepper, and Mismatch otherwise. It compares the keys in constant time,
+// so the time it takes does not depend on how much of them matched, and
+// it costs as much as HashPassword with h's params. A hash that names
+// another pepper version than pepper's never matches, but costs as much
+// to refuse: it can only be checked under the pepper it names.
 //
-// The zero Password and the zero Hash return Mismatch at once, without
-// hashing, so the time Verify takes shows whether it had a real hash. A
-// caller checking a sign-in for a user that does not exist must therefore
-// verify the password against a real hash made with DefaultParams, so
-// that the answer takes as long as for a user that does.
-func Verify(p Password, h Hash) Verdict {
-	if p.reveal == nil || h.secret == nil {
+// The zero Password, the zero Hash and the zero Pepper return Mismatch at
+// once, without hashing, so the time Verify takes shows whether it had a
+// real hash. A caller checking a sign-in for a user that does not exist
+// must therefore verify the password against a real hash made with
+// DefaultParams, under the same pepper, so that the answer takes as long
+// as for a user that does.
+func Verify(p Password, pepper Pepper, h Hash) Verdict {
+	if p.reveal == nil || h.secret == nil || pepper.secret == nil {
 		return Mismatch{}
 	}
 	salt, want := h.secret()
-	got := derive(p, salt, h.params)
-	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+	got := derive(p, pepper, salt, h.params)
+	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 || h.pepper != pepper.version {
 		return Mismatch{}
 	}
 	return Match{NeedsRehash: h.params != DefaultParams()}
@@ -141,7 +156,9 @@ type Verdict interface {
 // Match is a password that matches its hash. NeedsRehash is true when the
 // hash was made with other params than DefaultParams: the caller should
 // then hash the password again with DefaultParams and store the new hash
-// in its place.
+// in its place, as OWASP's Password Storage Cheat Sheet upgrades a work
+// factor at the next sign-in. A Match is always under the pepper Verify
+// was given, the one the hash names, so its pepper never differs from it.
 type Match struct {
 	NeedsRehash bool
 }
@@ -152,13 +169,15 @@ type Mismatch struct{}
 func (Match) verdict()    {}
 func (Mismatch) verdict() {}
 
-// The hash's PHC string form: its prefix, then the params, salt and key.
+// The hash's PHC string form: its prefix, then the params and the
+// pepper's version, the salt and the key.
 const (
 	phcPrefix = "$argon2id$v=19$"
 	saltB64   = 22 // 16 bytes, unpadded
 	keyB64    = 43 // 32 bytes, unpadded
-	// maxPHC is the longest hash ParseHash accepts: the most of each param.
-	maxPHC = len(phcPrefix) + len("m=1048576,t=16,p=255") + len("$") + saltB64 + len("$") + keyB64
+	// maxPHC is the longest hash ParseHash accepts: the most of each param,
+	// and the highest pepper version.
+	maxPHC = len(phcPrefix) + len("m=1048576,t=16,p=255,pepper=4294967295") + len("$") + saltB64 + len("$") + keyB64
 )
 
 // b64 returns unpadded standard base64, as the PHC string format writes
@@ -169,29 +188,35 @@ func b64() *base64.Encoding {
 }
 
 // PHC returns h in the PHC string format, to store, as in
-// $argon2id$v=19$m=65536,t=3,p=4$<salt>$<key>, with the salt and key in
-// unpadded standard base64; "" for the zero Hash. ParseHash reads it back
-// to a Hash with the same PHC. It is the one way to see h's salt and key.
+// $argon2id$v=19$m=65536,t=3,p=4,pepper=1$<salt>$<key>, with the salt and
+// key in unpadded standard base64; "" for the zero Hash. The pepper
+// parameter is Pisati's own, beside argon2id's three: the version of the
+// pepper the hash was made under, which only that pepper checks.
+// ParseHash reads it back to a Hash with the same PHC. It is the one way
+// to see h's salt and key.
 func (h Hash) PHC() string {
 	if h.secret == nil {
 		return ""
 	}
 	salt, key := h.secret()
-	return h.params.phc() + b64().EncodeToString(salt[:]) + "$" + b64().EncodeToString(key[:])
+	return h.head() + b64().EncodeToString(salt[:]) + "$" + b64().EncodeToString(key[:])
 }
 
 // String returns h as PHC does but with the salt and key left out, as in
-// $argon2id$v=19$m=65536,t=3,p=4$[redacted]; "" for the zero Hash.
+// $argon2id$v=19$m=65536,t=3,p=4,pepper=1$[redacted]; "" for the zero
+// Hash.
 func (h Hash) String() string {
 	if h.secret == nil {
 		return ""
 	}
-	return h.params.phc() + redacted
+	return h.head() + redacted
 }
 
-// phc returns a hash's PHC string as far as the salt: the prefix, p and $.
-func (p Params) phc() string {
-	return fmt.Sprintf("%sm=%d,t=%d,p=%d$", phcPrefix, p.Memory, p.Time, p.Threads)
+// head returns h's PHC string as far as the salt: the prefix, the params,
+// the pepper's version and $.
+func (h Hash) head() string {
+	return fmt.Sprintf("%sm=%d,t=%d,p=%d,pepper=%d$", phcPrefix, h.params.Memory, h.params.Time, h.params.Threads,
+		h.pepper)
 }
 
 // Format prints h as String does, whatever the verb and flags.
@@ -207,8 +232,9 @@ func (h Hash) MarshalText() ([]byte, error) {
 
 // ParseHash reads s, a hash in the PHC string format that PHC writes, or
 // returns an error wrapping ErrInvalid. It is strict: s is argon2id at
-// version 19, with exactly the params m, t and p in that order, in decimal
-// without leading zeros and within the bounds Params documents, a 16-byte
+// version 19, with exactly the params m, t and p and then the pepper's
+// version, in that order, in decimal without leading zeros, the params
+// within the bounds Params documents and the version above 0, a 16-byte
 // salt that is not all zero, and a 32-byte key, each in unpadded standard
 // base64 with no unused bits set. So every Hash it returns has the one
 // spelling s, which PHC gives back. It refuses an s longer than the
@@ -227,7 +253,7 @@ func ParseHash(s string) (Hash, error) {
 		return Hash{}, refuse("the stored password hash does not hold its settings, its salt and its key after %s, "+
 			"each after a \"$\"", phcPrefix)
 	}
-	params, err := parseParams(fields[0])
+	params, pepper, err := parseParams(fields[0])
 	if err != nil {
 		return Hash{}, err
 	}
@@ -244,7 +270,7 @@ func ParseHash(s string) (Hash, error) {
 		return Hash{}, refuse("the stored password hash does not hold a 32-byte key in %d characters of base64 "+
 			"without padding", keyB64)
 	}
-	return newHash(params, salt, key), nil
+	return newHash(params, pepper, salt, key), nil
 }
 
 // decode reports whether s is exactly len(dst) bytes in b64, and decodes
@@ -254,25 +280,30 @@ func decode(dst []byte, s string) bool {
 	return err == nil && n == len(dst)
 }
 
-// parseParams reads "m=<memory>,t=<time>,p=<threads>".
-func parseParams(s string) (Params, error) {
+// parseParams reads "m=<memory>,t=<time>,p=<threads>,pepper=<version>".
+func parseParams(s string) (Params, PepperVersion, error) {
 	m, rest, okM := strings.Cut(s, ",")
-	t, p, okT := strings.Cut(rest, ",")
+	t, rest, okT := strings.Cut(rest, ",")
+	p, v, okP := strings.Cut(rest, ",")
 	memory, okM2 := number(m, "m=")
 	passes, okT2 := number(t, "t=")
-	threads, okP := number(p, "p=")
-	if !okM || !okT || !okM2 || !okT2 || !okP {
-		return Params{}, refuse("the stored password hash does not hold its settings as m=<KiB>,t=<passes>,p=<threads>, " +
-			"each a decimal number")
+	threads, okP2 := number(p, "p=")
+	version, okV := number(v, "pepper=")
+	if !okM || !okT || !okP || !okM2 || !okT2 || !okP2 || !okV {
+		return Params{}, 0, refuse("the stored password hash does not hold its settings as " +
+			"m=<KiB>,t=<passes>,p=<threads>,pepper=<version>, each a decimal number")
 	}
 	if threads > 255 {
-		return Params{}, refuse("the stored password hash asks for %d threads, but Pisati takes 1 to 255", threads)
+		return Params{}, 0, refuse("the stored password hash asks for %d threads, but Pisati takes 1 to 255", threads)
+	}
+	if version == 0 {
+		return Params{}, 0, refuse("the stored password hash names the pepper version 0, but versions start at 1")
 	}
 	params := Params{Memory: memory, Time: passes, Threads: uint8(threads)}
 	if err := params.check(); err != nil {
-		return Params{}, err
+		return Params{}, 0, err
 	}
-	return params, nil
+	return params, PepperVersion(version), nil
 }
 
 // number reads s as key followed by a uint32 in decimal, with no sign and

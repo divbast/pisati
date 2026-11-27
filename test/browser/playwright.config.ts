@@ -22,6 +22,7 @@ export default defineConfig<Options>({
   reporter: "list",
   use: {
     pisatiBinary: process.env["BROWSER_PISATI"] ?? "",
+    seedBinary: process.env["BROWSER_SEED"] ?? "",
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
