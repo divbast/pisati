@@ -174,23 +174,26 @@ func (q *Queries) GiveBackInviteUse(ctx context.Context, id int64) error {
 }
 
 const insertUser = `-- name: InsertUser :one
-INSERT INTO users (public_id, username, role, state, origin, webauthn_handle, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO users (public_id, username, role, state, origin, invite_id, application_note, webauthn_handle, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
 type InsertUserParams struct {
-	PublicID       string
-	Username       string
-	Role           string
-	State          string
-	Origin         string
-	WebauthnHandle []byte
-	CreatedAt      int64
+	PublicID        string
+	Username        string
+	Role            string
+	State           string
+	Origin          string
+	InviteID        sql.NullInt64
+	ApplicationNote sql.NullString
+	WebauthnHandle  []byte
+	CreatedAt       int64
 }
 
 // InsertUser stores a new account, with no sign-in method, and returns
-// its ID.
+// its ID: with the invite that made it, and its application's note, each
+// NULL for none.
 func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, insertUser,
 		arg.PublicID,
@@ -198,6 +201,8 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (int64, 
 		arg.Role,
 		arg.State,
 		arg.Origin,
+		arg.InviteID,
+		arg.ApplicationNote,
 		arg.WebauthnHandle,
 		arg.CreatedAt,
 	)

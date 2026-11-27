@@ -13,9 +13,10 @@ SELECT id FROM users WHERE role = 'owner';
 
 -- name: InsertUser :one
 -- InsertUser stores a new account, with no sign-in method, and returns
--- its ID.
-INSERT INTO users (public_id, username, role, state, origin, webauthn_handle, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+-- its ID: with the invite that made it, and its application's note, each
+-- NULL for none.
+INSERT INTO users (public_id, username, role, state, origin, invite_id, application_note, webauthn_handle, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: AccountByUsername :one

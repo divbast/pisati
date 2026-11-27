@@ -116,6 +116,9 @@ const (
 	// endSetUpFromLink is the session a one-time link started, ended once
 	// it has set its account up, so that the browser signs in next.
 	endSetUpFromLink
+	// endDeclined is a session of an applicant whose application was
+	// declined, which erases its account.
+	endDeclined
 )
 
 // String returns r as the operator's log spells it, in a few plain
@@ -148,6 +151,8 @@ func (r endReason) String() string {
 		return "the account's sign-in was reset at once by the operator"
 	case endSetUpFromLink:
 		return "set up from a one-time link, so the browser signs in next"
+	case endDeclined:
+		return "application declined"
 	}
 	return ""
 }

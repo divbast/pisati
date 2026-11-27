@@ -96,15 +96,23 @@ func (o Origin) actor() Actor {
 	return ActorAccount
 }
 
-// NewAccount is an account to make: its username, role and state, and how
-// it is made. It holds no sign-in method: every account starts with none,
+// NewAccount is an account to make: its username, role and state, how it
+// is made, and Note, what an applicant wrote as it applied, the zero Note
+// for none. It holds no sign-in method: every account starts with none,
 // and sets them up as it enrols.
 type NewAccount struct {
 	Username account.Username
 	Role     account.Role
 	State    account.State
 	Origin   Origin
+	Note     account.Note
+	// invite is the row of the invite that makes the account, 0 for none:
+	// only an invite's use, in this package, makes one with it.
+	invite inviteRow
 }
+
+// inviteRow is the ID of an invite's row, as the database numbers it.
+type inviteRow int64
 
 // AccountsDeps is what NewAccounts builds Accounts from. Clock reads the
 // time; Rand, which must be safe for concurrent use, as crypto/rand's
@@ -273,7 +281,7 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 // with it, and records account-created in its security log through tx, as
 // every event of the transaction is. The account has a new
 // public ID and WebAuthn user handle, no sign-in method, and has not set
-// up how it signs in. A username that an account has, or that a deleted
+// up how it signs in; it holds n's note and invite, if any. A username that an account has, or that a deleted
 // account's tombstone keeps, is an *Invalid{FieldUsername, Taken}; an
 // owner while there is one, a *Conflict wrapping ErrOwnerExists. An n
 // with a field missing, or
@@ -319,13 +327,15 @@ func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount
 	}
 	now := a.clock()
 	row, err := q.InsertUser(ctx, storedb.InsertUserParams{
-		PublicID:       id.String(),
-		Username:       n.Username.String(),
-		Role:           n.Role.String(),
-		State:          n.State.String(),
-		Origin:         n.Origin.String(),
-		WebauthnHandle: handle[:],
-		CreatedAt:      now.UnixMilli(),
+		PublicID:        id.String(),
+		Username:        n.Username.String(),
+		Role:            n.Role.String(),
+		State:           n.State.String(),
+		Origin:          n.Origin.String(),
+		InviteID:        sql.NullInt64{Int64: int64(n.invite), Valid: n.invite > 0},
+		ApplicationNote: sql.NullString{String: n.Note.String(), Valid: n.Note != (account.Note{})},
+		WebauthnHandle:  handle[:],
+		CreatedAt:       now.UnixMilli(),
 	})
 	if err != nil {
 		return account.Account{}, fmt.Errorf("the new account cannot be saved in the database: %w", err)

@@ -107,7 +107,10 @@ CREATE TABLE oidc_identities (
 
 -- Invites, each kept only as its token's hash. An account made one, or the
 -- operator did, with the CLI, and an invite has a maker exactly when an
--- account made it. uses counts the accounts it has made.
+-- account made it. uses counts the accounts it has made, and last_used_at
+-- is when it last made one, NULL until it has: an invite used up ended
+-- then, as one withdrawn ended at revoked_at, and one run out of time at
+-- expires_at.
 CREATE TABLE invites (
     id INTEGER PRIMARY KEY,
     public_id TEXT NOT NULL UNIQUE,
@@ -118,6 +121,7 @@ CREATE TABLE invites (
     uses INTEGER NOT NULL DEFAULT 0 CHECK (uses BETWEEN 0 AND max_uses),
     expires_at INTEGER NOT NULL,
     revoked_at INTEGER,
+    last_used_at INTEGER,
     created_at INTEGER NOT NULL,
     CHECK ((made_by = 'user') = (maker_id IS NOT NULL))
 ) STRICT;

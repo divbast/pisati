@@ -38,16 +38,17 @@ type Flow struct {
 }
 
 type Invite struct {
-	ID        int64
-	PublicID  string
-	TokenHash []byte
-	MakerID   sql.NullInt64
-	MadeBy    string
-	MaxUses   int64
-	Uses      int64
-	ExpiresAt int64
-	RevokedAt sql.NullInt64
-	CreatedAt int64
+	ID         int64
+	PublicID   string
+	TokenHash  []byte
+	MakerID    sql.NullInt64
+	MadeBy     string
+	MaxUses    int64
+	Uses       int64
+	ExpiresAt  int64
+	RevokedAt  sql.NullInt64
+	LastUsedAt sql.NullInt64
+	CreatedAt  int64
 }
 
 type Keyset struct {
