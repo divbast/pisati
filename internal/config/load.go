@@ -30,8 +30,10 @@ const (
 	// maxFileSize bounds each configuration file, far above any real one.
 	maxFileSize = 1 << 20
 
-	// mainKeyCredential is the credential the main key is read from.
-	mainKeyCredential = "pisati-main-key"
+	// mainKeyCredential is the credential the main key is read from, and
+	// setupTokenCredential the one the setup token is.
+	mainKeyCredential    = "pisati-main-key"
+	setupTokenCredential = "pisati-setup-token"
 
 	defaultStateDir = "/var/lib/pisati"
 )
@@ -72,10 +74,12 @@ type Sources struct {
 // are used; no setting is then reported missing, as that file may hold
 // it. A refused secret it holds before the error is still reported.
 //
-// A secret is never given in place: keys.main_key in any source is an
-// error. The main key comes from the file keys.main_key_file names,
-// else the credential pisati-main-key when Credentials holds it, else
-// it is Generated.
+// A secret is never given in place: keys.main_key or setup.token in any
+// source is an error. The main key comes from the file keys.main_key_file
+// names, else the credential pisati-main-key when Credentials holds it,
+// else it is Generated. The setup token comes from the file
+// setup.token_file names, else the credential pisati-setup-token when
+// Credentials holds it, else there is none, which is Generated too.
 //
 // An https dev.vite_url needs dev.vite_cert_file and dev.vite_key_file
 // both, which are reported missing without it; with an http dev.vite_url,
@@ -112,8 +116,18 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 			cfg.Storage.StateDir = dir
 		}
 	}
-	if merged.Keys.MainKeyFile == nil {
-		cfg.Keys.MainKey, err = credentialSource(ctx, src.Credentials)
+	for _, secret := range []struct {
+		file   *string
+		source *SecretSource
+		name   string
+	}{
+		{merged.Keys.MainKeyFile, &cfg.Keys.MainKey, mainKeyCredential},
+		{merged.Setup.TokenFile, &cfg.Setup.Token, setupTokenCredential},
+	} {
+		if secret.file != nil {
+			continue
+		}
+		*secret.source, err = credentialSource(ctx, src.Credentials, secret.name)
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return Config{}, err
 		}
@@ -530,30 +544,30 @@ func stateDirectory(s string) (StateDir, error) {
 	return dir, err
 }
 
-// credentialSource returns the credential as the main key's source
-// when creds holds it, else Generated. It checks ctx before it looks, and
+// credentialSource returns the credential name as a secret's source when
+// creds holds it, else Generated. It checks ctx before it looks, and
 // returns ctx's error, as stopped words it, once ctx has ended.
-func credentialSource(ctx context.Context, creds fs.FS) (SecretSource, error) {
+func credentialSource(ctx context.Context, creds fs.FS, name string) (SecretSource, error) {
 	if err := stopped(ctx); err != nil {
 		return nil, err
 	}
 	if creds == nil {
 		return Generated{}, nil
 	}
-	_, err := fs.Stat(creds, mainKeyCredential)
+	_, err := fs.Stat(creds, name)
 	switch {
 	case err == nil:
-		return FromCredential{Name: mainKeyCredential}, nil
+		return FromCredential{Name: name}, nil
 	case errors.Is(err, fs.ErrNotExist):
 		return Generated{}, nil
 	case errors.Is(err, fs.ErrPermission):
 		return nil, explain.New(err, "Pisati cannot look for the credential %s in the directory that CREDENTIALS_DIRECTORY "+
 			"names, because the user that runs Pisati does not have permission to. Give that user permission to read "+
-			"that directory", mainKeyCredential)
+			"that directory", name)
 	default:
 		return nil, explain.New(err, "Pisati cannot look for the credential %s in the directory that CREDENTIALS_DIRECTORY "+
 			"names: %s. Check that CREDENTIALS_DIRECTORY names a directory that the user that runs Pisati can read",
-			mainKeyCredential, pathless(err))
+			name, pathless(err))
 	}
 }
 

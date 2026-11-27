@@ -55,6 +55,9 @@ pprof = "on"
 [keys]
 main_key_file = "/run/file/key"
 
+[setup]
+token_file = "/run/file/setup-token"
+
 [dev]
 vite_url = ""
 vite_cert_file = "/srv/file/vite.pem"
@@ -110,6 +113,7 @@ func describe(c config.Config) map[string]string {
 		"telemetry.otlp_endpoint": optional(c.Telemetry.OTLPEndpoint),
 		"telemetry.pprof":         c.Telemetry.Pprof.String(),
 		"keys.main_key":           source(c.Keys.MainKey),
+		"setup.token":             source(c.Setup.Token),
 		"dev.vite_url":            optional(c.Dev.ViteURL),
 		"dev.vite_cert_file":      c.Dev.ViteCertFile,
 		"dev.vite_key_file":       c.Dev.ViteKeyFile,
@@ -185,6 +189,7 @@ func TestLoadDefaults(t *testing.T) {
 		"telemetry.otlp_endpoint": "unset",
 		"telemetry.pprof":         "off",
 		"keys.main_key":           "generated",
+		"setup.token":             "generated",
 		"dev.vite_url":            "unset",
 		"dev.vite_cert_file":      "",
 		"dev.vite_key_file":       "",
@@ -261,6 +266,7 @@ level = "debug"
 		"telemetry.otlp_endpoint": "unset",
 		"telemetry.pprof":         "off",
 		"keys.main_key":           "generated",
+		"setup.token":             "generated",
 		"dev.vite_url":            "unset",
 	})
 
@@ -298,6 +304,7 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"telemetry.otlp_endpoint": "http://collector.file:4318",
 		"telemetry.pprof":         "on",
 		"keys.main_key":           "file /run/file/key",
+		"setup.token":             "file /run/file/setup-token",
 		"dev.vite_url":            "unset",
 		"dev.vite_cert_file":      "/srv/file/vite.pem",
 		"dev.vite_key_file":       "/srv/file/vite-key.pem",
@@ -315,6 +322,7 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"PISATI_TELEMETRY_OTLP_ENDPOINT": "https://collector.env/v1/traces",
 		"PISATI_TELEMETRY_PPROF":         "off",
 		"PISATI_KEYS_MAIN_KEY_FILE":      "/run/env/key",
+		"PISATI_SETUP_TOKEN_FILE":        "/run/env/setup-token",
 		"PISATI_DEV_VITE_URL":            "http://localhost:5173",
 		"PISATI_DEV_VITE_CERT_FILE":      "/srv/env/vite.pem",
 		"PISATI_DEV_VITE_KEY_FILE":       "/srv/env/vite-key.pem",
@@ -334,6 +342,7 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"telemetry.otlp_endpoint": "https://collector.env/v1/traces",
 		"telemetry.pprof":         "off",
 		"keys.main_key":           "file /run/env/key",
+		"setup.token":             "file /run/env/setup-token",
 		"dev.vite_url":            "http://localhost:5173",
 		"dev.vite_cert_file":      "/srv/env/vite.pem",
 		"dev.vite_key_file":       "/srv/env/vite-key.pem",
@@ -556,7 +565,8 @@ var knownEnv = []string{
 	"PISATI_SERVER_TRUSTED_PROXIES", "PISATI_SERVER_HSTS", "PISATI_STORAGE_STATE_DIR",
 	"PISATI_LOG_LEVEL", "PISATI_LOG_FORMAT", "PISATI_TELEMETRY_OTLP_ENDPOINT",
 	"PISATI_TELEMETRY_PPROF", "PISATI_KEYS_MAIN_KEY", "PISATI_KEYS_MAIN_KEY_FILE",
-	"PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE", "PISATI_DEV_VITE_KEY_FILE",
+	"PISATI_SETUP_TOKEN", "PISATI_SETUP_TOKEN_FILE", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
+	"PISATI_DEV_VITE_KEY_FILE",
 }
 
 func TestUnknownEnv(t *testing.T) {
@@ -1675,6 +1685,125 @@ func TestMainKeySourceOrder(t *testing.T) {
 	}
 }
 
+// TestSetupTokenSources gives the setup token from each source Load
+// reads it from: the file setup.token_file names, from a file or a
+// variable, else the credential pisati-setup-token, else none, which
+// Load gives as Generated. The file wins over the credential, as the main
+// key's does.
+func TestSetupTokenSources(t *testing.T) {
+	t.Parallel()
+
+	token := &fstest.MapFile{Data: []byte("not read by Load\n"), Mode: 0o400}
+	withToken := fstest.MapFS{"pisati-setup-token": token, "pisati-main-key": token}
+	tokenFile := fstest.MapFS{"pisati.toml": tomlFile("[setup]\ntoken_file = \"/etc/pisati/setup-token\"\n")}
+
+	tests := map[string]struct {
+		s                  setup
+		want, wantMainKeys string
+	}{
+		"neither": {s: setup{}, want: "generated", wantMainKeys: "generated"},
+		"another credential alone": {
+			s: setup{creds: fstest.MapFS{"pisati-main-key": token}}, want: "generated",
+			wantMainKeys: "credential pisati-main-key",
+		},
+		"the file alone, from a file": {s: setup{files: tokenFile}, want: "file /etc/pisati/setup-token", wantMainKeys: "generated"},
+		"the file alone, from a variable": {
+			s:    setup{env: env{"PISATI_SETUP_TOKEN_FILE": "/run/secrets/setup-token"}},
+			want: "file /run/secrets/setup-token", wantMainKeys: "generated",
+		},
+		"the credential alone": {
+			s: setup{creds: withToken}, want: "credential pisati-setup-token", wantMainKeys: "credential pisati-main-key",
+		},
+		"both: the file wins": {
+			s: setup{creds: withToken, files: tokenFile}, want: "file /etc/pisati/setup-token",
+			wantMainKeys: "credential pisati-main-key",
+		},
+		"both, and a variable: the variable wins": {
+			s: setup{
+				creds: withToken, files: tokenFile, env: env{"PISATI_SETUP_TOKEN_FILE": "/run/secrets/setup-token"},
+			},
+			want: "file /run/secrets/setup-token", wantMainKeys: "credential pisati-main-key",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if tt.s.env == nil {
+				tt.s.env = env{}
+			}
+			tt.s.env["PISATI_SERVER_BASE_URL"] = baseURL
+			cfg, err := tt.s.load(t.Context())
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if got := source(cfg.Setup.Token); got != tt.want {
+				t.Errorf("setup token from %s, want %s", got, tt.want)
+			}
+			if got := source(cfg.Keys.MainKey); got != tt.wantMainKeys {
+				t.Errorf("main key from %s, want %s", got, tt.wantMainKeys)
+			}
+		})
+	}
+
+	// The path is held to the main key file's rules, and never repeated:
+	// it may be the token itself, given in its place.
+	tok := strings.Repeat("Zq7x+9kP", 5) + "Ab9="
+	for name, s := range map[string]setup{
+		"a relative path":          {env: env{"PISATI_SETUP_TOKEN_FILE": "secrets/setup-token"}},
+		"the token in a variable":  {env: env{"PISATI_SETUP_TOKEN_FILE": tok}},
+		"the token in a file":      {files: fstest.MapFS{"pisati.toml": tomlFile("[setup]\ntoken_file = \"" + tok + "\"\n")}},
+		"a path with .. in it":     {env: env{"PISATI_SETUP_TOKEN_FILE": "/run/../setup-token"}},
+		"an empty path, in a file": {files: fstest.MapFS{"pisati.toml": tomlFile("[setup]\ntoken_file = \"\"\n")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if s.env == nil {
+				s.env = env{}
+			}
+			s.env["PISATI_SERVER_BASE_URL"] = baseURL
+			_, err := s.load(t.Context())
+			refused(t, err, config.ErrInvalid, "setup.token_file (PISATI_SETUP_TOKEN_FILE)")
+			if err != nil && strings.Contains(err.Error(), tok[:8]) {
+				t.Errorf("error %q repeats the value", err)
+			}
+		})
+	}
+}
+
+// TestSetupTokenInPlaceRefused gives the setup token itself as a
+// setting, setup.token, in a file and in its variable: Load refuses it,
+// naming setup.token_file, where the path of the file that holds it goes,
+// and never repeats the token.
+func TestSetupTokenInPlaceRefused(t *testing.T) {
+	t.Parallel()
+
+	const secret = "correct-horse-battery-staple-setup"
+	for name, s := range map[string]setup{
+		"in a file": {
+			files: fstest.MapFS{"pisati.toml": tomlFile("[setup]\ntoken = \"" + secret + "\"\n")},
+			env:   env{"PISATI_SERVER_BASE_URL": baseURL},
+		},
+		"in its variable":        {env: env{"PISATI_SERVER_BASE_URL": baseURL, "PISATI_SETUP_TOKEN": secret}},
+		"empty, in its variable": {env: env{"PISATI_SERVER_BASE_URL": baseURL, "PISATI_SETUP_TOKEN": ""}},
+		"beside its file": {env: env{
+			"PISATI_SERVER_BASE_URL": baseURL, "PISATI_SETUP_TOKEN": secret, "PISATI_SETUP_TOKEN_FILE": "/run/setup-token",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := s.load(t.Context())
+			refused(t, err, config.ErrInvalid, "setup.token ", "setup.token_file (PISATI_SETUP_TOKEN_FILE)",
+				"does not take this secret")
+			if err != nil && strings.Contains(err.Error(), secret) {
+				t.Errorf("error %q holds the secret", err)
+			}
+		})
+	}
+}
+
 func TestDevViteURLOnlyWithLocalhost(t *testing.T) {
 	t.Parallel()
 
@@ -2097,7 +2226,7 @@ func TestSourcesThatCannotBeRead(t *testing.T) {
 		src := base.sources()
 		src.Credentials = brokenFS{err: fs.ErrPermission}
 		_, err := config.Load(t.Context(), src, "")
-		refused(t, err, fs.ErrPermission, "pisati-main-key")
+		refused(t, err, fs.ErrPermission, "pisati-main-key", "pisati-setup-token")
 	})
 
 	for name, files := range map[string]fstest.MapFS{
@@ -2652,6 +2781,19 @@ func valid(t *testing.T, c config.Config) {
 	case config.Generated:
 	case nil:
 		t.Error("no main key source")
+	}
+	switch s := c.Setup.Token.(type) {
+	case config.FromFile:
+		if !filepath.IsAbs(s.Path) || filepath.Clean(s.Path) != s.Path {
+			t.Errorf("setup token file %q is not absolute and clean", s.Path)
+		}
+	case config.FromCredential:
+		if s.Name != "pisati-setup-token" {
+			t.Errorf("setup token credential %q", s.Name)
+		}
+	case config.Generated:
+	case nil:
+		t.Error("no setup token source")
 	}
 }
 

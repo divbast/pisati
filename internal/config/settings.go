@@ -22,6 +22,7 @@ type layer struct {
 	Log       logLayer       `toml:"log"`
 	Telemetry telemetryLayer `toml:"telemetry"`
 	Keys      keysLayer      `toml:"keys"`
+	Setup     setupLayer     `toml:"setup"`
 	Dev       devLayer       `toml:"dev"`
 }
 
@@ -50,6 +51,11 @@ type telemetryLayer struct {
 type keysLayer struct {
 	MainKey     *string `toml:"main_key"`
 	MainKeyFile *string `toml:"main_key_file"`
+}
+
+type setupLayer struct {
+	Token     *string `toml:"token"`
+	TokenFile *string `toml:"token_file"`
 }
 
 type devLayer struct {
@@ -254,6 +260,26 @@ func settings() []setting {
 			kind: text{
 				field: func(l *layer) **string { return &l.Keys.MainKeyFile },
 				apply: into(fileSource, func(c *Config) *SecretSource { return &c.Keys.MainKey }),
+			},
+		},
+		{
+			key: "setup.token",
+			value: "nothing: Pisati never takes the setup token itself as a setting. Set setup.token_file to the " +
+				"full path of the file that holds it",
+			kind: refused{
+				field:   func(l *layer) **string { return &l.Setup.Token },
+				instead: "setup.token_file",
+			},
+		},
+		{
+			// With none, Load looks for the credential, and finds none
+			// without it.
+			key:    "setup.token_file",
+			value:  "the full path of the file that holds the setup token",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.Setup.TokenFile },
+				apply: into(fileSource, func(c *Config) *SecretSource { return &c.Setup.Token }),
 			},
 		},
 		{
