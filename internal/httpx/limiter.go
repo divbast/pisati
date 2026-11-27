@@ -201,20 +201,19 @@ func (o LimiterOptions) problems(made string) []error {
 // refused it, so that the stricter limit answers.
 //
 // The table of buckets is bounded, and starts no goroutine to keep it
-// so. It holds at most MaxEntries buckets, of both kinds, the sum of its
-// bands' MaxEntries for a Limiter of several. A bucket unused for its
-// band's Idle is forgotten, which costs its client nothing, as it is full
-// by then: each request forgets up to 64 such buckets, those used longest
-// ago first. A new bucket that finds the table full of buckets used
-// within their Idle takes the place of the one used longest ago, which is
-// full again if its client returns, so that new clients are never all
-// refused.
+// so. Each band holds at most its MaxEntries buckets, of both kinds, in a
+// list of its own, so that no band's buckets crowd another's. A bucket
+// unused for its band's Idle is forgotten, which costs its client
+// nothing, as it is full by then: each request forgets up to 64 such
+// buckets of each band, those used longest ago first. A new bucket that
+// finds its band full of buckets used within Idle takes the place of the
+// band's one used longest ago, which is full again if its client
+// returns, so that new clients are never all refused.
 type Limiter struct {
-	// bands are how the Limiter's buckets fill, one band for each
-	// LimiterOptions it was made with.
-	bands      []band
-	maxEntries int
-	clock      func() time.Time
+	// bands are how the Limiter's buckets fill, and where each band's are
+	// listed, one band for each LimiterOptions it was made with.
+	bands []*band
+	clock func() time.Time
 
 	mu sync.Mutex
 	// now is the Limiter's own time, which moves on as far as the clock
@@ -223,18 +222,21 @@ type Limiter struct {
 	read, now time.Time
 	ticked    bool
 	buckets   map[bucketKey]*bucket
-	// newest and oldest end the list of buckets in the order they were
-	// last used, which is also the order of their seen times.
-	newest, oldest *bucket
 }
 
 // band is one LimiterOptions of a Limiter: client is how a bucket of an
 // IPv4 address or an IPv6 /64 fills, and network how an IPv6 /48's does;
 // idle is how long a bucket of the band goes unused before it is
-// forgotten.
+// forgotten, and maxEntries how many it holds at most. count is how many
+// it holds, and newest and oldest end the list of them in the order they
+// were last used, which is also the order of their seen times. Its
+// buckets are changed with the Limiter's mutex held.
 type band struct {
 	client, network rule
 	idle            time.Duration
+	maxEntries      int
+	count           int
+	newest, oldest  *bucket
 }
 
 // bucketKey names a bucket: the band it is of, and the client or network
@@ -245,23 +247,20 @@ type bucketKey struct {
 }
 
 // bucket is one token bucket: x/time/rate's, which counts the tokens, and
-// the links that keep the table bounded. Every call on lim is made with
-// the Limiter's own time, as rate's methods that read the clock are
-// banned. idle is its band's.
+// the links of its band's list, which keep the band bounded. Every call
+// on lim is made with the Limiter's own time, as rate's methods that read
+// the clock are banned.
 type bucket struct {
 	key          bucketKey
 	lim          *rate.Limiter
 	seen         time.Time
-	idle         time.Duration
 	newer, older *bucket
 }
 
-// claim is a bucket a request needs a token from, how it fills, and how
-// long it may go unused.
+// claim is a bucket a request needs a token from, and how it fills.
 type claim struct {
 	key  bucketKey
 	rule rule
-	idle time.Duration
 }
 
 // NewLimiter returns a Limiter that limits by o, reading the time from
@@ -295,10 +294,10 @@ func newLimiter(made string, clock func() time.Time, bands []LimiterOptions) (*L
 	l := &Limiter{clock: clock, buckets: make(map[bucketKey]*bucket)}
 	for _, o := range bands {
 		errs = append(errs, o.problems(made)...)
-		l.bands = append(l.bands, band{
+		l.bands = append(l.bands, &band{
 			client: newRule(o.Rate, o.Burst, 1), network: newRule(o.Rate, o.Burst, networkFactor), idle: o.Idle,
+			maxEntries: o.MaxEntries,
 		})
-		l.maxEntries += o.MaxEntries
 	}
 	if clock == nil {
 		errs = append(errs, explain.New(ErrInvalid, "%s was given no clock, %s", made, bug))
@@ -337,8 +336,8 @@ func (l *Limiter) Middleware(ip ClientIP) Middleware {
 	}
 }
 
-// Len returns how many buckets l keeps: never more than
-// LimiterOptions.MaxEntries. The zero Limiter keeps none.
+// Len returns how many buckets l keeps, of every band: never more than
+// the sum of its bands' MaxEntries. The zero Limiter keeps none.
 func (l *Limiter) Len() int {
 	if l == nil {
 		return 0
@@ -357,7 +356,7 @@ func (l *Limiter) admit(r *http.Request, ip ClientIP) (time.Duration, bool) {
 	claims := make([]claim, 0, 2*len(l.bands))
 	for i, b := range l.bands {
 		at := func(p netip.Prefix, rl rule) claim {
-			return claim{key: bucketKey{band: i, prefix: p}, rule: rl, idle: b.idle}
+			return claim{key: bucketKey{band: i, prefix: p}, rule: rl}
 		}
 		switch {
 		case !ok || !a.IsValid():
@@ -417,7 +416,8 @@ func (l *Limiter) take(claims ...claim) (time.Duration, bool) {
 	for i, c := range claims {
 		if held[i] == nil {
 			// Every bucket held was just used, so this evicts none of
-			// them: MaxEntries leaves room for two.
+			// them: each band's MaxEntries leaves room for the two a
+			// request may claim of it.
 			l.add(c, now)
 		}
 	}
@@ -441,7 +441,7 @@ func (l *Limiter) tick() time.Time {
 	return l.now
 }
 
-// use makes b the bucket used last, at now.
+// use makes b the bucket of its band used last, at now.
 func (l *Limiter) use(b *bucket, now time.Time) {
 	l.unlink(b)
 	b.seen = now
@@ -449,29 +449,29 @@ func (l *Limiter) use(b *bucket, now time.Time) {
 }
 
 // add makes the bucket of c, used at now, and spends its first token:
-// it starts full, and holds at least one. It forgets the bucket used
-// longest ago when the table is full.
+// it starts full, and holds at least one. It forgets the bucket of c's
+// band used longest ago when the band is full.
 func (l *Limiter) add(c claim, now time.Time) {
-	if len(l.buckets) >= l.maxEntries {
-		l.remove(l.oldest)
+	if bd := l.bands[c.key.band]; bd.count >= bd.maxEntries {
+		l.remove(bd.oldest)
 	}
-	b := &bucket{key: c.key, lim: rate.NewLimiter(c.rule.limit, c.rule.burst), seen: now, idle: c.idle}
+	b := &bucket{key: c.key, lim: rate.NewLimiter(c.rule.limit, c.rule.burst), seen: now}
 	b.lim.AllowN(now, 1)
 	l.buckets[c.key] = b
 	l.pushNewest(b)
 }
 
-// sweep forgets up to sweepBatch of the buckets unused for their band's
-// idle by now, those used longest ago first: it stops at the first that
-// may stay, as a day's bucket may where a few minutes' one, used as
-// long ago, may not.
+// sweep forgets, in each band, up to sweepBatch of its buckets unused for
+// its idle by now, those used longest ago first.
 func (l *Limiter) sweep(now time.Time) {
-	for range sweepBatch {
-		b := l.oldest
-		if b == nil || now.Sub(b.seen) < b.idle {
-			return
+	for _, bd := range l.bands {
+		for range sweepBatch {
+			b := bd.oldest
+			if b == nil || now.Sub(b.seen) < bd.idle {
+				break
+			}
+			l.remove(b)
 		}
-		l.remove(b)
 	}
 }
 
@@ -481,31 +481,35 @@ func (l *Limiter) remove(b *bucket) {
 	delete(l.buckets, b.key)
 }
 
-// unlink takes b out of the list of buckets.
+// unlink takes b out of its band's list.
 func (l *Limiter) unlink(b *bucket) {
+	bd := l.bands[b.key.band]
 	if b.newer != nil {
 		b.newer.older = b.older
 	} else {
-		l.newest = b.older
+		bd.newest = b.older
 	}
 	if b.older != nil {
 		b.older.newer = b.newer
 	} else {
-		l.oldest = b.newer
+		bd.oldest = b.newer
 	}
 	b.newer, b.older = nil, nil
+	bd.count--
 }
 
-// pushNewest puts b at the newest end of the list of buckets.
+// pushNewest puts b at the newest end of its band's list.
 func (l *Limiter) pushNewest(b *bucket) {
-	b.older = l.newest
-	if l.newest != nil {
-		l.newest.newer = b
+	bd := l.bands[b.key.band]
+	b.older = bd.newest
+	if bd.newest != nil {
+		bd.newest.newer = b
 	}
-	l.newest = b
-	if l.oldest == nil {
-		l.oldest = b
+	bd.newest = b
+	if bd.oldest == nil {
+		bd.oldest = b
 	}
+	bd.count++
 }
 
 // wholeSeconds returns d, which is positive, in whole seconds, rounded

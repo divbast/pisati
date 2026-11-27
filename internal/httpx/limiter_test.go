@@ -820,6 +820,46 @@ func TestLimiterBands(t *testing.T) {
 	})
 }
 
+// TestLimiterBandsKeepTheirOwn: each band of a Limiter keeps its buckets
+// in a list and a bound of its own: a flood of addresses past one band's
+// bound drops none of the other's entries, and each band's buckets are
+// forgotten after its own idle time, whatever the other band's.
+func TestLimiterBandsKeepTheirOwn(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		quick := httpx.LimiterOptions{Rate: 1, Burst: 1, MaxEntries: 2, Idle: time.Second}
+		slow := httpx.LimiterOptions{Rate: 1.0 / 3600, Burst: 1, MaxEntries: 8, Idle: time.Hour}
+		l, err := httpx.NewLimiterOf(time.Now, quick, slow)
+		if err != nil {
+			t.Fatalf("NewLimiterOf: %v", err)
+		}
+		lt := newLimited(t, l)
+		const first = "192.0.2.1:1"
+		lt.burst(first, 1)
+		// Five more addresses at once: far past the quick band's 2, within
+		// the slow band's 8.
+		for i := range 5 {
+			lt.burst(fmt.Sprintf("192.0.2.%d:1", i+2), 1)
+		}
+		if n := l.Len(); n != 2+6 {
+			t.Errorf("the Limiter keeps %d buckets, want 2 of the quick band and 6 of the slow", n)
+		}
+		time.Sleep(time.Second)
+		// The first address's slow bucket is still kept, and empty.
+		lt.refused(first, "3599")
+
+		// Its quick buckets idle past the quick band's second, every one
+		// is forgotten, though the slow band's, used as long ago, stay.
+		time.Sleep(2 * time.Second)
+		lt.burst("192.0.2.99:1", 1)
+		if n := l.Len(); n != 1+7 {
+			t.Errorf("after the quick band's idle, the Limiter keeps %d buckets, want the new address's quick one "+
+				"and 7 slow ones", n)
+		}
+	})
+}
+
 // TestSignInLimitsByTheDay: the sign-in's two bands, at the pace the
 // 5-minute one allows, a request every 12 s: once the day's 200 and what
 // the daily bucket gains meanwhile are spent, the daily band refuses with
