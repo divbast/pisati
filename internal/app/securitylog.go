@@ -298,14 +298,16 @@ func (l *SecurityLog) Made() error {
 }
 
 // logTx is the security log inside one write transaction, the one its
-// Queries run in. A use case makes one for its transaction, with in, and
-// records every event of that transaction through it: so it raises at
-// most one notice of each kind for each account, however many events of
-// the transaction call for one, as two changes made together are one
-// change to warn of.
+// Queries run in, and the operator's records of that transaction, ops,
+// which are written once it commits. A use case makes one for its
+// transaction, with in, and records every event of that transaction
+// through it: so it raises at most one notice of each kind for each
+// account, however many events of the transaction call for one, as two
+// changes made together are one change to warn of.
 type logTx struct {
 	log *SecurityLog
 	q   *storedb.Queries
+	ops *opLog
 	// raised holds each notice this transaction has raised.
 	raised map[raisedNotice]bool
 }
@@ -316,9 +318,10 @@ type raisedNotice struct {
 	kind NoticeKind
 }
 
-// in returns the security log inside the transaction q runs in.
-func (l *SecurityLog) in(q *storedb.Queries) *logTx {
-	return &logTx{log: l, q: q, raised: map[raisedNotice]bool{}}
+// in returns the security log inside the transaction q runs in, whose
+// operator's records ops holds.
+func (l *SecurityLog) in(q *storedb.Queries, ops *opLog) *logTx {
+	return &logTx{log: l, q: q, ops: ops, raised: map[raisedNotice]bool{}}
 }
 
 // record adds e to the security log of user, which must be positive, in
@@ -515,7 +518,7 @@ func (l *SecurityLog) Sweep(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	before := l.oldest()
-	n, err := sweepInBatches(ctx, l.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
+	n, err := sweepInBatches(ctx, l.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
 		return q.SweepSecurityEvents(ctx, storedb.SweepSecurityEventsParams{Before: before, Batch: rowBatch})
 	})
 	if err != nil {

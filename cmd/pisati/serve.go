@@ -391,10 +391,11 @@ type running struct {
 
 // start makes everything serve runs, in the database st has open: the
 // keyring, the jobs Client, the sessions, the security log, the accounts,
-// the settings, the flows, the credentials, the sign-in throttle, the
-// password pepper and hasher, and the sign-in, with a first round of their sweeps,
-// telemetry, both listeners' handlers, and, last, the two listeners. On an
-// error it leaves nothing open but st.
+// the settings, which it logs as they are at start, the flows, the
+// credentials, the sign-in throttle, the password pepper and hasher, the
+// sign-in, and the count of session cookies that name no session, with a
+// first round of their sweeps, telemetry, both listeners' handlers, and,
+// last, the two listeners. On an error it leaves nothing open but st.
 func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *state, log *slog.Logger, l *life) (_ *running, err error) {
 	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
 	if err != nil {
@@ -424,6 +425,12 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
+	live, err := settings.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	log.InfoContext(ctx, "the site's settings at start", "signup_mode", live.Signup.String(), "invites",
+		live.Invites.String())
 	flows, err := app.NewFlows(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand)
 	if err != nil {
 		return nil, err
@@ -455,6 +462,11 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	if err != nil {
 		return nil, err
 	}
+	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
+	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
+	if err != nil {
+		return nil, err
+	}
 	// The first round, before anything listens, so that it runs beside no
 	// request; SweepEvery runs the next ones.
 	sweeps := []app.Sweep{
@@ -464,6 +476,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		{What: "expired flows", Run: flows.Sweep},
 		{What: "forgotten sign-in failures", Run: throttle.SweepFailures},
 		{What: "expired device cookies", Run: throttle.SweepDevices},
+		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
 		return nil, err
@@ -497,9 +510,9 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 			err = errors.Join(err, tel.Shutdown(stop))
 		}
 	}()
-	public, err := publicHandler(ctx, h, cfg, tel, accountUseCases{
+	public, err := publicHandler(ctx, h, cfg, tel, clientIP, accountUseCases{
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
-		credentials: credentials, throttle: throttle, signIn: signIn,
+		credentials: credentials, throttle: throttle, signIn: signIn, badCookies: badCookies,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -600,17 +613,21 @@ type accountUseCases struct {
 	credentials *app.Credentials
 	throttle    *app.Throttle
 	signIn      *app.SignIn
+	// badCookies counts the session cookies that name no session.
+	badCookies *web.BadCookies
 }
 
 // publicHandler returns the public listener's handler: the site, inside
-// the chain every request passes, outermost first.
-func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry.Providers, uc accountUseCases, log *slog.Logger) (http.Handler, error) {
+// the chain every request passes, outermost first, finding each client
+// with clientIP.
+func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry.Providers, clientIP httpx.ClientIP,
+	uc accountUseCases, log *slog.Logger,
+) (http.Handler, error) {
 	base := cfg.Server.BaseURL
 	assets, err := web.NewAssets(ctx, web.Dist(), base, cfg.Dev)
 	if err != nil {
 		return nil, err
 	}
-	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	pages, err := httpx.NewLimiter(httpx.PageLimiterOptions(), h.Clock)
 	if err != nil {
 		return nil, err
@@ -624,7 +641,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		return nil, err
 	}
 	site, err := web.NewSite(web.Deps{
-		Assets: assets, Base: base, Reports: reports, IP: clientIP, Limiters: limiters, Log: log,
+		Assets: assets, Base: base, Reports: reports, IP: clientIP, Limiters: limiters, Log: log, SignIns: tel.SignIns(),
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn,
 	})
@@ -639,7 +656,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		httpx.SecurityHeaders(base, cfg.Server.HSTS, cfg.Dev),
 		httpx.CrossOrigin(base),
 		pages.Middleware(clientIP),
-		web.SessionMiddleware(uc.sessions, log),
+		web.SessionMiddleware(uc.sessions, uc.badCookies, log),
 	), nil
 }
 

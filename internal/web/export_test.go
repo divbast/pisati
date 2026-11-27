@@ -22,3 +22,7 @@ func ParseSecondCode(s string) (app.SecondCode, bool) { return parseSecondCode(s
 
 // CachePolicy is cachePolicy, for the tests.
 func CachePolicy(h http.Handler) http.Handler { return cachePolicy(h) }
+
+// Seen counts r as SessionMiddleware counts a request whose session
+// cookie names no live session, for the tests.
+func (b *BadCookies) Seen(r *http.Request) { b.seen(r) }

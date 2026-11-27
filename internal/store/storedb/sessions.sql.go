@@ -10,28 +10,94 @@ import (
 	"database/sql"
 )
 
-const deleteSession = `-- name: DeleteSession :exec
+const deleteSession = `-- name: DeleteSession :execrows
 DELETE FROM sessions WHERE id = ?
 `
 
-// DeleteSession deletes the session id, if there is one.
-func (q *Queries) DeleteSession(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteSession, id)
-	return err
-}
-
-const deleteUserSessions = `-- name: DeleteUserSessions :execrows
-DELETE FROM sessions WHERE user_id = ?
-`
-
-// DeleteUserSessions deletes every session of user_id, and returns how
-// many it deleted.
-func (q *Queries) DeleteUserSessions(ctx context.Context, userID int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteUserSessions, userID)
+// DeleteSession deletes the session id, if there is one, and returns how
+// many rows it deleted.
+func (q *Queries) DeleteSession(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteSession, id)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteUserSessions = `-- name: DeleteUserSessions :many
+DELETE FROM sessions WHERE user_id = ?
+RETURNING public_id
+`
+
+// DeleteUserSessions deletes every session of user_id, and returns the
+// public ID of each it deleted.
+func (q *Queries) DeleteUserSessions(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, deleteUserSessions, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var public_id string
+		if err := rows.Scan(&public_id); err != nil {
+			return nil, err
+		}
+		items = append(items, public_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const expiredSessions = `-- name: ExpiredSessions :many
+SELECT s.id, s.public_id, u.public_id AS user_public_id
+FROM sessions AS s
+JOIN users AS u ON u.id = s.user_id
+WHERE s.expires_at <= ?1
+ORDER BY s.expires_at
+LIMIT ?2
+`
+
+type ExpiredSessionsParams struct {
+	Now   int64
+	Batch int64
+}
+
+type ExpiredSessionsRow struct {
+	ID           int64
+	PublicID     string
+	UserPublicID string
+}
+
+// ExpiredSessions returns at most batch of the sessions that expire at
+// now or before, those that expired first first, each with its public ID
+// and its account's, for the sweep to delete.
+func (q *Queries) ExpiredSessions(ctx context.Context, arg ExpiredSessionsParams) ([]ExpiredSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, expiredSessions, arg.Now, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExpiredSessionsRow
+	for rows.Next() {
+		var i ExpiredSessionsRow
+		if err := rows.Scan(&i.ID, &i.PublicID, &i.UserPublicID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getSession = `-- name: GetSession :one
@@ -200,7 +266,7 @@ func (q *Queries) ListUserSessions(ctx context.Context, arg ListUserSessionsPara
 	return items, nil
 }
 
-const pruneUserSessions = `-- name: PruneUserSessions :execrows
+const pruneUserSessions = `-- name: PruneUserSessions :many
 DELETE FROM sessions
 WHERE sessions.user_id = ?1 AND (sessions.expires_at <= ?2 OR sessions.id IN (
     SELECT live.id FROM sessions AS live
@@ -208,6 +274,7 @@ WHERE sessions.user_id = ?1 AND (sessions.expires_at <= ?2 OR sessions.id IN (
     ORDER BY live.last_seen_at DESC, live.id DESC
     LIMIT -1 OFFSET ?3
 ))
+RETURNING public_id, expires_at
 `
 
 type PruneUserSessionsParams struct {
@@ -216,16 +283,36 @@ type PruneUserSessionsParams struct {
 	Keep   int64
 }
 
+type PruneUserSessionsRow struct {
+	PublicID  string
+	ExpiresAt int64
+}
+
 // PruneUserSessions deletes the sessions of user_id that have expired at
 // now, and of its live ones all but the keep most recently used, and
-// returns how many it deleted. Of sessions last used at the same time,
-// the newer is kept.
-func (q *Queries) PruneUserSessions(ctx context.Context, arg PruneUserSessionsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, pruneUserSessions, arg.UserID, arg.Now, arg.Keep)
+// returns the public ID and the expiry of each it deleted. Of sessions
+// last used at the same time, the newer is kept.
+func (q *Queries) PruneUserSessions(ctx context.Context, arg PruneUserSessionsParams) ([]PruneUserSessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, pruneUserSessions, arg.UserID, arg.Now, arg.Keep)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	var items []PruneUserSessionsRow
+	for rows.Next() {
+		var i PruneUserSessionsRow
+		if err := rows.Scan(&i.PublicID, &i.ExpiresAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const rotateSession = `-- name: RotateSession :execrows
@@ -257,32 +344,6 @@ func (q *Queries) RotateSession(ctx context.Context, arg RotateSessionParams) (i
 		arg.ID,
 		arg.OldHash,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const sweepSessions = `-- name: SweepSessions :execrows
-DELETE FROM sessions
-WHERE id IN (
-    SELECT old.id FROM sessions AS old
-    WHERE old.expires_at <= ?1
-    ORDER BY old.expires_at
-    LIMIT ?2
-)
-`
-
-type SweepSessionsParams struct {
-	Now   int64
-	Batch int64
-}
-
-// SweepSessions deletes at most batch of the sessions that expire at now
-// or before, those that expired first first, and returns how many it
-// deleted.
-func (q *Queries) SweepSessions(ctx context.Context, arg SweepSessionsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sweepSessions, arg.Now, arg.Batch)
 	if err != nil {
 		return 0, err
 	}

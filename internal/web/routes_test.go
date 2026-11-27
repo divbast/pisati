@@ -130,7 +130,7 @@ func TestSignedInRouteNeedsASession(t *testing.T) {
 			reached = true
 			w.WriteHeader(http.StatusOK)
 		}))
-		h := web.SessionMiddleware(p.sessions, p.log)(mux)
+		h := web.SessionMiddleware(p.sessions, p.bad, p.log)(mux)
 
 		w := get(t, h, http.MethodGet, "/drafts?page=2")
 		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login?next=%2Fdrafts" || reached {
@@ -178,8 +178,8 @@ func TestNewSiteRefuses(t *testing.T) {
 	t.Parallel()
 
 	fields := []string{
-		"Assets", "Base", "Reports", "IP", "Log", "Sessions", "Accounts", "Settings", "SecurityLog", "Flows",
-		"Credentials", "Throttle", "SignIn",
+		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
+		"Flows", "Credentials", "Throttle", "SignIn",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup"}
 	site, err := web.NewSite(web.Deps{})

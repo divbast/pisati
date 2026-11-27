@@ -265,6 +265,7 @@ linters:
             - go.opentelemetry.io/otel/codes
             - go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp
             - go.opentelemetry.io/otel/exporters/prometheus
+            - go.opentelemetry.io/otel/metric$ # the metrics API, for the counter of sign-in attempts beside the SDK's request histogram
             - go.opentelemetry.io/otel/propagation # W3C trace headers, read from trusted proxies alone
             - go.opentelemetry.io/otel/sdk/metric # and its exemplar package
             - go.opentelemetry.io/otel/sdk/resource

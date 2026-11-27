@@ -43,18 +43,19 @@ SET id_hash = sqlc.arg(new_hash), method = sqlc.arg(method), step_up_at = sqlc.n
     role_seen = (SELECT u.role FROM users AS u WHERE u.id = sessions.user_id)
 WHERE sessions.id = sqlc.arg(id) AND sessions.id_hash = sqlc.arg(old_hash);
 
--- name: PruneUserSessions :execrows
+-- name: PruneUserSessions :many
 -- PruneUserSessions deletes the sessions of user_id that have expired at
 -- now, and of its live ones all but the keep most recently used, and
--- returns how many it deleted. Of sessions last used at the same time,
--- the newer is kept.
+-- returns the public ID and the expiry of each it deleted. Of sessions
+-- last used at the same time, the newer is kept.
 DELETE FROM sessions
 WHERE sessions.user_id = sqlc.arg(user_id) AND (sessions.expires_at <= sqlc.arg(now) OR sessions.id IN (
     SELECT live.id FROM sessions AS live
     WHERE live.user_id = sqlc.arg(user_id) AND live.expires_at > sqlc.arg(now)
     ORDER BY live.last_seen_at DESC, live.id DESC
     LIMIT -1 OFFSET sqlc.arg(keep)
-));
+))
+RETURNING public_id, expires_at;
 
 -- name: ListUserSessions :many
 -- ListUserSessions returns at most most of the sessions of user_id that
@@ -65,26 +66,27 @@ WHERE user_id = sqlc.arg(user_id) AND expires_at > sqlc.arg(now)
 ORDER BY last_seen_at DESC, id DESC
 LIMIT sqlc.arg(most);
 
--- name: DeleteSession :exec
--- DeleteSession deletes the session id, if there is one.
+-- name: DeleteSession :execrows
+-- DeleteSession deletes the session id, if there is one, and returns how
+-- many rows it deleted.
 DELETE FROM sessions WHERE id = ?;
 
--- name: DeleteUserSessions :execrows
--- DeleteUserSessions deletes every session of user_id, and returns how
--- many it deleted.
-DELETE FROM sessions WHERE user_id = ?;
+-- name: DeleteUserSessions :many
+-- DeleteUserSessions deletes every session of user_id, and returns the
+-- public ID of each it deleted.
+DELETE FROM sessions WHERE user_id = ?
+RETURNING public_id;
 
--- name: SweepSessions :execrows
--- SweepSessions deletes at most batch of the sessions that expire at now
--- or before, those that expired first first, and returns how many it
--- deleted.
-DELETE FROM sessions
-WHERE id IN (
-    SELECT old.id FROM sessions AS old
-    WHERE old.expires_at <= sqlc.arg(now)
-    ORDER BY old.expires_at
-    LIMIT sqlc.arg(batch)
-);
+-- name: ExpiredSessions :many
+-- ExpiredSessions returns at most batch of the sessions that expire at
+-- now or before, those that expired first first, each with its public ID
+-- and its account's, for the sweep to delete.
+SELECT s.id, s.public_id, u.public_id AS user_public_id
+FROM sessions AS s
+JOIN users AS u ON u.id = s.user_id
+WHERE s.expires_at <= sqlc.arg(now)
+ORDER BY s.expires_at
+LIMIT sqlc.arg(batch);
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes

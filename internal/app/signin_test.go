@@ -131,7 +131,9 @@ type signInWorld struct {
 	throttle *app.Throttle
 	verifier *countingVerifier
 	logs     *logBuffer
-	signIn   *app.SignIn
+	// sessionLogs holds what the sessions log, at info level and above.
+	sessionLogs *logBuffer
+	signIn      *app.SignIn
 }
 
 // newSignInWorld returns a sign-in on a new store, its clock a fake one
@@ -151,7 +153,7 @@ func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner 
 	t.Helper()
 	k, _ := newKeyring(t, s)
 	w := &signInWorld{s: s, now: now, keys: k, verifier: &countingVerifier{inner: inner}, logs: &logBuffer{}}
-	w.sessions = newSessions(t, s, now, httpsBase)
+	w.sessions, w.sessionLogs = newSessionsLogging(t, s, now, httpsBase, slog.LevelInfo)
 	var err error
 	if w.log, err = app.NewSecurityLog(s, now, rand.Reader); err != nil {
 		t.Fatalf("NewSecurityLog: %v", err)

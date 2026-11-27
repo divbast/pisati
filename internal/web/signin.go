@@ -11,6 +11,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -108,7 +109,9 @@ func heldBack(w http.ResponseWriter, res *app.Throttled) string {
 // cookie, which a second step replaces. A wrong attempt gets the page
 // again, saying so; one the throttle holds back, the page again with 429,
 // saying how long to wait; a right password, the second step, the
-// passkey's page, or the end of the sign-in, as Password says.
+// passkey's page, or the end of the sign-in, as Password says. Each answer
+// that ends the step is counted by how it ended: a sign-in, a wrong
+// attempt, or one held back.
 func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 	form, ok := s.readForm(w, r, usernameField, passwordField, nextField)
 	if !ok {
@@ -132,6 +135,7 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := msg.English
+	s.countSignIn(r, res)
 	switch res := res.(type) {
 	case *app.SignedIn:
 		s.finishSignIn(w, r, res, next)
@@ -204,7 +208,9 @@ func (s *Site) showCodeWith(w http.ResponseWriter, r *http.Request, status int, 
 // the step kept; a step that has ended, the page that says to start
 // again; a step done already, the next page; and the right code, the end
 // of the sign-in, as SecondFactor says. Every answer that ends the step
-// expires the flow cookie.
+// expires the flow cookie. Each answer to a code is counted by how it
+// ended, as signInPost's are, and so is each start-again page; a code of
+// neither form is no attempt, and is not.
 func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 	form, ok := s.readForm(w, r, codeField, nextField)
 	if !ok {
@@ -221,6 +227,7 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 	code, ok := parseSecondCode(form.Get(string(codeField)))
 	switch {
 	case !live, !ok && f.Spent:
+		s.signIns.Count(r.Context(), telemetry.SignInStartOver)
 		s.showStartOver(w, r)
 		return
 	case !ok:
@@ -237,6 +244,7 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 		s.WriteError(w, r, err)
 		return
 	}
+	s.countSignIn(r, res)
 	switch res := res.(type) {
 	case *app.SignedIn:
 		s.finishSignIn(w, r, res, next)
@@ -259,6 +267,30 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, fmt.Errorf("app.SignIn.SecondFactor gave %T, which web does not know, which is a bug in "+
 			"Pisati", res))
 	}
+}
+
+// countSignIn counts res, the answer to the sign-in step r asked for, by
+// how it ended: a sign-in, a wrong password or code, a step held back, or
+// a step that had ended. A step that goes on, to a second step or a
+// passkey, and a step done already are counted nowhere: their sign-in
+// ends elsewhere.
+func (s *Site) countSignIn(r *http.Request, res app.Result) {
+	var o telemetry.SignInOutcome
+	switch res.(type) {
+	case *app.SignedIn:
+		o = telemetry.SignInSignedIn
+	case *app.WrongCredentials, *app.WrongCode:
+		o = telemetry.SignInWrong
+	case *app.Throttled:
+		o = telemetry.SignInThrottled
+	case *app.StartOver:
+		o = telemetry.SignInStartOver
+	case *app.NeedSecondFactor, *app.NeedPasskey, *app.AlreadyDone, *app.Continue:
+		return
+	default:
+		return
+	}
+	s.signIns.Count(r.Context(), o)
 }
 
 // parseSecondCode reads s, the code field as it was typed, once, here at

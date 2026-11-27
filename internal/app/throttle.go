@@ -283,6 +283,47 @@ func (t *Throttle) record(ctx context.Context, q *storedb.Queries, w Who, device
 	return t.judge.Record(ctx, t.counters(q, key, w, device, now), o, now)
 }
 
+// standing is how the counters of a sign-in attempt stand, as the
+// operator's log tells of them: failures is how many failures the name's
+// counter holds that still count, and deviceKnown whether the browser's
+// device cookie has a live row at the name's account, which then judges
+// the browser there, unless it is distrusted.
+type standing struct {
+	failures    int
+	deviceKnown bool
+}
+
+// standing returns how the counters of an attempt for w, from the browser
+// whose device cookie is device, stand now, as q reads them. It reads, and
+// never writes, as Check does: a name with no row, as before the first
+// failure, holds none. A Who of no account is a bug, and an error.
+func (t *Throttle) standing(ctx context.Context, q *storedb.Queries, w Who, device DeviceCookie) (standing, error) {
+	if err := w.check("standing"); err != nil {
+		return standing{}, err
+	}
+	key, _, err := t.readKey(ctx, q)
+	if err != nil {
+		return standing{}, err
+	}
+	now := t.clock()
+	c := t.counters(q, key, w, device, now)
+	f, err := c.Subject(ctx)
+	if err != nil {
+		return standing{}, err
+	}
+	_, _, known, err := c.device(ctx)
+	if err != nil {
+		return standing{}, err
+	}
+	// As the name's policy counts them: none once its memory has passed
+	// since the last.
+	n := max(f.Count, 0)
+	if max(now.Sub(f.Last), 0) >= t.memory {
+		n = 0
+	}
+	return standing{failures: n, deviceKnown: known}, nil
+}
+
 // Succeed gives the browser whose device cookie is device, the zero
 // DeviceCookie for none, which has signed in to the account user, a new
 // token for that account, in a write transaction of its own, as succeed
@@ -479,7 +520,7 @@ func (t *Throttle) SweepFailures(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	forgottenBy := t.clock().Add(-t.memory).UnixMilli()
-	n, err := sweepInBatches(ctx, t.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
+	n, err := sweepInBatches(ctx, t.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
 		return q.SweepNameFailures(ctx, storedb.SweepNameFailuresParams{ForgottenBy: forgottenBy, Batch: rowBatch})
 	})
 	if err != nil {
@@ -496,7 +537,7 @@ func (t *Throttle) SweepDevices(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	now := t.clock().UnixMilli()
-	n, err := sweepInBatches(ctx, t.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
+	n, err := sweepInBatches(ctx, t.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
 		return q.SweepDeviceCookies(ctx, storedb.SweepDeviceCookiesParams{Now: now, Batch: rowBatch})
 	})
 	if err != nil {

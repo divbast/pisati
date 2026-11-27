@@ -91,8 +91,9 @@ UPDATE users SET state = ? WHERE id = ?;
 -- UnenrolledAccounts returns at most batch of the accounts that have not
 -- set up how they sign in, made at made_before or earlier, but those the
 -- operator made with the CLI, and an owner but the one the setup page
--- made, the oldest first, each with the invite that made it, if any.
-SELECT id, invite_id FROM users
+-- made, the oldest first, each with its public ID and the invite that made
+-- it, if any.
+SELECT id, public_id, invite_id FROM users
 WHERE enrolled_at IS NULL
     AND origin IN ('signup', 'invite', 'provider', 'setup')
     AND (role <> 'owner' OR origin = 'setup')

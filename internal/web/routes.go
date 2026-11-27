@@ -161,6 +161,8 @@ type Site struct {
 	// with.
 	origin string
 	log    *slog.Logger
+	// signIns counts the answers to the sign-in's steps.
+	signIns telemetry.SignIns
 	// reports is the limiter of CSP reports, as middleware, and
 	// signInLimit the sign-in's limiter, which every one of its steps
 	// passes.
@@ -214,6 +216,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Log == nil {
 		missing("Log", "the logger")
 	}
+	if d.SignIns.Made() != nil {
+		missing("SignIns", "the counter of sign-in attempts that telemetry.Providers.SignIns returns")
+	}
 	if d.Sessions.Made() != nil {
 		missing("Sessions", "Sessions that app.NewSessions made")
 	}
@@ -242,7 +247,7 @@ func NewSite(d Deps) (*Site, error) {
 		return nil, err
 	}
 	s := &Site{
-		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log,
+		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log, signIns: d.SignIns,
 		reports: d.Reports.Middleware(d.IP), signInLimit: d.Limiters.SignIn.Middleware(d.IP),
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn,

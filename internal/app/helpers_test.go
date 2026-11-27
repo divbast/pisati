@@ -105,12 +105,23 @@ func newSessions(t testing.TB, s *store.Store, clock func() time.Time, base stri
 	return sessions
 }
 
-// newLoggedSessions returns Sessions as newSessions does, logging to the
-// buffer it returns.
+// newLoggedSessions returns Sessions as newSessions does, logging its
+// warnings to the buffer it returns: the records of each session's life,
+// at info level, are left out.
 func newLoggedSessions(t testing.TB, s *store.Store, clock func() time.Time, base string) (*app.Sessions, *logBuffer) {
 	t.Helper()
+	return newSessionsLogging(t, s, clock, base, slog.LevelWarn)
+}
+
+// newSessionsLogging returns Sessions as newSessions does, logging the
+// records at level and above to the buffer it returns.
+func newSessionsLogging(t testing.TB, s *store.Store, clock func() time.Time, base string, level slog.Level) (*app.Sessions,
+	*logBuffer,
+) {
+	t.Helper()
 	logs := &logBuffer{}
-	sessions, err := app.NewSessions(s, clock, rand.Reader, baseURL(t, base), slog.New(slog.NewJSONHandler(logs, nil)))
+	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: level}))
+	sessions, err := app.NewSessions(s, clock, rand.Reader, baseURL(t, base), log)
 	if err != nil {
 		t.Fatalf("NewSessions: %v", err)
 	}

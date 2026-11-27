@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"time"
 
@@ -85,6 +86,9 @@ type accountsState struct {
 	db       *store.Store
 	accounts *app.Accounts
 	settings *app.Settings
+	// log is the operator's log, on stderr, as log.format and log.level
+	// say.
+	log *slog.Logger
 }
 
 // withAccounts reads the configuration, opens the database in the state
@@ -194,7 +198,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config) (
 	if err != nil {
 		return nil, err
 	}
-	return &accountsState{db: db, accounts: accounts, settings: settings}, nil
+	return &accountsState{db: db, accounts: accounts, settings: settings, log: log}, nil
 }
 
 // parseUsernameArg returns s, a username the command line gave, as a

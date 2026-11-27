@@ -327,7 +327,7 @@ func (q *Queries) SetUserState(ctx context.Context, arg SetUserStateParams) (int
 }
 
 const unenrolledAccounts = `-- name: UnenrolledAccounts :many
-SELECT id, invite_id FROM users
+SELECT id, public_id, invite_id FROM users
 WHERE enrolled_at IS NULL
     AND origin IN ('signup', 'invite', 'provider', 'setup')
     AND (role <> 'owner' OR origin = 'setup')
@@ -343,13 +343,15 @@ type UnenrolledAccountsParams struct {
 
 type UnenrolledAccountsRow struct {
 	ID       int64
+	PublicID string
 	InviteID sql.NullInt64
 }
 
 // UnenrolledAccounts returns at most batch of the accounts that have not
 // set up how they sign in, made at made_before or earlier, but those the
 // operator made with the CLI, and an owner but the one the setup page
-// made, the oldest first, each with the invite that made it, if any.
+// made, the oldest first, each with its public ID and the invite that made
+// it, if any.
 func (q *Queries) UnenrolledAccounts(ctx context.Context, arg UnenrolledAccountsParams) ([]UnenrolledAccountsRow, error) {
 	rows, err := q.db.QueryContext(ctx, unenrolledAccounts, arg.MadeBefore, arg.Batch)
 	if err != nil {
@@ -359,7 +361,7 @@ func (q *Queries) UnenrolledAccounts(ctx context.Context, arg UnenrolledAccounts
 	var items []UnenrolledAccountsRow
 	for rows.Next() {
 		var i UnenrolledAccountsRow
-		if err := rows.Scan(&i.ID, &i.InviteID); err != nil {
+		if err := rows.Scan(&i.ID, &i.PublicID, &i.InviteID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

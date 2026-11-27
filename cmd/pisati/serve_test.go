@@ -797,3 +797,20 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 		t.Errorf("serve logged sweeps that did not finish: %v", found)
 	}
 }
+
+// TestServeLogsTheSettings: serve logs the site's settings once, as they
+// are when it starts.
+func TestServeLogsTheSettings(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	s.mustRun(t, "settings", "set", "invites", "everyone")
+	v := s.serve(t)
+	found := v.stdout.logged(t, "the site's settings at start")
+	if len(found) != 1 || found[0]["level"] != "INFO" || found[0]["signup_mode"] != "closed" ||
+		found[0]["invites"] != "everyone" {
+		t.Errorf("serve logged %v, want one record of signup_mode closed and invites everyone", found)
+	}
+	if code := v.stop(); code != 0 {
+		t.Errorf("serve exited %d", code)
+	}
+}

@@ -171,7 +171,7 @@ func (a *Accounts) Create(ctx context.Context, by Actor, n NewAccount) (account.
 	var made account.Account
 	err := a.store.InTx(ctx, func(q *storedb.Queries) error {
 		var err error
-		made, err = a.create(ctx, a.log.in(q), by, n)
+		made, err = a.create(ctx, a.log.in(q, &opLog{}), by, n)
 		return err
 	})
 	if err != nil {
@@ -446,12 +446,13 @@ func parsePublicID(s string) (account.PublicID, error) {
 }
 
 // change runs fn on the account u, by, in one write transaction, with the
-// security log inside it: a *NotFound when there is no such account.
+// transaction's logs inside it, whose records for the operator are
+// written once it commits: a *NotFound when there is no such account.
 func (a *Accounts) change(ctx context.Context, u account.Username, fn func(*storedb.Queries, *logTx, account.Account) error) error {
 	if err := a.Made(); err != nil {
 		return err
 	}
-	return a.store.InTx(ctx, func(q *storedb.Queries) error {
+	return inTx(ctx, a.store, func(q *storedb.Queries, ops *opLog) error {
 		acct, ok, err := a.find(ctx, q, u)
 		if err != nil {
 			return err
@@ -459,7 +460,7 @@ func (a *Accounts) change(ctx context.Context, u account.Username, fn func(*stor
 		if !ok {
 			return &NotFound{}
 		}
-		return fn(q, a.log.in(q), acct)
+		return fn(q, a.log.in(q, ops), acct)
 	})
 }
 
@@ -529,7 +530,7 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 		if err := setState(ctx, q, acct.ID, account.StateDisabled); err != nil {
 			return err
 		}
-		if _, err := a.sessions.endAll(ctx, q, acct.ID); err != nil {
+		if _, err := a.sessions.endAll(ctx, q, log.ops, acct.ID, acct.PublicID.String(), endTurnedOff); err != nil {
 			return err
 		}
 		if err := revokeDevices(ctx, q, acct.ID, DeviceCookie{}); err != nil {
@@ -634,12 +635,17 @@ func (a *Accounts) SweepUnenrolled(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	before := a.clock().Add(-UnenrolledLimit).UnixMilli()
-	n, err := sweepInBatches(ctx, a.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
+	n, err := sweepInBatches(ctx, a.store, func(ctx context.Context, q *storedb.Queries, ops *opLog) (int64, error) {
 		rows, err := q.UnenrolledAccounts(ctx, storedb.UnenrolledAccountsParams{MadeBefore: before, Batch: rowBatch})
 		if err != nil {
 			return 0, err
 		}
 		for _, r := range rows {
+			// Its sessions would go with it; they end first, so that the
+			// operator's log tells of their end.
+			if _, err := a.sessions.endAll(ctx, q, ops, auth.UserID(r.ID), r.PublicID, endNeverSetUp); err != nil {
+				return 0, err
+			}
 			if r.InviteID.Valid {
 				if err := q.GiveBackInviteUse(ctx, r.InviteID.Int64); err != nil {
 					return 0, err
@@ -668,7 +674,7 @@ func (a *Accounts) SignOutUser(ctx context.Context, by Actor, u account.Username
 	ended := 0
 	err := a.change(ctx, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
 		var err error
-		ended, err = a.signOut(ctx, q, log, by, acct.ID)
+		ended, err = a.signOut(ctx, q, log, by, acct.ID, acct.PublicID.String())
 		return err
 	})
 	if err != nil {
@@ -697,14 +703,14 @@ func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
 	ended, after := 0, ""
 	for {
 		n, read := 0, 0
-		err := a.store.InTx(ctx, func(q *storedb.Queries) error {
+		err := inTx(ctx, a.store, func(q *storedb.Queries, ops *opLog) error {
 			rows, err := q.ListAccounts(ctx, storedb.ListAccountsParams{After: after, Batch: rowBatch})
 			if err != nil {
 				return fmt.Errorf("the accounts cannot be read from the database: %w", err)
 			}
-			log := a.log.in(q)
+			log := a.log.in(q, ops)
 			for _, r := range rows {
-				m, err := a.signOut(ctx, q, log, by, auth.UserID(r.ID))
+				m, err := a.signOut(ctx, q, log, by, auth.UserID(r.ID), r.PublicID)
 				if err != nil {
 					return err
 				}
@@ -725,12 +731,15 @@ func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
 	}
 }
 
-// signOut ends every session of the account id and forgets every browser
-// it signed in from, as revokeDevices does, through q, and records
-// signed-out-everywhere, by, through log, in the transaction q runs in. It
-// returns how many sessions it ended.
-func (a *Accounts) signOut(ctx context.Context, q *storedb.Queries, log *logTx, by Actor, id auth.UserID) (int, error) {
-	n, err := a.sessions.endAll(ctx, q, id)
+// signOut ends every session of the account id, whose public ID, as the
+// database holds it, is public, and forgets every browser it signed in
+// from, as revokeDevices does, through q, and records
+// signed-out-everywhere, by, through log, in the transaction q runs in.
+// It returns how many sessions it ended.
+func (a *Accounts) signOut(ctx context.Context, q *storedb.Queries, log *logTx, by Actor, id auth.UserID,
+	public string,
+) (int, error) {
+	n, err := a.sessions.endAll(ctx, q, log.ops, id, public, endSignedOutEverywhere)
 	if err != nil {
 		return 0, err
 	}

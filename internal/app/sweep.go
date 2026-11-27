@@ -55,8 +55,9 @@ func SweepNow(ctx context.Context, log *slog.Logger, sweeps ...Sweep) error {
 // passed, until ctx ends; it returns nil then. Every sweep of Pisati's
 // runs this way, in the one goroutine that calls SweepEvery, after
 // SweepNow has run them once: the expired sessions', the security log's,
-// the unenrolled accounts', the expired flows', and the throttle's
-// forgotten failures and expired device cookies. One after another, they
+// the unenrolled accounts', the expired flows', the throttle's forgotten
+// failures and expired device cookies, and the counts of session cookies
+// that name no session, which web keeps in memory. One after another, they
 // hold no more than one of the database's connections, and its write
 // lock, at a time. Each round is as SweepNow's: a failure is logged and
 // stops none of the others, and the next round runs on time.
@@ -118,16 +119,17 @@ func sweepRound(ctx context.Context, log *slog.Logger, sweeps []Sweep) {
 // sweepInBatches runs batch, which deletes at most rowBatch rows in the
 // transaction it is given and returns how many it deleted, in one write
 // transaction of s after another, until a batch deletes fewer than
-// rowBatch, and returns how many rows they deleted in all. On an error
-// it returns the error, and how many the batches before it deleted, which
-// stay committed.
-func sweepInBatches(ctx context.Context, s *store.Store, batch func(context.Context, *storedb.Queries) (int64, error)) (int, error) {
+// rowBatch, and returns how many rows they deleted in all. Each batch is
+// given its transaction's opLog, written once that batch has committed.
+// On an error it returns the error, and how many the batches before it
+// deleted, which stay committed.
+func sweepInBatches(ctx context.Context, s *store.Store, batch func(context.Context, *storedb.Queries, *opLog) (int64, error)) (int, error) {
 	removed := 0
 	for {
 		var n int64
-		if err := s.InTx(ctx, func(q *storedb.Queries) error {
+		if err := inTx(ctx, s, func(q *storedb.Queries, ops *opLog) error {
 			var err error
-			n, err = batch(ctx, q)
+			n, err = batch(ctx, q, ops)
 			return err
 		}); err != nil {
 			return removed, err

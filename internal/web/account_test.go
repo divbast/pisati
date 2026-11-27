@@ -165,7 +165,7 @@ func TestRotatedSessionHandedOn(t *testing.T) {
 		seen, _ = web.SessionFrom(r.Context())
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	h := web.SessionMiddleware(p.sessions, p.log)(mux)
+	h := web.SessionMiddleware(p.sessions, p.bad, p.log)(mux)
 	uma := p.account("uma", account.RoleUser)
 	c := p.signIn(uma, auth.MethodPasskey, firefoxOnMac)
 	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
@@ -271,7 +271,7 @@ func TestLapsedPostReturnsToPage(t *testing.T) {
 			reached = true
 			w.WriteHeader(http.StatusNoContent)
 		}))
-	h := web.SessionMiddleware(p.sessions, p.log)(mux)
+	h := web.SessionMiddleware(p.sessions, p.bad, p.log)(mux)
 	post := func(target, referer string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, target, strings.NewReader("confirm=uma"))

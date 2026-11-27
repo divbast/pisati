@@ -32,6 +32,11 @@ const (
 	rotateFailed = "session not given a new ID, so the request was answered with status 500"
 )
 
+// agentChanged is the message SessionMiddleware warns with of a session's
+// request from another browser or system than the session signed in from.
+const agentChanged = "a session's request came from another browser or system than the one it signed in from; " +
+	"the session was kept"
+
 // SessionMiddleware loads the session that each request's session cookie
 // names, with sessions.Load, and hands it on in the request's context,
 // for SessionFrom. It reads only the cookie of sessions.CookieName: over
@@ -42,7 +47,14 @@ const (
 // edge. A cookie that names no live session, being malformed, unknown,
 // destroyed or expired, is cleared with sessions.Clear's expiring cookie,
 // and the request goes on with no session. A malformed one never reaches
-// the database.
+// the database. Each such request is counted against its client by bad,
+// which warns of them as BadCookies says.
+//
+// A session whose request comes from another browser or system than the
+// session signed in from, as auth.ReadAgent reads its User-Agent, is
+// logged to log at warn level, with the public IDs of the session and its
+// account and the two browsers and systems, and the session is kept: the
+// reading is coarse, and a browser may change how it names itself.
 //
 // A session whose account's role has changed since it got its ID
 // (Session.RotateDue), as the operator's CLI changes it, is given a new
@@ -68,12 +80,16 @@ const (
 // session and logs it. A request whose context ends first, its client
 // gone, is answered with nothing and logged nowhere.
 //
-// A nil sessions or log, or the zero Sessions, is a bug, and
-// SessionMiddleware panics on it.
-func SessionMiddleware(sessions *app.Sessions, log *slog.Logger) httpx.Middleware {
+// A nil sessions, bad or log, the zero Sessions, or a BadCookies that
+// NewBadCookies did not make, is a bug, and SessionMiddleware panics on
+// it.
+func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger) httpx.Middleware {
 	name := sessions.CookieName()
 	if name == "" {
 		panic("web.SessionMiddleware was given Sessions that app.NewSessions did not make, which is a bug in Pisati")
+	}
+	if !bad.made() {
+		panic("web.SessionMiddleware was given no BadCookies that web.NewBadCookies made, which is a bug in Pisati")
 	}
 	if log == nil {
 		panic("web.SessionMiddleware was given no logger, which is a bug in Pisati")
@@ -99,6 +115,7 @@ func SessionMiddleware(sessions *app.Sessions, log *slog.Logger) httpx.Middlewar
 				return true
 			}
 			signedOut := func() {
+				bad.seen(r)
 				expired := sessions.Clear()
 				http.SetCookie(w, &expired)
 				next.ServeHTTP(w, r)
@@ -146,6 +163,13 @@ func SessionMiddleware(sessions *app.Sessions, log *slog.Logger) httpx.Middlewar
 					next.ServeHTTP(w, r)
 					return
 				}
+			}
+			if now := auth.ReadAgent(r.UserAgent()); now != sess.Agent() {
+				signedIn := sess.Agent()
+				log.WarnContext(ctx, agentChanged, "account", sess.Account().PublicID.String(),
+					"session", sess.PublicID().String(), "signed_in_browser", signedIn.Browser.String(),
+					"signed_in_system", signedIn.System.String(), "browser", now.Browser.String(), "system",
+					now.System.String())
 			}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, sessionKey{}, sess)))
 		})

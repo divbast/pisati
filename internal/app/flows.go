@@ -658,7 +658,7 @@ func (f *Flows) Sweep(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	now := f.clock().UnixMilli()
-	n, err := sweepInBatches(ctx, f.store, func(ctx context.Context, q *storedb.Queries) (int64, error) {
+	n, err := sweepInBatches(ctx, f.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
 		return q.SweepFlows(ctx, storedb.SweepFlowsParams{Now: now, Batch: rowBatch})
 	})
 	if err != nil {

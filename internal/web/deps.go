@@ -9,6 +9,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/telemetry"
 )
 
 // Deps is what NewSite builds the site from, made once, in main, and
@@ -23,6 +24,8 @@ import (
 //   - Limiters are the account pages' own per-IP limiters, each beside
 //     the page limiter too, which IP finds each client for as well;
 //   - Log takes what the site logs;
+//   - SignIns counts the answers to the sign-in's steps, by how each
+//     ended, for /metrics: telemetry.Providers.SignIns;
 //   - Sessions, Accounts, Settings, SecurityLog, Flows, Credentials,
 //     Throttle and SignIn are the use cases of the accounts the site's
 //     pages serve.
@@ -33,6 +36,7 @@ type Deps struct {
 	IP          httpx.ClientIP
 	Limiters    Limiters
 	Log         *slog.Logger
+	SignIns     telemetry.SignIns
 	Sessions    *app.Sessions
 	Accounts    *app.Accounts
 	Settings    *app.Settings

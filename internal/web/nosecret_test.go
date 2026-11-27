@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web_test
+
+import (
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/httpx"
+)
+
+// TestNoSecretLogged signs in with a known name, password and code, as
+// serve's chain serves a browser, with every middleware that logs, at
+// debug level, and through every record this task's logging adds: wrong
+// passwords and codes, a sign-in, a change of browser, a bad session
+// cookie, and a sign-out. No record holds a name typed, a password, a
+// code, or a cookie's value.
+func TestNoSecretLogged(t *testing.T) {
+	t.Parallel()
+
+	clock := newTestClock(time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC))
+	p := newPisati(t, options{clock: clock.now, level: slog.LevelDebug})
+	h := httpx.Chain(p.h, httpx.RequestID(), httpx.Recover(p.log), httpx.AccessLog(p.log, clock.now))
+	const (
+		name    = "zephyrine"
+		phrase  = "a known passphrase for the log test"
+		wrong   = "not the passphrase at all"
+		unknown = "stranger-name"
+	)
+	z := p.account(name, account.RoleUser)
+	p.password(z, phrase)
+	var raw [20]byte
+	for i := range raw {
+		raw[i] = byte(i + 1)
+	}
+	key, err := auth.NewTOTPKey(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := p.keys.Seal(key.Raw(), app.TOTPField().Assoc(int64(z.ID)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.exec(`UPDATE users SET totp_secret = ?, totp_last_step = ?, enrolled_at = 1 WHERE id = ?`, sealed,
+		int64(auth.StepOf(clock.now()))-1, z.ID)
+	code := p.code(key)
+	n, err := strconv.Atoi(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongCode := fmt.Sprintf("%06d", (n+1)%1_000_000)
+
+	var cookies []string
+	send := func(method, target, body, ua string, sent ...*http.Cookie) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
+		r.Host = host
+		r.Header.Set("User-Agent", ua)
+		if method == http.MethodPost {
+			r.Header.Set("Sec-Fetch-Site", "same-origin")
+			r.Header.Set("Origin", origin)
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		for _, c := range sent {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		for _, c := range w.Result().Cookies() {
+			if c.Value != "" {
+				cookies = append(cookies, c.Value)
+			}
+		}
+		return w
+	}
+	form := func(fields ...string) string {
+		v := make([]string, 0, len(fields)/2)
+		for i := 0; i+1 < len(fields); i += 2 {
+			v = append(v, fields[i]+"="+strings.ReplaceAll(fields[i+1], " ", "+"))
+		}
+		return strings.Join(v, "&")
+	}
+
+	send(http.MethodPost, "/login", form("username", name, "password", wrong), firefoxMacUA)
+	send(http.MethodPost, "/login", form("username", unknown, "password", phrase), firefoxMacUA)
+	w := send(http.MethodPost, "/login", form("username", name, "password", phrase), firefoxMacUA)
+	flow, ok := setCookie(t, w, flowCookie)
+	if !ok {
+		t.Fatalf("the right password set no flow cookie: %d", w.Code)
+	}
+	send(http.MethodPost, "/login/code", form("code", wrongCode), firefoxMacUA, requestCookie(flow.Name, flow.Value))
+	w = send(http.MethodPost, "/login/code", form("code", code), firefoxMacUA, requestCookie(flow.Name, flow.Value))
+	sess, ok := setCookie(t, w, sessionCookie)
+	if !ok || w.Code != http.StatusSeeOther {
+		t.Fatalf("the right code = %d, set a session %t; want 303 and one", w.Code, ok)
+	}
+	signedIn := requestCookie(sess.Name, sess.Value)
+	send(http.MethodGet, "/account", "", chromeWindows, signedIn)
+	send(http.MethodGet, "/", "", firefoxMacUA, requestCookie(sessionCookie, sess.Value[:len(sess.Value)-2]+"AA"))
+	send(http.MethodPost, "/logout", "", firefoxMacUA, signedIn)
+
+	records := p.records()
+	// The records this test is about are there, so that none is missed.
+	for _, msg := range []string{
+		"sign-in refused, and counted as a failed try for its name or its browser", "session started", agentChanged,
+		badCookies, "session ended", "request answered",
+	} {
+		if !slices.ContainsFunc(records, func(r map[string]any) bool { return r["msg"] == msg }) {
+			t.Errorf("no record %q was logged", msg)
+		}
+	}
+	digits := func(s string) *regexp.Regexp { return regexp.MustCompile(`(^|\D)` + s + `(\D|$)`) }
+	codes := []*regexp.Regexp{digits(code), digits(wrongCode)}
+	words := append([]string{name, unknown, phrase, wrong, strings.ReplaceAll(phrase, " ", "+")}, cookies...)
+	for _, r := range records {
+		for k, v := range r {
+			if k == "time" {
+				continue
+			}
+			s := fmt.Sprint(v)
+			for _, word := range words {
+				if strings.Contains(s, word) {
+					t.Errorf("the record %v holds %q, in %s", r, word, k)
+				}
+			}
+			for _, re := range codes {
+				if re.MatchString(s) {
+					t.Errorf("the record %v holds a code, in %s", r, k)
+				}
+			}
+		}
+	}
+}

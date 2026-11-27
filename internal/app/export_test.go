@@ -54,7 +54,7 @@ func DecodeFlow(b []byte) (FlowKind, FlowFor, auth.Digest, FlowState, error) {
 // one log the transaction has.
 func (l *SecurityLog) Record(ctx context.Context, user auth.UserID, events ...Event) error {
 	return l.store.InTx(ctx, func(q *storedb.Queries) error {
-		tx := l.in(q)
+		tx := l.in(q, &opLog{})
 		for _, e := range events {
 			if err := tx.record(ctx, user, e); err != nil {
 				return err
@@ -68,7 +68,7 @@ func (l *SecurityLog) Record(ctx context.Context, user auth.UserID, events ...Ev
 // the transaction q runs in, every event through the one log that
 // transaction has.
 func (l *SecurityLog) RecordIn(ctx context.Context, q *storedb.Queries, events map[auth.UserID][]Event) error {
-	tx := l.in(q)
+	tx := l.in(q, &opLog{})
 	for user, es := range events {
 		for _, e := range es {
 			if err := tx.record(ctx, user, e); err != nil {
@@ -86,7 +86,7 @@ func (a *Accounts) CreateThen(ctx context.Context, by Actor, n NewAccount, then 
 	var made account.Account
 	err := a.store.InTx(ctx, func(q *storedb.Queries) error {
 		var err error
-		if made, err = a.create(ctx, a.log.in(q), by, n); err != nil {
+		if made, err = a.create(ctx, a.log.in(q, &opLog{}), by, n); err != nil {
 			return err
 		}
 		return then(q)

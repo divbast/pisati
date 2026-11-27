@@ -5,6 +5,7 @@ package main
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -27,6 +28,58 @@ func wantRefused(t *testing.T, r result, line string) {
 	if r.code != 1 || r.stdout != "" || r.line(t) != line {
 		t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing, and %q", r.code, r.stdout, r.stderr, line)
 	}
+}
+
+// logged is what one record of the operator's log, as the commands write
+// it to stderr, must hold: its level, its message, and each of fields'
+// keys with its value.
+type logged struct {
+	level, msg string
+	fields     map[string]string
+}
+
+// wantSaidLogging fails the test unless r exited 0 with out on stdout,
+// and on stderr exactly the records want, in order, each one JSON record.
+func wantSaidLogging(t *testing.T, r result, out string, want ...logged) {
+	t.Helper()
+	if r.code != 0 || r.stdout != out {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 0 and %q", r.code, r.stdout, r.stderr, out)
+	}
+	var got []map[string]any
+	for line := range strings.Lines(r.stderr) {
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Errorf("stderr holds %q, which is not one JSON record: %v", line, err)
+			continue
+		}
+		got = append(got, rec)
+	}
+	if len(got) != len(want) {
+		t.Errorf("stderr holds %d records, want %d:\n%s", len(got), len(want), r.stderr)
+		return
+	}
+	for i, w := range want {
+		if got[i]["level"] != w.level || got[i]["msg"] != w.msg {
+			t.Errorf("record %d is %v %q, want %s %q", i+1, got[i]["level"], got[i]["msg"], w.level, w.msg)
+		}
+		for k, v := range w.fields {
+			if got[i][k] != v {
+				t.Errorf("record %d: %s = %v, want %q", i+1, k, got[i][k], v)
+			}
+		}
+	}
+}
+
+// endedRecords returns n records of sessions of the account whose public
+// ID is acct ended for reason, as the commands log them.
+func endedRecords(acct account.PublicID, reason string, n int) []logged {
+	out := make([]logged, n)
+	for i := range out {
+		out[i] = logged{level: "INFO", msg: "session ended", fields: map[string]string{
+			"account": acct.String(), "reason": reason,
+		}}
+	}
+	return out
 }
 
 // wantSaid fails the test unless r exited 0 with out on stdout and
@@ -124,8 +177,11 @@ func TestUserRoleDisableEnable(t *testing.T) {
 		signed_in_at, created_at, last_seen_at, expires_at) VALUES ('bob-session', x'01', ?, 'passkey', 'admin', 'firefox', 'linux',
 		1, 1, 1, ?)`, bob.ID, time.Now().Add(time.Hour).UnixMilli())
 	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'02', ?, 1, 2)`, bob.ID)
-	wantSaid(t, s.run(t, "user", "disable", "bob"),
-		"The account bob is now turned off. It cannot sign in, and its sessions have ended.\n")
+	wantSaidLogging(t, s.run(t, "user", "disable", "bob"),
+		"The account bob is now turned off. It cannot sign in, and its sessions have ended.\n",
+		logged{level: "INFO", msg: "session ended", fields: map[string]string{
+			"account": bob.PublicID.String(), "session": "bob-session", "reason": "account turned off",
+		}})
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'bob' AND state = 'disabled'`); n != 1 {
 		t.Error("bob is not turned off")
 	}
@@ -195,7 +251,8 @@ func TestUserCommandsBesideServe(t *testing.T) {
 		t.Errorf("pisati user list beside serve = %d, %q, %q; want 0 and alice", r.code, r.stdout, r.stderr)
 	}
 	wantSaid(t, s.run(t, "user", "role", "alice", "trusted"), "The account alice now has the role trusted.\n")
-	wantSaid(t, s.run(t, "settings", "set", "signup-mode", "open"), "The setting signup-mode is now open.\n")
+	wantSaidLogging(t, s.run(t, "settings", "set", "signup-mode", "open"), "The setting signup-mode is now open.\n",
+		settingSet("WARN", "signup-mode", "closed", "open"))
 	if code := v.stop(); code != 0 {
 		t.Errorf("serve exited %d:\n%s", code, v.stderr.String())
 	}
@@ -413,7 +470,8 @@ func TestUserSignOut(t *testing.T) {
 	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'02', ?, 1, 2)`, alice.ID)
 	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'03', ?, 1, 2)`, bob.ID)
 
-	wantSaid(t, s.run(t, "user", "sign-out", "alice"), "The account alice is now signed out everywhere: 2 sessions ended.\n")
+	wantSaidLogging(t, s.run(t, "user", "sign-out", "alice"), "The account alice is now signed out everywhere: 2 sessions ended.\n",
+		endedRecords(alice.PublicID, "signed out everywhere", 2)...)
 	if n := query(t, s.state, `SELECT (SELECT count(*) FROM sessions WHERE user_id = ?) + (SELECT count(*) FROM device_cookies WHERE user_id = ?)`,
 		alice.ID, alice.ID); n != 0 {
 		t.Errorf("%d sessions and device cookies of alice's are left, want none", n)
@@ -430,10 +488,12 @@ func TestUserSignOut(t *testing.T) {
 	}
 
 	sessionOf(t, s.state, bob.ID)
-	wantSaid(t, s.run(t, "user", "sign-out", "Bob"), "The account bob is now signed out everywhere: 2 sessions ended.\n")
+	wantSaidLogging(t, s.run(t, "user", "sign-out", "Bob"), "The account bob is now signed out everywhere: 2 sessions ended.\n",
+		endedRecords(bob.PublicID, "signed out everywhere", 2)...)
 	wantSaid(t, s.run(t, "user", "sign-out", "bob"), "The account bob is now signed out everywhere: 0 sessions ended.\n")
 	sessionOf(t, s.state, bob.ID)
-	wantSaid(t, s.run(t, "user", "sign-out", "bob"), "The account bob is now signed out everywhere: 1 session ended.\n")
+	wantSaidLogging(t, s.run(t, "user", "sign-out", "bob"), "The account bob is now signed out everywhere: 1 session ended.\n",
+		endedRecords(bob.PublicID, "signed out everywhere", 1)...)
 	if n := signedOutEvents(t, s.state, bob.ID); n != 3 {
 		t.Errorf("%d signed-out-everywhere events in bob's log, want 3, one each time", n)
 	}
@@ -455,7 +515,10 @@ func TestUserSignOutAll(t *testing.T) {
 	}
 	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'02', ?, 1, 2)`, bob.ID)
 
-	wantSaid(t, s.run(t, "user", "sign-out", "--all"), "Every account is now signed out everywhere: 4 sessions ended.\n")
+	ended := slices.Concat(endedRecords(alice.PublicID, "signed out everywhere", 2),
+		endedRecords(bob.PublicID, "signed out everywhere", 1), endedRecords(carol.PublicID, "signed out everywhere", 1))
+	wantSaidLogging(t, s.run(t, "user", "sign-out", "--all"), "Every account is now signed out everywhere: 4 sessions ended.\n",
+		ended...)
 	if n := query(t, s.state, `SELECT (SELECT count(*) FROM sessions) + (SELECT count(*) FROM device_cookies)`); n != 0 {
 		t.Errorf("%d sessions and device cookies are left, want none", n)
 	}
@@ -465,7 +528,8 @@ func TestUserSignOutAll(t *testing.T) {
 		}
 	}
 	sessionOf(t, s.state, carol.ID)
-	wantSaid(t, s.run(t, "user", "sign-out", "--all"), "Every account is now signed out everywhere: 1 session ended.\n")
+	wantSaidLogging(t, s.run(t, "user", "sign-out", "--all"), "Every account is now signed out everywhere: 1 session ended.\n",
+		endedRecords(carol.PublicID, "signed out everywhere", 1)...)
 }
 
 func TestUserSignOutNeedsOneTarget(t *testing.T) {

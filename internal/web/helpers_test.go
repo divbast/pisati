@@ -31,6 +31,7 @@ import (
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web"
 )
 
@@ -66,6 +67,10 @@ type pisati struct {
 	flows    *app.Flows
 	throttle *app.Throttle
 	steps    *app.SignIn
+	// tel holds the counter of sign-in attempts, which Metrics serves.
+	tel telemetry.Providers
+	// bad counts the session cookies that name no session.
+	bad *web.BadCookies
 }
 
 // options change what newPisati makes. The zero options serve origin,
@@ -79,6 +84,8 @@ type options struct {
 	store   *store.Store
 	keys    *crypto.Keyring
 	clock   func() time.Time
+	// level is the least level the site logs; nil for info.
+	level slog.Leveler
 }
 
 // newPisati returns the site o describes.
@@ -107,7 +114,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("NewLimiter: %v", err)
 	}
 	logs := &logBuffer{}
-	log := slog.New(slog.NewJSONHandler(logs, nil))
+	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: o.level}))
 	p := &pisati{t: t, logs: logs, log: log, store: o.store}
 	if p.sessions, err = app.NewSessions(o.store, o.clock, rand.Reader, base, log); err != nil {
 		t.Fatalf("NewSessions: %v", err)
@@ -143,15 +150,27 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewSignIn: %v", err)
 	}
+	if p.tel, err = telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", log); err != nil {
+		t.Fatalf("NewProviders: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := p.tel.Shutdown(context.WithoutCancel(t.Context())); err != nil {
+			t.Errorf("Shutdown: %v", err)
+		}
+	})
 	p.deps = web.Deps{
 		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Limiters: limiters(t, o.clock), Log: log,
+		SignIns:  p.tel.SignIns(),
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
 	}
-	h := web.SessionMiddleware(p.sessions, log)(p.site.Handler())
+	if p.bad, err = web.NewBadCookies(httpx.NewClientIP(nil), o.clock, log); err != nil {
+		t.Fatalf("NewBadCookies: %v", err)
+	}
+	h := web.SessionMiddleware(p.sessions, p.bad, log)(p.site.Handler())
 	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base))
 	return p
 }

@@ -6,8 +6,9 @@
 // which Metrics serves in Prometheus's format for the internal listener's
 // /metrics, and traces, which go out over OTLP/HTTP only when an endpoint
 // is configured. HTTP is the middleware that records each request by its
-// route pattern, which RecordRoute reports from inside the mux, and Pprof
-// mounts the profiler when it is on.
+// route pattern, which RecordRoute reports from inside the mux; SignIns
+// counts the answers to sign-in steps by how they ended; and Pprof mounts
+// the profiler when it is on.
 //
 // Nothing here is global: no default logger, tracer or meter provider,
 // propagator or Prometheus registry is set or used. Nor does anything come
@@ -80,8 +81,9 @@ const (
 )
 
 // Providers holds Pisati's meter and tracer providers. Metrics serves the
-// meters' readings, HTTP records each request with both, and Shutdown
-// stops them. A copy shares the providers.
+// meters' readings, HTTP records each request with both, SignIns counts
+// the answers to sign-in steps, and Shutdown stops them. A copy shares the
+// providers.
 //
 // The zero Providers holds none: Metrics and HTTP panic on it, as a bug,
 // and its Shutdown does nothing.
@@ -89,6 +91,7 @@ type Providers struct {
 	meters   *sdkmetric.MeterProvider
 	metrics  http.Handler
 	duration httpconv.ServerRequestDuration
+	signIns  SignIns
 	// traces is the zero tracing when no OTLP endpoint is configured, and
 	// tracer is then a no-op.
 	traces tracing
@@ -153,10 +156,15 @@ func NewProviders(ctx context.Context, c config.Telemetry, version string, log *
 		return Providers{}, explain.Wrap(err, "Pisati cannot set up the measure of how long requests take, which "+
 			"/metrics serves")
 	}
+	signIns, err := newSignIns(meters.Meter(scope))
+	if err != nil {
+		return Providers{}, explain.Wrap(err, "Pisati cannot set up the count of sign-in attempts, which /metrics serves")
+	}
 	p := Providers{
 		meters:   meters,
 		metrics:  metrics,
 		duration: duration,
+		signIns:  signIns,
 		tracer:   noop.NewTracerProvider().Tracer(scope),
 	}
 	if u, ok := c.OTLPEndpoint.Get(); ok {
