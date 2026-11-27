@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/divbast/pisati/internal/core/account"
@@ -39,8 +40,9 @@ type passwordHasher interface {
 // SignInDeps is what NewSignIn builds SignIn from, each required: the
 // store the sign-in's transactions run in; the use cases whose accounts,
 // credentials, flows, sessions and security log it reads and writes;
-// Throttle, which slows guessing; and Hasher, which checks passwords and
-// hashes them again, the Hasher in main.
+// Throttle, which slows guessing; Hasher, which checks passwords and
+// hashes them again, the Hasher in main; and Logger, which takes what a
+// sign-in does not return: a password it could not hash again.
 type SignInDeps struct {
 	Store       *store.Store
 	Accounts    *Accounts
@@ -50,6 +52,7 @@ type SignInDeps struct {
 	Log         *SecurityLog
 	Throttle    *Throttle
 	Hasher      passwordHasher
+	Logger      *slog.Logger
 }
 
 // SignIn signs a browser in with a password and then, where the account
@@ -67,11 +70,12 @@ type SignIn struct {
 	log      *SecurityLog
 	throttle *Throttle
 	hasher   passwordHasher
+	logger   *slog.Logger
 }
 
 // NewSignIn returns the SignIn d describes, or an error naming each of d's
 // fields that is missing: a store Open did not return, a use case its
-// constructor did not make, or no Hasher.
+// constructor did not make, no Hasher, or no Logger.
 func NewSignIn(d SignInDeps) (*SignIn, error) {
 	var errs []error
 	missing := func(field, what string) {
@@ -101,12 +105,15 @@ func NewSignIn(d SignInDeps) (*SignIn, error) {
 	if d.Hasher == nil {
 		missing("Hasher", "the password hasher, a Hasher")
 	}
+	if d.Logger == nil {
+		missing("Logger", "a logger")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	return &SignIn{
 		store: d.Store, accounts: d.Accounts, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log,
-		throttle: d.Throttle, hasher: d.Hasher,
+		throttle: d.Throttle, hasher: d.Hasher, logger: d.Logger,
 	}, nil
 }
 
@@ -206,7 +213,9 @@ var (
 //     in place of the one checked, as OWASP's Password Storage Cheat
 //     Sheet upgrades a work factor at the next sign-in. An answer that
 //     shows nothing of the password, a wrong password's or a held-back
-//     one's, never costs that second hash.
+//     one's, never costs that second hash. A rehash that fails changes
+//     nothing of the answer: it is logged as a warning, with the
+//     account's public ID, and the next sign-in tries again.
 //
 // Every attempt reads the database once, in one statement that finds the
 // account and its hash, for a name that is no username too. Then the
@@ -270,7 +279,10 @@ func (s *SignIn) Password(ctx context.Context, a PasswordAttempt) (Result, error
 	}
 	if match.NeedsRehash && passwordTaken(r) {
 		if err := s.rehash(ctx, acct.ID, hash, p); err != nil {
-			return nil, err
+			// The sign-in has committed: its answer stands, and the next
+			// one hashes the password again.
+			s.logger.WarnContext(ctx, "password not hashed again, so the account keeps its older hash until it next "+
+				"signs in", "account", acct.PublicID.String(), "error", err)
 		}
 	}
 	return r, nil

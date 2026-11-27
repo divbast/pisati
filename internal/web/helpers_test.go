@@ -139,7 +139,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.steps, err = app.NewSignIn(app.SignInDeps{
 		Store: o.store, Accounts: p.accounts, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions,
-		Log: securityLog, Throttle: p.throttle, Hasher: newCheapVerifier(t),
+		Log: securityLog, Throttle: p.throttle, Hasher: newCheapVerifier(t), Logger: log,
 	}); err != nil {
 		t.Fatalf("NewSignIn: %v", err)
 	}

@@ -6,7 +6,9 @@ package app_test
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -128,6 +130,7 @@ type signInWorld struct {
 	keys     *crypto.Keyring
 	throttle *app.Throttle
 	verifier *countingVerifier
+	logs     *logBuffer
 	signIn   *app.SignIn
 }
 
@@ -147,7 +150,7 @@ func newSignInWorld(t *testing.T) *signInWorld {
 func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner hasher) *signInWorld {
 	t.Helper()
 	k, _ := newKeyring(t, s)
-	w := &signInWorld{s: s, now: now, keys: k, verifier: &countingVerifier{inner: inner}}
+	w := &signInWorld{s: s, now: now, keys: k, verifier: &countingVerifier{inner: inner}, logs: &logBuffer{}}
 	w.sessions = newSessions(t, s, now, httpsBase)
 	var err error
 	if w.log, err = app.NewSecurityLog(s, now, rand.Reader); err != nil {
@@ -173,7 +176,7 @@ func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner 
 func (w *signInWorld) deps() app.SignInDeps {
 	return app.SignInDeps{
 		Store: w.s, Accounts: w.accounts, Credentials: w.creds, Flows: w.flows, Sessions: w.sessions, Log: w.log,
-		Throttle: w.throttle, Hasher: w.verifier,
+		Throttle: w.throttle, Hasher: w.verifier, Logger: slog.New(slog.NewJSONHandler(w.logs, nil)),
 	}
 }
 
@@ -1105,12 +1108,12 @@ func TestSecondFactorRefusesNoCode(t *testing.T) {
 // TestNewSignInRefuses: a sign-in without one of its use cases, or with
 // one its constructor did not make, is refused, each such field named.
 func TestNewSignInRefuses(t *testing.T) {
-	fields := []string{"Store", "Accounts", "Credentials", "Flows", "Sessions", "Log", "Throttle", "Hasher"}
+	fields := []string{"Store", "Accounts", "Credentials", "Flows", "Sessions", "Log", "Throttle", "Hasher", "Logger"}
 	if s, err := app.NewSignIn(app.SignInDeps{}); err == nil || s != nil {
 		t.Errorf("NewSignIn(SignInDeps{}) = %v, %v; want nil and an error", s, err)
 	} else {
 		for _, f := range fields {
-			if !strings.Contains(err.Error(), "SignInDeps."+f) {
+			if !strings.Contains(err.Error(), "SignInDeps."+f+":") {
 				t.Errorf("the error %q does not name SignInDeps.%s", err, f)
 			}
 		}
@@ -1125,6 +1128,7 @@ func TestNewSignInRefuses(t *testing.T) {
 		"Log":         func(d *app.SignInDeps) { d.Log = &app.SecurityLog{} },
 		"Throttle":    func(d *app.SignInDeps) { d.Throttle = &app.Throttle{} },
 		"Hasher":      func(d *app.SignInDeps) { d.Hasher = nil },
+		"Logger":      func(d *app.SignInDeps) { d.Logger = nil },
 	} {
 		d := w.deps()
 		change(&d)
@@ -1134,7 +1138,7 @@ func TestNewSignInRefuses(t *testing.T) {
 			continue
 		}
 		for _, other := range fields {
-			if named := strings.Contains(err.Error(), "SignInDeps."+other); named != (other == f) {
+			if named := strings.Contains(err.Error(), "SignInDeps."+other+":"); named != (other == f) {
 				t.Errorf("without its %s: the error %q names SignInDeps.%s: %t", f, err, other, named)
 			}
 		}
@@ -1311,4 +1315,63 @@ func TestSignInRehashesOnlyWhatItTakes(t *testing.T) {
 func isThrottled(r app.Result) bool {
 	_, ok := r.(*app.Throttled)
 	return ok
+}
+
+// TestSignInKeepsItsAnswerWhenTheRehashFails: a rehash that the database
+// refuses to write changes nothing of the sign-in's answer, which is the
+// session as ever. One warning is logged, naming the account by its
+// public ID alone, and holding neither the password nor a hash; the old
+// hash stays; and the next sign-in hashes the password again.
+func TestSignInKeepsItsAnswerWhenTheRehashFails(t *testing.T) {
+	s, _ := newStore(t)
+	pepper := testPepper(t)
+	w := newSignInWorldOn(t, s, newFakeClock(at).now, newHasher(t, pepper))
+	alice := w.account(t, "alice", account.RoleUser, account.StateActive)
+	p := password(t, alicePhrase)
+	old, err := hashWithParams(p, pepper, cheapParams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.creds.SetPasswordHash(t.Context(), alice.ID, old); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, s, `CREATE TRIGGER refuse_rehash BEFORE UPDATE OF password_hash ON users
+		BEGIN SELECT RAISE(ABORT, 'the password hash is not to be replaced'); END`)
+
+	r, err := w.signIn.Password(t.Context(), attemptOf("alice", alicePhrase, firefoxOnMac))
+	if err != nil {
+		t.Fatalf("Password with the rehash refused = %#v, %v; want the sign-in's answer and no error", r, err)
+	}
+	w.wantSignedIn(t, r, alice.ID, auth.MethodPassword, account.ScopeEnrol)
+	if got := storedPassword(t, s, alice.ID); got != old.PHC() {
+		t.Error("the stored hash changed, though its write was refused")
+	}
+	var records []map[string]any
+	for line := range strings.Lines(w.logs.String()) {
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("a log line that is not JSON: %q", line)
+		}
+		records = append(records, rec)
+	}
+	const said = "password not hashed again, so the account keeps its older hash until it next signs in"
+	if len(records) != 1 || records[0]["level"] != "WARN" || records[0]["msg"] != said ||
+		records[0]["account"] != alice.PublicID.String() {
+		t.Errorf("logged %v; want one warning, %q, naming the account %s", records, said, alice.PublicID)
+	}
+	for _, secret := range []string{alicePhrase, old.PHC(), "$argon2id"} {
+		if strings.Contains(w.logs.String(), secret) {
+			t.Errorf("the log holds %q", secret)
+		}
+	}
+
+	exec(t, s, `DROP TRIGGER refuse_rehash`)
+	w.wantSignedIn(t, w.attempt(t, attemptOf("alice", alicePhrase, firefoxOnMac)), alice.ID, auth.MethodPassword,
+		account.ScopeEnrol)
+	if got := storedPassword(t, s, alice.ID); got == old.PHC() || !strings.HasPrefix(got, "$argon2id$v=19$m=65536,t=3,p=4,pepper=1$") {
+		t.Error("the next sign-in did not hash the password again")
+	}
+	if n := strings.Count(w.logs.String(), "\n"); n != 1 {
+		t.Errorf("%d log lines after the next sign-in, want the one warning", n)
+	}
 }

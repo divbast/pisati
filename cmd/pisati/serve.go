@@ -450,7 +450,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 	}
 	signIn, err := app.NewSignIn(app.SignInDeps{
 		Store: st.db, Accounts: accounts, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog,
-		Throttle: throttle, Hasher: hasher,
+		Throttle: throttle, Hasher: hasher, Logger: log,
 	})
 	if err != nil {
 		return nil, err
