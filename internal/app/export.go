@@ -162,8 +162,8 @@ func (e DataExport) WriteZip(w io.Writer, readme string) error {
 // the export and its record are of one moment. s must be a full session
 // that stepped up within auth.StepUpWindow, as every sensitive change asks:
 // sensitive's errors otherwise, and *Unauthenticated for an account gone
-// meanwhile. The security log in it is read as SecurityLog.All reads it:
-// its chain checked in the same transaction, the operator's record
+// meanwhile. The security log in it is read by allIn: its chain checked
+// in the same transaction, the operator's record
 // written once the transaction commits when the chain does not hold, and
 // the export saying so; an event the chain cannot vouch for and Pisati
 // cannot read is left out, and one it vouches for but cannot read is an

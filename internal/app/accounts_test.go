@@ -1002,17 +1002,21 @@ func TestAccountsRefuseARowPisatiNeverWrote(t *testing.T) {
 		// findable is whether the row is found by its username, which a
 		// username that is no username is not.
 		findable bool
+		// ownRow is whether change adds a row of its own, the account
+		// named zero with the ID 0, rather than changing alice's: its one
+		// argument is then a good public ID, not alice's ID.
+		ownRow bool
 	}{
-		"a username that is no username":   {`UPDATE users SET username = 'Not A Name' WHERE id = ?`, false},
-		"a public ID Pisati does not make": {`UPDATE users SET public_id = 'short' WHERE id = ?`, true},
+		"a username that is no username":   {`UPDATE users SET username = 'Not A Name' WHERE id = ?`, false, false},
+		"a public ID Pisati does not make": {`UPDATE users SET public_id = 'short' WHERE id = ?`, true, false},
 		"an ID that is not above 0": {`INSERT INTO users (id, public_id, username, role, state, origin, webauthn_handle,
-			created_at) SELECT 0, ?, 'zero', 'user', 'active', 'cli', x'00', 1`, true},
+			created_at) SELECT 0, ?, 'zero', 'user', 'active', 'cli', x'00', 1`, true, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
 			id, u := a.ID, a.Username
-			if strings.Contains(c.change, "INSERT") {
+			if c.ownRow {
 				// A row like any other Pisati writes, a good public ID among
 				// them, but for its ID.
 				var b [16]byte

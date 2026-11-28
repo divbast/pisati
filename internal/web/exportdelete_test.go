@@ -22,6 +22,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/httpx"
@@ -209,7 +210,11 @@ func TestExportZip(t *testing.T) {
 
 	// A fixed clock, so that the file's date is the test's whenever it runs.
 	clock := newTestClock(time.Date(2026, 11, 26, 23, 59, 59, 0, time.UTC))
-	p := newPisati(t, options{clock: clock.now})
+	issuer, err := config.ParseOptionalIssuer("https://id.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPisati(t, options{clock: clock.now, linked: config.OIDC{Issuer: issuer, Name: "Example ID"}})
 	a := p.account("alice", account.RoleUser)
 	p.password(a, "a passphrase of some length")
 	key := p.totp(a)
@@ -255,11 +260,15 @@ func TestExportZip(t *testing.T) {
 		len(doc.Sessions) != 1 || !doc.Sessions[0].Current || !doc.SecurityLogIntact || len(doc.Invites) != 1 {
 		t.Errorf("account.json holds %+v, want alice's, with her passkey, this session and a log that holds", doc)
 	}
+	if doc.Provider == nil || doc.Provider.Name != "Example ID" || !doc.Provider.Linked.Equal(time.UnixMilli(1)) {
+		t.Errorf("the provider is %+v, want Example ID, linked at 1 ms", doc.Provider)
+	}
 	if n := len(doc.SecurityLog); n == 0 || doc.SecurityLog[n-1].Kind != "exported" {
 		t.Errorf("the log exported is %+v, want the export last", doc.SecurityLog)
 	}
 	secrets := [][]byte{
 		hash, key.Raw(), []byte(key.Base32()), credID, cred, []byte(c.Value), inviteToken, []byte("alice-subject"),
+		[]byte("https://id.example"),
 	}
 	for _, code := range codes {
 		d := code.Digest()

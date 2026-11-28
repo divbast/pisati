@@ -318,7 +318,10 @@ func TestExportZip(t *testing.T) {
 		hashOf(t, value), hashOf(t, other.Value), []byte(value), []byte(other.Value),
 	}
 	secrets = append(secrets, encodings(totp)...)
-	for _, c := range append(append(codes, creds...), tokens...) {
+	// The links' subjects and both issuers: the export names the provider
+	// by the name the site gives it, never by these.
+	links := [][]byte{[]byte(subject), []byte("old-subject"), []byte(testIssuer), []byte("https://old.example")}
+	for _, c := range append(append(append(codes, creds...), tokens...), links...) {
 		secrets = append(secrets, encodings(c)...)
 	}
 	for i, secret := range secrets {
@@ -521,26 +524,56 @@ func (s *shortWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// TestWriteZipFailsWherever: a zip whose writing fails, at whatever byte,
-// in its first file, in its second or in its directory at the end, is an
-// error; the whole zip written is none.
-func TestWriteZipFailsWherever(t *testing.T) {
+// TestWriteZipFailsInEachPart: a zip whose writing fails is an error that
+// names the part it failed in: its first file, its second, or its
+// directory at the end, which finishing the zip writes. The zip writes
+// through a buffer of 4096 bytes, so the export is made larger than that
+// in both files, by 120 passkeys with long names and a README of 16 KiB,
+// so that each cut falls in the part it is meant for. A writer that takes
+// the whole zip takes it with no error.
+func TestWriteZipFailsInEachPart(t *testing.T) {
 	w := newWorld(t)
 	a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
+	for i := range 120 {
+		exec(t, w.store, `INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
+			VALUES (?, ?, ?, x'00', ?, 1)`, fmt.Sprintf("pk%03d", i), a.ID, fmt.Appendf(nil, "cred%03d", i),
+			fmt.Sprintf("%03d %s", i, strings.Repeat("a long name for a passkey ", 2)))
+	}
 	e, err := w.accounts.Export(t.Context(), loaded(t, w.sessions, renew(t, w.sessions, a.ID).Value, "alice's session"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	readme := strings.Repeat("A README of some length. ", 16384/25)
 	var whole bytes.Buffer
-	if err := e.WriteZip(&whole, exportReadme); err != nil {
+	if err := e.WriteZip(&whole, readme); err != nil {
 		t.Fatal(err)
 	}
-	for _, n := range []int{0, 1, 40, whole.Len() / 2, whole.Len() - 30, whole.Len() - 1} {
-		if err := e.WriteZip(&shortWriter{left: n}, exportReadme); err == nil {
-			t.Errorf("WriteZip to a writer that fails after %d of %d bytes gave no error", n, whole.Len())
+	z, err := zip.NewReader(bytes.NewReader(whole.Bytes()), int64(whole.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := z.File[1].DataOffset()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first := z.File[0].UncompressedSize64; first < 3*4096 || len(readme) < 3*4096 {
+		t.Fatalf("account.json is %d bytes and the README %d, want each past three buffers", first, len(readme))
+	}
+	for _, c := range []struct {
+		left int
+		part string
+	}{
+		{100, "account.json cannot be written"},
+		{int(second) + len(readme)/2, "README.md cannot be written"},
+		{whole.Len() - 5, "zip cannot be finished"},
+	} {
+		err := e.WriteZip(&shortWriter{left: c.left}, readme)
+		if err == nil || !strings.Contains(err.Error(), c.part) {
+			t.Errorf("WriteZip to a writer that fails after %d of %d bytes = %v, want the error that the export's %s",
+				c.left, whole.Len(), err, c.part)
 		}
 	}
-	if err := e.WriteZip(&shortWriter{left: whole.Len()}, exportReadme); err != nil {
+	if err := e.WriteZip(&shortWriter{left: whole.Len()}, readme); err != nil {
 		t.Errorf("WriteZip to a writer that takes the whole zip: %v", err)
 	}
 }

@@ -113,6 +113,10 @@ type options struct {
 	// passwords is whether a password signs in: on, the zero value,
 	// unless a test turns it off.
 	passwords config.PasswordSignIn
+	// linked is the provider the accounts' export names a link to, the
+	// zero OIDC for none, as serve passes the site's: when oidc gives the
+	// site a fake provider, that one is, and linked is not looked at.
+	linked config.OIDC
 	// notSetUp gives the site no setup token, so that, with no owner set
 	// up, its pages say it is not set up yet. Every other site is given
 	// the token setupTyped spells, with which its pages serve while it has
@@ -174,8 +178,19 @@ func newPisati(t testing.TB, o options) *pisati {
 	if err != nil {
 		t.Fatalf("NewSecurityLog: %v", err)
 	}
+	// The fake provider first, so that the accounts' export knows it, as
+	// serve gives the accounts the site's provider.
+	if o.oidc {
+		p.fake = newWebProvider(t)
+		issuer, err := config.ParseOptionalIssuer(p.fake.issuer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.linked = config.OIDC{Issuer: issuer, Name: o.provider}
+	}
 	if p.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: o.store, Sessions: p.sessions, Log: securityLog, Clock: o.clock, Rand: rand.Reader, Logger: log,
+		Provider: o.linked,
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
@@ -258,7 +273,6 @@ func newPisati(t testing.TB, o options) *pisati {
 		}
 	})
 	if o.oidc {
-		p.fake = newWebProvider(t)
 		p.oidc = newSiteOIDC(t, p, base, o.provider, securityLog, log)
 	}
 	p.deps = web.Deps{
