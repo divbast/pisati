@@ -36,9 +36,10 @@ SELECT id FROM users WHERE id > sqlc.arg(after) ORDER BY id LIMIT sqlc.arg(most)
 
 -- name: NewestSecurityEvents :many
 -- NewestSecurityEvents returns at most most of the events in the security
--- log of user_id that happened after after, the newest first. Its columns
--- are AllSecurityEvents', so that one function reads both.
-SELECT kind, method, factor, detail, actor, agent_browser, agent_system, at
+-- log of user_id that happened after after, the newest first, each with
+-- its number in the chain. Its columns are AllSecurityEvents', so that one
+-- function reads both.
+SELECT seq, kind, method, factor, detail, actor, agent_browser, agent_system, at
 FROM security_events
 WHERE user_id = sqlc.arg(user_id) AND at > sqlc.arg(after)
 ORDER BY at DESC, id DESC
@@ -46,8 +47,9 @@ LIMIT sqlc.arg(most);
 
 -- name: AllSecurityEvents :many
 -- AllSecurityEvents returns every event in the security log of user_id
--- that happened after after, the oldest first.
-SELECT kind, method, factor, detail, actor, agent_browser, agent_system, at
+-- that happened after after, the oldest first, each with its number in
+-- the chain.
+SELECT seq, kind, method, factor, detail, actor, agent_browser, agent_system, at
 FROM security_events
 WHERE user_id = sqlc.arg(user_id) AND at > sqlc.arg(after)
 ORDER BY at, id;

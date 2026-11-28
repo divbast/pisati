@@ -544,3 +544,76 @@ func TestLogKeySealedAgainOnRotation(t *testing.T) {
 		t.Errorf("LoadLogKey after the rotation = %v; want the same key", err)
 	}
 }
+
+// appendUnreadable appends to a's chain, as Pisati would sign it, an
+// event Pisati never writes: a role change that names no role, which
+// eventOf cannot read. Its MAC covers the event's columns in the table's
+// order, the account's ID, its number and the MAC before it, and the head
+// moves on to it, signed, so the chain holds. It returns the event's
+// number.
+func (w *world) appendUnreadable(t *testing.T, a account.Account) int64 {
+	t.Helper()
+	var seq, swept int64
+	var last []byte
+	if err := w.store.DB().QueryRowContext(t.Context(), `SELECT log_seq, log_mac, log_swept FROM users WHERE id = ?`,
+		a.ID).Scan(&seq, &last, &swept); err != nil {
+		t.Fatal(err)
+	}
+	prev, _ := auth.ParseLogMAC(last)
+	at := w.clock.now().UnixMilli()
+	e := auth.LogEntry{User: a.ID, Seq: auth.LogSeq(seq + 1), Prev: prev, At: at, Fields: []auth.LogField{
+		auth.LogText("role-changed"), {}, {}, {}, auth.LogText("operator-cli"), {}, {},
+	}}
+	mac, err := w.logKey.Sign(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := auth.LogHead{User: a.ID, Seq: e.Seq, Last: mac, Swept: auth.LogSeq(swept)}
+	headMAC, err := w.logKey.Sign(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, w.store, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
+		VALUES (?, ?, ?, ?, 'role-changed', 'operator-cli', ?)`, a.ID, seq+1, prev.Bytes(), mac.Bytes(), at)
+	exec(t, w.store, `UPDATE users SET log_seq = ?, log_mac = ?, log_head_mac = ? WHERE id = ?`, seq+1, mac.Bytes(),
+		headMAC.Bytes(), a.ID)
+	return seq + 1
+}
+
+// TestListRefusesAnUnreadableEventTheChainVouchesFor: an event the chain
+// vouches for, which Pisati signed, but which eventOf cannot read, is an
+// error of List's, as Pisati never writes one: while the chain holds, and
+// also once the chain is broken at a later event, as that break vouches
+// for nothing before it.
+func TestListRefusesAnUnreadableEventTheChainVouchesFor(t *testing.T) {
+	t.Run("the chain holds", func(t *testing.T) {
+		w := newWorld(t)
+		a := w.fiveEvents(t)
+		w.appendUnreadable(t, a)
+		if n, records := w.checkChains(t); n != 0 || len(records) != 0 {
+			t.Fatalf("CheckChains found %d broken, recording %v; want the chain to hold", n, records)
+		}
+		if events, err := w.log.List(t.Context(), a.ID); err == nil {
+			t.Errorf("List = %d events, no error; want an error for the event it cannot read", len(events))
+		}
+	})
+	t.Run("the chain is broken at a later event", func(t *testing.T) {
+		w := newWorld(t)
+		a := w.fiveEvents(t)
+		unreadable := w.appendUnreadable(t, a)
+		for range 2 {
+			w.clock.set(w.clock.now().Add(time.Second))
+			if err := w.log.Record(t.Context(), a.ID, app.Event{Kind: app.EventExported, Actor: app.ActorAccount}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exec(t, w.store, `UPDATE security_events SET at = at + 1 WHERE user_id = ? AND seq = ?`, a.ID, unreadable+2)
+		if n, records := w.checkChains(t); n != 1 || len(records) != 1 || records[0].entry != unreadable+2 {
+			t.Fatalf("CheckChains found %d broken, recording %v; want the break at %d", n, records, unreadable+2)
+		}
+		if events, err := w.log.List(t.Context(), a.ID); err == nil {
+			t.Errorf("List = %d events, no error; want an error for the event before the break it cannot read",
+				len(events))
+		}
+	})
+}

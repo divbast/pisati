@@ -11,7 +11,7 @@ import (
 )
 
 const allSecurityEvents = `-- name: AllSecurityEvents :many
-SELECT kind, method, factor, detail, actor, agent_browser, agent_system, at
+SELECT seq, kind, method, factor, detail, actor, agent_browser, agent_system, at
 FROM security_events
 WHERE user_id = ?1 AND at > ?2
 ORDER BY at, id
@@ -23,6 +23,7 @@ type AllSecurityEventsParams struct {
 }
 
 type AllSecurityEventsRow struct {
+	Seq          int64
 	Kind         string
 	Method       sql.NullString
 	Factor       sql.NullString
@@ -34,7 +35,8 @@ type AllSecurityEventsRow struct {
 }
 
 // AllSecurityEvents returns every event in the security log of user_id
-// that happened after after, the oldest first.
+// that happened after after, the oldest first, each with its number in
+// the chain.
 func (q *Queries) AllSecurityEvents(ctx context.Context, arg AllSecurityEventsParams) ([]AllSecurityEventsRow, error) {
 	rows, err := q.db.QueryContext(ctx, allSecurityEvents, arg.UserID, arg.After)
 	if err != nil {
@@ -45,6 +47,7 @@ func (q *Queries) AllSecurityEvents(ctx context.Context, arg AllSecurityEventsPa
 	for rows.Next() {
 		var i AllSecurityEventsRow
 		if err := rows.Scan(
+			&i.Seq,
 			&i.Kind,
 			&i.Method,
 			&i.Factor,
@@ -271,7 +274,7 @@ func (q *Queries) InsertSecurityLogKey(ctx context.Context, sealed []byte) error
 }
 
 const newestSecurityEvents = `-- name: NewestSecurityEvents :many
-SELECT kind, method, factor, detail, actor, agent_browser, agent_system, at
+SELECT seq, kind, method, factor, detail, actor, agent_browser, agent_system, at
 FROM security_events
 WHERE user_id = ?1 AND at > ?2
 ORDER BY at DESC, id DESC
@@ -285,6 +288,7 @@ type NewestSecurityEventsParams struct {
 }
 
 type NewestSecurityEventsRow struct {
+	Seq          int64
 	Kind         string
 	Method       sql.NullString
 	Factor       sql.NullString
@@ -296,8 +300,9 @@ type NewestSecurityEventsRow struct {
 }
 
 // NewestSecurityEvents returns at most most of the events in the security
-// log of user_id that happened after after, the newest first. Its columns
-// are AllSecurityEvents', so that one function reads both.
+// log of user_id that happened after after, the newest first, each with
+// its number in the chain. Its columns are AllSecurityEvents', so that one
+// function reads both.
 func (q *Queries) NewestSecurityEvents(ctx context.Context, arg NewestSecurityEventsParams) ([]NewestSecurityEventsRow, error) {
 	rows, err := q.db.QueryContext(ctx, newestSecurityEvents, arg.UserID, arg.After, arg.Most)
 	if err != nil {
@@ -308,6 +313,7 @@ func (q *Queries) NewestSecurityEvents(ctx context.Context, arg NewestSecurityEv
 	for rows.Next() {
 		var i NewestSecurityEventsRow
 		if err := rows.Scan(
+			&i.Seq,
 			&i.Kind,
 			&i.Method,
 			&i.Factor,

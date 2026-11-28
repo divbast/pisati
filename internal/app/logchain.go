@@ -16,8 +16,8 @@ import (
 // chainBroken is the operator's record of an account's security log whose
 // chain does not hold, with the account's public ID and the number of the
 // first entry Pisati cannot vouch for: what Pisati found, when that
-// happens, and what to do. It says no one did it, as an operator's own
-// edit of the database breaks a chain too.
+// happens, and what to do. It names no one as having made the change, as
+// an operator's own edit of the database breaks a chain too.
 const chainBroken = "security log no longer matches what Pisati wrote, at or after the entry named here: this " +
 	"happens when the database file is changed outside Pisati. If no one changed it by hand, compare the database " +
 	"with a backup, and restore one with pisati restore if needed"
