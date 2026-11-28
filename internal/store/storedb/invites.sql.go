@@ -10,6 +10,24 @@ import (
 	"database/sql"
 )
 
+const anyInviteOf = `-- name: AnyInviteOf :one
+SELECT id, revoked_at IS NOT NULL AS revoked FROM invites WHERE public_id = ?1
+`
+
+type AnyInviteOfRow struct {
+	ID      int64
+	Revoked bool
+}
+
+// AnyInviteOf returns the ID of the invite public_id, whoever made it,
+// and whether it is withdrawn.
+func (q *Queries) AnyInviteOf(ctx context.Context, publicID string) (AnyInviteOfRow, error) {
+	row := q.db.QueryRowContext(ctx, anyInviteOf, publicID)
+	var i AnyInviteOfRow
+	err := row.Scan(&i.ID, &i.Revoked)
+	return i, err
+}
+
 const insertInvite = `-- name: InsertInvite :exec
 INSERT INTO invites (public_id, token_hash, maker_id, made_by, max_uses, expires_at, created_at)
 VALUES (
@@ -44,7 +62,7 @@ func (q *Queries) InsertInvite(ctx context.Context, arg InsertInviteParams) erro
 
 const inviteOf = `-- name: InviteOf :one
 SELECT id, revoked_at IS NOT NULL AS revoked FROM invites
-WHERE public_id = ?1 AND (maker_id = ?2 OR ?2 IS NULL)
+WHERE public_id = ?1 AND maker_id = ?2
 `
 
 type InviteOfParams struct {
@@ -58,8 +76,7 @@ type InviteOfRow struct {
 }
 
 // InviteOf returns the ID of the invite public_id, and whether it is
-// withdrawn, when the account maker_id made it, or of any maker when
-// maker_id is NULL.
+// withdrawn, when the account maker_id made it.
 func (q *Queries) InviteOf(ctx context.Context, arg InviteOfParams) (InviteOfRow, error) {
 	row := q.db.QueryRowContext(ctx, inviteOf, arg.PublicID, arg.MakerID)
 	var i InviteOfRow
@@ -67,11 +84,75 @@ func (q *Queries) InviteOf(ctx context.Context, arg InviteOfParams) (InviteOfRow
 	return i, err
 }
 
-const listInvitesOf = `-- name: ListInvitesOf :many
-SELECT i.id, i.public_id, m.username AS maker, i.uses, i.max_uses, i.expires_at, i.revoked_at
+const listAllInvites = `-- name: ListAllInvites :many
+SELECT i.id, i.public_id, m.username AS maker, m.role AS maker_role, m.state AS maker_state, i.uses, i.max_uses,
+    i.expires_at, i.revoked_at
 FROM invites AS i
 LEFT JOIN users AS m ON m.id = i.maker_id
-WHERE (i.maker_id = ?1 OR ?1 IS NULL) AND i.id < ?2
+WHERE i.id < ?1
+ORDER BY i.id DESC
+LIMIT ?2
+`
+
+type ListAllInvitesParams struct {
+	Before int64
+	Batch  int64
+}
+
+type ListAllInvitesRow struct {
+	ID         int64
+	PublicID   string
+	Maker      sql.NullString
+	MakerRole  sql.NullString
+	MakerState sql.NullString
+	Uses       int64
+	MaxUses    int64
+	ExpiresAt  int64
+	RevokedAt  sql.NullInt64
+}
+
+// ListAllInvites returns at most batch of every invite whose ID comes
+// before before, the newest first, as ListInvitesOf does an account's,
+// its maker's username, role and state NULL for the operator's.
+func (q *Queries) ListAllInvites(ctx context.Context, arg ListAllInvitesParams) ([]ListAllInvitesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAllInvites, arg.Before, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllInvitesRow
+	for rows.Next() {
+		var i ListAllInvitesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.Maker,
+			&i.MakerRole,
+			&i.MakerState,
+			&i.Uses,
+			&i.MaxUses,
+			&i.ExpiresAt,
+			&i.RevokedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInvitesOf = `-- name: ListInvitesOf :many
+SELECT i.id, i.public_id, m.username AS maker, m.role AS maker_role, m.state AS maker_state, i.uses, i.max_uses,
+    i.expires_at, i.revoked_at
+FROM invites AS i
+LEFT JOIN users AS m ON m.id = i.maker_id
+WHERE i.maker_id = ?1 AND i.id < ?2
 ORDER BY i.id DESC
 LIMIT ?3
 `
@@ -83,20 +164,21 @@ type ListInvitesOfParams struct {
 }
 
 type ListInvitesOfRow struct {
-	ID        int64
-	PublicID  string
-	Maker     sql.NullString
-	Uses      int64
-	MaxUses   int64
-	ExpiresAt int64
-	RevokedAt sql.NullInt64
+	ID         int64
+	PublicID   string
+	Maker      sql.NullString
+	MakerRole  sql.NullString
+	MakerState sql.NullString
+	Uses       int64
+	MaxUses    int64
+	ExpiresAt  int64
+	RevokedAt  sql.NullInt64
 }
 
 // ListInvitesOf returns at most batch of the invites of the account
-// maker_id, or every invite when maker_id is NULL, whose IDs come before
-// before, the newest first, each with its maker's username, NULL for the
-// operator's: one page of the list, which the next page continues from
-// its last ID.
+// maker_id whose IDs come before before, the newest first, each with its
+// maker's username, role and state: one page of the list, which the next
+// page continues from its last ID. invites_by_maker serves it.
 func (q *Queries) ListInvitesOf(ctx context.Context, arg ListInvitesOfParams) ([]ListInvitesOfRow, error) {
 	rows, err := q.db.QueryContext(ctx, listInvitesOf, arg.MakerID, arg.Before, arg.Batch)
 	if err != nil {
@@ -110,6 +192,8 @@ func (q *Queries) ListInvitesOf(ctx context.Context, arg ListInvitesOfParams) ([
 			&i.ID,
 			&i.PublicID,
 			&i.Maker,
+			&i.MakerRole,
+			&i.MakerState,
 			&i.Uses,
 			&i.MaxUses,
 			&i.ExpiresAt,
@@ -205,10 +289,11 @@ func (q *Queries) RevokeInvite(ctx context.Context, arg RevokeInviteParams) (int
 }
 
 const shownInvitesOf = `-- name: ShownInvitesOf :many
-SELECT i.id, i.public_id, m.username AS maker, i.uses, i.max_uses, i.expires_at, i.revoked_at
+SELECT i.id, i.public_id, m.username AS maker, m.role AS maker_role, m.state AS maker_state, i.uses, i.max_uses,
+    i.expires_at, i.revoked_at
 FROM invites AS i
 LEFT JOIN users AS m ON m.id = i.maker_id
-WHERE (i.maker_id = ?1 OR ?1 IS NULL)
+WHERE i.maker_id = ?1
     AND (i.revoked_at IS NULL AND i.expires_at > ?2 AND i.uses < i.max_uses) = CAST(?3 AS INTEGER)
 ORDER BY i.id DESC
 LIMIT ?4
@@ -222,19 +307,21 @@ type ShownInvitesOfParams struct {
 }
 
 type ShownInvitesOfRow struct {
-	ID        int64
-	PublicID  string
-	Maker     sql.NullString
-	Uses      int64
-	MaxUses   int64
-	ExpiresAt int64
-	RevokedAt sql.NullInt64
+	ID         int64
+	PublicID   string
+	Maker      sql.NullString
+	MakerRole  sql.NullString
+	MakerState sql.NullString
+	Uses       int64
+	MaxUses    int64
+	ExpiresAt  int64
+	RevokedAt  sql.NullInt64
 }
 
 // ShownInvitesOf returns at most batch of the invites of the account
-// maker_id, or every invite when maker_id is NULL, that have not ended at
-// now when live is 1, or that have when it is 0, the newest first, each
-// with its maker's username, NULL for the operator's.
+// maker_id that have not ended at now when live is 1, or that have when
+// it is 0, the newest first, as ListInvitesOf does. invites_by_maker
+// serves it.
 func (q *Queries) ShownInvitesOf(ctx context.Context, arg ShownInvitesOfParams) ([]ShownInvitesOfRow, error) {
 	rows, err := q.db.QueryContext(ctx, shownInvitesOf,
 		arg.MakerID,
@@ -253,6 +340,8 @@ func (q *Queries) ShownInvitesOf(ctx context.Context, arg ShownInvitesOfParams) 
 			&i.ID,
 			&i.PublicID,
 			&i.Maker,
+			&i.MakerRole,
+			&i.MakerState,
 			&i.Uses,
 			&i.MaxUses,
 			&i.ExpiresAt,

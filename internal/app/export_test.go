@@ -79,6 +79,12 @@ func (l *SecurityLog) RecordIn(ctx context.Context, q *storedb.Queries, events m
 	return nil
 }
 
+// PageBetween is Page, calling between once it has read the invites that
+// have not ended, before it reads those that have.
+func (i *Invites) PageBetween(ctx context.Context, s Session, between func()) ([]Invite, error) {
+	return i.page(ctx, s, between)
+}
+
 // CreateThen makes an account as Create does, but inside a transaction
 // that then runs in after it, as a use case that makes an account
 // together with another row does: when then fails, no account is made.

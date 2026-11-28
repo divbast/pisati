@@ -34,36 +34,53 @@ WHERE id = sqlc.arg(id) AND revoked_at IS NULL AND expires_at > sqlc.arg(now) AN
 
 -- name: ListInvitesOf :many
 -- ListInvitesOf returns at most batch of the invites of the account
--- maker_id, or every invite when maker_id is NULL, whose IDs come before
--- before, the newest first, each with its maker's username, NULL for the
--- operator's: one page of the list, which the next page continues from
--- its last ID.
-SELECT i.id, i.public_id, m.username AS maker, i.uses, i.max_uses, i.expires_at, i.revoked_at
+-- maker_id whose IDs come before before, the newest first, each with its
+-- maker's username, role and state: one page of the list, which the next
+-- page continues from its last ID. invites_by_maker serves it.
+SELECT i.id, i.public_id, m.username AS maker, m.role AS maker_role, m.state AS maker_state, i.uses, i.max_uses,
+    i.expires_at, i.revoked_at
 FROM invites AS i
 LEFT JOIN users AS m ON m.id = i.maker_id
-WHERE (i.maker_id = sqlc.narg(maker_id) OR sqlc.narg(maker_id) IS NULL) AND i.id < sqlc.arg(before)
+WHERE i.maker_id = sqlc.arg(maker_id) AND i.id < sqlc.arg(before)
+ORDER BY i.id DESC
+LIMIT sqlc.arg(batch);
+
+-- name: ListAllInvites :many
+-- ListAllInvites returns at most batch of every invite whose ID comes
+-- before before, the newest first, as ListInvitesOf does an account's,
+-- its maker's username, role and state NULL for the operator's.
+SELECT i.id, i.public_id, m.username AS maker, m.role AS maker_role, m.state AS maker_state, i.uses, i.max_uses,
+    i.expires_at, i.revoked_at
+FROM invites AS i
+LEFT JOIN users AS m ON m.id = i.maker_id
+WHERE i.id < sqlc.arg(before)
 ORDER BY i.id DESC
 LIMIT sqlc.arg(batch);
 
 -- name: ShownInvitesOf :many
 -- ShownInvitesOf returns at most batch of the invites of the account
--- maker_id, or every invite when maker_id is NULL, that have not ended at
--- now when live is 1, or that have when it is 0, the newest first, each
--- with its maker's username, NULL for the operator's.
-SELECT i.id, i.public_id, m.username AS maker, i.uses, i.max_uses, i.expires_at, i.revoked_at
+-- maker_id that have not ended at now when live is 1, or that have when
+-- it is 0, the newest first, as ListInvitesOf does. invites_by_maker
+-- serves it.
+SELECT i.id, i.public_id, m.username AS maker, m.role AS maker_role, m.state AS maker_state, i.uses, i.max_uses,
+    i.expires_at, i.revoked_at
 FROM invites AS i
 LEFT JOIN users AS m ON m.id = i.maker_id
-WHERE (i.maker_id = sqlc.narg(maker_id) OR sqlc.narg(maker_id) IS NULL)
+WHERE i.maker_id = sqlc.arg(maker_id)
     AND (i.revoked_at IS NULL AND i.expires_at > sqlc.arg(now) AND i.uses < i.max_uses) = CAST(sqlc.arg(live) AS INTEGER)
 ORDER BY i.id DESC
 LIMIT sqlc.arg(batch);
 
 -- name: InviteOf :one
 -- InviteOf returns the ID of the invite public_id, and whether it is
--- withdrawn, when the account maker_id made it, or of any maker when
--- maker_id is NULL.
+-- withdrawn, when the account maker_id made it.
 SELECT id, revoked_at IS NOT NULL AS revoked FROM invites
-WHERE public_id = sqlc.arg(public_id) AND (maker_id = sqlc.narg(maker_id) OR sqlc.narg(maker_id) IS NULL);
+WHERE public_id = sqlc.arg(public_id) AND maker_id = sqlc.arg(maker_id);
+
+-- name: AnyInviteOf :one
+-- AnyInviteOf returns the ID of the invite public_id, whoever made it,
+-- and whether it is withdrawn.
+SELECT id, revoked_at IS NOT NULL AS revoked FROM invites WHERE public_id = sqlc.arg(public_id);
 
 -- name: RevokeInvite :execrows
 -- RevokeInvite withdraws the invite id at now, unless it is withdrawn

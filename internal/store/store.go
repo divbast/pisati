@@ -304,6 +304,35 @@ func (s *Store) InTx(ctx context.Context, fn func(*storedb.Queries) error) error
 	})
 }
 
+// InReadTx runs fn on Queries that read in one read-only transaction:
+// every read sees the database as it was at the first, whatever another
+// connection writes meanwhile, as SQLite's write-ahead log keeps that
+// snapshot for a reader, and none can write. fn's error is returned as it
+// is; the transaction ends however fn ends.
+func (s *Store) InReadTx(ctx context.Context, fn func(*storedb.Queries) error) (err error) {
+	if err := s.open(); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return explain.Wrap(err, "Pisati cannot start a read of the database %s", s.path)
+	}
+	ending := false
+	defer func() {
+		if !ending {
+			err = errors.Join(err, s.rollback(tx))
+		}
+	}()
+	if err := fn(s.queries.WithTx(tx)); err != nil {
+		return err
+	}
+	ending = true
+	if err := tx.Commit(); err != nil {
+		return explain.Wrap(err, "Pisati cannot end a read of the database %s", s.path)
+	}
+	return nil
+}
+
 // InSQLTx is InTx for a change that a library writes too, such as a job
 // queued with the change that causes it: fn is given the transaction
 // itself as well as the Queries that run in it, and what either writes

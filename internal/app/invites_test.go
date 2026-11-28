@@ -583,8 +583,45 @@ func TestInviteDiesWithItsMakersRight(t *testing.T) {
 		}
 	}
 
+	// ended reports whether the invite tok, as by's page and the
+	// operator's list show it, has ended, failing the test unless both
+	// say the same.
+	ended := func(s app.Session, tok auth.Token) bool {
+		t.Helper()
+		digest := tok.Digest()
+		var public string
+		if err := w.s.DB().QueryRowContext(t.Context(), `SELECT public_id FROM invites WHERE token_hash = ?`, digest[:]).Scan(&public); err != nil {
+			t.Fatal(err)
+		}
+		page, err := w.invites.Page(t.Context(), s)
+		if err != nil {
+			t.Fatalf("Page: %v", err)
+		}
+		var onPage, inList []bool
+		for _, i := range page {
+			if i.ID.String() == public {
+				onPage = append(onPage, i.Ended)
+			}
+		}
+		for _, i := range w.listed(t, operator) {
+			if i.ID.String() == public {
+				inList = append(inList, i.Ended)
+			}
+		}
+		if len(onPage) != 1 || len(inList) != 1 || onPage[0] != inList[0] {
+			t.Fatalf("the invite is on the page as %v, and in the operator's list as %v; want once each, alike", onPage, inList)
+		}
+		return onPage[0]
+	}
+	if ended(us, ulas) || ended(as, adas) {
+		t.Error("an invite whose maker may make invites shows as ended")
+	}
+
 	w.mode(t, account.SignupClosed, account.InvitesByAdmins)
 	w.wantDead(t, "a user's, once admins alone make invites", ulas)
+	if !ended(us, ulas) {
+		t.Error("a user's invite, once admins alone make invites, shows as working")
+	}
 	works("an admin's, once admins alone make invites", adas)
 	works("the operator's, once admins alone make invites", ops)
 	w.signUp(t, form("by-op", "", ops))
@@ -593,12 +630,18 @@ func TestInviteDiesWithItsMakersRight(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.wantDead(t, "an admin's, once it is a user", adas)
+	if !ended(as, adas) {
+		t.Error("an admin's invite, once it is a user, shows as working")
+	}
 	works("the operator's, once ada is a user", ops)
 	w.signUp(t, form("by-op-again", "", ops))
 
 	w.mode(t, account.SignupClosed, account.InvitesByEveryone)
 	works("a user's, once everyone makes invites again", ulas)
 	works("ada's, once everyone makes invites again", adas)
+	if ended(us, ulas) || ended(as, adas) {
+		t.Error("an invite whose maker may make invites again shows as ended")
+	}
 	w.signUp(t, form("by-ula", "", ulas))
 }
 
@@ -628,7 +671,7 @@ func TestInvitesPage(t *testing.T) {
 		exec(t, w.s, `INSERT INTO invites (public_id, token_hash, maker_id, made_by, max_uses, expires_at, revoked_at,
 			created_at) VALUES (?, ?, ?, 'user', 1, ?, ?, ?)`, id.String(), b[:], ada.ID, ms(at.Add(time.Hour)), ms(at), ms(at))
 	}
-	page, err := w.invites.Page(t.Context(), by)
+	page, err := w.invites.Page(t.Context(), s)
 	if err != nil {
 		t.Fatalf("Page: %v", err)
 	}
@@ -663,7 +706,33 @@ func TestInvitesPage(t *testing.T) {
 	if page[len(page)-1].ID != oldest {
 		t.Errorf("the last invite of the page is %s, want %s", page[len(page)-1].ID, oldest)
 	}
-	if _, err := w.invites.Page(t.Context(), &app.MakerSession{}); !isUnauthenticated(err) {
+	if _, err := w.invites.Page(t.Context(), app.Session{}); !isUnauthenticated(err) {
 		t.Errorf("Page with no session = %v, want *app.Unauthenticated", err)
+	}
+}
+
+// TestInvitesPageOneSnapshot: the page's two reads, of the invites that
+// still work and of those that ended, read one snapshot of the database,
+// so that an invite that ends between them is shown once, as it was at the
+// first.
+func TestInvitesPageOneSnapshot(t *testing.T) {
+	t.Parallel()
+
+	w := newSignupWorld(t)
+	_, s := w.maker(t, "ada", account.RoleAdmin)
+	by := &app.MakerSession{Session: s}
+	inv, _ := w.make(t, by, app.InviteSpec{Uses: 1})
+	var revoked error
+	page, err := w.invites.PageBetween(t.Context(), s, func() {
+		revoked = w.invites.Revoke(t.Context(), by, inv.ID)
+	})
+	if err != nil || revoked != nil {
+		t.Fatalf("PageBetween = %v; the withdrawal between its reads: %v", err, revoked)
+	}
+	if len(page) != 1 || page[0].ID != inv.ID || page[0].Ended {
+		t.Errorf("the page is %+v, want the invite once, working, as it was at the page's first read", page)
+	}
+	if page, err := w.invites.Page(t.Context(), s); err != nil || len(page) != 1 || !page[0].Ended {
+		t.Errorf("the next page is %+v, %v; want the invite once, ended", page, err)
 	}
 }

@@ -582,10 +582,13 @@ func TestInvitesPageBounded(t *testing.T) {
 // TestInviteDiesWithItsMakersRight: a user's invite stops working once
 // admins alone may make invites, and an admin's once it is made a user,
 // for the invite's page and its form alike, which answer as for an invite
-// withdrawn; the operator's works through both.
+// withdrawn, and its maker's page shows it as ended, with no Withdraw
+// button; the operator's works through both; and the admin's works, and
+// shows so, once it is an admin again.
 func TestInviteDiesWithItsMakersRight(t *testing.T) {
 	t.Parallel()
 
+	l := msg.English
 	p := newPisati(t, options{})
 	p.mode(account.SignupClosed, account.InvitesByEveryone)
 	_, ula := p.maker("ula", account.RoleUser)
@@ -593,23 +596,57 @@ func TestInviteDiesWithItsMakersRight(t *testing.T) {
 	ulas := shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("7d", "5"), ula)))
 	adas := shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("7d", "5"), admin)))
 	_, ops := p.operatorInvite(5)
+	ulaBrowser, adaBrowser := p.newBrowser(t, ula), p.newBrowser(t, admin)
 	dead := func(what string, tok auth.Token) {
 		t.Helper()
 		wantDeadInvite(t, p.do(request{target: "/invite/" + tok.Reveal()}), "GET of "+what)
 		wantDeadInvite(t, p.postFrom(newAddress(), "/invite/"+tok.Reveal(), signupFields("newcomer", "")), "POST of "+what)
 	}
+	// working reports whether the one invite the page of b's session lists
+	// shows as working, with its Withdraw button, or as ended, failing the
+	// test unless it is one or the other. b keeps the new ID a session gets
+	// once its account's role changes.
+	working := func(b *browser) bool {
+		t.Helper()
+		listed := listedInvites(t, b.page("/account/invites", http.StatusOK))
+		if len(listed) != 1 {
+			t.Fatalf("the page lists %q, want one invite", listed)
+		}
+		works := strings.HasPrefix(listed[0], "Expires ") && strings.HasSuffix(listed[0], "["+msg.WithdrawButton(l)+"]")
+		if !works && listed[0] != msg.InviteEnded(l)+" "+msg.InviteMade(l, 0) {
+			t.Fatalf("the page lists %q, which is neither working nor ended", listed[0])
+		}
+		return works
+	}
+	if !working(ulaBrowser) || !working(adaBrowser) {
+		t.Error("an invite whose maker may make invites shows as ended")
+	}
 	p.mode(account.SignupClosed, account.InvitesByAdmins)
 	dead("a user's invite, once admins alone make invites", ulas)
+	if working(ulaBrowser) {
+		t.Error("a user's invite, once admins alone make invites, shows as working on its page")
+	}
 	p.page("/invite/"+adas.Reveal(), http.StatusOK)
 	p.page("/invite/"+ops.Reveal(), http.StatusOK)
 	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, ada.Username, account.RoleUser); err != nil {
 		t.Fatal(err)
 	}
 	dead("an admin's invite, once it is a user", adas)
+	if working(adaBrowser) {
+		t.Error("an admin's invite, once it is a user, shows as working on its page")
+	}
 	p.page("/invite/"+ops.Reveal(), http.StatusOK)
 	p.wantMade(t, p.postFrom(newAddress(), "/invite/"+ops.Reveal(), signupFields("by-op", "")), "the operator's invite")
 	if _, ok := p.find("newcomer"); ok {
 		t.Error("a dead invite made an account")
+	}
+	// Its maker may again: it works again, and shows so.
+	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, ada.Username, account.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	p.page("/invite/"+adas.Reveal(), http.StatusOK)
+	if !working(adaBrowser) {
+		t.Error("an admin's invite, once it is an admin again, shows as ended on its page")
 	}
 }
 

@@ -104,7 +104,7 @@ func (s *Site) invitesOf(r *http.Request, sess app.Session) (invitesView, error)
 	if err != nil {
 		return invitesView{}, err
 	}
-	shown, err := s.invites.Page(r.Context(), &app.MakerSession{Session: sess})
+	shown, err := s.invites.Page(r.Context(), sess)
 	if err != nil {
 		return invitesView{}, err
 	}

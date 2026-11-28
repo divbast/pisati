@@ -393,8 +393,10 @@ func (i *Invites) insert(ctx context.Context, q *storedb.Queries, m maker, spec 
 // however many there are: for an account, the invites it made, which any
 // full session of it lists, whatever its role and the invites setting
 // now; for the operator, every invite, whoever made it, each naming its
-// maker. It returns makerOf's errors, and stops at the first error each
-// returns, and returns it.
+// maker. An invite is ended once it has run out of time, been withdrawn or
+// used up, or while its maker may not make invites, as inviteWorks says
+// of the settings as List reads them first. It returns makerOf's errors,
+// and stops at the first error each returns, and returns it.
 func (i *Invites) List(ctx context.Context, by InviteMaker, each func(Invite) error) error {
 	if err := i.Made(); err != nil {
 		return err
@@ -403,17 +405,20 @@ func (i *Invites) List(ctx context.Context, by InviteMaker, each func(Invite) er
 	if err != nil {
 		return err
 	}
+	q := i.store.Queries()
+	set, err := settingsIn(ctx, q)
+	if err != nil {
+		return err
+	}
 	now := i.clock()
 	before := int64(math.MaxInt64)
 	for {
-		rows, err := i.store.Queries().ListInvitesOf(ctx, storedb.ListInvitesOfParams{
-			MakerID: m.id, Before: before, Batch: rowBatch,
-		})
+		rows, err := i.batchOf(ctx, q, m, before)
 		if err != nil {
 			return fmt.Errorf("the invites cannot be read from the database: %w", err)
 		}
 		for _, r := range rows {
-			inv, err := inviteOf(storedb.ShownInvitesOfRow(r), now)
+			inv, err := inviteOf(r, now, set)
 			if err != nil {
 				return err
 			}
@@ -428,10 +433,33 @@ func (i *Invites) List(ctx context.Context, by InviteMaker, each func(Invite) er
 	}
 }
 
+// batchOf returns the batch of m's invites whose IDs come before before,
+// through q: an account's by its maker's index, and the operator's, every
+// invite, by the key.
+func (i *Invites) batchOf(ctx context.Context, q *storedb.Queries, m maker, before int64) ([]storedb.ShownInvitesOfRow,
+	error,
+) {
+	if !m.id.Valid {
+		rows, err := q.ListAllInvites(ctx, storedb.ListAllInvitesParams{Before: before, Batch: rowBatch})
+		out := make([]storedb.ShownInvitesOfRow, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, storedb.ShownInvitesOfRow(r))
+		}
+		return out, err
+	}
+	rows, err := q.ListInvitesOf(ctx, storedb.ListInvitesOfParams{MakerID: m.id, Before: before, Batch: rowBatch})
+	out := make([]storedb.ShownInvitesOfRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, storedb.ShownInvitesOfRow(r))
+	}
+	return out, err
+}
+
 // inviteOf returns the Invite a row of ShownInvitesOf holds, as it is at
-// now, or an error for a row that holds what this Pisati does not write.
-// ListInvitesOf's rows are converted to it, whose columns they share.
-func inviteOf(r storedb.ShownInvitesOfRow, now time.Time) (Invite, error) {
+// now under set, or an error for a row that holds what this Pisati does
+// not write. ListInvitesOf's and ListAllInvites' rows are converted to it,
+// whose columns they share.
+func inviteOf(r storedb.ShownInvitesOfRow, now time.Time, set account.Settings) (Invite, error) {
 	public, err := parsePublicID(r.PublicID)
 	if err != nil {
 		return Invite{}, fmt.Errorf("an invite in the database cannot be read: %w", err)
@@ -442,43 +470,69 @@ func inviteOf(r storedb.ShownInvitesOfRow, now time.Time) (Invite, error) {
 			return Invite{}, fmt.Errorf("an invite in the database cannot be read: its maker's username: %w", err)
 		}
 	}
+	works, err := makerMay(r.MakerRole, r.MakerState, set)
+	if err != nil {
+		return Invite{}, err
+	}
 	return Invite{
 		ID: public, Maker: maker, Uses: int(r.Uses), MaxUses: int(r.MaxUses), Expires: time.UnixMilli(r.ExpiresAt).UTC(),
-		Ended: r.RevokedAt.Valid || r.ExpiresAt <= now.UnixMilli() || r.Uses >= r.MaxUses,
+		Ended: r.RevokedAt.Valid || r.ExpiresAt <= now.UnixMilli() || r.Uses >= r.MaxUses || !works,
 	}, nil
 }
 
-// Page returns the invites by has made, as its invites page shows them,
-// InvitesShown at most: every one that has not ended, the newest first,
-// then those that have, the newest first, as many as are left room for.
-// It reads no more rows than it returns. It returns makerOf's errors.
-func (i *Invites) Page(ctx context.Context, by InviteMaker) ([]Invite, error) {
+// Page returns the invites the account of s has made, as its invites page
+// shows them, InvitesShown at most: every one that has not ended, the
+// newest first, then those that have, the newest first, as many as are
+// left room for; one whose maker may no longer make invites is shown as
+// ended, as List shows it. It reads no more rows than it returns, and
+// reads them all in one read transaction, so that an invite that ends
+// meanwhile is shown once. It returns makerOf's errors.
+func (i *Invites) Page(ctx context.Context, s Session) ([]Invite, error) {
+	return i.page(ctx, s, func() {})
+}
+
+// page is Page, calling between once it has read the invites that have
+// not ended, before it reads those that have.
+func (i *Invites) page(ctx context.Context, s Session, between func()) ([]Invite, error) {
 	if err := i.Made(); err != nil {
 		return nil, err
 	}
-	m, err := makerOf(by)
+	m, err := makerOf(&MakerSession{Session: s})
 	if err != nil {
 		return nil, err
 	}
 	now := i.clock()
 	var page []Invite
-	for _, live := range []int64{1, 0} {
-		rows, err := i.store.Queries().ShownInvitesOf(ctx, storedb.ShownInvitesOfParams{
-			MakerID: m.id, Now: now.UnixMilli(), Live: live, Batch: int64(InvitesShown - len(page)),
-		})
+	err = i.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		set, err := settingsIn(ctx, q)
 		if err != nil {
-			return nil, fmt.Errorf("the invites cannot be read from the database: %w", err)
+			return err
 		}
-		for _, r := range rows {
-			inv, err := inviteOf(r, now)
-			if err != nil {
-				return nil, err
+		for _, live := range []int64{1, 0} {
+			if live == 0 {
+				between()
 			}
-			page = append(page, inv)
+			rows, err := q.ShownInvitesOf(ctx, storedb.ShownInvitesOfParams{
+				MakerID: m.id, Now: now.UnixMilli(), Live: live, Batch: int64(InvitesShown - len(page)),
+			})
+			if err != nil {
+				return fmt.Errorf("the invites cannot be read from the database: %w", err)
+			}
+			for _, r := range rows {
+				inv, err := inviteOf(r, now, set)
+				if err != nil {
+					return err
+				}
+				page = append(page, inv)
+			}
+			if len(page) >= InvitesShown {
+				return nil
+			}
 		}
-		if len(page) >= InvitesShown {
-			break
-		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return page, nil
 }
@@ -499,7 +553,7 @@ func (i *Invites) Revoke(ctx context.Context, by InviteMaker, id account.PublicI
 		return err
 	}
 	return inTx(ctx, i.store, func(q *storedb.Queries, ops *opLog) error {
-		row, err := q.InviteOf(ctx, storedb.InviteOfParams{PublicID: id.String(), MakerID: m.id})
+		row, err := inviteToWithdraw(ctx, q, m, id)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return &NotFound{}
@@ -520,6 +574,17 @@ func (i *Invites) Revoke(ctx context.Context, by InviteMaker, id account.PublicI
 		}
 		return nil
 	})
+}
+
+// inviteToWithdraw returns the invite id, through q, when m may withdraw
+// it: an account's own, found by its public ID and checked for the maker,
+// or, for the operator, any.
+func inviteToWithdraw(ctx context.Context, q *storedb.Queries, m maker, id account.PublicID) (storedb.InviteOfRow, error) {
+	if !m.id.Valid {
+		row, err := q.AnyInviteOf(ctx, id.String())
+		return storedb.InviteOfRow(row), err
+	}
+	return q.InviteOf(ctx, storedb.InviteOfParams{PublicID: id.String(), MakerID: m.id})
 }
 
 // Check returns what the page of the invite t shows, and changes nothing,
@@ -584,27 +649,33 @@ func liveInvite(ctx context.Context, q *storedb.Queries, t auth.Token, now time.
 }
 
 // inviteWorks reports whether the maker of row, an invite that has not
-// ended, still lets it work under set: always for the operator's, and for
-// an account's only while the account is active and may make invites, as
-// account.CanInvite says of its role now. An invite works only while its
-// maker could make it again.
+// ended, still lets it work under set, as makerMay says.
 func inviteWorks(row storedb.LiveInviteRow, set account.Settings) (bool, error) {
-	if !row.MakerRole.Valid {
+	return makerMay(row.MakerRole, row.MakerState, set)
+}
+
+// makerMay reports whether an invite's maker, of role and state as its
+// row reads them, both NULL for the operator, lets the invite work under
+// set: always for the operator's, and for an account's only while the
+// account is active and may make invites, as account.CanInvite says of
+// its role now. An invite works only while its maker could make it again.
+func makerMay(role, state sql.NullString, set account.Settings) (bool, error) {
+	if !role.Valid {
 		return true, nil
 	}
 	var errs []error
-	role, err := account.ParseRole(row.MakerRole.String)
+	r, err := account.ParseRole(role.String)
 	if err != nil {
 		errs = append(errs, err)
 	}
-	state, err := account.ParseState(row.MakerState.String)
+	st, err := account.ParseState(state.String)
 	if err != nil {
 		errs = append(errs, err)
 	}
 	if err := errors.Join(errs...); err != nil {
 		return false, fmt.Errorf("an invite's maker in the database cannot be read: %w", err)
 	}
-	return state == account.StateActive && account.CanInvite(role, set), nil
+	return st == account.StateActive && account.CanInvite(r, set), nil
 }
 
 // takeInviteUse takes one use of the invite t, through q, at now, when it
