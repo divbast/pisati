@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -55,6 +56,8 @@ func TestSecretsNeverLogged(t *testing.T) {
 	if !ok {
 		return
 	}
+	// enrol has failed its check of the codes' number already when the
+	// page showed none, so there is no code to sign in with.
 	if len(owen.recovery) == 0 {
 		return
 	}
@@ -95,9 +98,37 @@ func TestSecretsNeverLogged(t *testing.T) {
 		}
 	}
 	for _, sec := range secrets {
-		lacksSecret(checks, "serve's log never holds "+sec.what, sec.value, logs)
+		for _, spelt := range spellings(sec) {
+			lacksSecret(checks, "serve's log never holds "+spelt.what, spelt.value, logs)
+		}
 	}
 	harness.Lacks(t, "serve's log finds every security log as Pisati wrote it", chainBroken, logs)
+}
+
+// value matches each run of letters, digits and points: a code is
+// looked for as one whole run.
+var value = regexp.MustCompile(`[0-9A-Za-z.]+`)
+
+// percentHex matches each escape of a percent-encoded text.
+var percentHex = regexp.MustCompile(`%[0-9A-F]{2}`)
+
+// spellings returns s as it is, and each other spelling of it a request
+// gives the site where it differs: as a form's body encodes it, with
+// percent escapes and a plus for a space, and the same with its escapes
+// in lower case, as some clients write them. A log that kept a body as
+// it came would hold one of those.
+func spellings(s secret) []secret {
+	all := []secret{s}
+	form := url.QueryEscape(s.value)
+	if form == s.value {
+		return all
+	}
+	lower := percentHex.ReplaceAllStringFunc(form, strings.ToLower)
+	all = append(all, secret{s.what + ", as a form encodes it", form})
+	if lower != form {
+		all = append(all, secret{s.what + ", as a form encodes it, in lower case", lower})
+	}
+	return all
 }
 
 // secret is a value a flow here gave the site, or the site gave its
@@ -111,6 +142,7 @@ type secret struct{ what, value string }
 func accountSecrets(a account) []secret {
 	s := []secret{
 		{a.name + "'s password", a.password},
+		{a.name + "'s password's random part", a.random},
 		{a.name + "'s TOTP key", a.app.shown},
 		{a.name + "'s TOTP key, in lower case", strings.ToLower(a.app.shown)},
 	}
@@ -148,8 +180,11 @@ func lacksSecret(checks *harness.Checks, what, secret, text string) {
 		return
 	case strings.Trim(secret, "0123456789") == "":
 		at = -1
-		if loc := regexp.MustCompile(`(?:^|[^0-9A-Za-z.])` + secret + `(?:[^0-9A-Za-z.]|$)`).FindStringIndex(text); loc != nil {
-			at = loc[0]
+		for _, loc := range value.FindAllStringIndex(text, -1) {
+			if text[loc[0]:loc[1]] == secret {
+				at = loc[0]
+				break
+			}
 		}
 	default:
 		at = strings.Index(text, secret)

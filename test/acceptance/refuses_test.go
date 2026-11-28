@@ -4,6 +4,9 @@
 package acceptance_test
 
 import (
+	"crypto/rand"
+	"encoding/base64"
+	"strings"
 	"testing"
 
 	"github.com/divbast/ci/harness"
@@ -91,6 +94,33 @@ func TestRefusesPasswordSignInOffWithoutOIDC(t *testing.T) {
 			"passkeys would be left. Set oidc.issuer, or set auth.password_sign_in to off-passkeys-only if "+
 			"passkeys alone are what you want.", stderr)
 	harness.Lacks(t, "serve's stderr does not repeat the base URL", "localhost:8080", stderr)
+}
+
+// setupTokenSetting is how serve names the setting of the setup token's
+// file.
+const setupTokenSetting = "setup.token_file (" + setupTokenVar + ")"
+
+// TestRefusesShortSetupToken starts serve with a setup token of 16 random
+// bytes, in a file mounted as an operator gives one: serve must exit 1
+// before it serves, saying on stderr that the token in the file the
+// setting names is too short, and how to make one, without ever showing
+// the token.
+func TestRefusesShortSetupToken(t *testing.T) {
+	t.Parallel()
+	e, image := underTest(t)
+	short := make([]byte, 16)
+	if _, err := rand.Read(short); err != nil {
+		t.Fatal(err)
+	}
+	token := base64.StdEncoding.EncodeToString(short)
+	spec := withSetupTokenOf(t, e, image, serving(image, stateMount(t, e)), token)
+	spec.Network = "none"
+	stderr := refuses(t, e, &spec, setupTokenSetting)
+	harness.Contains(t, "serve's stderr says the token is too short, and how to make one",
+		"pisati: the setup token in the file that "+setupTokenSetting+" names is too short. It must hold at "+
+			"least 32 random bytes, written in base64. Make one with: openssl rand -base64 32", stderr)
+	// Without its padding, the token is in any text that holds it.
+	lacksSecret(harness.NewChecks(t), "serve's stderr does not show the token", strings.TrimRight(token, "="), stderr)
 }
 
 // refuses runs spec and checks that serve exits 1, with names on its

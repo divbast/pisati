@@ -153,6 +153,35 @@ func cliCreate(ctx context.Context, tb testing.TB, s *harness.Serving, name, rol
 	return line[at:], nil
 }
 
+// chainBroken begins the operator's record of an account's security log
+// that no longer holds what Pisati wrote. Every account here is made by
+// Pisati alone, so none may have it.
+const chainBroken = "security log no longer matches"
+
+// beside runs pisati with args in a container of its own, on state, the
+// volume a serve uses, as an operator runs a command beside the serve:
+// under the contract, with the base URL, and with no network, which no
+// command but serve needs.
+func beside(ctx context.Context, tb testing.TB, e harness.Engine, image string, state harness.Mount, args ...string,
+) (harness.Result, error) {
+	tb.Helper()
+	return runToExit(ctx, tb, e, &harness.RunSpec{
+		Image: image, Network: "none", Confine: harness.Contract(tmpfsSize), Env: pisatiEnv(),
+		Mounts: []harness.Mount{state}, Entrypoint: slices.Concat([]string{binary}, args),
+	})
+}
+
+// lists reports whether listing, what pisati user list printed, has a
+// line for the account name with role.
+func lists(listing, name, role string) bool {
+	for line := range strings.Lines(listing) {
+		if f := strings.Fields(line); len(f) >= 2 && f[0] == name && f[1] == role {
+			return true
+		}
+	}
+	return false
+}
+
 // stateMount makes a volume, which tb removes when it ends, and returns
 // its mount at stateDir.
 func stateMount(tb testing.TB, e harness.Engine) harness.Mount {

@@ -9,7 +9,7 @@ import (
 	"crypto/sha1"
 	"encoding/base32"
 	// Named apart from binary, the path of the app in the image.
-	bytesOrder "encoding/binary"
+	byteOrder "encoding/binary"
 	"fmt"
 	"testing"
 	"time"
@@ -18,15 +18,20 @@ import (
 )
 
 // What a TOTP code is, as the site makes and checks one (RFC 6238, with
-// RFC 4226's HOTP): 6 digits, of a step of 30 seconds.
+// RFC 4226's HOTP): a step of 30 seconds, and 6 digits, the remainder of
+// the truncated HMAC by codeModulus, 10 to the power 6.
 const (
-	totpStep   = 30 * time.Second
-	codeDigits = 1_000_000
+	totpStep    = 30 * time.Second
+	codeModulus = 1_000_000
 )
 
 // stepMargin is how near either end of a step an authenticator gives no
-// code: the container's clock may be a little apart from the host's, and
-// the site takes a code only for its own step now and the one before.
+// code. The site takes a code only for the step its own clock is in and
+// the step before, so the margin is also how far apart the host's clock
+// and the container's may be, either way, before a code an authenticator
+// here gives lands in a step the site refuses. On Docker and Podman the
+// container shares the clock of the host or of the engine's VM, which
+// keeps it in step with the host's.
 const stepMargin = 5 * time.Second
 
 // totpKey is the key a TOTP page shows, in unpadded base32, as an
@@ -98,11 +103,11 @@ func (a *authenticator) code(ctx context.Context, back int64) (string, error) {
 // counter, dynamically truncated (RFC 4226 §5.3).
 func hotp(key []byte, counter uint64) string {
 	mac := hmac.New(sha1.New, key)
-	mac.Write(bytesOrder.BigEndian.AppendUint64(nil, counter))
+	mac.Write(byteOrder.BigEndian.AppendUint64(nil, counter))
 	sum := mac.Sum(nil)
 	offset := sum[len(sum)-1] & 0x0f
-	value := bytesOrder.BigEndian.Uint32(sum[offset:]) & 0x7fff_ffff
-	return fmt.Sprintf("%06d", value%codeDigits)
+	value := byteOrder.BigEndian.Uint32(sum[offset:]) & 0x7fff_ffff
+	return fmt.Sprintf("%06d", value%codeModulus)
 }
 
 // TestHOTP checks hotp against RFC 4226's test values (Appendix D), so
