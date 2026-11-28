@@ -45,13 +45,13 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 		if v.password {
 			if !v.noPassword {
 				<form method="post" action={ templ.SafeURL(accountPasswordPath) }>
-					@currentField(l, v.asks, "change-password")
-					@newPasswordFields(l, levels)
+					@currentFieldWith(l, v.asks, changePasswordForm, v.fieldProblem.on(changePasswordForm))
+					@newPasswordFields(l, levels, v.fieldProblem.passwordOn(changePasswordForm))
 					<button type="submit">{ msg.ChangePasswordButton(l) }</button>
 				</form>
 			}
 			<form method="post" action={ templ.SafeURL(accountPasswordRemovePath) }>
-				@currentField(l, v.asks, "remove-password")
+				@currentFieldWith(l, v.asks, removePasswordForm, v.fieldProblem.on(removePasswordForm))
 				<button type="submit">{ msg.RemovePasswordButton(l) }</button>
 			</form>
 		} else {
@@ -70,13 +70,13 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 				v.fieldProblem.on(setUpTOTPForm))
 		} else {
 			<form method="post" action={ templ.SafeURL(accountTOTPPath) }>
-				@currentField(l, v.asks, setUpTOTPForm)
+				@currentFieldWith(l, v.asks, setUpTOTPForm, v.fieldProblem.on(setUpTOTPForm))
 				<button type="submit">{ msg.SetUpButton(l) }</button>
 			</form>
 		}
 		if v.totp {
 			<form method="post" action={ templ.SafeURL(accountTOTPRemovePath) }>
-				@currentField(l, v.asks, "remove-totp")
+				@currentFieldWith(l, v.asks, removeTOTPForm, v.fieldProblem.on(removeTOTPForm))
 				<button type="submit">{ msg.RemoveButton(l) }</button>
 			</form>
 		}
@@ -89,7 +89,7 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 				<p>{ msg.RecoveryLow(l) }</p>
 			}
 			<form method="post" action={ templ.SafeURL(accountCodesPath) }>
-				@currentField(l, v.asks, "new-codes")
+				@currentFieldWith(l, v.asks, newCodesForm, v.fieldProblem.on(newCodesForm))
 				<p id="new-codes-warning">{ msg.NewCodesWarning(l) }</p>
 				<button type="submit" aria-describedby="new-codes-warning">{ msg.NewCodesButton(l) }</button>
 			</form>
@@ -129,13 +129,6 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 	}
 	<p><a href={ templ.SafeURL(accountExportPath) }>{ msg.ExportLink(l) }</a></p>
 	<p><a href={ templ.SafeURL(accountDeletePath) }>{ msg.DeleteLink(l) }</a></p>
-}
-
-// currentField is the field a form that changes how the account signs in
-// asks for first, as ask says, as currentFieldWith draws it, with nothing
-// wrong with it.
-templ currentField(l msg.Lang, ask app.Ask, form string) {
-	@currentFieldWith(l, ask, form, "")
 }
 
 // currentFieldWith is the field a form that changes how the account signs

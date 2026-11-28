@@ -14,12 +14,15 @@ import (
 
 // confirmView is what the page where a visitor confirms it is them shows:
 // the next its form carries, "" for none; what was wrong with the
-// attempt it answers, "" for nothing; whether it has the form of a
+// attempt it answers, "" for nothing: wrong, that the password and code
+// do not match, said in their form, or problem, anything else, as a wait,
+// said first; whether it has the form of a
 // password and an app's code, as an account with both signs in; and
 // whether it offers one of the account's passkeys, with the passkey's
 // form, which says beside its button what was wrong with the passkey.
 type confirmView struct {
 	next, problem string
+	wrong         string
 	form          bool
 	passkeys      bool
 	passkey       passkeyView
@@ -134,7 +137,7 @@ func (s *Site) confirmPost(w http.ResponseWriter, r *http.Request) {
 		}
 		redirectTo(w, next.done())
 	case *app.WrongCredentials:
-		again.problem = msg.ConfirmWrong(l)
+		again.wrong = msg.ConfirmWrong(l)
 		s.showConfirm(w, r, http.StatusOK, again)
 	case *app.Throttled:
 		again.problem = heldBack(w, res)

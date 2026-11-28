@@ -26,17 +26,17 @@ templ enrolContent(l msg.Lang, v enrolView, levels templ.Attributes) {
 		if v.passwordHeading != "" {
 			<section aria-labelledby="password-heading">
 				<h2 id="password-heading">{ v.passwordHeading }</h2>
-				@newPasswordForm(l, levels)
+				@newPasswordForm(l, levels, v.passwordProblems)
 			</section>
 		} else {
-			@newPasswordForm(l, levels)
+			@newPasswordForm(l, levels, v.passwordProblems)
 		}
 	}
 	if v.totp {
 		<p><a href={ templ.SafeURL(enrolTOTPPath) }>{ msg.TOTPTitle(l) }</a></p>
 	}
 	if v.prove {
-		@proveForm(l)
+		@proveForm(l, v.codeProblem)
 	}
 }
 
@@ -47,25 +47,34 @@ templ enrolContent(l msg.Lang, v enrolView, levels templ.Attributes) {
 // and the line that says how strong the password typed is, which is
 // hidden, empty and a polite live region, holding the words of each
 // strength in levels: the password script shows it, and a browser
-// without script never sees it.
-templ newPasswordForm(l msg.Lang, levels templ.Attributes) {
+// without script never sees it. What was wrong with either field, as
+// problems says, is said beside it.
+templ newPasswordForm(l msg.Lang, levels templ.Attributes, problems newPasswordProblems) {
 	<form method="post" action={ templ.SafeURL(enrolPasswordPath) }>
-		@newPasswordFields(l, levels)
+		@newPasswordFields(l, levels, problems)
 		<button type="submit">{ msg.SavePasswordButton(l) }</button>
 	</form>
 }
 
 // newPasswordFields are a new password's two fields, as newPasswordForm
-// describes them, for any form that sets a password.
-templ newPasswordFields(l msg.Lang, levels templ.Attributes) {
+// describes them, for any form that sets a password. What was wrong with
+// a field, as problems says, is said between its label and the field,
+// which is then marked invalid and described by it first.
+templ newPasswordFields(l msg.Lang, levels templ.Attributes, problems newPasswordProblems) {
 	<div>
 		<label for="new-password">{ msg.NewPasswordLabel(l) }</label>
+		@fieldProblem("new-password-error", problems.first)
 		<input
 			id="new-password"
 			name="password"
 			type="password"
 			autocomplete="new-password"
-			aria-describedby="new-password-hint"
+			if problems.first != "" {
+				aria-invalid="true"
+				aria-describedby="new-password-error new-password-hint"
+			} else {
+				aria-describedby="new-password-hint"
+			}
 			required
 		/>
 		<p id="new-password-hint">{ msg.NewPasswordHint(l) }</p>
@@ -73,18 +82,30 @@ templ newPasswordFields(l msg.Lang, levels templ.Attributes) {
 	</div>
 	<div>
 		<label for="new-password-again">{ msg.NewPasswordAgainLabel(l) }</label>
-		<input id="new-password-again" name="password-again" type="password" autocomplete="new-password" required/>
+		@fieldProblem("new-password-again-error", problems.again)
+		<input
+			id="new-password-again"
+			name="password-again"
+			type="password"
+			autocomplete="new-password"
+			if problems.again != "" {
+				aria-invalid="true"
+				aria-describedby="new-password-again-error"
+			}
+			required
+		/>
 	</div>
 }
 
 // proveForm is a plain form posting the one code field to /enrol/prove:
 // a code from the authenticator app, or a recovery code, which holds
 // letters, so it asks for no numeric keypad, as the sign-in's second
-// step does.
-templ proveForm(l msg.Lang) {
+// step does. What was wrong with the code, problem, is said beside it.
+templ proveForm(l msg.Lang, problem string) {
 	<form method="post" action={ templ.SafeURL(enrolProvePath) }>
 		<div>
 			<label for="code">{ msg.CodeLabel(l) }</label>
+			@codeProblem(problem)
 			<input
 				id="code"
 				name="code"
@@ -92,7 +113,12 @@ templ proveForm(l msg.Lang) {
 				autocomplete="one-time-code"
 				autocapitalize="none"
 				spellcheck="false"
-				aria-describedby="enrol-intro"
+				if problem != "" {
+					aria-invalid="true"
+					aria-describedby="code-error enrol-intro"
+				} else {
+					aria-describedby="enrol-intro"
+				}
 				required
 			/>
 		</div>
@@ -105,7 +131,8 @@ templ proveForm(l msg.Lang) {
 // key as text, to type into an app that cannot scan, and a plain form
 // posting to /enrol/totp the code the app then shows, which asks a phone
 // for its numeric keypad, and, for an account set up before, its current
-// password first, which the browser's password manager may fill.
+// password first, which the browser's password manager may fill. What was
+// wrong with a field is said beside it; anything else first.
 templ totpContent(l msg.Lang, v totpView) {
 	<h1>{ msg.TOTPTitle(l) }</h1>
 	<p id="totp-intro">{ msg.TOTPIntro(l) }</p>
@@ -121,18 +148,35 @@ templ totpContent(l msg.Lang, v totpView) {
 		if v.asks {
 			<div>
 				<label for="current-password">{ msg.PasswordLabel(l) }</label>
-				<input id="current-password" name="current-password" type="password" autocomplete="current-password" required/>
+				@fieldProblem("current-password-error", v.currentProblem)
+				<input
+					id="current-password"
+					name="current-password"
+					type="password"
+					autocomplete="current-password"
+					if v.currentProblem != "" {
+						aria-invalid="true"
+						aria-describedby="current-password-error"
+					}
+					required
+				/>
 			</div>
 		}
 		<div>
 			<label for="code">{ msg.CodeLabel(l) }</label>
+			@codeProblem(v.codeProblem)
 			<input
 				id="code"
 				name="code"
 				type="text"
 				inputmode="numeric"
 				autocomplete="one-time-code"
-				aria-describedby="totp-intro"
+				if v.codeProblem != "" {
+					aria-invalid="true"
+					aria-describedby="code-error totp-intro"
+				} else {
+					aria-describedby="totp-intro"
+				}
 				required
 			/>
 		</div>
@@ -145,13 +189,10 @@ templ totpContent(l msg.Lang, v totpView) {
 // to v's action, /enrol/recovery-codes or the security page's own,
 // whether the box that says they are saved is ticked. The box is not
 // required of the browser, so that the page's own words say it is
-// needed.
+// needed, beside it, the box then marked invalid and described by them.
 templ codesContent(l msg.Lang, v codesView) {
 	<h1>{ msg.RecoveryTitle(l) }</h1>
 	<p>{ msg.RecoveryIntro(l) }</p>
-	if v.problem != "" {
-		<p role="alert">{ v.problem }</p>
-	}
 	<ul class="recovery-codes">
 		for _, c := range v.codes {
 			<li><code>{ c }</code></li>
@@ -159,7 +200,17 @@ templ codesContent(l msg.Lang, v codesView) {
 	</ul>
 	<form method="post" action={ templ.SafeURL(v.action) }>
 		<div>
-			<input id="codes-saved" name="saved" type="checkbox" value={ codesSavedValue }/>
+			@fieldProblem("codes-saved-error", v.problem)
+			<input
+				id="codes-saved"
+				name="saved"
+				type="checkbox"
+				value={ codesSavedValue }
+				if v.problem != "" {
+					aria-invalid="true"
+					aria-describedby="codes-saved-error"
+				}
+			/>
 			<label for="codes-saved">{ msg.RecoverySavedLabel(l) }</label>
 		</div>
 		<button type="submit">{ msg.FinishButton(l) }</button>
@@ -171,6 +222,13 @@ templ codesContent(l msg.Lang, v codesView) {
 templ waitingContent(l msg.Lang) {
 	<h1>{ msg.WaitingTitle(l) }</h1>
 	<p>{ msg.WaitingBody(l) }</p>
+}
+
+// codeProblem says problem, what was wrong with a code typed, beside the
+// code's field, in the paragraph code-error, which the field is then
+// described by; nothing for "".
+templ codeProblem(problem string) {
+	@fieldProblem("code-error", problem)
 }
 
 // enrolStartOver is the page of an enrolment step whose set-up has ended:

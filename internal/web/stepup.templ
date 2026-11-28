@@ -13,7 +13,9 @@ import "github.com/divbast/pisati/internal/web/msg"
 // again; and, for an account with a password and an app, a plain form
 // posting both to /account/confirm, with the page to come back to. The
 // password manager may fill the password; the code asks a phone for its
-// numeric keypad.
+// numeric keypad. A password and code that do not match are said first in
+// the form, both fields marked invalid and described by it; anything
+// else, as a wait, first on the page.
 templ confirmContent(l msg.Lang, v confirmView) {
 	<h1>{ msg.ConfirmTitle(l) }</h1>
 	<p id="confirm-intro">{ msg.ConfirmIntro(l) }</p>
@@ -31,9 +33,22 @@ templ confirmContent(l msg.Lang, v confirmView) {
 			if v.next != "" {
 				<input type="hidden" name="next" value={ v.next }/>
 			}
+			if v.wrong != "" {
+				<p id="confirm-error" role="alert">{ v.wrong }</p>
+			}
 			<div>
 				<label for="confirm-password">{ msg.PasswordLabel(l) }</label>
-				<input id="confirm-password" name="password" type="password" autocomplete="current-password" required/>
+				<input
+					id="confirm-password"
+					name="password"
+					type="password"
+					autocomplete="current-password"
+					required
+					if v.wrong != "" {
+						aria-invalid="true"
+						aria-describedby="confirm-error"
+					}
+				/>
 			</div>
 			<div>
 				<label for="confirm-code">{ msg.CodeLabel(l) }</label>
@@ -43,7 +58,12 @@ templ confirmContent(l msg.Lang, v confirmView) {
 					type="text"
 					inputmode="numeric"
 					autocomplete="one-time-code"
-					aria-describedby="confirm-intro"
+					if v.wrong != "" {
+						aria-invalid="true"
+						aria-describedby="confirm-error confirm-intro"
+					} else {
+						aria-describedby="confirm-intro"
+					}
 					required
 				/>
 			</div>

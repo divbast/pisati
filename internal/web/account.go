@@ -102,19 +102,31 @@ type passkeyItem struct {
 }
 
 // accountProblem is what was wrong with one form of the page, said beside
-// its field: the form, as addPasskeyForm, renamePasskeyForm and
-// removePasskeyForm name it, and the text. The zero accountProblem is
-// none, and a problem of no form is said first, as the page's own.
+// its field: the form, as the form names below, renamePasskeyForm and
+// removePasskeyForm name it, and the text, said beside its current
+// credential's field or its passkey's button, or password, said beside
+// the new password's fields. The zero accountProblem is none, and a
+// problem of no form is said first, as the page's own.
 type accountProblem struct {
 	form, text string
+	password   newPasswordProblems
 }
 
-// The names of the passkeys' forms of the page, which its elements' ids
-// start with.
-const addPasskeyForm = "add-passkey"
-
-// setUpTOTPForm is the name of the form that sets up an authenticator app.
-const setUpTOTPForm = "set-up-totp"
+// The names of the page's forms, which their elements' ids start with.
+const (
+	// addPasskeyForm begins a new passkey's add.
+	addPasskeyForm = "add-passkey"
+	// setUpTOTPForm sets up an authenticator app.
+	setUpTOTPForm = "set-up-totp"
+	// changePasswordForm changes the password.
+	changePasswordForm = "change-password"
+	// removePasswordForm removes the password.
+	removePasswordForm = "remove-password"
+	// removeTOTPForm removes the authenticator app.
+	removeTOTPForm = "remove-totp"
+	// newCodesForm makes a new set of recovery codes.
+	newCodesForm = "new-codes"
+)
 
 // renamePasskeyForm returns the name of the form that renames the passkey
 // whose public ID is id.
@@ -130,6 +142,15 @@ func (p accountProblem) on(form string) string {
 		return ""
 	}
 	return p.text
+}
+
+// passwordOn returns what was wrong with the new password's fields of the
+// form named form, none for nothing.
+func (p accountProblem) passwordOn(form string) newPasswordProblems {
+	if p.form != form {
+		return newPasswordProblems{}
+	}
+	return p.password
 }
 
 // accountPage serves the sign-in and security page: after a change of
@@ -302,25 +323,26 @@ func (s *Site) changed(w http.ResponseWriter, c *http.Cookie) {
 	redirectTo(w, changedPath)
 }
 
-// changeRefused answers err, what a change from the page came to, and
-// reports whether it did: for nil, nothing. The page again, saying why,
-// for a new password the rules refuse, a current credential that is
-// wrong, a removal the site's rules refuse, as the last way to sign in or
-// below the rules, and, with 429 and how long to wait, a current
-// credential the throttle holds back; WriteError's answer for any other
-// error, as a step-up's redirect.
-func (s *Site) changeRefused(w http.ResponseWriter, r *http.Request, err error) bool {
+// changeRefused answers err, what a change from the page's form named
+// form came to, and reports whether it did: for nil, nothing. The page
+// again, saying why: a new password the rules refuse, beside the field at
+// fault, and a current credential that is wrong, beside its field, both
+// of that form; a removal the site's rules refuse, as the last way to
+// sign in or below the rules, and, with 429 and how long to wait, a
+// current credential the throttle holds back, first; WriteError's answer
+// for any other error, as a step-up's redirect.
+func (s *Site) changeRefused(w http.ResponseWriter, r *http.Request, form string, err error) bool {
 	if err == nil {
 		return false
 	}
 	l := msg.English
-	if problem, ours := passwordProblem(l, err); ours {
-		s.showAccount(w, r, http.StatusOK, problem)
+	if problems, ours := passwordProblem(l, err); ours {
+		s.showAccountWith(w, r, http.StatusOK, accountProblem{form: form, password: problems})
 		return true
 	}
 	if inv, ok := errors.AsType[*app.Invalid](err); ok &&
 		(inv.Field == app.FieldCurrentPassword || inv.Field == app.FieldCurrentCode) {
-		s.showAccount(w, r, http.StatusOK, msg.ConfirmWrong(l))
+		s.showAccountWith(w, r, http.StatusOK, accountProblem{form: form, text: msg.ConfirmWrong(l)})
 		return true
 	}
 	if limited, held := errors.AsType[*app.RateLimited](err); held {
@@ -357,7 +379,7 @@ func (s *Site) changePassword(w http.ResponseWriter, r *http.Request) {
 	sess, _ := SessionFrom(r.Context())
 	c, err := s.manage.ChangePassword(r.Context(), sess, currentOf(form, sess), form.Get(string(app.FieldPassword)),
 		form.Get(string(app.FieldPasswordAgain)), deviceCookie(r, s.throttle))
-	if s.changeRefused(w, r, err) {
+	if s.changeRefused(w, r, changePasswordForm, err) {
 		return
 	}
 	s.changed(w, &c)
@@ -372,7 +394,7 @@ func (s *Site) removePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, _ := SessionFrom(r.Context())
 	c, err := s.manage.RemovePassword(r.Context(), sess, currentOf(form, sess), deviceCookie(r, s.throttle))
-	if s.changeRefused(w, r, err) {
+	if s.changeRefused(w, r, removePasswordForm, err) {
 		return
 	}
 	s.changed(w, &c)
@@ -387,7 +409,7 @@ func (s *Site) removeTOTP(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, _ := SessionFrom(r.Context())
 	c, err := s.manage.RemoveTOTP(r.Context(), sess, currentOf(form, sess), deviceCookie(r, s.throttle))
-	if s.changeRefused(w, r, err) {
+	if s.changeRefused(w, r, removeTOTPForm, err) {
 		return
 	}
 	s.changed(w, &c)
@@ -419,7 +441,7 @@ func (s *Site) setUpTOTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		var err error
 		c, err = s.manage.SetUpTOTP(r.Context(), sess, currentOf(form, sess), prev, device)
-		if s.changeRefused(w, r, err) {
+		if s.changeRefused(w, r, setUpTOTPForm, err) {
 			return
 		}
 	}
@@ -440,7 +462,7 @@ func (s *Site) newCodes(w http.ResponseWriter, r *http.Request) {
 	sess, _ := SessionFrom(r.Context())
 	prev, _ := flowToken(r, s.flows)
 	c, err := s.manage.NewRecoveryCodes(r.Context(), sess, currentOf(form, sess), prev, deviceCookie(r, s.throttle))
-	if s.changeRefused(w, r, err) {
+	if s.changeRefused(w, r, newCodesForm, err) {
 		return
 	}
 	http.SetCookie(w, &c)

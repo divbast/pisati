@@ -48,13 +48,28 @@ type enrolView struct {
 	passkeyForm           passkeyView
 	password              bool
 	passwordHeading       string
+	// passwordProblems and codeProblem are what was wrong with the new
+	// password's fields and the proof's code, each said beside its field.
+	passwordProblems newPasswordProblems
+	codeProblem      string
 }
 
 // enrolProblems are what was wrong with the form the enrolment page
-// answers: one of the page's own, said first, or the passkey's ceremony,
-// said beside its button.
+// answers: one of the page's own, as a wait, said first; the passkey's
+// ceremony, said beside its button; and the new password's fields and the
+// proof's code, each said beside its field.
 type enrolProblems struct {
 	problem, passkey string
+	password         newPasswordProblems
+	code             string
+}
+
+// newPasswordProblems are what was wrong with a new password's two
+// fields, each said beside its field: first, the password, as one too
+// short; again, the same typed again, as one that differs. The zero
+// newPasswordProblems is nothing wrong.
+type newPasswordProblems struct {
+	first, again string
 }
 
 // enrolViewOf returns the enrolment page that v describes, in l: the
@@ -162,6 +177,7 @@ func (s *Site) showEnrolWith(w http.ResponseWriter, r *http.Request, status int,
 	l := msg.English
 	e := enrolViewOf(l, s.offeredHere(v))
 	e.problem, e.passkeyForm.problem = problems.problem, problems.passkey
+	e.passwordProblems, e.codeProblem = problems.password, problems.code
 	levels, err := strengthLevels(l)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -210,8 +226,8 @@ func (s *Site) enrolPassword(w http.ResponseWriter, r *http.Request) {
 	before := sess.Account().Missing()
 	res, err := s.enrolment.SetPassword(r.Context(), sess, form.Get(string(app.FieldPassword)),
 		form.Get(string(app.FieldPasswordAgain)))
-	if problem, ours := passwordProblem(msg.English, err); ours {
-		s.showEnrol(w, r, http.StatusOK, problem)
+	if problems, ours := passwordProblem(msg.English, err); ours {
+		s.showEnrolWith(w, r, http.StatusOK, enrolProblems{password: problems})
 		return
 	}
 	if err != nil {
@@ -239,35 +255,48 @@ func (s *Site) enrolPassword(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// passwordProblem returns what the enrolment page says of err, a new
-// password refused, and true; false for any other error.
-func passwordProblem(l msg.Lang, err error) (string, bool) {
+// passwordProblem returns what a page says of err, a new password
+// refused, beside the field at fault, and true; false for any other
+// error.
+func passwordProblem(l msg.Lang, err error) (newPasswordProblems, bool) {
 	inv, ok := errors.AsType[*app.Invalid](err)
 	if !ok {
-		return "", false
+		return newPasswordProblems{}, false
 	}
 	switch {
 	case inv.Field == app.FieldPasswordAgain && inv.Reason == app.Mismatch:
-		return msg.PasswordsDiffer(l), true
+		return newPasswordProblems{again: msg.PasswordsDiffer(l)}, true
 	case inv.Field != app.FieldPassword:
-		return "", false
+		return newPasswordProblems{}, false
 	case inv.Reason == app.TooShort:
-		return msg.PasswordTooShort(l), true
+		return newPasswordProblems{first: msg.PasswordTooShort(l)}, true
 	case inv.Reason == app.TooLong:
-		return msg.PasswordTooLong(l), true
+		return newPasswordProblems{first: msg.PasswordTooLong(l)}, true
 	case inv.Reason == app.NotAllowed:
-		return msg.PasswordContextWord(l), true
+		return newPasswordProblems{first: msg.PasswordContextWord(l)}, true
 	}
-	return msg.InvalidReason(l, inv.Reason), true
+	return newPasswordProblems{first: msg.InvalidReason(l, inv.Reason)}, true
 }
 
 // totpView is what the page that sets up an authenticator app shows: the
 // QR code, the key as text, whether its form asks for the current
-// password, and what was wrong with the form it answers, "" for nothing.
+// password, and what was wrong with the form it answers, as totpProblems
+// says.
 type totpView struct {
 	qr           templ.Component
 	key, problem string
 	asks         bool
+	// currentProblem and codeProblem are what was wrong with the current
+	// password and the code, each said beside its field.
+	currentProblem, codeProblem string
+}
+
+// totpProblems are what was wrong with the form the page that sets up an
+// authenticator app answers: page, said first, as a wait; current, the
+// current password, and code, the code, each said beside its field. The
+// zero totpProblems is nothing wrong.
+type totpProblems struct {
+	page, current, code string
 }
 
 // totpPage serves the page that sets up an authenticator app, for the
@@ -275,12 +304,12 @@ type totpView struct {
 // app.Enrolment.StartTOTP says, whose flow cookie it sets. A session
 // that sets up no app here is sent to the enrolment page.
 func (s *Site) totpPage(w http.ResponseWriter, r *http.Request) {
-	s.showTOTP(w, r, http.StatusOK, "")
+	s.showTOTP(w, r, http.StatusOK, totpProblems{})
 }
 
 // showTOTP answers with status and the page that sets up an
-// authenticator app, saying problem first, when it is not "".
-func (s *Site) showTOTP(w http.ResponseWriter, r *http.Request, status int, problem string) {
+// authenticator app, saying what problems holds.
+func (s *Site) showTOTP(w http.ResponseWriter, r *http.Request, status int, problems totpProblems) {
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
 	setup, c, err := s.enrolment.StartTOTP(r.Context(), sess, flow)
@@ -304,7 +333,8 @@ func (s *Site) showTOTP(w http.ResponseWriter, r *http.Request, status int, prob
 	l := msg.English
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.render(w, r, status, msg.PageTitle(l, msg.TOTPTitle(l)), totpContent(l, totpView{
-		qr: qr, key: setup.Key(), problem: problem, asks: setup.AsksPassword(),
+		qr: qr, key: setup.Key(), problem: problems.page, asks: setup.AsksPassword(),
+		currentProblem: problems.current, codeProblem: problems.code,
 	}))
 }
 
@@ -327,7 +357,7 @@ func (s *Site) totpPost(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	code, err := auth.ParseCode(form.Get(string(codeField)))
 	if err != nil {
-		s.showTOTP(w, r, http.StatusOK, msg.InvalidReason(l, app.Malformed))
+		s.showTOTP(w, r, http.StatusOK, totpProblems{code: msg.InvalidReason(l, app.Malformed)})
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
@@ -335,16 +365,16 @@ func (s *Site) totpPost(w http.ResponseWriter, r *http.Request) {
 	err = s.enrolment.ConfirmTOTP(r.Context(), sess, flow, code, form.Get(string(app.FieldCurrentPassword)),
 		deviceCookie(r, s.throttle))
 	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCode {
-		s.showTOTP(w, r, http.StatusOK, msg.TOTPWrong(l))
+		s.showTOTP(w, r, http.StatusOK, totpProblems{code: msg.TOTPWrong(l)})
 		return
 	}
 	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCurrentPassword {
-		s.showTOTP(w, r, http.StatusOK, msg.ConfirmWrong(l))
+		s.showTOTP(w, r, http.StatusOK, totpProblems{current: msg.ConfirmWrong(l)})
 		return
 	}
 	if limited, held := errors.AsType[*app.RateLimited](err); held {
 		problem := heldBack(w, &app.Throttled{RetryAfter: limited.RetryAfter})
-		s.showTOTP(w, r, http.StatusTooManyRequests, problem)
+		s.showTOTP(w, r, http.StatusTooManyRequests, totpProblems{page: problem})
 		return
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
@@ -608,14 +638,14 @@ func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
 	}
 	code, ok := parseSecondCode(form.Get(string(codeField)))
 	if !ok {
-		s.showEnrol(w, r, http.StatusOK, msg.InvalidReason(l, app.Malformed))
+		s.showEnrolWith(w, r, http.StatusOK, enrolProblems{code: msg.InvalidReason(l, app.Malformed)})
 		return
 	}
 	flow, _ := flowToken(r, s.flows)
 	res, err := s.enrolment.ProveTOTP(r.Context(), sess, code, deviceCookie(r, s.throttle), flow)
 	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCode {
 		s.signIns.Count(r.Context(), telemetry.SignInWrong)
-		s.showEnrol(w, r, http.StatusOK, msg.InvalidReason(l, app.Wrong))
+		s.showEnrolWith(w, r, http.StatusOK, enrolProblems{code: msg.InvalidReason(l, app.Wrong)})
 		return
 	}
 	if err != nil {
@@ -659,7 +689,7 @@ func (s *Site) codeThenPasskey(w http.ResponseWriter, r *http.Request, sess app.
 	c, err := s.passkeys.BeginAdd(r.Context(), sess, &app.TypedCurrent{Value: typed}, prev, deviceCookie(r, s.throttle))
 	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Reason == app.Wrong {
 		s.signIns.Count(r.Context(), telemetry.SignInWrong)
-		s.showEnrol(w, r, http.StatusOK, msg.InvalidReason(l, app.Wrong))
+		s.showEnrolWith(w, r, http.StatusOK, enrolProblems{code: msg.InvalidReason(l, app.Wrong)})
 		return
 	}
 	if _, held := errors.AsType[*app.RateLimited](err); held {

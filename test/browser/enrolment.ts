@@ -61,7 +61,8 @@ export async function signIn(page: Page, username: string, password: string): Pr
   await page.goto("/login");
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  // Exactly: at localhost the page has "Sign in with a passkey" too.
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForLoadState();
 }
 

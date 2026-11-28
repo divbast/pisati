@@ -28,12 +28,15 @@ const (
 
 // signInView is what the sign-in page shows: the username to fill its
 // field with, as it was typed; the next its form carries, "" for none;
-// what was wrong with the attempt it answers, "" for nothing; whether it
-// offers the sign-up page, as it does while anyone may sign up or apply;
-// and whether it offers a passkey, with the passkey's form, and what was
-// wrong with the passkey it answers, said beside the passkey's button.
+// what was wrong with the attempt it answers, "" for nothing: wrong, that
+// the username and password do not match, said in their form, or
+// problem, anything else, as a wait, said first; whether it offers the
+// sign-up page, as it does while anyone may sign up or apply; and whether
+// it offers a passkey, with the passkey's form, and what was wrong with
+// the passkey it answers, said beside the passkey's button.
 type signInView struct {
 	username, next, problem string
+	wrong                   string
 	signUp, passkeys        bool
 	passkey                 passkeyView
 	passkeyProblem          string
@@ -47,10 +50,12 @@ type signInView struct {
 
 // codeView is what a second step's page shows: the next its form
 // carries, "" for none; what was wrong with the code it answers, "" for
-// nothing; and whether it offers the account's passkey in place of the
-// code, with the passkey's form.
+// nothing: codeProblem, the code itself, said beside its field, or
+// problem, anything else, as a wait, said first; and whether it offers the
+// account's passkey in place of the code, with the passkey's form.
 type codeView struct {
 	next, problem string
+	codeProblem   string
 	passkeys      bool
 	passkey       passkeyView
 }
@@ -194,7 +199,7 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 			provePasskey(l, signInPasskey(l, next.field())))
 	case *app.WrongCredentials:
 		s.showSignIn(w, r, http.StatusOK, signInView{
-			username: form.Get(string(usernameField)), next: next.field(), problem: msg.SignInWrong(l),
+			username: form.Get(string(usernameField)), next: next.field(), wrong: msg.SignInWrong(l),
 		})
 	case *app.Throttled:
 		problem := heldBack(w, res)
@@ -311,7 +316,7 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 		return
 	case !ok:
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-		s.showCode(w, r, codeView{next: next.field(), problem: msg.InvalidReason(l, app.Malformed)})
+		s.showCode(w, r, codeView{next: next.field(), codeProblem: msg.InvalidReason(l, app.Malformed)})
 		return
 	}
 	old, _ := SessionFrom(r.Context())
@@ -343,7 +348,7 @@ func (s *Site) answerCode(w http.ResponseWriter, r *http.Request, res app.Result
 	case *app.SignedIn:
 		s.finishSignIn(w, r, res, next)
 	case *app.WrongCode:
-		s.showCode(w, r, codeView{next: next.field(), problem: msg.SecondStepWrong(l, res.Left)})
+		s.showCode(w, r, codeView{next: next.field(), codeProblem: msg.SecondStepWrong(l, res.Left)})
 	case *app.StartOver:
 		s.showStartOver(w, r)
 	case *app.AlreadyDone:

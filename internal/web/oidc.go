@@ -150,7 +150,8 @@ func (s *Site) unlinkOIDC(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, _ := SessionFrom(r.Context())
 	c, err := s.oidc.Unlink(r.Context(), sess)
-	if s.changeRefused(w, r, err) {
+	// The form asks for no credential: what refuses it is said first.
+	if s.changeRefused(w, r, "", err) {
 		return
 	}
 	s.changed(w, &c)
