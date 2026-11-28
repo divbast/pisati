@@ -155,9 +155,7 @@ func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner 
 	w := &signInWorld{s: s, now: now, keys: k, verifier: &countingVerifier{inner: inner}, logs: &logBuffer{}}
 	w.sessions, w.sessionLogs = newSessionsLogging(t, s, now, httpsBase, slog.LevelInfo)
 	var err error
-	if w.log, err = app.NewSecurityLog(s, now, rand.Reader); err != nil {
-		t.Fatalf("NewSecurityLog: %v", err)
-	}
+	w.log, _ = newSecurityLog(t, s, newLogKey(t), now)
 	if w.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: w.sessions, Log: w.log, Clock: now, Rand: rand.Reader,
 	}); err != nil {

@@ -30,6 +30,9 @@ type world struct {
 	clock    *fakeClock
 	sessions *app.Sessions
 	log      *app.SecurityLog
+	// logKey is the key log is chained under, and logs what it logs.
+	logKey   auth.LogKey
+	logs     *logBuffer
 	accounts *app.Accounts
 }
 
@@ -39,17 +42,15 @@ func newWorld(t *testing.T) *world {
 	s, _ := newStore(t)
 	clock := newFakeClock(start)
 	sessions := newSessions(t, s, clock.now, httpsBase)
-	log, err := app.NewSecurityLog(s, clock.now, rand.Reader)
-	if err != nil {
-		t.Fatalf("NewSecurityLog: %v", err)
-	}
+	key := newLogKey(t)
+	log, logs := newSecurityLog(t, s, key, clock.now)
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: sessions, Log: log, Clock: clock.now, Rand: rand.Reader,
 	})
 	if err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
-	return &world{store: s, clock: clock, sessions: sessions, log: log, accounts: accounts}
+	return &world{store: s, clock: clock, sessions: sessions, log: log, logKey: key, logs: logs, accounts: accounts}
 }
 
 // username returns s as a Username, failing the test if it is none.

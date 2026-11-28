@@ -106,7 +106,7 @@ func (rotateCmd) rotate(ctx context.Context, h Host) (err error) {
 	if err != nil {
 		return err
 	}
-	keyring, err := openKeyring(ctx, st, cfg.Keys.MainKey, key, origin)
+	keyring, err := openKeyring(ctx, st.db, st.dir, cfg.Keys.MainKey, key, origin)
 	if err != nil {
 		return err
 	}

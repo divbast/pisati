@@ -30,13 +30,14 @@ func TestSealedFields(t *testing.T) {
 		{Table: "flows", IDColumn: "id", Column: "payload"},
 		{Table: "throttle_key", IDColumn: "id", Column: "sealed"},
 		{Table: "password_pepper", IDColumn: "id", Column: "sealed"},
+		{Table: "security_log_key", IDColumn: "id", Column: "sealed"},
 	}
 	got := app.SealedFields()
 	if !slices.Equal(got, want) {
 		t.Fatalf("SealedFields = %v, want %v", got, want)
 	}
 	if app.TOTPField() != want[0] || app.FlowField() != want[1] || app.ThrottleKeyField() != want[2] ||
-		app.PepperField() != want[3] {
+		app.PepperField() != want[3] || app.LogKeyField() != want[4] {
 		t.Errorf("TOTPField, FlowField, ThrottleKeyField, PepperField = %v, %v, %v, %v; want %v", app.TOTPField(),
 			app.FlowField(), app.ThrottleKeyField(), app.PepperField(), want)
 	}

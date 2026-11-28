@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
@@ -29,6 +31,9 @@ const (
 	// NoticeWindow is how long a notice shows in every session of its
 	// account: 14 days from the change that raised it.
 	NoticeWindow = 14 * 24 * time.Hour
+	// ChainCheckEvery is how often CheckChains checks every account's
+	// chain: once a day.
+	ChainCheckEvery = 24 * time.Hour
 )
 
 // EventKind is what happened, as an account's security log records it.
@@ -302,34 +307,60 @@ func (e Event) check() error {
 	return nil
 }
 
-// SecurityLog keeps each account's security log, and raises the notices
-// its events call for. Its methods are safe for concurrent use. The zero
-// SecurityLog has no database: its methods return an error.
+// SecurityLog keeps each account's security log, chained under the
+// site's LogKey, and raises the notices its events call for. Its methods
+// are safe for concurrent use. The zero SecurityLog has no database: its
+// methods return an error.
 type SecurityLog struct {
-	store *store.Store
-	clock func() time.Time
-	rnd   io.Reader
+	store  *store.Store
+	key    auth.LogKey
+	clock  func() time.Time
+	rnd    io.Reader
+	logger *slog.Logger
+	// mu guards checked, when CheckChains last checked every chain: the
+	// zero time before it first has.
+	mu      sync.Mutex
+	checked time.Time
 }
 
-// NewSecurityLog returns the security log kept in s, reading the time
-// from clock and drawing notices' public IDs from rnd, which must be safe
-// for concurrent use, as crypto/rand's Reader is. It returns an error for
-// a store Open did not return, or a nil clock or rnd.
-func NewSecurityLog(s *store.Store, clock func() time.Time, rnd io.Reader) (*SecurityLog, error) {
+// SecurityLogDeps is what NewSecurityLog builds a SecurityLog from, each
+// required: Store, where the log is kept; Key, the key its chains are
+// under, which LoadLogKey gives; Clock, which the time is read from; Rand,
+// which notices' public IDs are drawn from, safe for concurrent use, as
+// crypto/rand's Reader is; and Logger, which takes the operator's record
+// of a chain that does not hold.
+type SecurityLogDeps struct {
+	Store  *store.Store
+	Key    auth.LogKey
+	Clock  func() time.Time
+	Rand   io.Reader
+	Logger *slog.Logger
+}
+
+// NewSecurityLog returns the security log d describes. It returns an
+// error for a store Open did not return, the zero LogKey, or a nil clock,
+// random source or logger.
+func NewSecurityLog(d SecurityLogDeps) (*SecurityLog, error) {
 	var errs []error
-	if s.DB() == nil {
+	if d.Store.DB() == nil {
 		errs = append(errs, errors.New("app.NewSecurityLog was given a store that store.Open did not return, "+bug))
 	}
-	if clock == nil {
+	if d.Key.Raw() == nil {
+		errs = append(errs, errors.New("app.NewSecurityLog was given no key to chain the log under, "+bug))
+	}
+	if d.Clock == nil {
 		errs = append(errs, errors.New("app.NewSecurityLog was given no clock, "+bug))
 	}
-	if rnd == nil {
+	if d.Rand == nil {
 		errs = append(errs, errors.New("app.NewSecurityLog was given no random source, "+bug))
+	}
+	if d.Logger == nil {
+		errs = append(errs, errors.New("app.NewSecurityLog was given no logger, "+bug))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &SecurityLog{store: s, clock: clock, rnd: rnd}, nil
+	return &SecurityLog{store: d.Store, key: d.Key, clock: d.Clock, rnd: d.Rand, logger: d.Logger}, nil
 }
 
 // Made returns nil for a SecurityLog that NewSecurityLog made, and an
@@ -394,8 +425,9 @@ func (t *logTx) recordWithoutNotice(ctx context.Context, user auth.UserID, e Eve
 	return err
 }
 
-// insert adds e to the security log of user, as record describes, and
-// returns its time.
+// insert adds e to the security log of user, as record describes, as the
+// next entry of its chain, and moves the chain's head on to it, as append
+// does, and returns its time.
 func (t *logTx) insert(ctx context.Context, user auth.UserID, e Event) (time.Time, error) {
 	if err := t.log.Made(); err != nil {
 		return time.Time{}, err
@@ -410,8 +442,7 @@ func (t *logTx) insert(ctx context.Context, user auth.UserID, e Event) (time.Tim
 	if e.At.IsZero() {
 		e.At = t.log.clock()
 	}
-	p := storedb.InsertSecurityEventParams{
-		UserID: int64(user),
+	c := eventColumns{
 		Kind:   e.Kind.String(),
 		Method: nullable(e.Method.String()),
 		Factor: nullable(e.Factor.String()),
@@ -421,10 +452,10 @@ func (t *logTx) insert(ctx context.Context, user auth.UserID, e Event) (time.Tim
 	}
 	// The command line has no browser to record.
 	if e.Actor == ActorAccount {
-		p.AgentBrowser = nullable(e.Agent.Browser.String())
-		p.AgentSystem = nullable(e.Agent.System.String())
+		c.AgentBrowser = nullable(e.Agent.Browser.String())
+		c.AgentSystem = nullable(e.Agent.System.String())
 	}
-	if err := t.q.InsertSecurityEvent(ctx, p); err != nil {
+	if err := t.log.append(ctx, t.q, user, e.Kind, c); err != nil {
 		return time.Time{}, fmt.Errorf("the event %s cannot be added to the security log: %w", e.Kind, err)
 	}
 	return e.At, nil
@@ -492,18 +523,31 @@ func nullable(s string) sql.NullString {
 
 // List returns the newest SecurityPageEvents events in the security log
 // of user, newest first, of those within SecurityLogRetention: what the
-// security page shows. An account with no events, or no account, has an
+// security page shows. It checks the account's chain as it reads them, in
+// the same snapshot of the database, and when the chain does not hold, it
+// writes the operator's record of it, as CheckChains does, and returns the
+// events all the same. An account with no events, or no account, has an
 // empty log.
 func (l *SecurityLog) List(ctx context.Context, user auth.UserID) ([]Event, error) {
 	if err := l.Made(); err != nil {
 		return nil, err
 	}
-	rows, err := l.store.Queries().NewestSecurityEvents(ctx, storedb.NewestSecurityEventsParams{
-		UserID: int64(user), After: l.oldest(), Most: SecurityPageEvents,
+	var rows []storedb.NewestSecurityEventsRow
+	var found chainFound
+	err := l.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		if found, err = l.checkIn(ctx, q, user); err != nil {
+			return err
+		}
+		rows, err = q.NewestSecurityEvents(ctx, storedb.NewestSecurityEventsParams{
+			UserID: int64(user), After: l.oldest(), Most: SecurityPageEvents,
+		})
+		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("the security log cannot be read from the database: %w", err)
 	}
+	l.report(ctx, found)
 	events := make([]Event, 0, len(rows))
 	for _, r := range rows {
 		e, err := eventOf(storedb.AllSecurityEventsRow(r))
@@ -608,16 +652,19 @@ func eventOf(r storedb.AllSecurityEventsRow) (Event, error) {
 }
 
 // Sweep deletes every event that is SecurityLogRetention old or older,
-// and returns how many it deleted. It deletes the oldest first, at most
-// 500 in each write transaction. On an error it returns the error and how
-// many it had deleted before it.
+// and returns how many it deleted. It deletes each account's oldest first,
+// by their numbers, at most 500 in each write transaction, and in that
+// transaction moves the account's head on to say so, as sweepAccount
+// does. An old event that a younger one comes ahead of waits for it, so
+// that a chain loses only its start. On an error it returns the error and
+// how many it had deleted before it.
 func (l *SecurityLog) Sweep(ctx context.Context) (int, error) {
 	if err := l.Made(); err != nil {
 		return 0, err
 	}
 	before := l.oldest()
 	n, err := sweepInBatches(ctx, l.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
-		return q.SweepSecurityEvents(ctx, storedb.SweepSecurityEventsParams{Before: before, Batch: rowBatch})
+		return l.sweepBatch(ctx, q, before)
 	})
 	if err != nil {
 		return n, fmt.Errorf("the security events past their retention cannot be deleted from the database: %w", err)

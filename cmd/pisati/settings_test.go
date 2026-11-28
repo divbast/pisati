@@ -15,7 +15,7 @@ func settingSet(level, setting, old, now string) logged {
 
 func TestSettingsShowSet(t *testing.T) {
 	s := newSite(t)
-	s.mustRun(t, "migrate")
+	s.migrate(t)
 	wantSaid(t, s.run(t, "settings", "show"), "signup-mode: closed\ninvites: admins\n")
 
 	// Each change is logged, with the value before and after: as a warning

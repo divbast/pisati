@@ -4,8 +4,6 @@
 package app_test
 
 import (
-	"crypto/rand"
-	"database/sql"
 	"fmt"
 	"slices"
 	"testing"
@@ -354,18 +352,14 @@ func TestRecordNoNoticeBeforeEnrolment(t *testing.T) {
 // transaction.
 func (w *world) insertEvents(t *testing.T, user auth.UserID, n int, at func(i int) time.Time) {
 	t.Helper()
-	ctx := t.Context()
-	if err := w.store.InTx(ctx, func(q *storedb.Queries) error {
-		for i := range n {
-			if err := q.InsertSecurityEvent(ctx, storedb.InsertSecurityEventParams{
-				UserID: int64(user), Kind: "exported", Actor: "account", At: ms(at(i)),
-				AgentBrowser: sql.NullString{String: "other", Valid: true}, AgentSystem: sql.NullString{String: "other", Valid: true},
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
+	events := make([]app.Event, 0, n)
+	for i := range n {
+		events = append(events, app.Event{
+			Kind: app.EventExported, Actor: app.ActorAccount, At: at(i),
+			Agent: auth.Agent{Browser: auth.BrowserOther, System: auth.SystemOther},
+		})
+	}
+	if err := w.log.Record(t.Context(), user, events...); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -404,37 +398,52 @@ func TestSecurityLogListAndAll(t *testing.T) {
 func TestSecurityLogSweep(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
-	u := w.create(t, "ada", account.RoleUser, app.OriginCLI)
 	retention := 90 * 24 * time.Hour
 	if app.SecurityLogRetention != retention {
 		t.Errorf("SecurityLogRetention = %v, want 90 days", app.SecurityLogRetention)
 	}
 	const many, refused = 1203, 500
+	// The account is made before its events, as every account is.
+	w.clock.set(start.Add(-retention - time.Hour))
+	u := w.create(t, "ada", account.RoleUser, app.OriginCLI)
+	w.clock.set(start)
 	w.insertEvents(t, u.ID, many, func(i int) time.Time { return start.Add(-retention - time.Duration(many-i)*time.Millisecond) })
 	w.insertEvents(t, u.ID, 1, func(int) time.Time { return start.Add(-retention) })
 	w.insertEvents(t, u.ID, 1, func(int) time.Time { return start.Add(-retention + time.Millisecond) })
-	// A trigger takes no parameters, so the time is written into it.
+	// A trigger takes no parameters, so the time is written into it: that
+	// of the 501st event, the account's making the first.
 	exec(t, w.store, fmt.Sprintf(`CREATE TRIGGER refuse_one BEFORE DELETE ON security_events WHEN old.at = %d
-		BEGIN SELECT RAISE(ABORT, 'refused'); END`, ms(start.Add(-retention-time.Duration(many-refused)*time.Millisecond))))
+		BEGIN SELECT RAISE(ABORT, 'refused'); END`, ms(start.Add(-retention-time.Duration(many-refused+1)*time.Millisecond))))
 	n, err := w.log.Sweep(ctx)
 	if err == nil || n != refused {
 		t.Errorf("Sweep = %d, %v; want %d and the refusal: 500 a transaction, the oldest first", n, err, refused)
 	}
 	exec(t, w.store, `DROP TRIGGER refuse_one`)
-	if n, err := w.log.Sweep(ctx); err != nil || n != many-refused+1 {
-		t.Errorf("Sweep = %d, %v; want %d: the rest, and the event exactly 90 days old", n, err, many-refused+1)
+	if n, err := w.log.Sweep(ctx); err != nil || n != many-refused+2 {
+		t.Errorf("Sweep = %d, %v; want %d: the rest, and the event exactly 90 days old", n, err, many-refused+2)
 	}
-	if left := count(t, w.store, `SELECT count(*) FROM security_events`); left != 2 {
-		t.Errorf("%d events left, want the account's making and the one a millisecond younger than 90 days", left)
+	if left := count(t, w.store, `SELECT count(*) FROM security_events`); left != 1 {
+		t.Errorf("%d events left, want the one a millisecond younger than 90 days", left)
 	}
+	w.wantChainHolds(t, u)
 }
 
 func TestNewSecurityLogRefusesMissingDeps(t *testing.T) {
 	w := newWorld(t)
 	for name, f := range map[string]func() (*app.SecurityLog, error){
-		"store": func() (*app.SecurityLog, error) { return app.NewSecurityLog(nil, w.clock.now, rand.Reader) },
-		"clock": func() (*app.SecurityLog, error) { return app.NewSecurityLog(w.store, nil, rand.Reader) },
-		"rand":  func() (*app.SecurityLog, error) { return app.NewSecurityLog(w.store, w.clock.now, nil) },
+		"store": func() (*app.SecurityLog, error) { d := w.logDeps(); d.Store = nil; return app.NewSecurityLog(d) },
+		"key": func() (*app.SecurityLog, error) {
+			d := w.logDeps()
+			d.Key = auth.LogKey{}
+			return app.NewSecurityLog(d)
+		},
+		"clock": func() (*app.SecurityLog, error) { d := w.logDeps(); d.Clock = nil; return app.NewSecurityLog(d) },
+		"rand":  func() (*app.SecurityLog, error) { d := w.logDeps(); d.Rand = nil; return app.NewSecurityLog(d) },
+		"logger": func() (*app.SecurityLog, error) {
+			d := w.logDeps()
+			d.Logger = nil
+			return app.NewSecurityLog(d)
+		},
 	} {
 		if _, err := f(); err == nil {
 			t.Errorf("NewSecurityLog without its %s returned no error", name)
@@ -447,15 +456,22 @@ func TestNewSecurityLogRefusesMissingDeps(t *testing.T) {
 	if _, err := zero.List(t.Context(), 1); err == nil {
 		t.Error("the nil SecurityLog listed")
 	}
+	if _, err := zero.CheckChains(t.Context()); err == nil {
+		t.Error("the nil SecurityLog checked")
+	}
+	if _, err := app.NewSecurityLog(w.logDeps()); err != nil {
+		t.Errorf("NewSecurityLog with every dependency: %v", err)
+	}
 }
 
 func TestEventDetailReadByKind(t *testing.T) {
 	for name, row := range map[string]string{
-		"a role change with no role": `INSERT INTO security_events (user_id, kind, actor, at) VALUES (?, 'role-changed', 'operator-cli', 1)`,
-		"a role change with no such role": `INSERT INTO security_events (user_id, kind, detail, actor, at)
-			VALUES (?, 'role-changed', 'root', 'operator-cli', 1)`,
-		"a detail on a kind with none": `INSERT INTO security_events (user_id, kind, detail, actor, at)
-			VALUES (?, 'exported', 'admin', 'account', 1)`,
+		"a role change with no role": `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
+			VALUES (?, 2, zeroblob(32), zeroblob(32), 'role-changed', 'operator-cli', 1)`,
+		"a role change with no such role": `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, detail, actor, at)
+			VALUES (?, 2, zeroblob(32), zeroblob(32), 'role-changed', 'root', 'operator-cli', 1)`,
+		"a detail on a kind with none": `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, detail, actor, at)
+			VALUES (?, 2, zeroblob(32), zeroblob(32), 'exported', 'admin', 'account', 1)`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)

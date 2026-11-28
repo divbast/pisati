@@ -1,7 +1,38 @@
 -- name: InsertSecurityEvent :exec
--- InsertSecurityEvent adds an event to the security log of user_id.
-INSERT INTO security_events (user_id, kind, method, factor, detail, actor, agent_browser, agent_system, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+-- InsertSecurityEvent adds an event to the security log of user_id, as
+-- the entry numbered seq of its chain, after the entry whose MAC is
+-- prev_mac, with its own MAC, mac.
+INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, method, factor, detail, actor, agent_browser,
+    agent_system, at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: SecurityLogHead :one
+-- SecurityLogHead returns the public ID of the account id and the head of
+-- its security log's chain: no row when there is no such account.
+SELECT public_id, log_seq, log_mac, log_swept, log_head_mac FROM users WHERE id = ?;
+
+-- name: SetSecurityLogHead :execrows
+-- SetSecurityLogHead replaces the head of the security log's chain of the
+-- account id, and returns how many rows it changed: 1, or 0 when there is
+-- no such account.
+UPDATE users SET log_seq = sqlc.arg(seq), log_mac = sqlc.arg(mac), log_swept = sqlc.arg(swept),
+    log_head_mac = sqlc.arg(head_mac)
+WHERE id = sqlc.arg(id);
+
+-- name: ChainSecurityEvents :many
+-- ChainSecurityEvents returns at most most of the events in the security
+-- log of user_id numbered after after, in the order of their numbers,
+-- each with every column its MAC covers.
+SELECT seq, prev_mac, mac, kind, method, factor, detail, actor, agent_browser, agent_system, at
+FROM security_events
+WHERE user_id = sqlc.arg(user_id) AND seq > sqlc.arg(after)
+ORDER BY seq
+LIMIT sqlc.arg(most);
+
+-- name: ChainAccounts :many
+-- ChainAccounts returns at most most of the IDs of the accounts above
+-- after, in order.
+SELECT id FROM users WHERE id > sqlc.arg(after) ORDER BY id LIMIT sqlc.arg(most);
 
 -- name: NewestSecurityEvents :many
 -- NewestSecurityEvents returns at most most of the events in the security
@@ -21,16 +52,46 @@ FROM security_events
 WHERE user_id = sqlc.arg(user_id) AND at > sqlc.arg(after)
 ORDER BY at, id;
 
--- name: SweepSecurityEvents :execrows
--- SweepSecurityEvents deletes at most batch of the events that happened at
--- before or earlier, the oldest first, and returns how many it deleted.
-DELETE FROM security_events
-WHERE id IN (
-    SELECT old.id FROM security_events AS old
-    WHERE old.at <= sqlc.arg(before)
-    ORDER BY old.at
-    LIMIT sqlc.arg(batch)
-);
+-- name: SweepableAccounts :many
+-- SweepableAccounts returns at most most of the IDs of the accounts whose
+-- oldest event, by its number, happened at before or earlier, in order:
+-- those whose log the retention's sweep can shorten.
+SELECT u.id FROM users AS u
+WHERE (SELECT e.at FROM security_events AS e WHERE e.user_id = u.id ORDER BY e.seq LIMIT 1) <= sqlc.arg(before)
+ORDER BY u.id
+LIMIT sqlc.arg(most);
+
+-- name: SweepableSecurityEvents :many
+-- SweepableSecurityEvents returns at most most of the oldest events in the
+-- security log of user_id, in the order of their numbers, each with every
+-- column its MAC covers: those that happened at before or earlier, and
+-- that no event after before comes ahead of, so that the sweep removes
+-- the start of the chain and never a piece of its middle.
+SELECT old.seq, old.prev_mac, old.mac, old.kind, old.method, old.factor, old.detail, old.actor, old.agent_browser,
+    old.agent_system, old.at
+FROM security_events AS old
+WHERE old.user_id = sqlc.arg(user_id) AND old.at <= sqlc.arg(before)
+    AND old.seq < coalesce((
+        SELECT min(kept.seq) FROM security_events AS kept
+        WHERE kept.user_id = sqlc.arg(user_id) AND kept.at > sqlc.arg(before)
+    ), 9223372036854775807)
+ORDER BY old.seq
+LIMIT sqlc.arg(most);
+
+-- name: DeleteSweptSecurityEvents :execrows
+-- DeleteSweptSecurityEvents deletes the events in the security log of
+-- user_id numbered through, or lower, and returns how many it deleted.
+DELETE FROM security_events WHERE user_id = sqlc.arg(user_id) AND seq <= sqlc.arg(through);
+
+-- name: SecurityLogKey :one
+-- SecurityLogKey returns the key the security log is chained under,
+-- sealed: no row before Pisati has made it.
+SELECT sealed FROM security_log_key WHERE id = 1;
+
+-- name: InsertSecurityLogKey :exec
+-- InsertSecurityLogKey stores sealed, the new key the security log is
+-- chained under, sealed.
+INSERT INTO security_log_key (id, sealed) VALUES (1, ?);
 
 -- name: InsertNotice :exec
 -- InsertNotice raises a notice for user_id, which its sessions show until

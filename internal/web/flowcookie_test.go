@@ -5,6 +5,7 @@ package web_test
 
 import (
 	"crypto/rand"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -20,11 +21,18 @@ import (
 func newFlows(t *testing.T, base string) *app.Flows {
 	t.Helper()
 	s := newStore(t)
-	log, err := app.NewSecurityLog(s, time.Now, rand.Reader)
+	keys := newKeyring(t, s)
+	key, err := app.LoadLogKey(t.Context(), s, keys, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	flows, err := app.NewFlows(s, newKeyring(t, s), log, baseURL(t, base), time.Now, rand.Reader)
+	log, err := app.NewSecurityLog(app.SecurityLogDeps{
+		Store: s, Key: key, Clock: time.Now, Rand: rand.Reader, Logger: slog.New(slog.DiscardHandler),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	flows, err := app.NewFlows(s, keys, log, baseURL(t, base), time.Now, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

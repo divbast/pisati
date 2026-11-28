@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -260,6 +259,35 @@ func (s *site) mustRun(t *testing.T, args ...string) result {
 		t.Fatalf("pisati %s exited %d:\n%s", strings.Join(args, " "), r.code, r.stderr)
 	}
 	return r
+}
+
+// mainKeyGenerated is the warning Pisati writes once, as it makes the
+// main key on the data volume.
+const mainKeyGenerated = "main key generated on the data volume"
+
+// migrate migrates the database of s, then runs an account command as the
+// first one after pisati migrate alone: it makes the main key on the data
+// volume, under the state directory's lock, as it needs the key the
+// security log is chained under, and warns of it once. So a test's next
+// commands start where they would beside a pisati serve that has run.
+func (s *site) migrate(t *testing.T) {
+	t.Helper()
+	s.mustRun(t, "migrate")
+	r := s.mustRun(t, "user", "list")
+	if logged := s.recordsOf(t, r); len(logged) != 1 || logged[0]["msg"] != mainKeyGenerated {
+		t.Fatalf("the first account command after pisati migrate logged %v, want the one warning %q", logged,
+			mainKeyGenerated)
+	}
+}
+
+// recordsOf returns the JSON log records r's stderr holds.
+func (s *site) recordsOf(t *testing.T, r result) []map[string]any {
+	t.Helper()
+	var stderr stream
+	if _, err := stderr.Write([]byte(r.stderr)); err != nil {
+		t.Fatal(err)
+	}
+	return stderr.records(t)
 }
 
 // serving is a pisati serve that a test started.
@@ -643,25 +671,19 @@ func storeSession(t *testing.T, state string, seen, expires time.Time) []byte {
 }
 
 // makeAccount makes the account name, with role r and in state st, in the
-// database of the state directory state, as pisati user create will, and
+// database of the site s, as pisati user create will, its security log
+// chained under the database's own key, as the commands load it, and
 // returns it.
-func makeAccount(t *testing.T, state, name string, r account.Role, st account.State) account.Account {
+func makeAccount(t *testing.T, s *site, name string, r account.Role, st account.State) account.Account {
 	t.Helper()
 	var made account.Account
-	withStore(t, state, func(db *store.Store) {
-		base, err := config.ParseBaseURL("http://localhost:8080")
+	withStore(t, s.state, func(db *store.Store) {
+		h, _, _ := s.host()
+		cfg, creds, err := loadConfig(t.Context(), h)
 		if err != nil {
 			t.Fatal(err)
 		}
-		sessions, err := app.NewSessions(db, time.Now, rand.Reader, base, slog.New(slog.DiscardHandler))
-		if err != nil {
-			t.Fatal(err)
-		}
-		log, err := app.NewSecurityLog(db, time.Now, rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		accounts, err := app.NewAccounts(app.AccountsDeps{Store: db, Sessions: sessions, Log: log, Clock: time.Now, Rand: rand.Reader})
+		state, err := useCases(t.Context(), h, db, cfg, creds)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -669,7 +691,7 @@ func makeAccount(t *testing.T, state, name string, r account.Role, st account.St
 		if err != nil {
 			t.Fatal(err)
 		}
-		made, err = accounts.Create(t.Context(), app.ActorOperatorCLI, app.NewAccount{Username: u, Role: r, State: st, Origin: app.OriginCLI})
+		made, err = state.accounts.Create(t.Context(), app.ActorOperatorCLI, app.NewAccount{Username: u, Role: r, State: st, Origin: app.OriginCLI})
 		if err != nil {
 			t.Fatalf("Create(%s): %v", name, err)
 		}

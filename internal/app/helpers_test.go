@@ -461,14 +461,41 @@ func newCredentials(t testing.TB, s *store.Store, k *crypto.Keyring, clock func(
 	return c
 }
 
+// newLogKey returns a key of its own to chain a security log under.
+func newLogKey(t testing.TB) auth.LogKey {
+	t.Helper()
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatal(err)
+	}
+	k, err := auth.NewLogKey(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+// newSecurityLog returns the security log kept in s, chained under key,
+// reading the time from clock, drawing from crypto/rand, and logging its
+// warnings to the buffer it returns.
+func newSecurityLog(t testing.TB, s *store.Store, key auth.LogKey, clock func() time.Time) (*app.SecurityLog, *logBuffer) {
+	t.Helper()
+	logs := &logBuffer{}
+	log, err := app.NewSecurityLog(app.SecurityLogDeps{
+		Store: s, Key: key, Clock: clock, Rand: rand.Reader,
+		Logger: slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
+	})
+	if err != nil {
+		t.Fatalf("NewSecurityLog: %v", err)
+	}
+	return log, logs
+}
+
 // newFlows returns the Flows of s and k, served from base, reading the
 // time from clock and drawing tokens from crypto/rand.
 func newFlows(t testing.TB, s *store.Store, k *crypto.Keyring, clock func() time.Time, base string) *app.Flows {
 	t.Helper()
-	log, err := app.NewSecurityLog(s, clock, rand.Reader)
-	if err != nil {
-		t.Fatalf("NewSecurityLog: %v", err)
-	}
+	log, _ := newSecurityLog(t, s, newLogKey(t), clock)
 	f, err := app.NewFlows(s, k, log, baseURL(t, base), clock, rand.Reader)
 	if err != nil {
 		t.Fatalf("NewFlows: %v", err)

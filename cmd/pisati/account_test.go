@@ -31,7 +31,7 @@ func TestServeSignedIn(t *testing.T) {
 	s := newSite(t)
 	withSetupToken(t, s)
 	v := s.serve(t)
-	alice := makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
+	alice := makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
 	var c http.Cookie
 	withStore(t, s.state, func(db *store.Store) {
 		base, err := config.ParseBaseURL(s.env["PISATI_SERVER_BASE_URL"])
@@ -111,7 +111,7 @@ func TestServeSignsInWithAPassword(t *testing.T) {
 	s := newSite(t)
 	withSetupToken(t, s)
 	v := s.serve(t)
-	alice := makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
+	alice := makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
 	const typed = "correct horse battery staple"
 	p, err := auth.ParsePassword(typed)
 	if err != nil {

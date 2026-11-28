@@ -137,7 +137,17 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.sessions, err = app.NewSessions(o.store, o.clock, rand.Reader, base, log); err != nil {
 		t.Fatalf("NewSessions: %v", err)
 	}
-	securityLog, err := app.NewSecurityLog(o.store, o.clock, rand.Reader)
+	p.clock, p.keys = o.clock, o.keys
+	if p.keys == nil {
+		p.keys = newKeyring(t, o.store)
+	}
+	logKey, err := app.LoadLogKey(t.Context(), o.store, p.keys, rand.Reader)
+	if err != nil {
+		t.Fatalf("LoadLogKey: %v", err)
+	}
+	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
+		Store: o.store, Key: logKey, Clock: o.clock, Rand: rand.Reader, Logger: log,
+	})
 	if err != nil {
 		t.Fatalf("NewSecurityLog: %v", err)
 	}
@@ -148,10 +158,6 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.settings, err = app.NewSettings(o.store); err != nil {
 		t.Fatalf("NewSettings: %v", err)
-	}
-	p.clock, p.keys = o.clock, o.keys
-	if p.keys == nil {
-		p.keys = newKeyring(t, o.store)
 	}
 	if p.creds, err = app.NewCredentials(o.store, p.keys, base, o.clock, rand.Reader); err != nil {
 		t.Fatalf("NewCredentials: %v", err)

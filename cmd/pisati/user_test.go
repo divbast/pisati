@@ -93,11 +93,11 @@ func wantSaid(t *testing.T, r result, out string) {
 
 func TestUserListShow(t *testing.T) {
 	s := newSite(t)
-	s.mustRun(t, "migrate")
+	s.migrate(t)
 	wantSaid(t, s.run(t, "user", "list"), "There are no accounts yet.\n")
 
-	alice := makeAccount(t, s.state, "alice", account.RoleOwner, account.StateActive)
-	bob := makeAccount(t, s.state, "bob", account.RoleUser, account.StatePending)
+	alice := makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
+	bob := makeAccount(t, s, "bob", account.RoleUser, account.StatePending)
 	const hash = "$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA"
 	execIn(t, s.state, `UPDATE users SET password_hash = ? WHERE id = ?`, hash, bob.ID)
 	execIn(t, s.state, `UPDATE users SET totp_secret = x'0102' WHERE id = ?`, alice.ID)
@@ -152,9 +152,9 @@ func TestUserListShow(t *testing.T) {
 func TestUserRoleDisableEnable(t *testing.T) {
 	s := newSite(t)
 	s.mustRun(t, "migrate")
-	makeAccount(t, s.state, "alice", account.RoleOwner, account.StateActive)
-	bob := makeAccount(t, s.state, "bob", account.RoleUser, account.StateActive)
-	makeAccount(t, s.state, "carol", account.RoleUser, account.StatePending)
+	makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
+	bob := makeAccount(t, s, "bob", account.RoleUser, account.StateActive)
+	makeAccount(t, s, "carol", account.RoleUser, account.StatePending)
 
 	wantSaid(t, s.run(t, "user", "role", "bob", "admin"), "The account bob now has the role admin.\n")
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'bob' AND role = 'admin'`); n != 1 {
@@ -221,10 +221,10 @@ func TestUserRoleDisableEnable(t *testing.T) {
 func TestUserTransferOwner(t *testing.T) {
 	s := newSite(t)
 	s.mustRun(t, "migrate")
-	alice := makeAccount(t, s.state, "alice", account.RoleOwner, account.StateActive)
-	bob := makeAccount(t, s.state, "bob", account.RoleAdmin, account.StateActive)
-	makeAccount(t, s.state, "carol", account.RoleUser, account.StatePending)
-	makeAccount(t, s.state, "dora", account.RoleUser, account.StateActive)
+	alice := makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
+	bob := makeAccount(t, s, "bob", account.RoleAdmin, account.StateActive)
+	makeAccount(t, s, "carol", account.RoleUser, account.StatePending)
+	makeAccount(t, s, "dora", account.RoleUser, account.StateActive)
 	execIn(t, s.state, `UPDATE users SET enrolled_at = 1 WHERE username IN ('bob', 'carol')`)
 
 	wantSaid(t, s.run(t, "user", "transfer-owner", "bob"),
@@ -251,7 +251,7 @@ func TestUserTransferOwner(t *testing.T) {
 func TestUserCommandsBesideServe(t *testing.T) {
 	s := newSite(t)
 	v := s.serve(t)
-	makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
+	makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
 	r := s.run(t, "user", "list")
 	if r.code != 0 || !strings.Contains(r.stdout, "alice") || r.stderr != "" {
 		t.Errorf("pisati user list beside serve = %d, %q, %q; want 0 and alice", r.code, r.stdout, r.stderr)
@@ -471,8 +471,8 @@ func signedOutEvents(t *testing.T, state string, id auth.UserID) int {
 func TestUserSignOut(t *testing.T) {
 	s := newSite(t)
 	s.mustRun(t, "migrate")
-	alice := makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
-	bob := makeAccount(t, s.state, "bob", account.RoleUser, account.StateActive)
+	alice := makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
+	bob := makeAccount(t, s, "bob", account.RoleUser, account.StateActive)
 	sessionOf(t, s.state, alice.ID)
 	sessionOf(t, s.state, alice.ID)
 	sessionOf(t, s.state, bob.ID)
@@ -514,11 +514,11 @@ func TestUserSignOut(t *testing.T) {
 
 func TestUserSignOutAll(t *testing.T) {
 	s := newSite(t)
-	s.mustRun(t, "migrate")
+	s.migrate(t)
 	wantSaid(t, s.run(t, "user", "sign-out", "--all"), "Every account is now signed out everywhere: 0 sessions ended.\n")
-	alice := makeAccount(t, s.state, "alice", account.RoleOwner, account.StateActive)
-	bob := makeAccount(t, s.state, "bob", account.RoleAdmin, account.StateActive)
-	carol := makeAccount(t, s.state, "carol", account.RoleUser, account.StatePending)
+	alice := makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
+	bob := makeAccount(t, s, "bob", account.RoleAdmin, account.StateActive)
+	carol := makeAccount(t, s, "carol", account.RoleUser, account.StatePending)
 	for _, id := range []auth.UserID{alice.ID, alice.ID, bob.ID, carol.ID} {
 		sessionOf(t, s.state, id)
 	}
@@ -544,7 +544,7 @@ func TestUserSignOutAll(t *testing.T) {
 func TestUserSignOutNeedsOneTarget(t *testing.T) {
 	s := newSite(t)
 	s.mustRun(t, "migrate")
-	makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
+	makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
 	for _, tc := range []struct {
 		args []string
 		line string
@@ -563,5 +563,63 @@ func TestUserSignOutNeedsOneTarget(t *testing.T) {
 	}
 	if n := query(t, s.state, `SELECT count(*) FROM security_events WHERE kind = 'signed-out-everywhere'`); n != 0 {
 		t.Errorf("%d sign-outs recorded, want none", n)
+	}
+}
+
+// TestAccountCommandsMakeTheMainKey: the account commands record events in
+// the security log, whose key the keyring seals, so they need the main
+// key. After pisati migrate alone, the first of them makes it on the data
+// volume, under the state directory's lock, and warns of it once; the
+// next finds it, as pisati serve then does, and warns of nothing. Beside a
+// pisati serve that holds the lock, the key is there already, and an
+// account command works.
+func TestAccountCommandsMakeTheMainKey(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	if _, err := os.Lstat(filepath.Join(s.state, "keys", "main.key")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("pisati migrate made the main key (%v)", err)
+	}
+	r := s.mustRun(t, "user", "list")
+	if logged := s.recordsOf(t, r); len(logged) != 1 || logged[0]["msg"] != mainKeyGenerated {
+		t.Errorf("the first account command after pisati migrate logged %v, want the one warning %q", logged, mainKeyGenerated)
+	}
+	if _, err := os.Lstat(filepath.Join(s.state, "keys", "main.key")); err != nil {
+		t.Errorf("the first account command made no main key: %v", err)
+	}
+	if r := s.mustRun(t, "user", "list"); r.stderr != "" {
+		t.Errorf("the second account command logged %q, want nothing", r.stderr)
+	}
+	v := s.serve(t)
+	if logged := v.stderr.logged(t, mainKeyGenerated); len(logged) != 0 {
+		t.Errorf("serve generated the main key again: %v", logged)
+	}
+	if r := s.mustRun(t, "user", "create", "ada"); !strings.HasPrefix(r.stdout, "Created the account ada (user).") {
+		t.Errorf("pisati user create beside serve printed %q", r.stdout)
+	}
+	if code := v.stop(); code != 0 {
+		t.Errorf("serve exited %d", code)
+	}
+}
+
+// TestAccountCommandRefusedWhileServeMakesTheKey: with no main key on the
+// data volume yet, an account command takes the state directory's lock to
+// make one; while another Pisati holds the lock, as a pisati serve that is
+// starting does, it is refused, and makes nothing.
+func TestAccountCommandRefusedWhileServeMakesTheKey(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	lock, err := store.AcquireLock(t.Context(), stateDir(t, s.state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := s.run(t, "user", "list")
+	if err := lock.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if r.code != 1 || !strings.Contains(r.stderr, "another Pisati process is using the state directory") {
+		t.Errorf("pisati user list beside the lock = %d, %q; want 1 and the lock's refusal", r.code, r.stderr)
+	}
+	if _, err := os.Lstat(filepath.Join(s.state, "keys", "main.key")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the refused command made the main key (%v)", err)
 	}
 }

@@ -70,7 +70,7 @@ func publicIDOf(t *testing.T, state, name string) string {
 
 func TestUserCreatePrintsLink(t *testing.T) {
 	s := newSite(t)
-	s.mustRun(t, "migrate")
+	s.migrate(t)
 	base := s.env["PISATI_SERVER_BASE_URL"]
 
 	r := s.run(t, "user", "create", "alice", "--role", "admin")
@@ -129,7 +129,7 @@ func TestUserReset(t *testing.T) {
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	base := s.env["PISATI_SERVER_BASE_URL"]
-	carl := makeAccount(t, s.state, "carl", account.RoleUser, account.StateActive)
+	carl := makeAccount(t, s, "carl", account.RoleUser, account.StateActive)
 	execIn(t, s.state, `UPDATE users SET password_hash = '$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA',
 		totp_secret = x'0102', enrolled_at = 1 WHERE id = ?`, carl.ID)
 
@@ -164,7 +164,7 @@ func TestUserResetNow(t *testing.T) {
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	base := s.env["PISATI_SERVER_BASE_URL"]
-	carl := makeAccount(t, s.state, "carl", account.RoleUser, account.StateActive)
+	carl := makeAccount(t, s, "carl", account.RoleUser, account.StateActive)
 	execIn(t, s.state, `UPDATE users SET password_hash = '$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA',
 		totp_secret = x'0102', enrolled_at = 1 WHERE id = ?`, carl.ID)
 	for i := range 2 {
@@ -236,12 +236,12 @@ func TestUserResetNow(t *testing.T) {
 func TestUserResetRefused(t *testing.T) {
 	s := newSite(t)
 	s.mustRun(t, "migrate")
-	dana := makeAccount(t, s.state, "dana", account.RoleUser, account.StateActive)
+	dana := makeAccount(t, s, "dana", account.RoleUser, account.StateActive)
 	execIn(t, s.state, `UPDATE users SET password_hash = '$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA' WHERE id = ?`, dana.ID)
-	erik := makeAccount(t, s.state, "erik", account.RoleUser, account.StateActive)
+	erik := makeAccount(t, s, "erik", account.RoleUser, account.StateActive)
 	execIn(t, s.state, `INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
 		VALUES ('p1', ?, x'01', x'00', 'Passkey', 1)`, erik.ID)
-	makeAccount(t, s.state, "fay", account.RoleUser, account.StateDisabled)
+	makeAccount(t, s, "fay", account.RoleUser, account.StateDisabled)
 	for _, tc := range []struct {
 		args []string
 		line string
@@ -281,7 +281,7 @@ func TestUserResetRefused(t *testing.T) {
 // the link's page.
 func TestServeLogsNoToken(t *testing.T) {
 	s := newSite(t)
-	s.mustRun(t, "migrate")
+	s.migrate(t)
 	tok := wantLinkPrinted(t, s.run(t, "user", "create", "ruth"), s.env["PISATI_SERVER_BASE_URL"],
 		"Created the account ruth (user).", "account made with pisati user create, with a one-time link that sets it up",
 		map[string]string{"role": "user"})

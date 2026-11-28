@@ -25,8 +25,9 @@ const rowBatch = 500
 type SweepName string
 
 // Sweep is one of the sweeps SweepEvery runs: Run deletes what has run
-// out, and returns how many rows it deleted, and What names it in the
-// log.
+// out, and returns how many rows it deleted, or, for the check of the
+// security log's chains, checks them, and returns how many it found
+// broken; and What names it in the log.
 type Sweep struct {
 	What SweepName
 	Run  func(context.Context) (int, error)
@@ -55,7 +56,8 @@ func SweepNow(ctx context.Context, log *slog.Logger, sweeps ...Sweep) error {
 // passed, until ctx ends; it returns nil then. Every sweep of Pisati's
 // runs this way, in the one goroutine that calls SweepEvery, after
 // SweepNow has run them once: the expired sessions', the ended sessions'
-// IDs past their cookies' life, the security log's, the unenrolled
+// IDs past their cookies' life, the security log's, the daily check of
+// its chains, the unenrolled
 // accounts', the expired flows', the throttle's forgotten failures and
 // expired device cookies, and the counts of session cookies
 // that name no session, which web keeps in memory. One after another, they

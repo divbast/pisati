@@ -175,6 +175,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"name_failures_uncounted":      "trigger",
 		"throttle_key":                 "strict table",
 		"password_pepper":              "strict table",
+		"security_log_key":             "strict table",
 		"device_cookies":               "strict table",
 		"device_cookies_by_user":       "index",
 		"device_cookies_by_expiry":     "index",

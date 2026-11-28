@@ -232,7 +232,8 @@ func TestMigrateToAccounts(t *testing.T) {
 			exec(t, s, `INSERT INTO flows (id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, created_at, expires_at) VALUES (?, 'second-step', ?, x'00', 'password', 'other', 'other', 1, 2)`,
 				[]byte(tag), id)
 			exec(t, s, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (x'aa', ?, 1, 2)`, id)
-			exec(t, s, `INSERT INTO security_events (user_id, kind, actor, at) VALUES (?, 'account-created', 'operator-cli', 1)`, id)
+			exec(t, s, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
+				VALUES (?, 1, zeroblob(32), zeroblob(32), 'account-created', 'operator-cli', 1)`, id)
 			exec(t, s, `INSERT INTO notices (public_id, user_id, kind, created_at, expires_at) VALUES (?, ?, 'recovery', 1, 2)`,
 				"notice-"+tag, id)
 		}

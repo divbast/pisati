@@ -67,6 +67,125 @@ func (q *Queries) AllSecurityEvents(ctx context.Context, arg AllSecurityEventsPa
 	return items, nil
 }
 
+const chainAccounts = `-- name: ChainAccounts :many
+SELECT id FROM users WHERE id > ?1 ORDER BY id LIMIT ?2
+`
+
+type ChainAccountsParams struct {
+	After int64
+	Most  int64
+}
+
+// ChainAccounts returns at most most of the IDs of the accounts above
+// after, in order.
+func (q *Queries) ChainAccounts(ctx context.Context, arg ChainAccountsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, chainAccounts, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const chainSecurityEvents = `-- name: ChainSecurityEvents :many
+SELECT seq, prev_mac, mac, kind, method, factor, detail, actor, agent_browser, agent_system, at
+FROM security_events
+WHERE user_id = ?1 AND seq > ?2
+ORDER BY seq
+LIMIT ?3
+`
+
+type ChainSecurityEventsParams struct {
+	UserID int64
+	After  int64
+	Most   int64
+}
+
+type ChainSecurityEventsRow struct {
+	Seq          int64
+	PrevMac      []byte
+	Mac          []byte
+	Kind         string
+	Method       sql.NullString
+	Factor       sql.NullString
+	Detail       sql.NullString
+	Actor        string
+	AgentBrowser sql.NullString
+	AgentSystem  sql.NullString
+	At           int64
+}
+
+// ChainSecurityEvents returns at most most of the events in the security
+// log of user_id numbered after after, in the order of their numbers,
+// each with every column its MAC covers.
+func (q *Queries) ChainSecurityEvents(ctx context.Context, arg ChainSecurityEventsParams) ([]ChainSecurityEventsRow, error) {
+	rows, err := q.db.QueryContext(ctx, chainSecurityEvents, arg.UserID, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChainSecurityEventsRow
+	for rows.Next() {
+		var i ChainSecurityEventsRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.PrevMac,
+			&i.Mac,
+			&i.Kind,
+			&i.Method,
+			&i.Factor,
+			&i.Detail,
+			&i.Actor,
+			&i.AgentBrowser,
+			&i.AgentSystem,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteSweptSecurityEvents = `-- name: DeleteSweptSecurityEvents :execrows
+DELETE FROM security_events WHERE user_id = ?1 AND seq <= ?2
+`
+
+type DeleteSweptSecurityEventsParams struct {
+	UserID  int64
+	Through int64
+}
+
+// DeleteSweptSecurityEvents deletes the events in the security log of
+// user_id numbered through, or lower, and returns how many it deleted.
+func (q *Queries) DeleteSweptSecurityEvents(ctx context.Context, arg DeleteSweptSecurityEventsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteSweptSecurityEvents, arg.UserID, arg.Through)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertNotice = `-- name: InsertNotice :exec
 INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, created_at, expires_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -99,12 +218,16 @@ func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) erro
 }
 
 const insertSecurityEvent = `-- name: InsertSecurityEvent :exec
-INSERT INTO security_events (user_id, kind, method, factor, detail, actor, agent_browser, agent_system, at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, method, factor, detail, actor, agent_browser,
+    agent_system, at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertSecurityEventParams struct {
 	UserID       int64
+	Seq          int64
+	PrevMac      []byte
+	Mac          []byte
 	Kind         string
 	Method       sql.NullString
 	Factor       sql.NullString
@@ -115,10 +238,15 @@ type InsertSecurityEventParams struct {
 	At           int64
 }
 
-// InsertSecurityEvent adds an event to the security log of user_id.
+// InsertSecurityEvent adds an event to the security log of user_id, as
+// the entry numbered seq of its chain, after the entry whose MAC is
+// prev_mac, with its own MAC, mac.
 func (q *Queries) InsertSecurityEvent(ctx context.Context, arg InsertSecurityEventParams) error {
 	_, err := q.db.ExecContext(ctx, insertSecurityEvent,
 		arg.UserID,
+		arg.Seq,
+		arg.PrevMac,
+		arg.Mac,
 		arg.Kind,
 		arg.Method,
 		arg.Factor,
@@ -128,6 +256,17 @@ func (q *Queries) InsertSecurityEvent(ctx context.Context, arg InsertSecurityEve
 		arg.AgentSystem,
 		arg.At,
 	)
+	return err
+}
+
+const insertSecurityLogKey = `-- name: InsertSecurityLogKey :exec
+INSERT INTO security_log_key (id, sealed) VALUES (1, ?)
+`
+
+// InsertSecurityLogKey stores sealed, the new key the security log is
+// chained under, sealed.
+func (q *Queries) InsertSecurityLogKey(ctx context.Context, sealed []byte) error {
+	_, err := q.db.ExecContext(ctx, insertSecurityLogKey, sealed)
 	return err
 }
 
@@ -191,27 +330,184 @@ func (q *Queries) NewestSecurityEvents(ctx context.Context, arg NewestSecurityEv
 	return items, nil
 }
 
-const sweepSecurityEvents = `-- name: SweepSecurityEvents :execrows
-DELETE FROM security_events
-WHERE id IN (
-    SELECT old.id FROM security_events AS old
-    WHERE old.at <= ?1
-    ORDER BY old.at
-    LIMIT ?2
-)
+const securityLogHead = `-- name: SecurityLogHead :one
+SELECT public_id, log_seq, log_mac, log_swept, log_head_mac FROM users WHERE id = ?
 `
 
-type SweepSecurityEventsParams struct {
-	Before int64
-	Batch  int64
+type SecurityLogHeadRow struct {
+	PublicID   string
+	LogSeq     int64
+	LogMac     []byte
+	LogSwept   int64
+	LogHeadMac []byte
 }
 
-// SweepSecurityEvents deletes at most batch of the events that happened at
-// before or earlier, the oldest first, and returns how many it deleted.
-func (q *Queries) SweepSecurityEvents(ctx context.Context, arg SweepSecurityEventsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sweepSecurityEvents, arg.Before, arg.Batch)
+// SecurityLogHead returns the public ID of the account id and the head of
+// its security log's chain: no row when there is no such account.
+func (q *Queries) SecurityLogHead(ctx context.Context, id int64) (SecurityLogHeadRow, error) {
+	row := q.db.QueryRowContext(ctx, securityLogHead, id)
+	var i SecurityLogHeadRow
+	err := row.Scan(
+		&i.PublicID,
+		&i.LogSeq,
+		&i.LogMac,
+		&i.LogSwept,
+		&i.LogHeadMac,
+	)
+	return i, err
+}
+
+const securityLogKey = `-- name: SecurityLogKey :one
+SELECT sealed FROM security_log_key WHERE id = 1
+`
+
+// SecurityLogKey returns the key the security log is chained under,
+// sealed: no row before Pisati has made it.
+func (q *Queries) SecurityLogKey(ctx context.Context) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, securityLogKey)
+	var sealed []byte
+	err := row.Scan(&sealed)
+	return sealed, err
+}
+
+const setSecurityLogHead = `-- name: SetSecurityLogHead :execrows
+UPDATE users SET log_seq = ?1, log_mac = ?2, log_swept = ?3,
+    log_head_mac = ?4
+WHERE id = ?5
+`
+
+type SetSecurityLogHeadParams struct {
+	Seq     int64
+	Mac     []byte
+	Swept   int64
+	HeadMac []byte
+	ID      int64
+}
+
+// SetSecurityLogHead replaces the head of the security log's chain of the
+// account id, and returns how many rows it changed: 1, or 0 when there is
+// no such account.
+func (q *Queries) SetSecurityLogHead(ctx context.Context, arg SetSecurityLogHeadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSecurityLogHead,
+		arg.Seq,
+		arg.Mac,
+		arg.Swept,
+		arg.HeadMac,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const sweepableAccounts = `-- name: SweepableAccounts :many
+SELECT u.id FROM users AS u
+WHERE (SELECT e.at FROM security_events AS e WHERE e.user_id = u.id ORDER BY e.seq LIMIT 1) <= ?1
+ORDER BY u.id
+LIMIT ?2
+`
+
+type SweepableAccountsParams struct {
+	Before int64
+	Most   int64
+}
+
+// SweepableAccounts returns at most most of the IDs of the accounts whose
+// oldest event, by its number, happened at before or earlier, in order:
+// those whose log the retention's sweep can shorten.
+func (q *Queries) SweepableAccounts(ctx context.Context, arg SweepableAccountsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, sweepableAccounts, arg.Before, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sweepableSecurityEvents = `-- name: SweepableSecurityEvents :many
+SELECT old.seq, old.prev_mac, old.mac, old.kind, old.method, old.factor, old.detail, old.actor, old.agent_browser,
+    old.agent_system, old.at
+FROM security_events AS old
+WHERE old.user_id = ?1 AND old.at <= ?2
+    AND old.seq < coalesce((
+        SELECT min(kept.seq) FROM security_events AS kept
+        WHERE kept.user_id = ?1 AND kept.at > ?2
+    ), 9223372036854775807)
+ORDER BY old.seq
+LIMIT ?3
+`
+
+type SweepableSecurityEventsParams struct {
+	UserID int64
+	Before int64
+	Most   int64
+}
+
+type SweepableSecurityEventsRow struct {
+	Seq          int64
+	PrevMac      []byte
+	Mac          []byte
+	Kind         string
+	Method       sql.NullString
+	Factor       sql.NullString
+	Detail       sql.NullString
+	Actor        string
+	AgentBrowser sql.NullString
+	AgentSystem  sql.NullString
+	At           int64
+}
+
+// SweepableSecurityEvents returns at most most of the oldest events in the
+// security log of user_id, in the order of their numbers, each with every
+// column its MAC covers: those that happened at before or earlier, and
+// that no event after before comes ahead of, so that the sweep removes
+// the start of the chain and never a piece of its middle.
+func (q *Queries) SweepableSecurityEvents(ctx context.Context, arg SweepableSecurityEventsParams) ([]SweepableSecurityEventsRow, error) {
+	rows, err := q.db.QueryContext(ctx, sweepableSecurityEvents, arg.UserID, arg.Before, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SweepableSecurityEventsRow
+	for rows.Next() {
+		var i SweepableSecurityEventsRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.PrevMac,
+			&i.Mac,
+			&i.Kind,
+			&i.Method,
+			&i.Factor,
+			&i.Detail,
+			&i.Actor,
+			&i.AgentBrowser,
+			&i.AgentSystem,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

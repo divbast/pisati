@@ -935,7 +935,8 @@ func TestResetEventReadByKind(t *testing.T) {
 	a := w.account(t, "rhea", account.RoleUser, account.StateActive)
 	for _, detail := range []any{nil, "root"} {
 		exec(t, w.s, `DELETE FROM security_events WHERE user_id = ? AND kind = 'reset'`, a.ID)
-		exec(t, w.s, `INSERT INTO security_events (user_id, kind, detail, actor, at) VALUES (?, 'reset', ?, 'operator-cli', ?)`,
+		exec(t, w.s, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, detail, actor, at)
+			VALUES (?, (SELECT max(seq) + 1 FROM security_events WHERE user_id = ?1), zeroblob(32), zeroblob(32), 'reset', ?, 'operator-cli', ?)`,
 			a.ID, detail, ms(w.now()))
 		if got, err := w.log.List(t.Context(), a.ID); err == nil {
 			t.Errorf("List with a reset of the detail %v = %v, want an error", detail, got)

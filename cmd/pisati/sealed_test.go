@@ -44,7 +44,13 @@ func flowsOf(t *testing.T, s *site, db *store.Store, k *crypto.Keyring) *app.Flo
 	if err != nil {
 		t.Fatal(err)
 	}
-	log, err := app.NewSecurityLog(db, time.Now, rand.Reader)
+	key, err := app.LoadLogKey(t.Context(), db, k, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := app.NewSecurityLog(app.SecurityLogDeps{
+		Store: db, Key: key, Clock: time.Now, Rand: rand.Reader, Logger: slog.New(slog.DiscardHandler),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +71,7 @@ func TestKeysRotateReencryptsSealedFields(t *testing.T) {
 	if code := s.serve(t).stop(); code != 0 {
 		t.Fatalf("serve exited %d", code)
 	}
-	alice := makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
+	alice := makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
 	raw := make([]byte, 20)
 	if _, err := rand.Read(raw); err != nil {
 		t.Fatal(err)
@@ -150,7 +156,7 @@ func TestServeRefusesLostDataKeys(t *testing.T) {
 	if code := s.serve(t).stop(); code != 0 {
 		t.Fatalf("serve exited %d", code)
 	}
-	alice := makeAccount(t, s.state, "alice", account.RoleUser, account.StateActive)
+	alice := makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
 	execIn(t, s.state, `UPDATE users SET totp_secret = x'0102', totp_last_step = 1 WHERE id = ?`, alice.ID)
 	execIn(t, s.state, `INSERT INTO flows (id_hash, kind, payload, agent_browser, agent_system, created_at, expires_at) VALUES (x'01', 'passkey', x'02', 'other', 'other', ?, ?)`,
 		time.Now().UnixMilli(), time.Now().Add(time.Hour).UnixMilli())
@@ -163,8 +169,8 @@ func TestServeRefusesLostDataKeys(t *testing.T) {
 			t.Errorf("pisati %s = %d, want 1", strings.Join(args, " "), r.code)
 		}
 		for _, want := range []string{
-			"the database " + path + " holds values that data keys encrypted, in users.totp_secret, flows.payload and " +
-				"password_pepper.sealed, but the row that holds those keys is gone, so the database is damaged.",
+			"the database " + path + " holds values that data keys encrypted, in users.totp_secret, flows.payload, " +
+				"password_pepper.sealed and security_log_key.sealed, but the row that holds those keys is gone, so the database is damaged.",
 			"Restore the database from a backup, with the main key that encrypts its data keys",
 		} {
 			if !strings.Contains(r.stderr, want) {

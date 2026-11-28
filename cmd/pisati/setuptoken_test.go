@@ -292,7 +292,7 @@ func TestSetupGoneOnceOwner(t *testing.T) {
 	}
 	mustHoldNoToken(t, "serve's output", v.stdout.String()+v.stderr.String(), setupSeed)
 
-	owner := makeAccount(t, s.state, "olga", account.RoleOwner, account.StateActive)
+	owner := makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
 	execIn(t, s.state, `UPDATE users SET enrolled_at = created_at WHERE id = ?`, owner.ID)
 	for _, tc := range []struct {
 		name      string

@@ -27,7 +27,12 @@
 -- checked in: 0 for that step's code, -1 for the step before's. It is a
 -- record alone, and never moves which codes are taken. first_signed_in_at
 -- is when the account first finished a sign-in, NULL until then: a new
--- account's first sign-in tells of no new browser.
+-- account's first sign-in tells of no new browser. The log_ columns are
+-- the head of the account's security log's chain: the number of its
+-- newest entry and that entry's MAC, NULL before the first; the highest
+-- number the retention's sweep removed; and the head's own MAC over the
+-- three, under the key security_log_key holds, NULL before the first
+-- entry.
 CREATE TABLE users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     public_id TEXT NOT NULL UNIQUE,
@@ -44,7 +49,11 @@ CREATE TABLE users (
     application_note TEXT,
     created_at INTEGER NOT NULL,
     enrolled_at INTEGER,
-    first_signed_in_at INTEGER
+    first_signed_in_at INTEGER,
+    log_seq INTEGER NOT NULL DEFAULT 0 CHECK (log_seq >= 0),
+    log_mac BLOB CHECK (length(log_mac) = 32),
+    log_swept INTEGER NOT NULL DEFAULT 0 CHECK (log_swept BETWEEN 0 AND log_seq),
+    log_head_mac BLOB CHECK (length(log_head_mac) = 32)
 ) STRICT;
 
 -- The site has one owner at most: a transfer of ownership demotes the
@@ -229,6 +238,16 @@ CREATE TABLE password_pepper (
     sealed BLOB NOT NULL
 ) STRICT;
 
+-- The key each account's security log is chained under: one row, made
+-- when Pisati first needs it, 32 random bytes sealed with the keyring for
+-- this row, and apart from the pepper. Every entry of the log carries an
+-- HMAC-SHA-256 under it, so that whoever changes the database without the
+-- main key cannot change, add or remove an entry unseen.
+CREATE TABLE security_log_key (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    sealed BLOB NOT NULL
+) STRICT;
+
 -- The browsers that have signed in to an account, by their device
 -- cookie's hash, each with its own count of failed sign-ins.
 -- last_failed_at is NULL while it has none; created_at is when the
@@ -254,9 +273,17 @@ CREATE INDEX device_cookies_by_expiry ON device_cookies (expires_at);
 -- IP address. method is the method of a sign-in, factor the factor added
 -- or removed, and detail what else the kind of event names, such as the
 -- role given. The browser and system are NULL for the operator's actions.
+-- Each account's events form a chain: seq numbers them 1, 2, 3 and on, in
+-- the order they were made; prev_mac is the MAC of the one before, 32 zero
+-- bytes for the first; and mac is the event's own, an HMAC-SHA-256 under
+-- the key security_log_key holds, over the account's ID, seq, prev_mac and
+-- every other column. The account's row holds the chain's head.
 CREATE TABLE security_events (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL CHECK (seq > 0),
+    prev_mac BLOB NOT NULL CHECK (length(prev_mac) = 32),
+    mac BLOB NOT NULL CHECK (length(mac) = 32),
     kind TEXT NOT NULL CHECK (kind IN (
         'account-created', 'signed-in', 'method-added', 'method-removed', 'password-changed',
         'recovery-codes-made', 'recovery-code-used', 'recovery-completed', 'provider-linked',
@@ -273,7 +300,8 @@ CREATE TABLE security_events (
     actor TEXT NOT NULL CHECK (actor IN ('account', 'operator-cli')),
     agent_browser TEXT CHECK (agent_browser IN ('other', 'firefox', 'chrome', 'safari', 'edge', 'opera', 'samsung')),
     agent_system TEXT CHECK (agent_system IN ('other', 'windows', 'macos', 'ios', 'android', 'linux', 'chromeos')),
-    at INTEGER NOT NULL
+    at INTEGER NOT NULL,
+    UNIQUE (user_id, seq)
 ) STRICT;
 
 -- For an account's log, newest first.

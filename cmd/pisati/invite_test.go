@@ -62,7 +62,7 @@ func wantInviteMade(t *testing.T, s *site, r result, made string) (string, strin
 
 func TestInviteCommands(t *testing.T) {
 	s := newSite(t)
-	s.mustRun(t, "migrate")
+	s.migrate(t)
 	wantSaidLogging(t, s.run(t, "invite", "list"), "There are no invites.\n")
 
 	tok, first, uses, hours := wantInviteMade(t, s, s.run(t, "invite", "create"),
@@ -107,7 +107,7 @@ func TestInviteCommands(t *testing.T) {
 	}
 
 	// An account's invite, which the operator lists and withdraws too.
-	ada := makeAccount(t, s.state, "ada", account.RoleAdmin, account.StateActive)
+	ada := makeAccount(t, s, "ada", account.RoleAdmin, account.StateActive)
 	var b [16]byte
 	b[0] = 7
 	adas, err := account.NewPublicID(b)

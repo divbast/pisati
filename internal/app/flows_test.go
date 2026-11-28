@@ -850,10 +850,7 @@ func TestStartRefuses(t *testing.T) {
 	for name, rnd := range map[string]io.Reader{
 		"fails": failingRand{}, "gives zeros": zeroRand{},
 	} {
-		log, err := app.NewSecurityLog(w.s, w.clock.now, rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
+		log, _ := newSecurityLog(t, w.s, newLogKey(t), w.clock.now)
 		broken, err := app.NewFlows(w.s, w.k, log, baseURL(t, httpsBase), w.clock.now, rnd)
 		if err != nil {
 			t.Fatal(err)
@@ -991,10 +988,7 @@ func TestNewFlowsRefuses(t *testing.T) {
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	base := baseURL(t, httpsBase)
-	log, err := app.NewSecurityLog(s, time.Now, rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	log, _ := newSecurityLog(t, s, newLogKey(t), time.Now)
 	for name, build := range map[string]func() (*app.Flows, error){
 		"no store":      func() (*app.Flows, error) { return app.NewFlows(new(store.Store), k, log, base, time.Now, rand.Reader) },
 		"no keyring":    func() (*app.Flows, error) { return app.NewFlows(s, nil, log, base, time.Now, rand.Reader) },

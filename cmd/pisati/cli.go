@@ -673,15 +673,17 @@ func loadMainKey(ctx context.Context, src config.SecretSource, creds fs.FS, dir 
 	return key, origin, nil
 }
 
-// openKeyring opens the keyring of the database in st with key, the main
-// key src gave, given every field Pisati seals, so that a database that
-// has lost its data keys, but holds values they sealed, is refused rather
-// than given new keys. A key that does not decrypt the database's data
-// keys is reported with mainKeyMismatch.
-func openKeyring(ctx context.Context, st *state, src config.SecretSource, key crypto.MainKey, origin keyOrigin) (*crypto.Keyring, error) {
-	k, err := crypto.OpenKeyring(ctx, st.db, key, app.SealedFields()...)
+// openKeyring opens the keyring of the database db, in the state
+// directory dir, with key, the main key src gave, given every field Pisati
+// seals, so that a database that has lost its data keys, but holds values
+// they sealed, is refused rather than given new keys. A key that does not
+// decrypt the database's data keys is reported with mainKeyMismatch.
+func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src config.SecretSource, key crypto.MainKey,
+	origin keyOrigin,
+) (*crypto.Keyring, error) {
+	k, err := crypto.OpenKeyring(ctx, db, key, app.SealedFields()...)
 	if errors.Is(err, crypto.ErrMainKeyMismatch) {
-		return nil, mainKeyMismatch(err, src, st.dir, origin)
+		return nil, mainKeyMismatch(err, src, dir, origin)
 	}
 	return k, err
 }

@@ -15,27 +15,27 @@ import (
 // applicant makes the pending account name, which applied at at with
 // note, and has set up how it signs in, so that it is an application
 // waiting; and returns its public ID.
-func applicant(t *testing.T, state, name, note string, at time.Time) string {
+func applicant(t *testing.T, s *site, name, note string, at time.Time) string {
 	t.Helper()
-	a := makeAccount(t, state, name, account.RoleUser, account.StatePending)
-	execIn(t, state, `UPDATE users SET origin = 'signup', application_note = ?, created_at = ?, enrolled_at = ? WHERE id = ?`,
+	a := makeAccount(t, s, name, account.RoleUser, account.StatePending)
+	execIn(t, s.state, `UPDATE users SET origin = 'signup', application_note = ?, created_at = ?, enrolled_at = ? WHERE id = ?`,
 		note, at.UnixMilli(), at.UnixMilli(), a.ID)
 	return a.PublicID.String()
 }
 
 func TestSignupCommands(t *testing.T) {
 	s := newSite(t)
-	s.mustRun(t, "migrate")
+	s.migrate(t)
 	wantSaidLogging(t, s.run(t, "signup", "list"), "There are no applications waiting.\n")
 
 	at := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 	patNote, quinnNote := "I write about birds.\nMostly gulls.", "Hello, \"there\"\t!"
-	pat := applicant(t, s.state, "pat", patNote, at)
-	quinn := applicant(t, s.state, "quinn", quinnNote, at.Add(time.Minute))
+	pat := applicant(t, s, "pat", patNote, at)
+	quinn := applicant(t, s, "quinn", quinnNote, at.Add(time.Minute))
 	// Still setting up how it signs in: no application yet.
-	applicant(t, s.state, "unready", "Not done yet.", at)
+	applicant(t, s, "unready", "Not done yet.", at)
 	execIn(t, s.state, `UPDATE users SET enrolled_at = NULL WHERE username = 'unready'`)
-	makeAccount(t, s.state, "active", account.RoleUser, account.StateActive)
+	makeAccount(t, s, "active", account.RoleUser, account.StateActive)
 
 	line := func(name, applied, note string) string {
 		return fmt.Sprintf("%-30s  %-28s  %s\n", name, applied, note)

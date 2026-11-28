@@ -16,6 +16,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/telemetry"
@@ -120,7 +121,7 @@ func withAccounts(ctx context.Context, h Host, work func(*accountsState) error) 
 
 // openAccounts is withAccounts' opening of the database: see there.
 func openAccounts(ctx context.Context, h Host) (*accountsState, error) {
-	cfg, _, err := loadConfig(ctx, h)
+	cfg, creds, err := loadConfig(ctx, h)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +133,7 @@ func openAccounts(ctx context.Context, h Host) (*accountsState, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := useCases(ctx, h, db, cfg)
+	st, err := useCases(ctx, h, db, cfg, creds)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
@@ -177,8 +178,10 @@ const (
 		"updated it. Run this command with that newer version"
 )
 
-// useCases checks the schema of db, then builds the use cases on it.
-func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config) (*accountsState, error) {
+// useCases checks the schema of db, then builds the use cases on it,
+// with the key the security log is chained under, which accountsLogKey
+// loads from the credentials creds holds, or the state directory.
+func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, creds fs.FS) (*accountsState, error) {
 	switch err := db.CheckSchema(ctx); {
 	case errors.Is(err, store.ErrSchemaOlder):
 		return nil, explain.New(err, "%s", schemaOlderLine)
@@ -192,7 +195,13 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config) (
 	if err != nil {
 		return nil, err
 	}
-	securityLog, err := app.NewSecurityLog(db, h.Clock, h.Rand)
+	logKey, err := accountsLogKey(ctx, h, db, cfg, creds, log)
+	if err != nil {
+		return nil, err
+	}
+	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
+		Store: db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -215,6 +224,41 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config) (
 	return &accountsState{
 		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, base: cfg.Server.BaseURL, log: log,
 	}, nil
+}
+
+// accountsLogKey returns the key the security log in db is chained
+// under, as serve loads it: with the main key from where cfg says it is,
+// in creds or the state directory, the keyring it opens, and the key the
+// keyring seals, made when there is none, as on a database that pisati
+// migrate made and no pisati serve has used. A main key that Pisati
+// generates, and that is not in the state directory yet, is made under
+// the state directory's lock, as serve makes it, so that it is never made
+// twice: a pisati serve holding the lock is refused as lockState says.
+// log takes the warnings loading the main key gives.
+func accountsLogKey(ctx context.Context, h Host, db *store.Store, cfg config.Config, creds fs.FS, log *slog.Logger) (_ auth.LogKey,
+	err error,
+) {
+	dir, src := cfg.Storage.StateDir, cfg.Keys.MainKey
+	if _, generated := src.(config.Generated); generated {
+		if _, err := os.Lstat(generatedKeyPath(dir)); errors.Is(err, fs.ErrNotExist) {
+			lock, err := lockState(ctx, dir)
+			if err != nil {
+				return auth.LogKey{}, err
+			}
+			defer func() {
+				err = errors.Join(err, lock.Release())
+			}()
+		}
+	}
+	key, origin, err := loadMainKey(ctx, src, creds, dir, log)
+	if err != nil {
+		return auth.LogKey{}, err
+	}
+	keyring, err := openKeyring(ctx, db, dir, src, key, origin)
+	if err != nil {
+		return auth.LogKey{}, err
+	}
+	return app.LoadLogKey(ctx, db, keyring, h.Rand)
 }
 
 // parseUsernameArg returns s, a username the command line gave, as a

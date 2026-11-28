@@ -124,6 +124,9 @@ type RecoveryCode struct {
 type SecurityEvent struct {
 	ID           int64
 	UserID       int64
+	Seq          int64
+	PrevMac      []byte
+	Mac          []byte
 	Kind         string
 	Method       sql.NullString
 	Factor       sql.NullString
@@ -132,6 +135,11 @@ type SecurityEvent struct {
 	AgentBrowser sql.NullString
 	AgentSystem  sql.NullString
 	At           int64
+}
+
+type SecurityLogKey struct {
+	ID     int64
+	Sealed []byte
 }
 
 type Session struct {
@@ -179,6 +187,10 @@ type User struct {
 	CreatedAt       int64
 	EnrolledAt      sql.NullInt64
 	FirstSignedInAt sql.NullInt64
+	LogSeq          int64
+	LogMac          []byte
+	LogSwept        int64
+	LogHeadMac      []byte
 }
 
 type UsernameTombstone struct {

@@ -397,7 +397,8 @@ type running struct {
 }
 
 // start makes everything serve runs, in the database st has open: the
-// keyring, the jobs Client, the sessions, the security log, the accounts,
+// keyring, the jobs Client, the sessions, the key the security log is
+// chained under and the security log, the accounts,
 // the settings, which it logs as they are at start, the flows, the
 // credentials, the sign-in throttle, the password pepper and hasher, the
 // sign-in, the notices, the one-time links, the setup page's use case,
@@ -414,7 +415,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 	if err != nil {
 		return nil, err
 	}
-	keyring, err := openKeyring(ctx, st, cfg.Keys.MainKey, key, origin)
+	keyring, err := openKeyring(ctx, st.db, st.dir, cfg.Keys.MainKey, key, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -426,7 +427,15 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 	if err != nil {
 		return nil, err
 	}
-	securityLog, err := app.NewSecurityLog(st.db, h.Clock, h.Rand)
+	// The key every account's security log is chained under, made on the
+	// first start.
+	logKey, err := app.LoadLogKey(ctx, st.db, keyring, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
+		Store: st.db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -544,6 +553,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 		{What: "expired sessions", Run: sessions.Sweep},
 		{What: "ended sessions' IDs past their cookies' life", Run: sessions.SweepEnded},
 		{What: "security events past their retention", Run: securityLog.Sweep},
+		{What: "the daily check of every account's security log", Run: securityLog.CheckChains},
 		{What: "accounts never set up", Run: accounts.SweepUnenrolled},
 		{What: "expired flows", Run: flows.Sweep},
 		{What: "forgotten sign-in failures", Run: throttle.SweepFailures},

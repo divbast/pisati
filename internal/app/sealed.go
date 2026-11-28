@@ -30,10 +30,17 @@ func PepperField() crypto.Field {
 	return crypto.Field{Table: "password_pepper", IDColumn: "id", Column: "sealed"}
 }
 
+// LogKeyField is where the key every account's security log is chained
+// under is kept: security_log_key.sealed, sealed with the keyring for its
+// one row.
+func LogKeyField() crypto.Field {
+	return crypto.Field{Table: "security_log_key", IDColumn: "id", Column: "sealed"}
+}
+
 // SealedFields returns every field Pisati seals with the keyring, a new
 // list on each call: what crypto.NewReencrypter re-seals after a
 // rotation, and what crypto.OpenKeyring looks in before it makes data
 // keys for a database that has none.
 func SealedFields() []crypto.Field {
-	return []crypto.Field{TOTPField(), FlowField(), ThrottleKeyField(), PepperField()}
+	return []crypto.Field{TOTPField(), FlowField(), ThrottleKeyField(), PepperField(), LogKeyField()}
 }

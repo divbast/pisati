@@ -743,7 +743,7 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 	if code := s.serve(t).stop(); code != 0 {
 		t.Fatalf("serve exited %d", code)
 	}
-	kept := makeAccount(t, s.state, "kept", account.RoleUser, account.StateActive)
+	kept := makeAccount(t, s, "kept", account.RoleUser, account.StateActive)
 	long := time.Now().Add(-91 * 24 * time.Hour).UnixMilli()
 	// An account someone made for themselves an hour ago and never set up,
 	// and an event older than the security log keeps.
@@ -755,7 +755,9 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 	}
 	execIn(t, s.state, `INSERT INTO users (public_id, username, role, state, origin, webauthn_handle, created_at)
 		VALUES (?, 'abandoned', 'user', 'active', 'signup', x'01', ?)`, abandoned.String(), time.Now().Add(-time.Hour).UnixMilli())
-	execIn(t, s.state, `INSERT INTO security_events (user_id, kind, actor, at) VALUES (?, 'exported', 'account', ?)`, kept.ID, long)
+	// The account's making, moved back past the retention: the oldest
+	// event of its chain, which the sweep takes first.
+	execIn(t, s.state, `UPDATE security_events SET at = ? WHERE user_id = ? AND seq = 1`, long, kept.ID)
 	// A flow that expired a minute ago, and one that lives an hour more.
 	execIn(t, s.state, `INSERT INTO flows (id_hash, kind, payload, first_factor, agent_browser, agent_system, created_at,
 		expires_at) VALUES (x'01', 'second-step', x'00', 'password', 'other', 'other', ?, ?),
@@ -776,7 +778,7 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 		time.Now().Add(-time.Minute).UnixMilli(), time.Now().Add(time.Hour).UnixMilli())
 	// A one-time link that expired a minute ago, and one that works an hour
 	// more.
-	other := makeAccount(t, s.state, "other", account.RoleUser, account.StateActive)
+	other := makeAccount(t, s, "other", account.RoleUser, account.StateActive)
 	execIn(t, s.state, `INSERT INTO one_time_links (token_hash, user_id, purpose, created_at, expires_at) VALUES
 		(x'01', ?, 'enrol', ?, ?), (x'02', ?, 'enrol', ?, ?)`, kept.ID, long, time.Now().Add(-time.Minute).UnixMilli(),
 		other.ID, long, time.Now().Add(time.Hour).UnixMilli())
