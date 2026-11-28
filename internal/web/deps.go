@@ -64,8 +64,9 @@ type Deps struct {
 // minutes and by the day; NewAccount,
 // with httpx.NewAccountLimiterOptions, the forms that make an account,
 // the sign-up page's and an invite's, which share it;
-// and Setup, with httpx.SetupLimiterOptions, the setup page. Each is
-// required.
+// Setup, with httpx.SetupLimiterOptions, the setup page; and Invites, with
+// httpx.NewAccountLimiterOptions too, but a Limiter of its own, the form
+// that makes an invite. Each is required.
 type Limiters struct {
-	SignIn, NewAccount, Setup *httpx.Limiter
+	SignIn, NewAccount, Setup, Invites *httpx.Limiter
 }

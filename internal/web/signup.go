@@ -154,7 +154,8 @@ func (s *Site) showSignup(w http.ResponseWriter, r *http.Request, status int, v 
 }
 
 // signupPost answers the sign-up page's form: the username and the note,
-// each trimmed of the space around it, go to app.Signups.Begin, with this
+// each trimmed of the space around it, the note's line breaks sent as CR
+// LF read as LF, go to app.Signups.Begin, with this
 // browser's session, if any, and the browser and system the request came
 // from. The account made, the browser gets its session's cookie in place
 // of any it had, and goes to set up how the account signs in. A name or a
@@ -166,7 +167,9 @@ func (s *Site) signupPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	typed, note := form.Get(string(usernameField)), form.Get(string(noteField))
+	// A browser sends a textarea's line breaks as CR LF, which the field's
+	// maxlength, and its hint, count as one character, as the note is.
+	typed, note := form.Get(string(usernameField)), strings.ReplaceAll(form.Get(string(noteField)), "\r\n", "\n")
 	prev, _ := SessionFrom(r.Context())
 	c, err := s.signups.Begin(r.Context(), app.SignupForm{
 		Username: strings.TrimSpace(typed), Note: strings.TrimSpace(note), Agent: auth.ReadAgent(r.UserAgent()),

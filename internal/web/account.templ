@@ -17,7 +17,8 @@ import (
 // credential; and where the account is signed in, each session with its
 // browser and system and its two times, the one the page is shown to
 // marked, as aria-current says to a screen reader, and each other with
-// the form that signs it out, then the form that signs out every other.
+// the form that signs it out, then the form that signs out every other;
+// last, for an account that may make invites, a link to its invites page.
 // The layout's header holds the form that signs this browser out, as on
 // every page a session sees. Every form is a plain one, which works
 // without script.
@@ -108,6 +109,9 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 		</ul>
 		@signOutOthersForm(l)
 	</section>
+	if v.invites {
+		<p><a href={ templ.SafeURL(accountInvitesPath) }>{ msg.InvitesTitle(l) }</a></p>
+	}
 }
 
 // currentField is the field a form that changes how the account signs in

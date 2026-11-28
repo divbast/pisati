@@ -857,3 +857,17 @@ func TestServeLogsTheSettings(t *testing.T) {
 		t.Errorf("serve exited %d", code)
 	}
 }
+
+// TestAccountLimitersApart: serve gives the form that makes an invite a
+// limiter of its own, beside the sign-up's, so that an address that makes
+// invites and one that signs up are counted apart.
+func TestAccountLimitersApart(t *testing.T) {
+	l, err := accountLimiters(time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Invites == nil || l.Invites == l.NewAccount || l.Invites == l.Setup || l.Invites == l.SignIn {
+		t.Errorf("the invites form's limiter is %p, the others %p, %p, %p; want one of its own", l.Invites, l.NewAccount,
+			l.Setup, l.SignIn)
+	}
+}

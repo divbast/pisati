@@ -31,7 +31,7 @@ templ invitesContent(l msg.Lang, v invitesView) {
 				<label for="invite-expires">{ msg.ExpiresLabel(l) }</label>
 				<select id="invite-expires" name="expires">
 					for _, e := range inviteExpiries() {
-						<option value={ e.String() } selected?={ e == app.Expiry7Days }>{ expiryName(l, e) }</option>
+						<option value={ e.String() } selected?={ e == v.expiry }>{ expiryName(l, e) }</option>
 					}
 				</select>
 			</div>

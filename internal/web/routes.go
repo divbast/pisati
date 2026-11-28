@@ -192,10 +192,11 @@ type Site struct {
 	signIns telemetry.SignIns
 	// reports is the limiter of CSP reports, as middleware; signInLimit
 	// the sign-in's limiter, which every one of its steps passes;
-	// setupLimit the setup page's, which its form passes; and
+	// setupLimit the setup page's, which its form passes;
 	// newAccountLimit the one the forms that make an account share: the
-	// sign-up page's and an invite's.
-	reports, signInLimit, setupLimit, newAccountLimit httpx.Middleware
+	// sign-up page's and an invite's; and inviteLimit the form's that
+	// makes an invite.
+	reports, signInLimit, setupLimit, newAccountLimit, inviteLimit httpx.Middleware
 	// The use cases the account pages run on. The sessions, the flows and
 	// the sign-in have pages; the others are for the account pages still
 	// to be built.
@@ -249,6 +250,9 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	if d.Limiters.Setup == nil {
 		missing("Limiters.Setup", "the limiter of the setup page")
+	}
+	if d.Limiters.Invites == nil {
+		missing("Limiters.Invites", "the limiter of the form that makes an invite")
 	}
 	if d.Log == nil {
 		missing("Log", "the logger")
@@ -311,7 +315,8 @@ func NewSite(d Deps) (*Site, error) {
 		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log, signIns: d.SignIns,
 		reports: d.Reports.Middleware(d.IP), signInLimit: d.Limiters.SignIn.Middleware(d.IP),
 		setupLimit: d.Limiters.Setup.Middleware(d.IP), newAccountLimit: d.Limiters.NewAccount.Middleware(d.IP),
-		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
+		inviteLimit: d.Limiters.Invites.Middleware(d.IP),
+		sessions:    d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 	}
@@ -407,10 +412,11 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "POST "+invitePattern, &Public{}, httpx.Isolated, httpx.FormLimit,
 		s.newAccountLimit(http.HandlerFunc(s.invitePost)))
 	// The invites page lists the account's own, and the answer to its form
-	// holds a new invite's link, so no cache keeps either.
+	// holds a new invite's link, so no cache keeps either. The form passes
+	// a limiter of its own, as each invite it makes can make accounts.
 	s.Route(mux, "GET "+accountInvitesPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.invitesPage)))
 	s.Route(mux, "POST "+accountInvitesPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
-		storeNothing(http.HandlerFunc(s.makeInvite)))
+		storeNothing(s.inviteLimit(http.HandlerFunc(s.makeInvite))))
 	s.Route(mux, "POST "+accountRevokeInvite, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.revokeInvite)))
 	// Public, as signing out signs out whether or not a session is live.

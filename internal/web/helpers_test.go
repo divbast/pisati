@@ -253,6 +253,7 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		SignIn:     signIn,
 		NewAccount: made(httpx.NewAccountLimiterOptions()),
 		Setup:      made(httpx.SetupLimiterOptions()),
+		Invites:    made(httpx.NewAccountLimiterOptions()),
 	}
 }
 

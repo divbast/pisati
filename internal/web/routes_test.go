@@ -235,7 +235,7 @@ func TestNewSiteRefuses(t *testing.T) {
 		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links", "Setup",
 		"Signups", "Invites",
 	}
-	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup"}
+	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup", "Limiters.Invites"}
 	site, err := web.NewSite(web.Deps{})
 	if err == nil || site != nil {
 		t.Fatalf("NewSite(Deps{}) = %v, %v; want nil and an error", site, err)

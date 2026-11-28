@@ -343,15 +343,18 @@ func TestSignupApproval(t *testing.T) {
 		t.Fatalf("%d accounts after refused applications", n)
 	}
 
-	note := "I write about birds.\r\nMostly gulls."
+	// Sent as a browser sends a textarea's line break, and kept with it as
+	// LF.
+	note := "I write about birds.\nMostly gulls."
 	b := p.newBrowser(t, nil)
-	p.wantMade(t, b.keep(p.postFrom(newAddress(), "/signup", signupFields("pat", "  "+note+"\n"))), "the application")
+	p.wantMade(t, b.keep(p.postFrom(newAddress(), "/signup", signupFields("pat", "  "+strings.ReplaceAll(note, "\n", "\r\n")+
+		"\r\n"))), "the application")
 	pat, ok := p.find("pat")
 	if !ok || pat.State != account.StatePending {
 		t.Fatalf("the applicant's account is %+v (%t), want pending", pat, ok)
 	}
 	if n := p.count(`SELECT count(*) FROM users WHERE id = ? AND application_note = ?`, pat.ID, note); n != 1 {
-		t.Error("the applicant's account does not hold its note, trimmed")
+		t.Error("the applicant's account does not hold its note, trimmed, its line break as LF")
 	}
 	wantRedirect(t, b.post("/enrol/password", passwordForm(newPhrase, newPhrase)), "/enrol/totp", "the password")
 	enrolTOTP(t, b)
@@ -475,5 +478,34 @@ func TestSignInSignUpLink(t *testing.T) {
 	w := p.post("/login", fields("nobody", "a wrong password", ""))
 	if links := byAttr(parse(t, w), "a", "href", "/signup"); len(links) != 1 {
 		t.Errorf("the sign-in page after a wrong password has %d links to /signup, want 1", len(links))
+	}
+}
+
+// TestSignupNoteLineBreaks: a line break in the note, which a browser
+// sends as CR LF, counts as one character, as the field's maxlength and
+// the hint count it: 499 characters and one line break are taken, and
+// stored with the line break as LF; 500 and one are refused.
+func TestSignupNoteLineBreaks(t *testing.T) {
+	t.Parallel()
+
+	l := msg.English
+	p := newPisati(t, options{})
+	p.mode(account.SignupApproval, account.InvitesByAdmins)
+	taken := strings.Repeat("a", 250) + "\r\n" + strings.Repeat("b", 249)
+	p.wantMade(t, p.postFrom(newAddress(), "/signup", signupFields("pat", taken)), "499 characters and a line break")
+	if n := p.count(`SELECT count(*) FROM users WHERE username = 'pat' AND application_note = ?`,
+		strings.Repeat("a", 250)+"\n"+strings.Repeat("b", 249)); n != 1 {
+		t.Error("the note is not stored with its line break as LF")
+	}
+	refused := strings.Repeat("a", 250) + "\r\n" + strings.Repeat("b", 250)
+	w := p.postFrom(newAddress(), "/signup", signupFields("quinn", refused))
+	if w.Code != http.StatusOK {
+		t.Fatalf("500 characters and a line break = %d, want 200", w.Code)
+	}
+	doc := parse(t, w)
+	field := one(t, byAttr(doc, "textarea", "name", "note"), "the note's field")
+	wantFieldProblem(t, doc, field, "note-error", msg.NoteHint(l), "500 characters and a line break")
+	if _, ok := p.find("quinn"); ok {
+		t.Error("a note of 501 characters made an account")
 	}
 }

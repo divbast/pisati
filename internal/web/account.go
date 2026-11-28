@@ -72,6 +72,9 @@ type accountView struct {
 	codesLeft       string
 	asks            app.Ask
 	sessions        []sessionView
+	// invites is whether the account may make invites, and so the page
+	// links to its invites page.
+	invites bool
 }
 
 // accountPage serves the sign-in and security page: the notices this
@@ -79,8 +82,9 @@ type accountView struct {
 // signs in, the offer to sign out everywhere else; the password, the
 // app and the recovery codes, with the forms that change them; and the
 // browsers the account is signed in from, the most recently used first,
-// this one marked, each other with the form that signs it out. It shows
-// no IP address, as Pisati keeps none.
+// this one marked, each other with the form that signs it out; and, for an
+// account that may make invites, a link to its invites page. It shows no
+// IP address, as Pisati keeps none.
 func (s *Site) accountPage(w http.ResponseWriter, r *http.Request) {
 	s.showAccount(w, r, http.StatusOK, "")
 }
@@ -111,6 +115,11 @@ func (s *Site) showAccount(w http.ResponseWriter, r *http.Request, status int, p
 		s.WriteError(w, r, err)
 		return
 	}
+	invites, err := s.invites.MayMake(r.Context(), sess)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
 	l := msg.English
 	v := accountView{
 		problem:  problem,
@@ -122,6 +131,7 @@ func (s *Site) showAccount(w http.ResponseWriter, r *http.Request, status int, p
 		codesLeft: msg.RecoveryLeft(l, left),
 		codesLow:  left <= app.RecoveryCodesLow,
 		asks:      app.Asks(a),
+		invites:   invites,
 	}
 	for _, n := range live {
 		text, err := noticeText(l, n)

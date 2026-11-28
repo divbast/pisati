@@ -747,7 +747,8 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 
 // accountLimiters returns the account pages' limiters, each made with its
 // presets, reading the time from clock: the sign-in's of its 5 minutes'
-// and its day's.
+// and its day's; and the invites form's, of the new-account limiter's
+// values, its own.
 func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	signIn, err := httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
 	if err != nil {
@@ -761,7 +762,13 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	if err != nil {
 		return web.Limiters{}, err
 	}
-	return web.Limiters{SignIn: signIn, NewAccount: newAccount, Setup: setup}, nil
+	// Of the new-account limiter's values, but a limiter of its own, so
+	// that making invites and signing up count apart.
+	invites, err := httpx.NewLimiter(httpx.NewAccountLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	return web.Limiters{SignIn: signIn, NewAccount: newAccount, Setup: setup, Invites: invites}, nil
 }
 
 // internalHandler returns the internal listener's handler: /healthz,

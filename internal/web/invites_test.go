@@ -55,9 +55,16 @@ var fromInvites = map[string]string{"Referer": origin + "/account/invites"}
 // postInvites posts form to target from the invites page, with cookie.
 func (p *pisati) postInvites(target string, form url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
 	p.t.Helper()
+	return p.postInvitesFrom(newAddress(), target, form, cookie)
+}
+
+// postInvitesFrom posts form to target from the invites page, with
+// cookie, as a browser at the address remote does.
+func (p *pisati) postInvitesFrom(remote, target string, form url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
+	p.t.Helper()
 	return p.do(request{
 		method: http.MethodPost, target: target, body: form.Encode(), header: fromInvites,
-		cookies: []*http.Cookie{cookie},
+		cookies: []*http.Cookie{cookie}, remote: remote,
 	})
 }
 
@@ -91,10 +98,10 @@ func shownLink(t *testing.T, doc *html.Node) auth.Token {
 }
 
 // wantInvitesForm fails the test unless doc offers the form that makes an
-// invite, posting to /account/invites: how long it works, 7 days chosen,
-// and how many accounts it makes, 1 to 100, 1 given, with the field at
+// invite, posting to /account/invites: how long it works, chosen chosen,
+// and how many accounts it makes, 1 to 100, uses given, with the field at
 // fault, if any, saying problem beside it.
-func wantInvitesForm(t *testing.T, doc *html.Node, uses, problem, what string) {
+func wantInvitesForm(t *testing.T, doc *html.Node, chosen app.InviteExpiry, uses, problem, what string) {
 	t.Helper()
 	l := msg.English
 	form := one(t, byAttr(doc, "form", "action", "/account/invites"), what+": the form that makes an invite")
@@ -108,9 +115,13 @@ func wantInvitesForm(t *testing.T, doc *html.Node, uses, problem, what string) {
 		_, chosen := attr(o, "selected")
 		options = append(options, v+" "+text(o)+map[bool]string{true: " chosen", false: ""}[chosen])
 	}
-	if want := []string{
-		"1d " + msg.Expiry1Day(l), "7d " + msg.Expiry7Days(l) + " chosen", "30d " + msg.Expiry30Days(l),
-	}; !slices.Equal(options, want) {
+	want := []string{"1d " + msg.Expiry1Day(l), "7d " + msg.Expiry7Days(l), "30d " + msg.Expiry30Days(l)}
+	for i, e := range []app.InviteExpiry{app.Expiry1Day, app.Expiry7Days, app.Expiry30Days} {
+		if e == chosen {
+			want[i] += " chosen"
+		}
+	}
+	if !slices.Equal(options, want) {
 		t.Errorf("%s: the expiries are %q, want %q", what, options, want)
 	}
 	id, _ := attr(sel, "id")
@@ -177,7 +188,7 @@ func TestInviteMake(t *testing.T) {
 	if h := text(one(t, all(doc, "h1"), "h1")); h != msg.InvitesTitle(l) {
 		t.Errorf("the invites page is headed %q", h)
 	}
-	wantInvitesForm(t, doc, "1", "", "GET /account/invites")
+	wantInvitesForm(t, doc, app.Expiry7Days, "1", "", "GET /account/invites")
 	if listed := listedInvites(t, doc); len(listed) != 0 {
 		t.Errorf("a new admin lists invites: %q", listed)
 	}
@@ -192,7 +203,7 @@ func TestInviteMake(t *testing.T) {
 	if v, err := p.invites.Check(t.Context(), tok); err != nil || !v.Expires.Equal(clock.now().Add(7*24*time.Hour)) {
 		t.Errorf("the invite shown = %+v, %v; want one that works for 7 days", v, err)
 	}
-	wantInvitesForm(t, doc, "1", "", "the invite made")
+	wantInvitesForm(t, doc, app.Expiry7Days, "1", "", "the invite made")
 	wantListed := []string{msg.InviteExpires(l, clock.now().Add(7*24*time.Hour)) + " " + msg.InviteMade(l, 0) + " [" +
 		msg.WithdrawButton(l) + "]"}
 	if got := listedInvites(t, doc); !slices.Equal(got, wantListed) {
@@ -220,7 +231,7 @@ func TestInviteMake(t *testing.T) {
 			continue
 		}
 		doc := parse(t, w)
-		wantInvitesForm(t, doc, uses, problem, "uses "+uses)
+		wantInvitesForm(t, doc, app.Expiry30Days, uses, problem, "uses "+uses)
 		if len(byAttr(doc, "input", "id", "invite-link")) != 0 {
 			t.Errorf("uses %q made an invite", uses)
 		}
@@ -500,4 +511,132 @@ func FuzzParseUses(f *testing.F) {
 			t.Fatalf("ParseUses(%q) = %d, want %d", s, n, want)
 		}
 	})
+}
+
+// TestInviteLimiter: the form that makes an invite passes a limiter of its
+// own, of the new-account limiter's values: the sixth post in an hour from
+// one address is 429, with a Retry-After, and makes nothing; another
+// address is not held back, nor is the sign-up form, whose limiter is
+// another.
+func TestInviteLimiter(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	p.mode(account.SignupOpen, account.InvitesByAdmins)
+	_, cookie := p.maker("ada", account.RoleAdmin)
+	held := newAddress()
+	for i := range 5 {
+		if w := p.postInvitesFrom(held, "/account/invites", inviteForm("7d", "1"), cookie); w.Code != http.StatusOK {
+			t.Fatalf("make %d = %d, want 200", i+1, w.Code)
+		}
+	}
+	w := p.postInvitesFrom(held, "/account/invites", inviteForm("7d", "1"), cookie)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
+		t.Errorf("the sixth make in an hour = %d, Retry-After %q; want 429 and one", w.Code, w.Header().Get("Retry-After"))
+	}
+	if n := p.count(`SELECT count(*) FROM invites`); n != 5 {
+		t.Errorf("%d invites made, want 5", n)
+	}
+	shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("7d", "1"), cookie)))
+	p.wantMade(t, p.postFrom(held, "/signup", signupFields("sam", "")), "a sign-up from the address held back")
+}
+
+// TestInvitesPageBounded: the invites page shows at most the newest 200
+// of an account's invites, however many are kept: every one that still
+// works, older though it is than all the others, then those that ended.
+func TestInvitesPageBounded(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	ada, cookie := p.maker("ada", account.RoleAdmin)
+	for range 2 {
+		shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("30d", "1"), cookie)))
+	}
+	for i := range app.InvitesShown + 30 {
+		var b [16]byte
+		b[0], b[1], b[2] = 0xee, byte(i>>8), byte(i)
+		id, err := account.NewPublicID(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.exec(`INSERT INTO invites (public_id, token_hash, maker_id, made_by, max_uses, expires_at, revoked_at, created_at)
+			VALUES (?, ?, ?, 'user', 1, 4102444800000, 1, 1)`, id.String(), b[:], ada.ID)
+	}
+	_, doc := p.page("/account/invites", http.StatusOK, cookie)
+	listed := listedInvites(t, doc)
+	if len(listed) != app.InvitesShown {
+		t.Errorf("the page lists %d invites of %d, want %d", len(listed), app.InvitesShown+32, app.InvitesShown)
+	}
+	for i := range 2 {
+		if i >= len(listed) || !strings.HasSuffix(listed[i], "["+msg.WithdrawButton(msg.English)+"]") {
+			t.Errorf("invite %d of the page is not one that still works: %q", i+1, listed[:min(len(listed), 3)])
+		}
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(listed), func(s string) bool {
+		return strings.HasSuffix(s, "["+msg.WithdrawButton(msg.English)+"]")
+	})); n != app.InvitesShown-2 {
+		t.Errorf("the page lists %d ended invites, want %d", n, app.InvitesShown-2)
+	}
+}
+
+// TestInviteDiesWithItsMakersRight: a user's invite stops working once
+// admins alone may make invites, and an admin's once it is made a user,
+// for the invite's page and its form alike, which answer as for an invite
+// withdrawn; the operator's works through both.
+func TestInviteDiesWithItsMakersRight(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	p.mode(account.SignupClosed, account.InvitesByEveryone)
+	_, ula := p.maker("ula", account.RoleUser)
+	ada, admin := p.maker("ada", account.RoleAdmin)
+	ulas := shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("7d", "5"), ula)))
+	adas := shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("7d", "5"), admin)))
+	_, ops := p.operatorInvite(5)
+	dead := func(what string, tok auth.Token) {
+		t.Helper()
+		wantDeadInvite(t, p.do(request{target: "/invite/" + tok.Reveal()}), "GET of "+what)
+		wantDeadInvite(t, p.postFrom(newAddress(), "/invite/"+tok.Reveal(), signupFields("newcomer", "")), "POST of "+what)
+	}
+	p.mode(account.SignupClosed, account.InvitesByAdmins)
+	dead("a user's invite, once admins alone make invites", ulas)
+	p.page("/invite/"+adas.Reveal(), http.StatusOK)
+	p.page("/invite/"+ops.Reveal(), http.StatusOK)
+	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, ada.Username, account.RoleUser); err != nil {
+		t.Fatal(err)
+	}
+	dead("an admin's invite, once it is a user", adas)
+	p.page("/invite/"+ops.Reveal(), http.StatusOK)
+	p.wantMade(t, p.postFrom(newAddress(), "/invite/"+ops.Reveal(), signupFields("by-op", "")), "the operator's invite")
+	if _, ok := p.find("newcomer"); ok {
+		t.Error("a dead invite made an account")
+	}
+}
+
+// TestAccountLinksToInvites: the account page links to the invites page,
+// by its name, for an account that may make invites, and not for one
+// that may not.
+func TestAccountLinksToInvites(t *testing.T) {
+	t.Parallel()
+
+	l := msg.English
+	p := newPisati(t, options{})
+	for _, c := range []struct {
+		name string
+		role account.Role
+		want bool
+	}{{"ada", account.RoleAdmin, true}, {"ula", account.RoleUser, false}} {
+		_, cookie := p.maker(c.name, c.role)
+		_, doc := p.page("/account", http.StatusOK, cookie)
+		links := byAttr(doc, "a", "href", "/account/invites")
+		if c.want != (len(links) == 1) || (c.want && text(links[0]) != msg.InvitesTitle(l)) {
+			t.Errorf("the account page of %s, %s: %d links to /account/invites, want one saying %q: %t", c.name, c.role,
+				len(links), msg.InvitesTitle(l), c.want)
+		}
+	}
+	p.mode(account.SignupClosed, account.InvitesByEveryone)
+	_, cookie := p.maker("una", account.RoleUser)
+	if _, doc := p.page("/account", http.StatusOK, cookie); len(byAttr(doc, "a", "href", "/account/invites")) != 1 {
+		t.Error("the account page of a user, while everyone makes invites, has no link to the invites page")
+	}
 }

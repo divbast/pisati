@@ -69,11 +69,13 @@ func expiryName(l msg.Lang, e app.InviteExpiry) string {
 
 // invitesView is what the invites page shows: link, the link of the
 // invite the form just made, "" for none; whether the account may make
-// invites, and so the form; the uses' field as it was typed, and what was
-// wrong with it; and the account's invites, the newest first.
+// invites, and so the form; the expiry the form has chosen; the uses'
+// field as it was typed, and what was wrong with it; and the account's
+// invites, as app.Invites.Page gives them.
 type invitesView struct {
 	link              string
 	mayMake           bool
+	expiry            app.InviteExpiry
 	uses, usesProblem string
 	invites           []app.Invite
 }
@@ -95,22 +97,18 @@ func parseUses(s string) (int, bool) {
 }
 
 // invitesOf returns the invites of the account sess is a session of, as
-// app.Invites.List gives them, and whether it may make more, as the page
-// that lists them shows.
+// app.Invites.Page gives them, at most app.InvitesShown, and whether it
+// may make more, as the page that lists them shows.
 func (s *Site) invitesOf(r *http.Request, sess app.Session) (invitesView, error) {
 	may, err := s.invites.MayMake(r.Context(), sess)
 	if err != nil {
 		return invitesView{}, err
 	}
-	v := invitesView{mayMake: may, uses: strconv.Itoa(app.DefaultInviteUses)}
-	err = s.invites.List(r.Context(), &app.MakerSession{Session: sess}, func(i app.Invite) error {
-		v.invites = append(v.invites, i)
-		return nil
-	})
+	shown, err := s.invites.Page(r.Context(), &app.MakerSession{Session: sess})
 	if err != nil {
 		return invitesView{}, err
 	}
-	return v, nil
+	return invitesView{mayMake: may, uses: strconv.Itoa(app.DefaultInviteUses), invites: shown}, nil
 }
 
 // invitesPage serves the invites page of the signed-in account.
@@ -155,13 +153,13 @@ func (s *Site) makeInvite(w http.ResponseWriter, r *http.Request) {
 	uses, ok := parseUses(typed)
 	if !ok {
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-		s.invitesAgain(w, r, sess, typed, msg.InvalidReason(l, app.Malformed))
+		s.invitesAgain(w, r, sess, expiry, typed, msg.InvalidReason(l, app.Malformed))
 		return
 	}
 	_, tok, err := s.invites.Make(r.Context(), &app.MakerSession{Session: sess}, app.InviteSpec{Expiry: expiry, Uses: uses})
 	if inv, refused := errors.AsType[*app.Invalid](err); refused && inv.Field == usesField {
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-		s.invitesAgain(w, r, sess, typed, msg.InvalidReason(l, inv.Reason))
+		s.invitesAgain(w, r, sess, expiry, typed, msg.InvalidReason(l, inv.Reason))
 		return
 	}
 	if err != nil {
@@ -178,15 +176,18 @@ func (s *Site) makeInvite(w http.ResponseWriter, r *http.Request) {
 	s.showInvites(w, r, http.StatusOK, v)
 }
 
-// invitesAgain answers with the invites page of sess's account, its uses'
-// field holding typed, with problem beside it.
-func (s *Site) invitesAgain(w http.ResponseWriter, r *http.Request, sess app.Session, typed, problem string) {
+// invitesAgain answers with the invites page of sess's account, its form
+// keeping expiry, as it was posted, and its uses' field holding typed,
+// with problem beside it.
+func (s *Site) invitesAgain(w http.ResponseWriter, r *http.Request, sess app.Session, expiry app.InviteExpiry, typed,
+	problem string,
+) {
 	v, err := s.invitesOf(r, sess)
 	if err != nil {
 		s.WriteError(w, r, err)
 		return
 	}
-	v.uses, v.usesProblem = typed, problem
+	v.expiry, v.uses, v.usesProblem = expiry, typed, problem
 	s.showInvites(w, r, http.StatusOK, v)
 }
 
