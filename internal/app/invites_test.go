@@ -339,13 +339,20 @@ func TestInviteRedeem(t *testing.T) {
 		t.Errorf("the sign-up's records, want each to name the invite's public ID, never its token:\n%s", w.signupLogs)
 	}
 
-	// The operator's invite works the same way.
-	_, otok := w.make(t, operator, app.InviteSpec{Uses: 1})
+	// The operator's invite works the same way. The operator lists every
+	// invite, each with its maker: an account's username, or none for its
+	// own.
+	opInvite, otok := w.make(t, operator, app.InviteSpec{Uses: 1})
 	if a, _ := w.signUp(t, form("ora", "", otok)); a.State != account.StateActive {
 		t.Errorf("the account of the operator's invite is %s, want active", a.State)
 	}
-	if got := w.listed(t, operator); len(got) != 1 || got[0].Uses != 1 || !got[0].Ended {
-		t.Errorf("the operator's invites are %+v, want the one, used up", got)
+	all := w.listed(t, operator)
+	if len(all) != 2 || all[0].ID != opInvite.ID || all[0].Maker != (account.Username{}) || all[0].Uses != 1 ||
+		!all[0].Ended || all[1].ID != inv.ID || all[1].Maker.String() != "ada" {
+		t.Errorf("the operator lists %+v, want its own, used up, then ada's", all)
+	}
+	if got := w.listed(t, by); len(got) != 1 || got[0].Maker.String() != "ada" {
+		t.Errorf("ada lists %+v, want its own alone", got)
 	}
 }
 
@@ -497,9 +504,10 @@ func TestInviteSweep(t *testing.T) {
 
 // TestInviteRevoke: an account withdraws its own invites, with any full
 // session, stepped up or not, and whatever the invites setting says now;
-// no one else's, which are *NotFound to it, as the operator's are. A
-// withdrawal is told to the operator's log once, with the maker's public
-// ID; one of an invite withdrawn already changes nothing.
+// no one else's, which are *NotFound to it, as the operator's are. The
+// operator withdraws any. An account's withdrawal is told to the
+// operator's log once, with the maker's public ID; one of an invite
+// withdrawn already changes nothing.
 func TestInviteRevoke(t *testing.T) {
 	t.Parallel()
 
@@ -521,8 +529,12 @@ func TestInviteRevoke(t *testing.T) {
 			t.Errorf("ula withdraws %s invite: %v, want *app.NotFound", what, err)
 		}
 	}
-	if err := w.invites.Revoke(t.Context(), operator, inv.ID); !isNotFound(err) {
-		t.Errorf("the operator withdraws ula's invite: %v, want *app.NotFound", err)
+	// The operator withdraws any invite, ada's among them.
+	if err := w.invites.Revoke(t.Context(), operator, adas.ID); err != nil {
+		t.Errorf("the operator withdraws ada's invite: %v", err)
+	}
+	if got := oneInvite(t, w.listed(t, operator), adas.ID); !got.Ended {
+		t.Errorf("ada's invite after the operator withdrew it is %+v, want it ended", got)
 	}
 	if err := w.invites.Revoke(t.Context(), &app.MakerSession{Session: stale}, inv.ID); err != nil {
 		t.Fatalf("ula withdraws its own invite: %v", err)
@@ -545,5 +557,113 @@ func TestInviteRevoke(t *testing.T) {
 	enrolling := w.session(t, renewWith(t, w.sessions, ula.ID, auth.MethodEnrolment, firefoxOnMac).Value)
 	if err := w.invites.List(t.Context(), &app.MakerSession{Session: enrolling}, func(app.Invite) error { return nil }); err == nil {
 		t.Error("a session that may only enrol lists invites")
+	}
+}
+
+// TestInviteDiesWithItsMakersRight: an account's invite works only while
+// its maker may make invites, as account.CanInvite says of its role and
+// the invites setting now: a user's dies when the setting moves from
+// everyone to admins, and an admin's when it is made a user, for its page
+// and for a sign-up alike; each works again once its maker may again. The
+// operator's works through both.
+func TestInviteDiesWithItsMakersRight(t *testing.T) {
+	t.Parallel()
+
+	w := newSignupWorld(t)
+	w.mode(t, account.SignupClosed, account.InvitesByEveryone)
+	_, us := w.maker(t, "ula", account.RoleUser)
+	ada, as := w.maker(t, "ada", account.RoleAdmin)
+	_, ulas := w.make(t, &app.MakerSession{Session: us}, app.InviteSpec{Uses: 5})
+	_, adas := w.make(t, &app.MakerSession{Session: as}, app.InviteSpec{Uses: 5})
+	_, ops := w.make(t, operator, app.InviteSpec{Uses: 5})
+	works := func(what string, tok auth.Token) {
+		t.Helper()
+		if _, err := w.invites.Check(t.Context(), tok); err != nil {
+			t.Errorf("%s: Check = %v, want it working", what, err)
+		}
+	}
+
+	w.mode(t, account.SignupClosed, account.InvitesByAdmins)
+	w.wantDead(t, "a user's, once admins alone make invites", ulas)
+	works("an admin's, once admins alone make invites", adas)
+	works("the operator's, once admins alone make invites", ops)
+	w.signUp(t, form("by-op", "", ops))
+
+	if err := w.accounts.SetRole(t.Context(), app.ActorOperatorCLI, ada.Username, account.RoleUser); err != nil {
+		t.Fatal(err)
+	}
+	w.wantDead(t, "an admin's, once it is a user", adas)
+	works("the operator's, once ada is a user", ops)
+	w.signUp(t, form("by-op-again", "", ops))
+
+	w.mode(t, account.SignupClosed, account.InvitesByEveryone)
+	works("a user's, once everyone makes invites again", ulas)
+	works("ada's, once everyone makes invites again", adas)
+	w.signUp(t, form("by-ula", "", ulas))
+}
+
+// TestInvitesPage: an account's invites page gets every invite of its
+// that still works, the newest first, then those that ended, the newest
+// first, InvitesShown in all at most, however many it has: a live invite
+// older than every ended one among them.
+func TestInvitesPage(t *testing.T) {
+	t.Parallel()
+
+	w := newSignupWorld(t)
+	ada, s := w.maker(t, "ada", account.RoleAdmin)
+	by := &app.MakerSession{Session: s}
+	var live []account.PublicID
+	for range 3 {
+		inv, _ := w.make(t, by, app.InviteSpec{Expiry: app.Expiry30Days, Uses: 1})
+		live = append([]account.PublicID{inv.ID}, live...)
+	}
+	const ended = app.InvitesShown + 50
+	for i := range ended {
+		var b [16]byte
+		b[0], b[1], b[2] = 0xee, byte(i>>8), byte(i)
+		id, err := account.NewPublicID(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(t, w.s, `INSERT INTO invites (public_id, token_hash, maker_id, made_by, max_uses, expires_at, revoked_at,
+			created_at) VALUES (?, ?, ?, 'user', 1, ?, ?, ?)`, id.String(), b[:], ada.ID, ms(at.Add(time.Hour)), ms(at), ms(at))
+	}
+	page, err := w.invites.Page(t.Context(), by)
+	if err != nil {
+		t.Fatalf("Page: %v", err)
+	}
+	if len(page) != app.InvitesShown {
+		t.Fatalf("Page gave %d invites of %d, want %d", len(page), ended+3, app.InvitesShown)
+	}
+	for i, id := range live {
+		if page[i].ID != id || page[i].Ended {
+			t.Errorf("invite %d of the page is %+v, want the live %s", i+1, page[i], id)
+		}
+	}
+	for i := 3; i < len(page); i++ {
+		if !page[i].Ended {
+			t.Errorf("invite %d of the page is %+v, want an ended one", i+1, page[i])
+		}
+	}
+	// The ended ones are the newest: the last 197 inserted, newest first.
+	var b [16]byte
+	b[0], b[1], b[2] = 0xee, byte((ended-1)>>8), byte(ended-1)
+	newest, err := account.NewPublicID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page[3].ID != newest {
+		t.Errorf("the first ended invite of the page is %s, want the newest, %s", page[3].ID, newest)
+	}
+	b[0], b[1], b[2] = 0xee, byte((ended-app.InvitesShown+3)>>8), byte(ended-app.InvitesShown+3)
+	oldest, err := account.NewPublicID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page[len(page)-1].ID != oldest {
+		t.Errorf("the last invite of the page is %s, want %s", page[len(page)-1].ID, oldest)
+	}
+	if _, err := w.invites.Page(t.Context(), &app.MakerSession{}); !isUnauthenticated(err) {
+		t.Errorf("Page with no session = %v, want *app.Unauthenticated", err)
 	}
 }

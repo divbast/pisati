@@ -109,8 +109,10 @@ const signedUp = "account made by sign-up, and its browser sent to set up how it
 // that of two visitors at once who ask for one name, or for an invite's
 // last use, one alone gets it:
 //   - with an invite, it takes one of the invite's uses: an invite that
-//     does not work, as Invites.Check says, is a *NotFound, whatever else
-//     f holds, so that it tells nothing of a name;
+//     does not work, as Invites.Check says, its maker's right to make
+//     invites judged under the settings this transaction reads, is a
+//     *NotFound, whatever else f holds, so that it tells nothing of a
+//     name;
 //   - the site's sign-up mode then decides, as account.EntryFor says: no
 //     account, as a closed sign-up without an invite, is a *Forbidden,
 //     whatever else f holds;
@@ -150,7 +152,7 @@ func (s *Signups) Begin(ctx context.Context, f SignupForm) (http.Cookie, error) 
 		var used takenInvite
 		if via == account.ViaInvite {
 			var ok bool
-			if used, ok, err = takeInviteUse(ctx, q, f.Invite, s.clock()); err != nil {
+			if used, ok, err = takeInviteUse(ctx, q, f.Invite, s.clock(), set); err != nil {
 				return err
 			}
 			if !ok {

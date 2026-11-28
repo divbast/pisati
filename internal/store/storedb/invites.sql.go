@@ -44,7 +44,7 @@ func (q *Queries) InsertInvite(ctx context.Context, arg InsertInviteParams) erro
 
 const inviteOf = `-- name: InviteOf :one
 SELECT id, revoked_at IS NOT NULL AS revoked FROM invites
-WHERE public_id = ?1 AND maker_id IS ?2
+WHERE public_id = ?1 AND (maker_id = ?2 OR ?2 IS NULL)
 `
 
 type InviteOfParams struct {
@@ -58,7 +58,7 @@ type InviteOfRow struct {
 }
 
 // InviteOf returns the ID of the invite public_id, and whether it is
-// withdrawn, when the account maker_id made it, or the operator did when
+// withdrawn, when the account maker_id made it, or of any maker when
 // maker_id is NULL.
 func (q *Queries) InviteOf(ctx context.Context, arg InviteOfParams) (InviteOfRow, error) {
 	row := q.db.QueryRowContext(ctx, inviteOf, arg.PublicID, arg.MakerID)
@@ -68,9 +68,11 @@ func (q *Queries) InviteOf(ctx context.Context, arg InviteOfParams) (InviteOfRow
 }
 
 const listInvitesOf = `-- name: ListInvitesOf :many
-SELECT id, public_id, uses, max_uses, expires_at, revoked_at FROM invites
-WHERE maker_id IS ?1 AND id < ?2
-ORDER BY id DESC
+SELECT i.id, i.public_id, m.username AS maker, i.uses, i.max_uses, i.expires_at, i.revoked_at
+FROM invites AS i
+LEFT JOIN users AS m ON m.id = i.maker_id
+WHERE (i.maker_id = ?1 OR ?1 IS NULL) AND i.id < ?2
+ORDER BY i.id DESC
 LIMIT ?3
 `
 
@@ -83,6 +85,7 @@ type ListInvitesOfParams struct {
 type ListInvitesOfRow struct {
 	ID        int64
 	PublicID  string
+	Maker     sql.NullString
 	Uses      int64
 	MaxUses   int64
 	ExpiresAt int64
@@ -90,9 +93,10 @@ type ListInvitesOfRow struct {
 }
 
 // ListInvitesOf returns at most batch of the invites of the account
-// maker_id, or of the operator's when maker_id is NULL, whose IDs come
-// before before, the newest first: one page of the list, which the next
-// page continues from its last ID.
+// maker_id, or every invite when maker_id is NULL, whose IDs come before
+// before, the newest first, each with its maker's username, NULL for the
+// operator's: one page of the list, which the next page continues from
+// its last ID.
 func (q *Queries) ListInvitesOf(ctx context.Context, arg ListInvitesOfParams) ([]ListInvitesOfRow, error) {
 	rows, err := q.db.QueryContext(ctx, listInvitesOf, arg.MakerID, arg.Before, arg.Batch)
 	if err != nil {
@@ -105,6 +109,7 @@ func (q *Queries) ListInvitesOf(ctx context.Context, arg ListInvitesOfParams) ([
 		if err := rows.Scan(
 			&i.ID,
 			&i.PublicID,
+			&i.Maker,
 			&i.Uses,
 			&i.MaxUses,
 			&i.ExpiresAt,
@@ -124,10 +129,11 @@ func (q *Queries) ListInvitesOf(ctx context.Context, arg ListInvitesOfParams) ([
 }
 
 const liveInvite = `-- name: LiveInvite :one
-SELECT i.expires_at FROM invites AS i
+SELECT i.id, i.public_id, i.expires_at, m.role AS maker_role, m.state AS maker_state
+FROM invites AS i
+LEFT JOIN users AS m ON m.id = i.maker_id
 WHERE i.token_hash = ?1 AND i.revoked_at IS NULL AND i.expires_at > ?2
     AND i.uses < i.max_uses
-    AND (i.made_by = 'operator' OR EXISTS (SELECT 1 FROM users AS m WHERE m.id = i.maker_id AND m.state = 'active'))
 `
 
 type LiveInviteParams struct {
@@ -135,15 +141,29 @@ type LiveInviteParams struct {
 	Now       int64
 }
 
-// LiveInvite returns when the invite whose token hashes to token_hash
-// stops working, when it works at now: not withdrawn, not run out of
-// time, not used up, and made by the operator or by an account that is
-// active.
-func (q *Queries) LiveInvite(ctx context.Context, arg LiveInviteParams) (int64, error) {
+type LiveInviteRow struct {
+	ID         int64
+	PublicID   string
+	ExpiresAt  int64
+	MakerRole  sql.NullString
+	MakerState sql.NullString
+}
+
+// LiveInvite returns the invite whose token hashes to token_hash, when it
+// has not ended at now: not withdrawn, not run out of time, and not used
+// up; with its maker's role and state, NULL for the operator's, by which
+// the caller judges whether its maker may still make invites.
+func (q *Queries) LiveInvite(ctx context.Context, arg LiveInviteParams) (LiveInviteRow, error) {
 	row := q.db.QueryRowContext(ctx, liveInvite, arg.TokenHash, arg.Now)
-	var expires_at int64
-	err := row.Scan(&expires_at)
-	return expires_at, err
+	var i LiveInviteRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.ExpiresAt,
+		&i.MakerRole,
+		&i.MakerState,
+	)
+	return i, err
 }
 
 const liveInvitesOf = `-- name: LiveInvitesOf :one
@@ -184,6 +204,73 @@ func (q *Queries) RevokeInvite(ctx context.Context, arg RevokeInviteParams) (int
 	return result.RowsAffected()
 }
 
+const shownInvitesOf = `-- name: ShownInvitesOf :many
+SELECT i.id, i.public_id, m.username AS maker, i.uses, i.max_uses, i.expires_at, i.revoked_at
+FROM invites AS i
+LEFT JOIN users AS m ON m.id = i.maker_id
+WHERE (i.maker_id = ?1 OR ?1 IS NULL)
+    AND (i.revoked_at IS NULL AND i.expires_at > ?2 AND i.uses < i.max_uses) = CAST(?3 AS INTEGER)
+ORDER BY i.id DESC
+LIMIT ?4
+`
+
+type ShownInvitesOfParams struct {
+	MakerID sql.NullInt64
+	Now     int64
+	Live    int64
+	Batch   int64
+}
+
+type ShownInvitesOfRow struct {
+	ID        int64
+	PublicID  string
+	Maker     sql.NullString
+	Uses      int64
+	MaxUses   int64
+	ExpiresAt int64
+	RevokedAt sql.NullInt64
+}
+
+// ShownInvitesOf returns at most batch of the invites of the account
+// maker_id, or every invite when maker_id is NULL, that have not ended at
+// now when live is 1, or that have when it is 0, the newest first, each
+// with its maker's username, NULL for the operator's.
+func (q *Queries) ShownInvitesOf(ctx context.Context, arg ShownInvitesOfParams) ([]ShownInvitesOfRow, error) {
+	rows, err := q.db.QueryContext(ctx, shownInvitesOf,
+		arg.MakerID,
+		arg.Now,
+		arg.Live,
+		arg.Batch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ShownInvitesOfRow
+	for rows.Next() {
+		var i ShownInvitesOfRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.Maker,
+			&i.Uses,
+			&i.MaxUses,
+			&i.ExpiresAt,
+			&i.RevokedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const sweepInvites = `-- name: SweepInvites :execrows
 DELETE FROM invites
 WHERE id IN (
@@ -215,30 +302,23 @@ func (q *Queries) SweepInvites(ctx context.Context, arg SweepInvitesParams) (int
 	return result.RowsAffected()
 }
 
-const takeInviteUse = `-- name: TakeInviteUse :one
+const takeInviteUse = `-- name: TakeInviteUse :execrows
 UPDATE invites SET uses = uses + 1, last_used_at = ?1
-WHERE token_hash = ?2 AND revoked_at IS NULL AND expires_at > ?1 AND uses < max_uses
-    AND (made_by = 'operator' OR EXISTS (SELECT 1 FROM users AS m WHERE m.id = invites.maker_id AND m.state = 'active'))
-RETURNING id, public_id
+WHERE id = ?2 AND revoked_at IS NULL AND expires_at > ?1 AND uses < max_uses
 `
 
 type TakeInviteUseParams struct {
-	Now       sql.NullInt64
-	TokenHash []byte
+	Now sql.NullInt64
+	ID  int64
 }
 
-type TakeInviteUseRow struct {
-	ID       int64
-	PublicID string
-}
-
-// TakeInviteUse counts one more use of the invite whose token hashes to
-// token_hash, when it works at now, as LiveInvite says, and returns its
-// ID and public ID: of two requests that take its last use at once, one
-// alone finds it working.
-func (q *Queries) TakeInviteUse(ctx context.Context, arg TakeInviteUseParams) (TakeInviteUseRow, error) {
-	row := q.db.QueryRowContext(ctx, takeInviteUse, arg.Now, arg.TokenHash)
-	var i TakeInviteUseRow
-	err := row.Scan(&i.ID, &i.PublicID)
-	return i, err
+// TakeInviteUse counts one more use of the invite id, when it has not
+// ended at now, as LiveInvite says, and returns how many rows it changed:
+// 1, or 0 for an invite that has ended.
+func (q *Queries) TakeInviteUse(ctx context.Context, arg TakeInviteUseParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, takeInviteUse, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

@@ -15,41 +15,55 @@ SELECT count(*) FROM invites
 WHERE maker_id = sqlc.arg(maker_id) AND revoked_at IS NULL AND expires_at > sqlc.arg(now) AND uses < max_uses;
 
 -- name: LiveInvite :one
--- LiveInvite returns when the invite whose token hashes to token_hash
--- stops working, when it works at now: not withdrawn, not run out of
--- time, not used up, and made by the operator or by an account that is
--- active.
-SELECT i.expires_at FROM invites AS i
+-- LiveInvite returns the invite whose token hashes to token_hash, when it
+-- has not ended at now: not withdrawn, not run out of time, and not used
+-- up; with its maker's role and state, NULL for the operator's, by which
+-- the caller judges whether its maker may still make invites.
+SELECT i.id, i.public_id, i.expires_at, m.role AS maker_role, m.state AS maker_state
+FROM invites AS i
+LEFT JOIN users AS m ON m.id = i.maker_id
 WHERE i.token_hash = sqlc.arg(token_hash) AND i.revoked_at IS NULL AND i.expires_at > sqlc.arg(now)
-    AND i.uses < i.max_uses
-    AND (i.made_by = 'operator' OR EXISTS (SELECT 1 FROM users AS m WHERE m.id = i.maker_id AND m.state = 'active'));
+    AND i.uses < i.max_uses;
 
--- name: TakeInviteUse :one
--- TakeInviteUse counts one more use of the invite whose token hashes to
--- token_hash, when it works at now, as LiveInvite says, and returns its
--- ID and public ID: of two requests that take its last use at once, one
--- alone finds it working.
+-- name: TakeInviteUse :execrows
+-- TakeInviteUse counts one more use of the invite id, when it has not
+-- ended at now, as LiveInvite says, and returns how many rows it changed:
+-- 1, or 0 for an invite that has ended.
 UPDATE invites SET uses = uses + 1, last_used_at = sqlc.arg(now)
-WHERE token_hash = sqlc.arg(token_hash) AND revoked_at IS NULL AND expires_at > sqlc.arg(now) AND uses < max_uses
-    AND (made_by = 'operator' OR EXISTS (SELECT 1 FROM users AS m WHERE m.id = invites.maker_id AND m.state = 'active'))
-RETURNING id, public_id;
+WHERE id = sqlc.arg(id) AND revoked_at IS NULL AND expires_at > sqlc.arg(now) AND uses < max_uses;
 
 -- name: ListInvitesOf :many
 -- ListInvitesOf returns at most batch of the invites of the account
--- maker_id, or of the operator's when maker_id is NULL, whose IDs come
--- before before, the newest first: one page of the list, which the next
--- page continues from its last ID.
-SELECT id, public_id, uses, max_uses, expires_at, revoked_at FROM invites
-WHERE maker_id IS sqlc.narg(maker_id) AND id < sqlc.arg(before)
-ORDER BY id DESC
+-- maker_id, or every invite when maker_id is NULL, whose IDs come before
+-- before, the newest first, each with its maker's username, NULL for the
+-- operator's: one page of the list, which the next page continues from
+-- its last ID.
+SELECT i.id, i.public_id, m.username AS maker, i.uses, i.max_uses, i.expires_at, i.revoked_at
+FROM invites AS i
+LEFT JOIN users AS m ON m.id = i.maker_id
+WHERE (i.maker_id = sqlc.narg(maker_id) OR sqlc.narg(maker_id) IS NULL) AND i.id < sqlc.arg(before)
+ORDER BY i.id DESC
+LIMIT sqlc.arg(batch);
+
+-- name: ShownInvitesOf :many
+-- ShownInvitesOf returns at most batch of the invites of the account
+-- maker_id, or every invite when maker_id is NULL, that have not ended at
+-- now when live is 1, or that have when it is 0, the newest first, each
+-- with its maker's username, NULL for the operator's.
+SELECT i.id, i.public_id, m.username AS maker, i.uses, i.max_uses, i.expires_at, i.revoked_at
+FROM invites AS i
+LEFT JOIN users AS m ON m.id = i.maker_id
+WHERE (i.maker_id = sqlc.narg(maker_id) OR sqlc.narg(maker_id) IS NULL)
+    AND (i.revoked_at IS NULL AND i.expires_at > sqlc.arg(now) AND i.uses < i.max_uses) = CAST(sqlc.arg(live) AS INTEGER)
+ORDER BY i.id DESC
 LIMIT sqlc.arg(batch);
 
 -- name: InviteOf :one
 -- InviteOf returns the ID of the invite public_id, and whether it is
--- withdrawn, when the account maker_id made it, or the operator did when
+-- withdrawn, when the account maker_id made it, or of any maker when
 -- maker_id is NULL.
 SELECT id, revoked_at IS NOT NULL AS revoked FROM invites
-WHERE public_id = sqlc.arg(public_id) AND maker_id IS sqlc.narg(maker_id);
+WHERE public_id = sqlc.arg(public_id) AND (maker_id = sqlc.narg(maker_id) OR sqlc.narg(maker_id) IS NULL);
 
 -- name: RevokeInvite :execrows
 -- RevokeInvite withdraws the invite id at now, unless it is withdrawn

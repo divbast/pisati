@@ -17,8 +17,8 @@ import (
 // inviteCmd is pisati invite.
 type inviteCmd struct {
 	Create inviteCreateCmd `cmd:"" help:"Make an invite, and print its link, for you to give to the people it is for. Each use of the link makes one account, whatever the sign-up mode is, until the invite has made as many accounts as --uses says, or until it expires."`
-	List   inviteListCmd   `cmd:"" help:"List the invites made with pisati invite create, the newest first: each one's ID, how many accounts it has made and can make, and until when it works."`
-	Revoke inviteRevokeCmd `cmd:"" help:"Withdraw an invite made with pisati invite create, by the ID that pisati invite list shows, so that its link no longer works. The accounts it made are kept."`
+	List   inviteListCmd   `cmd:"" help:"List every invite, the newest first, whoever made it: each one's ID, the account that made it, or the operator, how many accounts it has made and can make, and until when it works."`
+	Revoke inviteRevokeCmd `cmd:"" help:"Withdraw an invite, whoever made it, by the ID that pisati invite list shows, so that its link no longer works. The accounts it made are kept."`
 }
 
 // inviteCreateCmd is pisati invite create.
@@ -77,14 +77,15 @@ func (c inviteCreateCmd) Run(ctx context.Context, h Host) error {
 	})
 }
 
-// Run lists the invites made with pisati invite create, one a line,
-// under a line that names the columns, as it reads them.
+// Run lists every invite, one a line, under a line that names the
+// columns, as it reads them: the account that made each one, by its
+// username, or the operator, who made it with pisati invite create.
 func (inviteListCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
 		listed := 0
 		err := st.invites.List(ctx, &app.MakerOperator{}, func(i app.Invite) error {
 			if listed == 0 {
-				if _, err := io.WriteString(h.Stdout, inviteLine("ID", "Accounts made", "Works until")); err != nil {
+				if _, err := io.WriteString(h.Stdout, inviteLine("ID", "Made by", "Accounts made", "Works until")); err != nil {
 					return err
 				}
 			}
@@ -93,23 +94,27 @@ func (inviteListCmd) Run(ctx context.Context, h Host) error {
 			if i.Ended {
 				until = "no longer works"
 			}
-			_, err := io.WriteString(h.Stdout, inviteLine(i.ID.String(), fmt.Sprintf("%d of %d", i.Uses, i.MaxUses), until))
+			by := "the operator"
+			if i.Maker != (account.Username{}) {
+				by = i.Maker.String()
+			}
+			_, err := io.WriteString(h.Stdout, inviteLine(i.ID.String(), by, fmt.Sprintf("%d of %d", i.Uses, i.MaxUses), until))
 			return err
 		})
 		if err != nil || listed > 0 {
 			return err
 		}
-		_, err = io.WriteString(h.Stdout, "There are no invites made with pisati invite create.\n")
+		_, err = io.WriteString(h.Stdout, "There are no invites.\n")
 		return err
 	})
 }
 
-// inviteLine returns one line of pisati invite list: the ID and the
-// count, each padded to the widest its column can be, the count's as wide
-// as its heading, and when it ends.
-func inviteLine(id, made, until string) string {
+// inviteLine returns one line of pisati invite list: the ID, its maker
+// and the count, each padded to the widest its column can be, the
+// count's as wide as its heading, and when it ends.
+func inviteLine(id, by, made, until string) string {
 	const idWidth, madeWidth = 26, len("Accounts made")
-	return fmt.Sprintf("%-*s  %-*s  %s\n", idWidth, id, madeWidth, made, until)
+	return fmt.Sprintf("%-*s  %-*s  %-*s  %s\n", idWidth, id, account.MaxUsernameChars, by, madeWidth, made, until)
 }
 
 // Run withdraws the invite c names.
@@ -123,8 +128,7 @@ func (c inviteRevokeCmd) Run(ctx context.Context, h Host) error {
 		err := st.invites.Revoke(ctx, &app.MakerOperator{}, id)
 		switch {
 		case isNotFound(err):
-			return fmt.Errorf("there is no invite with the ID %s made with pisati invite create. Run pisati invite list to "+
-				"see them", id)
+			return fmt.Errorf("there is no invite with the ID %s. Run pisati invite list to see every invite", id)
 		case err != nil:
 			return err
 		}

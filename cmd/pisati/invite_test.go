@@ -63,7 +63,7 @@ func wantInviteMade(t *testing.T, s *site, r result, made string) (string, strin
 func TestInviteCommands(t *testing.T) {
 	s := newSite(t)
 	s.mustRun(t, "migrate")
-	wantSaidLogging(t, s.run(t, "invite", "list"), "There are no invites made with pisati invite create.\n")
+	wantSaidLogging(t, s.run(t, "invite", "list"), "There are no invites.\n")
 
 	tok, first, uses, hours := wantInviteMade(t, s, s.run(t, "invite", "create"),
 		"Made an invite for 1 account. Give this link to the person it is for.")
@@ -106,23 +106,7 @@ func TestInviteCommands(t *testing.T) {
 		t.Errorf("%d invites after the refusals, want 3", n)
 	}
 
-	r := s.run(t, "invite", "list")
-	line := func(id, made, until string) string { return fmt.Sprintf("%-26s  %-13s  %s\n", id, made, until) }
-	start := func(id, made string) string { return strings.TrimSuffix(line(id, made, ""), "\n") }
-	lines := strings.SplitAfter(r.stdout, "\n")
-	if r.code != 0 || len(lines) != 5 || lines[0] != line("ID", "Accounts made", "Works until") ||
-		!strings.HasPrefix(lines[1], start(third, "0 of 100")) || !strings.HasPrefix(lines[2], start(second, "0 of 3")) ||
-		!strings.HasPrefix(lines[3], start(first, "0 of 1")) {
-		t.Errorf("invite list = %d, %q; want a line naming the columns, then the three, the newest first", r.code, r.stdout)
-	}
-
-	wantSaidLogging(t, s.run(t, "invite", "revoke", second), "The invite "+second+" no longer works. The accounts it made are kept.\n",
-		logged{level: "INFO", msg: "invite withdrawn with pisati invite revoke", fields: map[string]string{"invite": second}})
-	if r := s.run(t, "invite", "list"); !strings.Contains(r.stdout, line(second, "0 of 3", "no longer works")) {
-		t.Errorf("invite list after the withdrawal = %q, want the invite as no longer working", r.stdout)
-	}
-
-	// An account's invite is the account's own to withdraw.
+	// An account's invite, which the operator lists and withdraws too.
 	ada := makeAccount(t, s.state, "ada", account.RoleAdmin, account.StateActive)
 	var b [16]byte
 	b[0] = 7
@@ -131,22 +115,44 @@ func TestInviteCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	execIn(t, s.state, `INSERT INTO invites (public_id, token_hash, maker_id, made_by, max_uses, expires_at, created_at)
-		VALUES (?, x'07', ?, 'user', 1, 4102444800000, 1)`, adas.String(), ada.ID)
+		VALUES (?, x'07', ?, 'user', 2, 4102444800000, 1)`, adas.String(), ada.ID)
+
+	r := s.run(t, "invite", "list")
+	line := func(id, by, made, until string) string {
+		return fmt.Sprintf("%-26s  %-30s  %-13s  %s\n", id, by, made, until)
+	}
+	start := func(id, by, made string) string { return strings.TrimSuffix(line(id, by, made, ""), "\n") }
+	lines := strings.SplitAfter(r.stdout, "\n")
+	if r.code != 0 || len(lines) != 6 || lines[0] != line("ID", "Made by", "Accounts made", "Works until") ||
+		lines[1] != line(adas.String(), "ada", "0 of 2", "1 January 2100, 00:00 UTC") ||
+		!strings.HasPrefix(lines[2], start(third, "the operator", "0 of 100")) ||
+		!strings.HasPrefix(lines[3], start(second, "the operator", "0 of 3")) ||
+		!strings.HasPrefix(lines[4], start(first, "the operator", "0 of 1")) {
+		t.Errorf("invite list = %d, %q; want a line naming the columns, then every invite, the newest first", r.code,
+			r.stdout)
+	}
+
+	for _, id := range []string{second, adas.String()} {
+		wantSaidLogging(t, s.run(t, "invite", "revoke", id), "The invite "+id+" no longer works. The accounts it made are kept.\n",
+			logged{level: "INFO", msg: "invite withdrawn with pisati invite revoke", fields: map[string]string{"invite": id}})
+	}
+	r = s.run(t, "invite", "list")
+	for _, want := range []string{line(second, "the operator", "0 of 3", "no longer works"), line(adas.String(), "ada", "0 of 2",
+		"no longer works")} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("invite list after the withdrawals = %q, want %q in it", r.stdout, want)
+		}
+	}
 	b[0] = 8
 	none, err := account.NewPublicID(b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []account.PublicID{adas, none} {
-		wantRefused(t, s.run(t, "invite", "revoke", id.String()), "pisati: there is no invite with the ID "+id.String()+
-			" made with pisati invite create. Run pisati invite list to see them.")
-	}
+	wantRefused(t, s.run(t, "invite", "revoke", none.String()), "pisati: there is no invite with the ID "+none.String()+
+		". Run pisati invite list to see every invite.")
 	wantRefused(t, s.run(t, "invite", "revoke", "nonsense"), `pisati: "nonsense" is not an invite's ID: an ID has 26 `+
 		`letters and digits, as pisati invite list shows it.`)
-	if n := query(t, s.state, `SELECT count(*) FROM invites WHERE revoked_at IS NOT NULL`); n != 1 {
-		t.Errorf("%d invites withdrawn, want 1", n)
-	}
-	if r := s.run(t, "invite", "list"); strings.Contains(r.stdout, adas.String()) {
-		t.Errorf("invite list names an account's invite: %q", r.stdout)
+	if n := query(t, s.state, `SELECT count(*) FROM invites WHERE revoked_at IS NOT NULL`); n != 2 {
+		t.Errorf("%d invites withdrawn, want 2", n)
 	}
 }

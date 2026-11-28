@@ -31,6 +31,9 @@ const (
 	// DefaultInviteUses is how many accounts an invite makes when its
 	// maker does not say: 1.
 	DefaultInviteUses = 1
+	// InvitesShown is how many invites Page gives at most: 200, as the
+	// security page shows the newest 200 events.
+	InvitesShown = 200
 	// InviteKept is how long an invite is kept once it no longer works,
 	// so that its maker still sees what it made: 30 days, after which
 	// Sweep deletes it.
@@ -141,11 +144,14 @@ var (
 	_ InviteMaker = (*MakerOperator)(nil)
 )
 
-// Invite is an invite as its maker sees it: its public ID; Uses, how many
-// accounts it has made, of MaxUses; when it stops working; and whether it
-// has ended: withdrawn, run out of time, or used up.
+// Invite is an invite as its maker sees it: its public ID; Maker, the
+// username of the account that made it, the zero Username for one the
+// operator made; Uses, how many accounts it has made, of MaxUses; when it
+// stops working; and whether it has ended: withdrawn, run out of time, or
+// used up.
 type Invite struct {
 	ID            account.PublicID
+	Maker         account.Username
 	Uses, MaxUses int
 	Expires       time.Time
 	Ended         bool
@@ -386,9 +392,9 @@ func (i *Invites) insert(ctx context.Context, q *storedb.Queries, m maker, spec 
 // reads them, rowBatch at a time, so that it holds no more than that many
 // however many there are: for an account, the invites it made, which any
 // full session of it lists, whatever its role and the invites setting
-// now; for the operator, those made with the command line. It returns
-// makerOf's errors, and stops at the first error each returns, and
-// returns it.
+// now; for the operator, every invite, whoever made it, each naming its
+// maker. It returns makerOf's errors, and stops at the first error each
+// returns, and returns it.
 func (i *Invites) List(ctx context.Context, by InviteMaker, each func(Invite) error) error {
 	if err := i.Made(); err != nil {
 		return err
@@ -407,14 +413,11 @@ func (i *Invites) List(ctx context.Context, by InviteMaker, each func(Invite) er
 			return fmt.Errorf("the invites cannot be read from the database: %w", err)
 		}
 		for _, r := range rows {
-			public, err := parsePublicID(r.PublicID)
+			inv, err := inviteOf(storedb.ShownInvitesOfRow(r), now)
 			if err != nil {
-				return fmt.Errorf("an invite in the database cannot be read: %w", err)
+				return err
 			}
-			if err := each(Invite{
-				ID: public, Uses: int(r.Uses), MaxUses: int(r.MaxUses), Expires: time.UnixMilli(r.ExpiresAt).UTC(),
-				Ended: r.RevokedAt.Valid || r.ExpiresAt <= now.UnixMilli() || r.Uses >= r.MaxUses,
-			}); err != nil {
+			if err := each(inv); err != nil {
 				return err
 			}
 			before = r.ID
@@ -425,13 +428,68 @@ func (i *Invites) List(ctx context.Context, by InviteMaker, each func(Invite) er
 	}
 }
 
+// inviteOf returns the Invite a row of ShownInvitesOf holds, as it is at
+// now, or an error for a row that holds what this Pisati does not write.
+// ListInvitesOf's rows are converted to it, whose columns they share.
+func inviteOf(r storedb.ShownInvitesOfRow, now time.Time) (Invite, error) {
+	public, err := parsePublicID(r.PublicID)
+	if err != nil {
+		return Invite{}, fmt.Errorf("an invite in the database cannot be read: %w", err)
+	}
+	var maker account.Username
+	if r.Maker.Valid {
+		if maker, err = account.ParseUsername(r.Maker.String); err != nil {
+			return Invite{}, fmt.Errorf("an invite in the database cannot be read: its maker's username: %w", err)
+		}
+	}
+	return Invite{
+		ID: public, Maker: maker, Uses: int(r.Uses), MaxUses: int(r.MaxUses), Expires: time.UnixMilli(r.ExpiresAt).UTC(),
+		Ended: r.RevokedAt.Valid || r.ExpiresAt <= now.UnixMilli() || r.Uses >= r.MaxUses,
+	}, nil
+}
+
+// Page returns the invites by has made, as its invites page shows them,
+// InvitesShown at most: every one that has not ended, the newest first,
+// then those that have, the newest first, as many as are left room for.
+// It reads no more rows than it returns. It returns makerOf's errors.
+func (i *Invites) Page(ctx context.Context, by InviteMaker) ([]Invite, error) {
+	if err := i.Made(); err != nil {
+		return nil, err
+	}
+	m, err := makerOf(by)
+	if err != nil {
+		return nil, err
+	}
+	now := i.clock()
+	var page []Invite
+	for _, live := range []int64{1, 0} {
+		rows, err := i.store.Queries().ShownInvitesOf(ctx, storedb.ShownInvitesOfParams{
+			MakerID: m.id, Now: now.UnixMilli(), Live: live, Batch: int64(InvitesShown - len(page)),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("the invites cannot be read from the database: %w", err)
+		}
+		for _, r := range rows {
+			inv, err := inviteOf(r, now)
+			if err != nil {
+				return nil, err
+			}
+			page = append(page, inv)
+		}
+		if len(page) >= InvitesShown {
+			break
+		}
+	}
+	return page, nil
+}
+
 // Revoke withdraws the invite id, by, so that it no longer works: an
 // account's own, which any full session of it withdraws, stepped up or
 // not, and whatever its role and the invites setting now; or, for the
-// operator, one made with the command line. An invite withdrawn already
-// changes nothing. One that is not by's, or does not exist, is a
-// *NotFound; and makerOf's errors are returned. An account's withdrawal is
-// told to the operator's log.
+// operator, any invite, whoever made it. An invite withdrawn already
+// changes nothing. One that is not by's to withdraw, or does not exist,
+// is a *NotFound; and makerOf's errors are returned. An account's
+// withdrawal is told to the operator's log.
 func (i *Invites) Revoke(ctx context.Context, by InviteMaker, id account.PublicID) error {
 	if err := i.Made(); err != nil {
 		return err
@@ -465,27 +523,31 @@ func (i *Invites) Revoke(ctx context.Context, by InviteMaker, id account.PublicI
 }
 
 // Check returns what the page of the invite t shows, and changes nothing,
-// so that a chat's preview of the link leaves it as it was: an invite that
-// does not exist, has run out of time, been withdrawn or used up, or
-// whose maker is an account that is not active, is a *NotFound, as each
-// is an invite that does not work, and the zero Token is one too, which
-// reads no database.
+// so that a chat's preview of the link leaves it as it was. An invite that
+// does not work is a *NotFound: one that does not exist, has run out of
+// time, been withdrawn or used up, or whose maker is an account that may
+// no longer make invites, as inviteWorks judges it now; and the zero Token
+// is one too, which reads no database.
 func (i *Invites) Check(ctx context.Context, t auth.Token) (InviteView, error) {
 	if err := i.Made(); err != nil {
 		return InviteView{}, err
 	}
-	digest := t.Digest()
-	if digest == (auth.Digest{}) {
+	if t.Digest() == (auth.Digest{}) {
 		return InviteView{}, &NotFound{}
 	}
-	expires, err := i.store.Queries().LiveInvite(ctx, storedb.LiveInviteParams{TokenHash: digest[:], Now: i.clock().UnixMilli()})
-	if errors.Is(err, sql.ErrNoRows) {
-		return InviteView{}, &NotFound{}
-	}
+	q := i.store.Queries()
+	set, err := settingsIn(ctx, q)
 	if err != nil {
-		return InviteView{}, fmt.Errorf("the invite cannot be read from the database: %w", err)
+		return InviteView{}, err
 	}
-	return InviteView{Expires: time.UnixMilli(expires).UTC()}, nil
+	row, ok, err := liveInvite(ctx, q, t, i.clock(), set)
+	switch {
+	case err != nil:
+		return InviteView{}, err
+	case !ok:
+		return InviteView{}, &NotFound{}
+	}
+	return InviteView{Expires: time.UnixMilli(row.ExpiresAt).UTC()}, nil
 }
 
 // takenInvite is an invite one of whose uses a new account has taken: its
@@ -495,22 +557,73 @@ type takenInvite struct {
 	public account.PublicID
 }
 
-// takeInviteUse takes one use of the invite t, through q, at now, when it
-// works, as Check says, and returns it; or false, taking nothing, when it
-// does not, the zero Token among them.
-func takeInviteUse(ctx context.Context, q *storedb.Queries, t auth.Token, now time.Time) (takenInvite, bool, error) {
+// liveInvite returns the row of the invite t, through q, when it works at
+// now: it has not ended, and inviteWorks says its maker may still make
+// invites under set, the site's settings as the caller read them through
+// q; or false, when it does not, the zero Token among them, which reads
+// nothing.
+func liveInvite(ctx context.Context, q *storedb.Queries, t auth.Token, now time.Time, set account.Settings) (
+	storedb.LiveInviteRow, bool, error,
+) {
 	digest := t.Digest()
 	if digest == (auth.Digest{}) {
-		return takenInvite{}, false, nil
+		return storedb.LiveInviteRow{}, false, nil
 	}
-	row, err := q.TakeInviteUse(ctx, storedb.TakeInviteUseParams{
-		Now: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}, TokenHash: digest[:],
-	})
+	row, err := q.LiveInvite(ctx, storedb.LiveInviteParams{TokenHash: digest[:], Now: now.UnixMilli()})
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return takenInvite{}, false, nil
+		return storedb.LiveInviteRow{}, false, nil
+	case err != nil:
+		return storedb.LiveInviteRow{}, false, fmt.Errorf("the invite cannot be read from the database: %w", err)
+	}
+	works, err := inviteWorks(row, set)
+	if err != nil || !works {
+		return storedb.LiveInviteRow{}, false, err
+	}
+	return row, true, nil
+}
+
+// inviteWorks reports whether the maker of row, an invite that has not
+// ended, still lets it work under set: always for the operator's, and for
+// an account's only while the account is active and may make invites, as
+// account.CanInvite says of its role now. An invite works only while its
+// maker could make it again.
+func inviteWorks(row storedb.LiveInviteRow, set account.Settings) (bool, error) {
+	if !row.MakerRole.Valid {
+		return true, nil
+	}
+	var errs []error
+	role, err := account.ParseRole(row.MakerRole.String)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	state, err := account.ParseState(row.MakerState.String)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	if err := errors.Join(errs...); err != nil {
+		return false, fmt.Errorf("an invite's maker in the database cannot be read: %w", err)
+	}
+	return state == account.StateActive && account.CanInvite(role, set), nil
+}
+
+// takeInviteUse takes one use of the invite t, through q, at now, when it
+// works, as liveInvite says under set, the settings the caller's
+// transaction read, and returns it; or false, taking nothing, when it does
+// not, the zero Token among them.
+func takeInviteUse(ctx context.Context, q *storedb.Queries, t auth.Token, now time.Time, set account.Settings) (
+	takenInvite, bool, error,
+) {
+	row, ok, err := liveInvite(ctx, q, t, now, set)
+	if err != nil || !ok {
+		return takenInvite{}, false, err
+	}
+	n, err := q.TakeInviteUse(ctx, storedb.TakeInviteUseParams{Now: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}, ID: row.ID})
+	switch {
 	case err != nil:
 		return takenInvite{}, false, fmt.Errorf("a use of the invite cannot be taken in the database: %w", err)
+	case n == 0:
+		return takenInvite{}, false, nil
 	}
 	public, err := parsePublicID(row.PublicID)
 	if err != nil {
