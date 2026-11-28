@@ -28,11 +28,15 @@ const (
 	setupTokenSetting = "setup.token_file (PISATI_SETUP_TOKEN_FILE)"
 	// setupTokenHow says what a setup token holds, and how to make one.
 	setupTokenHow = "It must hold at least 32 random bytes, written in base64. Make one with: openssl rand -base64 32"
-	// setupTokenModes is what to do about a file others may change, or
-	// read.
-	setupTokenModes = "Give it mode 0400, or 0440 to let its group read it, and make the user or the group that runs " +
-		"Pisati its owner"
 )
+
+// setupTokenSecret is the setup token, as a refusal of its file names it.
+func setupTokenSecret() namedSecret {
+	return namedSecret{
+		noun: "setup token", max: setupTokenFileMax,
+		missing: "Check that it names the file that holds the setup token, or remove the setting once the site is set up",
+	}
+}
 
 // loadSetupToken returns the setup token src says where to read, from the
 // file it names or the credential in creds, or the zero SetupToken for
@@ -68,14 +72,14 @@ func loadSetupToken(ctx context.Context, src config.SecretSource, creds fs.FS, l
 		in = "the file that " + setupTokenSetting + " names"
 		text, shared, err = readSetupTokenFile(ctx, s.Path, where)
 		if err == nil && shared {
-			log.WarnContext(ctx, "setup token file readable by others", "path", s.Path, "fix", setupTokenModes)
+			log.WarnContext(ctx, "setup token file readable by others", "path", s.Path, "fix", secretModes)
 		}
 	case config.FromCredential:
 		where = "the credential " + s.Name
 		in = where
 		text, shared, err = readSetupTokenCredential(ctx, creds, s.Name, where)
 		if err == nil && shared {
-			log.WarnContext(ctx, "setup token file readable by others", "credential", s.Name, "fix", setupTokenModes)
+			log.WarnContext(ctx, "setup token file readable by others", "credential", s.Name, "fix", secretModes)
 		}
 	default:
 		// config.Load returns no other source: a bug.
@@ -109,7 +113,7 @@ func loadSetupToken(ctx context.Context, src config.SecretSource, creds fs.FS, l
 // loadSetupToken says, and reports whether others can read it. where names
 // it in an error.
 func readSetupTokenFile(ctx context.Context, path, where string) ([]byte, bool, error) {
-	c, err := secretfile.FromFile(ctx, path, setupTokenRules(where))
+	c, err := secretfile.FromFile(ctx, path, setupTokenSecret().rules(where))
 	return c.Bytes, c.OthersRead, err
 }
 
@@ -121,56 +125,8 @@ func readSetupTokenCredential(ctx context.Context, creds fs.FS, name, where stri
 		return nil, false, fmt.Errorf("the setup token was to come from the credential %s, but there is no credentials "+
 			"directory, which is a bug in Pisati", name)
 	}
-	c, err := secretfile.FromCredential(ctx, creds, name, setupTokenRules(where))
+	c, err := secretfile.FromCredential(ctx, creds, name, setupTokenSecret().rules(where))
 	return c.Bytes, c.OthersRead, err
-}
-
-// setupTokenRules returns the rules a setup token's file is read by,
-// where naming it in each refusal: a regular file that neither its group
-// nor others can change, of at most setupTokenFileMax bytes.
-func setupTokenRules(where string) secretfile.Rules {
-	return secretfile.Rules{
-		Max: setupTokenFileMax,
-		Refuse: func(p secretfile.Problem) error {
-			switch p := p.(type) {
-			case *secretfile.Stopped:
-				return p.Err
-			case *secretfile.Unreadable:
-				return setupTokenUnread(p.Err, where)
-			case *secretfile.NotRegular:
-				return explain.New(nil, "Pisati cannot use %s, because it is not a regular file. Give the path of the "+
-					"regular file that holds the setup token", where)
-			case *secretfile.OthersMayChange:
-				return explain.New(nil, "Pisati cannot use %s, because its mode, %04o, lets users other than its owner "+
-					"change it. %s", where, p.Mode, setupTokenModes)
-			case *secretfile.TooLarge:
-				return explain.New(nil, "Pisati cannot use %s, because it holds more than %s, which is far more than "+
-					"a setup token needs. Check that it is the right file. Pisati does not show what it holds", where,
-					explain.Bytes(setupTokenFileMax))
-			}
-			return fmt.Errorf("secretfile gave a problem of the type %T, which serve does not know, which is a bug in "+
-				"Pisati", p)
-		},
-	}
-}
-
-// setupTokenUnread is the error for where, a setup token's file, that err
-// says Pisati cannot open or read.
-func setupTokenUnread(err error, where string) error {
-	reason := err
-	if pe, ok := errors.AsType[*fs.PathError](err); ok {
-		reason = pe.Err
-	}
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return explain.New(reason, "Pisati cannot read %s, because there is no such file. Check that it names the file that "+
-			"holds the setup token, or remove the setting once the site is set up", where)
-	case errors.Is(err, fs.ErrPermission):
-		return explain.New(reason, "Pisati cannot read %s, because the operating system does not let the user that runs "+
-			"Pisati read it. That user needs permission to read the file, and to enter every directory above it", where)
-	}
-	return explain.New(reason, "Pisati cannot read %s: %s. Check that it names the file that holds the setup token, and "+
-		"that the user that runs Pisati can read it", where, reason)
 }
 
 // setupLine logs, as serve starts, what the operator should know of the

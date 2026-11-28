@@ -24,11 +24,16 @@ const clientSecretFileMax = 1 << 10
 const (
 	// clientSecretSetting names the setting that names the file.
 	clientSecretSetting = "oidc.client_secret_file (PISATI_OIDC_CLIENT_SECRET_FILE)"
-	// clientSecretModes is what to do about a file others may change, or
-	// read.
-	clientSecretModes = "Give it mode 0400, or 0440 to let its group read it, and make the user or the group that runs " +
-		"Pisati its owner"
 )
+
+// clientSecret is the OIDC client secret, as a refusal of its file names
+// it.
+func clientSecret() namedSecret {
+	return namedSecret{
+		noun: "client secret", max: clientSecretFileMax,
+		missing: "Check that it names the file that holds the client secret the provider gave Pisati",
+	}
+}
 
 // loadClientSecret returns the OIDC provider's client secret from where
 // src says it is, the file it names or the credential in creds, or the
@@ -51,7 +56,7 @@ func loadClientSecret(ctx context.Context, src config.SecretSource, creds fs.FS,
 	case config.FromFile:
 		where = "the client secret file " + s.Path + ", which " + clientSecretSetting + " names"
 		named = []any{"path", s.Path}
-		c, err = secretfile.FromFile(ctx, s.Path, clientSecretRules(where))
+		c, err = secretfile.FromFile(ctx, s.Path, clientSecret().rules(where))
 	case config.FromCredential:
 		if creds == nil {
 			return config.Secret{}, fmt.Errorf("the client secret was to come from the credential %s, but there is no "+
@@ -59,7 +64,7 @@ func loadClientSecret(ctx context.Context, src config.SecretSource, creds fs.FS,
 		}
 		where = "the credential " + s.Name
 		named = []any{"credential", s.Name}
-		c, err = secretfile.FromCredential(ctx, creds, s.Name, clientSecretRules(where))
+		c, err = secretfile.FromCredential(ctx, creds, s.Name, clientSecret().rules(where))
 	case config.Generated:
 		return config.Secret{}, errors.New("the client secret was to be generated, as only the main key ever is, which " +
 			"is a bug in Pisati")
@@ -83,54 +88,7 @@ func loadClientSecret(ctx context.Context, src config.SecretSource, creds fs.FS,
 			"Pisati does not show what it holds", where)
 	}
 	if c.OthersRead {
-		log.WarnContext(ctx, "OIDC client secret file readable by others", append(named, "fix", clientSecretModes)...)
+		log.WarnContext(ctx, "OIDC client secret file readable by others", append(named, "fix", secretModes)...)
 	}
 	return config.NewSecret(text)
-}
-
-// clientSecretRules returns the rules the client secret's file is read
-// by, where naming it in each refusal.
-func clientSecretRules(where string) secretfile.Rules {
-	return secretfile.Rules{
-		Max: clientSecretFileMax,
-		Refuse: func(p secretfile.Problem) error {
-			switch p := p.(type) {
-			case *secretfile.Stopped:
-				return p.Err
-			case *secretfile.Unreadable:
-				return clientSecretUnread(p.Err, where)
-			case *secretfile.NotRegular:
-				return explain.New(nil, "Pisati cannot use %s, because it is not a regular file. Give the path of the "+
-					"regular file that holds the client secret", where)
-			case *secretfile.OthersMayChange:
-				return explain.New(nil, "Pisati cannot use %s, because its mode, %04o, lets users other than its owner "+
-					"change it. %s", where, p.Mode, clientSecretModes)
-			case *secretfile.TooLarge:
-				return explain.New(nil, "Pisati cannot use %s, because it holds more than %s, which is far more than "+
-					"a client secret needs. Check that it is the right file. Pisati does not show what it holds", where,
-					explain.Bytes(clientSecretFileMax))
-			}
-			return fmt.Errorf("secretfile gave a problem of the type %T, which serve does not know, which is a bug in "+
-				"Pisati", p)
-		},
-	}
-}
-
-// clientSecretUnread is the error for where, the client secret's file,
-// that err says Pisati cannot open or read.
-func clientSecretUnread(err error, where string) error {
-	reason := err
-	if pe, ok := errors.AsType[*fs.PathError](err); ok {
-		reason = pe.Err
-	}
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return explain.New(reason, "Pisati cannot read %s, because there is no such file. Check that it names the file "+
-			"that holds the client secret the provider gave Pisati", where)
-	case errors.Is(err, fs.ErrPermission):
-		return explain.New(reason, "Pisati cannot read %s, because the operating system does not let the user that runs "+
-			"Pisati read it. That user needs permission to read the file, and to enter every directory above it", where)
-	}
-	return explain.New(reason, "Pisati cannot read %s: %s. Check that it names the file that holds the client secret, "+
-		"and that the user that runs Pisati can read it", where, reason)
 }

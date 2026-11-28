@@ -292,11 +292,12 @@ func TestLoadClientSecret(t *testing.T) {
 	}{
 		"too large": {
 			path: func(t *testing.T) string { return writeClientSecret(t, strings.Repeat("s", 1025), 0o400) },
-			want: "because it holds more than 1,024 bytes",
+			want: "because it holds more than 1,024 bytes, which is far more than a client secret needs. Check that " +
+				"it is the right file. Pisati does not show what it holds",
 		},
 		"a directory": {
 			path: func(t *testing.T) string { return t.TempDir() },
-			want: "because it is not a regular file",
+			want: "because it is not a regular file. Give the path of the regular file that holds the client secret",
 		},
 		"unreadable": {
 			path: func(t *testing.T) string { return writeClientSecret(t, clientSecretSeed, 0o000) },
