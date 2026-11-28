@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/a-h/templ"
 
@@ -79,7 +80,7 @@ func enrolViewOf(l msg.Lang, v app.EnrolView) enrolView {
 			e.password = true
 		case app.ChooseTOTP:
 			e.totp = true
-		case app.ChooseProve:
+		case app.ChooseProve, app.ChooseCodeThenPasskey:
 			e.prove = true
 		}
 	}
@@ -144,6 +145,19 @@ func (s *Site) showEnrolWith(w http.ResponseWriter, r *http.Request, status int,
 	if v.Scope == account.ScopeFull {
 		redirectTo(w, accountPath)
 		return
+	}
+	// Once the app's code has begun the passkey's add, the page runs its
+	// ceremony.
+	if slices.Contains(v.Offers, app.ChooseCodeThenPasskey) {
+		flow, _ := flowToken(r, s.flows)
+		adding, err := s.passkeys.Adding(r.Context(), sess, flow)
+		if err != nil {
+			s.WriteError(w, r, err)
+			return
+		}
+		if adding {
+			v = v.CodeGiven()
+		}
 	}
 	l := msg.English
 	e := enrolViewOf(l, s.offeredHere(v))
@@ -582,12 +596,21 @@ func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := msg.English
+	sess, _ := SessionFrom(r.Context())
+	v, err := s.enrolment.View(sess)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	if slices.Contains(v.Offers, app.ChooseCodeThenPasskey) {
+		s.codeThenPasskey(w, r, sess, form.Get(string(codeField)))
+		return
+	}
 	code, ok := parseSecondCode(form.Get(string(codeField)))
 	if !ok {
 		s.showEnrol(w, r, http.StatusOK, msg.InvalidReason(l, app.Malformed))
 		return
 	}
-	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
 	res, err := s.enrolment.ProveTOTP(r.Context(), sess, code, deviceCookie(r, s.throttle), flow)
 	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCode {
@@ -619,4 +642,29 @@ func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, fmt.Errorf("app.Enrolment.ProveTOTP gave %T, which web does not know, which is a bug in "+
 			"Pisati", res))
 	}
+}
+
+// codeThenPasskey answers the code that the enrolment page asks for
+// before a passkey, as app.ChooseCodeThenPasskey says: typed, exactly as
+// given, it goes to app.Passkeys.BeginAdd, which checks it as the sign-in
+// and security page's current code is checked, with its throttle. The
+// right one sets the cookie of the passkey's add and sends the browser
+// back to the page, which then runs its ceremony; a wrong one gets the
+// page again, saying so; one the throttle holds back, the page that says
+// to wait.
+func (s *Site) codeThenPasskey(w http.ResponseWriter, r *http.Request, sess app.Session, typed string) {
+	l := msg.English
+	prev, _ := flowToken(r, s.flows)
+	c, err := s.passkeys.BeginAdd(r.Context(), sess, &app.TypedCurrent{Value: typed}, prev, deviceCookie(r, s.throttle))
+	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Reason == app.Wrong {
+		s.signIns.Count(r.Context(), telemetry.SignInWrong)
+		s.showEnrol(w, r, http.StatusOK, msg.InvalidReason(l, app.Wrong))
+		return
+	}
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	http.SetCookie(w, &c)
+	redirectTo(w, enrolPath)
 }

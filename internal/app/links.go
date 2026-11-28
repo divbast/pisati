@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
@@ -193,9 +194,14 @@ type LinkView struct {
 // UsedLink is what spending a one-time link gives its browser: Session,
 // the cookie of a new session that may only set up how its account signs
 // in, which the browser sets in place of the one it had; and Device, the
-// browser's new device cookie for the account.
+// browser's new device cookie for the account. When SignIn is true, the
+// account has nothing to set up, and kept a way to sign in, as a reset of
+// its password while password sign-in is off leaves one with a passkey
+// or a link to the provider: then no session starts, Session is the
+// cookie that expires the browser's, and the browser goes to sign in.
 type UsedLink struct {
 	Session, Device http.Cookie
+	SignIn          bool
 }
 
 // LinksDeps is what NewLinks builds Links from, each required: the store
@@ -209,6 +215,9 @@ type LinksDeps struct {
 	Throttle *Throttle
 	Logger   *slog.Logger
 	Clock    func() time.Time
+	// Passwords is whether a password signs in, on unless the operator
+	// turned it off, as the enrolment a link starts offers.
+	Passwords config.PasswordSignIn
 }
 
 // Links shows and spends the one-time links that the operator's pisati
@@ -230,6 +239,8 @@ type Links struct {
 	throttle *Throttle
 	logger   *slog.Logger
 	clock    func() time.Time
+	// passwords is whether a password signs in.
+	passwords config.PasswordSignIn
 }
 
 // NewLinks returns the Links d describes, or an error naming each of d's
@@ -262,6 +273,7 @@ func NewLinks(d LinksDeps) (*Links, error) {
 	}
 	return &Links{
 		store: d.Store, sessions: d.Sessions, log: d.Log, throttle: d.Throttle, logger: d.Logger, clock: d.Clock,
+		passwords: d.Passwords,
 	}, nil
 }
 
@@ -388,7 +400,10 @@ func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.
 }
 
 // The messages the operator's log tells of a link with.
-const linkUsed = "one-time link used, and its browser sent to set up how the account signs in"
+const (
+	linkUsed = "one-time link used, and its browser sent to set up how the account signs in"
+	linkKept = "one-time link used, and its browser sent to sign in with the way the account kept"
+)
 
 // spend is Use's change, inside the transaction q runs in, for acct, the
 // account of a link of purpose p just deleted.
@@ -416,12 +431,32 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 	if _, err := l.sessions.endAll(ctx, q, ops, acct.ID, acct.PublicID, endLinkUsed); err != nil {
 		return UsedLink{}, err
 	}
-	session, err := l.sessions.renew(ctx, q, ops, acct.ID, auth.MethodEnrolment, agent, startLink)
+	// After the reset forgot every browser, so that this one is known.
+	fresh, _, err := l.throttle.succeed(ctx, q, acct.ID, device)
 	if err != nil {
 		return UsedLink{}, err
 	}
-	// After the reset forgot every browser, so that this one is known.
-	fresh, _, err := l.throttle.succeed(ctx, q, acct.ID, device)
+	now, ok, err := accountIn(ctx, q, acct.ID)
+	switch {
+	case err != nil:
+		return UsedLink{}, err
+	case !ok:
+		return UsedLink{}, &NotFound{}
+	}
+	// An account that the reset left with nothing to set up, as one that
+	// kept a passkey or a link to the provider while password sign-in is
+	// off, signs in that way: a session here would be a page with no way on.
+	o, err := offers(account.ScopeEnrol, now, startLink, l.passwords)
+	if err != nil {
+		return UsedLink{}, err
+	}
+	if len(o) == 0 {
+		ops.add(func(ctx context.Context) {
+			l.logger.InfoContext(ctx, linkKept, "account", acct.PublicID.String(), "purpose", p.String())
+		})
+		return UsedLink{Session: l.sessions.Clear(), Device: fresh, SignIn: true}, nil
+	}
+	session, err := l.sessions.renew(ctx, q, ops, acct.ID, auth.MethodEnrolment, agent, startLink)
 	if err != nil {
 		return UsedLink{}, err
 	}

@@ -528,6 +528,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	links, err := app.NewLinks(app.LinksDeps{
 		Store: st.db, Sessions: sessions, Log: securityLog, Throttle: throttle, Logger: log, Clock: h.Clock,
+		Passwords: cfg.Auth.PasswordSignIn,
 	})
 	if err != nil {
 		return nil, err

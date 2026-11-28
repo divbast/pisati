@@ -166,11 +166,6 @@ func postForm(t *testing.T, url string) (int, string) {
 	return resp.StatusCode, string(body)
 }
 
-// TestNoOutboundWithoutOIDC serves with the default settings, and asks
-// for every page that would reach a provider: a listener standing in for
-// the network sees no connection. With a provider on that listener, the
-// same request reaches it, so the test sees a connection where one is
-// made.
 // TestNoProviderByDefault holds the default settings to make no provider,
 // and nothing that could reach one: no client, which serve would close
 // as it stops.
@@ -191,6 +186,11 @@ func TestNoProviderByDefault(t *testing.T) {
 	}
 }
 
+// TestNoOutboundWithoutOIDC serves with the default settings, and asks
+// for every page that would reach a provider: a listener standing in for
+// the network sees no connection. With a provider on that listener, the
+// same request reaches it, so the test sees a connection where one is
+// made.
 func TestNoOutboundWithoutOIDC(t *testing.T) {
 	t.Run("the default settings", func(t *testing.T) {
 		stand := newStandIn(t)

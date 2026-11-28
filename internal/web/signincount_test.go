@@ -144,9 +144,9 @@ func TestStepUpCountsEachAnswer(t *testing.T) {
 	}
 }
 
-// TestProviderCountsSignInsOnly: a flow with the provider refused is
-// counted as a wrong sign-in only when it was a sign-in; a link or a
-// step-up refused is counted nowhere.
+// TestProviderCountsSignInsOnly: a flow with the provider is counted only
+// when it was a sign-in: a link or a step-up, refused or done, is counted
+// nowhere.
 func TestProviderCountsSignInsOnly(t *testing.T) {
 	t.Parallel()
 
@@ -165,6 +165,14 @@ func TestProviderCountsSignInsOnly(t *testing.T) {
 	refused("/account/confirm/oidc", sid)
 	if got := signInCounts(t, p); !maps.Equal(got, base) {
 		t.Errorf("after a link and a step-up refused, the counts are %v, want %v", got, base)
+	}
+	p.fake.set(map[string]any{"sub": "cy-at-provider", "amr": []string{"mfa"}, "auth_time": time.Now().Unix()})
+	to, flow := p.startProvider("/account/confirm/oidc", url.Values{}, sid)
+	if w := p.callback(to, flow, sid); w.Code != http.StatusSeeOther {
+		t.Fatalf("the step-up through the provider = %d, want 303", w.Code)
+	}
+	if got := signInCounts(t, p); !maps.Equal(got, base) {
+		t.Errorf("after a step-up through the provider, the counts are %v, want %v: it is no sign-in", got, base)
 	}
 	refused("/oidc/start")
 	base["wrong"]++

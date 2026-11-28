@@ -310,7 +310,8 @@ func (o *OIDC) Offered() bool {
 }
 
 // Name returns what the site calls its provider, as the sign-in button
-// shows it; "" for a nil OIDC.
+// shows it; "" for the zero OIDC, which serve gives a site with none, and
+// for a nil one.
 func (o *OIDC) Name() string {
 	if !o.Offered() {
 		return ""

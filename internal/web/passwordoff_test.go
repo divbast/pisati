@@ -6,8 +6,10 @@ package web_test
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -75,30 +77,72 @@ func TestPasswordSignInOff(t *testing.T) {
 		}
 	})
 
-	t.Run("an account left with an app alone sets up a passkey", func(t *testing.T) {
+	t.Run("an account left with an app alone gives its code, then sets up a passkey", func(t *testing.T) {
 		t.Parallel()
 
 		c := p.account("ora", account.RoleUser)
-		p.totp(c)
+		key := p.totp(c)
 		p.exec(`UPDATE users SET enrolled_at = NULL WHERE id = ?`, c.ID)
 		enrolling := p.signIn(c, auth.MethodEnrolment, firefoxOnMac)
 		_, doc := p.page("/enrol", http.StatusOK, enrolling)
-		form := one(t, byAttr(doc, "form", "data-passkey", "create"), "the enrolment's passkey forms")
-		if action, _ := attr(form, "action"); action != "/enrol/passkey" {
-			t.Errorf("the passkey's form posts to %q, want /enrol/passkey", action)
+		if forms := byAttr(doc, "form", "action", "/enrol/prove"); len(forms) != 1 {
+			t.Errorf("the enrolment page has %d forms that ask for the app's code, want 1", len(forms))
+		}
+		if forms := byAttr(doc, "form", "data-passkey", "create"); len(forms) != 0 {
+			t.Error("the enrolment page offers a passkey before the app's code")
 		}
 		if forms := byAttr(doc, "form", "action", "/enrol/password"); len(forms) != 0 {
 			t.Error("the enrolment page offers a password")
 		}
-		opts, flow := p.options("/enrol/passkey/options", enrolling)
+		if w := p.post("/enrol/passkey/options", url.Values{}, enrolling); w.Code != http.StatusForbidden {
+			t.Errorf("a passkey's options before the app's code = %d, want 403", w.Code)
+		}
+
+		w := p.post("/enrol/prove", url.Values{"code": {"000000"}}, enrolling)
+		if w.Code != http.StatusOK || !strings.Contains(text(parse(t, w)), msg.InvalidReason(l, app.Wrong)) {
+			t.Errorf("a wrong code = %d, want the page again saying %q", w.Code, msg.InvalidReason(l, app.Wrong))
+		}
+		w = p.post("/enrol/prove", url.Values{"code": {p.code(key)}}, enrolling)
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/enrol" {
+			t.Fatalf("the app's code = %d to %q, want 303 to /enrol", w.Code, w.Header().Get("Location"))
+		}
+		flow, ok := setCookie(t, w, p.flows.CookieName())
+		if !ok {
+			t.Fatal("the app's code set no flow cookie")
+		}
+		_, doc = p.page("/enrol", http.StatusOK, enrolling, flow)
+		form := one(t, byAttr(doc, "form", "data-passkey", "create"), "the enrolment's passkey forms")
+		if action, _ := attr(form, "action"); action != "/enrol/passkey" {
+			t.Errorf("the passkey's form posts to %q, want /enrol/passkey", action)
+		}
+		opts, flow := p.options("/enrol/passkey/options", enrolling, flow)
 		resp, err := p.authn.Create(opts, passkeytest.Answer{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if w := p.ceremony("/enrol/passkey", resp, nil, enrolling, flow); w.Code != http.StatusSeeOther ||
 			w.Header().Get("Location") != "/account" {
-			t.Errorf("the passkey = %d to %q, want 303 to /account, signed in; body:\n%s", w.Code, w.Header().Get("Location"),
-				w.Body.String())
+			t.Errorf("the passkey = %d to %q, want 303 to /account, signed in", w.Code, w.Header().Get("Location"))
+		}
+	})
+
+	t.Run("a reset's link of an account that kept a passkey goes to sign in", func(t *testing.T) {
+		t.Parallel()
+
+		d := p.account("dee", account.RoleUser)
+		p.password(d, "a long enough password for dee")
+		p.passkey(d)
+		_, link, err := p.accounts.Reset(t.Context(), app.ActorOperatorCLI, d.Username, app.ResetPassword,
+			app.ResetWhenLinkUsed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := p.post("/link/"+link.Token.Reveal(), url.Values{})
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
+			t.Errorf("the link = %d to %q, want 303 to /login", w.Code, w.Header().Get("Location"))
+		}
+		if c, ok := setCookie(t, w, p.sessions.CookieName()); ok && c.MaxAge >= 0 {
+			t.Error("the link set a session cookie, want none")
 		}
 	})
 }

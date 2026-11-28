@@ -95,6 +95,10 @@ func (s *Site) linkPost(w http.ResponseWriter, r *http.Request) {
 	if used.Device.Name != "" {
 		http.SetCookie(w, &used.Device)
 	}
+	if used.SignIn {
+		redirectTo(w, signInPath)
+		return
+	}
 	redirectTo(w, enrolPath)
 }
 

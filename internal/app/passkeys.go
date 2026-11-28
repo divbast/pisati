@@ -944,7 +944,11 @@ func (p *Passkeys) addGate(s Session) error {
 		}
 	case account.ScopeRecover:
 	case account.ScopeEnrol:
-		if !lacksPasskey(s, p.passwords) {
+		after, err := p.afterCode(s)
+		if err != nil {
+			return err
+		}
+		if !after && !lacksPasskey(s, p.passwords) {
 			return &Forbidden{}
 		}
 	default:
@@ -953,20 +957,30 @@ func (p *Passkeys) addGate(s Session) error {
 	return nil
 }
 
+// afterCode reports whether s, a session that may only enrol, makes its
+// passkey only after its app's current code: its enrolment offers
+// ChooseCodeThenPasskey, while password sign-in is off, for an account a
+// reset left with no way in but the app it kept. Such an add is begun by
+// BeginAdd alone, with the code, and AddOptions and AddFinish take up no
+// other.
+func (p *Passkeys) afterCode(s Session) (bool, error) {
+	if s.Scope() != account.ScopeEnrol {
+		return false, nil
+	}
+	return codeThenPasskey(s.Scope(), s.Account(), s.start, p.passwords)
+}
+
 // lacksPasskey reports whether s, a session that may only enrol, may make
-// its account a new passkey: its account holds no method, or a password
-// or a provider with nothing beside it, as the enrolment page then offers
-// a passkey; or, while pw, password sign-in, is off, the page offers a
-// passkey in place of the new password it would offer, as to an account a
-// reset left with an app alone.
+// its account's first second factor a passkey, with nothing before it:
+// its account holds no method, or a password or a provider with nothing
+// beside it, as the enrolment page then offers a passkey while pw is
+// password sign-in.
 func lacksPasskey(s Session, pw config.PasswordSignIn) bool {
 	switch s.Account().Missing() {
 	case account.MissingFirstMethod, account.MissingSecondFactor:
 		ok, err := offered(s, pw, ChoosePasskey)
 		return ok && err == nil
 	case account.MissingNothing, account.MissingPassword:
-		ok, err := replacesPassword(s.Scope(), s.Account(), s.start, pw)
-		return ok && err == nil
 	}
 	return false
 }
@@ -981,6 +995,10 @@ func lacksPasskey(s Session, pw config.PasswordSignIn) bool {
 // prev, marked as begun after the current credential, so that
 // AddOptions takes it up for a full session, which it takes up no other
 // add for; it returns the flow's cookie. Nothing changes until AddFinish.
+// A session that may only enrol begins its add here too when it makes its
+// passkey after its app's code, as afterCode says: current is that code,
+// checked the same way, so that a reset's link alone adds no passkey to
+// an account that kept its app.
 // It returns the gate's errors, as Manage's changes do; a *Conflict for
 // an account that holds PasskeysPerAccount passkeys already; *Forbidden
 // for a current credential of another kind than Asks names; and the
@@ -992,8 +1010,14 @@ func (p *Passkeys) BeginAdd(ctx context.Context, s Session, current Current, pre
 	if err := p.ready(); err != nil {
 		return http.Cookie{}, err
 	}
-	if err := sensitive(s, p.clock()); err != nil {
+	after, err := p.afterCode(s)
+	if err != nil {
 		return http.Cookie{}, err
+	}
+	if !after {
+		if err := sensitive(s, p.clock()); err != nil {
+			return http.Cookie{}, err
+		}
 	}
 	a := s.Account()
 	if a.Methods.Passkeys >= account.PasskeysPerAccount {
@@ -1007,6 +1031,14 @@ func (p *Passkeys) BeginAdd(ctx context.Context, s Session, current Current, pre
 	full := func(now account.Account) error {
 		if now.Methods.Passkeys >= account.PasskeysPerAccount {
 			return &Conflict{}
+		}
+		// The account, as the transaction reads it, must still make its
+		// passkey after its app's code: else another session has set up a
+		// way in since.
+		if still, err := codeThenPasskey(s.Scope(), now, s.start, p.passwords); err != nil {
+			return err
+		} else if after && !still {
+			return setUpAlready()
 		}
 		return nil
 	}
@@ -1143,20 +1175,26 @@ func (p *Passkeys) current(ctx context.Context, q *storedb.Queries, ops *opLog, 
 // excluded, so that an authenticator holding one is not asked for a
 // second. For a session that may only enrol, or one after a recovery, the
 // ceremony is a new flow, which replaces the browser's, prev, and whose
-// cookie it returns; a full session takes up the add that prev names,
+// cookie it returns; a full session, and one that may only enrol that
+// makes its passkey after its app's code, as afterCode says, takes up the
+// add that prev names,
 // begun on its sign-in and security page after its current credential,
 // in place, and returns the zero http.Cookie, as the browser keeps its
-// flow cookie. It returns addGate's errors; *Forbidden for a full session
-// with no such add; and a *Conflict for an account that holds
+// flow cookie. It returns addGate's errors; *Forbidden for a session
+// that takes up an add and has none; and a *Conflict for an account that holds
 // PasskeysPerAccount passkeys already.
 func (p *Passkeys) AddOptions(ctx context.Context, s Session, prev auth.Token) (json.RawMessage, http.Cookie, error) {
 	if err := p.addGate(s); err != nil {
 		return nil, http.Cookie{}, err
 	}
+	after, err := p.afterCode(s)
+	if err != nil {
+		return nil, http.Cookie{}, err
+	}
 	user, _ := s.User()
 	var opts json.RawMessage
 	var c http.Cookie
-	err := inTx(ctx, p.store, func(q *storedb.Queries, ops *opLog) error {
+	err = inTx(ctx, p.store, func(q *storedb.Queries, ops *opLog) error {
 		acct, ok, err := accountIn(ctx, q, user)
 		switch {
 		case err != nil:
@@ -1183,7 +1221,7 @@ func (p *Passkeys) AddOptions(ctx context.Context, s Session, prev auth.Token) (
 			return err
 		}
 		st := &PasskeyState{Purpose: PasskeyAdd, Data: *data}
-		if s.Scope() != account.ScopeFull {
+		if s.Scope() != account.ScopeFull && !after {
 			c, err = p.flows.start(ctx, q, ops, prev, FlowPasskey, ForUser(user), s.Agent(), st)
 			return err
 		}
@@ -1213,7 +1251,11 @@ func (p *Passkeys) Adding(ctx context.Context, s Session, flow auth.Token) (bool
 		return false, err
 	}
 	user, ok := s.User()
-	if !ok || s.Scope() != account.ScopeFull {
+	after, err := p.afterCode(s)
+	if err != nil {
+		return false, err
+	}
+	if !ok || (s.Scope() != account.ScopeFull && !after) {
 		return false, nil
 	}
 	f, live, err := p.flows.Load(ctx, flow, FlowPasskey)
@@ -1276,6 +1318,10 @@ func (p *Passkeys) AddFinish(ctx context.Context, s Session, n NewPasskey) (Resu
 	if err != nil {
 		return nil, err
 	}
+	after, err := p.afterCode(s)
+	if err != nil {
+		return nil, err
+	}
 	user, _ := s.User()
 	var r Result
 	wrong := false
@@ -1292,7 +1338,7 @@ func (p *Passkeys) AddFinish(ctx context.Context, s Session, n NewPasskey) (Resu
 				return nil
 			}
 			return ErrFlowGone
-		case !ok, st.waiting(), st.Data.Challenge == "", s.Scope() == account.ScopeFull && !st.CredentialChecked:
+		case !ok, st.waiting(), st.Data.Challenge == "", (s.Scope() == account.ScopeFull || after) && !st.CredentialChecked:
 			return ErrFlowGone
 		}
 		acct, err := p.addable(ctx, q, s)
@@ -1397,17 +1443,18 @@ func (p *Passkeys) addable(ctx context.Context, q *storedb.Queries, s Session) (
 	case acct.Methods.Passkeys >= account.PasskeysPerAccount:
 		return account.Account{}, &Conflict{}
 	}
-	// A passkey in place of a password is still one while acct, as the
-	// transaction reads it, is still offered one; else, as for any other
-	// enrolment, acct must still lack a second factor.
-	replaces, err := replacesPassword(s.Scope(), acct, s.start, p.passwords)
+	// A passkey after the app's code is still one while acct, as the
+	// transaction reads it, still has no way in but its app; else, as for
+	// any other enrolment, acct must still lack a second factor.
+	after, err := codeThenPasskey(s.Scope(), acct, s.start, p.passwords)
 	if err != nil {
 		return account.Account{}, err
 	}
-	if !replaces {
-		if err := stillLacks(s, acct); err != nil {
-			return account.Account{}, err
-		}
+	if after {
+		return acct, nil
+	}
+	if err := stillLacks(s, acct); err != nil {
+		return account.Account{}, err
 	}
 	return acct, nil
 }

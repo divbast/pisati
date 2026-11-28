@@ -46,8 +46,8 @@ func (s *Site) logLines(l msg.Lang, events []app.Event) ([]logLine, error) {
 // eventText returns what e tells of, in l, as the catalogue words its
 // kind, with what that kind names: a sign-in's method, the factor added or
 // removed, the provider's name as it was when the event was written, the
-// role given, or the kind of reset. It is an error, a bug, for a kind web does not know, and for one
-// whose detail the catalogue has no words for.
+// role given, or the kind of reset. It is an error, a bug, for a kind web
+// does not know, and for one whose detail the catalogue has no words for.
 func (s *Site) eventText(l msg.Lang, e app.Event) (string, error) {
 	var text string
 	switch e.Kind {

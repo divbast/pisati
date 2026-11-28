@@ -155,10 +155,11 @@ func (p *pisati) storeEvents(a account.Account, from time.Time, events []loggedE
 
 // TestLogPageReadsEveryKind: the security page reads each entry by its
 // kind, with what that kind names: a sign-in's method, a factor, the
-// provider's name each event of it holds, a role and a reset's kind. A chain that does not hold
-// writes one record of it each time the page reads it, naming the account
-// and the first entry Pisati cannot vouch for, and the page lists every
-// entry all the same, with no text of its own about it.
+// provider's name each event of it holds, a role and a reset's kind. A
+// chain that does not hold writes one record of it each time the page
+// reads it, naming the account and the first entry Pisati cannot vouch
+// for, and the page lists every entry all the same, with no text of its
+// own about it.
 func TestLogPageReadsEveryKind(t *testing.T) {
 	t.Parallel()
 

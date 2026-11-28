@@ -51,7 +51,28 @@ const (
 	// of its recovery codes, for a session whose account has every factor
 	// it needs, but that has proved only one.
 	ChooseProve
+	// ChooseCodeThenPasskey is the current code of the account's
+	// authenticator app, then a passkey, while password sign-in is off,
+	// for an account that a reset left with no way to sign in but the app
+	// it kept: the app's code begins the passkey's add, as
+	// Passkeys.BeginAdd says, so that a reset's link alone never gets past
+	// the app.
+	ChooseCodeThenPasskey
 )
+
+// CodeGiven returns v as the page shows it once the app's code has begun
+// the passkey's add that ChooseCodeThenPasskey offers: the passkey's
+// ceremony in place of the code.
+func (v EnrolView) CodeGiven() EnrolView {
+	offers := slices.Clone(v.Offers)
+	for i, c := range offers {
+		if c == ChooseCodeThenPasskey {
+			offers[i] = ChoosePasskey
+		}
+	}
+	v.Offers = offers
+	return v
+}
 
 // EnrolView is what the enrolment page shows a session: what its account
 // must still set up, what the session may do, and the ways the page
@@ -256,8 +277,8 @@ func (e *Enrolment) gate(s Session) error {
 //     sign-in and security page, which asks for its current one first.
 //
 // While the operator has turned password sign-in off, no offer sets a
-// password, and a new password is offered as a passkey instead, as
-// offers says.
+// password, and a new password becomes the app's code and then a passkey
+// for an account with no way in but its app, as offers says.
 func (e *Enrolment) View(s Session) (EnrolView, error) {
 	if err := e.gate(s); err != nil {
 		return EnrolView{}, err
@@ -275,11 +296,15 @@ func (e *Enrolment) View(s Session) (EnrolView, error) {
 // account that lacks nothing but has no password, is offered a new
 // password alone: a reset of its password removed it, and the session
 // proves nothing else, as a link signs no one in. While pw, password
-// sign-in, is off, a password and an app are not offered, and a new
-// password alone becomes a passkey: an account a reset left with no way
-// to sign in, as one with an app alone, sets up a passkey in its place,
-// so that no page is a dead end. A scope, or what a misses, that is none
-// of account's is a bug, and an error.
+// sign-in, is off, a password and an app are not offered. A new password
+// alone, for an account a reset left with no way to sign in, neither a
+// passkey nor a link to the provider, but with the app it kept, becomes
+// the app's code and then a passkey, ChooseCodeThenPasskey, as OWASP's
+// Forgot Password and MFA cheat sheets ask, so that a reset never gets
+// past a second factor kept; for an account with a way in, it is not
+// offered at all: the account signs in that way, as Links.Use sends the
+// browser to. A scope, or what a misses, that is none of account's is a
+// bug, and an error.
 func offers(scope account.Scope, a account.Account, how sessionStart, pw config.PasswordSignIn) ([]EnrolChoice,
 	error,
 ) {
@@ -292,27 +317,29 @@ func offers(scope account.Scope, a account.Account, how sessionStart, pw config.
 		switch c {
 		case ChoosePasswordTOTP:
 		case ChoosePassword:
-			if !slices.Contains(o, ChoosePasskey) {
-				off = append(off, ChoosePasskey)
+			if noWayIn(a) && a.Methods.TOTP {
+				off = append(off, ChooseCodeThenPasskey)
 			}
-		case ChoosePasskey, ChooseTOTP, ChooseProve:
+		case ChoosePasskey, ChooseTOTP, ChooseProve, ChooseCodeThenPasskey:
 			off = append(off, c)
 		}
 	}
 	return off, nil
 }
 
-// replacesPassword reports whether the enrolment of a session of scope,
-// of the account a, that began as how says, offers a passkey in place of
-// the new password it would offer while pw, password sign-in, is on.
-func replacesPassword(scope account.Scope, a account.Account, how sessionStart, pw config.PasswordSignIn) (bool,
-	error,
-) {
-	if pw.Allows() {
-		return false, nil
-	}
-	o, err := offersWithPasswords(scope, a, how)
-	return slices.Contains(o, ChoosePassword) && !slices.Contains(o, ChoosePasskey), err
+// noWayIn reports whether a, while password sign-in is off, has no way
+// to sign in: no passkey, and no link to the provider. An app is a second
+// factor alone, and no way in.
+func noWayIn(a account.Account) bool {
+	return a.Methods.Passkeys == 0 && a.Methods.Providers == 0
+}
+
+// codeThenPasskey reports whether the enrolment of a session of scope, of
+// the account a, that began as how says, offers ChooseCodeThenPasskey
+// while pw is password sign-in.
+func codeThenPasskey(scope account.Scope, a account.Account, how sessionStart, pw config.PasswordSignIn) (bool, error) {
+	o, err := offers(scope, a, how, pw)
+	return slices.Contains(o, ChooseCodeThenPasskey), err
 }
 
 // offersWithPasswords returns what offers gives while password sign-in is

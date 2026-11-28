@@ -188,9 +188,9 @@ func (s *Site) afterProvider(w http.ResponseWriter, r *http.Request, res app.Res
 	by string,
 ) {
 	l := msg.English
-	// A link or a step-up the provider's answer failed is no wrong
-	// sign-in: no one typed anything wrong.
-	if _, failed := res.(*app.ProviderFailed); !failed || p == app.PurposeSignIn {
+	// Only a sign-in is counted among the sign-ins: a link or a step-up
+	// through the provider, refused, started over or done, is none.
+	if p == app.PurposeSignIn {
 		if err := s.countSignIn(r, res); err != nil {
 			s.serverError(w, r, err)
 			return

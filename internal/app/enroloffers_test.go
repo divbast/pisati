@@ -13,7 +13,9 @@ import (
 )
 
 // TestEnrolmentNeverADeadEnd: under every setting config takes, every
-// enrolment page a session can reach offers a way on. Config takes
+// enrolment page a session can reach offers a way on, and none, while
+// password sign-in is off, offers a password, or a passkey in place of
+// one to an account that has a way in. Config takes
 // password sign-in on at any base URL, and off, or off with passkeys
 // alone, only at a domain name, where passkeys are offered; a site at an
 // IP address offers no passkey, and its page drops it.
@@ -48,6 +50,13 @@ func TestEnrolmentNeverADeadEnd(t *testing.T) {
 					// holds one.
 					case !site.passkeys && m.Passkeys > 0:
 						continue
+					// While password sign-in is off, a link of an account that
+					// kept a passkey or a link to the provider, and lacks
+					// nothing, starts no session: Links.Use sends its browser to
+					// sign in that way, as TestResetLinkSignsInAWayKept holds.
+					case fromLink && !site.pw.Allows() && !m.Password && m.Passkeys+m.Providers > 0 &&
+						a.Missing() == account.MissingNothing:
+						continue
 					}
 					got, err := app.OffersOf(scope, a, how, site.pw)
 					if err != nil {
@@ -64,6 +73,10 @@ func TestEnrolmentNeverADeadEnd(t *testing.T) {
 						return c == app.ChoosePassword || c == app.ChoosePasswordTOTP
 					}) {
 						t.Errorf("%s, scope %v, %+v: the page offers a password", site.name, scope, m)
+					}
+					if slices.Contains(got, app.ChooseCodeThenPasskey) && (m.Passkeys+m.Providers > 0 || !m.TOTP) {
+						t.Errorf("%s, scope %v, %+v: the page offers the app's code then a passkey to an account "+
+							"with a way in, or with no app", site.name, scope, m)
 					}
 				}
 			}

@@ -217,8 +217,9 @@ type Site struct {
 	signups     *app.Signups
 	invites     *app.Invites
 	passkeys    *app.Passkeys
-	// oidc is the site's OIDC provider's use case: nil for a site with
-	// none, which then offers none, and whose provider routes are 404.
+	// oidc is the site's OIDC provider's use case: the zero OIDC, as serve
+	// gives a site with none, or nil, either of which offers none, and
+	// whose provider routes are 404.
 	oidc *app.OIDC
 	// passwords is whether a password signs in.
 	passwords config.PasswordSignIn
