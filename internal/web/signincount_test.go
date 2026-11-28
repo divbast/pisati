@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -140,5 +141,34 @@ func TestStepUpCountsEachAnswer(t *testing.T) {
 	wantRedirect(t, b.post("/account/confirm", confirmForm(phrase, p.code(key), "/account")), "/account", "the step-up")
 	if got := signInCounts(t, p)["signed_in"]; got != 1 {
 		t.Errorf("%d step-ups counted as signed in, want 1", got)
+	}
+}
+
+// TestProviderCountsSignInsOnly: a flow with the provider refused is
+// counted as a wrong sign-in only when it was a sign-in; a link or a
+// step-up refused is counted nowhere.
+func TestProviderCountsSignInsOnly(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{oidc: true})
+	_, sid := p.linked("cy", "cy-at-provider")
+	base := signInCounts(t, p)
+	refused := func(target string, cookies ...*http.Cookie) {
+		t.Helper()
+		to, flow := p.startProvider(target, url.Values{}, cookies...)
+		callback := strings.Replace(p.fake.follow(t, to), "state=", "state=x", 1)
+		if w := p.do(request{target: callback, cookies: append([]*http.Cookie{flow}, cookies...)}); w.Code != http.StatusOK {
+			t.Fatalf("a refused callback of %s = %d, want the page saying so", target, w.Code)
+		}
+	}
+	refused("/account/oidc/link", sid)
+	refused("/account/confirm/oidc", sid)
+	if got := signInCounts(t, p); !maps.Equal(got, base) {
+		t.Errorf("after a link and a step-up refused, the counts are %v, want %v", got, base)
+	}
+	refused("/oidc/start")
+	base["wrong"]++
+	if got := signInCounts(t, p); !maps.Equal(got, base) {
+		t.Errorf("after a sign-in refused, the counts are %v, want %v", got, base)
 	}
 }

@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -207,9 +206,15 @@ type OIDC struct {
 	clock                  func() time.Time
 	rnd                    io.Reader
 
-	// mu guards found, the provider as its discovery document gave it,
-	// nil until a fetch succeeds.
-	mu    sync.Mutex
+	// keys is the context the provider's key set is fetched under, as
+	// long as Pisati serves, which no request's end stops.
+	keys context.Context //nolint:containedctx // go-oidc's key set keeps the context it is made with for every later fetch of the keys, which outlive the request that first needs them; NewOIDC's caller gives the one that lasts as long as Pisati serves, so the fetches stop with it and carry no request's values
+	// slot, a channel of one, is held by the flow that fetches the
+	// discovery document, so that one fetch runs at a time; a flow that
+	// waits for it leaves when its own request ends. It guards found, the
+	// provider as its discovery document gave it, nil until a fetch
+	// succeeds.
+	slot  chan struct{}
 	found *discovered
 }
 
@@ -227,8 +232,9 @@ type discovered struct {
 // Secret, the zero Base, no Client, a store Open did not return, a use
 // case its constructor did not make, no Logger, Clock or Rand. It
 // reaches nothing: the provider is first asked for its discovery
-// document by the first flow.
-func NewOIDC(d OIDCDeps) (*OIDC, error) {
+// document by the first flow. The provider's keys are fetched under ctx,
+// which lasts as long as Pisati serves, and no request's.
+func NewOIDC(ctx context.Context, d OIDCDeps) (*OIDC, error) {
 	var errs []error
 	missing := func(field, what string) {
 		errs = append(errs, fmt.Errorf("app.NewOIDC was given no OIDCDeps.%s: %s, %s", field, what, bug))
@@ -293,11 +299,12 @@ func NewOIDC(d OIDCDeps) (*OIDC, error) {
 		local:  issuer.Scheme == "http",
 		client: d.Client, store: d.Store, accounts: d.Accounts, flows: d.Flows, sessions: d.Sessions, log: d.Log,
 		signIn: d.SignIn, logger: d.Logger, clock: d.Clock, rnd: d.Rand,
+		keys: ctx, slot: make(chan struct{}, 1),
 	}, nil
 }
 
 // Offered reports whether the site has a provider to sign in with: false
-// for a nil OIDC.
+// for a nil OIDC and for the zero OIDC, which a site with none is given.
 func (o *OIDC) Offered() bool {
 	return o != nil && o.store != nil
 }
@@ -335,9 +342,8 @@ const issuerSetting = "oidc.issuer (PISATI_OIDC_ISSUER)"
 func (o *OIDC) unreachable(ctx context.Context, step string, err error) Result {
 	reason, fix := "Pisati could not connect to the provider, or the provider did not answer in time",
 		"check that this machine can reach the provider, and that "+issuerSetting+" names it"
-	var mismatch *oidc.IssuerMismatchError
-	switch {
-	case errors.As(err, &mismatch):
+	switch _, mismatch := errors.AsType[*oidc.IssuerMismatchError](err); {
+	case mismatch:
 		reason, fix = "the provider's discovery document names another issuer than "+issuerSetting+" does",
 			"set "+issuerSetting+" to the issuer the provider's discovery document names, exactly"
 	case errors.Is(err, outbound.ErrAddressRefused):
@@ -357,10 +363,15 @@ var errDiscovery = errors.New("the provider's discovery document cannot be used"
 
 // discovery returns the provider as its discovery document gave it,
 // fetching the document the first time, and again after a fetch that
-// failed; a document fetched is kept.
+// failed; a document fetched is kept. While another flow fetches it, it
+// waits until that fetch ends, or returns ctx's error once ctx ends.
 func (o *OIDC) discovery(ctx context.Context) (*discovered, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
+	select {
+	case o.slot <- struct{}{}:
+	case <-ctx.Done():
+		return nil, fmt.Errorf("the request ended while it waited for the provider's discovery document: %w", ctx.Err())
+	}
+	defer func() { <-o.slot }()
 	if o.found != nil {
 		return o.found, nil
 	}
@@ -380,8 +391,9 @@ func (o *OIDC) discovery(ctx context.Context) (*discovered, error) {
 	ep := p.Endpoint()
 	for _, raw := range []string{ep.AuthURL, ep.TokenURL, meta.JWKS} {
 		if !o.endpointOK(raw) {
-			return nil, fmt.Errorf("%w: it names no authorization, token or keys endpoint, or one that is not https, "+
-				"where the issuer is", errDiscovery)
+			return nil, fmt.Errorf("%w: it names no authorization, token or keys endpoint, or one that is not https. "+
+				"Plain http is allowed only for an endpoint on this machine, and only when the issuer uses http too",
+				errDiscovery)
 		}
 	}
 	// client_secret_basic, unless the provider names only client_secret_post:
@@ -398,7 +410,8 @@ func (o *OIDC) discovery(ctx context.Context) (*discovered, error) {
 		},
 		// The key set's fetches outlive the request that first asks for
 		// them, as go-oidc keeps the keys it fetched.
-		verifier: p.VerifierContext(oidc.ClientContext(context.WithoutCancel(ctx), o.client),
+		//nolint:contextcheck // the key set keeps this context for every later fetch, so it is o.keys, which lasts as long as Pisati serves, never the request's that first asks
+		verifier: p.VerifierContext(oidc.ClientContext(o.keys, o.client),
 			&oidc.Config{ClientID: o.clientID, Now: o.clock}),
 		iss: meta.ISS,
 	}
@@ -406,14 +419,21 @@ func (o *OIDC) discovery(ctx context.Context) (*discovered, error) {
 }
 
 // endpointOK reports whether raw is an endpoint a flow may use: an https
-// URL, or an http one when the issuer itself is on plain http, as only
-// one on this machine may be.
+// URL, or an http one on this machine, localhost, 127.0.0.1 or ::1, when
+// the issuer itself is on plain http, as only one on this machine may be.
 func (o *OIDC) endpointOK(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
 		return false
 	}
-	return u.Scheme == "https" || (o.local && u.Scheme == "http")
+	switch host := u.Hostname(); u.Scheme {
+	case "https":
+		return true
+	case "http":
+		return o.local && (host == "localhost" || host == "127.0.0.1" || host == "::1")
+	default:
+		return false
+	}
 }
 
 // draw returns randomBytes from o's random source, written in base64url
@@ -476,7 +496,10 @@ func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
 		return nil, fmt.Errorf("app.OIDC.Start was given the purpose %d, which is none, %s", r.Purpose, bug)
 	}
 	found, err := o.discovery(ctx)
-	if err != nil {
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return nil, err
+	case err != nil:
 		return o.unreachable(ctx, "discovery", err), nil
 	}
 	st := &ProviderState{Purpose: r.Purpose, Started: o.clock(), Next: r.Next}
@@ -745,7 +768,10 @@ func (o *OIDC) check(ctx context.Context, st *ProviderState, q url.Values) (prov
 		return fail(refusedProvider)
 	}
 	found, err := o.discovery(ctx)
-	if err != nil {
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return proven{}, nil, err
+	case err != nil:
 		return proven{}, o.unreachable(ctx, "discovery", err), nil
 	}
 	switch iss, ok := one(q, "iss"); {

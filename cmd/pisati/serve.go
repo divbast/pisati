@@ -558,8 +558,8 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 			"reason", "its host is an IP address, and a browser refuses a passkey there",
 			"fix", "serve the site at a domain name, such as localhost on this machine, to offer passkeys")
 	}
-	// With no provider, the zero *app.OIDC, nil, which offers none.
-	provider, _, err := newProvider(ctx, cfg, given.client, oidcUseCases{
+	// With no provider, the zero app.OIDC, which offers none.
+	provider, err := newProvider(ctx, cfg, given.client, oidcUseCases{
 		store: st.db, accounts: accounts, flows: flows, sessions: sessions, log: securityLog, signIn: signIn,
 	}, h, log, l)
 	if err != nil {
@@ -967,8 +967,8 @@ type oidcUseCases struct {
 }
 
 // newProvider returns the OIDC provider's use case, with secret, its
-// client secret, and true; or nil and false when cfg names no provider,
-// for which web.Deps.OIDC takes nil: then nothing is made
+// client secret; or the zero OIDC when cfg names no provider, which
+// offers none, as web.Deps.OIDC takes it: then nothing is made
 // that could reach the network, so that the default settings open no
 // connection out. With one, every request to it goes through outbound's
 // guarded client, with the issuer's host and port alone exempt from its
@@ -976,35 +976,35 @@ type oidcUseCases struct {
 // stops. It logs one line that says the provider is offered.
 func newProvider(ctx context.Context, cfg config.Config, secret config.Secret, uc oidcUseCases, h Host, log *slog.Logger,
 	l *life,
-) (*app.OIDC, bool, error) {
+) (*app.OIDC, error) {
 	issuer, set := cfg.OIDC.Issuer.Get()
 	if !set {
-		return nil, false, nil
+		return new(app.OIDC), nil
 	}
 	exempt, err := outbound.NewExemptHost(&issuer)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	opts := outbound.DefaultOptions()
 	opts.Exempt = exempt
 	client, err := outbound.New(opts)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	l.opened(func() error {
 		client.CloseIdleConnections()
 		return nil
 	})
-	provider, err := app.NewOIDC(app.OIDCDeps{
+	provider, err := app.NewOIDC(ctx, app.OIDCDeps{
 		Config: cfg.OIDC, Secret: secret, Base: cfg.Server.BaseURL, Client: client.HTTPClient(), Store: uc.store,
 		Accounts: uc.accounts, Flows: uc.flows, Sessions: uc.sessions, Log: uc.log, SignIn: uc.signIn, Logger: log,
 		Clock: h.Clock, Rand: h.Rand,
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	log.InfoContext(ctx, "sign-in with an OIDC provider offered", "name", cfg.OIDC.Name,
 		"setting", "oidc.issuer (PISATI_OIDC_ISSUER)", "exempt", "the provider's host and port, "+exempt.String()+
 			", may be at a private address; every other address stays refused")
-	return provider, true, nil
+	return provider, nil
 }

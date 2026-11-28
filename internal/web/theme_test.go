@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -247,7 +248,7 @@ func FuzzThemeNext(f *testing.F) {
 		"/..//evil.example", "/./\\evil", "\\/evil", "/\t/evil", "/a b", "/naïve", "/ x", "http:evil.example",
 		"/%5C%5Cevil", "/?next=//evil", "#frag", "?q", "/" + strings.Repeat("x", 8<<10), "/link/" + aToken,
 		"/%6Cink/" + aToken, "/a/../invite/" + aToken + "?x", "/link%2F" + aToken, "/invite//../0", "/link//%2E%2E/x",
-		"/link%2F%",
+		"/link%2F%", "/oidc/callback?code=c&state=s", "/oidc/%63allback?code=c", "/a/../oidc/callback",
 	} {
 		f.Add(seed)
 	}
@@ -276,6 +277,9 @@ func FuzzThemeNext(f *testing.F) {
 		}
 		if underTokenPath(got.Path) {
 			t.Fatalf("next %q: Location %q takes a browser to a path that holds a token", next, loc)
+		}
+		if path.Clean(got.Path) == "/oidc/callback" {
+			t.Fatalf("next %q: Location %q takes a browser to the provider's callback", next, loc)
 		}
 	})
 }

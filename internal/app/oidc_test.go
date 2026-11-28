@@ -5,6 +5,7 @@ package app_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -95,7 +96,7 @@ func newOIDCWorld(t testing.TB, change func(*config.OIDC)) *oidcWorld {
 	if change != nil {
 		change(&cfg)
 	}
-	if w.oidc, err = app.NewOIDC(w.oidcDeps(t, cfg)); err != nil {
+	if w.oidc, err = app.NewOIDC(t.Context(), w.oidcDeps(t, cfg)); err != nil {
 		t.Fatalf("NewOIDC: %v", err)
 	}
 	return w
@@ -227,7 +228,7 @@ func s256(verifier string) string {
 }
 
 func TestNewOIDCRefusesMissingDeps(t *testing.T) {
-	_, err := app.NewOIDC(app.OIDCDeps{})
+	_, err := app.NewOIDC(t.Context(), app.OIDCDeps{})
 	if err == nil {
 		t.Fatal("NewOIDC with nothing made an OIDC")
 	}
@@ -973,6 +974,48 @@ func TestDiscoveryCachedAndLazy(t *testing.T) {
 	}
 }
 
+// TestDiscoveryWaiterLeaves holds a flow that waits for another's
+// discovery of the provider to return as its own request ends, while
+// that discovery is still in flight.
+func TestDiscoveryWaiterLeaves(t *testing.T) {
+	w := newOIDCWorld(t, nil)
+	asked, release := make(chan struct{}), make(chan struct{})
+	w.fake.with(func(p *fakeProvider) {
+		p.document = func(map[string]any) {
+			close(asked)
+			<-release
+		}
+	})
+	first := make(chan error, 1)
+	go func() {
+		_, err := w.oidc.Start(context.WithoutCancel(t.Context()), app.ProviderRequest{Purpose: app.PurposeSignIn, Agent: firefoxOnMac})
+		first <- err
+	}()
+	<-asked
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	waiter := make(chan error, 1)
+	go func() {
+		_, err := w.oidc.Start(ctx, app.ProviderRequest{Purpose: app.PurposeSignIn, Agent: firefoxOnMac})
+		waiter <- err
+	}()
+	select {
+	case err := <-waiter:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the waiter's Start = %v, want its context's end", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("the waiter's Start did not return when its context ended, while a discovery was in flight")
+	}
+	close(release)
+	if err := <-first; err != nil {
+		t.Errorf("the first Start = %v", err)
+	}
+	if d, _ := w.fake.counts(); d != 1 {
+		t.Errorf("%d discovery documents fetched, want 1", d)
+	}
+}
+
 func TestProviderKeepsNoToken(t *testing.T) {
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
@@ -1190,8 +1233,12 @@ func TestProviderUnusable(t *testing.T) {
 			document: func(doc map[string]any) { delete(doc, "token_endpoint") },
 			reason:   "the provider's discovery document cannot be used: it names no authorization, token or keys endpoint",
 		},
+		"an endpoint on plain http off this machine": {
+			document: func(doc map[string]any) { doc["token_endpoint"] = "http://id.example/token" },
+			reason:   "the provider's discovery document cannot be used: it names no authorization, token or keys endpoint",
+		},
 		"an endpoint on a private host": {
-			document: func(doc map[string]any) { doc["token_endpoint"] = "http://10.0.0.1/token" },
+			document: func(doc map[string]any) { doc["token_endpoint"] = "https://10.0.0.1/token" },
 			reason:   "",
 		},
 	} {

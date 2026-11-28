@@ -171,6 +171,26 @@ func postForm(t *testing.T, url string) (int, string) {
 // the network sees no connection. With a provider on that listener, the
 // same request reaches it, so the test sees a connection where one is
 // made.
+// TestNoProviderByDefault holds the default settings to make no provider,
+// and nothing that could reach one: no client, which serve would close
+// as it stops.
+func TestNoProviderByDefault(t *testing.T) {
+	s := newSite(t)
+	h, _, _ := s.host()
+	cfg, _, err := loadConfig(t.Context(), h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &life{}
+	provider, err := newProvider(t.Context(), cfg, config.Secret{}, oidcUseCases{}, h, slog.New(slog.DiscardHandler), l)
+	if err != nil || provider.Offered() {
+		t.Errorf("newProvider with the default settings offers a provider: %t, %v; want none", provider.Offered(), err)
+	}
+	if n := len(l.closers); n != 0 {
+		t.Errorf("newProvider with the default settings opened %d things for serve to close, want none", n)
+	}
+}
+
 func TestNoOutboundWithoutOIDC(t *testing.T) {
 	t.Run("the default settings", func(t *testing.T) {
 		stand := newStandIn(t)

@@ -120,10 +120,12 @@ type capped struct {
 }
 
 // RoundTrip sends req, once its URL passes the check and it sets no
-// Accept-Encoding, and returns the response with its body capped.
+// Accept-Encoding, and returns the response with its body capped. A
+// request refused has its body closed, as a RoundTripper must close it
+// whether it sends it or not.
 func (t *capped) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err := t.client.admit(req); err != nil {
-		return nil, err
+		return nil, errors.Join(err, closeBody(req))
 	}
 	resp, err := t.next.RoundTrip(req)
 	if err != nil {
@@ -132,9 +134,20 @@ func (t *capped) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.client.hold(resp)
 }
 
-// refuseAll is the transport of the zero Client's HTTPClient.
+// refuseAll is the transport of the zero Client's HTTPClient. It closes
+// the body of each request it refuses.
 type refuseAll struct{}
 
-func (refuseAll) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, errors.New("outbound.Client.HTTPClient was called on a client that outbound.New did not make, " + bug)
+func (refuseAll) RoundTrip(req *http.Request) (*http.Response, error) {
+	return nil, errors.Join(
+		errors.New("outbound.Client.HTTPClient was called on a client that outbound.New did not make, "+bug),
+		closeBody(req))
+}
+
+// closeBody closes req's body, when it has one.
+func closeBody(req *http.Request) error {
+	if req.Body == nil {
+		return nil
+	}
+	return req.Body.Close()
 }

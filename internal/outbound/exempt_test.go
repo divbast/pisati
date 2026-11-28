@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -295,6 +296,32 @@ func TestGuardedHTTPClient(t *testing.T) {
 		}
 	})
 
+	t.Run("a request refused has its body closed", func(t *testing.T) {
+		t.Parallel()
+
+		c, _ := over(t, opts)
+		var zero outbound.Client
+		for name, rt := range map[string]http.RoundTripper{"the guard": c.Transport, "the zero Client": zero.HTTPClient().Transport} {
+			for _, raw := range []string{"http://private.example/", "ftp://public.example/"} {
+				body := &closeCount{Reader: strings.NewReader("form=1")}
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, raw, body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp, err := rt.RoundTrip(req)
+				if err == nil {
+					if cerr := resp.Body.Close(); cerr != nil {
+						t.Error(cerr)
+					}
+					t.Fatalf("%s sent POST %s, want it refused", name, raw)
+				}
+				if body.closed != 1 {
+					t.Errorf("%s refused POST %s, and closed its body %d times, want once", name, raw, body.closed)
+				}
+			}
+		}
+	})
+
 	t.Run("the zero Client's is refused", func(t *testing.T) {
 		t.Parallel()
 
@@ -307,4 +334,16 @@ func TestGuardedHTTPClient(t *testing.T) {
 			t.Error("the zero Client's HTTPClient sent a request, want an error")
 		}
 	})
+}
+
+// closeCount is a request's body that counts how often it is closed, as
+// a RoundTripper must close it even when it sends nothing.
+type closeCount struct {
+	io.Reader
+	closed int
+}
+
+func (c *closeCount) Close() error {
+	c.closed++
+	return nil
 }

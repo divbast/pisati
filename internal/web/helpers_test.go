@@ -295,7 +295,7 @@ func newSiteOIDC(t testing.TB, p *pisati, base config.BaseURL, log *app.Security
 		t.Fatal(err)
 	}
 	t.Cleanup(client.CloseIdleConnections)
-	o, err := app.NewOIDC(app.OIDCDeps{
+	o, err := app.NewOIDC(t.Context(), app.OIDCDeps{
 		Config: config.OIDC{
 			Issuer: issuer, ClientID: fakeClientID, ClientSecret: config.FromFile{Path: "/unused"},
 			Scopes: []string{"openid", "profile"}, Name: "Example ID", MFAAMR: []string{"mfa"},

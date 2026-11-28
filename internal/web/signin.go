@@ -201,7 +201,8 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 		s.showSignIn(w, r, http.StatusTooManyRequests, signInView{
 			username: form.Get(string(usernameField)), next: next.field(), problem: problem,
 		})
-	case *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext, *app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
+	case *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext,
+		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
 		*app.SignupRefused, *app.Linked:
 		s.serverError(w, r, fmt.Errorf("app.SignIn.Password gave %T, which no password step gives, which is a bug "+
 			"in Pisati", res))
@@ -351,8 +352,9 @@ func (s *Site) answerCode(w http.ResponseWriter, r *http.Request, res app.Result
 	case *app.Throttled:
 		problem := heldBack(w, res)
 		s.showCodeWith(w, r, http.StatusTooManyRequests, codeView{next: next.field(), problem: problem})
-	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.Continue, *app.Waiting, *app.SignInNext, *app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
-		*app.SignupRefused, *app.Linked:
+	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.Continue, *app.Waiting,
+		*app.SignInNext, *app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse,
+		*app.ChooseUsername, *app.SignupRefused, *app.Linked:
 		s.serverError(w, r, fmt.Errorf("%s gave %T, which no second step gives, which is a bug in Pisati", by, res))
 	default:
 		s.serverError(w, r, fmt.Errorf("%s gave %T, which web does not know, which is a bug in Pisati", by, res))
@@ -361,8 +363,9 @@ func (s *Site) answerCode(w http.ResponseWriter, r *http.Request, res app.Result
 
 // countSignIn counts res, the answer to the sign-in step r asked for, by
 // how it ended: a sign-in, a wrong password or code, the last try's wrong
-// code included, and a sign-in with the OIDC provider refused, a step
-// held back, or a step that had ended. A step that
+// code included, and a sign-in with the OIDC provider refused (which its
+// caller counts only for a sign-in), a step held back, or a step that
+// had ended. A step that
 // goes on, to a second step or a passkey, and a step done already are
 // counted nowhere: their sign-in ends elsewhere. A variant it does not
 // know is a bug, and an error, counted nowhere.

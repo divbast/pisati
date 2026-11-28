@@ -121,9 +121,10 @@ type localPath struct {
 // control character anywhere, as browsers drop some of them before they
 // read a URL; at most 8 KiB; and not a path that holds a token, sent or
 // once its escapes are decoded (see TokenPaths), which no redirect ever
-// carries.
+// carries, nor the provider's callback, whose query holds its answer,
+// which no page ever writes.
 func parseLocalPath(s string) (localPath, bool) {
-	if len(s) == 0 || len(s) > maxNext || s[0] != '/' || leadsToToken(s) {
+	if len(s) == 0 || len(s) > maxNext || s[0] != '/' || leadsToToken(s) || leadsToCallback(s) {
 		return localPath{}, false
 	}
 	if len(s) > 1 && (s[1] == '/' || s[1] == '\\') {

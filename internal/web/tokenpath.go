@@ -63,6 +63,28 @@ func tokenPathOf(decoded string) (string, bool) {
 // segments that cleaning drops, so that /link//../<token> is one too. No
 // redirect is ever sent there.
 func leadsToToken(s string) bool {
+	reads, ok := readsOf(s)
+	return !ok || slices.ContainsFunc(reads, func(read string) bool {
+		_, ok := tokenPathOf(read)
+		return ok
+	})
+}
+
+// leadsToCallback reports whether s, as leadsToToken reads it, leads to
+// the provider's callback, whose query holds the provider's answer: its
+// code, its state and its iss. So no page answering the callback, whose
+// next would otherwise be the callback's own address, writes them.
+func leadsToCallback(s string) bool {
+	reads, ok := readsOf(s)
+	return !ok || slices.ContainsFunc(reads, func(read string) bool {
+		return path.Clean(read) == oidcCallbackPath
+	})
+}
+
+// readsOf returns each path s, a path and perhaps a query, as a next
+// carries one, may be read as, as leadsToToken says, or false when its
+// Location cannot be parsed, which no next is let through as.
+func readsOf(s string) ([]string, bool) {
 	p, _, _ := strings.Cut(s, "?")
 	p, _, _ = strings.Cut(p, "#")
 	views := []string{p}
@@ -71,18 +93,15 @@ func leadsToToken(s string) bool {
 	}
 	loc, err := url.Parse(locationOf(localPath{path: s}))
 	if err != nil {
-		return true
+		return nil, false
 	}
 	views = append(views, loc.Path)
+	var reads []string
 	for _, v := range views {
 		resolved := (&url.URL{Path: "/"}).ResolveReference(&url.URL{Path: v}).Path
-		for _, read := range []string{v, resolved} {
-			if _, ok := tokenPathOf(read); ok {
-				return true
-			}
-		}
+		reads = append(reads, v, resolved)
 	}
-	return false
+	return reads, true
 }
 
 // hideToken serves next, the answer to a path that holds a token, which

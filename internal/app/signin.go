@@ -103,8 +103,8 @@ func (s *SignIn) tell(ctx context.Context, at *attempt, r Result) {
 		if r.TriesRanOut() {
 			s.refusedLog(ctx, at, acct)
 		}
-	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *AlreadyDone, *Continue, *Waiting, *SignInNext, *GoToProvider, *ProviderUnreachable, *ProviderFailed, *ProviderInUse,
-		*ChooseUsername, *SignupRefused, *Linked:
+	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *AlreadyDone, *Continue, *Waiting, *SignInNext, *GoToProvider,
+		*ProviderUnreachable, *ProviderFailed, *ProviderInUse, *ChooseUsername, *SignupRefused, *Linked:
 	}
 }
 
@@ -438,8 +438,8 @@ func passwordTaken(r Result) bool {
 	switch r.(type) {
 	case *SignedIn, *NeedSecondFactor, *NeedPasskey:
 		return true
-	case *WrongCredentials, *Throttled, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting, *SignInNext, *GoToProvider, *ProviderUnreachable, *ProviderFailed, *ProviderInUse,
-		*ChooseUsername, *SignupRefused, *Linked:
+	case *WrongCredentials, *Throttled, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting, *SignInNext,
+		*GoToProvider, *ProviderUnreachable, *ProviderFailed, *ProviderInUse, *ChooseUsername, *SignupRefused, *Linked:
 		return false
 	default:
 		return false

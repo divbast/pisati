@@ -129,6 +129,26 @@ func TestNoRedirectToATokenPath(t *testing.T) {
 	}
 }
 
+// TestNoRedirectToTheCallback holds every next to never lead to the
+// provider's callback, whose query holds the provider's answer, however
+// it is written: the theme switch goes home instead.
+func TestNoRedirectToTheCallback(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	for _, next := range []string{
+		"/oidc/callback?code=c&state=s&iss=i", "/oidc/%63allback?code=c", "/a/../oidc/callback?code=c",
+		"/oidc//../oidc/callback?code=c", "/oidc%2Fcallback?code=c", "/oidc/callback/", "/oidc/callback#top",
+	} {
+		if w := switchTheme(p, "dark", next); w.Header().Get("Location") != "/" {
+			t.Errorf("the theme switch to %q went to %q, want /", next, w.Header().Get("Location"))
+		}
+	}
+	if w := switchTheme(p, "dark", "/oidc/callbacks"); w.Header().Get("Location") != "/oidc/callbacks" {
+		t.Errorf("the theme switch to /oidc/callbacks went to %q, want there", w.Header().Get("Location"))
+	}
+}
+
 // TestRouteHidesItsToken holds a route whose pattern holds a token to log
 // its pattern's path, with no mask by prefix, both as an answer and as a
 // panic's record, and to send what a token page sends.
