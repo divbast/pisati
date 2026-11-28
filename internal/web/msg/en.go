@@ -558,8 +558,10 @@ func (english) exportIntro() string {
 
 func (english) exportReadme() string {
 	return "This export holds two files. account.json has your account's username, public ID, role and state, when " +
-		"it was made, the names and dates of your passkeys, your sessions and your security log. It holds no " +
-		"passwords, codes or keys. Times are in UTC."
+		"it was made, the note you wrote when you applied, the names and dates of your passkeys, the provider you " +
+		"sign in with and when you linked it, the invites you made that are still open, your sessions and your " +
+		"security log, with the sign-in method each change was about. security_log_intact says whether your " +
+		"security log is still as Pisati wrote it. It holds no passwords, codes or keys. Times are in UTC."
 }
 
 func (english) deleteIntro() string {

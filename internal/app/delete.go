@@ -20,12 +20,15 @@ const accountDeleted = "account deleted at once, with everything it held. Its us
 
 // deletedBy returns who asked for a deletion, as the operator's record of
 // it says: the account's own user, for ActorAccount, and the operator,
-// for ActorOperatorCLI.
-func deletedBy(by Actor) string {
-	if by == ActorAccount {
-		return "the account's own user, on its delete page"
+// for ActorOperatorCLI; false for any other Actor, which is a bug.
+func deletedBy(by Actor) (string, bool) {
+	switch by {
+	case ActorAccount:
+		return "the account's own user, on its delete page", true
+	case ActorOperatorCLI:
+		return "the operator, with pisati user delete", true
 	}
-	return "the operator, with pisati user delete"
+	return "", false
 }
 
 // DeleteRequest is who asks for an account to be deleted:
@@ -72,13 +75,17 @@ var (
 // takes it again. Once it commits, the operator's log gets one record,
 // at info, naming the account by its public ID and who asked, never by
 // its username. It returns:
-//   - for a *DeleteBySession, sensitive's errors, *Unauthenticated for an
-//     account gone meanwhile, and *Invalid of FieldUsername with Mismatch
-//     when Typed, read as a username, with A to Z as a to z, is not the
-//     account's;
+//   - for a *DeleteBySession, sensitive's errors, and *Unauthenticated for
+//     an account gone meanwhile;
 //   - for a *DeleteByOperator, *NotFound when no account has the name;
 //   - for either, a *Conflict wrapping account.ErrOwnerCannotDelete for the
-//     site's owner, as account.CanDelete says, which deletes nothing.
+//     site's owner, as account.CanDelete says, whatever was typed, so that
+//     its page always says why;
+//   - for a *DeleteBySession of any other account, *Invalid of
+//     FieldUsername with Mismatch when Typed, read as a username, with A
+//     to Z as a to z, is not the account's.
+//
+// Each refusal deletes nothing.
 //
 // A nil r, or a variant that is nil or names no account, is a bug, and an
 // error that changes nothing.
@@ -88,6 +95,9 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 	}
 	var by Actor
 	var find func(*storedb.Queries) (account.Account, error)
+	// confirmed judges what the request typed, once the account may be
+	// deleted: nil for a request that types nothing.
+	confirmed := func(account.Account) error { return nil }
 	switch r := r.(type) {
 	case *DeleteBySession:
 		if r == nil {
@@ -107,10 +117,14 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 				return account.Account{}, err
 			case !ok:
 				return account.Account{}, &Unauthenticated{}
-			case mismatch || typed != acct.Username:
-				return account.Account{}, &Invalid{Field: FieldUsername, Reason: Mismatch}
 			}
 			return acct, nil
+		}
+		confirmed = func(acct account.Account) error {
+			if mismatch || typed != acct.Username {
+				return &Invalid{Field: FieldUsername, Reason: Mismatch}
+			}
+			return nil
 		}
 	case *DeleteByOperator:
 		if r == nil || r.Username == (account.Username{}) {
@@ -128,7 +142,8 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 			return acct, nil
 		}
 	}
-	if find == nil {
+	asked, known := deletedBy(by)
+	if find == nil || !known {
 		return fmt.Errorf("app.Accounts.Delete was given %T, which names no account to delete, %s", r, bug)
 	}
 	return inTx(ctx, a.store, func(q *storedb.Queries, ops *opLog) error {
@@ -136,20 +151,28 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 		if err != nil {
 			return err
 		}
+		// The owner first, whatever was typed.
 		if err := account.CanDelete(acct); errors.Is(err, account.ErrOwnerCannotDelete) {
 			return fmt.Errorf("%w: %w", &Conflict{}, err)
 		} else if err != nil {
 			return fmt.Errorf("the account cannot be deleted: %w", err)
 		}
-		if _, err := q.DeleteUser(ctx, int64(acct.ID)); err != nil {
+		if err := confirmed(acct); err != nil {
+			return err
+		}
+		switch n, err := q.DeleteUser(ctx, int64(acct.ID)); {
+		case err != nil:
 			return fmt.Errorf("the account cannot be deleted from the database: %w", err)
+		case n != 1:
+			return fmt.Errorf("deleting the account %d, which the transaction read, deleted %d rows of users, not 1, %s",
+				acct.ID, n, bug)
 		}
 		if err := q.InsertUsernameTombstone(ctx, acct.Username.String()); err != nil {
 			return fmt.Errorf("the deleted account's username cannot be kept as a tombstone: %w", err)
 		}
 		// The federated Delete that tells other servers the account is
 		// gone joins this transaction, as a job, once Pisati federates.
-		public, asked := acct.PublicID.String(), deletedBy(by)
+		public := acct.PublicID.String()
 		ops.add(func(ctx context.Context) {
 			a.logger.InfoContext(ctx, accountDeleted, "account", public, "by", asked)
 		})

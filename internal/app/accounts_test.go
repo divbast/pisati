@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
@@ -50,7 +51,7 @@ func newWorld(t *testing.T) *world {
 	accountLogs := &logBuffer{}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: sessions, Log: log, Clock: clock.now, Rand: rand.Reader,
-		Logger: slog.New(slog.NewJSONHandler(accountLogs, nil)),
+		Logger: slog.New(slog.NewJSONHandler(accountLogs, nil)), Provider: testProvider(t),
 	})
 	if err != nil {
 		t.Fatalf("NewAccounts: %v", err)
@@ -59,6 +60,20 @@ func newWorld(t *testing.T) *world {
 		store: s, clock: clock, sessions: sessions, log: log, logKey: key, logs: logs, accounts: accounts,
 		accountLogs: accountLogs,
 	}
+}
+
+// testIssuer is the issuer of the provider the accounts' site offers,
+// called Example ID, as the security log's is.
+const testIssuer = "https://id.example"
+
+// testProvider returns the provider the accounts' site offers.
+func testProvider(t testing.TB) config.OIDC {
+	t.Helper()
+	issuer, err := config.ParseOptionalIssuer(testIssuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config.OIDC{Issuer: issuer, Name: "Example ID"}
 }
 
 // username returns s as a Username, failing the test if it is none.
@@ -802,6 +817,10 @@ func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 		"clock":    func(d *app.AccountsDeps) { d.Clock = nil },
 		"rand":     func(d *app.AccountsDeps) { d.Rand = nil },
 		"logger":   func(d *app.AccountsDeps) { d.Logger = nil },
+		"provider's name": func(d *app.AccountsDeps) {
+			d.Provider = testProvider(t)
+			d.Provider.Name = ""
+		},
 	} {
 		d := full
 		change(&d)

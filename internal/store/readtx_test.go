@@ -137,6 +137,18 @@ func TestPasskeyQueryPlans(t *testing.T) {
 	})
 }
 
+// TestExportQueryPlans: the export reads an account's open invites by
+// their maker's index, its link to the provider by the link's unique key
+// of account and issuer, and its note by its row, and none scans a table.
+func TestExportQueryPlans(t *testing.T) {
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	wantPlans(t, s, "export.sql", queriesIn(t, "export.sql"), map[string]string{
+		"ApplicationNote":  "SEARCH users USING INTEGER PRIMARY KEY (rowid=?)",
+		"OpenInvitesOf":    "SEARCH invites USING INDEX invites_by_maker (maker_id=?)",
+		"ProviderLinkedAt": "(user_id=? AND issuer=?)",
+	})
+}
+
 // TestSecurityLogQueryPlans: the sweep finds the accounts with an event
 // past the retention through the index of the events' times, and each
 // one's oldest event through the index of its chain, so that neither

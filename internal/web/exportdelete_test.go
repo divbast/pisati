@@ -6,8 +6,7 @@ package web_test
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/rand"
-	"crypto/sha256"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +16,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -24,6 +24,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -61,12 +62,24 @@ type webExport struct {
 		At      time.Time `json:"at"`
 		Kind    string    `json:"kind"`
 		Method  string    `json:"method"`
+		Factor  string    `json:"factor"`
 		Detail  string    `json:"detail"`
 		Actor   string    `json:"actor"`
 		Browser string    `json:"browser"`
 		System  string    `json:"system"`
 	} `json:"security_log"`
-	SecurityLogIntact bool `json:"security_log_intact"`
+	SecurityLogIntact bool   `json:"security_log_intact"`
+	ApplicationNote   string `json:"application_note"`
+	Provider          *struct {
+		Name   string    `json:"name"`
+		Linked time.Time `json:"linked"`
+	} `json:"provider"`
+	Invites []struct {
+		Created time.Time `json:"created"`
+		Expires time.Time `json:"expires"`
+		Uses    int       `json:"uses"`
+		MaxUses int       `json:"max_uses"`
+	} `json:"invites"`
 }
 
 // download posts the export page's form with c, and returns the answer.
@@ -193,10 +206,18 @@ func TestExportPage(t *testing.T) {
 func TestExportZip(t *testing.T) {
 	t.Parallel()
 
-	p := newPisati(t, options{})
+	// A fixed clock, so that the file's date is the test's whenever it runs.
+	clock := newTestClock(time.Date(2026, 11, 26, 23, 59, 59, 0, time.UTC))
+	p := newPisati(t, options{clock: clock.now})
 	a := p.account("alice", account.RoleUser)
 	p.password(a, "a passphrase of some length")
 	key := p.totp(a)
+	inviteToken := []byte("the token hash of alice's invite")
+	p.exec(`INSERT INTO invites (public_id, token_hash, maker_id, made_by, max_uses, expires_at, created_at)
+		VALUES ('aliceinvite', ?, ?, 'user', 5, ?, ?)`, inviteToken, a.ID, clock.now().Add(time.Hour).UnixMilli(),
+		clock.now().UnixMilli())
+	p.exec(`INSERT INTO oidc_identities (user_id, issuer, subject, created_at)
+		VALUES (?, 'https://id.example', 'alice-subject', 1)`, a.ID)
 	codes := p.recoveryCodes(a)
 	p.passkey(a)
 	var hash, credID, cred []byte
@@ -216,7 +237,7 @@ func TestExportZip(t *testing.T) {
 	if got := w.Header().Get("Content-Type"); got != "application/zip" {
 		t.Errorf("Content-Type %q, want application/zip", got)
 	}
-	name := "pisati-alice-" + time.Now().UTC().Format("20060102") + ".zip"
+	const name = "pisati-alice-20261126.zip"
 	if got, want := w.Header().Get("Content-Disposition"), `attachment; filename="`+name+`"`; got != want {
 		t.Errorf("Content-Disposition %q, want %q", got, want)
 	}
@@ -230,13 +251,15 @@ func TestExportZip(t *testing.T) {
 	}
 	doc := decodeExport(t, files["account.json"])
 	if doc.Username != "alice" || doc.PublicID != a.PublicID.String() || len(doc.Passkeys) != 1 ||
-		len(doc.Sessions) != 1 || !doc.Sessions[0].Current || !doc.SecurityLogIntact {
+		len(doc.Sessions) != 1 || !doc.Sessions[0].Current || !doc.SecurityLogIntact || len(doc.Invites) != 1 {
 		t.Errorf("account.json holds %+v, want alice's, with her passkey, this session and a log that holds", doc)
 	}
 	if n := len(doc.SecurityLog); n == 0 || doc.SecurityLog[n-1].Kind != "exported" {
 		t.Errorf("the log exported is %+v, want the export last", doc.SecurityLog)
 	}
-	secrets := [][]byte{hash, key.Raw(), []byte(key.Base32()), credID, cred, []byte(c.Value)}
+	secrets := [][]byte{
+		hash, key.Raw(), []byte(key.Base32()), credID, cred, []byte(c.Value), inviteToken, []byte("alice-subject"),
+	}
 	for _, code := range codes {
 		d := code.Digest()
 		secrets = append(secrets, []byte(code.Reveal()), d[:])
@@ -353,6 +376,9 @@ func TestDeletePage(t *testing.T) {
 		t.Error("the form comes before the export's link, want the export offered first")
 	}
 	input := one(t, byAttr(form, "input", "name", "username"), "username fields")
+	if got, _ := attr(input, "autocomplete"); got != "username" {
+		t.Errorf("the field's autocomplete is %q, want username", got)
+	}
 	id, _ := attr(input, "id")
 	if got := text(one(t, byAttr(form, "label", "for", id), "labels of the field")); got != msg.DeleteConfirmLabel(l) {
 		t.Errorf("the field's label is %q, want %q", got, msg.DeleteConfirmLabel(l))
@@ -396,8 +422,9 @@ func TestDeletePage(t *testing.T) {
 }
 
 // TestOwnerCannotDelete: the owner's delete page says why it cannot
-// delete its account, and has no form; a POST all the same is refused,
-// 409, with the same words, and the account stays.
+// delete its account, and has no form; a POST all the same, of its own
+// name or another, is refused, 409, with the same words, and the account
+// stays.
 func TestOwnerCannotDelete(t *testing.T) {
 	t.Parallel()
 
@@ -413,12 +440,14 @@ func TestOwnerCannotDelete(t *testing.T) {
 	if len(byAttr(main, "form", "action", deletePath)) != 0 {
 		t.Error("the owner's page has the form that deletes the account")
 	}
-	w := p.deleteForm(c, "olga")
-	if w.Code != http.StatusConflict {
-		t.Errorf("the owner's POST = %d, want 409", w.Code)
-	}
-	if !strings.Contains(text(parse(t, w)), msg.DeleteOwner(l)) {
-		t.Errorf("the refusal does not say %q", msg.DeleteOwner(l))
+	for _, typed := range []string{"olga", "bob"} {
+		w := p.deleteForm(c, typed)
+		if w.Code != http.StatusConflict {
+			t.Errorf("the owner's POST with %q = %d, want 409", typed, w.Code)
+		}
+		if !strings.Contains(text(parse(t, w)), msg.DeleteOwner(l)) {
+			t.Errorf("the refusal of %q does not say %q", typed, msg.DeleteOwner(l))
+		}
 	}
 	if p.users("olga") != 1 || !p.loads(c.Value) {
 		t.Error("the owner's account, or its session, is gone")
@@ -459,183 +488,6 @@ func precedes(a, b *html.Node) bool {
 	return false
 }
 
-// siteTables are the tables that hold no row of any one account, by their
-// names, each with why: a deletion leaves them as they are, but for the
-// two that take what it leaves behind.
-var siteTables = map[string]string{
-	"username_tombstones": "the deleted accounts' usernames: the deletion adds one",
-	"ended_sessions":      "the ID hashes of ended sessions: the deletion's sessions add theirs, by trigger",
-	"site_settings":       "the site's settings",
-	"name_failures":       "the throttle's counts of every name typed, real or not, under a keyed hash",
-	"name_failure_count":  "how many names the throttle counts",
-	"throttle_key":        "the key the throttle keeps names under",
-	"password_pepper":     "the pepper every password is hashed under",
-	"security_log_key":    "the key every security log is chained under",
-	"keyset":              "the data keys",
-	"goose_db_version":    "the schema's versions",
-}
-
-// isRiverTable reports whether name is one of River's own job tables,
-// which hold jobs, none of them an account's.
-func isRiverTable(name string) bool {
-	return strings.HasPrefix(name, "river_")
-}
-
-// fk is a foreign key of a table: its column, the table and column it
-// names, and what deleting the row it names does.
-type fk struct {
-	from, table, to, onDelete string
-}
-
-// row is one row of a table, its values by column.
-type row map[string]any
-
-// key returns r as one string, so that rows compare.
-func (r row) key() string {
-	var b strings.Builder
-	for _, k := range slices.Sorted(maps.Keys(r)) {
-		fmt.Fprintf(&b, "%s=%#v;", k, r[k])
-	}
-	return b.String()
-}
-
-// schemaTables returns every table of the database, but SQLite's own, and
-// each one's foreign keys.
-func (p *pisati) schemaTables() map[string][]fk {
-	p.t.Helper()
-	ctx := p.t.Context()
-	rows, err := p.store.DB().QueryContext(ctx,
-		`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'`)
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	var names []string
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			p.t.Fatal(err)
-		}
-		names = append(names, n)
-	}
-	if err := firstErr(rows.Err(), rows.Close()); err != nil {
-		p.t.Fatal(err)
-	}
-	out := map[string][]fk{}
-	for _, n := range names {
-		keys, err := p.store.DB().QueryContext(ctx,
-			`SELECT "from", "table", coalesce("to", ''), on_delete FROM pragma_foreign_key_list(?)`, n)
-		if err != nil {
-			p.t.Fatal(err)
-		}
-		out[n] = []fk{}
-		for keys.Next() {
-			var k fk
-			if err := keys.Scan(&k.from, &k.table, &k.to, &k.onDelete); err != nil {
-				p.t.Fatal(err)
-			}
-			if k.to == "" {
-				k.to = "id"
-			}
-			out[n] = append(out[n], k)
-		}
-		if err := firstErr(keys.Err(), keys.Close()); err != nil {
-			p.t.Fatal(err)
-		}
-	}
-	return out
-}
-
-// firstErr returns the first of errs that is not nil.
-func firstErr(errs ...error) error {
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// tableRows returns every row of table.
-func (p *pisati) tableRows(table string) []row {
-	p.t.Helper()
-	rows, err := p.store.DB().QueryContext(p.t.Context(), `SELECT * FROM "`+table+`"`)
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	cols, err := rows.Columns()
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	var out []row
-	for rows.Next() {
-		vals := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range vals {
-			ptrs[i] = &vals[i]
-		}
-		if err := rows.Scan(ptrs...); err != nil {
-			p.t.Fatal(err)
-		}
-		r := row{}
-		for i, c := range cols {
-			r[c] = vals[i]
-		}
-		out = append(out, r)
-	}
-	if err := firstErr(rows.Err(), rows.Close()); err != nil {
-		p.t.Fatal(err)
-	}
-	return out
-}
-
-// holds gives a a row in every table that keeps an account's rows: a
-// password, an app and its recovery codes, a passkey, a link to the
-// provider, an invite of its own, a one-time link, a flow, a browser it
-// signed in from, a notice, two sessions, one of which dismissed the
-// notice, and its security log. It returns the cookie of a session.
-func (p *pisati) holds(a account.Account) *http.Cookie {
-	p.t.Helper()
-	p.password(a, "a passphrase of some length")
-	p.totp(a)
-	p.recoveryCodes(a)
-	p.passkey(a)
-	p.signIn(a, auth.MethodPasskey, auth.Agent{Browser: auth.BrowserChrome, System: auth.SystemLinux})
-	c := p.signIn(a, auth.MethodPasskey, firefoxOnMac)
-	now := time.Now().UnixMilli()
-	later := now + time.Hour.Milliseconds()
-	public := func() string {
-		var b [16]byte
-		if _, err := rand.Read(b[:]); err != nil {
-			p.t.Fatal(err)
-		}
-		id, err := account.NewPublicID(b)
-		if err != nil {
-			p.t.Fatal(err)
-		}
-		return id.String()
-	}
-	hash := func(what string) []byte {
-		h := sha256.Sum256([]byte(what + a.PublicID.String()))
-		return h[:]
-	}
-	p.exec(`INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, 'https://id.example', ?, ?)`,
-		a.ID, "subject-"+a.PublicID.String(), now)
-	p.exec(`INSERT INTO invites (public_id, token_hash, maker_id, made_by, max_uses, expires_at, created_at)
-		VALUES (?, ?, ?, 'user', 5, ?, ?)`, public(), hash("invite"), a.ID, later, now)
-	p.exec(`INSERT INTO one_time_links (token_hash, user_id, purpose, created_at, expires_at)
-		VALUES (?, ?, 'password', ?, ?)`, hash("link"), a.ID, now, later)
-	p.exec(`INSERT INTO flows (id_hash, kind, user_id, payload, agent_browser, agent_system, created_at, expires_at)
-		VALUES (?, 'totp-setup', ?, x'00', 'firefox', 'macos', ?, ?)`, hash("flow"), a.ID, now, later)
-	p.exec(`INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
-		hash("device"), a.ID, now, later)
-	notice := public()
-	p.exec(`INSERT INTO notices (public_id, user_id, kind, created_at, expires_at)
-		VALUES (?, ?, 'method-changed', ?, ?)`, notice, a.ID, now, later)
-	p.exec(`INSERT INTO notice_dismissals (notice_id, session_id)
-		SELECT n.id, s.id FROM notices AS n, sessions AS s WHERE n.public_id = ? AND s.user_id = ? LIMIT 1`, notice, a.ID)
-	return c
-}
-
 // TestDeleteErasesAtOnce: a deletion erases every row the account holds,
 // in every table the schema has, at once: each table whose foreign keys
 // lead to the account by cascades loses the account's rows and nothing
@@ -669,19 +521,9 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 	for name := range tables {
 		before[name] = p.tableRows(name)
 	}
-	// held is each table an account's rows are in, by its cascades from
-	// users; theirs, alice's rows in each.
-	held := map[string]bool{"users": true}
-	for changed := true; changed; {
-		changed = false
-		for name, keys := range tables {
-			for _, k := range keys {
-				if k.onDelete == "CASCADE" && held[k.table] && !held[name] {
-					held[name], changed = true, true
-				}
-			}
-		}
-	}
+	// held is each table an account's rows are in; theirs, alice's rows
+	// in each.
+	held := heldTables(tables)
 	for name := range tables {
 		_, site := siteTables[name]
 		switch {
@@ -692,45 +534,9 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 				"add it to siteTables, saying why no account's row is in it, or give it its foreign key", name)
 		}
 	}
-	theirs := map[string]map[string]bool{"users": {}}
-	for _, r := range before["users"] {
-		if r["id"] == int64(alice.ID) {
-			theirs["users"][r.key()] = true
-		}
-	}
+	theirs := accountRows(tables, before, held, alice.ID)
 	// valuesOf returns the values of column col of alice's rows of table.
-	valuesOf := func(table, col string) []any {
-		var out []any
-		for _, r := range before[table] {
-			if theirs[table][r.key()] {
-				out = append(out, r[col])
-			}
-		}
-		return out
-	}
-	for changed := true; changed; {
-		changed = false
-		for name, keys := range tables {
-			if name == "users" || !held[name] {
-				continue
-			}
-			if theirs[name] == nil {
-				theirs[name] = map[string]bool{}
-			}
-			for _, k := range keys {
-				if k.onDelete != "CASCADE" || !held[k.table] {
-					continue
-				}
-				parents := valuesOf(k.table, k.to)
-				for _, r := range before[name] {
-					if r[k.from] != nil && slices.ContainsFunc(parents, func(v any) bool { return v == r[k.from] }) &&
-						!theirs[name][r.key()] {
-						theirs[name][r.key()], changed = true, true
-					}
-				}
-			}
-		}
-	}
+	valuesOf := func(table, col string) []any { return columnOf(before, theirs, table, col) }
 	for name := range held {
 		if len(theirs[name]) == 0 {
 			t.Errorf("alice holds no row in %s before the deletion, which proves nothing of it: give her one in holds",
@@ -859,5 +665,105 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 	}
 	if strings.Contains(p.logs.String(), "alice") {
 		t.Errorf("the operator's log holds the deleted account's username:\n%s", p.logs.String())
+	}
+}
+
+// exportNotSent is the message of the operator's record of an export the
+// browser did not get whole.
+const exportNotSent = "account's export not sent whole, as writing it to the browser failed"
+
+// brokenPipe is a response writer whose connection has closed: its every
+// Write fails as a write to a closed connection does, after calling
+// gone, when it is set.
+type brokenPipe struct {
+	header http.Header
+	gone   func()
+}
+
+func (b *brokenPipe) Header() http.Header { return b.header }
+
+func (*brokenPipe) WriteHeader(int) {}
+
+func (b *brokenPipe) Write([]byte) (int, error) {
+	if b.gone != nil {
+		b.gone()
+	}
+	return 0, syscall.EPIPE
+}
+
+// TestExportClientGone: a zip that cannot be written whole is logged once,
+// as an error, while the request is live; once the request has ended, as
+// when the browser went away mid-download, it is no failure of the
+// server's, and nothing is logged, whatever error the write gave.
+func TestExportClientGone(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		ended  bool
+		logged int
+	}{
+		{"the request still live", false, 1},
+		{"the request ended", true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPisati(t, options{})
+			c := p.signIn(p.account("alice", account.RoleUser), auth.MethodPasskey, firefoxOnMac)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			r := httptest.NewRequestWithContext(ctx, http.MethodPost, exportPath, strings.NewReader(""))
+			r.Host = host
+			for k, v := range map[string]string{
+				"Sec-Fetch-Site": "same-origin", "Origin": origin, "Content-Type": "application/x-www-form-urlencoded",
+				"Referer": origin + exportPath, "User-Agent": firefoxOnMacUA,
+			} {
+				r.Header.Set(k, v)
+			}
+			r.AddCookie(c)
+			w := &brokenPipe{header: http.Header{}}
+			if tc.ended {
+				w.gone = cancel
+			}
+			p.h.ServeHTTP(w, r)
+			if got := w.header.Get("Content-Type"); got != "application/zip" {
+				t.Fatalf("Content-Type %q, want the zip begun", got)
+			}
+			n := 0
+			for _, rec := range p.records() {
+				if rec["msg"] == exportNotSent {
+					n++
+					if rec["level"] != "ERROR" {
+						t.Errorf("the record is at %v, want ERROR", rec["level"])
+					}
+				}
+			}
+			if n != tc.logged {
+				t.Errorf("%d records of the export not sent, want %d:\n%s", n, tc.logged, p.logs.String())
+			}
+		})
+	}
+}
+
+// TestExportAndDeleteRefuseLargeBodies: each form's POST with a body past
+// the form limit, sent with no length, is refused, 413, exporting and
+// deleting nothing.
+func TestExportAndDeleteRefuseLargeBodies(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	a := p.account("alice", account.RoleUser)
+	c := p.signIn(a, auth.MethodPasskey, firefoxOnMac)
+	body := "username=" + strings.Repeat("a", int(httpx.FormLimit)+1)
+	for _, path := range []string{exportPath, deletePath} {
+		w := p.do(request{
+			method: http.MethodPost, target: path, body: body, length: -1, cookies: []*http.Cookie{c},
+			header: map[string]string{"User-Agent": firefoxOnMacUA},
+		})
+		if w.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("POST %s with a body past the limit = %d, want 413", path, w.Code)
+		}
+	}
+	if p.exports(a) != 0 || p.users("alice") != 1 {
+		t.Error("a refused body exported or deleted")
 	}
 }

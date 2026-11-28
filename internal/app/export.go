@@ -6,6 +6,7 @@ package app
 import (
 	"archive/zip"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,22 +31,45 @@ const (
 const exportDate = "20060102"
 
 // exportDocument is account.json, the account's data as its export holds
-// it: its username, public ID, role and state, when it was made, the
-// names and dates of its passkeys, its live sessions, and its security
-// log within SecurityLogRetention, oldest first. SecurityLogIntact is
-// false when the log's chain does not hold, as when the database was
-// changed outside Pisati. It holds no secret: no hash, key, code, token,
-// credential ID or public key. Every time is in UTC.
+// it: its username, public ID, role and state, when it was made, the note
+// it wrote as it applied, left out when it wrote none, the names and dates
+// of its passkeys, its link to the site's provider, left out when it has
+// none, the invites it made that still work, its live sessions, and its
+// security log within SecurityLogRetention, oldest first.
+// SecurityLogIntact is false when the log's chain does not hold, as when
+// the database was changed outside Pisati. It holds no secret: no hash,
+// key, code, token, credential ID or public key, and no provider's
+// account ID. Every time is in UTC.
 type exportDocument struct {
 	Username          string          `json:"username"`
 	PublicID          string          `json:"public_id"`
 	Role              string          `json:"role"`
 	State             string          `json:"state"`
 	Created           time.Time       `json:"created"`
+	ApplicationNote   string          `json:"application_note,omitempty"`
 	Passkeys          []exportPasskey `json:"passkeys"`
+	Provider          exportProvider  `json:"provider,omitzero"`
+	Invites           []exportInvite  `json:"invites"`
 	Sessions          []exportSession `json:"sessions"`
 	SecurityLog       []exportEvent   `json:"security_log"`
 	SecurityLogIntact bool            `json:"security_log_intact"`
+}
+
+// exportProvider is the account's link to the site's OIDC provider: the
+// name the site gives the provider, and when the account was linked.
+type exportProvider struct {
+	Name   string    `json:"name"`
+	Linked time.Time `json:"linked"`
+}
+
+// exportInvite is one invite the account made that still works: when it
+// was made and runs out, and how many accounts it has made and may make.
+// Its token is never exported.
+type exportInvite struct {
+	Created time.Time `json:"created"`
+	Expires time.Time `json:"expires"`
+	Uses    int       `json:"uses"`
+	MaxUses int       `json:"max_uses"`
 }
 
 // exportPasskey is one passkey as the export shows it: its name, when it
@@ -70,24 +94,27 @@ type exportSession struct {
 
 // exportEvent is one event of the security log as the export shows it,
 // each value as the database spells it: when, what, the method of a
-// sign-in, the detail its kind names, who did it, and the browser and
-// system of an event the account made. A value the event has none of is
-// left out.
+// sign-in, the sign-in method a change added or removed, the detail its
+// kind names, who did it, and the browser and system of an event the
+// account made. A value the event has none of is left out.
 type exportEvent struct {
 	At      time.Time `json:"at"`
 	Kind    string    `json:"kind"`
 	Method  string    `json:"method,omitempty"`
+	Factor  string    `json:"factor,omitempty"`
 	Detail  string    `json:"detail,omitempty"`
 	Actor   string    `json:"actor"`
 	Browser string    `json:"browser,omitempty"`
 	System  string    `json:"system,omitempty"`
 }
 
-// DataExport is an account's data, as Export gathered it, to be written
-// as a zip. The zero DataExport holds none: its WriteZip is an error.
+// DataExport is an account's data, as Export gathered it and wrote it as
+// account.json, to be written as a zip. The zero DataExport holds none:
+// its WriteZip is an error.
 type DataExport struct {
-	doc exportDocument
-	at  time.Time
+	username string
+	doc      []byte
+	at       time.Time
 }
 
 // Name returns the name the export's file is offered under:
@@ -96,27 +123,24 @@ func (e DataExport) Name() string {
 	if e.at.IsZero() {
 		return ""
 	}
-	return "pisati-" + e.doc.Username + "-" + e.at.UTC().Format(exportDate) + ".zip"
+	return "pisati-" + e.username + "-" + e.at.UTC().Format(exportDate) + ".zip"
 }
 
 // WriteZip writes the export to w as a zip of two files: account.json,
 // the account's data, and README.md, readme, which says what the export
 // holds, in the visitor's language. Each file is stored as it is, not
-// compressed: the export is a few KB.
+// compressed: the export is a few KB. The document was written as JSON
+// by Export, so the one way this fails is a write to w.
 func (e DataExport) WriteZip(w io.Writer, readme string) error {
 	if e.at.IsZero() {
 		return errors.New("app.DataExport.WriteZip was called on a DataExport that Export did not make, " + bug)
-	}
-	doc, err := json.MarshalIndent(e.doc, "", "  ")
-	if err != nil {
-		return fmt.Errorf("the account's data cannot be written as JSON: %w", err)
 	}
 	z := zip.NewWriter(w)
 	for _, f := range []struct {
 		name    string
 		content []byte
 	}{
-		{exportDocumentName, append(doc, '\n')},
+		{exportDocumentName, e.doc},
 		{exportReadmeName, []byte(readme + "\n")},
 	} {
 		fw, err := z.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Store, Modified: e.at.UTC()})
@@ -143,7 +167,9 @@ func (e DataExport) WriteZip(w io.Writer, readme string) error {
 // written once the transaction commits when the chain does not hold, and
 // the export saying so; an event the chain cannot vouch for and Pisati
 // cannot read is left out, and one it vouches for but cannot read is an
-// error, which records nothing.
+// error, which records nothing. The document is written as JSON here, so
+// that the caller has nothing left that can fail before it answers but
+// the zip's writing.
 func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 	if err := a.Made(); err != nil {
 		return DataExport{}, err
@@ -173,7 +199,11 @@ func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 	if err != nil {
 		return DataExport{}, err
 	}
-	return DataExport{doc: doc, at: now}, nil
+	b, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return DataExport{}, fmt.Errorf("the account's data cannot be written as JSON: %w", err)
+	}
+	return DataExport{username: doc.Username, doc: append(b, '\n'), at: now}, nil
 }
 
 // gather reads the data of acct for its export, in the transaction q runs
@@ -185,7 +215,27 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 	doc := exportDocument{
 		Username: acct.Username.String(), PublicID: acct.PublicID.String(), Role: acct.Role.String(),
 		State: acct.State.String(), Created: acct.Created.UTC(),
-		Passkeys: []exportPasskey{}, Sessions: []exportSession{}, SecurityLog: []exportEvent{},
+		Passkeys: []exportPasskey{}, Invites: []exportInvite{}, Sessions: []exportSession{}, SecurityLog: []exportEvent{},
+	}
+	note, err := q.ApplicationNote(ctx, int64(acct.ID))
+	if err != nil {
+		return exportDocument{}, fmt.Errorf("the account's application note cannot be read from the database: %w", err)
+	}
+	doc.ApplicationNote = note.String
+	if err := a.gatherProvider(ctx, q, acct.ID, &doc); err != nil {
+		return exportDocument{}, err
+	}
+	invites, err := q.OpenInvitesOf(ctx, storedb.OpenInvitesOfParams{
+		MakerID: sql.NullInt64{Int64: int64(acct.ID), Valid: true}, Now: now.UnixMilli(), Most: InvitesPerAccount,
+	})
+	if err != nil {
+		return exportDocument{}, fmt.Errorf("the account's invites cannot be read from the database: %w", err)
+	}
+	for _, i := range invites {
+		doc.Invites = append(doc.Invites, exportInvite{
+			Created: time.UnixMilli(i.CreatedAt).UTC(), Expires: time.UnixMilli(i.ExpiresAt).UTC(), Uses: int(i.Uses),
+			MaxUses: int(i.MaxUses),
+		})
 	}
 	keys, err := q.ListPasskeys(ctx, int64(acct.ID))
 	if err != nil {
@@ -223,8 +273,8 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 	doc.SecurityLogIntact = !found.broken
 	for _, e := range events {
 		x := exportEvent{
-			At: e.At.UTC(), Kind: e.Kind.String(), Method: e.Method.String(), Detail: e.Detail.String(),
-			Actor: e.Actor.String(),
+			At: e.At.UTC(), Kind: e.Kind.String(), Method: e.Method.String(), Factor: e.Factor.String(),
+			Detail: e.Detail.String(), Actor: e.Actor.String(),
 		}
 		// The command line has no browser: the log records one for the
 		// account's own events alone.
@@ -234,4 +284,23 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 		doc.SecurityLog = append(doc.SecurityLog, x)
 	}
 	return doc, nil
+}
+
+// gatherProvider puts in doc the link of the account user to the site's
+// provider, through q: none for a site with none, or an account with no
+// link to it. A link to an issuer the site no longer offers is no link to
+// its provider, and is left out.
+func (a *Accounts) gatherProvider(ctx context.Context, q *storedb.Queries, user auth.UserID, doc *exportDocument) error {
+	if a.provider == (siteProvider{}) {
+		return nil
+	}
+	at, err := q.ProviderLinkedAt(ctx, storedb.ProviderLinkedAtParams{UserID: int64(user), Issuer: a.provider.issuer})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return fmt.Errorf("the account's link to the provider cannot be read from the database: %w", err)
+	}
+	doc.Provider = exportProvider{Name: a.provider.name, Linked: time.UnixMilli(at).UTC()}
+	return nil
 }

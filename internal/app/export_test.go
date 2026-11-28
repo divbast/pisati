@@ -317,3 +317,25 @@ func OffersOf(scope account.Scope, a account.Account, how SessionStart, ways Sig
 ) {
 	return offers(scope, a, how, ways)
 }
+
+// All returns every event in the security log of user within
+// SecurityLogRetention, oldest first, for the tests: as the export reads
+// them, through allIn, in a read transaction of its own, writing the
+// operator's record of a chain that does not hold, as the export does.
+func (l *SecurityLog) All(ctx context.Context, user auth.UserID) ([]Event, error) {
+	if err := l.Made(); err != nil {
+		return nil, err
+	}
+	var events []Event
+	var found chainFound
+	err := l.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		events, found, err = l.allIn(ctx, q, user)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	l.report(ctx, found)
+	return events, nil
+}

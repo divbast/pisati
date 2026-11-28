@@ -15,9 +15,9 @@ const accountDeleted = "account deleted at once, with everything it held. Its us
 	"no other account can take it"
 
 // TestUserDeleteCommand: pisati user delete deletes the account it names,
-// in any case, at once, saying so in one line, and the operator's log
-// gets one record of it, naming it by its public ID and the operator,
-// never by its username; the name is then taken for good, as pisati user
+// in any case, at once, saying so in one line that names no account,
+// and the operator's log gets one record of it, naming it by its public
+// ID and the operator, never by its username; the name is then taken for good, as pisati user
 // create says. The site's owner is refused, saying how ownership moves
 // first, and a name no account has is refused as pisati user show
 // refuses it; each refusal deletes nothing.
@@ -37,12 +37,16 @@ func TestUserDeleteCommand(t *testing.T) {
 	}
 
 	r := s.run(t, "user", "delete", "Alice")
-	wantSaidLogging(t, r, "The account alice is deleted, with everything it held. Its username stays reserved, so no "+
+	wantSaidLogging(t, r, "The account is deleted, with everything it held. Its username stays reserved, so no "+
 		"account can take it again.\n", logged{level: "INFO", msg: accountDeleted, fields: map[string]string{
 		"account": alice.PublicID.String(), "by": "the operator, with pisati user delete",
 	}})
-	if strings.Contains(r.stderr, "alice") {
-		t.Errorf("the operator's log holds the deleted account's username:\n%s", r.stderr)
+	// The record is the one trace the deletion leaves: no output names
+	// the account, as typed or as kept.
+	for _, name := range []string{"alice", "Alice"} {
+		if strings.Contains(r.stdout, name) || strings.Contains(r.stderr, name) {
+			t.Errorf("the command's output names the deleted account %s:\n%s\n%s", name, r.stdout, r.stderr)
+		}
 	}
 	wantRefused(t, s.run(t, "user", "show", "alice"),
 		"pisati: there is no account with the username alice. Run pisati user list to see every account.")

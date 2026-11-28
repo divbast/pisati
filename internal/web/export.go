@@ -4,8 +4,6 @@
 package web
 
 import (
-	"context"
-	"errors"
 	"net/http"
 
 	"github.com/divbast/pisati/internal/web/msg"
@@ -26,9 +24,11 @@ func (s *Site) exportPage(w http.ResponseWriter, r *http.Request) {
 // the account's data, and records the export, and the answer is its zip,
 // as an attachment named as the export says, with the catalogue's
 // README. A session that is not fresh is sent to confirm it is its user,
-// back to this page, as WriteError sends it. Once the zip has begun, a
-// failure to write it can no longer change the answer: it is logged, but
-// for a client that has gone.
+// back to this page, as WriteError sends it. Export has written the
+// document already, so the zip's writing is all that can fail once the
+// answer has begun, when it can no longer change the answer: it is
+// logged, but once the request has ended, as when the browser went away,
+// whatever error the write gave, which is no failure of the server's.
 func (s *Site) exportPost(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.readForm(w, r); !ok {
 		return
@@ -44,7 +44,7 @@ func (s *Site) exportPost(w http.ResponseWriter, r *http.Request) {
 	// beyond the quotes.
 	w.Header().Set("Content-Disposition", `attachment; filename="`+e.Name()+`"`)
 	w.WriteHeader(http.StatusOK)
-	if err := e.WriteZip(w, msg.ExportReadme(msg.English)); err != nil && !errors.Is(err, context.Canceled) {
+	if err := e.WriteZip(w, msg.ExportReadme(msg.English)); err != nil && r.Context().Err() == nil {
 		s.log.ErrorContext(r.Context(), "account's export not sent whole, as writing it to the browser failed", "error",
 			err)
 	}

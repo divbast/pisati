@@ -25,9 +25,9 @@ templ deleteContent(l msg.Lang, v deleteView) {
 				}
 				<input
 					id="delete-username"
-					name="username"
+					name={ string(deleteNameField) }
 					type="text"
-					autocomplete="off"
+					autocomplete="username"
 					autocapitalize="none"
 					spellcheck="false"
 					required

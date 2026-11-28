@@ -140,15 +140,21 @@ func TestDeleteBySession(t *testing.T) {
 	}
 }
 
-// TestOwnerCannotDeleteItself: the owner's fresh session, with its own
-// name typed, is refused, a *Conflict wrapping
-// account.ErrOwnerCannotDelete, and the account stays.
+// TestOwnerCannotDeleteItself: the owner's fresh session is refused, a
+// *Conflict wrapping account.ErrOwnerCannotDelete, whatever name it
+// typed, its own or another, and the account stays.
 func TestOwnerCannotDeleteItself(t *testing.T) {
 	w := newWorld(t)
 	o := w.create(t, "olga", account.RoleOwner, app.OriginCLI)
 	value := renew(t, w.sessions, o.ID).Value
-	err := w.accounts.Delete(t.Context(), &app.DeleteBySession{Session: loaded(t, w.sessions, value, "the owner"), Typed: "olga"})
-	wantRefused(t, "the owner", err, account.ErrOwnerCannotDelete)
+	for _, typed := range []string{"olga", "bob", ""} {
+		err := w.accounts.Delete(t.Context(), &app.DeleteBySession{
+			Session: loaded(t, w.sessions, value, "the owner"), Typed: typed,
+		})
+		// The owner is refused as the owner whatever is typed, so its page
+		// always says why.
+		wantRefused(t, "the owner typing "+typed, err, account.ErrOwnerCannotDelete)
+	}
 	w.wantKept(t, o, "the owner")
 	if got := w.accountLogs.String(); got != "" {
 		t.Errorf("the refusal logged:\n%s", got)
@@ -228,5 +234,38 @@ func TestDeletedNameNeverReissued(t *testing.T) {
 	wantInvalid(t, err, app.FieldUsername, app.Taken)
 	if n := count(t, w.s, `SELECT count(*) FROM users WHERE username = 'alice'`); n != 0 {
 		t.Errorf("%d accounts named alice, want none", n)
+	}
+}
+
+// TestDeleteFailsWhole: a deletion that fails part way, as when the
+// tombstone cannot be kept or a row of the account, here its session,
+// cannot be deleted,
+// is an error, and leaves the account, its sessions and every name as
+// they were, and the operator's log without a record of a deletion that
+// did not happen.
+func TestDeleteFailsWhole(t *testing.T) {
+	for name, break_ := range map[string]string{
+		"the tombstone cannot be kept": `ALTER TABLE username_tombstones RENAME TO username_tombstones_gone`,
+		"a row of the account cannot be deleted": `CREATE TRIGGER sessions_held BEFORE DELETE ON sessions BEGIN
+			SELECT RAISE(ABORT, 'the session is held');
+		END`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
+			value := renew(t, w.sessions, a.ID).Value
+			exec(t, w.store, break_)
+			sess := loaded(t, w.sessions, value, "alice's session")
+			if err := w.accounts.Delete(t.Context(), &app.DeleteBySession{Session: sess, Typed: "alice"}); err == nil {
+				t.Fatal("Delete succeeded")
+			}
+			if n := count(t, w.store, `SELECT count(*) FROM users WHERE id = ?`, a.ID); n != 1 {
+				t.Error("the failed deletion took the account")
+			}
+			wantUser(t, w.sessions, value, a.ID, "the session after the failed deletion")
+			if got := w.accountLogs.String(); got != "" {
+				t.Errorf("the failed deletion logged:\n%s", got)
+			}
+		})
 	}
 }

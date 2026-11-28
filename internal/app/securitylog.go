@@ -29,8 +29,7 @@ const (
 	// after which Sweep deletes it, and the log no longer shows it.
 	SecurityLogRetention = 90 * 24 * time.Hour
 	// SecurityPageEvents is how many events List gives: the newest 200,
-	// which the security page shows. All gives every event, for the
-	// export.
+	// which the security page shows. The export holds every event.
 	SecurityPageEvents = 200
 	// NoticeWindow is how long a notice shows in every session of its
 	// account: 14 days from the change that raised it.
@@ -638,34 +637,12 @@ func readable(rows []storedb.AllSecurityEventsRow, found chainFound) ([]Event, e
 	return events, nil
 }
 
-// All returns every event in the security log of user within
-// SecurityLogRetention, oldest first: what the account's export holds. The
-// retention bounds it. It checks the account's chain as it reads them, in
-// the same snapshot of the database, as List does, writes the operator's
-// record of a chain that does not hold, and leaves out and refuses the
-// events List does.
-func (l *SecurityLog) All(ctx context.Context, user auth.UserID) ([]Event, error) {
-	if err := l.Made(); err != nil {
-		return nil, err
-	}
-	var events []Event
-	var found chainFound
-	err := l.store.InReadTx(ctx, func(q *storedb.Queries) error {
-		var err error
-		events, found, err = l.allIn(ctx, q, user)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	l.report(ctx, found)
-	return events, nil
-}
-
 // allIn returns every event in the security log of user within
-// SecurityLogRetention, oldest first, as readable gives them, and what the
-// check of its chain found, both read in the transaction q runs in. It
-// writes no operator's record: its caller reports what it found.
+// SecurityLogRetention, oldest first, as readable gives them: what the
+// account's export holds, which the retention bounds. It checks the
+// account's chain in the transaction q runs in, the same snapshot, and
+// returns what it found; it writes no operator's record, which its caller
+// writes once the transaction has committed.
 func (l *SecurityLog) allIn(ctx context.Context, q *storedb.Queries, user auth.UserID) ([]Event, chainFound, error) {
 	found, err := l.checkIn(ctx, q, user)
 	if err != nil {

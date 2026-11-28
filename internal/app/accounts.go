@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
@@ -118,7 +119,10 @@ type inviteRow int64
 // AccountsDeps is what NewAccounts builds Accounts from. Clock reads the
 // time; Rand, which must be safe for concurrent use, as crypto/rand's
 // Reader is, gives the accounts' public IDs and WebAuthn user handles;
-// Logger takes the operator's record of each account deleted.
+// Logger takes the operator's record of each account deleted. Provider,
+// the one that may be left zero, is the site's OIDC provider, as config
+// reads it, the zero OIDC for a site with none: an account's export names
+// its link to that provider, by its issuer, and by the name it goes by.
 type AccountsDeps struct {
 	Store    *store.Store
 	Sessions *Sessions
@@ -126,6 +130,7 @@ type AccountsDeps struct {
 	Clock    func() time.Time
 	Rand     io.Reader
 	Logger   *slog.Logger
+	Provider config.OIDC
 }
 
 // Accounts makes, reads and changes accounts, each change in one write
@@ -139,11 +144,22 @@ type Accounts struct {
 	clock    func() time.Time
 	rnd      io.Reader
 	logger   *slog.Logger
+	// provider is the site's OIDC provider, the zero siteProvider for none.
+	provider siteProvider
+}
+
+// siteProvider is the site's OIDC provider as an export names a link to
+// it: its issuer, as a link stores it, and the name it goes by. The zero
+// siteProvider is a site with none.
+type siteProvider struct {
+	issuer, name string
 }
 
 // NewAccounts returns the Accounts d describes, or an error naming each of
 // d's fields that is missing: a store Open did not return, or a nil
-// Sessions, SecurityLog, Clock, Rand or Logger.
+// Sessions, SecurityLog, Clock, Rand or Logger; and an error for a
+// Provider with an issuer but no name of 1 to config.MaxProviderNameChars
+// characters of text, which config refuses.
 func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	var errs []error
 	if d.Store.DB() == nil {
@@ -164,10 +180,22 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	if d.Logger == nil {
 		errs = append(errs, errors.New("app.NewAccounts was given no logger, "+bug))
 	}
+	var provider siteProvider
+	// The issuer as NewOIDC spells it, which is what a link stores.
+	if issuer, set := d.Provider.Issuer.Get(); set {
+		provider = siteProvider{issuer: issuer.String(), name: d.Provider.Name}
+		if !providerName(d.Provider.Name) {
+			errs = append(errs, fmt.Errorf("app.NewAccounts was given a provider whose name is not 1 to %d characters "+
+				"of text, which config refuses, %s", config.MaxProviderNameChars, bug))
+		}
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Accounts{store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand, logger: d.Logger}, nil
+	return &Accounts{
+		store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand, logger: d.Logger,
+		provider: provider,
+	}, nil
 }
 
 // Made returns nil for Accounts that NewAccounts made, and an error for

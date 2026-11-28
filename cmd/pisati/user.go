@@ -215,7 +215,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		return nil, err
 	}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
-		Store: db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log,
+		Store: db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: cfg.OIDC,
 	})
 	if err != nil {
 		return nil, err
@@ -548,7 +548,8 @@ func sessionsEnded(n int) string {
 	return fmt.Sprintf("%d sessions", n)
 }
 
-// Run deletes the account c names, at once, and says so in one line.
+// Run deletes the account c names, at once, and says so in one line that
+// names no account.
 func (c userDeleteCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
 		u, err := parseUsernameArg(c.Username)
@@ -565,8 +566,10 @@ func (c userDeleteCmd) Run(ctx context.Context, h Host) error {
 		case err != nil:
 			return err
 		}
-		_, err = fmt.Fprintf(h.Stdout, "The account %s is deleted, with everything it held. Its username stays "+
-			"reserved, so no account can take it again.\n", u)
+		// The line names no account: the operator's record, by public ID,
+		// is the one trace a deletion leaves.
+		_, err = fmt.Fprintln(h.Stdout, "The account is deleted, with everything it held. Its username stays "+
+			"reserved, so no account can take it again.")
 		return err
 	})
 }

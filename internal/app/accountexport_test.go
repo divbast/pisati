@@ -11,8 +11,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,7 +35,10 @@ type exportedDoc struct {
 	Role              string             `json:"role"`
 	State             string             `json:"state"`
 	Created           time.Time          `json:"created"`
+	ApplicationNote   string             `json:"application_note"`
 	Passkeys          []exportedPasskey  `json:"passkeys"`
+	Provider          *exportedProvider  `json:"provider"`
+	Invites           []exportedInvite   `json:"invites"`
 	Sessions          []exportedSession  `json:"sessions"`
 	SecurityLog       []exportedLogEntry `json:"security_log"`
 	SecurityLogIntact bool               `json:"security_log_intact"`
@@ -45,6 +50,20 @@ type exportedPasskey struct {
 	Name     string     `json:"name"`
 	Created  time.Time  `json:"created"`
 	LastUsed *time.Time `json:"last_used"`
+}
+
+// exportedProvider is the link to the site's provider of exportedDoc.
+type exportedProvider struct {
+	Name   string    `json:"name"`
+	Linked time.Time `json:"linked"`
+}
+
+// exportedInvite is one open invite of exportedDoc.
+type exportedInvite struct {
+	Created time.Time `json:"created"`
+	Expires time.Time `json:"expires"`
+	Uses    int       `json:"uses"`
+	MaxUses int       `json:"max_uses"`
 }
 
 // exportedSession is one session of exportedDoc.
@@ -61,6 +80,7 @@ type exportedLogEntry struct {
 	At      time.Time `json:"at"`
 	Kind    string    `json:"kind"`
 	Method  string    `json:"method"`
+	Factor  string    `json:"factor"`
 	Detail  string    `json:"detail"`
 	Actor   string    `json:"actor"`
 	Browser string    `json:"browser"`
@@ -185,6 +205,39 @@ func TestExportZip(t *testing.T) {
 		Scan(&handle); err != nil {
 		t.Fatal(err)
 	}
+	const note = "I write about the birds of my garden."
+	exec(t, w.store, `UPDATE users SET application_note = ? WHERE id = ?`, note, a.ID)
+	const subject = "alice-at-the-provider"
+	linked := start.Add(2 * time.Minute)
+	exec(t, w.store, `INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, ?, ?, ?)`, a.ID,
+		testIssuer, subject, ms(linked))
+	// A link to an issuer the site no longer offers is not its provider's.
+	exec(t, w.store, `INSERT INTO oidc_identities (user_id, issuer, subject, created_at)
+		VALUES (?, 'https://old.example', 'old-subject', 1)`, a.ID)
+	// One invite open, and one withdrawn, one run out of time and one used
+	// up, none of which is.
+	expires := start.Add(7 * 24 * time.Hour)
+	tokens := [][]byte{
+		[]byte("an open invite's token hash, 32B"), []byte("a withdrawn invite's token hash!"),
+		[]byte("an expired invite's token hash.."), []byte("a used-up invite's token hash..."),
+	}
+	for i, c := range []struct {
+		uses, max int
+		expires   time.Time
+		revoked   any
+	}{
+		{1, 5, expires, nil}, {0, 5, expires, ms(start)}, {0, 5, start, nil}, {3, 3, expires, nil},
+	} {
+		exec(t, w.store, `INSERT INTO invites (public_id, token_hash, maker_id, made_by, max_uses, uses, expires_at,
+			revoked_at, created_at) VALUES (?, ?, ?, 'user', ?, ?, ?, ?, ?)`, fmt.Sprintf("invite%d", i), tokens[i], a.ID,
+			c.max, c.uses, ms(c.expires), c.revoked, ms(start))
+	}
+	if err := w.log.Record(t.Context(), a.ID, app.Event{
+		At: start.Add(30 * time.Second), Kind: app.EventMethodAdded, Factor: auth.FactorPasskey, Actor: app.ActorAccount,
+		Agent: firefoxOnMac,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	other := renewWith(t, w.sessions, a.ID, auth.MethodPasskey, auth.Agent{Browser: auth.BrowserChrome, System: auth.SystemLinux})
 	w.clock.set(start.Add(time.Minute))
 	value := renew(t, w.sessions, a.ID).Value
@@ -214,6 +267,16 @@ func TestExportZip(t *testing.T) {
 		!doc.Passkeys[1].LastUsed.Equal(used) {
 		t.Errorf("the passkeys are %+v, want Laptop never used, then Phone, used at %v", doc.Passkeys, used)
 	}
+	if doc.ApplicationNote != note {
+		t.Errorf("application_note is %q, want %q", doc.ApplicationNote, note)
+	}
+	if doc.Provider == nil || doc.Provider.Name != "Example ID" || !doc.Provider.Linked.Equal(linked) {
+		t.Errorf("the provider is %+v, want Example ID, linked at %v", doc.Provider, linked)
+	}
+	if len(doc.Invites) != 1 || doc.Invites[0].Uses != 1 || doc.Invites[0].MaxUses != 5 ||
+		!doc.Invites[0].Expires.Equal(expires) || !doc.Invites[0].Created.Equal(start) {
+		t.Errorf("the invites are %+v, want the open one alone: 1 of 5 uses, expiring at %v", doc.Invites, expires)
+	}
 	if len(doc.Sessions) != 2 {
 		t.Fatalf("%d sessions, want 2", len(doc.Sessions))
 	}
@@ -230,6 +293,10 @@ func TestExportZip(t *testing.T) {
 	}
 	want := []exportedLogEntry{
 		{At: start, Kind: "account-created", Actor: "operator-cli"},
+		{
+			At: start.Add(30 * time.Second), Kind: "method-added", Factor: "passkey", Actor: "account", Browser: "firefox",
+			System: "macos",
+		},
 		{At: start.Add(time.Minute), Kind: "exported", Actor: "account", Browser: "firefox", System: "macos"},
 	}
 	if len(doc.SecurityLog) != len(want) {
@@ -238,7 +305,8 @@ func TestExportZip(t *testing.T) {
 	for i := range want {
 		got := doc.SecurityLog[i]
 		if !got.At.Equal(want[i].At) || got.Kind != want[i].Kind || got.Actor != want[i].Actor ||
-			got.Browser != want[i].Browser || got.System != want[i].System || got.Method != "" || got.Detail != "" {
+			got.Browser != want[i].Browser || got.System != want[i].System || got.Factor != want[i].Factor ||
+			got.Method != "" || got.Detail != "" {
 			t.Errorf("event %d is %+v, want %+v", i+1, got, want[i])
 		}
 	}
@@ -250,7 +318,7 @@ func TestExportZip(t *testing.T) {
 		hashOf(t, value), hashOf(t, other.Value), []byte(value), []byte(other.Value),
 	}
 	secrets = append(secrets, encodings(totp)...)
-	for _, c := range append(codes, creds...) {
+	for _, c := range append(append(codes, creds...), tokens...) {
 		secrets = append(secrets, encodings(c)...)
 	}
 	for i, secret := range secrets {
@@ -321,9 +389,17 @@ func TestExportOfABrokenChain(t *testing.T) {
 	a := w.fiveEvents(t)
 	exec(t, w.store, `UPDATE security_events SET at = at + 1 WHERE user_id = ? AND seq = 3`, a.ID)
 	value := renew(t, w.sessions, a.ID).Value
-	doc := w.export(t, value).document(t)
+	u := w.export(t, value)
+	doc := u.document(t)
 	if doc.SecurityLogIntact {
 		t.Error("security_log_intact is true for a chain that does not hold")
+	}
+	if doc.ApplicationNote != "" || doc.Provider != nil || doc.Invites == nil || len(doc.Invites) != 0 {
+		t.Errorf("an account with no note, link or invite exports %q, %+v, %+v; want no note, no provider and no "+
+			"invites", doc.ApplicationNote, doc.Provider, doc.Invites)
+	}
+	if !strings.Contains(string(u.files["account.json"]), `"invites": []`) {
+		t.Error("an account with no invite exports no empty list of them")
 	}
 	if len(doc.SecurityLog) != 6 {
 		t.Errorf("the export holds %d events, want all 6: the five, and its own", len(doc.SecurityLog))
@@ -373,5 +449,43 @@ func TestExportRefusesAnUnreadableEventTheChainVouchesFor(t *testing.T) {
 	}
 	if n := w.exportsOf(t, a.ID); n != before {
 		t.Errorf("%d exported events after the refusal, want the %d before", n, before)
+	}
+}
+
+// TestExportFailsWhole: an export whose reading fails part way, as when a
+// table cannot be read, is an error, and records no exported event: its
+// transaction leaves nothing behind.
+func TestExportFailsWhole(t *testing.T) {
+	for _, table := range []string{"passkeys", "invites", "oidc_identities", "sessions"} {
+		t.Run(table, func(t *testing.T) {
+			w := newWorld(t)
+			a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
+			sess := loaded(t, w.sessions, renew(t, w.sessions, a.ID).Value, "alice's session")
+			exec(t, w.store, `ALTER TABLE `+table+` RENAME TO `+table+`_gone`)
+			if _, err := w.accounts.Export(t.Context(), sess); err == nil {
+				t.Errorf("Export with no %s table gave an export", table)
+			}
+			if n := w.exportsOf(t, a.ID); n != 0 {
+				t.Errorf("%d exported events after the failure, want none", n)
+			}
+		})
+	}
+}
+
+// failingWriter is a writer whose every write fails.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("the disk is full") }
+
+// TestWriteZipToAFailedWriter: a zip that cannot be written is an error.
+func TestWriteZipToAFailedWriter(t *testing.T) {
+	w := newWorld(t)
+	a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
+	e, err := w.accounts.Export(t.Context(), loaded(t, w.sessions, renew(t, w.sessions, a.ID).Value, "alice's session"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.WriteZip(failingWriter{}, exportReadme); err == nil {
+		t.Error("WriteZip to a writer that fails gave no error")
 	}
 }
