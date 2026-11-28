@@ -256,18 +256,16 @@ func (e *Enrolment) gate(s Session) error {
 //     sign-in and security page, which asks for its current one first.
 //
 // While the operator has turned password sign-in off, no offer sets a
-// password.
+// password, and a new password is offered as a passkey instead, as
+// offers says.
 func (e *Enrolment) View(s Session) (EnrolView, error) {
 	if err := e.gate(s); err != nil {
 		return EnrolView{}, err
 	}
 	a := s.Account()
-	o, err := offers(s.Scope(), a, s.start)
+	o, err := offers(s.Scope(), a, s.start, e.passwords)
 	if err != nil {
 		return EnrolView{}, err
-	}
-	if !e.passwords.Allows() {
-		o = slices.DeleteFunc(o, func(c EnrolChoice) bool { return c == ChoosePasswordTOTP || c == ChoosePassword })
 	}
 	return EnrolView{Missing: a.Missing(), Scope: s.Scope(), Offers: o}, nil
 }
@@ -276,9 +274,50 @@ func (e *Enrolment) View(s Session) (EnrolView, error) {
 // that began as how says. A session a one-time link started, of an
 // account that lacks nothing but has no password, is offered a new
 // password alone: a reset of its password removed it, and the session
-// proves nothing else, as a link signs no one in. A scope, or what a
-// misses, that is none of account's is a bug, and an error.
-func offers(scope account.Scope, a account.Account, how sessionStart) ([]EnrolChoice, error) {
+// proves nothing else, as a link signs no one in. While pw, password
+// sign-in, is off, a password and an app are not offered, and a new
+// password alone becomes a passkey: an account a reset left with no way
+// to sign in, as one with an app alone, sets up a passkey in its place,
+// so that no page is a dead end. A scope, or what a misses, that is none
+// of account's is a bug, and an error.
+func offers(scope account.Scope, a account.Account, how sessionStart, pw config.PasswordSignIn) ([]EnrolChoice,
+	error,
+) {
+	o, err := offersWithPasswords(scope, a, how)
+	if err != nil || pw.Allows() {
+		return o, err
+	}
+	var off []EnrolChoice
+	for _, c := range o {
+		switch c {
+		case ChoosePasswordTOTP:
+		case ChoosePassword:
+			if !slices.Contains(o, ChoosePasskey) {
+				off = append(off, ChoosePasskey)
+			}
+		case ChoosePasskey, ChooseTOTP, ChooseProve:
+			off = append(off, c)
+		}
+	}
+	return off, nil
+}
+
+// replacesPassword reports whether the enrolment of a session of scope,
+// of the account a, that began as how says, offers a passkey in place of
+// the new password it would offer while pw, password sign-in, is on.
+func replacesPassword(scope account.Scope, a account.Account, how sessionStart, pw config.PasswordSignIn) (bool,
+	error,
+) {
+	if pw.Allows() {
+		return false, nil
+	}
+	o, err := offersWithPasswords(scope, a, how)
+	return slices.Contains(o, ChoosePassword) && !slices.Contains(o, ChoosePasskey), err
+}
+
+// offersWithPasswords returns what offers gives while password sign-in is
+// on.
+func offersWithPasswords(scope account.Scope, a account.Account, how sessionStart) ([]EnrolChoice, error) {
 	switch scope {
 	case account.ScopeRecover:
 		return []EnrolChoice{ChoosePasskey, ChooseTOTP}, nil
@@ -315,9 +354,10 @@ func offers(scope account.Scope, a account.Account, how sessionStart) ([]EnrolCh
 	}
 }
 
-// offered reports whether the page offers s any of choices.
-func offered(s Session, choices ...EnrolChoice) (bool, error) {
-	o, err := offers(s.Scope(), s.Account(), s.start)
+// offered reports whether the page offers s any of choices while pw is
+// password sign-in.
+func offered(s Session, pw config.PasswordSignIn, choices ...EnrolChoice) (bool, error) {
+	o, err := offers(s.Scope(), s.Account(), s.start, pw)
 	if err != nil {
 		return false, err
 	}
@@ -342,12 +382,12 @@ func setUpAlready() error {
 // may only enrol while its account, as s loaded it, lacks a second
 // factor, as View then offers the app. A session that may only enrol, of
 // an account that has one, gets setUpAlready's *Conflict.
-func totpAllowed(s Session) error {
+func (e *Enrolment) totpAllowed(s Session) error {
 	switch scope := s.Scope(); scope {
 	case account.ScopeRecover, account.ScopeFull:
 		return nil
 	case account.ScopeEnrol:
-		ok, err := offered(s, ChooseTOTP)
+		ok, err := offered(s, e.passwords, ChooseTOTP)
 		switch {
 		case err != nil:
 			return err
@@ -406,23 +446,27 @@ func (e *Enrolment) asksPassword(ctx context.Context, s Session) (bool, error) {
 // the transaction: the result is *SignInNext, and the browser signs in
 // with the new password, as OWASP's Forgot Password cheat sheet asks.
 // It returns:
+//   - *NotFound while the operator has turned password sign-in off, as
+//     no page then offers or takes a password;
 //   - the gate's errors, and *Forbidden when View offers s no password:
 //     a full session, whose password changes on the sign-in and security
-//     page, a session after a recovery, an account that has a password
-//     already, also one that another submit has just set, and any session
-//     while the operator has turned password sign-in off;
+//     page, a session after a recovery, and an account that has a
+//     password already, also one that another submit has just set;
 //   - *Invalid of FieldPasswordAgain with Mismatch when again is not raw,
 //     compared in constant time, before any other rule;
 //   - *Invalid of FieldPassword for a password the rules refuse, as
 //     Credentials says.
 func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again string) (Result, error) {
+	if !e.passwords.Allows() {
+		return nil, &NotFound{}
+	}
 	if err := e.gate(s); err != nil {
 		return nil, err
 	}
-	if s.Scope() != account.ScopeEnrol || !e.passwords.Allows() {
+	if s.Scope() != account.ScopeEnrol {
 		return nil, &Forbidden{}
 	}
-	if ok, err := offered(s, ChoosePasswordTOTP, ChoosePassword); err != nil {
+	if ok, err := offered(s, e.passwords, ChoosePasswordTOTP, ChoosePassword); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, &Forbidden{}
@@ -496,7 +540,7 @@ func (e *Enrolment) StartTOTP(ctx context.Context, s Session, prev auth.Token) (
 	if err := e.gate(s); err != nil {
 		return TOTPSetup{}, http.Cookie{}, err
 	}
-	if err := totpAllowed(s); errors.Is(err, errSetUpAlready) {
+	if err := e.totpAllowed(s); errors.Is(err, errSetUpAlready) {
 		return TOTPSetup{}, http.Cookie{}, &Forbidden{}
 	} else if err != nil {
 		return TOTPSetup{}, http.Cookie{}, err
@@ -582,7 +626,7 @@ func (e *Enrolment) ConfirmTOTP(ctx context.Context, s Session, flow auth.Token,
 	if err := e.gate(s); err != nil {
 		return err
 	}
-	if err := totpAllowed(s); err != nil {
+	if err := e.totpAllowed(s); err != nil {
 		return err
 	}
 	asks, err := e.asksPassword(ctx, s)
@@ -674,7 +718,7 @@ func (e *Enrolment) Codes(ctx context.Context, s Session, flow auth.Token) ([]au
 	if err := e.gate(s); err != nil {
 		return nil, err
 	}
-	if err := totpAllowed(s); err != nil {
+	if err := e.totpAllowed(s); err != nil {
 		return nil, err
 	}
 	user, _ := s.User()
@@ -734,7 +778,7 @@ func (e *Enrolment) Finish(ctx context.Context, s Session, flow auth.Token, save
 	if err := e.gate(s); err != nil {
 		return nil, err
 	}
-	if err := totpAllowed(s); err != nil {
+	if err := e.totpAllowed(s); err != nil {
 		return nil, err
 	}
 	user, _ := s.User()
@@ -906,7 +950,7 @@ func (e *Enrolment) ProveTOTP(ctx context.Context, s Session, code SecondCode, d
 	if s.Scope() != account.ScopeEnrol || s.fromLink() {
 		return nil, &Forbidden{}
 	}
-	if ok, err := offered(s, ChooseProve); err != nil {
+	if ok, err := offered(s, e.passwords, ChooseProve); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, &Forbidden{}

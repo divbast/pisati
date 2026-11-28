@@ -88,7 +88,9 @@ type Sources struct {
 // which Load refuses when oidc.issuer is set, as it refuses an issuer
 // without oidc.client_id or oidc.name. auth.password_sign_in off is
 // refused without oidc.issuer, as only passkeys would be left; the
-// operator says that is meant with off-passkeys-only.
+// operator says that is meant with off-passkeys-only. Either is refused
+// while server.base_url's host is an IP address, where no passkey is
+// made.
 //
 // An https dev.vite_url needs dev.vite_cert_file and dev.vite_key_file
 // both, which are reported missing without it; with an http dev.vite_url,
@@ -152,6 +154,9 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 	if len(files.unread) == 0 {
 		errs = append(errs, missingProvider(merged.OIDC, cfg.OIDC, files.otherCase)...)
 		if err := passwordsWithoutProvider(cfg.Auth, merged.OIDC.Issuer); err != nil {
+			errs = append(errs, err)
+		}
+		if err := passwordsOffAtAnIP(cfg.Auth, cfg.Server.BaseURL); err != nil {
 			errs = append(errs, err)
 		}
 	}

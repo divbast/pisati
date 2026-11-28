@@ -237,7 +237,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.passkeys, err = app.NewPasskeys(app.PasskeyDeps{
 		Store: o.store, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions, Log: securityLog,
-		Throttle: p.throttle, SignIn: p.steps, Base: base, Clock: o.clock, Rand: rand.Reader,
+		Throttle: p.throttle, SignIn: p.steps, Base: base, Clock: o.clock, Rand: rand.Reader, Passwords: o.passwords,
 	}); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
 	}

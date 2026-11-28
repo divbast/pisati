@@ -4,6 +4,7 @@
 package config
 
 import (
+	"net/netip"
 	"strconv"
 
 	"github.com/divbast/pisati/internal/explain"
@@ -63,4 +64,25 @@ func passwordsWithoutProvider(a Auth, issuer *string) error {
 	return explain.New(ErrInvalid, "%s is off, but no OIDC provider is set up, so only passkeys would be left. Set "+
 		"oidc.issuer, or set auth.password_sign_in to off-passkeys-only if passkeys alone are what you want",
 		label("auth.password_sign_in"))
+}
+
+// passwordsOffAtAnIP is the problem of password sign-in turned off while
+// base, the site's base URL, has an IP address as its host: browsers make
+// no passkey there, so an account not linked to the provider would have
+// no way to sign in, and none to set up.
+func passwordsOffAtAnIP(a Auth, base BaseURL) error {
+	if a.PasswordSignIn.Allows() || !isIPAddress(base.Hostname()) {
+		return nil
+	}
+	return explain.New(ErrInvalid, "%s is %s, but %s uses an IP address. Browsers do not allow passkeys at an IP "+
+		"address, so an account that is not linked to the OIDC provider could not sign in, or set up a way to sign "+
+		"in. Use a domain name in server.base_url, such as localhost on this machine, or set auth.password_sign_in "+
+		"to on", label("auth.password_sign_in"), a.PasswordSignIn, label("server.base_url"))
+}
+
+// isIPAddress reports whether host, as a URL writes it without brackets,
+// is an IP address.
+func isIPAddress(host string) bool {
+	_, err := netip.ParseAddr(host)
+	return err == nil
 }

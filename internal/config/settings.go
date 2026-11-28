@@ -381,10 +381,12 @@ func settings() []setting {
 			},
 		},
 		{
-			// Off is refused without an OIDC provider, which Load checks.
+			// Off is refused without an OIDC provider, and either off at an
+			// IP address, which Load checks.
 			key: "auth.password_sign_in",
 			value: "one of " + passwords.spelling() + ": off leaves passkeys and the OIDC provider, which it needs, and " +
-				"off-passkeys-only leaves passkeys, with or without one",
+				"off-passkeys-only leaves passkeys, with or without one. Both need server.base_url at a domain name, " +
+				"as browsers allow passkeys only there",
 			def: PasswordSignInOn.String(),
 			kind: text{
 				field: func(l *layer) **string { return &l.Auth.PasswordSignIn },

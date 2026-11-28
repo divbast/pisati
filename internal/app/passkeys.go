@@ -71,7 +71,9 @@ var ErrPasskeysNeedDomain = errors.New("passkeys need the site to be served at a
 // relying party's ID and name, and whose origin is the one origin a
 // ceremony's response may name; Clock; and Rand, the random source of the
 // passkeys' public IDs, which must be safe for concurrent use, as
-// crypto/rand's Reader is.
+// crypto/rand's Reader is. Passwords, whether a password signs in, is on
+// unless the operator turned it off: then an enrolment that would set a
+// new password sets up a passkey instead, as the enrolment page offers.
 type PasskeyDeps struct {
 	Store       *store.Store
 	Credentials *Credentials
@@ -83,6 +85,7 @@ type PasskeyDeps struct {
 	Base        config.BaseURL
 	Clock       func() time.Time
 	Rand        io.Reader
+	Passwords   config.PasswordSignIn
 }
 
 // Passkeys runs the passkey ceremonies, through go-webauthn: a sign-in
@@ -121,9 +124,10 @@ type Passkeys struct {
 	signIn   *SignIn
 	// wa is go-webauthn's relying party, nil when the site offers no
 	// passkeys.
-	wa    *webauthn.WebAuthn
-	clock func() time.Time
-	rnd   io.Reader
+	wa        *webauthn.WebAuthn
+	clock     func() time.Time
+	rnd       io.Reader
+	passwords config.PasswordSignIn
 }
 
 // NewPasskeys returns the Passkeys d describes, or an error naming each
@@ -171,7 +175,7 @@ func NewPasskeys(d PasskeyDeps) (*Passkeys, error) {
 	}
 	p := &Passkeys{
 		store: d.Store, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log, throttle: d.Throttle,
-		signIn: d.SignIn, clock: d.Clock, rnd: d.Rand,
+		signIn: d.SignIn, clock: d.Clock, rnd: d.Rand, passwords: d.Passwords,
 	}
 	host := d.Base.Hostname()
 	if _, err := netip.ParseAddr(host); err == nil {
@@ -940,7 +944,7 @@ func (p *Passkeys) addGate(s Session) error {
 		}
 	case account.ScopeRecover:
 	case account.ScopeEnrol:
-		if !lacksPasskey(s) {
+		if !lacksPasskey(s, p.passwords) {
 			return &Forbidden{}
 		}
 	default:
@@ -950,15 +954,19 @@ func (p *Passkeys) addGate(s Session) error {
 }
 
 // lacksPasskey reports whether s, a session that may only enrol, may make
-// its account's first second factor a passkey: its account holds no
-// method, or a password or a provider with nothing beside it, as the
-// enrolment page then offers a passkey.
-func lacksPasskey(s Session) bool {
+// its account a new passkey: its account holds no method, or a password
+// or a provider with nothing beside it, as the enrolment page then offers
+// a passkey; or, while pw, password sign-in, is off, the page offers a
+// passkey in place of the new password it would offer, as to an account a
+// reset left with an app alone.
+func lacksPasskey(s Session, pw config.PasswordSignIn) bool {
 	switch s.Account().Missing() {
 	case account.MissingFirstMethod, account.MissingSecondFactor:
-		ok, err := offered(s, ChoosePasskey)
+		ok, err := offered(s, pw, ChoosePasskey)
 		return ok && err == nil
 	case account.MissingNothing, account.MissingPassword:
+		ok, err := replacesPassword(s.Scope(), s.Account(), s.start, pw)
+		return ok && err == nil
 	}
 	return false
 }
@@ -1389,8 +1397,17 @@ func (p *Passkeys) addable(ctx context.Context, q *storedb.Queries, s Session) (
 	case acct.Methods.Passkeys >= account.PasskeysPerAccount:
 		return account.Account{}, &Conflict{}
 	}
-	if err := stillLacks(s, acct); err != nil {
+	// A passkey in place of a password is still one while acct, as the
+	// transaction reads it, is still offered one; else, as for any other
+	// enrolment, acct must still lack a second factor.
+	replaces, err := replacesPassword(s.Scope(), acct, s.start, p.passwords)
+	if err != nil {
 		return account.Account{}, err
+	}
+	if !replaces {
+		if err := stillLacks(s, acct); err != nil {
+			return account.Account{}, err
+		}
 	}
 	return acct, nil
 }
@@ -1604,7 +1621,7 @@ func (p *Passkeys) stepUpGate(s Session) error {
 		if s.fromLink() || s.Account().Missing() != account.MissingNothing {
 			return &Forbidden{}
 		}
-		if ok, err := offered(s, ChoosePasskey); err != nil {
+		if ok, err := offered(s, p.passwords, ChoosePasskey); err != nil {
 			return err
 		} else if !ok {
 			return &Forbidden{}

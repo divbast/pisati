@@ -56,6 +56,36 @@ func TestPasswordSignInSetting(t *testing.T) {
 		}
 	})
 
+	t.Run("off at an IP address", func(t *testing.T) {
+		t.Parallel()
+
+		for _, value := range []string{"off", "off-passkeys-only"} {
+			for _, base := range []string{"http://127.0.0.1:8080", "https://192.0.2.10", "https://[2001:db8::1]"} {
+				_, err := setup{env: providerEnv(env{
+					"PISATI_SERVER_BASE_URL": base, "PISATI_AUTH_PASSWORD_SIGN_IN": value,
+				})}.load(t.Context())
+				want := "auth.password_sign_in (PISATI_AUTH_PASSWORD_SIGN_IN) is " + value + ", but " +
+					"server.base_url (PISATI_SERVER_BASE_URL) uses an IP address. Browsers do not allow passkeys at an " +
+					"IP address, so an account that is not linked to the OIDC provider could not sign in, or set up a " +
+					"way to sign in. Use a domain name in server.base_url, such as localhost on this machine, or set " +
+					"auth.password_sign_in to on"
+				if !errors.Is(err, config.ErrInvalid) || err == nil || err.Error() != want {
+					t.Errorf("%s at %s: %v; want exactly %q", value, base, err, want)
+				}
+			}
+			cfg, err := setup{env: providerEnv(env{
+				"PISATI_SERVER_BASE_URL": "http://localhost:8080", "PISATI_AUTH_PASSWORD_SIGN_IN": value,
+			})}.load(t.Context())
+			if err != nil || cfg.Auth.PasswordSignIn.Allows() {
+				t.Errorf("%s at localhost: %v; want it taken", value, err)
+			}
+		}
+		at := setup{env: providerEnv(env{"PISATI_SERVER_BASE_URL": "http://127.0.0.1:8080"})}
+		if _, err := at.load(t.Context()); err != nil {
+			t.Errorf("on at an IP address: %v; want it taken", err)
+		}
+	})
+
 	t.Run("another value", func(t *testing.T) {
 		t.Parallel()
 

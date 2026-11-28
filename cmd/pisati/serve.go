@@ -548,7 +548,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	passkeys, err := app.NewPasskeys(app.PasskeyDeps{
 		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
-		SignIn: signIn, Base: cfg.Server.BaseURL, Clock: h.Clock, Rand: h.Rand,
+		SignIn: signIn, Base: cfg.Server.BaseURL, Clock: h.Clock, Rand: h.Rand, Passwords: cfg.Auth.PasswordSignIn,
 	})
 	if err != nil {
 		return nil, err

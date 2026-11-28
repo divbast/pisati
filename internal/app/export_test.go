@@ -14,6 +14,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/passkeytest"
@@ -291,7 +292,28 @@ func (t *Throttle) Record(ctx context.Context, w Who, device DeviceCookie, o thr
 	return retryAfter, admitted, nil
 }
 
-// OffersFor is offers, for the tests, of a session a sign-in began.
+// OffersFor is offers, for the tests, of a session a sign-in began, while
+// password sign-in is on.
 func OffersFor(scope account.Scope, a account.Account) ([]EnrolChoice, error) {
-	return offers(scope, a, startSignIn)
+	return offers(scope, a, startSignIn, config.PasswordSignInOn)
+}
+
+// SessionStart is how a session began, for the tests: by a sign-in, or
+// from a one-time link.
+type SessionStart = sessionStart
+
+// The ways a session begins, for the tests.
+const (
+	StartSignIn = startSignIn
+	StartLink   = startLink
+)
+
+// OffersOf returns what View offers a session of scope, of the account a,
+// begun as how says, while password sign-in is pw: the offers a session
+// in that state is shown, before a site with no passkeys drops its
+// passkey.
+func OffersOf(scope account.Scope, a account.Account, how SessionStart, pw config.PasswordSignIn) ([]EnrolChoice,
+	error,
+) {
+	return offers(scope, a, how, pw)
 }
