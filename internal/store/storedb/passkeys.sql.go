@@ -59,6 +59,45 @@ func (q *Queries) InsertPasskey(ctx context.Context, arg InsertPasskeyParams) er
 	return err
 }
 
+const listPasskeys = `-- name: ListPasskeys :many
+SELECT name, created_at, last_used_at
+FROM passkeys
+WHERE user_id = ?
+ORDER BY created_at, id
+`
+
+type ListPasskeysRow struct {
+	Name       string
+	CreatedAt  int64
+	LastUsedAt sql.NullInt64
+}
+
+// ListPasskeys returns the name and the dates of every passkey of the
+// account user_id, the oldest first, by its index on user_id: what the
+// account's export shows of them, and never the credential.
+func (q *Queries) ListPasskeys(ctx context.Context, userID int64) ([]ListPasskeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPasskeys, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPasskeysRow
+	for rows.Next() {
+		var i ListPasskeysRow
+		if err := rows.Scan(&i.Name, &i.CreatedAt, &i.LastUsedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const passkeyOwner = `-- name: PasskeyOwner :one
 SELECT user_id FROM passkeys WHERE credential_id = ?
 `

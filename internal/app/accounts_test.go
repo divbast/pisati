@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,8 @@ type world struct {
 	logKey   auth.LogKey
 	logs     *logBuffer
 	accounts *app.Accounts
+	// accountLogs holds what accounts logs, at info level and above.
+	accountLogs *logBuffer
 }
 
 // newWorld returns the use cases on a new store, their clock at start.
@@ -44,13 +47,18 @@ func newWorld(t *testing.T) *world {
 	sessions := newSessions(t, s, clock.now, httpsBase)
 	key := newLogKey(t)
 	log, logs := newSecurityLog(t, s, key, clock.now)
+	accountLogs := &logBuffer{}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: sessions, Log: log, Clock: clock.now, Rand: rand.Reader,
+		Logger: slog.New(slog.NewJSONHandler(accountLogs, nil)),
 	})
 	if err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
-	return &world{store: s, clock: clock, sessions: sessions, log: log, logKey: key, logs: logs, accounts: accounts}
+	return &world{
+		store: s, clock: clock, sessions: sessions, log: log, logKey: key, logs: logs, accounts: accounts,
+		accountLogs: accountLogs,
+	}
 }
 
 // username returns s as a Username, failing the test if it is none.
@@ -275,6 +283,7 @@ func TestCreateAccount(t *testing.T) {
 		} {
 			accounts, err := app.NewAccounts(app.AccountsDeps{
 				Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rnd,
+				Logger: slog.New(slog.DiscardHandler),
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -782,13 +791,17 @@ func TestListInBatches(t *testing.T) {
 
 func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 	w := newWorld(t)
-	full := app.AccountsDeps{Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rand.Reader}
+	full := app.AccountsDeps{
+		Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rand.Reader,
+		Logger: slog.New(slog.DiscardHandler),
+	}
 	for name, change := range map[string]func(*app.AccountsDeps){
 		"store":    func(d *app.AccountsDeps) { d.Store = nil },
 		"sessions": func(d *app.AccountsDeps) { d.Sessions = nil },
 		"log":      func(d *app.AccountsDeps) { d.Log = nil },
 		"clock":    func(d *app.AccountsDeps) { d.Clock = nil },
 		"rand":     func(d *app.AccountsDeps) { d.Rand = nil },
+		"logger":   func(d *app.AccountsDeps) { d.Logger = nil },
 	} {
 		d := full
 		change(&d)

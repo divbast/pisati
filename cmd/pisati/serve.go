@@ -455,7 +455,9 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	accounts, err := app.NewAccounts(app.AccountsDeps{Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand})
+	accounts, err := app.NewAccounts(app.AccountsDeps{
+		Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log,
+	})
 	if err != nil {
 		return nil, err
 	}

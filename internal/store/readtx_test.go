@@ -128,6 +128,7 @@ func TestPasskeyQueryPlans(t *testing.T) {
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	wantPlans(t, s, "passkeys.sql", queriesIn(t, "passkeys.sql"), map[string]string{
 		"UserPasskeys":  "INDEX passkeys_by_user (user_id=?)",
+		"ListPasskeys":  "INDEX passkeys_by_user (user_id=?)",
 		"PasskeyOwner":  "SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_2 (credential_id=?)",
 		"RenamePasskey": "SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (public_id=?)",
 		"DeletePasskey": "SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (public_id=?)",

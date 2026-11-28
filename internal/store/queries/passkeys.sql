@@ -42,6 +42,15 @@ UPDATE passkeys SET name = ? WHERE public_id = ? AND user_id = ?;
 -- account holds no such passkey.
 DELETE FROM passkeys WHERE public_id = ? AND user_id = ?;
 
+-- name: ListPasskeys :many
+-- ListPasskeys returns the name and the dates of every passkey of the
+-- account user_id, the oldest first, by its index on user_id: what the
+-- account's export shows of them, and never the credential.
+SELECT name, created_at, last_used_at
+FROM passkeys
+WHERE user_id = ?
+ORDER BY created_at, id;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

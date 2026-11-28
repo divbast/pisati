@@ -4,12 +4,14 @@
 package app_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -933,14 +935,13 @@ func TestLinkSessionNeverProves(t *testing.T) {
 func TestResetEventReadByKind(t *testing.T) {
 	w := newLinkWorld(t)
 	a := w.account(t, "rhea", account.RoleUser, account.StateActive)
-	for _, detail := range []any{nil, "root"} {
-		exec(t, w.s, `DELETE FROM security_events WHERE user_id = ? AND kind = 'reset'`, a.ID)
-		exec(t, w.s, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, detail, actor, at)
-			VALUES (?, (SELECT max(seq) + 1 FROM security_events WHERE user_id = ?1), zeroblob(32), zeroblob(32), 'reset', ?, 'operator-cli', ?)`,
-			a.ID, detail, ms(w.now()))
-		// All, as the export reads the log, which checks no chain: List
-		// leaves out a row it cannot read once the chain is broken.
-		if got, err := w.log.All(t.Context(), a.ID); err == nil {
+	for _, detail := range []sql.NullString{{}, {String: "root", Valid: true}} {
+		// Signed, so that the chain vouches for the row, and All, as the
+		// export reads the log, refuses it, as Pisati never writes one;
+		// each case on an account of its own, whose chain holds.
+		b := w.account(t, "rhea-"+strconv.FormatBool(detail.Valid), account.RoleUser, account.StateActive)
+		appendSigned(t, w.s, w.logKey, b.ID, w.now(), "reset", detail)
+		if got, err := w.log.All(t.Context(), b.ID); err == nil {
 			t.Errorf("All with a reset of the detail %v = %v, want an error", detail, got)
 		}
 	}

@@ -4,6 +4,7 @@
 package app_test
 
 import (
+	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
@@ -471,23 +472,27 @@ func TestNewSecurityLogRefusesMissingDeps(t *testing.T) {
 }
 
 func TestEventDetailReadByKind(t *testing.T) {
-	for name, row := range map[string]string{
-		"a role change with no role": `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
-			VALUES (?, 2, zeroblob(32), zeroblob(32), 'role-changed', 'operator-cli', 1)`,
-		"a role change with no such role": `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, detail, actor, at)
-			VALUES (?, 2, zeroblob(32), zeroblob(32), 'role-changed', 'root', 'operator-cli', 1)`,
-		"a detail on a kind with none": `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, detail, actor, at)
-			VALUES (?, 2, zeroblob(32), zeroblob(32), 'exported', 'admin', 'account', 1)`,
+	for name, c := range map[string]struct {
+		kind   string
+		detail sql.NullString
+	}{
+		"a role change with no role":      {"role-changed", sql.NullString{}},
+		"a role change with no such role": {"role-changed", sql.NullString{String: "root", Valid: true}},
+		"a detail on a kind with none":    {"exported", sql.NullString{String: "admin", Valid: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
 			u := w.create(t, "wren", account.RoleUser, app.OriginCLI)
 			w.clock.set(time.UnixMilli(2))
-			exec(t, w.store, row, u.ID)
-			// All, as the export reads the log, which checks no chain: List
-			// leaves out a row it cannot read once the chain is broken.
+			// Signed, so that the chain vouches for the row: All, as the
+			// export reads the log, then refuses it, as List does, as
+			// Pisati never writes one.
+			appendSigned(t, w.store, w.logKey, u.ID, w.clock.now(), c.kind, c.detail)
 			if events, err := w.log.All(t.Context(), u.ID); err == nil {
 				t.Errorf("All = %+v, want an error for the row", events)
+			}
+			if records := chainRecords(t, w.logs); len(records) != 0 {
+				t.Errorf("All recorded %v, want the chain to hold", records)
 			}
 		})
 	}

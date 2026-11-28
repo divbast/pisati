@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"archive/zip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/store/storedb"
+)
+
+// The files of an export, in the order the zip holds them.
+const (
+	// exportDocumentName is the account's data, as JSON.
+	exportDocumentName = "account.json"
+	// exportReadmeName says what the export holds.
+	exportReadmeName = "README.md"
+)
+
+// exportDate is how an export's file name writes its date: as in
+// 20261126.
+const exportDate = "20060102"
+
+// exportDocument is account.json, the account's data as its export holds
+// it: its username, public ID, role and state, when it was made, the
+// names and dates of its passkeys, its live sessions, and its security
+// log within SecurityLogRetention, oldest first. SecurityLogIntact is
+// false when the log's chain does not hold, as when the database was
+// changed outside Pisati. It holds no secret: no hash, key, code, token,
+// credential ID or public key. Every time is in UTC.
+type exportDocument struct {
+	Username          string          `json:"username"`
+	PublicID          string          `json:"public_id"`
+	Role              string          `json:"role"`
+	State             string          `json:"state"`
+	Created           time.Time       `json:"created"`
+	Passkeys          []exportPasskey `json:"passkeys"`
+	Sessions          []exportSession `json:"sessions"`
+	SecurityLog       []exportEvent   `json:"security_log"`
+	SecurityLogIntact bool            `json:"security_log_intact"`
+}
+
+// exportPasskey is one passkey as the export shows it: its name, when it
+// was added, and when it last signed in, left out when it never has.
+type exportPasskey struct {
+	Name     string    `json:"name"`
+	Created  time.Time `json:"created"`
+	LastUsed time.Time `json:"last_used,omitzero"`
+}
+
+// exportSession is one live session as the export shows it: the browser
+// and system it signed in from, as the database spells them, when it
+// began and was last used, and whether it is the session that asked for
+// the export.
+type exportSession struct {
+	Browser  string    `json:"browser"`
+	System   string    `json:"system"`
+	Created  time.Time `json:"created"`
+	LastSeen time.Time `json:"last_seen"`
+	Current  bool      `json:"current"`
+}
+
+// exportEvent is one event of the security log as the export shows it,
+// each value as the database spells it: when, what, the method of a
+// sign-in, the detail its kind names, who did it, and the browser and
+// system of an event the account made. A value the event has none of is
+// left out.
+type exportEvent struct {
+	At      time.Time `json:"at"`
+	Kind    string    `json:"kind"`
+	Method  string    `json:"method,omitempty"`
+	Detail  string    `json:"detail,omitempty"`
+	Actor   string    `json:"actor"`
+	Browser string    `json:"browser,omitempty"`
+	System  string    `json:"system,omitempty"`
+}
+
+// DataExport is an account's data, as Export gathered it, to be written
+// as a zip. The zero DataExport holds none: its WriteZip is an error.
+type DataExport struct {
+	doc exportDocument
+	at  time.Time
+}
+
+// Name returns the name the export's file is offered under:
+// pisati-<username>-<YYYYMMDD>.zip, the date the export's, in UTC.
+func (e DataExport) Name() string {
+	if e.at.IsZero() {
+		return ""
+	}
+	return "pisati-" + e.doc.Username + "-" + e.at.UTC().Format(exportDate) + ".zip"
+}
+
+// WriteZip writes the export to w as a zip of two files: account.json,
+// the account's data, and README.md, readme, which says what the export
+// holds, in the visitor's language. Each file is stored as it is, not
+// compressed: the export is a few KB.
+func (e DataExport) WriteZip(w io.Writer, readme string) error {
+	if e.at.IsZero() {
+		return errors.New("app.DataExport.WriteZip was called on a DataExport that Export did not make, " + bug)
+	}
+	doc, err := json.MarshalIndent(e.doc, "", "  ")
+	if err != nil {
+		return fmt.Errorf("the account's data cannot be written as JSON: %w", err)
+	}
+	z := zip.NewWriter(w)
+	for _, f := range []struct {
+		name    string
+		content []byte
+	}{
+		{exportDocumentName, append(doc, '\n')},
+		{exportReadmeName, []byte(readme + "\n")},
+	} {
+		fw, err := z.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Store, Modified: e.at.UTC()})
+		if err != nil {
+			return fmt.Errorf("the export's %s cannot be added to its zip: %w", f.name, err)
+		}
+		if _, err := fw.Write(f.content); err != nil {
+			return fmt.Errorf("the export's %s cannot be written: %w", f.name, err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		return fmt.Errorf("the export's zip cannot be finished: %w", err)
+	}
+	return nil
+}
+
+// Export gathers the data of s's account, for its user to download, and
+// records exported in its security log, in one write transaction, so that
+// the export and its record are of one moment. s must be a full session
+// that stepped up within auth.StepUpWindow, as every sensitive change asks:
+// sensitive's errors otherwise, and *Unauthenticated for an account gone
+// meanwhile. The security log in it is read as SecurityLog.All reads it:
+// its chain checked in the same transaction, the operator's record
+// written once the transaction commits when the chain does not hold, and
+// the export saying so; an event the chain cannot vouch for and Pisati
+// cannot read is left out, and one it vouches for but cannot read is an
+// error, which records nothing.
+func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
+	if err := a.Made(); err != nil {
+		return DataExport{}, err
+	}
+	now := a.clock()
+	if err := sensitive(s, now); err != nil {
+		return DataExport{}, err
+	}
+	user, _ := s.User()
+	var doc exportDocument
+	err := inTx(ctx, a.store, func(q *storedb.Queries, ops *opLog) error {
+		acct, ok, err := accountIn(ctx, q, user)
+		switch {
+		case err != nil:
+			return err
+		case !ok:
+			return &Unauthenticated{}
+		}
+		// Recorded first, so that the log the export holds tells of it.
+		ev := Event{At: now, Kind: EventExported, Actor: ActorAccount, Agent: s.Agent()}
+		if err := a.log.in(q, ops).record(ctx, acct.ID, ev); err != nil {
+			return err
+		}
+		doc, err = a.gather(ctx, q, ops, acct, s.PublicID(), now)
+		return err
+	})
+	if err != nil {
+		return DataExport{}, err
+	}
+	return DataExport{doc: doc, at: now}, nil
+}
+
+// gather reads the data of acct for its export, in the transaction q runs
+// in, at now, marking the session current as the one that asks; ops gets
+// the record of a chain that does not hold.
+func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account,
+	current account.PublicID, now time.Time,
+) (exportDocument, error) {
+	doc := exportDocument{
+		Username: acct.Username.String(), PublicID: acct.PublicID.String(), Role: acct.Role.String(),
+		State: acct.State.String(), Created: acct.Created.UTC(),
+		Passkeys: []exportPasskey{}, Sessions: []exportSession{}, SecurityLog: []exportEvent{},
+	}
+	keys, err := q.ListPasskeys(ctx, int64(acct.ID))
+	if err != nil {
+		return exportDocument{}, fmt.Errorf("the account's passkeys cannot be read from the database: %w", err)
+	}
+	for _, k := range keys {
+		p := exportPasskey{Name: k.Name, Created: time.UnixMilli(k.CreatedAt).UTC()}
+		if k.LastUsedAt.Valid {
+			p.LastUsed = time.UnixMilli(k.LastUsedAt.Int64).UTC()
+		}
+		doc.Passkeys = append(doc.Passkeys, p)
+	}
+	sessions, err := q.ListUserSessions(ctx, storedb.ListUserSessionsParams{
+		UserID: int64(acct.ID), Now: now.UnixMilli(), Most: SessionsPerAccount,
+	})
+	if err != nil {
+		return exportDocument{}, fmt.Errorf("the account's sessions cannot be read from the database: %w", err)
+	}
+	for _, r := range sessions {
+		browser, berr := auth.ParseBrowser(r.AgentBrowser)
+		system, serr := auth.ParseSystem(r.AgentSystem)
+		if err := errors.Join(berr, serr); err != nil {
+			return exportDocument{}, fmt.Errorf("a session in the database cannot be read: %w", err)
+		}
+		doc.Sessions = append(doc.Sessions, exportSession{
+			Browser: browser.String(), System: system.String(), Created: time.UnixMilli(r.CreatedAt).UTC(),
+			LastSeen: time.UnixMilli(r.LastSeenAt).UTC(), Current: r.PublicID == current.String(),
+		})
+	}
+	events, found, err := a.log.allIn(ctx, q, acct.ID)
+	if err != nil {
+		return exportDocument{}, err
+	}
+	ops.add(func(ctx context.Context) { a.log.report(ctx, found) })
+	doc.SecurityLogIntact = !found.broken
+	for _, e := range events {
+		x := exportEvent{
+			At: e.At.UTC(), Kind: e.Kind.String(), Method: e.Method.String(), Detail: e.Detail.String(),
+			Actor: e.Actor.String(),
+		}
+		// The command line has no browser: the log records one for the
+		// account's own events alone.
+		if e.Actor == ActorAccount {
+			x.Browser, x.System = e.Agent.Browser.String(), e.Agent.System.String()
+		}
+		doc.SecurityLog = append(doc.SecurityLog, x)
+	}
+	return doc, nil
+}

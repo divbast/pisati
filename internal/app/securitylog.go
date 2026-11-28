@@ -611,9 +611,22 @@ func (l *SecurityLog) List(ctx context.Context, user auth.UserID) ([]Event, erro
 		return nil, fmt.Errorf("the security log cannot be read from the database: %w", err)
 	}
 	l.report(ctx, found)
+	all := make([]storedb.AllSecurityEventsRow, 0, len(rows))
+	for _, r := range rows {
+		all = append(all, storedb.AllSecurityEventsRow(r))
+	}
+	return readable(all, found)
+}
+
+// readable returns the events rows hold, in their order, as a check of
+// their account's chain found it: while the chain is broken it leaves out
+// a row it cannot read at or after the first entry the chain cannot vouch
+// for, as someone may have changed it; any other row it cannot read is an
+// error, as Pisati wrote it, and writes none such.
+func readable(rows []storedb.AllSecurityEventsRow, found chainFound) ([]Event, error) {
 	events := make([]Event, 0, len(rows))
 	for _, r := range rows {
-		e, err := eventOf(storedb.AllSecurityEventsRow(r))
+		e, err := eventOf(r)
 		if err != nil && found.broken && auth.LogSeq(r.Seq) >= found.first {
 			continue
 		}
@@ -627,26 +640,46 @@ func (l *SecurityLog) List(ctx context.Context, user auth.UserID) ([]Event, erro
 
 // All returns every event in the security log of user within
 // SecurityLogRetention, oldest first: what the account's export holds. The
-// retention bounds it.
+// retention bounds it. It checks the account's chain as it reads them, in
+// the same snapshot of the database, as List does, writes the operator's
+// record of a chain that does not hold, and leaves out and refuses the
+// events List does.
 func (l *SecurityLog) All(ctx context.Context, user auth.UserID) ([]Event, error) {
 	if err := l.Made(); err != nil {
 		return nil, err
 	}
-	rows, err := l.store.Queries().AllSecurityEvents(ctx, storedb.AllSecurityEventsParams{
-		UserID: int64(user), After: l.oldest(),
+	var events []Event
+	var found chainFound
+	err := l.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		events, found, err = l.allIn(ctx, q, user)
+		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("the security log cannot be read from the database: %w", err)
+		return nil, err
 	}
-	events := make([]Event, 0, len(rows))
-	for _, r := range rows {
-		e, err := eventOf(r)
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, e)
-	}
+	l.report(ctx, found)
 	return events, nil
+}
+
+// allIn returns every event in the security log of user within
+// SecurityLogRetention, oldest first, as readable gives them, and what the
+// check of its chain found, both read in the transaction q runs in. It
+// writes no operator's record: its caller reports what it found.
+func (l *SecurityLog) allIn(ctx context.Context, q *storedb.Queries, user auth.UserID) ([]Event, chainFound, error) {
+	found, err := l.checkIn(ctx, q, user)
+	if err != nil {
+		return nil, chainFound{}, err
+	}
+	rows, err := q.AllSecurityEvents(ctx, storedb.AllSecurityEventsParams{UserID: int64(user), After: l.oldest()})
+	if err != nil {
+		return nil, chainFound{}, fmt.Errorf("the security log cannot be read from the database: %w", err)
+	}
+	events, err := readable(rows, found)
+	if err != nil {
+		return nil, chainFound{}, err
+	}
+	return events, found, nil
 }
 
 // oldest returns the time, in Unix milliseconds, at or before which an

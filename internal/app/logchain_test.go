@@ -6,6 +6,7 @@ package app_test
 import (
 	"bytes"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -547,36 +548,55 @@ func TestLogKeySealedAgainOnRotation(t *testing.T) {
 
 // appendUnreadable appends to a's chain, as Pisati would sign it, an
 // event Pisati never writes: a role change that names no role, which
-// eventOf cannot read. Its MAC covers the event's columns in the table's
-// order, the account's ID, its number and the MAC before it, and the head
-// moves on to it, signed, so the chain holds. It returns the event's
+// eventOf cannot read, as appendSigned appends it. It returns the event's
 // number.
 func (w *world) appendUnreadable(t *testing.T, a account.Account) int64 {
 	t.Helper()
+	return appendSigned(t, w.store, w.logKey, a.ID, w.clock.now(), "role-changed", sql.NullString{})
+}
+
+// appendSigned appends to the chain of user, in s, as Pisati would sign it
+// under key, an event of kind, by the operator, with detail, at at, and
+// nothing else: whether or not Pisati would write it. Its MAC covers the
+// event's columns in the table's order, the account's ID, its number and
+// the MAC before it, and the head moves on to it, signed, so the chain
+// holds. It returns the event's number.
+func appendSigned(t *testing.T, s *store.Store, key auth.LogKey, user auth.UserID, at time.Time, kind string,
+	detail sql.NullString,
+) int64 {
+	t.Helper()
 	var seq, swept int64
 	var last []byte
-	if err := w.store.DB().QueryRowContext(t.Context(), `SELECT log_seq, log_mac, log_swept FROM users WHERE id = ?`,
-		a.ID).Scan(&seq, &last, &swept); err != nil {
+	if err := s.DB().QueryRowContext(t.Context(), `SELECT log_seq, log_mac, log_swept FROM users WHERE id = ?`,
+		user).Scan(&seq, &last, &swept); err != nil {
 		t.Fatal(err)
 	}
 	prev, _ := auth.ParseLogMAC(last)
-	at := w.clock.now().UnixMilli()
-	e := auth.LogEntry{User: a.ID, Seq: auth.LogSeq(seq + 1), Prev: prev, At: at, Fields: []auth.LogField{
-		auth.LogText("role-changed"), {}, {}, {}, auth.LogText("operator-cli"), {}, {},
+	field := auth.LogField{}
+	if detail.Valid {
+		field = auth.LogText(detail.String)
+	}
+	e := auth.LogEntry{User: user, Seq: auth.LogSeq(seq + 1), Prev: prev, At: at.UnixMilli(), Fields: []auth.LogField{
+		auth.LogText(kind), {}, {}, field, auth.LogText("operator-cli"), {}, {},
 	}}
-	mac, err := w.logKey.Sign(e)
+	mac, err := key.Sign(e)
 	if err != nil {
 		t.Fatal(err)
 	}
-	head := auth.LogHead{User: a.ID, Seq: e.Seq, Last: mac, Swept: auth.LogSeq(swept)}
-	headMAC, err := w.logKey.Sign(head)
+	head := auth.LogHead{User: user, Seq: e.Seq, Last: mac, Swept: auth.LogSeq(swept)}
+	headMAC, err := key.Sign(head)
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(t, w.store, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
-		VALUES (?, ?, ?, ?, 'role-changed', 'operator-cli', ?)`, a.ID, seq+1, prev.Bytes(), mac.Bytes(), at)
-	exec(t, w.store, `UPDATE users SET log_seq = ?, log_mac = ?, log_head_mac = ? WHERE id = ?`, seq+1, mac.Bytes(),
-		headMAC.Bytes(), a.ID)
+	if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, detail,
+		actor, at) VALUES (?, ?, ?, ?, ?, ?, 'operator-cli', ?)`, user, seq+1, prev.Bytes(), mac.Bytes(), kind, detail,
+		at.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().ExecContext(t.Context(), `UPDATE users SET log_seq = ?, log_mac = ?, log_head_mac = ? WHERE id = ?`,
+		seq+1, mac.Bytes(), headMAC.Bytes(), user); err != nil {
+		t.Fatal(err)
+	}
 	return seq + 1
 }
 

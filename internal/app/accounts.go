@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
@@ -116,13 +117,15 @@ type inviteRow int64
 
 // AccountsDeps is what NewAccounts builds Accounts from. Clock reads the
 // time; Rand, which must be safe for concurrent use, as crypto/rand's
-// Reader is, gives the accounts' public IDs and WebAuthn user handles.
+// Reader is, gives the accounts' public IDs and WebAuthn user handles;
+// Logger takes the operator's record of each account deleted.
 type AccountsDeps struct {
 	Store    *store.Store
 	Sessions *Sessions
 	Log      *SecurityLog
 	Clock    func() time.Time
 	Rand     io.Reader
+	Logger   *slog.Logger
 }
 
 // Accounts makes, reads and changes accounts, each change in one write
@@ -135,11 +138,12 @@ type Accounts struct {
 	log      *SecurityLog
 	clock    func() time.Time
 	rnd      io.Reader
+	logger   *slog.Logger
 }
 
 // NewAccounts returns the Accounts d describes, or an error naming each of
 // d's fields that is missing: a store Open did not return, or a nil
-// Sessions, SecurityLog, Clock or Rand.
+// Sessions, SecurityLog, Clock, Rand or Logger.
 func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	var errs []error
 	if d.Store.DB() == nil {
@@ -157,10 +161,13 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	if d.Rand == nil {
 		errs = append(errs, errors.New("app.NewAccounts was given no random source, "+bug))
 	}
+	if d.Logger == nil {
+		errs = append(errs, errors.New("app.NewAccounts was given no logger, "+bug))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Accounts{store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand}, nil
+	return &Accounts{store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand, logger: d.Logger}, nil
 }
 
 // Made returns nil for Accounts that NewAccounts made, and an error for

@@ -133,7 +133,12 @@ type signInWorld struct {
 	logs     *logBuffer
 	// sessionLogs holds what the sessions log, at info level and above.
 	sessionLogs *logBuffer
-	signIn      *app.SignIn
+	// accountLogs holds what the accounts log, at info level and above,
+	// and chainLogs what the security log does, at warn.
+	accountLogs, chainLogs *logBuffer
+	// logKey is the key log is chained under.
+	logKey auth.LogKey
+	signIn *app.SignIn
 }
 
 // newSignInWorld returns a sign-in on a new store, its clock a fake one
@@ -152,12 +157,16 @@ func newSignInWorld(t *testing.T) *signInWorld {
 func newSignInWorldOn(t testing.TB, s *store.Store, now func() time.Time, inner hasher) *signInWorld {
 	t.Helper()
 	k, _ := newKeyring(t, s)
-	w := &signInWorld{s: s, now: now, keys: k, verifier: &countingVerifier{inner: inner}, logs: &logBuffer{}}
+	w := &signInWorld{
+		s: s, now: now, keys: k, verifier: &countingVerifier{inner: inner}, logs: &logBuffer{}, accountLogs: &logBuffer{},
+	}
 	w.sessions, w.sessionLogs = newSessionsLogging(t, s, now, httpsBase, slog.LevelInfo)
 	var err error
-	w.log, _ = newSecurityLog(t, s, newLogKey(t), now)
+	w.logKey = newLogKey(t)
+	w.log, w.chainLogs = newSecurityLog(t, s, w.logKey, now)
 	if w.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: w.sessions, Log: w.log, Clock: now, Rand: rand.Reader,
+		Logger: slog.New(slog.NewJSONHandler(w.accountLogs, nil)),
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}

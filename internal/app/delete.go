@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/store/storedb"
+)
+
+// accountDeleted is the operator's record of an account deleted, with its
+// public ID and who asked, by, and never its username: the record is the
+// one trace the deletion leaves, beside the username's tombstone.
+const accountDeleted = "account deleted at once, with everything it held. Its username stays reserved, so that " +
+	"no other account can take it"
+
+// deletedBy returns who asked for a deletion, as the operator's record of
+// it says: the account's own user, for ActorAccount, and the operator,
+// for ActorOperatorCLI.
+func deletedBy(by Actor) string {
+	if by == ActorAccount {
+		return "the account's own user, on its delete page"
+	}
+	return "the operator, with pisati user delete"
+}
+
+// DeleteRequest is who asks for an account to be deleted:
+// *DeleteBySession, the account's own user, signed in; or
+// *DeleteByOperator, the site's operator, with the CLI. Each is a pointer
+// type, so a value of the struct alone is no DeleteRequest.
+//
+//sumtype:decl
+type DeleteRequest interface {
+	deleteRequest()
+}
+
+// DeleteBySession is the account's own user asking, in Session, which
+// must be a full session that stepped up within auth.StepUpWindow, with
+// Typed, the username as it was typed to confirm, trimmed at the edge,
+// which must be the account's own, in any case of its letters.
+type DeleteBySession struct {
+	Session Session
+	Typed   string
+}
+
+// DeleteByOperator is the operator asking, with the CLI, for the account
+// Username.
+type DeleteByOperator struct {
+	Username account.Username
+}
+
+func (*DeleteBySession) deleteRequest()  {}
+func (*DeleteByOperator) deleteRequest() {}
+
+// Each variant is a DeleteRequest as a pointer, and only as one.
+var (
+	_ DeleteRequest = (*DeleteBySession)(nil)
+	_ DeleteRequest = (*DeleteByOperator)(nil)
+)
+
+// Delete deletes the account r names, at once, in one write
+// transaction: the account's row, and with it, by the database's
+// cascades, every row it holds (its sign-in methods, its provider link,
+// the browsers it signed in from, its sessions, whose cookies the
+// database then knows as sessions that ended, its flows, notices and
+// security log with its chain, and the invites it made, whose accounts
+// keep theirs); and its username, kept as a tombstone, so that no account
+// takes it again. Once it commits, the operator's log gets one record,
+// at info, naming the account by its public ID and who asked, never by
+// its username. It returns:
+//   - for a *DeleteBySession, sensitive's errors, *Unauthenticated for an
+//     account gone meanwhile, and *Invalid of FieldUsername with Mismatch
+//     when Typed, read as a username, with A to Z as a to z, is not the
+//     account's;
+//   - for a *DeleteByOperator, *NotFound when no account has the name;
+//   - for either, a *Conflict wrapping account.ErrOwnerCannotDelete for the
+//     site's owner, as account.CanDelete says, which deletes nothing.
+//
+// A nil r, or a variant that is nil or names no account, is a bug, and an
+// error that changes nothing.
+func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
+	if err := a.Made(); err != nil {
+		return err
+	}
+	var by Actor
+	var find func(*storedb.Queries) (account.Account, error)
+	switch r := r.(type) {
+	case *DeleteBySession:
+		if r == nil {
+			break
+		}
+		if err := sensitive(r.Session, a.clock()); err != nil {
+			return err
+		}
+		by = ActorAccount
+		user, _ := r.Session.User()
+		typed, err := account.ParseUsername(r.Typed)
+		mismatch := err != nil
+		find = func(q *storedb.Queries) (account.Account, error) {
+			acct, ok, err := accountIn(ctx, q, user)
+			switch {
+			case err != nil:
+				return account.Account{}, err
+			case !ok:
+				return account.Account{}, &Unauthenticated{}
+			case mismatch || typed != acct.Username:
+				return account.Account{}, &Invalid{Field: FieldUsername, Reason: Mismatch}
+			}
+			return acct, nil
+		}
+	case *DeleteByOperator:
+		if r == nil || r.Username == (account.Username{}) {
+			break
+		}
+		by = ActorOperatorCLI
+		find = func(q *storedb.Queries) (account.Account, error) {
+			acct, ok, err := a.find(ctx, q, r.Username)
+			switch {
+			case err != nil:
+				return account.Account{}, err
+			case !ok:
+				return account.Account{}, &NotFound{}
+			}
+			return acct, nil
+		}
+	}
+	if find == nil {
+		return fmt.Errorf("app.Accounts.Delete was given %T, which names no account to delete, %s", r, bug)
+	}
+	return inTx(ctx, a.store, func(q *storedb.Queries, ops *opLog) error {
+		acct, err := find(q)
+		if err != nil {
+			return err
+		}
+		if err := account.CanDelete(acct); errors.Is(err, account.ErrOwnerCannotDelete) {
+			return fmt.Errorf("%w: %w", &Conflict{}, err)
+		} else if err != nil {
+			return fmt.Errorf("the account cannot be deleted: %w", err)
+		}
+		if _, err := q.DeleteUser(ctx, int64(acct.ID)); err != nil {
+			return fmt.Errorf("the account cannot be deleted from the database: %w", err)
+		}
+		if err := q.InsertUsernameTombstone(ctx, acct.Username.String()); err != nil {
+			return fmt.Errorf("the deleted account's username cannot be kept as a tombstone: %w", err)
+		}
+		// The federated Delete that tells other servers the account is
+		// gone joins this transaction, as a job, once Pisati federates.
+		public, asked := acct.PublicID.String(), deletedBy(by)
+		ops.add(func(ctx context.Context) {
+			a.logger.InfoContext(ctx, accountDeleted, "account", public, "by", asked)
+		})
+		return nil
+	})
+}
