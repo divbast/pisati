@@ -24,6 +24,7 @@ import (
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/explain"
+	"github.com/divbast/pisati/internal/secretfile"
 )
 
 const (
@@ -254,6 +255,9 @@ func LoadMainKey(ctx context.Context, src config.SecretSource, creds fs.FS, stat
 		return loadCredential(ctx, creds, s.Name, log)
 	case config.Generated:
 		return loadGenerated(ctx, state, log)
+	case config.NoSecret:
+		return MainKey{}, explain.New(ErrInvalid, "crypto.LoadMainKey was told there is no main key, but Pisati always "+
+			"has one, %s", bug)
 	default:
 		// nil, or a type outside config that embeds a source: a bug,
 		// which must load no key.
@@ -279,21 +283,17 @@ func loadFile(ctx context.Context, path string, log *slog.Logger) (MainKey, erro
 			notShown)
 	}
 	where := "the main key file " + path
-	if err := ctx.Err(); err != nil {
-		return MainKey{}, explain.Wrap(err, "Pisati stopped before it read %s", where)
-	}
-	// Non-blocking, so that a named pipe in the key file's place is
-	// refused, as no regular file, rather than waited on for a writer.
-	f, err := os.OpenFile(filepath.Clean(path), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	c, err := secretfile.FromFile(ctx, path, keyRules(where, aFile))
+	defer clear(c.Bytes)
 	if err != nil {
-		return MainKey{}, cannotRead(err, where, aFile)
-	}
-	key, othersRead, err := readNamed(f, where, aFile)
-	defer clear(key[:])
-	if err := errors.Join(err, f.Close()); err != nil {
 		return MainKey{}, err
 	}
-	if othersRead {
+	key, err := keyIn(c.Bytes, where)
+	defer clear(key[:])
+	if err != nil {
+		return MainKey{}, err
+	}
+	if c.OthersRead {
 		log.WarnContext(ctx, "main key file readable by others", "path", path, "fix", namedFix)
 	}
 	return newMainKey(key), nil
@@ -310,64 +310,67 @@ func loadCredential(ctx context.Context, creds fs.FS, name string, log *slog.Log
 			"name of a file, %s", name, bug)
 	}
 	where := "the credential " + name
-	if err := ctx.Err(); err != nil {
-		return MainKey{}, explain.Wrap(err, "Pisati stopped before it read %s", where)
-	}
-	// Checked before it is opened, as fs.FS opens nothing non-blocking:
-	// a named pipe there is refused rather than waited on. The file it
-	// opens is checked again, as what it reads.
-	fi, err := fs.Stat(creds, name)
+	c, err := secretfile.FromCredential(ctx, creds, name, keyRules(where, aCredential))
+	defer clear(c.Bytes)
 	if err != nil {
-		return MainKey{}, cannotRead(err, where, aCredential)
-	}
-	if err := checkNamed(fi, where); err != nil {
 		return MainKey{}, err
 	}
-	if err := ctx.Err(); err != nil {
-		return MainKey{}, explain.Wrap(err, "Pisati stopped before it read %s", where)
-	}
-	f, err := creds.Open(name)
-	if err != nil {
-		return MainKey{}, cannotRead(err, where, aCredential)
-	}
-	key, othersRead, err := readNamed(f, where, aCredential)
+	key, err := keyIn(c.Bytes, where)
 	defer clear(key[:])
-	if err := errors.Join(err, f.Close()); err != nil {
+	if err != nil {
 		return MainKey{}, err
 	}
-	if othersRead {
+	if c.OthersRead {
 		log.WarnContext(ctx, "main key file readable by others", "credential", name, "fix", namedFix)
 	}
 	return newMainKey(key), nil
 }
 
-// readNamed reads the key from f, a file the operator named, of the
-// kind named is, once its own Stat passes checkNamed, and reports whether
-// others can read it.
-func readNamed(f fs.File, where string, named namedKind) ([keySize]byte, bool, error) {
-	fi, err := f.Stat()
-	if err != nil {
-		return [keySize]byte{}, false, cannotRead(err, where, named)
+// keyRules returns the rules a key file the operator names, of the kind
+// named is, is read by, where naming it in each refusal: a regular file
+// that neither its group nor others can write, of a key file's size,
+// each refusal wrapping ErrKeyFile but a stop and a file that cannot be
+// read.
+func keyRules(where string, named namedKind) secretfile.Rules {
+	return secretfile.Rules{
+		// A key file holds the key and, at most, one newline after it.
+		Max:   keyChars + 1,
+		Check: func(fi fs.FileInfo) error { return checkSize(fi.Size(), where) },
+		Refuse: func(p secretfile.Problem) error {
+			switch p := p.(type) {
+			case *secretfile.Stopped:
+				return explain.Wrap(p.Err, "Pisati stopped before it read %s", where)
+			case *secretfile.Unreadable:
+				return cannotRead(p.Err, where, named)
+			case *secretfile.NotRegular:
+				return explain.New(ErrKeyFile, "Pisati cannot use %s, because it is not a regular file. Give the path of "+
+					"the regular file that holds the key", where)
+			case *secretfile.OthersMayChange:
+				return explain.New(ErrKeyFile, "Pisati cannot use %s, because its mode, %04o, lets users other than its "+
+					"owner change it. %s", where, p.Mode, namedFix)
+			case *secretfile.TooLarge:
+				// Grown since its size was checked.
+				return notAKey(where)
+			}
+			return fmt.Errorf("secretfile gave a problem of the type %T, which crypto does not know, %s", p, bug)
+		},
 	}
-	if err := checkNamed(fi, where); err != nil {
-		return [keySize]byte{}, false, err
-	}
-	key, err := readKey(f, where, named)
-	return key, fi.Mode().Perm()&0o004 != 0, err
 }
 
-// checkNamed returns an error wrapping ErrKeyFile unless fi is a regular
-// file that neither its group nor others can write, of a key file's size.
-func checkNamed(fi fs.FileInfo, where string) error {
-	switch mode := fi.Mode(); {
-	case !mode.IsRegular():
-		return explain.New(ErrKeyFile, "Pisati cannot use %s, because it is not a regular file. Give the path of the "+
-			"regular file that holds the key", where)
-	case mode.Perm()&0o022 != 0:
-		return explain.New(ErrKeyFile, "Pisati cannot use %s, because its mode, %04o, lets users other than its owner "+
-			"change it. %s", where, mode.Perm(), namedFix)
+// keyIn returns the key text holds, as a key file a caller has read does,
+// or an error wrapping ErrKeyFile that does not show what it holds.
+func keyIn(text []byte, where string) ([keySize]byte, error) {
+	key, ok := parseKey(text)
+	if !ok {
+		return [keySize]byte{}, notAKey(where)
 	}
-	return checkSize(fi.Size(), where)
+	return key, nil
+}
+
+// notAKey is the refusal of where, a key file that does not hold a key.
+func notAKey(where string) error {
+	return explain.New(ErrKeyFile, "Pisati cannot use %s, because it does not hold a key. %s. Pisati does not show "+
+		"what the file holds", where, keyFormat)
 }
 
 // checkSize returns an error wrapping ErrKeyFile unless n is a key file's
@@ -392,12 +395,7 @@ func readKey(r io.Reader, where string, named namedKind) ([keySize]byte, error) 
 	if err != nil {
 		return [keySize]byte{}, cannotRead(err, where, named)
 	}
-	key, ok := parseKey(text)
-	if !ok {
-		return [keySize]byte{}, explain.New(ErrKeyFile, "Pisati cannot use %s, because it does not hold a key. %s. "+
-			"Pisati does not show what the file holds", where, keyFormat)
-	}
-	return key, nil
+	return keyIn(text, where)
 }
 
 // parseKey returns the key text holds, as a key file does, and whether
@@ -456,7 +454,7 @@ const (
 // directory above it, which the operating system does not tell apart, and
 // a credential's mode is set by what gives the credentials: so this error
 // says what the user that runs Pisati needs, and gives no mode. Where the
-// mode itself is at fault, checkNamed's refusal and the warning that
+// mode itself is at fault, keyRules' refusal and the warning that
 // others can read the key name the modes Pisati takes, for a credential
 // as for a file.
 func cannotRead(err error, where string, named namedKind) error {

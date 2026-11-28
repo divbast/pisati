@@ -136,6 +136,8 @@ func source(s config.SecretSource) string {
 		return "credential " + s.Name
 	case config.Generated:
 		return "generated"
+	case config.NoSecret:
+		return "none"
 	case nil:
 		return "nil"
 	}
@@ -189,7 +191,7 @@ func TestLoadDefaults(t *testing.T) {
 		"telemetry.otlp_endpoint": "unset",
 		"telemetry.pprof":         "off",
 		"keys.main_key":           "generated",
-		"setup.token":             "generated",
+		"setup.token":             "none",
 		"dev.vite_url":            "unset",
 		"dev.vite_cert_file":      "",
 		"dev.vite_key_file":       "",
@@ -266,7 +268,7 @@ level = "debug"
 		"telemetry.otlp_endpoint": "unset",
 		"telemetry.pprof":         "off",
 		"keys.main_key":           "generated",
-		"setup.token":             "generated",
+		"setup.token":             "none",
 		"dev.vite_url":            "unset",
 	})
 
@@ -1701,9 +1703,9 @@ func TestSetupTokenSources(t *testing.T) {
 		s                  setup
 		want, wantMainKeys string
 	}{
-		"neither": {s: setup{}, want: "generated", wantMainKeys: "generated"},
+		"neither": {s: setup{}, want: "none", wantMainKeys: "generated"},
 		"another credential alone": {
-			s: setup{creds: fstest.MapFS{"pisati-main-key": token}}, want: "generated",
+			s: setup{creds: fstest.MapFS{"pisati-main-key": token}}, want: "none",
 			wantMainKeys: "credential pisati-main-key",
 		},
 		"the file alone, from a file": {s: setup{files: tokenFile}, want: "file /etc/pisati/setup-token", wantMainKeys: "generated"},
@@ -2779,6 +2781,8 @@ func valid(t *testing.T, c config.Config) {
 			t.Errorf("main key credential %q", s.Name)
 		}
 	case config.Generated:
+	case config.NoSecret:
+		t.Error("the main key is NoSecret, which Load gives it never")
 	case nil:
 		t.Error("no main key source")
 	}
@@ -2791,7 +2795,9 @@ func valid(t *testing.T, c config.Config) {
 		if s.Name != "pisati-setup-token" {
 			t.Errorf("setup token credential %q", s.Name)
 		}
+	case config.NoSecret:
 	case config.Generated:
+		t.Error("the setup token is Generated, which Load gives the main key alone")
 	case nil:
 		t.Error("no setup token source")
 	}

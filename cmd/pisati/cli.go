@@ -734,6 +734,9 @@ func mainKeyMismatch(cause error, src config.SecretSource, dir config.StateDir, 
 	case config.FromCredential:
 		return explain.New(cause, "the main key in the credential %[1]s cannot decrypt the data keys in this database. "+
 			"%[2]sPut that key in the credential %[1]s, or %[3]s", s.Name, needs, other)
+	case config.NoSecret:
+		return explain.New(cause, "the main key cannot decrypt the data keys in this database, and it came from no "+
+			"source at all, which is a bug in Pisati")
 	default:
 		// config.Load returns no other source: a bug.
 		return explain.New(cause, "the main key cannot decrypt the data keys in this database, and it came from a source "+

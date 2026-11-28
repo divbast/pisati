@@ -169,9 +169,8 @@ type Keys struct {
 // Setup is how the site's first owner is made, on the setup page.
 type Setup struct {
 	// Token is where the setup token comes from, which the setup page asks
-	// for: a FromFile or a FromCredential, or Generated when none is
-	// given, which here means there is none, and the setup page is not
-	// offered. It is never nil in a Config that Load returns without an
+	// for: a FromFile or a FromCredential, or NoSecret when none is given,
+	// and the setup page is not offered. It is never nil in a Config that Load returns without an
 	// error.
 	Token SecretSource
 }

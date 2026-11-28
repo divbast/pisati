@@ -79,7 +79,7 @@ type Sources struct {
 // names, else the credential pisati-main-key when Credentials holds it,
 // else it is Generated. The setup token comes from the file
 // setup.token_file names, else the credential pisati-setup-token when
-// Credentials holds it, else there is none, which is Generated too.
+// Credentials holds it, else there is none: NoSecret.
 //
 // An https dev.vite_url needs dev.vite_cert_file and dev.vite_key_file
 // both, which are reported missing without it; with an http dev.vite_url,
@@ -120,14 +120,17 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 		file   *string
 		source *SecretSource
 		name   string
+		// none is the source when neither a file nor the credential
+		// gives the secret.
+		none SecretSource
 	}{
-		{merged.Keys.MainKeyFile, &cfg.Keys.MainKey, mainKeyCredential},
-		{merged.Setup.TokenFile, &cfg.Setup.Token, setupTokenCredential},
+		{merged.Keys.MainKeyFile, &cfg.Keys.MainKey, mainKeyCredential, Generated{}},
+		{merged.Setup.TokenFile, &cfg.Setup.Token, setupTokenCredential, NoSecret{}},
 	} {
 		if secret.file != nil {
 			continue
 		}
-		*secret.source, err = credentialSource(ctx, src.Credentials, secret.name)
+		*secret.source, err = credentialSource(ctx, src.Credentials, secret.name, secret.none)
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return Config{}, err
 		}
@@ -545,21 +548,21 @@ func stateDirectory(s string) (StateDir, error) {
 }
 
 // credentialSource returns the credential name as a secret's source when
-// creds holds it, else Generated. It checks ctx before it looks, and
-// returns ctx's error, as stopped words it, once ctx has ended.
-func credentialSource(ctx context.Context, creds fs.FS, name string) (SecretSource, error) {
+// creds holds it, else none. It checks ctx before it looks, and returns
+// ctx's error, as stopped words it, once ctx has ended.
+func credentialSource(ctx context.Context, creds fs.FS, name string, none SecretSource) (SecretSource, error) {
 	if err := stopped(ctx); err != nil {
 		return nil, err
 	}
 	if creds == nil {
-		return Generated{}, nil
+		return none, nil
 	}
 	_, err := fs.Stat(creds, name)
 	switch {
 	case err == nil:
 		return FromCredential{Name: name}, nil
 	case errors.Is(err, fs.ErrNotExist):
-		return Generated{}, nil
+		return none, nil
 	case errors.Is(err, fs.ErrPermission):
 		return nil, explain.New(err, "Pisati cannot look for the credential %s in the directory that CREDENTIALS_DIRECTORY "+
 			"names, because the user that runs Pisati does not have permission to. Give that user permission to read "+

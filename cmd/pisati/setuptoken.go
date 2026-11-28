@@ -7,18 +7,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/explain"
+	"github.com/divbast/pisati/internal/secretfile"
 )
 
 // setupTokenFileMax bounds what serve reads of a setup token's file: far
@@ -39,7 +36,7 @@ const (
 
 // loadSetupToken returns the setup token src says where to read, from the
 // file it names or the credential in creds, or the zero SetupToken for
-// config.Generated, which here means the operator gave none. The file must
+// config.NoSecret, as the operator gave none. The file must
 // be a regular file that neither its group nor others can change, of at
 // most setupTokenFileMax bytes, holding a token auth.ParseSetupToken
 // takes; one that others can read is used, and log warns of it. Each
@@ -55,8 +52,11 @@ func loadSetupToken(ctx context.Context, src config.SecretSource, creds fs.FS, l
 		err       error
 	)
 	switch s := src.(type) {
-	case config.Generated:
+	case config.NoSecret:
 		return auth.SetupToken{}, nil
+	case config.Generated:
+		return auth.SetupToken{}, fmt.Errorf("the setup token was to be generated, as only the main key ever is, which " +
+			"is a bug in Pisati")
 	case config.FromFile:
 		// A token pasted in place of its file's path would be shown.
 		if _, err := auth.ParseSetupToken([]byte(strings.TrimSpace(s.Path))); err == nil {
@@ -108,91 +108,50 @@ func loadSetupToken(ctx context.Context, src config.SecretSource, creds fs.FS, l
 // readSetupTokenFile reads the setup token's file at path, as
 // loadSetupToken says, and reports whether others can read it. where names
 // it in an error.
-func readSetupTokenFile(ctx context.Context, path, where string) (_ []byte, shared bool, err error) {
-	if err := ctx.Err(); err != nil {
-		return nil, false, err
-	}
-	// Non-blocking, so that a named pipe in the file's place is refused,
-	// as no regular file, rather than waited on for a writer.
-	f, err := os.OpenFile(filepath.Clean(path), os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, false, setupTokenUnread(err, where)
-	}
-	defer func() {
-		err = errors.Join(err, f.Close())
-	}()
-	return readSetupToken(f, where)
+func readSetupTokenFile(ctx context.Context, path, where string) ([]byte, bool, error) {
+	c, err := secretfile.FromFile(ctx, path, setupTokenRules(where))
+	return c.Bytes, c.OthersRead, err
 }
 
 // readSetupTokenCredential reads the credential name in creds, as
 // loadSetupToken says, and reports whether others can read it. where
 // names it in an error.
-func readSetupTokenCredential(ctx context.Context, creds fs.FS, name, where string) (_ []byte, shared bool, err error) {
+func readSetupTokenCredential(ctx context.Context, creds fs.FS, name, where string) ([]byte, bool, error) {
 	if creds == nil {
 		return nil, false, fmt.Errorf("the setup token was to come from the credential %s, but there is no credentials "+
 			"directory, which is a bug in Pisati", name)
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, false, err
-	}
-	// Checked before it is opened, as fs.FS opens nothing non-blocking: a
-	// named pipe there is refused rather than waited on.
-	fi, err := fs.Stat(creds, name)
-	if err != nil {
-		return nil, false, setupTokenUnread(err, where)
-	}
-	if err := setupTokenFileUsable(fi, where); err != nil {
-		return nil, false, err
-	}
-	f, err := creds.Open(name)
-	if err != nil {
-		return nil, false, setupTokenUnread(err, where)
-	}
-	defer func() {
-		err = errors.Join(err, f.Close())
-	}()
-	return readSetupToken(f, where)
+	c, err := secretfile.FromCredential(ctx, creds, name, setupTokenRules(where))
+	return c.Bytes, c.OthersRead, err
 }
 
-// readSetupToken reads the setup token's file f, once its own Stat passes
-// setupTokenFileUsable, and reports whether others can read it.
-func readSetupToken(f fs.File, where string) ([]byte, bool, error) {
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, false, setupTokenUnread(err, where)
+// setupTokenRules returns the rules a setup token's file is read by,
+// where naming it in each refusal: a regular file that neither its group
+// nor others can change, of at most setupTokenFileMax bytes.
+func setupTokenRules(where string) secretfile.Rules {
+	return secretfile.Rules{
+		Max: setupTokenFileMax,
+		Refuse: func(p secretfile.Problem) error {
+			switch p := p.(type) {
+			case *secretfile.Stopped:
+				return p.Err
+			case *secretfile.Unreadable:
+				return setupTokenUnread(p.Err, where)
+			case *secretfile.NotRegular:
+				return explain.New(nil, "Pisati cannot use %s, because it is not a regular file. Give the path of the "+
+					"regular file that holds the setup token", where)
+			case *secretfile.OthersMayChange:
+				return explain.New(nil, "Pisati cannot use %s, because its mode, %04o, lets users other than its owner "+
+					"change it. %s", where, p.Mode, setupTokenModes)
+			case *secretfile.TooLarge:
+				return explain.New(nil, "Pisati cannot use %s, because it holds more than %s, which is far more than "+
+					"a setup token needs. Check that it is the right file. Pisati does not show what it holds", where,
+					explain.Bytes(setupTokenFileMax))
+			}
+			return fmt.Errorf("secretfile gave a problem of the type %T, which serve does not know, which is a bug in "+
+				"Pisati", p)
+		},
 	}
-	if err := setupTokenFileUsable(fi, where); err != nil {
-		return nil, false, err
-	}
-	// One byte more than it may hold, so that a file larger is refused
-	// rather than cut short.
-	text, err := io.ReadAll(io.LimitReader(f, setupTokenFileMax+1))
-	if err != nil {
-		clear(text)
-		return nil, false, setupTokenUnread(err, where)
-	}
-	if len(text) > setupTokenFileMax {
-		clear(text)
-		return nil, false, explain.New(nil, "Pisati cannot use %s, because it holds more than %s, which is far more than "+
-			"a setup token needs. Check that it is the right file. Pisati does not show what it holds", where,
-			explain.Bytes(setupTokenFileMax))
-	}
-	return text, fi.Mode().Perm()&0o004 != 0, nil
-}
-
-// setupTokenFileUsable returns an error unless fi is a regular file that
-// neither its group nor others can change. where names it. Its size is
-// readSetupToken's to check, as it reads no more than it may hold.
-func setupTokenFileUsable(fi fs.FileInfo, where string) error {
-	switch mode := fi.Mode(); {
-	case !mode.IsRegular():
-		return explain.New(nil, "Pisati cannot use %s, because it is not a regular file. Give the path of the regular file "+
-			"that holds the setup token", where)
-	case mode.Perm()&0o022 != 0:
-		return explain.New(nil, "Pisati cannot use %s, because its mode, %04o, lets users other than its owner change it. %s",
-			where, mode.Perm(), setupTokenModes)
-	}
-	return nil
 }
 
 // setupTokenUnread is the error for where, a setup token's file, that err
