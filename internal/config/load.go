@@ -34,6 +34,9 @@ const (
 	// setupTokenCredential the one the setup token is.
 	mainKeyCredential    = "pisati-main-key"
 	setupTokenCredential = "pisati-setup-token"
+	// oidcSecretCredential is the credential the OIDC provider's client
+	// secret is read from.
+	oidcSecretCredential = "pisati-oidc-client-secret"
 
 	defaultStateDir = "/var/lib/pisati"
 )
@@ -74,12 +77,16 @@ type Sources struct {
 // are used; no setting is then reported missing, as that file may hold
 // it. A refused secret it holds before the error is still reported.
 //
-// A secret is never given in place: keys.main_key or setup.token in any
-// source is an error. The main key comes from the file keys.main_key_file
+// A secret is never given in place: keys.main_key, setup.token or
+// oidc.client_secret in any source is an error. The main key comes from the file keys.main_key_file
 // names, else the credential pisati-main-key when Credentials holds it,
 // else it is Generated. The setup token comes from the file
 // setup.token_file names, else the credential pisati-setup-token when
-// Credentials holds it, else there is none: NoSecret.
+// Credentials holds it, else there is none: NoSecret. The OIDC provider's
+// client secret comes from the file oidc.client_secret_file names, else
+// the credential pisati-oidc-client-secret, else there is none, NoSecret,
+// which Load refuses when oidc.issuer is set, as it refuses an issuer
+// without oidc.client_id or oidc.name.
 //
 // An https dev.vite_url needs dev.vite_cert_file and dev.vite_key_file
 // both, which are reported missing without it; with an http dev.vite_url,
@@ -126,6 +133,7 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 	}{
 		{merged.Keys.MainKeyFile, &cfg.Keys.MainKey, mainKeyCredential, Generated{}},
 		{merged.Setup.TokenFile, &cfg.Setup.Token, setupTokenCredential, NoSecret{}},
+		{merged.OIDC.ClientSecretFile, &cfg.OIDC.ClientSecret, oidcSecretCredential, NoSecret{}},
 	} {
 		if secret.file != nil {
 			continue
@@ -137,6 +145,10 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 		if err != nil {
 			errs = append(errs, err)
 		}
+	}
+
+	if len(files.unread) == 0 {
+		errs = append(errs, missingProvider(merged.OIDC, cfg.OIDC, files.otherCase)...)
 	}
 
 	if len(errs) > 0 {

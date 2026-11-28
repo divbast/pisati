@@ -58,6 +58,15 @@ main_key_file = "/run/file/key"
 [setup]
 token_file = "/run/file/setup-token"
 
+[oidc]
+issuer = "https://id.file.example.org"
+client_id = "file-client"
+client_secret_file = "/run/file/oidc-client-secret"
+scopes = ["openid", "email"]
+name = "File ID"
+mfa_amr = ["hwk"]
+mfa_acr = ["urn:file:loa:2"]
+
 [dev]
 vite_url = ""
 vite_cert_file = "/srv/file/vite.pem"
@@ -114,6 +123,13 @@ func describe(c config.Config) map[string]string {
 		"telemetry.pprof":         c.Telemetry.Pprof.String(),
 		"keys.main_key":           source(c.Keys.MainKey),
 		"setup.token":             source(c.Setup.Token),
+		"oidc.issuer":             issuerOf(c.OIDC.Issuer),
+		"oidc.client_id":          c.OIDC.ClientID,
+		"oidc.client_secret":      source(c.OIDC.ClientSecret),
+		"oidc.scopes":             fmt.Sprint(c.OIDC.Scopes),
+		"oidc.name":               c.OIDC.Name,
+		"oidc.mfa_amr":            fmt.Sprint(c.OIDC.MFAAMR),
+		"oidc.mfa_acr":            fmt.Sprint(c.OIDC.MFAACR),
 		"dev.vite_url":            optional(c.Dev.ViteURL),
 		"dev.vite_cert_file":      c.Dev.ViteCertFile,
 		"dev.vite_key_file":       c.Dev.ViteKeyFile,
@@ -121,6 +137,14 @@ func describe(c config.Config) map[string]string {
 }
 
 func optional(o config.OptionalURL) string {
+	u, ok := o.Get()
+	if !ok {
+		return "unset"
+	}
+	return u.String()
+}
+
+func issuerOf(o config.OptionalIssuer) string {
 	u, ok := o.Get()
 	if !ok {
 		return "unset"
@@ -192,6 +216,13 @@ func TestLoadDefaults(t *testing.T) {
 		"telemetry.pprof":         "off",
 		"keys.main_key":           "generated",
 		"setup.token":             "none",
+		"oidc.issuer":             "unset",
+		"oidc.client_id":          "",
+		"oidc.client_secret":      "none",
+		"oidc.scopes":             "[openid profile]",
+		"oidc.name":               "",
+		"oidc.mfa_amr":            "[]",
+		"oidc.mfa_acr":            "[]",
 		"dev.vite_url":            "unset",
 		"dev.vite_cert_file":      "",
 		"dev.vite_key_file":       "",
@@ -269,6 +300,13 @@ level = "debug"
 		"telemetry.pprof":         "off",
 		"keys.main_key":           "generated",
 		"setup.token":             "none",
+		"oidc.issuer":             "unset",
+		"oidc.client_id":          "",
+		"oidc.client_secret":      "none",
+		"oidc.scopes":             "[openid profile]",
+		"oidc.name":               "",
+		"oidc.mfa_amr":            "[]",
+		"oidc.mfa_acr":            "[]",
 		"dev.vite_url":            "unset",
 	})
 
@@ -307,6 +345,13 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"telemetry.pprof":         "on",
 		"keys.main_key":           "file /run/file/key",
 		"setup.token":             "file /run/file/setup-token",
+		"oidc.issuer":             "https://id.file.example.org",
+		"oidc.client_id":          "file-client",
+		"oidc.client_secret":      "file /run/file/oidc-client-secret",
+		"oidc.scopes":             "[openid email]",
+		"oidc.name":               "File ID",
+		"oidc.mfa_amr":            "[hwk]",
+		"oidc.mfa_acr":            "[urn:file:loa:2]",
 		"dev.vite_url":            "unset",
 		"dev.vite_cert_file":      "/srv/file/vite.pem",
 		"dev.vite_key_file":       "/srv/file/vite-key.pem",
@@ -325,6 +370,13 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"PISATI_TELEMETRY_PPROF":         "off",
 		"PISATI_KEYS_MAIN_KEY_FILE":      "/run/env/key",
 		"PISATI_SETUP_TOKEN_FILE":        "/run/env/setup-token",
+		"PISATI_OIDC_ISSUER":             "http://localhost:9000/realms/env",
+		"PISATI_OIDC_CLIENT_ID":          "env-client",
+		"PISATI_OIDC_CLIENT_SECRET_FILE": "/run/env/oidc-client-secret",
+		"PISATI_OIDC_SCOPES":             "openid, profile, groups",
+		"PISATI_OIDC_NAME":               "Env ID",
+		"PISATI_OIDC_MFA_AMR":            "",
+		"PISATI_OIDC_MFA_ACR":            "urn:env:loa:3, urn:env:loa:4",
 		"PISATI_DEV_VITE_URL":            "http://localhost:5173",
 		"PISATI_DEV_VITE_CERT_FILE":      "/srv/env/vite.pem",
 		"PISATI_DEV_VITE_KEY_FILE":       "/srv/env/vite-key.pem",
@@ -345,6 +397,13 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"telemetry.pprof":         "off",
 		"keys.main_key":           "file /run/env/key",
 		"setup.token":             "file /run/env/setup-token",
+		"oidc.issuer":             "http://localhost:9000/realms/env",
+		"oidc.client_id":          "env-client",
+		"oidc.client_secret":      "file /run/env/oidc-client-secret",
+		"oidc.scopes":             "[openid profile groups]",
+		"oidc.name":               "Env ID",
+		"oidc.mfa_amr":            "[]",
+		"oidc.mfa_acr":            "[urn:env:loa:3 urn:env:loa:4]",
 		"dev.vite_url":            "http://localhost:5173",
 		"dev.vite_cert_file":      "/srv/env/vite.pem",
 		"dev.vite_key_file":       "/srv/env/vite-key.pem",
@@ -567,7 +626,9 @@ var knownEnv = []string{
 	"PISATI_SERVER_TRUSTED_PROXIES", "PISATI_SERVER_HSTS", "PISATI_STORAGE_STATE_DIR",
 	"PISATI_LOG_LEVEL", "PISATI_LOG_FORMAT", "PISATI_TELEMETRY_OTLP_ENDPOINT",
 	"PISATI_TELEMETRY_PPROF", "PISATI_KEYS_MAIN_KEY", "PISATI_KEYS_MAIN_KEY_FILE",
-	"PISATI_SETUP_TOKEN", "PISATI_SETUP_TOKEN_FILE", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
+	"PISATI_SETUP_TOKEN", "PISATI_SETUP_TOKEN_FILE", "PISATI_OIDC_ISSUER", "PISATI_OIDC_CLIENT_ID",
+	"PISATI_OIDC_CLIENT_SECRET", "PISATI_OIDC_CLIENT_SECRET_FILE", "PISATI_OIDC_SCOPES", "PISATI_OIDC_NAME",
+	"PISATI_OIDC_MFA_AMR", "PISATI_OIDC_MFA_ACR", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
 	"PISATI_DEV_VITE_KEY_FILE",
 }
 

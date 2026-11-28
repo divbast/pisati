@@ -95,6 +95,7 @@ type Config struct {
 	Telemetry Telemetry
 	Keys      Keys
 	Setup     Setup
+	OIDC      OIDC
 	Dev       Dev
 }
 

@@ -23,6 +23,7 @@ type layer struct {
 	Telemetry telemetryLayer `toml:"telemetry"`
 	Keys      keysLayer      `toml:"keys"`
 	Setup     setupLayer     `toml:"setup"`
+	OIDC      oidcLayer      `toml:"oidc"`
 	Dev       devLayer       `toml:"dev"`
 }
 
@@ -56,6 +57,17 @@ type keysLayer struct {
 type setupLayer struct {
 	Token     *string `toml:"token"`
 	TokenFile *string `toml:"token_file"`
+}
+
+type oidcLayer struct {
+	Issuer           *string   `toml:"issuer"`
+	ClientID         *string   `toml:"client_id"`
+	ClientSecret     *string   `toml:"client_secret"`
+	ClientSecretFile *string   `toml:"client_secret_file"`
+	Scopes           *[]string `toml:"scopes"`
+	Name             *string   `toml:"name"`
+	MFAAMR           *[]string `toml:"mfa_amr"`
+	MFAACR           *[]string `toml:"mfa_acr"`
 }
 
 type devLayer struct {
@@ -280,6 +292,86 @@ func settings() []setting {
 			kind: text{
 				field: func(l *layer) **string { return &l.Setup.TokenFile },
 				apply: into(fileSource, func(c *Config) *SecretSource { return &c.Setup.Token }),
+			},
+		},
+		{
+			key: "oidc.issuer",
+			value: "the OpenID Connect provider's issuer URL, exactly as its discovery document writes it: an https " +
+				"URL, or an http URL on localhost, 127.0.0.1 or [::1]; or nothing, for no provider",
+			def: "",
+			kind: text{
+				field: func(l *layer) **string { return &l.OIDC.Issuer },
+				apply: into(ParseOptionalIssuer, func(c *Config) *OptionalIssuer { return &c.OIDC.Issuer }),
+			},
+		},
+		{
+			// Required with an issuer, which Load checks.
+			key:    "oidc.client_id",
+			value:  "the client ID the provider gave Pisati",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.OIDC.ClientID },
+				apply: into(parseClientID, func(c *Config) *string { return &c.OIDC.ClientID }),
+			},
+		},
+		{
+			key: "oidc.client_secret",
+			value: "nothing: Pisati never takes the client secret itself as a setting. Set oidc.client_secret_file " +
+				"to the full path of the file that holds it",
+			kind: refused{
+				field:   func(l *layer) **string { return &l.OIDC.ClientSecret },
+				instead: "oidc.client_secret_file",
+			},
+		},
+		{
+			// With none, Load looks for the credential; with neither, an
+			// issuer has none, which Load refuses.
+			key:    "oidc.client_secret_file",
+			value:  "the full path of the file that holds the client secret the provider gave Pisati",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.OIDC.ClientSecretFile },
+				apply: into(fileSource, func(c *Config) *SecretSource { return &c.OIDC.ClientSecret }),
+			},
+		},
+		{
+			key: "oidc.scopes",
+			value: "the scopes Pisati asks the provider for, such as openid and profile: a list in square brackets " +
+				"in a file, or separated by commas in the variable",
+			def: "openid,profile",
+			kind: list{
+				field: func(l *layer) **[]string { return &l.OIDC.Scopes },
+				apply: applyTokens("a scope", func(c *Config) *[]string { return &c.OIDC.Scopes }),
+			},
+		},
+		{
+			// Required with an issuer, which Load checks.
+			key:    "oidc.name",
+			value:  "the provider's name, as the site's visitors know it, of 1 to 40 characters",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.OIDC.Name },
+				apply: into(parseProviderName, func(c *Config) *string { return &c.OIDC.Name }),
+			},
+		},
+		{
+			key: "oidc.mfa_amr",
+			value: "the amr values that say the provider asked for a second factor, such as mfa: a list in square " +
+				"brackets in a file, or separated by commas in the variable; none by default",
+			def: "",
+			kind: list{
+				field: func(l *layer) **[]string { return &l.OIDC.MFAAMR },
+				apply: applyTokens("an amr value", func(c *Config) *[]string { return &c.OIDC.MFAAMR }),
+			},
+		},
+		{
+			key: "oidc.mfa_acr",
+			value: "the acr values that say the provider asked for a second factor: a list in square brackets in a " +
+				"file, or separated by commas in the variable; none by default",
+			def: "",
+			kind: list{
+				field: func(l *layer) **[]string { return &l.OIDC.MFAACR },
+				apply: applyTokens("an acr value", func(c *Config) *[]string { return &c.OIDC.MFAACR }),
 			},
 		},
 		{
