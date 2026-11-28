@@ -13,6 +13,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 
 import { giveCode, saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
+import { elsewhere, savePassword, signOut } from "./journeys.ts";
 import { totpCode } from "./totp.ts";
 import { newcomer, user, type User } from "./users.ts";
 
@@ -112,7 +113,7 @@ test("a new account sets a password and an app, saves its codes, and signs in wi
 
   // Signed out, from the header, it signs in with the password and the
   // app's code.
-  await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOut(page);
   await expect(page).toHaveURL("/");
   await signIn(page, "nina", phrase);
   await expect(page).toHaveURL("/login/code");
@@ -140,9 +141,7 @@ test("an applicant sets up how it signs in, and is told its application waits", 
 }) => {
   await enrolling(context, pisati.url, pat);
   await page.goto("/enrol");
-  await page.locator("#new-password").fill(phrase);
-  await page.locator("#new-password-again").fill(phrase);
-  await page.getByRole("button", { name: "Save password" }).click();
+  await savePassword(page, phrase);
   await setUpApp(page);
   await saveCodes(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your application is waiting");
@@ -154,15 +153,12 @@ test("an applicant sets up how it signs in, and is told its application waits", 
 });
 
 test("another session of an account proves the app one of its sessions set up", async ({
-  browser,
+  newContext,
   page,
-  pisati,
 }) => {
   await signIn(page, "robin", phrase);
   await expect(page).toHaveURL("/enrol");
-  const other = await browser.newContext({ baseURL: pisati.url });
-  try {
-    const second = await other.newPage();
+  await elsewhere(newContext, async (second) => {
     await signIn(second, "robin", phrase);
     await expect(second).toHaveURL("/enrol");
 
@@ -181,7 +177,5 @@ test("another session of an account proves the app one of its sessions set up", 
     await second.getByLabel("Code", { exact: true }).fill(totpCode(key, Date.now()));
     await second.getByRole("button", { name: "Confirm" }).click();
     await expect(second).toHaveURL("/account");
-  } finally {
-    await other.close();
-  }
+  });
 });

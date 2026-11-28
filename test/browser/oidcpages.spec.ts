@@ -10,9 +10,9 @@
 // axe-core, held where it is by an answer of 204 from the provider, as
 // it has no baseline: its meta refresh leaves it at once.
 
-import { expectAtFault } from "./fielderror.ts";
 import type { Route } from "@playwright/test";
 
+import { expectAtFault } from "./fielderror.ts";
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
 import { expectEveryLook, startLight } from "./looks.ts";
 

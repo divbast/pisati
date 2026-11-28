@@ -10,6 +10,7 @@
 
 import { giveCode, saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
+import { savePassword } from "./journeys.ts";
 
 /** The password the test sets and signs in with. */
 const phrase = "a passphrase for the one-time link";
@@ -40,9 +41,7 @@ test("a link from pisati user create sets up the account, and the browser then s
   await expect(page).toHaveURL("/enrol");
 
   // Found by their ids, as the fields of enrol.spec.ts are.
-  await page.locator("#new-password").fill(phrase);
-  await page.locator("#new-password-again").fill(phrase);
-  await page.getByRole("button", { name: "Save password" }).click();
+  await savePassword(page, phrase);
   await expect(page).toHaveURL("/enrol/totp");
   const key = await setUpApp(page);
   await saveCodes(page);

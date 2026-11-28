@@ -13,7 +13,7 @@ import type { Page } from "@playwright/test";
 import { giveCode, saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expectAtFault, expectNotAtFault } from "./fielderror.ts";
 import { expect, test } from "./fixtures.ts";
-import { elsewhere, enrolled, phrase } from "./journeys.ts";
+import { elsewhere, enrolled, phrase, signOut } from "./journeys.ts";
 import { totpCode } from "./totp.ts";
 import { newcomer, user } from "./users.ts";
 
@@ -31,8 +31,11 @@ async function send(page: Page, name: string): Promise<void> {
 /** What the forms that ask for the current password say of a wrong one. */
 const wrongCurrent = "That password or code is wrong.";
 
-/** A new password long enough, and the same with one letter less. */
+/** A new password long enough. */
 const longer = "another passphrase, longer still";
+
+/** The same with one letter less, as it is typed again wrongly. */
+const longerLess = longer.slice(1);
 
 /**
  * Fills the form that changes the password on page with current, and
@@ -63,7 +66,7 @@ async function securityForms(page: Page): Promise<void> {
   await changePassword(page, `${phrase}!`, longer, longer);
   await expectAtFault([current], wrongCurrent);
   await expectNotAtFault([first, again]);
-  await changePassword(page, phrase, longer, longer.slice(1));
+  await changePassword(page, phrase, longer, longerLess);
   await expectAtFault([again], "The two passwords are different.");
   await expectNotAtFault([current, first]);
   await changePassword(page, phrase, "too short", "too short");
@@ -86,7 +89,7 @@ test.describe("with uma, who signs in with a password", () => {
       "The username or password is wrong.",
     );
     const { key } = await enrolled(page, "uma");
-    await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
+    await signOut(page);
     await signIn(page, "uma", phrase);
     await expect(page).toHaveURL("/login/code");
     await page.locator("#code").fill("not a code");
@@ -199,19 +202,15 @@ test.describe("with a new account and robin, who signs in with a password", () =
   });
 
   test("the app's set-up and another session's proof say which field was wrong", async ({
-    browser,
+    newContext,
     page,
-    pisati,
   }) => {
     await signIn(page, "robin", phrase);
-    await elsewhere(
-      () => browser.newContext({ baseURL: pisati.url }),
-      async (second) => {
-        await signIn(second, "robin", phrase);
-        await expect(second).toHaveURL("/enrol");
-        await appThenProof(page, second);
-      },
-    );
+    await elsewhere(newContext, async (second) => {
+      await signIn(second, "robin", phrase);
+      await expect(second).toHaveURL("/enrol");
+      await appThenProof(page, second);
+    });
   });
 });
 

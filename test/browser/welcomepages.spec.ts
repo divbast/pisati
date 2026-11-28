@@ -10,7 +10,7 @@
 
 import { giveCode, signIn } from "./enrolment.ts";
 import { expect, test } from "./fixtures.ts";
-import { enrolByLink, enrolNew, madeByCLI, phrase } from "./journeys.ts";
+import { elsewhere, enrolByLink, enrolNew, madeByCLI, phrase } from "./journeys.ts";
 import { expectEveryLook, startLight } from "./looks.ts";
 
 startLight();
@@ -71,7 +71,7 @@ test("the sign-up page while sign-up is closed, by approval, and open", async ({
 });
 
 test("an admin's invites page, with an invite just made, and the page its link opens", async ({
-  browser,
+  newContext,
   page,
   pisati,
 }) => {
@@ -86,13 +86,9 @@ test("an admin's invites page, with an invite just made, and the page its link o
   expect(link).toMatch(/\/invite\/[\w-]{43}$/u);
   await expectEveryLook(page, "invites", { masked: [shown] });
 
-  const guest = await browser.newContext({ baseURL: pisati.url });
-  try {
-    const invited = await guest.newPage();
+  await elsewhere(newContext, async (invited) => {
     await invited.goto(new URL(link).pathname);
     await expect(invited.getByRole("heading", { level: 1 })).toHaveText("You're invited");
     await expectEveryLook(invited, "invite");
-  } finally {
-    await guest.close();
-  }
+  });
 });

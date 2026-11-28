@@ -14,6 +14,7 @@ import type { Page } from "@playwright/test";
 
 import { saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
+import { signOut } from "./journeys.ts";
 import { totpCode } from "./totp.ts";
 import { user } from "./users.ts";
 
@@ -72,7 +73,7 @@ test("the account's page changes the password, then offers to sign out everywher
   await expectNoAxeViolations(page);
 
   // Signed out, the old password is wrong, and the new one signs in.
-  await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOut(page);
   await signIn(page, "uma", phrase);
   await expect(page.getByRole("alert")).toHaveText("The username or password is wrong.");
   await signIn(page, "uma", next);

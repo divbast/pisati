@@ -173,8 +173,10 @@ async function takeLooks(
  * phone's: name-light.png, name-light-phone.png, name-dark.png and
  * name-dark-phone.png, each theme given as options' retheme says. Every
  * date and wait on the page is first shown as stillClock says. The page
- * is left in the light theme at a desktop's width: a page started light,
- * as startLight starts it, is reloaded no more than once.
+ * is left in the light theme at a desktop's width. A page given its themes
+ * in place is never reloaded; one given them by a reload, and started
+ * light, as startLight starts it, is reloaded twice: for the dark theme,
+ * and to come back to the light one.
  */
 export async function expectEveryLook(
   page: Page,

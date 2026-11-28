@@ -11,6 +11,7 @@ import type { Page } from "@playwright/test";
 
 import { giveCode, saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
+import { savePassword, signOut } from "./journeys.ts";
 
 /** The password the owner sets and signs in with. */
 const phrase = "a passphrase for the site's owner";
@@ -60,9 +61,7 @@ test("the setup page makes the owner, who sets up how it signs in, and is then g
   await page.getByLabel("Setup token").fill(` ${pisati.setupToken} `);
   await page.getByRole("button", { name: "Set up" }).click();
   await expect(page).toHaveURL("/enrol");
-  await page.locator("#new-password").fill(phrase);
-  await page.locator("#new-password-again").fill(phrase);
-  await page.getByRole("button", { name: "Save password" }).click();
+  await savePassword(page, phrase);
   await expect(page).toHaveURL("/enrol/totp");
   const key = await setUpApp(page);
   await saveCodes(page);
@@ -71,7 +70,7 @@ test("the setup page makes the owner, who sets up how it signs in, and is then g
 
   const gone = await page.goto("/setup");
   expect(gone?.status()).toBe(404);
-  await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOut(page);
   await expect(page).toHaveURL("/");
   await signIn(page, "owen", phrase);
   await giveCode(page, key);
@@ -105,9 +104,7 @@ test.describe("with no setup token", () => {
     await page.goto(new URL(link).pathname);
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page).toHaveURL("/enrol");
-    await page.locator("#new-password").fill(phrase);
-    await page.locator("#new-password-again").fill(phrase);
-    await page.getByRole("button", { name: "Save password" }).click();
+    await savePassword(page, phrase);
     const key = await setUpApp(page);
     await saveCodes(page);
     // Set up: its pages are served again.

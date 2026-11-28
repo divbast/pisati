@@ -49,12 +49,11 @@ async function noticesAndSessions(
 }
 
 test("the sign-in and security page, with its sessions, log and notices", async ({
-  browser,
+  newContext,
   page,
-  pisati,
 }) => {
   const { key } = await enrolled(page, "uma");
-  await noticesAndSessions(page, () => browser.newContext({ baseURL: pisati.url }), key);
+  await noticesAndSessions(page, newContext, key);
   await expect(page.getByText(/^Someone gave your password on /u)).toBeVisible();
   await expect(page.getByText(/^New sign-in on /u)).toBeVisible();
   // This browser's session first, though the third was used since.

@@ -31,7 +31,7 @@ async function expectOrder(
 }
 
 /** The header's button that signs a session out. */
-function signOut(page: Page): Locator {
+function signOutButton(page: Page): Locator {
   return page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true });
 }
 
@@ -69,7 +69,7 @@ test.describe("with a new account and uma, who signs in with a password", () => 
     await context.addCookies([{ name: "pisati-sid", value: nina.enrolment, url: pisati.url }]);
     await page.goto("/enrol");
     await expectOrder(page, browserName, [
-      signOut(page),
+      signOutButton(page),
       page.locator("#new-password"),
       page.locator("#new-password-again"),
       button(page, "Save password"),
@@ -78,7 +78,7 @@ test.describe("with a new account and uma, who signs in with a password", () => 
 
   test("focus moves through the second step", async ({ page, browserName }) => {
     await enrolled(page, "uma");
-    await signOut(page).click();
+    await signOutButton(page).click();
     await signIn(page, "uma", phrase);
     await expect(page).toHaveURL("/login/code");
     await expectOrder(page, browserName, [page.locator("#code"), button(page, "Sign in")]);
@@ -87,7 +87,7 @@ test.describe("with a new account and uma, who signs in with a password", () => 
   test("focus moves through the sign-in and security page", async ({ page, browserName }) => {
     await enrolled(page, "uma");
     await expectOrder(page, browserName, [
-      signOut(page),
+      signOutButton(page),
       button(page, "Dismiss"),
       page.locator("#change-password-current"),
       page.locator("#new-password"),

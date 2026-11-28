@@ -9,6 +9,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { saveCodes, setUpApp, signIn } from "./enrolment.ts";
+import { settleViolations } from "./cspwatch.ts";
 import { expect } from "./fixtures.ts";
 import type { Pisati } from "./pisati.ts";
 
@@ -52,16 +53,29 @@ export async function enrolled(page: Page, username: string): Promise<Enrolled> 
 }
 
 /**
+ * Sets password on the enrolment's password step page shows: typed into
+ * both fields, then saved.
+ */
+export async function savePassword(page: Page, password: string): Promise<void> {
+  await page.locator("#new-password").fill(password);
+  await page.locator("#new-password-again").fill(password);
+  await page.getByRole("button", { name: "Save password" }).click();
+}
+
+/**
  * Sets up a new account from the enrolment page page shows: phrase typed
  * twice, then the app, then the codes saved.
  */
 export async function enrolNew(page: Page): Promise<Enrolled> {
   await expect(page).toHaveURL("/enrol");
-  await page.locator("#new-password").fill(phrase);
-  await page.locator("#new-password-again").fill(phrase);
-  await page.getByRole("button", { name: "Save password" }).click();
+  await savePassword(page, phrase);
   await expect(page).toHaveURL("/enrol/totp");
   return appAndCodes(page, "");
+}
+
+/** Signs page's session out with the header's button, as a person does. */
+export async function signOut(page: Page): Promise<void> {
+  await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
 }
 
 /**
@@ -103,6 +117,8 @@ export async function elsewhere(
   try {
     await use(await context.newPage(), context);
   } finally {
+    // Every violation its pages raised reaches the test before it closes.
+    await settleViolations(context);
     await context.close();
   }
 }

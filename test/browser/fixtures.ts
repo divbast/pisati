@@ -16,7 +16,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import { test as base, expect, type Locator, type Page, type TestInfo } from "@playwright/test";
+import {
+  test as base,
+  expect,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
+
+import { shooting, shot, violationsOf, watchViolations } from "./cspwatch.ts";
 
 import { serve, type Host, type Pisati, type SetUp } from "./pisati.ts";
 import { startProvider, type Provider, type User as ProviderUser } from "./provider.ts";
@@ -70,7 +79,9 @@ async function expectChainsHeld(testInfo: TestInfo, dir: string): Promise<void> 
  * which starts with the users the test asks for, with test.use, none by
  * default, and a setup token, unless the test asks for setUp "none". It
  * is served at 127.0.0.1, unless the test asks for host "localhost", as a
- * test of passkeys does.
+ * test of passkeys does. newContext opens another browser context at it,
+ * as a second browser, watched for content-security-policy violations as
+ * the test's own context is.
  */
 export const test = base.extend<
   {
@@ -80,6 +91,7 @@ export const test = base.extend<
     host: Host;
     providerUser: ProviderUser | null;
     provider: Provider | null;
+    newContext: () => Promise<BrowserContext>;
   },
   Options
 >({
@@ -128,46 +140,33 @@ export const test = base.extend<
   baseURL: async ({ pisati }, use) => {
     await use(pisati.url);
   },
-  // Every page the test opens reports each content-security-policy
-  // violation the browser raises, and the test fails if there was one, so
-  // that a script, style or other load the policy refuses shows here. Not
-  // counted are the violations raised while a screenshot is taken
-  // (expectScreenshot): WebKit reports the style element Playwright adds
-  // to hide the text caret, which Pisati does not send.
-  page: async ({ page }, use) => {
-    await page.addInitScript((keys: Readonly<{ violations: string; shooting: string }>) => {
-      document.addEventListener("securitypolicyviolation", (event: unknown) => {
-        if (
-          event instanceof SecurityPolicyViolationEvent &&
-          sessionStorage.getItem(keys.shooting) === null
-        ) {
-          const seen = sessionStorage.getItem(keys.violations) ?? "";
-          sessionStorage.setItem(
-            keys.violations,
-            `${seen}${event.effectiveDirective} blocked ${event.blockedURI}\n`,
-          );
-        }
-      });
-    }, storageKeys);
-    await use(page);
-    // A page the test left on another origin, or closed, shows nothing.
-    const seen = await page
-      .evaluate((key: string) => sessionStorage.getItem(key) ?? "", storageKeys.violations)
-      .catch(() => "");
-    expect(seen, "content-security-policy violations").toBe("");
+  // Every page of the test's context reports each content-security-policy
+  // violation the browser raises (cspwatch.ts), and the test fails if there
+  // was one, so that a script, style or other load the policy refuses
+  // shows here.
+  context: async ({ context }, use) => {
+    await watchViolations(context);
+    await use(context);
+    expect(await violationsOf(context), "content-security-policy violations").toEqual([]);
+  },
+  // Each further context the test opens, as a second browser, at the
+  // test's Pisati, watched as the test's own context is; any the test left
+  // open is closed after.
+  newContext: async ({ browser, baseURL }, use) => {
+    const opened: BrowserContext[] = [];
+    await use(async () => {
+      const context = await browser.newContext({ baseURL: baseURL ?? "" });
+      await watchViolations(context);
+      opened.push(context);
+      return context;
+    });
+    const seen = await Promise.all(opened.map((context) => violationsOf(context)));
+    await Promise.all(opened.map((context) => context.close()));
+    expect(seen.flat(), "content-security-policy violations in another context").toEqual([]);
   },
 });
 
 export { expect };
-
-/**
- * The session storage keys a page keeps its violations under, and the
- * mark it carries while a screenshot is taken.
- */
-const storageKeys = {
-  violations: "pisati-csp-violations",
-  shooting: "pisati-csp-shooting",
-} as const;
 
 /**
  * Fails the test unless page looks as the baseline named image shows it,
@@ -181,18 +180,14 @@ export async function expectScreenshot(
   image: string,
   options?: { readonly fullPage: boolean; readonly mask?: readonly Locator[] },
 ): Promise<void> {
-  await page.evaluate((key: string) => {
-    sessionStorage.setItem(key, "1");
-  }, storageKeys.shooting);
+  await shooting(page);
   try {
     await expect(page).toHaveScreenshot(image, {
       fullPage: options?.fullPage ?? false,
       mask: [...(options?.mask ?? [])],
     });
   } finally {
-    await page.evaluate((key: string) => {
-      sessionStorage.removeItem(key);
-    }, storageKeys.shooting);
+    await shot(page);
   }
 }
 

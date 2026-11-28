@@ -12,12 +12,13 @@
 // passkey in place of an app. Only Chromium has
 // the virtual authenticator that makes a passkey, as in passkey.spec.ts.
 
-import type { CDPSession, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
+import { virtualAuthenticator } from "./authenticator.ts";
 import { saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expectAtFault } from "./fielderror.ts";
 import { expect, test } from "./fixtures.ts";
-import { enrolByLink, phrase } from "./journeys.ts";
+import { enrolByLink, phrase, savePassword, signOut } from "./journeys.ts";
 import { expectEveryLook, reload, startLight } from "./looks.ts";
 import { newcomer } from "./users.ts";
 
@@ -32,32 +33,13 @@ test.skip(
   "only Chromium has a virtual authenticator",
 );
 
-/**
- * Gives page a virtual authenticator, as a phone's own is, which verifies
- * its user, and returns the session that holds it and its ID.
- */
-async function authenticator(page: Page): Promise<{ cdp: CDPSession; id: string }> {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-    },
-  });
-  return { cdp, id: authenticatorId };
-}
-
 /** The security page's section that lists the passkeys. */
 function passkeys(page: Page): ReturnType<Page["locator"]> {
   return page.locator('section[aria-labelledby="passkeys-heading"]');
 }
 
 test("the security page of an account with a passkey alone", async ({ page, pisati }) => {
-  await authenticator(page);
+  await virtualAuthenticator(page);
   await enrolByLink(page, pisati, "pia");
   await page.getByRole("button", { name: "Create a passkey" }).click();
   await expect(page).toHaveURL("/account");
@@ -76,9 +58,7 @@ test("the security page of an account with a passkey alone", async ({ page, pisa
  */
 async function appThenPasskey(page: Page): Promise<void> {
   await page.goto("/enrol");
-  await page.locator("#new-password").fill(phrase);
-  await page.locator("#new-password-again").fill(phrase);
-  await page.getByRole("button", { name: "Save password" }).click();
+  await savePassword(page, phrase);
   await setUpApp(page);
   await saveCodes(page);
   await page.locator("#add-passkey-current").fill(phrase);
@@ -93,13 +73,13 @@ test("the second step of an account with an app and a passkey", async ({
   page,
   pisati,
 }) => {
-  const { cdp, id } = await authenticator(page);
+  const { cdp, id } = await virtualAuthenticator(page);
   await context.addCookies([{ name: "pisati-sid", value: robin.enrolment, url: pisati.url }]);
   await appThenPasskey(page);
   // Without the authenticator, the sign-in page's autofill answers
   // nothing, and the password signs in.
   await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: id });
-  await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOut(page);
   await signIn(page, "robin", phrase);
   await expect(page).toHaveURL("/login/code");
   await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
@@ -111,18 +91,16 @@ test("the passkey asked for after a password, of an account with no app", async 
   page,
   pisati,
 }) => {
-  const { cdp, id } = await authenticator(page);
+  const { cdp, id } = await virtualAuthenticator(page);
   await context.addCookies([{ name: "pisati-sid", value: robin.enrolment, url: pisati.url }]);
   await page.goto("/enrol");
-  await page.locator("#new-password").fill(phrase);
-  await page.locator("#new-password-again").fill(phrase);
-  await page.getByRole("button", { name: "Save password" }).click();
+  await savePassword(page, phrase);
   // The second factor may be a passkey in place of the app.
   await page.goto("/enrol");
   await page.getByRole("button", { name: "Create a passkey" }).click();
   await expect(page).toHaveURL(/\/account/u);
   await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: id });
-  await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOut(page);
   await signIn(page, "robin", phrase);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Confirm it's you");
   await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();

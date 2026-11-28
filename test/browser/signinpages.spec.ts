@@ -13,7 +13,7 @@ import type { Page } from "@playwright/test";
 
 import { giveCode, signIn } from "./enrolment.ts";
 import { expect, test } from "./fixtures.ts";
-import { enrolled, phrase } from "./journeys.ts";
+import { enrolled, phrase, signOut } from "./journeys.ts";
 import { expectEveryLook, startLight } from "./looks.ts";
 import type { Pisati } from "./pisati.ts";
 import { totpCode } from "./totp.ts";
@@ -56,7 +56,7 @@ function mainOf(page: Page): Promise<string> {
  */
 async function refusedAlike(page: Page, pisati: Pisati): Promise<void> {
   const { key } = await enrolled(page, "uma");
-  await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOut(page);
   await signIn(page, "robin", `${phrase}!`);
   const wrongPassword = await mainOf(page);
   await signIn(page, "uma", phrase);
@@ -84,7 +84,7 @@ test.describe("with uma and robin, who sign in with a password", () => {
 
   test("the second step, and the page that says to start again", async ({ context, page }) => {
     const { key } = await enrolled(page, "uma");
-    await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
+    await signOut(page);
     await signIn(page, "uma", phrase);
     await expect(page).toHaveURL("/login/code");
     await expectEveryLook(page, "second-step");

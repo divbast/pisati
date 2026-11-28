@@ -15,6 +15,7 @@ import type { Page } from "@playwright/test";
 
 import { saveCodes, setUpApp } from "./enrolment.ts";
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
+import { signOut } from "./journeys.ts";
 import { serve } from "./pisati.ts";
 import { user } from "./users.ts";
 
@@ -84,7 +85,7 @@ test("the sign-in and security page lists this browser's session, and signs it o
   await expectNoAxeViolations(page);
 
   // The header's, exactly: the page has "Sign out everywhere else" too.
-  await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
+  await signOut(page);
   await expect(page).toHaveURL("/");
   await page.goto("/account");
   await expect(page).toHaveURL("/login?next=%2Faccount");

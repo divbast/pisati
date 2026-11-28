@@ -5,15 +5,15 @@
 // reports to it at once, in the older application/csp-report format, and
 // they are answered 204.
 
+import { shooting } from "./cspwatch.ts";
 import { expect, test } from "./fixtures.ts";
 
 test("WebKit's report of a refused image is answered 204", async ({ page, browserName }) => {
   test.skip(browserName !== "webkit", "only WebKit posts its reports to the endpoint at once");
   await page.goto("/login");
-  // The page's own violation, raised on purpose, is not the test's fault.
-  await page.evaluate(() => {
-    sessionStorage.setItem("pisati-csp-shooting", "1");
-  });
+  // The page's own violation, raised on purpose, is not the test's fault:
+  // it is left out as one raised during a screenshot is.
+  await shooting(page);
   const answer = page.waitForResponse((response) => response.url().endsWith("/_/csp-report"));
   await page.evaluate(() => {
     document.body.append(

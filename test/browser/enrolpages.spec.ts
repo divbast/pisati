@@ -13,7 +13,7 @@ import type { BrowserContext } from "@playwright/test";
 
 import { saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expect, test } from "./fixtures.ts";
-import { elsewhere, enrolled, phrase } from "./journeys.ts";
+import { elsewhere, enrolled, phrase, savePassword, signOut } from "./journeys.ts";
 import { expectEveryLook, reload, startLight, typeNewPassword } from "./looks.ts";
 import { newcomer, user, type User } from "./users.ts";
 
@@ -80,9 +80,7 @@ test.describe("with a new account and an applicant", () => {
   test("an applicant's page that says its application waits", async ({ context, page, pisati }) => {
     await enrolling(context, pisati.url, pat);
     await page.goto("/enrol");
-    await page.locator("#new-password").fill(phrase);
-    await page.locator("#new-password-again").fill(phrase);
-    await page.getByRole("button", { name: "Save password" }).click();
+    await savePassword(page, phrase);
     await setUpApp(page);
     await saveCodes(page);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your application is waiting");
@@ -94,28 +92,24 @@ test.describe("with robin and uma, who sign in with a password", () => {
   test.use({ users: [[user("robin", phrase), user("uma", phrase)], { scope: "test" }] });
 
   test("another session's proof of the app one of its sessions set up", async ({
-    browser,
+    newContext,
     page,
-    pisati,
   }) => {
     await signIn(page, "robin", phrase);
-    await elsewhere(
-      () => browser.newContext({ baseURL: pisati.url }),
-      async (second) => {
-        await signIn(second, "robin", phrase);
-        await page.getByRole("link", { name: "Set up an authenticator app" }).click();
-        await setUpApp(page, phrase);
-        await saveCodes(page);
-        await second.goto("/enrol");
-        await expect(second.getByRole("heading", { level: 1 })).toHaveText("Confirm it's you");
-        await expectEveryLook(second, "enrol-prove");
-      },
-    );
+    await elsewhere(newContext, async (second) => {
+      await signIn(second, "robin", phrase);
+      await page.getByRole("link", { name: "Set up an authenticator app" }).click();
+      await setUpApp(page, phrase);
+      await saveCodes(page);
+      await second.goto("/enrol");
+      await expect(second.getByRole("heading", { level: 1 })).toHaveText("Confirm it's you");
+      await expectEveryLook(second, "enrol-prove");
+    });
   });
 
   test("the page after a sign-in with a recovery code", async ({ page }) => {
     const { codes } = await enrolled(page, "uma");
-    await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
+    await signOut(page);
     await signIn(page, "uma", phrase);
     await page.getByLabel("Code", { exact: true }).fill(codes[0] ?? "");
     await page.getByRole("button", { name: "Sign in" }).click();

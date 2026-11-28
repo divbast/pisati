@@ -14,6 +14,7 @@ import type { Page } from "@playwright/test";
 
 import { giveCode, saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
+import { elsewhere, savePassword } from "./journeys.ts";
 import type { Ran } from "./users.ts";
 
 /** The password each account the tests make sets. */
@@ -35,9 +36,7 @@ async function axe(page: Page): Promise<void> {
  */
 async function enrol(page: Page): Promise<string> {
   await expect(page).toHaveURL("/enrol");
-  await page.locator("#new-password").fill(phrase);
-  await page.locator("#new-password-again").fill(phrase);
-  await page.getByRole("button", { name: "Save password" }).click();
+  await savePassword(page, phrase);
   await expect(page).toHaveURL("/enrol/totp");
   const key = await setUpApp(page);
   await saveCodes(page);
@@ -144,7 +143,7 @@ async function redeem(page: Page, link: string): Promise<void> {
 }
 
 test("while sign-up is closed, an admin's invite makes an account all the same", async ({
-  browser,
+  newContext,
   page,
   pisati,
 }) => {
@@ -166,12 +165,9 @@ test("while sign-up is closed, an admin's invite makes an account all the same",
   await expect(page.getByText("0 accounts made")).toBeVisible();
   await axe(page);
 
-  const guest = await browser.newContext({ baseURL: pisati.url });
-  try {
-    await redeem(await guest.newPage(), link);
-  } finally {
-    await guest.close();
-  }
+  await elsewhere(newContext, async (guest) => {
+    await redeem(guest, link);
+  });
   await page.goto("/account/invites");
   await expect(page.getByText("1 account made")).toBeVisible();
   await expect(page.getByText("No longer works")).toBeVisible();
