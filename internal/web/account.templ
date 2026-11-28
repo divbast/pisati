@@ -42,11 +42,13 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 	<section aria-labelledby="password-heading">
 		<h2 id="password-heading">{ msg.PasswordHeading(l) }</h2>
 		if v.password {
-			<form method="post" action={ templ.SafeURL(accountPasswordPath) }>
-				@currentField(l, v.asks, "change-password")
-				@newPasswordFields(l, levels)
-				<button type="submit">{ msg.ChangePasswordButton(l) }</button>
-			</form>
+			if !v.noPassword {
+				<form method="post" action={ templ.SafeURL(accountPasswordPath) }>
+					@currentField(l, v.asks, "change-password")
+					@newPasswordFields(l, levels)
+					<button type="submit">{ msg.ChangePasswordButton(l) }</button>
+				</form>
+			}
 			<form method="post" action={ templ.SafeURL(accountPasswordRemovePath) }>
 				@currentField(l, v.asks, "remove-password")
 				<button type="submit">{ msg.RemovePasswordButton(l) }</button>

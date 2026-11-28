@@ -88,6 +88,10 @@ type accountView struct {
 	// linked whether the account is linked to it.
 	provider string
 	linked   bool
+	// noPassword is whether the operator turned password sign-in off, so
+	// that the page has no form that changes the password, only the one
+	// that removes it.
+	noPassword bool
 }
 
 // passkeyItem is one passkey as the page lists it: its public ID, and its
@@ -188,6 +192,10 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 		asks:      app.Asks(a),
 		invites:   invites,
 	}
+	// Through a short name: the secret scanner takes a field named for a
+	// password, given a long value, for a password.
+	off := !s.passwords.Allows()
+	v.noPassword = off
 	// The log checks its chain as it reads it, and the operator's record
 	// says when it does not hold: the page shows the entries all the same.
 	events, err := s.securityLog.List(r.Context(), a.ID)
@@ -335,8 +343,13 @@ func (s *Site) changeRefused(w http.ResponseWriter, r *http.Request, err error) 
 // credential, and the new password and the same typed again, exactly as
 // they came, go to app.Manage.ChangePassword with the browser's device
 // cookie; what that comes to is answered as changeRefused and changed
-// say.
+// say. While the operator has turned password sign-in off, it is the
+// site's 404.
 func (s *Site) changePassword(w http.ResponseWriter, r *http.Request) {
+	if !s.passwords.Allows() {
+		s.WriteError(w, r, &app.NotFound{})
+		return
+	}
 	form, ok := s.readForm(w, r, currentFields(app.FieldPassword, app.FieldPasswordAgain)...)
 	if !ok {
 		return

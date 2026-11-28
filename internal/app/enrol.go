@@ -124,6 +124,10 @@ type EnrolDeps struct {
 	Hasher      passwordMaker
 	Base        config.BaseURL
 	Clock       func() time.Time
+	// Passwords is whether a password signs in: on, the zero value,
+	// unless the operator turned it off, and then the enrolment offers and
+	// takes no password.
+	Passwords config.PasswordSignIn
 }
 
 // Enrolment sets up how an account signs in: a new account's first
@@ -144,16 +148,17 @@ type EnrolDeps struct {
 // concurrent use. The zero Enrolment has no database: its methods return
 // an error.
 type Enrolment struct {
-	store    *store.Store
-	creds    *Credentials
-	flows    *Flows
-	sessions *Sessions
-	log      *SecurityLog
-	throttle *Throttle
-	signIn   *SignIn
-	hasher   passwordMaker
-	issuer   string
-	clock    func() time.Time
+	store     *store.Store
+	creds     *Credentials
+	flows     *Flows
+	sessions  *Sessions
+	log       *SecurityLog
+	throttle  *Throttle
+	signIn    *SignIn
+	hasher    passwordMaker
+	issuer    string
+	clock     func() time.Time
+	passwords config.PasswordSignIn
 }
 
 // NewEnrolment returns the Enrolment d describes, or an error naming each
@@ -198,7 +203,7 @@ func NewEnrolment(d EnrolDeps) (*Enrolment, error) {
 	}
 	return &Enrolment{
 		store: d.Store, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log, throttle: d.Throttle,
-		signIn: d.SignIn, hasher: d.Hasher, issuer: d.Base.Hostname(), clock: d.Clock,
+		signIn: d.SignIn, hasher: d.Hasher, issuer: d.Base.Hostname(), clock: d.Clock, passwords: d.Passwords,
 	}, nil
 }
 
@@ -249,6 +254,9 @@ func (e *Enrolment) gate(s Session) error {
 //     its app's code, or a passkey;
 //   - for a full session, none: it adds or changes a factor from the
 //     sign-in and security page, which asks for its current one first.
+//
+// While the operator has turned password sign-in off, no offer sets a
+// password.
 func (e *Enrolment) View(s Session) (EnrolView, error) {
 	if err := e.gate(s); err != nil {
 		return EnrolView{}, err
@@ -257,6 +265,9 @@ func (e *Enrolment) View(s Session) (EnrolView, error) {
 	o, err := offers(s.Scope(), a, s.start)
 	if err != nil {
 		return EnrolView{}, err
+	}
+	if !e.passwords.Allows() {
+		o = slices.DeleteFunc(o, func(c EnrolChoice) bool { return c == ChoosePasswordTOTP || c == ChoosePassword })
 	}
 	return EnrolView{Missing: a.Missing(), Scope: s.Scope(), Offers: o}, nil
 }
@@ -397,8 +408,9 @@ func (e *Enrolment) asksPassword(ctx context.Context, s Session) (bool, error) {
 // It returns:
 //   - the gate's errors, and *Forbidden when View offers s no password:
 //     a full session, whose password changes on the sign-in and security
-//     page, a session after a recovery, and an account that has a
-//     password already, also one that another submit has just set;
+//     page, a session after a recovery, an account that has a password
+//     already, also one that another submit has just set, and any session
+//     while the operator has turned password sign-in off;
 //   - *Invalid of FieldPasswordAgain with Mismatch when again is not raw,
 //     compared in constant time, before any other rule;
 //   - *Invalid of FieldPassword for a password the rules refuse, as
@@ -407,7 +419,7 @@ func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again strin
 	if err := e.gate(s); err != nil {
 		return nil, err
 	}
-	if s.Scope() != account.ScopeEnrol {
+	if s.Scope() != account.ScopeEnrol || !e.passwords.Allows() {
 		return nil, &Forbidden{}
 	}
 	if ok, err := offered(s, ChoosePasswordTOTP, ChoosePassword); err != nil {

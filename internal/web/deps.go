@@ -67,6 +67,10 @@ type Deps struct {
 	Passkeys    *app.Passkeys
 	OIDC        *app.OIDC
 	Provider    string
+	// Passwords is whether a password signs in: on, the zero value,
+	// unless the operator turned it off, and then no page offers or takes
+	// one.
+	Passwords config.PasswordSignIn
 }
 
 // Limiters are the per-IP limiters of the account pages, each a Limiter

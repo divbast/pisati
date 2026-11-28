@@ -15,7 +15,9 @@ import "github.com/divbast/pisati/internal/web/msg"
 // wrong attempt, or one held back, the page says so first, keeps the
 // username as it was typed, and never fills in the password. Below the
 // form, while the site has an OIDC provider, its button; and, while
-// anyone may sign up or apply, a link to the sign-up page.
+// anyone may sign up or apply, a link to the sign-up page. While the
+// operator has turned password sign-in off, the page has neither the
+// password's form nor its heading.
 templ signInForm(l msg.Lang, v signInView) {
 	<h1>{ msg.SignInTitle(l) }</h1>
 	if v.problem != "" {
@@ -23,35 +25,39 @@ templ signInForm(l msg.Lang, v signInView) {
 	}
 	if v.passkeys {
 		@passkeyForm(l, v.passkey)
-		<h2 hidden data-passkey-shown>{ msg.PasswordSignInHeading(l) }</h2>
-	}
-	<form method="post" action="/login">
-		if v.next != "" {
-			<input type="hidden" name="next" value={ v.next }/>
+		if !v.noPassword {
+			<h2 hidden data-passkey-shown>{ msg.PasswordSignInHeading(l) }</h2>
 		}
-		<div>
-			<label for="username">{ msg.UsernameLabel(l) }</label>
-			<input
-				id="username"
-				name="username"
-				type="text"
-				if v.passkeys {
-					autocomplete="username webauthn"
-				} else {
-					autocomplete="username"
-				}
-				required
-				if v.username != "" {
-					value={ v.username }
-				}
-			/>
-		</div>
-		<div>
-			<label for="password">{ msg.PasswordLabel(l) }</label>
-			<input id="password" name="password" type="password" autocomplete="current-password" required/>
-		</div>
-		<button type="submit">{ msg.SignInButton(l) }</button>
-	</form>
+	}
+	if !v.noPassword {
+		<form method="post" action="/login">
+			if v.next != "" {
+				<input type="hidden" name="next" value={ v.next }/>
+			}
+			<div>
+				<label for="username">{ msg.UsernameLabel(l) }</label>
+				<input
+					id="username"
+					name="username"
+					type="text"
+					if v.passkeys {
+						autocomplete="username webauthn"
+					} else {
+						autocomplete="username"
+					}
+					required
+					if v.username != "" {
+						value={ v.username }
+					}
+				/>
+			</div>
+			<div>
+				<label for="password">{ msg.PasswordLabel(l) }</label>
+				<input id="password" name="password" type="password" autocomplete="current-password" required/>
+			</div>
+			<button type="submit">{ msg.SignInButton(l) }</button>
+		</form>
+	}
 	if v.provider != "" {
 		@providerButton(templ.SafeURL(oidcStartPath), v.next, "", "", msg.ProviderSignInButton(l, v.provider))
 	}

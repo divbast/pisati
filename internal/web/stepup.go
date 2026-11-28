@@ -32,7 +32,7 @@ type confirmView struct {
 // offers the account's passkey while the site offers passkeys and the
 // account holds one, saying passkeyProblem beside it, when it is not "".
 func (s *Site) confirmViewOf(sess app.Session, next, passkeyProblem string) confirmView {
-	v := confirmView{next: next, form: confirmable(sess)}
+	v := confirmView{next: next, form: confirmable(sess) && s.passwords.Allows()}
 	if s.passkeys.Offered() && sess.Account().Methods.Passkeys > 0 {
 		v.passkeys, v.passkey = true, confirmPasskey(msg.English, next)
 		v.passkey.problem = passkeyProblem
@@ -97,8 +97,13 @@ func (s *Site) showConfirm(w http.ResponseWriter, r *http.Request, status int, v
 // page again with 429, saying how long to wait; a step-up, the session's
 // new cookie in place of the old, the device cookie, and the page next
 // names, or the account's page. A session that may not step up is sent
-// to /enrol. Each answer is counted, as a sign-in's steps are.
+// to /enrol. Each answer is counted, as a sign-in's steps are. While the
+// operator has turned password sign-in off, it is the site's 404.
 func (s *Site) confirmPost(w http.ResponseWriter, r *http.Request) {
+	if !s.passwords.Allows() {
+		s.WriteError(w, r, &app.NotFound{})
+		return
+	}
 	form, ok := s.readForm(w, r, passwordField, codeField, nextField)
 	if !ok {
 		return

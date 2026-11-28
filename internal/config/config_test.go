@@ -67,6 +67,9 @@ name = "File ID"
 mfa_amr = ["hwk"]
 mfa_acr = ["urn:file:loa:2"]
 
+[auth]
+password_sign_in = "off"
+
 [dev]
 vite_url = ""
 vite_cert_file = "/srv/file/vite.pem"
@@ -130,6 +133,7 @@ func describe(c config.Config) map[string]string {
 		"oidc.name":               c.OIDC.Name,
 		"oidc.mfa_amr":            fmt.Sprint(c.OIDC.MFAAMR),
 		"oidc.mfa_acr":            fmt.Sprint(c.OIDC.MFAACR),
+		"auth.password_sign_in":   c.Auth.PasswordSignIn.String(),
 		"dev.vite_url":            optional(c.Dev.ViteURL),
 		"dev.vite_cert_file":      c.Dev.ViteCertFile,
 		"dev.vite_key_file":       c.Dev.ViteKeyFile,
@@ -223,6 +227,7 @@ func TestLoadDefaults(t *testing.T) {
 		"oidc.name":               "",
 		"oidc.mfa_amr":            "[]",
 		"oidc.mfa_acr":            "[]",
+		"auth.password_sign_in":   "on",
 		"dev.vite_url":            "unset",
 		"dev.vite_cert_file":      "",
 		"dev.vite_key_file":       "",
@@ -307,6 +312,7 @@ level = "debug"
 		"oidc.name":               "",
 		"oidc.mfa_amr":            "[]",
 		"oidc.mfa_acr":            "[]",
+		"auth.password_sign_in":   "on",
 		"dev.vite_url":            "unset",
 	})
 
@@ -352,6 +358,7 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"oidc.name":               "File ID",
 		"oidc.mfa_amr":            "[hwk]",
 		"oidc.mfa_acr":            "[urn:file:loa:2]",
+		"auth.password_sign_in":   "off",
 		"dev.vite_url":            "unset",
 		"dev.vite_cert_file":      "/srv/file/vite.pem",
 		"dev.vite_key_file":       "/srv/file/vite-key.pem",
@@ -377,6 +384,7 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"PISATI_OIDC_NAME":               "Env ID",
 		"PISATI_OIDC_MFA_AMR":            "",
 		"PISATI_OIDC_MFA_ACR":            "urn:env:loa:3, urn:env:loa:4",
+		"PISATI_AUTH_PASSWORD_SIGN_IN":   "off-passkeys-only",
 		"PISATI_DEV_VITE_URL":            "http://localhost:5173",
 		"PISATI_DEV_VITE_CERT_FILE":      "/srv/env/vite.pem",
 		"PISATI_DEV_VITE_KEY_FILE":       "/srv/env/vite-key.pem",
@@ -404,6 +412,7 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"oidc.name":               "Env ID",
 		"oidc.mfa_amr":            "[]",
 		"oidc.mfa_acr":            "[urn:env:loa:3 urn:env:loa:4]",
+		"auth.password_sign_in":   "off-passkeys-only",
 		"dev.vite_url":            "http://localhost:5173",
 		"dev.vite_cert_file":      "/srv/env/vite.pem",
 		"dev.vite_key_file":       "/srv/env/vite-key.pem",
@@ -628,7 +637,7 @@ var knownEnv = []string{
 	"PISATI_TELEMETRY_PPROF", "PISATI_KEYS_MAIN_KEY", "PISATI_KEYS_MAIN_KEY_FILE",
 	"PISATI_SETUP_TOKEN", "PISATI_SETUP_TOKEN_FILE", "PISATI_OIDC_ISSUER", "PISATI_OIDC_CLIENT_ID",
 	"PISATI_OIDC_CLIENT_SECRET", "PISATI_OIDC_CLIENT_SECRET_FILE", "PISATI_OIDC_SCOPES", "PISATI_OIDC_NAME",
-	"PISATI_OIDC_MFA_AMR", "PISATI_OIDC_MFA_ACR", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
+	"PISATI_OIDC_MFA_AMR", "PISATI_OIDC_MFA_ACR", "PISATI_AUTH_PASSWORD_SIGN_IN", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
 	"PISATI_DEV_VITE_KEY_FILE",
 }
 

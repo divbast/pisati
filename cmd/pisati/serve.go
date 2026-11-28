@@ -510,7 +510,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	enrolment, err := app.NewEnrolment(app.EnrolDeps{
 		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
-		SignIn: signIn, Hasher: hasher, Base: cfg.Server.BaseURL, Clock: h.Clock,
+		SignIn: signIn, Hasher: hasher, Base: cfg.Server.BaseURL, Clock: h.Clock, Passwords: cfg.Auth.PasswordSignIn,
 	})
 	if err != nil {
 		return nil, err
@@ -772,6 +772,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, OIDC: uc.oidc, Provider: uc.oidc.Name(),
+		Passwords: cfg.Auth.PasswordSignIn,
 	})
 	if err != nil {
 		return nil, err

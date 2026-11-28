@@ -110,6 +110,9 @@ type options struct {
 	// oidc gives the site an OIDC provider, a fake one on loopback named
 	// Example ID, which trusts the amr value mfa.
 	oidc bool
+	// passwords is whether a password signs in: on, the zero value,
+	// unless a test turns it off.
+	passwords config.PasswordSignIn
 	// notSetUp gives the site no setup token, so that, with no owner set
 	// up, its pages say it is not set up yet. Every other site is given
 	// the token setupTyped spells, with which its pages serve while it has
@@ -191,6 +194,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.enrol, err = app.NewEnrolment(app.EnrolDeps{
 		Store: o.store, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions, Log: securityLog,
 		Throttle: p.throttle, SignIn: p.steps, Hasher: newCheapVerifier(t), Base: base, Clock: o.clock,
+		Passwords: o.passwords,
 	}); err != nil {
 		t.Fatalf("NewEnrolment: %v", err)
 	}
@@ -254,7 +258,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys, OIDC: p.oidc, Provider: o.provider,
+		Invites: p.invites, Passkeys: p.passkeys, OIDC: p.oidc, Provider: o.provider, Passwords: o.passwords,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)

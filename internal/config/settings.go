@@ -24,6 +24,7 @@ type layer struct {
 	Keys      keysLayer      `toml:"keys"`
 	Setup     setupLayer     `toml:"setup"`
 	OIDC      oidcLayer      `toml:"oidc"`
+	Auth      authLayer      `toml:"auth"`
 	Dev       devLayer       `toml:"dev"`
 }
 
@@ -68,6 +69,10 @@ type oidcLayer struct {
 	Name             *string   `toml:"name"`
 	MFAAMR           *[]string `toml:"mfa_amr"`
 	MFAACR           *[]string `toml:"mfa_acr"`
+}
+
+type authLayer struct {
+	PasswordSignIn *string `toml:"password_sign_in"`
 }
 
 type devLayer struct {
@@ -160,6 +165,7 @@ func settings() []setting {
 	levels := oneOf(levelName, slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError)
 	formats := oneOf(LogFormat.String, LogJSON, LogText)
 	switches := oneOf(Switch.String, Off, On)
+	passwords := oneOf(PasswordSignIn.String, PasswordSignInOn, PasswordSignInOff, PasswordSignInOffPasskeysOnly)
 	fullPath := `a full path, which starts with "/"`
 	return []setting{
 		{
@@ -372,6 +378,17 @@ func settings() []setting {
 			kind: list{
 				field: func(l *layer) **[]string { return &l.OIDC.MFAACR },
 				apply: applyTokens("an acr value", func(c *Config) *[]string { return &c.OIDC.MFAACR }),
+			},
+		},
+		{
+			// Off is refused without an OIDC provider, which Load checks.
+			key: "auth.password_sign_in",
+			value: "one of " + passwords.spelling() + ": off leaves passkeys and the OIDC provider, which it needs, and " +
+				"off-passkeys-only leaves passkeys, with or without one",
+			def: PasswordSignInOn.String(),
+			kind: text{
+				field: func(l *layer) **string { return &l.Auth.PasswordSignIn },
+				apply: into(passwords.parse, func(c *Config) *PasswordSignIn { return &c.Auth.PasswordSignIn }),
 			},
 		},
 		{

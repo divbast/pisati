@@ -96,6 +96,7 @@ type Config struct {
 	Keys      Keys
 	Setup     Setup
 	OIDC      OIDC
+	Auth      Auth
 	Dev       Dev
 }
 

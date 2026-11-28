@@ -40,6 +40,9 @@ type signInView struct {
 	// provider is the name of the site's OIDC provider, whose button the
 	// page offers: "" for none.
 	provider string
+	// noPassword is whether the operator turned password sign-in off, so
+	// that the page has no password's form.
+	noPassword bool
 }
 
 // codeView is what a second step's page shows: the next its form
@@ -113,7 +116,7 @@ func (s *Site) showSignIn(w http.ResponseWriter, r *http.Request, status int, v 
 		return
 	}
 	v.signUp = set.Signup != account.SignupClosed
-	v.provider = s.oidc.Name()
+	v.provider, v.noPassword = s.oidc.Name(), !s.passwords.Allows()
 	l := msg.English
 	if v.passkeys = s.passkeys.Offered(); v.passkeys {
 		flow, _ := flowToken(r, s.flows)
@@ -146,8 +149,13 @@ func heldBack(w http.ResponseWriter, res *app.Throttled) string {
 // saying how long to wait; a right password, the second step, the
 // passkey's page, or the end of the sign-in, as Password says. Each answer
 // that ends the step is counted by how it ended: a sign-in, a wrong
-// attempt, or one held back.
+// attempt, or one held back. While the operator has turned password
+// sign-in off, it is the site's 404, as no page offers the form.
 func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
+	if !s.passwords.Allows() {
+		s.WriteError(w, r, &app.NotFound{})
+		return
+	}
 	form, ok := s.readForm(w, r, usernameField, passwordField, nextField)
 	if !ok {
 		return
