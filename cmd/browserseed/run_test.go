@@ -126,6 +126,27 @@ func TestRunBeginsEachSecurityLog(t *testing.T) {
 	}
 }
 
+// TestRunMakesNothingForARefusedAccount: every account is read before
+// any is made, so one Pisati refuses, even the last, leaves no account in
+// the database, nor any security log.
+func TestRunMakesNothingForARefusedAccount(t *testing.T) {
+	dir := migrated(t)
+	in := accounts(t, person{Username: "robin", Password: longEnough}, person{Username: "nina", Password: tooShort})
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{dir.String(), base}, strings.NewReader(in), &out, time.Now); err == nil {
+		t.Fatal("run took a password Pisati refuses")
+	}
+	s, _ := opened(t, dir)
+	var users, events int
+	if err := s.DB().QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM security_events)`).
+		Scan(&users, &events); err != nil {
+		t.Fatal(err)
+	}
+	if users != 0 || events != 0 {
+		t.Errorf("a refused account left %d accounts and %d security log entries, want none", users, events)
+	}
+}
+
 // seed runs browserseed on dir for people, at a loopback base URL, and
 // returns what it wrote.
 func seed(t *testing.T, dir config.StateDir, people []person) seeded {

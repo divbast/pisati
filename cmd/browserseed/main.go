@@ -59,6 +59,36 @@ type person struct {
 	Password string `json:"password"`
 }
 
+// seedAccount is one account to make, as parse reads it from a person:
+// its username, and its password, when hasPassword says it has one.
+type seedAccount struct {
+	name        account.Username
+	password    auth.Password
+	hasPassword bool
+}
+
+// parse returns each of people as the account to make, in their order,
+// or an error naming the first that Pisati refuses: a username or a
+// password of the wrong form. Every one is read before any is made.
+func parse(people []person) ([]seedAccount, error) {
+	out := make([]seedAccount, 0, len(people))
+	for i, p := range people {
+		name, err := account.ParseUsername(p.Username)
+		if err != nil {
+			return nil, fmt.Errorf("account number %d: %w", i+1, err)
+		}
+		a := seedAccount{name: name}
+		if p.Password != "" {
+			if a.password, err = auth.ParsePassword(p.Password); err != nil {
+				return nil, fmt.Errorf("account number %d: %w", i+1, err)
+			}
+			a.hasPassword = true
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
 // seeded is what browserseed writes.
 type seeded struct {
 	Hashes                  []string `json:"hashes"`
@@ -99,22 +129,26 @@ func run(ctx context.Context, args []string, in io.Reader, out io.Writer, clock 
 	if dec.More() {
 		return errors.New("stdin holds more than the accounts' JSON array")
 	}
+	toMake, err := parse(people)
+	if err != nil {
+		return err
+	}
 	lock, err := store.AcquireLock(ctx, dir)
 	if err != nil {
 		return err
 	}
-	hashes, err := makeAll(ctx, dir, base, clock, people)
+	hashes, err := makeAll(ctx, dir, base, clock, toMake)
 	if err := errors.Join(err, lock.Release()); err != nil {
 		return err
 	}
 	return json.NewEncoder(out).Encode(seeded{Hashes: hashes, SessionIdleMilliseconds: auth.IdleLimit.Milliseconds()})
 }
 
-// makeAll makes each of people in the database in dir, as makeOne does,
+// makeAll makes each of toMake in the database in dir, as makeOne does,
 // making there first whatever pisati serve makes on its first start, and
 // returns the hash of each one's password, "" for one with none.
 func makeAll(ctx context.Context, dir config.StateDir, base config.BaseURL, clock func() time.Time,
-	people []person,
+	toMake []seedAccount,
 ) (_ []string, err error) {
 	root, err := os.OpenRoot(dir.String())
 	if err != nil {
@@ -148,9 +182,9 @@ func makeAll(ctx context.Context, dir config.StateDir, base config.BaseURL, cloc
 	if err != nil {
 		return nil, err
 	}
-	hashes := make([]string, 0, len(people))
-	for i, p := range people {
-		h, err := makeOne(ctx, accounts, hasher, p)
+	hashes := make([]string, 0, len(toMake))
+	for i, a := range toMake {
+		h, err := makeOne(ctx, accounts, hasher, a)
 		if err != nil {
 			return nil, fmt.Errorf("account number %d: %w", i+1, err)
 		}
@@ -184,27 +218,19 @@ func accountsOf(ctx context.Context, db *store.Store, keyring *crypto.Keyring, b
 	})
 }
 
-// makeOne makes p's account, active, with the role user, as the
+// makeOne makes a's account, active, with the role user, as the
 // operator's pisati user create makes one, and returns its password's
 // hash under hasher, "" for none.
-func makeOne(ctx context.Context, accounts *app.Accounts, hasher *app.Hasher, p person) (string, error) {
-	name, err := account.ParseUsername(p.Username)
-	if err != nil {
-		return "", err
-	}
+func makeOne(ctx context.Context, accounts *app.Accounts, hasher *app.Hasher, a seedAccount) (string, error) {
 	if _, err := accounts.Create(ctx, app.ActorOperatorCLI, app.NewAccount{
-		Username: name, Role: account.RoleUser, State: account.StateActive, Origin: app.OriginCLI,
+		Username: a.name, Role: account.RoleUser, State: account.StateActive, Origin: app.OriginCLI,
 	}); err != nil {
 		return "", err
 	}
-	if p.Password == "" {
+	if !a.hasPassword {
 		return "", nil
 	}
-	typed, err := auth.ParsePassword(p.Password)
-	if err != nil {
-		return "", err
-	}
-	h, err := hasher.Hash(ctx, typed)
+	h, err := hasher.Hash(ctx, a.password)
 	if err != nil {
 		return "", err
 	}
