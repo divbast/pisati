@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
@@ -156,9 +157,9 @@ func (p accountProblem) passwordOn(form string) newPasswordProblems {
 // accountPage serves the sign-in and security page: after a change of
 // how the account signs in, the offer to sign out everywhere else; the
 // password, the app and the recovery codes, with the forms that change
-// them; the browsers the account is signed in from, the most recently
-// used first, this one marked, each other with the form that signs it
-// out; the account's security log, the newest first; and, for an account
+// them; the browsers the account is signed in from, this one first and
+// marked, then each other, the most recently used first, with the form
+// that signs it out; the account's security log, the newest first; and, for an account
 // that may make invites, a link to its invites page. The layout shows the
 // notices this session shows above it, as on every account page. It
 // shows no IP address, as Pisati keeps none.
@@ -237,6 +238,17 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 			this:     info.ID == sess.PublicID(),
 		})
 	}
+	// This browser's session first, whenever it was last used; the others
+	// keep the list's order, the most recently used first.
+	slices.SortStableFunc(v.sessions, func(x, y sessionView) int {
+		switch {
+		case x.this == y.this:
+			return 0
+		case x.this:
+			return -1
+		}
+		return 1
+	})
 	if problem.form == "" {
 		v.problem, v.fieldProblem = problem.text, accountProblem{}
 	}
