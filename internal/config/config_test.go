@@ -2965,3 +2965,25 @@ func TestAdviceBranches(t *testing.T) {
 		})
 	}
 }
+
+// TestOtherCaseOneMessage: a file that holds a section in another case,
+// beside a known section that holds no table, is read the same way, and
+// answered with the same message, every time: the sections are looked
+// at in the order of their names, never in a map's. The section with no
+// table, log, comes before the other, sErver, so the look passes it on
+// the way.
+func TestOtherCaseOneMessage(t *testing.T) {
+	s := setup{
+		files: fstest.MapFS{"pisati.toml": tomlFile("log = 1\n[sErver]\nbase_url = \"" + baseURL + "\"\n")},
+		env:   env{"PISATI_SERVER_BASE_URL": baseURL},
+	}
+	_, first := s.load(t.Context())
+	if !errors.Is(first, config.ErrUnknown) || !strings.Contains(first.Error(), `"sErver"`) {
+		t.Fatalf("Load = %v, want the table sErver refused as unknown", first)
+	}
+	for range 64 {
+		if _, err := s.load(t.Context()); err == nil || err.Error() != first.Error() {
+			t.Fatalf("Load = %v, want the same answer each time: %v", err, first)
+		}
+	}
+}
