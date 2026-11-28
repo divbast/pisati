@@ -109,7 +109,7 @@ test("a test's user that Pisati refuses stops the test at once", async ({
           await Promise.resolve();
         },
       ),
-    ).rejects.toThrow("Pisati keeps that name for itself");
+    ).rejects.toThrow("the username is reserved");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

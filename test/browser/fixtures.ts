@@ -43,6 +43,28 @@ async function attachLog(testInfo: TestInfo, dir: string): Promise<void> {
 }
 
 /**
+ * What Pisati logs when an account's security log is not as Pisati wrote
+ * it, which it checks each time the sign-in and security page lists one.
+ */
+const chainBroken = "security log no longer matches what Pisati wrote";
+
+/**
+ * Fails the test when the Pisati that served it, in dir, logged that an
+ * account's security log no longer matches what it wrote: every account
+ * the suite makes, the ones written before Pisati starts among them, has
+ * a log Pisati itself began, so a page that lists one finds it whole.
+ * What it logged is attached to the test that fails.
+ */
+async function expectChainsHeld(testInfo: TestInfo, dir: string): Promise<void> {
+  const path = join(dir, "pisati.log");
+  const logged = existsSync(path) ? await readFile(path, "utf8") : "";
+  if (logged.includes(chainBroken)) {
+    await attachLog(testInfo, dir);
+  }
+  expect(logged, "Pisati's log").not.toContain(chainBroken);
+}
+
+/**
  * The browser tests' test: each gets a Pisati of its own, pisati, whose
  * URL is the test's baseURL, so that page.goto("/login") visits it, and
  * which starts with the users the test asks for, with test.use, none by
@@ -93,6 +115,7 @@ export const test = base.extend<
       if (testInfo.status !== testInfo.expectedStatus) {
         await attachLog(testInfo, dir);
       }
+      await expectChainsHeld(testInfo, dir);
     } catch (error) {
       // Pisati failed, starting or stopping, and the test's own status
       // does not show that yet: what Pisati logged says why.

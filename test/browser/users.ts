@@ -3,15 +3,15 @@
 
 // The accounts a browser test's Pisati starts with, written into its
 // database before pisati serve starts, each made as the operator makes
-// one: a user who signs in with a password, hashed by Pisati's own code,
-// browserseed, under the database's pepper, and who must then set up a
-// second factor, as every account must; or a newcomer, an account not yet
-// set up, and the session a new account starts with, which may only set
-// it up. Then pisati user show must read each back, so that a name Pisati
-// refuses fails at once. A newcomer's session stands in for the one a
-// one-time link starts, which link.spec.ts follows from pisati user
-// create itself, and for an applicant's, which no command makes; a full
-// session comes only from a real enrolment and sign-in, in the browser.
+// one, by browserseed, Pisati's own code, which begins its security log:
+// a user who signs in with a password, hashed under the database's
+// pepper, who must then set up a second factor, as every account must;
+// or a newcomer, not yet set up, with the session a new account starts
+// with, which may only set it up. pisati user show then reads each back.
+// A newcomer's session stands in for the one a one-time link starts,
+// which link.spec.ts follows from pisati user create itself, and for an
+// applicant's, which no command makes; a full session comes only from a
+// real enrolment and sign-in, in the browser.
 
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -54,9 +54,10 @@ export function newcomer(username: string, state: State = "active"): User {
 }
 
 /**
- * What browserseed gives for a test's passwords: each one hashed as
- * Pisati hashes one, under the pepper of the test's database, in their
- * order, and how long a session lives unused, as Pisati's does.
+ * What browserseed gives for a test's users: each one's password hashed
+ * as Pisati hashes one, under the pepper of the test's database, in their
+ * order, "" for one with none, and how long a session lives unused, as
+ * Pisati's does.
  */
 interface Seeded {
   readonly hashes: readonly string[];
@@ -87,21 +88,18 @@ function publicID(bytes: readonly number[]): string {
 }
 
 /**
- * Writes users into the database at path, which pisati migrate has made
- * and no process has open: each user with the hash seeded gives its
- * password, in the users' order, set up; each newcomer with no method,
- * not set up, and its session, signed in for enrolment now, from a
- * browser and system Pisati does not know, kept, as Pisati keeps one, by
- * the SHA-256 of its ID's 32 bytes, and expiring once unused as long as
- * seeded says.
+ * Finishes users in the database at path, which browserseed made them
+ * in and no process has open, with no event of their security logs: each
+ * gets its state; one with a password, the hash seeded gives it, and is
+ * set up; a newcomer, its session, signed in for enrolment now, from a
+ * browser and system Pisati does not know, kept by the SHA-256 of its
+ * ID's 32 bytes, and expiring once unused as long as seeded says.
  */
-function addUsers(path: string, users: readonly User[], seeded: Seeded): void {
+function finishUsers(path: string, users: readonly User[], seeded: Seeded): void {
   const db = new DatabaseSync(path);
   try {
-    const insert = db.prepare(
-      `INSERT INTO users (public_id, username, role, state, origin, webauthn_handle, password_hash, created_at,
-        enrolled_at)
-      VALUES (?, ?, 'user', ?, 'cli', ?, ?, ?, ?)`,
+    const update = db.prepare(
+      `UPDATE users SET state = ?, password_hash = ?, enrolled_at = ? WHERE username = ? RETURNING id`,
     );
     const session = db.prepare(
       `INSERT INTO sessions (public_id, id_hash, user_id, method, role_seen, agent_browser, agent_system,
@@ -109,20 +107,16 @@ function addUsers(path: string, users: readonly User[], seeded: Seeded): void {
       VALUES (?, ?, ?, 'enrolment', 'user', 'other', 'other', ?, ?, ?, ?)`,
     );
     const now = Date.now();
-    let nextHash = 0;
-    for (const each of users) {
+    users.forEach((each, i) => {
       const setUp = each.password !== "";
-      const made = insert.run(
-        publicID([...randomBytes(16)]),
-        each.username,
+      const row = update.get(
         each.state,
-        randomBytes(32),
-        setUp ? (seeded.hashes[nextHash] ?? "") : null,
-        now,
+        setUp ? (seeded.hashes[i] ?? "") : null,
         setUp ? now : null,
+        each.username,
       );
-      if (setUp) {
-        nextHash += 1;
+      if (row === undefined) {
+        throw new Error(`browserseed made no account ${JSON.stringify(each.username)}`);
       }
       if (each.enrolment !== "") {
         const digest = createHash("sha256")
@@ -131,14 +125,14 @@ function addUsers(path: string, users: readonly User[], seeded: Seeded): void {
         session.run(
           publicID([...randomBytes(16)]),
           digest,
-          made.lastInsertRowid,
+          Number(row["id"]),
           now,
           now,
           now,
           now + seeded.sessionIdleMilliseconds,
         );
       }
-    }
+    });
   } finally {
     db.close();
   }
@@ -208,13 +202,18 @@ export async function run(
 }
 
 /**
- * Has browserseed, at seeder, hash the passwords of those of users that
- * have one, under the pepper of the database in state, and say how long a
- * session lives unused, failing unless it gives a hash for each.
+ * Has browserseed, at seeder, make users in the database in state, for
+ * the site at base, as pisati user create makes an account, and say
+ * their hashes and how long a session lives unused, as Seeded holds them.
  */
-async function hashed(seeder: string, state: string, users: readonly User[]): Promise<Seeded> {
-  const passwords = users.map((someone) => someone.password).filter((password) => password !== "");
-  const { code, stdout, said } = await run(seeder, [state], {}, JSON.stringify(passwords));
+async function made(
+  seeder: string,
+  state: string,
+  base: string,
+  users: readonly User[],
+): Promise<Seeded> {
+  const people = users.map(({ username, password }) => ({ username, password }));
+  const { code, stdout, said } = await run(seeder, [state, base], {}, JSON.stringify(people));
   if (code !== 0) {
     throw new Error(`browserseed exited ${code}, saying: ${said.trim()}`);
   }
@@ -231,7 +230,7 @@ async function hashed(seeder: string, state: string, users: readonly User[]): Pr
     }: { hashes: unknown; sessionIdleMilliseconds: unknown } = value;
     if (
       Array.isArray(hashes) &&
-      hashes.length === passwords.length &&
+      hashes.length === users.length &&
       hashes.every((hash: unknown) => typeof hash === "string") &&
       typeof sessionIdleMilliseconds === "number"
     ) {
@@ -239,16 +238,15 @@ async function hashed(seeder: string, state: string, users: readonly User[]): Pr
     }
   }
   throw new Error(
-    `browserseed wrote ${stdout.trim()}, not a hash for each of ${passwords.length} passwords`,
+    `browserseed wrote ${stdout.trim()}, not a hash for each of ${users.length} users`,
   );
 }
 
 /**
  * Fails unless Pisati reads someone back as the account it was written
  * as, as pisati user show reads one: its state, and a password exactly
- * when it has one. A name Pisati refuses, such as a reserved one, or a
- * row it cannot read, fails here, saying why in Pisati's own words,
- * rather than as a wrong password later.
+ * when it has one: a row it cannot read fails here, in Pisati's own
+ * words, rather than as a wrong password later.
  */
 async function check(
   binary: string,
@@ -272,7 +270,8 @@ async function check(
 
 /**
  * When there are users, makes the database in state with pisati migrate,
- * has browserseed, at seeder, hash their passwords, writes them into it,
+ * has browserseed, at seeder, make them in it and hash their passwords,
+ * writes what it leaves to the fixture,
  * and has pisati user show read each back, each read a command of its
  * own, beside the others. Every pisati command runs from binary with env
  * alone.
@@ -291,7 +290,8 @@ export async function seed(
   if (migrated.code !== 0) {
     throw new Error(`pisati migrate exited ${migrated.code}, saying: ${migrated.said.trim()}`);
   }
-  addUsers(join(state, "pisati.db"), users, await hashed(seeder, state, users));
+  const base = env["PISATI_SERVER_BASE_URL"] ?? "";
+  finishUsers(join(state, "pisati.db"), users, await made(seeder, state, base, users));
   await Promise.all(
     users.map(async (someone) => {
       await check(binary, env, someone);

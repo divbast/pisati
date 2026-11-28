@@ -3,20 +3,29 @@
 
 // Command browserseed gives the browser suite's fixture,
 // test/browser/users.ts, what Pisati itself writes for an account, so
-// that the fixture copies no rule of Pisati's: each password's hash, under
-// the pepper of the database in the state directory that its one argument
-// names, and how long a session lives unused. just browser builds it
-// beside pisati; the image never holds it.
+// that the fixture copies no rule of Pisati's: each account, made as the
+// operator makes one, with pisati user create's own use case, so that its
+// security log begins as Pisati begins one, with a signed account-created
+// entry; each password's hash, under the pepper of the database in the
+// state directory that its first argument names; and how long a session
+// lives unused. Its second argument is the site's base URL, as
+// server.base_url gives it. just browser builds it beside pisati; the
+// image never holds it.
 //
-// It reads the passwords from stdin as a JSON array of strings, and
-// writes {"hashes": [...], "sessionIdleMilliseconds": ...} to stdout, the
-// hashes in the passwords' order. pisati migrate must have made the
-// database. It holds the state directory's lock while it works, and makes
-// there what pisati serve makes on its first start, with the main key
-// Pisati generates in the state directory, the one the browser suite's
-// Pisati uses: the main key, the data keys and the pepper.
+// It reads the accounts from stdin as a JSON array of objects, each with
+// a username and a password, "" for none, and writes
+// {"hashes": [...], "sessionIdleMilliseconds": ...} to stdout, a hash for
+// each account in their order, "" for one with no password. Each account
+// is made active, with the role user and no sign-in method: the fixture
+// writes the rest. pisati migrate must have made the database. It holds
+// the state directory's lock while it works, and makes there what pisati
+// serve makes on its first start, with the main key Pisati generates in
+// the state directory, the one the browser suite's Pisati uses: the main
+// key, the data keys, the pepper and the security log's key.
 //
-//	echo '["correct horse battery staple"]' | browserseed /tmp/state
+// With the password in the place of PW:
+//
+//	echo '[{"username": "robin", "password": PW}]' | browserseed /tmp/state http://127.0.0.1:8080
 package main
 
 import (
@@ -29,17 +38,26 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"time"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
 )
 
-// inputLimit is the most stdin may hold: a test's few passwords are far
+// inputLimit is the most stdin may hold: a test's few accounts are far
 // less.
 const inputLimit = 1 << 20
+
+// person is one account stdin asks for: its username, and its password,
+// "" for none.
+type person struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
 
 // seeded is what browserseed writes.
 type seeded struct {
@@ -49,7 +67,7 @@ type seeded struct {
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	err := run(ctx, os.Args[1:], os.Stdin, os.Stdout)
+	err := run(ctx, os.Args[1:], os.Stdin, os.Stdout, time.Now)
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "browserseed:", err)
@@ -57,43 +75,53 @@ func main() {
 	}
 }
 
-// run is browserseed, with its arguments, stdin and stdout.
-func run(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
-	if len(args) != 1 {
-		return fmt.Errorf("give the state directory, and nothing else: %d arguments were given", len(args))
+// run is browserseed, with its arguments, stdin and stdout, and the
+// clock the accounts are made by.
+func run(ctx context.Context, args []string, in io.Reader, out io.Writer, clock func() time.Time) error {
+	if len(args) != 2 {
+		return fmt.Errorf("give the state directory and the base URL, and nothing else: %d arguments were given",
+			len(args))
 	}
 	dir, err := config.ParseStateDir(args[0])
 	if err != nil {
 		return err
 	}
-	var passwords []string
+	base, err := config.ParseBaseURL(args[1])
+	if err != nil {
+		return err
+	}
+	var people []person
 	dec := json.NewDecoder(io.LimitReader(in, inputLimit))
-	if err := dec.Decode(&passwords); err != nil {
-		return fmt.Errorf("stdin does not hold the passwords as a JSON array of strings: %w", err)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&people); err != nil {
+		return fmt.Errorf("stdin does not hold the accounts as a JSON array of objects: %w", err)
 	}
 	if dec.More() {
-		return errors.New("stdin holds more than the passwords' JSON array")
+		return errors.New("stdin holds more than the accounts' JSON array")
 	}
 	lock, err := store.AcquireLock(ctx, dir)
 	if err != nil {
 		return err
 	}
-	hashes, err := hashAll(ctx, dir, passwords)
+	hashes, err := makeAll(ctx, dir, base, clock, people)
 	if err := errors.Join(err, lock.Release()); err != nil {
 		return err
 	}
 	return json.NewEncoder(out).Encode(seeded{Hashes: hashes, SessionIdleMilliseconds: auth.IdleLimit.Milliseconds()})
 }
 
-// hashAll returns the hash of each of passwords, under the pepper of the
-// database in dir, making there whatever pisati serve makes on its first
-// start.
-func hashAll(ctx context.Context, dir config.StateDir, passwords []string) (_ []string, err error) {
+// makeAll makes each of people in the database in dir, as makeOne does,
+// making there first whatever pisati serve makes on its first start, and
+// returns the hash of each one's password, "" for one with none.
+func makeAll(ctx context.Context, dir config.StateDir, base config.BaseURL, clock func() time.Time,
+	people []person,
+) (_ []string, err error) {
 	root, err := os.OpenRoot(dir.String())
 	if err != nil {
 		return nil, err
 	}
-	key, err := crypto.LoadMainKey(ctx, config.Generated{}, nil, root, slog.New(slog.DiscardHandler))
+	discard := slog.New(slog.DiscardHandler)
+	key, err := crypto.LoadMainKey(ctx, config.Generated{}, nil, root, discard)
 	if err := errors.Join(err, root.Close()); err != nil {
 		return nil, err
 	}
@@ -116,17 +144,69 @@ func hashAll(ctx context.Context, dir config.StateDir, passwords []string) (_ []
 	if err != nil {
 		return nil, err
 	}
-	hashes := make([]string, 0, len(passwords))
-	for i, typed := range passwords {
-		p, err := auth.ParsePassword(typed)
+	accounts, err := accountsOf(ctx, db, keyring, base, clock, discard)
+	if err != nil {
+		return nil, err
+	}
+	hashes := make([]string, 0, len(people))
+	for i, p := range people {
+		h, err := makeOne(ctx, accounts, hasher, p)
 		if err != nil {
-			return nil, fmt.Errorf("password number %d: %w", i+1, err)
+			return nil, fmt.Errorf("account number %d: %w", i+1, err)
 		}
-		h, err := hasher.Hash(ctx, p)
-		if err != nil {
-			return nil, err
-		}
-		hashes = append(hashes, h.PHC())
+		hashes = append(hashes, h)
 	}
 	return hashes, nil
+}
+
+// accountsOf returns the accounts' use case on db, as pisati user create
+// builds it, with the security log's key that keyring seals, made when
+// there is none.
+func accountsOf(ctx context.Context, db *store.Store, keyring *crypto.Keyring, base config.BaseURL,
+	clock func() time.Time, log *slog.Logger,
+) (*app.Accounts, error) {
+	sessions, err := app.NewSessions(db, clock, rand.Reader, base, log)
+	if err != nil {
+		return nil, err
+	}
+	logKey, err := app.LoadLogKey(ctx, db, keyring, rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
+		Store: db, Key: logKey, Clock: clock, Rand: rand.Reader, Logger: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return app.NewAccounts(app.AccountsDeps{
+		Store: db, Sessions: sessions, Log: securityLog, Clock: clock, Rand: rand.Reader, Logger: log,
+	})
+}
+
+// makeOne makes p's account, active, with the role user, as the
+// operator's pisati user create makes one, and returns its password's
+// hash under hasher, "" for none.
+func makeOne(ctx context.Context, accounts *app.Accounts, hasher *app.Hasher, p person) (string, error) {
+	name, err := account.ParseUsername(p.Username)
+	if err != nil {
+		return "", err
+	}
+	if _, err := accounts.Create(ctx, app.ActorOperatorCLI, app.NewAccount{
+		Username: name, Role: account.RoleUser, State: account.StateActive, Origin: app.OriginCLI,
+	}); err != nil {
+		return "", err
+	}
+	if p.Password == "" {
+		return "", nil
+	}
+	typed, err := auth.ParsePassword(p.Password)
+	if err != nil {
+		return "", err
+	}
+	h, err := hasher.Hash(ctx, typed)
+	if err != nil {
+		return "", err
+	}
+	return h.PHC(), nil
 }

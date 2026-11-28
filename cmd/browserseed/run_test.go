@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -46,30 +47,105 @@ func migrated(t *testing.T) config.StateDir {
 
 // TestRunHashesUnderTheDatabasesPepper: each password's hash checks under
 // the pepper the database holds, opened with the main key generated in
-// the state directory, as pisati serve opens them; and the idle limit is
-// Pisati's own.
+// the state directory, as pisati serve opens them; an account with no
+// password gets no hash; and the idle limit is Pisati's own.
 func TestRunHashesUnderTheDatabasesPepper(t *testing.T) {
 	dir := migrated(t)
-	passwords := []string{"correct horse battery staple", "another long password, with spaces "}
-	in, err := json.Marshal(passwords)
-	if err != nil {
-		t.Fatal(err)
+	passwords := []string{"correct horse battery staple", "", "another long password, with spaces "}
+	people := make([]person, 0, len(passwords))
+	for i, p := range passwords {
+		people = append(people, person{Username: fmt.Sprintf("someone-%d", i), Password: p})
 	}
-	var out bytes.Buffer
-	if err := run(t.Context(), []string{dir.String()}, bytes.NewReader(in), &out); err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	var got seeded
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
-		t.Fatalf("the output %q: %v", out.String(), err)
-	}
+	got := seed(t, dir, people)
 	if got.SessionIdleMilliseconds != auth.IdleLimit.Milliseconds() || got.SessionIdleMilliseconds != time.Hour.Milliseconds() {
 		t.Errorf("sessionIdleMilliseconds = %d, want the idle limit, an hour", got.SessionIdleMilliseconds)
 	}
 	if len(got.Hashes) != len(passwords) {
 		t.Fatalf("%d hashes, want %d", len(got.Hashes), len(passwords))
 	}
+	s, k := opened(t, dir)
+	pepper, err := app.LoadPepper(t.Context(), s, k, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := app.NewHasher(t.Context(), pepper, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, typed := range passwords {
+		if typed == "" {
+			if got.Hashes[i] != "" {
+				t.Errorf("hash %d = %q for an account with no password, want none", i+1, got.Hashes[i])
+			}
+			continue
+		}
+		stored, err := auth.ParseHash(got.Hashes[i])
+		if err != nil {
+			t.Fatalf("hash %d: %v", i+1, err)
+		}
+		p, err := auth.ParsePassword(typed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, err := h.Verify(t.Context(), p, stored); err != nil || v != (auth.Match{}) {
+			t.Errorf("hash %d checks its password under the database's pepper as %#v, %v; want a Match", i+1, v, err)
+		}
+	}
+}
 
+// TestRunBeginsEachSecurityLog: each account it makes has a security log
+// that Pisati began, under the key the database seals, so the chain
+// check Pisati runs every day, as serve runs it, finds none broken and
+// logs nothing.
+func TestRunBeginsEachSecurityLog(t *testing.T) {
+	dir := migrated(t)
+	seed(t, dir, []person{{Username: "robin", Password: longEnough}, {Username: "nina"}})
+	s, k := opened(t, dir)
+	var created int
+	if err := s.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM security_events e JOIN users u ON u.id = e.user_id
+		WHERE e.kind = 'account-created' AND e.seq = 1 AND u.username IN ('robin', 'nina')`).Scan(&created); err != nil {
+		t.Fatal(err)
+	}
+	if created != 2 {
+		t.Errorf("%d of the 2 accounts have a security log that begins with account-created", created)
+	}
+	key, err := app.LoadLogKey(t.Context(), s, k, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logged bytes.Buffer
+	l, err := app.NewSecurityLog(app.SecurityLogDeps{
+		Store: s, Key: key, Clock: time.Now, Rand: rand.Reader, Logger: slog.New(slog.NewTextHandler(&logged, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken, err := l.CheckChains(t.Context())
+	if err != nil || broken != 0 || logged.Len() != 0 {
+		t.Errorf("CheckChains = %d, %v, logging %q; want no chain broken and nothing logged", broken, err, logged.String())
+	}
+}
+
+// seed runs browserseed on dir for people, at a loopback base URL, and
+// returns what it wrote.
+func seed(t *testing.T, dir config.StateDir, people []person) seeded {
+	t.Helper()
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{dir.String(), base}, strings.NewReader(accounts(t, people...)), &out,
+		time.Now); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	var got seeded
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("the output %q: %v", out.String(), err)
+	}
+	return got
+}
+
+// opened returns the database in dir and its keyring, opened with the
+// main key generated in the state directory, as pisati serve opens them.
+func opened(t *testing.T, dir config.StateDir) (*store.Store, *crypto.Keyring) {
+	t.Helper()
 	root, err := os.OpenRoot(dir.String())
 	if err != nil {
 		t.Fatal(err)
@@ -91,50 +167,64 @@ func TestRunHashesUnderTheDatabasesPepper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pepper, err := app.LoadPepper(t.Context(), s, k, rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h, err := app.NewHasher(t.Context(), pepper, rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, typed := range passwords {
-		stored, err := auth.ParseHash(got.Hashes[i])
-		if err != nil {
-			t.Fatalf("hash %d: %v", i+1, err)
-		}
-		p, err := auth.ParsePassword(typed)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if v, err := h.Verify(t.Context(), p, stored); err != nil || v != (auth.Match{}) {
-			t.Errorf("hash %d checks its password under the database's pepper as %#v, %v; want a Match", i+1, v, err)
-		}
-	}
+	return s, k
 }
+
+// longEnough is a password Pisati takes, and tooShort one it refuses.
+const (
+	longEnough = "correct horse battery staple"
+	tooShort   = "short"
+)
+
+// base is the base URL the tests give, as the browser suite's Pisati has
+// one.
+const base = "http://127.0.0.1:8080"
 
 func TestRunRefuses(t *testing.T) {
 	dir := migrated(t)
+	robin := accounts(t, person{Username: "robin", Password: longEnough})
 	for _, tc := range []struct {
 		name string
 		args []string
 		in   string
 	}{
-		{"no state directory", nil, `["correct horse battery staple"]`},
-		{"two arguments", []string{dir.String(), dir.String()}, `["correct horse battery staple"]`},
-		{"a state directory that is not a full path", []string{"state"}, `["correct horse battery staple"]`},
-		{"not JSON", []string{dir.String()}, `correct horse battery staple`},
-		{"not an array of strings", []string{dir.String()}, `[1]`},
-		{"more after the array", []string{dir.String()}, `["correct horse battery staple"] []`},
-		{"a password Pisati refuses", []string{dir.String()}, `["short"]`},
-		{"no database", []string{t.TempDir()}, `["correct horse battery staple"]`},
+		{"no state directory", nil, robin},
+		{"no base URL", []string{dir.String()}, robin},
+		{"three arguments", []string{dir.String(), base, base}, robin},
+		{"a state directory that is not a full path", []string{"state", base}, robin},
+		{"a base URL Pisati refuses", []string{dir.String(), "http://example.org"}, robin},
+		{"not JSON", []string{dir.String(), base}, `correct horse battery staple`},
+		{"not an array of accounts", []string{dir.String(), base}, `["correct horse battery staple"]`},
+		{"an account with a field it does not know", []string{dir.String(), base}, `[{"username": "robin", "role": "admin"}]`},
+		{"more after the array", []string{dir.String(), base}, robin + ` []`},
+		{"a password Pisati refuses", []string{dir.String(), base}, accounts(t, person{Username: "robin", Password: tooShort})},
+		{"a username Pisati refuses", []string{dir.String(), base}, `[{"username": "admin"}]`},
+		{"a username twice", []string{dir.String(), base}, `[{"username": "robin"}, {"username": "robin"}]`},
+		{"no database", []string{t.TempDir(), base}, robin},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
-			if err := run(t.Context(), tc.args, strings.NewReader(tc.in), &out); err == nil || out.Len() != 0 {
+			if err := run(t.Context(), tc.args, strings.NewReader(tc.in), &out, time.Now); err == nil || out.Len() != 0 {
 				t.Errorf("run = %v, writing %q; want an error and nothing written", err, out.String())
 			}
 		})
 	}
+}
+
+// accounts returns people as browserseed reads them from stdin: a JSON
+// array of objects, each with a username and a password. Each is written
+// from a map, not a struct, as a struct marshalled with a field named for
+// a password is taken for a secret leaving the program.
+func accounts(t *testing.T, people ...person) string {
+	t.Helper()
+	list := make([]map[string]string, 0, len(people))
+	for _, p := range people {
+		pw := p.Password
+		list = append(list, map[string]string{"username": p.Username, "password": pw})
+	}
+	in, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(in)
 }
