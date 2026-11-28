@@ -1229,3 +1229,69 @@ func TestPasskeyGates(t *testing.T) {
 		t.Errorf("a proof by a session a link started: %v, want *app.Forbidden", err)
 	}
 }
+
+// TestSetUpTOTPWithPasskey: an account with neither a password nor an app
+// sets up an app from its security page once one of its passkeys, asked
+// for by the step-up ceremony, proves it is its user: the enrolment's
+// steps take the set-up up, and its finish gives the account the app. A
+// passkey that proves nothing, a response that is none, or a typed
+// credential, begins nothing.
+func TestSetUpTOTPWithPasskey(t *testing.T) {
+	w := newPasskeyWorld(t)
+	otto := w.passkeyOnly(t, "otto")
+	value := renewWith(t, w.sessions, otto.ID, auth.MethodPasskey, firefoxOnMac).Value
+	s := loaded(t, w.sessions, value, "otto's session")
+	if _, err := w.passkeys.SetUpTOTP(t.Context(), s, &app.TypedCurrent{Value: "anything"}, auth.Token{},
+		app.DeviceCookie{}); !isForbidden(err) {
+		t.Errorf("a typed credential for a passkey-only account: %v, want *app.Forbidden", err)
+	}
+	alice, _, _ := w.alice(t)
+	as := loaded(t, w.sessions, w.signedIn(t, alice), "alice's session")
+	if _, err := w.passkeys.SetUpTOTP(t.Context(), as, &app.TypedCurrent{Value: alicePhrase}, auth.Token{},
+		app.DeviceCookie{}); !isForbidden(err) {
+		t.Errorf("a typed password, which Manage.SetUpTOTP takes: %v, want *app.Forbidden", err)
+	}
+	_, err := w.passkeys.SetUpTOTP(t.Context(), s, &app.PasskeyCurrent{Flow: randomToken(t), Response: ""},
+		auth.Token{}, app.DeviceCookie{})
+	wantRefusedAs(t, "no passkey", err, app.FieldPasskey, app.Malformed)
+	opts, sc, err := w.passkeys.StepUpOptions(t.Context(), s, auth.Token{})
+	step := token(t, sc.Value)
+	unverified := w.get(t, options(t, opts, err), passkeytest.Answer{Unverified: true})
+	_, err = w.passkeys.SetUpTOTP(t.Context(), s, &app.PasskeyCurrent{Flow: step, Response: string(unverified)},
+		auth.Token{}, app.DeviceCookie{})
+	wantRefusedAs(t, "a passkey that proves nothing", err, app.FieldPasskey, app.Wrong)
+	var begun int
+	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM flows WHERE kind = 'totp-setup'`).
+		Scan(&begun); err != nil || begun != 0 {
+		t.Errorf("%d set-ups begun, %v; want none", begun, err)
+	}
+
+	opts, sc, err = w.passkeys.StepUpOptions(t.Context(), s, auth.Token{})
+	step = token(t, sc.Value)
+	right := w.get(t, options(t, opts, err), passkeytest.Answer{})
+	c, err := w.passkeys.SetUpTOTP(t.Context(), s, &app.PasskeyCurrent{Flow: step, Response: string(right)}, step,
+		app.DeviceCookie{})
+	if err != nil {
+		t.Fatalf("SetUpTOTP with the current passkey: %v", err)
+	}
+	flow := token(t, c.Value)
+	setup, kept, err := w.enrol.StartTOTP(t.Context(), s, flow)
+	if err != nil || kept.Name != "" {
+		t.Fatalf("StartTOTP of the set-up = %v, a cookie %q; want it taken up", err, kept.Name)
+	}
+	if setup.AsksPassword() {
+		t.Error("the set-up asks for a password, which otto has none of")
+	}
+	key := keyOf(t, setup)
+	if err := w.enrol.ConfirmTOTP(t.Context(), s, flow, codeAt(t, key, w.now()), "", app.DeviceCookie{}); err != nil {
+		t.Fatalf("ConfirmTOTP: %v", err)
+	}
+	if _, err := w.enrol.Finish(t.Context(), s, flow, app.CodesSavedTicked, app.DeviceCookie{}); err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+	var secret []byte
+	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT totp_secret FROM users WHERE id = ?`, otto.ID).
+		Scan(&secret); err != nil || len(secret) == 0 {
+		t.Errorf("otto's app after the set-up: %d bytes, %v; want one", len(secret), err)
+	}
+}

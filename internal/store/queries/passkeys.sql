@@ -16,10 +16,6 @@ ORDER BY created_at, id;
 -- credential_id: no row when no account's has.
 SELECT user_id FROM passkeys WHERE credential_id = ?;
 
--- name: CountPasskeys :one
--- CountPasskeys returns how many passkeys the account user_id holds.
-SELECT count(*) FROM passkeys WHERE user_id = ?;
-
 -- name: InsertPasskey :exec
 -- InsertPasskey stores a new passkey of the account user_id: its public
 -- ID, its credential ID, the credential as go-webauthn writes it, and its

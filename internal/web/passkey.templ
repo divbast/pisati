@@ -3,7 +3,12 @@
 
 package web
 
-import "github.com/divbast/pisati/internal/web/msg"
+import (
+	"strconv"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/web/msg"
+)
 
 // passkeyForm is the form of a passkey ceremony, which the passkey script
 // runs: it asks for the ceremony's options at v's options path, runs it
@@ -50,7 +55,7 @@ templ passkeyForm(l msg.Lang, v passkeyView) {
 					id={ v.id + "-name" }
 					name="name"
 					type="text"
-					maxlength="64"
+					maxlength={ strconv.Itoa(account.MaxPasskeyNameChars) }
 					autocomplete="off"
 					if v.nameProblem != "" {
 						aria-invalid="true"

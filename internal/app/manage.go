@@ -402,8 +402,9 @@ func changeWith(ctx context.Context, st *store.Store, signIn *SignIn, s Session,
 // enrolment's steps take it up for a full session, which they take up no
 // other set-up for. It returns the flow's cookie; nothing changes until
 // the enrolment's Finish. It returns the gate's errors, *Forbidden for an
-// account whose current credential is a passkey, which this form cannot
-// take, and the current credential's answers, as proveCurrent gives them.
+// account whose current credential is a passkey, whose set-up
+// Passkeys.SetUpTOTP begins, and the current credential's answers, as
+// proveCurrent gives them.
 func (m *Manage) SetUpTOTP(ctx context.Context, s Session, current string, prev auth.Token, device DeviceCookie) (http.Cookie,
 	error,
 ) {

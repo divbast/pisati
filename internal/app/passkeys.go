@@ -1014,6 +1014,53 @@ func (p *Passkeys) BeginAdd(ctx context.Context, s Session, current Current, pre
 	return c, nil
 }
 
+// SetUpTOTP begins the set-up of an authenticator app for s's account
+// from its sign-in and security page, as Manage.SetUpTOTP does, for an
+// account with neither a password nor an app, whose current credential
+// is one of its passkeys, as Asks says: current is the assertion the
+// step-up ceremony in the browser's flow asked for, checked in the
+// transaction that begins the set-up, and counted nowhere. The set-up is
+// a new flow, which replaces the browser's, prev, marked as begun after
+// the current credential, so that the enrolment's steps take it up for a
+// full session; it returns the flow's cookie, and nothing changes until
+// the enrolment's Finish. It returns the gate's errors, as Manage's
+// changes do; *Forbidden for a typed credential, which Manage.SetUpTOTP
+// takes; and the passkey's answers: a response that is none is
+// *Invalid of FieldPasskey with Malformed, and a passkey that proves
+// nothing *Invalid of FieldPasskey with Wrong.
+func (p *Passkeys) SetUpTOTP(ctx context.Context, s Session, current Current, prev auth.Token, device DeviceCookie) (
+	http.Cookie, error,
+) {
+	if err := p.ready(); err != nil {
+		return http.Cookie{}, err
+	}
+	if err := sensitive(s, p.clock()); err != nil {
+		return http.Cookie{}, err
+	}
+	if _, typed := current.(*TypedCurrent); typed {
+		return http.Cookie{}, &Forbidden{}
+	}
+	pr, err := p.proofOf(ctx, s, current, device)
+	if err != nil {
+		return http.Cookie{}, err
+	}
+	k, err := p.creds.NewTOTPKey()
+	if err != nil {
+		return http.Cookie{}, err
+	}
+	var c http.Cookie
+	err = changeWith(ctx, p.store, p.signIn, s, pr, device, nil, func(q *storedb.Queries, ops *opLog, now account.Account) error {
+		var err error
+		c, err = p.flows.start(ctx, q, ops, prev, FlowTOTPSetup, ForUser(now.ID), s.Agent(),
+			&TOTPSetupState{Key: k, CredentialChecked: true})
+		return err
+	})
+	if err != nil {
+		return http.Cookie{}, err
+	}
+	return c, nil
+}
+
 // proofOf returns the proof of current, the current credential a form
 // gave for s's account, as Asks says it asks for one: a typed one through
 // SignIn's proveCurrent; a passkey's assertion as a proof its change's

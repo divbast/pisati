@@ -1112,8 +1112,10 @@ func wrongField(pr proof) Field {
 // and checked inside the change's transaction, which takes it, by
 // holdCurrent: a code of no form is the zero Code, which matches
 // nothing, and is answered and counted as a wrong one. A code the
-// throttle holds back is a *RateLimited, logged as held back. A passkey,
-// which no form here takes, is *Forbidden.
+// throttle holds back is a *RateLimited, logged as held back. A passkey
+// is no typed credential: for an account that asks for one, it is
+// *Forbidden here, and Passkeys checks it as a passkeyProof, through
+// proofOf, for each form that takes one.
 func (s *SignIn) proveCurrent(ctx context.Context, acct account.Account, current string, device DeviceCookie) (proof,
 	error,
 ) {

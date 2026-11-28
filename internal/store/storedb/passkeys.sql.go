@@ -10,18 +10,6 @@ import (
 	"database/sql"
 )
 
-const countPasskeys = `-- name: CountPasskeys :one
-SELECT count(*) FROM passkeys WHERE user_id = ?
-`
-
-// CountPasskeys returns how many passkeys the account user_id holds.
-func (q *Queries) CountPasskeys(ctx context.Context, userID int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countPasskeys, userID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const deletePasskey = `-- name: DeletePasskey :execrows
 DELETE FROM passkeys WHERE public_id = ? AND user_id = ?
 `

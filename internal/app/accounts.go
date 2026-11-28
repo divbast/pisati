@@ -234,7 +234,8 @@ func (a *Accounts) CreateWithLink(ctx context.Context, by Actor, n NewAccount) (
 // its authenticator app, or a passkey or a provider that proves two
 // factors without the password it has; any other, one with a password
 // alone or with no password, is a *Conflict wrapping
-// ErrResetNeedsMethods, and ResetMethods serves it. An account turned off, which could not use the link, is a
+// ErrResetNeedsMethods, through ErrResetNoSecondFactor or
+// ErrResetNoPassword, which say which, and ResetMethods serves it. An account turned off, which could not use the link, is a
 // *Conflict wrapping ErrResetTurnedOff, and no account u a *NotFound. A k
 // that is none of the kinds, an at that is none of the times, and an
 // actor but the operator, the one the link's reset is recorded by, are
@@ -263,7 +264,10 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 		kept := left.Missing() == account.MissingPassword ||
 			found.Methods.Password && left.Missing() == account.MissingNothing
 		if k == ResetPassword && !kept {
-			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNeedsMethods)
+			if !found.Methods.Password {
+				return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNoPassword)
+			}
+			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNoSecondFactor)
 		}
 		if at == ResetAtOnce {
 			if err := resetSignIn(ctx, a.sessions, log, found, k, ResetAtOnce); err != nil {

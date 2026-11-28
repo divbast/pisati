@@ -106,6 +106,9 @@ type accountProblem struct {
 // start with.
 const addPasskeyForm = "add-passkey"
 
+// setUpTOTPForm is the name of the form that sets up an authenticator app.
+const setUpTOTPForm = "set-up-totp"
+
 // renamePasskeyForm returns the name of the form that renames the passkey
 // whose public ID is id.
 func renamePasskeyForm(id string) string { return "rename-" + id }
@@ -386,20 +389,34 @@ func (s *Site) removeTOTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // setUpTOTP answers the form that sets up an authenticator app: the
-// current credential goes to app.Manage.SetUpTOTP with the browser's flow
-// cookie, which the set-up replaces, and its device cookie; a set-up
-// begun sets its flow cookie and sends the browser on to the app's page,
-// whose steps finish it. A refusal is answered as changeRefused says.
+// current credential goes, with the browser's flow cookie, which the
+// set-up replaces, and its device cookie, to app.Manage.SetUpTOTP, or,
+// for an account with neither a password nor an app, as a passkey to
+// app.Passkeys.SetUpTOTP; a set-up begun sets its flow cookie and sends
+// the browser on to the app's page, whose steps finish it. A refusal is
+// answered as changeRefused says, or, for a passkey, as passkeyRefused
+// says for the set-up's form.
 func (s *Site) setUpTOTP(w http.ResponseWriter, r *http.Request) {
-	form, ok := s.readForm(w, r, currentFields()...)
+	form, ok := s.readForm(w, r, currentFields(app.FieldPasskey)...)
 	if !ok {
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
 	prev, _ := flowToken(r, s.flows)
-	c, err := s.manage.SetUpTOTP(r.Context(), sess, currentOf(form, sess), prev, deviceCookie(r, s.throttle))
-	if s.changeRefused(w, r, err) {
-		return
+	device := deviceCookie(r, s.throttle)
+	var c http.Cookie
+	if app.Asks(sess.Account()) == app.AskPasskey {
+		var err error
+		c, err = s.passkeys.SetUpTOTP(r.Context(), sess, s.currentPasskeyOf(r, form, sess), prev, device)
+		if s.passkeyRefused(w, r, setUpTOTPForm, err) {
+			return
+		}
+	} else {
+		var err error
+		c, err = s.manage.SetUpTOTP(r.Context(), sess, currentOf(form, sess), prev, device)
+		if s.changeRefused(w, r, err) {
+			return
+		}
 	}
 	http.SetCookie(w, &c)
 	redirectTo(w, enrolTOTPPath)

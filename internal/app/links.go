@@ -132,6 +132,14 @@ var (
 	// every method serves it.
 	ErrResetNeedsMethods = errors.New("only the password of an account that keeps a second factor beside it can be " +
 		"reset on its own")
+	// ErrResetNoPassword is ErrResetNeedsMethods for an account with no
+	// password: it wraps ErrResetNeedsMethods.
+	ErrResetNoPassword = fmt.Errorf("%w: the account has no password", ErrResetNeedsMethods)
+	// ErrResetNoSecondFactor is ErrResetNeedsMethods for an account with a
+	// password and nothing beside it that a reset of the password alone
+	// keeps as a second factor, no authenticator app and no passkey: it
+	// wraps ErrResetNeedsMethods.
+	ErrResetNoSecondFactor = fmt.Errorf("%w: the account has no second factor beside its password", ErrResetNeedsMethods)
 	// ErrResetTurnedOff is a reset of an account that is turned off,
 	// which could not use the link: it is turned on first.
 	ErrResetTurnedOff = errors.New("the account is turned off, so it could not use a reset link")

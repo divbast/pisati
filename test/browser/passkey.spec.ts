@@ -5,15 +5,19 @@
 // needs a domain name. In Chromium, with its virtual authenticator, a
 // CLI-made account enrols by its link with a passkey, then signs in
 // through the browser's autofill and with the button, adds a second
-// passkey, renames it, keeps its last one, and steps up with one. Firefox
+// passkey, renames it, keeps its last one, sets up an app proved by its
+// passkey, and steps up with one. Firefox
 // and WebKit have no virtual authenticator, so there the sign-in and
-// enrolment pages are checked to offer their passkeys. None has a
-// baseline yet.
+// enrolment pages are checked to offer their passkeys. The sign-in page,
+// and in Chromium the code page of an account with a passkey, are checked
+// with axe as they render with their passkeys. None has a baseline yet.
 
 import type { BrowserContext, CDPSession, Page } from "@playwright/test";
 
+import { saveCodes, setUpApp } from "./enrolment.ts";
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
 import type { Pisati } from "./pisati.ts";
+import { totpCode } from "./totp.ts";
 import { newcomer } from "./users.ts";
 
 /** An account not yet set up, whose session sets up its app beside pia's sign-in. */
@@ -54,10 +58,11 @@ async function virtualAuthenticator(page: Page): Promise<CDPSession> {
 /**
  * Adds an authenticator on transport through cdp, as virtualAuthenticator
  * describes: "internal" for the phone's own, of which Chrome has one at
- * most, and "usb" for a security key, a second device.
+ * most, and "usb" for a security key, a second device. It returns the
+ * authenticator's ID.
  */
-async function addAuthenticator(cdp: CDPSession, transport: "internal" | "usb"): Promise<void> {
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+async function addAuthenticator(cdp: CDPSession, transport: "internal" | "usb"): Promise<string> {
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: {
       protocol: "ctap2",
       transport,
@@ -66,6 +71,7 @@ async function addAuthenticator(cdp: CDPSession, transport: "internal" | "usb"):
       isUserVerified: true,
     },
   });
+  return authenticatorId;
 }
 
 /**
@@ -167,7 +173,27 @@ async function removeAndKeepTheLast(page: Page): Promise<void> {
   await expect(passkeys(page).getByRole("listitem")).toHaveCount(1);
 }
 
-test("a passkey enrols, signs in, is added, renamed and kept, and steps up", async ({
+/**
+ * An account with passkeys alone sets up an app from its security page,
+ * which asks for one of its passkeys first; the app's page asks for no
+ * password, as it has none, and, with no password, the account has no
+ * recovery codes to save.
+ */
+async function setUpAppByPasskey(page: Page): Promise<void> {
+  const app = page.getByRole("region", { name: "Authenticator app" });
+  await expect(app).toContainText("Not set up");
+  await app.getByRole("button", { name: "Set up" }).click();
+  await expect(page).toHaveURL("/enrol/totp");
+  await expect(page.locator("#current-password")).toHaveCount(0);
+  const key = (await page.locator(".totp-key code").textContent()) ?? "";
+  expect(key).toMatch(/^[A-Z2-7]{32}$/u);
+  await page.getByLabel("Code", { exact: true }).fill(totpCode(key, Date.now()));
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect(page).toHaveURL("/account?changed");
+  await expect(page.getByRole("region", { name: "Authenticator app" })).toContainText("On");
+}
+
+test("a passkey enrols, signs in, is added, renamed and kept, sets up an app, and steps up", async ({
   page,
   context,
   pisati,
@@ -179,6 +205,7 @@ test("a passkey enrols, signs in, is added, renamed and kept, and steps up", asy
   await signInByButton(page, context, pisati.url);
   await addAndRename(page, cdp);
   await removeAndKeepTheLast(page);
+  await setUpAppByPasskey(page);
   // A step-up, from the page that asks for one, back to where it was asked.
   await page.goto("/account/confirm?next=%2Faccount%2Finvites");
   await settle(page);
@@ -190,6 +217,8 @@ test("a passkey enrols, signs in, is added, renamed and kept, and steps up", asy
 test("the sign-in and enrolment pages offer their passkeys", async ({ page, context, pisati }) => {
   await page.goto("/login");
   await expect(page.getByRole("button", signInButton)).toBeVisible();
+  await settle(page);
+  await expectNoAxeViolations(page);
   await expect(
     page.getByRole("heading", { name: "Or use your username and password" }),
   ).toBeVisible();
@@ -198,4 +227,46 @@ test("the sign-in and enrolment pages offer their passkeys", async ({ page, cont
   await enrolling(context, pisati.url);
   await page.goto("/enrol");
   await expect(page.getByRole("button", { name: "Create a passkey" })).toBeVisible();
+});
+
+test("the code page of an account with a passkey offers it beside the code", async ({
+  page,
+  context,
+  pisati,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "only Chromium has a virtual authenticator");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  const phone = await addAuthenticator(cdp, "internal");
+
+  // robin sets a password and an app up, then adds a passkey, its
+  // current password first.
+  await enrolling(context, pisati.url);
+  await page.goto("/enrol");
+  await page.locator("#new-password").fill(phrase);
+  await page.locator("#new-password-again").fill(phrase);
+  await page.getByRole("button", { name: "Save password" }).click();
+  await setUpApp(page);
+  await saveCodes(page);
+  await expect(page).toHaveURL("/account");
+  await page.locator("#add-passkey-current").fill(phrase);
+  await passkeys(page).getByRole("button", { name: "Add a passkey" }).click();
+  await page.getByLabel("Name").fill("Phone");
+  await page.getByRole("button", { name: "Create a passkey" }).click();
+  await expect(page).toHaveURL("/account?changed");
+
+  // Without its authenticator, the browser's autofill on the sign-in page
+  // answers nothing, so robin signs in with its password, and the code
+  // page offers the passkey beside the code.
+  await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: phone });
+  await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
+  await page.goto("/login");
+  await page.getByLabel("Username").fill(robin.username);
+  await page.getByLabel("Password").fill(phrase);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL("/login/code");
+  await expect(page.getByRole("button", signInButton)).toBeVisible();
+  await settle(page);
+  await expectNoAxeViolations(page);
 });

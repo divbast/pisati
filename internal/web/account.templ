@@ -4,7 +4,10 @@
 package web
 
 import (
+	"strconv"
+
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -60,9 +63,12 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 		} else {
 			<p>{ msg.TOTPOff(l) }</p>
 		}
-		if v.asks != app.AskPasskey {
+		if v.asks == app.AskPasskey {
+			@changePasskeyForm(l, v.asks, accountTOTPPath, setUpTOTPForm, msg.SetUpButton(l), "",
+				v.fieldProblem.on(setUpTOTPForm))
+		} else {
 			<form method="post" action={ templ.SafeURL(accountTOTPPath) }>
-				@currentField(l, v.asks, "set-up-totp")
+				@currentField(l, v.asks, setUpTOTPForm)
 				<button type="submit">{ msg.SetUpButton(l) }</button>
 			</form>
 		}
@@ -225,7 +231,7 @@ templ renamePasskeyFormOf(l msg.Lang, k passkeyItem, problem string) {
 				id={ renamePasskeyForm(k.id) }
 				name="name"
 				type="text"
-				maxlength="64"
+				maxlength={ strconv.Itoa(account.MaxPasskeyNameChars) }
 				autocomplete="off"
 				required
 				value={ k.name }

@@ -246,19 +246,18 @@ func TestUserResetRefused(t *testing.T) {
 		args []string
 		line string
 	}{
-		{[]string{"dana"}, "pisati: the password of dana cannot be reset alone: a reset of the password alone keeps the " +
-			"passkey or authenticator app that dana signs in with beside it, and dana has neither, or has no password. Run " +
-			"pisati user reset dana --methods instead, which resets every way dana signs in."},
-		{[]string{"erik"}, "pisati: the password of erik cannot be reset alone: a reset of the password alone keeps the " +
-			"passkey or authenticator app that erik signs in with beside it, and erik has neither, or has no password. Run " +
+		{[]string{"dana"}, "pisati: the password of dana cannot be reset alone, because dana has no authenticator app " +
+			"and no passkey beside its password. Run pisati user reset dana --methods instead, which resets every way dana " +
+			"signs in."},
+		{[]string{"erik"}, "pisati: the password of erik cannot be reset alone, because erik has no password. Run " +
 			"pisati user reset erik --methods instead, which resets every way erik signs in."},
 		{[]string{"fay", "--methods"}, "pisati: the account fay is turned off, so it could not use a reset link. Turn it " +
 			"on first, with pisati user enable fay, then run this command again."},
 		{[]string{"fay", "--now"}, "pisati: the account fay is turned off, so it could not use a reset link. Turn it " +
 			"on first, with pisati user enable fay, then run this command again."},
-		{[]string{"dana", "--now"}, "pisati: the password of dana cannot be reset alone: a reset of the password alone keeps the " +
-			"passkey or authenticator app that dana signs in with beside it, and dana has neither, or has no password. Run " +
-			"pisati user reset dana --methods instead, which resets every way dana signs in."},
+		{[]string{"dana", "--now"}, "pisati: the password of dana cannot be reset alone, because dana has no authenticator app " +
+			"and no passkey beside its password. Run pisati user reset dana --methods instead, which resets every way dana " +
+			"signs in."},
 		{[]string{"nobody-here"}, "pisati: there is no account with the username nobody-here. Run pisati user list to " +
 			"see every account."},
 	} {

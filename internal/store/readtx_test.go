@@ -118,8 +118,8 @@ func TestInviteQueryPlans(t *testing.T) {
 	})
 }
 
-// TestPasskeyQueryPlans: each query that reads or counts an account's
-// passkeys searches them by their account's index, passkeys_by_user, so
+// TestPasskeyQueryPlans: each query that reads an account's passkeys
+// searches them by their account's index, passkeys_by_user, so
 // that it reads the account's own rows alone; the one that finds a
 // credential's account searches the credential ID's unique index; those
 // that change one passkey search its public ID's unique index or its key;
@@ -128,7 +128,6 @@ func TestPasskeyQueryPlans(t *testing.T) {
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	wantPlans(t, s, "passkeys.sql", queriesIn(t, "passkeys.sql"), map[string]string{
 		"UserPasskeys":  "INDEX passkeys_by_user (user_id=?)",
-		"CountPasskeys": "INDEX passkeys_by_user (user_id=?)",
 		"PasskeyOwner":  "SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_2 (credential_id=?)",
 		"RenamePasskey": "SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (public_id=?)",
 		"DeletePasskey": "SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (public_id=?)",

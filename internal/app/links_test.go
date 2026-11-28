@@ -839,7 +839,7 @@ func TestLinkOfATurnedOffAccount(t *testing.T) {
 // TestResetRefusedWithoutSecondFactor: the password alone is reset only
 // for an account that keeps a second factor to sign in with beside a new
 // password; one with a password alone, and one with no password, are told
-// to reset every method, which is allowed. An account turned off is
+// to reset every method, which is allowed, each told which it is. An account turned off is
 // refused, and nothing is made for any refusal.
 func TestResetRefusedWithoutSecondFactor(t *testing.T) {
 	w := newLinkWorld(t)
@@ -847,10 +847,11 @@ func TestResetRefusedWithoutSecondFactor(t *testing.T) {
 	w.password(t, alone.ID, alicePhrase)
 	keyOnly := w.account(t, "pete", account.RoleUser, account.StateActive)
 	w.passkey(t, keyOnly.ID)
-	for _, name := range []string{"pia", "pete"} {
+	for name, why := range map[string]error{"pia": app.ErrResetNoSecondFactor, "pete": app.ErrResetNoPassword} {
 		_, link, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, name), app.ResetPassword, app.ResetWhenLinkUsed)
-		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrResetNeedsMethods) {
-			t.Errorf("a reset of %s's password alone: %v, want *app.Conflict wrapping ErrResetNeedsMethods", name, err)
+		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrResetNeedsMethods) || !errors.Is(err, why) {
+			t.Errorf("a reset of %s's password alone: %v, want *app.Conflict wrapping ErrResetNeedsMethods and %v", name,
+				err, why)
 		}
 		if link.Token.Reveal() != "" || count(t, w.s, `SELECT count(*) FROM one_time_links`) != 0 {
 			t.Errorf("the refusal for %s made a link", name)

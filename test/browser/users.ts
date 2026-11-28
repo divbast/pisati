@@ -185,16 +185,22 @@ export async function run(
     said += chunk;
   });
   let failed: Error | undefined;
-  if (input !== undefined) {
-    child.stdin?.on("error", (error: Readonly<NodeJS.ErrnoException>) => {
+  // Stdin closes once its end is written or fails, which may be after the command's
+  // close, which waits for stdout and stderr alone: the run waits for both, so a late error counts.
+  let written = Promise.resolve();
+  const { stdin } = child;
+  if (input !== undefined && stdin !== null) {
+    written = new Promise((resolve) => {
+      stdin.on("close", resolve);
+    });
+    stdin.on("error", (error: Readonly<NodeJS.ErrnoException>) => {
       if (error.code !== "EPIPE") {
         failed = error;
       }
     });
-    child.stdin?.end(input);
+    stdin.end(input);
   }
-  // Close comes once the process has exited and both streams have ended.
-  await once(child, "close");
+  await Promise.all([once(child, "close"), written]);
   if (failed !== undefined) {
     throw new Error(`${binary} could not be given its input: ${failed.message}`, { cause: failed });
   }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -612,5 +613,81 @@ func TestPasskeySignInsCounted(t *testing.T) {
 	p.ceremony("/login/passkey", resp, nil)
 	if got := signInCounts(t, p); got["signed_in"] != 1 || got["wrong"] != 1 || got["start_over"] != 1 {
 		t.Errorf("the counts are %v, want one sign-in, one wrong and one start over", got)
+	}
+}
+
+// TestPasskeySetsUpApp: the security page of an account with neither a
+// password nor an app offers the set-up of an app, proved by one of its
+// passkeys through the step-up ceremony; the passkey begins the set-up,
+// and the browser goes on to set the app up. A form sent with no passkey
+// gets the page again, the passkey's failure beside the form, and begins
+// nothing.
+func TestPasskeySetsUpApp(t *testing.T) {
+	p := newPisati(t, options{})
+	otto := p.enrolPasskey("otto")
+	full := p.signIn(otto, auth.MethodPasskey, firefoxOnMac)
+	_, doc := p.page("/account", http.StatusOK, full)
+	var setUp *html.Node
+	for _, f := range byAttr(doc, "form", "data-passkey", "get") {
+		if action, _ := attr(f, "action"); action == "/account/totp" {
+			setUp = f
+		}
+	}
+	if setUp == nil {
+		t.Fatal("the security page of a passkey-only account offers no set-up of an app")
+	}
+	if options, _ := attr(setUp, "data-options"); options != "/account/confirm/passkey/options" {
+		t.Errorf("the set-up's ceremony asks for its options at %q", options)
+	}
+
+	w := p.ceremony("/account/totp", nil, nil, full)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), html.EscapeString(msg.PasskeyFailed(msg.English))) {
+		t.Errorf("a set-up with no passkey = %d; want the page again, saying the passkey failed; body:\n%s", w.Code,
+			w.Body.String())
+	}
+	if _, set := setCookie(t, w, "__Host-flow"); set {
+		t.Error("a set-up with no passkey set a flow cookie")
+	}
+
+	opts, flow := p.options("/account/confirm/passkey/options", full)
+	resp, err := p.authn.Get(opts, nil, passkeytest.Answer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = p.ceremony("/account/totp", resp, nil, full, flow)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/enrol/totp" {
+		t.Fatalf("a set-up proved by a passkey = %d to %q, want 303 to /enrol/totp; body:\n%s", w.Code,
+			w.Header().Get("Location"), w.Body.String())
+	}
+	setupFlow, _ := setCookie(t, w, "__Host-flow")
+	_, doc = p.page("/enrol/totp", http.StatusOK, full, setupFlow)
+	if f := byAttr(doc, "input", "name", string(app.FieldCurrentPassword)); len(f) != 0 {
+		t.Error("the set-up asks for a password, which otto has none of")
+	}
+}
+
+// TestPasskeyNameFieldsBounded: the field that names a new passkey and
+// the one that renames a passkey take at most account.MaxPasskeyNameChars
+// characters, as a passkey's name may hold.
+func TestPasskeyNameFieldsBounded(t *testing.T) {
+	p := newPisati(t, options{})
+	alice := p.account("alice", account.RoleUser)
+	p.password(alice, phrase)
+	p.totp(alice)
+	p.passkey(alice)
+	full := p.signIn(alice, auth.MethodPasswordTOTP, firefoxOnMac)
+	want := strconv.Itoa(account.MaxPasskeyNameChars)
+	_, doc := p.page("/account", http.StatusOK, full)
+	for _, f := range byAttr(doc, "input", "name", "name") {
+		if got, _ := attr(f, "maxlength"); got != want {
+			t.Errorf("a rename field's maxlength is %q, want %s", got, want)
+		}
+	}
+	w := p.post("/account/passkeys", currentForm(phrase), full)
+	flow, _ := setCookie(t, w, "__Host-flow")
+	_, doc = p.page("/account/passkeys/new", http.StatusOK, full, flow)
+	name := one(t, byAttr(doc, "input", "name", "name"), "the add page's name field")
+	if got, _ := attr(name, "maxlength"); got != want {
+		t.Errorf("the new passkey's name field's maxlength is %q, want %s", got, want)
 	}
 }

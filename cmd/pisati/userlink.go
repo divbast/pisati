@@ -102,10 +102,13 @@ func (c userResetCmd) Run(ctx context.Context, h Host) error {
 		}
 		a, link, err := st.accounts.Reset(ctx, app.ActorOperatorCLI, u, k, at)
 		switch {
-		case errors.Is(err, app.ErrResetNeedsMethods):
-			return fmt.Errorf("the password of %s cannot be reset alone: a reset of the password alone keeps the passkey "+
-				"or authenticator app that %s signs in with beside it, and %s has neither, or has no password. Run pisati "+
-				"user reset %s --methods instead, which resets every way %s signs in", u, u, u, u, u)
+		case errors.Is(err, app.ErrResetNoPassword):
+			return fmt.Errorf("the password of %s cannot be reset alone, because %s has no password. Run pisati user "+
+				"reset %s --methods instead, which resets every way %s signs in", u, u, u, u)
+		case errors.Is(err, app.ErrResetNoSecondFactor):
+			return fmt.Errorf("the password of %s cannot be reset alone, because %s has no authenticator app and no "+
+				"passkey beside its password. Run pisati user reset %s --methods instead, which resets every way %s "+
+				"signs in", u, u, u, u)
 		case errors.Is(err, app.ErrResetTurnedOff):
 			return fmt.Errorf("the account %s is turned off, so it could not use a reset link. Turn it on first, with "+
 				"pisati user enable %s, then run this command again", u, u)
