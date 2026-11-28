@@ -19,7 +19,7 @@
     "vite-plus": "1.7.0"
   },
   "browserslist": [
-    "last 2 years"
+    "last 1 year"
   ],
   "packageManager": "pnpm@12.22.0"
 }
