@@ -30,7 +30,7 @@ jobs:
     with:
       # No slots: they count the slots that should have published, and this
       # repository publishes nothing to ghcr.io.
-      checks: '["open","stuck","renovate","lookups"]'
+      checks: '["open","stuck","renovate","lookups","starved","flaky"]'
     # Everything stall.yml's job asks for, slots or not: a called job that
     # asks for more than its caller grants fails.
     permissions:
