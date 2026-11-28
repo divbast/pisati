@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
+import { test as base, expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 import { serve, type Host, type Pisati, type SetUp } from "./pisati.ts";
 import { startProvider, type Provider, type User as ProviderUser } from "./provider.ts";
@@ -170,20 +170,25 @@ const storageKeys = {
 } as const;
 
 /**
- * Fails the test unless page looks as the baseline named image shows it.
- * The violations the browser raises meanwhile are not counted: WebKit
- * reports the style element Playwright adds to hide the text caret.
+ * Fails the test unless page looks as the baseline named image shows it,
+ * the whole page when options say fullPage, with the elements options
+ * mask hidden. The violations the browser raises meanwhile are not
+ * counted: WebKit reports the style element Playwright adds to hide the
+ * text caret.
  */
 export async function expectScreenshot(
   page: Page,
   image: string,
-  options?: { readonly fullPage: boolean },
+  options?: { readonly fullPage: boolean; readonly mask?: readonly Locator[] },
 ): Promise<void> {
   await page.evaluate((key: string) => {
     sessionStorage.setItem(key, "1");
   }, storageKeys.shooting);
   try {
-    await expect(page).toHaveScreenshot(image, options);
+    await expect(page).toHaveScreenshot(image, {
+      fullPage: options?.fullPage ?? false,
+      mask: [...(options?.mask ?? [])],
+    });
   } finally {
     await page.evaluate((key: string) => {
       sessionStorage.removeItem(key);

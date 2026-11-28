@@ -8,17 +8,11 @@
 // browser back to the redirect URI, where Pisati checks the answer and
 // signs the browser in. The provider is the suite's own fake, on
 // loopback, which Pisati reaches as its issuer's host is exempt from the
-// outbound guard. Chromium alone runs it: the flow is the same in every
-// engine, and the other suites cover the pages it passes.
+// outbound guard. It runs in every browser.
 
 import { expect, test } from "./fixtures.ts";
 
 test.use({ providerUser: { subject: "subject-1", preferred: "olive", amr: ["mfa"] } });
-
-test.skip(
-  ({ browserName }) => browserName !== "chromium",
-  "the provider's flow runs in Chromium alone",
-);
 
 test("a first sign-in with the provider makes an account and signs it in", async ({
   page,
