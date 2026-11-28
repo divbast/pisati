@@ -726,3 +726,55 @@ func ByOperator(l Lang) string { return l.text().byOperator() }
 // DismissButton is the button that stops a notice showing in this
 // session.
 func DismissButton(l Lang) string { return l.text().dismissButton() }
+
+// ExportLink is the security page's link to the page that exports the
+// account's data.
+func ExportLink(l Lang) string { return l.text().exportLink() }
+
+// DeleteLink is the security page's link to the page that deletes the
+// account.
+func DeleteLink(l Lang) string { return l.text().deleteLink() }
+
+// ExportTitle is the export page's name and heading.
+func ExportTitle(l Lang) string { return l.text().exportTitle() }
+
+// ExportIntro says what the export holds, and what it never holds.
+func ExportIntro(l Lang) string { return l.text().exportIntro() }
+
+// DownloadButton is the export page's button, which downloads the export.
+func DownloadButton(l Lang) string { return l.text().downloadButton() }
+
+// ExportReadme is the README.md of the export: what its files hold.
+func ExportReadme(l Lang) string { return l.text().exportReadme() }
+
+// DeleteTitle is the delete page's name and heading.
+func DeleteTitle(l Lang) string { return l.text().deleteTitle() }
+
+// DeleteIntro says what deleting the account does, and that it cannot be
+// undone.
+func DeleteIntro(l Lang) string { return l.text().deleteIntro() }
+
+// DeleteExportFirst is the delete page's link to the export page, which
+// it offers before its form.
+func DeleteExportFirst(l Lang) string { return l.text().deleteExportFirst() }
+
+// DeleteConfirmLabel labels the field the account's username is typed in,
+// to confirm the deletion.
+func DeleteConfirmLabel(l Lang) string { return l.text().deleteConfirmLabel() }
+
+// DeleteButton is the delete page's button, which deletes the account.
+func DeleteButton(l Lang) string { return l.text().deleteButton() }
+
+// DeleteMismatch says the name typed is not the account's username.
+func DeleteMismatch(l Lang) string { return l.text().deleteMismatch() }
+
+// DeleteOwner says the site's owner cannot delete their account until
+// ownership moves to another account.
+func DeleteOwner(l Lang) string { return l.text().deleteOwner() }
+
+// DeletedTitle is the name and heading of the page a deletion answers
+// with.
+func DeletedTitle(l Lang) string { return l.text().deletedTitle() }
+
+// DeletedBody says everything in the account is gone.
+func DeletedBody(l Lang) string { return l.text().deletedBody() }

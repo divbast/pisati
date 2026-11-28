@@ -487,6 +487,15 @@ func (s *Site) routes() *http.ServeMux {
 	}
 	s.Route(mux, "POST "+accountUnlinkPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.unlinkOIDC)))
+	// The export and the deletion of the account. Each page, and each
+	// form's answer, the zip among them, is the session's alone, so no
+	// cache keeps it; each form asks for a fresh step-up.
+	s.Route(mux, "GET "+accountExportPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.exportPage)))
+	s.Route(mux, "POST "+accountExportPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.exportPost)))
+	s.Route(mux, "GET "+accountDeletePath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.deletePage)))
+	s.Route(mux, "POST "+accountDeletePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.deletePost)))
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))

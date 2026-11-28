@@ -536,3 +536,37 @@ func (english) providerUnreachable(name string) string {
 func (english) providerInUse(name string) string {
 	return "That " + name + " account is already linked to another account here."
 }
+
+func (english) exportLink() string        { return "Export your data" }
+func (english) deleteLink() string        { return "Delete your account" }
+func (english) exportTitle() string       { return "Export your data" }
+func (english) downloadButton() string    { return "Download" }
+func (english) deleteTitle() string       { return "Delete your account" }
+func (english) deleteExportFirst() string { return "Export your data first" }
+func (english) deleteConfirmLabel() string {
+	return "Type your username to confirm"
+}
+func (english) deleteButton() string   { return "Delete my account" }
+func (english) deleteMismatch() string { return "That isn't your username." }
+func (english) deletedTitle() string   { return "Your account is deleted" }
+func (english) deletedBody() string    { return "Everything in it is gone." }
+
+func (english) exportIntro() string {
+	return "Download a file with your account's details, sessions and security log. It holds no passwords, codes " +
+		"or keys."
+}
+
+func (english) exportReadme() string {
+	return "This export holds two files. account.json has your account's username, public ID, role and state, when " +
+		"it was made, the names and dates of your passkeys, your sessions and your security log. It holds no " +
+		"passwords, codes or keys. Times are in UTC."
+}
+
+func (english) deleteIntro() string {
+	return "This deletes your account and everything in it, at once. It can't be undone. Your username stays " +
+		"reserved, and no one can use it again."
+}
+
+func (english) deleteOwner() string {
+	return "You own this site, so you can't delete your account until ownership moves to another account."
+}

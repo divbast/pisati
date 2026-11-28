@@ -1,0 +1,863 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web_test
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/net/html"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// The export's and the deletion's pages.
+const (
+	exportPath = "/account/export"
+	deletePath = "/account/delete"
+)
+
+// accountDeleted is the message of the operator's record of an account
+// deleted.
+const accountDeleted = "account deleted at once, with everything it held. Its username stays reserved, so that " +
+	"no other account can take it"
+
+// webExport is account.json as the web tests read it, strictly.
+type webExport struct {
+	Username string    `json:"username"`
+	PublicID string    `json:"public_id"`
+	Role     string    `json:"role"`
+	State    string    `json:"state"`
+	Created  time.Time `json:"created"`
+	Passkeys []struct {
+		Name     string     `json:"name"`
+		Created  time.Time  `json:"created"`
+		LastUsed *time.Time `json:"last_used"`
+	} `json:"passkeys"`
+	Sessions []struct {
+		Browser  string    `json:"browser"`
+		System   string    `json:"system"`
+		Created  time.Time `json:"created"`
+		LastSeen time.Time `json:"last_seen"`
+		Current  bool      `json:"current"`
+	} `json:"sessions"`
+	SecurityLog []struct {
+		At      time.Time `json:"at"`
+		Kind    string    `json:"kind"`
+		Method  string    `json:"method"`
+		Detail  string    `json:"detail"`
+		Actor   string    `json:"actor"`
+		Browser string    `json:"browser"`
+		System  string    `json:"system"`
+	} `json:"security_log"`
+	SecurityLogIntact bool `json:"security_log_intact"`
+}
+
+// download posts the export page's form with c, and returns the answer.
+func (p *pisati) download(c *http.Cookie) *httptest.ResponseRecorder {
+	p.t.Helper()
+	return p.do(request{
+		method: http.MethodPost, target: exportPath, cookies: []*http.Cookie{c},
+		header: map[string]string{"Referer": origin + exportPath, "User-Agent": firefoxOnMacUA},
+	})
+}
+
+// zipOf returns each file the zip w answered with holds, by its name, and
+// the names in the zip's order.
+func zipOf(t *testing.T, w *httptest.ResponseRecorder) ([]string, map[string][]byte) {
+	t.Helper()
+	b := w.Body.Bytes()
+	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatalf("the answer is not a zip: %v", err)
+	}
+	var names []string
+	files := map[string][]byte{}
+	for _, f := range z.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Close(); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, f.Name)
+		files[f.Name] = content
+	}
+	return names, files
+}
+
+// decodeExport returns account.json decoded strictly.
+func decodeExport(t *testing.T, b []byte) webExport {
+	t.Helper()
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	var doc webExport
+	if err := d.Decode(&doc); err != nil {
+		t.Fatalf("account.json does not decode strictly: %v\n%s", err, b)
+	}
+	return doc
+}
+
+// exports returns how many exported events the security log of a holds.
+func (p *pisati) exports(a account.Account) int {
+	p.t.Helper()
+	var n int
+	if err := p.store.DB().QueryRowContext(p.t.Context(),
+		`SELECT count(*) FROM security_events WHERE user_id = ? AND kind = 'exported'`, a.ID).Scan(&n); err != nil {
+		p.t.Fatal(err)
+	}
+	return n
+}
+
+// linkTo returns the links under n whose href is path.
+func linkTo(n *html.Node, path string) []*html.Node {
+	return byAttr(n, "a", "href", path)
+}
+
+// mainOf returns the page's main element.
+func mainOf(t *testing.T, doc *html.Node) *html.Node {
+	t.Helper()
+	return one(t, all(doc, "main"), "main elements")
+}
+
+// TestExportPage: the security page links to the export and the delete
+// pages; the export page says what the export holds, and has the form
+// that downloads it, a plain one; both pages are isolated, and no cache
+// keeps them.
+func TestExportPage(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	c := p.signIn(p.account("alice", account.RoleUser), auth.MethodPasskey, firefoxOnMac)
+	l := msg.English
+	_, doc := p.page("/account", http.StatusOK, c)
+	main := mainOf(t, doc)
+	if got := text(one(t, linkTo(main, exportPath), "links to the export")); got != msg.ExportLink(l) {
+		t.Errorf("the export's link says %q, want %q", got, msg.ExportLink(l))
+	}
+	if got := text(one(t, linkTo(main, deletePath), "links to the deletion")); got != msg.DeleteLink(l) {
+		t.Errorf("the deletion's link says %q, want %q", got, msg.DeleteLink(l))
+	}
+
+	w, doc := p.page(exportPath, http.StatusOK, c)
+	main = mainOf(t, doc)
+	if got := text(one(t, all(main, "h1"), "headings")); got != msg.ExportTitle(l) {
+		t.Errorf("heading %q, want %q", got, msg.ExportTitle(l))
+	}
+	if !strings.Contains(text(main), msg.ExportIntro(l)) {
+		t.Errorf("the page does not say %q", msg.ExportIntro(l))
+	}
+	form := one(t, byAttr(main, "form", "action", exportPath), "forms that download the export")
+	if method, _ := attr(form, "method"); method != "post" {
+		t.Errorf("the form's method is %q, want post", method)
+	}
+	if got := text(one(t, all(form, "button"), "buttons")); got != msg.DownloadButton(l) {
+		t.Errorf("the button says %q, want %q", got, msg.DownloadButton(l))
+	}
+	wantCache(t, w, noStore, "the export page")
+	if got := w.Header().Get("Cross-Origin-Embedder-Policy"); got != "require-corp" {
+		t.Errorf("COEP %q, want require-corp", got)
+	}
+	wantRedirect(t, p.do(request{target: exportPath}), "/login?next=%2Faccount%2Fexport", "no session")
+}
+
+// TestExportZip: the export page's form answers with the zip, as an
+// attachment named pisati-<username>-<date>.zip, which no cache keeps:
+// exactly two files, account.json, which decodes strictly into the
+// test's own struct, and README.md, the catalogue's; none of the
+// account's password hash, TOTP key, recovery codes, credential IDs or
+// public keys anywhere in its bytes; exported recorded. Once someone has
+// changed the database by hand, the log is exported all the same, its
+// chain said not to be intact, and the operator's log warns of it.
+func TestExportZip(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	a := p.account("alice", account.RoleUser)
+	p.password(a, "a passphrase of some length")
+	key := p.totp(a)
+	codes := p.recoveryCodes(a)
+	p.passkey(a)
+	var hash, credID, cred []byte
+	if err := p.store.DB().QueryRowContext(t.Context(), `SELECT password_hash FROM users WHERE id = ?`, a.ID).
+		Scan(&hash); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.store.DB().QueryRowContext(t.Context(), `SELECT credential_id, credential FROM passkeys WHERE user_id = ?`,
+		a.ID).Scan(&credID, &cred); err != nil {
+		t.Fatal(err)
+	}
+	c := p.signIn(a, auth.MethodPasskey, firefoxOnMac)
+	w := p.download(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST %s = %d, want 200:\n%s", exportPath, w.Code, w.Body.String())
+	}
+	if got := w.Header().Get("Content-Type"); got != "application/zip" {
+		t.Errorf("Content-Type %q, want application/zip", got)
+	}
+	name := "pisati-alice-" + time.Now().UTC().Format("20060102") + ".zip"
+	if got, want := w.Header().Get("Content-Disposition"), `attachment; filename="`+name+`"`; got != want {
+		t.Errorf("Content-Disposition %q, want %q", got, want)
+	}
+	wantCache(t, w, noStore, "the export")
+	names, files := zipOf(t, w)
+	if !slices.Equal(names, []string{"account.json", "README.md"}) {
+		t.Fatalf("the zip holds %q, want account.json and README.md alone", names)
+	}
+	if got := string(files["README.md"]); got != msg.ExportReadme(msg.English)+"\n" {
+		t.Errorf("README.md holds %q, want the catalogue's ExportReadme", got)
+	}
+	doc := decodeExport(t, files["account.json"])
+	if doc.Username != "alice" || doc.PublicID != a.PublicID.String() || len(doc.Passkeys) != 1 ||
+		len(doc.Sessions) != 1 || !doc.Sessions[0].Current || !doc.SecurityLogIntact {
+		t.Errorf("account.json holds %+v, want alice's, with her passkey, this session and a log that holds", doc)
+	}
+	if n := len(doc.SecurityLog); n == 0 || doc.SecurityLog[n-1].Kind != "exported" {
+		t.Errorf("the log exported is %+v, want the export last", doc.SecurityLog)
+	}
+	secrets := [][]byte{hash, key.Raw(), []byte(key.Base32()), credID, cred, []byte(c.Value)}
+	for _, code := range codes {
+		d := code.Digest()
+		secrets = append(secrets, []byte(code.Reveal()), d[:])
+	}
+	for i, secret := range secrets {
+		if len(secret) == 0 {
+			t.Fatalf("secret number %d is empty, which proves nothing", i+1)
+		}
+		if bytes.Contains(w.Body.Bytes(), secret) {
+			t.Errorf("the zip holds secret number %d of %d", i+1, len(secrets))
+		}
+	}
+	if n := p.exports(a); n != 1 {
+		t.Errorf("%d exported events, want 1", n)
+	}
+	for _, r := range p.records() {
+		if r["level"] == "WARN" {
+			t.Errorf("the export of a chain that holds logged %v", r)
+		}
+	}
+
+	p.exec(`UPDATE security_events SET at = at + 1 WHERE user_id = ? AND seq = 1`, a.ID)
+	w = p.download(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST %s of a broken chain = %d, want 200", exportPath, w.Code)
+	}
+	_, files = zipOf(t, w)
+	doc = decodeExport(t, files["account.json"])
+	if doc.SecurityLogIntact || len(doc.SecurityLog) != 3 {
+		t.Errorf("a broken chain's export holds %d events, intact %t; want all 3, not intact", len(doc.SecurityLog),
+			doc.SecurityLogIntact)
+	}
+	warned := 0
+	for _, r := range p.records() {
+		if r["level"] == "WARN" && strings.HasPrefix(fmt.Sprint(r["msg"]), "security log no longer matches") &&
+			r["account"] == a.PublicID.String() && r["entry"] == float64(1) {
+			warned++
+		}
+	}
+	if warned != 1 {
+		t.Errorf("the operator's log warned %d times of the broken chain, want once:\n%s", warned, p.logs.String())
+	}
+}
+
+// TestExportNeedsStepUp: a session whose step-up is a window old is sent
+// to confirm it is its user, back to the export page, and nothing is
+// exported or recorded.
+func TestExportNeedsStepUp(t *testing.T) {
+	t.Parallel()
+
+	clock := newTestClock(time.Now())
+	p := newPisati(t, options{clock: clock.now})
+	a := p.account("alice", account.RoleUser)
+	c := p.signIn(a, auth.MethodPasskey, firefoxOnMac)
+	clock.set(clock.now().Add(auth.StepUpWindow))
+	w := p.download(c)
+	wantRedirect(t, w, "/account/confirm?next=%2Faccount%2Fexport", "a stale session's export")
+	if ct := w.Header().Get("Content-Type"); ct == "application/zip" || w.Header().Get("Content-Disposition") != "" {
+		t.Errorf("a stale session got an export: %q", ct)
+	}
+	if n := p.exports(a); n != 0 {
+		t.Errorf("%d exported events, want none", n)
+	}
+}
+
+// deleteForm posts the delete page's form with typed, from c.
+func (p *pisati) deleteForm(c *http.Cookie, typed string) *httptest.ResponseRecorder {
+	p.t.Helper()
+	return p.do(request{
+		method: http.MethodPost, target: deletePath, body: url.Values{"username": {typed}}.Encode(),
+		cookies: []*http.Cookie{c}, header: map[string]string{"Referer": origin + deletePath, "User-Agent": firefoxOnMacUA},
+	})
+}
+
+// users returns how many accounts are named name.
+func (p *pisati) users(name string) int {
+	p.t.Helper()
+	var n int
+	if err := p.store.DB().QueryRowContext(p.t.Context(), `SELECT count(*) FROM users WHERE username = ?`, name).
+		Scan(&n); err != nil {
+		p.t.Fatal(err)
+	}
+	return n
+}
+
+// TestDeletePage: the delete page says what a deletion does, offers the
+// export first, then the form that asks for the username; a name that
+// is not the account's is refused, the page again saying so, and the
+// account kept; the username typed in another case deletes it.
+func TestDeletePage(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	a := p.account("alice", account.RoleUser)
+	c := p.signIn(a, auth.MethodPasskey, firefoxOnMac)
+	l := msg.English
+	w, doc := p.page(deletePath, http.StatusOK, c)
+	main := mainOf(t, doc)
+	if got := text(one(t, all(main, "h1"), "headings")); got != msg.DeleteTitle(l) {
+		t.Errorf("heading %q, want %q", got, msg.DeleteTitle(l))
+	}
+	if !strings.Contains(text(main), msg.DeleteIntro(l)) {
+		t.Errorf("the page does not say %q", msg.DeleteIntro(l))
+	}
+	links := all(main, "a")
+	if len(links) == 0 {
+		t.Fatal("the page links nowhere, want the export first")
+	}
+	if href, _ := attr(links[0], "href"); href != exportPath || text(links[0]) != msg.DeleteExportFirst(l) {
+		t.Errorf("the first link is %q to %q, want %q to %s", text(links[0]), href, msg.DeleteExportFirst(l), exportPath)
+	}
+	form := one(t, byAttr(main, "form", "action", deletePath), "forms that delete the account")
+	if !precedes(links[0], form) {
+		t.Error("the form comes before the export's link, want the export offered first")
+	}
+	input := one(t, byAttr(form, "input", "name", "username"), "username fields")
+	id, _ := attr(input, "id")
+	if got := text(one(t, byAttr(form, "label", "for", id), "labels of the field")); got != msg.DeleteConfirmLabel(l) {
+		t.Errorf("the field's label is %q, want %q", got, msg.DeleteConfirmLabel(l))
+	}
+	if got := text(one(t, all(form, "button"), "buttons")); got != msg.DeleteButton(l) {
+		t.Errorf("the button says %q, want %q", got, msg.DeleteButton(l))
+	}
+	wantCache(t, w, noStore, "the delete page")
+	if got := w.Header().Get("Cross-Origin-Embedder-Policy"); got != "require-corp" {
+		t.Errorf("COEP %q, want require-corp", got)
+	}
+
+	w = p.deleteForm(c, "bob")
+	if w.Code != http.StatusOK {
+		t.Fatalf("a wrong name = %d, want 200 and the page again", w.Code)
+	}
+	if got := text(one(t, byAttr(parse(t, w), "p", "role", "alert"), "alerts")); got != msg.DeleteMismatch(l) {
+		t.Errorf("the alert says %q, want %q", got, msg.DeleteMismatch(l))
+	}
+	if p.users("alice") != 1 || !p.loads(c.Value) {
+		t.Fatal("a wrong name deleted the account, or ended its session")
+	}
+
+	w = p.deleteForm(c, " Alice ")
+	if w.Code != http.StatusOK {
+		t.Fatalf("Alice for alice = %d, want 200", w.Code)
+	}
+	doc = parse(t, w)
+	if got := text(one(t, all(doc, "h1"), "headings")); got != msg.DeletedTitle(l) {
+		t.Errorf("heading %q, want %q", got, msg.DeletedTitle(l))
+	}
+	if !strings.Contains(text(mainOf(t, doc)), msg.DeletedBody(l)) {
+		t.Errorf("the page does not say %q", msg.DeletedBody(l))
+	}
+	if len(byAttr(doc, "form", "action", "/logout")) != 0 {
+		t.Error("the page after the deletion offers to sign out, as to a session")
+	}
+	if p.users("alice") != 0 {
+		t.Error("Alice for alice kept the account")
+	}
+}
+
+// TestOwnerCannotDelete: the owner's delete page says why it cannot
+// delete its account, and has no form; a POST all the same is refused,
+// 409, with the same words, and the account stays.
+func TestOwnerCannotDelete(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	o := p.account("olga", account.RoleOwner)
+	c := p.signIn(o, auth.MethodPasskey, firefoxOnMac)
+	l := msg.English
+	_, doc := p.page(deletePath, http.StatusOK, c)
+	main := mainOf(t, doc)
+	if !strings.Contains(text(main), msg.DeleteOwner(l)) {
+		t.Errorf("the owner's page does not say %q", msg.DeleteOwner(l))
+	}
+	if len(byAttr(main, "form", "action", deletePath)) != 0 {
+		t.Error("the owner's page has the form that deletes the account")
+	}
+	w := p.deleteForm(c, "olga")
+	if w.Code != http.StatusConflict {
+		t.Errorf("the owner's POST = %d, want 409", w.Code)
+	}
+	if !strings.Contains(text(parse(t, w)), msg.DeleteOwner(l)) {
+		t.Errorf("the refusal does not say %q", msg.DeleteOwner(l))
+	}
+	if p.users("olga") != 1 || !p.loads(c.Value) {
+		t.Error("the owner's account, or its session, is gone")
+	}
+}
+
+// TestDeleteNeedsStepUp: a session whose step-up is a window old is sent
+// to confirm it is its user, back to the delete page, and nothing is
+// deleted.
+func TestDeleteNeedsStepUp(t *testing.T) {
+	t.Parallel()
+
+	clock := newTestClock(time.Now())
+	p := newPisati(t, options{clock: clock.now})
+	a := p.account("alice", account.RoleUser)
+	c := p.signIn(a, auth.MethodPasskey, firefoxOnMac)
+	clock.set(clock.now().Add(auth.StepUpWindow))
+	wantRedirect(t, p.deleteForm(c, "alice"), "/account/confirm?next=%2Faccount%2Fdelete", "a stale session's deletion")
+	if p.users("alice") != 1 {
+		t.Error("a stale session deleted the account")
+	}
+}
+
+// precedes reports whether a comes before b in the document.
+func precedes(a, b *html.Node) bool {
+	root := a
+	for root.Parent != nil {
+		root = root.Parent
+	}
+	for n := range root.Descendants() {
+		switch n {
+		case a:
+			return true
+		case b:
+			return false
+		}
+	}
+	return false
+}
+
+// siteTables are the tables that hold no row of any one account, by their
+// names, each with why: a deletion leaves them as they are, but for the
+// two that take what it leaves behind.
+var siteTables = map[string]string{
+	"username_tombstones": "the deleted accounts' usernames: the deletion adds one",
+	"ended_sessions":      "the ID hashes of ended sessions: the deletion's sessions add theirs, by trigger",
+	"site_settings":       "the site's settings",
+	"name_failures":       "the throttle's counts of every name typed, real or not, under a keyed hash",
+	"name_failure_count":  "how many names the throttle counts",
+	"throttle_key":        "the key the throttle keeps names under",
+	"password_pepper":     "the pepper every password is hashed under",
+	"security_log_key":    "the key every security log is chained under",
+	"keyset":              "the data keys",
+	"goose_db_version":    "the schema's versions",
+}
+
+// isRiverTable reports whether name is one of River's own job tables,
+// which hold jobs, none of them an account's.
+func isRiverTable(name string) bool {
+	return strings.HasPrefix(name, "river_")
+}
+
+// fk is a foreign key of a table: its column, the table and column it
+// names, and what deleting the row it names does.
+type fk struct {
+	from, table, to, onDelete string
+}
+
+// row is one row of a table, its values by column.
+type row map[string]any
+
+// key returns r as one string, so that rows compare.
+func (r row) key() string {
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(r)) {
+		fmt.Fprintf(&b, "%s=%#v;", k, r[k])
+	}
+	return b.String()
+}
+
+// schemaTables returns every table of the database, but SQLite's own, and
+// each one's foreign keys.
+func (p *pisati) schemaTables() map[string][]fk {
+	p.t.Helper()
+	ctx := p.t.Context()
+	rows, err := p.store.DB().QueryContext(ctx,
+		`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'`)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			p.t.Fatal(err)
+		}
+		names = append(names, n)
+	}
+	if err := firstErr(rows.Err(), rows.Close()); err != nil {
+		p.t.Fatal(err)
+	}
+	out := map[string][]fk{}
+	for _, n := range names {
+		keys, err := p.store.DB().QueryContext(ctx,
+			`SELECT "from", "table", coalesce("to", ''), on_delete FROM pragma_foreign_key_list(?)`, n)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		out[n] = []fk{}
+		for keys.Next() {
+			var k fk
+			if err := keys.Scan(&k.from, &k.table, &k.to, &k.onDelete); err != nil {
+				p.t.Fatal(err)
+			}
+			if k.to == "" {
+				k.to = "id"
+			}
+			out[n] = append(out[n], k)
+		}
+		if err := firstErr(keys.Err(), keys.Close()); err != nil {
+			p.t.Fatal(err)
+		}
+	}
+	return out
+}
+
+// firstErr returns the first of errs that is not nil.
+func firstErr(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// tableRows returns every row of table.
+func (p *pisati) tableRows(table string) []row {
+	p.t.Helper()
+	rows, err := p.store.DB().QueryContext(p.t.Context(), `SELECT * FROM "`+table+`"`)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	cols, err := rows.Columns()
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	var out []row
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			p.t.Fatal(err)
+		}
+		r := row{}
+		for i, c := range cols {
+			r[c] = vals[i]
+		}
+		out = append(out, r)
+	}
+	if err := firstErr(rows.Err(), rows.Close()); err != nil {
+		p.t.Fatal(err)
+	}
+	return out
+}
+
+// holds gives a a row in every table that keeps an account's rows: a
+// password, an app and its recovery codes, a passkey, a link to the
+// provider, an invite of its own, a one-time link, a flow, a browser it
+// signed in from, a notice, two sessions, one of which dismissed the
+// notice, and its security log. It returns the cookie of a session.
+func (p *pisati) holds(a account.Account) *http.Cookie {
+	p.t.Helper()
+	p.password(a, "a passphrase of some length")
+	p.totp(a)
+	p.recoveryCodes(a)
+	p.passkey(a)
+	p.signIn(a, auth.MethodPasskey, auth.Agent{Browser: auth.BrowserChrome, System: auth.SystemLinux})
+	c := p.signIn(a, auth.MethodPasskey, firefoxOnMac)
+	now := time.Now().UnixMilli()
+	later := now + time.Hour.Milliseconds()
+	public := func() string {
+		var b [16]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			p.t.Fatal(err)
+		}
+		id, err := account.NewPublicID(b)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		return id.String()
+	}
+	hash := func(what string) []byte {
+		h := sha256.Sum256([]byte(what + a.PublicID.String()))
+		return h[:]
+	}
+	p.exec(`INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, 'https://id.example', ?, ?)`,
+		a.ID, "subject-"+a.PublicID.String(), now)
+	p.exec(`INSERT INTO invites (public_id, token_hash, maker_id, made_by, max_uses, expires_at, created_at)
+		VALUES (?, ?, ?, 'user', 5, ?, ?)`, public(), hash("invite"), a.ID, later, now)
+	p.exec(`INSERT INTO one_time_links (token_hash, user_id, purpose, created_at, expires_at)
+		VALUES (?, ?, 'password', ?, ?)`, hash("link"), a.ID, now, later)
+	p.exec(`INSERT INTO flows (id_hash, kind, user_id, payload, agent_browser, agent_system, created_at, expires_at)
+		VALUES (?, 'totp-setup', ?, x'00', 'firefox', 'macos', ?, ?)`, hash("flow"), a.ID, now, later)
+	p.exec(`INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
+		hash("device"), a.ID, now, later)
+	notice := public()
+	p.exec(`INSERT INTO notices (public_id, user_id, kind, created_at, expires_at)
+		VALUES (?, ?, 'method-changed', ?, ?)`, notice, a.ID, now, later)
+	p.exec(`INSERT INTO notice_dismissals (notice_id, session_id)
+		SELECT n.id, s.id FROM notices AS n, sessions AS s WHERE n.public_id = ? AND s.user_id = ? LIMIT 1`, notice, a.ID)
+	return c
+}
+
+// TestDeleteErasesAtOnce: a deletion erases every row the account holds,
+// in every table the schema has, at once: each table whose foreign keys
+// lead to the account by cascades loses the account's rows and nothing
+// else, the invites it made among them, and keeps every other's, an
+// account its invite made keeping its own with no invite named; each
+// table that holds no account's rows, of which the test knows each, and
+// fails on a new one, is left as it was, but for one tombstone, the
+// username alone, and the ended sessions the triggers add; no row left
+// holds the account's username, public ID or user handle. Its old cookie
+// is then a session that ended; the answer clears the session cookie and
+// the browser's cache and storage; and the one operator's record names
+// it by its public ID alone.
+func TestDeleteErasesAtOnce(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	alice := p.account("alice", account.RoleUser)
+	bob := p.account("bob", account.RoleUser)
+	c := p.holds(alice)
+	p.holds(bob)
+	// bob was made with alice's invite.
+	p.exec(`UPDATE users SET invite_id = (SELECT id FROM invites WHERE maker_id = ?) WHERE id = ?`, alice.ID, bob.ID)
+	var handle []byte
+	if err := p.store.DB().QueryRowContext(t.Context(), `SELECT webauthn_handle FROM users WHERE id = ?`, alice.ID).
+		Scan(&handle); err != nil {
+		t.Fatal(err)
+	}
+
+	tables := p.schemaTables()
+	before := map[string][]row{}
+	for name := range tables {
+		before[name] = p.tableRows(name)
+	}
+	// held is each table an account's rows are in, by its cascades from
+	// users; theirs, alice's rows in each.
+	held := map[string]bool{"users": true}
+	for changed := true; changed; {
+		changed = false
+		for name, keys := range tables {
+			for _, k := range keys {
+				if k.onDelete == "CASCADE" && held[k.table] && !held[name] {
+					held[name], changed = true, true
+				}
+			}
+		}
+	}
+	for name := range tables {
+		_, site := siteTables[name]
+		switch {
+		case held[name] && site:
+			t.Errorf("%s is listed as the site's own, but its foreign keys lead to an account", name)
+		case !held[name] && !site && !isRiverTable(name):
+			t.Errorf("the table %s holds no foreign key that leads to an account, and is not listed as the site's own: "+
+				"add it to siteTables, saying why no account's row is in it, or give it its foreign key", name)
+		}
+	}
+	theirs := map[string]map[string]bool{"users": {}}
+	for _, r := range before["users"] {
+		if r["id"] == int64(alice.ID) {
+			theirs["users"][r.key()] = true
+		}
+	}
+	// valuesOf returns the values of column col of alice's rows of table.
+	valuesOf := func(table, col string) []any {
+		var out []any
+		for _, r := range before[table] {
+			if theirs[table][r.key()] {
+				out = append(out, r[col])
+			}
+		}
+		return out
+	}
+	for changed := true; changed; {
+		changed = false
+		for name, keys := range tables {
+			if name == "users" || !held[name] {
+				continue
+			}
+			if theirs[name] == nil {
+				theirs[name] = map[string]bool{}
+			}
+			for _, k := range keys {
+				if k.onDelete != "CASCADE" || !held[k.table] {
+					continue
+				}
+				parents := valuesOf(k.table, k.to)
+				for _, r := range before[name] {
+					if r[k.from] != nil && slices.ContainsFunc(parents, func(v any) bool { return v == r[k.from] }) &&
+						!theirs[name][r.key()] {
+						theirs[name][r.key()], changed = true, true
+					}
+				}
+			}
+		}
+	}
+	for name := range held {
+		if len(theirs[name]) == 0 {
+			t.Errorf("alice holds no row in %s before the deletion, which proves nothing of it: give her one in holds",
+				name)
+		}
+	}
+	var aliceHashes [][]byte
+	for _, v := range valuesOf("sessions", "id_hash") {
+		h, ok := v.([]byte)
+		if !ok {
+			t.Fatalf("a session's ID hash is %T, want bytes", v)
+		}
+		aliceHashes = append(aliceHashes, h)
+	}
+
+	w := p.deleteForm(c, "alice")
+	if w.Code != http.StatusOK {
+		t.Fatalf("the deletion = %d, want 200:\n%s", w.Code, w.Body.String())
+	}
+
+	for name, keys := range tables {
+		after := p.tableRows(name)
+		switch {
+		case held[name]:
+			var want []string
+			for _, r := range before[name] {
+				if theirs[name][r.key()] {
+					continue
+				}
+				kept := maps.Clone(r)
+				for _, k := range keys {
+					if k.onDelete == "SET NULL" && kept[k.from] != nil &&
+						slices.ContainsFunc(valuesOf(k.table, k.to), func(v any) bool { return v == kept[k.from] }) {
+						kept[k.from] = nil
+					}
+				}
+				want = append(want, kept.key())
+			}
+			got := make([]string, 0, len(after))
+			for _, r := range after {
+				got = append(got, r.key())
+			}
+			slices.Sort(want)
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Errorf("%s after the deletion:\n%q\nwant:\n%q", name, got, want)
+			}
+		case name == "username_tombstones":
+			if len(after) != len(before[name])+1 || !slices.ContainsFunc(after, func(r row) bool {
+				return len(r) == 1 && r["username"] == "alice"
+			}) {
+				t.Errorf("the tombstones are %v, want one more, alice's username alone", after)
+			}
+		case name == "ended_sessions":
+			if len(after) != len(before[name])+len(aliceHashes) {
+				t.Errorf("%d ended sessions, want the %d before and alice's %d", len(after), len(before[name]),
+					len(aliceHashes))
+			}
+			for _, h := range aliceHashes {
+				if !slices.ContainsFunc(after, func(r row) bool {
+					b, ok := r["id_hash"].([]byte)
+					return ok && bytes.Equal(b, h)
+				}) {
+					t.Error("a session of alice's is not among the ended ones")
+				}
+			}
+		default:
+			got, want := make([]string, 0), make([]string, 0)
+			for _, r := range after {
+				got = append(got, r.key())
+			}
+			for _, r := range before[name] {
+				want = append(want, r.key())
+			}
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("the deletion changed %s, which holds no account's rows", name)
+			}
+		}
+		if name == "username_tombstones" {
+			continue
+		}
+		for _, r := range after {
+			for col, v := range r {
+				s, isText := v.(string)
+				b, isBytes := v.([]byte)
+				if isText && (strings.Contains(s, "alice") || s == alice.PublicID.String()) ||
+					isBytes && (bytes.Equal(b, handle) || bytes.Contains(b, []byte(alice.PublicID.String()))) {
+					t.Errorf("%s.%s still holds alice's name, public ID or handle", name, col)
+				}
+			}
+		}
+	}
+	if n := p.users("bob"); n != 1 {
+		t.Error("deleting alice took bob")
+	}
+
+	if p.loads(c.Value) {
+		t.Error("the deleted account's cookie still names a session")
+	}
+	tok, _ := auth.ParseToken(c.Value)
+	if ended, err := p.sessions.Ended(t.Context(), tok); err != nil || !ended {
+		t.Errorf("Ended = %t, %v; want the old cookie to be a session that ended", ended, err)
+	}
+	if got := w.Header().Values("Set-Cookie"); len(got) != 1 ||
+		got[0] != "__Host-sid=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax" {
+		t.Errorf("Set-Cookie %q, want the session cookie expired", got)
+	}
+	if got := w.Header().Values("Clear-Site-Data"); len(got) != 1 || got[0] != `"cache", "storage"` {
+		t.Errorf(`Clear-Site-Data %q, want "cache", "storage"`, got)
+	}
+	wantCache(t, w, noStore, "the deletion")
+	deleted := 0
+	for _, r := range p.records() {
+		if r["msg"] == accountDeleted {
+			deleted++
+			if r["level"] != "INFO" || r["account"] != alice.PublicID.String() ||
+				r["by"] != "the account's own user, on its delete page" {
+				t.Errorf("the record of the deletion is %v", r)
+			}
+		}
+	}
+	if deleted != 1 {
+		t.Errorf("%d records of the deletion, want 1", deleted)
+	}
+	if strings.Contains(p.logs.String(), "alice") {
+		t.Errorf("the operator's log holds the deleted account's username:\n%s", p.logs.String())
+	}
+}

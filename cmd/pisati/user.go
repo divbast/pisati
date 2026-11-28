@@ -33,6 +33,7 @@ type userCmd struct {
 	Enable        userEnableCmd        `cmd:"" help:"Turn an account that was turned off on again, so that it can sign in."`
 	TransferOwner userTransferOwnerCmd `cmd:"" help:"Make an active account the site's owner. The account that owned the site becomes an admin."`
 	SignOut       userSignOutCmd       `cmd:"" help:"Sign an account out everywhere: end every one of its sessions, and forget each browser it signed in from. With --all instead of a username, sign every account out."`
+	Delete        userDeleteCmd        `cmd:"" help:"Delete an account at once, with everything it holds: its ways to sign in, its sessions, its security log, and the invites it made. This cannot be undone. Its username stays reserved, so no account can take it again. The site's owner cannot be deleted: make another account the owner first, with pisati user transfer-owner."`
 }
 
 // userListCmd is pisati user list.
@@ -68,6 +69,11 @@ type userTransferOwnerCmd struct {
 type userSignOutCmd struct {
 	Username string `arg:"" optional:"" help:"The account's username."`
 	All      bool   `help:"Sign every account out, rather than one."`
+}
+
+// userDeleteCmd is pisati user delete.
+type userDeleteCmd struct {
+	Username string `arg:"" help:"The account's username."`
 }
 
 // Validate refuses a command line that names no account and no --all, or
@@ -540,4 +546,27 @@ func sessionsEnded(n int) string {
 		return "1 session"
 	}
 	return fmt.Sprintf("%d sessions", n)
+}
+
+// Run deletes the account c names, at once, and says so in one line.
+func (c userDeleteCmd) Run(ctx context.Context, h Host) error {
+	return withAccounts(ctx, h, func(st *accountsState) error {
+		u, err := parseUsernameArg(c.Username)
+		if err != nil {
+			return err
+		}
+		err = st.accounts.Delete(ctx, &app.DeleteByOperator{Username: u})
+		switch {
+		case errors.Is(err, account.ErrOwnerCannotDelete):
+			return fmt.Errorf("%s owns the site, so its account cannot be deleted. Make another account the owner "+
+				"first, with pisati user transfer-owner, then delete %s", u, u)
+		case isNotFound(err):
+			return notFound(u)
+		case err != nil:
+			return err
+		}
+		_, err = fmt.Fprintf(h.Stdout, "The account %s is deleted, with everything it held. Its username stays "+
+			"reserved, so no account can take it again.\n", u)
+		return err
+	})
 }

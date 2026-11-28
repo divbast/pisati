@@ -117,6 +117,10 @@ var siteRoutes = []route{
 		method: http.MethodPost, target: "/account/confirm/oidc", pattern: "/account/confirm/oidc", isolated: true,
 		limit: httpx.FormLimit,
 	},
+	{method: http.MethodGet, target: "/account/export", pattern: "/account/export", isolated: true},
+	{method: http.MethodPost, target: "/account/export", pattern: "/account/export", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/account/delete", pattern: "/account/delete", isolated: true},
+	{method: http.MethodPost, target: "/account/delete", pattern: "/account/delete", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
 	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
 }

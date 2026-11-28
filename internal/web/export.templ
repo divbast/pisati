@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// exportContent is the export page: what the export holds, and what it
+// never holds, and the plain form that downloads it, which works without
+// script.
+templ exportContent(l msg.Lang) {
+	<h1>{ msg.ExportTitle(l) }</h1>
+	<p>{ msg.ExportIntro(l) }</p>
+	<form method="post" action={ templ.SafeURL(accountExportPath) }>
+		<button type="submit">{ msg.DownloadButton(l) }</button>
+	</form>
+}

@@ -110,6 +110,21 @@ var messages = map[string]func(msg.Lang) string{
 	"InviteLinkShownOnce":   msg.InviteLinkShownOnce,
 	"InviteEnded":           msg.InviteEnded,
 	"WithdrawButton":        msg.WithdrawButton,
+	"ExportLink":            msg.ExportLink,
+	"DeleteLink":            msg.DeleteLink,
+	"ExportTitle":           msg.ExportTitle,
+	"ExportIntro":           msg.ExportIntro,
+	"DownloadButton":        msg.DownloadButton,
+	"ExportReadme":          msg.ExportReadme,
+	"DeleteTitle":           msg.DeleteTitle,
+	"DeleteIntro":           msg.DeleteIntro,
+	"DeleteExportFirst":     msg.DeleteExportFirst,
+	"DeleteConfirmLabel":    msg.DeleteConfirmLabel,
+	"DeleteButton":          msg.DeleteButton,
+	"DeleteMismatch":        msg.DeleteMismatch,
+	"DeleteOwner":           msg.DeleteOwner,
+	"DeletedTitle":          msg.DeletedTitle,
+	"DeletedBody":           msg.DeletedBody,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -709,6 +724,48 @@ func TestProviderTextsApproved(t *testing.T) {
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+func TestExportAndDeletionTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"ExportLink":     {msg.ExportLink(en), "Export your data"},
+		"DeleteLink":     {msg.DeleteLink(en), "Delete your account"},
+		"ExportTitle":    {msg.ExportTitle(en), "Export your data"},
+		"DownloadButton": {msg.DownloadButton(en), "Download"},
+		"ExportIntro": {
+			msg.ExportIntro(en),
+			"Download a file with your account's details, sessions and security log. It holds no passwords, codes or keys.",
+		},
+		"ExportReadme": {
+			msg.ExportReadme(en),
+			"This export holds two files. account.json has your account's username, public ID, role and state, when it " +
+				"was made, the names and dates of your passkeys, your sessions and your security log. It holds no " +
+				"passwords, codes or keys. Times are in UTC.",
+		},
+		"DeleteTitle": {msg.DeleteTitle(en), "Delete your account"},
+		"DeleteIntro": {
+			msg.DeleteIntro(en),
+			"This deletes your account and everything in it, at once. It can't be undone. Your username stays " +
+				"reserved, and no one can use it again.",
+		},
+		"DeleteExportFirst":  {msg.DeleteExportFirst(en), "Export your data first"},
+		"DeleteConfirmLabel": {msg.DeleteConfirmLabel(en), "Type your username to confirm"},
+		"DeleteButton":       {msg.DeleteButton(en), "Delete my account"},
+		"DeleteMismatch":     {msg.DeleteMismatch(en), "That isn't your username."},
+		"DeleteOwner": {
+			msg.DeleteOwner(en),
+			"You own this site, so you can't delete your account until ownership moves to another account.",
+		},
+		"DeletedTitle": {msg.DeletedTitle(en), "Your account is deleted"},
+		"DeletedBody":  {msg.DeletedBody(en), "Everything in it is gone."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
 		}
 	}
 }
