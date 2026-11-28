@@ -155,28 +155,49 @@ export interface Ran {
 }
 
 /**
- * Runs binary with args and env alone, input on its stdin, until it
- * ends.
+ * Runs binary with args and env alone, until it ends: with input on its
+ * stdin, or, given none, with no stdin at all, as no pisati command the
+ * suite runs reads one. A stdin is written after run returns, on a later
+ * turn of the event loop, and a command can exit first, when the loop is
+ * busy; writing to it then fails with EPIPE, which, with nothing
+ * listening, would fail whichever test was running. So a command given
+ * no input gets no stdin to break, and for one given input an EPIPE is
+ * ignored: the command has exited, and its exit code and output say what
+ * it made of its input. Any other error writing the input fails the run.
  */
 export async function run(
   binary: string,
   args: readonly string[],
   env: Readonly<Record<string, string>>,
-  input = "",
+  input?: string,
 ): Promise<Ran> {
-  const child = spawn(binary, [...args], { env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(binary, [...args], {
+    env,
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+  });
   let stdout = "";
   let said = "";
-  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+  child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
     stdout += chunk;
     said += chunk;
   });
-  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+  child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
     said += chunk;
   });
-  child.stdin.end(input);
+  let failed: Error | undefined;
+  if (input !== undefined) {
+    child.stdin?.on("error", (error: Readonly<NodeJS.ErrnoException>) => {
+      if (error.code !== "EPIPE") {
+        failed = error;
+      }
+    });
+    child.stdin?.end(input);
+  }
   // Close comes once the process has exited and both streams have ended.
   await once(child, "close");
+  if (failed !== undefined) {
+    throw new Error(`${binary} could not be given its input: ${failed.message}`, { cause: failed });
+  }
   return { code: child.exitCode, stdout, said };
 }
 
