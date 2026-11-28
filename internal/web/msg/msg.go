@@ -542,6 +542,44 @@ func SetUpButton(l Lang) string { return l.text().setUpButton() }
 // RemoveButton is the button that removes a sign-in method.
 func RemoveButton(l Lang) string { return l.text().removeButton() }
 
+// PasskeyFailed says a passkey ceremony did not sign in, or did not do
+// what it was for, and offers the other ways.
+func PasskeyFailed(l Lang) string { return l.text().passkeyFailed() }
+
+// PasskeyUnsupported says the browser cannot run a passkey ceremony.
+func PasskeyUnsupported(l Lang) string { return l.text().passkeyUnsupported() }
+
+// PasswordSignInHeading heads the sign-in page's username and password,
+// below its passkey.
+func PasswordSignInHeading(l Lang) string { return l.text().passwordSignInHeading() }
+
+// PasskeysHeading heads the sign-in and security page's passkeys.
+func PasskeysHeading(l Lang) string { return l.text().passkeysHeading() }
+
+// PasskeyAdded says when a passkey was added, at, as DateTime shows it.
+func PasskeyAdded(l Lang, at time.Time) string { return l.text().passkeyAdded(DateTime(l, at)) }
+
+// PasskeyLastUsed says when a passkey was last used, at, as DateTime
+// shows it.
+func PasskeyLastUsed(l Lang, at time.Time) string { return l.text().passkeyLastUsed(DateTime(l, at)) }
+
+// PasskeyNeverUsed says a passkey has not been used yet.
+func PasskeyNeverUsed(l Lang) string { return l.text().passkeyNeverUsed() }
+
+// NameLabel labels a passkey's name field.
+func NameLabel(l Lang) string { return l.text().nameLabel() }
+
+// RenameButton is the button that renames a passkey.
+func RenameButton(l Lang) string { return l.text().renameButton() }
+
+// AddPasskeyButton is the button that adds a passkey, and the page that
+// runs its ceremony's name and heading.
+func AddPasskeyButton(l Lang) string { return l.text().addPasskeyButton() }
+
+// SecondPasskeyPrompt asks an account whose one strong way to sign in is
+// a single passkey to add another.
+func SecondPasskeyPrompt(l Lang) string { return l.text().secondPasskeyPrompt() }
+
 // LastMethodCannotGo says a sign-in method is the account's only way to
 // sign in, so it is not removed.
 func LastMethodCannotGo(l Lang) string { return l.text().lastMethodCannotGo() }

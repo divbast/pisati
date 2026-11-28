@@ -14,7 +14,10 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
+
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
@@ -144,10 +147,10 @@ func (f FirstFactor) TakesRecoveryCode() bool {
 }
 
 // FlowState is what a flow holds between the requests of its steps:
-// *SecondStepState, *TOTPSetupState or *NewCodesState. Each is a pointer
-// type, so a value
-// of the struct alone is no FlowState. Flows seals it with the keyring,
-// with each secret whole, and Load gives it back as it was saved.
+// *SecondStepState, *TOTPSetupState, *NewCodesState or *PasskeyState.
+// Each is a pointer type, so a value of the struct alone is no FlowState.
+// Flows seals it with the keyring, with each secret whole, and Load gives
+// it back as it was saved.
 //
 //sumtype:decl
 type FlowState interface {
@@ -155,9 +158,13 @@ type FlowState interface {
 }
 
 // SecondStepState is the state of a FlowSecondStep: what the sign-in has
-// proved so far.
+// proved so far, and, once the browser has asked to give a passkey of the
+// account in place of a code, that ceremony's data, its challenge among
+// it; the zero SessionData before. Data with no challenge is none, and is
+// not kept.
 type SecondStepState struct {
-	First FirstFactor
+	First   FirstFactor
+	Passkey webauthn.SessionData
 }
 
 // TOTPSetupState is the state of a FlowTOTPSetup: the key being set up,
@@ -190,15 +197,81 @@ type NewCodesState struct {
 	Codes []auth.RecoveryCode
 }
 
+// PasskeyPurpose is what a passkey ceremony is for. String spells each
+// as a flow's state holds it. The zero PasskeyPurpose is none, which no
+// ceremony has.
+type PasskeyPurpose uint8
+
+// The purposes of a passkey ceremony.
+const (
+	// PasskeySignIn is a sign-in with a passkey alone, by a browser that
+	// names no account: the passkey it gives says which.
+	PasskeySignIn PasskeyPurpose = iota + 1
+	// PasskeyAdd is a new passkey for the account of the session that
+	// asked for it.
+	PasskeyAdd
+	// PasskeyStepUp is a passkey of the account of the session that asked
+	// for it: a step-up, the proof a session that may only enrol gives of
+	// its account's passkey, or the current credential that a change of
+	// an account with neither a password nor an app asks for.
+	PasskeyStepUp
+)
+
+// String returns p as a flow's state spells it, as in sign-in; "" for
+// the zero PasskeyPurpose and any value that is not one of the
+// constants.
+func (p PasskeyPurpose) String() string {
+	switch p {
+	case PasskeySignIn:
+		return "sign-in"
+	case PasskeyAdd:
+		return "add"
+	case PasskeyStepUp:
+		return "step-up"
+	}
+	return ""
+}
+
+// PasskeyState is the state of a FlowPasskey: what the ceremony is for,
+// and its data, as go-webauthn keeps it between the options it sends the
+// browser and the response it checks, its challenge among it. An add may
+// also be:
+//   - CredentialChecked, begun on the sign-in and security page after the
+//     account's current credential, which a full session takes up no
+//     other add for; its Data is the zero SessionData until the browser
+//     asks for the ceremony's options;
+//   - waiting on its codes: after a sign-in with a recovery code, the
+//     passkey made, Made, with its Name, kept until the user says the new
+//     set of recovery codes Codes is saved, which then makes both active.
+//
+// Codes is empty, or a whole set of auth.RecoveryCodesPerSet, exactly
+// when Made holds a credential.
+type PasskeyState struct {
+	Data              webauthn.SessionData
+	Purpose           PasskeyPurpose
+	CredentialChecked bool
+	Made              webauthn.Credential
+	Name              account.PasskeyName
+	Codes             []auth.RecoveryCode
+}
+
+// waiting reports whether s holds a passkey made that waits on its
+// codes.
+func (s *PasskeyState) waiting() bool {
+	return len(s.Made.ID) > 0
+}
+
 func (*SecondStepState) flowState() {}
 func (*TOTPSetupState) flowState()  {}
 func (*NewCodesState) flowState()   {}
+func (*PasskeyState) flowState()    {}
 
 // Each variant is a FlowState as a pointer, and only as one.
 var (
 	_ FlowState = (*SecondStepState)(nil)
 	_ FlowState = (*TOTPSetupState)(nil)
 	_ FlowState = (*NewCodesState)(nil)
+	_ FlowState = (*PasskeyState)(nil)
 )
 
 // flowOwner is whether a FlowFor names an account. The zero flowOwner is
@@ -804,6 +877,81 @@ func (f *Flows) Fail(ctx context.Context, q *storedb.Queries, c Claimed, limit i
 	return max(limit-int(attempts), 0), nil
 }
 
+// FailWith counts a failed attempt on the flow c claimed, through q, as
+// Fail does, and stores st as its state in the same statement, sealed for
+// its row, so that what the flow holds after the failure keeps nothing
+// the attempt used, as a passkey's challenge, which is used once. A st
+// that is not of c's flow's kind, or that breaks its variant's rules, is
+// a bug, and an error; so is anything Fail refuses.
+func (f *Flows) FailWith(ctx context.Context, q *storedb.Queries, c Claimed, limit int, st FlowState) (int, error) {
+	if err := f.Made(); err != nil {
+		return 0, err
+	}
+	k, err := kindOf(st)
+	if err == nil && k != c.kind {
+		err = fmt.Errorf("the state is of %s, but the flow claimed is of the kind %d", k, c.kind)
+	}
+	if q == nil || c.id <= 0 || limit <= 0 {
+		err = errors.Join(err, fmt.Errorf("it was given no Queries, the zero Claimed or the limit %d", limit))
+	}
+	if err != nil {
+		return 0, fmt.Errorf("app.Flows.FailWith cannot count the failure, %s: %w", bug, err)
+	}
+	sf, ok, err := f.read(ctx, q, c.digest, c.kind)
+	switch {
+	case err != nil:
+		return 0, err
+	case !ok, sf.id != c.id:
+		return 0, ErrFlowGone
+	}
+	plain, err := encodeFlow(sealedFlow{kind: c.kind, who: sf.flow.who, digest: c.digest, state: st})
+	defer clear(plain)
+	if err != nil {
+		return 0, fmt.Errorf("app.Flows.FailWith cannot save the state it was given, %s: %w", bug, err)
+	}
+	sealed, err := f.keys.Seal(plain, FlowField().Assoc(c.id))
+	if err != nil {
+		return 0, fmt.Errorf("the flow's state cannot be encrypted: %w", err)
+	}
+	attempts, err := q.FailClaimedFlowSaving(ctx, storedb.FailClaimedFlowSavingParams{
+		Tries: int64(limit), Payload: sealed, FirstFactor: firstFactorColumn(st), ID: c.id, ClaimedAt: c.at,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrFlowGone
+	}
+	if err != nil {
+		return 0, fmt.Errorf("the failed attempt cannot be counted in the database: %w", err)
+	}
+	return max(limit-int(attempts), 0), nil
+}
+
+// LiveKind returns the kind of the flow t names, and true, while it is
+// live: not spent, and not expired; false for the zero Token, which reads
+// no database, a token with no such flow, and a flow spent or expired.
+// It reads outside any transaction, and opens no sealed state: as a page
+// asks what its browser is in the middle of.
+func (f *Flows) LiveKind(ctx context.Context, t auth.Token) (FlowKind, bool, error) {
+	if err := f.Made(); err != nil {
+		return 0, false, err
+	}
+	digest := t.Digest()
+	if digest == (auth.Digest{}) {
+		return 0, false, nil
+	}
+	spelt, err := f.store.Queries().LiveFlowKind(ctx, storedb.LiveFlowKindParams{IDHash: digest[:], Now: f.clock().UnixMilli()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("the flow cannot be read from the database: %w", err)
+	}
+	k, err := parseSpelt(spelt, FlowSecondStep, "a kind of flow")
+	if err != nil {
+		return 0, false, err
+	}
+	return k, true, nil
+}
+
 // Spend keeps the flow c claimed spent, through q, as the success its
 // claim was for: a spent flow is kept until it expires, so that a second
 // submit finds it spent. It returns ErrFlowGone when c's claim no longer
@@ -955,9 +1103,26 @@ type flowWire struct {
 	State  json.RawMessage `json:"state"`
 }
 
-// secondStepWire is a SecondStepState as a flow's payload spells it.
+// secondStepWire is a SecondStepState as a flow's payload spells it: the
+// first factor, and a passkey ceremony's data, when there is one, as
+// go-webauthn spells it.
 type secondStepWire struct {
-	First string `json:"first"`
+	First   string                `json:"first"`
+	Passkey *webauthn.SessionData `json:"passkey,omitempty"`
+}
+
+// passkeyWire is a PasskeyState as a flow's payload spells it: the
+// ceremony's data as go-webauthn spells it, its purpose, whether it began
+// after the current credential, and a passkey made that waits on its
+// codes, as go-webauthn spells a credential, with its name and the codes'
+// display forms, each whole.
+type passkeyWire struct {
+	Data              webauthn.SessionData `json:"data"`
+	Purpose           string               `json:"purpose"`
+	CredentialChecked bool                 `json:"credential_checked"`
+	Made              *webauthn.Credential `json:"made,omitempty"`
+	Name              string               `json:"name"`
+	Codes             []string             `json:"codes"`
 }
 
 // totpSetupWire is a TOTPSetupState as a flow's payload spells it: the
@@ -978,6 +1143,44 @@ type totpSetupWire struct {
 // code's display form, whole, as totpSetupWire spells its codes.
 type newCodesWire struct {
 	Codes []string `json:"codes"`
+}
+
+// check returns an error for a PasskeyState that breaks its rules: no
+// purpose; no challenge, but in an add begun after the current
+// credential; a mark of that but on an add; a passkey made, or codes, but
+// on an add, and the one without the other; codes other than a whole set,
+// or a zero code among them; or a passkey made with no name.
+func (s *PasskeyState) check() error {
+	var errs []error
+	if s.Purpose.String() == "" {
+		errs = append(errs, fmt.Errorf("its purpose is %d, which is none", s.Purpose))
+	}
+	if s.CredentialChecked && s.Purpose != PasskeyAdd {
+		errs = append(errs, fmt.Errorf("a ceremony of %s is marked as begun after the current credential, as only an "+
+			"add is", s.Purpose))
+	}
+	if s.Data.Challenge == "" && (s.Purpose != PasskeyAdd || !s.CredentialChecked) {
+		errs = append(errs, errors.New("it holds no challenge"))
+	}
+	if (s.waiting() || len(s.Codes) > 0) && s.Purpose != PasskeyAdd {
+		errs = append(errs, fmt.Errorf("a ceremony of %s holds a passkey made or recovery codes, as only an add does",
+			s.Purpose))
+	}
+	if s.waiting() != (len(s.Codes) > 0) {
+		errs = append(errs, errors.New("it holds a passkey made without the codes it waits on, or codes without one"))
+	}
+	if n := len(s.Codes); n != 0 && n != auth.RecoveryCodesPerSet {
+		errs = append(errs, fmt.Errorf("it holds %d recovery codes, but a set holds %d", n, auth.RecoveryCodesPerSet))
+	}
+	for i, c := range s.Codes {
+		if c.Reveal() == "" {
+			errs = append(errs, fmt.Errorf("its recovery code number %d is the zero RecoveryCode", i+1))
+		}
+	}
+	if s.waiting() && s.Name == (account.PasskeyName{}) {
+		errs = append(errs, errors.New("its passkey made has no name"))
+	}
+	return errors.Join(errs...)
 }
 
 // check returns an error for a NewCodesState that breaks its rules: other
@@ -1047,6 +1250,11 @@ func kindOf(st FlowState) (FlowKind, error) {
 			return 0, errors.New("the new recovery codes' state is nil")
 		}
 		return FlowNewCodes, nil
+	case *PasskeyState:
+		if s == nil {
+			return 0, errors.New("the passkey ceremony's state is nil")
+		}
+		return FlowPasskey, nil
 	default:
 		return 0, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
 	}
@@ -1094,7 +1302,11 @@ func encodeState(st FlowState) ([]byte, error) {
 		if s == nil || s.First.String() == "" {
 			return nil, errors.New("the second step's state has no first factor")
 		}
-		return json.Marshal(secondStepWire{First: s.First.String()})
+		w := secondStepWire{First: s.First.String()}
+		if s.Passkey.Challenge != "" {
+			w.Passkey = &s.Passkey
+		}
+		return json.Marshal(w)
 	case *TOTPSetupState:
 		if s == nil {
 			return nil, errors.New("the TOTP set-up's state is nil")
@@ -1116,6 +1328,21 @@ func encodeState(st FlowState) ([]byte, error) {
 			return nil, fmt.Errorf("the new recovery codes' state breaks its rules: %w", err)
 		}
 		return json.Marshal(newCodesWire{Codes: reveal(s.Codes)})
+	case *PasskeyState:
+		if s == nil {
+			return nil, errors.New("the passkey ceremony's state is nil")
+		}
+		if err := s.check(); err != nil {
+			return nil, fmt.Errorf("the passkey ceremony's state breaks its rules: %w", err)
+		}
+		w := passkeyWire{
+			Data: s.Data, Purpose: s.Purpose.String(), CredentialChecked: s.CredentialChecked, Name: s.Name.String(),
+			Codes: reveal(s.Codes),
+		}
+		if s.waiting() {
+			w.Made = &s.Made
+		}
+		return json.Marshal(w)
 	default:
 		// No state, or a type outside app that embeds a variant: a bug.
 		return nil, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
@@ -1177,7 +1404,14 @@ func decodeState(k FlowKind, b []byte) (FlowState, error) {
 		if err != nil {
 			return nil, flowDamaged(k, err)
 		}
-		return &SecondStepState{First: first}, nil
+		st := &SecondStepState{First: first}
+		if w.Passkey != nil {
+			if w.Passkey.Challenge == "" {
+				return nil, flowDamaged(k, errors.New("its passkey ceremony holds no challenge"))
+			}
+			st.Passkey = *w.Passkey
+		}
+		return st, nil
 	case FlowTOTPSetup:
 		var w totpSetupWire
 		err := decodeStrict(b, &w)
@@ -1214,10 +1448,44 @@ func decodeState(k FlowKind, b []byte) (FlowState, error) {
 			return nil, flowDamaged(k, err)
 		}
 		return st, nil
-	case FlowPasskey, FlowProvider:
+	case FlowPasskey:
+		return decodePasskey(b)
+	case FlowProvider:
 		return nil, flowDamaged(k, errors.New("this version of Pisati holds no state for it"))
 	}
 	return nil, fmt.Errorf("a flow's state was read as the kind %d, which is none, %s", k, bug)
+}
+
+// decodePasskey returns the state of a passkey ceremony that b holds in
+// its wire form, as decodeFlow says.
+func decodePasskey(b []byte) (FlowState, error) {
+	var w passkeyWire
+	if err := decodeStrict(b, &w); err != nil {
+		return nil, flowDamaged(FlowPasskey, err)
+	}
+	purpose, err := parseSpelt(w.Purpose, PasskeySignIn, "a passkey ceremony's purpose")
+	if err != nil {
+		return nil, flowDamaged(FlowPasskey, err)
+	}
+	st := &PasskeyState{Data: w.Data, Purpose: purpose, CredentialChecked: w.CredentialChecked}
+	if w.Made != nil {
+		if len(w.Made.ID) == 0 {
+			return nil, flowDamaged(FlowPasskey, errors.New("its passkey made has no credential ID"))
+		}
+		st.Made = *w.Made
+	}
+	if w.Name != "" {
+		if st.Name, err = account.ParsePasskeyName(w.Name); err != nil {
+			return nil, flowDamaged(FlowPasskey, err)
+		}
+	}
+	if st.Codes, err = parseCodes(w.Codes); err != nil {
+		return nil, flowDamaged(FlowPasskey, err)
+	}
+	if err := st.check(); err != nil {
+		return nil, flowDamaged(FlowPasskey, err)
+	}
+	return st, nil
 }
 
 // reveal returns each of codes in its display form, whole, as a flow's

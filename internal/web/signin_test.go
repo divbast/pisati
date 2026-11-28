@@ -569,7 +569,7 @@ func TestSignInAsksForThePasskey(t *testing.T) {
 	p.passkey(a)
 	w := p.post("/login", fields("pat", phrase, ""))
 	doc := wantPage(t, w, msg.ProveTitle(en), "", "the password of a passkey account")
-	b := one(t, byAttr(doc, "button", "type", "button"), "buttons of the page's own")
+	b := one(t, byAttr(doc, "button", "data-passkey-button", ""), "the passkey's button")
 	if got := text(b); got != msg.PasskeySignInButton(en) {
 		t.Errorf("the button says %q, want %q", got, msg.PasskeySignInButton(en))
 	}

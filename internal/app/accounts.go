@@ -229,10 +229,12 @@ func (a *Accounts) CreateWithLink(ctx context.Context, by Actor, n NewAccount) (
 // second steps and records the reset, whatever was left to remove; the
 // link then sets the account up again, and its spend records no second
 // reset. A reset of the password alone,
-// ResetPassword, keeps the authenticator app, so only an account that
-// signs in with a password and an app and nothing else may have one: any
-// other is a *Conflict wrapping ErrResetNeedsMethods, and ResetMethods
-// serves it. An account turned off, which could not use the link, is a
+// ResetPassword, keeps every other way the account signs in, so only an
+// account that keeps a second factor beside a new password may have one:
+// its authenticator app, or a passkey or a provider that proves two
+// factors without the password it has; any other, one with a password
+// alone or with no password, is a *Conflict wrapping
+// ErrResetNeedsMethods, and ResetMethods serves it. An account turned off, which could not use the link, is a
 // *Conflict wrapping ErrResetTurnedOff, and no account u a *NotFound. A k
 // that is none of the kinds, an at that is none of the times, and an
 // actor but the operator, the one the link's reset is recorded by, are
@@ -252,12 +254,15 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetTurnedOff)
 		}
 		// The password alone is reset only when the enrolment then asks for
-		// a new one, beside the app the account keeps: beside a passkey or a
-		// provider it asks for none, and the link would lead nowhere, until
-		// the enrolment offers a link's session a new password there too.
+		// a new one: beside the app the account keeps, and, for an account
+		// that has a password, beside a passkey or a provider that proves two
+		// factors without it, which the enrolment offers a link's session a
+		// new password beside.
 		left := found
 		left.Methods.Password = false
-		if k == ResetPassword && left.Missing() != account.MissingPassword {
+		kept := left.Missing() == account.MissingPassword ||
+			found.Methods.Password && left.Missing() == account.MissingNothing
+		if k == ResetPassword && !kept {
 			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNeedsMethods)
 		}
 		if at == ResetAtOnce {

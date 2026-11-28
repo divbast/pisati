@@ -254,17 +254,20 @@ func (e *Enrolment) View(s Session) (EnrolView, error) {
 		return EnrolView{}, err
 	}
 	a := s.Account()
-	o, err := offers(s.Scope(), a)
+	o, err := offers(s.Scope(), a, s.start)
 	if err != nil {
 		return EnrolView{}, err
 	}
 	return EnrolView{Missing: a.Missing(), Scope: s.Scope(), Offers: o}, nil
 }
 
-// offers returns what View offers a session of scope, of the account a. A
-// scope, or what a misses, that is none of account's is a bug, and an
-// error.
-func offers(scope account.Scope, a account.Account) ([]EnrolChoice, error) {
+// offers returns what View offers a session of scope, of the account a,
+// that began as how says. A session a one-time link started, of an
+// account that lacks nothing but has no password, is offered a new
+// password alone: a reset of its password removed it, and the session
+// proves nothing else, as a link signs no one in. A scope, or what a
+// misses, that is none of account's is a bug, and an error.
+func offers(scope account.Scope, a account.Account, how sessionStart) ([]EnrolChoice, error) {
 	switch scope {
 	case account.ScopeRecover:
 		return []EnrolChoice{ChoosePasskey, ChooseTOTP}, nil
@@ -279,6 +282,12 @@ func offers(scope account.Scope, a account.Account) ([]EnrolChoice, error) {
 		case account.MissingSecondFactor:
 			return []EnrolChoice{ChoosePasskey, ChooseTOTP}, nil
 		case account.MissingNothing:
+			if how == startLink {
+				if a.Methods.Password {
+					return nil, nil
+				}
+				return []EnrolChoice{ChoosePassword}, nil
+			}
 			var proofs []EnrolChoice
 			if a.Methods.Passkeys > 0 {
 				proofs = append(proofs, ChoosePasskey)
@@ -297,7 +306,7 @@ func offers(scope account.Scope, a account.Account) ([]EnrolChoice, error) {
 
 // offered reports whether the page offers s any of choices.
 func offered(s Session, choices ...EnrolChoice) (bool, error) {
-	o, err := offers(s.Scope(), s.Account())
+	o, err := offers(s.Scope(), s.Account(), s.start)
 	if err != nil {
 		return false, err
 	}
@@ -378,8 +387,9 @@ func (e *Enrolment) asksPassword(ctx context.Context, s Session) (bool, error) {
 // before its transaction, which stores the hash and records
 // method-added for the password, from the browser s signed in from. An
 // account set up before, as one reset is, is told of the change once:
-// here, when it keeps its app and the password ends the change; or by
-// Finish, when the app's set-up follows. When the password ends the
+// here, when the password ends the change, beside the app, the passkey or
+// the provider the account kept; or by Finish, when the app's set-up
+// follows, for an account that held nothing. When the password ends the
 // change for a session that a one-time link started, as after a reset of
 // the password, the account is set up again, and the session ends with
 // the transaction: the result is *SignInNext, and the browser signs in
@@ -433,7 +443,7 @@ func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again strin
 		}
 		log := e.log.in(q, ops)
 		ev := Event{Kind: EventMethodAdded, Factor: auth.FactorPassword, Actor: ActorAccount, Agent: s.Agent()}
-		if !now.Methods.TOTP {
+		if now.Missing() == account.MissingFirstMethod {
 			// The app's set-up follows, and its Finish raises the change's
 			// one notice.
 			return log.recordWithoutNotice(ctx, a.ID, ev)

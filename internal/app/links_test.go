@@ -663,6 +663,49 @@ func isWrong(r app.Result) bool {
 	return ok
 }
 
+// TestResetPasswordBesidePasskey: the password of an account that signs in
+// with a passkey beside it, with or without an app, is reset alone: the
+// link's session is offered a new password, which ends it, so that the
+// browser signs in next with the new password, which leads to the second
+// factor the account kept; and the change raises one notice.
+func TestResetPasswordBesidePasskey(t *testing.T) {
+	w := newResetWorld(t)
+	petra := w.account(t, "petra", account.RoleUser, account.StateActive)
+	w.password(t, petra.ID, alicePhrase)
+	w.totp(t, petra.ID)
+	w.passkey(t, petra.ID)
+	pia := w.account(t, "pia", account.RoleUser, account.StateActive)
+	w.password(t, pia.ID, alicePhrase)
+	w.passkey(t, pia.ID)
+	for _, a := range []account.Account{petra, pia} {
+		used := w.use(t, w.reset(t, a.Username.String(), app.ResetPassword))
+		v, err := w.enrol.View(w.session(t, used.Session.Value))
+		if err != nil || v.Missing != account.MissingNothing || !slices.Equal(v.Offers, []app.EnrolChoice{app.ChoosePassword}) {
+			t.Fatalf("%s: View = %+v, %v; want a new password alone", a.Username, v, err)
+		}
+		r, err := w.enrol.SetPassword(t.Context(), w.session(t, used.Session.Value), newPhrase, newPhrase)
+		if next, ok := r.(*app.SignInNext); err != nil || !ok || next.Session.MaxAge >= 0 {
+			t.Fatalf("%s: SetPassword = %#v, %v; want *app.SignInNext expiring the session", a.Username, r, err)
+		}
+		wantNoSession(t, w.sessions, used.Session.Value, "the link's session once the password is set")
+		if got := w.noticesOf(t, a.ID); !slices.Equal(got, []string{"method-changed"}) {
+			t.Errorf("%s: the notices are %q, want exactly one method-changed", a.Username, got)
+		}
+	}
+	if _, ok := w.attempt(t, attemptOf("petra", newPhrase, firefoxOnMac)).(*app.NeedSecondFactor); !ok {
+		t.Error("petra's new password does not lead to her app's code")
+	}
+	if _, ok := w.attempt(t, attemptOf("pia", newPhrase, firefoxOnMac)).(*app.NeedPasskey); !ok {
+		t.Error("pia's new password does not lead to her passkey")
+	}
+	link := w.reset(t, "petra", app.ResetPassword)
+	used := w.use(t, link)
+	if _, err := w.enrol.ProveTOTP(t.Context(), w.session(t, used.Session.Value), w.totpCode(t, w.key),
+		app.DeviceCookie{}, auth.Token{}); !isForbidden(err) {
+		t.Errorf("a link's session proving the app: %v, want *app.Forbidden", err)
+	}
+}
+
 // TestResetMethods: the link of a reset of every method removes the
 // password, the app, its codes, the passkeys and the provider links, and
 // leads to choosing a first method again; the password, the app and the
@@ -794,20 +837,17 @@ func TestLinkOfATurnedOffAccount(t *testing.T) {
 }
 
 // TestResetRefusedWithoutSecondFactor: the password alone is reset only
-// for an account that signs in with a password and an app and nothing
-// else; any other is told to reset every method, which is allowed. An
-// account turned off is refused, and nothing is made for any refusal.
+// for an account that keeps a second factor to sign in with beside a new
+// password; one with a password alone, and one with no password, are told
+// to reset every method, which is allowed. An account turned off is
+// refused, and nothing is made for any refusal.
 func TestResetRefusedWithoutSecondFactor(t *testing.T) {
 	w := newLinkWorld(t)
 	alone := w.account(t, "pia", account.RoleUser, account.StateActive)
 	w.password(t, alone.ID, alicePhrase)
 	keyOnly := w.account(t, "pete", account.RoleUser, account.StateActive)
 	w.passkey(t, keyOnly.ID)
-	beside := w.account(t, "petra", account.RoleUser, account.StateActive)
-	w.password(t, beside.ID, alicePhrase)
-	w.totp(t, beside.ID)
-	w.passkey(t, beside.ID)
-	for _, name := range []string{"pia", "pete", "petra"} {
+	for _, name := range []string{"pia", "pete"} {
 		_, link, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, name), app.ResetPassword, app.ResetWhenLinkUsed)
 		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrResetNeedsMethods) {
 			t.Errorf("a reset of %s's password alone: %v, want *app.Conflict wrapping ErrResetNeedsMethods", name, err)
@@ -816,7 +856,7 @@ func TestResetRefusedWithoutSecondFactor(t *testing.T) {
 			t.Errorf("the refusal for %s made a link", name)
 		}
 	}
-	for _, name := range []string{"pia", "pete", "petra"} {
+	for _, name := range []string{"pia", "pete"} {
 		w.reset(t, name, app.ResetMethods)
 	}
 	// A passkey alone is something a reset of every method removes, and

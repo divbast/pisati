@@ -129,6 +129,7 @@ func TestBodyLimitPresets(t *testing.T) {
 		{name: "FormLimit", got: httpx.FormLimit, want: 64 << 10},
 		{name: "JSONLimit", got: httpx.JSONLimit, want: 1 << 20},
 		{name: "CSPReportLimit", got: httpx.CSPReportLimit, want: 16 << 10},
+		{name: "PasskeyLimit", got: httpx.PasskeyLimit, want: 64 << 10},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("%s = %d, want %d", tt.name, tt.got, tt.want)

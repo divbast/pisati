@@ -65,7 +65,8 @@ func TestLoginPage(t *testing.T) {
 		t.Errorf("the sign-in form's method is %q, want post", method)
 	}
 	fields := map[string]struct{ kind, autocomplete, label string }{
-		"username": {kind: "text", autocomplete: "username", label: msg.UsernameLabel(msg.English)},
+		// The browser may fill a passkey in the username field too.
+		"username": {kind: "text", autocomplete: "username webauthn", label: msg.UsernameLabel(msg.English)},
 		"password": {kind: "password", autocomplete: "current-password", label: msg.PasswordLabel(msg.English)},
 	}
 	for name, want := range fields {
@@ -86,20 +87,21 @@ func TestLoginPage(t *testing.T) {
 	}
 
 	// Every script carries the response's nonce and the integrity of
-	// what it loads, and the stylesheet its integrity.
+	// what it loads, and the stylesheet its integrity: the page's script,
+	// then the passkey script, as the page has a passkey's ceremony.
 	nonce := nonceOf(t, w)
 	files := build(manifest)
 	scripts := all(doc, "script")
-	if len(scripts) == 0 {
-		t.Fatal("the page loads no script")
+	if len(scripts) != 2 {
+		t.Fatalf("the page loads %d scripts, want the page's and the passkey script", len(scripts))
 	}
-	for _, s := range scripts {
-		src, _ := attr(s, "src")
-		got, _ := attr(s, "nonce")
-		integrity, _ := attr(s, "integrity")
-		if got != nonce || src != "/static/"+script || integrity != sri(files[script].Data) {
+	for i, file := range []string{script, passkeyScript} {
+		src, _ := attr(scripts[i], "src")
+		got, _ := attr(scripts[i], "nonce")
+		integrity, _ := attr(scripts[i], "integrity")
+		if got != nonce || src != "/static/"+file || integrity != sri(files[file].Data) {
 			t.Errorf("<script src=%q nonce=%q integrity=%q>, want src /static/%s, the nonce %q and %q",
-				src, got, integrity, script, nonce, sri(files[script].Data))
+				src, got, integrity, file, nonce, sri(files[file].Data))
 		}
 	}
 	link := one(t, byAttr(doc, "link", "rel", "stylesheet"), "stylesheets")
@@ -228,8 +230,9 @@ func TestLayoutInDevMode(t *testing.T) {
 			t.Errorf("<script src=%q> has an integrity value, which the dev server's changing files cannot keep", src)
 		}
 	}
-	if got := strings.Join(srcs, " "); got != "http://localhost:5174/static/@vite/client http://localhost:5174/static/web/ts/main.ts" {
-		t.Errorf("the scripts are %s, want Vite's client, then main.ts, from the dev server", got)
+	if got := strings.Join(srcs, " "); got != "http://localhost:5174/static/@vite/client "+
+		"http://localhost:5174/static/web/ts/main.ts http://localhost:5174/static/web/ts/passkey.ts" {
+		t.Errorf("the scripts are %s, want Vite's client, then main.ts, then the passkey script, from the dev server", got)
 	}
 	link := one(t, byAttr(doc, "link", "rel", "stylesheet"), "stylesheets")
 	if href, _ := attr(link, "href"); href != "http://localhost:5174/static/web/css/layers.css" {

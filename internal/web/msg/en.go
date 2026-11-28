@@ -322,10 +322,33 @@ func (english) totpOn() string               { return "On" }
 func (english) totpOff() string              { return "Not set up" }
 func (english) setUpButton() string          { return "Set up" }
 func (english) removeButton() string         { return "Remove" }
-func (english) recoveryHeading() string      { return "Recovery codes" }
-func (english) newCodesButton() string       { return "Make new codes" }
-func (english) newCodesWarning() string      { return "Making new codes cancels your old ones." }
-func (english) signOutOthersButton() string  { return "Sign out everywhere else" }
+func (english) passkeyFailed() string {
+	return "The passkey didn't work. Try again, or sign in another way."
+}
+
+func (english) passkeyUnsupported() string {
+	return "This browser can't use passkeys. Sign in another way."
+}
+func (english) passwordSignInHeading() string { return "Or use your username and password" }
+func (english) passkeysHeading() string       { return "Passkeys" }
+func (english) passkeyAdded(date string) string {
+	return "Added " + date
+}
+
+func (english) passkeyLastUsed(date string) string {
+	return "Last used " + date
+}
+func (english) passkeyNeverUsed() string { return "Not used yet" }
+func (english) nameLabel() string        { return "Name" }
+func (english) renameButton() string     { return "Rename" }
+func (english) addPasskeyButton() string { return "Add a passkey" }
+func (english) secondPasskeyPrompt() string {
+	return "You have one passkey. Add another, so you can still sign in if you lose this device."
+}
+func (english) recoveryHeading() string     { return "Recovery codes" }
+func (english) newCodesButton() string      { return "Make new codes" }
+func (english) newCodesWarning() string     { return "Making new codes cancels your old ones." }
+func (english) signOutOthersButton() string { return "Sign out everywhere else" }
 
 func (english) lastMethodCannotGo() string {
 	return "This is your only way to sign in, so it can't be removed."

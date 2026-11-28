@@ -521,6 +521,18 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 	if err != nil {
 		return nil, err
 	}
+	passkeys, err := app.NewPasskeys(app.PasskeyDeps{
+		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
+		SignIn: signIn, Base: cfg.Server.BaseURL, Clock: h.Clock, Rand: h.Rand,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !passkeys.Offered() {
+		log.InfoContext(ctx, "passkeys not offered", "setting", "server.base_url (PISATI_SERVER_BASE_URL)",
+			"reason", "its host is an IP address, and a browser refuses a passkey there",
+			"fix", "serve the site at a domain name, such as localhost on this machine, to offer passkeys")
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -581,7 +593,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
-		badCookies: badCookies,
+		passkeys: passkeys, badCookies: badCookies,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -690,6 +702,7 @@ type accountUseCases struct {
 	setup       *app.Setup
 	signups     *app.Signups
 	invites     *app.Invites
+	passkeys    *app.Passkeys
 	// badCookies counts the session cookies that name no session.
 	badCookies *web.BadCookies
 }
@@ -722,7 +735,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
-		Signups: uc.signups, Invites: uc.invites,
+		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys,
 	})
 	if err != nil {
 		return nil, err

@@ -22,7 +22,7 @@ type userCreateCmd struct {
 // userResetCmd is pisati user reset.
 type userResetCmd struct {
 	Username string `arg:"" help:"The account's username."`
-	Methods  bool   `help:"Reset every way the account signs in: its password, its authenticator app and recovery codes, its passkeys and its linked provider accounts. Without it, only the password is reset, and the account keeps its authenticator app."`
+	Methods  bool   `help:"Reset every way the account signs in: its password, its authenticator app and recovery codes, its passkeys and its linked provider accounts. Without it, only the password is reset, and the account keeps its authenticator app and its passkeys."`
 	Now      bool   `help:"Reset at once, rather than when the link is used: every session of the account ends, and the account can no longer sign in with what was reset. Use it when you think someone else can sign in to the account."`
 }
 
@@ -103,9 +103,9 @@ func (c userResetCmd) Run(ctx context.Context, h Host) error {
 		a, link, err := st.accounts.Reset(ctx, app.ActorOperatorCLI, u, k, at)
 		switch {
 		case errors.Is(err, app.ErrResetNeedsMethods):
-			return fmt.Errorf("the password of %s cannot be reset alone: only an account that signs in with a password "+
-				"and an authenticator app, and in no other way, keeps its app through a reset. Run pisati user reset %s "+
-				"--methods instead, which resets every way %s signs in", u, u, u)
+			return fmt.Errorf("the password of %s cannot be reset alone: a reset of the password alone keeps the passkey "+
+				"or authenticator app that %s signs in with beside it, and %s has neither, or has no password. Run pisati "+
+				"user reset %s --methods instead, which resets every way %s signs in", u, u, u, u, u)
 		case errors.Is(err, app.ErrResetTurnedOff):
 			return fmt.Errorf("the account %s is turned off, so it could not use a reset link. Turn it on first, with "+
 				"pisati user enable %s, then run this command again", u, u)

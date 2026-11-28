@@ -195,9 +195,9 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     rolldownOptions: {
       // The stylesheet is an entry of its own, so a page links it with no
-      // script at all, and so is password.ts, which only the pages that
-      // set a password load.
-      input: ["web/css/layers.css", "web/ts/main.ts", "web/ts/password.ts"],
+      // script at all; so are password.ts and passkey.ts, which only the
+      // pages that set a password, or run a passkey ceremony, load.
+      input: ["web/css/layers.css", "web/ts/main.ts", "web/ts/password.ts", "web/ts/passkey.ts"],
       // A bundle of a package's code or data carries its terms.
       output: {
         postBanner: ({ moduleIds }: Readonly<{ moduleIds: readonly string[] }>) =>
@@ -270,7 +270,7 @@ export default defineConfig({
             {
               from: "package",
               package: "playwright-core",
-              name: ["BrowserContext", "Cookie", "Locator", "Page", "Response"],
+              name: ["BrowserContext", "CDPSession", "Cookie", "Locator", "Page", "Response"],
             },
             // Playwright's fixtures take the four as one argument.
             {

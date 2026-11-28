@@ -7,10 +7,10 @@ import "github.com/divbast/pisati/internal/web/msg"
 
 // enrolContent is the enrolment page: its heading, the sentence under it,
 // what was wrong with the form it answers, and each way v offers, in
-// order: the passkey button, hidden, which the passkey script shows once
-// it can run the ceremony; the new password's form; the link that sets
-// up an app; and the form that proves the app's code. levels are the
-// words of each strength the password's line may show.
+// order: the passkey's ceremony, whose button the passkey script shows
+// once it can run it; the new password's form; the link that sets up an
+// app; and the form that proves the app's code. levels are the words of
+// each strength the password's line may show.
 templ enrolContent(l msg.Lang, v enrolView, levels templ.Attributes) {
 	<h1>{ v.title }</h1>
 	if v.intro != "" {
@@ -20,7 +20,7 @@ templ enrolContent(l msg.Lang, v enrolView, levels templ.Attributes) {
 		<p role="alert">{ v.problem }</p>
 	}
 	if v.passkey {
-		<button type="button" hidden>{ msg.EnrolPasskeyButton(l) }</button>
+		@passkeyForm(l, v.passkeyForm)
 	}
 	if v.password {
 		if v.passwordHeading != "" {

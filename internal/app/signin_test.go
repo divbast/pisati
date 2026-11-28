@@ -235,8 +235,14 @@ func (w *signInWorld) passkey(t *testing.T, id auth.UserID) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A credential as go-webauthn stores one, of no key: it signs nothing,
+	// but the account holds it.
+	cred, err := json.Marshal(map[string]any{"id": b})
+	if err != nil {
+		t.Fatal(err)
+	}
 	exec(t, w.s, `INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
-		VALUES (?, ?, ?, x'00', 'Passkey', ?)`, public.String(), id, b, ms(w.now()))
+		VALUES (?, ?, ?, ?, 'Passkey', ?)`, public.String(), id, b, cred, ms(w.now()))
 }
 
 // alice makes the active user alice, with alicePhrase, a TOTP key and a

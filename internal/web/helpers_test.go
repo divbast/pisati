@@ -30,6 +30,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/passkeytest"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web"
@@ -75,6 +76,10 @@ type pisati struct {
 	setup    *app.Setup
 	signups  *app.Signups
 	invites  *app.Invites
+	passkeys *app.Passkeys
+	// authn is the authenticator of the browser the tests' requests come
+	// from, for a page of the site's origin.
+	authn *passkeytest.Authenticator
 	// tel holds the counter of sign-in attempts, which Metrics serves.
 	tel telemetry.Providers
 	// bad counts the session cookies that name no session.
@@ -206,6 +211,13 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.invites, err = app.NewInvites(app.InvitesDeps{Store: o.store, Logger: log, Clock: o.clock, Rand: rand.Reader}); err != nil {
 		t.Fatalf("NewInvites: %v", err)
 	}
+	if p.passkeys, err = app.NewPasskeys(app.PasskeyDeps{
+		Store: o.store, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions, Log: securityLog,
+		Throttle: p.throttle, SignIn: p.steps, Base: base, Clock: o.clock, Rand: rand.Reader,
+	}); err != nil {
+		t.Fatalf("NewPasskeys: %v", err)
+	}
+	p.authn = passkeytest.New(o.base, rand.Reader)
 	if p.tel, err = telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", log); err != nil {
 		t.Fatalf("NewProviders: %v", err)
 	}
@@ -220,7 +232,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites,
+		Invites: p.invites, Passkeys: p.passkeys,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -447,8 +459,14 @@ func (p *pisati) passkey(a account.Account) {
 	if err != nil {
 		p.t.Fatal(err)
 	}
+	// A credential as go-webauthn stores one, of no key: it signs nothing,
+	// but the account holds it, and its page lists it.
+	cred, err := json.Marshal(map[string]any{"id": b[:]})
+	if err != nil {
+		p.t.Fatal(err)
+	}
 	p.exec(`INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
-		VALUES (?, ?, ?, x'00', 'Passkey', 1)`, public.String(), a.ID, b[:])
+		VALUES (?, ?, ?, ?, 'Passkey', 1)`, public.String(), a.ID, b[:], cred)
 }
 
 // fields returns the form the sign-in page posts: name and typed, and

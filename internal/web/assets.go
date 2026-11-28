@@ -75,7 +75,7 @@ func Dist() fs.FS {
 	return sub
 }
 
-// The front end's three entries, the inputs vite.config.ts builds, by
+// The front end's four entries, the inputs vite.config.ts builds, by
 // their paths from the repository's root, which are also the keys Vite's
 // manifest gives them.
 const (
@@ -88,6 +88,10 @@ const (
 	// beside it, which says how strong the password typed is: a build of
 	// its own, as it holds dictionaries no other page needs.
 	passwordInput = "web/ts/password.ts"
+	// passkeyInput is the script a page with a passkey ceremony loads
+	// beside it, which runs the ceremony with the browser's own WebAuthn:
+	// a build of its own, as no other page runs one.
+	passkeyInput = "web/ts/passkey.ts"
 )
 
 // AssetKind is the element a page loads an asset with. The zero AssetKind
@@ -152,17 +156,18 @@ func (t AssetTag) CrossOrigin() bool {
 	return t.crossOrigin
 }
 
-// Assets is the front end as pages load it: the tags of its three
-// entries, the stylesheet, the script and the script of the pages that
-// set a password, and the handler that serves its files.
+// Assets is the front end as pages load it: the tags of its four
+// entries, the stylesheet, the script, the script of the pages that set
+// a password, and that of the pages with a passkey ceremony, and the
+// handler that serves its files.
 // Outside dev mode both come from a build's manifest; in dev mode, every
 // tag points at the Vite dev server. An Assets never changes once made,
 // and is safe for concurrent use. The zero Assets has no tags and serves
 // nothing, as for a build with no manifest.
 type Assets struct {
-	// style, script and password are the entries' tags: the zero AssetTag
-	// where there is none.
-	style, script, password AssetTag
+	// style, script, password and passkey are the entries' tags: the zero
+	// AssetTag where there is none.
+	style, script, password, passkey AssetTag
 	// files holds each file Handler serves, by its path in the build.
 	files map[string]file
 	// dev is the Vite dev server's origin in dev mode, and empty outside.
@@ -209,6 +214,7 @@ func NewAssets(ctx context.Context, fsys fs.FS, base config.BaseURL, dev config.
 			style:    AssetTag{kind: Stylesheet, url: origin + staticURL(styleInput), crossOrigin: true},
 			script:   AssetTag{kind: Script, url: origin + staticURL(scriptInput), crossOrigin: true},
 			password: AssetTag{kind: Script, url: origin + staticURL(passwordInput), crossOrigin: true},
+			passkey:  AssetTag{kind: Script, url: origin + staticURL(passkeyInput), crossOrigin: true},
 			dev:      origin,
 		}, nil
 	}
@@ -235,6 +241,7 @@ func NewAssets(ctx context.Context, fsys fs.FS, base config.BaseURL, dev config.
 		style:    m.tag(styleInput, Stylesheet, files),
 		script:   m.tag(scriptInput, Script, files),
 		password: m.tag(passwordInput, Script, files),
+		passkey:  m.tag(passkeyInput, Script, files),
 		files:    files,
 	}, nil
 }
@@ -270,6 +277,14 @@ func (a *Assets) ScriptTag() (AssetTag, bool) {
 // has the script's entry, and in dev mode always.
 func (a *Assets) PasswordTag() (AssetTag, bool) {
 	return a.password, a.password.url != ""
+}
+
+// PasskeyTag returns the tag of the script a page with a passkey
+// ceremony loads beside ScriptTag's, which runs it, and whether there is
+// one: outside dev mode when the build's manifest has the script's entry,
+// and in dev mode always.
+func (a *Assets) PasskeyTag() (AssetTag, bool) {
+	return a.passkey, a.passkey.url != ""
 }
 
 // DevClient returns the tag of Vite's client, which keeps a page in step
@@ -383,9 +398,11 @@ func parseManifest(raw []byte) (manifest, error) {
 			}
 		}
 	}
-	// StyleTag gives a stylesheet, and ScriptTag and PasswordTag a script,
-	// whatever the manifest says the inputs build to.
-	inputs := [...]struct{ input, ext string }{{styleInput, ".css"}, {scriptInput, ".js"}, {passwordInput, ".js"}}
+	// StyleTag gives a stylesheet, and ScriptTag, PasswordTag and
+	// PasskeyTag a script, whatever the manifest says the inputs build to.
+	inputs := [...]struct{ input, ext string }{
+		{styleInput, ".css"}, {scriptInput, ".js"}, {passwordInput, ".js"}, {passkeyInput, ".js"},
+	}
 	for _, want := range inputs {
 		if c, ok := m[want.input]; ok && c.IsEntry && path.Ext(c.File) != want.ext {
 			errs = append(errs, fmt.Errorf("%w: Vite's manifest says the input %q builds to %q, which is not a %s file",

@@ -346,9 +346,24 @@ func (m *Manage) rotate(ctx context.Context, q *storedb.Queries, ops *opLog, s S
 func (m *Manage) change(ctx context.Context, s Session, pr proof, device DeviceCookie,
 	fn func(*storedb.Queries, *opLog, account.Account) error,
 ) error {
+	return changeWith(ctx, m.store, m.signIn, s, pr, device, nil, fn)
+}
+
+// changeWith is Manage.change for any use case whose changes ask for the
+// current credential, with the store st its transaction runs in and the
+// SignIn signIn whose checks hold pr: a code, or a passkey, that is not
+// right there commits its failure alone, and is *Invalid of the field
+// wrongField names, with Wrong. A guard that is not nil judges the
+// account as the transaction reads it before pr is held, so that a change
+// the account's state refuses there, as a removal another one has
+// overtaken, is refused for that, and takes no credential; its error
+// rolls the transaction back.
+func changeWith(ctx context.Context, st *store.Store, signIn *SignIn, s Session, pr proof, device DeviceCookie,
+	guard func(account.Account) error, fn func(*storedb.Queries, *opLog, account.Account) error,
+) error {
 	user, _ := s.User()
 	wrong := false
-	err := inTx(ctx, m.store, func(q *storedb.Queries, ops *opLog) error {
+	err := inTx(ctx, st, func(q *storedb.Queries, ops *opLog) error {
 		now, ok, err := accountIn(ctx, q, user)
 		switch {
 		case err != nil:
@@ -356,7 +371,12 @@ func (m *Manage) change(ctx context.Context, s Session, pr proof, device DeviceC
 		case !ok:
 			return &Unauthenticated{}
 		}
-		right, err := m.signIn.holdCurrent(ctx, q, ops, now, pr, device)
+		if guard != nil {
+			if err := guard(now); err != nil {
+				return err
+			}
+		}
+		right, err := signIn.holdCurrent(ctx, q, ops, now, pr, device)
 		switch {
 		case err != nil:
 			return err
@@ -366,11 +386,11 @@ func (m *Manage) change(ctx context.Context, s Session, pr proof, device DeviceC
 		}
 		return fn(q, ops, now)
 	})
-	if err := m.signIn.countChanged(ctx, s.Account(), device, err); err != nil {
+	if err := signIn.countChanged(ctx, s.Account(), device, err); err != nil {
 		return err
 	}
 	if wrong {
-		return &Invalid{Field: FieldCurrentCode, Reason: Wrong}
+		return &Invalid{Field: wrongField(pr), Reason: Wrong}
 	}
 	return nil
 }

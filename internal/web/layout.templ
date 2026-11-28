@@ -12,7 +12,8 @@ import (
 
 // layout is every page around its content: the head, with the front
 // end's tags, the password script among them on a page that sets a
-// password, then a link to skip to the content, the header, with the
+// password, and the passkey script on a page with a passkey ceremony,
+// then a link to skip to the content, the header, with the
 // site's name, the theme form and, for a request with a session, the
 // form that signs it out, and main, holding the content. Its scripts
 // carry the response's nonce and, outside dev mode, the integrity of
@@ -48,6 +49,9 @@ templ layout(p page) {
 			}
 			if p.password.url != "" {
 				@scriptTag(p.password, nonce)
+			}
+			if p.passkey.url != "" {
+				@scriptTag(p.passkey, nonce)
 			}
 		</head>
 		<body>

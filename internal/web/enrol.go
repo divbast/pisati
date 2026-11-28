@@ -36,23 +36,39 @@ const codesSavedValue = "yes"
 
 // enrolView is what the enrolment page shows: its heading and the
 // sentence under it, if any; what was wrong with the form it answers, ""
-// for nothing; and the ways it offers: the passkey button, which the
-// passkey script shows; a new password, under the heading
-// passwordHeading when it has one; the link to set up an app; and the
-// form that proves the app's code.
+// for nothing; and the ways it offers: the passkey's ceremony, which the
+// passkey script runs, making one or, for a session that proves what its
+// account holds, giving one, as passkeyForm says; a new password, under
+// the heading passwordHeading when it has one; the link to set up an app;
+// and the form that proves the app's code.
 type enrolView struct {
 	title, intro, problem string
 	passkey, totp, prove  bool
+	passkeyForm           passkeyView
 	password              bool
 	passwordHeading       string
 }
 
+// enrolProblems are what was wrong with the form the enrolment page
+// answers: one of the page's own, said first, or the passkey's ceremony,
+// said beside its button.
+type enrolProblems struct {
+	problem, passkey string
+}
+
 // enrolViewOf returns the enrolment page that v describes, in l: the
 // heading and sentence of a session after a recovery, or of one that
-// proves its app, or the enrolment's own, with the sentence that says
-// the page offers more than one way when it does; and each way v offers.
+// proves its app or its passkey, or the enrolment's own, with the
+// sentence that says the page offers more than one way when it does; and
+// each way v offers. A passkey is a proof of one of the account's own
+// for a session that may only enrol, of an account that lacks nothing,
+// and else the passkey the enrolment makes, as after a recovery.
 func enrolViewOf(l msg.Lang, v app.EnrolView) enrolView {
-	e := enrolView{title: msg.EnrolTitle(l)}
+	e := enrolView{title: msg.EnrolTitle(l), passkeyForm: makePasskey(msg.EnrolPasskeyButton(l))}
+	proof := v.Scope == account.ScopeEnrol && v.Missing == account.MissingNothing
+	if proof {
+		e.passkeyForm = confirmPasskey(l, accountPath)
+	}
 	for _, c := range v.Offers {
 		switch c {
 		case app.ChoosePasskey:
@@ -72,10 +88,28 @@ func enrolViewOf(l msg.Lang, v app.EnrolView) enrolView {
 		e.title, e.intro = msg.RecoverTitle(l), msg.RecoverIntro(l)
 	case e.prove:
 		e.title, e.intro = msg.ProveTitle(l), msg.ProveIntro(l)
+	case proof && e.passkey:
+		e.title = msg.ProveTitle(l)
 	case len(v.Offers) > 1:
 		e.intro = msg.EnrolIntro(l)
 	}
 	return e
+}
+
+// offeredHere returns v with its passkey dropped from its offers when the
+// site offers no passkeys, as one served at an IP address.
+func (s *Site) offeredHere(v app.EnrolView) app.EnrolView {
+	if s.passkeys.Offered() {
+		return v
+	}
+	var kept []app.EnrolChoice
+	for _, c := range v.Offers {
+		if c != app.ChoosePasskey {
+			kept = append(kept, c)
+		}
+	}
+	v.Offers = kept
+	return v
 }
 
 // enrolPage serves the enrolment page of the request's session, as
@@ -86,9 +120,17 @@ func (s *Site) enrolPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // showEnrol answers with status and the enrolment page of r's session,
-// which says problem first, when it is not "". A page with a password
-// form loads the script that says how strong the password typed is.
+// which says problem first, when it is not "", as showEnrolWith does.
 func (s *Site) showEnrol(w http.ResponseWriter, r *http.Request, status int, problem string) {
+	s.showEnrolWith(w, r, status, enrolProblems{problem: problem})
+}
+
+// showEnrolWith answers with status and the enrolment page of r's
+// session, which says what problems holds: its own problem first, and the
+// passkey's beside its button. A page with a password form loads the
+// script that says how strong the password typed is, and one with a
+// passkey's ceremony the passkey script.
+func (s *Site) showEnrolWith(w http.ResponseWriter, r *http.Request, status int, problems enrolProblems) {
 	sess, ok := SessionFrom(r.Context())
 	if !ok {
 		s.WriteError(w, r, &app.Unauthenticated{})
@@ -104,8 +146,8 @@ func (s *Site) showEnrol(w http.ResponseWriter, r *http.Request, status int, pro
 		return
 	}
 	l := msg.English
-	e := enrolViewOf(l, v)
-	e.problem = problem
+	e := enrolViewOf(l, s.offeredHere(v))
+	e.problem, e.passkeyForm.problem = problems.problem, problems.passkey
 	levels, err := strengthLevels(l)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -113,11 +155,15 @@ func (s *Site) showEnrol(w http.ResponseWriter, r *http.Request, status int, pro
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	title, content := msg.PageTitle(l, e.title), enrolContent(l, e, levels)
+	p := s.page(r, title)
 	if e.password {
-		s.renderSettingPassword(w, r, status, title, content)
+		p.password = assetOf(s.assets.PasswordTag)
+	}
+	if e.passkey {
+		s.renderWithPasskey(w, r, status, p, content)
 		return
 	}
-	s.render(w, r, status, title, content)
+	s.renderPage(w, r, status, p, content)
 }
 
 // strengthLevels returns the words of each strength a new password's
@@ -350,7 +396,7 @@ func (s *Site) codesPage(w http.ResponseWriter, r *http.Request) {
 func (s *Site) showCodes(w http.ResponseWriter, r *http.Request, problem string) {
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
-	codes, err := s.enrolment.Codes(r.Context(), sess, flow)
+	codes, err := s.codesOf(r, sess, flow)
 	_, conflict := errors.AsType[*app.Conflict](err)
 	if errors.Is(err, app.ErrFlowGone) || conflict || err == nil && len(codes) == 0 {
 		if sess.Scope() == account.ScopeFull {
@@ -391,7 +437,7 @@ func (s *Site) codesPost(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
-	res, err := s.enrolment.Finish(r.Context(), sess, flow, saved, deviceCookie(r, s.throttle))
+	res, err := s.finishCodes(r, sess, flow, saved)
 	if inv, unticked := errors.AsType[*app.Invalid](err); unticked && inv.Field == app.FieldCodesSaved {
 		s.showCodes(w, r, msg.RecoverySavedRequired(msg.English))
 		return
@@ -401,6 +447,46 @@ func (s *Site) codesPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.finishEnrol(w, r, res)
+}
+
+// codesOf returns the recovery codes the browser's set-up, flow, holds
+// for sess: a passkey's made after a recovery, which waits on them, as
+// app.Passkeys.Codes says, or an app's, as app.Enrolment.Codes says.
+func (s *Site) codesOf(r *http.Request, sess app.Session, flow auth.Token) ([]auth.RecoveryCode, error) {
+	passkey, err := s.passkeyFlow(r, flow)
+	if err != nil {
+		return nil, err
+	}
+	if passkey {
+		return s.passkeys.Codes(r.Context(), sess, flow)
+	}
+	return s.enrolment.Codes(r.Context(), sess, flow)
+}
+
+// passkeyFlow reports whether flow names a passkey's ceremony that is
+// live, as a passkey made after a recovery waits on its codes in: while
+// the site offers passkeys.
+func (s *Site) passkeyFlow(r *http.Request, flow auth.Token) (bool, error) {
+	if !s.passkeys.Offered() {
+		return false, nil
+	}
+	k, live, err := s.flows.LiveKind(r.Context(), flow)
+	return live && k == app.FlowPasskey, err
+}
+
+// finishCodes ends the set-up flow names, once saved says its codes are
+// saved: a passkey's made after a recovery, as app.Passkeys.FinishCodes
+// says, when flow holds one, and else an app's, as app.Enrolment.Finish
+// says.
+func (s *Site) finishCodes(r *http.Request, sess app.Session, flow auth.Token, saved app.CodesSaved) (app.Result, error) {
+	passkey, err := s.passkeyFlow(r, flow)
+	if err != nil {
+		return nil, err
+	}
+	if passkey {
+		return s.passkeys.FinishCodes(r.Context(), sess, flow, saved, deviceCookie(r, s.throttle))
+	}
+	return s.enrolment.Finish(r.Context(), sess, flow, saved, deviceCookie(r, s.throttle))
 }
 
 // finishEnrol answers res, what a finished set-up comes to: the new

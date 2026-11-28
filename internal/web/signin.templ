@@ -5,17 +5,24 @@ package web
 
 import "github.com/divbast/pisati/internal/web/msg"
 
-// signInForm is the sign-in page: a plain form, which works without
-// script, posting a username and a password to /login, and the next v
-// carries, when it carries one. Each field says what it is to the
-// browser's password manager by its autocomplete. After a wrong attempt,
-// or one held back, the page says so first, keeps the username as it was
-// typed, and never fills in the password. Below the form, while anyone
-// may sign up or apply, a link to the sign-up page.
+// signInForm is the sign-in page: while the site offers passkeys, first
+// the passkey's ceremony, and a heading for the password's form below it,
+// each hidden until the passkey script shows them; then a plain form,
+// which works without script, posting a username and a password to
+// /login, and the next v carries, when it carries one. Each field says
+// what it is to the browser's password manager by its autocomplete, the
+// username's that the browser may fill a passkey in it too. After a
+// wrong attempt, or one held back, the page says so first, keeps the
+// username as it was typed, and never fills in the password. Below the
+// form, while anyone may sign up or apply, a link to the sign-up page.
 templ signInForm(l msg.Lang, v signInView) {
 	<h1>{ msg.SignInTitle(l) }</h1>
 	if v.problem != "" {
 		<p role="alert">{ v.problem }</p>
+	}
+	if v.passkeys {
+		@passkeyForm(l, v.passkey)
+		<h2 hidden data-passkey-shown>{ msg.PasswordSignInHeading(l) }</h2>
 	}
 	<form method="post" action="/login">
 		if v.next != "" {
@@ -27,7 +34,11 @@ templ signInForm(l msg.Lang, v signInView) {
 				id="username"
 				name="username"
 				type="text"
-				autocomplete="username"
+				if v.passkeys {
+					autocomplete="username webauthn"
+				} else {
+					autocomplete="username"
+				}
 				required
 				if v.username != "" {
 					value={ v.username }
@@ -50,7 +61,9 @@ templ signInForm(l msg.Lang, v signInView) {
 // field takes a TOTP code or a recovery code, which holds letters, so it
 // asks for no numeric keypad; its autocomplete lets the browser fill in a
 // code it has; a phone's keyboard neither capitalises nor corrects it.
-// What was wrong with the code before, if anything, comes first.
+// What was wrong with the code before, if anything, comes first. For an
+// account that holds a passkey, the passkey's ceremony follows, in place
+// of the code, its button hidden until the passkey script shows it.
 templ codeForm(l msg.Lang, v codeView) {
 	<h1>{ msg.SecondStepTitle(l) }</h1>
 	<p id="code-intro">{ msg.SecondStepIntro(l) }</p>
@@ -76,16 +89,20 @@ templ codeForm(l msg.Lang, v codeView) {
 		</div>
 		<button type="submit">{ msg.SignInButton(l) }</button>
 	</form>
+	if v.passkeys {
+		@passkeyForm(l, v.passkey)
+	}
 }
 
 // provePasskey asks for the account's passkey, after a password that was
 // right, for an account with a passkey and no TOTP key, which a password
-// alone never reaches. Its button is hidden: the passkey script shows it,
-// once it can run the ceremony, and a browser without script sees the
-// heading alone.
-templ provePasskey(l msg.Lang) {
+// alone never reaches: the passkey's ceremony, which then signs in on its
+// own, carrying the next v carries. Its button is hidden: the passkey
+// script shows it, once it can run the ceremony, and a browser without
+// script sees the heading alone.
+templ provePasskey(l msg.Lang, v passkeyView) {
 	<h1>{ msg.ProveTitle(l) }</h1>
-	<button type="button" hidden>{ msg.PasskeySignInButton(l) }</button>
+	@passkeyForm(l, v)
 }
 
 // startOver is the page of a step that has ended: why, and a link to sign

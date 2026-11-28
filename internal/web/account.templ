@@ -34,6 +34,9 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 		<p>{ msg.SignOutOthersOffer(l) }</p>
 		@signOutOthersForm(l)
 	}
+	if v.passkeys {
+		@passkeysSection(l, v)
+	}
 	<section aria-labelledby="password-heading">
 		<h2 id="password-heading">{ msg.PasswordHeading(l) }</h2>
 		if v.password {
@@ -115,26 +118,40 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 }
 
 // currentField is the field a form that changes how the account signs in
-// asks for first, as ask says: the current password, which the browser's
-// password manager may fill, or the code of the authenticator app, which
-// asks a phone for its numeric keypad. form names the form, so that each
-// field's id is the page's own.
+// asks for first, as ask says, as currentFieldWith draws it, with nothing
+// wrong with it.
 templ currentField(l msg.Lang, ask app.Ask, form string) {
+	@currentFieldWith(l, ask, form, "")
+}
+
+// currentFieldWith is the field a form that changes how the account signs
+// in asks for first, as ask says: the current password, which the
+// browser's password manager may fill, or the code of the authenticator
+// app, which asks a phone for its numeric keypad. form names the form, so
+// that each field's id is the page's own. What was wrong with it, problem,
+// when it is not "", is said beside it, and the field is marked invalid.
+templ currentFieldWith(l msg.Lang, ask app.Ask, form, problem string) {
 	switch ask {
 		case app.AskPassword:
 			<div>
 				<label for={ form + "-current" }>{ msg.PasswordLabel(l) }</label>
+				@fieldProblem(form+"-current-error", problem)
 				<input
 					id={ form + "-current" }
 					name={ string(app.FieldCurrentPassword) }
 					type="password"
 					autocomplete="current-password"
 					required
+					if problem != "" {
+						aria-invalid="true"
+						aria-describedby={ form + "-current-error" }
+					}
 				/>
 			</div>
 		case app.AskCode:
 			<div>
 				<label for={ form + "-current" }>{ msg.CodeLabel(l) }</label>
+				@fieldProblem(form+"-current-error", problem)
 				<input
 					id={ form + "-current" }
 					name={ string(app.FieldCurrentCode) }
@@ -142,9 +159,109 @@ templ currentField(l msg.Lang, ask app.Ask, form string) {
 					inputmode="numeric"
 					autocomplete="one-time-code"
 					required
+					if problem != "" {
+						aria-invalid="true"
+						aria-describedby={ form + "-current-error" }
+					}
 				/>
 			</div>
 		case app.AskPasskey:
+	}
+}
+
+// fieldProblem says problem, what was wrong with a field, beside it, in a
+// paragraph of the id the field is described by; nothing for "".
+templ fieldProblem(id, problem string) {
+	if problem != "" {
+		<p id={ id } role="alert">{ problem }</p>
+	}
+}
+
+// passkeysSection lists the account's passkeys: each one's name, when it
+// was added and last used, the form that renames it, and the one that
+// removes it, which asks first for the current credential, or, for an
+// account with neither a password nor an app, for one of its passkeys,
+// through the passkey script; then, below PasskeysPerAccount, the form
+// that begins a new one's add, which asks for the current credential so
+// too. Above the list, the request for a second passkey, when one passkey
+// is all that proves two factors. What was wrong with a form is said
+// beside its field.
+templ passkeysSection(l msg.Lang, v accountView) {
+	<section aria-labelledby="passkeys-heading">
+		<h2 id="passkeys-heading">{ msg.PasskeysHeading(l) }</h2>
+		if v.prompt {
+			<p>{ msg.SecondPasskeyPrompt(l) }</p>
+		}
+		if len(v.keys) > 0 {
+			<ul>
+				for _, k := range v.keys {
+					<li>
+						<p id={ "passkey-" + k.id }>{ k.name }</p>
+						<p>{ k.added }</p>
+						<p>{ k.lastUsed }</p>
+						@renamePasskeyFormOf(l, k, v.fieldProblem.on(renamePasskeyForm(k.id)))
+						@changePasskeyForm(l, v.asks, passkeyPath(k.id, "remove"), removePasskeyForm(k.id),
+							msg.RemoveButton(l), "passkey-"+k.id, v.fieldProblem.on(removePasskeyForm(k.id)))
+					</li>
+				}
+			</ul>
+		}
+		if v.canAdd {
+			@changePasskeyForm(l, v.asks, accountPasskeysPath, addPasskeyForm, msg.AddPasskeyButton(l), "",
+				v.fieldProblem.on(addPasskeyForm))
+		}
+	</section>
+}
+
+// renamePasskeyFormOf is the plain form that renames k: its name field,
+// holding k's name, what was wrong with the name beside it, and the
+// button, which k's name line describes.
+templ renamePasskeyFormOf(l msg.Lang, k passkeyItem, problem string) {
+	<form method="post" action={ templ.SafeURL(passkeyPath(k.id, "rename")) }>
+		<div>
+			<label for={ renamePasskeyForm(k.id) }>{ msg.NameLabel(l) }</label>
+			@fieldProblem(renamePasskeyForm(k.id)+"-error", problem)
+			<input
+				id={ renamePasskeyForm(k.id) }
+				name="name"
+				type="text"
+				maxlength="64"
+				autocomplete="off"
+				required
+				value={ k.name }
+				if problem != "" {
+					aria-invalid="true"
+					aria-describedby={ renamePasskeyForm(k.id) + "-error" }
+				}
+			/>
+		</div>
+		<button type="submit" aria-describedby={ "passkey-" + k.id }>{ msg.RenameButton(l) }</button>
+	</form>
+}
+
+// changePasskeyForm is a form that changes the account's passkeys, posting
+// to action, named form, its button labelled label and described by
+// describedBy when it is not "": a plain form asking first for the
+// current password or code, as ask says, what was wrong with it beside
+// it; or, for an account that asks for a passkey, the ceremony of one of
+// its passkeys, a step-up's, whose credential the form posts, what was
+// wrong with it beside its button.
+templ changePasskeyForm(l msg.Lang, ask app.Ask, action, form, label, describedBy, problem string) {
+	if ask == app.AskPasskey {
+		@passkeyForm(l, passkeyView{
+			id: form, action: action, options: confirmPasskeyPath + optionsSuffix, ceremony: getPasskey, label: label,
+			describedBy: describedBy, problem: problem,
+		})
+	} else {
+		<form method="post" action={ templ.SafeURL(action) }>
+			@currentFieldWith(l, ask, form, problem)
+			<button
+				type="submit"
+				if describedBy != "" {
+					aria-describedby={ describedBy }
+				}
+			>{ label }</button>
+		</form>
 	}
 }
 

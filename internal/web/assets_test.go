@@ -29,6 +29,7 @@ const (
 	stylesheet     = "assets/layers-CzttEyLW.css"
 	script         = "assets/main-BvRk9kiK.js"
 	passwordScript = "assets/password-Dk3s9aQ1.js"
+	passkeyScript  = "assets/passkey-Hq7v2LmT.js"
 	manifest       = `{
   "web/css/layers.css": {
     "file": "assets/layers-CzttEyLW.css",
@@ -48,6 +49,12 @@ const (
     "name": "password",
     "src": "web/ts/password.ts",
     "isEntry": true
+  },
+  "web/ts/passkey.ts": {
+    "file": "assets/passkey-Hq7v2LmT.js",
+    "name": "passkey",
+    "src": "web/ts/passkey.ts",
+    "isEntry": true
   }
 }`
 	immutable = "public, max-age=31536000, immutable"
@@ -63,6 +70,7 @@ func build(manifest string) fstest.MapFS {
 		stylesheet:                    {Data: []byte("@layer reset{*{box-sizing:border-box}}")},
 		script:                        {Data: []byte(`document.documentElement.dataset.theme="auto";`)},
 		passwordScript:                {Data: []byte(`/*! the packages' terms */document.title="";`)},
+		passkeyScript:                 {Data: []byte(`document.body.dataset.passkey="";`)},
 		"assets/stale-Q1w2e3r4.js":    {Data: []byte("an older build's file")},
 		".vite/stale-Q1w2e3r4.js":     {Data: []byte("not the build's")},
 		"PLACEHOLDER":                 {Data: []byte("keeps go:embed compiling")},
@@ -128,6 +136,7 @@ var tags = []struct {
 	{name: "StyleTag", of: (*web.Assets).StyleTag},
 	{name: "ScriptTag", of: (*web.Assets).ScriptTag},
 	{name: "PasswordTag", of: (*web.Assets).PasswordTag},
+	{name: "PasskeyTag", of: (*web.Assets).PasskeyTag},
 }
 
 func TestAssetsHashedImmutableWithSRI(t *testing.T) {
@@ -143,6 +152,10 @@ func TestAssetsHashedImmutableWithSRI(t *testing.T) {
 		{name: "ScriptTag", of: (*web.Assets).ScriptTag, file: script, kind: web.Script, contentType: "text/javascript; charset=utf-8"},
 		{
 			name: "PasswordTag", of: (*web.Assets).PasswordTag, file: passwordScript, kind: web.Script,
+			contentType: "text/javascript; charset=utf-8",
+		},
+		{
+			name: "PasskeyTag", of: (*web.Assets).PasskeyTag, file: passkeyScript, kind: web.Script,
 			contentType: "text/javascript; charset=utf-8",
 		},
 	} {
@@ -310,6 +323,7 @@ func TestNewAssetsRefusesAnInputOfTheWrongKind(t *testing.T) {
 		"web/css/layers.css": `{"web/css/layers.css": {"file": "assets/main-BvRk9kiK.js", "isEntry": true}}`,
 		"web/ts/main.ts":     `{"web/ts/main.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
 		"web/ts/password.ts": `{"web/ts/password.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
+		"web/ts/passkey.ts":  `{"web/ts/passkey.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
 	} {
 		t.Run(input, func(t *testing.T) {
 			a, err := web.NewAssets(t.Context(), build(m), baseURL(t, "https://blog.example.org"), config.Dev{})
@@ -369,6 +383,7 @@ func TestDevModeOnlyOnLocalhost(t *testing.T) {
 				{name: "ScriptTag", input: "web/ts/main.ts", of: (*web.Assets).ScriptTag, kind: web.Script},
 				{name: "StyleTag", input: "web/css/layers.css", of: (*web.Assets).StyleTag, kind: web.Stylesheet},
 				{name: "PasswordTag", input: "web/ts/password.ts", of: (*web.Assets).PasswordTag, kind: web.Script},
+				{name: "PasskeyTag", input: "web/ts/passkey.ts", of: (*web.Assets).PasskeyTag, kind: web.Script},
 			} {
 				tag, ok := want.of(a)
 				if !ok {
@@ -421,9 +436,9 @@ func viteInputs(t *testing.T) []string {
 	return inputs
 }
 
-// TestTagsAreViteInputs checks that StyleTag, ScriptTag and PasswordTag
-// answer for exactly the inputs vite.config.ts builds: a stylesheet and
-// two scripts, by the keys Vite's manifest gives them.
+// TestTagsAreViteInputs checks that StyleTag, ScriptTag, PasswordTag and
+// PasskeyTag answer for exactly the inputs vite.config.ts builds: a
+// stylesheet and three scripts, by the keys Vite's manifest gives them.
 func TestTagsAreViteInputs(t *testing.T) {
 	inputs := viteInputs(t)
 	if len(inputs) != len(tags) {
@@ -455,7 +470,8 @@ func TestTagsOnlyForTheBuildInputs(t *testing.T) {
 			"web/ts/other.ts": {"file": "assets/main-BvRk9kiK.js", "isEntry": true}}`,
 		"the inputs, as chunks alone": `{"web/css/layers.css": {"file": "assets/layers-CzttEyLW.css"},
 			"web/ts/main.ts": {"file": "assets/main-BvRk9kiK.js"},
-			"web/ts/password.ts": {"file": "assets/password-Dk3s9aQ1.js"}}`,
+			"web/ts/password.ts": {"file": "assets/password-Dk3s9aQ1.js"},
+			"web/ts/passkey.ts": {"file": "assets/passkey-Hq7v2LmT.js"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := production(t, build(m))

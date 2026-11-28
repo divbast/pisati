@@ -217,6 +217,42 @@ func (q *Queries) FailClaimedFlow(ctx context.Context, arg FailClaimedFlowParams
 	return attempts, err
 }
 
+const failClaimedFlowSaving = `-- name: FailClaimedFlowSaving :one
+UPDATE flows
+SET attempts = attempts + 1,
+    spent_at = CASE WHEN attempts + 1 >= CAST(?1 AS INTEGER) THEN spent_at ELSE NULL END,
+    payload = ?2, first_factor = ?3
+WHERE id = ?4 AND spent_at = CAST(?5 AS INTEGER)
+RETURNING attempts
+`
+
+type FailClaimedFlowSavingParams struct {
+	Tries       int64
+	Payload     []byte
+	FirstFactor sql.NullString
+	ID          int64
+	ClaimedAt   int64
+}
+
+// FailClaimedFlowSaving counts a failed attempt on the flow id, as
+// FailClaimedFlow does, and stores payload, sealed, and first_factor as
+// its state, in the one statement, so that the state the failure leaves
+// holds nothing the attempt used. It returns the attempts counted: no row
+// when the claim is no longer the one made at claimed_at, or the flow is
+// gone.
+func (q *Queries) FailClaimedFlowSaving(ctx context.Context, arg FailClaimedFlowSavingParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, failClaimedFlowSaving,
+		arg.Tries,
+		arg.Payload,
+		arg.FirstFactor,
+		arg.ID,
+		arg.ClaimedAt,
+	)
+	var attempts int64
+	err := row.Scan(&attempts)
+	return attempts, err
+}
+
 const flowClaimHeld = `-- name: FlowClaimHeld :one
 SELECT EXISTS (SELECT 1 FROM flows WHERE id = ?1 AND spent_at = CAST(?2 AS INTEGER)) AS held
 `
@@ -312,6 +348,25 @@ func (q *Queries) InsertFlow(ctx context.Context, arg InsertFlowParams) (int64, 
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const liveFlowKind = `-- name: LiveFlowKind :one
+SELECT kind FROM flows WHERE id_hash = ?1 AND spent_at IS NULL AND expires_at > ?2
+`
+
+type LiveFlowKindParams struct {
+	IDHash []byte
+	Now    int64
+}
+
+// LiveFlowKind returns the kind of the flow whose token hashes to id_hash,
+// unless it is spent or has expired at now: no row when there is no such
+// flow.
+func (q *Queries) LiveFlowKind(ctx context.Context, arg LiveFlowKindParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, liveFlowKind, arg.IDHash, arg.Now)
+	var kind string
+	err := row.Scan(&kind)
+	return kind, err
 }
 
 const saveClaimedFlow = `-- name: SaveClaimedFlow :execrows

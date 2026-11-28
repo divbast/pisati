@@ -216,6 +216,7 @@ type Site struct {
 	setup       *app.Setup
 	signups     *app.Signups
 	invites     *app.Invites
+	passkeys    *app.Passkeys
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -308,6 +309,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Invites.Made() != nil {
 		missing("Invites", "Invites that app.NewInvites made")
 	}
+	if d.Passkeys.Made() != nil {
+		missing("Passkeys", "Passkeys that app.NewPasskeys made")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -319,6 +323,7 @@ func NewSite(d Deps) (*Site, error) {
 		sessions:    d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
+		passkeys: d.Passkeys,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -347,6 +352,36 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "POST "+signInPath, &Public{}, httpx.Isolated, httpx.FormLimit, s.signInLimit(http.HandlerFunc(s.signInPost)))
 	s.Route(mux, "GET "+codePath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.codePage)))
 	s.Route(mux, "POST "+codePath, &Public{}, httpx.Isolated, httpx.FormLimit, s.signInLimit(http.HandlerFunc(s.codePost)))
+	// The passkey ceremonies: each one's options, and the form its
+	// response is posted with, which pass the sign-in's limiter, as every
+	// step of a sign-in and every check of a credential does, with a body
+	// a passkey's response fits in. No cache keeps any of them: the
+	// options start a ceremony of the browser's own.
+	for path, h := range map[string]http.HandlerFunc{
+		signInPasskeyPath + optionsSuffix: s.signInPasskeyOptions,
+		signInPasskeyPath:                 s.signInPasskey,
+		codePasskeyPath + optionsSuffix:   s.codePasskeyOptions,
+		codePasskeyPath:                   s.codePasskey,
+	} {
+		s.Route(mux, "POST "+path, &Public{}, httpx.Isolated, httpx.PasskeyLimit, s.signInLimit(storeNothing(h)))
+	}
+	for path, h := range map[string]http.HandlerFunc{
+		enrolPasskeyPath + optionsSuffix:   s.enrolPasskeyOptions,
+		enrolPasskeyPath:                   s.enrolPasskey,
+		confirmPasskeyPath + optionsSuffix: s.confirmPasskeyOptions,
+		confirmPasskeyPath:                 s.confirmPasskey,
+	} {
+		s.Route(mux, "POST "+path, &Enrolling{}, httpx.Isolated, httpx.PasskeyLimit, s.signInLimit(storeNothing(h)))
+	}
+	for path, h := range map[string]http.HandlerFunc{
+		accountPasskeysPath:         s.addPasskey,
+		accountPasskeyRenamePattern: s.renamePasskey,
+		accountPasskeyRemovePattern: s.removePasskey,
+	} {
+		s.Route(mux, "POST "+path, &SignedIn{}, httpx.Isolated, httpx.PasskeyLimit, s.signInLimit(storeNothing(h)))
+	}
+	s.Route(mux, "GET "+accountPasskeyNewPath, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.addPasskeyPage)))
 	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
 	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
 	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))
@@ -502,8 +537,9 @@ type page struct {
 	next                     localPath
 	style, script, devClient asset
 	// password is the script of a page that sets a password, which the
-	// page loads beside script: none for any other page.
-	password asset
+	// page loads beside script: none for any other page; and passkey that
+	// of a page with a passkey ceremony, while the site offers passkeys.
+	password, passkey asset
 	// signedIn is whether the request came with a session, which the
 	// header then offers to sign out.
 	signedIn bool

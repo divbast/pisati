@@ -126,12 +126,12 @@ func (k ResetKind) purpose() (LinkPurpose, bool) {
 // beside a *Conflict.
 var (
 	// ErrResetNeedsMethods is a reset of the password alone of an account
-	// that does not sign in with a password and an authenticator app and
-	// nothing else: without an app it would keep no second factor, and
-	// beside a passkey or a provider the enrolment would ask for no new
-	// password. A reset of every method serves it.
-	ErrResetNeedsMethods = errors.New("only the password of an account that signs in with a password and an " +
-		"authenticator app alone can be reset on its own")
+	// that would keep no second factor beside a new password: one that
+	// signs in with a password alone, or with a provider and nothing to
+	// prove a second factor beside it, and one with no password. A reset of
+	// every method serves it.
+	ErrResetNeedsMethods = errors.New("only the password of an account that keeps a second factor beside it can be " +
+		"reset on its own")
 	// ErrResetTurnedOff is a reset of an account that is turned off,
 	// which could not use the link: it is turned on first.
 	ErrResetTurnedOff = errors.New("the account is turned off, so it could not use a reset link")

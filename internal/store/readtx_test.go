@@ -4,12 +4,14 @@
 package store_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
@@ -68,7 +70,14 @@ var sqlcArg = regexp.MustCompile(`sqlc\.n?arg\(\w+\)`)
 // as SQLite runs it: its comments dropped, and each of sqlc's macros a ?.
 func inviteQueries(t *testing.T) map[string]string {
 	t.Helper()
-	b, err := os.ReadFile("queries/invites.sql")
+	return queriesIn(t, "invites.sql")
+}
+
+// queriesIn returns each query the file path of the queries names, by
+// its name, as inviteQueries does invites.sql's.
+func queriesIn(t *testing.T, path string) map[string]string {
+	t.Helper()
+	b, err := fs.ReadFile(os.DirFS("queries"), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +107,7 @@ func inviteQueries(t *testing.T) map[string]string {
 // none scans the table.
 func TestInviteQueryPlans(t *testing.T) {
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
-	queries := inviteQueries(t)
-	for name, index := range map[string]string{
+	wantPlans(t, s, "invites.sql", inviteQueries(t), map[string]string{
 		"ListInvitesOf":  "SEARCH i USING INDEX invites_by_maker (maker_id=? AND rowid<?)",
 		"ShownInvitesOf": "SEARCH i USING INDEX invites_by_maker (maker_id=?)",
 		"LiveInvitesOf":  "SEARCH invites USING INDEX invites_by_maker (maker_id=?)",
@@ -107,10 +115,37 @@ func TestInviteQueryPlans(t *testing.T) {
 		"InviteOf":       "SEARCH invites USING INDEX sqlite_autoindex_invites_1 (public_id=?)",
 		"ListAllInvites": "SEARCH i USING INTEGER PRIMARY KEY (rowid<?)",
 		"AnyInviteOf":    "SEARCH invites USING INDEX sqlite_autoindex_invites_1 (public_id=?)",
-	} {
+	})
+}
+
+// TestPasskeyQueryPlans: each query that reads or counts an account's
+// passkeys searches them by their account's index, passkeys_by_user, so
+// that it reads the account's own rows alone; the one that finds a
+// credential's account searches the credential ID's unique index; those
+// that change one passkey search its public ID's unique index or its key;
+// and none scans the table.
+func TestPasskeyQueryPlans(t *testing.T) {
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	wantPlans(t, s, "passkeys.sql", queriesIn(t, "passkeys.sql"), map[string]string{
+		"UserPasskeys":  "INDEX passkeys_by_user (user_id=?)",
+		"CountPasskeys": "INDEX passkeys_by_user (user_id=?)",
+		"PasskeyOwner":  "SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_2 (credential_id=?)",
+		"RenamePasskey": "SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (public_id=?)",
+		"DeletePasskey": "SEARCH passkeys USING INDEX sqlite_autoindex_passkeys_1 (public_id=?)",
+		"UsePasskey":    "SEARCH passkeys USING INTEGER PRIMARY KEY (rowid=?)",
+		"UserHandle":    "SEARCH users USING INTEGER PRIMARY KEY (rowid=?)",
+	})
+}
+
+// wantPlans fails the test unless the plan of each query of queries, from
+// file, that want names holds the step want gives it, and no plan scans a
+// table.
+func wantPlans(t *testing.T, s *store.Store, file string, queries map[string]string, want map[string]string) {
+	t.Helper()
+	for name, index := range want {
 		query, ok := queries[name]
 		if !ok {
-			t.Errorf("invites.sql has no query %s", name)
+			t.Errorf("%s has no query %s", file, name)
 			continue
 		}
 		// A NULL for each parameter: the plan is made before any is bound.

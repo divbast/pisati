@@ -14,11 +14,27 @@ import (
 
 // confirmView is what the page where a visitor confirms it is them shows:
 // the next its form carries, "" for none; what was wrong with the
-// attempt it answers, "" for nothing; and whether it has the form of a
-// password and an app's code, as an account with both signs in.
+// attempt it answers, "" for nothing; whether it has the form of a
+// password and an app's code, as an account with both signs in; and
+// whether it offers one of the account's passkeys, with the passkey's
+// form, which says beside its button what was wrong with the passkey.
 type confirmView struct {
 	next, problem string
 	form          bool
+	passkeys      bool
+	passkey       passkeyView
+}
+
+// confirmViewOf returns the confirm page of sess, carrying next, which
+// offers the account's passkey while the site offers passkeys and the
+// account holds one, saying passkeyProblem beside it, when it is not "".
+func (s *Site) confirmViewOf(sess app.Session, next, passkeyProblem string) confirmView {
+	v := confirmView{next: next, form: confirmable(sess)}
+	if s.passkeys.Offered() && sess.Account().Methods.Passkeys > 0 {
+		v.passkeys, v.passkey = true, confirmPasskey(msg.English, next)
+		v.passkey.problem = passkeyProblem
+	}
+	return v
 }
 
 // confirmable reports whether the confirm page offers sess's account its
@@ -43,13 +59,19 @@ func (s *Site) confirmPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.showConfirm(w, r, http.StatusOK, confirmView{next: nextIn(r.URL.Query()).field(), form: confirmable(sess)})
+	s.showConfirm(w, r, http.StatusOK, s.confirmViewOf(sess, nextIn(r.URL.Query()).field(), ""))
 }
 
-// showConfirm answers with status and the confirm page that v describes.
+// showConfirm answers with status and the confirm page that v describes,
+// which loads the passkey script when it offers a passkey.
 func (s *Site) showConfirm(w http.ResponseWriter, r *http.Request, status int, v confirmView) {
 	l := msg.English
-	s.render(w, r, status, msg.PageTitle(l, msg.ConfirmTitle(l)), confirmContent(l, v))
+	p := s.page(r, msg.PageTitle(l, msg.ConfirmTitle(l)))
+	if v.passkeys {
+		s.renderWithPasskey(w, r, status, p, confirmContent(l, v))
+		return
+	}
+	s.renderPage(w, r, status, p, confirmContent(l, v))
 }
 
 // confirmPost answers the confirm page's form: the password and the code,
@@ -82,7 +104,7 @@ func (s *Site) confirmPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := msg.English
-	again := confirmView{next: next.field(), form: confirmable(sess)}
+	again := s.confirmViewOf(sess, next.field(), "")
 	switch res := res.(type) {
 	case *app.SignedIn:
 		replaceCookie(w.Header(), &res.Session)

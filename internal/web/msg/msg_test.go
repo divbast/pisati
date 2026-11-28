@@ -600,3 +600,29 @@ func TestSecurityTextsApproved(t *testing.T) {
 		}
 	}
 }
+
+func TestPasskeyTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	at := time.Date(2026, time.November, 26, 14, 5, 0, 0, time.UTC)
+	for name, c := range map[string]struct{ got, want string }{
+		"PasskeyFailed":         {msg.PasskeyFailed(en), "The passkey didn't work. Try again, or sign in another way."},
+		"PasskeyUnsupported":    {msg.PasskeyUnsupported(en), "This browser can't use passkeys. Sign in another way."},
+		"PasswordSignInHeading": {msg.PasswordSignInHeading(en), "Or use your username and password"},
+		"PasskeysHeading":       {msg.PasskeysHeading(en), "Passkeys"},
+		"PasskeyAdded":          {msg.PasskeyAdded(en, at), "Added 26 November 2026, 14:05 UTC"},
+		"PasskeyLastUsed":       {msg.PasskeyLastUsed(en, at), "Last used 26 November 2026, 14:05 UTC"},
+		"PasskeyNeverUsed":      {msg.PasskeyNeverUsed(en), "Not used yet"},
+		"NameLabel":             {msg.NameLabel(en), "Name"},
+		"RenameButton":          {msg.RenameButton(en), "Rename"},
+		"AddPasskeyButton":      {msg.AddPasskeyButton(en), "Add a passkey"},
+		"SecondPasskeyPrompt": {
+			msg.SecondPasskeyPrompt(en), "You have one passkey. Add another, so you can still sign in if you lose this device.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}

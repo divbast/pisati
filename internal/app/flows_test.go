@@ -5,6 +5,7 @@ package app_test
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -14,8 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
+
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
@@ -36,8 +40,9 @@ var flowKinds = []struct {
 	{app.FlowNewCodes, 30 * time.Minute, "new-codes"},
 }
 
-// stateOf returns a state of kind k. The flowKinds whose states later tasks
-// add take a second step's state, which Start refuses for them.
+// stateOf returns a state of kind k, for an account. The flowKinds whose
+// states later tasks add take a second step's state, which Start refuses
+// for them.
 func stateOf(t testing.TB, k app.FlowKind) app.FlowState {
 	t.Helper()
 	switch k {
@@ -45,9 +50,32 @@ func stateOf(t testing.TB, k app.FlowKind) app.FlowState {
 		return confirmedSetup(t)
 	case app.FlowNewCodes:
 		return &app.NewCodesState{Codes: confirmedSetup(t).Codes}
-	case app.FlowSecondStep, app.FlowPasskey, app.FlowProvider:
+	case app.FlowPasskey:
+		return &app.PasskeyState{Purpose: app.PasskeyStepUp, Data: ceremonyData(t)}
+	case app.FlowSecondStep, app.FlowProvider:
 	}
 	return &app.SecondStepState{First: app.FirstPassword}
+}
+
+// base64URL returns b as WebAuthn spells bytes: base64url, without
+// padding.
+func base64URL(b []byte) string {
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// ceremonyData returns what a passkey ceremony keeps between its options
+// and its finish: a new challenge, the relying party, and user
+// verification required.
+func ceremonyData(t testing.TB) webauthn.SessionData {
+	t.Helper()
+	var c [32]byte
+	if _, err := rand.Read(c[:]); err != nil {
+		t.Fatal(err)
+	}
+	return webauthn.SessionData{
+		Challenge: base64URL(c[:]), RelyingPartyID: "blog.example", UserID: c[:], UserVerification: "required",
+		Expires: at.Add(app.PasskeyLifetime),
+	}
 }
 
 // totpSetup returns the state of a TOTP set-up with a new key, not yet
@@ -219,7 +247,7 @@ func TestFlowCookie(t *testing.T) {
 				t.Errorf("CookieName = %q, want %q", got, tc.name)
 			}
 			for _, kind := range flowKinds {
-				if kind.kind == app.FlowPasskey || kind.kind == app.FlowProvider {
+				if kind.kind == app.FlowProvider {
 					continue
 				}
 				c, err := flows.Start(t.Context(), auth.Token{}, kind.kind, app.ForUser(1), firefoxOnMac, stateOf(t, kind.kind))
@@ -276,7 +304,7 @@ func TestFlowBoundToBrowser(t *testing.T) {
 
 func TestFlowExpires(t *testing.T) {
 	for _, kind := range flowKinds {
-		if kind.kind == app.FlowPasskey || kind.kind == app.FlowProvider {
+		if kind.kind == app.FlowProvider {
 			continue
 		}
 		t.Run(kind.spelt, func(t *testing.T) {
@@ -390,6 +418,109 @@ func TestFlowRoundTripKeepsSecrets(t *testing.T) {
 	again, _ := w.load(t, tok, app.FlowTOTPSetup)
 	if st, ok := again.State.(*app.TOTPSetupState); !ok || st.Codes[0].Reveal() != confirmed.Codes[0].Reveal() {
 		t.Error("a second load gave other codes")
+	}
+}
+
+// TestFlowPasskeyRoundTrip: a passkey ceremony's state, a sign-in's for
+// no account and an add's for one, and a second step that holds a
+// passkey's challenge beside its first factor, each come back from the
+// database as they were saved.
+func TestFlowPasskeyRoundTrip(t *testing.T) {
+	w := newFlowWorld(t)
+	signIn := &app.PasskeyState{Purpose: app.PasskeySignIn, Data: ceremonyData(t)}
+	signIn.Data.UserID = nil
+	c, err := w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForNoUser(), firefoxOnMac, signIn)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	tok := token(t, c.Value)
+	f, ok := w.load(t, tok, app.FlowPasskey)
+	if !ok || !sameState(f.State, signIn) {
+		t.Fatalf("the sign-in's ceremony loaded as %+v, %t; want %+v", f.State, ok, signIn)
+	}
+	if _, mine := f.User(); mine {
+		t.Error("the sign-in's ceremony names an account")
+	}
+	pending := pendingPasskey(t)
+	if err := w.flows.Save(t.Context(), tok, pending); err != nil {
+		t.Fatalf("Save of a passkey waiting on its codes: %v", err)
+	}
+	if f, ok = w.load(t, tok, app.FlowPasskey); !ok || !sameState(f.State, pending) {
+		t.Fatalf("the passkey waiting on its codes loaded as %+v, %t", f.State, ok)
+	}
+	begun := &app.PasskeyState{Purpose: app.PasskeyAdd, CredentialChecked: true}
+	_, tok = w.start(t, tok, app.FlowPasskey, begun)
+	if f, ok = w.load(t, tok, app.FlowPasskey); !ok || !sameState(f.State, begun) {
+		t.Fatalf("an add begun after the current credential loaded as %+v, %t", f.State, ok)
+	}
+	second := &app.SecondStepState{First: app.FirstPassword, Passkey: ceremonyData(t)}
+	_, tok = w.start(t, tok, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	if err := w.flows.Save(t.Context(), tok, second); err != nil {
+		t.Fatalf("Save of a second step's passkey challenge: %v", err)
+	}
+	if f, ok = w.load(t, tok, app.FlowSecondStep); !ok || !sameState(f.State, second) {
+		t.Fatalf("the second step loaded as %+v, %t; want its passkey's challenge kept", f.State, ok)
+	}
+}
+
+// TestFlowFailWith: a failure counted with a new state leaves the flow
+// holding that state, given back while tries are left and kept spent at
+// the last; a claim that no longer holds counts nothing; a state of
+// another kind is refused.
+func TestFlowFailWith(t *testing.T) {
+	w := newFlowWorld(t)
+	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep,
+		&app.SecondStepState{First: app.FirstPassword, Passkey: ceremonyData(t)})
+	cleared := &app.SecondStepState{First: app.FirstPassword}
+	for want := 1; want >= 0; want-- {
+		var left int
+		w.claim(t, tok, app.FlowSecondStep, func(q *storedb.Queries, c app.Claimed) error {
+			var err error
+			left, err = w.flows.FailWith(t.Context(), q, c, 2, cleared)
+			return err
+		})
+		f, ok := w.load(t, tok, app.FlowSecondStep)
+		if !ok || left != want || f.Spent != (want == 0) || !sameState(f.State, cleared) {
+			t.Errorf("FailWith left %d tries, the flow spent %t, holding %+v; want %d, spent at the last, the state given",
+				left, f.Spent, f.State, want)
+		}
+	}
+	if err := w.s.InTx(t.Context(), func(q *storedb.Queries) error {
+		_, err := w.flows.FailWith(t.Context(), q, app.Claimed{}, 2, cleared)
+		return err
+	}); err == nil {
+		t.Error("FailWith of the zero Claimed: no error")
+	}
+	_, other := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	w.claim(t, other, app.FlowSecondStep, func(q *storedb.Queries, c app.Claimed) error {
+		if _, err := w.flows.FailWith(t.Context(), q, c, 2, totpSetup(t)); err == nil {
+			t.Error("FailWith with a state of another kind: no error")
+		}
+		return nil
+	})
+}
+
+// TestFlowLiveKind: a flow's kind is read while it is live, and not once
+// it is spent or has expired, nor for a token with no flow.
+func TestFlowLiveKind(t *testing.T) {
+	w := newFlowWorld(t)
+	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
+	if k, live, err := w.flows.LiveKind(t.Context(), tok); err != nil || !live || k != app.FlowTOTPSetup {
+		t.Errorf("LiveKind = %s, %t, %v; want totp-setup", k, live, err)
+	}
+	for name, none := range map[string]auth.Token{"no token": {}, "a token with no flow": randomToken(t)} {
+		if _, live, err := w.flows.LiveKind(t.Context(), none); err != nil || live {
+			t.Errorf("LiveKind of %s = %t, %v; want none", name, live, err)
+		}
+	}
+	w.claim(t, tok, app.FlowTOTPSetup, func(*storedb.Queries, app.Claimed) error { return nil })
+	if _, live, err := w.flows.LiveKind(t.Context(), tok); err != nil || live {
+		t.Errorf("LiveKind of a spent flow = %t, %v; want none", live, err)
+	}
+	_, tok = w.start(t, tok, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	w.clock.set(at.Add(app.SecondStepLifetime))
+	if _, live, err := w.flows.LiveKind(t.Context(), tok); err != nil || live {
+		t.Errorf("LiveKind of an expired flow = %t, %v; want none", live, err)
 	}
 }
 
@@ -664,7 +795,34 @@ func TestStartRefuses(t *testing.T) {
 			return w.flows.Start(t.Context(), auth.Token{}, 0, app.ForUser(1), firefoxOnMac, second)
 		},
 		"a kind whose state this version does not hold": func() (http.Cookie, error) {
-			return w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForNoUser(), firefoxOnMac, second)
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowProvider, app.ForNoUser(), firefoxOnMac, second)
+		},
+		"a passkey ceremony of no purpose": func() (http.Cookie, error) {
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForNoUser(), firefoxOnMac,
+				&app.PasskeyState{Data: ceremonyData(t)})
+		},
+		"a passkey ceremony with no challenge": func() (http.Cookie, error) {
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForNoUser(), firefoxOnMac,
+				&app.PasskeyState{Purpose: app.PasskeySignIn})
+		},
+		"a step-up's ceremony marked as begun after the current credential": func() (http.Cookie, error) {
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForUser(1), firefoxOnMac,
+				&app.PasskeyState{Purpose: app.PasskeyStepUp, Data: ceremonyData(t), CredentialChecked: true})
+		},
+		"a passkey waiting on codes short of a set": func() (http.Cookie, error) {
+			st := pendingPasskey(t)
+			st.Codes = st.Codes[1:]
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForUser(1), firefoxOnMac, st)
+		},
+		"codes with no passkey waiting on them": func() (http.Cookie, error) {
+			st := pendingPasskey(t)
+			st.Made = webauthn.Credential{}
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForUser(1), firefoxOnMac, st)
+		},
+		"a passkey waiting on its codes in a sign-in": func() (http.Cookie, error) {
+			st := pendingPasskey(t)
+			st.Purpose = app.PasskeySignIn
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForNoUser(), firefoxOnMac, st)
 		},
 		"new codes short of a set": func() (http.Cookie, error) {
 			codes := confirmedSetup(t).Codes
@@ -908,7 +1066,12 @@ func sameState(a, b app.FlowState) bool {
 	switch x := a.(type) {
 	case *app.SecondStepState:
 		y, ok := b.(*app.SecondStepState)
-		return ok && x.First == y.First
+		return ok && x.First == y.First && sameCeremony(x.Passkey, y.Passkey)
+	case *app.PasskeyState:
+		y, ok := b.(*app.PasskeyState)
+		return ok && x.Purpose == y.Purpose && x.CredentialChecked == y.CredentialChecked && sameCeremony(x.Data, y.Data) &&
+			string(x.Made.ID) == string(y.Made.ID) && string(x.Made.PublicKey) == string(y.Made.PublicKey) &&
+			x.Name == y.Name && sameCodes(x.Codes, y.Codes)
 	case *app.TOTPSetupState:
 		y, ok := b.(*app.TOTPSetupState)
 		if !ok || string(x.Key.Raw()) != string(y.Key.Raw()) || x.Confirmed != y.Confirmed || x.Used != y.Used ||
@@ -921,6 +1084,40 @@ func sameState(a, b app.FlowState) bool {
 		return ok && sameCodes(x.Codes, y.Codes)
 	default:
 		return false
+	}
+}
+
+// sameCeremony reports whether a and b are the same ceremony's data: its
+// challenge, relying party, user, credentials allowed, user verification
+// and expiry.
+func sameCeremony(a, b webauthn.SessionData) bool {
+	if len(a.AllowedCredentialIDs) != len(b.AllowedCredentialIDs) {
+		return false
+	}
+	for i := range a.AllowedCredentialIDs {
+		if string(a.AllowedCredentialIDs[i]) != string(b.AllowedCredentialIDs[i]) {
+			return false
+		}
+	}
+	return a.Challenge == b.Challenge && a.RelyingPartyID == b.RelyingPartyID && string(a.UserID) == string(b.UserID) &&
+		a.UserVerification == b.UserVerification && a.Expires.Equal(b.Expires)
+}
+
+// pendingPasskey returns the state of a passkey an add has made, which
+// waits on the new set of recovery codes it holds.
+func pendingPasskey(t testing.TB) *app.PasskeyState {
+	t.Helper()
+	var id [32]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		t.Fatal(err)
+	}
+	name, err := account.ParsePasskeyName("Laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &app.PasskeyState{
+		Purpose: app.PasskeyAdd, Data: ceremonyData(t), Made: webauthn.Credential{ID: id[:], PublicKey: id[:]}, Name: name,
+		Codes: confirmedSetup(t).Codes,
 	}
 }
 
@@ -991,6 +1188,15 @@ func FuzzFlowState(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
+	ceremony, err := app.EncodeFlow(app.FlowPasskey, app.ForNoUser(), digest, &app.PasskeyState{
+		Purpose: app.PasskeySignIn, Data: webauthn.SessionData{
+			Challenge: base64URL(digestBytes), RelyingPartyID: "blog.example", UserVerification: "required",
+		},
+	})
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(ceremony, int64(0), digestBytes, uint8(1), keyBytes, []byte{}, false, int64(0), int8(0))
 	f.Add(second, int64(7), digestBytes, uint8(1), keyBytes, []byte{}, false, int64(0), int8(0))
 	f.Add(newCodes, int64(3), digestBytes, uint8(5), keyBytes, codeBytes, false, int64(0), int8(0))
 	f.Add(checked, int64(3), digestBytes, uint8(6), keyBytes, codeBytes[:30], false, int64(0), int8(0))
@@ -1043,10 +1249,29 @@ func FuzzFlowState(f *testing.F) {
 				setup.Codes = append(setup.Codes, c)
 			}
 		}
+		// A passkey's ceremony, its challenge the key's bytes, its purpose
+		// the low bits of first, and, when the set-up holds codes, a
+		// passkey made with the digest's bytes as its ID, waiting on them.
+		ceremony := webauthn.SessionData{
+			Challenge: base64URL(key), RelyingPartyID: "blog.example", UserID: digestIn, UserVerification: "required",
+		}
+		passkey := &app.PasskeyState{
+			Purpose: app.PasskeyPurpose(first % 4), Data: ceremony, CredentialChecked: first&4 != 0, Codes: setup.Codes,
+		}
+		if len(setup.Codes) > 0 {
+			passkey.Made = webauthn.Credential{ID: digestIn, PublicKey: key}
+			passkey.Name = account.DefaultPasskeyName()
+		}
+		// A second step holds a passkey's ceremony only with its challenge.
+		second := &app.SecondStepState{First: app.FirstFactor(first % 4)}
+		if confirmed && ceremony.Challenge != "" {
+			second.Passkey = ceremony
+		}
 		for k, st := range map[app.FlowKind]app.FlowState{
-			app.FlowSecondStep: &app.SecondStepState{First: app.FirstFactor(first % 4)},
+			app.FlowSecondStep: second,
 			app.FlowTOTPSetup:  setup,
 			app.FlowNewCodes:   &app.NewCodesState{Codes: setup.Codes},
+			app.FlowPasskey:    passkey,
 		} {
 			b, err := app.EncodeFlow(k, who, d, st)
 			if err != nil {

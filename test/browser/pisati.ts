@@ -23,6 +23,13 @@ import { run, seed, type Ran, type User } from "./users.ts";
  */
 export type SetUp = "token" | "none";
 
+/**
+ * The host a test's Pisati is served at, which its base URL names:
+ * "127.0.0.1", as most tests' is; or "localhost", a domain name, as a
+ * passkey's ceremony needs, which a browser refuses on an address.
+ */
+export type Host = "127.0.0.1" | "localhost";
+
 /** A Pisati serving one test. */
 export interface Pisati {
   /** Where it serves its pages, and the base URL it is set to. */
@@ -211,7 +218,8 @@ async function setupTokenOf(
  * environment is only what it is given here: the base URL, both
  * listeners on loopback, the state directory, an empty configuration
  * directory, so that it reads nothing from /etc/pisati or the suite's
- * own environment, and the setup token setUp gives it, if any. What it
+ * own environment, and the setup token setUp gives it, if any. Its base
+ * URL names host, and it listens on 127.0.0.1 whatever host is. What it
  * logs goes to pisati.log in dir. It starts with users, which seed writes
  * into its database first, with browserseed from seeder.
  */
@@ -219,11 +227,11 @@ export async function serve(
   binary: string,
   seeder: string,
   dir: string,
-  given: Readonly<{ users: readonly User[]; setUp: SetUp }>,
+  given: Readonly<{ users: readonly User[]; setUp: SetUp; host: Host }>,
   use: (p: Pisati) => Promise<void>,
 ): Promise<void> {
   const [publicPort, internalPort] = await freePorts();
-  const url = `http://127.0.0.1:${publicPort}`;
+  const url = `http://${given.host}:${publicPort}`;
   const state = join(dir, "state");
   const configuration = join(dir, "configuration");
   await mkdir(state, { mode: 0o700 });

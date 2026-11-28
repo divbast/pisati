@@ -18,7 +18,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
 
-import { serve, type Pisati, type SetUp } from "./pisati.ts";
+import { serve, type Host, type Pisati, type SetUp } from "./pisati.ts";
 import type { User } from "./users.ts";
 
 /** The options the configuration sets for every test. */
@@ -45,14 +45,20 @@ async function attachLog(testInfo: TestInfo, dir: string): Promise<void> {
  * The browser tests' test: each gets a Pisati of its own, pisati, whose
  * URL is the test's baseURL, so that page.goto("/login") visits it, and
  * which starts with the users the test asks for, with test.use, none by
- * default, and a setup token, unless the test asks for setUp "none".
+ * default, and a setup token, unless the test asks for setUp "none". It
+ * is served at 127.0.0.1, unless the test asks for host "localhost", as a
+ * test of passkeys does.
  */
-export const test = base.extend<{ pisati: Pisati; users: readonly User[]; setUp: SetUp }, Options>({
+export const test = base.extend<
+  { pisati: Pisati; users: readonly User[]; setUp: SetUp; host: Host },
+  Options
+>({
   pisatiBinary: ["", { option: true, scope: "worker" }],
   seedBinary: ["", { option: true, scope: "worker" }],
   users: [[], { option: true }],
   setUp: ["token", { option: true }],
-  pisati: async ({ pisatiBinary, seedBinary, users, setUp }, use, testInfo) => {
+  host: ["127.0.0.1", { option: true }],
+  pisati: async ({ pisatiBinary, seedBinary, users, setUp, host }, use, testInfo) => {
     if (pisatiBinary === "" || seedBinary === "") {
       throw new Error(
         "no pisati or browserseed binary: run the suite with just browser, which builds both",
@@ -60,7 +66,7 @@ export const test = base.extend<{ pisati: Pisati; users: readonly User[]; setUp:
     }
     const dir = await mkdtemp(join(tmpdir(), "pisati-browser-"));
     try {
-      await serve(pisatiBinary, seedBinary, dir, { users, setUp }, use);
+      await serve(pisatiBinary, seedBinary, dir, { users, setUp, host }, use);
       if (testInfo.status !== testInfo.expectedStatus) {
         await attachLog(testInfo, dir);
       }

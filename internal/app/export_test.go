@@ -5,14 +5,83 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"time"
+
+	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/webauthn"
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/passkeytest"
 	"github.com/divbast/pisati/internal/store/storedb"
 	"github.com/divbast/pisati/internal/throttle"
 )
+
+// GivePasskey makes a passkey for the account user with a, and stores it
+// as AddFinish stores one, named name, but in a transaction of its own,
+// with no ceremony's flow, and nothing else changed or recorded, as an
+// account that holds a passkey already is set up for a test. It returns
+// the passkey's public ID.
+func (p *Passkeys) GivePasskey(ctx context.Context, user auth.UserID, a *passkeytest.Authenticator, name string) (account.PublicID,
+	error,
+) {
+	var id account.PublicID
+	err := p.store.InTx(ctx, func(q *storedb.Queries) error {
+		acct, ok, err := accountIn(ctx, q, user)
+		if err != nil || !ok {
+			return fmt.Errorf("no account %d: %w", user, err)
+		}
+		u, _, err := p.userOf(ctx, q, acct)
+		if err != nil {
+			return err
+		}
+		creation, data, err := p.wa.BeginRegistration(u,
+			webauthn.WithCredentialParameters(webauthn.CredentialParametersRecommendedL3()))
+		if err != nil {
+			return err
+		}
+		opts, err := json.Marshal(creation.Response)
+		if err != nil {
+			return err
+		}
+		resp, err := a.Create(opts, passkeytest.Answer{})
+		if err != nil {
+			return err
+		}
+		parsed, err := protocol.ParseCredentialCreationResponseBytes(resp)
+		if err != nil {
+			return err
+		}
+		cred, err := p.wa.CreateCredential(u, *data, parsed)
+		if err != nil {
+			return err
+		}
+		n, err := account.ParsePasskeyName(name)
+		if err != nil {
+			return err
+		}
+		var b [16]byte
+		if _, err := io.ReadFull(p.rnd, b[:]); err != nil {
+			return err
+		}
+		if id, err = account.NewPublicID(b); err != nil {
+			return err
+		}
+		raw, err := json.Marshal(cred)
+		if err != nil {
+			return err
+		}
+		return q.InsertPasskey(ctx, storedb.InsertPasskeyParams{
+			PublicID: id.String(), UserID: int64(user), CredentialID: cred.ID, Credential: raw, Name: n.String(),
+			CreatedAt: p.clock().UnixMilli(),
+		})
+	})
+	return id, err
+}
 
 // CheckPassword is checkPassword, for the tests.
 func (c *Credentials) CheckPassword(raw string, u account.Username) (auth.Password, error) {
@@ -222,7 +291,7 @@ func (t *Throttle) Record(ctx context.Context, w Who, device DeviceCookie, o thr
 	return retryAfter, admitted, nil
 }
 
-// OffersFor is offers, for the tests.
+// OffersFor is offers, for the tests, of a session a sign-in began.
 func OffersFor(scope account.Scope, a account.Account) ([]EnrolChoice, error) {
-	return offers(scope, a)
+	return offers(scope, a, startSignIn)
 }

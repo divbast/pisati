@@ -7,9 +7,11 @@ import (
 	"context"
 	"crypto/sha512"
 	"encoding/base64"
+	"fmt"
 	"html"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,8 +24,10 @@ import (
 // refuses. Its stylesheet and script tags each name a file the image
 // serves, with the integrity value of exactly that file, which only a
 // build whose manifest Pisati read can give: without one, the page
-// renders without either. The site is given a setup token, with which it
-// serves its pages while it has no owner.
+// renders without either. It has two scripts, the site's own and the
+// passkey ceremonies', as the site, at localhost, offers passkeys. The
+// site is given a setup token, with which it serves its pages while it
+// has no owner.
 func TestSignInPageServed(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
@@ -52,8 +56,10 @@ func TestSignInPageServed(t *testing.T) {
 		`csp="`+baseURL+`/_/csp-report"`, resp.Header.Get("Reporting-Endpoints"))
 
 	page := string(resp.Body)
-	loadsBuilt(ctx, t, checks, s, page, "link", "href", map[string]string{"rel": "stylesheet"})
-	loadsBuilt(ctx, t, checks, s, page, "script", "src", map[string]string{"type": "module"})
+	loadsBuilt(ctx, t, checks, s, page, "link", "href", map[string]string{"rel": "stylesheet"}, 1)
+	scripts := loadsBuilt(ctx, t, checks, s, page, "script", "src", map[string]string{"type": "module"}, 2)
+	checks.True("one of the sign-in page's scripts is the passkey ceremonies'", slices.ContainsFunc(scripts,
+		func(src string) bool { return strings.HasPrefix(src, "/static/assets/passkey-") }), strings.Join(scripts, ", "))
 }
 
 // Two regular expressions read the few elements loadsBuilt looks for
@@ -64,13 +70,14 @@ var (
 	attribute = regexp.MustCompile(`(?is)([a-z][a-z-]*)(?:\s*=\s*"([^"]*)")?`)
 )
 
-// loadsBuilt checks that page has exactly one <tag> with every attribute
-// in with, whose attribute src names a file under /static/ and whose
-// integrity holds sha384- and a digest; and that the file s serves at src
-// is exactly what that digest is of.
-func loadsBuilt(ctx context.Context, tb testing.TB, checks *harness.Checks, s *harness.Serving, page, tag, src string, with map[string]string) {
+// loadsBuilt checks that page has exactly n <tag>s with every attribute
+// in with, each of whose attribute src names a file under /static/ and
+// whose integrity holds sha384- and a digest; and that the file s serves
+// at each src is exactly what its digest is of. It returns each src.
+func loadsBuilt(ctx context.Context, tb testing.TB, checks *harness.Checks, s *harness.Serving, page, tag, src string,
+	with map[string]string, n int,
+) []string {
 	tb.Helper()
-	what := "the sign-in page's <" + tag + ">"
 	var found []map[string]string
 	for _, m := range startTag.FindAllStringSubmatch(page, -1) {
 		if !strings.EqualFold(m[1], tag) {
@@ -84,23 +91,29 @@ func loadsBuilt(ctx context.Context, tb testing.TB, checks *harness.Checks, s *h
 			found = append(found, attrs)
 		}
 	}
-	if len(found) != 1 {
-		checks.True("the sign-in page has one <"+tag+"> that loads the build", false, harness.Clip(page))
-		return
+	if len(found) != n {
+		checks.True(fmt.Sprintf("the sign-in page has %d <%s> that load the build", n, tag), false, harness.Clip(page))
+		return nil
 	}
-	url, sri := found[0][src], found[0]["integrity"]
-	checks.True(what+" loads a file under /static/", strings.HasPrefix(url, "/static/"), harness.Clip(url))
-	checks.True(what+" has an integrity value", strings.HasPrefix(sri, "sha384-"), harness.Clip(sri))
-	if !strings.HasPrefix(url, "/static/") {
-		return
+	urls := make([]string, 0, n)
+	for _, attrs := range found {
+		url, sri := attrs[src], attrs["integrity"]
+		urls = append(urls, url)
+		what := "the sign-in page's <" + tag + "> of " + url
+		checks.True(what+" loads a file under /static/", strings.HasPrefix(url, "/static/"), harness.Clip(url))
+		checks.True(what+" has an integrity value", strings.HasPrefix(sri, "sha384-"), harness.Clip(sri))
+		if !strings.HasPrefix(url, "/static/") {
+			continue
+		}
+		resp, err := s.Get(ctx, url, nil)
+		harness.Answers(tb, "GET "+url+", which "+what+" loads, answers 200", http.StatusOK, resp, err)
+		if err != nil {
+			continue
+		}
+		sum := sha512.Sum384(resp.Body)
+		harness.Equal(checks, what+"'s integrity value is the file's own", "sha384-"+base64.StdEncoding.EncodeToString(sum[:]), sri)
 	}
-	resp, err := s.Get(ctx, url, nil)
-	harness.Answers(tb, "GET "+url+", which "+what+" loads, answers 200", http.StatusOK, resp, err)
-	if err != nil {
-		return
-	}
-	sum := sha512.Sum384(resp.Body)
-	harness.Equal(checks, what+"'s integrity value is the file's own", "sha384-"+base64.StdEncoding.EncodeToString(sum[:]), sri)
+	return urls
 }
 
 // matches reports whether attrs holds every attribute in with, with its

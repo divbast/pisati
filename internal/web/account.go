@@ -59,13 +59,15 @@ type sessionView struct {
 
 // accountView is what the sign-in and security page shows: the notices
 // this session shows; what was wrong with the form it answers, "" for
-// nothing; whether it offers to sign out everywhere else; whether the
-// account has a password and an app; whether it shows the recovery codes,
-// how many are left, in the catalogue's words, and whether that is few;
-// what its forms ask for first; and its sessions.
+// nothing, or, beside one form's field, as fieldProblem names it;
+// whether it offers to sign out everywhere else; whether the account has
+// a password and an app; whether it shows the recovery codes, how many
+// are left, in the catalogue's words, and whether that is few; what its
+// forms ask for first; and its sessions.
 type accountView struct {
 	notices         []string
 	problem         string
+	fieldProblem    accountProblem
 	offer           bool
 	password, totp  bool
 	codes, codesLow bool
@@ -75,6 +77,49 @@ type accountView struct {
 	// invites is whether the account may make invites, and so the page
 	// links to its invites page.
 	invites bool
+	// passkeys is whether the page shows the account's passkeys, as it
+	// does while the site offers them; keys are its passkeys; prompt
+	// whether it asks for a second one, as it does when one passkey is all
+	// that proves two factors; and canAdd whether it offers to add one, as
+	// it does below PasskeysPerAccount.
+	passkeys       bool
+	keys           []passkeyItem
+	prompt, canAdd bool
+}
+
+// passkeyItem is one passkey as the page lists it: its public ID, and its
+// name, when it was added and when it was last used, in the catalogue's
+// words.
+type passkeyItem struct {
+	id, name, added, lastUsed string
+}
+
+// accountProblem is what was wrong with one form of the page, said beside
+// its field: the form, as addPasskeyForm, renamePasskeyForm and
+// removePasskeyForm name it, and the text. The zero accountProblem is
+// none, and a problem of no form is said first, as the page's own.
+type accountProblem struct {
+	form, text string
+}
+
+// The names of the passkeys' forms of the page, which its elements' ids
+// start with.
+const addPasskeyForm = "add-passkey"
+
+// renamePasskeyForm returns the name of the form that renames the passkey
+// whose public ID is id.
+func renamePasskeyForm(id string) string { return "rename-" + id }
+
+// removePasskeyForm returns the name of the form that removes the passkey
+// whose public ID is id.
+func removePasskeyForm(id string) string { return "remove-" + id }
+
+// on returns what was wrong with the form named form, "" for nothing.
+func (p accountProblem) on(form string) string {
+	if p.form != form {
+		return ""
+	}
+	return p.text
 }
 
 // accountPage serves the sign-in and security page: the notices this
@@ -90,10 +135,18 @@ func (s *Site) accountPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // showAccount answers with status and the sign-in and security page of
-// r's session, which says problem first, when it is not "". It loads the
-// script that says how strong a new password is when the page has the
-// form that changes the password.
+// r's session, which says problem first, when it is not "", as
+// showAccountWith does.
 func (s *Site) showAccount(w http.ResponseWriter, r *http.Request, status int, problem string) {
+	s.showAccountWith(w, r, status, accountProblem{text: problem})
+}
+
+// showAccountWith answers with status and the sign-in and security page
+// of r's session, which says problem: first, for a problem of no form,
+// and beside the form's field for one of a form. It loads the script that
+// says how strong a new password is when the page has the form that
+// changes the password, and the passkey script when it shows passkeys.
+func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status int, problem accountProblem) {
 	sess, ok := SessionFrom(r.Context())
 	if !ok {
 		s.WriteError(w, r, &app.Unauthenticated{})
@@ -122,10 +175,10 @@ func (s *Site) showAccount(w http.ResponseWriter, r *http.Request, status int, p
 	}
 	l := msg.English
 	v := accountView{
-		problem:  problem,
-		offer:    r.URL.Query().Has(changedQuery),
-		password: a.Methods.Password,
-		totp:     a.Methods.TOTP,
+		fieldProblem: problem,
+		offer:        r.URL.Query().Has(changedQuery),
+		password:     a.Methods.Password,
+		totp:         a.Methods.TOTP,
 		// Codes stand in for the app beside a password alone.
 		codes:     a.Methods.Password && a.Methods.TOTP,
 		codesLeft: msg.RecoveryLeft(l, left),
@@ -150,6 +203,15 @@ func (s *Site) showAccount(w http.ResponseWriter, r *http.Request, status int, p
 			this:     info.ID == sess.PublicID(),
 		})
 	}
+	if problem.form == "" {
+		v.problem, v.fieldProblem = problem.text, accountProblem{}
+	}
+	if s.passkeys.Offered() {
+		if err := s.listPasskeys(r, a, &v); err != nil {
+			s.WriteError(w, r, err)
+			return
+		}
+	}
 	levels, err := strengthLevels(l)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -157,11 +219,41 @@ func (s *Site) showAccount(w http.ResponseWriter, r *http.Request, status int, p
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	title, content := msg.PageTitle(l, msg.SecurityTitle(l)), accountContent(l, v, levels)
+	p := s.page(r, title)
 	if v.password {
-		s.renderSettingPassword(w, r, status, title, content)
+		p.password = assetOf(s.assets.PasswordTag)
+	}
+	if v.passkeys {
+		s.renderWithPasskey(w, r, status, p, content)
 		return
 	}
-	s.render(w, r, status, title, content)
+	s.renderPage(w, r, status, p, content)
+}
+
+// listPasskeys puts the passkeys of a, r's session's account, in v, as
+// the page lists them, with whether it asks for a second one: when a
+// single passkey is all that proves two factors, as when the account has
+// no password and app beside it.
+func (s *Site) listPasskeys(r *http.Request, a account.Account, v *accountView) error {
+	l := msg.English
+	infos, err := s.passkeys.List(r.Context(), a.ID)
+	if err != nil {
+		return err
+	}
+	v.passkeys = true
+	for _, info := range infos {
+		item := passkeyItem{
+			id: info.ID.String(), name: info.Name.String(), added: msg.PasskeyAdded(l, info.Added),
+			lastUsed: msg.PasskeyNeverUsed(l),
+		}
+		if at, used := info.LastUsed(); used {
+			item.lastUsed = msg.PasskeyLastUsed(l, at)
+		}
+		v.keys = append(v.keys, item)
+	}
+	v.prompt = len(infos) == 1 && (!a.Methods.Password || !a.Methods.TOTP)
+	v.canAdd = len(infos) < account.PasskeysPerAccount
+	return nil
 }
 
 // noticeText returns n's text in l, as the catalogue words its kind, with

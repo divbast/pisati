@@ -20,6 +20,10 @@ const (
 	JSONLimit ByteLimit = 1 << 20
 	// CSPReportLimit is for a browser's report of a CSP violation: 16 KiB.
 	CSPReportLimit ByteLimit = 16 << 10
+	// PasskeyLimit is for a passkey ceremony: its options, asked for with
+	// no body, and its response, the JSON of the browser's credential, which
+	// a form posts, a few KB with attestation none: 64 KiB.
+	PasskeyLimit ByteLimit = 64 << 10
 )
 
 // BodyLimit holds a request's body to n bytes. A request that declares a

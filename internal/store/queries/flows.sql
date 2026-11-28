@@ -94,6 +94,26 @@ RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, cr
 DELETE FROM flows WHERE user_id = ? AND kind = 'second-step' AND first_factor = 'password'
 RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at;
 
+-- name: FailClaimedFlowSaving :one
+-- FailClaimedFlowSaving counts a failed attempt on the flow id, as
+-- FailClaimedFlow does, and stores payload, sealed, and first_factor as
+-- its state, in the one statement, so that the state the failure leaves
+-- holds nothing the attempt used. It returns the attempts counted: no row
+-- when the claim is no longer the one made at claimed_at, or the flow is
+-- gone.
+UPDATE flows
+SET attempts = attempts + 1,
+    spent_at = CASE WHEN attempts + 1 >= CAST(sqlc.arg(tries) AS INTEGER) THEN spent_at ELSE NULL END,
+    payload = sqlc.arg(payload), first_factor = sqlc.arg(first_factor)
+WHERE id = sqlc.arg(id) AND spent_at = CAST(sqlc.arg(claimed_at) AS INTEGER)
+RETURNING attempts;
+
+-- name: LiveFlowKind :one
+-- LiveFlowKind returns the kind of the flow whose token hashes to id_hash,
+-- unless it is spent or has expired at now: no row when there is no such
+-- flow.
+SELECT kind FROM flows WHERE id_hash = sqlc.arg(id_hash) AND spent_at IS NULL AND expires_at > sqlc.arg(now);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

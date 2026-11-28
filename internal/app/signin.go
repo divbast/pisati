@@ -1047,8 +1047,8 @@ func (s *SignIn) countChanged(ctx context.Context, acct account.Account, device 
 
 // proof is what a check of the current credential found before the
 // change it guards, which holdCurrent ends inside the change's
-// transaction: *passwordProof or *codeProof. Each is a pointer type, so a
-// value of the struct alone is no proof.
+// transaction: *passwordProof, *codeProof or *passkeyProof. Each is a
+// pointer type, so a value of the struct alone is no proof.
 //
 //sumtype:decl
 type proof interface {
@@ -1068,14 +1068,42 @@ type codeProof struct {
 	code auth.Code
 }
 
+// passkeyProof is an assertion of one of the account's passkeys, for an
+// account with neither a password nor an app, which only the change's
+// transaction checks, with check, as it takes the ceremony's flow: check
+// reports whether it proves the account, as that transaction reads it,
+// and holds what the operator's log tells of a refusal in ops. A passkey
+// is never guessed, so no counter of the throttle's judges it.
+type passkeyProof struct {
+	check func(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account) (bool, error)
+}
+
 func (*passwordProof) proof() {}
 func (*codeProof) proof()     {}
+func (*passkeyProof) proof()  {}
 
 // Each variant is a proof as a pointer, and only as one.
 var (
 	_ proof = (*passwordProof)(nil)
 	_ proof = (*codeProof)(nil)
+	_ proof = (*passkeyProof)(nil)
 )
+
+// wrongField returns the field whose answer is Wrong when pr, a proof
+// holdCurrent did not hold, was not right: the app's code's, or the
+// passkey's. A password changed since it was checked is answered by
+// countChanged, as the password's.
+func wrongField(pr proof) Field {
+	switch pr.(type) {
+	case *passkeyProof:
+		return FieldPasskey
+	case *passwordProof:
+		return FieldCurrentPassword
+	case *codeProof:
+		return FieldCurrentCode
+	}
+	return FieldCurrentCode
+}
 
 // proveCurrent checks current, the current credential a form gave for
 // acct, as it was typed, before the change it guards, as what Asks says
@@ -1180,6 +1208,11 @@ func (s *SignIn) holdCurrent(ctx context.Context, q *storedb.Queries, ops *opLog
 			ops.add(func(ctx context.Context) { s.refusedLog(ctx, at, acct.PublicID.String()) })
 		}
 		return right, nil
+	case *passkeyProof:
+		if pr == nil || pr.check == nil {
+			break
+		}
+		return pr.check(ctx, q, ops, acct)
 	}
 	return false, fmt.Errorf("a current credential's proof of the type %T is none that app.SignIn knows, %s", pr, bug)
 }
@@ -1392,6 +1425,18 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, at *attempt, ac
 	case !admitted:
 		return &Throttled{RetryAfter: wait}, errThrottled
 	}
+	return s.signedIn(ctx, q, at, acct, m, agent, old, device)
+}
+
+// signedIn signs acct, an active account as the transaction q runs in
+// reads it, in with m, from agent and the browser whose device cookie is
+// device, inside that transaction, as finish describes for an active
+// account, and consults no counter of the throttle's: as a passkey's
+// sign-in, which nothing guesses, is signed in, and as finish signs one in
+// once the throttle has recorded it.
+func (s *SignIn) signedIn(ctx context.Context, q *storedb.Queries, at *attempt, acct account.Account, m auth.Method,
+	agent auth.Agent, old Session, device DeviceCookie,
+) (Result, error) {
 	if err := s.sessions.destroyIn(ctx, q, &at.ops, old, endSignedInAgain); err != nil {
 		return nil, err
 	}

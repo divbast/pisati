@@ -337,3 +337,23 @@ func TestServeWarnsOfASharedSetupToken(t *testing.T) {
 		t.Errorf("serve exited %d", code)
 	}
 }
+
+// TestServeTellsOfPasskeysOff: a site served at an IP address offers no
+// passkeys, as a browser refuses a passkey's ceremony there, and serve
+// says so once as it starts, naming the setting; a site served at a
+// domain name says nothing of it.
+func TestServeTellsOfPasskeysOff(t *testing.T) {
+	for base, want := range map[string]int{"http://127.0.0.1:%d": 1, "http://localhost:%d": 0} {
+		s := newSite(t)
+		s.env["PISATI_SERVER_BASE_URL"] = fmt.Sprintf(base, s.public)
+		v := s.serve(t)
+		found := v.stdout.logged(t, "passkeys not offered")
+		if len(found) != want {
+			t.Errorf("serve at %s logged %v, want %d records of it", base, found, want)
+			continue
+		}
+		if want == 1 && (found[0]["level"] != "INFO" || found[0]["setting"] != "server.base_url (PISATI_SERVER_BASE_URL)") {
+			t.Errorf("serve at %s logged %v, want it at info, naming the setting", base, found)
+		}
+	}
+}

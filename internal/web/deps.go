@@ -28,9 +28,10 @@ import (
 //     ended, for /metrics: telemetry.Providers.SignIns;
 //   - Sessions, Accounts, Settings, SecurityLog, Flows, Credentials,
 //     Throttle, SignIn, Notices, Enrolment, StepUp, Manage, Links, Setup,
-//     Signups and Invites are the use cases of the accounts the site's
-//     pages serve; Setup also says whether the site is set up, without
-//     which its pages say it is not.
+//     Signups, Invites and Passkeys are the use cases of the accounts the
+//     site's pages serve; Setup also says whether the site is set up,
+//     without which its pages say it is not, and Passkeys whether the site
+//     offers passkeys, without which its pages offer none.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
@@ -55,6 +56,7 @@ type Deps struct {
 	Setup       *app.Setup
 	Signups     *app.Signups
 	Invites     *app.Invites
+	Passkeys    *app.Passkeys
 }
 
 // Limiters are the per-IP limiters of the account pages, each a Limiter

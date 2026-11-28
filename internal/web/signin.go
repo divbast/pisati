@@ -28,19 +28,25 @@ const (
 
 // signInView is what the sign-in page shows: the username to fill its
 // field with, as it was typed; the next its form carries, "" for none;
-// what was wrong with the attempt it answers, "" for nothing; and whether
-// it offers the sign-up page, as it does while anyone may sign up or
-// apply.
+// what was wrong with the attempt it answers, "" for nothing; whether it
+// offers the sign-up page, as it does while anyone may sign up or apply;
+// and whether it offers a passkey, with the passkey's form, and what was
+// wrong with the passkey it answers, said beside the passkey's button.
 type signInView struct {
 	username, next, problem string
-	signUp                  bool
+	signUp, passkeys        bool
+	passkey                 passkeyView
+	passkeyProblem          string
 }
 
 // codeView is what a second step's page shows: the next its form
-// carries, "" for none, and what was wrong with the code it answers, ""
-// for nothing.
+// carries, "" for none; what was wrong with the code it answers, "" for
+// nothing; and whether it offers the account's passkey in place of the
+// code, with the passkey's form.
 type codeView struct {
 	next, problem string
+	passkeys      bool
+	passkey       passkeyView
 }
 
 // nextPage is the page a sign-in goes to once it is done, as the sign-in
@@ -93,7 +99,10 @@ func (s *Site) signInPage(w http.ResponseWriter, r *http.Request) {
 
 // showSignIn answers with status and the sign-in page that v describes,
 // which offers the sign-up page while the site's sign-up mode, as it is
-// now, lets anyone sign up or apply.
+// now, lets anyone sign up or apply, and a passkey while the site offers
+// passkeys, whose ceremony starts the browser's autofill as the page
+// loads while the browser is in the middle of no flow of another kind,
+// as app.Passkeys.Autofill says.
 func (s *Site) showSignIn(w http.ResponseWriter, r *http.Request, status int, v signInView) {
 	set, err := s.settings.Get(r.Context())
 	if err != nil {
@@ -102,8 +111,18 @@ func (s *Site) showSignIn(w http.ResponseWriter, r *http.Request, status int, v 
 	}
 	v.signUp = set.Signup != account.SignupClosed
 	l := msg.English
+	if v.passkeys = s.passkeys.Offered(); v.passkeys {
+		flow, _ := flowToken(r, s.flows)
+		autofill, err := s.passkeys.Autofill(r.Context(), flow)
+		if err != nil {
+			s.WriteError(w, r, err)
+			return
+		}
+		v.passkey = signInPasskey(l, v.next)
+		v.passkey.autofill, v.passkey.problem = autofill, v.passkeyProblem
+	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, status, msg.PageTitle(l, msg.SignInTitle(l)), signInForm(l, v))
+	s.renderWithPasskey(w, r, status, s.page(r, msg.PageTitle(l, msg.SignInTitle(l))), signInForm(l, v))
 }
 
 // heldBack readies the answer to a sign-in's step that the throttle held
@@ -158,7 +177,9 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &res.Flow)
 		redirectTo(w, next.on(codePath))
 	case *app.NeedPasskey:
-		s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.ProveTitle(l)), provePasskey(l))
+		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+		s.renderWithPasskey(w, r, http.StatusOK, s.page(r, msg.PageTitle(l, msg.ProveTitle(l))),
+			provePasskey(l, signInPasskey(l, next.field())))
 	case *app.WrongCredentials:
 		s.showSignIn(w, r, http.StatusOK, signInView{
 			username: form.Get(string(usernameField)), next: next.field(), problem: msg.SignInWrong(l),
@@ -205,10 +226,41 @@ func (s *Site) showCode(w http.ResponseWriter, r *http.Request, v codeView) {
 }
 
 // showCodeWith answers with status and the second step's page that v
-// describes.
+// describes, which offers the account's passkey, while the site offers
+// passkeys, when the account the browser's second step is of holds one.
 func (s *Site) showCodeWith(w http.ResponseWriter, r *http.Request, status int, v codeView) {
 	l := msg.English
-	s.render(w, r, status, msg.PageTitle(l, msg.SecondStepTitle(l)), codeForm(l, v))
+	if s.passkeys.Offered() {
+		held, err := s.stepHoldsPasskey(r)
+		if err != nil {
+			s.WriteError(w, r, err)
+			return
+		}
+		if v.passkeys = held; held {
+			v.passkey = passkeyView{
+				id: "passkey-code", action: codePasskeyPath, options: codePasskeyPath + optionsSuffix,
+				ceremony: getPasskey, label: msg.PasskeySignInButton(l), next: v.next,
+			}
+		}
+	}
+	s.renderWithPasskey(w, r, status, s.page(r, msg.PageTitle(l, msg.SecondStepTitle(l))), codeForm(l, v))
+}
+
+// stepHoldsPasskey reports whether the account of the second step the
+// browser's flow cookie of r names holds a passkey: false when it names
+// none that is live.
+func (s *Site) stepHoldsPasskey(r *http.Request) (bool, error) {
+	flow, _ := flowToken(r, s.flows)
+	f, live, err := s.flows.Load(r.Context(), flow, app.FlowSecondStep)
+	if err != nil || !live {
+		return false, err
+	}
+	user, ok := f.User()
+	if !ok {
+		return false, nil
+	}
+	a, found, err := s.accounts.Get(r.Context(), user)
+	return found && a.Methods.Passkeys > 0, err
 }
 
 // codePost answers the second step's form. The step comes first: with no
@@ -257,6 +309,18 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 		s.WriteError(w, r, err)
 		return
 	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.answerCode(w, r, res, next, "app.SignIn.SecondFactor")
+}
+
+// answerCode answers res, what a second step came to, with a code or a
+// passkey in place of one, as by, the use case that gave it, says: the
+// end of the sign-in; the step's page again, saying how many tries are
+// left, or, with 429, how long to wait; the page that says to start
+// again; or the next page, for a step done already. Each answer is
+// counted, as a sign-in's steps are.
+func (s *Site) answerCode(w http.ResponseWriter, r *http.Request, res app.Result, next nextPage, by string) {
+	l := msg.English
 	if err := s.countSignIn(r, res); err != nil {
 		s.serverError(w, r, err)
 		return
@@ -265,7 +329,6 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 	case *app.SignedIn:
 		s.finishSignIn(w, r, res, next)
 	case *app.WrongCode:
-		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showCode(w, r, codeView{next: next.field(), problem: msg.SecondStepWrong(l, res.Left)})
 	case *app.StartOver:
 		s.showStartOver(w, r)
@@ -274,14 +337,11 @@ func (s *Site) codePost(w http.ResponseWriter, r *http.Request) {
 		redirectTo(w, next.done())
 	case *app.Throttled:
 		problem := heldBack(w, res)
-		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showCodeWith(w, r, http.StatusTooManyRequests, codeView{next: next.field(), problem: problem})
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.Continue, *app.Waiting, *app.SignInNext:
-		s.serverError(w, r, fmt.Errorf("app.SignIn.SecondFactor gave %T, which no second step gives, which is a bug "+
-			"in Pisati", res))
+		s.serverError(w, r, fmt.Errorf("%s gave %T, which no second step gives, which is a bug in Pisati", by, res))
 	default:
-		s.serverError(w, r, fmt.Errorf("app.SignIn.SecondFactor gave %T, which web does not know, which is a bug in "+
-			"Pisati", res))
+		s.serverError(w, r, fmt.Errorf("%s gave %T, which web does not know, which is a bug in Pisati", by, res))
 	}
 }
 
