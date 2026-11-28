@@ -1016,6 +1016,40 @@ func TestDiscoveryWaiterLeaves(t *testing.T) {
 	}
 }
 
+// TestProviderEventsHoldTheName holds each event of the provider to keep
+// the provider's name as it was when it was written, MAC'd with the rest
+// of the event, so that a name changed in the database breaks the chain.
+func TestProviderEventsHoldTheName(t *testing.T) {
+	w := newOIDCWorld(t, nil)
+	w.mode(t, account.SignupOpen)
+	sess, _ := w.signedIn(t, w.providerSignIn(t, map[string]any{"preferred_username": "noa", "amr": []string{trustMFA}}))
+	user, _ := sess.User()
+	events, err := w.log.All(t.Context(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := 0
+	for _, e := range events {
+		name, ok := e.Detail.Provider()
+		switch {
+		case e.Kind == app.EventProviderLinked || e.Kind == app.EventSignedIn:
+			if !ok || name != "Example ID" {
+				t.Errorf("the %s event names the provider %q, %t; want Example ID", e.Kind, name, ok)
+			}
+			named++
+		case ok:
+			t.Errorf("the %s event names the provider %q, want none", e.Kind, name)
+		}
+	}
+	if named != 2 {
+		t.Errorf("%d events name the provider, want the link and the sign-in", named)
+	}
+	exec(t, w.s, `UPDATE security_events SET detail = 'Other ID' WHERE user_id = ? AND kind = 'provider-linked'`, user)
+	if n, err := w.log.CheckChains(t.Context()); err != nil || n != 1 {
+		t.Errorf("CheckChains after the name was changed in the database = %d, %v; want the chain broken", n, err)
+	}
+}
+
 func TestProviderKeepsNoToken(t *testing.T) {
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)

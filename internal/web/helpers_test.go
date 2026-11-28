@@ -104,11 +104,11 @@ type options struct {
 	clock   func() time.Time
 	// level is the least level the site logs; nil for info.
 	level slog.Leveler
-	// provider is the OIDC provider's name, as the security log's events
-	// of a provider name it; "" for none.
+	// provider is the OIDC provider's name, when oidc gives the site one:
+	// Example ID when it is "".
 	provider string
 	// oidc gives the site an OIDC provider, a fake one on loopback named
-	// Example ID, which trusts the amr value mfa.
+	// as provider says, which trusts the amr value mfa.
 	oidc bool
 	// passwords is whether a password signs in: on, the zero value,
 	// unless a test turns it off.
@@ -128,6 +128,9 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if o.store == nil {
 		o.store = newStore(t)
+	}
+	if o.oidc && o.provider == "" {
+		o.provider = "Example ID"
 	}
 	if o.clock == nil {
 		o.clock = time.Now
@@ -160,7 +163,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("LoadLogKey: %v", err)
 	}
 	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
-		Store: o.store, Key: logKey, Clock: o.clock, Rand: rand.Reader, Logger: log,
+		Store: o.store, Key: logKey, Clock: o.clock, Rand: rand.Reader, Logger: log, Provider: o.provider,
 	})
 	if err != nil {
 		t.Fatalf("NewSecurityLog: %v", err)
@@ -249,8 +252,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	})
 	if o.oidc {
 		p.fake = newWebProvider(t)
-		p.oidc = newSiteOIDC(t, p, base, securityLog, log)
-		o.provider = p.oidc.Name()
+		p.oidc = newSiteOIDC(t, p, base, o.provider, securityLog, log)
 	}
 	p.deps = web.Deps{
 		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Limiters: limiters(t, o.clock), Log: log,
@@ -258,7 +260,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys, OIDC: p.oidc, Provider: o.provider, Passwords: o.passwords,
+		Invites: p.invites, Passkeys: p.passkeys, OIDC: p.oidc, Passwords: o.passwords,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -271,9 +273,11 @@ func newPisati(t testing.TB, o options) *pisati {
 	return p
 }
 
-// newSiteOIDC returns the OIDC of p's fake provider, for a site at base,
-// trusting the amr value mfa.
-func newSiteOIDC(t testing.TB, p *pisati, base config.BaseURL, log *app.SecurityLog, logger *slog.Logger) *app.OIDC {
+// newSiteOIDC returns the OIDC of p's fake provider, named name, for a
+// site at base, trusting the amr value mfa.
+func newSiteOIDC(t testing.TB, p *pisati, base config.BaseURL, name string, log *app.SecurityLog,
+	logger *slog.Logger,
+) *app.OIDC {
 	t.Helper()
 	issuer, err := config.ParseOptionalIssuer(p.fake.issuer)
 	if err != nil {
@@ -298,7 +302,7 @@ func newSiteOIDC(t testing.TB, p *pisati, base config.BaseURL, log *app.Security
 	o, err := app.NewOIDC(t.Context(), app.OIDCDeps{
 		Config: config.OIDC{
 			Issuer: issuer, ClientID: fakeClientID, ClientSecret: config.FromFile{Path: "/unused"},
-			Scopes: []string{"openid", "profile"}, Name: "Example ID", MFAAMR: []string{"mfa"},
+			Scopes: []string{"openid", "profile"}, Name: name, MFAAMR: []string{"mfa"},
 		},
 		Secret: secret, Base: base, Client: client.HTTPClient(), Store: p.store, Accounts: p.accounts, Flows: p.flows,
 		Sessions: p.sessions, Log: log, SignIn: p.steps, Logger: logger, Clock: p.clock, Rand: rand.Reader,

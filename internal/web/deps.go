@@ -32,14 +32,11 @@ import (
 //     site's pages serve; Setup also says whether the site is set up,
 //     without which its pages say it is not, and Passkeys whether the site
 //     offers passkeys, without which its pages offer none;
-//   - OIDC signs visitors in with the site's OIDC provider; nil, as main
-//     leaves it with the default settings, for a site with none, whose
-//     pages then offer no provider;
-//   - Provider is the name the site's OIDC provider goes by, as the
-//     security log's entries of a provider name it: "" while the site has
-//     no provider.
+//   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
+//     as main gives it with the default settings, or nil, for a site with
+//     none, whose pages then offer no provider.
 //
-// OIDC and Provider are the two that may be left empty.
+// OIDC is the one that may be left empty.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
@@ -66,7 +63,6 @@ type Deps struct {
 	Invites     *app.Invites
 	Passkeys    *app.Passkeys
 	OIDC        *app.OIDC
-	Provider    string
 	// Passwords is whether a password signs in: on, the zero value,
 	// unless the operator turned it off, and then no page offers or takes
 	// one.

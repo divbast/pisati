@@ -154,8 +154,8 @@ func (p *pisati) storeEvents(a account.Account, from time.Time, events []loggedE
 }
 
 // TestLogPageReadsEveryKind: the security page reads each entry by its
-// kind, with what that kind names: a sign-in's method, a factor, a
-// provider's name, a role and a reset's kind. A chain that does not hold
+// kind, with what that kind names: a sign-in's method, a factor, the
+// provider's name each event of it holds, a role and a reset's kind. A chain that does not hold
 // writes one record of it each time the page reads it, naming the account
 // and the first entry Pisati cannot vouch for, and the page lists every
 // entry all the same, with no text of its own about it.
@@ -164,7 +164,7 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 
 	at := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
 	clock := newTestClock(at)
-	p := newPisati(t, options{clock: clock.now, provider: "Example ID"})
+	p := newPisati(t, options{clock: clock.now})
 	vic := p.account("vic", account.RoleUser)
 	const by, cli = "account", "operator-cli"
 	byYou, byOperator := "Firefox on macOS | by you", "by the site's operator, with the command line"
@@ -179,9 +179,9 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		you("signed-in", "password+totp", "", "", "Signed in with a password and a code"),
 		you("signed-in", "password", "", "", "Signed in with a password"),
 		you("signed-in", "password+recovery", "", "", "Signed in with a password and a recovery code"),
-		you("signed-in", "provider", "", "", "Signed in with Example ID"),
-		you("signed-in", "provider+mfa", "", "", "Signed in with Example ID"),
-		you("signed-in", "provider+totp", "", "", "Signed in with Example ID and a code"),
+		you("signed-in", "provider", "", "Example ID", "Signed in with Example ID"),
+		you("signed-in", "provider+mfa", "", "Example ID", "Signed in with Example ID"),
+		you("signed-in", "provider+totp", "", "Other ID", "Signed in with Other ID and a code"),
 		you("method-added", "", "passkey", "", "Passkey added"),
 		you("method-added", "", "password", "", "Password added"),
 		you("method-added", "", "totp", "", "Authenticator app added"),
@@ -192,8 +192,8 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		you("recovery-codes-made", "", "", "", "New recovery codes made"),
 		you("recovery-code-used", "", "", "", "Recovery code used"),
 		you("recovery-completed", "", "", "", "New second step set up after a recovery"),
-		you("provider-linked", "", "", "", "Example ID linked"),
-		you("provider-unlinked", "", "", "", "Example ID unlinked"),
+		you("provider-linked", "", "", "Example ID", "Example ID linked"),
+		you("provider-unlinked", "", "", "Example ID", "Example ID unlinked"),
 		you("session-revoked", "", "", "", "A session was signed out"),
 		you("other-sessions-revoked", "", "", "", "Signed out everywhere else"),
 		you("signed-out-everywhere", "", "", "", "Signed out everywhere"),
@@ -554,5 +554,45 @@ func TestLogPageLeavesOutAnEntryItCannotRead(t *testing.T) {
 	}
 	if got := p.chainRecords(); !slices.Equal(got, []string{uma.PublicID.String() + " 2"}) {
 		t.Errorf("the broken chain was recorded %v, want once, at entry 2", got)
+	}
+}
+
+// TestProviderEventKeepsItsName: an event of the provider names it as it
+// was called when the event was written, so that the page still names it
+// after the operator removes the provider, or renames it.
+func TestProviderEventKeepsItsName(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{oidc: true})
+	p.openSignup()
+	p.fake.set(map[string]any{"sub": "rae-at-provider", "preferred_username": "rae", "amr": []string{"mfa"}})
+	to, flow := p.startProvider("/oidc/start", url.Values{})
+	sid, ok := setCookie(t, p.callback(to, flow), p.sessions.CookieName())
+	if !ok {
+		t.Fatal("the sign-in set no session")
+	}
+	rae, found, err := p.accounts.Find(t.Context(), mustUsername(t, "rae"))
+	if err != nil || !found {
+		t.Fatalf("Find(rae) = %t, %v", found, err)
+	}
+	p.passkey(rae)
+	if w := p.post("/account/oidc/unlink", url.Values{}, sid); w.Code != http.StatusSeeOther {
+		t.Fatalf("the unlink = %d, want 303", w.Code)
+	}
+	for name, o := range map[string]options{
+		"with no provider": {store: p.store, keys: p.keys},
+		"with one renamed": {store: p.store, keys: p.keys, oidc: true, provider: "Other ID"},
+	} {
+		later := newPisati(t, o)
+		_, doc := later.page("/account", http.StatusOK, later.signIn(rae, auth.MethodPasskey, firefoxOnMac))
+		lines := strings.Join(logLines(t, doc), "\n")
+		for _, want := range []string{"Signed in with Example ID |", "Example ID linked |", "Example ID unlinked |"} {
+			if !strings.Contains(lines, want) {
+				t.Errorf("%s, the log does not say %q:\n%s", name, want, lines)
+			}
+		}
+		if strings.Contains(lines, "Other ID") {
+			t.Errorf("%s, the log names the provider as it is called now:\n%s", name, lines)
+		}
 	}
 }

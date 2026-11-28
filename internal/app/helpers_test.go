@@ -477,12 +477,13 @@ func newLogKey(t testing.TB) auth.LogKey {
 
 // newSecurityLog returns the security log kept in s, chained under key,
 // reading the time from clock, drawing from crypto/rand, and logging its
-// warnings to the buffer it returns.
+// warnings to the buffer it returns, of a site whose provider is called
+// Example ID.
 func newSecurityLog(t testing.TB, s *store.Store, key auth.LogKey, clock func() time.Time) (*app.SecurityLog, *logBuffer) {
 	t.Helper()
 	logs := &logBuffer{}
 	log, err := app.NewSecurityLog(app.SecurityLogDeps{
-		Store: s, Key: key, Clock: clock, Rand: rand.Reader,
+		Store: s, Key: key, Clock: clock, Rand: rand.Reader, Provider: "Example ID",
 		Logger: slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
 	})
 	if err != nil {

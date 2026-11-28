@@ -450,7 +450,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		return nil, err
 	}
 	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
-		Store: st.db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log,
+		Store: st.db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg),
 	})
 	if err != nil {
 		return nil, err
@@ -771,7 +771,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
-		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, OIDC: uc.oidc, Provider: uc.oidc.Name(),
+		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, OIDC: uc.oidc,
 		Passwords: cfg.Auth.PasswordSignIn,
 	})
 	if err != nil {
@@ -964,6 +964,16 @@ type oidcUseCases struct {
 	sessions *app.Sessions
 	log      *app.SecurityLog
 	signIn   *app.SignIn
+}
+
+// providerName returns the name the site's OIDC provider goes by, as cfg
+// sets it, which the security log's events of the provider record; ""
+// when cfg names no provider.
+func providerName(cfg config.Config) string {
+	if _, set := cfg.OIDC.Issuer.Get(); !set {
+		return ""
+	}
+	return cfg.OIDC.Name
 }
 
 // newProvider returns the OIDC provider's use case, with secret, its

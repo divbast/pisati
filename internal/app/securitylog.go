@@ -10,9 +10,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
@@ -206,13 +210,16 @@ func (n NoticeKind) namesAgent() bool {
 }
 
 // EventDetail is what an event names beyond its kind, its Method and its
-// Factor: for role-changed, the role given; for reset, what was reset. It
-// is built only from the values of closed sets, by DetailRole and
-// DetailReset, so it never holds text that a request carried, and names
-// one thing at most. The zero EventDetail is none.
+// Factor: for role-changed, the role given; for reset, what was reset;
+// for an event of the provider, the name the operator gave the provider
+// when the event was written. It is built from the values of closed sets,
+// by DetailRole and DetailReset, or from the provider's name, which the
+// security log sets itself, so it never holds text that a request
+// carried, and names one thing at most. The zero EventDetail is none.
 type EventDetail struct {
-	role  account.Role
-	reset ResetKind
+	role     account.Role
+	reset    ResetKind
+	provider string
 }
 
 // DetailRole is the detail of a role-changed event: the role r given.
@@ -235,13 +242,38 @@ func (d EventDetail) Reset() (ResetKind, bool) {
 	return d.reset, d.reset != 0
 }
 
-// String returns the detail as the database spells it, as in admin, or in
-// methods; "" for the zero EventDetail.
+// Provider returns the provider's name the detail holds, as it was when
+// its event was written, or false when it holds none.
+func (d EventDetail) Provider() (string, bool) {
+	return d.provider, d.provider != ""
+}
+
+// String returns the detail as the database spells it, as in admin, in
+// methods, or the provider's name; "" for the zero EventDetail.
 func (d EventDetail) String() string {
-	if d.role != 0 {
+	switch {
+	case d.role != 0:
 		return d.role.String()
+	case d.provider != "":
+		return d.provider
 	}
 	return d.reset.String()
+}
+
+// providerName reports whether name may name the provider in an event: 1
+// to config.MaxProviderNameChars characters of text, none of them a
+// control character, as config takes a provider's name.
+func providerName(name string) bool {
+	return name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= config.MaxProviderNameChars &&
+		!strings.ContainsFunc(name, unicode.IsControl)
+}
+
+// ofProvider reports whether e is an event of the provider, which names
+// it: a link, an unlink, or a sign-in with the provider.
+func (e Event) ofProvider() bool {
+	viaProvider := e.Method == auth.MethodProvider || e.Method == auth.MethodProviderMFA ||
+		e.Method == auth.MethodProviderTOTP
+	return e.Kind == EventProviderLinked || e.Kind == EventProviderUnlinked || (e.Kind == EventSignedIn && viaProvider)
 }
 
 // Event is one entry of an account's security log: when it happened,
@@ -301,6 +333,14 @@ func (e Event) check() error {
 	case e.Kind != EventReset && resets:
 		errs = append(errs, fmt.Errorf("an event of the kind %s names no reset", e.Kind))
 	}
+	name, named := e.Detail.Provider()
+	switch {
+	case e.ofProvider() && !providerName(name):
+		errs = append(errs, fmt.Errorf("an event of the kind %s is recorded with the provider's name, 1 to %d "+
+			"characters of text", e.Kind, config.MaxProviderNameChars))
+	case !e.ofProvider() && named:
+		errs = append(errs, fmt.Errorf("an event of the kind %s names no provider", e.Kind))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("app.SecurityLog cannot record the event, %s: %w", bug, err)
 	}
@@ -317,6 +357,9 @@ type SecurityLog struct {
 	clock  func() time.Time
 	rnd    io.Reader
 	logger *slog.Logger
+	// provider is the name each event of the provider records; "" for a
+	// site with none.
+	provider string
 	// mu guards checked, when CheckChains last checked every chain: the
 	// zero time before it first has.
 	mu      sync.Mutex
@@ -328,13 +371,18 @@ type SecurityLog struct {
 // under, which LoadLogKey gives; Clock, which the time is read from; Rand,
 // which notices' public IDs are drawn from, safe for concurrent use, as
 // crypto/rand's Reader is; and Logger, which takes the operator's record
-// of a chain that does not hold.
+// of a chain that does not hold. Provider, the one that may be "", is the
+// name the site's OIDC provider goes by, which each event of the provider
+// records as it is written, so that the event keeps it when the provider
+// is renamed or removed; "" for a site with none, which writes no such
+// event.
 type SecurityLogDeps struct {
-	Store  *store.Store
-	Key    auth.LogKey
-	Clock  func() time.Time
-	Rand   io.Reader
-	Logger *slog.Logger
+	Store    *store.Store
+	Key      auth.LogKey
+	Clock    func() time.Time
+	Rand     io.Reader
+	Logger   *slog.Logger
+	Provider string
 }
 
 // NewSecurityLog returns the security log d describes. It returns an
@@ -357,10 +405,16 @@ func NewSecurityLog(d SecurityLogDeps) (*SecurityLog, error) {
 	if d.Logger == nil {
 		errs = append(errs, errors.New("app.NewSecurityLog was given no logger, "+bug))
 	}
+	if d.Provider != "" && !providerName(d.Provider) {
+		errs = append(errs, fmt.Errorf("app.NewSecurityLog was given a provider's name that is not 1 to %d characters "+
+			"of text, which config refuses, %s", config.MaxProviderNameChars, bug))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &SecurityLog{store: d.Store, key: d.Key, clock: d.Clock, rnd: d.Rand, logger: d.Logger}, nil
+	return &SecurityLog{
+		store: d.Store, key: d.Key, clock: d.Clock, rnd: d.Rand, logger: d.Logger, provider: d.Provider,
+	}, nil
 }
 
 // Made returns nil for a SecurityLog that NewSecurityLog made, and an
@@ -435,6 +489,11 @@ func (t *logTx) insert(ctx context.Context, user auth.UserID, e Event) (time.Tim
 	if user <= 0 {
 		return time.Time{}, fmt.Errorf("app.SecurityLog cannot record an event for the user ID %d, but a user ID is "+
 			"above 0, %s", user, bug)
+	}
+	// An event of the provider names it as it is called now, which the
+	// event keeps, MAC'd with the rest of it, when it is renamed.
+	if e.ofProvider() {
+		e.Detail = EventDetail{provider: t.log.provider}
 	}
 	if err := e.check(); err != nil {
 		return time.Time{}, err
@@ -639,6 +698,11 @@ func eventOf(r storedb.AllSecurityEventsRow) (Event, error) {
 		e.Detail = DetailReset(k)
 	case e.Kind == EventReset:
 		errs = append(errs, errors.New("a reset holds no kind"))
+	case e.ofProvider() && r.Detail.Valid && providerName(r.Detail.String):
+		e.Detail = EventDetail{provider: r.Detail.String}
+	case e.ofProvider():
+		errs = append(errs, fmt.Errorf("an event of the kind %s holds no provider's name of 1 to %d characters", e.Kind,
+			config.MaxProviderNameChars))
 	case r.Detail.Valid:
 		errs = append(errs, fmt.Errorf("an event of the kind %s holds a detail, which that kind does not have", e.Kind))
 	}

@@ -6,6 +6,7 @@ package app_test
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -442,6 +443,11 @@ func TestNewSecurityLogRefusesMissingDeps(t *testing.T) {
 		"logger": func() (*app.SecurityLog, error) {
 			d := w.logDeps()
 			d.Logger = nil
+			return app.NewSecurityLog(d)
+		},
+		"provider's name of 1 to 40 characters": func() (*app.SecurityLog, error) {
+			d := w.logDeps()
+			d.Provider = strings.Repeat("é", 41)
 			return app.NewSecurityLog(d)
 		},
 	} {

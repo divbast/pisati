@@ -200,7 +200,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		return nil, err
 	}
 	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
-		Store: db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log,
+		Store: db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg),
 	})
 	if err != nil {
 		return nil, err

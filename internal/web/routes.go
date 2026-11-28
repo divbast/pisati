@@ -222,10 +222,6 @@ type Site struct {
 	oidc *app.OIDC
 	// passwords is whether a password signs in.
 	passwords config.PasswordSignIn
-	// provider is the name the site's OIDC provider goes by, as the
-	// security log's entries of a provider name it: "" while there is
-	// none.
-	provider string
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -332,7 +328,7 @@ func NewSite(d Deps) (*Site, error) {
 		sessions:    d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
-		passkeys: d.Passkeys, oidc: d.OIDC, passwords: d.Passwords, provider: d.Provider,
+		passkeys: d.Passkeys, oidc: d.OIDC, passwords: d.Passwords,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))
