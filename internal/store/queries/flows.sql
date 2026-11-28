@@ -94,6 +94,13 @@ RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, cr
 DELETE FROM flows WHERE user_id = ? AND kind = 'second-step' AND first_factor = 'password'
 RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at;
 
+-- name: DeleteProviderSecondSteps :many
+-- DeleteProviderSecondSteps deletes every second step of a sign-in of the
+-- account user_id that followed the OIDC provider, and returns each as
+-- DeleteFlow returns a flow.
+DELETE FROM flows WHERE user_id = ? AND kind = 'second-step' AND first_factor = 'provider'
+RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at;
+
 -- name: FailClaimedFlowSaving :one
 -- FailClaimedFlowSaving counts a failed attempt on the flow id, as
 -- FailClaimedFlow does, and stores payload, sealed, and first_factor as

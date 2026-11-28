@@ -37,6 +37,9 @@ type signInView struct {
 	signUp, passkeys        bool
 	passkey                 passkeyView
 	passkeyProblem          string
+	// provider is the name of the site's OIDC provider, whose button the
+	// page offers: "" for none.
+	provider string
 }
 
 // codeView is what a second step's page shows: the next its form
@@ -110,6 +113,7 @@ func (s *Site) showSignIn(w http.ResponseWriter, r *http.Request, status int, v 
 		return
 	}
 	v.signUp = set.Signup != account.SignupClosed
+	v.provider = s.oidc.Name()
 	l := msg.English
 	if v.passkeys = s.passkeys.Offered(); v.passkeys {
 		flow, _ := flowToken(r, s.flows)
@@ -189,7 +193,8 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 		s.showSignIn(w, r, http.StatusTooManyRequests, signInView{
 			username: form.Get(string(usernameField)), next: next.field(), problem: problem,
 		})
-	case *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext:
+	case *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext, *app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
+		*app.SignupRefused, *app.Linked:
 		s.serverError(w, r, fmt.Errorf("app.SignIn.Password gave %T, which no password step gives, which is a bug "+
 			"in Pisati", res))
 	default:
@@ -338,7 +343,8 @@ func (s *Site) answerCode(w http.ResponseWriter, r *http.Request, res app.Result
 	case *app.Throttled:
 		problem := heldBack(w, res)
 		s.showCodeWith(w, r, http.StatusTooManyRequests, codeView{next: next.field(), problem: problem})
-	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.Continue, *app.Waiting, *app.SignInNext:
+	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.Continue, *app.Waiting, *app.SignInNext, *app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
+		*app.SignupRefused, *app.Linked:
 		s.serverError(w, r, fmt.Errorf("%s gave %T, which no second step gives, which is a bug in Pisati", by, res))
 	default:
 		s.serverError(w, r, fmt.Errorf("%s gave %T, which web does not know, which is a bug in Pisati", by, res))
@@ -347,7 +353,8 @@ func (s *Site) answerCode(w http.ResponseWriter, r *http.Request, res app.Result
 
 // countSignIn counts res, the answer to the sign-in step r asked for, by
 // how it ended: a sign-in, a wrong password or code, the last try's wrong
-// code included, a step held back, or a step that had ended. A step that
+// code included, and a sign-in with the OIDC provider refused, a step
+// held back, or a step that had ended. A step that
 // goes on, to a second step or a passkey, and a step done already are
 // counted nowhere: their sign-in ends elsewhere. A variant it does not
 // know is a bug, and an error, counted nowhere.
@@ -365,7 +372,11 @@ func (s *Site) countSignIn(r *http.Request, res app.Result) error {
 		if res.TriesRanOut() {
 			o = telemetry.SignInWrong
 		}
-	case *app.NeedSecondFactor, *app.NeedPasskey, *app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext:
+	case *app.ProviderFailed:
+		o = telemetry.SignInWrong
+	case *app.NeedSecondFactor, *app.NeedPasskey, *app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext,
+		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderInUse, *app.ChooseUsername, *app.SignupRefused,
+		*app.Linked:
 		return nil
 	default:
 		return fmt.Errorf("a sign-in's step gave %T, which web does not know, which is a bug in Pisati", res)

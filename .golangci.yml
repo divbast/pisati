@@ -282,6 +282,11 @@ linters:
             # beneath them, are its own, never imported here
             - github.com/go-webauthn/webauthn/webauthn$ # the relying party: a ceremony's options, its checks of the browser's response, and the credential a passkey is stored as
             - github.com/go-webauthn/webauthn/protocol$ # the options' and the policy's constants, and the parsers of the browser's response
+            # go-oidc and x/oauth2, which run the sign-in with the OIDC
+            # provider: exactly these two packages; go-oidc's JOSE library
+            # beneath them is its own, never imported here
+            - github.com/coreos/go-oidc/v3/oidc$ # the provider's discovery document, and the ID token's checks: its signature, issuer, audience and expiry
+            - golang.org/x/oauth2$ # the authorization code flow's requests: the authorize URL with PKCE S256, and the code's exchange
           deny:
             - pkg: log$
               desc: use log/slog
@@ -308,6 +313,7 @@ linters:
             - github.com/boombuler/barcode/qr$ # the QR code qrSVG must draw, module by module
             - github.com/go-webauthn/webauthn/webauthn$ # a ceremony's data and a credential, as a flow's state and a passkey's row hold them
             - github.com/go-webauthn/webauthn/protocol$ # parses a test authenticator's response as the ceremonies do
+            - github.com/coreos/go-oidc/v3/oidc/oidctest$ # the fake OIDC provider's discovery document and keys, and the ID tokens it signs, ES256
         # cmd/genicons writes Go source, and its tests check that what it
         # writes is Go, formatted. $gostd leaves out the go/ packages, so
         # these two rules allow the ones it needs, there alone. Between them

@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// The paths of the sign-in with the OIDC provider.
+const (
+	// oidcStartPath begins a sign-in with the provider.
+	oidcStartPath = "/oidc/start"
+	// oidcCallbackPath is the redirect URI the provider sends its answer
+	// back to.
+	oidcCallbackPath = app.CallbackPath
+	// oidcUsernamePath is where a first sign-in chooses a username.
+	oidcUsernamePath = "/oidc/username"
+	// accountLinkPath links the provider's account, and
+	// accountUnlinkPath unlinks it.
+	accountLinkPath   = "/account/oidc/link"
+	accountUnlinkPath = "/account/oidc/unlink"
+	// confirmOIDCPath begins a step-up through the provider.
+	confirmOIDCPath = confirmPath + "/oidc"
+)
+
+// The fields of the provider's forms, beside nextField and the
+// username's and the note's.
+const (
+	// viaField, set to viaProvider, is an invite's form that signs in with
+	// the provider in place of choosing a username.
+	viaField app.Field = "via"
+	// viaProvider is viaField's one value.
+	viaProvider string = "provider"
+)
+
+// toProvider answers res, what a start of a flow with the provider of
+// purpose p came to: for *GoToProvider, the flow's cookie and a page of
+// its own, 200, which no cache stores and which sends no Referer on,
+// that sends the browser to the provider at once, with a meta refresh,
+// and holds a plain link there too, for a browser that does not follow
+// the refresh. A meta refresh is a navigation of the page's own, so the
+// form's POST stays same-origin and form-action 'self' holds. For
+// *ProviderUnreachable, the page the start was made from, saying so.
+func (s *Site) toProvider(w http.ResponseWriter, r *http.Request, res app.Result, p app.ProviderPurpose, next nextPage) {
+	l := msg.English
+	switch res := res.(type) {
+	case *app.GoToProvider:
+		http.SetCookie(w, &res.Flow)
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		text := msg.ProviderSignInButton(l, s.oidc.Name())
+		pg := s.page(r, msg.PageTitle(l, text))
+		pg.refresh = res.URL
+		s.renderPage(w, r, http.StatusOK, pg, providerRedirect(text, res.URL))
+	case *app.ProviderUnreachable:
+		s.providerProblem(w, r, p, next, msg.ProviderUnreachable(l, s.oidc.Name()))
+	case *app.SignedIn, *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode, *app.StartOver,
+		*app.AlreadyDone, *app.Throttled, *app.Continue, *app.Waiting, *app.SignInNext, *app.ProviderFailed,
+		*app.ProviderInUse, *app.ChooseUsername, *app.SignupRefused, *app.Linked:
+		s.serverError(w, r, fmt.Errorf("app.OIDC.Start gave %T, which it never gives, which is a bug in Pisati", res))
+	default:
+		s.serverError(w, r, fmt.Errorf("app.OIDC.Start gave %T, which web does not know, which is a bug in Pisati", res))
+	}
+}
+
+// providerProblem answers a flow with the provider of purpose p that came
+// to problem with the page it began on, saying so: the sign-in page,
+// carrying next; the confirm page, carrying next; or the account's page.
+func (s *Site) providerProblem(w http.ResponseWriter, r *http.Request, p app.ProviderPurpose, next nextPage, problem string) {
+	switch p {
+	case app.PurposeLink:
+		s.showAccount(w, r, http.StatusOK, problem)
+	case app.PurposeStepUp:
+		sess, ok := SessionFrom(r.Context())
+		if !ok {
+			s.WriteError(w, r, &app.Unauthenticated{})
+			return
+		}
+		v := s.confirmViewOf(sess, next.field(), "")
+		v.problem = problem
+		s.showConfirm(w, r, http.StatusOK, v)
+	case app.PurposeSignIn:
+		s.showSignIn(w, r, http.StatusOK, signInView{next: next.field(), problem: problem})
+	default:
+		s.serverError(w, r, fmt.Errorf("a flow with the provider has the purpose %d, which web does not know, which is a "+
+			"bug in Pisati", p))
+	}
+}
+
+// oidcStart answers the sign-in page's provider button: a sign-in with the
+// provider begins, replacing the browser's flow, carrying the next the
+// form carries, as toProvider answers it.
+func (s *Site) oidcStart(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, nextField)
+	if !ok {
+		return
+	}
+	s.startProvider(w, r, app.ProviderRequest{Purpose: app.PurposeSignIn}, nextIn(form))
+}
+
+// startProvider begins the flow with the provider that req asks for, from
+// r's browser, carrying next, as toProvider answers it; an error as
+// WriteError answers it.
+func (s *Site) startProvider(w http.ResponseWriter, r *http.Request, req app.ProviderRequest, next nextPage) {
+	flow, _ := flowToken(r, s.flows)
+	req.Session, _ = SessionFrom(r.Context())
+	req.Agent, req.Flow, req.Next = auth.ReadAgent(r.UserAgent()), flow, next.field()
+	res, err := s.oidc.Start(r.Context(), req)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.toProvider(w, r, res, req.Purpose, next)
+}
+
+// confirmOIDC answers the confirm page's provider button: a step-up
+// through the provider begins, carrying the next the form carries.
+func (s *Site) confirmOIDC(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, nextField)
+	if !ok {
+		return
+	}
+	s.startProvider(w, r, app.ProviderRequest{Purpose: app.PurposeStepUp}, nextIn(form))
+}
+
+// linkOIDC answers the security page's Link button: a link of the
+// provider's account begins, which needs a fresh step-up, as WriteError
+// answers its lack.
+func (s *Site) linkOIDC(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.readForm(w, r); !ok {
+		return
+	}
+	s.startProvider(w, r, app.ProviderRequest{Purpose: app.PurposeLink}, nextPage{})
+}
+
+// unlinkOIDC answers the security page's Unlink button: the provider's
+// account is unlinked, as app.OIDC.Unlink says, and answered as a change
+// of the page's is.
+func (s *Site) unlinkOIDC(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.readForm(w, r); !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	c, err := s.oidc.Unlink(r.Context(), sess)
+	if s.changeRefused(w, r, err) {
+		return
+	}
+	s.changed(w, &c)
+}
+
+// oidcCallback answers the provider's answer, which the browser brings
+// back to the redirect URI: app.OIDC.Callback, with the browser's flow
+// cookie, the query, its device cookie and its session, and then, by what
+// it comes to, the end of a sign-in or a step-up, the next page, a second
+// step, a passkey to prove, the page that chooses a username, the
+// account's page after a link, or the page the flow began on, saying why
+// not. Each answer to a sign-in's step is counted, as the password's is.
+func (s *Site) oidcCallback(w http.ResponseWriter, r *http.Request) {
+	flow, _ := flowToken(r, s.flows)
+	sess, _ := SessionFrom(r.Context())
+	out, err := s.oidc.Callback(r.Context(), app.ProviderCallback{
+		Flow: flow, Query: r.URL.Query(), Agent: auth.ReadAgent(r.UserAgent()), Device: deviceCookie(r, s.throttle),
+		Session: sess,
+	})
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	next := nextPage{}
+	if p, ok := parseLocalPath(out.Next); ok {
+		next = nextPage{path: p, carried: true}
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.afterProvider(w, r, out.Result, out.Purpose, next, "app.OIDC.Callback")
+}
+
+// afterProvider answers res, what a flow with the provider of purpose p
+// came to, as by, the use case that gave it, says, carrying next.
+func (s *Site) afterProvider(w http.ResponseWriter, r *http.Request, res app.Result, p app.ProviderPurpose, next nextPage,
+	by string,
+) {
+	l := msg.English
+	if err := s.countSignIn(r, res); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	switch res := res.(type) {
+	case *app.SignedIn:
+		s.finishSignIn(w, r, res, next)
+	case *app.NeedSecondFactor:
+		http.SetCookie(w, &res.Flow)
+		redirectTo(w, next.on(codePath))
+	case *app.NeedPasskey:
+		s.clearFlow(w, r)
+		s.renderWithPasskey(w, r, http.StatusOK, s.page(r, msg.PageTitle(l, msg.ProveTitle(l))),
+			provePasskey(l, signInPasskey(l, next.field())))
+	case *app.ChooseUsername:
+		http.SetCookie(w, &res.Flow)
+		redirectTo(w, next.on(oidcUsernamePath))
+	case *app.SignupRefused:
+		s.clearFlow(w, r)
+		s.problem(w, r, http.StatusForbidden, msg.SignupTitle(l), msg.SignupClosed(l))
+	case *app.Waiting:
+		replaceCookie(w.Header(), &res.Session)
+		if res.Device.Name != "" {
+			http.SetCookie(w, &res.Device)
+		}
+		s.clearFlow(w, r)
+		pg := s.page(r, msg.PageTitle(l, msg.WaitingTitle(l)))
+		pg.signedIn = false
+		s.renderPage(w, r, http.StatusOK, pg, waitingContent(l))
+	case *app.Linked:
+		s.clearFlow(w, r)
+		if res.Session.Name == "" {
+			redirectTo(w, accountPath)
+			return
+		}
+		s.changed(w, &res.Session)
+	case *app.ProviderInUse:
+		s.clearFlow(w, r)
+		s.showAccount(w, r, http.StatusOK, msg.ProviderInUse(l, s.oidc.Name()))
+	case *app.ProviderFailed:
+		s.clearFlow(w, r)
+		s.providerProblem(w, r, p, next, msg.ProviderFailed(l, s.oidc.Name()))
+	case *app.ProviderUnreachable:
+		s.clearFlow(w, r)
+		s.providerProblem(w, r, p, next, msg.ProviderUnreachable(l, s.oidc.Name()))
+	case *app.StartOver:
+		s.showStartOver(w, r)
+	case *app.WrongCredentials, *app.WrongCode, *app.AlreadyDone, *app.Throttled, *app.Continue, *app.SignInNext,
+		*app.GoToProvider:
+		s.serverError(w, r, fmt.Errorf("%s gave %T, which it never gives, which is a bug in Pisati", by, res))
+	default:
+		s.serverError(w, r, fmt.Errorf("%s gave %T, which web does not know, which is a bug in Pisati", by, res))
+	}
+}
+
+// chooseView is what the page where a first sign-in chooses a username
+// shows: whether it asks for an application's note, as the site's
+// sign-up mode says, the provider's name, the next its form carries, and
+// the two fields, each with what was wrong with it.
+type chooseView struct {
+	note       bool
+	name, next string
+	username   usernameView
+	noteField  noteView
+}
+
+// oidcUsernamePage serves the page where a first sign-in with the
+// provider chooses a username, when the browser's flow cookie names one
+// that is live: its field filled with the username the provider
+// suggested, if any. Any other browser is sent to sign in.
+func (s *Site) oidcUsernamePage(w http.ResponseWriter, r *http.Request) {
+	next := nextIn(r.URL.Query())
+	flow, _ := flowToken(r, s.flows)
+	choice, live, err := s.oidc.Choice(r.Context(), flow)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	if !live {
+		redirectTo(w, next.on(signInPath))
+		return
+	}
+	v := chooseView{note: choice.Note, name: s.oidc.Name(), next: next.field()}
+	if choice.Suggested.String() != "" {
+		v.username.value = choice.Suggested.String()
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.showChoose(w, r, http.StatusOK, v)
+}
+
+// showChoose answers with status and the page v describes.
+func (s *Site) showChoose(w http.ResponseWriter, r *http.Request, status int, v chooseView) {
+	l := msg.English
+	title := msg.ChooseUsernameTitle(l)
+	if v.note {
+		title = msg.SignupTitle(l)
+	}
+	s.render(w, r, status, msg.PageTitle(l, title), chooseContent(l, v))
+}
+
+// oidcUsernamePost answers the page's form: the username and the note,
+// each trimmed of the space around it, go to app.OIDC.ChooseUsername,
+// with the browser's flow cookie, device cookie and session. A name or a
+// note refused gets the page again, saying so beside each field; what
+// else it comes to is answered as a callback's is.
+func (s *Site) oidcUsernamePost(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, usernameField, noteField, nextField)
+	if !ok {
+		return
+	}
+	next := nextIn(form)
+	typed, note := form.Get(string(usernameField)), strings.ReplaceAll(form.Get(string(noteField)), "\r\n", "\n")
+	flow, _ := flowToken(r, s.flows)
+	sess, _ := SessionFrom(r.Context())
+	res, err := s.oidc.ChooseUsername(r.Context(), app.ProviderUsername{
+		Flow: flow, Username: strings.TrimSpace(typed), Note: strings.TrimSpace(note),
+		Agent: auth.ReadAgent(r.UserAgent()), Device: deviceCookie(r, s.throttle), Session: sess,
+	})
+	if err != nil {
+		l := msg.English
+		v, ours := signupProblems(l, err)
+		if !ours {
+			s.WriteError(w, r, err)
+			return
+		}
+		choice, live, cerr := s.oidc.Choice(r.Context(), flow)
+		if cerr != nil || !live {
+			s.WriteError(w, r, errors.Join(err, cerr))
+			return
+		}
+		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+		s.showChoose(w, r, http.StatusOK, chooseView{
+			note: choice.Note, name: s.oidc.Name(), next: next.field(),
+			username:  usernameView{value: typed, problem: v.username.problem},
+			noteField: noteView{value: note, problem: v.note.problem},
+		})
+		return
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.afterProvider(w, r, res, app.PurposeSignIn, next, "app.OIDC.ChooseUsername")
+}

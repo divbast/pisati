@@ -120,17 +120,66 @@ type SignInNext struct {
 	Session, Device http.Cookie
 }
 
-func (*SignedIn) result()         {}
-func (*NeedSecondFactor) result() {}
-func (*NeedPasskey) result()      {}
-func (*WrongCredentials) result() {}
-func (*WrongCode) result()        {}
-func (*StartOver) result()        {}
-func (*AlreadyDone) result()      {}
-func (*Throttled) result()        {}
-func (*Continue) result()         {}
-func (*Waiting) result()          {}
-func (*SignInNext) result()       {}
+// GoToProvider is a flow with the OIDC provider begun: the browser goes
+// to URL, the provider's authorize request, holding Flow, the new flow's
+// cookie, which the provider's answer comes back with.
+type GoToProvider struct {
+	URL  string
+	Flow http.Cookie
+}
+
+// ProviderUnreachable is a flow with the OIDC provider that could not
+// reach it: its discovery document, or its token endpoint, did not
+// answer as a provider does. The visitor tries again later.
+type ProviderUnreachable struct{}
+
+// ProviderFailed is a sign-in, a link or a step-up with the OIDC provider
+// refused: the provider's answer failed a check, or proved an account
+// that may not sign in. Each is the same answer, so it shows nothing of
+// which it was.
+type ProviderFailed struct{}
+
+// ProviderInUse is a link of an account of the OIDC provider's that is
+// linked to another account already.
+type ProviderInUse struct{}
+
+// ChooseUsername is a first sign-in with the OIDC provider that the
+// provider proved, whose visitor chooses a username next, and, where the
+// site's sign-up needs it, writes an application's note, at the step
+// whose flow Flow is the cookie of. No account is made yet.
+type ChooseUsername struct {
+	Flow http.Cookie
+}
+
+// SignupRefused is a first sign-in with the OIDC provider while the
+// site's sign-up is closed, with no invite: no account is made.
+type SignupRefused struct{}
+
+// Linked is an account of the OIDC provider's linked to the session's
+// account: Session is the session's new cookie, or the zero cookie when
+// the provider's account was linked already, which changes nothing.
+type Linked struct {
+	Session http.Cookie
+}
+
+func (*SignedIn) result()            {}
+func (*GoToProvider) result()        {}
+func (*ProviderUnreachable) result() {}
+func (*ProviderFailed) result()      {}
+func (*ProviderInUse) result()       {}
+func (*ChooseUsername) result()      {}
+func (*SignupRefused) result()       {}
+func (*Linked) result()              {}
+func (*NeedSecondFactor) result()    {}
+func (*NeedPasskey) result()         {}
+func (*WrongCredentials) result()    {}
+func (*WrongCode) result()           {}
+func (*StartOver) result()           {}
+func (*AlreadyDone) result()         {}
+func (*Throttled) result()           {}
+func (*Continue) result()            {}
+func (*Waiting) result()             {}
+func (*SignInNext) result()          {}
 
 // Each variant is a Result as a pointer, and only as one.
 var (
@@ -145,4 +194,11 @@ var (
 	_ Result = (*Continue)(nil)
 	_ Result = (*Waiting)(nil)
 	_ Result = (*SignInNext)(nil)
+	_ Result = (*GoToProvider)(nil)
+	_ Result = (*ProviderUnreachable)(nil)
+	_ Result = (*ProviderFailed)(nil)
+	_ Result = (*ProviderInUse)(nil)
+	_ Result = (*ChooseUsername)(nil)
+	_ Result = (*SignupRefused)(nil)
+	_ Result = (*Linked)(nil)
 )

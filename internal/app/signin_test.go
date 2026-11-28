@@ -149,7 +149,7 @@ func newSignInWorld(t *testing.T) *signInWorld {
 
 // newSignInWorldOn returns a sign-in on s, reading the time from now and
 // verifying with inner, counted.
-func newSignInWorldOn(t *testing.T, s *store.Store, now func() time.Time, inner hasher) *signInWorld {
+func newSignInWorldOn(t testing.TB, s *store.Store, now func() time.Time, inner hasher) *signInWorld {
 	t.Helper()
 	k, _ := newKeyring(t, s)
 	w := &signInWorld{s: s, now: now, keys: k, verifier: &countingVerifier{inner: inner}, logs: &logBuffer{}}
@@ -678,8 +678,12 @@ func sameResult(got, want app.Result) bool {
 	case *app.Throttled:
 		g, ok := got.(*app.Throttled)
 		return ok && *g == *w
-	case *app.NeedSecondFactor, *app.SignedIn, *app.Waiting, *app.SignInNext:
+	case *app.NeedSecondFactor, *app.SignedIn, *app.Waiting, *app.SignInNext, *app.GoToProvider, *app.ChooseUsername,
+		*app.Linked:
 		// Each holds a cookie of its own, which no test can want.
+		return false
+	case *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.SignupRefused:
+		// No sign-in's step these tests take gives one.
 		return false
 	case *app.NeedPasskey:
 		_, ok := got.(*app.NeedPasskey)

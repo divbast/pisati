@@ -38,23 +38,40 @@ var flowKinds = []struct {
 	{app.FlowPasskey, 5 * time.Minute, "passkey"},
 	{app.FlowProvider, 10 * time.Minute, "provider"},
 	{app.FlowNewCodes, 30 * time.Minute, "new-codes"},
+	{app.FlowProviderAccount, 10 * time.Minute, "provider-account"},
 }
 
-// stateOf returns a state of kind k, for an account. The flowKinds whose
-// states later tasks add take a second step's state, which Start refuses
-// for them.
+// stateOf returns a state of kind k, for an account.
 func stateOf(t testing.TB, k app.FlowKind) app.FlowState {
 	t.Helper()
 	switch k {
+	case app.FlowProvider:
+		return providerState(t, app.PurposeLink)
+	case app.FlowProviderAccount:
+		return &app.ProviderAccountState{Issuer: "https://id.example", Subject: "subject-1"}
 	case app.FlowTOTPSetup:
 		return confirmedSetup(t)
 	case app.FlowNewCodes:
 		return &app.NewCodesState{Codes: confirmedSetup(t).Codes}
 	case app.FlowPasskey:
 		return &app.PasskeyState{Purpose: app.PasskeyStepUp, Data: ceremonyData(t)}
-	case app.FlowSecondStep, app.FlowProvider:
+	case app.FlowSecondStep:
 	}
 	return &app.SecondStepState{First: app.FirstPassword}
+}
+
+// providerState returns a provider flow's state of purpose p, its state,
+// nonce and verifier each 32 random bytes, begun now.
+func providerState(t testing.TB, p app.ProviderPurpose) *app.ProviderState {
+	t.Helper()
+	draw := func() string {
+		var b [32]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			t.Fatal(err)
+		}
+		return base64URL(b[:])
+	}
+	return &app.ProviderState{Purpose: p, State: draw(), Nonce: draw(), Verifier: draw(), Started: time.Now().UTC()}
 }
 
 // base64URL returns b as WebAuthn spells bytes: base64url, without
@@ -209,7 +226,7 @@ func TestFlowKinds(t *testing.T) {
 			t.Errorf("%s.Lifetime() = %v, want %v", k.kind, got, k.lifetime)
 		}
 	}
-	for _, none := range []app.FlowKind{0, app.FlowNewCodes + 1} {
+	for _, none := range []app.FlowKind{0, app.FlowProviderAccount + 1} {
 		if none.String() != "" || none.Lifetime() != 0 {
 			t.Errorf("FlowKind(%d) = %q, %v; want no spelling and no lifetime", none, none.String(), none.Lifetime())
 		}
@@ -247,9 +264,6 @@ func TestFlowCookie(t *testing.T) {
 				t.Errorf("CookieName = %q, want %q", got, tc.name)
 			}
 			for _, kind := range flowKinds {
-				if kind.kind == app.FlowProvider {
-					continue
-				}
 				c, err := flows.Start(t.Context(), auth.Token{}, kind.kind, app.ForUser(1), firefoxOnMac, stateOf(t, kind.kind))
 				if err != nil {
 					t.Fatalf("Start(%s): %v", kind.kind, err)
@@ -290,12 +304,15 @@ func TestFlowBoundToBrowser(t *testing.T) {
 	if _, ok := w.load(t, auth.Token{}, app.FlowSecondStep); ok {
 		t.Error("the zero Token loads a flow")
 	}
-	for _, other := range []app.FlowKind{app.FlowTOTPSetup, app.FlowPasskey, app.FlowProvider, app.FlowNewCodes} {
+	for _, other := range []app.FlowKind{
+		app.FlowTOTPSetup, app.FlowPasskey, app.FlowProvider, app.FlowNewCodes,
+		app.FlowProviderAccount,
+	} {
 		if _, ok := w.load(t, tok, other); ok {
 			t.Errorf("the second step's token loads a flow of %s", other)
 		}
 	}
-	for _, other := range []app.FlowKind{0, app.FlowNewCodes + 1} {
+	for _, other := range []app.FlowKind{0, app.FlowProviderAccount + 1} {
 		if _, ok, err := w.flows.Load(t.Context(), tok, other); ok || err == nil {
 			t.Errorf("Load of the kind %d = %t, %v; want none and an error", other, ok, err)
 		}
@@ -304,9 +321,6 @@ func TestFlowBoundToBrowser(t *testing.T) {
 
 func TestFlowExpires(t *testing.T) {
 	for _, kind := range flowKinds {
-		if kind.kind == app.FlowProvider {
-			continue
-		}
 		t.Run(kind.spelt, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, s *store.Store) {
 				k, _ := newKeyring(t, s)
@@ -794,8 +808,24 @@ func TestStartRefuses(t *testing.T) {
 		"the zero kind": func() (http.Cookie, error) {
 			return w.flows.Start(t.Context(), auth.Token{}, 0, app.ForUser(1), firefoxOnMac, second)
 		},
-		"a kind whose state this version does not hold": func() (http.Cookie, error) {
-			return w.flows.Start(t.Context(), auth.Token{}, app.FlowProvider, app.ForNoUser(), firefoxOnMac, second)
+		"a provider flow with an invite, which only a sign-in holds": func() (http.Cookie, error) {
+			st := providerState(t, app.PurposeLink)
+			st.Invite = randomToken(t)
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowProvider, app.ForUser(1), firefoxOnMac, st)
+		},
+		"a provider flow with a short state": func() (http.Cookie, error) {
+			st := providerState(t, app.PurposeSignIn)
+			st.State = st.State[:42]
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowProvider, app.ForNoUser(), firefoxOnMac, st)
+		},
+		"a provider flow of no purpose": func() (http.Cookie, error) {
+			st := providerState(t, app.PurposeSignIn)
+			st.Purpose = 0
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowProvider, app.ForNoUser(), firefoxOnMac, st)
+		},
+		"a provider account with no subject": func() (http.Cookie, error) {
+			return w.flows.Start(t.Context(), auth.Token{}, app.FlowProviderAccount, app.ForNoUser(), firefoxOnMac,
+				&app.ProviderAccountState{Issuer: "https://id.example"})
 		},
 		"a passkey ceremony of no purpose": func() (http.Cookie, error) {
 			return w.flows.Start(t.Context(), auth.Token{}, app.FlowPasskey, app.ForNoUser(), firefoxOnMac,
@@ -1076,6 +1106,14 @@ func sameState(a, b app.FlowState) bool {
 	case *app.NewCodesState:
 		y, ok := b.(*app.NewCodesState)
 		return ok && sameCodes(x.Codes, y.Codes)
+	case *app.ProviderState:
+		y, ok := b.(*app.ProviderState)
+		return ok && x.Purpose == y.Purpose && x.State == y.State && x.Nonce == y.Nonce && x.Verifier == y.Verifier &&
+			x.Started.Equal(y.Started) && x.Invite.Digest() == y.Invite.Digest() && x.Next == y.Next
+	case *app.ProviderAccountState:
+		y, ok := b.(*app.ProviderAccountState)
+		return ok && x.Issuer == y.Issuer && x.Subject == y.Subject && x.MFA == y.MFA &&
+			x.Invite.Digest() == y.Invite.Digest() && x.Suggested == y.Suggested && x.Next == y.Next
 	default:
 		return false
 	}
@@ -1190,6 +1228,23 @@ func FuzzFlowState(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
+	providerSeed, err := app.EncodeFlow(app.FlowProvider, app.ForNoUser(), digest, &app.ProviderState{
+		Purpose: app.PurposeSignIn, State: base64URL(digestBytes), Nonce: base64URL(digestBytes),
+		Verifier: base64URL(digestBytes), Started: time.UnixMilli(1_000).UTC(), Next: "/account",
+	})
+	if err != nil {
+		f.Fatal(err)
+	}
+	accountSeed, err := app.EncodeFlow(app.FlowProviderAccount, app.ForNoUser(), digest, &app.ProviderAccountState{
+		Issuer: "https://id.example", Subject: "subject-1", MFA: account.ProviderMFAAsserted,
+	})
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(providerSeed, int64(0), digestBytes, uint8(1), keyBytes, []byte{}, false, int64(1_000), int8(0))
+	f.Add(accountSeed, int64(0), digestBytes, uint8(2), keyBytes, []byte{}, true, int64(0), int8(0))
+	// A provider flow whose next page is not UTF-8, which its rules refuse.
+	f.Add([]byte("0"), int64(3), []byte("0"), uint8('\n'), []byte("\xd2"), []byte("0"), true, int64(48), int8(0))
 	f.Add(ceremony, int64(0), digestBytes, uint8(1), keyBytes, []byte{}, false, int64(0), int8(0))
 	f.Add(second, int64(7), digestBytes, uint8(1), keyBytes, []byte{}, false, int64(0), int8(0))
 	f.Add(newCodes, int64(3), digestBytes, uint8(5), keyBytes, codeBytes, false, int64(0), int8(0))
@@ -1261,11 +1316,31 @@ func FuzzFlowState(f *testing.F) {
 		if confirmed && ceremony.Challenge != "" {
 			second.Passkey = ceremony
 		}
+		// A provider flow, its state, nonce and verifier from the digest's
+		// and the key's bytes, begun at used, carrying the key as its next
+		// page; and a provider account, its subject the key's bytes.
+		padded := func(b []byte) string {
+			var p [32]byte
+			copy(p[:], b)
+			return base64URL(p[:])
+		}
+		provider := &app.ProviderState{
+			Purpose: app.ProviderPurpose(first % 4), State: padded(digestIn), Nonce: padded(key), Verifier: padded(codes),
+			Started: time.UnixMilli(used).UTC(), Next: string(key),
+		}
+		providerAccount := &app.ProviderAccountState{
+			Issuer: "https://id.example", Subject: string(key), Next: string(digestIn),
+		}
+		if confirmed {
+			providerAccount.MFA = account.ProviderMFAAsserted
+		}
 		for k, st := range map[app.FlowKind]app.FlowState{
-			app.FlowSecondStep: second,
-			app.FlowTOTPSetup:  setup,
-			app.FlowNewCodes:   &app.NewCodesState{Codes: setup.Codes},
-			app.FlowPasskey:    passkey,
+			app.FlowSecondStep:      second,
+			app.FlowTOTPSetup:       setup,
+			app.FlowNewCodes:        &app.NewCodesState{Codes: setup.Codes},
+			app.FlowPasskey:         passkey,
+			app.FlowProvider:        provider,
+			app.FlowProviderAccount: providerAccount,
 		} {
 			b, err := app.EncodeFlow(k, who, d, st)
 			if err != nil {

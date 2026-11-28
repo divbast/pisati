@@ -686,3 +686,29 @@ func TestLogTextsApproved(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"ProviderSignInButton": {msg.ProviderSignInButton(en, "Example ID"), "Sign in with Example ID"},
+		"ProviderLinked":       {msg.ProviderLinked(en, "Example ID"), "Linked to Example ID"},
+		"LinkButton":           {msg.LinkButton(en), "Link"},
+		"UnlinkButton":         {msg.UnlinkButton(en), "Unlink"},
+		"ChooseUsernameTitle":  {msg.ChooseUsernameTitle(en), "Choose a username"},
+		"ChooseUsernameIntro": {
+			msg.ChooseUsernameIntro(en, "Example ID"),
+			"Your Example ID account has no username that can be used here. Choose one.",
+		},
+		"ProviderFailed":      {msg.ProviderFailed(en, "Example ID"), "Signing in with Example ID didn't work. Try again."},
+		"ProviderUnreachable": {msg.ProviderUnreachable(en, "Example ID"), "Example ID can't be reached right now. Try again later."},
+		"ProviderInUse": {
+			msg.ProviderInUse(en, "Example ID"), "That Example ID account is already linked to another account here.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", name, c.got, c.want)
+		}
+	}
+}

@@ -14,7 +14,8 @@ import "github.com/divbast/pisati/internal/web/msg"
 // username's that the browser may fill a passkey in it too. After a
 // wrong attempt, or one held back, the page says so first, keeps the
 // username as it was typed, and never fills in the password. Below the
-// form, while anyone may sign up or apply, a link to the sign-up page.
+// form, while the site has an OIDC provider, its button; and, while
+// anyone may sign up or apply, a link to the sign-up page.
 templ signInForm(l msg.Lang, v signInView) {
 	<h1>{ msg.SignInTitle(l) }</h1>
 	if v.problem != "" {
@@ -51,6 +52,9 @@ templ signInForm(l msg.Lang, v signInView) {
 		</div>
 		<button type="submit">{ msg.SignInButton(l) }</button>
 	</form>
+	if v.provider != "" {
+		@providerButton(templ.SafeURL(oidcStartPath), v.next, "", "", msg.ProviderSignInButton(l, v.provider))
+	}
 	if v.signUp {
 		<p><a href={ templ.SafeURL(signupPath) }>{ msg.SignUpLink(l) }</a></p>
 	}

@@ -108,9 +108,24 @@ func TestOIDCSettings(t *testing.T) {
 					cfg.OIDC.Name, err)
 			}
 		}
-		for _, name := range []string{strings.Repeat("é", 41), "Example\tID", "Example\nID", "\x7f"} {
+		for _, name := range []string{strings.Repeat("é", 41), "Example\tID", "Example\nID", "\x7f", "   ", "\xff"} {
 			_, err := setup{env: providerEnv(env{"PISATI_OIDC_NAME": name})}.load(t.Context())
 			refused(t, err, config.ErrInvalid, "oidc.name (PISATI_OIDC_NAME)")
+		}
+	})
+
+	t.Run("a client ID of printable ASCII", func(t *testing.T) {
+		t.Parallel()
+
+		for _, id := range []string{"pisati", "my client", "a-b_c.d~e"} {
+			cfg, err := setup{env: providerEnv(env{"PISATI_OIDC_CLIENT_ID": id})}.load(t.Context())
+			if err != nil || cfg.OIDC.ClientID != id {
+				t.Errorf("the client ID %q: %q, %v; want it taken", id, cfg.OIDC.ClientID, err)
+			}
+		}
+		for _, id := range []string{"tab\there", "caf\u00e9", "\x00"} {
+			_, err := setup{env: providerEnv(env{"PISATI_OIDC_CLIENT_ID": id})}.load(t.Context())
+			refused(t, err, config.ErrInvalid, "oidc.client_id (PISATI_OIDC_CLIENT_ID)")
 		}
 	})
 

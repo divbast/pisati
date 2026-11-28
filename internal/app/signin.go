@@ -103,7 +103,8 @@ func (s *SignIn) tell(ctx context.Context, at *attempt, r Result) {
 		if r.TriesRanOut() {
 			s.refusedLog(ctx, at, acct)
 		}
-	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *AlreadyDone, *Continue, *Waiting, *SignInNext:
+	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *AlreadyDone, *Continue, *Waiting, *SignInNext, *GoToProvider, *ProviderUnreachable, *ProviderFailed, *ProviderInUse,
+		*ChooseUsername, *SignupRefused, *Linked:
 	}
 }
 
@@ -437,7 +438,8 @@ func passwordTaken(r Result) bool {
 	switch r.(type) {
 	case *SignedIn, *NeedSecondFactor, *NeedPasskey:
 		return true
-	case *WrongCredentials, *Throttled, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting, *SignInNext:
+	case *WrongCredentials, *Throttled, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting, *SignInNext, *GoToProvider, *ProviderUnreachable, *ProviderFailed, *ProviderInUse,
+		*ChooseUsername, *SignupRefused, *Linked:
 		return false
 	default:
 		return false
@@ -960,7 +962,8 @@ func (s *SignIn) checkCurrent(ctx context.Context, acct account.Account, raw str
 	case *WrongCredentials:
 		return auth.Hash{}, &Invalid{Field: FieldCurrentPassword, Reason: Wrong}
 	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting,
-		*SignInNext:
+		*SignInNext, *GoToProvider, *ProviderUnreachable, *ProviderFailed, *ProviderInUse,
+		*ChooseUsername, *SignupRefused, *Linked:
 		return auth.Hash{}, fmt.Errorf("app.SignIn.passwordOf gave %T, which it never gives, %s", r, bug)
 	default:
 		return auth.Hash{}, fmt.Errorf("app.SignIn.passwordOf gave %T, which app does not know, %s", r, bug)

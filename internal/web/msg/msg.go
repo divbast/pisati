@@ -616,6 +616,37 @@ func SignOutOthersOffer(l Lang) string { return l.text().signOutOthersOffer() }
 // account.
 func LogHeading(l Lang) string { return l.text().logHeading() }
 
+// ProviderSignInButton is the button that signs in with the OIDC
+// provider name, and the link on the page that sends the browser there.
+func ProviderSignInButton(l Lang, name string) string { return l.text().providerSignInButton(name) }
+
+// ProviderLinked says the account is linked to the OIDC provider name.
+func ProviderLinked(l Lang, name string) string { return l.text().providerLinked(name) }
+
+// LinkButton is the button that links the OIDC provider's account.
+func LinkButton(l Lang) string { return l.text().linkButton() }
+
+// UnlinkButton is the button that unlinks it.
+func UnlinkButton(l Lang) string { return l.text().unlinkButton() }
+
+// ChooseUsernameTitle heads the page where a first sign-in with the OIDC
+// provider chooses a username.
+func ChooseUsernameTitle(l Lang) string { return l.text().chooseUsernameTitle() }
+
+// ChooseUsernameIntro says why the OIDC provider name's account needs a
+// username chosen.
+func ChooseUsernameIntro(l Lang, name string) string { return l.text().chooseUsernameIntro(name) }
+
+// ProviderFailed says a sign-in with the OIDC provider name did not work.
+func ProviderFailed(l Lang, name string) string { return l.text().providerFailed(name) }
+
+// ProviderUnreachable says the OIDC provider name cannot be reached.
+func ProviderUnreachable(l Lang, name string) string { return l.text().providerUnreachable(name) }
+
+// ProviderInUse says the OIDC provider name's account is linked to
+// another account of the site.
+func ProviderInUse(l Lang, name string) string { return l.text().providerInUse(name) }
+
 // EventSignedIn tells of a sign-in with the method m; provider is the name
 // of the OIDC provider, which a provider's methods name. It is "" for a
 // method that is no sign-in, which the log never holds.

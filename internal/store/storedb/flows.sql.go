@@ -132,6 +132,55 @@ func (q *Queries) DeletePasswordSecondSteps(ctx context.Context, userID sql.Null
 	return items, nil
 }
 
+const deleteProviderSecondSteps = `-- name: DeleteProviderSecondSteps :many
+DELETE FROM flows WHERE user_id = ? AND kind = 'second-step' AND first_factor = 'provider'
+RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at
+`
+
+type DeleteProviderSecondStepsRow struct {
+	Kind         string
+	UserID       sql.NullInt64
+	SpentAt      sql.NullInt64
+	FirstFactor  sql.NullString
+	AgentBrowser string
+	AgentSystem  string
+	CreatedAt    int64
+}
+
+// DeleteProviderSecondSteps deletes every second step of a sign-in of the
+// account user_id that followed the OIDC provider, and returns each as
+// DeleteFlow returns a flow.
+func (q *Queries) DeleteProviderSecondSteps(ctx context.Context, userID sql.NullInt64) ([]DeleteProviderSecondStepsRow, error) {
+	rows, err := q.db.QueryContext(ctx, deleteProviderSecondSteps, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteProviderSecondStepsRow
+	for rows.Next() {
+		var i DeleteProviderSecondStepsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.UserID,
+			&i.SpentAt,
+			&i.FirstFactor,
+			&i.AgentBrowser,
+			&i.AgentSystem,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteSetUpFlow = `-- name: DeleteSetUpFlow :exec
 DELETE FROM flows WHERE id_hash = ? AND kind IN ('totp-setup', 'new-codes')
 `

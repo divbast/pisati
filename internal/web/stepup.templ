@@ -8,10 +8,12 @@ import "github.com/divbast/pisati/internal/web/msg"
 // confirmContent is the page where a signed-in visitor confirms it is
 // them before a sensitive change: why, what was wrong with the form it
 // answers; for an account with a passkey, its ceremony, whose button the
-// passkey script shows, with the page to come back to; and, for an
-// account with a password and an app, a plain form posting both to
-// /account/confirm, with the page to come back to. The password manager
-// may fill the password; the code asks a phone for its numeric keypad.
+// passkey script shows, with the page to come back to; for an account
+// linked to the site's OIDC provider, the form that signs in there
+// again; and, for an account with a password and an app, a plain form
+// posting both to /account/confirm, with the page to come back to. The
+// password manager may fill the password; the code asks a phone for its
+// numeric keypad.
 templ confirmContent(l msg.Lang, v confirmView) {
 	<h1>{ msg.ConfirmTitle(l) }</h1>
 	<p id="confirm-intro">{ msg.ConfirmIntro(l) }</p>
@@ -20,6 +22,9 @@ templ confirmContent(l msg.Lang, v confirmView) {
 	}
 	if v.passkeys {
 		@passkeyForm(l, v.passkey)
+	}
+	if v.provider != "" {
+		@providerButton(templ.SafeURL(confirmOIDCPath), v.next, "", "", msg.ProviderSignInButton(l, v.provider))
 	}
 	if v.form {
 		<form method="post" action={ templ.SafeURL(confirmPath) }>

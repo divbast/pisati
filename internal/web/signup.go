@@ -243,7 +243,7 @@ func (s *Site) invitePage(w http.ResponseWriter, r *http.Request) {
 // field as v says.
 func (s *Site) showInvite(w http.ResponseWriter, r *http.Request, status int, v usernameView) {
 	l := msg.English
-	s.render(w, r, status, msg.PageTitle(l, msg.InviteTitle(l)), inviteContent(l, v))
+	s.render(w, r, status, msg.PageTitle(l, msg.InviteTitle(l)), inviteContent(l, v, s.oidc.Name()))
 }
 
 // invitePost answers an invite's form: the username, trimmed of the space
@@ -252,13 +252,19 @@ func (s *Site) showInvite(w http.ResponseWriter, r *http.Request, status int, v 
 // refused gets the page again, saying so; an invite that does not work,
 // the page that says so, 404.
 func (s *Site) invitePost(w http.ResponseWriter, r *http.Request) {
-	form, ok := s.readForm(w, r, usernameField)
+	form, ok := s.readForm(w, r, usernameField, viaField)
 	if !ok {
 		return
 	}
 	tok, ok := linkToken(r)
 	if !ok {
 		s.deadInvite(w, r)
+		return
+	}
+	if form.Get(string(viaField)) == viaProvider {
+		// The invite's own form, which signs in with the provider: the
+		// invite rides in the provider's flow, never in the page.
+		s.startProvider(w, r, app.ProviderRequest{Purpose: app.PurposeSignIn, Invite: tok}, nextPage{})
 		return
 	}
 	typed := form.Get(string(usernameField))

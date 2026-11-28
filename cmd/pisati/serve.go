@@ -29,6 +29,7 @@ import (
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/jobs"
+	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web"
@@ -101,6 +102,12 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 	if err != nil {
 		return ignoreStop(ctx, err)
 	}
+	// The OIDC provider's client secret, the zero Secret with no provider,
+	// read before the state directory too.
+	secret, err := loadClientSecret(ctx, cfg.OIDC.ClientSecret, creds, log)
+	if err != nil {
+		return ignoreStop(ctx, err)
+	}
 
 	st, err := openServingState(ctx, cfg.Storage.StateDir, l)
 	if err != nil {
@@ -113,7 +120,7 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 			log.InfoContext(ctx, "stopped")
 		}
 	}()
-	r, err = start(ctx, h, cfg, creds, token, st, log, l)
+	r, err = start(ctx, h, cfg, creds, secrets{token: token, client: secret}, st, log, l)
 	if err != nil {
 		return ignoreStop(ctx, err)
 	}
@@ -396,6 +403,14 @@ type running struct {
 	sweeps []app.Sweep
 }
 
+// secrets are the secrets serve reads before it touches the state
+// directory: the setup token, the zero SetupToken for none, and the OIDC
+// provider's client secret, the zero Secret for no provider.
+type secrets struct {
+	token  auth.SetupToken
+	client config.Secret
+}
+
 // start makes everything serve runs, in the database st has open: the
 // keyring, the jobs Client, the sessions, the key the security log is
 // chained under and the security log, the accounts,
@@ -408,9 +423,10 @@ type running struct {
 // should know of the setup page (setupLine), and makes telemetry, both
 // listeners' handlers, and, last, the two listeners. On an error it
 // leaves nothing open but st.
-func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token auth.SetupToken, st *state, log *slog.Logger,
+func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given secrets, st *state, log *slog.Logger,
 	l *life,
 ) (_ *running, err error) {
+	token := given.token
 	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
 	if err != nil {
 		return nil, err
@@ -542,6 +558,13 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 			"reason", "its host is an IP address, and a browser refuses a passkey there",
 			"fix", "serve the site at a domain name, such as localhost on this machine, to offer passkeys")
 	}
+	// With no provider, the zero *app.OIDC, nil, which offers none.
+	provider, _, err := newProvider(ctx, cfg, given.client, oidcUseCases{
+		store: st.db, accounts: accounts, flows: flows, sessions: sessions, log: securityLog, signIn: signIn,
+	}, h, log, l)
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -604,7 +627,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
-		passkeys: passkeys, badCookies: badCookies,
+		passkeys: passkeys, oidc: provider, badCookies: badCookies,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -714,6 +737,8 @@ type accountUseCases struct {
 	signups     *app.Signups
 	invites     *app.Invites
 	passkeys    *app.Passkeys
+	// oidc is the OIDC provider's use case: nil with none.
+	oidc *app.OIDC
 	// badCookies counts the session cookies that name no session.
 	badCookies *web.BadCookies
 }
@@ -746,7 +771,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
-		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys,
+		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, OIDC: uc.oidc, Provider: uc.oidc.Name(),
 	})
 	if err != nil {
 		return nil, err
@@ -927,4 +952,58 @@ func shutdown(ctx context.Context, srv *http.Server, setting string, log *slog.L
 	}
 	log.WarnContext(ctx, "connections still open at the stop deadline were closed", "listener", setting, "waited", drain.String())
 	return srv.Close()
+}
+
+// oidcUseCases are the use cases a sign-in with the OIDC provider reads
+// and writes.
+type oidcUseCases struct {
+	store    *store.Store
+	accounts *app.Accounts
+	flows    *app.Flows
+	sessions *app.Sessions
+	log      *app.SecurityLog
+	signIn   *app.SignIn
+}
+
+// newProvider returns the OIDC provider's use case, with secret, its
+// client secret, and true; or nil and false when cfg names no provider,
+// for which web.Deps.OIDC takes nil: then nothing is made
+// that could reach the network, so that the default settings open no
+// connection out. With one, every request to it goes through outbound's
+// guarded client, with the issuer's host and port alone exempt from its
+// address check, and the client's idle connections are closed as serve
+// stops. It logs one line that says the provider is offered.
+func newProvider(ctx context.Context, cfg config.Config, secret config.Secret, uc oidcUseCases, h Host, log *slog.Logger,
+	l *life,
+) (*app.OIDC, bool, error) {
+	issuer, set := cfg.OIDC.Issuer.Get()
+	if !set {
+		return nil, false, nil
+	}
+	exempt, err := outbound.NewExemptHost(&issuer)
+	if err != nil {
+		return nil, false, err
+	}
+	opts := outbound.DefaultOptions()
+	opts.Exempt = exempt
+	client, err := outbound.New(opts)
+	if err != nil {
+		return nil, false, err
+	}
+	l.opened(func() error {
+		client.CloseIdleConnections()
+		return nil
+	})
+	provider, err := app.NewOIDC(app.OIDCDeps{
+		Config: cfg.OIDC, Secret: secret, Base: cfg.Server.BaseURL, Client: client.HTTPClient(), Store: uc.store,
+		Accounts: uc.accounts, Flows: uc.flows, Sessions: uc.sessions, Log: uc.log, SignIn: uc.signIn, Logger: log,
+		Clock: h.Clock, Rand: h.Rand,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	log.InfoContext(ctx, "sign-in with an OIDC provider offered", "name", cfg.OIDC.Name,
+		"setting", "oidc.issuer (PISATI_OIDC_ISSUER)", "exempt", "the provider's host and port, "+exempt.String()+
+			", may be at a private address; every other address stays refused")
+	return provider, true, nil
 }

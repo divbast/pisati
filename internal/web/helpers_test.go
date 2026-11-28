@@ -30,6 +30,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/passkeytest"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/telemetry"
@@ -84,6 +85,10 @@ type pisati struct {
 	tel telemetry.Providers
 	// bad counts the session cookies that name no session.
 	bad *web.BadCookies
+	// fake is the OIDC provider the site signs in with, and oidc its use
+	// case, when options asked for one; nil otherwise.
+	fake *webProvider
+	oidc *app.OIDC
 }
 
 // options change what newPisati makes. The zero options serve origin,
@@ -102,6 +107,9 @@ type options struct {
 	// provider is the OIDC provider's name, as the security log's events
 	// of a provider name it; "" for none.
 	provider string
+	// oidc gives the site an OIDC provider, a fake one on loopback named
+	// Example ID, which trusts the amr value mfa.
+	oidc bool
 	// notSetUp gives the site no setup token, so that, with no owner set
 	// up, its pages say it is not set up yet. Every other site is given
 	// the token setupTyped spells, with which its pages serve while it has
@@ -235,13 +243,18 @@ func newPisati(t testing.TB, o options) *pisati {
 			t.Errorf("Shutdown: %v", err)
 		}
 	})
+	if o.oidc {
+		p.fake = newWebProvider(t)
+		p.oidc = newSiteOIDC(t, p, base, securityLog, log)
+		o.provider = p.oidc.Name()
+	}
 	p.deps = web.Deps{
 		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Limiters: limiters(t, o.clock), Log: log,
 		SignIns:  p.tel.SignIns(),
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys, Provider: o.provider,
+		Invites: p.invites, Passkeys: p.passkeys, OIDC: p.oidc, Provider: o.provider,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -252,6 +265,44 @@ func newPisati(t testing.TB, o options) *pisati {
 	h := web.SessionMiddleware(p.sessions, p.bad, log)(p.site.Handler())
 	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base))
 	return p
+}
+
+// newSiteOIDC returns the OIDC of p's fake provider, for a site at base,
+// trusting the amr value mfa.
+func newSiteOIDC(t testing.TB, p *pisati, base config.BaseURL, log *app.SecurityLog, logger *slog.Logger) *app.OIDC {
+	t.Helper()
+	issuer, err := config.ParseOptionalIssuer(p.fake.issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := config.NewSecret([]byte(fakeSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := issuer.Get()
+	ex, err := outbound.NewExemptHost(&u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := outbound.DefaultOptions()
+	opts.Exempt = ex
+	client, err := outbound.New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(client.CloseIdleConnections)
+	o, err := app.NewOIDC(app.OIDCDeps{
+		Config: config.OIDC{
+			Issuer: issuer, ClientID: fakeClientID, ClientSecret: config.FromFile{Path: "/unused"},
+			Scopes: []string{"openid", "profile"}, Name: "Example ID", MFAAMR: []string{"mfa"},
+		},
+		Secret: secret, Base: base, Client: client.HTTPClient(), Store: p.store, Accounts: p.accounts, Flows: p.flows,
+		Sessions: p.sessions, Log: log, SignIn: p.steps, Logger: logger, Clock: p.clock, Rand: rand.Reader,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o
 }
 
 // limiters returns the account pages' limiters, each made with its

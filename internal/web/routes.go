@@ -217,6 +217,9 @@ type Site struct {
 	signups     *app.Signups
 	invites     *app.Invites
 	passkeys    *app.Passkeys
+	// oidc is the site's OIDC provider's use case: nil for a site with
+	// none, which then offers none, and whose provider routes are 404.
+	oidc *app.OIDC
 	// provider is the name the site's OIDC provider goes by, as the
 	// security log's entries of a provider name it: "" while there is
 	// none.
@@ -327,7 +330,7 @@ func NewSite(d Deps) (*Site, error) {
 		sessions:    d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
-		passkeys: d.Passkeys, provider: d.Provider,
+		passkeys: d.Passkeys, oidc: d.OIDC, provider: d.Provider,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -463,6 +466,28 @@ func (s *Site) routes() *http.ServeMux {
 		storeNothing(s.inviteLimit(http.HandlerFunc(s.makeInvite))))
 	s.Route(mux, "POST "+accountRevokeInvite, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.revokeInvite)))
+	// The sign-in with the OIDC provider. Its start and its callback pass
+	// the sign-in's limiter, as every step of a sign-in does, and the form
+	// that makes an account with it the new-account limiter, as the
+	// sign-up page's does. No cache keeps any of them: each depends on the
+	// browser's flow, and the callback's address holds the provider's
+	// answer. The account's link, unlink and step-up through the provider
+	// are a full session's.
+	s.Route(mux, "POST "+oidcStartPath, &Public{}, httpx.Isolated, httpx.FormLimit,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.oidcStart))))
+	s.Route(mux, "GET "+oidcCallbackPath, &Public{}, httpx.Isolated, noBody,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.oidcCallback))))
+	s.Route(mux, "GET "+oidcUsernamePath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.oidcUsernamePage)))
+	s.Route(mux, "POST "+oidcUsernamePath, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(s.newAccountLimit(http.HandlerFunc(s.oidcUsernamePost))))
+	for path, h := range map[string]http.HandlerFunc{
+		accountLinkPath: s.linkOIDC,
+		confirmOIDCPath: s.confirmOIDC,
+	} {
+		s.Route(mux, "POST "+path, &SignedIn{}, httpx.Isolated, httpx.FormLimit, s.signInLimit(storeNothing(h)))
+	}
+	s.Route(mux, "POST "+accountUnlinkPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.unlinkOIDC)))
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
@@ -556,6 +581,9 @@ type page struct {
 	// page loads beside script: none for any other page; and passkey that
 	// of a page with a passkey ceremony, while the site offers passkeys.
 	password, passkey asset
+	// refresh is where a meta refresh sends the browser at once, as the
+	// page that sends it to the OIDC provider does: "" for none.
+	refresh string
 	// signedIn is whether the request came with a session, which the
 	// header then offers to sign out.
 	signedIn bool

@@ -219,7 +219,9 @@ func (s *Site) signInPasskey(w http.ResponseWriter, r *http.Request) {
 		s.clearFlow(w, r)
 		redirectTo(w, next.done())
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCode, *app.Throttled, *app.Continue, *app.Waiting,
-		*app.SignInNext:
+		*app.SignInNext,
+		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
+		*app.SignupRefused, *app.Linked:
 		s.serverError(w, r, fmt.Errorf("app.Passkeys.SignInFinish gave %T, which it never gives, which is a bug in Pisati",
 			res))
 	default:
@@ -389,7 +391,6 @@ func (s *Site) confirmPasskey(w http.ResponseWriter, r *http.Request) {
 			s.showEnrolWith(w, r, http.StatusOK, enrolProblems{passkey: msg.PasskeyFailed(l)})
 			return
 		}
-		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showConfirm(w, r, http.StatusOK, s.confirmViewOf(sess, next.field(), msg.PasskeyFailed(l)))
 	case *app.StartOver:
 		s.showStartOver(w, r)
@@ -397,7 +398,9 @@ func (s *Site) confirmPasskey(w http.ResponseWriter, r *http.Request) {
 		s.clearFlow(w, r)
 		redirectTo(w, next.done())
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCode, *app.Throttled, *app.Continue, *app.Waiting,
-		*app.SignInNext:
+		*app.SignInNext,
+		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
+		*app.SignupRefused, *app.Linked:
 		s.serverError(w, r, fmt.Errorf("app.Passkeys.StepUpFinish gave %T, which it never gives, which is a bug in Pisati",
 			res))
 	default:

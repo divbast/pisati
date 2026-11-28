@@ -27,6 +27,9 @@ templ layout(p page) {
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ p.title }</title>
+			if p.refresh != "" {
+				<meta http-equiv="refresh" content={ "0;url=" + p.refresh }/>
+			}
 			if p.devClient.url != "" {
 				// Vite's client gives the style elements it adds the nonce
 				// this element carries, which is how the policy allows them.
@@ -77,17 +80,11 @@ templ layout(p page) {
 // scriptTag is a module script that loads a, carrying nonce, the
 // response's.
 templ scriptTag(a asset, nonce string) {
-	<script
-		type="module"
-		src={ a.url }
-		if a.integrity != "" {
-			integrity={ a.integrity }
-		}
-		if a.crossOrigin {
-			crossorigin
-		}
-		nonce={ nonce }
-	></script>
+	<script type="module" src={ a.url } if a.integrity != "" {
+	integrity={ a.integrity }
+} if a.crossOrigin {
+	crossorigin
+} nonce={ nonce }></script>
 }
 
 // themeForm switches the theme without script: it posts the theme chosen

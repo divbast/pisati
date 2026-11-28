@@ -19,6 +19,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
 
 import { serve, type Host, type Pisati, type SetUp } from "./pisati.ts";
+import { startProvider, type Provider, type User as ProviderUser } from "./provider.ts";
 import type { User } from "./users.ts";
 
 /** The options the configuration sets for every test. */
@@ -50,7 +51,14 @@ async function attachLog(testInfo: TestInfo, dir: string): Promise<void> {
  * test of passkeys does.
  */
 export const test = base.extend<
-  { pisati: Pisati; users: readonly User[]; setUp: SetUp; host: Host },
+  {
+    pisati: Pisati;
+    users: readonly User[];
+    setUp: SetUp;
+    host: Host;
+    providerUser: ProviderUser | null;
+    provider: Provider | null;
+  },
   Options
 >({
   pisatiBinary: ["", { option: true, scope: "worker" }],
@@ -58,7 +66,22 @@ export const test = base.extend<
   users: [[], { option: true }],
   setUp: ["token", { option: true }],
   host: ["127.0.0.1", { option: true }],
-  pisati: async ({ pisatiBinary, seedBinary, users, setUp, host }, use, testInfo) => {
+  providerUser: [null, { option: true }],
+  // A fake OIDC provider on loopback, when the test asks for one with
+  // providerUser, which its Pisati signs in with; none otherwise.
+  provider: async ({ providerUser }, use) => {
+    if (providerUser === null) {
+      await use(null);
+      return;
+    }
+    const provider = await startProvider(providerUser);
+    try {
+      await use(provider);
+    } finally {
+      await provider.close();
+    }
+  },
+  pisati: async ({ pisatiBinary, seedBinary, users, setUp, host, provider }, use, testInfo) => {
     if (pisatiBinary === "" || seedBinary === "") {
       throw new Error(
         "no pisati or browserseed binary: run the suite with just browser, which builds both",
@@ -66,7 +89,7 @@ export const test = base.extend<
     }
     const dir = await mkdtemp(join(tmpdir(), "pisati-browser-"));
     try {
-      await serve(pisatiBinary, seedBinary, dir, { users, setUp, host }, use);
+      await serve(pisatiBinary, seedBinary, dir, { users, setUp, host, oidc: provider }, use);
       if (testInfo.status !== testInfo.expectedStatus) {
         await attachLog(testInfo, dir);
       }

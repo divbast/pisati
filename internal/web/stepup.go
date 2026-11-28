@@ -23,6 +23,9 @@ type confirmView struct {
 	form          bool
 	passkeys      bool
 	passkey       passkeyView
+	// provider is the name of the site's OIDC provider, whose step-up the
+	// page offers an account linked to it: "" for none.
+	provider string
 }
 
 // confirmViewOf returns the confirm page of sess, carrying next, which
@@ -58,19 +61,32 @@ func (s *Site) confirmPage(w http.ResponseWriter, r *http.Request) {
 		redirectTo(w, enrolPath)
 		return
 	}
-	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.showConfirm(w, r, http.StatusOK, s.confirmViewOf(sess, nextIn(r.URL.Query()).field(), ""))
 }
 
 // showConfirm answers with status and the confirm page that v describes,
-// which loads the passkey script when it offers a passkey.
+// which loads the passkey script when it offers a passkey, and offers a
+// step-up through the site's OIDC provider to an account linked to it.
 func (s *Site) showConfirm(w http.ResponseWriter, r *http.Request, status int, v confirmView) {
 	l := msg.English
+	if sess, ok := SessionFrom(r.Context()); ok && s.oidc.Offered() {
+		user, _ := sess.User()
+		linked, err := s.oidc.Linked(r.Context(), user)
+		if err != nil {
+			s.WriteError(w, r, err)
+			return
+		}
+		if linked {
+			v.provider = s.oidc.Name()
+		}
+	}
 	p := s.page(r, msg.PageTitle(l, msg.ConfirmTitle(l)))
 	if v.passkeys {
+		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.renderWithPasskey(w, r, status, p, confirmContent(l, v))
 		return
 	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.renderPage(w, r, status, p, confirmContent(l, v))
 }
 
@@ -114,14 +130,14 @@ func (s *Site) confirmPost(w http.ResponseWriter, r *http.Request) {
 		redirectTo(w, next.done())
 	case *app.WrongCredentials:
 		again.problem = msg.ConfirmWrong(l)
-		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showConfirm(w, r, http.StatusOK, again)
 	case *app.Throttled:
 		again.problem = heldBack(w, res)
-		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.showConfirm(w, r, http.StatusTooManyRequests, again)
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue,
-		*app.Waiting, *app.SignInNext:
+		*app.Waiting, *app.SignInNext,
+		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
+		*app.SignupRefused, *app.Linked:
 		s.serverError(w, r, fmt.Errorf("app.StepUp.Password gave %T, which it never gives, which is a bug in Pisati", res))
 	default:
 		s.serverError(w, r, fmt.Errorf("app.StepUp.Password gave %T, which web does not know, which is a bug in Pisati",

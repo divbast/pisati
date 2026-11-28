@@ -515,3 +515,24 @@ func (english) eventCreated() string       { return "Account created" }
 func (english) byYou() string              { return "by you" }
 func (english) byOperator() string         { return "by the site's operator, with the command line" }
 func (english) dismissButton() string      { return "Dismiss" }
+
+func (english) providerSignInButton(name string) string { return "Sign in with " + name }
+func (english) providerLinked(name string) string       { return "Linked to " + name }
+func (english) linkButton() string                      { return "Link" }
+func (english) unlinkButton() string                    { return "Unlink" }
+func (english) chooseUsernameTitle() string             { return "Choose a username" }
+func (english) chooseUsernameIntro(name string) string {
+	return "Your " + name + " account has no username that can be used here. Choose one."
+}
+
+func (english) providerFailed(name string) string {
+	return "Signing in with " + name + " didn't work. Try again."
+}
+
+func (english) providerUnreachable(name string) string {
+	return name + " can't be reached right now. Try again later."
+}
+
+func (english) providerInUse(name string) string {
+	return "That " + name + " account is already linked to another account here."
+}

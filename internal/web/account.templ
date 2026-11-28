@@ -16,7 +16,9 @@ import (
 // the account signs in, the offer to sign out everywhere else; then the
 // password, the authenticator app and the recovery codes, each with the
 // forms that change it, each form asking first for the current
-// credential; and where the account is signed in, each session with its
+// credential; while the site has an OIDC provider, whether the account is
+// linked to it, with the form that links or unlinks it; and where the
+// account is signed in, each session with its
 // browser and system and its two times, the one the page is shown to
 // marked, as aria-current says to a screen reader, and each other with
 // the form that signs it out, then the form that signs out every other;
@@ -89,6 +91,9 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 				<button type="submit" aria-describedby="new-codes-warning">{ msg.NewCodesButton(l) }</button>
 			</form>
 		</section>
+	}
+	if v.provider != "" {
+		@providerSection(l, v.provider, v.linked)
 	}
 	<section aria-labelledby="sessions-heading">
 		<h2 id="sessions-heading">{ msg.SessionsHeading(l) }</h2>

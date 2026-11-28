@@ -7,12 +7,14 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-webauthn/webauthn/webauthn"
 
@@ -76,6 +78,10 @@ const (
 	// and security page, held in a NewCodesState until the user confirms
 	// they are saved.
 	FlowNewCodes
+	// FlowProviderAccount is a first sign-in with the OIDC provider that
+	// the provider proved, waiting for its visitor to choose a username,
+	// held in a ProviderAccountState.
+	FlowProviderAccount
 )
 
 // String returns k as the database spells it, as in second-step; "" for
@@ -92,6 +98,8 @@ func (k FlowKind) String() string {
 		return "provider"
 	case FlowNewCodes:
 		return "new-codes"
+	case FlowProviderAccount:
+		return "provider-account"
 	}
 	return ""
 }
@@ -110,6 +118,8 @@ func (k FlowKind) Lifetime() time.Duration {
 		return ProviderLifetime
 	case FlowNewCodes:
 		return NewCodesLifetime
+	case FlowProviderAccount:
+		return ProviderLifetime
 	}
 	return 0
 }
@@ -147,7 +157,8 @@ func (f FirstFactor) TakesRecoveryCode() bool {
 }
 
 // FlowState is what a flow holds between the requests of its steps:
-// *SecondStepState, *TOTPSetupState, *NewCodesState or *PasskeyState.
+// *SecondStepState, *TOTPSetupState, *NewCodesState, *PasskeyState,
+// *ProviderState or *ProviderAccountState.
 // Each is a pointer type, so a value of the struct alone is no FlowState.
 // Flows seals it with the keyring, with each secret whole, and Load gives
 // it back as it was saved.
@@ -261,10 +272,43 @@ func (s *PasskeyState) waiting() bool {
 	return len(s.Made.ID) > 0
 }
 
-func (*SecondStepState) flowState() {}
-func (*TOTPSetupState) flowState()  {}
-func (*NewCodesState) flowState()   {}
-func (*PasskeyState) flowState()    {}
+// ProviderState is the state of a FlowProvider: what the flow is for;
+// the state, the nonce and the PKCE verifier the authorize request was
+// made with, each 43 characters of base64url; when it began, which a
+// step-up's auth_time is judged by; the invite it began with, the zero
+// Token for none, which a sign-in alone may hold; and Next, the page the
+// browser goes to once it is done, "" for none, which the caller gave
+// and reads back as it gave it.
+type ProviderState struct {
+	Purpose                ProviderPurpose
+	State, Nonce, Verifier string
+	Started                time.Time
+	Invite                 auth.Token
+	Next                   string
+}
+
+// ProviderAccountState is the state of a FlowProviderAccount: a first
+// sign-in with the provider that the provider proved, waiting for its
+// visitor to choose a username, and, where the site's sign-up needs it,
+// to write its application's note: the issuer and the subject the
+// provider named, whether its token asserted a second factor, the invite
+// the sign-in began with, the zero Token for none, the username the
+// provider suggested, as it parsed, the zero Username for none, and Next,
+// as a ProviderState holds it.
+type ProviderAccountState struct {
+	Issuer, Subject string
+	MFA             account.ProviderMFA
+	Invite          auth.Token
+	Suggested       account.Username
+	Next            string
+}
+
+func (*SecondStepState) flowState()      {}
+func (*TOTPSetupState) flowState()       {}
+func (*NewCodesState) flowState()        {}
+func (*PasskeyState) flowState()         {}
+func (*ProviderState) flowState()        {}
+func (*ProviderAccountState) flowState() {}
 
 // Each variant is a FlowState as a pointer, and only as one.
 var (
@@ -272,6 +316,8 @@ var (
 	_ FlowState = (*TOTPSetupState)(nil)
 	_ FlowState = (*NewCodesState)(nil)
 	_ FlowState = (*PasskeyState)(nil)
+	_ FlowState = (*ProviderState)(nil)
+	_ FlowState = (*ProviderAccountState)(nil)
 )
 
 // flowOwner is whether a FlowFor names an account. The zero flowOwner is
@@ -1255,6 +1301,16 @@ func kindOf(st FlowState) (FlowKind, error) {
 			return 0, errors.New("the passkey ceremony's state is nil")
 		}
 		return FlowPasskey, nil
+	case *ProviderState:
+		if s == nil {
+			return 0, errors.New("the provider flow's state is nil")
+		}
+		return FlowProvider, nil
+	case *ProviderAccountState:
+		if s == nil {
+			return 0, errors.New("the provider account flow's state is nil")
+		}
+		return FlowProviderAccount, nil
 	default:
 		return 0, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
 	}
@@ -1343,6 +1399,8 @@ func encodeState(st FlowState) ([]byte, error) {
 			w.Made = &s.Made
 		}
 		return json.Marshal(w)
+	case *ProviderState, *ProviderAccountState:
+		return encodeProvider(st)
 	default:
 		// No state, or a type outside app that embeds a variant: a bug.
 		return nil, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
@@ -1450,8 +1508,8 @@ func decodeState(k FlowKind, b []byte) (FlowState, error) {
 		return st, nil
 	case FlowPasskey:
 		return decodePasskey(b)
-	case FlowProvider:
-		return nil, flowDamaged(k, errors.New("this version of Pisati holds no state for it"))
+	case FlowProvider, FlowProviderAccount:
+		return decodeProvider(k, b)
 	}
 	return nil, fmt.Errorf("a flow's state was read as the kind %d, which is none, %s", k, bug)
 }
@@ -1531,4 +1589,191 @@ func decodeStrict(b []byte, v any) error {
 // that does not decode, as cause says.
 func flowDamaged(k FlowKind, cause error) error {
 	return fmt.Errorf("the sealed state of a flow of %s holds what this Pisati never writes: %w", k, cause)
+}
+
+// providerWire is a ProviderState as a flow's payload spells it: its
+// purpose, the state, the nonce and the verifier, when it began, in Unix
+// milliseconds, the invite's token, "" for none, and Next.
+type providerWire struct {
+	Purpose  string `json:"purpose"`
+	State    string `json:"state"`
+	Nonce    string `json:"nonce"`
+	Verifier string `json:"verifier"`
+	Started  int64  `json:"started"`
+	Invite   string `json:"invite"`
+	Next     string `json:"next"`
+}
+
+// providerAccountWire is a ProviderAccountState as a flow's payload
+// spells it: the issuer, the subject, whether the token asserted a second
+// factor, the invite's token, "" for none, the username suggested, ""
+// for none, and Next.
+type providerAccountWire struct {
+	Issuer    string `json:"issuer"`
+	Subject   string `json:"subject"`
+	MFA       bool   `json:"mfa"`
+	Invite    string `json:"invite"`
+	Suggested string `json:"suggested"`
+	Next      string `json:"next"`
+}
+
+// maxNext bounds a provider flow's Next: a page's path and query.
+const maxNext = 2048
+
+// check returns an error for a ProviderState that breaks its rules: no
+// purpose; a state, a nonce or a verifier that is not 43 characters of
+// base64url, as 32 random bytes are; no start, or one before 1970; an
+// invite on a flow that
+// is no sign-in; or a Next longer than maxNext, or not UTF-8.
+func (s *ProviderState) check() error {
+	var errs []error
+	if s.Purpose.String() == "" {
+		errs = append(errs, fmt.Errorf("its purpose is %d, which is none", s.Purpose))
+	}
+	for _, v := range []struct{ name, value string }{{"state", s.State}, {"nonce", s.Nonce}, {"verifier", s.Verifier}} {
+		if b, err := base64.RawURLEncoding.Strict().DecodeString(v.value); err != nil || len(b) != randomBytes {
+			errs = append(errs, fmt.Errorf("its %s is not %d bytes in base64url", v.name, randomBytes))
+		}
+	}
+	if s.Started.UnixMilli() <= 0 {
+		errs = append(errs, errors.New("it has no start, or one before 1970"))
+	}
+	if s.Invite.Digest() != (auth.Digest{}) && s.Purpose != PurposeSignIn {
+		errs = append(errs, fmt.Errorf("a flow of %s holds an invite, as only a sign-in does", s.Purpose))
+	}
+	if len(s.Next) > maxNext || !utf8.ValidString(s.Next) {
+		errs = append(errs, fmt.Errorf("its next page is longer than %d bytes, or not text in UTF-8", maxNext))
+	}
+	return errors.Join(errs...)
+}
+
+// check returns an error for a ProviderAccountState that breaks its
+// rules: no issuer; a subject that is empty, longer than maxSubject or
+// not printable ASCII; an MFA that is not one of the constants; or a
+// Next longer than maxNext, or not UTF-8.
+func (s *ProviderAccountState) check() error {
+	var errs []error
+	if s.Issuer == "" {
+		errs = append(errs, errors.New("it has no issuer"))
+	}
+	if len(s.Subject) > maxSubject || !printable(s.Subject) {
+		errs = append(errs, errors.New("its subject is empty, too long or not printable ASCII"))
+	}
+	if s.MFA != account.ProviderMFAAbsent && s.MFA != account.ProviderMFAAsserted {
+		errs = append(errs, fmt.Errorf("its MFA is %d, which is none", s.MFA))
+	}
+	if len(s.Next) > maxNext || !utf8.ValidString(s.Next) {
+		errs = append(errs, fmt.Errorf("its next page is longer than %d bytes, or not text in UTF-8", maxNext))
+	}
+	return errors.Join(errs...)
+}
+
+// encodeProvider returns st, a FlowProvider's or a FlowProviderAccount's
+// state, in its wire form, as JSON. A state that breaks its rules is an
+// error.
+func encodeProvider(st FlowState) ([]byte, error) {
+	switch s := st.(type) {
+	case *ProviderState:
+		if s == nil {
+			return nil, errors.New("the provider flow's state is nil")
+		}
+		if err := s.check(); err != nil {
+			return nil, fmt.Errorf("the provider flow's state breaks its rules: %w", err)
+		}
+		return json.Marshal(providerWire{
+			Purpose: s.Purpose.String(), State: s.State, Nonce: s.Nonce, Verifier: s.Verifier,
+			Started: s.Started.UnixMilli(), Invite: revealToken(s.Invite), Next: s.Next,
+		})
+	case *ProviderAccountState:
+		if s == nil {
+			return nil, errors.New("the provider account flow's state is nil")
+		}
+		if err := s.check(); err != nil {
+			return nil, fmt.Errorf("the provider account flow's state breaks its rules: %w", err)
+		}
+		return json.Marshal(providerAccountWire{
+			Issuer: s.Issuer, Subject: s.Subject, MFA: s.MFA == account.ProviderMFAAsserted, Invite: revealToken(s.Invite),
+			Suggested: s.Suggested.String(), Next: s.Next,
+		})
+	case *SecondStepState, *TOTPSetupState, *NewCodesState, *PasskeyState:
+	}
+	return nil, fmt.Errorf("a flow's state of the type %T is no provider flow's", st)
+}
+
+// revealToken returns t as a flow's payload spells it: its text, or ""
+// for the zero Token.
+func revealToken(t auth.Token) string {
+	if t.Digest() == (auth.Digest{}) {
+		return ""
+	}
+	return t.Reveal()
+}
+
+// tokenOf returns the token a flow's payload spells, the zero Token for
+// "", or an error for anything else that is no token.
+func tokenOf(s string) (auth.Token, error) {
+	if s == "" {
+		return auth.Token{}, nil
+	}
+	t, ok := auth.ParseToken(s)
+	if !ok {
+		return auth.Token{}, errors.New("its invite is no token")
+	}
+	return t, nil
+}
+
+// decodeProvider returns the state of a flow of kind k, FlowProvider or
+// FlowProviderAccount, that b holds in its wire form, as decodeFlow
+// says.
+func decodeProvider(k FlowKind, b []byte) (FlowState, error) {
+	switch k {
+	case FlowProvider:
+		var w providerWire
+		if err := decodeStrict(b, &w); err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		purpose, err := parseSpelt(w.Purpose, PurposeSignIn, "a provider flow's purpose")
+		if err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		invite, err := tokenOf(w.Invite)
+		if err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		st := &ProviderState{
+			Purpose: purpose, State: w.State, Nonce: w.Nonce, Verifier: w.Verifier,
+			Started: time.UnixMilli(w.Started).UTC(), Invite: invite, Next: w.Next,
+		}
+		if w.Started <= 0 {
+			st.Started = time.Time{}
+		}
+		if err := st.check(); err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		return st, nil
+	case FlowProviderAccount:
+		var w providerAccountWire
+		if err := decodeStrict(b, &w); err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		invite, err := tokenOf(w.Invite)
+		if err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		st := &ProviderAccountState{Issuer: w.Issuer, Subject: w.Subject, Invite: invite, Next: w.Next}
+		if w.MFA {
+			st.MFA = account.ProviderMFAAsserted
+		}
+		if w.Suggested != "" {
+			if st.Suggested, err = account.ParseUsername(w.Suggested); err != nil {
+				return nil, flowDamaged(k, err)
+			}
+		}
+		if err := st.check(); err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		return st, nil
+	case FlowSecondStep, FlowTOTPSetup, FlowPasskey, FlowNewCodes:
+	}
+	return nil, fmt.Errorf("a flow's state was read as the kind %d, which is no provider flow's, %s", k, bug)
 }

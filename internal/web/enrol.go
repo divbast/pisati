@@ -214,7 +214,9 @@ func (s *Site) enrolPassword(w http.ResponseWriter, r *http.Request) {
 	case *app.SignInNext:
 		s.signInNext(w, r, res)
 	case *app.SignedIn, *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode,
-		*app.StartOver, *app.AlreadyDone, *app.Throttled, *app.Waiting:
+		*app.StartOver, *app.AlreadyDone, *app.Throttled, *app.Waiting,
+		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
+		*app.SignupRefused, *app.Linked:
 		s.serverError(w, r, fmt.Errorf("app.Enrolment.SetPassword gave %T, which it never gives, which is a bug in "+
 			"Pisati", res))
 	default:
@@ -523,7 +525,9 @@ func (s *Site) finishEnrol(w http.ResponseWriter, r *http.Request, res app.Resul
 		s.clearFlow(w, r)
 		redirectTo(w, accountPath)
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode, *app.StartOver,
-		*app.Throttled, *app.Continue:
+		*app.Throttled, *app.Continue,
+		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
+		*app.SignupRefused, *app.Linked:
 		s.serverError(w, r, fmt.Errorf("app.Enrolment.Finish gave %T, which it never gives, which is a bug in Pisati",
 			res))
 	default:
@@ -606,7 +610,9 @@ func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
 		problem := heldBack(w, res)
 		s.showEnrol(w, r, http.StatusTooManyRequests, problem)
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode, *app.StartOver,
-		*app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext:
+		*app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext,
+		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
+		*app.SignupRefused, *app.Linked:
 		s.serverError(w, r, fmt.Errorf("app.Enrolment.ProveTOTP gave %T, which it never gives, which is a bug in Pisati",
 			res))
 	default:

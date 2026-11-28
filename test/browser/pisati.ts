@@ -13,6 +13,7 @@ import { mkdir, open, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 
+import { providerOf, type OIDC } from "./oidc.ts";
 import { run, seed, type Ran, type User } from "./users.ts";
 
 /**
@@ -218,7 +219,8 @@ async function setupTokenOf(
  * environment is only what it is given here: the base URL, both
  * listeners on loopback, the state directory, an empty configuration
  * directory, so that it reads nothing from /etc/pisati or the suite's
- * own environment, and the setup token setUp gives it, if any. Its base
+ * own environment, the setup token setUp gives it, if any, and the OIDC
+ * provider oidc names, if any. Its base
  * URL names host, and it listens on 127.0.0.1 whatever host is. What it
  * logs goes to pisati.log in dir. It starts with users, which seed writes
  * into its database first, with browserseed from seeder.
@@ -227,7 +229,7 @@ export async function serve(
   binary: string,
   seeder: string,
   dir: string,
-  given: Readonly<{ users: readonly User[]; setUp: SetUp; host: Host }>,
+  given: Readonly<{ users: readonly User[]; setUp: SetUp; host: Host; oidc: OIDC | null }>,
   use: (p: Pisati) => Promise<void>,
 ): Promise<void> {
   const [publicPort, internalPort] = await freePorts();
@@ -237,6 +239,7 @@ export async function serve(
   await mkdir(state, { mode: 0o700 });
   await mkdir(configuration, { mode: 0o700 });
   const setup = await setupTokenOf(given.setUp, dir);
+  const provider = await providerOf(given.oidc, dir);
   const log = await open(join(dir, "pisati.log"), "w", 0o600);
   try {
     const env = {
@@ -246,6 +249,7 @@ export async function serve(
       PISATI_SERVER_INTERNAL_LISTEN: `127.0.0.1:${internalPort}`,
       PISATI_STORAGE_STATE_DIR: state,
       ...setup.env,
+      ...provider,
     };
     await seed(binary, seeder, env, state, given.users);
     const { child, fault } = await start(binary, env, log.fd);

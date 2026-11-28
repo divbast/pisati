@@ -104,7 +104,7 @@ test("a test's user that Pisati refuses stops the test at once", async ({
         pisatiBinary,
         seedBinary,
         dir,
-        { users: [user("admin", phrase)], setUp: "token", host: "127.0.0.1" },
+        { users: [user("admin", phrase)], setUp: "token", host: "127.0.0.1", oidc: null },
         async () => {
           await Promise.resolve();
         },

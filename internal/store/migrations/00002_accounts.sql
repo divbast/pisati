@@ -166,7 +166,7 @@ CREATE INDEX one_time_links_by_expiry ON one_time_links (expires_at);
 CREATE TABLE flows (
     id INTEGER PRIMARY KEY,
     id_hash BLOB NOT NULL UNIQUE,
-    kind TEXT NOT NULL CHECK (kind IN ('second-step', 'totp-setup', 'passkey', 'provider', 'new-codes')),
+    kind TEXT NOT NULL CHECK (kind IN ('second-step', 'totp-setup', 'passkey', 'provider', 'new-codes', 'provider-account')),
     user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
     payload BLOB NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,

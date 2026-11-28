@@ -84,6 +84,10 @@ type accountView struct {
 	passkeys       bool
 	keys           []passkeyItem
 	prompt, canAdd bool
+	// provider is the name of the site's OIDC provider, "" for none, and
+	// linked whether the account is linked to it.
+	provider string
+	linked   bool
 }
 
 // passkeyItem is one passkey as the page lists it: its public ID, and its
@@ -206,6 +210,13 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 	}
 	if problem.form == "" {
 		v.problem, v.fieldProblem = problem.text, accountProblem{}
+	}
+	if s.oidc.Offered() {
+		v.provider = s.oidc.Name()
+		if v.linked, err = s.oidc.Linked(r.Context(), a.ID); err != nil {
+			s.WriteError(w, r, err)
+			return
+		}
 	}
 	if s.passkeys.Offered() {
 		if err := s.listPasskeys(r, a, &v); err != nil {
