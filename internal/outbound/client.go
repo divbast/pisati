@@ -33,9 +33,9 @@ var ErrTooLarge = errors.New("response too large")
 // Options.MaxRedirects allows. Do's error for one wraps it.
 var ErrTooManyRedirects = errors.New("too many redirects")
 
-// Options are how a Client sends. New refuses
-// options with any field outside its range, the zero Options
-// included. DefaultOptions returns the values a program sends with unless it knows better.
+// Options are how a Client sends. New refuses options with any field
+// outside its range, the zero Options included. DefaultOptions returns
+// the values a program sends with unless it knows better.
 type Options struct {
 	// Timeout bounds a whole exchange: looking up the host, connecting,
 	// the request, every redirect, and reading the response's body.
@@ -48,16 +48,21 @@ type Options struct {
 	// none. Not negative.
 	MaxRedirects int
 	// Lookup returns the addresses of a host name, in the order they are
-	// to be tried. Nil, the default, asks the system's resolver.
-	// Tests set it, so that no name is looked up on the network.
+	// to be tried. Nil, the default, asks the system's resolver. Tests set
+	// it, so that no name is looked up on the network.
 	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 	// Connect opens a connection to an address the client's check has
-	// passed: an IP address and port, never a name. ctx bounds the
-	// connecting alone. Nil, the default, dials with a net.Dialer
-	// whose Control checks the address again, on the socket about to
-	// connect. Tests set it, to reach a server on loopback, or none,
-	// without leaving the machine.
+	// passed, or to an address of the exempt host: an IP address and
+	// port, never a name. ctx bounds the connecting alone. Nil, the
+	// default, dials with a net.Dialer whose Control checks the address
+	// again, on the socket about to connect, and the exempt host's with
+	// one that has no Control. Tests set it, to reach a server on
+	// loopback, or none, without leaving the machine.
 	Connect func(ctx context.Context, network string, to netip.AddrPort) (net.Conn, error)
+	// Exempt is the one host and port the client connects to whatever
+	// addresses its name has, as ExemptHost says. The zero ExemptHost,
+	// the default, exempts nothing.
+	Exempt ExemptHost
 }
 
 // DefaultOptions returns the default Options: a
@@ -82,10 +87,9 @@ func (o Options) problems() []error {
 	return errs
 }
 
-// Client is the client every outbound request goes
-// through: an address-checked client, which refuses private and reserved
-// addresses, and bounds how long an exchange takes and how much of an
-// answer it reads. Make one with New; it is safe for
+// Client is a client for outbound requests: an address-checked client,
+// which refuses private and reserved addresses, and bounds how long an
+// exchange takes and how much of an answer it reads. Make one with New; it is safe for
 // concurrent use. The zero Client sends nothing: its Do returns
 // an error.
 //
@@ -126,15 +130,22 @@ func (o Options) problems() []error {
 // never answers leaves time for the others. A redirect is checked as the
 // request is, and connects through the same check, so a name whose
 // answer changes between lookups is checked on every connection it
-// makes. No proxy is used, whatever the environment says. A response's
-// header may be up to 64 KiB.
+// makes. The one exception is Options.Exempt's host and port: a
+// request to it is checked for its scheme alone, and connects to any of
+// its addresses, while a redirect from it to anywhere else is checked as
+// any request is. No proxy is used, whatever the environment says. A
+// response's header may be up to 64 KiB.
 type Client struct {
-	client  *http.Client
-	check   addressCheck
-	lookup  func(ctx context.Context, host string) ([]netip.Addr, error)
-	connect func(ctx context.Context, network string, to netip.AddrPort) (net.Conn, error)
-	timeout time.Duration
-	maxBody int64
+	client *http.Client
+	check  addressCheck
+	exempt ExemptHost
+	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+	// connect connects to an address the check has passed, and
+	// connectExempt to an address of the exempt host, which no check
+	// judges.
+	connect, connectExempt func(ctx context.Context, network string, to netip.AddrPort) (net.Conn, error)
+	timeout                time.Duration
+	maxBody                int64
 }
 
 // New returns a Client that sends within o's bounds.
@@ -145,11 +156,13 @@ func New(o Options) (*Client, error) {
 		return nil, err
 	}
 	c := &Client{
-		check:   newAddressCheck(),
-		lookup:  o.Lookup,
-		connect: o.Connect,
-		timeout: o.Timeout,
-		maxBody: int64(o.MaxBody),
+		check:         newAddressCheck(),
+		exempt:        o.Exempt,
+		lookup:        o.Lookup,
+		connect:       o.Connect,
+		connectExempt: o.Connect,
+		timeout:       o.Timeout,
+		maxBody:       int64(o.MaxBody),
 	}
 	if c.lookup == nil {
 		c.lookup = systemLookup
@@ -158,6 +171,12 @@ func New(o Options) (*Client, error) {
 		d := &net.Dialer{Control: c.check.control}
 		c.connect = func(ctx context.Context, network string, to netip.AddrPort) (net.Conn, error) {
 			return d.DialContext(ctx, network, to.String())
+		}
+		// The exempt host's addresses may be private, so its dialer has
+		// no Control to refuse them; dial uses it for that host alone.
+		var exempt net.Dialer
+		c.connectExempt = func(ctx context.Context, network string, to netip.AddrPort) (net.Conn, error) {
+			return exempt.DialContext(ctx, network, to.String())
 		}
 	}
 	var protocols http.Protocols
@@ -188,10 +207,19 @@ func New(o Options) (*Client, error) {
 					count(int64(maxRedirects), "time", "times"),
 					count(int64(maxRedirects), "such answer", "such answers"))
 			}
-			return c.check.url(req.URL)
+			return c.checkURL(req.URL)
 		},
 	}
 	return c, nil
+}
+
+// checkURL refuses u as the address check does, but that the exempt
+// host's URL is checked for its scheme alone.
+func (c *Client) checkURL(u *url.URL) error {
+	if c.exempt.coversURL(u) {
+		return addressCheck{}.scheme(u)
+	}
+	return c.check.url(u)
 }
 
 // Do sends req, with ctx in place of its own context, and returns the
@@ -214,25 +242,44 @@ func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, err
 	if req == nil || req.URL == nil {
 		return nil, errors.New("outbound.Client.Do was given a request with no URL, " + bug)
 	}
+	if err := c.admit(req); err != nil {
+		return nil, err
+	}
+	resp, err := c.client.Do(req.WithContext(ctx)) //nolint:gosec // G704: this is the address-checked client; admit, CheckRedirect and dial check every URL and address
+	if err != nil {
+		return nil, c.sendError(err)
+	}
+	return c.hold(resp)
+}
+
+// admit refuses req, before anything is looked up, as Do says: a request
+// that sets Accept-Encoding, and a URL the check refuses.
+func (c *Client) admit(req *http.Request) error {
 	for key := range req.Header {
 		// Under any key the transport would send: a caller may write to
 		// the map without canonicalising.
 		if strings.EqualFold(key, "Accept-Encoding") {
-			return nil, newError(ErrInvalid, "outbound.Client.Do was given a request that sets Accept-Encoding, "+
+			return newError(ErrInvalid, "outbound.Client.Do was given a request that sets Accept-Encoding, "+
 				"%s: only a body that the transport decodes itself is held to MaxBody as it is read", bug)
 		}
 	}
-	if err := c.check.url(req.URL); err != nil {
-		return nil, err
+	return c.checkURL(req.URL)
+}
+
+// sendError returns err, the transport's for a request it could not
+// send, as Do returns it: one for a header over the limit wraps
+// ErrTooLarge.
+func (c *Client) sendError(err error) error {
+	if headerTooLarge(err) {
+		return newError(errors.Join(ErrTooLarge, err), "the server's answer has a header of more than %s, "+
+			"which is more than the guard reads", byteCount(maxResponseHeader))
 	}
-	resp, err := c.client.Do(req.WithContext(ctx)) //nolint:gosec // G704: this is the address-checked client; the check above, CheckRedirect and dial check every URL and address
-	if err != nil {
-		if headerTooLarge(err) {
-			return nil, newError(errors.Join(ErrTooLarge, err), "the server's answer has a header of more than %s, "+
-				"which is more than the guard reads", byteCount(maxResponseHeader))
-		}
-		return nil, err
-	}
+	return err
+}
+
+// hold returns resp with its body held to MaxBody, or, closing it, an
+// error wrapping ErrInvalid for a body the transport did not decode.
+func (c *Client) hold(resp *http.Response) (*http.Response, error) {
 	if !resp.Uncompressed && mayHaveBody(resp) && encoded(resp.Header) {
 		return nil, errors.Join(newError(ErrInvalid, "the server sent its answer encoded as %q, which the guard does "+
 			"not decode, so the guard does not read it", strings.Join(resp.Header.Values("Content-Encoding"), ", ")),
@@ -307,9 +354,13 @@ func (c *Client) dial(ctx context.Context, network, address string) (net.Conn, e
 	if err != nil {
 		return nil, err
 	}
+	connect, exempt := c.connect, c.exempt.covers(host, portText)
+	if exempt {
+		connect = c.connectExempt
+	}
 	var allowed []netip.AddrPort
 	for _, a := range addrs {
-		if a = plain(a); c.check.allows(a) {
+		if a = plain(a); exempt || c.check.allows(a) {
 			allowed = append(allowed, netip.AddrPortFrom(a, uint16(port)))
 		}
 	}
@@ -320,7 +371,7 @@ func (c *Client) dial(ctx context.Context, network, address string) (net.Conn, e
 	errs := make([]error, 0, len(allowed))
 	for i, to := range allowed {
 		attempt, stop := context.WithTimeout(ctx, c.timeout/time.Duration(len(allowed)-i))
-		conn, err := c.connect(attempt, network, to)
+		conn, err := connect(attempt, network, to)
 		stop()
 		if err == nil {
 			return conn, nil
@@ -436,6 +487,19 @@ func (k addressCheck) allows(a netip.Addr) bool {
 // address the check refuses. A host name is checked as it is connected
 // to.
 func (k addressCheck) url(u *url.URL) error {
+	if err := k.scheme(u); err != nil {
+		return err
+	}
+	if a, err := netip.ParseAddr(u.Hostname()); err == nil && !k.allows(a) {
+		return newError(ErrAddressRefused, "the guard does not send requests to %v, because it is a private or reserved "+
+			"address", plain(a))
+	}
+	return nil
+}
+
+// scheme refuses u when its scheme is not http or https. It reads no
+// field of k.
+func (addressCheck) scheme(u *url.URL) error {
 	switch {
 	case u.Scheme == "":
 		return newError(ErrAddressRefused, "the guard sends requests only to http and https URLs, and this URL does "+
@@ -443,10 +507,6 @@ func (k addressCheck) url(u *url.URL) error {
 	case u.Scheme != "http" && u.Scheme != "https":
 		return newError(ErrAddressRefused, "the guard sends requests only to http and https URLs, and not to one that "+
 			"starts with %q", u.Scheme+":")
-	}
-	if a, err := netip.ParseAddr(u.Hostname()); err == nil && !k.allows(a) {
-		return newError(ErrAddressRefused, "the guard does not send requests to %v, because it is a private or reserved "+
-			"address", plain(a))
 	}
 	return nil
 }

@@ -22,8 +22,6 @@ func serve(t *testing.T, h http.Handler) *httptest.Server {
 
 // pipeListener is a net.Listener whose connections are in-memory pipes. A
 // synctest bubble can wait on a pipe, as it cannot on a real socket, so a
-// pipeListener is a net.Listener whose connections are in-memory pipes. A
-// synctest bubble can wait on a pipe, as it cannot on a real socket, so a
 // server on one can be timed with the bubble's fake clock. Make it inside
 // the bubble that uses it.
 type pipeListener struct {

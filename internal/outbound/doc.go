@@ -6,8 +6,9 @@
 // to private and special-purpose addresses, and it bounds every exchange.
 //
 // What it refuses: any address in the IANA IPv4 and IPv6 special-purpose
-// address registries, the deprecated ranges included, with the few
-// globally reachable service addresses some of those ranges hold. An
+// address registries, the deprecated ranges included. The few globally
+// reachable service addresses some of those ranges hold are refused too,
+// as none of them serves the web. An
 // address is judged where each connection is made, after the host name is
 // looked up, so a name whose answer changes between lookups is judged
 // again on every connection, and a redirect is judged as the first request

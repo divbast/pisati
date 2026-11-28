@@ -303,8 +303,9 @@ func TestClientRefuses(t *testing.T) {
 	t.Run("a refused literal never reaches the system's resolver or dialler", func(t *testing.T) {
 		t.Parallel()
 
-		// the package's own Lookup and Connect, with literals only: each is
-		// refused before anything is looked up or connected to.
+		// The client has the package's own Lookup and Connect, and is given
+		// literals only: each is refused before anything is looked up or
+		// connected to.
 		c, err := outbound.New(opts)
 		if err != nil {
 			t.Fatal(err)
