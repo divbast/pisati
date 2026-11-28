@@ -70,6 +70,29 @@ func TestRefusesWithoutBaseURL(t *testing.T) {
 	refuses(t, e, &spec, baseURLVar)
 }
 
+// passwordSignInVar is the variable of auth.password_sign_in.
+const passwordSignInVar = "PISATI_AUTH_PASSWORD_SIGN_IN"
+
+// TestRefusesPasswordSignInOffWithoutOIDC starts serve with password
+// sign-in turned off and no OIDC provider, at the localhost base URL,
+// where passkeys work, so that the refusal is of the provider missing
+// and not of an IP address's base URL: only passkeys would be left. serve
+// must exit 1 before it serves, saying on stderr which setting is off,
+// and what to set instead.
+func TestRefusesPasswordSignInOffWithoutOIDC(t *testing.T) {
+	t.Parallel()
+	e, image := underTest(t)
+	spec := serving(image, stateMount(t, e))
+	spec.Network = "none"
+	spec.Env = map[string]string{baseURLVar: baseURL, passwordSignInVar: "off"}
+	stderr := refuses(t, e, &spec, "auth.password_sign_in ("+passwordSignInVar+")")
+	harness.Contains(t, "serve's stderr says only passkeys would be left, and what to set",
+		"pisati: auth.password_sign_in ("+passwordSignInVar+") is off, but no OIDC provider is set up, so only "+
+			"passkeys would be left. Set oidc.issuer, or set auth.password_sign_in to off-passkeys-only if "+
+			"passkeys alone are what you want.", stderr)
+	harness.Lacks(t, "serve's stderr does not repeat the base URL", "localhost:8080", stderr)
+}
+
 // refuses runs spec and checks that serve exits 1, with names on its
 // stderr. It returns what serve wrote on stderr.
 func refuses(t *testing.T, e harness.Engine, spec *harness.RunSpec, names string) string {

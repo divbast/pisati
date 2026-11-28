@@ -107,7 +107,7 @@ func TestNotSetUp(t *testing.T) {
 		}
 	}
 
-	link, err := cliOwner(ctx, t, s, "olga")
+	link, err := cliCreate(ctx, t, s, "olga", "owner")
 	if err != nil {
 		checks.True("pisati user create makes the owner beside the serve", false, err.Error())
 		return

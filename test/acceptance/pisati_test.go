@@ -56,19 +56,38 @@ const (
 	containerUser  = 65532
 )
 
-// withSetupToken returns spec with a new setup token, as an operator
-// gives one: 32 random bytes in standard base64 and a newline, as openssl
-// rand -base64 32 writes them, in a file the container's user owns, mode
-// 0400, in a volume tb removes when it ends, mounted read-only at
-// setupTokenDir, which setup.token_file names. With a setup token, the
-// site serves its pages while it has no owner, and serve warns of nothing
-// about the file. A host file would be another user's, which the
-// container's user could read only as others do, and serve warns of that;
-// so the file is copied into the volume, through a container of image,
-// under the contract, that mounts it and has stopped: the engine's cp
-// gives the file to the container's user, as Docker's keeps the tar's
-// owner and Podman's makes it the container's.
+// newSetupToken returns a new setup token, as an operator makes one: 32
+// random bytes in standard base64, as openssl rand -base64 32 writes
+// them, without the newline it ends them with.
+func newSetupToken(tb testing.TB) string {
+	tb.Helper()
+	token := make([]byte, 32)
+	if _, err := rand.Read(token); err != nil {
+		tb.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(token)
+}
+
+// withSetupToken returns spec with a new setup token, as
+// withSetupTokenOf gives one.
 func withSetupToken(tb testing.TB, e harness.Engine, image string, spec harness.RunSpec) harness.RunSpec {
+	tb.Helper()
+	return withSetupTokenOf(tb, e, image, spec, newSetupToken(tb))
+}
+
+// withSetupTokenOf returns spec with token, as an operator gives a setup
+// token: token and a newline, as openssl rand -base64 32 writes them, in
+// a file the container's user owns, mode 0400, in a volume tb removes
+// when it ends, mounted read-only at setupTokenDir, which
+// setup.token_file names. With a setup token, the site serves its pages
+// while it has no owner, and serve warns of nothing about the file. A
+// host file would be another user's, which the container's user could
+// read only as others do, and serve warns of that; so the file is copied
+// into the volume, through a container of image, under the contract, that
+// mounts it and has stopped: the engine's cp gives the file to the
+// container's user, as Docker's keeps the tar's owner and Podman's makes
+// it the container's.
+func withSetupTokenOf(tb testing.TB, e harness.Engine, image string, spec harness.RunSpec, token string) harness.RunSpec {
 	tb.Helper()
 	ctx := tb.Context()
 	vol, err := e.Volume(ctx, tb, "")
@@ -86,11 +105,7 @@ func withSetupToken(tb testing.TB, e harness.Engine, image string, spec harness.
 	if code, err := copier.WaitExit(ctx, harness.ServeWithin); err != nil || code != 0 {
 		tb.Fatalf("the container that takes the setup token exited %d: %v", code, err)
 	}
-	token := make([]byte, 32)
-	if _, err := rand.Read(token); err != nil {
-		tb.Fatal(err)
-	}
-	text := []byte(base64.StdEncoding.EncodeToString(token) + "\n")
+	text := []byte(token + "\n")
 	var archive bytes.Buffer
 	tw := tar.NewWriter(&archive)
 	if err := tw.WriteHeader(&tar.Header{
@@ -119,20 +134,20 @@ func withSetupToken(tb testing.TB, e harness.Engine, image string, spec harness.
 	return spec
 }
 
-// cliOwner makes the site's owner name in s's container, as the operator
-// does, with pisati user create name --role owner, beside the serve that
-// runs there, and returns the path of the one-time link it prints, which
-// sets the owner up.
-func cliOwner(ctx context.Context, tb testing.TB, s *harness.Serving, name string) (string, error) {
+// cliCreate makes the account name, with role, in s's container, as the
+// operator does, with pisati user create name --role role, beside the
+// serve that runs there, and returns the path of the one-time link it
+// prints, which sets the account up.
+func cliCreate(ctx context.Context, tb testing.TB, s *harness.Serving, name, role string) (string, error) {
 	tb.Helper()
-	res, err := s.C.Exec(ctx, nil, binary, "user", "create", name, "--role", "owner")
+	res, err := s.C.Exec(ctx, nil, binary, "user", "create", name, "--role", role)
 	if err != nil {
 		return "", err
 	}
 	line := strings.TrimSpace(string(res.Stdout))
 	at := strings.LastIndex(line, "/link/")
 	if res.Code != 0 || at < 0 {
-		return "", fmt.Errorf("pisati user create %s --role owner exited %d, printing %q: %s", name, res.Code, line,
+		return "", fmt.Errorf("pisati user create %s --role %s exited %d, printing %q: %s", name, role, res.Code, line,
 			bytes.TrimSpace(res.Stderr))
 	}
 	return line[at:], nil
