@@ -29,6 +29,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/logtest"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -609,5 +610,15 @@ func together(t testing.TB, n int, f func()) {
 	case <-done:
 	case <-time.After(2 * gateWait):
 		t.Fatalf("%d goroutines did not finish within %s", n, 2*gateWait)
+	}
+}
+
+// wantNoName fails the test when log, the operator's log, names name, as
+// logtest.NameIn looks for it: by whole values, so that no public ID
+// names it by chance.
+func wantNoName(t *testing.T, log, name string) {
+	t.Helper()
+	if v, found, err := logtest.NameIn(log, name); err != nil || found {
+		t.Errorf("the log names %s, in %q (%v):\n%s", name, v, err, log)
 	}
 }

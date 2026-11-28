@@ -719,10 +719,10 @@ func TestProveAfterReset(t *testing.T) {
 		if f, err := w.throttle.NameFailures(t.Context(), "alice"); err != nil || f.Count != 1 {
 			t.Errorf("a wrong proof counted %+v, %v; want one failure on the name", f, err)
 		}
-		if got := w.logs.String(); strings.Count(got, `"step":"prove"`) != 1 || strings.Contains(got, "alice") {
-			t.Errorf("the operator's log after a wrong proof:\n%s\nwant one record of the proof refused, without the name",
-				got)
+		if got := w.logs.String(); strings.Count(got, `"step":"prove"`) != 1 {
+			t.Errorf("the operator's log after a wrong proof:\n%s\nwant one record of the proof refused", got)
 		}
+		wantNoName(t, w.logs.String(), "alice")
 
 		code, m, scope := w.totpCode(t, key), auth.MethodPasswordTOTP, account.ScopeFull
 		wantEvents := []string{"method-added password", "signed-in password+totp"}

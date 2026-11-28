@@ -53,9 +53,7 @@ func wantDeletedRecord(t *testing.T, logs *logBuffer, a account.Account, by stri
 	if len(r) != len(want)+1 {
 		t.Errorf("the record holds %v, want time, level, msg, account and by alone", r)
 	}
-	if strings.Contains(got, a.Username.String()) {
-		t.Errorf("the log holds the deleted account's username:\n%s", got)
-	}
+	wantNoName(t, logs.String(), a.Username.String())
 }
 
 // wantGone fails the test unless the account a is deleted, its username a

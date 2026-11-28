@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/logtest"
 )
 
 // accountDeleted is the operator's record of an account deleted.
@@ -43,10 +44,11 @@ func TestUserDeleteCommand(t *testing.T) {
 	}})
 	// The record is the one trace the deletion leaves: no output names
 	// the account, as typed or as kept.
-	for _, name := range []string{"alice", "Alice"} {
-		if strings.Contains(r.stdout, name) || strings.Contains(r.stderr, name) {
-			t.Errorf("the command's output names the deleted account %s:\n%s\n%s", name, r.stdout, r.stderr)
-		}
+	if logtest.NameInText(r.stdout, "alice") {
+		t.Errorf("the command's output names the deleted account:\n%s", r.stdout)
+	}
+	if v, found, err := logtest.NameIn(r.stderr, "alice"); err != nil || found {
+		t.Errorf("the operator's log names the deleted account, in %q (%v):\n%s", v, err, r.stderr)
 	}
 	wantRefused(t, s.run(t, "user", "show", "alice"),
 		"pisati: there is no account with the username alice. Run pisati user list to see every account.")

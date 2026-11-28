@@ -25,6 +25,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/logtest"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -663,8 +664,8 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 	if deleted != 1 {
 		t.Errorf("%d records of the deletion, want 1", deleted)
 	}
-	if strings.Contains(p.logs.String(), "alice") {
-		t.Errorf("the operator's log holds the deleted account's username:\n%s", p.logs.String())
+	if v, found, err := logtest.NameIn(p.logs.String(), "alice"); err != nil || found {
+		t.Errorf("the operator's log names the deleted account, in %q (%v):\n%s", v, err, p.logs.String())
 	}
 }
 

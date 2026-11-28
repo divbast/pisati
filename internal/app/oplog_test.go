@@ -143,8 +143,10 @@ func TestSignInLogsRefusalsAndWaits(t *testing.T) {
 		account.ScopeFull)
 	step("alice's sign-in", nil)
 
-	// Never the name typed, a password or a code.
-	for _, secret := range []string{`"zoe"`, "zoe", "a guess", alicePhrase} {
+	// Never the name typed, a password or a code: the name looked for as
+	// a whole value, which no public ID can hold by chance.
+	wantNoName(t, w.logs.String(), "zoe")
+	for _, secret := range []string{"a guess", alicePhrase} {
 		if strings.Contains(w.logs.String(), secret) {
 			t.Errorf("the log holds %q:\n%s", secret, w.logs)
 		}
