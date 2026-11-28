@@ -5,6 +5,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"runtime"
@@ -31,7 +32,9 @@ const riverLevel = slog.LevelWarn
 // logs Pisati's own record of the panic in its place.
 //
 // It drops too, once stopping is set, the elector's record of a failed
-// re-election whose error is SQLite's for a query its context interrupted.
+// re-election whose error is SQLite's for a query its context interrupted,
+// as it is or wrapped by another, as when the interrupt cuts off the
+// pragmas a new connection runs first.
 // River ends the contexts of its services as it stops, and SQLite's driver
 // then returns that error, which wraps no context error. The elector tells
 // a stop from a failure by the context error alone, and so would log an
@@ -63,14 +66,28 @@ func (h fromRiver) Handle(ctx context.Context, r slog.Record) error {
 }
 
 // interrupted reports whether one of r's attributes is SQLite's error for
-// a query its context interrupted, as River writes an error: its message.
+// a query its context interrupted, as isInterrupt reads one.
 func interrupted(r slog.Record) bool {
 	found := false
 	r.Attrs(func(a slog.Attr) bool {
-		found = a.Value.Kind() == slog.KindString && a.Value.String() == sqlite3.INTERRUPT.Error()
+		found = isInterrupt(a.Value)
 		return !found
 	})
 	return found
+}
+
+// isInterrupt reports whether v is SQLite's error for a query its context
+// interrupted, or wraps it. River writes an error as its message, which is
+// then the interrupt's, or ends with it after ": ", as the message of an
+// error that wraps another ends with the other's. An error value is read
+// through its chain.
+func isInterrupt(v slog.Value) bool {
+	if v.Kind() == slog.KindString {
+		s, interrupt := v.String(), sqlite3.INTERRUPT.Error()
+		return s == interrupt || strings.HasSuffix(s, ": "+interrupt)
+	}
+	err, ok := v.Any().(error)
+	return ok && errors.Is(err, sqlite3.INTERRUPT)
 }
 
 func (h fromRiver) WithAttrs(attrs []slog.Attr) slog.Handler {

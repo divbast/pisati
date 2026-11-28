@@ -308,6 +308,7 @@ linters:
             - google.golang.org/protobuf/proto # the same, and the keyset's messages
             - golang.org/x/net/html # parses a page as a browser does, to check every element it holds
             - github.com/ncruces/go-sqlite3/driver$ # opens copies of a database read-only, to compare their tables
+            - github.com/ncruces/go-sqlite3$ # SQLite's interrupt, which a test of River's log filter builds its records from
             - github.com/riverqueue/river$ # the tests' own jobs and workers, which River runs
             - github.com/riverqueue/river/rivertype$ # River's errors for a job, which the tests look for
             - github.com/boombuler/barcode/qr$ # the QR code qrSVG must draw, module by module
