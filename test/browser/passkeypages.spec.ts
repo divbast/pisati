@@ -15,10 +15,10 @@
 import type { Page } from "@playwright/test";
 
 import { virtualAuthenticator } from "./authenticator.ts";
-import { saveCodes, setUpApp, signIn } from "./enrolment.ts";
+import { signIn } from "./enrolment.ts";
 import { expectAtFault } from "./fielderror.ts";
 import { expect, test } from "./fixtures.ts";
-import { enrolByLink, phrase, savePassword, signOut } from "./journeys.ts";
+import { appThenPasskey, enrolByLink, phrase, savePassword, signOut } from "./journeys.ts";
 import { expectEveryLook, reload, startLight } from "./looks.ts";
 import { newcomer } from "./users.ts";
 
@@ -44,6 +44,12 @@ test("the security page of an account with a passkey alone", async ({ page, pisa
   await page.getByRole("button", { name: "Create a passkey" }).click();
   await expect(page).toHaveURL("/account");
   await expect(passkeys(page)).toContainText("You have one passkey.");
+  // With neither a password nor an app, the app's set-up asks for one of
+  // the passkeys, through the passkey's form, and for no typed credential.
+  const app = page.locator('section[aria-labelledby="totp-heading"]');
+  await expect(page.locator("#set-up-totp-current")).toHaveCount(0);
+  await expect(app.locator("form[data-passkey]")).toHaveCount(1);
+  await expect(app.getByRole("button", { name: "Set up" })).toBeVisible();
   await expectEveryLook(page, "security-passkey", { retheme: reload });
 
   const name = passkeys(page).getByRole("listitem").locator('input[name="name"]');
@@ -51,22 +57,6 @@ test("the security page of an account with a passkey alone", async ({ page, pisa
   await passkeys(page).getByRole("button", { name: "Rename" }).click();
   await expectAtFault([name], "Something required was left empty.");
 });
-
-/**
- * Sets robin up on page with a password and an app, then adds a passkey,
- * the current password first.
- */
-async function appThenPasskey(page: Page): Promise<void> {
-  await page.goto("/enrol");
-  await savePassword(page, phrase);
-  await setUpApp(page);
-  await saveCodes(page);
-  await page.locator("#add-passkey-current").fill(phrase);
-  await passkeys(page).getByRole("button", { name: "Add a passkey" }).click();
-  await page.getByLabel("Name").fill("Phone");
-  await page.getByRole("button", { name: "Create a passkey" }).click();
-  await expect(page).toHaveURL("/account?changed");
-}
 
 test("the second step of an account with an app and a passkey", async ({
   context,

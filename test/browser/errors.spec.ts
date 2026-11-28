@@ -4,16 +4,19 @@
 // Each form's answer to what is wrong with it, as WCAG 2.2's SC 3.3.1
 // asks (fielderror.ts): the field at fault is marked invalid, and the
 // text that says what is wrong sits beside it and describes it; the other
-// fields are not marked. The setup form's is checked in setup.spec.ts.
+// fields are not marked. The setup form's is checked in setup.spec.ts;
+// the forms that remove the password and the app, which only an account
+// with a passkey reaches, in Chromium alone, which can make one.
 // Fields are found by their ids, as enrol.spec.ts finds them beside
 // axe-core. No answer here has a baseline.
 
 import type { Page } from "@playwright/test";
 
+import { virtualAuthenticator } from "./authenticator.ts";
 import { giveCode, saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expectAtFault, expectNotAtFault } from "./fielderror.ts";
 import { expect, test } from "./fixtures.ts";
-import { elsewhere, enrolled, phrase, signOut } from "./journeys.ts";
+import { appThenPasskey, elsewhere, enrolled, phrase, signOut } from "./journeys.ts";
 import { totpCode } from "./totp.ts";
 import { newcomer, user } from "./users.ts";
 
@@ -221,4 +224,40 @@ test("a sign-up's username says what is wrong with it beside it", async ({ page,
   await page.locator("#username").fill("admin");
   await send(page, "Continue");
   await expectAtFault([page.locator("#username")], "That username is reserved. Choose another.");
+});
+
+/**
+ * The removal forms on page, for an account with a password, an app and a
+ * passkey: a wrong current password on the password's removal; then, the
+ * password removed, a wrong code on the app's removal, which now asks for
+ * the app's code, from key.
+ */
+async function removalForms(page: Page, key: string): Promise<void> {
+  await page.locator("#remove-password-current").fill(`${phrase}!`);
+  await send(page, "Remove password");
+  await expectAtFault([page.locator("#remove-password-current")], wrongCurrent);
+  await page.locator("#remove-password-current").fill(phrase);
+  await send(page, "Remove password");
+  await expect(page).toHaveURL("/account?changed");
+  await page.locator("#remove-totp-current").fill(wrongCode(key));
+  await page.locator("form:has(#remove-totp-current)").getByRole("button").click();
+  await page.waitForLoadState();
+  await expectAtFault([page.locator("#remove-totp-current")], wrongCurrent);
+}
+
+test.describe("at localhost, with a passkey", () => {
+  const robin = newcomer("robin");
+  test.use({ host: "localhost", users: [[robin], { scope: "test" }] });
+
+  test("the forms that remove the password and the app say which field was wrong", async ({
+    browserName,
+    context,
+    page,
+    pisati,
+  }) => {
+    test.skip(browserName !== "chromium", "only Chromium has a virtual authenticator");
+    await virtualAuthenticator(page);
+    await context.addCookies([{ name: "pisati-sid", value: robin.enrolment, url: pisati.url }]);
+    await removalForms(page, await appThenPasskey(page));
+  });
 });

@@ -32,6 +32,16 @@ export async function expectAtFault(fields: readonly Locator[], text: string): P
   await expect(alert).toBeVisible();
   const id = (await alert.getAttribute("id")) ?? "";
   expect(id, "the alert's id").not.toBe("");
+  if (fields.length > 1) {
+    const firstID = (await first.getAttribute("id")) ?? "";
+    const before = await alert.evaluate((error, fieldID: string) => {
+      const field = document.querySelector(`#${fieldID}`);
+      return (
+        field !== null && error.compareDocumentPosition(field) === Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    }, firstID);
+    expect(before, "the alert comes before the first field").toBe(true);
+  }
   await Promise.all(
     fields.map(async (field) => {
       await expect(field).toHaveAttribute("aria-invalid", "true");

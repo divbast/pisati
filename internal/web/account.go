@@ -489,7 +489,8 @@ func (s *Site) newCodesPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // showNewCodes answers with the page of the browser's new set of recovery
-// codes, saying problem first, when it is not "".
+// codes, saying problem beside the box that says they are saved, when it
+// is not "".
 func (s *Site) showNewCodes(w http.ResponseWriter, r *http.Request, problem string) {
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)

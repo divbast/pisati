@@ -238,3 +238,28 @@ func TestSecurityPageErrorsAtTheirFields(t *testing.T) {
 		wantNotAtFault(t, doc, others...)
 	}
 }
+
+// TestRemoveFormsErrorsAtTheirFields: the forms that remove the password
+// and the app, which an account with a passkey reaches, say a wrong
+// current password or code beside that form's current field, and mark no
+// other form's.
+func TestRemoveFormsErrorsAtTheirFields(t *testing.T) {
+	t.Parallel()
+
+	p, _, a, _, _, b := managed(t)
+	p.passkey(a)
+	doc := parse(t, b.postFrom("/account", "/account/password/remove", current(phrase+"!")))
+	wantAtFault(t, doc, "That password or code is wrong.", "remove-password-current")
+	wantNotAtFault(t, doc, "change-password-current", "set-up-totp-current", "remove-totp-current", "new-codes-current")
+
+	bob := p.account("bob", account.RoleUser)
+	p.exec(`UPDATE users SET enrolled_at = 1 WHERE id = ?`, bob.ID)
+	p.passkey(bob)
+	p.totp(bob)
+	bobs := p.newBrowser(t, p.signIn(bob, auth.MethodPasskey, firefoxOnMac))
+	doc = parse(t, bobs.postFrom("/account", "/account/totp/remove", url.Values{
+		string(app.FieldCurrentCode): {p.otherCode()},
+	}))
+	wantAtFault(t, doc, "That password or code is wrong.", "remove-totp-current")
+	wantNotAtFault(t, doc, "set-up-totp-current")
+}

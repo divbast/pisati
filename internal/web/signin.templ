@@ -108,7 +108,7 @@ templ codeForm(l msg.Lang, v codeView) {
 		}
 		<div>
 			<label for="code">{ msg.CodeLabel(l) }</label>
-			@codeProblem(v.codeProblem)
+			@fieldProblem("code-error", v.codeProblem)
 			<input
 				id="code"
 				name="code"

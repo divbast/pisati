@@ -79,6 +79,28 @@ export async function signOut(page: Page): Promise<void> {
 }
 
 /**
+ * Sets up the new account of page's session, at the enrolment page, with
+ * phrase and an app, then adds a passkey named Phone from its security
+ * page, the current password first, which a virtual authenticator makes.
+ * It returns the app's key.
+ */
+export async function appThenPasskey(page: Page): Promise<string> {
+  await page.goto("/enrol");
+  await savePassword(page, phrase);
+  const key = await setUpApp(page);
+  await saveCodes(page);
+  await page.locator("#add-passkey-current").fill(phrase);
+  await page
+    .locator('section[aria-labelledby="passkeys-heading"]')
+    .getByRole("button", { name: "Add a passkey" })
+    .click();
+  await page.getByLabel("Name").fill("Phone");
+  await page.getByRole("button", { name: "Create a passkey" }).click();
+  await expect(page).toHaveURL("/account?changed");
+  return key;
+}
+
+/**
  * Makes the account name, of role, with pisati user create, and returns
  * the path of the one-time link it prints.
  */

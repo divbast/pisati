@@ -105,7 +105,7 @@ templ proveForm(l msg.Lang, problem string) {
 	<form method="post" action={ templ.SafeURL(enrolProvePath) }>
 		<div>
 			<label for="code">{ msg.CodeLabel(l) }</label>
-			@codeProblem(problem)
+			@fieldProblem("code-error", problem)
 			<input
 				id="code"
 				name="code"
@@ -164,7 +164,7 @@ templ totpContent(l msg.Lang, v totpView) {
 		}
 		<div>
 			<label for="code">{ msg.CodeLabel(l) }</label>
-			@codeProblem(v.codeProblem)
+			@fieldProblem("code-error", v.codeProblem)
 			<input
 				id="code"
 				name="code"
@@ -222,13 +222,6 @@ templ codesContent(l msg.Lang, v codesView) {
 templ waitingContent(l msg.Lang) {
 	<h1>{ msg.WaitingTitle(l) }</h1>
 	<p>{ msg.WaitingBody(l) }</p>
-}
-
-// codeProblem says problem, what was wrong with a code typed, beside the
-// code's field, in the paragraph code-error, which the field is then
-// described by; nothing for "".
-templ codeProblem(problem string) {
-	@fieldProblem("code-error", problem)
 }
 
 // enrolStartOver is the page of an enrolment step whose set-up has ended:

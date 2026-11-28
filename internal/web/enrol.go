@@ -438,7 +438,7 @@ func (s *Site) codesPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // showCodes answers with the page of the recovery codes, saying problem
-// first, when it is not "".
+// beside the box that says they are saved, when it is not "".
 func (s *Site) showCodes(w http.ResponseWriter, r *http.Request, problem string) {
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
