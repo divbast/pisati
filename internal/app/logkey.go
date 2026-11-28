@@ -73,8 +73,8 @@ func logKeyIn(ctx context.Context, q *storedb.Queries, k *crypto.Keyring, rnd io
 		defer clear(raw)
 		key, err := auth.ParseLogKey(raw)
 		if err != nil {
-			return auth.LogKey{}, fmt.Errorf("the key the security log is chained under, opened, is not one, %s: %w",
-				restoreAdvice, err)
+			return auth.LogKey{}, fmt.Errorf("the key the security log is chained under was opened, but it is not a "+
+				"valid key, %s: %w", restoreAdvice, err)
 		}
 		return key, nil
 	case !errors.Is(err, sql.ErrNoRows):

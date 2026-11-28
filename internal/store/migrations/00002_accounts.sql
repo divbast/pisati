@@ -307,7 +307,8 @@ CREATE TABLE security_events (
 -- For an account's log, newest first.
 CREATE INDEX security_events_by_user ON security_events (user_id, at);
 
--- For the sweep, which deletes the events past their retention.
+-- For the sweep, which finds the accounts with an event past its
+-- retention by that event's time.
 CREATE INDEX security_events_by_time ON security_events (at);
 
 -- The notices a change to an account's sign-in methods, a recovery, a

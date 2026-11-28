@@ -526,8 +526,10 @@ func nullable(s string) sql.NullString {
 // security page shows. It checks the account's chain as it reads them, in
 // the same snapshot of the database, and when the chain does not hold, it
 // writes the operator's record of it, as CheckChains does, and returns the
-// events all the same. An account with no events, or no account, has an
-// empty log.
+// events all the same: but those it cannot read, which the broken chain
+// vouches for no more than for the rest, and leaves out. While the chain
+// holds, an event it cannot read is an error, as Pisati wrote none such.
+// An account with no events, or no account, has an empty log.
 func (l *SecurityLog) List(ctx context.Context, user auth.UserID) ([]Event, error) {
 	if err := l.Made(); err != nil {
 		return nil, err
@@ -551,6 +553,9 @@ func (l *SecurityLog) List(ctx context.Context, user auth.UserID) ([]Event, erro
 	events := make([]Event, 0, len(rows))
 	for _, r := range rows {
 		e, err := eventOf(storedb.AllSecurityEventsRow(r))
+		if err != nil && found.broken {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

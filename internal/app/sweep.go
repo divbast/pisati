@@ -31,13 +31,41 @@ type SweepName string
 type Sweep struct {
 	What SweepName
 	Run  func(context.Context) (int, error)
+	// Counts is what Run's count is: rows deleted, the zero SweepCount,
+	// or, for a check, what it found broken.
+	Counts SweepCount
+}
+
+// SweepCount is what a Sweep's Run counts, which the log names it by. The
+// zero SweepCount is rows deleted, as most sweeps count.
+type SweepCount uint8
+
+// What a sweep counts.
+const (
+	// SweepCountsDeleted is the rows a sweep deleted.
+	SweepCountsDeleted SweepCount = iota
+	// SweepCountsBroken is the chains a check found broken.
+	SweepCountsBroken
+)
+
+// key returns the log key the count of a sweep that counts c goes under:
+// deleted, or broken; deleted for a value that is not one of the
+// constants, as for the zero SweepCount.
+func (c SweepCount) key() string {
+	switch c {
+	case SweepCountsBroken:
+		return "broken"
+	case SweepCountsDeleted:
+	}
+	return "deleted"
 }
 
 // SweepNow runs each of sweeps once, one after another, as serve does
 // before it starts serving, so that nothing is left to sweep from before
 // it started, and no sweep runs beside its first requests. A sweep that
 // fails is logged to log as a warning, naming the sweep by its What and
-// saying how many rows it had deleted, and the sweeps after it run. A
+// saying how many rows it had deleted, or, for a check, how many it had
+// found broken, as its Counts says, and the sweeps after it run. A
 // sweep cut off because ctx ended is no failure, and is not logged, and
 // no sweep after it starts. What a sweep committed before it was cut off
 // stays deleted.
@@ -115,7 +143,7 @@ func sweepRound(ctx context.Context, log *slog.Logger, sweeps []Sweep) {
 			return
 		}
 		if n, err := sw.Run(ctx); err != nil && ctx.Err() == nil {
-			log.WarnContext(ctx, "sweep did not finish", "sweep", sw.What, "deleted", n, "error", err)
+			log.WarnContext(ctx, "sweep did not finish", "sweep", sw.What, sw.Counts.key(), n, "error", err)
 		}
 	}
 }

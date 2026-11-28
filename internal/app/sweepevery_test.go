@@ -227,6 +227,23 @@ func TestSweepNow(t *testing.T) {
 		})
 	})
 
+	t.Run("a check that fails says how many it found broken", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			log, logs := loggedTo()
+			err := app.SweepNow(t.Context(), log, app.Sweep{
+				What: "chains", Counts: app.SweepCountsBroken,
+				Run: func(context.Context) (int, error) { return 2, errors.New("the table is gone") },
+			})
+			if err != nil {
+				t.Fatalf("SweepNow: %v", err)
+			}
+			wantLogged(t, logs, sweepFailed, "WARN", 1, "")
+			if got := logs.String(); !strings.Contains(got, `"broken":2`) || strings.Contains(got, `"deleted"`) {
+				t.Errorf("the record does not say how many chains the check found broken, and only that:\n%s", got)
+			}
+		})
+	})
+
 	t.Run("a sweep its context ends stops the round", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			log, logs := loggedTo()

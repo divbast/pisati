@@ -136,6 +136,23 @@ func TestPasskeyQueryPlans(t *testing.T) {
 	})
 }
 
+// TestSecurityLogQueryPlans: the sweep finds the accounts with an event
+// past the retention through the index of the events' times, and each
+// one's oldest event through the index of its chain, so that neither
+// reads every account nor every event; and the chain's queries read an
+// account's events by that index.
+func TestSecurityLogQueryPlans(t *testing.T) {
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	wantPlans(t, s, "security.sql", queriesIn(t, "security.sql"), map[string]string{
+		"SweepableAccounts": "SEARCH old USING INDEX security_events_by_time (at<?); CORRELATED SCALAR SUBQUERY 1; " +
+			"SEARCH first USING COVERING INDEX sqlite_autoindex_security_events_1 (user_id=?)",
+		"SweepableSecurityEvents":   "SEARCH old USING INDEX sqlite_autoindex_security_events_1 (user_id=? AND seq<?)",
+		"ChainSecurityEvents":       "SEARCH security_events USING INDEX sqlite_autoindex_security_events_1 (user_id=? AND seq>?)",
+		"DeleteSweptSecurityEvents": "SEARCH security_events USING COVERING INDEX sqlite_autoindex_security_events_1 (user_id=? AND seq<?)",
+		"SecurityLogHead":           "SEARCH users USING INTEGER PRIMARY KEY (rowid=?)",
+	})
+}
+
 // wantPlans fails the test unless the plan of each query of queries, from
 // file, that want names holds the step want gives it, and no plan scans a
 // table.

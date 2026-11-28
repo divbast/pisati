@@ -38,10 +38,11 @@ func liveKinds(t *testing.T, n *app.Notices, s app.Session) []app.NoticeKind {
 	return out
 }
 
-// TestNoticeKinds: each event that changes how the account signs in shows
-// a method-changed notice, a recovery code's use a recovery notice, and
-// every other event, a sign-in among them, none.
-func TestNoticeKinds(t *testing.T) {
+// TestEventNoticeKinds: each event that changes how the account signs in
+// shows a method-changed notice, a recovery code's use a recovery notice,
+// and every other event, a sign-in among them, none. The web's
+// TestNoticeKinds shows each kind's text.
+func TestEventNoticeKinds(t *testing.T) {
 	for _, k := range allKinds() {
 		t.Run(k.String(), func(t *testing.T) {
 			w := newWorld(t)

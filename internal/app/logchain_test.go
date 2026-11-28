@@ -23,8 +23,9 @@ import (
 
 // chainBroken is the message of the operator's record of a chain that
 // does not hold.
-const chainBroken = "security log changed outside Pisati: someone changed, added or removed an entry in the " +
-	"database itself, at or after the entry named here"
+const chainBroken = "security log no longer matches what Pisati wrote, at or after the entry named here: this " +
+	"happens when the database file is changed outside Pisati. If no one changed it by hand, compare the database " +
+	"with a backup, and restore one with pisati restore if needed"
 
 // logDeps returns what w's security log is built from, its logger
 // discarding what it logs.
@@ -367,15 +368,77 @@ func TestCheckChainsReadsEveryAccount(t *testing.T) {
 	w.wantChainBroken(t, last, 1100)
 }
 
-func TestErasureTakesTheChain(t *testing.T) {
+// TestUnenrolledSweepTakesTheChain: the sweep of an account never set up
+// deletes its chain with it, head and entries, and leaves every other
+// chain holding.
+func TestUnenrolledSweepTakesTheChain(t *testing.T) {
+	w := newWorld(t)
+	gone := w.create(t, "gone", account.RoleUser, app.OriginSignup)
+	kept := w.fiveEvents(t)
+	if n := count(t, w.store, `SELECT log_seq FROM users WHERE id = ?`, gone.ID); n != 1 {
+		t.Fatalf("the account never set up has a chain of %d, want 1", n)
+	}
+	w.clock.set(start.Add(time.Hour))
+	if n, err := w.accounts.SweepUnenrolled(t.Context()); err != nil || n != 1 {
+		t.Fatalf("SweepUnenrolled = %d, %v; want 1", n, err)
+	}
+	if n := count(t, w.store, `SELECT count(*) FROM security_events WHERE user_id = ?`, gone.ID); n != 0 {
+		t.Errorf("%d events of the swept account left", n)
+	}
+	if n := count(t, w.store, `SELECT count(*) FROM users WHERE id = ?`, gone.ID); n != 0 {
+		t.Errorf("the swept account's row, which holds its chain's head, is left")
+	}
+	w.wantChainHolds(t, kept)
+}
+
+// TestDeclineTakesTheChain: declining an application deletes the
+// applicant's chain with it, head and entries.
+func TestDeclineTakesTheChain(t *testing.T) {
+	w := newSignupWorld(t)
+	w.mode(t, account.SignupApproval, account.InvitesByAdmins)
+	quinn, value := w.signUp(t, form("quinn", "Hello.", auth.Token{}))
+	w.enrolFully(t, value)
+	if n := count(t, w.s, `SELECT count(*) FROM security_events WHERE user_id = ?`, quinn.ID); n == 0 {
+		t.Fatal("the applicant has no events to delete")
+	}
+	if n := count(t, w.s, `SELECT log_seq FROM users WHERE id = ?`, quinn.ID); n == 0 {
+		t.Fatal("the applicant's chain has no head")
+	}
+	if err := w.signups.Decline(t.Context(), app.ActorOperatorCLI, quinn.Username); err != nil {
+		t.Fatalf("Decline: %v", err)
+	}
+	if n := count(t, w.s, `SELECT count(*) FROM security_events WHERE user_id = ?`, quinn.ID); n != 0 {
+		t.Errorf("%d events of the declined account left", n)
+	}
+	if n := count(t, w.s, `SELECT count(*) FROM users WHERE id = ?`, quinn.ID); n != 0 {
+		t.Errorf("the declined account's row, which holds its chain's head, is left")
+	}
+}
+
+// TestListLeavesOutAnEventItCannotRead: an event whose kind someone
+// changed to one its other columns do not fit breaks the chain, which
+// List records, and List leaves that event out, giving the rest; while
+// the chain holds, such a row is an error, as Pisati never writes one.
+func TestListLeavesOutAnEventItCannotRead(t *testing.T) {
 	w := newWorld(t)
 	a := w.fiveEvents(t)
-	exec(t, w.store, `DELETE FROM users WHERE id = ?`, a.ID)
-	if n := count(t, w.store, `SELECT count(*) FROM security_events WHERE user_id = ?`, a.ID); n != 0 {
-		t.Errorf("%d events of the deleted account left", n)
+	exec(t, w.store, `UPDATE security_events SET kind = 'role-changed' WHERE user_id = ? AND seq = 3`, a.ID)
+	log, logs := newSecurityLog(t, w.store, w.logKey, w.clock.now)
+	events, err := log.List(t.Context(), a.ID)
+	if err != nil {
+		t.Fatalf("List: %v", err)
 	}
-	if n, records := w.checkChains(t); n != 0 || len(records) != 0 {
-		t.Errorf("CheckChains after the deletion = %d, %v; want nothing", n, records)
+	if len(events) != 4 {
+		t.Errorf("List gives %d events, want the 4 it can read", len(events))
+	}
+	for _, e := range events {
+		if e.Kind == app.EventRoleChanged {
+			t.Error("List gives the event it cannot read")
+		}
+	}
+	want := []chainRecord{{account: a.PublicID.String(), entry: 3}}
+	if got := chainRecords(t, logs); !slices.Equal(got, want) {
+		t.Errorf("List recorded %v, want %v", got, want)
 	}
 }
 

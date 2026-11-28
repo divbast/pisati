@@ -553,7 +553,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 		{What: "expired sessions", Run: sessions.Sweep},
 		{What: "ended sessions' IDs past their cookies' life", Run: sessions.SweepEnded},
 		{What: "security events past their retention", Run: securityLog.Sweep},
-		{What: "the daily check of every account's security log", Run: securityLog.CheckChains},
+		{What: "the daily check of every account's security log", Run: securityLog.CheckChains, Counts: app.SweepCountsBroken},
 		{What: "accounts never set up", Run: accounts.SweepUnenrolled},
 		{What: "expired flows", Run: flows.Sweep},
 		{What: "forgotten sign-in failures", Run: throttle.SweepFailures},

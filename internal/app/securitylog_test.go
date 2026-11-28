@@ -478,8 +478,10 @@ func TestEventDetailReadByKind(t *testing.T) {
 			u := w.create(t, "wren", account.RoleUser, app.OriginCLI)
 			w.clock.set(time.UnixMilli(2))
 			exec(t, w.store, row, u.ID)
-			if events, err := w.log.List(t.Context(), u.ID); err == nil {
-				t.Errorf("List = %+v, want an error for the row", events)
+			// All, as the export reads the log, which checks no chain: List
+			// leaves out a row it cannot read once the chain is broken.
+			if events, err := w.log.All(t.Context(), u.ID); err == nil {
+				t.Errorf("All = %+v, want an error for the row", events)
 			}
 		})
 	}

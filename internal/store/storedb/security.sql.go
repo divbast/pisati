@@ -402,9 +402,10 @@ func (q *Queries) SetSecurityLogHead(ctx context.Context, arg SetSecurityLogHead
 }
 
 const sweepableAccounts = `-- name: SweepableAccounts :many
-SELECT u.id FROM users AS u
-WHERE (SELECT e.at FROM security_events AS e WHERE e.user_id = u.id ORDER BY e.seq LIMIT 1) <= ?1
-ORDER BY u.id
+SELECT DISTINCT old.user_id FROM security_events AS old
+WHERE old.at <= ?1
+    AND old.seq = (SELECT min(first.seq) FROM security_events AS first WHERE first.user_id = old.user_id)
+ORDER BY +old.user_id
 LIMIT ?2
 `
 
@@ -415,7 +416,11 @@ type SweepableAccountsParams struct {
 
 // SweepableAccounts returns at most most of the IDs of the accounts whose
 // oldest event, by its number, happened at before or earlier, in order:
-// those whose log the retention's sweep can shorten.
+// those whose log the retention's sweep can shorten. It reads the events
+// past the retention by their time, which, between two sweeps, are few,
+// and each one's account's oldest by its chain's index. The unary plus
+// keeps SQLite from reading every event by its account to save the sort,
+// which TestSecurityLogQueryPlans pins.
 func (q *Queries) SweepableAccounts(ctx context.Context, arg SweepableAccountsParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, sweepableAccounts, arg.Before, arg.Most)
 	if err != nil {
@@ -424,11 +429,11 @@ func (q *Queries) SweepableAccounts(ctx context.Context, arg SweepableAccountsPa
 	defer rows.Close()
 	var items []int64
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, user_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

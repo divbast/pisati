@@ -55,10 +55,15 @@ ORDER BY at, id;
 -- name: SweepableAccounts :many
 -- SweepableAccounts returns at most most of the IDs of the accounts whose
 -- oldest event, by its number, happened at before or earlier, in order:
--- those whose log the retention's sweep can shorten.
-SELECT u.id FROM users AS u
-WHERE (SELECT e.at FROM security_events AS e WHERE e.user_id = u.id ORDER BY e.seq LIMIT 1) <= sqlc.arg(before)
-ORDER BY u.id
+-- those whose log the retention's sweep can shorten. It reads the events
+-- past the retention by their time, which, between two sweeps, are few,
+-- and each one's account's oldest by its chain's index. The unary plus
+-- keeps SQLite from reading every event by its account to save the sort,
+-- which TestSecurityLogQueryPlans pins.
+SELECT DISTINCT old.user_id FROM security_events AS old
+WHERE old.at <= sqlc.arg(before)
+    AND old.seq = (SELECT min(first.seq) FROM security_events AS first WHERE first.user_id = old.user_id)
+ORDER BY +old.user_id
 LIMIT sqlc.arg(most);
 
 -- name: SweepableSecurityEvents :many

@@ -331,7 +331,8 @@ func TestChainCheckSoFar(t *testing.T) {
 	}
 }
 
-// decoded is an entry as decodeEntry reads one back.
+// decoded is an entry or a head as decodeEntry or decodeHead reads one
+// back: a head's last MAC in prev, and its swept number in at.
 type decoded struct {
 	user   int64
 	seq    int64
@@ -340,81 +341,157 @@ type decoded struct {
 	fields []auth.LogField
 }
 
-// decodeEntry reads an encoded entry back, as its doc comment describes
-// the encoding, and fails the test on anything left over or missing: so a
-// round trip shows that no two entries share an encoding.
-func decodeEntry(t *testing.T, b []byte) decoded {
-	t.Helper()
-	varint := func(what string) int64 {
-		v, n := binary.Varint(b)
-		if n <= 0 {
-			t.Fatalf("no %s in the encoding", what)
-		}
-		b = b[n:]
-		return v
+// reader reads an encoding, part by part, as the encodings' doc comments
+// describe them, and remembers the first part it could not read.
+type reader struct {
+	b   []byte
+	err error
+}
+
+func (r *reader) fail(format string, args ...any) {
+	if r.err == nil {
+		r.err = fmt.Errorf(format, args...)
 	}
-	uvarint := func(what string) uint64 {
-		v, n := binary.Uvarint(b)
-		if n <= 0 {
-			t.Fatalf("no %s in the encoding", what)
-		}
-		b = b[n:]
-		return v
+}
+
+func (r *reader) varint(what string) int64 {
+	v, n := binary.Varint(r.b)
+	if n <= 0 {
+		r.fail("no %s in the encoding", what)
+		return 0
 	}
-	take := func(n uint64, what string) []byte {
-		if uint64(len(b)) < n {
-			t.Fatalf("the encoding ends inside the %s", what)
-		}
-		out := b[:n]
-		b = b[n:]
-		return out
+	r.b = r.b[n:]
+	return v
+}
+
+func (r *reader) uvarint(what string) uint64 {
+	v, n := binary.Uvarint(r.b)
+	if n <= 0 {
+		r.fail("no %s in the encoding", what)
+		return 0
 	}
-	if tag := string(take(uvarint("tag's length"), "tag")); tag != "pisati security log entry 1" {
-		t.Fatalf("the encoding starts with the tag %q", tag)
+	r.b = r.b[n:]
+	return v
+}
+
+func (r *reader) take(n uint64, what string) []byte {
+	if uint64(len(r.b)) < n {
+		r.fail("the encoding ends inside the %s", what)
+		r.b = nil
+		return nil
 	}
+	out := r.b[:n]
+	r.b = r.b[n:]
+	return out
+}
+
+// tag reads the encoding's tag, and fails unless it is want.
+func (r *reader) tag(want string) {
+	if got := string(r.take(r.uvarint("tag's length"), "tag")); r.err == nil && got != want {
+		r.fail("the encoding starts with the tag %q, not %q", got, want)
+	}
+}
+
+// end fails when anything is left after the encoding.
+func (r *reader) end() error {
+	if r.err == nil && len(r.b) != 0 {
+		r.fail("%d bytes left after the encoding", len(r.b))
+	}
+	return r.err
+}
+
+// decodeEntry reads an encoded entry back, independently of Encode, and
+// returns an error on anything left over or missing: so a round trip
+// shows that no two entries share an encoding.
+func decodeEntry(b []byte) (decoded, error) {
+	r := &reader{b: b}
+	r.tag("pisati security log entry 1")
 	var d decoded
-	d.user = varint("user")
-	d.seq = varint("number")
-	d.prev = take(32, "previous MAC")
-	d.at = varint("time")
-	for n := uvarint("count of fields"); n > 0; n-- {
-		switch held := take(1, "field's mark")[0]; held {
-		case 0:
+	d.user, d.seq = r.varint("user"), r.varint("number")
+	d.prev = r.take(32, "previous MAC")
+	d.at = r.varint("time")
+	for n := r.uvarint("count of fields"); n > 0 && r.err == nil; n-- {
+		switch held := r.take(1, "field's mark"); {
+		case r.err != nil:
+		case held[0] == 0:
 			d.fields = append(d.fields, auth.LogField{})
-		case 1:
-			d.fields = append(d.fields, auth.LogText(string(take(uvarint("field's length"), "field"))))
+		case held[0] == 1:
+			d.fields = append(d.fields, auth.LogText(string(r.take(r.uvarint("field's length"), "field"))))
 		default:
-			t.Fatalf("a field is marked %d", held)
+			r.fail("a field is marked %d", held[0])
 		}
 	}
-	if len(b) != 0 {
-		t.Fatalf("%d bytes left after the entry", len(b))
+	return d, r.end()
+}
+
+// decodeHead reads an encoded head back, as decodeEntry reads an entry.
+func decodeHead(b []byte) (decoded, error) {
+	r := &reader{b: b}
+	r.tag("pisati security log head 1")
+	var d decoded
+	d.user, d.seq = r.varint("user"), r.varint("number")
+	d.prev = r.take(32, "last MAC")
+	d.at = r.varint("swept number")
+	return d, r.end()
+}
+
+// fieldsOf returns the fields raw spells: none when empty, and otherwise
+// each piece between 0xff bytes, a piece that starts with 0xfe none, and
+// any other text.
+func fieldsOf(raw string) []auth.LogField {
+	if raw == "" {
+		return nil
 	}
-	return d
+	var out []auth.LogField
+	for piece := range strings.SplitSeq(raw, "\xff") {
+		if strings.HasPrefix(piece, "\xfe") {
+			out = append(out, auth.LogField{})
+			continue
+		}
+		out = append(out, auth.LogText(piece))
+	}
+	return out
 }
 
 func FuzzLogEntryEncode(f *testing.F) {
-	f.Add(int64(7), int64(1), []byte{}, int64(0), "signed-in", true, "", false, "passkey", true)
-	f.Add(int64(-1), int64(-1<<63), []byte{0xff}, int64(-5), "", true, "", true, "", false)
-	f.Fuzz(func(t *testing.T, user, seq int64, prev []byte, at int64, a string, heldA bool, b string, heldB bool,
-		c string, heldC bool,
-	) {
+	f.Add(int64(7), int64(1), []byte{}, int64(0), "signed-in\xffpasskey\xff\xfe\xff")
+	f.Add(int64(-1), int64(-1<<63), []byte{0xff}, int64(-5), "")
+	f.Add(int64(0), int64(0), make([]byte, 40), int64(1<<62), "\xfe")
+	f.Fuzz(func(t *testing.T, user, seq int64, prev []byte, at int64, raw string) {
 		var p auth.LogMAC
 		copy(p[:], prev)
-		field := func(s string, held bool) auth.LogField {
-			if held {
-				return auth.LogText(s)
-			}
-			return auth.LogField{}
+		e := auth.LogEntry{User: auth.UserID(user), Seq: auth.LogSeq(seq), Prev: p, At: at, Fields: fieldsOf(raw)}
+		b := e.Encode()
+		d, err := decodeEntry(b)
+		if err != nil {
+			t.Fatalf("the entry %+v encodes as bytes that do not read back: %v", e, err)
 		}
-		e := auth.LogEntry{
-			User: auth.UserID(user), Seq: auth.LogSeq(seq), Prev: p, At: at,
-			Fields: []auth.LogField{field(a, heldA), field(b, heldB), field(c, heldC)},
-		}
-		d := decodeEntry(t, e.Encode())
-		if d.user != user || d.seq != seq || !slices.Equal(d.prev, p[:]) || d.at != at ||
-			!slices.Equal(d.fields, e.Fields) {
+		if d.user != user || d.seq != seq || !slices.Equal(d.prev, p[:]) || d.at != at || !slices.Equal(d.fields, e.Fields) {
 			t.Errorf("the entry %+v encodes as %+v", e, d)
+		}
+		if _, err := decodeHead(b); err == nil {
+			t.Errorf("the entry %+v encodes as a head does", e)
+		}
+	})
+}
+
+func FuzzLogHeadEncode(f *testing.F) {
+	f.Add(int64(7), int64(5), []byte{1}, int64(2))
+	f.Add(int64(-1), int64(-1<<63), make([]byte, 40), int64(1<<62))
+	f.Fuzz(func(t *testing.T, user, seq int64, last []byte, swept int64) {
+		var m auth.LogMAC
+		copy(m[:], last)
+		h := auth.LogHead{User: auth.UserID(user), Seq: auth.LogSeq(seq), Last: m, Swept: auth.LogSeq(swept)}
+		b := h.Encode()
+		d, err := decodeHead(b)
+		if err != nil {
+			t.Fatalf("the head %+v encodes as bytes that do not read back: %v", h, err)
+		}
+		if d.user != user || d.seq != seq || !slices.Equal(d.prev, m[:]) || d.at != swept {
+			t.Errorf("the head %+v encodes as %+v", h, d)
+		}
+		if _, err := decodeEntry(b); err == nil {
+			t.Errorf("the head %+v encodes as an entry does", h)
 		}
 	})
 }

@@ -6,6 +6,7 @@ package web_test
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -22,8 +23,9 @@ import (
 
 // chainBroken is the message of the operator's record of a security log
 // whose chain does not hold.
-const chainBroken = "security log changed outside Pisati: someone changed, added or removed an entry in the " +
-	"database itself, at or after the entry named here"
+const chainBroken = "security log no longer matches what Pisati wrote, at or after the entry named here: this " +
+	"happens when the database file is changed outside Pisati. If no one changed it by hand, compare the database " +
+	"with a backup, and restore one with pisati restore if needed"
 
 // logLines returns each entry of the security log the page doc shows, in
 // order, as the texts of its paragraphs joined by " | ".
@@ -435,5 +437,122 @@ func TestNoticesOnEveryAccountPage(t *testing.T) {
 	}
 	if got := noticesOn(t, sessionA.page("/", http.StatusOK)); len(got) != 0 {
 		t.Errorf("the home page shows %q, want none", got)
+	}
+}
+
+// safariOnIOSUA is the User-Agent of Safari on an iPhone.
+const safariOnIOSUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+	"Version/18.1 Mobile/15E148 Safari/604.1"
+
+// agentBrowser is a browser with its own User-Agent, which every request
+// it sends carries, and the cookies the site's answers set.
+type agentBrowser struct {
+	*browser
+	ua string
+}
+
+// send sends a request of method to target with form, as b does.
+func (b agentBrowser) send(method, target string, form url.Values) *httptest.ResponseRecorder {
+	b.t.Helper()
+	return b.keep(b.p.do(request{
+		method: method, target: target, body: form.Encode(), cookies: b.sent(),
+		header: map[string]string{"User-Agent": b.ua, "Referer": origin + "/account"},
+	}))
+}
+
+// signIn signs b in to name with the password phrase and then code, which
+// the second step answers with redirect.
+func (b agentBrowser) signIn(name, code, redirect string) {
+	b.t.Helper()
+	wantRedirect(b.t, b.send(http.MethodPost, "/login", fields(name, phrase, "")), "/login/code", "the password")
+	wantRedirect(b.t, b.send(http.MethodPost, "/login/code", url.Values{"code": {code}}), redirect, "the code")
+}
+
+// TestNoticeKinds: each kind of notice shows its approved text, made as
+// it is made in use: a new browser's sign-in, a password given without
+// its code until the tries run out, a sign-in with a recovery code, and a
+// change of how the account signs in, the newest first. A sign-in from a
+// browser the account knows shows none, nor does its first.
+func TestNoticeKinds(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+	clock := newTestClock(at)
+	p := newPisati(t, options{clock: clock.now})
+	vic, key := p.withCode("vic")
+	p.exec(`UPDATE users SET enrolled_at = 1 WHERE id = ?`, vic.ID)
+	recovery := p.recoveryCodes(vic)[0].Reveal()
+	firefox := agentBrowser{p.newBrowser(t, nil), firefoxMacUA}
+
+	firefox.signIn("vic", p.code(key), "/account")
+	if got := noticesOn(t, firefox.page("/account", http.StatusOK)); len(got) != 0 {
+		t.Errorf("the account's first sign-in shows %q, want none", got)
+	}
+	clock.set(at.Add(time.Minute))
+	firefox.signIn("vic", p.code(key), "/account")
+	if got := noticesOn(t, firefox.page("/account", http.StatusOK)); len(got) != 0 {
+		t.Errorf("a sign-in from a browser the account knows shows %q, want none", got)
+	}
+
+	clock.set(at.Add(2 * time.Minute))
+	agentBrowser{p.newBrowser(t, nil), chromeWindows}.signIn("vic", p.code(key), "/account")
+
+	clock.set(at.Add(3 * time.Minute))
+	safari := agentBrowser{p.newBrowser(t, nil), safariOnIOSUA}
+	wantRedirect(t, safari.send(http.MethodPost, "/login", fields("vic", phrase, "")), "/login/code", "Safari's password")
+	for range app.SecondStepTries {
+		safari.send(http.MethodPost, "/login/code", url.Values{"code": {p.otherCode()}})
+	}
+
+	clock.set(at.Add(4 * time.Minute))
+	recovered := agentBrowser{p.newBrowser(t, nil), firefoxMacUA}
+	recovered.cookies["__Host-device"] = firefox.cookies["__Host-device"]
+	recovered.signIn("vic", recovery, "/account")
+
+	clock.set(at.Add(5 * time.Minute))
+	wantRedirect(t, firefox.send(http.MethodPost, "/account/password",
+		current(phrase, "password", newPhrase, "password-again", newPhrase)), "/account?changed", "the change")
+
+	want := []string{
+		"Your sign-in methods changed on 27 November 2026, 09:05 UTC. If this wasn't you, sign out everywhere else, " +
+			"then contact the site's admin.",
+		"Someone signed in to your account with a recovery code on 27 November 2026, 09:04 UTC. If this wasn't you, " +
+			"sign out everywhere else, then contact the site's admin.",
+		"Someone gave your password on 27 November 2026, 09:03 UTC, using Safari on iOS, but not the code. If this " +
+			"wasn't you, change your password.",
+		"New sign-in on 27 November 2026, 09:02 UTC, using Chrome on Windows. If this wasn't you, sign out everywhere " +
+			"and change your password.",
+	}
+	if got := noticesOn(t, firefox.page("/account", http.StatusOK)); !slices.Equal(got, want) {
+		t.Errorf("the notices:\n%q\nwant, one of each kind, the newest first:\n%q", got, want)
+	}
+}
+
+// TestLogPageLeavesOutAnEntryItCannotRead: an entry whose kind someone
+// changed to one its other columns do not fit is left out of the page,
+// which lists the rest and records the broken chain, with no text of its
+// own about it.
+func TestLogPageLeavesOutAnEntryItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+	clock := newTestClock(at)
+	p := newPisati(t, options{clock: clock.now})
+	uma := p.account("uma", account.RoleUser)
+	c := p.signIn(uma, auth.MethodPasskey, firefoxOnMac)
+	clock.set(at.Add(time.Minute))
+	wantRedirect(t, p.do(request{
+		method: http.MethodPost, target: "/account/sessions/revoke-others",
+		cookies: []*http.Cookie{c},
+	}), "/account", "signing out everywhere else")
+	p.exec(`UPDATE security_events SET kind = 'role-changed' WHERE user_id = ? AND seq = 2`, uma.ID)
+
+	_, doc := p.page("/account", http.StatusOK, c)
+	want := []string{"Account created | 27 November 2026, 09:00 UTC | by the site's operator, with the command line"}
+	if got := logLines(t, doc); !slices.Equal(got, want) {
+		t.Errorf("the log:\n%q\nwant the one entry Pisati can read:\n%q", got, want)
+	}
+	if got := p.chainRecords(); !slices.Equal(got, []string{uma.PublicID.String() + " 2"}) {
+		t.Errorf("the broken chain was recorded %v, want once, at entry 2", got)
 	}
 }

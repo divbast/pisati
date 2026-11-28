@@ -938,8 +938,10 @@ func TestResetEventReadByKind(t *testing.T) {
 		exec(t, w.s, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, detail, actor, at)
 			VALUES (?, (SELECT max(seq) + 1 FROM security_events WHERE user_id = ?1), zeroblob(32), zeroblob(32), 'reset', ?, 'operator-cli', ?)`,
 			a.ID, detail, ms(w.now()))
-		if got, err := w.log.List(t.Context(), a.ID); err == nil {
-			t.Errorf("List with a reset of the detail %v = %v, want an error", detail, got)
+		// All, as the export reads the log, which checks no chain: List
+		// leaves out a row it cannot read once the chain is broken.
+		if got, err := w.log.All(t.Context(), a.ID); err == nil {
+			t.Errorf("All with a reset of the detail %v = %v, want an error", detail, got)
 		}
 	}
 	for _, record := range []app.Event{
