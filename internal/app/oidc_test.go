@@ -294,6 +294,17 @@ func TestAuthorizeRequest(t *testing.T) {
 	})
 }
 
+// wrongState returns state with its first character replaced by one it
+// is not, x, or y when it is x: one character off, and so never the
+// state itself, whatever the draw.
+func wrongState(state string) string {
+	first := "x"
+	if strings.HasPrefix(state, "x") {
+		first = "y"
+	}
+	return first + state[1:]
+}
+
 func TestCallbackRefuses(t *testing.T) {
 	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -307,7 +318,7 @@ func TestCallbackRefuses(t *testing.T) {
 		before func(p *fakeProvider)
 		answer func(q url.Values)
 	}{
-		{name: "a wrong state", class: "state", answer: func(q url.Values) { q.Set("state", "x"+q.Get("state")[1:]) }},
+		{name: "a wrong state", class: "state", answer: func(q url.Values) { q.Set("state", wrongState(q.Get("state"))) }},
 		{name: "no state", class: "state", answer: func(q url.Values) { q.Del("state") }},
 		{name: "two states", class: "state", answer: func(q url.Values) { q.Add("state", q.Get("state")) }},
 		{name: "no code", class: "code", answer: func(q url.Values) { q.Del("code") }},
