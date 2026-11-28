@@ -990,3 +990,57 @@ func TestSignOutEveryoneInBatches(t *testing.T) {
 		t.Errorf("%d accounts have the event, want every one of the %d", e, many)
 	}
 }
+
+// TestAccountsRefuseARowPisatiNeverWrote: an account's row holding what
+// Pisati never writes, as when the database was changed by hand, is an
+// error wherever it is read, never an account misread: a username that
+// is no username, a public ID Pisati does not make, and an ID that is not
+// above 0. Deleting such an account is refused too, and deletes nothing.
+func TestAccountsRefuseARowPisatiNeverWrote(t *testing.T) {
+	for name, c := range map[string]struct {
+		change string
+		// findable is whether the row is found by its username, which a
+		// username that is no username is not.
+		findable bool
+	}{
+		"a username that is no username":   {`UPDATE users SET username = 'Not A Name' WHERE id = ?`, false},
+		"a public ID Pisati does not make": {`UPDATE users SET public_id = 'short' WHERE id = ?`, true},
+		"an ID that is not above 0": {`INSERT INTO users (id, public_id, username, role, state, origin, webauthn_handle,
+			created_at) SELECT 0, ?, 'zero', 'user', 'active', 'cli', x'00', 1`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
+			id, u := a.ID, a.Username
+			if strings.Contains(c.change, "INSERT") {
+				// A row like any other Pisati writes, a good public ID among
+				// them, but for its ID.
+				var b [16]byte
+				b[0] = 1
+				public, err := account.NewPublicID(b)
+				if err != nil {
+					t.Fatal(err)
+				}
+				exec(t, w.store, c.change, public.String())
+				id, u = 0, username(t, "zero")
+			} else {
+				exec(t, w.store, c.change, a.ID)
+			}
+			if got, ok, err := w.accounts.Get(t.Context(), id); err == nil {
+				t.Errorf("Get = %+v, %t, no error; want the row refused", got, ok)
+			}
+			if !c.findable {
+				return
+			}
+			if got, ok, err := w.accounts.Find(t.Context(), u); err == nil {
+				t.Errorf("Find = %+v, %t, no error; want the row refused", got, ok)
+			}
+			if err := w.accounts.Delete(t.Context(), &app.DeleteByOperator{Username: u}); err == nil || isNotFound(err) {
+				t.Errorf("Delete = %v, want the row refused", err)
+			}
+			if n := count(t, w.store, `SELECT count(*) FROM username_tombstones`); n != 0 {
+				t.Errorf("%d tombstones after the refused deletion, want none", n)
+			}
+		})
+	}
+}

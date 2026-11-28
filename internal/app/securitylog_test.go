@@ -479,6 +479,7 @@ func TestEventDetailReadByKind(t *testing.T) {
 		"a role change with no role":      {"role-changed", sql.NullString{}},
 		"a role change with no such role": {"role-changed", sql.NullString{String: "root", Valid: true}},
 		"a detail on a kind with none":    {"exported", sql.NullString{String: "admin", Valid: true}},
+		"a provider's event with no name": {"provider-linked", sql.NullString{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -495,5 +496,24 @@ func TestEventDetailReadByKind(t *testing.T) {
 				t.Errorf("All recorded %v, want the chain to hold", records)
 			}
 		})
+	}
+}
+
+// TestNoProviderEventWithoutAProvider: a site that offers no provider
+// records no event of a provider, which would name none: it is a bug, and
+// an error that records nothing.
+func TestNoProviderEventWithoutAProvider(t *testing.T) {
+	w := newWorld(t)
+	u := w.create(t, "wren", account.RoleUser, app.OriginCLI)
+	log, err := app.NewSecurityLog(w.logDeps())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := log.Record(t.Context(), u.ID, app.Event{Kind: app.EventProviderLinked, Actor: app.ActorAccount}); err == nil {
+		t.Error("a site with no provider recorded a provider's event")
+	}
+	if n := count(t, w.store, `SELECT count(*) FROM security_events WHERE user_id = ? AND kind = 'provider-linked'`,
+		u.ID); n != 0 {
+		t.Errorf("%d provider events recorded, want none", n)
 	}
 }

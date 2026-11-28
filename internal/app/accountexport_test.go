@@ -489,3 +489,58 @@ func TestWriteZipToAFailedWriter(t *testing.T) {
 		t.Error("WriteZip to a writer that fails gave no error")
 	}
 }
+
+// TestExportOfAnAccountGoneMeanwhile: a session whose account was deleted
+// after the session was loaded exports nothing: *app.Unauthenticated.
+func TestExportOfAnAccountGoneMeanwhile(t *testing.T) {
+	w := newWorld(t)
+	a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
+	sess := loaded(t, w.sessions, renew(t, w.sessions, a.ID).Value, "alice's session")
+	if err := w.accounts.Delete(t.Context(), &app.DeleteByOperator{Username: a.Username}); err != nil {
+		t.Fatal(err)
+	}
+	e, err := w.accounts.Export(t.Context(), sess)
+	if _, ok := errors.AsType[*app.Unauthenticated](err); !ok || e.Name() != "" {
+		t.Errorf("Export = %q, %v; want no export, *app.Unauthenticated", e.Name(), err)
+	}
+}
+
+// shortWriter is a writer that takes left bytes, and fails every write
+// after them.
+type shortWriter struct {
+	left int
+}
+
+func (s *shortWriter) Write(p []byte) (int, error) {
+	if len(p) > s.left {
+		n := s.left
+		s.left = 0
+		return n, errors.New("the disk is full")
+	}
+	s.left -= len(p)
+	return len(p), nil
+}
+
+// TestWriteZipFailsWherever: a zip whose writing fails, at whatever byte,
+// in its first file, in its second or in its directory at the end, is an
+// error; the whole zip written is none.
+func TestWriteZipFailsWherever(t *testing.T) {
+	w := newWorld(t)
+	a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
+	e, err := w.accounts.Export(t.Context(), loaded(t, w.sessions, renew(t, w.sessions, a.ID).Value, "alice's session"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var whole bytes.Buffer
+	if err := e.WriteZip(&whole, exportReadme); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{0, 1, 40, whole.Len() / 2, whole.Len() - 30, whole.Len() - 1} {
+		if err := e.WriteZip(&shortWriter{left: n}, exportReadme); err == nil {
+			t.Errorf("WriteZip to a writer that fails after %d of %d bytes gave no error", n, whole.Len())
+		}
+	}
+	if err := e.WriteZip(&shortWriter{left: whole.Len()}, exportReadme); err != nil {
+		t.Errorf("WriteZip to a writer that takes the whole zip: %v", err)
+	}
+}
