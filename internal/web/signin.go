@@ -365,7 +365,8 @@ func (s *Site) answerCode(w http.ResponseWriter, r *http.Request, res app.Result
 // how it ended: a sign-in, a wrong password or code, the last try's wrong
 // code included, and a sign-in with the OIDC provider refused, a step
 // held back, or a step that had ended. A flow with the provider is
-// counted only when it is a sign-in, as afterProvider says. A step that
+// counted when it is a sign-in, or a step-up that signs in, as
+// afterProvider says. A step that
 // goes on, to a second step or a passkey, and a step done already are
 // counted nowhere: their sign-in ends elsewhere. A variant it does not
 // know is a bug, and an error, counted nowhere.

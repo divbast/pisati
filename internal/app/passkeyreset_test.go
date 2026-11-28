@@ -82,7 +82,7 @@ func TestNoPasskeyInPlaceOfAWayIn(t *testing.T) {
 		"a passkey and an app":    {Passkeys: 1, TOTP: true},
 	} {
 		got, err := app.OffersOf(account.ScopeEnrol, account.Account{ID: 1, Methods: m}, app.StartLink,
-			config.PasswordSignInOff)
+			app.SignInWays{Passwords: config.PasswordSignInOff, Provider: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -140,5 +140,57 @@ func TestResetLinkSignsInAWayKept(t *testing.T) {
 	if used := w.use(t, w.reset(t, "noa", app.ResetPassword)); used.SignIn || used.Session.Value == "" {
 		t.Errorf("the link of an account left with its app alone sends it to sign in: %t, with a session: %t; want "+
 			"the session that sets up a passkey", used.SignIn, used.Session.Value != "")
+	}
+}
+
+// TestNoWayInByAProviderGone: a link to the provider is a way in only
+// while the site offers a provider. Once it offers none, as after its
+// issuer is removed, an account that kept such a link and its app is
+// offered the app's code then a passkey while password sign-in is off,
+// or a new password while it is on, and its reset's link starts the
+// session that sets it up.
+func TestNoWayInByAProviderGone(t *testing.T) {
+	kept := account.Account{ID: 1, Methods: account.Methods{Providers: 1, TOTP: true}}
+	for _, tc := range []struct {
+		pw   config.PasswordSignIn
+		want app.EnrolChoice
+	}{
+		{config.PasswordSignInOff, app.ChooseCodeThenPasskey},
+		{config.PasswordSignInOffPasskeysOnly, app.ChooseCodeThenPasskey},
+		{config.PasswordSignInOn, app.ChoosePassword},
+	} {
+		got, err := app.OffersOf(account.ScopeEnrol, kept, app.StartLink, app.SignInWays{Passwords: tc.pw, Provider: false})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, []app.EnrolChoice{tc.want}) {
+			t.Errorf("passwords %v, with no provider offered: the link's session is offered %v, want %v", tc.pw, got,
+				[]app.EnrolChoice{tc.want})
+		}
+		got, err = app.OffersOf(account.ScopeEnrol, kept, app.StartLink, app.SignInWays{Passwords: tc.pw, Provider: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !tc.pw.Allows() && len(got) != 0 {
+			t.Errorf("passwords %v, with the provider offered: the link's session is offered %v, want none", tc.pw,
+				got)
+		}
+	}
+
+	w := newLinkWorld(t)
+	d := w.linksDeps()
+	d.Passwords, d.Provider = config.PasswordSignInOffPasskeysOnly, false
+	var err error
+	if w.links, err = app.NewLinks(d); err != nil {
+		t.Fatalf("NewLinks: %v", err)
+	}
+	ida := w.account(t, "ida", account.RoleUser, account.StateActive)
+	w.password(t, ida.ID, "a long enough password for ida")
+	w.totp(t, ida.ID)
+	exec(t, w.s, `INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, ?, ?, ?)`, ida.ID,
+		"https://id.example", "ida-at-provider", ms(w.now()))
+	if used := w.use(t, w.reset(t, "ida", app.ResetPassword)); used.SignIn || used.Session.Value == "" {
+		t.Errorf("the link of an account linked to a provider the site no longer offers sends it to sign in: %t; "+
+			"want the session that sets up a passkey", used.SignIn)
 	}
 }

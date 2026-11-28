@@ -42,7 +42,7 @@ func newLinkWorld(t *testing.T) *linkWorld {
 func (w *linkWorld) linksDeps() app.LinksDeps {
 	return app.LinksDeps{
 		Store: w.s, Sessions: w.sessions, Log: w.log, Throttle: w.throttle,
-		Logger: slog.New(slog.NewJSONHandler(w.linkLogs, nil)), Clock: w.now,
+		Logger: slog.New(slog.NewJSONHandler(w.linkLogs, nil)), Clock: w.now, Provider: true,
 	}
 }
 

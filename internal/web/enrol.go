@@ -651,7 +651,8 @@ func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
 // right one sets the cookie of the passkey's add and sends the browser
 // back to the page, which then runs its ceremony; a wrong one gets the
 // page again, saying so; one the throttle holds back, the page that says
-// to wait.
+// to wait. Each is counted as a step-up's answer is: right, as signed in;
+// wrong; and held back.
 func (s *Site) codeThenPasskey(w http.ResponseWriter, r *http.Request, sess app.Session, typed string) {
 	l := msg.English
 	prev, _ := flowToken(r, s.flows)
@@ -661,10 +662,14 @@ func (s *Site) codeThenPasskey(w http.ResponseWriter, r *http.Request, sess app.
 		s.showEnrol(w, r, http.StatusOK, msg.InvalidReason(l, app.Wrong))
 		return
 	}
+	if _, held := errors.AsType[*app.RateLimited](err); held {
+		s.signIns.Count(r.Context(), telemetry.SignInThrottled)
+	}
 	if err != nil {
 		s.WriteError(w, r, err)
 		return
 	}
+	s.signIns.Count(r.Context(), telemetry.SignInSignedIn)
 	http.SetCookie(w, &c)
 	redirectTo(w, enrolPath)
 }

@@ -120,6 +120,12 @@ type options struct {
 	notSetUp bool
 }
 
+// siteProvider is whether the use cases read every site of the tests as
+// one that offers an OIDC provider: they do, as the tests that link an
+// account to one by hand, with no fake provider, need. app's tests hold
+// what a site that offers none offers.
+const siteProvider = true
+
 // newPisati returns the site o describes.
 func newPisati(t testing.TB, o options) *pisati {
 	t.Helper()
@@ -197,7 +203,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.enrol, err = app.NewEnrolment(app.EnrolDeps{
 		Store: o.store, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions, Log: securityLog,
 		Throttle: p.throttle, SignIn: p.steps, Hasher: newCheapVerifier(t), Base: base, Clock: o.clock,
-		Passwords: o.passwords,
+		Passwords: o.passwords, Provider: siteProvider,
 	}); err != nil {
 		t.Fatalf("NewEnrolment: %v", err)
 	}
@@ -212,7 +218,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.links, err = app.NewLinks(app.LinksDeps{
 		Store: o.store, Sessions: p.sessions, Log: securityLog, Throttle: p.throttle, Logger: log,
-		Clock: o.clock, Passwords: o.passwords,
+		Clock: o.clock, Passwords: o.passwords, Provider: siteProvider,
 	}); err != nil {
 		t.Fatalf("NewLinks: %v", err)
 	}
@@ -238,6 +244,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.passkeys, err = app.NewPasskeys(app.PasskeyDeps{
 		Store: o.store, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions, Log: securityLog,
 		Throttle: p.throttle, SignIn: p.steps, Base: base, Clock: o.clock, Rand: rand.Reader, Passwords: o.passwords,
+		Provider: siteProvider,
 	}); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
 	}

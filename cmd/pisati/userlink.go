@@ -100,6 +100,11 @@ func (c userResetCmd) Run(ctx context.Context, h Host) error {
 		if c.Now {
 			at = app.ResetAtOnce
 		}
+		if k == app.ResetPassword {
+			if err := st.resetSetsUpSomething(ctx, u); err != nil {
+				return err
+			}
+		}
 		a, link, err := st.accounts.Reset(ctx, app.ActorOperatorCLI, u, k, at)
 		switch {
 		case errors.Is(err, app.ErrResetNoPassword):
@@ -136,4 +141,26 @@ func (c userResetCmd) Run(ctx context.Context, h Host) error {
 			when(link.Expires), web.LinkURL(st.base, link.Token))
 		return err
 	})
+}
+
+// resetSetsUpSomething returns the refusal of a reset of the password of
+// the account u alone whose link would set up nothing, as
+// app.PasswordResetSetsUpNothing says: while password sign-in is off, an
+// account that keeps a passkey, or a link to the provider the site
+// offers, signs in with that, and its link would only send it to sign
+// in. An account that is not there, or is turned off, is left for the
+// reset to refuse in its own words.
+func (st *accountsState) resetSetsUpSomething(ctx context.Context, u account.Username) error {
+	a, found, err := st.accounts.Find(ctx, u)
+	if err != nil || !found || a.State == account.StateDisabled {
+		return err
+	}
+	nothing, err := app.PasswordResetSetsUpNothing(a, st.ways)
+	if err != nil || !nothing {
+		return err
+	}
+	return fmt.Errorf("the password of %s cannot be reset alone, because password sign-in is off "+
+		"(auth.password_sign_in) and %s still has a passkey or a link to the OIDC provider to sign in with, so the "+
+		"link would set up nothing. Run pisati user reset %s --methods instead, which resets every way %s signs in",
+		u, u, u, u)
 }

@@ -295,7 +295,7 @@ func (t *Throttle) Record(ctx context.Context, w Who, device DeviceCookie, o thr
 // OffersFor is offers, for the tests, of a session a sign-in began, while
 // password sign-in is on.
 func OffersFor(scope account.Scope, a account.Account) ([]EnrolChoice, error) {
-	return offers(scope, a, startSignIn, config.PasswordSignInOn)
+	return offers(scope, a, startSignIn, SignInWays{Passwords: config.PasswordSignInOn, Provider: true})
 }
 
 // SessionStart is how a session began, for the tests: by a sign-in, or
@@ -309,11 +309,11 @@ const (
 )
 
 // OffersOf returns what View offers a session of scope, of the account a,
-// begun as how says, while password sign-in is pw: the offers a session
-// in that state is shown, before a site with no passkeys drops its
-// passkey.
-func OffersOf(scope account.Scope, a account.Account, how SessionStart, pw config.PasswordSignIn) ([]EnrolChoice,
+// begun as how says, while the site lets an account sign in as ways says:
+// the offers a session in that state is shown, before a site with no
+// passkeys drops its passkey.
+func OffersOf(scope account.Scope, a account.Account, how SessionStart, ways SignInWays) ([]EnrolChoice,
 	error,
 ) {
-	return offers(scope, a, how, pw)
+	return offers(scope, a, how, ways)
 }

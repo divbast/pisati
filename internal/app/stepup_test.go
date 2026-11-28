@@ -43,7 +43,7 @@ func newManageWorldWith(t *testing.T, inner hasher) *manageWorld {
 	var err error
 	if w.enrol, err = app.NewEnrolment(app.EnrolDeps{
 		Store: s, Credentials: w.creds, Flows: w.flows, Sessions: w.sessions, Log: w.log, Throttle: w.throttle,
-		SignIn: w.signIn, Hasher: w.verifier, Base: baseURL(t, httpsBase), Clock: w.now,
+		SignIn: w.signIn, Hasher: w.verifier, Base: baseURL(t, httpsBase), Clock: w.now, Provider: true,
 	}); err != nil {
 		t.Fatalf("NewEnrolment: %v", err)
 	}

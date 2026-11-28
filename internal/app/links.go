@@ -218,6 +218,10 @@ type LinksDeps struct {
 	// Passwords is whether a password signs in, on unless the operator
 	// turned it off, as the enrolment a link starts offers.
 	Passwords config.PasswordSignIn
+	// Provider is whether the site offers an OIDC provider, as it does
+	// while oidc.issuer is set: without one, a link to a provider is no
+	// way in, and an enrolment offers as if the account had none.
+	Provider bool
 }
 
 // Links shows and spends the one-time links that the operator's pisati
@@ -239,8 +243,10 @@ type Links struct {
 	throttle *Throttle
 	logger   *slog.Logger
 	clock    func() time.Time
-	// passwords is whether a password signs in.
+	// passwords is whether a password signs in, and provider whether the
+	// site offers an OIDC provider.
 	passwords config.PasswordSignIn
+	provider  bool
 }
 
 // NewLinks returns the Links d describes, or an error naming each of d's
@@ -273,7 +279,7 @@ func NewLinks(d LinksDeps) (*Links, error) {
 	}
 	return &Links{
 		store: d.Store, sessions: d.Sessions, log: d.Log, throttle: d.Throttle, logger: d.Logger, clock: d.Clock,
-		passwords: d.Passwords,
+		passwords: d.Passwords, provider: d.Provider,
 	}, nil
 }
 
@@ -446,7 +452,7 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 	// An account that the reset left with nothing to set up, as one that
 	// kept a passkey or a link to the provider while password sign-in is
 	// off, signs in that way: a session here would be a page with no way on.
-	o, err := offers(account.ScopeEnrol, now, startLink, l.passwords)
+	o, err := offers(account.ScopeEnrol, now, startLink, SignInWays{Passwords: l.passwords, Provider: l.provider})
 	if err != nil {
 		return UsedLink{}, err
 	}

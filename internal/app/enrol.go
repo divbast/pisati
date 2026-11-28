@@ -149,6 +149,10 @@ type EnrolDeps struct {
 	// unless the operator turned it off, and then the enrolment offers and
 	// takes no password.
 	Passwords config.PasswordSignIn
+	// Provider is whether the site offers an OIDC provider, as it does
+	// while oidc.issuer is set: without one, a link to a provider is no
+	// way in, and an enrolment offers as if the account had none.
+	Provider bool
 }
 
 // Enrolment sets up how an account signs in: a new account's first
@@ -180,6 +184,7 @@ type Enrolment struct {
 	issuer    string
 	clock     func() time.Time
 	passwords config.PasswordSignIn
+	provider  bool
 }
 
 // NewEnrolment returns the Enrolment d describes, or an error naming each
@@ -225,6 +230,7 @@ func NewEnrolment(d EnrolDeps) (*Enrolment, error) {
 	return &Enrolment{
 		store: d.Store, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log, throttle: d.Throttle,
 		signIn: d.SignIn, hasher: d.Hasher, issuer: d.Base.Hostname(), clock: d.Clock, passwords: d.Passwords,
+		provider: d.Provider,
 	}, nil
 }
 
@@ -284,7 +290,7 @@ func (e *Enrolment) View(s Session) (EnrolView, error) {
 		return EnrolView{}, err
 	}
 	a := s.Account()
-	o, err := offers(s.Scope(), a, s.start, e.passwords)
+	o, err := offers(s.Scope(), a, s.start, e.ways())
 	if err != nil {
 		return EnrolView{}, err
 	}
@@ -303,13 +309,19 @@ func (e *Enrolment) View(s Session) (EnrolView, error) {
 // Forgot Password and MFA cheat sheets ask, so that a reset never gets
 // past a second factor kept; for an account with a way in, it is not
 // offered at all: the account signs in that way, as Links.Use sends the
-// browser to. A scope, or what a misses, that is none of account's is a
+// browser to. A link to the provider counts only while ways says the
+// site offers one. A scope, or what a misses, that is none of account's is a
 // bug, and an error.
-func offers(scope account.Scope, a account.Account, how sessionStart, pw config.PasswordSignIn) ([]EnrolChoice,
+func offers(scope account.Scope, a account.Account, how sessionStart, ways SignInWays) ([]EnrolChoice,
 	error,
 ) {
+	// A link to a provider the site no longer offers signs no one in: the
+	// account is offered what it would be with none.
+	if !ways.Provider {
+		a.Methods.Providers = 0
+	}
 	o, err := offersWithPasswords(scope, a, how)
-	if err != nil || pw.Allows() {
+	if err != nil || ways.Passwords.Allows() {
 		return o, err
 	}
 	var off []EnrolChoice
@@ -327,6 +339,33 @@ func offers(scope account.Scope, a account.Account, how sessionStart, pw config.
 	return off, nil
 }
 
+// SignInWays is how the site lets an account sign in, as an enrolment's
+// offers read it: Passwords, whether a password signs in; and Provider,
+// whether the site offers an OIDC provider, without which a link to one
+// is no way in.
+type SignInWays struct {
+	Passwords config.PasswordSignIn
+	Provider  bool
+}
+
+// PasswordResetSetsUpNothing reports whether a link that resets the
+// password of a alone would set up nothing, while the site lets an account
+// sign in as ways says: once the reset has removed the password, the
+// enrolment the link starts would offer nothing, as for an account that
+// keeps a passkey, or a link to the provider the site offers, while
+// password sign-in is off. Links.Use starts no session for such a link.
+func PasswordResetSetsUpNothing(a account.Account, ways SignInWays) (bool, error) {
+	after := a
+	after.Methods.Password = false
+	o, err := offers(account.ScopeEnrol, after, startLink, ways)
+	return len(o) == 0, err
+}
+
+// ways returns how e's site lets an account sign in.
+func (e *Enrolment) ways() SignInWays {
+	return SignInWays{Passwords: e.passwords, Provider: e.provider}
+}
+
 // noWayIn reports whether a, while password sign-in is off, has no way
 // to sign in: no passkey, and no link to the provider. An app is a second
 // factor alone, and no way in.
@@ -336,9 +375,9 @@ func noWayIn(a account.Account) bool {
 
 // codeThenPasskey reports whether the enrolment of a session of scope, of
 // the account a, that began as how says, offers ChooseCodeThenPasskey
-// while pw is password sign-in.
-func codeThenPasskey(scope account.Scope, a account.Account, how sessionStart, pw config.PasswordSignIn) (bool, error) {
-	o, err := offers(scope, a, how, pw)
+// while the site lets an account sign in as ways says.
+func codeThenPasskey(scope account.Scope, a account.Account, how sessionStart, ways SignInWays) (bool, error) {
+	o, err := offers(scope, a, how, ways)
 	return slices.Contains(o, ChooseCodeThenPasskey), err
 }
 
@@ -381,10 +420,10 @@ func offersWithPasswords(scope account.Scope, a account.Account, how sessionStar
 	}
 }
 
-// offered reports whether the page offers s any of choices while pw is
-// password sign-in.
-func offered(s Session, pw config.PasswordSignIn, choices ...EnrolChoice) (bool, error) {
-	o, err := offers(s.Scope(), s.Account(), s.start, pw)
+// offered reports whether the page offers s any of choices while the site
+// lets an account sign in as ways says.
+func offered(s Session, ways SignInWays, choices ...EnrolChoice) (bool, error) {
+	o, err := offers(s.Scope(), s.Account(), s.start, ways)
 	if err != nil {
 		return false, err
 	}
@@ -414,7 +453,7 @@ func (e *Enrolment) totpAllowed(s Session) error {
 	case account.ScopeRecover, account.ScopeFull:
 		return nil
 	case account.ScopeEnrol:
-		ok, err := offered(s, e.passwords, ChooseTOTP)
+		ok, err := offered(s, e.ways(), ChooseTOTP)
 		switch {
 		case err != nil:
 			return err
@@ -493,7 +532,7 @@ func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again strin
 	if s.Scope() != account.ScopeEnrol {
 		return nil, &Forbidden{}
 	}
-	if ok, err := offered(s, e.passwords, ChoosePasswordTOTP, ChoosePassword); err != nil {
+	if ok, err := offered(s, e.ways(), ChoosePasswordTOTP, ChoosePassword); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, &Forbidden{}
@@ -977,7 +1016,7 @@ func (e *Enrolment) ProveTOTP(ctx context.Context, s Session, code SecondCode, d
 	if s.Scope() != account.ScopeEnrol || s.fromLink() {
 		return nil, &Forbidden{}
 	}
-	if ok, err := offered(s, e.passwords, ChooseProve); err != nil {
+	if ok, err := offered(s, e.ways(), ChooseProve); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, &Forbidden{}

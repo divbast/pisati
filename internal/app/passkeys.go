@@ -86,6 +86,10 @@ type PasskeyDeps struct {
 	Clock       func() time.Time
 	Rand        io.Reader
 	Passwords   config.PasswordSignIn
+	// Provider is whether the site offers an OIDC provider, as it does
+	// while oidc.issuer is set: without one, a link to a provider is no
+	// way in, and an enrolment offers as if the account had none.
+	Provider bool
 }
 
 // Passkeys runs the passkey ceremonies, through go-webauthn: a sign-in
@@ -128,6 +132,7 @@ type Passkeys struct {
 	clock     func() time.Time
 	rnd       io.Reader
 	passwords config.PasswordSignIn
+	provider  bool
 }
 
 // NewPasskeys returns the Passkeys d describes, or an error naming each
@@ -175,7 +180,7 @@ func NewPasskeys(d PasskeyDeps) (*Passkeys, error) {
 	}
 	p := &Passkeys{
 		store: d.Store, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log, throttle: d.Throttle,
-		signIn: d.SignIn, clock: d.Clock, rnd: d.Rand, passwords: d.Passwords,
+		signIn: d.SignIn, clock: d.Clock, rnd: d.Rand, passwords: d.Passwords, provider: d.Provider,
 	}
 	host := d.Base.Hostname()
 	if _, err := netip.ParseAddr(host); err == nil {
@@ -948,13 +953,18 @@ func (p *Passkeys) addGate(s Session) error {
 		if err != nil {
 			return err
 		}
-		if !after && !lacksPasskey(s, p.passwords) {
+		if !after && !lacksPasskey(s, p.ways()) {
 			return &Forbidden{}
 		}
 	default:
 		return fmt.Errorf("a session has the scope %d, which app.Passkeys does not know, %s", scope, bug)
 	}
 	return nil
+}
+
+// ways returns how p's site lets an account sign in.
+func (p *Passkeys) ways() SignInWays {
+	return SignInWays{Passwords: p.passwords, Provider: p.provider}
 }
 
 // afterCode reports whether s, a session that may only enrol, makes its
@@ -967,18 +977,18 @@ func (p *Passkeys) afterCode(s Session) (bool, error) {
 	if s.Scope() != account.ScopeEnrol {
 		return false, nil
 	}
-	return codeThenPasskey(s.Scope(), s.Account(), s.start, p.passwords)
+	return codeThenPasskey(s.Scope(), s.Account(), s.start, p.ways())
 }
 
 // lacksPasskey reports whether s, a session that may only enrol, may make
 // its account's first second factor a passkey, with nothing before it:
 // its account holds no method, or a password or a provider with nothing
-// beside it, as the enrolment page then offers a passkey while pw is
-// password sign-in.
-func lacksPasskey(s Session, pw config.PasswordSignIn) bool {
+// beside it, as the enrolment page then offers a passkey while the site
+// lets an account sign in as ways says.
+func lacksPasskey(s Session, ways SignInWays) bool {
 	switch s.Account().Missing() {
 	case account.MissingFirstMethod, account.MissingSecondFactor:
-		ok, err := offered(s, pw, ChoosePasskey)
+		ok, err := offered(s, ways, ChoosePasskey)
 		return ok && err == nil
 	case account.MissingNothing, account.MissingPassword:
 	}
@@ -1035,7 +1045,7 @@ func (p *Passkeys) BeginAdd(ctx context.Context, s Session, current Current, pre
 		// The account, as the transaction reads it, must still make its
 		// passkey after its app's code: else another session has set up a
 		// way in since.
-		if still, err := codeThenPasskey(s.Scope(), now, s.start, p.passwords); err != nil {
+		if still, err := codeThenPasskey(s.Scope(), now, s.start, p.ways()); err != nil {
 			return err
 		} else if after && !still {
 			return setUpAlready()
@@ -1175,14 +1185,13 @@ func (p *Passkeys) current(ctx context.Context, q *storedb.Queries, ops *opLog, 
 // excluded, so that an authenticator holding one is not asked for a
 // second. For a session that may only enrol, or one after a recovery, the
 // ceremony is a new flow, which replaces the browser's, prev, and whose
-// cookie it returns; a full session, and one that may only enrol that
-// makes its passkey after its app's code, as afterCode says, takes up the
-// add that prev names,
-// begun on its sign-in and security page after its current credential,
-// in place, and returns the zero http.Cookie, as the browser keeps its
-// flow cookie. It returns addGate's errors; *Forbidden for a session
-// that takes up an add and has none; and a *Conflict for an account that holds
-// PasskeysPerAccount passkeys already.
+// cookie it returns. A full session, and one that may only enrol that
+// makes its passkey after its app's code, as afterCode says, takes up
+// instead the add that prev names, which BeginAdd began after the current
+// credential, in place, and returns the zero http.Cookie, as the browser
+// keeps its flow cookie. It returns addGate's errors; *Forbidden for a
+// session that takes up an add and has none; and a *Conflict for an
+// account that holds PasskeysPerAccount passkeys already.
 func (p *Passkeys) AddOptions(ctx context.Context, s Session, prev auth.Token) (json.RawMessage, http.Cookie, error) {
 	if err := p.addGate(s); err != nil {
 		return nil, http.Cookie{}, err
@@ -1446,7 +1455,7 @@ func (p *Passkeys) addable(ctx context.Context, q *storedb.Queries, s Session) (
 	// A passkey after the app's code is still one while acct, as the
 	// transaction reads it, still has no way in but its app; else, as for
 	// any other enrolment, acct must still lack a second factor.
-	after, err := codeThenPasskey(s.Scope(), acct, s.start, p.passwords)
+	after, err := codeThenPasskey(s.Scope(), acct, s.start, p.ways())
 	if err != nil {
 		return account.Account{}, err
 	}
@@ -1668,7 +1677,7 @@ func (p *Passkeys) stepUpGate(s Session) error {
 		if s.fromLink() || s.Account().Missing() != account.MissingNothing {
 			return &Forbidden{}
 		}
-		if ok, err := offered(s, p.passwords, ChoosePasskey); err != nil {
+		if ok, err := offered(s, p.ways(), ChoosePasskey); err != nil {
 			return err
 		} else if !ok {
 			return &Forbidden{}

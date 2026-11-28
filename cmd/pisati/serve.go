@@ -511,6 +511,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	enrolment, err := app.NewEnrolment(app.EnrolDeps{
 		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
 		SignIn: signIn, Hasher: hasher, Base: cfg.Server.BaseURL, Clock: h.Clock, Passwords: cfg.Auth.PasswordSignIn,
+		Provider: offersProvider(cfg),
 	})
 	if err != nil {
 		return nil, err
@@ -528,7 +529,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	links, err := app.NewLinks(app.LinksDeps{
 		Store: st.db, Sessions: sessions, Log: securityLog, Throttle: throttle, Logger: log, Clock: h.Clock,
-		Passwords: cfg.Auth.PasswordSignIn,
+		Passwords: cfg.Auth.PasswordSignIn, Provider: offersProvider(cfg),
 	})
 	if err != nil {
 		return nil, err
@@ -550,6 +551,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	passkeys, err := app.NewPasskeys(app.PasskeyDeps{
 		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
 		SignIn: signIn, Base: cfg.Server.BaseURL, Clock: h.Clock, Rand: h.Rand, Passwords: cfg.Auth.PasswordSignIn,
+		Provider: offersProvider(cfg),
 	})
 	if err != nil {
 		return nil, err
@@ -965,6 +967,13 @@ type oidcUseCases struct {
 	sessions *app.Sessions
 	log      *app.SecurityLog
 	signIn   *app.SignIn
+}
+
+// offersProvider reports whether cfg gives the site an OIDC provider to
+// sign in with, as it does while oidc.issuer is set.
+func offersProvider(cfg config.Config) bool {
+	_, set := cfg.OIDC.Issuer.Get()
+	return set
 }
 
 // providerName returns the name the site's OIDC provider goes by, as cfg

@@ -275,6 +275,42 @@ func TestUserResetRefused(t *testing.T) {
 	}
 }
 
+// TestUserResetRefusedWhileAWayIsKept: while password sign-in is off, a
+// reset of the password alone is refused for an account that keeps a way
+// to sign in, a passkey or a link to the provider the site offers, as its
+// link would set up nothing; a link to a provider the site no longer
+// offers is no way in, and its reset is made.
+func TestUserResetRefusedWhileAWayIsKept(t *testing.T) {
+	s := newSite(t)
+	s.env["PISATI_AUTH_PASSWORD_SIGN_IN"] = "off-passkeys-only"
+	s.mustRun(t, "migrate")
+	gil := makeAccount(t, s, "gil", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `UPDATE users SET password_hash = '$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA' WHERE id = ?`, gil.ID)
+	execIn(t, s.state, `INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
+		VALUES ('p1', ?, x'01', x'00', 'Passkey', 1)`, gil.ID)
+	want := "pisati: the password of gil cannot be reset alone, because password sign-in is off (auth.password_sign_in) " +
+		"and gil still has a passkey or a link to the OIDC provider to sign in with, so the link would set up nothing. " +
+		"Run pisati user reset gil --methods instead, which resets every way gil signs in."
+	wantRefused(t, s.run(t, "user", "reset", "gil"), want)
+	wantRefused(t, s.run(t, "user", "reset", "gil", "--now"), want)
+	if n := query(t, s.state, `SELECT count(*) FROM one_time_links`); n != 0 {
+		t.Errorf("the refusals made %d links", n)
+	}
+	if r := s.run(t, "user", "reset", "gil", "--methods"); r.code != 0 {
+		t.Errorf("a reset of every method of gil: exit %d, %q", r.code, r.stderr)
+	}
+
+	hal := makeAccount(t, s, "hal", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `UPDATE users SET password_hash = '$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA',
+		totp_secret = x'00' WHERE id = ?`, hal.ID)
+	execIn(t, s.state, `INSERT INTO oidc_identities (user_id, issuer, subject, created_at)
+		VALUES (?, 'https://id.example', 'hal', 1)`, hal.ID)
+	if r := s.run(t, "user", "reset", "hal"); r.code != 0 {
+		t.Errorf("a reset of the password of hal, linked to a provider the site does not offer: exit %d, %q", r.code,
+			r.stderr)
+	}
+}
+
 // TestServeLogsNoToken: serve's access log names the pattern of a link's
 // path, never its token, for an answer the routes never see, such as the
 // refusal of a post with neither Sec-Fetch-Site nor Origin, as well as for

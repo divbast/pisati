@@ -48,7 +48,7 @@ func (w *passkeyWorld) passkeyDeps(t *testing.T, base string) app.PasskeyDeps {
 	t.Helper()
 	return app.PasskeyDeps{
 		Store: w.s, Credentials: w.creds, Flows: w.flows, Sessions: w.sessions, Log: w.log, Throttle: w.throttle,
-		SignIn: w.signIn, Base: baseURL(t, base), Clock: w.now, Rand: rand.Reader,
+		SignIn: w.signIn, Base: baseURL(t, base), Clock: w.now, Rand: rand.Reader, Provider: true,
 	}
 }
 

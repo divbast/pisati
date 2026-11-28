@@ -15,6 +15,9 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
 )
 
 // attemptLine matches one series of the counter of sign-in attempts in
@@ -144,9 +147,10 @@ func TestStepUpCountsEachAnswer(t *testing.T) {
 	}
 }
 
-// TestProviderCountsSignInsOnly: a flow with the provider is counted only
-// when it was a sign-in: a link or a step-up, refused or done, is counted
-// nowhere.
+// TestProviderCountsSignInsOnly: a flow with the provider is counted as a
+// sign-in's is when it was a sign-in, and a step-up done through it as any
+// step-up is, signed in; a link, and a step-up refused, in which no one
+// typed anything, are counted nowhere.
 func TestProviderCountsSignInsOnly(t *testing.T) {
 	t.Parallel()
 
@@ -171,12 +175,43 @@ func TestProviderCountsSignInsOnly(t *testing.T) {
 	if w := p.callback(to, flow, sid); w.Code != http.StatusSeeOther {
 		t.Fatalf("the step-up through the provider = %d, want 303", w.Code)
 	}
+	base["signed_in"]++
 	if got := signInCounts(t, p); !maps.Equal(got, base) {
-		t.Errorf("after a step-up through the provider, the counts are %v, want %v: it is no sign-in", got, base)
+		t.Errorf("after a step-up through the provider, the counts are %v, want %v, as any step-up's", got, base)
 	}
 	refused("/oidc/start")
 	base["wrong"]++
 	if got := signInCounts(t, p); !maps.Equal(got, base) {
 		t.Errorf("after a sign-in refused, the counts are %v, want %v", got, base)
+	}
+}
+
+// TestCodeBeforePasskeyCountsEachAnswer: the app's code that the
+// enrolment asks for before a passkey, while password sign-in is off, is
+// counted as a step-up's is: wrong, held back, and right, which counts as
+// signed in.
+func TestCodeBeforePasskeyCountsEachAnswer(t *testing.T) {
+	t.Parallel()
+
+	clock := newTestClock(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
+	p := newPisati(t, options{clock: clock.now, passwords: config.PasswordSignInOff})
+	c := p.account("oti", account.RoleUser)
+	key := p.totp(c)
+	p.exec(`UPDATE users SET enrolled_at = NULL WHERE id = ?`, c.ID)
+	enrolling := p.signIn(c, auth.MethodEnrolment, firefoxOnMac)
+	clock.set(clock.now().Add(time.Minute))
+	for range 6 {
+		p.post("/enrol/prove", url.Values{"code": {"000000"}}, enrolling)
+	}
+	p.post("/enrol/prove", url.Values{"code": {p.code(key)}}, enrolling)
+	if got, want := signInCounts(t, p), map[string]int{"wrong": 6, "throttled": 1}; !maps.Equal(got, want) {
+		t.Errorf("after six wrong codes and one held back, the counts are %v, want %v", got, want)
+	}
+	clock.set(clock.now().Add(2 * time.Second))
+	if w := p.post("/enrol/prove", url.Values{"code": {p.code(key)}}, enrolling); w.Code != http.StatusSeeOther {
+		t.Fatalf("the right code = %d, want 303", w.Code)
+	}
+	if got := signInCounts(t, p)["signed_in"]; got != 1 {
+		t.Errorf("%d right codes counted as signed in, want 1", got)
 	}
 }

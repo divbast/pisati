@@ -188,9 +188,11 @@ func (s *Site) afterProvider(w http.ResponseWriter, r *http.Request, res app.Res
 	by string,
 ) {
 	l := msg.English
-	// Only a sign-in is counted among the sign-ins: a link or a step-up
-	// through the provider, refused, started over or done, is none.
-	if p == app.PurposeSignIn {
+	// A sign-in is counted as any sign-in is, and a step-up done as any
+	// step-up is, signed in. A link, and a step-up refused or started
+	// over, are counted nowhere: no one typed anything.
+	_, steppedUp := res.(*app.SignedIn)
+	if p == app.PurposeSignIn || (p == app.PurposeStepUp && steppedUp) {
 		if err := s.countSignIn(r, res); err != nil {
 			s.serverError(w, r, err)
 			return

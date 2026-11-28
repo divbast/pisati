@@ -93,6 +93,9 @@ type accountsState struct {
 	invites  *app.Invites
 	// base is the site's base URL, which a one-time link is at.
 	base config.BaseURL
+	// ways is how the site lets an account sign in, which a reset's link
+	// must leave something to set up.
+	ways app.SignInWays
 	// log is the operator's log, on stderr, as log.format and log.level
 	// say.
 	log *slog.Logger
@@ -223,6 +226,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	}
 	return &accountsState{
 		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, base: cfg.Server.BaseURL, log: log,
+		ways: app.SignInWays{Passwords: cfg.Auth.PasswordSignIn, Provider: offersProvider(cfg)},
 	}, nil
 }
 

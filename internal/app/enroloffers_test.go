@@ -22,15 +22,19 @@ import (
 func TestEnrolmentNeverADeadEnd(t *testing.T) {
 	t.Parallel()
 
+	// Off needs a provider; off-passkeys-only and on take one or none.
 	sites := []struct {
-		name     string
-		pw       config.PasswordSignIn
-		passkeys bool
+		name               string
+		pw                 config.PasswordSignIn
+		passkeys, provider bool
 	}{
-		{"passwords on at a domain", config.PasswordSignInOn, true},
-		{"passwords on at an IP address", config.PasswordSignInOn, false},
-		{"passwords off", config.PasswordSignInOff, true},
-		{"passkeys alone", config.PasswordSignInOffPasskeysOnly, true},
+		{"passwords on at a domain", config.PasswordSignInOn, true, true},
+		{"passwords on at a domain, with no provider", config.PasswordSignInOn, true, false},
+		{"passwords on at an IP address", config.PasswordSignInOn, false, true},
+		{"passwords on at an IP address, with no provider", config.PasswordSignInOn, false, false},
+		{"passwords off", config.PasswordSignInOff, true, true},
+		{"passkeys alone, with a provider", config.PasswordSignInOffPasskeysOnly, true, true},
+		{"passkeys alone", config.PasswordSignInOffPasskeysOnly, true, false},
 	}
 	for _, site := range sites {
 		for _, scope := range []account.Scope{account.ScopeEnrol, account.ScopeRecover} {
@@ -51,14 +55,16 @@ func TestEnrolmentNeverADeadEnd(t *testing.T) {
 					case !site.passkeys && m.Passkeys > 0:
 						continue
 					// While password sign-in is off, a link of an account that
-					// kept a passkey or a link to the provider, and lacks
-					// nothing, starts no session: Links.Use sends its browser to
-					// sign in that way, as TestResetLinkSignsInAWayKept holds.
-					case fromLink && !site.pw.Allows() && !m.Password && m.Passkeys+m.Providers > 0 &&
+					// kept a passkey, or a link to the provider the site still
+					// offers, and lacks nothing, starts no session: Links.Use
+					// sends its browser to sign in that way, as
+					// TestResetLinkSignsInAWayKept holds. A link to a provider
+					// the site no longer offers is no way in.
+					case fromLink && !site.pw.Allows() && !m.Password && wayIn(m, site.provider) &&
 						a.Missing() == account.MissingNothing:
 						continue
 					}
-					got, err := app.OffersOf(scope, a, how, site.pw)
+					got, err := app.OffersOf(scope, a, how, app.SignInWays{Passwords: site.pw, Provider: site.provider})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -74,7 +80,7 @@ func TestEnrolmentNeverADeadEnd(t *testing.T) {
 					}) {
 						t.Errorf("%s, scope %v, %+v: the page offers a password", site.name, scope, m)
 					}
-					if slices.Contains(got, app.ChooseCodeThenPasskey) && (m.Passkeys+m.Providers > 0 || !m.TOTP) {
+					if slices.Contains(got, app.ChooseCodeThenPasskey) && (wayIn(m, site.provider) || !m.TOTP) {
 						t.Errorf("%s, scope %v, %+v: the page offers the app's code then a passkey to an account "+
 							"with a way in, or with no app", site.name, scope, m)
 					}
@@ -99,4 +105,10 @@ func everyMethods() []account.Methods {
 		}
 	}
 	return all
+}
+
+// wayIn reports whether m holds a way to sign in while password sign-in
+// is off: a passkey, or a link to the provider while the site offers one.
+func wayIn(m account.Methods, provider bool) bool {
+	return m.Passkeys > 0 || (provider && m.Providers > 0)
 }
