@@ -611,3 +611,87 @@ func SignOutOthersButton(l Lang) string { return l.text().signOutOthersButton() 
 // SignOutOthersOffer offers, once the account's sign-in methods changed,
 // to sign out everywhere else.
 func SignOutOthersOffer(l Lang) string { return l.text().signOutOthersOffer() }
+
+// LogHeading heads the security page's log of what happened to the
+// account.
+func LogHeading(l Lang) string { return l.text().logHeading() }
+
+// EventSignedIn tells of a sign-in with the method m; provider is the name
+// of the OIDC provider, which a provider's methods name. It is "" for a
+// method that is no sign-in, which the log never holds.
+func EventSignedIn(l Lang, m auth.Method, provider string) string {
+	return l.text().eventSignedIn(m, provider)
+}
+
+// EventMethodAdded tells of the factor f set up; "" for no factor.
+func EventMethodAdded(l Lang, f auth.Factor) string { return l.text().eventMethodAdded(f) }
+
+// EventMethodRemoved tells of the factor f removed; "" for no factor.
+func EventMethodRemoved(l Lang, f auth.Factor) string { return l.text().eventMethodRemoved(f) }
+
+// EventProviderLinked tells of an account of the OIDC provider name linked.
+func EventProviderLinked(l Lang, name string) string { return l.text().eventProviderLinked(name) }
+
+// EventProviderUnlinked tells of an account of the OIDC provider name
+// unlinked.
+func EventProviderUnlinked(l Lang, name string) string { return l.text().eventProviderUnlinked(name) }
+
+// EventPasswordChanged tells of the password replaced by another.
+func EventPasswordChanged(l Lang) string { return l.text().eventPasswordChanged() }
+
+// EventCodesMade tells of a new set of recovery codes.
+func EventCodesMade(l Lang) string { return l.text().eventCodesMade() }
+
+// EventCodeUsed tells of a sign-in with a recovery code.
+func EventCodeUsed(l Lang) string { return l.text().eventCodeUsed() }
+
+// EventRecovered tells of a new second factor set up after a recovery.
+func EventRecovered(l Lang) string { return l.text().eventRecovered() }
+
+// EventSessionRevoked tells of one session signed out.
+func EventSessionRevoked(l Lang) string { return l.text().eventSessionRevoked() }
+
+// EventOthersRevoked tells of every other session signed out.
+func EventOthersRevoked(l Lang) string { return l.text().eventOthersRevoked() }
+
+// EventSignedOutEverywhere tells of every session signed out.
+func EventSignedOutEverywhere(l Lang) string { return l.text().eventSignedOutEverywhere() }
+
+// EventExported tells of the account's data exported.
+func EventExported(l Lang) string { return l.text().eventExported() }
+
+// EventRoleChanged tells of the role r given; "" for no role.
+func EventRoleChanged(l Lang, r account.Role) string { return l.text().eventRoleChanged(r) }
+
+// EventDisabled tells of the account turned off.
+func EventDisabled(l Lang) string { return l.text().eventDisabled() }
+
+// EventEnabled tells of the account turned on again.
+func EventEnabled(l Lang) string { return l.text().eventEnabled() }
+
+// EventReset tells of the operator's reset of kind k; "" for no kind.
+func EventReset(l Lang, k app.ResetKind) string { return l.text().eventReset(k) }
+
+// EventBecameOwner tells of the account made the site's owner.
+func EventBecameOwner(l Lang) string { return l.text().eventBecameOwner() }
+
+// EventGaveOwnership tells of the site's ownership moved to another
+// account.
+func EventGaveOwnership(l Lang) string { return l.text().eventGaveOwnership() }
+
+// EventApproved tells of the account's application approved.
+func EventApproved(l Lang) string { return l.text().eventApproved() }
+
+// EventCreated tells of the account made.
+func EventCreated(l Lang) string { return l.text().eventCreated() }
+
+// ByYou says the account itself did what an event tells of.
+func ByYou(l Lang) string { return l.text().byYou() }
+
+// ByOperator says the site's operator did what an event tells of, with
+// the command line.
+func ByOperator(l Lang) string { return l.text().byOperator() }
+
+// DismissButton is the button that stops a notice showing in this
+// session.
+func DismissButton(l Lang) string { return l.text().dismissButton() }

@@ -11,6 +11,7 @@ import (
 	"golang.org/x/text/language"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 )
 
@@ -426,3 +427,91 @@ func accountsWord(f plural.Form) string {
 	}
 	return "accounts"
 }
+
+func (english) logHeading() string { return "Security log" }
+
+func (english) eventSignedIn(m auth.Method, provider string) string {
+	switch m {
+	case auth.MethodPasskey:
+		return "Signed in with a passkey"
+	case auth.MethodPasswordTOTP:
+		return "Signed in with a password and a code"
+	case auth.MethodPassword:
+		return "Signed in with a password"
+	case auth.MethodPasswordRecovery:
+		return "Signed in with a password and a recovery code"
+	case auth.MethodProviderMFA, auth.MethodProvider:
+		return "Signed in with " + provider
+	case auth.MethodProviderTOTP:
+		return "Signed in with " + provider + " and a code"
+	case auth.MethodRecovered, auth.MethodEnrolment:
+	}
+	return ""
+}
+
+// factorName names the factor f, as an event of it starts; "" for none.
+func (english) factorName(f auth.Factor) string {
+	switch f {
+	case auth.FactorPasskey:
+		return "Passkey"
+	case auth.FactorPassword:
+		return "Password"
+	case auth.FactorTOTP:
+		return "Authenticator app"
+	}
+	return ""
+}
+
+func (e english) eventMethodAdded(f auth.Factor) string {
+	if name := e.factorName(f); name != "" {
+		return name + " added"
+	}
+	return ""
+}
+
+func (e english) eventMethodRemoved(f auth.Factor) string {
+	if name := e.factorName(f); name != "" {
+		return name + " removed"
+	}
+	return ""
+}
+
+func (english) eventProviderLinked(name string) string   { return name + " linked" }
+func (english) eventProviderUnlinked(name string) string { return name + " unlinked" }
+func (english) eventPasswordChanged() string             { return "Password changed" }
+func (english) eventCodesMade() string                   { return "New recovery codes made" }
+func (english) eventCodeUsed() string                    { return "Recovery code used" }
+func (english) eventRecovered() string                   { return "New second step set up after a recovery" }
+func (english) eventSessionRevoked() string              { return "A session was signed out" }
+func (english) eventOthersRevoked() string               { return "Signed out everywhere else" }
+func (english) eventSignedOutEverywhere() string         { return "Signed out everywhere" }
+func (english) eventExported() string                    { return "Data exported" }
+
+func (english) eventRoleChanged(r account.Role) string {
+	switch r {
+	case account.RoleOwner, account.RoleAdmin, account.RoleTrusted, account.RoleUser:
+		return "Role changed to " + r.String()
+	}
+	return ""
+}
+
+func (english) eventDisabled() string { return "Account turned off" }
+func (english) eventEnabled() string  { return "Account turned on" }
+
+func (english) eventReset(k app.ResetKind) string {
+	switch k {
+	case app.ResetPassword:
+		return "Password reset"
+	case app.ResetMethods:
+		return "Every sign-in method removed"
+	}
+	return ""
+}
+
+func (english) eventBecameOwner() string   { return "Became the site's owner" }
+func (english) eventGaveOwnership() string { return "Gave the site's ownership away" }
+func (english) eventApproved() string      { return "Application approved" }
+func (english) eventCreated() string       { return "Account created" }
+func (english) byYou() string              { return "by you" }
+func (english) byOperator() string         { return "by the site's operator, with the command line" }
+func (english) dismissButton() string      { return "Dismiss" }

@@ -11,9 +11,8 @@ import (
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
-// accountContent is the sign-in and security page: the notices this
-// session shows, each one's text in a paragraph of its own, the newest
-// first; what was wrong with the form it answers; after a change of how
+// accountContent is the sign-in and security page: what was wrong with
+// the form it answers; after a change of how
 // the account signs in, the offer to sign out everywhere else; then the
 // password, the authenticator app and the recovery codes, each with the
 // forms that change it, each form asking first for the current
@@ -21,15 +20,13 @@ import (
 // browser and system and its two times, the one the page is shown to
 // marked, as aria-current says to a screen reader, and each other with
 // the form that signs it out, then the form that signs out every other;
-// last, for an account that may make invites, a link to its invites page.
+// then the security log, as logSection draws it; last, for an account
+// that may make invites, a link to its invites page.
 // The layout's header holds the form that signs this browser out, as on
 // every page a session sees. Every form is a plain one, which works
 // without script.
 templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 	<h1>{ msg.SecurityTitle(l) }</h1>
-	for _, n := range v.notices {
-		<p>{ n }</p>
-	}
 	if v.problem != "" {
 		<p role="alert">{ v.problem }</p>
 	}
@@ -118,6 +115,7 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 		</ul>
 		@signOutOthersForm(l)
 	</section>
+	@logSection(l, v.log)
 	if v.invites {
 		<p><a href={ templ.SafeURL(accountInvitesPath) }>{ msg.InvitesTitle(l) }</a></p>
 	}

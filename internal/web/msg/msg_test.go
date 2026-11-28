@@ -626,3 +626,63 @@ func TestPasskeyTextsApproved(t *testing.T) {
 		}
 	}
 }
+
+// TestLogTextsApproved: the security log's texts, each event's by what it
+// names, and the notices' button, are the approved ones, word for word.
+func TestLogTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"LogHeading":                       {msg.LogHeading(en), "Security log"},
+		"EventSignedIn(passkey)":           {msg.EventSignedIn(en, auth.MethodPasskey, "Example ID"), "Signed in with a passkey"},
+		"EventSignedIn(password+totp)":     {msg.EventSignedIn(en, auth.MethodPasswordTOTP, "Example ID"), "Signed in with a password and a code"},
+		"EventSignedIn(password)":          {msg.EventSignedIn(en, auth.MethodPassword, "Example ID"), "Signed in with a password"},
+		"EventSignedIn(password+recovery)": {msg.EventSignedIn(en, auth.MethodPasswordRecovery, "Example ID"), "Signed in with a password and a recovery code"},
+		"EventSignedIn(provider)":          {msg.EventSignedIn(en, auth.MethodProvider, "Example ID"), "Signed in with Example ID"},
+		"EventSignedIn(provider+mfa)":      {msg.EventSignedIn(en, auth.MethodProviderMFA, "Example ID"), "Signed in with Example ID"},
+		"EventSignedIn(provider+totp)":     {msg.EventSignedIn(en, auth.MethodProviderTOTP, "Example ID"), "Signed in with Example ID and a code"},
+		"EventSignedIn(recovered)":         {msg.EventSignedIn(en, auth.MethodRecovered, "Example ID"), ""},
+		"EventSignedIn(enrolment)":         {msg.EventSignedIn(en, auth.MethodEnrolment, "Example ID"), ""},
+		"EventSignedIn(none)":              {msg.EventSignedIn(en, 0, "Example ID"), ""},
+		"EventMethodAdded(passkey)":        {msg.EventMethodAdded(en, auth.FactorPasskey), "Passkey added"},
+		"EventMethodAdded(password)":       {msg.EventMethodAdded(en, auth.FactorPassword), "Password added"},
+		"EventMethodAdded(totp)":           {msg.EventMethodAdded(en, auth.FactorTOTP), "Authenticator app added"},
+		"EventMethodAdded(none)":           {msg.EventMethodAdded(en, 0), ""},
+		"EventMethodRemoved(passkey)":      {msg.EventMethodRemoved(en, auth.FactorPasskey), "Passkey removed"},
+		"EventMethodRemoved(password)":     {msg.EventMethodRemoved(en, auth.FactorPassword), "Password removed"},
+		"EventMethodRemoved(totp)":         {msg.EventMethodRemoved(en, auth.FactorTOTP), "Authenticator app removed"},
+		"EventMethodRemoved(none)":         {msg.EventMethodRemoved(en, 0), ""},
+		"EventProviderLinked":              {msg.EventProviderLinked(en, "Example ID"), "Example ID linked"},
+		"EventProviderUnlinked":            {msg.EventProviderUnlinked(en, "Example ID"), "Example ID unlinked"},
+		"EventPasswordChanged":             {msg.EventPasswordChanged(en), "Password changed"},
+		"EventCodesMade":                   {msg.EventCodesMade(en), "New recovery codes made"},
+		"EventCodeUsed":                    {msg.EventCodeUsed(en), "Recovery code used"},
+		"EventRecovered":                   {msg.EventRecovered(en), "New second step set up after a recovery"},
+		"EventSessionRevoked":              {msg.EventSessionRevoked(en), "A session was signed out"},
+		"EventOthersRevoked":               {msg.EventOthersRevoked(en), "Signed out everywhere else"},
+		"EventSignedOutEverywhere":         {msg.EventSignedOutEverywhere(en), "Signed out everywhere"},
+		"EventExported":                    {msg.EventExported(en), "Data exported"},
+		"EventRoleChanged(owner)":          {msg.EventRoleChanged(en, account.RoleOwner), "Role changed to owner"},
+		"EventRoleChanged(admin)":          {msg.EventRoleChanged(en, account.RoleAdmin), "Role changed to admin"},
+		"EventRoleChanged(trusted)":        {msg.EventRoleChanged(en, account.RoleTrusted), "Role changed to trusted"},
+		"EventRoleChanged(user)":           {msg.EventRoleChanged(en, account.RoleUser), "Role changed to user"},
+		"EventRoleChanged(none)":           {msg.EventRoleChanged(en, 0), ""},
+		"EventDisabled":                    {msg.EventDisabled(en), "Account turned off"},
+		"EventEnabled":                     {msg.EventEnabled(en), "Account turned on"},
+		"EventReset(password)":             {msg.EventReset(en, app.ResetPassword), "Password reset"},
+		"EventReset(methods)":              {msg.EventReset(en, app.ResetMethods), "Every sign-in method removed"},
+		"EventReset(none)":                 {msg.EventReset(en, 0), ""},
+		"EventBecameOwner":                 {msg.EventBecameOwner(en), "Became the site's owner"},
+		"EventGaveOwnership":               {msg.EventGaveOwnership(en), "Gave the site's ownership away"},
+		"EventApproved":                    {msg.EventApproved(en), "Application approved"},
+		"EventCreated":                     {msg.EventCreated(en), "Account created"},
+		"ByYou":                            {msg.ByYou(en), "by you"},
+		"ByOperator":                       {msg.ByOperator(en), "by the site's operator, with the command line"},
+		"DismissButton":                    {msg.DismissButton(en), "Dismiss"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}

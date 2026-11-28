@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,15 +17,27 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 )
 
-// noticesOn returns the text of each notice the account page doc shows,
-// in order: the paragraphs beside its heading.
+// noticesOn returns the text of each notice the page doc shows, in
+// order: the paragraphs whose id names a notice, at the top of its main,
+// before its heading.
 func noticesOn(t *testing.T, doc *html.Node) []string {
 	t.Helper()
-	h1 := one(t, all(doc, "h1"), "headings")
+	main := one(t, all(doc, "main"), "mains")
 	var out []string
-	for n := h1.Parent.FirstChild; n != nil; n = n.NextSibling {
-		if n.Type == html.ElementNode && n.Data == "p" {
-			out = append(out, text(n))
+	for _, p := range all(main, "p") {
+		if id, _ := attr(p, "id"); strings.HasPrefix(id, "notice-") {
+			out = append(out, text(p))
+		}
+	}
+	if len(out) > 0 {
+		var first *html.Node
+		for n := main.FirstChild; n != nil && first == nil; n = n.NextSibling {
+			if n.Type == html.ElementNode {
+				first = n
+			}
+		}
+		if first == nil || first.Data == "h1" {
+			t.Errorf("the page's notices are not at the top of its main")
 		}
 	}
 	return out

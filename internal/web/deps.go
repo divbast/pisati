@@ -31,7 +31,11 @@ import (
 //     Signups, Invites and Passkeys are the use cases of the accounts the
 //     site's pages serve; Setup also says whether the site is set up,
 //     without which its pages say it is not, and Passkeys whether the site
-//     offers passkeys, without which its pages offer none.
+//     offers passkeys, without which its pages offer none;
+//   - Provider is the name the site's OIDC provider goes by, as the
+//     security log's entries of a provider name it, and the one value
+//     that may be left empty: while the site has no provider, no entry
+//     names one.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
@@ -57,6 +61,7 @@ type Deps struct {
 	Signups     *app.Signups
 	Invites     *app.Invites
 	Passkeys    *app.Passkeys
+	Provider    string
 }
 
 // Limiters are the per-IP limiters of the account pages, each a Limiter

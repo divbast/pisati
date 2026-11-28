@@ -331,6 +331,9 @@ CREATE TABLE notices (
 
 CREATE INDEX notices_by_user ON notices (user_id);
 
+-- For the sweep, which deletes the notices that have expired.
+CREATE INDEX notices_by_expiry ON notices (expires_at);
+
 
 -- For the sweep, which deletes the accounts never set up, the oldest
 -- first.

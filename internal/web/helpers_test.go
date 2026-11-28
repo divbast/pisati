@@ -99,6 +99,9 @@ type options struct {
 	clock   func() time.Time
 	// level is the least level the site logs; nil for info.
 	level slog.Leveler
+	// provider is the OIDC provider's name, as the security log's events
+	// of a provider name it; "" for none.
+	provider string
 	// notSetUp gives the site no setup token, so that, with no owner set
 	// up, its pages say it is not set up yet. Every other site is given
 	// the token setupTyped spells, with which its pages serve while it has
@@ -238,7 +241,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys,
+		Invites: p.invites, Passkeys: p.passkeys, Provider: o.provider,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)

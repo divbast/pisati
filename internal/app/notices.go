@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -102,4 +103,52 @@ func (n *Notices) Live(ctx context.Context, s Session) ([]Notice, error) {
 		notices = append(notices, nt)
 	}
 	return notices, nil
+}
+
+// Dismiss records that s dismisses the notice whose public ID is id, so
+// that s shows it no more, while every other session of the account
+// still does. The dismissal belongs to the session's row, so it stays
+// when the session gets a new ID, as a step-up gives it, and goes when the
+// session ends. A second dismissal changes nothing. A notice that is not
+// s's account's, or not there, and the zero Session, are *NotFound, which
+// says nothing of whose a notice is.
+func (n *Notices) Dismiss(ctx context.Context, s Session, id account.PublicID) error {
+	if err := n.Made(); err != nil {
+		return err
+	}
+	user, ok := s.User()
+	if !ok {
+		return &NotFound{}
+	}
+	return n.store.InTx(ctx, func(q *storedb.Queries) error {
+		notice, err := q.NoticeOf(ctx, storedb.NoticeOfParams{PublicID: id.String(), UserID: int64(user)})
+		if errors.Is(err, sql.ErrNoRows) {
+			return &NotFound{}
+		}
+		if err != nil {
+			return fmt.Errorf("the notice cannot be read from the database: %w", err)
+		}
+		if err := q.DismissNotice(ctx, storedb.DismissNoticeParams{NoticeID: notice, SessionID: s.id}); err != nil {
+			return fmt.Errorf("the notice's dismissal cannot be saved in the database: %w", err)
+		}
+		return nil
+	})
+}
+
+// Sweep deletes every notice that has expired, at its expiry or after,
+// with the dismissals of it, and returns how many it deleted. It deletes
+// the first to expire first, at most 500 in each write transaction. On an
+// error it returns the error and how many it had deleted before it.
+func (n *Notices) Sweep(ctx context.Context) (int, error) {
+	if err := n.Made(); err != nil {
+		return 0, err
+	}
+	before := n.clock().UnixMilli()
+	deleted, err := sweepInBatches(ctx, n.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
+		return q.SweepNotices(ctx, storedb.SweepNoticesParams{Before: before, Batch: rowBatch})
+	})
+	if err != nil {
+		return deleted, fmt.Errorf("the notices that have expired cannot be deleted from the database: %w", err)
+	}
+	return deleted, nil
 }

@@ -184,6 +184,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"security_events_by_time":      "index",
 		"notices":                      "strict table",
 		"notices_by_user":              "index",
+		"notices_by_expiry":            "index",
 		"notice_dismissals":            "strict table",
 		"notice_dismissals_by_session": "index",
 		"ended_sessions":               "strict table",

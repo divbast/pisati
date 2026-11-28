@@ -5,7 +5,6 @@ package web
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 
@@ -57,15 +56,14 @@ type sessionView struct {
 	this                          bool
 }
 
-// accountView is what the sign-in and security page shows: the notices
-// this session shows; what was wrong with the form it answers, "" for
+// accountView is what the sign-in and security page shows: what was
+// wrong with the form it answers, "" for
 // nothing, or, beside one form's field, as fieldProblem names it;
 // whether it offers to sign out everywhere else; whether the account has
 // a password and an app; whether it shows the recovery codes, how many
 // are left, in the catalogue's words, and whether that is few; what its
-// forms ask for first; and its sessions.
+// forms ask for first; its sessions; and its security log.
 type accountView struct {
-	notices         []string
 	problem         string
 	fieldProblem    accountProblem
 	offer           bool
@@ -74,6 +72,7 @@ type accountView struct {
 	codesLeft       string
 	asks            app.Ask
 	sessions        []sessionView
+	log             []logLine
 	// invites is whether the account may make invites, and so the page
 	// links to its invites page.
 	invites bool
@@ -125,14 +124,15 @@ func (p accountProblem) on(form string) string {
 	return p.text
 }
 
-// accountPage serves the sign-in and security page: the notices this
-// session shows, the newest first; after a change of how the account
-// signs in, the offer to sign out everywhere else; the password, the
-// app and the recovery codes, with the forms that change them; and the
-// browsers the account is signed in from, the most recently used first,
-// this one marked, each other with the form that signs it out; and, for an
-// account that may make invites, a link to its invites page. It shows no
-// IP address, as Pisati keeps none.
+// accountPage serves the sign-in and security page: after a change of
+// how the account signs in, the offer to sign out everywhere else; the
+// password, the app and the recovery codes, with the forms that change
+// them; the browsers the account is signed in from, the most recently
+// used first, this one marked, each other with the form that signs it
+// out; the account's security log, the newest first; and, for an account
+// that may make invites, a link to its invites page. The layout shows the
+// notices this session shows above it, as on every account page. It
+// shows no IP address, as Pisati keeps none.
 func (s *Site) accountPage(w http.ResponseWriter, r *http.Request) {
 	s.showAccount(w, r, http.StatusOK, "")
 }
@@ -156,11 +156,6 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 		return
 	}
 	a := sess.Account()
-	live, err := s.notices.Live(r.Context(), sess)
-	if err != nil {
-		s.WriteError(w, r, err)
-		return
-	}
 	infos, err := s.sessions.List(r.Context(), a.ID)
 	if err != nil {
 		s.WriteError(w, r, err)
@@ -189,13 +184,16 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 		asks:      app.Asks(a),
 		invites:   invites,
 	}
-	for _, n := range live {
-		text, err := noticeText(l, n)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		v.notices = append(v.notices, text)
+	// The log checks its chain as it reads it, and the operator's record
+	// says when it does not hold: the page shows the entries all the same.
+	events, err := s.securityLog.List(r.Context(), a.ID)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	if v.log, err = s.logLines(l, events); err != nil {
+		s.serverError(w, r, err)
+		return
 	}
 	for _, info := range infos {
 		v.sessions = append(v.sessions, sessionView{
@@ -257,23 +255,6 @@ func (s *Site) listPasskeys(r *http.Request, a account.Account, v *accountView) 
 	v.prompt = len(infos) == 1 && (!a.Methods.Password || !a.Methods.TOTP)
 	v.canAdd = len(infos) < account.PasskeysPerAccount
 	return nil
-}
-
-// noticeText returns n's text in l, as the catalogue words its kind, with
-// its date, and its browser and system for a kind that names them; an
-// error for a kind web does not know, which is a bug.
-func noticeText(l msg.Lang, n app.Notice) (string, error) {
-	switch n.Kind {
-	case app.NoticeMethodChanged:
-		return msg.NoticeMethodChanged(l, n.At), nil
-	case app.NoticeRecovery:
-		return msg.NoticeRecovery(l, n.At), nil
-	case app.NoticeSecondStepFailed:
-		return msg.NoticeSecondStepFailed(l, n.At, n.Agent), nil
-	case app.NoticeNewBrowser:
-		return msg.NoticeNewBrowser(l, n.At, n.Agent), nil
-	}
-	return "", fmt.Errorf("a notice of the kind %d, which web does not know, which is a bug in Pisati", n.Kind)
 }
 
 // currentFields returns the fields a form of the page may give its

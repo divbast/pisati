@@ -217,6 +217,10 @@ type Site struct {
 	signups     *app.Signups
 	invites     *app.Invites
 	passkeys    *app.Passkeys
+	// provider is the name the site's OIDC provider goes by, as the
+	// security log's entries of a provider name it: "" while there is
+	// none.
+	provider string
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -323,7 +327,7 @@ func NewSite(d Deps) (*Site, error) {
 		sessions:    d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
-		passkeys: d.Passkeys,
+		passkeys: d.Passkeys, provider: d.Provider,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -410,6 +414,11 @@ func (s *Site) routes() *http.ServeMux {
 		storeNothing(http.HandlerFunc(s.revokeSession)))
 	s.Route(mux, "POST "+accountRevokeOthersPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.revokeOthers)))
+	// A notice shows on every account page, the set-up's among them, so
+	// any session may dismiss one. A GET of the path finds no page: the
+	// site's 404.
+	s.Route(mux, "POST "+dismissPattern, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.dismissNotice)))
 	// The enrolment's pages are the session's alone, and hold a key or
 	// codes, so no cache keeps them. A code that proves the account's
 	// second factor, and the app's form, which may check the current
@@ -502,12 +511,19 @@ func (s *Site) renderSettingPassword(w http.ResponseWriter, r *http.Request, sta
 }
 
 // renderPage answers with status and the page content shows, inside the
-// layout p describes. It renders the page whole before it writes
+// layout p describes, with the notices of an account page, as withNotices
+// gives them: a failure to read them is answered as serverError does. It renders the page whole before it writes
 // anything, so that a failure to render is answered 500 rather than sent
 // as half a page. A failure is logged, but for a request whose client
 // has gone.
 func (s *Site) renderPage(w http.ResponseWriter, r *http.Request, status int, p page, content templ.Component) {
 	ctx := r.Context()
+	if err := s.withNotices(r, status, &p); err != nil {
+		// The 500 page reads no notices, as withNotices reads them for a
+		// success alone.
+		s.serverError(w, r, err)
+		return
+	}
 	if nonce, ok := httpx.Nonce(ctx); ok {
 		ctx = templ.WithNonce(ctx, nonce)
 	}
@@ -543,6 +559,9 @@ type page struct {
 	// signedIn is whether the request came with a session, which the
 	// header then offers to sign out.
 	signedIn bool
+	// notices are the notices the page shows at the top of its content,
+	// as withNotices gives them: none on a page that is not the account's.
+	notices []noticeItem
 }
 
 // asset is one tag the layout writes for the front end. Its url is empty

@@ -72,10 +72,11 @@ test("the sign-in and security page lists this browser's session, and signs it o
   // The page has a heading for each of its parts: this one is found by
   // its id.
   await expect(page.locator("#sessions-heading")).toHaveText("Where you're signed in");
-  // Found within main, not by the section's region and name: in
-  // Playwright's Firefox, a region looked up by name beside axe-core's run
-  // crashes the page.
-  const session = page.getByRole("main").getByRole("listitem");
+  // Found within the sessions' section, by the heading it is labelled by,
+  // not by its region and name: in Playwright's Firefox, a region looked
+  // up by name beside axe-core's run crashes the page. The security log's
+  // entries are list items too, in a section of their own.
+  const session = page.locator('section[aria-labelledby="sessions-heading"]').getByRole("listitem");
   await expect(session).toHaveCount(1);
   await expect(session).toHaveAttribute("aria-current", "true");
   await expect(session).toContainText("This browser");

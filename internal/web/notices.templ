@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// noticesBlock is the notices an account page shows at the top of its
+// content, the newest first: each one's text in a paragraph of its own,
+// and after it the plain form that dismisses it in this session, whose
+// button the notice describes, so that a screen reader says which notice
+// it dismisses.
+templ noticesBlock(l msg.Lang, notices []noticeItem) {
+	for _, n := range notices {
+		<div>
+			<p id={ "notice-" + n.id }>{ n.text }</p>
+			<form method="post" action={ templ.SafeURL(dismissPath(n.id)) }>
+				<button type="submit" aria-describedby={ "notice-" + n.id }>{ msg.DismissButton(l) }</button>
+			</form>
+		</div>
+	}
+}
+
+// logSection is the security log the sign-in and security page shows:
+// each entry, the newest first, with what happened, when, the browser and
+// system it was done from, for one that has them, and who did it, each in
+// a paragraph of its own.
+templ logSection(l msg.Lang, lines []logLine) {
+	<section aria-labelledby="log-heading">
+		<h2 id="log-heading">{ msg.LogHeading(l) }</h2>
+		if len(lines) > 0 {
+			<ul>
+				for _, e := range lines {
+					<li>
+						<p>{ e.text }</p>
+						<p>{ e.when }</p>
+						if e.agent != "" {
+							<p>{ e.agent }</p>
+						}
+						<p>{ e.by }</p>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}

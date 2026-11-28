@@ -559,6 +559,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, token au
 		{What: "forgotten sign-in failures", Run: throttle.SweepFailures},
 		{What: "expired device cookies", Run: throttle.SweepDevices},
 		{What: "expired one-time links", Run: links.Sweep},
+		{What: "expired notices", Run: notices.Sweep},
 		{What: "invites ended 30 days ago", Run: invites.Sweep},
 		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
 	}

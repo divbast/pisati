@@ -789,7 +789,18 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 		('ended-long-ago', x'01', 'operator', 1, ?, ?), ('ended-lately', x'02', 'operator', 1, ?, ?)`,
 		time.Now().Add(-31*24*time.Hour).UnixMilli(), long, time.Now().Add(-24*time.Hour).UnixMilli(), long)
 
+	// A notice that expired a minute ago, and one that shows a day more.
+	execIn(t, s.state, `INSERT INTO notices (public_id, user_id, kind, created_at, expires_at) VALUES
+		('expired-notice', ?1, 'recovery', ?2, ?3), ('live-notice', ?1, 'recovery', ?2, ?4)`, kept.ID, long,
+		time.Now().Add(-time.Minute).UnixMilli(), time.Now().Add(24*time.Hour).UnixMilli())
+
 	v := s.serve(t)
+	within(t, "the expired notice is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM notices WHERE public_id = 'expired-notice'`) == 0
+	})
+	if n := query(t, s.state, `SELECT count(*) FROM notices WHERE public_id = 'live-notice'`); n != 1 {
+		t.Error("the sweep deleted a notice that shows a day more")
+	}
 	within(t, "the invite ended 31 days ago is deleted", func() bool {
 		return query(t, s.state, `SELECT count(*) FROM invites WHERE public_id = 'ended-long-ago'`) == 0
 	})

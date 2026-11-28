@@ -10,6 +10,22 @@ import (
 	"database/sql"
 )
 
+const dismissNotice = `-- name: DismissNotice :exec
+INSERT INTO notice_dismissals (notice_id, session_id) VALUES (?, ?) ON CONFLICT DO NOTHING
+`
+
+type DismissNoticeParams struct {
+	NoticeID  int64
+	SessionID int64
+}
+
+// DismissNotice records that the session session_id has dismissed the
+// notice notice_id; once is enough, and a second time changes nothing.
+func (q *Queries) DismissNotice(ctx context.Context, arg DismissNoticeParams) error {
+	_, err := q.db.ExecContext(ctx, dismissNotice, arg.NoticeID, arg.SessionID)
+	return err
+}
+
 const liveNotices = `-- name: LiveNotices :many
 SELECT n.public_id, n.kind, n.agent_browser, n.agent_system, n.created_at
 FROM notices AS n
@@ -71,4 +87,48 @@ func (q *Queries) LiveNotices(ctx context.Context, arg LiveNoticesParams) ([]Liv
 		return nil, err
 	}
 	return items, nil
+}
+
+const noticeOf = `-- name: NoticeOf :one
+SELECT id FROM notices WHERE public_id = ?1 AND user_id = ?2
+`
+
+type NoticeOfParams struct {
+	PublicID string
+	UserID   int64
+}
+
+// NoticeOf returns the row ID of the notice of user_id whose public ID is
+// public_id: no row when user_id has none.
+func (q *Queries) NoticeOf(ctx context.Context, arg NoticeOfParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, noticeOf, arg.PublicID, arg.UserID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const sweepNotices = `-- name: SweepNotices :execrows
+DELETE FROM notices
+WHERE id IN (
+    SELECT old.id FROM notices AS old
+    WHERE old.expires_at <= ?1
+    ORDER BY old.expires_at
+    LIMIT ?2
+)
+`
+
+type SweepNoticesParams struct {
+	Before int64
+	Batch  int64
+}
+
+// SweepNotices deletes at most batch of the notices that expired at before
+// or earlier, the first to expire first, their dismissals with them, and
+// returns how many it deleted.
+func (q *Queries) SweepNotices(ctx context.Context, arg SweepNoticesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sweepNotices, arg.Before, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

@@ -59,7 +59,8 @@ func SweepNow(ctx context.Context, log *slog.Logger, sweeps ...Sweep) error {
 // IDs past their cookies' life, the security log's, the daily check of
 // its chains, the unenrolled
 // accounts', the expired flows', the throttle's forgotten failures and
-// expired device cookies, and the counts of session cookies
+// expired device cookies, the expired one-time links', the ended invites',
+// the expired notices', and the counts of session cookies
 // that name no session, which web keeps in memory. One after another, they
 // hold no more than one of the database's connections, and its write
 // lock, at a time. Each round is as SweepNow's: a failure is logged and
