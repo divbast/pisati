@@ -30,11 +30,15 @@ func (p *pisati) answer(t *testing.T, to string, flow *http.Cookie, cookies ...*
 	return answered{target: target, w: p.do(request{target: target, cookies: append([]*http.Cookie{flow}, cookies...)})}
 }
 
-// wantNoAnswer fails t when a's answer, its body or its Location, holds
-// the code, the state or the iss its callback came with, as it was sent
-// or escaped.
+// wantNoAnswer fails t unless a's answer is a redirect, so that the
+// callback's address is never a page's, and when its body or its Location
+// holds the code, the state or the iss its callback came with, as it was
+// sent or escaped.
 func wantNoAnswer(t *testing.T, a answered) {
 	t.Helper()
+	if a.w.Code != http.StatusSeeOther {
+		t.Errorf("the callback answered %d, want 303 to a page of its own", a.w.Code)
+	}
 	u, err := url.Parse(a.target)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +106,7 @@ func TestCallbackAnswersHoldNoAnswer(t *testing.T) {
 			if !ok {
 				t.Fatal("no flow cookie for the username's step")
 			}
-			if w := p.post("/oidc/username", url.Values{"username": {"hal"}, "note": {"I write."}}, choose); w.Code != http.StatusOK {
+			if w := p.post("/oidc/username", url.Values{"username": {"hal"}, "note": {"I write."}}, choose); w.Code != http.StatusSeeOther {
 				t.Fatalf("the application = %d, want the waiting page", w.Code)
 			}
 			to, flow = p.startProvider("/oidc/start", url.Values{})

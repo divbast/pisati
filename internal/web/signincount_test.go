@@ -163,7 +163,7 @@ func TestProviderCountsSignInsOnly(t *testing.T) {
 		t.Helper()
 		to, flow := p.startProvider(target, form, cookies...)
 		callback := strings.Replace(p.fake.follow(t, to), "state=", "state=x", 1)
-		if w := p.do(request{target: callback, cookies: append([]*http.Cookie{flow}, cookies...)}); w.Code != http.StatusOK {
+		if w := p.followAnswer(p.do(request{target: callback, cookies: append([]*http.Cookie{flow}, cookies...)}), cookies...); w.Code != http.StatusOK {
 			t.Fatalf("a refused callback of %s = %d, want the page saying so", target, w.Code)
 		}
 	}

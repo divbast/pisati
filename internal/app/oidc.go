@@ -115,6 +115,11 @@ type ProviderCallback struct {
 	Agent   auth.Agent
 	Device  DeviceCookie
 	Session Session
+	// NewAccount admits, or holds back, an account the callback would
+	// make, as the per-IP limit of new accounts judges the request: how
+	// long to wait, and whether it may. A callback that makes an account
+	// with none is a bug, and an error.
+	NewAccount func() (time.Duration, bool)
 }
 
 // ProviderOutcome is what a callback came to: its Result, the Purpose its
@@ -1042,6 +1047,14 @@ func (o *OIDC) firstSignIn(ctx context.Context, q *storedb.Queries, at *attempt,
 			return nil, err
 		}
 		if free {
+			// An account made here passes the limit of new accounts, as
+			// the sign-up form's and the username page's do.
+			if c.NewAccount == nil {
+				return nil, fmt.Errorf("app.OIDC.Callback was given no NewAccount to admit the account it makes, %s", bug)
+			}
+			if wait, ok := c.NewAccount(); !ok {
+				return nil, &RateLimited{RetryAfter: wait}
+			}
 			return o.create(ctx, q, at, set, newProviderAccount{
 				username: suggested, state: account.StateActive, invite: st.Invite, subject: pr.subject, mfa: pr.mfa,
 			}, c)

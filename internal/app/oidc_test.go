@@ -186,11 +186,16 @@ func (w *oidcWorld) start(t testing.TB, r app.ProviderRequest) (*url.URL, auth.T
 	return u, token(t, gone.Flow.Value)
 }
 
+// admitEvery admits every new account, as a callback's NewAccount.
+func admitEvery() (time.Duration, bool) { return 0, true }
+
 // callback brings the provider's answer q back for flow, from a browser
 // with session sess, the zero Session for none.
 func (w *oidcWorld) callback(t *testing.T, flow auth.Token, q url.Values, sess app.Session) app.ProviderOutcome {
 	t.Helper()
-	out, err := w.oidc.Callback(t.Context(), app.ProviderCallback{Flow: flow, Query: q, Agent: firefoxOnMac, Session: sess})
+	out, err := w.oidc.Callback(t.Context(), app.ProviderCallback{
+		Flow: flow, Query: q, Agent: firefoxOnMac, Session: sess, NewAccount: admitEvery,
+	})
 	if err != nil {
 		t.Fatalf("Callback: %v", err)
 	}
@@ -1145,7 +1150,7 @@ func FuzzCallbackParams(f *testing.F) {
 				q.Set(key, value)
 			}
 		}
-		out, err := w.oidc.Callback(t.Context(), app.ProviderCallback{Flow: flow, Query: q, Agent: firefoxOnMac})
+		out, err := w.oidc.Callback(t.Context(), app.ProviderCallback{Flow: flow, Query: q, Agent: firefoxOnMac, NewAccount: admitEvery})
 		if err != nil {
 			t.Fatalf("Callback: %v", err)
 		}
@@ -1349,4 +1354,32 @@ func TestProviderUnusable(t *testing.T) {
 			t.Errorf("a callback while the provider is down came to %T, want *ProviderUnreachable", out.Result)
 		}
 	})
+}
+
+// TestProviderNewAccountIsAdmitted: in open mode, a first sign-in with
+// the provider that makes an account at once asks the callback's
+// admission first, as the sign-up form's new-account limit does: held
+// back, it is *RateLimited, with the wait, and makes no account; admitted,
+// it makes the account.
+func TestProviderNewAccountIsAdmitted(t *testing.T) {
+	w := newOIDCWorld(t, nil)
+	w.mode(t, account.SignupOpen)
+	w.fake.set(map[string]any{"sub": "nia-at-provider", "preferred_username": "nia", "amr": []string{trustMFA}})
+	u, flow := w.start(t, app.ProviderRequest{Purpose: app.PurposeSignIn})
+	_, err := w.oidc.Callback(t.Context(), app.ProviderCallback{
+		Flow: flow, Query: w.fake.follow(t, u.String()), Agent: firefoxOnMac,
+		NewAccount: func() (time.Duration, bool) { return 7 * time.Second, false },
+	})
+	if limited, ok := errors.AsType[*app.RateLimited](err); !ok || limited.RetryAfter != 7*time.Second {
+		t.Errorf("a new account held back: %v, want *RateLimited of 7 s", err)
+	}
+	if _, found, err := w.accounts.Find(t.Context(), username(t, "nia")); err != nil || found {
+		t.Errorf("Find(nia) after the refusal = %t, %v; want no account", found, err)
+	}
+	sess, _ := w.signedIn(t, w.providerSignIn(t, map[string]any{
+		"sub": "nia-at-provider", "preferred_username": "nia", "amr": []string{trustMFA},
+	}))
+	if sess.Account().Username.String() != "nia" {
+		t.Errorf("the admitted sign-in signed in to %s, want the new account nia", sess.Account().Username)
+	}
 }

@@ -107,6 +107,7 @@ var siteRoutes = []route{
 	{method: http.MethodPost, target: "/oidc/start", pattern: "/oidc/start", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/oidc/callback", pattern: "/oidc/callback", isolated: true},
 	{method: http.MethodGet, target: "/oidc/username", pattern: "/oidc/username", isolated: true},
+	{method: http.MethodGet, target: "/oidc/answer", pattern: "/oidc/answer", isolated: true},
 	{method: http.MethodPost, target: "/oidc/username", pattern: "/oidc/username", isolated: true, limit: httpx.FormLimit},
 	{
 		method: http.MethodPost, target: "/account/oidc/link", pattern: "/account/oidc/link", isolated: true,

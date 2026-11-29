@@ -336,6 +336,23 @@ func (l *Limiter) Middleware(ip ClientIP) Middleware {
 	}
 }
 
+// Admit takes a token from each of r's client's buckets, as ip finds the
+// client, and reports whether it took them, as Middleware does before it
+// serves a request: for a handler that spends from l only on one of its
+// outcomes, as when a sign-in makes an account. When it refuses, it
+// returns how long until every bucket that refused has a token again, and
+// takes none. A nil ip, or a Limiter not made by NewLimiter, is a bug,
+// and Admit panics on it.
+func (l *Limiter) Admit(r *http.Request, ip ClientIP) (time.Duration, bool) {
+	if l == nil || l.buckets == nil {
+		panic("httpx.Limiter.Admit was called on a Limiter that httpx.NewLimiter did not make, " + bug)
+	}
+	if ip == nil {
+		panic("httpx.Limiter.Admit was given no ClientIP, " + bug)
+	}
+	return l.admit(r, ip)
+}
+
 // Len returns how many buckets l keeps, of every band: never more than
 // the sum of its bands' MaxEntries. The zero Limiter keeps none.
 func (l *Limiter) Len() int {

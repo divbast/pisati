@@ -7,7 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
+	"time"
+
+	"github.com/divbast/pisati/internal/core/closed"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -29,7 +33,82 @@ const (
 	accountUnlinkPath = "/account/oidc/unlink"
 	// confirmOIDCPath begins a step-up through the provider.
 	confirmOIDCPath = confirmPath + "/oidc"
+	// oidcAnswerPath shows what a callback came to, when that is a page:
+	// the callback sends the browser on to it, so that its address, which
+	// holds the provider's answer, stays in no history and is never sent
+	// again by a refresh.
+	oidcAnswerPath = "/oidc/answer"
 )
+
+// shown is what the answer page shows, as its query's shown names it.
+type shown string
+
+// The answers.
+const (
+	shownPasskey     shown = "passkey"
+	shownRefused     shown = "sign-up-closed"
+	shownWaiting     shown = "waiting"
+	shownInUse       shown = "in-use"
+	shownFailed      shown = "failed"
+	shownUnreachable shown = "unreachable"
+	shownStartOver   shown = "start-over"
+)
+
+// The answer page's query: what it shows, the purpose of the flow the
+// callback ended, and the next the flow carried.
+const (
+	shownField   = "shown"
+	purposeField = "purpose"
+)
+
+// toAnswer sends the browser on from the callback to the answer page,
+// showing what, for a flow of purpose p, carrying next.
+func toAnswer(w http.ResponseWriter, what shown, p app.ProviderPurpose, next nextPage) {
+	q := url.Values{shownField: {string(what)}, purposeField: {p.String()}}
+	if next.carried {
+		q.Set(string(nextField), next.path.String())
+	}
+	redirectTo(w, oidcAnswerPath+"?"+q.Encode())
+}
+
+// oidcAnswerPage shows what the callback that sent the browser here came
+// to, as its query names it: a passkey to prove, sign-up closed, an
+// application that waits, a provider account in use, the provider's
+// failure, or that it cannot be reached, each on the page the flow began
+// on, or that the flow must start again. A query that names none of
+// them, or no purpose, is the 404 page.
+func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
+	l := msg.English
+	q := r.URL.Query()
+	p, ok := closed.Parse(q.Get(purposeField), app.PurposeSignIn)
+	if !ok {
+		s.WriteError(w, r, &app.NotFound{})
+		return
+	}
+	next := nextIn(q)
+	switch shown(q.Get(shownField)) {
+	case shownPasskey:
+		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+		s.renderWithPasskey(w, r, http.StatusOK, s.page(r, msg.PageTitle(l, msg.ProveTitle(l))),
+			provePasskey(l, signInPasskey(l, next.field())))
+	case shownRefused:
+		s.problem(w, r, http.StatusForbidden, msg.SignupTitle(l), msg.SignupClosed(l))
+	case shownWaiting:
+		pg := s.page(r, msg.PageTitle(l, msg.WaitingTitle(l)))
+		pg.signedIn = false
+		s.renderPage(w, r, http.StatusOK, pg, waitingContent(l))
+	case shownInUse:
+		s.showAccount(w, r, http.StatusOK, msg.ProviderInUse(l, s.oidc.Name()))
+	case shownFailed:
+		s.providerProblem(w, r, p, next, msg.ProviderFailed(l, s.oidc.Name()))
+	case shownUnreachable:
+		s.providerProblem(w, r, p, next, msg.ProviderUnreachable(l, s.oidc.Name()))
+	case shownStartOver:
+		s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.StartOverTitle(l)), startOver(l))
+	default:
+		s.WriteError(w, r, &app.NotFound{})
+	}
+}
 
 // The fields of the provider's forms, beside nextField and the
 // username's and the note's.
@@ -183,6 +262,9 @@ func (s *Site) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	out, err := s.oidc.Callback(r.Context(), app.ProviderCallback{
 		Flow: flow, Query: r.URL.Query(), Agent: auth.ReadAgent(r.UserAgent()), Device: deviceCookie(r, s.throttle),
 		Session: sess,
+		// An account the callback makes passes the limit of new accounts,
+		// as the sign-up form does.
+		NewAccount: func() (time.Duration, bool) { return s.newAccounts.Admit(r, s.ip) },
 	})
 	if err != nil {
 		s.WriteError(w, r, err)
@@ -192,16 +274,16 @@ func (s *Site) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	if p, ok := parseLocalPath(out.Next); ok {
 		next = nextPage{path: p, carried: true}
 	}
-	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.afterProvider(w, r, out.Result, out.Purpose, next, "app.OIDC.Callback")
 }
 
 // afterProvider answers res, what a flow with the provider of purpose p
-// came to, as by, the use case that gave it, says, carrying next.
+// came to, as by, the use case that gave it, says, carrying next: always
+// with a redirect, to the next page, a step of the sign-in, or the answer
+// page, so that the callback's address never stays as the page's.
 func (s *Site) afterProvider(w http.ResponseWriter, r *http.Request, res app.Result, p app.ProviderPurpose, next nextPage,
 	by string,
 ) {
-	l := msg.English
 	// A sign-in is counted as any sign-in is, and a step-up done as any
 	// step-up is, signed in. A link, and a step-up refused or started
 	// over, are counted nowhere: no one typed anything.
@@ -220,23 +302,20 @@ func (s *Site) afterProvider(w http.ResponseWriter, r *http.Request, res app.Res
 		redirectTo(w, next.on(codePath))
 	case *app.NeedPasskey:
 		s.clearFlow(w, r)
-		s.renderWithPasskey(w, r, http.StatusOK, s.page(r, msg.PageTitle(l, msg.ProveTitle(l))),
-			provePasskey(l, signInPasskey(l, next.field())))
+		toAnswer(w, shownPasskey, p, next)
 	case *app.ChooseUsername:
 		http.SetCookie(w, &res.Flow)
 		redirectTo(w, next.on(oidcUsernamePath))
 	case *app.SignupRefused:
 		s.clearFlow(w, r)
-		s.problem(w, r, http.StatusForbidden, msg.SignupTitle(l), msg.SignupClosed(l))
+		toAnswer(w, shownRefused, p, next)
 	case *app.Waiting:
 		replaceCookie(w.Header(), &res.Session)
 		if res.Device.Name != "" {
 			http.SetCookie(w, &res.Device)
 		}
 		s.clearFlow(w, r)
-		pg := s.page(r, msg.PageTitle(l, msg.WaitingTitle(l)))
-		pg.signedIn = false
-		s.renderPage(w, r, http.StatusOK, pg, waitingContent(l))
+		toAnswer(w, shownWaiting, p, next)
 	case *app.Linked:
 		s.clearFlow(w, r)
 		if res.Session.Name == "" {
@@ -246,15 +325,16 @@ func (s *Site) afterProvider(w http.ResponseWriter, r *http.Request, res app.Res
 		s.changed(w, &res.Session)
 	case *app.ProviderInUse:
 		s.clearFlow(w, r)
-		s.showAccount(w, r, http.StatusOK, msg.ProviderInUse(l, s.oidc.Name()))
+		toAnswer(w, shownInUse, p, next)
 	case *app.ProviderFailed:
 		s.clearFlow(w, r)
-		s.providerProblem(w, r, p, next, msg.ProviderFailed(l, s.oidc.Name()))
+		toAnswer(w, shownFailed, p, next)
 	case *app.ProviderUnreachable:
 		s.clearFlow(w, r)
-		s.providerProblem(w, r, p, next, msg.ProviderUnreachable(l, s.oidc.Name()))
+		toAnswer(w, shownUnreachable, p, next)
 	case *app.StartOver:
-		s.showStartOver(w, r)
+		s.clearFlow(w, r)
+		toAnswer(w, shownStartOver, p, next)
 	case *app.WrongCredentials, *app.WrongCode, *app.AlreadyDone, *app.Throttled, *app.Continue, *app.SignInNext,
 		*app.GoToProvider:
 		s.serverError(w, r, fmt.Errorf("%s gave %T, which it never gives, which is a bug in Pisati", by, res))
@@ -346,6 +426,5 @@ func (s *Site) oidcUsernamePost(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.afterProvider(w, r, res, app.PurposeSignIn, next, "app.OIDC.ChooseUsername")
 }

@@ -197,6 +197,11 @@ type Site struct {
 	// sign-up page's and an invite's; and inviteLimit the form's that
 	// makes an invite.
 	reports, signInLimit, setupLimit, newAccountLimit, inviteLimit httpx.Middleware
+	// newAccounts is the limiter newAccountLimit spends from, which the
+	// provider's callback spends from too when it makes an account, and ip
+	// finds each request's client for it.
+	newAccounts *httpx.Limiter
+	ip          httpx.ClientIP
 	// The use cases the account pages run on. The sessions, the flows and
 	// the sign-in have pages; the others are for the account pages still
 	// to be built.
@@ -325,8 +330,8 @@ func NewSite(d Deps) (*Site, error) {
 		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log, signIns: d.SignIns,
 		reports: d.Reports.Middleware(d.IP), signInLimit: d.Limiters.SignIn.Middleware(d.IP),
 		setupLimit: d.Limiters.Setup.Middleware(d.IP), newAccountLimit: d.Limiters.NewAccount.Middleware(d.IP),
-		inviteLimit: d.Limiters.Invites.Middleware(d.IP),
-		sessions:    d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
+		inviteLimit: d.Limiters.Invites.Middleware(d.IP), newAccounts: d.Limiters.NewAccount, ip: d.IP,
+		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, oidc: d.OIDC, ways: d.Ways,
@@ -477,6 +482,7 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "GET "+oidcCallbackPath, &Public{}, httpx.Isolated, noBody,
 		s.signInLimit(storeNothing(http.HandlerFunc(s.oidcCallback))))
 	s.Route(mux, "GET "+oidcUsernamePath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.oidcUsernamePage)))
+	s.Route(mux, "GET "+oidcAnswerPath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.oidcAnswerPage)))
 	s.Route(mux, "POST "+oidcUsernamePath, &Public{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(s.newAccountLimit(http.HandlerFunc(s.oidcUsernamePost))))
 	s.Route(mux, "POST "+confirmOIDCPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,

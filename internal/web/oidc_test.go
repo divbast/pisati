@@ -4,6 +4,7 @@
 package web_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -75,6 +77,40 @@ func (p *pisati) startProvider(target string, form url.Values, cookies ...*http.
 
 // callback brings the provider's answer to the authorize URL to back to
 // the site, with the flow cookie and cookies.
+// followAnswer fails the test unless w, the answer to a callback, sends the
+// browser on to the answer page, and returns that page as the browser
+// gets it, with cookies and those w sets.
+func (p *pisati) followAnswer(w *httptest.ResponseRecorder, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	p.t.Helper()
+	loc := w.Header().Get("Location")
+	if w.Code != http.StatusSeeOther || !strings.HasPrefix(loc, "/oidc/answer?") {
+		p.t.Fatalf("the callback = %d to %q, want 303 to the answer page", w.Code, loc)
+	}
+	return p.do(request{target: loc, cookies: withSet(w, cookies)})
+}
+
+// withSet returns cookies, each replaced by the one of its name that w
+// sets, and with every other w sets, as a browser holds them after w;
+// those w expires are left out.
+func withSet(w *httptest.ResponseRecorder, cookies []*http.Cookie) []*http.Cookie {
+	held := map[string]*http.Cookie{}
+	for _, c := range cookies {
+		held[c.Name] = c
+	}
+	for _, c := range w.Result().Cookies() {
+		if c.MaxAge < 0 {
+			delete(held, c.Name)
+			continue
+		}
+		held[c.Name] = c
+	}
+	out := make([]*http.Cookie, 0, len(held))
+	for _, c := range held {
+		out = append(out, c)
+	}
+	return out
+}
+
 func (p *pisati) callback(to string, flow *http.Cookie, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	p.t.Helper()
 	t, ok := p.t.(*testing.T)
@@ -179,12 +215,13 @@ func TestProviderCallback(t *testing.T) {
 		to, flow := p.startProvider("/oidc/start", url.Values{})
 		target := p.fake.follow(t, to)
 		target = strings.Replace(target, "state=", "state=x", 1)
-		w := p.do(request{target: target, cookies: []*http.Cookie{flow}})
+		answered := p.do(request{target: target, cookies: []*http.Cookie{flow}})
+		w := p.followAnswer(answered, flow)
 		if w.Code != http.StatusOK || !strings.Contains(text(parse(t, w)), msg.ProviderFailed(l, "Example ID")) {
 			t.Errorf("a callback of another state = %d, want the sign-in page saying %q", w.Code,
 				msg.ProviderFailed(l, "Example ID"))
 		}
-		if c, ok := setCookie(t, w, p.flows.CookieName()); !ok || c.MaxAge >= 0 {
+		if c, ok := setCookie(t, answered, p.flows.CookieName()); !ok || c.MaxAge >= 0 {
 			t.Error("a refused callback does not expire the flow cookie")
 		}
 	})
@@ -235,7 +272,7 @@ func TestProviderCallback(t *testing.T) {
 		p := newPisati(t, options{oidc: true})
 		p.fake.set(map[string]any{"preferred_username": "zed"})
 		to, flow := p.startProvider("/oidc/start", url.Values{})
-		w := p.callback(to, flow)
+		w := p.followAnswer(p.callback(to, flow))
 		if w.Code != http.StatusForbidden || !strings.Contains(text(parse(t, w)), msg.SignupClosed(l)) {
 			t.Errorf("a first sign-in while closed = %d, want 403 saying %q", w.Code, msg.SignupClosed(l))
 		}
@@ -386,7 +423,7 @@ func TestProviderAnswers(t *testing.T) {
 		_, sid := p.linked("cy", "cy-at-provider")
 		p.fake.set(map[string]any{"sub": "cy-at-provider", "amr": []string{"mfa"}})
 		to, flow := p.startProvider("/account/confirm/oidc", url.Values{}, sid)
-		w := p.callback(to, flow, sid)
+		w := p.followAnswer(p.callback(to, flow, sid), sid)
 		if doc := parse(t, w); w.Code != http.StatusOK || text(one(t, all(doc, "h1"), "h1")) != msg.ConfirmTitle(l) ||
 			!strings.Contains(text(doc), msg.ProviderFailed(l, "Example ID")) {
 			t.Errorf("a step-up with no auth_time = %d, want the confirm page saying %q", w.Code, msg.ProviderFailed(l, "Example ID"))
@@ -401,7 +438,7 @@ func TestProviderAnswers(t *testing.T) {
 		_, sid := p.linker("ed")
 		p.fake.set(map[string]any{"sub": "shared"})
 		to, flow := p.startProvider("/account/oidc/link", linkForm(), sid)
-		w := p.callback(to, flow, sid)
+		w := p.followAnswer(p.callback(to, flow, sid), sid)
 		if w.Code != http.StatusOK || !strings.Contains(text(parse(t, w)), msg.ProviderInUse(l, "Example ID")) {
 			t.Errorf("a link of an account in use = %d, want the account page saying %q", w.Code, msg.ProviderInUse(l, "Example ID"))
 		}
@@ -428,7 +465,7 @@ func TestProviderAnswers(t *testing.T) {
 		p.linked("gu", "gu-at-provider")
 		p.fake.set(map[string]any{"sub": "gu-at-provider"})
 		to, flow := p.startProvider("/oidc/start", url.Values{})
-		w := p.callback(to, flow)
+		w := p.followAnswer(p.callback(to, flow))
 		if w.Code != http.StatusOK || text(one(t, all(parse(t, w), "h1"), "h1")) != msg.ProveTitle(l) {
 			t.Errorf("a sign-in of an account with a passkey alone = %d, want the page that asks for it", w.Code)
 		}
@@ -450,7 +487,7 @@ func TestProviderAnswers(t *testing.T) {
 		if len(byAttr(doc, "textarea", "name", "note")) != 1 {
 			t.Error("the page asks for no note")
 		}
-		w = p.post("/oidc/username", url.Values{"username": {"hal"}, "note": {"I write."}}, choose)
+		w = p.followAnswer(p.post("/oidc/username", url.Values{"username": {"hal"}, "note": {"I write."}}, choose))
 		if w.Code != http.StatusOK || text(one(t, all(parse(t, w), "h1"), "h1")) != msg.WaitingTitle(l) {
 			t.Errorf("the application = %d, want the waiting page", w.Code)
 		}
@@ -508,7 +545,7 @@ func TestProviderRefusalsOnPages(t *testing.T) {
 		t.Parallel()
 
 		p := newPisati(t, options{oidc: true})
-		w := p.post("/oidc/username", url.Values{"username": {"kim"}})
+		w := p.followAnswer(p.post("/oidc/username", url.Values{"username": {"kim"}}))
 		if w.Code != http.StatusOK || text(one(t, all(parse(t, w), "h1"), "h1")) != msg.StartOverTitle(l) {
 			t.Errorf("a username with no flow = %d, want the page that says to start again", w.Code)
 		}
@@ -587,5 +624,31 @@ func TestLinkFormsAskForTheCurrent(t *testing.T) {
 	if w := p.post("/account/oidc/unlink", wrong, now); w.Code != http.StatusOK ||
 		!strings.Contains(text(parse(t, w)), msg.ConfirmWrong(l)) {
 		t.Errorf("an unlink with a wrong password = %d, want 200 and the page saying %q", w.Code, msg.ConfirmWrong(l))
+	}
+}
+
+// TestProviderAccountsPassTheNewAccountLimit: the accounts a first
+// sign-in with the provider makes at once, in open mode, pass the limit
+// of new accounts from one address, as the sign-up form's do: past it,
+// the callback answers 429, with Retry-After, and makes no account.
+func TestProviderAccountsPassTheNewAccountLimit(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{oidc: true})
+	p.openSignup()
+	burst := httpx.NewAccountLimiterOptions().Burst
+	for i := range burst + 1 {
+		name := fmt.Sprintf("new-%d", i)
+		p.fake.set(map[string]any{"sub": name + "-at-provider", "preferred_username": name, "amr": []string{"mfa"}})
+		to, flow := p.startProvider("/oidc/start", url.Values{})
+		w := p.callback(to, flow)
+		_, made := p.find(name)
+		switch {
+		case i < burst && (w.Code != http.StatusSeeOther || !made):
+			t.Errorf("new account %d of %d = %d, made %t; want 303 and the account", i+1, burst, w.Code, made)
+		case i == burst && (w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || made):
+			t.Errorf("a new account past the limit = %d, Retry-After %q, made %t; want 429 and none", w.Code,
+				w.Header().Get("Retry-After"), made)
+		}
 	}
 }
