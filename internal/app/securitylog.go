@@ -595,8 +595,9 @@ func nullable(s string) sql.NullString {
 // of user, newest first, of those within SecurityLogRetention: what the
 // security page shows. It checks the account's chain as it reads them, in
 // the same snapshot of the database, and when the chain does not hold, it
-// writes the operator's record of it, as CheckChains does, and returns the
-// events all the same: but it leaves out those it cannot read at or after
+// returns the events all the same, writing nothing: the operator hears of
+// a broken chain from CheckChains, once a day, however often the page is
+// viewed. But it leaves out those it cannot read at or after
 // the first entry the chain cannot vouch for, as someone may have changed
 // them. An event it cannot read that the chain vouches for, while it holds
 // or before its first bad entry, is an error, as Pisati wrote it, and
@@ -621,7 +622,6 @@ func (l *SecurityLog) List(ctx context.Context, user auth.UserID) ([]Event, erro
 	if err != nil {
 		return nil, fmt.Errorf("the security log cannot be read from the database: %w", err)
 	}
-	l.report(ctx, found)
 	all := make([]storedb.AllSecurityEventsRow, 0, len(rows))
 	for _, r := range rows {
 		all = append(all, storedb.AllSecurityEventsRow(r))

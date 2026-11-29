@@ -156,10 +156,9 @@ func (p *pisati) storeEvents(a account.Account, from time.Time, events []loggedE
 // TestLogPageReadsEveryKind: the security page reads each entry by its
 // kind, with what that kind names: a sign-in's method, a factor, the
 // provider's name each event of it holds, a role and a reset's kind. A
-// chain that does not hold writes one record of it each time the page
-// reads it, naming the account and the first entry Pisati cannot vouch
-// for, and the page lists every entry all the same, with no text of its
-// own about it.
+// chain that does not hold is recorded by the day's check, never as the
+// page reads it, and the page lists every entry all the same, with no
+// text of its own about it.
 func TestLogPageReadsEveryKind(t *testing.T) {
 	t.Parallel()
 
@@ -235,9 +234,9 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 			t.Errorf("the test reads no entry of the kind %s", k)
 		}
 	}
-	wantRecords := []string{vic.PublicID.String() + " 2"}
-	if records := p.chainRecords(); !slices.Equal(records, wantRecords) {
-		t.Errorf("the broken chain was recorded %v, want %v: once, as the page read it", records, wantRecords)
+	// The page warns the operator of nothing: the day's check does.
+	if records := p.chainRecords(); len(records) != 0 {
+		t.Errorf("the broken chain was recorded %v as the page read it, want nothing", records)
 	}
 	if strings.Contains(strings.ToLower(text(doc)), "changed outside") {
 		t.Error("the page tells the visitor of the broken chain, which it has no text for")
@@ -531,8 +530,8 @@ func TestNoticeKinds(t *testing.T) {
 
 // TestLogPageLeavesOutAnEntryItCannotRead: an entry whose kind someone
 // changed to one its other columns do not fit is left out of the page,
-// which lists the rest and records the broken chain, with no text of its
-// own about it.
+// which lists the rest, with no text of its own about it, and records
+// nothing: the day's check does.
 func TestLogPageLeavesOutAnEntryItCannotRead(t *testing.T) {
 	t.Parallel()
 
@@ -553,8 +552,8 @@ func TestLogPageLeavesOutAnEntryItCannotRead(t *testing.T) {
 	if got := logLines(t, doc); !slices.Equal(got, want) {
 		t.Errorf("the log:\n%q\nwant the one entry Pisati can read:\n%q", got, want)
 	}
-	if got := p.chainRecords(); !slices.Equal(got, []string{uma.PublicID.String() + " 2"}) {
-		t.Errorf("the broken chain was recorded %v, want once, at entry 2", got)
+	if got := p.chainRecords(); len(got) != 0 {
+		t.Errorf("the broken chain was recorded %v as the page read it, want nothing", got)
 	}
 }
 

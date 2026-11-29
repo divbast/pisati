@@ -97,24 +97,35 @@ func (w *world) wantChainHolds(t *testing.T, a account.Account) {
 }
 
 // wantChainBroken fails the test unless a's chain is broken from entry
-// on, as CheckChains and List both find and record once each, naming a by
-// its public ID; and List still gives the events.
+// on, as CheckChains finds and records once, naming a by its public ID,
+// and records no more until the next day's check; and List still gives
+// the events, as often as it is asked, recording nothing: the page a
+// person views warns the operator of nothing.
 func (w *world) wantChainBroken(t *testing.T, a account.Account, entry int64) {
 	t.Helper()
 	want := chainRecord{account: a.PublicID.String(), entry: entry}
-	if n, records := w.checkChains(t); n != 1 || len(records) != 1 || records[0] != want {
-		t.Errorf("CheckChains found %d broken, recording %v; want 1, recording %v", n, records, want)
-	}
 	log, logs := newSecurityLog(t, w.store, w.logKey, w.clock.now)
-	events, err := log.List(t.Context(), a.ID)
-	if err != nil {
-		t.Fatalf("List: %v", err)
+	for range 3 {
+		events, err := log.List(t.Context(), a.ID)
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		if n := count(t, w.store, `SELECT count(*) FROM security_events WHERE user_id = ?`, a.ID); len(events) != min(n, app.SecurityPageEvents) {
+			t.Errorf("List gives %d events of a broken chain; want all %d, or the newest 200, all the same", len(events), n)
+		}
 	}
-	if n := count(t, w.store, `SELECT count(*) FROM security_events WHERE user_id = ?`, a.ID); len(events) != min(n, app.SecurityPageEvents) {
-		t.Errorf("List gives %d events of a broken chain; want all %d, or the newest 200, all the same", len(events), n)
+	if records := chainRecords(t, logs); len(records) != 0 {
+		t.Errorf("three pages of a broken chain recorded %v; want nothing", records)
 	}
-	if records := chainRecords(t, logs); len(records) != 1 || records[0] != want {
-		t.Errorf("List recorded %v; want %v", records, want)
+	for _, check := range []string{"the day's check", "a second check that day"} {
+		n, err := log.CheckChains(t.Context())
+		if err != nil {
+			t.Fatalf("CheckChains: %v", err)
+		}
+		if records := chainRecords(t, logs); check == "the day's check" && (n != 1 || len(records) != 1 ||
+			records[0] != want) || check != "the day's check" && len(records) != 1 {
+			t.Errorf("%s found %d broken, the log holding %v; want one record in all, %v", check, n, records, want)
+		}
 	}
 }
 
@@ -418,7 +429,7 @@ func TestDeclineTakesTheChain(t *testing.T) {
 
 // TestListLeavesOutAnEventItCannotRead: an event whose kind someone
 // changed to one its other columns do not fit breaks the chain, which
-// List records, and List leaves that event out, giving the rest; while
+// List finds, recording nothing, and List leaves that event out, giving the rest; while
 // the chain holds, such a row is an error, as Pisati never writes one.
 func TestListLeavesOutAnEventItCannotRead(t *testing.T) {
 	w := newWorld(t)
@@ -437,9 +448,9 @@ func TestListLeavesOutAnEventItCannotRead(t *testing.T) {
 			t.Error("List gives the event it cannot read")
 		}
 	}
-	want := []chainRecord{{account: a.PublicID.String(), entry: 3}}
-	if got := chainRecords(t, logs); !slices.Equal(got, want) {
-		t.Errorf("List recorded %v, want %v", got, want)
+	// The page warns of nothing: the day's check does.
+	if got := chainRecords(t, logs); len(got) != 0 {
+		t.Errorf("List recorded %v, want nothing", got)
 	}
 }
 
