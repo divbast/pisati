@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net/http"
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
@@ -163,15 +164,19 @@ type InviteView struct {
 	Expires time.Time
 }
 
-// InvitesDeps is what NewInvites builds Invites from, each required: the
-// store its transactions run in; Logger, the operator's log; Clock; and
-// Rand, which gives the invites' tokens and public IDs, and must be safe
-// for concurrent use, as crypto/rand's Reader is.
+// InvitesDeps is what NewInvites builds Invites from, each required but
+// Flows: the store its transactions run in; Logger, the operator's log;
+// Clock; and Rand, which gives the invites' tokens and public IDs, and
+// must be safe for concurrent use, as crypto/rand's Reader is. Flows
+// keeps the invites page's step, as Step and MakeOnPage say; the command
+// line, which has no keyring, gives none, and its Invites then refuse
+// those two.
 type InvitesDeps struct {
 	Store  *store.Store
 	Logger *slog.Logger
 	Clock  func() time.Time
 	Rand   io.Reader
+	Flows  *Flows
 }
 
 // Invites makes, lists, withdraws and checks invites. Its methods are
@@ -182,6 +187,8 @@ type Invites struct {
 	logger *slog.Logger
 	clock  func() time.Time
 	rnd    io.Reader
+	// flows is nil for the command line's Invites.
+	flows *Flows
 }
 
 // NewInvites returns the Invites d describes, or an error naming each of
@@ -203,10 +210,26 @@ func NewInvites(d InvitesDeps) (*Invites, error) {
 	if d.Rand == nil {
 		missing("Rand", "a random source")
 	}
+	if d.Flows != nil && d.Flows.Made() != nil {
+		missing("Flows", "Flows that NewFlows made, or nil for none")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Invites{store: d.Store, logger: d.Logger, clock: d.Clock, rnd: d.Rand}, nil
+	return &Invites{store: d.Store, logger: d.Logger, clock: d.Clock, rnd: d.Rand, flows: d.Flows}, nil
+}
+
+// Steps returns nil for Invites that keep the invites page's step, which
+// NewInvites made with Flows, and an error for any other: as the site,
+// whose page needs it, checks as it is wired up.
+func (i *Invites) Steps() error {
+	if err := i.Made(); err != nil {
+		return err
+	}
+	if i.flows == nil {
+		return errors.New("app.Invites was made with no Flows, so it keeps no step of the invites page, " + bug)
+	}
+	return nil
 }
 
 // Made returns nil for Invites that NewInvites made, and an error for any
@@ -336,12 +359,32 @@ func (i *Invites) MayMake(ctx context.Context, s Session) (bool, error) {
 // An expiry that is none of the constants is a bug, and an error. An
 // account's invite is told to the operator's log.
 func (i *Invites) Make(ctx context.Context, by InviteMaker, spec InviteSpec) (Invite, auth.Token, error) {
-	if err := i.Made(); err != nil {
+	m, now, err := i.mayMake(ctx, by, spec)
+	if err != nil {
 		return Invite{}, auth.Token{}, err
+	}
+	var made Invite
+	var tok auth.Token
+	err = inTx(ctx, i.store, func(q *storedb.Queries, ops *opLog) error {
+		var err error
+		made, tok, err = i.makeIn(ctx, q, ops, m, spec, now)
+		return err
+	})
+	if err != nil {
+		return Invite{}, auth.Token{}, err
+	}
+	return made, tok, nil
+}
+
+// mayMake returns who by is, and the time, once by may make the invite
+// spec describes, as Make judges it before its transaction.
+func (i *Invites) mayMake(ctx context.Context, by InviteMaker, spec InviteSpec) (maker, time.Time, error) {
+	if err := i.Made(); err != nil {
+		return maker{}, time.Time{}, err
 	}
 	m, err := makerOf(by)
 	if err != nil {
-		return Invite{}, auth.Token{}, err
+		return maker{}, time.Time{}, err
 	}
 	now := i.clock()
 	if s, ok := by.(*MakerSession); ok && !s.Session.Fresh(now) {
@@ -349,67 +392,205 @@ func (i *Invites) Make(ctx context.Context, by InviteMaker, spec InviteSpec) (In
 		may, err := i.MayMake(ctx, s.Session)
 		switch {
 		case err != nil:
-			return Invite{}, auth.Token{}, err
+			return maker{}, time.Time{}, err
 		case !may:
-			return Invite{}, auth.Token{}, &Forbidden{}
+			return maker{}, time.Time{}, &Forbidden{}
 		}
-		return Invite{}, auth.Token{}, &StepUpRequired{}
+		return maker{}, time.Time{}, &StepUpRequired{}
 	}
-	lifetime := spec.Expiry.Lifetime()
 	switch {
-	case lifetime == 0:
-		return Invite{}, auth.Token{}, fmt.Errorf("app.Invites.Make was given the expiry %d, which is none of the "+
+	case spec.Expiry.Lifetime() == 0:
+		return maker{}, time.Time{}, fmt.Errorf("app.Invites.Make was given the expiry %d, which is none of the "+
 			"expiries, %s", spec.Expiry, bug)
 	case spec.Uses < MinInviteUses || spec.Uses > MaxInviteUses:
-		return Invite{}, auth.Token{}, &Invalid{Field: FieldUses, Reason: NotAllowed}
+		return maker{}, time.Time{}, &Invalid{Field: FieldUses, Reason: NotAllowed}
 	}
-	var made Invite
-	var tok auth.Token
-	err = inTx(ctx, i.store, func(q *storedb.Queries, ops *opLog) error {
-		if m.id.Valid {
-			set, err := settingsIn(ctx, q)
-			if err != nil {
-				return err
-			}
-			// The role as it is now, which the operator may have changed
-			// since the session was read.
-			standing, err := q.UserStanding(ctx, m.id.Int64)
-			if errors.Is(err, sql.ErrNoRows) {
-				return &Unauthenticated{}
-			}
-			if err != nil {
-				return fmt.Errorf("the account's role cannot be read from the database: %w", err)
-			}
-			role, err := account.ParseRole(standing.Role)
-			if err != nil {
-				return fmt.Errorf("an account in the database cannot be read: %w", err)
-			}
-			if !account.CanInvite(role, set) {
-				return &Forbidden{}
-			}
-			live, err := q.LiveInvitesOf(ctx, storedb.LiveInvitesOfParams{MakerID: m.id, Now: now.UnixMilli()})
-			if err != nil {
-				return fmt.Errorf("the account's invites cannot be counted in the database: %w", err)
-			}
-			if live >= InvitesPerAccount {
-				return fmt.Errorf("%w: %w", &Conflict{}, ErrInvitesFull)
-			}
+	return m, now, nil
+}
+
+// makeIn makes the invite spec describes, by m, at now, through q, the
+// transaction Make runs, and holds in ops the operator's record of an
+// account's invite: once the account's role, as q reads it, may make
+// invites, and it has fewer than InvitesPerAccount that still work.
+func (i *Invites) makeIn(ctx context.Context, q *storedb.Queries, ops *opLog, m maker, spec InviteSpec, now time.Time) (
+	Invite, auth.Token, error,
+) {
+	if m.id.Valid {
+		set, err := settingsIn(ctx, q)
+		if err != nil {
+			return Invite{}, auth.Token{}, err
 		}
-		if made, tok, err = i.insert(ctx, q, m, spec, now, now.Add(lifetime)); err != nil {
-			return err
+		// The role as it is now, which the operator may have changed
+		// since the session was read.
+		standing, err := q.UserStanding(ctx, m.id.Int64)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Invite{}, auth.Token{}, &Unauthenticated{}
 		}
-		if m.id.Valid {
-			public := m.account.PublicID.String()
-			ops.add(func(ctx context.Context) {
-				i.logger.InfoContext(ctx, inviteMade, "account", public, "invite", made.ID.String())
-			})
+		if err != nil {
+			return Invite{}, auth.Token{}, fmt.Errorf("the account's role cannot be read from the database: %w", err)
 		}
-		return nil
-	})
+		role, err := account.ParseRole(standing.Role)
+		if err != nil {
+			return Invite{}, auth.Token{}, fmt.Errorf("an account in the database cannot be read: %w", err)
+		}
+		if !account.CanInvite(role, set) {
+			return Invite{}, auth.Token{}, &Forbidden{}
+		}
+		live, err := q.LiveInvitesOf(ctx, storedb.LiveInvitesOfParams{MakerID: m.id, Now: now.UnixMilli()})
+		if err != nil {
+			return Invite{}, auth.Token{}, fmt.Errorf("the account's invites cannot be counted in the database: %w", err)
+		}
+		if live >= InvitesPerAccount {
+			return Invite{}, auth.Token{}, fmt.Errorf("%w: %w", &Conflict{}, ErrInvitesFull)
+		}
+	}
+	made, tok, err := i.insert(ctx, q, m, spec, now, now.Add(spec.Expiry.Lifetime()))
 	if err != nil {
 		return Invite{}, auth.Token{}, err
 	}
+	if m.id.Valid {
+		public := m.account.PublicID.String()
+		ops.add(func(ctx context.Context) {
+			i.logger.InfoContext(ctx, inviteMade, "account", public, "invite", made.ID.String())
+		})
+	}
 	return made, tok, nil
+}
+
+// InviteStep is what the invites page shows of its step, as Step gives
+// it: the invite its form has just made, the one time the page shows it,
+// and the flow cookie the page sets, the zero http.Cookie when the
+// browser keeps its own.
+type InviteStep struct {
+	Flow http.Cookie
+	// made is the token of the invite to show, the zero Token for none.
+	made auth.Token
+}
+
+// Made returns the token of the invite the page's form has just made, and
+// true, the one time the page shows it; false when it shows none.
+func (s InviteStep) Made() (auth.Token, bool) {
+	return s.made, s.made.Digest() != (auth.Digest{})
+}
+
+// Step returns the step of the invites page that s's account sees, with
+// flow, the token of the browser's flow cookie: a FlowInvite, which the
+// page's form makes its invite in, as MakeOnPage says, so that a form
+// sent twice makes one invite. While flow names a live step of the
+// account whose form has made nothing, the page keeps it, and the step
+// sets no cookie. Once its form has made an invite, the step gives that
+// invite's token, this once, and a new step, which replaces it, in one
+// transaction, so that the page shown again shows it no more, and the
+// token is no longer kept anywhere but in that answer. Any other flow,
+// or none, the page replaces with a new step. An account that may not
+// make invites, as MayMake says, gets no step, and sees nothing. It
+// returns makerOf's errors, and an error for Invites that keep no steps,
+// as Steps says.
+func (i *Invites) Step(ctx context.Context, s Session, flow auth.Token) (InviteStep, error) {
+	if err := i.Steps(); err != nil {
+		return InviteStep{}, err
+	}
+	if _, err := makerOf(&MakerSession{Session: s}); err != nil {
+		return InviteStep{}, err
+	}
+	may, err := i.MayMake(ctx, s)
+	if err != nil || !may {
+		return InviteStep{}, err
+	}
+	user, _ := s.User()
+	f, live, err := i.flows.Load(ctx, flow, FlowInvite)
+	if err != nil {
+		return InviteStep{}, err
+	}
+	if st, mine := inviteStepOf(f, user); live && !f.Spent && mine && st.Made.Digest() == (auth.Digest{}) {
+		return InviteStep{}, nil
+	}
+	var step InviteStep
+	err = inTx(ctx, i.store, func(q *storedb.Queries, ops *opLog) error {
+		if d := flow.Digest(); d != (auth.Digest{}) {
+			sf, ok, err := i.flows.read(ctx, q, d, FlowInvite)
+			if err != nil {
+				return err
+			}
+			if st, mine := inviteStepOf(sf.flow, user); ok && !sf.flow.Spent && mine {
+				step.made = st.Made
+			}
+		}
+		var err error
+		step.Flow, err = i.flows.start(ctx, q, ops, flow, FlowInvite, ForUser(user), s.Agent(), &InviteState{})
+		if errors.Is(err, ErrAccountGone) {
+			return &Unauthenticated{}
+		}
+		return err
+	})
+	if err != nil {
+		return InviteStep{}, err
+	}
+	return step, nil
+}
+
+// inviteStepOf returns f's state as a step of the invites page of user,
+// or false when f is of another account, or none.
+func inviteStepOf(f Flow, user auth.UserID) (*InviteState, bool) {
+	st, ok := f.State.(*InviteState)
+	owner, mine := f.User()
+	return st, ok && st != nil && mine && owner == user
+}
+
+// MakeOnPage makes the invite spec describes, by s, as Make does, in the
+// step of the invites page that flow names, which Step began: in one
+// transaction, which claims the step first, makes the invite, and keeps
+// its token in the step, sealed, for the page to show once. A step whose
+// form has made its invite already makes none: of a form sent twice, at
+// once or one after the other, the second finds the first's invite, and
+// is done as the first is, so that the page either is sent to shows that
+// one invite. It returns ErrFlowGone, making nothing, when flow names no
+// live step of s's account; Make's errors, judged first, the role before
+// the step, and again in the transaction as Make judges them; and an error for Invites that keep no
+// steps, as Steps says.
+func (i *Invites) MakeOnPage(ctx context.Context, s Session, flow auth.Token, spec InviteSpec) error {
+	if err := i.Steps(); err != nil {
+		return err
+	}
+	m, now, err := i.mayMake(ctx, &MakerSession{Session: s}, spec)
+	if err != nil {
+		return err
+	}
+	// The role before the step, as a role that may not make invites gets
+	// no step to claim.
+	if may, err := i.MayMake(ctx, s); err != nil {
+		return err
+	} else if !may {
+		return &Forbidden{}
+	}
+	user, _ := s.User()
+	return inTx(ctx, i.store, func(q *storedb.Queries, ops *opLog) error {
+		claim, won, err := i.flows.Claim(ctx, q, flow, FlowInvite)
+		switch {
+		case err != nil:
+			return err
+		case !won:
+			return ErrFlowGone
+		}
+		sf, ok, err := i.flows.read(ctx, q, flow.Digest(), FlowInvite)
+		if err != nil {
+			return err
+		}
+		st, mine := inviteStepOf(sf.flow, user)
+		switch {
+		case !ok, !mine:
+			return ErrFlowGone
+		case st.Made.Digest() != (auth.Digest{}):
+			// The form sent again: the step keeps the invite its first
+			// submit made, for the page to show.
+			return i.flows.SaveClaimed(ctx, q, claim, st)
+		}
+		_, tok, err := i.makeIn(ctx, q, ops, m, spec, now)
+		if err != nil {
+			return err
+		}
+		return i.flows.SaveClaimed(ctx, q, claim, &InviteState{Made: tok})
+	})
 }
 
 // insert stores a new invite of m's, as spec says, made at now and working

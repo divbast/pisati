@@ -543,7 +543,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	invites, err := app.NewInvites(app.InvitesDeps{Store: st.db, Logger: log, Clock: h.Clock, Rand: h.Rand})
+	invites, err := app.NewInvites(app.InvitesDeps{Store: st.db, Logger: log, Clock: h.Clock, Rand: h.Rand, Flows: flows})
 	if err != nil {
 		return nil, err
 	}

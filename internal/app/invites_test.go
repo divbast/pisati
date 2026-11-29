@@ -145,6 +145,7 @@ func TestNewInvitesRefuses(t *testing.T) {
 		"Logger": func(d *app.InvitesDeps) { d.Logger = nil },
 		"Clock":  func(d *app.InvitesDeps) { d.Clock = nil },
 		"Rand":   func(d *app.InvitesDeps) { d.Rand = nil },
+		"Flows":  func(d *app.InvitesDeps) { d.Flows = &app.Flows{} },
 	} {
 		d := full
 		unset(&d)

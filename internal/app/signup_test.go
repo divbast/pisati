@@ -56,7 +56,7 @@ func (w *signupWorld) signupDeps() app.SignupDeps {
 // invitesDeps returns what the world's invites are made from.
 func (w *signupWorld) invitesDeps() app.InvitesDeps {
 	return app.InvitesDeps{
-		Store: w.s, Logger: slog.New(slog.NewJSONHandler(w.inviteLogs, nil)), Clock: w.now, Rand: rand.Reader,
+		Store: w.s, Logger: slog.New(slog.NewJSONHandler(w.inviteLogs, nil)), Clock: w.now, Rand: rand.Reader, Flows: w.flows,
 	}
 }
 

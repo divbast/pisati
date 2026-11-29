@@ -164,6 +164,11 @@ test("while sign-up is closed, an admin's invite makes an account all the same",
   expect(link).toMatch(/\/invite\/[\w-]{43}$/u);
   await expect(page.getByText("0 accounts made")).toBeVisible();
   await axe(page);
+  // The link is shown once: the page shown again holds it no more, and
+  // has made no second invite.
+  await page.reload();
+  await expect(page.getByLabel("Copy this link now. It won't be shown again.")).toHaveCount(0);
+  await expect(page.getByText("0 accounts made")).toHaveCount(1);
 
   await elsewhere(newContext, async (guest) => {
     await redeem(guest, link);

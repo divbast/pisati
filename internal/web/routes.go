@@ -317,8 +317,8 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Signups.Made() != nil {
 		missing("Signups", "Signups that app.NewSignups made")
 	}
-	if d.Invites.Made() != nil {
-		missing("Invites", "Invites that app.NewInvites made")
+	if d.Invites.Steps() != nil {
+		missing("Invites", "Invites that app.NewInvites made with Flows, which keep the invites page's step")
 	}
 	if d.Passkeys.Made() != nil {
 		missing("Passkeys", "Passkeys that app.NewPasskeys made")
@@ -468,9 +468,10 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "GET "+invitePattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.invitePage))
 	s.Route(mux, "POST "+invitePattern, &Public{}, httpx.Isolated, httpx.FormLimit,
 		s.newAccountLimit(http.HandlerFunc(s.invitePost)))
-	// The invites page lists the account's own, and the answer to its form
-	// holds a new invite's link, so no cache keeps either. The form passes
-	// a limiter of its own, as each invite it makes can make accounts.
+	// The invites page lists the account's own, and shows, once, the link
+	// of the invite its form has just made, so no cache keeps it or the
+	// form's answer. The form passes a limiter of its own, as each invite
+	// it makes can make accounts.
 	s.Route(mux, "GET "+accountInvitesPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.invitesPage)))
 	s.Route(mux, "POST "+accountInvitesPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(s.inviteLimit(http.HandlerFunc(s.makeInvite))))

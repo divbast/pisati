@@ -45,6 +45,10 @@ const (
 	// saved: 30 minutes, as long as an app's set-up waits for its last
 	// step, the same codes page.
 	NewCodesLifetime = TOTPSetupLifetime
+	// InviteStepLifetime is how long the invites page's step holds a new
+	// invite's link for the page to show it once: 30 minutes, as long as
+	// a new set of recovery codes waits to be saved.
+	InviteStepLifetime = 30 * time.Minute
 )
 
 // ErrFlowGone is a flow that a token no longer names for what was asked:
@@ -82,6 +86,10 @@ const (
 	// the provider proved, waiting for its visitor to choose a username,
 	// held in a ProviderAccountState.
 	FlowProviderAccount
+	// FlowInvite is the step of the invites page: the page's form, from
+	// the page that shows it, then the invite the form made, held in an
+	// InviteState until the page shows its link, once.
+	FlowInvite
 )
 
 // String returns k as the database spells it, as in second-step; "" for
@@ -100,6 +108,8 @@ func (k FlowKind) String() string {
 		return "new-codes"
 	case FlowProviderAccount:
 		return "provider-account"
+	case FlowInvite:
+		return "invite"
 	}
 	return ""
 }
@@ -120,6 +130,8 @@ func (k FlowKind) Lifetime() time.Duration {
 		return NewCodesLifetime
 	case FlowProviderAccount:
 		return ProviderLifetime
+	case FlowInvite:
+		return InviteStepLifetime
 	}
 	return 0
 }
@@ -158,7 +170,7 @@ func (f FirstFactor) TakesRecoveryCode() bool {
 
 // FlowState is what a flow holds between the requests of its steps:
 // *SecondStepState, *TOTPSetupState, *NewCodesState, *PasskeyState,
-// *ProviderState or *ProviderAccountState.
+// *ProviderState, *ProviderAccountState or *InviteState.
 // Each is a pointer type, so a value of the struct alone is no FlowState.
 // Flows seals it with the keyring, with each secret whole, and Load gives
 // it back as it was saved.
@@ -306,12 +318,20 @@ type ProviderAccountState struct {
 	Next            string
 }
 
+// InviteState is the state of a FlowInvite: Made, the token of the
+// invite the page's form made, the zero Token until it has made one. The
+// token is held, sealed, only until the page shows the invite's link.
+type InviteState struct {
+	Made auth.Token
+}
+
 func (*SecondStepState) flowState()      {}
 func (*TOTPSetupState) flowState()       {}
 func (*NewCodesState) flowState()        {}
 func (*PasskeyState) flowState()         {}
 func (*ProviderState) flowState()        {}
 func (*ProviderAccountState) flowState() {}
+func (*InviteState) flowState()          {}
 
 // Each variant is a FlowState as a pointer, and only as one.
 var (
@@ -321,6 +341,7 @@ var (
 	_ FlowState = (*PasskeyState)(nil)
 	_ FlowState = (*ProviderState)(nil)
 	_ FlowState = (*ProviderAccountState)(nil)
+	_ FlowState = (*InviteState)(nil)
 )
 
 // flowOwner is whether a FlowFor names an account. The zero flowOwner is
@@ -1234,6 +1255,12 @@ type newCodesWire struct {
 	Codes []string `json:"codes"`
 }
 
+// inviteWire is an InviteState as a flow's payload spells it: the
+// invite's token, whole, "" for none.
+type inviteWire struct {
+	Made string `json:"made"`
+}
+
 // check returns an error for a PasskeyState that breaks its rules: no
 // purpose; no challenge, but in an add begun after the current
 // credential; a mark of that but on an add; a passkey made, or codes, but
@@ -1354,6 +1381,11 @@ func kindOf(st FlowState) (FlowKind, error) {
 			return 0, errors.New("the provider account flow's state is nil")
 		}
 		return FlowProviderAccount, nil
+	case *InviteState:
+		if s == nil {
+			return 0, errors.New("the invite step's state is nil")
+		}
+		return FlowInvite, nil
 	default:
 		return 0, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
 	}
@@ -1444,6 +1476,11 @@ func encodeState(st FlowState) ([]byte, error) {
 		return json.Marshal(w)
 	case *ProviderState, *ProviderAccountState:
 		return encodeProvider(st)
+	case *InviteState:
+		if s == nil {
+			return nil, errors.New("the invite step's state is nil")
+		}
+		return json.Marshal(inviteWire{Made: revealToken(s.Made)})
 	default:
 		// No state, or a type outside app that embeds a variant: a bug.
 		return nil, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
@@ -1553,6 +1590,16 @@ func decodeState(k FlowKind, b []byte) (FlowState, error) {
 		return decodePasskey(b)
 	case FlowProvider, FlowProviderAccount:
 		return decodeProvider(k, b)
+	case FlowInvite:
+		var w inviteWire
+		if err := decodeStrict(b, &w); err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		made, err := tokenOf(w.Made)
+		if err != nil {
+			return nil, flowDamaged(k, err)
+		}
+		return &InviteState{Made: made}, nil
 	}
 	return nil, fmt.Errorf("a flow's state was read as the kind %d, which is none, %s", k, bug)
 }
@@ -1745,7 +1792,7 @@ func encodeProvider(st FlowState) ([]byte, error) {
 			Issuer: s.Issuer, Subject: s.Subject, MFA: s.MFA == account.ProviderMFAAsserted, Invite: revealToken(s.Invite),
 			Suggested: s.Suggested.String(), Next: s.Next,
 		})
-	case *SecondStepState, *TOTPSetupState, *NewCodesState, *PasskeyState:
+	case *SecondStepState, *TOTPSetupState, *NewCodesState, *PasskeyState, *InviteState:
 	}
 	return nil, fmt.Errorf("a flow's state of the type %T is no provider flow's", st)
 }
@@ -1824,7 +1871,7 @@ func decodeProvider(k FlowKind, b []byte) (FlowState, error) {
 			return nil, flowDamaged(k, err)
 		}
 		return st, nil
-	case FlowSecondStep, FlowTOTPSetup, FlowPasskey, FlowNewCodes:
+	case FlowSecondStep, FlowTOTPSetup, FlowPasskey, FlowNewCodes, FlowInvite:
 	}
 	return nil, fmt.Errorf("a flow's state was read as the kind %d, which is no provider flow's, %s", k, bug)
 }

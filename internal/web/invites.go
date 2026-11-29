@@ -67,13 +67,14 @@ func expiryName(l msg.Lang, e app.InviteExpiry) string {
 	return ""
 }
 
-// invitesView is what the invites page shows: link, the link of the
-// invite the form just made, "" for none; whether the account may make
-// invites, and so the form; the expiry the form has chosen; the uses'
-// field as it was typed, and what was wrong with it; and the account's
-// invites, as app.Invites.Page gives them.
+// invitesView is what the invites page shows: problem, what was wrong
+// with the form it answers, beyond its uses' field, "" for nothing; link,
+// the link of the invite the form just made, "" for none; whether the
+// account may make invites, and so the form; the expiry the form has
+// chosen; the uses' field as it was typed, and what was wrong with it;
+// and the account's invites, as app.Invites.Page gives them.
 type invitesView struct {
-	link              string
+	problem, link     string
 	mayMake           bool
 	expiry            app.InviteExpiry
 	uses, usesProblem string
@@ -97,9 +98,13 @@ func parseUses(s string) (int, bool) {
 }
 
 // invitesOf returns the invites of the account sess is a session of, as
-// app.Invites.Page gives them, at most app.InvitesShown, and whether it
-// may make more, as the page that lists them shows.
-func (s *Site) invitesOf(r *http.Request, sess app.Session) (invitesView, error) {
+// app.Invites.Page gives them, at most app.InvitesShown, whether it may
+// make more, as the page that lists them shows, and the page's step, as
+// app.Invites.Step gives it for the browser's flow cookie, whose cookie
+// it sets on w, and whose new invite's link it shows, this once. The
+// step is read last, so that a link it gives is never lost to an error
+// after it.
+func (s *Site) invitesOf(w http.ResponseWriter, r *http.Request, sess app.Session) (invitesView, error) {
 	may, err := s.invites.MayMake(r.Context(), sess)
 	if err != nil {
 		return invitesView{}, err
@@ -108,13 +113,26 @@ func (s *Site) invitesOf(r *http.Request, sess app.Session) (invitesView, error)
 	if err != nil {
 		return invitesView{}, err
 	}
-	return invitesView{mayMake: may, uses: strconv.Itoa(app.DefaultInviteUses), invites: shown}, nil
+	flow, _ := flowToken(r, s.flows)
+	step, err := s.invites.Step(r.Context(), sess, flow)
+	if err != nil {
+		return invitesView{}, err
+	}
+	if step.Flow.Name != "" {
+		http.SetCookie(w, &step.Flow)
+	}
+	v := invitesView{mayMake: may, uses: strconv.Itoa(app.DefaultInviteUses), invites: shown}
+	if tok, made := step.Made(); made {
+		v.link = inviteURL(s.origin, tok)
+	}
+	return v, nil
 }
 
-// invitesPage serves the invites page of the signed-in account.
+// invitesPage serves the invites page of the signed-in account, with the
+// link of the invite its form has just made, the one time it is shown.
 func (s *Site) invitesPage(w http.ResponseWriter, r *http.Request) {
 	sess, _ := SessionFrom(r.Context())
-	v, err := s.invitesOf(r, sess)
+	v, err := s.invitesOf(w, r, sess)
 	if err != nil {
 		s.WriteError(w, r, err)
 		return
@@ -123,20 +141,27 @@ func (s *Site) invitesPage(w http.ResponseWriter, r *http.Request) {
 	s.showInvites(w, r, http.StatusOK, v)
 }
 
-// showInvites answers with status and the invites page that v describes.
+// showInvites answers with status and the invites page that v describes,
+// sent with Referrer-Policy: no-referrer, as a page that may hold an
+// invite's link is.
 func (s *Site) showInvites(w http.ResponseWriter, r *http.Request, status int, v invitesView) {
 	l := msg.English
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	s.render(w, r, status, msg.PageTitle(l, msg.InvitesTitle(l)), invitesContent(l, v))
 }
 
 // makeInvite answers the invites page's form: how long the invite works,
 // one of the expiries the page offers, and how many accounts it makes, as
-// typed, go to app.Invites.Make, by the signed-in account. The invite
-// made, the answer is the page with its link, shown this once, to copy:
-// it is in no URL, and the page is never stored. Uses not of a count's
-// form, or outside 1 to 100, are the page again, saying so beside the
-// field; a session that has not just stepped up is sent to confirm it is
-// its user, and back to the page, as WriteError sends it.
+// typed, go to app.Invites.MakeOnPage, by the signed-in account, in the
+// page's step that the browser's flow cookie names. The invite made, or
+// found made by the same form sent before, the answer sends the browser
+// to the invites page, which shows its link, this once, to copy: it is
+// in no URL, and the page is never stored. Uses not of a count's form, or
+// outside 1 to 100, are the page again, saying so beside the field; a
+// step that has ended is the page again, with a new step, its form
+// keeping what was posted, saying to start again; a session that has not
+// just stepped up is sent to confirm it is its user, and back to the
+// page, as WriteError sends it.
 func (s *Site) makeInvite(w http.ResponseWriter, r *http.Request) {
 	form, ok := s.readForm(w, r, expiresField, usesField)
 	if !ok {
@@ -156,24 +181,23 @@ func (s *Site) makeInvite(w http.ResponseWriter, r *http.Request) {
 		s.invitesAgain(w, r, sess, expiry, typed, msg.InvalidReason(l, app.Malformed))
 		return
 	}
-	_, tok, err := s.invites.Make(r.Context(), &app.MakerSession{Session: sess}, app.InviteSpec{Expiry: expiry, Uses: uses})
+	flow, _ := flowToken(r, s.flows)
+	err := s.invites.MakeOnPage(r.Context(), sess, flow, app.InviteSpec{Expiry: expiry, Uses: uses})
 	if inv, refused := errors.AsType[*app.Invalid](err); refused && inv.Field == usesField {
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.invitesAgain(w, r, sess, expiry, typed, msg.InvalidReason(l, inv.Reason))
 		return
 	}
+	if errors.Is(err, app.ErrFlowGone) {
+		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+		s.invitesAgainWith(w, r, sess, invitesView{problem: msg.StartOverBody(l), expiry: expiry, uses: typed})
+		return
+	}
 	if err != nil {
 		s.WriteError(w, r, err)
 		return
 	}
-	v, err := s.invitesOf(r, sess)
-	if err != nil {
-		s.WriteError(w, r, err)
-		return
-	}
-	v.link = inviteURL(s.origin, tok)
-	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.showInvites(w, r, http.StatusOK, v)
+	redirectTo(w, accountInvitesPath)
 }
 
 // invitesAgain answers with the invites page of sess's account, its form
@@ -182,12 +206,18 @@ func (s *Site) makeInvite(w http.ResponseWriter, r *http.Request) {
 func (s *Site) invitesAgain(w http.ResponseWriter, r *http.Request, sess app.Session, expiry app.InviteExpiry, typed,
 	problem string,
 ) {
-	v, err := s.invitesOf(r, sess)
+	s.invitesAgainWith(w, r, sess, invitesView{expiry: expiry, uses: typed, usesProblem: problem})
+}
+
+// invitesAgainWith answers with the invites page of sess's account, as
+// invitesOf gives it, its form and its problems as posted holds them.
+func (s *Site) invitesAgainWith(w http.ResponseWriter, r *http.Request, sess app.Session, posted invitesView) {
+	v, err := s.invitesOf(w, r, sess)
 	if err != nil {
 		s.WriteError(w, r, err)
 		return
 	}
-	v.expiry, v.uses, v.usesProblem = expiry, typed, problem
+	v.problem, v.expiry, v.uses, v.usesProblem = posted.problem, posted.expiry, posted.uses, posted.usesProblem
 	s.showInvites(w, r, http.StatusOK, v)
 }
 

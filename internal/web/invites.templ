@@ -10,15 +10,19 @@ import (
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
-// invitesContent is the invites page: its heading; a new invite's link,
-// in a field to copy it from, labelled as shown once, on the page that
-// answers the form that made it; the form that makes one, for an account
+// invitesContent is the invites page: its heading; what was wrong with
+// the form it answers, beyond its uses' field; a new invite's link, in a
+// field to copy it from, labelled as shown once, on the page the form
+// that made it sends the browser to; the form that makes one, for an account
 // that may; and the account's invites, the newest first, each with when
 // it stops working, or that it no longer works, how many accounts it has
 // made, and, while it works, a button that withdraws it, described by
 // both, so that each button names which invite it withdraws.
 templ invitesContent(l msg.Lang, v invitesView) {
 	<h1>{ msg.InvitesTitle(l) }</h1>
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
+	}
 	if v.link != "" {
 		<div>
 			<label for="invite-link">{ msg.InviteLinkShownOnce(l) }</label>

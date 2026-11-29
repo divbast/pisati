@@ -263,7 +263,9 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewSignups: %v", err)
 	}
-	if p.invites, err = app.NewInvites(app.InvitesDeps{Store: o.store, Logger: log, Clock: o.clock, Rand: rand.Reader}); err != nil {
+	if p.invites, err = app.NewInvites(app.InvitesDeps{
+		Store: o.store, Logger: log, Clock: o.clock, Rand: rand.Reader, Flows: p.flows,
+	}); err != nil {
 		t.Fatalf("NewInvites: %v", err)
 	}
 	if p.passkeys, err = app.NewPasskeys(app.PasskeyDeps{

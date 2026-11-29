@@ -39,6 +39,7 @@ var flowKinds = []struct {
 	{app.FlowProvider, 10 * time.Minute, "provider"},
 	{app.FlowNewCodes, 30 * time.Minute, "new-codes"},
 	{app.FlowProviderAccount, 10 * time.Minute, "provider-account"},
+	{app.FlowInvite, 30 * time.Minute, "invite"},
 }
 
 // stateOf returns a state of kind k, for an account.
@@ -55,6 +56,8 @@ func stateOf(t testing.TB, k app.FlowKind) app.FlowState {
 		return &app.NewCodesState{Codes: confirmedSetup(t).Codes}
 	case app.FlowPasskey:
 		return &app.PasskeyState{Purpose: app.PasskeyStepUp, Data: ceremonyData(t)}
+	case app.FlowInvite:
+		return &app.InviteState{Made: randomToken(t)}
 	case app.FlowSecondStep:
 	}
 	return &app.SecondStepState{First: app.FirstPassword}
@@ -226,7 +229,7 @@ func TestFlowKinds(t *testing.T) {
 			t.Errorf("%s.Lifetime() = %v, want %v", k.kind, got, k.lifetime)
 		}
 	}
-	for _, none := range []app.FlowKind{0, app.FlowProviderAccount + 1} {
+	for _, none := range []app.FlowKind{0, app.FlowInvite + 1} {
 		if none.String() != "" || none.Lifetime() != 0 {
 			t.Errorf("FlowKind(%d) = %q, %v; want no spelling and no lifetime", none, none.String(), none.Lifetime())
 		}
@@ -306,13 +309,13 @@ func TestFlowBoundToBrowser(t *testing.T) {
 	}
 	for _, other := range []app.FlowKind{
 		app.FlowTOTPSetup, app.FlowPasskey, app.FlowProvider, app.FlowNewCodes,
-		app.FlowProviderAccount,
+		app.FlowProviderAccount, app.FlowInvite,
 	} {
 		if _, ok := w.load(t, tok, other); ok {
 			t.Errorf("the second step's token loads a flow of %s", other)
 		}
 	}
-	for _, other := range []app.FlowKind{0, app.FlowProviderAccount + 1} {
+	for _, other := range []app.FlowKind{0, app.FlowInvite + 1} {
 		if _, ok, err := w.flows.Load(t.Context(), tok, other); ok || err == nil {
 			t.Errorf("Load of the kind %d = %t, %v; want none and an error", other, ok, err)
 		}
@@ -1114,6 +1117,9 @@ func sameState(a, b app.FlowState) bool {
 		y, ok := b.(*app.ProviderAccountState)
 		return ok && x.Issuer == y.Issuer && x.Subject == y.Subject && x.MFA == y.MFA &&
 			x.Invite.Digest() == y.Invite.Digest() && x.Suggested == y.Suggested && x.Next == y.Next
+	case *app.InviteState:
+		y, ok := b.(*app.InviteState)
+		return ok && x.Made.Digest() == y.Made.Digest()
 	default:
 		return false
 	}
@@ -1241,6 +1247,23 @@ func FuzzFlowState(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
+	seedToken, err := auth.NewToken([32]byte(digestBytes))
+	if err != nil {
+		f.Fatal(err)
+	}
+	invite, err := app.EncodeFlow(app.FlowInvite, app.ForUser(3), digest, &app.InviteState{Made: seedToken})
+	if err != nil {
+		f.Fatal(err)
+	}
+	inviteForm, err := app.EncodeFlow(app.FlowInvite, app.ForUser(3), digest, &app.InviteState{})
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(invite, int64(3), digestBytes, uint8(0), keyBytes, []byte{}, false, int64(0), int8(0))
+	f.Add(inviteForm, int64(3), digestBytes, uint8(0), keyBytes, []byte{}, true, int64(0), int8(0))
+	// An invite step whose invite is no token, which it refuses.
+	f.Add([]byte(strings.Replace(string(inviteForm), `"made":""`, `"made":"short"`, 1)), int64(3), digestBytes,
+		uint8(0), keyBytes, []byte{}, false, int64(0), int8(0))
 	f.Add(providerSeed, int64(0), digestBytes, uint8(1), keyBytes, []byte{}, false, int64(1_000), int8(0))
 	f.Add(accountSeed, int64(0), digestBytes, uint8(2), keyBytes, []byte{}, true, int64(0), int8(0))
 	// A provider flow whose next page is not UTF-8, which its rules refuse.
@@ -1334,6 +1357,14 @@ func FuzzFlowState(f *testing.F) {
 		if confirmed {
 			providerAccount.MFA = account.ProviderMFAAsserted
 		}
+		// An invite step, its invite the digest's bytes as a token, when
+		// they make one, and none when confirmed is false.
+		invite := &app.InviteState{}
+		if confirmed {
+			if tok, ok := auth.ParseToken(base64URL(d[:])); ok {
+				invite.Made = tok
+			}
+		}
 		for k, st := range map[app.FlowKind]app.FlowState{
 			app.FlowSecondStep:      second,
 			app.FlowTOTPSetup:       setup,
@@ -1341,6 +1372,7 @@ func FuzzFlowState(f *testing.F) {
 			app.FlowPasskey:         passkey,
 			app.FlowProvider:        provider,
 			app.FlowProviderAccount: providerAccount,
+			app.FlowInvite:          invite,
 		} {
 			b, err := app.EncodeFlow(k, who, d, st)
 			if err != nil {

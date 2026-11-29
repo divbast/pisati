@@ -52,20 +52,36 @@ func inviteForm(expires, uses string) url.Values {
 // fromInvites is the header a form posted from the invites page sends.
 var fromInvites = map[string]string{"Referer": origin + "/account/invites"}
 
-// postInvites posts form to target from the invites page, with cookie.
+// postInvites posts form to target from the invites page, with cookie
+// alone.
 func (p *pisati) postInvites(target string, form url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
-	p.t.Helper()
-	return p.postInvitesFrom(newAddress(), target, form, cookie)
-}
-
-// postInvitesFrom posts form to target from the invites page, with
-// cookie, as a browser at the address remote does.
-func (p *pisati) postInvitesFrom(remote, target string, form url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
 	p.t.Helper()
 	return p.do(request{
 		method: http.MethodPost, target: target, body: form.Encode(), header: fromInvites,
-		cookies: []*http.Cookie{cookie}, remote: remote,
+		cookies: []*http.Cookie{cookie}, remote: newAddress(),
 	})
+}
+
+// postInvite posts form to the invites page's form from that page, with
+// the browser's cookies, as a browser at the address remote does.
+func (b *browser) postInvite(remote string, form url.Values) *httptest.ResponseRecorder {
+	b.t.Helper()
+	return b.keep(b.p.do(request{
+		method: http.MethodPost, target: "/account/invites", body: form.Encode(), header: fromInvites,
+		cookies: b.sent(), remote: remote,
+	}))
+}
+
+// madeInvite makes an invite with form, as a browser holding the session
+// cookie cookie does: the invites page, which begins its step; the form,
+// which must send the browser back to that page; and the page, which it
+// returns, parsed, with the link it shows once.
+func (p *pisati) madeInvite(t *testing.T, form url.Values, cookie *http.Cookie) *html.Node {
+	t.Helper()
+	b := p.newBrowser(t, cookie)
+	b.page("/account/invites", http.StatusOK)
+	wantRedirect(t, b.postInvite(newAddress(), form), "/account/invites", "the invites form")
+	return b.page("/account/invites", http.StatusOK)
 }
 
 // linkRE is the invite link the invites page shows once.
@@ -193,9 +209,25 @@ func TestInviteMake(t *testing.T) {
 		t.Errorf("a new admin lists invites: %q", listed)
 	}
 
-	w = p.postInvites("/account/invites", inviteForm("7d", "1"), cookie)
-	if w.Code != http.StatusOK {
-		t.Fatalf("POST /account/invites = %d, want 200; body:\n%s", w.Code, w.Body.String())
+	if got := w.Header().Get("Referrer-Policy"); got != "no-referrer" {
+		t.Errorf("GET /account/invites: Referrer-Policy %q, want no-referrer", got)
+	}
+
+	// The form, sent twice, makes one invite, and sends the browser to the
+	// page, which shows its link once.
+	b := p.newBrowser(t, cookie)
+	b.page("/account/invites", http.StatusOK)
+	for i := range 2 {
+		wantRedirect(t, b.postInvite(newAddress(), inviteForm("7d", "1")), "/account/invites",
+			"the invites form, sent "+strconv.Itoa(i+1)+" times")
+	}
+	if n := p.count(`SELECT count(*) FROM invites`); n != 1 {
+		t.Errorf("the form sent twice made %d invites, want 1", n)
+	}
+	w = b.get("/account/invites")
+	if w.Code != http.StatusOK || w.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Errorf("the page of the invite made = %d, Referrer-Policy %q; want 200, no-referrer", w.Code,
+			w.Header().Get("Referrer-Policy"))
 	}
 	wantCache(t, w, noStore, "the invite made")
 	doc = parse(t, w)
@@ -209,9 +241,15 @@ func TestInviteMake(t *testing.T) {
 	if got := listedInvites(t, doc); !slices.Equal(got, wantListed) {
 		t.Errorf("the invites listed are %q, want %q", got, wantListed)
 	}
-	w, doc = p.page("/account/invites", http.StatusOK, cookie)
-	if len(byAttr(doc, "input", "id", "invite-link")) != 0 || strings.Contains(w.Body.String(), tok.Reveal()) {
+	w = b.get("/account/invites")
+	if doc = parse(t, w); len(byAttr(doc, "input", "id", "invite-link")) != 0 || strings.Contains(w.Body.String(), tok.Reveal()) {
 		t.Error("the invites page shown again holds the link")
+	}
+	if strings.Contains(w.Header().Get("Location"), tok.Reveal()) {
+		t.Error("an answer's Location holds the invite's token")
+	}
+	if n := p.count(`SELECT count(*) FROM invites`); n != 1 {
+		t.Errorf("the page shown again made %d invites, want 1", n)
 	}
 	if got := listedInvites(t, doc); !slices.Equal(got, wantListed) {
 		t.Errorf("the invites listed are %q, want %q", got, wantListed)
@@ -256,7 +294,7 @@ func TestInviteMake(t *testing.T) {
 		t.Errorf("a user's invite while admins alone make them = %d, want 403", w.Code)
 	}
 	p.mode(account.SignupClosed, account.InvitesByEveryone)
-	shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("1d", "2"), user)))
+	shownLink(t, p.madeInvite(t, inviteForm("1d", "2"), user))
 
 	// The 21st that still works.
 	sess, _, err := p.sessions.Load(t.Context(), mustToken(t, cookie.Value))
@@ -268,7 +306,9 @@ func TestInviteMake(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if w := p.postInvites("/account/invites", inviteForm("7d", "1"), cookie); w.Code != http.StatusConflict {
+	full := p.newBrowser(t, cookie)
+	full.page("/account/invites", http.StatusOK)
+	if w := full.postInvite(newAddress(), inviteForm("7d", "1")); w.Code != http.StatusConflict {
 		t.Errorf("the 21st invite = %d, want 409", w.Code)
 	}
 	if w := p.do(request{target: "/account/invites"}); w.Code != http.StatusSeeOther {
@@ -278,6 +318,33 @@ func TestInviteMake(t *testing.T) {
 	enrolling := p.signIn(p.account("ena", account.RoleAdmin), auth.MethodEnrolment, firefoxOnMac)
 	wantRedirect(t, p.do(request{target: "/account/invites", cookies: []*http.Cookie{enrolling}}), "/enrol",
 		"GET /account/invites by a session that may only enrol")
+}
+
+// TestInviteStepEnded: the form sent with no step of the invites page,
+// as once its 30 minutes have run out, makes nothing, and is the page
+// again, saying to start again, its form keeping what was posted, with a
+// new step, whose form then makes the invite.
+func TestInviteStepEnded(t *testing.T) {
+	t.Parallel()
+
+	l := msg.English
+	p := newPisati(t, options{})
+	_, cookie := p.maker("ada", account.RoleAdmin)
+	b := p.newBrowser(t, cookie)
+	w := b.postInvite(newAddress(), inviteForm("30d", "3"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("the form with no step = %d, want 200", w.Code)
+	}
+	doc := parse(t, w)
+	if got := alert(doc); got != msg.StartOverBody(l) {
+		t.Errorf("the page says %q, want %q", got, msg.StartOverBody(l))
+	}
+	wantInvitesForm(t, doc, app.Expiry30Days, "3", "", "the form with no step")
+	if n := p.count(`SELECT count(*) FROM invites`); n != 0 {
+		t.Errorf("the form with no step made %d invites", n)
+	}
+	wantRedirect(t, b.postInvite(newAddress(), inviteForm("30d", "3")), "/account/invites", "the form sent again")
+	shownLink(t, b.page("/account/invites", http.StatusOK))
 }
 
 // TestInviteRedeem: an invite's page, which anyone may open, asks for a
@@ -291,7 +358,7 @@ func TestInviteRedeem(t *testing.T) {
 	l := msg.English
 	p := newPisati(t, options{})
 	_, cookie := p.maker("ada", account.RoleAdmin)
-	tok := shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("7d", "2"), cookie)))
+	tok := shownLink(t, p.madeInvite(t, inviteForm("7d", "2"), cookie))
 	path := "/invite/" + tok.Reveal()
 	for range 2 {
 		w, doc := p.page(path, http.StatusOK)
@@ -377,7 +444,7 @@ func TestInviteDead(t *testing.T) {
 	p := newPisati(t, options{clock: clock.now})
 	ada, cookie := p.maker("ada", account.RoleAdmin)
 	made := func(expires, uses string) auth.Token {
-		return shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm(expires, uses), cookie)))
+		return shownLink(t, p.madeInvite(t, inviteForm(expires, uses), cookie))
 	}
 	expiring, withdrawn, usedUp, adas := made("1d", "1"), made("7d", "1"), made("7d", "1"), made("30d", "1")
 	sess, _, err := p.sessions.Load(t.Context(), mustToken(t, cookie.Value))
@@ -447,8 +514,8 @@ func TestInviteRevoke(t *testing.T) {
 	p := newPisati(t, options{})
 	_, cookie := p.maker("ada", account.RoleAdmin)
 	_, other := p.maker("abe", account.RoleAdmin)
-	tok := shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("7d", "1"), cookie)))
-	otherTok := shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("7d", "1"), other)))
+	tok := shownLink(t, p.madeInvite(t, inviteForm("7d", "1"), cookie))
+	otherTok := shownLink(t, p.madeInvite(t, inviteForm("7d", "1"), other))
 	sess, _, err := p.sessions.Load(t.Context(), mustToken(t, cookie.Value))
 	if err != nil {
 		t.Fatal(err)
@@ -525,19 +592,22 @@ func TestInviteLimiter(t *testing.T) {
 	p.mode(account.SignupOpen, account.InvitesByAdmins)
 	_, cookie := p.maker("ada", account.RoleAdmin)
 	held := newAddress()
+	b := p.newBrowser(t, cookie)
 	for i := range 5 {
-		if w := p.postInvitesFrom(held, "/account/invites", inviteForm("7d", "1"), cookie); w.Code != http.StatusOK {
-			t.Fatalf("make %d = %d, want 200", i+1, w.Code)
+		b.page("/account/invites", http.StatusOK)
+		if w := b.postInvite(held, inviteForm("7d", "1")); w.Code != http.StatusSeeOther {
+			t.Fatalf("make %d = %d, want 303", i+1, w.Code)
 		}
 	}
-	w := p.postInvitesFrom(held, "/account/invites", inviteForm("7d", "1"), cookie)
+	b.page("/account/invites", http.StatusOK)
+	w := b.postInvite(held, inviteForm("7d", "1"))
 	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" {
 		t.Errorf("the sixth make in an hour = %d, Retry-After %q; want 429 and one", w.Code, w.Header().Get("Retry-After"))
 	}
 	if n := p.count(`SELECT count(*) FROM invites`); n != 5 {
 		t.Errorf("%d invites made, want 5", n)
 	}
-	shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("7d", "1"), cookie)))
+	shownLink(t, p.madeInvite(t, inviteForm("7d", "1"), cookie))
 	p.wantMade(t, p.postFrom(held, "/signup", signupFields("sam", "")), "a sign-up from the address held back")
 }
 
@@ -550,7 +620,7 @@ func TestInvitesPageBounded(t *testing.T) {
 	p := newPisati(t, options{})
 	ada, cookie := p.maker("ada", account.RoleAdmin)
 	for range 2 {
-		shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("30d", "1"), cookie)))
+		shownLink(t, p.madeInvite(t, inviteForm("30d", "1"), cookie))
 	}
 	for i := range app.InvitesShown + 30 {
 		var b [16]byte
@@ -593,8 +663,8 @@ func TestInviteDiesWithItsMakersRight(t *testing.T) {
 	p.mode(account.SignupClosed, account.InvitesByEveryone)
 	_, ula := p.maker("ula", account.RoleUser)
 	ada, admin := p.maker("ada", account.RoleAdmin)
-	ulas := shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("7d", "5"), ula)))
-	adas := shownLink(t, parse(t, p.postInvites("/account/invites", inviteForm("7d", "5"), admin)))
+	ulas := shownLink(t, p.madeInvite(t, inviteForm("7d", "5"), ula))
+	adas := shownLink(t, p.madeInvite(t, inviteForm("7d", "5"), admin))
 	_, ops := p.operatorInvite(5)
 	ulaBrowser, adaBrowser := p.newBrowser(t, ula), p.newBrowser(t, admin)
 	dead := func(what string, tok auth.Token) {
