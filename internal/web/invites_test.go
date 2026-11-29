@@ -583,8 +583,8 @@ func TestInvitesPageBounded(t *testing.T) {
 // admins alone may make invites, and an admin's once it is made a user,
 // for the invite's page and its form alike, which answer as for an invite
 // withdrawn, and its maker's page shows it as ended, with no Withdraw
-// button; the operator's works through both; and the admin's works, and
-// shows so, once it is an admin again.
+// button; the operator's works through both; and the admin's stays dead,
+// withdrawn for good, once it is an admin again.
 func TestInviteDiesWithItsMakersRight(t *testing.T) {
 	t.Parallel()
 
@@ -640,13 +640,13 @@ func TestInviteDiesWithItsMakersRight(t *testing.T) {
 	if _, ok := p.find("newcomer"); ok {
 		t.Error("a dead invite made an account")
 	}
-	// Its maker may again: it works again, and shows so.
+	// Its maker may again: it was withdrawn for good, and stays dead.
 	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, ada.Username, account.RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
-	p.page("/invite/"+adas.Reveal(), http.StatusOK)
-	if !working(adaBrowser) {
-		t.Error("an admin's invite, once it is an admin again, shows as ended on its page")
+	dead("an admin's invite, once it is an admin again", adas)
+	if working(adaBrowser) {
+		t.Error("an admin's invite, once it is an admin again, shows as working on its page")
 	}
 }
 

@@ -288,6 +288,82 @@ func (q *Queries) RevokeInvite(ctx context.Context, arg RevokeInviteParams) (int
 	return result.RowsAffected()
 }
 
+const revokeMakersInvites = `-- name: RevokeMakersInvites :many
+UPDATE invites SET revoked_at = CAST(?1 AS INTEGER)
+WHERE maker_id = ?2 AND revoked_at IS NULL AND expires_at > ?1 AND uses < max_uses
+RETURNING public_id
+`
+
+type RevokeMakersInvitesParams struct {
+	Now     int64
+	MakerID sql.NullInt64
+}
+
+// RevokeMakersInvites withdraws for good, at now, every invite the
+// account maker_id made that still works, as when it may no longer make
+// invites, and returns the public ID of each.
+func (q *Queries) RevokeMakersInvites(ctx context.Context, arg RevokeMakersInvitesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, revokeMakersInvites, arg.Now, arg.MakerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var public_id string
+		if err := rows.Scan(&public_id); err != nil {
+			return nil, err
+		}
+		items = append(items, public_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const revokeRolesInvites = `-- name: RevokeRolesInvites :many
+UPDATE invites SET revoked_at = CAST(?1 AS INTEGER)
+WHERE maker_id IN (SELECT u.id FROM users AS u WHERE u.role = ?2)
+    AND revoked_at IS NULL AND expires_at > ?1 AND uses < max_uses
+RETURNING public_id
+`
+
+type RevokeRolesInvitesParams struct {
+	Now  int64
+	Role string
+}
+
+// RevokeRolesInvites withdraws for good, at now, every invite that still
+// works made by an account of the role role, as when the site's settings
+// no longer let that role make invites, and returns the public ID of
+// each.
+func (q *Queries) RevokeRolesInvites(ctx context.Context, arg RevokeRolesInvitesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, revokeRolesInvites, arg.Now, arg.Role)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var public_id string
+		if err := rows.Scan(&public_id); err != nil {
+			return nil, err
+		}
+		items = append(items, public_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const shownInvitesOf = `-- name: ShownInvitesOf :many
 SELECT i.id, i.public_id, m.username AS maker, m.role AS maker_role, m.state AS maker_state, i.uses, i.max_uses,
     i.expires_at, i.revoked_at

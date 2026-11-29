@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/store"
@@ -20,16 +22,30 @@ import (
 // safe for concurrent use. The zero Settings has no database: its methods
 // return an error.
 type Settings struct {
-	store *store.Store
+	store  *store.Store
+	clock  func() time.Time
+	logger *slog.Logger
 }
 
-// NewSettings returns the Settings kept in s, or an error for a store Open
-// did not return.
-func NewSettings(s *store.Store) (*Settings, error) {
+// NewSettings returns the Settings kept in s, which read the time from
+// clock and tell log of each invite a change withdraws, or an error
+// naming each that is missing: a store Open did not return, or a nil
+// clock or log.
+func NewSettings(s *store.Store, clock func() time.Time, log *slog.Logger) (*Settings, error) {
+	var errs []error
 	if s.DB() == nil {
-		return nil, errors.New("app.NewSettings was given a store that store.Open did not return, " + bug)
+		errs = append(errs, errors.New("app.NewSettings was given a store that store.Open did not return, "+bug))
 	}
-	return &Settings{store: s}, nil
+	if clock == nil {
+		errs = append(errs, errors.New("app.NewSettings was given no clock, "+bug))
+	}
+	if log == nil {
+		errs = append(errs, errors.New("app.NewSettings was given no logger, "+bug))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &Settings{store: s, clock: clock, logger: log}, nil
 }
 
 // Made returns nil for Settings that NewSettings made, and an error for
@@ -86,7 +102,10 @@ func (s *Settings) Set(ctx context.Context, set account.Settings) error {
 // them, all in one write transaction, so that a change made beside it, as
 // by another pisati settings set, is not lost: the two run one after the
 // other, each on what the one before saved. It
-// returns the settings saved. An error change returns is returned as it
+// returns the settings saved. Every invite that still works made by an
+// account of a role the saved settings no longer let make invites is
+// withdrawn for good in the same transaction, each told to the
+// operator's log by its public ID. An error change returns is returned as it
 // is, and changes nothing; so does a value change leaves that is not one
 // of its set's constants, which is a bug.
 func (s *Settings) Change(ctx context.Context, change func(*account.Settings) error) (account.Settings, error) {
@@ -94,7 +113,7 @@ func (s *Settings) Change(ctx context.Context, change func(*account.Settings) er
 		return account.Settings{}, err
 	}
 	var saved account.Settings
-	err := s.store.InTx(ctx, func(q *storedb.Queries) error {
+	err := inTx(ctx, s.store, func(q *storedb.Queries, ops *opLog) error {
 		set, err := settingsIn(ctx, q)
 		if err != nil {
 			return err
@@ -113,6 +132,21 @@ func (s *Settings) Change(ctx context.Context, change func(*account.Settings) er
 		if n != 1 {
 			return errors.New("the site's settings cannot be saved, as the database has no row for them: the " +
 				"database's schema is damaged; restore a backup with pisati restore")
+		}
+		// An invite works only while its maker may make invites: those of a
+		// role that may no longer are withdrawn for good, so that none works
+		// again once the role may again.
+		for _, r := range []account.Role{account.RoleUser, account.RoleTrusted, account.RoleAdmin, account.RoleOwner} {
+			if account.CanInvite(r, set) {
+				continue
+			}
+			ids, err := q.RevokeRolesInvites(ctx, storedb.RevokeRolesInvitesParams{
+				Now: s.clock().UnixMilli(), Role: r.String(),
+			})
+			if err != nil {
+				return fmt.Errorf("the invites of the role %s cannot be withdrawn in the database: %w", r, err)
+			}
+			tellRevoked(ops, s.logger, ids, revokedSettings)
 		}
 		saved = set
 		return nil

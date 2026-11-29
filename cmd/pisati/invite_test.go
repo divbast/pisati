@@ -132,15 +132,16 @@ func TestInviteCommands(t *testing.T) {
 			r.stdout)
 	}
 
-	// ada's invite works while ada may make invites, and is shown as no
-	// longer working while ada may not.
+	// ada's invite works while ada may make invites; once ada may not, it
+	// is withdrawn for good, and shown as no longer working even once ada
+	// may again.
 	s.mustRun(t, "user", "role", "ada", "user")
 	if r := s.run(t, "invite", "list"); !strings.Contains(r.stdout, line(adas.String(), "ada", "0 of 2", "no longer works")) {
 		t.Errorf("invite list while ada may not make invites = %q, want ada's invite as no longer working", r.stdout)
 	}
 	s.mustRun(t, "user", "role", "ada", "admin")
-	if r := s.run(t, "invite", "list"); !strings.Contains(r.stdout, line(adas.String(), "ada", "0 of 2", "1 January 2100, 00:00 UTC")) {
-		t.Errorf("invite list once ada may make invites again = %q, want ada's invite working", r.stdout)
+	if r := s.run(t, "invite", "list"); !strings.Contains(r.stdout, line(adas.String(), "ada", "0 of 2", "no longer works")) {
+		t.Errorf("invite list once ada may make invites again = %q, want ada's invite still no longer working", r.stdout)
 	}
 
 	for _, id := range []string{second, adas.String()} {

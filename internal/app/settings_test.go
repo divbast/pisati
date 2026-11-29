@@ -5,6 +5,7 @@ package app_test
 
 import (
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 func TestSettingsGetSet(t *testing.T) {
 	s, _ := newStore(t)
 	ctx := t.Context()
-	settings, err := app.NewSettings(s)
+	settings, err := app.NewSettings(s, time.Now, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("NewSettings: %v", err)
 	}
@@ -61,7 +62,7 @@ func TestSettingsGetSet(t *testing.T) {
 	if err := settings.Set(ctx, account.Settings{}); err == nil {
 		t.Error("Set with no settings row returned no error")
 	}
-	if _, err := app.NewSettings(nil); err == nil {
+	if _, err := app.NewSettings(nil, nil, nil); err == nil {
 		t.Error("NewSettings without a store returned no error")
 	}
 }
@@ -69,7 +70,7 @@ func TestSettingsGetSet(t *testing.T) {
 func TestSettingsChange(t *testing.T) {
 	s, _ := newStore(t)
 	ctx := t.Context()
-	settings, err := app.NewSettings(s)
+	settings, err := app.NewSettings(s, time.Now, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

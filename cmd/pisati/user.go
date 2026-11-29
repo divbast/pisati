@@ -222,7 +222,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
-	settings, err := app.NewSettings(db)
+	settings, err := app.NewSettings(db, h.Clock, log)
 	if err != nil {
 		return nil, err
 	}

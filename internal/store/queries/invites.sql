@@ -87,6 +87,24 @@ SELECT id, revoked_at IS NOT NULL AS revoked FROM invites WHERE public_id = sqlc
 -- already, and returns how many rows it changed.
 UPDATE invites SET revoked_at = sqlc.arg(now) WHERE id = sqlc.arg(id) AND revoked_at IS NULL;
 
+-- name: RevokeMakersInvites :many
+-- RevokeMakersInvites withdraws for good, at now, every invite the
+-- account maker_id made that still works, as when it may no longer make
+-- invites, and returns the public ID of each.
+UPDATE invites SET revoked_at = CAST(sqlc.arg(now) AS INTEGER)
+WHERE maker_id = sqlc.arg(maker_id) AND revoked_at IS NULL AND expires_at > sqlc.arg(now) AND uses < max_uses
+RETURNING public_id;
+
+-- name: RevokeRolesInvites :many
+-- RevokeRolesInvites withdraws for good, at now, every invite that still
+-- works made by an account of the role role, as when the site's settings
+-- no longer let that role make invites, and returns the public ID of
+-- each.
+UPDATE invites SET revoked_at = CAST(sqlc.arg(now) AS INTEGER)
+WHERE maker_id IN (SELECT u.id FROM users AS u WHERE u.role = sqlc.arg(role))
+    AND revoked_at IS NULL AND expires_at > sqlc.arg(now) AND uses < max_uses
+RETURNING public_id;
+
 -- name: SweepInvites :execrows
 -- SweepInvites deletes at most batch of the invites that ended at ended
 -- or before, and returns how many it deleted: an invite ends when it runs

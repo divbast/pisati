@@ -215,7 +215,9 @@ func TestExportZip(t *testing.T) {
 	exec(t, w.store, `INSERT INTO oidc_identities (user_id, issuer, subject, created_at)
 		VALUES (?, 'https://old.example', 'old-subject', 1)`, a.ID)
 	// One invite open, and one withdrawn, one run out of time and one used
-	// up, none of which is.
+	// up, none of which is; alice, a user, may make invites while everyone
+	// may.
+	exec(t, w.store, `UPDATE site_settings SET invite_makers = 'everyone'`)
 	expires := start.Add(7 * 24 * time.Hour)
 	tokens := [][]byte{
 		[]byte("an open invite's token hash, 32B"), []byte("a withdrawn invite's token hash!"),
@@ -337,6 +339,17 @@ func TestExportZip(t *testing.T) {
 	}
 	if records := chainRecords(t, w.logs); len(records) != 0 {
 		t.Errorf("the export of a chain that holds recorded %v", records)
+	}
+
+	// An invite its maker may not use, as once the settings say that only
+	// admins may make invites, is open no more.
+	exec(t, w.store, `UPDATE site_settings SET invite_makers = 'admins'`)
+	e, err = w.accounts.Export(t.Context(), loaded(t, w.sessions, value, "alice's session"))
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if again := unzip(t, e).document(t); len(again.Invites) != 0 {
+		t.Errorf("the invites, once alice may not make invites, are %+v, want none", again.Invites)
 	}
 }
 

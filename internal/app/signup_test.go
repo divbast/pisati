@@ -33,7 +33,7 @@ func newSignupWorld(t *testing.T) *signupWorld {
 	t.Helper()
 	w := &signupWorld{enrolWorld: newEnrolWorld(t), signupLogs: &logBuffer{}, inviteLogs: &logBuffer{}}
 	var err error
-	if w.settings, err = app.NewSettings(w.s); err != nil {
+	if w.settings, err = app.NewSettings(w.s, w.now, slog.New(slog.NewJSONHandler(w.inviteLogs, nil))); err != nil {
 		t.Fatalf("NewSettings: %v", err)
 	}
 	if w.signups, err = app.NewSignups(w.signupDeps()); err != nil {

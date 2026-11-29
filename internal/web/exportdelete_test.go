@@ -219,6 +219,8 @@ func TestExportZip(t *testing.T) {
 	p.password(a, "a passphrase of some length")
 	key := p.totp(a)
 	inviteToken := []byte("the token hash of alice's invite")
+	// alice, a user, may make invites while everyone may.
+	p.exec(`UPDATE site_settings SET invite_makers = 'everyone'`)
 	p.exec(`INSERT INTO invites (public_id, token_hash, maker_id, made_by, max_uses, expires_at, created_at)
 		VALUES ('aliceinvite', ?, ?, 'user', 5, ?, ?)`, inviteToken, a.ID, clock.now().Add(time.Hour).UnixMilli(),
 		clock.now().UnixMilli())

@@ -153,6 +153,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"users":                        "strict table",
 		"users_one_owner":              "index",
 		"users_by_invite":              "index",
+		"users_by_role":                "index",
 		"users_unenrolled":             "index",
 		"username_tombstones":          "strict table",
 		"site_settings":                "strict table",

@@ -225,7 +225,46 @@ func (i *Invites) Made() error {
 const (
 	inviteMade      = "invite made on the invites page"
 	inviteWithdrawn = "invite withdrawn on the invites page"
+	// inviteRevoked is the operator's record of an invite withdrawn for
+	// good, as its maker may no longer make invites.
+	inviteRevoked = "invite withdrawn for good, as its maker may no longer make invites"
 )
+
+// revokedFor is why invites were withdrawn for good, as the operator's
+// record of each says.
+type revokedFor string
+
+// The reasons.
+const (
+	revokedTurnedOff revokedFor = "its maker's account was turned off"
+	revokedRole      revokedFor = "its maker's new role may not make invites"
+	revokedSettings  revokedFor = "the site's settings no longer let its maker's role make invites"
+)
+
+// revokeInvitesOf withdraws for good, through q, every invite of the
+// account maker's that still works, at now, as when it may no longer make
+// invites, and holds in ops the operator's record of each, for why, by
+// its public ID: so that none works again once the account may again.
+func revokeInvitesOf(ctx context.Context, q *storedb.Queries, ops *opLog, logger *slog.Logger, maker auth.UserID,
+	now time.Time, why revokedFor,
+) error {
+	ids, err := q.RevokeMakersInvites(ctx, storedb.RevokeMakersInvitesParams{
+		Now: now.UnixMilli(), MakerID: sql.NullInt64{Int64: int64(maker), Valid: true},
+	})
+	if err != nil {
+		return fmt.Errorf("the account's invites cannot be withdrawn in the database: %w", err)
+	}
+	tellRevoked(ops, logger, ids, why)
+	return nil
+}
+
+// tellRevoked holds in ops the operator's record of each invite of ids,
+// withdrawn for good for why.
+func tellRevoked(ops *opLog, logger *slog.Logger, ids []string, why revokedFor) {
+	for _, id := range ids {
+		ops.add(func(ctx context.Context) { logger.InfoContext(ctx, inviteRevoked, "invite", id, "why", string(why)) })
+	}
+}
 
 // maker is who an InviteMaker is, as the database holds an invite's
 // maker: an account's row, or none for the operator; and the account,

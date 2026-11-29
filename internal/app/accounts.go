@@ -634,7 +634,9 @@ func (a *Accounts) change(ctx context.Context, u account.Username, fn func(*stor
 // Ownership moves only by TransferOwner: a change to or from the owner is
 // an *Invalid{FieldRole, NotAllowed} that wraps
 // account.ErrOwnerByTransfer. No account u is a *NotFound; an r that is
-// not a role, a bug, and an error.
+// not a role, a bug, and an error. A role that, under the site's
+// settings, may no longer make invites withdraws for good every invite
+// the account made that still works.
 func (a *Accounts) SetRole(ctx context.Context, by Actor, u account.Username, r account.Role) error {
 	if r.String() == "" {
 		return fmt.Errorf("app.Accounts.SetRole was given the role %d, which is not a role, %s", r, bug)
@@ -651,6 +653,15 @@ func (a *Accounts) SetRole(ctx context.Context, by Actor, u account.Username, r 
 		}
 		if err := setRole(ctx, q, acct.ID, r); err != nil {
 			return err
+		}
+		set, err := settingsIn(ctx, q)
+		if err != nil {
+			return err
+		}
+		if account.CanInvite(acct.Role, set) && !account.CanInvite(r, set) {
+			if err := revokeInvitesOf(ctx, q, log.ops, a.logger, acct.ID, a.clock(), revokedRole); err != nil {
+				return err
+			}
 		}
 		return log.record(ctx, acct.ID, Event{Kind: EventRoleChanged, Detail: DetailRole(r), Actor: by})
 	})
@@ -679,7 +690,8 @@ func setState(ctx context.Context, q *storedb.Queries, id auth.UserID, st accoun
 // and records nothing. The site's owner is a *Conflict wrapping
 // ErrOwnerDisabled; a pending account, whose application is approved or
 // declined instead, a *Conflict wrapping ErrAwaitingApproval; and no
-// account u a *NotFound.
+// account u a *NotFound. Every invite the account made that still works
+// is withdrawn for good, so that none works again once it is turned on.
 func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) error {
 	return a.change(ctx, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
 		if acct.Role == account.RoleOwner {
@@ -699,6 +711,9 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 			return err
 		}
 		if err := revokeDevices(ctx, q, acct.ID, DeviceCookie{}); err != nil {
+			return err
+		}
+		if err := revokeInvitesOf(ctx, q, log.ops, a.logger, acct.ID, a.clock(), revokedTurnedOff); err != nil {
 			return err
 		}
 		return log.record(ctx, acct.ID, Event{Kind: EventDisabled, Actor: by})

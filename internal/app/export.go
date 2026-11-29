@@ -231,6 +231,15 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 	if err != nil {
 		return exportDocument{}, fmt.Errorf("the account's invites cannot be read from the database: %w", err)
 	}
+	// An invite works only while its maker may make invites: none of an
+	// account that may not is open.
+	set, err := settingsIn(ctx, q)
+	if err != nil {
+		return exportDocument{}, err
+	}
+	if !account.CanInvite(acct.Role, set) {
+		invites = nil
+	}
 	for _, i := range invites {
 		doc.Invites = append(doc.Invites, exportInvite{
 			Created: time.UnixMilli(i.CreatedAt).UTC(), Expires: time.UnixMilli(i.ExpiresAt).UTC(), Uses: int(i.Uses),

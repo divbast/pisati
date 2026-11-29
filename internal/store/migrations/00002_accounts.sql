@@ -60,6 +60,10 @@ CREATE TABLE users (
 -- owner before it promotes the next, in one transaction.
 CREATE UNIQUE INDEX users_one_owner ON users (role) WHERE role = 'owner';
 
+-- For the accounts of a role, whose invites a change of the site's
+-- settings may withdraw.
+CREATE INDEX users_by_role ON users (role);
+
 -- For the accounts an invite made, which lose it when it is deleted, and
 -- for the sweep, which gives back the use of an invite whose account it
 -- deletes.

@@ -5,6 +5,7 @@ package app_test
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -358,7 +359,8 @@ func TestInviteRedeem(t *testing.T) {
 
 // TestInviteDead: an invite that has run out of time, been withdrawn, been
 // used up, or whose maker is turned off, works for nothing, and nor does
-// a token no invite has; the one of a maker turned on again works again.
+// a token no invite has; nor, as it was withdrawn for good, does the one
+// of a maker turned on again.
 func TestInviteDead(t *testing.T) {
 	t.Parallel()
 
@@ -394,9 +396,7 @@ func TestInviteDead(t *testing.T) {
 	if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, ada.Username); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.invites.Check(t.Context(), madeByAda); err != nil {
-		t.Errorf("its maker turned on again: %v", err)
-	}
+	w.wantDead(t, "its maker turned on again, as it was withdrawn for good", madeByAda)
 }
 
 // TestInviteLastUseRace: two visitors who use the last use of an invite
@@ -503,8 +503,7 @@ func TestInviteSweep(t *testing.T) {
 }
 
 // TestInviteRevoke: an account withdraws its own invites, with any full
-// session, stepped up or not, and whatever the invites setting says now;
-// no one else's, which are *NotFound to it, as the operator's are. The
+// session, stepped up or not; no one else's, which are *NotFound to it, as the operator's are. The
 // operator withdraws any. An account's withdrawal is told to the
 // operator's log once, with the maker's public ID; one of an invite
 // withdrawn already changes nothing.
@@ -519,7 +518,6 @@ func TestInviteRevoke(t *testing.T) {
 	inv, tok := w.make(t, by, app.InviteSpec{Uses: 1})
 	adas, _ := w.make(t, &app.MakerSession{Session: as}, app.InviteSpec{Uses: 1})
 	opInvite, _ := w.make(t, operator, app.InviteSpec{Uses: 1})
-	w.mode(t, account.SignupClosed, account.InvitesByAdmins)
 	w.clock.set(at.Add(auth.StepUpWindow + time.Minute))
 	stale := w.session(t, renewWith(t, w.sessions, ula.ID, auth.MethodPasswordTOTP, firefoxOnMac).Value)
 	w.clock.set(at.Add(2*auth.StepUpWindow + time.Minute))
@@ -563,9 +561,11 @@ func TestInviteRevoke(t *testing.T) {
 // TestInviteDiesWithItsMakersRight: an account's invite works only while
 // its maker may make invites, as account.CanInvite says of its role and
 // the invites setting now: a user's dies when the setting moves from
-// everyone to admins, and an admin's when it is made a user, for its page
-// and for a sign-up alike; each works again once its maker may again. The
-// operator's works through both.
+// everyone to admins, an admin's when it is made a user, and an admin's
+// when its account is turned off, for its page and for a sign-up alike,
+// each withdrawn for good and told to the operator's log by its public ID.
+// None works again once its maker may make invites again. The operator's
+// works through all of it.
 func TestInviteDiesWithItsMakersRight(t *testing.T) {
 	t.Parallel()
 
@@ -636,13 +636,69 @@ func TestInviteDiesWithItsMakersRight(t *testing.T) {
 	works("the operator's, once ada is a user", ops)
 	w.signUp(t, form("by-op-again", "", ops))
 
-	w.mode(t, account.SignupClosed, account.InvitesByEveryone)
-	works("a user's, once everyone makes invites again", ulas)
-	works("ada's, once everyone makes invites again", adas)
-	if ended(us, ulas) || ended(as, adas) {
-		t.Error("an invite whose maker may make invites again shows as ended")
+	dot, ds := w.maker(t, "dot", account.RoleAdmin)
+	_, dots := w.make(t, &app.MakerSession{Session: ds}, app.InviteSpec{Uses: 5})
+	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, dot.Username); err != nil {
+		t.Fatal(err)
 	}
-	w.signUp(t, form("by-ula", "", ulas))
+	w.wantDead(t, "an admin's, once its account is turned off", dots)
+	works("the operator's, once dot is turned off", ops)
+
+	for _, r := range []struct {
+		logs     *logBuffer
+		tok      auth.Token
+		why, who string
+	}{
+		{w.inviteLogs, ulas, "the site's settings no longer let its maker's role make invites", "ula's"},
+		{w.accountLogs, adas, "its maker's new role may not make invites", "ada's"},
+		{w.accountLogs, dots, "its maker's account was turned off", "dot's"},
+	} {
+		wantRevokedLogged(t, w, r.logs, r.tok, r.why, r.who)
+	}
+
+	w.mode(t, account.SignupClosed, account.InvitesByEveryone)
+	if err := w.accounts.SetRole(t.Context(), app.ActorOperatorCLI, ada.Username, account.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, dot.Username); err != nil {
+		t.Fatal(err)
+	}
+	w.wantDead(t, "a user's, once everyone makes invites again", ulas)
+	w.wantDead(t, "ada's, once she is an admin again", adas)
+	w.wantDead(t, "dot's, once dot is turned on again", dots)
+	if !ended(us, ulas) {
+		t.Error("a user's invite withdrawn for good shows as working")
+	}
+	works("the operator's, through all of it", ops)
+}
+
+// wantRevokedLogged fails the test unless logs holds exactly one record
+// that the invite tok, who's, was withdrawn for good, for why, naming its
+// public ID.
+func wantRevokedLogged(t *testing.T, w *signupWorld, logs *logBuffer, tok auth.Token, why, who string) {
+	t.Helper()
+	digest := tok.Digest()
+	var public string
+	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT public_id FROM invites WHERE token_hash = ?`, digest[:]).
+		Scan(&public); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for line := range strings.Lines(logs.String()) {
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("a record that is not JSON: %q", line)
+		}
+		if rec["msg"] == "invite withdrawn for good, as its maker may no longer make invites" && rec["invite"] == public {
+			n++
+			if rec["why"] != why || rec["level"] != "INFO" {
+				t.Errorf("%s invite's record says %v at %v, want %q at INFO", who, rec["why"], rec["level"], why)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d records of %s invite withdrawn for good, want 1", n, who)
+	}
 }
 
 // TestInvitesPage: an account's invites page gets every invite of its

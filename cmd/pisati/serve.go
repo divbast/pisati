@@ -462,7 +462,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	settings, err := app.NewSettings(st.db)
+	settings, err := app.NewSettings(st.db, h.Clock, log)
 	if err != nil {
 		return nil, err
 	}
