@@ -729,6 +729,9 @@ func (p *Passkeys) SignInFinish(ctx context.Context, a PasskeyAttempt) (Result, 
 		if r, err = p.signIn.signedIn(ctx, q, at, proved.acct, auth.MethodPasskey, a.Agent, a.Session, a.Device); err != nil {
 			return err
 		}
+		if err := withdrawnBy(ctx, q, r, a.Flow, proved.acct.ID); err != nil {
+			return err
+		}
 		if err := p.used(ctx, q, proved.acct.ID, proved.key, proved.cred); err != nil {
 			return err
 		}
@@ -919,6 +922,9 @@ func (p *Passkeys) secondStep(ctx context.Context, q *storedb.Queries, at *attem
 	r, err := s.finish(ctx, q, at, acct, auth.MethodPasskey, a.Agent, a.Session, a.Device)
 	if err != nil {
 		return r, err
+	}
+	if err := withdrawnBy(ctx, q, r, a.Flow, acct.ID); err != nil {
+		return nil, err
 	}
 	if err := p.used(ctx, q, acct.ID, proved.key, proved.cred); err != nil {
 		return nil, err

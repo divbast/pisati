@@ -964,8 +964,10 @@ func (o *OIDC) signInWith(ctx context.Context, c ProviderCallback, st *ProviderS
 			refused = refusedAccount
 			return nil
 		}
-		r, err = o.signInAs(ctx, q, at, acct, pr.mfa, c)
-		return err
+		if r, err = o.signInAs(ctx, q, at, acct, pr.mfa, c); err != nil {
+			return err
+		}
+		return withdrawnBy(ctx, q, r, c.Flow, acct.ID)
 	})
 	switch {
 	case errors.Is(err, errInviteDead):

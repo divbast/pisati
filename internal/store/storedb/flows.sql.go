@@ -193,6 +193,28 @@ func (q *Queries) DeleteSetUpFlow(ctx context.Context, idHash []byte) error {
 	return err
 }
 
+const deleteTwinSecondSteps = `-- name: DeleteTwinSecondSteps :execrows
+DELETE FROM flows
+WHERE prev_hash = ?1 AND user_id = ?2 AND kind = 'second-step' AND spent_at IS NULL
+`
+
+type DeleteTwinSecondStepsParams struct {
+	PrevHash []byte
+	UserID   sql.NullInt64
+}
+
+// DeleteTwinSecondSteps deletes the account user_id's unspent second
+// steps begun from the flow whose ID hashes to prev_hash, as a step begun
+// again from the same flow, in the same browser, replaces them, and
+// returns how many it deleted.
+func (q *Queries) DeleteTwinSecondSteps(ctx context.Context, arg DeleteTwinSecondStepsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteTwinSecondSteps, arg.PrevHash, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteUserSecondSteps = `-- name: DeleteUserSecondSteps :many
 DELETE FROM flows WHERE user_id = ? AND kind = 'second-step'
 RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, created_at
@@ -364,8 +386,10 @@ func (q *Queries) GetFlow(ctx context.Context, arg GetFlowParams) (GetFlowRow, e
 }
 
 const insertFlow = `-- name: InsertFlow :one
-INSERT INTO flows (id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, created_at, expires_at)
-VALUES (?, ?, ?, x'', ?, ?, ?, ?, ?)
+INSERT INTO flows (
+    id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, prev_hash, created_at, expires_at
+)
+VALUES (?, ?, ?, x'', ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -376,6 +400,7 @@ type InsertFlowParams struct {
 	FirstFactor  sql.NullString
 	AgentBrowser string
 	AgentSystem  string
+	PrevHash     []byte
 	CreatedAt    int64
 	ExpiresAt    int64
 }
@@ -391,6 +416,7 @@ func (q *Queries) InsertFlow(ctx context.Context, arg InsertFlowParams) (int64, 
 		arg.FirstFactor,
 		arg.AgentBrowser,
 		arg.AgentSystem,
+		arg.PrevHash,
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)

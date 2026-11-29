@@ -190,8 +190,8 @@ func (q *Queries) DeleteSweptSecurityEvents(ctx context.Context, arg DeleteSwept
 }
 
 const insertNotice = `-- name: InsertNotice :exec
-INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, withdrawn_by, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertNoticeParams struct {
@@ -200,13 +200,15 @@ type InsertNoticeParams struct {
 	Kind         string
 	AgentBrowser sql.NullString
 	AgentSystem  sql.NullString
+	WithdrawnBy  []byte
 	CreatedAt    int64
 	ExpiresAt    int64
 }
 
 // InsertNotice raises a notice for user_id, which its sessions show until
 // expires_at, naming the browser and system of what it tells of, when its
-// kind names one.
+// kind names one, and the flow whose sign-in to the account would
+// withdraw it, NULL for none.
 func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) error {
 	_, err := q.db.ExecContext(ctx, insertNotice,
 		arg.PublicID,
@@ -214,6 +216,7 @@ func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) erro
 		arg.Kind,
 		arg.AgentBrowser,
 		arg.AgentSystem,
+		arg.WithdrawnBy,
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)
@@ -334,6 +337,23 @@ func (q *Queries) NewestSecurityEvents(ctx context.Context, arg NewestSecurityEv
 		return nil, err
 	}
 	return items, nil
+}
+
+const passNoticeWithdrawal = `-- name: PassNoticeWithdrawal :exec
+UPDATE notices SET withdrawn_by = ?1 WHERE withdrawn_by = ?2
+`
+
+type PassNoticeWithdrawalParams struct {
+	NewHash []byte
+	OldHash []byte
+}
+
+// PassNoticeWithdrawal hands the notices the flow whose ID hashes to
+// old_hash would withdraw to the flow whose ID hashes to new_hash, which
+// replaces it in its browser.
+func (q *Queries) PassNoticeWithdrawal(ctx context.Context, arg PassNoticeWithdrawalParams) error {
+	_, err := q.db.ExecContext(ctx, passNoticeWithdrawal, arg.NewHash, arg.OldHash)
+	return err
 }
 
 const securityLogHead = `-- name: SecurityLogHead :one
@@ -521,4 +541,24 @@ func (q *Queries) SweepableSecurityEvents(ctx context.Context, arg SweepableSecu
 		return nil, err
 	}
 	return items, nil
+}
+
+const withdrawNotices = `-- name: WithdrawNotices :execrows
+DELETE FROM notices WHERE withdrawn_by = ?1 AND user_id = ?2
+`
+
+type WithdrawNoticesParams struct {
+	WithdrawnBy []byte
+	UserID      int64
+}
+
+// WithdrawNotices deletes the notices of user_id that the flow whose ID
+// hashes to withdrawn_by withdraws, as it signs that account in, and
+// returns how many it deleted.
+func (q *Queries) WithdrawNotices(ctx context.Context, arg WithdrawNoticesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, withdrawNotices, arg.WithdrawnBy, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

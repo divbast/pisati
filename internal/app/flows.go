@@ -600,26 +600,47 @@ func (f *Flows) start(ctx context.Context, q *storedb.Queries, ops *opLog, prev 
 			return http.Cookie{}, ErrAccountGone
 		}
 	}
+	var prevHash []byte
 	if old := prev.Digest(); old != (auth.Digest{}) {
+		prevHash = old[:]
 		replaced, err := q.DeleteFlow(ctx, old[:])
 		if err != nil {
 			return http.Cookie{}, fmt.Errorf("the browser's flow before this one cannot be deleted from the database: %w", err)
+		}
+		// A notice the browser's flow would have withdrawn by a sign-in, the
+		// new flow withdraws by one in its place.
+		if err := q.PassNoticeWithdrawal(ctx, storedb.PassNoticeWithdrawalParams{NewHash: digest[:], OldHash: old[:]}); err != nil {
+			return http.Cookie{}, fmt.Errorf("the notices the browser's flow before this one names cannot be passed on in "+
+				"the database: %w", err)
 		}
 		log := f.log.in(q, ops)
 		for _, r := range replaced {
 			// A new second step for the same account is the browser giving
 			// that password again: the step it replaces tells of nothing.
+			// Any other flow tells of it, until it signs the account in.
 			if user, ok := passwordUnfinished(storedb.SweepFlowsRow(r)); ok && (k != FlowSecondStep || who != ForUser(user)) {
-				if err := noticeUnfinished(ctx, log, user, storedb.SweepFlowsRow(r)); err != nil {
+				if err := noticeUnfinished(ctx, log, user, storedb.SweepFlowsRow(r), digest); err != nil {
 					return http.Cookie{}, err
 				}
+			}
+		}
+		// A second step begun twice at once from the same flow, as by a
+		// form sent twice, leaves the one begun last: the other's password
+		// was the same browser's, and tells of nothing.
+		if user, mine := who.User(); mine && k == FlowSecondStep {
+			if _, err := q.DeleteTwinSecondSteps(ctx, storedb.DeleteTwinSecondStepsParams{
+				PrevHash: old[:], UserID: sql.NullInt64{Int64: int64(user), Valid: true},
+			}); err != nil {
+				return http.Cookie{}, fmt.Errorf("the account's second steps begun from the browser's flow cannot be deleted "+
+					"from the database: %w", err)
 			}
 		}
 	}
 	first := firstFactorColumn(st)
 	id, err := q.InsertFlow(ctx, storedb.InsertFlowParams{
 		IDHash: digest[:], Kind: k.String(), UserID: who.column(), FirstFactor: first, AgentBrowser: agent.Browser.String(),
-		AgentSystem: agent.System.String(), CreatedAt: now.UnixMilli(), ExpiresAt: now.Add(k.Lifetime()).UnixMilli(),
+		AgentSystem: agent.System.String(), PrevHash: prevHash, CreatedAt: now.UnixMilli(),
+		ExpiresAt: now.Add(k.Lifetime()).UnixMilli(),
 	})
 	if err != nil {
 		return http.Cookie{}, fmt.Errorf("the new flow cannot be saved in the database: %w", err)
@@ -654,13 +675,32 @@ func passwordUnfinished(g storedb.SweepFlowsRow) (auth.UserID, bool) {
 
 // noticeUnfinished raises NoticeSecondStepFailed for user, through log,
 // for g, a second step after its right password that will never come to
-// its code, naming when the step began and the browser it began in.
-func noticeUnfinished(ctx context.Context, log *logTx, user auth.UserID, g storedb.SweepFlowsRow) error {
+// its code, naming when the step began and the browser it began in. by,
+// when it is not the zero Digest, is the ID's hash of the flow that
+// replaced g in its browser, whose sign-in to user withdraws the notice,
+// as signedInFrom does.
+func noticeUnfinished(ctx context.Context, log *logTx, user auth.UserID, g storedb.SweepFlowsRow, by auth.Digest) error {
 	agent, err := agentOf(g.AgentBrowser, g.AgentSystem)
 	if err != nil {
 		return fmt.Errorf("a flow in the database cannot be read: %w", err)
 	}
-	return log.notice(ctx, user, NoticeSecondStepFailed, time.UnixMilli(g.CreatedAt).UTC(), agent)
+	return log.raise(ctx, user, NoticeSecondStepFailed, time.UnixMilli(g.CreatedAt).UTC(), agent, by)
+}
+
+// signedInFrom withdraws, through q, the notices that the browser's flow,
+// whose token is flow, withdraws now that it has signed user in: those
+// that tell of a second step of user's that the flow replaced, in the
+// same browser, which a sign-in by the same person in another way leaves
+// unfinished.
+func signedInFrom(ctx context.Context, q *storedb.Queries, flow auth.Token, user auth.UserID) error {
+	d := flow.Digest()
+	if d == (auth.Digest{}) {
+		return nil
+	}
+	if _, err := q.WithdrawNotices(ctx, storedb.WithdrawNoticesParams{WithdrawnBy: d[:], UserID: int64(user)}); err != nil {
+		return fmt.Errorf("the notices the sign-in withdraws cannot be deleted from the database: %w", err)
+	}
+	return nil
 }
 
 // seal stores plain, a flow as encodeFlow writes it, sealed for the row
@@ -1089,7 +1129,7 @@ func endSecondSteps(ctx context.Context, log *logTx, user auth.UserID, which ste
 	}
 	for _, g := range ended {
 		if owner, ok := passwordUnfinished(g); ok {
-			if err := noticeUnfinished(ctx, log, owner, g); err != nil {
+			if err := noticeUnfinished(ctx, log, owner, g, auth.Digest{}); err != nil {
 				return err
 			}
 		}
@@ -1120,7 +1160,7 @@ func (f *Flows) Sweep(ctx context.Context) (int, error) {
 		log := f.log.in(q, ops)
 		for _, g := range gone {
 			if user, ok := passwordUnfinished(g); ok {
-				if err := noticeUnfinished(ctx, log, user, g); err != nil {
+				if err := noticeUnfinished(ctx, log, user, g, auth.Digest{}); err != nil {
 					return 0, err
 				}
 			}

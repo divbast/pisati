@@ -33,6 +33,7 @@ type Flow struct {
 	FirstFactor  sql.NullString
 	AgentBrowser string
 	AgentSystem  string
+	PrevHash     []byte
 	CreatedAt    int64
 	ExpiresAt    int64
 }
@@ -74,6 +75,7 @@ type Notice struct {
 	Kind         string
 	AgentBrowser sql.NullString
 	AgentSystem  sql.NullString
+	WithdrawnBy  []byte
 	CreatedAt    int64
 	ExpiresAt    int64
 }

@@ -514,7 +514,7 @@ func (s *SignIn) rightPassword(ctx context.Context, q *storedb.Queries, at *atte
 	case account.NextSignIn:
 		r, err := s.finish(ctx, q, at, acct, auth.MethodPassword, a.Agent, a.Session, a.Device)
 		if _, in := r.(*SignedIn); in && err == nil {
-			err = s.flows.endSetUp(ctx, q, a.Flow)
+			err = errors.Join(withdrawnBy(ctx, q, r, a.Flow, acct.ID), s.flows.endSetUp(ctx, q, a.Flow))
 		}
 		return r, err
 	default:
@@ -733,6 +733,9 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attem
 	r, err := s.finish(ctx, q, at, acct, m, c.Agent, c.Session, c.Device)
 	if err != nil {
 		return r, err
+	}
+	if err := withdrawnBy(ctx, q, r, c.Flow, acct.ID); err != nil {
+		return nil, err
 	}
 	return r, s.flows.Spend(ctx, q, claim)
 }
@@ -1432,6 +1435,16 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, at *attempt, ac
 		return &Throttled{RetryAfter: wait}, errThrottled
 	}
 	return s.signedIn(ctx, q, at, acct, m, agent, old, device)
+}
+
+// withdrawnBy withdraws, through q, the notices that flow, the browser's
+// flow a sign-in ends, withdraws, as signedInFrom says, when r, what the
+// sign-in came to, signed user in.
+func withdrawnBy(ctx context.Context, q *storedb.Queries, r Result, flow auth.Token, user auth.UserID) error {
+	if _, in := r.(*SignedIn); !in {
+		return nil
+	}
+	return signedInFrom(ctx, q, flow, user)
 }
 
 // signedIn signs acct, an active account as the transaction q runs in

@@ -528,6 +528,15 @@ func (t *logTx) insert(ctx context.Context, user auth.UserID, e Event) (time.Tim
 // records its events before it marks the account set up. A kind that is
 // not one of the constants is a bug, and an error.
 func (t *logTx) notice(ctx context.Context, user auth.UserID, kind NoticeKind, at time.Time, agent auth.Agent) error {
+	return t.raise(ctx, user, kind, at, agent, auth.Digest{})
+}
+
+// raise is notice, for a notice that the flow whose ID hashes to by
+// withdraws by a sign-in to user, as signedInFrom does: none for the zero
+// Digest.
+func (t *logTx) raise(ctx context.Context, user auth.UserID, kind NoticeKind, at time.Time, agent auth.Agent,
+	by auth.Digest,
+) error {
 	if err := t.log.Made(); err != nil {
 		return err
 	}
@@ -566,6 +575,9 @@ func (t *logTx) notice(ctx context.Context, user auth.UserID, kind NoticeKind, a
 	if kind.namesAgent() {
 		p.AgentBrowser = nullable(agent.Browser.String())
 		p.AgentSystem = nullable(agent.System.String())
+	}
+	if by != (auth.Digest{}) {
+		p.WithdrawnBy = by[:]
 	}
 	if err := t.q.InsertNotice(ctx, p); err != nil {
 		return fmt.Errorf("the notice %s cannot be stored: %w", kind, err)

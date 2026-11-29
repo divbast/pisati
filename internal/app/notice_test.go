@@ -338,6 +338,9 @@ func TestSecondStepFailedOnlyAfterAPassword(t *testing.T) {
 // that a new flow replaces in the same browser, other than a new second
 // step for the same account, raises the notice as its expiry would have;
 // a spent step's replacement, and the same account's new one, raise none.
+// Once the browser's flows, each replacing the one before, end in a
+// sign-in to the account, the notice is withdrawn: its own person signed
+// in there.
 func TestSecondStepFailedWhenReplaced(t *testing.T) {
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
@@ -364,8 +367,9 @@ func TestSecondStepFailedWhenReplaced(t *testing.T) {
 	w.wantNotices(t, "bob's step replaced by alice's", bob.ID, failedRow(began.Add(2*time.Second), firefoxOnMac))
 	w.wantSignedIn(t, w.second(t, tok, w.totpCode(t, key), firefoxOnMac), alice.ID, auth.MethodPasswordTOTP,
 		account.ScopeFull)
+	w.wantNotices(t, "alice signed in in that browser", alice.ID)
 	w.toSecondStep(t, "bob", tok)
-	w.wantNotices(t, "alice's spent step replaced", alice.ID, failedRow(began.Add(time.Second), firefoxOnMac))
+	w.wantNotices(t, "alice's spent step replaced", alice.ID)
 
 	// A flow of another kind for the same account replaces the step too.
 	w.clock.set(began.Add(2 * time.Minute))
@@ -374,6 +378,5 @@ func TestSecondStepFailedWhenReplaced(t *testing.T) {
 		totpSetup(t)); err != nil {
 		t.Fatal(err)
 	}
-	w.wantNotices(t, "alice's step replaced by a set-up", alice.ID, failedRow(began.Add(time.Second), firefoxOnMac),
-		failedRow(began.Add(2*time.Minute), firefoxOnMac))
+	w.wantNotices(t, "alice's step replaced by a set-up", alice.ID, failedRow(began.Add(2*time.Minute), firefoxOnMac))
 }

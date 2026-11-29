@@ -10,9 +10,19 @@ RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, cr
 -- InsertFlow stores a new flow and returns its ID. Its payload is empty,
 -- for SetFlowPayload to replace in the same transaction: the payload is
 -- sealed for the row's ID, which is known only now.
-INSERT INTO flows (id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, created_at, expires_at)
-VALUES (?, ?, ?, x'', ?, ?, ?, ?, ?)
+INSERT INTO flows (
+    id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, prev_hash, created_at, expires_at
+)
+VALUES (?, ?, ?, x'', ?, ?, ?, ?, ?, ?)
 RETURNING id;
+
+-- name: DeleteTwinSecondSteps :execrows
+-- DeleteTwinSecondSteps deletes the account user_id's unspent second
+-- steps begun from the flow whose ID hashes to prev_hash, as a step begun
+-- again from the same flow, in the same browser, replaces them, and
+-- returns how many it deleted.
+DELETE FROM flows
+WHERE prev_hash = sqlc.arg(prev_hash) AND user_id = sqlc.arg(user_id) AND kind = 'second-step' AND spent_at IS NULL;
 
 -- name: SetFlowPayload :execrows
 -- SetFlowPayload stores payload, sealed, as the state of the flow id, and

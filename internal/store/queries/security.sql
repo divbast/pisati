@@ -103,9 +103,22 @@ INSERT INTO security_log_key (id, sealed) VALUES (1, ?);
 -- name: InsertNotice :exec
 -- InsertNotice raises a notice for user_id, which its sessions show until
 -- expires_at, naming the browser and system of what it tells of, when its
--- kind names one.
-INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+-- kind names one, and the flow whose sign-in to the account would
+-- withdraw it, NULL for none.
+INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, withdrawn_by, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: PassNoticeWithdrawal :exec
+-- PassNoticeWithdrawal hands the notices the flow whose ID hashes to
+-- old_hash would withdraw to the flow whose ID hashes to new_hash, which
+-- replaces it in its browser.
+UPDATE notices SET withdrawn_by = sqlc.arg(new_hash) WHERE withdrawn_by = sqlc.arg(old_hash);
+
+-- name: WithdrawNotices :execrows
+-- WithdrawNotices deletes the notices of user_id that the flow whose ID
+-- hashes to withdrawn_by withdraws, as it signs that account in, and
+-- returns how many it deleted.
+DELETE FROM notices WHERE withdrawn_by = sqlc.arg(withdrawn_by) AND user_id = sqlc.arg(user_id);
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes

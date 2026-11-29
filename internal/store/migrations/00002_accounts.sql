@@ -163,6 +163,9 @@ CREATE INDEX one_time_links_by_expiry ON one_time_links (expires_at);
 -- names. first_factor is what a second step's sign-in proved before it,
 -- as its sealed state says too, and NULL for every other kind, so that
 -- the sweep tells a password's unfinished step from the provider's.
+-- prev_hash is the ID's hash of the flow this one replaced in its browser,
+-- NULL for none, so that a step begun twice at once in one browser leaves
+-- one step, not two.
 CREATE TABLE flows (
     id INTEGER PRIMARY KEY,
     id_hash BLOB NOT NULL UNIQUE,
@@ -174,12 +177,17 @@ CREATE TABLE flows (
     first_factor TEXT CHECK (first_factor IN ('password', 'provider')),
     agent_browser TEXT NOT NULL CHECK (agent_browser IN ('other', 'firefox', 'chrome', 'safari', 'edge', 'opera', 'samsung')),
     agent_system TEXT NOT NULL CHECK (agent_system IN ('other', 'windows', 'macos', 'ios', 'android', 'linux', 'chromeos')),
+    prev_hash BLOB,
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
     CHECK ((kind = 'second-step') = (first_factor IS NOT NULL))
 ) STRICT;
 
 CREATE INDEX flows_by_user ON flows (user_id);
+
+-- For the second steps a browser began from the same flow, which a new
+-- one replaces.
+CREATE INDEX flows_by_prev ON flows (prev_hash) WHERE prev_hash IS NOT NULL;
 
 -- For the sweep, which deletes the flows that have expired.
 CREATE INDEX flows_by_expiry ON flows (expires_at);
@@ -324,13 +332,20 @@ CREATE TABLE notices (
     kind TEXT NOT NULL CHECK (kind IN ('method-changed', 'recovery', 'second-step-failed', 'new-browser')),
     agent_browser TEXT CHECK (agent_browser IN ('other', 'firefox', 'chrome', 'safari', 'edge', 'opera', 'samsung')),
     agent_system TEXT CHECK (agent_system IN ('other', 'windows', 'macos', 'ios', 'android', 'linux', 'chromeos')),
+    withdrawn_by BLOB,
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
     CHECK ((kind IN ('second-step-failed', 'new-browser')) = (agent_browser IS NOT NULL AND agent_system IS NOT NULL)),
-    CHECK ((agent_browser IS NULL) = (agent_system IS NULL))
+    CHECK ((agent_browser IS NULL) = (agent_system IS NULL)),
+    CHECK (withdrawn_by IS NULL OR kind = 'second-step-failed')
 ) STRICT;
 
 CREATE INDEX notices_by_user ON notices (user_id);
+
+-- For the notices a sign-in withdraws: withdrawn_by is the ID's hash of
+-- the flow that replaced, in the same browser, the second step a notice
+-- tells of, and a sign-in to the account by that flow withdraws it.
+CREATE INDEX notices_by_withdrawer ON notices (withdrawn_by) WHERE withdrawn_by IS NOT NULL;
 
 -- For the sweep, which deletes the notices that have expired.
 CREATE INDEX notices_by_expiry ON notices (expires_at);
