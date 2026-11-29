@@ -4,6 +4,7 @@
 package web_test
 
 import (
+	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -109,7 +110,7 @@ func TestNoSecretLogged(t *testing.T) {
 	}
 	signedIn := requestCookie(sess.Name, sess.Value)
 	send(http.MethodGet, "/account", "", chromeWindows, signedIn)
-	tampered := sess.Value[:len(sess.Value)-2] + "AA"
+	tampered := forged(sess.Value)
 	send(http.MethodGet, "/", "", firefoxMacUA, requestCookie(sessionCookie, tampered))
 	send(http.MethodPost, "/logout", "", firefoxMacUA, signedIn)
 	// A recovery code in place of the code, from another browser.
@@ -163,6 +164,42 @@ func TestNoSecretLogged(t *testing.T) {
 					t.Errorf("the record %v holds a code, in %s", r, k)
 				}
 			}
+		}
+	}
+}
+
+// forged returns value, a session token as its cookie spells it, with
+// each of its last two characters replaced by one it is not, so that it
+// is still the spelling of a token, and never the token itself.
+func forged(value string) string {
+	n := len(value)
+	// The last character of 32 bytes in unpadded base64 holds 4 bits, so
+	// it takes A or E, which leave the others clear.
+	other := func(c, a, b byte) string {
+		if c == a {
+			return string(b)
+		}
+		return string(a)
+	}
+	return value[:n-2] + other(value[n-2], 'A', 'B') + other(value[n-1], 'A', 'E')
+}
+
+// TestForgedNeverTheToken: the cookie TestNoSecretLogged forges differs
+// from the token it is forged from, whatever that token's last two
+// characters are, the ones it replaces among them, and is still the
+// spelling of a token.
+func TestForgedNeverTheToken(t *testing.T) {
+	t.Parallel()
+
+	head := strings.Repeat("x", 41)
+	for _, tail := range []string{"AA", "AE", "BA", "QM", "_w"} {
+		value := head + tail
+		got := forged(value)
+		if got == value || got[:len(head)] != head {
+			t.Errorf("forged(...%s) = ...%s, want the same head and another tail", tail, got[len(head):])
+		}
+		if b, err := base64.RawURLEncoding.Strict().DecodeString(got); err != nil || len(b) != 32 {
+			t.Errorf("forged(...%s) = ...%s, which spells no token: %d bytes, %v", tail, got[len(head):], len(b), err)
 		}
 	}
 }
