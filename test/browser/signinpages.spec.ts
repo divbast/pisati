@@ -25,7 +25,11 @@ test.describe.configure({ timeout: 120_000 });
 test.describe("at localhost, where the site offers passkeys", () => {
   test.use({ host: "localhost" });
 
-  test("the sign-in page with its passkey", async ({ page }) => {
+  test("the sign-in page with its passkey", async ({ page, browserName }) => {
+    test.skip(
+      browserName === "webkit" && process.platform === "linux",
+      "Playwright's WebKit on Linux has no WebAuthn, so the page shows no passkey button; Chromium covers the ceremony and the Mac's WebKit the look",
+    );
     await page.goto("/login");
     await expect(page.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
     await expectEveryLook(page, "sign-in-passkey");
