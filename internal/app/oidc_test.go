@@ -605,7 +605,7 @@ func TestUsernameFromProvider(t *testing.T) {
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	w.account(t, "taken", account.RoleUser, account.StateActive)
-	for _, preferred := range []any{"taken", "Not A Name!", "admin", nil} {
+	for i, preferred := range []any{"taken", "Not A Name!", "admin", nil} {
 		claims := map[string]any{"sub": "subject-" + strings.ReplaceAll(fmtAny(preferred), " ", "-")}
 		if preferred != nil {
 			claims["preferred_username"] = preferred
@@ -621,7 +621,7 @@ func TestUsernameFromProvider(t *testing.T) {
 		if inv, ok := errors.AsType[*app.Invalid](err); !ok || inv.Field != app.FieldUsername || inv.Reason != app.Taken {
 			t.Errorf("a taken name chosen: %v, want *Invalid of the username, taken", err)
 		}
-		name := "chosen-" + string(rune('a'+len(w.oidcLogs.String())%26))
+		name := "chosen-" + string(rune('a'+i))
 		r, err = w.oidc.ChooseUsername(t.Context(), app.ProviderUsername{Flow: flow, Username: name, Agent: firefoxOnMac})
 		if err != nil {
 			t.Fatal(err)
