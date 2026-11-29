@@ -8,7 +8,7 @@ ARG PISATI_VERSION=0.1.0
 # built.
 #
 # The newest stable Go. Only the binary leaves this stage.
-ARG GO_IMAGE=dhi.io/golang:1.27.4-debian13-dev@sha256:776023be6bf046b08228674d7b8253acbc08e29caa67d77c844863fe40908e06
+ARG GO_IMAGE=dhi.io/golang:1.27.4-debian13-dev@sha256:9a8a57d2e4e8b8539d502f819a8fd9d2827b2fe9da344b0d9a10ecff708165cf
 # Node's LTS, in the -dev variant, which builds the stylesheets and
 # scripts under web/. Only the build's output leaves this stage.
 ARG NODE_IMAGE=dhi.io/node:26.13.1-debian13-dev@sha256:f7800804f9c0084c0ed7f71076466977225a55b3a669af5921f376721e1c763d
