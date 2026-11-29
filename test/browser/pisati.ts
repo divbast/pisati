@@ -112,15 +112,21 @@ async function healthy(healthz: string): Promise<boolean> {
 }
 
 /**
- * Waits until healthz answers 200, failing when child exits first or
- * the deadline, a time as Date.now() gives it, passes.
+ * Waits until healthz answers 200 while child still runs, failing when
+ * child exits first or the deadline, a time as Date.now() gives it,
+ * passes. child is asked of before and after each answer: a port another
+ * test's Pisati holds answers healthz too, and a child that lost the race
+ * for it has exited.
  */
 async function waitUntilHealthy(
   child: ChildProcess,
   healthz: string,
   deadline: number,
 ): Promise<void> {
-  if (await healthy(healthz)) {
+  if (exited(child)) {
+    throw new Error(`pisati serve exited before it was healthy, with ${describeExit(child)}`);
+  }
+  if ((await healthy(healthz)) && !exited(child)) {
     return;
   }
   if (exited(child)) {

@@ -5,10 +5,11 @@
 // opens: each page reports each violation the browser raises to the test
 // process at once, through a binding, so that nothing a page stores, and
 // nothing that clears a page's storage, as Clear-Site-Data does at a
-// sign-out or a deletion, can lose one. Not counted are the violations
-// raised while a screenshot is taken (expectScreenshot): WebKit reports
-// the style element Playwright adds to hide the text caret, which Pisati
-// does not send.
+// sign-out or a deletion, can lose one. Not counted, in WebKit alone, are
+// the inline style-src reports raised while a screenshot is taken
+// (expectScreenshot): WebKit reports the style element Playwright adds to
+// hide the text caret, which Pisati does not send. Every other violation
+// counts, then as at any other time.
 
 import type { BrowserContext, Page } from "@playwright/test";
 
@@ -18,6 +19,8 @@ declare global {
     pisatiReportViolation?: (line: string) => Promise<void>;
     /** Set while a screenshot is taken. */
     pisatiShooting?: boolean;
+    /** The directive whose violations a test raises on purpose, if any. */
+    pisatiExpected?: string;
   }
 }
 
@@ -29,10 +32,12 @@ const watched = new WeakMap<BrowserContext, string[]>();
 
 /**
  * Has every page of context report each content-security-policy
- * violation it raises, but while a screenshot is taken, to the test
- * process, which violationsOf then gives.
+ * violation it raises, but WebKit's inline style-src reports while a
+ * screenshot is taken, to the test process, which violationsOf then
+ * gives.
  */
 export async function watchViolations(context: BrowserContext): Promise<void> {
+  const webkit = context.browser()?.browserType().name() === "webkit";
   const seen: string[] = [];
   watched.set(context, seen);
   await context.exposeBinding(binding, (_source: unknown, line: unknown) => {
@@ -40,15 +45,26 @@ export async function watchViolations(context: BrowserContext): Promise<void> {
       seen.push(line);
     }
   });
-  await context.addInitScript(() => {
-    document.addEventListener("securitypolicyviolation", (event: unknown) => {
-      if (event instanceof SecurityPolicyViolationEvent && window.pisatiShooting !== true) {
-        void window.pisatiReportViolation?.(
-          `${event.effectiveDirective} blocked ${event.blockedURI}`,
-        );
-      }
-    });
-  });
+  await context.addInitScript(
+    ({ dropCaret }: Readonly<{ dropCaret: boolean }>) => {
+      document.addEventListener("securitypolicyviolation", (event: unknown) => {
+        if (!(event instanceof SecurityPolicyViolationEvent)) {
+          return;
+        }
+        const caret =
+          dropCaret &&
+          window.pisatiShooting === true &&
+          event.effectiveDirective.startsWith("style-src") &&
+          event.blockedURI === "inline";
+        if (!caret && event.effectiveDirective !== window.pisatiExpected) {
+          void window.pisatiReportViolation?.(
+            `${event.effectiveDirective} blocked ${event.blockedURI}`,
+          );
+        }
+      });
+    },
+    { dropCaret: webkit },
+  );
 }
 
 /**
@@ -68,6 +84,16 @@ export async function settleViolations(context: BrowserContext): Promise<void> {
 export async function violationsOf(context: BrowserContext): Promise<readonly string[]> {
   await settleViolations(context);
   return [...(watched.get(context) ?? ["the context was never watched"])];
+}
+
+/**
+ * Marks page as raising, on purpose, violations of directive: those are
+ * not reported, and every other is.
+ */
+export async function expecting(page: Page, directive: string): Promise<void> {
+  await page.evaluate((d) => {
+    window.pisatiExpected = d;
+  }, directive);
 }
 
 /** Marks page as being shot: its violations are not reported until shot. */

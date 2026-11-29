@@ -429,22 +429,21 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 // renew starts a new session of the account user, signed in with m from
 // agent, begun as how says, inside the transaction q runs in, so that a
 // caller signs a session in together with what goes with it. The session
-// has a new ID
-// and public ID, and records m, the time as when it first signed in,
-// agent, the account's role, and a step-up at the time when m counts as
-// one for the account. It leaves every other session as it is, but that
-// it ends those of the account that have expired, and, of its live ones,
-// all but the SessionsPerAccount most recently used: a caller signing a
-// user in destroys the session the request came with itself, so that an
-// ID known before never names the new session. ops gets the records of
-// the session started and of each it ended.
+// has a new ID and public ID, and records m, the time as when it first
+// signed in, agent, the account's role, and a step-up at the time when m
+// counts as one for the account. It leaves every other session as it is,
+// but that it ends those of the account that have expired, and, of its
+// live ones, all but the SessionsPerAccount most recently used: a caller
+// signing a user in destroys the session the request came with itself, so
+// that an ID known before never names the new session. ops gets the
+// records of the session started and of each it ended.
 //
 // An account turned off gets no session: a *Conflict. A user that is not
 // positive, or names no account, an m that is not one of auth's methods,
 // or is auth.MethodRecovered, which only Rotate gives a session, an agent
 // whose browser or system is not one of auth's, and a how that is none of
-// the ways, or startLink for any method but auth.MethodEnrolment, are
-// each a bug, and an error; so is a random source that fails.
+// the ways, or startLink for any method but auth.MethodEnrolment, are each
+// a bug, and an error; so is a random source that fails.
 func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, user auth.UserID, m auth.Method,
 	agent auth.Agent, how sessionStart,
 ) (http.Cookie, error) {
@@ -719,14 +718,14 @@ func sessionOf(r storedb.GetSessionRow, digest auth.Digest) (Session, error) {
 }
 
 // Rotate gives sess, a session Load returned, a new ID, and returns its
-// cookie, with Max-Age what is left of the session's absolute lifetime.
-// It changes the session's row in place: the session keeps its public ID,
-// when it was made, first signed in and last used, its browser and
-// system, and the notices it has dismissed. It records m as how the
-// session last proved who it is,
-// does with its step-up what su says, and records the account's role as
-// it is now as the role the session has seen, so that RotateDue is false
-// again. The ID sess was loaded by no longer names a session.
+// cookie, with Max-Age what is left of the session's absolute lifetime. It
+// changes the session's row in place: the session keeps its public ID,
+// when it was made, first signed in and last used, its browser and system,
+// and the notices it has dismissed. It records m as how the session last
+// proved who it is, does with its step-up what su says, and records the
+// account's role as it is now as the role the session has seen, so that
+// RotateDue is false again. The ID sess was loaded by no longer names a
+// session.
 //
 // A session that has ended since it was loaded, or that another request
 // has rotated since, is ErrSessionGone, and nothing is changed. The zero

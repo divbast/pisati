@@ -169,6 +169,35 @@ func TestSecurityLogQueryPlans(t *testing.T) {
 // wantPlans fails the test unless the plan of each query of queries, from
 // file, that want names holds the step want gives it, and no plan scans a
 // table.
+// planOf returns the steps of the plan SQLite makes for query, named
+// name.
+func planOf(t *testing.T, s *store.Store, name, query string) []string {
+	t.Helper()
+	// A NULL for each parameter: the plan is made before any is bound.
+	args := make([]any, strings.Count(query, "?"))
+	rows, err := s.DB().QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		t.Errorf("EXPLAIN QUERY PLAN of %s: %v", name, err)
+		return nil
+	}
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
 func wantPlans(t *testing.T, s *store.Store, file string, queries map[string]string, want map[string]string) {
 	t.Helper()
 	for name, index := range want {
@@ -177,28 +206,7 @@ func wantPlans(t *testing.T, s *store.Store, file string, queries map[string]str
 			t.Errorf("%s has no query %s", file, name)
 			continue
 		}
-		// A NULL for each parameter: the plan is made before any is bound.
-		args := make([]any, strings.Count(query, "?"))
-		rows, err := s.DB().QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
-		if err != nil {
-			t.Errorf("EXPLAIN QUERY PLAN of %s: %v", name, err)
-			continue
-		}
-		var plan []string
-		for rows.Next() {
-			var id, parent, unused int
-			var detail string
-			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-				t.Fatal(err)
-			}
-			plan = append(plan, detail)
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		if err := rows.Close(); err != nil {
-			t.Fatal(err)
-		}
+		plan := planOf(t, s, name, query)
 		joined := strings.Join(plan, "; ")
 		if !strings.Contains(joined, index) {
 			t.Errorf("%s's plan is %q, want it to search %s", name, joined, index)

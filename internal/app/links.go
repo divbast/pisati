@@ -98,8 +98,8 @@ const (
 	ResetAtOnce
 )
 
-// String returns t as the operator's log spells it: when-link-used or
-// at-once; "" for the zero ResetTime and any value no constant names.
+// String returns t's name: when-link-used or at-once; "" for the zero
+// ResetTime and any value no constant names.
 func (t ResetTime) String() string {
 	switch t {
 	case ResetWhenLinkUsed:

@@ -256,9 +256,9 @@ func (a *Accounts) CreateWithLink(ctx context.Context, by Actor, n NewAccount) (
 	return made, link, nil
 }
 
-// Reset makes a one-time link that resets how the account u signs in, as
-// k says, for the operator, by, to pass on, and returns the account and
-// the link; its link before, if any, no longer works. When at is
+// Reset makes a one-time link that resets how the account u signs in, as k
+// says, for the operator, by, to pass on, and returns the account and the
+// link; its link before, if any, no longer works. When at is
 // ResetWhenLinkUsed, it changes nothing else, as OWASP's Forgot Password
 // cheat sheet asks: the account keeps its password, its sessions and the
 // browsers it signed in from until the link is spent (Links.Use). When at
@@ -267,18 +267,18 @@ func (a *Accounts) CreateWithLink(ctx context.Context, by Actor, n NewAccount) (
 // resets, ends every session, forgets every browser, ends the pending
 // second steps and records the reset, whatever was left to remove; the
 // link then sets the account up again, and its spend records no second
-// reset. A reset of the password alone,
-// ResetPassword, keeps every other way the account signs in, so only an
-// account that keeps a second factor beside a new password may have one:
-// its authenticator app, or a passkey or a provider that proves two
-// factors without the password it has; any other, one with a password
-// alone or with no password, is a *Conflict wrapping
-// ErrResetNeedsMethods, through ErrResetNoSecondFactor or
-// ErrResetNoPassword, which say which, and ResetMethods serves it. An account turned off, which could not use the link, is a
-// *Conflict wrapping ErrResetTurnedOff, and no account u a *NotFound. A k
-// that is none of the kinds, an at that is none of the times, and an
-// actor but the operator, the one the link's reset is recorded by, are
-// each a bug, and an error that changes nothing.
+// reset. A reset of the password alone, ResetPassword, keeps every other
+// way the account signs in, so only an account that keeps a second factor
+// beside a new password may have one: its authenticator app, or a passkey
+// or a provider that proves two factors without the password it has; any
+// other, one with a password alone or with no password, is a *Conflict
+// wrapping ErrResetNeedsMethods, through ErrResetNoSecondFactor or
+// ErrResetNoPassword, which say which, and ResetMethods serves it. An
+// account turned off, which could not use the link, is a *Conflict
+// wrapping ErrResetTurnedOff, and no account u a *NotFound. A k that is
+// none of the kinds, an at that is none of the times, and an actor but the
+// operator, the one the link's reset is recorded by, are each a bug, and
+// an error that changes nothing.
 func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k ResetKind, at ResetTime) (account.Account,
 	IssuedLink, error,
 ) {
@@ -327,13 +327,13 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 // create makes the account n describes, by, inside the transaction tx is
 // the security log of, so that a caller makes it together with what goes
 // with it, and records account-created in its security log through tx, as
-// every event of the transaction is. The account has a new
-// public ID and WebAuthn user handle, no sign-in method, and has not set
-// up how it signs in; it holds n's note and invite, if any. A username that an account has, or that a deleted
-// account's tombstone keeps, is an *Invalid{FieldUsername, Taken}; an
-// owner while there is one, a *Conflict wrapping ErrOwnerExists. An n
-// with a field missing, or
-// made by an actor its origin does not have, is a bug, and an error.
+// every event of the transaction is. The account has a new public ID and
+// WebAuthn user handle, no sign-in method, and has not set up how it signs
+// in; it holds n's note and invite, if any. A username that an account
+// has, or that a deleted account's tombstone keeps, is an
+// *Invalid{FieldUsername, Taken}; an owner while there is one, a *Conflict
+// wrapping ErrOwnerExists. An n with a field missing, or made by an actor
+// its origin does not have, is a bug, and an error.
 func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount) (account.Account, error) {
 	if err := n.check(by); err != nil {
 		return account.Account{}, err
@@ -813,9 +813,9 @@ func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Usern
 // swept account was never public, so it leaves no tombstone, and its
 // username is free again; the invite that made it, if any, gets its use
 // back, in the same transaction, and its sessions end with it, as every
-// row of an account does. It returns how many it deleted, the oldest first,
-// at most 500 in each write transaction. On an error it returns the error
-// and how many it had deleted before it.
+// row of an account does. It returns how many it deleted, the oldest
+// first, at most 500 in each write transaction. On an error it returns the
+// error and how many it had deleted before it.
 func (a *Accounts) SweepUnenrolled(ctx context.Context) (int, error) {
 	if err := a.Made(); err != nil {
 		return 0, err

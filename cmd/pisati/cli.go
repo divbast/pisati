@@ -76,7 +76,7 @@ type cli struct {
 	Backup   backupCmd   `cmd:"" help:"Copy the database to a new file. pisati serve can keep running. The copy does not hold the main key, so keep a copy of the main key too: pisati serve refuses to start with a restored database whose main key it does not have."`
 	Restore  restoreCmd  `cmd:"" help:"Replace the database with a copy that pisati backup made. Stop pisati serve first. Pisati then needs the main key that was in use when the copy was made."`
 	Keys     keysCmd     `cmd:"" help:"Change the encryption keys: the main key, and the data keys that the main key encrypts."`
-	User     userCmd     `cmd:"" help:"Look after the accounts: make one, reset how one signs in, list them, show one, change an account's role, turn an account off or on, move the site's ownership, and sign accounts out. pisati serve can keep running."`
+	User     userCmd     `cmd:"" help:"Look after the accounts: make one, reset how one signs in, list them, show one, change an account's role, turn an account off or on, move the site's ownership, sign accounts out, and delete one. pisati serve can keep running."`
 	Invite   inviteCmd   `cmd:"" help:"Make invites, each a link that makes accounts whatever the sign-up mode is; list every invite, and withdraw any. pisati serve can keep running."`
 	Signup   signupCmd   `cmd:"" help:"List the applications waiting for approval, and approve or decline them. pisati serve can keep running."`
 	Settings settingsCmd `cmd:"" help:"Show or change the site's settings: who may sign up, and who may make invites. pisati serve can keep running."`

@@ -678,8 +678,15 @@ func TestPasskeyNameFieldsBounded(t *testing.T) {
 	p.passkey(alice)
 	full := p.signIn(alice, auth.MethodPasswordTOTP, firefoxOnMac)
 	want := strconv.Itoa(account.MaxPasskeyNameChars)
+	p.passkey(alice)
 	_, doc := p.page("/account", http.StatusOK, full)
-	for _, f := range byAttr(doc, "input", "name", "name") {
+	// One rename field for each of alice's two passkeys, so that the check
+	// below has fields to check.
+	fields := byAttr(doc, "input", "name", "name")
+	if len(fields) != 2 {
+		t.Fatalf("the security page has %d rename fields, want one for each of the 2 passkeys", len(fields))
+	}
+	for _, f := range fields {
 		if got, _ := attr(f, "maxlength"); got != want {
 			t.Errorf("a rename field's maxlength is %q, want %s", got, want)
 		}

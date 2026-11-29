@@ -445,7 +445,11 @@ WHERE id IN (
         coalesce(old.revoked_at, old.expires_at),
         CASE WHEN old.uses >= old.max_uses THEN coalesce(old.last_used_at, old.expires_at) ELSE old.expires_at END
     ) <= ?1
-    ORDER BY old.id
+    ORDER BY min(
+        old.expires_at,
+        coalesce(old.revoked_at, old.expires_at),
+        CASE WHEN old.uses >= old.max_uses THEN coalesce(old.last_used_at, old.expires_at) ELSE old.expires_at END
+    )
     LIMIT ?2
 )
 `

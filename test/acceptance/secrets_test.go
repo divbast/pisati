@@ -81,6 +81,8 @@ func TestSecretsNeverLogged(t *testing.T) {
 	}
 	secrets := []secret{
 		{"the setup token", token},
+		// The site takes the token without its padding too.
+		{"the setup token, unpadded", strings.TrimRight(token, "=")},
 		{"the link's token", strings.TrimPrefix(link, "/link/")},
 	}
 	for _, a := range []account{owen, alice} {

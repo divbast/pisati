@@ -15,8 +15,8 @@ import (
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// Settings reads and changes the site's settings that the operator
-// changes with the CLI, which the database keeps in one row. It reads them from
+// Settings reads and changes the site's settings that the operator changes
+// with the CLI, which the database keeps in one row. It reads them from
 // the database every time, and keeps nothing, so that a change the CLI
 // makes beside a running pisati serve applies at once. Its methods are
 // safe for concurrent use. The zero Settings has no database: its methods

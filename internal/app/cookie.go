@@ -34,13 +34,13 @@ const hostPrefix = "__Host-"
 // Pisati's own apart. Production names stay generic.
 const localPrefix = "pisati-"
 
-// cookieSpec is how one of Pisati's cookies is named and set, as every
-// one of them is: HttpOnly, SameSite=Lax, Path=/ and no Domain. Served
-// over https, its name is its stem with the __Host- prefix, and it is
-// Secure. Over plain http on localhost, which serves development alone,
-// its name is the stem with the pisati- prefix and it is not Secure: a __Host- cookie must
-// be Secure, and Safari refuses a Secure cookie from http://localhost.
-// The zero cookieSpec names no cookie.
+// cookieSpec is how one of Pisati's cookies is named and set, as every one
+// of them is: HttpOnly, SameSite=Lax, Path=/ and no Domain. Served over
+// https, its name is its stem with the __Host- prefix, and it is Secure.
+// Over plain http on localhost, which serves development alone, its name
+// is the stem with the pisati- prefix and it is not Secure: a __Host-
+// cookie must be Secure, and Safari refuses a Secure cookie from
+// http://localhost. The zero cookieSpec names no cookie.
 type cookieSpec struct {
 	name   string
 	secure bool

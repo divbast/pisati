@@ -141,6 +141,16 @@ CREATE TABLE invites (
 
 CREATE INDEX invites_by_maker ON invites (maker_id);
 
+-- For the sweep, which deletes the invites that ended long enough ago:
+-- an invite ends when it runs out of time, is withdrawn, or has its last
+-- use taken, whichever comes first, and SweepInvites asks by that end in
+-- these words.
+CREATE INDEX invites_by_end ON invites (min(
+    expires_at,
+    coalesce(revoked_at, expires_at),
+    CASE WHEN uses >= max_uses THEN coalesce(last_used_at, expires_at) ELSE expires_at END
+));
+
 -- The one-time links the CLI prints, each kept only as its token's hash:
 -- one that sets up a new account (enrol), or one that, once it is used,
 -- resets an account's password (password) or every way it signs in
@@ -358,6 +368,9 @@ CREATE INDEX notices_by_expiry ON notices (expires_at);
 -- For the sweep, which deletes the accounts never set up, the oldest
 -- first.
 CREATE INDEX users_unenrolled ON users (created_at) WHERE enrolled_at IS NULL;
+
+-- For the list of the applications waiting, the oldest first.
+CREATE INDEX users_applications ON users (created_at, id) WHERE state = 'pending' AND enrolled_at IS NOT NULL;
 
 -- The data keys become one keyset, which the main key encrypts as a
 -- whole. Nothing ever sealed a value with a key of data_keys, so the

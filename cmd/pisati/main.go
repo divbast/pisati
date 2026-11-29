@@ -13,7 +13,8 @@
 //	pisati keys rewrap --new-main-key-file=PATH  encrypt the data keys with a new main key
 //	pisati keys rotate                           make a new data key
 //	pisati user create | reset | list | show | role | disable | enable |
-//	            transfer-owner | sign-out        look after the accounts
+//	            transfer-owner | sign-out | delete
+//	                                             look after the accounts
 //	pisati invite create | list | revoke         make, list and withdraw invites
 //	pisati signup list | approve | decline       look at the applications
 //	pisati settings show | set                   show or change the site's settings

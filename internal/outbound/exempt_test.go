@@ -360,3 +360,48 @@ func (c *closeCount) Close() error {
 	c.closed++
 	return nil
 }
+
+// FuzzNewExemptHost: a URL is taken only with an http or https scheme, a
+// host and a port of 1 to 65535 or none, and the same URL makes the same
+// exempt host, whatever case the ASCII letters of its scheme and host
+// are in.
+func FuzzNewExemptHost(f *testing.F) {
+	for _, s := range []string{
+		"https://idp.example", "http://IDP.example:8080/realm", "ftp://x", "https://", "http://x:0",
+		"http://x:65536", "https://[::1]:8443", "http://10.0.0.5:8080", "http://\u03d0",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		u, err := url.Parse(s)
+		if err != nil {
+			return
+		}
+		ex, err := outbound.NewExemptHost(u)
+		if err != nil {
+			if !errors.Is(err, outbound.ErrInvalid) || ex != (outbound.ExemptHost{}) {
+				t.Fatalf("NewExemptHost(%q) = %v, %v; want the zero ExemptHost and ErrInvalid", s, ex, err)
+			}
+			return
+		}
+		scheme := strings.ToLower(u.Scheme)
+		if (scheme != "http" && scheme != "https") || u.Hostname() == "" || ex == (outbound.ExemptHost{}) {
+			t.Fatalf("NewExemptHost(%q) = %v, which breaks a rule", s, ex)
+		}
+		// ASCII letters alone: other scripts' case does not come back as it
+		// was, as the Greek ϐ's upper case is Β, whose lower case is β.
+		asciiUpper := func(s string) string {
+			return strings.Map(func(r rune) rune {
+				if r >= 'a' && r <= 'z' {
+					return r - 'a' + 'A'
+				}
+				return r
+			}, s)
+		}
+		upper := *u
+		upper.Scheme, upper.Host = asciiUpper(u.Scheme), asciiUpper(u.Host)
+		if again, err := outbound.NewExemptHost(&upper); err != nil || again != ex {
+			t.Fatalf("NewExemptHost of %q in upper case = %v, %v; want %v", s, again, err, ex)
+		}
+	})
+}

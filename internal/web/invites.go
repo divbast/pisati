@@ -80,11 +80,11 @@ type invitesView struct {
 	invites           []app.Invite
 }
 
-// parseUses returns s, the uses' field as typed, as a count of 1 to 3
-// digits, or false for anything else: a sign, a space or a fourth digit
-// included, which no number field sends.
+// parseUses returns s, the uses' field as typed, as a count of 1 to as
+// many digits as app.MaxInviteUses has, or false for anything else: a
+// sign, a space or a digit more included, which no number field sends.
 func parseUses(s string) (int, bool) {
-	if len(s) < 1 || len(s) > 3 {
+	if len(s) < 1 || len(s) > len(strconv.Itoa(app.MaxInviteUses)) {
 		return 0, false
 	}
 	for _, c := range []byte(s) {

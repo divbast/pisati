@@ -13,7 +13,7 @@ import (
 const listApplications = `-- name: ListApplications :many
 SELECT id, username, application_note, created_at FROM users
 WHERE state = 'pending' AND enrolled_at IS NOT NULL
-    AND (created_at > ?1 OR (created_at = ?1 AND id > ?2))
+    AND (created_at, id) > (?1, ?2)
 ORDER BY created_at, id
 LIMIT ?3
 `

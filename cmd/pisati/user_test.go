@@ -287,6 +287,13 @@ func accountCommands() [][]string {
 		{"user", "transfer-owner", "alice"},
 		{"user", "sign-out", "alice"},
 		{"user", "sign-out", "--all"},
+		{"user", "delete", "alice"},
+		{"invite", "create"},
+		{"invite", "list"},
+		{"invite", "revoke", "aaaaaaaaaaaaaaaaaaaaaaaaaa"},
+		{"signup", "list"},
+		{"signup", "approve", "alice"},
+		{"signup", "decline", "alice"},
 		{"settings", "show"},
 		{"settings", "set", "signup-mode", "approval"},
 	}

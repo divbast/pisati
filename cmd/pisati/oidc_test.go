@@ -188,7 +188,8 @@ func TestNoProviderByDefault(t *testing.T) {
 
 // TestNoOutboundWithoutOIDC serves with the default settings, and asks
 // for every page that would reach a provider: a listener standing in for
-// the network sees no connection. With a provider on that listener, the
+// the network sees no connection, and nor does the proxy the test
+// process's environment names, which TestMain stands in for. With a provider on that listener, the
 // same request reaches it, so the test sees a connection where one is
 // made.
 func TestNoOutboundWithoutOIDC(t *testing.T) {
@@ -196,6 +197,14 @@ func TestNoOutboundWithoutOIDC(t *testing.T) {
 		stand := newStandIn(t)
 		s := newSite(t)
 		withSetupToken(t, s)
+		// Any client that honours the proxy settings, as net/http's
+		// default one does, sends its every request to TestMain's proxy.
+		before := proxied.Load()
+		t.Cleanup(func() {
+			if n := proxied.Load() - before; n != 0 {
+				t.Errorf("%d connections reached the proxy the environment names, want none", n)
+			}
+		})
 		v := s.serve(t)
 		base := fmt.Sprintf("http://127.0.0.1:%d", s.public)
 		if status, body := get(t, http.MethodGet, base+"/login"); status != http.StatusOK || strings.Contains(body,
@@ -291,7 +300,9 @@ func TestLoadClientSecret(t *testing.T) {
 		want string
 	}{
 		"too large": {
-			path: func(t *testing.T) string { return writeClientSecret(t, strings.Repeat("s", 1025), 0o400) },
+			path: func(t *testing.T) string {
+				return writeClientSecret(t, clientSecretSeed+strings.Repeat("s", 1025-len(clientSecretSeed)), 0o400)
+			},
 			want: "because it holds more than 1,024 bytes, which is far more than a client secret needs. Check that " +
 				"it is the right file. Pisati does not show what it holds",
 		},
@@ -305,7 +316,9 @@ func TestLoadClientSecret(t *testing.T) {
 		},
 	} {
 		_, err := loadClientSecret(t.Context(), config.FromFile{Path: tc.path(t)}, nil, log)
-		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "sss") {
+		// Every case's file holds the seed, but the directory's: no refusal
+		// shows it.
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), clientSecretSeed) {
 			t.Errorf("%s: %v; want an error saying %q", name, err, tc.want)
 		}
 	}

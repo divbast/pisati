@@ -6,7 +6,7 @@
 -- which the next page continues from its last account.
 SELECT id, username, application_note, created_at FROM users
 WHERE state = 'pending' AND enrolled_at IS NOT NULL
-    AND (created_at > sqlc.arg(after_created) OR (created_at = sqlc.arg(after_created) AND id > sqlc.arg(after_id)))
+    AND (created_at, id) > (sqlc.arg(after_created), sqlc.arg(after_id))
 ORDER BY created_at, id
 LIMIT sqlc.arg(batch);
 

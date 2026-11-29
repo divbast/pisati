@@ -18,8 +18,7 @@ const MaxProviderNameChars = 40
 
 // OIDC is the OpenID Connect provider visitors may sign in with: none
 // while Issuer is unset, as by default. In a Config from Load with an
-// Issuer, ClientID, ClientSecret and Name are set too; Scopes always
-// holds openid.
+// Issuer, ClientID, ClientSecret and Name are set too.
 type OIDC struct {
 	// Issuer is the provider's issuer URL, which its discovery document
 	// names exactly.
@@ -30,8 +29,9 @@ type OIDC struct {
 	// FromCredential with an Issuer, and NoSecret without one, when none
 	// is given.
 	ClientSecret SecretSource
-	// Scopes are the scopes Pisati asks for, openid profile by default;
-	// openid is added when they leave it out.
+	// Scopes are the scopes the settings give, openid profile by default.
+	// They may leave openid out: app.NewOIDC asks for it whatever they
+	// say.
 	Scopes []string
 	// Name is what the sign-in button and the security page call the
 	// provider: 1 to MaxProviderNameChars characters.

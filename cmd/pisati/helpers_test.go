@@ -244,7 +244,7 @@ func settle(t *testing.T) {
 	t.Helper()
 	var err error
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if err = goleak.Find(); err == nil {
+		if err = goleak.Find(ignoreProxy); err == nil {
 			return
 		}
 	}
