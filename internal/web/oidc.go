@@ -222,12 +222,13 @@ func (s *Site) linkOIDC(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
+	current := s.currentPasskeyOf(r, form, sess)
 	req := app.ProviderRequest{
 		Purpose: app.PurposeLink, Session: sess, Agent: auth.ReadAgent(r.UserAgent()), Flow: flow,
-		Current: s.currentPasskeyOf(r, form, sess), Device: deviceCookie(r, s.throttle),
+		Current: current, Device: deviceCookie(r, s.throttle),
 	}
 	res, err := s.oidc.Start(r.Context(), req)
-	if s.passkeyRefused(w, r, linkProviderForm, err) {
+	if s.passkeyRefused(w, r, refusedOn(linkProviderForm, sess, current), err) {
 		return
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
@@ -243,8 +244,9 @@ func (s *Site) unlinkOIDC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
-	c, err := s.oidc.Unlink(r.Context(), sess, s.currentPasskeyOf(r, form, sess), deviceCookie(r, s.throttle))
-	if s.passkeyRefused(w, r, unlinkProviderForm, err) {
+	current := s.currentPasskeyOf(r, form, sess)
+	c, err := s.oidc.Unlink(r.Context(), sess, current, deviceCookie(r, s.throttle))
+	if s.passkeyRefused(w, r, refusedOn(unlinkProviderForm, sess, current), err) {
 		return
 	}
 	s.changed(w, &c)

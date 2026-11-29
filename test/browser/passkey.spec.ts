@@ -235,3 +235,38 @@ test("the code page of an account with a passkey offers it beside the code", asy
   await settle(page);
   await expectNoAxeViolations(page);
 });
+
+test("an account with an app and a passkey, and no password, confirms with either", async ({
+  page,
+  context,
+  pisati,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "only Chromium has a virtual authenticator");
+  await virtualAuthenticator(page);
+  await enrolling(context, pisati.url);
+  await page.goto("/enrol");
+  await savePassword(page, phrase);
+  await setUpApp(page);
+  await saveCodes(page);
+  await page.locator("#add-passkey-current").fill(phrase);
+  await passkeys(page).getByRole("button", { name: "Add a passkey" }).click();
+  await page.getByLabel("Name").fill("Phone");
+  await page.getByRole("button", { name: "Create a passkey" }).click();
+  await expect(page).toHaveURL("/account?changed");
+  await page.locator("#remove-password-current").fill(phrase);
+  await page.getByRole("button", { name: "Remove password" }).click();
+  await expect(page).toHaveURL("/account?changed");
+
+  // Each form that asks for the app's code offers the passkey beside it.
+  const app = page.getByRole("region", { name: "Authenticator app" });
+  await expect(app.locator("#remove-totp-current")).toBeVisible();
+  const removal = app.locator('form[action="/account/totp/remove"][data-passkey]');
+  const withPasskey = { name: "Or confirm it's you with a passkey" } as const;
+  await expect(removal.getByRole("button", withPasskey)).toBeVisible();
+  await settle(page);
+  await expectNoAxeViolations(page);
+  await removal.getByRole("button", withPasskey).click();
+  await expect(page).toHaveURL("/account?changed");
+  await expect(app).toContainText("Not set up");
+});

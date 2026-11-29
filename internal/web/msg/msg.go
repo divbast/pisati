@@ -254,6 +254,11 @@ func StepUpAfterRecovery(l Lang, at time.Time) string {
 	return l.text().stepUpAfterRecovery(DateTime(l, at))
 }
 
+// ConfirmWithPasskey offers one of the account's passkeys in place of its
+// app's code, beside the code field of a form that asks for the current
+// credential of an account with an app and a passkey, and no password.
+func ConfirmWithPasskey(l Lang) string { return l.text().confirmWithPasskey() }
+
 // TOTPTitle is the name and heading of the page that sets up an
 // authenticator app.
 func TOTPTitle(l Lang) string { return l.text().totpTitle() }

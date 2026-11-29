@@ -273,7 +273,7 @@ type TypedCurrent struct {
 }
 
 // PasskeyCurrent is an assertion of one of the account's passkeys, for an
-// account with neither a password nor an app: Flow, the token of the
+// account that TakesPasskey says takes one: Flow, the token of the
 // browser's flow cookie, which names the step-up ceremony StepUpOptions
 // began, and Response, the JSON of its PublicKeyCredential.
 type PasskeyCurrent struct {
@@ -1064,8 +1064,43 @@ func (p *Passkeys) SetUpTOTP(ctx context.Context, s Session, current Current, pr
 	return c, nil
 }
 
+// RemoveTOTP removes the authenticator app of s's account, and its
+// recovery codes, as Manage.RemoveTOTP does, when current is one of the
+// account's passkeys, which an account with no password, an app and a
+// passkey gives in place of the app's code: the assertion the step-up
+// ceremony in the browser's flow asked for, checked in the transaction
+// that removes the app, and counted nowhere. It returns the gate's
+// errors, as Manage's changes do; the removal's, as Manage.RemoveTOTP
+// returns them; *Forbidden for a typed credential, which
+// Manage.RemoveTOTP takes, and for an account that takes no passkey; and
+// the passkey's answers: a response that is none is *Invalid of
+// FieldPasskey with Malformed, and a passkey that proves nothing *Invalid
+// of FieldPasskey with Wrong.
+func (p *Passkeys) RemoveTOTP(ctx context.Context, s Session, current Current, device DeviceCookie) (http.Cookie, error) {
+	if err := p.ready(); err != nil {
+		return http.Cookie{}, err
+	}
+	if err := sensitive(s, p.clock()); err != nil {
+		return http.Cookie{}, err
+	}
+	if _, typed := current.(*TypedCurrent); typed || !TakesPasskey(s.Account()) {
+		return http.Cookie{}, &Forbidden{}
+	}
+	if err := removal(s.Account(), account.RemoveTOTP); err != nil {
+		return http.Cookie{}, err
+	}
+	pr, err := p.proofOf(ctx, s, current, device)
+	if err != nil {
+		return http.Cookie{}, err
+	}
+	return remover{store: p.store, signIn: p.signIn, log: p.log, sessions: p.sessions}.remove(ctx, s, pr, device,
+		account.RemoveTOTP, auth.FactorTOTP, func(q *storedb.Queries, user auth.UserID) error {
+			return p.creds.clearTOTP(ctx, q, user)
+		})
+}
+
 // proofOf returns the proof of current, the current credential a form
-// gave for s's account, as Asks says it asks for one: a typed one through
+// gave for s's account, as Asks and TakesPasskey say it takes one: a typed one through
 // SignIn's proveCurrent; a passkey's assertion as a proof its change's
 // transaction checks against the step-up ceremony its flow names. A
 // credential of another kind is *Forbidden.
@@ -1078,7 +1113,7 @@ func (p *Passkeys) proofOf(ctx context.Context, s Session, current Current, devi
 		}
 		return p.signIn.proveCurrent(ctx, s, c.Value, device)
 	case *PasskeyCurrent:
-		if c == nil || Asks(a) != AskPasskey {
+		if c == nil || !TakesPasskey(a) {
 			return nil, &Forbidden{}
 		}
 		parsed, err := parseAssertion(strings.NewReader(c.Response))

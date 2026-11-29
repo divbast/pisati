@@ -66,11 +66,9 @@ templ providerSection(l msg.Lang, v accountView) {
 		<h2 id="provider-heading">{ v.provider }</h2>
 		if v.linked {
 			<p>{ msg.ProviderLinked(l, v.provider) }</p>
-			@changePasskeyForm(l, v.asks, accountUnlinkPath, unlinkProviderForm, msg.UnlinkButton(l), "provider-heading",
-				v.fieldProblem.on(unlinkProviderForm))
+			@changePasskeyForm(l, v, accountUnlinkPath, unlinkProviderForm, msg.UnlinkButton(l), "provider-heading")
 		} else {
-			@changePasskeyForm(l, v.asks, accountLinkPath, linkProviderForm, msg.LinkButton(l), "provider-heading",
-				v.fieldProblem.on(linkProviderForm))
+			@changePasskeyForm(l, v, accountLinkPath, linkProviderForm, msg.LinkButton(l), "provider-heading")
 		}
 	</section>
 }

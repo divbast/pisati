@@ -66,20 +66,9 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 		} else {
 			<p>{ msg.TOTPOff(l) }</p>
 		}
-		if v.asks == app.AskPasskey {
-			@changePasskeyForm(l, v.asks, accountTOTPPath, setUpTOTPForm, msg.SetUpButton(l), "",
-				v.fieldProblem.on(setUpTOTPForm))
-		} else {
-			<form method="post" action={ templ.SafeURL(accountTOTPPath) }>
-				@currentFieldWith(l, v.asks, setUpTOTPForm, v.fieldProblem.on(setUpTOTPForm))
-				<button type="submit">{ msg.SetUpButton(l) }</button>
-			</form>
-		}
+		@changePasskeyForm(l, v, accountTOTPPath, setUpTOTPForm, msg.SetUpButton(l), "")
 		if v.totp {
-			<form method="post" action={ templ.SafeURL(accountTOTPRemovePath) }>
-				@currentFieldWith(l, v.asks, removeTOTPForm, v.fieldProblem.on(removeTOTPForm))
-				<button type="submit">{ msg.RemoveButton(l) }</button>
-			</form>
+			@changePasskeyForm(l, v, accountTOTPRemovePath, removeTOTPForm, msg.RemoveButton(l), "")
 		}
 	</section>
 	if v.codes {
@@ -208,15 +197,14 @@ templ passkeysSection(l msg.Lang, v accountView) {
 						<p>{ k.added }</p>
 						<p>{ k.lastUsed }</p>
 						@renamePasskeyFormOf(l, k, v.fieldProblem.on(renamePasskeyForm(k.id)))
-						@changePasskeyForm(l, v.asks, passkeyPath(k.id, "remove"), removePasskeyForm(k.id),
-							msg.RemoveButton(l), "passkey-"+k.id, v.fieldProblem.on(removePasskeyForm(k.id)))
+						@changePasskeyForm(l, v, passkeyPath(k.id, "remove"), removePasskeyForm(k.id),
+							msg.RemoveButton(l), "passkey-"+k.id)
 					</li>
 				}
 			</ul>
 		}
 		if v.canAdd {
-			@changePasskeyForm(l, v.asks, accountPasskeysPath, addPasskeyForm, msg.AddPasskeyButton(l), "",
-				v.fieldProblem.on(addPasskeyForm))
+			@changePasskeyForm(l, v, accountPasskeysPath, addPasskeyForm, msg.AddPasskeyButton(l), "")
 		}
 	</section>
 }
@@ -247,22 +235,26 @@ templ renamePasskeyFormOf(l msg.Lang, k passkeyItem, problem string) {
 	</form>
 }
 
-// changePasskeyForm is a form that changes the account's passkeys, posting
-// to action, named form, its button labelled label and described by
-// describedBy when it is not "": a plain form asking first for the
-// current password or code, as ask says, what was wrong with it beside
-// it; or, for an account that asks for a passkey, the ceremony of one of
-// its passkeys, a step-up's, whose credential the form posts, what was
-// wrong with it beside its button.
-templ changePasskeyForm(l msg.Lang, ask app.Ask, action, form, label, describedBy, problem string) {
-	if ask == app.AskPasskey {
+// changePasskeyForm is a form that changes how the account signs in,
+// posting to action, named form, its button labelled label and described
+// by describedBy when it is not "": a plain form asking first for the
+// current password or code, as v's asks says, what was wrong with it
+// beside it; or, for an account that asks for a passkey, the ceremony of
+// one of its passkeys, a step-up's, whose credential the form posts, what
+// was wrong with it beside its button. For an account whose passkey may
+// stand in for its code, as v's orPasskey says, the code's form is
+// followed by that ceremony, posting to action too, its button offering
+// to confirm with a passkey, described by describedBy too, and what was
+// wrong with it beside it.
+templ changePasskeyForm(l msg.Lang, v accountView, action, form, label, describedBy string) {
+	if v.asks == app.AskPasskey {
 		@passkeyForm(l, passkeyView{
 			id: form, action: action, options: confirmPasskeyPath + optionsSuffix, ceremony: getPasskey, label: label,
-			describedBy: describedBy, problem: problem,
+			describedBy: describedBy, problem: v.fieldProblem.on(form),
 		})
 	} else {
 		<form method="post" action={ templ.SafeURL(action) }>
-			@currentFieldWith(l, ask, form, problem)
+			@currentFieldWith(l, v.asks, form, v.fieldProblem.on(form))
 			<button
 				type="submit"
 				if describedBy != "" {
@@ -270,6 +262,13 @@ templ changePasskeyForm(l msg.Lang, ask app.Ask, action, form, label, describedB
 				}
 			>{ label }</button>
 		</form>
+		if v.orPasskey {
+			@passkeyForm(l, passkeyView{
+				id: passkeyAlternative(form), action: action, options: confirmPasskeyPath + optionsSuffix,
+				ceremony: getPasskey, label: msg.ConfirmWithPasskey(l), describedBy: describedBy,
+				problem: v.fieldProblem.on(passkeyAlternative(form)),
+			})
+		}
 	}
 }
 

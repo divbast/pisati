@@ -418,16 +418,47 @@ func (s *Site) confirmPasskey(w http.ResponseWriter, r *http.Request) {
 }
 
 // currentPasskeyOf returns what form gives as the current credential of
-// sess's account, as app.Asks says it asks for one: the passkey the step-up
-// ceremony of the browser's flow cookie gave, in the form's credential
-// field, for an account with neither a password nor an app; else the
-// password or the code, exactly as it was typed.
+// sess's account, as app.Asks and app.TakesPasskey say it takes one: the
+// passkey the step-up ceremony of the browser's flow cookie gave, in the
+// form's credential field, for an account with neither a password nor an
+// app, and for one that takes a passkey in place of its app's code, when
+// the form gives one; else the password or the code, exactly as it was
+// typed.
 func (s *Site) currentPasskeyOf(r *http.Request, form url.Values, sess app.Session) app.Current {
-	if app.Asks(sess.Account()) == app.AskPasskey {
+	a := sess.Account()
+	if app.Asks(a) == app.AskPasskey || app.TakesPasskey(a) && form.Get(string(app.FieldPasskey)) != "" {
 		flow, _ := flowToken(r, s.flows)
 		return &app.PasskeyCurrent{Flow: flow, Response: form.Get(string(app.FieldPasskey))}
 	}
 	return &app.TypedCurrent{Value: currentOf(form, sess)}
+}
+
+// isPasskey reports whether c, a current credential, is a passkey's.
+func isPasskey(c app.Current) bool {
+	switch c.(type) {
+	case *app.PasskeyCurrent:
+		return true
+	case *app.TypedCurrent:
+	}
+	return false
+}
+
+// refusedOn returns the form of the page that a refusal of c, the
+// current credential the form named form gave for sess's account, is said
+// beside: a passkey given in place of the app's code, beside the passkey's
+// own form, as passkeyAlternative names it; anything else, beside form.
+func refusedOn(form string, sess app.Session, c app.Current) string {
+	if isPasskey(c) && app.Asks(sess.Account()) != app.AskPasskey {
+		return passkeyAlternative(form)
+	}
+	return form
+}
+
+// passkeyAlternative returns the name of the passkey's form beside the
+// form named form, which a passkey goes through in place of the app's
+// code.
+func passkeyAlternative(form string) string {
+	return form + "-passkey"
 }
 
 // addPasskey answers the sign-in and security page's form that begins
@@ -443,8 +474,9 @@ func (s *Site) addPasskey(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, _ := SessionFrom(r.Context())
 	prev, _ := flowToken(r, s.flows)
-	c, err := s.passkeys.BeginAdd(r.Context(), sess, s.currentPasskeyOf(r, form, sess), prev, deviceCookie(r, s.throttle))
-	if s.passkeyRefused(w, r, addPasskeyForm, err) {
+	current := s.currentPasskeyOf(r, form, sess)
+	c, err := s.passkeys.BeginAdd(r.Context(), sess, current, prev, deviceCookie(r, s.throttle))
+	if s.passkeyRefused(w, r, refusedOn(addPasskeyForm, sess, current), err) {
 		return
 	}
 	http.SetCookie(w, &c)
@@ -526,8 +558,9 @@ func (s *Site) removePasskey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
-	c, err := s.passkeys.Remove(r.Context(), sess, id, s.currentPasskeyOf(r, form, sess), deviceCookie(r, s.throttle))
-	if s.passkeyRefused(w, r, removePasskeyForm(id.String()), err) {
+	current := s.currentPasskeyOf(r, form, sess)
+	c, err := s.passkeys.Remove(r.Context(), sess, id, current, deviceCookie(r, s.throttle))
+	if s.passkeyRefused(w, r, refusedOn(removePasskeyForm(id.String()), sess, current), err) {
 		return
 	}
 	s.changed(w, &c)

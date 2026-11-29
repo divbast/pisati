@@ -63,7 +63,8 @@ type sessionView struct {
 // whether it offers to sign out everywhere else; whether the account has
 // a password and an app; whether it shows the recovery codes, how many
 // are left, in the catalogue's words, and whether that is few; what its
-// forms ask for first; its sessions; and its security log.
+// forms ask for first, and whether a passkey may stand in for the code
+// they ask for; its sessions; and its security log.
 type accountView struct {
 	problem         string
 	fieldProblem    accountProblem
@@ -72,6 +73,7 @@ type accountView struct {
 	codes, codesLow bool
 	codesLeft       string
 	asks            app.Ask
+	orPasskey       bool
 	sessions        []sessionView
 	log             []logLine
 	// invites is whether the account may make invites, and so the page
@@ -268,6 +270,7 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 			s.WriteError(w, r, err)
 			return
 		}
+		v.orPasskey = v.asks == app.AskCode && app.TakesPasskey(a)
 	}
 	levels, err := strengthLevels(l)
 	if err != nil {
@@ -279,11 +282,11 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 	p := s.page(r, title)
 	// The strength script reads the new password's field, which the page
 	// has only while a password signs in; the passkey script runs the
-	// ceremony that only an account that asks for a passkey is given.
+	// ceremony that only an account that takes a passkey is given.
 	if v.password && !v.noPassword {
 		p.password = assetOf(s.assets.PasswordTag)
 	}
-	if v.passkeys && v.asks == app.AskPasskey {
+	if v.passkeys && (v.asks == app.AskPasskey || v.orPasskey) {
 		s.renderWithPasskey(w, r, status, p, content)
 		return
 	}
@@ -420,16 +423,29 @@ func (s *Site) removePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 // removeTOTP answers the form that removes the authenticator app, as
-// changePassword answers its own.
+// changePassword answers its own, or, for a passkey in place of the
+// app's code, through app.Passkeys.RemoveTOTP, as passkeyRefused says
+// for the passkey's form.
 func (s *Site) removeTOTP(w http.ResponseWriter, r *http.Request) {
-	form, ok := s.readForm(w, r, currentFields()...)
+	form, ok := s.readForm(w, r, currentFields(app.FieldPasskey)...)
 	if !ok {
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
-	c, err := s.manage.RemoveTOTP(r.Context(), sess, currentOf(form, sess), deviceCookie(r, s.throttle))
-	if s.changeRefused(w, r, removeTOTPForm, err) {
-		return
+	device := deviceCookie(r, s.throttle)
+	var c http.Cookie
+	if current := s.currentPasskeyOf(r, form, sess); isPasskey(current) {
+		var err error
+		c, err = s.passkeys.RemoveTOTP(r.Context(), sess, current, device)
+		if s.passkeyRefused(w, r, refusedOn(removeTOTPForm, sess, current), err) {
+			return
+		}
+	} else {
+		var err error
+		c, err = s.manage.RemoveTOTP(r.Context(), sess, currentOf(form, sess), device)
+		if s.changeRefused(w, r, removeTOTPForm, err) {
+			return
+		}
 	}
 	s.changed(w, &c)
 }
@@ -437,8 +453,9 @@ func (s *Site) removeTOTP(w http.ResponseWriter, r *http.Request) {
 // setUpTOTP answers the form that sets up an authenticator app: the
 // current credential goes, with the browser's flow cookie, which the
 // set-up replaces, and its device cookie, to app.Manage.SetUpTOTP, or,
-// for an account with neither a password nor an app, as a passkey to
-// app.Passkeys.SetUpTOTP; a set-up begun sets its flow cookie and sends
+// for a passkey, which an account with neither a password nor an app
+// gives, and one with an app and a passkey may give in place of its
+// code, to app.Passkeys.SetUpTOTP; a set-up begun sets its flow cookie and sends
 // the browser on to the app's page, whose steps finish it. A refusal is
 // answered as changeRefused says, or, for a passkey, as passkeyRefused
 // says for the set-up's form.
@@ -451,10 +468,10 @@ func (s *Site) setUpTOTP(w http.ResponseWriter, r *http.Request) {
 	prev, _ := flowToken(r, s.flows)
 	device := deviceCookie(r, s.throttle)
 	var c http.Cookie
-	if app.Asks(sess.Account()) == app.AskPasskey {
+	if current := s.currentPasskeyOf(r, form, sess); isPasskey(current) {
 		var err error
-		c, err = s.passkeys.SetUpTOTP(r.Context(), sess, s.currentPasskeyOf(r, form, sess), prev, device)
-		if s.passkeyRefused(w, r, setUpTOTPForm, err) {
+		c, err = s.passkeys.SetUpTOTP(r.Context(), sess, current, prev, device)
+		if s.passkeyRefused(w, r, refusedOn(setUpTOTPForm, sess, current), err) {
 			return
 		}
 	} else {

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -808,7 +810,15 @@ func TestRemoveTOTPWithItsCode(t *testing.T) {
 	key := p.totp(bob)
 	b := p.newBrowser(t, p.signIn(bob, auth.MethodPasskey, firefoxOnMac))
 	doc := b.page("/account", http.StatusOK)
-	form := one(t, byAttr(doc, "form", "action", "/account/totp/remove"), "the app's removal")
+	var form *html.Node
+	for _, f := range byAttr(doc, "form", "action", "/account/totp/remove") {
+		if _, ceremony := attr(f, "data-passkey"); !ceremony {
+			form = f
+		}
+	}
+	if form == nil {
+		t.Fatal("the page has no plain form that removes the app")
+	}
 	field := one(t, byAttr(form, "input", "name", "current-code"), "the app's code field")
 	if im, _ := attr(field, "inputmode"); im != "numeric" {
 		t.Errorf("the code field's inputmode %q, want numeric", im)

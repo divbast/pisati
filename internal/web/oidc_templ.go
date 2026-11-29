@@ -411,14 +411,12 @@ func providerSection(l msg.Lang, v accountView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = changePasskeyForm(l, v.asks, accountUnlinkPath, unlinkProviderForm, msg.UnlinkButton(l), "provider-heading",
-				v.fieldProblem.on(unlinkProviderForm)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = changePasskeyForm(l, v, accountUnlinkPath, unlinkProviderForm, msg.UnlinkButton(l), "provider-heading").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = changePasskeyForm(l, v.asks, accountLinkPath, linkProviderForm, msg.LinkButton(l), "provider-heading",
-				v.fieldProblem.on(linkProviderForm)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = changePasskeyForm(l, v, accountLinkPath, linkProviderForm, msg.LinkButton(l), "provider-heading").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

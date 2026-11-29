@@ -181,7 +181,8 @@ func (english) passwordStrength(s Strength) (string, bool) {
 	return "Strength: " + level, true
 }
 
-func (english) confirmWrong() string { return "That password or code is wrong." }
+func (english) confirmWrong() string       { return "That password or code is wrong." }
+func (english) confirmWithPasskey() string { return "Or confirm it's you with a passkey" }
 func (english) stepUpAfterRecovery(date string) string {
 	return "This was set up during a recovery, so it can confirm it's you only from " + date +
 		". Until then, use a way to sign in you had before."

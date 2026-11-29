@@ -61,6 +61,22 @@ func Asks(a account.Account) Ask {
 	return AskPasskey
 }
 
+// TakesPasskey reports whether a form that changes how a signs in takes
+// one of a's passkeys as its current credential: when Asks says it asks
+// for one, and, in place of the app's code, for an account with no
+// password that has an app and a passkey, so that either of the factors
+// it signs in with confirms a change.
+func TakesPasskey(a account.Account) bool {
+	switch Asks(a) {
+	case AskPasskey:
+		return true
+	case AskCode:
+		return a.Methods.Passkeys > 0
+	case AskPassword:
+	}
+	return false
+}
+
 // ManageDeps is what NewManage builds Manage from, each required: the
 // store its transactions run in; the use cases whose credentials, flows,
 // sessions, security log and device cookies it reads and writes; SignIn,
@@ -257,7 +273,8 @@ func (m *Manage) RemovePassword(ctx context.Context, s Session, current string, 
 // recovery codes, as RemovePassword removes the password: when current
 // is the account's current credential, its password or, for an account
 // with none, its app's code, and what is left meets the rules. It records
-// method-removed for the app.
+// method-removed for the app. Passkeys.RemoveTOTP takes a passkey in
+// place of the code.
 func (m *Manage) RemoveTOTP(ctx context.Context, s Session, current string, device DeviceCookie) (http.Cookie, error) {
 	return m.remove(ctx, s, current, device, account.RemoveTOTP, auth.FactorTOTP,
 		func(q *storedb.Queries, user auth.UserID) error {
@@ -281,8 +298,28 @@ func (m *Manage) remove(ctx context.Context, s Session, current string, device D
 	if err != nil {
 		return http.Cookie{}, err
 	}
+	return remover{store: m.store, signIn: m.signIn, log: m.log, sessions: m.sessions}.remove(ctx, s, pr, device, x, f, clear)
+}
+
+// remover removes a factor from an account once its current credential
+// holds, for Manage and Passkeys alike: through the store its transaction
+// runs in, the SignIn whose checks hold the credential, the security log
+// and the sessions.
+type remover struct {
+	store    *store.Store
+	signIn   *SignIn
+	log      *SecurityLog
+	sessions *Sessions
+}
+
+// remove removes x, the factor f, from s's account with clear, once pr,
+// the current credential checked before it, holds, as
+// Manage.RemovePassword describes.
+func (r remover) remove(ctx context.Context, s Session, pr proof, device DeviceCookie, x account.Removal, f auth.Factor,
+	clear func(*storedb.Queries, auth.UserID) error,
+) (http.Cookie, error) {
 	var c http.Cookie
-	err = m.change(ctx, s, pr, device, func(q *storedb.Queries, ops *opLog, now account.Account) error {
+	err := changeWith(ctx, r.store, r.signIn, s, pr, device, nil, func(q *storedb.Queries, ops *opLog, now account.Account) error {
 		// Judged again as the account is now: another removal may have
 		// committed since s was loaded.
 		if err := removal(now, x); err != nil {
@@ -291,7 +328,7 @@ func (m *Manage) remove(ctx context.Context, s Session, current string, device D
 		if err := clear(q, now.ID); err != nil {
 			return err
 		}
-		log := m.log.in(q, ops)
+		log := r.log.in(q, ops)
 		ev := Event{Kind: EventMethodRemoved, Factor: f, Actor: ActorAccount, Agent: s.Agent()}
 		if err := log.record(ctx, now.ID, ev); err != nil {
 			return err
@@ -300,7 +337,10 @@ func (m *Manage) remove(ctx context.Context, s Session, current string, device D
 			return err
 		}
 		var err error
-		c, err = m.rotate(ctx, q, ops, s)
+		c, err = r.sessions.rotate(ctx, q, ops, s, s.Method(), StepUpKept)
+		if errors.Is(err, ErrSessionGone) {
+			return &Unauthenticated{}
+		}
 		return err
 	})
 	if err != nil {
