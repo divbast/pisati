@@ -363,7 +363,7 @@ func TestCreateSecondOwnerRefused(t *testing.T) {
 func TestCreateInsideTransaction(t *testing.T) {
 	w := newWorld(t)
 	ctx := t.Context()
-	n := app.NewAccount{Username: username(t, "quinn"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginInvite}
+	n := app.NewAccount{Username: username(t, "quinn"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginSignup}
 	refused := errors.New("the row beside the account is refused")
 	if _, err := w.accounts.CreateThen(ctx, app.ActorAccount, n, func(*storedb.Queries) error { return refused }); !errors.Is(err, refused) {
 		t.Fatalf("CreateThen = %v, want the refusal", err)
@@ -594,7 +594,7 @@ func TestTransferOwner(t *testing.T) {
 	})
 
 	t.Run("an account not set up is refused", func(t *testing.T) {
-		una := w.create(t, "una", account.RoleAdmin, app.OriginInvite)
+		una := w.create(t, "una", account.RoleAdmin, app.OriginSignup)
 		_, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, una.Username)
 		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrNotEnrolled) {
 			t.Errorf("TransferOwner to an account not set up: %v, want *app.Conflict and ErrNotEnrolled", err)
@@ -643,8 +643,12 @@ func TestSweepUnenrolled(t *testing.T) {
 	withPassword := w.create(t, "with-password", account.RoleUser, app.OriginSignup)
 	exec(t, w.store, `UPDATE users SET password_hash = 'stored' WHERE id = ?`, withPassword.ID)
 	setup := w.create(t, "setup-owner", account.RoleOwner, app.OriginSetup)
-	invited := w.create(t, "invited", account.RoleUser, app.OriginInvite)
-	exec(t, w.store, `UPDATE users SET invite_id = 100 WHERE id = ?`, invited.ID)
+	invited, err := w.accounts.Create(t.Context(), app.ActorAccount, app.WithInvite(app.NewAccount{
+		Username: username(t, "invited"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginInvite,
+	}, 100))
+	if err != nil {
+		t.Fatalf("Create(invited): %v", err)
+	}
 	provider := w.create(t, "provider", account.RoleUser, app.OriginProvider)
 	cli := w.create(t, "cli", account.RoleUser, app.OriginCLI)
 	enrolled := w.create(t, "enrolled", account.RoleUser, app.OriginSignup)
@@ -697,7 +701,7 @@ func TestSweepUnenrolledKeepsOwners(t *testing.T) {
 	w := newWorld(t)
 	// An owner that the setup page did not make, never set up: the sweep
 	// keeps it, as a site without its owner cannot be set up again.
-	vic := w.create(t, "vic", account.RoleUser, app.OriginInvite)
+	vic := w.create(t, "vic", account.RoleUser, app.OriginSignup)
 	exec(t, w.store, `UPDATE users SET role = 'owner' WHERE id = ?`, vic.ID)
 	w.clock.set(start.Add(time.Hour))
 	if n, err := w.accounts.SweepUnenrolled(t.Context()); err != nil || n != 0 {
@@ -1046,5 +1050,21 @@ func TestAccountsRefuseARowPisatiNeverWrote(t *testing.T) {
 				t.Errorf("%d tombstones after the refused deletion, want none", n)
 			}
 		})
+	}
+}
+
+// TestInviteOriginNeedsAnInvite: an account of the invite origin is made
+// only with the invite that makes it, as Signups makes one; asked for
+// without one, Create is refused as a bug, and makes nothing.
+func TestInviteOriginNeedsAnInvite(t *testing.T) {
+	w := newWorld(t)
+	_, err := w.accounts.Create(t.Context(), app.ActorAccount, app.NewAccount{
+		Username: username(t, "ivo"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginInvite,
+	})
+	if err == nil || !strings.Contains(err.Error(), "with the invite that makes it") {
+		t.Errorf("Create of an invite's account with no invite: %v, want the refusal of a bug", err)
+	}
+	if n := count(t, w.store, `SELECT count(*) FROM users WHERE username = 'ivo'`); n != 0 {
+		t.Errorf("%d accounts made, want none", n)
 	}
 }

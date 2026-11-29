@@ -886,26 +886,6 @@ func (s *Sessions) List(ctx context.Context, user auth.UserID) ([]SessionInfo, e
 	return infos, nil
 }
 
-// DestroyAllForUser deletes every session of user, which must be
-// positive: it signs the user out everywhere.
-func (s *Sessions) DestroyAllForUser(ctx context.Context, user auth.UserID) error {
-	if err := s.Made(); err != nil {
-		return err
-	}
-	if user <= 0 {
-		return fmt.Errorf("app.Sessions.DestroyAllForUser was given the user ID %d, but a user ID is above 0, %s",
-			user, bug)
-	}
-	return inTx(ctx, s.store, func(q *storedb.Queries, ops *opLog) error {
-		acct, ok, err := accountIn(ctx, q, s.ways, user)
-		if err != nil || !ok {
-			return err
-		}
-		_, err = s.endAll(ctx, q, ops, acct.ID, acct.PublicID, endSignedOutEverywhere)
-		return err
-	})
-}
-
 // endAll deletes every session of the account user, whose public ID is
 // public, for why, through q, which may run in a caller's transaction, so
 // that a change to the account and the end of its sessions commit

@@ -292,6 +292,13 @@ func (t *Throttle) Record(ctx context.Context, w Who, device DeviceCookie, o thr
 	return retryAfter, admitted, nil
 }
 
+// WithInvite returns n made with the invite whose row is row, as only an
+// invite's use makes one: for the tests of an invite's account.
+func WithInvite(n NewAccount, row int64) NewAccount {
+	n.invite = inviteRow(row)
+	return n
+}
+
 // StartUncheckedLink begins a link for r's session as Start does, but
 // with no current credential, and its flow not marked as begun after one,
 // as no Start begins a link: for the tests of the callback's refusal.

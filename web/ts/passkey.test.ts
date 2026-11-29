@@ -15,7 +15,8 @@ function render(ceremony: "get" | "create", autofill: "autofill" | "" = ""): voi
   document.body.innerHTML = `
     <h2 hidden data-passkey-shown>Or use your username and password</h2>
     <form method="post" action="/login/passkey" data-passkey="${ceremony}" data-options="/login/passkey/options"
-      data-failed="${failed}" data-unsupported="${unsupported}" ${autofill === "" ? "" : "data-autofill"}>
+      data-failed="${failed}" data-unsupported="${unsupported}"
+      ${autofill === "" ? "" : 'data-autofill="/login/passkey/autofill-options"'}>
       <input type="hidden" name="next" value="/account">
       <input type="hidden" name="credential" value="">
       <button type="submit" hidden data-passkey-button>Sign in with a passkey</button>
@@ -218,7 +219,9 @@ it("starts conditional mediation only when it is available", async () => {
   const available = on.calls;
   enhancePasskeyForms(document, on.browser);
   await settle();
-  expect(available.posted).toEqual(["/login/passkey/options"]);
+  // The autofill asks for its options where data-autofill says, which the
+  // page's own limit judges, apart from the sign-in's.
+  expect(available.posted).toEqual(["/login/passkey/autofill-options"]);
   expect(available.gets).toHaveLength(1);
   expect(available.gets[0]?.signal).toBeInstanceOf(AbortSignal);
   expect(available.submitted).toHaveLength(1);

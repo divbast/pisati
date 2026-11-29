@@ -17,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/passkeytest"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -689,5 +690,35 @@ func TestPasskeyNameFieldsBounded(t *testing.T) {
 	name := one(t, byAttr(doc, "input", "name", "name"), "the add page's name field")
 	if got, _ := attr(name, "maxlength"); got != want {
 		t.Errorf("the new passkey's name field's maxlength is %q, want %s", got, want)
+	}
+}
+
+// TestAutofillSpendsNoSignIn: the sign-in page's autofill asks for its
+// options at a path of its own, which the sign-in's limit does not judge,
+// as every view of the page asks; the passkey button's options, which a
+// person asks for, still spend from it.
+func TestAutofillSpendsNoSignIn(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	_, doc := p.page("/login", http.StatusOK)
+	forms := byAttr(doc, "form", "data-autofill", "/login/passkey/autofill-options")
+	if len(forms) != 1 {
+		t.Fatalf("the sign-in page has %d forms whose autofill asks /login/passkey/autofill-options, want 1", len(forms))
+	}
+	burst := httpx.SignInLimiterOptions().Burst
+	for i := range burst + 5 {
+		if w := p.do(request{method: http.MethodPost, target: "/login/passkey/autofill-options"}); w.Code != http.StatusOK {
+			t.Fatalf("the autofill's options, asked %d times = %d, want 200 each time", i+1, w.Code)
+		}
+	}
+	held := 0
+	for range burst + 1 {
+		if w := p.do(request{method: http.MethodPost, target: "/login/passkey/options"}); w.Code == http.StatusTooManyRequests {
+			held++
+		}
+	}
+	if held == 0 {
+		t.Error("the button's options were never held back past the sign-in's limit")
 	}
 }

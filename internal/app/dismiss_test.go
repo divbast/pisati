@@ -206,3 +206,25 @@ func TestNoticesSweep(t *testing.T) {
 		t.Error("the nil Notices swept")
 	}
 }
+
+// TestDismissByAnEndedSession: a session that ended while its request ran,
+// as one signed out from another browser meanwhile, dismisses nothing:
+// *NotFound, as a notice not its own is.
+func TestDismissByAnEndedSession(t *testing.T) {
+	w := newWorld(t)
+	u := w.create(t, "omar", account.RoleUser, app.OriginCLI)
+	w.enrol(t, u.ID)
+	s := loaded(t, w.sessions, renew(t, w.sessions, u.ID).Value, "omar's session")
+	if err := w.log.Record(t.Context(), u.ID, shaped(app.EventPasswordChanged)); err != nil {
+		t.Fatal(err)
+	}
+	n := w.newNotices(t)
+	live, err := n.Live(t.Context(), s)
+	if err != nil || len(live) != 1 {
+		t.Fatalf("Live = %v, %v; want one", live, err)
+	}
+	exec(t, w.store, `DELETE FROM sessions WHERE user_id = ?`, u.ID)
+	if err := n.Dismiss(t.Context(), s, live[0].ID); !isNotFound(err) {
+		t.Errorf("Dismiss by an ended session: %v, want *app.NotFound", err)
+	}
+}

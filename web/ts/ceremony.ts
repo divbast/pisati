@@ -214,7 +214,13 @@ async function run(
 ): Promise<Outcome> {
   const failure: Outcome = signal === undefined ? "failed" : "cancelled";
   try {
-    const response = await browser.post(form.dataset["options"] ?? "", {
+    // An autofill asks for its options where data-autofill says, as the
+    // page asks for them on every view, apart from what a person asks for.
+    const at =
+      signal === undefined || (form.dataset["autofill"] ?? "") === ""
+        ? (form.dataset["options"] ?? "")
+        : (form.dataset["autofill"] ?? "");
+    const response = await browser.post(at, {
       method: "POST",
       // The options are this site's own, as the form's ceremony is.
       mode: "same-origin",

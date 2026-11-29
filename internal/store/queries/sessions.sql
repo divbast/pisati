@@ -23,6 +23,11 @@ FROM sessions AS s
 JOIN users AS u ON u.id = s.user_id
 WHERE s.id_hash = sqlc.arg(id_hash);
 
+-- name: SessionExists :one
+-- SessionExists reports whether the session whose row is id is there
+-- still.
+SELECT CAST(EXISTS (SELECT 1 FROM sessions WHERE id = ?) AS INTEGER) AS found;
+
 -- name: TouchSession :execrows
 -- TouchSession sets a session's last_seen_at and expires_at, unless it was
 -- last seen after touch_before: of two requests that find a touch due at

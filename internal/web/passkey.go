@@ -32,6 +32,11 @@ const (
 	confirmPasskeyPath = "/account/confirm/passkey"
 	// optionsSuffix ends the path of each ceremony's options.
 	optionsSuffix = "/options"
+	// autofillOptionsPath is where the sign-in page's autofill asks for a
+	// passkey sign-in's options, on every view of the page: the page's
+	// limit judges it, not the sign-in's, which a person's own tries
+	// spend.
+	autofillOptionsPath = signInPasskeyPath + "/autofill-options"
 	// accountPasskeysPath begins the add of a passkey from the sign-in and
 	// security page.
 	accountPasskeysPath = "/account/passkeys"

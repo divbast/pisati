@@ -792,3 +792,18 @@ func TestInvitesPageOneSnapshot(t *testing.T) {
 		t.Errorf("the next page is %+v, %v; want the invite once, ended", page, err)
 	}
 }
+
+// TestMakeJudgesTheRoleAsItIsNow: an invite is made only for an account
+// whose role, as the database holds it while the invite is made, may make
+// invites: a session read while its account was an admin makes none once
+// it is a user.
+func TestMakeJudgesTheRoleAsItIsNow(t *testing.T) {
+	t.Parallel()
+
+	w := newSignupWorld(t)
+	ada, s := w.maker(t, "ada", account.RoleAdmin)
+	exec(t, w.s, `UPDATE users SET role = 'user' WHERE id = ?`, ada.ID)
+	if _, _, err := w.invites.Make(t.Context(), &app.MakerSession{Session: s}, app.InviteSpec{Uses: 1}); !isForbidden(err) {
+		t.Errorf("Make by a session read while its account was an admin, once it is a user: %v, want *app.Forbidden", err)
+	}
+}

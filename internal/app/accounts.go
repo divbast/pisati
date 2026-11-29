@@ -421,6 +421,9 @@ func (n NewAccount) check(by Actor) error {
 	} else if by != n.Origin.actor() {
 		errs = append(errs, fmt.Errorf("an account of the origin %s is made by %s, not %q", n.Origin, n.Origin.actor(), by))
 	}
+	if n.Origin == OriginInvite && n.invite == 0 {
+		errs = append(errs, errors.New("an account of the origin invite is made only with the invite that makes it"))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("app.Accounts cannot make the account asked for, %s: %w", bug, err)
 	}
@@ -716,6 +719,9 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 		if err := revokeInvitesOf(ctx, q, log.ops, a.logger, acct.ID, a.clock(), revokedTurnedOff); err != nil {
 			return err
 		}
+		if err := endSecondSteps(ctx, log, acct.ID, allSteps); err != nil {
+			return err
+		}
 		return log.record(ctx, acct.ID, Event{Kind: EventDisabled, Actor: by})
 	})
 }
@@ -933,6 +939,11 @@ func (a *Accounts) signOut(ctx context.Context, q *storedb.Queries, log *logTx, 
 		return 0, err
 	}
 	if err := revokeDevices(ctx, q, id, DeviceCookie{}); err != nil {
+		return 0, err
+	}
+	// A sign-in whose first factor passed before the sign-out does not
+	// finish after it.
+	if err := endSecondSteps(ctx, log, id, allSteps); err != nil {
 		return 0, err
 	}
 	if err := log.record(ctx, id, Event{Kind: EventSignedOutEverywhere, Actor: by}); err != nil {

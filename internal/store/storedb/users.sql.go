@@ -476,6 +476,23 @@ func (q *Queries) UserExists(ctx context.Context, id int64) (int64, error) {
 	return found, err
 }
 
+const userStanding = `-- name: UserStanding :one
+SELECT role, state FROM users WHERE id = ?
+`
+
+type UserStandingRow struct {
+	Role  string
+	State string
+}
+
+// UserStanding returns the role and the state of the account id.
+func (q *Queries) UserStanding(ctx context.Context, id int64) (UserStandingRow, error) {
+	row := q.db.QueryRowContext(ctx, userStanding, id)
+	var i UserStandingRow
+	err := row.Scan(&i.Role, &i.State)
+	return i, err
+}
+
 const usernameUnavailable = `-- name: UsernameUnavailable :one
 SELECT CAST(
     EXISTS (SELECT 1 FROM users AS u WHERE u.username = ?1)

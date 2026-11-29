@@ -1071,7 +1071,8 @@ func (w *passkeyWorld) secondByPasskey(t *testing.T, tok auth.Token, ans passkey
 // account's passkey stands in for its code: it signs in with the
 // passkey, and a passkey that proves nothing for that account, as
 // another account's, is answered exactly as a wrong code, counted on the
-// step and on the name; the step's ceremony is used once.
+// step, but not on the name, as no guess makes a passkey's signature; the
+// step's ceremony is used once.
 func TestSecondStepPasskey(t *testing.T) {
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
@@ -1096,8 +1097,8 @@ func TestSecondStepPasskey(t *testing.T) {
 	if wrong, ok := r.(*app.WrongCode); err != nil || !ok || wrong.Left != app.SecondStepTries-1 {
 		t.Errorf("another account's passkey at alice's second step: %#v, %v; want *app.WrongCode with 4 left", r, err)
 	}
-	if got := w.failuresOf(t, "alice").Count; got != before+1 {
-		t.Errorf("alice's name holds %d failures, want %d", got, before+1)
+	if got := w.failuresOf(t, "alice").Count; got != before {
+		t.Errorf("alice's name holds %d failures, want %d, as before the passkey", got, before)
 	}
 	// The ceremony was used: the right passkey, answering the same
 	// options, is refused as a wrong code too.
@@ -1157,9 +1158,8 @@ func (w *passkeyWorld) foreignSecond(t *testing.T, tok auth.Token, other *passke
 // TestSecondStepPasskeyTries: passkeys that prove nothing run a second
 // step's tries out as wrong codes do: the fifth sends the browser back to
 // its password, with a notice of the step that failed, and the step then
-// takes no passkey. Each counts on the name, and once the name is held
-// back, the right passkey is too, its try kept, with its ceremony, for
-// after the wait.
+// takes no passkey. None counts on the name, and a new step's right
+// passkey signs in at once.
 func TestSecondStepPasskeyTries(t *testing.T) {
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
@@ -1181,8 +1181,8 @@ func TestSecondStepPasskeyTries(t *testing.T) {
 	if _, err := w.passkeys.SecondStepOptions(t.Context(), tok); !errors.Is(err, app.ErrFlowGone) {
 		t.Errorf("the options of a step whose tries ran out: %v, want ErrFlowGone", err)
 	}
-	if n := w.failuresOf(t, "alice").Count; n != app.SecondStepTries {
-		t.Errorf("alice's name holds %d failures, want %d", n, app.SecondStepTries)
+	if n := w.failuresOf(t, "alice").Count; n != 0 {
+		t.Errorf("alice's name holds %d failures, want none", n)
 	}
 
 	tok = w.toSecondStep(t, "alice", tok)
@@ -1200,12 +1200,6 @@ func TestSecondStepPasskeyTries(t *testing.T) {
 		}
 		return r
 	}
-	wantResult(t, "the right passkey after 6 failures", finish(), &app.Throttled{RetryAfter: 2 * time.Second})
-	if f, n := w.flowOf(t, tok), w.failuresOf(t, "alice").Count; f.Spent || f.Attempts != 1 || n != 6 {
-		t.Errorf("after the held-back passkey, the step is spent %t with %d tries, and alice's name holds %d; want "+
-			"neither touched", f.Spent, f.Attempts, n)
-	}
-	w.clock.set(w.now().Add(2 * time.Second))
 	w.wantSignedIn(t, finish(), alice.ID, auth.MethodPasskey, account.ScopeFull)
 }
 
@@ -1302,5 +1296,26 @@ func TestSetUpTOTPWithPasskey(t *testing.T) {
 	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT totp_secret FROM users WHERE id = ?`, otto.ID).
 		Scan(&secret); err != nil || len(secret) == 0 {
 		t.Errorf("otto's app after the set-up: %d bytes, %v; want one", len(secret), err)
+	}
+}
+
+// TestCodePagePasskeyNotHeldByName: at a second step, the account's
+// passkey is judged by the step's tries alone, as a passkey's sign-in is:
+// a name whose counter holds a code back holds no passkey back, and a
+// passkey that proves nothing counts on the step, not on the name.
+func TestCodePagePasskeyNotHeldByName(t *testing.T) {
+	w := newPasskeyWorld(t)
+	alice, _, _ := w.alice(t)
+	w.give(t, alice.ID)
+	tok := w.toSecondStep(t, "alice", auth.Token{})
+	for range 10 {
+		w.attempt(t, attemptOf("alice", "not alice's password", chromeOnLinux))
+	}
+	before := w.failures(t, "alice")
+	if r := w.secondByPasskey(t, tok, passkeytest.Answer{}); !isSignedIn(r) {
+		t.Errorf("the passkey at the code step, with the name held back, came to %T, want *SignedIn", r)
+	}
+	if after := w.failures(t, "alice"); after != before {
+		t.Errorf("the name's counter moved from %d to %d at the passkey's step, want no change", before, after)
 	}
 }

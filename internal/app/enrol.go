@@ -938,7 +938,8 @@ type enrolledWith struct {
 
 // enrolled ends the enrolment of s, a session of a, as the transaction q
 // runs in reads it, whose factor w names is set up already, as w says: it
-// keeps w's codes as the account's recovery codes, when there are any;
+// keeps w's codes as the account's recovery codes, when there are any, and
+// deletes those an account with no password keeps, which serve nothing;
 // records the factor added, the codes made and, after a recovery, the
 // recovery completed, before it marks the account set up, so that a first
 // enrolment is no change to warn of; records that the browser, as device
@@ -950,11 +951,18 @@ func (e enrolEnd) enrolled(ctx context.Context, q *storedb.Queries, ops *opLog, 
 	w enrolledWith, device DeviceCookie,
 ) (Result, error) {
 	events := []Event{{Kind: EventMethodAdded, Factor: w.factor}}
-	if len(w.codes) > 0 {
+	switch {
+	case len(w.codes) > 0:
 		if err := e.creds.replaceRecoveryCodes(ctx, q, a.ID, w.codes); err != nil {
 			return nil, err
 		}
 		events = append(events, Event{Kind: EventRecoveryCodesMade})
+	case !a.Methods.Password:
+		// A recovery code stands in for the code beside a password: with
+		// none, as after a reset that took it, the codes kept are of no use.
+		if err := q.DeleteRecoveryCodes(ctx, int64(a.ID)); err != nil {
+			return nil, fmt.Errorf("the account's recovery codes cannot be deleted from the database: %w", err)
+		}
 	}
 	if s.Scope() == account.ScopeRecover {
 		events = append(events, Event{Kind: EventRecoveryCompleted})

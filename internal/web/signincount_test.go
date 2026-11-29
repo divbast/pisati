@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/web/msg"
 )
 
 // attemptLine matches one series of the counter of sign-in attempts in
@@ -215,5 +216,30 @@ func TestCodeBeforePasskeyCountsEachAnswer(t *testing.T) {
 	}
 	if got := signInCounts(t, p)["signed_in"]; got != 1 {
 		t.Errorf("%d right codes counted as signed in, want 1", got)
+	}
+}
+
+// TestCodeBeforePasskeyWaitSaysHowLong: the app's code that the enrolment
+// asks for before a passkey, held back, gets the enrolment page again
+// with 429, saying how long to wait, as the sign-in's code step does.
+func TestCodeBeforePasskeyWaitSaysHowLong(t *testing.T) {
+	t.Parallel()
+	l := msg.English
+
+	clock := newTestClock(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
+	p := newPisati(t, options{clock: clock.now, passwords: config.PasswordSignInOff})
+	c := p.account("oti", account.RoleUser)
+	key := p.totp(c)
+	p.exec(`UPDATE users SET enrolled_at = NULL WHERE id = ?`, c.ID)
+	enrolling := p.signIn(c, auth.MethodEnrolment, firefoxOnMac)
+	clock.set(clock.now().Add(time.Minute))
+	for range 6 {
+		p.post("/enrol/prove", url.Values{"code": {"000000"}}, enrolling)
+	}
+	w := p.post("/enrol/prove", url.Values{"code": {p.code(key)}}, enrolling)
+	if want := msg.SignInTryLater(l, 2); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "2" ||
+		!strings.Contains(text(parse(t, w)), want) {
+		t.Errorf("the held-back code = %d, Retry-After %q; want 429, 2 and the page saying %q", w.Code,
+			w.Header().Get("Retry-After"), want)
 	}
 }

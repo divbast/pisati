@@ -657,7 +657,7 @@ func given(code SecondCode) bool {
 // that the transaction rolls back.
 func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attempt, c CodeAttempt) (Result, error) {
 	return s.secondStepOutcome(ctx, q, at, secondStepRun{
-		flow: c.Flow, device: c.Device, agent: c.Agent, session: c.Session,
+		judged: byThrottle, flow: c.Flow, device: c.Device, agent: c.Agent, session: c.Session,
 		check: func(ctx context.Context, q *storedb.Queries, acct account.Account, st *SecondStepState) (auth.Method,
 			bool, error,
 		) {
@@ -670,7 +670,20 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attem
 	})
 }
 
-// secondStepRun is a second step given one second factor: the browser's
+// judgedBy is what judges a second step's factor beside its own tries.
+type judgedBy uint8
+
+const (
+	// byThrottle is a factor the throttle judges too, by the name's and
+	// the device's counters, as a code is, a secret that can be guessed.
+	byThrottle judgedBy = iota + 1
+	// byTriesAlone is a factor judged by the step's tries alone, as a
+	// passkey is, whose signature no guess makes.
+	byTriesAlone
+)
+
+// secondStepRun is a second step given one second factor, judged as
+// judged says: the browser's
 // flow, its device cookie, agent and session; check, which judges the
 // factor inside the step's transaction, for the account and the step's
 // state, and gives the method a right one signs in with; failed, which
@@ -678,6 +691,7 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attem
 // left; and signedIn, when it is not nil, what a right one records beside
 // the sign-in, in the same transaction.
 type secondStepRun struct {
+	judged   judgedBy
 	flow     auth.Token
 	device   DeviceCookie
 	agent    auth.Agent
@@ -732,15 +746,17 @@ func (s *SignIn) secondStepOutcome(ctx context.Context, q *storedb.Queries, at *
 	}
 	who := AccountName(acct)
 	at.account, at.known = acct.PublicID, true
-	wait, admitted, err := s.throttle.check(ctx, q, who, r.device)
-	if err != nil {
-		return nil, err
-	}
-	if !admitted {
-		if err := s.note(ctx, q, at, who, r.device); err != nil {
+	if r.judged == byThrottle {
+		wait, admitted, err := s.throttle.check(ctx, q, who, r.device)
+		if err != nil {
 			return nil, err
 		}
-		return &Throttled{RetryAfter: wait}, errThrottled
+		if !admitted {
+			if err := s.note(ctx, q, at, who, r.device); err != nil {
+				return nil, err
+			}
+			return &Throttled{RetryAfter: wait}, errThrottled
+		}
 	}
 	m, right, err := r.check(ctx, q, acct, st)
 	if err != nil {
@@ -752,12 +768,14 @@ func (s *SignIn) secondStepOutcome(ctx context.Context, q *storedb.Queries, at *
 		// in this transaction, so the record admits the factor still, and
 		// counts it; were it to refuse it, the step is held back, as for the
 		// check.
-		held, admitted, err := s.record(ctx, q, at, who, r.device, throttle.Failed)
-		switch {
-		case err != nil:
-			return nil, err
-		case !admitted:
-			return &Throttled{RetryAfter: held}, errThrottled
+		if r.judged == byThrottle {
+			held, admitted, err := s.record(ctx, q, at, who, r.device, throttle.Failed)
+			switch {
+			case err != nil:
+				return nil, err
+			case !admitted:
+				return &Throttled{RetryAfter: held}, errThrottled
+			}
 		}
 		left, err := r.failed(ctx, q, claim, st)
 		if err != nil {
@@ -775,7 +793,16 @@ func (s *SignIn) secondStepOutcome(ctx context.Context, q *storedb.Queries, at *
 		}
 		return &StartOver{triesRanOut: true}, nil
 	}
-	res, err := s.finish(ctx, q, at, acct, m, r.agent, r.session, r.device)
+	var res Result
+	switch r.judged {
+	case byThrottle:
+		res, err = s.finish(ctx, q, at, acct, m, r.agent, r.session, r.device)
+	case byTriesAlone:
+		// Only an active account's factor is right, so the sign-in is due.
+		res, err = s.signedIn(ctx, q, at, acct, m, r.agent, r.session, r.device)
+	default:
+		err = fmt.Errorf("a second step is judged by %d, which app.SignIn does not know, %s", r.judged, bug)
+	}
 	if err != nil {
 		return res, err
 	}

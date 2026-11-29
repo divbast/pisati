@@ -81,6 +81,10 @@ LIMIT sqlc.arg(batch);
 -- UserExists reports whether there is an account id.
 SELECT CAST(EXISTS (SELECT 1 FROM users WHERE id = ?) AS INTEGER) AS found;
 
+-- name: UserStanding :one
+-- UserStanding returns the role and the state of the account id.
+SELECT role, state FROM users WHERE id = ?;
+
 -- name: UserEnrolled :one
 -- UserEnrolled reports whether the account id has set up how it signs in.
 SELECT enrolled_at IS NOT NULL AS enrolled FROM users WHERE id = ?;

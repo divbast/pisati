@@ -852,7 +852,7 @@ func (p *Passkeys) secondStep(ctx context.Context, q *storedb.Queries, at *attem
 ) (Result, error) {
 	var proved assertion
 	return p.signIn.secondStepOutcome(ctx, q, at, secondStepRun{
-		flow: a.Flow, device: a.Device, agent: a.Agent, session: a.Session,
+		judged: byTriesAlone, flow: a.Flow, device: a.Device, agent: a.Agent, session: a.Session,
 		check: func(ctx context.Context, q *storedb.Queries, acct account.Account, st *SecondStepState) (auth.Method,
 			bool, error,
 		) {

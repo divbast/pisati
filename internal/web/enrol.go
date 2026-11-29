@@ -680,8 +680,8 @@ func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
 // and security page's current code is checked, with its throttle. The
 // right one sets the cookie of the passkey's add and sends the browser
 // back to the page, which then runs its ceremony; a wrong one gets the
-// page again, saying so; one the throttle holds back, the page that says
-// to wait. Each is counted as a step-up's answer is: right, as signed in;
+// page again, saying so; one the throttle holds back, the page again with
+// 429, saying how long to wait, as the sign-in's code step does. Each is counted as a step-up's answer is: right, as signed in;
 // wrong; and held back.
 func (s *Site) codeThenPasskey(w http.ResponseWriter, r *http.Request, sess app.Session, typed string) {
 	l := msg.English
@@ -692,8 +692,12 @@ func (s *Site) codeThenPasskey(w http.ResponseWriter, r *http.Request, sess app.
 		s.showEnrolWith(w, r, http.StatusOK, enrolProblems{code: msg.InvalidReason(l, app.Wrong)})
 		return
 	}
-	if _, held := errors.AsType[*app.RateLimited](err); held {
+	if limited, held := errors.AsType[*app.RateLimited](err); held {
 		s.signIns.Count(r.Context(), telemetry.SignInThrottled)
+		// As the sign-in's code step says how long to wait.
+		s.showEnrolWith(w, r, http.StatusTooManyRequests,
+			enrolProblems{code: heldBack(w, &app.Throttled{RetryAfter: limited.RetryAfter})})
+		return
 	}
 	if err != nil {
 		s.WriteError(w, r, err)

@@ -376,6 +376,10 @@ func (s *Site) routes() *http.ServeMux {
 	} {
 		s.Route(mux, "POST "+path, &Public{}, httpx.Isolated, httpx.PasskeyLimit, s.signInLimit(storeNothing(h)))
 	}
+	// The sign-in page's autofill asks for its options as the page loads,
+	// on every view: the page limiter judges it, as it judges the page.
+	s.Route(mux, "POST "+autofillOptionsPath, &Public{}, httpx.Isolated, httpx.PasskeyLimit,
+		storeNothing(http.HandlerFunc(s.signInPasskeyOptions)))
 	for path, h := range map[string]http.HandlerFunc{
 		enrolPasskeyPath + optionsSuffix:   s.enrolPasskeyOptions,
 		enrolPasskeyPath:                   s.enrolPasskey,

@@ -445,6 +445,19 @@ func (q *Queries) SessionEnded(ctx context.Context, arg SessionEndedParams) (sql
 	return ended, err
 }
 
+const sessionExists = `-- name: SessionExists :one
+SELECT CAST(EXISTS (SELECT 1 FROM sessions WHERE id = ?) AS INTEGER) AS found
+`
+
+// SessionExists reports whether the session whose row is id is there
+// still.
+func (q *Queries) SessionExists(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sessionExists, id)
+	var found int64
+	err := row.Scan(&found)
+	return found, err
+}
+
 const sweepEndedSessions = `-- name: SweepEndedSessions :execrows
 DELETE FROM ended_sessions
 WHERE id_hash IN (

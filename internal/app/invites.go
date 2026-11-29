@@ -371,7 +371,20 @@ func (i *Invites) Make(ctx context.Context, by InviteMaker, spec InviteSpec) (In
 			if err != nil {
 				return err
 			}
-			if !account.CanInvite(m.account.Role, set) {
+			// The role as it is now, which the operator may have changed
+			// since the session was read.
+			standing, err := q.UserStanding(ctx, m.id.Int64)
+			if errors.Is(err, sql.ErrNoRows) {
+				return &Unauthenticated{}
+			}
+			if err != nil {
+				return fmt.Errorf("the account's role cannot be read from the database: %w", err)
+			}
+			role, err := account.ParseRole(standing.Role)
+			if err != nil {
+				return fmt.Errorf("an account in the database cannot be read: %w", err)
+			}
+			if !account.CanInvite(role, set) {
 				return &Forbidden{}
 			}
 			live, err := q.LiveInvitesOf(ctx, storedb.LiveInvitesOfParams{MakerID: m.id, Now: now.UnixMilli()})

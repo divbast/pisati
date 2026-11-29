@@ -38,7 +38,7 @@ templ passkeyForm(l msg.Lang, v passkeyView) {
 		data-failed={ msg.PasskeyFailed(l) }
 		data-unsupported={ msg.PasskeyUnsupported(l) }
 		if v.autofill {
-			data-autofill
+			data-autofill={ autofillOptionsPath }
 		}
 	>
 		if v.next != "" {

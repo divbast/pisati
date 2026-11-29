@@ -31,12 +31,15 @@ func (w *passkeyWorld) passwordsOff(t *testing.T) {
 // account a reset left with its app alone has no way to sign in, and its
 // link's session sets up a passkey in place of the password; but only
 // once the app's current code is given, so that the link alone never
-// gets past the app the account kept.
+// gets past the app the account kept. The recovery codes it kept, of no
+// use with no password, go once the passkey is set up.
 func TestResetLinkNeverPassesAKeptApp(t *testing.T) {
 	w := newPasskeyWorld(t)
 	w.passwordsOff(t)
 	kai := w.account(t, "kai", account.RoleUser, account.StateActive)
 	key := w.totp(t, kai.ID)
+	// The recovery codes kai kept beside the password the reset took.
+	w.recoveryCodes(t, kai.ID)
 	value := w.linkSession(t, kai)
 	s := loaded(t, w.sessions, value, "the link's session")
 
@@ -68,6 +71,10 @@ func TestResetLinkNeverPassesAKeptApp(t *testing.T) {
 	}
 	if n := w.passkeysOf(t, kai.ID); n != 1 {
 		t.Errorf("the add after the code made %d passkeys, want 1", n)
+	}
+	// A recovery code works only beside a password, which kai has no more.
+	if n := count(t, w.s, `SELECT count(*) FROM recovery_codes WHERE user_id = ?`, kai.ID); n != 0 {
+		t.Errorf("%d recovery codes kept once the enrolment ended with an app and a passkey, want none", n)
 	}
 }
 

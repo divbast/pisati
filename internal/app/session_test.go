@@ -183,9 +183,6 @@ func TestNewSessionsRefuses(t *testing.T) {
 		if _, err := zero.List(ctx, 1); err == nil {
 			t.Error("List on the zero Sessions: no error")
 		}
-		if err := zero.DestroyAllForUser(ctx, 1); err == nil {
-			t.Error("DestroyAllForUser on the zero Sessions: no error")
-		}
 		if _, err := zero.Sweep(ctx); err == nil {
 			t.Error("Sweep on the zero Sessions: no error")
 		}
@@ -537,35 +534,6 @@ func TestRenewGivesEachSessionItsOwnID(t *testing.T) {
 			t.Errorf("Destroy(no session) = %s, %v; want %s, nil", c.String(), err, want)
 		}
 	}
-}
-
-func TestDestroyAllForUser(t *testing.T) {
-	s, _ := newStore(t)
-	addUsers(t, s, 1, 2, 3)
-	sessions := newSessions(t, s, time.Now, httpsBase)
-	first, second := renew(t, sessions, 1), renew(t, sessions, 1)
-	other := renew(t, sessions, 2)
-
-	if err := sessions.DestroyAllForUser(t.Context(), 1); err != nil {
-		t.Fatalf("DestroyAllForUser(1): %v", err)
-	}
-	wantNoSession(t, sessions, first.Value, "user 1's first")
-	wantNoSession(t, sessions, second.Value, "user 1's second")
-	wantUser(t, sessions, other.Value, 2, "user 2's")
-	if n := countSessions(t, s); n != 1 {
-		t.Errorf("%d sessions left, want 1", n)
-	}
-
-	// A user with no sessions has none to destroy.
-	if err := sessions.DestroyAllForUser(t.Context(), 3); err != nil {
-		t.Errorf("DestroyAllForUser(3): %v", err)
-	}
-	for _, user := range []auth.UserID{0, -1} {
-		if err := sessions.DestroyAllForUser(t.Context(), user); err == nil {
-			t.Errorf("DestroyAllForUser(%d): no error", user)
-		}
-	}
-	wantUser(t, sessions, other.Value, 2, "user 2's, at the end")
 }
 
 // TestSessionCapEndsLeastRecent checks an account keeps at most
@@ -1389,9 +1357,6 @@ func TestLoadFailsOnAClosedStore(t *testing.T) {
 	}
 	if _, err := sessions.List(t.Context(), 1); err == nil {
 		t.Error("List on a closed store: no error")
-	}
-	if err := sessions.DestroyAllForUser(t.Context(), 1); err == nil {
-		t.Error("DestroyAllForUser on a closed store: no error")
 	}
 	if _, err := sessions.Sweep(t.Context()); err == nil {
 		t.Error("Sweep on a closed store: no error")
