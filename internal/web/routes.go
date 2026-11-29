@@ -119,7 +119,7 @@ func (s *Site) Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Iso
 	default:
 		panic("web.Site.Route was given no Access for " + pattern + ", which is a bug in Pisati")
 	}
-	limited := httpx.BodyLimit(limit)(checked)
+	limited := httpx.BodyLimit(limit, s)(checked)
 	if !beforeSetUp(pattern) {
 		limited = s.setUpFirst(limited)
 	}
@@ -328,14 +328,16 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	s := &Site{
 		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log, signIns: d.SignIns,
-		reports: d.Reports.Middleware(d.IP), signInLimit: d.Limiters.SignIn.Middleware(d.IP),
-		setupLimit: d.Limiters.Setup.Middleware(d.IP), newAccountLimit: d.Limiters.NewAccount.Middleware(d.IP),
-		inviteLimit: d.Limiters.Invites.Middleware(d.IP), newAccounts: d.Limiters.NewAccount, ip: d.IP,
+		newAccounts: d.Limiters.NewAccount, ip: d.IP,
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, oidc: d.OIDC, ways: d.Ways,
 	}
+	// The limiters answer a client they refuse with the site's own page.
+	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
+	s.setupLimit, s.newAccountLimit = d.Limiters.Setup.Middleware(d.IP, s), d.Limiters.NewAccount.Middleware(d.IP, s)
+	s.inviteLimit = d.Limiters.Invites.Middleware(d.IP, s)
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))
 	return s, nil

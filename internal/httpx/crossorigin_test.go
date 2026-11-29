@@ -97,7 +97,7 @@ func TestCrossOriginRefusesForeignPost(t *testing.T) {
 
 			served := false
 			h := httpx.Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served = true }),
-				httpx.CrossOrigin(baseURL(t, "https://blog.example")))
+				httpx.CrossOrigin(baseURL(t, "https://blog.example"), refuser{}))
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, "/_/theme", http.NoBody)
 			req.Host = tt.host
 			for k, v := range tt.header {
@@ -112,8 +112,8 @@ func TestCrossOriginRefusesForeignPost(t *testing.T) {
 			if served != (tt.want == http.StatusOK) {
 				t.Errorf("%s with %v reached the handler: %t, want %t", tt.method, tt.header, served, tt.want == http.StatusOK)
 			}
-			if tt.want == http.StatusForbidden && rec.Body.String() != "Forbidden\n" {
-				t.Errorf("refused with the body %q, want the generic \"Forbidden\\n\"", rec.Body.String())
+			if want := refusedBody(httpx.RefusedCrossOrigin); tt.want == http.StatusForbidden && rec.Body.String() != want {
+				t.Errorf("refused with the body %q, want the Refuser's %q", rec.Body.String(), want)
 			}
 		})
 	}
@@ -127,14 +127,14 @@ func TestCrossOriginRefusesForeignPost(t *testing.T) {
 			}
 		}()
 		var zero config.BaseURL
-		httpx.CrossOrigin(zero)
+		httpx.CrossOrigin(zero, refuser{})
 	})
 }
 
 func TestCrossOriginRefusalIsNotStored(t *testing.T) {
 	t.Parallel()
 
-	h := httpx.CrossOrigin(baseURL(t, "https://blog.example"))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	h := httpx.CrossOrigin(baseURL(t, "https://blog.example"), refuser{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("a refused request reached the handler")
 	}))
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/_/theme", http.NoBody)

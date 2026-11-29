@@ -310,25 +310,28 @@ func newLimiter(made string, clock func() time.Time, bands []LimiterOptions) (*L
 
 // Middleware returns the middleware that serves a request only when each
 // of its client's buckets, as ip finds the client, has a token to spend.
-// A request refused gets 429 with a generic body, Cache-Control:
-// no-store, as the refusal answers that client alone, and a Retry-After
-// of the whole seconds, rounded up, until every bucket that refused it
-// has a token again, and never reaches the handler. A refused request takes
-// no token from any bucket. A nil ip, or a Limiter not made by
-// NewLimiter, is a bug, and Middleware panics on it.
-func (l *Limiter) Middleware(ip ClientIP) Middleware {
+// A request refused gets Cache-Control: no-store, as the refusal answers
+// that client alone, and a Retry-After of the whole seconds, rounded up,
+// until every bucket that refused it has a token again; refuse then
+// answers it as RefusedTooMany, and it never reaches the handler. A
+// refused request takes no token from any bucket. A nil ip or refuse, or
+// a Limiter not made by NewLimiter, is a bug, and Middleware panics on it.
+func (l *Limiter) Middleware(ip ClientIP, refuse Refuser) Middleware {
 	if l == nil || l.buckets == nil {
 		panic("httpx.Limiter.Middleware was called on a Limiter that httpx.NewLimiter did not make, " + bug)
 	}
 	if ip == nil {
 		panic("httpx.Limiter.Middleware was given no ClientIP, " + bug)
 	}
+	if refuse == nil {
+		panic("httpx.Limiter.Middleware was given no Refuser, " + bug)
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if wait, ok := l.admit(r, ip); !ok {
 				w.Header().Set("Retry-After", strconv.FormatInt(wholeSeconds(wait), 10))
 				w.Header().Set("Cache-Control", "no-store")
-				http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
+				refuse.Refuse(w, r, RefusedTooMany)
 				return
 			}
 			next.ServeHTTP(w, r)

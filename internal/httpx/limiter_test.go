@@ -151,7 +151,7 @@ func TestNewLimiter(t *testing.T) {
 			}
 		}()
 		var l httpx.Limiter
-		l.Middleware(httpx.NewClientIP(nil))
+		l.Middleware(httpx.NewClientIP(nil), refuser{})
 	})
 
 	t.Run("a nil ClientIP is a bug", func(t *testing.T) {
@@ -166,7 +166,7 @@ func TestNewLimiter(t *testing.T) {
 				t.Error("Middleware(nil) did not panic")
 			}
 		}()
-		l.Middleware(nil)
+		l.Middleware(nil, refuser{})
 	})
 }
 
@@ -193,7 +193,7 @@ func newLimitedBy(t *testing.T, l *httpx.Limiter, ip httpx.ClientIP) *limited {
 		lt.reached.Add(1)
 		w.WriteHeader(http.StatusOK)
 	})
-	lt.h = l.Middleware(ip)(ok)
+	lt.h = l.Middleware(ip, refuser{})(ok)
 	return lt
 }
 
@@ -229,8 +229,8 @@ func (lt *limited) refused(remote, retry string) {
 	if got := w.Header().Get("Retry-After"); got != retry {
 		lt.t.Errorf("429 from %s has Retry-After %q, want %q", remote, got, retry)
 	}
-	if body := w.Body.String(); body != "Too Many Requests\n" {
-		lt.t.Errorf("429 body = %q, want a generic one", body)
+	if body, want := w.Body.String(), refusedBody(httpx.RefusedTooMany); body != want {
+		lt.t.Errorf("429 body = %q, want the Refuser's %q", body, want)
 	}
 	if ct := w.Header().Get("Content-Type"); ct != "text/plain; charset=utf-8" {
 		lt.t.Errorf("429 Content-Type = %q, want text/plain; charset=utf-8", ct)

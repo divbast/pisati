@@ -28,7 +28,7 @@ func reading(t *testing.T, calls *atomic.Int64) http.Handler {
 		calls.Add(1)
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
-			if httpx.RefuseTooLarge(w, err) {
+			if httpx.RefuseTooLarge(w, r, err, refuser{}) {
 				return
 			}
 			t.Errorf("reading the body: %v", err)
@@ -70,7 +70,7 @@ func TestBodyLimit413(t *testing.T) {
 			t.Parallel()
 
 			var calls atomic.Int64
-			srv := serve(t, httpx.Chain(reading(t, &calls), httpx.BodyLimit(tt.limit)))
+			srv := serve(t, httpx.Chain(reading(t, &calls), httpx.BodyLimit(tt.limit, refuser{})))
 			var body io.Reader = http.NoBody
 			if tt.size > 0 {
 				body = strings.NewReader(strings.Repeat("x", tt.size))
@@ -83,7 +83,7 @@ func TestBodyLimit413(t *testing.T) {
 
 			want := strconv.Itoa(tt.size)
 			if tt.want == http.StatusRequestEntityTooLarge {
-				want = "Request Entity Too Large\n"
+				want = refusedBody(httpx.RefusedTooLarge)
 				if ct := header.Get("Content-Type"); ct != "text/plain; charset=utf-8" {
 					t.Errorf("413 Content-Type = %q, want text/plain; charset=utf-8", ct)
 				}
@@ -101,19 +101,20 @@ func TestBodyLimit413(t *testing.T) {
 		t.Parallel()
 
 		rec := httptest.NewRecorder()
-		if httpx.RefuseTooLarge(rec, errors.New("the client went away")) {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody)
+		if httpx.RefuseTooLarge(rec, r, errors.New("the client went away"), refuser{}) {
 			t.Error("RefuseTooLarge(an error not from the limit) = true, want false")
 		}
 		if rec.Code != http.StatusOK || rec.Body.Len() != 0 || len(rec.Header()) != 0 {
 			t.Errorf("RefuseTooLarge(an error not from the limit) wrote %d %q %v, want nothing", rec.Code, rec.Body, rec.Header())
 		}
-		if httpx.RefuseTooLarge(rec, nil) {
+		if httpx.RefuseTooLarge(rec, r, nil, refuser{}) {
 			t.Error("RefuseTooLarge(nil) = true, want false")
 		}
 
 		rec = httptest.NewRecorder()
 		wrapped := fmt.Errorf("parsing the form: %w", &http.MaxBytesError{Limit: 1})
-		if !httpx.RefuseTooLarge(rec, wrapped) || rec.Code != http.StatusRequestEntityTooLarge {
+		if !httpx.RefuseTooLarge(rec, r, wrapped, refuser{}) || rec.Code != http.StatusRequestEntityTooLarge {
 			t.Errorf("RefuseTooLarge(a wrapped *http.MaxBytesError) answered %d, want 413", rec.Code)
 		}
 	})

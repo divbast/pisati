@@ -146,7 +146,7 @@ func (s *Site) cspReport(w http.ResponseWriter, r *http.Request) {
 	}
 	reports, err := decode(r.Body)
 	if err != nil {
-		if httpx.RefuseTooLarge(w, err) {
+		if httpx.RefuseTooLarge(w, r, err, s) {
 			return
 		}
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)

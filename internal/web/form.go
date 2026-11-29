@@ -35,7 +35,7 @@ func (s *Site) readForm(w http.ResponseWriter, r *http.Request, fields ...app.Fi
 	form := *r
 	form.Body = io.NopCloser(io.TeeReader(r.Body, &body))
 	if err := form.ParseForm(); err != nil {
-		if httpx.RefuseTooLarge(w, err) {
+		if httpx.RefuseTooLarge(w, r, err, s) {
 			return nil, false
 		}
 		s.WriteError(w, r, &app.Invalid{Field: malformedField(body.String(), fields), Reason: app.Malformed})

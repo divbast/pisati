@@ -14,16 +14,19 @@ import (
 // cross-site or same-site, or, from a browser too old to send that, one
 // whose Origin is not its Host. It is http.CrossOriginProtection, with
 // base's origin trusted too, since a reverse proxy may pass another Host.
-// A refused request gets 403 with a generic body and Cache-Control:
-// no-store, as the refusal answers that request alone, and never reaches
-// the handler. So is a request by any of those methods with neither
+// A refused request gets Cache-Control: no-store, as the refusal answers
+// that request alone, and refuse's answer to RefusedCrossOrigin, and
+// never reaches the handler. So is a request by any of those methods with neither
 // header: a browser sends at least one of them, so a request with neither
 // is not one it made, and is refused. GET, HEAD and OPTIONS pass whatever
 // they carry.
 //
-// The zero BaseURL is a bug, since config.Load never returns one, and
-// CrossOrigin panics on it.
-func CrossOrigin(base config.BaseURL) Middleware {
+// The zero BaseURL is a bug, since config.Load never returns one, and so
+// is a nil refuse: CrossOrigin panics on either.
+func CrossOrigin(base config.BaseURL, refuse Refuser) Middleware {
+	if refuse == nil {
+		panic("httpx.CrossOrigin was given no Refuser, " + bug)
+	}
 	p := http.NewCrossOriginProtection()
 	// Every BaseURL but the zero one is an origin, which this accepts.
 	// The panic leaves err out: net/http's text quotes the origin, and a
@@ -32,9 +35,9 @@ func CrossOrigin(base config.BaseURL) Middleware {
 		panic("httpx.CrossOrigin was given a base URL that net/http does not take as an origin, " + bug +
 			": config.Load never gives one")
 	}
-	deny := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	deny := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+		refuse.Refuse(w, r, RefusedCrossOrigin)
 	})
 	p.SetDenyHandler(deny)
 	check := p.Handler

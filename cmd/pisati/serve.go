@@ -794,8 +794,8 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		tel.HTTP(h.Clock, cfg.Server.TrustedProxies),
 		httpx.AccessLog(log, h.Clock, tokens),
 		httpx.SecurityHeaders(base, cfg.Server.HSTS, cfg.Dev),
-		httpx.CrossOrigin(base),
-		pages.Middleware(clientIP),
+		httpx.CrossOrigin(base, site),
+		pages.Middleware(clientIP, site),
 		web.SessionMiddleware(uc.sessions, uc.badCookies, log),
 	), nil
 }

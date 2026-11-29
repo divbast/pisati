@@ -5,6 +5,7 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -63,6 +65,26 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		// Only a type outside app that embeds a variant reaches here: a
 		// bug, which the server answers for.
 		s.serverError(w, r, err)
+	}
+}
+
+// Refuse answers r, which a middleware of httpx refused before any of the
+// site's handlers, as httpx.Refuser asks: with the site's page for why's
+// status, in the catalogue's words, the headers the middleware set kept.
+// A Refusal web does not know is a bug, which the server answers for.
+func (s *Site) Refuse(w http.ResponseWriter, r *http.Request, why httpx.Refusal) {
+	s.made()
+	l := msg.English
+	switch why {
+	case httpx.RefusedCrossOrigin:
+		s.problem(w, r, why.Status(), msg.ForbiddenTitle(l), msg.ForbiddenBody(l))
+	case httpx.RefusedTooLarge:
+		s.problem(w, r, why.Status(), msg.InvalidTitle(l), msg.InvalidReason(l, app.TooLong))
+	case httpx.RefusedTooMany:
+		s.problem(w, r, why.Status(), msg.TooManyTitle(l), msg.TooManyBody(l))
+	default:
+		s.serverError(w, r, fmt.Errorf("httpx refused a request for the reason %d, which web does not know, %s", why,
+			"which is a bug in Pisati"))
 	}
 }
 

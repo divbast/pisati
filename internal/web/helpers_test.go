@@ -299,7 +299,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("NewBadCookies: %v", err)
 	}
 	h := web.SessionMiddleware(p.sessions, p.bad, log)(p.site.Handler())
-	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base))
+	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site))
 	return p
 }
 
