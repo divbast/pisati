@@ -82,8 +82,10 @@ func (c ceremony) String() string {
 // button's label, and the element that describes the button, if any; the
 // next it carries, "" for none; whether it starts the browser's autofill;
 // whether it has the field that names a new passkey, and what was wrong
-// with the name, "" for nothing; and what was wrong with the ceremony it
-// answers, "" for nothing.
+// with the name, "" for nothing; whether it has the field of the
+// account's current password, and what was wrong with it, "" for
+// nothing; and what was wrong with the ceremony it answers, "" for
+// nothing.
 type passkeyView struct {
 	id, action, options string
 	ceremony            ceremony
@@ -91,6 +93,8 @@ type passkeyView struct {
 	next                string
 	autofill, named     bool
 	nameProblem         string
+	current             bool
+	currentProblem      string
 	problem             string
 }
 
@@ -292,14 +296,17 @@ func (s *Site) enrolPasskeyOptions(w http.ResponseWriter, r *http.Request) {
 }
 
 // enrolPasskey answers the response of a ceremony that made a passkey, as
-// app.Passkeys.AddFinish says, with the name the form gave it: what a
+// app.Passkeys.AddFinish says, with the name the form gave it, and the
+// current password, where the form asks for it: a wrong one, the page
+// again, saying so beside it, and one held back, the page with 429 and
+// how long to wait; otherwise what a
 // finished set-up comes to, as finishEnrol answers it; after a recovery,
 // the page of the new recovery codes, which the passkey waits on; a name
 // refused, or a passkey refused, the page the ceremony ran on again,
 // saying so; and a ceremony that has ended, the page that says to start
 // again.
 func (s *Site) enrolPasskey(w http.ResponseWriter, r *http.Request) {
-	form, ok := s.readForm(w, r, app.FieldPasskey, app.FieldPasskeyName)
+	form, ok := s.readForm(w, r, app.FieldPasskey, app.FieldPasskeyName, app.FieldCurrentPassword)
 	if !ok {
 		return
 	}
@@ -307,9 +314,18 @@ func (s *Site) enrolPasskey(w http.ResponseWriter, r *http.Request) {
 	flow, _ := flowToken(r, s.flows)
 	res, err := s.passkeys.AddFinish(r.Context(), sess, app.NewPasskey{
 		Flow: flow, Response: credentialOf(form), Name: form.Get(string(app.FieldPasskeyName)),
-		Device: deviceCookie(r, s.throttle),
+		Current: form.Get(string(app.FieldCurrentPassword)), Device: deviceCookie(r, s.throttle),
 	})
 	l := msg.English
+	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCurrentPassword {
+		s.showEnrolWith(w, r, http.StatusOK, enrolProblems{current: msg.ConfirmWrong(l)})
+		return
+	}
+	if limited, held := errors.AsType[*app.RateLimited](err); held {
+		problem := heldBack(w, &app.Throttled{RetryAfter: limited.RetryAfter})
+		s.showEnrolWith(w, r, http.StatusTooManyRequests, enrolProblems{problem: problem})
+		return
+	}
 	if inv, refused := errors.AsType[*app.Invalid](err); refused && (inv.Field == app.FieldPasskeyName ||
 		inv.Field == app.FieldPasskey && inv.Reason == app.Wrong) {
 		v := passkeyView{problem: msg.PasskeyFailed(l)}

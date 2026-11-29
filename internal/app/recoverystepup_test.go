@@ -112,7 +112,9 @@ func TestRecoveredPasskeyWaitsADay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if r, err := w.passkeys.AddFinish(t.Context(), s, app.NewPasskey{Flow: flow, Response: bytes.NewReader(resp)}); err != nil {
+	if r, err := w.passkeys.AddFinish(t.Context(), s, app.NewPasskey{
+		Flow: flow, Response: bytes.NewReader(resp), Current: alicePhrase,
+	}); err != nil {
 		t.Fatalf("AddFinish: %v", err)
 	} else if _, ok := r.(*app.Continue); !ok {
 		t.Fatalf("AddFinish = %T, want *app.Continue", r)

@@ -481,17 +481,35 @@ func stillLacks(s Session, a account.Account) error {
 }
 
 // asksPassword reports whether the form that confirms an app for s asks
-// for its account's current password: for a session that may only enrol,
-// or one after a recovery, of an account set up before that has a
-// password, unless s set that password itself, as setOwnPassword says,
-// and so has just proved it. A full session confirmed its current
-// credential on its security page, which began the set-up.
+// for its account's current password, as asksCurrentPassword says.
 func (e *Enrolment) asksPassword(ctx context.Context, s Session) (bool, error) {
+	return asksCurrentPassword(ctx, e.store.Queries(), s)
+}
+
+// AsksPassword reports whether the enrolment page's forms that set up a
+// factor for s, an app's and a passkey's alike, ask for its account's
+// current password, as asksCurrentPassword says. It returns the gate's
+// errors.
+func (e *Enrolment) AsksPassword(ctx context.Context, s Session) (bool, error) {
+	if err := e.gate(s); err != nil {
+		return false, err
+	}
+	return e.asksPassword(ctx, s)
+}
+
+// asksCurrentPassword reports whether a form that sets up a factor for s
+// at enrolment, an app or a passkey, asks for its account's current
+// password, read through q: for a session that may only enrol, or one
+// after a recovery, of an account set up before that has a password,
+// unless s set that password itself, as setOwnPassword says, and so has
+// just proved it. A full session confirmed its current credential on its
+// security page, which began the set-up.
+func asksCurrentPassword(ctx context.Context, q *storedb.Queries, s Session) (bool, error) {
 	user, _ := s.User()
 	if s.Scope() == account.ScopeFull || !s.Account().Methods.Password || setOwnPassword(s) {
 		return false, nil
 	}
-	enrolled, err := e.store.Queries().UserEnrolled(ctx, int64(user))
+	enrolled, err := q.UserEnrolled(ctx, int64(user))
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, &Unauthenticated{}
 	}

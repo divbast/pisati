@@ -25,9 +25,10 @@ import (
 // an alert when it says something, and hidden, with no role, until the
 // script fills it in, when it does not.
 // v's autofill starts the browser's autofill of passkeys as the page
-// loads. A next, and the name field of a passkey being made, with what
-// was wrong with the name beside it, go in the form beside the
-// credential.
+// loads. A next, the name field of a passkey being made, with what was
+// wrong with the name beside it, and the field of the account's current
+// password, which the browser's password manager may fill, with what was
+// wrong with it beside it, go in the form beside the credential.
 templ passkeyForm(l msg.Lang, v passkeyView) {
 	<form
 		method="post"
@@ -60,6 +61,25 @@ templ passkeyForm(l msg.Lang, v passkeyView) {
 					if v.nameProblem != "" {
 						aria-invalid="true"
 						aria-describedby={ v.id + "-name-error" }
+					}
+				/>
+			</div>
+		}
+		if v.current {
+			<div>
+				<label for={ v.id + "-current" }>{ msg.PasswordLabel(l) }</label>
+				if v.currentProblem != "" {
+					<p id={ v.id + "-current-error" } role="alert">{ v.currentProblem }</p>
+				}
+				<input
+					id={ v.id + "-current" }
+					name="current-password"
+					type="password"
+					autocomplete="current-password"
+					required
+					if v.currentProblem != "" {
+						aria-invalid="true"
+						aria-describedby={ v.id + "-current-error" }
 					}
 				/>
 			</div>

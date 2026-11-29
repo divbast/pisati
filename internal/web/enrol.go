@@ -56,12 +56,13 @@ type enrolView struct {
 
 // enrolProblems are what was wrong with the form the enrolment page
 // answers: one of the page's own, as a wait, said first; the passkey's
-// ceremony, said beside its button; and the new password's fields and the
-// proof's code, each said beside its field.
+// ceremony, said beside its button; and the new password's fields, the
+// proof's code and the passkey's current password, each said beside its
+// field.
 type enrolProblems struct {
 	problem, passkey string
 	password         newPasswordProblems
-	code             string
+	code, current    string
 }
 
 // newPasswordProblems are what was wrong with a new password's two
@@ -178,6 +179,15 @@ func (s *Site) showEnrolWith(w http.ResponseWriter, r *http.Request, status int,
 	e := enrolViewOf(l, s.offeredHere(v))
 	e.problem, e.passkeyForm.problem = problems.problem, problems.passkey
 	e.passwordProblems, e.codeProblem = problems.password, problems.code
+	// A passkey made here asks for the current password where the app's
+	// set-up does.
+	if e.passkey && e.passkeyForm.ceremony == createPasskey {
+		if e.passkeyForm.current, err = s.enrolment.AsksPassword(r.Context(), sess); err != nil {
+			s.WriteError(w, r, err)
+			return
+		}
+		e.passkeyForm.currentProblem = problems.current
+	}
 	levels, err := strengthLevels(l)
 	if err != nil {
 		s.serverError(w, r, err)

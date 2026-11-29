@@ -248,11 +248,14 @@ type PasskeyAttempt struct {
 
 // NewPasskey is the response of a ceremony that makes a passkey: Flow and
 // Response as for a PasskeyAttempt; Name, the name its form gave, as it
-// was typed, and Device, the browser's device cookie.
+// was typed; Current, the account's current password, as it was typed,
+// which the add asks for as Enrolment.AsksPassword says, and is not read
+// otherwise; and Device, the browser's device cookie.
 type NewPasskey struct {
 	Flow     auth.Token
 	Response io.Reader
 	Name     string
+	Current  string
 	Device   DeviceCookie
 }
 
@@ -1291,6 +1294,14 @@ func (p *Passkeys) Adding(ctx context.Context, s Session, flow auth.Token) (bool
 // ceremony keeps the passkey and the codes, the result is *Continue, and
 // FinishCodes ends it once the codes are saved.
 //
+// When the add asks for it, as Enrolment.AsksPassword says, as the set-up
+// of an app asks for it, n.Current is the account's current password:
+// SignIn's throttle judges it, and it is checked before the transaction,
+// which then holds the account to the password checked, as
+// Enrolment.ConfirmTOTP checks it. A wrong one counts a failure, is
+// *Invalid of FieldCurrentPassword with Wrong, and leaves the ceremony as
+// it was; one held back is a *RateLimited.
+//
 // It returns addGate's errors; *Invalid of FieldPasskeyName for a name
 // ParsePasskeyName refuses, and of FieldPasskey with Malformed for a
 // response that is none, each before anything is read; *AlreadyDone for
@@ -1319,6 +1330,16 @@ func (p *Passkeys) AddFinish(ctx context.Context, s Session, n NewPasskey) (Resu
 	if err != nil {
 		return nil, err
 	}
+	asks, err := asksCurrentPassword(ctx, p.store.Queries(), s)
+	if err != nil {
+		return nil, err
+	}
+	var checked auth.Hash
+	if asks {
+		if checked, err = p.signIn.checkCurrent(ctx, s, n.Current, n.Device); err != nil {
+			return nil, err
+		}
+	}
 	user, _ := s.User()
 	var r Result
 	wrong := false
@@ -1341,6 +1362,11 @@ func (p *Passkeys) AddFinish(ctx context.Context, s Session, n NewPasskey) (Resu
 		acct, err := p.addable(ctx, q, s)
 		if err != nil {
 			return err
+		}
+		if asks {
+			if err := p.signIn.passCurrent(ctx, q, acct, checked, n.Device); err != nil {
+				return err
+			}
 		}
 		u, _, err := p.userOf(ctx, q, acct)
 		if err != nil {
@@ -1373,7 +1399,7 @@ func (p *Passkeys) AddFinish(ctx context.Context, s Session, n NewPasskey) (Resu
 		}
 		return p.flows.Spend(ctx, q, claim)
 	})
-	if err != nil {
+	if err := p.signIn.countChanged(ctx, s.Account(), n.Device, err); err != nil {
 		return nil, err
 	}
 	if wrong {

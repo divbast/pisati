@@ -159,6 +159,15 @@ func (w *passkeyWorld) add(t *testing.T, value string, prev auth.Token, name str
 	error,
 ) {
 	t.Helper()
+	return w.addWith(t, value, prev, name, "", ans)
+}
+
+// addWith is add, the form giving current as the account's current
+// password.
+func (w *passkeyWorld) addWith(t *testing.T, value string, prev auth.Token, name, current string, ans passkeytest.Answer) (
+	app.Result, error,
+) {
+	t.Helper()
 	s := loaded(t, w.sessions, value, "the session adding a passkey")
 	opts, c, err := w.passkeys.AddOptions(t.Context(), s, prev)
 	if err != nil {
@@ -172,7 +181,9 @@ func (w *passkeyWorld) add(t *testing.T, value string, prev auth.Token, name str
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	return w.passkeys.AddFinish(t.Context(), s, app.NewPasskey{Flow: flow, Response: bytes.NewReader(resp), Name: name})
+	return w.passkeys.AddFinish(t.Context(), s, app.NewPasskey{
+		Flow: flow, Response: bytes.NewReader(resp), Name: name, Current: current,
+	})
 }
 
 // TestWebAuthnConfig: the ceremonies' options name the base URL's host as
@@ -570,7 +581,7 @@ func TestPasskeyBesidePassword(t *testing.T) {
 	w := newPasskeyWorld(t)
 	pia := w.passwordAlone(t, "pia")
 	value := renewWith(t, w.sessions, pia.ID, auth.MethodPassword, firefoxOnMac).Value
-	r, err := w.add(t, value, auth.Token{}, "Phone", passkeytest.Answer{})
+	r, err := w.addWith(t, value, auth.Token{}, "Phone", alicePhrase, passkeytest.Answer{})
 	if err != nil {
 		t.Fatalf("a passkey beside a password: %v", err)
 	}
@@ -585,14 +596,16 @@ func TestPasskeyBesidePassword(t *testing.T) {
 	s := loaded(t, w.sessions, first, "the first session")
 	opts, c, err := w.passkeys.AddOptions(t.Context(), s, auth.Token{})
 	options(t, opts, err)
-	if _, err := w.add(t, second, auth.Token{}, "", passkeytest.Answer{}); err != nil {
+	if _, err := w.addWith(t, second, auth.Token{}, "", alicePhrase, passkeytest.Answer{}); err != nil {
 		t.Fatalf("the second session's passkey: %v", err)
 	}
 	resp, err := w.authn.Create(opts, passkeytest.Answer{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = w.passkeys.AddFinish(t.Context(), s, app.NewPasskey{Flow: token(t, c.Value), Response: bytes.NewReader(resp)})
+	_, err = w.passkeys.AddFinish(t.Context(), s, app.NewPasskey{
+		Flow: token(t, c.Value), Response: bytes.NewReader(resp), Current: alicePhrase,
+	})
 	wantSetUpAlready(t, "the first session's add after the second's", err)
 	if n := w.passkeysOf(t, pete.ID); n != 1 {
 		t.Errorf("pete holds %d passkeys, want the second session's alone", n)
@@ -765,7 +778,9 @@ func TestPasskeyRecovered(t *testing.T) {
 		t.Fatal(err2)
 	}
 	flow := token(t, c.Value)
-	r, err := w.passkeys.AddFinish(t.Context(), s, app.NewPasskey{Flow: flow, Response: bytes.NewReader(resp)})
+	r, err := w.passkeys.AddFinish(t.Context(), s, app.NewPasskey{
+		Flow: flow, Response: bytes.NewReader(resp), Current: alicePhrase,
+	})
 	if _, ok := r.(*app.Continue); err != nil || !ok {
 		t.Fatalf("the recovered session's passkey: %T, %v; want *app.Continue, as its codes come next", r, err)
 	}
