@@ -104,6 +104,9 @@ func WithMigrations(fsys fs.FS) Option {
 //   - synchronous is NORMAL: in WAL mode a commit survives the process
 //     dying, and the database is never corrupted, though a power cut may
 //     lose the last commits;
+//   - secure_delete is ON: what a transaction deletes is overwritten with
+//     zeros, so that a deleted account's data is gone from the file at
+//     once, and from every backup made after, which copies free pages too;
 //   - write transactions begin IMMEDIATE, as InTx describes.
 //
 // path must be absolute. The error names path when the database cannot be
@@ -161,6 +164,7 @@ func dataSourceName(path string) string {
 		"journal_mode(wal)",
 		"foreign_keys(1)",
 		"synchronous(normal)",
+		"secure_delete(on)",
 	} {
 		q.Add("_pragma", pragma)
 	}

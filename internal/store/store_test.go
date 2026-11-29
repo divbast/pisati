@@ -228,6 +228,7 @@ func TestOpenSetsPragmas(t *testing.T) {
 			{"PRAGMA foreign_keys", "1"},
 			{"PRAGMA busy_timeout", "5000"},
 			{"PRAGMA synchronous", "1"}, // NORMAL
+			{"PRAGMA secure_delete", "1"},
 		} {
 			var got string
 			if err := conn.QueryRowContext(ctx, c.query).Scan(&got); err != nil {
