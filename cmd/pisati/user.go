@@ -17,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/telemetry"
@@ -247,6 +248,8 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 // generates, and that is not in the state directory yet, is made under
 // the state directory's lock, as serve makes it, so that it is never made
 // twice: a pisati serve holding the lock is refused as lockState says.
+// A database that holds data keys already gets no key generated: the
+// command is refused, as noMainKeyLine says.
 // log takes the warnings loading the main key gives.
 func accountsLogKey(ctx context.Context, h Host, db *store.Store, cfg config.Config, creds fs.FS, log *slog.Logger) (_ auth.LogKey,
 	err error,
@@ -254,6 +257,17 @@ func accountsLogKey(ctx context.Context, h Host, db *store.Store, cfg config.Con
 	dir, src := cfg.Storage.StateDir, cfg.Keys.MainKey
 	if _, generated := src.(config.Generated); generated {
 		if _, err := os.Lstat(generatedKeyPath(dir)); errors.Is(err, fs.ErrNotExist) {
+			// A database that holds data keys already was opened with a main
+			// key from somewhere else, as pisati serve's from a file or a
+			// credential this command was not given: a new one would open
+			// nothing.
+			held, err := crypto.HasKeyset(ctx, db)
+			if err != nil {
+				return auth.LogKey{}, err
+			}
+			if held {
+				return auth.LogKey{}, explain.New(nil, "%s", noMainKeyLine)
+			}
 			lock, err := lockState(ctx, dir)
 			if err != nil {
 				return auth.LogKey{}, err
@@ -273,6 +287,13 @@ func accountsLogKey(ctx context.Context, h Host, db *store.Store, cfg config.Con
 	}
 	return app.LoadLogKey(ctx, db, keyring, h.Rand)
 }
+
+// noMainKeyLine refuses an account command that has no main key for a
+// database whose data keys a main key already encrypts.
+const noMainKeyLine = "the database holds data keys that a main key encrypts, but this command was given no main " +
+	"key, and Pisati makes a main key only for a database that holds none. Give this command the same main key " +
+	"that pisati serve has: set keys.main_key_file (PISATI_KEYS_MAIN_KEY_FILE) to the file that holds it, or give " +
+	"it the credential pisati-main-key"
 
 // parseUsernameArg returns s, a username the command line gave, as a
 // Username, or an error that says why no account has it.

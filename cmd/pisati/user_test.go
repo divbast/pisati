@@ -628,3 +628,32 @@ func TestAccountCommandRefusedWhileServeMakesTheKey(t *testing.T) {
 		t.Errorf("the refused command made the main key (%v)", err)
 	}
 }
+
+// TestAccountCommandNeedsServesMainKey: serve takes its main key from a
+// file the account commands are not given, as under systemd's
+// LoadCredential, so the database already holds a keyset sealed under
+// it. An account command left to generate a key refuses, naming the
+// setting and the credential that give it serve's key, and writes no key
+// of its own; given the same key file, it works.
+func TestAccountCommandNeedsServesMainKey(t *testing.T) {
+	s := newSite(t)
+	keyFile := writeKeyFile(t, t.TempDir(), "main.key")
+	s.env["PISATI_KEYS_MAIN_KEY_FILE"] = keyFile
+	s.mustRun(t, "migrate")
+	s.mustRun(t, "user", "list")
+	delete(s.env, "PISATI_KEYS_MAIN_KEY_FILE")
+	want := "pisati: the database holds data keys that a main key encrypts, but this command was given no main " +
+		"key, and Pisati makes a main key only for a database that holds none. Give this command the same main key " +
+		"that pisati serve has: set keys.main_key_file (PISATI_KEYS_MAIN_KEY_FILE) to the file that holds it, or give " +
+		"it the credential pisati-main-key."
+	for _, args := range [][]string{{"user", "list"}, {"user", "create", "ada"}} {
+		wantRefused(t, s.run(t, args...), want)
+	}
+	if _, err := os.Lstat(filepath.Join(s.state, "keys", "main.key")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the refused commands wrote a main key on the data volume (%v)", err)
+	}
+	s.env["PISATI_KEYS_MAIN_KEY_FILE"] = keyFile
+	if r := s.mustRun(t, "user", "create", "ada"); !strings.HasPrefix(r.stdout, "Created the account ada (user).") {
+		t.Errorf("pisati user create with serve's key printed %q", r.stdout)
+	}
+}

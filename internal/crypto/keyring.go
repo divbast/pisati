@@ -169,6 +169,24 @@ type Keyring struct {
 	keys keys
 }
 
+// HasKeyset reports whether the database s holds a keyset, as it does
+// once a keyring has been opened in it: then only the main key the keyset
+// is encrypted with opens one there again. A nil or unopened s is refused
+// with an error wrapping ErrInvalid.
+func HasKeyset(ctx context.Context, s *store.Store) (bool, error) {
+	if s.DB() == nil {
+		return false, fmt.Errorf("%w: crypto.HasKeyset was given no open database", ErrInvalid)
+	}
+	_, err := s.Queries().GetKeyset(ctx)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("whether the database holds its data keys cannot be read: %w", err)
+	}
+	return true, nil
+}
+
 // OpenKeyring returns the keyring of the database s, with its keyset
 // decrypted by m. When s holds no keyset yet, it makes one, of one new
 // XChaCha20-Poly1305 key, its primary, encrypted by m, in one IMMEDIATE

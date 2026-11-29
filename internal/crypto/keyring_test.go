@@ -691,3 +691,21 @@ func TestKeyringConcurrent(t *testing.T) {
 		t.Errorf("sealed under key %d after %d rotations, want the newest, %d", keyID, rotations, l.primary)
 	}
 }
+
+// TestHasKeyset: a new database holds no keyset, one a keyring has been
+// opened in holds one, and no database is refused.
+func TestHasKeyset(t *testing.T) {
+	s := newStore(t)
+	if held, err := crypto.HasKeyset(t.Context(), s); err != nil || held {
+		t.Errorf("HasKeyset of a new database = %t, %v; want false", held, err)
+	}
+	if _, err := crypto.OpenKeyring(t.Context(), s, newMainKey(t)); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := crypto.HasKeyset(t.Context(), s); err != nil || !held {
+		t.Errorf("HasKeyset once a keyring is open = %t, %v; want true", held, err)
+	}
+	if _, err := crypto.HasKeyset(t.Context(), &store.Store{}); !errors.Is(err, crypto.ErrInvalid) {
+		t.Errorf("HasKeyset of no database: %v, want ErrInvalid", err)
+	}
+}
