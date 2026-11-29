@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// setupForm is the setup page: its heading, the sentence under it, and a
+// plain form posting the setup token and the owner's username to /setup.
+// The token's field is text a password manager keeps as no password, as
+// a one-time code is, and the page never fills it in: a refused token is
+// typed afresh. The username is kept as it was typed, with its hint under
+// it, as usernameInput shows it. What was wrong with the attempt the page
+// answers is said beside the field at fault, as an alert, between its
+// label and the field, which is marked aria-invalid and described by it.
+// A phone's keyboard neither capitalises nor corrects either field.
+templ setupForm(l msg.Lang, v setupView) {
+	<h1>{ msg.SetupTitle(l) }</h1>
+	<p id="setup-intro">{ msg.SetupIntro(l) }</p>
+	<form method="post" action={ templ.SafeURL(setupPath) }>
+		<div>
+			<label for="setup-token">{ msg.SetupTokenLabel(l) }</label>
+			if v.tokenError != "" {
+				<p id="setup-token-error" role="alert">{ v.tokenError }</p>
+			}
+			<input
+				id="setup-token"
+				name="token"
+				type="text"
+				autocomplete="one-time-code"
+				autocapitalize="none"
+				spellcheck="false"
+				required
+				if v.tokenError != "" {
+					aria-invalid="true"
+					aria-describedby="setup-token-error"
+				}
+			/>
+		</div>
+		@usernameInput(l, v.user)
+		<button type="submit">{ msg.SetUpButton(l) }</button>
+	</form>
+}
+
+// notSetUpContent is the page every page of a site not yet set up
+// answers with: that it is not set up yet, and to try again later.
+templ notSetUpContent(l msg.Lang) {
+	<h1>{ msg.NotSetUpTitle(l) }</h1>
+	<p>{ msg.NotSetUpBody(l) }</p>
+}

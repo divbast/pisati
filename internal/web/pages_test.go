@@ -65,7 +65,8 @@ func TestLoginPage(t *testing.T) {
 		t.Errorf("the sign-in form's method is %q, want post", method)
 	}
 	fields := map[string]struct{ kind, autocomplete, label string }{
-		"username": {kind: "text", autocomplete: "username", label: msg.UsernameLabel(msg.English)},
+		// The browser may fill a passkey in the username field too.
+		"username": {kind: "text", autocomplete: "username webauthn", label: msg.UsernameLabel(msg.English)},
 		"password": {kind: "password", autocomplete: "current-password", label: msg.PasswordLabel(msg.English)},
 	}
 	for name, want := range fields {
@@ -86,20 +87,21 @@ func TestLoginPage(t *testing.T) {
 	}
 
 	// Every script carries the response's nonce and the integrity of
-	// what it loads, and the stylesheet its integrity.
+	// what it loads, and the stylesheet its integrity: the page's script,
+	// then the passkey script, as the page has a passkey's ceremony.
 	nonce := nonceOf(t, w)
 	files := build(manifest)
 	scripts := all(doc, "script")
-	if len(scripts) == 0 {
-		t.Fatal("the page loads no script")
+	if len(scripts) != 2 {
+		t.Fatalf("the page loads %d scripts, want the page's and the passkey script", len(scripts))
 	}
-	for _, s := range scripts {
-		src, _ := attr(s, "src")
-		got, _ := attr(s, "nonce")
-		integrity, _ := attr(s, "integrity")
-		if got != nonce || src != "/static/"+script || integrity != sri(files[script].Data) {
+	for i, file := range []string{script, passkeyScript} {
+		src, _ := attr(scripts[i], "src")
+		got, _ := attr(scripts[i], "nonce")
+		integrity, _ := attr(scripts[i], "integrity")
+		if got != nonce || src != "/static/"+file || integrity != sri(files[file].Data) {
 			t.Errorf("<script src=%q nonce=%q integrity=%q>, want src /static/%s, the nonce %q and %q",
-				src, got, integrity, script, nonce, sri(files[script].Data))
+				src, got, integrity, file, nonce, sri(files[file].Data))
 		}
 	}
 	link := one(t, byAttr(doc, "link", "rel", "stylesheet"), "stylesheets")
@@ -130,18 +132,23 @@ func TestLoginWorksWithoutJS(t *testing.T) {
 	}
 	w := p.do(request{method: strings.ToUpper(method), target: action, body: values.Encode()})
 
-	if w.Code != http.StatusNotImplemented {
-		t.Fatalf("posting the sign-in form = %d, want 501", w.Code)
+	// No account is someone: the answer is the sign-in page again, saying
+	// so, with the username kept and the password field empty.
+	if w.Code != http.StatusOK {
+		t.Fatalf("posting the sign-in form = %d, want 200", w.Code)
 	}
 	doc = parse(t, w)
-	if got := text(one(t, all(doc, "h1"), "headings")); got != msg.NotAvailableTitle(msg.English) {
-		t.Errorf("heading %q, want %q", got, msg.NotAvailableTitle(msg.English))
+	if got := text(one(t, all(doc, "h1"), "headings")); got != msg.SignInTitle(msg.English) {
+		t.Errorf("heading %q, want %q", got, msg.SignInTitle(msg.English))
 	}
-	if !strings.Contains(text(doc), msg.NotAvailableBody(msg.English)) {
-		t.Errorf("the page does not say %q", msg.NotAvailableBody(msg.English))
+	if !strings.Contains(text(doc), msg.SignInWrong(msg.English)) {
+		t.Errorf("the page does not say %q", msg.SignInWrong(msg.English))
 	}
-	if strings.Contains(w.Body.String(), typed) || strings.Contains(w.Body.String(), "someone") {
-		t.Error("the answer repeats what was posted")
+	if strings.Contains(w.Body.String(), typed) {
+		t.Error("the answer repeats the password posted")
+	}
+	if v, _ := attr(one(t, byAttr(doc, "input", "name", "username"), "username fields"), "value"); v != "someone" {
+		t.Errorf("the username field holds %q, want what was posted, someone", v)
 	}
 	wantCache(t, w, noStore, "POST /login")
 }
@@ -223,8 +230,9 @@ func TestLayoutInDevMode(t *testing.T) {
 			t.Errorf("<script src=%q> has an integrity value, which the dev server's changing files cannot keep", src)
 		}
 	}
-	if got := strings.Join(srcs, " "); got != "http://localhost:5174/static/@vite/client http://localhost:5174/static/web/ts/main.ts" {
-		t.Errorf("the scripts are %s, want Vite's client, then main.ts, from the dev server", got)
+	if got := strings.Join(srcs, " "); got != "http://localhost:5174/static/@vite/client "+
+		"http://localhost:5174/static/web/ts/main.ts http://localhost:5174/static/web/ts/passkey.ts" {
+		t.Errorf("the scripts are %s, want Vite's client, then main.ts, then the passkey script, from the dev server", got)
 	}
 	link := one(t, byAttr(doc, "link", "rel", "stylesheet"), "stylesheets")
 	if href, _ := attr(link, "href"); href != "http://localhost:5174/static/web/css/layers.css" {

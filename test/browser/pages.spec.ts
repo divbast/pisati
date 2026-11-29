@@ -10,8 +10,8 @@ import type { Page } from "@playwright/test";
 import {
   expectAtRest,
   expectNoAxeViolations,
+  expectScreenshot,
   expect,
-  settle,
   test,
   themeCookie,
 } from "./fixtures.ts";
@@ -50,7 +50,7 @@ async function expectPage(page: Page, visit: Visited, theme: Theme, image: strin
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(visit.heading);
   await expectNoAxeViolations(page);
-  await expect(page).toHaveScreenshot(image, { fullPage: true });
+  await expectScreenshot(page, image, { fullPage: true });
 }
 
 for (const theme of themes) {
@@ -76,25 +76,6 @@ for (const theme of themes) {
           await expectPage(page, visit, theme, `${visit.name}-${theme}-phone.png`);
         });
       }
-    });
-
-    // Sending the sign-in form answers that signing in is not available
-    // yet: the same error page as the 404's, with its own text.
-    test("the page the sign-in form answers with", async ({ page }) => {
-      await page.goto("/login");
-      await page.getByLabel("Username").fill("reader");
-      await page.getByLabel("Password").fill("a passphrase of some length");
-      const answer = page.waitForResponse(
-        (response) =>
-          response.request().method() === "POST" && new URL(response.url()).pathname === "/login",
-      );
-      await page.getByRole("button", { name: "Sign in" }).click();
-      expect((await answer).status()).toBe(501);
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Not available yet");
-      // The pointer still rests where it clicked, and a button the new
-      // page has there takes its hover colour.
-      await settle(page);
-      await expectNoAxeViolations(page);
     });
   });
 }

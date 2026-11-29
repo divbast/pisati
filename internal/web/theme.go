@@ -4,16 +4,12 @@
 package web
 
 import (
-	"bytes"
-	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/httpx"
 )
 
 const (
@@ -25,14 +21,9 @@ const (
 	maxNext = 8 << 10
 )
 
-// The theme form's fields, and formField, which names the form as a
-// whole, for what fails that is neither field: a pair of another name, or
-// the request's query.
-const (
-	themeField app.Field = "theme"
-	nextField  app.Field = "next"
-	formField  app.Field = "form"
-)
+// themeField is the theme form's field that names the theme; its other is
+// nextField.
+const themeField app.Field = "theme"
 
 // theme is the colour scheme a page asks for, as its <html data-theme>
 // names it. The zero theme is themeAuto, which follows the visitor's
@@ -102,54 +93,17 @@ func (s *Site) themeCookie(t theme) *http.Cookie {
 // sends the browser to / instead. A form it cannot read is answered 400,
 // and one over its limit 413.
 func (s *Site) setTheme(w http.ResponseWriter, r *http.Request) {
-	// A copy whose body is kept as it is read, so that a malformed form
-	// can name its field: a handler must not change the request it is
-	// given. The body is held to the route's limit already.
-	var body bytes.Buffer
-	form := *r
-	form.Body = io.NopCloser(io.TeeReader(r.Body, &body))
-	if err := form.ParseForm(); err != nil {
-		if httpx.RefuseTooLarge(w, err) {
-			return
-		}
-		s.WriteError(w, r, &app.Invalid{Field: malformedField(body.String()), Reason: app.Malformed})
+	form, ok := s.readForm(w, r, themeField, nextField)
+	if !ok {
 		return
 	}
-	if t, ok := parseTheme(form.PostForm.Get(string(themeField))); ok {
+	if t, ok := parseTheme(form.Get(string(themeField))); ok {
 		http.SetCookie(w, s.themeCookie(t))
 	}
 	// A next refused is the zero localPath: the home page.
-	next, _ := parseLocalPath(form.PostForm.Get(string(nextField)))
+	next, _ := parseLocalPath(form.Get(string(nextField)))
 	w.Header().Set("Location", locationOf(next))
 	w.WriteHeader(http.StatusSeeOther)
-}
-
-// malformedField returns the field of the first pair in body, a form
-// ParseForm refused, that is malformed: themeField or nextField when the
-// pair is one of theirs, and formField for any other pair. When every pair
-// of body is well formed, what ParseForm refused is something else: the
-// request's query, or the body's number of pairs, which Go's form parser
-// holds to 10000. Then it is formField too. It never names a field from
-// what body holds.
-func malformedField(body string) app.Field {
-	for pair := range strings.SplitSeq(body, "&") {
-		key, value, _ := strings.Cut(pair, "=")
-		name, err := url.QueryUnescape(key)
-		if err != nil || strings.Contains(key, ";") {
-			return formField
-		}
-		if _, err := url.QueryUnescape(value); err == nil && !strings.Contains(value, ";") {
-			continue
-		}
-		switch name {
-		case string(themeField):
-			return themeField
-		case string(nextField):
-			return nextField
-		}
-		return formField
-	}
-	return formField
 }
 
 // localPath is a path on this site that a browser may be sent to, as a
@@ -165,9 +119,12 @@ type localPath struct {
 // single / first, so it names no scheme or host, and neither // nor /\
 // first, which a browser would read as another host; valid UTF-8, with no
 // control character anywhere, as browsers drop some of them before they
-// read a URL; and at most 8 KiB.
+// read a URL; at most 8 KiB; and not a path that holds a token, sent or
+// once its escapes are decoded (see TokenPaths), which no redirect ever
+// carries, nor the provider's callback, whose query holds its answer,
+// which no page ever writes.
 func parseLocalPath(s string) (localPath, bool) {
-	if len(s) == 0 || len(s) > maxNext || s[0] != '/' {
+	if len(s) == 0 || len(s) > maxNext || s[0] != '/' || leadsToToken(s) || leadsToCallback(s) {
 		return localPath{}, false
 	}
 	if len(s) > 1 && (s[1] == '/' || s[1] == '\\') {

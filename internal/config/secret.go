@@ -12,8 +12,9 @@ import (
 	"github.com/divbast/pisati/internal/explain"
 )
 
-// SecretSource says where a secret comes from: FromFile, FromCredential
-// or Generated. Load records the source and never reads the secret.
+// SecretSource says where a secret comes from: FromFile, FromCredential,
+// Generated or NoSecret. Load records the source and never reads the
+// secret.
 //
 //sumtype:decl
 type SecretSource interface {
@@ -32,13 +33,18 @@ type FromCredential struct {
 	Name string
 }
 
-// Generated means no secret was given, so the consumer decides what to
-// do without one.
+// Generated means no main key was given, so Pisati keeps one it makes
+// itself, on the data volume. Load gives it for the main key alone.
 type Generated struct{}
+
+// NoSecret means no secret was given, and there is none: as for the
+// setup token, which the operator gives only to offer the setup page.
+type NoSecret struct{}
 
 func (FromFile) secretSource()       {}
 func (FromCredential) secretSource() {}
 func (Generated) secretSource()      {}
+func (NoSecret) secretSource()       {}
 
 // redacted is all a Secret ever shows of itself.
 const redacted = "[redacted]"

@@ -132,7 +132,7 @@ type matched struct {
 // http.ServeMux sets on the request it hands a handler, without its method
 // and host, so /p/{id} for the pattern GET /p/{id}. It is how a route
 // reaches HTTP, which runs outside the mux and never sees the request the
-// mux sets r.Pattern on: web.Route's handlers call it before anything
+// mux sets r.Pattern on: web.Site.Route's handlers call it before anything
 // else. The route comes from the pattern alone, never from the request's
 // path.
 //

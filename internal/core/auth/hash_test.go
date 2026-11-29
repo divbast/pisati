@@ -20,19 +20,26 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 )
 
-// The known answers come from Argon2's reference implementation, its
-// argon2 command (release 20190702), and not from the library Pisati uses:
+// The known answers come from OpenSSL's HMAC-SHA-256 and Argon2's
+// reference implementation, its argon2 command (release 20190702), and not
+// from the libraries Pisati uses, under katPepperSeed, whose hex is
+// 7069736174692d6b61742d7065707065722c33322d62797465732d6c6f6e6721:
 //
-//	printf '%s' 'correct horse battery staple' | argon2 'pisati-kat-salt!' -id -t 3 -k 65536 -p 4 -l 32 -e
-//	printf '%s' 'correct horse battery staple' | argon2 'pisati-kat-salt!' -id -t 1 -k 64 -p 1 -l 32 -e
+//	printf '%s' 'correct horse battery staple' | openssl dgst -sha256 -mac HMAC -macopt hexkey:<hex> -binary |
+//		argon2 'pisati-kat-salt!' -id -t 3 -k 65536 -p 4 -l 32 -e
+//	printf '%s' 'correct horse battery staple' | openssl dgst -sha256 -mac HMAC -macopt hexkey:<hex> -binary |
+//		argon2 'pisati-kat-salt!' -id -t 1 -k 64 -p 1 -l 32 -e
+//
+// with ",pepper=1" added to the params the command writes. Node's
+// crypto.createHmac and crypto.argon2Sync give the same keys.
 const (
 	katPhrase  = "correct horse battery staple"
 	katSalt    = "pisati-kat-salt!"
-	katDefault = "$argon2id$v=19$m=65536,t=3,p=4$cGlzYXRpLWthdC1zYWx0IQ$zz2P4sjGxYbCPvEs7VKcnWKwgM5UFatLJzS4VzXEeyg"
-	katSmall   = "$argon2id$v=19$m=64,t=1,p=1$cGlzYXRpLWthdC1zYWx0IQ$JGmZyYl+qr6fuAtAQc9JgcKhIod/JMvdoEk9q6LrRwI"
+	katDefault = "$argon2id$v=19$m=65536,t=3,p=4,pepper=1$cGlzYXRpLWthdC1zYWx0IQ$H7Z/nzvpvV5QFyxnBcobQo2oWL4sfzq8oylXhhG6+1A"
+	katSmall   = "$argon2id$v=19$m=64,t=1,p=1,pepper=1$cGlzYXRpLWthdC1zYWx0IQ$ph4ceMDt/y8hfXIjxXaLc8xBkGyry658d5EJYCHmiwg"
 	// The segments of a valid hash, to build others from.
 	katSaltB64   = "cGlzYXRpLWthdC1zYWx0IQ"
-	katDigestB64 = "JGmZyYl+qr6fuAtAQc9JgcKhIod/JMvdoEk9q6LrRwI"
+	katDigestB64 = "ph4ceMDt/y8hfXIjxXaLc8xBkGyry658d5EJYCHmiwg"
 )
 
 // small is cheap to hash with, so that most tests run quickly.
@@ -56,9 +63,9 @@ func parseHash(t testing.TB, s string) auth.Hash {
 	return h
 }
 
-func hashPassword(t testing.TB, p auth.Password, s auth.Salt, params auth.Params) auth.Hash {
+func hashPassword(t testing.TB, p auth.Password, pepper auth.Pepper, s auth.Salt, params auth.Params) auth.Hash {
 	t.Helper()
-	h, err := auth.HashPassword(p, s, params)
+	h, err := auth.HashPassword(p, pepper, s, params)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
@@ -70,19 +77,19 @@ func TestHashFormat(t *testing.T) {
 		t.Errorf("DefaultParams() = %+v, want RFC 9106's second recommended setting %+v", got, want)
 	}
 	salt := auth.Salt([]byte(katSalt))
-	h := hashPassword(t, password(t, katPhrase), salt, auth.DefaultParams())
+	h := hashPassword(t, password(t, katPhrase), katPepper(t), salt, auth.DefaultParams())
 	got := h.PHC()
-	format := regexp.MustCompile(`^\$argon2id\$v=19\$m=65536,t=3,p=4\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$`)
+	format := regexp.MustCompile(`^\$argon2id\$v=19\$m=65536,t=3,p=4,pepper=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$`)
 	if !format.MatchString(got) {
 		t.Errorf("HashPassword(…, DefaultParams()).PHC() = %q, want %v", got, format)
 	}
 	if got != katDefault {
 		t.Errorf("HashPassword(…, DefaultParams()).PHC() = %q, want the reference implementation's %q", got, katDefault)
 	}
-	if got, want := h.String(), "$argon2id$v=19$m=65536,t=3,p=4$[redacted]"; got != want {
+	if got, want := h.String(), "$argon2id$v=19$m=65536,t=3,p=4,pepper=1$[redacted]"; got != want {
 		t.Errorf("HashPassword(…, DefaultParams()).String() = %q, want %q", got, want)
 	}
-	if got := hashPassword(t, password(t, katPhrase), salt, small).PHC(); got != katSmall {
+	if got := hashPassword(t, password(t, katPhrase), katPepper(t), salt, small).PHC(); got != katSmall {
 		t.Errorf("HashPassword(…, %+v).PHC() = %q, want the reference implementation's %q", small, got, katSmall)
 	}
 	if got, want := (auth.Hash{}).PHC(), ""; got != want {
@@ -95,7 +102,7 @@ func TestHashFormat(t *testing.T) {
 
 func TestHashRedacts(t *testing.T) {
 	h := parseHash(t, katSmall)
-	const shownAs = "$argon2id$v=19$m=64,t=1,p=1$[redacted]"
+	const shownAs = "$argon2id$v=19$m=64,t=1,p=1,pepper=1$[redacted]"
 	type unexported struct{ h auth.Hash }
 	type exported struct{ H auth.Hash }
 	var shown []string
@@ -152,11 +159,15 @@ func TestHashRedacts(t *testing.T) {
 	}
 }
 
-// TestSecretsDoNotCompare holds Password and Hash to being incomparable:
-// == on either would compare secrets in time that depends on where they
+// TestSecretsDoNotCompare holds the secret types to being incomparable:
+// == on any would compare secrets in time that depends on where they
 // first differ.
 func TestSecretsDoNotCompare(t *testing.T) {
-	for _, typ := range []reflect.Type{reflect.TypeFor[auth.Password](), reflect.TypeFor[auth.Hash]()} {
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[auth.Password](), reflect.TypeFor[auth.Hash](), reflect.TypeFor[auth.Token](),
+		reflect.TypeFor[auth.RecoveryCode](), reflect.TypeFor[auth.TOTPKey](), reflect.TypeFor[auth.Code](),
+		reflect.TypeFor[auth.Pepper](),
+	} {
 		if typ.Comparable() {
 			t.Errorf("%v is comparable with ==", typ)
 		}
@@ -165,6 +176,7 @@ func TestSecretsDoNotCompare(t *testing.T) {
 
 func TestVerifyMatchAndRehash(t *testing.T) {
 	kat := password(t, katPhrase)
+	pepper := katPepper(t)
 	for _, c := range []struct {
 		name string
 		p    auth.Password
@@ -178,7 +190,7 @@ func TestVerifyMatchAndRehash(t *testing.T) {
 		{"the zero Hash", kat, auth.Hash{}, auth.Mismatch{}},
 		{"the zero Password and the zero Hash", auth.Password{}, auth.Hash{}, auth.Mismatch{}},
 	} {
-		if got := auth.Verify(c.p, c.h); got != c.want {
+		if got := auth.Verify(c.p, pepper, c.h); got != c.want {
 			t.Errorf("%s: Verify = %s, want %s", c.name, verdict(got), verdict(c.want))
 		}
 	}
@@ -193,11 +205,11 @@ func TestVerifyMatchAndRehash(t *testing.T) {
 		{"cr\u00e8me br\u00fbl\u00e9e for two", "cre\u0300me bru\u0302le\u0301e for two"}, // NFC and NFD
 		{katPhrase + "\t", katPhrase + " "},
 	} {
-		h := hashPassword(t, password(t, c.hashed), salt, small)
-		if got := auth.Verify(password(t, c.hashed), h); got != (auth.Match{NeedsRehash: true}) {
+		h := hashPassword(t, password(t, c.hashed), pepper, salt, small)
+		if got := auth.Verify(password(t, c.hashed), pepper, h); got != (auth.Match{NeedsRehash: true}) {
 			t.Errorf("Verify(%q, its own hash) = %s, want Match{NeedsRehash: true}", c.hashed, verdict(got))
 		}
-		if got := auth.Verify(password(t, c.tried), h); got != (auth.Mismatch{}) {
+		if got := auth.Verify(password(t, c.tried), pepper, h); got != (auth.Mismatch{}) {
 			t.Errorf("Verify(%q, the hash of %q) = %s, want Mismatch", c.tried, c.hashed, verdict(got))
 		}
 	}
@@ -210,11 +222,11 @@ func TestVerifyMatchAndRehash(t *testing.T) {
 		{Memory: 65536, Time: 1, Threads: 4},
 		{Memory: 65536, Time: 3, Threads: 1},
 	} {
-		h := hashPassword(t, kat, salt, params)
-		if got := auth.Verify(kat, h); got != (auth.Match{NeedsRehash: true}) {
+		h := hashPassword(t, kat, pepper, salt, params)
+		if got := auth.Verify(kat, pepper, h); got != (auth.Match{NeedsRehash: true}) {
 			t.Errorf("Verify with params %+v = %s, want Match{NeedsRehash: true}", params, verdict(got))
 		}
-		if got := auth.Verify(kat, parseHash(t, h.PHC())); got != (auth.Match{NeedsRehash: true}) {
+		if got := auth.Verify(kat, pepper, parseHash(t, h.PHC())); got != (auth.Match{NeedsRehash: true}) {
 			t.Errorf("Verify with params %+v, after a round trip through ParseHash = %s, want Match{NeedsRehash: true}", params, verdict(got))
 		}
 	}
@@ -241,24 +253,27 @@ func verdict(v auth.Verdict) string {
 func TestHashPasswordRefuses(t *testing.T) {
 	kat := password(t, katPhrase)
 	salt := auth.Salt([]byte(katSalt))
+	pepper := katPepper(t)
 	for _, c := range []struct {
 		name   string
 		p      auth.Password
+		pepper auth.Pepper
 		s      auth.Salt
 		params auth.Params
 		want   error
 	}{
-		{"the zero Password", auth.Password{}, salt, small, auth.ErrPasswordTooShort},
-		{"the zero Salt", kat, auth.Salt{}, small, auth.ErrInvalid},
-		{"the zero Params", kat, salt, auth.Params{}, auth.ErrInvalid},
-		{"time 0", kat, salt, auth.Params{Memory: 64, Time: 0, Threads: 1}, auth.ErrInvalid},
-		{"time 17", kat, salt, auth.Params{Memory: 64, Time: 17, Threads: 1}, auth.ErrInvalid},
-		{"no threads", kat, salt, auth.Params{Memory: 64, Time: 1, Threads: 0}, auth.ErrInvalid},
-		{"less memory than 8 KiB a thread", kat, salt, auth.Params{Memory: 31, Time: 1, Threads: 4}, auth.ErrInvalid},
-		{"more memory than 1 GiB", kat, salt, auth.Params{Memory: 1<<20 + 1, Time: 1, Threads: 1}, auth.ErrInvalid},
-		{"the most memory a uint32 holds", kat, salt, auth.Params{Memory: 1<<32 - 1, Time: 1, Threads: 1}, auth.ErrInvalid},
+		{"the zero Password", auth.Password{}, pepper, salt, small, auth.ErrPasswordTooShort},
+		{"the zero Salt", kat, pepper, auth.Salt{}, small, auth.ErrInvalid},
+		{"the zero Pepper", kat, auth.Pepper{}, salt, small, auth.ErrInvalid},
+		{"the zero Params", kat, pepper, salt, auth.Params{}, auth.ErrInvalid},
+		{"time 0", kat, pepper, salt, auth.Params{Memory: 64, Time: 0, Threads: 1}, auth.ErrInvalid},
+		{"time 17", kat, pepper, salt, auth.Params{Memory: 64, Time: 17, Threads: 1}, auth.ErrInvalid},
+		{"no threads", kat, pepper, salt, auth.Params{Memory: 64, Time: 1, Threads: 0}, auth.ErrInvalid},
+		{"less memory than 8 KiB a thread", kat, pepper, salt, auth.Params{Memory: 31, Time: 1, Threads: 4}, auth.ErrInvalid},
+		{"more memory than 1 GiB", kat, pepper, salt, auth.Params{Memory: 1<<20 + 1, Time: 1, Threads: 1}, auth.ErrInvalid},
+		{"the most memory a uint32 holds", kat, pepper, salt, auth.Params{Memory: 1<<32 - 1, Time: 1, Threads: 1}, auth.ErrInvalid},
 	} {
-		h, err := auth.HashPassword(c.p, c.s, c.params)
+		h, err := auth.HashPassword(c.p, c.pepper, c.s, c.params)
 		if !errors.Is(err, c.want) {
 			t.Errorf("%s: HashPassword = %v, want %v", c.name, err, c.want)
 		}
@@ -269,14 +284,14 @@ func TestHashPasswordRefuses(t *testing.T) {
 	// The smallest params of all, and the most passes: cheap, and both
 	// accepted.
 	for _, params := range []auth.Params{{Memory: 8, Time: 1, Threads: 1}, {Memory: 8, Time: 16, Threads: 1}} {
-		if _, err := auth.HashPassword(kat, salt, params); err != nil {
+		if _, err := auth.HashPassword(kat, pepper, salt, params); err != nil {
 			t.Errorf("HashPassword(…, %+v) = %v, want it accepted", params, err)
 		}
 	}
 }
 
-// phc builds a hash string from its parameter field and the known answer's
-// salt and key.
+// phc builds a hash string from its parameter field, the params and the
+// pepper's version, and the known answer's salt and key.
 func phc(params string) string {
 	return "$argon2id$v=19$" + params + "$" + katSaltB64 + "$" + katDigestB64
 }
@@ -285,12 +300,14 @@ func TestParseHashBounds(t *testing.T) {
 	for _, s := range []string{
 		katDefault,
 		katSmall,
-		phc("m=1048576,t=16,p=255"), // the most of each
-		phc("m=8,t=1,p=1"),          // the least of each
-		phc("m=2040,t=1,p=255"),     // 8 KiB for each of 255 threads
-		phc("m=32,t=1,p=4"),
-		"$argon2id$v=19$m=64,t=1,p=1$AAAAAAAAAAAAAAAAAAAAAQ$" + katDigestB64,        // the salt's last byte alone is set
-		"$argon2id$v=19$m=64,t=1,p=1$" + katSaltB64 + "$" + strings.Repeat("A", 43), // a key of zeros is a key
+		phc("m=1048576,t=16,p=255,pepper=1"), // the most of each
+		phc("m=8,t=1,p=1,pepper=1"),          // the least of each
+		phc("m=2040,t=1,p=255,pepper=1"),     // 8 KiB for each of 255 threads
+		phc("m=32,t=1,p=4,pepper=1"),
+		phc("m=64,t=1,p=1,pepper=4294967295"),         // the highest pepper version
+		phc("m=1048576,t=16,p=255,pepper=4294967295"), // the longest hash
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$AAAAAAAAAAAAAAAAAAAAAQ$" + katDigestB64,        // the salt's last byte alone is set
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + katSaltB64 + "$" + strings.Repeat("A", 43), // a key of zeros is a key
 	} {
 		h, err := auth.ParseHash(s)
 		if err != nil {
@@ -308,57 +325,75 @@ func TestParseHashRefuses(t *testing.T) {
 		"",
 		"$",
 		"argon2id$v=19$m=64,t=1,p=1$" + katSaltB64 + "$" + katDigestB64, // no leading $
-		phc("m=64,t=1,p=1") + "$",
-		" " + phc("m=64,t=1,p=1"),
-		phc("m=64,t=1,p=1") + "\n",
+		phc("m=64,t=1,p=1,pepper=1") + "$",
+		" " + phc("m=64,t=1,p=1,pepper=1"),
+		phc("m=64,t=1,p=1,pepper=1") + "\n",
 		strings.Replace(katSmall, "argon2id", "argon2i", 1),
 		strings.Replace(katSmall, "argon2id", "argon2d", 1),
 		strings.Replace(katSmall, "argon2id", "ARGON2ID", 1),
 		strings.Replace(katSmall, "v=19", "v=16", 1),
 		strings.Replace(katSmall, "v=19", "v=019", 1),
 		strings.Replace(katSmall, "$v=19", "", 1),
-		phc("t=1,m=64,p=1"),
-		phc("m=64,p=1,t=1"),
+		phc("t=1,m=64,p=1,pepper=1"),
+		phc("m=64,p=1,t=1,pepper=1"),
+		phc("m=64,t=1,pepper=1"),
 		phc("m=64,t=1"),
+		phc("m=64,t=1,p=1,pepper=1,data=c29tZQ"),
 		phc("m=64,t=1,p=1,data=c29tZQ"),
+		phc("m=64,t=1,p=1,pepper=1,"),
+		phc("m=064,t=1,p=1,pepper=1"),
+		phc("m=+64,t=1,p=1,pepper=1"),
+		phc("m=-64,t=1,p=1,pepper=1"),
+		phc("m= 64,t=1,p=1,pepper=1"),
+		phc("m=,t=1,p=1,pepper=1"),
+		phc("m=0x40,t=1,p=1,pepper=1"),
+		phc("m=6_4,t=1,p=1,pepper=1"),
+		// The pepper's version: there, last, in decimal, above 0 and within
+		// a uint32.
+		phc("m=64,t=1,p=1"),
 		phc("m=64,t=1,p=1,"),
-		phc("m=064,t=1,p=1"),
-		phc("m=+64,t=1,p=1"),
-		phc("m=-64,t=1,p=1"),
-		phc("m= 64,t=1,p=1"),
-		phc("m=,t=1,p=1"),
-		phc("m=0x40,t=1,p=1"),
-		phc("m=6_4,t=1,p=1"),
-		phc("m=0,t=1,p=1"),
-		phc("m=7,t=1,p=1"),          // under 8 KiB for one thread
-		phc("m=31,t=1,p=4"),         // under 8 KiB for each of 4
-		phc("m=1048577,t=1,p=1"),    // over 1 GiB
-		phc("m=4294967295,t=1,p=1"), // over 1 GiB
-		phc("m=4294967296,t=1,p=1"), // over a uint32
-		phc("m=99999999999999999999,t=1,p=1"),
-		phc("m=64,t=0,p=1"),
-		phc("m=64,t=17,p=1"),
-		phc("m=64,t=1,p=0"),
-		phc("m=4096,t=1,p=256"),
-		phc("M=64,T=1,P=1"),
-		"$argon2id$v=19$m=64,t=1,p=1$" + katSaltB64[:21] + "$" + katDigestB64,         // a salt 1 short
-		"$argon2id$v=19$m=64,t=1,p=1$" + katSaltB64 + "A$" + katDigestB64,             // a salt 1 long
-		"$argon2id$v=19$m=64,t=1,p=1$" + katSaltB64 + "==$" + katDigestB64,            // padded
-		"$argon2id$v=19$m=64,t=1,p=1$cGlzYXRpLWthdC1zYWx0IR$" + katDigestB64,          // unused bits set
-		"$argon2id$v=19$m=64,t=1,p=1$cGlzYXRpLWth\ndC1zYWx0I$" + katDigestB64,         // a line break, which base64 skips
-		"$argon2id$v=19$m=64,t=1,p=1$cGlzYXRpLWthdC1zYWx0I-$" + katDigestB64,          // URL-safe alphabet
-		"$argon2id$v=19$m=64,t=1,p=1$" + strings.Repeat("A", 22) + "$" + katDigestB64, // the zero Salt
-		"$argon2id$v=19$m=64,t=1,p=1$" + katSaltB64 + "$" + katDigestB64[:42],
-		"$argon2id$v=19$m=64,t=1,p=1$" + katSaltB64 + "$" + katDigestB64 + "A",
-		"$argon2id$v=19$m=64,t=1,p=1$" + katSaltB64 + "$" + katDigestB64 + "=",
-		"$argon2id$v=19$m=64,t=1,p=1$" + katSaltB64 + "$JGmZyYl+qr6fuAtAQc9JgcKhIod/JMvdoEk9q6LrRwJ", // unused bits set
-		"$argon2id$v=19$m=64,t=1,p=1$" + katSaltB64 + "$" + strings.Repeat("A", 86),                  // a 64-byte key
-		"$argon2id$v=19$m=64,t=1,p=1$" + katSaltB64 + "$" + strings.Repeat("A", 42) + "\n",           // 43 characters, which decode to 31 bytes
-		"$argon2id$v=19$m=64,t=1,p=1$" + strings.Repeat("A", 19) + "B\n\n$" + katDigestB64,           // 22 characters, which decode to 15 bytes
-		phc("m=1048576,t=16,p=255") + "A",                                                            // one past the longest hash, refused unparsed
+		phc("pepper=1,m=64,t=1,p=1"),
+		phc("m=64,t=1,p=1,pepper=0"),
+		phc("m=64,t=1,p=1,pepper=01"),
+		phc("m=64,t=1,p=1,pepper=+1"),
+		phc("m=64,t=1,p=1,pepper=-1"),
+		phc("m=64,t=1,p=1,pepper="),
+		phc("m=64,t=1,p=1,pepper"),
+		phc("m=64,t=1,p=1,pepper=4294967296"),
+		phc("m=64,t=1,p=1,pepper=0x1"),
+		phc("m=64,t=1,p=1,PEPPER=1"),
+		phc("m=64,t=1,p=1,keyid=AQ"),
+		phc("m=64,t=1,p=1,pepper=1,pepper=1"),
+		phc("m=0,t=1,p=1,pepper=1"),
+		phc("m=7,t=1,p=1,pepper=1"),          // under 8 KiB for one thread
+		phc("m=31,t=1,p=4,pepper=1"),         // under 8 KiB for each of 4
+		phc("m=1048577,t=1,p=1,pepper=1"),    // over 1 GiB
+		phc("m=4294967295,t=1,p=1,pepper=1"), // over 1 GiB
+		phc("m=4294967296,t=1,p=1,pepper=1"), // over a uint32
+		phc("m=99999999999999999999,t=1,p=1,pepper=1"),
+		phc("m=64,t=0,p=1,pepper=1"),
+		phc("m=64,t=17,p=1,pepper=1"),
+		phc("m=64,t=1,p=0,pepper=1"),
+		phc("m=4096,t=1,p=256,pepper=1"),
+		phc("M=64,T=1,P=1,PEPPER=1"),
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + katSaltB64[:21] + "$" + katDigestB64,         // a salt 1 short
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + katSaltB64 + "A$" + katDigestB64,             // a salt 1 long
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + katSaltB64 + "==$" + katDigestB64,            // padded
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$cGlzYXRpLWthdC1zYWx0IR$" + katDigestB64,          // unused bits set
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$cGlzYXRpLWth\ndC1zYWx0I$" + katDigestB64,         // a line break, which base64 skips
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$cGlzYXRpLWthdC1zYWx0I-$" + katDigestB64,          // URL-safe alphabet
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + strings.Repeat("A", 22) + "$" + katDigestB64, // the zero Salt
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + katSaltB64 + "$" + katDigestB64[:42],
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + katSaltB64 + "$" + katDigestB64 + "A",
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + katSaltB64 + "$" + katDigestB64 + "=",
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + katSaltB64 + "$ph4ceMDt/y8hfXIjxXaLc8xBkGyry658d5EJYCHmiwh", // unused bits set
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + katSaltB64 + "$" + strings.Repeat("A", 86),                  // a 64-byte key
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + katSaltB64 + "$" + strings.Repeat("A", 42) + "\n",           // 43 characters, which decode to 31 bytes
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + strings.Repeat("A", 19) + "B\n\n$" + katDigestB64,           // 22 characters, which decode to 15 bytes
+		phc("m=1048576,t=16,p=255,pepper=4294967295") + "A",                                                   // one past the longest hash, refused unparsed
 		"$argon2id$v=19$" + strings.Repeat("$", 1<<10),
-		"$argon2id$v=19$m=64,t=1,p=1$" + katSaltB64,
-		"$argon2id$v=19$m=64,t=1,p=1$$" + katDigestB64,
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$" + katSaltB64,
+		"$argon2id$v=19$m=64,t=1,p=1,pepper=1$$" + katDigestB64,
 	} {
 		h, err := auth.ParseHash(s)
 		if !errors.Is(err, auth.ErrInvalid) {
@@ -399,8 +434,9 @@ func TestParseHashBoundsItsWork(t *testing.T) {
 // String keeps the params and shows nothing of the salt or key.
 func FuzzParseHash(f *testing.F) {
 	for _, s := range []string{
-		katDefault, katSmall, phc("m=1048576,t=16,p=255"), phc("m=8,t=1,p=1"), phc("m=1048577,t=1,p=1"),
-		phc("m=064,t=1,p=1"), "", "$argon2id$v=19$m=64,t=1,p=1$$",
+		katDefault, katSmall, phc("m=1048576,t=16,p=255,pepper=4294967295"), phc("m=8,t=1,p=1,pepper=1"),
+		phc("m=1048577,t=1,p=1,pepper=1"), phc("m=064,t=1,p=1,pepper=1"), phc("m=64,t=1,p=1"),
+		phc("m=64,t=1,p=1,pepper=0"), "", "$argon2id$v=19$m=64,t=1,p=1,pepper=1$$",
 	} {
 		f.Add(s)
 	}
@@ -432,8 +468,9 @@ func FuzzParseHash(f *testing.F) {
 func BenchmarkHashPassword(b *testing.B) {
 	p := password(b, katPhrase)
 	salt := auth.Salt([]byte(katSalt))
+	pepper := katPepper(b)
 	for b.Loop() {
-		if _, err := auth.HashPassword(p, salt, auth.DefaultParams()); err != nil {
+		if _, err := auth.HashPassword(p, pepper, salt, auth.DefaultParams()); err != nil {
 			b.Fatal(err)
 		}
 	}

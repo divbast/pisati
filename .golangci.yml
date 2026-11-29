@@ -64,7 +64,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/config\.SecretSource$'
         - 'github\.com/divbast/pisati/internal/jobs\.Outcome$'
         - 'github\.com/divbast/pisati/internal/core/auth\.(Verdict|SessionState)$'
-        - 'github\.com/divbast/pisati/internal/app\.Error$'
+        - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|proof|Current)$'
     iface:
       enable:
         - identical
@@ -106,6 +106,42 @@ linters:
         - pattern: '^http\.(ServeMux\.)?Handle(Func)?$'
           pkg: '^net/http$'
           msg: register a route only with web.Route
+        # Four methods of *rate.Limiter read the wall clock themselves.
+        # Each has a twin that takes the time, so the clock stays read in
+        # main alone. Matched by type, so a method of the same name on
+        # another type is not caught.
+        - pattern: '^rate\.Limiter\.Allow$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).Allow reads the wall clock: use AllowN(now, 1), with the time the caller passes down'
+        - pattern: '^rate\.Limiter\.Reserve$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).Reserve reads the wall clock: use ReserveN(now, 1), with the time the caller passes down'
+        - pattern: '^rate\.Limiter\.Wait$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).Wait reads the wall clock: take the token with ReserveN(now, 1), with the time the caller passes down, and wait for its DelayFrom(now) on a timer of your own'
+        - pattern: '^rate\.Limiter\.Tokens$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).Tokens reads the wall clock: use TokensAt(now), with the time the caller passes down'
+        # The rest of the methods that read the wall clock, each with a
+        # twin that takes the time.
+        - pattern: '^rate\.Limiter\.WaitN$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).WaitN reads the wall clock: take the token with ReserveN(now, 1), with the time the caller passes down, and wait for its DelayFrom(now) on a timer of your own'
+        - pattern: '^rate\.Reservation\.Delay$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Reservation).Delay reads the wall clock: use DelayFrom(now), with the time the caller passes down'
+        - pattern: '^rate\.Reservation\.Cancel$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Reservation).Cancel reads the wall clock: use CancelAt(now), with the time the caller passes down'
+        - pattern: '^rate\.Limiter\.SetLimit$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).SetLimit reads the wall clock: use SetLimitAt(now, limit), with the time the caller passes down'
+        - pattern: '^rate\.Limiter\.SetBurst$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Limiter).SetBurst reads the wall clock: use SetBurstAt(now, burst), with the time the caller passes down'
+        - pattern: '^rate\.Sometimes\.Do$'
+          pkg: '^golang\.org/x/time/rate$'
+          msg: '(*rate.Sometimes).Do reads the wall clock and has no twin that takes the time: use the limiter methods that take the time, such as AllowN(now, 1), with the time the caller passes down'
     sloglint:
       no-global: all
       context: scope
@@ -143,6 +179,50 @@ linters:
               desc: the core does no I/O
             - pkg: os
               desc: the core does no I/O
+        # internal/outbound becomes a library of its own, in a repository of
+        # its own, so it imports the standard library and nothing else:
+        # no Pisati package and no third-party module. These two rules hold
+        # it so while it is still here. They are strict, and the shell and
+        # tests rules below also match its files; a file must pass every
+        # rule that matches it, so the stricter one decides. Its tests may
+        # import its own package, as an external test package must, and
+        # goleak, as every test package does.
+        outbound:
+          list-mode: strict
+          files:
+            - "**/internal/outbound/**"
+            - "!$test"
+          allow:
+            - $gostd
+        outbound-tests:
+          list-mode: strict
+          files:
+            - "**/internal/outbound/*_test.go"
+            - "**/internal/outbound/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/outbound$
+            - go.uber.org/goleak
+        # internal/throttle, the sign-in throttle, becomes a library of its
+        # own in the same way, and these two rules hold it as the two above
+        # hold internal/outbound: the standard library alone, and in its
+        # tests its own package and goleak.
+        throttle:
+          list-mode: strict
+          files:
+            - "**/internal/throttle/**"
+            - "!$test"
+          allow:
+            - $gostd
+        throttle-tests:
+          list-mode: strict
+          files:
+            - "**/internal/throttle/*_test.go"
+            - "**/internal/throttle/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/throttle$
+            - go.uber.org/goleak
         shell:
           list-mode: strict
           files:
@@ -160,15 +240,33 @@ linters:
             # templ itself and its runtime
             - github.com/a-h/templ$
             - github.com/a-h/templ/runtime$
-            - golang.org/x/crypto/chacha20poly1305 # XChaCha20-Poly1305, which seals fields and wraps the data keys
+            - golang.org/x/crypto/chacha20poly1305 # XChaCha20-Poly1305, with which the main key wraps the keyset of data keys
+            # Tink, which keeps the data keys as one keyset and seals fields
+            # with them: exactly these three packages
+            - github.com/tink-crypto/tink-go/v2/aead$ # the XChaCha20-Poly1305 key template, and the AEAD a keyset makes
+            - github.com/tink-crypto/tink-go/v2/keyset$ # the keyset: its handle, its manager, which adds keys, and its binary reader and writer
+            - github.com/tink-crypto/tink-go/v2/tink$ # the AEAD interface, which the main key's wrapping implements
+            # River, which runs the jobs: exactly these packages
+            - github.com/riverqueue/river$ # the client, its workers, job arguments and middleware
+            - github.com/riverqueue/river/riverdriver/riversqlite$ # River's driver for SQLite, through database/sql
+            - github.com/riverqueue/river/rivermigrate$ # River's migrations, which make the job tables beside goose's
+            - github.com/riverqueue/river/rivertype$ # the job row and the interfaces its hooks implement
             - github.com/alecthomas/kong$ # the command line's parser, which the design names
             - golang.org/x/sync/errgroup # serve's goroutines, which stop together
+            - golang.org/x/time/rate$ # the token buckets of the per-IP limiter
+            - github.com/boombuler/barcode/qr$ # the QR code of an authenticator app's key, which the TOTP set-up page draws as an SVG
+            # The Unicode CLDR's plural rules, which pick the form of a message
+            # that counts, and the language tags they are keyed by: exactly
+            # these two packages of x/text
+            - golang.org/x/text/feature/plural$ # the cardinal rules, which give a count's plural form in a language
+            - golang.org/x/text/language$ # the tag of each catalogue's language, which those rules are looked up by
             - go.opentelemetry.io/otel$ # SetErrorHandler alone, which serve sets once, so the SDK's errors reach the log
             # The OpenTelemetry SDK and its exporters, for metrics and traces
             - go.opentelemetry.io/otel/attribute
             - go.opentelemetry.io/otel/codes
             - go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp
             - go.opentelemetry.io/otel/exporters/prometheus
+            - go.opentelemetry.io/otel/metric$ # the metrics API, for the counter of sign-in attempts beside the SDK's request histogram
             - go.opentelemetry.io/otel/propagation # W3C trace headers, read from trusted proxies alone
             - go.opentelemetry.io/otel/sdk/metric # and its exemplar package
             - go.opentelemetry.io/otel/sdk/resource
@@ -179,6 +277,16 @@ linters:
             # handler that serves it; promauto, which registers globally, stays out
             - github.com/prometheus/client_golang/prometheus$
             - github.com/prometheus/client_golang/prometheus/promhttp
+            # go-webauthn, which runs the passkey ceremonies: exactly these
+            # two packages; its CBOR and COSE packages, and fxamacker/cbor
+            # beneath them, are its own, never imported here
+            - github.com/go-webauthn/webauthn/webauthn$ # the relying party: a ceremony's options, its checks of the browser's response, and the credential a passkey is stored as
+            - github.com/go-webauthn/webauthn/protocol$ # the options' and the policy's constants, and the parsers of the browser's response
+            # go-oidc and x/oauth2, which run the sign-in with the OIDC
+            # provider: exactly these two packages; go-oidc's JOSE library
+            # beneath them is its own, never imported here
+            - github.com/coreos/go-oidc/v3/oidc$ # the provider's discovery document, and the ID token's checks: its signature, issuer, audience and expiry
+            - golang.org/x/oauth2$ # the authorization code flow's requests: the authorize URL with PKCE S256, and the code's exchange
           deny:
             - pkg: log$
               desc: use log/slog
@@ -193,10 +301,20 @@ linters:
             - go.uber.org/goleak
             - github.com/divbast/ci # the acceptance suite's harness and contract
             - github.com/pelletier/go-toml/v2 # decodes a file Load accepted as a map, to check each key it holds
-            - golang.org/x/crypto/chacha20poly1305 # checks the sealed format against the cipher itself
+            - golang.org/x/crypto/chacha20poly1305 # decrypts the keyset's wrapping with the cipher itself, to check it and to read the keys
+            - github.com/tink-crypto/tink-go/v2/keyset$ # reads the keyset row as Tink does
+            - github.com/tink-crypto/tink-go/v2/proto/tink_go_proto$ # the keyset's messages, to read the keys the keyset holds and change them
             - go.opentelemetry.io/proto/otlp # decodes what the OTLP exporter sends, to check it
-            - google.golang.org/protobuf/proto # the same
+            - google.golang.org/protobuf/proto # the same, and the keyset's messages
             - golang.org/x/net/html # parses a page as a browser does, to check every element it holds
+            - github.com/ncruces/go-sqlite3/driver$ # opens copies of a database read-only, to compare their tables
+            - github.com/ncruces/go-sqlite3$ # SQLite's interrupt, which a test of River's log filter builds its records from
+            - github.com/riverqueue/river$ # the tests' own jobs and workers, which River runs
+            - github.com/riverqueue/river/rivertype$ # River's errors for a job, which the tests look for
+            - github.com/boombuler/barcode/qr$ # the QR code qrSVG must draw, module by module
+            - github.com/go-webauthn/webauthn/webauthn$ # a ceremony's data and a credential, as a flow's state and a passkey's row hold them
+            - github.com/go-webauthn/webauthn/protocol$ # parses a test authenticator's response as the ceremonies do
+            - github.com/coreos/go-oidc/v3/oidc/oidctest$ # the fake OIDC provider's discovery document and keys, and the ID tokens it signs, ES256
         # cmd/genicons writes Go source, and its tests check that what it
         # writes is Go, formatted. $gostd leaves out the go/ packages, so
         # these two rules allow the ones it needs, there alone. Between them

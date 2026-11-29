@@ -4,7 +4,16 @@
 // Package app holds Pisati's use cases: the shell that does the I/O the
 // core's rules decide on. Sessions keeps who is signed in, in the
 // database, behind a cookie; Hasher hashes and verifies passwords, one at
-// a time.
+// a time. Accounts makes, reads and changes accounts; Settings keeps the
+// site's settings; SecurityLog keeps each account's security log, and
+// raises the notices its events call for. Credentials keeps passwords,
+// TOTP keys and recovery codes, and Flows the state of a sign-in or a
+// set-up between its steps. Throttle slows the guessing of passwords and
+// codes, and keeps the browsers' device cookies. SignIn signs a browser in
+// with a password and then a code, and Enrolment sets up how an account
+// signs in, a password and an authenticator app with recovery codes;
+// each says what a step comes to as a Result. SweepEvery runs their
+// sweeps.
 //
 // Every use case returns an error as error. When the caller can act on
 // it, it is, or wraps, an Error, which a transport finds with
@@ -18,7 +27,8 @@ import (
 )
 
 // Error is a failure the caller caused or can act on: NotFound,
-// Forbidden, Unauthenticated, Invalid, Conflict or RateLimited. Each is a
+// Forbidden, Unauthenticated, StepUpRequired, Invalid, Conflict or
+// RateLimited. Each is a
 // pointer type, so a value of the struct alone is no Error. Its message
 // never holds a secret or personal data, and so may be logged.
 //
@@ -38,6 +48,11 @@ type Forbidden struct{}
 // Unauthenticated is a request that needs the caller to be signed in, when
 // they are not.
 type Unauthenticated struct{}
+
+// StepUpRequired is a request that needs the caller to have signed in
+// recently, as a change to how they sign in does, when their last sign-in
+// is too long ago: they confirm it is them, and then try again.
+type StepUpRequired struct{}
 
 // Invalid is an input that a rule refuses: Field names the input, and
 // Reason the rule it breaks. Neither is built from the input, so neither
@@ -73,12 +88,25 @@ const (
 	// Malformed is an input not of the form its field takes, such as a
 	// slug with a space in it, or a date that is no date.
 	Malformed
+	// Taken is a name that another account has, or had: a username in use,
+	// or kept by a deleted account.
+	Taken
+	// Wrong is an input of the right form that is not the one wanted, such
+	// as a code that is not the current one.
+	Wrong
+	// Expired is an input that was right, and has run out, such as a link
+	// past its time.
+	Expired
+	// Mismatch is an input that must repeat another, and does not, such as
+	// a username typed to confirm a deletion.
+	Mismatch
 )
 
 // String says what the rule found, for logs, as what follows the input's
-// name: "is missing", "is too short", "is too long", "is not allowed" or
-// "is not in the form it takes", and "is refused, for no reason given"
-// for the zero Reason or one outside the set.
+// name: "is missing", "is too short", "is too long", "is not allowed",
+// "is written in a form that this input does not take", "is taken", "is
+// wrong", "has expired" or "does not match", and "is refused, for no
+// reason given" for the zero Reason or one outside the set.
 func (r Reason) String() string {
 	switch r {
 	case Required:
@@ -91,6 +119,14 @@ func (r Reason) String() string {
 		return "is not allowed"
 	case Malformed:
 		return "is written in a form that this input does not take"
+	case Taken:
+		return "is taken"
+	case Wrong:
+		return "is wrong"
+	case Expired:
+		return "has expired"
+	case Mismatch:
+		return "does not match"
 	}
 	return "is refused, for no reason given"
 }
@@ -110,13 +146,23 @@ type RateLimited struct {
 // that a client that waits that long has waited long enough: 0 when
 // RetryAfter is zero or negative, and for a nil RateLimited.
 func (e *RateLimited) RetryAfterSeconds() int64 {
-	if e == nil || e.RetryAfter <= 0 {
+	if e == nil {
+		return 0
+	}
+	return wholeSeconds(e.RetryAfter)
+}
+
+// wholeSeconds returns d in whole seconds, rounded up, so that a client
+// that waits that long has waited long enough: 0 when d is zero or
+// negative.
+func wholeSeconds(d time.Duration) int64 {
+	if d <= 0 {
 		return 0
 	}
 	// Rounded up by the remainder, not by adding a second less a
 	// nanosecond, which would overflow the longest Duration.
-	seconds := int64(e.RetryAfter / time.Second)
-	if e.RetryAfter%time.Second != 0 {
+	seconds := int64(d / time.Second)
+	if d%time.Second != 0 {
 		seconds++
 	}
 	return seconds
@@ -126,6 +172,10 @@ func (*NotFound) Error() string  { return "the page or the item asked for does n
 func (*Forbidden) Error() string { return "the signed-in user may not do this" }
 func (*Unauthenticated) Error() string {
 	return "this needs a user to be signed in, and none is"
+}
+
+func (*StepUpRequired) Error() string {
+	return "this needs the signed-in user to confirm that it is them, as their last sign-in was too long ago"
 }
 
 func (*Conflict) Error() string {
@@ -153,6 +203,7 @@ var (
 	_ Error = (*NotFound)(nil)
 	_ Error = (*Forbidden)(nil)
 	_ Error = (*Unauthenticated)(nil)
+	_ Error = (*StepUpRequired)(nil)
 	_ Error = (*Invalid)(nil)
 	_ Error = (*Conflict)(nil)
 	_ Error = (*RateLimited)(nil)
@@ -161,6 +212,7 @@ var (
 func (*NotFound) appError()        {}
 func (*Forbidden) appError()       {}
 func (*Unauthenticated) appError() {}
+func (*StepUpRequired) appError()  {}
 func (*Invalid) appError()         {}
 func (*Conflict) appError()        {}
 func (*RateLimited) appError()     {}

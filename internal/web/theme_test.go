@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -245,12 +246,18 @@ func FuzzThemeNext(f *testing.F) {
 	for _, seed := range []string{
 		"/", "/login?a=1#top", "//evil.example", "/\\evil.example", "https://evil.example", "/%2F%2Fevil.example",
 		"/..//evil.example", "/./\\evil", "\\/evil", "/\t/evil", "/a b", "/naïve", "/ x", "http:evil.example",
-		"/%5C%5Cevil", "/?next=//evil", "#frag", "?q", "/" + strings.Repeat("x", 8<<10),
+		"/%5C%5Cevil", "/?next=//evil", "#frag", "?q", "/" + strings.Repeat("x", 8<<10), "/link/" + aToken,
+		"/%6Cink/" + aToken, "/a/../invite/" + aToken + "?x", "/link%2F" + aToken, "/invite//../0", "/link//%2E%2E/x",
+		"/link%2F%", "/oidc/callback?code=c&state=s", "/oidc/%63allback?code=c", "/a/../oidc/callback",
 	} {
 		f.Add(seed)
 	}
+	// One store for every input, with its keyring: a site of its own for
+	// each, as the theme switch reads no session.
+	s := newStore(f)
+	keys := newKeyring(f, s)
 	f.Fuzz(func(t *testing.T, next string) {
-		p := newPisati(t, options{})
+		p := newPisati(t, options{store: s, keys: keys})
 		w := switchTheme(p, "dark", next)
 		if w.Code != http.StatusSeeOther {
 			t.Fatalf("next %q: %d, want 303", next, w.Code)
@@ -267,6 +274,12 @@ func FuzzThemeNext(f *testing.F) {
 		got := resolve(t, loc)
 		if got.Scheme != "https" || got.Host != host || got.User != nil {
 			t.Fatalf("next %q: Location %q takes a browser to %s, off the site", next, loc, got)
+		}
+		if underTokenPath(got.Path) {
+			t.Fatalf("next %q: Location %q takes a browser to a path that holds a token", next, loc)
+		}
+		if path.Clean(got.Path) == "/oidc/callback" {
+			t.Fatalf("next %q: Location %q takes a browser to the provider's callback", next, loc)
 		}
 	})
 }

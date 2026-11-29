@@ -19,9 +19,9 @@ import (
 // strictCSP is the policy every response has unless its handler widens it,
 // with nonce in place of <n>, over plain http.
 func strictCSP(nonce string) string {
-	return "default-src 'none'; script-src 'self' 'nonce-" + nonce + "'; style-src 'self'; img-src 'self'; " +
+	return "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'self'; img-src 'self'; " +
 		"font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; " +
-		"object-src 'none'; report-to csp"
+		"object-src 'none'; report-uri /_/csp-report; report-to csp"
 }
 
 // nonceHandler answers 204, keeping the nonce its request's context
@@ -97,6 +97,17 @@ func TestSecurityHeadersByScheme(t *testing.T) {
 	}
 }
 
+// wantPermissionsPolicy is the Permissions-Policy every response has:
+// the OWASP Secure Headers Project's list, with passkeys allowed to the
+// site's own pages.
+const wantPermissionsPolicy = "accelerometer=(), autoplay=(), camera=(), cross-origin-isolated=(), display-capture=(), " +
+	"encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), keyboard-map=(), magnetometer=(), " +
+	"microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), " +
+	"publickey-credentials-get=(self), screen-wake-lock=(), sync-xhr=(self), usb=(), web-share=(), " +
+	"xr-spatial-tracking=(), clipboard-read=(), clipboard-write=(), gamepad=(), hid=(), " +
+	"idle-detection=(), interest-cohort=(), serial=(), unload=(), local-fonts=(self), bluetooth=(), " +
+	"compute-pressure=()"
+
 // wantHeaders is every header SecurityHeaders sets for base, with csp as
 // the policy and hsts as Strict-Transport-Security, or none when it is
 // empty.
@@ -108,7 +119,7 @@ func wantHeaders(base, csp, hsts string) http.Header {
 		"Referrer-Policy":              {"strict-origin-when-cross-origin"},
 		"Cross-Origin-Opener-Policy":   {"same-origin"},
 		"Cross-Origin-Resource-Policy": {"same-origin"},
-		"Permissions-Policy":           {"camera=(), microphone=(), geolocation=(), payment=(), usb=()"},
+		"Permissions-Policy":           {wantPermissionsPolicy},
 	}
 	if hsts != "" {
 		want.Set("Strict-Transport-Security", hsts)
@@ -169,10 +180,10 @@ func TestSecurityHeadersDevMode(t *testing.T) {
 			var nonce string
 			got := get(t, httpx.Chain(nonceHandler(t, &nonce),
 				httpx.SecurityHeaders(baseURL(t, tt.base), config.HSTSHostOnly, devAt(t, tt.vite))))
-			csp := "default-src 'none'; script-src 'self' 'nonce-" + nonce + "'; " +
+			csp := "default-src 'none'; script-src 'nonce-" + nonce + "'; " +
 				"style-src 'self' " + tt.origin + " 'nonce-" + nonce + "'; img-src 'self'; font-src 'self'; " +
 				"connect-src 'self' " + tt.origin + " " + tt.live + "; worker-src 'self' blob:; form-action 'self'; frame-ancestors 'none'; " +
-				"base-uri 'none'; object-src 'none'; report-to csp" + tt.upgrade
+				"base-uri 'none'; object-src 'none'; report-uri /_/csp-report; report-to csp" + tt.upgrade
 			if want := wantHeaders(tt.base, csp, tt.hsts); !maps.EqualFunc(got, want, slices.Equal) {
 				t.Errorf("headers:\n%v\nwant exactly:\n%v", got, want)
 			}
@@ -230,7 +241,7 @@ func TestNonceUniquePerRequest(t *testing.T) {
 			t.Fatalf("the nonce %q was given to two requests", nonce)
 		}
 		seen[nonce] = true
-		if csp := header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self' 'nonce-"+nonce+"';") {
+		if csp := header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'nonce-"+nonce+"';") {
 			t.Fatalf("Content-Security-Policy %q lacks the request's nonce %q", csp, nonce)
 		}
 	}

@@ -5,11 +5,15 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
+	"unicode"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -18,8 +22,12 @@ import (
 //
 //   - *app.NotFound: 404;
 //   - *app.Forbidden: 403;
-//   - *app.Unauthenticated: 303 See Other to /login, with the page asked
-//     for as next when parseLocalPath takes it;
+//   - *app.Unauthenticated: 303 See Other to /login, with the page to come
+//     back to once the visitor has signed in as next (returnPage), and
+//     Cache-Control: no-store;
+//   - *app.StepUpRequired: 303 See Other to /account/confirm, with the
+//     page to come back to once the visitor has confirmed it is them as
+//     next (returnPage), and Cache-Control: no-store;
 //   - *app.Invalid: 400, saying which rule its Reason names, and never
 //     what was sent;
 //   - *app.Conflict: 409;
@@ -43,7 +51,9 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	case *app.Forbidden:
 		s.problem(w, r, http.StatusForbidden, msg.ForbiddenTitle(l), msg.ForbiddenBody(l))
 	case *app.Unauthenticated:
-		redirectToSignIn(w, r)
+		s.redirectToSignIn(w, r)
+	case *app.StepUpRequired:
+		s.redirectToConfirm(w, r)
 	case *app.Invalid:
 		s.problem(w, r, http.StatusBadRequest, msg.InvalidTitle(l), msg.InvalidReason(l, e.Reason))
 	case *app.Conflict:
@@ -55,6 +65,26 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		// Only a type outside app that embeds a variant reaches here: a
 		// bug, which the server answers for.
 		s.serverError(w, r, err)
+	}
+}
+
+// Refuse answers r, which a middleware of httpx refused before any of the
+// site's handlers, as httpx.Refuser asks: with the site's page for why's
+// status, in the catalogue's words, the headers the middleware set kept.
+// A Refusal web does not know is a bug, which the server answers for.
+func (s *Site) Refuse(w http.ResponseWriter, r *http.Request, why httpx.Refusal) {
+	s.made()
+	l := msg.English
+	switch why {
+	case httpx.RefusedCrossOrigin:
+		s.problem(w, r, why.Status(), msg.ForbiddenTitle(l), msg.ForbiddenBody(l))
+	case httpx.RefusedTooLarge:
+		s.problem(w, r, why.Status(), msg.InvalidTitle(l), msg.InvalidReason(l, app.TooLong))
+	case httpx.RefusedTooMany:
+		s.problem(w, r, why.Status(), msg.TooManyTitle(l), msg.TooManyBody(l))
+	default:
+		s.serverError(w, r, fmt.Errorf("httpx refused a request for the reason %d, which web does not know, %s", why,
+			"which is a bug in Pisati"))
 	}
 }
 
@@ -78,14 +108,125 @@ func (s *Site) problem(w http.ResponseWriter, r *http.Request, status int, headi
 	s.render(w, r, status, msg.PageTitle(l, heading), problemContent(l, heading, body))
 }
 
-// redirectToSignIn sends r to sign in: 303 See Other to /login, with r's
-// path and query as next when parseLocalPath takes them, and with none
-// otherwise.
-func redirectToSignIn(w http.ResponseWriter, r *http.Request) {
-	target := "/login"
-	if next, ok := parseLocalPath(r.URL.RequestURI()); ok {
-		target += "?" + url.Values{string(nextField): {next.String()}}.Encode()
+// redirectToSignIn sends r to sign in: 303 See Other to the sign-in page,
+// with the page returnPage gives as next, as a step-up's redirect does, and
+// no cache keeping the answer, which depends on the Referer.
+func (s *Site) redirectToSignIn(w http.ResponseWriter, r *http.Request) {
+	next := s.returnPage(r, localPath{path: accountPath})
+	redirectTo(w, signInPath+"?"+url.Values{string(nextField): {next.String()}}.Encode())
+}
+
+// The account pages that the sign-in and step-up redirects name.
+const (
+	// confirmPath is the page where a visitor confirms it is them.
+	confirmPath = "/account/confirm"
+	// accountPath is the account's own page, the sign-in and security
+	// page, where a sign-in or a step-up comes back to when it has no page
+	// of its own to go back to.
+	accountPath = "/account"
+	// signOutPath is where the sign-out form posts.
+	signOutPath = "/logout"
+)
+
+// redirectToConfirm sends r to confirm that it is the account's own user:
+// 303 See Other to the confirm page, with the page returnPage gives as
+// next, and no cache keeping the answer, which depends on the Referer.
+func (s *Site) redirectToConfirm(w http.ResponseWriter, r *http.Request) {
+	next := s.returnPage(r, localPath{path: accountPath})
+	redirectTo(w, confirmPath+"?"+url.Values{string(nextField): {next.String()}}.Encode())
+}
+
+// returnPage returns the page r comes back to once the visitor has signed
+// in, or confirmed it is them, or fallback when it has none to go back to:
+// the one rule of both redirects.
+// For a GET or a HEAD, that is the path r asked for. For any other method,
+// such as a form's POST, it is the page that sent r: its Referer's path,
+// when the Referer is a URL of this site, and its path a page (isPage).
+// It is never the path a POST was sent to, which may take no GET. Either
+// way the path alone, never a query, which may hold what no next may
+// carry, such as a token; and the path must be one that pagePath and
+// pageNext take, or it is fallback.
+func (s *Site) returnPage(r *http.Request, fallback localPath) localPath {
+	var path string
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		p, ok := pagePath(r.URL)
+		if !ok {
+			return fallback
+		}
+		path = p
+	} else {
+		p, ok := refererPath(s.origin, r.Referer())
+		if !ok || !s.isPage(p) {
+			return fallback
+		}
+		path = p
 	}
-	w.Header().Set("Location", target)
-	w.WriteHeader(http.StatusSeeOther)
+	if next, ok := pageNext(path); ok {
+		return next
+	}
+	return fallback
+}
+
+// refererPath returns the path of referer, a Referer header's value, as
+// pagePath gives it, when referer is a URL of the site at origin, which is
+// a BaseURL's String: of the same scheme, host and port, with no user
+// information.
+func refererPath(origin, referer string) (string, bool) {
+	u, err := url.Parse(referer)
+	if err != nil || u.User != nil || u.Opaque != "" || u.Scheme+"://"+u.Host != origin {
+		return "", false
+	}
+	return pagePath(u)
+}
+
+// pagePath returns u's path in the form it was sent in, its escapes kept,
+// when it starts with / and holds no //, no \ and no control character,
+// either as sent or once its escapes are decoded. Its query and fragment
+// are left out.
+func pagePath(u *url.URL) (string, bool) {
+	path := u.EscapedPath()
+	if !strings.HasPrefix(path, "/") || unsafePath(path) || unsafePath(u.Path) {
+		return "", false
+	}
+	return path, true
+}
+
+// unsafePath reports whether p holds // or \, which a browser may read
+// as the start of another host, or a control character, which a browser
+// may drop before it reads a URL.
+func unsafePath(p string) bool {
+	return strings.Contains(p, "//") || strings.Contains(p, `\`) || strings.ContainsFunc(p, unicode.IsControl)
+}
+
+// pageNext returns p as the next of a sign-in or a step-up, or false
+// unless parseLocalPath takes it and unsafePath does not: stricter than
+// the theme switch's next, as it comes from a request's path or a header
+// that no page of the site chose.
+func pageNext(p string) (localPath, bool) {
+	if unsafePath(p) {
+		return localPath{}, false
+	}
+	return parseLocalPath(p)
+}
+
+// isPage reports whether a GET of path, a path of this site, shows a page
+// to come back to: any path but the static files', and but a route that
+// takes another method and no GET, as a form's target does, whose answer
+// the browser may be showing. A path no route takes is the 404 page, and
+// counts as one.
+func (s *Site) isPage(path string) bool {
+	u := &url.URL{Path: path}
+	if unescaped, err := url.PathUnescape(path); err == nil {
+		u.Path, u.RawPath = unescaped, path
+	}
+	// No route names a host, so the request needs none.
+	_, get := s.mux.Handler(&http.Request{Method: http.MethodGet, URL: u})
+	switch get {
+	case staticRoute:
+		return false
+	case pagesMissing:
+		_, post := s.mux.Handler(&http.Request{Method: http.MethodPost, URL: u})
+		return post == ""
+	}
+	return get != ""
 }

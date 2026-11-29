@@ -4,9 +4,10 @@
 // Package store keeps Pisati's state in one SQLite database,
 // <state>/pisati.db. It opens the database with the settings every
 // connection needs, migrates its schema with the goose migrations built
-// into Pisati, runs write transactions, and backs the database up and
-// restores it. The lock that keeps one Pisati to a state directory lives
-// here too, since migrating and restoring are safe only while it is held.
+// into Pisati and the job tables with River's, runs write transactions,
+// and backs the database up and restores it. The lock that keeps one
+// Pisati to a state directory lives here too, since migrating and
+// restoring are safe only while it is held.
 //
 // Every path the package is given must be absolute: it never resolves one
 // against the working directory.
@@ -61,8 +62,8 @@ const (
 
 // Store is Pisati's database: a pool of connections to one SQLite file,
 // each set up as Open describes. Its methods are safe for concurrent use.
-// The zero Store holds no database: InTx, Migrate and Backup return an
-// error, and DB and Queries return nil.
+// The zero Store holds no database: InTx, InSQLTx, Migrate and Backup
+// return an error, and DB and Queries return nil.
 type Store struct {
 	db         *sql.DB
 	queries    *storedb.Queries
@@ -103,6 +104,9 @@ func WithMigrations(fsys fs.FS) Option {
 //   - synchronous is NORMAL: in WAL mode a commit survives the process
 //     dying, and the database is never corrupted, though a power cut may
 //     lose the last commits;
+//   - secure_delete is ON: what a transaction deletes is overwritten with
+//     zeros, so that a deleted account's data is gone from the file at
+//     once, and from every backup made after, which copies free pages too;
 //   - write transactions begin IMMEDIATE, as InTx describes.
 //
 // path must be absolute. The error names path when the database cannot be
@@ -160,6 +164,7 @@ func dataSourceName(path string) string {
 		"journal_mode(wal)",
 		"foreign_keys(1)",
 		"synchronous(normal)",
+		"secure_delete(on)",
 	} {
 		q.Add("_pragma", pragma)
 	}
@@ -199,6 +204,15 @@ func (s *Store) Close() error {
 	}
 	// The directory, opened read-only, holds nothing to flush.
 	return s.dir.Close()
+}
+
+// Path returns the path of the database file, as Open was given it, for
+// a message that names the database. It is "" for the zero Store.
+func (s *Store) Path() string {
+	if s == nil {
+		return ""
+	}
+	return s.path
 }
 
 // DB returns the pool of connections, for what the generated queries do
@@ -288,7 +302,46 @@ func (s *Store) Queries() *storedb.Queries {
 // The transaction takes the database's write lock as it begins, so
 // concurrent calls queue for the lock for up to the busy timeout, 5 s,
 // rather than fail with SQLITE_BUSY when fn reads before it writes.
-func (s *Store) InTx(ctx context.Context, fn func(*storedb.Queries) error) (err error) {
+func (s *Store) InTx(ctx context.Context, fn func(*storedb.Queries) error) error {
+	return s.InSQLTx(ctx, func(_ *sql.Tx, q *storedb.Queries) error {
+		return fn(q)
+	})
+}
+
+// InReadTx runs fn on Queries that read in one read-only transaction:
+// every read sees the database as it was at the first, whatever another
+// connection writes meanwhile, as SQLite's write-ahead log keeps that
+// snapshot for a reader, and none can write. fn's error is returned as it
+// is; the transaction ends however fn ends.
+func (s *Store) InReadTx(ctx context.Context, fn func(*storedb.Queries) error) (err error) {
+	if err := s.open(); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return explain.Wrap(err, "Pisati cannot start a read of the database %s", s.path)
+	}
+	ending := false
+	defer func() {
+		if !ending {
+			err = errors.Join(err, s.rollback(tx))
+		}
+	}()
+	if err := fn(s.queries.WithTx(tx)); err != nil {
+		return err
+	}
+	ending = true
+	if err := tx.Commit(); err != nil {
+		return explain.Wrap(err, "Pisati cannot end a read of the database %s", s.path)
+	}
+	return nil
+}
+
+// InSQLTx is InTx for a change that a library writes too, such as a job
+// queued with the change that causes it: fn is given the transaction
+// itself as well as the Queries that run in it, and what either writes
+// commits or rolls back together, as InTx describes.
+func (s *Store) InSQLTx(ctx context.Context, fn func(tx *sql.Tx, q *storedb.Queries) error) (err error) {
 	if err := s.open(); err != nil {
 		return err
 	}
@@ -305,7 +358,7 @@ func (s *Store) InTx(ctx context.Context, fn func(*storedb.Queries) error) (err 
 			err = errors.Join(err, s.rollback(tx))
 		}
 	}()
-	if err := fn(s.queries.WithTx(tx)); err != nil {
+	if err := fn(tx, s.queries.WithTx(tx)); err != nil {
 		return err
 	}
 	committing = true

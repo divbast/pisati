@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -44,7 +45,6 @@ func TestServeAndShutdown(t *testing.T) {
 	s.env["PISATI_TELEMETRY_OTLP_ENDPOINT"] = collector.URL
 	s.mustRun(t, "migrate")
 	session := expiredSession(t, s.state)
-	orphan := orphanJob(t, s.state, "test.orphan")
 
 	// The commands before set the umask too: set it back, so that what
 	// serve creates is under the umask it was started with.
@@ -66,7 +66,9 @@ func TestServeAndShutdown(t *testing.T) {
 		{http.MethodPost, internal + "/healthz", http.StatusNotFound, "", false},
 		{http.MethodGet, internal + "/debug/pprof/", http.StatusNotFound, "", false},
 		{http.MethodGet, public + "/healthz", http.StatusNotFound, "", true},
-		{http.MethodGet, public + "/login", http.StatusOK, "", true},
+		// A site with no owner and no setup token is not set up: its pages
+		// say so, from the public listener.
+		{http.MethodGet, public + "/login", http.StatusServiceUnavailable, "", true},
 	} {
 		status, body := get(t, tc.method, tc.url)
 		if status != tc.status || (!tc.anyBody && body != tc.body) {
@@ -74,29 +76,13 @@ func TestServeAndShutdown(t *testing.T) {
 		}
 	}
 
-	// The sweep at start deletes the session that had expired, and the
-	// job the stopped run left leased is released at once: claimed again,
-	// its cut-off try counted, and dead-lettered, as nothing handles its
-	// kind.
+	// The sweep at start deletes the session that had expired.
 	within(t, "the expired session is deleted", func() bool {
 		n := 0
 		withStore(t, s.state, func(db *store.Store) {
 			n = count(t, db, `SELECT count(*) FROM sessions WHERE id_hash = ?`, session)
 		})
 		return n == 0
-	})
-	within(t, "the orphaned job is claimed again", func() bool {
-		var state string
-		withStore(t, s.state, func(db *store.Store) {
-			state, _, _ = jobRow(t, db, orphan)
-		})
-		return state == "dead"
-	})
-	withStore(t, s.state, func(db *store.Store) {
-		if state, attempts, lastError := jobRow(t, db, orphan); state != "dead" || attempts != 2 ||
-			!strings.Contains(lastError, "no handler for jobs of the kind test.orphan") {
-			t.Errorf("the orphaned job is %s after %d tries (%q), want dead after 2, for its kind", state, attempts, lastError)
-		}
 	})
 	mustOwnerOnly(t, s.state, "pisati.db", "pisati.db-wal", "pisati.db-shm", "pisati.lock", "keys", filepath.Join("keys", "main.key"))
 	if n := len(v.stdout.logged(t, "serving started")); n != 1 {
@@ -747,5 +733,154 @@ func TestHealthzSeesTheDatabaseZeroed(t *testing.T) {
 	if found := v.stdout.logged(t, failed); len(found) != 1 || found[0]["level"] != "ERROR" ||
 		!strings.Contains(fmt.Sprint(found[0]["error"]), "the database file "+db+" does not start as a SQLite database does") {
 		t.Errorf("serve logged %v, want one error record of the check, naming the database file", found)
+	}
+}
+
+func TestServeRunsTheAccountSweeps(t *testing.T) {
+	s := newSite(t)
+	// A first start makes the data keys, which the flows below need: a
+	// database that holds a flow and no keys is refused.
+	if code := s.serve(t).stop(); code != 0 {
+		t.Fatalf("serve exited %d", code)
+	}
+	kept := makeAccount(t, s, "kept", account.RoleUser, account.StateActive)
+	long := time.Now().Add(-91 * 24 * time.Hour).UnixMilli()
+	// An account someone made for themselves an hour ago and never set up,
+	// and an event older than the security log keeps.
+	var b [16]byte
+	b[0] = 1
+	abandoned, err := account.NewPublicID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execIn(t, s.state, `INSERT INTO users (public_id, username, role, state, origin, webauthn_handle, created_at)
+		VALUES (?, 'abandoned', 'user', 'active', 'signup', x'01', ?)`, abandoned.String(), time.Now().Add(-time.Hour).UnixMilli())
+	// The account's making, moved back past the retention: the oldest
+	// event of its chain, which the sweep takes first.
+	execIn(t, s.state, `UPDATE security_events SET at = ? WHERE user_id = ? AND seq = 1`, long, kept.ID)
+	// A flow that expired a minute ago, and one that lives an hour more.
+	execIn(t, s.state, `INSERT INTO flows (id_hash, kind, payload, first_factor, agent_browser, agent_system, created_at,
+		expires_at) VALUES (x'01', 'second-step', x'00', 'password', 'other', 'other', ?, ?),
+		(x'02', 'second-step', x'00', 'password', 'other', 'other', ?, ?)`,
+		time.Now().Add(-6*time.Minute).UnixMilli(), time.Now().Add(-time.Minute).UnixMilli(),
+		time.Now().UnixMilli(), time.Now().Add(time.Hour).UnixMilli())
+	// Failed sign-ins the throttle forgot a day after the last, and some it
+	// still counts; a browser's row that expired a minute ago, and one
+	// that lives a day more.
+	execIn(t, s.state, `INSERT INTO name_failures (name_hash, failures, last_failed_at) VALUES (x'01', 7, ?), (x'02', 7, ?)`,
+		time.Now().Add(-25*time.Hour).UnixMilli(), time.Now().Add(-time.Hour).UnixMilli())
+	execIn(t, s.state, `INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES
+		(x'01', ?, ?, ?), (x'02', ?, ?, ?)`, kept.ID, long, time.Now().Add(-time.Minute).UnixMilli(),
+		kept.ID, long, time.Now().Add(24*time.Hour).UnixMilli())
+	// An ended session's ID whose cookie's life ended a minute ago, and one
+	// whose cookie lives an hour more.
+	execIn(t, s.state, `INSERT INTO ended_sessions (id_hash, ends_at) VALUES (x'01', ?), (x'02', ?)`,
+		time.Now().Add(-time.Minute).UnixMilli(), time.Now().Add(time.Hour).UnixMilli())
+	// A one-time link that expired a minute ago, and one that works an hour
+	// more.
+	other := makeAccount(t, s, "other", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `INSERT INTO one_time_links (token_hash, user_id, purpose, created_at, expires_at) VALUES
+		(x'01', ?, 'enrol', ?, ?), (x'02', ?, 'enrol', ?, ?)`, kept.ID, long, time.Now().Add(-time.Minute).UnixMilli(),
+		other.ID, long, time.Now().Add(time.Hour).UnixMilli())
+
+	// An invite that ran out of time 31 days ago, past the 30 an ended one
+	// is kept, and one that ran out a day ago.
+	execIn(t, s.state, `INSERT INTO invites (public_id, token_hash, made_by, max_uses, expires_at, created_at) VALUES
+		('ended-long-ago', x'01', 'operator', 1, ?, ?), ('ended-lately', x'02', 'operator', 1, ?, ?)`,
+		time.Now().Add(-31*24*time.Hour).UnixMilli(), long, time.Now().Add(-24*time.Hour).UnixMilli(), long)
+
+	// A notice that expired a minute ago, and one that shows a day more.
+	execIn(t, s.state, `INSERT INTO notices (public_id, user_id, kind, created_at, expires_at) VALUES
+		('expired-notice', ?1, 'recovery', ?2, ?3), ('live-notice', ?1, 'recovery', ?2, ?4)`, kept.ID, long,
+		time.Now().Add(-time.Minute).UnixMilli(), time.Now().Add(24*time.Hour).UnixMilli())
+
+	v := s.serve(t)
+	within(t, "the expired notice is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM notices WHERE public_id = 'expired-notice'`) == 0
+	})
+	if n := query(t, s.state, `SELECT count(*) FROM notices WHERE public_id = 'live-notice'`); n != 1 {
+		t.Error("the sweep deleted a notice that shows a day more")
+	}
+	within(t, "the invite ended 31 days ago is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM invites WHERE public_id = 'ended-long-ago'`) == 0
+	})
+	if n := query(t, s.state, `SELECT count(*) FROM invites WHERE public_id = 'ended-lately'`); n != 1 {
+		t.Error("the sweep deleted an invite that ended a day ago")
+	}
+	within(t, "the account never set up is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM users WHERE username = 'abandoned'`) == 0
+	})
+	within(t, "the event past the retention is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM security_events WHERE at = ?`, long) == 0
+	})
+	within(t, "the expired flow is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM flows WHERE id_hash = x'01'`) == 0
+	})
+	within(t, "the forgotten failures are deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM name_failures WHERE name_hash = x'01'`) == 0
+	})
+	within(t, "the expired device cookie is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM device_cookies WHERE token_hash = x'01'`) == 0
+	})
+	within(t, "the ended session's ID past its cookie's life is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM ended_sessions WHERE id_hash = x'01'`) == 0
+	})
+	within(t, "the expired one-time link is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM one_time_links WHERE token_hash = x'01'`) == 0
+	})
+	if n := query(t, s.state, `SELECT count(*) FROM one_time_links WHERE token_hash = x'02'`); n != 1 {
+		t.Error("the sweep deleted a one-time link that still works")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM ended_sessions WHERE id_hash = x'02'`); n != 1 {
+		t.Error("the sweep deleted an ended session's ID whose cookie still lives")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM name_failures WHERE name_hash = x'02'`); n != 1 {
+		t.Error("the sweep deleted failures the throttle still counts")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM device_cookies WHERE token_hash = x'02'`); n != 1 {
+		t.Error("the sweep deleted a device cookie that has not expired")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'kept'`); n != 1 {
+		t.Error("the sweep deleted an account the operator made")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM flows WHERE id_hash = x'02'`); n != 1 {
+		t.Error("the sweep deleted a flow that has not expired")
+	}
+	if code := v.stop(); code != 0 {
+		t.Errorf("serve exited %d:\n%s", code, v.stderr.String())
+	}
+	if found := v.stdout.logged(t, "sweep did not finish"); len(found) != 0 {
+		t.Errorf("serve logged sweeps that did not finish: %v", found)
+	}
+}
+
+// TestServeLogsTheSettings: serve logs the site's settings once, as they
+// are when it starts.
+func TestServeLogsTheSettings(t *testing.T) {
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	s.mustRun(t, "settings", "set", "invites", "everyone")
+	v := s.serve(t)
+	found := v.stdout.logged(t, "the site's settings at start")
+	if len(found) != 1 || found[0]["level"] != "INFO" || found[0]["signup-mode"] != "closed" ||
+		found[0]["invites"] != "everyone" {
+		t.Errorf("serve logged %v, want one record of signup-mode closed and invites everyone", found)
+	}
+	if code := v.stop(); code != 0 {
+		t.Errorf("serve exited %d", code)
+	}
+}
+
+// TestAccountLimitersApart: serve gives the form that makes an invite a
+// limiter of its own, beside the sign-up's, so that an address that makes
+// invites and one that signs up are counted apart.
+func TestAccountLimitersApart(t *testing.T) {
+	l, err := accountLimiters(time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Invites == nil || l.Invites == l.NewAccount || l.Invites == l.Setup || l.Invites == l.SignIn {
+		t.Errorf("the invites form's limiter is %p, the others %p, %p, %p; want one of its own", l.Invites, l.NewAccount,
+			l.Setup, l.SignIn)
 	}
 }

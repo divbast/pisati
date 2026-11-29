@@ -19,9 +19,12 @@ import (
 // keys as written, holds a table or a key that go-toml would match to a
 // section or a setting though it is spelt otherwise: in another case,
 // which strings.ToLower, as go-toml lowers a key to match it, makes the
-// settings table's.
+// settings table's. It looks at the sections in the order of their names,
+// as fromMap does, so that a file is looked at the same way each time,
+// never in a map's order, which Go draws anew each time.
 func inOtherCase(doc map[string]any) bool {
-	for name, v := range doc {
+	for _, name := range slices.Sorted(maps.Keys(doc)) {
+		v := doc[name]
 		section := strings.ToLower(name)
 		if !knownSection(section) {
 			continue

@@ -6,7 +6,6 @@ package crypto_test
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -35,7 +34,7 @@ func wantSameMainKey(t *testing.T, want, got crypto.MainKey) {
 	t.Helper()
 	s := newStore(t)
 	openKeyring(t, s, want)
-	if _, err := crypto.OpenKeyring(t.Context(), s, got, clock, rand.Reader); err != nil {
+	if _, err := crypto.OpenKeyring(t.Context(), s, got); err != nil {
 		t.Fatalf("the main key loaded is not the one written: %v", err)
 	}
 }
@@ -448,7 +447,7 @@ func TestRefusesBadKeyFiles(t *testing.T) {
 				{holding("two newlines", func(key []byte) []byte { return append(keyText(key), '\n') }, 0o400), crypto.ErrKeyFile, "openssl rand -base64 32"},
 				{holding("a carriage return", func(key []byte) []byte {
 					return append(keyText(key)[:44], '\r', '\n')
-				}, 0o400), crypto.ErrKeyFile, "openssl rand -base64 32"},
+				}, 0o400), crypto.ErrKeyFile, "carriage return"},
 				{holding("a space for the newline", func(key []byte) []byte {
 					return append(keyText(key)[:44], ' ')
 				}, 0o400), crypto.ErrKeyFile, "openssl rand -base64 32"},

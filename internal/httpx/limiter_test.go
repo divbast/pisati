@@ -72,11 +72,8 @@ func TestNewLimiter(t *testing.T) {
 			o:    with(func(o *httpx.LimiterOptions) { o.Rate = 2e8 }), names: []string{"Rate"},
 		},
 		{
-			// A /64's token each 12.5 ns rounds to 13, so its bucket fills
-			// in 13 ns; a /48's each 1.5625 ns rounds to 2, and its 8
-			// tokens take 16 ns.
-			name: "idle as long as a /64's bucket takes to fill, but not a /48's",
-			o:    httpx.LimiterOptions{Rate: 8e7, Burst: 1, MaxEntries: 8, Idle: 13}, names: []string{"Idle"},
+			name: "a burst a /48's bucket cannot count exactly",
+			o:    with(func(o *httpx.LimiterOptions) { o.Burst = 1<<50 + 1 }), names: []string{"Burst is"},
 		},
 		{
 			name: "a rate whose interval a Duration cannot hold",
@@ -116,6 +113,19 @@ func TestNewLimiter(t *testing.T) {
 		})
 	}
 
+	t.Run("the largest burst", func(t *testing.T) {
+		t.Parallel()
+
+		o := httpx.LimiterOptions{Rate: 1.25e8, Burst: 1 << 50, MaxEntries: 8, Idle: math.MaxInt64}
+		l, err := httpx.NewLimiter(o, time.Now)
+		if err != nil {
+			t.Fatalf("NewLimiter(%+v): %v", o, err)
+		}
+		if w := newLimited(t, l).from("192.0.2.1:1"); w.Code != http.StatusOK {
+			t.Errorf("the first request = %d, want 200", w.Code)
+		}
+	})
+
 	t.Run("a nil clock", func(t *testing.T) {
 		t.Parallel()
 
@@ -141,7 +151,7 @@ func TestNewLimiter(t *testing.T) {
 			}
 		}()
 		var l httpx.Limiter
-		l.Middleware(httpx.NewClientIP(nil))
+		l.Middleware(httpx.NewClientIP(nil), refuser{})
 	})
 
 	t.Run("a nil ClientIP is a bug", func(t *testing.T) {
@@ -156,7 +166,7 @@ func TestNewLimiter(t *testing.T) {
 				t.Error("Middleware(nil) did not panic")
 			}
 		}()
-		l.Middleware(nil)
+		l.Middleware(nil, refuser{})
 	})
 }
 
@@ -183,7 +193,7 @@ func newLimitedBy(t *testing.T, l *httpx.Limiter, ip httpx.ClientIP) *limited {
 		lt.reached.Add(1)
 		w.WriteHeader(http.StatusOK)
 	})
-	lt.h = l.Middleware(ip)(ok)
+	lt.h = l.Middleware(ip, refuser{})(ok)
 	return lt
 }
 
@@ -219,8 +229,8 @@ func (lt *limited) refused(remote, retry string) {
 	if got := w.Header().Get("Retry-After"); got != retry {
 		lt.t.Errorf("429 from %s has Retry-After %q, want %q", remote, got, retry)
 	}
-	if body := w.Body.String(); body != "Too Many Requests\n" {
-		lt.t.Errorf("429 body = %q, want a generic one", body)
+	if body, want := w.Body.String(), refusedBody(httpx.RefusedTooMany); body != want {
+		lt.t.Errorf("429 body = %q, want the Refuser's %q", body, want)
 	}
 	if ct := w.Header().Get("Content-Type"); ct != "text/plain; charset=utf-8" {
 		lt.t.Errorf("429 Content-Type = %q, want text/plain; charset=utf-8", ct)
@@ -704,13 +714,205 @@ func TestLimiterBounded(t *testing.T) {
 	})
 }
 
+// TestLimiterAcceptsTheStageOneValues checks that the limits the account
+// pages use are the values the presets return, that each is accepted, and
+// that each admits its burst from one address, a /48 eight times as many,
+// then refuses with the wait one token takes in the bucket that is empty.
+func TestLimiterAcceptsTheStageOneValues(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		preset func() httpx.LimiterOptions
+		o      httpx.LimiterOptions
+		// retry is the whole seconds a token takes, and networkRetry the
+		// same for a /48's bucket, which gains 8 times as fast.
+		retry, networkRetry string
+	}{
+		{
+			"sign-in", httpx.SignInLimiterOptions,
+			httpx.LimiterOptions{Rate: 1.0 / 12, Burst: 25, MaxEntries: 65536, Idle: 10 * time.Minute},
+			"12", "2",
+		},
+		{
+			"new accounts", httpx.NewAccountLimiterOptions,
+			httpx.LimiterOptions{Rate: 1.0 / 720, Burst: 5, MaxEntries: 65536, Idle: time.Hour},
+			"720", "90",
+		},
+		{
+			"setup", httpx.SetupLimiterOptions,
+			httpx.LimiterOptions{Rate: 1.0 / 60, Burst: 5, MaxEntries: 65536, Idle: 10 * time.Minute},
+			"60", "8",
+		},
+		{
+			// 200 a day, alone: the 201st at once is refused, for the 432 s
+			// one token takes.
+			"sign-in by the day", httpx.SignInDailyLimiterOptions,
+			httpx.LimiterOptions{Rate: 1.0 / 432, Burst: 200, MaxEntries: 65536, Idle: 24 * time.Hour},
+			"432", "54",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := tt.preset(); got != tt.o {
+				t.Errorf("the %s preset = %+v, want %+v", tt.name, got, tt.o)
+			}
+			synctest.Test(t, func(t *testing.T) {
+				l, err := httpx.NewLimiter(tt.o, time.Now)
+				if err != nil {
+					t.Fatalf("NewLimiter(%+v): %v", tt.o, err)
+				}
+				lt := newLimited(t, l)
+				lt.burst("192.0.2.1:1", tt.o.Burst)
+				lt.refused("192.0.2.1:1", tt.retry)
+
+				// A /48 holds eight bursts, spent by eight /64s in it.
+				for n := range 8 {
+					lt.burst(fmt.Sprintf("[2001:db8:1:%x::1]:1", n), tt.o.Burst)
+				}
+				lt.refused("[2001:db8:1:ff::1]:1", tt.networkRetry)
+			})
+		})
+	}
+}
+
+// TestLimiterBands: a Limiter of several bands serves a request only when
+// each band's buckets have a token, takes none from any band for one it
+// refuses, and tells it to wait the longest of the waits that refused it.
+func TestLimiterBands(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		quick := httpx.LimiterOptions{Rate: 1, Burst: 2, MaxEntries: 16, Idle: 2 * time.Second}
+		slow := httpx.LimiterOptions{Rate: 1.0 / 100, Burst: 3, MaxEntries: 16, Idle: 300 * time.Second}
+		l, err := httpx.NewLimiterOf(time.Now, quick, slow)
+		if err != nil {
+			t.Fatalf("NewLimiterOf: %v", err)
+		}
+		lt := newLimited(t, l)
+		const one = "192.0.2.1:1"
+		lt.burst(one, 2)
+		// The quick band is empty, the slow one has 1 left: the quick one
+		// answers.
+		lt.refused(one, "1")
+		time.Sleep(time.Second)
+		lt.burst(one, 1)
+		// Both are empty now, the slow one 0.01 tokens in, a token a 100 s:
+		// the longer wait answers.
+		lt.refused(one, "99")
+		time.Sleep(time.Second)
+		// The quick band has a token again, the slow one none: the slow one
+		// answers, and the refusal takes the quick one's token from no one,
+		// so the next refusal is the slow one's too.
+		lt.refused(one, "98")
+		lt.refused(one, "98")
+		// A pause past the quick band's idle forgets its bucket, which is
+		// full by then, but not the slow band's, whose own idle is longer:
+		// its count stands.
+		time.Sleep(3 * time.Second)
+		lt.refused(one, "95")
+		if n := lt.reached.Load(); n != 3 {
+			t.Errorf("%d requests reached the handler, want 3", n)
+		}
+		lt.burst("192.0.2.2:1", 2)
+	})
+}
+
+// TestLimiterBandsKeepTheirOwn: each band of a Limiter keeps its buckets
+// in a list and a bound of its own: a flood of addresses past one band's
+// bound drops none of the other's entries, and each band's buckets are
+// forgotten after its own idle time, whatever the other band's.
+func TestLimiterBandsKeepTheirOwn(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		quick := httpx.LimiterOptions{Rate: 1, Burst: 1, MaxEntries: 2, Idle: time.Second}
+		slow := httpx.LimiterOptions{Rate: 1.0 / 3600, Burst: 1, MaxEntries: 8, Idle: time.Hour}
+		l, err := httpx.NewLimiterOf(time.Now, quick, slow)
+		if err != nil {
+			t.Fatalf("NewLimiterOf: %v", err)
+		}
+		lt := newLimited(t, l)
+		const first = "192.0.2.1:1"
+		lt.burst(first, 1)
+		// Five more addresses at once: far past the quick band's 2, within
+		// the slow band's 8.
+		for i := range 5 {
+			lt.burst(fmt.Sprintf("192.0.2.%d:1", i+2), 1)
+		}
+		if n := l.Len(); n != 2+6 {
+			t.Errorf("the Limiter keeps %d buckets, want 2 of the quick band and 6 of the slow", n)
+		}
+		time.Sleep(time.Second)
+		// The first address's slow bucket is still kept, and empty.
+		lt.refused(first, "3599")
+
+		// Its quick buckets idle past the quick band's second, every one
+		// is forgotten, though the slow band's, used as long ago, stay.
+		time.Sleep(2 * time.Second)
+		lt.burst("192.0.2.99:1", 1)
+		if n := l.Len(); n != 1+7 {
+			t.Errorf("after the quick band's idle, the Limiter keeps %d buckets, want the new address's quick one "+
+				"and 7 slow ones", n)
+		}
+	})
+}
+
+// TestSignInLimitsByTheDay: the sign-in's two bands, at the pace the
+// 5-minute one allows, a request every 12 s: once the day's 200 and what
+// the daily bucket gains meanwhile are spent, the daily band refuses with
+// its own wait; another address passes; and a burst of 26 at once is
+// refused by the 5-minute band, the stricter then, after 12 s.
+func TestSignInLimitsByTheDay(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		l, err := httpx.NewLimiterOf(time.Now, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
+		if err != nil {
+			t.Fatalf("NewLimiterOf: %v", err)
+		}
+		lt := newLimited(t, l)
+		const one = "192.0.2.1:1"
+		lt.burst(one, 25)
+		lt.refused(one, "12")
+
+		start := time.Now()
+		served := 25
+		var w *httptest.ResponseRecorder
+		for range 400 {
+			time.Sleep(12 * time.Second)
+			if w = lt.from(one); w.Code != http.StatusOK {
+				break
+			}
+			served++
+		}
+		// The daily bucket held 200, and gains one every 432 s.
+		gained := int(time.Since(start) / (432 * time.Second))
+		if served != 200+gained {
+			t.Errorf("%d requests were served in %v, want %d: 200, and the %d the day's bucket gained", served,
+				time.Since(start), 200+gained, gained)
+		}
+		retry, err := strconv.Atoi(w.Header().Get("Retry-After"))
+		if w.Code != http.StatusTooManyRequests || err != nil || retry <= 12 || retry > 432 ||
+			w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("the refusal = %d, Retry-After %q, Cache-Control %q; want 429, the daily bucket's wait, no-store",
+				w.Code, w.Header().Get("Retry-After"), w.Header().Get("Cache-Control"))
+		}
+		lt.burst("192.0.2.2:1", 25)
+	})
+}
+
 func FuzzLimiterOptions(f *testing.F) {
 	for _, o := range []httpx.LimiterOptions{
-		httpx.PageLimiterOptions(), httpx.CSPReportLimiterOptions(),
+		httpx.PageLimiterOptions(), httpx.CSPReportLimiterOptions(), httpx.SignInLimiterOptions(),
+		httpx.SignInDailyLimiterOptions(), httpx.NewAccountLimiterOptions(), httpx.SetupLimiterOptions(),
 		{Rate: 0.25, Burst: 1, MaxEntries: 16, Idle: 4 * time.Second},
 		{Rate: httpx.Rate(math.Ldexp(1953125, -54)), Burst: 1, MaxEntries: 16, Idle: math.MaxInt64},
 		{Rate: 1.25e8, Burst: 3, MaxEntries: 16, Idle: time.Second},
 		{Rate: 3, Burst: 7, MaxEntries: 16, Idle: 2334 * time.Millisecond},
+		{Rate: 1.25e8, Burst: 1 << 50, MaxEntries: 16, Idle: math.MaxInt64},
 	} {
 		f.Add(float64(o.Rate), o.Burst, int64(o.Idle))
 	}

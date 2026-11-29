@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"strconv"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// passkeyForm is the form of a passkey ceremony, which the passkey script
+// runs: it asks for the ceremony's options at v's options path, runs it
+// with the browser's own WebAuthn, as v's ceremony says, getting a
+// passkey or creating one, puts the credential it gives in the form's
+// credential field, and submits the form to v's action, as a plain form
+// is submitted, so that the server answers with a page, as for any other
+// form. Its button is hidden: the script shows it once it can run the
+// ceremony, and a browser without script sees nothing of it. The words
+// the script shows when the ceremony fails, or the browser cannot run
+// one, are the catalogue's, in data- attributes, and the paragraph that
+// shows them is the form's own, beside its button, which says what was
+// wrong with the ceremony it answers, if anything, as v's problem does:
+// an alert when it says something, and hidden, with no role, until the
+// script fills it in, when it does not.
+// v's autofill starts the browser's autofill of passkeys as the page
+// loads. A next, the name field of a passkey being made, with what was
+// wrong with the name beside it, and the field of the account's current
+// password, which the browser's password manager may fill, with what was
+// wrong with it beside it, go in the form beside the credential.
+templ passkeyForm(l msg.Lang, v passkeyView) {
+	<form
+		method="post"
+		action={ templ.SafeURL(v.action) }
+		class="passkey"
+		data-passkey={ v.ceremony.String() }
+		data-options={ v.options }
+		data-failed={ msg.PasskeyFailed(l) }
+		data-unsupported={ msg.PasskeyUnsupported(l) }
+		if v.autofill {
+			data-autofill={ autofillOptionsPath }
+		}
+	>
+		if v.next != "" {
+			<input type="hidden" name="next" value={ v.next }/>
+		}
+		<input type="hidden" name="credential" value=""/>
+		if v.named {
+			<div>
+				<label for={ v.id + "-name" }>{ msg.NameLabel(l) }</label>
+				if v.nameProblem != "" {
+					<p id={ v.id + "-name-error" } role="alert">{ v.nameProblem }</p>
+				}
+				<input
+					id={ v.id + "-name" }
+					name="name"
+					type="text"
+					maxlength={ strconv.Itoa(account.MaxPasskeyNameChars) }
+					autocomplete="off"
+					if v.nameProblem != "" {
+						aria-invalid="true"
+						aria-describedby={ v.id + "-name-error" }
+					}
+				/>
+			</div>
+		}
+		if v.current {
+			<div>
+				<label for={ v.id + "-current" }>{ msg.PasswordLabel(l) }</label>
+				if v.currentProblem != "" {
+					<p id={ v.id + "-current-error" } role="alert">{ v.currentProblem }</p>
+				}
+				<input
+					id={ v.id + "-current" }
+					name="current-password"
+					type="password"
+					autocomplete="current-password"
+					required
+					if v.currentProblem != "" {
+						aria-invalid="true"
+						aria-describedby={ v.id + "-current-error" }
+					}
+				/>
+			</div>
+		}
+		<button
+			type="submit"
+			hidden
+			data-passkey-button
+			if v.describedBy != "" {
+				aria-describedby={ v.describedBy }
+			}
+		>{ v.label }</button>
+		if v.problem != "" {
+			<p id={ v.statusID() } role="alert" data-passkey-status>{ v.problem }</p>
+		} else {
+			<p id={ v.statusID() } data-passkey-status hidden></p>
+		}
+	</form>
+}
+
+// addPasskeyContent is the page that runs the ceremony of a passkey a
+// full session adds, once its sign-in and security page has its current
+// credential: its heading, and the ceremony's form, which names the
+// passkey.
+templ addPasskeyContent(l msg.Lang, v passkeyView) {
+	<h1>{ msg.AddPasskeyButton(l) }</h1>
+	@passkeyForm(l, v)
+}

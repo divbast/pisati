@@ -7,7 +7,7 @@
 
 import type { Locator } from "@playwright/test";
 
-import { expect, settle, test } from "./fixtures.ts";
+import { expect, expectScreenshot, settle, test } from "./fixtures.ts";
 
 test.use({ forcedColors: "active" });
 
@@ -48,5 +48,5 @@ test("the sign-in page marks what colour cannot", async ({ page, browserName }) 
       expect(await borderWidthOf(field)).toBeCloseTo(valid * 3);
     }),
   );
-  await expect(page).toHaveScreenshot("sign-in-forced-colors.png", { fullPage: true });
+  await expectScreenshot(page, "sign-in-forced-colors.png", { fullPage: true });
 });

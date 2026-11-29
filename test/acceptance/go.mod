@@ -7,7 +7,14 @@ go 1.27.4
 
 require (
 	github.com/divbast/ci v0.0.0-00010101000000-000000000000
+	github.com/ncruces/go-sqlite3 v0.38.1
 	go.uber.org/goleak v1.3.0
+)
+
+require (
+	github.com/ncruces/go-sqlite3-wasm/v6 v6.7.35401 // indirect
+	github.com/ncruces/julianday v1.0.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
 )
 
 // The harness and the contract suite, from the checkout of divbast/ci that

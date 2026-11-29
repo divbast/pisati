@@ -24,7 +24,7 @@ import (
 func FuzzOpen(f *testing.F) {
 	s := newStore(f)
 	k := openKeyring(f, s, newMainKey(f))
-	if err := crypto.Rotate(f.Context(), s, k); err != nil {
+	if err := crypto.Rotate(f.Context(), s, k, newJobs(f, s, k)); err != nil {
 		f.Fatal(err)
 	}
 
@@ -117,10 +117,19 @@ func FuzzParseKey(f *testing.F) {
 			if !errors.Is(err, crypto.ErrKeyFile) {
 				t.Fatalf("LoadMainKey(%q): %v, want ErrKeyFile", data, err)
 			}
-			_, zeros := loadKeyFile(t, make([]byte, len(data)))
+			// A refusal tells of the file's size and of whether its line
+			// ends with a carriage return, and of nothing else it holds.
+			shape := make([]byte, len(data))
+			switch {
+			case bytes.HasSuffix(data, []byte("\r\n")):
+				copy(shape[len(shape)-2:], "\r\n")
+			case bytes.HasSuffix(data, []byte("\r")):
+				shape[len(shape)-1] = '\r'
+			}
+			_, zeros := loadKeyFile(t, shape)
 			if zeros == nil || err.Error() != zeros.Error() {
-				t.Fatalf("LoadMainKey(%q): %q; a file of %d zero bytes gets %v: the error depends on what the file holds",
-					data, err, len(data), zeros)
+				t.Fatalf("LoadMainKey(%q): %q; a file of %d zero bytes, its line ended alike, gets %v: the error depends "+
+					"on what the file holds", data, err, len(data), zeros)
 			}
 		}
 	})

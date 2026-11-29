@@ -188,7 +188,7 @@ func TestHTTPRecordsTheStatusSent(t *testing.T) {
 			p := newProviders(t, config.Telemetry{})
 			mux := http.NewServeMux()
 			route(mux, "GET /x", tt.handler)
-			h := httpx.Chain(mux, httpx.Recover(slog.New(slog.DiscardHandler)), p.HTTP(steppingClock(time.Millisecond), nil))
+			h := httpx.Chain(mux, httpx.Recover(slog.New(slog.DiscardHandler), httpx.PathMask{}), p.HTTP(steppingClock(time.Millisecond), nil))
 			func() {
 				// net/http's server takes this panic, aborting the response.
 				defer func() {

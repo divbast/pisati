@@ -4,41 +4,128 @@
 package msg_test
 
 import (
+	"math"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
 // messages is every message without arguments, by its function's name.
 var messages = map[string]func(msg.Lang) string{
-	"SiteName":          msg.SiteName,
-	"SkipToContent":     msg.SkipToContent,
-	"ThemeLabel":        msg.ThemeLabel,
-	"ThemeLight":        msg.ThemeLight,
-	"ThemeDark":         msg.ThemeDark,
-	"ThemeAuto":         msg.ThemeAuto,
-	"HomeBody":          msg.HomeBody,
-	"SignInLink":        msg.SignInLink,
-	"SignInTitle":       msg.SignInTitle,
-	"UsernameLabel":     msg.UsernameLabel,
-	"PasswordLabel":     msg.PasswordLabel,
-	"SignInButton":      msg.SignInButton,
-	"NotAvailableTitle": msg.NotAvailableTitle,
-	"NotAvailableBody":  msg.NotAvailableBody,
-	"NotFoundTitle":     msg.NotFoundTitle,
-	"NotFoundBody":      msg.NotFoundBody,
-	"ForbiddenTitle":    msg.ForbiddenTitle,
-	"ForbiddenBody":     msg.ForbiddenBody,
-	"InvalidTitle":      msg.InvalidTitle,
-	"ConflictTitle":     msg.ConflictTitle,
-	"ConflictBody":      msg.ConflictBody,
-	"TooManyTitle":      msg.TooManyTitle,
-	"TooManyBody":       msg.TooManyBody,
-	"ServerErrorTitle":  msg.ServerErrorTitle,
-	"ServerErrorBody":   msg.ServerErrorBody,
-	"BackHome":          msg.BackHome,
+	"SiteName":              msg.SiteName,
+	"SkipToContent":         msg.SkipToContent,
+	"ThemeLabel":            msg.ThemeLabel,
+	"ThemeLight":            msg.ThemeLight,
+	"ThemeDark":             msg.ThemeDark,
+	"ThemeAuto":             msg.ThemeAuto,
+	"HomeBody":              msg.HomeBody,
+	"SignInLink":            msg.SignInLink,
+	"SignInTitle":           msg.SignInTitle,
+	"UsernameLabel":         msg.UsernameLabel,
+	"PasswordLabel":         msg.PasswordLabel,
+	"SignInButton":          msg.SignInButton,
+	"NotFoundTitle":         msg.NotFoundTitle,
+	"NotFoundBody":          msg.NotFoundBody,
+	"ForbiddenTitle":        msg.ForbiddenTitle,
+	"ForbiddenBody":         msg.ForbiddenBody,
+	"InvalidTitle":          msg.InvalidTitle,
+	"ConflictTitle":         msg.ConflictTitle,
+	"ConflictBody":          msg.ConflictBody,
+	"TooManyTitle":          msg.TooManyTitle,
+	"TooManyBody":           msg.TooManyBody,
+	"ServerErrorTitle":      msg.ServerErrorTitle,
+	"ServerErrorBody":       msg.ServerErrorBody,
+	"BackHome":              msg.BackHome,
+	"SignOutButton":         msg.SignOutButton,
+	"SecurityTitle":         msg.SecurityTitle,
+	"SessionsHeading":       msg.SessionsHeading,
+	"UnknownBrowser":        msg.UnknownBrowser,
+	"UnknownSystem":         msg.UnknownSystem,
+	"SessionThis":           msg.SessionThis,
+	"SignInWrong":           msg.SignInWrong,
+	"SecondStepTitle":       msg.SecondStepTitle,
+	"SecondStepIntro":       msg.SecondStepIntro,
+	"CodeLabel":             msg.CodeLabel,
+	"StartOverTitle":        msg.StartOverTitle,
+	"StartOverBody":         msg.StartOverBody,
+	"ProveTitle":            msg.ProveTitle,
+	"PasskeySignInButton":   msg.PasskeySignInButton,
+	"TOTPQRLabel":           msg.TOTPQRLabel,
+	"EnrolTitle":            msg.EnrolTitle,
+	"EnrolIntro":            msg.EnrolIntro,
+	"EnrolPasskeyButton":    msg.EnrolPasskeyButton,
+	"EnrolPasswordChoice":   msg.EnrolPasswordChoice,
+	"NewPasswordLabel":      msg.NewPasswordLabel,
+	"NewPasswordHint":       msg.NewPasswordHint,
+	"NewPasswordAgainLabel": msg.NewPasswordAgainLabel,
+	"PasswordsDiffer":       msg.PasswordsDiffer,
+	"PasswordTooShort":      msg.PasswordTooShort,
+	"PasswordTooLong":       msg.PasswordTooLong,
+	"PasswordContextWord":   msg.PasswordContextWord,
+	"SavePasswordButton":    msg.SavePasswordButton,
+	"TOTPTitle":             msg.TOTPTitle,
+	"TOTPIntro":             msg.TOTPIntro,
+	"TOTPKeyLabel":          msg.TOTPKeyLabel,
+	"ConfirmButton":         msg.ConfirmButton,
+	"TOTPWrong":             msg.TOTPWrong,
+	"RecoveryTitle":         msg.RecoveryTitle,
+	"RecoveryIntro":         msg.RecoveryIntro,
+	"RecoverySavedLabel":    msg.RecoverySavedLabel,
+	"RecoverySavedRequired": msg.RecoverySavedRequired,
+	"FinishButton":          msg.FinishButton,
+	"ProveIntro":            msg.ProveIntro,
+	"RecoverTitle":          msg.RecoverTitle,
+	"RecoverIntro":          msg.RecoverIntro,
+	"WaitingTitle":          msg.WaitingTitle,
+	"WaitingBody":           msg.WaitingBody,
+	"ConfirmWrong":          msg.ConfirmWrong,
+	"ConfirmWithPasskey":    msg.ConfirmWithPasskey,
+	"ContinueButton":        msg.ContinueButton,
+	"DeadLinkTitle":         msg.DeadLinkTitle,
+	"LinkResetTitle":        msg.LinkResetTitle,
+	"LinkIntro":             msg.LinkIntro,
+	"LinkDead":              msg.LinkDead,
+	"SignUpLink":            msg.SignUpLink,
+	"SignupTitle":           msg.SignupTitle,
+	"SignupClosed":          msg.SignupClosed,
+	"SignupApprovalIntro":   msg.SignupApprovalIntro,
+	"NoteLabel":             msg.NoteLabel,
+	"NoteHint":              msg.NoteHint,
+	"ApplyButton":           msg.ApplyButton,
+	"InviteTitle":           msg.InviteTitle,
+	"InviteIntro":           msg.InviteIntro,
+	"InviteDead":            msg.InviteDead,
+	"InvitesTitle":          msg.InvitesTitle,
+	"MakeInviteButton":      msg.MakeInviteButton,
+	"ExpiresLabel":          msg.ExpiresLabel,
+	"Expiry1Day":            msg.Expiry1Day,
+	"Expiry7Days":           msg.Expiry7Days,
+	"Expiry30Days":          msg.Expiry30Days,
+	"UsesLabel":             msg.UsesLabel,
+	"InviteLinkShownOnce":   msg.InviteLinkShownOnce,
+	"InviteEnded":           msg.InviteEnded,
+	"WithdrawButton":        msg.WithdrawButton,
+	"ExportLink":            msg.ExportLink,
+	"DeleteLink":            msg.DeleteLink,
+	"ExportTitle":           msg.ExportTitle,
+	"ExportIntro":           msg.ExportIntro,
+	"DownloadButton":        msg.DownloadButton,
+	"ExportReadme":          msg.ExportReadme,
+	"DeleteTitle":           msg.DeleteTitle,
+	"DeleteIntro":           msg.DeleteIntro,
+	"DeleteExportFirst":     msg.DeleteExportFirst,
+	"DeleteConfirmLabel":    msg.DeleteConfirmLabel,
+	"DeleteButton":          msg.DeleteButton,
+	"DeleteMismatch":        msg.DeleteMismatch,
+	"DeleteOwner":           msg.DeleteOwner,
+	"DeletedTitle":          msg.DeletedTitle,
+	"DeletedBody":           msg.DeletedBody,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -75,7 +162,10 @@ func TestPageTitle(t *testing.T) {
 func TestInvalidReasonGivesEachReasonItsOwnText(t *testing.T) {
 	t.Parallel()
 
-	reasons := []app.Reason{app.Required, app.TooShort, app.TooLong, app.NotAllowed, app.Malformed}
+	reasons := []app.Reason{
+		app.Required, app.TooShort, app.TooLong, app.NotAllowed, app.Malformed, app.Taken, app.Wrong, app.Expired,
+		app.Mismatch,
+	}
 	seen := map[string]app.Reason{}
 	for _, r := range reasons {
 		got := msg.InvalidReason(msg.English, r)
@@ -89,13 +179,601 @@ func TestInvalidReasonGivesEachReasonItsOwnText(t *testing.T) {
 	}
 	// The zero Reason, and one outside the set, get a text of their own
 	// that no rule has.
-	for _, r := range []app.Reason{0, app.Malformed + 1} {
+	for _, r := range []app.Reason{0, app.Mismatch + 1} {
 		got := msg.InvalidReason(msg.English, r)
 		if got == "" {
 			t.Errorf("InvalidReason(English, %d) is empty", r)
 		}
 		if other, ok := seen[got]; ok {
 			t.Errorf("InvalidReason(English, %d) = %q, the text of %v", r, got, other)
+		}
+	}
+}
+
+func TestInvalidReasonApprovedTexts(t *testing.T) {
+	t.Parallel()
+
+	for r, want := range map[app.Reason]string{
+		app.Taken:    "That username is taken. Choose another.",
+		app.Wrong:    "That isn't right. Check it and try again.",
+		app.Expired:  "This has expired.",
+		app.Mismatch: "That doesn't match.",
+	} {
+		if got := msg.InvalidReason(msg.English, r); got != want {
+			t.Errorf("InvalidReason(English, %v) = %q, want %q", r, got, want)
+		}
+	}
+}
+
+func TestSessionTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SignOutButton":   {msg.SignOutButton(en), "Sign out"},
+		"SecurityTitle":   {msg.SecurityTitle(en), "Sign-in and security"},
+		"SessionsHeading": {msg.SessionsHeading(en), "Where you're signed in"},
+		"UnknownBrowser":  {msg.UnknownBrowser(en), "Unknown browser"},
+		"UnknownSystem":   {msg.UnknownSystem(en), "an unknown system"},
+		"SessionThis":     {msg.SessionThis(en), "This browser"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+	at := time.Date(2026, 11, 26, 14, 5, 59, 0, time.FixedZone("AEDT", 11*60*60))
+	for name, c := range map[string]struct{ got, want string }{
+		"DateTime":        {msg.DateTime(en, at), "26 November 2026, 03:05 UTC"},
+		"SessionSignedIn": {msg.SessionSignedIn(en, at), "Signed in 26 November 2026, 03:05 UTC"},
+		"SessionLastUsed": {msg.SessionLastUsed(en, at), "Last used 26 November 2026, 03:05 UTC"},
+		"SessionAgent":    {msg.SessionAgent(en, auth.Agent{Browser: auth.BrowserFirefox, System: auth.SystemMacOS}), "Firefox on macOS"},
+		"SessionAgent of an unknown browser": {
+			msg.SessionAgent(en, auth.Agent{System: auth.SystemLinux}), "Unknown browser on Linux",
+		},
+		"SessionAgent of an unknown system": {
+			msg.SessionAgent(en, auth.Agent{Browser: auth.BrowserSamsung}), "Samsung Internet on an unknown system",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", name, c.got, c.want)
+		}
+	}
+	if got := msg.DateTime(en, time.Date(2026, 1, 5, 9, 7, 0, 0, time.UTC)); got != "5 January 2026, 09:07 UTC" {
+		t.Errorf("DateTime of a day with one digit = %q, want 5 January 2026, 09:07 UTC", got)
+	}
+}
+
+// TestSecondStepWrongCounts: the count of tries left takes its plural
+// form by CLDR's rules for English: one for 1, other for every other
+// count, 0 among them.
+func TestSecondStepWrongCounts(t *testing.T) {
+	t.Parallel()
+
+	for n, want := range map[int]string{
+		1:  "That code is wrong. You have 1 more try.",
+		2:  "That code is wrong. You have 2 more tries.",
+		4:  "That code is wrong. You have 4 more tries.",
+		0:  "That code is wrong. You have 0 more tries.",
+		11: "That code is wrong. You have 11 more tries.",
+		21: "That code is wrong. You have 21 more tries.",
+	} {
+		if got := msg.SecondStepWrong(msg.English, n); got != want {
+			t.Errorf("SecondStepWrong(English, %d) = %q, want %q", n, got, want)
+		}
+	}
+	// A count below 0, which no caller gives, still gets a form, by its
+	// absolute value, as CLDR judges a count, and is written as it is; so
+	// does the one whose absolute value no int holds.
+	for n, want := range map[int]string{
+		-1:          "That code is wrong. You have -1 more try.",
+		-4:          "That code is wrong. You have -4 more tries.",
+		10_000_001:  "That code is wrong. You have 10000001 more tries.",
+		math.MinInt: "That code is wrong. You have " + strconv.Itoa(math.MinInt) + " more tries.",
+	} {
+		if got := msg.SecondStepWrong(msg.English, n); got != want {
+			t.Errorf("SecondStepWrong(English, %d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+// TestSignInTryLaterCounts: the seconds to wait take their plural form by
+// CLDR's rules for English, as the tries left do.
+func TestSignInTryLaterCounts(t *testing.T) {
+	t.Parallel()
+
+	for n, want := range map[int]string{
+		1:   "Too many tries. Try again in 1 second.",
+		2:   "Too many tries. Try again in 2 seconds.",
+		0:   "Too many tries. Try again in 0 seconds.",
+		21:  "Too many tries. Try again in 21 seconds.",
+		300: "Too many tries. Try again in 300 seconds.",
+		-1:  "Too many tries. Try again in -1 second.",
+	} {
+		if got := msg.SignInTryLater(msg.English, n); got != want {
+			t.Errorf("SignInTryLater(English, %d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestSignInTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SignInWrong":     {msg.SignInWrong(en), "The username or password is wrong."},
+		"SecondStepTitle": {msg.SecondStepTitle(en), "Enter your code"},
+		"SecondStepIntro": {
+			msg.SecondStepIntro(en), "Enter the 6-digit code from your authenticator app, or one of your recovery codes.",
+		},
+		"CodeLabel":      {msg.CodeLabel(en), "Code"},
+		"StartOverTitle": {msg.StartOverTitle(en), "Start again"},
+		"StartOverBody": {
+			msg.StartOverBody(en), "This step timed out, or it was already used. Start again from the beginning.",
+		},
+		"ProveTitle":          {msg.ProveTitle(en), "Confirm it's you"},
+		"PasskeySignInButton": {msg.PasskeySignInButton(en), "Sign in with a passkey"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+func TestBrowserAndSystemNames(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	browsers := map[auth.Browser]string{
+		auth.BrowserOther: "Unknown browser", auth.BrowserFirefox: "Firefox", auth.BrowserChrome: "Chrome",
+		auth.BrowserSafari: "Safari", auth.BrowserEdge: "Edge", auth.BrowserOpera: "Opera",
+		auth.BrowserSamsung: "Samsung Internet", auth.BrowserSamsung + 1: "Unknown browser",
+	}
+	for b, want := range browsers {
+		if got := msg.BrowserName(en, b); got != want {
+			t.Errorf("BrowserName(English, %d) = %q, want %q", b, got, want)
+		}
+	}
+	systems := map[auth.System]string{
+		auth.SystemOther: "an unknown system", auth.SystemWindows: "Windows", auth.SystemMacOS: "macOS",
+		auth.SystemIOS: "iOS", auth.SystemAndroid: "Android", auth.SystemLinux: "Linux", auth.SystemChromeOS: "ChromeOS",
+		auth.SystemChromeOS + 1: "an unknown system",
+	}
+	for s, want := range systems {
+		if got := msg.SystemName(en, s); got != want {
+			t.Errorf("SystemName(English, %d) = %q, want %q", s, got, want)
+		}
+	}
+	// Every browser and system ReadAgent tells apart has a name.
+	for b := auth.BrowserOther; b.String() != ""; b++ {
+		if _, ok := browsers[b]; !ok {
+			t.Errorf("the browser %s has no name in this test", b)
+		}
+	}
+	for s := auth.SystemOther; s.String() != ""; s++ {
+		if _, ok := systems[s]; !ok {
+			t.Errorf("the system %s has no name in this test", s)
+		}
+	}
+}
+
+func TestNoticeTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	at := time.Date(2026, 11, 26, 14, 5, 59, 0, time.FixedZone("AEDT", 11*60*60))
+	safari := auth.Agent{Browser: auth.BrowserSafari, System: auth.SystemIOS}
+	for name, c := range map[string]struct{ got, want string }{
+		"NoticeMethodChanged": {
+			msg.NoticeMethodChanged(en, at),
+			"Your sign-in methods changed on 26 November 2026, 03:05 UTC. If this wasn't you, sign out everywhere " +
+				"else, then contact the site's admin.",
+		},
+		"NoticeRecovery": {
+			msg.NoticeRecovery(en, at),
+			"Someone signed in to your account with a recovery code on 26 November 2026, 03:05 UTC. If this wasn't " +
+				"you, sign out everywhere else, then contact the site's admin.",
+		},
+		"NoticeSecondStepFailed": {
+			msg.NoticeSecondStepFailed(en, at, safari),
+			"Someone gave your password on 26 November 2026, 03:05 UTC, using Safari on iOS, but not the code. If " +
+				"this wasn't you, change your password.",
+		},
+		"NoticeNewBrowser": {
+			msg.NoticeNewBrowser(en, at, safari),
+			"New sign-in on 26 November 2026, 03:05 UTC, using Safari on iOS. If this wasn't you, sign out " +
+				"everywhere and change your password.",
+		},
+		"NoticeNewBrowser of an unknown browser and system": {
+			msg.NoticeNewBrowser(en, at, auth.Agent{}),
+			"New sign-in on 26 November 2026, 03:05 UTC, using Unknown browser on an unknown system. If this " +
+				"wasn't you, sign out everywhere and change your password.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+func TestEnrolTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"EnrolTitle":            {msg.EnrolTitle(en), "Set up how you sign in"},
+		"EnrolIntro":            {msg.EnrolIntro(en), "Choose how you'll sign in. A passkey is the simplest and safest."},
+		"EnrolPasskeyButton":    {msg.EnrolPasskeyButton(en), "Create a passkey"},
+		"EnrolPasswordChoice":   {msg.EnrolPasswordChoice(en), "Use a password and an authenticator app"},
+		"NewPasswordLabel":      {msg.NewPasswordLabel(en), "New password"},
+		"NewPasswordHint":       {msg.NewPasswordHint(en), "At least 15 characters. Spaces are fine. Your password manager can make one."},
+		"NewPasswordAgainLabel": {msg.NewPasswordAgainLabel(en), "Type the new password again"},
+		"PasswordsDiffer":       {msg.PasswordsDiffer(en), "The two passwords are different."},
+		"PasswordTooShort":      {msg.PasswordTooShort(en), "Use at least 15 characters."},
+		"PasswordTooLong":       {msg.PasswordTooLong(en), "That password is too long."},
+		"PasswordContextWord":   {msg.PasswordContextWord(en), "Don't use your username or the site's name in your password."},
+		"SavePasswordButton":    {msg.SavePasswordButton(en), "Save password"},
+		"TOTPTitle":             {msg.TOTPTitle(en), "Set up an authenticator app"},
+		"TOTPIntro": {
+			msg.TOTPIntro(en),
+			"Scan this code with your authenticator app, or type the key into it. Then enter the 6-digit code it shows.",
+		},
+		"TOTPQRLabel":   {msg.TOTPQRLabel(en), "QR code for your authenticator app"},
+		"TOTPKeyLabel":  {msg.TOTPKeyLabel(en), "Key"},
+		"ConfirmButton": {msg.ConfirmButton(en), "Confirm"},
+		"TOTPWrong": {
+			msg.TOTPWrong(en), "That code is wrong. Check that your phone's clock is right, and try the newest code.",
+		},
+		"RecoveryTitle": {msg.RecoveryTitle(en), "Save your recovery codes"},
+		"RecoveryIntro": {
+			msg.RecoveryIntro(en),
+			"If you lose your authenticator app, your password and one of these codes get you back in. Each code works " +
+				"once. Keep them somewhere safe, such as your password manager. They are shown only until you finish.",
+		},
+		"RecoverySavedLabel":    {msg.RecoverySavedLabel(en), "I have saved these codes"},
+		"RecoverySavedRequired": {msg.RecoverySavedRequired(en), "Tick the box to say you've saved the codes."},
+		"FinishButton":          {msg.FinishButton(en), "Finish"},
+		"ProveIntro":            {msg.ProveIntro(en), "Enter the code from your authenticator app to finish."},
+		"RecoverTitle":          {msg.RecoverTitle(en), "Set up a new second step"},
+		"RecoverIntro": {
+			msg.RecoverIntro(en),
+			"You signed in with a recovery code. Set up a new authenticator app or add a passkey before you do anything else.",
+		},
+		"WaitingTitle":       {msg.WaitingTitle(en), "Your application is waiting"},
+		"ConfirmWrong":       {msg.ConfirmWrong(en), "That password or code is wrong."},
+		"ConfirmWithPasskey": {msg.ConfirmWithPasskey(en), "Or confirm it's you with a passkey"},
+		"WaitingBody": {
+			msg.WaitingBody(en), "An admin will look at it. Sign in again later to see whether it has been approved.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestLinkTextsApproved: the one-time link's pages, in the approved
+// words.
+func TestLinkTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	u, err := account.ParseUsername("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ got, want string }{
+		"ContinueButton": {msg.ContinueButton(en), "Continue"},
+		"DeadLinkTitle":  {msg.DeadLinkTitle(en), "This link doesn't work"},
+		"LinkTitle":      {msg.LinkTitle(en, u), "Set up sign-in for alice"},
+		"LinkResetTitle": {msg.LinkResetTitle(en), "Reset your password"},
+		"LinkIntro":      {msg.LinkIntro(en), "This link works once. Continue to set up how you sign in."},
+		"LinkDead": {
+			msg.LinkDead(en), "This link doesn't work any more. It has expired or been used. Ask the site's admin for a new one.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+func TestSetupTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SetupTitle": {msg.SetupTitle(en), "Set up this site"},
+		"SetupIntro": {
+			msg.SetupIntro(en), "Enter the setup token the site's operator gave you, and choose the owner's username.",
+		},
+		"SetupTokenLabel":  {msg.SetupTokenLabel(en), "Setup token"},
+		"SetupWrongToken":  {msg.SetupWrongToken(en), "That setup token is wrong."},
+		"SetupDone":        {msg.SetupDone(en), "This site is already set up."},
+		"NotSetUpTitle":    {msg.NotSetUpTitle(en), "This site isn't set up yet"},
+		"NotSetUpBody":     {msg.NotSetUpBody(en), "Its owner hasn't finished setting it up. Try again later."},
+		"SetUpButton":      {msg.SetUpButton(en), "Set up"},
+		"UsernameReserved": {msg.UsernameReserved(en), "That username is reserved. Choose another."},
+		"UsernameHint": {
+			msg.UsernameHint(en),
+			"2 to 30 characters: lowercase letters a to z, digits, and single hyphens, not at the start or end.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestSignupTextsApproved holds the sign-up's and the invites' texts to
+// the approved table, the counted one in each of its forms.
+func TestSignupTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	at := time.Date(2026, 12, 5, 14, 5, 0, 0, time.UTC)
+	for name, c := range map[string]struct{ got, want string }{
+		"SignUpLink":   {msg.SignUpLink(en), "Don't have an account? Sign up"},
+		"SignupTitle":  {msg.SignupTitle(en), "Create an account"},
+		"SignupClosed": {msg.SignupClosed(en), "This site isn't taking new accounts. You need an invite."},
+		"SignupApprovalIntro": {
+			msg.SignupApprovalIntro(en), "An admin looks at each application. Tell them a little about yourself.",
+		},
+		"NoteLabel":   {msg.NoteLabel(en), "Why do you want to join?"},
+		"NoteHint":    {msg.NoteHint(en), "Up to 500 characters."},
+		"ApplyButton": {msg.ApplyButton(en), "Apply"},
+		"InviteTitle": {msg.InviteTitle(en), "You're invited"},
+		"InviteIntro": {msg.InviteIntro(en), "Choose a username to create your account."},
+		"InviteDead": {
+			msg.InviteDead(en), "This invite doesn't work any more. It has expired, been used up or been withdrawn.",
+		},
+		"InvitesTitle":        {msg.InvitesTitle(en), "Invites"},
+		"MakeInviteButton":    {msg.MakeInviteButton(en), "Make an invite"},
+		"ExpiresLabel":        {msg.ExpiresLabel(en), "Expires after"},
+		"Expiry1Day":          {msg.Expiry1Day(en), "1 day"},
+		"Expiry7Days":         {msg.Expiry7Days(en), "7 days"},
+		"Expiry30Days":        {msg.Expiry30Days(en), "30 days"},
+		"UsesLabel":           {msg.UsesLabel(en), "How many accounts it can make"},
+		"InviteLinkShownOnce": {msg.InviteLinkShownOnce(en), "Copy this link now. It won't be shown again."},
+		"InviteMade(0)":       {msg.InviteMade(en, 0), "0 accounts made"},
+		"InviteMade(1)":       {msg.InviteMade(en, 1), "1 account made"},
+		"InviteMade(2)":       {msg.InviteMade(en, 2), "2 accounts made"},
+		"InviteMade(100)":     {msg.InviteMade(en, 100), "100 accounts made"},
+		"InviteExpires":       {msg.InviteExpires(en, at), "Expires 5 December 2026, 14:05 UTC"},
+		"InviteEnded":         {msg.InviteEnded(en), "No longer works"},
+		"WithdrawButton":      {msg.WithdrawButton(en), "Withdraw"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestPasswordStrength: each of zxcvbn's five scores has its level, the
+// weakest first, and a strength no constant names is a bug's error.
+func TestPasswordStrength(t *testing.T) {
+	t.Parallel()
+
+	want := []string{
+		"Strength: very weak", "Strength: weak", "Strength: fair", "Strength: strong", "Strength: very strong",
+	}
+	strengths := msg.Strengths()
+	if len(strengths) != len(want) {
+		t.Fatalf("%d strengths, want %d", len(strengths), len(want))
+	}
+	for i, s := range strengths {
+		if int(s) != i {
+			t.Errorf("strength number %d is %d, want zxcvbn's score %d", i, s, i)
+		}
+		if got, err := msg.PasswordStrength(msg.English, s); err != nil || got != want[i] {
+			t.Errorf("PasswordStrength(English, %d) = %q, %v; want %q", s, got, err, want[i])
+		}
+	}
+	strengths[0] = msg.StrengthVeryStrong
+	if msg.Strengths()[0] != msg.StrengthVeryWeak {
+		t.Error("Strengths shares its slice with its callers")
+	}
+	if got, err := msg.PasswordStrength(msg.English, msg.StrengthVeryStrong+1); err == nil || got != "" {
+		t.Errorf("PasswordStrength of no strength = %q, %v; want a bug's error", got, err)
+	}
+}
+
+// TestSecurityTextsApproved: the step-up page's and the sign-in and
+// security page's texts are the approved ones, word for word.
+func TestSecurityTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"ConfirmTitle":         {msg.ConfirmTitle(en), "Confirm it's you"},
+		"ConfirmIntro":         {msg.ConfirmIntro(en), "For your safety, sign in again before you do this."},
+		"PasswordHeading":      {msg.PasswordHeading(en), "Password"},
+		"NoPassword":           {msg.NoPassword(en), "You don't have a password."},
+		"ChangePasswordButton": {msg.ChangePasswordButton(en), "Change password"},
+		"RemovePasswordButton": {msg.RemovePasswordButton(en), "Remove password"},
+		"TOTPHeading":          {msg.TOTPHeading(en), "Authenticator app"},
+		"TOTPOn":               {msg.TOTPOn(en), "On"},
+		"TOTPOff":              {msg.TOTPOff(en), "Not set up"},
+		"SetUpButton":          {msg.SetUpButton(en), "Set up"},
+		"RemoveButton":         {msg.RemoveButton(en), "Remove"},
+		"LastMethodCannotGo":   {msg.LastMethodCannotGo(en), "This is your only way to sign in, so it can't be removed."},
+		"RemoveRefused": {
+			msg.RemoveRefused(en),
+			"You can't remove this. Without it, your account wouldn't meet this site's sign-in rules.",
+		},
+		"RecoveryHeading":     {msg.RecoveryHeading(en), "Recovery codes"},
+		"RecoveryLeft(1)":     {msg.RecoveryLeft(en, 1), "1 code left"},
+		"RecoveryLeft(0)":     {msg.RecoveryLeft(en, 0), "0 codes left"},
+		"RecoveryLeft(10)":    {msg.RecoveryLeft(en, 10), "10 codes left"},
+		"NewCodesButton":      {msg.NewCodesButton(en), "Make new codes"},
+		"NewCodesWarning":     {msg.NewCodesWarning(en), "Making new codes cancels your old ones."},
+		"RecoveryLow":         {msg.RecoveryLow(en), "You're running low on recovery codes. Make a new set."},
+		"SignOutOthersButton": {msg.SignOutOthersButton(en), "Sign out everywhere else"},
+		"SignOutOthersOffer": {
+			msg.SignOutOthersOffer(en), "Your sign-in methods changed. Sign out everywhere else too?",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+func TestPasskeyTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	at := time.Date(2026, time.November, 26, 14, 5, 0, 0, time.UTC)
+	for name, c := range map[string]struct{ got, want string }{
+		"PasskeyFailed":         {msg.PasskeyFailed(en), "The passkey didn't work. Try again, or sign in another way."},
+		"PasskeyUnsupported":    {msg.PasskeyUnsupported(en), "This browser can't use passkeys. Sign in another way."},
+		"PasswordSignInHeading": {msg.PasswordSignInHeading(en), "Or use your username and password"},
+		"PasskeysHeading":       {msg.PasskeysHeading(en), "Passkeys"},
+		"PasskeyAdded":          {msg.PasskeyAdded(en, at), "Added 26 November 2026, 14:05 UTC"},
+		"StepUpAfterRecovery": {
+			msg.StepUpAfterRecovery(en, at), "This was set up during a recovery, so it can confirm it's you only from " +
+				"26 November 2026, 14:05 UTC. Until then, use a way to sign in you had before.",
+		},
+		"PasskeyLastUsed":  {msg.PasskeyLastUsed(en, at), "Last used 26 November 2026, 14:05 UTC"},
+		"PasskeyNeverUsed": {msg.PasskeyNeverUsed(en), "Not used yet"},
+		"NameLabel":        {msg.NameLabel(en), "Name"},
+		"RenameButton":     {msg.RenameButton(en), "Rename"},
+		"AddPasskeyButton": {msg.AddPasskeyButton(en), "Add a passkey"},
+		"SecondPasskeyPrompt": {
+			msg.SecondPasskeyPrompt(en), "You have one passkey. Add another, so you can still sign in if you lose this device.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestLogTextsApproved: the security log's texts, each event's by what it
+// names, and the notices' button, are the approved ones, word for word.
+func TestLogTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"LogHeading":                       {msg.LogHeading(en), "Security log"},
+		"EventSignedIn(passkey)":           {msg.EventSignedIn(en, auth.MethodPasskey, "Example ID"), "Signed in with a passkey"},
+		"EventSignedIn(password+totp)":     {msg.EventSignedIn(en, auth.MethodPasswordTOTP, "Example ID"), "Signed in with a password and a code"},
+		"EventSignedIn(password)":          {msg.EventSignedIn(en, auth.MethodPassword, "Example ID"), "Signed in with a password"},
+		"EventSignedIn(password+recovery)": {msg.EventSignedIn(en, auth.MethodPasswordRecovery, "Example ID"), "Signed in with a password and a recovery code"},
+		"EventSignedIn(provider)":          {msg.EventSignedIn(en, auth.MethodProvider, "Example ID"), "Signed in with Example ID"},
+		"EventSignedIn(provider+mfa)":      {msg.EventSignedIn(en, auth.MethodProviderMFA, "Example ID"), "Signed in with Example ID"},
+		"EventSignedIn(provider+totp)":     {msg.EventSignedIn(en, auth.MethodProviderTOTP, "Example ID"), "Signed in with Example ID and a code"},
+		"EventSignedIn(recovered)":         {msg.EventSignedIn(en, auth.MethodRecovered, "Example ID"), ""},
+		"EventSignedIn(enrolment)":         {msg.EventSignedIn(en, auth.MethodEnrolment, "Example ID"), ""},
+		"EventSignedIn(none)":              {msg.EventSignedIn(en, 0, "Example ID"), ""},
+		"EventMethodAdded(passkey)":        {msg.EventMethodAdded(en, auth.FactorPasskey), "Passkey added"},
+		"EventMethodAdded(password)":       {msg.EventMethodAdded(en, auth.FactorPassword), "Password added"},
+		"EventMethodAdded(totp)":           {msg.EventMethodAdded(en, auth.FactorTOTP), "Authenticator app added"},
+		"EventMethodAdded(none)":           {msg.EventMethodAdded(en, 0), ""},
+		"EventMethodRemoved(passkey)":      {msg.EventMethodRemoved(en, auth.FactorPasskey), "Passkey removed"},
+		"EventMethodRemoved(password)":     {msg.EventMethodRemoved(en, auth.FactorPassword), "Password removed"},
+		"EventMethodRemoved(totp)":         {msg.EventMethodRemoved(en, auth.FactorTOTP), "Authenticator app removed"},
+		"EventMethodRemoved(none)":         {msg.EventMethodRemoved(en, 0), ""},
+		"EventProviderLinked":              {msg.EventProviderLinked(en, "Example ID"), "Example ID linked"},
+		"EventProviderUnlinked":            {msg.EventProviderUnlinked(en, "Example ID"), "Example ID unlinked"},
+		"EventPasswordChanged":             {msg.EventPasswordChanged(en), "Password changed"},
+		"EventCodesMade":                   {msg.EventCodesMade(en), "New recovery codes made"},
+		"EventCodeUsed":                    {msg.EventCodeUsed(en), "Recovery code used"},
+		"EventRecovered":                   {msg.EventRecovered(en), "New second step set up after a recovery"},
+		"EventSessionRevoked":              {msg.EventSessionRevoked(en), "A session was signed out"},
+		"EventOthersRevoked":               {msg.EventOthersRevoked(en), "Signed out everywhere else"},
+		"EventSignedOutEverywhere":         {msg.EventSignedOutEverywhere(en), "Signed out everywhere"},
+		"EventExported":                    {msg.EventExported(en), "Data exported"},
+		"EventRoleChanged(owner)":          {msg.EventRoleChanged(en, account.RoleOwner), "Role changed to owner"},
+		"EventRoleChanged(admin)":          {msg.EventRoleChanged(en, account.RoleAdmin), "Role changed to admin"},
+		"EventRoleChanged(trusted)":        {msg.EventRoleChanged(en, account.RoleTrusted), "Role changed to trusted"},
+		"EventRoleChanged(user)":           {msg.EventRoleChanged(en, account.RoleUser), "Role changed to user"},
+		"EventRoleChanged(none)":           {msg.EventRoleChanged(en, 0), ""},
+		"EventDisabled":                    {msg.EventDisabled(en), "Account turned off"},
+		"EventEnabled":                     {msg.EventEnabled(en), "Account turned on"},
+		"EventReset(password)":             {msg.EventReset(en, app.ResetPassword), "Password reset"},
+		"EventReset(methods)":              {msg.EventReset(en, app.ResetMethods), "Every sign-in method removed"},
+		"EventReset(none)":                 {msg.EventReset(en, 0), ""},
+		"EventBecameOwner":                 {msg.EventBecameOwner(en), "Became the site's owner"},
+		"EventGaveOwnership":               {msg.EventGaveOwnership(en), "Gave the site's ownership away"},
+		"EventApproved":                    {msg.EventApproved(en), "Application approved"},
+		"EventCreated":                     {msg.EventCreated(en), "Account created"},
+		"ByYou":                            {msg.ByYou(en), "by you"},
+		"ByOperator":                       {msg.ByOperator(en), "by the site's operator, with the command line"},
+		"DismissButton":                    {msg.DismissButton(en), "Dismiss"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+func TestProviderTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"ProviderSignInButton": {msg.ProviderSignInButton(en, "Example ID"), "Sign in with Example ID"},
+		"ProviderLinked":       {msg.ProviderLinked(en, "Example ID"), "Linked to Example ID"},
+		"LinkButton":           {msg.LinkButton(en), "Link"},
+		"UnlinkButton":         {msg.UnlinkButton(en), "Unlink"},
+		"ChooseUsernameTitle":  {msg.ChooseUsernameTitle(en), "Choose a username"},
+		"ChooseUsernameIntro": {
+			msg.ChooseUsernameIntro(en, "Example ID"),
+			"Your Example ID account has no username that can be used here. Choose one.",
+		},
+		"ProviderFailed":      {msg.ProviderFailed(en, "Example ID"), "Signing in with Example ID didn't work. Try again."},
+		"ProviderUnreachable": {msg.ProviderUnreachable(en, "Example ID"), "Example ID can't be reached right now. Try again later."},
+		"ProviderInUse": {
+			msg.ProviderInUse(en, "Example ID"), "That Example ID account is already linked to another account here.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+func TestExportAndDeletionTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"ExportLink":     {msg.ExportLink(en), "Export your data"},
+		"DeleteLink":     {msg.DeleteLink(en), "Delete your account"},
+		"ExportTitle":    {msg.ExportTitle(en), "Export your data"},
+		"DownloadButton": {msg.DownloadButton(en), "Download"},
+		"ExportIntro": {
+			msg.ExportIntro(en),
+			"Download a file with your account's details, sessions and security log. It holds no passwords, codes or keys.",
+		},
+		"ExportReadme": {
+			msg.ExportReadme(en),
+			"This export holds two files. account.json has your account's username, public ID, role and state, when it " +
+				"was made, the note you wrote when you applied, the names and dates of your passkeys, the provider you " +
+				"sign in with and when you linked it, the invites you made that are still open, your sessions and your " +
+				"security log, with the sign-in method each change was about. security_log_intact says whether your " +
+				"security log is still as Pisati wrote it. It holds no passwords, codes or keys. Times are in UTC.",
+		},
+		"DeleteTitle": {msg.DeleteTitle(en), "Delete your account"},
+		"DeleteIntro": {
+			msg.DeleteIntro(en),
+			"This deletes your account and everything in it, at once. It can't be undone. Your username stays " +
+				"reserved, and no one can use it again.",
+		},
+		"DeleteExportFirst":  {msg.DeleteExportFirst(en), "Export your data first"},
+		"DeleteConfirmLabel": {msg.DeleteConfirmLabel(en), "Type your username to confirm"},
+		"DeleteButton":       {msg.DeleteButton(en), "Delete my account"},
+		"DeleteMismatch":     {msg.DeleteMismatch(en), "That isn't your username."},
+		"DeleteOwner": {
+			msg.DeleteOwner(en),
+			"You own this site, so you can't delete your account until ownership moves to another account.",
+		},
+		"DeletedTitle": {msg.DeletedTitle(en), "Your account is deleted"},
+		"DeletedBody":  {msg.DeletedBody(en), "Everything in it is gone."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
 		}
 	}
 }

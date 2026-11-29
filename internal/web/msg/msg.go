@@ -7,12 +7,24 @@
 // so that each message is written once, and a language that lacks one
 // fails to build rather than show a page without it.
 //
-// English is the only language yet. Messages that count something, and
-// so need plural forms, arrive with golang.org/x/text's plural rules when
-// the first of them does.
+// English is the only language yet. A message that counts something
+// takes the plural form its count takes in its language, by the Unicode
+// CLDR's plural rules, which golang.org/x/text's plural package holds: a
+// catalogue's method gets the count and its form, and picks its words
+// by the form.
 package msg
 
-import "github.com/divbast/pisati/internal/app"
+import (
+	"fmt"
+	"math"
+	"time"
+
+	"golang.org/x/text/feature/plural"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+)
 
 // Lang is a language Pisati's pages are written in.
 type Lang uint8
@@ -30,6 +42,21 @@ func (Lang) text() english {
 // Code returns l's language tag, as a page's lang attribute takes it: en
 // for English.
 func (l Lang) Code() string { return l.text().code() }
+
+// form returns the plural form a count of n takes in l, by CLDR's
+// cardinal rules, which judge a count by its absolute value. For the one
+// count whose absolute value no int holds, math.MinInt, it gives that
+// value modulo 10,000,000, as plural.Rules.MatchPlural takes an operand
+// too large for an int.
+func (l Lang) form(n int) plural.Form {
+	switch {
+	case n == math.MinInt:
+		n = -(n % 10_000_000)
+	case n < 0:
+		n = -n
+	}
+	return plural.Cardinal.MatchPlural(l.text().tag(), n, 0, 0, 0, 0)
+}
 
 // SiteName is the site's name, as the header shows it and every page's
 // title ends with it.
@@ -73,12 +100,32 @@ func PasswordLabel(l Lang) string { return l.text().passwordLabel() }
 // SignInButton is the sign-in form's button.
 func SignInButton(l Lang) string { return l.text().signInButton() }
 
-// NotAvailableTitle heads the page a feature that is not built yet
-// answers with.
-func NotAvailableTitle(l Lang) string { return l.text().notAvailableTitle() }
+// SignInWrong says the username or the password was wrong, and never
+// which.
+func SignInWrong(l Lang) string { return l.text().signInWrong() }
 
-// NotAvailableBody says signing in is not built yet.
-func NotAvailableBody(l Lang) string { return l.text().notAvailableBody() }
+// SecondStepTitle is the name and heading of a sign-in's second step,
+// which asks for a code.
+func SecondStepTitle(l Lang) string { return l.text().secondStepTitle() }
+
+// SecondStepIntro says which codes the second step takes.
+func SecondStepIntro(l Lang) string { return l.text().secondStepIntro() }
+
+// CodeLabel labels the second step's code field.
+func CodeLabel(l Lang) string { return l.text().codeLabel() }
+
+// StartOverTitle heads the page a step that has ended answers with.
+func StartOverTitle(l Lang) string { return l.text().startOverTitle() }
+
+// StartOverBody says why the step ended, and to start again.
+func StartOverBody(l Lang) string { return l.text().startOverBody() }
+
+// ProveTitle heads the page that asks a signed-in visitor, or one part
+// way through a sign-in, to prove it is them.
+func ProveTitle(l Lang) string { return l.text().proveTitle() }
+
+// PasskeySignInButton is the button that signs in with a passkey.
+func PasskeySignInButton(l Lang) string { return l.text().passkeySignInButton() }
 
 // NotFoundTitle heads the page a 404 shows.
 func NotFoundTitle(l Lang) string { return l.text().notFoundTitle() }
@@ -122,3 +169,624 @@ func ServerErrorBody(l Lang) string { return l.text().serverErrorBody() }
 
 // BackHome is every error page's link to the home page.
 func BackHome(l Lang) string { return l.text().backHome() }
+
+// EnrolTitle is the name and heading of the page where a session sets up
+// how its account signs in.
+func EnrolTitle(l Lang) string { return l.text().enrolTitle() }
+
+// EnrolIntro says the enrolment page offers more than one way, and which
+// is the simplest.
+func EnrolIntro(l Lang) string { return l.text().enrolIntro() }
+
+// EnrolPasskeyButton is the button that creates a passkey.
+func EnrolPasskeyButton(l Lang) string { return l.text().enrolPasskeyButton() }
+
+// EnrolPasswordChoice heads the way of a password and an authenticator
+// app.
+func EnrolPasswordChoice(l Lang) string { return l.text().enrolPasswordChoice() }
+
+// NewPasswordLabel labels the field of a new password.
+func NewPasswordLabel(l Lang) string { return l.text().newPasswordLabel() }
+
+// NewPasswordHint says what a new password needs.
+func NewPasswordHint(l Lang) string { return l.text().newPasswordHint() }
+
+// NewPasswordAgainLabel labels the field the new password is typed in a
+// second time.
+func NewPasswordAgainLabel(l Lang) string { return l.text().newPasswordAgainLabel() }
+
+// PasswordsDiffer says the new password was typed differently the second
+// time.
+func PasswordsDiffer(l Lang) string { return l.text().passwordsDiffer() }
+
+// PasswordTooShort says the new password is too short.
+func PasswordTooShort(l Lang) string { return l.text().passwordTooShort() }
+
+// PasswordTooLong says the new password is too long.
+func PasswordTooLong(l Lang) string { return l.text().passwordTooLong() }
+
+// PasswordContextWord says the new password holds the username or the
+// site's name.
+func PasswordContextWord(l Lang) string { return l.text().passwordContextWord() }
+
+// SavePasswordButton is the button that saves a new password.
+func SavePasswordButton(l Lang) string { return l.text().savePasswordButton() }
+
+// Strength is how strong a new password is, as the strength meter judges
+// it as it is typed: zxcvbn's score, from StrengthVeryWeak, 0, to
+// StrengthVeryStrong, 4. The zero Strength is the weakest.
+type Strength uint8
+
+// The strengths, weakest first.
+const (
+	StrengthVeryWeak Strength = iota
+	StrengthWeak
+	StrengthFair
+	StrengthStrong
+	StrengthVeryStrong
+)
+
+// Strengths returns every Strength, weakest first, in a new slice.
+func Strengths() []Strength {
+	return []Strength{StrengthVeryWeak, StrengthWeak, StrengthFair, StrengthStrong, StrengthVeryStrong}
+}
+
+// PasswordStrength says how strong the new password typed is, s, as the
+// line under its field does. A Strength no constant names is a bug, and
+// an error.
+func PasswordStrength(l Lang, s Strength) (string, error) {
+	text, ok := l.text().passwordStrength(s)
+	if !ok {
+		return "", fmt.Errorf("msg.PasswordStrength was given the strength %d, which is none of zxcvbn's scores, 0 to 4, "+
+			"which is a bug in Pisati", s)
+	}
+	return text, nil
+}
+
+// ConfirmWrong says the password or the code given to confirm it is the
+// account's own user was wrong, and never which.
+func ConfirmWrong(l Lang) string { return l.text().confirmWrong() }
+
+// StepUpAfterRecovery says that the factor a step-up was given was set
+// up during a recovery, so that it confirms who its user is only from at,
+// and to use a way to sign in the account had before until then.
+func StepUpAfterRecovery(l Lang, at time.Time) string {
+	return l.text().stepUpAfterRecovery(DateTime(l, at))
+}
+
+// ConfirmWithPasskey offers one of the account's passkeys in place of its
+// app's code, beside the code field of a form that asks for the current
+// credential of an account with an app and a passkey, and no password.
+func ConfirmWithPasskey(l Lang) string { return l.text().confirmWithPasskey() }
+
+// TOTPTitle is the name and heading of the page that sets up an
+// authenticator app.
+func TOTPTitle(l Lang) string { return l.text().totpTitle() }
+
+// TOTPIntro says how to set the authenticator app up.
+func TOTPIntro(l Lang) string { return l.text().totpIntro() }
+
+// TOTPKeyLabel names the authenticator app's key, shown as text.
+func TOTPKeyLabel(l Lang) string { return l.text().totpKeyLabel() }
+
+// ConfirmButton is the button that sends a code that confirms.
+func ConfirmButton(l Lang) string { return l.text().confirmButton() }
+
+// TOTPWrong says the code that was to confirm the authenticator app was
+// wrong, and what to check.
+func TOTPWrong(l Lang) string { return l.text().totpWrong() }
+
+// RecoveryTitle is the name and heading of the page of the recovery
+// codes.
+func RecoveryTitle(l Lang) string { return l.text().recoveryTitle() }
+
+// RecoveryIntro says what the recovery codes are for, and to save them.
+func RecoveryIntro(l Lang) string { return l.text().recoveryIntro() }
+
+// RecoverySavedLabel labels the box ticked to say the codes are saved.
+func RecoverySavedLabel(l Lang) string { return l.text().recoverySavedLabel() }
+
+// RecoverySavedRequired says the box was not ticked.
+func RecoverySavedRequired(l Lang) string { return l.text().recoverySavedRequired() }
+
+// FinishButton is the button that finishes setting up how the account
+// signs in.
+func FinishButton(l Lang) string { return l.text().finishButton() }
+
+// ProveIntro asks for the authenticator app's code, to finish.
+func ProveIntro(l Lang) string { return l.text().proveIntro() }
+
+// RecoverTitle is the name and heading of the page of a session signed
+// in with a recovery code.
+func RecoverTitle(l Lang) string { return l.text().recoverTitle() }
+
+// RecoverIntro says why that session must set up a new second step.
+func RecoverIntro(l Lang) string { return l.text().recoverIntro() }
+
+// ContinueButton is the button that goes on to the next step.
+func ContinueButton(l Lang) string { return l.text().continueButton() }
+
+// DeadLinkTitle heads the page of a link that does not work.
+func DeadLinkTitle(l Lang) string { return l.text().deadLinkTitle() }
+
+// LinkTitle heads the page of a one-time link that sets up how the
+// account named u signs in.
+func LinkTitle(l Lang, u account.Username) string { return l.text().linkTitle(u.String()) }
+
+// LinkResetTitle heads the page of a one-time link that resets a
+// password.
+func LinkResetTitle(l Lang) string { return l.text().linkResetTitle() }
+
+// LinkIntro says a one-time link works once, and what its button does.
+func LinkIntro(l Lang) string { return l.text().linkIntro() }
+
+// LinkDead says a one-time link does not work any more, why it may not,
+// and whom to ask for another.
+func LinkDead(l Lang) string { return l.text().linkDead() }
+
+// SetupTitle heads the setup page, where the site's first owner is made.
+func SetupTitle(l Lang) string { return l.text().setupTitle() }
+
+// SetupIntro says what the setup page asks for.
+func SetupIntro(l Lang) string { return l.text().setupIntro() }
+
+// SetupTokenLabel labels the setup token's field.
+func SetupTokenLabel(l Lang) string { return l.text().setupTokenLabel() }
+
+// SetupWrongToken says the setup token typed is not the site's.
+func SetupWrongToken(l Lang) string { return l.text().setupWrongToken() }
+
+// SetupDone says the site has an owner already, to a setup that came
+// after it.
+func SetupDone(l Lang) string { return l.text().setupDone() }
+
+// NotSetUpTitle heads the page every page of a site not set up answers
+// with.
+func NotSetUpTitle(l Lang) string { return l.text().notSetUpTitle() }
+
+// NotSetUpBody says why the site is not set up, and to come back later.
+func NotSetUpBody(l Lang) string { return l.text().notSetUpBody() }
+
+// UsernameHint says what a new username may hold, under its field.
+func UsernameHint(l Lang) string { return l.text().usernameHint() }
+
+// UsernameReserved says the username typed is one no account may have.
+func UsernameReserved(l Lang) string { return l.text().usernameReserved() }
+
+// WaitingTitle heads the page that says an application waits for an
+// admin.
+func WaitingTitle(l Lang) string { return l.text().waitingTitle() }
+
+// WaitingBody says what happens to the application next.
+func WaitingBody(l Lang) string { return l.text().waitingBody() }
+
+// SignUpLink is the sign-in page's link to the sign-up page, while anyone
+// may sign up or apply.
+func SignUpLink(l Lang) string { return l.text().signUpLink() }
+
+// SignupTitle is the sign-up page's name and heading.
+func SignupTitle(l Lang) string { return l.text().signupTitle() }
+
+// SignupClosed says the site takes no new accounts but by invite.
+func SignupClosed(l Lang) string { return l.text().signupClosed() }
+
+// SignupApprovalIntro says an admin looks at each application, and asks
+// for the note.
+func SignupApprovalIntro(l Lang) string { return l.text().signupApprovalIntro() }
+
+// NoteLabel names the application's note.
+func NoteLabel(l Lang) string { return l.text().noteLabel() }
+
+// NoteHint says how long the note may be.
+func NoteHint(l Lang) string { return l.text().noteHint() }
+
+// ApplyButton is the button that sends an application.
+func ApplyButton(l Lang) string { return l.text().applyButton() }
+
+// InviteTitle is an invite's page's name and heading.
+func InviteTitle(l Lang) string { return l.text().inviteTitle() }
+
+// InviteIntro says what an invite's page asks for.
+func InviteIntro(l Lang) string { return l.text().inviteIntro() }
+
+// InviteDead says an invite no longer works, and why it may not.
+func InviteDead(l Lang) string { return l.text().inviteDead() }
+
+// InvitesTitle is the invites page's name and heading.
+func InvitesTitle(l Lang) string { return l.text().invitesTitle() }
+
+// MakeInviteButton is the button that makes an invite.
+func MakeInviteButton(l Lang) string { return l.text().makeInviteButton() }
+
+// ExpiresLabel names how long a new invite works.
+func ExpiresLabel(l Lang) string { return l.text().expiresLabel() }
+
+// Expiry1Day is the shortest a new invite may work: a day.
+func Expiry1Day(l Lang) string { return l.text().expiry1Day() }
+
+// Expiry7Days is how long a new invite works unless its maker chooses
+// otherwise: 7 days.
+func Expiry7Days(l Lang) string { return l.text().expiry7Days() }
+
+// Expiry30Days is the longest a new invite may work: 30 days.
+func Expiry30Days(l Lang) string { return l.text().expiry30Days() }
+
+// UsesLabel names how many accounts a new invite may make.
+func UsesLabel(l Lang) string { return l.text().usesLabel() }
+
+// InviteLinkShownOnce says to copy a new invite's link now.
+func InviteLinkShownOnce(l Lang) string { return l.text().inviteLinkShownOnce() }
+
+// InviteMade says how many accounts an invite has made, n, in the plural
+// form n takes.
+func InviteMade(l Lang, n int) string { return l.text().inviteMade(n, l.form(n)) }
+
+// InviteExpires says when an invite stops working, at.
+func InviteExpires(l Lang, at time.Time) string { return l.text().inviteExpires(DateTime(l, at)) }
+
+// InviteEnded says an invite no longer works.
+func InviteEnded(l Lang) string { return l.text().inviteEnded() }
+
+// WithdrawButton is the button that withdraws an invite.
+func WithdrawButton(l Lang) string { return l.text().withdrawButton() }
+
+// TOTPQRLabel names the QR code that holds the authenticator app's key,
+// for a screen reader.
+func TOTPQRLabel(l Lang) string { return l.text().totpQRLabel() }
+
+// SignOutButton is the button that signs the visitor out.
+func SignOutButton(l Lang) string { return l.text().signOutButton() }
+
+// DateTime is a moment as pages show it: its day, month and year, and its
+// hours and minutes in UTC, as in 26 November 2026, 14:05 UTC, whatever
+// time zone t is in.
+func DateTime(l Lang, t time.Time) string { return l.text().dateTime(t) }
+
+// SecurityTitle is the sign-in and security page's name and heading.
+func SecurityTitle(l Lang) string { return l.text().securityTitle() }
+
+// SessionsHeading heads the list of the browsers the account is signed in
+// from.
+func SessionsHeading(l Lang) string { return l.text().sessionsHeading() }
+
+// SessionAgent names the browser and the system a session signed in
+// from, by their names (BrowserName, SystemName).
+func SessionAgent(l Lang, a auth.Agent) string {
+	return l.text().sessionAgent(BrowserName(l, a.Browser), SystemName(l, a.System))
+}
+
+// BrowserName is the name of the browser b: its proper name, or
+// UnknownBrowser for auth.BrowserOther and any value no constant names.
+func BrowserName(l Lang, b auth.Browser) string { return l.text().browserName(b) }
+
+// SystemName is the name of the operating system s: its proper name, or
+// UnknownSystem for auth.SystemOther and any value no constant names.
+func SystemName(l Lang, s auth.System) string { return l.text().systemName(s) }
+
+// UnknownBrowser names a browser that the User-Agent's coarse reading
+// does not tell apart.
+func UnknownBrowser(l Lang) string { return l.text().unknownBrowser() }
+
+// UnknownSystem names an operating system that the User-Agent's coarse
+// reading does not tell apart, as it follows "on".
+func UnknownSystem(l Lang) string { return l.text().unknownSystem() }
+
+// SessionThis marks, in the list of sessions, the one the visitor is
+// using.
+func SessionThis(l Lang) string { return l.text().sessionThis() }
+
+// SessionSignedIn says when a session signed in, at, as DateTime shows it.
+func SessionSignedIn(l Lang, at time.Time) string { return l.text().sessionSignedIn(DateTime(l, at)) }
+
+// SessionLastUsed says when a session was last used, at, as DateTime
+// shows it.
+func SessionLastUsed(l Lang, at time.Time) string { return l.text().sessionLastUsed(DateTime(l, at)) }
+
+// SecondStepWrong says the code given at a sign-in's second step was
+// wrong, and that left more tries are left, in the plural form left
+// takes in l.
+func SecondStepWrong(l Lang, left int) string { return l.text().secondStepWrong(left, l.form(left)) }
+
+// SignInTryLater says a sign-in was held back for the failed tries before
+// it, and to try again in seconds, in the plural form seconds takes in l.
+func SignInTryLater(l Lang, seconds int) string {
+	return l.text().signInTryLater(seconds, l.form(seconds))
+}
+
+// NoticeMethodChanged tells every session of an account that its sign-in
+// methods changed at at, as DateTime shows it, and what to do if that
+// was not its user.
+func NoticeMethodChanged(l Lang, at time.Time) string {
+	return l.text().noticeMethodChanged(DateTime(l, at))
+}
+
+// NoticeRecovery tells every session of an account that someone signed in
+// to it with a recovery code at at, and what to do if that was not its
+// user.
+func NoticeRecovery(l Lang, at time.Time) string { return l.text().noticeRecovery(DateTime(l, at)) }
+
+// NoticeSecondStepFailed tells every session of an account that someone
+// gave its password at at, from the browser and system a, by their names,
+// but not the code after it, and what to do if that was not its user.
+func NoticeSecondStepFailed(l Lang, at time.Time, a auth.Agent) string {
+	return l.text().noticeSecondStepFailed(DateTime(l, at), BrowserName(l, a.Browser), SystemName(l, a.System))
+}
+
+// NoticeNewBrowser tells every session of an account that it signed in at
+// at from a browser it had not signed in from before, a's browser and
+// system, by their names, and what to do if that was not its user.
+func NoticeNewBrowser(l Lang, at time.Time, a auth.Agent) string {
+	return l.text().noticeNewBrowser(DateTime(l, at), BrowserName(l, a.Browser), SystemName(l, a.System))
+}
+
+// ConfirmTitle is the name and heading of the page where a signed-in
+// visitor confirms it is them before a sensitive change.
+func ConfirmTitle(l Lang) string { return l.text().confirmTitle() }
+
+// ConfirmIntro says why that page asks the visitor to sign in again.
+func ConfirmIntro(l Lang) string { return l.text().confirmIntro() }
+
+// PasswordHeading heads the password's part of the sign-in and security
+// page.
+func PasswordHeading(l Lang) string { return l.text().passwordHeading() }
+
+// NoPassword says the account has no password.
+func NoPassword(l Lang) string { return l.text().noPassword() }
+
+// ChangePasswordButton is the button that changes the password.
+func ChangePasswordButton(l Lang) string { return l.text().changePasswordButton() }
+
+// RemovePasswordButton is the button that removes the password.
+func RemovePasswordButton(l Lang) string { return l.text().removePasswordButton() }
+
+// TOTPHeading heads the authenticator app's part of the page.
+func TOTPHeading(l Lang) string { return l.text().totpHeading() }
+
+// TOTPOn says the account has an authenticator app.
+func TOTPOn(l Lang) string { return l.text().totpOn() }
+
+// TOTPOff says the account has no authenticator app.
+func TOTPOff(l Lang) string { return l.text().totpOff() }
+
+// SetUpButton is the button that sets an authenticator app up.
+func SetUpButton(l Lang) string { return l.text().setUpButton() }
+
+// RemoveButton is the button that removes a sign-in method.
+func RemoveButton(l Lang) string { return l.text().removeButton() }
+
+// PasskeyFailed says a passkey ceremony did not sign in, or did not do
+// what it was for, and offers the other ways.
+func PasskeyFailed(l Lang) string { return l.text().passkeyFailed() }
+
+// PasskeyUnsupported says the browser cannot run a passkey ceremony.
+func PasskeyUnsupported(l Lang) string { return l.text().passkeyUnsupported() }
+
+// PasswordSignInHeading heads the sign-in page's username and password,
+// below its passkey.
+func PasswordSignInHeading(l Lang) string { return l.text().passwordSignInHeading() }
+
+// PasskeysHeading heads the sign-in and security page's passkeys.
+func PasskeysHeading(l Lang) string { return l.text().passkeysHeading() }
+
+// PasskeyAdded says when a passkey was added, at, as DateTime shows it.
+func PasskeyAdded(l Lang, at time.Time) string { return l.text().passkeyAdded(DateTime(l, at)) }
+
+// PasskeyLastUsed says when a passkey was last used, at, as DateTime
+// shows it.
+func PasskeyLastUsed(l Lang, at time.Time) string { return l.text().passkeyLastUsed(DateTime(l, at)) }
+
+// PasskeyNeverUsed says a passkey has not been used yet.
+func PasskeyNeverUsed(l Lang) string { return l.text().passkeyNeverUsed() }
+
+// NameLabel labels a passkey's name field.
+func NameLabel(l Lang) string { return l.text().nameLabel() }
+
+// RenameButton is the button that renames a passkey.
+func RenameButton(l Lang) string { return l.text().renameButton() }
+
+// AddPasskeyButton is the button that adds a passkey, and the page that
+// runs its ceremony's name and heading.
+func AddPasskeyButton(l Lang) string { return l.text().addPasskeyButton() }
+
+// SecondPasskeyPrompt asks an account whose one strong way to sign in is
+// a single passkey to add another.
+func SecondPasskeyPrompt(l Lang) string { return l.text().secondPasskeyPrompt() }
+
+// LastMethodCannotGo says a sign-in method is the account's only way to
+// sign in, so it is not removed.
+func LastMethodCannotGo(l Lang) string { return l.text().lastMethodCannotGo() }
+
+// RemoveRefused says a sign-in method is not removed, as the account
+// would no longer meet the site's sign-in rules without it.
+func RemoveRefused(l Lang) string { return l.text().removeRefused() }
+
+// RecoveryHeading heads the recovery codes' part of the page.
+func RecoveryHeading(l Lang) string { return l.text().recoveryHeading() }
+
+// RecoveryLeft says how many recovery codes are left, n, in the plural
+// form n takes in l.
+func RecoveryLeft(l Lang, n int) string { return l.text().recoveryLeft(n, l.form(n)) }
+
+// NewCodesButton is the button that makes a new set of recovery codes.
+func NewCodesButton(l Lang) string { return l.text().newCodesButton() }
+
+// NewCodesWarning says that a new set cancels the old one.
+func NewCodesWarning(l Lang) string { return l.text().newCodesWarning() }
+
+// RecoveryLow asks for a new set when few recovery codes are left.
+func RecoveryLow(l Lang) string { return l.text().recoveryLow() }
+
+// SignOutOthersButton is the button that signs out every other session of
+// the account.
+func SignOutOthersButton(l Lang) string { return l.text().signOutOthersButton() }
+
+// SignOutOthersOffer offers, once the account's sign-in methods changed,
+// to sign out everywhere else.
+func SignOutOthersOffer(l Lang) string { return l.text().signOutOthersOffer() }
+
+// LogHeading heads the security page's log of what happened to the
+// account.
+func LogHeading(l Lang) string { return l.text().logHeading() }
+
+// ProviderSignInButton is the button that signs in with the OIDC
+// provider name, and the link on the page that sends the browser there.
+func ProviderSignInButton(l Lang, name string) string { return l.text().providerSignInButton(name) }
+
+// ProviderLinked says the account is linked to the OIDC provider name.
+func ProviderLinked(l Lang, name string) string { return l.text().providerLinked(name) }
+
+// LinkButton is the button that links the OIDC provider's account.
+func LinkButton(l Lang) string { return l.text().linkButton() }
+
+// UnlinkButton is the button that unlinks it.
+func UnlinkButton(l Lang) string { return l.text().unlinkButton() }
+
+// ChooseUsernameTitle heads the page where a first sign-in with the OIDC
+// provider chooses a username.
+func ChooseUsernameTitle(l Lang) string { return l.text().chooseUsernameTitle() }
+
+// ChooseUsernameIntro says why the OIDC provider name's account needs a
+// username chosen.
+func ChooseUsernameIntro(l Lang, name string) string { return l.text().chooseUsernameIntro(name) }
+
+// ProviderFailed says a sign-in with the OIDC provider name did not work.
+func ProviderFailed(l Lang, name string) string { return l.text().providerFailed(name) }
+
+// ProviderUnreachable says the OIDC provider name cannot be reached.
+func ProviderUnreachable(l Lang, name string) string { return l.text().providerUnreachable(name) }
+
+// ProviderInUse says the OIDC provider name's account is linked to
+// another account of the site.
+func ProviderInUse(l Lang, name string) string { return l.text().providerInUse(name) }
+
+// EventSignedIn tells of a sign-in with the method m; provider is the name
+// of the OIDC provider, which a provider's methods name. It is "" for a
+// method that is no sign-in, which the log never holds.
+func EventSignedIn(l Lang, m auth.Method, provider string) string {
+	return l.text().eventSignedIn(m, provider)
+}
+
+// EventMethodAdded tells of the factor f set up; "" for no factor.
+func EventMethodAdded(l Lang, f auth.Factor) string { return l.text().eventMethodAdded(f) }
+
+// EventMethodRemoved tells of the factor f removed; "" for no factor.
+func EventMethodRemoved(l Lang, f auth.Factor) string { return l.text().eventMethodRemoved(f) }
+
+// EventProviderLinked tells of an account of the OIDC provider name linked.
+func EventProviderLinked(l Lang, name string) string { return l.text().eventProviderLinked(name) }
+
+// EventProviderUnlinked tells of an account of the OIDC provider name
+// unlinked.
+func EventProviderUnlinked(l Lang, name string) string { return l.text().eventProviderUnlinked(name) }
+
+// EventPasswordChanged tells of the password replaced by another.
+func EventPasswordChanged(l Lang) string { return l.text().eventPasswordChanged() }
+
+// EventCodesMade tells of a new set of recovery codes.
+func EventCodesMade(l Lang) string { return l.text().eventCodesMade() }
+
+// EventCodeUsed tells of a sign-in with a recovery code.
+func EventCodeUsed(l Lang) string { return l.text().eventCodeUsed() }
+
+// EventRecovered tells of a new second factor set up after a recovery.
+func EventRecovered(l Lang) string { return l.text().eventRecovered() }
+
+// EventSessionRevoked tells of one session signed out.
+func EventSessionRevoked(l Lang) string { return l.text().eventSessionRevoked() }
+
+// EventOthersRevoked tells of every other session signed out.
+func EventOthersRevoked(l Lang) string { return l.text().eventOthersRevoked() }
+
+// EventSignedOutEverywhere tells of every session signed out.
+func EventSignedOutEverywhere(l Lang) string { return l.text().eventSignedOutEverywhere() }
+
+// EventExported tells of the account's data exported.
+func EventExported(l Lang) string { return l.text().eventExported() }
+
+// EventRoleChanged tells of the role r given; "" for no role.
+func EventRoleChanged(l Lang, r account.Role) string { return l.text().eventRoleChanged(r) }
+
+// EventDisabled tells of the account turned off.
+func EventDisabled(l Lang) string { return l.text().eventDisabled() }
+
+// EventEnabled tells of the account turned on again.
+func EventEnabled(l Lang) string { return l.text().eventEnabled() }
+
+// EventReset tells of the operator's reset of kind k; "" for no kind.
+func EventReset(l Lang, k app.ResetKind) string { return l.text().eventReset(k) }
+
+// EventBecameOwner tells of the account made the site's owner.
+func EventBecameOwner(l Lang) string { return l.text().eventBecameOwner() }
+
+// EventGaveOwnership tells of the site's ownership moved to another
+// account.
+func EventGaveOwnership(l Lang) string { return l.text().eventGaveOwnership() }
+
+// EventApproved tells of the account's application approved.
+func EventApproved(l Lang) string { return l.text().eventApproved() }
+
+// EventCreated tells of the account made.
+func EventCreated(l Lang) string { return l.text().eventCreated() }
+
+// ByYou says the account itself did what an event tells of.
+func ByYou(l Lang) string { return l.text().byYou() }
+
+// ByOperator says the site's operator did what an event tells of, with
+// the command line.
+func ByOperator(l Lang) string { return l.text().byOperator() }
+
+// DismissButton is the button that stops a notice showing in this
+// session.
+func DismissButton(l Lang) string { return l.text().dismissButton() }
+
+// ExportLink is the security page's link to the page that exports the
+// account's data.
+func ExportLink(l Lang) string { return l.text().exportLink() }
+
+// DeleteLink is the security page's link to the page that deletes the
+// account.
+func DeleteLink(l Lang) string { return l.text().deleteLink() }
+
+// ExportTitle is the export page's name and heading.
+func ExportTitle(l Lang) string { return l.text().exportTitle() }
+
+// ExportIntro says what the export holds, and what it never holds.
+func ExportIntro(l Lang) string { return l.text().exportIntro() }
+
+// DownloadButton is the export page's button, which downloads the export.
+func DownloadButton(l Lang) string { return l.text().downloadButton() }
+
+// ExportReadme is the README.md of the export: what its files hold.
+func ExportReadme(l Lang) string { return l.text().exportReadme() }
+
+// DeleteTitle is the delete page's name and heading.
+func DeleteTitle(l Lang) string { return l.text().deleteTitle() }
+
+// DeleteIntro says what deleting the account does, and that it cannot be
+// undone.
+func DeleteIntro(l Lang) string { return l.text().deleteIntro() }
+
+// DeleteExportFirst is the delete page's link to the export page, which
+// it offers before its form.
+func DeleteExportFirst(l Lang) string { return l.text().deleteExportFirst() }
+
+// DeleteConfirmLabel labels the field the account's username is typed in,
+// to confirm the deletion.
+func DeleteConfirmLabel(l Lang) string { return l.text().deleteConfirmLabel() }
+
+// DeleteButton is the delete page's button, which deletes the account.
+func DeleteButton(l Lang) string { return l.text().deleteButton() }
+
+// DeleteMismatch says the name typed is not the account's username.
+func DeleteMismatch(l Lang) string { return l.text().deleteMismatch() }
+
+// DeleteOwner says the site's owner cannot delete their account until
+// ownership moves to another account.
+func DeleteOwner(l Lang) string { return l.text().deleteOwner() }
+
+// DeletedTitle is the name and heading of the page a deletion answers
+// with.
+func DeletedTitle(l Lang) string { return l.text().deletedTitle() }
+
+// DeletedBody says everything in the account is gone.
+func DeletedBody(l Lang) string { return l.text().deletedBody() }

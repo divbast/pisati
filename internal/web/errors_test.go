@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -34,13 +36,26 @@ func TestWriteErrorExhaustive(t *testing.T) {
 		{name: "NotFound", err: &app.NotFound{}, status: http.StatusNotFound, heading: msg.NotFoundTitle(en), body: msg.NotFoundBody(en)},
 		{name: "Forbidden", err: &app.Forbidden{}, status: http.StatusForbidden, heading: msg.ForbiddenTitle(en), body: msg.ForbiddenBody(en)},
 		{
+			// The page asked for comes back after the sign-in, its path
+			// alone, as a step-up's does.
 			name: "Unauthenticated", err: &app.Unauthenticated{}, target: "/drafts?page=2",
-			status: http.StatusSeeOther, location: "/login?next=%2Fdrafts%3Fpage%3D2",
+			status: http.StatusSeeOther, location: "/login?next=%2Fdrafts",
 		},
 		{
-			// A path the next rule refuses is not carried to the sign-in page.
+			// A path the next rule refuses is not carried to the sign-in
+			// page: the account's page is.
 			name: "Unauthenticated from a path next refuses", err: &app.Unauthenticated{}, target: "//evil.example/x",
-			status: http.StatusSeeOther, location: "/login",
+			status: http.StatusSeeOther, location: "/login?next=%2Faccount",
+		},
+		{
+			// A path with a backslash, which a browser may read as a slash,
+			// is not carried either.
+			name: "Unauthenticated from a path with a backslash", err: &app.Unauthenticated{}, target: "/drafts%5Cx",
+			status: http.StatusSeeOther, location: "/login?next=%2Faccount",
+		},
+		{
+			name: "a type outside app that embeds a variant", err: outside{&app.NotFound{}},
+			status: http.StatusInternalServerError, heading: msg.ServerErrorTitle(en), body: msg.ServerErrorBody(en), logged: true,
 		},
 		{
 			name: "Invalid", err: &app.Invalid{Field: "slug-field-name", Reason: app.Malformed},
@@ -122,3 +137,96 @@ func TestWriteErrorExhaustive(t *testing.T) {
 		})
 	}
 }
+
+// TestRefusalsArePages: a request refused before any handler, as from
+// another site, with a body past its route's limit, or past the sign-in
+// limiter's budget for its client, is answered with the site's page for
+// its status, in the catalogue's words, and not net/http's plain text;
+// the limiter's refusal still says how long to wait.
+func TestRefusalsArePages(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	p := newPisati(t, options{})
+	tooMany := func() *httptest.ResponseRecorder {
+		// A name of its own each time, so that no name's counter holds it
+		// back before the client's budget runs out.
+		for i := range 100 {
+			w := p.post("/login", fields("nobody"+strconv.Itoa(i), "not the password", ""))
+			if w.Code == http.StatusTooManyRequests {
+				return w
+			}
+		}
+		t.Fatal("100 sign-ins from one client were never refused")
+		return nil
+	}
+	for _, tt := range []struct {
+		name          string
+		send          func() *httptest.ResponseRecorder
+		status        int
+		heading, body string
+	}{
+		{
+			name: "from another site",
+			send: func() *httptest.ResponseRecorder {
+				return p.do(request{
+					method: http.MethodPost, target: "/login", body: fields("nobody", "x", "").Encode(),
+					header: map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://elsewhere.example"},
+				})
+			},
+			status: http.StatusForbidden, heading: msg.ForbiddenTitle(en), body: msg.ForbiddenBody(en),
+		},
+		{
+			name:   "past the body's limit",
+			send:   func() *httptest.ResponseRecorder { return p.do(request{target: "/", body: "x", length: 1}) },
+			status: http.StatusRequestEntityTooLarge, heading: msg.InvalidTitle(en), body: msg.InvalidReason(en, app.TooLong),
+		},
+		{
+			name: "past the sign-in limiter", send: tooMany,
+			status: http.StatusTooManyRequests, heading: msg.TooManyTitle(en), body: msg.TooManyBody(en),
+		},
+	} {
+		w := tt.send()
+		if w.Code != tt.status {
+			t.Errorf("%s: %d, want %d", tt.name, w.Code, tt.status)
+			continue
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+			t.Errorf("%s: answered as %q, want the site's page", tt.name, ct)
+			continue
+		}
+		if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("%s: Cache-Control %q, want no-store", tt.name, cc)
+		}
+		doc := parse(t, w)
+		if got := text(one(t, all(doc, "h1"), "headings")); got != tt.heading {
+			t.Errorf("%s: heading %q, want %q", tt.name, got, tt.heading)
+		}
+		if !strings.Contains(text(doc), tt.body) {
+			t.Errorf("%s: the page does not say %q", tt.name, tt.body)
+		}
+		if retry := w.Header().Get("Retry-After"); tt.status == http.StatusTooManyRequests && retry == "" {
+			t.Errorf("%s: no Retry-After", tt.name)
+		}
+	}
+}
+
+// TestRefusalUnknown: a refusal httpx names that the site does not know
+// is a bug, answered as the server's fault, and logged once.
+func TestRefusalUnknown(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	w := httptest.NewRecorder()
+	p.site.Refuse(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil), httpx.RefusedTooMany+1)
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("an unknown refusal = %d, want 500", w.Code)
+	}
+	if recs := p.records(); len(recs) != 1 || recs[0]["level"] != "ERROR" {
+		t.Errorf("logged %v, want the bug once, at ERROR", recs)
+	}
+}
+
+// outside is an error of no package but this test's that embeds one of
+// app's variants, and so is an app.Error of no variant WriteError knows.
+type outside struct{ *app.NotFound }

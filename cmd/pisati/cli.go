@@ -19,10 +19,13 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
+	"github.com/riverqueue/river"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
+	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -62,18 +65,23 @@ const (
 const defaultConfigDir = "/etc/pisati"
 
 // description is the help's description of the program.
-const description = "Pisati serves a blog. These commands run it, and look after its database and its keys."
+const description = "Pisati serves a blog. These commands run it, look after its database and its keys, and " +
+	"manage its accounts and settings."
 
 // cli is the command line: one field for each command, each with a Run
 // method that kong calls with the context and the Host.
 type cli struct {
-	Serve   serveCmd   `cmd:"" help:"Serve the blog on server.listen, and /healthz and /metrics on server.internal_listen. Keep running until a SIGTERM or SIGINT signal arrives."`
-	Migrate migrateCmd `cmd:"" help:"Update the database's schema to the one this Pisati uses. Print the schema's number before and after, as: schema <before> -> <after>."`
-	Backup  backupCmd  `cmd:"" help:"Copy the database to a new file. pisati serve can keep running. The copy does not hold the main key, so keep a copy of the main key too: pisati serve refuses to start with a restored database whose main key it does not have."`
-	Restore restoreCmd `cmd:"" help:"Replace the database with a copy that pisati backup made. Stop pisati serve first. Pisati then needs the main key that was in use when the copy was made."`
-	Keys    keysCmd    `cmd:"" help:"Change the encryption keys: the main key, and the data keys that the main key encrypts. In this version of Pisati, no data is encrypted with the data keys yet."`
-	Health  healthCmd  `cmd:"" help:"Send GET /healthz to the running pisati serve, on server.internal_listen. Print nothing and exit 0 when it answers 200, which means that it runs and its database answers. Otherwise print why, and exit 1."`
-	Version versionCmd `cmd:"" help:"Print the version of Pisati."`
+	Serve    serveCmd    `cmd:"" help:"Serve the blog on server.listen, and /healthz and /metrics on server.internal_listen. Keep running until a SIGTERM or SIGINT signal arrives."`
+	Migrate  migrateCmd  `cmd:"" help:"Update the database's schema to the one this Pisati uses. Print the schema's number before and after, as: schema <before> -> <after>."`
+	Backup   backupCmd   `cmd:"" help:"Copy the database to a new file. pisati serve can keep running. The copy does not hold the main key, so keep a copy of the main key too: pisati serve refuses to start with a restored database whose main key it does not have."`
+	Restore  restoreCmd  `cmd:"" help:"Replace the database with a copy that pisati backup made. Stop pisati serve first. Pisati then needs the main key that was in use when the copy was made."`
+	Keys     keysCmd     `cmd:"" help:"Change the encryption keys: the main key, and the data keys that the main key encrypts."`
+	User     userCmd     `cmd:"" help:"Look after the accounts: make one, reset how one signs in, list them, show one, change an account's role, turn an account off or on, move the site's ownership, sign accounts out, and delete one. pisati serve can keep running."`
+	Invite   inviteCmd   `cmd:"" help:"Make invites, each a link that makes accounts whatever the sign-up mode is; list every invite, and withdraw any. pisati serve can keep running."`
+	Signup   signupCmd   `cmd:"" help:"List the applications waiting for approval, and approve or decline them. pisati serve can keep running."`
+	Settings settingsCmd `cmd:"" help:"Show or change the site's settings: who may sign up, and who may make invites. pisati serve can keep running."`
+	Health   healthCmd   `cmd:"" help:"Send GET /healthz to the running pisati serve, on server.internal_listen. Print nothing and exit 0 when it answers 200, which means that it runs and its database answers. Otherwise print why, and exit 1."`
+	Version  versionCmd  `cmd:"" help:"Print the version of Pisati."`
 }
 
 // errReported is the error of a command that has already reported why it
@@ -260,25 +268,38 @@ func report(w io.Writer, err error) {
 
 // problems returns each problem err reports, one a line, each a whole
 // sentence: it ends with a full stop, which takes the place of a trailing
-// ":". Each error a join holds is a problem of its own, and so is each of
-// a wrapped join's, with the wrapper's words before it. Any other error,
-// one from fmt.Errorf with several %w among them, is one problem, its
-// lines joined with spaces.
+// ":", but for a problem that is an *asWritten, which ends as it is. Each
+// error a join holds is a problem of its own, and so is each of a wrapped
+// join's, with the wrapper's words before it. Any other error, one from
+// fmt.Errorf with several %w among them, is one problem, its lines joined
+// with spaces.
 func problems(err error) []string {
 	var lines []string
-	for _, p := range leaves(err) {
-		p = strings.Join(strings.Fields(p), " ")
-		if p == "" {
+	for _, p := range separate(err) {
+		line := strings.Join(strings.Fields(p.msg), " ")
+		if line == "" {
 			continue
 		}
-		p = strings.TrimSuffix(p, ":")
-		if !strings.HasSuffix(p, ".") {
-			p += "."
+		if _, ends := errors.AsType[*asWritten](p.err); !ends {
+			line = strings.TrimSuffix(line, ":")
+			if !strings.HasSuffix(line, ".") {
+				line += "."
+			}
 		}
-		lines = append(lines, p)
+		lines = append(lines, line)
 	}
 	return lines
 }
+
+// asWritten is a problem that report writes as it is, with no full stop
+// added: an approved line that ends with a command to run, which a full
+// stop after it would seem part of. It wraps err.
+type asWritten struct {
+	err error
+}
+
+func (e *asWritten) Error() string { return e.err.Error() }
+func (e *asWritten) Unwrap() error { return e.err }
 
 // joined returns the errors err joins, when it is a join of separate
 // problems, as errors.Join makes: its message is theirs, a line each, and
@@ -331,16 +352,6 @@ func separate(err error) []problem {
 type problem struct {
 	msg string
 	err error
-}
-
-// leaves returns the messages of the separate problems err reports, as
-// separate says.
-func leaves(err error) []string {
-	var out []string
-	for _, p := range separate(err) {
-		out = append(out, p.msg)
-	}
-	return out
 }
 
 // say writes to stderr, w. A failure to write is not reported: stderr is
@@ -662,15 +673,39 @@ func loadMainKey(ctx context.Context, src config.SecretSource, creds fs.FS, dir 
 	return key, origin, nil
 }
 
-// openKeyring opens the keyring of the database in st with key, the main
-// key src gave. A key that does not decrypt the database's data keys is
-// reported with mainKeyMismatch.
-func openKeyring(ctx context.Context, h Host, st *state, src config.SecretSource, key crypto.MainKey, origin keyOrigin) (*crypto.Keyring, error) {
-	k, err := crypto.OpenKeyring(ctx, st.db, key, h.Clock, h.Rand)
+// openKeyring opens the keyring of the database db, in the state
+// directory dir, with key, the main key src gave, given every field Pisati
+// seals, so that a database that has lost its data keys, but holds values
+// they sealed, is refused rather than given new keys. A key that does not
+// decrypt the database's data keys is reported with mainKeyMismatch.
+func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src config.SecretSource, key crypto.MainKey,
+	origin keyOrigin,
+) (*crypto.Keyring, error) {
+	k, err := crypto.OpenKeyring(ctx, db, key, app.SealedFields()...)
 	if errors.Is(err, crypto.ErrMainKeyMismatch) {
-		return nil, mainKeyMismatch(err, src, st.dir, origin)
+		return nil, mainKeyMismatch(err, src, dir, origin)
 	}
 	return k, err
+}
+
+// newJobs returns the jobs Client of the database in st: River, running
+// the re-encryption of every field Pisati seals with keyring, reading h's
+// clock and random source, logging to log, and stopping within serve's
+// deadline. It queues jobs only until Run is called, as pisati keys
+// rotate's does.
+func newJobs(st *state, keyring *crypto.Keyring, h Host, log *slog.Logger) (*jobs.Client, error) {
+	reencrypt, err := crypto.NewReencrypter(keyring, app.SealedFields()...)
+	if err != nil {
+		return nil, err
+	}
+	workers := river.NewWorkers()
+	if err := river.AddWorkerSafely(workers, reencrypt); err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot register the worker that runs its re-encryption jobs, which is a "+
+			"bug in Pisati")
+	}
+	opts := jobs.DefaultOptions()
+	opts.Drain = drain
+	return jobs.New(jobs.Deps{Store: st.db, Workers: workers, Clock: h.Clock, Rand: h.Rand, Log: log, Options: opts})
 }
 
 // mainKeyMismatch is the error, around cause, for a main key that does
@@ -699,6 +734,9 @@ func mainKeyMismatch(cause error, src config.SecretSource, dir config.StateDir, 
 	case config.FromCredential:
 		return explain.New(cause, "the main key in the credential %[1]s cannot decrypt the data keys in this database. "+
 			"%[2]sPut that key in the credential %[1]s, or %[3]s", s.Name, needs, other)
+	case config.NoSecret:
+		return explain.New(cause, "the main key cannot decrypt the data keys in this database, and it came from no "+
+			"source at all, which is a bug in Pisati")
 	default:
 		// config.Load returns no other source: a bug.
 		return explain.New(cause, "the main key cannot decrypt the data keys in this database, and it came from a source "+

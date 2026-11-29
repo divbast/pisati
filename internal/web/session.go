@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 // Package web serves Pisati's website. Site holds every route, each
-// registered with Route, which declares who may use it, whether it is
+// registered with Site.Route, which declares who may use it, whether it is
 // cross-origin isolated and its body limit, behind one cache policy; it
 // renders the pages through templ, with text from package msg, and maps
 // each app.Error to its page with WriteError. SessionMiddleware loads
@@ -19,11 +19,23 @@ import (
 	"net/http"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/httpx"
 )
 
 // sessionKey keys the request's session in its context.
 type sessionKey struct{}
+
+// The messages SessionMiddleware logs a failure with, each answered 500.
+const (
+	loadFailed   = "session not read from the database, so the request was answered with status 500"
+	rotateFailed = "session not given a new ID, so the request was answered with status 500"
+)
+
+// agentChanged is the message SessionMiddleware warns with of a session's
+// request from another browser or system than the session signed in from.
+const agentChanged = "a session's request came from another browser or system than the one it signed in from; " +
+	"the session was kept"
 
 // SessionMiddleware loads the session that each request's session cookie
 // names, with sessions.Load, and hands it on in the request's context,
@@ -31,32 +43,66 @@ type sessionKey struct{}
 // https, a pisati cookie, which another host could have set, is not
 // read. A request without the cookie goes on with no session.
 //
-// It parses the cookie's value with app.ParseToken, once, here at the
+// It parses the cookie's value with auth.ParseToken, once, here at the
 // edge. A cookie that names no live session, being malformed, unknown,
 // destroyed or expired, is cleared with sessions.Clear's expiring cookie,
 // and the request goes on with no session. A malformed one never reaches
-// the database.
+// the database. Each such request whose ID Pisati never issued, or
+// issued longer ago than its cookie lives, is counted against its client
+// by bad, which warns of them as BadCookies says. A cookie of a session
+// that has ended, as sessions.Ended says, as a browser comes back with
+// after a sign-out or an hour away, is cleared and counted nowhere.
 //
-// When the session cannot be looked up, the database failing, the
-// failure is logged to log, once and without the cookie, and the request
-// is answered 500 with Cache-Control: no-store, its handler never called.
-// It is not served as signed out: a signed-in user would then be sent to
-// sign in again for the server's fault, which signing in would not mend,
-// and the cookie is left as it is, since it may well name a live
-// session. A failed touch fails nothing: sessions.Load serves the session
-// and logs it. A request whose context ends first, its client gone, is
-// answered with nothing and logged nowhere.
+// A session whose request comes from another browser or system than the
+// session signed in from, as auth.ReadAgent reads its User-Agent, is
+// logged to log at warn level, with the public IDs of the session and its
+// account and the two browsers and systems, and the session is kept: the
+// reading is coarse, and a browser may change how it names itself, as a
+// phone's desktop-site switch does. Each change is logged once: the
+// session's next request from the same one logs nothing, and only a
+// change to yet another, or back and then away again, logs again. The
+// middleware remembers this for 65,536 sessions at most, in memory, the
+// one heard from longest ago forgotten first.
 //
-// A nil sessions or log, or the zero Sessions, is a bug, and
-// SessionMiddleware panics on it.
-func SessionMiddleware(sessions *app.Sessions, log *slog.Logger) httpx.Middleware {
+// A session whose account's role has changed since it got its ID
+// (Session.RotateDue), as the operator's CLI changes it, is given a new
+// ID first, with sessions.Rotate, keeping its step-up: the answer sets
+// the new cookie, and the request goes on with the session under its new
+// ID, while the old one names no session any more. There is no grace
+// window for the old ID. A request that loaded the session before another
+// request rotated it, and finds at its own rotation that it has another ID
+// or has ended, goes on with no session and leaves its cookie as it is. A
+// request that comes with the old ID after the rotation finds no session,
+// and clears the cookie as for any other ID that names none, which can
+// overwrite the new cookie the rotating request's answer set: the browser
+// then signs in once more. That is the cost of browsers that send several
+// requests at once just after a role change.
+//
+// When the session cannot be looked up or given its new ID, the database
+// failing, the failure is logged to log, once and without the cookie, and
+// the request is answered 500 with Cache-Control: no-store, its handler
+// never called. It is not served as signed out: a signed-in user would
+// then be sent to sign in again for the server's fault, which signing in
+// would not mend, and the cookie is left as it is, since it may well name
+// a live session. A failed touch fails nothing: sessions.Load serves the
+// session and logs it. A request whose context ends first, its client
+// gone, is answered with nothing and logged nowhere.
+//
+// A nil sessions, bad or log, the zero Sessions, or a BadCookies that
+// NewBadCookies did not make, is a bug, and SessionMiddleware panics on
+// it.
+func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger) httpx.Middleware {
 	name := sessions.CookieName()
 	if name == "" {
 		panic("web.SessionMiddleware was given Sessions that app.NewSessions did not make, which is a bug in Pisati")
 	}
+	if !bad.made() {
+		panic("web.SessionMiddleware was given no BadCookies that web.NewBadCookies made, which is a bug in Pisati")
+	}
 	if log == nil {
 		panic("web.SessionMiddleware was given no logger, which is a bug in Pisati")
 	}
+	changes := newAgentChanges()
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// r.Cookie fails only with http.ErrNoCookie.
@@ -65,34 +111,89 @@ func SessionMiddleware(sessions *app.Sessions, log *slog.Logger) httpx.Middlewar
 				next.ServeHTTP(w, r)
 				return
 			}
+			ctx := r.Context()
+			// failed answers 500 for err, and reports whether it did, for
+			// the caller to log: not when the client has gone, as there is
+			// no one to answer then, and nothing went wrong to log.
+			failed := func(err error) bool {
+				if errors.Is(err, context.Canceled) {
+					return false
+				}
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+				return true
+			}
 			signedOut := func() {
 				expired := sessions.Clear()
 				http.SetCookie(w, &expired)
 				next.ServeHTTP(w, r)
 			}
-			t, ok := app.ParseToken(c.Value)
+			t, ok := auth.ParseToken(c.Value)
 			if !ok {
+				bad.seen(r)
 				signedOut()
 				return
 			}
-			sess, ok, err := sessions.Load(r.Context(), t)
+			sess, ok, err := sessions.Load(ctx, t)
 			if err != nil {
-				// The client has gone: there is no one to answer, and
-				// nothing went wrong to log.
-				if errors.Is(err, context.Canceled) {
+				if failed(err) {
+					log.ErrorContext(ctx, loadFailed, "error", err)
+				}
+				return
+			}
+			if !ok {
+				ended, err := sessions.Ended(ctx, t)
+				if err != nil {
+					if failed(err) {
+						log.ErrorContext(ctx, loadFailed, "error", err)
+					}
 					return
 				}
-				log.ErrorContext(r.Context(), "session not read from the database, so the request was answered with "+
-					"status 500", "error", err)
-				w.Header().Set("Cache-Control", "no-store")
-				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-				return
-			}
-			if !ok {
+				if !ended {
+					bad.seen(r)
+				}
 				signedOut()
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, sess)))
+			if sess.RotateDue() {
+				rotated, err := sessions.Rotate(ctx, sess, sess.Method(), app.StepUpKept)
+				if errors.Is(err, app.ErrSessionGone) {
+					// The ID names no session any more; its cookie is the
+					// other request's answer's to set.
+					next.ServeHTTP(w, r)
+					return
+				}
+				if err != nil {
+					if failed(err) {
+						log.ErrorContext(ctx, rotateFailed, "error", err)
+					}
+					return
+				}
+				http.SetCookie(w, &rotated)
+				// Our own cookie's value: it always parses.
+				t, _ = auth.ParseToken(rotated.Value)
+				if sess, ok, err = sessions.Load(ctx, t); err != nil {
+					if failed(err) {
+						log.ErrorContext(ctx, loadFailed, "error", err)
+					}
+					return
+				}
+				if !ok {
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			switch now := auth.ReadAgent(r.UserAgent()); {
+			case now == sess.Agent():
+				changes.back(sess.PublicID())
+			case changes.changed(sess.PublicID(), now):
+				signedIn := sess.Agent()
+				log.WarnContext(ctx, agentChanged, "account", sess.Account().PublicID.String(),
+					"session", sess.PublicID().String(), "signed_in_browser", signedIn.Browser.String(),
+					"signed_in_system", signedIn.System.String(), "browser", now.Browser.String(), "system",
+					now.System.String())
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, sessionKey{}, sess)))
 		})
 	}
 }

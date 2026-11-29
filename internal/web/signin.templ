@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// signInForm is the sign-in page: while the site offers passkeys, first
+// the passkey's ceremony, and a heading for the password's form below it,
+// each hidden until the passkey script shows them; then a plain form,
+// which works without script, posting a username and a password to
+// /login, and the next v carries, when it carries one. Each field says
+// what it is to the browser's password manager by its autocomplete, the
+// username's that the browser may fill a passkey in it too. After a
+// wrong attempt, or one held back, the page says so first, keeps the
+// username as it was typed, and never fills in the password: a username
+// and password that do not match are said first in the form, both fields
+// marked invalid and described by it, and anything else first on the
+// page. Below the
+// form, while the site has an OIDC provider, its button; and, while
+// anyone may sign up or apply, a link to the sign-up page. While the
+// operator has turned password sign-in off, the page has neither the
+// password's form nor its heading.
+templ signInForm(l msg.Lang, v signInView) {
+	<h1>{ msg.SignInTitle(l) }</h1>
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
+	}
+	if v.passkeys {
+		@passkeyForm(l, v.passkey)
+		if !v.noPassword {
+			<h2 hidden data-passkey-shown>{ msg.PasswordSignInHeading(l) }</h2>
+		}
+	}
+	if !v.noPassword {
+		<form method="post" action="/login">
+			if v.next != "" {
+				<input type="hidden" name="next" value={ v.next }/>
+			}
+			if v.wrong != "" {
+				<p id="sign-in-error" role="alert">{ v.wrong }</p>
+			}
+			<div>
+				<label for="username">{ msg.UsernameLabel(l) }</label>
+				<input
+					id="username"
+					name="username"
+					type="text"
+					if v.passkeys {
+						autocomplete="username webauthn"
+					} else {
+						autocomplete="username"
+					}
+					required
+					if v.wrong != "" {
+						aria-invalid="true"
+						aria-describedby="sign-in-error"
+					}
+					if v.username != "" {
+						value={ v.username }
+					}
+				/>
+			</div>
+			<div>
+				<label for="password">{ msg.PasswordLabel(l) }</label>
+				<input
+					id="password"
+					name="password"
+					type="password"
+					autocomplete="current-password"
+					required
+					if v.wrong != "" {
+						aria-invalid="true"
+						aria-describedby="sign-in-error"
+					}
+				/>
+			</div>
+			<button type="submit">{ msg.SignInButton(l) }</button>
+		</form>
+	}
+	if v.provider != "" {
+		@providerButton(templ.SafeURL(oidcStartPath), v.next, "", "", msg.ProviderSignInButton(l, v.provider))
+	}
+	if v.signUp {
+		<p><a href={ templ.SafeURL(signupPath) }>{ msg.SignUpLink(l) }</a></p>
+	}
+}
+
+// codeForm is a sign-in's second step: a plain form posting the one code
+// field to /login/code, with the next v carries, when it carries one. The
+// field takes a TOTP code or a recovery code, which holds letters, so it
+// asks for no numeric keypad; its autocomplete lets the browser fill in a
+// code it has; a phone's keyboard neither capitalises nor corrects it.
+// What was wrong with the code before, if anything, is said beside it, the
+// field then marked invalid and described by it first; anything else,
+// as a wait, comes first. For an
+// account that holds a passkey, the passkey's ceremony follows, in place
+// of the code, its button hidden until the passkey script shows it.
+templ codeForm(l msg.Lang, v codeView) {
+	<h1>{ msg.SecondStepTitle(l) }</h1>
+	<p id="code-intro">{ msg.SecondStepIntro(l) }</p>
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
+	}
+	<form method="post" action="/login/code">
+		if v.next != "" {
+			<input type="hidden" name="next" value={ v.next }/>
+		}
+		<div>
+			<label for="code">{ msg.CodeLabel(l) }</label>
+			@fieldProblem("code-error", v.codeProblem)
+			<input
+				id="code"
+				name="code"
+				type="text"
+				autocomplete="one-time-code"
+				autocapitalize="none"
+				spellcheck="false"
+				if v.codeProblem != "" {
+					aria-invalid="true"
+					aria-describedby="code-error code-intro"
+				} else {
+					aria-describedby="code-intro"
+				}
+				required
+			/>
+		</div>
+		<button type="submit">{ msg.SignInButton(l) }</button>
+	</form>
+	if v.passkeys {
+		@passkeyForm(l, v.passkey)
+	}
+}
+
+// provePasskey asks for the account's passkey, after a password that was
+// right, for an account with a passkey and no TOTP key, which a password
+// alone never reaches: the passkey's ceremony, which then signs in on its
+// own, carrying the next v carries. Its button is hidden: the passkey
+// script shows it, once it can run the ceremony, and a browser without
+// script sees the heading alone.
+templ provePasskey(l msg.Lang, v passkeyView) {
+	<h1>{ msg.ProveTitle(l) }</h1>
+	@passkeyForm(l, v)
+}
+
+// startOver is the page of a step that has ended: why, and a link to sign
+// in again from the first step.
+templ startOver(l msg.Lang) {
+	<h1>{ msg.StartOverTitle(l) }</h1>
+	<p>{ msg.StartOverBody(l) }</p>
+	<p><a href="/login">{ msg.SignInLink(l) }</a></p>
+}

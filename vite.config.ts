@@ -12,6 +12,7 @@ import { browserslistToTargets } from "lightningcss";
 import { defineConfig, loadEnv, type ConfigEnv, type Plugin, type UserConfig } from "vite-plus";
 
 import { devServerURL } from "./vite.devserver.ts";
+import { legalNotice, readIfThere } from "./vite.notice.ts";
 
 // The browsers package.json's browserslist names, read once, so the
 // stylesheets and the scripts are built for the same ones.
@@ -194,8 +195,14 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     rolldownOptions: {
       // The stylesheet is an entry of its own, so a page links it with no
-      // script at all.
-      input: ["web/css/layers.css", "web/ts/main.ts"],
+      // script at all; so are password.ts and passkey.ts, which only the
+      // pages that set a password, or run a passkey ceremony, load.
+      input: ["web/css/layers.css", "web/ts/main.ts", "web/ts/password.ts", "web/ts/passkey.ts"],
+      // A bundle of a package's code or data carries its terms.
+      output: {
+        postBanner: ({ moduleIds }: Readonly<{ moduleIds: readonly string[] }>) =>
+          legalNotice(moduleIds, readIfThere),
+      },
     },
   },
   server: {
@@ -207,7 +214,7 @@ export default defineConfig({
   },
   test: {
     environment: "happy-dom",
-    include: ["web/ts/**/*.test.ts", "vite.config.test.ts"],
+    include: ["web/ts/**/*.test.ts", "vite.*.test.ts"],
     // The stylesheets as they are written, for the tests that read them.
     css: { include: [/\/web\/css\/[^/]+\.css(?:\?raw)?$/u] },
   },
@@ -263,7 +270,7 @@ export default defineConfig({
             {
               from: "package",
               package: "playwright-core",
-              name: ["BrowserContext", "Cookie", "Locator", "Page", "Response"],
+              name: ["BrowserContext", "CDPSession", "Cookie", "Locator", "Page", "Response"],
             },
             // Playwright's fixtures take the four as one argument.
             {

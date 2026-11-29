@@ -52,10 +52,49 @@ func TestHelp(t *testing.T) {
 		}
 		for _, want := range []string{
 			"Usage: pisati <command>", "serve", "migrate", "backup <dest>", "restore <src>",
-			"keys rewrap --new-main-key-file=PATH", "keys rotate", "health", "version",
+			"keys rewrap --new-main-key-file=PATH", "keys rotate", "user create <username>", "user reset <username>",
+			"--methods", "user list", "user show <username>",
+			"user role <username> <role>", "user disable <username>", "user enable <username>",
+			"user transfer-owner <username>", "user sign-out [<username>]", "--all", "user delete <username>", "invite create", "invite list",
+			"invite revoke <id>", "signup list", "signup approve <username>", "signup decline <username>", "settings show",
+			"settings set <name> <value>", "health", "version",
 		} {
 			if !strings.Contains(r.stdout, want) {
 				t.Errorf("pisati %q: the help does not name %q:\n%s", args, want, r.stdout)
+			}
+		}
+	}
+}
+
+// TestLinkCommandsHelp: each link command's help names its flags, and
+// what it does, and the reset's says when it takes effect without --now,
+// and what --now is for.
+func TestLinkCommandsHelp(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"user", "create", "--help"}, []string{
+			"--role=\"user\"", "The link works once, for 24 hours.", "user, trusted, admin or owner",
+			"The role owner is given only while the site has no owner.",
+		}},
+		{[]string{"user", "reset", "--help"}, []string{
+			"--methods", "--now", "Without --now, nothing changes until the link is used: until then, every way the " +
+				"account signs in now keeps working.",
+			"With --now, the reset happens at once: every session of the account ends, and what was reset stops working.",
+			"Use --now when you think someone else can sign in to the account.",
+		}},
+	} {
+		r := newSite(t).run(t, tc.args...)
+		if r.code != 0 {
+			t.Errorf("pisati %q = %d, want 0", tc.args, r.code)
+		}
+		// kong wraps the help to the terminal's width: the words are
+		// judged with every run of space made one.
+		said := strings.Join(strings.Fields(r.stdout), " ")
+		for _, want := range tc.want {
+			if !strings.Contains(said, want) {
+				t.Errorf("pisati %q does not say %q:\n%s", tc.args, want, r.stdout)
 			}
 		}
 	}

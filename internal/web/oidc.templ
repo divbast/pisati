@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// providerRedirect is the page that sends the browser to the OIDC
+// provider: the layout's meta refresh goes there at once, and its one
+// link, text, goes there too, for a browser that does not follow the
+// refresh.
+templ providerRedirect(text, to string) {
+	<h1><a href={ templ.SafeURL(to) }>{ text }</a></h1>
+}
+
+// providerButton is a plain form posting to action, with the next it
+// carries, when it carries one, and a hidden field of name and value,
+// when name is not "", whose one button says text.
+templ providerButton(action templ.SafeURL, next, name, value, text string) {
+	<form method="post" action={ action }>
+		if next != "" {
+			<input type="hidden" name="next" value={ next }/>
+		}
+		if name != "" {
+			<input type="hidden" name={ name } value={ value }/>
+		}
+		<button type="submit">{ text }</button>
+	</form>
+}
+
+// chooseContent is the page where a first sign-in with the provider
+// chooses a username: while sign-up needs approval, the application's
+// heading, the sentence that says an admin looks at each one, the
+// username and the note; otherwise why a username is asked for, and the
+// username alone. Each says beside it what was wrong with it.
+templ chooseContent(l msg.Lang, v chooseView) {
+	if v.note {
+		<h1>{ msg.SignupTitle(l) }</h1>
+		<p id="signup-intro">{ msg.SignupApprovalIntro(l) }</p>
+	} else {
+		<h1>{ msg.ChooseUsernameTitle(l) }</h1>
+		<p>{ msg.ChooseUsernameIntro(l, v.name) }</p>
+	}
+	<form method="post" action={ templ.SafeURL(oidcUsernamePath) }>
+		if v.next != "" {
+			<input type="hidden" name="next" value={ v.next }/>
+		}
+		@usernameInput(l, v.username)
+		if v.note {
+			@noteInput(l, v.noteField)
+			<button type="submit">{ msg.ApplyButton(l) }</button>
+		} else {
+			<button type="submit">{ msg.ContinueButton(l) }</button>
+		}
+	</form>
+}
+
+// providerSection is the security page's part for the OIDC provider,
+// named v.provider, under a heading of its name: while the account is
+// linked, that it is, and the form that unlinks it; otherwise the form
+// that links it. Each asks first for the current credential, as a change
+// of a passkey does, and its button is described by the heading, which
+// says what it links. What was wrong with a form is said beside it.
+templ providerSection(l msg.Lang, v accountView) {
+	<section aria-labelledby="provider-heading">
+		<h2 id="provider-heading">{ v.provider }</h2>
+		if v.linked {
+			<p>{ msg.ProviderLinked(l, v.provider) }</p>
+			@changePasskeyForm(l, v, accountUnlinkPath, unlinkProviderForm, msg.UnlinkButton(l), "provider-heading")
+		} else {
+			@changePasskeyForm(l, v, accountLinkPath, linkProviderForm, msg.LinkButton(l), "provider-heading")
+		}
+	</section>
+}

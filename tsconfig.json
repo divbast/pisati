@@ -30,7 +30,9 @@
     "test/browser",
     "vite.config.ts",
     "vite.devserver.ts",
+    "vite.notice.ts",
     "vite.config.test.ts",
+    "vite.notice.test.ts",
     "stylelint.config.mjs"
   ]
 }

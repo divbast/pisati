@@ -14,8 +14,8 @@ import (
 // the tests.
 const (
 	day      = 24 * time.Hour
-	idle     = 7 * day
-	absolute = 30 * day
+	idle     = time.Hour
+	absolute = day
 	touch    = time.Minute
 	stepUp   = 10 * time.Minute
 )
@@ -41,26 +41,26 @@ func TestEvaluateSession(t *testing.T) {
 		{"just created", now, now, auth.Live{TouchDue: false}},
 		{"seen just under a minute ago", ago(time.Hour), ago(touch - time.Nanosecond), auth.Live{TouchDue: false}},
 		{"seen a minute ago", ago(time.Hour), ago(touch), auth.Live{TouchDue: true}},
-		{"seen an hour ago", ago(2 * time.Hour), ago(time.Hour), auth.Live{TouchDue: true}},
-		{"idle just under 7 days", ago(8 * day), ago(idle - time.Nanosecond), auth.Live{TouchDue: true}},
-		{"idle 7 days", ago(8 * day), ago(idle), auth.IdleExpired{}},
-		{"idle 8 days", ago(9 * day), ago(8 * day), auth.IdleExpired{}},
-		{"just under 30 days old, seen now", ago(absolute - time.Nanosecond), now, auth.Live{TouchDue: false}},
-		{"just under 30 days old, seen an hour ago", ago(absolute - time.Nanosecond), ago(time.Hour), auth.Live{TouchDue: true}},
-		{"30 days old, seen now", ago(absolute), now, auth.AbsoluteExpired{}},
-		{"31 days old, seen an hour ago", ago(31 * day), ago(time.Hour), auth.AbsoluteExpired{}},
-		{"past both limits: the absolute one is reported", ago(40 * day), ago(idle), auth.AbsoluteExpired{}},
+		{"seen half an hour ago", ago(2 * time.Hour), ago(30 * time.Minute), auth.Live{TouchDue: true}},
+		{"idle just under an hour", ago(2 * time.Hour), ago(idle - time.Nanosecond), auth.Live{TouchDue: true}},
+		{"idle an hour", ago(2 * time.Hour), ago(idle), auth.IdleExpired{}},
+		{"idle two hours", ago(3 * time.Hour), ago(2 * time.Hour), auth.IdleExpired{}},
+		{"just under a day old, seen now", ago(absolute - time.Nanosecond), now, auth.Live{TouchDue: false}},
+		{"just under a day old, seen half an hour ago", ago(absolute - time.Nanosecond), ago(30 * time.Minute), auth.Live{TouchDue: true}},
+		{"a day old, seen now", ago(absolute), now, auth.AbsoluteExpired{}},
+		{"two days old, seen half an hour ago", ago(2 * day), ago(30 * time.Minute), auth.AbsoluteExpired{}},
+		{"past both limits: the absolute one is reported", ago(3 * day), ago(idle), auth.AbsoluteExpired{}},
 		{"the same instants in another zone", ago(time.Hour).In(sydney), ago(touch).In(sydney), auth.Live{TouchDue: true}},
-		{"judged in another zone", ago(absolute).In(sydney), ago(time.Hour).In(sydney), auth.AbsoluteExpired{}},
+		{"judged in another zone", ago(absolute).In(sydney), ago(30 * time.Minute).In(sydney), auth.AbsoluteExpired{}},
 		// The clock has moved back: a time after now counts as no time
 		// since, so no touch is due, which would move LastSeen backwards.
 		{"seen a second from now", ago(time.Hour), now.Add(time.Second), auth.Live{TouchDue: false}},
 		{"created and seen a second from now", now.Add(time.Second), now.Add(time.Second), auth.Live{TouchDue: false}},
-		{"created a day from now, seen an hour ago", now.Add(day), ago(time.Hour), auth.Live{TouchDue: false}},
+		{"created a day from now, seen half an hour ago", now.Add(day), ago(30 * time.Minute), auth.Live{TouchDue: false}},
 		// A time after now does not keep alive a session that the other
 		// time has expired.
-		{"31 days old, seen a second from now", ago(31 * day), now.Add(time.Second), auth.AbsoluteExpired{}},
-		{"created a day from now, idle 8 days", now.Add(day), ago(8 * day), auth.IdleExpired{}},
+		{"two days old, seen a second from now", ago(2 * day), now.Add(time.Second), auth.AbsoluteExpired{}},
+		{"created a day from now, idle two hours", now.Add(day), ago(2 * time.Hour), auth.IdleExpired{}},
 		// The zero time is long past every limit.
 		{"the zero SessionTimes", time.Time{}, time.Time{}, auth.AbsoluteExpired{}},
 		{"never seen", ago(time.Hour), time.Time{}, auth.IdleExpired{}},

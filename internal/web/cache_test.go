@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
 )
 
 // TestCachePolicy holds each row of the caching table to a response of
@@ -14,13 +17,9 @@ import (
 func TestCachePolicy(t *testing.T) {
 	t.Parallel()
 
-	p := newPisati(t, options{store: newStore(t)})
+	p := newPisati(t, options{})
 	live := p.sessions
-	session, err := live.Renew(t.Context(), 3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signedIn := []*http.Cookie{requestCookie(session.Name, session.Value)}
+	signedIn := []*http.Cookie{p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)}
 	stale := []*http.Cookie{requestCookie(live.CookieName(), unknownValue(t))}
 	staticFile := "/static/" + script
 
@@ -35,14 +34,19 @@ func TestCachePolicy(t *testing.T) {
 		// A signed-out visitor's pages, and every 404, may be kept by any
 		// cache for 5 minutes, apart for each set of cookies.
 		{name: "the home page", req: request{target: "/"}, status: http.StatusOK, want: publicPage},
-		{name: "the sign-in page", req: request{target: "/login"}, status: http.StatusOK, want: publicPage},
-		{name: "HEAD of a page", req: request{method: http.MethodHead, target: "/login"}, status: http.StatusOK, want: publicPage},
+		{name: "HEAD of a page", req: request{method: http.MethodHead, target: "/"}, status: http.StatusOK, want: publicPage},
 		{name: "a page not found", req: request{target: "/nothing-here"}, status: http.StatusNotFound, want: publicPage},
 		{name: "a static file not found", req: request{target: "/static/assets/gone-0000.js"}, status: http.StatusNotFound, want: publicPage},
 
 		// The build's files keep their own caching, for every visitor.
 		{name: "a static file", req: request{target: staticFile}, status: http.StatusOK, want: immutable},
 		{name: "a static file, signed in", req: request{target: staticFile, cookies: signedIn}, status: http.StatusOK, want: immutable},
+
+		// The sign-in's pages, whose answers depend on the site's settings
+		// and the browser's flow, are kept by no cache, signed out too.
+		{name: "the sign-in page", req: request{target: "/login"}, status: http.StatusOK, want: noStore},
+		{name: "HEAD of the sign-in page", req: request{method: http.MethodHead, target: "/login"}, status: http.StatusOK, want: noStore},
+		{name: "the second step without a flow", req: request{target: "/login/code"}, status: http.StatusSeeOther, want: noStore},
 
 		// A signed-in visitor's answers are theirs alone.
 		{name: "a page, signed in", req: request{target: "/", cookies: signedIn}, status: http.StatusOK, want: noStore},
@@ -66,7 +70,7 @@ func TestCachePolicy(t *testing.T) {
 			name: "a 416", req: request{target: staticFile, header: map[string]string{"Range": "bytes=100000-"}},
 			status: http.StatusRequestedRangeNotSatisfiable, want: noStore,
 		},
-		{name: "the 501 of signing in", req: request{method: http.MethodPost, target: "/login", body: "username=a&password=b"}, status: http.StatusNotImplemented, want: noStore},
+		{name: "a wrong sign-in", req: request{method: http.MethodPost, target: "/login", body: "username=a&password=b"}, status: http.StatusOK, want: noStore},
 	}
 	for _, tt := range tests {
 		w := p.do(tt.req)
@@ -96,12 +100,8 @@ func TestCachePolicy(t *testing.T) {
 func TestCachePolicyKeepsOnlyTheStaticFilesOwn(t *testing.T) {
 	t.Parallel()
 
-	p := newPisati(t, options{store: newStore(t)})
-	session, err := p.sessions.Renew(t.Context(), 4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signedIn := []*http.Cookie{requestCookie(session.Name, session.Value)}
+	p := newPisati(t, options{})
+	signedIn := []*http.Cookie{p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)}
 	site := p.h
 	p.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
@@ -126,5 +126,45 @@ func TestCachePolicyKeepsOnlyTheStaticFilesOwn(t *testing.T) {
 		{name: "a static file's range not satisfiable", req: request{target: "/static/" + script, header: map[string]string{"Range": "bytes=100000-"}}, want: noStore},
 	} {
 		wantCache(t, p.do(tt.req), tt.want, tt.name)
+	}
+}
+
+// TestRobotsTag holds the pages no search engine should keep to
+// X-Robots-Tag: noindex, nofollow: every response to a signed-in visitor,
+// and every page its route marks as holding a token or a flow, signed out
+// too. Public pages carry none.
+func TestRobotsTag(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	signedIn := []*http.Cookie{p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)}
+	_, _, link := p.created(t, "ursa")
+	_, invite := p.operatorInvite(1)
+
+	tests := []struct {
+		name string
+		req  request
+		want string
+	}{
+		{name: "the home page, signed out", req: request{target: "/"}},
+		{name: "a page not found, signed out", req: request{target: "/nothing-here"}},
+		{name: "the sign-in page", req: request{target: "/login"}, want: "noindex, nofollow"},
+		{name: "the second step without a flow", req: request{target: "/login/code"}, want: "noindex, nofollow"},
+		{name: "the home page, signed in", req: request{target: "/", cookies: signedIn}, want: "noindex, nofollow"},
+		{name: "the account page, signed in", req: request{target: "/account", cookies: signedIn}, want: "noindex, nofollow"},
+		{name: "a 404, signed in", req: request{target: "/nothing-here", cookies: signedIn}, want: "noindex, nofollow"},
+		{name: "a one-time link's page", req: request{target: link}, want: "noindex, nofollow"},
+		{name: "a one-time link that does not work", req: request{target: "/link/" + aToken}, want: "noindex, nofollow"},
+		{name: "the setup page", req: request{target: "/setup"}, want: "noindex, nofollow"},
+		{name: "the sign-up page", req: request{target: "/signup"}, want: "noindex, nofollow"},
+		{name: "an invite's page", req: request{target: "/invite/" + invite.Reveal()}, want: "noindex, nofollow"},
+		{name: "an invite that does not work", req: request{target: "/invite/" + aToken}, want: "noindex, nofollow"},
+		{name: "the invites page", req: request{target: "/account/invites", cookies: signedIn}, want: "noindex, nofollow"},
+	}
+	for _, tt := range tests {
+		w := p.do(tt.req)
+		if got := w.Header().Get("X-Robots-Tag"); got != tt.want {
+			t.Errorf("%s: X-Robots-Tag %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }

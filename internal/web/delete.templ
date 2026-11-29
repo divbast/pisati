@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// deleteContent is the delete page: what a deletion does, and that it
+// cannot be undone; the link to the export, offered first; then, for the
+// site's owner, why it cannot be deleted, and no form; for any other
+// account, the plain form that asks for its username, what was wrong
+// with it beside the field, and the button that deletes the account.
+templ deleteContent(l msg.Lang, v deleteView) {
+	<h1>{ msg.DeleteTitle(l) }</h1>
+	<p>{ msg.DeleteIntro(l) }</p>
+	<p><a href={ templ.SafeURL(accountExportPath) }>{ msg.DeleteExportFirst(l) }</a></p>
+	if v.owner {
+		<p role="alert">{ msg.DeleteOwner(l) }</p>
+	} else {
+		<form method="post" action={ templ.SafeURL(accountDeletePath) }>
+			<div>
+				<label for="delete-username">{ msg.DeleteConfirmLabel(l) }</label>
+				if v.problem != "" {
+					<p id="delete-username-error" role="alert">{ v.problem }</p>
+				}
+				<input
+					id="delete-username"
+					name={ string(deleteNameField) }
+					type="text"
+					autocomplete="username"
+					autocapitalize="none"
+					spellcheck="false"
+					required
+					if v.problem != "" {
+						aria-invalid="true"
+						aria-describedby="delete-username-error"
+					}
+				/>
+			</div>
+			<button type="submit">{ msg.DeleteButton(l) }</button>
+		</form>
+	}
+}
+
+// deletedContent is the page a deletion answers with: the account is
+// gone, and everything in it.
+templ deletedContent(l msg.Lang) {
+	<h1>{ msg.DeletedTitle(l) }</h1>
+	<p>{ msg.DeletedBody(l) }</p>
+}

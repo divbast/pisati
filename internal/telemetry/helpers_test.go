@@ -79,7 +79,7 @@ func shutdown(t *testing.T, p telemetry.Providers) {
 	}
 }
 
-// route registers h on mux at pattern as web.Route does: the handler it
+// route registers h on mux at pattern as web.Site.Route does: the handler it
 // registers reports the matched route before anything else.
 func route(mux *http.ServeMux, pattern string, h http.HandlerFunc) {
 	mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +102,7 @@ func request(t *testing.T, method, target string) *http.Request {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), method, target, http.NoBody)
 	req.RemoteAddr = clientPeer
-	req.Header.Set("Cookie", "pisati-session=quokka-cookie")
+	req.Header.Set("Cookie", "sid=quokka-cookie")
 	req.Header.Set("User-Agent", "probe/1.0")
 	req.Header.Set("Traceparent", "00-"+clientTrace+"-"+clientSpan+"-01")
 	return req

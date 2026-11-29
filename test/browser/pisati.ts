@@ -3,18 +3,49 @@
 
 // pisati serve, run for one browser test: started from the binary just
 // browser builds, with an environment of its own, on free loopback ports,
-// and stopped as an engine stops the image.
+// with the accounts the test asks for, given a setup token unless the
+// test asks for none, and stopped as an engine stops the image.
 
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, open } from "node:fs/promises";
+import { mkdir, open, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
+
+import { providerOf, type OIDC } from "./oidc.ts";
+import { run, seed, type Ran, type User } from "./users.ts";
+
+/**
+ * Whether a test's Pisati is given a setup token: "token", a new one, in
+ * a file setup.token_file names, so that its pages serve while it has no
+ * owner, as every test's but one's do; or "none", so that, with no owner
+ * set up, every page says the site is not set up yet.
+ */
+export type SetUp = "token" | "none";
+
+/**
+ * The host a test's Pisati is served at, which its base URL names:
+ * "127.0.0.1", as most tests' is; or "localhost", a domain name, as a
+ * passkey's ceremony needs, which a browser refuses on an address.
+ */
+export type Host = "127.0.0.1" | "localhost";
 
 /** A Pisati serving one test. */
 export interface Pisati {
   /** Where it serves its pages, and the base URL it is set to. */
   readonly url: string;
+  /**
+   * The setup token it was given, as the operator gives it to the
+   * visitor: 32 random bytes in base64; "" when it was given none.
+   */
+  readonly setupToken: string;
+  /**
+   * Runs a pisati command with args, from the same binary and in the same
+   * environment, beside the serve that runs, as the operator runs one,
+   * and resolves once it ends.
+   */
+  readonly run: (args: readonly string[]) => Promise<Ran>;
 }
 
 /** How long Pisati has to answer /healthz once started. */
@@ -81,15 +112,21 @@ async function healthy(healthz: string): Promise<boolean> {
 }
 
 /**
- * Waits until healthz answers 200, failing when child exits first or
- * the deadline, a time as Date.now() gives it, passes.
+ * Waits until healthz answers 200 while child still runs, failing when
+ * child exits first or the deadline, a time as Date.now() gives it,
+ * passes. child is asked of before and after each answer: a port another
+ * test's Pisati holds answers healthz too, and a child that lost the race
+ * for it has exited.
  */
 async function waitUntilHealthy(
   child: ChildProcess,
   healthz: string,
   deadline: number,
 ): Promise<void> {
-  if (await healthy(healthz)) {
+  if (exited(child)) {
+    throw new Error(`pisati serve exited before it was healthy, with ${describeExit(child)}`);
+  }
+  if ((await healthy(healthz)) && !exited(child)) {
     return;
   }
   if (exited(child)) {
@@ -165,23 +202,50 @@ async function stop(child: ChildProcess): Promise<void> {
 }
 
 /**
+ * The environment setUp gives Pisati, in dir, and the token it holds:
+ * for "token", a new setup token in the file setup-token, mode 0600, as
+ * openssl rand -base64 32 writes one, which PISATI_SETUP_TOKEN_FILE names;
+ * for "none", nothing.
+ */
+async function setupTokenOf(
+  setUp: SetUp,
+  dir: string,
+): Promise<{ readonly env: Readonly<Record<string, string>>; readonly token: string }> {
+  if (setUp === "none") {
+    return { env: {}, token: "" };
+  }
+  const token = randomBytes(32).toString("base64");
+  const file = join(dir, "setup-token");
+  await writeFile(file, `${token}\n`, { mode: 0o600 });
+  return { env: { PISATI_SETUP_TOKEN_FILE: file }, token };
+}
+
+/**
  * Runs pisati serve from binary in dir, for use, then stops it. Its
  * environment is only what it is given here: the base URL, both
- * listeners on loopback, the state directory, and an empty configuration
+ * listeners on loopback, the state directory, an empty configuration
  * directory, so that it reads nothing from /etc/pisati or the suite's
- * own environment. What it logs goes to pisati.log in dir.
+ * own environment, the setup token setUp gives it, if any, and the OIDC
+ * provider oidc names, if any. Its base
+ * URL names host, and it listens on 127.0.0.1 whatever host is. What it
+ * logs goes to pisati.log in dir. It starts with users, which seed writes
+ * into its database first, with browserseed from seeder.
  */
 export async function serve(
   binary: string,
+  seeder: string,
   dir: string,
+  given: Readonly<{ users: readonly User[]; setUp: SetUp; host: Host; oidc: OIDC | null }>,
   use: (p: Pisati) => Promise<void>,
 ): Promise<void> {
   const [publicPort, internalPort] = await freePorts();
-  const url = `http://127.0.0.1:${publicPort}`;
+  const url = `http://${given.host}:${publicPort}`;
   const state = join(dir, "state");
   const configuration = join(dir, "configuration");
   await mkdir(state, { mode: 0o700 });
   await mkdir(configuration, { mode: 0o700 });
+  const setup = await setupTokenOf(given.setUp, dir);
+  const provider = await providerOf(given.oidc, dir);
   const log = await open(join(dir, "pisati.log"), "w", 0o600);
   try {
     const env = {
@@ -190,7 +254,10 @@ export async function serve(
       PISATI_SERVER_LISTEN: `127.0.0.1:${publicPort}`,
       PISATI_SERVER_INTERNAL_LISTEN: `127.0.0.1:${internalPort}`,
       PISATI_STORAGE_STATE_DIR: state,
+      ...setup.env,
+      ...provider,
     };
+    await seed(binary, seeder, env, state, given.users);
     const { child, fault } = await start(binary, env, log.fd);
     try {
       await waitUntilHealthy(
@@ -198,7 +265,7 @@ export async function serve(
         `http://127.0.0.1:${internalPort}/healthz`,
         Date.now() + startWithin,
       );
-      await use({ url });
+      await use({ url, setupToken: setup.token, run: (args) => run(binary, args, env) });
       if (exited(child)) {
         throw new Error(`pisati serve stopped during the test, with ${describeExit(child)}`);
       }

@@ -25,10 +25,11 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/jobs"
+	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web"
@@ -36,14 +37,16 @@ import (
 
 const (
 	// drain is the one deadline a stop has, from the signal: the two
-	// listeners, the job worker and the session sweeper finish what they
-	// have within it, and telemetry sends what it holds in the time left.
-	// The job worker keeps the last second of it to record the outcomes
-	// of the jobs it cut off (jobs.Options.Reserve).
+	// listeners, the jobs and the sweeps finish what they have within it,
+	// and telemetry sends what it holds in the time left. River ends the
+	// contexts of the jobs still running a second before it, and keeps
+	// that second to record their outcomes (jobs.Options.Reserve).
 	drain = 8 * time.Second
-	// sessionSweepEvery is how often serve deletes the sessions that have
-	// expired, after a first sweep as it starts.
-	sessionSweepEvery = 10 * time.Minute
+	// sweepEvery is how often serve deletes what has run out: the
+	// sessions that have expired, the security log's events past their
+	// retention, and the accounts never set up in time. Each sweep runs a
+	// first time as serve starts, before it serves anything.
+	sweepEvery = 10 * time.Minute
 	// checkWithin bounds /healthz's read of the database.
 	checkWithin = 2 * time.Second
 )
@@ -68,7 +71,7 @@ func (serveCmd) Run(ctx context.Context, h Host) error {
 }
 
 // serve checks and wires everything, and then serves the public listener,
-// the internal listener, the job worker and the session sweeper together
+// the internal listener, the jobs and the sweeps together
 // until ctx ends or one of them fails. Nothing listens or runs until every
 // check has passed, so a refusal never leaves Pisati half started. A stop
 // during the start is no failure: serve returns nil then. It records in l
@@ -93,6 +96,15 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 	}))
 
 	warnWithoutProxy(ctx, cfg.Server, log)
+	// Read before the state directory is touched, so that a token refused
+	// leaves nothing done; and the OIDC provider's client secret, the zero
+	// Secret with no provider, beside it, so that one start reports what is
+	// wrong with both.
+	token, tokenErr := loadSetupToken(ctx, cfg.Setup.Token, creds, log)
+	secret, secretErr := loadClientSecret(ctx, cfg.OIDC.ClientSecret, creds, log)
+	if err := errors.Join(tokenErr, secretErr); err != nil {
+		return ignoreStop(ctx, err)
+	}
 
 	st, err := openServingState(ctx, cfg.Storage.StateDir, l)
 	if err != nil {
@@ -105,7 +117,7 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 			log.InfoContext(ctx, "stopped")
 		}
 	}()
-	r, err = start(ctx, h, cfg, creds, st, log, l)
+	r, err = start(ctx, h, cfg, creds, secrets{token: token, client: secret}, st, log, l)
 	if err != nil {
 		return ignoreStop(ctx, err)
 	}
@@ -382,40 +394,206 @@ type running struct {
 	telStopping          *atomic.Bool
 	public, internal     *http.Server
 	publicLn, internalLn net.Listener
-	worker               *jobs.Worker
-	sessions             *app.Sessions
+	// jobs runs the jobs queued in the database, on River.
+	jobs *jobs.Client
+	// sweeps are what serve sweeps, in the order it sweeps them.
+	sweeps []app.Sweep
+}
+
+// secrets are the secrets serve reads before it touches the state
+// directory: the setup token, the zero SetupToken for none, and the OIDC
+// provider's client secret, the zero Secret for no provider.
+type secrets struct {
+	token  auth.SetupToken
+	client config.Secret
 }
 
 // start makes everything serve runs, in the database st has open: the
-// keyring, the job worker, with the leases a stopped run left released,
-// the sessions, telemetry, both listeners' handlers, and, last, the two
-// listeners. On an error it leaves nothing open but st.
-func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *state, log *slog.Logger, l *life) (_ *running, err error) {
+// keyring, the jobs Client, the sessions, the key the security log is
+// chained under and the security log, the accounts,
+// the settings, which it logs as they are at start, the flows, the
+// credentials, the sign-in throttle, the password pepper and hasher, the
+// sign-in, the notices, the one-time links, the setup page's use case,
+// given token, the sign-up and the invites, and the count of session
+// cookies that name no session,
+// with a first round of their sweeps; then it logs what the operator
+// should know of the setup page (setupLine), and makes telemetry, both
+// listeners' handlers, and, last, the two listeners. On an error it
+// leaves nothing open but st.
+func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given secrets, st *state, log *slog.Logger,
+	l *life,
+) (_ *running, err error) {
+	token := given.token
 	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
 	if err != nil {
 		return nil, err
 	}
-	keyring, err := openKeyring(ctx, h, st, cfg.Keys.MainKey, key, origin)
+	keyring, err := openKeyring(ctx, st.db, st.dir, cfg.Keys.MainKey, key, origin)
 	if err != nil {
 		return nil, err
 	}
-	reencrypt, err := crypto.NewReencrypter(keyring)
+	queue, err := newJobs(st, keyring, h, log)
 	if err != nil {
 		return nil, err
 	}
-	opts := jobs.DefaultOptions()
-	opts.Drain = drain
-	worker, err := jobs.NewWorker(st.db, map[jobs.Kind]jobs.Handler{reencrypt.Kind(): reencrypt.Handle}, h.Clock, h.Rand, log, opts)
+	ways := signInWays(cfg)
+	sessions, err := app.NewSessions(st.db, h.Clock, h.Rand, cfg.Server.BaseURL, ways, log)
 	if err != nil {
 		return nil, err
 	}
-	// Under the lock, and before the worker runs: every lease is one a run
-	// that stopped left.
-	if _, err := worker.ReleaseOrphans(ctx); err != nil {
+	// The key every account's security log is chained under, made on the
+	// first start.
+	logKey, err := app.LoadLogKey(ctx, st.db, keyring, h.Rand)
+	if err != nil {
 		return nil, err
 	}
-	sessions, err := app.NewSessions(st.db, h.Clock, h.Rand, cfg.Server.BaseURL, log)
+	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
+		Store: st.db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg),
+	})
 	if err != nil {
+		return nil, err
+	}
+	accounts, err := app.NewAccounts(app.AccountsDeps{
+		Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: cfg.OIDC,
+	})
+	if err != nil {
+		return nil, err
+	}
+	settings, err := app.NewSettings(st.db, h.Clock, log)
+	if err != nil {
+		return nil, err
+	}
+	live, err := settings.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Named as pisati settings names them.
+	inForce := make([]any, 0, 2*len(siteSettings()))
+	for _, setting := range siteSettings() {
+		inForce = append(inForce, setting.name, setting.get(live))
+	}
+	log.InfoContext(ctx, "the site's settings at start", inForce...)
+	flows, err := app.NewFlows(st.db, keyring, securityLog, cfg.Server.BaseURL, h.Clock, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	credentials, err := app.NewCredentials(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	throttle, err := app.NewThrottle(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand, app.DefaultThrottleOptions())
+	if err != nil {
+		return nil, err
+	}
+	// The pepper every password is hashed under, made on the first start.
+	// The hasher makes its decoy under it now, one hash's time, so that
+	// the first sign-in of a name no account has costs what every later one
+	// does.
+	pepper, err := app.LoadPepper(ctx, st.db, keyring, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	hasher, err := app.NewHasher(ctx, pepper, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	signIn, err := app.NewSignIn(app.SignInDeps{
+		Store: st.db, Accounts: accounts, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog,
+		Throttle: throttle, Hasher: hasher, Logger: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	notices, err := app.NewNotices(st.db, h.Clock)
+	if err != nil {
+		return nil, err
+	}
+	enrolment, err := app.NewEnrolment(app.EnrolDeps{
+		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
+		SignIn: signIn, Hasher: hasher, Base: cfg.Server.BaseURL, Clock: h.Clock, Ways: ways,
+	})
+	if err != nil {
+		return nil, err
+	}
+	stepUp, err := app.NewStepUp(app.StepUpDeps{SignIn: signIn})
+	if err != nil {
+		return nil, err
+	}
+	manage, err := app.NewManage(app.ManageDeps{
+		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
+		SignIn: signIn, Hasher: hasher, Clock: h.Clock,
+	})
+	if err != nil {
+		return nil, err
+	}
+	links, err := app.NewLinks(app.LinksDeps{
+		Store: st.db, Sessions: sessions, Log: securityLog, Throttle: throttle, Logger: log, Clock: h.Clock,
+		Ways: ways,
+	})
+	if err != nil {
+		return nil, err
+	}
+	setup, err := app.NewSetup(app.SetupDeps{Store: st.db, Accounts: accounts, Sessions: sessions, Token: token, Logger: log})
+	if err != nil {
+		return nil, err
+	}
+	signups, err := app.NewSignups(app.SignupDeps{
+		Store: st.db, Accounts: accounts, Sessions: sessions, Logger: log, Clock: h.Clock,
+	})
+	if err != nil {
+		return nil, err
+	}
+	invites, err := app.NewInvites(app.InvitesDeps{Store: st.db, Logger: log, Clock: h.Clock, Rand: h.Rand, Flows: flows})
+	if err != nil {
+		return nil, err
+	}
+	passkeys, err := app.NewPasskeys(app.PasskeyDeps{
+		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
+		SignIn: signIn, Base: cfg.Server.BaseURL, Clock: h.Clock, Rand: h.Rand, Ways: ways,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !passkeys.Offered() {
+		log.InfoContext(ctx, "passkeys not offered", "setting", "server.base_url (PISATI_SERVER_BASE_URL)",
+			"reason", "its host is an IP address, and a browser refuses a passkey there",
+			"fix", "serve the site at a domain name, such as localhost on this machine, to offer passkeys")
+	}
+	// With no provider, the zero app.OIDC, which offers none.
+	provider, err := newProvider(ctx, cfg, given.client, oidcUseCases{
+		store: st.db, accounts: accounts, flows: flows, sessions: sessions, log: securityLog, signIn: signIn,
+		passkeys: passkeys,
+	}, h, log, l)
+	if err != nil {
+		return nil, err
+	}
+	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
+	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
+	if err != nil {
+		return nil, err
+	}
+	// The first round, before anything listens, so that it runs beside no
+	// request; SweepEvery runs the next ones.
+	sweeps := []app.Sweep{
+		{What: "expired sessions", Run: sessions.Sweep},
+		{What: "ended sessions' IDs past their cookies' life", Run: sessions.SweepEnded},
+		{What: "security events past their retention", Run: securityLog.Sweep},
+		{What: "the daily check of every account's security log", Run: securityLog.CheckChains, Counts: app.SweepCountsBroken},
+		{What: "accounts never set up", Run: accounts.SweepUnenrolled},
+		{What: "expired flows", Run: flows.Sweep},
+		{What: "forgotten sign-in failures", Run: throttle.SweepFailures},
+		{What: "expired device cookies", Run: throttle.SweepDevices},
+		{What: "expired one-time links", Run: links.Sweep},
+		{What: "expired notices", Run: notices.Sweep},
+		{What: "invites ended 30 days ago", Run: invites.Sweep},
+		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
+	}
+	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
+		return nil, err
+	}
+	// After the sweep, which takes an owner the setup page made and that
+	// was never set up.
+	if err := setupLine(ctx, setup, cfg.Setup.Token, log); err != nil {
 		return nil, err
 	}
 
@@ -447,7 +625,12 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 			err = errors.Join(err, tel.Shutdown(stop))
 		}
 	}()
-	public, err := publicHandler(ctx, h, cfg, tel, sessions, log)
+	public, err := publicHandler(ctx, h, cfg, tel, clientIP, accountUseCases{
+		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
+		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
+		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
+		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways,
+	}, log)
 	if err != nil {
 		return nil, err
 	}
@@ -465,8 +648,8 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, st *stat
 		internal:    httpx.NewServer(cfg.Server.InternalListen, internal, httpx.DefaultTimeouts(), log),
 		publicLn:    publicLn,
 		internalLn:  internalLn,
-		worker:      worker,
-		sessions:    sessions,
+		jobs:        queue,
+		sweeps:      sweeps,
 	}, nil
 }
 
@@ -536,15 +719,46 @@ func listen(ctx context.Context, lc *net.ListenConfig, addr config.ListenAddr, s
 	return ln, nil
 }
 
+// accountUseCases are the use cases of the accounts that serve's site
+// serves.
+type accountUseCases struct {
+	sessions    *app.Sessions
+	accounts    *app.Accounts
+	settings    *app.Settings
+	securityLog *app.SecurityLog
+	flows       *app.Flows
+	credentials *app.Credentials
+	throttle    *app.Throttle
+	signIn      *app.SignIn
+	notices     *app.Notices
+	enrolment   *app.Enrolment
+	stepUp      *app.StepUp
+	manage      *app.Manage
+	links       *app.Links
+	setup       *app.Setup
+	signups     *app.Signups
+	invites     *app.Invites
+	passkeys    *app.Passkeys
+	// oidc is the OIDC provider's use case: nil with none.
+	oidc *app.OIDC
+	// badCookies counts the session cookies that name no session.
+	badCookies *web.BadCookies
+	// ways is how the site lets an account sign in, which the use cases
+	// were built with.
+	ways app.SignInWays
+}
+
 // publicHandler returns the public listener's handler: the site, inside
-// the chain every request passes, outermost first.
-func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry.Providers, sessions *app.Sessions, log *slog.Logger) (http.Handler, error) {
+// the chain every request passes, outermost first, finding each client
+// with clientIP.
+func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry.Providers, clientIP httpx.ClientIP,
+	uc accountUseCases, log *slog.Logger,
+) (http.Handler, error) {
 	base := cfg.Server.BaseURL
 	assets, err := web.NewAssets(ctx, web.Dist(), base, cfg.Dev)
 	if err != nil {
 		return nil, err
 	}
-	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	pages, err := httpx.NewLimiter(httpx.PageLimiterOptions(), h.Clock)
 	if err != nil {
 		return nil, err
@@ -553,20 +767,63 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	if err != nil {
 		return nil, err
 	}
-	site, err := web.NewSite(assets, base, reports, clientIP, log)
+	limiters, err := accountLimiters(h.Clock)
+	if err != nil {
+		return nil, err
+	}
+	site, err := web.NewSite(web.Deps{
+		Assets: assets, Base: base, Reports: reports, IP: clientIP, Limiters: limiters, Log: log, SignIns: tel.SignIns(),
+		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
+		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
+		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
+		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, OIDC: uc.oidc,
+		Ways: uc.ways,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// A path that holds a token is logged as its route's pattern, whatever
+	// answers it, a refusal before the site's routes included.
+	tokens, err := httpx.NewPathMask(web.TokenPaths()...)
 	if err != nil {
 		return nil, err
 	}
 	return httpx.Chain(site.Handler(),
 		httpx.RequestID(),
-		httpx.Recover(log),
+		httpx.Recover(log, tokens),
 		tel.HTTP(h.Clock, cfg.Server.TrustedProxies),
-		httpx.AccessLog(log, h.Clock),
+		httpx.AccessLog(log, h.Clock, tokens),
 		httpx.SecurityHeaders(base, cfg.Server.HSTS, cfg.Dev),
-		httpx.CrossOrigin(base),
-		pages.Middleware(clientIP),
-		web.SessionMiddleware(sessions, log),
+		httpx.CrossOrigin(base, site),
+		pages.Middleware(clientIP, site),
+		web.SessionMiddleware(uc.sessions, uc.badCookies, log),
 	), nil
+}
+
+// accountLimiters returns the account pages' limiters, each made with its
+// presets, reading the time from clock: the sign-in's of its 5 minutes'
+// and its day's; and the invites form's, of the new-account limiter's
+// values, its own.
+func accountLimiters(clock func() time.Time) (web.Limiters, error) {
+	signIn, err := httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	newAccount, err := httpx.NewLimiter(httpx.NewAccountLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	setup, err := httpx.NewLimiter(httpx.SetupLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	// Of the new-account limiter's values, but a limiter of its own, so
+	// that making invites and signing up count apart.
+	invites, err := httpx.NewLimiter(httpx.NewAccountLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	return web.Limiters{SignIn: signIn, NewAccount: newAccount, Setup: setup, Invites: invites}, nil
 }
 
 // internalHandler returns the internal listener's handler: /healthz,
@@ -583,7 +840,10 @@ func internalHandler(db *store.Store, tel telemetry.Providers, pprof config.Swit
 	// The health probe asks every few seconds, and a scraper about as
 	// often: their records are at debug level, so that the log at info
 	// level shows the rest.
-	return httpx.Chain(mux, httpx.RequestID(), httpx.Recover(log), httpx.AccessLog(log, clock, "/healthz", "/metrics"))
+	// No path of the internal listener holds a secret: the zero PathMask
+	// masks none.
+	return httpx.Chain(mux, httpx.RequestID(), httpx.Recover(log, httpx.PathMask{}),
+		httpx.AccessLog(log, clock, httpx.PathMask{}, "/healthz", "/metrics"))
 }
 
 // healthz answers 200 ok while Pisati reads its database from disk within
@@ -605,23 +865,24 @@ func healthz(db *store.Store, log *slog.Logger) http.Handler {
 	})
 }
 
-// serve runs both listeners, the job worker and the session sweeper under
-// one group, until ctx ends or one of them fails. Then each stops taking
-// work, and they finish what they have together, within one deadline set
-// as the stop begins: drain from h.Clock's time. The servers' Shutdown
-// and the worker's own drain both run to it, and a server still busy at
-// the deadline is closed, cutting its connections. Then telemetry sends
-// what it holds, within what is left of the deadline.
+// serve runs both listeners, the jobs and the sweeps under one group,
+// until ctx ends or one of them fails. Then each stops taking work, and
+// they finish what they have together, within one deadline set as the
+// stop begins: drain from h.Clock's time. The servers' Shutdown and the
+// jobs Client's own drain both run to it, and a server still busy at the
+// deadline is closed, cutting its connections. Then telemetry sends what
+// it holds, within what is left of the deadline.
 //
 // It records the servers in l, and the end of the group's work, for a halt
-// to close: the halt does not wait for the job worker, whose running jobs
-// the next start's ReleaseOrphans makes ready again.
+// to close: the halt does not wait for the jobs, whose tries still running
+// River gives back after a later start, once they are older than
+// jobs.Options.RescueAfter.
 //
 // It returns nil once stopped, even when the deadline cut work off, and
 // every error of a listener that failed, joined.
 func (r *running) serve(ctx context.Context, h Host, l *life) error {
-	// Ended by a halt too, so that the worker and the sweeper stop taking
-	// work then, even had no signal ended ctx first.
+	// Ended by a halt too, so that the jobs and the sweeps stop taking work
+	// then, even had no signal ended ctx first.
 	serving, stopServing := context.WithCancel(ctx)
 	defer stopServing()
 	l.opened(r.public.Close)
@@ -655,8 +916,8 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 			return shutdown(deadline, l.srv, l.setting, r.log)
 		})
 	}
-	g.Go(func() error { return r.worker.Run(gctx) })
-	g.Go(func() error { return r.sessions.SweepEvery(gctx, sessionSweepEvery) })
+	g.Go(func() error { return r.jobs.Run(gctx) })
+	g.Go(func() error { return app.SweepEvery(gctx, r.log, sweepEvery, r.sweeps...) })
 
 	err := g.Wait()
 	if !r.telStopping.CompareAndSwap(false, true) {
@@ -697,4 +958,79 @@ func shutdown(ctx context.Context, srv *http.Server, setting string, log *slog.L
 	}
 	log.WarnContext(ctx, "connections still open at the stop deadline were closed", "listener", setting, "waited", drain.String())
 	return srv.Close()
+}
+
+// oidcUseCases are the use cases a sign-in with the OIDC provider reads
+// and writes.
+type oidcUseCases struct {
+	store    *store.Store
+	accounts *app.Accounts
+	flows    *app.Flows
+	sessions *app.Sessions
+	log      *app.SecurityLog
+	signIn   *app.SignIn
+	passkeys *app.Passkeys
+}
+
+// signInWays returns how cfg lets an account sign in: with a password
+// unless auth.password_sign_in turns it off, and with the OIDC provider
+// at the issuer oidc.issuer names, if any. serve and the account commands
+// each build it once and give it to every use case that reads an
+// account, so that each judges an account's links to providers alike.
+func signInWays(cfg config.Config) app.SignInWays {
+	return app.SignInWays{Passwords: cfg.Auth.PasswordSignIn, Provider: cfg.OIDC.Issuer}
+}
+
+// providerName returns the name the site's OIDC provider goes by, as cfg
+// sets it, which the security log's events of the provider record; ""
+// when cfg names no provider.
+func providerName(cfg config.Config) string {
+	if _, set := cfg.OIDC.Issuer.Get(); !set {
+		return ""
+	}
+	return cfg.OIDC.Name
+}
+
+// newProvider returns the OIDC provider's use case, with secret, its
+// client secret; or the zero OIDC when cfg names no provider, which
+// offers none, as web.Deps.OIDC takes it: then nothing is made
+// that could reach the network, so that the default settings open no
+// connection out. With one, every request to it goes through outbound's
+// guarded client, with the issuer's host and port alone exempt from its
+// address check, and the client's idle connections are closed as serve
+// stops. It logs one line that says the provider is offered.
+func newProvider(ctx context.Context, cfg config.Config, secret config.Secret, uc oidcUseCases, h Host, log *slog.Logger,
+	l *life,
+) (*app.OIDC, error) {
+	issuer, set := cfg.OIDC.Issuer.Get()
+	if !set {
+		return new(app.OIDC), nil
+	}
+	exempt, err := outbound.NewExemptHost(&issuer)
+	if err != nil {
+		return nil, err
+	}
+	opts := outbound.DefaultOptions()
+	opts.Exempt = exempt
+	client, err := outbound.New(opts)
+	if err != nil {
+		return nil, err
+	}
+	l.opened(func() error {
+		client.CloseIdleConnections()
+		return nil
+	})
+	provider, err := app.NewOIDC(ctx, app.OIDCDeps{
+		Config: cfg.OIDC, Secret: secret, Base: cfg.Server.BaseURL, Client: client.HTTPClient(), Store: uc.store,
+		Accounts: uc.accounts, Flows: uc.flows, Sessions: uc.sessions, Log: uc.log, SignIn: uc.signIn,
+		Passkeys: uc.passkeys, Logger: log,
+		Clock: h.Clock, Rand: h.Rand,
+	})
+	if err != nil {
+		return nil, err
+	}
+	log.InfoContext(ctx, "sign-in with an OIDC provider offered", "name", cfg.OIDC.Name,
+		"setting", "oidc.issuer (PISATI_OIDC_ISSUER)", "exempt", "the provider's host and port, "+exempt.String()+
+			", may be at a private address; every other address stays refused")
+	return provider, nil
 }

@@ -32,6 +32,8 @@ func statusOf(t *testing.T, err error) int {
 		return http.StatusForbidden
 	case *app.Unauthenticated:
 		return http.StatusUnauthorized
+	case *app.StepUpRequired:
+		return http.StatusSeeOther
 	case *app.Invalid:
 		return http.StatusBadRequest
 	case *app.Conflict:
@@ -55,6 +57,10 @@ func TestErrorSwitchIsExhaustive(t *testing.T) {
 		{
 			err: &app.Unauthenticated{}, status: http.StatusUnauthorized,
 			message: "this needs a user to be signed in, and none is",
+		},
+		{
+			err: &app.StepUpRequired{}, status: http.StatusSeeOther,
+			message: "this needs the signed-in user to confirm that it is them, as their last sign-in was too long ago",
 		},
 		{
 			err:     &app.Invalid{Field: "title", Reason: app.TooLong},
@@ -114,7 +120,7 @@ func TestErrorSwitchIsExhaustive(t *testing.T) {
 		// A typed nil pointer is still an error whose message does not
 		// panic.
 		for _, err := range []app.Error{
-			(*app.NotFound)(nil), (*app.Forbidden)(nil), (*app.Unauthenticated)(nil),
+			(*app.NotFound)(nil), (*app.Forbidden)(nil), (*app.Unauthenticated)(nil), (*app.StepUpRequired)(nil),
 			(*app.Invalid)(nil), (*app.Conflict)(nil), (*app.RateLimited)(nil),
 		} {
 			if msg := err.Error(); msg == "" || strings.HasPrefix(msg, "app: ") {
@@ -140,6 +146,14 @@ func message(t *testing.T, r app.Reason) string {
 		return "This is not allowed."
 	case app.Malformed:
 		return "This is not in the right form."
+	case app.Taken:
+		return "This is taken."
+	case app.Wrong:
+		return "This is wrong."
+	case app.Expired:
+		return "This has expired."
+	case app.Mismatch:
+		return "This does not match."
 	}
 	t.Errorf("a Reason the catalogue does not know: %d", r)
 	return ""
@@ -147,7 +161,10 @@ func message(t *testing.T, r app.Reason) string {
 
 func TestReasonsAreAClosedSet(t *testing.T) {
 	seen := map[string]app.Reason{}
-	for _, r := range []app.Reason{app.Required, app.TooShort, app.TooLong, app.NotAllowed, app.Malformed} {
+	for _, r := range []app.Reason{
+		app.Required, app.TooShort, app.TooLong, app.NotAllowed, app.Malformed, app.Taken, app.Wrong, app.Expired,
+		app.Mismatch,
+	} {
 		name := r.String()
 		if name == "" || name == "is refused, for no reason given" {
 			t.Errorf("Reason %d has the name %q", r, name)
@@ -165,7 +182,7 @@ func TestReasonsAreAClosedSet(t *testing.T) {
 		}
 	}
 	// The zero Reason, and any outside the set, is unspecified.
-	for _, r := range []app.Reason{0, 6, 255} {
+	for _, r := range []app.Reason{0, app.Mismatch + 1, 255} {
 		if got := r.String(); got != "is refused, for no reason given" {
 			t.Errorf("Reason(%d).String() = %q, want the unspecified reason", r, got)
 		}

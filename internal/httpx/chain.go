@@ -9,9 +9,6 @@
 // strict CSP with a nonce of its own, refuses cross-origin requests that
 // change state, holds each route's body to a limit, and limits how often
 // each client is served, finding the client behind trusted proxies.
-// Every request Pisati sends goes through a GuardedClient, an
-// address-checked client that refuses private and reserved addresses
-// and bounds each exchange.
 package httpx
 
 import (

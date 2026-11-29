@@ -4,12 +4,19 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tink-crypto/tink-go/v2/keyset"
+	tinkpb "github.com/tink-crypto/tink-go/v2/proto/tink_go_proto"
+	"golang.org/x/crypto/chacha20poly1305"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/divbast/pisati/internal/store"
 )
@@ -22,28 +29,75 @@ const (
 	rotated = "A new data key is now in use.\n"
 )
 
-// keyStates returns the state of each data key in the database at state,
-// in the order they were made.
-func keyStates(t *testing.T, state string) []string {
+// mainKeyOf returns the bytes of the main key the site s uses: the file
+// PISATI_KEYS_MAIN_KEY_FILE names, or else the one Pisati generated in its
+// state directory. No failure prints them.
+func mainKeyOf(t *testing.T, s *site) []byte {
 	t.Helper()
+	path, ok := s.env["PISATI_KEYS_MAIN_KEY_FILE"]
+	if !ok {
+		path = filepath.Join(s.state, "keys", "main.key")
+	}
+	// Read through a root, so that the path names a file in its directory
+	// and nothing it might link out of it.
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := dir.ReadFile(filepath.Base(path))
+	if err := errors.Join(err, dir.Close()); err != nil {
+		t.Fatal(err)
+	}
+	key, err := base64.StdEncoding.DecodeString(strings.TrimSuffix(string(text), "\n"))
+	if err != nil || len(key) != chacha20poly1305.KeySize {
+		t.Fatalf("%s does not hold a 32-byte key in base64", path)
+	}
+	return key
+}
+
+// keyStates returns each data key of the keyset in the site s's database,
+// which it decrypts with the site's main key, as the row lists no key in
+// the clear. They come in the order they were made: "primary" for the one
+// that seals, "enabled" for each other key, which still opens what it
+// sealed, and the status's own name for a key that is not enabled.
+func keyStates(t *testing.T, s *site) []string {
+	t.Helper()
+	aead, err := chacha20poly1305.NewX(mainKeyOf(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var states []string
-	withStore(t, state, func(db *store.Store) {
-		rows, err := db.DB().QueryContext(t.Context(), `SELECT state FROM data_keys ORDER BY id`)
+	withStore(t, s.state, func(db *store.Store) {
+		var row []byte
+		if err := db.DB().QueryRowContext(t.Context(), `SELECT encrypted FROM keyset WHERE id = 1`).Scan(&row); err != nil {
+			t.Fatalf("the keyset row: %v", err)
+		}
+		ek, err := keyset.NewBinaryReader(bytes.NewReader(row)).ReadEncrypted()
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("the keyset row does not read as an EncryptedKeyset: %v", err)
 		}
-		for rows.Next() {
-			var s string
-			if err := rows.Scan(&s); err != nil {
-				t.Fatal(err)
+		wrapped := ek.GetEncryptedKeyset()
+		if len(wrapped) < chacha20poly1305.NonceSizeX+chacha20poly1305.Overhead {
+			t.Fatalf("the encrypted keyset is %d bytes long, shorter than a nonce and a tag", len(wrapped))
+		}
+		plain, err := aead.Open(nil, wrapped[:chacha20poly1305.NonceSizeX], wrapped[chacha20poly1305.NonceSizeX:],
+			[]byte("pisati keyset"))
+		if err != nil {
+			t.Fatalf("the encrypted keyset does not open under the site's main key: %v", err)
+		}
+		ks := new(tinkpb.Keyset)
+		if err := proto.Unmarshal(plain, ks); err != nil {
+			t.Fatalf("the decrypted keyset is no Keyset: %v", err)
+		}
+		for _, k := range ks.GetKey() {
+			switch {
+			case k.GetStatus() != tinkpb.KeyStatusType_ENABLED:
+				states = append(states, k.GetStatus().String())
+			case k.GetKeyId() == ks.GetPrimaryKeyId():
+				states = append(states, "primary")
+			default:
+				states = append(states, "enabled")
 			}
-			states = append(states, s)
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		if err := rows.Close(); err != nil {
-			t.Fatal(err)
 		}
 	})
 	return states
@@ -53,6 +107,9 @@ func TestKeysRewrapAndRotate(t *testing.T) {
 	s := newSite(t)
 	if code := s.serve(t).stop(); code != 0 {
 		t.Fatalf("serve exited %d", code)
+	}
+	if states := keyStates(t, s); strings.Join(states, " ") != "primary" {
+		t.Errorf("the data keys are %v after the first start, want one, the primary", states)
 	}
 
 	// Rewrap from the generated key to a key file, named relative to the
@@ -84,28 +141,28 @@ func TestKeysRewrapAndRotate(t *testing.T) {
 	if r := s.mustRun(t, "keys", "rotate"); r.stdout != rotated || r.stderr != "" {
 		t.Errorf("pisati keys rotate wrote %q and %q, want %q and nothing on stderr", r.stdout, r.stderr, rotated)
 	}
-	if states := keyStates(t, s.state); strings.Join(states, " ") != "retired current" {
-		t.Errorf("the data keys are %v after the rotation, want the first retired and the second current", states)
+	if states := keyStates(t, s); strings.Join(states, " ") != "enabled primary" {
+		t.Errorf("the data keys are %v after the rotation, want the first enabled and the second the primary", states)
 	}
 	reencrypt := func() (state string) {
 		withStore(t, s.state, func(db *store.Store) {
-			if n := count(t, db, `SELECT count(*) FROM jobs WHERE kind = 'crypto.reencrypt'`); n != 1 {
+			if n := count(t, db, `SELECT count(*) FROM river_job WHERE kind = 'crypto.reencrypt'`); n != 1 {
 				t.Errorf("%d re-encryption jobs, want 1", n)
 			}
-			if err := db.DB().QueryRowContext(t.Context(), `SELECT state FROM jobs WHERE kind = 'crypto.reencrypt'`).
+			if err := db.DB().QueryRowContext(t.Context(), `SELECT state FROM river_job WHERE kind = 'crypto.reencrypt'`).
 				Scan(&state); err != nil {
 				t.Fatal(err)
 			}
 		})
 		return state
 	}
-	if state := reencrypt(); state != "ready" {
-		t.Errorf("the re-encryption job is %s after the rotation, want ready", state)
+	if state := reencrypt(); state != "available" {
+		t.Errorf("the re-encryption job is %s after the rotation, want available", state)
 	}
 
 	// The next serve runs the re-encryption.
 	v = s.serve(t)
-	within(t, "the re-encryption job is done", func() bool { return reencrypt() == "done" })
+	within(t, "the re-encryption job is completed", func() bool { return reencrypt() == "completed" })
 	if code := v.stop(); code != 0 {
 		t.Errorf("serve exited %d", code)
 	}
@@ -126,8 +183,8 @@ func TestKeysMigrateFirst(t *testing.T) {
 	if n := len(stderr.logged(t, "main key generated on the data volume")); n != 1 {
 		t.Errorf("pisati keys rotate logged %d records of the generated key to stderr, want 1:\n%s", n, stderr.String())
 	}
-	if states := keyStates(t, s.state); strings.Join(states, " ") != "retired current" {
-		t.Errorf("the data keys are %v, want the first retired and the second current", states)
+	if states := keyStates(t, s); strings.Join(states, " ") != "enabled primary" {
+		t.Errorf("the data keys are %v, want the first enabled and the second the primary", states)
 	}
 }
 

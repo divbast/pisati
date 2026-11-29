@@ -3,7 +3,17 @@
 
 package msg
 
-import "github.com/divbast/pisati/internal/app"
+import (
+	"strconv"
+	"time"
+
+	"golang.org/x/text/feature/plural"
+	"golang.org/x/text/language"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+)
 
 // english is the English catalogue: each message's text, as msg.go's
 // function of the same name gives it.
@@ -12,37 +22,52 @@ type english struct{}
 func (english) code() string     { return "en" }
 func (english) siteName() string { return "Pisati" }
 
+// tag is the language whose plural rules English's counts take.
+func (english) tag() language.Tag { return language.English }
+
 func (e english) pageTitle(page string) string { return page + " · " + e.siteName() }
 
-func (english) skipToContent() string     { return "Skip to content" }
-func (english) themeLabel() string        { return "Theme" }
-func (english) themeLight() string        { return "Light" }
-func (english) themeDark() string         { return "Dark" }
-func (english) themeAuto() string         { return "Auto" }
-func (english) homeBody() string          { return "Nothing has been published here yet." }
-func (english) signInLink() string        { return "Sign in" }
-func (english) signInTitle() string       { return "Sign in" }
-func (english) usernameLabel() string     { return "Username" }
-func (english) passwordLabel() string     { return "Password" }
-func (english) signInButton() string      { return "Sign in" }
-func (english) notAvailableTitle() string { return "Not available yet" }
-func (english) notAvailableBody() string  { return "Signing in isn't available yet." }
-func (english) notFoundTitle() string     { return "Page not found" }
-func (english) notFoundBody() string      { return "There's no page at this address." }
-func (english) forbiddenTitle() string    { return "Not allowed" }
-func (english) forbiddenBody() string     { return "You don't have permission to do that." }
-func (english) invalidTitle() string      { return "Check what you entered" }
-func (english) conflictTitle() string     { return "Can't make that change" }
-func (english) conflictBody() string      { return "It conflicts with something that already exists." }
-func (english) tooManyTitle() string      { return "Too many requests" }
-func (english) tooManyBody() string       { return "Wait a moment, then try again." }
-func (english) serverErrorTitle() string  { return "Something went wrong" }
+func (english) skipToContent() string       { return "Skip to content" }
+func (english) themeLabel() string          { return "Theme" }
+func (english) themeLight() string          { return "Light" }
+func (english) themeDark() string           { return "Dark" }
+func (english) themeAuto() string           { return "Auto" }
+func (english) homeBody() string            { return "Nothing has been published here yet." }
+func (english) signInLink() string          { return "Sign in" }
+func (english) signInTitle() string         { return "Sign in" }
+func (english) usernameLabel() string       { return "Username" }
+func (english) passwordLabel() string       { return "Password" }
+func (english) signInButton() string        { return "Sign in" }
+func (english) signInWrong() string         { return "The username or password is wrong." }
+func (english) secondStepTitle() string     { return "Enter your code" }
+func (english) codeLabel() string           { return "Code" }
+func (english) startOverTitle() string      { return "Start again" }
+func (english) proveTitle() string          { return "Confirm it's you" }
+func (english) passkeySignInButton() string { return "Sign in with a passkey" }
+func (english) notFoundTitle() string       { return "Page not found" }
+func (english) notFoundBody() string        { return "There's no page at this address." }
+func (english) forbiddenTitle() string      { return "Not allowed" }
+func (english) forbiddenBody() string       { return "You don't have permission to do that." }
+func (english) invalidTitle() string        { return "Check what you entered" }
+func (english) conflictTitle() string       { return "Can't make that change" }
+func (english) conflictBody() string        { return "It conflicts with something that already exists." }
+func (english) tooManyTitle() string        { return "Too many requests" }
+func (english) tooManyBody() string         { return "Wait a moment, then try again." }
+func (english) serverErrorTitle() string    { return "Something went wrong" }
 func (english) serverErrorBody() string {
 	return "The server couldn't handle this request. Try again later."
 }
 func (english) backHome() string { return "Go to the home page" }
 
-func (english) invalidReason(r app.Reason) string {
+func (english) secondStepIntro() string {
+	return "Enter the 6-digit code from your authenticator app, or one of your recovery codes."
+}
+
+func (english) startOverBody() string {
+	return "This step timed out, or it was already used. Start again from the beginning."
+}
+
+func (e english) invalidReason(r app.Reason) string {
 	switch r {
 	case app.Required:
 		return "Something required was left empty."
@@ -54,6 +79,501 @@ func (english) invalidReason(r app.Reason) string {
 		return "Something you entered isn't allowed."
 	case app.Malformed:
 		return "Something you entered isn't in the right form."
+	case app.Taken:
+		return e.reasonTaken()
+	case app.Wrong:
+		return e.reasonWrong()
+	case app.Expired:
+		return e.reasonExpired()
+	case app.Mismatch:
+		return e.reasonMismatch()
 	}
 	return "Something you entered can't be used."
+}
+
+func (english) reasonTaken() string    { return "That username is taken. Choose another." }
+func (english) reasonWrong() string    { return "That isn't right. Check it and try again." }
+func (english) reasonExpired() string  { return "This has expired." }
+func (english) reasonMismatch() string { return "That doesn't match." }
+
+func (english) signOutButton() string { return "Sign out" }
+
+func (english) totpQRLabel() string { return "QR code for your authenticator app" }
+
+func (english) enrolTitle() string            { return "Set up how you sign in" }
+func (english) enrolPasskeyButton() string    { return "Create a passkey" }
+func (english) enrolPasswordChoice() string   { return "Use a password and an authenticator app" }
+func (english) newPasswordLabel() string      { return "New password" }
+func (english) newPasswordAgainLabel() string { return "Type the new password again" }
+func (english) passwordsDiffer() string       { return "The two passwords are different." }
+func (english) passwordTooShort() string      { return "Use at least 15 characters." }
+func (english) passwordTooLong() string       { return "That password is too long." }
+func (english) savePasswordButton() string    { return "Save password" }
+func (english) totpTitle() string             { return "Set up an authenticator app" }
+func (english) totpKeyLabel() string          { return "Key" }
+func (english) confirmButton() string         { return "Confirm" }
+func (english) recoveryTitle() string         { return "Save your recovery codes" }
+func (english) recoverySavedLabel() string    { return "I have saved these codes" }
+func (english) finishButton() string          { return "Finish" }
+func (english) recoverTitle() string          { return "Set up a new second step" }
+func (english) waitingTitle() string          { return "Your application is waiting" }
+func (english) continueButton() string        { return "Continue" }
+func (english) deadLinkTitle() string         { return "This link doesn't work" }
+func (english) linkResetTitle() string        { return "Reset your password" }
+
+func (english) linkTitle(username string) string { return "Set up sign-in for " + username }
+
+func (english) linkIntro() string { return "This link works once. Continue to set up how you sign in." }
+
+func (english) linkDead() string {
+	return "This link doesn't work any more. It has expired or been used. Ask the site's admin for a new one."
+}
+
+func (english) setupTitle() string       { return "Set up this site" }
+func (english) setupTokenLabel() string  { return "Setup token" }
+func (english) setupWrongToken() string  { return "That setup token is wrong." }
+func (english) setupDone() string        { return "This site is already set up." }
+func (english) notSetUpTitle() string    { return "This site isn't set up yet" }
+func (english) usernameReserved() string { return "That username is reserved. Choose another." }
+
+func (english) setupIntro() string {
+	return "Enter the setup token the site's operator gave you, and choose the owner's username."
+}
+
+func (english) notSetUpBody() string {
+	return "Its owner hasn't finished setting it up. Try again later."
+}
+
+func (english) usernameHint() string {
+	return "2 to 30 characters: lowercase letters a to z, digits, and single hyphens, not at the start or end."
+}
+
+func (english) enrolIntro() string {
+	return "Choose how you'll sign in. A passkey is the simplest and safest."
+}
+
+func (english) newPasswordHint() string {
+	return "At least 15 characters. Spaces are fine. Your password manager can make one."
+}
+
+func (english) passwordContextWord() string {
+	return "Don't use your username or the site's name in your password."
+}
+
+// passwordStrength is "Strength: " and the level, by zxcvbn's score, and
+// false for a Strength no constant names.
+func (english) passwordStrength(s Strength) (string, bool) {
+	var level string
+	switch s {
+	case StrengthVeryWeak:
+		level = "very weak"
+	case StrengthWeak:
+		level = "weak"
+	case StrengthFair:
+		level = "fair"
+	case StrengthStrong:
+		level = "strong"
+	case StrengthVeryStrong:
+		level = "very strong"
+	default:
+		return "", false
+	}
+	return "Strength: " + level, true
+}
+
+func (english) confirmWrong() string       { return "That password or code is wrong." }
+func (english) confirmWithPasskey() string { return "Or confirm it's you with a passkey" }
+func (english) stepUpAfterRecovery(date string) string {
+	return "This was set up during a recovery, so it can confirm it's you only from " + date +
+		". Until then, use a way to sign in you had before."
+}
+
+func (english) totpIntro() string {
+	return "Scan this code with your authenticator app, or type the key into it. Then enter the 6-digit code it shows."
+}
+
+func (english) totpWrong() string {
+	return "That code is wrong. Check that your phone's clock is right, and try the newest code."
+}
+
+func (english) recoveryIntro() string {
+	return "If you lose your authenticator app, your password and one of these codes get you back in. Each code " +
+		"works once. Keep them somewhere safe, such as your password manager. They are shown only until you finish."
+}
+
+func (english) recoverySavedRequired() string { return "Tick the box to say you've saved the codes." }
+
+func (english) proveIntro() string { return "Enter the code from your authenticator app to finish." }
+
+func (english) recoverIntro() string {
+	return "You signed in with a recovery code. Set up a new authenticator app or add a passkey before you do " +
+		"anything else."
+}
+
+func (english) waitingBody() string {
+	return "An admin will look at it. Sign in again later to see whether it has been approved."
+}
+
+// dateTime is DateTime's form: 26 November 2026, 14:05 UTC.
+func (english) dateTime(t time.Time) string { return t.UTC().Format("2 January 2006, 15:04 UTC") }
+
+func (english) securityTitle() string   { return "Sign-in and security" }
+func (english) sessionsHeading() string { return "Where you're signed in" }
+func (english) unknownBrowser() string  { return "Unknown browser" }
+func (english) unknownSystem() string   { return "an unknown system" }
+func (english) sessionThis() string     { return "This browser" }
+
+func (english) sessionAgent(browser, system string) string { return browser + " on " + system }
+func (english) sessionSignedIn(date string) string         { return "Signed in " + date }
+func (english) sessionLastUsed(date string) string         { return "Last used " + date }
+
+// The browsers' and systems' names are proper names, the same in every
+// language.
+func (e english) browserName(b auth.Browser) string {
+	switch b {
+	case auth.BrowserFirefox:
+		return "Firefox"
+	case auth.BrowserChrome:
+		return "Chrome"
+	case auth.BrowserSafari:
+		return "Safari"
+	case auth.BrowserEdge:
+		return "Edge"
+	case auth.BrowserOpera:
+		return "Opera"
+	case auth.BrowserSamsung:
+		return "Samsung Internet"
+	case auth.BrowserOther:
+	}
+	return e.unknownBrowser()
+}
+
+func (e english) systemName(s auth.System) string {
+	switch s {
+	case auth.SystemWindows:
+		return "Windows"
+	case auth.SystemMacOS:
+		return "macOS"
+	case auth.SystemIOS:
+		return "iOS"
+	case auth.SystemAndroid:
+		return "Android"
+	case auth.SystemLinux:
+		return "Linux"
+	case auth.SystemChromeOS:
+		return "ChromeOS"
+	case auth.SystemOther:
+	}
+	return e.unknownSystem()
+}
+
+func (english) secondStepWrong(left int, f plural.Form) string {
+	return "That code is wrong. You have " + strconv.Itoa(left) + " more " + tries(f) + "."
+}
+
+func (english) signInTryLater(seconds int, f plural.Form) string {
+	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
+}
+
+// secondsWord is "second" or "seconds", by the plural form f of its
+// count, as tries picks its word.
+func secondsWord(f plural.Form) string {
+	switch f {
+	case plural.One:
+		return "second"
+	case plural.Other, plural.Zero, plural.Two, plural.Few, plural.Many:
+	}
+	return "seconds"
+}
+
+// tries is "try" or "tries", by the plural form f of its count: English
+// has one form for 1 and another for every other count.
+func tries(f plural.Form) string {
+	switch f {
+	case plural.One:
+		return "try"
+	case plural.Other, plural.Zero, plural.Two, plural.Few, plural.Many:
+	}
+	return "tries"
+}
+
+func (english) noticeMethodChanged(date string) string {
+	return "Your sign-in methods changed on " + date +
+		". If this wasn't you, sign out everywhere else, then contact the site's admin."
+}
+
+func (english) noticeRecovery(date string) string {
+	return "Someone signed in to your account with a recovery code on " + date +
+		". If this wasn't you, sign out everywhere else, then contact the site's admin."
+}
+
+func (english) noticeSecondStepFailed(date, browser, system string) string {
+	return "Someone gave your password on " + date + ", using " + browser + " on " + system +
+		", but not the code. If this wasn't you, change your password."
+}
+
+func (english) noticeNewBrowser(date, browser, system string) string {
+	return "New sign-in on " + date + ", using " + browser + " on " + system +
+		". If this wasn't you, sign out everywhere and change your password."
+}
+
+func (english) confirmTitle() string         { return "Confirm it's you" }
+func (english) confirmIntro() string         { return "For your safety, sign in again before you do this." }
+func (english) passwordHeading() string      { return "Password" }
+func (english) noPassword() string           { return "You don't have a password." }
+func (english) changePasswordButton() string { return "Change password" }
+func (english) removePasswordButton() string { return "Remove password" }
+func (english) totpHeading() string          { return "Authenticator app" }
+func (english) totpOn() string               { return "On" }
+func (english) totpOff() string              { return "Not set up" }
+func (english) setUpButton() string          { return "Set up" }
+func (english) removeButton() string         { return "Remove" }
+func (english) passkeyFailed() string {
+	return "The passkey didn't work. Try again, or sign in another way."
+}
+
+func (english) passkeyUnsupported() string {
+	return "This browser can't use passkeys. Sign in another way."
+}
+func (english) passwordSignInHeading() string { return "Or use your username and password" }
+func (english) passkeysHeading() string       { return "Passkeys" }
+func (english) passkeyAdded(date string) string {
+	return "Added " + date
+}
+
+func (english) passkeyLastUsed(date string) string {
+	return "Last used " + date
+}
+func (english) passkeyNeverUsed() string { return "Not used yet" }
+func (english) nameLabel() string        { return "Name" }
+func (english) renameButton() string     { return "Rename" }
+func (english) addPasskeyButton() string { return "Add a passkey" }
+func (english) secondPasskeyPrompt() string {
+	return "You have one passkey. Add another, so you can still sign in if you lose this device."
+}
+func (english) recoveryHeading() string     { return "Recovery codes" }
+func (english) newCodesButton() string      { return "Make new codes" }
+func (english) newCodesWarning() string     { return "Making new codes cancels your old ones." }
+func (english) signOutOthersButton() string { return "Sign out everywhere else" }
+
+func (english) lastMethodCannotGo() string {
+	return "This is your only way to sign in, so it can't be removed."
+}
+
+func (english) removeRefused() string {
+	return "You can't remove this. Without it, your account wouldn't meet this site's sign-in rules."
+}
+
+func (english) recoveryLow() string { return "You're running low on recovery codes. Make a new set." }
+
+func (english) signOutOthersOffer() string {
+	return "Your sign-in methods changed. Sign out everywhere else too?"
+}
+
+func (english) recoveryLeft(n int, f plural.Form) string {
+	return strconv.Itoa(n) + " " + codesWord(f) + " left"
+}
+
+// codesWord is "code" or "codes", by the plural form f of its count, as
+// tries picks its word.
+func codesWord(f plural.Form) string {
+	switch f {
+	case plural.One:
+		return "code"
+	case plural.Other, plural.Zero, plural.Two, plural.Few, plural.Many:
+	}
+	return "codes"
+}
+
+func (english) signUpLink() string  { return "Don't have an account? Sign up" }
+func (english) signupTitle() string { return "Create an account" }
+func (english) signupClosed() string {
+	return "This site isn't taking new accounts. You need an invite."
+}
+
+func (english) signupApprovalIntro() string {
+	return "An admin looks at each application. Tell them a little about yourself."
+}
+
+func (english) noteLabel() string    { return "Why do you want to join?" }
+func (english) noteHint() string     { return "Up to 500 characters." }
+func (english) applyButton() string  { return "Apply" }
+func (english) inviteTitle() string  { return "You're invited" }
+func (english) inviteIntro() string  { return "Choose a username to create your account." }
+func (english) invitesTitle() string { return "Invites" }
+
+func (english) inviteDead() string {
+	return "This invite doesn't work any more. It has expired, been used up or been withdrawn."
+}
+
+func (english) makeInviteButton() string    { return "Make an invite" }
+func (english) expiresLabel() string        { return "Expires after" }
+func (english) expiry1Day() string          { return "1 day" }
+func (english) expiry7Days() string         { return "7 days" }
+func (english) expiry30Days() string        { return "30 days" }
+func (english) usesLabel() string           { return "How many accounts it can make" }
+func (english) inviteLinkShownOnce() string { return "Copy this link now. It won't be shown again." }
+func (english) inviteEnded() string         { return "No longer works" }
+func (english) withdrawButton() string      { return "Withdraw" }
+
+func (english) inviteExpires(date string) string { return "Expires " + date }
+
+func (english) inviteMade(n int, f plural.Form) string {
+	return strconv.Itoa(n) + " " + accountsWord(f) + " made"
+}
+
+// accountsWord is "account" or "accounts", by the plural form f of its
+// count, as codesWord picks its word.
+func accountsWord(f plural.Form) string {
+	switch f {
+	case plural.One:
+		return "account"
+	case plural.Other, plural.Zero, plural.Two, plural.Few, plural.Many:
+	}
+	return "accounts"
+}
+
+func (english) logHeading() string { return "Security log" }
+
+func (english) eventSignedIn(m auth.Method, provider string) string {
+	switch m {
+	case auth.MethodPasskey:
+		return "Signed in with a passkey"
+	case auth.MethodPasswordTOTP:
+		return "Signed in with a password and a code"
+	case auth.MethodPassword:
+		return "Signed in with a password"
+	case auth.MethodPasswordRecovery:
+		return "Signed in with a password and a recovery code"
+	case auth.MethodProviderMFA, auth.MethodProvider:
+		return "Signed in with " + provider
+	case auth.MethodProviderTOTP:
+		return "Signed in with " + provider + " and a code"
+	case auth.MethodRecovered, auth.MethodEnrolment:
+	}
+	return ""
+}
+
+// factorName names the factor f, as an event of it starts; "" for none.
+func (english) factorName(f auth.Factor) string {
+	switch f {
+	case auth.FactorPasskey:
+		return "Passkey"
+	case auth.FactorPassword:
+		return "Password"
+	case auth.FactorTOTP:
+		return "Authenticator app"
+	}
+	return ""
+}
+
+func (e english) eventMethodAdded(f auth.Factor) string {
+	if name := e.factorName(f); name != "" {
+		return name + " added"
+	}
+	return ""
+}
+
+func (e english) eventMethodRemoved(f auth.Factor) string {
+	if name := e.factorName(f); name != "" {
+		return name + " removed"
+	}
+	return ""
+}
+
+func (english) eventProviderLinked(name string) string   { return name + " linked" }
+func (english) eventProviderUnlinked(name string) string { return name + " unlinked" }
+func (english) eventPasswordChanged() string             { return "Password changed" }
+func (english) eventCodesMade() string                   { return "New recovery codes made" }
+func (english) eventCodeUsed() string                    { return "Recovery code used" }
+func (english) eventRecovered() string                   { return "New second step set up after a recovery" }
+func (english) eventSessionRevoked() string              { return "A session was signed out" }
+func (english) eventOthersRevoked() string               { return "Signed out everywhere else" }
+func (english) eventSignedOutEverywhere() string         { return "Signed out everywhere" }
+func (english) eventExported() string                    { return "Data exported" }
+
+func (english) eventRoleChanged(r account.Role) string {
+	switch r {
+	case account.RoleOwner, account.RoleAdmin, account.RoleTrusted, account.RoleUser:
+		return "Role changed to " + r.String()
+	}
+	return ""
+}
+
+func (english) eventDisabled() string { return "Account turned off" }
+func (english) eventEnabled() string  { return "Account turned on" }
+
+func (english) eventReset(k app.ResetKind) string {
+	switch k {
+	case app.ResetPassword:
+		return "Password reset"
+	case app.ResetMethods:
+		return "Every sign-in method removed"
+	}
+	return ""
+}
+
+func (english) eventBecameOwner() string   { return "Became the site's owner" }
+func (english) eventGaveOwnership() string { return "Gave the site's ownership away" }
+func (english) eventApproved() string      { return "Application approved" }
+func (english) eventCreated() string       { return "Account created" }
+func (english) byYou() string              { return "by you" }
+func (english) byOperator() string         { return "by the site's operator, with the command line" }
+func (english) dismissButton() string      { return "Dismiss" }
+
+func (english) providerSignInButton(name string) string { return "Sign in with " + name }
+func (english) providerLinked(name string) string       { return "Linked to " + name }
+func (english) linkButton() string                      { return "Link" }
+func (english) unlinkButton() string                    { return "Unlink" }
+func (english) chooseUsernameTitle() string             { return "Choose a username" }
+func (english) chooseUsernameIntro(name string) string {
+	return "Your " + name + " account has no username that can be used here. Choose one."
+}
+
+func (english) providerFailed(name string) string {
+	return "Signing in with " + name + " didn't work. Try again."
+}
+
+func (english) providerUnreachable(name string) string {
+	return name + " can't be reached right now. Try again later."
+}
+
+func (english) providerInUse(name string) string {
+	return "That " + name + " account is already linked to another account here."
+}
+
+func (english) exportLink() string        { return "Export your data" }
+func (english) deleteLink() string        { return "Delete your account" }
+func (english) exportTitle() string       { return "Export your data" }
+func (english) downloadButton() string    { return "Download" }
+func (english) deleteTitle() string       { return "Delete your account" }
+func (english) deleteExportFirst() string { return "Export your data first" }
+func (english) deleteConfirmLabel() string {
+	return "Type your username to confirm"
+}
+func (english) deleteButton() string   { return "Delete my account" }
+func (english) deleteMismatch() string { return "That isn't your username." }
+func (english) deletedTitle() string   { return "Your account is deleted" }
+func (english) deletedBody() string    { return "Everything in it is gone." }
+
+func (english) exportIntro() string {
+	return "Download a file with your account's details, sessions and security log. It holds no passwords, codes " +
+		"or keys."
+}
+
+func (english) exportReadme() string {
+	return "This export holds two files. account.json has your account's username, public ID, role and state, when " +
+		"it was made, the note you wrote when you applied, the names and dates of your passkeys, the provider you " +
+		"sign in with and when you linked it, the invites you made that are still open, your sessions and your " +
+		"security log, with the sign-in method each change was about. security_log_intact says whether your " +
+		"security log is still as Pisati wrote it. It holds no passwords, codes or keys. Times are in UTC."
+}
+
+func (english) deleteIntro() string {
+	return "This deletes your account and everything in it, at once. It can't be undone. Your username stays " +
+		"reserved, and no one can use it again."
+}
+
+func (english) deleteOwner() string {
+	return "You own this site, so you can't delete your account until ownership moves to another account."
 }

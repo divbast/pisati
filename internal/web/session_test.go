@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -19,20 +20,22 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/web"
 )
 
 // The expiring cookies the middleware clears an unknown one with.
 const (
-	clearHTTPS = "__Host-pisati=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
-	clearLocal = "pisati=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+	clearHTTPS = "__Host-sid=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+	clearLocal = "pisati-sid=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
 )
 
 // newStore returns a store at Pisati's schema, in a new state directory of
 // its own, and closes it when the test ends.
-func newStore(t *testing.T) *store.Store {
+func newStore(t testing.TB) *store.Store {
 	t.Helper()
 	dir := t.TempDir()
 	state, err := config.ParseStateDir(dir)
@@ -80,9 +83,12 @@ func (b *logBuffer) String() string {
 	return b.buf.String()
 }
 
-// site is SessionMiddleware on Sessions, both logging to one buffer.
+// site is SessionMiddleware on Sessions, both logging to one buffer, as
+// does the count of the cookies that name no session.
 type site struct {
+	store    *store.Store
 	sessions *app.Sessions
+	bad      *web.BadCookies
 	logs     *logBuffer
 	log      *slog.Logger
 }
@@ -97,17 +103,43 @@ func newSite(t *testing.T, s *store.Store, base string, clock func() time.Time) 
 	}
 	logs := &logBuffer{}
 	log := slog.New(slog.NewJSONHandler(logs, nil))
-	sessions, err := app.NewSessions(s, clock, rand.Reader, b, log)
+	sessions, err := app.NewSessions(s, clock, rand.Reader, b, app.SignInWays{}, log)
 	if err != nil {
 		t.Fatalf("NewSessions: %v", err)
 	}
-	return &site{sessions: sessions, logs: logs, log: log}
+	bad, err := web.NewBadCookies(httpx.NewClientIP(nil), clock, log)
+	if err != nil {
+		t.Fatalf("NewBadCookies: %v", err)
+	}
+	return &site{store: s, sessions: sessions, bad: bad, logs: logs, log: log}
 }
 
-// renew starts a session for user, failing the test on an error.
+// addUser stores an active user account with the ID id, made with the
+// CLI, unless there is one: a session is of an account, by its foreign
+// key. Its username is user-<id>.
+func addUser(t *testing.T, s *store.Store, id auth.UserID) {
+	t.Helper()
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatal(err)
+	}
+	public, err := account.NewPublicID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().ExecContext(t.Context(), `
+		INSERT OR IGNORE INTO users (id, public_id, username, role, state, origin, webauthn_handle, created_at)
+		VALUES (?, ?, ?, 'user', 'active', 'cli', ?, 1)`, id, public.String(), fmt.Sprintf("user-%d", id), b[:]); err != nil {
+		t.Fatalf("store the account %d: %v", id, err)
+	}
+}
+
+// renew starts a session of the account user, which it stores first when
+// there is none, signed in with a passkey, failing the test on an error.
 func (st *site) renew(t *testing.T, user auth.UserID) http.Cookie {
 	t.Helper()
-	c, err := st.sessions.Renew(t.Context(), user)
+	addUser(t, st.store, user)
+	c, err := st.sessions.Renew(t.Context(), user, auth.MethodPasskey, firefoxOnMac)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +161,10 @@ func requestCookie(name, value string) *http.Cookie {
 	return &http.Cookie{Name: name, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 }
 
+// firefoxOnMacUA is a User-Agent of Firefox on macOS, which
+// auth.ReadAgent reads as firefoxOnMac.
+const firefoxOnMacUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0"
+
 // serve sends a GET with ctx and the cookies through SessionMiddleware, to
 // a handler that records what SessionFrom gives it, and returns the
 // response, what the handler saw, and what was logged while it was
@@ -137,7 +173,7 @@ func (st *site) serve(ctx context.Context, t *testing.T, cookies ...*http.Cookie
 	t.Helper()
 	before := len(st.logs.String())
 	var got seen
-	h := web.SessionMiddleware(st.sessions, st.log)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := web.SessionMiddleware(st.sessions, st.bad, st.log)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got.called = true
 		var sess app.Session
 		sess, got.session = web.SessionFrom(r.Context())
@@ -145,6 +181,8 @@ func (st *site) serve(ctx context.Context, t *testing.T, cookies ...*http.Cookie
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
+	// The browser the tests' sessions sign in from.
+	req.Header.Set("User-Agent", firefoxOnMacUA)
 	for _, c := range cookies {
 		req.AddCookie(c)
 	}
@@ -205,8 +243,8 @@ func TestUnknownCookieCleared(t *testing.T) {
 	for _, tc := range []struct {
 		base, name, other, clear string
 	}{
-		{base: "https://blog.example", name: "__Host-pisati", other: "pisati", clear: clearHTTPS},
-		{base: "http://localhost:8080", name: "pisati", other: "__Host-pisati", clear: clearLocal},
+		{base: "https://blog.example", name: "__Host-sid", other: "pisati-sid", clear: clearHTTPS},
+		{base: "http://localhost:8080", name: "pisati-sid", other: "__Host-sid", clear: clearLocal},
 	} {
 		t.Run(tc.base, func(t *testing.T) {
 			st := newSite(t, newStore(t), tc.base, time.Now)
@@ -225,11 +263,15 @@ func TestUnknownCookieCleared(t *testing.T) {
 			wantSignedIn(t, resp, got, 8, "live cookie")
 			wantNoCookie(t, resp, "live cookie")
 
-			tok, ok := app.ParseToken(live.Value)
+			tok, ok := auth.ParseToken(live.Value)
 			if !ok {
 				t.Fatal("ParseToken refused Renew's cookie")
 			}
-			if _, err := st.sessions.Destroy(t.Context(), tok); err != nil {
+			sess, found, err := st.sessions.Load(t.Context(), tok)
+			if err != nil || !found {
+				t.Fatalf("Load = %t, %v; want the session", found, err)
+			}
+			if _, err := st.sessions.Destroy(t.Context(), sess); err != nil {
 				t.Fatal(err)
 			}
 			resp, got, _ = st.serve(t.Context(), t, &live)
@@ -261,8 +303,8 @@ func TestUnknownCookieCleared(t *testing.T) {
 
 			time.Sleep(auth.IdleLimit)
 			resp, got, _ = st.serve(t.Context(), t, &c)
-			wantSignedOut(t, resp, got, "idle for a week")
-			wantCleared(t, resp, clearHTTPS, "idle for a week")
+			wantSignedOut(t, resp, got, "idle for an hour")
+			wantCleared(t, resp, clearHTTPS, "idle for an hour")
 		})
 	})
 }
@@ -296,11 +338,17 @@ func TestSessionMiddlewareDatabaseError(t *testing.T) {
 		t.Errorf("the log holds the cookie value:\n%s", logged)
 	}
 
-	resp, got, logged = st.serve(t.Context(), t, requestCookie("__Host-pisati", "not-a-session"))
+	resp, got, logged = st.serve(t.Context(), t, requestCookie("__Host-sid", "not-a-session"))
 	wantSignedOut(t, resp, got, "a malformed value on a closed store")
 	wantCleared(t, resp, clearHTTPS, "a malformed value on a closed store")
-	if logged != "" {
-		t.Errorf("logged for a malformed value:\n%s", logged)
+	// A malformed value is counted against its client, and the first is
+	// warned of at once; never with its value.
+	if strings.Count(logged, `"msg":"requests from one client came with a session cookie that names no session Pisati knows of"`) != 1 ||
+		strings.Count(logged, "\n") != 1 || !strings.Contains(logged, `"requests":1`) {
+		t.Errorf("want exactly the warning of one request with a bad cookie, for a malformed value:\n%s", logged)
+	}
+	if strings.Contains(logged, "not-a-session") {
+		t.Errorf("the log holds the cookie value:\n%s", logged)
 	}
 }
 
@@ -373,9 +421,11 @@ func TestSessionMiddlewarePanicsOnNil(t *testing.T) {
 	st := newSite(t, newStore(t), "https://blog.example", time.Now)
 	log := slog.New(slog.DiscardHandler)
 	for name, f := range map[string]func(){
-		"nil Sessions":  func() { web.SessionMiddleware(nil, log) },
-		"zero Sessions": func() { web.SessionMiddleware(&app.Sessions{}, log) },
-		"nil logger":    func() { web.SessionMiddleware(st.sessions, nil) },
+		"nil Sessions":    func() { web.SessionMiddleware(nil, st.bad, log) },
+		"zero Sessions":   func() { web.SessionMiddleware(&app.Sessions{}, st.bad, log) },
+		"nil BadCookies":  func() { web.SessionMiddleware(st.sessions, nil, log) },
+		"zero BadCookies": func() { web.SessionMiddleware(st.sessions, &web.BadCookies{}, log) },
+		"nil logger":      func() { web.SessionMiddleware(st.sessions, st.bad, nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {

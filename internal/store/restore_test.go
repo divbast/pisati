@@ -19,6 +19,7 @@ import (
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
 )
 
 // target is a state directory to restore into: it holds a database with
@@ -167,6 +168,23 @@ func newerSource(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return backup(t, s, "newer.db")
+}
+
+func TestRestoreRefusesNewerRiverSchema(t *testing.T) {
+	tg := newTarget(t)
+	lock := tg.lock(t)
+	// Pisati's own schema is this Pisati's; the job tables, a newer one's.
+	s := migratedStore(t, dbPath(t))
+	setJobsVersion(t, s, newestJobsVersion+1)
+	src := backup(t, s, "newer-jobs.db")
+	before := checksum(t, tg.path)
+
+	err := store.Restore(t.Context(), src, lock)
+	if !errors.Is(err, store.ErrSchemaNewer) {
+		t.Fatalf("Restore: %v, want ErrSchemaNewer", err)
+	}
+	wantNamed(t, err, src, "job tables", fmt.Sprintf("version %d", newestJobsVersion+1), "a newer Pisati")
+	tg.assertUntouched(t, before)
 }
 
 // emptySource returns an SQLite database that was never migrated.
@@ -556,7 +574,7 @@ func targetWithLog(t *testing.T) target {
 // no table of sessions at all, as a database whose log is lost may not.
 func holds(t *testing.T, s *store.Store, name string) bool {
 	t.Helper()
-	_, err := s.Queries().GetSession(t.Context(), sessionID(name))
+	_, err := s.Queries().GetSession(t.Context(), storedb.GetSessionParams{IDHash: sessionID(name)})
 	switch {
 	case err == nil:
 		return true

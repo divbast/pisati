@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,40 +24,74 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// thirtyDays is a new session cookie's Max-Age: its absolute lifetime, in
+// oneDay is a new session cookie's Max-Age: its absolute lifetime, in
 // seconds.
-const thirtyDays = 30 * 24 * 60 * 60
+const oneDay = 24 * 60 * 60
+
+// safariOnIOS is an agent other than firefoxOnMac.
+var safariOnIOS = auth.Agent{Browser: auth.BrowserSafari, System: auth.SystemIOS}
+
+// insertRawSession stores, through q, a session of user with a random ID
+// hash and public ID, created and last seen at seen and expiring at
+// expires, and returns its ID hash.
+func insertRawSession(ctx context.Context, q *storedb.Queries, user auth.UserID, seen, expires int64) ([]byte, error) {
+	id := make([]byte, 32)
+	if _, err := rand.Read(id); err != nil {
+		return nil, err
+	}
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return nil, err
+	}
+	public, err := account.NewPublicID(b)
+	if err != nil {
+		return nil, err
+	}
+	return id, q.InsertSession(ctx, storedb.InsertSessionParams{
+		PublicID: public.String(), IDHash: id, UserID: int64(user), Method: "passkey", RoleSeen: "user",
+		AgentBrowser: "firefox", AgentSystem: "macos", SignedInAt: seen, CreatedAt: seen, LastSeenAt: seen,
+		ExpiresAt: expires,
+	})
+}
+
+// userSessions returns how many rows the sessions table holds of user.
+func userSessions(t *testing.T, s *store.Store, user auth.UserID) int {
+	t.Helper()
+	return count(t, s, `SELECT count(*) FROM sessions WHERE user_id = ?`, user)
+}
 
 func TestNewSessionCookie(t *testing.T) {
 	for _, tc := range []struct {
 		base, name string
 		secure     bool
 	}{
-		{base: httpsBase, name: "__Host-pisati", secure: true},
-		{base: "https://localhost:8443", name: "__Host-pisati", secure: true},
-		{base: localBase, name: "pisati", secure: false},
-		{base: "http://127.0.0.1:8080", name: "pisati", secure: false},
-		{base: "http://[::1]:8080", name: "pisati", secure: false},
+		{base: httpsBase, name: "__Host-sid", secure: true},
+		{base: "https://localhost:8443", name: "__Host-sid", secure: true},
+		{base: localBase, name: "pisati-sid", secure: false},
+		{base: "http://127.0.0.1:8080", name: "pisati-sid", secure: false},
+		{base: "http://[::1]:8080", name: "pisati-sid", secure: false},
 	} {
 		t.Run(tc.base, func(t *testing.T) {
 			s, dir := newStore(t)
+			addUsers(t, s, 7)
 			sessions := newSessions(t, s, time.Now, tc.base)
 			c := renew(t, sessions, 7)
 
 			if c.Name != tc.name || c.Path != "/" || c.Domain != "" || c.Secure != tc.secure ||
-				!c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.MaxAge != thirtyDays ||
+				!c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.MaxAge != oneDay ||
 				!c.Expires.IsZero() || c.Partitioned {
 				t.Errorf("Renew's cookie = %+v, want %s, Path=/, no Domain, Secure %t, HttpOnly, SameSite=Lax, Max-Age %d and nothing else",
-					c, tc.name, tc.secure, thirtyDays)
+					c, tc.name, tc.secure, oneDay)
 			}
-			want := tc.name + "=" + c.Value + "; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax"
+			want := tc.name + "=" + c.Value + "; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax"
 			if tc.secure {
-				want = tc.name + "=" + c.Value + "; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax"
+				want = tc.name + "=" + c.Value + "; Path=/; Max-Age=86400; HttpOnly; Secure; SameSite=Lax"
 			}
 			if got := c.String(); got != want {
 				t.Errorf("Set-Cookie: %s, want %s", got, want)
@@ -72,8 +105,8 @@ func TestNewSessionCookie(t *testing.T) {
 			// not the cookie value that spells it, in any file SQLite
 			// writes.
 			id := idOf(t, c.Value)
-			if r := mustRow(t, s, c.Value, "just made"); !r.user.Valid || r.user.Int64 != 7 {
-				t.Errorf("row's user_id = %+v, want 7", r.user)
+			if r := mustRow(t, s, c.Value, "just made"); r.user != 7 {
+				t.Errorf("row's user_id = %d, want 7", r.user)
 			}
 			root, err := os.OpenRoot(dir)
 			if err != nil {
@@ -124,7 +157,7 @@ func TestNewSessionsRefuses(t *testing.T) {
 		{name: "nil logger", store: s, clock: time.Now, rnd: rand.Reader, base: base},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := app.NewSessions(tc.store, tc.clock, tc.rnd, tc.base, tc.log)
+			got, err := app.NewSessions(tc.store, tc.clock, tc.rnd, tc.base, app.SignInWays{}, tc.log)
 			if err == nil || got != nil {
 				t.Errorf("NewSessions = %v, %v; want nil and an error", got, err)
 			}
@@ -134,18 +167,21 @@ func TestNewSessionsRefuses(t *testing.T) {
 	t.Run("the zero Sessions", func(t *testing.T) {
 		var zero app.Sessions
 		ctx := t.Context()
-		someToken := token(t, strings.Repeat("A", 43))
+		someToken := token(t, strings.Repeat("Q", 43))
 		if _, _, err := zero.Load(ctx, someToken); err == nil {
 			t.Error("Load on the zero Sessions: no error")
 		}
-		if _, err := zero.Renew(ctx, 1); err == nil {
+		if _, err := zero.Renew(ctx, 1, auth.MethodPasskey, firefoxOnMac); err == nil {
 			t.Error("Renew on the zero Sessions: no error")
 		}
-		if _, err := zero.Destroy(ctx, someToken); err == nil {
+		if _, err := zero.Rotate(ctx, app.Session{}, auth.MethodPasskey, app.StepUpKept); err == nil {
+			t.Error("Rotate on the zero Sessions: no error")
+		}
+		if _, err := zero.Destroy(ctx, app.Session{}); err == nil {
 			t.Error("Destroy on the zero Sessions: no error")
 		}
-		if err := zero.DestroyAllForUser(ctx, 1); err == nil {
-			t.Error("DestroyAllForUser on the zero Sessions: no error")
+		if _, err := zero.List(ctx, 1); err == nil {
+			t.Error("List on the zero Sessions: no error")
 		}
 		if _, err := zero.Sweep(ctx); err == nil {
 			t.Error("Sweep on the zero Sessions: no error")
@@ -155,16 +191,20 @@ func TestNewSessionsRefuses(t *testing.T) {
 
 func TestRenewRefusesWithoutRandomness(t *testing.T) {
 	s, _ := newStore(t)
+	addUsers(t, s, 1)
 	for name, rnd := range map[string]io.Reader{
-		"failing": failingRand{},
-		"short":   &shortRand{n: 31},
+		"failing":                    failingRand{},
+		"short of the ID":            &shortRand{n: 31},
+		"short of the public ID":     &shortRand{n: 32 + 15},
+		"all zero for the ID":        bytes.NewReader(make([]byte, 48)),
+		"all zero for the public ID": bytes.NewReader(append(bytes.Repeat([]byte{1}, 32), make([]byte, 16)...)),
 	} {
 		t.Run(name, func(t *testing.T) {
-			sessions, err := app.NewSessions(s, time.Now, rnd, baseURL(t, httpsBase), slog.New(slog.DiscardHandler))
+			sessions, err := app.NewSessions(s, time.Now, rnd, baseURL(t, httpsBase), app.SignInWays{}, slog.New(slog.DiscardHandler))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c, err := sessions.Renew(t.Context(), 1); err == nil {
+			if c, err := sessions.Renew(t.Context(), 1, auth.MethodPasskey, firefoxOnMac); err == nil {
 				t.Errorf("Renew = %v, nil; want an error", c)
 			}
 			if n := countSessions(t, s); n != 0 {
@@ -174,158 +214,282 @@ func TestRenewRefusesWithoutRandomness(t *testing.T) {
 	}
 }
 
-func TestParseToken(t *testing.T) {
-	s, _ := newStore(t)
-	sessions := newSessions(t, s, time.Now, httpsBase)
-	good := renew(t, sessions, 3).Value
-
-	// One spelling for each ID: the last character's two unused bits are
-	// zero. Setting one spells the same 32 bytes, which ParseToken
-	// refuses.
-	unused := good[:42] + string(urlAlphabet[strings.IndexByte(urlAlphabet, good[42])|1])
-
-	for name, value := range map[string]string{
-		"empty":                "",
-		"one short":            good[:42],
-		"one long":             good + "A",
-		"padded":               good + "=",
-		"standard alphabet":    strings.NewReplacer("-", "+", "_", "/").Replace(strings.Repeat("-_", 21)) + "A",
-		"space":                good[:42] + " ",
-		"unused bits set":      unused,
-		"64 bytes in base64":   base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 64)),
-		"a 43-byte multi-byte": strings.Repeat("é", 21) + "A",
+// TestRenewRecordsMethodAgentTime checks a session records how it signed
+// in, when, from which browser and system, the account's role, and a
+// step-up exactly when the method counts as one: never for a password
+// alone, or the provider alone, whatever the account's role.
+func TestRenewRecordsMethodAgentTime(t *testing.T) {
+	w := newWorld(t)
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	ada := w.create(t, "ada", account.RoleAdmin, app.OriginCLI)
+	for i, tc := range []struct {
+		name    string
+		acct    account.Account
+		m       auth.Method
+		spelt   string
+		stepsUp bool
+	}{
+		{"a passkey", uma, auth.MethodPasskey, "passkey", true},
+		{"a password and a code", ada, auth.MethodPasswordTOTP, "password+totp", true},
+		{"the provider with its own second factor", uma, auth.MethodProviderMFA, "provider+mfa", true},
+		{"the provider and a code", uma, auth.MethodProviderTOTP, "provider+totp", true},
+		{"a password alone", uma, auth.MethodPassword, "password", false},
+		{"the provider alone", uma, auth.MethodProvider, "provider", false},
+		{"an admin's password alone", ada, auth.MethodPassword, "password", false},
+		{"a password and a recovery code", uma, auth.MethodPasswordRecovery, "password+recovery", false},
+		{"an enrolment", uma, auth.MethodEnrolment, "enrolment", false},
 	} {
-		if _, ok := app.ParseToken(value); ok {
-			t.Errorf("%s: ParseToken accepted it", name)
+		t.Run(tc.name, func(t *testing.T) {
+			now := start.Add(time.Duration(i) * time.Minute)
+			w.clock.set(now)
+			c := renewWith(t, w.sessions, tc.acct.ID, tc.m, safariOnIOS)
+			r := mustRow(t, w.store, c.Value, tc.name)
+			if r.user != int64(tc.acct.ID) || r.method != tc.spelt || r.roleSeen != tc.acct.Role.String() ||
+				r.browser != "safari" || r.system != "ios" {
+				t.Errorf("row %+v, want user %d, method %s, role %s, safari on ios", r, tc.acct.ID, tc.spelt, tc.acct.Role)
+			}
+			if r.signedIn != ms(now) || r.created != ms(now) || r.lastSeen != ms(now) ||
+				r.expiresAt != ms(now.Add(auth.IdleLimit)) {
+				t.Errorf("row %+v, want signed in, made and last seen at %d, expiring %d", r, ms(now), ms(now.Add(auth.IdleLimit)))
+			}
+			switch {
+			case tc.stepsUp && (!r.stepUp.Valid || r.stepUp.Int64 != ms(now)):
+				t.Errorf("step_up_at %+v, want %d: the method counts as a step-up", r.stepUp, ms(now))
+			case !tc.stepsUp && r.stepUp.Valid:
+				t.Errorf("step_up_at %d, want NULL: the method does not count as a step-up", r.stepUp.Int64)
+			}
+			if _, ok := account.ParsePublicID(r.publicID); !ok {
+				t.Errorf("public_id %q is not a public ID", r.publicID)
+			}
+		})
+	}
+	ids := map[string]bool{}
+	if err := func() error {
+		rows, err := w.store.DB().QueryContext(t.Context(), `SELECT public_id FROM sessions`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return errors.Join(err, rows.Close())
+			}
+			ids[id] = true
+		}
+		return errors.Join(rows.Err(), rows.Close())
+	}(); err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 9 {
+		t.Errorf("%d public IDs among 9 sessions, want each its own", len(ids))
+	}
+}
+
+func TestRenewRefuses(t *testing.T) {
+	w := newWorld(t)
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	dee := w.create(t, "dee", account.RoleUser, app.OriginCLI)
+	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, dee.Username); err != nil {
+		t.Fatal(err)
+	}
+	// Each but the account turned off is a bug in the caller, refused
+	// before the database sees it; that one is a *Conflict.
+	for _, tc := range []struct {
+		name  string
+		user  auth.UserID
+		m     auth.Method
+		agent auth.Agent
+	}{
+		{"no method", uma.ID, 0, firefoxOnMac},
+		{"a method outside the set", uma.ID, auth.MethodEnrolment + 1, firefoxOnMac},
+		{"a recovered session, which only a rotation makes", uma.ID, auth.MethodRecovered, firefoxOnMac},
+		{"a browser outside the set", uma.ID, auth.MethodPasskey, auth.Agent{Browser: auth.BrowserSamsung + 1}},
+		{"a system outside the set", uma.ID, auth.MethodPasskey, auth.Agent{System: auth.SystemChromeOS + 1}},
+		{"the zero user", 0, auth.MethodPasskey, firefoxOnMac},
+		{"a user ID below 0", -1, auth.MethodPasskey, firefoxOnMac},
+		{"no account", 999, auth.MethodPasskey, firefoxOnMac},
+		{"an account turned off", dee.ID, auth.MethodPasskey, firefoxOnMac},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := w.sessions.Renew(t.Context(), tc.user, tc.m, tc.agent)
+			_, conflict := errors.AsType[*app.Conflict](err)
+			switch {
+			case err == nil:
+				t.Errorf("Renew = %v, nil; want an error", c)
+			case tc.user == dee.ID && !conflict:
+				t.Errorf("Renew = %v, want *app.Conflict", err)
+			case tc.user != dee.ID && (conflict || !strings.Contains(err.Error(), "bug in Pisati")):
+				t.Errorf("Renew = %v, want the error of a bug", err)
+			}
+		})
+	}
+	if n := countSessions(t, w.store); n != 0 {
+		t.Errorf("%d sessions stored, want 0", n)
+	}
+	// An unknown browser on an unknown system is an agent like another.
+	renewWith(t, w.sessions, uma.ID, auth.MethodPasskey, auth.Agent{})
+}
+
+// TestLoadCarriesAccountAndScope checks a loaded session holds its
+// account as the database has it now, with its sign-in methods, and what
+// it may do now: Scope and Fresh.
+func TestLoadCarriesAccountAndScope(t *testing.T) {
+	w := newWorld(t)
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	exec(t, w.store, `UPDATE users SET password_hash = 'stored', totp_secret = x'01' WHERE id = ?`, uma.ID)
+	exec(t, w.store, `INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
+		VALUES ('pk', ?, x'01', x'00', 'Passkey', 1)`, uma.ID)
+	c := renewWith(t, w.sessions, uma.ID, auth.MethodPasswordTOTP, safariOnIOS)
+	row := mustRow(t, w.store, c.Value, "just made")
+
+	sess := loaded(t, w.sessions, c.Value, "just made")
+	if got, want := sess.Account(), w.get(t, uma.ID); got != want {
+		t.Errorf("Account() = %+v, want %+v", got, want)
+	}
+	if m := sess.Account().Methods; m != (account.Methods{Passkeys: 1, Password: true, TOTP: true}) {
+		t.Errorf("Account().Methods = %+v, want a passkey, a password and TOTP", m)
+	}
+	if user, ok := sess.User(); !ok || user != uma.ID {
+		t.Errorf("User() = %d, %t; want %d", user, ok, uma.ID)
+	}
+	if id, ok := account.ParsePublicID(row.publicID); !ok || sess.PublicID() != id {
+		t.Errorf("PublicID() = %s, want the row's %s", sess.PublicID(), row.publicID)
+	}
+	if sess.Method() != auth.MethodPasswordTOTP || sess.Scope() != account.ScopeFull || sess.RotateDue() {
+		t.Errorf("Method() = %s, Scope() = %d, RotateDue() = %t; want password+totp, full, false",
+			sess.Method(), sess.Scope(), sess.RotateDue())
+	}
+	for _, tc := range []struct {
+		after time.Duration
+		fresh bool
+	}{
+		{0, true},
+		{auth.StepUpWindow - time.Millisecond, true},
+		{auth.StepUpWindow, false},
+		{-time.Minute, false},
+	} {
+		if got := sess.Fresh(start.Add(tc.after)); got != tc.fresh {
+			t.Errorf("Fresh %s after the sign-in = %t, want %t", tc.after, got, tc.fresh)
 		}
 	}
-	wantUser(t, sessions, good, 3, "the good value")
-	// A well-formed value is a Token whether or not it names a session.
-	if _, ok := app.ParseToken(base64.RawURLEncoding.EncodeToString(hashOf(t, good))); !ok {
-		t.Error("ParseToken refused 32 bytes of unpadded base64url")
-	}
-	wantNoSession(t, sessions, base64.RawURLEncoding.EncodeToString(hashOf(t, good)), "the ID's SHA-256 as an ID")
 
-	// The zero Token names no session, and is refused before the
-	// database.
-	if sess, ok, err := sessions.Load(t.Context(), app.Token{}); ok || err != nil {
+	t.Run("by the account's state, role and methods, as they are now", func(t *testing.T) {
+		pam := w.createIn(t, "pam", account.RoleUser, account.StatePending, app.OriginSignup)
+		ada := w.create(t, "ada", account.RoleAdmin, app.OriginCLI)
+		// A recovered session is never signed in as one: it is a session of
+		// a password and a recovery code, rotated once it has set up a new
+		// second factor (rotateTo).
+		for _, tc := range []struct {
+			name     string
+			acct     account.Account
+			m        auth.Method
+			rotateTo auth.Method
+			scope    account.Scope
+			fresh    bool
+		}{
+			{"a passkey", uma, auth.MethodPasskey, 0, account.ScopeFull, true},
+			{"a password alone", uma, auth.MethodPassword, 0, account.ScopeEnrol, false},
+			{"an admin's password alone", ada, auth.MethodPassword, 0, account.ScopeEnrol, false},
+			{"a password and a recovery code", uma, auth.MethodPasswordRecovery, 0, account.ScopeRecover, false},
+			{"a recovered session", uma, auth.MethodPasswordRecovery, auth.MethodRecovered, account.ScopeFull, false},
+			{"an enrolment", uma, auth.MethodEnrolment, 0, account.ScopeEnrol, false},
+			{"a pending account's passkey", pam, auth.MethodPasskey, 0, account.ScopeEnrol, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				c := renewWith(t, w.sessions, tc.acct.ID, tc.m, firefoxOnMac)
+				if tc.rotateTo != 0 {
+					rotated, err := w.sessions.Rotate(t.Context(), loaded(t, w.sessions, c.Value, tc.name), tc.rotateTo, app.StepUpNone)
+					if err != nil {
+						t.Fatal(err)
+					}
+					c = rotated
+				}
+				sess := loaded(t, w.sessions, c.Value, tc.name)
+				if sess.Scope() != tc.scope || sess.Fresh(start) != tc.fresh {
+					t.Errorf("Scope() = %d, Fresh = %t; want %d, %t", sess.Scope(), sess.Fresh(start), tc.scope, tc.fresh)
+				}
+			})
+		}
+	})
+
+	t.Run("a role changed after the sign-in makes a new ID due", func(t *testing.T) {
+		c := renew(t, w.sessions, uma.ID)
+		if err := w.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
+			t.Fatal(err)
+		}
+		sess := loaded(t, w.sessions, c.Value, "after the role change")
+		if !sess.RotateDue() || sess.Account().Role != account.RoleTrusted {
+			t.Errorf("RotateDue() = %t with the role %s; want true, trusted", sess.RotateDue(), sess.Account().Role)
+		}
+	})
+
+	var zero app.Session
+	if _, ok := zero.User(); ok || zero.Scope() != 0 || zero.Fresh(start) || zero.RotateDue() ||
+		zero.PublicID() != (account.PublicID{}) || zero.Method() != 0 {
+		t.Error("the zero Session is a session")
+	}
+}
+
+// TestLoadNamesNoSession checks what Load finds for a Token that names no
+// session: none, and for the zero Token without reading the database.
+func TestLoadNamesNoSession(t *testing.T) {
+	s, _ := newStore(t)
+	addUsers(t, s, 3)
+	sessions := newSessions(t, s, time.Now, httpsBase)
+	good := renew(t, sessions, 3).Value
+	wantUser(t, sessions, good, 3, "the good value")
+	wantNoSession(t, sessions, base64.RawURLEncoding.EncodeToString(hashOf(t, good)), "the ID's SHA-256 as an ID")
+	if sess, ok, err := sessions.Load(t.Context(), auth.Token{}); ok || err != nil {
 		t.Errorf("Load(zero Token) = %v, %t, %v; want no session", sess, ok, err)
 	}
 }
 
-// FuzzParseToken checks ParseToken accepts exactly the 43-character
-// unpadded base64url spellings of 32 bytes, judged here character by
-// character, and that the value of every cookie Renew makes from 32 bytes,
-// the first of id's, is a Token that loads its session.
-func FuzzParseToken(f *testing.F) {
+// FuzzRenewCookieLoads checks that the value of every cookie Renew makes,
+// from the 48 bytes it draws (the ID's 32, then the public ID's 16, the
+// first of id's), spells the ID as a Token, and loads its session.
+func FuzzRenewCookieLoads(f *testing.F) {
 	s, _ := newStore(f)
+	addUsers(f, s, 1)
 	base := baseURL(f, httpsBase)
 	discard := slog.New(slog.DiscardHandler)
-	f.Add("", []byte{})
-	f.Add(strings.Repeat("A", 43), bytes.Repeat([]byte{1}, 32))
-	f.Add(strings.Repeat("_", 42)+"w", bytes.Repeat([]byte{0xff}, 32))
-	f.Add(strings.Repeat("_", 43), bytes.Repeat([]byte{0x7f}, 31))
-	f.Add(strings.Repeat("+", 43), bytes.Repeat([]byte{0x80}, 33))
-	f.Fuzz(func(t *testing.T, value string, id []byte) {
-		if _, ok := app.ParseToken(value); ok != oneSpelling(value) {
-			t.Errorf("ParseToken(%q) = %t, want %t", value, ok, !ok)
-		}
-
-		if len(id) < 32 || bytes.Equal(id[:32], make([]byte, 32)) {
+	f.Add([]byte{})
+	f.Add(bytes.Repeat([]byte{1}, 48))
+	f.Add(bytes.Repeat([]byte{0xff}, 48))
+	f.Add(append(bytes.Repeat([]byte{0x7f}, 32), make([]byte, 16)...))
+	f.Add(bytes.Repeat([]byte{0x80}, 49))
+	f.Fuzz(func(t *testing.T, id []byte) {
+		if len(id) < 48 || bytes.Equal(id[:32], make([]byte, 32)) || bytes.Equal(id[32:48], make([]byte, 16)) {
 			return
 		}
-		id = id[:32]
-		sessions, err := app.NewSessions(s, time.Now, bytes.NewReader(id), base, discard)
+		id = id[:48]
+		sessions, err := app.NewSessions(s, time.Now, bytes.NewReader(id), base, app.SignInWays{}, discard)
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, err := sessions.Renew(t.Context(), 1)
+		c, err := sessions.Renew(t.Context(), 1, auth.MethodPasskey, firefoxOnMac)
 		if err != nil {
 			t.Fatalf("Renew: %v", err)
 		}
-		if want := base64.RawURLEncoding.EncodeToString(id); c.Value != want {
+		if want := base64.RawURLEncoding.EncodeToString(id[:32]); c.Value != want {
 			t.Fatalf("Renew's cookie value %q, want %q", c.Value, want)
 		}
-		tok, ok := app.ParseToken(c.Value)
+		tok, ok := auth.ParseToken(c.Value)
 		if !ok {
 			t.Fatalf("ParseToken refused Renew's cookie value %q", c.Value)
 		}
-		if _, found, err := sessions.Load(t.Context(), tok); err != nil || !found {
-			t.Errorf("Load(ParseToken(%q)) = %t, %v; want the session", c.Value, found, err)
+		sess, found, err := sessions.Load(t.Context(), tok)
+		if err != nil || !found {
+			t.Fatalf("Load(ParseToken(%q)) = %t, %v; want the session", c.Value, found, err)
 		}
-		if _, err := sessions.Destroy(t.Context(), tok); err != nil {
+		if _, err := sessions.Destroy(t.Context(), sess); err != nil {
 			t.Fatal(err)
 		}
 	})
 }
 
-// oneSpelling reports whether value is 43 characters of base64url whose
-// last leaves its two unused bits clear: the one spelling of 32 bytes.
-func oneSpelling(value string) bool {
-	if len(value) != 43 {
-		return false
-	}
-	for i := range len(value) {
-		if strings.IndexByte(urlAlphabet, value[i]) < 0 {
-			return false
-		}
-	}
-	return strings.IndexByte(urlAlphabet, value[42])&3 == 0
-}
-
-func TestTokenRedacts(t *testing.T) {
+func TestRenewGivesEachSessionItsOwnID(t *testing.T) {
 	s, _ := newStore(t)
-	sessions := newSessions(t, s, time.Now, httpsBase)
-	c := renew(t, sessions, 3)
-	tok := token(t, c.Value)
-	id := idOf(t, c.Value)
-
-	type holder struct {
-		hidden app.Token
-		Shown  app.Token
-	}
-	h := holder{hidden: tok, Shown: tok}
-	var shown []string
-	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%p"} {
-		shown = append(shown, fmt.Sprintf(verb, tok), fmt.Sprintf(verb, h), fmt.Sprintf(verb, &h))
-	}
-	for _, handler := range []func(io.Writer) slog.Handler{
-		func(w io.Writer) slog.Handler { return slog.NewJSONHandler(w, nil) },
-		func(w io.Writer) slog.Handler { return slog.NewTextHandler(w, nil) },
-	} {
-		var out bytes.Buffer
-		slog.New(handler(&out)).InfoContext(t.Context(), "a token", "token", tok, "holder", h)
-		shown = append(shown, out.String())
-	}
-	encoded, err := json.Marshal(struct {
-		Token app.Token `json:"token"`
-	}{tok})
-	if err != nil {
-		t.Fatal(err)
-	}
-	shown = append(shown, string(encoded))
-
-	for _, form := range shown {
-		for name, secret := range map[string]string{
-			"the cookie value":    c.Value,
-			"the ID in hex":       fmt.Sprintf("%x", id),
-			"the ID in HEX":       fmt.Sprintf("%X", id),
-			"the ID's bytes":      string(id),
-			"the ID in base64":    base64.StdEncoding.EncodeToString(id),
-			"the ID's first byte": fmt.Sprintf("[%d ", id[0]),
-		} {
-			if strings.Contains(form, secret) {
-				t.Errorf("%s shows in %q", name, form)
-			}
-		}
-	}
-	if got := fmt.Sprint(tok); got != "[redacted]" {
-		t.Errorf("fmt.Sprint(Token) = %q, want [redacted]", got)
-	}
-}
-
-func TestRenewRotates(t *testing.T) {
-	s, _ := newStore(t)
+	addUsers(t, s, 5)
 	sessions := newSessions(t, s, time.Now, httpsBase)
 
 	seen := map[string]bool{}
@@ -342,11 +506,12 @@ func TestRenewRotates(t *testing.T) {
 		wantUser(t, sessions, v, 5, "each renewed")
 	}
 
-	gone, err := sessions.Destroy(t.Context(), token(t, values[0]))
+	first := loaded(t, sessions, values[0], "the first")
+	gone, err := sessions.Destroy(t.Context(), first)
 	if err != nil {
 		t.Fatalf("Destroy: %v", err)
 	}
-	want := "__Host-pisati=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+	want := "__Host-sid=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
 	if got := gone.String(); got != want || gone.MaxAge >= 0 {
 		t.Errorf("Destroy's cookie: %s (MaxAge %d), want %s", got, gone.MaxAge, want)
 	}
@@ -363,51 +528,272 @@ func TestRenewRotates(t *testing.T) {
 	}
 
 	// Destroying what is no session still expires the cookie.
-	for _, tok := range []app.Token{token(t, values[0]), {}} {
-		c, err := sessions.Destroy(t.Context(), tok)
+	for _, sess := range []app.Session{first, {}} {
+		c, err := sessions.Destroy(t.Context(), sess)
 		if err != nil || c.String() != want {
 			t.Errorf("Destroy(no session) = %s, %v; want %s, nil", c.String(), err, want)
 		}
 	}
+}
 
-	for _, user := range []auth.UserID{0, -1} {
-		if c, err := sessions.Renew(t.Context(), user); err == nil {
-			t.Errorf("Renew(%d) = %v, nil; want an error", user, c)
+// TestSessionCapEndsLeastRecent checks an account keeps at most
+// app.SessionsPerAccount live sessions: the next sign-in ends the one
+// least recently used, and expired ones, not yet swept, count for
+// nothing.
+func TestSessionCapEndsLeastRecent(t *testing.T) {
+	w := newWorld(t)
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	vic := w.create(t, "vic", account.RoleUser, app.OriginCLI)
+	vics := renew(t, w.sessions, vic.ID).Value
+	if app.SessionsPerAccount != 50 {
+		t.Fatalf("SessionsPerAccount = %d, want the approved 50", app.SessionsPerAccount)
+	}
+	var umas []string
+	for i := range app.SessionsPerAccount {
+		w.clock.set(start.Add(time.Duration(i) * time.Minute))
+		umas = append(umas, renew(t, w.sessions, uma.ID).Value)
+	}
+	// The first is used again, so the second is the least recently used.
+	w.clock.set(start.Add(time.Duration(app.SessionsPerAccount) * time.Minute))
+	wantUser(t, w.sessions, umas[0], uma.ID, "the first, used again")
+	if n := userSessions(t, w.store, uma.ID); n != app.SessionsPerAccount {
+		t.Fatalf("%d sessions, want %d", n, app.SessionsPerAccount)
+	}
+
+	w.clock.set(start.Add(time.Duration(app.SessionsPerAccount+1) * time.Minute))
+	newest := renew(t, w.sessions, uma.ID).Value
+	if n := userSessions(t, w.store, uma.ID); n != app.SessionsPerAccount {
+		t.Errorf("%d sessions after the 51st sign-in, want %d", n, app.SessionsPerAccount)
+	}
+	wantNoSession(t, w.sessions, umas[1], "the least recently used")
+	wantUser(t, w.sessions, newest, uma.ID, "the newest")
+	wantUser(t, w.sessions, umas[0], uma.ID, "the first, used since")
+	for i, v := range umas[2:] {
+		if _, ok := rowOf(t, w.store, v); !ok {
+			t.Errorf("session %d is gone, want only the least recently used gone", i+2)
 		}
+	}
+	wantUser(t, w.sessions, vics, vic.ID, "another account's")
+
+	t.Run("expired sessions count for nothing", func(t *testing.T) {
+		ctx := t.Context()
+		now := w.clock.now()
+		if err := w.store.InTx(ctx, func(q *storedb.Queries) error {
+			for i := range app.SessionsPerAccount - 2 {
+				if _, err := insertRawSession(ctx, q, vic.ID, ms(now)-int64(i), ms(now.Add(time.Hour))); err != nil {
+					return err
+				}
+			}
+			for range 5 {
+				if _, err := insertRawSession(ctx, q, vic.ID, ms(now.Add(-auth.IdleLimit)), ms(now)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		renew(t, w.sessions, vic.ID)
+		if n := userSessions(t, w.store, vic.ID); n != app.SessionsPerAccount {
+			t.Errorf("%d sessions, want the %d live ones", n, app.SessionsPerAccount)
+		}
+		if n := count(t, w.store, `SELECT count(*) FROM sessions WHERE user_id = ? AND expires_at <= ?`, vic.ID, ms(now)); n != 0 {
+			t.Errorf("%d expired sessions are left, want them deleted", n)
+		}
+		wantUser(t, w.sessions, vics, vic.ID, "the first of the live ones")
+	})
+}
+
+// TestRotateKeepsDismissals checks Rotate gives the session a new ID in
+// its own row, so that the notices it dismissed stay dismissed, and what
+// it keeps, sets and clears.
+func TestRotateKeepsDismissals(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	c := renewWith(t, w.sessions, uma.ID, auth.MethodPasswordTOTP, safariOnIOS)
+	before := mustRow(t, w.store, c.Value, "just made")
+	exec(t, w.store, `INSERT INTO notices (id, public_id, user_id, kind, created_at, expires_at) VALUES (1, 'notice', ?, 'recovery', 1, ?)`,
+		uma.ID, ms(start.Add(time.Hour)))
+	exec(t, w.store, `INSERT INTO notice_dismissals (notice_id, session_id) VALUES (1, ?)`, before.id)
+
+	sess := loaded(t, w.sessions, c.Value, "just made")
+	later := start.Add(3 * time.Minute)
+	w.clock.set(later)
+	next, err := w.sessions.Rotate(ctx, sess, auth.MethodPasskey, app.StepUpNow)
+	if err != nil {
+		t.Fatalf("Rotate: %v", err)
+	}
+	if next.Value == c.Value || next.Name != "__Host-sid" || !next.HttpOnly || !next.Secure || next.Path != "/" ||
+		next.SameSite != http.SameSiteLaxMode {
+		t.Errorf("Rotate's cookie %s: want a new __Host-sid value, with the session cookie's attributes", next.String())
+	}
+	if want := oneDay - 3*60; next.MaxAge != want {
+		t.Errorf("Rotate's cookie has Max-Age %d, want %d: what is left of the session's lifetime", next.MaxAge, want)
+	}
+	wantNoSession(t, w.sessions, c.Value, "the old ID")
+	after := mustRow(t, w.store, next.Value, "rotated")
+	if after.id != before.id || after.publicID != before.publicID || after.user != before.user ||
+		after.created != before.created || after.signedIn != before.signedIn || after.browser != before.browser ||
+		after.system != before.system || after.roleSeen != before.roleSeen {
+		t.Errorf("rotated row %+v, want %+v but its method and step-up", after, before)
+	}
+	if after.method != "passkey" || !after.stepUp.Valid || after.stepUp.Int64 != ms(later) {
+		t.Errorf("rotated row's method %s, step-up %+v; want passkey, %d", after.method, after.stepUp, ms(later))
+	}
+	if n := count(t, w.store, `SELECT count(*) FROM notice_dismissals WHERE session_id = ?`, after.id); n != 1 {
+		t.Errorf("%d dismissals of the rotated session, want its 1 kept", n)
+	}
+
+	t.Run("the step-up kept, then cleared", func(t *testing.T) {
+		ctx := t.Context()
+		w.clock.set(later.Add(time.Minute))
+		kept, err := w.sessions.Rotate(ctx, loaded(t, w.sessions, next.Value, "rotated"), auth.MethodPasskey, app.StepUpKept)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := mustRow(t, w.store, kept.Value, "kept"); !r.stepUp.Valid || r.stepUp.Int64 != ms(later) {
+			t.Errorf("step-up %+v, want %d kept", r.stepUp, ms(later))
+		}
+		cleared, err := w.sessions.Rotate(ctx, loaded(t, w.sessions, kept.Value, "kept"), auth.MethodRecovered, app.StepUpNone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := mustRow(t, w.store, cleared.Value, "cleared"); r.stepUp.Valid || r.method != "recovered" {
+			t.Errorf("step-up %+v, method %s; want NULL, recovered", r.stepUp, r.method)
+		}
+		next = cleared
+	})
+
+	t.Run("the role seen is the account's now", func(t *testing.T) {
+		ctx := t.Context()
+		if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
+			t.Fatal(err)
+		}
+		due := loaded(t, w.sessions, next.Value, "after the role change")
+		rotated, err := w.sessions.Rotate(ctx, due, due.Method(), app.StepUpKept)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded(t, w.sessions, rotated.Value, "rotated").RotateDue() {
+			t.Error("RotateDue() after the rotation, want false")
+		}
+		if r := mustRow(t, w.store, rotated.Value, "rotated"); r.roleSeen != "trusted" {
+			t.Errorf("role_seen %s, want trusted", r.roleSeen)
+		}
+
+		// The session as it was loaded before has an ID no longer its
+		// own: rotating it again changes nothing.
+		if _, err := w.sessions.Rotate(ctx, due, due.Method(), app.StepUpKept); !errors.Is(err, app.ErrSessionGone) {
+			t.Errorf("Rotate of a session another rotation replaced = %v, want ErrSessionGone", err)
+		}
+		wantUser(t, w.sessions, rotated.Value, uma.ID, "after the second rotation was refused")
+	})
+}
+
+func TestRotateRefuses(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	c := renew(t, w.sessions, uma.ID)
+	sess := loaded(t, w.sessions, c.Value, "just made")
+	for _, tc := range []struct {
+		name string
+		sess app.Session
+		m    auth.Method
+		mark app.StepUpMark
+	}{
+		{"the zero Session", app.Session{}, auth.MethodPasskey, app.StepUpKept},
+		{"no method", sess, 0, app.StepUpKept},
+		{"a method outside the set", sess, auth.MethodEnrolment + 1, app.StepUpKept},
+		{"no step-up mark", sess, auth.MethodPasskey, 0},
+		{"a mark outside the set", sess, auth.MethodPasskey, app.StepUpNone + 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := w.sessions.Rotate(ctx, tc.sess, tc.m, tc.mark); err == nil || errors.Is(err, app.ErrSessionGone) {
+				t.Errorf("Rotate = %v, %v; want an error that is not ErrSessionGone", got.String(), err)
+			}
+		})
+	}
+	wantUser(t, w.sessions, c.Value, uma.ID, "after the refusals")
+
+	// A session that has ended since it was loaded is gone.
+	if _, err := w.sessions.Destroy(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.sessions.Rotate(ctx, sess, auth.MethodPasskey, app.StepUpKept); !errors.Is(err, app.ErrSessionGone) {
+		t.Errorf("Rotate of an ended session = %v, want ErrSessionGone", err)
+	}
+	if n := countSessions(t, w.store); n != 0 {
+		t.Errorf("%d sessions, want none", n)
 	}
 }
 
-func TestDestroyAllForUser(t *testing.T) {
-	s, _ := newStore(t)
-	sessions := newSessions(t, s, time.Now, httpsBase)
-	first, second := renew(t, sessions, 1), renew(t, sessions, 1)
-	other := renew(t, sessions, 2)
+func TestListSessions(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	vic := w.create(t, "vic", account.RoleUser, app.OriginCLI)
+	first := renewWith(t, w.sessions, uma.ID, auth.MethodPasskey, firefoxOnMac).Value
+	w.clock.set(start.Add(2 * time.Minute))
+	second := renewWith(t, w.sessions, uma.ID, auth.MethodPasskey, safariOnIOS).Value
+	w.clock.set(start.Add(4 * time.Minute))
+	third := renewWith(t, w.sessions, uma.ID, auth.MethodPasskey, auth.Agent{}).Value
+	renew(t, w.sessions, vic.ID)
+	if err := w.store.InTx(ctx, func(q *storedb.Queries) error {
+		_, err := insertRawSession(ctx, q, uma.ID, ms(start), ms(start.Add(3*time.Minute)))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 
-	if err := sessions.DestroyAllForUser(t.Context(), 1); err != nil {
-		t.Fatalf("DestroyAllForUser(1): %v", err)
+	infoOf := func(value string, agent auth.Agent, created, seen time.Time) app.SessionInfo {
+		t.Helper()
+		id, ok := account.ParsePublicID(mustRow(t, w.store, value, "listed").publicID)
+		if !ok {
+			t.Fatal("a public ID that does not parse")
+		}
+		return app.SessionInfo{ID: id, Agent: agent, Created: created, LastSeen: seen}
 	}
-	wantNoSession(t, sessions, first.Value, "user 1's first")
-	wantNoSession(t, sessions, second.Value, "user 1's second")
-	wantUser(t, sessions, other.Value, 2, "user 2's")
-	if n := countSessions(t, s); n != 1 {
-		t.Errorf("%d sessions left, want 1", n)
-	}
-
-	// A user with no sessions has none to destroy.
-	if err := sessions.DestroyAllForUser(t.Context(), 3); err != nil {
-		t.Errorf("DestroyAllForUser(3): %v", err)
-	}
-	for _, user := range []auth.UserID{0, -1} {
-		if err := sessions.DestroyAllForUser(t.Context(), user); err == nil {
-			t.Errorf("DestroyAllForUser(%d): no error", user)
+	wantList := func(when string, want ...app.SessionInfo) {
+		t.Helper()
+		got, err := w.sessions.List(ctx, uma.ID)
+		if err != nil {
+			t.Fatalf("%s: List: %v", when, err)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%s: List = %+v, want %+v", when, got, want)
+		}
+		for i := range got {
+			if got[i].ID != want[i].ID || got[i].Agent != want[i].Agent || !got[i].Created.Equal(want[i].Created) ||
+				!got[i].LastSeen.Equal(want[i].LastSeen) {
+				t.Errorf("%s: session %d = %+v, want %+v", when, i, got[i], want[i])
+			}
+			if got[i].Created.Location() != time.UTC || got[i].LastSeen.Location() != time.UTC {
+				t.Errorf("%s: session %d's times are in %s and %s, want UTC", when, i, got[i].Created.Location(),
+					got[i].LastSeen.Location())
+			}
 		}
 	}
-	wantUser(t, sessions, other.Value, 2, "user 2's, at the end")
+	a := infoOf(first, firefoxOnMac, start, start)
+	b := infoOf(second, safariOnIOS, start.Add(2*time.Minute), start.Add(2*time.Minute))
+	c := infoOf(third, auth.Agent{}, start.Add(4*time.Minute), start.Add(4*time.Minute))
+	wantList("the most recently used first, the expired one left out", c, b, a)
+
+	w.clock.set(start.Add(6 * time.Minute))
+	wantUser(t, w.sessions, first, uma.ID, "the first, used again")
+	a.LastSeen = start.Add(6 * time.Minute)
+	wantList("the first used again", a, c, b)
+
+	if got, err := w.sessions.List(ctx, 999); err != nil || len(got) != 0 {
+		t.Errorf("List of no account = %v, %v; want none", got, err)
+	}
 }
 
 func TestIdleAndAbsoluteExpiry(t *testing.T) {
 	t.Run("idle", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, s *store.Store) {
+			addUsers(t, s, 4)
 			sessions := newSessions(t, s, time.Now, httpsBase)
 			start := time.Now()
 			idle, used := renew(t, sessions, 4), renew(t, sessions, 4)
@@ -434,14 +820,15 @@ func TestIdleAndAbsoluteExpiry(t *testing.T) {
 
 	t.Run("absolute", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, s *store.Store) {
+			addUsers(t, s, 9)
 			sessions := newSessions(t, s, time.Now, httpsBase)
 			start := time.Now()
 			c := renew(t, sessions, 9)
-			for range 4 {
-				time.Sleep(6 * 24 * time.Hour)
-				wantUser(t, sessions, c.Value, 9, "used every six days")
-				// The row expires when the first limit comes: a week after
-				// it was last seen, but never past 30 days.
+			for time.Until(start.Add(auth.AbsoluteLimit)) > 50*time.Minute {
+				time.Sleep(50 * time.Minute)
+				wantUser(t, sessions, c.Value, 9, "used every 50 minutes")
+				// The row expires when the first limit comes: an hour
+				// after it was last seen, but never past a day.
 				now := time.Now()
 				want := min(ms(start.Add(auth.AbsoluteLimit)), ms(now.Add(auth.IdleLimit)))
 				if r := mustRow(t, s, c.Value, "touched"); r.lastSeen != ms(now) || r.expiresAt != want {
@@ -449,9 +836,9 @@ func TestIdleAndAbsoluteExpiry(t *testing.T) {
 				}
 			}
 			time.Sleep(time.Until(start.Add(auth.AbsoluteLimit)) - time.Millisecond)
-			wantUser(t, sessions, c.Value, 9, "a millisecond short of 30 days")
+			wantUser(t, sessions, c.Value, 9, "a millisecond short of a day")
 			time.Sleep(time.Millisecond)
-			wantNoSession(t, sessions, c.Value, "30 days old, though used a millisecond ago")
+			wantNoSession(t, sessions, c.Value, "a day old, though used a millisecond ago")
 			if _, ok := rowOf(t, s, c.Value); ok {
 				t.Error("Load left the expired session's row")
 			}
@@ -459,8 +846,44 @@ func TestIdleAndAbsoluteExpiry(t *testing.T) {
 	})
 }
 
+// TestSessionLifetimesAAL2 holds the session lifetimes to NIST SP 800-63B's
+// AAL2: a session ends after an hour without use, and a day after it
+// signed in, however much it is used. Its times are written out, so that
+// a change to the limits fails here.
+func TestSessionLifetimesAAL2(t *testing.T) {
+	t.Run("an hour without use", func(t *testing.T) {
+		inBubble(t, func(t *testing.T, s *store.Store) {
+			addUsers(t, s, 3)
+			sessions := newSessions(t, s, time.Now, httpsBase)
+			first, second := renew(t, sessions, 3), renew(t, sessions, 3)
+			time.Sleep(59 * time.Minute)
+			wantUser(t, sessions, first.Value, 3, "59 minutes without use")
+			time.Sleep(time.Minute)
+			wantNoSession(t, sessions, second.Value, "an hour without use")
+		})
+	})
+
+	t.Run("used every 30 minutes", func(t *testing.T) {
+		inBubble(t, func(t *testing.T, s *store.Store) {
+			addUsers(t, s, 5)
+			sessions := newSessions(t, s, time.Now, httpsBase)
+			start := time.Now()
+			c := renew(t, sessions, 5)
+			for time.Until(start.Add(24*time.Hour)) > 30*time.Minute {
+				time.Sleep(30 * time.Minute)
+				wantUser(t, sessions, c.Value, 5, fmt.Sprintf("used after %s", time.Since(start)))
+			}
+			time.Sleep(time.Until(start.Add(24*time.Hour)) - time.Millisecond)
+			wantUser(t, sessions, c.Value, 5, "a millisecond short of a day")
+			time.Sleep(time.Millisecond)
+			wantNoSession(t, sessions, c.Value, "a day after it signed in, though used a millisecond ago")
+		})
+	})
+}
+
 func TestLoadTouchesOncePerMinute(t *testing.T) {
 	inBubble(t, func(t *testing.T, s *store.Store) {
+		addUsers(t, s, 2)
 		sessions := newSessions(t, s, time.Now, httpsBase)
 		start := time.Now()
 		c := renew(t, sessions, 2)
@@ -497,13 +920,14 @@ func TestLoadTouchesOncePerMinute(t *testing.T) {
 func TestSweep(t *testing.T) {
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		ctx := t.Context()
+		addUsers(t, s, 1, 2, 3)
 		sessions := newSessions(t, s, time.Now, httpsBase)
 		start := time.Now()
 		var old []string
 		for range 3 {
 			old = append(old, renew(t, sessions, 1).Value)
 		}
-		time.Sleep(24 * time.Hour)
+		time.Sleep(10 * time.Minute)
 		var young []string
 		for range 2 {
 			young = append(young, renew(t, sessions, 2).Value)
@@ -533,7 +957,7 @@ func TestSweep(t *testing.T) {
 			}
 		}
 		for _, v := range young {
-			mustRow(t, s, v, "a day younger")
+			mustRow(t, s, v, "ten minutes younger")
 		}
 
 		// More than one batch's worth, each deleted in a transaction of
@@ -541,17 +965,7 @@ func TestSweep(t *testing.T) {
 		const many = 1203
 		if err := s.InTx(ctx, func(q *storedb.Queries) error {
 			for i := range many {
-				id := make([]byte, 32)
-				if _, err := rand.Read(id); err != nil {
-					return err
-				}
-				if err := q.InsertSession(ctx, storedb.InsertSessionParams{
-					IDHash:     id,
-					UserID:     sql.NullInt64{Int64: 3, Valid: true},
-					CreatedAt:  ms(start),
-					LastSeenAt: ms(start),
-					ExpiresAt:  ms(time.Now()) - int64(i),
-				}); err != nil {
+				if _, err := insertRawSession(ctx, q, 3, ms(start), ms(time.Now())-int64(i)); err != nil {
 					return err
 				}
 			}
@@ -565,7 +979,7 @@ func TestSweep(t *testing.T) {
 			t.Errorf("%d sessions, want the 2 younger", n)
 		}
 		for _, v := range young {
-			wantUser(t, sessions, v, 2, "a day younger, after the sweeps")
+			wantUser(t, sessions, v, 2, "ten minutes younger, after the sweeps")
 		}
 	})
 }
@@ -575,25 +989,40 @@ func TestSweep(t *testing.T) {
 // every one of them writes, and none may fail with SQLITE_BUSY.
 func TestSessionsConcurrent(t *testing.T) {
 	s, _ := newStore(t)
-	var clockMillis atomic.Int64
-	clockMillis.Store(time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC).UnixMilli())
-	// Each reading of the clock is 61 s after the last, so every load
-	// finds a touch due. The 1,500 or so readings span about a day.
-	clock := func() time.Time {
-		return time.UnixMilli(clockMillis.Add(61_000))
+	const goroutines, loads = 50, 20
+	for g := range goroutines {
+		addUsers(t, s, auth.UserID(g+1))
 	}
-	// Logged, so that a touch that failed under the load, which Load logs
-	// and does not return, still fails the test.
-	sessions, logs := newLoggedSessions(t, s, clock, httpsBase)
+	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
+	// Each request has Sessions of its own, on the one store, whose clock
+	// is 61 s on at each reading, so that every load finds a touch due.
+	// A clock of its own keeps its session's 30 or so readings well
+	// inside an hour, however the requests interleave, where one shared
+	// clock would pass the idle limit between one request's loads. All
+	// log to one buffer, so that a touch that failed under the load, which
+	// Load logs and does not return, still fails the test.
+	logs := &logBuffer{}
+	perRequest := make([]*app.Sessions, goroutines)
+	for g := range perRequest {
+		var clockMillis atomic.Int64
+		clockMillis.Store(start.UnixMilli())
+		clock := func() time.Time {
+			return time.UnixMilli(clockMillis.Add(61_000))
+		}
+		sessions, err := app.NewSessions(s, clock, rand.Reader, baseURL(t, httpsBase), app.SignInWays{},
+			slog.New(slog.NewJSONHandler(logs, nil)))
+		if err != nil {
+			t.Fatalf("NewSessions: %v", err)
+		}
+		perRequest[g] = sessions
+	}
 	ctx := t.Context()
 
 	// The sweeps read a clock of their own, which stays at the start, so
-	// that they neither move the requests' clock nor find a session
+	// that they neither move the requests' clocks nor find a session
 	// expired.
-	start := time.UnixMilli(clockMillis.Load())
 	sweeper, sweeperLogs := newLoggedSessions(t, s, func() time.Time { return start }, httpsBase)
 
-	const goroutines, loads = 50, 20
 	var requests, sweeping sync.WaitGroup
 	done := make(chan struct{})
 	sweeping.Go(func() {
@@ -611,13 +1040,14 @@ func TestSessionsConcurrent(t *testing.T) {
 	})
 	for g := range goroutines {
 		user := auth.UserID(g + 1)
+		sessions := perRequest[g]
 		requests.Go(func() {
-			c, err := sessions.Renew(ctx, user)
+			c, err := sessions.Renew(ctx, user, auth.MethodPasskey, firefoxOnMac)
 			if err != nil {
 				t.Errorf("user %d: Renew: %v", user, err)
 				return
 			}
-			tok, parsed := app.ParseToken(c.Value)
+			tok, parsed := auth.ParseToken(c.Value)
 			if !parsed {
 				t.Errorf("user %d: ParseToken refused Renew's cookie", user)
 				return
@@ -636,16 +1066,16 @@ func TestSessionsConcurrent(t *testing.T) {
 				// the old one destroyed. The last two loads touch the
 				// last session.
 				if i%5 == 2 {
-					next, err := sessions.Renew(ctx, user)
+					next, err := sessions.Renew(ctx, user, auth.MethodPasskey, firefoxOnMac)
 					if err != nil {
 						t.Errorf("user %d: Renew %d: %v", user, i, err)
 						return
 					}
-					if _, err := sessions.Destroy(ctx, tok); err != nil {
+					if _, err := sessions.Destroy(ctx, sess); err != nil {
 						t.Errorf("user %d: Destroy %d: %v", user, i, err)
 						return
 					}
-					if tok, parsed = app.ParseToken(next.Value); !parsed {
+					if tok, parsed = auth.ParseToken(next.Value); !parsed {
 						t.Errorf("user %d: ParseToken refused Renew's cookie", user)
 						return
 					}
@@ -703,6 +1133,7 @@ func holdWriteLock(t *testing.T, s *store.Store) *sql.Tx {
 // system calls a bubble cannot see.
 func TestLoadWithTheWriteLockHeld(t *testing.T) {
 	s, _ := newStore(t)
+	addUsers(t, s, 6)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
 	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
@@ -737,6 +1168,7 @@ func TestLoadWithTheWriteLockHeld(t *testing.T) {
 // committed as it is read lands exactly there.
 func TestTouchNeverMovesLastSeenBack(t *testing.T) {
 	s, _ := newStore(t)
+	addUsers(t, s, 6)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
 	sessions := newSessions(t, s, clock.now, httpsBase)
@@ -762,6 +1194,7 @@ func TestTouchNeverMovesLastSeenBack(t *testing.T) {
 // failure logged once, without the cookie.
 func TestLoadServesTheSessionWhenTheTouchFails(t *testing.T) {
 	s, _ := newStore(t)
+	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
 	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
@@ -781,6 +1214,7 @@ func TestLoadServesTheSessionWhenTheTouchFails(t *testing.T) {
 // logged once; the sweep deletes the row later.
 func TestLoadSignsOutWhenTheExpiredDeleteFails(t *testing.T) {
 	s, _ := newStore(t)
+	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
 	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
@@ -788,7 +1222,7 @@ func TestLoadSignsOutWhenTheExpiredDeleteFails(t *testing.T) {
 	exec(t, s, `CREATE TRIGGER refuse_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'delete refused'); END`)
 
 	clock.set(start.Add(auth.IdleLimit))
-	wantNoSession(t, sessions, c.Value, "idle for a week, its delete failing")
+	wantNoSession(t, sessions, c.Value, "idle for an hour, its delete failing")
 	wantLogged(t, logs, "expired session not deleted", "WARN", 1, c.Value)
 	mustRow(t, s, c.Value, "after the failed delete")
 
@@ -803,6 +1237,7 @@ func TestLoadSignsOutWhenTheExpiredDeleteFails(t *testing.T) {
 // and one ended between the read and the touch serves the session.
 func TestLoadQuietWhenTheContextEnds(t *testing.T) {
 	s, _ := newStore(t)
+	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
 	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
@@ -841,30 +1276,21 @@ func TestLoadQuietWhenTheContextEnds(t *testing.T) {
 // and no transaction deleted more.
 func TestSweepCommitsEachBatch(t *testing.T) {
 	s, _ := newStore(t)
+	addUsers(t, s, 3, 999)
 	ctx := t.Context()
 	now := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	sessions := newSessions(t, s, func() time.Time { return now }, httpsBase)
 	const many, refused = 1203, 500
 	if err := s.InTx(ctx, func(q *storedb.Queries) error {
 		for i := range many {
-			id := make([]byte, 32)
-			if _, err := rand.Read(id); err != nil {
-				return err
-			}
 			// Added latest first, so that the order they were added in is
 			// not the order they expire in.
 			rank := many - 1 - i
-			user := int64(3)
+			user := auth.UserID(3)
 			if rank == refused {
 				user = 999
 			}
-			if err := q.InsertSession(ctx, storedb.InsertSessionParams{
-				IDHash:     id,
-				UserID:     sql.NullInt64{Int64: user, Valid: true},
-				CreatedAt:  ms(now) - 1e9,
-				LastSeenAt: ms(now) - 1e9,
-				ExpiresAt:  ms(now) - many + int64(rank),
-			}); err != nil {
+			if _, err := insertRawSession(ctx, q, user, ms(now)-1e9, ms(now)-many+int64(rank)); err != nil {
 				return err
 			}
 		}
@@ -899,8 +1325,10 @@ func TestSweepCommitsEachBatch(t *testing.T) {
 // never taken for "no session".
 func TestLoadFailsOnAClosedStore(t *testing.T) {
 	s, _ := newStore(t)
+	addUsers(t, s, 1)
 	sessions := newSessions(t, s, time.Now, httpsBase)
 	c := renew(t, sessions, 1)
+	sess := loaded(t, sessions, c.Value, "before the store closes")
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -909,23 +1337,48 @@ func TestLoadFailsOnAClosedStore(t *testing.T) {
 	} else if strings.Contains(err.Error(), c.Value) {
 		t.Errorf("Load's error holds the cookie value: %v", err)
 	}
-	// The zero Token is refused before the database.
-	if _, ok, err := sessions.Load(t.Context(), app.Token{}); err != nil || ok {
+	// The zero Token, and the zero Session, are refused before the
+	// database.
+	if _, ok, err := sessions.Load(t.Context(), auth.Token{}); err != nil || ok {
 		t.Errorf("Load(zero Token) on a closed store = %t, %v; want false, nil", ok, err)
 	}
-	if _, err := sessions.Destroy(t.Context(), app.Token{}); err != nil {
-		t.Errorf("Destroy(zero Token) on a closed store: %v", err)
+	if _, err := sessions.Destroy(t.Context(), app.Session{}); err != nil {
+		t.Errorf("Destroy(zero Session) on a closed store: %v", err)
 	}
-	if _, err := sessions.Renew(t.Context(), 1); err == nil {
+	if _, err := sessions.Renew(t.Context(), 1, auth.MethodPasskey, firefoxOnMac); err == nil {
 		t.Error("Renew on a closed store: no error")
 	}
-	if _, err := sessions.Destroy(t.Context(), token(t, c.Value)); err == nil {
+	if _, err := sessions.Rotate(t.Context(), sess, auth.MethodPasskey, app.StepUpKept); err == nil ||
+		errors.Is(err, app.ErrSessionGone) {
+		t.Errorf("Rotate on a closed store = %v; want an error that is not ErrSessionGone", err)
+	}
+	if _, err := sessions.Destroy(t.Context(), sess); err == nil {
 		t.Error("Destroy on a closed store: no error")
 	}
-	if err := sessions.DestroyAllForUser(t.Context(), 1); err == nil {
-		t.Error("DestroyAllForUser on a closed store: no error")
+	if _, err := sessions.List(t.Context(), 1); err == nil {
+		t.Error("List on a closed store: no error")
 	}
 	if _, err := sessions.Sweep(t.Context()); err == nil {
 		t.Error("Sweep on a closed store: no error")
+	}
+}
+
+// TestSessionsReadNoSettings checks a session is loaded and started from
+// its own row and its account's alone: no setting says what a session may
+// do, so a database whose row of the site's settings is gone loads and
+// starts sessions as ever. Settings.Get is what refuses that database.
+func TestSessionsReadNoSettings(t *testing.T) {
+	w := newWorld(t)
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	c := renew(t, w.sessions, uma.ID)
+	exec(t, w.store, `DELETE FROM site_settings`)
+	if sess := loaded(t, w.sessions, c.Value, "with no settings row"); sess.Scope() != account.ScopeFull {
+		t.Errorf("Scope() = %d with no settings row, want full", sess.Scope())
+	}
+	if _, err := w.sessions.Renew(t.Context(), uma.ID, auth.MethodPasskey, firefoxOnMac); err != nil {
+		t.Errorf("Renew with no settings row: %v", err)
+	}
+	if n := userSessions(t, w.store, uma.ID); n != 2 {
+		t.Errorf("%d sessions, want 2", n)
 	}
 }

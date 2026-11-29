@@ -2,6 +2,11 @@
   "name": "pisati-web",
   "private": true,
   "type": "module",
+  "dependencies": {
+    "@zxcvbn-ts/core": "4.3.0",
+    "@zxcvbn-ts/language-common": "4.2.0",
+    "@zxcvbn-ts/language-en": "4.1.2"
+  },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
     "@playwright/test": "1.65.1",
@@ -14,7 +19,7 @@
     "vite-plus": "1.8.0"
   },
   "browserslist": [
-    "last 2 years"
+    "last 1 year"
   ],
   "packageManager": "pnpm@12.23.0"
 }

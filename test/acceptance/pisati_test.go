@@ -7,12 +7,16 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os/exec"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +42,144 @@ const (
 // with: the base URL, and nothing else.
 func pisatiEnv() map[string]string {
 	return map[string]string{baseURLVar: baseURL}
+}
+
+// Where a container here finds the setup token it is given: a file in a
+// volume of the test's own, mounted read-only, which setup.token_file
+// names in its variable. The file is the container's user's alone, as
+// the contract's user, uid and gid 65532, runs every container here.
+const (
+	setupTokenVar  = "PISATI_SETUP_TOKEN_FILE"
+	setupTokenDir  = "/run/pisati-setup"
+	setupTokenName = "setup-token"
+	setupTokenAt   = setupTokenDir + "/" + setupTokenName
+	containerUser  = 65532
+)
+
+// newSetupToken returns a new setup token, as an operator makes one: 32
+// random bytes in standard base64, as openssl rand -base64 32 writes
+// them, without the newline it ends them with.
+func newSetupToken(tb testing.TB) string {
+	tb.Helper()
+	token := make([]byte, 32)
+	if _, err := rand.Read(token); err != nil {
+		tb.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(token)
+}
+
+// withSetupToken returns spec with a new setup token, as
+// withSetupTokenOf gives one.
+func withSetupToken(tb testing.TB, e harness.Engine, image string, spec harness.RunSpec) harness.RunSpec {
+	tb.Helper()
+	return withSetupTokenOf(tb, e, image, spec, newSetupToken(tb))
+}
+
+// withSetupTokenOf returns spec with token, as an operator gives a setup
+// token: token and a newline, as openssl rand -base64 32 writes them, in
+// a file the container's user owns, mode 0400, in a volume tb removes
+// when it ends, mounted read-only at setupTokenDir, which
+// setup.token_file names. With a setup token, the site serves its pages
+// while it has no owner, and serve warns of nothing about the file. A
+// host file would be another user's, which the container's user could
+// read only as others do, and serve warns of that; so the file is copied
+// into the volume, through a container of image, under the contract, that
+// mounts it and has stopped: the engine's cp gives the file to the
+// container's user, as Docker's keeps the tar's owner and Podman's makes
+// it the container's.
+func withSetupTokenOf(tb testing.TB, e harness.Engine, image string, spec harness.RunSpec, token string) harness.RunSpec {
+	tb.Helper()
+	ctx := tb.Context()
+	vol, err := e.Volume(ctx, tb, "")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	mount := harness.Mount{Source: vol, Target: setupTokenDir, Volume: true}
+	copier, err := e.Start(ctx, tb, &harness.RunSpec{
+		Image: image, Network: "none", Confine: harness.Contract(tmpfsSize), Mounts: []harness.Mount{mount},
+		Entrypoint: []string{binary, "version"},
+	})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	if code, err := copier.WaitExit(ctx, harness.ServeWithin); err != nil || code != 0 {
+		tb.Fatalf("the container that takes the setup token exited %d: %v", code, err)
+	}
+	text := []byte(token + "\n")
+	var archive bytes.Buffer
+	tw := tar.NewWriter(&archive)
+	if err := tw.WriteHeader(&tar.Header{
+		Typeflag: tar.TypeReg, Name: setupTokenName, Mode: 0o400, Size: int64(len(text)),
+		Uid: containerUser, Gid: containerUser,
+	}); err != nil {
+		tb.Fatal(err)
+	}
+	if _, err := tw.Write(text); err != nil {
+		tb.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		tb.Fatal(err)
+	}
+	cpCtx, cancel := context.WithTimeout(ctx, copyWithin)
+	defer cancel()
+	cmd := exec.CommandContext(cpCtx, e.Name(), "cp", "-a", "-", copier.ID+":"+setupTokenDir) //nolint:gosec // G204: the engine and the container are the harness's own
+	cmd.Stdin = &archive
+	if out, err := cmd.CombinedOutput(); err != nil {
+		tb.Fatalf("%s cp of the setup token into %s: %v: %s", e.Name(), copier, err, bytes.TrimSpace(out))
+	}
+	spec.Env = maps.Clone(spec.Env)
+	spec.Env[setupTokenVar] = setupTokenAt
+	mount.ReadOnly = true
+	spec.Mounts = append(slices.Clone(spec.Mounts), mount)
+	return spec
+}
+
+// cliCreate makes the account name, with role, in s's container, as the
+// operator does, with pisati user create name --role role, beside the
+// serve that runs there, and returns the path of the one-time link it
+// prints, which sets the account up.
+func cliCreate(ctx context.Context, tb testing.TB, s *harness.Serving, name, role string) (string, error) {
+	tb.Helper()
+	res, err := s.C.Exec(ctx, nil, binary, "user", "create", name, "--role", role)
+	if err != nil {
+		return "", err
+	}
+	line := strings.TrimSpace(string(res.Stdout))
+	at := strings.LastIndex(line, "/link/")
+	if res.Code != 0 || at < 0 {
+		return "", fmt.Errorf("pisati user create %s --role %s exited %d, printing %q: %s", name, role, res.Code, line,
+			bytes.TrimSpace(res.Stderr))
+	}
+	return line[at:], nil
+}
+
+// chainBroken begins the operator's record of an account's security log
+// that no longer holds what Pisati wrote. Every account here is made by
+// Pisati alone, so none may have it.
+const chainBroken = "security log no longer matches"
+
+// beside runs pisati with args in a container of its own, on state, the
+// volume a serve uses, as an operator runs a command beside the serve:
+// under the contract, with the base URL, and with no network, which no
+// command but serve needs.
+func beside(ctx context.Context, tb testing.TB, e harness.Engine, image string, state harness.Mount, args ...string,
+) (harness.Result, error) {
+	tb.Helper()
+	return runToExit(ctx, tb, e, &harness.RunSpec{
+		Image: image, Network: "none", Confine: harness.Contract(tmpfsSize), Env: pisatiEnv(),
+		Mounts: []harness.Mount{state}, Entrypoint: slices.Concat([]string{binary}, args),
+	})
+}
+
+// lists reports whether listing, what pisati user list printed, has a
+// line for the account name with role.
+func lists(listing, name, role string) bool {
+	for line := range strings.Lines(listing) {
+		if f := strings.Fields(line); len(f) >= 2 && f[0] == name && f[1] == role {
+			return true
+		}
+	}
+	return false
 }
 
 // stateMount makes a volume, which tb removes when it ends, and returns

@@ -14,6 +14,22 @@ import (
 // hstsMaxAge has a browser keep to https for two years.
 const hstsMaxAge = "max-age=63072000"
 
+// permissionsPolicy is the Permissions-Policy of every response: the
+// features the OWASP Secure Headers Project's current list
+// (headers_add.json, 2026-11-23) switches off, which follows the HTTP
+// Headers cheat sheet's rule to "disable all the features that your site
+// does not need". Where the list leaves a feature open to the page's own
+// origin, sync-xhr and local-fonts, so does this. Passkeys need
+// publickey-credentials-create and -get on the site's own pages, so those
+// two are (self) here, where the list denies -get and names no -create.
+const permissionsPolicy = "accelerometer=(), autoplay=(), camera=(), cross-origin-isolated=(), display-capture=(), " +
+	"encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), keyboard-map=(), magnetometer=(), " +
+	"microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), " +
+	"publickey-credentials-get=(self), screen-wake-lock=(), sync-xhr=(self), usb=(), web-share=(), " +
+	"xr-spatial-tracking=(), clipboard-read=(), clipboard-write=(), gamepad=(), hid=(), " +
+	"idle-detection=(), interest-cohort=(), serial=(), unload=(), local-fonts=(self), bluetooth=(), " +
+	"compute-pressure=()"
+
 // header is one response header and its value.
 type header struct {
 	name, value string
@@ -32,8 +48,8 @@ type header struct {
 //   - Referrer-Policy: strict-origin-when-cross-origin;
 //   - Cross-Origin-Opener-Policy and Cross-Origin-Resource-Policy:
 //     same-origin;
-//   - Permissions-Policy, which allows no page the camera, microphone,
-//     geolocation, payment or USB;
+//   - Permissions-Policy, which denies every feature in permissionsPolicy
+//     but passkeys, for the site's own pages;
 //   - when base is https: upgrade-insecure-requests in the policy, and,
 //     unless base is on localhost, 127.0.0.1 or [::1],
 //     Strict-Transport-Security for two years, reaching as far as hsts
@@ -71,7 +87,7 @@ func SecurityHeaders(base config.BaseURL, hsts config.HSTSScope, dev config.Dev)
 		{name: "Referrer-Policy", value: "strict-origin-when-cross-origin"},
 		{name: "Cross-Origin-Opener-Policy", value: "same-origin"},
 		{name: "Cross-Origin-Resource-Policy", value: "same-origin"},
-		{name: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()"},
+		{name: "Permissions-Policy", value: permissionsPolicy},
 	}
 	if https && !base.IsLocal() {
 		fixed = append(fixed, header{name: "Strict-Transport-Security", value: sts})

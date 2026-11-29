@@ -30,8 +30,13 @@ const (
 	// maxFileSize bounds each configuration file, far above any real one.
 	maxFileSize = 1 << 20
 
-	// mainKeyCredential is the credential the main key is read from.
-	mainKeyCredential = "pisati-main-key"
+	// mainKeyCredential is the credential the main key is read from, and
+	// setupTokenCredential the one the setup token is.
+	mainKeyCredential    = "pisati-main-key"
+	setupTokenCredential = "pisati-setup-token"
+	// oidcSecretCredential is the credential the OIDC provider's client
+	// secret is read from.
+	oidcSecretCredential = "pisati-oidc-client-secret"
 
 	defaultStateDir = "/var/lib/pisati"
 )
@@ -72,10 +77,20 @@ type Sources struct {
 // are used; no setting is then reported missing, as that file may hold
 // it. A refused secret it holds before the error is still reported.
 //
-// A secret is never given in place: keys.main_key in any source is an
-// error. The main key comes from the file keys.main_key_file names,
-// else the credential pisati-main-key when Credentials holds it, else
-// it is Generated.
+// A secret is never given in place: keys.main_key, setup.token or
+// oidc.client_secret in any source is an error. The main key comes from the file keys.main_key_file
+// names, else the credential pisati-main-key when Credentials holds it,
+// else it is Generated. The setup token comes from the file
+// setup.token_file names, else the credential pisati-setup-token when
+// Credentials holds it, else there is none: NoSecret. The OIDC provider's
+// client secret comes from the file oidc.client_secret_file names, else
+// the credential pisati-oidc-client-secret, else there is none, NoSecret,
+// which Load refuses when oidc.issuer is set, as it refuses an issuer
+// without oidc.client_id or oidc.name. auth.password_sign_in off is
+// refused without oidc.issuer, as only passkeys would be left; the
+// operator says that is meant with off-passkeys-only. Either is refused
+// while server.base_url's host is an IP address, where no passkey is
+// made.
 //
 // An https dev.vite_url needs dev.vite_cert_file and dev.vite_key_file
 // both, which are reported missing without it; with an http dev.vite_url,
@@ -112,12 +127,36 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 			cfg.Storage.StateDir = dir
 		}
 	}
-	if merged.Keys.MainKeyFile == nil {
-		cfg.Keys.MainKey, err = credentialSource(ctx, src.Credentials)
+	for _, secret := range []struct {
+		file   *string
+		source *SecretSource
+		name   string
+		// none is the source when neither a file nor the credential
+		// gives the secret.
+		none SecretSource
+	}{
+		{merged.Keys.MainKeyFile, &cfg.Keys.MainKey, mainKeyCredential, Generated{}},
+		{merged.Setup.TokenFile, &cfg.Setup.Token, setupTokenCredential, NoSecret{}},
+		{merged.OIDC.ClientSecretFile, &cfg.OIDC.ClientSecret, oidcSecretCredential, NoSecret{}},
+	} {
+		if secret.file != nil {
+			continue
+		}
+		*secret.source, err = credentialSource(ctx, src.Credentials, secret.name, secret.none)
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return Config{}, err
 		}
 		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	if len(files.unread) == 0 {
+		errs = append(errs, missingProvider(merged.OIDC, cfg.OIDC, files.otherCase)...)
+		if err := passwordsWithoutProvider(cfg.Auth, merged.OIDC.Issuer); err != nil {
+			errs = append(errs, err)
+		}
+		if err := passwordsOffAtAnIP(cfg.Auth, cfg.Server.BaseURL); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -530,30 +569,30 @@ func stateDirectory(s string) (StateDir, error) {
 	return dir, err
 }
 
-// credentialSource returns the credential as the main key's source
-// when creds holds it, else Generated. It checks ctx before it looks, and
-// returns ctx's error, as stopped words it, once ctx has ended.
-func credentialSource(ctx context.Context, creds fs.FS) (SecretSource, error) {
+// credentialSource returns the credential name as a secret's source when
+// creds holds it, else none. It checks ctx before it looks, and returns
+// ctx's error, as stopped words it, once ctx has ended.
+func credentialSource(ctx context.Context, creds fs.FS, name string, none SecretSource) (SecretSource, error) {
 	if err := stopped(ctx); err != nil {
 		return nil, err
 	}
 	if creds == nil {
-		return Generated{}, nil
+		return none, nil
 	}
-	_, err := fs.Stat(creds, mainKeyCredential)
+	_, err := fs.Stat(creds, name)
 	switch {
 	case err == nil:
-		return FromCredential{Name: mainKeyCredential}, nil
+		return FromCredential{Name: name}, nil
 	case errors.Is(err, fs.ErrNotExist):
-		return Generated{}, nil
+		return none, nil
 	case errors.Is(err, fs.ErrPermission):
 		return nil, explain.New(err, "Pisati cannot look for the credential %s in the directory that CREDENTIALS_DIRECTORY "+
 			"names, because the user that runs Pisati does not have permission to. Give that user permission to read "+
-			"that directory", mainKeyCredential)
+			"that directory", name)
 	default:
 		return nil, explain.New(err, "Pisati cannot look for the credential %s in the directory that CREDENTIALS_DIRECTORY "+
 			"names: %s. Check that CREDENTIALS_DIRECTORY names a directory that the user that runs Pisati can read",
-			mainKeyCredential, pathless(err))
+			name, pathless(err))
 	}
 }
 

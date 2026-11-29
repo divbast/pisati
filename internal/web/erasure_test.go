@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web_test
+
+// The machinery of TestDeleteErasesAtOnce, which reads the schema itself:
+// every table, each one's foreign keys, the tables an account's rows are
+// in by their cascades, and the rows an account holds in each; and the
+// fixture that gives an account a row in every such table.
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"fmt"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+)
+
+// siteTables are the tables that hold no row of any one account, by their
+// names, each with why: a deletion leaves them as they are, but for the
+// two that take what it leaves behind.
+var siteTables = map[string]string{
+	"username_tombstones": "the deleted accounts' usernames: the deletion adds one",
+	"ended_sessions":      "the ID hashes of ended sessions: the deletion's sessions add theirs, by trigger",
+	"site_settings":       "the site's settings",
+	"name_failures":       "the throttle's counts of every name typed, real or not, under a keyed hash",
+	"name_failure_count":  "how many names the throttle counts",
+	"throttle_key":        "the key the throttle keeps names under",
+	"password_pepper":     "the pepper every password is hashed under",
+	"security_log_key":    "the key every security log is chained under",
+	"keyset":              "the data keys",
+	"goose_db_version":    "the schema's versions",
+}
+
+// isRiverTable reports whether name is one of River's own job tables,
+// which hold jobs, none of them an account's.
+func isRiverTable(name string) bool {
+	return strings.HasPrefix(name, "river_")
+}
+
+// fk is a foreign key of a table: its column, the table and column it
+// names, and what deleting the row it names does.
+type fk struct {
+	from, table, to, onDelete string
+}
+
+// row is one row of a table, its values by column.
+type row map[string]any
+
+// key returns r as one string, so that rows compare.
+func (r row) key() string {
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(r)) {
+		fmt.Fprintf(&b, "%s=%#v;", k, r[k])
+	}
+	return b.String()
+}
+
+// schemaTables returns every table of the database, but SQLite's own, and
+// each one's foreign keys.
+func (p *pisati) schemaTables() map[string][]fk {
+	p.t.Helper()
+	ctx := p.t.Context()
+	rows, err := p.store.DB().QueryContext(ctx,
+		`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\'`)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			p.t.Fatal(err)
+		}
+		names = append(names, n)
+	}
+	if err := firstErr(rows.Err(), rows.Close()); err != nil {
+		p.t.Fatal(err)
+	}
+	out := map[string][]fk{}
+	for _, n := range names {
+		keys, err := p.store.DB().QueryContext(ctx,
+			`SELECT "from", "table", coalesce("to", ''), on_delete FROM pragma_foreign_key_list(?)`, n)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		out[n] = []fk{}
+		for keys.Next() {
+			var k fk
+			if err := keys.Scan(&k.from, &k.table, &k.to, &k.onDelete); err != nil {
+				p.t.Fatal(err)
+			}
+			if k.to == "" {
+				k.to = "id"
+			}
+			out[n] = append(out[n], k)
+		}
+		if err := firstErr(keys.Err(), keys.Close()); err != nil {
+			p.t.Fatal(err)
+		}
+	}
+	return out
+}
+
+// firstErr returns the first of errs that is not nil.
+func firstErr(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// tableRows returns every row of table.
+func (p *pisati) tableRows(table string) []row {
+	p.t.Helper()
+	rows, err := p.store.DB().QueryContext(p.t.Context(), `SELECT * FROM "`+table+`"`)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	cols, err := rows.Columns()
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	var out []row
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			p.t.Fatal(err)
+		}
+		r := row{}
+		for i, c := range cols {
+			r[c] = vals[i]
+		}
+		out = append(out, r)
+	}
+	if err := firstErr(rows.Err(), rows.Close()); err != nil {
+		p.t.Fatal(err)
+	}
+	return out
+}
+
+// holds gives a a row in every table that keeps an account's rows: a
+// password, an app and its recovery codes, a passkey, a link to the
+// provider, an invite of its own, a one-time link, a flow, a browser it
+// signed in from, a notice, two sessions, one of which dismissed the
+// notice, and its security log. It returns the cookie of a session.
+func (p *pisati) holds(a account.Account) *http.Cookie {
+	p.t.Helper()
+	p.password(a, "a passphrase of some length")
+	p.totp(a)
+	p.recoveryCodes(a)
+	p.passkey(a)
+	p.signIn(a, auth.MethodPasskey, auth.Agent{Browser: auth.BrowserChrome, System: auth.SystemLinux})
+	c := p.signIn(a, auth.MethodPasskey, firefoxOnMac)
+	now := time.Now().UnixMilli()
+	later := now + time.Hour.Milliseconds()
+	public := func() string {
+		var b [16]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			p.t.Fatal(err)
+		}
+		id, err := account.NewPublicID(b)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		return id.String()
+	}
+	hash := func(what string) []byte {
+		h := sha256.Sum256([]byte(what + a.PublicID.String()))
+		return h[:]
+	}
+	p.exec(`INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, 'https://id.example', ?, ?)`,
+		a.ID, "subject-"+a.PublicID.String(), now)
+	p.exec(`INSERT INTO invites (public_id, token_hash, maker_id, made_by, max_uses, expires_at, created_at)
+		VALUES (?, ?, ?, 'user', 5, ?, ?)`, public(), hash("invite"), a.ID, later, now)
+	p.exec(`INSERT INTO one_time_links (token_hash, user_id, purpose, created_at, expires_at)
+		VALUES (?, ?, 'password', ?, ?)`, hash("link"), a.ID, now, later)
+	p.exec(`INSERT INTO flows (id_hash, kind, user_id, payload, agent_browser, agent_system, created_at, expires_at)
+		VALUES (?, 'totp-setup', ?, x'00', 'firefox', 'macos', ?, ?)`, hash("flow"), a.ID, now, later)
+	p.exec(`INSERT INTO device_cookies (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
+		hash("device"), a.ID, now, later)
+	notice := public()
+	p.exec(`INSERT INTO notices (public_id, user_id, kind, created_at, expires_at)
+		VALUES (?, ?, 'method-changed', ?, ?)`, notice, a.ID, now, later)
+	p.exec(`INSERT INTO notice_dismissals (notice_id, session_id)
+		SELECT n.id, s.id FROM notices AS n, sessions AS s WHERE n.public_id = ? AND s.user_id = ? LIMIT 1`, notice, a.ID)
+	return c
+}
+
+// heldTables returns each table of tables an account's rows are in: users,
+// and each table whose ON DELETE CASCADE keys lead to one of them.
+func heldTables(tables map[string][]fk) map[string]bool {
+	held := map[string]bool{"users": true}
+	for changed := true; changed; {
+		changed = false
+		for name, keys := range tables {
+			for _, k := range keys {
+				if k.onDelete == "CASCADE" && held[k.table] && !held[name] {
+					held[name], changed = true, true
+				}
+			}
+		}
+	}
+	return held
+}
+
+// accountRows returns, for each table held names, the keys of the rows of
+// before that the account user holds: its users row, and each row whose
+// cascading key names a row it holds, however far down.
+func accountRows(tables map[string][]fk, before map[string][]row, held map[string]bool, user auth.UserID,
+) map[string]map[string]bool {
+	theirs := map[string]map[string]bool{"users": {}}
+	for _, r := range before["users"] {
+		if r["id"] == int64(user) {
+			theirs["users"][r.key()] = true
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for name, keys := range tables {
+			if name == "users" || !held[name] {
+				continue
+			}
+			if theirs[name] == nil {
+				theirs[name] = map[string]bool{}
+			}
+			for _, k := range keys {
+				if k.onDelete != "CASCADE" || !held[k.table] {
+					continue
+				}
+				parents := columnOf(before, theirs, k.table, k.to)
+				for _, r := range before[name] {
+					if r[k.from] != nil && slices.ContainsFunc(parents, func(v any) bool { return v == r[k.from] }) &&
+						!theirs[name][r.key()] {
+						theirs[name][r.key()], changed = true, true
+					}
+				}
+			}
+		}
+	}
+	return theirs
+}
+
+// columnOf returns the values of column col of the rows of table, in
+// before, whose keys theirs holds.
+func columnOf(before map[string][]row, theirs map[string]map[string]bool, table, col string) []any {
+	var out []any
+	for _, r := range before[table] {
+		if theirs[table][r.key()] {
+			out = append(out, r[col])
+		}
+	}
+	return out
+}

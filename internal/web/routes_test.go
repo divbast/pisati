@@ -9,11 +9,16 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web"
@@ -37,11 +42,93 @@ var siteRoutes = []route{
 	{method: http.MethodGet, target: "/", pattern: "/{$}"},
 	{method: http.MethodGet, target: "/login", pattern: "/login", isolated: true},
 	{method: http.MethodPost, target: "/login", pattern: "/login", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/login/code", pattern: "/login/code", isolated: true},
+	{method: http.MethodPost, target: "/login/code", pattern: "/login/code", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodPost, target: "/_/theme", pattern: "/_/theme", limit: httpx.FormLimit},
 	{
 		method: http.MethodPost, target: "/_/csp-report", pattern: "/_/csp-report", limit: httpx.CSPReportLimit,
 		contentType: "application/reports+json",
 	},
+	{method: http.MethodGet, target: "/account", pattern: "/account", isolated: true},
+	{method: http.MethodGet, target: "/account/confirm", pattern: "/account/confirm", isolated: true},
+	{method: http.MethodPost, target: "/account/confirm", pattern: "/account/confirm", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodPost, target: "/account/password", pattern: "/account/password", isolated: true, limit: httpx.FormLimit},
+	{
+		method: http.MethodPost, target: "/account/password/remove", pattern: "/account/password/remove", isolated: true,
+		limit: httpx.FormLimit,
+	},
+	{method: http.MethodPost, target: "/account/totp", pattern: "/account/totp", isolated: true, limit: httpx.FormLimit},
+	{
+		method: http.MethodPost, target: "/account/totp/remove", pattern: "/account/totp/remove", isolated: true,
+		limit: httpx.FormLimit,
+	},
+	{method: http.MethodGet, target: "/account/recovery-codes", pattern: "/account/recovery-codes", isolated: true},
+	{
+		method: http.MethodPost, target: "/account/recovery-codes", pattern: "/account/recovery-codes", isolated: true,
+		limit: httpx.FormLimit,
+	},
+	{
+		method: http.MethodPost, target: "/account/recovery-codes/save", pattern: "/account/recovery-codes/save",
+		isolated: true, limit: httpx.FormLimit,
+	},
+	{
+		method: http.MethodPost, target: "/account/sessions/abc/revoke", pattern: "/account/sessions/{id}/revoke",
+		isolated: true, limit: httpx.FormLimit,
+	},
+	{
+		method: http.MethodPost, target: "/account/sessions/revoke-others", pattern: "/account/sessions/revoke-others",
+		isolated: true, limit: httpx.FormLimit,
+	},
+	{method: http.MethodGet, target: "/enrol", pattern: "/enrol", isolated: true},
+	{method: http.MethodPost, target: "/enrol/password", pattern: "/enrol/password", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/enrol/totp", pattern: "/enrol/totp", isolated: true},
+	{method: http.MethodPost, target: "/enrol/totp", pattern: "/enrol/totp", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/enrol/recovery-codes", pattern: "/enrol/recovery-codes", isolated: true},
+	{
+		method: http.MethodPost, target: "/enrol/recovery-codes", pattern: "/enrol/recovery-codes", isolated: true,
+		limit: httpx.FormLimit,
+	},
+	{method: http.MethodPost, target: "/enrol/prove", pattern: "/enrol/prove", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/link/" + aToken, pattern: "/link/{token}", isolated: true},
+	{method: http.MethodPost, target: "/link/" + aToken, pattern: "/link/{token}", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/setup", pattern: "/setup", isolated: true},
+	{method: http.MethodPost, target: "/setup", pattern: "/setup", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/signup", pattern: "/signup", isolated: true},
+	{method: http.MethodPost, target: "/signup", pattern: "/signup", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/invite/" + aToken, pattern: "/invite/{token}", isolated: true},
+	{method: http.MethodPost, target: "/invite/" + aToken, pattern: "/invite/{token}", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/account/invites", pattern: "/account/invites", isolated: true},
+	{method: http.MethodPost, target: "/account/invites", pattern: "/account/invites", isolated: true, limit: httpx.FormLimit},
+	{
+		method: http.MethodPost, target: "/account/invites/abc/revoke", pattern: "/account/invites/{id}/revoke",
+		isolated: true, limit: httpx.FormLimit,
+	},
+	{method: http.MethodPost, target: "/logout", pattern: "/logout", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodPost, target: "/oidc/start", pattern: "/oidc/start", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/oidc/callback", pattern: "/oidc/callback", isolated: true},
+	{method: http.MethodGet, target: "/oidc/username", pattern: "/oidc/username", isolated: true},
+	{method: http.MethodGet, target: "/oidc/answer", pattern: "/oidc/answer", isolated: true},
+	{
+		method: http.MethodPost, target: "/login/passkey/autofill-options", pattern: "/login/passkey/autofill-options",
+		isolated: true, limit: httpx.PasskeyLimit,
+	},
+	{method: http.MethodPost, target: "/oidc/username", pattern: "/oidc/username", isolated: true, limit: httpx.FormLimit},
+	{
+		method: http.MethodPost, target: "/account/oidc/link", pattern: "/account/oidc/link", isolated: true,
+		limit: httpx.PasskeyLimit,
+	},
+	{
+		method: http.MethodPost, target: "/account/oidc/unlink", pattern: "/account/oidc/unlink", isolated: true,
+		limit: httpx.PasskeyLimit,
+	},
+	{
+		method: http.MethodPost, target: "/account/confirm/oidc", pattern: "/account/confirm/oidc", isolated: true,
+		limit: httpx.FormLimit,
+	},
+	{method: http.MethodGet, target: "/account/export", pattern: "/account/export", isolated: true},
+	{method: http.MethodPost, target: "/account/export", pattern: "/account/export", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/account/delete", pattern: "/account/delete", isolated: true},
+	{method: http.MethodPost, target: "/account/delete", pattern: "/account/delete", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
 	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
 }
@@ -77,6 +164,14 @@ func TestEveryRouteDeclaresAccess(t *testing.T) {
 		if rt.isolated != (coep == "require-corp") {
 			t.Errorf("%s %s: Cross-Origin-Embedder-Policy %q, want isolated %t", rt.method, rt.target, coep, rt.isolated)
 		}
+		// At its limit, the body is taken.
+		if rt.limit > 0 {
+			at := strings.Repeat("a", int(rt.limit))
+			w = p.do(request{method: rt.method, target: rt.target, body: at, length: int64(len(at)), header: header})
+			if w.Code == http.StatusRequestEntityTooLarge {
+				t.Errorf("%s %s with a body of %d bytes, its limit, = 413", rt.method, rt.target, len(at))
+			}
+		}
 		// Past it, by a byte, the body is refused.
 		over := strings.Repeat("a", int(rt.limit)+1)
 		w = p.do(request{method: rt.method, target: rt.target, body: over, length: int64(len(over)), header: header})
@@ -105,29 +200,30 @@ func TestEveryRouteDeclaresAccess(t *testing.T) {
 func TestSignedInRouteNeedsASession(t *testing.T) {
 	t.Parallel()
 
-	s := newStore(t)
-	st := newSite(t, s, origin, time.Now)
-	mux := http.NewServeMux()
-	reached := false
-	web.Route(mux, "GET /drafts", &web.SignedIn{}, httpx.NotIsolated, 0, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		reached = true
-		w.WriteHeader(http.StatusOK)
-	}))
-	h := web.SessionMiddleware(st.sessions, st.log)(mux)
+	p := newPisati(t, options{})
+	for name, access := range map[string]web.Access{"signed-in": &web.SignedIn{}, "enrolling": &web.Enrolling{}} {
+		mux := http.NewServeMux()
+		reached := false
+		p.site.Route(mux, "GET /drafts", access, httpx.NotIsolated, 0, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached = true
+			w.WriteHeader(http.StatusOK)
+		}))
+		h := web.SessionMiddleware(p.sessions, p.bad, p.log)(mux)
 
-	w := get(t, h, http.MethodGet, "/drafts?page=2")
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login?next=%2Fdrafts%3Fpage%3D2" || reached {
-		t.Errorf("signed out: %d to %q, reached %t; want 303 to /login?next=%%2Fdrafts%%3Fpage%%3D2, not reached",
-			w.Code, w.Header().Get("Location"), reached)
-	}
+		w := get(t, h, http.MethodGet, "/drafts?page=2")
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login?next=%2Fdrafts" || reached {
+			t.Errorf("%T, signed out: %d to %q, reached %t; want 303 to /login?next=%%2Fdrafts, not reached",
+				access, w.Code, w.Header().Get("Location"), reached)
+		}
 
-	c := st.renew(t, 7)
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/drafts", nil)
-	r.AddCookie(requestCookie(c.Name, c.Value))
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	if w.Code != http.StatusOK || !reached {
-		t.Errorf("signed in: %d, reached %t; want the handler's 200", w.Code, reached)
+		c := p.signIn(p.account(name, account.RoleUser), auth.MethodPasskey, firefoxOnMac)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/drafts", nil)
+		r.AddCookie(c)
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK || !reached {
+			t.Errorf("%T, signed in: %d, reached %t; want the handler's 200", access, w.Code, reached)
+		}
 	}
 }
 
@@ -135,10 +231,13 @@ func TestRoutePanicsOnABug(t *testing.T) {
 	t.Parallel()
 
 	ok := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	site := newPisati(t, options{}).site
+	var none *web.Site
 	for name, register := range map[string]func(){
-		"no access":  func() { web.Route(http.NewServeMux(), "GET /x", nil, httpx.NotIsolated, 0, ok) },
-		"no mux":     func() { web.Route(nil, "GET /x", &web.Public{}, httpx.NotIsolated, 0, ok) },
-		"no handler": func() { web.Route(http.NewServeMux(), "GET /x", &web.Public{}, httpx.NotIsolated, 0, nil) },
+		"no access":  func() { site.Route(http.NewServeMux(), "GET /x", nil, httpx.NotIsolated, 0, ok) },
+		"no mux":     func() { site.Route(nil, "GET /x", &web.Public{}, httpx.NotIsolated, 0, ok) },
+		"no handler": func() { site.Route(http.NewServeMux(), "GET /x", &web.Public{}, httpx.NotIsolated, 0, nil) },
+		"no site":    func() { none.Route(http.NewServeMux(), "GET /x", &web.Public{}, httpx.NotIsolated, 0, ok) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -156,13 +255,79 @@ func TestRoutePanicsOnABug(t *testing.T) {
 func TestNewSiteRefuses(t *testing.T) {
 	t.Parallel()
 
-	site, err := web.NewSite(nil, config.BaseURL{}, nil, nil, nil)
-	if err == nil || site != nil {
-		t.Fatalf("NewSite(nothing) = %v, %v; want nil and an error", site, err)
+	fields := []string{
+		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
+		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links", "Setup",
+		"Signups", "Invites",
 	}
-	for _, want := range []string{"assets", "base URL", "limiter", "ClientIP", "logger"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the error %q does not name the %s", err, want)
+	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup", "Limiters.Invites"}
+	site, err := web.NewSite(web.Deps{})
+	if err == nil || site != nil {
+		t.Fatalf("NewSite(Deps{}) = %v, %v; want nil and an error", site, err)
+	}
+	for _, f := range append(slices.Clone(fields), limiters...) {
+		if !strings.Contains(err.Error(), "Deps."+f) {
+			t.Errorf("the error %q does not name Deps.%s", err, f)
+		}
+	}
+
+	// Each field missing alone is named alone.
+	full := newPisati(t, options{}).deps
+	for i, f := range limiters {
+		d := full
+		reflect.ValueOf(&d.Limiters).Elem().FieldByName(strings.TrimPrefix(f, "Limiters.")).SetZero()
+		site, err := web.NewSite(d)
+		if err == nil || site != nil {
+			t.Errorf("NewSite without Deps.%s = %v, %v; want nil and an error", f, site, err)
+			continue
+		}
+		for j, other := range append(slices.Clone(fields), limiters...) {
+			if named := strings.Contains(err.Error(), "Deps."+other+":"); named != (j == len(fields)+i) {
+				t.Errorf("NewSite without Deps.%s: the error %q names Deps.%s: %t", f, err, other, named)
+			}
+		}
+	}
+	for i, f := range fields {
+		d := full
+		reflect.ValueOf(&d).Elem().FieldByName(f).SetZero()
+		site, err := web.NewSite(d)
+		if err == nil || site != nil {
+			t.Errorf("NewSite without Deps.%s = %v, %v; want nil and an error", f, site, err)
+			continue
+		}
+		for j, other := range fields {
+			if named := strings.Contains(err.Error(), "Deps."+other+":"); named != (i == j) {
+				t.Errorf("NewSite without Deps.%s: the error %q names Deps.%s: %t", f, err, other, named)
+			}
+		}
+	}
+	if site, err := web.NewSite(full); err != nil || site == nil {
+		t.Errorf("NewSite with every field = %v, %v; want a site", site, err)
+	}
+
+	// A use case its constructor did not make is no use case.
+	for f, zero := range map[string]func(*web.Deps){
+		"Sessions":    func(d *web.Deps) { d.Sessions = &app.Sessions{} },
+		"Accounts":    func(d *web.Deps) { d.Accounts = &app.Accounts{} },
+		"Settings":    func(d *web.Deps) { d.Settings = &app.Settings{} },
+		"SecurityLog": func(d *web.Deps) { d.SecurityLog = &app.SecurityLog{} },
+		"Flows":       func(d *web.Deps) { d.Flows = &app.Flows{} },
+		"Credentials": func(d *web.Deps) { d.Credentials = &app.Credentials{} },
+		"Throttle":    func(d *web.Deps) { d.Throttle = &app.Throttle{} },
+		"Notices":     func(d *web.Deps) { d.Notices = &app.Notices{} },
+		"SignIn":      func(d *web.Deps) { d.SignIn = &app.SignIn{} },
+		"Enrolment":   func(d *web.Deps) { d.Enrolment = &app.Enrolment{} },
+		"StepUp":      func(d *web.Deps) { d.StepUp = &app.StepUp{} },
+		"Links":       func(d *web.Deps) { d.Links = &app.Links{} },
+		"Manage":      func(d *web.Deps) { d.Manage = &app.Manage{} },
+		"Signups":     func(d *web.Deps) { d.Signups = &app.Signups{} },
+		"Invites":     func(d *web.Deps) { d.Invites = &app.Invites{} },
+	} {
+		d := full
+		zero(&d)
+		site, err := web.NewSite(d)
+		if err == nil || site != nil || !strings.Contains(err.Error(), "Deps."+f+":") {
+			t.Errorf("NewSite with the zero %s = %v, %v; want nil and an error naming Deps.%s", f, site, err, f)
 		}
 	}
 }

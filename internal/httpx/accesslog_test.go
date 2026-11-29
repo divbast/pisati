@@ -50,14 +50,14 @@ func TestAccessLogOmitsQueryAndIP(t *testing.T) {
 
 			log, buf := newLog()
 			clock := steppingClock(time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC), 1500*time.Millisecond)
-			h := httpx.Chain(tt.handler, httpx.RequestID(), httpx.AccessLog(log, clock))
+			h := httpx.Chain(tt.handler, httpx.RequestID(), httpx.AccessLog(log, clock, httpx.PathMask{}))
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
 				"/posts/hello?token=quokka-token&email=reader%40mail.example", http.NoBody)
 			req.RemoteAddr = "203.0.113.7:4321"
 			req.Header.Set("X-Forwarded-For", "198.51.100.23")
 			req.Header.Set("User-Agent", "probe/1.0")
-			req.Header.Set("Cookie", "pisati-session=quokka-cookie")
+			req.Header.Set("Cookie", "sid=quokka-cookie")
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 
@@ -101,7 +101,7 @@ func TestAccessLogRoutineAtDebug(t *testing.T) {
 
 	log, buf := newLog()
 	h := httpx.Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
-		httpx.AccessLog(log, time.Now, "/healthz", "/metrics"))
+		httpx.AccessLog(log, time.Now, httpx.PathMask{}, "/healthz", "/metrics"))
 	for _, path := range []string{"/healthz", "/metrics", "/healthz/", "/metrics?x=1", "/other", "/"} {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody))
 	}

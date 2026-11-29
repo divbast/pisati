@@ -13,13 +13,32 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/httpx"
 )
+
+// refuser answers a refusal as the site does, with the status of why,
+// and a body that names why, so that a test sees which refusal reached
+// it.
+type refuser struct{}
+
+func (refuser) Refuse(w http.ResponseWriter, _ *http.Request, why httpx.Refusal) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(why.Status())
+	//nolint:errcheck // a failed write means the client has gone, and nothing is left to answer it
+	io.WriteString(w, refusedBody(why))
+}
+
+// refusedBody is the body refuser answers why with.
+func refusedBody(why httpx.Refusal) string {
+	return "refused " + strconv.Itoa(int(why)) + "\n"
+}
 
 // baseURL returns s as a config.BaseURL, failing the test if it is not one.
 func baseURL(t *testing.T, s string) config.BaseURL {

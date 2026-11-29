@@ -2,8 +2,9 @@
 /* SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee> */
 
 /*
- * The parts every page shares, by their semantic classes: the skip link,
- * the header, and the theme switch in it.
+ * The parts pages share, by their semantic classes: the skip link, the
+ * header, and the theme switch in it; and the QR code and the key of an
+ * authenticator app's set-up.
  */
 @layer components {
   /*
@@ -82,5 +83,22 @@
       inline-size: var(--size-icon);
       block-size: var(--size-icon);
     }
+  }
+
+  /*
+   * The QR code of an authenticator app's key keeps to the page's width
+   * on a narrow screen, and stays square.
+   */
+  .qr-code {
+    max-inline-size: 100%;
+    block-size: auto;
+  }
+
+  /*
+   * The key is read and typed character by character, and on a narrow
+   * screen wraps wherever it must rather than run off the page.
+   */
+  .totp-key code {
+    overflow-wrap: anywhere;
   }
 }

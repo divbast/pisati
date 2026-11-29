@@ -18,7 +18,7 @@ import (
 // representation is what a handler may set for the response it means to
 // send, none of which fits the 500 that replaces it.
 var representation = map[string]string{
-	"Set-Cookie":          "pisati-session=renewed; Path=/; HttpOnly",
+	"Set-Cookie":          "sid=renewed; Path=/; HttpOnly",
 	"ETag":                `"v1"`,
 	"Last-Modified":       "Mon, 23 Nov 2026 00:00:00 GMT",
 	"Expires":             "Tue, 23 Nov 2027 00:00:00 GMT",
@@ -83,7 +83,7 @@ func TestRecoverReturns500AndKeepsServing(t *testing.T) {
 				log, buf := newLog()
 				// In the order Pisati chains them: the 500 is written past
 				// SecurityHeaders' writer.
-				srv := serve(t, httpx.Chain(panicky(t), httpx.RequestID(), httpx.Recover(log),
+				srv := serve(t, httpx.Chain(panicky(t), httpx.RequestID(), httpx.Recover(log, httpx.PathMask{}),
 					httpx.SecurityHeaders(baseURL(t, "http://localhost:8080"), config.HSTSHostOnly, config.Dev{})))
 
 				var reused []bool
@@ -152,7 +152,7 @@ func TestRecoverReturns500AndKeepsServing(t *testing.T) {
 		t.Parallel()
 
 		log, buf := newLog()
-		srv := serve(t, httpx.Chain(panicky(t), httpx.RequestID(), httpx.Recover(log)))
+		srv := serve(t, httpx.Chain(panicky(t), httpx.RequestID(), httpx.Recover(log, httpx.PathMask{})))
 		resp, err := srv.Client().Do(request(t, srv, http.MethodGet, "/partial", http.NoBody))
 		if err != nil {
 			t.Fatalf("GET /partial: %v", err)
@@ -173,7 +173,7 @@ func TestRecoverReturns500AndKeepsServing(t *testing.T) {
 		t.Parallel()
 
 		log, buf := newLog()
-		srv := serve(t, httpx.Chain(panicky(t), httpx.RequestID(), httpx.Recover(log)))
+		srv := serve(t, httpx.Chain(panicky(t), httpx.RequestID(), httpx.Recover(log, httpx.PathMask{})))
 		resp, err := srv.Client().Do(request(t, srv, http.MethodGet, "/abort", http.NoBody))
 		if err == nil {
 			t.Errorf("GET /abort = %d, want the connection cut", resp.StatusCode)

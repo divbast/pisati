@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -103,20 +104,44 @@ func sessionID(name string) []byte {
 	return sum[:]
 }
 
-// newSession is a session row for the ID name, last seen at lastSeen.
-func newSession(name string, lastSeen int64) storedb.InsertSessionParams {
-	return storedb.InsertSessionParams{
-		IDHash:     sessionID(name),
-		UserID:     sql.NullInt64{Int64: 7, Valid: true},
-		CreatedAt:  1_700_000_000_000,
-		LastSeenAt: lastSeen,
-		ExpiresAt:  1_800_000_000_000,
+// sessionOwner is the ID of the account the tests' sessions belong to,
+// which addSessionOwner stores.
+const sessionOwner = 7
+
+// addSessionOwner stores the account the tests' sessions belong to, once:
+// a session is of an account, by its foreign key.
+func addSessionOwner(t *testing.T, s *store.Store) {
+	t.Helper()
+	if _, err := s.DB().ExecContext(t.Context(), `
+		INSERT OR IGNORE INTO users (id, public_id, username, role, state, origin, webauthn_handle, created_at)
+		VALUES (?, 'public-owner', 'owner', 'user', 'active', 'cli', x'07', 1)`, sessionOwner); err != nil {
+		t.Fatalf("store the sessions' account: %v", err)
 	}
 }
 
-// insertSession commits the session name, last seen at lastSeen.
+// newSession is a session row of sessionOwner for the ID name, last seen
+// at lastSeen.
+func newSession(name string, lastSeen int64) storedb.InsertSessionParams {
+	return storedb.InsertSessionParams{
+		PublicID:     "public-" + name,
+		IDHash:       sessionID(name),
+		UserID:       sessionOwner,
+		Method:       "passkey",
+		RoleSeen:     "user",
+		AgentBrowser: "firefox",
+		AgentSystem:  "linux",
+		SignedInAt:   1_700_000_000_000,
+		CreatedAt:    1_700_000_000_000,
+		LastSeenAt:   lastSeen,
+		ExpiresAt:    1_800_000_000_000,
+	}
+}
+
+// insertSession commits the session name, last seen at lastSeen, with
+// the account it belongs to.
 func insertSession(t *testing.T, s *store.Store, name string, lastSeen int64) {
 	t.Helper()
+	addSessionOwner(t, s)
 	if err := s.Queries().InsertSession(t.Context(), newSession(name, lastSeen)); err != nil {
 		t.Fatalf("InsertSession(%s): %v", name, err)
 	}
@@ -125,7 +150,7 @@ func insertSession(t *testing.T, s *store.Store, name string, lastSeen int64) {
 // hasSession reports whether s holds the session name.
 func hasSession(t *testing.T, s *store.Store, name string) bool {
 	t.Helper()
-	_, err := s.Queries().GetSession(t.Context(), sessionID(name))
+	_, err := s.Queries().GetSession(t.Context(), storedb.GetSessionParams{IDHash: sessionID(name)})
 	switch {
 	case err == nil:
 		return true
@@ -167,6 +192,20 @@ func checksum(t *testing.T, path string) [sha256.Size]byte {
 	return sha256.Sum256(readFile(t, path))
 }
 
+func TestPath(t *testing.T) {
+	path := dbPath(t)
+	if got := openStore(t, path).Path(); got != path {
+		t.Errorf("Path = %q, want the path Open was given, %q", got, path)
+	}
+	var zero *store.Store
+	if got := zero.Path(); got != "" {
+		t.Errorf("a nil Store's Path = %q, want none", got)
+	}
+	if got := (&store.Store{}).Path(); got != "" {
+		t.Errorf("the zero Store's Path = %q, want none", got)
+	}
+}
+
 func TestOpenSetsPragmas(t *testing.T) {
 	s := openStore(t, dbPath(t))
 	ctx := t.Context()
@@ -189,6 +228,7 @@ func TestOpenSetsPragmas(t *testing.T) {
 			{"PRAGMA foreign_keys", "1"},
 			{"PRAGMA busy_timeout", "5000"},
 			{"PRAGMA synchronous", "1"}, // NORMAL
+			{"PRAGMA secure_delete", "1"},
 		} {
 			var got string
 			if err := conn.QueryRowContext(ctx, c.query).Scan(&got); err != nil {
@@ -359,6 +399,7 @@ func TestOpenNamesUnopenablePath(t *testing.T) {
 
 func TestInTxRollsBackOnError(t *testing.T) {
 	s := migratedStore(t, dbPath(t))
+	addSessionOwner(t, s)
 
 	t.Run("an error", func(t *testing.T) {
 		ctx := t.Context()
@@ -418,6 +459,67 @@ func TestInTxRollsBackOnError(t *testing.T) {
 	})
 }
 
+func TestInSQLTx(t *testing.T) {
+	s := migratedStore(t, dbPath(t))
+	addSessionOwner(t, s)
+	// One session through the transaction itself, as a library given the
+	// *sql.Tx writes, and one through the generated queries.
+	both := func(name string) func(*sql.Tx, *storedb.Queries) error {
+		return func(tx *sql.Tx, q *storedb.Queries) error {
+			p := newSession(name+" by SQL", 1)
+			if _, err := tx.ExecContext(t.Context(), `INSERT INTO sessions (public_id, id_hash, user_id, method, role_seen,
+				agent_browser, agent_system, signed_in_at, created_at, last_seen_at, expires_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, p.PublicID, p.IDHash, p.UserID, p.Method, p.RoleSeen, p.AgentBrowser,
+				p.AgentSystem, p.SignedInAt, p.CreatedAt, p.LastSeenAt, p.ExpiresAt); err != nil {
+				return err
+			}
+			if err := q.InsertSession(t.Context(), newSession(name+" by queries", 1)); err != nil {
+				return err
+			}
+			// The queries run in the transaction: it sees what they wrote.
+			var n int
+			if err := tx.QueryRowContext(t.Context(), `SELECT count(*) FROM sessions WHERE id_hash IN (?, ?)`,
+				sessionID(name+" by SQL"), sessionID(name+" by queries")).Scan(&n); err != nil {
+				return err
+			}
+			if n != 2 {
+				return fmt.Errorf("the transaction sees %d of its two sessions", n)
+			}
+			return nil
+		}
+	}
+
+	errStop := errors.New("stop")
+	err := s.InSQLTx(t.Context(), func(tx *sql.Tx, q *storedb.Queries) error {
+		if err := both("undone")(tx, q); err != nil {
+			return err
+		}
+		return errStop
+	})
+	if !errors.Is(err, errStop) {
+		t.Fatalf("InSQLTx: %v, want the error fn returned", err)
+	}
+	for _, name := range []string{"undone by SQL", "undone by queries"} {
+		if hasSession(t, s, name) {
+			t.Errorf("the session %q was kept, though fn failed", name)
+		}
+	}
+
+	if err := s.InSQLTx(t.Context(), both("kept")); err != nil {
+		t.Fatalf("InSQLTx: %v", err)
+	}
+	for _, name := range []string{"kept by SQL", "kept by queries"} {
+		if !hasSession(t, s, name) {
+			t.Errorf("the session %q was not committed", name)
+		}
+	}
+
+	var zero *store.Store
+	if err := zero.InSQLTx(t.Context(), both("never")); err == nil {
+		t.Error("InSQLTx of the nil Store returned no error")
+	}
+}
+
 // TestInTxConcurrentReadThenWrite runs transactions that each read a row
 // and then write it, from many goroutines at once. They run on real
 // goroutines, not in a synctest bubble: what is under test is SQLite's
@@ -435,7 +537,7 @@ func TestInTxConcurrentReadThenWrite(t *testing.T) {
 		wg.Go(func() {
 			for range rounds {
 				errs <- s.InTx(ctx, func(q *storedb.Queries) error {
-					got, err := q.GetSession(ctx, id)
+					got, err := q.GetSession(ctx, storedb.GetSessionParams{IDHash: id})
 					if err != nil {
 						return err
 					}
@@ -461,7 +563,7 @@ func TestInTxConcurrentReadThenWrite(t *testing.T) {
 		}
 	}
 
-	got, err := s.Queries().GetSession(ctx, id)
+	got, err := s.Queries().GetSession(ctx, storedb.GetSessionParams{IDHash: id})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,7 +615,7 @@ func TestTouchSessionOnlyWhenDue(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: TouchSession: %v", tc.name, err)
 		}
-		got, err := s.Queries().GetSession(ctx, id)
+		got, err := s.Queries().GetSession(ctx, storedb.GetSessionParams{IDHash: id})
 		if err != nil {
 			t.Fatal(err)
 		}

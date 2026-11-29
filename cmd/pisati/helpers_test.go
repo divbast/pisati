@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -27,7 +26,9 @@ import (
 
 	"go.uber.org/goleak"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -243,7 +244,7 @@ func settle(t *testing.T) {
 	t.Helper()
 	var err error
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if err = goleak.Find(); err == nil {
+		if err = goleak.Find(ignoreProxy); err == nil {
 			return
 		}
 	}
@@ -258,6 +259,35 @@ func (s *site) mustRun(t *testing.T, args ...string) result {
 		t.Fatalf("pisati %s exited %d:\n%s", strings.Join(args, " "), r.code, r.stderr)
 	}
 	return r
+}
+
+// mainKeyGenerated is the warning Pisati writes once, as it makes the
+// main key on the data volume.
+const mainKeyGenerated = "main key generated on the data volume"
+
+// migrate migrates the database of s, then runs an account command as the
+// first one after pisati migrate alone: it makes the main key on the data
+// volume, under the state directory's lock, as it needs the key the
+// security log is chained under, and warns of it once. So a test's next
+// commands start where they would beside a pisati serve that has run.
+func (s *site) migrate(t *testing.T) {
+	t.Helper()
+	s.mustRun(t, "migrate")
+	r := s.mustRun(t, "user", "list")
+	if logged := s.recordsOf(t, r); len(logged) != 1 || logged[0]["msg"] != mainKeyGenerated {
+		t.Fatalf("the first account command after pisati migrate logged %v, want the one warning %q", logged,
+			mainKeyGenerated)
+	}
+}
+
+// recordsOf returns the JSON log records r's stderr holds.
+func (s *site) recordsOf(t *testing.T, r result) []map[string]any {
+	t.Helper()
+	var stderr stream
+	if _, err := stderr.Write([]byte(r.stderr)); err != nil {
+		t.Fatal(err)
+	}
+	return stderr.records(t)
 }
 
 // serving is a pisati serve that a test started.
@@ -468,19 +498,6 @@ func count(t *testing.T, db *store.Store, query string, args ...any) int {
 	return n
 }
 
-// jobRow returns the state, attempts and last error of the job id.
-func jobRow(t *testing.T, db *store.Store, id int64) (string, int64, string) {
-	t.Helper()
-	var state string
-	var attempts int64
-	var lastError sql.NullString
-	if err := db.DB().QueryRowContext(t.Context(), `SELECT state, attempts, last_error FROM jobs WHERE id = ?`, id).
-		Scan(&state, &attempts, &lastError); err != nil {
-		t.Fatalf("job %d: %v", id, err)
-	}
-	return state, attempts, lastError.String
-}
-
 // within polls cond every 20 ms until it holds, failing the test with what
 // if it does not within 10 s.
 func within(t *testing.T, what string, cond func() bool) {
@@ -612,25 +629,40 @@ func holdReadLock(t *testing.T, state string) (release func()) {
 	return release
 }
 
-// orphanJob leaves a job of kind in the database at state as a run of
-// Pisati that stopped mid-job would: claimed, its try counted, and leased
-// until long after the test. It returns the job's ID.
-func orphanJob(t *testing.T, state, kind string) int64 {
+// expiredSession stores a session in the database at state that expired a
+// minute ago, and returns its ID's hash.
+func expiredSession(t *testing.T, state string) []byte {
 	t.Helper()
-	ctx := t.Context()
-	var id int64
+	return storeSession(t, state, time.Now().Add(-time.Hour), time.Now().Add(-time.Minute))
+}
+
+// storeSession stores a session in the database at state, made and last
+// seen at seen and expiring at expires, of the account with the ID 1,
+// which it stores first when there is none, and returns its ID's hash.
+func storeSession(t *testing.T, state string, seen, expires time.Time) []byte {
+	t.Helper()
+	id := make([]byte, 32)
+	if _, err := rand.Read(id); err != nil {
+		t.Fatal(err)
+	}
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatal(err)
+	}
+	public, err := account.NewPublicID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
 	withStore(t, state, func(db *store.Store) {
-		if err := db.InTx(ctx, func(q *storedb.Queries) error {
-			if _, err := q.EnqueueJob(ctx, storedb.EnqueueJobParams{Kind: kind, Payload: []byte{}}); err != nil {
-				return err
-			}
-			now := time.Now()
-			j, err := q.ClaimJob(ctx, storedb.ClaimJobParams{
-				Now:        now.UnixMilli(),
-				LeaseUntil: sql.NullInt64{Int64: now.Add(time.Hour).UnixMilli(), Valid: true},
-			})
-			id = j.ID
-			return err
+		if _, err := db.DB().ExecContext(t.Context(), `
+			INSERT OR IGNORE INTO users (id, public_id, username, role, state, origin, webauthn_handle, created_at)
+			VALUES (1, ?, 'sessions-owner', 'user', 'active', 'cli', ?, 1)`, public.String(), id); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Queries().InsertSession(t.Context(), storedb.InsertSessionParams{
+			PublicID: public.String(), IDHash: id, UserID: 1, Method: "passkey", RoleSeen: "user",
+			AgentBrowser: "firefox", AgentSystem: "linux", SignedInAt: seen.UnixMilli(), CreatedAt: seen.UnixMilli(),
+			LastSeenAt: seen.UnixMilli(), ExpiresAt: expires.UnixMilli(),
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -638,25 +670,50 @@ func orphanJob(t *testing.T, state, kind string) int64 {
 	return id
 }
 
-// expiredSession stores a session in the database at state that expired a
-// minute ago, and returns its ID's hash.
-func expiredSession(t *testing.T, state string) []byte {
+// makeAccount makes the account name, with role r and in state st, in the
+// database of the site s, as pisati user create will, its security log
+// chained under the database's own key, as the commands load it, and
+// returns it.
+func makeAccount(t *testing.T, s *site, name string, r account.Role, st account.State) account.Account {
 	t.Helper()
-	id := make([]byte, 32)
-	if _, err := rand.Read(id); err != nil {
-		t.Fatal(err)
-	}
-	then := time.Now().Add(-time.Hour).UnixMilli()
-	withStore(t, state, func(db *store.Store) {
-		if err := db.Queries().InsertSession(t.Context(), storedb.InsertSessionParams{
-			IDHash:     id,
-			UserID:     sql.NullInt64{Int64: 1, Valid: true},
-			CreatedAt:  then,
-			LastSeenAt: then,
-			ExpiresAt:  time.Now().Add(-time.Minute).UnixMilli(),
-		}); err != nil {
+	var made account.Account
+	withStore(t, s.state, func(db *store.Store) {
+		h, _, _ := s.host()
+		cfg, creds, err := loadConfig(t.Context(), h)
+		if err != nil {
 			t.Fatal(err)
 		}
+		state, err := useCases(t.Context(), h, db, cfg, creds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := account.ParseUsername(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made, err = state.accounts.Create(t.Context(), app.ActorOperatorCLI, app.NewAccount{Username: u, Role: r, State: st, Origin: app.OriginCLI})
+		if err != nil {
+			t.Fatalf("Create(%s): %v", name, err)
+		}
 	})
-	return id
+	return made
+}
+
+// query returns the one integer query returns from the database of the
+// state directory state.
+func query(t *testing.T, state, q string, args ...any) int {
+	t.Helper()
+	var n int
+	withStore(t, state, func(db *store.Store) { n = count(t, db, q, args...) })
+	return n
+}
+
+// execIn runs q on the database of the state directory state.
+func execIn(t *testing.T, state, q string, args ...any) {
+	t.Helper()
+	withStore(t, state, func(db *store.Store) {
+		if _, err := db.DB().ExecContext(t.Context(), q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	})
 }

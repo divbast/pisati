@@ -7,20 +7,26 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/a-h/templ"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
-// Access is who may use a route: *Public, anyone, or *SignedIn, a
-// visitor with a live session. Each is a pointer type, so a value of the
-// struct alone is no Access.
+// Access is who may use a route: *Public, anyone; *SignedIn, a visitor
+// whose session may do all its account's role allows; or *Enrolling, a
+// visitor with any live session. Each is a pointer type, so a value of
+// the struct alone is no Access.
 //
 //sumtype:decl
 type Access interface {
@@ -30,66 +36,145 @@ type Access interface {
 // Public is a route anyone may use.
 type Public struct{}
 
-// SignedIn is a route only a visitor signed in as a user may use. Anyone
-// else is sent to sign in, with 303 See Other to /login, which carries
-// the page they asked for as next when the rule the theme switch's next
-// follows takes it.
+// SignedIn is a route only a visitor signed in with a session of
+// account.ScopeFull may use. A visitor with no session is sent to sign
+// in, with 303 See Other to /login, which carries as next the page to
+// come back to, as returnPage gives it; one whose session may only set up
+// its sign-in methods, or set up a new second factor after a recovery, is
+// sent to do that, with 303 See Other to /enrol.
 type SignedIn struct{}
 
-func (*Public) access()   {}
-func (*SignedIn) access() {}
+// Enrolling is a route any visitor with a live session may use, whatever
+// it may do, as setting up how the account signs in is. A visitor with no
+// session is sent to sign in, as for SignedIn.
+type Enrolling struct{}
+
+func (*Public) access()    {}
+func (*SignedIn) access()  {}
+func (*Enrolling) access() {}
 
 // Each variant is an Access as a pointer, and only as one.
 var (
 	_ Access = (*Public)(nil)
 	_ Access = (*SignedIn)(nil)
+	_ Access = (*Enrolling)(nil)
 )
 
 // noBody is the body limit of a route that takes none, as a GET: a
 // request that declares a body is answered 413.
 const noBody httpx.ByteLimit = 0
 
+// The pages the access checks send a visitor to.
+const (
+	// signInPath is the sign-in page.
+	signInPath = "/login"
+	// enrolPath is where a session sets up its account's sign-in methods.
+	enrolPath = "/enrol"
+)
+
 // Route registers h on mux for pattern, and is the only way a route is
 // registered: it declares who may use the route, a, whether its
 // responses are cross-origin isolated, iso, and how much body a request
 // to it may carry, limit, in one place. A request it matches first tells
 // telemetry its route (telemetry.RecordRoute), then gets iso's headers,
-// then a's check, and then reaches h with its body held to limit
-// (httpx.BodyLimit), or is answered 413 when it declares more.
+// then is answered 413 when it declares more body than limit, then gets
+// a's check, and then reaches h with its body held to limit
+// (httpx.BodyLimit). A visitor a's check refuses is sent on as s sends
+// one, with returnPage's next: a request too large is refused before
+// anything looks at who sent it. NewSite registers the site's routes on
+// its own mux; a test may register one on another.
 //
-// A nil mux, Access or h, or a pattern mux refuses, is a bug, and Route
-// panics on it, as the site's routes are registered once, at start.
-func Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Isolation, limit httpx.ByteLimit, h http.Handler) {
-	if mux == nil || h == nil {
-		panic("web.Route was given no mux or no handler for " + pattern + ", which is a bug in Pisati")
+// A route whose path holds a token, as its pattern's {token} names it,
+// hides it as hideToken does, before anything else: its log records show
+// the pattern's path, no cache stores its answers, and they are sent with
+// Referrer-Policy: no-referrer. Its path must be one of TokenPaths, from
+// which main masks the access log's paths by their prefix.
+//
+// While the site is not set up, a page's route, a GET's, answers with the
+// page that says so, as setUpFirst does, once iso's headers are set and
+// before the body limit and a's check: but the routes beforeSetUp names,
+// which serve all the same.
+//
+// A nil s, mux, Access or h, a pattern mux refuses, and a token in a
+// path TokenPaths does not name, is a bug, and Route panics on it, as the
+// site's routes are registered once, at start.
+func (s *Site) Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Isolation, limit httpx.ByteLimit, h http.Handler) {
+	if s == nil || mux == nil || h == nil {
+		panic("web.Site.Route was given no site, no mux or no handler for " + pattern + ", which is a bug in Pisati")
 	}
-	inner := httpx.BodyLimit(limit)(h)
+	shown := pattern[max(strings.IndexByte(pattern, '/'), 0):]
+	tokened := strings.Contains(shown, tokenWildcard)
+	if tokened && !slices.Contains(TokenPaths(), shown) {
+		panic("web.Site.Route was given " + pattern + ", whose path holds a token but is not one of web.TokenPaths, " +
+			"which is a bug in Pisati")
+	}
+	var checked http.Handler
 	switch a.(type) {
 	case *Public:
+		checked = h
 	case *SignedIn:
-		inner = signedIn(inner)
+		checked = s.signedIn(h)
+	case *Enrolling:
+		checked = s.enrolling(h)
 	default:
-		panic("web.Route was given no Access for " + pattern + ", which is a bug in Pisati")
+		panic("web.Site.Route was given no Access for " + pattern + ", which is a bug in Pisati")
 	}
-	isolated := iso.Middleware()(inner)
+	limited := httpx.BodyLimit(limit, s)(checked)
+	if !beforeSetUp(pattern) {
+		limited = s.setUpFirst(limited)
+	}
+	served := iso.Middleware()(limited)
+	if tokened {
+		served = hideToken(served, shown)
+	}
 	mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		telemetry.RecordRoute(r)
-		isolated.ServeHTTP(w, r)
+		served.ServeHTTP(w, r)
 	}))
 }
 
-// signedIn serves next a request whose session has a user, and sends any
+// signedIn serves next a request whose session is of account.ScopeFull,
+// sends one whose session may only enrol or recover to /enrol, and any
 // other to sign in.
-func signedIn(next http.Handler) http.Handler {
+func (s *Site) signedIn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if sess, ok := SessionFrom(r.Context()); ok {
-			if _, ok := sess.User(); ok {
-				next.ServeHTTP(w, r)
-				return
-			}
+		sess, ok := SessionFrom(r.Context())
+		if !ok {
+			s.redirectToSignIn(w, r)
+			return
 		}
-		redirectToSignIn(w, r)
+		switch scope := sess.Scope(); scope {
+		case account.ScopeFull:
+			next.ServeHTTP(w, r)
+		case account.ScopeEnrol, account.ScopeRecover:
+			redirectTo(w, enrolPath)
+		default:
+			// Only a session whose method is not one of auth's has no
+			// scope: a bug, which may do nothing.
+			s.serverError(w, r, fmt.Errorf("a session has the scope %d, which web does not know, which is a bug in "+
+				"Pisati", scope))
+		}
 	})
+}
+
+// enrolling serves next a request with a live session, and sends any
+// other to sign in.
+func (s *Site) enrolling(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := SessionFrom(r.Context()); !ok {
+			s.redirectToSignIn(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// redirectTo answers with 303 See Other to path, a page of the site, which
+// no cache keeps: where it sends depends on the session.
+func redirectTo(w http.ResponseWriter, path string) {
+	w.Header().Set("Location", path)
+	w.Header().Set("Cache-Control", noStore)
+	w.WriteHeader(http.StatusSeeOther)
 }
 
 // Site is Pisati's public website: every route it serves, behind one
@@ -99,49 +184,169 @@ func signedIn(next http.Handler) http.Handler {
 type Site struct {
 	assets *Assets
 	secure bool
+	// origin is the base URL's String: what a Referer of this site starts
+	// with.
+	origin string
 	log    *slog.Logger
-	// reports is the limiter of CSP reports, as middleware.
-	reports httpx.Middleware
+	// signIns counts the answers to the sign-in's steps.
+	signIns telemetry.SignIns
+	// reports is the limiter of CSP reports, as middleware; signInLimit
+	// the sign-in's limiter, which every one of its steps passes;
+	// setupLimit the setup page's, which its form passes;
+	// newAccountLimit the one the forms that make an account share: the
+	// sign-up page's and an invite's; and inviteLimit the form's that
+	// makes an invite.
+	reports, signInLimit, setupLimit, newAccountLimit, inviteLimit httpx.Middleware
+	// newAccounts is the limiter newAccountLimit spends from, which the
+	// provider's callback spends from too when it makes an account, and ip
+	// finds each request's client for it.
+	newAccounts *httpx.Limiter
+	ip          httpx.ClientIP
+	// The use cases the account pages run on. The sessions, the flows and
+	// the sign-in have pages; the others are for the account pages still
+	// to be built.
+	sessions    *app.Sessions
+	accounts    *app.Accounts
+	settings    *app.Settings
+	securityLog *app.SecurityLog
+	flows       *app.Flows
+	credentials *app.Credentials
+	throttle    *app.Throttle
+	signIn      *app.SignIn
+	notices     *app.Notices
+	enrolment   *app.Enrolment
+	stepUp      *app.StepUp
+	manage      *app.Manage
+	links       *app.Links
+	setup       *app.Setup
+	signups     *app.Signups
+	invites     *app.Invites
+	passkeys    *app.Passkeys
+	// oidc is the site's OIDC provider's use case: the zero OIDC, as serve
+	// gives a site with none, or nil, either of which offers none, and
+	// whose provider routes are 404.
+	oidc *app.OIDC
+	// ways is how the site lets an account sign in.
+	ways app.SignInWays
+	// mux holds every route, and handler is mux inside the cache policy.
+	mux     *http.ServeMux
 	handler http.Handler
 }
 
-// NewSite returns the site that shows assets' stylesheet and script on
-// its pages, sets its cookies Secure when base is https, logs to log, and
-// limits CSP reports with reports, finding each client with ip. reports
-// is a Limiter of its own, made with httpx.CSPReportLimiterOptions, which
-// limits /_/csp-report alone, beside the page limiter every request
-// passes. It returns an error naming each argument that is nil, or the
-// zero base. A Limiter not made by httpx.NewLimiter is a bug, and
-// NewSite panics on it.
-func NewSite(assets *Assets, base config.BaseURL, reports *httpx.Limiter, ip httpx.ClientIP, log *slog.Logger) (*Site, error) {
+// NewSite returns the site d describes. It returns an error naming each
+// field of d that is missing: nil, the zero BaseURL, or a use case its
+// constructor did not make, as its Made says. A Limiter not made by
+// httpx.NewLimiter is a bug, and NewSite panics on it.
+func NewSite(d Deps) (*Site, error) {
 	var errs []error
-	const bug = "which is a bug in Pisati"
-	if assets == nil {
-		errs = append(errs, errors.New("web.NewSite was given no assets, the stylesheets and scripts that pages load, "+bug))
+	missing := func(field, what string) {
+		errs = append(errs, fmt.Errorf("web.NewSite was given no Deps.%s: %s, which is a bug in Pisati", field, what))
 	}
-	if base == (config.BaseURL{}) {
-		errs = append(errs, errors.New("web.NewSite was given no base URL (the zero BaseURL), "+bug))
+	if d.Assets == nil {
+		missing("Assets", "the stylesheets and scripts that pages load")
 	}
-	if reports == nil {
-		errs = append(errs, errors.New("web.NewSite was given no limiter for CSP reports, "+bug))
+	if d.Base == (config.BaseURL{}) {
+		missing("Base", "the site's base URL (the zero BaseURL)")
 	}
-	if ip == nil {
-		errs = append(errs, errors.New("web.NewSite was given no ClientIP, "+bug))
+	if d.Reports == nil {
+		missing("Reports", "the limiter of CSP reports")
 	}
-	if log == nil {
-		errs = append(errs, errors.New("web.NewSite was given no logger, "+bug))
+	if d.IP == nil {
+		missing("IP", "the ClientIP that finds each client")
+	}
+	if d.Limiters.SignIn == nil {
+		missing("Limiters.SignIn", "the limiter of the sign-in's steps")
+	}
+	if d.Limiters.NewAccount == nil {
+		missing("Limiters.NewAccount", "the limiter of the forms that make an account")
+	}
+	if d.Limiters.Setup == nil {
+		missing("Limiters.Setup", "the limiter of the setup page")
+	}
+	if d.Limiters.Invites == nil {
+		missing("Limiters.Invites", "the limiter of the form that makes an invite")
+	}
+	if d.Log == nil {
+		missing("Log", "the logger")
+	}
+	if d.SignIns.Made() != nil {
+		missing("SignIns", "the counter of sign-in attempts that telemetry.Providers.SignIns returns")
+	}
+	if d.Sessions.Made() != nil {
+		missing("Sessions", "Sessions that app.NewSessions made")
+	}
+	if d.Accounts.Made() != nil {
+		missing("Accounts", "Accounts that app.NewAccounts made")
+	}
+	if d.Settings.Made() != nil {
+		missing("Settings", "Settings that app.NewSettings made")
+	}
+	if d.SecurityLog.Made() != nil {
+		missing("SecurityLog", "a SecurityLog that app.NewSecurityLog made")
+	}
+	if d.Flows.Made() != nil {
+		missing("Flows", "Flows that app.NewFlows made")
+	}
+	if d.Credentials.Made() != nil {
+		missing("Credentials", "Credentials that app.NewCredentials made")
+	}
+	if d.Throttle.Made() != nil {
+		missing("Throttle", "a Throttle that app.NewThrottle made")
+	}
+	if d.SignIn.Made() != nil {
+		missing("SignIn", "a SignIn that app.NewSignIn made")
+	}
+	if d.Notices.Made() != nil {
+		missing("Notices", "Notices that app.NewNotices made")
+	}
+	if d.Enrolment.Made() != nil {
+		missing("Enrolment", "an Enrolment that app.NewEnrolment made")
+	}
+	if d.StepUp.Made() != nil {
+		missing("StepUp", "a StepUp that app.NewStepUp made")
+	}
+	if d.Manage.Made() != nil {
+		missing("Manage", "a Manage that app.NewManage made")
+	}
+	if d.Links.Made() != nil {
+		missing("Links", "Links that app.NewLinks made")
+	}
+	if d.Setup.Made() != nil {
+		missing("Setup", "a Setup that app.NewSetup made")
+	}
+	if d.Signups.Made() != nil {
+		missing("Signups", "Signups that app.NewSignups made")
+	}
+	if d.Invites.Steps() != nil {
+		missing("Invites", "Invites that app.NewInvites made with Flows, which keep the invites page's step")
+	}
+	if d.Passkeys.Made() != nil {
+		missing("Passkeys", "Passkeys that app.NewPasskeys made")
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	s := &Site{assets: assets, secure: base.IsHTTPS(), log: log, reports: reports.Middleware(ip)}
-	s.handler = cachePolicy(s.routes())
+	s := &Site{
+		assets: d.Assets, secure: d.Base.IsHTTPS(), origin: d.Base.String(), log: d.Log, signIns: d.SignIns,
+		newAccounts: d.Limiters.NewAccount, ip: d.IP,
+		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
+		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
+		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
+		passkeys: d.Passkeys, oidc: d.OIDC, ways: d.Ways,
+	}
+	// The limiters answer a client they refuse with the site's own page.
+	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
+	s.setupLimit, s.newAccountLimit = d.Limiters.Setup.Middleware(d.IP, s), d.Limiters.NewAccount.Middleware(d.IP, s)
+	s.inviteLimit = d.Limiters.Invites.Middleware(d.IP, s)
+	s.mux = s.routes()
+	s.handler = cachePolicy(s.hideTokens(s.mux))
 	return s, nil
 }
 
 // Handler returns the site's handler: a mux holding every route, each
 // registered with Route, inside the cache policy, which decides what a
-// cache may keep of every response it sends. It is the last of the
+// cache may keep of every response it sends, and hiding the token of any
+// path that holds one, whatever answers it, as hideTokens does. It is the last of the
 // public listener's middleware, after SessionMiddleware, whose session it
 // reads. Every call returns the same handler.
 func (s *Site) Handler() http.Handler {
@@ -152,17 +357,176 @@ func (s *Site) Handler() http.Handler {
 // routes returns the mux with every route of the site.
 func (s *Site) routes() *http.ServeMux {
 	mux := http.NewServeMux()
-	Route(mux, "GET /{$}", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.home))
-	Route(mux, "GET /login", &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.signIn))
-	Route(mux, "POST /login", &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signInPost))
-	Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
-	Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
-	Route(mux, "GET /static/", &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
+	s.Route(mux, "GET /{$}", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.home))
+	// The sign-in's pages depend on the site's settings and the browser's
+	// flow, so no cache keeps them. Each of its steps passes the sign-in's
+	// own limiter.
+	s.Route(mux, "GET "+signInPath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.signInPage)))
+	s.Route(mux, "POST "+signInPath, &Public{}, httpx.Isolated, httpx.FormLimit, s.signInLimit(http.HandlerFunc(s.signInPost)))
+	s.Route(mux, "GET "+codePath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.codePage)))
+	s.Route(mux, "POST "+codePath, &Public{}, httpx.Isolated, httpx.FormLimit, s.signInLimit(http.HandlerFunc(s.codePost)))
+	// The passkey ceremonies: each one's options, and the form its
+	// response is posted with, which pass the sign-in's limiter, as every
+	// step of a sign-in and every check of a credential does, with a body
+	// a passkey's response fits in. No cache keeps any of them: the
+	// options start a ceremony of the browser's own.
+	for path, h := range map[string]http.HandlerFunc{
+		signInPasskeyPath + optionsSuffix: s.signInPasskeyOptions,
+		signInPasskeyPath:                 s.signInPasskey,
+		codePasskeyPath + optionsSuffix:   s.codePasskeyOptions,
+		codePasskeyPath:                   s.codePasskey,
+	} {
+		s.Route(mux, "POST "+path, &Public{}, httpx.Isolated, httpx.PasskeyLimit, s.signInLimit(storeNothing(h)))
+	}
+	// The sign-in page's autofill asks for its options as the page loads,
+	// on every view: the page limiter judges it, as it judges the page.
+	s.Route(mux, "POST "+autofillOptionsPath, &Public{}, httpx.Isolated, httpx.PasskeyLimit,
+		storeNothing(http.HandlerFunc(s.signInPasskeyOptions)))
+	for path, h := range map[string]http.HandlerFunc{
+		enrolPasskeyPath + optionsSuffix:   s.enrolPasskeyOptions,
+		enrolPasskeyPath:                   s.enrolPasskey,
+		confirmPasskeyPath + optionsSuffix: s.confirmPasskeyOptions,
+		confirmPasskeyPath:                 s.confirmPasskey,
+	} {
+		s.Route(mux, "POST "+path, &Enrolling{}, httpx.Isolated, httpx.PasskeyLimit, s.signInLimit(storeNothing(h)))
+	}
+	for path, h := range map[string]http.HandlerFunc{
+		accountPasskeysPath:         s.addPasskey,
+		accountPasskeyRenamePattern: s.renamePasskey,
+		accountPasskeyRemovePattern: s.removePasskey,
+	} {
+		s.Route(mux, "POST "+path, &SignedIn{}, httpx.Isolated, httpx.PasskeyLimit, s.signInLimit(storeNothing(h)))
+	}
+	s.Route(mux, "GET "+accountPasskeyNewPath, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.addPasskeyPage)))
+	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
+	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
+	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))
+	// A step-up and every form of the account's page that checks a
+	// password or a code pass the sign-in's limiter, as a sign-in's steps
+	// do. The confirm page takes any session, which it sends to set up
+	// what it lacks first when it is not full.
+	s.Route(mux, "GET "+confirmPath, &Enrolling{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.confirmPage)))
+	s.Route(mux, "POST "+confirmPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.confirmPost))))
+	for path, h := range map[string]http.HandlerFunc{
+		accountPasswordPath:       s.changePassword,
+		accountPasswordRemovePath: s.removePassword,
+		accountTOTPPath:           s.setUpTOTP,
+		accountTOTPRemovePath:     s.removeTOTP,
+		accountCodesPath:          s.newCodes,
+	} {
+		s.Route(mux, "POST "+path, &SignedIn{}, httpx.Isolated, httpx.FormLimit, s.signInLimit(storeNothing(h)))
+	}
+	// The new set of recovery codes is the session's alone, so no cache
+	// keeps its page.
+	s.Route(mux, "GET "+accountCodesPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.newCodesPage)))
+	s.Route(mux, "POST "+accountCodesSavePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.saveCodes)))
+	s.Route(mux, "POST "+accountRevokePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.revokeSession)))
+	s.Route(mux, "POST "+accountRevokeOthersPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.revokeOthers)))
+	// A notice shows on every account page, the set-up's among them, so
+	// any session may dismiss one. A GET of the path finds no page: the
+	// site's 404.
+	s.Route(mux, "POST "+dismissPattern, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.dismissNotice)))
+	// The enrolment's pages are the session's alone, and hold a key or
+	// codes, so no cache keeps them. A code that proves the account's
+	// second factor, and the app's form, which may check the current
+	// password, pass the sign-in's limiter, as a sign-in's code does.
+	s.Route(mux, "GET "+enrolPath, &Enrolling{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.enrolPage)))
+	s.Route(mux, "POST "+enrolPasswordPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.enrolPassword)))
+	s.Route(mux, "GET "+enrolTOTPPath, &Enrolling{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.totpPage)))
+	s.Route(mux, "POST "+enrolTOTPPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.totpPost))))
+	s.Route(mux, "GET "+enrolCodesPath, &Enrolling{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.codesPage)))
+	s.Route(mux, "POST "+enrolCodesPath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.codesPost)))
+	s.Route(mux, "POST "+enrolProvePath, &Enrolling{}, httpx.Isolated, httpx.FormLimit,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.provePost))))
+	// A one-time link's page shows it, and its form spends it: both are
+	// anyone's, as the link is all its visitor has. Route hides the
+	// token of each.
+	s.Route(mux, "GET "+linkPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.linkPage))
+	s.Route(mux, "POST "+linkPattern, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.linkPost))
+	// The setup page is anyone's, as the setup token is all its visitor
+	// has, and its own 404 while it is not offered; its form passes the
+	// setup page's limiter. No cache keeps either.
+	s.Route(mux, "GET "+setupPath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.setupPage)))
+	s.Route(mux, "POST "+setupPath, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(s.setupLimit(http.HandlerFunc(s.setupPost))))
+	// The sign-up page depends on the site's settings, so no cache keeps
+	// it; an invite's page and its form are anyone's, as the invite is all
+	// its visitor has, and Route hides the token of each. Both forms pass
+	// the new-account limiter, a refusal of a name included.
+	s.Route(mux, "GET "+signupPath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.signupPage)))
+	s.Route(mux, "POST "+signupPath, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(s.newAccountLimit(http.HandlerFunc(s.signupPost))))
+	s.Route(mux, "GET "+invitePattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.invitePage))
+	s.Route(mux, "POST "+invitePattern, &Public{}, httpx.Isolated, httpx.FormLimit,
+		s.newAccountLimit(http.HandlerFunc(s.invitePost)))
+	// The invites page lists the account's own, and shows, once, the link
+	// of the invite its form has just made, so no cache keeps it or the
+	// form's answer. The form passes a limiter of its own, as each invite
+	// it makes can make accounts.
+	s.Route(mux, "GET "+accountInvitesPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.invitesPage)))
+	s.Route(mux, "POST "+accountInvitesPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(s.inviteLimit(http.HandlerFunc(s.makeInvite))))
+	s.Route(mux, "POST "+accountRevokeInvite, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.revokeInvite)))
+	// The sign-in with the OIDC provider. Its start and its callback pass
+	// the sign-in's limiter, as every step of a sign-in does, and the form
+	// that makes an account with it the new-account limiter, as the
+	// sign-up page's does. No cache keeps any of them: each depends on the
+	// browser's flow, and the callback's address holds the provider's
+	// answer. The account's link, unlink and step-up through the provider
+	// are a full session's.
+	s.Route(mux, "POST "+oidcStartPath, &Public{}, httpx.Isolated, httpx.FormLimit,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.oidcStart))))
+	s.Route(mux, "GET "+oidcCallbackPath, &Public{}, httpx.Isolated, noBody,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.oidcCallback))))
+	s.Route(mux, "GET "+oidcUsernamePath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.oidcUsernamePage)))
+	s.Route(mux, "GET "+oidcAnswerPath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.oidcAnswerPage)))
+	s.Route(mux, "POST "+oidcUsernamePath, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(s.newAccountLimit(http.HandlerFunc(s.oidcUsernamePost))))
+	s.Route(mux, "POST "+confirmOIDCPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.confirmOIDC))))
+	// The link and the unlink check the current credential, a passkey's
+	// response among them, as a change of a passkey does.
+	for path, h := range map[string]http.HandlerFunc{
+		accountLinkPath:   s.linkOIDC,
+		accountUnlinkPath: s.unlinkOIDC,
+	} {
+		s.Route(mux, "POST "+path, &SignedIn{}, httpx.Isolated, httpx.PasskeyLimit, s.signInLimit(storeNothing(h)))
+	}
+	// The export and the deletion of the account. Each page, and each
+	// form's answer, the zip among them, is the session's alone, so no
+	// cache keeps it; each form asks for a fresh step-up.
+	s.Route(mux, "GET "+accountExportPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.exportPage)))
+	s.Route(mux, "POST "+accountExportPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.exportPost)))
+	s.Route(mux, "GET "+accountDeletePath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.deletePage)))
+	s.Route(mux, "POST "+accountDeletePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.deletePost)))
+	// Public, as signing out signs out whether or not a session is live.
+	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
+	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
 	// Every other GET finds no page. Other methods to a path no route
 	// takes are the mux's own 405.
-	Route(mux, "GET /", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.notFound))
+	s.Route(mux, pagesMissing, &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.notFound))
 	return mux
 }
+
+// The routes that serve no page of their own: the static files, and
+// every GET that no other route takes, which is answered with the 404
+// page. isPage knows them by these patterns.
+const (
+	staticRoute  = "GET /static/"
+	pagesMissing = "GET /"
+)
 
 // made panics unless NewSite made s.
 func (s *Site) made() {
@@ -177,33 +541,43 @@ func (s *Site) home(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, msg.SiteName(l), home(l))
 }
 
-// signIn serves the sign-in page.
-func (s *Site) signIn(w http.ResponseWriter, r *http.Request) {
-	l := msg.English
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.SignInTitle(l)), signInForm(l))
-}
-
-// signInPost answers the sign-in form with 501: signing in arrives with
-// users. It reads nothing the form sent.
-func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
-	l := msg.English
-	s.render(w, r, http.StatusNotImplemented, msg.PageTitle(l, msg.NotAvailableTitle(l)),
-		problemContent(l, msg.NotAvailableTitle(l), msg.NotAvailableBody(l)))
-}
-
 // render answers with status and the page content shows, inside the
-// layout, titled title. It renders the page whole before it writes
+// layout, titled title, as renderPage does.
+func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
+	s.renderPage(w, r, status, s.page(r, title), content)
+}
+
+// renderSettingPassword answers as render does, for a page that sets a
+// password, which loads the script that says how strong the password
+// typed is beside the page's own.
+func (s *Site) renderSettingPassword(w http.ResponseWriter, r *http.Request, status int, title string,
+	content templ.Component,
+) {
+	p := s.page(r, title)
+	p.password = assetOf(s.assets.PasswordTag)
+	s.renderPage(w, r, status, p, content)
+}
+
+// renderPage answers with status and the page content shows, inside the
+// layout p describes, with the notices of an account page, as withNotices
+// gives them: a failure to read them is answered as serverError does. It renders the page whole before it writes
 // anything, so that a failure to render is answered 500 rather than sent
 // as half a page. A failure is logged, but for a request whose client
 // has gone.
-func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
+func (s *Site) renderPage(w http.ResponseWriter, r *http.Request, status int, p page, content templ.Component) {
 	ctx := r.Context()
+	if err := s.withNotices(r, status, &p); err != nil {
+		// The 500 page reads no notices, as withNotices reads them for a
+		// success alone.
+		s.serverError(w, r, err)
+		return
+	}
 	if nonce, ok := httpx.Nonce(ctx); ok {
 		ctx = templ.WithNonce(ctx, nonce)
 	}
 	var b bytes.Buffer
 	//nolint:contextcheck // templ's generated components take their context from Render, which this call passes; contextcheck reads the closures they are built from as functions that drop it
-	if err := layout(s.page(r, title)).Render(templ.WithChildren(ctx, content), &b); err != nil {
+	if err := layout(p).Render(templ.WithChildren(ctx, content), &b); err != nil {
 		if !errors.Is(err, context.Canceled) {
 			s.log.ErrorContext(ctx, "page not rendered, so the request was answered with status 500", "error", err)
 		}
@@ -222,9 +596,23 @@ type page struct {
 	title string
 	theme theme
 	// next is the page's own path and query, which the theme form comes
-	// back to, or / when parseLocalPath refuses them.
+	// back to, or / when parseLocalPath refuses them, as it refuses a
+	// page's that holds a token.
 	next                     localPath
 	style, script, devClient asset
+	// password is the script of a page that sets a password, which the
+	// page loads beside script: none for any other page; and passkey that
+	// of a page with a passkey ceremony, while the site offers passkeys.
+	password, passkey asset
+	// refresh is where a meta refresh sends the browser at once, as the
+	// page that sends it to the OIDC provider does: "" for none.
+	refresh string
+	// signedIn is whether the request came with a session, which the
+	// header then offers to sign out.
+	signedIn bool
+	// notices are the notices the page shows at the top of its content,
+	// as withNotices gives them: none on a page that is not the account's.
+	notices []noticeItem
 }
 
 // asset is one tag the layout writes for the front end. Its url is empty
@@ -250,7 +638,9 @@ func assetOf(tagOf func() (AssetTag, bool)) asset {
 func (s *Site) page(r *http.Request, title string) page {
 	// A path refused is the zero localPath: the home page.
 	next, _ := parseLocalPath(r.URL.RequestURI())
+	_, signedIn := SessionFrom(r.Context())
 	return page{
+		signedIn:  signedIn,
 		lang:      msg.English,
 		title:     title,
 		theme:     themeOf(r),

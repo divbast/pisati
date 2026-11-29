@@ -94,6 +94,9 @@ type Config struct {
 	Log       Log
 	Telemetry Telemetry
 	Keys      Keys
+	Setup     Setup
+	OIDC      OIDC
+	Auth      Auth
 	Dev       Dev
 }
 
@@ -165,6 +168,15 @@ type Keys struct {
 	MainKey SecretSource
 }
 
+// Setup is how the site's first owner is made, on the setup page.
+type Setup struct {
+	// Token is where the setup token comes from, which the setup page asks
+	// for: a FromFile or a FromCredential, or NoSecret when none is given,
+	// and the setup page is not offered. It is never nil in a Config that Load returns without an
+	// error.
+	Token SecretSource
+}
+
 // Dev holds settings for development alone.
 type Dev struct {
 	// ViteURL is the Vite dev server. Load sets it only when it and the
@@ -229,9 +241,10 @@ func (o Origin) IsLocal() bool {
 // when it is the scheme's default. The zero BaseURL is not valid: its
 // String is empty.
 type BaseURL struct {
-	origin string
-	https  bool
-	local  bool
+	origin   string
+	hostname string
+	https    bool
+	local    bool
 }
 
 // ParseBaseURL returns s as a BaseURL, or an error wrapping ErrInvalid
@@ -249,10 +262,12 @@ func ParseBaseURL(s string) (BaseURL, error) {
 	if why != "" {
 		return BaseURL{}, &badValue{hidden: whyURLHidden, why: why, fix: baseURLFix}
 	}
+	// u.Host is in canonical form, so its Hostname is too.
 	return BaseURL{
-		origin: u.Scheme + "://" + u.Host,
-		https:  u.Scheme == "https",
-		local:  loopback(u.Hostname()),
+		origin:   u.Scheme + "://" + u.Host,
+		hostname: u.Hostname(),
+		https:    u.Scheme == "https",
+		local:    loopback(u.Hostname()),
 	}, nil
 }
 
@@ -271,6 +286,17 @@ func (b BaseURL) IsLocal() bool {
 // back unchanged.
 func (b BaseURL) String() string {
 	return b.origin
+}
+
+// Hostname returns the host the site is served at, without the port: a
+// name in lower case, as in blog.example.org or localhost, or an IP
+// address in its shortest form, an IPv6 address without its brackets, as
+// in 127.0.0.1 or ::1. It is what names the site where a port has no
+// place: the context words a password is checked against, the issuer an
+// authenticator app shows, and the relying party of a passkey. It is ""
+// for the zero BaseURL.
+func (b BaseURL) Hostname() string {
+	return b.hostname
 }
 
 // ListenAddr is an address to listen on: a host, which may be empty for
@@ -345,10 +371,11 @@ func (a ListenAddr) Port() uint16 {
 type HSTSScope uint8
 
 const (
-	// HSTSHostOnly covers the base URL's host alone. It is the default.
-	HSTSHostOnly HSTSScope = iota
-	// HSTSIncludeSubdomains covers its subdomains too.
-	HSTSIncludeSubdomains
+	// HSTSIncludeSubdomains covers the base URL's host and every name
+	// under it. It is the default, and the zero HSTSScope.
+	HSTSIncludeSubdomains HSTSScope = iota
+	// HSTSHostOnly covers the base URL's host alone.
+	HSTSHostOnly
 	// HSTSPreload covers its subdomains, and asks to be preloaded.
 	HSTSPreload
 )
@@ -614,6 +641,9 @@ func loopback(host string) bool {
 type choices[T comparable] struct {
 	spell func(T) string
 	all   []T
+	// fix, when set, is what a refusal tells the operator to do, in place
+	// of listing the spellings.
+	fix string
 }
 
 // oneOf returns the closed set of first and the rest.
@@ -642,5 +672,14 @@ func (c choices[T]) parse(s string) (T, error) {
 		}
 	}
 	var zero T
-	return zero, &badValue{value: s, why: "is not one of the values it takes", fix: "Set it to " + c.spelling()}
+	return zero, &badValue{value: s, why: "is not one of the values it takes", fix: c.refusalFix()}
+}
+
+// refusalFix returns what to tell the operator to do about a value that
+// is not one of c's spellings.
+func (c choices[T]) refusalFix() string {
+	if c.fix != "" {
+		return c.fix
+	}
+	return "Set it to " + c.spelling()
 }

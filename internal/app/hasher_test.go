@@ -4,6 +4,7 @@
 package app_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/store"
 )
 
 // password returns s as a Password, failing the test if it is not one.
@@ -30,10 +33,31 @@ func password(t *testing.T, s string) auth.Password {
 	return p
 }
 
-// newHasher returns a Hasher drawing salts from crypto/rand.
-func newHasher(t *testing.T) *app.Hasher {
+// testPepper returns the pepper the tests hash passwords under, unless
+// they load a database's own.
+func testPepper(t testing.TB) auth.Pepper {
 	t.Helper()
-	h, err := app.NewHasher(t.Context(), rand.Reader)
+	p, err := auth.NewPepper(1, [32]byte([]byte("the app tests' pepper, 32 bytes!")))
+	if err != nil {
+		t.Fatalf("NewPepper: %v", err)
+	}
+	return p
+}
+
+// loadPepper returns the pepper of s, opened with k, as serve loads it.
+func loadPepper(t testing.TB, s *store.Store, k *crypto.Keyring) auth.Pepper {
+	t.Helper()
+	p, err := app.LoadPepper(t.Context(), s, k, rand.Reader)
+	if err != nil {
+		t.Fatalf("LoadPepper: %v", err)
+	}
+	return p
+}
+
+// newHasher returns a Hasher under pepper, drawing salts from crypto/rand.
+func newHasher(t testing.TB, pepper auth.Pepper) *app.Hasher {
+	t.Helper()
+	h, err := app.NewHasher(t.Context(), pepper, rand.Reader)
 	if err != nil {
 		t.Fatalf("NewHasher: %v", err)
 	}
@@ -89,7 +113,7 @@ func TestHasherBoundsConcurrency(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		rnd := newGatedRand()
-		h, err := app.NewHasher(ctx, rnd)
+		h, err := app.NewHasher(ctx, testPepper(t), rnd)
 		if err != nil {
 			t.Fatalf("NewHasher: %v", err)
 		}
@@ -180,14 +204,14 @@ func TestHasherBoundsConcurrency(t *testing.T) {
 
 func TestHasherVerify(t *testing.T) {
 	ctx := t.Context()
-	h := newHasher(t)
+	h := newHasher(t, testPepper(t))
 	p := password(t, "correct horse battery staple")
 	stored, err := h.Hash(ctx, p)
 	if err != nil {
 		t.Fatalf("Hash: %v", err)
 	}
-	if !strings.HasPrefix(stored.String(), "$argon2id$v=19$m=65536,t=3,p=4$") {
-		t.Errorf("Hash made %s, want DefaultParams", stored)
+	if !strings.HasPrefix(stored.String(), "$argon2id$v=19$m=65536,t=3,p=4,pepper=1$") {
+		t.Errorf("Hash made %s, want DefaultParams, under the pepper's version", stored)
 	}
 	again, err := h.Hash(ctx, p)
 	if err != nil {
@@ -228,12 +252,14 @@ func TestHasherVerify(t *testing.T) {
 
 // TestVerifyTakesAsLongWithoutUser checks a sign-in for a user that does
 // not exist, verified against the zero Hash, costs an argon2id call as one
-// for a user that does: skipping it takes microseconds rather than tens
-// of milliseconds, far outside the margin of four allowed for noise. Each
-// side is timed at its quickest of three.
+// for a user that does: its decoy is a hash under the pepper, as every
+// hash is, with DefaultParams, and skipping it, or checking it without
+// the pepper, which Verify refuses at once, takes microseconds rather than
+// tens of milliseconds, far outside the margin of four allowed for noise.
+// Each side is timed at its quickest of three.
 func TestVerifyTakesAsLongWithoutUser(t *testing.T) {
 	ctx := t.Context()
-	h := newHasher(t)
+	h := newHasher(t, testPepper(t))
 	p := password(t, "correct horse battery staple")
 	stored, err := h.Hash(ctx, p)
 	if err != nil {
@@ -257,15 +283,18 @@ func TestVerifyTakesAsLongWithoutUser(t *testing.T) {
 }
 
 func TestNewHasherRefuses(t *testing.T) {
+	pepper := testPepper(t)
 	for _, tc := range []struct {
-		name  string
-		ended bool
-		rnd   io.Reader
+		name   string
+		ended  bool
+		pepper auth.Pepper
+		rnd    io.Reader
 	}{
-		{name: "nil random source"},
-		{name: "failing random source", rnd: failingRand{}},
-		{name: "short random source", rnd: &shortRand{n: 40}},
-		{name: "ended context", ended: true, rnd: rand.Reader},
+		{name: "nil random source", pepper: pepper},
+		{name: "failing random source", pepper: pepper, rnd: failingRand{}},
+		{name: "short random source", pepper: pepper, rnd: &shortRand{n: 40}},
+		{name: "ended context", ended: true, pepper: pepper, rnd: rand.Reader},
+		{name: "the zero Pepper", rnd: rand.Reader},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -273,7 +302,7 @@ func TestNewHasherRefuses(t *testing.T) {
 			if tc.ended {
 				cancel()
 			}
-			h, err := app.NewHasher(ctx, tc.rnd)
+			h, err := app.NewHasher(ctx, tc.pepper, tc.rnd)
 			if err == nil || h != nil {
 				t.Errorf("NewHasher = %v, %v; want nil and an error", h, err)
 			}
@@ -282,7 +311,7 @@ func TestNewHasherRefuses(t *testing.T) {
 
 	t.Run("a random source that fails later", func(t *testing.T) {
 		rnd := &laterFailingRand{}
-		h, err := app.NewHasher(t.Context(), rnd)
+		h, err := app.NewHasher(t.Context(), pepper, rnd)
 		if err != nil {
 			t.Fatalf("NewHasher: %v", err)
 		}
@@ -310,7 +339,7 @@ func TestNewHasherRefuses(t *testing.T) {
 func TestHashRoundTripsThroughDatabase(t *testing.T) {
 	ctx := t.Context()
 	s, _ := newStore(t)
-	h := newHasher(t)
+	h := newHasher(t, testPepper(t))
 	p := password(t, "correct horse battery staple")
 	hash, err := h.Hash(ctx, p)
 	if err != nil {
@@ -344,5 +373,163 @@ func TestHashRoundTripsThroughDatabase(t *testing.T) {
 	}
 	if v, err := h.Verify(ctx, p, back); err != nil || v != (auth.Match{}) {
 		t.Errorf("Verify(read back) = %#v, %v; want a Match", v, err)
+	}
+}
+
+// sealedPepper returns the pepper, sealed, as its row holds it.
+func sealedPepper(t *testing.T, s *store.Store) []byte {
+	t.Helper()
+	var b []byte
+	if err := s.DB().QueryRowContext(t.Context(), `SELECT sealed FROM password_pepper WHERE id = 1`).Scan(&b); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// TestLoadPepper: the pepper is made at the first load, once, in one
+// write transaction, so that loads at once on a new database all find the
+// one pepper; it is kept sealed for its row, never in the clear, and
+// opens to the same pepper ever after; and a hash made under it checks
+// under that database's pepper alone.
+func TestLoadPepper(t *testing.T) {
+	ctx := t.Context()
+	s, dir := newStore(t)
+	k, _ := newKeyring(t, s)
+	peppers := make([]auth.Pepper, 8)
+	var loading sync.WaitGroup
+	for i := range peppers {
+		loading.Go(func() {
+			p, err := app.LoadPepper(ctx, s, k, rand.Reader)
+			if err != nil {
+				t.Errorf("LoadPepper %d: %v", i, err)
+			}
+			peppers[i] = p
+		})
+	}
+	loading.Wait()
+	if n := count(t, s, `SELECT count(*) FROM password_pepper`); n != 1 {
+		t.Fatalf("%d peppers after 8 loads at once, want 1", n)
+	}
+	raw := peppers[0].Raw()
+	if len(raw) != 32 {
+		t.Fatalf("the pepper is %d bytes, want 32", len(raw))
+	}
+	for i, p := range peppers {
+		if p.Version() != 1 || !bytes.Equal(p.Raw(), raw) {
+			t.Errorf("load %d found version %d and another pepper; want version 1 and the one pepper", i, p.Version())
+		}
+	}
+	if again := loadPepper(t, s, k); !bytes.Equal(again.Raw(), raw) {
+		t.Error("a later load found another pepper")
+	}
+	wantNowhere(t, dir, "the pepper", raw)
+
+	sealed := sealedPepper(t, s)
+	if opened, err := k.Open(sealed, app.PepperField().Assoc(1)); err != nil || !bytes.Equal(opened, raw) {
+		t.Errorf("the sealed pepper opens for its row to another pepper (%v)", err)
+	}
+	if _, err := k.Open(sealed, app.ThrottleKeyField().Assoc(1)); err == nil {
+		t.Error("the sealed pepper opens as the throttle's key: it is not bound to its row")
+	}
+
+	p := password(t, "correct horse battery staple")
+	stored, err := newHasher(t, peppers[3]).Hash(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := newHasher(t, loadPepper(t, s, k)).Verify(ctx, p, stored); err != nil || v != (auth.Match{}) {
+		t.Errorf("Verify under the database's pepper, loaded again = %#v, %v; want a Match", v, err)
+	}
+	elsewhere, _ := newStore(t)
+	otherKeys, _ := newKeyring(t, elsewhere)
+	if v, err := newHasher(t, loadPepper(t, elsewhere, otherKeys)).Verify(ctx, p, stored); err != nil ||
+		v != (auth.Mismatch{}) {
+		t.Errorf("Verify under another database's pepper = %#v, %v; want Mismatch", v, err)
+	}
+}
+
+// TestPepperSealedAgainOnRotation: a rotation of the data keys seals the
+// pepper again with the new one, under which it opens to the same pepper,
+// so that a hash made before still checks.
+func TestPepperSealedAgainOnRotation(t *testing.T) {
+	ctx := t.Context()
+	s, _ := newStore(t)
+	k, _ := newKeyring(t, s)
+	pepper := loadPepper(t, s, k)
+	p := password(t, "correct horse battery staple")
+	stored, err := newHasher(t, pepper).Hash(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := sealedPepper(t, s)
+	rotate(t, s, k)
+	after := sealedPepper(t, s)
+	if keyIDOf(t, after) == keyIDOf(t, before) {
+		t.Errorf("after a rotation, the pepper is sealed with the same data key, %s", keyIDOf(t, after))
+	}
+	again := loadPepper(t, s, k)
+	if !bytes.Equal(again.Raw(), pepper.Raw()) {
+		t.Fatal("after the rotation, the pepper opens to another")
+	}
+	if v, err := newHasher(t, again).Verify(ctx, p, stored); err != nil || v != (auth.Match{}) {
+		t.Errorf("Verify of a hash made before the rotation = %#v, %v; want a Match", v, err)
+	}
+}
+
+// fixedRand gives the byte b, again and again.
+type fixedRand byte
+
+func (r fixedRand) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = byte(r)
+	}
+	return len(p), nil
+}
+
+func TestLoadPepperRefuses(t *testing.T) {
+	s, _ := newStore(t)
+	k, _ := newKeyring(t, s)
+	for _, tc := range []struct {
+		name string
+		s    *store.Store
+		k    *crypto.Keyring
+		rnd  io.Reader
+	}{
+		{name: "a store Open did not return", s: &store.Store{}, k: k, rnd: rand.Reader},
+		{name: "no keyring", s: s, rnd: rand.Reader},
+		{name: "no random source", s: s, k: k},
+		{name: "a failing random source", s: s, k: k, rnd: failingRand{}},
+		{name: "a random source of zeros", s: s, k: k, rnd: fixedRand(0)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if p, err := app.LoadPepper(t.Context(), tc.s, tc.k, tc.rnd); err == nil || p.Version() != 0 {
+				t.Errorf("LoadPepper = version %d, %v; want the zero Pepper and an error", p.Version(), err)
+			}
+			if n := count(t, s, `SELECT count(*) FROM password_pepper`); n != 0 {
+				t.Errorf("%d peppers kept, want none", n)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		row  func() []byte
+	}{
+		{"a sealed value that does not open", func() []byte { return []byte("not sealed at all") }},
+		{"a sealed value of 31 bytes", func() []byte {
+			b, err := k.Seal(make([]byte, 31), app.PepperField().Assoc(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exec(t, s, `DELETE FROM password_pepper`)
+			exec(t, s, `INSERT INTO password_pepper (id, sealed) VALUES (1, ?)`, tc.row())
+			if p, err := app.LoadPepper(t.Context(), s, k, rand.Reader); err == nil || p.Version() != 0 {
+				t.Errorf("LoadPepper = version %d, %v; want the zero Pepper and an error", p.Version(), err)
+			}
+		})
 	}
 }

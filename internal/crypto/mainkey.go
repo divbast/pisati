@@ -9,22 +9,22 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 
+	"github.com/tink-crypto/tink-go/v2/tink"
 	"golang.org/x/crypto/chacha20poly1305"
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/explain"
+	"github.com/divbast/pisati/internal/secretfile"
 )
 
 const (
@@ -36,9 +36,6 @@ const (
 	nonceSize = chacha20poly1305.NonceSizeX
 	// tagSize is the authentication tag each ciphertext carries.
 	tagSize = chacha20poly1305.Overhead
-	// wrappedSize is a wrapped data key: its nonce, then the key
-	// encrypted, then the tag.
-	wrappedSize = nonceSize + keySize + tagSize
 
 	// keyChars is a key in a key file: 32 bytes in standard base64, with
 	// its one character of padding.
@@ -68,12 +65,12 @@ const (
 	bug = "which is a bug in Pisati"
 )
 
-// MainKey is the main key, which wraps the data keys the database keeps.
-// It never shows the key: String, fmt (every verb), slog and
-// encoding/json all show [redacted], also when a MainKey sits in another
-// value's unexported field. MainKeys do not compare with ==, which would
-// compare keys in variable time. The zero MainKey holds no key, and
-// OpenKeyring, Rewrap and Rotate refuse it.
+// MainKey is the main key, which encrypts the keyset of data keys the
+// database keeps. It never shows the key: String, fmt (every verb), slog
+// and encoding/json all show [redacted], also when a MainKey sits in
+// another value's unexported field. MainKeys do not compare with ==,
+// which would compare keys in variable time. The zero MainKey holds no
+// key, and OpenKeyring, Rewrap and Rotate refuse it.
 type MainKey struct {
 	// A function rather than the key, as config.Secret holds one: fmt
 	// prints a function as its address, so even where it cannot call
@@ -118,55 +115,94 @@ func (m MainKey) aead() (cipher.AEAD, error) {
 	return chacha20poly1305.NewX(key[:])
 }
 
-// keyID is a data key's ID, as the data_keys table numbers it: from 1 to
-// 2^32-1, so that four bytes of a sealed value name it.
-type keyID uint32
-
-// toKeyID returns n as a keyID, and whether it is one.
-func toKeyID(n int64) (keyID, bool) {
-	if n < 1 || n > math.MaxUint32 {
-		return 0, false
-	}
-	return keyID(n), true
-}
-
-// bytes returns id as a sealed value spells it: four bytes, big-endian.
-func (id keyID) bytes() []byte {
-	return binary.BigEndian.AppendUint32(nil, uint32(id))
-}
-
-// wrap returns dk wrapped by m as the data key id: nonce, then dk
-// encrypted with id as the associated data, so that the wrapped key opens
-// only as the key of row id, never moved to another.
-func (m MainKey) wrap(nonce [nonceSize]byte, id keyID, dk [keySize]byte) ([]byte, error) {
+// seal returns plain encrypted by m, with assoc as the associated data: a
+// nonce of 24 bytes from crypto/rand, then the XChaCha20-Poly1305
+// ciphertext of plain with its tag. It seals what the keyset is
+// serialised as, which is small: it is never near the 256 GiB that
+// XChaCha20-Poly1305 seals at most.
+func (m MainKey) seal(plain, assoc []byte) ([]byte, error) {
 	aead, err := m.aead()
 	if err != nil {
 		return nil, err
 	}
-	out := make([]byte, nonceSize, wrappedSize)
-	copy(out, nonce[:])
-	return aead.Seal(out, nonce[:], dk[:], id.bytes()), nil
+	out := make([]byte, nonceSize, nonceSize+len(plain)+tagSize)
+	if _, err := rand.Read(out); err != nil {
+		return nil, err
+	}
+	return aead.Seal(out, out[:nonceSize], plain, assoc), nil
 }
 
-// errUnwrap is a wrapped key that does not open under the main key as
-// the key of its row.
-var errUnwrap = errors.New("the wrapped data key does not open")
+// errTooShort and errNotAuthentic are what open returns for a value that
+// seal did not make: one shorter than a nonce and a tag, which no key
+// made, or one that fails authentication under m and assoc.
+var (
+	errTooShort     = errors.New("the encrypted value is shorter than a nonce and a tag")
+	errNotAuthentic = errors.New("the encrypted value fails authentication")
+)
 
-// unwrap returns the data key id that m wrapped as wrapped, or errUnwrap.
-func (m MainKey) unwrap(id keyID, wrapped []byte) ([keySize]byte, error) {
+// open returns what sealed holds, once it has authenticated it under m
+// with assoc as the associated data, as seal sealed it. It returns
+// errTooShort or errNotAuthentic for a value seal did not make so.
+func (m MainKey) open(sealed, assoc []byte) ([]byte, error) {
 	aead, err := m.aead()
 	if err != nil {
-		return [keySize]byte{}, err
+		return nil, err
 	}
-	if len(wrapped) != wrappedSize {
-		return [keySize]byte{}, errUnwrap
+	if len(sealed) < nonceSize+tagSize {
+		return nil, errTooShort
 	}
-	dk, err := aead.Open(nil, wrapped[:nonceSize], wrapped[nonceSize:], id.bytes())
+	plain, err := aead.Open(nil, sealed[:nonceSize], sealed[nonceSize:], assoc)
 	if err != nil {
-		return [keySize]byte{}, errUnwrap
+		return nil, errNotAuthentic
 	}
-	defer clear(dk)
-	return [keySize]byte(dk), nil
+	return plain, nil
+}
+
+// mainKeyAEAD is the main key as the AEAD that the keyset's handle is
+// encrypted and decrypted with. Tink tells a failure to decrypt only in
+// the text of its error, so mainKeyAEAD notes whether Decrypt refused a
+// value that failed authentication: a key that does not open the
+// keyset. Make one for each read of a keyset, as the note is that read's.
+type mainKeyAEAD struct {
+	key MainKey
+	// refused is whether Decrypt has refused a value that failed
+	// authentication.
+	refused bool
+	// opened holds what Decrypt returned, the keyset's keys in the clear,
+	// for forget to clear once Tink has parsed them: protobuf copies the
+	// bytes it parses, so nothing reads these after.
+	opened [][]byte
+}
+
+// The keyset's handle takes the AEAD the main key is.
+var _ tink.AEAD = (*mainKeyAEAD)(nil)
+
+// Encrypt returns plain encrypted by the main key, with assoc as the
+// associated data.
+func (a *mainKeyAEAD) Encrypt(plain, assoc []byte) ([]byte, error) {
+	return a.key.seal(plain, assoc)
+}
+
+// Decrypt returns what Encrypt sealed as sealed under assoc, and notes a
+// value that fails authentication.
+func (a *mainKeyAEAD) Decrypt(sealed, assoc []byte) ([]byte, error) {
+	plain, err := a.key.open(sealed, assoc)
+	if errors.Is(err, errNotAuthentic) {
+		a.refused = true
+	}
+	if err == nil {
+		a.opened = append(a.opened, plain)
+	}
+	return plain, err
+}
+
+// forget clears every value Decrypt returned, as a best effort: the keys'
+// copies in memory are fewer, though Go and Tink keep others.
+func (a *mainKeyAEAD) forget() {
+	for _, b := range a.opened {
+		clear(b)
+	}
+	a.opened = nil
 }
 
 // LoadMainKey returns the main key from where src says it is. It checks
@@ -219,6 +255,9 @@ func LoadMainKey(ctx context.Context, src config.SecretSource, creds fs.FS, stat
 		return loadCredential(ctx, creds, s.Name, log)
 	case config.Generated:
 		return loadGenerated(ctx, state, log)
+	case config.NoSecret:
+		return MainKey{}, explain.New(ErrInvalid, "crypto.LoadMainKey was told there is no main key, but Pisati always "+
+			"has one, %s", bug)
 	default:
 		// nil, or a type outside config that embeds a source: a bug,
 		// which must load no key.
@@ -244,21 +283,17 @@ func loadFile(ctx context.Context, path string, log *slog.Logger) (MainKey, erro
 			notShown)
 	}
 	where := "the main key file " + path
-	if err := ctx.Err(); err != nil {
-		return MainKey{}, explain.Wrap(err, "Pisati stopped before it read %s", where)
-	}
-	// Non-blocking, so that a named pipe in the key file's place is
-	// refused, as no regular file, rather than waited on for a writer.
-	f, err := os.OpenFile(filepath.Clean(path), os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	c, err := secretfile.FromFile(ctx, path, keyRules(where, aFile))
+	defer clear(c.Bytes)
 	if err != nil {
-		return MainKey{}, cannotRead(err, where, aFile)
-	}
-	key, othersRead, err := readNamed(f, where, aFile)
-	defer clear(key[:])
-	if err := errors.Join(err, f.Close()); err != nil {
 		return MainKey{}, err
 	}
-	if othersRead {
+	key, err := keyIn(c.Bytes, where)
+	defer clear(key[:])
+	if err != nil {
+		return MainKey{}, err
+	}
+	if c.OthersRead {
 		log.WarnContext(ctx, "main key file readable by others", "path", path, "fix", namedFix)
 	}
 	return newMainKey(key), nil
@@ -275,70 +310,79 @@ func loadCredential(ctx context.Context, creds fs.FS, name string, log *slog.Log
 			"name of a file, %s", name, bug)
 	}
 	where := "the credential " + name
-	if err := ctx.Err(); err != nil {
-		return MainKey{}, explain.Wrap(err, "Pisati stopped before it read %s", where)
-	}
-	// Checked before it is opened, as fs.FS opens nothing non-blocking:
-	// a named pipe there is refused rather than waited on. The file it
-	// opens is checked again, as what it reads.
-	fi, err := fs.Stat(creds, name)
+	c, err := secretfile.FromCredential(ctx, creds, name, keyRules(where, aCredential))
+	defer clear(c.Bytes)
 	if err != nil {
-		return MainKey{}, cannotRead(err, where, aCredential)
-	}
-	if err := checkNamed(fi, where); err != nil {
 		return MainKey{}, err
 	}
-	if err := ctx.Err(); err != nil {
-		return MainKey{}, explain.Wrap(err, "Pisati stopped before it read %s", where)
-	}
-	f, err := creds.Open(name)
-	if err != nil {
-		return MainKey{}, cannotRead(err, where, aCredential)
-	}
-	key, othersRead, err := readNamed(f, where, aCredential)
+	key, err := keyIn(c.Bytes, where)
 	defer clear(key[:])
-	if err := errors.Join(err, f.Close()); err != nil {
+	if err != nil {
 		return MainKey{}, err
 	}
-	if othersRead {
+	if c.OthersRead {
 		log.WarnContext(ctx, "main key file readable by others", "credential", name, "fix", namedFix)
 	}
 	return newMainKey(key), nil
 }
 
-// readNamed reads the key from f, a file the operator named, of the
-// kind named is, once its own Stat passes checkNamed, and reports whether
-// others can read it.
-func readNamed(f fs.File, where string, named namedKind) ([keySize]byte, bool, error) {
-	fi, err := f.Stat()
-	if err != nil {
-		return [keySize]byte{}, false, cannotRead(err, where, named)
+// keyRules returns the rules a key file the operator names, of the kind
+// named is, is read by, where naming it in each refusal: a regular file
+// that neither its group nor others can write, of a key file's size,
+// each refusal wrapping ErrKeyFile but a stop and a file that cannot be
+// read.
+func keyRules(where string, named namedKind) secretfile.Rules {
+	return secretfile.Rules{
+		// A key file holds the key and, at most, one newline after it.
+		Max:   keyChars + 2,
+		Check: func(fi fs.FileInfo) error { return checkSize(fi.Size(), where) },
+		Refuse: func(p secretfile.Problem) error {
+			switch p := p.(type) {
+			case *secretfile.Stopped:
+				return explain.Wrap(p.Err, "Pisati stopped before it read %s", where)
+			case *secretfile.Unreadable:
+				return cannotRead(p.Err, where, named)
+			case *secretfile.NotRegular:
+				return explain.New(ErrKeyFile, "Pisati cannot use %s, because it is not a regular file. Give the path of "+
+					"the regular file that holds the key", where)
+			case *secretfile.OthersMayChange:
+				return explain.New(ErrKeyFile, "Pisati cannot use %s, because its mode, %04o, lets users other than its "+
+					"owner change it. %s", where, p.Mode, namedFix)
+			case *secretfile.TooLarge:
+				// Grown since its size was checked.
+				return notAKey(where)
+			}
+			return fmt.Errorf("secretfile gave a problem of the type %T, which crypto does not know, %s", p, bug)
+		},
 	}
-	if err := checkNamed(fi, where); err != nil {
-		return [keySize]byte{}, false, err
-	}
-	key, err := readKey(f, where, named)
-	return key, fi.Mode().Perm()&0o004 != 0, err
 }
 
-// checkNamed returns an error wrapping ErrKeyFile unless fi is a regular
-// file that neither its group nor others can write, of a key file's size.
-func checkNamed(fi fs.FileInfo, where string) error {
-	switch mode := fi.Mode(); {
-	case !mode.IsRegular():
-		return explain.New(ErrKeyFile, "Pisati cannot use %s, because it is not a regular file. Give the path of the "+
-			"regular file that holds the key", where)
-	case mode.Perm()&0o022 != 0:
-		return explain.New(ErrKeyFile, "Pisati cannot use %s, because its mode, %04o, lets users other than its owner "+
-			"change it. %s", where, mode.Perm(), namedFix)
+// keyIn returns the key text holds, as a key file a caller has read does,
+// or an error wrapping ErrKeyFile that does not show what it holds.
+func keyIn(text []byte, where string) ([keySize]byte, error) {
+	if bytes.HasSuffix(text, []byte("\r\n")) || bytes.HasSuffix(text, []byte("\r")) {
+		return [keySize]byte{}, explain.New(ErrKeyFile, "Pisati cannot use %s, because its line ends with a carriage "+
+			"return, as some editors on Windows write it. Save it with a line feed alone at the end, or none. %s. Pisati "+
+			"does not show what the file holds", where, keyFormat)
 	}
-	return checkSize(fi.Size(), where)
+	key, ok := parseKey(text)
+	if !ok {
+		return [keySize]byte{}, notAKey(where)
+	}
+	return key, nil
+}
+
+// notAKey is the refusal of where, a key file that does not hold a key.
+func notAKey(where string) error {
+	return explain.New(ErrKeyFile, "Pisati cannot use %s, because it does not hold a key. %s. Pisati does not show "+
+		"what the file holds", where, keyFormat)
 }
 
 // checkSize returns an error wrapping ErrKeyFile unless n is a key file's
-// size: 44 bytes, or 45 with a newline.
+// size: 44 bytes, or 45 with a newline; or 46, which keyIn then judges,
+// as a line ended with a carriage return and a newline is refused for that.
 func checkSize(n int64, where string) error {
-	if n != keyChars && n != keyChars+1 {
+	if n != keyChars && n != keyChars+1 && n != keyChars+2 {
 		return explain.New(ErrKeyFile, "Pisati cannot use %s, because it holds %s, not 44 or 45 bytes. %s", where,
 			explain.Bytes(n), keyFormat)
 	}
@@ -357,12 +401,7 @@ func readKey(r io.Reader, where string, named namedKind) ([keySize]byte, error) 
 	if err != nil {
 		return [keySize]byte{}, cannotRead(err, where, named)
 	}
-	key, ok := parseKey(text)
-	if !ok {
-		return [keySize]byte{}, explain.New(ErrKeyFile, "Pisati cannot use %s, because it does not hold a key. %s. "+
-			"Pisati does not show what the file holds", where, keyFormat)
-	}
-	return key, nil
+	return keyIn(text, where)
 }
 
 // parseKey returns the key text holds, as a key file does, and whether
@@ -421,7 +460,7 @@ const (
 // directory above it, which the operating system does not tell apart, and
 // a credential's mode is set by what gives the credentials: so this error
 // says what the user that runs Pisati needs, and gives no mode. Where the
-// mode itself is at fault, checkNamed's refusal and the warning that
+// mode itself is at fault, keyRules' refusal and the warning that
 // others can read the key name the modes Pisati takes, for a credential
 // as for a file.
 func cannotRead(err error, where string, named namedKind) error {

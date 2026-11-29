@@ -22,6 +22,9 @@ type layer struct {
 	Log       logLayer       `toml:"log"`
 	Telemetry telemetryLayer `toml:"telemetry"`
 	Keys      keysLayer      `toml:"keys"`
+	Setup     setupLayer     `toml:"setup"`
+	OIDC      oidcLayer      `toml:"oidc"`
+	Auth      authLayer      `toml:"auth"`
 	Dev       devLayer       `toml:"dev"`
 }
 
@@ -50,6 +53,26 @@ type telemetryLayer struct {
 type keysLayer struct {
 	MainKey     *string `toml:"main_key"`
 	MainKeyFile *string `toml:"main_key_file"`
+}
+
+type setupLayer struct {
+	Token     *string `toml:"token"`
+	TokenFile *string `toml:"token_file"`
+}
+
+type oidcLayer struct {
+	Issuer           *string   `toml:"issuer"`
+	ClientID         *string   `toml:"client_id"`
+	ClientSecret     *string   `toml:"client_secret"`
+	ClientSecretFile *string   `toml:"client_secret_file"`
+	Scopes           *[]string `toml:"scopes"`
+	Name             *string   `toml:"name"`
+	MFAAMR           *[]string `toml:"mfa_amr"`
+	MFAACR           *[]string `toml:"mfa_acr"`
+}
+
+type authLayer struct {
+	PasswordSignIn *string `toml:"password_sign_in"`
 }
 
 type devLayer struct {
@@ -137,9 +160,12 @@ func (refused) isKind() {}
 // server.base_url, as its rule reads the base URL build has stored.
 func settings() []setting {
 	hsts := oneOf(HSTSScope.String, HSTSHostOnly, HSTSIncludeSubdomains, HSTSPreload)
+	hsts.fix = "Set server.hsts to include-subdomains (the default), host-only or preload. include-subdomains " +
+		"also covers every name under the site's host; use host-only only if one of those names serves plain http."
 	levels := oneOf(levelName, slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError)
 	formats := oneOf(LogFormat.String, LogJSON, LogText)
 	switches := oneOf(Switch.String, Off, On)
+	passwords := oneOf(PasswordSignIn.String, PasswordSignInOn, PasswordSignInOff, PasswordSignInOffPasskeysOnly)
 	fullPath := `a full path, which starts with "/"`
 	return []setting{
 		{
@@ -182,7 +208,7 @@ func settings() []setting {
 		{
 			key:   "server.hsts",
 			value: "one of " + hsts.spelling(),
-			def:   HSTSHostOnly.String(),
+			def:   HSTSIncludeSubdomains.String(),
 			kind: text{
 				field: func(l *layer) **string { return &l.Server.HSTS },
 				apply: into(hsts.parse, func(c *Config) *HSTSScope { return &c.Server.HSTS }),
@@ -252,6 +278,119 @@ func settings() []setting {
 			kind: text{
 				field: func(l *layer) **string { return &l.Keys.MainKeyFile },
 				apply: into(fileSource, func(c *Config) *SecretSource { return &c.Keys.MainKey }),
+			},
+		},
+		{
+			key: "setup.token",
+			value: "nothing: Pisati never takes the setup token itself as a setting. Set setup.token_file to the " +
+				"full path of the file that holds it",
+			kind: refused{
+				field:   func(l *layer) **string { return &l.Setup.Token },
+				instead: "setup.token_file",
+			},
+		},
+		{
+			// With none, Load looks for the credential, and finds none
+			// without it.
+			key:    "setup.token_file",
+			value:  "the full path of the file that holds the setup token",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.Setup.TokenFile },
+				apply: into(fileSource, func(c *Config) *SecretSource { return &c.Setup.Token }),
+			},
+		},
+		{
+			key: "oidc.issuer",
+			value: "the OpenID Connect provider's issuer URL, exactly as its discovery document writes it: an https " +
+				"URL, or an http URL on localhost, 127.0.0.1 or [::1]; or nothing, for no provider",
+			def: "",
+			kind: text{
+				field: func(l *layer) **string { return &l.OIDC.Issuer },
+				apply: into(ParseOptionalIssuer, func(c *Config) *OptionalIssuer { return &c.OIDC.Issuer }),
+			},
+		},
+		{
+			// Required with an issuer, which Load checks.
+			key:    "oidc.client_id",
+			value:  "the client ID the provider gave Pisati",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.OIDC.ClientID },
+				apply: into(parseClientID, func(c *Config) *string { return &c.OIDC.ClientID }),
+			},
+		},
+		{
+			key: "oidc.client_secret",
+			value: "nothing: Pisati never takes the client secret itself as a setting. Set oidc.client_secret_file " +
+				"to the full path of the file that holds it",
+			kind: refused{
+				field:   func(l *layer) **string { return &l.OIDC.ClientSecret },
+				instead: "oidc.client_secret_file",
+			},
+		},
+		{
+			// With none, Load looks for the credential; with neither, an
+			// issuer has none, which Load refuses.
+			key:    "oidc.client_secret_file",
+			value:  "the full path of the file that holds the client secret the provider gave Pisati",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.OIDC.ClientSecretFile },
+				apply: into(fileSource, func(c *Config) *SecretSource { return &c.OIDC.ClientSecret }),
+			},
+		},
+		{
+			key: "oidc.scopes",
+			value: "the scopes Pisati asks the provider for, such as openid and profile: a list in square brackets " +
+				"in a file, or separated by commas in the variable",
+			def: "openid,profile",
+			kind: list{
+				field: func(l *layer) **[]string { return &l.OIDC.Scopes },
+				apply: applyTokens("a scope", func(c *Config) *[]string { return &c.OIDC.Scopes }),
+			},
+		},
+		{
+			// Required with an issuer, which Load checks.
+			key:    "oidc.name",
+			value:  "the provider's name, as the site's visitors know it, of 1 to 40 characters",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.OIDC.Name },
+				apply: into(parseProviderName, func(c *Config) *string { return &c.OIDC.Name }),
+			},
+		},
+		{
+			key: "oidc.mfa_amr",
+			value: "the amr values that say the provider asked for a second factor, such as mfa: a list in square " +
+				"brackets in a file, or separated by commas in the variable; none by default",
+			def: "",
+			kind: list{
+				field: func(l *layer) **[]string { return &l.OIDC.MFAAMR },
+				apply: applyTokens("an amr value", func(c *Config) *[]string { return &c.OIDC.MFAAMR }),
+			},
+		},
+		{
+			key: "oidc.mfa_acr",
+			value: "the acr values that say the provider asked for a second factor: a list in square brackets in a " +
+				"file, or separated by commas in the variable; none by default",
+			def: "",
+			kind: list{
+				field: func(l *layer) **[]string { return &l.OIDC.MFAACR },
+				apply: applyTokens("an acr value", func(c *Config) *[]string { return &c.OIDC.MFAACR }),
+			},
+		},
+		{
+			// Off is refused without an OIDC provider, and either off at an
+			// IP address, which Load checks.
+			key: "auth.password_sign_in",
+			value: "one of " + passwords.spelling() + ": off leaves passkeys and the OIDC provider, which it needs, and " +
+				"off-passkeys-only leaves passkeys, with or without one. Both need server.base_url at a domain name, " +
+				"as browsers allow passkeys only there",
+			def: PasswordSignInOn.String(),
+			kind: text{
+				field: func(l *layer) **string { return &l.Auth.PasswordSignIn },
+				apply: into(passwords.parse, func(c *Config) *PasswordSignIn { return &c.Auth.PasswordSignIn }),
 			},
 		},
 		{

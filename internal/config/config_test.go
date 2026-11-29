@@ -55,6 +55,21 @@ pprof = "on"
 [keys]
 main_key_file = "/run/file/key"
 
+[setup]
+token_file = "/run/file/setup-token"
+
+[oidc]
+issuer = "https://id.file.example.org"
+client_id = "file-client"
+client_secret_file = "/run/file/oidc-client-secret"
+scopes = ["openid", "email"]
+name = "File ID"
+mfa_amr = ["hwk"]
+mfa_acr = ["urn:file:loa:2"]
+
+[auth]
+password_sign_in = "off"
+
 [dev]
 vite_url = ""
 vite_cert_file = "/srv/file/vite.pem"
@@ -110,6 +125,15 @@ func describe(c config.Config) map[string]string {
 		"telemetry.otlp_endpoint": optional(c.Telemetry.OTLPEndpoint),
 		"telemetry.pprof":         c.Telemetry.Pprof.String(),
 		"keys.main_key":           source(c.Keys.MainKey),
+		"setup.token":             source(c.Setup.Token),
+		"oidc.issuer":             issuerOf(c.OIDC.Issuer),
+		"oidc.client_id":          c.OIDC.ClientID,
+		"oidc.client_secret":      source(c.OIDC.ClientSecret),
+		"oidc.scopes":             fmt.Sprint(c.OIDC.Scopes),
+		"oidc.name":               c.OIDC.Name,
+		"oidc.mfa_amr":            fmt.Sprint(c.OIDC.MFAAMR),
+		"oidc.mfa_acr":            fmt.Sprint(c.OIDC.MFAACR),
+		"auth.password_sign_in":   c.Auth.PasswordSignIn.String(),
 		"dev.vite_url":            optional(c.Dev.ViteURL),
 		"dev.vite_cert_file":      c.Dev.ViteCertFile,
 		"dev.vite_key_file":       c.Dev.ViteKeyFile,
@@ -117,6 +141,14 @@ func describe(c config.Config) map[string]string {
 }
 
 func optional(o config.OptionalURL) string {
+	u, ok := o.Get()
+	if !ok {
+		return "unset"
+	}
+	return u.String()
+}
+
+func issuerOf(o config.OptionalIssuer) string {
 	u, ok := o.Get()
 	if !ok {
 		return "unset"
@@ -132,6 +164,8 @@ func source(s config.SecretSource) string {
 		return "credential " + s.Name
 	case config.Generated:
 		return "generated"
+	case config.NoSecret:
+		return "none"
 	case nil:
 		return "nil"
 	}
@@ -178,13 +212,22 @@ func TestLoadDefaults(t *testing.T) {
 		"server.listen":           ":8080",
 		"server.internal_listen":  ":8081",
 		"server.trusted_proxies":  "[]",
-		"server.hsts":             "host-only",
+		"server.hsts":             "include-subdomains",
 		"storage.state_dir":       "/var/lib/pisati",
 		"log.level":               "INFO",
 		"log.format":              "json",
 		"telemetry.otlp_endpoint": "unset",
 		"telemetry.pprof":         "off",
 		"keys.main_key":           "generated",
+		"setup.token":             "none",
+		"oidc.issuer":             "unset",
+		"oidc.client_id":          "",
+		"oidc.client_secret":      "none",
+		"oidc.scopes":             "[openid profile]",
+		"oidc.name":               "",
+		"oidc.mfa_amr":            "[]",
+		"oidc.mfa_acr":            "[]",
+		"auth.password_sign_in":   "on",
 		"dev.vite_url":            "unset",
 		"dev.vite_cert_file":      "",
 		"dev.vite_key_file":       "",
@@ -198,11 +241,11 @@ func TestLoadDefaults(t *testing.T) {
 
 	// Each closed set's default is its zero value.
 	var zero config.Config
-	if zero.Server.HSTS != config.HSTSHostOnly || zero.Log.Format != config.LogJSON || zero.Telemetry.Pprof != config.Off {
-		t.Errorf("zero values %v, %v, %v, want host-only, json, off", zero.Server.HSTS, zero.Log.Format, zero.Telemetry.Pprof)
+	if zero.Server.HSTS != config.HSTSIncludeSubdomains || zero.Log.Format != config.LogJSON || zero.Telemetry.Pprof != config.Off {
+		t.Errorf("zero values %v, %v, %v, want include-subdomains, json, off", zero.Server.HSTS, zero.Log.Format, zero.Telemetry.Pprof)
 	}
-	if cfg.Server.HSTS != config.HSTSHostOnly || cfg.Log.Format != config.LogJSON || cfg.Telemetry.Pprof != config.Off {
-		t.Errorf("defaults %v, %v, %v, want host-only, json, off", cfg.Server.HSTS, cfg.Log.Format, cfg.Telemetry.Pprof)
+	if cfg.Server.HSTS != config.HSTSIncludeSubdomains || cfg.Log.Format != config.LogJSON || cfg.Telemetry.Pprof != config.Off {
+		t.Errorf("defaults %v, %v, %v, want include-subdomains, json, off", cfg.Server.HSTS, cfg.Log.Format, cfg.Telemetry.Pprof)
 	}
 	if _, ok := zero.Telemetry.OTLPEndpoint.Get(); ok {
 		t.Error("the zero OptionalURL is set")
@@ -261,6 +304,15 @@ level = "debug"
 		"telemetry.otlp_endpoint": "unset",
 		"telemetry.pprof":         "off",
 		"keys.main_key":           "generated",
+		"setup.token":             "none",
+		"oidc.issuer":             "unset",
+		"oidc.client_id":          "",
+		"oidc.client_secret":      "none",
+		"oidc.scopes":             "[openid profile]",
+		"oidc.name":               "",
+		"oidc.mfa_amr":            "[]",
+		"oidc.mfa_acr":            "[]",
+		"auth.password_sign_in":   "on",
 		"dev.vite_url":            "unset",
 	})
 
@@ -298,6 +350,15 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"telemetry.otlp_endpoint": "http://collector.file:4318",
 		"telemetry.pprof":         "on",
 		"keys.main_key":           "file /run/file/key",
+		"setup.token":             "file /run/file/setup-token",
+		"oidc.issuer":             "https://id.file.example.org",
+		"oidc.client_id":          "file-client",
+		"oidc.client_secret":      "file /run/file/oidc-client-secret",
+		"oidc.scopes":             "[openid email]",
+		"oidc.name":               "File ID",
+		"oidc.mfa_amr":            "[hwk]",
+		"oidc.mfa_acr":            "[urn:file:loa:2]",
+		"auth.password_sign_in":   "off",
 		"dev.vite_url":            "unset",
 		"dev.vite_cert_file":      "/srv/file/vite.pem",
 		"dev.vite_key_file":       "/srv/file/vite-key.pem",
@@ -315,6 +376,15 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"PISATI_TELEMETRY_OTLP_ENDPOINT": "https://collector.env/v1/traces",
 		"PISATI_TELEMETRY_PPROF":         "off",
 		"PISATI_KEYS_MAIN_KEY_FILE":      "/run/env/key",
+		"PISATI_SETUP_TOKEN_FILE":        "/run/env/setup-token",
+		"PISATI_OIDC_ISSUER":             "http://localhost:9000/realms/env",
+		"PISATI_OIDC_CLIENT_ID":          "env-client",
+		"PISATI_OIDC_CLIENT_SECRET_FILE": "/run/env/oidc-client-secret",
+		"PISATI_OIDC_SCOPES":             "openid, profile, groups",
+		"PISATI_OIDC_NAME":               "Env ID",
+		"PISATI_OIDC_MFA_AMR":            "",
+		"PISATI_OIDC_MFA_ACR":            "urn:env:loa:3, urn:env:loa:4",
+		"PISATI_AUTH_PASSWORD_SIGN_IN":   "off-passkeys-only",
 		"PISATI_DEV_VITE_URL":            "http://localhost:5173",
 		"PISATI_DEV_VITE_CERT_FILE":      "/srv/env/vite.pem",
 		"PISATI_DEV_VITE_KEY_FILE":       "/srv/env/vite-key.pem",
@@ -334,6 +404,15 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"telemetry.otlp_endpoint": "https://collector.env/v1/traces",
 		"telemetry.pprof":         "off",
 		"keys.main_key":           "file /run/env/key",
+		"setup.token":             "file /run/env/setup-token",
+		"oidc.issuer":             "http://localhost:9000/realms/env",
+		"oidc.client_id":          "env-client",
+		"oidc.client_secret":      "file /run/env/oidc-client-secret",
+		"oidc.scopes":             "[openid profile groups]",
+		"oidc.name":               "Env ID",
+		"oidc.mfa_amr":            "[]",
+		"oidc.mfa_acr":            "[urn:env:loa:3 urn:env:loa:4]",
+		"auth.password_sign_in":   "off-passkeys-only",
 		"dev.vite_url":            "http://localhost:5173",
 		"dev.vite_cert_file":      "/srv/env/vite.pem",
 		"dev.vite_key_file":       "/srv/env/vite-key.pem",
@@ -556,7 +635,10 @@ var knownEnv = []string{
 	"PISATI_SERVER_TRUSTED_PROXIES", "PISATI_SERVER_HSTS", "PISATI_STORAGE_STATE_DIR",
 	"PISATI_LOG_LEVEL", "PISATI_LOG_FORMAT", "PISATI_TELEMETRY_OTLP_ENDPOINT",
 	"PISATI_TELEMETRY_PPROF", "PISATI_KEYS_MAIN_KEY", "PISATI_KEYS_MAIN_KEY_FILE",
-	"PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE", "PISATI_DEV_VITE_KEY_FILE",
+	"PISATI_SETUP_TOKEN", "PISATI_SETUP_TOKEN_FILE", "PISATI_OIDC_ISSUER", "PISATI_OIDC_CLIENT_ID",
+	"PISATI_OIDC_CLIENT_SECRET", "PISATI_OIDC_CLIENT_SECRET_FILE", "PISATI_OIDC_SCOPES", "PISATI_OIDC_NAME",
+	"PISATI_OIDC_MFA_AMR", "PISATI_OIDC_MFA_ACR", "PISATI_AUTH_PASSWORD_SIGN_IN", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
+	"PISATI_DEV_VITE_KEY_FILE",
 }
 
 func TestUnknownEnv(t *testing.T) {
@@ -1155,7 +1237,9 @@ func TestLoadListsEveryError(t *testing.T) {
 	refused(t, err, config.ErrInvalid,
 		"server.listen (PISATI_SERVER_LISTEN)", `"nope"`,
 		"log.level (PISATI_LOG_LEVEL)", `"loud"`, "debug, info, warn or error",
-		"server.hsts (PISATI_SERVER_HSTS)", `"always"`, "host-only, include-subdomains or preload",
+		"server.hsts (PISATI_SERVER_HSTS)", `"always"`,
+		"Set server.hsts to include-subdomains (the default), host-only or preload. include-subdomains also covers "+
+			"every name under the site's host; use host-only only if one of those names serves plain http.",
 	)
 	joined, ok := errors.AsType[interface {
 		error
@@ -1673,6 +1757,125 @@ func TestMainKeySourceOrder(t *testing.T) {
 	}
 }
 
+// TestSetupTokenSources gives the setup token from each source Load
+// reads it from: the file setup.token_file names, from a file or a
+// variable, else the credential pisati-setup-token, else none, which
+// Load gives as Generated. The file wins over the credential, as the main
+// key's does.
+func TestSetupTokenSources(t *testing.T) {
+	t.Parallel()
+
+	token := &fstest.MapFile{Data: []byte("not read by Load\n"), Mode: 0o400}
+	withToken := fstest.MapFS{"pisati-setup-token": token, "pisati-main-key": token}
+	tokenFile := fstest.MapFS{"pisati.toml": tomlFile("[setup]\ntoken_file = \"/etc/pisati/setup-token\"\n")}
+
+	tests := map[string]struct {
+		s                  setup
+		want, wantMainKeys string
+	}{
+		"neither": {s: setup{}, want: "none", wantMainKeys: "generated"},
+		"another credential alone": {
+			s: setup{creds: fstest.MapFS{"pisati-main-key": token}}, want: "none",
+			wantMainKeys: "credential pisati-main-key",
+		},
+		"the file alone, from a file": {s: setup{files: tokenFile}, want: "file /etc/pisati/setup-token", wantMainKeys: "generated"},
+		"the file alone, from a variable": {
+			s:    setup{env: env{"PISATI_SETUP_TOKEN_FILE": "/run/secrets/setup-token"}},
+			want: "file /run/secrets/setup-token", wantMainKeys: "generated",
+		},
+		"the credential alone": {
+			s: setup{creds: withToken}, want: "credential pisati-setup-token", wantMainKeys: "credential pisati-main-key",
+		},
+		"both: the file wins": {
+			s: setup{creds: withToken, files: tokenFile}, want: "file /etc/pisati/setup-token",
+			wantMainKeys: "credential pisati-main-key",
+		},
+		"both, and a variable: the variable wins": {
+			s: setup{
+				creds: withToken, files: tokenFile, env: env{"PISATI_SETUP_TOKEN_FILE": "/run/secrets/setup-token"},
+			},
+			want: "file /run/secrets/setup-token", wantMainKeys: "credential pisati-main-key",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if tt.s.env == nil {
+				tt.s.env = env{}
+			}
+			tt.s.env["PISATI_SERVER_BASE_URL"] = baseURL
+			cfg, err := tt.s.load(t.Context())
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if got := source(cfg.Setup.Token); got != tt.want {
+				t.Errorf("setup token from %s, want %s", got, tt.want)
+			}
+			if got := source(cfg.Keys.MainKey); got != tt.wantMainKeys {
+				t.Errorf("main key from %s, want %s", got, tt.wantMainKeys)
+			}
+		})
+	}
+
+	// The path is held to the main key file's rules, and never repeated:
+	// it may be the token itself, given in its place.
+	tok := strings.Repeat("Zq7x+9kP", 5) + "Ab9="
+	for name, s := range map[string]setup{
+		"a relative path":          {env: env{"PISATI_SETUP_TOKEN_FILE": "secrets/setup-token"}},
+		"the token in a variable":  {env: env{"PISATI_SETUP_TOKEN_FILE": tok}},
+		"the token in a file":      {files: fstest.MapFS{"pisati.toml": tomlFile("[setup]\ntoken_file = \"" + tok + "\"\n")}},
+		"a path with .. in it":     {env: env{"PISATI_SETUP_TOKEN_FILE": "/run/../setup-token"}},
+		"an empty path, in a file": {files: fstest.MapFS{"pisati.toml": tomlFile("[setup]\ntoken_file = \"\"\n")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if s.env == nil {
+				s.env = env{}
+			}
+			s.env["PISATI_SERVER_BASE_URL"] = baseURL
+			_, err := s.load(t.Context())
+			refused(t, err, config.ErrInvalid, "setup.token_file (PISATI_SETUP_TOKEN_FILE)")
+			if err != nil && strings.Contains(err.Error(), tok[:8]) {
+				t.Errorf("error %q repeats the value", err)
+			}
+		})
+	}
+}
+
+// TestSetupTokenInPlaceRefused gives the setup token itself as a
+// setting, setup.token, in a file and in its variable: Load refuses it,
+// naming setup.token_file, where the path of the file that holds it goes,
+// and never repeats the token.
+func TestSetupTokenInPlaceRefused(t *testing.T) {
+	t.Parallel()
+
+	const secret = "correct-horse-battery-staple-setup"
+	for name, s := range map[string]setup{
+		"in a file": {
+			files: fstest.MapFS{"pisati.toml": tomlFile("[setup]\ntoken = \"" + secret + "\"\n")},
+			env:   env{"PISATI_SERVER_BASE_URL": baseURL},
+		},
+		"in its variable":        {env: env{"PISATI_SERVER_BASE_URL": baseURL, "PISATI_SETUP_TOKEN": secret}},
+		"empty, in its variable": {env: env{"PISATI_SERVER_BASE_URL": baseURL, "PISATI_SETUP_TOKEN": ""}},
+		"beside its file": {env: env{
+			"PISATI_SERVER_BASE_URL": baseURL, "PISATI_SETUP_TOKEN": secret, "PISATI_SETUP_TOKEN_FILE": "/run/setup-token",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := s.load(t.Context())
+			refused(t, err, config.ErrInvalid, "setup.token ", "setup.token_file (PISATI_SETUP_TOKEN_FILE)",
+				"does not take this secret")
+			if err != nil && strings.Contains(err.Error(), secret) {
+				t.Errorf("error %q holds the secret", err)
+			}
+		})
+	}
+}
+
 func TestDevViteURLOnlyWithLocalhost(t *testing.T) {
 	t.Parallel()
 
@@ -2003,6 +2206,35 @@ func TestBaseURLIsLocal(t *testing.T) {
 	}
 }
 
+func TestBaseURLHostname(t *testing.T) {
+	t.Parallel()
+
+	for base, want := range map[string]string{
+		"https://blog.example.org":            "blog.example.org",
+		"https://Blog.Example.ORG:8443/":      "blog.example.org",
+		"https://blog.example.org:443":        "blog.example.org",
+		"http://localhost:8080":               "localhost",
+		"http://LocalHost":                    "localhost",
+		"http://127.0.0.1:7331":               "127.0.0.1",
+		"http://[::1]:8080":                   "::1",
+		"https://[2001:0DB8:0:0::1]:8443":     "2001:db8::1",
+		"https://[::ffff:192.0.2.1]":          "::ffff:192.0.2.1",
+		"https://192.0.2.10:8443":             "192.0.2.10",
+		"https://xn--bcher-kva.example:10443": "xn--bcher-kva.example",
+	} {
+		b, err := config.ParseBaseURL(base)
+		if err != nil {
+			t.Fatalf("ParseBaseURL(%q): %v", base, err)
+		}
+		if got := b.Hostname(); got != want {
+			t.Errorf("%q.Hostname() = %q, want %q", base, got, want)
+		}
+	}
+	if got := (config.BaseURL{}).Hostname(); got != "" {
+		t.Errorf("the zero BaseURL's Hostname is %q, want none", got)
+	}
+}
+
 func TestDevViteOrigin(t *testing.T) {
 	t.Parallel()
 
@@ -2066,7 +2298,7 @@ func TestSourcesThatCannotBeRead(t *testing.T) {
 		src := base.sources()
 		src.Credentials = brokenFS{err: fs.ErrPermission}
 		_, err := config.Load(t.Context(), src, "")
-		refused(t, err, fs.ErrPermission, "pisati-main-key")
+		refused(t, err, fs.ErrPermission, "pisati-main-key", "pisati-setup-token")
 	})
 
 	for name, files := range map[string]fstest.MapFS{
@@ -2551,6 +2783,9 @@ func valid(t *testing.T, c config.Config) {
 	if !base.IsHTTPS() && !localhost(bu.Hostname()) {
 		t.Errorf("base URL %q is plain http away from localhost", base)
 	}
+	if h := base.Hostname(); h == "" || h != bu.Hostname() || h != strings.ToLower(h) {
+		t.Errorf("base URL %q: Hostname = %q, want its host in lower case without the port, %q", base, h, bu.Hostname())
+	}
 
 	for _, a := range []config.ListenAddr{c.Server.Listen, c.Server.InternalListen} {
 		if again, err := config.ParseListenAddr(a.String()); err != nil || again != a || a.Port() == 0 {
@@ -2616,8 +2851,25 @@ func valid(t *testing.T, c config.Config) {
 			t.Errorf("main key credential %q", s.Name)
 		}
 	case config.Generated:
+	case config.NoSecret:
+		t.Error("the main key is NoSecret, which Load gives it never")
 	case nil:
 		t.Error("no main key source")
+	}
+	switch s := c.Setup.Token.(type) {
+	case config.FromFile:
+		if !filepath.IsAbs(s.Path) || filepath.Clean(s.Path) != s.Path {
+			t.Errorf("setup token file %q is not absolute and clean", s.Path)
+		}
+	case config.FromCredential:
+		if s.Name != "pisati-setup-token" {
+			t.Errorf("setup token credential %q", s.Name)
+		}
+	case config.NoSecret:
+	case config.Generated:
+		t.Error("the setup token is Generated, which Load gives the main key alone")
+	case nil:
+		t.Error("no setup token source")
 	}
 }
 
@@ -2711,5 +2963,27 @@ func TestAdviceBranches(t *testing.T) {
 				t.Errorf("error %q has no problem that holds each of %q", err, tt.parts)
 			}
 		})
+	}
+}
+
+// TestOtherCaseOneMessage: a file that holds a section in another case,
+// beside a known section that holds no table, is read the same way, and
+// answered with the same message, every time: the sections are looked
+// at in the order of their names, never in a map's. The section with no
+// table, log, comes before the other, sErver, so the look passes it on
+// the way.
+func TestOtherCaseOneMessage(t *testing.T) {
+	s := setup{
+		files: fstest.MapFS{"pisati.toml": tomlFile("log = 1\n[sErver]\nbase_url = \"" + baseURL + "\"\n")},
+		env:   env{"PISATI_SERVER_BASE_URL": baseURL},
+	}
+	_, first := s.load(t.Context())
+	if !errors.Is(first, config.ErrUnknown) || !strings.Contains(first.Error(), `"sErver"`) {
+		t.Fatalf("Load = %v, want the table sErver refused as unknown", first)
+	}
+	for range 64 {
+		if _, err := s.load(t.Context()); err == nil || err.Error() != first.Error() {
+			t.Fatalf("Load = %v, want the same answer each time: %v", err, first)
+		}
 	}
 }

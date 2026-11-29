@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// confirmContent is the page where a signed-in visitor confirms it is
+// them before a sensitive change: why, what was wrong with the form it
+// answers; for an account with a passkey, its ceremony, whose button the
+// passkey script shows, with the page to come back to; for an account
+// linked to the site's OIDC provider, the form that signs in there
+// again; and, for an account with a password and an app, a plain form
+// posting both to /account/confirm, with the page to come back to. The
+// password manager may fill the password; the code asks a phone for its
+// numeric keypad. A password and code that do not match are said first in
+// the form, both fields marked invalid and described by it; anything
+// else, as a wait, first on the page.
+templ confirmContent(l msg.Lang, v confirmView) {
+	<h1>{ msg.ConfirmTitle(l) }</h1>
+	<p id="confirm-intro">{ msg.ConfirmIntro(l) }</p>
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
+	}
+	if v.passkeys {
+		@passkeyForm(l, v.passkey)
+	}
+	if v.provider != "" {
+		@providerButton(templ.SafeURL(confirmOIDCPath), v.next, "", "", msg.ProviderSignInButton(l, v.provider))
+	}
+	if v.form {
+		<form method="post" action={ templ.SafeURL(confirmPath) }>
+			if v.next != "" {
+				<input type="hidden" name="next" value={ v.next }/>
+			}
+			if v.wrong != "" {
+				<p id="confirm-error" role="alert">{ v.wrong }</p>
+			}
+			<div>
+				<label for="confirm-password">{ msg.PasswordLabel(l) }</label>
+				<input
+					id="confirm-password"
+					name="password"
+					type="password"
+					autocomplete="current-password"
+					required
+					if v.wrong != "" {
+						aria-invalid="true"
+						aria-describedby="confirm-error"
+					}
+				/>
+			</div>
+			<div>
+				<label for="confirm-code">{ msg.CodeLabel(l) }</label>
+				<input
+					id="confirm-code"
+					name="code"
+					type="text"
+					inputmode="numeric"
+					autocomplete="one-time-code"
+					if v.wrong != "" {
+						aria-invalid="true"
+						aria-describedby="confirm-error confirm-intro"
+					} else {
+						aria-describedby="confirm-intro"
+					}
+					required
+				/>
+			</div>
+			<button type="submit">{ msg.ConfirmButton(l) }</button>
+		</form>
+	}
+}

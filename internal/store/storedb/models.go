@@ -8,31 +8,196 @@ import (
 	"database/sql"
 )
 
-type DataKey struct {
-	ID        int64
-	Wrapped   []byte
-	CreatedAt int64
-	State     string
+type DeviceCookie struct {
+	TokenHash    []byte
+	UserID       int64
+	Failures     int64
+	LastFailedAt sql.NullInt64
+	CreatedAt    int64
+	ExpiresAt    int64
 }
 
-type Job struct {
-	ID             int64
-	Kind           string
-	Payload        []byte
-	IdempotencyKey sql.NullString
-	State          string
-	Attempts       int64
-	RunAt          int64
-	LeaseUntil     sql.NullInt64
-	LeaseToken     int64
-	FinishedAt     sql.NullInt64
-	LastError      sql.NullString
+type EndedSession struct {
+	IDHash []byte
+	EndsAt int64
+}
+
+type Flow struct {
+	ID           int64
+	IDHash       []byte
+	Kind         string
+	UserID       sql.NullInt64
+	Payload      []byte
+	Attempts     int64
+	SpentAt      sql.NullInt64
+	FirstFactor  sql.NullString
+	AgentBrowser string
+	AgentSystem  string
+	PrevHash     []byte
+	CreatedAt    int64
+	ExpiresAt    int64
+}
+
+type Invite struct {
+	ID         int64
+	PublicID   string
+	TokenHash  []byte
+	MakerID    sql.NullInt64
+	MadeBy     string
+	MaxUses    int64
+	Uses       int64
+	ExpiresAt  int64
+	RevokedAt  sql.NullInt64
+	LastUsedAt sql.NullInt64
+	CreatedAt  int64
+}
+
+type Keyset struct {
+	ID        int64
+	Encrypted []byte
+}
+
+type NameFailure struct {
+	NameHash     []byte
+	Failures     int64
+	LastFailedAt int64
+}
+
+type NameFailureCount struct {
+	ID    int64
+	Names int64
+}
+
+type Notice struct {
+	ID           int64
+	PublicID     string
+	UserID       int64
+	Kind         string
+	AgentBrowser sql.NullString
+	AgentSystem  sql.NullString
+	WithdrawnBy  []byte
+	CreatedAt    int64
+	ExpiresAt    int64
+}
+
+type NoticeDismissal struct {
+	NoticeID  int64
+	SessionID int64
+}
+
+type OidcIdentity struct {
+	ID        int64
+	UserID    int64
+	Issuer    string
+	Subject   string
+	CreatedAt int64
+}
+
+type OneTimeLink struct {
+	ID        int64
+	TokenHash []byte
+	UserID    int64
+	Purpose   string
+	CreatedAt int64
+	ExpiresAt int64
+}
+
+type Passkey struct {
+	ID           int64
+	PublicID     string
+	UserID       int64
+	CredentialID []byte
+	Credential   []byte
+	Name         string
+	CreatedAt    int64
+	LastUsedAt   sql.NullInt64
+	RecoveredAt  sql.NullInt64
+}
+
+type PasswordPepper struct {
+	ID     int64
+	Sealed []byte
+}
+
+type RecoveryCode struct {
+	UserID   int64
+	CodeHash []byte
+}
+
+type SecurityEvent struct {
+	ID           int64
+	UserID       int64
+	Seq          int64
+	PrevMac      []byte
+	Mac          []byte
+	Kind         string
+	Method       sql.NullString
+	Factor       sql.NullString
+	Detail       sql.NullString
+	Actor        string
+	AgentBrowser sql.NullString
+	AgentSystem  sql.NullString
+	At           int64
+}
+
+type SecurityLogKey struct {
+	ID     int64
+	Sealed []byte
 }
 
 type Session struct {
-	IDHash     []byte
-	UserID     sql.NullInt64
-	CreatedAt  int64
-	LastSeenAt int64
-	ExpiresAt  int64
+	ID           int64
+	PublicID     string
+	IDHash       []byte
+	UserID       int64
+	Method       string
+	RoleSeen     string
+	AgentBrowser string
+	AgentSystem  string
+	FromLink     int64
+	LinkHash     []byte
+	SignedInAt   int64
+	StepUpAt     sql.NullInt64
+	CreatedAt    int64
+	LastSeenAt   int64
+	ExpiresAt    int64
+}
+
+type SiteSetting struct {
+	ID           int64
+	SignupMode   string
+	InviteMakers string
+}
+
+type ThrottleKey struct {
+	ID     int64
+	Sealed []byte
+}
+
+type User struct {
+	ID              int64
+	PublicID        string
+	Username        string
+	Role            string
+	State           string
+	Origin          string
+	InviteID        sql.NullInt64
+	WebauthnHandle  []byte
+	PasswordHash    sql.NullString
+	TotpSecret      []byte
+	TotpLastStep    sql.NullInt64
+	TotpDrift       int64
+	TotpRecoveredAt sql.NullInt64
+	ApplicationNote sql.NullString
+	CreatedAt       int64
+	EnrolledAt      sql.NullInt64
+	FirstSignedInAt sql.NullInt64
+	LogSeq          int64
+	LogMac          []byte
+	LogSwept        int64
+	LogHeadMac      []byte
+}
+
+type UsernameTombstone struct {
+	Username string
 }

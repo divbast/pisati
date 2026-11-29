@@ -17,10 +17,10 @@ import (
 // richCSP is the strict policy over https, widened as a rich post's page
 // widens it.
 func richCSP(nonce string) string {
-	return "default-src 'none'; script-src 'self' 'nonce-" + nonce + "'; style-src 'self'; img-src 'self'; " +
+	return "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'self'; img-src 'self'; " +
 		"font-src 'self'; connect-src 'self'; media-src https:; frame-src https:; form-action 'self'; " +
 		"frame-ancestors 'none'; base-uri 'none'; object-src 'none'; style-src-attr 'unsafe-inline'; " +
-		"report-to csp; upgrade-insecure-requests"
+		"report-uri /_/csp-report; report-to csp; upgrade-insecure-requests"
 }
 
 // rich widens the policy as a rich post's page does.

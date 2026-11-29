@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"strconv"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// invitesContent is the invites page: its heading; what was wrong with
+// the form it answers, beyond its uses' field; a new invite's link, in a
+// field to copy it from, labelled as shown once, on the page the form
+// that made it sends the browser to; the form that makes one, for an account
+// that may; and the account's invites, the newest first, each with when
+// it stops working, or that it no longer works, how many accounts it has
+// made, and, while it works, a button that withdraws it, described by
+// both, so that each button names which invite it withdraws.
+templ invitesContent(l msg.Lang, v invitesView) {
+	<h1>{ msg.InvitesTitle(l) }</h1>
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
+	}
+	if v.link != "" {
+		<div>
+			<label for="invite-link">{ msg.InviteLinkShownOnce(l) }</label>
+			<input id="invite-link" type="text" readonly value={ v.link } autocomplete="off" spellcheck="false"/>
+		</div>
+	}
+	if v.mayMake {
+		<form method="post" action={ templ.SafeURL(accountInvitesPath) }>
+			<div>
+				<label for="invite-expires">{ msg.ExpiresLabel(l) }</label>
+				<select id="invite-expires" name="expires">
+					for _, e := range inviteExpiries() {
+						<option value={ e.String() } selected?={ e == v.expiry }>{ expiryName(l, e) }</option>
+					}
+				</select>
+			</div>
+			<div>
+				<label for="invite-uses">{ msg.UsesLabel(l) }</label>
+				if v.usesProblem != "" {
+					<p id="invite-uses-error" role="alert">{ v.usesProblem }</p>
+				}
+				<input
+					id="invite-uses"
+					name="uses"
+					type="number"
+					inputmode="numeric"
+					min={ strconv.Itoa(app.MinInviteUses) }
+					max={ strconv.Itoa(app.MaxInviteUses) }
+					value={ v.uses }
+					required
+					if v.usesProblem != "" {
+						aria-invalid="true"
+						aria-describedby="invite-uses-error"
+					}
+				/>
+			</div>
+			<button type="submit">{ msg.MakeInviteButton(l) }</button>
+		</form>
+	}
+	if len(v.invites) > 0 {
+		<ul class="invites">
+			for _, i := range v.invites {
+				<li>
+					<p id={ inviteID(i, "ends") }>
+						if i.Ended {
+							{ msg.InviteEnded(l) }
+						} else {
+							{ msg.InviteExpires(l, i.Expires) }
+						}
+					</p>
+					<p id={ inviteID(i, "made") }>{ msg.InviteMade(l, i.Uses) }</p>
+					if !i.Ended {
+						<form method="post" action={ templ.SafeURL(withdrawPath(i.ID)) }>
+							<button type="submit" aria-describedby={ inviteID(i, "ends") + " " + inviteID(i, "made") }>
+								{ msg.WithdrawButton(l) }
+							</button>
+						</form>
+					}
+				</li>
+			}
+		</ul>
+	}
+}

@@ -5,13 +5,14 @@ package crypto
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
+
+	"github.com/riverqueue/river"
+	"github.com/tink-crypto/tink-go/v2/keyset"
 
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/jobs"
@@ -29,14 +30,16 @@ const (
 	reencryptBatch = 100
 )
 
-// Rewrap wraps every data key in the database s under to in place of
-// from, in one IMMEDIATE transaction: once it returns nil, only to opens
-// the database's keyring. It returns an error wrapping ErrMainKeyMismatch,
-// changing nothing, unless from unwraps every key. A nil or unopened s,
-// or the zero MainKey for either, is refused with an error wrapping
-// ErrInvalid. The nonces of the new wrapping come from crypto/rand. A
-// Keyring opened before Rewrap still holds from, so Rotate refuses it:
-// open it again with to.
+// Rewrap encrypts the database s's keyset under to in place of from, in
+// one IMMEDIATE transaction: once it returns nil, only to opens the
+// database's keyring. It returns an error wrapping ErrMainKeyMismatch,
+// changing nothing, unless from decrypts the keyset. A database no
+// keyring has opened holds no keyset, and Rewrap leaves it as it is: the
+// first OpenKeyring makes its keyset under the main key it is given. A
+// nil or unopened s, or the zero MainKey for either, is refused with an
+// error wrapping ErrInvalid. The nonce of the new encryption comes from
+// crypto/rand. A Keyring opened before Rewrap still holds from, so Rotate
+// refuses it: open it again with to.
 func Rewrap(ctx context.Context, s *store.Store, from, to MainKey) error {
 	var errs []error
 	if s.DB() == nil {
@@ -52,52 +55,22 @@ func Rewrap(ctx context.Context, s *store.Store, from, to MainKey) error {
 		return err
 	}
 	err := s.InTx(ctx, func(q *storedb.Queries) error {
-		rows, err := q.ListDataKeys(ctx)
+		encrypted, err := q.GetKeyset(ctx)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		// Every key is unwrapped before any is written, so that a key
-		// from cannot unwrap leaves all of them as they were.
-		rewrapped := make([]storedb.RewrapDataKeyParams, 0, len(rows))
-		for _, row := range rows {
-			id, ok := toKeyID(row.ID)
-			if !ok {
-				return badKeyID(row.ID)
-			}
-			key, err := from.unwrap(id, row.Wrapped)
-			if errors.Is(err, errUnwrap) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			var nonce [nonceSize]byte
-			if _, err := rand.Read(nonce[:]); err != nil {
-				return err
-			}
-			wrapped, err := to.wrap(nonce, id, key)
-			clear(key[:])
-			if err != nil {
-				return err
-			}
-			rewrapped = append(rewrapped, storedb.RewrapDataKeyParams{Wrapped: wrapped, ID: row.ID})
+		ks, err := readKeyset(from, encrypted)
+		if err != nil {
+			return err
 		}
-		if len(rewrapped) < len(rows) {
-			return explain.New(ErrMainKeyMismatch, "the main key in use decrypts %d of the database's %s, so Pisati "+
-				"encrypts none of them with the new main key", len(rewrapped),
-				explain.Count(int64(len(rows)), "data key", "data keys"))
+		row, err := writeKeyset(to, ks.handle)
+		if err != nil {
+			return err
 		}
-		for _, p := range rewrapped {
-			n, err := q.RewrapDataKey(ctx, p)
-			if err != nil {
-				return err
-			}
-			if n != 1 {
-				return fmt.Errorf("the database changed %d rows, not 1, for the data key %d, so Pisati undid the "+
-					"change", n, p.ID)
-			}
-		}
-		return nil
+		return updateKeyset(ctx, q, row)
 	})
 	if err != nil {
 		return explain.Wrap(err, "Pisati cannot encrypt the data keys with the new main key")
@@ -105,74 +78,111 @@ func Rewrap(ctx context.Context, s *store.Store, from, to MainKey) error {
 	return nil
 }
 
-// Rotate makes a new data key the current one, in one IMMEDIATE
-// transaction on s, the database k was opened on: the key that was
-// current is retired, the new one is stored wrapped by k's main key and
-// created at its clock's time, and a crypto.reencrypt job is queued,
-// keyed by the new key's ID, for a Reencrypter to re-seal the registered
-// fields under it. Only once that commits does Seal use the new key: a
-// Rotate that fails leaves k and the database as they were. The job waits
-// for a worker's next poll, as Rotate has no Worker to notify.
+// updateKeyset stores row as the keyset row, through q, which runs in a
+// transaction, and returns an error unless that changes the one row.
+func updateKeyset(ctx context.Context, q *storedb.Queries, row []byte) error {
+	n, err := q.UpdateKeyset(ctx, row)
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("the database changed %d rows, not 1, to store the data keys, so Pisati undid the change", n)
+	}
+	return nil
+}
+
+// ReencryptArgs are the arguments of the crypto.reencrypt job, which Rotate
+// queues and a Reencrypter runs: the ID of the data key it made, which the
+// job re-seals the registered fields under. River queues one job only for
+// each key.
+type ReencryptArgs struct {
+	KeyID uint32 `json:"key_id"`
+}
+
+// Kind returns the kind of the job, crypto.reencrypt.
+func (ReencryptArgs) Kind() string {
+	return reencryptKind
+}
+
+// InsertOpts has River queue a job only if no job kept with the same
+// arguments is waiting, running or completed: one job for each key.
+func (ReencryptArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{UniqueOpts: river.UniqueOpts{ByArgs: true}}
+}
+
+// Rotate makes a new data key the primary, in one IMMEDIATE transaction
+// on s, the database k was opened on: the key is added to the database's
+// keyset, which keeps every key it held, enabled, and is stored encrypted
+// by k's main key, and j queues a crypto.reencrypt job for the new key, for
+// a Reencrypter to re-seal the registered fields under it. Only once that
+// commits does Seal use the new key: a Rotate that fails leaves k and the
+// database as they were, with no job. A running pisati serve's jobs Client
+// finds the job at its next poll; one that j only queues for, as pisati
+// keys rotate's, leaves it for serve's next start.
 //
 // Rotate refuses, with an error wrapping ErrInvalid, a Keyring OpenKeyring
-// did not return, or an s other than the one it was opened on. It returns
-// an error wrapping ErrMainKeyMismatch when the database's keys are no
-// longer wrapped by k's main key, as after a Rewrap, and an error when k's
-// current key is no longer the database's: either way, open the keyring
-// again. Rotates of one Keyring run one at a time.
-func Rotate(ctx context.Context, s *store.Store, k *Keyring) error {
+// did not return, an s other than the one it was opened on, or a nil j.
+// j must have a Reencrypter registered for crypto.reencrypt. It returns
+// an error wrapping ErrMainKeyMismatch when the database's keyset is no
+// longer encrypted by k's main key, as after a Rewrap, and an error when
+// k's primary key is no longer the database's: either way, open the
+// keyring again. It returns an error wrapping ErrKeysetDamaged when the
+// keyset row is gone or damaged, and an error when one more key would
+// take the row past the 1 MiB Pisati reads. Rotates of one Keyring run
+// one at a time.
+func Rotate(ctx context.Context, s *store.Store, k *Keyring, j *jobs.Client) error {
 	if err := k.opened(); err != nil {
 		return err
 	}
 	if s != k.store {
 		return explain.New(ErrInvalid, "crypto.Rotate was given a store other than the one its keyring was opened on, %s", bug)
 	}
-	kind, err := jobs.NewKind(reencryptKind)
-	if err != nil {
-		return err
+	if j == nil {
+		return explain.New(ErrInvalid, "crypto.Rotate was given no jobs client to queue the re-encryption with, %s", bug)
 	}
 	k.rotating.Lock()
 	defer k.rotating.Unlock()
-	old, _ := k.currentKey()
+	old, _ := k.current()
 
-	var id keyID
-	var dk dataKey
-	err = s.InTx(ctx, func(q *storedb.Queries) error {
-		rows, err := q.ListDataKeys(ctx)
+	var next keys
+	err := s.InSQLTx(ctx, func(tx *sql.Tx, q *storedb.Queries) error {
+		encrypted, err := q.GetKeyset(ctx)
+		if errors.Is(err, sql.ErrNoRows) {
+			return damaged("the database's data keys are missing: the row that holds them is gone")
+		}
 		if err != nil {
 			return err
 		}
-		// Checked here, under the write lock: after a Rewrap, a key wrapped
-		// by the keyring's old main key, beside keys wrapped by the new one,
-		// would leave no main key that opens the whole keyring.
-		_, current, err := unwrapAll(k.mainKey, rows)
+		// Read here, under the write lock: after a Rewrap, a keyset
+		// encrypted by the keyring's old main key would leave no main key
+		// that opens it.
+		stored, err := readKeyset(k.mainKey, encrypted)
 		if err != nil {
 			return err
 		}
-		if current != old {
-			return fmt.Errorf("the database's current data key is %d, but the keyring's is %d, so the keys changed "+
-				"after the keyring was opened. Open the keyring again", current, old)
+		if stored.primary != old.primary {
+			return fmt.Errorf("the database's primary data key is %d, but the keyring's is %d, so the keys changed "+
+				"after the keyring was opened. Open the keyring again", stored.primary, old.primary)
 		}
-		retired, err := q.RetireDataKey(ctx, int64(old))
+		h, id, err := addPrimary(keyset.NewManagerFromHandle(stored.handle))
 		if err != nil {
 			return err
 		}
-		if retired != 1 {
-			return fmt.Errorf("the database changed %d rows, not 1, to retire the data key %d, so Pisati undid the "+
-				"change", retired, old)
-		}
-		if id, dk, err = k.addKey(ctx, q); err != nil {
-			return err
-		}
-		key, err := jobs.NewIdempotencyKey(reencryptKind + " " + strconv.FormatUint(uint64(id), 10))
+		row, err := writeKeyset(k.mainKey, h)
 		if err != nil {
 			return err
 		}
-		added, err := jobs.Enqueue(ctx, q, jobs.Job{Kind: kind, Payload: id.bytes(), Key: key})
+		if err := updateKeyset(ctx, q, row); err != nil {
+			return err
+		}
+		if next, err = newKeys(h); err != nil {
+			return explain.New(err, "Pisati cannot use the data keys it made, %s", bug)
+		}
+		added, err := j.InsertTx(ctx, tx, ReencryptArgs{KeyID: uint32(id)})
 		if err == nil && !added {
-			// No key's ID is used twice, so this is a bug: say so, rather
-			// than leave the fields under the old key with no job to move
-			// them.
+			// No key's ID is used twice, as no key is ever deleted from
+			// the keyset, so this is a bug: say so, rather than leave the
+			// fields under the old key with no job to move them.
 			err = fmt.Errorf("a %s job for the data key %d is in the queue already, %s", reencryptKind, id, bug)
 		}
 		return err
@@ -182,7 +192,7 @@ func Rotate(ctx context.Context, s *store.Store, k *Keyring) error {
 	}
 	// Installed only now: a value sealed under a key whose transaction
 	// then failed would have no key left to open it.
-	k.install(id, dk)
+	k.install(next)
 	return nil
 }
 
@@ -217,28 +227,29 @@ func (f Field) Assoc(id int64) []byte {
 	return strconv.AppendInt(b, id, 10)
 }
 
-// check returns an error wrapping ErrInvalid unless each of f's names is
-// an identifier: a lower-case ASCII letter or underscore, then any of
-// those and digits.
-func (f Field) check() error {
+// check returns an error wrapping ErrInvalid, naming fn, the function f
+// was given to, unless each of f's names is an identifier: a lower-case
+// ASCII letter or underscore, then any of those and digits.
+func (f Field) check(fn string) error {
 	for _, n := range []struct{ what, name string }{
 		{"table", f.Table}, {"ID column", f.IDColumn}, {"column", f.Column},
 	} {
 		if !identifier.MatchString(n.name) {
-			return explain.New(ErrInvalid, "crypto.NewReencrypter was given a Field whose %s name, %q, is not a lower-case "+
-				"letter or underscore followed by lower-case letters, digits and underscores, %s", n.what, n.name, bug)
+			return explain.New(ErrInvalid, "%s was given a Field whose %s name, %q, is not a lower-case letter or "+
+				"underscore followed by lower-case letters, digits and underscores, %s", fn, n.what, n.name, bug)
 		}
 	}
 	return nil
 }
 
-// Reencrypter runs the crypto.reencrypt job, which re-seals the values of
-// the fields registered with it under the current data key. Make one
-// with NewReencrypter, once, at start. The zero Reencrypter has no keyring:
-// its Handle fails permanently.
+// Reencrypter is River's worker of the crypto.reencrypt job, which
+// re-seals the values of the fields registered with it under the current
+// data key. Make one with NewReencrypter, once, at start, and register it
+// with River (river.AddWorkerSafely). The zero Reencrypter has no keyring:
+// its Work fails, cancelling the job.
 type Reencrypter struct {
+	river.WorkerDefaults[ReencryptArgs]
 	keyring *Keyring
-	kind    jobs.Kind
 	fields  []registered
 }
 
@@ -250,8 +261,8 @@ type registered struct {
 	// after an ID. They are two, not one with an optional ID: SQLite seeks
 	// by the ID only when the condition on it is plain, and would read
 	// every row before it in each batch otherwise. reseal writes one
-	// row's value.
-	first, next, reseal string
+	// row's value, and anyValue reports whether any row holds one.
+	first, next, reseal, anyValue string
 }
 
 // NewReencrypter returns the Reencrypter of k, for fields: the registry
@@ -267,7 +278,7 @@ func NewReencrypter(k *Keyring, fields ...Field) (*Reencrypter, error) {
 	regs := make([]registered, 0, len(fields))
 	seen := map[[2]string]bool{}
 	for _, f := range fields {
-		if err := f.check(); err != nil {
+		if err := f.check("crypto.NewReencrypter"); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -280,12 +291,10 @@ func NewReencrypter(k *Keyring, fields ...Field) (*Reencrypter, error) {
 		seen[where] = true
 		regs = append(regs, register(f))
 	}
-	kind, err := jobs.NewKind(reencryptKind)
-	errs = append(errs, err)
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Reencrypter{keyring: k, kind: kind, fields: regs}, nil
+	return &Reencrypter{keyring: k, fields: regs}, nil
 }
 
 // register returns f with its statements. f's names are identifiers, as
@@ -295,56 +304,48 @@ func register(f Field) registered {
 	selected := "SELECT " + id + ", " + col + " FROM " + table + " WHERE "
 	pending := col + " IS NOT NULL AND substr(" + col + ", 1, " + strconv.Itoa(headerSize) + ") <> ?"
 	return registered{
-		Field:  f,
-		first:  selected + pending + " ORDER BY " + id + " LIMIT ?",
-		next:   selected + id + " > ? AND " + pending + " ORDER BY " + id + " LIMIT ?",
-		reseal: "UPDATE " + table + " SET " + col + " = ? WHERE " + id + " = ?",
+		Field:    f,
+		first:    selected + pending + " ORDER BY " + id + " LIMIT ?",
+		next:     selected + id + " > ? AND " + pending + " ORDER BY " + id + " LIMIT ?",
+		reseal:   "UPDATE " + table + " SET " + col + " = ? WHERE " + id + " = ?",
+		anyValue: "SELECT EXISTS (SELECT 1 FROM " + table + " WHERE " + col + " IS NOT NULL)",
 	}
 }
 
-// Kind returns the kind of job the Reencrypter runs, crypto.reencrypt, to
-// give the Worker as the key of Handle.
-func (r *Reencrypter) Kind() jobs.Kind {
-	if r == nil {
-		return jobs.Kind{}
-	}
-	return r.kind
-}
-
-// Handle runs a crypto.reencrypt job, whose payload is the four-byte ID of
-// the data key Rotate made. It re-seals, under the keyring's current key,
-// each value of each registered field that is sealed under another, with
-// the Field's Assoc for its row, in batches of up to 100 rows, each in an
-// IMMEDIATE transaction of its own. So it can stop at any point and be
-// run again: what it committed stays done, and what it did not is
-// pending still. It makes passes over each field until one re-seals
-// nothing, so that a value written under the old key while a pass ran is
-// caught by the next, and running it again changes nothing.
+// Work runs a crypto.reencrypt job, for the data key job.Args.KeyID, which
+// Rotate made. It re-seals, under the keyring's current key, each value of
+// each registered field that is sealed under another, with the Field's
+// Assoc for its row, in batches of up to 100 rows, each in an IMMEDIATE
+// transaction of its own. So it can stop at any point and be run again:
+// what it committed stays done, and what it did not is pending still. It
+// makes passes over each field until one re-seals nothing, so that a value
+// written under the old key while a pass ran is caught by the next, and
+// running it again changes nothing.
 //
-// A job done does not mean that no value is left under a retired key: a
+// A job done does not mean that no value is left under an older key: a
 // writer that sealed a value under the old key before Rotate switched the
 // keyring, and wrote it after the last pass went by its row, leaves it
 // there. Such a value still opens, as no data key is ever deleted, and
 // the job of the next rotation re-seals it.
 //
 // A value that no key in the keyring opens, under its row's Assoc, is
-// left as it is, and once every other is re-sealed Handle fails, naming
-// the field and how many, so that the job is tried again and, failing
-// still, lands in the dead letter for an operator to see. A payload that
-// is no key ID fails permanently. A key the keyring does not hold, as when
-// another process rotated it, fails for a later try, once Pisati restarts
-// with it.
-func (r *Reencrypter) Handle(ctx context.Context, payload []byte) error {
+// left as it is, and once every other is re-sealed Work fails, naming the
+// field and how many, so that the job is tried again and, failing still,
+// is discarded for an operator to see. A key the keyring does not hold, as
+// when another process rotated it, fails for a later try, once Pisati
+// restarts with it. A Reencrypter that NewReencrypter did not make, or no
+// job, is a bug, which trying again would only repeat: Work's error then
+// cancels the job (river.JobCancel).
+func (r *Reencrypter) Work(ctx context.Context, job *river.Job[ReencryptArgs]) error {
 	if r == nil || r.keyring == nil {
-		return &jobs.Permanent{Err: explain.New(nil, "The re-encryption job ran on a crypto.Reencrypter that "+
-			"crypto.NewReencrypter did not make, %s", bug)}
+		return river.JobCancel(explain.New(nil, "The re-encryption job ran on a crypto.Reencrypter that "+
+			"crypto.NewReencrypter did not make, %s", bug))
 	}
-	if len(payload) != 4 {
-		return &jobs.Permanent{Err: explain.New(nil, "The re-encryption job's payload is %s long, but it must be the "+
-			"4-byte ID of a data key, so the job cannot run", explain.Bytes(int64(len(payload))))}
+	if job == nil {
+		return river.JobCancel(explain.New(nil, "The re-encryption job ran with no job, %s", bug))
 	}
-	target := keyID(binary.BigEndian.Uint32(payload))
-	if _, ok := r.keyring.key(target); !ok {
+	target := keyID(job.Args.KeyID)
+	if ks, _ := r.keyring.current(); !ks.holds(target) {
 		return explain.New(nil, "The re-encryption job is for the data key %d, which this Pisati has not loaded, as "+
 			"the key was made after this Pisati loaded its keys. The job can run once pisati serve restarts", target)
 	}
@@ -407,8 +408,8 @@ type batchResult struct {
 func (r *Reencrypter) batch(ctx context.Context, f registered, after sql.NullInt64) (batchResult, error) {
 	var res batchResult
 	err := inTx(ctx, r.keyring.store.DB(), func(tx *sql.Tx) error {
-		id, _ := r.keyring.currentKey()
-		header := append([]byte{version}, id.bytes()...)
+		ks, _ := r.keyring.current()
+		header := ks.header()
 		var rows *sql.Rows
 		var err error
 		if after.Valid {

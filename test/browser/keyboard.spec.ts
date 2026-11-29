@@ -6,42 +6,8 @@
 
 import type { Locator, Page } from "@playwright/test";
 
-import { expect, test } from "./fixtures.ts";
-
-/**
- * The key that moves focus to the next item. Safari's Tab skips links
- * unless its reader asks otherwise, and Option-Tab reaches every item,
- * so in WebKit Option-Tab is the reader's key for the whole order.
- */
-function nextKey(browserName: string): string {
-  return browserName === "webkit" ? "Alt+Tab" : "Tab";
-}
-
-/**
- * Presses key once for each of items, and fails unless each press moves
- * focus to the next of them. Each press needs the one before it, so they
- * go one at a time.
- */
-async function expectFocusOrder(page: Page, key: string, items: readonly Locator[]): Promise<void> {
-  const [item, ...rest] = items;
-  if (item === undefined) {
-    return;
-  }
-  await page.keyboard.press(key);
-  await expect(item).toBeFocused();
-  await expectFocusOrder(page, key, rest);
-}
-
-/** What every page's header holds, in order. */
-function header(page: Page): Locator[] {
-  return [
-    page.getByRole("link", { name: "Skip to content" }),
-    page.getByRole("link", { name: "Pisati" }),
-    page.getByRole("button", { name: "Light" }),
-    page.getByRole("button", { name: "Dark" }),
-    page.getByRole("button", { name: "Auto" }),
-  ];
-}
+import { expect, expectScreenshot, test } from "./fixtures.ts";
+import { expectFocusOrder, header, nextKey } from "./focus.ts";
 
 /** A page, and what its main content holds that focus reaches, in order. */
 interface Ordered {
@@ -94,7 +60,7 @@ test("the skip link shows when focused, and moves focus to the content", async (
   await page.keyboard.press(nextKey(browserName));
   await expect(skip).toBeFocused();
   await expect(skip).toBeInViewport({ ratio: 1 });
-  await expect(page).toHaveScreenshot("sign-in-skip-link.png");
+  await expectScreenshot(page, "sign-in-skip-link.png");
 
   await page.keyboard.press("Enter");
   await page.keyboard.press(nextKey(browserName));

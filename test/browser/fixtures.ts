@@ -6,7 +6,9 @@
 // of the front end that go:embed compiled into it. Each test gets a new
 // one, with a state directory of its own and free loopback ports, so that
 // no two tests share a database, a limiter's buckets or a port, and the
-// browser visits the base URL Pisati is set to.
+// browser visits the base URL Pisati is set to. Each is given a setup
+// token, so that its pages serve while it has no owner, unless the test
+// asks for none.
 
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -14,14 +16,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
+import {
+  test as base,
+  expect,
+  type BrowserContext,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
 
-import { serve, type Pisati } from "./pisati.ts";
+import { shooting, shot, violationsOf, watchViolations } from "./cspwatch.ts";
+
+import { serve, type Host, type Pisati, type SetUp } from "./pisati.ts";
+import { startProvider, type Provider, type User as ProviderUser } from "./provider.ts";
+import type { User } from "./users.ts";
 
 /** The options the configuration sets for every test. */
 export interface Options {
   /** The pisati binary to serve, which just browser builds. */
   readonly pisatiBinary: string;
+  /**
+   * The browserseed binary, which just browser builds beside it, and
+   * which hashes the test's users' passwords as Pisati does.
+   */
+  readonly seedBinary: string;
 }
 
 /** Attaches what Pisati logged in dir to the test, if it logged at all. */
@@ -34,21 +52,82 @@ async function attachLog(testInfo: TestInfo, dir: string): Promise<void> {
 }
 
 /**
- * The browser tests' test: each gets a Pisati of its own, pisati, whose
- * URL is the test's baseURL, so that page.goto("/login") visits it.
+ * What Pisati logs when an account's security log is not as Pisati wrote
+ * it, which it checks each time the sign-in and security page lists one.
  */
-export const test = base.extend<{ pisati: Pisati }, Options>({
+const chainBroken = "security log no longer matches what Pisati wrote";
+
+/**
+ * Fails the test when the Pisati that served it, in dir, logged that an
+ * account's security log no longer matches what it wrote: every account
+ * the suite makes, the ones written before Pisati starts among them, has
+ * a log Pisati itself began, so a page that lists one finds it whole.
+ * What it logged is attached to the test that fails.
+ */
+async function expectChainsHeld(testInfo: TestInfo, dir: string): Promise<void> {
+  const path = join(dir, "pisati.log");
+  const logged = existsSync(path) ? await readFile(path, "utf8") : "";
+  if (logged.includes(chainBroken)) {
+    await attachLog(testInfo, dir);
+  }
+  expect(logged, "Pisati's log").not.toContain(chainBroken);
+}
+
+/**
+ * The browser tests' test: each gets a Pisati of its own, pisati, whose
+ * URL is the test's baseURL, so that page.goto("/login") visits it, and
+ * which starts with the users the test asks for, with test.use, none by
+ * default, and a setup token, unless the test asks for setUp "none". It
+ * is served at 127.0.0.1, unless the test asks for host "localhost", as a
+ * test of passkeys does. newContext opens another browser context at it,
+ * as a second browser, watched for content-security-policy violations as
+ * the test's own context is.
+ */
+export const test = base.extend<
+  {
+    pisati: Pisati;
+    users: readonly User[];
+    setUp: SetUp;
+    host: Host;
+    providerUser: ProviderUser | null;
+    provider: Provider | null;
+    newContext: () => Promise<BrowserContext>;
+  },
+  Options
+>({
   pisatiBinary: ["", { option: true, scope: "worker" }],
-  pisati: async ({ pisatiBinary }, use, testInfo) => {
-    if (pisatiBinary === "") {
-      throw new Error("no pisati binary: run the suite with just browser, which builds one");
+  seedBinary: ["", { option: true, scope: "worker" }],
+  users: [[], { option: true }],
+  setUp: ["token", { option: true }],
+  host: ["127.0.0.1", { option: true }],
+  providerUser: [null, { option: true }],
+  // A fake OIDC provider on loopback, when the test asks for one with
+  // providerUser, which its Pisati signs in with; none otherwise.
+  provider: async ({ providerUser }, use) => {
+    if (providerUser === null) {
+      await use(null);
+      return;
+    }
+    const provider = await startProvider(providerUser);
+    try {
+      await use(provider);
+    } finally {
+      await provider.close();
+    }
+  },
+  pisati: async ({ pisatiBinary, seedBinary, users, setUp, host, provider }, use, testInfo) => {
+    if (pisatiBinary === "" || seedBinary === "") {
+      throw new Error(
+        "no pisati or browserseed binary: run the suite with just browser, which builds both",
+      );
     }
     const dir = await mkdtemp(join(tmpdir(), "pisati-browser-"));
     try {
-      await serve(pisatiBinary, dir, use);
+      await serve(pisatiBinary, seedBinary, dir, { users, setUp, host, oidc: provider }, use);
       if (testInfo.status !== testInfo.expectedStatus) {
         await attachLog(testInfo, dir);
       }
+      await expectChainsHeld(testInfo, dir);
     } catch (error) {
       // Pisati failed, starting or stopping, and the test's own status
       // does not show that yet: what Pisati logged says why.
@@ -61,9 +140,56 @@ export const test = base.extend<{ pisati: Pisati }, Options>({
   baseURL: async ({ pisati }, use) => {
     await use(pisati.url);
   },
+  // Every page of the test's context reports each content-security-policy
+  // violation the browser raises (cspwatch.ts), and the test fails if there
+  // was one, so that a script, style or other load the policy refuses
+  // shows here.
+  context: async ({ context }, use) => {
+    await watchViolations(context);
+    await use(context);
+    expect(await violationsOf(context), "content-security-policy violations").toEqual([]);
+  },
+  // Each further context the test opens, as a second browser, at the
+  // test's Pisati, watched as the test's own context is; any the test left
+  // open is closed after.
+  newContext: async ({ browser, baseURL }, use) => {
+    const opened: BrowserContext[] = [];
+    await use(async () => {
+      const context = await browser.newContext({ baseURL: baseURL ?? "" });
+      await watchViolations(context);
+      opened.push(context);
+      return context;
+    });
+    const seen = await Promise.all(opened.map((context) => violationsOf(context)));
+    await Promise.all(opened.map((context) => context.close()));
+    expect(seen.flat(), "content-security-policy violations in another context").toEqual([]);
+  },
 });
 
 export { expect };
+
+/**
+ * Fails the test unless page looks as the baseline named image shows it,
+ * the whole page when options say fullPage, with the elements options
+ * mask hidden. The violations the browser raises meanwhile are not
+ * counted: WebKit reports the style element Playwright adds to hide the
+ * text caret.
+ */
+export async function expectScreenshot(
+  page: Page,
+  image: string,
+  options?: { readonly fullPage: boolean; readonly mask?: readonly Locator[] },
+): Promise<void> {
+  await shooting(page);
+  try {
+    await expect(page).toHaveScreenshot(image, {
+      fullPage: options?.fullPage ?? false,
+      mask: [...(options?.mask ?? [])],
+    });
+  } finally {
+    await shot(page);
+  }
+}
 
 /** The theme cookie's name, which the theme switch sets. */
 export const themeCookie = "pisati-theme";
