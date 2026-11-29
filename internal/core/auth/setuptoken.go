@@ -29,6 +29,9 @@ var (
 	// ErrSetupTokenZero is a setup token whose bytes are all zero, which
 	// no random source gives.
 	ErrSetupTokenZero = errors.New("the setup token's bytes are all zero")
+	// ErrSetupTokenCarriageReturn is a setup token whose line ends with a
+	// carriage return, as some editors on Windows write one.
+	ErrSetupTokenCarriageReturn = errors.New("the setup token's line ends with a carriage return")
 )
 
 // SetupToken is the secret the operator gives Pisati, in a file, so that
@@ -49,7 +52,8 @@ type SetupToken struct {
 // ParseSetupToken returns the setup token text holds, as the operator
 // writes one: at least SetupTokenMinBytes bytes in base64, of the standard
 // alphabet or the URL one, padded or not, with one newline after it or
-// none, as openssl rand -base64 32 writes it. Any other line break, a
+// none, as openssl rand -base64 32 writes it. A carriage return at the
+// end of its line is ErrSetupTokenCarriageReturn. Any other line break, a
 // space, a character of neither alphabet, characters of both, padding out
 // of place, and bits the last character leaves unused set, are
 // ErrSetupTokenForm; fewer bytes, ErrSetupTokenShort; bytes that are all
@@ -71,6 +75,9 @@ func ParseSetupToken(text []byte) (SetupToken, error) {
 // them, in a slice of its own, or ParseSetupToken's error.
 func decodeSetupToken(text []byte) ([]byte, error) {
 	text, _ = bytes.CutSuffix(text, []byte("\n"))
+	if bytes.HasSuffix(text, []byte("\r")) {
+		return nil, ErrSetupTokenCarriageReturn
+	}
 	// base64 skips line breaks wherever they are: any left is refused, so
 	// that a token is read from its one line alone.
 	if bytes.ContainsAny(text, "\r\n") {

@@ -76,7 +76,9 @@ func TestParseSetupToken(t *testing.T) {
 		{"a newline alone", "\n", auth.ErrSetupTokenShort},
 		{"not base64!", "not base64!", auth.ErrSetupTokenForm},
 		{"two newlines after it", std + "\n\n", auth.ErrSetupTokenForm},
-		{"a carriage return and a newline after it", std + "\r\n", auth.ErrSetupTokenForm},
+		{"a carriage return and a newline after it", std + "\r\n", auth.ErrSetupTokenCarriageReturn},
+		{"a carriage return alone after it", std + "\r", auth.ErrSetupTokenCarriageReturn},
+		{"a carriage return inside it", std[:20] + "\r" + std[20:], auth.ErrSetupTokenForm},
 		{"a newline inside it", std[:20] + "\n" + std[20:], auth.ErrSetupTokenForm},
 		{"a space before it", " " + std, auth.ErrSetupTokenForm},
 		{"a space after it", std + " ", auth.ErrSetupTokenForm},
@@ -210,8 +212,12 @@ func FuzzParseSetupToken(f *testing.F) {
 		}
 		b, decodes := decodeLeniently(text)
 		if err != nil {
-			if err != auth.ErrSetupTokenShort && err != auth.ErrSetupTokenForm && err != auth.ErrSetupTokenZero { //nolint:errorlint // its sentinels come unwrapped, as its doc says
-				t.Fatalf("ParseSetupToken(%q) error %v, which is none of its three", text, err)
+			if err != auth.ErrSetupTokenShort && err != auth.ErrSetupTokenForm && err != auth.ErrSetupTokenZero && //nolint:errorlint // its sentinels come unwrapped, as its doc says
+				err != auth.ErrSetupTokenCarriageReturn { //nolint:errorlint // as above
+				t.Fatalf("ParseSetupToken(%q) error %v, which is none of its four", text, err)
+			}
+			if err == auth.ErrSetupTokenCarriageReturn && !bytes.HasSuffix(bytes.TrimSuffix(text, []byte("\n")), []byte("\r")) { //nolint:errorlint // as above
+				t.Fatalf("ParseSetupToken(%q) found a carriage return ending its line, but none does", text)
 			}
 			if tok.Configured() || tok.Matches(string(text)) {
 				t.Fatalf("ParseSetupToken(%q) refused it with %v, but gave a token", text, err)

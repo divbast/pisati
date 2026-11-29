@@ -6,11 +6,14 @@ package main
 import (
 	"encoding/base64"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/divbast/pisati/internal/config"
 
 	"github.com/divbast/pisati/internal/core/account"
 )
@@ -355,5 +358,24 @@ func TestServeTellsOfPasskeysOff(t *testing.T) {
 		if want == 1 && (found[0]["level"] != "INFO" || found[0]["setting"] != "server.base_url (PISATI_SERVER_BASE_URL)") {
 			t.Errorf("serve at %s logged %v, want it at info, naming the setting", base, found)
 		}
+	}
+}
+
+// TestSetupTokenFileAtATokenLikePath: a setup token file whose path reads
+// as a setup token, as a path of base64's letters alone may, is read when
+// a file is there, and refused as the token itself only when none is.
+func TestSetupTokenFileAtATokenLikePath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	name := base64.StdEncoding.EncodeToString([]byte("a file name that reads as a token"))
+	log := slog.New(slog.DiscardHandler)
+	if _, err := loadSetupToken(t.Context(), config.FromFile{Path: name}, nil, log); err == nil ||
+		!strings.Contains(err.Error(), "reads as a setup token") {
+		t.Errorf("with no file there: %v, want it refused as the token itself", err)
+	}
+	writeMode(t, filepath.Join(dir, name), base64.StdEncoding.EncodeToString([]byte("a setup token of 32 bytes, at least"))+"\n",
+		0o400)
+	if tok, err := loadSetupToken(t.Context(), config.FromFile{Path: name}, nil, log); err != nil || !tok.Configured() {
+		t.Errorf("with a file there: %t, %v; want the token it holds", tok.Configured(), err)
 	}
 }

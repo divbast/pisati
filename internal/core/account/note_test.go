@@ -36,6 +36,12 @@ func TestParseNote(t *testing.T) {
 		{name: "a delete", in: "a\x7fb", err: account.ErrNoteForm},
 		{name: "a C1 control", in: "a\u0085b", err: account.ErrNoteForm},
 		{name: "a lone control", in: "\x07", err: account.ErrNoteForm},
+		{name: "a carriage return alone", in: "a\rb", err: account.ErrNoteForm},
+		{name: "a carriage return at the end", in: "a\r", err: account.ErrNoteForm},
+		{name: "a right-to-left override", in: "abc\u202edef", err: account.ErrNoteForm},
+		{name: "a left-to-right isolate", in: "abc\u2066def", err: account.ErrNoteForm},
+		{name: "a zero width space", in: "a\u200bb", err: account.ErrNoteForm},
+		{name: "an emoji of a family, joined", in: "\U0001F468\u200d\U0001F469\u200d\U0001F467"},
 	} {
 		got, err := account.ParseNote(c.in)
 		if c.err != nil {
@@ -53,19 +59,40 @@ func TestParseNote(t *testing.T) {
 	}
 }
 
+// forbiddenInNote reports whether s holds what no note holds: a control
+// character but a tab, a line feed, or a carriage return before a line
+// feed; or a format character, the marks that change the order text is
+// shown in among them, but the joiners an emoji is made of.
+func forbiddenInNote(s string) bool {
+	rs := []rune(s)
+	for i, r := range rs {
+		switch {
+		case r == '\r' && (i+1 == len(rs) || rs[i+1] != '\n'):
+			return true
+		case unicode.IsControl(r) && !strings.ContainsRune("\t\n\r", r):
+			return true
+		case unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d':
+			return true
+		}
+	}
+	return false
+}
+
 // FuzzParseNote: a note taken is valid UTF-8, of 1 to 500 characters, not
 // all white space, with no control character but tabs and line breaks,
 // and kept as it was given, so that it parses to itself; a note refused
 // is refused for a reason it has, with one of the three errors.
 func FuzzParseNote(f *testing.F) {
-	for _, s := range []string{"a", "", " ", "caf\xe9", "a\x00", "a\r\nb", strings.Repeat("a", 501), strings.Repeat("é", 500)} {
+	for _, s := range []string{
+		"a", "", " ", "caf\xe9", "a\x00", "a\r\nb", "a\rb", "a\u202e", strings.Repeat("a", 501), strings.Repeat("é", 500),
+	} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		n, err := account.ParseNote(s)
 		chars := utf8.RuneCountInString(s)
 		blank := strings.TrimSpace(s) == ""
-		control := strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) && !strings.ContainsRune("\t\n\r", r) })
+		control := forbiddenInNote(s)
 		switch {
 		case err == nil:
 			if !utf8.ValidString(s) || chars < 1 || chars > account.MaxNoteChars || blank || control {

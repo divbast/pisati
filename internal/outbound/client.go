@@ -87,22 +87,35 @@ func (o Options) problems() []error {
 	return errs
 }
 
-// Client is a client for outbound requests: an address-checked client,
-// which refuses private and reserved addresses, and bounds how long an
-// exchange takes and how much of an answer it reads. Make one with New; it is safe for
-// concurrent use. The zero Client sends nothing: its Do returns
-// an error.
+// Client is a client for outbound requests, which refuses private and
+// reserved addresses. Make one with New; it is safe for concurrent use.
+// The zero Client sends nothing: its Do returns an error. A Client:
+//   - sends only http and https URLs;
+//   - connects only to addresses outside the ranges below: a host's
+//     addresses are looked up as each connection is made, the refused
+//     ones skipped, and the rest tried in turn, each given Timeout divided
+//     by how many are left, so that one that never answers leaves time for
+//     the others, and a name whose answer changes between lookups is
+//     checked on every connection it makes;
+//   - reads an IPv4-mapped address (::ffff:0:0/96), the way a dual-stack
+//     socket spells IPv4, as the IPv4 address it maps;
+//   - checks each redirect as a request, and follows one as net/http does:
+//     a 301, 302 or 303 sends the next request as a GET with no body, and
+//     a 307 or 308 with the method and the body of the one before;
+//   - checks a request to Options.Exempt's host and port for its scheme
+//     alone, and connects it to any of its addresses; checks a redirect
+//     from that host to any other as any request; and refuses a redirect
+//     onto it from any other host, as only a request that begins there is
+//     exempt;
+//   - bounds how long an exchange takes and how much of an answer it
+//     reads, and takes a response's header of up to 64 KiB;
+//   - uses no proxy, whatever the environment says.
 //
-// It sends only http and https URLs, and connects only to addresses
-// outside the ranges it refuses: private, shared, loopback, link-local,
-// multicast and reserved ones, and every range IANA's two special-purpose
-// registries list, the deprecated ones included. Four of the globally
-// reachable ones serve only the AS112 DNS sink and AMT multicast
-// tunnelling, never the web. One is read as the IPv4 address it maps: an
-// IPv4-mapped address (::ffff:0:0/96), which is how a dual-stack socket
-// spells IPv4.
-// A range is refused whole, with the few globally reachable service
-// addresses some hold, none of which serves the web:
+// The ranges it refuses, each whole, with the few globally reachable
+// service addresses some hold, none of which serves the web: every range
+// IANA's two special-purpose registries list, the deprecated ones
+// included, and four globally reachable ones that serve only the AS112
+// DNS sink and AMT multicast tunnelling:
 //
 //   - IPv4: 0.0.0.0/8, which holds the unspecified address, 10.0.0.0/8,
 //     100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12,
@@ -123,18 +136,6 @@ func (o Options) problems() []error {
 //     address it embeds is refused above. A NAT64 address that embeds a
 //     public IPv4 address is allowed, so that an IPv6-only network can
 //     reach IPv4 hosts through its translator.
-//
-// The check is made as each connection is: a host's addresses are looked
-// up, the refused ones are skipped, and the rest are tried in turn, each
-// given Timeout divided by how many are left to try, so that one that
-// never answers leaves time for the others. A redirect is checked as the
-// request is, and connects through the same check, so a name whose
-// answer changes between lookups is checked on every connection it
-// makes. The one exception is Options.Exempt's host and port: a
-// request to it is checked for its scheme alone, and connects to any of
-// its addresses, while a redirect from it to anywhere else is checked as
-// any request is. No proxy is used, whatever the environment says. A
-// response's header may be up to 64 KiB.
 type Client struct {
 	client *http.Client
 	check  addressCheck
@@ -206,6 +207,13 @@ func New(o Options) (*Client, error) {
 					"told the guard to ask another URL instead, and the guard follows no more than %s",
 					count(int64(maxRedirects), "time", "times"),
 					count(int64(maxRedirects), "such answer", "such answers"))
+			}
+			// Only a request that begins at the exempt host is exempt: a
+			// redirect onto it from another host is refused, so that no
+			// other host can send a request through to it.
+			if c.exempt.coversURL(req.URL) && !c.exempt.coversURL(via[0].URL) {
+				return newError(ErrAddressRefused, "the request was redirected onto the host exempt from the address "+
+					"check from another host, and only a request that begins at that host is exempt")
 			}
 			return c.checkURL(req.URL)
 		},

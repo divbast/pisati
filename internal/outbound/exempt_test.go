@@ -39,6 +39,7 @@ func privateNames() map[string][]netip.Addr {
 	return map[string][]netip.Addr{
 		"idp.example":    {netip.MustParseAddr("10.0.0.5")},
 		"other.internal": {netip.MustParseAddr("10.0.0.5")},
+		"public.example": {netip.MustParseAddr("93.184.215.14")},
 	}
 }
 
@@ -106,6 +107,18 @@ func TestGuardedExemptHost(t *testing.T) {
 			if _, dialled := n.seen(); !slices.Equal(dialled, []netip.AddrPort{netip.MustParseAddrPort("10.0.0.5:8080")}) {
 				t.Errorf("a redirect to %s connected to %v, want the exempt host's 10.0.0.5:8080 alone", to, dialled)
 			}
+		}
+	})
+
+	t.Run("a redirect onto the exempt host from another is refused", func(t *testing.T) {
+		t.Parallel()
+
+		c, n := over(t, exempt(t, "http://idp.example:8080"), "http://idp.example:8080/hop/0")
+		if _, _, err := fetch(t.Context(), t, c, "http://public.example/to/0"); !errors.Is(err, outbound.ErrAddressRefused) {
+			t.Errorf("a redirect from public.example onto the exempt host: %v, want an error wrapping ErrAddressRefused", err)
+		}
+		if _, dialled := n.seen(); slices.Contains(dialled, netip.MustParseAddrPort("10.0.0.5:8080")) {
+			t.Errorf("the redirect connected to the exempt host, %v", dialled)
 		}
 	})
 

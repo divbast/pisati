@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"os"
 	"strings"
 
 	"github.com/divbast/pisati/internal/app"
@@ -62,8 +63,10 @@ func loadSetupToken(ctx context.Context, src config.SecretSource, creds fs.FS, l
 		return auth.SetupToken{}, fmt.Errorf("the setup token was to be generated, as only the main key ever is, which " +
 			"is a bug in Pisati")
 	case config.FromFile:
-		// A token pasted in place of its file's path would be shown.
-		if _, err := auth.ParseSetupToken([]byte(strings.TrimSpace(s.Path))); err == nil {
+		// A token pasted in place of its file's path would be shown. A
+		// path that exists is a path, whatever it reads as.
+		_, statErr := os.Lstat(s.Path)
+		if _, err := auth.ParseSetupToken([]byte(strings.TrimSpace(s.Path))); err == nil && errors.Is(statErr, fs.ErrNotExist) {
 			return auth.SetupToken{}, explain.New(nil, "%s reads as a setup token, not as the path of a file. Set it to the full "+
 				"path of the file that holds the setup token. Pisati does not show the value, because it may be the "+
 				"token itself", setupTokenSetting)
@@ -100,6 +103,10 @@ func loadSetupToken(ctx context.Context, src config.SecretSource, creds fs.FS, l
 	case errors.Is(err, auth.ErrSetupTokenZero):
 		return auth.SetupToken{}, &asWritten{err: explain.New(err, "the setup token in %s holds only zero bytes, which "+
 			"are not random. %s", in, setupTokenHow)}
+	case errors.Is(err, auth.ErrSetupTokenCarriageReturn):
+		return auth.SetupToken{}, &asWritten{err: explain.New(err, "the setup token in %s ends its line with a carriage "+
+			"return, as some editors on Windows write it. Save the file with a line feed alone at the end, or none. %s",
+			in, setupTokenHow)}
 	case errors.Is(err, auth.ErrSetupTokenForm):
 		return auth.SetupToken{}, &asWritten{err: explain.New(err, "the setup token in %s is not written in base64, on "+
 			"one line. Pisati does not show what it holds. %s", in, setupTokenHow)}

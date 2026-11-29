@@ -447,7 +447,7 @@ func TestRefusesBadKeyFiles(t *testing.T) {
 				{holding("two newlines", func(key []byte) []byte { return append(keyText(key), '\n') }, 0o400), crypto.ErrKeyFile, "openssl rand -base64 32"},
 				{holding("a carriage return", func(key []byte) []byte {
 					return append(keyText(key)[:44], '\r', '\n')
-				}, 0o400), crypto.ErrKeyFile, "openssl rand -base64 32"},
+				}, 0o400), crypto.ErrKeyFile, "carriage return"},
 				{holding("a space for the newline", func(key []byte) []byte {
 					return append(keyText(key)[:44], ' ')
 				}, 0o400), crypto.ErrKeyFile, "openssl rand -base64 32"},

@@ -319,3 +319,22 @@ func TestLoadClientSecret(t *testing.T) {
 		t.Error("the log holds the client secret")
 	}
 }
+
+// TestServeReportsBothSecretFiles: a setup token file and a client secret
+// file that serve cannot use are both refused at one start, before the
+// state directory is touched, each on a line of its own.
+func TestServeReportsBothSecretFiles(t *testing.T) {
+	s := newSite(t)
+	s.env["PISATI_SETUP_TOKEN_FILE"] = writeSetupToken(t, "\n", 0o400)
+	withProvider(s, "https://id.example.org", writeClientSecret(t, "\n", 0o400))
+	holdPorts(t, s)
+	r := s.run(t, "serve")
+	for _, want := range []string{"the setup token", "the client secret file"} {
+		if !strings.Contains(r.stderr, want) {
+			t.Errorf("serve's refusal does not tell of %s:\n%s", want, r.stderr)
+		}
+	}
+	if r.code != 1 {
+		t.Errorf("serve = %d, want 1", r.code)
+	}
+}

@@ -97,15 +97,12 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 
 	warnWithoutProxy(ctx, cfg.Server, log)
 	// Read before the state directory is touched, so that a token refused
-	// leaves nothing done.
-	token, err := loadSetupToken(ctx, cfg.Setup.Token, creds, log)
-	if err != nil {
-		return ignoreStop(ctx, err)
-	}
-	// The OIDC provider's client secret, the zero Secret with no provider,
-	// read before the state directory too.
-	secret, err := loadClientSecret(ctx, cfg.OIDC.ClientSecret, creds, log)
-	if err != nil {
+	// leaves nothing done; and the OIDC provider's client secret, the zero
+	// Secret with no provider, beside it, so that one start reports what is
+	// wrong with both.
+	token, tokenErr := loadSetupToken(ctx, cfg.Setup.Token, creds, log)
+	secret, secretErr := loadClientSecret(ctx, cfg.OIDC.ClientSecret, creds, log)
+	if err := errors.Join(tokenErr, secretErr); err != nil {
 		return ignoreStop(ctx, err)
 	}
 

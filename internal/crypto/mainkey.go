@@ -334,7 +334,7 @@ func loadCredential(ctx context.Context, creds fs.FS, name string, log *slog.Log
 func keyRules(where string, named namedKind) secretfile.Rules {
 	return secretfile.Rules{
 		// A key file holds the key and, at most, one newline after it.
-		Max:   keyChars + 1,
+		Max:   keyChars + 2,
 		Check: func(fi fs.FileInfo) error { return checkSize(fi.Size(), where) },
 		Refuse: func(p secretfile.Problem) error {
 			switch p := p.(type) {
@@ -360,6 +360,11 @@ func keyRules(where string, named namedKind) secretfile.Rules {
 // keyIn returns the key text holds, as a key file a caller has read does,
 // or an error wrapping ErrKeyFile that does not show what it holds.
 func keyIn(text []byte, where string) ([keySize]byte, error) {
+	if bytes.HasSuffix(text, []byte("\r\n")) || bytes.HasSuffix(text, []byte("\r")) {
+		return [keySize]byte{}, explain.New(ErrKeyFile, "Pisati cannot use %s, because its line ends with a carriage "+
+			"return, as some editors on Windows write it. Save it with a line feed alone at the end, or none. %s. Pisati "+
+			"does not show what the file holds", where, keyFormat)
+	}
 	key, ok := parseKey(text)
 	if !ok {
 		return [keySize]byte{}, notAKey(where)
@@ -374,9 +379,10 @@ func notAKey(where string) error {
 }
 
 // checkSize returns an error wrapping ErrKeyFile unless n is a key file's
-// size: 44 bytes, or 45 with a newline.
+// size: 44 bytes, or 45 with a newline; or 46, which keyIn then judges,
+// as a line ended with a carriage return and a newline is refused for that.
 func checkSize(n int64, where string) error {
-	if n != keyChars && n != keyChars+1 {
+	if n != keyChars && n != keyChars+1 && n != keyChars+2 {
 		return explain.New(ErrKeyFile, "Pisati cannot use %s, because it holds %s, not 44 or 45 bytes. %s", where,
 			explain.Bytes(n), keyFormat)
 	}
