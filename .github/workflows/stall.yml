@@ -26,11 +26,11 @@ concurrency:
 jobs:
   stall:
     name: stall
-    uses: divbast/ci/.github/workflows/stall.yml@7fcc663c86befd41618be9fcefebc84fe0c701a1 # v4.29.0
+    uses: divbast/ci/.github/workflows/stall.yml@5a35010a14a01aab0f407b98b550cecf0eee2c49 # v5.5.0
     with:
       # No slots: they count the slots that should have published, and this
       # repository publishes nothing to ghcr.io.
-      checks: '["open","stuck","renovate","lookups"]'
+      checks: '["open","stuck","renovate","lookups","starved","flaky"]'
     # Everything stall.yml's job asks for, slots or not: a called job that
     # asks for more than its caller grants fails.
     permissions:

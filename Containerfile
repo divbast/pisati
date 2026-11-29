@@ -8,10 +8,10 @@ ARG PISATI_VERSION=0.1.0
 # built.
 #
 # The newest stable Go. Only the binary leaves this stage.
-ARG GO_IMAGE=dhi.io/golang:1.27.4-debian13-dev@sha256:a56385e6b77b61ccaf807d5ea72d8593ad7a390fdd1c6552c4e127a90730b05f
+ARG GO_IMAGE=dhi.io/golang:1.27.4-debian13-dev@sha256:c5c02f15e0fd96999d48d70545b7c76b7080caebc9367680812d5244ac316bee
 # Node's LTS, in the -dev variant, which builds the stylesheets and
 # scripts under web/. Only the build's output leaves this stage.
-ARG NODE_IMAGE=dhi.io/node:26.13.1-debian13-dev@sha256:a54772ee91034c3340109381226e45b7fb0ede548518ed7b8bfa0d5e5b64b2a0
+ARG NODE_IMAGE=dhi.io/node:26.13.1-debian13-dev@sha256:d4d70223ec5fa176c9f19eb98f8bdd14035b166c2dbfb75e4cc71ea44234f911
 # The runtime: Docker Hardened Images' static, since the binary is static,
 # with nothing in it but CA certificates, time zones and the nonroot user
 # 65532: no shell and no package manager.

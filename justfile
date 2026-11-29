@@ -96,25 +96,17 @@ go-gates: _modules-in-step _one-suppression
     go -C test/acceptance mod verify
     cd test/acceptance && golangci-lint run ./...
 
-# Renovate never reads test/acceptance, so a bump it makes of a module
-# both modules require moves the root module's alone, and the two would
-# drift apart unseen: goleak, which both test with, and go-sqlite3, the
-# SQLite driver Pisati keeps its database with and the acceptance suite
-# reads copies of that database with. Each that differs is named.
+# Renovate leaves test/acceptance alone, since its replace of
+# github.com/divbast/ci points at the checkout just setup makes, which
+# Renovate's clone lacks. After each Go update of the root module,
+# Renovate runs cmd/modsync instead, which gives test/acceptance the
+# root's version, and the root go.sum's lines, of each module both
+# require. This catches the two drifting apart all the same, as after a
+# change made by hand, and names each difference.
 
-# Fail unless both modules require the same goleak and go-sqlite3
-[script("mise", "exec", "--", "bash", "-euo", "pipefail")]
+# Fail unless test/acceptance has the root's version and go.sum lines of each module both require
 _modules-in-step:
-    status=0
-    for module in go.uber.org/goleak github.com/ncruces/go-sqlite3; do
-        root=$(go list -m -f '{{{{.Version}}' "${module}")
-        acceptance=$(go -C test/acceptance list -m -f '{{{{.Version}}' "${module}")
-        if [[ "${root}" != "${acceptance}" ]]; then
-            echo "${module##*/}: the root module requires ${module} ${root} and test/acceptance ${acceptance}; to match them: go -C test/acceptance get ${module}@${root} && go -C test/acceptance mod tidy" >&2
-            status=1
-        fi
-    done
-    exit "${status}"
+    go run ./cmd/modsync -check
 
 # //nolint is the one way to suppress a finding, and nolintlint holds it to
 # a named linter and a reason. This refuses, in any tracked file, every
