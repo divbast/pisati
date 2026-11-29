@@ -277,10 +277,13 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	title, content := msg.PageTitle(l, msg.SecurityTitle(l)), accountContent(l, v, levels)
 	p := s.page(r, title)
-	if v.password {
+	// The strength script reads the new password's field, which the page
+	// has only while a password signs in; the passkey script runs the
+	// ceremony that only an account that asks for a passkey is given.
+	if v.password && !v.noPassword {
 		p.password = assetOf(s.assets.PasswordTag)
 	}
-	if v.passkeys {
+	if v.passkeys && v.asks == app.AskPasskey {
 		s.renderWithPasskey(w, r, status, p, content)
 		return
 	}

@@ -246,7 +246,8 @@ func (s *Site) showCode(w http.ResponseWriter, r *http.Request, v codeView) {
 
 // showCodeWith answers with status and the second step's page that v
 // describes, which offers the account's passkey, while the site offers
-// passkeys, when the account the browser's second step is of holds one.
+// passkeys, when the account the browser's second step is of holds one:
+// only then does it load the passkey script.
 func (s *Site) showCodeWith(w http.ResponseWriter, r *http.Request, status int, v codeView) {
 	l := msg.English
 	if s.passkeys.Offered() {
@@ -262,7 +263,12 @@ func (s *Site) showCodeWith(w http.ResponseWriter, r *http.Request, status int, 
 			}
 		}
 	}
-	s.renderWithPasskey(w, r, status, s.page(r, msg.PageTitle(l, msg.SecondStepTitle(l))), codeForm(l, v))
+	p := s.page(r, msg.PageTitle(l, msg.SecondStepTitle(l)))
+	if v.passkeys {
+		s.renderWithPasskey(w, r, status, p, codeForm(l, v))
+		return
+	}
+	s.renderPage(w, r, status, p, codeForm(l, v))
 }
 
 // stepHoldsPasskey reports whether the account of the second step the

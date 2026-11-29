@@ -15,6 +15,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/httpx"
@@ -285,6 +286,57 @@ func TestPasskeyPagesCarryScript(t *testing.T) {
 			t.Errorf("%s's passkey script has the nonce %q and integrity %q; want the response's and the file's",
 				tc.target, nonce, integrity)
 		}
+	}
+}
+
+// TestScriptsOnlyWithTheirFields: a page loads the passkey script only
+// when it holds a ceremony, and the strength script only when it holds a
+// new password's field: the code page of an account with no passkey has
+// no ceremony, nor the security page of an account that asks for its
+// password before a change; the security page has no new password's
+// field while password sign-in is off.
+func TestScriptsOnlyWithTheirFields(t *testing.T) {
+	loads := func(doc *html.Node, file string) bool {
+		return len(byAttr(doc, "script", "src", "/static/"+file)) == 1
+	}
+	p := newPisati(t, options{})
+	alice := p.account("alice", account.RoleUser)
+	p.password(alice, phrase)
+	p.totp(alice)
+	pia := p.account("pia", account.RoleUser)
+	p.password(pia, phrase)
+	p.totp(pia)
+	p.passkey(pia)
+	full := p.signIn(pia, auth.MethodPasswordTOTP, firefoxOnMac)
+	for _, tc := range []struct {
+		name, account string
+		want          bool
+	}{
+		{"an account with no passkey", "alice", false},
+		{"an account with a passkey", "pia", true},
+	} {
+		flow, _ := setCookie(t, p.post("/login", fields(tc.account, phrase, "")), "__Host-flow")
+		_, doc := p.page("/login/code", http.StatusOK, flow)
+		if got := loads(doc, passkeyScript); got != tc.want {
+			t.Errorf("the code page of %s loads the passkey script: %t, want %t", tc.name, got, tc.want)
+		}
+	}
+	_, doc := p.page("/account", http.StatusOK, full)
+	if loads(doc, passkeyScript) {
+		t.Error("the security page of an account that asks for its password loads the passkey script")
+	}
+	if !loads(doc, passwordScript) {
+		t.Error("the security page with the form that changes the password loads no strength script")
+	}
+
+	off := newPisati(t, options{oidc: true, passwords: config.PasswordSignInOff})
+	ivy := off.account("ivy", account.RoleUser)
+	off.password(ivy, phrase)
+	off.totp(ivy)
+	off.passkey(ivy)
+	_, doc = off.page("/account", http.StatusOK, off.signIn(ivy, auth.MethodPasskey, firefoxOnMac))
+	if loads(doc, passwordScript) {
+		t.Error("the security page with password sign-in off, which has no new password's field, loads the strength script")
 	}
 }
 
