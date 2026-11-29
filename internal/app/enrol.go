@@ -597,7 +597,8 @@ func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again strin
 // the page is shown, with the zero http.Cookie, as the browser keeps its
 // flow cookie; or, when prev names none that is live, unspent and of the
 // account, a new key, in a new flow that replaces the browser's, and that
-// flow's cookie. A full session resumes only a set-up the sign-in and
+// flow's cookie, unless prev names a passkey's ceremony of the account
+// under way, which it never replaces: that is *Forbidden. A full session resumes only a set-up the sign-in and
 // security page began, after its current credential, as resumable says,
 // and starts none. Any other session, a full one with nothing
 // to resume among them, and one that may only enrol, of an account that
@@ -632,6 +633,14 @@ func (e *Enrolment) StartTOTP(ctx context.Context, s Session, prev auth.Token) (
 	if s.Scope() == account.ScopeFull {
 		return TOTPSetup{}, http.Cookie{}, &Forbidden{}
 	}
+	// A plain link shows this page, so showing it never ends a passkey's
+	// ceremony the browser has under way for the account: the enrolment
+	// page, where the ceremony runs, is where the browser goes instead.
+	if under, err := e.ceremonyUnderWay(ctx, prev, a.ID); err != nil {
+		return TOTPSetup{}, http.Cookie{}, err
+	} else if under {
+		return TOTPSetup{}, http.Cookie{}, &Forbidden{}
+	}
 	k, err := e.creds.NewTOTPKey()
 	if err != nil {
 		return TOTPSetup{}, http.Cookie{}, err
@@ -644,6 +653,17 @@ func (e *Enrolment) StartTOTP(ctx context.Context, s Session, prev auth.Token) (
 		return TOTPSetup{}, http.Cookie{}, err
 	}
 	return setup(k), c, nil
+}
+
+// ceremonyUnderWay reports whether prev, the browser's flow, names a
+// passkey's ceremony of the account user that is live and unspent.
+func (e *Enrolment) ceremonyUnderWay(ctx context.Context, prev auth.Token, user auth.UserID) (bool, error) {
+	f, live, err := e.flows.Load(ctx, prev, FlowPasskey)
+	if err != nil || !live || f.Spent {
+		return false, err
+	}
+	owner, mine := f.User()
+	return mine && owner == user, nil
 }
 
 // resumable reports whether s may take up st, a set-up of its account's

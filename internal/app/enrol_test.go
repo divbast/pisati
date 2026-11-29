@@ -1208,3 +1208,31 @@ func TestOffersRefusesWhatItDoesNotKnow(t *testing.T) {
 		t.Errorf("offers of an unknown scope = %v, %v; want an error", o, err)
 	}
 }
+
+// TestStartTOTPLeavesAPasskeyCeremony: showing the app's set-up page,
+// which a plain link reaches, never ends a passkey's ceremony the browser
+// has under way for the account: it is refused, so that the page sends
+// the browser back to the enrolment page, and the ceremony's flow is
+// left as it was; once the ceremony has ended, the set-up starts.
+func TestStartTOTPLeavesAPasskeyCeremony(t *testing.T) {
+	w := newPasskeyWorld(t)
+	alice := w.account(t, "alice", account.RoleUser, account.StateActive)
+	w.password(t, alice.ID, alicePhrase)
+	value := w.enrolling(t, alice)
+	_, c, err := w.passkeys.AddOptions(t.Context(), loaded(t, w.sessions, value, "enrolling"), auth.Token{})
+	if err != nil {
+		t.Fatalf("AddOptions: %v", err)
+	}
+	ceremony := token(t, c.Value)
+	s := loaded(t, w.sessions, value, "enrolling")
+	if _, _, err := w.enrol.StartTOTP(t.Context(), s, ceremony); !isForbidden(err) {
+		t.Fatalf("StartTOTP during a passkey's ceremony: %v, want *app.Forbidden", err)
+	}
+	if f, live, err := w.flows.Load(t.Context(), ceremony, app.FlowPasskey); err != nil || !live || f.Spent {
+		t.Errorf("the ceremony's flow loads %t, spent %t, %v; want it live, as it was", live, f.Spent, err)
+	}
+	w.clock.set(at.Add(app.PasskeyLifetime))
+	if _, c, err := w.enrol.StartTOTP(t.Context(), s, ceremony); err != nil || c.Value == "" {
+		t.Errorf("StartTOTP once the ceremony expired: a new flow %t, %v; want one", c.Value != "", err)
+	}
+}
