@@ -155,6 +155,14 @@ type ChooseUsername struct {
 // site's sign-up is closed, with no invite: no account is made.
 type SignupRefused struct{}
 
+// SetUpInRecovery is a step-up given a factor that is right, but that a
+// recovery set up less than RecoveredFactorWait before: it confirms who
+// its user is only from CountsFrom, in UTC. The session is left as it
+// was; a factor the account had before the recovery steps it up now.
+type SetUpInRecovery struct {
+	CountsFrom time.Time
+}
+
 // Linked is an account of the OIDC provider's linked to the session's
 // account: Session is the session's new cookie, or the zero cookie when
 // the provider's account was linked already, which changes nothing.
@@ -170,6 +178,7 @@ func (*ProviderInUse) result()       {}
 func (*ChooseUsername) result()      {}
 func (*SignupRefused) result()       {}
 func (*Linked) result()              {}
+func (*SetUpInRecovery) result()     {}
 func (*NeedSecondFactor) result()    {}
 func (*NeedPasskey) result()         {}
 func (*WrongCredentials) result()    {}
@@ -201,4 +210,5 @@ var (
 	_ Result = (*ChooseUsername)(nil)
 	_ Result = (*SignupRefused)(nil)
 	_ Result = (*Linked)(nil)
+	_ Result = (*SetUpInRecovery)(nil)
 )

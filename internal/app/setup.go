@@ -210,7 +210,7 @@ func (s *Setup) Begin(ctx context.Context, typed, name string, prev Session, age
 		if err := s.sessions.destroyIn(ctx, q, ops, prev, endSignedInAgain); err != nil {
 			return err
 		}
-		if c, err = s.sessions.renew(ctx, q, ops, owner.ID, auth.MethodEnrolment, agent, startSignIn); err != nil {
+		if c, err = s.sessions.renew(ctx, q, ops, owner.ID, auth.MethodEnrolment, StepUpNow, agent, startSignIn); err != nil {
 			return err
 		}
 		ops.add(func(ctx context.Context) {

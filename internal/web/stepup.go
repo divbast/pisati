@@ -142,6 +142,9 @@ func (s *Site) confirmPost(w http.ResponseWriter, r *http.Request) {
 	case *app.Throttled:
 		again.problem = heldBack(w, res)
 		s.showConfirm(w, r, http.StatusTooManyRequests, again)
+	case *app.SetUpInRecovery:
+		again.wrong = msg.StepUpAfterRecovery(l, res.CountsFrom)
+		s.showConfirm(w, r, http.StatusOK, again)
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue,
 		*app.Waiting, *app.SignInNext,
 		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,

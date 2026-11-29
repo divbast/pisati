@@ -6,7 +6,7 @@ SELECT webauthn_handle FROM users WHERE id = ?;
 -- name: UserPasskeys :many
 -- UserPasskeys returns every passkey of the account user_id, the oldest
 -- first, by its index on user_id.
-SELECT id, public_id, credential_id, credential, name, created_at, last_used_at
+SELECT id, public_id, credential_id, credential, name, created_at, last_used_at, recovered_at
 FROM passkeys
 WHERE user_id = ?
 ORDER BY created_at, id;
@@ -18,10 +18,10 @@ SELECT user_id FROM passkeys WHERE credential_id = ?;
 
 -- name: InsertPasskey :exec
 -- InsertPasskey stores a new passkey of the account user_id: its public
--- ID, its credential ID, the credential as go-webauthn writes it, and its
--- name.
-INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
-VALUES (?, ?, ?, ?, ?, ?);
+-- ID, its credential ID, the credential as go-webauthn writes it, its
+-- name, and when a recovery added it, NULL when none did.
+INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at, recovered_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: UsePasskey :execrows
 -- UsePasskey stores credential, the passkey id of the account user_id as

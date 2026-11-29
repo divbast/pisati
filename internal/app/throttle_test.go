@@ -751,7 +751,7 @@ func (y *tally) add(r app.Result) {
 		y.signedIn++
 	case *app.NeedPasskey, *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue, *app.Waiting,
 		*app.SignInNext, *app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse,
-		*app.ChooseUsername, *app.SignupRefused, *app.Linked:
+		*app.ChooseUsername, *app.SignupRefused, *app.Linked, *app.SetUpInRecovery:
 		y.other = append(y.other, fmt.Sprintf("%T", r))
 	default:
 		y.other = append(y.other, fmt.Sprintf("%T, of no variant", r))

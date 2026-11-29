@@ -226,7 +226,8 @@ func (s *Site) signInPasskey(w http.ResponseWriter, r *http.Request) {
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCode, *app.Throttled, *app.Continue, *app.Waiting,
 		*app.SignInNext,
 		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
-		*app.SignupRefused, *app.Linked:
+		*app.SignupRefused, *app.Linked,
+		*app.SetUpInRecovery:
 		s.serverError(w, r, fmt.Errorf("app.Passkeys.SignInFinish gave %T, which it never gives, which is a bug in Pisati",
 			res))
 	default:
@@ -402,6 +403,8 @@ func (s *Site) confirmPasskey(w http.ResponseWriter, r *http.Request) {
 	case *app.AlreadyDone:
 		s.clearFlow(w, r)
 		redirectTo(w, next.done())
+	case *app.SetUpInRecovery:
+		s.showConfirm(w, r, http.StatusOK, s.confirmViewOf(sess, next.field(), msg.StepUpAfterRecovery(l, res.CountsFrom)))
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCode, *app.Throttled, *app.Continue, *app.Waiting,
 		*app.SignInNext,
 		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,

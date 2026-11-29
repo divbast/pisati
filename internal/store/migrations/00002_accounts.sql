@@ -25,7 +25,10 @@
 -- enrolled_at is NULL until the account has set up how it signs in.
 -- totp_drift is how far the code last accepted was from the step it was
 -- checked in: 0 for that step's code, -1 for the step before's. It is a
--- record alone, and never moves which codes are taken. first_signed_in_at
+-- record alone, and never moves which codes are taken. totp_recovered_at
+-- is when a recovery set the TOTP key up, NULL for a key set up any other
+-- way: such a key confirms who its user is, as a step-up does, only a day
+-- after. first_signed_in_at
 -- is when the account first finished a sign-in, NULL until then: a new
 -- account's first sign-in tells of no new browser. The log_ columns are
 -- the head of the account's security log's chain: the number of its
@@ -46,6 +49,7 @@ CREATE TABLE users (
     totp_secret BLOB,
     totp_last_step INTEGER,
     totp_drift INTEGER NOT NULL DEFAULT 0 CHECK (totp_drift IN (-1, 0)),
+    totp_recovered_at INTEGER CHECK (totp_recovered_at IS NULL OR totp_secret IS NOT NULL),
     application_note TEXT,
     created_at INTEGER NOT NULL,
     enrolled_at INTEGER,
@@ -92,7 +96,9 @@ CREATE TABLE recovery_codes (
 ) STRICT, WITHOUT ROWID;
 
 -- An account's passkeys: each WebAuthn credential, as the library stores
--- it, with the name its user gave it.
+-- it, with the name its user gave it. recovered_at is when a recovery
+-- added the passkey, NULL for one added any other way: such a passkey
+-- confirms who its user is, as a step-up does, only a day after.
 CREATE TABLE passkeys (
     id INTEGER PRIMARY KEY,
     public_id TEXT NOT NULL UNIQUE,
@@ -101,7 +107,8 @@ CREATE TABLE passkeys (
     credential BLOB NOT NULL,
     name TEXT NOT NULL,
     created_at INTEGER NOT NULL,
-    last_used_at INTEGER
+    last_used_at INTEGER,
+    recovered_at INTEGER
 ) STRICT;
 
 CREATE INDEX passkeys_by_user ON passkeys (user_id);

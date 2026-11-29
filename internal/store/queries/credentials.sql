@@ -7,10 +7,21 @@ UPDATE users SET password_hash = ? WHERE id = ?;
 -- name: SetTOTP :execrows
 -- SetTOTP stores totp_secret, the account's TOTP key, sealed,
 -- totp_last_step, the step of the code last accepted for it, and
--- totp_drift, that code's drift, as the TOTP of the account id, and
--- returns how many rows it changed: 1, or 0 when there is no such
--- account.
-UPDATE users SET totp_secret = ?, totp_last_step = ?, totp_drift = ? WHERE id = ?;
+-- totp_drift, that code's drift, as the TOTP of the account id, set up
+-- by no recovery, and returns how many rows it changed: 1, or 0 when
+-- there is no such account.
+UPDATE users SET totp_secret = ?, totp_last_step = ?, totp_drift = ?, totp_recovered_at = NULL WHERE id = ?;
+
+-- name: MarkTOTPRecovered :execrows
+-- MarkTOTPRecovered records that a recovery set up the TOTP key of the
+-- account id at recovered_at, and returns how many rows it changed: 1, or
+-- 0 when the account has no such key.
+UPDATE users SET totp_recovered_at = sqlc.arg(recovered_at) WHERE id = sqlc.arg(id) AND totp_secret IS NOT NULL;
+
+-- name: TOTPRecoveredAt :one
+-- TOTPRecoveredAt returns when a recovery set up the TOTP key of the
+-- account id, NULL when none did.
+SELECT totp_recovered_at FROM users WHERE id = ?;
 
 -- name: GetTOTP :one
 -- GetTOTP returns the sealed TOTP key of the account id, and the step of
@@ -75,7 +86,7 @@ UPDATE users SET password_hash = NULL WHERE id = ?;
 -- ClearTOTP removes the TOTP key of the account id, with the step last
 -- accepted for it and its drift, and returns how many rows it changed: 1,
 -- or 0 when there is no such account.
-UPDATE users SET totp_secret = NULL, totp_last_step = NULL, totp_drift = 0 WHERE id = ?;
+UPDATE users SET totp_secret = NULL, totp_last_step = NULL, totp_drift = 0, totp_recovered_at = NULL WHERE id = ?;
 
 -- name: DeleteUserPasskeys :exec
 -- DeleteUserPasskeys deletes every passkey of the account user_id.

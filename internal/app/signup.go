@@ -171,7 +171,7 @@ func (s *Signups) Begin(ctx context.Context, f SignupForm) (http.Cookie, error) 
 		if err := s.sessions.destroyIn(ctx, q, ops, f.Session, endSignedInAgain); err != nil {
 			return err
 		}
-		if c, err = s.sessions.renew(ctx, q, ops, made.ID, auth.MethodEnrolment, f.Agent, startSignIn); err != nil {
+		if c, err = s.sessions.renew(ctx, q, ops, made.ID, auth.MethodEnrolment, StepUpNow, f.Agent, startSignIn); err != nil {
 			return err
 		}
 		attrs := []any{"account", made.PublicID.String(), "origin", n.Origin.String(), "state", n.State.String()}

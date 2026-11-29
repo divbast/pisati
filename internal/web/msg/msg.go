@@ -247,6 +247,13 @@ func PasswordStrength(l Lang, s Strength) (string, error) {
 // account's own user was wrong, and never which.
 func ConfirmWrong(l Lang) string { return l.text().confirmWrong() }
 
+// StepUpAfterRecovery says that the factor a step-up was given was set
+// up during a recovery, so that it confirms who its user is only from at,
+// and to use a way to sign in the account had before until then.
+func StepUpAfterRecovery(l Lang, at time.Time) string {
+	return l.text().stepUpAfterRecovery(DateTime(l, at))
+}
+
 // TOTPTitle is the name and heading of the page that sets up an
 // authenticator app.
 func TOTPTitle(l Lang) string { return l.text().totpTitle() }

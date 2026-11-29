@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/web/msg"
 )
 
 // manageAt is when the management tests' sessions sign in.
@@ -854,5 +855,32 @@ func TestManageHeldBack(t *testing.T) {
 	wantHeldBack(t, w, "Sign-in and security", "2", "Too many tries. Try again in 2 seconds.")
 	if p.hashOf(a.ID) != before {
 		t.Error("a held-back change changed the password")
+	}
+}
+
+// TestStepUpAfterRecoverySaysFromWhen: a step-up with an app set up in a
+// recovery less than a day ago gets the confirm page again, saying, in
+// the catalogue's words, from when the app confirms it is the account's
+// user, and the session is not stepped up.
+func TestStepUpAfterRecoverySaysFromWhen(t *testing.T) {
+	p, clock, a, key, _, b := managed(t)
+	p.exec(`UPDATE users SET totp_recovered_at = ? WHERE id = ?`, manageAt.UnixMilli(), a.ID)
+	clock.set(manageAt.Add(auth.StepUpWindow + time.Minute))
+	w := b.post(confirmPage, confirmForm(phrase, p.code(key), "/account"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("the step-up = %d, want the confirm page again", w.Code)
+	}
+	en := msg.English
+	want := msg.StepUpAfterRecovery(en, manageAt.Add(app.RecoveredFactorWait))
+	if !strings.Contains(text(parse(t, w)), want) {
+		t.Errorf("the confirm page does not say %q", want)
+	}
+	if !strings.HasPrefix(want, "This was set up during a recovery, so it can confirm it's you only from 28 November 2026") {
+		t.Errorf("the text is %q, not the approved one", want)
+	}
+	for _, c := range w.Result().Cookies() {
+		if c.Name == "__Host-sid" {
+			t.Error("the refused step-up gave the session a new cookie")
+		}
 	}
 }

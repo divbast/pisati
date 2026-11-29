@@ -995,7 +995,7 @@ func (o *OIDC) signInAs(ctx context.Context, q *storedb.Queries, at *attempt, ac
 ) (Result, error) {
 	switch next, m := acct.AfterProvider(mfa); next {
 	case account.NextSignIn:
-		r, err := o.signIn.signedIn(ctx, q, at, acct, m, c.Agent, c.Session, c.Device)
+		r, err := o.signIn.signedIn(ctx, q, at, acct, m, StepUpNow, c.Agent, c.Session, c.Device)
 		if err != nil {
 			return nil, err
 		}
@@ -1167,7 +1167,7 @@ func (o *OIDC) create(ctx context.Context, q *storedb.Queries, at *attempt, set 
 		}
 		return &Waiting{Session: o.sessions.Clear(), Device: fresh}, nil
 	}
-	cookie, err := o.sessions.renew(ctx, q, &at.ops, acct.ID, auth.MethodProvider, c.Agent, startSignIn)
+	cookie, err := o.sessions.renew(ctx, q, &at.ops, acct.ID, auth.MethodProvider, StepUpNow, c.Agent, startSignIn)
 	if err != nil {
 		return nil, err
 	}

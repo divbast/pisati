@@ -182,6 +182,10 @@ func (english) passwordStrength(s Strength) (string, bool) {
 }
 
 func (english) confirmWrong() string { return "That password or code is wrong." }
+func (english) stepUpAfterRecovery(date string) string {
+	return "This was set up during a recovery, so it can confirm it's you only from " + date +
+		". Until then, use a way to sign in you had before."
+}
 
 func (english) totpIntro() string {
 	return "Scan this code with your authenticator app, or type the key into it. Then enter the 6-digit code it shows."

@@ -142,7 +142,8 @@ func (s *Site) toProvider(w http.ResponseWriter, r *http.Request, res app.Result
 		s.providerProblem(w, r, p, next, msg.ProviderUnreachable(l, s.oidc.Name()))
 	case *app.SignedIn, *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode, *app.StartOver,
 		*app.AlreadyDone, *app.Throttled, *app.Continue, *app.Waiting, *app.SignInNext, *app.ProviderFailed,
-		*app.ProviderInUse, *app.ChooseUsername, *app.SignupRefused, *app.Linked:
+		*app.ProviderInUse, *app.ChooseUsername, *app.SignupRefused, *app.Linked,
+		*app.SetUpInRecovery:
 		s.serverError(w, r, fmt.Errorf("app.OIDC.Start gave %T, which it never gives, which is a bug in Pisati", res))
 	default:
 		s.serverError(w, r, fmt.Errorf("app.OIDC.Start gave %T, which web does not know, which is a bug in Pisati", res))
@@ -336,7 +337,7 @@ func (s *Site) afterProvider(w http.ResponseWriter, r *http.Request, res app.Res
 		s.clearFlow(w, r)
 		toAnswer(w, shownStartOver, p, next)
 	case *app.WrongCredentials, *app.WrongCode, *app.AlreadyDone, *app.Throttled, *app.Continue, *app.SignInNext,
-		*app.GoToProvider:
+		*app.GoToProvider, *app.SetUpInRecovery:
 		s.serverError(w, r, fmt.Errorf("%s gave %T, which it never gives, which is a bug in Pisati", by, res))
 	default:
 		s.serverError(w, r, fmt.Errorf("%s gave %T, which web does not know, which is a bug in Pisati", by, res))

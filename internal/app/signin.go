@@ -104,7 +104,8 @@ func (s *SignIn) tell(ctx context.Context, at *attempt, r Result) {
 			s.refusedLog(ctx, at, acct)
 		}
 	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *AlreadyDone, *Continue, *Waiting, *SignInNext, *GoToProvider,
-		*ProviderUnreachable, *ProviderFailed, *ProviderInUse, *ChooseUsername, *SignupRefused, *Linked:
+		*ProviderUnreachable, *ProviderFailed, *ProviderInUse, *ChooseUsername, *SignupRefused, *Linked,
+		*SetUpInRecovery:
 	}
 }
 
@@ -439,7 +440,8 @@ func passwordTaken(r Result) bool {
 	case *SignedIn, *NeedSecondFactor, *NeedPasskey:
 		return true
 	case *WrongCredentials, *Throttled, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting, *SignInNext,
-		*GoToProvider, *ProviderUnreachable, *ProviderFailed, *ProviderInUse, *ChooseUsername, *SignupRefused, *Linked:
+		*GoToProvider, *ProviderUnreachable, *ProviderFailed, *ProviderInUse, *ChooseUsername, *SignupRefused, *Linked,
+		*SetUpInRecovery:
 		return false
 	default:
 		return false
@@ -512,7 +514,7 @@ func (s *SignIn) rightPassword(ctx context.Context, q *storedb.Queries, at *atte
 		}
 		return &NeedSecondFactor{Flow: c}, nil
 	case account.NextSignIn:
-		r, err := s.finish(ctx, q, at, acct, auth.MethodPassword, a.Agent, a.Session, a.Device)
+		r, err := s.finish(ctx, q, at, acct, auth.MethodPassword, StepUpNow, a.Agent, a.Session, a.Device)
 		if _, in := r.(*SignedIn); in && err == nil {
 			err = errors.Join(withdrawnBy(ctx, q, r, a.Flow, acct.ID), s.flows.endSetUp(ctx, q, a.Flow))
 		}
@@ -667,6 +669,7 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attem
 		failed: func(ctx context.Context, q *storedb.Queries, claim Claimed, _ *SecondStepState) (int, error) {
 			return s.flows.Fail(ctx, q, claim, SecondStepTries)
 		},
+		recovered: codeRecovered,
 	})
 }
 
@@ -699,6 +702,9 @@ type secondStepRun struct {
 	check    func(context.Context, *storedb.Queries, account.Account, *SecondStepState) (auth.Method, bool, error)
 	failed   func(context.Context, *storedb.Queries, Claimed, *SecondStepState) (int, error)
 	signedIn func(context.Context, *storedb.Queries, account.Account) error
+	// recovered returns when a recovery set up the factor a right check
+	// proved, the method it signs in with, the zero time for none.
+	recovered func(context.Context, *storedb.Queries, account.Account, auth.Method) (time.Time, error)
 }
 
 // secondStepOutcome is a second step's answer, inside the transaction q
@@ -793,13 +799,18 @@ func (s *SignIn) secondStepOutcome(ctx context.Context, q *storedb.Queries, at *
 		}
 		return &StartOver{triesRanOut: true}, nil
 	}
+	recovered, err := r.recovered(ctx, q, acct, m)
+	if err != nil {
+		return nil, err
+	}
+	su := stepUpFor(recovered, s.log.clock())
 	var res Result
 	switch r.judged {
 	case byThrottle:
-		res, err = s.finish(ctx, q, at, acct, m, r.agent, r.session, r.device)
+		res, err = s.finish(ctx, q, at, acct, m, su, r.agent, r.session, r.device)
 	case byTriesAlone:
 		// Only an active account's factor is right, so the sign-in is due.
-		res, err = s.signedIn(ctx, q, at, acct, m, r.agent, r.session, r.device)
+		res, err = s.signedIn(ctx, q, at, acct, m, su, r.agent, r.session, r.device)
 	default:
 		err = fmt.Errorf("a second step is judged by %d, which app.SignIn does not know, %s", r.judged, bug)
 	}
@@ -918,6 +929,13 @@ func (s *SignIn) proven(ctx context.Context, q *storedb.Queries, at *attempt, se
 	}
 	log := s.log.in(q, &at.ops)
 	su := stepUpOf(sess, s.log.clock())
+	recovered, err := codeRecovered(ctx, q, acct, m)
+	if err != nil {
+		return nil, err
+	}
+	if stepUpFor(recovered, s.log.clock()) == StepUpNone {
+		su = StepUpNone
+	}
 	if m == auth.MethodPasswordRecovery {
 		su = StepUpNone
 		if err := log.record(ctx, acct.ID, Event{Kind: EventRecoveryCodeUsed, Actor: ActorAccount, Agent: sess.Agent()}); err != nil {
@@ -938,6 +956,16 @@ func (s *SignIn) proven(ctx context.Context, q *storedb.Queries, at *attempt, se
 		return nil, err
 	}
 	return &SignedIn{Session: c, Device: fresh, Scope: acct.Scope(m)}, nil
+}
+
+// codeRecovered returns when a recovery set up the factor a second step's
+// code proved for acct, through q, the zero time for none: the app's, for
+// a sign-in with a TOTP code, and none for a recovery code.
+func codeRecovered(ctx context.Context, q *storedb.Queries, acct account.Account, m auth.Method) (time.Time, error) {
+	if m != auth.MethodPasswordTOTP && m != auth.MethodProviderTOTP {
+		return time.Time{}, nil
+	}
+	return totpRecoveredAt(ctx, q, acct.ID)
 }
 
 // stepUpOf returns what becomes of the step-up of sess, a session that may
@@ -1043,7 +1071,8 @@ func (s *SignIn) checkCurrent(ctx context.Context, acct account.Account, raw str
 		return auth.Hash{}, &Invalid{Field: FieldCurrentPassword, Reason: Wrong}
 	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting,
 		*SignInNext, *GoToProvider, *ProviderUnreachable, *ProviderFailed, *ProviderInUse,
-		*ChooseUsername, *SignupRefused, *Linked:
+		*ChooseUsername, *SignupRefused, *Linked,
+		*SetUpInRecovery:
 		return auth.Hash{}, fmt.Errorf("app.SignIn.passwordOf gave %T, which it never gives, %s", r, bug)
 	default:
 		return auth.Hash{}, fmt.Errorf("app.SignIn.passwordOf gave %T, which app does not know, %s", r, bug)
@@ -1363,6 +1392,16 @@ func (s *SignIn) stepUp(ctx context.Context, sess Session, password, code string
 			r, err = s.refuse(ctx, q, at, who, device)
 			return err
 		}
+		recovered, err := totpRecoveredAt(ctx, q, now.ID)
+		if err != nil {
+			return err
+		}
+		if from, waiting := countsFrom(recovered, s.log.clock()); waiting {
+			// Right, and taken, but too new to step up: nothing is counted,
+			// and the session is left as it was.
+			r = &SetUpInRecovery{CountsFrom: from}
+			return nil
+		}
 		wait, admitted, err = s.record(ctx, q, at, who, device, throttle.Succeeded)
 		switch {
 		case err != nil:
@@ -1493,7 +1532,7 @@ func withTOTP(first FirstFactor) (auth.Method, error) {
 // operator's log tells of the step: the session started, and the one
 // ended, among its records.
 func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, at *attempt, acct account.Account, m auth.Method,
-	agent auth.Agent, old Session, device DeviceCookie,
+	su StepUpMark, agent auth.Agent, old Session, device DeviceCookie,
 ) (Result, error) {
 	who := AccountName(acct)
 	switch admit := acct.Admission(); admit {
@@ -1511,7 +1550,7 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, at *attempt, ac
 	case !admitted:
 		return &Throttled{RetryAfter: wait}, errThrottled
 	}
-	return s.signedIn(ctx, q, at, acct, m, agent, old, device)
+	return s.signedIn(ctx, q, at, acct, m, su, agent, old, device)
 }
 
 // markFirstSignIn records, through q, that the account user has signed
@@ -1538,16 +1577,18 @@ func withdrawnBy(ctx context.Context, q *storedb.Queries, r Result, flow auth.To
 // signedIn signs acct, an active account as the transaction q runs in
 // reads it, in with m, from agent and the browser whose device cookie is
 // device, inside that transaction, as finish describes for an active
-// account, and consults no counter of the throttle's: as a passkey's
+// account, its session's step-up as su says, StepUpNone for a factor a
+// recovery set up too recently, as stepUpFor gives it, and consults no
+// counter of the throttle's: as a passkey's
 // sign-in, which nothing guesses, is signed in, and as finish signs one in
 // once the throttle has recorded it.
 func (s *SignIn) signedIn(ctx context.Context, q *storedb.Queries, at *attempt, acct account.Account, m auth.Method,
-	agent auth.Agent, old Session, device DeviceCookie,
+	su StepUpMark, agent auth.Agent, old Session, device DeviceCookie,
 ) (Result, error) {
 	if err := s.sessions.destroyIn(ctx, q, &at.ops, old, endSignedInAgain); err != nil {
 		return nil, err
 	}
-	cookie, err := s.sessions.renew(ctx, q, &at.ops, acct.ID, m, agent, startSignIn)
+	cookie, err := s.sessions.renew(ctx, q, &at.ops, acct.ID, m, su, agent, startSignIn)
 	if err != nil {
 		return nil, err
 	}

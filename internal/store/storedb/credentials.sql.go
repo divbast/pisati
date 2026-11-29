@@ -56,7 +56,7 @@ func (q *Queries) ClearPasswordHash(ctx context.Context, id int64) (int64, error
 }
 
 const clearTOTP = `-- name: ClearTOTP :execrows
-UPDATE users SET totp_secret = NULL, totp_last_step = NULL, totp_drift = 0 WHERE id = ?
+UPDATE users SET totp_secret = NULL, totp_last_step = NULL, totp_drift = 0, totp_recovered_at = NULL WHERE id = ?
 `
 
 // ClearTOTP removes the TOTP key of the account id, with the step last
@@ -159,6 +159,26 @@ func (q *Queries) InsertRecoveryCode(ctx context.Context, arg InsertRecoveryCode
 	return err
 }
 
+const markTOTPRecovered = `-- name: MarkTOTPRecovered :execrows
+UPDATE users SET totp_recovered_at = ?1 WHERE id = ?2 AND totp_secret IS NOT NULL
+`
+
+type MarkTOTPRecoveredParams struct {
+	RecoveredAt sql.NullInt64
+	ID          int64
+}
+
+// MarkTOTPRecovered records that a recovery set up the TOTP key of the
+// account id at recovered_at, and returns how many rows it changed: 1, or
+// 0 when the account has no such key.
+func (q *Queries) MarkTOTPRecovered(ctx context.Context, arg MarkTOTPRecoveredParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markTOTPRecovered, arg.RecoveredAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const passwordPepper = `-- name: PasswordPepper :one
 SELECT sealed FROM password_pepper WHERE id = 1
 `
@@ -217,7 +237,7 @@ func (q *Queries) SetPasswordHash(ctx context.Context, arg SetPasswordHashParams
 }
 
 const setTOTP = `-- name: SetTOTP :execrows
-UPDATE users SET totp_secret = ?, totp_last_step = ?, totp_drift = ? WHERE id = ?
+UPDATE users SET totp_secret = ?, totp_last_step = ?, totp_drift = ?, totp_recovered_at = NULL WHERE id = ?
 `
 
 type SetTOTPParams struct {
@@ -229,9 +249,9 @@ type SetTOTPParams struct {
 
 // SetTOTP stores totp_secret, the account's TOTP key, sealed,
 // totp_last_step, the step of the code last accepted for it, and
-// totp_drift, that code's drift, as the TOTP of the account id, and
-// returns how many rows it changed: 1, or 0 when there is no such
-// account.
+// totp_drift, that code's drift, as the TOTP of the account id, set up
+// by no recovery, and returns how many rows it changed: 1, or 0 when
+// there is no such account.
 func (q *Queries) SetTOTP(ctx context.Context, arg SetTOTPParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setTOTP,
 		arg.TotpSecret,
@@ -243,6 +263,19 @@ func (q *Queries) SetTOTP(ctx context.Context, arg SetTOTPParams) (int64, error)
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const tOTPRecoveredAt = `-- name: TOTPRecoveredAt :one
+SELECT totp_recovered_at FROM users WHERE id = ?
+`
+
+// TOTPRecoveredAt returns when a recovery set up the TOTP key of the
+// account id, NULL when none did.
+func (q *Queries) TOTPRecoveredAt(ctx context.Context, id int64) (sql.NullInt64, error) {
+	row := q.db.QueryRowContext(ctx, tOTPRecoveredAt, id)
+	var totp_recovered_at sql.NullInt64
+	err := row.Scan(&totp_recovered_at)
+	return totp_recovered_at, err
 }
 
 const useRecoveryCode = `-- name: UseRecoveryCode :one

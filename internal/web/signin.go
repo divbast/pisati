@@ -208,7 +208,8 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 		})
 	case *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext,
 		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
-		*app.SignupRefused, *app.Linked:
+		*app.SignupRefused, *app.Linked,
+		*app.SetUpInRecovery:
 		s.serverError(w, r, fmt.Errorf("app.SignIn.Password gave %T, which no password step gives, which is a bug "+
 			"in Pisati", res))
 	default:
@@ -365,7 +366,8 @@ func (s *Site) answerCode(w http.ResponseWriter, r *http.Request, res app.Result
 		s.showCodeWith(w, r, http.StatusTooManyRequests, codeView{next: next.field(), problem: problem})
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.Continue, *app.Waiting,
 		*app.SignInNext, *app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse,
-		*app.ChooseUsername, *app.SignupRefused, *app.Linked:
+		*app.ChooseUsername, *app.SignupRefused, *app.Linked,
+		*app.SetUpInRecovery:
 		s.serverError(w, r, fmt.Errorf("%s gave %T, which no second step gives, which is a bug in Pisati", by, res))
 	default:
 		s.serverError(w, r, fmt.Errorf("%s gave %T, which web does not know, which is a bug in Pisati", by, res))
@@ -399,7 +401,7 @@ func (s *Site) countSignIn(r *http.Request, res app.Result) error {
 		o = telemetry.SignInWrong
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext,
 		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderInUse, *app.ChooseUsername, *app.SignupRefused,
-		*app.Linked:
+		*app.Linked, *app.SetUpInRecovery:
 		return nil
 	default:
 		return fmt.Errorf("a sign-in's step gave %T, which web does not know, which is a bug in Pisati", res)

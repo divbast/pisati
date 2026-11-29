@@ -707,6 +707,9 @@ func sameResult(got, want app.Result) bool {
 		*app.Linked:
 		// Each holds a cookie of its own, which no test can want.
 		return false
+	case *app.SetUpInRecovery:
+		g, ok := got.(*app.SetUpInRecovery)
+		return ok && g.CountsFrom.Equal(w.CountsFrom)
 	case *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.SignupRefused:
 		// No sign-in's step these tests take gives one.
 		return false

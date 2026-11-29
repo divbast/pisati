@@ -986,6 +986,12 @@ func (e enrolEnd) enrolled(ctx context.Context, q *storedb.Queries, ops *opLog, 
 	}
 	if s.Scope() == account.ScopeRecover {
 		events = append(events, Event{Kind: EventRecoveryCompleted})
+		// A passkey records its own when it is stored.
+		if w.factor == auth.FactorTOTP {
+			if err := markTOTPRecovered(ctx, q, a.ID, w.now); err != nil {
+				return nil, err
+			}
+		}
 	}
 	log := e.log.in(q, ops)
 	for _, ev := range events {

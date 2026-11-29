@@ -111,6 +111,7 @@ type Passkey struct {
 	Name         string
 	CreatedAt    int64
 	LastUsedAt   sql.NullInt64
+	RecoveredAt  sql.NullInt64
 }
 
 type PasswordPepper struct {
@@ -185,6 +186,7 @@ type User struct {
 	TotpSecret      []byte
 	TotpLastStep    sql.NullInt64
 	TotpDrift       int64
+	TotpRecoveredAt sql.NullInt64
 	ApplicationNote sql.NullString
 	CreatedAt       int64
 	EnrolledAt      sql.NullInt64

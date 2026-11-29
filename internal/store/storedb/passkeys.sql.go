@@ -31,8 +31,8 @@ func (q *Queries) DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (i
 }
 
 const insertPasskey = `-- name: InsertPasskey :exec
-INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at, recovered_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertPasskeyParams struct {
@@ -42,11 +42,12 @@ type InsertPasskeyParams struct {
 	Credential   []byte
 	Name         string
 	CreatedAt    int64
+	RecoveredAt  sql.NullInt64
 }
 
 // InsertPasskey stores a new passkey of the account user_id: its public
-// ID, its credential ID, the credential as go-webauthn writes it, and its
-// name.
+// ID, its credential ID, the credential as go-webauthn writes it, its
+// name, and when a recovery added it, NULL when none did.
 func (q *Queries) InsertPasskey(ctx context.Context, arg InsertPasskeyParams) error {
 	_, err := q.db.ExecContext(ctx, insertPasskey,
 		arg.PublicID,
@@ -55,6 +56,7 @@ func (q *Queries) InsertPasskey(ctx context.Context, arg InsertPasskeyParams) er
 		arg.Credential,
 		arg.Name,
 		arg.CreatedAt,
+		arg.RecoveredAt,
 	)
 	return err
 }
@@ -174,7 +176,7 @@ func (q *Queries) UserHandle(ctx context.Context, id int64) ([]byte, error) {
 }
 
 const userPasskeys = `-- name: UserPasskeys :many
-SELECT id, public_id, credential_id, credential, name, created_at, last_used_at
+SELECT id, public_id, credential_id, credential, name, created_at, last_used_at, recovered_at
 FROM passkeys
 WHERE user_id = ?
 ORDER BY created_at, id
@@ -188,6 +190,7 @@ type UserPasskeysRow struct {
 	Name         string
 	CreatedAt    int64
 	LastUsedAt   sql.NullInt64
+	RecoveredAt  sql.NullInt64
 }
 
 // UserPasskeys returns every passkey of the account user_id, the oldest
@@ -209,6 +212,7 @@ func (q *Queries) UserPasskeys(ctx context.Context, userID int64) ([]UserPasskey
 			&i.Name,
 			&i.CreatedAt,
 			&i.LastUsedAt,
+			&i.RecoveredAt,
 		); err != nil {
 			return nil, err
 		}

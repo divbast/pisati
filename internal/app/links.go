@@ -458,7 +458,7 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 		})
 		return UsedLink{Session: l.sessions.Clear(), Device: fresh, SignIn: true}, nil
 	}
-	session, err := l.sessions.renew(ctx, q, ops, acct.ID, auth.MethodEnrolment, agent, startLink)
+	session, err := l.sessions.renew(ctx, q, ops, acct.ID, auth.MethodEnrolment, StepUpNow, agent, startLink)
 	if err != nil {
 		return UsedLink{}, err
 	}

@@ -311,6 +311,8 @@ type storedPasskey struct {
 	id   int64
 	info PasskeyInfo
 	cred webauthn.Credential
+	// recovered is when a recovery added it, the zero time for none.
+	recovered time.Time
 }
 
 // webauthnUser is an account as go-webauthn sees one: its user handle,
@@ -387,6 +389,9 @@ func passkeysOf(ctx context.Context, q *storedb.Queries, user auth.UserID) ([]st
 		}}
 		if r.LastUsedAt.Valid {
 			k.info.lastUsed = time.UnixMilli(r.LastUsedAt.Int64).UTC()
+		}
+		if r.RecoveredAt.Valid {
+			k.recovered = time.UnixMilli(r.RecoveredAt.Int64).UTC()
 		}
 		keys = append(keys, k)
 	}
@@ -725,7 +730,9 @@ func (p *Passkeys) SignInFinish(ctx context.Context, a PasskeyAttempt) (Result, 
 			_, err = p.flows.Fail(ctx, q, claim, 1)
 			return err
 		}
-		if r, err = p.signIn.signedIn(ctx, q, at, proved.acct, auth.MethodPasskey, a.Agent, a.Session, a.Device); err != nil {
+		su := stepUpFor(proved.key.recovered, p.clock())
+		if r, err = p.signIn.signedIn(ctx, q, at, proved.acct, auth.MethodPasskey, su, a.Agent, a.Session,
+			a.Device); err != nil {
 			return err
 		}
 		if err := withdrawnBy(ctx, q, r, a.Flow, proved.acct.ID); err != nil {
@@ -868,6 +875,9 @@ func (p *Passkeys) secondStep(ctx context.Context, q *storedb.Queries, at *attem
 		// next one asks for new options.
 		failed: func(ctx context.Context, q *storedb.Queries, claim Claimed, st *SecondStepState) (int, error) {
 			return p.flows.FailWith(ctx, q, claim, SecondStepTries, &SecondStepState{First: st.First})
+		},
+		recovered: func(context.Context, *storedb.Queries, account.Account, auth.Method) (time.Time, error) {
+			return proved.key.recovered, nil
 		},
 		signedIn: func(ctx context.Context, q *storedb.Queries, acct account.Account) error {
 			return p.used(ctx, q, acct.ID, proved.key, proved.cred)
@@ -1436,9 +1446,13 @@ func (p *Passkeys) added(ctx context.Context, q *storedb.Queries, ops *opLog, s 
 		return nil, fmt.Errorf("a passkey's credential cannot be written as JSON: %w", err)
 	}
 	now := p.clock()
+	var recovered sql.NullInt64
+	if s.Scope() == account.ScopeRecover {
+		recovered = sql.NullInt64{Int64: now.UnixMilli(), Valid: true}
+	}
 	if err := q.InsertPasskey(ctx, storedb.InsertPasskeyParams{
 		PublicID: public.String(), UserID: int64(acct.ID), CredentialID: cred.ID, Credential: raw, Name: name.String(),
-		CreatedAt: now.UnixMilli(),
+		CreatedAt: now.UnixMilli(), RecoveredAt: recovered,
 	}); err != nil {
 		return nil, fmt.Errorf("the new passkey cannot be saved in the database: %w", err)
 	}
@@ -1691,7 +1705,12 @@ func (p *Passkeys) StepUpFinish(ctx context.Context, s Session, a PasskeyAttempt
 			_, err = p.flows.Fail(ctx, q, claim, 1)
 			return err
 		}
-		if r, err = p.steppedUp(ctx, q, &at.ops, s, acct, a.Device); err != nil {
+		from, waiting := countsFrom(proved.key.recovered, p.clock())
+		if waiting && s.Scope() == account.ScopeFull {
+			// Right, but too new to step up: the session is left as it was.
+			r = &SetUpInRecovery{CountsFrom: from}
+		} else if r, err = p.steppedUp(ctx, q, &at.ops, s, acct, stepUpFor(proved.key.recovered, p.clock()),
+			a.Device); err != nil {
 			return err
 		}
 		if err := p.used(ctx, q, acct.ID, proved.key, proved.cred); err != nil {
@@ -1711,9 +1730,11 @@ func (p *Passkeys) StepUpFinish(ctx context.Context, s Session, a PasskeyAttempt
 
 // steppedUp ends StepUpFinish for the right passkey of acct, s's account
 // as the transaction q runs in reads it, from the browser whose device
-// cookie is device, as StepUpFinish describes.
+// cookie is device, as StepUpFinish describes, doing with s's step-up what
+// su says: StepUpNone for a passkey a recovery added too recently, which
+// proves a session that may only enrol but steps up none.
 func (p *Passkeys) steppedUp(ctx context.Context, q *storedb.Queries, ops *opLog, s Session, acct account.Account,
-	device DeviceCookie,
+	su StepUpMark, device DeviceCookie,
 ) (Result, error) {
 	fresh, _, err := p.throttle.succeed(ctx, q, acct.ID, device)
 	if err != nil {
@@ -1728,7 +1749,7 @@ func (p *Passkeys) steppedUp(ctx context.Context, q *storedb.Queries, ops *opLog
 			return nil, err
 		}
 	}
-	c, err := p.sessions.rotate(ctx, q, ops, s, auth.MethodPasskey, StepUpNow)
+	c, err := p.sessions.rotate(ctx, q, ops, s, auth.MethodPasskey, su)
 	if errors.Is(err, ErrSessionGone) {
 		return nil, &Unauthenticated{}
 	}

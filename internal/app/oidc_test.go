@@ -1172,7 +1172,8 @@ func FuzzCallbackParams(f *testing.F) {
 			}
 		case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode, *app.StartOver,
 			*app.AlreadyDone, *app.Throttled, *app.Continue, *app.Waiting, *app.SignInNext, *app.GoToProvider,
-			*app.ProviderUnreachable, *app.ProviderInUse, *app.ChooseUsername, *app.SignupRefused, *app.Linked:
+			*app.ProviderUnreachable, *app.ProviderInUse, *app.ChooseUsername, *app.SignupRefused, *app.Linked,
+			*app.SetUpInRecovery:
 			t.Fatalf("the callback came to %T", out.Result)
 		default:
 			t.Fatalf("the callback came to %T, of no variant", out.Result)

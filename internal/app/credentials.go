@@ -207,6 +207,38 @@ func (c *Credentials) clearPassword(ctx context.Context, q *storedb.Queries, use
 // clearTOTP removes the TOTP key of the account user, with the step last
 // accepted for it and its drift, inside the transaction q runs in, and its
 // recovery codes, which stand in for that key. A user that is not
+// totpRecoveredAt returns when a recovery set up the TOTP key of the
+// account user, through q, in UTC, or the zero time when none did, as for
+// an account with no key.
+func totpRecoveredAt(ctx context.Context, q *storedb.Queries, user auth.UserID) (time.Time, error) {
+	at, err := q.TOTPRecoveredAt(ctx, int64(user))
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return time.Time{}, nil
+	case err != nil:
+		return time.Time{}, fmt.Errorf("when the account's TOTP key was set up cannot be read from the database: %w", err)
+	case !at.Valid:
+		return time.Time{}, nil
+	}
+	return time.UnixMilli(at.Int64).UTC(), nil
+}
+
+// markTOTPRecovered records, through q, that a recovery set up the TOTP
+// key of the account user at now. An account with no key is a bug, and an
+// error.
+func markTOTPRecovered(ctx context.Context, q *storedb.Queries, user auth.UserID, now time.Time) error {
+	n, err := q.MarkTOTPRecovered(ctx, storedb.MarkTOTPRecoveredParams{
+		RecoveredAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true}, ID: int64(user),
+	})
+	if err != nil {
+		return fmt.Errorf("that a recovery set up the account's TOTP key cannot be recorded in the database: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("app was asked to record a recovery's TOTP key for the account %d, which has none, %s", user, bug)
+	}
+	return nil
+}
+
 // positive, and one with no account, are each a bug, and an error.
 func (c *Credentials) clearTOTP(ctx context.Context, q *storedb.Queries, user auth.UserID) error {
 	if err := c.Made(); err != nil {

@@ -12,6 +12,37 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 )
 
+// RecoveredFactorWait is how long after a recovery a factor it set up, a
+// new authenticator app or a passkey, waits before it confirms who its
+// user is, as a step-up and a sign-in that counts as one do: 24 hours.
+// Until then a step-up asks for a factor the account had before the
+// recovery, so that a password and one recovery code, which a recovery
+// takes, do not also take every change a step-up guards.
+const RecoveredFactorWait = 24 * time.Hour
+
+// stepUpFor returns what a sign-in or a proof by a factor that a recovery
+// set up at recovered does with its session's step-up at now: StepUpNone
+// before RecoveredFactorWait has passed since, and StepUpNow for any
+// other, a factor no recovery set up among them, whose recovered is the
+// zero time.
+func stepUpFor(recovered, now time.Time) StepUpMark {
+	if _, waiting := countsFrom(recovered, now); waiting {
+		return StepUpNone
+	}
+	return StepUpNow
+}
+
+// countsFrom returns when a factor that a recovery set up at recovered
+// confirms who its user is, and whether now is before then: never before
+// for the zero time, a factor no recovery set up.
+func countsFrom(recovered, now time.Time) (time.Time, bool) {
+	if recovered.IsZero() {
+		return time.Time{}, false
+	}
+	from := recovered.Add(RecoveredFactorWait)
+	return from, now.Before(from)
+}
+
 // StepUpDeps is what NewStepUp builds StepUp from, each required: SignIn,
 // whose throttle and checks of a password and a code a step-up goes
 // through, as a sign-in's steps do.
@@ -59,6 +90,9 @@ func (u *StepUp) Made() error {
 //   - *WrongCredentials when the password or the code is not right, or
 //     the code reads as no TOTP code: one answer for each, after one
 //     failure counted on the counter that judged it;
+//   - *SetUpInRecovery for both right, of an app a recovery set up less
+//     than RecoveredFactorWait before: the code is taken, as a right one
+//     is, but s is left as it was, and no outcome counted;
 //   - for both right, *SignedIn: s gets a new ID, in place, signed in
 //     with a password and a code, stepped up now, so that Fresh holds for
 //     auth.StepUpWindow; and the browser a new device cookie, as a

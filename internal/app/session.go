@@ -417,7 +417,7 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 	var c http.Cookie
 	err := inTx(ctx, s.store, func(q *storedb.Queries, ops *opLog) error {
 		var err error
-		c, err = s.renew(ctx, q, ops, user, m, agent, startSignIn)
+		c, err = s.renew(ctx, q, ops, user, m, StepUpNow, agent, startSignIn)
 		return err
 	})
 	if err != nil {
@@ -430,8 +430,9 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 // agent, begun as how says, inside the transaction q runs in, so that a
 // caller signs a session in together with what goes with it. The session
 // has a new ID and public ID, and records m, the time as when it first
-// signed in, agent, the account's role, and a step-up at the time when m
-// counts as one for the account. It leaves every other session as it is,
+// signed in, agent, the account's role, and, when su is StepUpNow, a
+// step-up at the time when m counts as one for the account; none for
+// StepUpNone, as for a factor a recovery set up too recently. It leaves every other session as it is,
 // but that it ends those of the account that have expired, and, of its
 // live ones, all but the SessionsPerAccount most recently used: a caller
 // signing a user in destroys the session the request came with itself, so
@@ -445,7 +446,7 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 // the ways, or startLink for any method but auth.MethodEnrolment, are each
 // a bug, and an error; so is a random source that fails.
 func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, user auth.UserID, m auth.Method,
-	agent auth.Agent, how sessionStart,
+	su StepUpMark, agent auth.Agent, how sessionStart,
 ) (http.Cookie, error) {
 	var errs []error
 	if user <= 0 {
@@ -460,6 +461,9 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, us
 	}
 	if agent.Browser.String() == "" || agent.System.String() == "" {
 		errs = append(errs, fmt.Errorf("the browser %d or the system %d is not one of auth's", agent.Browser, agent.System))
+	}
+	if su != StepUpNow && su != StepUpNone {
+		errs = append(errs, fmt.Errorf("a new session's step-up mark is %d, not now or none", su))
 	}
 	switch how {
 	case startSignIn:
@@ -502,7 +506,7 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, us
 	}
 	now := s.clock().UnixMilli()
 	var stepUp sql.NullInt64
-	if acct.StepUpCounts(m) {
+	if su == StepUpNow && acct.StepUpCounts(m) {
 		stepUp = sql.NullInt64{Int64: now, Valid: true}
 	}
 	digest := tok.Digest()

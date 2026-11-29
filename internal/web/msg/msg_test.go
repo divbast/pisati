@@ -627,11 +627,15 @@ func TestPasskeyTextsApproved(t *testing.T) {
 		"PasswordSignInHeading": {msg.PasswordSignInHeading(en), "Or use your username and password"},
 		"PasskeysHeading":       {msg.PasskeysHeading(en), "Passkeys"},
 		"PasskeyAdded":          {msg.PasskeyAdded(en, at), "Added 26 November 2026, 14:05 UTC"},
-		"PasskeyLastUsed":       {msg.PasskeyLastUsed(en, at), "Last used 26 November 2026, 14:05 UTC"},
-		"PasskeyNeverUsed":      {msg.PasskeyNeverUsed(en), "Not used yet"},
-		"NameLabel":             {msg.NameLabel(en), "Name"},
-		"RenameButton":          {msg.RenameButton(en), "Rename"},
-		"AddPasskeyButton":      {msg.AddPasskeyButton(en), "Add a passkey"},
+		"StepUpAfterRecovery": {
+			msg.StepUpAfterRecovery(en, at), "This was set up during a recovery, so it can confirm it's you only from " +
+				"26 November 2026, 14:05 UTC. Until then, use a way to sign in you had before.",
+		},
+		"PasskeyLastUsed":  {msg.PasskeyLastUsed(en, at), "Last used 26 November 2026, 14:05 UTC"},
+		"PasskeyNeverUsed": {msg.PasskeyNeverUsed(en), "Not used yet"},
+		"NameLabel":        {msg.NameLabel(en), "Name"},
+		"RenameButton":     {msg.RenameButton(en), "Rename"},
+		"AddPasskeyButton": {msg.AddPasskeyButton(en), "Add a passkey"},
 		"SecondPasskeyPrompt": {
 			msg.SecondPasskeyPrompt(en), "You have one passkey. Add another, so you can still sign in if you lose this device.",
 		},
