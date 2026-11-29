@@ -25,6 +25,8 @@ package account
 import (
 	"errors"
 	"fmt"
+
+	"github.com/divbast/pisati/internal/core/closed"
 )
 
 // ErrInvalid is a value that one of this package's rules refuses, other
@@ -52,23 +54,14 @@ func refuse(format string, args ...any) error {
 	return &refusal{msg: fmt.Sprintf(format, args...)}
 }
 
-// closedSet is a closed set of plain values whose constants are
-// consecutive from the first, and whose String spells each of them and
-// nothing else.
-type closedSet interface {
-	~uint8
-	String() string
-}
+// closedSet is a closed set of plain values, as closed.Set describes.
+type closedSet = closed.Set
 
 // parse returns the constant of T, counting from first, that String
 // spells as s, or the zero T and unknown's error for what.
 func parse[T closedSet](s string, first T, what string) (T, error) {
-	// The constants are consecutive and String spells each, so the first
-	// value it does not spell is past the last, however many are added.
-	for v := first; v.String() != ""; v++ {
-		if v.String() == s {
-			return v, nil
-		}
+	if v, ok := closed.Parse(s, first); ok {
+		return v, nil
 	}
 	var none T
 	return none, unknown(first, what)

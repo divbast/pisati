@@ -45,7 +45,7 @@ const DevicesPerAccount = 50
 const NamesKept = 1 << 20
 
 // throttleKeySize is how many random bytes the throttle's key holds.
-const throttleKeySize = 32
+const throttleKeySize = sealedKeySize
 
 // ThrottleOptions are how Throttle judges sign-ins. Name is the policy of
 // each name's own counter, which judges a browser that has not signed in
@@ -433,26 +433,22 @@ func (t *Throttle) committedKey(ctx context.Context) (*[throttleKeySize]byte, bo
 	return k, true, nil
 }
 
+// throttleKey is the throttle's key, as the database keeps it sealed.
+func throttleKey() sealedKey {
+	return sealedKey{
+		what: "the sign-in throttle's key", field: ThrottleKeyField(), row: 1,
+		read: (*storedb.Queries).ThrottleKey, insert: (*storedb.Queries).InsertThrottleKey,
+	}
+}
+
 // keyThrough returns the throttle's key as q reads it, opened with the
 // keyring, and keeps nothing: the zero key and false when there is none.
 func (t *Throttle) keyThrough(ctx context.Context, q *storedb.Queries) (*[throttleKeySize]byte, bool, error) {
-	sealed, err := q.ThrottleKey(ctx)
-	if errors.Is(err, sql.ErrNoRows) {
-		return &[throttleKeySize]byte{}, false, nil
-	}
+	b, ok, err := throttleKey().openIn(ctx, q, t.keys)
 	if err != nil {
-		return nil, false, fmt.Errorf("the sign-in throttle's key cannot be read from the database: %w", err)
+		return nil, false, err
 	}
-	raw, err := t.keys.Open(sealed, ThrottleKeyField().Assoc(1))
-	if err != nil {
-		return nil, false, fmt.Errorf("the sign-in throttle's key in the database cannot be opened, %s: %w", restoreAdvice,
-			err)
-	}
-	if len(raw) != throttleKeySize {
-		return nil, false, fmt.Errorf("the sign-in throttle's key in the database holds %d bytes, not %d, %s", len(raw),
-			throttleKeySize, restoreAdvice)
-	}
-	return (*[throttleKeySize]byte)(raw), true, nil
+	return &b, ok, nil
 }
 
 // keyIn returns the throttle's key as q sees it, as readKey does, or makes
@@ -467,20 +463,9 @@ func (t *Throttle) keyIn(ctx context.Context, q *storedb.Queries) (*[throttleKey
 	if err != nil || ok {
 		return k, err
 	}
-	var b [throttleKeySize]byte
-	if _, err := io.ReadFull(t.rnd, b[:]); err != nil {
-		return nil, fmt.Errorf("the %d random bytes of the sign-in throttle's key cannot be read: %w", len(b), err)
-	}
-	if b == ([throttleKeySize]byte{}) {
-		return nil, fmt.Errorf("every one of the %d random bytes read for the sign-in throttle's key is zero, which a "+
-			"working random source does not give", len(b))
-	}
-	sealed, err := t.keys.Seal(b[:], ThrottleKeyField().Assoc(1))
+	b, err := throttleKey().loadIn(ctx, q, t.keys, t.rnd)
 	if err != nil {
-		return nil, fmt.Errorf("the sign-in throttle's key cannot be sealed: %w", err)
-	}
-	if err := q.InsertThrottleKey(ctx, sealed); err != nil {
-		return nil, fmt.Errorf("the sign-in throttle's key cannot be saved in the database: %w", err)
+		return nil, err
 	}
 	return &b, nil
 }

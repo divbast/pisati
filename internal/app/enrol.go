@@ -912,10 +912,46 @@ func (e *Enrolment) finish(ctx context.Context, q *storedb.Queries, ops *opLog, 
 	if err := e.creds.activateTOTP(ctx, q, a.ID, st.Key, st.Used, st.Drift); err != nil {
 		return nil, err
 	}
-	log := e.log.in(q, ops)
-	events := []Event{{Kind: EventMethodAdded, Factor: auth.FactorTOTP}}
-	if len(st.Codes) > 0 {
-		if err := e.creds.replaceRecoveryCodes(ctx, q, a.ID, st.Codes); err != nil {
+	return enrolEnd{creds: e.creds, log: e.log, throttle: e.throttle, sessions: e.sessions}.enrolled(ctx, q, ops, s, a,
+		enrolledWith{factor: auth.FactorTOTP, codes: st.Codes, method: m, stepUp: su, now: e.clock()}, device)
+}
+
+// enrolEnd is what the end of an enrolment writes through: the
+// credentials, the security log, the throttle and the sessions.
+type enrolEnd struct {
+	creds    *Credentials
+	log      *SecurityLog
+	throttle *Throttle
+	sessions *Sessions
+}
+
+// enrolledWith is how an enrolment ends: the factor it set up, the
+// recovery codes it keeps, none for a set it does not replace, the method
+// its session is signed in with after it and its step-up, and the time.
+type enrolledWith struct {
+	factor auth.Factor
+	codes  []auth.RecoveryCode
+	method auth.Method
+	stepUp StepUpMark
+	now    time.Time
+}
+
+// enrolled ends the enrolment of s, a session of a, as the transaction q
+// runs in reads it, whose factor w names is set up already, as w says: it
+// keeps w's codes as the account's recovery codes, when there are any;
+// records the factor added, the codes made and, after a recovery, the
+// recovery completed, before it marks the account set up, so that a first
+// enrolment is no change to warn of; records that the browser, as device
+// names it, has signed in to the account; and answers *Waiting for a
+// pending account, whose session ends, *SignInNext for a session a link
+// began, which ends too, and otherwise *SignedIn, s given a new ID, signed
+// in with w's method.
+func (e enrolEnd) enrolled(ctx context.Context, q *storedb.Queries, ops *opLog, s Session, a account.Account,
+	w enrolledWith, device DeviceCookie,
+) (Result, error) {
+	events := []Event{{Kind: EventMethodAdded, Factor: w.factor}}
+	if len(w.codes) > 0 {
+		if err := e.creds.replaceRecoveryCodes(ctx, q, a.ID, w.codes); err != nil {
 			return nil, err
 		}
 		events = append(events, Event{Kind: EventRecoveryCodesMade})
@@ -923,15 +959,14 @@ func (e *Enrolment) finish(ctx context.Context, q *storedb.Queries, ops *opLog, 
 	if s.Scope() == account.ScopeRecover {
 		events = append(events, Event{Kind: EventRecoveryCompleted})
 	}
-	// Recorded before the account is marked as set up: a first enrolment
-	// is no change to warn of, and a later one raises one notice.
+	log := e.log.in(q, ops)
 	for _, ev := range events {
 		ev.Actor, ev.Agent = ActorAccount, s.Agent()
 		if err := log.record(ctx, a.ID, ev); err != nil {
 			return nil, err
 		}
 	}
-	if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: e.clock().UnixMilli(), ID: int64(a.ID)}); err != nil {
+	if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: w.now.UnixMilli(), ID: int64(a.ID)}); err != nil {
 		return nil, fmt.Errorf("the account cannot be marked as set up in the database: %w", err)
 	}
 	fresh, _, err := e.throttle.succeed(ctx, q, a.ID, device)
@@ -940,8 +975,8 @@ func (e *Enrolment) finish(ctx context.Context, q *storedb.Queries, ops *opLog, 
 	}
 	// The browser that set the account up has signed in to it, as its
 	// device row says: a later sign-in from another is told of.
-	if _, err := q.MarkFirstSignIn(ctx, storedb.MarkFirstSignInParams{Now: e.clock().UnixMilli(), ID: int64(a.ID)}); err != nil {
-		return nil, fmt.Errorf("the account's first sign-in cannot be recorded in the database: %w", err)
+	if _, err := markFirstSignIn(ctx, q, a.ID, w.now); err != nil {
+		return nil, err
 	}
 	if a.Admission() == account.AdmitPending {
 		if err := e.sessions.destroyIn(ctx, q, ops, s, endAwaitingApproval); err != nil {
@@ -955,14 +990,14 @@ func (e *Enrolment) finish(ctx context.Context, q *storedb.Queries, ops *opLog, 
 		}
 		return &SignInNext{Session: e.sessions.Clear(), Device: fresh}, nil
 	}
-	c, err := e.sessions.rotate(ctx, q, ops, s, m, su)
+	c, err := e.sessions.rotate(ctx, q, ops, s, w.method, w.stepUp)
 	if errors.Is(err, ErrSessionGone) {
 		return nil, &Unauthenticated{}
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &SignedIn{Session: c, Device: fresh, Scope: a.Scope(m)}, nil
+	return &SignedIn{Session: c, Device: fresh, Scope: a.Scope(w.method)}, nil
 }
 
 // provenBy returns the method s proves once a, as it is now, has set up

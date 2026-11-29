@@ -25,7 +25,6 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
-	"github.com/divbast/pisati/internal/throttle"
 )
 
 // The fields of the passkeys' forms.
@@ -851,85 +850,29 @@ func (p *Passkeys) SecondStepFinish(ctx context.Context, a PasskeyAttempt) (Resu
 func (p *Passkeys) secondStep(ctx context.Context, q *storedb.Queries, at *attempt, a PasskeyAttempt,
 	parsed *protocol.ParsedCredentialAssertionData,
 ) (Result, error) {
-	s := p.signIn
-	claim, won, err := s.flows.Claim(ctx, q, a.Flow, FlowSecondStep)
-	if err != nil {
-		return nil, err
-	}
-	if !won {
-		return s.lost(ctx, q, a.Flow)
-	}
-	sf, ok, err := s.flows.read(ctx, q, a.Flow.Digest(), FlowSecondStep)
-	switch {
-	case err != nil:
-		return nil, err
-	case !ok:
-		return &StartOver{}, nil
-	}
-	user, mine := sf.flow.User()
-	st, isStep := sf.flow.State.(*SecondStepState)
-	if !mine || !isStep || st == nil {
-		return nil, fmt.Errorf("a second step's flow names no account, or holds no second step's state, %s", bug)
-	}
-	acct, ok, err := accountIn(ctx, q, p.ways, user)
-	switch {
-	case err != nil:
-		return nil, err
-	case !ok:
-		return &StartOver{}, nil
-	}
-	who := AccountName(acct)
-	at.account, at.known = acct.PublicID, true
-	wait, admitted, err := s.throttle.check(ctx, q, who, a.Device)
-	if err != nil {
-		return nil, err
-	}
-	if !admitted {
-		if err := s.note(ctx, q, at, who, a.Device); err != nil {
-			return nil, err
-		}
-		return &Throttled{RetryAfter: wait}, errThrottled
-	}
 	var proved assertion
-	right := false
-	if st.Passkey.Challenge != "" && acct.Admission() == account.AdmitActive {
-		if proved, right, err = p.check(ctx, q, acct, st.Passkey, parsed); err != nil {
-			return nil, err
-		}
-	}
-	if !right {
-		held, admitted, err := s.record(ctx, q, at, who, a.Device, throttle.Failed)
-		switch {
-		case err != nil:
-			return nil, err
-		case !admitted:
-			return &Throttled{RetryAfter: held}, errThrottled
-		}
-		left, err := s.flows.FailWith(ctx, q, claim, SecondStepTries, &SecondStepState{First: st.First})
-		if err != nil {
-			return nil, err
-		}
-		if left > 0 {
-			return &WrongCode{Left: left}, nil
-		}
-		if st.First == FirstPassword {
-			if err := s.log.in(q, &at.ops).notice(ctx, acct.ID, NoticeSecondStepFailed, sf.started, sf.agent); err != nil {
-				return nil, err
+	return p.signIn.secondStepOutcome(ctx, q, at, secondStepRun{
+		flow: a.Flow, device: a.Device, agent: a.Agent, session: a.Session,
+		check: func(ctx context.Context, q *storedb.Queries, acct account.Account, st *SecondStepState) (auth.Method,
+			bool, error,
+		) {
+			if st.Passkey.Challenge == "" || acct.Admission() != account.AdmitActive {
+				return auth.MethodPasskey, false, nil
 			}
-		}
-		return &StartOver{triesRanOut: true}, nil
-	}
-	r, err := s.finish(ctx, q, at, acct, auth.MethodPasskey, a.Agent, a.Session, a.Device)
-	if err != nil {
-		return r, err
-	}
-	if err := withdrawnBy(ctx, q, r, a.Flow, acct.ID); err != nil {
-		return nil, err
-	}
-	if err := p.used(ctx, q, acct.ID, proved.key, proved.cred); err != nil {
-		return nil, err
-	}
-	return r, s.flows.Spend(ctx, q, claim)
+			var right bool
+			var err error
+			proved, right, err = p.check(ctx, q, acct, st.Passkey, parsed)
+			return auth.MethodPasskey, right, err
+		},
+		// A passkey that proves nothing spends the step's ceremony: the
+		// next one asks for new options.
+		failed: func(ctx context.Context, q *storedb.Queries, claim Claimed, st *SecondStepState) (int, error) {
+			return p.flows.FailWith(ctx, q, claim, SecondStepTries, &SecondStepState{First: st.First})
+		},
+		signedIn: func(ctx context.Context, q *storedb.Queries, acct account.Account) error {
+			return p.used(ctx, q, acct.ID, proved.key, proved.cred)
+		},
+	})
 }
 
 // addGate returns nil when s may make a passkey: a session after a
@@ -1499,55 +1442,8 @@ func (p *Passkeys) added(ctx context.Context, q *storedb.Queries, ops *opLog, s 
 	}); err != nil {
 		return nil, fmt.Errorf("the new passkey cannot be saved in the database: %w", err)
 	}
-	events := []Event{{Kind: EventMethodAdded, Factor: auth.FactorPasskey}}
-	if len(codes) > 0 {
-		if err := p.creds.replaceRecoveryCodes(ctx, q, acct.ID, codes); err != nil {
-			return nil, err
-		}
-		events = append(events, Event{Kind: EventRecoveryCodesMade})
-	}
-	if s.Scope() == account.ScopeRecover {
-		events = append(events, Event{Kind: EventRecoveryCompleted})
-	}
-	log := p.log.in(q, ops)
-	// Recorded before the account is marked as set up: a first enrolment
-	// is no change to warn of, and a later one raises one notice.
-	for _, ev := range events {
-		ev.Actor, ev.Agent = ActorAccount, s.Agent()
-		if err := log.record(ctx, acct.ID, ev); err != nil {
-			return nil, err
-		}
-	}
-	if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: now.UnixMilli(), ID: int64(acct.ID)}); err != nil {
-		return nil, fmt.Errorf("the account cannot be marked as set up in the database: %w", err)
-	}
-	fresh, _, err := p.throttle.succeed(ctx, q, acct.ID, device)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := q.MarkFirstSignIn(ctx, storedb.MarkFirstSignInParams{Now: now.UnixMilli(), ID: int64(acct.ID)}); err != nil {
-		return nil, fmt.Errorf("the account's first sign-in cannot be recorded in the database: %w", err)
-	}
-	if acct.Admission() == account.AdmitPending {
-		if err := p.sessions.destroyIn(ctx, q, ops, s, endAwaitingApproval); err != nil {
-			return nil, err
-		}
-		return &Waiting{Session: p.sessions.Clear(), Device: fresh}, nil
-	}
-	if s.fromLink() {
-		if err := p.sessions.destroyIn(ctx, q, ops, s, endSetUpFromLink); err != nil {
-			return nil, err
-		}
-		return &SignInNext{Session: p.sessions.Clear(), Device: fresh}, nil
-	}
-	c, err := p.sessions.rotate(ctx, q, ops, s, m, su)
-	if errors.Is(err, ErrSessionGone) {
-		return nil, &Unauthenticated{}
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &SignedIn{Session: c, Device: fresh, Scope: acct.Scope(m)}, nil
+	return enrolEnd{creds: p.creds, log: p.log, throttle: p.throttle, sessions: p.sessions}.enrolled(ctx, q, ops, s,
+		acct, enrolledWith{factor: auth.FactorPasskey, codes: codes, method: m, stepUp: su, now: now}, device)
 }
 
 // passkeyProvenBy returns the method s proves once its account holds a
@@ -1828,8 +1724,8 @@ func (p *Passkeys) steppedUp(ctx context.Context, q *storedb.Queries, ops *opLog
 		if err := p.log.in(q, ops).record(ctx, acct.ID, ev); err != nil {
 			return nil, err
 		}
-		if _, err := q.MarkFirstSignIn(ctx, storedb.MarkFirstSignInParams{Now: p.clock().UnixMilli(), ID: int64(acct.ID)}); err != nil {
-			return nil, fmt.Errorf("the account's first sign-in cannot be recorded in the database: %w", err)
+		if _, err := markFirstSignIn(ctx, q, acct.ID, p.clock()); err != nil {
+			return nil, err
 		}
 	}
 	c, err := p.sessions.rotate(ctx, q, ops, s, auth.MethodPasskey, StepUpNow)

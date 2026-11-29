@@ -3,6 +3,8 @@
 
 package auth
 
+import "github.com/divbast/pisati/internal/core/closed"
+
 // Method is how a session was signed in, as the session and the security
 // log record it. The zero Method is no method; String spells each other
 // as the database holds it, and ParseMethod reads that spelling back.
@@ -65,12 +67,8 @@ func (m Method) String() string {
 // wrapping ErrInvalid for any other s, "" included. Its errors never
 // repeat s.
 func ParseMethod(s string) (Method, error) {
-	// The constants are consecutive and String spells each, so the first
-	// value it does not spell is past the last, however many are added.
-	for m := MethodPasskey; m.String() != ""; m++ {
-		if m.String() == s {
-			return m, nil
-		}
+	if v, ok := closed.Parse(s, MethodPasskey); ok {
+		return v, nil
 	}
 	return 0, refuse("a stored sign-in method is not one that Pisati records")
 }
@@ -109,12 +107,8 @@ func (f Factor) String() string {
 // wrapping ErrInvalid for any other s, "" included. Its errors never
 // repeat s.
 func ParseFactor(s string) (Factor, error) {
-	// The constants are consecutive and String spells each, so the first
-	// value it does not spell is past the last, however many are added.
-	for f := FactorPasskey; f.String() != ""; f++ {
-		if f.String() == s {
-			return f, nil
-		}
+	if v, ok := closed.Parse(s, FactorPasskey); ok {
+		return v, nil
 	}
 	return 0, refuse("a stored sign-in factor is not one that Pisati records")
 }

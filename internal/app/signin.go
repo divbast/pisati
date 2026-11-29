@@ -656,14 +656,59 @@ func given(code SecondCode) bool {
 // errThrottled, beside the result, for a code the throttle holds back, so
 // that the transaction rolls back.
 func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attempt, c CodeAttempt) (Result, error) {
-	claim, won, err := s.flows.Claim(ctx, q, c.Flow, FlowSecondStep)
+	return s.secondStepOutcome(ctx, q, at, secondStepRun{
+		flow: c.Flow, device: c.Device, agent: c.Agent, session: c.Session,
+		check: func(ctx context.Context, q *storedb.Queries, acct account.Account, st *SecondStepState) (auth.Method,
+			bool, error,
+		) {
+			return s.checkIfAdmitted(ctx, q, acct, st.First, c.Code)
+		},
+		// A wrong code leaves the step as it was.
+		failed: func(ctx context.Context, q *storedb.Queries, claim Claimed, _ *SecondStepState) (int, error) {
+			return s.flows.Fail(ctx, q, claim, SecondStepTries)
+		},
+	})
+}
+
+// secondStepRun is a second step given one second factor: the browser's
+// flow, its device cookie, agent and session; check, which judges the
+// factor inside the step's transaction, for the account and the step's
+// state, and gives the method a right one signs in with; failed, which
+// counts a wrong one against the step's tries and returns how many are
+// left; and signedIn, when it is not nil, what a right one records beside
+// the sign-in, in the same transaction.
+type secondStepRun struct {
+	flow     auth.Token
+	device   DeviceCookie
+	agent    auth.Agent
+	session  Session
+	check    func(context.Context, *storedb.Queries, account.Account, *SecondStepState) (auth.Method, bool, error)
+	failed   func(context.Context, *storedb.Queries, Claimed, *SecondStepState) (int, error)
+	signedIn func(context.Context, *storedb.Queries, account.Account) error
+}
+
+// secondStepOutcome is a second step's answer, inside the transaction q
+// runs in, for r: it claims the step's flow, judges the factor through the
+// throttle, as the name's and the device's counters say, then by r.check;
+// a wrong one, as every one of an account that is not active, is counted
+// as a failure and against the step's tries, and once they run out after
+// a right password the account is told when, and from which browser, the
+// password was given; a right one ends the sign-in, as finish does,
+// withdraws the notices the flow withdraws, and spends the flow. It
+// returns errThrottled, beside the result, for a factor the throttle
+// holds back, so that the transaction rolls back, and notes in at what
+// the operator's log tells of it.
+func (s *SignIn) secondStepOutcome(ctx context.Context, q *storedb.Queries, at *attempt, r secondStepRun) (Result,
+	error,
+) {
+	claim, won, err := s.flows.Claim(ctx, q, r.flow, FlowSecondStep)
 	if err != nil {
 		return nil, err
 	}
 	if !won {
-		return s.lost(ctx, q, c.Flow)
+		return s.lost(ctx, q, r.flow)
 	}
-	sf, ok, err := s.flows.read(ctx, q, c.Flow.Digest(), FlowSecondStep)
+	sf, ok, err := s.flows.read(ctx, q, r.flow.Digest(), FlowSecondStep)
 	switch {
 	case err != nil:
 		return nil, err
@@ -673,7 +718,7 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attem
 	}
 	user, mine := sf.flow.User()
 	st, isStep := sf.flow.State.(*SecondStepState)
-	if !mine || !isStep {
+	if !mine || !isStep || st == nil {
 		return nil, fmt.Errorf("a second step's flow names no account, or holds no second step's state, %s", bug)
 	}
 	acct, ok, err := accountIn(ctx, q, s.accounts.ways, user)
@@ -687,34 +732,34 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attem
 	}
 	who := AccountName(acct)
 	at.account, at.known = acct.PublicID, true
-	wait, admitted, err := s.throttle.check(ctx, q, who, c.Device)
+	wait, admitted, err := s.throttle.check(ctx, q, who, r.device)
 	if err != nil {
 		return nil, err
 	}
 	if !admitted {
-		if err := s.note(ctx, q, at, who, c.Device); err != nil {
+		if err := s.note(ctx, q, at, who, r.device); err != nil {
 			return nil, err
 		}
 		return &Throttled{RetryAfter: wait}, errThrottled
 	}
-	m, right, err := s.checkIfAdmitted(ctx, q, acct, st.First, c.Code)
+	m, right, err := r.check(ctx, q, acct, st)
 	if err != nil {
 		return nil, err
 	}
 	if !right {
-		// The one branch of every code not taken: a wrong one, and every
-		// code of an account that is not active, alike. The check above ran
-		// in this transaction, so the record admits the code still, and
+		// The one branch of every factor not taken: a wrong one, and every
+		// one of an account that is not active, alike. The check above ran
+		// in this transaction, so the record admits the factor still, and
 		// counts it; were it to refuse it, the step is held back, as for the
 		// check.
-		held, admitted, err := s.record(ctx, q, at, who, c.Device, throttle.Failed)
+		held, admitted, err := s.record(ctx, q, at, who, r.device, throttle.Failed)
 		switch {
 		case err != nil:
 			return nil, err
 		case !admitted:
 			return &Throttled{RetryAfter: held}, errThrottled
 		}
-		left, err := s.flows.Fail(ctx, q, claim, SecondStepTries)
+		left, err := r.failed(ctx, q, claim, st)
 		if err != nil {
 			return nil, err
 		}
@@ -730,14 +775,19 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attem
 		}
 		return &StartOver{triesRanOut: true}, nil
 	}
-	r, err := s.finish(ctx, q, at, acct, m, c.Agent, c.Session, c.Device)
+	res, err := s.finish(ctx, q, at, acct, m, r.agent, r.session, r.device)
 	if err != nil {
-		return r, err
+		return res, err
 	}
-	if err := withdrawnBy(ctx, q, r, c.Flow, acct.ID); err != nil {
+	if err := withdrawnBy(ctx, q, res, r.flow, acct.ID); err != nil {
 		return nil, err
 	}
-	return r, s.flows.Spend(ctx, q, claim)
+	if r.signedIn != nil {
+		if err := r.signedIn(ctx, q, acct); err != nil {
+			return nil, err
+		}
+	}
+	return res, s.flows.Spend(ctx, q, claim)
 }
 
 // prove proves the second factor of sess, a session that may only enrol,
@@ -850,8 +900,8 @@ func (s *SignIn) proven(ctx context.Context, q *storedb.Queries, at *attempt, se
 	if err := log.record(ctx, acct.ID, Event{Kind: EventSignedIn, Method: m, Actor: ActorAccount, Agent: sess.Agent()}); err != nil {
 		return nil, err
 	}
-	if _, err := q.MarkFirstSignIn(ctx, storedb.MarkFirstSignInParams{Now: s.log.clock().UnixMilli(), ID: int64(acct.ID)}); err != nil {
-		return nil, fmt.Errorf("the account's first sign-in cannot be recorded in the database: %w", err)
+	if _, err := markFirstSignIn(ctx, q, acct.ID, s.log.clock()); err != nil {
+		return nil, err
 	}
 	c, err := s.sessions.rotate(ctx, q, &at.ops, sess, m, su)
 	if errors.Is(err, ErrSessionGone) {
@@ -1437,6 +1487,17 @@ func (s *SignIn) finish(ctx context.Context, q *storedb.Queries, at *attempt, ac
 	return s.signedIn(ctx, q, at, acct, m, agent, old, device)
 }
 
+// markFirstSignIn records, through q, that the account user has signed
+// in, at now, unless it has before, and reports whether this was its first
+// sign-in ever.
+func markFirstSignIn(ctx context.Context, q *storedb.Queries, user auth.UserID, now time.Time) (bool, error) {
+	marked, err := q.MarkFirstSignIn(ctx, storedb.MarkFirstSignInParams{Now: now.UnixMilli(), ID: int64(user)})
+	if err != nil {
+		return false, fmt.Errorf("the account's first sign-in cannot be recorded in the database: %w", err)
+	}
+	return marked > 0, nil
+}
+
 // withdrawnBy withdraws, through q, the notices that flow, the browser's
 // flow a sign-in ends, withdraws, as signedInFrom says, when r, what the
 // sign-in came to, signed user in.
@@ -1476,11 +1537,10 @@ func (s *SignIn) signedIn(ctx context.Context, q *storedb.Queries, at *attempt, 
 	if err := log.record(ctx, acct.ID, Event{Kind: EventSignedIn, Method: m, Actor: ActorAccount, Agent: agent}); err != nil {
 		return nil, err
 	}
-	marked, err := q.MarkFirstSignIn(ctx, storedb.MarkFirstSignInParams{Now: s.log.clock().UnixMilli(), ID: int64(acct.ID)})
+	firstEver, err := markFirstSignIn(ctx, q, acct.ID, s.log.clock())
 	if err != nil {
-		return nil, fmt.Errorf("the account's first sign-in cannot be recorded in the database: %w", err)
+		return nil, err
 	}
-	firstEver := marked > 0
 	// A browser new to the account: no device row of it there, and no
 	// session of it either. A new account's first sign-in has no browser
 	// to tell it apart from, and a browser already signed in to the

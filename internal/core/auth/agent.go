@@ -3,7 +3,11 @@
 
 package auth
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/divbast/pisati/internal/core/closed"
+)
 
 // MaxAgentBytes is how much of a User-Agent ReadAgent reads: its first
 // 512 bytes.
@@ -59,12 +63,8 @@ func (b Browser) String() string {
 // ParseBrowser returns the Browser that String spells as s, or an error
 // wrapping ErrInvalid for any other s. Its errors never repeat s.
 func ParseBrowser(s string) (Browser, error) {
-	// The constants are consecutive and String spells each, so the first
-	// value it does not spell is past the last, however many are added.
-	for b := BrowserOther; b.String() != ""; b++ {
-		if b.String() == s {
-			return b, nil
-		}
+	if v, ok := closed.Parse(s, BrowserOther); ok {
+		return v, nil
 	}
 	return BrowserOther, refuse("a stored browser is not one that Pisati records")
 }
@@ -111,12 +111,8 @@ func (s System) String() string {
 // ParseSystem returns the System that String spells as s, or an error
 // wrapping ErrInvalid for any other s. Its errors never repeat s.
 func ParseSystem(s string) (System, error) {
-	// The constants are consecutive and String spells each, so the first
-	// value it does not spell is past the last, however many are added.
-	for sys := SystemOther; sys.String() != ""; sys++ {
-		if sys.String() == s {
-			return sys, nil
-		}
+	if v, ok := closed.Parse(s, SystemOther); ok {
+		return v, nil
 	}
 	return SystemOther, refuse("a stored operating system is not one that Pisati records")
 }

@@ -5,7 +5,6 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -19,9 +18,6 @@ import (
 // logKeyRow is the row of security_log_key that holds the key, which
 // LogKeyField's seal names.
 const logKeyRow = 1
-
-// logKeySize is how many random bytes the key holds.
-const logKeySize = 32
 
 // LoadLogKey returns the key every account's security log is chained
 // under, kept in the database s, opened with k; or, when s has none yet,
@@ -60,46 +56,26 @@ func LoadLogKey(ctx context.Context, s *store.Store, k *crypto.Keyring, rnd io.R
 	return key, nil
 }
 
+// logKey is the key the security log is chained under, as the database
+// keeps it sealed.
+func logKey() sealedKey {
+	return sealedKey{
+		what: "the key the security log is chained under", field: LogKeyField(), row: logKeyRow,
+		read: (*storedb.Queries).SecurityLogKey, insert: (*storedb.Queries).InsertSecurityLogKey,
+	}
+}
+
 // logKeyIn is LoadLogKey's work, inside the write transaction q runs in.
 func logKeyIn(ctx context.Context, q *storedb.Queries, k *crypto.Keyring, rnd io.Reader) (auth.LogKey, error) {
-	sealed, err := q.SecurityLogKey(ctx)
-	switch {
-	case err == nil:
-		raw, err := k.Open(sealed, LogKeyField().Assoc(logKeyRow))
-		if err != nil {
-			return auth.LogKey{}, fmt.Errorf("the key the security log is chained under cannot be opened, %s: %w",
-				restoreAdvice, err)
-		}
-		defer clear(raw)
-		key, err := auth.ParseLogKey(raw)
-		if err != nil {
-			return auth.LogKey{}, fmt.Errorf("the key the security log is chained under was opened, but it is not a "+
-				"valid key, %s: %w", restoreAdvice, err)
-		}
-		return key, nil
-	case !errors.Is(err, sql.ErrNoRows):
-		return auth.LogKey{}, fmt.Errorf("the key the security log is chained under cannot be read from the database: %w",
-			err)
-	}
-	var b [logKeySize]byte
-	if _, err := io.ReadFull(rnd, b[:]); err != nil {
-		return auth.LogKey{}, fmt.Errorf("the %d random bytes of the key the security log is chained under cannot be "+
-			"read: %w", len(b), err)
+	b, err := logKey().loadIn(ctx, q, k, rnd)
+	defer clear(b[:])
+	if err != nil {
+		return auth.LogKey{}, err
 	}
 	key, err := auth.NewLogKey(b)
-	clear(b[:])
 	if err != nil {
-		return auth.LogKey{}, fmt.Errorf("the key the security log is chained under cannot be made: %w", err)
-	}
-	raw := key.Raw()
-	defer clear(raw)
-	sealed, err = k.Seal(raw, LogKeyField().Assoc(logKeyRow))
-	if err != nil {
-		return auth.LogKey{}, fmt.Errorf("the key the security log is chained under cannot be sealed: %w", err)
-	}
-	if err := q.InsertSecurityLogKey(ctx, sealed); err != nil {
-		return auth.LogKey{}, fmt.Errorf("the key the security log is chained under cannot be saved in the database: %w",
-			err)
+		return auth.LogKey{}, fmt.Errorf("the key the security log is chained under is not a valid key, %s: %w",
+			restoreAdvice, err)
 	}
 	return key, nil
 }

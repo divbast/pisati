@@ -5,7 +5,6 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -29,9 +28,6 @@ const hashSlots = 1
 // pepperVersion is the version of the one pepper Pisati keeps, which each
 // hash made under it names: its row's id in password_pepper.
 const pepperVersion auth.PepperVersion = 1
-
-// pepperSize is how many random bytes the pepper holds.
-const pepperSize = 32
 
 // LoadPepper returns the pepper every password hash in the database s
 // holds is made under, opened with k; or, when s has none yet, makes one
@@ -71,46 +67,25 @@ func LoadPepper(ctx context.Context, s *store.Store, k *crypto.Keyring, rnd io.R
 	return pepper, nil
 }
 
+// pepperKey is the pepper, as the database keeps it sealed.
+func pepperKey() sealedKey {
+	return sealedKey{
+		what: "the pepper the password hashes are made under", field: PepperField(), row: int64(pepperVersion),
+		read: (*storedb.Queries).PasswordPepper, insert: (*storedb.Queries).InsertPasswordPepper,
+	}
+}
+
 // pepperIn is LoadPepper's work, inside the write transaction q runs in.
 func pepperIn(ctx context.Context, q *storedb.Queries, k *crypto.Keyring, rnd io.Reader) (auth.Pepper, error) {
-	sealed, err := q.PasswordPepper(ctx)
-	switch {
-	case err == nil:
-		raw, err := k.Open(sealed, PepperField().Assoc(int64(pepperVersion)))
-		if err != nil {
-			return auth.Pepper{}, fmt.Errorf("the pepper the password hashes are made under cannot be opened, %s: %w",
-				restoreAdvice, err)
-		}
-		defer clear(raw)
-		pepper, err := auth.ParsePepper(pepperVersion, raw)
-		if err != nil {
-			return auth.Pepper{}, fmt.Errorf("the pepper the password hashes are made under, opened, is not one, %s: %w",
-				restoreAdvice, err)
-		}
-		return pepper, nil
-	case !errors.Is(err, sql.ErrNoRows):
-		return auth.Pepper{}, fmt.Errorf("the pepper the password hashes are made under cannot be read from the "+
-			"database: %w", err)
-	}
-	var b [pepperSize]byte
-	if _, err := io.ReadFull(rnd, b[:]); err != nil {
-		return auth.Pepper{}, fmt.Errorf("the %d random bytes of the pepper the password hashes are made under cannot "+
-			"be read: %w", len(b), err)
+	b, err := pepperKey().loadIn(ctx, q, k, rnd)
+	defer clear(b[:])
+	if err != nil {
+		return auth.Pepper{}, err
 	}
 	pepper, err := auth.NewPepper(pepperVersion, b)
-	clear(b[:])
 	if err != nil {
-		return auth.Pepper{}, fmt.Errorf("the pepper the password hashes are made under cannot be made: %w", err)
-	}
-	raw := pepper.Raw()
-	defer clear(raw)
-	sealed, err = k.Seal(raw, PepperField().Assoc(int64(pepperVersion)))
-	if err != nil {
-		return auth.Pepper{}, fmt.Errorf("the pepper the password hashes are made under cannot be sealed: %w", err)
-	}
-	if err := q.InsertPasswordPepper(ctx, sealed); err != nil {
-		return auth.Pepper{}, fmt.Errorf("the pepper the password hashes are made under cannot be saved in the "+
-			"database: %w", err)
+		return auth.Pepper{}, fmt.Errorf("the pepper the password hashes are made under is not one, %s: %w",
+			restoreAdvice, err)
 	}
 	return pepper, nil
 }

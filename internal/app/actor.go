@@ -3,7 +3,11 @@
 
 package app
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/divbast/pisati/internal/core/closed"
+)
 
 // Actor is who made a change that an account's security log records:
 // the account itself, signed in, or the site's operator, with the
@@ -39,23 +43,15 @@ func parseActor(s string) (Actor, error) {
 	return parseSpelt(s, ActorAccount, "an actor")
 }
 
-// spelt is a closed set whose constants are consecutive from the first,
-// and whose String spells each of them and nothing else.
-type spelt interface {
-	~uint8
-	String() string
-}
+// spelt is a closed set, as closed.Set describes.
+type spelt = closed.Set
 
 // parseSpelt returns the constant of T, counting from first, that String
 // spells as s, or an error that names what, and not s: the database holds
 // something that this Pisati never writes.
 func parseSpelt[T spelt](s string, first T, what string) (T, error) {
-	// The constants are consecutive and String spells each, so the first
-	// value it does not spell is past the last, however many are added.
-	for v := first; v.String() != ""; v++ {
-		if v.String() == s {
-			return v, nil
-		}
+	if v, ok := closed.Parse(s, first); ok {
+		return v, nil
 	}
 	var none T
 	return none, fmt.Errorf("the database holds %s that this version of Pisati does not write", what)
