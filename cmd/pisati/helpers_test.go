@@ -142,7 +142,8 @@ type site struct {
 // empty configuration directory, so that no test reads /etc/pisati.
 func newSite(t *testing.T) *site {
 	t.Helper()
-	s := &site{state: t.TempDir(), public: freePort(t), internal: freePort(t)}
+	ports := freePorts(t, 2)
+	s := &site{state: t.TempDir(), public: ports[0], internal: ports[1]}
 	s.env = map[string]string{
 		"CONFIGURATION_DIRECTORY":       t.TempDir(),
 		"PISATI_SERVER_BASE_URL":        fmt.Sprintf("http://localhost:%d", s.public),
@@ -153,20 +154,48 @@ func newSite(t *testing.T) *site {
 	return s
 }
 
-// freePort returns a loopback port that was free a moment ago. The
-// configuration takes no port 0, so a test picks its own.
-func freePort(t *testing.T) int {
+// freePorts returns n loopback ports, each a different one, that were
+// free a moment ago. The configuration takes no port 0, so a test picks
+// its own. Every listener stays open until all n ports are read: a port
+// closed before the next is drawn can be drawn again, and serve refuses
+// one port for both its listeners.
+func freePorts(t *testing.T, n int) []int {
 	t.Helper()
 	var lc net.ListenConfig
-	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	held := make([]net.Listener, 0, n)
+	defer func() {
+		for _, ln := range held {
+			if err := ln.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	ports := make([]int, 0, n)
+	for range n {
+		ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, ln)
+		ports = append(ports, portOf(t, ln))
 	}
-	port := portOf(t, ln)
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
+	return ports
+}
+
+func TestFreePorts(t *testing.T) {
+	for range 500 {
+		ports := freePorts(t, 3)
+		if len(ports) != 3 {
+			t.Fatalf("freePorts(3) gave %d ports, want 3", len(ports))
+		}
+		seen := map[int]bool{}
+		for _, port := range ports {
+			if port <= 0 || seen[port] {
+				t.Fatalf("freePorts(3) = %v, want three different ports", ports)
+			}
+			seen[port] = true
+		}
 	}
-	return port
 }
 
 // portOf returns the TCP port ln listens on.
