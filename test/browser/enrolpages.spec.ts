@@ -31,7 +31,11 @@ async function enrolling(context: BrowserContext, url: string, someone: User): P
 test.describe("at localhost, where the site offers passkeys", () => {
   test.use({ host: "localhost", users: [[nina], { scope: "test" }] });
 
-  test("the choice of a passkey or a password", async ({ context, page, pisati }) => {
+  test("the choice of a passkey or a password", async ({ context, page, pisati, browserName }) => {
+    test.skip(
+      browserName === "webkit" && process.platform === "linux",
+      "Playwright's WebKit on Linux has no WebAuthn, so the page shows no passkey button; Chromium covers the ceremony and the Mac's WebKit the look",
+    );
     await enrolling(context, pisati.url, nina);
     await page.goto("/enrol");
     await expect(page.getByRole("button", { name: "Create a passkey" })).toBeVisible();

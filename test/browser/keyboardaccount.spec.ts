@@ -44,6 +44,10 @@ test.describe("at localhost, where the site offers passkeys", () => {
   test.use({ host: "localhost" });
 
   test("focus moves through the sign-in page, its passkey first", async ({ page, browserName }) => {
+    test.skip(
+      browserName === "webkit" && process.platform === "linux",
+      "Playwright's WebKit on Linux has no WebAuthn, so the page shows no passkey button; Chromium covers the ceremony and the Mac's WebKit the look",
+    );
     await page.goto("/login");
     await expect(button(page, "Sign in with a passkey")).toBeVisible();
     await expectOrder(page, browserName, [

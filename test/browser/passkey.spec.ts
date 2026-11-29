@@ -183,7 +183,16 @@ test("a passkey enrols, signs in, is added, renamed and kept, sets up an app, an
   await expect(page).toHaveURL("/account/invites");
 });
 
-test("the sign-in and enrolment pages offer their passkeys", async ({ page, context, pisati }) => {
+test("the sign-in and enrolment pages offer their passkeys", async ({
+  page,
+  context,
+  pisati,
+  browserName,
+}) => {
+  test.skip(
+    browserName === "webkit" && process.platform === "linux",
+    "Playwright's WebKit on Linux has no WebAuthn, so the page shows no passkey button; Chromium covers the ceremony and the Mac's WebKit the look",
+  );
   await page.goto("/login");
   await expect(page.getByRole("button", signInButton)).toBeVisible();
   await settle(page);
