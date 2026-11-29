@@ -181,7 +181,7 @@ func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 	user, _ := s.User()
 	var doc exportDocument
 	err := inTx(ctx, a.store, func(q *storedb.Queries, ops *opLog) error {
-		acct, ok, err := accountIn(ctx, q, user)
+		acct, ok, err := accountIn(ctx, q, a.ways, user)
 		switch {
 		case err != nil:
 			return err

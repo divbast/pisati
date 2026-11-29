@@ -32,7 +32,7 @@ func (p *Passkeys) GivePasskey(ctx context.Context, user auth.UserID, a *passkey
 ) {
 	var id account.PublicID
 	err := p.store.InTx(ctx, func(q *storedb.Queries) error {
-		acct, ok, err := accountIn(ctx, q, user)
+		acct, ok, err := accountIn(ctx, q, p.ways, user)
 		if err != nil || !ok {
 			return fmt.Errorf("no account %d: %w", user, err)
 		}
@@ -295,7 +295,7 @@ func (t *Throttle) Record(ctx context.Context, w Who, device DeviceCookie, o thr
 // OffersFor is offers, for the tests, of a session a sign-in began, while
 // password sign-in is on.
 func OffersFor(scope account.Scope, a account.Account) ([]EnrolChoice, error) {
-	return offers(scope, a, startSignIn, SignInWays{Passwords: config.PasswordSignInOn, Provider: true})
+	return offers(scope, a, startSignIn, SignInWays{Passwords: config.PasswordSignInOn})
 }
 
 // SessionStart is how a session began, for the tests: by a sign-in, or

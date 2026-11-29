@@ -95,11 +95,19 @@ func baseURL(t testing.TB, s string) config.BaseURL {
 	return b
 }
 
+// testWays is how the tests' site lets an account sign in: with a
+// password, and with the OIDC provider at testIssuer.
+func testWays(t testing.TB) app.SignInWays {
+	t.Helper()
+	return app.SignInWays{Provider: testProvider(t).Issuer}
+}
+
 // newSessions returns Sessions on s that read the clock with clock and
-// draw IDs from crypto/rand, served from base, logging nowhere.
+// draw IDs from crypto/rand, served from base, for a site that lets an
+// account sign in as testWays says, logging nowhere.
 func newSessions(t testing.TB, s *store.Store, clock func() time.Time, base string) *app.Sessions {
 	t.Helper()
-	sessions, err := app.NewSessions(s, clock, rand.Reader, baseURL(t, base), slog.New(slog.DiscardHandler))
+	sessions, err := app.NewSessions(s, clock, rand.Reader, baseURL(t, base), testWays(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("NewSessions: %v", err)
 	}
@@ -111,18 +119,19 @@ func newSessions(t testing.TB, s *store.Store, clock func() time.Time, base stri
 // at info level, are left out.
 func newLoggedSessions(t testing.TB, s *store.Store, clock func() time.Time, base string) (*app.Sessions, *logBuffer) {
 	t.Helper()
-	return newSessionsLogging(t, s, clock, base, slog.LevelWarn)
+	return newSessionsLogging(t, s, clock, base, slog.LevelWarn, testWays(t))
 }
 
-// newSessionsLogging returns Sessions as newSessions does, logging the
-// records at level and above to the buffer it returns.
-func newSessionsLogging(t testing.TB, s *store.Store, clock func() time.Time, base string, level slog.Level) (*app.Sessions,
-	*logBuffer,
-) {
+// newSessionsLogging returns Sessions as newSessions does, for a site
+// that lets an account sign in as ways says, logging the records at level
+// and above to the buffer it returns.
+func newSessionsLogging(t testing.TB, s *store.Store, clock func() time.Time, base string, level slog.Level,
+	ways app.SignInWays,
+) (*app.Sessions, *logBuffer) {
 	t.Helper()
 	logs := &logBuffer{}
 	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: level}))
-	sessions, err := app.NewSessions(s, clock, rand.Reader, baseURL(t, base), log)
+	sessions, err := app.NewSessions(s, clock, rand.Reader, baseURL(t, base), ways, log)
 	if err != nil {
 		t.Fatalf("NewSessions: %v", err)
 	}

@@ -346,3 +346,32 @@ func TestServeLogsNoToken(t *testing.T) {
 		t.Error("serve's log holds the token")
 	}
 }
+
+// TestUserResetSeesTheOfferedIssuer: while password sign-in is off, a
+// link to the provider at the issuer the site offers is a way in that a
+// reset of the password alone would leave, so the reset is refused; a
+// link to a provider at an issuer the site no longer offers is none, and
+// the reset goes through.
+func TestUserResetSeesTheOfferedIssuer(t *testing.T) {
+	s := newSite(t)
+	s.env["PISATI_AUTH_PASSWORD_SIGN_IN"] = "off-passkeys-only"
+	withProvider(s, "https://new.example", writeClientSecret(t, clientSecretSeed+"\n", 0o400))
+	s.mustRun(t, "migrate")
+	for _, tc := range []struct {
+		name, issuer string
+		refused      bool
+	}{
+		{"ivy", "https://old.example", false},
+		{"jon", "https://new.example", true},
+	} {
+		a := makeAccount(t, s, tc.name, account.RoleUser, account.StateActive)
+		execIn(t, s.state, `UPDATE users SET password_hash = '$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA',
+			totp_secret = x'00' WHERE id = ?`, a.ID)
+		execIn(t, s.state, `INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, ?, ?, 1)`,
+			a.ID, tc.issuer, tc.name)
+		if r := s.run(t, "user", "reset", tc.name); (r.code != 0) != tc.refused {
+			t.Errorf("a reset of the password of %s, linked at %s while the site offers https://new.example: "+
+				"exit %d, %q; want refused %t", tc.name, tc.issuer, r.code, r.stderr, tc.refused)
+		}
+	}
+}

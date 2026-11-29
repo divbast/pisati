@@ -439,7 +439,8 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := app.NewSessions(st.db, h.Clock, h.Rand, cfg.Server.BaseURL, log)
+	ways := signInWays(cfg)
+	sessions, err := app.NewSessions(st.db, h.Clock, h.Rand, cfg.Server.BaseURL, ways, log)
 	if err != nil {
 		return nil, err
 	}
@@ -512,8 +513,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	enrolment, err := app.NewEnrolment(app.EnrolDeps{
 		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
-		SignIn: signIn, Hasher: hasher, Base: cfg.Server.BaseURL, Clock: h.Clock, Passwords: cfg.Auth.PasswordSignIn,
-		Provider: offersProvider(cfg),
+		SignIn: signIn, Hasher: hasher, Base: cfg.Server.BaseURL, Clock: h.Clock, Ways: ways,
 	})
 	if err != nil {
 		return nil, err
@@ -531,7 +531,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	links, err := app.NewLinks(app.LinksDeps{
 		Store: st.db, Sessions: sessions, Log: securityLog, Throttle: throttle, Logger: log, Clock: h.Clock,
-		Passwords: cfg.Auth.PasswordSignIn, Provider: offersProvider(cfg),
+		Ways: ways,
 	})
 	if err != nil {
 		return nil, err
@@ -552,8 +552,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	passkeys, err := app.NewPasskeys(app.PasskeyDeps{
 		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
-		SignIn: signIn, Base: cfg.Server.BaseURL, Clock: h.Clock, Rand: h.Rand, Passwords: cfg.Auth.PasswordSignIn,
-		Provider: offersProvider(cfg),
+		SignIn: signIn, Base: cfg.Server.BaseURL, Clock: h.Clock, Rand: h.Rand, Ways: ways,
 	})
 	if err != nil {
 		return nil, err
@@ -632,7 +631,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
-		passkeys: passkeys, oidc: provider, badCookies: badCookies,
+		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -746,6 +745,9 @@ type accountUseCases struct {
 	oidc *app.OIDC
 	// badCookies counts the session cookies that name no session.
 	badCookies *web.BadCookies
+	// ways is how the site lets an account sign in, which the use cases
+	// were built with.
+	ways app.SignInWays
 }
 
 // publicHandler returns the public listener's handler: the site, inside
@@ -777,7 +779,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, OIDC: uc.oidc,
-		Passwords: cfg.Auth.PasswordSignIn,
+		Ways: uc.ways,
 	})
 	if err != nil {
 		return nil, err
@@ -971,11 +973,13 @@ type oidcUseCases struct {
 	signIn   *app.SignIn
 }
 
-// offersProvider reports whether cfg gives the site an OIDC provider to
-// sign in with, as it does while oidc.issuer is set.
-func offersProvider(cfg config.Config) bool {
-	_, set := cfg.OIDC.Issuer.Get()
-	return set
+// signInWays returns how cfg lets an account sign in: with a password
+// unless auth.password_sign_in turns it off, and with the OIDC provider
+// at the issuer oidc.issuer names, if any. serve and the account commands
+// each build it once and give it to every use case that reads an
+// account, so that each judges an account's links to providers alike.
+func signInWays(cfg config.Config) app.SignInWays {
+	return app.SignInWays{Passwords: cfg.Auth.PasswordSignIn, Provider: cfg.OIDC.Issuer}
 }
 
 // providerName returns the name the site's OIDC provider goes by, as cfg

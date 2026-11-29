@@ -590,7 +590,7 @@ func (f *Flows) start(ctx context.Context, q *storedb.Queries, ops *opLog, prev 
 	}
 	now := f.clock()
 	if user, mine := who.User(); mine {
-		switch _, found, err := accountIn(ctx, q, user); {
+		switch found, err := accountExists(ctx, q, user); {
 		case err != nil:
 			return http.Cookie{}, err
 		case !found:

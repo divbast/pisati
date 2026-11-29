@@ -20,7 +20,7 @@ import (
 func (w *passkeyWorld) passwordsOff(t *testing.T) {
 	t.Helper()
 	d := w.passkeyDeps(t, httpsBase)
-	d.Passwords = config.PasswordSignInOff
+	d.Ways.Passwords = config.PasswordSignInOff
 	var err error
 	if w.passkeys, err = app.NewPasskeys(d); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
@@ -82,7 +82,7 @@ func TestNoPasskeyInPlaceOfAWayIn(t *testing.T) {
 		"a passkey and an app":    {Passkeys: 1, TOTP: true},
 	} {
 		got, err := app.OffersOf(account.ScopeEnrol, account.Account{ID: 1, Methods: m}, app.StartLink,
-			app.SignInWays{Passwords: config.PasswordSignInOff, Provider: true})
+			app.SignInWays{Passwords: config.PasswordSignInOff})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,8 +112,8 @@ func TestNoPasskeyInPlaceOfAWayIn(t *testing.T) {
 // app's code.
 func TestResetLinkSignsInAWayKept(t *testing.T) {
 	w := newLinkWorld(t)
-	d := w.linksDeps()
-	d.Passwords = config.PasswordSignInOff
+	d := w.linksDeps(t)
+	d.Ways.Passwords = config.PasswordSignInOff
 	var err error
 	if w.links, err = app.NewLinks(d); err != nil {
 		t.Fatalf("NewLinks: %v", err)
@@ -144,13 +144,14 @@ func TestResetLinkSignsInAWayKept(t *testing.T) {
 }
 
 // TestNoWayInByAProviderGone: a link to the provider is a way in only
-// while the site offers a provider. Once it offers none, as after its
-// issuer is removed, an account that kept such a link and its app is
-// offered the app's code then a passkey while password sign-in is off,
-// or a new password while it is on, and its reset's link starts the
-// session that sets it up.
+// while the site offers that provider. An account whose link the site
+// no longer counts, as after its issuer is removed, holds its app alone,
+// and is offered the app's code then a passkey while password sign-in is
+// off, or a new password while it is on; one whose link counts is
+// offered nothing while password sign-in is off. End to end, the reset's
+// link of an account linked to a provider the site no longer offers
+// starts the session that sets it up.
 func TestNoWayInByAProviderGone(t *testing.T) {
-	kept := account.Account{ID: 1, Methods: account.Methods{Providers: 1, TOTP: true}}
 	for _, tc := range []struct {
 		pw   config.PasswordSignIn
 		want app.EnrolChoice
@@ -159,27 +160,30 @@ func TestNoWayInByAProviderGone(t *testing.T) {
 		{config.PasswordSignInOffPasskeysOnly, app.ChooseCodeThenPasskey},
 		{config.PasswordSignInOn, app.ChoosePassword},
 	} {
-		got, err := app.OffersOf(account.ScopeEnrol, kept, app.StartLink, app.SignInWays{Passwords: tc.pw, Provider: false})
+		ways := app.SignInWays{Passwords: tc.pw}
+		dead := account.Account{ID: 1, Methods: account.Methods{TOTP: true}}
+		got, err := app.OffersOf(account.ScopeEnrol, dead, app.StartLink, ways)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !slices.Equal(got, []app.EnrolChoice{tc.want}) {
-			t.Errorf("passwords %v, with no provider offered: the link's session is offered %v, want %v", tc.pw, got,
-				[]app.EnrolChoice{tc.want})
+			t.Errorf("passwords %v, with the link not counted: the link's session is offered %v, want %v", tc.pw,
+				got, []app.EnrolChoice{tc.want})
 		}
-		got, err = app.OffersOf(account.ScopeEnrol, kept, app.StartLink, app.SignInWays{Passwords: tc.pw, Provider: true})
+		live := account.Account{ID: 1, Methods: account.Methods{Providers: 1, TOTP: true}}
+		got, err = app.OffersOf(account.ScopeEnrol, live, app.StartLink, ways)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !tc.pw.Allows() && len(got) != 0 {
-			t.Errorf("passwords %v, with the provider offered: the link's session is offered %v, want none", tc.pw,
+			t.Errorf("passwords %v, with the link counted: the link's session is offered %v, want none", tc.pw,
 				got)
 		}
 	}
 
 	w := newLinkWorld(t)
-	d := w.linksDeps()
-	d.Passwords, d.Provider = config.PasswordSignInOffPasskeysOnly, false
+	d := w.linksDeps(t)
+	d.Ways = app.SignInWays{Passwords: config.PasswordSignInOffPasskeysOnly}
 	var err error
 	if w.links, err = app.NewLinks(d); err != nil {
 		t.Fatalf("NewLinks: %v", err)

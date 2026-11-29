@@ -215,15 +215,22 @@ type Sessions struct {
 	rnd    io.Reader
 	log    *slog.Logger
 	cookie cookieSpec
+	// ways is how the site lets an account sign in, which a session's
+	// account's methods are read under.
+	ways SignInWays
 }
 
 // NewSessions returns Sessions kept in s, reading the time from clock,
 // drawing IDs from rnd, which must be safe for concurrent use, as
 // crypto/rand's Reader is, and logging to log what Load does not return
 // (see Load). Its cookies are named, and Secure or not, as Sessions
-// describes for base's scheme. It returns an error for a store Open did
+// describes for base's scheme. A session's account holds the sign-in
+// methods it has while the site lets an account sign in as ways says.
+// It returns an error for a store Open did
 // not return, a nil clock, rnd or log, or the zero base.
-func NewSessions(s *store.Store, clock func() time.Time, rnd io.Reader, base config.BaseURL, log *slog.Logger) (*Sessions, error) {
+func NewSessions(s *store.Store, clock func() time.Time, rnd io.Reader, base config.BaseURL, ways SignInWays,
+	log *slog.Logger,
+) (*Sessions, error) {
 	var errs []error
 	if s.DB() == nil {
 		errs = append(errs, errors.New("app.NewSessions was given a store that store.Open did not return, "+bug))
@@ -243,7 +250,7 @@ func NewSessions(s *store.Store, clock func() time.Time, rnd io.Reader, base con
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Sessions{store: s, clock: clock, rnd: rnd, log: log, cookie: newCookieSpec(base, sessionStem)}, nil
+	return &Sessions{store: s, clock: clock, rnd: rnd, log: log, cookie: newCookieSpec(base, sessionStem), ways: ways}, nil
 }
 
 // CookieName returns the name of the session cookie: __Host-sid over
@@ -472,7 +479,7 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, us
 	if how == startLink {
 		fromLink = 1
 	}
-	acct, ok, err := accountIn(ctx, q, user)
+	acct, ok, err := accountIn(ctx, q, s.ways, user)
 	switch {
 	case err != nil:
 		return http.Cookie{}, err
@@ -577,7 +584,7 @@ func (s *Sessions) Load(ctx context.Context, t auth.Token) (Session, bool, error
 		return Session{}, false, nil
 	}
 	q := s.store.Queries()
-	row, err := q.GetSession(ctx, digest[:])
+	row, err := q.GetSession(ctx, storedb.GetSessionParams{Issuer: s.ways.linksAt(), IDHash: digest[:]})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, false, nil
 	}
@@ -890,7 +897,7 @@ func (s *Sessions) DestroyAllForUser(ctx context.Context, user auth.UserID) erro
 			user, bug)
 	}
 	return inTx(ctx, s.store, func(q *storedb.Queries, ops *opLog) error {
-		acct, ok, err := accountIn(ctx, q, user)
+		acct, ok, err := accountIn(ctx, q, s.ways, user)
 		if err != nil || !ok {
 			return err
 		}

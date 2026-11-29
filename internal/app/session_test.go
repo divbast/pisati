@@ -157,7 +157,7 @@ func TestNewSessionsRefuses(t *testing.T) {
 		{name: "nil logger", store: s, clock: time.Now, rnd: rand.Reader, base: base},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := app.NewSessions(tc.store, tc.clock, tc.rnd, tc.base, tc.log)
+			got, err := app.NewSessions(tc.store, tc.clock, tc.rnd, tc.base, app.SignInWays{}, tc.log)
 			if err == nil || got != nil {
 				t.Errorf("NewSessions = %v, %v; want nil and an error", got, err)
 			}
@@ -203,7 +203,7 @@ func TestRenewRefusesWithoutRandomness(t *testing.T) {
 		"all zero for the public ID": bytes.NewReader(append(bytes.Repeat([]byte{1}, 32), make([]byte, 16)...)),
 	} {
 		t.Run(name, func(t *testing.T) {
-			sessions, err := app.NewSessions(s, time.Now, rnd, baseURL(t, httpsBase), slog.New(slog.DiscardHandler))
+			sessions, err := app.NewSessions(s, time.Now, rnd, baseURL(t, httpsBase), app.SignInWays{}, slog.New(slog.DiscardHandler))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -465,7 +465,7 @@ func FuzzRenewCookieLoads(f *testing.F) {
 			return
 		}
 		id = id[:48]
-		sessions, err := app.NewSessions(s, time.Now, bytes.NewReader(id), base, discard)
+		sessions, err := app.NewSessions(s, time.Now, bytes.NewReader(id), base, app.SignInWays{}, discard)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1041,7 +1041,8 @@ func TestSessionsConcurrent(t *testing.T) {
 		clock := func() time.Time {
 			return time.UnixMilli(clockMillis.Add(61_000))
 		}
-		sessions, err := app.NewSessions(s, clock, rand.Reader, baseURL(t, httpsBase), slog.New(slog.NewJSONHandler(logs, nil)))
+		sessions, err := app.NewSessions(s, clock, rand.Reader, baseURL(t, httpsBase), app.SignInWays{},
+			slog.New(slog.NewJSONHandler(logs, nil)))
 		if err != nil {
 			t.Fatalf("NewSessions: %v", err)
 		}

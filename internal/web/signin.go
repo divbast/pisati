@@ -121,7 +121,7 @@ func (s *Site) showSignIn(w http.ResponseWriter, r *http.Request, status int, v 
 		return
 	}
 	v.signUp = set.Signup != account.SignupClosed
-	v.provider, v.noPassword = s.oidc.Name(), !s.passwords.Allows()
+	v.provider, v.noPassword = s.oidc.Name(), !s.ways.Passwords.Allows()
 	l := msg.English
 	if v.passkeys = s.passkeys.Offered(); v.passkeys {
 		flow, _ := flowToken(r, s.flows)
@@ -157,7 +157,7 @@ func heldBack(w http.ResponseWriter, res *app.Throttled) string {
 // attempt, or one held back. While the operator has turned password
 // sign-in off, it is the site's 404, as no page offers the form.
 func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
-	if !s.passwords.Allows() {
+	if !s.ways.Passwords.Allows() {
 		s.WriteError(w, r, &app.NotFound{})
 		return
 	}

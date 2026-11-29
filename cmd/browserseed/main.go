@@ -199,7 +199,9 @@ func makeAll(ctx context.Context, dir config.StateDir, base config.BaseURL, cloc
 func accountsOf(ctx context.Context, db *store.Store, keyring *crypto.Keyring, base config.BaseURL,
 	clock func() time.Time, log *slog.Logger,
 ) (*app.Accounts, error) {
-	sessions, err := app.NewSessions(db, clock, rand.Reader, base, log)
+	// The seed makes accounts and judges none of their sign-in methods,
+	// so it reads them as a site that offers no provider.
+	sessions, err := app.NewSessions(db, clock, rand.Reader, base, app.SignInWays{}, log)
 	if err != nil {
 		return nil, err
 	}

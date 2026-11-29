@@ -66,7 +66,7 @@ func TestBackupRoundTrip(t *testing.T) {
 	if from, to, err := migrate(t, b, dest); err != nil || from != newestVersion || to != newestVersion {
 		t.Errorf("Migrate on the backup = %d, %d, %v; want the schema at %d", from, to, err, newestVersion)
 	}
-	got, err := b.Queries().GetSession(ctx, sessionID("committed"))
+	got, err := b.Queries().GetSession(ctx, storedb.GetSessionParams{IDHash: sessionID("committed")})
 	if err != nil {
 		t.Fatalf("the backup lacks the committed session: %v", err)
 	}

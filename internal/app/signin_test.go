@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
@@ -139,6 +140,8 @@ type signInWorld struct {
 	// logKey is the key log is chained under.
 	logKey auth.LogKey
 	signIn *app.SignIn
+	// ways is how the world's site lets an account sign in.
+	ways app.SignInWays
 }
 
 // newSignInWorld returns a sign-in on a new store, its clock a fake one
@@ -156,17 +159,30 @@ func newSignInWorld(t *testing.T) *signInWorld {
 // verifying with inner, counted.
 func newSignInWorldOn(t testing.TB, s *store.Store, now func() time.Time, inner hasher) *signInWorld {
 	t.Helper()
+	return newSignInWorldWays(t, s, now, inner, testWays(t))
+}
+
+// newSignInWorldWays returns a sign-in world as newSignInWorldOn does, of
+// a site that lets an account sign in as ways says.
+func newSignInWorldWays(t testing.TB, s *store.Store, now func() time.Time, inner hasher, ways app.SignInWays,
+) *signInWorld {
+	t.Helper()
 	k, _ := newKeyring(t, s)
 	w := &signInWorld{
 		s: s, now: now, keys: k, verifier: &countingVerifier{inner: inner}, logs: &logBuffer{}, accountLogs: &logBuffer{},
+		ways: ways,
 	}
-	w.sessions, w.sessionLogs = newSessionsLogging(t, s, now, httpsBase, slog.LevelInfo)
+	w.sessions, w.sessionLogs = newSessionsLogging(t, s, now, httpsBase, slog.LevelInfo, ways)
+	provider := config.OIDC{}
+	if _, set := ways.Provider.Get(); set {
+		provider = config.OIDC{Issuer: ways.Provider, Name: "Example ID"}
+	}
 	var err error
 	w.logKey = newLogKey(t)
 	w.log, w.chainLogs = newSecurityLog(t, s, w.logKey, now)
 	if w.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: w.sessions, Log: w.log, Clock: now, Rand: rand.Reader,
-		Logger: slog.New(slog.NewJSONHandler(w.accountLogs, nil)),
+		Logger: slog.New(slog.NewJSONHandler(w.accountLogs, nil)), Provider: provider,
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}

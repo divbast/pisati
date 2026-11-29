@@ -476,7 +476,7 @@ func (s *SignIn) rehash(ctx context.Context, user auth.UserID, checked auth.Hash
 func (s *SignIn) rightPassword(ctx context.Context, q *storedb.Queries, at *attempt, who Who, user auth.UserID,
 	checked auth.Hash, a PasswordAttempt,
 ) (Result, error) {
-	acct, ok, err := accountIn(ctx, q, user)
+	acct, ok, err := accountIn(ctx, q, s.accounts.ways, user)
 	switch {
 	case err != nil:
 		return nil, err
@@ -676,7 +676,7 @@ func (s *SignIn) secondFactor(ctx context.Context, q *storedb.Queries, at *attem
 	if !mine || !isStep {
 		return nil, fmt.Errorf("a second step's flow names no account, or holds no second step's state, %s", bug)
 	}
-	acct, ok, err := accountIn(ctx, q, user)
+	acct, ok, err := accountIn(ctx, q, s.accounts.ways, user)
 	switch {
 	case err != nil:
 		return nil, err
@@ -764,7 +764,7 @@ func (s *SignIn) prove(ctx context.Context, sess Session, code SecondCode, devic
 	var r Result
 	wrong := false
 	err := s.store.InTx(ctx, func(q *storedb.Queries) error {
-		acct, ok, err := accountIn(ctx, q, user)
+		acct, ok, err := accountIn(ctx, q, s.accounts.ways, user)
 		switch {
 		case err != nil:
 			return err
@@ -978,9 +978,10 @@ var errPasswordChanged = errors.New("the password was changed after it was check
 // heldHash reports whether acct, as the transaction q runs in reads it,
 // still holds checked, the hash a password was checked against, compared
 // in constant time: false once its password was changed or cleared, or
-// the account has gone.
+// the account has gone. It reads the hash alone, so the sign-in methods
+// the row counts, at no issuer, are not read.
 func heldHash(ctx context.Context, q *storedb.Queries, acct account.Account, checked auth.Hash) (bool, error) {
-	row, err := q.AccountForSignIn(ctx, acct.Username.String())
+	row, err := q.AccountForSignIn(ctx, storedb.AccountForSignInParams{Username: acct.Username.String()})
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -1248,7 +1249,7 @@ func (s *SignIn) stepUp(ctx context.Context, sess Session, password, code string
 		c = auth.Code{}
 	}
 	err = s.store.InTx(ctx, func(q *storedb.Queries) error {
-		now, ok, err := accountIn(ctx, q, acct.ID)
+		now, ok, err := accountIn(ctx, q, s.accounts.ways, acct.ID)
 		switch {
 		case err != nil:
 			return err

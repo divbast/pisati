@@ -63,10 +63,10 @@ type Deps struct {
 	Invites     *app.Invites
 	Passkeys    *app.Passkeys
 	OIDC        *app.OIDC
-	// Passwords is whether a password signs in: on, the zero value,
-	// unless the operator turned it off, and then no page offers or takes
-	// one.
-	Passwords config.PasswordSignIn
+	// Ways is how the site lets an account sign in, as the use cases were
+	// built with: while it lets no password sign in, no page offers or
+	// takes one.
+	Ways app.SignInWays
 }
 
 // Limiters are the per-IP limiters of the account pages, each a Limiter

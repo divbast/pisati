@@ -150,7 +150,7 @@ func insertSession(t *testing.T, s *store.Store, name string, lastSeen int64) {
 // hasSession reports whether s holds the session name.
 func hasSession(t *testing.T, s *store.Store, name string) bool {
 	t.Helper()
-	_, err := s.Queries().GetSession(t.Context(), sessionID(name))
+	_, err := s.Queries().GetSession(t.Context(), storedb.GetSessionParams{IDHash: sessionID(name)})
 	switch {
 	case err == nil:
 		return true
@@ -536,7 +536,7 @@ func TestInTxConcurrentReadThenWrite(t *testing.T) {
 		wg.Go(func() {
 			for range rounds {
 				errs <- s.InTx(ctx, func(q *storedb.Queries) error {
-					got, err := q.GetSession(ctx, id)
+					got, err := q.GetSession(ctx, storedb.GetSessionParams{IDHash: id})
 					if err != nil {
 						return err
 					}
@@ -562,7 +562,7 @@ func TestInTxConcurrentReadThenWrite(t *testing.T) {
 		}
 	}
 
-	got, err := s.Queries().GetSession(ctx, id)
+	got, err := s.Queries().GetSession(ctx, storedb.GetSessionParams{IDHash: id})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -614,7 +614,7 @@ func TestTouchSessionOnlyWhenDue(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: TouchSession: %v", tc.name, err)
 		}
-		got, err := s.Queries().GetSession(ctx, id)
+		got, err := s.Queries().GetSession(ctx, storedb.GetSessionParams{IDHash: id})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -85,11 +85,11 @@ type PasskeyDeps struct {
 	Base        config.BaseURL
 	Clock       func() time.Time
 	Rand        io.Reader
-	Passwords   config.PasswordSignIn
-	// Provider is whether the site offers an OIDC provider, as it does
-	// while oidc.issuer is set: without one, a link to a provider is no
-	// way in, and an enrolment offers as if the account had none.
-	Provider bool
+	// Ways is how the site lets an account sign in, as serve builds it
+	// from the settings: an account's links to providers count only at
+	// its provider's issuer, and an enrolment offers a password only while
+	// it lets a password sign in.
+	Ways SignInWays
 }
 
 // Passkeys runs the passkey ceremonies, through go-webauthn: a sign-in
@@ -128,11 +128,10 @@ type Passkeys struct {
 	signIn   *SignIn
 	// wa is go-webauthn's relying party, nil when the site offers no
 	// passkeys.
-	wa        *webauthn.WebAuthn
-	clock     func() time.Time
-	rnd       io.Reader
-	passwords config.PasswordSignIn
-	provider  bool
+	wa    *webauthn.WebAuthn
+	clock func() time.Time
+	rnd   io.Reader
+	ways  SignInWays
 }
 
 // NewPasskeys returns the Passkeys d describes, or an error naming each
@@ -180,7 +179,7 @@ func NewPasskeys(d PasskeyDeps) (*Passkeys, error) {
 	}
 	p := &Passkeys{
 		store: d.Store, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log, throttle: d.Throttle,
-		signIn: d.SignIn, clock: d.Clock, rnd: d.Rand, passwords: d.Passwords, provider: d.Provider,
+		signIn: d.SignIn, clock: d.Clock, rnd: d.Rand, ways: d.Ways,
 	}
 	host := d.Base.Hostname()
 	if _, err := netip.ParseAddr(host); err == nil {
@@ -558,7 +557,7 @@ func (p *Passkeys) discover(ctx context.Context, q *storedb.Queries, data webaut
 			dbErr = fmt.Errorf("a passkey's account cannot be read from the database: %w", err)
 			return nil, dbErr
 		}
-		acct, ok, err := accountIn(ctx, q, auth.UserID(owner))
+		acct, ok, err := accountIn(ctx, q, p.ways, auth.UserID(owner))
 		if err != nil || !ok {
 			dbErr = err
 			return nil, errors.New("the credential's account cannot be read")
@@ -774,7 +773,7 @@ func (p *Passkeys) SecondStepOptions(ctx context.Context, flow auth.Token) (json
 		if !ok || !isStep || st == nil || !mine {
 			return ErrFlowGone
 		}
-		acct, ok, err := accountIn(ctx, q, user)
+		acct, ok, err := accountIn(ctx, q, p.ways, user)
 		switch {
 		case err != nil:
 			return err
@@ -869,7 +868,7 @@ func (p *Passkeys) secondStep(ctx context.Context, q *storedb.Queries, at *attem
 	if !mine || !isStep || st == nil {
 		return nil, fmt.Errorf("a second step's flow names no account, or holds no second step's state, %s", bug)
 	}
-	acct, ok, err := accountIn(ctx, q, user)
+	acct, ok, err := accountIn(ctx, q, p.ways, user)
 	switch {
 	case err != nil:
 		return nil, err
@@ -953,18 +952,13 @@ func (p *Passkeys) addGate(s Session) error {
 		if err != nil {
 			return err
 		}
-		if !after && !lacksPasskey(s, p.ways()) {
+		if !after && !lacksPasskey(s, p.ways) {
 			return &Forbidden{}
 		}
 	default:
 		return fmt.Errorf("a session has the scope %d, which app.Passkeys does not know, %s", scope, bug)
 	}
 	return nil
-}
-
-// ways returns how p's site lets an account sign in.
-func (p *Passkeys) ways() SignInWays {
-	return SignInWays{Passwords: p.passwords, Provider: p.provider}
 }
 
 // afterCode reports whether s, a session that may only enrol, makes its
@@ -977,7 +971,7 @@ func (p *Passkeys) afterCode(s Session) (bool, error) {
 	if s.Scope() != account.ScopeEnrol {
 		return false, nil
 	}
-	return codeThenPasskey(s.Scope(), s.Account(), s.start, p.ways())
+	return codeThenPasskey(s.Scope(), s.Account(), s.start, p.ways)
 }
 
 // lacksPasskey reports whether s, a session that may only enrol, may make
@@ -1045,7 +1039,7 @@ func (p *Passkeys) BeginAdd(ctx context.Context, s Session, current Current, pre
 		// The account, as the transaction reads it, must still make its
 		// passkey after its app's code: else another session has set up a
 		// way in since.
-		if still, err := codeThenPasskey(s.Scope(), now, s.start, p.ways()); err != nil {
+		if still, err := codeThenPasskey(s.Scope(), now, s.start, p.ways); err != nil {
 			return err
 		} else if after && !still {
 			return setUpAlready()
@@ -1204,7 +1198,7 @@ func (p *Passkeys) AddOptions(ctx context.Context, s Session, prev auth.Token) (
 	var opts json.RawMessage
 	var c http.Cookie
 	err = inTx(ctx, p.store, func(q *storedb.Queries, ops *opLog) error {
-		acct, ok, err := accountIn(ctx, q, user)
+		acct, ok, err := accountIn(ctx, q, p.ways, user)
 		switch {
 		case err != nil:
 			return err
@@ -1443,7 +1437,7 @@ func credentialTaken(ctx context.Context, q *storedb.Queries, id []byte) (bool, 
 // PasskeysPerAccount passkeys.
 func (p *Passkeys) addable(ctx context.Context, q *storedb.Queries, s Session) (account.Account, error) {
 	user, _ := s.User()
-	acct, ok, err := accountIn(ctx, q, user)
+	acct, ok, err := accountIn(ctx, q, p.ways, user)
 	switch {
 	case err != nil:
 		return account.Account{}, err
@@ -1455,7 +1449,7 @@ func (p *Passkeys) addable(ctx context.Context, q *storedb.Queries, s Session) (
 	// A passkey after the app's code is still one while acct, as the
 	// transaction reads it, still has no way in but its app; else, as for
 	// any other enrolment, acct must still lack a second factor.
-	after, err := codeThenPasskey(s.Scope(), acct, s.start, p.ways())
+	after, err := codeThenPasskey(s.Scope(), acct, s.start, p.ways)
 	if err != nil {
 		return account.Account{}, err
 	}
@@ -1677,7 +1671,7 @@ func (p *Passkeys) stepUpGate(s Session) error {
 		if s.fromLink() || s.Account().Missing() != account.MissingNothing {
 			return &Forbidden{}
 		}
-		if ok, err := offered(s, p.ways(), ChoosePasskey); err != nil {
+		if ok, err := offered(s, p.ways, ChoosePasskey); err != nil {
 			return err
 		} else if !ok {
 			return &Forbidden{}
@@ -1706,7 +1700,7 @@ func (p *Passkeys) StepUpOptions(ctx context.Context, s Session, prev auth.Token
 	var opts json.RawMessage
 	var c http.Cookie
 	err := inTx(ctx, p.store, func(q *storedb.Queries, ops *opLog) error {
-		acct, ok, err := accountIn(ctx, q, user)
+		acct, ok, err := accountIn(ctx, q, p.ways, user)
 		switch {
 		case err != nil:
 			return err
@@ -1779,7 +1773,7 @@ func (p *Passkeys) StepUpFinish(ctx context.Context, s Session, a PasskeyAttempt
 			_, err = p.flows.Fail(ctx, q, claim, 1)
 			return err
 		}
-		acct, ok, err := accountIn(ctx, q, user)
+		acct, ok, err := accountIn(ctx, q, p.ways, user)
 		switch {
 		case err != nil:
 			return err

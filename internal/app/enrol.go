@@ -145,14 +145,11 @@ type EnrolDeps struct {
 	Hasher      passwordMaker
 	Base        config.BaseURL
 	Clock       func() time.Time
-	// Passwords is whether a password signs in: on, the zero value,
-	// unless the operator turned it off, and then the enrolment offers and
-	// takes no password.
-	Passwords config.PasswordSignIn
-	// Provider is whether the site offers an OIDC provider, as it does
-	// while oidc.issuer is set: without one, a link to a provider is no
-	// way in, and an enrolment offers as if the account had none.
-	Provider bool
+	// Ways is how the site lets an account sign in, as serve builds it
+	// from the settings: an account's links to providers count only at
+	// its provider's issuer, and an enrolment offers a password only while
+	// it lets a password sign in.
+	Ways SignInWays
 }
 
 // Enrolment sets up how an account signs in: a new account's first
@@ -173,18 +170,17 @@ type EnrolDeps struct {
 // concurrent use. The zero Enrolment has no database: its methods return
 // an error.
 type Enrolment struct {
-	store     *store.Store
-	creds     *Credentials
-	flows     *Flows
-	sessions  *Sessions
-	log       *SecurityLog
-	throttle  *Throttle
-	signIn    *SignIn
-	hasher    passwordMaker
-	issuer    string
-	clock     func() time.Time
-	passwords config.PasswordSignIn
-	provider  bool
+	store    *store.Store
+	creds    *Credentials
+	flows    *Flows
+	sessions *Sessions
+	log      *SecurityLog
+	throttle *Throttle
+	signIn   *SignIn
+	hasher   passwordMaker
+	issuer   string
+	clock    func() time.Time
+	ways     SignInWays
 }
 
 // NewEnrolment returns the Enrolment d describes, or an error naming each
@@ -229,8 +225,7 @@ func NewEnrolment(d EnrolDeps) (*Enrolment, error) {
 	}
 	return &Enrolment{
 		store: d.Store, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log, throttle: d.Throttle,
-		signIn: d.SignIn, hasher: d.Hasher, issuer: d.Base.Hostname(), clock: d.Clock, passwords: d.Passwords,
-		provider: d.Provider,
+		signIn: d.SignIn, hasher: d.Hasher, issuer: d.Base.Hostname(), clock: d.Clock, ways: d.Ways,
 	}, nil
 }
 
@@ -290,7 +285,7 @@ func (e *Enrolment) View(s Session) (EnrolView, error) {
 		return EnrolView{}, err
 	}
 	a := s.Account()
-	o, err := offers(s.Scope(), a, s.start, e.ways())
+	o, err := offers(s.Scope(), a, s.start, e.ways)
 	if err != nil {
 		return EnrolView{}, err
 	}
@@ -315,11 +310,6 @@ func (e *Enrolment) View(s Session) (EnrolView, error) {
 func offers(scope account.Scope, a account.Account, how sessionStart, ways SignInWays) ([]EnrolChoice,
 	error,
 ) {
-	// A link to a provider the site no longer offers signs no one in: the
-	// account is offered what it would be with none.
-	if !ways.Provider {
-		a.Methods.Providers = 0
-	}
 	o, err := offersWithPasswords(scope, a, how)
 	if err != nil || ways.Passwords.Allows() {
 		return o, err
@@ -339,13 +329,31 @@ func offers(scope account.Scope, a account.Account, how sessionStart, ways SignI
 	return off, nil
 }
 
-// SignInWays is how the site lets an account sign in, as an enrolment's
-// offers read it: Passwords, whether a password signs in; and Provider,
-// whether the site offers an OIDC provider, without which a link to one
-// is no way in.
+// SignInWays is how the site lets an account sign in: Passwords, whether
+// a password signs in, as auth.password_sign_in says; and Provider, the
+// issuer of the OIDC provider the site offers, as oidc.issuer names it,
+// the zero OptionalIssuer for none. serve and the CLI each build one from
+// the settings, once, and give it to every use case that reads an
+// account: an account's links to providers count as ways in only at
+// Provider's issuer, so that a link to a provider the site no longer
+// offers, or offers at another issuer, signs no one in. The zero
+// SignInWays lets a password sign in and offers no provider.
 type SignInWays struct {
 	Passwords config.PasswordSignIn
-	Provider  bool
+	Provider  config.OptionalIssuer
+}
+
+// linksAt returns the issuer, as a link stores it, of the provider w
+// offers, for the account queries, which count an account's links to
+// providers at it alone: NULL when w offers none, which no link's issuer
+// equals.
+func (w SignInWays) linksAt() sql.NullString {
+	issuer, set := w.Provider.Get()
+	if !set {
+		return sql.NullString{}
+	}
+	// As NewOIDC spells it, which is what a link stores.
+	return sql.NullString{String: issuer.String(), Valid: true}
 }
 
 // PasswordResetSetsUpNothing reports whether a link that resets the
@@ -359,11 +367,6 @@ func PasswordResetSetsUpNothing(a account.Account, ways SignInWays) (bool, error
 	after.Methods.Password = false
 	o, err := offers(account.ScopeEnrol, after, startLink, ways)
 	return len(o) == 0, err
-}
-
-// ways returns how e's site lets an account sign in.
-func (e *Enrolment) ways() SignInWays {
-	return SignInWays{Passwords: e.passwords, Provider: e.provider}
 }
 
 // noWayIn reports whether a, while password sign-in is off, has no way
@@ -453,7 +456,7 @@ func (e *Enrolment) totpAllowed(s Session) error {
 	case account.ScopeRecover, account.ScopeFull:
 		return nil
 	case account.ScopeEnrol:
-		ok, err := offered(s, e.ways(), ChooseTOTP)
+		ok, err := offered(s, e.ways, ChooseTOTP)
 		switch {
 		case err != nil:
 			return err
@@ -523,7 +526,7 @@ func (e *Enrolment) asksPassword(ctx context.Context, s Session) (bool, error) {
 //   - *Invalid of FieldPassword for a password the rules refuse, as
 //     Credentials says.
 func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again string) (Result, error) {
-	if !e.passwords.Allows() {
+	if !e.ways.Passwords.Allows() {
 		return nil, &NotFound{}
 	}
 	if err := e.gate(s); err != nil {
@@ -532,7 +535,7 @@ func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again strin
 	if s.Scope() != account.ScopeEnrol {
 		return nil, &Forbidden{}
 	}
-	if ok, err := offered(s, e.ways(), ChoosePasswordTOTP, ChoosePassword); err != nil {
+	if ok, err := offered(s, e.ways, ChoosePasswordTOTP, ChoosePassword); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, &Forbidden{}
@@ -551,7 +554,7 @@ func (e *Enrolment) SetPassword(ctx context.Context, s Session, raw, again strin
 	}
 	var r Result = &Continue{}
 	err = inTx(ctx, e.store, func(q *storedb.Queries, ops *opLog) error {
-		now, ok, err := accountIn(ctx, q, a.ID)
+		now, ok, err := accountIn(ctx, q, e.ways, a.ID)
 		switch {
 		case err != nil:
 			return err
@@ -714,7 +717,7 @@ func (e *Enrolment) ConfirmTOTP(ctx context.Context, s Session, flow auth.Token,
 		if !resumable(s, st) {
 			return ErrFlowGone
 		}
-		a, found, err := accountIn(ctx, q, user)
+		a, found, err := accountIn(ctx, q, e.ways, user)
 		switch {
 		case err != nil:
 			return err
@@ -885,7 +888,7 @@ func (e *Enrolment) finish(ctx context.Context, q *storedb.Queries, ops *opLog, 
 	device DeviceCookie,
 ) (Result, error) {
 	user, _ := s.User()
-	a, ok, err := accountIn(ctx, q, user)
+	a, ok, err := accountIn(ctx, q, e.ways, user)
 	switch {
 	case err != nil:
 		return nil, err
@@ -1016,7 +1019,7 @@ func (e *Enrolment) ProveTOTP(ctx context.Context, s Session, code SecondCode, d
 	if s.Scope() != account.ScopeEnrol || s.fromLink() {
 		return nil, &Forbidden{}
 	}
-	if ok, err := offered(s, e.ways(), ChooseProve); err != nil {
+	if ok, err := offered(s, e.ways, ChooseProve); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, &Forbidden{}

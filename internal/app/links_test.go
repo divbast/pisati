@@ -34,17 +34,18 @@ func newLinkWorld(t *testing.T) *linkWorld {
 	t.Helper()
 	w := &linkWorld{enrolWorld: newEnrolWorld(t), linkLogs: &logBuffer{}}
 	var err error
-	if w.links, err = app.NewLinks(w.linksDeps()); err != nil {
+	if w.links, err = app.NewLinks(w.linksDeps(t)); err != nil {
 		t.Fatalf("NewLinks: %v", err)
 	}
 	return w
 }
 
 // linksDeps returns what the world's links are made from.
-func (w *linkWorld) linksDeps() app.LinksDeps {
+func (w *linkWorld) linksDeps(t testing.TB) app.LinksDeps {
+	t.Helper()
 	return app.LinksDeps{
 		Store: w.s, Sessions: w.sessions, Log: w.log, Throttle: w.throttle,
-		Logger: slog.New(slog.NewJSONHandler(w.linkLogs, nil)), Clock: w.now, Provider: true,
+		Logger: slog.New(slog.NewJSONHandler(w.linkLogs, nil)), Clock: w.now, Ways: w.ways,
 	}
 }
 
@@ -274,7 +275,7 @@ func TestLinkExpires(t *testing.T) {
 			linkLogs:   &logBuffer{},
 		}
 		var err error
-		if w.links, err = app.NewLinks(w.linksDeps()); err != nil {
+		if w.links, err = app.NewLinks(w.linksDeps(t)); err != nil {
 			t.Fatal(err)
 		}
 		_, link := w.created(t, "edda", account.RoleUser)
@@ -958,7 +959,7 @@ func TestResetEventReadByKind(t *testing.T) {
 // TestNewLinksRefusesMissingDeps: each dependency missing is named.
 func TestNewLinksRefusesMissingDeps(t *testing.T) {
 	w := newLinkWorld(t)
-	full := w.linksDeps()
+	full := w.linksDeps(t)
 	for name, d := range map[string]app.LinksDeps{
 		"Store":    {Sessions: full.Sessions, Log: full.Log, Throttle: full.Throttle, Logger: full.Logger, Clock: full.Clock},
 		"Sessions": {Store: full.Store, Log: full.Log, Throttle: full.Throttle, Logger: full.Logger, Clock: full.Clock},

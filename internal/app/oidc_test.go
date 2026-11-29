@@ -83,12 +83,16 @@ func newOIDCWorld(t testing.TB, change func(*config.OIDC)) *oidcWorld {
 	t.Helper()
 	s, dir := newStore(t)
 	c := newFakeClock(time.Now().Truncate(time.Millisecond))
+	fake := newFakeProvider(t)
+	issuer, err := config.ParseOptionalIssuer(fake.issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
 	w := &oidcWorld{
-		signInWorld: newSignInWorldOn(t, s, c.now, newCheapVerifier(t)), dir: dir, fake: newFakeProvider(t),
-		oidcLogs: &logBuffer{}, drawn: newRecordingRand(), cookies: map[account.PublicID]string{},
+		signInWorld: newSignInWorldWays(t, s, c.now, newCheapVerifier(t), app.SignInWays{Provider: issuer}), dir: dir,
+		fake: fake, oidcLogs: &logBuffer{}, drawn: newRecordingRand(), cookies: map[account.PublicID]string{},
 	}
 	w.clock = c
-	var err error
 	if w.settings, err = app.NewSettings(s); err != nil {
 		t.Fatal(err)
 	}

@@ -216,7 +216,7 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 	}
 	// Through a short name: the secret scanner takes a field named for a
 	// password, given a long value, for a password.
-	off := !s.passwords.Allows()
+	off := !s.ways.Passwords.Allows()
 	v.noPassword = off
 	// The log checks its chain as it reads it, and the operator's record
 	// says when it does not hold: the page shows the entries all the same.
@@ -380,7 +380,7 @@ func (s *Site) changeRefused(w http.ResponseWriter, r *http.Request, form string
 // say. While the operator has turned password sign-in off, it is the
 // site's 404.
 func (s *Site) changePassword(w http.ResponseWriter, r *http.Request) {
-	if !s.passwords.Allows() {
+	if !s.ways.Passwords.Allows() {
 		s.WriteError(w, r, &app.NotFound{})
 		return
 	}

@@ -111,7 +111,7 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 		typed, err := account.ParseUsername(r.Typed)
 		mismatch := err != nil
 		find = func(q *storedb.Queries) (account.Account, error) {
-			acct, ok, err := accountIn(ctx, q, user)
+			acct, ok, err := accountIn(ctx, q, a.ways, user)
 			switch {
 			case err != nil:
 				return account.Account{}, err

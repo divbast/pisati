@@ -200,7 +200,8 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		return nil, err
 	}
 	log := telemetry.NewLogger(h.Stderr, cfg.Log)
-	sessions, err := app.NewSessions(db, h.Clock, h.Rand, cfg.Server.BaseURL, log)
+	ways := signInWays(cfg)
+	sessions, err := app.NewSessions(db, h.Clock, h.Rand, cfg.Server.BaseURL, ways, log)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +235,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	}
 	return &accountsState{
 		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, base: cfg.Server.BaseURL, log: log,
-		ways: app.SignInWays{Passwords: cfg.Auth.PasswordSignIn, Provider: offersProvider(cfg)},
+		ways: ways,
 	}, nil
 }
 

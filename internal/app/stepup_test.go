@@ -36,14 +36,21 @@ func newManageWorld(t *testing.T) *manageWorld {
 // inner.
 func newManageWorldWith(t *testing.T, inner hasher) *manageWorld {
 	t.Helper()
+	return newManageWorldWays(t, inner, testWays(t))
+}
+
+// newManageWorldWays returns a manage world as newManageWorldWith does, of
+// a site that lets an account sign in as ways says.
+func newManageWorldWays(t *testing.T, inner hasher, ways app.SignInWays) *manageWorld {
+	t.Helper()
 	s, _ := newStore(t)
 	c := newFakeClock(at)
-	w := &manageWorld{signInWorld: newSignInWorldOn(t, s, c.now, inner)}
+	w := &manageWorld{signInWorld: newSignInWorldWays(t, s, c.now, inner, ways)}
 	w.clock = c
 	var err error
 	if w.enrol, err = app.NewEnrolment(app.EnrolDeps{
 		Store: s, Credentials: w.creds, Flows: w.flows, Sessions: w.sessions, Log: w.log, Throttle: w.throttle,
-		SignIn: w.signIn, Hasher: w.verifier, Base: baseURL(t, httpsBase), Clock: w.now, Provider: true,
+		SignIn: w.signIn, Hasher: w.verifier, Base: baseURL(t, httpsBase), Clock: w.now, Ways: w.ways,
 	}); err != nil {
 		t.Fatalf("NewEnrolment: %v", err)
 	}

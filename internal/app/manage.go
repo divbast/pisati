@@ -364,7 +364,7 @@ func changeWith(ctx context.Context, st *store.Store, signIn *SignIn, s Session,
 	user, _ := s.User()
 	wrong := false
 	err := inTx(ctx, st, func(q *storedb.Queries, ops *opLog) error {
-		now, ok, err := accountIn(ctx, q, user)
+		now, ok, err := accountIn(ctx, q, signIn.accounts.ways, user)
 		switch {
 		case err != nil:
 			return err
@@ -542,7 +542,7 @@ func (m *Manage) SaveRecoveryCodes(ctx context.Context, s Session, flow auth.Tok
 		case saved != CodesSavedTicked:
 			return &Invalid{Field: FieldCodesSaved, Reason: Required}
 		}
-		now, ok, err := accountIn(ctx, q, user)
+		now, ok, err := accountIn(ctx, q, m.signIn.accounts.ways, user)
 		switch {
 		case err != nil:
 			return err

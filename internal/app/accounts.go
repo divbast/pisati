@@ -146,6 +146,10 @@ type Accounts struct {
 	logger   *slog.Logger
 	// provider is the site's OIDC provider, the zero siteProvider for none.
 	provider siteProvider
+	// ways is how the site lets an account sign in, as far as reading an
+	// account goes: the provider Provider names, which an account's links
+	// are counted at.
+	ways SignInWays
 }
 
 // siteProvider is the site's OIDC provider as an export names a link to
@@ -194,7 +198,7 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	}
 	return &Accounts{
 		store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand, logger: d.Logger,
-		provider: provider,
+		provider: provider, ways: SignInWays{Provider: d.Provider.Issuer},
 	}, nil
 }
 
@@ -437,7 +441,7 @@ func (a *Accounts) find(ctx context.Context, q *storedb.Queries, u account.Usern
 	if u == (account.Username{}) {
 		return account.Account{}, false, nil
 	}
-	row, err := q.AccountByUsername(ctx, u.String())
+	row, err := q.AccountByUsername(ctx, storedb.AccountByUsernameParams{Issuer: a.ways.linksAt(), Username: u.String()})
 	if errors.Is(err, sql.ErrNoRows) {
 		return account.Account{}, false, nil
 	}
@@ -457,7 +461,9 @@ func (a *Accounts) findWithHash(ctx context.Context, u account.Username) (accoun
 	if err := a.Made(); err != nil {
 		return account.Account{}, sql.NullString{}, false, err
 	}
-	row, err := a.store.Queries().AccountForSignIn(ctx, u.String())
+	row, err := a.store.Queries().AccountForSignIn(ctx, storedb.AccountForSignInParams{
+		Issuer: a.ways.linksAt(), Username: u.String(),
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return account.Account{}, sql.NullString{}, false, nil
 	}
@@ -483,13 +489,27 @@ func (a *Accounts) Get(ctx context.Context, id auth.UserID) (account.Account, bo
 	if err := a.Made(); err != nil {
 		return account.Account{}, false, err
 	}
-	return accountIn(ctx, a.store.Queries(), id)
+	return accountIn(ctx, a.store.Queries(), a.ways, id)
 }
 
-// accountIn returns the account id, read through q, or false when there
-// is none.
-func accountIn(ctx context.Context, q *storedb.Queries, id auth.UserID) (account.Account, bool, error) {
-	row, err := q.AccountByID(ctx, int64(id))
+// accountExists reports whether there is an account id, read through q.
+func accountExists(ctx context.Context, q *storedb.Queries, id auth.UserID) (bool, error) {
+	found, err := q.UserExists(ctx, int64(id))
+	if err != nil {
+		return false, fmt.Errorf("whether the account exists cannot be read from the database: %w", err)
+	}
+	return found == 1, nil
+}
+
+// accountIn returns the account id, read through q, with the sign-in
+// methods it holds while the site lets an account sign in as ways says,
+// or false when there is none. Every use case reads an account's methods
+// through it, or through the account queries given ways.linksAt, so that
+// every rule sees the same methods.
+func accountIn(ctx context.Context, q *storedb.Queries, ways SignInWays, id auth.UserID) (account.Account, bool,
+	error,
+) {
+	row, err := q.AccountByID(ctx, storedb.AccountByIDParams{Issuer: ways.linksAt(), ID: int64(id)})
 	if errors.Is(err, sql.ErrNoRows) {
 		return account.Account{}, false, nil
 	}
@@ -512,7 +532,9 @@ func (a *Accounts) List(ctx context.Context, each func(account.Account) error) e
 	}
 	after := ""
 	for {
-		rows, err := a.store.Queries().ListAccounts(ctx, storedb.ListAccountsParams{After: after, Batch: rowBatch})
+		rows, err := a.store.Queries().ListAccounts(ctx, storedb.ListAccountsParams{
+			Issuer: a.ways.linksAt(), After: after, Batch: rowBatch,
+		})
 		if err != nil {
 			return fmt.Errorf("the accounts cannot be read from the database: %w", err)
 		}
@@ -731,7 +753,7 @@ func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Usern
 		}
 		switch owner, err := q.OwnerID(ctx); {
 		case err == nil:
-			row, err := q.AccountByID(ctx, owner)
+			row, err := q.AccountByID(ctx, storedb.AccountByIDParams{Issuer: a.ways.linksAt(), ID: owner})
 			if err != nil {
 				return fmt.Errorf("the site's owner cannot be read from the database: %w", err)
 			}
@@ -851,7 +873,9 @@ func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
 	for {
 		n, read := 0, 0
 		err := inTx(ctx, a.store, func(q *storedb.Queries, ops *opLog) error {
-			rows, err := q.ListAccounts(ctx, storedb.ListAccountsParams{After: after, Batch: rowBatch})
+			rows, err := q.ListAccounts(ctx, storedb.ListAccountsParams{
+				Issuer: a.ways.linksAt(), After: after, Batch: rowBatch,
+			})
 			if err != nil {
 				return fmt.Errorf("the accounts cannot be read from the database: %w", err)
 			}

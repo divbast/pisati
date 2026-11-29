@@ -373,7 +373,7 @@ func TestCreateInsideTransaction(t *testing.T) {
 	}
 	a, err := w.accounts.CreateThen(ctx, app.ActorAccount, n, func(q *storedb.Queries) error {
 		// The account is there for the rest of the transaction.
-		if _, err := q.AccountByUsername(ctx, "quinn"); err != nil {
+		if _, err := q.AccountByUsername(ctx, storedb.AccountByUsernameParams{Username: "quinn"}); err != nil {
 			return err
 		}
 		return nil

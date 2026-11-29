@@ -902,7 +902,7 @@ func (o *OIDC) signInWith(ctx context.Context, c ProviderCallback, st *ProviderS
 			r, err = o.firstSignIn(ctx, q, at, c, st, pr)
 			return err
 		}
-		acct, ok, err := accountIn(ctx, q, user)
+		acct, ok, err := accountIn(ctx, q, o.accounts.ways, user)
 		switch {
 		case err != nil:
 			return err
@@ -1078,7 +1078,7 @@ func (o *OIDC) create(ctx context.Context, q *storedb.Queries, at *attempt, set 
 			return nil, fmt.Errorf("the account cannot be marked as set up in the database: %w", err)
 		}
 	}
-	acct, ok, err := accountIn(ctx, q, a.ID)
+	acct, ok, err := accountIn(ctx, q, o.accounts.ways, a.ID)
 	switch {
 	case err != nil:
 		return nil, err
@@ -1311,7 +1311,7 @@ func (o *OIDC) stepUpWith(ctx context.Context, c ProviderCallback, who FlowFor, 
 		if err != nil {
 			return err
 		}
-		acct, ok, err := accountIn(ctx, q, user)
+		acct, ok, err := accountIn(ctx, q, o.accounts.ways, user)
 		switch {
 		case err != nil:
 			return err
@@ -1370,7 +1370,7 @@ func (o *OIDC) Unlink(ctx context.Context, s Session) (http.Cookie, error) {
 	user, _ := s.User()
 	var c http.Cookie
 	err := inTx(ctx, o.store, func(q *storedb.Queries, ops *opLog) error {
-		now, ok, err := accountIn(ctx, q, user)
+		now, ok, err := accountIn(ctx, q, o.accounts.ways, user)
 		switch {
 		case err != nil:
 			return err

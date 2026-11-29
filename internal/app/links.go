@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
@@ -215,13 +214,11 @@ type LinksDeps struct {
 	Throttle *Throttle
 	Logger   *slog.Logger
 	Clock    func() time.Time
-	// Passwords is whether a password signs in, on unless the operator
-	// turned it off, as the enrolment a link starts offers.
-	Passwords config.PasswordSignIn
-	// Provider is whether the site offers an OIDC provider, as it does
-	// while oidc.issuer is set: without one, a link to a provider is no
-	// way in, and an enrolment offers as if the account had none.
-	Provider bool
+	// Ways is how the site lets an account sign in, as serve builds it
+	// from the settings: an account's links to providers count only at
+	// its provider's issuer, and an enrolment offers a password only while
+	// it lets a password sign in.
+	Ways SignInWays
 }
 
 // Links shows and spends the one-time links that the operator's pisati
@@ -245,8 +242,7 @@ type Links struct {
 	clock    func() time.Time
 	// passwords is whether a password signs in, and provider whether the
 	// site offers an OIDC provider.
-	passwords config.PasswordSignIn
-	provider  bool
+	ways SignInWays
 }
 
 // NewLinks returns the Links d describes, or an error naming each of d's
@@ -279,7 +275,7 @@ func NewLinks(d LinksDeps) (*Links, error) {
 	}
 	return &Links{
 		store: d.Store, sessions: d.Sessions, log: d.Log, throttle: d.Throttle, logger: d.Logger, clock: d.Clock,
-		passwords: d.Passwords, provider: d.Provider,
+		ways: d.Ways,
 	}, nil
 }
 
@@ -384,7 +380,7 @@ func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.
 		if err != nil {
 			return fmt.Errorf("a one-time link in the database cannot be read: %w", err)
 		}
-		acct, ok, err := accountIn(ctx, q, auth.UserID(row.UserID))
+		acct, ok, err := accountIn(ctx, q, l.ways, auth.UserID(row.UserID))
 		switch {
 		case err != nil:
 			return err
@@ -442,7 +438,7 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 	if err != nil {
 		return UsedLink{}, err
 	}
-	now, ok, err := accountIn(ctx, q, acct.ID)
+	now, ok, err := accountIn(ctx, q, l.ways, acct.ID)
 	switch {
 	case err != nil:
 		return UsedLink{}, err
@@ -452,7 +448,7 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 	// An account that the reset left with nothing to set up, as one that
 	// kept a passkey or a link to the provider while password sign-in is
 	// off, signs in that way: a session here would be a page with no way on.
-	o, err := offers(account.ScopeEnrol, now, startLink, SignInWays{Passwords: l.passwords, Provider: l.provider})
+	o, err := offers(account.ScopeEnrol, now, startLink, l.ways)
 	if err != nil {
 		return UsedLink{}, err
 	}

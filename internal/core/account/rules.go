@@ -12,8 +12,10 @@ import (
 
 // Methods is what an account holds to sign in with: how many passkeys and
 // linked OIDC provider accounts, and whether it has a password and a TOTP
-// key. A count of 0 or less is none. The zero Methods holds nothing, as a
-// new account does.
+// key. Providers counts only the links to the provider the site offers,
+// at its issuer: a link to one it no longer offers is no way in, and the
+// shell leaves it out. A count of 0 or less is none. The zero Methods
+// holds nothing, as a new account does.
 type Methods struct {
 	Passkeys, Providers int
 	Password, TOTP      bool

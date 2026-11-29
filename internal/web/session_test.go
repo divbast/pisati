@@ -103,7 +103,7 @@ func newSite(t *testing.T, s *store.Store, base string, clock func() time.Time) 
 	}
 	logs := &logBuffer{}
 	log := slog.New(slog.NewJSONHandler(logs, nil))
-	sessions, err := app.NewSessions(s, clock, rand.Reader, b, log)
+	sessions, err := app.NewSessions(s, clock, rand.Reader, b, app.SignInWays{}, log)
 	if err != nil {
 		t.Fatalf("NewSessions: %v", err)
 	}

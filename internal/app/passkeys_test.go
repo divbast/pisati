@@ -34,7 +34,16 @@ type passkeyWorld struct {
 // fake one at the time at.
 func newPasskeyWorld(t *testing.T) *passkeyWorld {
 	t.Helper()
-	w := &passkeyWorld{manageWorld: newManageWorld(t), authn: passkeytest.New(httpsBase, rand.Reader)}
+	return newPasskeyWorldWays(t, testWays(t))
+}
+
+// newPasskeyWorldWays returns a passkey world as newPasskeyWorld does, of
+// a site that lets an account sign in as ways says.
+func newPasskeyWorldWays(t *testing.T, ways app.SignInWays) *passkeyWorld {
+	t.Helper()
+	w := &passkeyWorld{
+		manageWorld: newManageWorldWays(t, newCheapVerifier(t), ways), authn: passkeytest.New(httpsBase, rand.Reader),
+	}
 	var err error
 	if w.passkeys, err = app.NewPasskeys(w.passkeyDeps(t, httpsBase)); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
@@ -48,7 +57,7 @@ func (w *passkeyWorld) passkeyDeps(t *testing.T, base string) app.PasskeyDeps {
 	t.Helper()
 	return app.PasskeyDeps{
 		Store: w.s, Credentials: w.creds, Flows: w.flows, Sessions: w.sessions, Log: w.log, Throttle: w.throttle,
-		SignIn: w.signIn, Base: baseURL(t, base), Clock: w.now, Rand: rand.Reader, Provider: true,
+		SignIn: w.signIn, Base: baseURL(t, base), Clock: w.now, Rand: rand.Reader, Ways: w.ways,
 	}
 }
 

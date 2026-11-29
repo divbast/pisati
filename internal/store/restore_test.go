@@ -19,6 +19,7 @@ import (
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
 )
 
 // target is a state directory to restore into: it holds a database with
@@ -573,7 +574,7 @@ func targetWithLog(t *testing.T) target {
 // no table of sessions at all, as a database whose log is lost may not.
 func holds(t *testing.T, s *store.Store, name string) bool {
 	t.Helper()
-	_, err := s.Queries().GetSession(t.Context(), sessionID(name))
+	_, err := s.Queries().GetSession(t.Context(), storedb.GetSessionParams{IDHash: sessionID(name)})
 	switch {
 	case err == nil:
 		return true

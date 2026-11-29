@@ -14,12 +14,17 @@ const accountByID = `-- name: AccountByID :one
 SELECT
     u.id, u.public_id, u.username, u.role, u.state, u.created_at,
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
-    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = ?1) AS providers,
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp
 FROM users AS u
-WHERE u.id = ?
+WHERE u.id = ?2
 `
+
+type AccountByIDParams struct {
+	Issuer sql.NullString
+	ID     int64
+}
 
 type AccountByIDRow struct {
 	ID          int64
@@ -35,8 +40,8 @@ type AccountByIDRow struct {
 }
 
 // AccountByID returns the account id, as AccountByUsername does.
-func (q *Queries) AccountByID(ctx context.Context, id int64) (AccountByIDRow, error) {
-	row := q.db.QueryRowContext(ctx, accountByID, id)
+func (q *Queries) AccountByID(ctx context.Context, arg AccountByIDParams) (AccountByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, accountByID, arg.Issuer, arg.ID)
 	var i AccountByIDRow
 	err := row.Scan(
 		&i.ID,
@@ -57,12 +62,17 @@ const accountByUsername = `-- name: AccountByUsername :one
 SELECT
     u.id, u.public_id, u.username, u.role, u.state, u.created_at,
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
-    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = ?1) AS providers,
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp
 FROM users AS u
-WHERE u.username = ?
+WHERE u.username = ?2
 `
+
+type AccountByUsernameParams struct {
+	Issuer   sql.NullString
+	Username string
+}
 
 type AccountByUsernameRow struct {
 	ID          int64
@@ -78,10 +88,13 @@ type AccountByUsernameRow struct {
 }
 
 // AccountByUsername returns the account named username, with the sign-in
-// methods it holds counted. Its columns are AccountByID's and
-// ListAccounts', so that one function reads all three.
-func (q *Queries) AccountByUsername(ctx context.Context, username string) (AccountByUsernameRow, error) {
-	row := q.db.QueryRowContext(ctx, accountByUsername, username)
+// methods it holds counted: of its links to OIDC providers, only those at
+// issuer, the issuer of the provider the site offers, NULL for none, so
+// that a link to a provider the site no longer offers is no way in. Its
+// columns are AccountByID's and ListAccounts', so that one function reads
+// all three.
+func (q *Queries) AccountByUsername(ctx context.Context, arg AccountByUsernameParams) (AccountByUsernameRow, error) {
+	row := q.db.QueryRowContext(ctx, accountByUsername, arg.Issuer, arg.Username)
 	var i AccountByUsernameRow
 	err := row.Scan(
 		&i.ID,
@@ -102,13 +115,18 @@ const accountForSignIn = `-- name: AccountForSignIn :one
 SELECT
     u.id, u.public_id, u.username, u.role, u.state, u.created_at,
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
-    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = ?1) AS providers,
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp,
     u.password_hash
 FROM users AS u
-WHERE u.username = ?
+WHERE u.username = ?2
 `
+
+type AccountForSignInParams struct {
+	Issuer   sql.NullString
+	Username string
+}
 
 type AccountForSignInRow struct {
 	ID           int64
@@ -128,8 +146,8 @@ type AccountForSignInRow struct {
 // does, and its password hash, in its PHC form: NULL when it has none. A
 // sign-in reads both in this one statement, for every name it is given,
 // so that a name no account has costs the read that an account's does.
-func (q *Queries) AccountForSignIn(ctx context.Context, username string) (AccountForSignInRow, error) {
-	row := q.db.QueryRowContext(ctx, accountForSignIn, username)
+func (q *Queries) AccountForSignIn(ctx context.Context, arg AccountForSignInParams) (AccountForSignInRow, error) {
+	row := q.db.QueryRowContext(ctx, accountForSignIn, arg.Issuer, arg.Username)
 	var i AccountForSignInRow
 	err := row.Scan(
 		&i.ID,
@@ -215,18 +233,19 @@ const listAccounts = `-- name: ListAccounts :many
 SELECT
     u.id, u.public_id, u.username, u.role, u.state, u.created_at,
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
-    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = ?1) AS providers,
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp
 FROM users AS u
-WHERE u.username > ?1
+WHERE u.username > ?2
 ORDER BY u.username
-LIMIT ?2
+LIMIT ?3
 `
 
 type ListAccountsParams struct {
-	After string
-	Batch int64
+	Issuer sql.NullString
+	After  string
+	Batch  int64
 }
 
 type ListAccountsRow struct {
@@ -247,7 +266,7 @@ type ListAccountsRow struct {
 // usernames: one page of the list, which the next page continues from its
 // last username.
 func (q *Queries) ListAccounts(ctx context.Context, arg ListAccountsParams) ([]ListAccountsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAccounts, arg.After, arg.Batch)
+	rows, err := q.db.QueryContext(ctx, listAccounts, arg.Issuer, arg.After, arg.Batch)
 	if err != nil {
 		return nil, err
 	}
@@ -443,6 +462,18 @@ func (q *Queries) UserEnrolled(ctx context.Context, id int64) (bool, error) {
 	var enrolled bool
 	err := row.Scan(&enrolled)
 	return enrolled, err
+}
+
+const userExists = `-- name: UserExists :one
+SELECT CAST(EXISTS (SELECT 1 FROM users WHERE id = ?) AS INTEGER) AS found
+`
+
+// UserExists reports whether there is an account id.
+func (q *Queries) UserExists(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, userExists, id)
+	var found int64
+	err := row.Scan(&found)
+	return found, err
 }
 
 const usernameUnavailable = `-- name: UsernameUnavailable :one

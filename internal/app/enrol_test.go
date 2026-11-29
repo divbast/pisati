@@ -63,7 +63,7 @@ func (w *enrolWorld) enrolDeps(t *testing.T, creds *app.Credentials) app.EnrolDe
 	t.Helper()
 	return app.EnrolDeps{
 		Store: w.s, Credentials: creds, Flows: w.flows, Sessions: w.sessions, Log: w.log, Throttle: w.throttle,
-		SignIn: w.signIn, Hasher: w.verifier, Base: baseURL(t, httpsBase), Clock: w.now, Provider: true,
+		SignIn: w.signIn, Hasher: w.verifier, Base: baseURL(t, httpsBase), Clock: w.now, Ways: w.ways,
 	}
 }
 

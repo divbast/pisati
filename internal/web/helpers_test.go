@@ -113,9 +113,11 @@ type options struct {
 	// passwords is whether a password signs in: on, the zero value,
 	// unless a test turns it off.
 	passwords config.PasswordSignIn
-	// linked is the provider the accounts' export names a link to, the
-	// zero OIDC for none, as serve passes the site's: when oidc gives the
-	// site a fake provider, that one is, and linked is not looked at.
+	// linked is the provider the site offers, with no fake provider to
+	// sign in with, the zero OIDC for none: an account's links count only
+	// at its issuer, and the accounts' export names a link to it, as serve
+	// passes the site's. When oidc gives the site a fake provider, that one
+	// is, and linked is not looked at.
 	linked config.OIDC
 	// notSetUp gives the site no setup token, so that, with no owner set
 	// up, its pages say it is not set up yet. Every other site is given
@@ -124,11 +126,17 @@ type options struct {
 	notSetUp bool
 }
 
-// siteProvider is whether the use cases read every site of the tests as
-// one that offers an OIDC provider: they do, as the tests that link an
-// account to one by hand, with no fake provider, need. app's tests hold
-// what a site that offers none offers.
-const siteProvider = true
+// idExample returns the provider at https://id.example, named Example ID,
+// as options.linked takes it: the provider of the tests that link an
+// account to one by hand.
+func idExample(t testing.TB) config.OIDC {
+	t.Helper()
+	issuer, err := config.ParseOptionalIssuer("https://id.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return config.OIDC{Issuer: issuer, Name: "Example ID"}
+}
 
 // newPisati returns the site o describes.
 func newPisati(t testing.TB, o options) *pisati {
@@ -161,7 +169,19 @@ func newPisati(t testing.TB, o options) *pisati {
 	logs := &logBuffer{}
 	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: o.level}))
 	p := &pisati{t: t, logs: logs, log: log, store: o.store}
-	if p.sessions, err = app.NewSessions(o.store, o.clock, rand.Reader, base, log); err != nil {
+	// The fake provider first, so that every use case reads an account's
+	// links at its issuer, and the accounts' export knows it, as serve
+	// gives them the site's provider.
+	if o.oidc {
+		p.fake = newWebProvider(t)
+		issuer, err := config.ParseOptionalIssuer(p.fake.issuer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.linked = config.OIDC{Issuer: issuer, Name: o.provider}
+	}
+	ways := app.SignInWays{Passwords: o.passwords, Provider: o.linked.Issuer}
+	if p.sessions, err = app.NewSessions(o.store, o.clock, rand.Reader, base, ways, log); err != nil {
 		t.Fatalf("NewSessions: %v", err)
 	}
 	p.clock, p.keys = o.clock, o.keys
@@ -177,16 +197,6 @@ func newPisati(t testing.TB, o options) *pisati {
 	})
 	if err != nil {
 		t.Fatalf("NewSecurityLog: %v", err)
-	}
-	// The fake provider first, so that the accounts' export knows it, as
-	// serve gives the accounts the site's provider.
-	if o.oidc {
-		p.fake = newWebProvider(t)
-		issuer, err := config.ParseOptionalIssuer(p.fake.issuer)
-		if err != nil {
-			t.Fatal(err)
-		}
-		o.linked = config.OIDC{Issuer: issuer, Name: o.provider}
 	}
 	if p.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: o.store, Sessions: p.sessions, Log: securityLog, Clock: o.clock, Rand: rand.Reader, Logger: log,
@@ -218,7 +228,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.enrol, err = app.NewEnrolment(app.EnrolDeps{
 		Store: o.store, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions, Log: securityLog,
 		Throttle: p.throttle, SignIn: p.steps, Hasher: newCheapVerifier(t), Base: base, Clock: o.clock,
-		Passwords: o.passwords, Provider: siteProvider,
+		Ways: ways,
 	}); err != nil {
 		t.Fatalf("NewEnrolment: %v", err)
 	}
@@ -233,7 +243,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.links, err = app.NewLinks(app.LinksDeps{
 		Store: o.store, Sessions: p.sessions, Log: securityLog, Throttle: p.throttle, Logger: log,
-		Clock: o.clock, Passwords: o.passwords, Provider: siteProvider,
+		Clock: o.clock, Ways: ways,
 	}); err != nil {
 		t.Fatalf("NewLinks: %v", err)
 	}
@@ -258,8 +268,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.passkeys, err = app.NewPasskeys(app.PasskeyDeps{
 		Store: o.store, Credentials: p.creds, Flows: p.flows, Sessions: p.sessions, Log: securityLog,
-		Throttle: p.throttle, SignIn: p.steps, Base: base, Clock: o.clock, Rand: rand.Reader, Passwords: o.passwords,
-		Provider: siteProvider,
+		Throttle: p.throttle, SignIn: p.steps, Base: base, Clock: o.clock, Rand: rand.Reader, Ways: ways,
 	}); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
 	}
@@ -281,7 +290,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys, OIDC: p.oidc, Passwords: o.passwords,
+		Invites: p.invites, Passkeys: p.passkeys, OIDC: p.oidc, Ways: ways,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)

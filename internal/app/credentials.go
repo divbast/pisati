@@ -467,7 +467,7 @@ func (c *Credentials) replaceRecoveryCodes(ctx context.Context, q *storedb.Queri
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("app.Credentials.replaceRecoveryCodes cannot store the set, %s: %w", bug, err)
 	}
-	if _, ok, err := accountIn(ctx, q, user); err != nil {
+	if ok, err := accountExists(ctx, q, user); err != nil {
 		return err
 	} else if !ok {
 		return fmt.Errorf("app.Credentials.replaceRecoveryCodes was given the account %d, which does not exist, %s",

@@ -644,7 +644,7 @@ func TestProveCodeMalformedAndHeldBack(t *testing.T) {
 // sets up an app, which asks for no password and gives no recovery codes:
 // the right code finishes the set-up at once.
 func TestEnrolProviderAccountWeb(t *testing.T) {
-	p := newPisati(t, options{})
+	p := newPisati(t, options{linked: idExample(t)})
 	pia := p.account("pia", account.RoleUser)
 	p.exec(`INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, 'https://id.example', 'pia', 1)`,
 		pia.ID)

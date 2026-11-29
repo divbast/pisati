@@ -221,8 +221,8 @@ type Site struct {
 	// gives a site with none, or nil, either of which offers none, and
 	// whose provider routes are 404.
 	oidc *app.OIDC
-	// passwords is whether a password signs in.
-	passwords config.PasswordSignIn
+	// ways is how the site lets an account sign in.
+	ways app.SignInWays
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -329,7 +329,7 @@ func NewSite(d Deps) (*Site, error) {
 		sessions:    d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
-		passkeys: d.Passkeys, oidc: d.OIDC, passwords: d.Passwords,
+		passkeys: d.Passkeys, oidc: d.OIDC, ways: d.Ways,
 	}
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))

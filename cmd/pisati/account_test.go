@@ -38,7 +38,7 @@ func TestServeSignedIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		sessions, err := app.NewSessions(db, time.Now, rand.Reader, base, slog.New(slog.DiscardHandler))
+		sessions, err := app.NewSessions(db, time.Now, rand.Reader, base, app.SignInWays{}, slog.New(slog.DiscardHandler))
 		if err != nil {
 			t.Fatal(err)
 		}

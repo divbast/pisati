@@ -173,13 +173,18 @@ SELECT
     u.id AS user_id, u.public_id AS user_public_id, u.username, u.role, u.state,
     u.created_at AS user_created_at,
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
-    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = ?1) AS providers,
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp
 FROM sessions AS s
 JOIN users AS u ON u.id = s.user_id
-WHERE s.id_hash = ?
+WHERE s.id_hash = ?2
 `
+
+type GetSessionParams struct {
+	Issuer sql.NullString
+	IDHash []byte
+}
 
 type GetSessionRow struct {
 	ID            int64
@@ -209,8 +214,8 @@ type GetSessionRow struct {
 // GetSession returns the session whose ID hashes to id_hash, in one read
 // with its account and the sign-in methods the account holds, counted as
 // AccountByID counts them.
-func (q *Queries) GetSession(ctx context.Context, idHash []byte) (GetSessionRow, error) {
-	row := q.db.QueryRowContext(ctx, getSession, idHash)
+func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSessionRow, error) {
+	row := q.db.QueryRowContext(ctx, getSession, arg.Issuer, arg.IDHash)
 	var i GetSessionRow
 	err := row.Scan(
 		&i.ID,

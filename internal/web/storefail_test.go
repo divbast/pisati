@@ -165,7 +165,8 @@ func TestStoreFailuresAnswer500(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			p := newPisati(t, options{})
+			// The provider at id.example, which a case links an account to.
+			p := newPisati(t, options{linked: idExample(t)})
 			send := tt.ready(t, p)
 			p.exec(tt.breaks)
 			w := send()

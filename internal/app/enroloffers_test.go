@@ -54,17 +54,20 @@ func TestEnrolmentNeverADeadEnd(t *testing.T) {
 					// holds one.
 					case !site.passkeys && m.Passkeys > 0:
 						continue
+					// An account's links count only at the provider the site
+					// offers: on a site with none, an account holds none.
+					case !site.provider && m.Providers > 0:
+						continue
 					// While password sign-in is off, a link of an account that
-					// kept a passkey, or a link to the provider the site still
+					// kept a passkey, or a link to the provider the site
 					// offers, and lacks nothing, starts no session: Links.Use
 					// sends its browser to sign in that way, as
-					// TestResetLinkSignsInAWayKept holds. A link to a provider
-					// the site no longer offers is no way in.
-					case fromLink && !site.pw.Allows() && !m.Password && wayIn(m, site.provider) &&
+					// TestResetLinkSignsInAWayKept holds.
+					case fromLink && !site.pw.Allows() && !m.Password && wayIn(m) &&
 						a.Missing() == account.MissingNothing:
 						continue
 					}
-					got, err := app.OffersOf(scope, a, how, app.SignInWays{Passwords: site.pw, Provider: site.provider})
+					got, err := app.OffersOf(scope, a, how, app.SignInWays{Passwords: site.pw})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -80,7 +83,7 @@ func TestEnrolmentNeverADeadEnd(t *testing.T) {
 					}) {
 						t.Errorf("%s, scope %v, %+v: the page offers a password", site.name, scope, m)
 					}
-					if slices.Contains(got, app.ChooseCodeThenPasskey) && (wayIn(m, site.provider) || !m.TOTP) {
+					if slices.Contains(got, app.ChooseCodeThenPasskey) && (wayIn(m) || !m.TOTP) {
 						t.Errorf("%s, scope %v, %+v: the page offers the app's code then a passkey to an account "+
 							"with a way in, or with no app", site.name, scope, m)
 					}
@@ -108,7 +111,7 @@ func everyMethods() []account.Methods {
 }
 
 // wayIn reports whether m holds a way to sign in while password sign-in
-// is off: a passkey, or a link to the provider while the site offers one.
-func wayIn(m account.Methods, provider bool) bool {
-	return m.Passkeys > 0 || (provider && m.Providers > 0)
+// is off: a passkey, or a link to the provider the site offers.
+func wayIn(m account.Methods) bool {
+	return m.Passkeys > 0 || m.Providers > 0
 }

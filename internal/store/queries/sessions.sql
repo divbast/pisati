@@ -16,12 +16,12 @@ SELECT
     u.id AS user_id, u.public_id AS user_public_id, u.username, u.role, u.state,
     u.created_at AS user_created_at,
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
-    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = sqlc.narg(issuer)) AS providers,
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp
 FROM sessions AS s
 JOIN users AS u ON u.id = s.user_id
-WHERE s.id_hash = ?;
+WHERE s.id_hash = sqlc.arg(id_hash);
 
 -- name: TouchSession :execrows
 -- TouchSession sets a session's last_seen_at and expires_at, unless it was

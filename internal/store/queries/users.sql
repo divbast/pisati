@@ -21,16 +21,19 @@ RETURNING id;
 
 -- name: AccountByUsername :one
 -- AccountByUsername returns the account named username, with the sign-in
--- methods it holds counted. Its columns are AccountByID's and
--- ListAccounts', so that one function reads all three.
+-- methods it holds counted: of its links to OIDC providers, only those at
+-- issuer, the issuer of the provider the site offers, NULL for none, so
+-- that a link to a provider the site no longer offers is no way in. Its
+-- columns are AccountByID's and ListAccounts', so that one function reads
+-- all three.
 SELECT
     u.id, u.public_id, u.username, u.role, u.state, u.created_at,
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
-    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = sqlc.narg(issuer)) AS providers,
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp
 FROM users AS u
-WHERE u.username = ?;
+WHERE u.username = sqlc.arg(username);
 
 -- name: AccountForSignIn :one
 -- AccountForSignIn returns the account named username as AccountByUsername
@@ -40,23 +43,23 @@ WHERE u.username = ?;
 SELECT
     u.id, u.public_id, u.username, u.role, u.state, u.created_at,
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
-    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = sqlc.narg(issuer)) AS providers,
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp,
     u.password_hash
 FROM users AS u
-WHERE u.username = ?;
+WHERE u.username = sqlc.arg(username);
 
 -- name: AccountByID :one
 -- AccountByID returns the account id, as AccountByUsername does.
 SELECT
     u.id, u.public_id, u.username, u.role, u.state, u.created_at,
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
-    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = sqlc.narg(issuer)) AS providers,
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp
 FROM users AS u
-WHERE u.id = ?;
+WHERE u.id = sqlc.arg(id);
 
 -- name: ListAccounts :many
 -- ListAccounts returns at most batch of the accounts whose usernames come
@@ -66,13 +69,17 @@ WHERE u.id = ?;
 SELECT
     u.id, u.public_id, u.username, u.role, u.state, u.created_at,
     (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
-    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id) AS providers,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = sqlc.narg(issuer)) AS providers,
     u.password_hash IS NOT NULL AS has_password,
     u.totp_secret IS NOT NULL AS has_totp
 FROM users AS u
 WHERE u.username > sqlc.arg(after)
 ORDER BY u.username
 LIMIT sqlc.arg(batch);
+
+-- name: UserExists :one
+-- UserExists reports whether there is an account id.
+SELECT CAST(EXISTS (SELECT 1 FROM users WHERE id = ?) AS INTEGER) AS found;
 
 -- name: UserEnrolled :one
 -- UserEnrolled reports whether the account id has set up how it signs in.

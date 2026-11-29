@@ -124,6 +124,11 @@ func TestUserListShow(t *testing.T) {
 		t.Errorf("a time is written %q, want as in 26 November 2026, 14:05 UTC", when(alice.Created))
 	}
 
+	// bob's link counts only while the site offers its provider.
+	r = s.mustRun(t, "user", "show", "bob")
+	wantSaid(t, r, "Username: bob\nRole: user\nState: pending\nCreated: "+when(bob.Created)+"\nPasskeys: 2\nPassword: yes\n"+
+		"Authenticator app: no\nLinked provider accounts: 0\n")
+	withProvider(s, "https://id.example", writeClientSecret(t, clientSecretSeed+"\n", 0o400))
 	r = s.mustRun(t, "user", "show", "bob")
 	wantSaid(t, r, "Username: bob\nRole: user\nState: pending\nCreated: "+when(bob.Created)+"\nPasskeys: 2\nPassword: yes\n"+
 		"Authenticator app: no\nLinked provider accounts: 1\n")
