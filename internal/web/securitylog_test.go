@@ -576,8 +576,9 @@ func TestProviderEventKeepsItsName(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("Find(rae) = %t, %v", found, err)
 	}
-	p.passkey(rae)
-	if w := p.post("/account/oidc/unlink", url.Values{}, sid); w.Code != http.StatusSeeOther {
+	p.password(rae, linkerPhrase)
+	p.totp(rae)
+	if w := p.post("/account/oidc/unlink", linkForm(), sid); w.Code != http.StatusSeeOther {
 		t.Fatalf("the unlink = %d, want 303", w.Code)
 	}
 	for name, o := range map[string]options{

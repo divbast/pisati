@@ -565,6 +565,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	// With no provider, the zero app.OIDC, which offers none.
 	provider, err := newProvider(ctx, cfg, given.client, oidcUseCases{
 		store: st.db, accounts: accounts, flows: flows, sessions: sessions, log: securityLog, signIn: signIn,
+		passkeys: passkeys,
 	}, h, log, l)
 	if err != nil {
 		return nil, err
@@ -971,6 +972,7 @@ type oidcUseCases struct {
 	sessions *app.Sessions
 	log      *app.SecurityLog
 	signIn   *app.SignIn
+	passkeys *app.Passkeys
 }
 
 // signInWays returns how cfg lets an account sign in: with a password
@@ -1023,7 +1025,8 @@ func newProvider(ctx context.Context, cfg config.Config, secret config.Secret, u
 	})
 	provider, err := app.NewOIDC(ctx, app.OIDCDeps{
 		Config: cfg.OIDC, Secret: secret, Base: cfg.Server.BaseURL, Client: client.HTTPClient(), Store: uc.store,
-		Accounts: uc.accounts, Flows: uc.flows, Sessions: uc.sessions, Log: uc.log, SignIn: uc.signIn, Logger: log,
+		Accounts: uc.accounts, Flows: uc.flows, Sessions: uc.sessions, Log: uc.log, SignIn: uc.signIn,
+		Passkeys: uc.passkeys, Logger: log,
 		Clock: h.Clock, Rand: h.Rand,
 	})
 	if err != nil {

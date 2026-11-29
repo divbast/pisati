@@ -335,7 +335,8 @@ func newSiteOIDC(t testing.TB, p *pisati, base config.BaseURL, name string, log 
 			Scopes: []string{"openid", "profile"}, Name: name, MFAAMR: []string{"mfa"},
 		},
 		Secret: secret, Base: base, Client: client.HTTPClient(), Store: p.store, Accounts: p.accounts, Flows: p.flows,
-		Sessions: p.sessions, Log: log, SignIn: p.steps, Logger: logger, Clock: p.clock, Rand: rand.Reader,
+		Sessions: p.sessions, Log: log, SignIn: p.steps, Passkeys: p.passkeys, Logger: logger, Clock: p.clock,
+		Rand: rand.Reader,
 	})
 	if err != nil {
 		t.Fatal(err)

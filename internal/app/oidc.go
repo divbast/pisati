@@ -98,6 +98,11 @@ type ProviderRequest struct {
 	Agent   auth.Agent
 	Flow    auth.Token
 	Next    string
+	// Current is the account's current credential, which a link alone
+	// takes, and needs; Device is the browser's device cookie, which its
+	// check goes through.
+	Current Current
+	Device  DeviceCookie
 }
 
 // ProviderCallback is the provider's answer, as the browser brought it
@@ -161,6 +166,9 @@ type OIDCDeps struct {
 	Sessions *Sessions
 	Log      *SecurityLog
 	SignIn   *SignIn
+	// Passkeys checks the current credential a link and an unlink ask
+	// for, a passkey among them.
+	Passkeys *Passkeys
 	Logger   *slog.Logger
 	Clock    func() time.Time
 	Rand     io.Reader
@@ -202,6 +210,7 @@ type OIDC struct {
 	sessions               *Sessions
 	log                    *SecurityLog
 	signIn                 *SignIn
+	passkeys               *Passkeys
 	logger                 *slog.Logger
 	clock                  func() time.Time
 	rnd                    io.Reader
@@ -276,6 +285,9 @@ func NewOIDC(ctx context.Context, d OIDCDeps) (*OIDC, error) {
 	if d.SignIn.Made() != nil {
 		missing("SignIn", "a SignIn that NewSignIn made")
 	}
+	if d.Passkeys.Made() != nil {
+		missing("Passkeys", "Passkeys that NewPasskeys made")
+	}
 	if d.Logger == nil {
 		missing("Logger", "the operator's log")
 	}
@@ -298,7 +310,7 @@ func NewOIDC(ctx context.Context, d OIDCDeps) (*OIDC, error) {
 		mfaAMR: slices.Clone(d.Config.MFAAMR), mfaACR: slices.Clone(d.Config.MFAACR),
 		local:  issuer.Scheme == "http",
 		client: d.Client, store: d.Store, accounts: d.Accounts, flows: d.Flows, sessions: d.Sessions, log: d.Log,
-		signIn: d.SignIn, logger: d.Logger, clock: d.Clock, rnd: d.Rand,
+		signIn: d.SignIn, passkeys: d.Passkeys, logger: d.Logger, clock: d.Clock, rnd: d.Rand,
 		keys: ctx, slot: make(chan struct{}, 1),
 	}, nil
 }
@@ -459,7 +471,12 @@ func (o *OIDC) draw(what string) (string, error) {
 //
 // A link needs a session that may make a sensitive change, as one of
 // account.ScopeFull that stepped up within auth.StepUpWindow: else
-// *Unauthenticated, *Forbidden or *StepUpRequired. A step-up needs a
+// *Unauthenticated, *Forbidden or *StepUpRequired; and r.Current, the
+// account's current credential, as Asks says it asks for one, checked as
+// Passkeys checks a change's, through r.Device: a wrong one is *Invalid
+// of its field with Wrong, counted, and starts nothing. The flow it starts
+// is marked as begun after it, and the callback links nothing for a flow
+// that is not. A step-up needs a
 // session of account.ScopeFull, of an account linked to the provider:
 // else *Unauthenticated or *Forbidden. A sign-in needs nothing; only it
 // takes an invite. A purpose that is none is a bug, and an error; so is a
@@ -468,15 +485,29 @@ func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
 	if err := o.ready(); err != nil {
 		return nil, err
 	}
-	who := ForNoUser()
 	switch r.Purpose {
 	case PurposeSignIn:
+		return o.authorize(ctx, r, ForNoUser(), nil)
 	case PurposeLink:
 		if err := sensitive(r.Session, o.clock()); err != nil {
 			return nil, err
 		}
+		pr, err := o.passkeys.proofOf(ctx, r.Session, r.Current, r.Device)
+		if err != nil {
+			return nil, err
+		}
 		user, _ := r.Session.User()
-		who = ForUser(user)
+		return o.authorize(ctx, r, ForUser(user), func(ctx context.Context, st *ProviderState) (http.Cookie, error) {
+			st.CredentialChecked = true
+			var c http.Cookie
+			err := changeWith(ctx, o.store, o.signIn, r.Session, pr, r.Device, nil,
+				func(q *storedb.Queries, ops *opLog, now account.Account) error {
+					var err error
+					c, err = o.flows.start(ctx, q, ops, r.Flow, FlowProvider, ForUser(now.ID), r.Agent, st)
+					return err
+				})
+			return c, err
+		})
 	case PurposeStepUp:
 		user, ok := r.Session.User()
 		switch {
@@ -492,10 +523,19 @@ func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
 		if !linked {
 			return nil, &Forbidden{}
 		}
-		who = ForUser(user)
-	default:
-		return nil, fmt.Errorf("app.OIDC.Start was given the purpose %d, which is none, %s", r.Purpose, bug)
+		return o.authorize(ctx, r, ForUser(user), nil)
 	}
+	return nil, fmt.Errorf("app.OIDC.Start was given the purpose %d, which is none, %s", r.Purpose, bug)
+}
+
+// authorize ends Start for r, a flow for who: it fetches the provider's
+// discovery document, draws the flow's state, nonce and PKCE verifier,
+// starts the flow, through begin when it is not nil, as a link's starts
+// inside the transaction that holds its current credential, and returns
+// where the browser goes to the provider.
+func (o *OIDC) authorize(ctx context.Context, r ProviderRequest, who FlowFor,
+	begin func(context.Context, *ProviderState) (http.Cookie, error),
+) (Result, error) {
 	found, err := o.discovery(ctx)
 	switch {
 	case err != nil && ctx.Err() != nil:
@@ -515,7 +555,12 @@ func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
 			return nil, err
 		}
 	}
-	c, err := o.flows.Start(ctx, r.Flow, FlowProvider, who, r.Agent, st)
+	var c http.Cookie
+	if begin != nil {
+		c, err = begin(ctx, st)
+	} else {
+		c, err = o.flows.Start(ctx, r.Flow, FlowProvider, who, r.Agent, st)
+	}
 	if errors.Is(err, ErrAccountGone) {
 		return nil, &Unauthenticated{}
 	}
@@ -549,17 +594,18 @@ type refusal string
 
 // The classes of refusal, each with the reason the operator's log gives.
 const (
-	refusedState    refusal = "state"
-	refusedProvider refusal = "provider-error"
-	refusedIssuer   refusal = "issuer"
-	refusedCode     refusal = "code"
-	refusedExchange refusal = "exchange"
-	refusedToken    refusal = "token"
-	refusedNonce    refusal = "nonce"
-	refusedAuthTime refusal = "auth-time"
-	refusedAccount  refusal = "account"
-	refusedInvite   refusal = "invite"
-	refusedMFA      refusal = "mfa"
+	refusedState     refusal = "state"
+	refusedProvider  refusal = "provider-error"
+	refusedIssuer    refusal = "issuer"
+	refusedCode      refusal = "code"
+	refusedExchange  refusal = "exchange"
+	refusedToken     refusal = "token"
+	refusedNonce     refusal = "nonce"
+	refusedAuthTime  refusal = "auth-time"
+	refusedAccount   refusal = "account"
+	refusedInvite    refusal = "invite"
+	refusedMFA       refusal = "mfa"
+	refusedUnchecked refusal = "unchecked"
 )
 
 // reason returns what the operator's log says of r, in words that name
@@ -586,6 +632,8 @@ func (r refusal) reason() string {
 		return "the provider's account is not one this sign-in may use, or its account here may not sign in"
 	case refusedInvite:
 		return "the invite the sign-in began with no longer works"
+	case refusedUnchecked:
+		return "the link began without the account's current password, code or passkey, as no link Pisati begins does"
 	case refusedMFA:
 		return "a step-up through the provider needs its word that it asked for a second factor, or a code of the " +
 			"account's own"
@@ -702,7 +750,7 @@ func (o *OIDC) Callback(ctx context.Context, c ProviderCallback) (ProviderOutcom
 	case PurposeSignIn:
 		out.Result, err = o.signInWith(ctx, c, st, pr)
 	case PurposeLink:
-		out.Result, err = o.linkWith(ctx, c, who, pr)
+		out.Result, err = o.linkWith(ctx, c, who, st, pr)
 	case PurposeStepUp:
 		out.Result, err = o.stepUpWith(ctx, c, who, st, pr)
 	default:
@@ -1228,14 +1276,21 @@ func signedInAs(c ProviderCallback, who FlowFor) (Session, bool) {
 }
 
 // linkWith ends a link's callback, which proved pr, for the account who
-// names, as Callback says, in one write transaction.
-func (o *OIDC) linkWith(ctx context.Context, c ProviderCallback, who FlowFor, pr proven) (Result, error) {
+// names, begun as st says, as Callback says, in one write transaction. A
+// link that did not begin after the account's current credential, as
+// Start begins every one, links nothing.
+func (o *OIDC) linkWith(ctx context.Context, c ProviderCallback, who FlowFor, st *ProviderState, pr proven) (Result,
+	error,
+) {
 	at := &attempt{step: stepProvider}
 	sess, ok := signedInAs(c, who)
 	if !ok {
 		return o.refuse(ctx, PurposeLink, refusedAccount, nil), nil
 	}
 	at.account, at.known = sess.Account().PublicID, true
+	if !st.CredentialChecked {
+		return o.refuse(ctx, PurposeLink, refusedUnchecked, at), nil
+	}
 	if err := sensitive(sess, o.clock()); err != nil {
 		return nil, err
 	}
@@ -1352,60 +1407,69 @@ func (o *OIDC) stepUpWith(ctx context.Context, c ProviderCallback, who FlowFor, 
 }
 
 // Unlink unlinks the provider's account from the account of s, a session
-// that may make a sensitive change, as sensitive says, in one write
-// transaction: unless what is left is below the account's rules, as
+// that may make a sensitive change, as sensitive says, when current is
+// the account's current credential, as Asks says it asks for one,
+// checked as Passkeys checks a change's, through device: a wrong one is
+// *Invalid of its field with Wrong, and counted. In one write
+// transaction, unless what is left is below the account's rules, as
 // account.Account.CanRemove judges account.UnlinkProvider, a *Conflict
-// wrapping account.ErrLastMethod or account.ErrBelowRule; it ends the
-// account's second steps after the provider, records provider-unlinked,
-// which raises NoticeMethodChanged, and gives s a new ID, its step-up
-// kept, whose cookie it returns. An account linked to no account of the
-// provider's is *NotFound, as is a site with no provider.
-func (o *OIDC) Unlink(ctx context.Context, s Session) (http.Cookie, error) {
+// wrapping account.ErrLastMethod or account.ErrBelowRule, which takes no
+// credential, it ends the account's second steps after the provider,
+// records provider-unlinked, which raises NoticeMethodChanged, and gives s
+// a new ID, its step-up kept, whose cookie it returns. An account linked
+// to no account of the provider's is *NotFound, as is a site with no
+// provider.
+func (o *OIDC) Unlink(ctx context.Context, s Session, current Current, device DeviceCookie) (http.Cookie, error) {
 	if err := o.ready(); err != nil {
 		return http.Cookie{}, err
 	}
 	if err := sensitive(s, o.clock()); err != nil {
 		return http.Cookie{}, err
 	}
-	user, _ := s.User()
+	// What the session's account already refuses is refused before the
+	// credential is asked for.
+	if err := unlinkable(s.Account()); err != nil {
+		return http.Cookie{}, err
+	}
+	pr, err := o.passkeys.proofOf(ctx, s, current, device)
+	if err != nil {
+		return http.Cookie{}, err
+	}
 	var c http.Cookie
-	err := inTx(ctx, o.store, func(q *storedb.Queries, ops *opLog) error {
-		now, ok, err := accountIn(ctx, q, o.accounts.ways, user)
-		switch {
-		case err != nil:
+	err = changeWith(ctx, o.store, o.signIn, s, pr, device, unlinkable,
+		func(q *storedb.Queries, ops *opLog, now account.Account) error {
+			user := now.ID
+			if _, err := q.DeleteIdentity(ctx, storedb.DeleteIdentityParams{UserID: int64(user), Issuer: o.issuer}); err != nil {
+				return fmt.Errorf("the provider's account cannot be unlinked in the database: %w", err)
+			}
+			if _, err := q.DeleteProviderSecondSteps(ctx, sql.NullInt64{Int64: int64(user), Valid: true}); err != nil {
+				return fmt.Errorf("the account's second steps after the provider cannot be deleted from the database: %w",
+					err)
+			}
+			if err := o.log.in(q, ops).record(ctx, user, Event{
+				Kind: EventProviderUnlinked, Actor: ActorAccount, Agent: s.Agent(),
+			}); err != nil {
+				return err
+			}
+			var err error
+			c, err = o.sessions.rotate(ctx, q, ops, s, s.Method(), StepUpKept)
+			if errors.Is(err, ErrSessionGone) {
+				return &Unauthenticated{}
+			}
 			return err
-		case !ok:
-			return &Unauthenticated{}
-		}
-		n, err := q.ProviderLinked(ctx, storedb.ProviderLinkedParams{UserID: int64(user), Issuer: o.issuer})
-		if err != nil {
-			return fmt.Errorf("whether the account is linked to the provider cannot be read from the database: %w", err)
-		}
-		if n == 0 {
-			return &NotFound{}
-		}
-		if err := removal(now, account.UnlinkProvider); err != nil {
-			return err
-		}
-		if _, err := q.DeleteIdentity(ctx, storedb.DeleteIdentityParams{UserID: int64(user), Issuer: o.issuer}); err != nil {
-			return fmt.Errorf("the provider's account cannot be unlinked in the database: %w", err)
-		}
-		if _, err := q.DeleteProviderSecondSteps(ctx, sql.NullInt64{Int64: int64(user), Valid: true}); err != nil {
-			return fmt.Errorf("the account's second steps after the provider cannot be deleted from the database: %w", err)
-		}
-		if err := o.log.in(q, ops).record(ctx, user, Event{
-			Kind: EventProviderUnlinked, Actor: ActorAccount, Agent: s.Agent(),
-		}); err != nil {
-			return err
-		}
-		c, err = o.sessions.rotate(ctx, q, ops, s, s.Method(), StepUpKept)
-		if errors.Is(err, ErrSessionGone) {
-			return &Unauthenticated{}
-		}
-		return err
-	})
+		})
 	if err != nil {
 		return http.Cookie{}, err
 	}
 	return c, nil
+}
+
+// unlinkable returns nil when a holds a link to the provider the site
+// offers that it may unlink: *NotFound when it holds none, and the
+// refusal of a removal that would leave it below its rules.
+func unlinkable(a account.Account) error {
+	if a.Methods.Providers <= 0 {
+		return &NotFound{}
+	}
+	return removal(a, account.UnlinkProvider)
 }

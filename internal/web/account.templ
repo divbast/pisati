@@ -97,7 +97,7 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 		</section>
 	}
 	if v.provider != "" {
-		@providerSection(l, v.provider, v.linked)
+		@providerSection(l, v)
 	}
 	<section aria-labelledby="sessions-heading">
 		<h2 id="sessions-heading">{ msg.SessionsHeading(l) }</h2>

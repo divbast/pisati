@@ -487,7 +487,7 @@ func accountContent(l msg.Lang, v accountView, levels templ.Attributes) templ.Co
 			}
 		}
 		if v.provider != "" {
-			templ_7745c5c3_Err = providerSection(l, v.provider, v.linked).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = providerSection(l, v).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

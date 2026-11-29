@@ -138,9 +138,16 @@ func (w *oidcWorld) oidcDeps(t testing.TB, cfg config.OIDC) app.OIDCDeps {
 		t.Fatal(err)
 	}
 	t.Cleanup(client.CloseIdleConnections)
+	passkeys, err := app.NewPasskeys(app.PasskeyDeps{
+		Store: w.s, Credentials: w.creds, Flows: w.flows, Sessions: w.sessions, Log: w.log, Throttle: w.throttle,
+		SignIn: w.signIn, Base: baseURL(t, httpsBase), Clock: w.now, Rand: rand.Reader, Ways: w.ways,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return app.OIDCDeps{
 		Config: cfg, Secret: secret, Base: baseURL(t, httpsBase), Client: client.HTTPClient(), Store: w.s,
-		Accounts: w.accounts, Flows: w.flows, Sessions: w.sessions, Log: w.log, SignIn: w.signIn,
+		Accounts: w.accounts, Flows: w.flows, Sessions: w.sessions, Log: w.log, SignIn: w.signIn, Passkeys: passkeys,
 		Logger: slog.New(slog.NewJSONHandler(w.oidcLogs, nil)), Clock: w.now, Rand: w.drawn,
 	}
 }
@@ -238,7 +245,7 @@ func TestNewOIDCRefusesMissingDeps(t *testing.T) {
 	}
 	for _, field := range []string{
 		"Config.Issuer", "Config.ClientID", "Config.Name", "Secret", "Base", "Client", "Store",
-		"Accounts", "Flows", "Sessions", "Log", "SignIn", "Logger", "Clock", "Rand",
+		"Accounts", "Flows", "Sessions", "Log", "SignIn", "Passkeys", "Logger", "Clock", "Rand",
 	} {
 		if !strings.Contains(err.Error(), "OIDCDeps."+field+":") {
 			t.Errorf("NewOIDC's error does not name %s: %v", field, err)
@@ -735,10 +742,12 @@ func (w *oidcWorld) fresh(t *testing.T, a account.Account) app.Session {
 
 // linkTo links the provider's account of the next ID token, holding
 // claims, to the account of sess, and returns what the callback came to.
-func (w *oidcWorld) linkTo(t *testing.T, sess app.Session, claims map[string]any) app.Result {
+func (w *oidcWorld) linkTo(t *testing.T, sess app.Session, current string, claims map[string]any) app.Result {
 	t.Helper()
 	w.fake.set(claims)
-	u, flow := w.start(t, app.ProviderRequest{Purpose: app.PurposeLink, Session: sess})
+	u, flow := w.start(t, app.ProviderRequest{
+		Purpose: app.PurposeLink, Session: sess, Current: &app.TypedCurrent{Value: current},
+	})
 	out := w.callback(t, flow, w.fake.follow(t, u.String()), sess)
 	if out.Purpose != app.PurposeLink {
 		t.Errorf("the callback's purpose is %s, want link", out.Purpose)
@@ -791,7 +800,7 @@ func TestLinkUnlink(t *testing.T) {
 	w.totp(t, a.ID)
 	sess := w.fresh(t, a)
 
-	r := w.linkTo(t, sess, map[string]any{"sub": "hana-at-provider"})
+	r := w.linkTo(t, sess, "a long enough password for hana", map[string]any{"sub": "hana-at-provider"})
 	linked, ok := r.(*app.Linked)
 	if !ok || linked.Session.Name == "" {
 		t.Fatalf("the link came to %T, want *Linked with the session's new cookie", r)
@@ -814,8 +823,10 @@ func TestLinkUnlink(t *testing.T) {
 
 	t.Run("a provider account linked to another account is in use", func(t *testing.T) {
 		b := w.account(t, "ian", account.RoleUser, account.StateActive)
-		w.passkey(t, b.ID)
-		if r := w.linkTo(t, w.fresh(t, b), map[string]any{"sub": "hana-at-provider"}); !isInUse(r) {
+		w.password(t, b.ID, "a long enough password for ian")
+		w.totp(t, b.ID)
+		if r := w.linkTo(t, w.fresh(t, b), "a long enough password for ian",
+			map[string]any{"sub": "hana-at-provider"}); !isInUse(r) {
 			t.Errorf("a link of hana's provider account to ian came to %T, want *ProviderInUse", r)
 		}
 	})
@@ -832,7 +843,8 @@ func TestLinkUnlink(t *testing.T) {
 	})
 
 	t.Run("unlink", func(t *testing.T) {
-		c, err := w.oidc.Unlink(t.Context(), w.fresh(t, a))
+		c, err := w.oidc.Unlink(t.Context(), w.fresh(t, a), &app.TypedCurrent{Value: "a long enough password for hana"},
+			app.DeviceCookie{})
 		if err != nil || c.Name == "" {
 			t.Fatalf("Unlink = %q, %v; want the session's new cookie", c.Name, err)
 		}
@@ -842,7 +854,8 @@ func TestLinkUnlink(t *testing.T) {
 		if kinds := w.events(t, a.ID); !slices.Contains(kinds, "provider-unlinked") {
 			t.Errorf("the account's events are %q, want provider-unlinked among them", kinds)
 		}
-		if _, err := w.oidc.Unlink(t.Context(), w.fresh(t, a)); !isNotFound(err) {
+		if _, err := w.oidc.Unlink(t.Context(), w.fresh(t, a), &app.TypedCurrent{Value: "a long enough password for hana"},
+			app.DeviceCookie{}); !isNotFound(err) {
 			t.Errorf("Unlink of an account not linked: %v, want *NotFound", err)
 		}
 	})
@@ -853,7 +866,7 @@ func TestLinkUnlink(t *testing.T) {
 			"sub": "only-provider", "preferred_username": "kai",
 			"amr": []string{trustMFA},
 		}))
-		_, err := w.oidc.Unlink(t.Context(), sess)
+		_, err := w.oidc.Unlink(t.Context(), sess, &app.TypedCurrent{}, app.DeviceCookie{})
 		if !isConflict(err) || !errors.Is(err, account.ErrLastMethod) {
 			t.Errorf("Unlink of an account's only way to sign in: %v, want a *Conflict of ErrLastMethod", err)
 		}
@@ -1206,11 +1219,13 @@ func TestProviderAccountEnrolsItsOwnFactor(t *testing.T) {
 func TestProviderEdges(t *testing.T) {
 	w := newOIDCWorld(t, nil)
 	a := w.account(t, "pia", account.RoleUser, account.StateActive)
-	w.passkey(t, a.ID)
+	const piaPhrase = "a long enough password for pia"
+	w.password(t, a.ID, piaPhrase)
+	w.totp(t, a.ID)
 
 	t.Run("a link of the account's own provider account changes nothing", func(t *testing.T) {
-		w.linkTo(t, w.fresh(t, a), map[string]any{"sub": "pia-at-provider"})
-		r := w.linkTo(t, w.fresh(t, a), map[string]any{"sub": "pia-at-provider"})
+		w.linkTo(t, w.fresh(t, a), piaPhrase, map[string]any{"sub": "pia-at-provider"})
+		r := w.linkTo(t, w.fresh(t, a), piaPhrase, map[string]any{"sub": "pia-at-provider"})
 		if linked, ok := r.(*app.Linked); !ok || linked.Session.Name != "" {
 			t.Errorf("a second link of the same provider account came to %T, want *Linked with no new cookie", r)
 		}
@@ -1220,7 +1235,7 @@ func TestProviderEdges(t *testing.T) {
 		stale := w.fresh(t, a)
 		w.clock.set(w.now().Add(auth.StepUpWindow + time.Second))
 		defer w.clock.set(time.Now())
-		if _, err := w.oidc.Unlink(t.Context(), stale); !isStepUpRequired(err) {
+		if _, err := w.oidc.Unlink(t.Context(), stale, &app.TypedCurrent{Value: piaPhrase}, app.DeviceCookie{}); !isStepUpRequired(err) {
 			t.Errorf("an unlink by a stale session: %v, want *StepUpRequired", err)
 		}
 	})
@@ -1240,7 +1255,7 @@ func TestProviderEdges(t *testing.T) {
 		if _, err := none.Callback(t.Context(), app.ProviderCallback{}); !isNotFound(err) {
 			t.Errorf("Callback: %v, want *NotFound", err)
 		}
-		if _, err := none.Unlink(t.Context(), app.Session{}); !isNotFound(err) {
+		if _, err := none.Unlink(t.Context(), app.Session{}, &app.TypedCurrent{}, app.DeviceCookie{}); !isNotFound(err) {
 			t.Errorf("Unlink: %v, want *NotFound", err)
 		}
 		if _, _, err := none.Choice(t.Context(), auth.Token{}); !isNotFound(err) {

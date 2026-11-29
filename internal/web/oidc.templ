@@ -56,22 +56,21 @@ templ chooseContent(l msg.Lang, v chooseView) {
 }
 
 // providerSection is the security page's part for the OIDC provider,
-// named name, under a heading of its name: while the account is linked,
-// that it is, and the form that unlinks it; otherwise the form that
-// links it. Each button is described by the heading, which says what it
-// links.
-templ providerSection(l msg.Lang, name string, linked bool) {
+// named v.provider, under a heading of its name: while the account is
+// linked, that it is, and the form that unlinks it; otherwise the form
+// that links it. Each asks first for the current credential, as a change
+// of a passkey does, and its button is described by the heading, which
+// says what it links. What was wrong with a form is said beside it.
+templ providerSection(l msg.Lang, v accountView) {
 	<section aria-labelledby="provider-heading">
-		<h2 id="provider-heading">{ name }</h2>
-		if linked {
-			<p>{ msg.ProviderLinked(l, name) }</p>
-			<form method="post" action={ templ.SafeURL(accountUnlinkPath) }>
-				<button type="submit" aria-describedby="provider-heading">{ msg.UnlinkButton(l) }</button>
-			</form>
+		<h2 id="provider-heading">{ v.provider }</h2>
+		if v.linked {
+			<p>{ msg.ProviderLinked(l, v.provider) }</p>
+			@changePasskeyForm(l, v.asks, accountUnlinkPath, unlinkProviderForm, msg.UnlinkButton(l), "provider-heading",
+				v.fieldProblem.on(unlinkProviderForm))
 		} else {
-			<form method="post" action={ templ.SafeURL(accountLinkPath) }>
-				<button type="submit" aria-describedby="provider-heading">{ msg.LinkButton(l) }</button>
-			</form>
+			@changePasskeyForm(l, v.asks, accountLinkPath, linkProviderForm, msg.LinkButton(l), "provider-heading",
+				v.fieldProblem.on(linkProviderForm))
 		}
 	</section>
 }

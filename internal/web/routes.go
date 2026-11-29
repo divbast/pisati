@@ -479,14 +479,16 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "GET "+oidcUsernamePath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.oidcUsernamePage)))
 	s.Route(mux, "POST "+oidcUsernamePath, &Public{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(s.newAccountLimit(http.HandlerFunc(s.oidcUsernamePost))))
+	s.Route(mux, "POST "+confirmOIDCPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.confirmOIDC))))
+	// The link and the unlink check the current credential, a passkey's
+	// response among them, as a change of a passkey does.
 	for path, h := range map[string]http.HandlerFunc{
-		accountLinkPath: s.linkOIDC,
-		confirmOIDCPath: s.confirmOIDC,
+		accountLinkPath:   s.linkOIDC,
+		accountUnlinkPath: s.unlinkOIDC,
 	} {
-		s.Route(mux, "POST "+path, &SignedIn{}, httpx.Isolated, httpx.FormLimit, s.signInLimit(storeNothing(h)))
+		s.Route(mux, "POST "+path, &SignedIn{}, httpx.Isolated, httpx.PasskeyLimit, s.signInLimit(storeNothing(h)))
 	}
-	s.Route(mux, "POST "+accountUnlinkPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
-		storeNothing(http.HandlerFunc(s.unlinkOIDC)))
 	// The export and the deletion of the account. Each page, and each
 	// form's answer, the zip among them, is the session's alone, so no
 	// cache keeps it; each form asks for a fresh step-up.

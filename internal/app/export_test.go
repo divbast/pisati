@@ -292,6 +292,14 @@ func (t *Throttle) Record(ctx context.Context, w Who, device DeviceCookie, o thr
 	return retryAfter, admitted, nil
 }
 
+// StartUncheckedLink begins a link for r's session as Start does, but
+// with no current credential, and its flow not marked as begun after one,
+// as no Start begins a link: for the tests of the callback's refusal.
+func (o *OIDC) StartUncheckedLink(ctx context.Context, r ProviderRequest) (Result, error) {
+	user, _ := r.Session.User()
+	return o.authorize(ctx, r, ForUser(user), nil)
+}
+
 // OffersFor is offers, for the tests, of a session a sign-in began, while
 // password sign-in is on.
 func OffersFor(scope account.Scope, a account.Account) ([]EnrolChoice, error) {

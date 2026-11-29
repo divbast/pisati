@@ -276,15 +276,18 @@ func (s *PasskeyState) waiting() bool {
 // the state, the nonce and the PKCE verifier the authorize request was
 // made with, each 43 characters of base64url; when it began, which a
 // step-up's auth_time is judged by; the invite it began with, the zero
-// Token for none, which a sign-in alone may hold; and Next, the page the
+// Token for none, which a sign-in alone may hold; Next, the page the
 // browser goes to once it is done, "" for none, which the caller gave
-// and reads back as it gave it.
+// and reads back as it gave it; and CredentialChecked, whether a link
+// began after the account's current credential was checked, as a link
+// alone may and must.
 type ProviderState struct {
 	Purpose                ProviderPurpose
 	State, Nonce, Verifier string
 	Started                time.Time
 	Invite                 auth.Token
 	Next                   string
+	CredentialChecked      bool
 }
 
 // ProviderAccountState is the state of a FlowProviderAccount: a first
@@ -1602,6 +1605,8 @@ type providerWire struct {
 	Started  int64  `json:"started"`
 	Invite   string `json:"invite"`
 	Next     string `json:"next"`
+	// CredentialChecked is ProviderState's.
+	CredentialChecked bool `json:"credential_checked"`
 }
 
 // providerAccountWire is a ProviderAccountState as a flow's payload
@@ -1640,6 +1645,10 @@ func (s *ProviderState) check() error {
 	}
 	if s.Invite.Digest() != (auth.Digest{}) && s.Purpose != PurposeSignIn {
 		errs = append(errs, fmt.Errorf("a flow of %s holds an invite, as only a sign-in does", s.Purpose))
+	}
+	if s.CredentialChecked && s.Purpose != PurposeLink {
+		errs = append(errs, fmt.Errorf("a flow of %s is marked as begun after the current credential, as only a "+
+			"link is", s.Purpose))
 	}
 	if len(s.Next) > maxNext || !utf8.ValidString(s.Next) {
 		errs = append(errs, fmt.Errorf("its next page is longer than %d bytes, or not text in UTF-8", maxNext))
@@ -1683,6 +1692,7 @@ func encodeProvider(st FlowState) ([]byte, error) {
 		return json.Marshal(providerWire{
 			Purpose: s.Purpose.String(), State: s.State, Nonce: s.Nonce, Verifier: s.Verifier,
 			Started: s.Started.UnixMilli(), Invite: revealToken(s.Invite), Next: s.Next,
+			CredentialChecked: s.CredentialChecked,
 		})
 	case *ProviderAccountState:
 		if s == nil {
@@ -1743,6 +1753,7 @@ func decodeProvider(k FlowKind, b []byte) (FlowState, error) {
 		st := &ProviderState{
 			Purpose: purpose, State: w.State, Nonce: w.Nonce, Verifier: w.Verifier,
 			Started: time.UnixMilli(w.Started).UTC(), Invite: invite, Next: w.Next,
+			CredentialChecked: w.CredentialChecked,
 		}
 		if w.Started <= 0 {
 			st.Started = time.Time{}

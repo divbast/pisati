@@ -155,18 +155,20 @@ func TestProviderCountsSignInsOnly(t *testing.T) {
 	t.Parallel()
 
 	p := newPisati(t, options{oidc: true})
-	_, sid := p.linked("cy", "cy-at-provider")
+	cy, sid := p.linker("cy")
+	p.exec(`INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, ?, 'cy-at-provider', 1)`, cy.ID,
+		p.fake.issuer)
 	base := signInCounts(t, p)
-	refused := func(target string, cookies ...*http.Cookie) {
+	refused := func(target string, form url.Values, cookies ...*http.Cookie) {
 		t.Helper()
-		to, flow := p.startProvider(target, url.Values{}, cookies...)
+		to, flow := p.startProvider(target, form, cookies...)
 		callback := strings.Replace(p.fake.follow(t, to), "state=", "state=x", 1)
 		if w := p.do(request{target: callback, cookies: append([]*http.Cookie{flow}, cookies...)}); w.Code != http.StatusOK {
 			t.Fatalf("a refused callback of %s = %d, want the page saying so", target, w.Code)
 		}
 	}
-	refused("/account/oidc/link", sid)
-	refused("/account/confirm/oidc", sid)
+	refused("/account/oidc/link", linkForm(), sid)
+	refused("/account/confirm/oidc", url.Values{}, sid)
 	if got := signInCounts(t, p); !maps.Equal(got, base) {
 		t.Errorf("after a link and a step-up refused, the counts are %v, want %v", got, base)
 	}
@@ -179,7 +181,7 @@ func TestProviderCountsSignInsOnly(t *testing.T) {
 	if got := signInCounts(t, p); !maps.Equal(got, base) {
 		t.Errorf("after a step-up through the provider, the counts are %v, want %v, as any step-up's", got, base)
 	}
-	refused("/oidc/start")
+	refused("/oidc/start", url.Values{})
 	base["wrong"]++
 	if got := signInCounts(t, p); !maps.Equal(got, base) {
 		t.Errorf("after a sign-in refused, the counts are %v, want %v", got, base)

@@ -127,6 +127,10 @@ const (
 	removeTOTPForm = "remove-totp"
 	// newCodesForm makes a new set of recovery codes.
 	newCodesForm = "new-codes"
+	// linkProviderForm begins a link to the OIDC provider.
+	linkProviderForm = "link-provider"
+	// unlinkProviderForm unlinks the OIDC provider.
+	unlinkProviderForm = "unlink-provider"
 )
 
 // renamePasskeyForm returns the name of the form that renames the passkey

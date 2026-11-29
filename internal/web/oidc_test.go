@@ -257,15 +257,13 @@ func TestAccountLinksProvider(t *testing.T) {
 	l := msg.English
 
 	p := newPisati(t, options{oidc: true})
-	a := p.account("ada", account.RoleUser)
-	p.passkey(a)
-	sid := p.signIn(a, auth.MethodPasskey, auth.Agent{})
+	_, sid := p.linker("ada")
 	_, doc := p.page("/account", http.StatusOK, sid)
 	if forms := providerButtons(doc, "/account/oidc/link", msg.LinkButton(l)); len(forms) != 1 {
 		t.Fatalf("the security page has %d Link buttons, want 1", len(forms))
 	}
 	p.fake.set(map[string]any{"sub": "ada-at-provider"})
-	to, flow := p.startProvider("/account/oidc/link", url.Values{}, sid)
+	to, flow := p.startProvider("/account/oidc/link", linkForm(), sid)
 	w := p.callback(to, flow, sid)
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/account?changed" {
 		t.Fatalf("the link's callback = %d to %q, want 303 to /account?changed", w.Code, w.Header().Get("Location"))
@@ -285,7 +283,7 @@ func TestAccountLinksProvider(t *testing.T) {
 	if forms := providerButtons(doc, "/account/confirm/oidc", msg.ProviderSignInButton(l, "Example ID")); len(forms) != 1 {
 		t.Errorf("the confirm page of a linked account has %d provider buttons, want 1", len(forms))
 	}
-	w2 := p.post("/account/oidc/unlink", url.Values{}, now)
+	w2 := p.post("/account/oidc/unlink", linkForm(), now)
 	if w2.Code != http.StatusSeeOther || w2.Header().Get("Location") != "/account?changed" {
 		t.Errorf("Unlink = %d to %q, want 303 to /account?changed", w2.Code, w2.Header().Get("Location"))
 	}
@@ -328,21 +326,37 @@ func TestInviteOffersProvider(t *testing.T) {
 	}
 }
 
+// linkerPhrase is the password of the accounts the tests link through
+// the security page.
+const linkerPhrase = "a passphrase of some length"
+
+// linkForm is what the security page's Link and Unlink forms post for an
+// account whose password is linkerPhrase: its current password.
+func linkForm() url.Values {
+	return url.Values{string(app.FieldCurrentPassword): {linkerPhrase}}
+}
+
+// linker makes the account name, with the password linkerPhrase and an
+// app, and returns it with a full session's cookie, fresh, as the tests
+// that link it through the security page need.
+func (p *pisati) linker(name string) (account.Account, *http.Cookie) {
+	p.t.Helper()
+	a := p.account(name, account.RoleUser)
+	p.password(a, linkerPhrase)
+	p.totp(a)
+	return a, p.signIn(a, auth.MethodPasswordTOTP, auth.Agent{})
+}
+
 // linked returns an account of p linked to the fake provider's account
-// subject, with a passkey, and a full session's cookie, fresh.
+// subject, as a link stores it, with a passkey, and a full session's
+// cookie, fresh.
 func (p *pisati) linked(name, subject string) (account.Account, *http.Cookie) {
 	p.t.Helper()
 	a := p.account(name, account.RoleUser)
 	p.passkey(a)
-	sid := p.signIn(a, auth.MethodPasskey, auth.Agent{})
-	p.fake.set(map[string]any{"sub": subject})
-	to, flow := p.startProvider("/account/oidc/link", url.Values{}, sid)
-	w := p.callback(to, flow, sid)
-	now, ok := setCookie(p.t, w, p.sessions.CookieName())
-	if w.Code != http.StatusSeeOther || !ok {
-		p.t.Fatalf("the link of %s = %d, want 303 with the session's new cookie", name, w.Code)
-	}
-	return a, now
+	p.exec(`INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, ?, ?, 1)`, a.ID, p.fake.issuer,
+		subject)
+	return a, p.signIn(a, auth.MethodPasskey, auth.Agent{})
 }
 
 func TestProviderAnswers(t *testing.T) {
@@ -384,11 +398,9 @@ func TestProviderAnswers(t *testing.T) {
 
 		p := newPisati(t, options{oidc: true})
 		p.linked("di", "shared")
-		b := p.account("ed", account.RoleUser)
-		p.passkey(b)
-		sid := p.signIn(b, auth.MethodPasskey, auth.Agent{})
+		_, sid := p.linker("ed")
 		p.fake.set(map[string]any{"sub": "shared"})
-		to, flow := p.startProvider("/account/oidc/link", url.Values{}, sid)
+		to, flow := p.startProvider("/account/oidc/link", linkForm(), sid)
 		w := p.callback(to, flow, sid)
 		if w.Code != http.StatusOK || !strings.Contains(text(parse(t, w)), msg.ProviderInUse(l, "Example ID")) {
 			t.Errorf("a link of an account in use = %d, want the account page saying %q", w.Code, msg.ProviderInUse(l, "Example ID"))
@@ -448,13 +460,11 @@ func TestProviderAnswers(t *testing.T) {
 		t.Parallel()
 
 		p := newPisati(t, options{oidc: true})
-		a := p.account("ivy", account.RoleUser)
-		p.passkey(a)
-		sid := p.signIn(a, auth.MethodPasskey, auth.Agent{})
+		_, sid := p.linker("ivy")
 		p.fake.srv.Close()
 		want := msg.ProviderUnreachable(l, "Example ID")
-		for _, target := range []string{"/oidc/start", "/account/oidc/link"} {
-			w := p.post(target, url.Values{}, sid)
+		for target, form := range map[string]url.Values{"/oidc/start": {}, "/account/oidc/link": linkForm()} {
+			w := p.post(target, form, sid)
 			if w.Code != http.StatusOK || !strings.Contains(text(parse(t, w)), want) {
 				t.Errorf("POST %s with the provider down = %d, want the page saying %q", target, w.Code, want)
 			}
@@ -529,4 +539,53 @@ func TestProviderRefusalsOnPages(t *testing.T) {
 			t.Errorf("POST /account/confirm/oidc with no session = %d, want 303 to sign in", w.Code)
 		}
 	})
+}
+
+// TestLinkFormsAskForTheCurrent: the security page's Link and Unlink
+// forms each ask first for the account's current password, as a change of
+// a passkey does. A wrong one gets the page again, saying so beside the
+// form's field, and goes to no provider; with the right one, the link
+// goes to the provider.
+func TestLinkFormsAskForTheCurrent(t *testing.T) {
+	t.Parallel()
+	l := msg.English
+
+	p := newPisati(t, options{oidc: true})
+	_, sid := p.linker("una")
+	_, doc := p.page("/account", http.StatusOK, sid)
+	if fields := byAttr(doc, "input", "id", "link-provider-current"); len(fields) != 1 {
+		t.Fatalf("the Link form has %d current-password fields, want 1", len(fields))
+	}
+	wrong := url.Values{string(app.FieldCurrentPassword): {"not una's password"}}
+	w := p.post("/account/oidc/link", wrong, sid)
+	if w.Code != http.StatusOK {
+		t.Fatalf("a link with a wrong password = %d, want 200 and the page again", w.Code)
+	}
+	doc = parse(t, w)
+	if len(byAttr(doc, "meta", "http-equiv", "refresh")) != 0 {
+		t.Error("a link with a wrong password went to the provider")
+	}
+	field := byAttr(doc, "input", "id", "link-provider-current")
+	invalid := ""
+	if len(field) == 1 {
+		invalid, _ = attr(field[0], "aria-invalid")
+	}
+	if invalid != "true" || !strings.Contains(text(doc), msg.ConfirmWrong(l)) {
+		t.Errorf("a link with a wrong password: the field is not marked wrong, or the page does not say %q",
+			msg.ConfirmWrong(l))
+	}
+	p.fake.set(map[string]any{"sub": "una-at-provider"})
+	to, flow := p.startProvider("/account/oidc/link", linkForm(), sid)
+	now, ok := setCookie(t, p.callback(to, flow, sid), p.sessions.CookieName())
+	if !ok {
+		t.Fatal("the link gave the session no new cookie")
+	}
+	_, doc = p.page("/account", http.StatusOK, now)
+	if fields := byAttr(doc, "input", "id", "unlink-provider-current"); len(fields) != 1 {
+		t.Fatalf("the Unlink form has %d current-password fields, want 1", len(fields))
+	}
+	if w := p.post("/account/oidc/unlink", wrong, now); w.Code != http.StatusOK ||
+		!strings.Contains(text(parse(t, w)), msg.ConfirmWrong(l)) {
+		t.Errorf("an unlink with a wrong password = %d, want 200 and the page saying %q", w.Code, msg.ConfirmWrong(l))
+	}
 }

@@ -133,25 +133,38 @@ func (s *Site) confirmOIDC(w http.ResponseWriter, r *http.Request) {
 
 // linkOIDC answers the security page's Link button: a link of the
 // provider's account begins, which needs a fresh step-up, as WriteError
-// answers its lack.
+// answers its lack, and the account's current credential, as a change of
+// a passkey does, which passkeyRefused answers the refusal of.
 func (s *Site) linkOIDC(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.readForm(w, r); !ok {
-		return
-	}
-	s.startProvider(w, r, app.ProviderRequest{Purpose: app.PurposeLink}, nextPage{})
-}
-
-// unlinkOIDC answers the security page's Unlink button: the provider's
-// account is unlinked, as app.OIDC.Unlink says, and answered as a change
-// of the page's is.
-func (s *Site) unlinkOIDC(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.readForm(w, r); !ok {
+	form, ok := s.readForm(w, r, currentFields(app.FieldPasskey)...)
+	if !ok {
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
-	c, err := s.oidc.Unlink(r.Context(), sess)
-	// The form asks for no credential: what refuses it is said first.
-	if s.changeRefused(w, r, "", err) {
+	flow, _ := flowToken(r, s.flows)
+	req := app.ProviderRequest{
+		Purpose: app.PurposeLink, Session: sess, Agent: auth.ReadAgent(r.UserAgent()), Flow: flow,
+		Current: s.currentPasskeyOf(r, form, sess), Device: deviceCookie(r, s.throttle),
+	}
+	res, err := s.oidc.Start(r.Context(), req)
+	if s.passkeyRefused(w, r, linkProviderForm, err) {
+		return
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.toProvider(w, r, res, req.Purpose, nextPage{})
+}
+
+// unlinkOIDC answers the security page's Unlink button: the provider's
+// account is unlinked, as app.OIDC.Unlink says, after the account's
+// current credential, and answered as a change of a passkey is.
+func (s *Site) unlinkOIDC(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, currentFields(app.FieldPasskey)...)
+	if !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	c, err := s.oidc.Unlink(r.Context(), sess, s.currentPasskeyOf(r, form, sess), deviceCookie(r, s.throttle))
+	if s.passkeyRefused(w, r, unlinkProviderForm, err) {
 		return
 	}
 	s.changed(w, &c)

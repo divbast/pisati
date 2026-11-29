@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/auth"
 )
 
 // answered is a callback brought back to the site, as the provider sent
@@ -123,20 +122,16 @@ func TestCallbackAnswersHoldNoAnswer(t *testing.T) {
 			return p.answer(t, to, flow)
 		}},
 		{"a link", func(t *testing.T, p *pisati) answered {
-			a := p.account("ada", account.RoleUser)
-			p.passkey(a)
-			sid := p.signIn(a, auth.MethodPasskey, auth.Agent{})
+			_, sid := p.linker("ada")
 			p.fake.set(map[string]any{"sub": "ada-at-provider"})
-			to, flow := p.startProvider("/account/oidc/link", url.Values{}, sid)
+			to, flow := p.startProvider("/account/oidc/link", linkForm(), sid)
 			return p.answer(t, to, flow, sid)
 		}},
 		{"a provider account in use", func(t *testing.T, p *pisati) answered {
 			p.linked("di", "shared")
-			b := p.account("ed", account.RoleUser)
-			p.passkey(b)
-			sid := p.signIn(b, auth.MethodPasskey, auth.Agent{})
+			_, sid := p.linker("ed")
 			p.fake.set(map[string]any{"sub": "shared"})
-			to, flow := p.startProvider("/account/oidc/link", url.Values{}, sid)
+			to, flow := p.startProvider("/account/oidc/link", linkForm(), sid)
 			return p.answer(t, to, flow, sid)
 		}},
 		{"a step-up refused", func(t *testing.T, p *pisati) answered {

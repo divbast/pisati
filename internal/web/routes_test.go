@@ -108,10 +108,13 @@ var siteRoutes = []route{
 	{method: http.MethodGet, target: "/oidc/callback", pattern: "/oidc/callback", isolated: true},
 	{method: http.MethodGet, target: "/oidc/username", pattern: "/oidc/username", isolated: true},
 	{method: http.MethodPost, target: "/oidc/username", pattern: "/oidc/username", isolated: true, limit: httpx.FormLimit},
-	{method: http.MethodPost, target: "/account/oidc/link", pattern: "/account/oidc/link", isolated: true, limit: httpx.FormLimit},
+	{
+		method: http.MethodPost, target: "/account/oidc/link", pattern: "/account/oidc/link", isolated: true,
+		limit: httpx.PasskeyLimit,
+	},
 	{
 		method: http.MethodPost, target: "/account/oidc/unlink", pattern: "/account/oidc/unlink", isolated: true,
-		limit: httpx.FormLimit,
+		limit: httpx.PasskeyLimit,
 	},
 	{
 		method: http.MethodPost, target: "/account/confirm/oidc", pattern: "/account/confirm/oidc", isolated: true,
