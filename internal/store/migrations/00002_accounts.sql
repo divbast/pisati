@@ -414,7 +414,10 @@ DROP TABLE sessions;
 -- of the User-Agent the session signed in from, never the string, and no
 -- IP address is kept. from_link is 1 for a session that a one-time link
 -- started, which ends once it has set its account up, so that the browser
--- signs in as any other does, and 0 for every other.
+-- signs in as any other does, and 0 for every other. link_hash is the hash
+-- of the token of the one-time link that started it, NULL for every other
+-- session, so that the link posted again from it is told apart from a
+-- dead link.
 CREATE TABLE sessions (
     id INTEGER PRIMARY KEY,
     public_id TEXT NOT NULL UNIQUE,
@@ -428,6 +431,7 @@ CREATE TABLE sessions (
     agent_browser TEXT NOT NULL CHECK (agent_browser IN ('other', 'firefox', 'chrome', 'safari', 'edge', 'opera', 'samsung')),
     agent_system TEXT NOT NULL CHECK (agent_system IN ('other', 'windows', 'macos', 'ios', 'android', 'linux', 'chromeos')),
     from_link INTEGER NOT NULL DEFAULT 0 CHECK (from_link IN (0, 1)),
+    link_hash BLOB CHECK (link_hash IS NULL OR from_link = 1),
     signed_in_at INTEGER NOT NULL,
     step_up_at INTEGER,
     created_at INTEGER NOT NULL,

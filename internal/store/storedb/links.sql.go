@@ -73,6 +73,26 @@ func (q *Queries) LiveLink(ctx context.Context, arg LiveLinkParams) (LiveLinkRow
 	return i, err
 }
 
+const markLinkSession = `-- name: MarkLinkSession :execrows
+UPDATE sessions SET link_hash = ?1 WHERE user_id = ?2 AND from_link = 1
+`
+
+type MarkLinkSessionParams struct {
+	TokenHash []byte
+	UserID    int64
+}
+
+// MarkLinkSession records token_hash, the hash of the one-time link just
+// spent, on the session it started, the one session of the account
+// user_id that a link started, and returns how many rows it changed.
+func (q *Queries) MarkLinkSession(ctx context.Context, arg MarkLinkSessionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markLinkSession, arg.TokenHash, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const spendLink = `-- name: SpendLink :one
 DELETE FROM one_time_links
 WHERE token_hash = ?1 AND expires_at > ?2
@@ -97,6 +117,28 @@ func (q *Queries) SpendLink(ctx context.Context, arg SpendLinkParams) (SpendLink
 	var i SpendLinkRow
 	err := row.Scan(&i.UserID, &i.Purpose)
 	return i, err
+}
+
+const spentHere = `-- name: SpentHere :one
+SELECT CAST(EXISTS (
+    SELECT 1 FROM sessions WHERE id = ?1 AND id_hash = ?2 AND link_hash = ?3
+) AS INTEGER) AS here
+`
+
+type SpentHereParams struct {
+	ID        int64
+	IDHash    []byte
+	TokenHash []byte
+}
+
+// SpentHere reports whether the session whose row is id, while it still
+// has the ID that hashes to id_hash, is the one that the one-time link
+// whose token hashes to token_hash started.
+func (q *Queries) SpentHere(ctx context.Context, arg SpentHereParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, spentHere, arg.ID, arg.IDHash, arg.TokenHash)
+	var here int64
+	err := row.Scan(&here)
+	return here, err
 }
 
 const sweepLinks = `-- name: SweepLinks :execrows

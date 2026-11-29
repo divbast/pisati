@@ -155,6 +155,7 @@ type Session struct {
 	AgentBrowser string
 	AgentSystem  string
 	FromLink     int64
+	LinkHash     []byte
 	SignedInAt   int64
 	StepUpAt     sql.NullInt64
 	CreatedAt    int64

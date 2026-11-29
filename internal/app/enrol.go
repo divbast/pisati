@@ -724,7 +724,7 @@ func (e *Enrolment) ConfirmTOTP(ctx context.Context, s Session, flow auth.Token,
 	}
 	var checked auth.Hash
 	if asks {
-		if checked, err = e.signIn.checkCurrent(ctx, s.Account(), current, device); err != nil {
+		if checked, err = e.signIn.checkCurrent(ctx, s, current, device); err != nil {
 			return err
 		}
 	}

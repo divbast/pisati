@@ -93,6 +93,8 @@ func (u *StepUp) Made() error {
 //   - *SetUpInRecovery for both right, of an app a recovery set up less
 //     than RecoveredFactorWait before: the code is taken, as a right one
 //     is, but s is left as it was, and no outcome counted;
+//   - *AlreadyDone once another submit has given s a new ID, as the first
+//     of a form sent twice does: checked before anything is counted;
 //   - for both right, *SignedIn: s gets a new ID, in place, signed in
 //     with a password and a code, stepped up now, so that Fresh holds for
 //     auth.StepUpWindow; and the browser a new device cookie, as a

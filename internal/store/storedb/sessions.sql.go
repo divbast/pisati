@@ -458,6 +458,27 @@ func (q *Queries) SessionExists(ctx context.Context, id int64) (int64, error) {
 	return found, err
 }
 
+const sessionHoldsID = `-- name: SessionHoldsID :one
+SELECT CAST(EXISTS (
+    SELECT 1 FROM sessions WHERE id = ?1 AND id_hash = ?2
+) AS INTEGER) AS held
+`
+
+type SessionHoldsIDParams struct {
+	ID     int64
+	IDHash []byte
+}
+
+// SessionHoldsID reports whether the session whose row is id still has
+// the ID that hashes to id_hash: not once another request has given it a
+// new one, or ended it.
+func (q *Queries) SessionHoldsID(ctx context.Context, arg SessionHoldsIDParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sessionHoldsID, arg.ID, arg.IDHash)
+	var held int64
+	err := row.Scan(&held)
+	return held, err
+}
+
 const sweepEndedSessions = `-- name: SweepEndedSessions :execrows
 DELETE FROM ended_sessions
 WHERE id_hash IN (

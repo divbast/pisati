@@ -980,3 +980,27 @@ func TestNewLinksRefusesMissingDeps(t *testing.T) {
 		t.Errorf("the zero Links' Check = %v, want a bug's error", err)
 	}
 }
+
+// TestLinkPostedAgainFromItsSession: a one-time link posted again from
+// the session it started, as when the browser sends its form again once
+// it has that session's cookie, is the zero UsedLink, which changes
+// nothing and leaves the session to go on setting the account up; from
+// any other session, or none, it is a link that does not work.
+func TestLinkPostedAgainFromItsSession(t *testing.T) {
+	w := newLinkWorld(t)
+	alice, link := w.created(t, "alice", account.RoleUser)
+	used := w.use(t, link)
+	s := loaded(t, w.sessions, used.Session.Value, "the session the link started")
+	again, err := w.links.Use(t.Context(), link.Token, s, firefoxOnMac, app.DeviceCookie{})
+	if err != nil || again.Session.Name != "" || again.Device.Name != "" || again.SignIn {
+		t.Errorf("the link posted again from its session: %+v, %v; want the zero UsedLink", again, err)
+	}
+	loaded(t, w.sessions, used.Session.Value, "the session the link started, once the link is posted again")
+	other := loaded(t, w.sessions, renewWith(t, w.sessions, alice.ID, auth.MethodEnrolment, firefoxOnMac).Value,
+		"another session of the account")
+	for what, prev := range map[string]app.Session{"no session": {}, "another session": other} {
+		if _, err := w.links.Use(t.Context(), link.Token, prev, firefoxOnMac, app.DeviceCookie{}); !isNotFound(err) {
+			t.Errorf("the link posted again from %s: %v, want *app.NotFound", what, err)
+		}
+	}
+}

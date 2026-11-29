@@ -1076,7 +1076,7 @@ func (p *Passkeys) proofOf(ctx context.Context, s Session, current Current, devi
 		if c == nil || Asks(a) == AskPasskey {
 			return nil, &Forbidden{}
 		}
-		return p.signIn.proveCurrent(ctx, a, c.Value, device)
+		return p.signIn.proveCurrent(ctx, s, c.Value, device)
 	case *PasskeyCurrent:
 		if c == nil || Asks(a) != AskPasskey {
 			return nil, &Forbidden{}

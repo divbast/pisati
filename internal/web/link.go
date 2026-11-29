@@ -71,7 +71,9 @@ func (s *Site) linkPage(w http.ResponseWriter, r *http.Request) {
 // its device cookie, and sends the browser, with its new session's cookie
 // in place of any it had and its new device cookie, to set up how the
 // account signs in. A link that does not work gets the page that says
-// so, 404, as a second post of the same link does.
+// so, 404, as a second post of the same link does from any browser but
+// the one the first post's session went to, which goes on setting up the
+// account, as app.Links.Use says.
 func (s *Site) linkPost(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.readForm(w, r); !ok {
 		return

@@ -835,7 +835,10 @@ func (s *SignIn) secondStepOutcome(ctx context.Context, q *storedb.Queries, at *
 // sess's account; the check of the code, after the first factor sess
 // proved, which takes it when it is right; and the outcome. A wrong code
 // counts a failure and is answered, once the transaction has committed,
-// as *Invalid of FieldCode with Wrong; the right one gives sess a new
+// as *Invalid of FieldCode with Wrong; a code sent again once another
+// submit has given sess a new ID, as the first of a form sent twice does,
+// is *AlreadyDone, checked first, and counts nothing; the right one gives
+// sess a new
 // ID, in place, signed in with the method the code proves, stepped up
 // now, or, after a recovery code, with no step-up, records
 // recovery-code-used for a recovery code, then signed-in, and ends the
@@ -855,6 +858,13 @@ func (s *SignIn) prove(ctx context.Context, sess Session, code SecondCode, devic
 	var r Result
 	wrong := false
 	err := s.store.InTx(ctx, func(q *storedb.Queries) error {
+		if held, err := heldBy(ctx, q, sess); err != nil {
+			return err
+		} else if !held {
+			// The same form sent twice: the first proved the code.
+			r = &AlreadyDone{}
+			return nil
+		}
 		acct, ok, err := accountIn(ctx, q, s.accounts.ways, user)
 		switch {
 		case err != nil:
@@ -999,13 +1009,17 @@ func setOwnPassword(sess Session) bool {
 // counter that judged it, in a write transaction of its own, and is
 // *WrongCredentials, or *Throttled when that counter no longer admits it.
 // Either is told to the operator's log as at's step, and the hash is then
-// the zero Hash. An account gone meanwhile is *Unauthenticated.
-func (s *SignIn) passwordOf(ctx context.Context, at *attempt, acct account.Account, raw string, device DeviceCookie) (auth.Hash,
+// the zero Hash. A wrong one sent once another submit has given sess, the
+// session the password is typed in, a new ID, as the first of a form sent
+// twice does, counts nothing, and is *AlreadyDone. An account gone
+// meanwhile is *Unauthenticated.
+func (s *SignIn) passwordOf(ctx context.Context, at *attempt, sess Session, raw string, device DeviceCookie) (auth.Hash,
 	Result, error,
 ) {
 	if err := s.Made(); err != nil {
 		return auth.Hash{}, nil, err
 	}
+	acct := sess.Account()
 	who := AccountName(acct)
 	wait, admitted, err := s.throttle.Check(ctx, who, device)
 	if err != nil {
@@ -1035,6 +1049,14 @@ func (s *SignIn) passwordOf(ctx context.Context, at *attempt, acct account.Accou
 	}
 	var r Result
 	err = s.store.InTx(ctx, func(q *storedb.Queries) error {
+		if held, err := heldBy(ctx, q, sess); err != nil {
+			return err
+		} else if !held {
+			// The same form sent twice: the first changed the password, or
+			// signed sess in again, and this one is no guess.
+			r = &AlreadyDone{}
+			return nil
+		}
 		var err error
 		r, err = s.refuse(ctx, q, at, who, device)
 		return err
@@ -1051,14 +1073,16 @@ func (s *SignIn) passwordOf(ctx context.Context, at *attempt, acct account.Accou
 // returns the hash it matched, which the caller's transaction then holds
 // the account to with passCurrent. A password the throttle holds back is
 // a *RateLimited, with its wait; a wrong one, its failure counted, is
-// *Invalid of FieldCurrentPassword with Wrong; an account gone meanwhile
-// is *Unauthenticated. Each refused or held back is logged as a sign-in's
+// *Invalid of FieldCurrentPassword with Wrong; an account gone meanwhile,
+// and a wrong one sent once another submit has given sess, the session it
+// is typed in, a new ID, are *Unauthenticated, the latter counted nowhere. Each refused or held back is logged as a sign-in's
 // step is.
-func (s *SignIn) checkCurrent(ctx context.Context, acct account.Account, raw string, device DeviceCookie) (auth.Hash,
+func (s *SignIn) checkCurrent(ctx context.Context, sess Session, raw string, device DeviceCookie) (auth.Hash,
 	error,
 ) {
+	acct := sess.Account()
 	at := &attempt{step: stepCurrent, account: acct.PublicID, known: true}
-	hash, r, err := s.passwordOf(ctx, at, acct, raw, device)
+	hash, r, err := s.passwordOf(ctx, at, sess, raw, device)
 	if err != nil {
 		return auth.Hash{}, err
 	}
@@ -1069,7 +1093,10 @@ func (s *SignIn) checkCurrent(ctx context.Context, acct account.Account, raw str
 		return auth.Hash{}, &RateLimited{RetryAfter: r.RetryAfter}
 	case *WrongCredentials:
 		return auth.Hash{}, &Invalid{Field: FieldCurrentPassword, Reason: Wrong}
-	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *WrongCode, *StartOver, *AlreadyDone, *Continue, *Waiting,
+	case *AlreadyDone:
+		// The ID sess was loaded by names no session now.
+		return auth.Hash{}, &Unauthenticated{}
+	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *WrongCode, *StartOver, *Continue, *Waiting,
 		*SignInNext, *GoToProvider, *ProviderUnreachable, *ProviderFailed, *ProviderInUse,
 		*ChooseUsername, *SignupRefused, *Linked,
 		*SetUpInRecovery:
@@ -1229,15 +1256,16 @@ func wrongField(pr proof) Field {
 // is no typed credential: for an account that asks for one, it is
 // *Forbidden here, and Passkeys checks it as a passkeyProof, through
 // proofOf, for each form that takes one.
-func (s *SignIn) proveCurrent(ctx context.Context, acct account.Account, current string, device DeviceCookie) (proof,
+func (s *SignIn) proveCurrent(ctx context.Context, sess Session, current string, device DeviceCookie) (proof,
 	error,
 ) {
 	if err := s.Made(); err != nil {
 		return nil, err
 	}
+	acct := sess.Account()
 	switch ask := Asks(acct); ask {
 	case AskPassword:
-		h, err := s.checkCurrent(ctx, acct, current, device)
+		h, err := s.checkCurrent(ctx, sess, current, device)
 		if err != nil {
 			return nil, err
 		}
@@ -1347,7 +1375,7 @@ func (s *SignIn) stepUp(ctx context.Context, sess Session, password, code string
 	}
 	acct := sess.Account()
 	at := &attempt{step: stepStepUp, account: acct.PublicID, known: true}
-	checked, r, err := s.passwordOf(ctx, at, acct, password, device)
+	checked, r, err := s.passwordOf(ctx, at, sess, password, device)
 	if err != nil || r != nil {
 		return r, err
 	}
@@ -1358,6 +1386,13 @@ func (s *SignIn) stepUp(ctx context.Context, sess Session, password, code string
 		c = auth.Code{}
 	}
 	err = s.store.InTx(ctx, func(q *storedb.Queries) error {
+		if held, err := heldBy(ctx, q, sess); err != nil {
+			return err
+		} else if !held {
+			// The same form sent twice: the first stepped sess up.
+			r = &AlreadyDone{}
+			return nil
+		}
 		now, ok, err := accountIn(ctx, q, s.accounts.ways, acct.ID)
 		switch {
 		case err != nil:

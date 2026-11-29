@@ -25,6 +25,20 @@ DELETE FROM one_time_links
 WHERE token_hash = sqlc.arg(token_hash) AND expires_at > sqlc.arg(now)
 RETURNING user_id, purpose;
 
+-- name: MarkLinkSession :execrows
+-- MarkLinkSession records token_hash, the hash of the one-time link just
+-- spent, on the session it started, the one session of the account
+-- user_id that a link started, and returns how many rows it changed.
+UPDATE sessions SET link_hash = sqlc.arg(token_hash) WHERE user_id = sqlc.arg(user_id) AND from_link = 1;
+
+-- name: SpentHere :one
+-- SpentHere reports whether the session whose row is id, while it still
+-- has the ID that hashes to id_hash, is the one that the one-time link
+-- whose token hashes to token_hash started.
+SELECT CAST(EXISTS (
+    SELECT 1 FROM sessions WHERE id = sqlc.arg(id) AND id_hash = sqlc.arg(id_hash) AND link_hash = sqlc.arg(token_hash)
+) AS INTEGER) AS here;
+
 -- name: SweepLinks :execrows
 -- SweepLinks deletes at most batch of the one-time links that expire at
 -- now or before, those that expired first first, and returns how many it

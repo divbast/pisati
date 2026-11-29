@@ -356,7 +356,10 @@ var errLinkTurnedOff = errors.New("the one-time link's account is turned off")
 //     device-cookie scheme gives one when a reset link is used.
 //
 // A link that does not work, as Check says, is a *NotFound, and changes
-// nothing.
+// nothing; but one that prev, a session still under the ID it was loaded
+// by, is the session of, as when the browser posts the link's form again
+// once it has set prev's cookie, is the zero UsedLink: the browser goes
+// on setting up the account, with the cookies it has.
 func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.Agent, device DeviceCookie) (UsedLink,
 	error,
 ) {
@@ -371,6 +374,11 @@ func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.
 	err := inTx(ctx, l.store, func(q *storedb.Queries, ops *opLog) error {
 		row, err := q.SpendLink(ctx, storedb.SpendLinkParams{TokenHash: digest[:], Now: l.clock().UnixMilli()})
 		if errors.Is(err, sql.ErrNoRows) {
+			if here, err := spentHere(ctx, q, prev, digest); err != nil {
+				return err
+			} else if here {
+				return errSpentHere
+			}
 			return &NotFound{}
 		}
 		if err != nil {
@@ -390,15 +398,43 @@ func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.
 			return errLinkTurnedOff
 		}
 		used, err = l.spend(ctx, q, ops, acct, p, prev, agent, device)
-		return err
+		if err != nil || used.SignIn {
+			return err
+		}
+		if _, err := q.MarkLinkSession(ctx, storedb.MarkLinkSessionParams{TokenHash: digest[:], UserID: int64(acct.ID)}); err != nil {
+			return fmt.Errorf("the session a one-time link started cannot be marked in the database: %w", err)
+		}
+		return nil
 	})
-	if errors.Is(err, errLinkTurnedOff) {
+	switch {
+	case errors.Is(err, errLinkTurnedOff):
 		return UsedLink{}, &NotFound{}
+	case errors.Is(err, errSpentHere):
+		return UsedLink{}, nil
 	}
 	if err != nil {
 		return UsedLink{}, err
 	}
 	return used, nil
+}
+
+// errSpentHere is a one-time link posted again from the session it
+// started, which Use answers with the zero UsedLink.
+var errSpentHere = errors.New("the one-time link was spent already, by the session that posts it again")
+
+// spentHere reports whether prev, the session a one-time link is posted
+// from, is the one the link whose token hashes to digest started, through
+// q, while it still has the ID it was loaded by: false for the zero
+// Session.
+func spentHere(ctx context.Context, q *storedb.Queries, prev Session, digest auth.Digest) (bool, error) {
+	if _, ok := prev.User(); !ok {
+		return false, nil
+	}
+	here, err := q.SpentHere(ctx, storedb.SpentHereParams{ID: prev.id, IDHash: prev.digest[:], TokenHash: digest[:]})
+	if err != nil {
+		return false, fmt.Errorf("whether a session started from a one-time link cannot be read from the database: %w", err)
+	}
+	return here == 1, nil
 }
 
 // The messages the operator's log tells of a link with.

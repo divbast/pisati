@@ -376,3 +376,48 @@ func tokenPathNeverLogged(t *testing.T, pattern string, made func(*testing.T, *p
 		}
 	}
 }
+
+// TestLinkPostedAgainGoesOn: the link's form posted again by the browser
+// its first post signed in, with the session cookie that post set, as
+// back then send again does, goes on to the enrolment page, and not to
+// the page that says the link does not work; posted from a browser with
+// no session, it is that page, 404.
+func TestLinkPostedAgainGoesOn(t *testing.T) {
+	p := newPisati(t, options{})
+	_, _, path := p.created(t, "alice")
+	b := p.newBrowser(t, nil)
+	if w := b.post(path, url.Values{}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/enrol" {
+		t.Fatalf("the link's first post = %d to %q, want 303 to /enrol", w.Code, w.Header().Get("Location"))
+	}
+	w := b.post(path, url.Values{})
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/enrol" {
+		t.Errorf("the link posted again from its session = %d to %q, want 303 to /enrol", w.Code,
+			w.Header().Get("Location"))
+	}
+	if got := p.post(path, url.Values{}); got.Code != http.StatusNotFound {
+		t.Errorf("the link posted again from no session = %d, want 404", got.Code)
+	}
+}
+
+// TestLinkURL: the link the operator passes on is the site's base, the
+// link's path, and the token, as the link's page is served.
+func TestLinkURL(t *testing.T) {
+	p := newPisati(t, options{})
+	_, link, path := p.created(t, "alice")
+	if got, want := web.LinkURL(baseURL(t, origin), link.Token), origin+path; got != want {
+		t.Errorf("LinkURL = %q, want %q", got, want)
+	}
+}
+
+// TestLinkPostOfNoForm: a post to a link's path whose body is no form is
+// the invalid page, 400, and spends nothing: the link still works.
+func TestLinkPostOfNoForm(t *testing.T) {
+	p := newPisati(t, options{})
+	_, _, path := p.created(t, "alice")
+	if w := p.do(request{method: http.MethodPost, target: path, body: "%zz"}); w.Code != http.StatusBadRequest {
+		t.Errorf("a post of no form = %d, want 400", w.Code)
+	}
+	if w := p.post(path, url.Values{}); w.Code != http.StatusSeeOther {
+		t.Errorf("the link posted after = %d, want 303: it was spent", w.Code)
+	}
+}

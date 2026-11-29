@@ -48,6 +48,16 @@ func TestWriteErrorExhaustive(t *testing.T) {
 			status: http.StatusSeeOther, location: "/login?next=%2Faccount",
 		},
 		{
+			// A path with a backslash, which a browser may read as a slash,
+			// is not carried either.
+			name: "Unauthenticated from a path with a backslash", err: &app.Unauthenticated{}, target: "/drafts%5Cx",
+			status: http.StatusSeeOther, location: "/login?next=%2Faccount",
+		},
+		{
+			name: "a type outside app that embeds a variant", err: outside{&app.NotFound{}},
+			status: http.StatusInternalServerError, heading: msg.ServerErrorTitle(en), body: msg.ServerErrorBody(en), logged: true,
+		},
+		{
 			name: "Invalid", err: &app.Invalid{Field: "slug-field-name", Reason: app.Malformed},
 			status: http.StatusBadRequest, heading: msg.InvalidTitle(en), body: msg.InvalidReason(en, app.Malformed),
 		},
@@ -216,3 +226,7 @@ func TestRefusalUnknown(t *testing.T) {
 		t.Errorf("logged %v, want the bug once, at ERROR", recs)
 	}
 }
+
+// outside is an error of no package but this test's that embeds one of
+// app's variants, and so is an app.Error of no variant WriteError knows.
+type outside struct{ *app.NotFound }

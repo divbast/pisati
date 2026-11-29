@@ -721,6 +721,21 @@ func sessionOf(r storedb.GetSessionRow, digest auth.Digest) (Session, error) {
 	return sess, nil
 }
 
+// heldBy reports whether sess, a session Load returned, still has the ID
+// it was loaded by, through q: false once another request has given it a
+// new one, as the first of a form sent twice does when it signs in again
+// or changes how the account signs in, or has ended it. A change that
+// such a submit guards checks it first, so that the second submit of the
+// same form is told the first has done it, and never counts the factor
+// the first has taken as a wrong one.
+func heldBy(ctx context.Context, q *storedb.Queries, sess Session) (bool, error) {
+	held, err := q.SessionHoldsID(ctx, storedb.SessionHoldsIDParams{ID: sess.id, IDHash: sess.digest[:]})
+	if err != nil {
+		return false, fmt.Errorf("whether the session still has its ID cannot be read from the database: %w", err)
+	}
+	return held == 1, nil
+}
+
 // Rotate gives sess, a session Load returned, a new ID, and returns its
 // cookie, with Max-Age what is left of the session's absolute lifetime. It
 // changes the session's row in place: the session keeps its public ID,

@@ -28,6 +28,14 @@ WHERE s.id_hash = sqlc.arg(id_hash);
 -- still.
 SELECT CAST(EXISTS (SELECT 1 FROM sessions WHERE id = ?) AS INTEGER) AS found;
 
+-- name: SessionHoldsID :one
+-- SessionHoldsID reports whether the session whose row is id still has
+-- the ID that hashes to id_hash: not once another request has given it a
+-- new one, or ended it.
+SELECT CAST(EXISTS (
+    SELECT 1 FROM sessions WHERE id = sqlc.arg(id) AND id_hash = sqlc.arg(id_hash)
+) AS INTEGER) AS held;
+
 -- name: TouchSession :execrows
 -- TouchSession sets a session's last_seen_at and expires_at, unless it was
 -- last seen after touch_before: of two requests that find a touch due at

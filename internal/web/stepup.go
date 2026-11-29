@@ -145,7 +145,10 @@ func (s *Site) confirmPost(w http.ResponseWriter, r *http.Request) {
 	case *app.SetUpInRecovery:
 		again.wrong = msg.StepUpAfterRecovery(l, res.CountsFrom)
 		s.showConfirm(w, r, http.StatusOK, again)
-	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCode, *app.StartOver, *app.AlreadyDone, *app.Continue,
+	case *app.AlreadyDone:
+		// The same form sent twice: the first stepped the session up.
+		redirectTo(w, next.done())
+	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCode, *app.StartOver, *app.Continue,
 		*app.Waiting, *app.SignInNext,
 		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
 		*app.SignupRefused, *app.Linked:

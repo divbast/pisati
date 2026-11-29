@@ -201,7 +201,7 @@ func (m *Manage) ChangePassword(ctx context.Context, s Session, current string, 
 	if err != nil {
 		return http.Cookie{}, err
 	}
-	pr, err := m.signIn.proveCurrent(ctx, a, current, device)
+	pr, err := m.signIn.proveCurrent(ctx, s, current, device)
 	if err != nil {
 		return http.Cookie{}, err
 	}
@@ -277,7 +277,7 @@ func (m *Manage) remove(ctx context.Context, s Session, current string, device D
 	if err := removal(a, x); err != nil {
 		return http.Cookie{}, err
 	}
-	pr, err := m.signIn.proveCurrent(ctx, a, current, device)
+	pr, err := m.signIn.proveCurrent(ctx, s, current, device)
 	if err != nil {
 		return http.Cookie{}, err
 	}
@@ -357,13 +357,22 @@ func (m *Manage) change(ctx context.Context, s Session, pr proof, device DeviceC
 // account as the transaction reads it before pr is held, so that a change
 // the account's state refuses there, as a removal another one has
 // overtaken, is refused for that, and takes no credential; its error
-// rolls the transaction back.
+// rolls the transaction back. A change sent once another submit has
+// given s a new ID, as the first of a form sent twice does, is checked for
+// first, and is *Unauthenticated: it changes nothing, and counts nothing.
 func changeWith(ctx context.Context, st *store.Store, signIn *SignIn, s Session, pr proof, device DeviceCookie,
 	guard func(account.Account) error, fn func(*storedb.Queries, *opLog, account.Account) error,
 ) error {
 	user, _ := s.User()
 	wrong := false
 	err := inTx(ctx, st, func(q *storedb.Queries, ops *opLog) error {
+		if held, err := heldBy(ctx, q, s); err != nil {
+			return err
+		} else if !held {
+			// Another submit has given s a new ID, as the first of a form
+			// sent twice does: this one changes nothing, and counts nothing.
+			return &Unauthenticated{}
+		}
 		now, ok, err := accountIn(ctx, q, signIn.accounts.ways, user)
 		switch {
 		case err != nil:
@@ -415,7 +424,7 @@ func (m *Manage) SetUpTOTP(ctx context.Context, s Session, current string, prev 
 	if Asks(a) == AskPasskey {
 		return http.Cookie{}, &Forbidden{}
 	}
-	pr, err := m.signIn.proveCurrent(ctx, a, current, device)
+	pr, err := m.signIn.proveCurrent(ctx, s, current, device)
 	if err != nil {
 		return http.Cookie{}, err
 	}
@@ -455,7 +464,7 @@ func (m *Manage) NewRecoveryCodes(ctx context.Context, s Session, current string
 	if !a.Methods.Password || !a.Methods.TOTP {
 		return http.Cookie{}, &Forbidden{}
 	}
-	pr, err := m.signIn.proveCurrent(ctx, a, current, device)
+	pr, err := m.signIn.proveCurrent(ctx, s, current, device)
 	if err != nil {
 		return http.Cookie{}, err
 	}

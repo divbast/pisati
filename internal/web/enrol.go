@@ -664,8 +664,11 @@ func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
 	case *app.Throttled:
 		problem := heldBack(w, res)
 		s.showEnrol(w, r, http.StatusTooManyRequests, problem)
+	case *app.AlreadyDone:
+		// The same form sent twice: the first proved the code.
+		redirectTo(w, accountPath)
 	case *app.NeedSecondFactor, *app.NeedPasskey, *app.WrongCredentials, *app.WrongCode, *app.StartOver,
-		*app.AlreadyDone, *app.Continue, *app.Waiting, *app.SignInNext,
+		*app.Continue, *app.Waiting, *app.SignInNext,
 		*app.GoToProvider, *app.ProviderUnreachable, *app.ProviderFailed, *app.ProviderInUse, *app.ChooseUsername,
 		*app.SignupRefused, *app.Linked,
 		*app.SetUpInRecovery:
