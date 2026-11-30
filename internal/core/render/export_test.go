@@ -3,6 +3,11 @@
 
 package render
 
+import (
+	"slices"
+	"strings"
+)
+
 // CleanForTest runs step (4) of the pipeline on h: the style filter, for
 // the rich set, then the policy for t and e, then the balancing pass.
 func CleanForTest(h string, t Trust, e EmbedHosts) string {
@@ -45,4 +50,20 @@ func SafeElementsForTest() []string {
 // the character it stands for, as the rewriter reads them.
 func UnescapeCSSForTest(s string) string {
 	return cssUnescape(s)
+}
+
+// PisatiFontFamiliesForTest returns the font families Pisati's own CSS
+// names, which blog CSS can't take, sorted.
+func PisatiFontFamiliesForTest() []string {
+	f := strings.Split(pisatiFontFamilies, ",")
+	slices.Sort(f)
+	return f
+}
+
+// RefusedCounterStylesForTest returns the counter style names blog CSS
+// can't take, sorted.
+func RefusedCounterStylesForTest() []string {
+	c := refusedCounterStyles()
+	slices.Sort(c)
+	return c
 }

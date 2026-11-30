@@ -25,6 +25,65 @@ const (
 	scriptProperties = "behavior -moz-binding"
 )
 
+// The names a writer's @font-face and @counter-style can't take, each in
+// lower case: a writer's rule of that name would change Pisati's own
+// text outside the area, as both are named for the whole page.
+const (
+	// genericFamilies are CSS's generic font families.
+	genericFamilies = "serif sans-serif monospace cursive fantasy system-ui ui-serif ui-sans-serif " +
+		"ui-monospace ui-rounded math emoji fangsong"
+	// cssWideKeywords are the values every property takes, and default,
+	// which CSS keeps.
+	cssWideKeywords = "inherit initial unset revert revert-layer default"
+	// pisatiFontFamilies are the families Pisati's own stylesheets name,
+	// separated by commas, as web/css names them.
+	pisatiFontFamilies = "-apple-system,arial,bitstream charter,cambria,cascadia code,charter,consolas," +
+		"dejavu sans mono,georgia,helvetica neue,liberation mono,menlo,monospace,noto sans,noto serif," +
+		"roboto,sans-serif,segoe ui,segoe ui mono,serif,sf mono,sitka text,system-ui,ui-monospace,ui-serif"
+	// predefinedCounterStyles are CSS Counter Styles' predefined ones,
+	// which lists use by default and Pisati's stylesheets may name.
+	predefinedCounterStyles = "decimal decimal-leading-zero arabic-indic armenian upper-armenian " +
+		"lower-armenian bengali cambodian khmer cjk-decimal devanagari georgian gujarati gurmukhi hebrew " +
+		"kannada lao malayalam mongolian myanmar oriya persian lower-roman upper-roman tamil telugu thai " +
+		"tibetan lower-alpha lower-latin upper-alpha upper-latin lower-greek hiragana hiragana-iroha " +
+		"katakana katakana-iroha disc circle square disclosure-open disclosure-closed cjk-earthly-branch " +
+		"cjk-heavenly-stem cjk-ideographic japanese-informal japanese-formal korean-hangul-formal " +
+		"korean-hanja-informal korean-hanja-formal simp-chinese-informal simp-chinese-formal " +
+		"trad-chinese-informal trad-chinese-formal ethiopic-numeric none"
+)
+
+// refusedCounterStyles returns the counter style names a writer's
+// @counter-style can't take.
+func refusedCounterStyles() []string {
+	return strings.Fields(predefinedCounterStyles + " " + cssWideKeywords)
+}
+
+// familyOf returns what value, an @font-face's font-family, names: one
+// quoted name, or one made of words, that is the writer's own, or a name
+// no writer may take; or familyRefused for any other value.
+func familyOf(value []cssToken) familyName {
+	value = trimSpace(value)
+	var words []string
+	for _, tk := range value {
+		switch {
+		case tk.kind == css.StringToken && len(value) == 1:
+			words = strings.Fields(strings.Trim(cssUnescape(tk.text), `"'`))
+		case tk.kind == css.IdentToken:
+			words = append(words, cssUnescape(tk.text))
+		case tk.kind != css.WhitespaceToken:
+			return familyRefused
+		}
+	}
+	family := strings.ToLower(strings.Join(words, " "))
+	switch {
+	case family == "",
+		slices.Contains(strings.Fields(genericFamilies+" "+cssWideKeywords), family),
+		slices.Contains(strings.Split(pisatiFontFamilies, ","), family):
+		return familyRefused
+	}
+	return familyOwn
+}
+
 // declSite is where a declaration sits.
 type declSite uint8
 
@@ -72,6 +131,9 @@ func (r *rewriter) declaration(o declOptions) (string, bool, error) {
 	if remote {
 		r.remote = true
 	}
+	if o.site == siteFontFace && strings.ToLower(cssUnescape(name.text)) == "font-family" && r.family != familyRefused {
+		r.family = familyOf(value)
+	}
 	return decl, true, nil
 }
 
@@ -113,10 +175,11 @@ func (r *rewriter) value(name cssToken) ([]cssToken, bool, error) {
 func filterDeclaration(name cssToken, value []cssToken, o declOptions) (string, bool) {
 	prop := strings.ToLower(cssUnescape(name.text))
 	value = trimSpace(value)
+	ranges := o.site == siteFontFace && prop == "unicode-range"
 	switch {
 	case slices.Contains(strings.Fields(scriptProperties), prop),
 		len(value) == 0 && name.kind != css.CustomPropertyNameToken,
-		!plainTokens(value),
+		!plainTokens(value) && (!ranges || !plainTokens(withoutRanges(value))),
 		o.site == siteFontFace && prop == "src" && o.trust != TrustRich:
 		return "", false
 	}
@@ -142,12 +205,14 @@ func filterDeclaration(name cssToken, value []cssToken, o declOptions) (string, 
 
 // plainTokens reports whether toks hold none of the tokens a kept value
 // or prelude never holds: a lone backslash, which escapes whatever is
-// written after it; <!-- and -->; and braces and semicolons, which end
-// a block or a declaration.
+// written after it; <!-- and -->; braces and semicolons, which end a
+// block or a declaration; and a unicode range, such as u+a, which
+// browsers now read as a name, a + and more, but for @font-face's
+// unicode-range, which declOptions allows.
 func plainTokens(toks []cssToken) bool {
 	for _, tk := range toks {
 		switch {
-		case tk.is(css.DelimToken, `\`),
+		case tk.is(css.DelimToken, `\`), tk.kind == css.UnicodeRangeToken,
 			tk.kind == css.CDOToken, tk.kind == css.CDCToken,
 			tk.kind == css.LeftBraceToken, tk.kind == css.RightBraceToken,
 			tk.kind == css.SemicolonToken:
@@ -155,6 +220,17 @@ func plainTokens(toks []cssToken) bool {
 		}
 	}
 	return true
+}
+
+// withoutRanges returns toks without their unicode ranges.
+func withoutRanges(toks []cssToken) []cssToken {
+	var kept []cssToken
+	for _, tk := range toks {
+		if tk.kind != css.UnicodeRangeToken {
+			kept = append(kept, tk)
+		}
+	}
+	return kept
 }
 
 // preludeOK reports whether toks, a selector or an at-rule's prelude,

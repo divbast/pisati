@@ -21,6 +21,20 @@ const (
 	areaClasses = "root scope"
 )
 
+// The selector functions whose conditions are matched against elements
+// other than the subject and the compounds before it: a rule holding one
+// could match or not by what the page holds outside the area, and with
+// url() send that to a server. No writer keeps them.
+const (
+	// outsideFunctions always look outside: :has() at later siblings and
+	// descendants, :host(), :host-context() and ::part() across shadow
+	// trees.
+	outsideFunctions = "has( host( host-context( part("
+	// listFunctions take a selector list; one holding a combinator
+	// reaches the ancestors and siblings of the element they test.
+	listFunctions = "is( where( not( matches( -webkit-any( -moz-any("
+)
+
 // complexSelector is one selector of a list: its compound selectors and
 // the combinators between them.
 type complexSelector struct {
@@ -166,6 +180,9 @@ func selectorList(prelude []cssToken, one func([]cssToken) (string, areaReach, b
 	var kept []string
 	reach := areaInside
 	for _, item := range splitList(prelude) {
+		if readsOutside(item) {
+			continue
+		}
 		s, r, ok := one(item)
 		if !ok {
 			continue
@@ -360,4 +377,36 @@ func group(toks []cssToken, i int) ([]cssToken, int) {
 		}
 	}
 	return toks[i+1:], len(toks)
+}
+
+// readsOutside reports whether item, one selector, holds a condition
+// matched against elements other than its subject and its compounds:
+// one of outsideFunctions, :host, :nth-child() or :nth-last-child() with
+// "of", or one of listFunctions with a combinator in its argument.
+func readsOutside(item []cssToken) bool {
+	for i, tk := range item {
+		name := strings.ToLower(cssUnescape(tk.text))
+		switch {
+		case tk.kind == css.IdentToken && name == "host" && i > 0 && item[i-1].kind == css.ColonToken:
+			return true
+		case tk.kind != css.FunctionToken:
+		case slices.Contains(strings.Fields(outsideFunctions), name):
+			return true
+		case strings.HasPrefix(name, "nth-"):
+			inner, _ := group(item, i)
+			if slices.ContainsFunc(inner, func(a cssToken) bool {
+				return a.kind == css.IdentToken && strings.ToLower(cssUnescape(a.text)) == "of"
+			}) {
+				return true
+			}
+		case slices.Contains(strings.Fields(listFunctions), name):
+			inner, _ := group(item, i)
+			for _, arg := range splitList(inner) {
+				if c, ok := splitComplex(arg); ok && (len(c.parts) > 1 || c.lead != "") {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

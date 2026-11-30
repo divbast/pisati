@@ -44,10 +44,10 @@ const (
 		"min-width height max-height min-height display float clear opacity list-style-type columns " +
 		"column-count column-gap gap aspect-ratio object-fit writing-mode"
 	// refusedInStyles are what no kept declaration holds, in any case:
-	// what loads a URL or runs script in some browser, CSS escapes, which
-	// spell those otherwise, comments, which hide them, and braces,
-	// which end a declaration list.
-	refusedInStyles = "url( image( image-set( element( src( expression( \\ /* { }"
+	// what loads a URL or runs script in some browser, as blog CSS loses
+	// them, CSS escapes, which spell those otherwise, comments, which hide
+	// them, and braces, which end a declaration list.
+	refusedInStyles = "url( " + loaderFunctions + " " + scriptFunctions + " \\ /* { }"
 	// linkSchemes are the schemes a link may have; relative links are
 	// allowed too.
 	linkSchemes = "http https mailto gopher gemini"

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,7 +67,7 @@ func TestRewriteScopesEverySelector(t *testing.T) {
 		{"scope with no root", "@scope{p{color:red}}", "@scope (.blog-area){& p{color:red}}"},
 		{"scope of the root", "@scope (:root){:scope>p{}}", "@scope (.blog-area){:scope>p{}}"},
 		{"scope declarations", "@scope (.x){color:red}", "@scope (.blog-area .x){&{color:red}}"},
-		{"has", ":has(.x) p{}", ".blog-area :has(.x) p{}"},
+		{"is", ":is(.x) p{}", ".blog-area :is(.x) p{}"},
 		{"Pisati's own parts", ".preview-bar{display:none}", ".blog-area .preview-bar{display:none}"},
 		{"a sibling of html", "html~p{}", ".blog-area html~p{}"},
 		{"a sibling of body after html", "html body+p{}", ".blog-area html body+p{}"},
@@ -456,6 +457,10 @@ var cssSeeds = []string{
 	"p{color:red",
 	"p{}\n}\n",
 	"@-moz-document url-prefix(){p{}}@unknown{{}}",
+	`p{}:is(html:has(meta[content^="a"]) *){background:url(https://x/a)}`,
+	"body{&:has(~ .preview-bar){background:url(https://x/a)}&:nth-child(1 of .preview-bar ~ *){x:y}}",
+	"@container style(--x: a){p{background:url(https://x/a)}}:host p::part(x),:where(a b){}",
+	":root{&u+a{color:red}}@font-face{font-family:Charter;unicode-range:u+0-7f}@counter-style disc{}",
 }
 
 // FuzzRewriteCSS checks RewriteCSS's invariants on any input: it never
@@ -516,7 +521,7 @@ func checkRewritten(t *testing.T, out string, tr render.Trust) {
 			}
 		}
 	}
-	checkSheet(t, out, out[len(open):len(out)-1], sheetTop)
+	checkSheet(t, out, out[len(open):len(out)-1], sheetPlace{kind: sheetTop})
 }
 
 // sheetKind is where a stylesheet checkSheet reads sits.
@@ -539,13 +544,20 @@ const (
 // tokens, whose blocks checkSheet reads again as a stylesheet.
 var unknownToParser = []string{"@container", "@scope", "@starting-style", "@counter-style", "@font-palette-values"}
 
+// sheetPlace is where a stylesheet checkSheet reads sits: its kind, and
+// whether the rule around it may match the blog's area itself.
+type sheetPlace struct {
+	kind sheetKind
+	area bool
+}
+
 // checkSheet reads src, part of out, with tdewolff's parser, as a
-// stylesheet that sits where kind says, and fails t on an error or a
-// rule that breaks a promise.
-func checkSheet(t *testing.T, out, src string, kind sheetKind) {
+// stylesheet that sits at at, and fails t on an error or a rule that
+// breaks a promise.
+func checkSheet(t *testing.T, out, src string, at sheetPlace) {
 	t.Helper()
 	p := css.NewParser(parse.NewInputString(src), false)
-	stack := []sheetKind{kind}
+	stack := []sheetPlace{at}
 	for range len(src) + 2 {
 		gt, _, data := p.Next()
 		name := strings.ToLower(string(data))
@@ -569,16 +581,19 @@ func checkSheet(t *testing.T, out, src string, kind sheetKind) {
 			switch name {
 			case "@media", "@supports", "@layer":
 			case "@keyframes", "@font-face":
-				next = sheetAsIs
+				next.kind = sheetAsIs
 			default:
 				t.Fatalf("at-rule %s in %q", name, out)
 			}
 			stack = append(stack, next)
 		case slices.Contains([]css.GrammarType{css.BeginRulesetGrammar}, gt):
-			checkSelectors(t, out, p.Values(), here)
-			next := sheetNested
-			if here == sheetScoped || here == sheetAsIs {
+			next := sheetPlace{kind: sheetNested, area: checkSelectors(t, out, p.Values(), here)}
+			switch here.kind {
+			case sheetScoped:
+				next = sheetPlace{kind: sheetScoped, area: true}
+			case sheetAsIs:
 				next = here
+			case sheetTop, sheetNested:
 			}
 			stack = append(stack, next)
 		case slices.Contains([]css.GrammarType{css.EndAtRuleGrammar, css.EndRulesetGrammar}, gt):
@@ -598,9 +613,9 @@ func checkSheet(t *testing.T, out, src string, kind sheetKind) {
 // checkUnknown reads the block of the at-rule name, which tdewolff's
 // parser p gives as plain tokens, and checks it as a stylesheet inside
 // here.
-func checkUnknown(t *testing.T, out string, p *css.Parser, name string, here sheetKind) {
+func checkUnknown(t *testing.T, out string, p *css.Parser, name string, here sheetPlace) {
 	t.Helper()
-	prelude := tokensText(p.Values())
+	prelude := p.Values()
 	var b strings.Builder
 	for {
 		gt, _, data := p.Next()
@@ -614,16 +629,21 @@ func checkUnknown(t *testing.T, out string, p *css.Parser, name string, here she
 	}
 	switch name {
 	case "@scope":
-		if !strings.HasPrefix(prelude, "(.blog-area") {
-			t.Fatalf("@scope %s in %q", prelude, out)
+		if !strings.HasPrefix(tokensText(prelude), "(.blog-area") || readsOutside(prelude) {
+			t.Fatalf("@scope %s in %q", tokensText(prelude), out)
 		}
-		checkSheet(t, out, b.String(), sheetScoped)
+		checkSheet(t, out, b.String(), sheetPlace{kind: sheetScoped, area: true})
 	case "@counter-style", "@font-palette-values":
-		if here != sheetTop {
+		if here.kind != sheetTop {
 			t.Fatalf("%s inside a rule in %q", name, out)
 		}
 		checkDeclarations(t, out, b.String())
 	default:
+		if slices.ContainsFunc(prelude, func(tk css.Token) bool {
+			return tk.TokenType == css.FunctionToken && strings.EqualFold(render.UnescapeCSSForTest(string(tk.Data)), "style(")
+		}) {
+			t.Fatalf("%s %s in %q", name, tokensText(prelude), out)
+		}
 		checkSheet(t, out, b.String(), here)
 	}
 }
@@ -656,46 +676,218 @@ func checkDeclarations(t *testing.T, out, src string) {
 
 // checkSelectors fails t unless each selector in list, a rule's
 // selector list as tdewolff's parser gives it, matches only inside the
-// blog's area where kind says.
-func checkSelectors(t *testing.T, out string, list []css.Token, kind sheetKind) {
+// blog's area at here, and reads nothing outside it. It returns whether
+// the rule may match the area itself. It works the selectors out on its
+// own, from tdewolff's tokens, rather than trusting the rewriter's.
+func checkSelectors(t *testing.T, out string, list []css.Token, here sheetPlace) bool {
 	t.Helper()
-	if kind == sheetAsIs {
-		return
+	if here.kind == sheetAsIs {
+		return false
 	}
-	var items []string
-	var b strings.Builder
-	depth := 0
-	for _, tk := range list {
+	area := false
+	for _, item := range splitTokens(list) {
+		text := tokensText(item)
+		if readsOutside(item) {
+			t.Fatalf("selector %q reads outside the area in %q", text, out)
+		}
+		switch here.kind {
+		case sheetTop:
+			rest, found := strings.CutPrefix(text, "."+render.BlogAreaClass)
+			if !found || rest != "" && rest[0] != ' ' && rest[0] != '>' {
+				t.Fatalf("selector %q outside every rule in %q", text, out)
+			}
+			area = area || rest == ""
+		case sheetNested, sheetScoped:
+			area = checkRelative(t, out, item, here) || area
+		case sheetAsIs:
+		}
+	}
+	return area
+}
+
+// checkRelative fails t unless item, a selector inside a style rule or
+// @scope, holds an anchor (&, or :scope inside @scope) outside every
+// function, and, when the parent may be the area, has no +, ~ or || after
+// the compound of its last such anchor. It returns whether item may
+// match the area itself: its subject is that compound and the parent may.
+func checkRelative(t *testing.T, out string, item []css.Token, here sheetPlace) bool {
+	t.Helper()
+	last, depth := -1, 0
+	for i, tk := range item {
+		anchor := tk.TokenType == css.DelimToken && strings.Contains(string(tk.Data), "&") ||
+			here.kind == sheetScoped && tk.TokenType == css.ColonToken && i+1 < len(item) &&
+				strings.EqualFold(render.UnescapeCSSForTest(string(item[i+1].Data)), "scope") &&
+				(i == 0 || item[i-1].TokenType != css.ColonToken)
+		if anchor && depth == 0 {
+			last = i
+		}
+		depth += tokenDepth(tk)
+	}
+	if last < 0 {
+		t.Fatalf("selector %q has no anchor outside a function in %q", tokensText(item), out)
+	}
+	// The first run of combinators after the anchor's compound decides:
+	// a sibling one leaves the anchor's element; a descendant or child
+	// one stays inside it; none leaves the subject that compound.
+	depth = 0
+	for i := last + 1; i < len(item); i++ {
+		if _, ok := combinator(item[i]); ok && depth == 0 {
+			for ; i < len(item); i++ {
+				comb, ok := combinator(item[i])
+				if !ok {
+					break
+				}
+				if comb == "+" || comb == "~" || comb == "||" {
+					if here.area {
+						t.Fatalf("selector %q reaches a sibling of the area in %q", tokensText(item), out)
+					}
+					break
+				}
+			}
+			return false
+		}
+		depth += tokenDepth(item[i])
+	}
+	return here.area
+}
+
+// combinator returns the combinator tk is, and true; or false.
+func combinator(tk css.Token) (string, bool) {
+	switch {
+	case tk.TokenType == css.WhitespaceToken:
+		return " ", true
+	case tk.TokenType == css.ColumnToken:
+		return "||", true
+	case tk.TokenType == css.DelimToken && slices.Contains([]string{">", "+", "~"}, string(tk.Data)):
+		return string(tk.Data), true
+	}
+	return "", false
+}
+
+// tokenDepth returns how tk changes the nesting of blocks: 1 for an
+// opening token, -1 for a closing one, 0 for any other.
+func tokenDepth(tk css.Token) int {
+	switch {
+	case slices.Contains([]css.TokenType{css.LeftParenthesisToken, css.LeftBracketToken, css.FunctionToken}, tk.TokenType):
+		return 1
+	case slices.Contains([]css.TokenType{css.RightParenthesisToken, css.RightBracketToken}, tk.TokenType):
+		return -1
+	}
+	return 0
+}
+
+// splitTokens returns list split at each comma outside every block, each
+// part without white space at either end.
+func splitTokens(list []css.Token) [][]css.Token {
+	var items [][]css.Token
+	start, depth := 0, 0
+	for i, tk := range list {
+		if tk.TokenType == css.CommaToken && depth == 0 {
+			items = append(items, trimTokens(list[start:i]))
+			start = i + 1
+		}
+		depth += tokenDepth(tk)
+	}
+	return append(items, trimTokens(list[start:]))
+}
+
+// trimTokens returns list without white space at either end.
+func trimTokens(list []css.Token) []css.Token {
+	for len(list) > 0 && list[0].TokenType == css.WhitespaceToken {
+		list = list[1:]
+	}
+	for len(list) > 0 && list[len(list)-1].TokenType == css.WhitespaceToken {
+		list = list[:len(list)-1]
+	}
+	return list
+}
+
+// readsOutside reports whether item, a selector, holds a condition that
+// no kept selector holds, worked out apart from the rewriter: :has(),
+// :host, :host-context(), ::part(), :nth-…() with "of", or :is(),
+// :where(), :not(), :matches() or :-webkit-any() / :-moz-any() whose
+// argument holds a combinator.
+func readsOutside(item []css.Token) bool {
+	for i, tk := range item {
+		name := strings.ToLower(render.UnescapeCSSForTest(string(tk.Data)))
 		switch {
-		case slices.Contains([]css.TokenType{css.LeftParenthesisToken, css.LeftBracketToken, css.FunctionToken}, tk.TokenType):
-			depth++
-		case slices.Contains([]css.TokenType{css.RightParenthesisToken, css.RightBracketToken}, tk.TokenType):
-			depth--
-		case slices.Contains([]css.TokenType{css.CommaToken}, tk.TokenType):
-			if depth == 0 {
-				items = append(items, b.String())
-				b.Reset()
-				continue
+		case tk.TokenType == css.IdentToken && name == "host":
+			return true
+		case tk.TokenType != css.FunctionToken:
+		case slices.Contains([]string{"has(", "host(", "host-context(", "part("}, name):
+			return true
+		case strings.HasPrefix(name, "nth-"):
+			for _, x := range argument(item, i) {
+				if x.TokenType == css.IdentToken && strings.EqualFold(render.UnescapeCSSForTest(string(x.Data)), "of") {
+					return true
+				}
+			}
+		case slices.Contains([]string{"is(", "where(", "not(", "matches(", "-webkit-any(", "-moz-any("}, name):
+			for _, arg := range splitTokens(argument(item, i)) {
+				depth := 0
+				for _, x := range arg {
+					if _, ok := combinator(x); ok && depth == 0 {
+						return true
+					}
+					depth += tokenDepth(x)
+				}
 			}
 		}
-		b.Write(tk.Data)
 	}
-	items = append(items, b.String())
-	for _, s := range items {
-		var ok bool
-		switch kind {
-		case sheetTop:
-			rest, found := strings.CutPrefix(s, "."+render.BlogAreaClass)
-			ok = found && (rest == "" || rest[0] == ' ' || rest[0] == '>')
-		case sheetScoped:
-			ok = strings.Contains(s, "&") || strings.Contains(strings.ToLower(s), ":scope")
-		case sheetNested:
-			ok = strings.Contains(s, "&")
-		case sheetAsIs:
-			ok = true
+	return false
+}
+
+// argument returns the tokens inside the function item[i] opens.
+func argument(item []css.Token, i int) []css.Token {
+	depth := 0
+	for j := i; j < len(item); j++ {
+		depth += tokenDepth(item[j])
+		if depth == 0 {
+			return item[i+1 : j]
 		}
-		if !ok {
-			t.Fatalf("selector %q where %d in %q", s, kind, out)
+	}
+	return item[i+1:]
+}
+
+// cssDeclarations yields each declaration in src, a stylesheet, as its
+// property in lower case and its value, read with tdewolff's lexer: a
+// name and a colon, then every token up to the ;, { or } that ends it.
+// A nested rule's selector, such as a:hover, is yielded too, up to its
+// {, which no caller's property names match.
+func cssDeclarations(src string) iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		l := css.NewLexer(parse.NewInputString(src))
+		var prev []css.Token
+		for {
+			tt, data := l.Next()
+			if tt == css.ErrorToken {
+				return
+			}
+			if tt == css.WhitespaceToken || tt == css.CommentToken {
+				continue
+			}
+			prev = append(prev, css.Token{TokenType: tt, Data: slices.Clone(data)})
+			n := len(prev)
+			if tt != css.ColonToken || n < 2 ||
+				(prev[n-2].TokenType != css.IdentToken && prev[n-2].TokenType != css.CustomPropertyNameToken) {
+				continue
+			}
+			name := strings.ToLower(string(prev[n-2].Data))
+			var b strings.Builder
+			depth := 0
+			for {
+				tt, data := l.Next()
+				if tt == css.ErrorToken ||
+					depth == 0 && (tt == css.SemicolonToken || tt == css.LeftBraceToken || tt == css.RightBraceToken) {
+					break
+				}
+				depth += tokenDepth(css.Token{TokenType: tt})
+				b.Write(data)
+			}
+			if !yield(name, b.String()) {
+				return
+			}
+			prev = prev[:0]
 		}
 	}
 }
@@ -786,6 +978,168 @@ func TestUnescapeCSS(t *testing.T) {
 	} {
 		if got := render.UnescapeCSSForTest(tc.in); got != tc.want {
 			t.Errorf("unescape(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// TestRewriteDropsSelectorsThatReadOutside checks that no writer keeps a
+// selector whose condition is matched against elements outside the
+// area, even when its subject stays inside: with url(), a rule that
+// matches or not by what the page holds outside the area would send
+// that to a server.
+func TestRewriteDropsSelectorsThatReadOutside(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ in, want string }{
+		{`p{}:is(html:has(meta[content^="a"]) *){background:url(https://x/a)}`, ".blog-area p{}"},
+		{"body{&:has(~ .preview-bar){background:url(https://x/a)}}", ".blog-area{}"},
+		{"body{&:nth-child(1 of .preview-bar ~ *){background:url(https://x/a)}}", ".blog-area{}"},
+		{"@container style(--x: a){p{background:url(https://x/a)}}q{}", ".blog-area q{}"},
+		{"@container x (width>1px) and style(--x: a){p{}}", ""},
+		{"@container x (width>1px){p{}}", "@container x (width>1px){.blog-area p{}}"},
+		{"p:has(a){}", ""},
+		{"p:HAS(a){}", ""},
+		{"p:h\\61s(a){}", ""},
+		{"p:nth-child(2 of .x){}", ""},
+		{"p:nth-last-child(2 OF .x){}", ""},
+		{"p:nth-child(2n+1){}", ".blog-area p:nth-child(2n+1){}"},
+		{"p:nth-of-type(2){}", ".blog-area p:nth-of-type(2){}"},
+		{":host{}", ""},
+		{":host(.x){}", ""},
+		{":host-context(.x) p{}", ""},
+		{"p::part(x){}", ""},
+		{":is(.a .b){}", ""},
+		{":where(.a>.b){}", ""},
+		{":not(.a + .b){}", ""},
+		{":matches(.a ~ .b){}", ""},
+		{":-webkit-any(.a .b){}", ""},
+		{"p:not(:is(.a .b)){}", ""},
+		{":is(.a, .b) p{}", ".blog-area :is(.a, .b) p{}"},
+		{":is( .a , .b ){}", ".blog-area :is( .a , .b ){}"},
+		{"p:not(.a){}", ".blog-area p:not(.a){}"},
+		{".a{&:not(.b .c){}}", ".blog-area .a{}"},
+		{"a,p:has(b){}", ".blog-area a{}"},
+		{"@scope (.x:has(.y)){p{}}", ""},
+		{"@scope (.x) to (:is(.a .b)){p{}}", ""},
+	} {
+		t.Run(tc.in, func(t *testing.T) {
+			t.Parallel()
+			want := ""
+			if tc.want != "" {
+				want = layered(tc.want)
+			}
+			for _, tr := range []render.Trust{render.TrustSafe, render.TrustRich} {
+				if got := rewrite(t, tc.in, tr).Text(); got != want {
+					t.Errorf("RewriteCSS(%q, %v) = %q, want %q", tc.in, tr, got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestRewriteDropsUnicodeRanges checks that a unicode-range token, which
+// a browser now reads as an identifier, a + and more, is kept only in
+// @font-face's unicode-range.
+func TestRewriteDropsUnicodeRanges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ in, want string }{
+		{":root{&u+a{color:red}}", ".blog-area{}"},
+		{"u+a{}", ""},
+		{"p{margin:u+1}", ".blog-area p{}"},
+		{"@media u+1{p{}}", ""},
+		{"@font-face{font-family:a;unicode-range:U+0025-00FF,u+4??}", "@font-face{font-family:a;unicode-range:U+0025-00FF,u+4??}"},
+		{"@font-face{font-family:u+1}", ""},
+	} {
+		want := ""
+		if tc.want != "" {
+			want = layered(tc.want)
+		}
+		if got := rewrite(t, tc.in, render.TrustRich).Text(); got != want {
+			t.Errorf("RewriteCSS(%q) = %q, want %q", tc.in, got, want)
+		}
+	}
+}
+
+// TestRewriteRefusesPisatiNames checks a writer's @font-face can't take
+// the name of a generic family, a CSS-wide keyword or a family Pisati's
+// own CSS names, and their @counter-style can't take the name of a
+// predefined counter style or a CSS-wide keyword: each would change
+// Pisati's own text outside the area.
+func TestRewriteRefusesPisatiNames(t *testing.T) {
+	t.Parallel()
+	for _, family := range []string{
+		"serif", "SANS-SERIF", "system-ui", "ui-monospace", "math", "emoji", "inherit", "revert-layer",
+		"Charter", "charter", `"SF Mono"`, `'Segoe UI'`, "Segoe UI", "Segoe  UI", `"Noto Serif"`, "Ch\\61 rter", "-apple-system",
+	} {
+		in := "@font-face{font-family:" + family + ";src:url(https://f/a.woff2)}q{}"
+		got := rewrite(t, in, render.TrustRich)
+		if got.Text() != layered(".blog-area q{}") || got.RemoteFonts() {
+			t.Errorf("RewriteCSS(%q) = %q, %v; want the @font-face removed", in, got.Text(), got.RemoteFonts())
+		}
+	}
+	for _, in := range []string{"@font-face{src:url(https://f/a.woff2)}", "@font-face{font-family:a,b}"} {
+		if got := rewrite(t, in, render.TrustRich); !got.IsZero() || got.RemoteFonts() {
+			t.Errorf("RewriteCSS(%q) = %q, want it removed", in, got.Text())
+		}
+	}
+	for _, in := range []string{`@font-face{font-family:"My Serif"}`, "@font-face{font-family:Charter2}", "@font-face{font-family:Body Text}"} {
+		if got := rewrite(t, in, render.TrustRich).Text(); got != layered(in) {
+			t.Errorf("RewriteCSS(%q) = %q, want it kept", in, got)
+		}
+	}
+	for _, name := range []string{"decimal", "DISC", "lower-roman", "upper-alpha", "cjk-decimal", "disclosure-open", "ethiopic-numeric", "none", "inherit", "lower-\\72 oman"} {
+		in := "@counter-style " + name + "{system:cyclic;symbols:x}q{}"
+		if got := rewrite(t, in, render.TrustRich).Text(); got != layered(".blog-area q{}") {
+			t.Errorf("RewriteCSS(%q) = %q, want the @counter-style removed", in, got)
+		}
+	}
+	if in := "@counter-style stars{system:cyclic;symbols:x}"; rewrite(t, in, render.TrustRich).Text() != layered(in) {
+		t.Errorf("RewriteCSS(%q) removed it", in)
+	}
+}
+
+// TestPisatiFontFamiliesMatchCSS checks the families blog CSS can't take
+// are exactly those Pisati's own stylesheets name, and the counter
+// styles they use are among those it can't take.
+func TestPisatiFontFamiliesMatchCSS(t *testing.T) {
+	t.Parallel()
+	web := os.DirFS(filepath.Join("..", "..", "..", "web", "css"))
+	sheets, err := fs.Glob(web, "*.css")
+	if err != nil || len(sheets) == 0 {
+		t.Fatalf("no stylesheets: %v", err)
+	}
+	families := map[string]bool{}
+	var counters []string
+	for _, path := range sheets {
+		src, err := fs.ReadFile(web, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range cssDeclarations(string(src)) {
+			switch {
+			case name == "font-family" || strings.HasPrefix(name, "--font"):
+				for f := range strings.SplitSeq(value, ",") {
+					f = strings.ToLower(strings.Trim(strings.Join(strings.Fields(f), " "), `"'`))
+					if f != "" && !strings.HasPrefix(f, "var(") {
+						families[f] = true
+					}
+				}
+			case strings.HasPrefix(name, "list-style") || name == "counter-reset" || name == "counter-increment":
+				counters = append(counters, strings.Fields(strings.ToLower(value))...)
+			}
+		}
+	}
+	var found []string
+	for f := range families {
+		found = append(found, f)
+	}
+	slices.Sort(found)
+	if got := render.PisatiFontFamiliesForTest(); !slices.Equal(got, found) {
+		t.Errorf("the families blog CSS can't take are\n%q\nbut web/css names\n%q", got, found)
+	}
+	refused := render.RefusedCounterStylesForTest()
+	for _, c := range counters {
+		if css.IsIdent([]byte(c)) && !slices.Contains(refused, c) && c != "none" && c != "inside" && c != "outside" {
+			t.Errorf("web/css uses the counter style %s, which blog CSS may redefine", c)
 		}
 	}
 }

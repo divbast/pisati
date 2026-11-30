@@ -257,6 +257,8 @@ func TestFilterStyle(t *testing.T) {
 		{"font:12px/1.5 serif", "font:12px/1.5 serif"},
 		{"aspect-ratio:16 / 9", "aspect-ratio:16/9"},
 		{"background-color:image-set(x)", ""},
+		{"background-color:cross-fade(red, blue)", ""},
+		{"color:paint(x)", ""},
 		{"width:calc(1px + 2px)", "width:calc(1px + 2px)"},
 		{"color:red !important", ""},
 		{"display:block}", ""},

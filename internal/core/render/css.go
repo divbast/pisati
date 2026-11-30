@@ -251,7 +251,22 @@ type rewriter struct {
 	out []byte
 	// remote is whether a kept @font-face loads a URL.
 	remote bool
+	// family is what the @font-face being read names its family.
+	family familyName
 }
+
+// familyName is what an @font-face names its font family.
+type familyName uint8
+
+const (
+	// familyNone is no name: the @font-face does nothing, and is removed.
+	familyNone familyName = iota
+	// familyOwn is a name of the writer's own.
+	familyOwn
+	// familyRefused is a name no writer may take, or a value that is not
+	// one name: the @font-face is removed.
+	familyRefused
+)
 
 // mark is a point in the output, to go back to when what follows it is
 // removed.
@@ -639,11 +654,16 @@ func (r *rewriter) atRule(p cssPlace) error {
 	case p.kind != placeTop:
 		return r.skipBlock()
 	case name == "font-face" && len(prelude) == 0:
+		m := r.mark()
+		r.family = familyNone
 		r.write("@font-face{")
 		if err := r.descriptors(declOptions{trust: r.trust, site: siteFontFace}); err != nil {
 			return err
 		}
 		r.write("}")
+		if r.family != familyOwn {
+			r.reset(m)
+		}
 		return nil
 	case slices.Contains(strings.Fields(namedRules), name) && ownName(prelude, name):
 		r.write("@" + name + " " + prelude[0].text + "{")
@@ -664,7 +684,13 @@ func (r *rewriter) atRule(p cssPlace) error {
 // groupRule reads the rest of the group rule name, whose { is read, at
 // place p, and writes it with the rules inside it rewritten.
 func (r *rewriter) groupRule(name string, prelude []cssToken, p cssPlace) error {
-	if name == "starting-style" && len(prelude) > 0 {
+	// A style() query matches by the custom properties of an element the
+	// area holds or of one outside it, so its rules could tell what the
+	// page holds outside the area, as readsOutside's selectors could.
+	if name == "starting-style" && len(prelude) > 0 ||
+		name == "container" && slices.ContainsFunc(prelude, func(tk cssToken) bool {
+			return tk.kind == css.FunctionToken && strings.ToLower(cssUnescape(tk.text)) == "style("
+		}) {
 		return r.skipBlock()
 	}
 	head := "@" + name
@@ -716,6 +742,9 @@ func ownName(prelude []cssToken, name string) bool {
 		return false
 	}
 	n := strings.ToLower(cssUnescape(tk.text))
+	if name == "counter-style" && slices.Contains(refusedCounterStyles(), n) {
+		return false
+	}
 	n = strings.TrimLeft(n, "\"'-")
 	return !strings.HasPrefix(n, "pisati-")
 }
