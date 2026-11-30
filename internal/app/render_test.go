@@ -5,6 +5,7 @@ package app_test
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 
@@ -181,13 +182,18 @@ func TestUncheckedMathsLoggedByKind(t *testing.T) {
 	if out.MathsFailed != 1 {
 		t.Fatalf("%d spans failed, want the one", out.MathsFailed)
 	}
+	// Exactly these fields: no other carries the markup or the TeX.
 	recs := logRecords(t, logs, "a maths expression could not be checked")
-	if len(recs) != 1 || recs[0]["level"] != "WARN" || recs[0]["post"] != post.String() ||
-		recs[0]["reason"] != maths.ErrUnchecked.Error() {
-		t.Errorf("logged %v, want one warning naming the post and the error's kind alone", recs)
+	want := map[string]any{
+		"level": "WARN", "msg": "a maths expression could not be checked", "post": post.String(),
+		"reason": maths.ErrUnchecked.Error(),
 	}
-	if strings.Contains(logs.String(), `element`) || strings.Contains(logs.String(), `ref`) {
-		t.Errorf("the log names the markup or the TeX: %s", logs)
+	if len(recs) != 1 {
+		t.Fatalf("logged %v, want one warning", recs)
+	}
+	delete(recs[0], "time")
+	if !maps.Equal(recs[0], want) {
+		t.Errorf("logged %v, want %v", recs[0], want)
 	}
 }
 

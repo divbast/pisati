@@ -9,11 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/rivertype"
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
@@ -31,6 +31,15 @@ const RerenderBatch = 100
 // River's 5 min a try, so a batch of slow posts is drawn over several
 // tries rather than cut off and tried again whole.
 const RerenderTryLimit = 2 * time.Minute
+
+// The bounds on the retries of a rerender try that dropped a render whose
+// inputs changed while it ran: the job is tried again from the same place
+// after RerenderRetryDelay, doubling after each, at most RerenderMaxRetries
+// times; then it goes on past the row, which the change's own job draws.
+const (
+	RerenderRetryDelay = 5 * time.Second
+	RerenderMaxRetries = 5
+)
 
 // RerenderScope is which stored renders a rerender job draws again.
 // Its values are spelt as a job's arguments hold them. The zero
@@ -73,7 +82,7 @@ const (
 // account, blog or post the scope names (0 for stale and embeds), and
 // where the try starts: the part, and After, the last ID the try before
 // it drew. A job is queued once by its arguments while one with the same
-// waits or runs.
+// waits, and again while one runs.
 type RerenderArgs struct {
 	Scope RerenderScope `json:"scope"`
 	ID    int64         `json:"id"`
@@ -84,14 +93,10 @@ type RerenderArgs struct {
 // Kind returns rerender, the kind River runs RerenderWorker for.
 func (RerenderArgs) Kind() string { return "rerender" }
 
-// InsertOpts asks River to queue a job once by its arguments while one
-// with the same is available, scheduled, pending, retryable or running.
-func (RerenderArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
-		rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable,
-		rivertype.JobStateRunning, rivertype.JobStateScheduled,
-	}}}
-}
+// WaitingOnce has the job queued once by its arguments while one with the
+// same waits, but again while one runs: a change that commits as a job
+// draws its rows gets a job of its own (jobs.WaitingOnce).
+func (RerenderArgs) WaitingOnce() {}
 
 // check returns an error, a bug, for arguments no rerender job takes.
 func (a RerenderArgs) check() error {
@@ -148,9 +153,12 @@ func queueRerender(ctx context.Context, tx *sql.Tx, j Jobs, a RerenderArgs) erro
 // try, in the same transaction, while more remain. It renders outside the
 // transaction, then, inside it, reads each row again by its ID and stores
 // each render whose inputs still render the same: its text, its trust and
-// its stamp. When any changed meanwhile, the try stores the others and
-// the job is tried again from the same place, so that a change whose own
-// job River did not queue, as this one waits or runs, is drawn too.
+// its stamp. A row whose inputs changed meanwhile, and whose stored render
+// is not fresh for them, has the try store the others and the job tried
+// again from the same place, after RerenderRetryDelay, doubling, at most
+// RerenderMaxRetries times; after that the job goes on past it, as the
+// change queued a job of its own. A row whose stored render is fresh for
+// its new inputs, as a save stores one, is done.
 // A blog's CSS is rewritten again when the role it was rewritten for gives
 // another trust than its writer's.
 type RerenderWorker struct {
@@ -175,7 +183,20 @@ func (w *RerenderWorker) Work(ctx context.Context, j *river.Job[RerenderArgs]) e
 	if err := a.check(); err != nil {
 		return river.JobCancel(err)
 	}
-	return w.r.rerender(ctx, a)
+	return w.r.rerender(ctx, a, retriesOf(j.Metadata))
+}
+
+// retriesOf returns how many times River has snoozed the job whose
+// metadata is metadata: the count River keeps as snoozes, 0 when it has
+// none or it cannot be read.
+func retriesOf(metadata []byte) int {
+	var m struct {
+		Snoozes int `json:"snoozes"`
+	}
+	if err := json.Unmarshal(metadata, &m); err != nil {
+		return 0
+	}
+	return m.Snoozes
 }
 
 // revisionFields are what renders a revision again, as the queries that
@@ -336,7 +357,7 @@ type renderedBlog struct {
 
 // rerender runs one try of a rerender job with arguments a: see
 // RerenderWorker.
-func (r *Renderer) rerender(ctx context.Context, a RerenderArgs) error {
+func (r *Renderer) rerender(ctx context.Context, a RerenderArgs, retries int) error {
 	var read batch
 	var embeds render.EmbedHosts
 	if err := r.store.InReadTx(ctx, func(q *storedb.Queries) error {
@@ -361,14 +382,14 @@ func (r *Renderer) rerender(ctx context.Context, a RerenderArgs) error {
 	next, more := nextTry(a, read, revs, blogs)
 	again := false
 	if err := inSQLTx(ctx, r.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
-		n, dropped, err := storeRenders(ctx, q, embeds, revs, blogs)
+		n, stale, err := storeRenders(ctx, q, embeds, revs, blogs)
 		if err != nil {
 			return err
 		}
-		// A render dropped because its inputs changed is drawn again by
-		// this same job, from the same place: the job the change queued
-		// may be this one, which River does not queue twice.
-		again = dropped || (more && next == a)
+		// A render dropped because its inputs changed, and stale for them,
+		// is drawn again by this same job, from the same place, a bounded
+		// number of times; past them, the change's own job draws it.
+		again = (stale && retries < RerenderMaxRetries) || (more && next == a)
 		if more && !again {
 			if err := queueRerender(ctx, tx, jobs.Running{}, next); err != nil {
 				return err
@@ -383,7 +404,7 @@ func (r *Renderer) rerender(ctx context.Context, a RerenderArgs) error {
 		return err
 	}
 	if again {
-		return river.JobSnooze(0)
+		return river.JobSnooze(RerenderRetryDelay << min(retries, RerenderMaxRetries))
 	}
 	return nil
 }
@@ -487,7 +508,8 @@ func (in blogInput) keyOf(embeds render.EmbedHosts) blogKey {
 // still render as they did when it was drawn under embeds, reading each
 // row again by its ID and the embed hosts again, in the write
 // transaction. It returns how many it stored, and whether it dropped any
-// whose inputs changed. A row deleted since is neither.
+// whose inputs changed and whose stored render is not fresh for them. A
+// row deleted since is neither.
 func storeRenders(ctx context.Context, q *storedb.Queries, embeds render.EmbedHosts, revs []renderedRevision,
 	blogs []renderedBlog,
 ) (int, bool, error) {
@@ -504,8 +526,12 @@ func storeRenders(ctx context.Context, q *storedb.Queries, embeds render.EmbedHo
 		if err != nil {
 			return 0, false, fmt.Errorf("a revision drawn again cannot be read from the database: %w", err)
 		}
-		if revisionInput(row).keyOf(now) != rev.in.keyOf(embeds) {
-			dropped = true
+		if key := revisionInput(row).keyOf(now); key != rev.in.keyOf(embeds) {
+			fresh, err := revisionFresh(ctx, q, rev.in.ID, row.WriterRole, key.stamp)
+			if err != nil {
+				return 0, false, err
+			}
+			dropped = dropped || !fresh
 			continue
 		}
 		// What the render was made for, now: a role of the same trust is
@@ -524,8 +550,12 @@ func storeRenders(ctx context.Context, q *storedb.Queries, embeds render.EmbedHo
 		if err != nil {
 			return 0, false, fmt.Errorf("a blog drawn again cannot be read from the database: %w", err)
 		}
-		if blogInput(row).keyOf(now) != b.in.keyOf(embeds) {
-			dropped = true
+		if key := blogInput(row).keyOf(now); key != b.in.keyOf(embeds) {
+			fresh, err := blogFresh(ctx, q, b.in.ID, row.WriterRole, key.stamp)
+			if err != nil {
+				return 0, false, err
+			}
+			dropped = dropped || !fresh
 			continue
 		}
 		b.in.WriterRole = row.WriterRole
@@ -535,6 +565,49 @@ func storeRenders(ctx context.Context, q *storedb.Queries, embeds render.EmbedHo
 		stored++
 	}
 	return stored, dropped, nil
+}
+
+// revisionFresh reports whether the render stored for the revision id is
+// fresh, by Fresh's rule, for its writer's role now, writer, and the stamp
+// a render made now would have, current.
+func revisionFresh(ctx context.Context, q *storedb.Queries, id int64, writer string, current Stamp) (bool, error) {
+	made, err := q.RevisionRenderMade(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("a revision's render cannot be read from the database: %w", err)
+	}
+	return freshAs(made.RendererVersion, made.RenderedRole, made.RenderStamp, writer, current), nil
+}
+
+// blogFresh reports whether the texts stored for the blog id are fresh,
+// by Fresh's rule, for its writer's role now, writer, and the stamp texts
+// made now would have, current, and its CSS, if any, rewritten for the
+// writer's trust.
+func blogFresh(ctx context.Context, q *storedb.Queries, id int64, writer string, current Stamp) (bool, error) {
+	made, err := q.BlogRenderMade(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("a blog's render cannot be read from the database: %w", err)
+	}
+	if made.CssRole.Valid && trustOfRole(made.CssRole.String) != trustOfRole(writer) {
+		return false, nil
+	}
+	return freshAs(made.RendererVersion, made.RenderedRole, made.RenderStamp, writer, current), nil
+}
+
+// freshAs is fresh for a render as the database spells what made it: a
+// role it cannot read is never fresh.
+func freshAs(version int64, role, stamp, writer string, current Stamp) bool {
+	made, err := account.ParseRole(role)
+	if err != nil {
+		return false
+	}
+	now, err := account.ParseRole(writer)
+	if err != nil {
+		return false
+	}
+	if version < 0 || version > math.MaxUint32 {
+		return false
+	}
+	return fresh(render.Version(version), made, Stamp{s: stamp}, now, current)
 }
 
 // blogsAfter returns the ID a try with arguments a reads its blogs
@@ -776,8 +849,8 @@ func origins(list []render.Origin) string {
 
 // QueueStale queues, through j, the job that draws again every render an
 // older renderer made, when the database holds any, and logs how many.
-// It is queued once by its arguments: a start while one waits or runs
-// queues no second, and logs nothing.
+// It is queued once by its arguments while one waits: a start while one
+// waits queues no second, and logs nothing.
 func (r *Renderer) QueueStale(ctx context.Context, j Jobs) error {
 	return inSQLTx(ctx, r.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
 		stale, err := q.CountStaleRenders(ctx, int64(render.CurrentVersion))

@@ -445,7 +445,7 @@ func TestRerenderThroughSameTrustChange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, logs := newRenderer(t, s)
 		onceAfterRow(t, r, execCtx(s, `UPDATE users SET role = 'admin' WHERE id = ?`, fay.user))
-		runStale(t, s, r, 5*time.Second)
+		runStale(t, s, r, time.Minute)
 		// What the render depends on held, so the one try stored it all.
 		if tries := logRecords(t, logs, "posts were drawn again"); len(tries) != 1 || tries[0]["rendered"] != float64(4) {
 			t.Errorf("logged %v, want one try storing the 3 revisions and the blog", tries)
@@ -463,7 +463,7 @@ func TestRerenderThroughDemotion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, _ := newRenderer(t, s)
 		onceAfterRow(t, r, execCtx(s, `UPDATE users SET role = 'user' WHERE id = ?`, gus.user))
-		runStale(t, s, r, 5*time.Second)
+		runStale(t, s, r, time.Minute)
 	})
 	wantAllDrawn(t, s, revs, app.RenderStamp(render.TrustSafe, render.MathsOff, starterHosts(t)), wantSafe)
 }
@@ -485,7 +485,7 @@ func TestRerenderThroughEmbedChange(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, _ := newRenderer(t, s)
 		onceAfterRow(t, r, execCtx(s, `INSERT INTO embed_hosts (host) VALUES ('media.example.org')`))
-		runStale(t, s, r, 5*time.Second)
+		runStale(t, s, r, time.Minute)
 	})
 	wantAllDrawn(t, s, halRevs, app.RenderStamp(render.TrustSafe, render.MathsOff, after), wantSafe)
 	wantAllDrawn(t, s, idaRevs, app.RenderStamp(render.TrustRich, render.MathsOff, after), wantRich)
@@ -511,4 +511,105 @@ func TestRerenderTryStopsAtItsDeadline(t *testing.T) {
 		}
 	})
 	wantAllDrawn(t, s, revs, app.RenderStamp(render.TrustSafe, render.MathsOff, starterHosts(t)), wantSafe)
+}
+
+func TestChangeWhileRunningGetsItsOwnJob(t *testing.T) {
+	s, _ := newStore(t)
+	kit, _ := staleWriter(t, s, "kit", account.RoleUser, 2)
+	args := app.RerenderArgs{Scope: app.RerenderUser, ID: kit.user}
+	synctest.Test(t, func(t *testing.T) {
+		r, _ := newRenderer(t, s)
+		c := newRerenderJobs(t, s, r)
+		// A change that commits while the job runs queues the job with
+		// the same arguments: it must be queued, and run.
+		onceAfterRow(t, r, func(ctx context.Context) error {
+			return s.InSQLTx(ctx, func(tx *sql.Tx, _ *storedb.Queries) error {
+				queued, err := c.InsertTx(ctx, tx, args)
+				if !queued && err == nil {
+					t.Error("the change's job was not queued while the job ran")
+				}
+				return err
+			})
+		})
+		queue(t, s, c, args)
+		runJobs(t, c, 5*time.Second)
+	})
+	all := rerenderJobs(t, s)
+	if len(all) != 2 {
+		t.Fatalf("jobs %+v, want the first and the change's", all)
+	}
+	for _, j := range all {
+		if j.state != "completed" || j.args != args {
+			t.Errorf("the job %s is %s, want %s completed", describe(j.args), j.state, describe(args))
+		}
+	}
+}
+
+func TestDroppedButFreshCountsAsDone(t *testing.T) {
+	s, _ := newStore(t)
+	lou := addWriter(t, s, "lou", account.RoleUser, render.MathsOff)
+	fresh := app.BlogTextsStamp(render.TrustSafe, starterHosts(t)).String()
+	synctest.Test(t, func(t *testing.T) {
+		r, logs := newRenderer(t, s)
+		// Lou saves the blog's settings while the job draws it: the save
+		// stores its own render, fresh for the new text.
+		onceAfterRow(t, r, execCtx(s, `UPDATE blogs SET description = 'New', description_html = '<p>new</p>',
+			renderer_version = ?, render_stamp = ?, rendered_role = 'user' WHERE id = ?`, render.CurrentVersion, fresh,
+			lou.blog))
+		c := newRerenderJobs(t, s, r)
+		queue(t, s, c, app.RerenderArgs{Scope: app.RerenderBlog, ID: lou.blog})
+		runJobs(t, c, 5*time.Second)
+		if tries := logRecords(t, logs, "posts were drawn again"); len(tries) != 1 || tries[0]["left"] != false {
+			t.Errorf("logged %v, want one try, with nothing left", tries)
+		}
+	})
+	if n := count(t, s, `SELECT count(*) FROM blogs WHERE id = ? AND description_html = '<p>new</p>'`, lou.blog); n != 1 {
+		t.Error("the save's own render was overwritten")
+	}
+}
+
+func TestWriterSavingEveryTryCannotHoldTheJob(t *testing.T) {
+	s, _ := newStore(t)
+	max := addWriter(t, s, "max", account.RoleUser, render.MathsOff)
+	synctest.Test(t, func(t *testing.T) {
+		r, logs := newRenderer(t, s)
+		// Max saves the blog's settings during every try, and the save's
+		// render is stale (it waits for its own job).
+		saves := 0
+		app.SetAfterRow(r, func(ctx context.Context) {
+			saves++
+			if _, err := s.DB().ExecContext(ctx, `UPDATE blogs SET description = ? WHERE id = ?`,
+				"Save "+strconv.Itoa(saves), max.blog); err != nil {
+				t.Error(err)
+			}
+		})
+		c := newRerenderJobs(t, s, r)
+		queue(t, s, c, app.RerenderArgs{Scope: app.RerenderStale})
+		runJobs(t, c, time.Hour)
+		tries := logRecords(t, logs, "posts were drawn again")
+		if len(tries) != app.RerenderMaxRetries+1 {
+			t.Fatalf("logged %d tries, want the first and %d retries", len(tries), app.RerenderMaxRetries)
+		}
+		// Each retry waits twice as long as the one before.
+		at := func(i int) time.Time {
+			stamp, ok := tries[i]["time"].(string)
+			if !ok {
+				t.Fatalf("try %d logged no time: %v", i, tries[i])
+			}
+			v, err := time.Parse(time.RFC3339Nano, stamp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v
+		}
+		for i := 1; i < len(tries); i++ {
+			if wait, want := at(i).Sub(at(i-1)), app.RerenderRetryDelay<<(i-1); wait < want {
+				t.Errorf("retry %d came %v after the try before, want at least %v", i, wait, want)
+			}
+		}
+		all := rerenderJobs(t, s)
+		if len(all) != 1 || all[0].state != "completed" {
+			t.Errorf("jobs %+v, want the one, completed", all)
+		}
+	})
 }

@@ -195,6 +195,21 @@ CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
 WHERE b.id = sqlc.arg(id);
 
+-- name: RevisionRenderMade :one
+-- RevisionRenderMade returns what the render stored for the revision id
+-- was made by and for: the renderer's version, the writer's role and the
+-- stamp of its other inputs.
+SELECT renderer_version, rendered_role, render_stamp FROM revisions WHERE id = ?;
+
+-- name: BlogRenderMade :one
+-- BlogRenderMade returns what the rendered description and signature of
+-- the blog id were made by and for, as RevisionRenderMade does, and the
+-- role its CSS was rewritten for, NULL when it has no CSS row.
+SELECT b.renderer_version, b.rendered_role, b.render_stamp, c.rewritten_role AS css_role
+FROM blogs AS b
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.id = ?;
+
 -- name: CountStaleRenders :one
 -- CountStaleRenders returns how many revisions, and blogs' descriptions
 -- and signatures, a renderer older than version rendered.

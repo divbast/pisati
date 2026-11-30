@@ -291,7 +291,8 @@ func settle(t *testing.T) {
 var errElided = errors.New("a goroutine still runs, too deep in calls for goleak to read its trace")
 
 // findLeaks returns goleak's error for the goroutines running now, nil
-// for none, or errElided when goleak could not read one's trace. A
+// for none, or errElided, with goleak's words, when goleak could not read
+// one's trace. A
 // goroutine's stack may grow between any check and goleak's own read, so
 // goleak's panic itself is what is caught.
 func findLeaks() (err error) {
@@ -300,7 +301,7 @@ func findLeaks() (err error) {
 			if !strings.Contains(fmt.Sprint(r), "frames elided") {
 				panic(r)
 			}
-			err = errElided
+			err = fmt.Errorf("%w: %v", errElided, r)
 		}
 	}()
 	return goleak.Find(ignoreProxy)

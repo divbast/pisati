@@ -145,3 +145,60 @@ func TestRunningOutsideAWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// waitingArgs are a kind of job queued once by its arguments while one
+// waits, but not while one runs.
+type waitingArgs struct {
+	N int `json:"n"`
+}
+
+func (waitingArgs) Kind() string { return "test.waiting" }
+
+func (waitingArgs) WaitingOnce() {}
+
+func TestWaitingOnceQueuesWhileOneRuns(t *testing.T) {
+	s := newStore(t)
+	ws := registry{}.workers(t)
+	if err := river.AddWorkerSafely(ws, &worker[waitingArgs]{work: func(context.Context, *river.Job[waitingArgs]) error {
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := newLogger()
+	c, err := jobs.New(jobs.Deps{Store: s, Workers: ws, Clock: time.Now, Rand: half, Log: log, Options: jobs.DefaultOptions()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := insert(t, s, c, waitingArgs{N: 1}); !q[0] {
+		t.Fatal("the first job was not queued")
+	}
+	if q := insert(t, s, c, waitingArgs{N: 1}, waitingArgs{N: 2}); q[0] || !q[1] {
+		t.Errorf("queued %v, want the same arguments skipped while one waits, and others queued", q)
+	}
+	// Once the first runs, the same arguments are queued again: a change
+	// made while a job runs gets a job of its own.
+	if _, err := s.DB().ExecContext(t.Context(), `UPDATE river_job SET state = 'running' WHERE kind = 'test.waiting'
+		AND json_extract(args, '$.n') = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if q := insert(t, s, c, waitingArgs{N: 1}); !q[0] {
+		t.Error("the same arguments as a running job were not queued")
+	}
+	if q := insert(t, s, c, waitingArgs{N: 1}); q[0] {
+		t.Error("the same arguments were queued twice while one waits")
+	}
+	// Through InsertTxAt, the same.
+	ctx := t.Context()
+	if err := s.InSQLTx(ctx, func(tx *sql.Tx, _ *storedb.Queries) error {
+		queued, err := c.InsertTxAt(ctx, tx, waitingArgs{N: 2}, time.Now().Add(time.Hour))
+		if queued {
+			t.Error("InsertTxAt queued the same arguments while one waits")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(jobRows(t, s)); n != 3 {
+		t.Errorf("%d jobs, want 3", n)
+	}
+}

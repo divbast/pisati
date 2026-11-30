@@ -4,6 +4,8 @@
 package main
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -38,5 +40,20 @@ func TestSettleWaitsForDeepStacks(t *testing.T) {
 	case <-done:
 	default:
 		t.Fatal("settle returned while the deep goroutine still ran")
+	}
+}
+
+// TestFindLeaksKeepsWhyItCouldNotRead: the error for a trace goleak could
+// not read is errElided, with goleak's own words beside it.
+func TestFindLeaksKeepsWhyItCouldNotRead(t *testing.T) {
+	release := make(chan struct{})
+	done := make(chan int, 1)
+	go func() { done <- deepThenWait(500, release) }()
+	time.Sleep(100 * time.Millisecond)
+	err := findLeaks()
+	close(release)
+	<-done
+	if !errors.Is(err, errElided) || !strings.Contains(err.Error(), "frames elided") {
+		t.Errorf("findLeaks = %v, want errElided with goleak's reason", err)
 	}
 }

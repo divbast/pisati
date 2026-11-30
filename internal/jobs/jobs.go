@@ -22,6 +22,7 @@ package jobs
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -350,6 +351,15 @@ func insertTx(ctx context.Context, rc *river.Client[*sql.Tx], tx *sql.Tx, args r
 		return false, explain.New(ErrInvalid, "jobs.Client.InsertTx was given no transaction for a %s job, which is a "+
 			"bug in Pisati", args.Kind())
 	}
+	if _, once := args.(WaitingOnce); once {
+		waiting, err := waitingWith(ctx, tx, args)
+		if err != nil {
+			return false, err
+		}
+		if waiting {
+			return false, nil
+		}
+	}
 	res, err := rc.InsertTx(ctx, tx, args, opts)
 	if unknown, ok := errors.AsType[*rivertype.UnknownJobKindError](err); ok {
 		return false, explain.New(errors.Join(ErrInvalid, unknown), "Pisati cannot queue a %s job, as no worker for "+
@@ -359,4 +369,34 @@ func insertTx(ctx context.Context, rc *river.Client[*sql.Tx], tx *sql.Tx, args r
 		return false, explain.Wrap(err, "Pisati cannot queue a %s job", args.Kind())
 	}
 	return !res.UniqueSkippedAsDuplicate, nil
+}
+
+// WaitingOnce marks job arguments that are queued once by their kind and
+// arguments while a job of them waits, as River's unique jobs are, but
+// not while one runs: a change that commits while such a job runs, after
+// the job has read what the change touches, gets a job of its own. River's
+// own uniqueness always counts a running job, which is why this is
+// Pisati's. The check is made in the inserting transaction, which holds
+// the database's write lock, so two inserts never both pass it.
+type WaitingOnce interface {
+	river.JobArgs
+	// WaitingOnce marks the type; it does nothing.
+	WaitingOnce()
+}
+
+// waitingWith reports whether a job of args' kind and arguments waits in
+// the job tables, as tx sees them: available, scheduled, pending or
+// retryable.
+func waitingWith(ctx context.Context, tx *sql.Tx, args river.JobArgs) (bool, error) {
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return false, explain.Wrap(err, "Pisati cannot write the arguments of a %s job as JSON", args.Kind())
+	}
+	var waiting bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM river_job WHERE kind = ?
+		AND state IN ('available', 'scheduled', 'pending', 'retryable') AND json(args) = json(?))`, args.Kind(),
+		string(encoded)).Scan(&waiting); err != nil {
+		return false, explain.Wrap(err, "Pisati cannot tell whether a %s job waits already", args.Kind())
+	}
+	return waiting, nil
 }

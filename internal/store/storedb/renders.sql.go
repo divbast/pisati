@@ -136,6 +136,35 @@ func (q *Queries) BlogInputByID(ctx context.Context, id int64) (BlogInputByIDRow
 	return i, err
 }
 
+const blogRenderMade = `-- name: BlogRenderMade :one
+SELECT b.renderer_version, b.rendered_role, b.render_stamp, c.rewritten_role AS css_role
+FROM blogs AS b
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.id = ?
+`
+
+type BlogRenderMadeRow struct {
+	RendererVersion int64
+	RenderedRole    string
+	RenderStamp     string
+	CssRole         sql.NullString
+}
+
+// BlogRenderMade returns what the rendered description and signature of
+// the blog id were made by and for, as RevisionRenderMade does, and the
+// role its CSS was rewritten for, NULL when it has no CSS row.
+func (q *Queries) BlogRenderMade(ctx context.Context, id int64) (BlogRenderMadeRow, error) {
+	row := q.db.QueryRowContext(ctx, blogRenderMade, id)
+	var i BlogRenderMadeRow
+	err := row.Scan(
+		&i.RendererVersion,
+		&i.RenderedRole,
+		&i.RenderStamp,
+		&i.CssRole,
+	)
+	return i, err
+}
+
 const blogRevisionInputs = `-- name: BlogRevisionInputs :many
 SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
@@ -334,6 +363,26 @@ func (q *Queries) RevisionInputByID(ctx context.Context, id int64) (RevisionInpu
 		&i.Maths,
 		&i.WriterRole,
 	)
+	return i, err
+}
+
+const revisionRenderMade = `-- name: RevisionRenderMade :one
+SELECT renderer_version, rendered_role, render_stamp FROM revisions WHERE id = ?
+`
+
+type RevisionRenderMadeRow struct {
+	RendererVersion int64
+	RenderedRole    string
+	RenderStamp     string
+}
+
+// RevisionRenderMade returns what the render stored for the revision id
+// was made by and for: the renderer's version, the writer's role and the
+// stamp of its other inputs.
+func (q *Queries) RevisionRenderMade(ctx context.Context, id int64) (RevisionRenderMadeRow, error) {
+	row := q.db.QueryRowContext(ctx, revisionRenderMade, id)
+	var i RevisionRenderMadeRow
+	err := row.Scan(&i.RendererVersion, &i.RenderedRole, &i.RenderStamp)
 	return i, err
 }
 
