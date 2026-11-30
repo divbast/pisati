@@ -36,6 +36,7 @@ var siteTables = map[string]string{
 	"security_log_key":    "the key every security log is chained under",
 	"keyset":              "the data keys",
 	"goose_db_version":    "the schema's versions",
+	"embed_hosts":         "the hosts every safe-set post may embed from",
 }
 
 // isRiverTable reports whether name is one of River's own job tables,
@@ -155,7 +156,9 @@ func (p *pisati) tableRows(table string) []row {
 // password, an app and its recovery codes, a passkey, a link to the
 // provider, an invite of its own, a one-time link, a flow, a browser it
 // signed in from, a notice, two sessions, one of which dismissed the
-// notice, and its security log. It returns the cookie of a session.
+// notice, its security log, and a blog with its CSS and a post, which
+// has a revision, a working render, a slug, a tag and a share link. It
+// returns the cookie of a session.
 func (p *pisati) holds(a account.Account) *http.Cookie {
 	p.t.Helper()
 	p.password(a, "a passphrase of some length")
@@ -196,6 +199,30 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 		VALUES (?, ?, 'method-changed', ?, ?)`, notice, a.ID, now, later)
 	p.exec(`INSERT INTO notice_dismissals (notice_id, session_id)
 		SELECT n.id, s.id FROM notices AS n, sessions AS s WHERE n.public_id = ? AND s.user_id = ? LIMIT 1`, notice, a.ID)
+	blog, post := public(), public()
+	p.exec(`INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, rendered_role, created_at)
+		VALUES (?, ?, ?, 'A blog', 'unlisted', 1, 'user', ?)`, blog, a.ID, "b"+blog[:12], now)
+	p.exec(`INSERT INTO blog_css (blog_id, source, rewritten, hash, remote_fonts, rewritten_role, updated_at)
+		SELECT id, 'p { color: red }', '', ?, 0, 'user', ? FROM blogs WHERE public_id = ?`,
+		fmt.Sprintf("%x", hash("css")), now, blog)
+	p.exec(`INSERT INTO posts (public_id, blog_id, kind, state, slug, body, lang, dir, created_at, updated_at)
+		SELECT ?, id, 'post', 'draft', 'a-post', 'The text of a post.', 'en', 'auto', ?, ? FROM blogs WHERE public_id = ?`,
+		post, now, now, blog)
+	render := `'<p>The text of a post.</p>', 'The text of a post.', 'The text of a post.', '["Go"]', 0, 0, 0, 0, 0, 1, 'user'`
+	p.exec(`INSERT INTO revisions (post_id, number, role, title, body, font, lang, dir, saved_at, html, summary,
+		display_title, tags, needs_maths, needs_code, needs_styles, signature_hidden, maths_failed, renderer_version,
+		rendered_role, render_stamp)
+		SELECT id, 1, 'saved', '', body, 'serif', 'en', 'auto', ?, `+render+`, 'stamp' FROM posts WHERE public_id = ?`,
+		now, post)
+	p.exec(`INSERT INTO working_renders (post_id, version, stamp, html, summary, display_title, tags, needs_maths,
+		needs_code, needs_styles, signature_hidden, maths_failed, renderer_version, rendered_role)
+		SELECT id, 1, 'stamp', `+render+` FROM posts WHERE public_id = ?`, post)
+	p.exec(`INSERT INTO post_slugs (blog_id, slug, post_id, current, made_at)
+		SELECT blog_id, slug, id, 1, ? FROM posts WHERE public_id = ?`, now, post)
+	p.exec(`INSERT INTO post_tags (post_id, blog_id, tag_key, written)
+		SELECT id, blog_id, 'go', 'Go' FROM posts WHERE public_id = ?`, post)
+	p.exec(`INSERT INTO share_links (post_id, token_hash, created_at, expires_at)
+		SELECT id, ?, ?, ? FROM posts WHERE public_id = ?`, hash("share"), now, later, post)
 	return c
 }
 

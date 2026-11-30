@@ -8,6 +8,42 @@ import (
 	"database/sql"
 )
 
+type Blog struct {
+	ID              int64
+	PublicID        string
+	UserID          int64
+	Name            string
+	Title           string
+	Description     string
+	DescriptionHtml string
+	Visibility      string
+	PasswordHash    sql.NullString
+	Format          string
+	Lang            string
+	Dir             string
+	TimeZone        string
+	Maths           int64
+	Signature       string
+	SignatureHtml   string
+	AccentHue       int64
+	Width           string
+	Scheme          string
+	VerificationUrl sql.NullString
+	RendererVersion int64
+	RenderedRole    string
+	CreatedAt       int64
+}
+
+type BlogCss struct {
+	BlogID        int64
+	Source        string
+	Rewritten     string
+	Hash          string
+	RemoteFonts   int64
+	RewrittenRole string
+	UpdatedAt     int64
+}
+
 type DeviceCookie struct {
 	TokenHash    []byte
 	UserID       int64
@@ -15,6 +51,10 @@ type DeviceCookie struct {
 	LastFailedAt sql.NullInt64
 	CreatedAt    int64
 	ExpiresAt    int64
+}
+
+type EmbedHost struct {
+	Host string
 }
 
 type EndedSession struct {
@@ -120,9 +160,74 @@ type PasswordPepper struct {
 	Sealed []byte
 }
 
+type Post struct {
+	ID            int64
+	PublicID      string
+	BlogID        int64
+	Kind          string
+	State         string
+	Slug          string
+	WriterDate    sql.NullInt64
+	ScheduledAt   sql.NullInt64
+	FirstPublicAt sql.NullInt64
+	MenuPlace     sql.NullInt64
+	CreateKey     []byte
+	Title         string
+	Body          string
+	Font          string
+	Lang          string
+	Dir           string
+	Version       int64
+	CreatedAt     int64
+	UpdatedAt     int64
+}
+
+type PostSlug struct {
+	BlogID  int64
+	Slug    string
+	PostID  int64
+	Current int64
+	MadeAt  int64
+}
+
+type PostTag struct {
+	PostID  int64
+	BlogID  int64
+	TagKey  string
+	Written string
+}
+
 type RecoveryCode struct {
 	UserID   int64
 	CodeHash []byte
+}
+
+type Revision struct {
+	ID              int64
+	PostID          int64
+	Number          int64
+	Role            string
+	Title           string
+	Body            string
+	Font            string
+	Lang            string
+	Dir             string
+	SavedAt         int64
+	Html            string
+	ExcerptHtml     sql.NullString
+	Summary         string
+	DisplayTitle    string
+	Tags            string
+	NeedsMaths      int64
+	NeedsCode       int64
+	NeedsStyles     int64
+	FrameOrigins    string
+	MediaOrigins    string
+	SignatureHidden int64
+	MathsFailed     int64
+	RendererVersion int64
+	RenderedRole    string
+	RenderStamp     string
 }
 
 type SecurityEvent struct {
@@ -164,10 +269,19 @@ type Session struct {
 	ExpiresAt    int64
 }
 
+type ShareLink struct {
+	PostID    int64
+	TokenHash []byte
+	CreatedAt int64
+	ExpiresAt int64
+}
+
 type SiteSetting struct {
-	ID           int64
-	SignupMode   string
-	InviteMakers string
+	ID                int64
+	SignupMode        string
+	InviteMakers      string
+	BlogsPerAccount   int64
+	DefaultVisibility string
 }
 
 type ThrottleKey struct {
@@ -201,4 +315,24 @@ type User struct {
 
 type UsernameTombstone struct {
 	Username string
+}
+
+type WorkingRender struct {
+	PostID          int64
+	Version         int64
+	Stamp           string
+	Html            string
+	ExcerptHtml     sql.NullString
+	Summary         string
+	DisplayTitle    string
+	Tags            string
+	NeedsMaths      int64
+	NeedsCode       int64
+	NeedsStyles     int64
+	FrameOrigins    string
+	MediaOrigins    string
+	SignatureHidden int64
+	MathsFailed     int64
+	RendererVersion int64
+	RenderedRole    string
 }

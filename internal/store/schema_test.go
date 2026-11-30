@@ -113,7 +113,7 @@ func TestMigrateToAccounts(t *testing.T) {
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			t.Fatal(err)
 		}
-		if want := []string{"id", "signup_mode", "invite_makers"}; !slices.Equal(columns, want) {
+		if want := []string{"id", "signup_mode", "invite_makers", "blogs_per_account", "default_visibility"}; !slices.Equal(columns, want) {
 			t.Errorf("site_settings has the columns %q, want %q", columns, want)
 		}
 		if _, err := s.DB().ExecContext(ctx, `INSERT INTO site_settings (id) VALUES (2)`); err == nil {

@@ -4,8 +4,13 @@
 package store_test
 
 import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,8 +19,13 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
 )
 
 // newestVersion is the version of Pisati's newest migration.
@@ -197,6 +207,27 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"ended_sessions_by_end":        "index",
 		"sessions_ended":               "trigger",
 		"sessions_given_new_ids":       "trigger",
+		"blogs":                        "strict table",
+		"blogs_by_user":                "index",
+		"blogs_by_renderer":            "index",
+		"blog_css":                     "strict table",
+		"blog_css_by_hash":             "index",
+		"posts":                        "strict table",
+		"posts_by_blog":                "index",
+		"posts_by_schedule":            "index",
+		"revisions":                    "strict table",
+		"revisions_one_public":         "index",
+		"revisions_one_scheduled":      "index",
+		"revisions_by_renderer":        "index",
+		"working_renders":              "strict table",
+		"post_slugs":                   "strict table",
+		"post_slugs_one_current":       "index",
+		"post_slugs_by_post":           "index",
+		"post_tags":                    "strict table",
+		"post_tags_by_blog":            "index",
+		"share_links":                  "strict table",
+		"share_links_by_expiry":        "index",
+		"embed_hosts":                  "strict table",
 	}
 	if got := tables(t, s); !maps.Equal(got, want) {
 		t.Errorf("schema = %v, want %v", got, want)
@@ -373,4 +404,664 @@ func TestDatabasePath(t *testing.T) {
 	if got, want := store.DatabasePath(stateDir(t, "/var/lib/pisati")), "/var/lib/pisati/pisati.db"; got != want {
 		t.Errorf("DatabasePath = %s, want %s", got, want)
 	}
+}
+
+// row is one row of a table, its values by column.
+type row map[string]any
+
+// with returns a copy of r with each of over's columns set to its value;
+// a nil value leaves the column out, so that it takes its default.
+func (r row) with(over row) row {
+	out := maps.Clone(r)
+	for col, v := range over {
+		if v == nil {
+			delete(out, col)
+			continue
+		}
+		out[col] = v
+	}
+	return out
+}
+
+// insertRow stores r in table.
+func insertRow(t *testing.T, s *store.Store, table string, r row) error {
+	t.Helper()
+	cols := slices.Sorted(maps.Keys(r))
+	args := make([]any, len(cols))
+	for i, col := range cols {
+		args[i] = r[col]
+	}
+	query := "INSERT INTO " + table + " (" + strings.Join(cols, ", ") + ") VALUES (" +
+		strings.TrimSuffix(strings.Repeat("?, ", len(cols)), ", ") + ")"
+	_, err := s.DB().ExecContext(t.Context(), query, args...)
+	return err
+}
+
+// mustInsert stores r in table, failing the test if it cannot.
+func mustInsert(t *testing.T, s *store.Store, table string, r row) {
+	t.Helper()
+	if err := insertRow(t, s, table, r); err != nil {
+		t.Fatalf("a row of %s: %v", table, err)
+	}
+}
+
+// blogRow is a blog of the account user, named name, unlisted, with
+// every other column at its default.
+func blogRow(id, user int64, name string) row {
+	return row{
+		"id": id, "public_id": "blog-" + name, "user_id": user, "name": name, "title": name,
+		"visibility": "unlisted", "renderer_version": 1, "rendered_role": "user", "created_at": 1,
+	}
+}
+
+// postRow is a draft post of the blog blog, whose slug is its public ID.
+func postRow(id, blog int64, publicID string) row {
+	return row{
+		"id": id, "public_id": publicID, "blog_id": blog, "kind": "post", "state": "draft", "slug": publicID,
+		"lang": "en", "dir": "auto", "created_at": 1, "updated_at": 1,
+	}
+}
+
+// renderColumns are the columns of a render, as revisions and
+// working_renders both hold them.
+func renderColumns() row {
+	return row{
+		"html": "<p>x</p>", "summary": "x", "display_title": "x", "tags": `["Go"]`, "needs_maths": 0,
+		"needs_code": 0, "needs_styles": 0, "signature_hidden": 0, "maths_failed": 0, "renderer_version": 1,
+		"rendered_role": "user",
+	}
+}
+
+// revisionRow is the revision numbered number of the post post, of the
+// role role.
+func revisionRow(post, number int64, role string) row {
+	return renderColumns().with(row{
+		"post_id": post, "number": number, "role": role, "title": "", "body": "x", "font": "serif", "lang": "en",
+		"dir": "auto", "saved_at": 1, "render_stamp": "1:user:off:none",
+	})
+}
+
+// workingRenderRow is the render of the post post's working copy.
+func workingRenderRow(post int64) row {
+	return renderColumns().with(row{"post_id": post, "version": 1, "stamp": "1:user:off:none"})
+}
+
+// tokenHash is a test's stand-in for the SHA-256 of a share token.
+func tokenHash(name string) []byte {
+	sum := sha256.Sum256([]byte("share " + name))
+	return sum[:]
+}
+
+// cssRow is the CSS of the blog blog, with no custom CSS.
+func cssRow(blog int64) row {
+	return row{
+		"blog_id": blog, "source": "", "rewritten": "", "hash": strings.Repeat("a", 64), "remote_fonts": 0,
+		"rewritten_role": "user", "updated_at": 1,
+	}
+}
+
+func TestMigrateToBlogs(t *testing.T) {
+	path := dbPath(t)
+	s := openStore(t, path)
+	if from, to, err := migrate(t, s, path); err != nil || from != 0 || to != 3 {
+		t.Fatalf("Migrate = %d, %d, %v; want 0, 3, nil", from, to, err)
+	}
+
+	t.Run("the site's blog settings start as the defaults", func(t *testing.T) {
+		ctx := t.Context()
+		var perAccount int
+		var visibility string
+		if err := s.DB().QueryRowContext(ctx, `SELECT blogs_per_account, default_visibility FROM site_settings WHERE id = 1`).
+			Scan(&perAccount, &visibility); err != nil {
+			t.Fatal(err)
+		}
+		if perAccount != 1 || visibility != "unlisted" {
+			t.Errorf("settings = %d, %s; want 1, unlisted", perAccount, visibility)
+		}
+		for _, bad := range []string{
+			`UPDATE site_settings SET blogs_per_account = 0`,
+			`UPDATE site_settings SET blogs_per_account = 11`,
+			`UPDATE site_settings SET default_visibility = 'secret'`,
+		} {
+			if _, err := s.DB().ExecContext(ctx, bad); err == nil {
+				t.Errorf("%s: stored", bad)
+			}
+		}
+		for _, good := range []string{
+			`UPDATE site_settings SET blogs_per_account = 10, default_visibility = 'password'`,
+			`UPDATE site_settings SET blogs_per_account = 1, default_visibility = 'unlisted'`,
+		} {
+			exec(t, s, good)
+		}
+	})
+
+	t.Run("the embed hosts start as the starter list", func(t *testing.T) {
+		ctx := t.Context()
+		rows, err := s.DB().QueryContext(ctx, `SELECT host FROM embed_hosts ORDER BY host`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for rows.Next() {
+			var h string
+			if err := rows.Scan(&h); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, h)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		for _, h := range render.StarterEmbedHosts() {
+			want = append(want, h.String())
+		}
+		slices.Sort(want)
+		if len(want) != 4 || !slices.Equal(got, want) {
+			t.Errorf("embed_hosts = %q, want the four starters %q", got, want)
+		}
+		if _, err := s.DB().ExecContext(ctx, `INSERT INTO embed_hosts (host) VALUES ('Player.Example')`); err == nil {
+			t.Error("a host not in lower case was stored")
+		}
+	})
+
+	if err := insertUser(t, s, 1, "alice", "user"); err != nil {
+		t.Fatal(err)
+	}
+	mustInsert(t, s, "blogs", blogRow(1, 1, "alice"))
+	mustInsert(t, s, "posts", postRow(1, 1, "post-one"))
+	mustInsert(t, s, "revisions", revisionRow(1, 1, "public"))
+	mustInsert(t, s, "revisions", revisionRow(1, 2, "scheduled"))
+	mustInsert(t, s, "post_slugs", row{"blog_id": 1, "slug": "post-one", "post_id": 1, "current": 1, "made_at": 1})
+	mustInsert(t, s, "share_links", row{"post_id": 1, "token_hash": tokenHash("one"), "created_at": 1, "expires_at": 2})
+
+	// Each case is a row that differs from one stored without error in
+	// the columns over alone: good is stored, bad refused, so a refusal
+	// is the CHECK's and nothing else's.
+	n := int64(100)
+	next := func() int64 { n++; return n }
+	for _, c := range []struct {
+		name, table string
+		base        func() row
+		good, bad   row
+	}{
+		{
+			"a password blog with no hash", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"visibility": "password", "password_hash": "$argon2id$x"},
+			row{"visibility": "password"},
+		},
+		{
+			"a hash on a blog with no password", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"visibility": "private"},
+			row{"visibility": "private", "password_hash": "$argon2id$x"},
+		},
+		{
+			"a visibility outside the set", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"visibility": "public"},
+			row{"visibility": "secret"},
+		},
+		{
+			"a format outside the set", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"format": "notebook"},
+			row{"format": "zine"},
+		},
+		{
+			"a direction outside the set", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"dir": "rtl"},
+			row{"dir": "up"},
+		},
+		{
+			"a hue past 359", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"accent_hue": 359},
+			row{"accent_hue": 360},
+		},
+		{
+			"a maths switch but 0 or 1", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"maths": 1},
+			row{"maths": 2},
+		},
+		{
+			"a width outside the set", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"width": "wide"},
+			row{"width": "huge"},
+		},
+		{
+			"a scheme outside the set", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"scheme": "dark"},
+			row{"scheme": "sepia"},
+		},
+		{
+			"a rendering role outside the set", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"rendered_role": "owner"},
+			row{"rendered_role": "root"},
+		},
+		{
+			"a second blog of one name", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{},
+			row{"name": "alice"},
+		},
+		{
+			"a scheduled post with no time", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"state": "scheduled", "scheduled_at": 5},
+			row{"state": "scheduled"},
+		},
+		{
+			"a time on a post not scheduled", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"state": "draft"},
+			row{"state": "draft", "scheduled_at": 5},
+		},
+		{
+			"a published post never public", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"state": "published", "first_public_at": 5},
+			row{"state": "published"},
+		},
+		{
+			"a page with no place", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"kind": "page", "menu_place": 1},
+			row{"kind": "page"},
+		},
+		{
+			"a post with a place", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"kind": "post"},
+			row{"kind": "post", "menu_place": 1},
+		},
+		{
+			"a place past 50", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"kind": "page", "menu_place": 50},
+			row{"kind": "page", "menu_place": 51},
+		},
+		{
+			"a state outside the set", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"state": "draft"},
+			row{"state": "archived"},
+		},
+		{
+			"a font outside the set", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"font": "code"},
+			row{"font": "comic"},
+		},
+		{
+			"version 0", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"version": 1},
+			row{"version": 0},
+		},
+		{
+			"a new post's key of 15 bytes", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"create_key": bytes.Repeat([]byte{1}, 16)},
+			row{"create_key": bytes.Repeat([]byte{2}, 15)},
+		},
+		{
+			"a second new post of one key in one blog", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"create_key": bytes.Repeat([]byte{3}, 16)},
+			row{"create_key": bytes.Repeat([]byte{1}, 16)},
+		},
+		{
+			"a second public revision", "revisions",
+			func() row { return revisionRow(1, next(), "saved") },
+			row{"role": "saved"},
+			row{"role": "public"},
+		},
+		{
+			"a second scheduled revision", "revisions",
+			func() row { return revisionRow(1, next(), "saved") },
+			row{"role": "saved"},
+			row{"role": "scheduled"},
+		},
+		{
+			"a role outside the set", "revisions",
+			func() row { return revisionRow(1, next(), "saved") },
+			row{"role": "saved"},
+			row{"role": "draft"},
+		},
+		{
+			"a second revision of one number", "revisions",
+			func() row { return revisionRow(1, next(), "saved") },
+			row{},
+			row{"number": 1},
+		},
+		{
+			"tags that are not a JSON array", "revisions",
+			func() row { return revisionRow(1, next(), "saved") },
+			row{"tags": `[]`},
+			row{"tags": `{"Go": 1}`},
+		},
+		{
+			"a second current slug of one post", "post_slugs",
+			func() row {
+				i := next()
+				return row{"blog_id": 1, "slug": fmt.Sprintf("s%d", i), "post_id": 1, "current": 0, "made_at": 1}
+			},
+			row{"current": 0},
+			row{"current": 1},
+		},
+		{
+			"a slug taken in its blog", "post_slugs",
+			func() row {
+				i := next()
+				return row{"blog_id": 1, "slug": fmt.Sprintf("s%d", i), "post_id": 1, "current": 0, "made_at": 1}
+			},
+			row{},
+			row{"slug": "post-one"},
+		},
+		{
+			"a 31-byte token hash", "share_links",
+			func() row {
+				i := next()
+				mustInsert(t, s, "posts", postRow(i, 1, fmt.Sprintf("p%d", i)))
+				return row{"post_id": i, "token_hash": tokenHash(fmt.Sprint(i)), "created_at": 1, "expires_at": 2}
+			},
+			row{},
+			row{"token_hash": tokenHash("x")[:31]},
+		},
+		{
+			"a second link of one token", "share_links",
+			func() row {
+				i := next()
+				mustInsert(t, s, "posts", postRow(i, 1, fmt.Sprintf("p%d", i)))
+				return row{"post_id": i, "token_hash": tokenHash(fmt.Sprint(i)), "created_at": 1, "expires_at": 2}
+			},
+			row{},
+			row{"token_hash": tokenHash("one")},
+		},
+		{
+			"remote fonts but 0 or 1", "blog_css",
+			func() row {
+				i := next()
+				mustInsert(t, s, "blogs", blogRow(i, 1, fmt.Sprintf("b%d", i)))
+				return cssRow(i)
+			},
+			row{"remote_fonts": 1},
+			row{"remote_fonts": 2},
+		},
+		{
+			"a hash that is not 64 hex digits", "blog_css",
+			func() row {
+				i := next()
+				mustInsert(t, s, "blogs", blogRow(i, 1, fmt.Sprintf("b%d", i)))
+				return cssRow(i)
+			},
+			row{"hash": strings.Repeat("0", 64)},
+			row{"hash": strings.Repeat("a", 63)},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := insertRow(t, s, c.table, c.base().with(c.good)); err != nil {
+				t.Fatalf("the row it differs from: %v", err)
+			}
+			if err := insertRow(t, s, c.table, c.base().with(c.bad)); err == nil {
+				t.Errorf("%s: stored", c.name)
+			}
+		})
+	}
+
+	t.Run("each child's foreign key leads an index", func(t *testing.T) {
+		for _, c := range []struct{ table, column string }{
+			{"blogs", "user_id"},
+			{"blog_css", "hash"},
+			{"posts", "blog_id"},
+			{"posts", "state"},
+			{"revisions", "post_id"},
+			{"revisions", "renderer_version"},
+			{"post_slugs", "blog_id"},
+			{"post_slugs", "post_id"},
+			{"post_tags", "post_id"},
+			{"post_tags", "blog_id"},
+			{"share_links", "expires_at"},
+		} {
+			if !leadingIndex(t, s, c.table, c.column) {
+				t.Errorf("no index of %s starts with %s", c.table, c.column)
+			}
+		}
+	})
+}
+
+func TestMigrateKeepsTheSecurityLog(t *testing.T) {
+	path := dbPath(t)
+	lock := lockOn(t, filepath.Dir(path))
+	ctx := t.Context()
+
+	stageOne := stageZeroMigrations(t)
+	data, err := fs.ReadFile(os.DirFS("migrations"), "00002_accounts.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stageOne["00002_accounts.sql"] = &fstest.MapFile{Data: data}
+	old, err := store.Open(ctx, path, store.WithMigrations(stageOne))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, to, err := old.Migrate(ctx, lock); err != nil || to != 2 {
+		t.Fatalf("Migrate to stage 1's schema = %d, %v; want 2", to, err)
+	}
+
+	// An account whose log holds three events, chained under key as
+	// Pisati chains them: each over the account, its number, the MAC
+	// before it and every other column, and the head over the last.
+	var raw [32]byte
+	copy(raw[:], "a key the security log is chained")
+	key, err := auth.NewLogKey(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := insertUser(t, old, 1, "alice", "user"); err != nil {
+		t.Fatal(err)
+	}
+	var prev auth.LogMAC
+	for seq, kind := range []string{"account-created", "signed-in", "exported"} {
+		at := int64(1000 + seq)
+		entry := auth.LogEntry{User: 1, Seq: auth.LogSeq(seq + 1), Prev: prev, At: at, Fields: []auth.LogField{
+			auth.LogText(kind), {}, {}, {}, auth.LogText("account"), {}, {},
+		}}
+		mac, err := key.Sign(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(t, old, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at) VALUES (1, ?, ?, ?, ?, 'account', ?)`,
+			seq+1, prev.Bytes(), mac.Bytes(), kind, at)
+		prev = mac
+	}
+	headMAC, err := key.Sign(auth.LogHead{User: 1, Seq: 3, Last: prev})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, old, `UPDATE users SET log_seq = 3, log_mac = ?, log_head_mac = ? WHERE id = 1`, prev.Bytes(), headMAC.Bytes())
+	indexes := func(s *store.Store) []string {
+		return schemaRows(t, s, `SELECT name || ' ' || sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'security_events'
+			AND sql IS NOT NULL ORDER BY name`)
+	}
+	events := func(s *store.Store) []string {
+		return schemaRows(t, s, `SELECT quote(id) || quote(user_id) || quote(seq) || quote(prev_mac) || quote(mac) || quote(kind)
+			|| quote(method) || quote(factor) || quote(detail) || quote(actor) || quote(agent_browser) || quote(agent_system)
+			|| quote(at) FROM security_events ORDER BY id`)
+	}
+	wantIndexes, wantEvents := indexes(old), events(old)
+	if len(wantIndexes) != 2 || len(wantEvents) != 3 {
+		t.Fatalf("stage 1's log: indexes %q, events %q", wantIndexes, wantEvents)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s := openStore(t, path)
+	if from, to, err := s.Migrate(ctx, lock); err != nil || from != 2 || to != 3 {
+		t.Fatalf("Migrate = %d, %d, %v; want 2, 3, nil", from, to, err)
+	}
+	if got := events(s); !slices.Equal(got, wantEvents) {
+		t.Errorf("the events after the migration:\n%q\nwant\n%q", got, wantEvents)
+	}
+	if got := indexes(s); !slices.Equal(got, wantIndexes) {
+		t.Errorf("the log's indexes after the migration:\n%q\nwant\n%q", got, wantIndexes)
+	}
+	var warnings bytes.Buffer
+	log, err := app.NewSecurityLog(app.SecurityLogDeps{
+		Store: s, Key: key, Clock: func() time.Time { return time.UnixMilli(5000) }, Rand: rand.Reader,
+		Logger: slog.New(slog.NewJSONHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn})),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := log.CheckChains(ctx); err != nil || n != 0 || warnings.Len() != 0 {
+		t.Errorf("CheckChains = %d, %v, logging %q; want no chain broken", n, err, warnings.String())
+	}
+	for _, kind := range []string{"share-made", "share-withdrawn"} {
+		exec(t, s, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
+			VALUES (1, (SELECT max(seq) + 1 FROM security_events), zeroblob(32), zeroblob(32), ?, 'account', 9)`, kind)
+	}
+	if _, err := s.DB().ExecContext(ctx, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
+		VALUES (1, 99, zeroblob(32), zeroblob(32), 'shared', 'account', 9)`); err == nil {
+		t.Error("an event of a kind outside the set was stored")
+	}
+}
+
+// schemaRows returns the one text column query returns from s, row by
+// row.
+func schemaRows(t *testing.T, s *store.Store, query string) []string {
+	t.Helper()
+	rows, err := s.DB().QueryContext(t.Context(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			t.Fatal(errors.Join(err, rows.Close()))
+		}
+		out = append(out, v)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestDeletingAUserCascades(t *testing.T) {
+	s := migratedStore(t, dbPath(t))
+	// Alice (1) and Bob (2) each have a blog with its CSS, and a post with
+	// a revision, a working render, a slug, a tag and a share link.
+	for _, id := range []int64{1, 2} {
+		name := []string{"", "alice", "bob"}[id]
+		if err := insertUser(t, s, id, name, "user"); err != nil {
+			t.Fatal(err)
+		}
+		mustInsert(t, s, "blogs", blogRow(id, id, name))
+		mustInsert(t, s, "blog_css", cssRow(id))
+		mustInsert(t, s, "posts", postRow(id, id, "post-"+name))
+		mustInsert(t, s, "revisions", revisionRow(id, 1, "saved"))
+		mustInsert(t, s, "working_renders", workingRenderRow(id))
+		mustInsert(t, s, "post_slugs", row{"blog_id": id, "slug": "post-" + name, "post_id": id, "current": 1, "made_at": 1})
+		mustInsert(t, s, "post_tags", row{"post_id": id, "blog_id": id, "tag_key": "go", "written": "Go"})
+		mustInsert(t, s, "share_links", row{"post_id": id, "token_hash": tokenHash(name), "created_at": 1, "expires_at": 2})
+	}
+
+	exec(t, s, `DELETE FROM users WHERE id = 1`)
+	for _, c := range []struct{ table, column string }{
+		{"blogs", "id"},
+		{"blog_css", "blog_id"},
+		{"posts", "id"},
+		{"revisions", "post_id"},
+		{"working_renders", "post_id"},
+		{"post_slugs", "post_id"},
+		{"post_tags", "post_id"},
+		{"share_links", "post_id"},
+	} {
+		if n := countRows(t, s, `SELECT count(*) FROM `+c.table+` WHERE `+c.column+` = 1`); n != 0 {
+			t.Errorf("%s holds %d rows of the deleted account, want 0", c.table, n)
+		}
+		if n := countRows(t, s, `SELECT count(*) FROM `+c.table+` WHERE `+c.column+` = 2`); n != 1 {
+			t.Errorf("%s holds %d rows of another account, want 1", c.table, n)
+		}
+	}
+}
+
+func TestBlogQueriesDecide(t *testing.T) {
+	s := migratedStore(t, dbPath(t))
+	q := s.Queries()
+	for id, name := range map[int64]string{1: "alice", 2: "bob"} {
+		if err := insertUser(t, s, id, name, "user"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustInsert(t, s, "blogs", blogRow(1, 1, "notes"))
+	mustInsert(t, s, "posts", postRow(1, 1, "post-one"))
+	exec(t, s, `INSERT INTO username_tombstones (username) VALUES ('gone')`)
+
+	t.Run("a name is taken by a username, a blog or a tombstone, but not its own account's", func(t *testing.T) {
+		ctx := t.Context()
+		for _, c := range []struct {
+			name  string
+			user  int64
+			taken int64
+		}{
+			{"alice", 1, 0}, {"alice", 2, 1}, {"alice", 0, 1}, {"notes", 1, 1}, {"gone", 1, 1}, {"free", 0, 0},
+		} {
+			got, err := q.NameTaken(ctx, storedb.NameTakenParams{Name: c.name, UserID: c.user})
+			if err != nil || got != c.taken {
+				t.Errorf("NameTaken(%s, %d) = %d, %v; want %d", c.name, c.user, got, err, c.taken)
+			}
+		}
+	})
+
+	t.Run("revisions are numbered from 1 within their post", func(t *testing.T) {
+		ctx := t.Context()
+		for want := int64(1); want <= 3; want++ {
+			r, err := q.InsertRevision(ctx, storedb.InsertRevisionParams{
+				PostID: 1, Role: "saved", Font: "serif", Lang: "en", Dir: "auto", Html: "<p>x</p>", Tags: "[]",
+				RendererVersion: 1, RenderedRole: "user", RenderStamp: "s",
+			})
+			if err != nil || r.Number != want {
+				t.Fatalf("InsertRevision = %d, %v; want %d", r.Number, err, want)
+			}
+		}
+	})
+
+	t.Run("a working copy saved from an old version changes nothing", func(t *testing.T) {
+		ctx := t.Context()
+		p := storedb.SaveWorkingCopyParams{ID: 1, Version: 1, Body: "new", Font: "serif", Lang: "en", Dir: "auto"}
+		if n, err := q.SaveWorkingCopy(ctx, p); err != nil || n != 1 {
+			t.Fatalf("SaveWorkingCopy at version 1 = %d, %v; want 1", n, err)
+		}
+		p.Body = "stale"
+		if n, err := q.SaveWorkingCopy(ctx, p); err != nil || n != 0 {
+			t.Errorf("SaveWorkingCopy at version 1 again = %d, %v; want 0", n, err)
+		}
+		if n := countRows(t, s, `SELECT version FROM posts WHERE id = 1 AND body = 'new'`); n != 2 {
+			t.Errorf("the post is at version %d, want 2 with the first save's text", n)
+		}
+	})
+
+	t.Run("a slug is taken by another post alone", func(t *testing.T) {
+		ctx := t.Context()
+		mustInsert(t, s, "post_slugs", row{"blog_id": 1, "slug": "post-one", "post_id": 1, "current": 1, "made_at": 1})
+		for _, c := range []struct {
+			post, taken int64
+		}{{1, 0}, {2, 1}, {0, 1}} {
+			got, err := q.SlugTaken(ctx, storedb.SlugTakenParams{BlogID: 1, Slug: "post-one", PostID: c.post})
+			if err != nil || got != c.taken {
+				t.Errorf("SlugTaken for post %d = %d, %v; want %d", c.post, got, err, c.taken)
+			}
+		}
+	})
 }

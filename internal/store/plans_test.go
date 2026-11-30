@@ -45,4 +45,7 @@ var scansAllowed = map[string][]string{
 	// The names whose last failure is oldest are dropped first: the scan
 	// reads the time index from its oldest end, and stops at the LIMIT.
 	"DropOldestNames": {"SCAN old USING COVERING INDEX name_failures_by_time"},
+	// The embed-host list is read whole, for it is the whole table, of
+	// at most 50 rows: the key's order is the list's.
+	"EmbedHosts": {"SCAN embed_hosts"},
 }
