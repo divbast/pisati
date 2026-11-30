@@ -712,7 +712,7 @@ func makeAccount(t *testing.T, s *site, name string, r account.Role, st account.
 		if err != nil {
 			t.Fatal(err)
 		}
-		state, err := useCases(t.Context(), h, db, cfg, creds)
+		state, err := useCases(t.Context(), h, db, cfg, creds, queuesNone)
 		if err != nil {
 			t.Fatal(err)
 		}

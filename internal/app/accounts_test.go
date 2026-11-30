@@ -40,8 +40,16 @@ type world struct {
 	accountLogs *logBuffer
 }
 
-// newWorld returns the use cases on a new store, their clock at start.
+// newWorld returns the use cases on a new store, their clock at start,
+// queueing jobs nowhere.
 func newWorld(t *testing.T) *world {
+	t.Helper()
+	return newWorldWith(t, func(*store.Store) app.Jobs { return &queuedJobs{} })
+}
+
+// newWorldWith returns newWorld's use cases, their accounts queueing jobs
+// with what jobsOn returns for their store.
+func newWorldWith(t *testing.T, jobsOn func(*store.Store) app.Jobs) *world {
 	t.Helper()
 	s, _ := newStore(t)
 	clock := newFakeClock(start)
@@ -52,6 +60,7 @@ func newWorld(t *testing.T) *world {
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: sessions, Log: log, Clock: clock.now, Rand: rand.Reader,
 		Logger: slog.New(slog.NewJSONHandler(accountLogs, nil)), Provider: testProvider(t), Ways: testWays(t),
+		Jobs: jobsOn(s),
 	})
 	if err != nil {
 		t.Fatalf("NewAccounts: %v", err)

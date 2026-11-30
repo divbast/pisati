@@ -43,6 +43,140 @@ ON CONFLICT (post_id) DO UPDATE SET version = excluded.version, stamp = excluded
 -- post post_id, if any.
 DELETE FROM working_renders WHERE post_id = ?;
 
+-- name: StaleRevisionInputs :many
+-- StaleRevisionInputs returns at most most of the revisions above after
+-- that a renderer older than version rendered, in order of their IDs,
+-- each with what renders it: its text, its post's public ID, its blog's
+-- name and maths switch, and its writer's role.
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+JOIN posts AS p ON p.id = r.post_id
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE r.renderer_version < sqlc.arg(version) AND r.id > sqlc.arg(after)
+ORDER BY r.id
+LIMIT sqlc.arg(most);
+
+-- name: UserRevisionInputs :many
+-- UserRevisionInputs returns at most most of the revisions above after
+-- of the posts of the account user_id's blogs, in order of their IDs,
+-- with what renders each, as StaleRevisionInputs does.
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+JOIN posts AS p ON p.id = r.post_id
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE b.user_id = sqlc.arg(user_id) AND r.id > sqlc.arg(after)
+ORDER BY r.id
+LIMIT sqlc.arg(most);
+
+-- name: BlogRevisionInputs :many
+-- BlogRevisionInputs returns at most most of the revisions above after
+-- of the posts of the blog blog_id, in order of their IDs, with what
+-- renders each, as StaleRevisionInputs does.
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+JOIN posts AS p ON p.id = r.post_id
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE p.blog_id = sqlc.arg(blog_id) AND r.id > sqlc.arg(after)
+ORDER BY r.id
+LIMIT sqlc.arg(most);
+
+-- name: SafeRevisionInputs :many
+-- SafeRevisionInputs returns at most most of the revisions above after
+-- whose writer has the role user, and so the safe set, in order of their
+-- IDs, with what renders each, as StaleRevisionInputs does.
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+JOIN posts AS p ON p.id = r.post_id
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE u.role = 'user' AND r.id > sqlc.arg(after)
+ORDER BY r.id
+LIMIT sqlc.arg(most);
+
+-- name: PostRevisionInputs :many
+-- PostRevisionInputs returns at most most of the revisions above after
+-- of the post post_id, in order of their IDs, with what renders each, as
+-- StaleRevisionInputs does.
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+JOIN posts AS p ON p.id = r.post_id
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE r.post_id = sqlc.arg(post_id) AND r.id > sqlc.arg(after)
+ORDER BY r.id
+LIMIT sqlc.arg(most);
+
+-- name: StaleBlogInputs :many
+-- StaleBlogInputs returns at most most of the blogs above after whose
+-- description and signature a renderer older than version rendered, in
+-- order of their IDs, each with what renders its description, signature
+-- and CSS again: those texts, its name, accent hue and public ID, its
+-- writer's role, and its CSS's source, the role it was rewritten for and
+-- when it was last saved, all NULL when the blog has no CSS row.
+SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
+    c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.renderer_version < sqlc.arg(version) AND b.id > sqlc.arg(after)
+ORDER BY b.id
+LIMIT sqlc.arg(most);
+
+-- name: UserBlogInputs :many
+-- UserBlogInputs returns at most most of the blogs above after of the
+-- account user_id, in order of their IDs, with what renders each, as
+-- StaleBlogInputs does.
+SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
+    c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.user_id = sqlc.arg(user_id) AND b.id > sqlc.arg(after)
+ORDER BY b.id
+LIMIT sqlc.arg(most);
+
+-- name: BlogBlogInputs :many
+-- BlogBlogInputs returns the blog blog_id when its ID is above after,
+-- with what renders it, as StaleBlogInputs does; at most most rows, so
+-- one or none.
+SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
+    c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.id = sqlc.arg(blog_id) AND b.id > sqlc.arg(after)
+ORDER BY b.id
+LIMIT sqlc.arg(most);
+
+-- name: SafeBlogInputs :many
+-- SafeBlogInputs returns at most most of the blogs above after whose
+-- writer has the role user, in order of their IDs, with what renders
+-- each, as StaleBlogInputs does.
+SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
+    c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE u.role = 'user' AND b.id > sqlc.arg(after)
+ORDER BY b.id
+LIMIT sqlc.arg(most);
+
+-- name: CountStaleRenders :one
+-- CountStaleRenders returns how many revisions, and blogs' descriptions
+-- and signatures, a renderer older than version rendered.
+SELECT CAST(
+    (SELECT count(*) FROM revisions AS r WHERE r.renderer_version < sqlc.arg(version))
+    + (SELECT count(*) FROM blogs AS b WHERE b.renderer_version < sqlc.arg(version))
+    AS INTEGER) AS stale;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

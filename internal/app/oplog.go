@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -37,9 +38,18 @@ func (o *opLog) write(ctx context.Context) {
 // opLog, and writes the opLog once the transaction has committed: never
 // when it rolls back, fn's error or the commit's returned.
 func inTx(ctx context.Context, s *store.Store, fn func(q *storedb.Queries, ops *opLog) error) error {
+	return inSQLTx(ctx, s, func(_ *sql.Tx, q *storedb.Queries, ops *opLog) error {
+		return fn(q, ops)
+	})
+}
+
+// inSQLTx runs fn as inTx does, giving it the transaction itself too, in
+// which a use case queues the jobs its change causes (Jobs), so that they
+// commit or roll back with it.
+func inSQLTx(ctx context.Context, s *store.Store, fn func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error) error {
 	var ops opLog
-	if err := s.InTx(ctx, func(q *storedb.Queries) error {
-		return fn(q, &ops)
+	if err := s.InSQLTx(ctx, func(tx *sql.Tx, q *storedb.Queries) error {
+		return fn(tx, q, &ops)
 	}); err != nil {
 		return err
 	}

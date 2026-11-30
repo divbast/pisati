@@ -409,8 +409,10 @@ type secrets struct {
 }
 
 // start makes everything serve runs, in the database st has open: the
-// keyring, the jobs Client, the sessions, the key the security log is
-// chained under and the security log, the accounts,
+// keyring, the renderer, the jobs Client, with the job that draws again
+// the renders an older renderer made queued when there are any, the
+// sessions, the key the security log is chained under and the security
+// log, the accounts,
 // the settings, which it logs as they are at start, the flows, the
 // credentials, the sign-in throttle, the password pepper and hasher, the
 // sign-in, the notices, the one-time links, the setup page's use case,
@@ -432,8 +434,17 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	queue, err := newJobs(st, keyring, h, log)
+	// The maths engine and the renderer, made once: compiling Temml is
+	// the costly part.
+	renderer, err := newRenderer(st.db, log)
 	if err != nil {
+		return nil, err
+	}
+	queue, err := newJobs(st.db, keyring, renderer, h, log)
+	if err != nil {
+		return nil, err
+	}
+	if err := renderer.QueueStale(ctx, queue); err != nil {
 		return nil, err
 	}
 	ways := signInWays(cfg)
@@ -455,7 +466,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: cfg.OIDC,
-		Ways: ways,
+		Ways: ways, Jobs: queue,
 	})
 	if err != nil {
 		return nil, err

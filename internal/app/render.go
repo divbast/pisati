@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"strconv"
+	"time"
+
+	"github.com/riverqueue/river"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/maths"
+	"github.com/divbast/pisati/internal/store"
+)
+
+// Jobs queues jobs in the transaction of the change that causes them, so
+// that a job is queued exactly when its change commits: jobs.Client in
+// Pisati, and jobs.Running inside a worker. InsertTx reports whether it
+// queued the job, false when one with the same arguments is waiting
+// already; InsertTxAt queues one to run no earlier than its time.
+type Jobs interface {
+	InsertTx(ctx context.Context, tx *sql.Tx, args river.JobArgs) (bool, error)
+	InsertTxAt(ctx context.Context, tx *sql.Tx, args river.JobArgs, at time.Time) (bool, error)
+}
+
+// RendererDeps is what NewRenderer builds a Renderer from: the database
+// whose renders it keeps, the core's renderer, the maths engine that
+// draws maths, and the operator's log.
+type RendererDeps struct {
+	Store  *store.Store
+	Core   *render.Renderer
+	Engine *maths.Engine
+	Log    *slog.Logger
+}
+
+// Renderer renders posts and blogs' texts in the shell: the core's
+// renderer, with maths drawn by the engine under each call's context, and
+// the renders kept in the database drawn again when what they were made
+// from changes (RerenderWorker). It is safe for concurrent use.
+type Renderer struct {
+	store  *store.Store
+	core   *render.Renderer
+	engine *maths.Engine
+	log    *slog.Logger
+	// afterRender, nil but in tests, runs after a rerender try has drawn
+	// its batch and before it stores it: where a change made meanwhile
+	// lands.
+	afterRender func(context.Context)
+}
+
+// NewRenderer returns the Renderer d describes, or an error naming each
+// of d's fields that is missing.
+func NewRenderer(d RendererDeps) (*Renderer, error) {
+	var errs []error
+	if d.Store.DB() == nil {
+		errs = append(errs, errors.New("app.NewRenderer was given a store that store.Open did not return, "+bug))
+	}
+	if d.Core == nil {
+		errs = append(errs, errors.New("app.NewRenderer was given no core renderer, "+bug))
+	}
+	if d.Engine == nil {
+		errs = append(errs, errors.New("app.NewRenderer was given no maths engine, "+bug))
+	}
+	if d.Log == nil {
+		errs = append(errs, errors.New("app.NewRenderer was given no logger, "+bug))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &Renderer{store: d.Store, core: d.Core, engine: d.Engine, log: d.Log}, nil
+}
+
+// Render renders in, the text of the post whose public ID is post, as
+// render.Renderer.Render does, drawing its maths with the engine under
+// ctx: once ctx has ended, every span not yet drawn is shown as its TeX.
+// MathML the engine's allow-list refuses is logged at warn, naming post
+// and why, never the TeX.
+func (r *Renderer) Render(ctx context.Context, post account.PublicID, in render.Input) (render.Output, error) {
+	return r.core.Render(in, r.mathsIn(ctx, post))
+}
+
+// Stamp names the inputs a render was made from beyond its text: the
+// renderer's version, the writer's trust, the blog's maths switch and,
+// for the safe set, the version of the embed-host list. Two renders of
+// one text with equal stamps are the same. The zero Stamp names none, and
+// equals no stamp RenderStamp makes.
+type Stamp struct {
+	s string
+}
+
+// RenderStamp returns the stamp of a render this Pisati makes for a
+// writer of trust t, in a blog whose maths switch is m, under the embed
+// hosts e. The rich set may embed from any https host, so its stamp does
+// not name the list, and a change to the list leaves its renders as they
+// are.
+func RenderStamp(t render.Trust, m render.MathsSwitch, e render.EmbedHosts) Stamp {
+	hosts := "any"
+	if t != render.TrustRich {
+		hosts = e.Version()
+	}
+	return Stamp{s: strconv.FormatUint(uint64(render.CurrentVersion), 10) + " " + t.String() + " " + m.String() + " " +
+		hosts}
+}
+
+// String returns the stamp as the database keeps it.
+func (s Stamp) String() string { return s.s }
+
+// StoredHTML is HTML a render made and the database kept, read back as it
+// was written. Only this package makes one, from a render it stored; a
+// page writes it as it is, at one place. The zero StoredHTML is none.
+type StoredHTML struct {
+	s string
+}
+
+// String returns the HTML.
+func (h StoredHTML) String() string { return h.s }
+
+// IsZero reports whether h holds nothing.
+func (h StoredHTML) IsZero() bool { return h.s == "" }
+
+// StoredRender is a render read back from the database: its HTML, and
+// what it was made by and for: the renderer's version, the role its
+// writer had, and the stamp of its other inputs.
+type StoredRender struct {
+	Body, Excerpt StoredHTML
+	Version       render.Version
+	Role          account.Role
+	Stamp         Stamp
+}
+
+// Fresh reports whether stored may be served as it is to the readers of
+// a writer whose role is now writer, where current is the stamp a render
+// made now would have: false when this renderer's version or the stamp
+// differ, or when stored was made with more trust than writer has now,
+// whatever the stamps say. A render that is not fresh is made again, and
+// stored, before it is served.
+func Fresh(stored StoredRender, writer account.Role, current Stamp) bool {
+	if stored.Version != render.CurrentVersion || stored.Stamp != current {
+		return false
+	}
+	// TrustSafe is the zero Trust and TrustRich above it: more trust is a
+	// larger value.
+	return render.TrustOf(stored.Role) <= render.TrustOf(writer)
+}

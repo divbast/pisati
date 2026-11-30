@@ -182,7 +182,7 @@ func newSignInWorldWays(t testing.TB, s *store.Store, now func() time.Time, inne
 	w.log, w.chainLogs = newSecurityLog(t, s, w.logKey, now)
 	if w.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: w.sessions, Log: w.log, Clock: now, Rand: rand.Reader,
-		Logger: slog.New(slog.NewJSONHandler(w.accountLogs, nil)), Provider: provider, Ways: ways,
+		Logger: slog.New(slog.NewJSONHandler(w.accountLogs, nil)), Provider: provider, Ways: ways, Jobs: &queuedJobs{},
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}

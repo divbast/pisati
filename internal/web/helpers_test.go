@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/riverqueue/river"
 	"golang.org/x/net/html"
 
 	"github.com/divbast/pisati/internal/app"
@@ -200,7 +202,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: o.store, Sessions: p.sessions, Log: securityLog, Clock: o.clock, Rand: rand.Reader, Logger: log,
-		Provider: o.linked, Ways: ways,
+		Provider: o.linked, Ways: ways, Jobs: queuedJobs{},
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
@@ -844,4 +846,14 @@ func wantCache(t testing.TB, w *httptest.ResponseRecorder, cc, when string) {
 	if cc == publicPage && !strings.Contains(vary, "Cookie") {
 		t.Errorf("%s: Vary %q, want Cookie in it", when, vary)
 	}
+}
+
+// queuedJobs is a Jobs that queues nothing: the jobs a change of role
+// causes are the app tests' to check.
+type queuedJobs struct{}
+
+func (queuedJobs) InsertTx(context.Context, *sql.Tx, river.JobArgs) (bool, error) { return true, nil }
+
+func (queuedJobs) InsertTxAt(context.Context, *sql.Tx, river.JobArgs, time.Time) (bool, error) {
+	return true, nil
 }

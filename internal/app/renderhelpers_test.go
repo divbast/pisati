@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app_test
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/riverqueue/river"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/jobs"
+	"github.com/divbast/pisati/internal/maths"
+	"github.com/divbast/pisati/internal/store"
+)
+
+// queuedJobs is a Jobs that queues nothing and records each job it is
+// given, for the tests whose use cases queue jobs they never run.
+type queuedJobs struct {
+	mu   sync.Mutex
+	args []river.JobArgs
+}
+
+func (j *queuedJobs) InsertTx(_ context.Context, _ *sql.Tx, args river.JobArgs) (bool, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.args = append(j.args, args)
+	return true, nil
+}
+
+func (j *queuedJobs) InsertTxAt(ctx context.Context, tx *sql.Tx, args river.JobArgs, _ time.Time) (bool, error) {
+	return j.InsertTx(ctx, tx, args)
+}
+
+// testEngineOptions are the engine's defaults with the time bounds raised,
+// so that no test that is not about time fails on a slow machine.
+func testEngineOptions() maths.Options {
+	o := maths.DefaultOptions(2)
+	o.CallTimeout = 30 * time.Second
+	o.Budget = time.Minute
+	return o
+}
+
+// newRenderer returns a Renderer on s, logging to the buffer it returns.
+func newRenderer(t testing.TB, s *store.Store) (*app.Renderer, *logBuffer) {
+	t.Helper()
+	engine, err := maths.NewEngine(testEngineOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := render.New(render.Config{MathsParser: maths.NewParser()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := &logBuffer{}
+	r, err := app.NewRenderer(app.RendererDeps{
+		Store: s, Core: core, Engine: engine, Log: slog.New(slog.NewJSONHandler(logs, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, logs
+}
+
+// newRerenderJobs returns a jobs Client on s that runs rerender jobs with
+// r, reading the clock with time.Now (a bubble's fake one inside one).
+func newRerenderJobs(t testing.TB, s *store.Store, r *app.Renderer) *jobs.Client {
+	t.Helper()
+	w, err := app.NewRerenderWorker(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workers := river.NewWorkers()
+	if err := river.AddWorkerSafely(workers, w); err != nil {
+		t.Fatal(err)
+	}
+	c, err := jobs.New(jobs.Deps{
+		Store: s, Workers: workers, Clock: time.Now, Rand: rand.Reader, Log: slog.New(slog.DiscardHandler),
+		Options: jobs.DefaultOptions(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// runJobs runs c for d, then stops it, failing the test if Run fails.
+func runJobs(t *testing.T, c *jobs.Client, d time.Duration) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx) }()
+	time.Sleep(d)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+}
+
+// rerenderJob is a rerender job as river_job holds it.
+type rerenderJob struct {
+	state string
+	args  app.RerenderArgs
+}
+
+// rerenderJobs returns every rerender job in s, in the order they were
+// queued.
+func rerenderJobs(t testing.TB, s *store.Store) []rerenderJob {
+	t.Helper()
+	rows, err := s.DB().QueryContext(t.Context(), `SELECT state, json(args) FROM river_job WHERE kind = 'rerender'
+		ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []rerenderJob
+	for rows.Next() {
+		var j rerenderJob
+		var args string
+		if err := rows.Scan(&j.state, &args); err != nil {
+			t.Fatal(errors.Join(err, rows.Close()))
+		}
+		dec := json.NewDecoder(strings.NewReader(args))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&j.args); err != nil {
+			t.Fatalf("the job's arguments %s: %v", args, err)
+		}
+		all = append(all, j)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+// writer is an account with a blog, whose posts the tests store
+// revisions of.
+type writer struct {
+	user, blog int64
+	blogPublic account.PublicID
+}
+
+// newPublicID returns a fresh public ID.
+func newPublicID(t testing.TB) account.PublicID {
+	t.Helper()
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatal(err)
+	}
+	id, err := account.NewPublicID(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// addWriter stores an account named name with role role, and a blog of
+// its own, named after it, with its maths switch m, its description and
+// signature rendered by an older renderer for the role user.
+func addWriter(t testing.TB, s *store.Store, name string, role account.Role, m render.MathsSwitch) writer {
+	t.Helper()
+	ctx := t.Context()
+	var w writer
+	handle := newPublicID(t)
+	if err := s.DB().QueryRowContext(ctx, `INSERT INTO users (public_id, username, role, state, origin, webauthn_handle,
+		created_at) VALUES (?, ?, ?, 'active', 'cli', ?, 1) RETURNING id`, newPublicID(t).String(), name, role.String(),
+		[]byte(handle.String())).Scan(&w.user); err != nil {
+		t.Fatalf("store the account %s: %v", name, err)
+	}
+	w.blogPublic = newPublicID(t)
+	maths := 0
+	if m == render.MathsOn {
+		maths = 1
+	}
+	if err := s.DB().QueryRowContext(ctx, `INSERT INTO blogs (public_id, user_id, name, title, description, visibility,
+		maths, signature, renderer_version, rendered_role, created_at)
+		VALUES (?, ?, ?, ?, 'A *short* description', 'unlisted', ?, 'With <span style="color: red">love</span>', 0,
+		'user', 1) RETURNING id`, w.blogPublic.String(), w.user, name, name, maths).Scan(&w.blog); err != nil {
+		t.Fatalf("store the blog %s: %v", name, err)
+	}
+	return w
+}
+
+// addPost stores a draft post in w's blog, and returns its ID and public
+// ID.
+func addPost(t testing.TB, s *store.Store, w writer) (int64, account.PublicID) {
+	t.Helper()
+	public := newPublicID(t)
+	var id int64
+	if err := s.DB().QueryRowContext(t.Context(), `INSERT INTO posts (public_id, blog_id, kind, state, slug, lang, dir,
+		created_at, updated_at) VALUES (?, ?, 'post', 'draft', ?, 'en', 'auto', 1, 1) RETURNING id`, public.String(), w.blog,
+		public.String()).Scan(&id); err != nil {
+		t.Fatalf("store a post: %v", err)
+	}
+	return id, public
+}
+
+// staleHTML is the render the tests store before a job draws it again.
+const staleHTML = "<p>drawn by an older renderer</p>"
+
+// addRevisions stores n revisions of the post post, each with body as
+// its text and the render staleHTML, made by the renderer of version
+// version for a writer of role, and returns their IDs.
+func addRevisions(t testing.TB, s *store.Store, post int64, n int, body string, version int, role account.Role) []int64 {
+	t.Helper()
+	ids := make([]int64, 0, n)
+	for i := range n {
+		var id int64
+		if err := s.DB().QueryRowContext(t.Context(), `INSERT INTO revisions (post_id, number, role, title, body, font,
+			lang, dir, saved_at, html, summary, display_title, tags, needs_maths, needs_code, needs_styles,
+			signature_hidden, maths_failed, renderer_version, rendered_role, render_stamp)
+			VALUES (?, (SELECT coalesce(max(number), 0) + 1 FROM revisions WHERE post_id = ?), 'saved', '', ?, 'serif',
+			'en', 'auto', ?, ?, '', '', '[]', 0, 0, 0, 0, 0, ?, ?, 'old') RETURNING id`, post, post, body, i, staleHTML,
+			version, role.String()).Scan(&id); err != nil {
+			t.Fatalf("store a revision: %v", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// storedRevision is a revision's render, as the database holds it.
+type storedRevision struct {
+	html, role, stamp string
+	version           int
+}
+
+// revisionRender returns the render of the revision id.
+func revisionRender(t testing.TB, s *store.Store, id int64) storedRevision {
+	t.Helper()
+	var r storedRevision
+	if err := s.DB().QueryRowContext(t.Context(), `SELECT html, rendered_role, render_stamp, renderer_version
+		FROM revisions WHERE id = ?`, id).Scan(&r.html, &r.role, &r.stamp, &r.version); err != nil {
+		t.Fatalf("read the revision %d: %v", id, err)
+	}
+	return r
+}
+
+// logRecords returns the records logs holds whose message is msg, each
+// decoded.
+func logRecords(t testing.TB, logs *logBuffer, msg string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for line := range strings.SplitSeq(strings.TrimSpace(logs.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("a log record %q: %v", line, err)
+		}
+		if rec["msg"] == msg {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
+// richBody is a text whose render differs by trust: the rich set keeps
+// its inline style, and the safe set drops it.
+const richBody = `Some <span style="color: red">red</span> text`
+
+// wantRich fails the test unless html is richBody's render for the rich
+// set; wantSafe unless for the safe set.
+func wantRich(t testing.TB, what, html string) {
+	t.Helper()
+	if !strings.Contains(html, `style="color: red"`) {
+		t.Errorf("%s = %q, want the rich set's render, with its style", what, html)
+	}
+}
+
+func wantSafe(t testing.TB, what, html string) {
+	t.Helper()
+	if strings.Contains(html, "style=") || !strings.Contains(html, "red") {
+		t.Errorf("%s = %q, want the safe set's render, with no style", what, html)
+	}
+}
+
+// describe returns a short name for the job args a, for messages.
+func describe(a app.RerenderArgs) string {
+	return fmt.Sprintf("%s %d after %d %q", a.Scope, a.ID, a.After, a.Part)
+}

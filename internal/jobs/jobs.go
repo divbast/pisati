@@ -295,6 +295,54 @@ func (c *Client) InsertTx(ctx context.Context, tx *sql.Tx, args river.JobArgs) (
 		return false, errors.New("jobs.Client.InsertTx was called on a Client that jobs.New did not make, which is a " +
 			"bug in Pisati")
 	}
+	return insertTx(ctx, c.river, tx, args, nil)
+}
+
+// InsertTxAt queues a job as InsertTx does, refusing what it refuses, to
+// run no earlier than at: River holds it as scheduled until then, and a
+// running Client runs it at its first poll after River's scheduler has
+// made it due, within seconds of at.
+func (c *Client) InsertTxAt(ctx context.Context, tx *sql.Tx, args river.JobArgs, at time.Time) (bool, error) {
+	if c == nil || c.river == nil {
+		return false, errors.New("jobs.Client.InsertTxAt was called on a Client that jobs.New did not make, which is " +
+			"a bug in Pisati")
+	}
+	return insertTx(ctx, c.river, tx, args, &river.InsertOpts{ScheduledAt: at})
+}
+
+// Running queues jobs through the Client that runs the job whose worker
+// calls it, which River puts in the context it gives the worker: so a
+// worker queues the next job without holding the Client, which is made
+// only once every worker is. Its methods are InsertTx's and InsertTxAt's,
+// refusing what they refuse, and given a context that is not a worker's,
+// they return an error. The zero Running is ready to use.
+type Running struct{}
+
+// InsertTx queues a job as Client.InsertTx does, through the Client
+// running the worker whose context ctx is.
+func (Running) InsertTx(ctx context.Context, tx *sql.Tx, args river.JobArgs) (bool, error) {
+	rc, err := river.ClientFromContextSafely[*sql.Tx](ctx)
+	if err != nil {
+		return false, explain.Wrap(err, "jobs.Running.InsertTx was called outside a worker, which is a bug in Pisati")
+	}
+	return insertTx(ctx, rc, tx, args, nil)
+}
+
+// InsertTxAt queues a job as Client.InsertTxAt does, through the Client
+// running the worker whose context ctx is.
+func (Running) InsertTxAt(ctx context.Context, tx *sql.Tx, args river.JobArgs, at time.Time) (bool, error) {
+	rc, err := river.ClientFromContextSafely[*sql.Tx](ctx)
+	if err != nil {
+		return false, explain.Wrap(err, "jobs.Running.InsertTxAt was called outside a worker, which is a bug in Pisati")
+	}
+	return insertTx(ctx, rc, tx, args, &river.InsertOpts{ScheduledAt: at})
+}
+
+// insertTx queues a job of args' kind through rc, in tx, with opts, nil
+// for args' own: see Client.InsertTx.
+func insertTx(ctx context.Context, rc *river.Client[*sql.Tx], tx *sql.Tx, args river.JobArgs, opts *river.InsertOpts) (bool,
+	error,
+) {
 	if args == nil {
 		return false, explain.New(ErrInvalid, "jobs.Client.InsertTx was given no job, which is a bug in Pisati")
 	}
@@ -302,7 +350,7 @@ func (c *Client) InsertTx(ctx context.Context, tx *sql.Tx, args river.JobArgs) (
 		return false, explain.New(ErrInvalid, "jobs.Client.InsertTx was given no transaction for a %s job, which is a "+
 			"bug in Pisati", args.Kind())
 	}
-	res, err := c.river.InsertTx(ctx, tx, args, nil)
+	res, err := rc.InsertTx(ctx, tx, args, opts)
 	if unknown, ok := errors.AsType[*rivertype.UnknownJobKindError](err); ok {
 		return false, explain.New(errors.Join(ErrInvalid, unknown), "Pisati cannot queue a %s job, as no worker for "+
 			"that kind is registered, which is a bug in Pisati", args.Kind())

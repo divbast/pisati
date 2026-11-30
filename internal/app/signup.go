@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -313,7 +314,7 @@ func (s *Signups) application(ctx context.Context, by Actor, u account.Username,
 	if by.String() == "" {
 		return fmt.Errorf("app.Signups was given the actor %d, which is not one of the actors, %s", by, bug)
 	}
-	return s.accounts.change(ctx, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
+	return s.accounts.change(ctx, u, func(_ *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
 		enrolled, err := q.UserEnrolled(ctx, int64(acct.ID))
 		if err != nil {
 			return fmt.Errorf("whether the account has set up how it signs in cannot be read from the database: %w", err)

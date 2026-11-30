@@ -26,6 +26,155 @@ func (q *Queries) AnyStaleRender(ctx context.Context, version int64) (int64, err
 	return stale, err
 }
 
+const blogBlogInputs = `-- name: BlogBlogInputs :many
+SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
+    c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.id = ?1 AND b.id > ?2
+ORDER BY b.id
+LIMIT ?3
+`
+
+type BlogBlogInputsParams struct {
+	BlogID int64
+	After  int64
+	Most   int64
+}
+
+type BlogBlogInputsRow struct {
+	ID           int64
+	PublicID     string
+	Name         string
+	Description  string
+	Signature    string
+	AccentHue    int64
+	WriterRole   string
+	CssSource    sql.NullString
+	CssRole      sql.NullString
+	CssUpdatedAt sql.NullInt64
+}
+
+// BlogBlogInputs returns the blog blog_id when its ID is above after,
+// with what renders it, as StaleBlogInputs does; at most most rows, so
+// one or none.
+func (q *Queries) BlogBlogInputs(ctx context.Context, arg BlogBlogInputsParams) ([]BlogBlogInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, blogBlogInputs, arg.BlogID, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BlogBlogInputsRow
+	for rows.Next() {
+		var i BlogBlogInputsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.Name,
+			&i.Description,
+			&i.Signature,
+			&i.AccentHue,
+			&i.WriterRole,
+			&i.CssSource,
+			&i.CssRole,
+			&i.CssUpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const blogRevisionInputs = `-- name: BlogRevisionInputs :many
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+JOIN posts AS p ON p.id = r.post_id
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE p.blog_id = ?1 AND r.id > ?2
+ORDER BY r.id
+LIMIT ?3
+`
+
+type BlogRevisionInputsParams struct {
+	BlogID int64
+	After  int64
+	Most   int64
+}
+
+type BlogRevisionInputsRow struct {
+	ID           int64
+	Body         string
+	Font         string
+	Lang         string
+	Dir          string
+	PostPublicID string
+	BlogName     string
+	Maths        int64
+	WriterRole   string
+}
+
+// BlogRevisionInputs returns at most most of the revisions above after
+// of the posts of the blog blog_id, in order of their IDs, with what
+// renders each, as StaleRevisionInputs does.
+func (q *Queries) BlogRevisionInputs(ctx context.Context, arg BlogRevisionInputsParams) ([]BlogRevisionInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, blogRevisionInputs, arg.BlogID, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BlogRevisionInputsRow
+	for rows.Next() {
+		var i BlogRevisionInputsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Body,
+			&i.Font,
+			&i.Lang,
+			&i.Dir,
+			&i.PostPublicID,
+			&i.BlogName,
+			&i.Maths,
+			&i.WriterRole,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countStaleRenders = `-- name: CountStaleRenders :one
+SELECT CAST(
+    (SELECT count(*) FROM revisions AS r WHERE r.renderer_version < ?1)
+    + (SELECT count(*) FROM blogs AS b WHERE b.renderer_version < ?1)
+    AS INTEGER) AS stale
+`
+
+// CountStaleRenders returns how many revisions, and blogs' descriptions
+// and signatures, a renderer older than version rendered.
+func (q *Queries) CountStaleRenders(ctx context.Context, version int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countStaleRenders, version)
+	var stale int64
+	err := row.Scan(&stale)
+	return stale, err
+}
+
 const deleteWorkingRender = `-- name: DeleteWorkingRender :exec
 DELETE FROM working_renders WHERE post_id = ?
 `
@@ -35,6 +184,203 @@ DELETE FROM working_renders WHERE post_id = ?
 func (q *Queries) DeleteWorkingRender(ctx context.Context, postID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteWorkingRender, postID)
 	return err
+}
+
+const postRevisionInputs = `-- name: PostRevisionInputs :many
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+JOIN posts AS p ON p.id = r.post_id
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE r.post_id = ?1 AND r.id > ?2
+ORDER BY r.id
+LIMIT ?3
+`
+
+type PostRevisionInputsParams struct {
+	PostID int64
+	After  int64
+	Most   int64
+}
+
+type PostRevisionInputsRow struct {
+	ID           int64
+	Body         string
+	Font         string
+	Lang         string
+	Dir          string
+	PostPublicID string
+	BlogName     string
+	Maths        int64
+	WriterRole   string
+}
+
+// PostRevisionInputs returns at most most of the revisions above after
+// of the post post_id, in order of their IDs, with what renders each, as
+// StaleRevisionInputs does.
+func (q *Queries) PostRevisionInputs(ctx context.Context, arg PostRevisionInputsParams) ([]PostRevisionInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, postRevisionInputs, arg.PostID, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PostRevisionInputsRow
+	for rows.Next() {
+		var i PostRevisionInputsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Body,
+			&i.Font,
+			&i.Lang,
+			&i.Dir,
+			&i.PostPublicID,
+			&i.BlogName,
+			&i.Maths,
+			&i.WriterRole,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const safeBlogInputs = `-- name: SafeBlogInputs :many
+SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
+    c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE u.role = 'user' AND b.id > ?1
+ORDER BY b.id
+LIMIT ?2
+`
+
+type SafeBlogInputsParams struct {
+	After int64
+	Most  int64
+}
+
+type SafeBlogInputsRow struct {
+	ID           int64
+	PublicID     string
+	Name         string
+	Description  string
+	Signature    string
+	AccentHue    int64
+	WriterRole   string
+	CssSource    sql.NullString
+	CssRole      sql.NullString
+	CssUpdatedAt sql.NullInt64
+}
+
+// SafeBlogInputs returns at most most of the blogs above after whose
+// writer has the role user, in order of their IDs, with what renders
+// each, as StaleBlogInputs does.
+func (q *Queries) SafeBlogInputs(ctx context.Context, arg SafeBlogInputsParams) ([]SafeBlogInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, safeBlogInputs, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SafeBlogInputsRow
+	for rows.Next() {
+		var i SafeBlogInputsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.Name,
+			&i.Description,
+			&i.Signature,
+			&i.AccentHue,
+			&i.WriterRole,
+			&i.CssSource,
+			&i.CssRole,
+			&i.CssUpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const safeRevisionInputs = `-- name: SafeRevisionInputs :many
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+JOIN posts AS p ON p.id = r.post_id
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE u.role = 'user' AND r.id > ?1
+ORDER BY r.id
+LIMIT ?2
+`
+
+type SafeRevisionInputsParams struct {
+	After int64
+	Most  int64
+}
+
+type SafeRevisionInputsRow struct {
+	ID           int64
+	Body         string
+	Font         string
+	Lang         string
+	Dir          string
+	PostPublicID string
+	BlogName     string
+	Maths        int64
+	WriterRole   string
+}
+
+// SafeRevisionInputs returns at most most of the revisions above after
+// whose writer has the role user, and so the safe set, in order of their
+// IDs, with what renders each, as StaleRevisionInputs does.
+func (q *Queries) SafeRevisionInputs(ctx context.Context, arg SafeRevisionInputsParams) ([]SafeRevisionInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, safeRevisionInputs, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SafeRevisionInputsRow
+	for rows.Next() {
+		var i SafeRevisionInputsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Body,
+			&i.Font,
+			&i.Lang,
+			&i.Dir,
+			&i.PostPublicID,
+			&i.BlogName,
+			&i.Maths,
+			&i.WriterRole,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setWorkingRender = `-- name: SetWorkingRender :exec
@@ -96,6 +442,76 @@ func (q *Queries) SetWorkingRender(ctx context.Context, arg SetWorkingRenderPara
 	return err
 }
 
+const staleBlogInputs = `-- name: StaleBlogInputs :many
+SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
+    c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.renderer_version < ?1 AND b.id > ?2
+ORDER BY b.id
+LIMIT ?3
+`
+
+type StaleBlogInputsParams struct {
+	Version int64
+	After   int64
+	Most    int64
+}
+
+type StaleBlogInputsRow struct {
+	ID           int64
+	PublicID     string
+	Name         string
+	Description  string
+	Signature    string
+	AccentHue    int64
+	WriterRole   string
+	CssSource    sql.NullString
+	CssRole      sql.NullString
+	CssUpdatedAt sql.NullInt64
+}
+
+// StaleBlogInputs returns at most most of the blogs above after whose
+// description and signature a renderer older than version rendered, in
+// order of their IDs, each with what renders its description, signature
+// and CSS again: those texts, its name, accent hue and public ID, its
+// writer's role, and its CSS's source, the role it was rewritten for and
+// when it was last saved, all NULL when the blog has no CSS row.
+func (q *Queries) StaleBlogInputs(ctx context.Context, arg StaleBlogInputsParams) ([]StaleBlogInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, staleBlogInputs, arg.Version, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaleBlogInputsRow
+	for rows.Next() {
+		var i StaleBlogInputsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.Name,
+			&i.Description,
+			&i.Signature,
+			&i.AccentHue,
+			&i.WriterRole,
+			&i.CssSource,
+			&i.CssRole,
+			&i.CssUpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const staleRenders = `-- name: StaleRenders :many
 SELECT id, post_id FROM revisions
 WHERE renderer_version < ?1 AND id > ?2
@@ -127,6 +543,206 @@ func (q *Queries) StaleRenders(ctx context.Context, arg StaleRendersParams) ([]S
 	for rows.Next() {
 		var i StaleRendersRow
 		if err := rows.Scan(&i.ID, &i.PostID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const staleRevisionInputs = `-- name: StaleRevisionInputs :many
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+JOIN posts AS p ON p.id = r.post_id
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE r.renderer_version < ?1 AND r.id > ?2
+ORDER BY r.id
+LIMIT ?3
+`
+
+type StaleRevisionInputsParams struct {
+	Version int64
+	After   int64
+	Most    int64
+}
+
+type StaleRevisionInputsRow struct {
+	ID           int64
+	Body         string
+	Font         string
+	Lang         string
+	Dir          string
+	PostPublicID string
+	BlogName     string
+	Maths        int64
+	WriterRole   string
+}
+
+// StaleRevisionInputs returns at most most of the revisions above after
+// that a renderer older than version rendered, in order of their IDs,
+// each with what renders it: its text, its post's public ID, its blog's
+// name and maths switch, and its writer's role.
+func (q *Queries) StaleRevisionInputs(ctx context.Context, arg StaleRevisionInputsParams) ([]StaleRevisionInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, staleRevisionInputs, arg.Version, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StaleRevisionInputsRow
+	for rows.Next() {
+		var i StaleRevisionInputsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Body,
+			&i.Font,
+			&i.Lang,
+			&i.Dir,
+			&i.PostPublicID,
+			&i.BlogName,
+			&i.Maths,
+			&i.WriterRole,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const userBlogInputs = `-- name: UserBlogInputs :many
+SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
+    c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.user_id = ?1 AND b.id > ?2
+ORDER BY b.id
+LIMIT ?3
+`
+
+type UserBlogInputsParams struct {
+	UserID int64
+	After  int64
+	Most   int64
+}
+
+type UserBlogInputsRow struct {
+	ID           int64
+	PublicID     string
+	Name         string
+	Description  string
+	Signature    string
+	AccentHue    int64
+	WriterRole   string
+	CssSource    sql.NullString
+	CssRole      sql.NullString
+	CssUpdatedAt sql.NullInt64
+}
+
+// UserBlogInputs returns at most most of the blogs above after of the
+// account user_id, in order of their IDs, with what renders each, as
+// StaleBlogInputs does.
+func (q *Queries) UserBlogInputs(ctx context.Context, arg UserBlogInputsParams) ([]UserBlogInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, userBlogInputs, arg.UserID, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserBlogInputsRow
+	for rows.Next() {
+		var i UserBlogInputsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.Name,
+			&i.Description,
+			&i.Signature,
+			&i.AccentHue,
+			&i.WriterRole,
+			&i.CssSource,
+			&i.CssRole,
+			&i.CssUpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const userRevisionInputs = `-- name: UserRevisionInputs :many
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+JOIN posts AS p ON p.id = r.post_id
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE b.user_id = ?1 AND r.id > ?2
+ORDER BY r.id
+LIMIT ?3
+`
+
+type UserRevisionInputsParams struct {
+	UserID int64
+	After  int64
+	Most   int64
+}
+
+type UserRevisionInputsRow struct {
+	ID           int64
+	Body         string
+	Font         string
+	Lang         string
+	Dir          string
+	PostPublicID string
+	BlogName     string
+	Maths        int64
+	WriterRole   string
+}
+
+// UserRevisionInputs returns at most most of the revisions above after
+// of the posts of the account user_id's blogs, in order of their IDs,
+// with what renders each, as StaleRevisionInputs does.
+func (q *Queries) UserRevisionInputs(ctx context.Context, arg UserRevisionInputsParams) ([]UserRevisionInputsRow, error) {
+	rows, err := q.db.QueryContext(ctx, userRevisionInputs, arg.UserID, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UserRevisionInputsRow
+	for rows.Next() {
+		var i UserRevisionInputsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Body,
+			&i.Font,
+			&i.Lang,
+			&i.Dir,
+			&i.PostPublicID,
+			&i.BlogName,
+			&i.Maths,
+			&i.WriterRole,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
