@@ -50,5 +50,5 @@ func run(ctx context.Context) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	return temmlgen.Generate(ctx, os.DirFS(temmlDir), pinned, root)
+	return temmlgen.Generate(ctx, temmlgen.Package{Dir: temmlDir, Files: os.DirFS(temmlDir)}, pinned, root)
 }

@@ -90,7 +90,8 @@ func TestLatinModernHash(t *testing.T) {
 // TestTemmlSourceIsTheFullBuild checks that the script is temml.cjs,
 // the build that holds mhchem's \ce, and not temml.min.js, which lacks it.
 func TestTemmlSourceIsTheFullBuild(t *testing.T) {
-	const wantSize = 478962 // temml.cjs of Temml 0.14.0
+	// temml.cjs of Temml 0.14.0. A bump of temml must update this size.
+	const wantSize = 478962
 	src := maths.TemmlSource()
 	for _, s := range []string{"mhchem", `\\ce`} {
 		if !strings.Contains(src, s) {

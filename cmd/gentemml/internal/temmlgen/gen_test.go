@@ -77,6 +77,12 @@ func pkg(version, css string) fstest.MapFS {
 	}
 }
 
+// installed returns files as the temml package installed in
+// node_modules/temml.
+func installed(files fs.FS) temmlgen.Package {
+	return temmlgen.Package{Dir: "node_modules/temml", Files: files}
+}
+
 // openRoot returns a root on a new temporary directory, and its path.
 func openRoot(t *testing.T) (*os.Root, string) {
 	t.Helper()
@@ -103,7 +109,7 @@ var outputs = []string{
 
 func TestGenerateWritesExactCopies(t *testing.T) {
 	root, _ := openRoot(t)
-	if err := temmlgen.Generate(t.Context(), pkg("0.14.0", sourceCSS), "0.14.0", root); err != nil {
+	if err := temmlgen.Generate(t.Context(), installed(pkg("0.14.0", sourceCSS)), "0.14.0", root); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	want := map[string]string{
@@ -147,7 +153,7 @@ func TestGenerateKeepsAFileMode(t *testing.T) {
 	if err := root.WriteFile("internal/maths/temml.cjs", []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := temmlgen.Generate(t.Context(), pkg("0.14.0", sourceCSS), "0.14.0", root); err != nil {
+	if err := temmlgen.Generate(t.Context(), installed(pkg("0.14.0", sourceCSS)), "0.14.0", root); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
 	info, err := root.Stat("internal/maths/temml.cjs")
@@ -176,7 +182,7 @@ func TestGenerateRefusesChangedSource(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			root, dir := openRoot(t)
-			err := temmlgen.Generate(t.Context(), pkg("0.14.0", tt.css), "0.14.0", root)
+			err := temmlgen.Generate(t.Context(), installed(pkg("0.14.0", tt.css)), "0.14.0", root)
 			editErr, ok := errors.AsType[*temmlgen.EditError](err)
 			if !ok {
 				t.Fatalf("Generate = %v, want an EditError", err)
@@ -194,7 +200,7 @@ func TestGenerateRefusesChangedSource(t *testing.T) {
 
 func TestGenerateRefusesAnotherVersion(t *testing.T) {
 	root, dir := openRoot(t)
-	err := temmlgen.Generate(t.Context(), pkg("0.14.1", sourceCSS), "0.14.0", root)
+	err := temmlgen.Generate(t.Context(), installed(pkg("0.14.1", sourceCSS)), "0.14.0", root)
 	versionErr, ok := errors.AsType[*temmlgen.VersionError](err)
 	if !ok {
 		t.Fatalf("Generate = %v, want a VersionError", err)
@@ -210,22 +216,45 @@ func TestGenerateRefusesAnotherVersion(t *testing.T) {
 	assertNothingWritten(t, dir)
 }
 
-func TestGenerateRefusesAMissingFile(t *testing.T) {
-	src := pkg("0.14.0", sourceCSS)
-	delete(src, "src/canceltoArrow.svg")
-	root, dir := openRoot(t)
-	err := temmlgen.Generate(t.Context(), src, "0.14.0", root)
-	if !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("Generate = %v, want fs.ErrNotExist", err)
+// TestGenerateNamesAMissingFile checks that a missing package, as on a
+// clone where just setup has not run, or a missing file in it, is named
+// by its path from the repository's root, with the command that installs
+// it.
+func TestGenerateNamesAMissingFile(t *testing.T) {
+	withoutScript := pkg("0.14.0", sourceCSS)
+	delete(withoutScript, "dist/temml.cjs")
+	withoutArrow := pkg("0.14.0", sourceCSS)
+	delete(withoutArrow, "src/canceltoArrow.svg")
+	tests := []struct {
+		name  string
+		files fstest.MapFS
+		want  string
+	}{
+		{"no package", fstest.MapFS{}, "node_modules/temml/package.json"},
+		{"no dist file", withoutScript, "node_modules/temml/dist/temml.cjs"},
+		{"no src file", withoutArrow, "node_modules/temml/src/canceltoArrow.svg"},
 	}
-	assertNothingWritten(t, dir)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root, dir := openRoot(t)
+			err := temmlgen.Generate(t.Context(), installed(tt.files), "0.14.0", root)
+			if !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("Generate = %v, want fs.ErrNotExist", err)
+			}
+			want := tt.want + " is missing. Run just setup, which installs the front end's packages, then run just generate again."
+			if err.Error() != want {
+				t.Errorf("Generate = %q, want %q", err, want)
+			}
+			assertNothingWritten(t, dir)
+		})
+	}
 }
 
 func TestGenerateStopsWhenCancelled(t *testing.T) {
 	root, dir := openRoot(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := temmlgen.Generate(ctx, pkg("0.14.0", sourceCSS), "0.14.0", root); !errors.Is(err, context.Canceled) {
+	if err := temmlgen.Generate(ctx, installed(pkg("0.14.0", sourceCSS)), "0.14.0", root); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Generate = %v, want context.Canceled", err)
 	}
 	assertNothingWritten(t, dir)

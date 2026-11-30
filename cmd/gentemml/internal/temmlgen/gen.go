@@ -37,6 +37,23 @@ func (e *EditError) Error() string {
 	return fmt.Sprintf("Temml-Latin-Modern.css: %s: its text is found %d times, want once", e.Edit, e.Found)
 }
 
+// MissingError reports a file of the temml package that is not there,
+// as when just setup has not installed the package. It is an
+// fs.ErrNotExist.
+type MissingError struct {
+	// Path is the file's path from the repository's root.
+	Path string
+}
+
+func (e *MissingError) Error() string {
+	return e.Path + " is missing. Run just setup, which installs the front end's packages, then run just generate again."
+}
+
+// Unwrap returns fs.ErrNotExist, so errors.Is finds it.
+func (e *MissingError) Unwrap() error {
+	return fs.ErrNotExist
+}
+
 // VersionError reports an installed temml package whose version is not
 // the one package.json pins.
 type VersionError struct {
@@ -132,13 +149,21 @@ func Pinned(manifest []byte) (string, error) {
 	return v, nil
 }
 
+// Package is the installed temml package: Files, its files, read from
+// Dir, the directory pnpm installs it in, from the repository's root.
+type Package struct {
+	Dir   string
+	Files fs.FS
+}
+
 // Generate reads Temml's files from pkg, the temml package, and writes
 // them under out, the repository's root, when pkg's version is pinned.
 // It returns a *VersionError for another version, an *EditError for a
-// stylesheet either edit does not fit, and writes nothing then. A new
+// stylesheet either edit does not fit, a *MissingError for a file that
+// is not there, and writes nothing then. A new
 // file is made readable by its owner alone; an existing one keeps its
 // mode.
-func Generate(ctx context.Context, pkg fs.FS, pinned string, out *os.Root) error {
+func Generate(ctx context.Context, pkg Package, pinned string, out *os.Root) error {
 	manifest, err := readFile(ctx, pkg, "package.json")
 	if err != nil {
 		return err
@@ -183,9 +208,22 @@ func Generate(ctx context.Context, pkg fs.FS, pinned string, out *os.Root) error
 	return nil
 }
 
-func readFile(ctx context.Context, fsys fs.FS, name string) ([]byte, error) {
+func readFile(ctx context.Context, pkg Package, name string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return fs.ReadFile(fsys, name)
+	data, err := fs.ReadFile(pkg.Files, name)
+	if err == nil {
+		return data, nil
+	}
+	// The error names the file within the package alone, so it is named
+	// again from the repository's root, which is where the operator is.
+	full := path.Join(pkg.Dir, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, &MissingError{Path: full}
+	}
+	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+		err = pathErr.Err
+	}
+	return nil, fmt.Errorf("%s could not be read: %w", full, err)
 }
