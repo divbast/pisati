@@ -87,3 +87,11 @@ path = [
 precedence = "override"
 SPDX-FileCopyrightText = "2012-2014 B. Jackowski, P. Strzelczyk and P. Pianowski (on behalf of TeX Users Groups)"
 SPDX-License-Identifier = "LicenseRef-GUST-Font-License AND LPPL-1.3c+"
+
+# The maths engine's golden MathML, which its tests compare byte for byte
+# with what the engine draws: the engine refuses comments in MathML, so
+# a header would make each file one it does not draw.
+[[annotations]]
+path = "internal/maths/testdata/golden/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"

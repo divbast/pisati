@@ -1,0 +1,1 @@
+<math><semantics><mrow><mi>a</mi><mo></mo><mspace width="0.4444em"></mspace><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mpadded lspace="0"><mi>mod</mi></mpadded><mspace width="0.3333em"></mspace><mi>n</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow><annotation encoding="application/x-tex">a \pmod{n}</annotation></semantics></math>

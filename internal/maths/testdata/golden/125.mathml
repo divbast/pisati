@@ -1,0 +1,1 @@
+<math><semantics><mrow><msub><mi>argmax</mi><mi>x</mi></msub><mo>⁡</mo><mspace width="0.1667em"></mspace><mi>f</mi><mrow><mo fence="true" form="prefix" stretchy="false">(</mo><mi>x</mi><mo fence="true" form="postfix" stretchy="false">)</mo></mrow></mrow><annotation encoding="application/x-tex">\operatorname{argmax}_x f(x)</annotation></semantics></math>

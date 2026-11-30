@@ -1,0 +1,1 @@
+<math display="block" class="tml-display"><semantics><msqrt><mrow><mn>1</mn><mo>+</mo><msqrt><mrow><mn>1</mn><mo>+</mo><msqrt><mrow><mi>x</mi><mspace width="0pt" height="0.5em"></mspace></mrow></msqrt></mrow></msqrt></mrow></msqrt><annotation encoding="application/x-tex">\sqrt{1+\sqrt{1+\sqrt{x}}}</annotation></semantics></math>

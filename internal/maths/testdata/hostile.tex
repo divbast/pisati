@@ -1,0 +1,24 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+%
+% TeX that tries to reach past MathML: one a line, what must happen, a
+% tab, then the TeX. "refused" is ErrRefused; "text" is MathML whose
+% mtext holds the TeX's markup as escaped text; "escaped" is MathML
+% whose token elements hold the markup's characters, escaped.
+refused	\href{javascript:alert(1)}{x}
+refused	\url{javascript:alert(1)}
+refused	\url{https://example.org/}
+refused	\htmlClass{x}{y}
+refused	\htmlStyle{color:red}{y}
+refused	\htmlId{x}{y}
+refused	\htmlData{x=y}{z}
+refused	\includegraphics{x.png}
+refused	\textcolor{red" onmouseover="x}{a}
+refused	\color{red" onmouseover="x}{a}
+refused	\colorbox{red;background:url(x)}{a}
+refused	\text{a&b}
+text	\text{<script>alert(1)</script>}
+text	\text{<svg onload=x>}
+escaped	\mathrm{</math><img onerror=x>}
+escaped	</math><script>alert(1)</script>
+escaped	\operatorname{<style>}
