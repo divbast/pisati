@@ -15,7 +15,7 @@ ARG NODE_IMAGE=dhi.io/node:26.13.1-debian13-dev@sha256:f7800804f9c0084c0ed7f7107
 # The runtime: Docker Hardened Images' static, since the binary is static,
 # with nothing in it but CA certificates, time zones and the nonroot user
 # 65532: no shell and no package manager.
-ARG RUNTIME_IMAGE=dhi.io/static:20250419-debian13@sha256:1295ce0b300e0972ee6034f75f2161a629c12d760526f2e029528416dec2f96e
+ARG RUNTIME_IMAGE=dhi.io/static:20250419-debian13@sha256:a8b4393a4c9022a9cd165ccb713bb5bb9cd6c847e5e93015c9b37c82cd6ef83c
 
 FROM ${NODE_IMAGE} AS web
 # The Node image has npm and no pnpm, so npm installs pnpm first, exactly
