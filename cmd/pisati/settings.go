@@ -22,7 +22,7 @@ import (
 // settingsCmd is pisati settings.
 type settingsCmd struct {
 	Show   settingsShowCmd   `cmd:"" help:"Show the site's settings."`
-	Set    settingsSetCmd    `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open), invites (admins or everyone), blogs-per-account (a whole number from 1 to 10) or default-visibility (public, unlisted, private or password). The change applies at once, also to a pisati serve that runs."`
+	Set    settingsSetCmd    `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open), invites (admins or everyone), blogs-per-account (a whole number from 1 to 10) or default-visibility (public, unlisted or private). The change applies at once, also to a pisati serve that runs."`
 	Add    settingsAddCmd    `cmd:"" help:"Add a host to embed-hosts, the hosts whose frames and media the posts of users may embed. Posts are drawn again with the new list."`
 	Remove settingsRemoveCmd `cmd:"" help:"Remove a host from embed-hosts. Posts are drawn again with the new list."`
 }
@@ -33,7 +33,7 @@ type settingsShowCmd struct{}
 // settingsSetCmd is pisati settings set.
 type settingsSetCmd struct {
 	Name  string `arg:"" help:"The setting: signup-mode, invites, blogs-per-account or default-visibility."`
-	Value string `arg:"" help:"Its new value: for signup-mode, closed, approval or open; for invites, admins or everyone; for blogs-per-account, a whole number from 1 to 10; for default-visibility, public, unlisted, private or password."`
+	Value string `arg:"" help:"Its new value: for signup-mode, closed, approval or open; for invites, admins or everyone; for blogs-per-account, a whole number from 1 to 10; for default-visibility, public, unlisted or private."`
 }
 
 // settingsAddCmd is pisati settings add.
@@ -136,14 +136,14 @@ func siteSettings() []siteSetting {
 			},
 		},
 		{
-			name: "default-visibility", values: "public, unlisted, private or password", part: partBlogs, spell: asGiven,
+			name: "default-visibility", values: "public, unlisted or private", part: partBlogs, spell: asGiven,
 			opening: []string{
-				blog.VisibilityPrivate.String(), blog.VisibilityPassword.String(), blog.VisibilityUnlisted.String(),
-				blog.VisibilityPublic.String(),
+				blog.VisibilityPrivate.String(), blog.VisibilityUnlisted.String(), blog.VisibilityPublic.String(),
 			},
 			get: func(s siteValues) string { return s.blogs.StartVisibility().String() },
+			// A new blog has no password yet, so password is no default.
 			set: func(s *siteValues, v string) error {
-				vis, ok := blog.ParseVisibility(v)
+				vis, ok := blog.ParseDefaultVisibility(v)
 				if !ok {
 					return errors.New("not a visibility")
 				}

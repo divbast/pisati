@@ -49,13 +49,41 @@ func TestSiteSettings(t *testing.T) {
 		t.Errorf("the zero SiteSettings = %d a account, starting %q; want 1, unlisted",
 			zero.PerAccount.Count(), zero.StartVisibility())
 	}
-	for _, v := range []blog.Visibility{blog.VisibilityPublic, blog.VisibilityPrivate, blog.VisibilityPassword} {
+	for _, v := range []blog.Visibility{blog.VisibilityPublic, blog.VisibilityPrivate} {
 		if got := (blog.SiteSettings{DefaultVisibility: v}).StartVisibility(); got != v {
 			t.Errorf("StartVisibility() with %q set = %q", v, got)
 		}
 	}
+	// A new blog has no password yet, so no site starts its blogs as
+	// password blogs.
+	if got := (blog.SiteSettings{DefaultVisibility: blog.VisibilityPassword}).StartVisibility(); got != blog.VisibilityUnlisted {
+		t.Errorf("StartVisibility() with password set = %q, want unlisted", got)
+	}
 	if got := (blog.SiteSettings{DefaultVisibility: blog.Visibility(9)}).StartVisibility(); got != blog.VisibilityUnlisted {
 		t.Errorf("StartVisibility() with a value past the last = %q, want unlisted", got)
+	}
+}
+
+// TestParseDefaultVisibility: a site's default visibility is public,
+// unlisted or private, never password, which a new blog, with no password
+// yet, cannot be.
+func TestParseDefaultVisibility(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want blog.Visibility
+		ok   bool
+	}{
+		{"public", blog.VisibilityPublic, true},
+		{"unlisted", blog.VisibilityUnlisted, true},
+		{"private", blog.VisibilityPrivate, true},
+		{"password", 0, false},
+		{"", 0, false},
+		{"Public", 0, false},
+		{"secret", 0, false},
+	} {
+		if got, ok := blog.ParseDefaultVisibility(c.in); got != c.want || ok != c.ok {
+			t.Errorf("ParseDefaultVisibility(%q) = %q, %t; want %q, %t", c.in, got, ok, c.want, c.ok)
+		}
 	}
 }
 

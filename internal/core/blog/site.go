@@ -52,13 +52,29 @@ func (p PerAccount) String() string {
 type SiteSettings struct {
 	PerAccount PerAccount
 	// DefaultVisibility is the visibility new blogs start with, as
-	// StartVisibility reads it.
+	// StartVisibility reads it: public, unlisted or private, as
+	// ParseDefaultVisibility reads it.
 	DefaultVisibility Visibility
 }
 
+// ParseDefaultVisibility returns the visibility String spells as s and
+// true when a site may start its new blogs with it: public, unlisted or
+// private. It returns the zero Visibility and false for password, as a
+// new blog has no password yet, and for any other s.
+func ParseDefaultVisibility(s string) (Visibility, bool) {
+	v, ok := ParseVisibility(s)
+	if !ok || v.NeedsPassword() {
+		return 0, false
+	}
+	return v, true
+}
+
 // StartVisibility returns the visibility a new blog starts with:
-// DefaultVisibility, or VisibilityUnlisted when it is not one of the
-// constants, as when it is unspecified.
+// DefaultVisibility, or VisibilityUnlisted when it is not one a site may
+// start blogs with, as when it is unspecified or password.
 func (s SiteSettings) StartVisibility() Visibility {
+	if s.DefaultVisibility.NeedsPassword() {
+		return VisibilityUnlisted
+	}
 	return s.DefaultVisibility.orUnlisted()
 }

@@ -1150,11 +1150,12 @@ func (o *OIDC) create(ctx context.Context, q *storedb.Queries, at *attempt, set 
 		return nil, err
 	}
 	if n.mfa == account.ProviderMFAAsserted {
-		if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: o.clock().UnixMilli(), ID: int64(a.ID)}); err != nil {
+		now := o.clock()
+		if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: now.UnixMilli(), ID: int64(a.ID)}); err != nil {
 			return nil, fmt.Errorf("the account cannot be marked as set up in the database: %w", err)
 		}
 		// Active and set up at once: its first blog comes with it.
-		if err := giveFirstBlog(ctx, q, o.rnd, a, o.clock()); err != nil {
+		if err := giveFirstBlog(ctx, q, o.rnd, a, now); err != nil {
 			return nil, err
 		}
 	}

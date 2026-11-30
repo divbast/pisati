@@ -414,12 +414,16 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 		}
 		v.Posts, v.Pages = int(n.Posts), int(n.Pages)
 		v.PasswordSet = row.PasswordHash.Valid
+		role, err := roleOf(ctx, q, acct.ID)
+		if err != nil {
+			return err
+		}
+		v.CSSTrust = render.TrustOf(role)
 		return nil
 	})
 	if err != nil {
 		return BlogView{}, err
 	}
-	v.CSSTrust = render.TrustOf(acct.Role)
 	v.AccountBlog = errors.Is(blog.CanDelete(v.Blog, acct.Username), blog.ErrAccountBlog)
 	return v, nil
 }
@@ -452,8 +456,14 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		if err != nil {
 			return err
 		}
-		if row.Name == blog.NameOf(acct.Username).String() {
-			return fmt.Errorf("%w: %w", &Conflict{}, blog.ErrAccountBlog)
+		found, err := blogOf(row, b.zones)
+		if err != nil {
+			return err
+		}
+		if err := blog.CanDelete(found, acct.Username); errors.Is(err, blog.ErrAccountBlog) {
+			return fmt.Errorf("%w: %w", &Conflict{}, err)
+		} else if err != nil {
+			return fmt.Errorf("the blog cannot be deleted: %w", err)
 		}
 		if nameErr != nil || name.String() != row.Name {
 			return &Invalid{Field: FieldBlogName, Reason: Mismatch}
@@ -477,10 +487,12 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 
 // CSSFile returns the CSS file whose name is hash, the lower-case hex
 // SHA-256 of its bytes, and true; or false when no blog's file has that
-// name. A file rewritten for more trust than its blog's owner has now, as
-// after a demotion, is rewritten for the owner's trust, and stored, before
-// any of it is served: it is served only when the bytes come out the
-// same, and is otherwise no longer a file, as its name no longer fits.
+// name. Two blogs whose files are the same bytes share the name. A file
+// rewritten for more trust than its blog's owner has now, as after a
+// demotion, is found first among those that share the name, and rewritten
+// for the owner's trust, and stored, before anything is served: the name
+// is then served only when a blog's file of that name is its owner's, and
+// is otherwise no longer a file, as the bytes no longer fit it.
 func (b *Blogs) CSSFile(ctx context.Context, hash string) (string, bool, error) {
 	if err := b.Made(); err != nil {
 		return "", false, err
@@ -488,60 +500,68 @@ func (b *Blogs) CSSFile(ctx context.Context, hash string) (string, bool, error) 
 	if !cssHashForm(hash) {
 		return "", false, nil
 	}
-	row, err := b.store.Queries().CSSFile(ctx, hash)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("a CSS file cannot be read from the database: %w", err)
-	}
-	if trustOfRole(row.RewrittenRole) <= trustOfRole(row.OwnerRole) {
-		return cssFile(row.AccentHue, row.Rewritten), true, nil
-	}
-	var file string
-	if err := inTx(ctx, b.store, func(q *storedb.Queries, _ *opLog) error {
-		var err error
-		file, err = rewriteForOwner(ctx, q, row.BlogID)
-		return err
-	}); err != nil {
+	row, found, err := cssFileRow(ctx, b.store.Queries(), hash)
+	if err != nil || !found {
 		return "", false, err
 	}
-	if cssHash(file) != hash {
-		return "", false, nil
+	if trustOfRole(row.RewrittenRole) > trustOfRole(row.OwnerRole) {
+		if err := inTx(ctx, b.store, func(q *storedb.Queries, _ *opLog) error {
+			return rewriteForOwner(ctx, q, row.BlogID)
+		}); err != nil {
+			return "", false, err
+		}
+		// The rows that share the name, with that one rewritten: another
+		// blog's file of the same bytes may still be its owner's.
+		if row, found, err = cssFileRow(ctx, b.store.Queries(), hash); err != nil || !found {
+			return "", false, err
+		}
+		if trustOfRole(row.RewrittenRole) > trustOfRole(row.OwnerRole) {
+			return "", false, nil
+		}
 	}
-	return file, true, nil
+	return cssFile(row.AccentHue, row.Rewritten), true, nil
+}
+
+// cssFileRow returns, through q, the row of a blog's CSS file named hash,
+// one rewritten for more trust than its owner has first, and false when
+// there is none.
+func cssFileRow(ctx context.Context, q *storedb.Queries, hash string) (storedb.CSSFileRow, bool, error) {
+	row, err := q.CSSFile(ctx, hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return storedb.CSSFileRow{}, false, nil
+	}
+	if err != nil {
+		return storedb.CSSFileRow{}, false, fmt.Errorf("a CSS file cannot be read from the database: %w", err)
+	}
+	return row, true, nil
 }
 
 // rewriteForOwner rewrites the CSS of the blog id for its owner's trust
-// now, through q, when it was rewritten for more, and stores it, keeping
-// when its writer saved it; and returns the blog's CSS file as it then
-// is.
-func rewriteForOwner(ctx context.Context, q *storedb.Queries, id int64) (string, error) {
+// now, through q, when it was rewritten for more, and stores it under the
+// name of its new bytes, keeping when its writer saved it.
+func rewriteForOwner(ctx context.Context, q *storedb.Queries, id int64) error {
 	blogRow, err := q.BlogByID(ctx, id)
 	if err != nil {
-		return "", fmt.Errorf("a blog cannot be read from the database: %w", err)
+		return fmt.Errorf("a blog cannot be read from the database: %w", err)
 	}
 	role, err := roleOf(ctx, q, auth.UserID(blogRow.UserID))
 	if err != nil {
-		return "", err
+		return err
 	}
 	css, err := q.BlogCSS(ctx, id)
 	if err != nil {
-		return "", fmt.Errorf("a blog's CSS cannot be read from the database: %w", err)
+		return fmt.Errorf("a blog's CSS cannot be read from the database: %w", err)
 	}
 	if trustOfRole(css.RewrittenRole) <= render.TrustOf(role) {
-		return cssFile(blogRow.AccentHue, css.Rewritten), nil
+		return nil
 	}
 	rewritten, err := render.RewriteCSS(css.Source, render.TrustOf(role))
 	if err != nil {
-		return "", fmt.Errorf("a blog's CSS, read once, cannot be read again: %w", err)
+		return fmt.Errorf("a blog's CSS, read once, cannot be read again: %w", err)
 	}
-	c := cssRow{source: css.Source, hue: blogRow.AccentHue, role: role, saved: time.UnixMilli(css.UpdatedAt)}.
-		rewrittenAs(rewritten)
-	if err := storeCSS(ctx, q, id, c); err != nil {
-		return "", err
-	}
-	return cssFile(c.hue, c.rewritten), nil
+	return storeCSS(ctx, q, id, cssRow{
+		source: css.Source, hue: blogRow.AccentHue, role: role, saved: time.UnixMilli(css.UpdatedAt),
+	}.rewrittenAs(rewritten))
 }
 
 // cssHashForm reports whether s is written as a CSS file's name is: 64

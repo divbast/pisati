@@ -166,40 +166,38 @@ func (q *Queries) BlogsOfUserFrom(ctx context.Context, arg BlogsOfUserFromParams
 }
 
 const cSSFile = `-- name: CSSFile :one
-SELECT b.id AS blog_id, b.accent_hue, c.source, c.rewritten, c.rewritten_role, c.updated_at, u.role AS owner_role
+SELECT b.id AS blog_id, b.accent_hue, c.rewritten, c.rewritten_role, u.role AS owner_role
 FROM blog_css AS c
 JOIN blogs AS b ON b.id = c.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE c.hash = ?
+ORDER BY (c.rewritten_role <> 'user' AND u.role = 'user') DESC, c.blog_id
 LIMIT 1
 `
 
 type CSSFileRow struct {
 	BlogID        int64
 	AccentHue     int64
-	Source        string
 	Rewritten     string
 	RewrittenRole string
-	UpdatedAt     int64
 	OwnerRole     string
 }
 
-// CSSFile returns what the CSS file whose hash is hash is made of, and
-// of what: the blog whose file it is, its accent hue, its CSS as its
-// writer wrote it and as the rewriter left it for the role rewritten_role,
-// when it was saved, and its owner's role now, so that a file rewritten
-// for more trust than its owner has now is rewritten before it is served.
-// Two blogs whose files are the same bytes share it.
+// CSSFile returns what the CSS file whose hash is hash is made of: the
+// blog whose file it is, its accent hue, its CSS as the rewriter left it
+// for the role rewritten_role, and its owner's role now, so that a file
+// rewritten for more trust than its owner has now is rewritten before it
+// is served. Two blogs whose files are the same bytes share it; a row
+// rewritten for the rich set whose owner now has the role user, the one
+// role of the safe set, comes first, so that it is the one rewritten.
 func (q *Queries) CSSFile(ctx context.Context, hash string) (CSSFileRow, error) {
 	row := q.db.QueryRowContext(ctx, cSSFile, hash)
 	var i CSSFileRow
 	err := row.Scan(
 		&i.BlogID,
 		&i.AccentHue,
-		&i.Source,
 		&i.Rewritten,
 		&i.RewrittenRole,
-		&i.UpdatedAt,
 		&i.OwnerRole,
 	)
 	return i, err

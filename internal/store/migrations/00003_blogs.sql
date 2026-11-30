@@ -20,11 +20,12 @@ ALTER TABLE flows ADD COLUMN session_id INTEGER REFERENCES sessions (id) ON DELE
 CREATE INDEX flows_by_session ON flows (session_id) WHERE session_id IS NOT NULL;
 
 -- The site's settings for blogs: how many blogs an account may have, and
--- the visibility a new blog starts with.
+-- the visibility a new blog starts with, which is never password, as a
+-- new blog has no password yet.
 ALTER TABLE site_settings ADD COLUMN blogs_per_account INTEGER NOT NULL DEFAULT 1
     CHECK (blogs_per_account BETWEEN 1 AND 10);
 ALTER TABLE site_settings ADD COLUMN default_visibility TEXT NOT NULL DEFAULT 'unlisted'
-    CHECK (default_visibility IN ('public', 'unlisted', 'private', 'password'));
+    CHECK (default_visibility IN ('public', 'unlisted', 'private'));
 
 -- The security log gains the kinds of a share link made and withdrawn.
 -- SQLite cannot change a CHECK in place, so the table is made again under

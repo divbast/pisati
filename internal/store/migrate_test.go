@@ -523,13 +523,14 @@ func TestMigrateToBlogs(t *testing.T) {
 			`UPDATE site_settings SET blogs_per_account = 0`,
 			`UPDATE site_settings SET blogs_per_account = 11`,
 			`UPDATE site_settings SET default_visibility = 'secret'`,
+			`UPDATE site_settings SET default_visibility = 'password'`,
 		} {
 			if _, err := s.DB().ExecContext(ctx, bad); err == nil {
 				t.Errorf("%s: stored", bad)
 			}
 		}
 		for _, good := range []string{
-			`UPDATE site_settings SET blogs_per_account = 10, default_visibility = 'password'`,
+			`UPDATE site_settings SET blogs_per_account = 10, default_visibility = 'private'`,
 			`UPDATE site_settings SET blogs_per_account = 1, default_visibility = 'unlisted'`,
 		} {
 			exec(t, s, good)

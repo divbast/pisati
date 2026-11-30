@@ -36,7 +36,7 @@ func blogSettingsIn(ctx context.Context, q *storedb.Queries) (blog.SiteSettings,
 	if err != nil {
 		return blog.SiteSettings{}, fmt.Errorf("the site's settings in the database cannot be read: %w", err)
 	}
-	v, ok := blog.ParseVisibility(row.DefaultVisibility)
+	v, ok := blog.ParseDefaultVisibility(row.DefaultVisibility)
 	if !ok {
 		return blog.SiteSettings{}, errors.New("the site's settings in the database cannot be read: the default " +
 			"visibility is not one this Pisati writes")
@@ -48,8 +48,8 @@ func blogSettingsIn(ctx context.Context, q *storedb.Queries) (blog.SiteSettings,
 // them, and saves them, all in one write transaction, as Change does for
 // the other settings, and returns the settings saved. An error change
 // returns is returned as it is, and changes nothing; so does a default
-// visibility change leaves that is not one of the constants, which is a
-// bug.
+// visibility change leaves that blog.ParseDefaultVisibility refuses,
+// password among them, which is a bug.
 func (s *Settings) ChangeBlogs(ctx context.Context, change func(*blog.SiteSettings) error) (blog.SiteSettings, error) {
 	if err := s.Made(); err != nil {
 		return blog.SiteSettings{}, err
@@ -64,8 +64,8 @@ func (s *Settings) ChangeBlogs(ctx context.Context, change func(*blog.SiteSettin
 			return err
 		}
 		v := set.DefaultVisibility.String()
-		if v == "" {
-			return fmt.Errorf("app.Settings was given a default visibility that is not one of its constants, %s", bug)
+		if _, ok := blog.ParseDefaultVisibility(v); !ok {
+			return fmt.Errorf("app.Settings was given a default visibility that no new blog may start with, %s", bug)
 		}
 		n, err := q.SetBlogSiteSettings(ctx, storedb.SetBlogSiteSettingsParams{
 			BlogsPerAccount: int64(set.PerAccount.Count()), DefaultVisibility: v,

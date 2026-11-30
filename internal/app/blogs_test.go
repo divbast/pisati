@@ -1020,6 +1020,12 @@ func TestDamagedBlogIsAnError(t *testing.T) {
 	}); err == nil {
 		t.Error("a default visibility that is none was saved")
 	}
+	if _, err := w.settings.ChangeBlogs(t.Context(), func(s *blog.SiteSettings) error {
+		s.DefaultVisibility = blog.VisibilityPassword
+		return nil
+	}); err == nil {
+		t.Error("a default visibility of password was saved, which no new blog can start as")
+	}
 	refused := errors.New("refused")
 	if _, err := w.settings.ChangeBlogs(t.Context(), func(*blog.SiteSettings) error { return refused }); !errors.Is(err, refused) {
 		t.Errorf("ChangeBlogs whose change refuses: %v, want its error", err)
@@ -1075,4 +1081,36 @@ func TestCSSFileKeptThroughRenames(t *testing.T) {
 func isAppError(err error) bool {
 	_, ok := errors.AsType[app.Error](err)
 	return ok
+}
+
+// TestCSSFileRewritesTheDemotedFirst: of two blogs whose files share a
+// name, the one rewritten for more trust than its owner has now is
+// rewritten when the file is asked for, whichever row the database would
+// find first; the other's file, still its owner's, is served.
+func TestCSSFileRewritesTheDemotedFirst(t *testing.T) {
+	w := newBlogWorld(t)
+	const src = "p { background-image: url(https://img.example/a.png) }"
+	tess := w.writer(t, "tess", account.RoleTrusted)
+	troy := w.writer(t, "troy", account.RoleTrusted)
+	for _, bw := range []blogWriter{tess, troy} {
+		if err := w.blogs.SaveCSS(t.Context(), w.sess(t, bw), bw.blog.PublicID, src); err != nil {
+			t.Fatalf("SaveCSS: %v", err)
+		}
+	}
+	tessID := blogRows(t, w.signupWorld, tess.acct.ID)[0].id
+	troyID := blogRows(t, w.signupWorld, troy.acct.ID)[0].id
+	shared, _ := cssOf(t, w.signupWorld, tessID)
+	if c, _ := cssOf(t, w.signupWorld, troyID); c.hash != shared.hash {
+		t.Fatalf("the two files are named %s and %s, want one name", shared.hash, c.hash)
+	}
+	// The later blog's owner is demoted: the earlier row is the one an
+	// index on the name finds first.
+	exec(t, w.s, `UPDATE users SET role = 'user' WHERE id = ?`, troy.acct.ID)
+	file, found, err := w.blogs.CSSFile(t.Context(), shared.hash)
+	if err != nil || !found || file != ":root{--accent-hue:250}"+shared.rewritten {
+		t.Errorf("the shared file = %q, %t, %v; want tess's, still hers, served", file, found, err)
+	}
+	if c, _ := cssOf(t, w.signupWorld, troyID); strings.Contains(c.rewritten, "url(") || c.role != "user" {
+		t.Errorf("troy's CSS after the file was asked for is %+v, want it rewritten for the safe set", c)
+	}
 }

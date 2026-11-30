@@ -90,9 +90,12 @@ func TestSettingsBlogs(t *testing.T) {
 			"pisati: "+n+" is not a value of blogs-per-account. Give a whole number from 1 to 10.")
 	}
 	wantRefused(t, s.run(t, "settings", "set", "default-visibility", "secret"),
-		"pisati: secret is not a value of default-visibility. Give public, unlisted, private or password.")
+		"pisati: secret is not a value of default-visibility. Give public, unlisted or private.")
 	wantRefused(t, s.run(t, "settings", "set", "default-visibility", ""),
-		`pisati: "" is not a value of default-visibility. Give public, unlisted, private or password.`)
+		`pisati: "" is not a value of default-visibility. Give public, unlisted or private.`)
+	// A new blog has no password yet, so it cannot start as a password blog.
+	wantRefused(t, s.run(t, "settings", "set", "default-visibility", "password"),
+		"pisati: password is not a value of default-visibility. Give public, unlisted or private.")
 	wantRefused(t, s.run(t, "settings", "set", "colour", "blue"), `pisati: there is no setting named "colour". The `+
 		`settings are signup-mode, invites, blogs-per-account and default-visibility.`)
 	wantSaid(t, s.run(t, "settings", "show"), strings.Replace(strings.Replace(starterShow, "blogs-per-account: 1",
