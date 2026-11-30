@@ -232,7 +232,11 @@ func (w *walk) placeMaths(n ast.Node, m mathsNode) {
 	}
 	_, block := n.(ast.BlockNode)
 	class := placeholderClass(w.nonce, len(w.spans))
-	w.spans = append(w.spans, placedSpan{span: MathSpan{TeX: m.MathTeX(), Mode: mode}, class: class, block: block})
+	tag := inlineTag(class)
+	if block {
+		tag = blockTag(class)
+	}
+	w.spans = append(w.spans, placedSpan{span: MathSpan{TeX: m.MathTeX(), Mode: mode}, tag: tag, block: block})
 	n.Parent().ReplaceChild(n, newPlaceholder(n, class))
 }
 

@@ -16,9 +16,13 @@ import (
 // ellipsis ends a text cut short.
 const ellipsis = "…"
 
-// sentenceEnds are the characters that end a sentence when a space or
-// the end of the text follows.
-const sentenceEnds = ".!?…。！？"
+// The characters that end a sentence: the full-width ones always, since
+// the scripts that use them put no space after them; the others when a
+// space or the end of the text follows, so v1.2 holds no sentence end.
+const (
+	fullWidthEnds = "。！？"
+	sentenceEnds  = ".!?…"
+)
 
 // plainText writes the text a reader sees of the tree under n to b: the
 // words of its paragraphs, headings, lists and tables, the text of its
@@ -109,16 +113,16 @@ func lastSpace(runes []rune) int {
 	return -1
 }
 
-// firstSentence returns s up to and including the first character of
-// sentenceEnds that a space or the end of s follows, or all of s when
-// none does.
+// firstSentence returns s up to and including its first sentence end:
+// a character of fullWidthEnds, or one of sentenceEnds that a space or
+// the end of s follows; or all of s when it has none.
 func firstSentence(s string) string {
 	for i, r := range s {
-		if !strings.ContainsRune(sentenceEnds, r) {
-			continue
-		}
 		end := i + utf8.RuneLen(r)
-		if end == len(s) || s[end] == ' ' {
+		switch {
+		case strings.ContainsRune(fullWidthEnds, r):
+			return s[:end]
+		case strings.ContainsRune(sentenceEnds, r) && (end == len(s) || s[end] == ' '):
 			return s[:end]
 		}
 	}

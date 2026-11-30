@@ -38,7 +38,8 @@ func rewrite(h string, t Trust, ids IDPrefix) string {
 // rewriteLinks makes the rewrites of links and images, the first two of
 // rewrite's, which a line of inline Markdown gets too.
 func rewriteLinks(h string, t Trust) string {
-	if t == TrustSafe {
+	// Any trust but TrustRich is the safe set's, as in newPolicy.
+	if t != TrustRich {
 		h = strings.ReplaceAll(h, ` rel="nofollow`, ` rel="ugc nofollow`)
 	}
 	return strings.ReplaceAll(h, `<img`, `<img referrerpolicy="no-referrer"`)

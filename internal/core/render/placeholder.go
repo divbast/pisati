@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"html"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -51,11 +52,50 @@ type Maths interface {
 }
 
 // MathsFunc is a function that implements Maths, so the shell can bind a
-// request's context in a closure and pass it in.
+// request's context in a closure and pass it in. A nil MathsFunc is no
+// Maths: Render refuses it as it refuses a nil Maths.
 type MathsFunc func(spans []MathSpan) []MathResult
 
 // RenderAll returns f(spans).
 func (f MathsFunc) RenderAll(spans []MathSpan) []MathResult { return f(spans) }
+
+// isNoMaths reports whether m draws nothing: nil, or a nil MathsFunc.
+func isNoMaths(m Maths) bool {
+	if m == nil {
+		return true
+	}
+	f, ok := m.(MathsFunc)
+	return ok && f == nil
+}
+
+// drawAll draws the spans of body and of excerpt with m in one call,
+// each distinct span once, so an excerpt's maths, which the body holds
+// too, costs the engine nothing more. It returns the results of each, in
+// order; a span m gave no result for has the zero MathResult.
+func drawAll(m Maths, body, excerpt []placedSpan) ([]MathResult, []MathResult) {
+	index := map[MathSpan]int{}
+	var request []MathSpan
+	for _, s := range slices.Concat(body, excerpt) {
+		if _, ok := index[s.span]; !ok {
+			index[s.span] = len(request)
+			request = append(request, s.span)
+		}
+	}
+	if len(request) == 0 {
+		return nil, nil
+	}
+	results := m.RenderAll(request)
+	of := func(spans []placedSpan) []MathResult {
+		out := make([]MathResult, len(spans))
+		for i, s := range spans {
+			if j := index[s.span]; j < len(results) {
+				out[i] = results[j]
+			}
+		}
+		return out
+	}
+	return of(body), of(excerpt)
+}
 
 // mathsNode is what the core knows of the maths library's nodes: it
 // finds them by these two methods and imports nothing of the library.
@@ -82,10 +122,19 @@ func placeholderClass(nonce string, n int) string {
 	return "mathml-" + nonce + "-" + strconv.Itoa(n)
 }
 
-// placeholderTag returns the markup a placeholder of class c is written
-// as, and is found by after cleaning.
-func placeholderTag(c string) string {
+// inlineTag returns the markup an inline placeholder of class c is
+// written as, and is found by after cleaning.
+func inlineTag(c string) string {
 	return `<span class="` + c + `"></span>`
+}
+
+// blockTag returns the markup a block placeholder of class c is written
+// as, and is found by after cleaning. It is a div, so the balancing pass
+// places it where a div may stand, as it places the div of class
+// math-box that takes its place: closing a writer's paragraph around it
+// first, as a browser would.
+func blockTag(c string) string {
+	return `<div class="` + c + `"></div>`
 }
 
 // kindPlaceholder and kindBlockPlaceholder are the kinds of the nodes
@@ -147,20 +196,20 @@ func renderPlaceholder(_ io.Writer, _ []byte, n ast.Node, entering bool, rc rend
 	hw := ghtml.ContextHTMLWriter(rc)
 	switch p := n.(type) {
 	case *placeholder:
-		_, err := hw.WriteString(placeholderTag(p.class))
+		_, err := hw.WriteString(inlineTag(p.class))
 		return ast.WalkSkipChildren, err
 	case *blockPlaceholder:
-		_, err := hw.WriteString(placeholderTag(p.class) + "\n")
+		_, err := hw.WriteString(blockTag(p.class) + "\n")
 		return ast.WalkSkipChildren, err
 	}
 	return ast.WalkSkipChildren, nil
 }
 
-// placedSpan is a span of maths a text holds, with the class of the
+// placedSpan is a span of maths a text holds, with the markup of the
 // placeholder that stands in for it and whether it is a block.
 type placedSpan struct {
 	span  MathSpan
-	class string
+	tag   string
 	block bool
 }
 
@@ -182,7 +231,7 @@ const (
 func found(h string, spans []placedSpan) []placedSpan {
 	var in []placedSpan
 	for _, s := range spans {
-		if strings.Contains(h, placeholderTag(s.class)) {
+		if strings.Contains(h, s.tag) {
 			in = append(in, s)
 		}
 	}
@@ -213,7 +262,7 @@ func swap(h string, spans []placedSpan, results []MathResult) (string, bool, int
 			with = mathFailedOpen + html.EscapeString(s.span.TeX) + mathFailedClose
 			failed++
 		}
-		pairs = append(pairs, placeholderTag(s.class), with)
+		pairs = append(pairs, s.tag, with)
 	}
 	return strings.NewReplacer(pairs...).Replace(h), drawn, failed
 }

@@ -60,6 +60,16 @@ func sortedFields(s string) []string {
 	return f
 }
 
+// The pieces of the CSS values the rich set's own checks read, written
+// as bluemonday gives them, in lower case: a number; and a list of font
+// families, each a quoted name with no quote, backslash or semicolon in
+// it, or words of letters, digits and hyphens.
+const (
+	cssNumber   = `[0-9]*\.?[0-9]+`
+	cssFamily   = `("[^"\\;]*"|'[^'\\;]*'|[a-z][a-z0-9-]*(\s+[a-z][a-z0-9-]*)*)`
+	cssFamilies = cssFamily + `(\s*,\s*` + cssFamily + `)*`
+)
+
 // The forms of attribute values the policies allow.
 var (
 	reNumber   = regexp.MustCompile(`^[0-9]{1,6}$`)
@@ -78,6 +88,15 @@ var (
 	reLength   = regexp.MustCompile(`^-?([0-9]+(\.[0-9]+)?|\.[0-9]+)([a-z]{1,4}|%)?$`)
 	reRatio    = regexp.MustCompile(`^(auto|[0-9]+(\.[0-9]+)?(/[0-9]+(\.[0-9]+)?)?)$`)
 	reNoMatch  = regexp.MustCompile(`^\b$`)
+
+	reSpaceColour = regexp.MustCompile(`^(rgb|rgba|hsl|hsla)\(\s*` + cssNumber + `(%|deg)?\s+` + cssNumber + `%?\s+` +
+		cssNumber + `%?(\s*/\s*` + cssNumber + `%?)?\s*\)$`)
+	reOKLCH = regexp.MustCompile(`^oklch\(\s*` + cssNumber + `%?\s+` + cssNumber + `%?\s+` + cssNumber +
+		`(deg)?(\s*/\s*` + cssNumber + `%?)?\s*\)$`)
+	reFontFamily = regexp.MustCompile(`^` + cssFamilies + `$`)
+	reFont       = regexp.MustCompile(`^((normal|italic|oblique|small-caps|bold|bolder|lighter|[1-9]00)\s+){0,4}` +
+		`(xx-small|x-small|small|medium|large|x-large|xx-large|smaller|larger|` + cssNumber + `(px|em|rem|ex|ch|pt|pc|cm|mm|in|vw|vh|%))` +
+		`(\s*/\s*(normal|` + cssNumber + `(px|em|rem|ex|ch|pt|%)?))?\s+` + cssFamilies + `$`)
 )
 
 // set says which set of HTML a policy is for: a post's body, or a line
@@ -139,10 +158,11 @@ func newPolicy(t Trust, e EmbedHosts, s set) *bluemonday.Policy {
 		p.RequireSandboxOnIFrame()
 	}
 
-	switch t {
-	case TrustRich:
+	// Any trust but TrustRich gets the safe set, so a value that is
+	// none of the constants fails closed.
+	if t == TrustRich {
 		allowStyles(p)
-	case TrustSafe:
+	} else {
 		p.RequireNoFollowOnLinks(true)
 	}
 	return p
@@ -168,16 +188,22 @@ func embedSource(t Trust, e EmbedHosts) *regexp.Regexp {
 
 // allowStyles lets p keep the rich set's CSS properties, each with
 // bluemonday's own check of its value. bluemonday has no check of its own
-// for seven of them, so those get one here, as strict as its own.
+// for seven of them, so those get one here, as strict as its own. Its
+// checks of font families and colours predate quoted family names with
+// spaces, the space-separated rgb() and hsl() and oklch(), so those
+// properties get a second check here beside bluemonday's, which a value
+// passes by passing either.
 func allowStyles(p *bluemonday.Policy) {
 	own := map[string]func(string) bool{
-		"text-decoration-thickness": func(v string) bool { return v == "auto" || v == "from-font" || isLengths(v, 1, false) },
-		"margin-inline":             func(v string) bool { return isLengths(v, 2, true) },
-		"margin-block":              func(v string) bool { return isLengths(v, 2, true) },
-		"padding-inline":            func(v string) bool { return isLengths(v, 2, false) },
-		"padding-block":             func(v string) bool { return isLengths(v, 2, false) },
-		"gap":                       func(v string) bool { return isLengths(v, 2, false) },
-		"aspect-ratio":              reRatio.MatchString,
+		"text-decoration-thickness": func(v string) bool {
+			return v == "auto" || v == "from-font" || isLengths(v, 1, paddingLengths)
+		},
+		"margin-inline":  func(v string) bool { return isLengths(v, 2, marginLengths) },
+		"margin-block":   func(v string) bool { return isLengths(v, 2, marginLengths) },
+		"padding-inline": func(v string) bool { return isLengths(v, 2, paddingLengths) },
+		"padding-block":  func(v string) bool { return isLengths(v, 2, paddingLengths) },
+		"gap":            func(v string) bool { return isLengths(v, 2, paddingLengths) },
+		"aspect-ratio":   reRatio.MatchString,
 	}
 	var builtIn []string
 	for prop := range strings.FieldsSeq(richProperties) {
@@ -188,19 +214,40 @@ func allowStyles(p *bluemonday.Policy) {
 		builtIn = append(builtIn, prop)
 	}
 	p.AllowStyles(builtIn...).Globally()
+	p.AllowStyles("font-family").MatchingHandler(reFontFamily.MatchString).Globally()
+	p.AllowStyles("font").MatchingHandler(reFont.MatchString).Globally()
+	p.AllowStyles("color", "background-color", "border-color", "text-decoration-color").
+		MatchingHandler(isModernColour).Globally()
 }
 
-// isLengths reports whether v is one to most lengths, separated by
-// spaces, each never negative unless signed, or auto when auto.
-func isLengths(v string, most int, auto bool) bool {
-	f := strings.Fields(v)
-	if len(f) == 0 || len(f) > most {
+// isModernColour reports whether v is a colour in rgb() or hsl() with
+// space-separated values, or in oklch(), each with an optional alpha
+// after a slash.
+func isModernColour(v string) bool {
+	return reSpaceColour.MatchString(v) || reOKLCH.MatchString(v)
+}
+
+// lengthForm is which lengths a property takes.
+type lengthForm uint8
+
+const (
+	// paddingLengths are lengths that are never negative, and never auto.
+	paddingLengths lengthForm = iota
+	// marginLengths are lengths that may be negative, or auto.
+	marginLengths
+)
+
+// isLengths reports whether v is one to most lengths of form f, separated
+// by spaces.
+func isLengths(v string, most int, f lengthForm) bool {
+	fields := strings.Fields(v)
+	if len(fields) == 0 || len(fields) > most {
 		return false
 	}
-	for _, l := range f {
+	for _, l := range fields {
 		switch {
-		case auto && l == "auto":
-		case reLength.MatchString(l) && (auto || !strings.HasPrefix(l, "-")):
+		case f == marginLengths && l == "auto":
+		case reLength.MatchString(l) && (f == marginLengths || !strings.HasPrefix(l, "-")):
 		default:
 			return false
 		}

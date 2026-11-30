@@ -3,13 +3,16 @@
 
 package render
 
-import "errors"
+import (
+	"errors"
+	"strconv"
+)
 
 // The ways rendering refuses. Each is returned as it is, so its message
 // is fixed and never holds what a writer wrote.
 var (
 	// ErrTextTooLong is a text of more than MaxTextBytes bytes.
-	ErrTextTooLong = errors.New("the text is longer than 262,144 bytes")
+	ErrTextTooLong = errors.New("the text is longer than " + strconv.Itoa(MaxTextBytes) + " bytes")
 	// ErrNoMaths is a text to be rendered with maths on, by a Renderer
 	// made without a maths parser or given no Maths to draw it.
 	ErrNoMaths = errors.New("maths is on, but the renderer was given no maths parser or no maths engine")

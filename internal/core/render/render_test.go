@@ -7,10 +7,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	stdhtml "html"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -483,6 +485,9 @@ func TestRenderRefuses(t *testing.T) {
 	if _, err := r.Render(input(t, strings.Repeat(">", 400)+"x", render.TrustSafe), nil); err != nil {
 		t.Fatalf("Render of 400 quotes: %v", err)
 	}
+	if _, err := r.Render(on, render.MathsFunc(nil)); !errors.Is(err, render.ErrNoMaths) {
+		t.Fatalf("Render with maths on and a nil MathsFunc: %v, want ErrNoMaths", err)
+	}
 	plain, err := render.New(render.Config{})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -546,26 +551,39 @@ func TestRenderIsDeterministic(t *testing.T) {
 
 func TestRenderConcurrently(t *testing.T) {
 	r := newRenderer(t)
-	texts := []string{"# a\n\n#x $y$", "<p style=\"color:red\">b</p>", "- [ ] c\n- [x] d", "e[^1]\n\n[^1]: f"}
-	want := make([]string, len(texts))
-	for i, text := range texts {
-		want[i] = describe(renderMaths(t, r, text))
+	texts := []string{
+		"# a\n\n#x $y$", "<p style=\"color:red\">b</p>", "- [ ] c\n- [x] d", "e[^1]\n\n[^1]: f",
+		`<a href="https://e.org" target="_blank">g</a> <iframe src="https://example.org/h"></iframe>`,
+	}
+	// Every input is made here, before any goroutine starts, so no
+	// goroutine calls t.Fatalf.
+	var ins []render.Input
+	var want []string
+	for _, text := range texts {
+		for _, tr := range []render.Trust{render.TrustSafe, render.TrustRich} {
+			in := input(t, text, tr)
+			in.Maths = render.MathsOn
+			out, err := r.Render(in, render.MathsFunc(fakeMaths))
+			if err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			ins = append(ins, in)
+			want = append(want, describe(out))
+		}
 	}
 	var wg sync.WaitGroup
 	errs := make(chan error, 16)
 	for g := range 16 {
 		wg.Go(func() {
 			for i := range 50 {
-				k := (g + i) % len(texts)
-				in := input(t, texts[k], render.TrustSafe)
-				in.Maths = render.MathsOn
-				out, err := r.Render(in, render.MathsFunc(fakeMaths))
+				k := (g + i) % len(ins)
+				out, err := r.Render(ins[k], render.MathsFunc(fakeMaths))
 				if err != nil {
 					errs <- err
 					return
 				}
 				if describe(out) != want[k] {
-					errs <- fmt.Errorf("text %d rendered differently", k)
+					errs <- fmt.Errorf("input %d rendered differently", k)
 					return
 				}
 			}
@@ -575,6 +593,63 @@ func TestRenderConcurrently(t *testing.T) {
 	close(errs)
 	for err := range errs {
 		t.Error(err)
+	}
+}
+
+func TestUnknownTrustIsSafe(t *testing.T) {
+	r := newRenderer(t)
+	text := `<p style="color:red">a</p> [b](https://e.org) <iframe src="https://example.org/x"></iframe>`
+	want := renderText(t, r, text, render.TrustSafe)
+	got := renderText(t, r, text, render.Trust(9))
+	if describe(got) != describe(want) {
+		t.Fatalf("an unknown trust renders as\n%s\nnot as the safe set's\n%s", describe(got), describe(want))
+	}
+	line, err := r.RenderLine(`<span style="color:red">a</span> [b](https://e.org)`, basePath(t), render.Trust(9))
+	if err != nil {
+		t.Fatalf("RenderLine: %v", err)
+	}
+	if want := `<span>a</span> <a href="https://e.org" rel="ugc nofollow">b</a>`; line.String() != want {
+		t.Fatalf("RenderLine with an unknown trust = %q, want %q", line, want)
+	}
+}
+
+func TestErrTextTooLongNamesTheLimit(t *testing.T) {
+	if want := strconv.Itoa(render.MaxTextBytes); !strings.Contains(render.ErrTextTooLong.Error(), want) {
+		t.Fatalf("ErrTextTooLong says %q, not %s", render.ErrTextTooLong, want)
+	}
+}
+
+func TestModernStyleValues(t *testing.T) {
+	r := newRenderer(t)
+	for _, tc := range []struct {
+		style string
+		kept  bool
+	}{
+		{`font-family:"Times New Roman", serif`, true},
+		{`font-family:'A B',Georgia,serif`, true},
+		{`font:italic 12px "A B"`, true},
+		{`font:bold 1.2em/1.5 "A B", serif`, true},
+		{`color:rgb(1 2 3 / 50%)`, true},
+		{`color:hsl(250 50% 50%)`, true},
+		{`color:oklch(70% 0.1 250)`, true},
+		{`background-color:oklch(0.7 0.1 250 / 0.5)`, true},
+		{`text-decoration-color:rgb(1 2 3)`, true},
+		{`border-color:oklch(70% 0.1 250)`, true},
+		{`margin-inline:-1px auto`, true},
+		{`padding-inline:-1px`, false},
+		{`gap:auto`, false},
+		{`width:calc(1px + 2px)`, false},
+		{`color:revert`, false},
+		{`font-family:"A\"B"`, false},
+		{`font:12px url(x)`, false},
+		{`color:oklch(70% 0.1 250) red`, false},
+	} {
+		t.Run(tc.style, func(t *testing.T) {
+			out := renderText(t, r, `<p style="`+stdhtml.EscapeString(tc.style)+`">x</p>`, render.TrustRich)
+			if got := strings.Contains(out.Body.String(), "style="); got != tc.kept {
+				t.Fatalf("%s renders as %q", tc.style, out.Body)
+			}
+		})
 	}
 }
 

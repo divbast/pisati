@@ -6,7 +6,6 @@ package render
 import (
 	"fmt"
 	"html"
-	"slices"
 	"strings"
 
 	"github.com/yuin/goldmark/v2/parser"
@@ -131,7 +130,7 @@ func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
 	}
 	p := r.plain
 	if in.Maths == MathsOn {
-		if r.maths == nil || m == nil {
+		if r.maths == nil || isNoMaths(m) {
 			return "", Output{}, ErrNoMaths
 		}
 		p = r.maths
@@ -149,12 +148,14 @@ func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
 	}
 
 	bodySpans, excerptSpans := found(body.html, body.spans), found(excerpt.html, excerpt.spans)
-	var results []MathResult
-	if spans := slices.Concat(spansOf(bodySpans), spansOf(excerptSpans)); len(spans) > 0 {
-		results = m.RenderAll(spans)
+	var bodyResults, excerptResults []MathResult
+	if len(bodySpans)+len(excerptSpans) > 0 {
+		bodyResults, excerptResults = drawAll(m, bodySpans, excerptSpans)
 	}
-	bodyHTML, bodyDrawn, failed := swap(body.html, bodySpans, window(results, 0, len(bodySpans)))
-	excerptHTML, excerptDrawn, _ := swap(excerpt.html, excerptSpans, window(results, len(bodySpans), len(excerptSpans)))
+	// MathsFailed counts the body's spans: the excerpt's are its own,
+	// drawn from the same results.
+	bodyHTML, bodyDrawn, failed := swap(body.html, bodySpans, bodyResults)
+	excerptHTML, excerptDrawn, _ := swap(excerpt.html, excerptSpans, excerptResults)
 
 	needs := body.needs.union(excerpt.needs)
 	needs.Maths = bodyDrawn || excerptDrawn
@@ -224,23 +225,6 @@ func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string) (re
 	out.needs = needsOf(cleaned)
 	out.html = rewrite(cleaned, in.Trust, in.IDs)
 	return out, nil
-}
-
-// spansOf returns the spans of placed.
-func spansOf(placed []placedSpan) []MathSpan {
-	out := make([]MathSpan, len(placed))
-	for i, p := range placed {
-		out[i] = p.span
-	}
-	return out
-}
-
-// window returns results[from:from+n], or as much of it as results has.
-func window(results []MathResult, from, n int) []MathResult {
-	if from >= len(results) {
-		return nil
-	}
-	return results[from:min(from+n, len(results))]
 }
 
 // RenderLine renders text, a line of inline Markdown such as a blog's

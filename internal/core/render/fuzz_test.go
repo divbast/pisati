@@ -75,11 +75,11 @@ func checkSafe(t *testing.T, h string) {
 	var walk func(*xhtml.Node)
 	walk = func(n *xhtml.Node) {
 		if n.Type == xhtml.ElementNode {
-			if n.Data == "script" || n.Data == "style" || n.Data == "svg" {
+			if slices.Contains([]string{"script", "style", "svg", "form", "base", "meta", "object", "embed"}, n.Data) {
 				t.Fatalf("%s element in %q", n.Data, h)
 			}
 			for _, a := range n.Attr {
-				if strings.HasPrefix(strings.ToLower(a.Key), "on") {
+				if k := strings.ToLower(a.Key); strings.HasPrefix(k, "on") || k == "srcdoc" || k == "srcset" {
 					t.Fatalf("attribute %s in %q", a.Key, h)
 				}
 				if !slices.Contains(urlAttributes, strings.ToLower(a.Key)) {
@@ -127,18 +127,19 @@ func checkRewrites(t *testing.T, cleaned, out, p string) {
 }
 
 // fuzzRender checks the properties every render keeps, for text rendered
-// with in, by m; it returns the output.
-func fuzzRender(t *testing.T, r *render.Renderer, in render.Input, m render.Maths) (render.Output, bool) {
+// with in, by m; it returns the body as step (4) left it and the output,
+// and false for a text Render refuses.
+func fuzzRender(t *testing.T, r *render.Renderer, in render.Input, m render.Maths) (string, render.Output, bool) {
 	t.Helper()
 	cleaned, out, err := render.StagesForTest(r, in, m)
 	if len(in.Text) > render.MaxTextBytes {
 		if err == nil {
 			t.Fatal("a long text rendered")
 		}
-		return render.Output{}, false
+		return "", render.Output{}, false
 	}
 	if errors.Is(err, render.ErrTooDeep) {
-		return render.Output{}, false
+		return "", render.Output{}, false
 	}
 	if err != nil {
 		t.Fatalf("Render: %v", err)
@@ -160,7 +161,7 @@ func fuzzRender(t *testing.T, r *render.Renderer, in render.Input, m render.Math
 			t.Fatalf("the parsed tree of\n%q\nis not that of\n%q", once, h)
 		}
 	}
-	return out, true
+	return cleaned, out, true
 }
 
 func FuzzRender(f *testing.F) {
@@ -174,7 +175,7 @@ func FuzzRender(f *testing.F) {
 		if rich {
 			tr = render.TrustRich
 		}
-		out, ok := fuzzRender(t, r, input(t, text, tr), nil)
+		_, out, ok := fuzzRender(t, r, input(t, text, tr), nil)
 		if ok && mathElements(t, out.Body.String()) != 0 {
 			t.Fatalf("maths off draws maths: %q", out.Body)
 		}
@@ -193,23 +194,54 @@ func FuzzRenderSeam(f *testing.F) {
 			in.Trust = render.TrustRich
 		}
 		in.Maths = render.MathsOn
-		spans := 0
+		sent := map[string]bool{}
 		echo := render.MathsFunc(func(ss []render.MathSpan) []render.MathResult {
-			spans += len(ss)
 			res := make([]render.MathResult, len(ss))
 			for i, s := range ss {
 				res[i] = render.MathResult{MathML: "<math><mtext>" + html.EscapeString(s.TeX) + "</mtext></math>", Drawn: true}
+				// Kept as a browser reads it, which drops a NUL, say.
+				for _, e := range elements(t, res[i].MathML) {
+					if e.Data == "math" {
+						sent[textOf(e)] = true
+					}
+				}
 			}
 			return res
 		})
-		out, ok := fuzzRender(t, r, in, echo)
+		cleaned, out, ok := fuzzRender(t, r, in, echo)
 		if !ok {
 			return
 		}
-		if n := mathElements(t, out.Body.String()) + mathElements(t, out.Excerpt.String()); n > spans {
-			t.Fatalf("%d maths drawn of %d spans: %q", n, spans, out.Body)
+		// Each drawn span takes the place of one placeholder the cleaned
+		// body holds, and holds what the engine drew for a TeX the text
+		// gave it.
+		placeholders := strings.Count(cleaned, `class="mathml-`+render.MathNonceForTest(text)+`-`)
+		if n := mathElements(t, out.Body.String()); n > placeholders {
+			t.Fatalf("%d maths drawn for %d placeholders: %q", n, placeholders, out.Body)
+		}
+		for _, h := range []string{out.Body.String(), out.Excerpt.String()} {
+			for _, e := range elements(t, h) {
+				if e.Data != "math" || e.Namespace != "math" {
+					continue
+				}
+				if tex := textOf(e); !sent[tex] {
+					t.Fatalf("maths holding %q, which the engine was not given, in %q", tex, h)
+				}
+			}
 		}
 	})
+}
+
+// textOf returns the text under n.
+func textOf(n *xhtml.Node) string {
+	if n.Type == xhtml.TextNode {
+		return n.Data
+	}
+	var b strings.Builder
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		b.WriteString(textOf(c))
+	}
+	return b.String()
 }
 
 func FuzzFilterStyle(f *testing.F) {

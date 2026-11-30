@@ -4,9 +4,12 @@
 package render_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+
+	xhtml "golang.org/x/net/html"
 
 	"github.com/divbast/pisati/internal/core/render"
 )
@@ -77,6 +80,96 @@ func TestMathSwap(t *testing.T) {
 		want := []render.MathSpan{{TeX: "a"}, {TeX: "b", Mode: render.MathDisplay}, {TeX: "c", Mode: render.MathDisplay}}
 		if !slices.Equal(got, want) {
 			t.Fatalf("spans %v, want %v", got, want)
+		}
+	})
+	t.Run("fence inside a raw paragraph", func(t *testing.T) {
+		out := renderMaths(t, r, "<p>\n\n```math\nx\n```\n\n</p>")
+		h := out.Body.String()
+		// A browser must build from the body exactly the tree it says,
+		// with no paragraph closed early around the box.
+		if again := serialise(t, parseBody(t, h)); again != h {
+			t.Fatalf("%q parses as %q", h, again)
+		}
+		found := false
+		for _, n := range elements(t, h) {
+			if n.Data != "div" || !slices.Contains(n.Attr, xhtml.Attribute{Key: "class", Val: "math-box"}) {
+				continue
+			}
+			found = true
+			for p := n.Parent; p != nil; p = p.Parent {
+				if p.Data == "p" {
+					t.Fatalf("the box is inside a paragraph: %q", h)
+				}
+			}
+		}
+		if !found || mathElements(t, h) != 1 {
+			t.Fatalf("no drawn fence in %q", h)
+		}
+		if !strings.Contains(h, `<div class="math-box"><math display="block"><mtext>x</mtext></math></div>`) {
+			t.Fatalf("the MathML is not placed byte for byte: %q", h)
+		}
+	})
+	for _, tc := range []struct{ name, text, inside string }{
+		{"in a heading", "## a $x$ b", "h2"},
+		{"in a table cell", "| a |\n|---|\n| $x$ |", "td"},
+		{"in a footnote", "a[^1]\n\n[^1]: $x$", "li"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := renderMaths(t, r, tc.text)
+			h := out.Body.String()
+			if mathElements(t, h) != 1 {
+				t.Fatalf("%d maths in %q, want 1", mathElements(t, h), h)
+			}
+			for _, n := range elements(t, h) {
+				for _, a := range n.Attr {
+					if strings.Contains(a.Val, "math") && a.Key != "class" {
+						t.Errorf("%s=%q in %q", a.Key, a.Val, h)
+					}
+				}
+				if n.Data == "math" {
+					in := false
+					for p := n.Parent; p != nil; p = p.Parent {
+						in = in || p.Data == tc.inside
+					}
+					if !in {
+						t.Errorf("the maths is not inside %s: %q", tc.inside, h)
+					}
+				}
+			}
+		})
+	}
+	t.Run("excerpt spans drawn once", func(t *testing.T) {
+		var b strings.Builder
+		for i := range 400 {
+			if i == 300 {
+				b.WriteString("\n\n<!--more-->\n\n")
+			}
+			fmt.Fprintf(&b, "$x_{%d}$ ", i)
+		}
+		in := input(t, b.String(), render.TrustSafe)
+		in.Maths = render.MathsOn
+		sent := 0
+		// As the engine does, this draws at most 500 spans a call.
+		capped := render.MathsFunc(func(spans []render.MathSpan) []render.MathResult {
+			sent += len(spans)
+			out := fakeMaths(spans)
+			for i := 500; i < len(out); i++ {
+				out[i] = render.MathResult{}
+			}
+			return out
+		})
+		out, err := r.Render(in, capped)
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		if sent != 400 {
+			t.Errorf("the engine was sent %d spans, want 400", sent)
+		}
+		if n := strings.Count(out.Excerpt.String(), "<math"); n != 300 || strings.Contains(out.Excerpt.String(), "math-failed") {
+			t.Errorf("%d of the excerpt's 300 spans drawn", n)
+		}
+		if out.MathsFailed != 0 || strings.Count(out.Body.String(), "<math") != 400 {
+			t.Errorf("MathsFailed %d, %d drawn in the body", out.MathsFailed, strings.Count(out.Body.String(), "<math"))
 		}
 	})
 	t.Run("maths off", func(t *testing.T) {
