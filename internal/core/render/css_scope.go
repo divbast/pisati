@@ -267,7 +267,10 @@ func anchors(part []cssToken, p cssPlace) (bool, bool) {
 // inside the anchor's element, or inside that element's parent while the
 // anchor is never the area; it is removed when its anchor is only inside
 // a pseudo-class, as in :not(&), which matches anywhere, or when a
-// compound but * comes before its first anchor.
+// compound but * comes before its first anchor. When the anchor may be
+// the area, it is removed too when a sibling combinator comes before
+// the first anchor, or an anchor's compound tests its place among its
+// siblings.
 func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 	c, ok := splitComplex(item)
 	if !ok {
@@ -295,7 +298,7 @@ func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 		}
 		return "", areaInside, false
 	}
-	if c.lead != "" || p.kind != placeScopeRoot && !parserReadsNested(c.parts[0]) {
+	if c.lead != "" || p.kind != placeScopeRoot && !parserReadsNested(c) {
 		return "", areaInside, false
 	}
 	// A compound before the first anchor is matched against the
@@ -307,6 +310,22 @@ func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 			return "", areaInside, false
 		}
 	}
+	if p.reach == areaMaybe {
+		// When the anchor may be the area, a sibling combinator before
+		// it reaches the area's earlier siblings, and a structural
+		// pseudo-class on it tests the area's place among them: both
+		// are outside the area.
+		for _, comb := range c.combs[:first] {
+			if !descends(comb) {
+				return "", areaInside, false
+			}
+		}
+		for _, part := range c.parts {
+			if top, _ := anchors(part, p); top && structural(part) {
+				return "", areaInside, false
+			}
+		}
+	}
 	if last == len(c.parts)-1 {
 		return c.serial(0), p.reach, true
 	}
@@ -316,19 +335,25 @@ func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 	return c.serial(0), areaInside, true
 }
 
-// parserReadsNested reports whether first, the first compound of a
-// selector inside a style rule, starts as tdewolff's parser needs to read the rule as a
-// nested one rather than a broken declaration: with a name or a
-// delimiter, but * before anything but a name, a delimiter or nothing.
-// A selector it can't read is removed, so what is kept reads the same
-// to every parser after this one.
-func parserReadsNested(first []cssToken) bool {
+// parserReadsNested reports whether c, a selector inside a style rule,
+// starts as tdewolff's parser needs to read the rule as a nested one
+// rather than a broken declaration: with a name or a delimiter, but *
+// before anything but a name, a delimiter or a combinator other than ||,
+// which the parser joins to it, as it does to what follows a space. A selector it can't read is removed, so
+// what is kept reads the same to every parser after this one.
+func parserReadsNested(c complexSelector) bool {
+	first := c.parts[0]
 	tk := first[0]
 	switch {
 	case tk.kind == css.IdentToken:
 		return true
+	case tk.is(css.DelimToken, "*") && len(first) == 1 && len(c.combs) > 0 && c.combs[0] == " ":
+		next := c.parts[1][0]
+		return next.kind == css.IdentToken || next.kind == css.DelimToken
+	case tk.is(css.DelimToken, "*") && len(first) == 1:
+		return len(c.combs) == 0 || c.combs[0] != "||"
 	case tk.is(css.DelimToken, "*"):
-		return len(first) == 1 || first[1].kind == css.IdentToken || first[1].kind == css.DelimToken
+		return first[1].kind == css.IdentToken || first[1].kind == css.DelimToken
 	}
 	return tk.kind == css.DelimToken
 }
@@ -415,10 +440,44 @@ func readsOutside(item []cssToken) bool {
 		case slices.Contains(strings.Fields(listFunctions), name):
 			inner, _ := group(item, i)
 			for _, arg := range splitList(inner) {
-				if c, ok := splitComplex(arg); ok && (len(c.parts) > 1 || c.lead != "") {
+				// An argument that is no selector, such as a lone +, is
+				// refused too, as it can't be shown to hold no combinator.
+				c, ok := splitComplex(arg)
+				if !ok && len(trimSpace(arg)) > 0 || len(c.parts) > 1 || c.lead != "" {
 					return true
 				}
 			}
+		}
+	}
+	return false
+}
+
+// structuralPrefixes and structuralClasses name the pseudo-classes that
+// test an element's place among its siblings.
+const (
+	structuralPrefixes = "nth- first- last- only-"
+	structuralClasses  = "empty"
+)
+
+// structural reports whether part, a compound, holds a pseudo-class
+// that tests the element's place among its siblings, such as
+// :nth-child() or :first-child, outside every block in it.
+func structural(part []cssToken) bool {
+	depth := 0
+	for i, tk := range part {
+		if depth == 0 && i > 0 && part[i-1].kind == css.ColonToken &&
+			(tk.kind == css.IdentToken || tk.kind == css.FunctionToken) {
+			name := strings.TrimSuffix(strings.ToLower(cssUnescape(tk.text)), "(")
+			if name == structuralClasses || slices.ContainsFunc(strings.Fields(structuralPrefixes), func(p string) bool {
+				return strings.HasPrefix(name, p)
+			}) {
+				return true
+			}
+		}
+		if _, ok := closer(tk); ok {
+			depth++
+		} else if isCloser(tk.kind) {
+			depth--
 		}
 	}
 	return false

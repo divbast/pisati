@@ -463,6 +463,9 @@ var cssSeeds = []string{
 	":root{&u+a{color:red}}@font-face{font-family:Charter;unicode-range:u+0-7f}@counter-style disc{}",
 	".a{html[data-theme=dark] &{background:url(https://x/a)}body.dark &{}.x>&{}&{.x &{}}@media (x){.x &{}}}",
 	"@scope (.x){html[data-theme=dark] :scope{}.y &{}}p{background:if(style(--x:a):url(https://x/a))}",
+	"body{* ~ &{background:url(https://x/a)}* + &{}* || &{}&:nth-child(2){}&:empty{}}:root{* ~ &{}}html{&{* + &{}}}",
+	"@scope{* + :scope{}}@scope (:root){* ~ :scope{}:scope:first-child{}}",
+	"p{--u:url(https://x/a);background:light-dark(var(--u),none);--c:light-dark(red,blue);x:var(--u,url(https://x/a))}",
 }
 
 // FuzzRewriteCSS checks RewriteCSS's invariants on any input: it never
@@ -604,9 +607,12 @@ func checkSheet(t *testing.T, out, src string, at sheetPlace) {
 			if n := render.UnescapeCSSForTest(name); n == "-moz-binding" || n == "behavior" {
 				t.Fatalf("declaration %s in %q", n, out)
 			}
+			checkValue(t, out, name, p.Values())
+		case slices.Contains([]css.GrammarType{css.CustomPropertyGrammar}, gt):
+			checkValue(t, out, name, lexValue(tokensText(p.Values())))
 		case slices.Contains([]css.GrammarType{css.CommentGrammar, css.TokenGrammar}, gt):
 			t.Fatalf("%v %q in %q", gt, data, out)
-		case slices.Contains([]css.GrammarType{css.QualifiedRuleGrammar, css.CustomPropertyGrammar}, gt):
+		case slices.Contains([]css.GrammarType{css.QualifiedRuleGrammar}, gt):
 		}
 	}
 	t.Fatalf("the parser did not end: %q", out)
@@ -668,7 +674,9 @@ func checkDeclarations(t *testing.T, out, src string) {
 			if n := render.UnescapeCSSForTest(string(data)); n == "-moz-binding" || n == "behavior" {
 				t.Fatalf("declaration %s in %q", n, out)
 			}
+			checkValue(t, out, string(data), p.Values())
 		case slices.Contains([]css.GrammarType{css.CustomPropertyGrammar}, gt):
+			checkValue(t, out, string(data), lexValue(tokensText(p.Values())))
 		default:
 			t.Fatalf("%v %q in declarations in %q", gt, data, out)
 		}
@@ -715,6 +723,7 @@ func checkSelectors(t *testing.T, out string, list []css.Token, here sheetPlace)
 // match the area itself: its subject is that compound and the parent may.
 func checkRelative(t *testing.T, out string, item []css.Token, here sheetPlace) bool {
 	t.Helper()
+	item = splitStar(item)
 	first, last, depth, start := -1, -1, 0, 0
 	for i, tk := range item {
 		anchor := tk.TokenType == css.DelimToken && strings.Contains(string(tk.Data), "&") ||
@@ -736,12 +745,20 @@ func checkRelative(t *testing.T, out string, item []css.Token, here sheetPlace) 
 		t.Fatalf("selector %q has no anchor outside a function in %q", tokensText(item), out)
 	}
 	// Before the first anchor's compound, only * and combinators: any
-	// other compound is matched against ancestors outside the area.
+	// other compound is matched against ancestors outside the area. When
+	// the parent may be the area, only descendant and child ones: a
+	// sibling one reaches the area's siblings.
 	for _, tk := range item[:first] {
-		_, comb := combinator(tk)
-		if !comb && (tk.TokenType != css.DelimToken || string(tk.Data) != "*") {
+		comb, isComb := combinator(tk)
+		if !isComb && (tk.TokenType != css.DelimToken || string(tk.Data) != "*") {
 			t.Fatalf("selector %q has a compound before its anchor in %q", tokensText(item), out)
 		}
+		if here.area && isComb && comb != " " && comb != ">" {
+			t.Fatalf("selector %q reaches a sibling of the area before its anchor in %q", tokensText(item), out)
+		}
+	}
+	if here.area && anchorStructural(item, here) {
+		t.Fatalf("selector %q tests the area's place among its siblings in %q", tokensText(item), out)
 	}
 	// The first run of combinators after the anchor's compound decides:
 	// a sibling one leaves the anchor's element; a descendant or child
@@ -766,6 +783,109 @@ func checkRelative(t *testing.T, out string, item []css.Token, here sheetPlace) 
 		depth += tokenDepth(item[i])
 	}
 	return here.area
+}
+
+// splitStar undoes tdewolff's parser's old-IE hack, which joins a
+// nested selector's leading * to the token after it, as in "*~": it
+// returns item with that * a token of its own.
+func splitStar(item []css.Token) []css.Token {
+	if len(item) == 0 || len(item[0].Data) < 2 || item[0].Data[0] != '*' {
+		return item
+	}
+	rest := item[0].Data[1:]
+	kind := item[0].TokenType
+	if len(rest) == 1 && strings.ContainsAny(string(rest), "&>+~.") {
+		kind = css.DelimToken
+	}
+	return append([]css.Token{{TokenType: css.DelimToken, Data: []byte("*")}, {TokenType: kind, Data: rest}}, item[1:]...)
+}
+
+// anchorStructural reports whether a compound of item holding an anchor
+// outside every function also holds a pseudo-class that tests the
+// element's place among its siblings.
+func anchorStructural(item []css.Token, here sheetPlace) bool {
+	for _, part := range compounds(item) {
+		anchored, structural := false, false
+		depth := 0
+		for j, tk := range part {
+			if depth == 0 && (tk.TokenType == css.DelimToken && strings.Contains(string(tk.Data), "&") ||
+				here.kind == sheetScoped && tk.TokenType == css.ColonToken && j+1 < len(part) &&
+					strings.EqualFold(render.UnescapeCSSForTest(string(part[j+1].Data)), "scope")) {
+				anchored = true
+			}
+			if depth == 0 && j > 0 && part[j-1].TokenType == css.ColonToken &&
+				(tk.TokenType == css.IdentToken || tk.TokenType == css.FunctionToken) {
+				name := strings.TrimSuffix(strings.ToLower(render.UnescapeCSSForTest(string(tk.Data))), "(")
+				structural = structural || name == "empty" || slices.ContainsFunc(
+					[]string{"nth-", "first-", "last-", "only-"},
+					func(p string) bool { return strings.HasPrefix(name, p) })
+			}
+			depth += tokenDepth(tk)
+		}
+		if anchored && structural {
+			return true
+		}
+	}
+	return false
+}
+
+// compounds returns item split at each combinator outside every block.
+func compounds(item []css.Token) [][]css.Token {
+	var parts [][]css.Token
+	start, depth := 0, 0
+	for i, tk := range item {
+		if _, ok := combinator(tk); ok && depth == 0 {
+			parts = append(parts, item[start:i])
+			start = i + 1
+		}
+		depth += tokenDepth(tk)
+	}
+	return append(parts, item[start:])
+}
+
+// checkValue fails t unless value, the tokens of property name's value,
+// holds no if() or style(), light-dark() only in a colour property, and
+// no var() whose fallback loads a URL.
+func checkValue(t *testing.T, out, name string, value []css.Token) {
+	t.Helper()
+	prop := strings.ToLower(render.UnescapeCSSForTest(name))
+	colour := !strings.HasPrefix(prop, "--") &&
+		(prop == "color" || prop == "fill" || prop == "stroke" || strings.HasSuffix(prop, "-color"))
+	for i, tk := range value {
+		if tk.TokenType != css.FunctionToken {
+			continue
+		}
+		switch fn := strings.ToLower(render.UnescapeCSSForTest(string(tk.Data))); {
+		case fn == "if(" || fn == "style(":
+			t.Fatalf("%s in %s in %q", fn, prop, out)
+		case fn == "light-dark(" && !colour:
+			t.Fatalf("light-dark() in %s in %q", prop, out)
+		case fn == "var(":
+			parts := splitTokens(argument(value, i))
+			for _, part := range parts[1:] {
+				text := strings.ToLower(render.UnescapeCSSForTest(tokensText(part)))
+				for _, f := range []string{"url(", "image(", "image-set(", "cross-fade(", "element(", "src(", "paint("} {
+					if strings.Contains(text, f) {
+						t.Fatalf("var() falling back to %s in %q", f, out)
+					}
+				}
+			}
+		}
+	}
+}
+
+// lexValue returns s, a custom property's value, as its tokens.
+func lexValue(s string) []css.Token {
+	l := css.NewLexer(parse.NewInputString(s))
+	var toks []css.Token
+	for range len(s) + 1 {
+		tt, data := l.Next()
+		if tt == css.ErrorToken {
+			break
+		}
+		toks = append(toks, css.Token{TokenType: tt, Data: slices.Clone(data)})
+	}
+	return toks
 }
 
 // combinator returns the combinator tk is, and true; or false.
@@ -1032,6 +1152,9 @@ func TestRewriteDropsSelectorsThatReadOutside(t *testing.T) {
 		{"p:not(:is(.a .b)){}", ""},
 		{":is(.a, .b) p{}", ".blog-area :is(.a, .b) p{}"},
 		{":is( .a , .b ){}", ".blog-area :is( .a , .b ){}"},
+		{":is(+){}", ""},
+		{":is(a >){}", ""},
+		{":is(){}", ".blog-area :is(){}"},
 		{"p:not(.a){}", ".blog-area p:not(.a){}"},
 		{".a{&:not(.b .c){}}", ".blog-area .a{}"},
 		{"a,p:has(b){}", ".blog-area a{}"},
@@ -1184,6 +1307,7 @@ func TestRewriteDropsAncestorConditions(t *testing.T) {
 		{".a{.x &,b{}}", ".blog-area .a{& b{}}"},
 		{".a{* &{}}", ".blog-area .a{* &{}}"},
 		{".a{* > &{}}", ".blog-area .a{*>&{}}"},
+		{".a{* 0&{}* #x&{}* :hover&{}* .x&{}}", ".blog-area .a{* .x&{}}"},
 		{".a{& .x &{}}", ".blog-area .a{& .x &{}}"},
 		{".a{&.x &{}}", ".blog-area .a{&.x &{}}"},
 		{"@scope (.x){:scope .y{}& .y{}}", "@scope (.blog-area .x){:scope .y{}& .y{}}"},
@@ -1226,5 +1350,78 @@ func TestRewriteDropsConditionalValues(t *testing.T) {
 		if got := rewrite(t, "p{"+tc.decl+"}", render.TrustRich).Text(); got != want {
 			t.Errorf("RewriteCSS(%q) = %q, want %q", tc.decl, got, want)
 		}
+	}
+}
+
+// TestRewriteDropsSiblingsOfTheArea checks that, under a parent that
+// may be the area itself, no nested or scoped selector reaches the
+// area's siblings before its anchor, or tests the area's place among
+// them.
+func TestRewriteDropsSiblingsOfTheArea(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ in, want string }{
+		{"body{* ~ &{background:url(https://x/a)}}", ".blog-area{}"},
+		{"body{* + &{color:red}}", ".blog-area{}"},
+		{":root{* ~ &{}}", ".blog-area{}"},
+		{"html{&{* + &{}}}", ".blog-area{&{}}"},
+		{"body{* || &{}}", ".blog-area{}"},
+		{"@scope{* + :scope{}}", "@scope (.blog-area){}"},
+		{"@scope (:root){* ~ :scope{}}", "@scope (.blog-area){}"},
+		{"body{&:nth-child(2){background:url(https://x/a)}}", ".blog-area{}"},
+		{"body{&:first-child{}&:last-of-type{}&:only-child{}&:empty{}&:NTH-LAST-CHILD(1){}}", ".blog-area{}"},
+		{"@scope (.x){:scope:first-child{}}", "@scope (.blog-area .x){}"},
+		{"body{&:hover{}&.x{}* &{}* > &{}}", ".blog-area{&:hover{}&.x{}* &{}*>&{}}"},
+		{".a{* ~ &{}* + &{}&:nth-child(2){}&:first-child{}}", ".blog-area .a{*~&{}*+&{}&:nth-child(2){}&:first-child{}}"},
+		{"body{& > p:first-child{}}", ".blog-area{&>p:first-child{}}"},
+	} {
+		t.Run(tc.in, func(t *testing.T) {
+			t.Parallel()
+			for _, tr := range []render.Trust{render.TrustSafe, render.TrustRich} {
+				if got := rewrite(t, tc.in, tr).Text(); got != layered(tc.want) {
+					t.Errorf("RewriteCSS(%q, %v) = %q, want %q", tc.in, tr, got, layered(tc.want))
+				}
+			}
+		})
+	}
+}
+
+// TestRewriteLightDarkAndFallbacks checks that light-dark() is kept only
+// in a colour property, where no value loads a URL, and that a var()
+// whose fallback loads one is removed.
+func TestRewriteLightDarkAndFallbacks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		decl string
+		rich bool
+	}{
+		{"background:light-dark(var(--u),none)", false},
+		{"--c:light-dark(red,blue)", false},
+		{"background:light-dark(red,blue)", false},
+		{"color:light-dark(red,blue)", true},
+		{"background-color:light-dark(red,blue)", true},
+		{"border-top-color:light-dark(red,blue)", true},
+		{"outline-color:LIGHT-DARK(red,blue)", true},
+		{"fill:light-dark(red,blue)", true},
+		{"stroke:light-dark(red,blue)", true},
+		{"accent-color:light-dark(red,blue)", true},
+		{"background:var(--u,url(https://x/a))", false},
+		{"background:var(--u, red, url(https://x/a))", false},
+		{"background:var(--u,var(--v,url(https://x/a)))", false},
+		{"--x:var(--u,url(https://x/a))", false},
+		{"background:var(--u)", true},
+		{"background:var(--u,red)", true},
+		{"background:url(https://x/a)", true},
+	} {
+		want := layered(".blog-area p{}")
+		if tc.rich {
+			want = layered(".blog-area p{" + tc.decl + "}")
+		}
+		if got := rewrite(t, "p{"+tc.decl+"}", render.TrustRich).Text(); got != want {
+			t.Errorf("RewriteCSS(%q) = %q, want %q", tc.decl, got, want)
+		}
+	}
+	const probe = "p{--u:url(https://x/a);background:light-dark(var(--u),none)}"
+	if got, want := rewrite(t, probe, render.TrustRich).Text(), layered(".blog-area p{--u:url(https://x/a)}"); got != want {
+		t.Errorf("RewriteCSS(%q) = %q, want %q", probe, got, want)
 	}
 }

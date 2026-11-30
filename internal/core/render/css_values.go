@@ -25,6 +25,10 @@ const (
 	// writer keeps the first; light-dark() is kept only without a URL.
 	conditionFunctions = "if( style("
 	themeFunction      = "light-dark("
+	// colourProperties take light-dark(): they take colours alone, so
+	// no value of theirs loads a URL, as other properties' could
+	// through var(). Every property whose name ends in -color does too.
+	colourProperties = "color fill stroke"
 	// scriptFunctions run script in old browsers: no writer keeps them.
 	scriptFunctions = "expression("
 	// scriptProperties run script in old browsers: no writer keeps them.
@@ -192,7 +196,8 @@ func filterDeclaration(name cssToken, value []cssToken, o declOptions) (string, 
 	text := strings.ToLower(cssUnescape(serialise(value)))
 	if containsAny(text, strings.Fields(scriptFunctions)) || containsAny(text, strings.Fields(loaderFunctions)) ||
 		holdsFunction(value, strings.Fields(conditionFunctions)) ||
-		holdsFunction(value, []string{themeFunction}) && strings.Contains(text, "url(") {
+		holdsFunction(value, []string{themeFunction}) && !colourProperty(prop, name) ||
+		loadingFallback(value) {
 		return "", false
 	}
 	loads := strings.Contains(text, "url(")
@@ -209,6 +214,38 @@ func filterDeclaration(name cssToken, value []cssToken, o declOptions) (string, 
 		}
 	}
 	return name.text + ":" + serialise(value), loads && o.site == siteFontFace && prop == "src"
+}
+
+// colourProperty reports whether prop, the property name is spelt as,
+// takes colours alone: one of colourProperties, or a name ending in
+// -color. A custom property never does, as it may stand for any value.
+func colourProperty(prop string, name cssToken) bool {
+	return name.kind != css.CustomPropertyNameToken &&
+		(slices.Contains(strings.Fields(colourProperties), prop) || strings.HasSuffix(prop, "-color"))
+}
+
+// loadingFallback reports whether toks hold a var() whose fallback, what
+// follows its first comma, holds url( or one of loaderFunctions.
+func loadingFallback(toks []cssToken) bool {
+	for i, tk := range toks {
+		if tk.kind != css.FunctionToken || strings.ToLower(cssUnescape(tk.text)) != "var(" {
+			continue
+		}
+		inner, _ := group(toks, i)
+		parts := splitList(inner)
+		if len(parts) < 2 {
+			continue
+		}
+		var fallback []cssToken
+		for _, part := range parts[1:] {
+			fallback = append(fallback, part...)
+		}
+		text := strings.ToLower(cssUnescape(serialise(fallback)))
+		if strings.Contains(text, "url(") || containsAny(text, strings.Fields(loaderFunctions)) {
+			return true
+		}
+	}
+	return false
 }
 
 // holdsFunction reports whether toks hold a function named one of
