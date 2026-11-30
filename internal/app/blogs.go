@@ -1,0 +1,559 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
+)
+
+// blogDeleted is the operator's record of a blog deleted, naming the blog
+// and its account by their public IDs, and who asked, never by its name.
+const blogDeleted = "a blog was deleted"
+
+// Zones loads a time zone by its IANA name, as time.LoadLocation does
+// with the zone database built into Pisati: the shell's one way to turn a
+// blog's blog.TimeZone into the *time.Location its dates are read in.
+type Zones func(name string) (*time.Location, error)
+
+// BlogsDeps is what NewBlogs builds Blogs from, each required: the store
+// its transactions run in; Renderer, which draws a blog's description and
+// signature; Hasher, which hashes a password blog's password, the Hasher
+// in main; Jobs, which queues the job that draws a blog's posts again
+// when its maths switch changes; Zones, which loads a blog's time zone;
+// Clock and Rand, which must be safe for concurrent use, as crypto/rand's
+// Reader is, and give new blogs' times and public IDs; and Log, the
+// operator's log.
+type BlogsDeps struct {
+	Store    *store.Store
+	Renderer *Renderer
+	Hasher   passwordMaker
+	Jobs     Jobs
+	Zones    Zones
+	Clock    func() time.Time
+	Rand     io.Reader
+	Log      *slog.Logger
+}
+
+// Blogs makes, reads, changes and deletes a writer's blogs, each change
+// in one write transaction. Every method that names a blog by its public
+// ID finds it through ownedBlog, so a blog of another account and no blog
+// at all are the same *NotFound. Its methods are safe for concurrent use.
+// The zero Blogs has no database: its methods return an error.
+type Blogs struct {
+	store    *store.Store
+	renderer *Renderer
+	hasher   passwordMaker
+	jobs     Jobs
+	zones    Zones
+	clock    func() time.Time
+	rnd      io.Reader
+	log      *slog.Logger
+}
+
+// NewBlogs returns the Blogs d describes, or an error naming each of d's
+// fields that is missing.
+func NewBlogs(d BlogsDeps) (*Blogs, error) {
+	var errs []error
+	if d.Store.DB() == nil {
+		errs = append(errs, errors.New("app.NewBlogs was given a store that store.Open did not return, "+bug))
+	}
+	missing := func(what string) {
+		errs = append(errs, fmt.Errorf("app.NewBlogs was given no %s, %s", what, bug))
+	}
+	if d.Renderer == nil {
+		missing("Renderer")
+	}
+	if d.Hasher == nil {
+		missing("Hasher")
+	}
+	if d.Jobs == nil {
+		missing("Jobs")
+	}
+	if d.Zones == nil {
+		missing("Zones")
+	}
+	if d.Clock == nil {
+		missing("clock")
+	}
+	if d.Rand == nil {
+		missing("random source")
+	}
+	if d.Log == nil {
+		missing("logger")
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &Blogs{
+		store: d.Store, renderer: d.Renderer, hasher: d.Hasher, jobs: d.Jobs, zones: d.Zones, clock: d.Clock,
+		rnd: d.Rand, log: d.Log,
+	}, nil
+}
+
+// Made returns nil for Blogs that NewBlogs made, and an error for any
+// other, the zero Blogs and a nil one among them.
+func (b *Blogs) Made() error {
+	if b == nil || b.store == nil {
+		return errors.New("app.Blogs was used without app.NewBlogs, " + bug)
+	}
+	return nil
+}
+
+// writerOf returns the account of s, which writes: *Unauthenticated for
+// the zero Session, and *Forbidden for a session that may do less than
+// its account's role allows, as one that may only enrol.
+func writerOf(s Session) (account.Account, error) {
+	if _, ok := s.User(); !ok {
+		return account.Account{}, &Unauthenticated{}
+	}
+	if s.Scope() != account.ScopeFull {
+		return account.Account{}, &Forbidden{}
+	}
+	return s.Account(), nil
+}
+
+// ownedBlog returns the row of the blog whose public ID is id when the
+// account of s owns it, through q: the one place a blog's ownership is
+// checked, which every method that names a blog goes through. It returns
+// writerOf's errors, and *NotFound for a blog of another account,
+// whatever the caller's role, and for no blog at all, alike. blogOf reads
+// the row as a blog.Blog.
+func ownedBlog(ctx context.Context, q *storedb.Queries, s Session, id account.PublicID) (storedb.Blog, error) {
+	acct, err := writerOf(s)
+	if err != nil {
+		return storedb.Blog{}, err
+	}
+	row, err := q.OwnedBlog(ctx, storedb.OwnedBlogParams{PublicID: id.String(), UserID: int64(acct.ID)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return storedb.Blog{}, &NotFound{}
+	}
+	if err != nil {
+		return storedb.Blog{}, fmt.Errorf("a blog cannot be read from the database: %w", err)
+	}
+	return row, nil
+}
+
+// ownedPost returns the post whose public ID is id, with its blog, when
+// the account of s owns its blog, through q, by ownedBlog's rule: the
+// blog's owner is the account. It returns writerOf's errors, and
+// *NotFound for a post of another account's blog and for no post alike.
+func ownedPost(ctx context.Context, q *storedb.Queries, s Session, id account.PublicID) (storedb.OwnedPostRow, error) {
+	acct, err := writerOf(s)
+	if err != nil {
+		return storedb.OwnedPostRow{}, err
+	}
+	row, err := q.OwnedPost(ctx, storedb.OwnedPostParams{PublicID: id.String(), UserID: int64(acct.ID)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return storedb.OwnedPostRow{}, &NotFound{}
+	}
+	if err != nil {
+		return storedb.OwnedPostRow{}, fmt.Errorf("a post cannot be read from the database: %w", err)
+	}
+	return row, nil
+}
+
+// blogOf returns row as a blog.Blog, its time zone loaded with zones. A
+// column that holds what this Pisati never writes is an error.
+func blogOf(row storedb.Blog, zones Zones) (blog.Blog, error) {
+	var errs []error
+	note := func(err error) {
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	public, ok := account.ParsePublicID(row.PublicID)
+	if !ok {
+		note(errors.New("its public ID is not one"))
+	}
+	name, err := blog.ParseName(row.Name)
+	note(err)
+	var s blog.Settings
+	s.Title, err = blog.ParseTitle(row.Title)
+	note(err)
+	s.Description, err = blog.ParseDescription(row.Description)
+	note(err)
+	s.Signature, err = blog.ParseSignature(row.Signature)
+	note(err)
+	if s.Visibility, ok = blog.ParseVisibility(row.Visibility); !ok {
+		note(errors.New("its visibility is not one"))
+	}
+	if s.Format, ok = blog.ParseFormat(row.Format); !ok {
+		note(errors.New("its format is not one"))
+	}
+	s.Lang, err = render.ParseLang(row.Lang)
+	note(err)
+	if s.Dir, ok = render.ParseDir(row.Dir); !ok {
+		note(errors.New("its direction is not one"))
+	}
+	loc, err := zones(row.TimeZone)
+	note(err)
+	s.Zone, err = blog.NewTimeZone(row.TimeZone, loc)
+	note(err)
+	switch row.Maths {
+	case 0:
+		s.Maths = render.MathsOff
+	case 1:
+		s.Maths = render.MathsOn
+	default:
+		note(errors.New("its maths switch is not one"))
+	}
+	s.Look.Accent, err = blog.ParseAccentHue(strconv.FormatInt(row.AccentHue, 10))
+	note(err)
+	if s.Look.Width, ok = blog.ParseWidth(row.Width); !ok {
+		note(errors.New("its width is not one"))
+	}
+	if s.Look.Scheme, ok = blog.ParseScheme(row.Scheme); !ok {
+		note(errors.New("its scheme is not one"))
+	}
+	s.Verification, err = blog.ParseVerification(row.VerificationUrl.String)
+	note(err)
+	if err := errors.Join(errs...); err != nil {
+		return blog.Blog{}, fmt.Errorf("a blog in the database cannot be read: %w", err)
+	}
+	return blog.Blog{ID: blog.ID(row.ID), PublicID: public, Owner: auth.UserID(row.UserID), Name: name, Settings: s}, nil
+}
+
+// BlogSummary is a blog as the list of a writer's blogs shows it: its
+// public ID, name, title and visibility, and how many posts it has, not
+// counting its pages.
+type BlogSummary struct {
+	PublicID   account.PublicID
+	Name       blog.Name
+	Title      blog.Title
+	Visibility blog.Visibility
+	Posts      int
+}
+
+// List returns the blogs of the account of s, oldest first. It returns
+// writerOf's errors.
+func (b *Blogs) List(ctx context.Context, s Session) ([]BlogSummary, error) {
+	if err := b.Made(); err != nil {
+		return nil, err
+	}
+	acct, err := writerOf(s)
+	if err != nil {
+		return nil, err
+	}
+	var list []BlogSummary
+	err = b.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		rows, err := q.BlogsOfUser(ctx, int64(acct.ID))
+		if err != nil {
+			return fmt.Errorf("the account's blogs cannot be read from the database: %w", err)
+		}
+		list = make([]BlogSummary, 0, len(rows))
+		for _, row := range rows {
+			sum, err := summaryOf(row)
+			if err != nil {
+				return err
+			}
+			n, err := q.CountPostsOfBlog(ctx, row.ID)
+			if err != nil {
+				return fmt.Errorf("a blog's posts cannot be counted in the database: %w", err)
+			}
+			sum.Posts = int(n.Posts - n.Pages)
+			list = append(list, sum)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// summaryOf returns row as a BlogSummary, with no posts counted.
+func summaryOf(row storedb.BlogsOfUserRow) (BlogSummary, error) {
+	public, ok := account.ParsePublicID(row.PublicID)
+	name, nameErr := blog.ParseName(row.Name)
+	title, titleErr := blog.ParseTitle(row.Title)
+	v, known := blog.ParseVisibility(row.Visibility)
+	if !ok || nameErr != nil || titleErr != nil || !known {
+		return BlogSummary{}, errors.New("a blog in the database cannot be read: it holds a value this Pisati " +
+			"never writes")
+	}
+	return BlogSummary{PublicID: public, Name: name, Title: title, Visibility: v}, nil
+}
+
+// Make makes a blog named name for the account of s: the name as typed,
+// read by the username rules, with A to Z as a to z; the default settings,
+// with the site's default visibility. It returns writerOf's errors; an
+// *Invalid of FieldBlogName with Malformed for a name the rules refuse,
+// NotAllowed for a reserved one, and Taken for one an account, a blog or
+// a tombstone holds, the account's own username aside; and a *Conflict
+// wrapping blog.ErrBlogLimit for an account with as many blogs as the
+// site allows. The name is checked, and the blog made, in one write
+// transaction, so that no two takers both get it.
+func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, error) {
+	if err := b.Made(); err != nil {
+		return blog.Blog{}, err
+	}
+	acct, err := writerOf(s)
+	if err != nil {
+		return blog.Blog{}, err
+	}
+	n, err := blog.ParseName(strings.TrimSpace(name))
+	if err != nil {
+		reason := Malformed
+		if errors.Is(err, account.ErrUsernameReserved) {
+			reason = NotAllowed
+		}
+		return blog.Blog{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldBlogName, Reason: reason}, err)
+	}
+	var made blog.Blog
+	err = inTx(ctx, b.store, func(q *storedb.Queries, _ *opLog) error {
+		site, err := blogSettingsIn(ctx, q)
+		if err != nil {
+			return err
+		}
+		have, err := q.CountBlogsOfUser(ctx, int64(acct.ID))
+		if err != nil {
+			return fmt.Errorf("the account's blogs cannot be counted in the database: %w", err)
+		}
+		if err := blog.CanMake(int(have), site); err != nil {
+			return fmt.Errorf("%w: %w", &Conflict{}, err)
+		}
+		switch free, err := nameFreeFor(ctx, q, n, acct.ID); {
+		case err != nil:
+			return err
+		case !free:
+			return &Invalid{Field: FieldBlogName, Reason: Taken}
+		}
+		role, err := roleOf(ctx, q, acct.ID)
+		if err != nil {
+			return err
+		}
+		made, err = insertBlog(ctx, q, b.rnd, newBlog{
+			owner: acct.ID, role: role, name: n,
+			settings: blog.DefaultSettings(n, site.StartVisibility()), now: b.clock(),
+		})
+		return err
+	})
+	if err != nil {
+		return blog.Blog{}, err
+	}
+	return made, nil
+}
+
+// roleOf returns the role the account user has now, through q.
+func roleOf(ctx context.Context, q *storedb.Queries, user auth.UserID) (account.Role, error) {
+	st, err := q.UserStanding(ctx, int64(user))
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, &Unauthenticated{}
+	}
+	if err != nil {
+		return 0, fmt.Errorf("the account's role cannot be read from the database: %w", err)
+	}
+	r, err := account.ParseRole(st.Role)
+	if err != nil {
+		return 0, fmt.Errorf("the account's role in the database: %w", err)
+	}
+	return r, nil
+}
+
+// BlogView is a blog as its settings page shows it: the blog; whether a
+// password is set for it; its custom CSS, as its writer wrote it, and the
+// trust the writer's CSS is rewritten for now; how many posts and pages
+// it has, together and the pages alone; and whether it is the blog named
+// after its account, which goes only with the account.
+type BlogView struct {
+	Blog        blog.Blog
+	PasswordSet bool
+	CSS         string
+	CSSTrust    render.Trust
+	Posts       int
+	Pages       int
+	AccountBlog bool
+}
+
+// Get returns the blog id of the account of s, as its settings page shows
+// it. It returns ownedBlog's errors.
+func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogView, error) {
+	if err := b.Made(); err != nil {
+		return BlogView{}, err
+	}
+	acct, err := writerOf(s)
+	if err != nil {
+		return BlogView{}, err
+	}
+	var v BlogView
+	err = b.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		row, err := ownedBlog(ctx, q, s, id)
+		if err != nil {
+			return err
+		}
+		if v.Blog, err = blogOf(row, b.zones); err != nil {
+			return err
+		}
+		css, err := q.BlogCSS(ctx, row.ID)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
+			return fmt.Errorf("a blog's CSS cannot be read from the database: %w", err)
+		default:
+			v.CSS = css.Source
+		}
+		n, err := q.CountPostsOfBlog(ctx, row.ID)
+		if err != nil {
+			return fmt.Errorf("a blog's posts cannot be counted in the database: %w", err)
+		}
+		v.Posts, v.Pages = int(n.Posts), int(n.Pages)
+		v.PasswordSet = row.PasswordHash.Valid
+		return nil
+	})
+	if err != nil {
+		return BlogView{}, err
+	}
+	v.CSSTrust = render.TrustOf(acct.Role)
+	v.AccountBlog = errors.Is(blog.CanDelete(v.Blog, acct.Username), blog.ErrAccountBlog)
+	return v, nil
+}
+
+// Delete deletes the blog id of the account of s, at once, once typed,
+// trimmed and read with A to Z as a to z, is its name: in one write
+// transaction, the blog, and with it, by the database's cascades, its CSS,
+// its posts and all that goes with them; and its name, kept as a
+// tombstone, so that no account or blog takes it again. Once it commits,
+// the operator's log gets one record, at info, naming the blog and its
+// account by their public IDs. It returns sensitive's errors, as it asks
+// for a step-up; ownedBlog's; a *Conflict wrapping blog.ErrAccountBlog
+// for the blog named after its account, whatever was typed; and an
+// *Invalid of FieldBlogName with Mismatch when typed is not its name. Each
+// refusal deletes nothing.
+func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, typed string) error {
+	if err := b.Made(); err != nil {
+		return err
+	}
+	if err := sensitive(s, b.clock()); err != nil {
+		return err
+	}
+	acct, err := writerOf(s)
+	if err != nil {
+		return err
+	}
+	name, nameErr := blog.ParseName(strings.TrimSpace(typed))
+	return inTx(ctx, b.store, func(q *storedb.Queries, ops *opLog) error {
+		row, err := ownedBlog(ctx, q, s, id)
+		if err != nil {
+			return err
+		}
+		if row.Name == blog.NameOf(acct.Username).String() {
+			return fmt.Errorf("%w: %w", &Conflict{}, blog.ErrAccountBlog)
+		}
+		if nameErr != nil || name.String() != row.Name {
+			return &Invalid{Field: FieldBlogName, Reason: Mismatch}
+		}
+		switch n, err := q.DeleteBlog(ctx, row.ID); {
+		case err != nil:
+			return fmt.Errorf("the blog cannot be deleted from the database: %w", err)
+		case n != 1:
+			return fmt.Errorf("deleting the blog %d, which the transaction read, deleted %d rows, not 1, %s", row.ID, n, bug)
+		}
+		if err := q.InsertUsernameTombstone(ctx, row.Name); err != nil {
+			return fmt.Errorf("the deleted blog's name cannot be kept as a tombstone: %w", err)
+		}
+		log, public, owner := b.log, row.PublicID, acct.PublicID.String()
+		ops.add(func(ctx context.Context) {
+			log.InfoContext(ctx, blogDeleted, "blog", public, "account", owner, "by", ActorAccount.String())
+		})
+		return nil
+	})
+}
+
+// CSSFile returns the CSS file whose name is hash, the lower-case hex
+// SHA-256 of its bytes, and true; or false when no blog's file has that
+// name. A file rewritten for more trust than its blog's owner has now, as
+// after a demotion, is rewritten for the owner's trust, and stored, before
+// any of it is served: it is served only when the bytes come out the
+// same, and is otherwise no longer a file, as its name no longer fits.
+func (b *Blogs) CSSFile(ctx context.Context, hash string) (string, bool, error) {
+	if err := b.Made(); err != nil {
+		return "", false, err
+	}
+	if !cssHashForm(hash) {
+		return "", false, nil
+	}
+	row, err := b.store.Queries().CSSFile(ctx, hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("a CSS file cannot be read from the database: %w", err)
+	}
+	if trustOfRole(row.RewrittenRole) <= trustOfRole(row.OwnerRole) {
+		return cssFile(row.AccentHue, row.Rewritten), true, nil
+	}
+	var file string
+	if err := inTx(ctx, b.store, func(q *storedb.Queries, _ *opLog) error {
+		var err error
+		file, err = rewriteForOwner(ctx, q, row.BlogID)
+		return err
+	}); err != nil {
+		return "", false, err
+	}
+	if cssHash(file) != hash {
+		return "", false, nil
+	}
+	return file, true, nil
+}
+
+// rewriteForOwner rewrites the CSS of the blog id for its owner's trust
+// now, through q, when it was rewritten for more, and stores it, keeping
+// when its writer saved it; and returns the blog's CSS file as it then
+// is.
+func rewriteForOwner(ctx context.Context, q *storedb.Queries, id int64) (string, error) {
+	blogRow, err := q.BlogByID(ctx, id)
+	if err != nil {
+		return "", fmt.Errorf("a blog cannot be read from the database: %w", err)
+	}
+	role, err := roleOf(ctx, q, auth.UserID(blogRow.UserID))
+	if err != nil {
+		return "", err
+	}
+	css, err := q.BlogCSS(ctx, id)
+	if err != nil {
+		return "", fmt.Errorf("a blog's CSS cannot be read from the database: %w", err)
+	}
+	if trustOfRole(css.RewrittenRole) <= render.TrustOf(role) {
+		return cssFile(blogRow.AccentHue, css.Rewritten), nil
+	}
+	rewritten, err := render.RewriteCSS(css.Source, render.TrustOf(role))
+	if err != nil {
+		return "", fmt.Errorf("a blog's CSS, read once, cannot be read again: %w", err)
+	}
+	c := cssRow{source: css.Source, hue: blogRow.AccentHue, role: role, saved: time.UnixMilli(css.UpdatedAt)}.
+		rewrittenAs(rewritten)
+	if err := storeCSS(ctx, q, id, c); err != nil {
+		return "", err
+	}
+	return cssFile(c.hue, c.rewritten), nil
+}
+
+// cssHashForm reports whether s is written as a CSS file's name is: 64
+// lower-case hex digits.
+func cssHashForm(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}

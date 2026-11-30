@@ -26,6 +26,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -1091,17 +1092,10 @@ func (o *OIDC) firstSignIn(ctx context.Context, q *storedb.Queries, at *attempt,
 	return &ChooseUsername{Flow: flow}, nil
 }
 
-// usernameFree reports whether u is a username no account has or had,
-// through q; false for the zero Username.
+// usernameFree reports whether u is a username no account or blog has
+// or had, through q; false for the zero Username.
 func usernameFree(ctx context.Context, q *storedb.Queries, u account.Username) (bool, error) {
-	if u == (account.Username{}) {
-		return false, nil
-	}
-	taken, err := q.UsernameUnavailable(ctx, u.String())
-	if err != nil {
-		return false, fmt.Errorf("whether the username is taken cannot be read from the database: %w", err)
-	}
-	return taken == 0, nil
+	return nameFree(ctx, q, blog.NameOf(u))
 }
 
 // newProviderAccount is an account a first sign-in with the provider
@@ -1158,6 +1152,10 @@ func (o *OIDC) create(ctx context.Context, q *storedb.Queries, at *attempt, set 
 	if n.mfa == account.ProviderMFAAsserted {
 		if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: o.clock().UnixMilli(), ID: int64(a.ID)}); err != nil {
 			return nil, fmt.Errorf("the account cannot be marked as set up in the database: %w", err)
+		}
+		// Active and set up at once: its first blog comes with it.
+		if err := giveFirstBlog(ctx, q, o.rnd, a, o.clock()); err != nil {
+			return nil, err
 		}
 	}
 	acct, ok, err := accountIn(ctx, q, o.accounts.ways, a.ID)

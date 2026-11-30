@@ -107,12 +107,16 @@ ON CONFLICT (blog_id) DO UPDATE SET source = excluded.source, rewritten = exclud
     remote_fonts = excluded.remote_fonts, rewritten_role = excluded.rewritten_role, updated_at = excluded.updated_at;
 
 -- name: CSSFile :one
--- CSSFile returns what the CSS file whose hash is hash is made of: the
--- accent hue and the rewritten CSS of a blog whose file it is. Two blogs
--- whose files are the same bytes share it.
-SELECT b.accent_hue, c.rewritten
+-- CSSFile returns what the CSS file whose hash is hash is made of, and
+-- of what: the blog whose file it is, its accent hue, its CSS as its
+-- writer wrote it and as the rewriter left it for the role rewritten_role,
+-- when it was saved, and its owner's role now, so that a file rewritten
+-- for more trust than its owner has now is rewritten before it is served.
+-- Two blogs whose files are the same bytes share it.
+SELECT b.id AS blog_id, b.accent_hue, c.source, c.rewritten, c.rewritten_role, c.updated_at, u.role AS owner_role
 FROM blog_css AS c
 JOIN blogs AS b ON b.id = c.blog_id
+JOIN users AS u ON u.id = b.user_id
 WHERE c.hash = ?
 LIMIT 1;
 

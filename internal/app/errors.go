@@ -56,10 +56,13 @@ type StepUpRequired struct{}
 
 // Invalid is an input that a rule refuses: Field names the input, and
 // Reason the rule it breaks. Neither is built from the input, so neither
-// repeats the value given, which may be a password.
+// repeats the value given, which may be a password. Line is the line of
+// the input the rule found broken first, counted from 1, for an input of
+// many lines, such as CSS; 0 for none.
 type Invalid struct {
 	Field  Field
 	Reason Reason
+	Line   int
 }
 
 // Field names an input as the form or API that takes it names it, as in

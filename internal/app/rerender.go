@@ -727,17 +727,11 @@ func (r *Renderer) rerenderBlog(ctx context.Context, in blogInput, embeds render
 		return renderedBlog{}, fmt.Errorf("a writer's role in the database: %w", err)
 	}
 	trust := render.TrustOf(role)
-	desc, err := r.core.RenderLine(in.Description, base, trust)
+	desc, sig, err := r.blogTexts(ctx, id, base, in.Description, in.Signature, trust, embeds)
 	if err != nil {
-		return renderedBlog{}, fmt.Errorf("the description of the blog %s cannot be drawn again: %w", id, err)
+		return renderedBlog{}, err
 	}
-	sig, err := r.Render(ctx, id, render.Input{
-		Text: in.Signature, Base: base, Trust: trust, IDs: render.NewIDPrefix(id), Embeds: embeds,
-	})
-	if err != nil {
-		return renderedBlog{}, fmt.Errorf("the signature of the blog %s cannot be drawn again: %w", id, err)
-	}
-	done := renderedBlog{in: in, description: desc.String(), sig: sig.Body.String()}
+	done := renderedBlog{in: in, description: desc, sig: sig}
 	if in.CssSource.Valid && trustOfRole(in.CssRole.String) != trust {
 		css, err := render.RewriteCSS(in.CssSource.String, trust)
 		if err != nil {
@@ -746,6 +740,26 @@ func (r *Renderer) rerenderBlog(ctx context.Context, in blogInput, embeds render
 		done.css, done.rewrite = css, true
 	}
 	return done, nil
+}
+
+// blogTexts renders the description and the signature of the blog id,
+// which sits at base, for a writer of trust t under the embed hosts
+// embeds: the description as one line, the signature as a post is, with
+// maths off, which a blog's own texts never draw.
+func (r *Renderer) blogTexts(ctx context.Context, id account.PublicID, base render.BasePath, description,
+	signature string, t render.Trust, embeds render.EmbedHosts,
+) (string, string, error) {
+	desc, err := r.core.RenderLine(description, base, t)
+	if err != nil {
+		return "", "", fmt.Errorf("the description of the blog %s cannot be drawn: %w", id, err)
+	}
+	sig, err := r.Render(ctx, id, render.Input{
+		Text: signature, Base: base, Trust: t, IDs: render.NewIDPrefix(id), Embeds: embeds,
+	})
+	if err != nil {
+		return "", "", fmt.Errorf("the signature of the blog %s cannot be drawn: %w", id, err)
+	}
+	return desc.String(), sig.Body.String(), nil
 }
 
 // setBlogRender stores b's texts, through q, made under stamp, and its CSS

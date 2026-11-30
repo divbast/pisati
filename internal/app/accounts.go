@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -359,8 +360,9 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 // every event of the transaction is. The account has a new public ID and
 // WebAuthn user handle, no sign-in method, and has not set up how it signs
 // in; it holds n's note and invite, if any. A username that an account
-// has, or that a deleted account's tombstone keeps, is an
-// *Invalid{FieldUsername, Taken}; an owner while there is one, a *Conflict
+// or a blog has as its name, or that the tombstone of a deleted account
+// or blog keeps, is an *Invalid{FieldUsername, Taken}, checked in tx, as
+// usernames and blog names are one namespace; an owner while there is one, a *Conflict
 // wrapping ErrOwnerExists. An n with a field missing, or made by an actor
 // its origin does not have, is a bug, and an error.
 func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount) (account.Account, error) {
@@ -368,11 +370,11 @@ func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount
 		return account.Account{}, err
 	}
 	q := tx.q
-	unavailable, err := q.UsernameUnavailable(ctx, n.Username.String())
+	free, err := nameFree(ctx, q, blog.NameOf(n.Username))
 	if err != nil {
-		return account.Account{}, fmt.Errorf("whether the username is taken cannot be read from the database: %w", err)
+		return account.Account{}, err
 	}
-	if unavailable != 0 {
+	if !free {
 		return account.Account{}, &Invalid{Field: FieldUsername, Reason: Taken}
 	}
 	if n.Role == account.RoleOwner {
