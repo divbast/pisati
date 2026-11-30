@@ -94,8 +94,16 @@ func TestRestyle(t *testing.T) {
 			`<mpadded lspace="-1width" width="0.1px"></mpadded>`, `<mpadded width="0.1px"></mpadded>`,
 		},
 		"an lspace that is a length": {`<mpadded lspace="0.5em"></mpadded>`, `<mpadded lspace="0.5em"></mpadded>`},
-		"anything else":              {`<mi style="transform:scaleX(-1);height:1em;font-size:9em">x</mi>`, `<mi>x</mi>`},
-		"an empty style":             {`<mi style="">x</mi>`, `<mi>x</mi>`},
+		"mathvariant monospace":      {`<mtext mathvariant="monospace">a</mtext>`, `<mtext>a</mtext>`},
+		"mathvariant italic":         {`<mo mathvariant="italic">x</mo>`, `<mo>x</mo>`},
+		"mathvariant normal":         {`<mi mathvariant="normal">x</mi>`, `<mi mathvariant="normal">x</mi>`},
+		"a negative height and a signed depth": {
+			`<mpadded height="-0.2155em" depth="+0.2155em" voffset="-0.2155em"></mpadded>`,
+			`<mpadded depth="0.2155em" voffset="-0.2155em"></mpadded>`,
+		},
+		"a negative depth": {`<mpadded height="1em" depth="-1em"></mpadded>`, `<mpadded height="1em"></mpadded>`},
+		"anything else":    {`<mi style="transform:scaleX(-1);height:1em;font-size:9em">x</mi>`, `<mi>x</mi>`},
+		"an empty style":   {`<mi style="">x</mi>`, `<mi>x</mi>`},
 		"a declaration with no colon": {
 			`<mi style="color;font-weight:bold">x</mi>`, `<mi class="m-bold">x</mi>`,
 		},

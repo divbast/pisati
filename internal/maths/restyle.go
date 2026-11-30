@@ -113,8 +113,12 @@ func (d declarations) pop(prop string) (string, bool) {
 //   - position:absolute;right:0;bottom:0 becomes m-lap,
 //     position:relative m-rel, and display:flex m-flex.
 //
-// It also drops an mpadded's lspace in Temml's width pseudo-unit
-// ("-1width"), which MathML Core does not have and browsers ignore.
+// It also drops attribute values MathML Core ignores, so that TeX that
+// writes them still draws: an mpadded's lspace in Temml's width
+// pseudo-unit ("-1width"); a mathvariant other than "normal" (\verb's
+// "monospace", \mathbin's "italic"); and an mpadded's negative height
+// or depth (\rule with a lift below zero). A "+" before an mpadded's
+// height or depth, which Temml writes there, is dropped too.
 // The classes join the element's own, after them.
 func restyle(root element) element {
 	out := element{name: root.name, attrs: make([]attr, 0, len(root.attrs)), children: make([]node, 0, len(root.children))}
@@ -124,6 +128,10 @@ func restyle(root element) element {
 		case a.name == "style":
 			style = a.value
 		case a.name == "lspace" && root.name == "mpadded" && widthPseudoValue.MatchString(a.value):
+		case a.name == "mathvariant" && a.value != "normal":
+		case (a.name == "height" || a.name == "depth") && root.name == "mpadded" && strings.HasPrefix(a.value, "-"):
+		case (a.name == "height" || a.name == "depth") && root.name == "mpadded" && strings.HasPrefix(a.value, "+"):
+			out.attrs = append(out.attrs, attr{name: a.name, value: strings.TrimPrefix(a.value, "+")})
 		default:
 			out.attrs = append(out.attrs, a)
 		}

@@ -72,6 +72,13 @@ func TestAllowListRefusesForeignMarkup(t *testing.T) {
 		"a span of zero columns":             {`<math><mtable><mtr><mtd columnspan="0"></mtd></mtr></mtable></math>`, `"columnspan"`},
 		"maction":                            {`<math><maction actiontype="toggle"></maction></math>`, `"maction"`},
 		"an id":                              {`<math><mtr id="x"></mtr></math>`, `"id"`},
+		"a voffset above 20em":               {`<math><mpadded voffset="20.5em"></mpadded></math>`, `"voffset"`},
+		"a voffset below -20em":              {`<math><mpadded voffset="-100000em"></mpadded></math>`, `"voffset"`},
+		"a voffset below -200pt":             {`<math><mpadded voffset="-99626.401pt"></mpadded></math>`, `"voffset"`},
+		"a voffset above 200pt":              {`<math><mspace voffset="200.01pt"></mspace></math>`, `"voffset"`},
+		"a voffset in ex":                    {`<math><mpadded voffset="1ex"></mpadded></math>`, `"voffset"`},
+		"a voffset in percent":               {`<math><mpadded voffset="-50000%"></mpadded></math>`, `"voffset"`},
+		"a voffset with no unit":             {`<math><mpadded voffset="-100000"></mpadded></math>`, `"voffset"`},
 		"an href on mrow":                    {`<math><mrow href="javascript:x"></mrow></math>`, `"href"`},
 	}
 	for name, tt := range tests {
@@ -137,6 +144,8 @@ func TestAllowListKeeps(t *testing.T) {
 				`<mo fence="true" form="infix" largeop="false" lspace=".5em" rspace="0" maxsize="2em" minsize="1em" movablelimits="false" separator="false" stretchy="true" symmetric="false" accent="true">x</mo>` +
 				`<munderover accent="true" accentunder="false"></munderover><mfrac linethickness="0px"></mfrac>` +
 				`<mpadded width="1em" height="1ex" depth="2pt" lspace="3px" voffset="-0.5em"></mpadded>` +
+				`<mpadded voffset="-20em"></mpadded><mpadded voffset="20em"></mpadded><mspace voffset="-200pt"></mspace>` +
+				`<mspace voffset="200pt"></mspace><mpadded voffset="0em"></mpadded>` +
 				`<mtable><mtr><mtd columnspan="2" rowspan="3"></mtd></mtr></mtable>` +
 				`<menclose notation="updiagonalstrike downdiagonalstrike"></menclose>` +
 				`<semantics><mi mathvariant="normal" mathcolor="Red">a</mi><annotation encoding="application/x-tex">a</annotation></semantics>` +

@@ -44,4 +44,7 @@ var (
 	// ErrOptions is Options that NewEngine refuses: its message names the
 	// field.
 	ErrOptions = errors.New("maths: the engine's options are out of range")
+	// ErrRuntime is a span the engine could not draw because a fresh
+	// runtime, made to replace one, did not start.
+	ErrRuntime = errors.New("maths: a fresh runtime did not start")
 )

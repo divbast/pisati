@@ -35,7 +35,7 @@ type Span struct {
 type Result struct {
 	// MathML is checked MathML: [Check] gives it back unchanged.
 	MathML string
-	// Err wraps one of the package's errors, ErrTooLong to ErrMode.
+	// Err wraps one of the package's errors.
 	Err error
 }
 
@@ -102,11 +102,13 @@ const (
 //     an interrupt at Options.CallTimeout ([ErrTimeout]), or when the
 //     budget passes or ctx ends; a call stack past Options.MaxCallStack
 //     is [ErrTooDeep], and TeX Temml refuses [ErrRefused];
-//   - the output pass then rewrites Temml's styles (see [Check] for what
-//     it must give), and puts the span's TeX, as written and before the
-//     rewrite above, into the TeX annotation in place of the rewritten
-//     TeX Temml put there; [Check] checks the result, and a refusal is
-//     [ErrUnchecked].
+//   - the output pass then rewrites Temml's styles, and [Check]'s
+//     allow-list checks the result, a refusal being [ErrUnchecked]; then
+//     the span's TeX, as written and before the rewrite above, goes into
+//     the TeX annotation in place of the rewritten TeX Temml put there,
+//     escaped when it is written;
+//   - a runtime that must be replaced and whose replacement does not
+//     start gives [ErrRuntime].
 //
 // A runtime whose drawing ended in any error but ErrRefused is replaced
 // by a fresh one from the program before it is used again.
@@ -173,7 +175,7 @@ func (e *Engine) renderSpan(ctx context.Context, rt **runtime, s Span) Result {
 	if *rt == nil {
 		fresh, err := newRuntime(e.program, e.o.MaxCallStack)
 		if err != nil {
-			return Result{Err: err}
+			return Result{Err: fmt.Errorf("%w: %w", ErrRuntime, err)}
 		}
 		*rt = fresh
 	}
@@ -213,7 +215,9 @@ func (e *Engine) call(ctx context.Context, rt *runtime, tex string, display bool
 	// An interrupt whose function has already begun may land after
 	// ClearInterrupt, so a runtime either stop misses is replaced.
 	state := runtimeClean
-	if !timer.Stop() || !stop() {
+	timerStopped := timer.Stop()
+	contextStopped := stop()
+	if !timerStopped || !contextStopped {
 		state = runtimeSpent
 	}
 	rt.vm.ClearInterrupt()
@@ -258,11 +262,13 @@ func finish(out, tex string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	root, err = withAnnotation(restyle(root), tex)
+	// Check before the annotation is touched, so a refusal names what
+	// Temml wrote, not the annotation it may lack.
+	root, err = check(restyle(root))
 	if err != nil {
 		return "", err
 	}
-	root, err = check(root)
+	root, err = withAnnotation(root, tex)
 	if err != nil {
 		return "", err
 	}

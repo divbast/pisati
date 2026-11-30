@@ -5,15 +5,18 @@ package maths
 
 import (
 	"fmt"
+	"math"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
 // The values the allow-list admits. A length may be negative only in
-// voffset, the one attribute MathML Core lets move content.
+// voffset, the one attribute MathML Core lets move content, which is
+// also bounded (see allowedOffset).
 var (
 	lengthValue = regexp.MustCompile(`^(\d+(\.\d+)?|\.\d+)(em|ex|pt|px|mu|%)?$`)
-	offsetValue = regexp.MustCompile(`^-?(\d+(\.\d+)?|\.\d+)(em|ex|pt|px|mu|%)?$`)
+	offsetValue = regexp.MustCompile(`^-?(\d+(\.\d+)?|\.\d+)(em|pt)$`)
 	hexColour   = regexp.MustCompile(`^#[0-9A-Fa-f]{3,8}$`)
 	namedColour = regexp.MustCompile(`^[A-Za-z]+$`)
 	levelValue  = regexp.MustCompile(`^[+-]?\d{1,3}$`)
@@ -56,7 +59,8 @@ const (
 //     linethickness; on mspace and mpadded, width, height, depth, lspace
 //     and voffset; on mtd, columnspan and rowspan (1 to 999);
 //   - a length is a number, with em, ex, pt, px, mu or % or no unit, and
-//     negative only in voffset; a colour is #, then 3 to 8 hex digits, or
+//     never negative, but for voffset, which is in em or pt, between
+//     -20 em and 20 em or -200 pt and 200 pt; a colour is #, then 3 to 8 hex digits, or
 //     a name of letters only; a boolean is true or false.
 func Check(mathml string) (string, error) {
 	root, err := parse(mathml)
@@ -202,7 +206,7 @@ func allowedAttr(el string, a attr) bool {
 	case "width", "height", "depth":
 		return (el == "mspace" || el == "mpadded") && lengthValue.MatchString(v)
 	case "voffset":
-		return (el == "mspace" || el == "mpadded") && offsetValue.MatchString(v)
+		return (el == "mspace" || el == "mpadded") && allowedOffset(v)
 	case "columnspan", "rowspan":
 		return el == "mtd" && spanValue.MatchString(v)
 	case "notation":
@@ -210,6 +214,23 @@ func allowedAttr(el string, a attr) bool {
 	default:
 		return false
 	}
+}
+
+// allowedOffset reports whether v is a voffset the allow-list admits:
+// in em or pt, and at most Temml's default size caps, 20 em or 200 pt,
+// either way. Temml caps only sizes above zero, and a voffset moves what
+// it holds without moving its box, so an uncapped one could draw over
+// the rest of the page.
+func allowedOffset(v string) bool {
+	if !offsetValue.MatchString(v) {
+		return false
+	}
+	number, limit := strings.TrimSuffix(v, "em"), float64(defaultMaxSize)
+	if before, ok := strings.CutSuffix(v, "pt"); ok {
+		number, limit = before, defaultMaxSizePt
+	}
+	f, err := strconv.ParseFloat(number, 64)
+	return err == nil && math.Abs(f) <= limit
 }
 
 // isBoolean reports whether v is a MathML boolean.

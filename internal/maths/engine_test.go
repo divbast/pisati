@@ -329,6 +329,11 @@ func TestHostileTeX(t *testing.T) {
 				t.Errorf("%q: got (%q, %v), want ErrRefused", l.span.TeX, r.MathML, r.Err)
 			}
 			continue
+		case "unchecked":
+			if !errors.Is(r.Err, maths.ErrUnchecked) || r.MathML != "" {
+				t.Errorf("%q: got (%q, %v), want ErrUnchecked", l.span.TeX, r.MathML, r.Err)
+			}
+			continue
 		case "text", "escaped":
 		default:
 			t.Fatalf("hostile.tex: %q is not an expectation", l.expect)
@@ -384,6 +389,7 @@ func TestRuntimeReplacedAfterTimeout(t *testing.T) {
 	o.Runtimes = 1
 	e := newEngine(t, o)
 	l := corpus(t)[0]
+	before := maths.PooledRuntimes(e)
 	r := e.RenderAll(t.Context(), []maths.Span{{TeX: slowTeX()}, l.span})
 	if !errors.Is(r[0].Err, maths.ErrTimeout) {
 		t.Fatalf("the slow span: %v, want ErrTimeout", r[0].Err)
@@ -391,9 +397,75 @@ func TestRuntimeReplacedAfterTimeout(t *testing.T) {
 	if r[1].Err != nil || r[1].MathML != golden(t, l.n) {
 		t.Errorf("the span after it: got (%q, %v), want its golden output", r[1].MathML, r[1].Err)
 	}
+	after := maths.PooledRuntimes(e)
+	if len(before) != 1 || len(after) != 1 || before[0] == nil || after[0] == before[0] {
+		t.Errorf("the runtime that timed out was put back in the pool: before %v, after %v", before, after)
+	}
 	// And in the next call, with the one runtime there is.
 	if r := renderOne(t, e, l.span.TeX, l.span.Mode); r.Err != nil || r.MathML != golden(t, l.n) {
 		t.Errorf("the next call: got (%q, %v), want its golden output", r.MathML, r.Err)
+	}
+	// So does a call stack too deep, which no timer interrupts.
+	before = maths.PooledRuntimes(e)
+	if r := renderOne(t, e, strings.Repeat("{", 10000)+"x"+strings.Repeat("}", 10000), maths.ModeInline); !errors.Is(r.Err, maths.ErrTooDeep) {
+		t.Fatalf("got %v, want ErrTooDeep", r.Err)
+	}
+	if after := maths.PooledRuntimes(e); after[0] == before[0] {
+		t.Errorf("the runtime whose call stack overflowed was put back in the pool: %v", after)
+	}
+	// A refusal keeps the runtime. Fill the slot the overflow emptied
+	// first.
+	if r := renderOne(t, e, "x", maths.ModeInline); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+	before = maths.PooledRuntimes(e)
+	if r := renderOne(t, e, `\nosuchcommand`, maths.ModeInline); !errors.Is(r.Err, maths.ErrRefused) {
+		t.Fatalf("got %v, want ErrRefused", r.Err)
+	}
+	if after := maths.PooledRuntimes(e); after[0] != before[0] {
+		t.Errorf("a refusal replaced the runtime: before %v, after %v", before, after)
+	}
+}
+
+func TestRuntimeThatCannotStart(t *testing.T) {
+	o := slowOptions()
+	o.Runtimes = 1
+	e := newEngine(t, o)
+	// A call stack too small to load Temml makes every replacement fail.
+	maths.SetMaxCallStack(e, 1)
+	r := e.RenderAll(t.Context(), []maths.Span{{TeX: slowTeX()}, {TeX: "x"}})
+	if !errors.Is(r[0].Err, maths.ErrTimeout) {
+		t.Fatalf("the slow span: %v, want ErrTimeout", r[0].Err)
+	}
+	if !errors.Is(r[1].Err, maths.ErrRuntime) || r[1].MathML != "" {
+		t.Errorf("got (%q, %v), want ErrRuntime", r[1].MathML, r[1].Err)
+	}
+}
+
+func TestDefinitionsStayInTheirSpan(t *testing.T) {
+	o := defaults()
+	o.Runtimes = 1
+	e := newEngine(t, o)
+	tests := map[string]struct{ define, use string }{
+		`\gdef`:       {`\gdef\pisatiA{x}\pisatiA`, `\pisatiA`},
+		`\global\def`: {`\global\def\pisatiB{x}\pisatiB`, `\pisatiB`},
+		`\newcommand`: {`\newcommand{\pisatiC}{x}\pisatiC`, `\pisatiC`},
+		`\def`:        {`\def\pisatiD{x}\pisatiD`, `\pisatiD`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			// In the same call, then in the next, on the one runtime.
+			rs := e.RenderAll(t.Context(), []maths.Span{{TeX: tt.define}, {TeX: tt.use}})
+			if rs[0].Err != nil {
+				t.Fatalf("%q: %v", tt.define, rs[0].Err)
+			}
+			if !errors.Is(rs[1].Err, maths.ErrRefused) {
+				t.Errorf("%q after %q in one call: got (%q, %v), want ErrRefused", tt.use, tt.define, rs[1].MathML, rs[1].Err)
+			}
+			if r := renderOne(t, e, tt.use, maths.ModeInline); !errors.Is(r.Err, maths.ErrRefused) {
+				t.Errorf("%q in the next call: got (%q, %v), want ErrRefused", tt.use, r.MathML, r.Err)
+			}
+		})
 	}
 }
 
@@ -526,4 +598,14 @@ func FuzzRenderAll(f *testing.F) {
 			t.Fatalf("%q: %s does not check as itself: (%q, %v)", tex, r.MathML, checked, err)
 		}
 	})
+}
+
+func TestUncheckedNamesTheCause(t *testing.T) {
+	e := newEngine(t, defaults())
+	for _, tex := range []string{`\ref{x}`, `\eqref{x}`, `x\ref{y}`} {
+		r := renderOne(t, e, tex, maths.ModeInline)
+		if !errors.Is(r.Err, maths.ErrUnchecked) || !strings.Contains(r.Err.Error(), `element "a"`) {
+			t.Errorf("%q: got %v, want ErrUnchecked naming element \"a\"", tex, r.Err)
+		}
+	}
 }
