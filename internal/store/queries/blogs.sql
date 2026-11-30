@@ -14,8 +14,8 @@ SELECT CAST(
 -- InsertBlog stores a new blog of the account user_id, and returns its ID.
 INSERT INTO blogs (public_id, user_id, name, title, description, description_html, visibility, password_hash, format,
     lang, dir, time_zone, maths, signature, signature_html, accent_hue, width, scheme, verification_url,
-    renderer_version, rendered_role, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    renderer_version, rendered_role, render_stamp, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: CountBlogsOfUser :one
@@ -35,7 +35,7 @@ ORDER BY id;
 -- account and no blog at all look the same.
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, accent_hue, width, scheme, verification_url, renderer_version,
-    rendered_role, created_at
+    rendered_role, render_stamp, created_at
 FROM blogs
 WHERE public_id = sqlc.arg(public_id) AND user_id = sqlc.arg(user_id);
 
@@ -43,7 +43,7 @@ WHERE public_id = sqlc.arg(public_id) AND user_id = sqlc.arg(user_id);
 -- BlogByID returns the blog id, for a job that names it by its ID.
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, accent_hue, width, scheme, verification_url, renderer_version,
-    rendered_role, created_at
+    rendered_role, render_stamp, created_at
 FROM blogs
 WHERE id = ?;
 
@@ -57,16 +57,18 @@ SET title = sqlc.arg(title), description = sqlc.arg(description), description_ht
     lang = sqlc.arg(lang), dir = sqlc.arg(dir), time_zone = sqlc.arg(time_zone), maths = sqlc.arg(maths),
     signature = sqlc.arg(signature), signature_html = sqlc.arg(signature_html), accent_hue = sqlc.arg(accent_hue),
     width = sqlc.arg(width), scheme = sqlc.arg(scheme), verification_url = sqlc.arg(verification_url),
-    renderer_version = sqlc.arg(renderer_version), rendered_role = sqlc.arg(rendered_role)
+    renderer_version = sqlc.arg(renderer_version), rendered_role = sqlc.arg(rendered_role),
+    render_stamp = sqlc.arg(render_stamp)
 WHERE id = sqlc.arg(id);
 
 -- name: SetBlogRender :execrows
 -- SetBlogRender replaces the rendered description and signature of the
--- blog id, and returns how many rows it changed: 1, or 0 when there is no
+-- blog id, and what they were rendered by and for, and returns how many rows it changed: 1, or 0 when there is no
 -- such blog.
 UPDATE blogs
 SET description_html = sqlc.arg(description_html), signature_html = sqlc.arg(signature_html),
-    renderer_version = sqlc.arg(renderer_version), rendered_role = sqlc.arg(rendered_role)
+    renderer_version = sqlc.arg(renderer_version), rendered_role = sqlc.arg(rendered_role),
+    render_stamp = sqlc.arg(render_stamp)
 WHERE id = sqlc.arg(id);
 
 -- name: StaleBlogs :many

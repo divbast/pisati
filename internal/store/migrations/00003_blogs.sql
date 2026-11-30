@@ -79,7 +79,8 @@ CREATE INDEX security_events_by_time ON security_events (at);
 -- blog's ID from ever going to a new one. description_html and
 -- signature_html are the description and signature rendered, by the
 -- renderer of version renderer_version for a writer of the role
--- rendered_role, so that a render older than the renderer, or made with
+-- rendered_role, with every other input named by render_stamp, so that a
+-- render older than the renderer, made with other inputs, or made with
 -- more trust than the writer has now, is made again. password_hash is the
 -- hash of the password a password blog's readers type, and is held
 -- exactly when the blog is one. verification_url is the link shown as
@@ -107,6 +108,7 @@ CREATE TABLE blogs (
     verification_url TEXT,
     renderer_version INTEGER NOT NULL,
     rendered_role TEXT NOT NULL CHECK (rendered_role IN ('owner', 'admin', 'trusted', 'user')),
+    render_stamp TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     CHECK ((visibility = 'password') = (password_hash IS NOT NULL))
 ) STRICT;
@@ -226,6 +228,10 @@ CREATE UNIQUE INDEX revisions_one_scheduled ON revisions (post_id) WHERE role = 
 
 -- For the revisions an older renderer rendered.
 CREATE INDEX revisions_by_renderer ON revisions (renderer_version);
+
+-- For a post's revisions in the order of their IDs, which the job that
+-- renders a post again walks.
+CREATE INDEX revisions_by_post ON revisions (post_id);
 
 -- The render of a post's working copy, kept for the preview and the share
 -- view while the copy is at version and the inputs stamp names are the

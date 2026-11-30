@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -96,11 +97,15 @@ func TestRerenderWorkerConverges(t *testing.T) {
 		}
 		wantRich(t, "a revision drawn again", got.html)
 	}
-	var desc, sig, role string
+	var desc, sig, role, blogStamp string
 	var version int
 	if err := s.DB().QueryRowContext(t.Context(), `SELECT description_html, signature_html, rendered_role,
-		renderer_version FROM blogs WHERE id = ?`, wren.blog).Scan(&desc, &sig, &role, &version); err != nil {
+		renderer_version, render_stamp FROM blogs WHERE id = ?`, wren.blog).Scan(&desc, &sig, &role, &version,
+		&blogStamp); err != nil {
 		t.Fatal(err)
+	}
+	if want := app.BlogTextsStamp(render.TrustRich, starterHosts(t)).String(); blogStamp != want {
+		t.Errorf("the blog's texts have the stamp %q, want %q", blogStamp, want)
 	}
 	if !strings.Contains(desc, "<em>short</em>") || role != "trusted" || version != int(render.CurrentVersion) {
 		t.Errorf("the blog's description %q, role %s, version %d; want it drawn again for trusted", desc, role, version)
@@ -376,44 +381,134 @@ func TestStaleQueuedOnce(t *testing.T) {
 	}
 }
 
-func TestRerenderDropsRendersWhoseInputsChanged(t *testing.T) {
-	s, _ := newStore(t)
-	// Cy is demoted while the job draws Cy's posts for the rich set; Di,
-	// with the safe set, sees the embed-host list change meanwhile; Ed,
-	// with the rich set, does not depend on the list.
-	cy := addWriter(t, s, "cy", account.RoleTrusted, render.MathsOff)
-	di := addWriter(t, s, "di", account.RoleUser, render.MathsOff)
-	ed := addWriter(t, s, "ed", account.RoleTrusted, render.MathsOff)
-	cyPost, _ := addPost(t, s, cy)
-	diPost, _ := addPost(t, s, di)
-	edPost, _ := addPost(t, s, ed)
-	cyRevs := addRevisions(t, s, cyPost, 2, richBody, 0, account.RoleTrusted)
-	diRevs := addRevisions(t, s, diPost, 2, richBody, 0, account.RoleUser)
-	edRevs := addRevisions(t, s, edPost, 2, richBody, 0, account.RoleTrusted)
-	synctest.Test(t, func(t *testing.T) {
-		r, logs := newRenderer(t, s)
-		app.SetAfterRender(r, func(ctx context.Context) {
-			if _, err := s.DB().ExecContext(ctx, `UPDATE users SET role = 'user' WHERE id = ?`, cy.user); err != nil {
-				t.Error(err)
-			}
-			if _, err := s.DB().ExecContext(ctx, `INSERT INTO embed_hosts (host) VALUES ('media.example.org')`); err != nil {
+// onceAfterRow has r's rerender tries run change once, after the first
+// row a try draws: a change made while a try runs.
+func onceAfterRow(t *testing.T, r *app.Renderer, change func(ctx context.Context) error) {
+	t.Helper()
+	var once sync.Once
+	app.SetAfterRow(r, func(ctx context.Context) {
+		once.Do(func() {
+			if err := change(ctx); err != nil {
 				t.Error(err)
 			}
 		})
-		c := newRerenderJobs(t, s, r)
-		queue(t, s, c, app.RerenderArgs{Scope: app.RerenderStale})
-		runJobs(t, c, 3*time.Second)
-		// Ed's two revisions and blog; nothing of Cy's or Di's.
-		if tries := logRecords(t, logs, "posts were drawn again"); len(tries) == 0 || tries[0]["rendered"] != float64(3) {
-			t.Errorf("logged %v, want the first try to store 3 renders", tries)
+	})
+}
+
+// execCtx returns a change that runs q on s.
+func execCtx(s *store.Store, q string, args ...any) func(ctx context.Context) error {
+	return func(ctx context.Context) error {
+		_, err := s.DB().ExecContext(ctx, q, args...)
+		return err
+	}
+}
+
+// staleWriter stores a writer of role, with a post of n revisions of
+// richBody, all drawn by an older renderer.
+func staleWriter(t *testing.T, s *store.Store, name string, role account.Role, n int) (writer, []int64) {
+	t.Helper()
+	w := addWriter(t, s, name, role, render.MathsOff)
+	post, _ := addPost(t, s, w)
+	return w, addRevisions(t, s, post, n, richBody, 0, account.RoleUser)
+}
+
+// runStale runs the stale job on s with r until it has converged.
+func runStale(t *testing.T, s *store.Store, r *app.Renderer, d time.Duration) {
+	t.Helper()
+	c := newRerenderJobs(t, s, r)
+	queue(t, s, c, app.RerenderArgs{Scope: app.RerenderStale})
+	runJobs(t, c, d)
+}
+
+// wantAllDrawn fails the test unless every revision of ids holds the
+// render this renderer makes under stamp, which set checks: wantRich or
+// wantSafe.
+func wantAllDrawn(t *testing.T, s *store.Store, ids []int64, stamp app.Stamp, set func(testing.TB, string, string)) {
+	t.Helper()
+	for _, id := range ids {
+		got := revisionRender(t, s, id)
+		if got.version != int(render.CurrentVersion) || got.stamp != stamp.String() {
+			t.Errorf("revision %d: version %d, stamp %q; want %d, %q", id, got.version, got.stamp, render.CurrentVersion,
+				stamp)
+			continue
+		}
+		set(t, "a revision", got.html)
+	}
+}
+
+func TestRerenderThroughSameTrustChange(t *testing.T) {
+	s, _ := newStore(t)
+	// Fay is made an admin while the job draws Fay's posts for trusted:
+	// the trust is the same, so no job is queued for it, and every render
+	// must still be stored.
+	fay, revs := staleWriter(t, s, "fay", account.RoleTrusted, 3)
+	synctest.Test(t, func(t *testing.T) {
+		r, logs := newRenderer(t, s)
+		onceAfterRow(t, r, execCtx(s, `UPDATE users SET role = 'admin' WHERE id = ?`, fay.user))
+		runStale(t, s, r, 5*time.Second)
+		// What the render depends on held, so the one try stored it all.
+		if tries := logRecords(t, logs, "posts were drawn again"); len(tries) != 1 || tries[0]["rendered"] != float64(4) {
+			t.Errorf("logged %v, want one try storing the 3 revisions and the blog", tries)
 		}
 	})
-	for _, id := range append(cyRevs, diRevs...) {
-		if got := revisionRender(t, s, id); got.html != staleHTML || got.version != 0 {
-			t.Errorf("revision %d stored a render whose inputs changed after it was drawn: %q", id, got.html)
+	wantAllDrawn(t, s, revs, app.RenderStamp(render.TrustRich, render.MathsOff, starterHosts(t)), wantRich)
+}
+
+func TestRerenderThroughDemotion(t *testing.T) {
+	s, _ := newStore(t)
+	// Gus is made a user while the job draws Gus's posts for trusted. The
+	// job the change queues is the one already running, which River does
+	// not queue twice: the running try must draw them again itself.
+	gus, revs := staleWriter(t, s, "gus", account.RoleTrusted, 3)
+	synctest.Test(t, func(t *testing.T) {
+		r, _ := newRenderer(t, s)
+		onceAfterRow(t, r, execCtx(s, `UPDATE users SET role = 'user' WHERE id = ?`, gus.user))
+		runStale(t, s, r, 5*time.Second)
+	})
+	wantAllDrawn(t, s, revs, app.RenderStamp(render.TrustSafe, render.MathsOff, starterHosts(t)), wantSafe)
+}
+
+func TestRerenderThroughEmbedChange(t *testing.T) {
+	s, _ := newStore(t)
+	// The embed-host list changes while the embeds job draws Hal's posts,
+	// a safe writer's; Ida's, rich, do not depend on it.
+	_, halRevs := staleWriter(t, s, "hal", account.RoleUser, 3)
+	_, idaRevs := staleWriter(t, s, "ida", account.RoleTrusted, 2)
+	added, err := render.ParseEmbedHost("media.example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := render.NewEmbedHosts(append(render.StarterEmbedHosts(), added))
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		r, _ := newRenderer(t, s)
+		onceAfterRow(t, r, execCtx(s, `INSERT INTO embed_hosts (host) VALUES ('media.example.org')`))
+		runStale(t, s, r, 5*time.Second)
+	})
+	wantAllDrawn(t, s, halRevs, app.RenderStamp(render.TrustSafe, render.MathsOff, after), wantSafe)
+	wantAllDrawn(t, s, idaRevs, app.RenderStamp(render.TrustRich, render.MathsOff, after), wantRich)
+}
+
+func TestRerenderTryStopsAtItsDeadline(t *testing.T) {
+	s, _ := newStore(t)
+	// Each row takes a minute to draw: a batch of 8 would take longer
+	// than a try may run.
+	_, revs := staleWriter(t, s, "jo", account.RoleUser, 8)
+	synctest.Test(t, func(t *testing.T) {
+		r, logs := newRenderer(t, s)
+		app.SetAfterRow(r, func(context.Context) { time.Sleep(time.Minute) })
+		runStale(t, s, r, time.Hour)
+		tries := logRecords(t, logs, "posts were drawn again")
+		if len(tries) < 2 {
+			t.Errorf("logged %v, want the batch drawn over several tries", tries)
 		}
-	}
-	for _, id := range edRevs {
-		wantRich(t, "a revision whose inputs held", revisionRender(t, s, id).html)
-	}
+		for _, j := range rerenderJobs(t, s) {
+			if j.state != "completed" {
+				t.Errorf("the job %s is %s, want completed", describe(j.args), j.state)
+			}
+		}
+	})
+	wantAllDrawn(t, s, revs, app.RenderStamp(render.TrustSafe, render.MathsOff, starterHosts(t)), wantSafe)
 }

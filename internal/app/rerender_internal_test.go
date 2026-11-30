@@ -5,8 +5,9 @@ package app
 
 import "context"
 
-// SetAfterRender has each rerender try of r run f after it has drawn its
-// batch and before it stores it, for the tests of a change made between.
-func SetAfterRender(r *Renderer, f func(context.Context)) {
-	r.afterRender = f
+// SetAfterRow has each rerender try of r run f each time it has drawn a
+// row, before it stores its batch, for the tests of a change made, or
+// time passing, between.
+func SetAfterRow(r *Renderer, f func(context.Context)) {
+	r.afterRow = f
 }

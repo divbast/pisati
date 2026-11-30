@@ -48,10 +48,10 @@ type Renderer struct {
 	core   *render.Renderer
 	engine *maths.Engine
 	log    *slog.Logger
-	// afterRender, nil but in tests, runs after a rerender try has drawn
-	// its batch and before it stores it: where a change made meanwhile
-	// lands.
-	afterRender func(context.Context)
+	// afterRow, nil but in tests, runs each time a rerender try has drawn
+	// a row, before it stores its batch: where a change made meanwhile,
+	// or time passing, lands.
+	afterRow func(context.Context)
 }
 
 // NewRenderer returns the Renderer d describes, or an error naming each
@@ -141,10 +141,39 @@ type StoredRender struct {
 // whatever the stamps say. A render that is not fresh is made again, and
 // stored, before it is served.
 func Fresh(stored StoredRender, writer account.Role, current Stamp) bool {
-	if stored.Version != render.CurrentVersion || stored.Stamp != current {
+	return fresh(stored.Version, stored.Role, stored.Stamp, writer, current)
+}
+
+// fresh is Fresh's rule, for a render made by the renderer of version
+// for a writer of role under stamp.
+func fresh(version render.Version, role account.Role, stamp Stamp, writer account.Role, current Stamp) bool {
+	if version != render.CurrentVersion || stamp != current {
 		return false
 	}
 	// TrustSafe is the zero Trust and TrustRich above it: more trust is a
 	// larger value.
-	return render.TrustOf(stored.Role) <= render.TrustOf(writer)
+	return render.TrustOf(role) <= render.TrustOf(writer)
+}
+
+// BlogTextsStamp returns the stamp of a blog's description and signature
+// as this Pisati renders them for a writer of trust t under the embed
+// hosts e: with maths off, which a blog's own texts never draw.
+func BlogTextsStamp(t render.Trust, e render.EmbedHosts) Stamp {
+	return RenderStamp(t, render.MathsOff, e)
+}
+
+// StoredBlogTexts are a blog's description and signature as the database
+// keeps them rendered, and what they were made by and for, as a
+// StoredRender's.
+type StoredBlogTexts struct {
+	Description, Signature StoredHTML
+	Version                render.Version
+	Role                   account.Role
+	Stamp                  Stamp
+}
+
+// FreshBlogTexts reports whether stored may be served as it is, by
+// Fresh's rule: current is BlogTextsStamp for the writer now.
+func FreshBlogTexts(stored StoredBlogTexts, writer account.Role, current Stamp) bool {
+	return fresh(stored.Version, stored.Role, stored.Stamp, writer, current)
 }

@@ -30,7 +30,7 @@ const blogBlogInputs = `-- name: BlogBlogInputs :many
 SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
     c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
 FROM blogs AS b
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
 WHERE b.id = ?1 AND b.id > ?2
 ORDER BY b.id
@@ -93,13 +93,56 @@ func (q *Queries) BlogBlogInputs(ctx context.Context, arg BlogBlogInputsParams) 
 	return items, nil
 }
 
+const blogInputByID = `-- name: BlogInputByID :one
+SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
+    c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
+FROM blogs AS b
+CROSS JOIN users AS u ON u.id = b.user_id
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.id = ?1
+`
+
+type BlogInputByIDRow struct {
+	ID           int64
+	PublicID     string
+	Name         string
+	Description  string
+	Signature    string
+	AccentHue    int64
+	WriterRole   string
+	CssSource    sql.NullString
+	CssRole      sql.NullString
+	CssUpdatedAt sql.NullInt64
+}
+
+// BlogInputByID returns the blog id with what renders its texts, as
+// StaleBlogInputs does: a write transaction's check that a render's
+// inputs still hold.
+func (q *Queries) BlogInputByID(ctx context.Context, id int64) (BlogInputByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, blogInputByID, id)
+	var i BlogInputByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.Name,
+		&i.Description,
+		&i.Signature,
+		&i.AccentHue,
+		&i.WriterRole,
+		&i.CssSource,
+		&i.CssRole,
+		&i.CssUpdatedAt,
+	)
+	return i, err
+}
+
 const blogRevisionInputs = `-- name: BlogRevisionInputs :many
 SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
-JOIN posts AS p ON p.id = r.post_id
-JOIN blogs AS b ON b.id = p.blog_id
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
 WHERE p.blog_id = ?1 AND r.id > ?2
 ORDER BY r.id
 LIMIT ?3
@@ -190,9 +233,9 @@ const postRevisionInputs = `-- name: PostRevisionInputs :many
 SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
-JOIN posts AS p ON p.id = r.post_id
-JOIN blogs AS b ON b.id = p.blog_id
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
 WHERE r.post_id = ?1 AND r.id > ?2
 ORDER BY r.id
 LIMIT ?3
@@ -252,11 +295,53 @@ func (q *Queries) PostRevisionInputs(ctx context.Context, arg PostRevisionInputs
 	return items, nil
 }
 
+const revisionInputByID = `-- name: RevisionInputByID :one
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
+WHERE r.id = ?1
+`
+
+type RevisionInputByIDRow struct {
+	ID           int64
+	Body         string
+	Font         string
+	Lang         string
+	Dir          string
+	PostPublicID string
+	BlogName     string
+	Maths        int64
+	WriterRole   string
+}
+
+// RevisionInputByID returns the revision id with what renders it, as
+// StaleRevisionInputs does: a write transaction's check that a render's
+// inputs still hold.
+func (q *Queries) RevisionInputByID(ctx context.Context, id int64) (RevisionInputByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, revisionInputByID, id)
+	var i RevisionInputByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Body,
+		&i.Font,
+		&i.Lang,
+		&i.Dir,
+		&i.PostPublicID,
+		&i.BlogName,
+		&i.Maths,
+		&i.WriterRole,
+	)
+	return i, err
+}
+
 const safeBlogInputs = `-- name: SafeBlogInputs :many
 SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
     c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
 FROM blogs AS b
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
 WHERE u.role = 'user' AND b.id > ?1
 ORDER BY b.id
@@ -322,9 +407,9 @@ const safeRevisionInputs = `-- name: SafeRevisionInputs :many
 SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
-JOIN posts AS p ON p.id = r.post_id
-JOIN blogs AS b ON b.id = p.blog_id
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
 WHERE u.role = 'user' AND r.id > ?1
 ORDER BY r.id
 LIMIT ?2
@@ -446,7 +531,7 @@ const staleBlogInputs = `-- name: StaleBlogInputs :many
 SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
     c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
 FROM blogs AS b
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
 WHERE b.renderer_version < ?1 AND b.id > ?2
 ORDER BY b.id
@@ -560,9 +645,9 @@ const staleRevisionInputs = `-- name: StaleRevisionInputs :many
 SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
-JOIN posts AS p ON p.id = r.post_id
-JOIN blogs AS b ON b.id = p.blog_id
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
 WHERE r.renderer_version < ?1 AND r.id > ?2
 ORDER BY r.id
 LIMIT ?3
@@ -589,7 +674,10 @@ type StaleRevisionInputsRow struct {
 // StaleRevisionInputs returns at most most of the revisions above after
 // that a renderer older than version rendered, in order of their IDs,
 // each with what renders it: its text, its post's public ID, its blog's
-// name and maths switch, and its writer's role.
+// name and maths switch, and its writer's role. These queries walk the
+// revisions by their IDs, joined in that order (CROSS JOIN), so that no
+// batch sorts every revision that matches: a job reads each row above
+// its first cursor once in all.
 func (q *Queries) StaleRevisionInputs(ctx context.Context, arg StaleRevisionInputsParams) ([]StaleRevisionInputsRow, error) {
 	rows, err := q.db.QueryContext(ctx, staleRevisionInputs, arg.Version, arg.After, arg.Most)
 	if err != nil {
@@ -627,7 +715,7 @@ const userBlogInputs = `-- name: UserBlogInputs :many
 SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
     c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
 FROM blogs AS b
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
 WHERE b.user_id = ?1 AND b.id > ?2
 ORDER BY b.id
@@ -694,9 +782,9 @@ const userRevisionInputs = `-- name: UserRevisionInputs :many
 SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
-JOIN posts AS p ON p.id = r.post_id
-JOIN blogs AS b ON b.id = p.blog_id
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
 WHERE b.user_id = ?1 AND r.id > ?2
 ORDER BY r.id
 LIMIT ?3

@@ -31,6 +31,7 @@ type Blog struct {
 	VerificationUrl sql.NullString
 	RendererVersion int64
 	RenderedRole    string
+	RenderStamp     string
 	CreatedAt       int64
 }
 

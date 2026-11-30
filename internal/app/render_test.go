@@ -11,6 +11,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -164,5 +165,62 @@ func TestDemotionNeverServesRichRender(t *testing.T) {
 	if jobs := rerenderJobs(t, w.store); len(jobs) != 1 ||
 		jobs[0].args != (app.RerenderArgs{Scope: app.RerenderUser, ID: int64(tess.ID)}) {
 		t.Errorf("jobs %+v, want the one that draws tess's posts again", jobs)
+	}
+}
+
+func TestUncheckedMathsLoggedByKind(t *testing.T) {
+	s, _ := newStore(t)
+	r, logs := newRenderer(t, s)
+	post := newPublicID(t)
+	// Temml writes \ref as a link, which the allow-list refuses, naming
+	// the element.
+	out, err := r.Render(t.Context(), post, render.Input{Text: `See $\ref{x}$.`, Maths: render.MathsOn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.MathsFailed != 1 {
+		t.Fatalf("%d spans failed, want the one", out.MathsFailed)
+	}
+	recs := logRecords(t, logs, "a maths expression could not be checked")
+	if len(recs) != 1 || recs[0]["level"] != "WARN" || recs[0]["post"] != post.String() ||
+		recs[0]["reason"] != maths.ErrUnchecked.Error() {
+		t.Errorf("logged %v, want one warning naming the post and the error's kind alone", recs)
+	}
+	if strings.Contains(logs.String(), `element`) || strings.Contains(logs.String(), `ref`) {
+		t.Errorf("the log names the markup or the TeX: %s", logs)
+	}
+}
+
+func TestFreshBlogTexts(t *testing.T) {
+	starter, err := render.NewEmbedHosts(render.StarterEmbedHosts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rich := app.BlogTextsStamp(render.TrustRich, starter)
+	safe := app.BlogTextsStamp(render.TrustSafe, starter)
+	if rich == safe || safe == (app.Stamp{}) {
+		t.Fatalf("the blog texts' stamps %q and %q do not tell the trusts apart", rich, safe)
+	}
+	stored := app.StoredBlogTexts{Version: render.CurrentVersion, Role: account.RoleTrusted, Stamp: rich}
+	for _, c := range []struct {
+		name    string
+		stored  app.StoredBlogTexts
+		writer  account.Role
+		current app.Stamp
+		want    bool
+	}{
+		{"made with the same inputs", stored, account.RoleAdmin, rich, true},
+		{"a writer demoted since", stored, account.RoleUser, safe, false},
+		{"more trust than the writer's, whatever the stamp", stored, account.RoleUser, rich, false},
+		{
+			"made by an older renderer",
+			app.StoredBlogTexts{Role: account.RoleTrusted, Stamp: rich},
+			account.RoleTrusted,
+			rich, false,
+		},
+	} {
+		if got := app.FreshBlogTexts(c.stored, c.writer, c.current); got != c.want {
+			t.Errorf("%s: FreshBlogTexts = %v, want %v", c.name, got, c.want)
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
@@ -23,6 +24,13 @@ import (
 // RerenderBatch is the most revisions and blogs one try of a rerender
 // job draws again, in one transaction: the write lock is held briefly.
 const RerenderBatch = 100
+
+// RerenderTryLimit is how long a try of a rerender job begins new rows:
+// one begun before it has passed is finished, within the maths engine's
+// 5 s a post, and the try then stores what it drew. It is well within
+// River's 5 min a try, so a batch of slow posts is drawn over several
+// tries rather than cut off and tried again whole.
+const RerenderTryLimit = 2 * time.Minute
 
 // RerenderScope is which stored renders a rerender job draws again.
 // Its values are spelt as a job's arguments hold them. The zero
@@ -136,11 +144,13 @@ func queueRerender(ctx context.Context, tx *sql.Tx, j Jobs, a RerenderArgs) erro
 
 // RerenderWorker runs rerender jobs: each try draws again at most
 // RerenderBatch of its scope's revisions and blogs, those with IDs above
-// its After, in order, and queues the next try, in the same transaction,
-// while more remain. It renders outside the transaction, then, inside it,
-// stores each render whose inputs are still those it was made from, so
-// that the write lock is held only to write; a render whose inputs
-// changed meanwhile is dropped, as the change queued its own job.
+// its After, in order, for at most RerenderTryLimit, and queues the next
+// try, in the same transaction, while more remain. It renders outside the
+// transaction, then, inside it, reads each row again by its ID and stores
+// each render whose inputs still render the same: its text, its trust and
+// its stamp. When any changed meanwhile, the try stores the others and
+// the job is tried again from the same place, so that a change whose own
+// job River did not queue, as this one waits or runs, is drawn too.
 // A blog's CSS is rewritten again when the role it was rewritten for gives
 // another trust than its writer's.
 type RerenderWorker struct {
@@ -339,102 +349,192 @@ func (r *Renderer) rerender(ctx context.Context, a RerenderArgs) error {
 	}); err != nil {
 		return err
 	}
-	revs := make([]renderedRevision, 0, len(read.revisions))
-	for _, in := range read.revisions {
-		cols, err := r.rerenderRevision(ctx, in, embeds)
-		if err != nil {
-			return err
-		}
-		revs = append(revs, renderedRevision{in: in, cols: cols})
-	}
-	blogs := make([]renderedBlog, 0, len(read.blogs))
-	for _, in := range read.blogs {
-		done, err := r.rerenderBlog(ctx, in, embeds)
-		if err != nil {
-			return err
-		}
-		blogs = append(blogs, done)
-	}
-	if r.afterRender != nil {
-		r.afterRender(ctx)
+	revs, blogs, err := r.drawBatch(ctx, read, embeds)
+	if err != nil {
+		return err
 	}
 	// A render under an ended context shows its maths as TeX: none of
 	// them is stored.
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return inSQLTx(ctx, r.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
-		n, err := storeRenders(ctx, q, a, embeds, read, revs, blogs)
+	next, more := nextTry(a, read, revs, blogs)
+	again := false
+	if err := inSQLTx(ctx, r.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
+		n, dropped, err := storeRenders(ctx, q, embeds, revs, blogs)
 		if err != nil {
 			return err
 		}
-		if read.more {
-			if err := queueRerender(ctx, tx, jobs.Running{}, read.next); err != nil {
+		// A render dropped because its inputs changed is drawn again by
+		// this same job, from the same place: the job the change queued
+		// may be this one, which River does not queue twice.
+		again = dropped || (more && next == a)
+		if more && !again {
+			if err := queueRerender(ctx, tx, jobs.Running{}, next); err != nil {
 				return err
 			}
 		}
-		log, scope, more := r.log, a.Scope, read.more
+		log, scope, left := r.log, a.Scope, more || again
 		ops.add(func(ctx context.Context) {
-			log.InfoContext(ctx, "posts were drawn again", "scope", string(scope), "rendered", n, "left", more)
+			log.InfoContext(ctx, "posts were drawn again", "scope", string(scope), "rendered", n, "left", left)
 		})
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	if again {
+		return river.JobSnooze(0)
+	}
+	return nil
 }
 
-// storeRenders stores, through q, each of revs and blogs whose inputs are
-// still those it was drawn from, reading them again as read did for a, in
-// the write transaction; and returns how many it stored.
-func storeRenders(ctx context.Context, q *storedb.Queries, a RerenderArgs, embeds render.EmbedHosts, read batch,
-	revs []renderedRevision, blogs []renderedBlog,
-) (int, error) {
+// drawBatch draws read's revisions, then its blogs, in order, under
+// embeds, until RerenderTryLimit has passed since it began: a row begun
+// before then is finished, so that a try ends well within the time River
+// gives it, and the next try goes on from the first row not drawn.
+func (r *Renderer) drawBatch(ctx context.Context, read batch, embeds render.EmbedHosts) ([]renderedRevision,
+	[]renderedBlog, error,
+) {
+	limit, cancel := context.WithTimeout(ctx, RerenderTryLimit)
+	defer cancel()
+	revs := make([]renderedRevision, 0, len(read.revisions))
+	for _, in := range read.revisions {
+		if limit.Err() != nil {
+			return revs, nil, nil
+		}
+		cols, err := r.rerenderRevision(ctx, in, embeds)
+		if err != nil {
+			return nil, nil, err
+		}
+		revs = append(revs, renderedRevision{in: in, cols: cols})
+		r.rowDone(ctx)
+	}
+	blogs := make([]renderedBlog, 0, len(read.blogs))
+	for _, in := range read.blogs {
+		if limit.Err() != nil {
+			break
+		}
+		done, err := r.rerenderBlog(ctx, in, embeds)
+		if err != nil {
+			return nil, nil, err
+		}
+		blogs = append(blogs, done)
+		r.rowDone(ctx)
+	}
+	return revs, blogs, nil
+}
+
+// nextTry returns where the try after one with arguments a, which read
+// read and drew revs and blogs, starts, and whether one is needed: after
+// the last row drawn, or, with every row of a full batch drawn, after the
+// batch. It is a itself when the try drew no row at all.
+func nextTry(a RerenderArgs, read batch, revs []renderedRevision, blogs []renderedBlog) (RerenderArgs, bool) {
+	switch {
+	case len(revs) == len(read.revisions) && len(blogs) == len(read.blogs):
+		return read.next, read.more
+	case len(revs) < len(read.revisions):
+		if len(revs) == 0 {
+			return a, true
+		}
+		return RerenderArgs{Scope: a.Scope, ID: a.ID, After: revs[len(revs)-1].in.ID}, true
+	case len(blogs) > 0:
+		return RerenderArgs{Scope: a.Scope, ID: a.ID, After: blogs[len(blogs)-1].in.ID, Part: RerenderBlogs}, true
+	}
+	// Every revision drawn, and no blog.
+	return RerenderArgs{Scope: a.Scope, ID: a.ID, After: blogsAfter(a), Part: RerenderBlogs}, true
+}
+
+// revisionKey is what a revision's render depends on: its text, where it
+// sits, and the stamp of its other inputs. Two inputs with equal keys
+// render the same, whatever the writer's role spells.
+type revisionKey struct {
+	body, font, lang, dir, post, blog string
+	stamp                             Stamp
+}
+
+// keyOf returns in's key under embeds.
+func (in revisionInput) keyOf(embeds render.EmbedHosts) revisionKey {
+	m := render.MathsOff
+	if in.Maths == 1 {
+		m = render.MathsOn
+	}
+	return revisionKey{
+		body: in.Body, font: in.Font, lang: in.Lang, dir: in.Dir, post: in.PostPublicID, blog: in.BlogName,
+		stamp: RenderStamp(trustOfRole(in.WriterRole), m, embeds),
+	}
+}
+
+// blogKey is what a blog's rendered texts and CSS depend on.
+type blogKey struct {
+	public, name, description, signature string
+	hue                                  int64
+	stamp                                Stamp
+	css                                  sql.NullString
+	cssTrust                             render.Trust
+	cssSaved                             sql.NullInt64
+}
+
+// keyOf returns in's key under embeds.
+func (in blogInput) keyOf(embeds render.EmbedHosts) blogKey {
+	return blogKey{
+		public: in.PublicID, name: in.Name, description: in.Description, signature: in.Signature, hue: in.AccentHue,
+		stamp: BlogTextsStamp(trustOfRole(in.WriterRole), embeds), css: in.CssSource,
+		cssTrust: trustOfRole(in.CssRole.String), cssSaved: in.CssUpdatedAt,
+	}
+}
+
+// storeRenders stores, through q, each of revs and blogs whose inputs
+// still render as they did when it was drawn under embeds, reading each
+// row again by its ID and the embed hosts again, in the write
+// transaction. It returns how many it stored, and whether it dropped any
+// whose inputs changed. A row deleted since is neither.
+func storeRenders(ctx context.Context, q *storedb.Queries, embeds render.EmbedHosts, revs []renderedRevision,
+	blogs []renderedBlog,
+) (int, bool, error) {
 	now, err := loadEmbeds(ctx, q)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	// When the list changed after the batch was drawn, the change queued
-	// the job that draws the safe set again, so only the rich set's
-	// renders, which do not depend on it, are stored.
-	listSame := now.Version() == embeds.Version()
-	stored := 0
-	if len(revs) > 0 {
-		current, err := revisionInputs(ctx, q, a, a.After, int64(len(read.revisions)))
+	stored, dropped := 0, false
+	for _, rev := range revs {
+		row, err := q.RevisionInputByID(ctx, rev.in.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
 		if err != nil {
-			return 0, err
+			return 0, false, fmt.Errorf("a revision drawn again cannot be read from the database: %w", err)
 		}
-		same := make(map[int64]revisionInput, len(current))
-		for _, c := range current {
-			same[c.ID] = c
+		if revisionInput(row).keyOf(now) != rev.in.keyOf(embeds) {
+			dropped = true
+			continue
 		}
-		for _, rev := range revs {
-			if same[rev.in.ID] != rev.in || (!listSame && trustOfRole(rev.in.WriterRole) != render.TrustRich) {
-				continue
-			}
-			if err := setRevisionRender(ctx, q, rev.in.ID, rev.cols); err != nil {
-				return 0, err
-			}
-			stored++
+		// What the render was made for, now: a role of the same trust is
+		// the one stored.
+		rev.cols.role = row.WriterRole
+		if err := setRevisionRender(ctx, q, rev.in.ID, rev.cols); err != nil {
+			return 0, false, err
 		}
+		stored++
 	}
-	if len(blogs) > 0 {
-		current, err := blogInputs(ctx, q, a, blogsAfter(a), int64(len(read.blogs)))
+	for _, b := range blogs {
+		row, err := q.BlogInputByID(ctx, b.in.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
 		if err != nil {
-			return 0, err
+			return 0, false, fmt.Errorf("a blog drawn again cannot be read from the database: %w", err)
 		}
-		same := make(map[int64]blogInput, len(current))
-		for _, c := range current {
-			same[c.ID] = c
+		if blogInput(row).keyOf(now) != b.in.keyOf(embeds) {
+			dropped = true
+			continue
 		}
-		for _, b := range blogs {
-			if same[b.in.ID] != b.in || (!listSame && trustOfRole(b.in.WriterRole) != render.TrustRich) {
-				continue
-			}
-			if err := setBlogRender(ctx, q, b); err != nil {
-				return 0, err
-			}
-			stored++
+		b.in.WriterRole = row.WriterRole
+		if err := setBlogRender(ctx, q, b, BlogTextsStamp(trustOfRole(row.WriterRole), now)); err != nil {
+			return 0, false, err
 		}
+		stored++
 	}
-	return stored, nil
+	return stored, dropped, nil
 }
 
 // blogsAfter returns the ID a try with arguments a reads its blogs
@@ -575,12 +675,12 @@ func (r *Renderer) rerenderBlog(ctx context.Context, in blogInput, embeds render
 	return done, nil
 }
 
-// setBlogRender stores b's texts, through q, and its CSS when it was
-// rewritten, keeping the time its writer last saved it.
-func setBlogRender(ctx context.Context, q *storedb.Queries, b renderedBlog) error {
+// setBlogRender stores b's texts, through q, made under stamp, and its CSS
+// when it was rewritten, keeping the time its writer last saved it.
+func setBlogRender(ctx context.Context, q *storedb.Queries, b renderedBlog, stamp Stamp) error {
 	if _, err := q.SetBlogRender(ctx, storedb.SetBlogRenderParams{
 		DescriptionHtml: b.description, SignatureHtml: b.sig, RendererVersion: int64(render.CurrentVersion),
-		RenderedRole: b.in.WriterRole, ID: b.in.ID,
+		RenderedRole: b.in.WriterRole, RenderStamp: stamp.String(), ID: b.in.ID,
 	}); err != nil {
 		return fmt.Errorf("a blog's texts drawn again cannot be stored in the database: %w", err)
 	}
@@ -704,4 +804,11 @@ func (r *Renderer) QueueStale(ctx context.Context, j Jobs) error {
 		})
 		return nil
 	})
+}
+
+// rowDone runs the tests' hook, if any, once a row of a try is drawn.
+func (r *Renderer) rowDone(ctx context.Context) {
+	if r.afterRow != nil {
+		r.afterRow(ctx)
+	}
 }

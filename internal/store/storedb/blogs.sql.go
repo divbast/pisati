@@ -13,7 +13,7 @@ import (
 const blogByID = `-- name: BlogByID :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, accent_hue, width, scheme, verification_url, renderer_version,
-    rendered_role, created_at
+    rendered_role, render_stamp, created_at
 FROM blogs
 WHERE id = ?
 `
@@ -45,6 +45,7 @@ func (q *Queries) BlogByID(ctx context.Context, id int64) (Blog, error) {
 		&i.VerificationUrl,
 		&i.RendererVersion,
 		&i.RenderedRole,
+		&i.RenderStamp,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -217,8 +218,8 @@ func (q *Queries) DeleteBlog(ctx context.Context, id int64) (int64, error) {
 const insertBlog = `-- name: InsertBlog :one
 INSERT INTO blogs (public_id, user_id, name, title, description, description_html, visibility, password_hash, format,
     lang, dir, time_zone, maths, signature, signature_html, accent_hue, width, scheme, verification_url,
-    renderer_version, rendered_role, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    renderer_version, rendered_role, render_stamp, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -244,6 +245,7 @@ type InsertBlogParams struct {
 	VerificationUrl sql.NullString
 	RendererVersion int64
 	RenderedRole    string
+	RenderStamp     string
 	CreatedAt       int64
 }
 
@@ -271,6 +273,7 @@ func (q *Queries) InsertBlog(ctx context.Context, arg InsertBlogParams) (int64, 
 		arg.VerificationUrl,
 		arg.RendererVersion,
 		arg.RenderedRole,
+		arg.RenderStamp,
 		arg.CreatedAt,
 	)
 	var id int64
@@ -306,7 +309,7 @@ func (q *Queries) NameTaken(ctx context.Context, arg NameTakenParams) (int64, er
 const ownedBlog = `-- name: OwnedBlog :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, accent_hue, width, scheme, verification_url, renderer_version,
-    rendered_role, created_at
+    rendered_role, render_stamp, created_at
 FROM blogs
 WHERE public_id = ?1 AND user_id = ?2
 `
@@ -345,6 +348,7 @@ func (q *Queries) OwnedBlog(ctx context.Context, arg OwnedBlogParams) (Blog, err
 		&i.VerificationUrl,
 		&i.RendererVersion,
 		&i.RenderedRole,
+		&i.RenderStamp,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -384,8 +388,9 @@ func (q *Queries) SetBlogCSS(ctx context.Context, arg SetBlogCSSParams) error {
 const setBlogRender = `-- name: SetBlogRender :execrows
 UPDATE blogs
 SET description_html = ?1, signature_html = ?2,
-    renderer_version = ?3, rendered_role = ?4
-WHERE id = ?5
+    renderer_version = ?3, rendered_role = ?4,
+    render_stamp = ?5
+WHERE id = ?6
 `
 
 type SetBlogRenderParams struct {
@@ -393,11 +398,12 @@ type SetBlogRenderParams struct {
 	SignatureHtml   string
 	RendererVersion int64
 	RenderedRole    string
+	RenderStamp     string
 	ID              int64
 }
 
 // SetBlogRender replaces the rendered description and signature of the
-// blog id, and returns how many rows it changed: 1, or 0 when there is no
+// blog id, and what they were rendered by and for, and returns how many rows it changed: 1, or 0 when there is no
 // such blog.
 func (q *Queries) SetBlogRender(ctx context.Context, arg SetBlogRenderParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setBlogRender,
@@ -405,6 +411,7 @@ func (q *Queries) SetBlogRender(ctx context.Context, arg SetBlogRenderParams) (i
 		arg.SignatureHtml,
 		arg.RendererVersion,
 		arg.RenderedRole,
+		arg.RenderStamp,
 		arg.ID,
 	)
 	if err != nil {
@@ -459,8 +466,9 @@ SET title = ?1, description = ?2, description_html = ?3,
     lang = ?7, dir = ?8, time_zone = ?9, maths = ?10,
     signature = ?11, signature_html = ?12, accent_hue = ?13,
     width = ?14, scheme = ?15, verification_url = ?16,
-    renderer_version = ?17, rendered_role = ?18
-WHERE id = ?19
+    renderer_version = ?17, rendered_role = ?18,
+    render_stamp = ?19
+WHERE id = ?20
 `
 
 type UpdateBlogSettingsParams struct {
@@ -482,6 +490,7 @@ type UpdateBlogSettingsParams struct {
 	VerificationUrl sql.NullString
 	RendererVersion int64
 	RenderedRole    string
+	RenderStamp     string
 	ID              int64
 }
 
@@ -508,6 +517,7 @@ func (q *Queries) UpdateBlogSettings(ctx context.Context, arg UpdateBlogSettings
 		arg.VerificationUrl,
 		arg.RendererVersion,
 		arg.RenderedRole,
+		arg.RenderStamp,
 		arg.ID,
 	)
 	if err != nil {

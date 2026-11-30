@@ -200,8 +200,8 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 	p.exec(`INSERT INTO notice_dismissals (notice_id, session_id)
 		SELECT n.id, s.id FROM notices AS n, sessions AS s WHERE n.public_id = ? AND s.user_id = ? LIMIT 1`, notice, a.ID)
 	blog, post := public(), public()
-	p.exec(`INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, rendered_role, created_at)
-		VALUES (?, ?, ?, 'A blog', 'unlisted', 1, 'user', ?)`, blog, a.ID, "b"+blog[:12], now)
+	p.exec(`INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, rendered_role,
+		render_stamp, created_at) VALUES (?, ?, ?, 'A blog', 'unlisted', 1, 'user', '', ?)`, blog, a.ID, "b"+blog[:12], now)
 	p.exec(`INSERT INTO blog_css (blog_id, source, rewritten, hash, remote_fonts, rewritten_role, updated_at)
 		SELECT id, 'p { color: red }', '', ?, 0, 'user', ? FROM blogs WHERE public_id = ?`,
 		fmt.Sprintf("%x", hash("css")), now, blog)

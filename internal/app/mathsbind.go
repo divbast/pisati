@@ -31,8 +31,10 @@ func (r *Renderer) mathsIn(ctx context.Context, post account.PublicID) render.Ma
 			}
 			if res.Err != nil {
 				if errors.Is(res.Err, maths.ErrUnchecked) {
+					// The kind alone: the error names the element or
+					// attribute, which the writer's TeX made.
 					r.log.WarnContext(ctx, "a maths expression could not be checked", "post", post.String(),
-						"reason", res.Err.Error())
+						"reason", maths.ErrUnchecked.Error())
 				}
 				continue
 			}

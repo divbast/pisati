@@ -19,7 +19,7 @@ func TestStaleQueuedAtStart(t *testing.T) {
 	sal := makeAccount(t, s, "sal", account.RoleUser, account.StateActive)
 	blogID, postID := publicID(t, 1), publicID(t, 2)
 	execIn(t, s.state, `INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, rendered_role,
-		created_at) VALUES (?, ?, 'sal', 'sal', 'unlisted', ?, 'user', 1)`, blogID, sal.ID, render.CurrentVersion)
+		render_stamp, created_at) VALUES (?, ?, 'sal', 'sal', 'unlisted', ?, 'user', '', 1)`, blogID, sal.ID, render.CurrentVersion)
 	execIn(t, s.state, `INSERT INTO posts (public_id, blog_id, kind, state, slug, lang, dir, created_at, updated_at)
 		VALUES (?, (SELECT id FROM blogs WHERE name = 'sal'), 'post', 'draft', 'p', 'en', 'auto', 1, 1)`, postID)
 	execIn(t, s.state, `INSERT INTO revisions (post_id, number, role, title, body, font, lang, dir, saved_at, html,

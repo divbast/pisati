@@ -47,13 +47,16 @@ DELETE FROM working_renders WHERE post_id = ?;
 -- StaleRevisionInputs returns at most most of the revisions above after
 -- that a renderer older than version rendered, in order of their IDs,
 -- each with what renders it: its text, its post's public ID, its blog's
--- name and maths switch, and its writer's role.
+-- name and maths switch, and its writer's role. These queries walk the
+-- revisions by their IDs, joined in that order (CROSS JOIN), so that no
+-- batch sorts every revision that matches: a job reads each row above
+-- its first cursor once in all.
 SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
-JOIN posts AS p ON p.id = r.post_id
-JOIN blogs AS b ON b.id = p.blog_id
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
 WHERE r.renderer_version < sqlc.arg(version) AND r.id > sqlc.arg(after)
 ORDER BY r.id
 LIMIT sqlc.arg(most);
@@ -65,9 +68,9 @@ LIMIT sqlc.arg(most);
 SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
-JOIN posts AS p ON p.id = r.post_id
-JOIN blogs AS b ON b.id = p.blog_id
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
 WHERE b.user_id = sqlc.arg(user_id) AND r.id > sqlc.arg(after)
 ORDER BY r.id
 LIMIT sqlc.arg(most);
@@ -79,9 +82,9 @@ LIMIT sqlc.arg(most);
 SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
-JOIN posts AS p ON p.id = r.post_id
-JOIN blogs AS b ON b.id = p.blog_id
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
 WHERE p.blog_id = sqlc.arg(blog_id) AND r.id > sqlc.arg(after)
 ORDER BY r.id
 LIMIT sqlc.arg(most);
@@ -93,9 +96,9 @@ LIMIT sqlc.arg(most);
 SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
-JOIN posts AS p ON p.id = r.post_id
-JOIN blogs AS b ON b.id = p.blog_id
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
 WHERE u.role = 'user' AND r.id > sqlc.arg(after)
 ORDER BY r.id
 LIMIT sqlc.arg(most);
@@ -107,9 +110,9 @@ LIMIT sqlc.arg(most);
 SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
-JOIN posts AS p ON p.id = r.post_id
-JOIN blogs AS b ON b.id = p.blog_id
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
 WHERE r.post_id = sqlc.arg(post_id) AND r.id > sqlc.arg(after)
 ORDER BY r.id
 LIMIT sqlc.arg(most);
@@ -124,7 +127,7 @@ LIMIT sqlc.arg(most);
 SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
     c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
 FROM blogs AS b
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
 WHERE b.renderer_version < sqlc.arg(version) AND b.id > sqlc.arg(after)
 ORDER BY b.id
@@ -137,7 +140,7 @@ LIMIT sqlc.arg(most);
 SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
     c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
 FROM blogs AS b
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
 WHERE b.user_id = sqlc.arg(user_id) AND b.id > sqlc.arg(after)
 ORDER BY b.id
@@ -150,7 +153,7 @@ LIMIT sqlc.arg(most);
 SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
     c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
 FROM blogs AS b
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
 WHERE b.id = sqlc.arg(blog_id) AND b.id > sqlc.arg(after)
 ORDER BY b.id
@@ -163,11 +166,34 @@ LIMIT sqlc.arg(most);
 SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
     c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
 FROM blogs AS b
-JOIN users AS u ON u.id = b.user_id
+CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
 WHERE u.role = 'user' AND b.id > sqlc.arg(after)
 ORDER BY b.id
 LIMIT sqlc.arg(most);
+
+-- name: RevisionInputByID :one
+-- RevisionInputByID returns the revision id with what renders it, as
+-- StaleRevisionInputs does: a write transaction's check that a render's
+-- inputs still hold.
+SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+    u.role AS writer_role
+FROM revisions AS r
+CROSS JOIN posts AS p ON p.id = r.post_id
+CROSS JOIN blogs AS b ON b.id = p.blog_id
+CROSS JOIN users AS u ON u.id = b.user_id
+WHERE r.id = sqlc.arg(id);
+
+-- name: BlogInputByID :one
+-- BlogInputByID returns the blog id with what renders its texts, as
+-- StaleBlogInputs does: a write transaction's check that a render's
+-- inputs still hold.
+SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.role AS writer_role,
+    c.source AS css_source, c.rewritten_role AS css_role, c.updated_at AS css_updated_at
+FROM blogs AS b
+CROSS JOIN users AS u ON u.id = b.user_id
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.id = sqlc.arg(id);
 
 -- name: CountStaleRenders :one
 -- CountStaleRenders returns how many revisions, and blogs' descriptions

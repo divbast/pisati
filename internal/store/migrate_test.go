@@ -219,6 +219,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"revisions_one_public":         "index",
 		"revisions_one_scheduled":      "index",
 		"revisions_by_renderer":        "index",
+		"revisions_by_post":            "index",
 		"working_renders":              "strict table",
 		"post_slugs":                   "strict table",
 		"post_slugs_one_current":       "index",
@@ -450,7 +451,7 @@ func mustInsert(t *testing.T, s *store.Store, table string, r row) {
 func blogRow(id, user int64, name string) row {
 	return row{
 		"id": id, "public_id": "blog-" + name, "user_id": user, "name": name, "title": name,
-		"visibility": "unlisted", "renderer_version": 1, "rendered_role": "user", "created_at": 1,
+		"visibility": "unlisted", "renderer_version": 1, "rendered_role": "user", "render_stamp": "", "created_at": 1,
 	}
 }
 

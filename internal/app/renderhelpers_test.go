@@ -184,9 +184,9 @@ func addWriter(t testing.TB, s *store.Store, name string, role account.Role, m r
 		maths = 1
 	}
 	if err := s.DB().QueryRowContext(ctx, `INSERT INTO blogs (public_id, user_id, name, title, description, visibility,
-		maths, signature, renderer_version, rendered_role, created_at)
+		maths, signature, renderer_version, rendered_role, render_stamp, created_at)
 		VALUES (?, ?, ?, ?, 'A *short* description', 'unlisted', ?, 'With <span style="color: red">love</span>', 0,
-		'user', 1) RETURNING id`, w.blogPublic.String(), w.user, name, name, maths).Scan(&w.blog); err != nil {
+		'user', 'old', 1) RETURNING id`, w.blogPublic.String(), w.user, name, name, maths).Scan(&w.blog); err != nil {
 		t.Fatalf("store the blog %s: %v", name, err)
 	}
 	return w

@@ -49,3 +49,27 @@ var scansAllowed = map[string][]string{
 	// at most 50 rows: the key's order is the list's.
 	"EmbedHosts": {"SCAN embed_hosts"},
 }
+
+// TestCursorQueriesNeverSort: each query a rerender job walks its rows
+// with reads them in the order of an index, so that no batch sorts every
+// row that matches; and the write transaction's re-reads take one row by
+// its key.
+func TestCursorQueriesNeverSort(t *testing.T) {
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	queries := queriesIn(t, "renders.sql")
+	for _, name := range []string{
+		"StaleRevisionInputs", "UserRevisionInputs", "BlogRevisionInputs", "SafeRevisionInputs", "PostRevisionInputs",
+		"StaleBlogInputs", "UserBlogInputs", "BlogBlogInputs", "SafeBlogInputs", "RevisionInputByID", "BlogInputByID",
+	} {
+		query, ok := queries[name]
+		if !ok {
+			t.Errorf("renders.sql holds no %s", name)
+			continue
+		}
+		for _, step := range planOf(t, s, name, query) {
+			if strings.Contains(step, "TEMP B-TREE") {
+				t.Errorf("%s sorts: %q", name, step)
+			}
+		}
+	}
+}
