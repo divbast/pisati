@@ -51,6 +51,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	// The time zone database, built in, so that a blog's zone loads on a
+	// host that has none, as the image's runtime need not.
+	_ "time/tzdata"
 )
 
 // version is set when the binary is built, with -ldflags "-X

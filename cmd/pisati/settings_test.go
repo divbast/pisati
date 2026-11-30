@@ -3,7 +3,10 @@
 
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // settingSet returns the record pisati settings set logs, at level, of
 // setting set from old to now.
@@ -14,9 +17,14 @@ func settingSet(level, setting, old, now string) logged {
 }
 
 func TestSettingsShowSet(t *testing.T) {
+	// show writes every setting: these two first, then the blogs'.
+	shown := func(signup, invites string) string {
+		return "signup-mode: " + signup + "\ninvites: " + invites + "\n" +
+			strings.TrimPrefix(starterShow, "signup-mode: closed\ninvites: admins\n")
+	}
 	s := newSite(t)
 	s.migrate(t)
-	wantSaid(t, s.run(t, "settings", "show"), "signup-mode: closed\ninvites: admins\n")
+	wantSaid(t, s.run(t, "settings", "show"), shown("closed", "admins"))
 
 	// Each change is logged, with the value before and after: as a warning
 	// when it opens the site more, to applications, to everyone, or to
@@ -25,23 +33,25 @@ func TestSettingsShowSet(t *testing.T) {
 		settingSet("WARN", "signup-mode", "closed", "approval"))
 	wantSaidLogging(t, s.run(t, "settings", "set", "invites", "everyone"), "The setting invites is now everyone.\n",
 		settingSet("WARN", "invites", "admins", "everyone"))
-	wantSaid(t, s.run(t, "settings", "show"), "signup-mode: approval\ninvites: everyone\n")
+	wantSaid(t, s.run(t, "settings", "show"), shown("approval", "everyone"))
 
 	wantRefused(t, s.run(t, "settings", "set", "signup-mode", "Open"),
 		`pisati: "Open" is not a value of signup-mode. Give closed, approval or open.`)
 	wantRefused(t, s.run(t, "settings", "set", "invites", ""), `pisati: "" is not a value of invites. Give admins or everyone.`)
 	wantRefused(t, s.run(t, "settings", "set", "colour", "blue"),
-		`pisati: there is no setting named "colour". The settings are signup-mode and invites.`)
+		`pisati: there is no setting named "colour". The settings are signup-mode, invites, blogs-per-account and `+
+			`default-visibility.`)
 	// Every account proves a second factor: no setting relaxes that.
 	for _, value := range []string{"relaxed", "required"} {
 		wantRefused(t, s.run(t, "settings", "set", "mfa", value),
-			`pisati: there is no setting named "mfa". The settings are signup-mode and invites.`)
+			`pisati: there is no setting named "mfa". The settings are signup-mode, invites, blogs-per-account and `+
+				`default-visibility.`)
 	}
-	wantSaid(t, s.run(t, "settings", "show"), "signup-mode: approval\ninvites: everyone\n")
+	wantSaid(t, s.run(t, "settings", "show"), shown("approval", "everyone"))
 
 	wantSaidLogging(t, s.run(t, "settings", "set", "signup-mode", "open"), "The setting signup-mode is now open.\n",
 		settingSet("WARN", "signup-mode", "approval", "open"))
-	wantSaid(t, s.run(t, "settings", "show"), "signup-mode: open\ninvites: everyone\n")
+	wantSaid(t, s.run(t, "settings", "show"), shown("open", "everyone"))
 	// The same value again changes nothing, which is logged all the same.
 	wantSaidLogging(t, s.run(t, "settings", "set", "signup-mode", "open"), "The setting signup-mode is now open.\n",
 		settingSet("INFO", "signup-mode", "open", "open"))
@@ -55,4 +65,85 @@ func TestSettingsShowSet(t *testing.T) {
 	if r := s.run(t, "settings", "set", "invites"); r.code != 2 {
 		t.Errorf("pisati settings set with no value exited %d, want 2", r.code)
 	}
+}
+
+// starterShow is what pisati settings show writes of a new site's
+// settings.
+const starterShow = "signup-mode: closed\ninvites: admins\nblogs-per-account: 1\ndefault-visibility: unlisted\n" +
+	"embed-hosts: open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com\n"
+
+// TestSettingsBlogs: pisati settings sets how many blogs an account may
+// have and the visibility a new one starts with, shows them, and refuses
+// a value out of bounds with the line that says what to give.
+func TestSettingsBlogs(t *testing.T) {
+	s := newSite(t)
+	s.migrate(t)
+	wantSaid(t, s.run(t, "settings", "show"), starterShow)
+	wantSaidLogging(t, s.run(t, "settings", "set", "blogs-per-account", "3"), "The setting blogs-per-account is now 3.\n",
+		settingSet("INFO", "blogs-per-account", "1", "3"))
+	wantSaidLogging(t, s.run(t, "settings", "set", "default-visibility", "public"),
+		"The setting default-visibility is now public.\n", settingSet("WARN", "default-visibility", "unlisted", "public"))
+	wantSaidLogging(t, s.run(t, "settings", "set", "default-visibility", "private"),
+		"The setting default-visibility is now private.\n", settingSet("INFO", "default-visibility", "public", "private"))
+	for _, n := range []string{"11", "0", "03", "ten"} {
+		wantRefused(t, s.run(t, "settings", "set", "blogs-per-account", n),
+			"pisati: "+n+" is not a value of blogs-per-account. Give a whole number from 1 to 10.")
+	}
+	wantRefused(t, s.run(t, "settings", "set", "default-visibility", "secret"),
+		"pisati: secret is not a value of default-visibility. Give public, unlisted, private or password.")
+	wantRefused(t, s.run(t, "settings", "set", "default-visibility", ""),
+		`pisati: "" is not a value of default-visibility. Give public, unlisted, private or password.`)
+	wantRefused(t, s.run(t, "settings", "set", "colour", "blue"), `pisati: there is no setting named "colour". The `+
+		`settings are signup-mode, invites, blogs-per-account and default-visibility.`)
+	wantSaid(t, s.run(t, "settings", "show"), strings.Replace(strings.Replace(starterShow, "blogs-per-account: 1",
+		"blogs-per-account: 3", 1), "default-visibility: unlisted", "default-visibility: private", 1))
+}
+
+// TestSettingsEmbedHosts: pisati settings adds and removes embed hosts,
+// each change queueing the job that draws posts again, unless one waits
+// already, and says the list it leaves; a URL is refused with the line
+// that says what to give.
+func TestSettingsEmbedHosts(t *testing.T) {
+	s := newSite(t)
+	s.migrate(t)
+	jobs := func() int {
+		t.Helper()
+		return query(t, s.state, `SELECT count(*) FROM river_job WHERE kind = 'rerender' AND args->>'scope' = 'embeds'`)
+	}
+	const withPlayer = "open.spotify.com, player.example.org, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com"
+	wantSaidLogging(t, s.run(t, "settings", "add", "embed-hosts", "Player.Example.org"),
+		"The setting embed-hosts now holds: "+withPlayer+". Posts are drawn again with the new list.\n",
+		logged{
+			level: "WARN", msg: "a host was added to embed-hosts with pisati settings add",
+			fields: map[string]string{"host": "player.example.org"},
+		})
+	if n := jobs(); n != 1 {
+		t.Errorf("%d jobs queued after an add, want 1", n)
+	}
+	wantSaid(t, s.run(t, "settings", "add", "embed-hosts", "player.example.org"),
+		"The setting embed-hosts holds player.example.org already. Nothing changed.\n")
+	wantSaid(t, s.run(t, "settings", "show"), strings.Replace(starterShow,
+		"open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com", withPlayer, 1))
+	wantRefused(t, s.run(t, "settings", "add", "embed-hosts", "https://player.example.org/x"),
+		"pisati: https://player.example.org/x is not a host name. Give a name such as player.example.org, with no "+
+			"scheme, port or path.")
+	wantRefused(t, s.run(t, "settings", "add", "colours", "blue"), `pisati: there is no setting named "colours" `+
+		`that holds a list. The one that does is embed-hosts.`)
+	wantRefused(t, s.run(t, "settings", "set", "embed-hosts", "player.example.org"), "pisati: embed-hosts is a list. "+
+		"Change it with pisati settings add embed-hosts <host> or pisati settings remove embed-hosts <host>.")
+	wantSaidLogging(t, s.run(t, "settings", "remove", "embed-hosts", "player.example.org"),
+		"The setting embed-hosts now holds: open.spotify.com, player.vimeo.com, w.soundcloud.com, "+
+			"www.youtube-nocookie.com. Posts are drawn again with the new list.\n",
+		logged{
+			level: "INFO", msg: "a host was removed from embed-hosts with pisati settings remove",
+			fields: map[string]string{"host": "player.example.org"},
+		})
+	wantSaid(t, s.run(t, "settings", "remove", "embed-hosts", "player.example.org"),
+		"The setting embed-hosts does not hold player.example.org. Nothing changed.\n")
+	// The add's job waits still, as no pisati serve runs it, and draws
+	// with the list as it is when it runs: the remove's is that job.
+	if n := jobs(); n != 1 {
+		t.Errorf("%d jobs queued after an add and a remove, want the one waiting", n)
+	}
+	wantSaid(t, s.run(t, "settings", "show"), starterShow)
 }

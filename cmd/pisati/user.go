@@ -98,6 +98,9 @@ type accountsState struct {
 	settings *app.Settings
 	signups  *app.Signups
 	invites  *app.Invites
+	// jobs queues the jobs a command's change causes, for a command that
+	// may queue one (withQueueingAccounts); nil for any other.
+	jobs app.Jobs
 	// base is the site's base URL, which a one-time link is at.
 	base config.BaseURL
 	// log is the operator's log, on stderr, as log.format and log.level
@@ -272,7 +275,8 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		return nil, err
 	}
 	return &accountsState{
-		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, base: cfg.Server.BaseURL, log: log,
+		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, jobs: queue,
+		base: cfg.Server.BaseURL, log: log,
 	}, nil
 }
 

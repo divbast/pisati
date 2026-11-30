@@ -475,7 +475,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	live, err := settings.Get(ctx)
+	live, err := readSettings(ctx, settings)
 	if err != nil {
 		return nil, err
 	}
