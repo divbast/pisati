@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -627,28 +628,93 @@ func TestLinkFormsAskForTheCurrent(t *testing.T) {
 	}
 }
 
-// TestProviderAccountsPassTheNewAccountLimit: the accounts a first
-// sign-in with the provider makes at once, in open mode, pass the limit
-// of new accounts from one address, as the sign-up form's do: past it,
-// the callback answers 429, with Retry-After, and makes no account.
-func TestProviderAccountsPassTheNewAccountLimit(t *testing.T) {
-	t.Parallel()
-
-	p := newPisati(t, options{oidc: true})
+// spendNewAccounts makes as many accounts through first sign-ins with
+// the provider, in open mode, as the limit of new accounts lets one
+// address make at once, failing the test unless each is made.
+func (p *pisati) spendNewAccounts(t *testing.T) {
+	t.Helper()
 	p.openSignup()
 	burst := httpx.NewAccountLimiterOptions().Burst
-	for i := range burst + 1 {
+	for i := range burst {
 		name := fmt.Sprintf("new-%d", i)
 		p.fake.set(map[string]any{"sub": name + "-at-provider", "preferred_username": name, "amr": []string{"mfa"}})
 		to, flow := p.startProvider("/oidc/start", url.Values{})
 		w := p.callback(to, flow)
-		_, made := p.find(name)
-		switch {
-		case i < burst && (w.Code != http.StatusSeeOther || !made):
-			t.Errorf("new account %d of %d = %d, made %t; want 303 and the account", i+1, burst, w.Code, made)
-		case i == burst && (w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || made):
-			t.Errorf("a new account past the limit = %d, Retry-After %q, made %t; want 429 and none", w.Code,
-				w.Header().Get("Retry-After"), made)
+		if _, made := p.find(name); w.Code != http.StatusSeeOther || !made {
+			t.Fatalf("new account %d of %d = %d, made %t; want 303 and the account", i+1, burst, w.Code, made)
+		}
+	}
+}
+
+// TestProviderAccountsPassTheNewAccountLimit: the accounts a first
+// sign-in with the provider makes at once, in open mode, pass the limit
+// of new accounts from one address, as the sign-up form's do: past it,
+// the callback makes no account.
+func TestProviderAccountsPassTheNewAccountLimit(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{oidc: true})
+	p.spendNewAccounts(t)
+	p.fake.set(map[string]any{"sub": "past-at-provider", "preferred_username": "past", "amr": []string{"mfa"}})
+	to, flow := p.startProvider("/oidc/start", url.Values{})
+	p.callback(to, flow)
+	if _, made := p.find("past"); made {
+		t.Error("a new account past the limit was made")
+	}
+}
+
+// TestCallbackNewAccountRefusalRedirects: the callback whose account the
+// limit of new accounts holds back answers, as every answer of the
+// callback does, with a redirect to the answer page, which no cache
+// keeps, so that the callback's address is never a page's; that page
+// answers 429, with Retry-After, saying to try again later. The callback
+// sent again redirects again, and is never answered in place.
+func TestCallbackNewAccountRefusalRedirects(t *testing.T) {
+	t.Parallel()
+	l := msg.English
+
+	p := newPisati(t, options{oidc: true})
+	p.spendNewAccounts(t)
+	p.fake.set(map[string]any{"sub": "past-at-provider", "preferred_username": "past", "amr": []string{"mfa"}})
+	to, flow := p.startProvider("/oidc/start", url.Values{})
+	a := p.answer(t, to, flow)
+	wantNoAnswer(t, a)
+	wantCache(t, a.w, noStore, "the callback held back")
+	loc, err := url.Parse(a.w.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := loc.Query(); loc.Path != "/oidc/answer" || q.Get("shown") != "too-many" || q.Get("purpose") != "sign-in" {
+		t.Errorf("the callback held back sends the browser to %q, want /oidc/answer, shown too-many, for a sign-in", loc)
+	}
+	page := p.followAnswer(a.w, flow)
+	retry, err := strconv.Atoi(page.Header().Get("Retry-After"))
+	body := text(parse(t, page))
+	if page.Code != http.StatusTooManyRequests || err != nil || retry <= 0 ||
+		!strings.Contains(body, msg.TooManyTitle(l)) || !strings.Contains(body, msg.TooManyBody(l)) {
+		t.Errorf("the answer page = %d, Retry-After %q; want 429, a wait above 0 s, and the page saying %q", page.Code,
+			page.Header().Get("Retry-After"), msg.TooManyBody(l))
+	}
+	again := p.do(request{target: a.target, cookies: []*http.Cookie{flow}})
+	if again.Code != http.StatusSeeOther {
+		t.Errorf("the callback sent again = %d, want 303 to a page of its own", again.Code)
+	}
+	if _, made := p.find("past"); made {
+		t.Error("a new account past the limit was made")
+	}
+}
+
+// TestOIDCAnswerWithoutProvider: on a site that offers no provider, the
+// page a provider's callback sends the browser on to is the site's 404
+// page, whatever its query names.
+func TestOIDCAnswerWithoutProvider(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	for _, query := range []string{"shown=failed&purpose=sign-in", "shown=too-many&purpose=sign-in&wait=60"} {
+		w := p.do(request{target: "/oidc/answer?" + query})
+		if w.Code != http.StatusNotFound || !strings.Contains(text(parse(t, w)), msg.NotFoundTitle(msg.English)) {
+			t.Errorf("GET /oidc/answer?%s with no provider = %d, want the 404 page", query, w.Code)
 		}
 	}
 }

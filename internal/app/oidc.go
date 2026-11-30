@@ -481,8 +481,11 @@ func (o *OIDC) draw(what string) (string, error) {
 // Passkeys checks a change's, through r.Device: a wrong one is *Invalid
 // of its field with Wrong, counted, and starts nothing. The flow it starts
 // is marked as begun after it, and the callback links nothing for a flow
-// that is not. A step-up needs a
-// session of account.ScopeFull, of an account linked to the provider:
+// that is not. The same form sent again from the browser's flow r.Flow,
+// once the first has begun its link there, begins none and checks no
+// credential: it returns *GoToProvider with the first's URL and the zero
+// http.Cookie, so the browser keeps the cookie the first gave it. A
+// step-up needs a session of account.ScopeFull, of an account linked to the provider:
 // else *Unauthenticated or *Forbidden. A sign-in needs nothing; only it
 // takes an invite. A purpose that is none is a bug, and an error; so is a
 // random source that fails.
@@ -504,8 +507,20 @@ func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
 		user, _ := r.Session.User()
 		return o.authorize(ctx, r, ForUser(user), func(ctx context.Context, st *ProviderState) (http.Cookie, error) {
 			st.CredentialChecked = true
+			// The link the same form began from the browser's flow, as its
+			// first submit did: the provider is asked again as that one
+			// asked, with its state, nonce and verifier.
+			begun := func(q *storedb.Queries) (bool, error) {
+				found, ok, err := o.flows.begunFrom(ctx, q, r.Flow, FlowProvider, user)
+				link, isLink := found.(*ProviderState)
+				if err != nil || !ok || !isLink || link == nil || link.Purpose != PurposeLink || !link.CredentialChecked {
+					return false, err
+				}
+				*st = *link
+				return true, nil
+			}
 			var c http.Cookie
-			err := changeWith(ctx, o.store, o.signIn, r.Session, pr, r.Device, nil,
+			err := changeOnce(ctx, o.store, o.signIn, r.Session, pr, r.Device, nil, begun,
 				func(q *storedb.Queries, ops *opLog, now account.Account) error {
 					var err error
 					c, err = o.flows.start(ctx, q, ops, r.Flow, FlowProvider, ForUser(now.ID), r.Agent, st)

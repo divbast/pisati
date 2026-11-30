@@ -140,6 +140,11 @@ var (
 	// keeps as a second factor, no authenticator app and no passkey: it
 	// wraps ErrResetNeedsMethods.
 	ErrResetNoSecondFactor = fmt.Errorf("%w: the account has no second factor beside its password", ErrResetNeedsMethods)
+	// ErrResetSetsUpNothing is ErrResetNeedsMethods for an account whose
+	// link would set up nothing, as PasswordResetSetsUpNothing says: it
+	// wraps ErrResetNeedsMethods.
+	ErrResetSetsUpNothing = fmt.Errorf("%w: password sign-in is off and the account still has another way to sign in, "+
+		"so the link would set up nothing", ErrResetNeedsMethods)
 	// ErrResetTurnedOff is a reset of an account that is turned off,
 	// which could not use the link: it is turned on first.
 	ErrResetTurnedOff = errors.New("the account is turned off, so it could not use a reset link")

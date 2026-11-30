@@ -324,6 +324,38 @@ func (q *Queries) FailClaimedFlowSaving(ctx context.Context, arg FailClaimedFlow
 	return attempts, err
 }
 
+const flowBegunFrom = `-- name: FlowBegunFrom :one
+SELECT id_hash FROM flows
+WHERE prev_hash = ?1 AND user_id = ?2 AND kind = ?3 AND spent_at IS NULL
+    AND expires_at > ?4
+ORDER BY id DESC
+LIMIT 1
+`
+
+type FlowBegunFromParams struct {
+	PrevHash []byte
+	UserID   sql.NullInt64
+	Kind     string
+	Now      int64
+}
+
+// FlowBegunFrom returns the ID hash of the account user_id's newest flow
+// of kind begun from the flow whose ID hashes to prev_hash, unless it is
+// spent or has expired at now: the flow the first of a form sent twice
+// from one browser began, which the second, sent with the same flow
+// cookie, finds.
+func (q *Queries) FlowBegunFrom(ctx context.Context, arg FlowBegunFromParams) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, flowBegunFrom,
+		arg.PrevHash,
+		arg.UserID,
+		arg.Kind,
+		arg.Now,
+	)
+	var id_hash []byte
+	err := row.Scan(&id_hash)
+	return id_hash, err
+}
+
 const flowClaimHeld = `-- name: FlowClaimHeld :one
 SELECT EXISTS (SELECT 1 FROM flows WHERE id = ?1 AND spent_at = CAST(?2 AS INTEGER)) AS held
 `

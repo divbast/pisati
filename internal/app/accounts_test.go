@@ -51,7 +51,7 @@ func newWorld(t *testing.T) *world {
 	accountLogs := &logBuffer{}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: sessions, Log: log, Clock: clock.now, Rand: rand.Reader,
-		Logger: slog.New(slog.NewJSONHandler(accountLogs, nil)), Provider: testProvider(t),
+		Logger: slog.New(slog.NewJSONHandler(accountLogs, nil)), Provider: testProvider(t), Ways: testWays(t),
 	})
 	if err != nil {
 		t.Fatalf("NewAccounts: %v", err)
@@ -825,6 +825,9 @@ func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 			d.Provider = testProvider(t)
 			d.Provider.Name = ""
 		},
+		// The ways name a provider the site does not offer.
+		"provider in its ways": func(d *app.AccountsDeps) { d.Ways = testWays(t) },
+		"ways' provider":       func(d *app.AccountsDeps) { d.Provider = testProvider(t) },
 	} {
 		d := full
 		change(&d)
@@ -1066,5 +1069,45 @@ func TestInviteOriginNeedsAnInvite(t *testing.T) {
 	}
 	if n := count(t, w.store, `SELECT count(*) FROM users WHERE username = 'ivo'`); n != 0 {
 		t.Errorf("%d accounts made, want none", n)
+	}
+}
+
+// TestAccountsUseTheSitesWays: Accounts judge a reset by how the site
+// lets an account sign in, the ways serve gives them: while password
+// sign-in is off, the password alone of an account that keeps a passkey
+// is not reset, as its link would set up nothing, since the enrolment
+// page then offers it nothing; while it is on, it is.
+func TestAccountsUseTheSitesWays(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		passwords config.PasswordSignIn
+		refused   bool
+	}{
+		{"password sign-in off", config.PasswordSignInOff, true},
+		{"password sign-in on", config.PasswordSignInOn, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ways := testWays(t)
+			ways.Passwords = tc.passwords
+			s, _ := newStore(t)
+			w := newSignInWorldWays(t, s, newFakeClock(at).now, newCheapVerifier(t), ways)
+			kim := w.passwordAlone(t, "kim")
+			w.passkey(t, kim.ID)
+			_, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, kim.Username, app.ResetPassword,
+				app.ResetWhenLinkUsed)
+			links := count(t, s, `SELECT count(*) FROM one_time_links WHERE user_id = ?`, kim.ID)
+			switch {
+			case tc.refused && (!isConflict(err) || !errors.Is(err, app.ErrResetSetsUpNothing) ||
+				!errors.Is(err, app.ErrResetNeedsMethods)):
+				t.Errorf("Reset = %v, want a *Conflict wrapping ErrResetSetsUpNothing and ErrResetNeedsMethods", err)
+			case tc.refused && links != 0:
+				t.Errorf("a refused reset made %d links, want none", links)
+			case !tc.refused && (err != nil || links != 1):
+				t.Errorf("Reset = %v with %d links, want one link", err, links)
+			}
+		})
 	}
 }

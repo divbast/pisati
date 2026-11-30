@@ -24,6 +24,18 @@ RETURNING id;
 DELETE FROM flows
 WHERE prev_hash = sqlc.arg(prev_hash) AND user_id = sqlc.arg(user_id) AND kind = 'second-step' AND spent_at IS NULL;
 
+-- name: FlowBegunFrom :one
+-- FlowBegunFrom returns the ID hash of the account user_id's newest flow
+-- of kind begun from the flow whose ID hashes to prev_hash, unless it is
+-- spent or has expired at now: the flow the first of a form sent twice
+-- from one browser began, which the second, sent with the same flow
+-- cookie, finds.
+SELECT id_hash FROM flows
+WHERE prev_hash = sqlc.arg(prev_hash) AND user_id = sqlc.arg(user_id) AND kind = sqlc.arg(kind) AND spent_at IS NULL
+    AND expires_at > sqlc.arg(now)
+ORDER BY id DESC
+LIMIT 1;
+
 -- name: SetFlowPayload :execrows
 -- SetFlowPayload stores payload, sealed, as the state of the flow id, and
 -- first_factor as the first factor that state names, if any, and returns

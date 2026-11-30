@@ -786,6 +786,39 @@ func (f *Flows) read(ctx context.Context, q *storedb.Queries, digest auth.Digest
 	}, agent: agent, started: time.UnixMilli(row.CreatedAt).UTC()}, true, nil
 }
 
+// begunFrom returns the state of the account user's newest flow of kind
+// k that a start from prev, the browser's flow then, began, as q reads it,
+// and true; false when prev is the zero Token, or there is no such flow
+// that is live and unspent. It is how the second of a form sent twice
+// from one browser, which carries the flow cookie the first carried,
+// finds what the first began.
+func (f *Flows) begunFrom(ctx context.Context, q *storedb.Queries, prev auth.Token, k FlowKind, user auth.UserID) (
+	FlowState, bool, error,
+) {
+	from := prev.Digest()
+	if from == (auth.Digest{}) {
+		return nil, false, nil
+	}
+	hash, err := q.FlowBegunFrom(ctx, storedb.FlowBegunFromParams{
+		PrevHash: from[:], UserID: ForUser(user).column(), Kind: k.String(), Now: f.clock().UnixMilli(),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("the flows begun from the browser's flow cannot be read from the database: %w", err)
+	}
+	if len(hash) != len(auth.Digest{}) {
+		return nil, false, fmt.Errorf("a flow in the database has an ID hash of %d bytes, not %d: %s", len(hash),
+			len(auth.Digest{}), restoreAdvice)
+	}
+	sf, found, err := f.read(ctx, q, auth.Digest(hash), k)
+	if err != nil || !found || sf.flow.Spent {
+		return nil, false, err
+	}
+	return sf.flow.State, true, nil
+}
+
 // agentOf returns the browser and system that two columns spell.
 func agentOf(browser, system string) (auth.Agent, error) {
 	var errs []error

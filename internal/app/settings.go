@@ -136,7 +136,7 @@ func (s *Settings) Change(ctx context.Context, change func(*account.Settings) er
 		// An invite works only while its maker may make invites: those of a
 		// role that may no longer are withdrawn for good, so that none works
 		// again once the role may again.
-		for _, r := range []account.Role{account.RoleUser, account.RoleTrusted, account.RoleAdmin, account.RoleOwner} {
+		for _, r := range account.Roles() {
 			if account.CanInvite(r, set) {
 				continue
 			}

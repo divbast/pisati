@@ -120,9 +120,13 @@ type inviteRow int64
 // time; Rand, which must be safe for concurrent use, as crypto/rand's
 // Reader is, gives the accounts' public IDs and WebAuthn user handles;
 // Logger takes the operator's record of each account deleted. Provider,
-// the one that may be left zero, is the site's OIDC provider, as config
+// which may be left zero, is the site's OIDC provider, as config
 // reads it, the zero OIDC for a site with none: an account's export names
 // its link to that provider, by its issuer, and by the name it goes by.
+// Ways is how the site lets an account sign in, the one SignInWays serve
+// and the command line build and give every use case: its provider is
+// Provider's issuer, and its password sign-in judges a reset of the
+// password alone.
 type AccountsDeps struct {
 	Store    *store.Store
 	Sessions *Sessions
@@ -131,6 +135,7 @@ type AccountsDeps struct {
 	Rand     io.Reader
 	Logger   *slog.Logger
 	Provider config.OIDC
+	Ways     SignInWays
 }
 
 // Accounts makes, reads and changes accounts, each change in one write
@@ -146,9 +151,9 @@ type Accounts struct {
 	logger   *slog.Logger
 	// provider is the site's OIDC provider, the zero siteProvider for none.
 	provider siteProvider
-	// ways is how the site lets an account sign in, as far as reading an
-	// account goes: the provider Provider names, which an account's links
-	// are counted at.
+	// ways is how the site lets an account sign in: the provider, which
+	// an account's links are counted at, and whether a password signs in,
+	// which a reset of the password alone is judged by.
 	ways SignInWays
 }
 
@@ -161,9 +166,10 @@ type siteProvider struct {
 
 // NewAccounts returns the Accounts d describes, or an error naming each of
 // d's fields that is missing: a store Open did not return, or a nil
-// Sessions, SecurityLog, Clock, Rand or Logger; and an error for a
-// Provider with an issuer but no name of 1 to config.MaxProviderNameChars
-// characters of text, which config refuses.
+// Sessions, SecurityLog, Clock, Rand or Logger; an error for a Provider
+// with an issuer but no name of 1 to config.MaxProviderNameChars
+// characters of text, which config refuses; and one for Ways that name
+// another provider than Provider, or one when Provider names none.
 func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	var errs []error
 	if d.Store.DB() == nil {
@@ -193,12 +199,15 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 				"of text, which config refuses, %s", config.MaxProviderNameChars, bug))
 		}
 	}
+	if d.Ways.linksAt() != (SignInWays{Provider: d.Provider.Issuer}).linksAt() {
+		errs = append(errs, errors.New("app.NewAccounts was given Ways whose provider is not Provider's issuer, "+bug))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	return &Accounts{
 		store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand, logger: d.Logger,
-		provider: provider, ways: SignInWays{Provider: d.Provider.Issuer},
+		provider: provider, ways: d.Ways,
 	}, nil
 }
 
@@ -273,7 +282,10 @@ func (a *Accounts) CreateWithLink(ctx context.Context, by Actor, n NewAccount) (
 // or a provider that proves two factors without the password it has; any
 // other, one with a password alone or with no password, is a *Conflict
 // wrapping ErrResetNeedsMethods, through ErrResetNoSecondFactor or
-// ErrResetNoPassword, which say which, and ResetMethods serves it. An
+// ErrResetNoPassword, which say which, and ResetMethods serves it; so is
+// one whose link would set up nothing while the site lets an account
+// sign in as its ways say, as PasswordResetSetsUpNothing says, through
+// ErrResetSetsUpNothing, which is judged before the other two. An
 // account turned off, which could not use the link, is a *Conflict
 // wrapping ErrResetTurnedOff, and no account u a *NotFound. A k that is
 // none of the kinds, an at that is none of the times, and an actor but the
@@ -298,6 +310,16 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 		// that has a password, beside a passkey or a provider that proves two
 		// factors without it, which the enrolment offers a link's session a
 		// new password beside.
+		if k == ResetPassword {
+			// The link starts the enrolment, which must have something to
+			// offer the account once its password is gone.
+			switch nothing, err := PasswordResetSetsUpNothing(found, a.ways); {
+			case err != nil:
+				return err
+			case nothing:
+				return fmt.Errorf("%w: %w", &Conflict{}, ErrResetSetsUpNothing)
+			}
+		}
 		left := found
 		left.Methods.Password = false
 		kept := left.Missing() == account.MissingPassword ||

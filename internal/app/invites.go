@@ -349,8 +349,9 @@ func (i *Invites) MayMake(ctx context.Context, s Session) (bool, error) {
 // InvitesPerAccount that still work, counted in the same transaction; the
 // operator, with the command line, at any time. It returns:
 //   - *Unauthenticated for a MakerSession with no session, *Forbidden for
-//     one whose session may not do all its role allows, or whose role may
-//     not make invites, and *StepUpRequired for one that has not just
+//     one whose session may not do all its role allows, whose account is
+//     not active as the transaction reads it, or whose role may not make
+//     invites, and *StepUpRequired for one that has not just
 //     stepped up;
 //   - *Invalid of FieldUses with NotAllowed for uses outside 1 to
 //     MaxInviteUses;
@@ -410,8 +411,9 @@ func (i *Invites) mayMake(ctx context.Context, by InviteMaker, spec InviteSpec) 
 
 // makeIn makes the invite spec describes, by m, at now, through q, the
 // transaction Make runs, and holds in ops the operator's record of an
-// account's invite: once the account's role, as q reads it, may make
-// invites, and it has fewer than InvitesPerAccount that still work.
+// account's invite: once the account, as q reads it, is active, its role
+// may make invites, and it has fewer than InvitesPerAccount that still
+// work. An account that is not active is *Forbidden, and makes nothing.
 func (i *Invites) makeIn(ctx context.Context, q *storedb.Queries, ops *opLog, m maker, spec InviteSpec, now time.Time) (
 	Invite, auth.Token, error,
 ) {
@@ -420,8 +422,9 @@ func (i *Invites) makeIn(ctx context.Context, q *storedb.Queries, ops *opLog, m 
 		if err != nil {
 			return Invite{}, auth.Token{}, err
 		}
-		// The role as it is now, which the operator may have changed
-		// since the session was read.
+		// The role and the state as they are now, which the operator may
+		// have changed since the session was read: an account turned off
+		// in between has had its invites withdrawn, and makes none.
 		standing, err := q.UserStanding(ctx, m.id.Int64)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Invite{}, auth.Token{}, &Unauthenticated{}
@@ -433,7 +436,11 @@ func (i *Invites) makeIn(ctx context.Context, q *storedb.Queries, ops *opLog, m 
 		if err != nil {
 			return Invite{}, auth.Token{}, fmt.Errorf("an account in the database cannot be read: %w", err)
 		}
-		if !account.CanInvite(role, set) {
+		state, err := account.ParseState(standing.State)
+		if err != nil {
+			return Invite{}, auth.Token{}, fmt.Errorf("an account in the database cannot be read: %w", err)
+		}
+		if state != account.StateActive || !account.CanInvite(role, set) {
 			return Invite{}, auth.Token{}, &Forbidden{}
 		}
 		live, err := q.LiveInvitesOf(ctx, storedb.LiveInvitesOfParams{MakerID: m.id, Now: now.UnixMilli()})

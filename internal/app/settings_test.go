@@ -145,3 +145,26 @@ func TestSettingsChange(t *testing.T) {
 		t.Error("the nil Settings changed")
 	}
 }
+
+// TestSettingsWithdrawsForEveryRole: a change that stops a role making
+// invites withdraws the live invites of every account of that role,
+// trusted ones as well as users, and keeps those of a role that still may.
+func TestSettingsWithdrawsForEveryRole(t *testing.T) {
+	t.Parallel()
+
+	w := newSignupWorld(t)
+	w.mode(t, account.SignupClosed, account.InvitesByEveryone)
+	_, ts := w.maker(t, "tia", account.RoleTrusted)
+	_, as := w.maker(t, "ada", account.RoleAdmin)
+	_, trusted := w.make(t, &app.MakerSession{Session: ts}, app.InviteSpec{Uses: 5})
+	_, admin := w.make(t, &app.MakerSession{Session: as}, app.InviteSpec{Uses: 5})
+
+	w.mode(t, account.SignupClosed, account.InvitesByAdmins)
+	w.wantDead(t, "a trusted user's, once admins alone make invites", trusted)
+	if _, err := w.invites.Check(t.Context(), admin); err != nil {
+		t.Errorf("an admin's, once admins alone make invites: Check = %v, want it working", err)
+	}
+	if n := count(t, w.s, `SELECT count(*) FROM invites WHERE revoked_at IS NOT NULL`); n != 1 {
+		t.Errorf("%d invites withdrawn, want the trusted user's alone", n)
+	}
+}

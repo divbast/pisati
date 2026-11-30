@@ -217,6 +217,7 @@ func accountsOf(ctx context.Context, db *store.Store, keyring *crypto.Keyring, b
 	}
 	return app.NewAccounts(app.AccountsDeps{
 		Store: db, Sessions: sessions, Log: securityLog, Clock: clock, Rand: rand.Reader, Logger: log,
+		Ways: app.SignInWays{},
 	})
 }
 

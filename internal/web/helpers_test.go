@@ -200,7 +200,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: o.store, Sessions: p.sessions, Log: securityLog, Clock: o.clock, Rand: rand.Reader, Logger: log,
-		Provider: o.linked,
+		Provider: o.linked, Ways: ways,
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}

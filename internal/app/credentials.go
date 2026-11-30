@@ -204,9 +204,6 @@ func (c *Credentials) clearPassword(ctx context.Context, q *storedb.Queries, use
 	return c.clearRecoveryCodes(ctx, q, user)
 }
 
-// clearTOTP removes the TOTP key of the account user, with the step last
-// accepted for it and its drift, inside the transaction q runs in, and its
-// recovery codes, which stand in for that key. A user that is not
 // totpRecoveredAt returns when a recovery set up the TOTP key of the
 // account user, through q, in UTC, or the zero time when none did, as for
 // an account with no key.
@@ -239,6 +236,9 @@ func markTOTPRecovered(ctx context.Context, q *storedb.Queries, user auth.UserID
 	return nil
 }
 
+// clearTOTP removes the TOTP key of the account user, with the step last
+// accepted for it and its drift, inside the transaction q runs in, and its
+// recovery codes, which stand in for that key. A user that is not
 // positive, and one with no account, are each a bug, and an error.
 func (c *Credentials) clearTOTP(ctx context.Context, q *storedb.Queries, user auth.UserID) error {
 	if err := c.Made(); err != nil {

@@ -961,6 +961,10 @@ func lacksPasskey(s Session, ways SignInWays) bool {
 // prev, marked as begun after the current credential, so that
 // AddOptions takes it up for a full session, which it takes up no other
 // add for; it returns the flow's cookie. Nothing changes until AddFinish.
+// The same form sent again from the browser's flow prev, once the first
+// has begun its add there, begins none and checks no credential: it
+// returns the zero http.Cookie, so the browser keeps the cookie the first
+// gave it, and nil.
 // A session that may only enrol begins its add here too when it makes its
 // passkey after its app's code, as afterCode says: current is that code,
 // checked the same way, so that a reset's link alone adds no passkey to
@@ -1008,12 +1012,19 @@ func (p *Passkeys) BeginAdd(ctx context.Context, s Session, current Current, pre
 		}
 		return nil
 	}
-	err = changeWith(ctx, p.store, p.signIn, s, pr, device, full, func(q *storedb.Queries, ops *opLog, now account.Account) error {
-		var err error
-		c, err = p.flows.start(ctx, q, ops, prev, FlowPasskey, ForUser(now.ID), s.Agent(),
-			&PasskeyState{Purpose: PasskeyAdd, CredentialChecked: true})
-		return err
-	})
+	user, _ := s.User()
+	begun := func(q *storedb.Queries) (bool, error) {
+		st, found, err := p.flows.begunFrom(ctx, q, prev, FlowPasskey, user)
+		add, ok := st.(*PasskeyState)
+		return found && ok && add != nil && add.Purpose == PasskeyAdd && add.CredentialChecked, err
+	}
+	err = changeOnce(ctx, p.store, p.signIn, s, pr, device, full, begun,
+		func(q *storedb.Queries, ops *opLog, now account.Account) error {
+			var err error
+			c, err = p.flows.start(ctx, q, ops, prev, FlowPasskey, ForUser(now.ID), s.Agent(),
+				&PasskeyState{Purpose: PasskeyAdd, CredentialChecked: true})
+			return err
+		})
 	if err != nil {
 		return http.Cookie{}, err
 	}

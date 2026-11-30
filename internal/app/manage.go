@@ -403,6 +403,22 @@ func (m *Manage) change(ctx context.Context, s Session, pr proof, device DeviceC
 func changeWith(ctx context.Context, st *store.Store, signIn *SignIn, s Session, pr proof, device DeviceCookie,
 	guard func(account.Account) error, fn func(*storedb.Queries, *opLog, account.Account) error,
 ) error {
+	return changeOnce(ctx, st, signIn, s, pr, device, guard, nil, fn)
+}
+
+// changeOnce is changeWith for a change that keeps the session's ID, as
+// one that begins a flow does, so that the second of its form sent twice
+// cannot be told by the ID: begun, when it is not nil, reports whether
+// the change is begun already, as the first submit began it, read through
+// the transaction's q once the guard has judged the account, and before
+// pr is held. When it is, the change is not made again and pr is not held:
+// the code the first took is not checked again, so it counts no failure,
+// and changeOnce returns nil, leaving begun to have readied the answer
+// the first gave.
+func changeOnce(ctx context.Context, st *store.Store, signIn *SignIn, s Session, pr proof, device DeviceCookie,
+	guard func(account.Account) error, begun func(*storedb.Queries) (bool, error),
+	fn func(*storedb.Queries, *opLog, account.Account) error,
+) error {
 	user, _ := s.User()
 	wrong := false
 	err := inTx(ctx, st, func(q *storedb.Queries, ops *opLog) error {
@@ -422,6 +438,11 @@ func changeWith(ctx context.Context, st *store.Store, signIn *SignIn, s Session,
 		}
 		if guard != nil {
 			if err := guard(now); err != nil {
+				return err
+			}
+		}
+		if begun != nil {
+			if done, err := begun(q); err != nil || done {
 				return err
 			}
 		}
@@ -450,7 +471,11 @@ func changeWith(ctx context.Context, st *store.Store, signIn *SignIn, s Session,
 // marked as begun here, after the current credential, so that the
 // enrolment's steps take it up for a full session, which they take up no
 // other set-up for. It returns the flow's cookie; nothing changes until
-// the enrolment's Finish. It returns the gate's errors, *Forbidden for an
+// the enrolment's Finish. The same form sent again from the browser's
+// flow prev, once the first has begun its set-up there, begins none and
+// checks no credential: it returns the zero http.Cookie, so the browser
+// keeps the cookie the first gave it, and nil. It returns the gate's
+// errors, *Forbidden for an
 // account whose current credential is a passkey, whose set-up
 // Passkeys.SetUpTOTP begins, and the current credential's answers, as
 // proveCurrent gives them.
@@ -473,12 +498,19 @@ func (m *Manage) SetUpTOTP(ctx context.Context, s Session, current string, prev 
 		return http.Cookie{}, err
 	}
 	var c http.Cookie
-	err = m.change(ctx, s, pr, device, func(q *storedb.Queries, ops *opLog, now account.Account) error {
-		var err error
-		c, err = m.flows.start(ctx, q, ops, prev, FlowTOTPSetup, ForUser(now.ID), s.Agent(),
-			&TOTPSetupState{Key: k, CredentialChecked: true})
-		return err
-	})
+	user, _ := s.User()
+	begun := func(q *storedb.Queries) (bool, error) {
+		st, found, err := m.flows.begunFrom(ctx, q, prev, FlowTOTPSetup, user)
+		setup, ok := st.(*TOTPSetupState)
+		return found && ok && setup != nil && setup.CredentialChecked, err
+	}
+	err = changeOnce(ctx, m.store, m.signIn, s, pr, device, nil, begun,
+		func(q *storedb.Queries, ops *opLog, now account.Account) error {
+			var err error
+			c, err = m.flows.start(ctx, q, ops, prev, FlowTOTPSetup, ForUser(now.ID), s.Agent(),
+				&TOTPSetupState{Key: k, CredentialChecked: true})
+			return err
+		})
 	if err != nil {
 		return http.Cookie{}, err
 	}
