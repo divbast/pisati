@@ -3,8 +3,8 @@
 
 # Licence information for files that cannot carry their own: generated
 # code, which is rewritten whole each time it is generated, so a header
-# added by hand would not last; and test fixtures in a format with no
-# comments.
+# added by hand would not last; test fixtures in a format with no
+# comments; and other projects' files, kept exactly as they come.
 version = 1
 
 # sqlc's output, from sqlc.yaml.
@@ -28,3 +28,62 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 path = "cmd/modsync/internal/modsync/testdata/**/go.sum"
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
+
+# Temml's files, which cmd/gentemml copies from the temml package and
+# rewrites whole each time, so they carry no header of their own. Temml's
+# LICENSE is MIT, "Copyright (c) 2020 Ron Kok". temml.cjs also holds the
+# mhchem and physics extensions, whose original headers read "Licensed
+# under the Apache License, Version 2.0", each under Temml's note that its
+# revision is released under the MIT license, and the note "hyphenate and
+# escape adapted from Facebook's React under Apache 2 license".
+[[annotations]]
+path = "internal/maths/temml.cjs"
+precedence = "override"
+SPDX-FileCopyrightText = [
+  "2020 Ron Kok",
+  "2011-2015 The MathJax Consortium",
+  "2015-2018 Martin Hensel",
+  "2015-2016 Kolen Cheung",
+]
+SPDX-License-Identifier = "MIT AND Apache-2.0"
+
+[[annotations]]
+path = ["internal/maths/assets/temml.css", "internal/maths/assets/cancelto.svg"]
+precedence = "override"
+SPDX-FileCopyrightText = "2020 Ron Kok"
+SPDX-License-Identifier = "MIT"
+
+# Temml's stylesheet calls Temml.woff2 "a clone of KaTeX_Script-Regular".
+# The font's own copyright is "Copyright (c) 2009-2010 Design Science,
+# Inc. Copyright (c) 2014-2018 Khan Academy, Copyright (c) 2021 Ron Kok".
+# KaTeX_Script-Regular's licence description reads "This Font Software is
+# licensed under the SIL Open Font License, Version 1.1", "with Reserved
+# Font Name KaTeX_Script".
+[[annotations]]
+path = "internal/maths/assets/Temml.woff2"
+precedence = "override"
+SPDX-FileCopyrightText = [
+  "2009-2010 Design Science, Inc.",
+  "2014-2018 Khan Academy",
+  "2021 Ron Kok",
+]
+SPDX-License-Identifier = "OFL-1.1-RFN"
+
+# Latin Modern Math, Temml's own copy, committed by hand from Temml's
+# repository (site/assets/), with the licence, README and manifest it
+# comes with. The README says the font "can be freely used and
+# distributed under the GUST Font License", and that the work "consists
+# of the files listed in" the manifest, these three among them. The GUST
+# Font License says the work "may be distributed and/or modified under
+# the conditions of the LaTeX Project Public License, either version 1.3c
+# of this license or (at your option) any later version".
+[[annotations]]
+path = [
+  "internal/maths/assets/latinmodernmath.woff2",
+  "internal/maths/assets/GUST-FONT-LICENSE.txt",
+  "internal/maths/assets/README-Latin-Modern-Math.txt",
+  "internal/maths/assets/MANIFEST-Latin-Modern-Math.txt",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2012-2014 B. Jackowski, P. Strzelczyk and P. Pianowski (on behalf of TeX Users Groups)"
+SPDX-License-Identifier = "LicenseRef-GUST-Font-License AND LPPL-1.3c+"

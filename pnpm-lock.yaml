@@ -194,6 +194,9 @@ importers:
       '@zxcvbn-ts/language-en':
         specifier: 4.1.2
         version: 4.1.2
+      temml:
+        specifier: 0.14.0
+        version: 0.14.0
     devDependencies:
       '@axe-core/playwright':
         specifier: 4.14.0
@@ -1342,6 +1345,10 @@ packages:
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     hasBin: true
 
+  temml@0.14.0:
+    resolution: {integrity: sha512-tz1LW/5IZpThK8c7ZpdTSH/n56eAj+ThirLieErtKxYC3EKCIiB4sKdRUehAgH+fQmvIKqMfP3gqTLBdLpy9zw==}
+    engines: {node: '>=18.13.0'}
+
   tinybench@6.2.3:
     resolution: {integrity: sha512-Al01C2JIBnO2CXCAPbpAl6sUiOZHeThGtHYNTa51JRw9PyWOCdr+9Ong05R4qg/Sk3+H645E8ov1h2c58ityNw==}
     engines: {node: '>=20.0.0'}
@@ -2236,6 +2243,8 @@ snapshots:
       postcss-value-parser: 4.2.0
       tinyglobby: 0.2.17
       write-file-atomic: 8.0.0
+
+  temml@0.14.0: {}
 
   tinybench@6.2.3: {}
 

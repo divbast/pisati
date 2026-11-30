@@ -236,12 +236,51 @@ linters:
             - $gostd
             - github.com/divbast/pisati/internal/throttle$
             - go.uber.org/goleak
+        # internal/maths, the maths library, becomes a library of its own
+        # too, and these two rules hold it as the ones above hold
+        # internal/outbound: the standard library, goja, which runs Temml,
+        # and the four goldmark packages its extension is built from; in
+        # its tests, also its own package, goleak and goldmark's HTML
+        # renderer. The shell and tests rules leave it out, as they would
+        # refuse goja and goldmark: these two are stricter than both, and
+        # keep the shell's ban on log.
+        maths:
+          list-mode: strict
+          files:
+            - "**/internal/maths/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/dop251/goja$
+            - github.com/yuin/goldmark/v2/ast$
+            - github.com/yuin/goldmark/v2/parser$
+            - github.com/yuin/goldmark/v2/text$
+            - github.com/yuin/goldmark/v2/util$
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        maths-tests:
+          list-mode: strict
+          files:
+            - "**/internal/maths/*_test.go"
+            - "**/internal/maths/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/maths$
+            - github.com/dop251/goja$
+            - github.com/yuin/goldmark/v2/ast$
+            - github.com/yuin/goldmark/v2/parser$
+            - github.com/yuin/goldmark/v2/text$
+            - github.com/yuin/goldmark/v2/util$
+            - github.com/yuin/goldmark/v2/renderer/html$
+            - go.uber.org/goleak
         shell:
           list-mode: strict
           files:
             - $all
             - "!$test"
             - "!**/internal/core/**"
+            - "!**/internal/maths/**"
             - "!**/cmd/genicons/**"
           allow:
             - $gostd
@@ -307,6 +346,7 @@ linters:
           list-mode: strict
           files:
             - $test
+            - "!**/internal/maths/**"
             - "!**/cmd/genicons/**"
           allow:
             - $gostd

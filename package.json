@@ -5,7 +5,8 @@
   "dependencies": {
     "@zxcvbn-ts/core": "4.3.0",
     "@zxcvbn-ts/language-common": "4.2.0",
-    "@zxcvbn-ts/language-en": "4.1.2"
+    "@zxcvbn-ts/language-en": "4.1.2",
+    "temml": "0.14.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
