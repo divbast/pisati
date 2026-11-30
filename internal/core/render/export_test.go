@@ -40,3 +40,9 @@ func RichPropertiesForTest() []string {
 func SafeElementsForTest() []string {
 	return sortedFields(safeElements + " " + embedElements)
 }
+
+// UnescapeCSSForTest returns s with every CSS escape in it replaced by
+// the character it stands for, as the rewriter reads them.
+func UnescapeCSSForTest(s string) string {
+	return cssUnescape(s)
+}

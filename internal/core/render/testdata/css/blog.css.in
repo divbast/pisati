@@ -1,0 +1,82 @@
+/*
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+ */
+/* A blog's stylesheet, as a writer might write it. */
+@import url("https://fonts.example/css?family=Inter");
+@charset "utf-8";
+
+:root {
+  --accent: oklch(60% 0.15 250);
+  --measure: 40rem;
+}
+
+html, body {
+  background: #fffdf8;
+  color: #222;
+}
+
+body > main {
+  max-width: var(--measure);
+}
+
+.post-title {
+  font: 700 2rem/1.2 Georgia, serif;
+
+  &:hover { color: var(--accent); }
+
+  @media (prefers-color-scheme: dark) {
+    color: #eee;
+    .hashtag { color: inherit; }
+  }
+}
+
+.post-body a:not(.footnote-ref) {
+  text-decoration-thickness: 0.08em;
+}
+
+.post-body img {
+  border: 1px solid currentColor;
+  background-image: url(https://images.example/paper.png);
+}
+
+@font-face {
+  font-family: "Body";
+  src: url(https://fonts.example/body.woff2) format("woff2");
+  font-display: swap;
+}
+
+@keyframes fade {
+  from { opacity: 0 }
+  to { opacity: 1 }
+}
+
+@media print {
+  .blog-menu, .preview-bar { display: none }
+}
+
+@supports (display: grid) {
+  .post-tags { display: grid; gap: 0.5rem }
+}
+
+@layer base {
+  p { margin-block: 1em }
+}
+
+@scope (.post-body) to (.footnotes) {
+  p { hyphens: auto }
+}
+
+.preview-bar {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+}
+
+@property --hue {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@page { margin: 2cm }

@@ -90,10 +90,15 @@ SPDX-License-Identifier = "LicenseRef-GUST-Font-License AND LPPL-1.3c+"
 
 # The render core's golden files: each Markdown source is the exact text
 # rendered, and each .html.golden is compared byte for byte with what
-# Render gives, so neither can carry a header. The fuzz inputs Go's
+# Render gives, so neither can carry a header; so is each .css.golden with
+# what RewriteCSS gives for the stylesheet beside it. The fuzz inputs Go's
 # fuzzer writes have a fixed format with no comment syntax.
 [[annotations]]
-path = ["internal/core/render/testdata/golden/**", "internal/core/render/testdata/fuzz/**"]
+path = [
+  "internal/core/render/testdata/golden/**",
+  "internal/core/render/testdata/css/*.css.golden",
+  "internal/core/render/testdata/fuzz/**",
+]
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 

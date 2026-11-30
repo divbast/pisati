@@ -384,6 +384,8 @@ linters:
             - github.com/go-webauthn/webauthn/webauthn$ # a ceremony's data and a credential, as a flow's state and a passkey's row hold them
             - github.com/go-webauthn/webauthn/protocol$ # parses a test authenticator's response as the ceremonies do
             - github.com/coreos/go-oidc/v3/oidc/oidctest$ # the fake OIDC provider's discovery document and keys, and the ID tokens it signs, ES256
+            - github.com/tdewolff/parse/v2$ # the input tdewolff's CSS parser reads
+            - github.com/tdewolff/parse/v2/css$ # reads rewritten blog CSS back as a stylesheet, to check every rule it holds
         # cmd/genicons writes Go source, and its tests check that what it
         # writes is Go, formatted. $gostd leaves out the go/ packages, so
         # these two rules allow the ones it needs, there alone. Between them
