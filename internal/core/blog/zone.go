@@ -12,35 +12,41 @@ import (
 // is, so its message is fixed and never holds the name.
 var ErrZoneUnknown = errors.New("the time zone is not one Pisati knows: choose one from the list")
 
-// TimeZone is the zone a blog's dates are written and read in. The core
-// never loads one: the shell loads it by name and passes it to
-// NewTimeZone. The zero TimeZone is UTC, the default.
+// utcName is the name of the zone the zero TimeZone stands for.
+const utcName = "UTC"
+
+// TimeZone is the zone a blog's dates are written and read in, held by
+// its IANA name. The core never loads one: the shell loads it by name,
+// shows NewTimeZone what it loaded, and loads it again by Name where it
+// needs the *time.Location. A zone has one value, however often it is
+// loaded, so two TimeZones name the same zone exactly when they are ==,
+// and Settings that name the same zone compare equal. The zero TimeZone
+// is UTC, the default, and the one value for it.
 type TimeZone struct {
-	loc *time.Location
+	// name is the zone's IANA name, or "" for UTC.
+	name string
 }
 
-// NewTimeZone returns the zone loc, which the shell loaded by name. It
-// returns ErrZoneUnknown unless loc is not nil and is named name, so that
-// the name stored is the name loaded; and for Local, the zone of the
-// machine Pisati runs on, which no blog's dates should hang on.
+// NewTimeZone returns the zone named name, which the shell loaded as loc.
+// It returns ErrZoneUnknown unless loc is not nil and is named name, so
+// that the name kept is one the shell could load; and for Local, the
+// zone of the machine Pisati runs on, which no blog's dates should hang
+// on. It returns the zero TimeZone for UTC.
 func NewTimeZone(name string, loc *time.Location) (TimeZone, error) {
 	if loc == nil || loc.String() != name || name == "Local" {
 		return TimeZone{}, ErrZoneUnknown
 	}
-	return TimeZone{loc: loc}, nil
-}
-
-// Name returns the zone's IANA name, as in Europe/Zagreb; UTC for the
-// zero TimeZone.
-func (z TimeZone) Name() string {
-	return z.Location().String()
-}
-
-// Location returns the zone, to read and write times in; time.UTC for
-// the zero TimeZone.
-func (z TimeZone) Location() *time.Location {
-	if z.loc == nil {
-		return time.UTC
+	if name == utcName {
+		return TimeZone{}, nil
 	}
-	return z.loc
+	return TimeZone{name: name}, nil
+}
+
+// Name returns the zone's IANA name, as in Europe/Zagreb, for the shell
+// to load; UTC for the zero TimeZone.
+func (z TimeZone) Name() string {
+	if z.name == "" {
+		return utcName
+	}
+	return z.name
 }

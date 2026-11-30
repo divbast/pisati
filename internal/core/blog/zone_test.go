@@ -14,20 +14,16 @@ import (
 func TestNewTimeZone(t *testing.T) {
 	// The shell loads a zone; the test makes one of the same name, which
 	// is all the core can see of it.
-	zagreb := time.FixedZone("Europe/Zagreb", 3600)
-	z, err := blog.NewTimeZone("Europe/Zagreb", zagreb)
-	if err != nil || z.Name() != "Europe/Zagreb" || z.Location() != zagreb {
+	z, err := blog.NewTimeZone("Europe/Zagreb", time.FixedZone("Europe/Zagreb", 3600))
+	if err != nil || z.Name() != "Europe/Zagreb" {
 		t.Errorf("NewTimeZone(Europe/Zagreb) = %q, %v; want that zone", z.Name(), err)
-	}
-	if z, err := blog.NewTimeZone("UTC", time.UTC); err != nil || z.Name() != "UTC" || z.Location() != time.UTC {
-		t.Errorf("NewTimeZone(UTC) = %q, %v; want UTC", z.Name(), err)
 	}
 	for _, c := range []struct {
 		name string
 		loc  *time.Location
 	}{
-		{name: "Europe/Paris", loc: zagreb},
-		{name: "europe/zagreb", loc: zagreb},
+		{name: "Europe/Paris", loc: time.FixedZone("Europe/Zagreb", 3600)},
+		{name: "europe/zagreb", loc: time.FixedZone("Europe/Zagreb", 3600)},
 		{name: "Europe/Zagreb", loc: nil},
 		{name: "", loc: time.UTC},
 		{name: "Local", loc: time.Local},
@@ -39,7 +35,35 @@ func TestNewTimeZone(t *testing.T) {
 		}
 	}
 	var zero blog.TimeZone
-	if zero.Name() != "UTC" || zero.Location() != time.UTC {
-		t.Errorf("the zero TimeZone = %q, %v; want UTC", zero.Name(), zero.Location())
+	if zero.Name() != "UTC" {
+		t.Errorf("the zero TimeZone = %q, want UTC", zero.Name())
+	}
+}
+
+// TestTimeZoneOneValuePerZone: a zone has one value, however often the
+// shell loads it, so settings that name the same zone compare equal; and
+// UTC is the zero TimeZone.
+func TestTimeZoneOneValuePerZone(t *testing.T) {
+	utc, err := blog.NewTimeZone("UTC", time.UTC)
+	if err != nil || utc != (blog.TimeZone{}) {
+		t.Errorf("NewTimeZone(UTC) = %q, %v; want the zero TimeZone", utc.Name(), err)
+	}
+	one, err := blog.NewTimeZone("Europe/Zagreb", time.FixedZone("Europe/Zagreb", 3600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := blog.NewTimeZone("Europe/Zagreb", time.FixedZone("Europe/Zagreb", 3600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one != two {
+		t.Error("two loads of Europe/Zagreb are two TimeZones")
+	}
+	other, err := blog.NewTimeZone("Europe/Paris", time.FixedZone("Europe/Paris", 3600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one == other || one == utc {
+		t.Error("two zones are one TimeZone")
 	}
 }

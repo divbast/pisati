@@ -78,8 +78,9 @@ var (
 	// ErrTitleLength is a title of fewer than MinTitleChars or more than
 	// MaxTitleChars characters, once trimmed.
 	ErrTitleLength = errors.New("the title must have 1 to 100 characters")
-	// ErrTitleForm is a title that holds a control character or a line
-	// or paragraph separator, or is not valid UTF-8.
+	// ErrTitleForm is a title that holds a control character, a line or
+	// paragraph separator or a bidi embedding, override or isolate, or is
+	// not valid UTF-8.
 	ErrTitleForm = errors.New("the title must be one line of plain text")
 	// ErrDescriptionLength is a description of more than
 	// MaxDescriptionChars characters.
@@ -100,8 +101,10 @@ type Title struct {
 // trimmed. Checked in this order, it returns ErrTitleLength when what is
 // left has fewer than MinTitleChars or more than MaxTitleChars
 // characters, and ErrTitleForm when it is not valid UTF-8 or holds a
-// control character or a line or paragraph separator. Format characters,
-// such as the zero-width non-joiner Persian is written with, are kept.
+// control character, a line or paragraph separator, or a bidi embedding,
+// override or isolate. The other format characters, such as the
+// zero-width non-joiner Persian is written with and the direction marks,
+// are kept.
 func ParseTitle(s string) (Title, error) {
 	t := strings.TrimSpace(s)
 	if n := utf8.RuneCountInString(t); n < MinTitleChars || n > MaxTitleChars {
@@ -126,11 +129,11 @@ type Description struct {
 }
 
 // ParseDescription returns s as a Description. It reads every line
-// break, and every other control character and line or paragraph
-// separator, as a space, a CR LF pair as one; replaces each byte that is
-// not UTF-8 with U+FFFD; and trims the white space at either end. It
-// returns ErrDescriptionLength when what is left has more than
-// MaxDescriptionChars characters.
+// break, and every other control character, line or paragraph separator
+// and bidi embedding, override or isolate, as a space, a CR LF pair as
+// one; replaces each byte that is not UTF-8 with U+FFFD; and trims the
+// white space at either end. It returns ErrDescriptionLength when what
+// is left has more than MaxDescriptionChars characters.
 func ParseDescription(s string) (Description, error) {
 	t := strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\r\n", "\n")
 	t = strings.TrimSpace(strings.Map(func(r rune) rune {
@@ -176,8 +179,14 @@ func (s Signature) String() string {
 	return s.text
 }
 
-// breaksLine reports whether r is a control character or a line or
-// paragraph separator: what one line of plain text never holds.
+// breaksLine reports whether r is a control character, a line or
+// paragraph separator, or a bidi embedding, override or isolate (U+202A
+// to U+202E, U+2066 to U+2069): what one line of plain text never holds.
+// An unclosed override would reorder the text shown after it, in a page
+// title or a sentence that quotes it. The zero-width joiner and
+// non-joiner and the two direction marks are kept: they change no text
+// but their own.
 func breaksLine(r rune) bool {
-	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' ||
+		(r >= '\u202A' && r <= '\u202E') || (r >= '\u2066' && r <= '\u2069')
 }

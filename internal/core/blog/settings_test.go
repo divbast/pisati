@@ -7,7 +7,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -57,13 +56,17 @@ func TestParseTitle(t *testing.T) {
 		{in: "My blog", want: "My blog"},
 		{in: "  My blog \n", want: "My blog"},
 		{in: "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645", want: "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"}, // Persian, with a zero-width non-joiner
+		{in: "a\u200Db\u200Ec\u200Fd", want: "a\u200Db\u200Ec\u200Fd"},                                                     // a zero-width joiner and the two direction marks
 	} {
 		got, err := blog.ParseTitle(c.in)
 		if err != nil || got.String() != c.want {
 			t.Errorf("ParseTitle(%q) = %q, %v; want %q", c.in, got, err, c.want)
 		}
 	}
-	for _, in := range []string{"a\nb", "a\rb", "a\tb", "a\x00b", "a\x7fb", "a\u0085b", "a\u2028b", "a\u2029b", "a\xffb"} {
+	for _, in := range []string{
+		"a\nb", "a\rb", "a\tb", "a\x00b", "a\x7fb", "a\u0085b", "a\u2028b", "a\u2029b", "a\xffb",
+		"a\u202Ab", "a\u202Bb", "a\u202Cb", "a\u202Db", "a\u202Eb", "a\u2066b", "a\u2067b", "a\u2068b", "a\u2069b", // bidi embeddings, overrides and isolates
+	} {
 		got, err := blog.ParseTitle(in)
 		if !errors.Is(err, blog.ErrTitleForm) || got != (blog.Title{}) {
 			t.Errorf("ParseTitle(%q) = %q, %v; want no title and ErrTitleForm", in, got, err)
@@ -78,6 +81,8 @@ func TestParseDescription(t *testing.T) {
 		{in: "one\r\ntwo", want: "one two"},
 		{in: "one\rtwo", want: "one two"},
 		{in: "one\u2028two\u2029three", want: "one two three"},
+		{in: "\u202Eevil\u202C and \u2066isolated\u2069", want: "evil  and  isolated"},
+		{in: "a\u200Cb\u200Fc", want: "a\u200Cb\u200Fc"},
 		{in: "one\ttwo\x00", want: "one two"},
 		{in: " \n spaced \n ", want: "spaced"},
 		{in: "\n\n", want: ""},
@@ -118,7 +123,7 @@ func TestDefaultSettings(t *testing.T) {
 	if s != want {
 		t.Errorf("DefaultSettings(alice, private) = %+v, want %+v", s, want)
 	}
-	if s.Zone.Name() != "UTC" || s.Zone.Location() != time.UTC || s.Maths != render.MathsOff ||
+	if s.Zone.Name() != "UTC" || s.Zone != (blog.TimeZone{}) || s.Maths != render.MathsOff ||
 		s.Lang != render.DefaultLang() || s.Dir != render.DirAuto || s.Format != blog.FormatBlog ||
 		s.Look.Accent.Degrees() != 250 || s.Look.Width != blog.WidthMedium || s.Look.Scheme != blog.SchemeSystem {
 		t.Errorf("DefaultSettings(alice, private) = %+v; want UTC, maths off, en, auto, blog, 250, medium, system", s)
@@ -149,7 +154,7 @@ func mustTitle(t *testing.T, s string) blog.Title {
 // parses again to itself; and that each refusal is the one its rule
 // gives.
 func FuzzParseTitle(f *testing.F) {
-	for _, s := range []string{"My blog", " x ", "", "a\nb", "a\xffb", strings.Repeat("\u00E9", 101)} {
+	for _, s := range []string{"My blog", " x ", "", "a\nb", "a\xffb", "a\u202Eb", "a\u2067b", "a\u200Cb", strings.Repeat("\u00E9", 101)} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
@@ -181,17 +186,19 @@ func FuzzParseTitle(f *testing.F) {
 	})
 }
 
-// breaksLine reports whether r is a control character or a line or
-// paragraph separator: what one line of plain text never holds.
+// breaksLine reports whether r is a control character, a line or
+// paragraph separator, or a bidi embedding, override or isolate: what one
+// line of plain text never holds.
 func breaksLine(r rune) bool {
-	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' ||
+		(r >= '\u202A' && r <= '\u202E') || (r >= '\u2066' && r <= '\u2069')
 }
 
 // FuzzParseDescription checks that a description ParseDescription takes
 // is one trimmed line of valid UTF-8, of 300 characters at most, that
 // parses again to itself; and that it refuses only for length.
 func FuzzParseDescription(f *testing.F) {
-	for _, s := range []string{"A blog.", "one\r\ntwo", " \n ", "\xff", strings.Repeat("\u00E9", 301)} {
+	for _, s := range []string{"A blog.", "one\r\ntwo", "a\u202Eb", "a\u2069b", " \n ", "\xff", strings.Repeat("\u00E9", 301)} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
