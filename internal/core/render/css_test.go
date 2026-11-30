@@ -55,7 +55,7 @@ func TestRewriteScopesEverySelector(t *testing.T) {
 		{"a relative nested rule made explicit", ".a{b{x:y}}", ".blog-area .a{& b{x:y}}"},
 		{"a nested child rule", ".a{> b{}}", ".blog-area .a{&>b{}}"},
 		{"a nested rule after a declaration", ".a{color:red;.b{}}", ".blog-area .a{color:red;& .b{}}"},
-		{"nested under an ancestor", ".a{.dark &{}}", ".blog-area .a{.dark &{}}"},
+		{"nested under any element", ".a{* &{}}", ".blog-area .a{* &{}}"},
 		{"media", "@media (width>=40rem){p{}}", "@media (width>=40rem){.blog-area p{}}"},
 		{"media nested in media", "@media print{@media (x){:root{}}}", "@media print{@media (x){.blog-area{}}}"},
 		{"container", "@container x (width>1px){p{}}", "@container x (width>1px){.blog-area p{}}"},
@@ -461,6 +461,8 @@ var cssSeeds = []string{
 	"body{&:has(~ .preview-bar){background:url(https://x/a)}&:nth-child(1 of .preview-bar ~ *){x:y}}",
 	"@container style(--x: a){p{background:url(https://x/a)}}:host p::part(x),:where(a b){}",
 	":root{&u+a{color:red}}@font-face{font-family:Charter;unicode-range:u+0-7f}@counter-style disc{}",
+	".a{html[data-theme=dark] &{background:url(https://x/a)}body.dark &{}.x>&{}&{.x &{}}@media (x){.x &{}}}",
+	"@scope (.x){html[data-theme=dark] :scope{}.y &{}}p{background:if(style(--x:a):url(https://x/a))}",
 }
 
 // FuzzRewriteCSS checks RewriteCSS's invariants on any input: it never
@@ -707,24 +709,39 @@ func checkSelectors(t *testing.T, out string, list []css.Token, here sheetPlace)
 
 // checkRelative fails t unless item, a selector inside a style rule or
 // @scope, holds an anchor (&, or :scope inside @scope) outside every
-// function, and, when the parent may be the area, has no +, ~ or || after
-// the compound of its last such anchor. It returns whether item may
+// function, has no compound but * before its first one, and, when the
+// parent may be the area, has no +, ~ or || after the compound of its
+// last such anchor. It returns whether item may
 // match the area itself: its subject is that compound and the parent may.
 func checkRelative(t *testing.T, out string, item []css.Token, here sheetPlace) bool {
 	t.Helper()
-	last, depth := -1, 0
+	first, last, depth, start := -1, -1, 0, 0
 	for i, tk := range item {
 		anchor := tk.TokenType == css.DelimToken && strings.Contains(string(tk.Data), "&") ||
 			here.kind == sheetScoped && tk.TokenType == css.ColonToken && i+1 < len(item) &&
 				strings.EqualFold(render.UnescapeCSSForTest(string(item[i+1].Data)), "scope") &&
 				(i == 0 || item[i-1].TokenType != css.ColonToken)
+		if _, ok := combinator(tk); ok && depth == 0 {
+			start = i + 1
+		}
 		if anchor && depth == 0 {
+			if first < 0 {
+				first = start
+			}
 			last = i
 		}
 		depth += tokenDepth(tk)
 	}
 	if last < 0 {
 		t.Fatalf("selector %q has no anchor outside a function in %q", tokensText(item), out)
+	}
+	// Before the first anchor's compound, only * and combinators: any
+	// other compound is matched against ancestors outside the area.
+	for _, tk := range item[:first] {
+		_, comb := combinator(tk)
+		if !comb && (tk.TokenType != css.DelimToken || string(tk.Data) != "*") {
+			t.Fatalf("selector %q has a compound before its anchor in %q", tokensText(item), out)
+		}
 	}
 	// The first run of combinators after the anchor's compound decides:
 	// a sibling one leaves the anchor's element; a descendant or child
@@ -811,7 +828,7 @@ func readsOutside(item []css.Token) bool {
 	for i, tk := range item {
 		name := strings.ToLower(render.UnescapeCSSForTest(string(tk.Data)))
 		switch {
-		case tk.TokenType == css.IdentToken && name == "host":
+		case tk.TokenType == css.IdentToken && name == "host" && i > 0 && item[i-1].TokenType == css.ColonToken:
 			return true
 		case tk.TokenType != css.FunctionToken:
 		case slices.Contains([]string{"has(", "host(", "host-context(", "part("}, name):
@@ -925,7 +942,7 @@ func TestRewriteEdges(t *testing.T) {
 		{"@scope (.x) to (.y) z{p{}}", ""},
 		{"@scope (.x){@media (y){p{}color:red}}", "@scope (.blog-area .x){@media (y){& p{}&{color:red}}}"},
 		{"@starting-style x{p{}}", ""},
-		{".a{*.x &{}*#x &{}#x &{}:root &{}* &{}}", ".blog-area .a{*.x &{}* &{}}"},
+		{".a{*.x &{}*#x &{}#x &{}:root &{}* &{}}", ".blog-area .a{* &{}}"},
 		{"a || b{}.a{& || b{}}", ".blog-area a||b{}.blog-area .a{&||b{}}"},
 		{"body{& || b{}}", ".blog-area{}"},
 		{"p{--x:a{b}c}", ".blog-area p{}"},
@@ -1140,6 +1157,74 @@ func TestPisatiFontFamiliesMatchCSS(t *testing.T) {
 	for _, c := range counters {
 		if css.IsIdent([]byte(c)) && !slices.Contains(refused, c) && c != "none" && c != "inside" && c != "outside" {
 			t.Errorf("web/css uses the counter style %s, which blog CSS may redefine", c)
+		}
+	}
+}
+
+// TestRewriteDropsAncestorConditions checks that no writer keeps a
+// nested or scoped selector with a compound before its first anchor:
+// that compound is matched against the anchor's ancestors, which reach
+// outside the area, such as html's data-theme, which the reader's theme
+// sets.
+func TestRewriteDropsAncestorConditions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ in, want string }{
+		{".a{html[data-theme=dark] &{background:url(https://x/a)}}", ".blog-area .a{}"},
+		{".a{body.dark &{color:red}}", ".blog-area .a{}"},
+		{".a{.x &{}}", ".blog-area .a{}"},
+		{".a{.x>&{}}", ".blog-area .a{}"},
+		{".a{.x ~ &{}}", ".blog-area .a{}"},
+		{"body{html[data-theme=dark]>&{}}", ".blog-area{}"},
+		{".a{html:lang(de) &{}}", ".blog-area .a{}"},
+		{".a{&{html[data-theme=dark] &{}}}", ".blog-area .a{&{}}"},
+		{".a{@media (x){.x &{}}}", ".blog-area .a{@media (x){}}"},
+		{"@scope (.x){html[data-theme=dark] :scope{}}", "@scope (.blog-area .x){}"},
+		{"@scope (.x){.y &{}}", "@scope (.blog-area .x){}"},
+		{"@scope (.x){.y :scope{}}", "@scope (.blog-area .x){}"},
+		{".a{.x &,b{}}", ".blog-area .a{& b{}}"},
+		{".a{* &{}}", ".blog-area .a{* &{}}"},
+		{".a{* > &{}}", ".blog-area .a{*>&{}}"},
+		{".a{& .x &{}}", ".blog-area .a{& .x &{}}"},
+		{".a{&.x &{}}", ".blog-area .a{&.x &{}}"},
+		{"@scope (.x){:scope .y{}& .y{}}", "@scope (.blog-area .x){:scope .y{}& .y{}}"},
+	} {
+		t.Run(tc.in, func(t *testing.T) {
+			t.Parallel()
+			for _, tr := range []render.Trust{render.TrustSafe, render.TrustRich} {
+				if got := rewrite(t, tc.in, tr).Text(); got != layered(tc.want) {
+					t.Errorf("RewriteCSS(%q, %v) = %q, want %q", tc.in, tr, got, layered(tc.want))
+				}
+			}
+		})
+	}
+}
+
+// TestRewriteDropsConditionalValues checks that no writer keeps a value
+// chosen by a condition on the page, which with url() would tell a
+// server how the page outside the area is: if(), style(), and
+// light-dark() holding a URL, which follows the reader's theme.
+func TestRewriteDropsConditionalValues(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		decl string
+		rich bool
+	}{
+		{"background:if(style(--x:a):url(https://x/a))", false},
+		{"color:if(style(--x:a):red;else:blue)", false},
+		{"color:I\\66(media(print):red)", false},
+		{"--x:style(--y)", false},
+		{"background:light-dark(url(https://x/a),url(https://x/b))", false},
+		{"background:LIGHT-DARK(red,url(https://x/b))", false},
+		{"color:light-dark(red,blue)", true},
+		{"background:url(\"https://x/gif(a)\")", true},
+		{"background:url(https://x/a.gif)", true},
+	} {
+		want := layered(".blog-area p{}")
+		if tc.rich {
+			want = layered(".blog-area p{" + tc.decl + "}")
+		}
+		if got := rewrite(t, "p{"+tc.decl+"}", render.TrustRich).Text(); got != want {
+			t.Errorf("RewriteCSS(%q) = %q, want %q", tc.decl, got, want)
 		}
 	}
 }

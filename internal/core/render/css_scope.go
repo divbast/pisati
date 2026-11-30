@@ -266,16 +266,20 @@ func anchors(part []cssToken, p cssPlace) (bool, bool) {
 // it, as the browser reads it. It is kept when what it matches stays
 // inside the anchor's element, or inside that element's parent while the
 // anchor is never the area; it is removed when its anchor is only inside
-// a pseudo-class, as in :not(&), which matches anywhere.
+// a pseudo-class, as in :not(&), which matches anywhere, or when a
+// compound but * comes before its first anchor.
 func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 	c, ok := splitComplex(item)
 	if !ok {
 		return "", areaInside, false
 	}
-	last, deep := -1, false
+	first, last, deep := -1, -1, false
 	for i, part := range c.parts {
 		top, inside := anchors(part, p)
 		if top {
+			if first < 0 {
+				first = i
+			}
 			last = i
 		}
 		deep = deep || inside
@@ -293,6 +297,15 @@ func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 	}
 	if c.lead != "" || p.kind != placeScopeRoot && !parserReadsNested(c.parts[0]) {
 		return "", areaInside, false
+	}
+	// A compound before the first anchor is matched against the
+	// anchor's ancestors or earlier siblings, which reach outside the
+	// area, as html[data-theme=dark] & would: only *, which matches any
+	// element, may stand there.
+	for _, part := range c.parts[:first] {
+		if len(part) != 1 || !part[0].is(css.DelimToken, "*") {
+			return "", areaInside, false
+		}
 	}
 	if last == len(c.parts)-1 {
 		return c.serial(0), p.reach, true

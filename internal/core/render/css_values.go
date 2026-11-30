@@ -19,6 +19,12 @@ const (
 	// a URL names, or draw another element: no writer keeps them.
 	// -webkit-image-set( and -webkit-cross-fade( hold two of them.
 	loaderFunctions = "image( image-set( cross-fade( element( src( paint("
+	// conditionFunctions choose a value by a condition on the page, and
+	// light-dark() by the reader's theme: with a URL in the value, which
+	// is chosen tells a server how the page outside the area is. No
+	// writer keeps the first; light-dark() is kept only without a URL.
+	conditionFunctions = "if( style("
+	themeFunction      = "light-dark("
 	// scriptFunctions run script in old browsers: no writer keeps them.
 	scriptFunctions = "expression("
 	// scriptProperties run script in old browsers: no writer keeps them.
@@ -184,7 +190,9 @@ func filterDeclaration(name cssToken, value []cssToken, o declOptions) (string, 
 		return "", false
 	}
 	text := strings.ToLower(cssUnescape(serialise(value)))
-	if containsAny(text, strings.Fields(scriptFunctions)) || containsAny(text, strings.Fields(loaderFunctions)) {
+	if containsAny(text, strings.Fields(scriptFunctions)) || containsAny(text, strings.Fields(loaderFunctions)) ||
+		holdsFunction(value, strings.Fields(conditionFunctions)) ||
+		holdsFunction(value, []string{themeFunction}) && strings.Contains(text, "url(") {
 		return "", false
 	}
 	loads := strings.Contains(text, "url(")
@@ -201,6 +209,14 @@ func filterDeclaration(name cssToken, value []cssToken, o declOptions) (string, 
 		}
 	}
 	return name.text + ":" + serialise(value), loads && o.site == siteFontFace && prop == "src"
+}
+
+// holdsFunction reports whether toks hold a function named one of
+// names, each with its (, in lower case after unescaping.
+func holdsFunction(toks []cssToken, names []string) bool {
+	return slices.ContainsFunc(toks, func(tk cssToken) bool {
+		return tk.kind == css.FunctionToken && slices.Contains(names, strings.ToLower(cssUnescape(tk.text)))
+	})
 }
 
 // plainTokens reports whether toks hold none of the tokens a kept value
