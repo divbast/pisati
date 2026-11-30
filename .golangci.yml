@@ -240,8 +240,9 @@ linters:
         # too, and these two rules hold it as the ones above hold
         # internal/outbound: the standard library, goja, which runs Temml,
         # and the four goldmark packages its extension is built from; in
-        # its tests, also its own package, goleak and goldmark's HTML
-        # renderer. The shell and tests rules leave it out, as they would
+        # its tests, also its own package, goleak, goldmark's HTML
+        # renderer and the renderer package whose context a node renderer
+        # takes. The shell and tests rules leave it out, as they would
         # refuse goja and goldmark: these two are stricter than both, and
         # keep the shell's ban on log.
         maths:
@@ -272,6 +273,7 @@ linters:
             - github.com/yuin/goldmark/v2/parser$
             - github.com/yuin/goldmark/v2/text$
             - github.com/yuin/goldmark/v2/util$
+            - github.com/yuin/goldmark/v2/renderer$
             - github.com/yuin/goldmark/v2/renderer/html$
             - go.uber.org/goleak
         shell:

@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-// Package maths holds Temml, the library that turns TeX into MathML,
-// and the stylesheet, fonts and image a page showing its MathML loads.
-//
 // cmd/gentemml copies Temml's files here from the temml package, and
 // latinmodernmath.woff2 is Temml's own copy of Latin Modern Math,
 // committed with its licence, README and manifest beside it.
+
 package maths
 
 import (
