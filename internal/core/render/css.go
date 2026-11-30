@@ -85,7 +85,11 @@ func (b BlogCSS) IsZero() bool {
 //     match could leave the area is removed.
 //   - @media, @supports, @container, @layer, @starting-style and @scope
 //     are kept, with the same rules inside; @scope's root and limit are
-//     rewritten as selectors are, and a missing root is .blog-area.
+//     rewritten as selectors are, and a missing root is .blog-area. A
+//     @container that asks for more than the nearest container's size
+//     is removed.
+//   - A selector keeps only the pseudo-classes and pseudo-elements on
+//     one list; one holding any other is removed.
 //   - @keyframes, @font-face, @counter-style and @font-palette-values are
 //     kept as they are, but those named pisati-…, with their
 //     declarations checked; every other at-rule is removed.
@@ -684,13 +688,7 @@ func (r *rewriter) atRule(p cssPlace) error {
 // groupRule reads the rest of the group rule name, whose { is read, at
 // place p, and writes it with the rules inside it rewritten.
 func (r *rewriter) groupRule(name string, prelude []cssToken, p cssPlace) error {
-	// A style() query matches by the custom properties of an element the
-	// area holds or of one outside it, so its rules could tell what the
-	// page holds outside the area, as readsOutside's selectors could.
-	if name == "starting-style" && len(prelude) > 0 ||
-		name == "container" && slices.ContainsFunc(prelude, func(tk cssToken) bool {
-			return tk.kind == css.FunctionToken && strings.ToLower(cssUnescape(tk.text)) == "style("
-		}) {
+	if name == "starting-style" && len(prelude) > 0 || name == "container" && !sizeQuery(prelude) {
 		return r.skipBlock()
 	}
 	head := "@" + name
@@ -709,6 +707,50 @@ func (r *rewriter) groupRule(name string, prelude []cssToken, p cssPlace) error 
 	}
 	r.write("}")
 	return nil
+}
+
+// The words a @container query that is kept may hold.
+const (
+	// sizeFeatures are the features of a container's size, with the
+	// min- and max- forms of those that take a range.
+	sizeFeatures = "width height inline-size block-size aspect-ratio orientation " +
+		"min-width max-width min-height max-height min-inline-size max-inline-size " +
+		"min-block-size max-block-size min-aspect-ratio max-aspect-ratio"
+	// sizeValues are the values orientation takes.
+	sizeValues = "portrait landscape"
+	// queryWords join and negate the conditions of a query.
+	queryWords = "and or not"
+)
+
+// sizeQuery reports whether prelude, a @container rule's, asks only for
+// the size of the nearest container: conditions in parentheses, each
+// holding only sizeFeatures, numbers, lengths and comparisons, joined by
+// queryWords. It returns false for any other, which could match by what
+// the page holds outside the area: one that names a container, which
+// may be one of Pisati's own around the area, and style(),
+// scroll-state() and anchored() queries, as for every other function.
+func sizeQuery(prelude []cssToken) bool {
+	depth, conditions := 0, 0
+	for _, tk := range prelude {
+		word := strings.ToLower(cssUnescape(tk.text))
+		switch {
+		case tk.kind == css.WhitespaceToken:
+		case tk.kind == css.LeftParenthesisToken:
+			depth++
+			conditions++
+		case tk.kind == css.RightParenthesisToken:
+			depth--
+		case tk.kind == css.IdentToken && slices.Contains(strings.Fields(queryWords), word):
+		case depth == 0:
+			return false
+		case tk.kind == css.IdentToken && slices.Contains(strings.Fields(sizeFeatures+" "+sizeValues), word),
+			tk.of(css.NumberToken, css.DimensionToken, css.ColonToken),
+			tk.kind == css.DelimToken && strings.Contains("<>=/", tk.text):
+		default:
+			return false
+		}
+	}
+	return conditions > 0
 }
 
 // scopeRule reads the rest of a @scope rule, whose { is read, and writes

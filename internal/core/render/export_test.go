@@ -67,3 +67,9 @@ func RefusedCounterStylesForTest() []string {
 	slices.Sort(c)
 	return c
 }
+
+// AllowedPseudosForTest returns the pseudo-classes and pseudo-elements
+// blog CSS may hold, sorted.
+func AllowedPseudosForTest() []string {
+	return sortedFields(allowedPseudos)
+}

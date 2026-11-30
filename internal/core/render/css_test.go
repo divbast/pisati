@@ -58,7 +58,7 @@ func TestRewriteScopesEverySelector(t *testing.T) {
 		{"nested under any element", ".a{* &{}}", ".blog-area .a{* &{}}"},
 		{"media", "@media (width>=40rem){p{}}", "@media (width>=40rem){.blog-area p{}}"},
 		{"media nested in media", "@media print{@media (x){:root{}}}", "@media print{@media (x){.blog-area{}}}"},
-		{"container", "@container x (width>1px){p{}}", "@container x (width>1px){.blog-area p{}}"},
+		{"container", "@container (width>1px){p{}}", "@container (width>1px){.blog-area p{}}"},
 		{"supports", "@supports (x:y){p{}}", "@supports (x:y){.blog-area p{}}"},
 		{"layer block", "@layer x{p{}}", "@layer x{.blog-area p{}}"},
 		{"layer statement", "@layer a,b;", "@layer a,b;"},
@@ -227,7 +227,11 @@ func TestRewriteValues(t *testing.T) {
 		{"background:element(#x)", drop, drop},
 		{"background:paint(x)", drop, drop},
 		{"background:\\69 mage-set(\"x.png\" 1x)", drop, drop},
-		{"--x:url(https://x/y.png)", drop, keep},
+		{"--x:url(https://x/y.png)", drop, drop},
+		{"-\\-x:url(https://x/y.png)", drop, drop},
+		{"--x:\"url(x)\"", drop, drop},
+		{"--x:image-set(\"a\" 1x)", drop, drop},
+		{"fill:url(https://x/a.svg#p)", drop, keep},
 		{"--x:url(x)", drop, drop},
 		{"--x:{a:b}", drop, drop},
 		{"content:\"url(x)\"", drop, drop},
@@ -425,11 +429,14 @@ func TestRewriteGolden(t *testing.T) {
 // cap is read in a bounded time and stack.
 func TestRewriteDeepNestingIsBounded(t *testing.T) {
 	t.Parallel()
-	for _, open := range []string{"a{", "a:b{", "--a:b{", "@media x{", "@scope{", "@unknown{", "("} {
+	for _, open := range []string{"a{", "a:b{", "--a:b{", "@media x{", "@scope{", "@unknown{", "(", "a:is(", ":not(", "@container ("} {
 		n := render.MaxCSSBytes / (len(open) + 1)
 		in := strings.Repeat(open, n) + strings.Repeat("}", n)
-		if open == "(" {
+		switch open {
+		case "(":
 			in = "p{x:" + strings.Repeat("(", n-4) + strings.Repeat(")", n-4) + "}"
+		case "a:is(", ":not(", "@container (":
+			in = strings.Repeat(open, n-1) + strings.Repeat(")", n-1) + "{}"
 		}
 		if _, err := render.RewriteCSS(in, render.TrustRich); err != nil && !errors.Is(err, render.ErrCSSSyntax) {
 			t.Errorf("RewriteCSS(%s nested %d deep) = %v", open, n, err)
@@ -445,7 +452,7 @@ var cssSeeds = []string{
 	"html body>main,:root .x,&,:scope{--a:1}",
 	".a{&:hover{x:y}.b &{}> c{}~ d{}:not(&){}}",
 	"body{& ~ p{}@media (x){& + p{color:red}}}",
-	"@media (width>=40rem){@supports (x:y){@layer a{@container b (width>1px){@starting-style{p{}}}}}}",
+	"@media (width>=40rem){@supports (x:y){@layer a{@container (width>1px){@starting-style{p{}}}}}}",
 	"@layer a,b;@scope (.x) to (.y){p{}:scope~q{}}@scope{color:red}",
 	"@import url(x);@charset \"x\";@namespace x;@property --x{}@page{}",
 	"@keyframes pisati-a{}@keyframes spin{from{x:url(y)}}@counter-style c{symbols:url(x)}",
@@ -466,13 +473,31 @@ var cssSeeds = []string{
 	"body{* ~ &{background:url(https://x/a)}* + &{}* || &{}&:nth-child(2){}&:empty{}}:root{* ~ &{}}html{&{* + &{}}}",
 	"@scope{* + :scope{}}@scope (:root){* ~ :scope{}:scope:first-child{}}",
 	"p{--u:url(https://x/a);background:light-dark(var(--u),none);--c:light-dark(red,blue);x:var(--u,url(https://x/a))}",
+	"body{&:not(:first-child){background:url(https://x/a)}&:is(:nth-child(2)){background:url(https://x/a)}}",
+	":root{&:not(:only-child){background:url(https://x/a)}}body{&:where(:last-child){background:url(https://x/a)}}",
+	"body{&:not(:first-of-type) p{background:url(https://x/a)}&:-moz-first-node{background:url(https://x/a)}}",
+	"@scope{:scope:not(:first-child){background:url(https://x/a)}}",
+	"@scope (:root){:scope:is(:last-child) p{background:url(https://x/a)}}",
+	"p{fill:light-dark(url(https://x/a),red);stroke:light-dark(red,url(https://x/a))}",
+	"p{--u:url(https://x/a);background:var(--color-rule,var(--u))}",
+	"p{--u:url(https://x/a);background:var(--color-rule) var(--u)}p{-\\-u:url(https://x/a);--v:image-set(\"a\" 1x)}",
+	"p{background:url(https://x/a) var(--color-rule)}",
+	"@container pisati-x (width>0){p{background:url(https://x/a)}}",
+	"@container scroll-state(stuck:top){p{background:url(https://x/a)}}",
+	"@container anchored(fallback:--a){p{background:url(https://x/a)}}",
+	"@container (min-width:40rem) and (orientation:landscape){p{}}.a{@container not (aspect-ratio>16/9){color:red}}",
+	"p:hover::before,a:not(.x):lang(de),p::-webkit-scrollbar,p:-webkit-any-link,p:is(:nth-child(2n+1)){}",
 }
 
 // FuzzRewriteCSS checks RewriteCSS's invariants on any input: it never
 // panics; it returns CSS or one of its errors, with a line inside the
 // input; the CSS it returns reads with no error in tdewolff's parser;
-// every rule in it matches only inside the blog's area; a safe writer's
-// loads no URL; and none holds @import, @property or -moz-binding.
+// every rule in it matches only inside the blog's area, and by nothing
+// outside it: its selectors hold only the listed pseudo-classes and
+// pseudo-elements, its @container rules ask for a size alone, and no
+// custom property, light-dark() or var() goes with a URL; a safe
+// writer's loads no URL; and none holds @import, @property or
+// -moz-binding.
 func FuzzRewriteCSS(f *testing.F) {
 	for _, s := range cssSeeds {
 		f.Add(s)
@@ -640,6 +665,17 @@ func checkUnknown(t *testing.T, out string, p *css.Parser, name string, here she
 		if !strings.HasPrefix(tokensText(prelude), "(.blog-area") || readsOutside(prelude) {
 			t.Fatalf("@scope %s in %q", tokensText(prelude), out)
 		}
+		depth := 0
+		for i, tk := range prelude {
+			if tk.TokenType == css.LeftParenthesisToken && depth == 0 {
+				for _, item := range splitTokens(argument(prelude, i)) {
+					if stray := strayPseudo(item, pseudoTop); stray != "" {
+						t.Fatalf("@scope %s holds %s in %q", tokensText(prelude), stray, out)
+					}
+				}
+			}
+			depth += tokenDepth(tk)
+		}
 		checkSheet(t, out, b.String(), sheetPlace{kind: sheetScoped, area: true})
 	case "@counter-style", "@font-palette-values":
 		if here.kind != sheetTop {
@@ -651,6 +687,9 @@ func checkUnknown(t *testing.T, out string, p *css.Parser, name string, here she
 			return tk.TokenType == css.FunctionToken && strings.EqualFold(render.UnescapeCSSForTest(string(tk.Data)), "style(")
 		}) {
 			t.Fatalf("%s %s in %q", name, tokensText(prelude), out)
+		}
+		if name == "@container" && !sizeQuery(prelude) {
+			t.Fatalf("@container %s asks for more than a size in %q", tokensText(prelude), out)
 		}
 		checkSheet(t, out, b.String(), here)
 	}
@@ -699,6 +738,9 @@ func checkSelectors(t *testing.T, out string, list []css.Token, here sheetPlace)
 		text := tokensText(item)
 		if readsOutside(item) {
 			t.Fatalf("selector %q reads outside the area in %q", text, out)
+		}
+		if stray := strayPseudo(splitStar(item), pseudoTop); stray != "" {
+			t.Fatalf("selector %q holds %s, which no blog CSS may, in %q", text, stray, out)
 		}
 		switch here.kind {
 		case sheetTop:
@@ -802,22 +844,26 @@ func splitStar(item []css.Token) []css.Token {
 
 // anchorStructural reports whether a compound of item holding an anchor
 // outside every function also holds a pseudo-class that tests the
-// element's place among its siblings.
+// element's place among its siblings or in the page, at any depth, as in
+// &:not(:first-child). Inside @scope, the :scope that is the anchor is
+// not counted.
 func anchorStructural(item []css.Token, here sheetPlace) bool {
+	names := strings.Fields(pseudoStructural)
 	for _, part := range compounds(item) {
 		anchored, structural := false, false
 		depth := 0
 		for j, tk := range part {
-			if depth == 0 && (tk.TokenType == css.DelimToken && strings.Contains(string(tk.Data), "&") ||
-				here.kind == sheetScoped && tk.TokenType == css.ColonToken && j+1 < len(part) &&
-					strings.EqualFold(render.UnescapeCSSForTest(string(part[j+1].Data)), "scope")) {
+			scope := depth == 0 && here.kind == sheetScoped && j > 0 && part[j-1].TokenType == css.ColonToken &&
+				(j < 2 || part[j-2].TokenType != css.ColonToken) &&
+				strings.EqualFold(render.UnescapeCSSForTest(string(tk.Data)), "scope")
+			switch {
+			case scope, depth == 0 && tk.TokenType == css.DelimToken && strings.Contains(string(tk.Data), "&"):
 				anchored = true
-			}
-			if depth == 0 && j > 0 && part[j-1].TokenType == css.ColonToken &&
-				(tk.TokenType == css.IdentToken || tk.TokenType == css.FunctionToken) {
-				name := strings.TrimSuffix(strings.ToLower(render.UnescapeCSSForTest(string(tk.Data))), "(")
-				structural = structural || name == "empty" || slices.ContainsFunc(
-					[]string{"nth-", "first-", "last-", "only-"},
+			case j > 0 && part[j-1].TokenType == css.ColonToken &&
+				(tk.TokenType == css.IdentToken || tk.TokenType == css.FunctionToken):
+				name := ":" + strings.ToLower(render.UnescapeCSSForTest(string(tk.Data)))
+				structural = structural || slices.Contains(names, name) || slices.ContainsFunc(
+					[]string{":nth-", ":first-child", ":first-of-", ":last-", ":only-"},
 					func(p string) bool { return strings.HasPrefix(name, p) })
 			}
 			depth += tokenDepth(tk)
@@ -827,6 +873,143 @@ func anchorStructural(item []css.Token, here sheetPlace) bool {
 		}
 	}
 	return false
+}
+
+// pseudoPlace is where the selector strayPseudo reads sits.
+type pseudoPlace uint8
+
+const (
+	// pseudoTop is a selector of a rule, or of @scope's root or limit.
+	pseudoTop pseudoPlace = iota
+	// pseudoArgument is an argument of :is() and the like.
+	pseudoArgument
+)
+
+// strayPseudo returns what sel, a selector at place, holds that no blog
+// CSS may: a pseudo-class or pseudo-element off the lists above, one
+// with an argument not of its kind, a combinator or a pseudo-element
+// inside :is() and the like, or a function or parenthesis after no
+// colon. It returns "" for none. It reads tdewolff's tokens, on its own.
+func strayPseudo(sel []css.Token, place pseudoPlace) string {
+	listed := func(list, name string) bool { return slices.Contains(strings.Fields(list), name) }
+	for i := 0; i < len(sel); i++ {
+		tk := sel[i]
+		_, joins := combinator(tk)
+		switch {
+		case tk.TokenType == css.LeftBracketToken:
+			inner := argument(sel, i)
+			if slices.ContainsFunc(inner, func(x css.Token) bool { return x.TokenType == css.ColonToken || tokenDepth(x) != 0 }) {
+				return "a colon or a block in " + tokensText(inner)
+			}
+			i += len(inner) + 1
+			continue
+		case tk.TokenType == css.FunctionToken || tk.TokenType == css.LeftParenthesisToken:
+			return string(tk.Data) + " after no colon"
+		case joins && place == pseudoArgument:
+			return "a combinator inside a function"
+		case tk.TokenType != css.ColonToken:
+			continue
+		case i+1 == len(sel):
+			return "a colon with no name"
+		}
+		next := sel[i+1]
+		name := ":" + strings.ToLower(render.UnescapeCSSForTest(string(next.Data)))
+		if next.TokenType == css.ColonToken {
+			if place != pseudoTop || i+2 >= len(sel) || sel[i+2].TokenType != css.IdentToken ||
+				!listed(pseudoElements, "::"+strings.ToLower(render.UnescapeCSSForTest(string(sel[i+2].Data)))) {
+				return "a pseudo-element after " + tokensText(sel[:i])
+			}
+			i += 2
+			continue
+		}
+		if next.TokenType == css.IdentToken {
+			if !listed(pseudoStates+" "+pseudoStructural, name) && (place != pseudoTop || !listed(pseudoLegacy, name)) {
+				return name
+			}
+			i++
+			continue
+		}
+		if next.TokenType != css.FunctionToken {
+			return "a colon before " + string(next.Data)
+		}
+		inner := argument(sel, i+1)
+		if stray := strayArgument(name, inner); stray != "" {
+			return stray
+		}
+		i += len(inner) + 2
+	}
+	return ""
+}
+
+// strayArgument returns what inner, the argument of the functional
+// pseudo-class name, holds that no blog CSS may, or name itself when it
+// is off the lists, or "" for none.
+func strayArgument(name string, inner []css.Token) string {
+	listed := func(list string) bool { return slices.Contains(strings.Fields(list), name) }
+	word := func(x css.Token) string { return strings.ToLower(render.UnescapeCSSForTest(string(x.Data))) }
+	switch {
+	case listed(pseudoLists):
+		for _, part := range splitTokens(inner) {
+			if stray := strayPseudo(part, pseudoArgument); stray != "" {
+				return stray
+			}
+		}
+	case listed(pseudoWords):
+		for _, x := range inner {
+			if !slices.Contains([]css.TokenType{css.IdentToken, css.StringToken, css.CommaToken, css.WhitespaceToken}, x.TokenType) {
+				return name + string(x.Data)
+			}
+		}
+	case listed(pseudoStructural):
+		for _, x := range inner {
+			switch {
+			case slices.Contains([]css.TokenType{css.NumberToken, css.DimensionToken, css.WhitespaceToken}, x.TokenType),
+				x.TokenType == css.DelimToken && (string(x.Data) == "+" || string(x.Data) == "-"),
+				x.TokenType == css.IdentToken && word(x) != "of":
+			default:
+				return name + string(x.Data)
+			}
+		}
+	default:
+		return name
+	}
+	return ""
+}
+
+// sizeQuery reports whether prelude, a @container rule's as tdewolff's
+// parser gives it, asks for the nearest container's size alone: every
+// name outside parentheses is and, or or not, and inside them there are
+// only the size features, numbers, lengths and comparisons.
+func sizeQuery(prelude []css.Token) bool {
+	inside := strings.Fields("and or not width height inline-size block-size aspect-ratio orientation min-width " +
+		"max-width min-height max-height min-inline-size max-inline-size min-block-size max-block-size " +
+		"min-aspect-ratio max-aspect-ratio portrait landscape")
+	depth, groups := 0, 0
+	for _, tk := range prelude {
+		word := strings.ToLower(render.UnescapeCSSForTest(string(tk.Data)))
+		is := func(kinds ...css.TokenType) bool { return slices.Contains(kinds, tk.TokenType) }
+		switch {
+		case is(css.WhitespaceToken, css.RightParenthesisToken):
+		case is(css.LeftParenthesisToken):
+			groups++
+		case is(css.IdentToken):
+			if depth == 0 && !slices.Contains([]string{"and", "or", "not"}, word) || !slices.Contains(inside, word) {
+				return false
+			}
+		case is(css.NumberToken, css.DimensionToken, css.ColonToken):
+			if depth == 0 {
+				return false
+			}
+		case is(css.DelimToken):
+			if depth == 0 || !slices.Contains([]string{"<", ">", "=", "/"}, word) {
+				return false
+			}
+		default:
+			return false
+		}
+		depth += tokenDepth(tk)
+	}
+	return groups > 0
 }
 
 // compounds returns item split at each combinator outside every block.
@@ -844,13 +1027,24 @@ func compounds(item []css.Token) [][]css.Token {
 }
 
 // checkValue fails t unless value, the tokens of property name's value,
-// holds no if() or style(), light-dark() only in a colour property, and
-// no var() whose fallback loads a URL.
+// holds no if() or style(), light-dark() only in a colour property and
+// beside no URL, no var() beside a URL or with a fallback that loads
+// one, and, in a custom property, no URL and no function that loads.
 func checkValue(t *testing.T, out, name string, value []css.Token) {
 	t.Helper()
 	prop := strings.ToLower(render.UnescapeCSSForTest(name))
-	colour := !strings.HasPrefix(prop, "--") &&
+	custom := strings.HasPrefix(prop, "--")
+	colour := !custom &&
 		(prop == "color" || prop == "fill" || prop == "stroke" || strings.HasSuffix(prop, "-color"))
+	text := strings.ToLower(render.UnescapeCSSForTest(tokensText(value)))
+	loads := strings.Contains(text, "url(")
+	if custom {
+		for _, f := range []string{"url(", "image(", "image-set(", "cross-fade(", "element(", "src(", "paint("} {
+			if strings.Contains(text, f) {
+				t.Fatalf("the custom property %s holds %s in %q", prop, f, out)
+			}
+		}
+	}
 	for i, tk := range value {
 		if tk.TokenType != css.FunctionToken {
 			continue
@@ -860,6 +1054,10 @@ func checkValue(t *testing.T, out, name string, value []css.Token) {
 			t.Fatalf("%s in %s in %q", fn, prop, out)
 		case fn == "light-dark(" && !colour:
 			t.Fatalf("light-dark() in %s in %q", prop, out)
+		case fn == "light-dark(" && loads:
+			t.Fatalf("light-dark() beside a URL in %s in %q", prop, out)
+		case fn == "var(" && loads:
+			t.Fatalf("var() beside a URL in %s in %q", prop, out)
 		case fn == "var(":
 			parts := splitTokens(argument(value, i))
 			for _, part := range parts[1:] {
@@ -1066,7 +1264,7 @@ func TestRewriteEdges(t *testing.T) {
 		{"a || b{}.a{& || b{}}", ".blog-area a||b{}.blog-area .a{&||b{}}"},
 		{"body{& || b{}}", ".blog-area{}"},
 		{"p{--x:a{b}c}", ".blog-area p{}"},
-		{"a{b:c}d:e{}", ".blog-area a{b:c}.blog-area d:e{}"},
+		{"a{b:c}d:hover{}", ".blog-area a{b:c}.blog-area d:hover{}"},
 		{"@layer;", ""},
 		{"p{color:red;@import x;color:blue}", ".blog-area p{color:red;color:blue}"},
 		{"p{@media (x){a:b;@import y;c:d}}", ".blog-area p{@media (x){&{a:b;c:d}}}"},
@@ -1132,7 +1330,6 @@ func TestRewriteDropsSelectorsThatReadOutside(t *testing.T) {
 		{"body{&:nth-child(1 of .preview-bar ~ *){background:url(https://x/a)}}", ".blog-area{}"},
 		{"@container style(--x: a){p{background:url(https://x/a)}}q{}", ".blog-area q{}"},
 		{"@container x (width>1px) and style(--x: a){p{}}", ""},
-		{"@container x (width>1px){p{}}", "@container x (width>1px){.blog-area p{}}"},
 		{"p:has(a){}", ""},
 		{"p:HAS(a){}", ""},
 		{"p:h\\61s(a){}", ""},
@@ -1356,7 +1553,7 @@ func TestRewriteDropsConditionalValues(t *testing.T) {
 // TestRewriteDropsSiblingsOfTheArea checks that, under a parent that
 // may be the area itself, no nested or scoped selector reaches the
 // area's siblings before its anchor, or tests the area's place among
-// them.
+// them, however deep in :not() and the like.
 func TestRewriteDropsSiblingsOfTheArea(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ in, want string }{
@@ -1373,6 +1570,21 @@ func TestRewriteDropsSiblingsOfTheArea(t *testing.T) {
 		{"body{&:hover{}&.x{}* &{}* > &{}}", ".blog-area{&:hover{}&.x{}* &{}*>&{}}"},
 		{".a{* ~ &{}* + &{}&:nth-child(2){}&:first-child{}}", ".blog-area .a{*~&{}*+&{}&:nth-child(2){}&:first-child{}}"},
 		{"body{& > p:first-child{}}", ".blog-area{&>p:first-child{}}"},
+		{"body{&:not(:first-child){background:url(https://x/a)}}", ".blog-area{}"},
+		{"body{&:is(:nth-child(2)){background:url(https://x/a)}}", ".blog-area{}"},
+		{":root{&:not(:only-child){background:url(https://x/a)}}", ".blog-area{}"},
+		{"body{&:where(:last-child){background:url(https://x/a)}}", ".blog-area{}"},
+		{"body{&:not(:first-of-type) p{background:url(https://x/a)}}", ".blog-area{}"},
+		{"@scope{:scope:not(:first-child){background:url(https://x/a)}}", "@scope (.blog-area){}"},
+		{"@scope (:root){:scope:is(:last-child) p{background:url(https://x/a)}}", "@scope (.blog-area){}"},
+		{"body{&:-moz-first-node{background:url(https://x/a)}}", ".blog-area{}"},
+		{"body{&:not(:is(:where(:empty))){}&:matches(.x,:NTH-CHILD(2)){}&:not(:f\\69rst-child){}}", ".blog-area{}"},
+		{"body{&:root{}&:scope{}&:not(:root){}&:is(:scope){}}", ".blog-area{}"},
+		{"@scope (.x){:scope:not(:scope){}:scope:is(:root){}&:not(:last-child){}}", "@scope (.blog-area .x){}"},
+		{"body{&:not(.x):hover{}& p:not(:first-child){}&>:is(:last-child){}}", ".blog-area{&:not(.x):hover{}& p:not(:first-child){}&>:is(:last-child){}}"},
+		{".a{&:not(:first-child){}&:is(:nth-child(2)) p{}}", ".blog-area .a{&:not(:first-child){}&:is(:nth-child(2)) p{}}"},
+		{"p:not(:first-child){}", ".blog-area p:not(:first-child){}"},
+		{"@scope (.x){:scope>p:not(:first-child){}}", "@scope (.blog-area .x){:scope>p:not(:first-child){}}"},
 	} {
 		t.Run(tc.in, func(t *testing.T) {
 			t.Parallel()
@@ -1386,8 +1598,9 @@ func TestRewriteDropsSiblingsOfTheArea(t *testing.T) {
 }
 
 // TestRewriteLightDarkAndFallbacks checks that light-dark() is kept only
-// in a colour property, where no value loads a URL, and that a var()
-// whose fallback loads one is removed.
+// in a colour property and beside no URL, that var() is kept beside no
+// URL, in its fallback or after it, and that no custom property holds
+// one for var() to stand for.
 func TestRewriteLightDarkAndFallbacks(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -1403,6 +1616,15 @@ func TestRewriteLightDarkAndFallbacks(t *testing.T) {
 		{"outline-color:LIGHT-DARK(red,blue)", true},
 		{"fill:light-dark(red,blue)", true},
 		{"stroke:light-dark(red,blue)", true},
+		{"fill:light-dark(url(https://x/a),red)", false},
+		{"stroke:light-dark(red,url(https://x/a))", false},
+		{"fill:LIGHT-DARK(red,blue) url(https://x/a)", false},
+		{"color:light-dark(red,blue) url(https://x/a)", false},
+		{"background:url(https://x/a) var(--color-rule)", false},
+		{"background:var(--c,red) url(https://x/a)", false},
+		{"border-image:url(https://x/a) 30 VAR(--w)", false},
+		{"--x:var(--y)", true},
+		{"-\\-a-color:light-dark(red,blue)", false},
 		{"accent-color:light-dark(red,blue)", true},
 		{"background:var(--u,url(https://x/a))", false},
 		{"background:var(--u, red, url(https://x/a))", false},
@@ -1420,8 +1642,157 @@ func TestRewriteLightDarkAndFallbacks(t *testing.T) {
 			t.Errorf("RewriteCSS(%q) = %q, want %q", tc.decl, got, want)
 		}
 	}
-	const probe = "p{--u:url(https://x/a);background:light-dark(var(--u),none)}"
-	if got, want := rewrite(t, probe, render.TrustRich).Text(), layered(".blog-area p{--u:url(https://x/a)}"); got != want {
-		t.Errorf("RewriteCSS(%q) = %q, want %q", probe, got, want)
+	for _, tc := range []struct{ in, want string }{
+		{"p{--u:url(https://x/a);background:light-dark(var(--u),none)}", ".blog-area p{}"},
+		{"p{--u:url(https://x/a);background:var(--color-rule,var(--u))}", ".blog-area p{background:var(--color-rule,var(--u))}"},
+		{"p{--u:url(https://x/a);background:var(--color-rule) var(--u)}", ".blog-area p{background:var(--color-rule) var(--u)}"},
+		{"@keyframes a{from{--u:url(https://x/a)}}", "@keyframes a{from{}}"},
+	} {
+		if got := rewrite(t, tc.in, render.TrustRich).Text(); got != layered(tc.want) {
+			t.Errorf("RewriteCSS(%q) = %q, want %q", tc.in, got, layered(tc.want))
+		}
+	}
+}
+
+// The pseudo-classes and pseudo-elements blog CSS may hold, as these
+// tests and the fuzz target know them, apart from the rewriter's list:
+// each as it is written, in lower case, a functional one with its (.
+const (
+	// pseudoStates test the element's own state.
+	pseudoStates = ":hover :active :focus :focus-visible :focus-within :link :visited :any-link :target " +
+		":checked :disabled :enabled :required :optional :valid :invalid :in-range :out-of-range " +
+		":placeholder-shown :read-only :read-write :default :indeterminate :open"
+	// pseudoWords take words: a language, or a direction.
+	pseudoWords = ":lang( :dir("
+	// pseudoLists take selectors, each with no combinator.
+	pseudoLists = ":is( :where( :not( :matches("
+	// pseudoStructural test the element's place in the page.
+	pseudoStructural = ":nth-child( :nth-last-child( :nth-of-type( :nth-last-of-type( :first-child :last-child " +
+		":only-child :first-of-type :last-of-type :only-of-type :empty :root :scope"
+	// pseudoElements are the pseudo-elements.
+	pseudoElements = "::before ::after ::marker ::placeholder ::selection ::first-line ::first-letter ::backdrop " +
+		"::file-selector-button"
+	// pseudoLegacy are the pseudo-elements CSS 2 wrote with one colon.
+	pseudoLegacy = ":before :after :first-line :first-letter"
+	// pseudoAll is every one of them.
+	pseudoAll = pseudoStates + " " + pseudoWords + " " + pseudoLists + " " + pseudoStructural + " " +
+		pseudoElements + " " + pseudoLegacy
+)
+
+// TestAllowedPseudos checks the rewriter's list of pseudo-classes and
+// pseudo-elements is exactly the one above.
+func TestAllowedPseudos(t *testing.T) {
+	t.Parallel()
+	want := strings.Fields(pseudoAll)
+	slices.Sort(want)
+	if got := render.AllowedPseudosForTest(); !slices.Equal(got, want) {
+		t.Errorf("blog CSS may hold\n%q\nwant\n%q", got, want)
+	}
+}
+
+// TestRewriteKeepsOnlyListedPseudos checks that a selector keeps a
+// pseudo-class or pseudo-element only when it is on the list, and that
+// one with any other, a vendor's own among them, is removed.
+func TestRewriteKeepsOnlyListedPseudos(t *testing.T) {
+	t.Parallel()
+	arguments := map[string]string{
+		":lang(": "de", ":dir(": "rtl", ":is(": ".a,:hover", ":where(": ":focus", ":not(": ".a", ":matches(": "a",
+		":nth-child(": "2n+1", ":nth-last-child(": "-n + 3", ":nth-of-type(": "odd", ":nth-last-of-type(": "2",
+	}
+	for pseudo := range strings.FieldsSeq(pseudoAll) {
+		sel := "p" + pseudo
+		if strings.HasSuffix(pseudo, "(") {
+			arg, ok := arguments[pseudo]
+			if !ok {
+				t.Fatalf("no argument to test %s with", pseudo)
+			}
+			sel += arg + ")"
+		}
+		for _, in := range []string{sel + "{}", strings.ToUpper(sel[:len("p"+pseudo)]) + sel[len("p"+pseudo):] + "{}"} {
+			if got, want := rewrite(t, in, render.TrustSafe).Text(), layered(".blog-area "+in); got != want {
+				t.Errorf("RewriteCSS(%q) = %q, want %q", in, got, want)
+			}
+		}
+	}
+	for _, tc := range []struct{ in, want string }{
+		{"p:h\\6fver{}", ".blog-area p:h\\6fver{}"},
+		{"p:hover::before,a:not(.x):lang(\"de-*\", fr){}", ".blog-area p:hover::before,.blog-area a:not(.x):lang(\"de-*\", fr){}"},
+		{"p:not(:is(:hover,:where(.a:focus))){}", ".blog-area p:not(:is(:hover,:where(.a:focus))){}"},
+		{"a[href$=\":x\"]:visited{}", ".blog-area a[href$=\":x\"]:visited{}"},
+		{".a{&:hover::after{}&:is(.b,:focus){}}", ".blog-area .a{&:hover::after{}&:is(.b,:focus){}}"},
+		{"a,p:-moz-first-node{}", ".blog-area a{}"},
+		{".a{&:-moz-first-node{}b:-moz-last-node{}}", ".blog-area .a{}"},
+		{"@scope (.x:-moz-first-node){p{}}", ""},
+		{"@scope (.x) to (.y:current){p{}}", ""},
+		{"@scope (.x){p:-moz-first-node{}:scope:fullscreen{}}", "@scope (.blog-area .x){}"},
+	} {
+		want := ""
+		if tc.want != "" {
+			want = layered(tc.want)
+		}
+		if got := rewrite(t, tc.in, render.TrustSafe).Text(); got != want {
+			t.Errorf("RewriteCSS(%q) = %q, want %q", tc.in, got, want)
+		}
+	}
+	for _, sel := range []string{
+		"p:-moz-first-node", "p:-moz-last-node", "p:-moz-only-whitespace", "p:-webkit-any-link", "p:-moz-any(.a)",
+		"p:-webkit-any(.a)", "p:-webkit-autofill", "p::-webkit-scrollbar", "p::-moz-selection", "p::-webkit-input-placeholder",
+		"p:has(a)", "p:host", "p:host(.a)", "p:host-context(.a)", "p:current", "p:past", "p:future", "p:playing",
+		"p:fullscreen", "p:modal", "p:popover-open", "p:defined", "p:autofill", "p:user-invalid", "p:state(x)",
+		"p:local-link", "p:target-within", "p:blank", "p:nth-col(2)", "p:first", "p:last-node", "p:unknown",
+		"p::part(x)", "p::slotted(a)", "p::highlight(x)", "p::view-transition", "p::view-transition-old(x)", "p::cue",
+		"p::target-text", "p::spelling-error", "p::details-content", "p::scroll-marker", "p::unknown",
+		"p::before(x)", "p:before(x)", "p:hover(x)", "p:lang", "p:not", "p:nth-child", "p:is(::before)", "p:not(:before)",
+		"p:not(:-moz-first-node)", "p:is(.a,:where(:not(:current)))", "p:is(:has(a))", "p:lang(var(--x))", "p:lang(de(x))",
+		"p:dir(1)", "p:nth-child(2 of .x)", "p:nth-child(var(--x))", "p:nth-child(2n+1, 3)", "p:nth-of-type(\"2\")",
+		"p: hover", "p:::before", "p::", "p:", "p:hover:", "p::before::unknown", "p:is(.a .b)", "p:is(.a>.b)", "p:not(+ a)",
+		"p:is(a,b c)", "p:where(.a||.b)", "p is(.a)", "p(.a)", "p:is((.a))", "p[x=(a)]", "p[x:hover]",
+	} {
+		for _, in := range []string{sel + "{}", "a{" + sel + "{}}", "body{&" + sel[1:] + "{}}", "@scope (.x){" + sel + "{}}", "@scope (" + sel + "){a{}}"} {
+			got := rewrite(t, in+"q{}", render.TrustRich).Text()
+			if strings.Contains(got, sel[1:]) || !strings.HasSuffix(got, ".blog-area q{}}") {
+				t.Errorf("RewriteCSS(%q) = %q, want the selector removed", in, got)
+			}
+		}
+	}
+}
+
+// TestRewriteContainerQueries checks that @container keeps a query of
+// the nearest container's size alone: one that names a container, or
+// asks for its style, its scroll state or its anchoring, is removed.
+func TestRewriteContainerQueries(t *testing.T) {
+	t.Parallel()
+	for _, prelude := range []string{
+		"(width>1px)", "(min-width:40rem)", "(max-height:10em)", "(inline-size>=30em)", "(block-size<=10em)",
+		"(aspect-ratio>16/9)", "(min-aspect-ratio:1/1)", "(orientation:landscape)", "(ORIENTATION:Portrait)", "(width)",
+		"(10em<width<=20em)", "not (height<10em)", "(width>1px) and (height>1px)", "(width>1px) or (orientation:portrait)",
+		"((width>1px) and (height>1px)) or (not (inline-size>2em))", "(w\\69 dth>1px)",
+	} {
+		in := "@container " + prelude + "{p{color:red}}"
+		if got, want := rewrite(t, in, render.TrustSafe).Text(), layered("@container "+prelude+"{.blog-area p{color:red}}"); got != want {
+			t.Errorf("RewriteCSS(%q) = %q, want %q", in, got, want)
+		}
+		in = ".a{@container " + prelude + "{color:red}}"
+		if got, want := rewrite(t, in, render.TrustSafe).Text(), layered(".blog-area .a{@container "+prelude+"{&{color:red}}}"); got != want {
+			t.Errorf("RewriteCSS(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, prelude := range []string{
+		"pisati-x (width>0)", "x (width>1px)", "sidebar", "scroll-state(stuck:top)", "anchored(fallback:--a)",
+		"style(--x:a)", "(width>1px) and style(--x:a)", "(width>1px) and scroll-state(snapped:x)", "x scroll-state(stuck:top)",
+		"(--x:a)", "(scroll-state:x)", "(color:red)", "(width>var(--x))", "(width>calc(1px + 1em))", "(width>1px),(height>1px)",
+		"(width>50%)", "width>1px", "not", "", "(width>1px) x", "none (width>1px)", "(width>1px) and x (height>1px)",
+		"[width>1px]", "(width:\"1px\")", "(width>1px) and (pisati-x)",
+	} {
+		for _, in := range []string{
+			"@container " + prelude + "{p{background:url(https://x/a)}}q{}",
+			"@media print{@container " + prelude + "{p{}}}q{}",
+			"q{@container " + prelude + "{color:red}}",
+		} {
+			got := rewrite(t, in, render.TrustRich).Text()
+			if strings.Contains(strings.ToLower(got), "@container") || !strings.Contains(got, ".blog-area q{") {
+				t.Errorf("RewriteCSS(%q) = %q, want the @container removed", in, got)
+			}
+		}
 	}
 }

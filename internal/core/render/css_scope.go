@@ -21,18 +21,37 @@ const (
 	areaClasses = "root scope"
 )
 
-// The selector functions whose conditions are matched against elements
-// other than the subject and the compounds before it: a rule holding one
-// could match or not by what the page holds outside the area, and with
-// url() send that to a server. No writer keeps them.
+// The pseudo-classes and pseudo-elements a kept selector may hold, each
+// as it is written, in lower case, a functional one with its (. A
+// selector holding any other is removed, a browser's own (-moz-…,
+// -webkit-…) among them: what a pseudo-class not listed here tests,
+// such as :has() or :host, may be outside the area, and a rule that
+// matches by it could, with url(), send that to a server.
 const (
-	// outsideFunctions always look outside: :has() at later siblings and
-	// descendants, :host(), :host-context() and ::part() across shadow
-	// trees.
-	outsideFunctions = "has( host( host-context( part("
-	// listFunctions take a selector list; one holding a combinator
-	// reaches the ancestors and siblings of the element they test.
-	listFunctions = "is( where( not( matches( -webkit-any( -moz-any("
+	// statePseudos test the element's own state.
+	statePseudos = ":hover :active :focus :focus-visible :focus-within :link :visited :any-link :target " +
+		":checked :disabled :enabled :required :optional :valid :invalid :in-range :out-of-range " +
+		":placeholder-shown :read-only :read-write :default :indeterminate :open"
+	// wordPseudos take words: a language, or a direction.
+	wordPseudos = ":lang( :dir("
+	// listPseudos take selectors, each kept only with no combinator,
+	// which would reach the ancestors and siblings of the element they
+	// test, and with no pseudo-class but these.
+	listPseudos = ":is( :where( :not( :matches("
+	// structuralPseudos test the element's place among its siblings or
+	// in the page. On the area itself that place is outside the area,
+	// so nestedSelector removes them there.
+	structuralPseudos = ":nth-child( :nth-last-child( :nth-of-type( :nth-last-of-type( :first-child :last-child " +
+		":only-child :first-of-type :last-of-type :only-of-type :empty :root :scope"
+	// elementPseudos are the pseudo-elements.
+	elementPseudos = "::before ::after ::marker ::placeholder ::selection ::first-line ::first-letter ::backdrop " +
+		"::file-selector-button"
+	// legacyElements are the pseudo-elements CSS 2 wrote with one colon,
+	// as browsers still read them.
+	legacyElements = ":before :after :first-line :first-letter"
+	// allowedPseudos is the whole list.
+	allowedPseudos = statePseudos + " " + wordPseudos + " " + listPseudos + " " + structuralPseudos + " " +
+		elementPseudos + " " + legacyElements
 )
 
 // complexSelector is one selector of a list: its compound selectors and
@@ -180,7 +199,7 @@ func selectorList(prelude []cssToken, one func([]cssToken) (string, areaReach, b
 	var kept []string
 	reach := areaInside
 	for _, item := range splitList(prelude) {
-		if readsOutside(item) {
+		if !pseudosAllowed(item) {
 			continue
 		}
 		s, r, ok := one(item)
@@ -270,7 +289,7 @@ func anchors(part []cssToken, p cssPlace) (bool, bool) {
 // compound but * comes before its first anchor. When the anchor may be
 // the area, it is removed too when a sibling combinator comes before
 // the first anchor, or an anchor's compound tests its place among its
-// siblings.
+// siblings or in the page, however deep in :not() and the like.
 func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 	c, ok := splitComplex(item)
 	if !ok {
@@ -313,15 +332,15 @@ func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 	if p.reach == areaMaybe {
 		// When the anchor may be the area, a sibling combinator before
 		// it reaches the area's earlier siblings, and a structural
-		// pseudo-class on it tests the area's place among them: both
-		// are outside the area.
+		// pseudo-class on it, or inside :not() and the like on it, tests
+		// the area's place among them: both are outside the area.
 		for _, comb := range c.combs[:first] {
 			if !descends(comb) {
 				return "", areaInside, false
 			}
 		}
 		for _, part := range c.parts {
-			if top, _ := anchors(part, p); top && structural(part) {
+			if top, _ := anchors(part, p); top && structural(part, p) {
 				return "", areaInside, false
 			}
 		}
@@ -417,60 +436,154 @@ func group(toks []cssToken, i int) ([]cssToken, int) {
 	return toks[i+1:], len(toks)
 }
 
-// readsOutside reports whether item, one selector, holds a condition
-// matched against elements other than its subject and its compounds:
-// one of outsideFunctions, :host, :nth-child() or :nth-last-child() with
-// "of", or one of listFunctions with a combinator in its argument.
-func readsOutside(item []cssToken) bool {
-	for i, tk := range item {
-		name := strings.ToLower(cssUnescape(tk.text))
+// pseudoFrame is what the tokens pseudosAllowed reads are inside.
+type pseudoFrame uint8
+
+const (
+	// frameSelector is the selector itself.
+	frameSelector pseudoFrame = iota
+	// frameList is the argument of one of listPseudos.
+	frameList
+	// frameWords is the argument of one of wordPseudos.
+	frameWords
+	// frameNth is the argument of an :nth-…() of structuralPseudos.
+	frameNth
+	// frameAttribute is an attribute selector, from [ to ].
+	frameAttribute
+)
+
+// pseudoScan is where pseudosAllowed is in one frame.
+type pseudoScan struct {
+	frame pseudoFrame
+	// compound is whether the selector being read in a frameList holds
+	// a token yet, and spaced whether white space follows it: a token
+	// after that would be joined to it by the descendant combinator.
+	compound, spaced bool
+}
+
+// pseudosAllowed reports whether item, one selector, holds only the
+// pseudo-classes and pseudo-elements of allowedPseudos, each with an
+// argument of its kind: selectors with no combinator for listPseudos,
+// names and strings for wordPseudos, and an An+B with no "of" for the
+// :nth-…() ones. A pseudo-element is allowed only outside every
+// function. It also returns false for a function or a parenthesis that
+// follows no colon, which no selector holds. It reads item once, however
+// deep its functions are.
+func pseudosAllowed(item []cssToken) bool {
+	stack := []pseudoScan{{frame: frameSelector}}
+	for i := 0; i < len(item); i++ {
+		tk := item[i]
+		top := &stack[len(stack)-1]
 		switch {
-		case tk.kind == css.IdentToken && name == "host" && i > 0 && item[i-1].kind == css.ColonToken:
-			return true
-		case tk.kind != css.FunctionToken:
-		case slices.Contains(strings.Fields(outsideFunctions), name):
-			return true
-		case strings.HasPrefix(name, "nth-"):
-			inner, _ := group(item, i)
-			if slices.ContainsFunc(inner, func(a cssToken) bool {
-				return a.kind == css.IdentToken && strings.ToLower(cssUnescape(a.text)) == "of"
-			}) {
-				return true
+		case top.frame == frameAttribute && tk.kind == css.RightBracketToken,
+			top.frame != frameAttribute && top.frame != frameSelector && tk.kind == css.RightParenthesisToken:
+			stack = stack[:len(stack)-1]
+			continue
+		case isCloser(tk.kind):
+			return false
+		}
+		switch top.frame {
+		case frameAttribute:
+			// An attribute selector holds no block and no colon.
+			if _, opens := closer(tk); opens || tk.kind == css.ColonToken {
+				return false
 			}
-		case slices.Contains(strings.Fields(listFunctions), name):
-			inner, _ := group(item, i)
-			for _, arg := range splitList(inner) {
-				// An argument that is no selector, such as a lone +, is
-				// refused too, as it can't be shown to hold no combinator.
-				c, ok := splitComplex(arg)
-				if !ok && len(trimSpace(arg)) > 0 || len(c.parts) > 1 || c.lead != "" {
-					return true
-				}
+		case frameWords:
+			if !tk.of(css.IdentToken, css.StringToken, css.CommaToken, css.WhitespaceToken) {
+				return false
+			}
+		case frameNth:
+			if !nthToken(tk) {
+				return false
+			}
+		case frameSelector, frameList:
+			opened, read, ok := top.selectorToken(item[i:])
+			if !ok {
+				return false
+			}
+			i += read - 1
+			if opened != frameSelector {
+				stack = append(stack, pseudoScan{frame: opened})
 			}
 		}
 	}
-	return false
+	return len(stack) == 1
 }
 
-// structuralPrefixes and structuralClasses name the pseudo-classes that
-// test an element's place among its siblings.
-const (
-	structuralPrefixes = "nth- first- last- only-"
-	structuralClasses  = "empty"
-)
+// nthToken reports whether tk may stand in the argument of an :nth-…()
+// pseudo-class: part of An+B, such as 2n, + and 1, or even, but never
+// "of", which is followed by a selector matched against the siblings.
+func nthToken(tk cssToken) bool {
+	switch {
+	case tk.of(css.NumberToken, css.DimensionToken, css.WhitespaceToken),
+		tk.is(css.DelimToken, "+"), tk.is(css.DelimToken, "-"):
+		return true
+	}
+	return tk.kind == css.IdentToken && strings.ToLower(cssUnescape(tk.text)) != "of"
+}
 
-// structural reports whether part, a compound, holds a pseudo-class
-// that tests the element's place among its siblings, such as
-// :nth-child() or :first-child, outside every block in it.
-func structural(part []cssToken) bool {
+// selectorToken reads the token rest starts with, in a selector or the
+// argument of one of listPseudos, with the name after it when it is a
+// colon. It returns the frame they open, or frameSelector when they
+// open none; how many tokens it read; and false when a kept selector
+// can't hold them.
+func (s *pseudoScan) selectorToken(rest []cssToken) (pseudoFrame, int, bool) {
+	tk := rest[0]
+	if s.frame == frameList {
+		switch {
+		case tk.kind == css.WhitespaceToken:
+			s.spaced = s.compound
+			return frameSelector, 1, true
+		case tk.kind == css.CommaToken:
+			s.compound, s.spaced = false, false
+			return frameSelector, 1, true
+		case s.spaced || combinatorOf(tk) != "":
+			return frameSelector, 0, false
+		}
+		s.compound = true
+	}
+	switch {
+	case tk.kind == css.LeftBracketToken:
+		return frameAttribute, 1, true
+	case tk.of(css.FunctionToken, css.LeftParenthesisToken, css.LeftBraceToken):
+		return frameSelector, 0, false
+	case tk.kind != css.ColonToken:
+		return frameSelector, 1, true
+	case len(rest) < 2:
+		return frameSelector, 0, false
+	}
+	name := ":" + strings.ToLower(cssUnescape(rest[1].text))
+	listed := func(list string) bool { return slices.Contains(strings.Fields(list), name) }
+	switch {
+	case rest[1].kind == css.ColonToken:
+		ok := s.frame == frameSelector && len(rest) > 2 && rest[2].kind == css.IdentToken &&
+			slices.Contains(strings.Fields(elementPseudos), "::"+strings.ToLower(cssUnescape(rest[2].text)))
+		return frameSelector, 3, ok
+	case rest[1].kind == css.IdentToken:
+		return frameSelector, 2, listed(statePseudos+" "+structuralPseudos) || s.frame == frameSelector && listed(legacyElements)
+	case rest[1].kind != css.FunctionToken:
+	case listed(listPseudos):
+		return frameList, 2, true
+	case listed(wordPseudos):
+		return frameWords, 2, true
+	case listed(structuralPseudos):
+		return frameNth, 2, true
+	}
+	return frameSelector, 0, false
+}
+
+// structural reports whether part, a compound that holds an anchor at
+// p, also holds one of structuralPseudos, at any depth, as in
+// &:not(:first-child). The :scope that is itself the anchor, outside
+// every block inside @scope, is not counted.
+func structural(part []cssToken, p cssPlace) bool {
 	depth := 0
 	for i, tk := range part {
-		if depth == 0 && i > 0 && part[i-1].kind == css.ColonToken &&
-			(tk.kind == css.IdentToken || tk.kind == css.FunctionToken) {
-			name := strings.TrimSuffix(strings.ToLower(cssUnescape(tk.text)), "(")
-			if name == structuralClasses || slices.ContainsFunc(strings.Fields(structuralPrefixes), func(p string) bool {
-				return strings.HasPrefix(name, p)
-			}) {
+		if i > 0 && part[i-1].kind == css.ColonToken && tk.of(css.IdentToken, css.FunctionToken) {
+			name := ":" + strings.ToLower(cssUnescape(tk.text))
+			anchor := depth == 0 && name == ":scope" && (p.kind == placeScoped || p.kind == placeScopeRoot) &&
+				(i < 2 || part[i-2].kind != css.ColonToken)
+			if !anchor && slices.Contains(strings.Fields(structuralPseudos), name) {
 				return true
 			}
 		}

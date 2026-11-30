@@ -22,13 +22,20 @@ const (
 	// conditionFunctions choose a value by a condition on the page, and
 	// light-dark() by the reader's theme: with a URL in the value, which
 	// is chosen tells a server how the page outside the area is. No
-	// writer keeps the first; light-dark() is kept only without a URL.
+	// writer keeps the first; light-dark() is kept only without a URL,
+	// in colourProperties.
 	conditionFunctions = "if( style("
 	themeFunction      = "light-dark("
-	// colourProperties take light-dark(): they take colours alone, so
-	// no value of theirs loads a URL, as other properties' could
-	// through var(). Every property whose name ends in -color does too.
+	// colourProperties take light-dark(): they take a colour, as every
+	// property whose name ends in -color does. fill and stroke take a
+	// URL too, so light-dark() is kept in none of them beside one.
 	colourProperties = "color fill stroke"
+	// substitutionFunction stands for a custom property's value, which
+	// may be one the page sets outside the area: a declaration holding
+	// it is valid or not by that value, so one that also loads a URL
+	// would tell a server of it. No writer keeps the two together, and
+	// no custom property holds a URL for it to stand for.
+	substitutionFunction = "var("
 	// scriptFunctions run script in old browsers: no writer keeps them.
 	scriptFunctions = "expression("
 	// scriptProperties run script in old browsers: no writer keeps them.
@@ -181,26 +188,31 @@ func (r *rewriter) value(name cssToken) ([]cssToken, bool, error) {
 
 // filterDeclaration returns the declaration name: value as kept with o,
 // or "" when it is removed, and whether it is a kept @font-face src that
-// loads a URL.
+// loads a URL. Beside what the constants above name, it removes a custom
+// property whose value holds url(, for every writer.
 func filterDeclaration(name cssToken, value []cssToken, o declOptions) (string, bool) {
 	prop := strings.ToLower(cssUnescape(name.text))
+	// A name spelt with an escape, such as -\-x, is a custom property
+	// too.
+	custom := strings.HasPrefix(prop, "--")
 	value = trimSpace(value)
 	ranges := o.site == siteFontFace && prop == "unicode-range"
 	switch {
 	case slices.Contains(strings.Fields(scriptProperties), prop),
-		len(value) == 0 && name.kind != css.CustomPropertyNameToken,
+		len(value) == 0 && !custom,
 		!plainTokens(value) && (!ranges || !plainTokens(withoutRanges(value))),
 		o.site == siteFontFace && prop == "src" && o.trust != TrustRich:
 		return "", false
 	}
 	text := strings.ToLower(cssUnescape(serialise(value)))
-	if containsAny(text, strings.Fields(scriptFunctions)) || containsAny(text, strings.Fields(loaderFunctions)) ||
-		holdsFunction(value, strings.Fields(conditionFunctions)) ||
-		holdsFunction(value, []string{themeFunction}) && !colourProperty(prop, name) ||
-		loadingFallback(value) {
+	loads := strings.Contains(text, "url(")
+	switch {
+	case containsAny(text, strings.Fields(scriptFunctions)), containsAny(text, strings.Fields(loaderFunctions)),
+		holdsFunction(value, strings.Fields(conditionFunctions)),
+		holdsFunction(value, []string{themeFunction}) && (loads || !colourProperty(prop)),
+		loads && (custom || holdsFunction(value, []string{substitutionFunction})):
 		return "", false
 	}
-	loads := strings.Contains(text, "url(")
 	if loads {
 		// Any trust but TrustRich gets the safe set, so a value that is
 		// none of the constants fails closed.
@@ -216,36 +228,13 @@ func filterDeclaration(name cssToken, value []cssToken, o declOptions) (string, 
 	return name.text + ":" + serialise(value), loads && o.site == siteFontFace && prop == "src"
 }
 
-// colourProperty reports whether prop, the property name is spelt as,
-// takes colours alone: one of colourProperties, or a name ending in
-// -color. A custom property never does, as it may stand for any value.
-func colourProperty(prop string, name cssToken) bool {
-	return name.kind != css.CustomPropertyNameToken &&
+// colourProperty reports whether prop, a property's name in lower case
+// with its escapes read, takes a colour: one of colourProperties, or a
+// name ending in -color. A custom property never does, as it may stand
+// for any value.
+func colourProperty(prop string) bool {
+	return !strings.HasPrefix(prop, "--") &&
 		(slices.Contains(strings.Fields(colourProperties), prop) || strings.HasSuffix(prop, "-color"))
-}
-
-// loadingFallback reports whether toks hold a var() whose fallback, what
-// follows its first comma, holds url( or one of loaderFunctions.
-func loadingFallback(toks []cssToken) bool {
-	for i, tk := range toks {
-		if tk.kind != css.FunctionToken || strings.ToLower(cssUnescape(tk.text)) != "var(" {
-			continue
-		}
-		inner, _ := group(toks, i)
-		parts := splitList(inner)
-		if len(parts) < 2 {
-			continue
-		}
-		var fallback []cssToken
-		for _, part := range parts[1:] {
-			fallback = append(fallback, part...)
-		}
-		text := strings.ToLower(cssUnescape(serialise(fallback)))
-		if strings.Contains(text, "url(") || containsAny(text, strings.Fields(loaderFunctions)) {
-			return true
-		}
-	}
-	return false
 }
 
 // holdsFunction reports whether toks hold a function named one of
