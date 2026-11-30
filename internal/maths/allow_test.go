@@ -79,7 +79,28 @@ func TestAllowListRefusesForeignMarkup(t *testing.T) {
 		"a voffset in ex":                    {`<math><mpadded voffset="1ex"></mpadded></math>`, `"voffset"`},
 		"a voffset in percent":               {`<math><mpadded voffset="-50000%"></mpadded></math>`, `"voffset"`},
 		"a voffset with no unit":             {`<math><mpadded voffset="-100000"></mpadded></math>`, `"voffset"`},
-		"an href on mrow":                    {`<math><mrow href="javascript:x"></mrow></math>`, `"href"`},
+		"nested voffsets past 20em": {
+			`<math><mpadded voffset="-10em"><mrow><mpadded voffset="10.001em"></mpadded></mrow></mpadded></math>`, `"voffset"`,
+		},
+		"nested voffsets past 200pt": {
+			`<math><mpadded voffset="100pt"><mpadded voffset="-100.01pt"></mpadded></mpadded></math>`, `"voffset"`,
+		},
+		"nested voffsets past the cap in em and pt": {
+			`<math><mpadded voffset="-10em"><mspace voffset="100.1pt"></mspace></mpadded></math>`, `"voffset"`,
+		},
+		"a voffset past the cap in a larger font": {
+			`<math><mstyle mathsize="2em"><mpadded voffset="-10.5em"></mpadded></mstyle></math>`, `"voffset"`,
+		},
+		"a mathsize above 20em":   {`<math><mstyle mathsize="20.5em"></mstyle></math>`, `"mathsize"`},
+		"a mathsize above 200pt":  {`<math><mstyle mathsize="201pt"></mstyle></math>`, `"mathsize"`},
+		"a mathsize above 2000%":  {`<math><mstyle mathsize="2001%"></mstyle></math>`, `"mathsize"`},
+		"a mathsize in px":        {`<math><mstyle mathsize="16px"></mstyle></math>`, `"mathsize"`},
+		"a mathsize with no unit": {`<math><mstyle mathsize="100"></mstyle></math>`, `"mathsize"`},
+		"nested mathsizes past 20 times": {
+			`<math><mstyle mathsize="5em"><mstyle mathsize="5em"></mstyle></mstyle></math>`, `"mathsize"`,
+		},
+		"a negative scriptlevel": {`<math><mstyle scriptlevel="-100"></mstyle></math>`, `"scriptlevel"`},
+		"an href on mrow":        {`<math><mrow href="javascript:x"></mrow></math>`, `"href"`},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -140,12 +161,18 @@ func TestAllowListKeeps(t *testing.T) {
 		"text and CDATA join":                {`<math><mtext>a<![CDATA[b]]>c</mtext></math>`, `<math><mtext>abc</mtext></math>`},
 		"CDATA is text":                      {`<math><mtext><![CDATA[<b>]]></mtext></math>`, `<math><mtext>&lt;b&gt;</mtext></math>`},
 		"every attribute kind": {
-			`<math display="inline" dir="rtl"><mstyle displaystyle="true" scriptlevel="-1" mathsize="1.2em" mathbackground="#FFF">` +
+			`<math display="inline" dir="rtl"><mstyle displaystyle="true" scriptlevel="+1" mathsize="100%" mathbackground="#FFF">` +
 				`<mo fence="true" form="infix" largeop="false" lspace=".5em" rspace="0" maxsize="2em" minsize="1em" movablelimits="false" separator="false" stretchy="true" symmetric="false" accent="true">x</mo>` +
 				`<munderover accent="true" accentunder="false"></munderover><mfrac linethickness="0px"></mfrac>` +
 				`<mpadded width="1em" height="1ex" depth="2pt" lspace="3px" voffset="-0.5em"></mpadded>` +
 				`<mpadded voffset="-20em"></mpadded><mpadded voffset="20em"></mpadded><mspace voffset="-200pt"></mspace>` +
 				`<mspace voffset="200pt"></mspace><mpadded voffset="0em"></mpadded>` +
+				`<mpadded voffset="-10em"><mrow><mpadded voffset="10em"></mpadded></mrow></mpadded>` +
+				`<mpadded voffset="-100pt"><mpadded voffset="-10em"></mpadded></mpadded>` +
+				`<mpadded voffset="-19em"><mpadded voffset="5pt"><mpadded voffset="5pt"></mpadded></mpadded></mpadded>` +
+				`<mstyle mathsize="2em"><mpadded voffset="-10em"></mpadded><mstyle mathsize="50%"><mpadded voffset="20em"></mpadded></mstyle></mstyle>` +
+				`<mstyle mathsize="20em"></mstyle><mstyle mathsize="200pt"></mstyle><mstyle mathsize="2000%"></mstyle>` +
+				`<mstyle mathsize="4em"><mstyle mathsize="500%"></mstyle></mstyle><mstyle scriptlevel="2"></mstyle>` +
 				`<mtable><mtr><mtd columnspan="2" rowspan="3"></mtd></mtr></mtable>` +
 				`<menclose notation="updiagonalstrike downdiagonalstrike"></menclose>` +
 				`<semantics><mi mathvariant="normal" mathcolor="Red">a</mi><annotation encoding="application/x-tex">a</annotation></semantics>` +

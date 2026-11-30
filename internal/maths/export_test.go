@@ -34,3 +34,13 @@ func PooledRuntimes(e *Engine) []*Runtime {
 // SetMaxCallStack sets the call stack e gives each runtime it makes from
 // now on, so a test can make that fail.
 func SetMaxCallStack(e *Engine, n int) { e.o.MaxCallStack = n }
+
+// LimitPooledCallStacks sets the call stack of each runtime e's pool
+// holds now to n calls, so a test can make one overflow at once.
+func LimitPooledCallStacks(e *Engine, n int) {
+	for _, rt := range PooledRuntimes(e) {
+		if rt != nil {
+			rt.vm.SetMaxCallStackSize(n)
+		}
+	}
+}

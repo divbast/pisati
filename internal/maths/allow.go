@@ -12,14 +12,15 @@ import (
 )
 
 // The values the allow-list admits. A length may be negative only in
-// voffset, the one attribute MathML Core lets move content, which is
-// also bounded (see allowedOffset).
+// voffset, the one attribute MathML Core lets move content; voffset and
+// mathsize are also bounded (see placement).
 var (
 	lengthValue = regexp.MustCompile(`^(\d+(\.\d+)?|\.\d+)(em|ex|pt|px|mu|%)?$`)
 	offsetValue = regexp.MustCompile(`^-?(\d+(\.\d+)?|\.\d+)(em|pt)$`)
+	sizeValue   = regexp.MustCompile(`^(\d+(\.\d+)?|\.\d+)(em|pt|%)$`)
 	hexColour   = regexp.MustCompile(`^#[0-9A-Fa-f]{3,8}$`)
 	namedColour = regexp.MustCompile(`^[A-Za-z]+$`)
-	levelValue  = regexp.MustCompile(`^[+-]?\d{1,3}$`)
+	levelValue  = regexp.MustCompile(`^\+?\d{1,3}$`)
 	spanValue   = regexp.MustCompile(`^[1-9]\d{0,2}$`)
 )
 
@@ -60,7 +61,13 @@ const (
 //     and voffset; on mtd, columnspan and rowspan (1 to 999);
 //   - a length is a number, with em, ex, pt, px, mu or % or no unit, and
 //     never negative, but for voffset, which is in em or pt, between
-//     -20 em and 20 em or -200 pt and 200 pt; a colour is #, then 3 to 8 hex digits, or
+//     -20 em and 20 em or -200 pt and 200 pt; a mathsize is in em, pt or
+//     %, at most 20 em, 200 pt or 2,000 %; a scriptlevel is never
+//     negative;
+//   - along each path from the root, with 10 pt read as 1 em, the font
+//     a mathsize sets is at most 20 times the math element's, and the
+//     voffsets add up to at most 20 em of the math element's font (a
+//     voffset in em counted at the font it is in); a colour is #, then 3 to 8 hex digits, or
 //     a name of letters only; a boolean is true or false.
 func Check(mathml string) (string, error) {
 	root, err := parse(mathml)
@@ -80,7 +87,85 @@ func check(root element) (element, error) {
 	if root.name != "math" {
 		return element{}, unchecked("element", root.name)
 	}
-	return checkElement(root, "")
+	return checkElement(root, "", placement{scale: 1})
+}
+
+// ptPerEm reads a size in pt as em: 10 pt to the em, so that Temml's
+// size caps, 20 em and 200 pt, are one cap.
+const ptPerEm = 10
+
+// percentPerEm reads a mathsize in % as a factor of the font size.
+const percentPerEm = 100
+
+// placement is how far an element's ancestors have moved it and how
+// they have scaled its font, both in em of the math element's font.
+// Each voffset and mathsize is bounded on its own, and so is their
+// effect along each path from the root: nested voffsets add up, and a
+// voffset in em grows with the font a mathsize sets.
+type placement struct {
+	// offset is the sum of the size of every voffset from the root to
+	// here, in em of the math element's font.
+	offset float64
+	// scale is the font size here, as a factor of the math element's.
+	scale float64
+}
+
+// place returns the placement of el, whose parent's is p, refusing a
+// mathsize that would make the font more than 20 times the math
+// element's, and a voffset that would move el, with its ancestors' moves
+// added, more than 20 em of the math element's font. A mathsize in pt
+// sets the font outright; one in em or % scales the parent's. Both
+// attributes have already passed allowedAttr.
+func place(el element, p placement) (placement, error) {
+	for _, a := range el.attrs {
+		if a.name != "mathsize" {
+			continue
+		}
+		n, unit := parseSize(a.value)
+		switch unit {
+		case "pt":
+			p.scale = n / ptPerEm
+		case "%":
+			p.scale *= n / percentPerEm
+		default:
+			p.scale *= n
+		}
+		if p.scale > defaultMaxSize {
+			return placement{}, unchecked("attribute", a.name)
+		}
+	}
+	for _, a := range el.attrs {
+		if a.name != "voffset" {
+			continue
+		}
+		n, unit := parseSize(a.value)
+		if unit == "pt" {
+			p.offset += math.Abs(n) / ptPerEm
+		} else {
+			p.offset += math.Abs(n) * p.scale
+		}
+		if p.offset > defaultMaxSize {
+			return placement{}, unchecked("attribute", a.name)
+		}
+	}
+	return p, nil
+}
+
+// parseSize returns the number and the unit of v, a voffset or a
+// mathsize that allowedAttr admitted: a number, a sign maybe, then em,
+// pt or %.
+func parseSize(v string) (float64, string) {
+	for _, unit := range []string{"em", "pt", "%"} {
+		if number, ok := strings.CutSuffix(v, unit); ok {
+			n, err := strconv.ParseFloat(number, 64)
+			if err != nil {
+				// allowedAttr has matched v to a number already.
+				panic("maths: a size allowedAttr admitted is not a number: " + err.Error())
+			}
+			return n, unit
+		}
+	}
+	panic("maths: a size allowedAttr admitted has no unit")
 }
 
 // unchecked returns an error wrapping [ErrUnchecked] that names what,
@@ -90,8 +175,8 @@ func unchecked(kind, name string) error {
 }
 
 // checkElement checks el, whose parent is the element named parent ("" for
-// the root), and its children.
-func checkElement(el element, parent string) (element, error) {
+// the root) and placed at p, and its children.
+func checkElement(el element, parent string, p placement) (element, error) {
 	switch {
 	case !allowedElement(el.name):
 		return element{}, unchecked("element", el.name)
@@ -115,10 +200,14 @@ func checkElement(el element, parent string) (element, error) {
 		}
 		out.attrs = append(out.attrs, a)
 	}
+	p, err := place(el, p)
+	if err != nil {
+		return element{}, err
+	}
 	for _, c := range el.children {
 		switch c := c.(type) {
 		case element:
-			kid, err := checkElement(c, el.name)
+			kid, err := checkElement(c, el.name, p)
 			if err != nil {
 				return element{}, err
 			}
@@ -182,7 +271,7 @@ func allowedAttr(el string, a attr) bool {
 	case "mathbackground", "mathcolor":
 		return hexColour.MatchString(v) || namedColour.MatchString(v)
 	case "mathsize":
-		return lengthValue.MatchString(v)
+		return allowedSize(v, sizeValue)
 	case "mathvariant":
 		return v == "normal"
 	case "scriptlevel":
@@ -206,7 +295,7 @@ func allowedAttr(el string, a attr) bool {
 	case "width", "height", "depth":
 		return (el == "mspace" || el == "mpadded") && lengthValue.MatchString(v)
 	case "voffset":
-		return (el == "mspace" || el == "mpadded") && allowedOffset(v)
+		return (el == "mspace" || el == "mpadded") && allowedSize(v, offsetValue)
 	case "columnspan", "rowspan":
 		return el == "mtd" && spanValue.MatchString(v)
 	case "notation":
@@ -216,21 +305,25 @@ func allowedAttr(el string, a attr) bool {
 	}
 }
 
-// allowedOffset reports whether v is a voffset the allow-list admits:
-// in em or pt, and at most Temml's default size caps, 20 em or 200 pt,
-// either way. Temml caps only sizes above zero, and a voffset moves what
-// it holds without moving its box, so an uncapped one could draw over
-// the rest of the page.
-func allowedOffset(v string) bool {
-	if !offsetValue.MatchString(v) {
+// allowedSize reports whether v, a voffset or a mathsize, matches form
+// and is at most Temml's default size caps either way: 20 em, 200 pt,
+// or 2,000 % for a mathsize. Temml caps only sizes above zero, and a
+// voffset moves what it holds without moving its box, so an uncapped
+// one could draw over the rest of the page; [place] bounds them along
+// each path too.
+func allowedSize(v string, form *regexp.Regexp) bool {
+	if !form.MatchString(v) {
 		return false
 	}
-	number, limit := strings.TrimSuffix(v, "em"), float64(defaultMaxSize)
-	if before, ok := strings.CutSuffix(v, "pt"); ok {
-		number, limit = before, defaultMaxSizePt
+	n, unit := parseSize(v)
+	switch unit {
+	case "pt":
+		return math.Abs(n) <= defaultMaxSizePt
+	case "%":
+		return n <= defaultMaxSize*percentPerEm
+	default:
+		return math.Abs(n) <= defaultMaxSize
 	}
-	f, err := strconv.ParseFloat(number, 64)
-	return err == nil && math.Abs(f) <= limit
 }
 
 // isBoolean reports whether v is a MathML boolean.

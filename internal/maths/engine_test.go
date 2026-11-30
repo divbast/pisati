@@ -405,9 +405,12 @@ func TestRuntimeReplacedAfterTimeout(t *testing.T) {
 	if r := renderOne(t, e, l.span.TeX, l.span.Mode); r.Err != nil || r.MathML != golden(t, l.n) {
 		t.Errorf("the next call: got (%q, %v), want its golden output", r.MathML, r.Err)
 	}
-	// So does a call stack too deep, which no timer interrupts.
+	// So does a call stack too deep, which no timer interrupts. The
+	// pooled runtime's stack is cut to 50 calls, so 100 nested braces
+	// overflow it at once, however loaded the machine.
 	before = maths.PooledRuntimes(e)
-	if r := renderOne(t, e, strings.Repeat("{", 10000)+"x"+strings.Repeat("}", 10000), maths.ModeInline); !errors.Is(r.Err, maths.ErrTooDeep) {
+	maths.LimitPooledCallStacks(e, 50)
+	if r := renderOne(t, e, strings.Repeat("{", 100)+"x"+strings.Repeat("}", 100), maths.ModeInline); !errors.Is(r.Err, maths.ErrTooDeep) {
 		t.Fatalf("got %v, want ErrTooDeep", r.Err)
 	}
 	if after := maths.PooledRuntimes(e); after[0] == before[0] {
