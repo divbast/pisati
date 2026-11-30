@@ -11,7 +11,7 @@ import "slices"
 // use, and words for roles and staff that a visitor could take for the
 // site's own. Each is of a username's form and length, so none of them is
 // dead.
-func reservedNames() [134]string {
+func reservedNames() [135]string {
 	return [...]string{
 		"about", "account", "accounts", "activitypub", "actor", "admin", "administrator", "admins",
 		"all", "anonymous", "api", "app", "assets", "atom", "auth", "authorize",
@@ -25,7 +25,7 @@ func reservedNames() [134]string {
 		"nodeinfo", "noreply", "null", "oauth", "official", "oidc", "operator", "outbox",
 		"owner", "page", "pages", "pisati", "post", "postmaster", "posts", "privacy",
 		"read", "reader", "recover", "register", "root", "rss", "search", "security",
-		"server", "session", "sessions", "settings", "setup", "sign-in", "sign-out", "sign-up",
+		"server", "session", "sessions", "settings", "setup", "share", "sign-in", "sign-out", "sign-up",
 		"signin", "signout", "signup", "site", "sitemap", "staff", "static", "status",
 		"superuser", "support", "sysadmin", "system", "tag", "tags", "team", "terms",
 		"timeline", "token", "tokens", "trusted", "undefined", "upload", "uploads", "user",

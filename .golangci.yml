@@ -175,7 +175,18 @@ linters:
               desc: the core does no I/O
             - pkg: log
               desc: the core does not log
-            - pkg: net
+            # depguard matches a package by prefix, and $ ends a match, so
+            # the pure parsers under net (net/url, net/netip, net/mail)
+            # stay allowed and the packages that do I/O are named.
+            - pkg: net$
+              desc: the core does no I/O
+            - pkg: net/http
+              desc: the core does no I/O
+            - pkg: net/rpc
+              desc: the core does no I/O
+            - pkg: net/smtp
+              desc: the core does no I/O
+            - pkg: net/textproto
               desc: the core does no I/O
             - pkg: os
               desc: the core does no I/O
