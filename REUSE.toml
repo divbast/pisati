@@ -88,6 +88,15 @@ precedence = "override"
 SPDX-FileCopyrightText = "2012-2014 B. Jackowski, P. Strzelczyk and P. Pianowski (on behalf of TeX Users Groups)"
 SPDX-License-Identifier = "LicenseRef-GUST-Font-License AND LPPL-1.3c+"
 
+# The render core's golden files: each Markdown source is the exact text
+# rendered, and each .html.golden is compared byte for byte with what
+# Render gives, so neither can carry a header. The fuzz inputs Go's
+# fuzzer writes have a fixed format with no comment syntax.
+[[annotations]]
+path = ["internal/core/render/testdata/golden/**", "internal/core/render/testdata/fuzz/**"]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
 # The maths engine's golden MathML, which its tests compare byte for byte
 # with what the engine draws: the engine refuses comments in MathML, so
 # a header would make each file one it does not draw.

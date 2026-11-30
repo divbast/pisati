@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package render
+
+import "errors"
+
+// The ways rendering refuses. Each is returned as it is, so its message
+// is fixed and never holds what a writer wrote.
+var (
+	// ErrTextTooLong is a text of more than MaxTextBytes bytes.
+	ErrTextTooLong = errors.New("the text is longer than 262,144 bytes")
+	// ErrNoMaths is a text to be rendered with maths on, by a Renderer
+	// made without a maths parser or given no Maths to draw it.
+	ErrNoMaths = errors.New("maths is on, but the renderer was given no maths parser or no maths engine")
+	// ErrTooDeep is a text whose HTML nests elements more than 512
+	// deep, which x/net/html's parser, and so the cleaning step, refuses.
+	ErrTooDeep = errors.New("the text nests elements inside one another more than 512 deep")
+	// ErrBasePathForm is a base path ParseBasePath refuses.
+	ErrBasePathForm = errors.New("the base path must be / or a blog's name between two slashes, such as /notes/")
+)

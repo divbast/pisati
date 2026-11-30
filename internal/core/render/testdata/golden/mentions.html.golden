@@ -1,0 +1,7 @@
+<!-- display title: Hello @alice@example.org and @Bob@Example.org. -->
+<!-- summary: Hello @alice@example.org and @Bob@Example.org. Not @alice, not alice@example.org, not @c@e.org. -->
+<!-- tags:  -->
+<!-- mentions: @alice@example.org @Bob@Example.org -->
+<!-- needs: maths=false styles=false frames=[] media=[] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<p>Hello <span class="mention">@alice@example.org</span> and <span class="mention">@Bob@Example.org</span>. Not @alice, not <a href="mailto:alice@example.org" rel="ugc nofollow">alice@example.org</a>, not <a href="https://e.org" rel="ugc nofollow">@c@e.org</a>.</p>

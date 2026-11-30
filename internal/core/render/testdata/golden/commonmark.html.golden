@@ -1,0 +1,26 @@
+<!-- display title: A heading A paragraph with emphasis, strong, code and a line break. -->
+<!-- summary: A heading A paragraph with emphasis, strong, code and a line break. A quote one two a b an image -->
+<!-- tags:  -->
+<!-- mentions:  -->
+<!-- needs: maths=false styles=false frames=[] media=[] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<h1 id="u-aebagbaf-a-heading">A heading</h1>
+<p>A paragraph with <em>emphasis</em>, <strong>strong</strong>, <code>code</code> and a line<br/>
+break.</p>
+<blockquote>
+<p>A quote</p>
+</blockquote>
+<ol>
+<li>one</li>
+<li>two</li>
+</ol>
+<ul>
+<li>a</li>
+<li>b</li>
+</ul>
+<hr/>
+<pre><code>indented code
+</code></pre>
+<pre><code class="language-go">fenced &lt;code&gt;
+</code></pre>
+<p><img referrerpolicy="no-referrer" src="https://e.org/i.png" alt="an image" title="its title"/></p>

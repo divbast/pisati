@@ -1,0 +1,15 @@
+<!-- display title: x q today r b -->
+<!-- summary: x q today r b -->
+<!-- tags:  -->
+<!-- mentions:  -->
+<!-- needs: maths=false styles=true frames=[] media=[] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<div class="poem" id="u-aebagbaf-poem" lang="fa" dir="rtl" title="t">A <abbr title="x">poem</abbr></div>
+<details open=""><summary>More</summary><p>Inside <mark>marked</mark> <kbd>K</kbd> <ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp></ruby></p></details>
+<p style="color: red">styled</p>
+
+<table><caption>c</caption><colgroup><col/></colgroup><tbody><tr><th scope="col" align="left">h</th></tr></tbody><tfoot><tr><td colspan="2" rowspan="1">f</td></tr></tfoot></table>
+<ol start="3" reversed="" type="a"><li value="5">x</li></ol>
+<p><a href="https://e.org" rel="noopener" target="_blank">x</a> <q cite="https://e.org">q</q> <time datetime="2026-11-30">today</time></p>
+<p><span role="doc-noteref">r</span> <span>b</span></p>
+<img referrerpolicy="no-referrer" src="https://e.org/i.png" alt="a" width="10" height="20"/>

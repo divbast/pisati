@@ -1,0 +1,18 @@
+<!-- display title: A claim and another, and the first again. -->
+<!-- summary: A claim and another, and the first again. -->
+<!-- tags:  -->
+<!-- mentions:  -->
+<!-- needs: maths=false styles=false frames=[] media=[] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<p>A claim<sup id="u-aebagbaf-fnref:1"><a class="footnote-ref" href="#u-aebagbaf-fn:1" rel="ugc nofollow" role="doc-noteref">1</a></sup> and another<sup id="u-aebagbaf-fnref:2"><a class="footnote-ref" href="#u-aebagbaf-fn:2" rel="ugc nofollow" role="doc-noteref">2</a></sup>, and the first again<sup id="u-aebagbaf-fnref1:1"><a class="footnote-ref" href="#u-aebagbaf-fn:1" rel="ugc nofollow" role="doc-noteref">1</a></sup>.</p>
+<div class="footnotes" role="doc-endnotes">
+<hr/>
+<ol>
+<li id="u-aebagbaf-fn:1">
+<p>The first note. <a class="footnote-backref" href="#u-aebagbaf-fnref:1" rel="ugc nofollow" role="doc-backlink">↩︎</a> <a class="footnote-backref" href="#u-aebagbaf-fnref1:1" rel="ugc nofollow" role="doc-backlink">↩︎</a></p>
+</li>
+<li id="u-aebagbaf-fn:2">
+<p>The second, with <a href="https://e.org" rel="ugc nofollow">a link</a>. <a class="footnote-backref" href="#u-aebagbaf-fnref:2" rel="ugc nofollow" role="doc-backlink">↩︎</a></p>
+</li>
+</ol>
+</div>

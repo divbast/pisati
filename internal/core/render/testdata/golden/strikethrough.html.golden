@@ -1,0 +1,7 @@
+<!-- display title: One tilde and two tildes, but not ~~~three~~~. -->
+<!-- summary: One tilde and two tildes, but not ~~~three~~~. -->
+<!-- tags:  -->
+<!-- mentions:  -->
+<!-- needs: maths=false styles=false frames=[] media=[] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<p>One <del>tilde</del> and two <del>tildes</del>, but not ~~~three~~~.</p>

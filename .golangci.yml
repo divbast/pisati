@@ -168,6 +168,20 @@ linters:
             - golang.org/x/crypto/argon2 # pure: bytes in, a key out, and its goroutines end before it returns
             - golang.org/x/text/unicode/norm$ # pure: Unicode normalisation, for slugs and tag keys
             - golang.org/x/text/cases$ # pure: Unicode case folding, for tag keys
+            # The render core's libraries, each pure: bytes in, bytes out
+            - github.com/yuin/goldmark/v2/ast$ # Markdown's tree, which the core walks and changes
+            - github.com/yuin/goldmark/v2/parser$ # the Markdown parser, and the inline parsers of hashtags and mentions
+            - github.com/yuin/goldmark/v2/renderer$ # the render context a node renderer takes
+            - github.com/yuin/goldmark/v2/renderer/html$ # the tree written as HTML
+            - github.com/yuin/goldmark/v2/text$ # the source's segments and values
+            - github.com/yuin/goldmark/v2/util$ # parser priorities and the buffered writer
+            - github.com/yuin/goldmark/v2/extension$ # GFM's tables, strikethrough, task lists and autolinks, footnotes and the typographer
+            - github.com/yuin/goldmark/v2/extension/ast$ # the footnote nodes, which a post's summary leaves out
+            - github.com/microcosm-cc/bluemonday$ # cleans a post's HTML by the writer's trust level
+            - golang.org/x/net/html$ # reaches style attributes before cleaning, and balances the cleaned HTML
+            - golang.org/x/net/html/atom$ # the element names x/net/html's parser compares
+            - github.com/tdewolff/parse/v2$ # the input tdewolff's CSS parser reads
+            - github.com/tdewolff/parse/v2/css$ # reads a style attribute's declarations, as a browser does
           deny:
             - pkg: context
               desc: the core takes no context
