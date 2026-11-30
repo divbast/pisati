@@ -6,7 +6,6 @@ package blog
 import (
 	"errors"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/divbast/pisati/internal/core/account"
@@ -110,7 +109,7 @@ func ParseTitle(s string) (Title, error) {
 	if n := utf8.RuneCountInString(t); n < MinTitleChars || n > MaxTitleChars {
 		return Title{}, ErrTitleLength
 	}
-	if !utf8.ValidString(t) || strings.ContainsFunc(t, breaksLine) {
+	if !utf8.ValidString(t) || strings.ContainsFunc(t, render.BreaksLine) {
 		return Title{}, ErrTitleForm
 	}
 	return Title{text: t}, nil
@@ -137,7 +136,7 @@ type Description struct {
 func ParseDescription(s string) (Description, error) {
 	t := strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\r\n", "\n")
 	t = strings.TrimSpace(strings.Map(func(r rune) rune {
-		if breaksLine(r) {
+		if render.BreaksLine(r) {
 			return ' '
 		}
 		return r
@@ -177,16 +176,4 @@ func ParseSignature(s string) (Signature, error) {
 // String returns the signature, as Markdown; "" for none.
 func (s Signature) String() string {
 	return s.text
-}
-
-// breaksLine reports whether r is a control character, a line or
-// paragraph separator, or a bidi embedding, override or isolate (U+202A
-// to U+202E, U+2066 to U+2069): what one line of plain text never holds.
-// An unclosed override would reorder the text shown after it, in a page
-// title or a sentence that quotes it. The zero-width joiner and
-// non-joiner and the two direction marks are kept: they change no text
-// but their own.
-func breaksLine(r rune) bool {
-	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' ||
-		(r >= '\u202A' && r <= '\u202E') || (r >= '\u2066' && r <= '\u2069')
 }

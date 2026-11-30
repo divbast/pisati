@@ -166,6 +166,8 @@ linters:
             - $gostd
             - github.com/divbast/pisati/internal/core
             - golang.org/x/crypto/argon2 # pure: bytes in, a key out, and its goroutines end before it returns
+            - golang.org/x/text/unicode/norm$ # pure: Unicode normalisation, for slugs and tag keys
+            - golang.org/x/text/cases$ # pure: Unicode case folding, for tag keys
           deny:
             - pkg: context
               desc: the core takes no context
