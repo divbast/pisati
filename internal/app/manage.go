@@ -471,14 +471,18 @@ func changeOnce(ctx context.Context, st *store.Store, signIn *SignIn, s Session,
 // marked as begun here, after the current credential, so that the
 // enrolment's steps take it up for a full session, which they take up no
 // other set-up for. It returns the flow's cookie; nothing changes until
-// the enrolment's Finish. The same form sent again from the browser's
-// flow prev, once the first has begun its set-up there, begins none and
-// checks no credential: it returns the zero http.Cookie, so the browser
-// keeps the cookie the first gave it, and nil. It returns the gate's
-// errors, *Forbidden for an
-// account whose current credential is a passkey, whose set-up
-// Passkeys.SetUpTOTP begins, and the current credential's answers, as
-// proveCurrent gives them.
+// the enrolment's Finish.
+//
+// The same form sent again by s, once the first submit has begun its
+// set-up, as Flows.begunBy finds it, begins none and checks no credential,
+// so the code the first took counts no failure: it returns the zero
+// http.Cookie, so the browser keeps the cookie the first gave it, and nil.
+// The throttle still judges it first, as it judges every code: one it
+// holds back is a *RateLimited.
+//
+// It returns the gate's errors, *Forbidden for an account whose current
+// credential is a passkey, whose set-up Passkeys.SetUpTOTP begins, and
+// the current credential's answers, as proveCurrent gives them.
 func (m *Manage) SetUpTOTP(ctx context.Context, s Session, current string, prev auth.Token, device DeviceCookie) (http.Cookie,
 	error,
 ) {
@@ -498,16 +502,17 @@ func (m *Manage) SetUpTOTP(ctx context.Context, s Session, current string, prev 
 		return http.Cookie{}, err
 	}
 	var c http.Cookie
-	user, _ := s.User()
 	begun := func(q *storedb.Queries) (bool, error) {
-		st, found, err := m.flows.begunFrom(ctx, q, prev, FlowTOTPSetup, user)
-		setup, ok := st.(*TOTPSetupState)
-		return found && ok && setup != nil && setup.CredentialChecked, err
+		_, found, err := m.flows.begunBy(ctx, q, s, prev, FlowTOTPSetup, func(st FlowState) bool {
+			setup, ok := st.(*TOTPSetupState)
+			return ok && setup != nil && setup.CredentialChecked
+		})
+		return found, err
 	}
 	err = changeOnce(ctx, m.store, m.signIn, s, pr, device, nil, begun,
-		func(q *storedb.Queries, ops *opLog, now account.Account) error {
+		func(q *storedb.Queries, ops *opLog, _ account.Account) error {
 			var err error
-			c, err = m.flows.start(ctx, q, ops, prev, FlowTOTPSetup, ForUser(now.ID), s.Agent(),
+			c, err = m.flows.startBy(ctx, q, ops, prev, FlowTOTPSetup, s, s.Agent(),
 				&TOTPSetupState{Key: k, CredentialChecked: true})
 			return err
 		})

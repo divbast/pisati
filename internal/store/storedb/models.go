@@ -36,6 +36,7 @@ type Flow struct {
 	PrevHash     []byte
 	CreatedAt    int64
 	ExpiresAt    int64
+	SessionID    sql.NullInt64
 }
 
 type Invite struct {

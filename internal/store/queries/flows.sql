@@ -11,9 +11,10 @@ RETURNING kind, user_id, spent_at, first_factor, agent_browser, agent_system, cr
 -- for SetFlowPayload to replace in the same transaction: the payload is
 -- sealed for the row's ID, which is known only now.
 INSERT INTO flows (
-    id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, prev_hash, created_at, expires_at
+    id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, prev_hash, session_id, created_at,
+    expires_at
 )
-VALUES (?, ?, ?, x'', ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, x'', ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: DeleteTwinSecondSteps :execrows
@@ -24,14 +25,13 @@ RETURNING id;
 DELETE FROM flows
 WHERE prev_hash = sqlc.arg(prev_hash) AND user_id = sqlc.arg(user_id) AND kind = 'second-step' AND spent_at IS NULL;
 
--- name: FlowBegunFrom :one
--- FlowBegunFrom returns the ID hash of the account user_id's newest flow
--- of kind begun from the flow whose ID hashes to prev_hash, unless it is
--- spent or has expired at now: the flow the first of a form sent twice
--- from one browser began, which the second, sent with the same flow
--- cookie, finds.
-SELECT id_hash FROM flows
-WHERE prev_hash = sqlc.arg(prev_hash) AND user_id = sqlc.arg(user_id) AND kind = sqlc.arg(kind) AND spent_at IS NULL
+-- name: FlowBegunBy :one
+-- FlowBegunBy returns the ID hash, and when it began, of the account
+-- user_id's newest flow of kind that the session session_id began, unless
+-- it is spent or has expired at now: the flow the first of a form sent
+-- twice began, which the second, sent by the same session, finds.
+SELECT id_hash, created_at FROM flows
+WHERE session_id = sqlc.arg(session_id) AND user_id = sqlc.arg(user_id) AND kind = sqlc.arg(kind) AND spent_at IS NULL
     AND expires_at > sqlc.arg(now)
 ORDER BY id DESC
 LIMIT 1;

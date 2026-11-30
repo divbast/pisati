@@ -10,6 +10,10 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 )
 
+// TestRolesListsEveryRole: Roles lists every role once, from the fewest
+// rights to the most, each one ParseRole reads back from its String, in
+// a new slice each call, so that a caller that changes it changes no
+// other caller's.
 func TestRolesListsEveryRole(t *testing.T) {
 	want := []account.Role{user, trusted, admin, owner}
 	got := account.Roles()

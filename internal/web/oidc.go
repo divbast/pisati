@@ -6,6 +6,7 @@ package web
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -75,14 +77,24 @@ func toAnswer(w http.ResponseWriter, what shown, p app.ProviderPurpose, next nex
 	redirectTo(w, oidcAnswerPath+"?"+q.Encode())
 }
 
+// longestNewAccountWait is the longest the limit of new accounts ever
+// asks a browser to wait, in whole seconds: the time a client's empty
+// bucket takes to get one token back, as httpx.NewAccountLimiterOptions
+// sets it. An IPv6 network's bucket refills faster, so its waits are
+// shorter.
+func longestNewAccountWait() int64 {
+	return int64(math.Ceil(1 / float64(httpx.NewAccountLimiterOptions().Rate)))
+}
+
 // toTooMany sends the browser on from the callback to the answer page,
 // showing that the limit of new accounts held back the account a first
 // sign-in would make, for limited's wait: at least a second, so that the
-// page always has one to give.
+// page always has one to give, and at most longestNewAccountWait.
 func toTooMany(w http.ResponseWriter, limited *app.RateLimited) {
+	wait := min(max(limited.RetryAfterSeconds(), 1), longestNewAccountWait())
 	q := url.Values{
 		shownField: {string(shownTooMany)}, purposeField: {app.PurposeSignIn.String()},
-		waitField: {strconv.FormatInt(max(limited.RetryAfterSeconds(), 1), 10)},
+		waitField: {strconv.FormatInt(wait, 10)},
 	}
 	redirectTo(w, oidcAnswerPath+"?"+q.Encode())
 }
@@ -92,7 +104,8 @@ func toTooMany(w http.ResponseWriter, limited *app.RateLimited) {
 // application that waits, a provider account in use, the provider's
 // failure, or that it cannot be reached, each on the page the flow began
 // on, that the flow must start again, or that the limit of new accounts
-// held the account back, 429 with its wait as Retry-After. A query that
+// held the account back, 429 with its wait as Retry-After, never more than
+// longestNewAccountWait. A query that
 // names none of them, or no purpose, or a wait that is not a whole number
 // of seconds above 0, is the 404 page; so is every query on a site that
 // offers no provider, whose callback sends no browser here.
@@ -134,7 +147,9 @@ func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
 			s.WriteError(w, r, &app.NotFound{})
 			return
 		}
-		w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
+		// The query is the browser's to change: it never asks for longer
+		// than the limit ever makes anyone wait.
+		w.Header().Set("Retry-After", strconv.FormatInt(min(wait, longestNewAccountWait()), 10))
 		s.problem(w, r, http.StatusTooManyRequests, msg.TooManyTitle(l), msg.TooManyBody(l))
 	default:
 		s.WriteError(w, r, &app.NotFound{})

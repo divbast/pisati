@@ -4,10 +4,13 @@
 package web_test
 
 import (
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -38,6 +41,32 @@ func TestAnswerPageShowsWhatItNames(t *testing.T) {
 		w := p.do(request{target: "/oidc/answer?" + tc.query})
 		if w.Code != tc.status || !strings.Contains(text(parse(t, w)), tc.says) {
 			t.Errorf("GET /oidc/answer?%s = %d, want %d saying %q", tc.query, w.Code, tc.status, tc.says)
+		}
+	}
+}
+
+// TestTooManyAnswerCapsItsWait: the answer page that says the limit of
+// new accounts held an account back gives the wait its query names as
+// Retry-After, and never more than the limit ever makes anyone wait,
+// whatever the query says: the browser can change the query.
+func TestTooManyAnswerCapsItsWait(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{oidc: true})
+	longest := int64(math.Ceil(1 / float64(httpx.NewAccountLimiterOptions().Rate)))
+	for _, tc := range []struct {
+		wait, want int64
+	}{
+		{60, 60},
+		{longest, longest},
+		{longest + 1, longest},
+		{1 << 40, longest},
+	} {
+		target := "/oidc/answer?shown=too-many&purpose=sign-in&wait=" + strconv.FormatInt(tc.wait, 10)
+		w := p.do(request{target: target})
+		if got := w.Header().Get("Retry-After"); w.Code != http.StatusTooManyRequests ||
+			got != strconv.FormatInt(tc.want, 10) {
+			t.Errorf("GET %s = %d, Retry-After %q; want 429 and %d", target, w.Code, got, tc.want)
 		}
 	}
 }

@@ -586,6 +586,29 @@ func (f *Flows) Start(ctx context.Context, prev auth.Token, k FlowKind, who Flow
 func (f *Flows) start(ctx context.Context, q *storedb.Queries, ops *opLog, prev auth.Token, k FlowKind, who FlowFor,
 	agent auth.Agent, st FlowState,
 ) (http.Cookie, error) {
+	return f.startIn(ctx, q, ops, prev, k, who, sql.NullInt64{}, agent, st)
+}
+
+// startBy is start for a flow that the signed-in session by begins, as a
+// change on the sign-in and security page does once its current
+// credential is checked: the flow records by's row, so that begunBy finds
+// it when the same session sends the same form again. A by with no row,
+// as the zero Session, is a bug, and an error.
+func (f *Flows) startBy(ctx context.Context, q *storedb.Queries, ops *opLog, prev auth.Token, k FlowKind, by Session,
+	agent auth.Agent, st FlowState,
+) (http.Cookie, error) {
+	user, ok := by.User()
+	if by.id <= 0 || !ok {
+		return http.Cookie{}, fmt.Errorf("app.Flows was asked to start a flow of %s for a session with no row, %s", k, bug)
+	}
+	return f.startIn(ctx, q, ops, prev, k, ForUser(user), sql.NullInt64{Int64: by.id, Valid: true}, agent, st)
+}
+
+// startIn is start, for the flow of who that the session whose row is
+// session began, NULL for none.
+func (f *Flows) startIn(ctx context.Context, q *storedb.Queries, ops *opLog, prev auth.Token, k FlowKind, who FlowFor,
+	session sql.NullInt64, agent auth.Agent, st FlowState,
+) (http.Cookie, error) {
 	var errs []error
 	if agent.Browser.String() == "" || agent.System.String() == "" {
 		errs = append(errs, fmt.Errorf("the browser %d or the system %d is not one of auth's", agent.Browser, agent.System))
@@ -660,7 +683,7 @@ func (f *Flows) start(ctx context.Context, q *storedb.Queries, ops *opLog, prev 
 	first := firstFactorColumn(st)
 	id, err := q.InsertFlow(ctx, storedb.InsertFlowParams{
 		IDHash: digest[:], Kind: k.String(), UserID: who.column(), FirstFactor: first, AgentBrowser: agent.Browser.String(),
-		AgentSystem: agent.System.String(), PrevHash: prevHash, CreatedAt: now.UnixMilli(),
+		AgentSystem: agent.System.String(), PrevHash: prevHash, SessionID: session, CreatedAt: now.UnixMilli(),
 		ExpiresAt: now.Add(k.Lifetime()).UnixMilli(),
 	})
 	if err != nil {
@@ -786,34 +809,54 @@ func (f *Flows) read(ctx context.Context, q *storedb.Queries, digest auth.Digest
 	}, agent: agent, started: time.UnixMilli(row.CreatedAt).UTC()}, true, nil
 }
 
-// begunFrom returns the state of the account user's newest flow of kind
-// k that a start from prev, the browser's flow then, began, as q reads it,
-// and true; false when prev is the zero Token, or there is no such flow
-// that is live and unspent. It is how the second of a form sent twice
-// from one browser, which carries the flow cookie the first carried,
-// finds what the first began.
-func (f *Flows) begunFrom(ctx context.Context, q *storedb.Queries, prev auth.Token, k FlowKind, user auth.UserID) (
-	FlowState, bool, error,
-) {
-	from := prev.Digest()
-	if from == (auth.Digest{}) {
+// begunBy returns the state of the flow of kind k that the signed-in
+// session s began for its account just now, as the first of a form sent
+// twice began it, and true, when match holds of it; false otherwise. It
+// looks, through q, first at prev, the browser's flow, which a browser
+// that kept the first's cookie, or went back to the form, sends again:
+// the flow is that one when it is live, unspent and the account's. Then
+// at the newest live, unspent flow of kind that s began, while the code
+// the first submit took could still be the one the second brings: begun
+// in the TOTP step now is in, or the one before, the steps
+// auth.CheckTOTP takes a code of. A later submit is a new one, judged on
+// its own credential, so that a set-up left half done never stops the
+// account beginning another.
+func (f *Flows) begunBy(ctx context.Context, q *storedb.Queries, s Session, prev auth.Token, k FlowKind,
+	match func(FlowState) bool,
+) (FlowState, bool, error) {
+	user, ok := s.User()
+	if !ok || s.id <= 0 {
 		return nil, false, nil
 	}
-	hash, err := q.FlowBegunFrom(ctx, storedb.FlowBegunFromParams{
-		PrevHash: from[:], UserID: ForUser(user).column(), Kind: k.String(), Now: f.clock().UnixMilli(),
+	if digest := prev.Digest(); digest != (auth.Digest{}) {
+		sf, found, err := f.read(ctx, q, digest, k)
+		if err != nil {
+			return nil, false, err
+		}
+		if owner, mine := sf.flow.User(); found && !sf.flow.Spent && mine && owner == user && match(sf.flow.State) {
+			return sf.flow.State, true, nil
+		}
+	}
+	now := f.clock()
+	row, err := q.FlowBegunBy(ctx, storedb.FlowBegunByParams{
+		SessionID: sql.NullInt64{Int64: s.id, Valid: true}, UserID: ForUser(user).column(), Kind: k.String(),
+		Now: now.UnixMilli(),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("the flows begun from the browser's flow cannot be read from the database: %w", err)
+		return nil, false, fmt.Errorf("the flows the session began cannot be read from the database: %w", err)
 	}
-	if len(hash) != len(auth.Digest{}) {
-		return nil, false, fmt.Errorf("a flow in the database has an ID hash of %d bytes, not %d: %s", len(hash),
+	if auth.StepOf(time.UnixMilli(row.CreatedAt)) < auth.StepOf(now)-1 {
+		return nil, false, nil
+	}
+	if len(row.IDHash) != len(auth.Digest{}) {
+		return nil, false, fmt.Errorf("a flow in the database has an ID hash of %d bytes, not %d: %s", len(row.IDHash),
 			len(auth.Digest{}), restoreAdvice)
 	}
-	sf, found, err := f.read(ctx, q, auth.Digest(hash), k)
-	if err != nil || !found || sf.flow.Spent {
+	sf, found, err := f.read(ctx, q, auth.Digest(row.IDHash), k)
+	if err != nil || !found || sf.flow.Spent || !match(sf.flow.State) {
 		return nil, false, err
 	}
 	return sf.flow.State, true, nil
