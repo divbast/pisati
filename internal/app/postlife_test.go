@@ -1,0 +1,429 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app_test
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/riverqueue/river"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/jobs"
+	"github.com/divbast/pisati/internal/store"
+)
+
+// TestForeignPostIsMissing: every Posts method given bob's post or blog
+// from another account's session, a user's, an admin's or the owner's,
+// and given an ID no post or blog has from bob's own, is *app.NotFound,
+// each the same error; and bob's post is left as it was.
+func TestForeignPostIsMissing(t *testing.T) {
+	w := newPostWorld(t)
+	bob := w.writer(t, "bob", account.RoleUser)
+	bobs := w.create(t, bob, titled("Bob's", "Bob's text"), app.HowPublish)
+	sessions := []blogWriter{
+		w.writer(t, "alice", account.RoleUser), w.writer(t, "ada", account.RoleAdmin),
+		w.writer(t, "olga", account.RoleOwner),
+	}
+	type call struct {
+		name string
+		blog bool
+		do   func(app.Session, account.PublicID) error
+	}
+	calls := []call{
+		{name: "Save", do: func(s app.Session, id account.PublicID) error {
+			_, err := w.posts.Save(t.Context(), s, id, 1, text("taken over"), app.HowSave)
+			return err
+		}},
+		{name: "Autosave", do: func(s app.Session, id account.PublicID) error {
+			_, err := w.posts.Save(t.Context(), s, id, 1, text("taken over"), app.HowAutosave)
+			return err
+		}},
+		{name: "Get", do: func(s app.Session, id account.PublicID) error {
+			_, err := w.posts.Get(t.Context(), s, id)
+			return err
+		}},
+		{name: "Delete", do: func(s app.Session, id account.PublicID) error {
+			return w.posts.Delete(t.Context(), s, id)
+		}},
+		{name: "Create", blog: true, do: func(s app.Session, id account.PublicID) error {
+			_, _, err := w.posts.Create(t.Context(), s, id, newKey(t), text("planted"), app.HowSave)
+			return err
+		}},
+		{name: "ListBlog", blog: true, do: func(s app.Session, id account.PublicID) error {
+			_, err := w.posts.ListBlog(t.Context(), s, id)
+			return err
+		}},
+	}
+	var first string
+	for _, c := range calls {
+		target := bobs
+		if c.blog {
+			target = bob.blog.PublicID
+		}
+		for _, other := range sessions {
+			err := c.do(w.sess(t, other), target)
+			if _, ok := errors.AsType[*app.NotFound](err); !ok {
+				t.Errorf("%s of bob's by %s: %v, want *app.NotFound", c.name, other.acct.Username, err)
+				continue
+			}
+			if first == "" {
+				first = err.Error()
+			} else if err.Error() != first {
+				t.Errorf("%s by %s: %q, want the same error as every other, %q", c.name, other.acct.Username, err, first)
+			}
+		}
+		err := c.do(w.sess(t, bob), newPublicID(t))
+		if _, ok := errors.AsType[*app.NotFound](err); !ok || err.Error() != first {
+			t.Errorf("%s of an ID nothing has: %v, want the same *app.NotFound", c.name, err)
+		}
+	}
+	if r := w.row(t, bobs); r.body != "Bob's text" || r.version != 1 || r.state != "published" {
+		t.Errorf("bob's post is %+v, want it as it was", r)
+	}
+	if n := w.count(t, `SELECT count(*) FROM posts`); n != 1 {
+		t.Errorf("%d posts, want bob's alone", n)
+	}
+}
+
+// TestPostsNeedAFullSession: no session is *app.Unauthenticated, and a
+// session that may only enrol is *app.Forbidden, for every method.
+func TestPostsNeedAFullSession(t *testing.T) {
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, text("x"), app.HowSave)
+	_, enrolling := w.newcomer(t, "nell", account.StateActive)
+	for _, tc := range []struct {
+		name string
+		s    app.Session
+		want func(error) bool
+	}{
+		{"no session", app.Session{}, func(err error) bool { _, ok := errors.AsType[*app.Unauthenticated](err); return ok }},
+		{"an enrolling session", w.session(t, enrolling), func(err error) bool {
+			_, ok := errors.AsType[*app.Forbidden](err)
+			return ok
+		}},
+	} {
+		errs := []error{
+			second(w.posts.Save(t.Context(), tc.s, id, 1, text("y"), app.HowSave)),
+			second(w.posts.Get(t.Context(), tc.s, id)),
+			w.posts.Delete(t.Context(), tc.s, id),
+			second(w.posts.ListBlog(t.Context(), tc.s, alice.blog.PublicID)),
+		}
+		_, _, err := w.posts.Create(t.Context(), tc.s, alice.blog.PublicID, newKey(t), text("y"), app.HowSave)
+		errs = append(errs, err)
+		for i, err := range errs {
+			if !tc.want(err) {
+				t.Errorf("%s, call %d: %v", tc.name, i, err)
+			}
+		}
+	}
+	var zero app.Posts
+	if err := zero.Made(); err == nil {
+		t.Error("the zero Posts is made")
+	}
+	if _, err := zero.Get(t.Context(), w.sess(t, alice), id); err == nil || isAppError(err) {
+		t.Errorf("Get on the zero Posts: %v, want an error, a bug", err)
+	}
+}
+
+// TestNewPostsRefusesMissing: NewPosts names each dependency it is not
+// given.
+func TestNewPostsRefusesMissing(t *testing.T) {
+	_, err := app.NewPosts(app.PostsDeps{})
+	if err == nil {
+		t.Fatal("NewPosts took no dependencies")
+	}
+	for _, want := range []string{"store", "Renderer", "Blogs", "Jobs", "clock", "random source"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("NewPosts' error %q does not name the %s", err, want)
+		}
+	}
+}
+
+// TestDeletePost: deleting a post deletes it, its revisions, its working
+// render, its slugs, its tags and its share link, at once.
+func TestDeletePost(t *testing.T) {
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	keep := w.create(t, alice, titled("Kept", "#kept"), app.HowPublish)
+	e := titled("Gone", "Soon #gone")
+	id := w.create(t, alice, e, app.HowPublish)
+	e.Slug = "renamed"
+	w.saved(t, alice, id, 1, e, app.HowPublish)
+	internal := w.row(t, id).id
+	exec(t, w.s, `INSERT INTO share_links (post_id, token_hash, created_at, expires_at) VALUES (?, randomblob(32), 1, 2)`,
+		internal)
+	exec(t, w.s, `INSERT INTO working_renders (post_id, version, stamp, html, summary, display_title, tags, needs_maths,
+		needs_code, needs_styles, signature_hidden, maths_failed, renderer_version, rendered_role)
+		VALUES (?, 2, 's', '<p>Soon</p>', '', '', '[]', 0, 0, 0, 0, 0, 1, 'user')`, internal)
+	if err := w.posts.Delete(t.Context(), w.sess(t, alice), id); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	for _, table := range []string{
+		"posts WHERE id", "revisions WHERE post_id", "working_renders WHERE post_id",
+		"post_slugs WHERE post_id", "post_tags WHERE post_id", "share_links WHERE post_id",
+	} {
+		if n := w.count(t, `SELECT count(*) FROM `+table+` = ?`, internal); n != 0 {
+			t.Errorf("%d rows left in %s", n, table)
+		}
+	}
+	if r := w.row(t, keep); r.state != "published" || len(w.revisions(t, keep)) != 1 {
+		t.Errorf("the other post is %+v, want it kept", r)
+	}
+	if _, err := w.posts.Get(t.Context(), w.sess(t, alice), id); !isNotFound(err) {
+		t.Errorf("Get of the deleted post: %v, want *app.NotFound", err)
+	}
+}
+
+// TestLimits: a blog's 51st page and its 10,001st post are refused as
+// *app.Conflict, wrapping the core's reason, and nothing is made.
+func TestLimits(t *testing.T) {
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	blogID := w.count(t, `SELECT id FROM blogs WHERE public_id = ?`, alice.blog.PublicID.String())
+	insert := func(kind string, n int) {
+		t.Helper()
+		menu := "NULL"
+		if kind == "page" {
+			menu = "1"
+		}
+		exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+			INSERT INTO posts (public_id, blog_id, kind, state, slug, menu_place, lang, dir, created_at, updated_at)
+			SELECT ? || '-' || i, ?, ?, 'draft', ? || '-' || i, `+menu+`, 'en', 'auto', 1, 1 FROM n`,
+			n, kind, blogID, kind, kind)
+	}
+	page := app.Edit{Text: "x", Lang: "en", Kind: post.KindPage, Menu: "2"}
+	insert("page", post.MaxPages)
+	_, _, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), page, app.HowSave)
+	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, post.ErrPageLimit) {
+		t.Errorf("the 51st page: %v, want *app.Conflict wrapping post.ErrPageLimit", err)
+	}
+	// A post turned into a page counts as a page.
+	id := w.create(t, alice, text("a post"), app.HowSave)
+	_, err = w.posts.Save(t.Context(), w.sess(t, alice), id, 1, page, app.HowSave)
+	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, post.ErrPageLimit) {
+		t.Errorf("a post made the 51st page: %v, want *app.Conflict wrapping post.ErrPageLimit", err)
+	}
+	insert("post", post.MaxPosts-post.MaxPages-1)
+	_, _, err = w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), text("one more"),
+		app.HowAutosave)
+	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, post.ErrPostLimit) {
+		t.Errorf("the 10,001st post: %v, want *app.Conflict wrapping post.ErrPostLimit", err)
+	}
+	if n := w.count(t, `SELECT count(*) FROM posts`); n != post.MaxPosts {
+		t.Errorf("%d posts, want %d", n, post.MaxPosts)
+	}
+}
+
+// TestGetAndListBlog: Get shows the pad its working copy, its date in the
+// blog's zone; ListBlog sorts the drafts, the scheduled posts, with the
+// overdue marked, the published ones by date, the first public time for
+// one with no date, and the pages by place, each with its title or none,
+// and whether it has changes its readers do not see.
+func TestGetAndListBlog(t *testing.T) {
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	if err := w.blogs.SaveSettings(t.Context(), w.sess(t, alice), alice.blog.PublicID, validForm()); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	dated := titled("Dated", "x")
+	dated.Date = "2026-01-02T03:04"
+	old := w.create(t, alice, dated, app.HowPublish)
+	plain := w.create(t, alice, text("Its first sentence. And more."), app.HowPublish)
+	w.saved(t, alice, plain, 1, text("Its first sentence. Changed."), app.HowAutosave)
+	soon := titled("Soon", "x")
+	soon.Date = "2099-01-01T00:00"
+	sched := w.create(t, alice, soon, app.HowPublish)
+	soon.Date = "2098-01-01T00:00"
+	overdue := w.create(t, alice, soon, app.HowPublish)
+	exec(t, w.s, `UPDATE posts SET scheduled_at = ? WHERE public_id = ?`, ms(at.Add(-time.Hour)), overdue.String())
+	draft := w.create(t, alice, text(""), app.HowAutosave)
+	pageB := w.create(t, alice, app.Edit{Title: "B", Text: "x", Lang: "en", Kind: post.KindPage, Menu: "2"},
+		app.HowSave)
+	pageA := w.create(t, alice, app.Edit{Title: "A", Text: "x", Lang: "en", Kind: post.KindPage, Menu: "1"},
+		app.HowPublish)
+
+	v, err := w.posts.Get(t.Context(), w.sess(t, alice), old)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if v.Copy.Date != "2026-01-02T03:04" || v.Copy.Title != "Dated" || v.Copy.Version != 1 ||
+		v.Copy.Blog != alice.blog.PublicID || v.Zone.Name() != "Europe/Zagreb" || v.Changed || v.Overdue {
+		t.Errorf("Get = %+v, want the working copy dated in Europe/Zagreb", v)
+	}
+	if v, err := w.posts.Get(t.Context(), w.sess(t, alice), plain); err != nil || !v.Changed {
+		t.Errorf("Get of a post with changes = %+v, %v, want it changed", v, err)
+	}
+	if v, err := w.posts.Get(t.Context(), w.sess(t, alice), overdue); err != nil || !v.Overdue {
+		t.Errorf("Get of an overdue post = %+v, %v, want it overdue", v, err)
+	}
+
+	list, err := w.posts.ListBlog(t.Context(), w.sess(t, alice), alice.blog.PublicID)
+	if err != nil {
+		t.Fatalf("ListBlog: %v", err)
+	}
+	ids := func(items []app.PostItem) []account.PublicID {
+		var out []account.PublicID
+		for _, i := range items {
+			out = append(out, i.PublicID)
+		}
+		return out
+	}
+	wantIDs := func(what string, got []app.PostItem, want ...account.PublicID) {
+		t.Helper()
+		if g := ids(got); len(g) != len(want) || !equalIDs(g, want) {
+			t.Errorf("%s = %v, want %v", what, g, want)
+		}
+	}
+	wantIDs("the drafts", list.Drafts, draft)
+	wantIDs("the scheduled", list.Scheduled, overdue, sched)
+	wantIDs("the published", list.Published, plain, old)
+	wantIDs("the pages", list.Pages, pageA, pageB)
+	if list.Drafts[0].Title != "" || list.Published[0].Title != "Its first sentence." ||
+		!list.Published[0].Changed || list.Published[1].Changed || list.Published[1].Title != "Dated" {
+		t.Errorf("the titles and changes are %+v, %+v", list.Drafts, list.Published)
+	}
+	if !list.Scheduled[0].Overdue || list.Scheduled[1].Overdue {
+		t.Errorf("the scheduled are %+v, want the first alone overdue", list.Scheduled)
+	}
+	if !list.Published[0].Date.Equal(at) {
+		t.Errorf("a post with no date is listed at %v, want when it first went public, %v", list.Published[0].Date, at)
+	}
+	if n, _ := list.Pages[1].Menu.Number(); n != 2 {
+		t.Errorf("the second page is at %d, want 2", n)
+	}
+}
+
+// equalIDs reports whether a and b hold the same IDs in order.
+func equalIDs(a, b []account.PublicID) bool {
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return len(a) == len(b)
+}
+
+// fakePublishWorker stands in for the worker that publishes a scheduled
+// post, which a later change brings: it does nothing.
+type fakePublishWorker struct {
+	river.WorkerDefaults[app.PublishArgs]
+}
+
+func (fakePublishWorker) Work(context.Context, *river.Job[app.PublishArgs]) error { return nil }
+
+// newPostJobs returns a jobs Client on s that runs rerender jobs with r
+// and publish jobs with a worker that does nothing.
+func newPostJobs(t testing.TB, s *store.Store, r *app.Renderer) *jobs.Client {
+	t.Helper()
+	rw, err := app.NewRerenderWorker(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workers := river.NewWorkers()
+	if err := errors.Join(river.AddWorkerSafely(workers, rw), river.AddWorkerSafely(workers,
+		river.Worker[app.PublishArgs](fakePublishWorker{}))); err != nil {
+		t.Fatal(err)
+	}
+	c, err := jobs.New(jobs.Deps{
+		Store: s, Workers: workers, Clock: time.Now, Rand: rand.Reader, Log: slog.New(slog.DiscardHandler),
+		Options: jobs.DefaultOptions(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// TestRescheduleQueuesAgain: scheduling a post twice, even for the same
+// time, queues two publish jobs, each holding the post's ID alone, each
+// held until its time.
+func TestRescheduleQueuesAgain(t *testing.T) {
+	w := newPostWorld(t)
+	posts := w.newPosts(t, newPostJobs(t, w.s, w.renderer))
+	alice := w.writer(t, "alice", account.RoleUser)
+	e := text("soon")
+	e.Date = "2099-01-01T00:00"
+	id, _, err := posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), e, app.HowPublish)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := posts.Save(t.Context(), w.sess(t, alice), id, 1, e, app.HowPublish); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	rows, err := w.s.DB().QueryContext(t.Context(), `SELECT state, json(args), scheduled_at FROM river_job
+		WHERE kind = 'publish-post' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	want := `{"post":` + strconv.FormatInt(w.row(t, id).id, 10) + `}`
+	for rows.Next() {
+		var state, args string
+		var when any
+		if err := rows.Scan(&state, &args, &when); err != nil {
+			t.Fatal(errors.Join(err, rows.Close()))
+		}
+		if state != "scheduled" || args != want {
+			t.Errorf("a publish job %s %s, want scheduled %s", state, args, want)
+		}
+		n++
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Errorf("%d publish jobs, want 2", n)
+	}
+}
+
+// TestSaveDuringRoleChangeConverges: a save that drew its revision for a
+// trusted writer, whose transaction commits after the writer was made a
+// user, queues the job that draws the writer's posts again; once it has
+// run, the revision holds the safe set's render.
+func TestSaveDuringRoleChangeConverges(t *testing.T) {
+	w := newPostWorld(t)
+	tess := w.writer(t, "tess", account.RoleTrusted)
+	id := w.create(t, tess, text("draft"), app.HowAutosave)
+	synctest.Test(t, func(t *testing.T) {
+		r, _ := newRenderer(t, w.s)
+		c := newPostJobs(t, w.s, r)
+		posts := w.newPosts(t, c)
+		app.SetAfterRender(posts, func() {
+			if err := w.accounts.SetRole(t.Context(), app.ActorOperatorCLI, tess.acct.Username,
+				account.RoleUser); err != nil {
+				t.Errorf("SetRole: %v", err)
+			}
+		})
+		if _, err := posts.Save(t.Context(), w.sess(t, tess), id, 1, text(richBody), app.HowSave); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+		revs := w.revisions(t, id)
+		if len(revs) != 1 || revs[0].renderedRole != "trusted" {
+			t.Fatalf("the revision is %+v, want the trusted render the save drew", revs)
+		}
+		wantRich(t, "the revision before the job", revs[0].html)
+		jobs := rerenderJobs(t, w.s)
+		want := app.RerenderArgs{Scope: app.RerenderUser, ID: int64(tess.acct.ID)}
+		if len(jobs) != 1 || jobs[0].args != want {
+			t.Fatalf("the save queued %+v, want %s", jobs, describe(want))
+		}
+		runJobs(t, c, 10*time.Second)
+	})
+	revs := w.revisions(t, id)
+	if len(revs) != 1 || revs[0].renderedRole != "user" {
+		t.Fatalf("after the job the revision is %+v, want it drawn for the user", revs)
+	}
+	wantSafe(t, "the revision after the job", revs[0].html)
+}

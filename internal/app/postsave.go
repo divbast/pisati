@@ -1,0 +1,642 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/store/storedb"
+)
+
+// parsedEdit is an Edit with each field parsed: the copy, the slug the
+// writer typed (none: make one), the date, kind and menu place, and the
+// blog the post is to be in (the zero PublicID: where it is). An
+// autosave's holds the copy alone.
+type parsedEdit struct {
+	copy post.Copy
+	slug post.Slug
+	date post.WriterDate
+	kind post.Kind
+	menu post.MenuPlace
+	blog account.PublicID
+}
+
+// parse parses e for a save done as h, its date read in loc, the zone of
+// the blog the post is in, and returns every refusal as an *Invalid of
+// its field, wrapping the core's reason, joined. An autosave parses the
+// copy alone, as it writes nothing else.
+func (e Edit) parse(loc *time.Location, h How) (parsedEdit, error) {
+	var p parsedEdit
+	var errs []error
+	refuse := func(f Field, r Reason, cause error) {
+		errs = append(errs, fmt.Errorf("%w: %w", &Invalid{Field: f, Reason: r}, cause))
+	}
+	var err error
+	if p.copy.Title, err = post.ParseTitle(e.Title); err != nil {
+		reason := Malformed
+		if errors.Is(err, post.ErrTitleLength) {
+			reason = TooLong
+		}
+		refuse(FieldPostTitle, reason, err)
+	}
+	if p.copy.Text, err = post.ParseText(e.Text); err != nil {
+		reason := Malformed
+		if errors.Is(err, post.ErrTextLength) {
+			reason = TooLong
+		}
+		refuse(FieldText, reason, err)
+	}
+	if p.copy.Lang, err = render.ParseLang(e.Lang); err != nil {
+		refuse(FieldLang, Malformed, err)
+	}
+	p.copy.Font, p.copy.Dir = e.Font, e.Dir
+	if e.Font.String() == "" || e.Dir.String() == "" || e.Kind.String() == "" {
+		errs = append(errs, fmt.Errorf("app.Posts was given a font, direction or kind that is none, %s", bug))
+	}
+	if h == HowAutosave {
+		return p, errors.Join(errs...)
+	}
+	if strings.TrimSpace(e.Slug) != "" {
+		if p.slug, err = post.ParseSlug(e.Slug); err != nil {
+			reason := NotAllowed
+			if errors.Is(err, post.ErrSlugEmpty) {
+				reason = Required
+			}
+			refuse(FieldSlug, reason, err)
+		}
+	}
+	if e.Date != "" {
+		at, err := post.ParseLocalTime(e.Date, loc)
+		switch {
+		case errors.Is(err, post.ErrTimeSkipped):
+			refuse(FieldDate, NotAllowed, err)
+		case err != nil:
+			refuse(FieldDate, Malformed, err)
+		default:
+			p.date = post.NewWriterDate(at.UTC())
+		}
+	}
+	p.kind = e.Kind
+	if e.Kind == post.KindPage {
+		if p.menu, err = post.ParseMenuPlace(e.Menu); err != nil {
+			refuse(FieldMenu, Malformed, err)
+		}
+	}
+	p.blog = e.Blog
+	return p, errors.Join(errs...)
+}
+
+// renders reports whether a save done as h keeps a revision, and so
+// draws one before its transaction.
+func (h How) renders() bool {
+	return h == HowSave || h == HowPublish
+}
+
+// placed is what a save reads before its transaction, and again inside
+// it: the blog the post is to be in, and the writer's role and the embed
+// hosts its revision is drawn for.
+type placed struct {
+	target storedb.Blog
+	role   account.Role
+	embeds render.EmbedHosts
+}
+
+// place reads, through q, where a post of the blog current is to be when
+// the form names blog, the zero PublicID or current's for none: current,
+// or another blog of the account of s, found through ownedBlog. An
+// autosave never moves a post. It reads the writer's role and the embed
+// hosts too.
+func place(ctx context.Context, q *storedb.Queries, s Session, current storedb.Blog, blog account.PublicID,
+	h How,
+) (placed, error) {
+	pl := placed{target: current}
+	if h != HowAutosave && blog != (account.PublicID{}) && blog.String() != current.PublicID {
+		var err error
+		if pl.target, err = ownedBlog(ctx, q, s, blog); err != nil {
+			return placed{}, err
+		}
+	}
+	var err error
+	if pl.role, err = roleOf(ctx, q, s.Account().ID); err != nil {
+		return placed{}, err
+	}
+	if pl.embeds, err = loadEmbeds(ctx, q); err != nil {
+		return placed{}, err
+	}
+	return pl, nil
+}
+
+// blogOfPost returns, through q, the row of the blog the post row is in.
+func blogOfPost(ctx context.Context, q *storedb.Queries, row storedb.OwnedPostRow) (storedb.Blog, error) {
+	b, err := q.BlogByID(ctx, row.BlogID)
+	if err != nil {
+		return storedb.Blog{}, fmt.Errorf("a post's blog cannot be read from the database: %w", err)
+	}
+	return b, nil
+}
+
+// Create makes a post in the blog blogID of the account of s, or in the
+// blog e names, another of the account's, from e, saved as h: its copy,
+// its settings and, as Save does for h, the core's decision. Its date is
+// read in the zone of blogID, the blog the form was sent from. Its slug
+// is the one typed, or one made from its title, else the first words of
+// its text, else its public ID, with -2 and on when another post in the
+// blog has it. A post made with key, a CreateKey that is not zero, makes
+// one post: a create with the same key again in the same blog answers
+// that post's public ID and what a Save of it on version 0 answers, so
+// the same form sent twice is *Saved, changing nothing, and another copy
+// under the key is *Stale. A new post is at version 1. It returns
+// ownedBlog's errors; Save's refusals; and a *Conflict wrapping
+// post.ErrPostLimit or post.ErrPageLimit for a blog with as many posts or
+// pages as it may have.
+func (p *Posts) Create(ctx context.Context, s Session, blogID account.PublicID, key CreateKey, e Edit, h How) (
+	account.PublicID, SaveResult, error,
+) {
+	if err := p.Made(); err != nil {
+		return account.PublicID{}, nil, err
+	}
+	if h.String() == "" {
+		return account.PublicID{}, nil, fmt.Errorf("app.Posts.Create was given the way to save %d, which is none, %s",
+			h, bug)
+	}
+	if _, err := writerOf(s); err != nil {
+		return account.PublicID{}, nil, err
+	}
+	var form storedb.Blog
+	var pl placed
+	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		if form, err = ownedBlog(ctx, q, s, blogID); err != nil {
+			return err
+		}
+		pl, err = place(ctx, q, s, form, e.Blog, h)
+		return err
+	})
+	if err != nil {
+		return account.PublicID{}, nil, err
+	}
+	pe, err := p.parseIn(form.TimeZone, e, h)
+	if err != nil {
+		return account.PublicID{}, nil, err
+	}
+	public, err := drawPostID(p.rnd)
+	if err != nil {
+		return account.PublicID{}, nil, err
+	}
+	drawn, err := p.drawFor(ctx, public, pe, pl, h)
+	if err != nil {
+		return account.PublicID{}, nil, err
+	}
+	now := p.clock()
+	id := public
+	var res SaveResult
+	err = inSQLTx(ctx, p.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
+		form, err := ownedBlog(ctx, q, s, blogID)
+		if err != nil {
+			return err
+		}
+		inTx, err := place(ctx, q, s, form, e.Blog, h)
+		if err != nil {
+			return err
+		}
+		if key != (CreateKey{}) {
+			found, err := q.PostByCreateKey(ctx, storedb.PostByCreateKeyParams{BlogID: inTx.target.ID, CreateKey: key[:]})
+			switch {
+			case errors.Is(err, sql.ErrNoRows):
+			case err != nil:
+				return fmt.Errorf("a post cannot be found by its key in the database: %w", err)
+			default:
+				first, ok := account.ParsePublicID(found)
+				if !ok {
+					return errors.New("a post's public ID in the database is not one")
+				}
+				row, err := ownedPost(ctx, q, s, first)
+				if err != nil {
+					return err
+				}
+				id = first
+				res, err = p.notSaved(ctx, q, row, pe, h)
+				return err
+			}
+		}
+		var createKey []byte
+		if key != (CreateKey{}) {
+			createKey = key[:]
+		}
+		if _, err := q.InsertPost(ctx, storedb.InsertPostParams{
+			PublicID: public.String(), BlogID: inTx.target.ID, Kind: post.KindPost.String(),
+			State: post.StateName(post.Draft{}), CreateKey: createKey, Title: pe.copy.Title.String(),
+			Body: pe.copy.Text.String(), Font: pe.copy.Font.String(), Lang: pe.copy.Lang.String(),
+			Dir: pe.copy.Dir.String(), Version: 1, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(),
+		}); err != nil {
+			return fmt.Errorf("a new post cannot be stored in the database: %w", err)
+		}
+		row, err := ownedPost(ctx, q, s, public)
+		if err != nil {
+			return err
+		}
+		res, err = p.apply(ctx, tx, q, saveWork{
+			acct: s.Account(), row: row, placed: inTx, edit: pe, how: h, drawn: drawn, now: now, version: 1,
+			created: true,
+		})
+		return err
+	})
+	if err != nil {
+		return account.PublicID{}, nil, err
+	}
+	return id, res, nil
+}
+
+// Save saves e as the working copy of the post id of the account of s, on
+// the version base it was based on, as h says, in one write transaction.
+// A base that is not the post's version is *Stale with the server's copy,
+// unless e and h are what the server holds already, the same submit sent
+// twice, which is *Saved at the current version; either changes nothing.
+// Otherwise the copy is written, one version on. An autosave writes
+// nothing else. Any other save then writes the post's settings: its slug
+// (the one typed, refused when another post in the blog has it, or one
+// made as Create makes one), its date, which a save of a scheduled post
+// leaves until it is published or unpublished, its kind and menu place,
+// and its blog, a move; and the core's decision and its effects: a
+// revision kept, drawn for the writer before the transaction, and the
+// revisions pruned to post.RevisionsKept saved ones; old slugs kept; the
+// share link ended; the publish job queued; and the tags recorded. A
+// move takes the post's slug in the new blog, -2 and on when taken,
+// leaves a published post's slugs behind as old slugs and drops a
+// draft's, and queues the job that draws the post again. A revision
+// whose writer's trust or other inputs changed while it was drawn is
+// stored, and the job that draws it again is queued.
+//
+// Every refusal changes nothing. Each field's is an *Invalid of it,
+// joined, wrapping the core's reason:
+//   - FieldPostTitle: TooLong, Malformed for more than one line;
+//   - FieldText: TooLong, Malformed for text that is not UTF-8 and for
+//     text that nests too deep to show (render.ErrTooDeep);
+//   - FieldLang and FieldMenu: Malformed;
+//   - FieldDate: Malformed (post.ErrTimeForm), NotAllowed for a time the
+//     clocks skip (post.ErrTimeSkipped) and for a page given a future
+//     date (post.ErrPageScheduled);
+//   - FieldSlug: Required for one with no letters or digits
+//     (post.ErrSlugEmpty), NotAllowed for a route of the blog's
+//     (post.ErrSlugReserved), Taken for one another post in the blog has,
+//     and for one whose post.MaxSlugTries forms all are
+//     (post.ErrSlugsExhausted).
+//
+// It also returns ownedPost's errors, and ownedBlog's for a move; a
+// *Conflict wrapping post.ErrIsDraft for a draft unpublished; and one
+// wrapping post.ErrPostLimit or post.ErrPageLimit for a move or a kind
+// that would take the blog past its limit.
+func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base post.Version, e Edit, h How) (SaveResult, error) {
+	if err := p.Made(); err != nil {
+		return nil, err
+	}
+	if h.String() == "" {
+		return nil, fmt.Errorf("app.Posts.Save was given the way to save %d, which is none, %s", h, bug)
+	}
+	if _, err := writerOf(s); err != nil {
+		return nil, err
+	}
+	var row storedb.OwnedPostRow
+	var pl placed
+	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		if row, err = ownedPost(ctx, q, s, id); err != nil {
+			return err
+		}
+		current, err := blogOfPost(ctx, q, row)
+		if err != nil {
+			return err
+		}
+		pl, err = place(ctx, q, s, current, e.Blog, h)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	pe, err := p.parseIn(row.BlogTimeZone, e, h)
+	if err != nil {
+		return nil, err
+	}
+	var drawn drawnRevision
+	// A save on a version that is not the post's is stale, or the same
+	// submit sent twice: it keeps nothing, so nothing is drawn.
+	if v, ok := versionOf(row.Version); ok && v == base {
+		if drawn, err = p.drawFor(ctx, id, pe, pl, h); err != nil {
+			return nil, err
+		}
+	}
+	now := p.clock()
+	var res SaveResult
+	err = inSQLTx(ctx, p.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
+		row, err := ownedPost(ctx, q, s, id)
+		if err != nil {
+			return err
+		}
+		current, err := blogOfPost(ctx, q, row)
+		if err != nil {
+			return err
+		}
+		inTx, err := place(ctx, q, s, current, e.Blog, h)
+		if err != nil {
+			return err
+		}
+		// No post is at version 0, so a base above any the column holds
+		// writes nothing, as any other stale base.
+		col, _ := versionColumn(base)
+		n, err := q.SaveWorkingCopy(ctx, storedb.SaveWorkingCopyParams{
+			Title: pe.copy.Title.String(), Body: pe.copy.Text.String(), Font: pe.copy.Font.String(),
+			Lang: pe.copy.Lang.String(), Dir: pe.copy.Dir.String(), UpdatedAt: now.UnixMilli(), ID: row.ID,
+			Version: col,
+		})
+		if err != nil {
+			return fmt.Errorf("a post's working copy cannot be saved in the database: %w", err)
+		}
+		if n == 0 {
+			res, err = p.notSaved(ctx, q, row, pe, h)
+			return err
+		}
+		res, err = p.apply(ctx, tx, q, saveWork{
+			acct: s.Account(), row: row, placed: inTx, edit: pe, how: h, drawn: drawn, now: now, version: base + 1,
+		})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// versionOf returns the version column n as a post.Version, and false
+// for a value no post is at.
+func versionOf(n int64) (post.Version, bool) {
+	if n < 1 {
+		return 0, false
+	}
+	return post.Version(n), true
+}
+
+// versionColumn returns v as the version column holds it, and 0 and false
+// for a version above any it can hold.
+func versionColumn(v post.Version) (int64, bool) {
+	if v > math.MaxInt64 {
+		return 0, false
+	}
+	return int64(v), true
+}
+
+// parseIn parses e for h, its date read in the zone named zone.
+func (p *Posts) parseIn(zone string, e Edit, h How) (parsedEdit, error) {
+	loc, err := p.zones(zone)
+	if err != nil {
+		return parsedEdit{}, fmt.Errorf("a blog's time zone in the database, %q, cannot be loaded: %w", zone, err)
+	}
+	return e.parse(loc, h)
+}
+
+// drawPostID returns a new post's public ID, drawn from rnd.
+func drawPostID(rnd io.Reader) (account.PublicID, error) {
+	var b [16]byte
+	if _, err := io.ReadFull(rnd, b[:]); err != nil {
+		return account.PublicID{}, fmt.Errorf("the %d random bytes of a new post's public ID cannot be read: %w", len(b),
+			err)
+	}
+	public, err := account.NewPublicID(b)
+	if err != nil {
+		return account.PublicID{}, fmt.Errorf("a new post's public ID cannot be made: %w", err)
+	}
+	return public, nil
+}
+
+// saveWork is a save whose working copy is written: the writer's
+// account; the post as it was; where it is to be, and what its revision
+// is drawn for, as read inside the transaction; the parsed edit; how it
+// is saved; the revision drawn before the transaction, if any; the time;
+// the post's version now; and whether the post was made by this save.
+type saveWork struct {
+	acct    account.Account
+	row     storedb.OwnedPostRow
+	placed  placed
+	edit    parsedEdit
+	how     How
+	drawn   drawnRevision
+	now     time.Time
+	version post.Version
+	created bool
+}
+
+// apply carries out w, through q, in tx: for any save but an autosave,
+// the post's settings and the core's decision, with their effects.
+func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w saveWork) (SaveResult, error) {
+	was, _, err := postOf(w.row)
+	if err != nil {
+		return nil, err
+	}
+	moving := w.moving()
+	if w.created || (w.how != HowAutosave && (moving || (w.edit.kind == post.KindPage && was.Kind != post.KindPage))) {
+		if err := canAdd(ctx, q, w, was); err != nil {
+			return nil, err
+		}
+	}
+	if w.how == HowAutosave && !w.created {
+		return &Saved{Version: w.version, At: w.now, State: was.State}, nil
+	}
+	now := w.now
+	p1 := was
+	p1.Kind, p1.Menu = w.edit.kind, w.edit.menu
+	// A scheduled post's date is when it publishes: a save leaves it, as
+	// it leaves the copy the job publishes, until the writer schedules it
+	// again or unpublishes it.
+	if _, scheduled := was.State.(post.Scheduled); !scheduled || w.how != HowSave {
+		p1.Date = w.edit.date
+	}
+	summary := w.edit.copy.Text.String()
+	if w.drawn.made {
+		summary = w.drawn.cols.summary
+	}
+	slug, err := chooseSlug(ctx, q, slugChoice{
+		post: w.row.ID, public: w.row.PublicID, blog: w.placed.target.ID, current: was.Slug, moving: moving,
+		typed: w.edit.slug, title: w.edit.copy.Title, summary: summary,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The rename is decided on the state the post had: a slug readers saw
+	// is kept, whatever the save does to the post after.
+	p1, effects := post.Rename(p1, slug)
+	var decided []post.Effect
+	switch w.how {
+	case HowSave:
+		if _, scheduled := p1.State.(post.Scheduled); scheduled && p1.Kind == post.KindPage {
+			return nil, fmt.Errorf("%w: %w", &Invalid{Field: FieldDate, Reason: NotAllowed}, post.ErrPageScheduled)
+		}
+		same, err := sameAsNewest(ctx, q, w.row.ID, w.edit.copy)
+		if err != nil {
+			return nil, err
+		}
+		if !same {
+			decided = []post.Effect{post.KeepRevision{As: post.RoleSaved}}
+		}
+	case HowPublish:
+		p1, decided, err = post.Publish(p1, now)
+		if errors.Is(err, post.ErrPageScheduled) {
+			return nil, fmt.Errorf("%w: %w", &Invalid{Field: FieldDate, Reason: NotAllowed}, err)
+		}
+	case HowUnpublish:
+		p1, decided, err = post.Unpublish(p1)
+		if errors.Is(err, post.ErrIsDraft) {
+			return nil, fmt.Errorf("%w: %w", &Conflict{}, err)
+		}
+	case HowAutosave:
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the core refused a post's change for a reason app does not know, %s: %w", bug, err)
+	}
+	effects = append(effects, decided...)
+	kept, err := p.carryOut(ctx, tx, q, w, effects)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeSlug(ctx, q, slugWrite{
+		post: w.row.ID, from: w.row.BlogID, to: w.placed.target.ID, old: was.Slug, new: slug,
+		keepOld: w.keepsOld(effects, was), now: now,
+	}); err != nil {
+		return nil, err
+	}
+	if err := setPostState(ctx, q, w.row.ID, p1, now); err != nil {
+		return nil, err
+	}
+	if kept {
+		if err := prune(ctx, q, w.row.ID); err != nil {
+			return nil, err
+		}
+		if err := requeueIfChanged(ctx, tx, q, p.jobs, w); err != nil {
+			return nil, err
+		}
+	}
+	if err := recordTags(ctx, q, w.row.ID, w.placed.target.ID, p1.State); err != nil {
+		return nil, err
+	}
+	if moving {
+		if err := queueRerender(ctx, tx, p.jobs, RerenderArgs{Scope: RerenderPost, ID: w.row.ID}); err != nil {
+			return nil, err
+		}
+	}
+	return &Saved{Version: w.version, At: now, State: p1.State}, nil
+}
+
+// canAdd returns a *Conflict wrapping the core's reason when the blog w's
+// post is to be in may not take it as its kind: counted without the post,
+// when it is in that blog already.
+func canAdd(ctx context.Context, q *storedb.Queries, w saveWork, was post.Post) error {
+	n, err := q.CountPostsOfBlog(ctx, w.placed.target.ID)
+	if err != nil {
+		return fmt.Errorf("a blog's posts cannot be counted in the database: %w", err)
+	}
+	posts, pages := int(n.Posts), int(n.Pages)
+	if !w.moving() {
+		posts--
+		if was.Kind == post.KindPage {
+			pages--
+		}
+	}
+	kind := w.edit.kind
+	if w.how == HowAutosave {
+		kind = was.Kind
+	}
+	if err := post.CanAdd(kind, posts, pages); err != nil {
+		return fmt.Errorf("%w: %w", &Conflict{}, err)
+	}
+	return nil
+}
+
+// moving reports whether w moves its post to another blog.
+func (w saveWork) moving() bool {
+	return w.placed.target.ID != w.row.BlogID
+}
+
+// keepsOld reports whether w's post, which was was, keeps its current
+// slug as an old one: as the core's rename decided, in effects, or, for a
+// move, when it was published, so its old address in the blog it leaves
+// can lead to it.
+func (w saveWork) keepsOld(effects []post.Effect, was post.Post) bool {
+	if w.moving() {
+		_, published := was.State.(post.Published)
+		return published
+	}
+	for _, e := range effects {
+		if _, ok := e.(post.KeepOldSlug); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// carryOut carries out effects for w's post, through q, in tx, but its
+// old slugs, which writeSlug keeps, and reports whether a revision was
+// kept.
+func (p *Posts) carryOut(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w saveWork, effects []post.Effect,
+) (bool, error) {
+	var kept bool
+	for _, eff := range effects {
+		switch e := eff.(type) {
+		case post.KeepRevision:
+			if err := keepRevision(ctx, q, w, e.As); err != nil {
+				return false, err
+			}
+			kept = true
+		case post.RetireRevision:
+			if _, err := q.RetireRevision(ctx, storedb.RetireRevisionParams{PostID: w.row.ID, Role: e.Role.String()}); err != nil {
+				return false, fmt.Errorf("a post's %s revision cannot be made a saved one in the database: %w", e.Role, err)
+			}
+		case post.EndShareLink:
+			if _, err := q.DeleteShare(ctx, w.row.ID); err != nil {
+				return false, fmt.Errorf("a post's share link cannot be deleted from the database: %w", err)
+			}
+		case post.QueuePublish:
+			if _, err := p.jobs.InsertTxAt(ctx, tx, PublishArgs{Post: post.ID(w.row.ID)}, e.At); err != nil {
+				return false, fmt.Errorf("the job that publishes a scheduled post cannot be queued: %w", err)
+			}
+		case post.KeepOldSlug:
+		}
+	}
+	return kept, nil
+}
+
+// setPostState stores p's kind, state, dates and menu place as the post id's,
+// through q.
+func setPostState(ctx context.Context, q *storedb.Queries, id int64, p post.Post, now time.Time) error {
+	arg := storedb.SetPostStateParams{
+		Kind: p.Kind.String(), State: post.StateName(p.State), UpdatedAt: now.UnixMilli(), ID: id,
+	}
+	if d, ok := p.Date.Time(); ok {
+		arg.WriterDate = sql.NullInt64{Int64: d.UnixMilli(), Valid: true}
+	}
+	if f, ok := p.FirstPublic.Time(); ok {
+		arg.FirstPublicAt = sql.NullInt64{Int64: f.UnixMilli(), Valid: true}
+	}
+	if s, ok := p.State.(post.Scheduled); ok {
+		arg.ScheduledAt = sql.NullInt64{Int64: s.At.UnixMilli(), Valid: true}
+	}
+	if n, ok := p.Menu.Number(); ok {
+		arg.MenuPlace = sql.NullInt64{Int64: int64(n), Valid: true}
+	}
+	switch n, err := q.SetPostState(ctx, arg); {
+	case err != nil:
+		return fmt.Errorf("a post's state cannot be saved in the database: %w", err)
+	case n != 1:
+		return fmt.Errorf("saving the state of the post %d, which the transaction read, changed %d rows, not 1, %s", id, n,
+			bug)
+	}
+	return nil
+}

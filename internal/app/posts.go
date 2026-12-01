@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/store"
+)
+
+// The fields the post use cases name in an Invalid, beside FieldLang,
+// which a post's language shares with a blog's.
+const (
+	// FieldPostTitle is a post's own title.
+	FieldPostTitle Field = "post-title"
+	// FieldText is a post's text, its Markdown.
+	FieldText Field = "text"
+	// FieldSlug is the end of a post's address.
+	FieldSlug Field = "slug"
+	// FieldDate is the date a writer gives a post.
+	FieldDate Field = "date"
+	// FieldMenu is a page's place in its blog's menu.
+	FieldMenu Field = "menu"
+	// FieldBlog is the blog a post is in, or moves to.
+	FieldBlog Field = "blog"
+)
+
+// Edit is the pad's form as a request gives it: the title, text, slug,
+// date, language and menu place as typed, each parsed here by its rule,
+// and the font, direction, kind and blog as chosen. Slug "" makes one
+// from the title. Date "" is none; any other is a date and time as an
+// HTML datetime-local field sends it, read in the time zone of the blog
+// the post is in when the form is sent. Menu is read for a page alone.
+// Blog is the blog the post is in; the zero PublicID keeps it where it
+// is, and any other blog of the writer's moves it there.
+type Edit struct {
+	Title, Text, Slug, Date, Lang, Menu string
+	Font                                render.Font
+	Dir                                 render.Dir
+	Kind                                post.Kind
+	Blog                                account.PublicID
+}
+
+// How is what a save does beside writing the working copy. The zero How
+// is unspecified, which a save refuses as a bug.
+type How uint8
+
+// The ways to save.
+const (
+	// HowAutosave writes the working copy alone: no revision is kept and
+	// nothing else of the post changes.
+	HowAutosave How = iota + 1
+	// HowSave writes the working copy and the post's settings, and keeps
+	// the copy as a saved revision unless it is the newest revision's.
+	HowSave
+	// HowPublish saves as HowSave does, then publishes the post, or
+	// schedules it for a future date, or updates it when published.
+	HowPublish
+	// HowUnpublish saves as HowSave does, keeping no revision, and makes
+	// a published or scheduled post a draft.
+	HowUnpublish
+)
+
+// String returns h as a log names it: autosave, save, publish or
+// unpublish; "" for any other.
+func (h How) String() string {
+	switch h {
+	case HowAutosave:
+		return "autosave"
+	case HowSave:
+		return "save"
+	case HowPublish:
+		return "publish"
+	case HowUnpublish:
+		return "unpublish"
+	}
+	return ""
+}
+
+// CreateKey is the key a pad page for a new post holds, 128 random bits,
+// so that the same form sent twice makes one post. The zero CreateKey is
+// none: each create without one makes a post of its own.
+type CreateKey [16]byte
+
+// PublishArgs are the arguments of the job that publishes a scheduled
+// post at its time: the post's ID alone, never its text or title. A
+// post scheduled again gets a job of its own, whatever waits: the job
+// queued for an earlier time finds the post due later, and does nothing.
+type PublishArgs struct {
+	Post post.ID `json:"post"`
+}
+
+// Kind returns publish-post, the kind River runs the publishing worker
+// for.
+func (PublishArgs) Kind() string { return "publish-post" }
+
+// PostsDeps is what NewPosts builds Posts from, each required: the store
+// its transactions run in; Renderer, which draws each revision kept;
+// Blogs, whose time zones a writer's dates are read in; Jobs, which
+// queues a scheduled post's publishing and the job that draws a post
+// again; and Clock and Rand, which must be safe for concurrent use, as
+// crypto/rand's Reader is, and give the times of saves and the public
+// IDs of new posts.
+type PostsDeps struct {
+	Store    *store.Store
+	Renderer *Renderer
+	Blogs    *Blogs
+	Jobs     Jobs
+	Clock    func() time.Time
+	Rand     io.Reader
+}
+
+// Posts writes, saves, publishes, moves, reads and deletes a writer's
+// posts and pages, each change in one write transaction. Every method
+// that names a post finds it through ownedPost, and every blog through
+// ownedBlog, so a post or blog of another account and none at all are
+// the same *NotFound. Its methods are safe for concurrent use. The zero
+// Posts has no database: its methods return an error.
+type Posts struct {
+	store    *store.Store
+	renderer *Renderer
+	zones    Zones
+	jobs     Jobs
+	clock    func() time.Time
+	rnd      io.Reader
+	// afterRender, nil but in tests, runs once a save has drawn its
+	// revision, before its write transaction begins.
+	afterRender func()
+}
+
+// NewPosts returns the Posts d describes, or an error naming each of d's
+// fields that is missing.
+func NewPosts(d PostsDeps) (*Posts, error) {
+	var errs []error
+	if d.Store.DB() == nil {
+		errs = append(errs, errors.New("app.NewPosts was given a store that store.Open did not return, "+bug))
+	}
+	missing := func(what string) {
+		errs = append(errs, fmt.Errorf("app.NewPosts was given no %s, %s", what, bug))
+	}
+	if d.Renderer == nil {
+		missing("Renderer")
+	}
+	if d.Blogs.Made() != nil {
+		missing("Blogs")
+	}
+	if d.Jobs == nil {
+		missing("Jobs")
+	}
+	if d.Clock == nil {
+		missing("clock")
+	}
+	if d.Rand == nil {
+		missing("random source")
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return &Posts{
+		store: d.Store, renderer: d.Renderer, zones: d.Blogs.zones, jobs: d.Jobs, clock: d.Clock, rnd: d.Rand,
+	}, nil
+}
+
+// Made returns nil for Posts that NewPosts made, and an error for any
+// other, the zero Posts and a nil one among them.
+func (p *Posts) Made() error {
+	if p == nil || p.store == nil {
+		return errors.New("app.Posts was used without app.NewPosts, " + bug)
+	}
+	return nil
+}
+
+// PostView is a post as the pad shows it: the post; its working copy, as
+// a WorkingCopy, with its date in its blog's zone; the zone; whether it
+// is overdue, scheduled for a time that has passed; and whether its
+// working copy differs from the copy its readers see, or, scheduled,
+// will see.
+type PostView struct {
+	Post    post.Post
+	Copy    WorkingCopy
+	Zone    blog.TimeZone
+	Overdue bool
+	Changed bool
+}
+
+// PostItem is a post as the list of a blog's posts shows it: its public
+// ID, kind and state; its title, its own or its newest revision's
+// display title, "" for none, which the list shows as Untitled; its date,
+// the writer's or, when it has none, when it first went public, the zero
+// time for none; when its working copy was last saved; its place in the
+// menu, a page's; whether it is overdue; and whether its working copy
+// differs from the copy its readers see, or, scheduled, will see.
+type PostItem struct {
+	PublicID account.PublicID
+	Kind     post.Kind
+	State    post.State
+	Title    string
+	Date     time.Time
+	Saved    time.Time
+	Menu     post.MenuPlace
+	Overdue  bool
+	Changed  bool
+}
+
+// BlogPosts are a blog's posts and pages as its list shows them: its
+// draft posts, the last saved first; its scheduled posts, the soonest
+// first; its published posts, by date, the latest first; and its pages,
+// in any state, by their place in the menu.
+type BlogPosts struct {
+	Drafts, Scheduled, Published, Pages []PostItem
+}

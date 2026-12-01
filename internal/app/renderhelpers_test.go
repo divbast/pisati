@@ -27,10 +27,18 @@ import (
 )
 
 // queuedJobs is a Jobs that queues nothing and records each job it is
-// given, for the tests whose use cases queue jobs they never run.
+// given, for the tests whose use cases queue jobs they never run, and
+// the time each job given to InsertTxAt was queued for.
 type queuedJobs struct {
 	mu   sync.Mutex
 	args []river.JobArgs
+	at   []timedJob
+}
+
+// timedJob is a job queued for a time.
+type timedJob struct {
+	args river.JobArgs
+	at   time.Time
 }
 
 func (j *queuedJobs) InsertTx(_ context.Context, _ *sql.Tx, args river.JobArgs) (bool, error) {
@@ -40,7 +48,10 @@ func (j *queuedJobs) InsertTx(_ context.Context, _ *sql.Tx, args river.JobArgs) 
 	return true, nil
 }
 
-func (j *queuedJobs) InsertTxAt(ctx context.Context, tx *sql.Tx, args river.JobArgs, _ time.Time) (bool, error) {
+func (j *queuedJobs) InsertTxAt(ctx context.Context, tx *sql.Tx, args river.JobArgs, at time.Time) (bool, error) {
+	j.mu.Lock()
+	j.at = append(j.at, timedJob{args: args, at: at})
+	j.mu.Unlock()
 	return j.InsertTx(ctx, tx, args)
 }
 
