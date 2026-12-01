@@ -902,3 +902,31 @@ func (english) slugsExhausted() string {
 func (english) tooDeep() string {
 	return "The text nests too deeply to show. Use fewer quotes, lists or HTML elements inside each other."
 }
+
+func (english) saving() string { return "Saving…" }
+
+func (english) keptOffline() string {
+	return "You're offline. Your text is kept in this browser, and is sent when you're back online."
+}
+
+func (english) otherTab() string {
+	return "This post is open in another tab too. Saving in both can lead to two versions."
+}
+
+func (english) newerElsewhere() string {
+	return "A newer version was saved in another tab or on another device."
+}
+
+// pluralForms are the plural forms English counts take: one and other.
+func (english) pluralForms() []plural.Form { return []plural.Form{plural.One, plural.Other} }
+
+// wordCount is WordCount's text, number being the count as it is shown.
+func (english) wordCount(number string, f plural.Form) string {
+	if f == plural.One {
+		return number + " word"
+	}
+	return number + " words"
+}
+
+// number is a count as English shows it: in digits, grouped by commas.
+func (english) number(n int) string { return grouped(n) }

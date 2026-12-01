@@ -1273,6 +1273,55 @@ func DeletePostLink(l Lang) string { return l.text().deletePostLink() }
 // SavedAt says when the working copy was last saved, date.
 func SavedAt(l Lang, date string) string { return l.text().savedAt(date) }
 
+// Saving says the pad's script is saving the text.
+func Saving(l Lang) string { return l.text().saving() }
+
+// KeptOffline says the browser is offline, so the pad's text is kept in
+// the browser until it can be sent.
+func KeptOffline(l Lang) string { return l.text().keptOffline() }
+
+// OtherTab warns that the post is open in another tab of the same
+// browser too.
+func OtherTab(l Lang) string { return l.text().otherTab() }
+
+// NewerElsewhere warns that a newer version of the post was saved in
+// another tab or on another device.
+func NewerElsewhere(l Lang) string { return l.text().newerElsewhere() }
+
+// WordCount says a text has n words, in the plural form n takes.
+func WordCount(l Lang, n int) string { return l.text().wordCount(l.text().number(n), l.form(n)) }
+
+// WordCountForms returns WordCount's text for each plural form l has, by
+// the form's CLDR name (one, other and the rest), with number in the
+// count's place: so a script that counts words in the browser picks the
+// form for its count, as Intl.PluralRules names it, and puts the count in.
+func WordCountForms(l Lang, number string) map[string]string {
+	forms := l.text().pluralForms()
+	out := make(map[string]string, len(forms))
+	for _, f := range forms {
+		out[pluralName(f)] = l.text().wordCount(number, f)
+	}
+	return out
+}
+
+// pluralName returns f's name in CLDR, as Intl.PluralRules gives it.
+func pluralName(f plural.Form) string {
+	switch f {
+	case plural.Zero:
+		return "zero"
+	case plural.One:
+		return "one"
+	case plural.Two:
+		return "two"
+	case plural.Few:
+		return "few"
+	case plural.Many:
+		return "many"
+	case plural.Other:
+	}
+	return "other"
+}
+
 // TwoVersionsTitle is the name and heading of the page that shows two
 // versions of a post.
 func TwoVersionsTitle(l Lang) string { return l.text().twoVersionsTitle() }

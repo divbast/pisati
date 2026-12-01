@@ -394,6 +394,7 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		Invites:    made(httpx.NewAccountLimiterOptions()),
 		Preview:    made(httpx.PreviewLimiterOptions()),
 		Share:      made(httpx.ShareLimiterOptions()),
+		Autosave:   made(httpx.AutosaveLimiterOptions()),
 	}
 }
 

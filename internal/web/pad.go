@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/a-h/templ"
+
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
@@ -165,8 +167,8 @@ func (v padValues) edit() (app.Edit, app.Field, bool) {
 // not draw; the writer's blogs to choose from; the hints of the address
 // and the date, the address's "" once the post has been public, and the
 // name of the time zone the date is read in; the
-// labels of its publishing buttons, the second's "" for a draft; and the
-// post's own pages, "" for a new post.
+// labels of its publishing buttons, the second's "" for a draft; the
+// post's own pages, "" for a new post; and where the pad's script saves.
 type padView struct {
 	heading, action, version, draft string
 	values                          padValues
@@ -178,7 +180,47 @@ type padView struct {
 	slugHint, dateHint, zone        string
 	publish, unpublish              string
 	post                            string
+	autosave                        string
 }
+
+// The placeholders the pad's texts with a date or a count hold, which the
+// pad's script puts the date or count in place of.
+const (
+	datePlaceholder  = "{date}"
+	countPlaceholder = "{N}"
+)
+
+// padScriptData returns the pad form's data- attributes, which the pad's
+// script reads: where it saves; the post's public ID, "" for a new post;
+// and each text it shows, the word count's in each plural form, by the
+// form's CLDR name.
+func padScriptData(l msg.Lang, v padView) templ.Attributes {
+	a := templ.Attributes{
+		"data-autosave":           v.autosave,
+		"data-post":               v.post,
+		"data-saving":             msg.Saving(l),
+		"data-saved-at":           msg.SavedAt(l, datePlaceholder),
+		"data-kept-offline":       msg.KeptOffline(l),
+		"data-other-tab":          msg.OtherTab(l),
+		"data-newer-elsewhere":    msg.NewerElsewhere(l),
+		"data-two-versions-title": msg.TwoVersionsTitle(l),
+		"data-two-versions-intro": msg.TwoVersionsIntro(l),
+		"data-conflict-theirs":    msg.ConflictTheirs(l, datePlaceholder),
+		"data-conflict-yours":     msg.ConflictYours(l),
+		"data-keep-mine":          msg.KeepMineButton(l),
+		"data-keep-theirs":        msg.KeepTheirsButton(l),
+	}
+	for form, text := range msg.WordCountForms(l, countPlaceholder) {
+		a["data-words-"+form] = text
+	}
+	return a
+}
+
+// newAutosavePath returns where the pad's script saves a new post of the
+// blog id, and autosavePath where it saves the post id.
+func newAutosavePath(id account.PublicID) string { return "/blogs/" + id.String() + "/autosave" }
+
+func autosavePath(id account.PublicID) string { return postPath(id) + "/autosave" }
 
 // fieldProblem returns what was wrong with the field f, "" for nothing.
 func (v padView) fieldProblem(f app.Field) string { return v.problems[f] }
@@ -282,10 +324,11 @@ func (s *Site) showNewPad(w http.ResponseWriter, r *http.Request, status int, ch
 		},
 		blogs: padBlogs(list), slugHint: msg.SlugHint(l, s.slugBase(list, id)),
 		dateHint: msg.DateHint(l, settings.Zone.Name()), zone: settings.Zone.Name(), publish: msg.PublishButton(l),
+		autosave: newAutosavePath(id),
 	}
 	change(&v)
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, status, msg.PageTitle(l, v.heading), padContent(l, v))
+	s.renderPad(w, r, status, msg.PageTitle(l, v.heading), padContent(l, v))
 }
 
 // editPadPage serves the pad of the post the path names, the account's
@@ -320,7 +363,7 @@ func (s *Site) showPad(w http.ResponseWriter, r *http.Request, status int, chang
 		heading: msg.PadEditTitle(l, titleOf(l, pv)), action: postPath(id),
 		version: strconv.FormatUint(uint64(pv.Copy.Version), 10), values: padValuesOf(pv.Copy),
 		mathsFailed: pv.MathsFailed, blogs: padBlogs(list), dateHint: msg.DateHint(l, pv.Zone.Name()),
-		zone: pv.Zone.Name(), post: id.String(),
+		zone: pv.Zone.Name(), post: id.String(), autosave: autosavePath(id),
 	}
 	if _, public := pv.Post.FirstPublic.Time(); !public {
 		v.slugHint = msg.SlugHint(l, s.slugBase(list, pv.Copy.Blog))
@@ -328,7 +371,7 @@ func (s *Site) showPad(w http.ResponseWriter, r *http.Request, status int, chang
 	v.publish, v.unpublish = publishLabels(l, pv)
 	change(&v, pv)
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, status, msg.PageTitle(l, v.heading), padContent(l, v))
+	s.renderPad(w, r, status, msg.PageTitle(l, v.heading), padContent(l, v))
 }
 
 // titleOf returns the title the pad gives the post pv: its own, else its

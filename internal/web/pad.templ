@@ -21,18 +21,25 @@ import (
 // and date call for, and Unpublish or Cancel the schedule for a post that
 // is not a draft. Last, a post's links to its history, its share link and
 // its deletion.
+//
+// The pad's script saves as the writer types: the form says where, and
+// carries every text the script shows, from the catalogue. The status
+// says what the script did last; the word count, which only the script
+// fills, is hidden without it; the notes say what it warns of; and the
+// panel of two versions, which it fills, is hidden until it needs it.
 templ padContent(l msg.Lang, v padView) {
 	<h1>{ v.heading }</h1>
-	if v.saved != "" {
-		<p role="status">{ v.saved }</p>
-	}
+	<p role="status" data-pad-status>{ v.saved }</p>
+	<p aria-live="polite" data-pad-note></p>
+	<p aria-live="assertive" data-pad-problem></p>
 	if v.mathsFailed > 0 {
 		<p>{ msg.MathsFailed(l, v.mathsFailed) }</p>
 	}
 	if v.problem != "" {
 		<p role="alert">{ v.problem }</p>
 	}
-	<form method="post" action={ templ.SafeURL(v.action) }>
+	<section hidden data-pad-conflict aria-labelledby="pad-conflict-title"></section>
+	<form method="post" action={ templ.SafeURL(v.action) } data-pad { padScriptData(l, v)... }>
 		if v.version != "" {
 			<input type="hidden" name={ string(versionField) } value={ v.version }/>
 		}
@@ -47,6 +54,7 @@ templ padContent(l msg.Lang, v padView) {
 			id: string(app.FieldText), label: msg.TextLabel(l), value: v.values.text,
 			problem: v.fieldProblem(app.FieldText), hints: hints("text-hint", msg.TextHint(l)),
 		}, 20)
+		<p hidden aria-live="polite" data-word-count></p>
 		<fieldset>
 			<legend>{ msg.PostSettingsHeading(l) }</legend>
 			<div>

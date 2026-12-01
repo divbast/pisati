@@ -138,9 +138,16 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     rolldownOptions: {
       // The stylesheet is an entry of its own, so a page links it with no
-      // script at all; so are password.ts and passkey.ts, which only the
-      // pages that set a password, or run a passkey ceremony, load.
-      input: ["web/css/layers.css", "web/ts/main.ts", "web/ts/password.ts", "web/ts/passkey.ts"],
+      // script at all; so are password.ts, passkey.ts and pad.ts, which
+      // only the pages that set a password, run a passkey ceremony, or are
+      // the pad, load.
+      input: [
+        "web/css/layers.css",
+        "web/ts/main.ts",
+        "web/ts/password.ts",
+        "web/ts/passkey.ts",
+        "web/ts/pad.ts",
+      ],
       // A bundle of a package's code or data carries its terms.
       output: {
         postBanner: ({ moduleIds }: Readonly<{ moduleIds: readonly string[] }>) =>

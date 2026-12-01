@@ -132,6 +132,10 @@ var messages = map[string]func(msg.Lang) string{
 	"BackToEditing":         msg.BackToEditing,
 	"ShareDeadBody":         msg.ShareDeadBody,
 	"Untitled":              msg.Untitled,
+	"Saving":                msg.Saving,
+	"KeptOffline":           msg.KeptOffline,
+	"OtherTab":              msg.OtherTab,
+	"NewerElsewhere":        msg.NewerElsewhere,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -991,6 +995,13 @@ func TestPadTextsApproved(t *testing.T) {
 		"ConflictYours":       {msg.ConflictYours(en), "Yours, from this page"},
 		"KeepMineButton":      {msg.KeepMineButton(en), "Keep mine"},
 		"KeepTheirsButton":    {msg.KeepTheirsButton(en), "Keep the other one"},
+		"Saving":              {msg.Saving(en), "Saving…"},
+		"KeptOffline":         {msg.KeptOffline(en), "You're offline. Your text is kept in this browser, and is sent when you're back online."},
+		"OtherTab":            {msg.OtherTab(en), "This post is open in another tab too. Saving in both can lead to two versions."},
+		"NewerElsewhere":      {msg.NewerElsewhere(en), "A newer version was saved in another tab or on another device."},
+		"WordCount(1)":        {msg.WordCount(en, 1), "1 word"},
+		"WordCount(0)":        {msg.WordCount(en, 0), "0 words"},
+		"WordCount(1234)":     {msg.WordCount(en, 1234), "1,234 words"},
 		"DeletePostTitle":     {msg.DeletePostTitle(en, "Notes"), "Delete Notes"},
 		"DeletePostIntro":     {msg.DeletePostIntro(en), "This deletes the post, its history and its share link, at once. It can't be undone."},
 		"DeletePostButton":    {msg.DeletePostButton(en), "Delete"},
@@ -1012,6 +1023,30 @@ func TestPadTextsApproved(t *testing.T) {
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestWordCountForms: the word count's text for each plural form English
+// has, by its CLDR name, as a script that counts in the browser picks
+// one, is WordCount's with the number put in its place.
+func TestWordCountForms(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	got := msg.WordCountForms(en, "{N}")
+	want := map[string]string{"one": "{N} word", "other": "{N} words"}
+	if len(got) != len(want) {
+		t.Fatalf("WordCountForms(English) = %q, want %q", got, want)
+	}
+	for form, text := range want {
+		if got[form] != text {
+			t.Errorf("WordCountForms(English)[%q] = %q, want %q", form, got[form], text)
+		}
+	}
+	for n, form := range map[int]string{1: "one", 0: "other", 2: "other", 1234: "other"} {
+		if a, b := msg.WordCount(en, n), strings.Replace(got[form], "{N}", strconv.Itoa(n), 1); n < 1000 && a != b {
+			t.Errorf("WordCount(%d) = %q, and its form %q gives %q", n, a, form, b)
 		}
 	}
 }

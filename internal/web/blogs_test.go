@@ -683,6 +683,8 @@ var writerRoutes = []struct {
 	{http.MethodGet, func(_, p string) string { return "/posts/" + p + "/share" }, nil},
 	{http.MethodPost, func(_, p string) string { return "/posts/" + p + "/share" }, url.Values{}},
 	{http.MethodPost, func(_, p string) string { return "/posts/" + p + "/share/withdraw" }, url.Values{}},
+	{http.MethodPost, func(b, _ string) string { return "/blogs/" + b + "/autosave" }, autosaveForm(writeForm())},
+	{http.MethodPost, func(_, p string) string { return "/posts/" + p + "/autosave" }, autosaveForm(saveForm())},
 }
 
 // writeForm is a new post's pad as a browser sends it, and saveForm a
@@ -699,6 +701,12 @@ func saveForm() url.Values {
 	f := writeForm()
 	f.Del("draft")
 	f.Set("version", "1")
+	return f
+}
+
+// autosaveForm is f as the pad's script sends it.
+func autosaveForm(f url.Values) url.Values {
+	f.Set("do", "autosave")
 	return f
 }
 

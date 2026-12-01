@@ -85,8 +85,9 @@ type Deps struct {
 // Setup, with httpx.SetupLimiterOptions, the setup page; and Invites, with
 // httpx.NewAccountLimiterOptions too, but a Limiter of its own, the form
 // that makes an invite; Preview, with httpx.PreviewLimiterOptions, the
-// writer's previews; and Share, with httpx.ShareLimiterOptions, the views
-// of share links. Each is required.
+// writer's previews; Share, with httpx.ShareLimiterOptions, the views
+// of share links; and Autosave, with httpx.AutosaveLimiterOptions, the
+// pad's saves as the writer types. Each is required.
 type Limiters struct {
-	SignIn, NewAccount, Setup, Invites, Preview, Share *httpx.Limiter
+	SignIn, NewAccount, Setup, Invites, Preview, Share, Autosave *httpx.Limiter
 }

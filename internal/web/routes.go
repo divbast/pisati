@@ -198,9 +198,10 @@ type Site struct {
 	// sign-up page's and an invite's; and inviteLimit the form's that
 	// makes an invite.
 	reports, signInLimit, setupLimit, newAccountLimit, inviteLimit httpx.Middleware
-	// previewLimit is the limiter of the writer's previews, and
-	// shareLimit that of the views of share links.
-	previewLimit, shareLimit httpx.Middleware
+	// previewLimit is the limiter of the writer's previews, shareLimit
+	// that of the views of share links, and autosaveLimit that of the
+	// pad's saves as the writer types.
+	previewLimit, shareLimit, autosaveLimit httpx.Middleware
 	// newAccounts is the limiter newAccountLimit spends from, which the
 	// provider's callback spends from too when it makes an account, and ip
 	// finds each request's client for it.
@@ -280,6 +281,9 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	if d.Limiters.Share == nil {
 		missing("Limiters.Share", "the limiter of the views of share links")
+	}
+	if d.Limiters.Autosave == nil {
+		missing("Limiters.Autosave", "the limiter of the pad's saves as the writer types")
 	}
 	if d.Log == nil {
 		missing("Log", "the logger")
@@ -367,6 +371,7 @@ func NewSite(d Deps) (*Site, error) {
 	s.setupLimit, s.newAccountLimit = d.Limiters.Setup.Middleware(d.IP, s), d.Limiters.NewAccount.Middleware(d.IP, s)
 	s.inviteLimit = d.Limiters.Invites.Middleware(d.IP, s)
 	s.previewLimit, s.shareLimit = d.Limiters.Preview.Middleware(d.IP, s), d.Limiters.Share.Middleware(d.IP, s)
+	s.autosaveLimit = d.Limiters.Autosave.Middleware(d.IP, s)
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))
 	return s, nil
@@ -571,6 +576,14 @@ func (s *Site) routes() *http.ServeMux {
 		storeNothing(http.HandlerFunc(s.createPost)))
 	s.Route(mux, "GET "+editPadPattern, &SignedIn{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.editPadPage)))
 	s.Route(mux, "POST "+postPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit, storeNothing(http.HandlerFunc(s.savePost)))
+	// The pad's script saves as the writer types, a new post under its
+	// draft key until the first save names it: a body as the pad's, each
+	// save through a limiter of its own, and an answer in JSON that no
+	// cache keeps.
+	s.Route(mux, "POST "+newAutosavePattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit,
+		storeNothing(s.autosaveLimit(http.HandlerFunc(s.autosaveNew))))
+	s.Route(mux, "POST "+autosavePattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit,
+		storeNothing(s.autosaveLimit(http.HandlerFunc(s.autosavePost))))
 	s.Route(mux, "GET "+postDeletePattern, &SignedIn{}, httpx.Isolated, noBody,
 		storeNothing(http.HandlerFunc(s.postDeletePage)))
 	s.Route(mux, "POST "+postDeletePattern, &SignedIn{}, httpx.NotIsolated, httpx.FormLimit,
@@ -629,6 +642,14 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, title 
 	s.renderPage(w, r, status, s.page(r, title), content)
 }
 
+// renderPad answers as render does, for the pad, which loads the pad's
+// script beside the page's own.
+func (s *Site) renderPad(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
+	p := s.page(r, title)
+	p.pad = assetOf(s.assets.PadTag)
+	s.renderPage(w, r, status, p, content)
+}
+
 // renderSettingPassword answers as render does, for a page that sets a
 // password, which loads the script that says how strong the password
 // typed is beside the page's own.
@@ -683,9 +704,10 @@ type page struct {
 	next                     localPath
 	style, script, devClient asset
 	// password is the script of a page that sets a password, which the
-	// page loads beside script: none for any other page; and passkey that
-	// of a page with a passkey ceremony, while the site offers passkeys.
-	password, passkey asset
+	// page loads beside script: none for any other page; passkey that
+	// of a page with a passkey ceremony, while the site offers passkeys;
+	// and pad the pad's.
+	password, passkey, pad asset
 	// refresh is where a meta refresh sends the browser at once, as the
 	// page that sends it to the OIDC provider does: "" for none.
 	refresh string

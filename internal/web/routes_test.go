@@ -162,6 +162,8 @@ var siteRoutes = []route{
 		method: http.MethodPost, target: "/posts/" + aBlog + "/share/withdraw", pattern: "/posts/{post}/share/withdraw",
 		limit: httpx.FormLimit,
 	},
+	{method: http.MethodPost, target: "/blogs/" + aBlog + "/autosave", pattern: "/blogs/{blog}/autosave", limit: httpx.PadLimit},
+	{method: http.MethodPost, target: "/posts/" + aBlog + "/autosave", pattern: "/posts/{post}/autosave", limit: httpx.PadLimit},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
 	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
 }
