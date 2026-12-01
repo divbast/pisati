@@ -45,6 +45,7 @@ func TestDeletePostPage(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("deleting the post = %d, want 200 with the blog's posts", w.Code)
 	}
+	wantWriterPage(t, w, plainPage, "the blog's posts a deletion answers with")
 	doc = parse(t, w)
 	if h := heading(t, doc); h != uma.blog.Settings.Title.String() {
 		t.Errorf("the deletion answers with the page headed %q, want the blog's posts", h)

@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -152,7 +153,7 @@ var siteRoutes = []route{
 	{method: http.MethodPost, target: "/posts/" + aBlog, pattern: "/posts/{post}", limit: httpx.PadLimit},
 	{method: http.MethodGet, target: "/posts/" + aBlog + "/delete", pattern: "/posts/{post}/delete", isolated: true},
 	{
-		method: http.MethodPost, target: "/posts/" + aBlog + "/delete", pattern: "/posts/{post}/delete", isolated: true,
+		method: http.MethodPost, target: "/posts/" + aBlog + "/delete", pattern: "/posts/{post}/delete",
 		limit: httpx.FormLimit,
 	},
 	{method: http.MethodGet, target: "/posts/" + aBlog + "/share", pattern: "/posts/{post}/share"},
@@ -236,24 +237,55 @@ func TestEveryPostRouteRefusesCrossSite(t *testing.T) {
 	t.Parallel()
 
 	p := newPisati(t, options{})
-	c := p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)
+	uma := p.writer("uma", account.RoleUser)
+	id := p.newPost(uma, edit("Before."), app.HowSave)
+	// Each request names uma's own blog and post, and sends a form each
+	// writer's route would take, so that only the refusal keeps it from
+	// changing them.
+	form := settingsForm()
+	maps.Copy(form, saveForm())
+	form.Set("draft", "0123456789abcdef0123456789abcdef")
+	form.Set("blog-name", "other")
+	form.Set("css", "p{color:red}")
+	body := form.Encode()
 	posts := 0
 	for _, rt := range siteRoutes {
 		if rt.method != http.MethodPost {
 			continue
 		}
 		posts++
+		target := strings.Replace(rt.target, "/blogs/"+aBlog, "/blogs/"+uma.blog.PublicID.String(), 1)
+		target = strings.Replace(target, "/posts/"+aBlog, "/posts/"+id.String(), 1)
 		header := map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://elsewhere.example"}
 		if rt.contentType != "" {
 			header["Content-Type"] = rt.contentType
 		}
-		w := p.do(request{method: rt.method, target: rt.target, body: "a=b", header: header, cookies: []*http.Cookie{c}})
+		w := p.do(request{method: rt.method, target: target, body: body, header: header, cookies: []*http.Cookie{uma.cookie}})
 		if w.Code != http.StatusForbidden {
-			t.Errorf("a cross-site POST %s = %d, want 403", rt.target, w.Code)
+			t.Errorf("a cross-site POST %s = %d, want 403", target, w.Code)
 		}
 	}
 	if posts == 0 {
 		t.Fatal("siteRoutes holds no POST route")
+	}
+	sess := p.session(uma.cookie)
+	if list, err := p.blogs.List(t.Context(), sess); err != nil || len(list) != 1 {
+		t.Errorf("after the cross-site requests uma has %d blogs (%v), want 1", len(list), err)
+	}
+	if b, err := p.blogs.Get(t.Context(), sess, uma.blog.PublicID); err != nil || b.Blog.Settings != uma.blog.Settings ||
+		b.CSS != "" {
+		t.Errorf("the cross-site requests changed uma's blog: %v", err)
+	}
+	if list, err := p.posts.ListBlog(t.Context(), sess, uma.blog.PublicID); err != nil || len(list.Drafts) != 1 {
+		t.Errorf("after the cross-site requests the blog has %d drafts (%v), want 1", len(list.Drafts), err)
+	}
+	if v := p.view(uma, id); v.Copy.Text != "Before." || v.Copy.Version != 1 {
+		t.Errorf("the cross-site requests changed the post: %+v", v.Copy)
+	}
+	if st, err := p.shares.Status(t.Context(), sess, id); err != nil {
+		t.Errorf("Status: %v", err)
+	} else if _, made := st.Expires(); made {
+		t.Error("the cross-site requests made a share link")
 	}
 }
 

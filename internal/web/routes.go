@@ -561,7 +561,8 @@ func (s *Site) routes() *http.ServeMux {
 	// The pad, a new post's and a post's, the page of two versions it
 	// answers with, a post's deletion and its share page, none of them
 	// cross-origin isolated, as the preview the pad sends to is not, but
-	// the deletion, which shows nothing of the post's but its title. The
+	// the delete page, which shows nothing of the post's but its title;
+	// its form answers with the blog's posts, which are not. The
 	// pad takes a text up to the post's limit, form-encoded; a share link
 	// is shown once, on the answer to the form that made it. Each is the
 	// account's alone, so no cache keeps it.
@@ -572,7 +573,7 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "POST "+postPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit, storeNothing(http.HandlerFunc(s.savePost)))
 	s.Route(mux, "GET "+postDeletePattern, &SignedIn{}, httpx.Isolated, noBody,
 		storeNothing(http.HandlerFunc(s.postDeletePage)))
-	s.Route(mux, "POST "+postDeletePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+	s.Route(mux, "POST "+postDeletePattern, &SignedIn{}, httpx.NotIsolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.deleteOnePost)))
 	s.Route(mux, "GET "+postSharePattern, &SignedIn{}, httpx.NotIsolated, noBody,
 		storeNothing(http.HandlerFunc(s.postSharePage)))

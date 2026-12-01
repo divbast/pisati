@@ -296,8 +296,7 @@ func TestPadErrorsBesideFields(t *testing.T) {
 		uma.cookie); w.Code != http.StatusOK {
 		t.Fatalf("the blog's settings = %d", w.Code)
 	}
-	other := p.newPost(uma, app.Edit{Title: "Taken", Text: "x", Lang: "en"}, app.HowSave)
-	_ = other
+	p.newPost(uma, app.Edit{Title: "Taken", Text: "x", Lang: "en"}, app.HowSave)
 	const kept = "Kept text\nover two lines."
 	for name, c := range map[string]struct {
 		set     map[string]string
@@ -427,6 +426,8 @@ func TestConflictPageKeepsBothTexts(t *testing.T) {
 
 	a := padOf(t, tabA, postPath(id))
 	a.Set("text", "From tab A.")
+	a.Set("post-title", "A's title")
+	a.Set("font", "mono")
 	a.Set("do", "save")
 	wantRedirect(t, p.post(postPath(id), a, uma.cookie), padPath(id), "tab A's save")
 	theirs := p.view(uma, id)
@@ -461,9 +462,29 @@ func TestConflictPageKeepsBothTexts(t *testing.T) {
 	if got := p.view(uma, id); got.Copy.Text != "From tab A." || got.Copy.Version != 2 {
 		t.Errorf("tab B's refused save changed the post: %+v", got.Copy)
 	}
+	// The other version's title and settings are shown too, read only, so
+	// a change to them alone is seen before Keep mine replaces it.
+	settings := text(one(t, byAttr(doc, "dl", "id", "theirs-settings"), "the other version's settings"))
+	for _, want := range []string{
+		msg.TitleLabel(l), "A's title", msg.FontLabel(l), msg.FontMono(l), msg.KindLabel(l), msg.KindPost(l),
+		msg.BlogLabel(l), uma.blog.Settings.Title.String(), msg.LanguageLabel(l), msg.DirectionLabel(l),
+	} {
+		if !strings.Contains(settings, want) {
+			t.Errorf("the other version's settings do not show %q: %q", want, settings)
+		}
+	}
+	if len(byAttr(doc, "input", "value", "A's title")) != 0 {
+		t.Error("the other version's title is sent with the form")
+	}
 	keepTheirs := one(t, byAttr(doc, "a", "href", padPath(id)), "the link that keeps the other one")
 	if text(keepTheirs) != msg.KeepTheirsButton(l) {
 		t.Errorf("the link back to the pad reads %q", text(keepTheirs))
+	}
+	// Keep the other one goes back to the pad, which shows the other text.
+	_, back := p.page(padPath(id), http.StatusOK, uma.cookie)
+	if got := padOf(t, back, postPath(id)); got.Get("text") != "From tab A." || got.Get("post-title") != "A's title" {
+		t.Errorf("the pad Keep the other one leads to holds %q titled %q, want tab A's", got.Get("text"),
+			got.Get("post-title"))
 	}
 
 	// Keep mine sends tab B's copy on the version it saw now.
@@ -473,7 +494,8 @@ func TestConflictPageKeepsBothTexts(t *testing.T) {
 		t.Errorf("the button that keeps mine reads %q", text(keep))
 	}
 	mine.Set("do", "save")
-	if mine.Get("text") != "From tab B." || mine.Get("post-title") != "Mine" || mine.Get("version") != "2" {
+	if mine.Get("text") != "From tab B." || mine.Get("post-title") != "Mine" || mine.Get("version") != "2" ||
+		mine.Get("font") != "serif" {
 		t.Errorf("Keep mine sends %v, want tab B's copy on version 2", mine)
 	}
 	wantRedirect(t, p.post(postPath(id), mine, uma.cookie), padPath(id), "Keep mine")
@@ -636,5 +658,49 @@ func TestPadFields(t *testing.T) {
 		if strings.HasPrefix(h, "/posts/") {
 			t.Errorf("the new post's pad links to %s", h)
 		}
+	}
+}
+
+// TestUnpublishOfADraftKeepsTheText: Keep mine of an Unpublish whose post
+// another tab unpublished already answers with the pad, the text kept,
+// and never with a page that loses it.
+func TestUnpublishOfADraftKeepsTheText(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	id := p.newPost(uma, edit("Out."), app.HowPublish)
+	_, tabA := p.page(padPath(id), http.StatusOK, uma.cookie)
+	_, tabB := p.page(padPath(id), http.StatusOK, uma.cookie)
+	a := padOf(t, tabA, postPath(id))
+	a.Set("do", "unpublish")
+	wantRedirect(t, p.post(postPath(id), a, uma.cookie), padPath(id), "tab A's Unpublish")
+
+	b := padOf(t, tabB, postPath(id))
+	b.Set("text", "Edited in tab B.")
+	b.Set("do", "unpublish")
+	w := p.post(postPath(id), b, uma.cookie)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("tab B's Unpublish on the old version = %d, want 409 with both versions", w.Code)
+	}
+	mine := padOf(t, parse(t, w), postPath(id))
+	mine.Set("do", "unpublish")
+	w = p.post(postPath(id), mine, uma.cookie)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("Keep mine of an Unpublish of a draft = %d, want 409 with the pad", w.Code)
+	}
+	doc := parse(t, w)
+	if h := heading(t, doc); h == msg.ConflictTitle(msg.English) {
+		t.Fatalf("Keep mine of an Unpublish of a draft is the generic 409 page")
+	}
+	back := padOf(t, doc, postPath(id))
+	if back.Get("text") != "Edited in tab B." {
+		t.Errorf("the pad sent back holds %q, want the text tab B typed", back.Get("text"))
+	}
+	if len(byAttr(doc, "button", "value", "unpublish")) != 0 {
+		t.Error("the pad of a draft still offers to unpublish it")
+	}
+	if got := p.view(uma, id); got.Copy.Text != "Out." {
+		t.Errorf("the refused Unpublish changed the post: %+v", got.Copy)
 	}
 }

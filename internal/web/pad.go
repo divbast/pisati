@@ -433,7 +433,6 @@ func (s *Site) createPost(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.answerSave(w, r, id, pf, res)
 }
 
@@ -473,7 +472,6 @@ func (s *Site) savePost(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.answerSave(w, r, id, pf, res)
 }
 
@@ -498,7 +496,9 @@ func (s *Site) answerSave(w http.ResponseWriter, r *http.Request, id account.Pub
 
 // padRefused answers a save that err refused, with show, which answers
 // with the pad and status, as its change sets it: a blog at its limit is
-// the pad with 409, saying so; each refused field, the pad with 200,
+// the pad with 409, saying so; an Unpublish of a post that is a draft
+// already, the pad with 409, which shows it as one; each refused field,
+// the pad with 200,
 // saying why beside it. The form is kept as pf sent it. Any other error,
 // and a refusal the pad has no words for, is answered as WriteError does.
 func (s *Site) padRefused(w http.ResponseWriter, r *http.Request, err error, pf padForm,
@@ -513,11 +513,18 @@ func (s *Site) padRefused(w http.ResponseWriter, r *http.Request, err error, pf 
 	case errors.Is(err, post.ErrPostLimit):
 		limit = msg.PostsLimit(l, post.MaxPosts)
 	}
-	if _, conflict := errors.AsType[*app.Conflict](err); conflict && limit != "" {
+	_, conflict := errors.AsType[*app.Conflict](err)
+	switch {
+	case conflict && limit != "":
 		show(http.StatusConflict, func(v *padView) {
 			keep(v)
 			v.problem = limit
 		})
+		return
+	case conflict && errors.Is(err, post.ErrIsDraft):
+		// Another tab or device made the post a draft already: the pad,
+		// read afresh, shows it so, with the text typed kept.
+		show(http.StatusConflict, keep)
 		return
 	}
 	refusals := invalidsOf(err)
@@ -576,27 +583,84 @@ func padProblem(l msg.Lang, err error, inv *app.Invalid, zone string) (string, b
 }
 
 // conflictView is what the page of two versions shows: where its form
-// posts, the other version's text and when it was saved, and the
-// writer's own form, to send on the other version's version with the
-// action first asked for; and the pad, which keeps the other version.
+// posts, the other version's text and when it was saved, and its title
+// and settings, each by its label; the writer's own form, to send on the
+// other version's version with the action first asked for; and the pad,
+// which keeps the other version.
 type conflictView struct {
 	action, theirs, theirsSaved string
+	theirSettings               []shownSetting
 	version, do                 string
 	yours                       padValues
 	back                        string
 }
 
+// shownSetting is a post's title or one of its settings as a page shows
+// it, read only: its label, and its value as the reader sees it.
+type shownSetting struct {
+	label, value string
+}
+
+// settingsShown returns the title and settings of c, each as the page of
+// two versions shows it, by its label, list the writer's blogs, which
+// name c's blog by its title.
+func settingsShown(l msg.Lang, c app.WorkingCopy, list []app.BlogSummary) []shownSetting {
+	blogTitle := c.Blog.String()
+	for _, b := range list {
+		if b.PublicID == c.Blog {
+			blogTitle = b.Title.String()
+		}
+	}
+	kind := msg.KindPost(l)
+	if c.Kind == post.KindPage {
+		kind = msg.KindPage(l)
+	}
+	font := map[render.Font]func(msg.Lang) string{
+		render.FontSerif: msg.FontSerif, render.FontSans: msg.FontSans, render.FontMono: msg.FontMono,
+		render.FontWrap: msg.FontWrap, render.FontCode: msg.FontCode,
+	}[c.Font]
+	dir := map[render.Dir]func(msg.Lang) string{
+		render.DirAuto: msg.DirAuto, render.DirLTR: msg.DirLTR, render.DirRTL: msg.DirRTL,
+	}[c.Dir]
+	shown := func(f func(msg.Lang) string) string {
+		if f == nil {
+			return ""
+		}
+		return f(l)
+	}
+	return []shownSetting{
+		{msg.TitleLabel(l), c.Title},
+		{msg.BlogLabel(l), blogTitle},
+		{msg.KindLabel(l), kind},
+		{msg.MenuPlaceLabel(l), c.Menu},
+		{msg.FontLabel(l), shown(font)},
+		{msg.LanguageLabel(l), c.Lang},
+		{msg.DirectionLabel(l), shown(dir)},
+		{msg.SlugLabel(l), c.Slug},
+		{msg.DateLabel(l), c.Date},
+	}
+}
+
 // showConflict answers with 409 and the page of two versions of the post
-// id: theirs, the copy saved elsewhere, read only, and the writer's own,
-// as pf sent it, in a form that sends it on theirs's version.
+// id: theirs, the copy saved elsewhere, its text, title and settings read
+// only, and the writer's own, as pf sent it, in a form that sends it on
+// theirs's version.
 func (s *Site) showConflict(w http.ResponseWriter, r *http.Request, id account.PublicID, pf padForm,
 	theirs app.WorkingCopy,
 ) {
+	sess, _ := SessionFrom(r.Context())
+	list, err := s.blogs.List(r.Context(), sess)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
 	l := msg.English
 	v := conflictView{
 		action: postPath(id), theirs: theirs.Text, theirsSaved: msg.DateTime(l, theirs.Saved),
-		version: strconv.FormatUint(uint64(theirs.Version), 10), do: pf.act.String(), yours: pf.values,
+		theirSettings: settingsShown(l, theirs, list),
+		version:       strconv.FormatUint(uint64(theirs.Version), 10), do: pf.act.String(), yours: pf.values,
 		back: padPath(id),
 	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.render(w, r, http.StatusConflict, msg.PageTitle(l, msg.TwoVersionsTitle(l)), conflictContent(l, v))
 }

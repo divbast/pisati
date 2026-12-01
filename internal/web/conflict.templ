@@ -10,7 +10,8 @@ import (
 
 // conflictContent is the page of two versions of a post: what happened,
 // and to choose; the text saved elsewhere, in a box that is read only and
-// never sent; the writer's own text, editable, in a form that holds the
+// never sent, with its title and settings beside it, each under its
+// label; the writer's own text, editable, in a form that holds the
 // rest of what the writer sent, which Keep mine sends on the other
 // version's version; and Keep the other one, a link back to the pad.
 templ conflictContent(l msg.Lang, v conflictView) {
@@ -18,7 +19,13 @@ templ conflictContent(l msg.Lang, v conflictView) {
 	<p>{ msg.TwoVersionsIntro(l) }</p>
 	<div>
 		<label for="theirs">{ msg.ConflictTheirs(l, v.theirsSaved) }</label>
-		<textarea id="theirs" rows="12" readonly>{ "\n" + v.theirs }</textarea>
+		<textarea id="theirs" rows="12" readonly aria-describedby="theirs-settings">{ "\n" + v.theirs }</textarea>
+		<dl id="theirs-settings">
+			for _, h := range v.theirSettings {
+				<dt>{ h.label }</dt>
+				<dd>{ h.value }</dd>
+			}
+		</dl>
 	</div>
 	<form method="post" action={ templ.SafeURL(v.action) }>
 		<input type="hidden" name={ string(versionField) } value={ v.version }/>
