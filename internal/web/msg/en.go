@@ -934,3 +934,26 @@ func (english) number(n int) string { return grouped(n) }
 func (english) notSavedYet() string {
 	return "Your text couldn't be saved just now. It's kept in this browser, and saving will be tried again."
 }
+
+func (english) historyTitle(title string) string { return "History of " + title }
+
+func (english) historyKept(n string, f plural.Form) string {
+	if f == plural.One {
+		return "The newest " + n + " saved version is kept, and the published one."
+	}
+	return "The newest " + n + " saved versions are kept, and the published one."
+}
+
+func (english) revisionSaved(d string) string     { return "Saved " + d }
+func (english) revisionPublished(d string) string { return "Published " + d }
+func (english) revisionScheduled(d string) string { return "Scheduled " + d }
+func (english) compareLink() string               { return "Compare with now" }
+func (english) compareTitle(d string) string      { return "Changes since " + d }
+func (english) diffRemoved() string               { return "Removed" }
+func (english) diffAdded() string                 { return "Added" }
+func (english) noChanges() string                 { return "This version is the same as the current text." }
+func (english) restoreButton() string             { return "Restore this version" }
+
+func (english) restoreHint() string {
+	return "Restoring puts this text in the editor. Nothing changes for readers until you publish."
+}

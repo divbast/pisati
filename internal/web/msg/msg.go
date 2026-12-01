@@ -1391,3 +1391,48 @@ func SlugsExhausted(l Lang) string { return l.text().slugsExhausted() }
 
 // TooDeep says a post's text nests too deeply to show.
 func TooDeep(l Lang) string { return l.text().tooDeep() }
+
+// HistoryTitle is the name and heading of the history of the post titled
+// title.
+func HistoryTitle(l Lang, title string) string { return l.text().historyTitle(title) }
+
+// HistoryKept says how many of a post's saved versions are kept, n, the
+// newest, in the plural form n takes, and that its published one is too.
+func HistoryKept(l Lang, n int) string { return l.text().historyKept(l.text().number(n), l.form(n)) }
+
+// RevisionSaved names a version the writer saved, at date.
+func RevisionSaved(l Lang, date string) string { return l.text().revisionSaved(date) }
+
+// RevisionPublished names the version the post's readers see, kept at
+// date.
+func RevisionPublished(l Lang, date string) string { return l.text().revisionPublished(date) }
+
+// RevisionScheduled names the version a scheduled post publishes, kept at
+// date.
+func RevisionScheduled(l Lang, date string) string { return l.text().revisionScheduled(date) }
+
+// CompareLink is a version's link to its comparison with the current
+// text.
+func CompareLink(l Lang) string { return l.text().compareLink() }
+
+// CompareTitle is the name and heading of the comparison of the current
+// text with the version kept at date.
+func CompareTitle(l Lang, date string) string { return l.text().compareTitle(date) }
+
+// DiffRemoved names text the current text no longer holds, for a screen
+// reader.
+func DiffRemoved(l Lang) string { return l.text().diffRemoved() }
+
+// DiffAdded names text the current text holds that the version did not,
+// for a screen reader.
+func DiffAdded(l Lang) string { return l.text().diffAdded() }
+
+// NoChanges says a version's text is the current text.
+func NoChanges(l Lang) string { return l.text().noChanges() }
+
+// RestoreButton is the button that puts a version's text in the editor.
+func RestoreButton(l Lang) string { return l.text().restoreButton() }
+
+// RestoreHint says restoring puts the text in the editor, and that the
+// post's readers see no change until it is published.
+func RestoreHint(l Lang) string { return l.text().restoreHint() }

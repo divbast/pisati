@@ -164,6 +164,12 @@ var siteRoutes = []route{
 	},
 	{method: http.MethodPost, target: "/blogs/" + aBlog + "/autosave", pattern: "/blogs/{blog}/autosave", limit: httpx.PadLimit},
 	{method: http.MethodPost, target: "/posts/" + aBlog + "/autosave", pattern: "/posts/{post}/autosave", limit: httpx.PadLimit},
+	{method: http.MethodGet, target: "/posts/" + aBlog + "/history", pattern: "/posts/{post}/history"},
+	{method: http.MethodGet, target: "/posts/" + aBlog + "/history/1", pattern: "/posts/{post}/history/{rev}"},
+	{
+		method: http.MethodPost, target: "/posts/" + aBlog + "/history/1/restore",
+		pattern: "/posts/{post}/history/{rev}/restore", limit: httpx.FormLimit,
+	},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
 	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
 }

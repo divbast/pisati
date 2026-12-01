@@ -149,7 +149,10 @@ func TestAutosaveEndpoint(t *testing.T) {
 func TestAutosaveLimited(t *testing.T) {
 	t.Parallel()
 
-	p := newPisati(t, options{})
+	// The limiter's clock stands still, so no token comes back however
+	// long the 60 autosaves take on a loaded machine.
+	clock := newTestClock(time.Date(2026, time.December, 1, 9, 0, 0, 0, time.UTC))
+	p := newPisati(t, options{clock: clock.now})
 	uma := p.writer("uma", account.RoleUser)
 	id := p.newPost(uma, edit("x"), app.HowSave)
 	form := withField(saveForm(), "do", "autosave")

@@ -137,6 +137,12 @@ var messages = map[string]func(msg.Lang) string{
 	"OtherTab":              msg.OtherTab,
 	"NewerElsewhere":        msg.NewerElsewhere,
 	"NotSavedYet":           msg.NotSavedYet,
+	"CompareLink":           msg.CompareLink,
+	"DiffRemoved":           msg.DiffRemoved,
+	"DiffAdded":             msg.DiffAdded,
+	"NoChanges":             msg.NoChanges,
+	"RestoreButton":         msg.RestoreButton,
+	"RestoreHint":           msg.RestoreHint,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -1051,6 +1057,34 @@ func TestWordCountForms(t *testing.T) {
 	} {
 		if a, b := msg.WordCount(en, n), strings.Replace(got[c.form], "{N}", c.shown, 1); a != b {
 			t.Errorf("WordCount(%d) = %q, and its form %q gives %q", n, a, c.form, b)
+		}
+	}
+}
+
+// TestHistoryTextsApproved: the lines of a post's history, its
+// comparison and its restore, as the approved table words them.
+func TestHistoryTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"HistoryTitle":      {msg.HistoryTitle(en, "Notes"), "History of Notes"},
+		"HistoryKept(50)":   {msg.HistoryKept(en, 50), "The newest 50 saved versions are kept, and the published one."},
+		"HistoryKept(1)":    {msg.HistoryKept(en, 1), "The newest 1 saved version is kept, and the published one."},
+		"HistoryKept(1000)": {msg.HistoryKept(en, 1000), "The newest 1,000 saved versions are kept, and the published one."},
+		"RevisionSaved":     {msg.RevisionSaved(en, "D"), "Saved D"},
+		"RevisionPublished": {msg.RevisionPublished(en, "D"), "Published D"},
+		"RevisionScheduled": {msg.RevisionScheduled(en, "D"), "Scheduled D"},
+		"CompareLink":       {msg.CompareLink(en), "Compare with now"},
+		"CompareTitle":      {msg.CompareTitle(en, "D"), "Changes since D"},
+		"DiffRemoved":       {msg.DiffRemoved(en), "Removed"},
+		"DiffAdded":         {msg.DiffAdded(en), "Added"},
+		"NoChanges":         {msg.NoChanges(en), "This version is the same as the current text."},
+		"RestoreButton":     {msg.RestoreButton(en), "Restore this version"},
+		"RestoreHint":       {msg.RestoreHint(en), "Restoring puts this text in the editor. Nothing changes for readers until you publish."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
 		}
 	}
 }

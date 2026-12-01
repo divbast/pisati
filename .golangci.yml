@@ -328,6 +328,7 @@ linters:
             # these two packages of x/text
             - golang.org/x/text/feature/plural$ # the cardinal rules, which give a count's plural form in a language
             - golang.org/x/text/language$ # the tag of each catalogue's language, which those rules are looked up by
+            - github.com/sergi/go-diff/diffmatchpatch$ # compares a version of a post with its current text, by paragraphs, then by words
             - go.opentelemetry.io/otel$ # SetErrorHandler alone, which serve sets once, so the SDK's errors reach the log
             # The OpenTelemetry SDK and its exporters, for metrics and traces
             - go.opentelemetry.io/otel/attribute

@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// compareContent is the comparison of a version of a post with its
+// current text: that the two are the same, or each paragraph, with the
+// text removed since struck through and the text added underlined, each
+// named for a screen reader by a word only it reads; then the form that
+// restores the version, described by what a restore does, and a link back
+// to the history.
+templ compareContent(l msg.Lang, v compareView) {
+	<h1>{ v.heading }</h1>
+	if v.same {
+		<p>{ msg.NoChanges(l) }</p>
+	} else {
+		<div class="comparison">
+			for _, p := range v.comparison.Paragraphs {
+				<p>
+					for _, part := range p.Parts {
+						@diffPart(l, part)
+					}
+				</p>
+			}
+		</div>
+	}
+	<form method="post" action={ templ.SafeURL(v.restore) }>
+		<input type="hidden" name={ string(versionField) } value={ v.version }/>
+		<p id="restore-hint">{ msg.RestoreHint(l) }</p>
+		<button type="submit" aria-describedby="restore-hint">{ msg.RestoreButton(l) }</button>
+	</form>
+	<p><a href={ templ.SafeURL(v.history) }>{ msg.HistoryLink(l) }</a></p>
+}
+
+// diffPart is a run of a paragraph of a comparison: as it is, when it is
+// in both texts; else in <del> or <ins>, named first by a word only a
+// screen reader reads, so colour or a line is never the only cue.
+templ diffPart(l msg.Lang, part app.DiffPart) {
+	switch part.Kind {
+		case app.DiffRemoved:
+			<del><span class="visually-hidden">{ msg.DiffRemoved(l) + " " }</span>{ part.Text }</del>
+		case app.DiffAdded:
+			<ins><span class="visually-hidden">{ msg.DiffAdded(l) + " " }</span>{ part.Text }</ins>
+		default:
+			{ part.Text }
+	}
+}

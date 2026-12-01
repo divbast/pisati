@@ -594,6 +594,16 @@ func (s *Site) routes() *http.ServeMux {
 		storeNothing(http.HandlerFunc(s.makeShare)))
 	s.Route(mux, "POST "+postWithdrawPattern, &SignedIn{}, httpx.NotIsolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.withdrawShare)))
+	// A post's history, a version's comparison with the current text, and
+	// its restore, which answers a stale form with the page of two
+	// versions: none cross-origin isolated, as the pad they lead back to
+	// is not, and each the account's alone, so no cache keeps it.
+	s.Route(mux, "GET "+historyPattern, &SignedIn{}, httpx.NotIsolated, noBody,
+		storeNothing(http.HandlerFunc(s.historyPage)))
+	s.Route(mux, "GET "+comparePattern, &SignedIn{}, httpx.NotIsolated, noBody,
+		storeNothing(http.HandlerFunc(s.comparePage)))
+	s.Route(mux, "POST "+restorePattern, &SignedIn{}, httpx.NotIsolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.restoreRevision)))
 	// A post in its blog's layout: the writer's preview, which no cache
 	// keeps, and a share link's, whose token Route hides, each with a
 	// limiter of its own, as each may draw maths. Neither is cross-origin

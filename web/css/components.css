@@ -3,8 +3,8 @@
 
 /*
  * The parts pages share, by their semantic classes: the skip link, the
- * header, and the theme switch in it; and the QR code and the key of an
- * authenticator app's set-up.
+ * header, and the theme switch in it; the QR code and the key of an
+ * authenticator app's set-up; and the comparison of a post's version.
  */
 @layer components {
   /*
@@ -107,6 +107,25 @@
      */
     .totp-key code {
       overflow-wrap: anywhere;
+    }
+
+    /*
+     * A comparison keeps each paragraph's line breaks as its text has
+     * them, and wraps a long word rather than run off the page. Removed
+     * text is struck through and added text underlined, so a line, not
+     * colour, marks each, beside the word a screen reader reads.
+     */
+    .comparison p {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .comparison del {
+      text-decoration-line: line-through;
+    }
+
+    .comparison ins {
+      text-decoration-line: underline;
     }
   }
 }

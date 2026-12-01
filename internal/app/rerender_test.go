@@ -590,7 +590,11 @@ func TestWriterSavingEveryTryCannotHoldTheJob(t *testing.T) {
 		if len(tries) != app.RerenderMaxRetries+1 {
 			t.Fatalf("logged %d tries, want the first and %d retries", len(tries), app.RerenderMaxRetries)
 		}
-		// Each retry waits twice as long as the one before.
+		// Each retry waits twice as long as the one before. River stores
+		// a job's times to the millisecond, rounded, so a retry can run
+		// up to half a millisecond before the logged time plus its wait:
+		// both times are compared to the millisecond, and a gap a whole
+		// millisecond short of its wait still fails.
 		at := func(i int) time.Time {
 			stamp, ok := tries[i]["time"].(string)
 			if !ok {
@@ -600,7 +604,7 @@ func TestWriterSavingEveryTryCannotHoldTheJob(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			return v
+			return v.Truncate(time.Millisecond)
 		}
 		for i := 1; i < len(tries); i++ {
 			if wait, want := at(i).Sub(at(i-1)), app.RerenderRetryDelay<<(i-1); wait < want {
