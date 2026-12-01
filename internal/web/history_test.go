@@ -16,6 +16,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -305,4 +306,61 @@ func TestRestoreStale(t *testing.T) {
 // restoreForm is the restore form as a browser sends it, on version 1.
 func restoreForm() url.Values {
 	return url.Values{"version": {"1"}}
+}
+
+// TestCompareMarksTheTextsLanguage: the comparison is marked with the
+// post's language and direction, as its preview is, so a Persian post's
+// paragraphs start on the right and are read as Persian; a post whose
+// direction is auto leaves it to the browser.
+func TestCompareMarksTheTextsLanguage(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	for _, dir := range []render.Dir{render.DirRTL, render.DirAuto} {
+		id := p.newPost(uma, app.Edit{Text: "سلام دنیا", Lang: "fa", Dir: dir}, app.HowSave)
+		p.save(uma, id, 1, app.Edit{Text: "سلام دنیای زیبا", Lang: "fa", Dir: dir}, app.HowAutosave)
+		_, doc := p.page(historyPath(id, "/1"), http.StatusOK, uma.cookie)
+		box := one(t, byAttr(doc, "div", "class", "comparison"), "comparisons")
+		lang, _ := attr(box, "lang")
+		got, _ := attr(box, "dir")
+		if lang != "fa" || got != dir.String() {
+			t.Errorf("a %s Persian post's comparison is marked lang %q dir %q, want fa and %s", dir, lang, got, dir)
+		}
+	}
+}
+
+// TestCompareShowsMarkupAsText: HTML in a post's text is shown in the
+// comparison as the text it is, never as markup.
+func TestCompareShowsMarkupAsText(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	id := p.newPost(uma, edit("Use <b>bold</b> & more."), app.HowSave)
+	p.save(uma, id, 1, edit("Use <b>bold</b> & less."), app.HowAutosave)
+	_, doc := p.page(historyPath(id, "/1"), http.StatusOK, uma.cookie)
+	box := one(t, byAttr(doc, "div", "class", "comparison"), "comparisons")
+	if n := len(all(box, "b")); n != 0 {
+		t.Errorf("the comparison holds %d <b> elements, want the text alone", n)
+	}
+	if got, want := parts(t, doc), []string{"Use <b>bold</b> & [-more.-][+less.+]"}; !slices.Equal(got, want) {
+		t.Errorf("the comparison reads %q, want %q", got, want)
+	}
+}
+
+// TestHistoryEmpty: a post with no versions kept, whose text was only
+// ever saved as the writer typed, has a history that says there is
+// nothing in it yet, and no empty list.
+func TestHistoryEmpty(t *testing.T) {
+	t.Parallel()
+
+	l := msg.English
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	id := p.newPost(uma, edit("Typed."), app.HowAutosave)
+	_, doc := p.page(historyPath(id, ""), http.StatusOK, uma.cookie)
+	if !strings.Contains(text(doc), msg.NothingHere(l)) || len(all(doc, "ol")) != 0 {
+		t.Errorf("an empty history does not say %q alone", msg.NothingHere(l))
+	}
 }

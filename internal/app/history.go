@@ -12,6 +12,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
@@ -35,19 +36,22 @@ type History struct {
 	Revisions []RevisionItem
 }
 
-// RevisionView is one revision of a post: as its history lists it, and
+// revisionView is one revision of a post: as its history lists it, and
 // its copy.
-type RevisionView struct {
+type revisionView struct {
 	RevisionItem
 	Copy post.Copy
 }
 
 // RevisionComparison is how a post's working copy differs from one of
-// its revisions: the revision, the working copy's version, and the
-// comparison of the revision's text, the old, with the working copy's.
+// its revisions: the revision; the working copy's version, language and
+// direction; and the comparison of the revision's text, the old, with the
+// working copy's.
 type RevisionComparison struct {
 	Revision   RevisionItem
 	Version    post.Version
+	Lang       render.Lang
+	Dir        render.Dir
 	Comparison Comparison
 }
 
@@ -104,57 +108,35 @@ func revisionItem(number int64, role string, saved int64) (RevisionItem, error) 
 	return RevisionItem{Number: RevisionNumber(number), Role: r, Saved: time.UnixMilli(saved).UTC()}, nil
 }
 
-// Revision returns the revision rev of the post id of the account of s,
-// with its copy. A number the post has no revision of is the same
-// *NotFound as another account's post. It returns ownedPost's errors.
-func (p *Posts) Revision(ctx context.Context, s Session, id account.PublicID, rev RevisionNumber,
-) (RevisionView, error) {
-	if err := p.Made(); err != nil {
-		return RevisionView{}, err
-	}
-	var v RevisionView
-	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
-		row, err := ownedPost(ctx, q, s, id)
-		if err != nil {
-			return err
-		}
-		v, err = revisionOf(ctx, q, row.ID, rev)
-		return err
-	})
-	if err != nil {
-		return RevisionView{}, err
-	}
-	return v, nil
-}
-
 // revisionOf returns, through q, the revision rev of the post id, with
 // its copy: *NotFound when it has none of that number.
-func revisionOf(ctx context.Context, q *storedb.Queries, id int64, rev RevisionNumber) (RevisionView, error) {
+func revisionOf(ctx context.Context, q *storedb.Queries, id int64, rev RevisionNumber) (revisionView, error) {
 	if rev < 1 {
-		return RevisionView{}, &NotFound{}
+		return revisionView{}, &NotFound{}
 	}
 	r, err := q.RevisionByNumber(ctx, storedb.RevisionByNumberParams{PostID: id, Number: int64(rev)})
 	if errors.Is(err, sql.ErrNoRows) {
-		return RevisionView{}, &NotFound{}
+		return revisionView{}, &NotFound{}
 	}
 	if err != nil {
-		return RevisionView{}, fmt.Errorf("a post's revision cannot be read from the database: %w", err)
+		return revisionView{}, fmt.Errorf("a post's revision cannot be read from the database: %w", err)
 	}
 	item, err := revisionItem(r.Number, r.Role, r.SavedAt)
 	if err != nil {
-		return RevisionView{}, err
+		return revisionView{}, err
 	}
 	c, err := copyOf(r.Title, r.Body, r.Font, r.Lang, r.Dir)
 	if err != nil {
-		return RevisionView{}, fmt.Errorf("a revision in the database cannot be read: %w", err)
+		return revisionView{}, fmt.Errorf("a revision in the database cannot be read: %w", err)
 	}
-	return RevisionView{RevisionItem: item, Copy: c}, nil
+	return revisionView{RevisionItem: item, Copy: c}, nil
 }
 
 // Compare returns how the working copy of the post id of the account of
 // s differs from its revision rev, the old text, as Compare compares
-// them, with the post's clock; and the revision, and the working copy's
-// version, on which a restore of it is based. It reads both in one
+// them, with the post's clock; the revision; the working copy's version,
+// on which a restore of it is based; and the working copy's language and
+// direction, which a page marks both texts with. It reads both in one
 // transaction, and compares them after it. A number the post has no
 // revision of is the same *NotFound as another account's post. It
 // returns ownedPost's errors.
@@ -170,15 +152,16 @@ func (p *Posts) Compare(ctx context.Context, s Session, id account.PublicID, rev
 		if err != nil {
 			return err
 		}
-		var ok bool
-		if c.Version, ok = versionOf(row.Version); !ok {
-			return errors.New("a post in the database cannot be read: its version is not one")
+		was, held, err := postOf(row)
+		if err != nil {
+			return err
 		}
 		v, err := revisionOf(ctx, q, row.ID, rev)
 		if err != nil {
 			return err
 		}
-		c.Revision, old, now = v.RevisionItem, v.Copy.Text.String(), row.Body
+		c.Revision, c.Version, c.Lang, c.Dir = v.RevisionItem, was.Version, held.Lang, held.Dir
+		old, now = v.Copy.Text.String(), held.Text.String()
 		return nil
 	})
 	if err != nil {
@@ -196,15 +179,19 @@ func (p *Posts) Compare(ctx context.Context, s Session, id account.PublicID, rev
 // stay as they are until the writer saves or publishes. A base that is
 // not the post's version is *Stale with the server's copy, unless the
 // server holds the revision's copy already, the same restore sent twice,
-// which is *Saved at the current version; either changes nothing. A
-// number the post has no revision of is the same *NotFound as another
-// account's post. It returns ownedPost's errors.
+// which is *Saved at the current version; either changes nothing. It
+// returns the revision's copy too, as it read it, so that a stale
+// restore can be shown beside the server's copy without reading the
+// revision again, which a prune may have deleted meanwhile. A number the
+// post has no revision of is the same *NotFound as another account's
+// post. It returns ownedPost's errors.
 func (p *Posts) Restore(ctx context.Context, s Session, id account.PublicID, rev RevisionNumber, base post.Version,
-) (SaveResult, error) {
+) (SaveResult, post.Copy, error) {
 	if err := p.Made(); err != nil {
-		return nil, err
+		return nil, post.Copy{}, err
 	}
 	var e Edit
+	var kept post.Copy
 	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
 		row, err := ownedPost(ctx, q, s, id)
 		if err != nil {
@@ -219,13 +206,18 @@ func (p *Posts) Restore(ctx context.Context, s Session, id account.PublicID, rev
 			return err
 		}
 		c := v.Copy
+		kept = c
 		e = Edit{
 			Title: c.Title.String(), Text: c.Text.String(), Lang: c.Lang.String(), Font: c.Font, Dir: c.Dir, Kind: kind,
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, post.Copy{}, err
 	}
-	return p.Save(ctx, s, id, base, e, HowAutosave)
+	res, err := p.Save(ctx, s, id, base, e, HowAutosave)
+	if err != nil {
+		return nil, post.Copy{}, err
+	}
+	return res, kept, nil
 }

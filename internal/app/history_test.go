@@ -12,6 +12,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 )
 
 // wantNotFound fails the test unless err is an *app.NotFound.
@@ -103,11 +104,13 @@ func TestCompareRevision(t *testing.T) {
 	}
 	_, err = w.posts.Compare(t.Context(), w.sess(t, bob), id, 1)
 	wantNotFound(t, "bob's Compare of alice's post", err)
-	_, err = w.posts.Revision(t.Context(), w.sess(t, bob), id, 1)
-	wantNotFound(t, "bob's Revision of alice's post", err)
-	r, err := w.posts.Revision(t.Context(), w.sess(t, alice), id, 1)
-	if err != nil || r.Copy.Text.String() != "one" || r.Copy.Title.String() != "First" || r.Number != 1 {
-		t.Errorf("Revision 1 = %+v (%v), want public one", r, err)
+
+	// The comparison carries the working copy's language and direction,
+	// which the page marks the texts with.
+	w.saved(t, alice, id, 3, app.Edit{Text: "سلام", Lang: "fa", Dir: render.DirRTL}, app.HowAutosave)
+	if c, err := w.posts.Compare(t.Context(), w.sess(t, alice), id, 1); err != nil || c.Lang.String() != "fa" ||
+		c.Dir != render.DirRTL {
+		t.Errorf("Compare is in %q, %v (%v), want fa, rtl", c.Lang, c.Dir, err)
 	}
 }
 
@@ -123,7 +126,7 @@ func TestRestore(t *testing.T) {
 	before, revs := w.row(t, id), w.revisions(t, id)
 
 	w.clock.set(at.Add(time.Minute))
-	res, err := w.posts.Restore(t.Context(), w.sess(t, alice), id, 1, 3)
+	res, _, err := w.posts.Restore(t.Context(), w.sess(t, alice), id, 1, 3)
 	if err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
@@ -140,7 +143,7 @@ func TestRestore(t *testing.T) {
 	if got := w.revisions(t, id); !slices.Equal(got, revs) {
 		t.Errorf("the revisions are %+v, want them as they were, %+v", got, revs)
 	}
-	again, err := w.posts.Restore(t.Context(), w.sess(t, alice), id, 1, 3)
+	again, _, err := w.posts.Restore(t.Context(), w.sess(t, alice), id, 1, 3)
 	if err != nil {
 		t.Fatalf("Restore sent again: %v", err)
 	}
@@ -149,9 +152,9 @@ func TestRestore(t *testing.T) {
 		t.Errorf("the restore sent again moved the post to version %d", r.version)
 	}
 
-	_, err = w.posts.Restore(t.Context(), w.sess(t, alice), id, 9, 4)
+	_, _, err = w.posts.Restore(t.Context(), w.sess(t, alice), id, 9, 4)
 	wantNotFound(t, "Restore of a revision the post lacks", err)
-	_, err = w.posts.Restore(t.Context(), w.sess(t, bob), id, 2, 4)
+	_, _, err = w.posts.Restore(t.Context(), w.sess(t, bob), id, 2, 4)
 	wantNotFound(t, "bob's Restore of alice's post", err)
 	if r := w.row(t, id); r.body != "one" || r.version != 4 {
 		t.Errorf("a refused restore changed the post: %q at %d", r.body, r.version)
@@ -168,11 +171,16 @@ func TestRestoreStale(t *testing.T) {
 	w.saved(t, alice, id, 3, titled("Elsewhere", "typed elsewhere"), app.HowAutosave)
 	revs := w.revisions(t, id)
 
-	res, err := w.posts.Restore(t.Context(), w.sess(t, alice), id, 1, 3)
+	res, kept, err := w.posts.Restore(t.Context(), w.sess(t, alice), id, 1, 3)
 	if err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
 	st := wantStale(t, "Restore on 3", res)
+	// The revision's copy comes with the answer, so the page of two
+	// versions needs no second read, which a prune could answer with none.
+	if kept.Text.String() != "one" || kept.Title.String() != "First" {
+		t.Errorf("the stale restore holds the revision's copy %q titled %q, want revision 1's", kept.Text, kept.Title)
+	}
 	if st.Theirs.Text != "typed elsewhere" || st.Theirs.Title != "Elsewhere" || st.Theirs.Version != 4 {
 		t.Errorf("the stale restore shows %+v, want the copy at 4", st.Theirs)
 	}

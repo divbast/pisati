@@ -148,6 +148,16 @@ func TestCompareWords(t *testing.T) {
 				{app.DiffSame, "い天気ですね。"},
 			}},
 		},
+		"Thai, each vowel sign with its letter": {
+			old: "ไปกินข้าว", now: "ไปกันข้าว",
+			want: [][]part{{
+				{kind: app.DiffChanged},
+				{app.DiffSame, "ไป"},
+				{app.DiffRemoved, "กิ"},
+				{app.DiffAdded, "กั"},
+				{app.DiffSame, "นข้าว"},
+			}},
+		},
 		"the same": {
 			old: long, now: long,
 			want: [][]part{{{kind: app.DiffSame}, {app.DiffSame, long}}},
@@ -185,12 +195,12 @@ func bigText(seed string, size int) string {
 	return b.String()
 }
 
-// jumpingClock returns a clock that reads first once, and after from
-// then on: a comparison whose deadline passes just after it starts.
-func jumpingClock(first, after time.Time) func() time.Time {
-	var read atomic.Bool
+// jumpingClock returns a clock that reads first for its first reads
+// readings, and after from then on.
+func jumpingClock(first, after time.Time, reads int32) func() time.Time {
+	var n atomic.Int32
 	return func() time.Time {
-		if read.Swap(true) {
+		if n.Add(1) > reads {
 			return after
 		}
 		return first
@@ -201,8 +211,8 @@ func jumpingClock(first, after time.Time) func() time.Time {
 // 256 KiB with no line in common, in paragraphs or as one paragraph
 // each, compare as whole paragraphs removed and added, none word by
 // word, and still hold each text whole; a paragraph both hold stays the
-// same. The clock jumps past the deadline as soon as the comparison has
-// read it, so no wall time is measured.
+// same. The clock jumps past the deadline once the comparison has read
+// it and compared the paragraphs, so no wall time is measured.
 func TestCompareIsBounded(t *testing.T) {
 	t.Parallel()
 
@@ -220,7 +230,7 @@ func TestCompareIsBounded(t *testing.T) {
 		},
 		"beside a paragraph both hold": {old: "Kept.\n\n" + x, now: "Kept.\n\n" + y, same: []string{"Kept."}},
 	} {
-		c := app.Compare(tc.old, tc.now, jumpingClock(start, late))
+		c := app.Compare(tc.old, tc.now, jumpingClock(start, late, 2))
 		var same []string
 		for i, p := range c.Paragraphs {
 			if len(p.Parts) != 1 || p.Parts[0].Kind != p.Kind || p.Kind == app.DiffChanged {
@@ -252,23 +262,46 @@ func (c *steppingClock) now() time.Time {
 }
 
 // TestCompareDeadlineCoversTheWhole: one deadline covers the whole
-// comparison, not each paragraph's: a changed paragraph compared before
-// it passes is marked word by word, and each one left once it has passed
-// is shown whole, removed and then added.
+// comparison, the paragraphs' and each paragraph's words alike: a changed
+// paragraph compared before it passes is marked word by word, and each
+// one left once it has passed is shown whole, removed and then added;
+// with no time left to compare the paragraphs, every paragraph is.
 func TestCompareDeadlineCoversTheWhole(t *testing.T) {
 	t.Parallel()
 
-	// The deadline is 1 s after the first reading, 0.4 s on, so 1.4 s on.
-	// The first changed paragraph is reached at 0.8 s and compared by
-	// 1.2 s; the second is reached at 1.6 s.
-	clock := &steppingClock{at: time.Unix(0, 0), step: 400 * time.Millisecond}
-	c := app.Compare("One old.\n\nTwo old.", "One new.\n\nTwo new.", clock.now)
-	want := [][]part{
-		{{kind: app.DiffChanged}, {app.DiffSame, "One "}, {app.DiffRemoved, "old."}, {app.DiffAdded, "new."}},
-		{{kind: app.DiffRemoved}, {app.DiffRemoved, "Two old."}},
-		{{kind: app.DiffAdded}, {app.DiffAdded, "Two new."}},
-	}
-	if got := shape(c); !slices.EqualFunc(got, want, slices.Equal) {
-		t.Errorf("Compare past its deadline = %q,\nwant %q", got, want)
+	for name, tc := range map[string]struct {
+		step     time.Duration
+		old, now string
+		want     [][]part
+	}{
+		// The deadline is 1 s after the first reading, 0.3 s on, so
+		// 1.3 s on. The paragraphs are compared at 0.6 s; the first
+		// changed paragraph is reached at 0.9 s and compared by 1.2 s;
+		// the second is reached at 1.5 s.
+		"past it in the second paragraph": {
+			step: 300 * time.Millisecond, old: "One old.\n\nTwo old.", now: "One new.\n\nTwo new.",
+			want: [][]part{
+				{{kind: app.DiffChanged}, {app.DiffSame, "One "}, {app.DiffRemoved, "old."}, {app.DiffAdded, "new."}},
+				{{kind: app.DiffRemoved}, {app.DiffRemoved, "Two old."}},
+				{{kind: app.DiffAdded}, {app.DiffAdded, "Two new."}},
+			},
+		},
+		// The deadline is 2.1 s on; the paragraphs are reached at 2.2 s.
+		"past it before the paragraphs": {
+			step: 1100 * time.Millisecond, old: "Same.\n\nOne old.", now: "Same.\n\nOne new.",
+			want: [][]part{
+				{{kind: app.DiffRemoved}, {app.DiffRemoved, "Same."}},
+				{{kind: app.DiffAdded}, {app.DiffAdded, "Same."}},
+				{{kind: app.DiffRemoved}, {app.DiffRemoved, "One old."}},
+				{{kind: app.DiffAdded}, {app.DiffAdded, "One new."}},
+			},
+		},
+	} {
+		clock := &steppingClock{at: time.Unix(0, 0), step: tc.step}
+		c := app.Compare(tc.old, tc.now, clock.now)
+		if got := shape(c); !slices.EqualFunc(got, tc.want, slices.Equal) {
+			t.Errorf("%s: Compare = %q,\nwant %q", name, got, tc.want)
+		}
+		wantSides(t, name, c, tc.old, tc.now)
 	}
 }

@@ -77,7 +77,9 @@ const CompareBudget = time.Second
 // DiffCleanupSemantic does, so that it reads as a person would mark it.
 //
 // One deadline, CompareBudget after clock first reads, covers the whole
-// comparison. A paragraph not compared word by word when it passes is
+// comparison, the paragraphs' and each paragraph's words alike; with no
+// time left to compare the paragraphs, every one is shown whole. A
+// paragraph not compared word by word when it passes is
 // shown whole, removed, and its pair whole, added; so is any whose
 // comparison cannot be read back. However coarse, the old text's
 // paragraphs are always the comparison's parts but the added ones, and
@@ -85,9 +87,14 @@ const CompareBudget = time.Second
 func Compare(old, now string, clock func() time.Time) Comparison {
 	c := comparer{clock: clock, deadline: clock().Add(CompareBudget), dmp: diffmatchpatch.New()}
 	olds, nows := paragraphs(old), paragraphs(now)
-	// The paragraphs are compared first, with the whole budget: the
-	// deadline was read just now.
-	diffs, ok := c.diff(olds, nows, CompareBudget, rawDiff)
+	// The paragraphs are compared first, with the time left to the
+	// deadline once they are split: none left, and every one is whole.
+	left := c.deadline.Sub(c.clock())
+	if left <= 0 {
+		c.flush(olds, nows)
+		return c.out
+	}
+	diffs, ok := c.diff(olds, nows, left, rawDiff)
 	if !ok {
 		c.flush(olds, nows)
 		return c.out
@@ -303,12 +310,18 @@ func paragraphs(s string) []string {
 
 // wordsOf returns the words of the paragraph p, which make it whole: each
 // run of spaces, each character of a script written without spaces, and
-// each run of other characters.
+// each run of other characters; a combining mark stays with the
+// character before it.
 func wordsOf(p string) []string {
 	var out []string
 	start, reading := 0, runeNone
 	for i, r := range p {
 		c := classOf(r)
+		// A combining mark, as a Thai vowel sign, belongs to the
+		// character before it, and so to its word.
+		if c == runeMark && i > 0 {
+			continue
+		}
 		if (c != reading || c == runeUnspaced) && i > start {
 			out = append(out, p[start:i])
 			start = i
@@ -335,11 +348,16 @@ const (
 	runeUnspaced
 	// runeOther is any other, which a run of others makes a word with.
 	runeOther
+	// runeMark is a combining mark, which joins the word of the
+	// character before it.
+	runeMark
 )
 
 // classOf returns r's class.
 func classOf(r rune) runeClass {
 	switch {
+	case unicode.In(r, unicode.Mn, unicode.Mc, unicode.Me):
+		return runeMark
 	case unicode.IsSpace(r):
 		return runeSpace
 	case unspaced(r):

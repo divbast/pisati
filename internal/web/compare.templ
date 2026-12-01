@@ -9,7 +9,8 @@ import (
 )
 
 // compareContent is the comparison of a version of a post with its
-// current text: that the two are the same, or each paragraph, with the
+// current text: that the two are the same, or each paragraph, in the
+// post's language and direction, with the
 // text removed since struck through and the text added underlined, each
 // named for a screen reader by a word only it reads; then the form that
 // restores the version, described by what a restore does, and a link back
@@ -19,7 +20,7 @@ templ compareContent(l msg.Lang, v compareView) {
 	if v.same {
 		<p>{ msg.NoChanges(l) }</p>
 	} else {
-		<div class="comparison">
+		<div class="comparison" lang={ v.lang } dir={ v.dir }>
 			for _, p := range v.comparison.Paragraphs {
 				<p>
 					for _, part := range p.Parts {

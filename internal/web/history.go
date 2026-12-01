@@ -116,11 +116,13 @@ func (s *Site) historyPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // compareView is what a version's comparison shows: its heading; the
-// comparison, and whether it found no change; where the form that
+// language and direction of the post's text, dir "auto" leaving it to the
+// browser; the comparison, and whether it found no change; where the form that
 // restores the version posts, on the post's version; and the address of
 // the post's history.
 type compareView struct {
 	heading    string
+	lang, dir  string
 	comparison app.Comparison
 	same       bool
 	restore    string
@@ -148,9 +150,9 @@ func (s *Site) comparePage(w http.ResponseWriter, r *http.Request) {
 	}
 	l := msg.English
 	v := compareView{
-		heading: msg.CompareTitle(l, msg.DateTime(l, c.Revision.Saved)), comparison: c.Comparison,
-		same: c.Comparison.Same(), restore: restoreHref(id, rev), version: strconv.FormatUint(uint64(c.Version), 10),
-		history: historyHref(id),
+		heading: msg.CompareTitle(l, msg.DateTime(l, c.Revision.Saved)), lang: c.Lang.String(), dir: c.Dir.String(),
+		comparison: c.Comparison, same: c.Comparison.Same(), restore: restoreHref(id, rev),
+		version: strconv.FormatUint(uint64(c.Version), 10), history: historyHref(id),
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.render(w, r, http.StatusOK, msg.PageTitle(l, v.heading), compareContent(l, v))
@@ -160,8 +162,8 @@ func (s *Site) comparePage(w http.ResponseWriter, r *http.Request) {
 // version's copy goes to app.Posts.Restore, on the version the form was
 // based on. Restored, the browser goes to the pad, which holds it; based
 // on a version that is no longer the post's, it gets the page of two
-// versions, 409, with the version's copy as the writer's own, which Keep
-// mine saves.
+// versions, 409, with the version's copy, as the restore read it, as the
+// writer's own, which Keep mine saves.
 func (s *Site) restoreRevision(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.postOf(w, r)
 	if !ok {
@@ -181,7 +183,7 @@ func (s *Site) restoreRevision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
-	res, err := s.posts.Restore(r.Context(), sess, id, rev, post.Version(base))
+	res, kept, err := s.posts.Restore(r.Context(), sess, id, rev, post.Version(base))
 	if err != nil {
 		s.WriteError(w, r, err)
 		return
@@ -190,12 +192,7 @@ func (s *Site) restoreRevision(w http.ResponseWriter, r *http.Request) {
 	case *app.Saved:
 		redirectTo(w, padPath(id))
 	case *app.Stale:
-		kept, err := s.posts.Revision(r.Context(), sess, id, rev)
-		if err != nil {
-			s.WriteError(w, r, err)
-			return
-		}
-		s.showConflict(w, r, id, padForm{act: actSave, values: restoredValues(res.Theirs, kept.Copy)}, res.Theirs)
+		s.showConflict(w, r, id, padForm{act: actSave, values: restoredValues(res.Theirs, kept)}, res.Theirs)
 	default:
 		s.serverError(w, r, fmt.Errorf("a restore of a post came to %T, which web does not know, which is a bug in Pisati",
 			res))
