@@ -43,7 +43,16 @@ var healthCmd = []string{binary, "health"}
 func TestContract(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
-	contract.Run(t, &contract.Config{
+	contract.Run(t, contractOf(image, func(tb testing.TB) []harness.Mount {
+		return []harness.Mount{stateMount(tb, e)}
+	}))
+}
+
+// contractOf returns the contract of image, whose container under it is
+// given the mounts mounts returns: the state volume, which every serve
+// needs.
+func contractOf(image string, mounts func(testing.TB) []harness.Mount) *contract.Config {
+	return &contract.Config{
 		Image:      image,
 		AppPort:    appPort,
 		HealthPort: healthPort,
@@ -58,12 +67,10 @@ func TestContract(t *testing.T) {
 			StartPeriod: 60 * time.Second,
 			Retries:     3,
 		},
-		Env: pisatiEnv(),
-		Mounts: func(tb testing.TB) []harness.Mount {
-			return []harness.Mount{stateMount(tb, e)}
-		},
+		Env:    pisatiEnv(),
+		Mounts: mounts,
 		// The health port's root, and the site's sign-in page: neither may
 		// answer there
 		HealthOnly404: []string{"/", "/login"},
-	})
+	}
 }
