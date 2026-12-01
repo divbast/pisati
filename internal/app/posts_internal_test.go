@@ -3,9 +3,9 @@
 
 package app
 
-// SetAfterRender has each save of p run f once it has drawn its revision,
-// before its write transaction begins, for the tests of a change made
-// between.
-func SetAfterRender(p *Posts, f func()) {
-	p.afterRender = f
+// SetBeforeWrite has each save of p run f once it has read and drawn what
+// it needs, just before its write transaction begins, for the tests of a
+// change made between.
+func SetBeforeWrite(p *Posts, f func()) {
+	p.beforeWrite = f
 }

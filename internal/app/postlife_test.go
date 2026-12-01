@@ -346,9 +346,9 @@ func newPostJobs(t testing.TB, s *store.Store, r *app.Renderer) *jobs.Client {
 	return c
 }
 
-// TestRescheduleQueuesAgain: scheduling a post twice, even for the same
-// time, queues two publish jobs, each holding the post's ID alone, each
-// held until its time.
+// TestRescheduleQueuesAgain: scheduling a post again, even for the same
+// time, queues another publish job, each holding the post's ID alone,
+// each held until its time.
 func TestRescheduleQueuesAgain(t *testing.T) {
 	w := newPostWorld(t)
 	posts := w.newPosts(t, newPostJobs(t, w.s, w.renderer))
@@ -362,6 +362,14 @@ func TestRescheduleQueuesAgain(t *testing.T) {
 	if _, err := posts.Save(t.Context(), w.sess(t, alice), id, 1, e, app.HowPublish); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
+	e.Date = "2099-02-03T04:05"
+	if _, err := posts.Save(t.Context(), w.sess(t, alice), id, 2, e, app.HowPublish); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	wantAt := []time.Time{
+		time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2099, 2, 3, 4, 5, 0, 0, time.UTC),
+	}
 	rows, err := w.s.DB().QueryContext(t.Context(), `SELECT state, json(args), scheduled_at FROM river_job
 		WHERE kind = 'publish-post' ORDER BY id`)
 	if err != nil {
@@ -370,21 +378,24 @@ func TestRescheduleQueuesAgain(t *testing.T) {
 	var n int
 	want := `{"post":` + strconv.FormatInt(w.row(t, id).id, 10) + `}`
 	for rows.Next() {
-		var state, args string
-		var when any
+		var state, args, when string
 		if err := rows.Scan(&state, &args, &when); err != nil {
 			t.Fatal(errors.Join(err, rows.Close()))
 		}
 		if state != "scheduled" || args != want {
 			t.Errorf("a publish job %s %s, want scheduled %s", state, args, want)
 		}
+		got, err := time.Parse("2006-01-02 15:04:05.000", when)
+		if err != nil || n >= len(wantAt) || !got.Equal(wantAt[n]) {
+			t.Errorf("publish job %d runs at %q (%v), want %v", n, when, err, wantAt)
+		}
 		n++
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		t.Fatal(err)
 	}
-	if n != 2 {
-		t.Errorf("%d publish jobs, want 2", n)
+	if n != len(wantAt) {
+		t.Errorf("%d publish jobs, want %d", n, len(wantAt))
 	}
 }
 
@@ -400,7 +411,7 @@ func TestSaveDuringRoleChangeConverges(t *testing.T) {
 		r, _ := newRenderer(t, w.s)
 		c := newPostJobs(t, w.s, r)
 		posts := w.newPosts(t, c)
-		app.SetAfterRender(posts, func() {
+		app.SetBeforeWrite(posts, func() {
 			if err := w.accounts.SetRole(t.Context(), app.ActorOperatorCLI, tess.acct.Username,
 				account.RoleUser); err != nil {
 				t.Errorf("SetRole: %v", err)
@@ -426,4 +437,66 @@ func TestSaveDuringRoleChangeConverges(t *testing.T) {
 		t.Fatalf("after the job the revision is %+v, want it drawn for the user", revs)
 	}
 	wantSafe(t, "the revision after the job", revs[0].html)
+}
+
+// TestForgedBaseIsStale: a base above the post's version is *Stale, and
+// so is one the post reaches between the save's read and its write,
+// which drew nothing for it; neither writes anything.
+func TestForgedBaseIsStale(t *testing.T) {
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, text("one"), app.HowSave)
+	if st := wantStale(t, "a save on 99", w.save(t, alice, id, 99, text("forged"), app.HowSave)); st.Theirs.Version != 1 {
+		t.Errorf("it shows version %d, want 1", st.Theirs.Version)
+	}
+	posts := w.newPosts(t, w.postJobs)
+	once := false
+	app.SetBeforeWrite(posts, func() {
+		if once {
+			return
+		}
+		once = true
+		w.saved(t, alice, id, 1, text("two"), app.HowAutosave)
+		w.saved(t, alice, id, 2, text("three"), app.HowAutosave)
+	})
+	res, err := posts.Save(t.Context(), w.sess(t, alice), id, 3, text("forged"), app.HowPublish)
+	if err != nil {
+		t.Fatalf("a save on 3, reached meanwhile: %v, want *app.Stale", err)
+	}
+	if st := wantStale(t, "a save on 3, reached meanwhile", res); st.Theirs.Text != "three" || st.Theirs.Version != 3 {
+		t.Errorf("it shows %q at %d, want three at 3", st.Theirs.Text, st.Theirs.Version)
+	}
+	if r := w.row(t, id); r.body != "three" || r.state != "draft" || len(w.revisions(t, id)) != 1 {
+		t.Errorf("the forged save wrote: %+v", r)
+	}
+}
+
+// TestMoveRedrawsEveryRevision: once a moved post's job has run, every
+// revision of it, not only the newest, links its tags under its new blog.
+func TestMoveRedrawsEveryRevision(t *testing.T) {
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	second := w.secondBlog(t, alice, "second", "UTC")
+	id := w.create(t, alice, text("First #moving"), app.HowSave)
+	w.saved(t, alice, id, 1, text("Second #moving"), app.HowPublish)
+	w.saved(t, alice, id, 2, text("Third #moving"), app.HowSave)
+	synctest.Test(t, func(t *testing.T) {
+		r, _ := newRenderer(t, w.s)
+		c := newPostJobs(t, w.s, r)
+		posts := w.newPosts(t, c)
+		if _, err := posts.Save(t.Context(), w.sess(t, alice), id, 3, e2(text("Third #moving"), second.PublicID),
+			app.HowSave); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+		runJobs(t, c, 10*time.Second)
+	})
+	revs := w.revisions(t, id)
+	if len(revs) != 3 {
+		t.Fatalf("%d revisions, want 3", len(revs))
+	}
+	for _, r := range revs {
+		if !strings.Contains(r.html, `href="/second/tag/moving"`) || strings.Contains(r.html, "/alice/") {
+			t.Errorf("revision %d is %q, want its tag linked under /second/", r.number, r.html)
+		}
+	}
 }

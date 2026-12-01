@@ -21,8 +21,8 @@ UPDATE post_slugs SET current = 0 WHERE post_id = ? AND current = 1;
 
 -- name: OldSlugsOfPost :many
 -- OldSlugsOfPost returns the old slugs of the post post_id, with their
--- blogs, the oldest first.
-SELECT blog_id, slug, made_at FROM post_slugs WHERE post_id = ? AND current = 0 ORDER BY made_at;
+-- blogs, the oldest first, and by slug among those made at one time.
+SELECT blog_id, slug, made_at FROM post_slugs WHERE post_id = ? AND current = 0 ORDER BY made_at, slug;
 
 -- name: DeleteSlug :execrows
 -- DeleteSlug deletes the slug slug of the blog blog_id, and returns how

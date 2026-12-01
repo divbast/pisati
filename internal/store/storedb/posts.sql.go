@@ -267,6 +267,82 @@ func (q *Queries) PostByCreateKey(ctx context.Context, arg PostByCreateKeyParams
 	return public_id, err
 }
 
+const postListOfBlog = `-- name: PostListOfBlog :many
+SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_public_at, p.menu_place, p.title,
+    p.updated_at,
+    CAST(coalesce((
+        SELECT n.display_title FROM revisions AS n WHERE n.post_id = p.id ORDER BY n.number DESC LIMIT 1
+    ), '') AS TEXT) AS newest_display_title,
+    CAST(coalesce((
+        SELECT NOT (r.title = p.title AND r.body = p.body AND r.font = p.font AND r.lang = p.lang AND r.dir = p.dir)
+        FROM revisions AS r
+        WHERE r.post_id = p.id AND r.role = CASE p.state WHEN 'published' THEN 'public' ELSE 'scheduled' END
+    ), p.state <> 'draft') AS INTEGER) AS changed
+FROM posts AS p
+WHERE p.blog_id = ?1
+LIMIT ?2
+`
+
+type PostListOfBlogParams struct {
+	BlogID int64
+	Most   int64
+}
+
+type PostListOfBlogRow struct {
+	PublicID           string
+	Kind               string
+	State              string
+	WriterDate         sql.NullInt64
+	ScheduledAt        sql.NullInt64
+	FirstPublicAt      sql.NullInt64
+	MenuPlace          sql.NullInt64
+	Title              string
+	UpdatedAt          int64
+	NewestDisplayTitle string
+	Changed            int64
+}
+
+// PostListOfBlog returns at most most of the posts and pages of the blog
+// blog_id, as the list of its posts shows them: each post's state, dates,
+// kind, place in the menu, title and when its working copy was saved;
+// the display title of its newest revision, ” for none; and whether its
+// working copy differs from the revision its readers see, its public one
+// when published and its scheduled one when scheduled, 0 for a draft.
+func (q *Queries) PostListOfBlog(ctx context.Context, arg PostListOfBlogParams) ([]PostListOfBlogRow, error) {
+	rows, err := q.db.QueryContext(ctx, postListOfBlog, arg.BlogID, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PostListOfBlogRow
+	for rows.Next() {
+		var i PostListOfBlogRow
+		if err := rows.Scan(
+			&i.PublicID,
+			&i.Kind,
+			&i.State,
+			&i.WriterDate,
+			&i.ScheduledAt,
+			&i.FirstPublicAt,
+			&i.MenuPlace,
+			&i.Title,
+			&i.UpdatedAt,
+			&i.NewestDisplayTitle,
+			&i.Changed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const postsOfBlog = `-- name: PostsOfBlog :many
 SELECT id, public_id, kind, state, slug, writer_date, scheduled_at, first_public_at, menu_place, title, version,
     updated_at

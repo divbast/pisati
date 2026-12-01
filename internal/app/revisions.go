@@ -25,16 +25,11 @@ type drawnRevision struct {
 	made  bool
 }
 
-// drawFor draws e's copy as the post post would keep it, saved as h, in
-// the blog pl names, for the writer's role and the embed hosts pl holds:
-// nothing for a save that keeps no revision. A text that nests too deep
-// to show is an *Invalid of FieldText with Malformed, wrapping
-// render.ErrTooDeep.
-func (p *Posts) drawFor(ctx context.Context, public account.PublicID, e parsedEdit, pl placed, h How,
-) (drawnRevision, error) {
-	if !h.renders() {
-		return drawnRevision{}, nil
-	}
+// drawFor draws e's copy as the post post would keep it in the blog pl
+// names, for the writer's role and the embed hosts pl holds. A text that
+// nests too deep to show is an *Invalid of FieldText with Malformed,
+// wrapping render.ErrTooDeep.
+func (p *Posts) drawFor(ctx context.Context, public account.PublicID, e parsedEdit, pl placed) (drawnRevision, error) {
 	base, err := blogBase(pl.target.Name)
 	if err != nil {
 		return drawnRevision{}, err
@@ -54,9 +49,6 @@ func (p *Posts) drawFor(ctx context.Context, public account.PublicID, e parsedEd
 	cols, err := columnsOf(out, pl.role, RenderStamp(trust, m, pl.embeds))
 	if err != nil {
 		return drawnRevision{}, err
-	}
-	if p.afterRender != nil {
-		p.afterRender()
 	}
 	return drawnRevision{cols: cols, trust: trust, made: true}, nil
 }

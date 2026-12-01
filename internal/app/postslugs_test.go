@@ -396,3 +396,58 @@ func repeat(s string, n int) string {
 	}
 	return string(out)
 }
+
+// TestSlugStaysOncePublic: with no slug typed, a post that has been
+// public keeps its address however its text changes, keeping no old slug;
+// one moved gets -2 only on a clash.
+func TestSlugStaysOncePublic(t *testing.T) {
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, text("Alpha beta gamma."), app.HowPublish)
+	if s := w.row(t, id).slug; s != "alpha-beta-gamma" {
+		t.Fatalf("the slug is %q, want alpha-beta-gamma", s)
+	}
+	w.saved(t, alice, id, 1, text("Delta epsilon."), app.HowPublish)
+	w.saved(t, alice, id, 2, text("Zeta eta theta."), app.HowSave)
+	w.saved(t, alice, id, 3, text("Iota kappa."), app.HowUnpublish)
+	w.saved(t, alice, id, 4, text("Lambda mu."), app.HowPublish)
+	if s, old := w.row(t, id).slug, w.oldSlugs(t, id); s != "alpha-beta-gamma" || len(old) != 0 {
+		t.Errorf("after four edits the slug is %q, old %v; want alpha-beta-gamma, none old", s, old)
+	}
+}
+
+// TestSlugFromOneSource: with no slug typed, a post never public takes
+// its slug from its title, else the first words of its drawn summary,
+// whatever the save does: an autosave that makes it, a save, or an
+// unpublish of a scheduled post.
+func TestSlugFromOneSource(t *testing.T) {
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	const md = "Some *emphasis* and [a link](https://example.org/x) here"
+	auto := w.create(t, alice, text(md), app.HowAutosave)
+	saved := w.create(t, alice, text(md), app.HowSave)
+	if a, s := w.row(t, auto).slug, w.row(t, saved).slug; a != "some-emphasis-and-a-link-here" ||
+		s != "some-emphasis-and-a-link-here-2" {
+		t.Errorf("the autosaved post's slug is %q and the saved one's %q, want some-emphasis-and-a-link-here and -2",
+			a, s)
+	}
+	e := text("x")
+	e.Date = "2099-01-01T00:00"
+	sched := w.create(t, alice, e, app.HowPublish)
+	w.saved(t, alice, sched, 1, text("Fresh *words* [now](https://example.org/y)"), app.HowUnpublish)
+	if s := w.row(t, sched).slug; s != "fresh-words-now" {
+		t.Errorf("an unpublished scheduled post's slug is %q, want fresh-words-now, from its summary", s)
+	}
+}
+
+// TestDraftSlugFollowsTitle: with no slug typed, a draft's slug follows
+// its title, keeping no old one.
+func TestDraftSlugFollowsTitle(t *testing.T) {
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, titled("One", "x"), app.HowSave)
+	w.saved(t, alice, id, 1, titled("Two", "x"), app.HowSave)
+	if s, old := w.row(t, id).slug, w.oldSlugs(t, id); s != "two" || len(old) != 0 {
+		t.Errorf("the draft's slug is %q, old %v; want two, none old", s, old)
+	}
+}

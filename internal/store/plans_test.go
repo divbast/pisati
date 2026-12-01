@@ -73,3 +73,21 @@ func TestCursorQueriesNeverSort(t *testing.T) {
 		}
 	}
 }
+
+// TestOldSlugsNeverSort: a post's old slugs are read, oldest first and by
+// slug among those made at one time, in the order of an index.
+func TestOldSlugsNeverSort(t *testing.T) {
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	query, ok := queriesIn(t, "slugs.sql")["OldSlugsOfPost"]
+	if !ok {
+		t.Fatal("slugs.sql holds no OldSlugsOfPost")
+	}
+	if !strings.Contains(query, "ORDER BY made_at, slug") {
+		t.Errorf("OldSlugsOfPost does not order by made_at, then slug: %s", query)
+	}
+	for _, step := range planOf(t, s, "OldSlugsOfPost", query) {
+		if strings.Contains(step, "TEMP B-TREE") {
+			t.Errorf("OldSlugsOfPost sorts: %q", step)
+		}
+	}
+}

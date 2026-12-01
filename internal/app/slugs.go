@@ -16,25 +16,30 @@ import (
 
 // slugChoice is what a post's slug is chosen from: the post's ID and
 // public ID, the blog it is to be in, its current slug (none for a new
-// post), whether it moves there, the slug the writer typed (none: make
-// one), and its title and the start of its text, to make one from.
+// post), whether it moves there, whether it has ever been public, the
+// slug the writer typed (none: make one), and its title and its drawn
+// summary, to make one from.
 type slugChoice struct {
-	post    int64
-	public  string
-	blog    int64
-	current post.Slug
-	moving  bool
-	typed   post.Slug
-	title   post.Title
-	summary string
+	post      int64
+	public    string
+	blog      int64
+	current   post.Slug
+	moving    bool
+	wasPublic bool
+	typed     post.Slug
+	title     post.Title
+	summary   string
 }
 
 // chooseSlug returns the slug c's post is to have, through q. A typed
 // slug is the post's when no other post in the blog has it, current or
 // old; one another has is an *Invalid of FieldSlug with Taken, but a
 // moving post's current slug, which gets -2 and on in its new blog. With
-// none typed, the slug is made from the title, else the summary's first
-// words, else the post's public ID, -2 and on when taken. A slug whose
+// none typed, a post that has ever been public keeps its slug, readers'
+// links to it, with -2 and on only when it moves to a blog where another
+// post has it; any other post's slug is made from one source: its title,
+// else its drawn summary's first words, else its public ID, -2 and on
+// when taken. A slug whose
 // post.MaxSlugTries forms are all taken is an *Invalid of FieldSlug with
 // Taken, wrapping post.ErrSlugsExhausted.
 func chooseSlug(ctx context.Context, q *storedb.Queries, c slugChoice) (post.Slug, error) {
@@ -59,6 +64,11 @@ func chooseSlug(ctx context.Context, q *storedb.Queries, c slugChoice) (post.Slu
 		case base != c.current:
 			return post.Slug{}, &Invalid{Field: FieldSlug, Reason: Taken}
 		}
+	} else if c.wasPublic && c.current != (post.Slug{}) {
+		if !c.moving {
+			return c.current, nil
+		}
+		base = c.current
 	} else {
 		var ok bool
 		if base, ok = post.SlugFrom(c.title, c.summary); !ok {

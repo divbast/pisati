@@ -272,8 +272,9 @@ CREATE TABLE post_slugs (
 -- A post has one current slug at most.
 CREATE UNIQUE INDEX post_slugs_one_current ON post_slugs (post_id) WHERE current = 1;
 
--- For a post's slugs, oldest first, and the deletion of the post.
-CREATE INDEX post_slugs_by_post ON post_slugs (post_id, made_at);
+-- For a post's slugs, oldest first and by slug among those made at one
+-- time, and the deletion of the post.
+CREATE INDEX post_slugs_by_post ON post_slugs (post_id, made_at, slug);
 
 -- The tags a post records, each by the key its spellings share, with the
 -- spelling written first.

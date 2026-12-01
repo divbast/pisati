@@ -70,7 +70,7 @@ func (q *Queries) InsertSlug(ctx context.Context, arg InsertSlugParams) error {
 }
 
 const oldSlugsOfPost = `-- name: OldSlugsOfPost :many
-SELECT blog_id, slug, made_at FROM post_slugs WHERE post_id = ? AND current = 0 ORDER BY made_at
+SELECT blog_id, slug, made_at FROM post_slugs WHERE post_id = ? AND current = 0 ORDER BY made_at, slug
 `
 
 type OldSlugsOfPostRow struct {
@@ -80,7 +80,7 @@ type OldSlugsOfPostRow struct {
 }
 
 // OldSlugsOfPost returns the old slugs of the post post_id, with their
-// blogs, the oldest first.
+// blogs, the oldest first, and by slug among those made at one time.
 func (q *Queries) OldSlugsOfPost(ctx context.Context, postID int64) ([]OldSlugsOfPostRow, error) {
 	rows, err := q.db.QueryContext(ctx, oldSlugsOfPost, postID)
 	if err != nil {

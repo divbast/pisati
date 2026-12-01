@@ -100,9 +100,7 @@ func sameSubmit(ctx context.Context, q *storedb.Queries, row storedb.OwnedPostRo
 	if h == HowAutosave {
 		return true, nil
 	}
-	_, scheduled := was.State.(post.Scheduled)
-	dateSame := sameDate(was.Date, e.date) || (scheduled && h == HowSave)
-	if !dateSame || was.Kind != e.kind || was.Menu != e.menu || (e.slug != post.Slug{} && e.slug != was.Slug) ||
+	if !sameDate(was.Date, e.date) || was.Kind != e.kind || was.Menu != e.menu || (e.slug != post.Slug{} && e.slug != was.Slug) ||
 		(e.blog != account.PublicID{} && e.blog.String() != row.BlogPublicID) {
 		return false, nil
 	}
@@ -164,21 +162,48 @@ func dateField(d post.WriterDate, loc *time.Location) string {
 // postOf returns the post row as a post.Post and its working copy. A
 // column that holds what this Pisati never writes is an error.
 func postOf(row storedb.OwnedPostRow) (post.Post, post.Copy, error) {
+	p, errs := settingsOf(postColumns{
+		publicID: row.PublicID, kind: row.Kind, state: row.State, slug: row.Slug, date: row.WriterDate,
+		scheduled: row.ScheduledAt, first: row.FirstPublicAt, menu: row.MenuPlace,
+	})
+	p.ID, p.Blog = post.ID(row.ID), blog.ID(row.BlogID)
+	var ok bool
+	if p.Version, ok = versionOf(row.Version); !ok {
+		errs = append(errs, errors.New("its version is not one"))
+	}
+	c, err := copyOf(row.Title, row.Body, row.Font, row.Lang, row.Dir)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	if err := errors.Join(errs...); err != nil {
+		return post.Post{}, post.Copy{}, fmt.Errorf("a post in the database cannot be read: %w", err)
+	}
+	return p, c, nil
+}
+
+// postColumns are the columns of a post's row that say where it stands:
+// its public ID, kind, state, slug, dates and place in the menu.
+type postColumns struct {
+	publicID, kind, state, slug string
+	date, scheduled, first      sql.NullInt64
+	menu                        sql.NullInt64
+}
+
+// settingsOf returns c as a post.Post, with no ID, blog or version, and
+// an error for each column that holds what this Pisati never writes.
+func settingsOf(c postColumns) (post.Post, []error) {
 	var errs []error
 	note := func(err error) {
 		if err != nil {
 			errs = append(errs, err)
 		}
 	}
-	p := post.Post{ID: post.ID(row.ID), Blog: blog.ID(row.BlogID)}
+	var p post.Post
 	var ok bool
-	if p.Version, ok = versionOf(row.Version); !ok {
-		note(errors.New("its version is not one"))
-	}
-	if p.PublicID, ok = account.ParsePublicID(row.PublicID); !ok {
+	if p.PublicID, ok = account.ParsePublicID(c.publicID); !ok {
 		note(errors.New("its public ID is not one"))
 	}
-	if p.Kind, ok = post.ParseKind(row.Kind); !ok {
+	if p.Kind, ok = post.ParseKind(c.kind); !ok {
 		note(errors.New("its kind is not one"))
 	}
 	millis := func(n sql.NullInt64) time.Time {
@@ -187,34 +212,29 @@ func postOf(row storedb.OwnedPostRow) (post.Post, post.Copy, error) {
 		}
 		return time.UnixMilli(n.Int64).UTC()
 	}
-	p.Date = post.NewWriterDate(millis(row.WriterDate))
-	p.FirstPublic = post.NewFirstPublic(millis(row.FirstPublicAt))
-	switch row.State {
+	p.Date = post.NewWriterDate(millis(c.date))
+	p.FirstPublic = post.NewFirstPublic(millis(c.first))
+	switch c.state {
 	case post.StateName(post.Draft{}):
 		p.State = post.Draft{}
 	case post.StateName(post.Scheduled{}):
-		p.State = post.Scheduled{At: millis(row.ScheduledAt)}
+		p.State = post.Scheduled{At: millis(c.scheduled)}
 	case post.StateName(post.Published{}):
-		p.State = post.Published{First: millis(row.FirstPublicAt)}
+		p.State = post.Published{First: millis(c.first)}
 	default:
 		note(errors.New("its state is not one"))
 	}
-	if row.Slug != "" {
+	if c.slug != "" {
 		var err error
-		p.Slug, err = post.ParseSlug(row.Slug)
+		p.Slug, err = post.ParseSlug(c.slug)
 		note(err)
 	}
-	if row.MenuPlace.Valid {
+	if c.menu.Valid {
 		var err error
-		p.Menu, err = post.NewMenuPlace(int(row.MenuPlace.Int64))
+		p.Menu, err = post.NewMenuPlace(int(c.menu.Int64))
 		note(err)
 	}
-	c, err := copyOf(row.Title, row.Body, row.Font, row.Lang, row.Dir)
-	note(err)
-	if err := errors.Join(errs...); err != nil {
-		return post.Post{}, post.Copy{}, fmt.Errorf("a post in the database cannot be read: %w", err)
-	}
-	return p, c, nil
+	return p, errs
 }
 
 // copyOf returns the columns of a working copy or a revision as a

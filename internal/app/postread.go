@@ -6,7 +6,6 @@ package app
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -73,8 +72,8 @@ func changed(ctx context.Context, q *storedb.Queries, id int64, state post.State
 }
 
 // ListBlog returns the posts and pages of the blog blogID of the account
-// of s, as the list of its posts shows them. It returns ownedBlog's
-// errors.
+// of s, as the list of its posts shows them, read with one query. It
+// returns ownedBlog's errors.
 func (p *Posts) ListBlog(ctx context.Context, s Session, blogID account.PublicID) (BlogPosts, error) {
 	if err := p.Made(); err != nil {
 		return BlogPosts{}, err
@@ -86,20 +85,16 @@ func (p *Posts) ListBlog(ctx context.Context, s Session, blogID account.PublicID
 		if err != nil {
 			return err
 		}
-		for _, state := range []post.State{post.Draft{}, post.Scheduled{}, post.Published{}} {
-			rows, err := q.PostsOfBlog(ctx, storedb.PostsOfBlogParams{
-				BlogID: b.ID, State: post.StateName(state), Most: post.MaxPosts,
-			})
+		rows, err := q.PostListOfBlog(ctx, storedb.PostListOfBlogParams{BlogID: b.ID, Most: post.MaxPosts})
+		if err != nil {
+			return fmt.Errorf("a blog's posts cannot be read from the database: %w", err)
+		}
+		for _, r := range rows {
+			item, err := listItem(r, now)
 			if err != nil {
-				return fmt.Errorf("a blog's posts cannot be read from the database: %w", err)
+				return err
 			}
-			for _, r := range rows {
-				item, err := listItem(ctx, q, s, r, now)
-				if err != nil {
-					return err
-				}
-				list.add(item)
-			}
+			list.add(item)
 		}
 		return nil
 	})
@@ -110,27 +105,22 @@ func (p *Posts) ListBlog(ctx context.Context, s Session, blogID account.PublicID
 	return list, nil
 }
 
-// listItem returns the post r, through q, as the list shows it at now.
-func listItem(ctx context.Context, q *storedb.Queries, s Session, r storedb.PostsOfBlogRow, now time.Time,
-) (PostItem, error) {
-	public, ok := account.ParsePublicID(r.PublicID)
-	if !ok {
-		return PostItem{}, errors.New("a post's public ID in the database is not one")
-	}
-	row, err := ownedPost(ctx, q, s, public)
-	if err != nil {
-		return PostItem{}, err
-	}
-	was, held, err := postOf(row)
-	if err != nil {
-		return PostItem{}, err
+// listItem returns the post r as the list shows it at now. A column that
+// holds what this Pisati never writes is an error.
+func listItem(r storedb.PostListOfBlogRow, now time.Time) (PostItem, error) {
+	was, errs := settingsOf(postColumns{
+		publicID: r.PublicID, kind: r.Kind, state: r.State, date: r.WriterDate, scheduled: r.ScheduledAt,
+		first: r.FirstPublicAt, menu: r.MenuPlace,
+	})
+	if err := errors.Join(errs...); err != nil {
+		return PostItem{}, fmt.Errorf("a post in the database cannot be read: %w", err)
 	}
 	item := PostItem{
-		PublicID: public, Kind: was.Kind, State: was.State, Title: held.Title.String(), Menu: was.Menu,
-		Saved: time.UnixMilli(row.UpdatedAt).UTC(), Overdue: post.Overdue(was, now),
+		PublicID: was.PublicID, Kind: was.Kind, State: was.State, Title: r.Title, Menu: was.Menu,
+		Saved: time.UnixMilli(r.UpdatedAt).UTC(), Overdue: post.Overdue(was, now), Changed: r.Changed != 0,
 	}
-	if item.Changed, err = changed(ctx, q, row.ID, was.State, held); err != nil {
-		return PostItem{}, err
+	if item.Title == "" {
+		item.Title = r.NewestDisplayTitle
 	}
 	// The date shown and sorted by: the writer's, else when it first went
 	// public.
@@ -138,16 +128,6 @@ func listItem(ctx context.Context, q *storedb.Queries, s Session, r storedb.Post
 		item.Date = d
 	} else if f, ok := was.FirstPublic.Time(); ok {
 		item.Date = f
-	}
-	if item.Title == "" {
-		newest, err := q.NewestRevision(ctx, row.ID)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-		case err != nil:
-			return PostItem{}, fmt.Errorf("a post's newest revision cannot be read from the database: %w", err)
-		default:
-			item.Title = newest.DisplayTitle
-		}
 	}
 	return item, nil
 }

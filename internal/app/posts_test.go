@@ -408,6 +408,7 @@ func TestPublishScheduleUpdateUnpublish(t *testing.T) {
 		shareGone  bool
 		jobs       []time.Time
 		scheduleAt time.Time
+		date       time.Time
 	}
 	steps := []step{
 		{
@@ -422,7 +423,7 @@ func TestPublishScheduleUpdateUnpublish(t *testing.T) {
 		{
 			name: "save while scheduled", how: app.HowSave, edit: dated("v4", tomorrow),
 			roles: []string{"saved", "saved", "scheduled", "saved"}, state: "scheduled",
-			jobs: []time.Time{tomorrow, later}, scheduleAt: later,
+			jobs: []time.Time{tomorrow, later}, scheduleAt: later, date: tomorrow,
 		},
 		{
 			name: "publish now", how: app.HowPublish, edit: text("v5"),
@@ -486,6 +487,9 @@ func TestPublishScheduleUpdateUnpublish(t *testing.T) {
 		if want := s.scheduleAt; !want.IsZero() && (!r.scheduled.Valid || r.scheduled.Int64 != ms(want)) {
 			t.Errorf("%s: scheduled at %v, want %v", s.name, r.scheduled, want)
 		}
+		if want := s.date; !want.IsZero() && (!r.date.Valid || r.date.Int64 != ms(want)) {
+			t.Errorf("%s: dated %v, want %v, as typed", s.name, r.date, want)
+		}
 		exec(t, w.s, `DELETE FROM share_links WHERE post_id = ?`, internal)
 	}
 	// A past date backdates: the post publishes at once, with that date.
@@ -496,30 +500,44 @@ func TestPublishScheduleUpdateUnpublish(t *testing.T) {
 }
 
 // TestPruneKeepsPublicAndScheduled: 52 saves of a published post keep
-// the 50 newest saved revisions and the public one.
+// the 50 newest saved revisions and the public one; 52 of a scheduled
+// post keep the 50 newest and the scheduled one.
 func TestPruneKeepsPublicAndScheduled(t *testing.T) {
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
-	id := w.create(t, alice, text("public"), app.HowPublish)
-	for v := range post.Version(52) {
-		w.clock.set(at.Add(time.Duration(v+1) * time.Second))
-		w.saved(t, alice, id, v+1, text("save "+strings.Repeat("x", int(v)+1)), app.HowSave)
-	}
-	revs := w.revisions(t, id)
-	var saved int
-	var public []string
-	for _, r := range revs {
-		switch r.role {
-		case "saved":
-			saved++
-		case "public":
-			public = append(public, r.body)
+	future := text("kept")
+	future.Date = "2099-01-01T00:00"
+	for _, tc := range []struct {
+		role string
+		edit app.Edit
+	}{
+		{role: "public", edit: text("kept")},
+		{role: "scheduled", edit: future},
+	} {
+		id := w.create(t, alice, tc.edit, app.HowPublish)
+		for v := range post.Version(52) {
+			w.clock.set(at.Add(time.Duration(v+1) * time.Second))
+			e := tc.edit
+			e.Text = "save " + strings.Repeat("x", int(v)+1)
+			w.saved(t, alice, id, v+1, e, app.HowSave)
 		}
-	}
-	if saved != post.RevisionsKept || !slices.Equal(public, []string{"public"}) {
-		t.Errorf("%d saved and public %q, want %d saved and the public one", saved, public, post.RevisionsKept)
-	}
-	if revs[len(revs)-1].body != "save "+strings.Repeat("x", 52) || revs[1].body != "save xxx" {
-		t.Errorf("kept the revisions from %q to %q, want the newest 50", revs[1].body, revs[len(revs)-1].body)
+		revs := w.revisions(t, id)
+		var saved int
+		var other []string
+		for _, r := range revs {
+			if r.role == "saved" {
+				saved++
+			} else {
+				other = append(other, r.role+" "+r.body)
+			}
+		}
+		if saved != post.RevisionsKept || !slices.Equal(other, []string{tc.role + " kept"}) {
+			t.Errorf("%s: %d saved and %q, want %d saved and the %s one", tc.role, saved, other, post.RevisionsKept,
+				tc.role)
+		}
+		if revs[len(revs)-1].body != "save "+strings.Repeat("x", 52) || revs[1].body != "save xxx" {
+			t.Errorf("%s: kept the revisions from %q to %q, want the newest 50", tc.role, revs[1].body,
+				revs[len(revs)-1].body)
+		}
 	}
 }

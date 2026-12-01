@@ -131,9 +131,9 @@ type Posts struct {
 	jobs     Jobs
 	clock    func() time.Time
 	rnd      io.Reader
-	// afterRender, nil but in tests, runs once a save has drawn its
-	// revision, before its write transaction begins.
-	afterRender func()
+	// beforeWrite, nil but in tests, runs once a save has read and drawn
+	// what it needs, just before its write transaction begins.
+	beforeWrite func()
 }
 
 // NewPosts returns the Posts d describes, or an error naming each of d's

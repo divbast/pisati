@@ -151,8 +151,8 @@ func blogOfPost(ctx context.Context, q *storedb.Queries, row storedb.OwnedPostRo
 // its settings and, as Save does for h, the core's decision. Its date is
 // read in the zone of blogID, the blog the form was sent from. Its slug
 // is the one typed, or one made from its title, else the first words of
-// its text, else its public ID, with -2 and on when another post in the
-// blog has it. A post made with key, a CreateKey that is not zero, makes
+// its drawn summary, else its public ID, with -2 and on when another post
+// in the blog has it. A post made with key, a CreateKey that is not zero, makes
 // one post: a create with the same key again in the same blog answers
 // that post's public ID and what a Save of it on version 0 answers, so
 // the same form sent twice is *Saved, changing nothing, and another copy
@@ -194,10 +194,13 @@ func (p *Posts) Create(ctx context.Context, s Session, blogID account.PublicID, 
 	if err != nil {
 		return account.PublicID{}, nil, err
 	}
-	drawn, err := p.drawFor(ctx, public, pe, pl, h)
+	// A new post makes its slug, from its drawn summary when it has no
+	// title, whatever the save does: so it is always drawn.
+	drawn, err := p.drawFor(ctx, public, pe, pl)
 	if err != nil {
 		return account.PublicID{}, nil, err
 	}
+	p.hookBeforeWrite()
 	now := p.clock()
 	id := public
 	var res SaveResult
@@ -266,9 +269,10 @@ func (p *Posts) Create(ctx context.Context, s Session, blogID account.PublicID, 
 // Otherwise the copy is written, one version on. An autosave writes
 // nothing else. Any other save then writes the post's settings: its slug
 // (the one typed, refused when another post in the blog has it, or one
-// made as Create makes one), its date, which a save of a scheduled post
-// leaves until it is published or unpublished, its kind and menu place,
-// and its blog, a move; and the core's decision and its effects: a
+// made as Create makes one while the post has never been public, and
+// kept once it has), its date as typed (a scheduled post publishes at its
+// scheduled time until it is scheduled again or unpublished), its kind
+// and menu place, and its blog, a move; and the core's decision and its effects: a
 // revision kept, drawn for the writer before the transaction, and the
 // revisions pruned to post.RevisionsKept saved ones; old slugs kept; the
 // share link ended; the publish job queued; and the tags recorded. A
@@ -328,14 +332,18 @@ func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base p
 	if err != nil {
 		return nil, err
 	}
+	// A save keeps a revision, drawn here, or, unpublishing a post never
+	// public with no slug typed, makes its slug from its drawn summary.
+	need := h.renders() || (h == HowUnpublish && pe.slug == (post.Slug{}) && !row.FirstPublicAt.Valid)
 	var drawn drawnRevision
 	// A save on a version that is not the post's is stale, or the same
 	// submit sent twice: it keeps nothing, so nothing is drawn.
-	if v, ok := versionOf(row.Version); ok && v == base {
-		if drawn, err = p.drawFor(ctx, id, pe, pl, h); err != nil {
+	if v, ok := versionOf(row.Version); ok && v == base && need {
+		if drawn, err = p.drawFor(ctx, id, pe, pl); err != nil {
 			return nil, err
 		}
 	}
+	p.hookBeforeWrite()
 	now := p.clock()
 	var res SaveResult
 	err = inSQLTx(ctx, p.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
@@ -349,6 +357,12 @@ func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base p
 		}
 		inTx, err := place(ctx, q, s, current, e.Blog, h)
 		if err != nil {
+			return err
+		}
+		// A base the post reached only after the read, as a forged one
+		// may, had nothing drawn for it: it is answered as a stale one.
+		if need && !drawn.made {
+			res, err = p.notSaved(ctx, q, row, pe, h)
 			return err
 		}
 		// No post is at version 0, so a base above any the column holds
@@ -393,6 +407,14 @@ func versionColumn(v post.Version) (int64, bool) {
 		return 0, false
 	}
 	return int64(v), true
+}
+
+// hookBeforeWrite runs the tests' hook, if any, before a save's write
+// transaction.
+func (p *Posts) hookBeforeWrite() {
+	if p.beforeWrite != nil {
+		p.beforeWrite()
+	}
 }
 
 // parseIn parses e for h, its date read in the zone named zone.
@@ -454,19 +476,14 @@ func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sav
 	now := w.now
 	p1 := was
 	p1.Kind, p1.Menu = w.edit.kind, w.edit.menu
-	// A scheduled post's date is when it publishes: a save leaves it, as
-	// it leaves the copy the job publishes, until the writer schedules it
-	// again or unpublishes it.
-	if _, scheduled := was.State.(post.Scheduled); !scheduled || w.how != HowSave {
-		p1.Date = w.edit.date
-	}
-	summary := w.edit.copy.Text.String()
-	if w.drawn.made {
-		summary = w.drawn.cols.summary
-	}
+	// A scheduled post's date is stored as typed; when it publishes moves
+	// only when the writer schedules it again or unpublishes it, as its
+	// state says.
+	p1.Date = w.edit.date
+	_, wasPublic := was.FirstPublic.Time()
 	slug, err := chooseSlug(ctx, q, slugChoice{
 		post: w.row.ID, public: w.row.PublicID, blog: w.placed.target.ID, current: was.Slug, moving: moving,
-		typed: w.edit.slug, title: w.edit.copy.Title, summary: summary,
+		wasPublic: wasPublic, typed: w.edit.slug, title: w.edit.copy.Title, summary: w.drawn.cols.summary,
 	})
 	if err != nil {
 		return nil, err
