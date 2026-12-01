@@ -544,9 +544,10 @@ func (s *Site) routes() *http.ServeMux {
 		storeNothing(s.previewLimit(http.HandlerFunc(s.previewPage))))
 	s.Route(mux, "GET "+sharePattern, &Public{}, httpx.NotIsolated, noBody, s.shareLimit(http.HandlerFunc(s.sharePage)))
 	// The files a blog's page loads, each kept for good, as its name
-	// changes with its bytes.
+	// changes with its bytes; a name that is no file's is the 404 page.
 	s.Route(mux, blogCSSRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(http.HandlerFunc(s.blogCSSFile)))
-	s.Route(mux, mathsRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.maths.handler()))
+	s.Route(mux, mathsRoute, &Public{}, httpx.NotIsolated, noBody,
+		keepsOwnCaching(s.maths.handler(http.HandlerFunc(s.notFound))))
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))

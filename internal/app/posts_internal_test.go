@@ -9,3 +9,10 @@ package app
 func SetBeforeWrite(p *Posts, f func()) {
 	p.beforeWrite = f
 }
+
+// SetAfterDraw has each preview of p run f once it has drawn a working
+// copy, before it keeps the render, for the tests of a change made
+// meanwhile.
+func SetAfterDraw(p *Posts, f func()) {
+	p.afterDraw = f
+}

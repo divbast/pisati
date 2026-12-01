@@ -106,13 +106,13 @@ func (m *mathsAssets) stylesheet() asset {
 // handler serves the maths files of this set, by the route's {set} and
 // {file}, each with its own Content-Type and kept for good: immutable,
 // since a changed file is served under a new set. Every other set or
-// file is 404, with no Cache-Control of its own, which the cache policy
-// decides as for any 404.
-func (m *mathsAssets) handler() http.Handler {
+// file is answered by miss, with no Cache-Control of its own, which the
+// cache policy decides as for any 404.
+func (m *mathsAssets) handler(miss http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f, ok := m.files[r.PathValue("file")]
 		if r.PathValue("set") != m.set || !ok {
-			http.NotFound(w, r)
+			miss.ServeHTTP(w, r)
 			return
 		}
 		h := w.Header()

@@ -334,11 +334,11 @@
 }
 
 /*
- * Pisati's utilities, like its components, stop at a post's body, so that
- * a writer's class never takes their styles.
+ * Pisati's utilities, like its components, stop at the writer's content,
+ * so that a writer's class never takes their styles.
  */
 @layer utilities {
-  @scope (:root) to (.post-body) {
+  @scope (:root) to (.post-body > *, .blog-description > *, .post-signature > *) {
     /*
      * Hidden from sight but read out by a screen reader: an icon-only
      * button's name, say. It shows again once focus lands in it.

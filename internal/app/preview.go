@@ -22,8 +22,9 @@ import (
 )
 
 // previewTries is how many times a preview reads its post again when
-// what it read changed while it drew the render, before it gives up: a
-// change each time it draws means the writer is busy elsewhere.
+// what it read changed while it drew the render, before it serves its
+// last draw without keeping it: a change each time it draws means the
+// writer is busy elsewhere.
 const previewTries = 3
 
 // PreviewMode is whose preview a Preview is, which the bar above it says.
@@ -116,17 +117,24 @@ func (p *Posts) Preview(ctx context.Context, s Session, id account.PublicID) (Pr
 }
 
 // SharedPreview returns the draft the share link t shows, as Preview
-// does, as PreviewShared, found through Shares.View: *NotFound for a link
-// that does not work, as View says.
+// does, as PreviewShared, found as Shares.View finds it, in the same read
+// transaction as the post: *NotFound for a link that does not work, as
+// View says.
 func (p *Posts) SharedPreview(ctx context.Context, t auth.Token) (Preview, error) {
 	if err := p.Made(); err != nil {
 		return Preview{}, err
 	}
-	shared, err := p.shares.View(ctx, t)
-	if err != nil {
+	if err := p.shares.Made(); err != nil {
 		return Preview{}, err
 	}
+	// The link is read with the post in each transaction, the one that
+	// keeps a render among them, so that a link withdrawn or ended
+	// meanwhile shows nothing.
 	return p.preview(ctx, func(q *storedb.Queries) (storedb.OwnedPostRow, error) {
+		shared, err := p.shares.viewIn(ctx, q, t)
+		if err != nil {
+			return storedb.OwnedPostRow{}, err
+		}
 		return sharedPost(ctx, q, shared)
 	}, func(post.State) PreviewMode { return PreviewShared })
 }
@@ -158,6 +166,7 @@ type previewRead struct {
 	role       account.Role
 	embeds     render.EmbedHosts
 	css        storedb.BlogCSSRow
+	hasCSS     bool
 	working    storedb.WorkingRenderRow
 	hasWorking bool
 	menu       []storedb.PublishedPagesOfBlogRow
@@ -173,30 +182,41 @@ func (r previewRead) stamp() Stamp {
 
 // preview is Preview and SharedPreview: it reads the post with read, and
 // its mode with mode, and serves only what passes the serve-time checks,
-// drawing and storing first what does not.
+// drawing and storing first what does not. When the post changes while
+// its copy is drawn on each of previewTries reads, the last draw is
+// served, made for that read's copy and role, and not kept.
 func (p *Posts) preview(ctx context.Context, read func(*storedb.Queries) (storedb.OwnedPostRow, error),
 	mode func(post.State) PreviewMode,
 ) (Preview, error) {
-	for range previewTries {
+	for try := 1; ; try++ {
 		r, err := p.readPreview(ctx, read)
 		if err != nil {
 			return Preview{}, err
 		}
 		if !blogFreshFor(r) {
+			if try >= previewTries {
+				return Preview{}, fmt.Errorf("a blog changed each of the %d times its texts were drawn", previewTries)
+			}
 			if err := p.refreshBlog(ctx, r.blogRow.ID); err != nil {
 				return Preview{}, err
 			}
 			continue
 		}
-		if !workingFresh(r) {
-			if err := p.drawWorking(ctx, read, r); err != nil {
-				return Preview{}, err
-			}
-			continue
+		if workingFresh(r) {
+			return p.previewOf(r, mode)
 		}
-		return p.previewOf(r, mode)
+		drawn, kept, err := p.drawWorking(ctx, read, r)
+		if err != nil {
+			return Preview{}, err
+		}
+		if !kept && try >= previewTries {
+			// The writer keeps changing the copy while it is drawn: serve
+			// what was drawn for the copy and the role this read found,
+			// as any read just before a change would, without keeping it.
+			r.working, r.hasWorking = drawn, true
+			return p.previewOf(r, mode)
+		}
 	}
-	return Preview{}, fmt.Errorf("a post changed each of the %d times its preview was drawn", previewTries)
 }
 
 // readPreview reads what a preview shows, in one read transaction.
@@ -217,8 +237,13 @@ func (p *Posts) readPreview(ctx context.Context, read func(*storedb.Queries) (st
 		if r.embeds, err = loadEmbeds(ctx, q); err != nil {
 			return err
 		}
-		if r.css, err = q.BlogCSS(ctx, r.blogRow.ID); err != nil {
+		r.css, err = q.BlogCSS(ctx, r.blogRow.ID)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
 			return fmt.Errorf("a blog's CSS cannot be read from the database: %w", err)
+		default:
+			r.hasCSS = true
 		}
 		r.working, err = q.WorkingRender(ctx, r.row.ID)
 		switch {
@@ -239,10 +264,10 @@ func (p *Posts) readPreview(ctx context.Context, read func(*storedb.Queries) (st
 }
 
 // blogFreshFor reports whether the blog's texts r read pass
-// FreshBlogTexts for the writer now, and its CSS was rewritten for the
-// writer's trust now: neither may be served otherwise.
+// FreshBlogTexts for the writer now, and it has a CSS file, rewritten for
+// the writer's trust now: neither may be served otherwise.
 func blogFreshFor(r previewRead) bool {
-	if trustOfRole(r.css.RewrittenRole) != r.trust() {
+	if !r.hasCSS || trustOfRole(r.css.RewrittenRole) != r.trust() {
 		return false
 	}
 	role, err := account.ParseRole(r.blogRow.RenderedRole)
@@ -271,7 +296,8 @@ func storedVersion(n int64) (render.Version, bool) {
 
 // refreshBlog draws the texts of the blog id again for its writer's role
 // and the embed hosts now, rewrites its CSS when it was rewritten for
-// another trust, and stores both, in one write transaction. The texts
+// another trust, or makes its CSS file when it has none, and stores
+// both, in one write transaction. The texts
 // draw no maths, so drawing them inside it holds the lock briefly.
 func (p *Posts) refreshBlog(ctx context.Context, id int64) error {
 	return inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
@@ -288,7 +314,19 @@ func (p *Posts) refreshBlog(ctx context.Context, id int64) error {
 		if err != nil {
 			return err
 		}
-		return setBlogRender(ctx, q, drawn, BlogTextsStamp(trustOfRole(in.WriterRole), embeds))
+		if err := setBlogRender(ctx, q, drawn, BlogTextsStamp(trustOfRole(in.WriterRole), embeds)); err != nil {
+			return err
+		}
+		if in.CssSource.Valid {
+			return nil
+		}
+		// Every blog has a CSS file, made with the blog; one that has
+		// none is given its file, with no custom CSS.
+		role, err := account.ParseRole(in.WriterRole)
+		if err != nil {
+			return fmt.Errorf("a writer's role in the database: %w", err)
+		}
+		return storeCSS(ctx, q, id, cssRow{hue: in.AccentHue, role: role, saved: p.clock()})
 	})
 }
 
@@ -317,21 +355,22 @@ func workingFresh(r previewRead) bool {
 // drawing maths may take seconds, then keeps the render in a write
 // transaction when the post, its writer's role, the blog's maths switch
 // and the embed hosts are still what it was drawn for; otherwise it keeps
-// nothing, and the next read finds what changed.
+// nothing, and the next read finds what changed. It returns the render as
+// its row would hold it, and whether it kept it.
 func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (storedb.OwnedPostRow, error),
 	r previewRead,
-) error {
+) (storedb.WorkingRenderRow, bool, error) {
 	public, ok := account.ParsePublicID(r.row.PublicID)
 	if !ok {
-		return errors.New("a post's public ID in the database is not one")
+		return storedb.WorkingRenderRow{}, false, errors.New("a post's public ID in the database is not one")
 	}
 	_, c, err := postOf(r.row)
 	if err != nil {
-		return err
+		return storedb.WorkingRenderRow{}, false, err
 	}
 	base, err := blogBase(r.row.BlogName)
 	if err != nil {
-		return err
+		return storedb.WorkingRenderRow{}, false, err
 	}
 	stamp := r.stamp()
 	out, err := p.renderer.Render(ctx, public, render.Input{
@@ -339,13 +378,25 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 		Trust: r.trust(), IDs: render.NewIDPrefix(public), Embeds: r.embeds,
 	})
 	if err != nil {
-		return fmt.Errorf("the working copy of the post %s cannot be drawn: %w", public, err)
+		return storedb.WorkingRenderRow{}, false, fmt.Errorf("the working copy of the post %s cannot be drawn: %w",
+			public, err)
 	}
 	cols, err := columnsOf(out, r.role, stamp)
 	if err != nil {
-		return err
+		return storedb.WorkingRenderRow{}, false, err
 	}
-	return inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
+	drawn := storedb.WorkingRenderRow{
+		Version: r.row.Version, Stamp: stamp.String(), Html: cols.html, ExcerptHtml: cols.excerpt,
+		Summary: cols.summary, DisplayTitle: cols.title, Tags: cols.tags, NeedsMaths: cols.maths, NeedsCode: cols.code,
+		NeedsStyles: cols.styles, FrameOrigins: cols.frames, MediaOrigins: cols.media,
+		SignatureHidden: cols.signatureHidden, MathsFailed: cols.mathsFailed,
+		RendererVersion: int64(render.CurrentVersion), RenderedRole: r.role.String(),
+	}
+	if p.afterDraw != nil {
+		p.afterDraw()
+	}
+	kept := false
+	err = inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
 		now, err := read(q)
 		if err != nil {
 			return err
@@ -372,8 +423,10 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 		}); err != nil {
 			return fmt.Errorf("a post's working copy drawn cannot be kept in the database: %w", err)
 		}
+		kept = true
 		return nil
 	})
+	return drawn, kept, err
 }
 
 // previewOf returns r as a Preview, every render in it fresh, of the mode

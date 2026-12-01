@@ -7,12 +7,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	tdparse "github.com/tdewolff/parse/v2"
 	"github.com/tdewolff/parse/v2/css"
+
+	"github.com/divbast/pisati/internal/web"
 )
 
 // cssDecl is a declaration of one of Pisati's stylesheets: its file, its
@@ -169,24 +172,65 @@ func TestNoViewTransitions(t *testing.T) {
 	}
 }
 
-// TestPisatiClassesStopAtPosts: every rule of Pisati's components and
-// utilities sits inside @scope (:root) to (.post-body), so no writer's
-// class takes Pisati's styles.
-func TestPisatiClassesStopAtPosts(t *testing.T) {
+// writerScope is the scope every class rule of Pisati's own sits in: from
+// the page down to the writer's content, the children of a post's body,
+// of the blog's description and of the signature, which it never reaches.
+const writerScope = "@scope (:root) to (.post-body > *, .blog-description > *, .post-signature > *)"
+
+// classInSelector finds each class a selector names.
+var classInSelector = regexp.MustCompile(`\.(-?[_a-zA-Z][_a-zA-Z0-9-]*)`)
+
+// writerMayWear reports whether c is a class a writer's element may take
+// Pisati's styles with: the classes blog CSS is promised and the width
+// classes, which only style text, and the maths classes the render writes.
+func writerMayWear(c string) bool {
+	switch {
+	case slices.Contains(web.PromisedClasses(), c) && c != "blog-area":
+		return true
+	case strings.HasPrefix(c, "width-"), strings.HasPrefix(c, "m-"), c == "math-box", c == "math-failed":
+		return true
+	}
+	return false
+}
+
+// TestPisatiClassesStopAtWriterContent: outside the reset, tokens and
+// base layers, every rule that names a class of Pisati's own controls
+// sits inside writerScope, so no writer's element takes their styles,
+// whether in a post, the blog's description or its signature; only the
+// classes writerMayWear allows are outside it.
+func TestPisatiClassesStopAtWriterContent(t *testing.T) {
 	t.Parallel()
 
 	n := 0
 	for _, d := range pisatiDeclarations(t) {
-		if len(d.blocks) == 0 || (d.blocks[0] != "@layer components" && d.blocks[0] != "@layer utilities") {
+		if len(d.blocks) == 0 {
+			continue
+		}
+		switch d.blocks[0] {
+		case "@layer reset", "@layer tokens", "@layer base":
+			continue
+		}
+		var own []string
+		for _, b := range d.blocks {
+			if strings.HasPrefix(b, "@") {
+				continue
+			}
+			for _, m := range classInSelector.FindAllStringSubmatch(b, -1) {
+				if !writerMayWear(m[1]) {
+					own = append(own, m[1])
+				}
+			}
+		}
+		if len(own) == 0 {
 			continue
 		}
 		n++
-		if len(d.blocks) < 3 || d.blocks[1] != "@scope (:root) to (.post-body)" {
-			t.Errorf("%s: %s inside %q is outside @scope (:root) to (.post-body)", d.file, d.prop, d.blocks)
+		if !slices.Contains(d.blocks, writerScope) {
+			t.Errorf("%s: %s inside %q, of the classes %q, is outside %s", d.file, d.prop, d.blocks, own, writerScope)
 		}
 	}
 	if n == 0 {
-		t.Error("no component or utility rule read")
+		t.Error("no rule of Pisati's own classes read")
 	}
 }
 

@@ -137,6 +137,10 @@ type Posts struct {
 	// beforeWrite, nil but in tests, runs once a save has read and drawn
 	// what it needs, just before its write transaction begins.
 	beforeWrite func()
+	// afterDraw, nil but in tests, runs each time a preview has drawn a
+	// working copy, before it keeps the render: where a change made
+	// meanwhile lands.
+	afterDraw func()
 }
 
 // NewPosts returns the Posts d describes, or an error naming each of d's

@@ -4,6 +4,7 @@
 package app_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -128,5 +129,60 @@ func TestSharedPreview(t *testing.T) {
 	w.saved(t, alice, id, 2, text("Out."), app.HowPublish)
 	if _, err := w.posts.SharedPreview(t.Context(), issued.Token); !isNotFound(err) {
 		t.Errorf("SharedPreview once published: %v, want *app.NotFound", err)
+	}
+}
+
+// TestPreviewThroughEndlessAutosaves: a writer whose autosaves land
+// during every draw still gets a preview, of a copy as it was read, and
+// no error.
+func TestPreviewThroughEndlessAutosaves(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, text("Edit 1."), app.HowSave)
+	draws, v := 0, post.Version(1)
+	app.SetAfterDraw(w.posts, func() {
+		draws++
+		w.saved(t, alice, id, v, text("Edit "+strconv.Itoa(draws+1)+"."), app.HowAutosave)
+		v++
+	})
+	p := w.preview(t, alice, id)
+	if !strings.Contains(p.Render.Body.String(), "Edit ") || draws == 0 {
+		t.Errorf("after %d draws, the preview shows %q", draws, p.Render.Body)
+	}
+	if !strings.Contains(p.Render.Body.String(), p.Post.Copy.Text) {
+		t.Errorf("the preview shows %q, which is not the copy it names, %q", p.Render.Body, p.Post.Copy.Text)
+	}
+}
+
+// TestSharedPreviewWithdrawnWhileDrawn: a link withdrawn while its draft
+// is drawn shows nothing, as the link and the post are read together.
+func TestSharedPreviewWithdrawnWhileDrawn(t *testing.T) {
+	t.Parallel()
+	w := newShareWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, text("Shared."), app.HowSave)
+	issued := w.share(t, alice, id)
+	app.SetAfterDraw(w.posts, func() {
+		if err := w.shares.Withdraw(t.Context(), w.sess(t, alice), id); err != nil {
+			t.Errorf("Withdraw: %v", err)
+		}
+	})
+	if p, err := w.posts.SharedPreview(t.Context(), issued.Token); !isNotFound(err) {
+		t.Errorf("SharedPreview of a link withdrawn while drawn = %q, %v; want *app.NotFound", p.Render.Body, err)
+	}
+}
+
+// TestPreviewMakesAMissingCSSFile: a blog with no CSS row has its file
+// made, with no custom CSS, rather than failing.
+func TestPreviewMakesAMissingCSSFile(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, text("Plain."), app.HowSave)
+	exec(t, w.s, `DELETE FROM blog_css`)
+	p := w.preview(t, alice, id)
+	if p.Blog.CSS == "" || w.count(t, `SELECT count(*) FROM blog_css WHERE hash = ?`, p.Blog.CSS) != 1 {
+		t.Errorf("the preview names the CSS file %q, which is not kept", p.Blog.CSS)
 	}
 }

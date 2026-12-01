@@ -5,8 +5,10 @@ package web_test
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
+	"encoding/hex"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -157,6 +159,11 @@ func TestPreviewHeaders(t *testing.T) {
 	tess := p.writer("tess", account.RoleTrusted)
 	mia := p.writer("mia", account.RoleUser)
 	p.exec(`UPDATE blogs SET maths = 1 WHERE public_id = ?`, mia.blog.PublicID.String())
+	fay := p.writer("fay", account.RoleTrusted)
+	if err := p.blogs.SaveCSS(t.Context(), p.session(fay.cookie), fay.blog.PublicID,
+		`@font-face { font-family: Lora; src: url(https://fonts.example/lora.woff2) }`); err != nil {
+		t.Fatalf("SaveCSS: %v", err)
+	}
 
 	tests := []struct {
 		name   string
@@ -186,6 +193,25 @@ func TestPreviewHeaders(t *testing.T) {
 				return previewCSP(n, "", "", "; frame-src https://player.vimeo.com", "")
 			},
 			perms: delegatedTo("https://player.vimeo.com"),
+		},
+		{
+			name: "a blog whose CSS loads remote fonts", writer: fay, text: "Fonts.",
+			csp: func(n string) string { return previewCSP(n, " https:", "", "", "") }, perms: stagePermissions,
+		},
+		{
+			name: "a safe post with media", writer: uma,
+			text: `<audio src="https://w.soundcloud.com/a.mp3" controls></audio>`,
+			csp: func(n string) string {
+				return previewCSP(n, "", "; media-src https://w.soundcloud.com", "", "")
+			},
+			perms: stagePermissions,
+		},
+		{
+			name: "a rich post with styles and no frames", writer: tess, text: `<p style="color: red">Red.</p>`,
+			csp: func(n string) string {
+				return previewCSP(n, "", "", "", "; style-src-attr 'unsafe-inline'")
+			},
+			perms: stagePermissions,
 		},
 		{
 			name: "a maths post", writer: mia, text: "Inline $x^2$ maths.",
@@ -396,9 +422,7 @@ func TestBlogCSSFile(t *testing.T) {
 		"/_/blog-css/" + strings.Repeat("0", 64) + ".css", "/_/blog-css/" + strings.Repeat("0", 64),
 		strings.TrimSuffix(href, ".css"), "/_/blog-css/x.css",
 	} {
-		if w := p.do(request{target: target}); w.Code != http.StatusNotFound {
-			t.Errorf("GET %s: %d, want 404", target, w.Code)
-		}
+		wantNotFoundPage(t, p, target)
 	}
 }
 
@@ -446,9 +470,7 @@ func TestMathsAssets(t *testing.T) {
 		}
 	}
 	for _, target := range []string{"/static/maths/0000000000000000/temml.css", dir + "README-Latin-Modern-Math.txt", dir + "x.css"} {
-		if w := p.do(request{target: target}); w.Code != http.StatusNotFound {
-			t.Errorf("GET %s: %d, want 404", target, w.Code)
-		}
+		wantNotFoundPage(t, p, target)
 	}
 }
 
@@ -626,4 +648,123 @@ func TestBlogAreaCarriesItsOwnLanguage(t *testing.T) {
 		}
 	}
 	ids(doc)
+}
+
+// wantNotFoundPage fails the test unless GET target answers 404 with the
+// site's 404 page.
+func wantNotFoundPage(t *testing.T, p *pisati, target string) {
+	t.Helper()
+	_, doc := p.page(target, http.StatusNotFound)
+	if h := text(one(t, all(doc, "h1"), "the heading")); h != msg.NotFoundTitle(msg.English) {
+		t.Errorf("GET %s: the heading is %q, want the 404 page's", target, h)
+	}
+}
+
+// TestPreviewCSSAfterDemotion: once a trusted writer is made a user, the
+// next preview, before any job has run, links a CSS file rewritten for a
+// user, allows no remote fonts, and shows the signature drawn for a user.
+func TestPreviewCSSAfterDemotion(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	tess := p.writer("tess", account.RoleTrusted)
+	sess := p.session(tess.cookie)
+	if err := p.blogs.SaveCSS(t.Context(), sess, tess.blog.PublicID,
+		`@font-face { font-family: Lora; src: url(https://fonts.example/lora.woff2) } `+
+			`p { background-image: url(https://img.example/a.png) }`); err != nil {
+		t.Fatalf("SaveCSS: %v", err)
+	}
+	if err := p.blogs.SaveSettings(t.Context(), sess, tess.blog.PublicID, app.SettingsForm{
+		Title: "Tess", Visibility: "unlisted", Format: "blog", Lang: "en", Dir: "auto", Zone: "UTC",
+		Signature: `<span style="color: red">Signed.</span>`, Accent: "250", Width: "medium", Scheme: "system",
+	}); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	id := p.newPost(tess, edit("A post."), app.HowSave)
+	look := func(cookie *http.Cookie) (string, string, string) {
+		t.Helper()
+		w, doc := p.page(previewPath(id), http.StatusOK, cookie)
+		href, ok := cssLink(doc)
+		if !ok {
+			t.Fatal("the preview links no blog CSS")
+		}
+		css := p.do(request{target: href})
+		if css.Code != http.StatusOK {
+			t.Fatalf("GET %s, the CSS the preview links: %d", href, css.Code)
+		}
+		var sig strings.Builder
+		for _, n := range byAttr(doc, "div", "class", "post-signature") {
+			if err := html.Render(&sig, n); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return css.Body.String(), w.Header().Get("Content-Security-Policy"), sig.String()
+	}
+	css, csp, sig := look(tess.cookie)
+	if !strings.Contains(css, "url(") || !strings.Contains(csp, "font-src 'self' https:") || !strings.Contains(sig, "style=") {
+		t.Fatalf("the trusted writer's preview: CSS %q, CSP %q, signature %q; want the rich forms", css, csp, sig)
+	}
+
+	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, tess.acct.Username, account.RoleUser); err != nil {
+		t.Fatalf("SetRole: %v", err)
+	}
+	if n := p.count(`SELECT count(*) FROM river_job`); n != 0 {
+		t.Fatalf("%d jobs wait or ran, want none", n)
+	}
+	css, csp, sig = look(p.signIn(tess.acct, auth.MethodPasskey, firefoxOnMac))
+	if strings.Contains(css, "url(") {
+		t.Errorf("after the demotion the preview links CSS holding url(: %q", css)
+	}
+	if strings.Contains(csp, "font-src 'self' https:") {
+		t.Errorf("after the demotion the preview allows remote fonts: %s", csp)
+	}
+	if strings.Contains(sig, "style=") || !strings.Contains(sig, "Signed.") {
+		t.Errorf("after the demotion the signature is %q, want it drawn for a user", sig)
+	}
+
+	// Each check holds alone: a CSS file kept for more trust than its
+	// writer has, beside fresh texts, and texts kept for more trust,
+	// beside a fresh CSS file, are each made again before the page names
+	// or shows them.
+	cookie := p.signIn(tess.acct, auth.MethodPasskey, firefoxOnMac)
+	rich := `@layer custom{@font-face{font-family:Lora;src:url(https://fonts.example/lora.woff2)}}`
+	sum := sha256.Sum256([]byte(".blog-area{--accent-hue:250}" + rich))
+	p.exec(`UPDATE blog_css SET rewritten = ?, hash = ?, remote_fonts = 1, rewritten_role = 'trusted'`, rich,
+		hex.EncodeToString(sum[:]))
+	css, csp, _ = look(cookie)
+	if strings.Contains(css, "url(") || strings.Contains(csp, "font-src 'self' https:") {
+		t.Errorf("a CSS file kept for a trusted writer is served to a user's page: CSS %q, CSP %s", css, csp)
+	}
+	p.exec(`UPDATE blogs SET signature_html = '<p><span style="color: red">Signed.</span></p>', rendered_role = 'trusted'`)
+	if _, _, sig = look(cookie); strings.Contains(sig, "style=") {
+		t.Errorf("a signature kept for a trusted writer is shown on a user's page: %q", sig)
+	}
+}
+
+// TestPreviewAndShareLimited: the writer's previews and a share link's
+// views each pass a limiter of their own, which answers 429 once its
+// burst is spent.
+func TestPreviewAndShareLimited(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{clock: func() time.Time { return time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC) }})
+	uma := p.writer("uma", account.RoleUser)
+	id := p.newPost(uma, edit("Limited."), app.HowSave)
+	shared := p.share(uma, id)
+	for what, tc := range map[string]struct {
+		req   request
+		burst int
+	}{
+		"the preview":    {request{target: previewPath(id), cookies: []*http.Cookie{uma.cookie}}, 20},
+		"the share view": {request{target: shared}, 30},
+	} {
+		for i := range tc.burst {
+			if w := p.do(tc.req); w.Code != http.StatusOK {
+				t.Fatalf("%s, request %d of its burst: %d, want 200", what, i+1, w.Code)
+			}
+		}
+		if w := p.do(tc.req); w.Code != http.StatusTooManyRequests {
+			t.Errorf("%s past its burst: %d, want 429", what, w.Code)
+		}
+	}
 }

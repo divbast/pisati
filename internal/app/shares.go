@@ -231,11 +231,17 @@ func (sh *Shares) View(ctx context.Context, t auth.Token) (SharedPost, error) {
 	if err := sh.Made(); err != nil {
 		return SharedPost{}, err
 	}
+	return sh.viewIn(ctx, sh.store.Queries(), t)
+}
+
+// viewIn is View, reading through q, so that a caller reads the link and
+// what it shows in one transaction.
+func (sh *Shares) viewIn(ctx context.Context, q *storedb.Queries, t auth.Token) (SharedPost, error) {
 	digest := t.Digest()
 	if digest == (auth.Digest{}) {
 		return SharedPost{}, &NotFound{}
 	}
-	row, err := sh.store.Queries().ShareByHash(ctx, digest[:])
+	row, err := q.ShareByHash(ctx, digest[:])
 	if errors.Is(err, sql.ErrNoRows) {
 		return SharedPost{}, &NotFound{}
 	}

@@ -8,10 +8,12 @@
  */
 @layer components {
   /*
-   * Every component stops at a post's body, so that a writer's class
-   * never takes its styles; base element styles still reach inside.
+   * Every component stops at the writer's content: what a post's body,
+   * the blog's description and its signature hold. So a writer's class
+   * never takes a component's styles, and no writer's element can wear
+   * the look of Pisati's controls; base element styles still reach it.
    */
-  @scope (:root) to (.post-body) {
+  @scope (:root) to (.post-body > *, .blog-description > *, .post-signature > *) {
     /*
      * Focus shows the skip link in the header's grid cell, where the
      * header, which comes later, would paint over it. So it is drawn over
