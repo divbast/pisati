@@ -771,3 +771,134 @@ func (english) postScheduledFor(date string) string { return "Scheduled for " + 
 func (english) postOverdue(date string) string {
 	return "Its time, " + date + ", passed while your account was turned off. Publish it, or set a new time."
 }
+
+func (english) padNewTitle() string              { return "New post" }
+func (english) padEditTitle(title string) string { return "Edit " + title }
+func (english) titleLabel() string               { return "Title" }
+func (english) titleHint() string                { return "Optional." }
+func (english) postTitleTooLong() string {
+	return "The title can be at most 200 characters, on one line."
+}
+func (english) textLabel() string           { return "Text" }
+func (english) textHint() string            { return "Markdown works here." }
+func (english) postTextTooLong() string     { return "The text is too long. It can be at most 256 KB." }
+func (english) postSettingsHeading() string { return "Post settings" }
+func (english) blogLabel() string           { return "Blog" }
+func (english) kindLabel() string           { return "Kind" }
+func (english) kindPost() string            { return "Post: shown in the blog's stream" }
+func (english) kindPage() string            { return "Page: shown in the blog's menu" }
+func (english) menuPlaceLabel() string      { return "Place in the menu" }
+func (english) menuPlaceRange() string      { return "Use a whole number from 1 to 50." }
+func (english) fontLabel() string           { return "Font" }
+func (english) fontSerif() string           { return "Serif" }
+func (english) fontSans() string            { return "Sans serif" }
+func (english) fontMono() string            { return "Monospace" }
+func (english) fontWrap() string            { return "Monospace, wrapped" }
+func (english) fontCode() string            { return "Code" }
+func (english) languageLabel() string       { return "Language" }
+func (english) slugLabel() string           { return "Address" }
+
+func (english) slugHint(base string) string {
+	return "The end of the post's address, after " + base + ". Leave it empty to make one from the title."
+}
+
+func (english) slugTaken() string {
+	return "Another post in this blog uses that address. Choose another."
+}
+func (english) slugReserved() string { return "The blog itself uses that address. Choose another." }
+func (english) slugEmpty() string    { return "That address has no letters or digits." }
+func (english) dateLabel() string    { return "Date" }
+
+func (english) dateHint(zone string) string {
+	return "Optional, in " + zone + ". A future date schedules the post; a past one backdates it."
+}
+func (english) dateMalformed() string { return "Use a date and time, such as 2026-12-24 18:30." }
+
+func (english) timeSkipped(zone string) string {
+	return "That time doesn't exist in " + zone + ", because the clocks change then. Choose another."
+}
+
+func (english) pagesLimit(n int, f plural.Form) string {
+	word := "pages"
+	if f == plural.One {
+		word = "page"
+	}
+	return "A blog can have at most " + grouped(n) + " " + word + "."
+}
+
+func (english) postsLimit(n int, f plural.Form) string {
+	words := "posts and pages"
+	if f == plural.One {
+		words = "post and page"
+	}
+	return "A blog can have at most " + grouped(n) + " " + words + "."
+}
+
+// grouped is n in digits, its thousands set apart by commas, as in 10,000.
+func grouped(n int) string {
+	s := strconv.Itoa(n)
+	sign := ""
+	if s[0] == '-' {
+		sign, s = "-", s[1:]
+	}
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return sign + s
+}
+
+func (english) saveButton() string             { return "Save" }
+func (english) previewButton() string          { return "Preview" }
+func (english) publishButton() string          { return "Publish" }
+func (english) scheduleButton() string         { return "Schedule" }
+func (english) updateButton() string           { return "Update" }
+func (english) unpublishButton() string        { return "Unpublish" }
+func (english) unscheduleButton() string       { return "Cancel the schedule" }
+func (english) historyLink() string            { return "History" }
+func (english) shareLinkLink() string          { return "Share link" }
+func (english) deletePostLink() string         { return "Delete" }
+func (english) savedAt(date string) string     { return "Saved " + date }
+func (english) twoVersionsTitle() string       { return "Two versions of this post" }
+func (english) conflictTheirs(d string) string { return "Saved elsewhere, " + d }
+func (english) conflictYours() string          { return "Yours, from this page" }
+func (english) keepMineButton() string         { return "Keep mine" }
+func (english) keepTheirsButton() string       { return "Keep the other one" }
+
+func (english) twoVersionsIntro() string {
+	return "It was saved somewhere else after you started editing here. Choose which text to keep."
+}
+
+func (english) deletePostTitle(title string) string { return "Delete " + title }
+
+func (english) deletePostIntro() string {
+	return "This deletes the post, its history and its share link, at once. It can't be undone."
+}
+func (english) deletePostButton() string { return "Delete" }
+func (english) postDeleted() string      { return "The post is deleted." }
+func (english) shareTitle() string       { return "Share this draft" }
+
+func (english) shareIntro(n int, f plural.Form) string {
+	word := "days"
+	if f == plural.One {
+		word = "day"
+	}
+	return "Anyone with the link can read this draft, without signing in, for " + strconv.Itoa(n) + " " + word +
+		", or until you withdraw it or publish the post."
+}
+func (english) makeShareButton() string        { return "Make a link" }
+func (english) shareReplaces() string          { return "Making a new link stops the old one working." }
+func (english) shareActive(date string) string { return "A link works until " + date + "." }
+func (english) shareNone() string              { return "There's no link." }
+func (english) shareOnlyDrafts() string        { return "Only a draft can be shared." }
+
+func (english) pageScheduled() string {
+	return "A page can't be scheduled. Leave its date empty or in the past."
+}
+
+func (english) slugsExhausted() string {
+	return "Too many posts in this blog use that address. Choose another."
+}
+
+func (english) tooDeep() string {
+	return "The text nests too deeply to show. Use fewer quotes, lists or HTML elements inside each other."
+}

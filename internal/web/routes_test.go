@@ -146,6 +146,21 @@ var siteRoutes = []route{
 		method: http.MethodPost, target: "/blogs/" + aBlog + "/delete", pattern: "/blogs/{blog}/delete", isolated: true,
 		limit: httpx.FormLimit,
 	},
+	{method: http.MethodGet, target: "/blogs/" + aBlog + "/write", pattern: "/blogs/{blog}/write"},
+	{method: http.MethodPost, target: "/blogs/" + aBlog + "/write", pattern: "/blogs/{blog}/write", limit: httpx.PadLimit},
+	{method: http.MethodGet, target: "/posts/" + aBlog + "/edit", pattern: "/posts/{post}/edit"},
+	{method: http.MethodPost, target: "/posts/" + aBlog, pattern: "/posts/{post}", limit: httpx.PadLimit},
+	{method: http.MethodGet, target: "/posts/" + aBlog + "/delete", pattern: "/posts/{post}/delete", isolated: true},
+	{
+		method: http.MethodPost, target: "/posts/" + aBlog + "/delete", pattern: "/posts/{post}/delete", isolated: true,
+		limit: httpx.FormLimit,
+	},
+	{method: http.MethodGet, target: "/posts/" + aBlog + "/share", pattern: "/posts/{post}/share"},
+	{method: http.MethodPost, target: "/posts/" + aBlog + "/share", pattern: "/posts/{post}/share", limit: httpx.FormLimit},
+	{
+		method: http.MethodPost, target: "/posts/" + aBlog + "/share/withdraw", pattern: "/posts/{post}/share/withdraw",
+		limit: httpx.FormLimit,
+	},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
 	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
 }
@@ -211,6 +226,34 @@ func TestEveryRouteDeclaresAccess(t *testing.T) {
 	}
 	if strings.Contains(string(metrics), `http_route="unmatched"`) {
 		t.Error("a request reached a handler Route did not wrap")
+	}
+}
+
+// TestEveryPostRouteRefusesCrossSite: a POST to any route of the site,
+// sent from another site, as its Sec-Fetch-Site and Origin say, is
+// refused with 403 before any handler reads it.
+func TestEveryPostRouteRefusesCrossSite(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	c := p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)
+	posts := 0
+	for _, rt := range siteRoutes {
+		if rt.method != http.MethodPost {
+			continue
+		}
+		posts++
+		header := map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://elsewhere.example"}
+		if rt.contentType != "" {
+			header["Content-Type"] = rt.contentType
+		}
+		w := p.do(request{method: rt.method, target: rt.target, body: "a=b", header: header, cookies: []*http.Cookie{c}})
+		if w.Code != http.StatusForbidden {
+			t.Errorf("a cross-site POST %s = %d, want 403", rt.target, w.Code)
+		}
+	}
+	if posts == 0 {
+		t.Fatal("siteRoutes holds no POST route")
 	}
 }
 

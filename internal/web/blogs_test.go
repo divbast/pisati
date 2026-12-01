@@ -672,8 +672,34 @@ var writerRoutes = []struct {
 	{http.MethodPost, func(b, _ string) string { return "/blogs/" + b + "/settings" }, settingsForm()},
 	{http.MethodPost, func(b, _ string) string { return "/blogs/" + b + "/css" }, url.Values{"css": {"p{color:red}"}}},
 	{http.MethodGet, func(b, _ string) string { return "/blogs/" + b + "/delete" }, nil},
-	{http.MethodPost, func(b, _ string) string { return "/blogs/" + b + "/delete" }, url.Values{"blog-name": {"bob"}}},
+	{http.MethodPost, func(b, _ string) string { return "/blogs/" + b + "/delete" }, url.Values{"blog-name": {"bobs"}}},
 	{http.MethodGet, func(_, p string) string { return "/posts/" + p + "/preview" }, nil},
+	{http.MethodGet, func(b, _ string) string { return "/blogs/" + b + "/write" }, nil},
+	{http.MethodPost, func(b, _ string) string { return "/blogs/" + b + "/write" }, writeForm()},
+	{http.MethodGet, func(_, p string) string { return "/posts/" + p + "/edit" }, nil},
+	{http.MethodPost, func(_, p string) string { return "/posts/" + p }, saveForm()},
+	{http.MethodGet, func(_, p string) string { return "/posts/" + p + "/delete" }, nil},
+	{http.MethodPost, func(_, p string) string { return "/posts/" + p + "/delete" }, url.Values{}},
+	{http.MethodGet, func(_, p string) string { return "/posts/" + p + "/share" }, nil},
+	{http.MethodPost, func(_, p string) string { return "/posts/" + p + "/share" }, url.Values{}},
+	{http.MethodPost, func(_, p string) string { return "/posts/" + p + "/share/withdraw" }, url.Values{}},
+}
+
+// writeForm is a new post's pad as a browser sends it, and saveForm a
+// post's, each a form every route takes, so that what refuses it is the
+// blog or post it names.
+func writeForm() url.Values {
+	return url.Values{
+		"post-title": {"Theirs"}, "text": {"x"}, "kind": {"post"}, "font": {"serif"}, "lang": {"en"},
+		"dir": {"auto"}, "draft": {"0123456789abcdef0123456789abcdef"}, "do": {"save"},
+	}
+}
+
+func saveForm() url.Values {
+	f := writeForm()
+	f.Del("draft")
+	f.Set("version", "1")
+	return f
 }
 
 // TestEveryRouteAnswersForeignIDAsMissing: each route that names a blog or
@@ -718,8 +744,24 @@ func TestEveryRouteAnswersForeignIDAsMissing(t *testing.T) {
 		}
 	}
 	got, err := p.blogs.Get(t.Context(), p.session(bob.cookie), bobs.PublicID)
-	if err != nil || got.Blog.Settings != bobs.Settings || got.CSS != "" {
-		t.Errorf("bob's blog after uma's requests: %+v, %v; want it as it was", got, err)
+	if err != nil {
+		t.Fatalf("bob's blog is gone after uma's requests, its name among them: %v", err)
+	}
+	if got.Blog.Settings != bobs.Settings || got.CSS != "" {
+		t.Errorf("bob's blog after uma's requests: %+v; want it as it was", got)
+	}
+	v, err := p.posts.Get(t.Context(), p.session(bob.cookie), bobPost)
+	if err != nil || v.Copy.Text != "x" || v.Copy.Title != "" || v.Copy.Version != 1 {
+		t.Errorf("bob's post after uma's requests: %+v, %v; want it as it was", v.Copy, err)
+	}
+	if st, err := p.shares.Status(t.Context(), p.session(bob.cookie), bobPost); err != nil {
+		t.Errorf("Status: %v", err)
+	} else if _, made := st.Expires(); made {
+		t.Error("uma's requests made a share link of bob's post")
+	}
+	list, err := p.posts.ListBlog(t.Context(), p.session(bob.cookie), bobs.PublicID)
+	if err != nil || len(list.Drafts) != 1 {
+		t.Errorf("bob's blog has %d drafts after uma's requests (%v), want its one", len(list.Drafts), err)
 	}
 }
 

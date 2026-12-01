@@ -494,3 +494,63 @@ func TestMoveRedrawsEveryRevision(t *testing.T) {
 		}
 	}
 }
+
+// TestGetShowsWhatWasDrawn: the pad's view of a post says how many maths
+// expressions its render could not draw, and its display title, from the
+// kept render of its working copy while that is of the copy's version,
+// and otherwise from its newest revision; and it draws nothing itself.
+// It says whether the post's date is after now, so that publishing it
+// schedules it.
+func TestGetShowsWhatWasDrawn(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	get := func(id account.PublicID) app.PostView {
+		t.Helper()
+		v, err := w.posts.Get(t.Context(), w.sess(t, alice), id)
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		return v
+	}
+
+	id := w.create(t, alice, text("Its first sentence. And more."), app.HowSave)
+	pid := w.row(t, id).id
+	exec(t, w.s, `UPDATE revisions SET maths_failed = 3 WHERE post_id = ?`, pid)
+	if v := get(id); v.MathsFailed != 3 || v.DisplayTitle != "Its first sentence." {
+		t.Errorf("with a revision alone: %d failed, titled %q; want the revision's 3 and its first sentence",
+			v.MathsFailed, v.DisplayTitle)
+	}
+	if n := w.count(t, `SELECT count(*) FROM working_renders WHERE post_id = ?`, pid); n != 0 {
+		t.Errorf("Get kept %d renders of the working copy, want it to draw none", n)
+	}
+
+	w.preview(t, alice, id)
+	exec(t, w.s, `UPDATE working_renders SET maths_failed = 5, display_title = 'Kept.' WHERE post_id = ?`, pid)
+	if v := get(id); v.MathsFailed != 5 || v.DisplayTitle != "Kept." {
+		t.Errorf("with a kept render of version 1: %d failed, titled %q; want the kept render's", v.MathsFailed,
+			v.DisplayTitle)
+	}
+
+	w.saved(t, alice, id, 1, text("Another sentence. Not drawn."), app.HowAutosave)
+	if v := get(id); v.MathsFailed != 3 || v.DisplayTitle != "Its first sentence." {
+		t.Errorf("with a kept render of an older version: %d failed, titled %q; want the newest revision's",
+			v.MathsFailed, v.DisplayTitle)
+	}
+
+	bare := w.create(t, alice, text("Never kept."), app.HowAutosave)
+	if v := get(bare); v.MathsFailed != 0 || v.DisplayTitle != "" || v.Future {
+		t.Errorf("a post with nothing kept: %d failed, titled %q, future %t; want none", v.MathsFailed,
+			v.DisplayTitle, v.Future)
+	}
+
+	ahead := text("x")
+	ahead.Date = "2099-01-01T00:00"
+	if v := get(w.create(t, alice, ahead, app.HowSave)); !v.Future {
+		t.Error("a post dated 2099 is not in the future")
+	}
+	ahead.Date = "2001-01-01T00:00"
+	if v := get(w.create(t, alice, ahead, app.HowSave)); v.Future {
+		t.Error("a post dated 2001 is in the future")
+	}
+}

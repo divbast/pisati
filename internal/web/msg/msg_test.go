@@ -931,3 +931,87 @@ func TestBlogPageTextsApproved(t *testing.T) {
 		}
 	}
 }
+
+// TestPadTextsApproved: the lines of the pad, the page of two versions,
+// a post's deletion and its share link, as the approved table words them.
+func TestPadTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"PadNewTitle":         {msg.PadNewTitle(en), "New post"},
+		"PadEditTitle":        {msg.PadEditTitle(en, "Notes"), "Edit Notes"},
+		"TitleLabel":          {msg.TitleLabel(en), "Title"},
+		"TitleHint":           {msg.TitleHint(en), "Optional."},
+		"PostTitleTooLong":    {msg.PostTitleTooLong(en), "The title can be at most 200 characters, on one line."},
+		"TextLabel":           {msg.TextLabel(en), "Text"},
+		"TextHint":            {msg.TextHint(en), "Markdown works here."},
+		"PostTextTooLong":     {msg.PostTextTooLong(en), "The text is too long. It can be at most 256 KB."},
+		"PostSettingsHeading": {msg.PostSettingsHeading(en), "Post settings"},
+		"BlogLabel":           {msg.BlogLabel(en), "Blog"},
+		"KindLabel":           {msg.KindLabel(en), "Kind"},
+		"KindPost":            {msg.KindPost(en), "Post: shown in the blog's stream"},
+		"KindPage":            {msg.KindPage(en), "Page: shown in the blog's menu"},
+		"MenuPlaceLabel":      {msg.MenuPlaceLabel(en), "Place in the menu"},
+		"MenuPlaceRange":      {msg.MenuPlaceRange(en), "Use a whole number from 1 to 50."},
+		"FontLabel":           {msg.FontLabel(en), "Font"},
+		"FontSerif":           {msg.FontSerif(en), "Serif"},
+		"FontSans":            {msg.FontSans(en), "Sans serif"},
+		"FontMono":            {msg.FontMono(en), "Monospace"},
+		"FontWrap":            {msg.FontWrap(en), "Monospace, wrapped"},
+		"FontCode":            {msg.FontCode(en), "Code"},
+		"LanguageLabel":       {msg.LanguageLabel(en), "Language"},
+		"SlugLabel":           {msg.SlugLabel(en), "Address"},
+		"SlugHint":            {msg.SlugHint(en, "https://blog.example.org/notes/"), "The end of the post's address, after https://blog.example.org/notes/. Leave it empty to make one from the title."},
+		"SlugTaken":           {msg.SlugTaken(en), "Another post in this blog uses that address. Choose another."},
+		"SlugReserved":        {msg.SlugReserved(en), "The blog itself uses that address. Choose another."},
+		"SlugEmpty":           {msg.SlugEmpty(en), "That address has no letters or digits."},
+		"DateLabel":           {msg.DateLabel(en), "Date"},
+		"DateHint":            {msg.DateHint(en, "Australia/Sydney"), "Optional, in Australia/Sydney. A future date schedules the post; a past one backdates it."},
+		"DateMalformed":       {msg.DateMalformed(en), "Use a date and time, such as 2026-12-24 18:30."},
+		"TimeSkipped":         {msg.TimeSkipped(en, "Europe/Zagreb"), "That time doesn't exist in Europe/Zagreb, because the clocks change then. Choose another."},
+		"PagesLimit(50)":      {msg.PagesLimit(en, 50), "A blog can have at most 50 pages."},
+		"PagesLimit(1)":       {msg.PagesLimit(en, 1), "A blog can have at most 1 page."},
+		"PostsLimit(10000)":   {msg.PostsLimit(en, 10_000), "A blog can have at most 10,000 posts and pages."},
+		"PostsLimit(1)":       {msg.PostsLimit(en, 1), "A blog can have at most 1 post and page."},
+		"SaveButton":          {msg.SaveButton(en), "Save"},
+		"PreviewButton":       {msg.PreviewButton(en), "Preview"},
+		"PublishButton":       {msg.PublishButton(en), "Publish"},
+		"ScheduleButton":      {msg.ScheduleButton(en), "Schedule"},
+		"UpdateButton":        {msg.UpdateButton(en), "Update"},
+		"UnpublishButton":     {msg.UnpublishButton(en), "Unpublish"},
+		"UnscheduleButton":    {msg.UnscheduleButton(en), "Cancel the schedule"},
+		"HistoryLink":         {msg.HistoryLink(en), "History"},
+		"ShareLinkLink":       {msg.ShareLinkLink(en), "Share link"},
+		"DeletePostLink":      {msg.DeletePostLink(en), "Delete"},
+		"SavedAt":             {msg.SavedAt(en, "D"), "Saved D"},
+		"TwoVersionsTitle":    {msg.TwoVersionsTitle(en), "Two versions of this post"},
+		"TwoVersionsIntro":    {msg.TwoVersionsIntro(en), "It was saved somewhere else after you started editing here. Choose which text to keep."},
+		"ConflictTheirs":      {msg.ConflictTheirs(en, "D"), "Saved elsewhere, D"},
+		"ConflictYours":       {msg.ConflictYours(en), "Yours, from this page"},
+		"KeepMineButton":      {msg.KeepMineButton(en), "Keep mine"},
+		"KeepTheirsButton":    {msg.KeepTheirsButton(en), "Keep the other one"},
+		"DeletePostTitle":     {msg.DeletePostTitle(en, "Notes"), "Delete Notes"},
+		"DeletePostIntro":     {msg.DeletePostIntro(en), "This deletes the post, its history and its share link, at once. It can't be undone."},
+		"DeletePostButton":    {msg.DeletePostButton(en), "Delete"},
+		"PostDeleted":         {msg.PostDeleted(en), "The post is deleted."},
+		"ShareTitle":          {msg.ShareTitle(en), "Share this draft"},
+		"ShareIntro(7)":       {msg.ShareIntro(en, 7), "Anyone with the link can read this draft, without signing in, for 7 days, or until you withdraw it or publish the post."},
+		"ShareIntro(1)":       {msg.ShareIntro(en, 1), "Anyone with the link can read this draft, without signing in, for 1 day, or until you withdraw it or publish the post."},
+		"MakeShareButton":     {msg.MakeShareButton(en), "Make a link"},
+		"ShareReplaces":       {msg.ShareReplaces(en), "Making a new link stops the old one working."},
+		"ShareActive":         {msg.ShareActive(en, "D"), "A link works until D."},
+		"ShareNone":           {msg.ShareNone(en), "There's no link."},
+		"ShareOnlyDrafts":     {msg.ShareOnlyDrafts(en), "Only a draft can be shared."},
+		"PageScheduled":       {msg.PageScheduled(en), "A page can't be scheduled. Leave its date empty or in the past."},
+		"SlugsExhausted":      {msg.SlugsExhausted(en), "Too many posts in this blog use that address. Choose another."},
+		"TooDeep":             {msg.TooDeep(en), "The text nests too deeply to show. Use fewer quotes, lists or HTML elements inside each other."},
+		// Reused from stage 1, unchanged.
+		"InviteLinkShownOnce": {msg.InviteLinkShownOnce(en), "Copy this link now. It won't be shown again."},
+		"WithdrawButton":      {msg.WithdrawButton(en), "Withdraw"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}

@@ -191,15 +191,23 @@ func (p *Posts) Made() error {
 
 // PostView is a post as the pad shows it: the post; its working copy, as
 // a WorkingCopy, with its date in its blog's zone; the zone; whether it
-// is overdue, scheduled for a time that has passed; and whether its
-// working copy differs from the copy its readers see, or, scheduled,
-// will see.
+// is overdue, scheduled for a time that has passed; whether its working
+// copy differs from the copy its readers see, or, scheduled, will see;
+// and whether its date is after now, so that publishing it schedules it.
+// MathsFailed and DisplayTitle are what a render drew of it: how many
+// maths expressions it could not draw, and its display title, "" for
+// none. They come from the render kept of its working copy while that is
+// of the copy's version, and otherwise from its newest revision; 0 and ""
+// when it has neither. Reading a PostView draws nothing.
 type PostView struct {
-	Post    post.Post
-	Copy    WorkingCopy
-	Zone    blog.TimeZone
-	Overdue bool
-	Changed bool
+	Post         post.Post
+	Copy         WorkingCopy
+	Zone         blog.TimeZone
+	Overdue      bool
+	Changed      bool
+	Future       bool
+	MathsFailed  int
+	DisplayTitle string
 }
 
 // PostItem is a post as the list of a blog's posts shows it: its public

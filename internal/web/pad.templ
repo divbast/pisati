@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"strconv"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// padContent is the pad: its heading; when the working copy was saved;
+// how many maths expressions could not be drawn; what was wrong with the
+// form as a whole; then one plain form: the title and the text, then the
+// post's settings, each field labelled, with what was wrong with it
+// beside it, as an alert it is described by first, then its hints; and
+// the buttons Save, Preview and Publish, which reads as the post's state
+// and date call for, and Unpublish or Cancel the schedule for a post that
+// is not a draft. Last, a post's links to its history, its share link and
+// its deletion.
+templ padContent(l msg.Lang, v padView) {
+	<h1>{ v.heading }</h1>
+	if v.saved != "" {
+		<p role="status">{ v.saved }</p>
+	}
+	if v.mathsFailed > 0 {
+		<p>{ msg.MathsFailed(l, v.mathsFailed) }</p>
+	}
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
+	}
+	<form method="post" action={ templ.SafeURL(v.action) }>
+		if v.version != "" {
+			<input type="hidden" name={ string(versionField) } value={ v.version }/>
+		}
+		if v.draft != "" {
+			<input type="hidden" name={ string(draftField) } value={ v.draft }/>
+		}
+		@textInput(fieldView{
+			id: string(app.FieldPostTitle), label: msg.TitleLabel(l), value: v.values.title,
+			problem: v.fieldProblem(app.FieldPostTitle), hints: hints("post-title-hint", msg.TitleHint(l)),
+		}, templ.Attributes{"type": "text", "maxlength": strconv.Itoa(post.MaxTitleChars)})
+		@textArea(fieldView{
+			id: string(app.FieldText), label: msg.TextLabel(l), value: v.values.text,
+			problem: v.fieldProblem(app.FieldText), hints: hints("text-hint", msg.TextHint(l)),
+		}, 20)
+		<fieldset>
+			<legend>{ msg.PostSettingsHeading(l) }</legend>
+			<div>
+				<label for={ string(app.FieldBlog) }>{ msg.BlogLabel(l) }</label>
+				<select id={ string(app.FieldBlog) } name={ string(app.FieldBlog) }>
+					for _, b := range v.blogs {
+						<option value={ b.value } selected?={ b.value == v.values.blog }>{ b.label }</option>
+					}
+				</select>
+			</div>
+			@radioGroup(string(kindField), msg.KindLabel(l), v.values.kind, []choice{
+				{post.KindPost.String(), msg.KindPost(l)},
+				{post.KindPage.String(), msg.KindPage(l)},
+			})
+			@textInput(fieldView{
+				id: string(app.FieldMenu), label: msg.MenuPlaceLabel(l), value: v.values.menu,
+				problem: v.fieldProblem(app.FieldMenu), hints: hints("menu-hint", msg.MenuPlaceRange(l)),
+			}, templ.Attributes{"type": "text", "inputmode": "numeric"})
+			@radioGroup(string(fontField), msg.FontLabel(l), v.values.font, []choice{
+				{render.FontSerif.String(), msg.FontSerif(l)},
+				{render.FontSans.String(), msg.FontSans(l)},
+				{render.FontMono.String(), msg.FontMono(l)},
+				{render.FontWrap.String(), msg.FontWrap(l)},
+				{render.FontCode.String(), msg.FontCode(l)},
+			})
+			@textInput(fieldView{
+				id: string(app.FieldLang), label: msg.LanguageLabel(l), value: v.values.lang,
+				problem: v.fieldProblem(app.FieldLang), hints: hints("lang-hint", msg.LanguageHint(l)),
+			}, templ.Attributes{"type": "text", "required": true, "autocapitalize": "none", "spellcheck": "false"})
+			@radioGroup(string(app.FieldDir), msg.DirectionLabel(l), v.values.dir, []choice{
+				{render.DirAuto.String(), msg.DirAuto(l)},
+				{render.DirLTR.String(), msg.DirLTR(l)},
+				{render.DirRTL.String(), msg.DirRTL(l)},
+			})
+			@textInput(fieldView{
+				id: string(app.FieldSlug), label: msg.SlugLabel(l), value: v.values.slug,
+				problem: v.fieldProblem(app.FieldSlug), hints: hints("slug-hint", v.slugHint),
+			}, templ.Attributes{"type": "text", "autocapitalize": "none", "spellcheck": "false"})
+			@textInput(fieldView{
+				id: string(app.FieldDate), label: msg.DateLabel(l), value: v.values.date,
+				problem: v.fieldProblem(app.FieldDate), hints: hints("date-hint", v.dateHint),
+			}, templ.Attributes{"type": "datetime-local"})
+		</fieldset>
+		<button type="submit" name={ string(doField) } value={ actSave.String() }>{ msg.SaveButton(l) }</button>
+		<button type="submit" name={ string(doField) } value={ actPreview.String() }>{ msg.PreviewButton(l) }</button>
+		<button type="submit" name={ string(doField) } value={ actPublish.String() }>{ v.publish }</button>
+		if v.unpublish != "" {
+			<button type="submit" name={ string(doField) } value={ actUnpublish.String() }>{ v.unpublish }</button>
+		}
+	</form>
+	if v.post != "" {
+		<p>
+			<a href={ templ.SafeURL("/posts/" + v.post + "/history") }>{ msg.HistoryLink(l) }</a>
+			<a href={ templ.SafeURL("/posts/" + v.post + "/share") }>{ msg.ShareLinkLink(l) }</a>
+			<a href={ templ.SafeURL("/posts/" + v.post + "/delete") }>{ msg.DeletePostLink(l) }</a>
+		</p>
+	}
+}

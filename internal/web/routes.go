@@ -228,6 +228,7 @@ type Site struct {
 	passkeys    *app.Passkeys
 	blogs       *app.Blogs
 	posts       *app.Posts
+	shares      *app.Shares
 	// maths are the files a page showing maths loads.
 	maths *mathsAssets
 	// oidc is the site's OIDC provider's use case: the zero OIDC, as serve
@@ -343,6 +344,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Posts.Made() != nil {
 		missing("Posts", "Posts that app.NewPosts made")
 	}
+	if d.Shares.Made() != nil {
+		missing("Shares", "Shares that app.NewShares made")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -356,7 +360,7 @@ func NewSite(d Deps) (*Site, error) {
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
-		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
+		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
@@ -554,6 +558,28 @@ func (s *Site) routes() *http.ServeMux {
 		storeNothing(http.HandlerFunc(s.blogDeletePage)))
 	s.Route(mux, "POST "+blogDeletePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.deleteBlog)))
+	// The pad, a new post's and a post's, the page of two versions it
+	// answers with, a post's deletion and its share page, none of them
+	// cross-origin isolated, as the preview the pad sends to is not, but
+	// the deletion, which shows nothing of the post's but its title. The
+	// pad takes a text up to the post's limit, form-encoded; a share link
+	// is shown once, on the answer to the form that made it. Each is the
+	// account's alone, so no cache keeps it.
+	s.Route(mux, "GET "+newPadPattern, &SignedIn{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.newPadPage)))
+	s.Route(mux, "POST "+newPadPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit,
+		storeNothing(http.HandlerFunc(s.createPost)))
+	s.Route(mux, "GET "+editPadPattern, &SignedIn{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.editPadPage)))
+	s.Route(mux, "POST "+postPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit, storeNothing(http.HandlerFunc(s.savePost)))
+	s.Route(mux, "GET "+postDeletePattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.postDeletePage)))
+	s.Route(mux, "POST "+postDeletePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.deleteOnePost)))
+	s.Route(mux, "GET "+postSharePattern, &SignedIn{}, httpx.NotIsolated, noBody,
+		storeNothing(http.HandlerFunc(s.postSharePage)))
+	s.Route(mux, "POST "+postSharePattern, &SignedIn{}, httpx.NotIsolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.makeShare)))
+	s.Route(mux, "POST "+postWithdrawPattern, &SignedIn{}, httpx.NotIsolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.withdrawShare)))
 	// A post in its blog's layout: the writer's preview, which no cache
 	// keeps, and a share link's, whose token Route hides, each with a
 	// limiter of its own, as each may draw maths. Neither is cross-origin

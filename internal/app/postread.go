@@ -6,6 +6,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -45,12 +46,41 @@ func (p *Posts) Get(ctx context.Context, s Session, id account.PublicID) (PostVi
 			return err
 		}
 		v.Post, v.Copy, v.Overdue = was, workingCopyOf(row, was, held, loc), post.Overdue(was, now)
-		return nil
+		date, dated := was.Date.Time()
+		v.Future = dated && date.After(now)
+		v.MathsFailed, v.DisplayTitle, err = drawnOf(ctx, q, row.ID, was.Version)
+		return err
 	})
 	if err != nil {
 		return PostView{}, err
 	}
 	return v, nil
+}
+
+// drawnOf returns, through q, how many maths expressions the render of
+// the post id could not draw, and its display title: the kept render's
+// of its working copy while that is of version, the copy's, and
+// otherwise its newest revision's; 0 and "" when it has neither. It
+// draws nothing.
+func drawnOf(ctx context.Context, q *storedb.Queries, id int64, version post.Version) (int, string, error) {
+	kept, err := q.WorkingRender(ctx, id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return 0, "", fmt.Errorf("the render of a post's working copy cannot be read from the database: %w", err)
+	default:
+		if v, ok := versionOf(kept.Version); ok && v == version {
+			return int(kept.MathsFailed), kept.DisplayTitle, nil
+		}
+	}
+	r, err := q.NewestRevision(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", nil
+	}
+	if err != nil {
+		return 0, "", fmt.Errorf("a post's newest revision cannot be read from the database: %w", err)
+	}
+	return int(r.MathsFailed), r.DisplayTitle, nil
 }
 
 // changed reports whether the working copy held differs from the copy

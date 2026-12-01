@@ -155,7 +155,10 @@ go-unit:
 # Each package's statements count as covered by its own tests alone, as
 # go test -cover counts them, and a package with no tests counts with
 # none covered. The floors compare whole numbers of statements, so no
-# rounding lets a package through.
+# rounding lets a package through. The code templ generates, each
+# *_templ.go file, counts for neither floor: most of its statements are
+# its checks of each write, which no page's test can make fail, and the
+# pages' own tests cover what the templates say.
 
 # Fail unless each internal/core package covers 95% and the module 80%
 [script("mise", "exec", "--", "bash", "-euo", "pipefail")]
@@ -166,6 +169,7 @@ coverage:
     module=$(go list -m)
     awk -v core="${module}/internal/core/" -v module="${module}" '
         NR == 1 { next }
+        $1 ~ /_templ\.go:/ { next }
         {
             block = $1
             package = substr(block, 1, index(block, ":") - 1)

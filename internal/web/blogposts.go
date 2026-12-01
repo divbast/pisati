@@ -31,10 +31,11 @@ type postGroup struct {
 }
 
 // blogPostsView is what the list of a blog's posts shows: the blog's
-// title, its links, and its posts in their groups.
+// title, what the page answers, "" for nothing, its links, and its posts
+// in their groups.
 type blogPostsView struct {
-	title, newPost, settings string
-	groups                   []postGroup
+	title, status, newPost, settings string
+	groups                           []postGroup
 }
 
 // blogPostsPage serves the posts of the blog the path names, the
@@ -45,6 +46,13 @@ func (s *Site) blogPostsPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.showBlogPosts(w, r, id, "")
+}
+
+// showBlogPosts answers with the posts of the blog id, the account's own,
+// saying status above them, when it is not "": the site's 404 page for a
+// blog of another account, and for none.
+func (s *Site) showBlogPosts(w http.ResponseWriter, r *http.Request, id account.PublicID, status string) {
 	sess, _ := SessionFrom(r.Context())
 	b, err := s.blogs.Get(r.Context(), sess, id)
 	if err != nil {
@@ -70,7 +78,7 @@ func (s *Site) blogPostsPage(w http.ResponseWriter, r *http.Request) {
 		return out
 	}
 	v := blogPostsView{
-		title: b.Blog.Settings.Title.String(), newPost: newPostHref(id), settings: blogHref(id, "/settings"),
+		title: b.Blog.Settings.Title.String(), status: status, newPost: newPostHref(id), settings: blogHref(id, "/settings"),
 		groups: []postGroup{
 			{"drafts", msg.DraftsHeading(l), items(posts.Drafts)},
 			{"scheduled", msg.ScheduledHeading(l), items(posts.Scheduled)},

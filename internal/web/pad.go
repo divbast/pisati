@@ -1,0 +1,602 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// The pad: a new post's, in a blog, whose form makes the post, and a
+// post's, whose form posts to the post itself.
+const (
+	newPadPattern  = "/blogs/{blog}/write"
+	editPadPattern = "/posts/{post}/edit"
+	postPattern    = "/posts/{post}"
+)
+
+// The pad's fields beside those app names: the post's kind and font, the
+// version of the working copy the form was based on, a new post's draft
+// key, and the action the button pressed asks for.
+const (
+	kindField    app.Field = "kind"
+	fontField    app.Field = "font"
+	versionField app.Field = "version"
+	draftField   app.Field = "draft"
+	doField      app.Field = "do"
+)
+
+// padFields returns the pad's fields, which readForm may name as
+// malformed.
+func padFields() []app.Field {
+	return []app.Field{
+		app.FieldPostTitle, app.FieldText, app.FieldBlog, kindField, app.FieldMenu, fontField, app.FieldLang,
+		app.FieldDir, app.FieldSlug, app.FieldDate, versionField, draftField, doField,
+	}
+}
+
+// padAction is what the pad's button pressed asks for. The zero
+// padAction is none, which no button sends.
+type padAction uint8
+
+// The pad's actions.
+const (
+	// actSave saves.
+	actSave padAction = iota + 1
+	// actPreview writes the working copy as an autosave does, then shows
+	// its preview.
+	actPreview
+	// actPublish publishes, schedules or updates.
+	actPublish
+	// actUnpublish makes a published or scheduled post a draft.
+	actUnpublish
+)
+
+// String returns a as its button sends it; "" for none.
+func (a padAction) String() string {
+	switch a {
+	case actSave:
+		return "save"
+	case actPreview:
+		return "preview"
+	case actPublish:
+		return "publish"
+	case actUnpublish:
+		return "unpublish"
+	}
+	return ""
+}
+
+// how returns the way app saves for a: a preview writes the working copy
+// as an autosave does, keeping no revision.
+func (a padAction) how() app.How {
+	switch a {
+	case actSave:
+		return app.HowSave
+	case actPreview:
+		return app.HowAutosave
+	case actPublish:
+		return app.HowPublish
+	case actUnpublish:
+		return app.HowUnpublish
+	}
+	return 0
+}
+
+// parseAction returns the action s names, and false for any other.
+func parseAction(s string) (padAction, bool) {
+	for _, a := range []padAction{actSave, actPreview, actPublish, actUnpublish} {
+		if a.String() == s {
+			return a, true
+		}
+	}
+	return 0, false
+}
+
+// padValues are the pad's fields as it shows them: the working copy's,
+// or what a refused form sent.
+type padValues struct {
+	title, text, blog, kind, menu, font, lang, dir, slug, date string
+}
+
+// padValuesOf returns the working copy c as the pad shows it.
+func padValuesOf(c app.WorkingCopy) padValues {
+	return padValues{
+		title: c.Title, text: c.Text, blog: c.Blog.String(), kind: c.Kind.String(), menu: c.Menu,
+		font: c.Font.String(), lang: c.Lang, dir: c.Dir.String(), slug: c.Slug, date: c.Date,
+	}
+}
+
+// padValuesFrom returns the pad's form as form sent it.
+func padValuesFrom(form url.Values) padValues {
+	get := func(f app.Field) string { return form.Get(string(f)) }
+	return padValues{
+		title: get(app.FieldPostTitle), text: get(app.FieldText), blog: get(app.FieldBlog), kind: get(kindField),
+		menu: get(app.FieldMenu), font: get(fontField), lang: get(app.FieldLang), dir: get(app.FieldDir),
+		slug: get(app.FieldSlug), date: get(app.FieldDate),
+	}
+}
+
+// edit returns v as app's Edit, or the field that holds what no pad
+// sends, and false: a kind, font or direction no pad offers, or a blog
+// that is no public ID. A blog left empty keeps the post where it is.
+func (v padValues) edit() (app.Edit, app.Field, bool) {
+	kind, ok := post.ParseKind(v.kind)
+	if !ok {
+		return app.Edit{}, kindField, false
+	}
+	font, ok := render.ParseFont(v.font)
+	if !ok {
+		return app.Edit{}, fontField, false
+	}
+	dir, ok := render.ParseDir(v.dir)
+	if !ok {
+		return app.Edit{}, app.FieldDir, false
+	}
+	var blogID account.PublicID
+	if v.blog != "" {
+		if blogID, ok = account.ParsePublicID(v.blog); !ok {
+			return app.Edit{}, app.FieldBlog, false
+		}
+	}
+	return app.Edit{
+		Title: v.title, Text: v.text, Slug: v.slug, Date: v.date, Lang: v.lang, Menu: v.menu, Font: font, Dir: dir,
+		Kind: kind, Blog: blogID,
+	}, "", true
+}
+
+// padView is what the pad shows: its heading; where its form posts; the
+// version it is based on, a post's, and the draft key, a new post's; the
+// form's values; what was wrong with each field, and with the form as a
+// whole, "" for nothing; when the working copy was saved, "" for a new
+// post or a form sent back; how many maths expressions its render could
+// not draw; the writer's blogs to choose from; the hints of the address
+// and the date, the address's "" once the post has been public, and the
+// name of the time zone the date is read in; the
+// labels of its publishing buttons, the second's "" for a draft; and the
+// post's own pages, "" for a new post.
+type padView struct {
+	heading, action, version, draft string
+	values                          padValues
+	problems                        map[app.Field]string
+	problem                         string
+	saved                           string
+	mathsFailed                     int
+	blogs                           []choice
+	slugHint, dateHint, zone        string
+	publish, unpublish              string
+	post                            string
+}
+
+// fieldProblem returns what was wrong with the field f, "" for nothing.
+func (v padView) fieldProblem(f app.Field) string { return v.problems[f] }
+
+// hints returns the hint of id, text, or none when text is "".
+func hints(id, text string) []hint {
+	if text == "" {
+		return nil
+	}
+	return []hint{{id, text}}
+}
+
+// padBlogs returns the account's blogs as the pad offers them, by their
+// titles.
+func padBlogs(list []app.BlogSummary) []choice {
+	out := make([]choice, 0, len(list))
+	for _, b := range list {
+		out = append(out, choice{value: b.PublicID.String(), label: b.Title.String()})
+	}
+	return out
+}
+
+// slugBase returns the start of the address of a post of the blog named
+// name, which the address field's hint shows: the site's origin, the
+// blog's name, then a slash.
+func (s *Site) slugBase(list []app.BlogSummary, blogID account.PublicID) string {
+	for _, b := range list {
+		if b.PublicID == blogID {
+			return s.origin + "/" + b.Name.String() + "/"
+		}
+	}
+	return s.origin + "/"
+}
+
+// newDraftKey returns a fresh draft key, 128 random bits in hex, which a
+// new post's pad holds so that its form sent twice makes one post.
+func newDraftKey() string {
+	var k app.CreateKey
+	// crypto/rand's Read never returns an error: it crashes the program
+	// instead.
+	rand.Read(k[:])
+	return hex.EncodeToString(k[:])
+}
+
+// parseDraftKey returns the draft key s spells, and false for any s that
+// is not 128 bits in hex, or is none.
+func parseDraftKey(s string) (app.CreateKey, bool) {
+	var k app.CreateKey
+	if hex.DecodedLen(len(s)) != len(k) {
+		return app.CreateKey{}, false
+	}
+	if _, err := hex.Decode(k[:], []byte(s)); err != nil || k == (app.CreateKey{}) {
+		return app.CreateKey{}, false
+	}
+	return k, true
+}
+
+// postOf returns the public ID the path of r names as its post, or false
+// once it has answered with the 404 page, for a path that names none.
+func (s *Site) postOf(w http.ResponseWriter, r *http.Request) (account.PublicID, bool) {
+	id, ok := account.ParsePublicID(r.PathValue(postValue))
+	if !ok {
+		s.notFound(w, r)
+	}
+	return id, ok
+}
+
+// newPadPage serves the pad of a new post in the blog the path names, the
+// account's own, with a fresh draft key.
+func (s *Site) newPadPage(w http.ResponseWriter, r *http.Request) {
+	s.showNewPad(w, r, http.StatusOK, func(v *padView) { v.draft = newDraftKey() })
+}
+
+// showNewPad answers with status and the pad of a new post in the blog
+// the path names, which starts with the blog's language and direction, as
+// change changes it: the site's 404 page for a blog of another account,
+// and for none.
+func (s *Site) showNewPad(w http.ResponseWriter, r *http.Request, status int, change func(*padView)) {
+	id, ok := s.blogOf(w, r)
+	if !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	b, err := s.blogs.Get(r.Context(), sess, id)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	list, err := s.blogs.List(r.Context(), sess)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	l := msg.English
+	settings := b.Blog.Settings
+	v := padView{
+		heading: msg.PadNewTitle(l), action: newPostHref(id),
+		values: padValues{
+			blog: id.String(), kind: post.KindPost.String(), font: render.FontSerif.String(),
+			lang: settings.Lang.String(), dir: settings.Dir.String(),
+		},
+		blogs: padBlogs(list), slugHint: msg.SlugHint(l, s.slugBase(list, id)),
+		dateHint: msg.DateHint(l, settings.Zone.Name()), zone: settings.Zone.Name(), publish: msg.PublishButton(l),
+	}
+	change(&v)
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.render(w, r, status, msg.PageTitle(l, v.heading), padContent(l, v))
+}
+
+// editPadPage serves the pad of the post the path names, the account's
+// own, its form holding the working copy.
+func (s *Site) editPadPage(w http.ResponseWriter, r *http.Request) {
+	s.showPad(w, r, http.StatusOK, func(v *padView, pv app.PostView) {
+		v.saved = msg.SavedAt(msg.English, msg.DateTime(msg.English, pv.Copy.Saved))
+	})
+}
+
+// showPad answers with status and the pad of the post the path names,
+// read afresh, as change changes it: the site's 404 page for a post of
+// another account, and for none.
+func (s *Site) showPad(w http.ResponseWriter, r *http.Request, status int, change func(*padView, app.PostView)) {
+	id, ok := s.postOf(w, r)
+	if !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	pv, err := s.posts.Get(r.Context(), sess, id)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	list, err := s.blogs.List(r.Context(), sess)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	l := msg.English
+	v := padView{
+		heading: msg.PadEditTitle(l, titleOf(l, pv)), action: postPath(id),
+		version: strconv.FormatUint(uint64(pv.Copy.Version), 10), values: padValuesOf(pv.Copy),
+		mathsFailed: pv.MathsFailed, blogs: padBlogs(list), dateHint: msg.DateHint(l, pv.Zone.Name()),
+		zone: pv.Zone.Name(), post: id.String(),
+	}
+	if _, public := pv.Post.FirstPublic.Time(); !public {
+		v.slugHint = msg.SlugHint(l, s.slugBase(list, pv.Copy.Blog))
+	}
+	v.publish, v.unpublish = publishLabels(l, pv)
+	change(&v, pv)
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.render(w, r, status, msg.PageTitle(l, v.heading), padContent(l, v))
+}
+
+// titleOf returns the title the pad gives the post pv: its own, else its
+// display title, else Untitled.
+func titleOf(l msg.Lang, pv app.PostView) string {
+	switch {
+	case pv.Copy.Title != "":
+		return pv.Copy.Title
+	case pv.DisplayTitle != "":
+		return pv.DisplayTitle
+	}
+	return msg.Untitled(l)
+}
+
+// publishLabels returns the labels of the pad's publishing buttons for
+// pv: Update for a published post, Schedule for one dated in the future,
+// else Publish; and Unpublish for a published post, Cancel the schedule
+// for a scheduled one, "" for a draft, which has no such button.
+func publishLabels(l msg.Lang, pv app.PostView) (string, string) {
+	publish := msg.PublishButton(l)
+	if pv.Future {
+		publish = msg.ScheduleButton(l)
+	}
+	switch pv.Post.State.(type) {
+	case post.Published:
+		return msg.UpdateButton(l), msg.UnpublishButton(l)
+	case post.Scheduled:
+		return publish, msg.UnscheduleButton(l)
+	case post.Draft, nil:
+	}
+	return publish, ""
+}
+
+// postPath returns where the pad's form of the post id posts.
+func postPath(id account.PublicID) string {
+	return "/posts/" + id.String()
+}
+
+// padForm is a pad's form as it was posted: the action asked for, and the
+// copy and settings as app takes them, beside the values as typed.
+type padForm struct {
+	act    padAction
+	edit   app.Edit
+	values padValues
+}
+
+// readPad returns the pad's form r posts, or false once it has answered:
+// as readForm does, and with the site's 400 page for what no pad sends,
+// an action among them, or unpublish when may is not one that takes it.
+func (s *Site) readPad(w http.ResponseWriter, r *http.Request, form url.Values, may func(padAction) bool,
+) (padForm, bool) {
+	act, ok := parseAction(form.Get(string(doField)))
+	if !ok || !may(act) {
+		s.WriteError(w, r, &app.Invalid{Field: doField, Reason: app.Malformed})
+		return padForm{}, false
+	}
+	values := padValuesFrom(form)
+	e, field, ok := values.edit()
+	if !ok {
+		s.WriteError(w, r, &app.Invalid{Field: field, Reason: app.Malformed})
+		return padForm{}, false
+	}
+	return padForm{act: act, edit: e, values: values}, true
+}
+
+// createPost answers a new post's pad: the form goes to app.Posts.Create
+// with its draft key, so that the same form sent twice makes one post. A
+// copy the key's post holds another of is sent as an edit of that post,
+// on the version the key made it at, so that a newer copy from the same
+// page saves, and the post having moved on since is the page of two
+// versions. Refusals are said on the pad, as savePost says them.
+func (s *Site) createPost(w http.ResponseWriter, r *http.Request) {
+	blogID, ok := s.blogOf(w, r)
+	if !ok {
+		return
+	}
+	form, ok := s.readForm(w, r, padFields()...)
+	if !ok {
+		return
+	}
+	key, ok := parseDraftKey(form.Get(string(draftField)))
+	if !ok {
+		s.WriteError(w, r, &app.Invalid{Field: draftField, Reason: app.Malformed})
+		return
+	}
+	pf, ok := s.readPad(w, r, form, func(a padAction) bool { return a != actUnpublish })
+	if !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	id, res, err := s.posts.Create(r.Context(), sess, blogID, key, pf.edit, pf.act.how())
+	if _, stale := res.(*app.Stale); err == nil && stale {
+		// The key made its post at version 1, with this page's first copy.
+		res, err = s.posts.Save(r.Context(), sess, id, 1, pf.edit, pf.act.how())
+	}
+	if err != nil {
+		s.padRefused(w, r, err, pf, func(status int, change func(*padView)) {
+			s.showNewPad(w, r, status, func(v *padView) {
+				v.draft = form.Get(string(draftField))
+				change(v)
+			})
+		})
+		return
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.answerSave(w, r, id, pf, res)
+}
+
+// savePost answers a post's pad: the form goes to app.Posts.Save on the
+// version it was based on. Saved, the browser goes back to the pad, or to
+// the preview for Preview; based on a version that is no longer the
+// post's, it gets the page of two versions, 409. A refusal of a field is
+// the pad again, the form as it was sent, saying why beside the field; a
+// blog at its limit, the pad with 409, saying so. A refusal the pad has
+// no words for is the site's 400 page, as WriteError answers it.
+func (s *Site) savePost(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.postOf(w, r)
+	if !ok {
+		return
+	}
+	form, ok := s.readForm(w, r, padFields()...)
+	if !ok {
+		return
+	}
+	base, err := strconv.ParseUint(form.Get(string(versionField)), 10, 64)
+	if err != nil {
+		s.WriteError(w, r, &app.Invalid{Field: versionField, Reason: app.Malformed})
+		return
+	}
+	pf, ok := s.readPad(w, r, form, func(padAction) bool { return true })
+	if !ok {
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	res, err := s.posts.Save(r.Context(), sess, id, post.Version(base), pf.edit, pf.act.how())
+	if err != nil {
+		s.padRefused(w, r, err, pf, func(status int, change func(*padView)) {
+			s.showPad(w, r, status, func(v *padView, _ app.PostView) {
+				v.version = form.Get(string(versionField))
+				change(v)
+			})
+		})
+		return
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.answerSave(w, r, id, pf, res)
+}
+
+// answerSave answers a save of the post id that came to res: saved, 303
+// to the pad, or to the preview for Preview; stale, 409 with the page of
+// two versions.
+func (s *Site) answerSave(w http.ResponseWriter, r *http.Request, id account.PublicID, pf padForm, res app.SaveResult) {
+	switch res := res.(type) {
+	case *app.Saved:
+		if pf.act == actPreview {
+			redirectTo(w, previewHref(id))
+			return
+		}
+		redirectTo(w, padPath(id))
+	case *app.Stale:
+		s.showConflict(w, r, id, pf, res.Theirs)
+	default:
+		s.serverError(w, r, fmt.Errorf("a save of a post came to %T, which web does not know, which is a bug in Pisati",
+			res))
+	}
+}
+
+// padRefused answers a save that err refused, with show, which answers
+// with the pad and status, as its change sets it: a blog at its limit is
+// the pad with 409, saying so; each refused field, the pad with 200,
+// saying why beside it. The form is kept as pf sent it. Any other error,
+// and a refusal the pad has no words for, is answered as WriteError does.
+func (s *Site) padRefused(w http.ResponseWriter, r *http.Request, err error, pf padForm,
+	show func(status int, change func(*padView)),
+) {
+	l := msg.English
+	keep := func(v *padView) { v.values, v.saved = pf.values, "" }
+	var limit string
+	switch {
+	case errors.Is(err, post.ErrPageLimit):
+		limit = msg.PagesLimit(l, post.MaxPages)
+	case errors.Is(err, post.ErrPostLimit):
+		limit = msg.PostsLimit(l, post.MaxPosts)
+	}
+	if _, conflict := errors.AsType[*app.Conflict](err); conflict && limit != "" {
+		show(http.StatusConflict, func(v *padView) {
+			keep(v)
+			v.problem = limit
+		})
+		return
+	}
+	refusals := invalidsOf(err)
+	if len(refusals) == 0 {
+		s.WriteError(w, r, err)
+		return
+	}
+	for _, inv := range refusals {
+		if _, ok := padProblem(l, err, inv, ""); !ok {
+			s.WriteError(w, r, inv)
+			return
+		}
+	}
+	show(http.StatusOK, func(v *padView) {
+		keep(v)
+		v.problems = make(map[app.Field]string, len(refusals))
+		for _, inv := range refusals {
+			v.problems[inv.Field], _ = padProblem(l, err, inv, v.zone)
+		}
+	})
+}
+
+// padProblem returns what the pad says beside the field inv refuses, one
+// of the refusals err joins, its date read in the time zone named zone,
+// and false for a refusal the approved text has no line for, as of a
+// text that is not UTF-8, which no browser sends. Where two lines share
+// inv's field and reason, the core's reason tells them apart: app wraps
+// it beside inv, and a field is refused once, so err holds it only for
+// that field.
+func padProblem(l msg.Lang, err error, inv *app.Invalid, zone string) (string, bool) {
+	switch {
+	case inv.Field == app.FieldText && inv.Reason == app.Malformed && errors.Is(err, render.ErrTooDeep):
+		return msg.TooDeep(l), true
+	case inv.Field == app.FieldDate && inv.Reason == app.NotAllowed && errors.Is(err, post.ErrTimeSkipped):
+		return msg.TimeSkipped(l, zone), true
+	case inv.Field == app.FieldDate && inv.Reason == app.NotAllowed && errors.Is(err, post.ErrPageScheduled):
+		return msg.PageScheduled(l), true
+	case inv.Field == app.FieldSlug && inv.Reason == app.Taken && errors.Is(err, post.ErrSlugsExhausted):
+		return msg.SlugsExhausted(l), true
+	}
+	line, ok := map[refusal]func(msg.Lang) string{
+		{app.FieldPostTitle, app.TooLong}:   msg.PostTitleTooLong,
+		{app.FieldPostTitle, app.Malformed}: msg.PostTitleTooLong,
+		{app.FieldText, app.TooLong}:        msg.PostTextTooLong,
+		{app.FieldDate, app.Malformed}:      msg.DateMalformed,
+		{app.FieldSlug, app.Required}:       msg.SlugEmpty,
+		{app.FieldSlug, app.NotAllowed}:     msg.SlugReserved,
+		{app.FieldSlug, app.Taken}:          msg.SlugTaken,
+		{app.FieldLang, app.Malformed}:      msg.LanguageMalformed,
+		{app.FieldMenu, app.Malformed}:      msg.MenuPlaceRange,
+	}[refusal{inv.Field, inv.Reason}]
+	if !ok {
+		return "", false
+	}
+	return line(l), true
+}
+
+// conflictView is what the page of two versions shows: where its form
+// posts, the other version's text and when it was saved, and the
+// writer's own form, to send on the other version's version with the
+// action first asked for; and the pad, which keeps the other version.
+type conflictView struct {
+	action, theirs, theirsSaved string
+	version, do                 string
+	yours                       padValues
+	back                        string
+}
+
+// showConflict answers with 409 and the page of two versions of the post
+// id: theirs, the copy saved elsewhere, read only, and the writer's own,
+// as pf sent it, in a form that sends it on theirs's version.
+func (s *Site) showConflict(w http.ResponseWriter, r *http.Request, id account.PublicID, pf padForm,
+	theirs app.WorkingCopy,
+) {
+	l := msg.English
+	v := conflictView{
+		action: postPath(id), theirs: theirs.Text, theirsSaved: msg.DateTime(l, theirs.Saved),
+		version: strconv.FormatUint(uint64(theirs.Version), 10), do: pf.act.String(), yours: pf.values,
+		back: padPath(id),
+	}
+	s.render(w, r, http.StatusConflict, msg.PageTitle(l, msg.TwoVersionsTitle(l)), conflictContent(l, v))
+}

@@ -1128,3 +1128,212 @@ func PostScheduledFor(l Lang, date string) string { return l.text().postSchedule
 // PostOverdue says a scheduled post's time, date, as DateTimeIn gives it,
 // passed while the account was turned off, and what to do.
 func PostOverdue(l Lang, date string) string { return l.text().postOverdue(date) }
+
+// PadNewTitle is the name and heading of the pad of a new post.
+func PadNewTitle(l Lang) string { return l.text().padNewTitle() }
+
+// PadEditTitle is the name and heading of the pad of the post titled
+// title.
+func PadEditTitle(l Lang, title string) string { return l.text().padEditTitle(title) }
+
+// TitleLabel labels a post's title field.
+func TitleLabel(l Lang) string { return l.text().titleLabel() }
+
+// TitleHint says a post's title is optional.
+func TitleHint(l Lang) string { return l.text().titleHint() }
+
+// PostTitleTooLong says a post's title is too long, or more than one line.
+func PostTitleTooLong(l Lang) string { return l.text().postTitleTooLong() }
+
+// TextLabel labels a post's text.
+func TextLabel(l Lang) string { return l.text().textLabel() }
+
+// TextHint says Markdown works in a post's text.
+func TextHint(l Lang) string { return l.text().textHint() }
+
+// PostTextTooLong says a post's text is too long.
+func PostTextTooLong(l Lang) string { return l.text().postTextTooLong() }
+
+// PostSettingsHeading heads a post's settings on the pad.
+func PostSettingsHeading(l Lang) string { return l.text().postSettingsHeading() }
+
+// BlogLabel names the choice of the blog a post is in.
+func BlogLabel(l Lang) string { return l.text().blogLabel() }
+
+// KindLabel names the choice of a post's kind.
+func KindLabel(l Lang) string { return l.text().kindLabel() }
+
+// KindPost is the choice of a post in the blog's stream.
+func KindPost(l Lang) string { return l.text().kindPost() }
+
+// KindPage is the choice of a page in the blog's menu.
+func KindPage(l Lang) string { return l.text().kindPage() }
+
+// MenuPlaceLabel labels a page's place in its blog's menu.
+func MenuPlaceLabel(l Lang) string { return l.text().menuPlaceLabel() }
+
+// MenuPlaceRange says what a page's place in the menu may be: its hint,
+// and its refusal.
+func MenuPlaceRange(l Lang) string { return l.text().menuPlaceRange() }
+
+// FontLabel names the choice of a post's font.
+func FontLabel(l Lang) string { return l.text().fontLabel() }
+
+// FontSerif is the serif font.
+func FontSerif(l Lang) string { return l.text().fontSerif() }
+
+// FontSans is the sans-serif font.
+func FontSans(l Lang) string { return l.text().fontSans() }
+
+// FontMono is the monospaced font.
+func FontMono(l Lang) string { return l.text().fontMono() }
+
+// FontWrap is the monospaced font whose lines wrap.
+func FontWrap(l Lang) string { return l.text().fontWrap() }
+
+// FontCode is the font of a post shown as one block of code.
+func FontCode(l Lang) string { return l.text().fontCode() }
+
+// LanguageLabel labels a post's language field.
+func LanguageLabel(l Lang) string { return l.text().languageLabel() }
+
+// SlugLabel labels the end of a post's address.
+func SlugLabel(l Lang) string { return l.text().slugLabel() }
+
+// SlugHint says the address field is the end of the post's address, after
+// base, and that an empty one is made from the title.
+func SlugHint(l Lang, base string) string { return l.text().slugHint(base) }
+
+// SlugTaken says another post in the blog uses the address typed.
+func SlugTaken(l Lang) string { return l.text().slugTaken() }
+
+// SlugReserved says the blog itself uses the address typed.
+func SlugReserved(l Lang) string { return l.text().slugReserved() }
+
+// SlugEmpty says the address typed has no letters or digits.
+func SlugEmpty(l Lang) string { return l.text().slugEmpty() }
+
+// DateLabel labels a post's date field.
+func DateLabel(l Lang) string { return l.text().dateLabel() }
+
+// DateHint says a post's date is optional, read in the time zone named
+// zone, and what a future or past date does.
+func DateHint(l Lang, zone string) string { return l.text().dateHint(zone) }
+
+// DateMalformed says the date typed is not a date and time.
+func DateMalformed(l Lang) string { return l.text().dateMalformed() }
+
+// TimeSkipped says the time typed does not exist in the time zone named
+// zone, as the clocks change then.
+func TimeSkipped(l Lang, zone string) string { return l.text().timeSkipped(zone) }
+
+// PagesLimit says a blog can have at most n pages, in the plural form n
+// takes.
+func PagesLimit(l Lang, n int) string { return l.text().pagesLimit(n, l.form(n)) }
+
+// PostsLimit says a blog can have at most n posts and pages, in the plural
+// form n takes.
+func PostsLimit(l Lang, n int) string { return l.text().postsLimit(n, l.form(n)) }
+
+// SaveButton is the pad's button that saves.
+func SaveButton(l Lang) string { return l.text().saveButton() }
+
+// PreviewButton is the pad's button that saves the working copy and shows
+// its preview.
+func PreviewButton(l Lang) string { return l.text().previewButton() }
+
+// PublishButton is the pad's button that publishes a post.
+func PublishButton(l Lang) string { return l.text().publishButton() }
+
+// ScheduleButton is the pad's button that publishes a post dated in the
+// future, which schedules it.
+func ScheduleButton(l Lang) string { return l.text().scheduleButton() }
+
+// UpdateButton is the pad's button that publishes a published post's
+// changes.
+func UpdateButton(l Lang) string { return l.text().updateButton() }
+
+// UnpublishButton is the pad's button that makes a published post a
+// draft.
+func UnpublishButton(l Lang) string { return l.text().unpublishButton() }
+
+// UnscheduleButton is the pad's button that makes a scheduled post a
+// draft.
+func UnscheduleButton(l Lang) string { return l.text().unscheduleButton() }
+
+// HistoryLink is the pad's link to the post's history.
+func HistoryLink(l Lang) string { return l.text().historyLink() }
+
+// ShareLinkLink is the pad's link to the post's share link.
+func ShareLinkLink(l Lang) string { return l.text().shareLinkLink() }
+
+// DeletePostLink is the pad's link to the page that deletes the post.
+func DeletePostLink(l Lang) string { return l.text().deletePostLink() }
+
+// SavedAt says when the working copy was last saved, date.
+func SavedAt(l Lang, date string) string { return l.text().savedAt(date) }
+
+// TwoVersionsTitle is the name and heading of the page that shows two
+// versions of a post.
+func TwoVersionsTitle(l Lang) string { return l.text().twoVersionsTitle() }
+
+// TwoVersionsIntro says the post was saved elsewhere meanwhile, and to
+// choose which text to keep.
+func TwoVersionsIntro(l Lang) string { return l.text().twoVersionsIntro() }
+
+// ConflictTheirs labels the text saved elsewhere, at date.
+func ConflictTheirs(l Lang, date string) string { return l.text().conflictTheirs(date) }
+
+// ConflictYours labels the writer's own text, from the page they sent.
+func ConflictYours(l Lang) string { return l.text().conflictYours() }
+
+// KeepMineButton is the button that keeps the writer's own text.
+func KeepMineButton(l Lang) string { return l.text().keepMineButton() }
+
+// KeepTheirsButton is the link that keeps the text saved elsewhere.
+func KeepTheirsButton(l Lang) string { return l.text().keepTheirsButton() }
+
+// DeletePostTitle is the name and heading of the page that deletes the
+// post titled title.
+func DeletePostTitle(l Lang, title string) string { return l.text().deletePostTitle(title) }
+
+// DeletePostIntro says what deleting a post does, and that it cannot be
+// undone.
+func DeletePostIntro(l Lang) string { return l.text().deletePostIntro() }
+
+// DeletePostButton is the button that deletes a post.
+func DeletePostButton(l Lang) string { return l.text().deletePostButton() }
+
+// PostDeleted says a post is deleted.
+func PostDeleted(l Lang) string { return l.text().postDeleted() }
+
+// ShareTitle is the name and heading of a post's share page.
+func ShareTitle(l Lang) string { return l.text().shareTitle() }
+
+// ShareIntro says who can read a draft through its link, and for how many
+// days, n, in the plural form n takes.
+func ShareIntro(l Lang, n int) string { return l.text().shareIntro(n, l.form(n)) }
+
+// MakeShareButton is the button that makes a share link.
+func MakeShareButton(l Lang) string { return l.text().makeShareButton() }
+
+// ShareReplaces says a new link stops the old one working.
+func ShareReplaces(l Lang) string { return l.text().shareReplaces() }
+
+// ShareActive says until when, date, a post's link works.
+func ShareActive(l Lang, date string) string { return l.text().shareActive(date) }
+
+// ShareNone says a post has no link that works.
+func ShareNone(l Lang) string { return l.text().shareNone() }
+
+// ShareOnlyDrafts says only a draft can be shared.
+func ShareOnlyDrafts(l Lang) string { return l.text().shareOnlyDrafts() }
+
+// PageScheduled says a page can't be scheduled.
+func PageScheduled(l Lang) string { return l.text().pageScheduled() }
+
+// SlugsExhausted says too many posts in the blog use the address typed.
+func SlugsExhausted(l Lang) string { return l.text().slugsExhausted() }
+
+// TooDeep says a post's text nests too deeply to show.
+func TooDeep(l Lang) string { return l.text().tooDeep() }

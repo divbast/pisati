@@ -661,7 +661,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
-		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts,
+		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -773,6 +773,7 @@ type accountUseCases struct {
 	passkeys    *app.Passkeys
 	blogs       *app.Blogs
 	posts       *app.Posts
+	shares      *app.Shares
 	// oidc is the OIDC provider's use case: nil with none.
 	oidc *app.OIDC
 	// badCookies counts the session cookies that name no session.
@@ -810,7 +811,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
-		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Posts: uc.posts,
+		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Posts: uc.posts, Shares: uc.shares,
 		OIDC: uc.oidc, Ways: uc.ways,
 	})
 	if err != nil {
