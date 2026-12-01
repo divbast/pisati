@@ -15,6 +15,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -118,7 +119,7 @@ type DataExport struct {
 	doc      []byte
 	at       time.Time
 	store    *store.Store
-	renderer *Renderer
+	core     *render.Renderer
 }
 
 // Name returns the name the export's file is offered under:
@@ -137,10 +138,13 @@ func (e DataExport) Name() string {
 // CSS, and its posts' and pages' files, in posts and pages. Each file is
 // stored as it is, not compressed.
 //
-// The blogs are read in one read transaction, which sees the database as
-// it was when it began and blocks no writer, one post at a time, each
-// file written to w as it is read, so that an export holds one post in
-// memory at a time however many its account has. It fails on a write to
+// The blogs are read in one read transaction, which blocks no writer.
+// Its snapshot of the database begins at its first read, that of the
+// account's blogs, once account.json, README.md and the folder of blogs
+// are written, and every blog and post the zip holds is read from that
+// one snapshot, whatever is written meanwhile. They are read one post at
+// a time, each file written to w as it is read, so that an export holds
+// one post in memory at a time however many its account has. It fails on a write to
 // w, a read of the database, or a blog or post that names a path this
 // Pisati never writes; once it has written to w, what was written stays
 // written, and the zip is left unfinished. An error names account.json or
@@ -173,7 +177,7 @@ func (e DataExport) WriteZip(ctx context.Context, w io.Writer, readme string) er
 				return err
 			}
 		}
-		return streamBlogs(ctx, q, e.user, e.renderer, put)
+		return streamBlogs(ctx, q, e.user, e.core, put)
 	})
 	if err != nil {
 		return err
@@ -204,9 +208,6 @@ func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 	if err := sensitive(s, now); err != nil {
 		return DataExport{}, err
 	}
-	if a.renderer == nil {
-		return DataExport{}, errors.New("app.Accounts.Export was called on Accounts made with no Renderer, " + bug)
-	}
 	user, _ := s.User()
 	var doc exportDocument
 	var id auth.UserID
@@ -235,7 +236,7 @@ func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 		return DataExport{}, fmt.Errorf("the account's data cannot be written as JSON: %w", err)
 	}
 	return DataExport{
-		username: doc.Username, user: id, doc: append(b, '\n'), at: now, store: a.store, renderer: a.renderer,
+		username: doc.Username, user: id, doc: append(b, '\n'), at: now, store: a.store, core: a.core,
 	}, nil
 }
 

@@ -27,9 +27,10 @@ func (s *Site) exportPage(w http.ResponseWriter, r *http.Request) {
 // back to this page, as WriteError sends it. The zip's writing reads the
 // account's blogs and posts as it sends them, so it can fail once the
 // answer has begun, when it can no longer change the answer: the
-// download then ends unfinished, and the failure is logged, but once the
-// request has ended, as when the browser went away, whatever error the
-// writing gave, which is no failure of the server's.
+// response is then aborted, so that the browser shows the download
+// failed, and the failure is logged, but once the request has ended, as
+// when the browser went away, whatever error the writing gave, which is
+// no failure of the server's.
 func (s *Site) exportPost(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.readForm(w, r); !ok {
 		return
@@ -45,8 +46,13 @@ func (s *Site) exportPost(w http.ResponseWriter, r *http.Request) {
 	// beyond the quotes.
 	w.Header().Set("Content-Disposition", `attachment; filename="`+e.Name()+`"`)
 	w.WriteHeader(http.StatusOK)
-	if err := e.WriteZip(r.Context(), w, msg.ExportReadme(msg.English)); err != nil && r.Context().Err() == nil {
-		s.log.ErrorContext(r.Context(), "account's export not sent whole, as writing it to the browser failed", "error",
-			err)
+	if err := e.WriteZip(r.Context(), w, msg.ExportReadme(msg.English)); err != nil {
+		if r.Context().Err() == nil {
+			s.log.ErrorContext(r.Context(), "the account's export could not be finished", "error", err)
+		}
+		// The zip is unfinished: aborting the response has the browser
+		// show the download failed, rather than keep what it has as the
+		// whole.
+		panic(http.ErrAbortHandler)
 	}
 }

@@ -59,14 +59,14 @@ func (f exportFile) called() string {
 // blog whose maths switch is sw, as r finds them in its text: each once,
 // as first written, in that order, so that the file's tags agree with
 // its text, and hold nothing of an older revision.
-func workingTags(r *Renderer, p storedb.ExportPostOfBlogAfterRow, sw render.MathsSwitch) ([]string, error) {
+func workingTags(r *render.Renderer, p storedb.ExportPostOfBlogAfterRow, sw render.MathsSwitch) ([]string, error) {
 	font, ok := render.ParseFont(p.Font)
 	if !ok {
 		return nil, errors.New("a post in the database has a font this Pisati never writes")
 	}
 	tags, err := r.Tags(p.Body, font, sw)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("a post's tags cannot be found in its text: %w", err)
 	}
 	written := make([]string, 0, len(tags))
 	for _, t := range tags {
@@ -108,7 +108,7 @@ type exportBlog struct {
 // a path is checked to be one this Pisati writes, so that no path leaves
 // its folder. A row this Pisati never writes is an error, which names no
 // blog and no post.
-func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *Renderer,
+func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *render.Renderer,
 	put func(exportFile) error,
 ) error {
 	blogs, err := q.ExportBlogsOfUser(ctx, storedb.ExportBlogsOfUserParams{UserID: int64(user), Most: blog.MaxPerAccount})

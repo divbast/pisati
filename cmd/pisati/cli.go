@@ -745,11 +745,22 @@ func newRenderer(db *store.Store, log *slog.Logger) (*app.Renderer, error) {
 	if err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot start its maths engine, which is a bug in Pisati")
 	}
+	core, err := newCore()
+	if err != nil {
+		return nil, err
+	}
+	return app.NewRenderer(app.RendererDeps{Store: db, Core: core, Engine: engine, Log: log})
+}
+
+// newCore returns the core's renderer, which finds maths with the maths
+// library's parser: its parser alone, which needs no maths engine, is
+// what an account's export finds its posts' tags with.
+func newCore() (*render.Renderer, error) {
 	core, err := render.New(render.Config{MathsParser: maths.NewParser()})
 	if err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot start its renderer, which is a bug in Pisati")
 	}
-	return app.NewRenderer(app.RendererDeps{Store: db, Core: core, Engine: engine, Log: log})
+	return core, nil
 }
 
 // mainKeyMismatch is the error, around cause, for a main key that does

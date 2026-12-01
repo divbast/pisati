@@ -85,33 +85,15 @@ func newRenderer(t testing.TB, s *store.Store) (*app.Renderer, *logBuffer) {
 	return r, logs
 }
 
-// accountsEngine is the maths engine of the renderer every Accounts of the
-// package's tests finds an export's tags with, made once: the tags draw
-// no maths, so one engine serves them all, and each world is spared
-// compiling Temml.
-var accountsEngine = sync.OnceValues(func() (*maths.Engine, error) {
-	return maths.NewEngine(testEngineOptions())
-})
-
-// accountsRenderer returns a Renderer on s, on accountsEngine, for an
-// Accounts to find an export's tags with.
-func accountsRenderer(t testing.TB, s *store.Store) *app.Renderer {
+// newCore returns the core's renderer, with the maths library's parser,
+// as the shell builds it for an Accounts to find an export's tags with.
+func newCore(t testing.TB) *render.Renderer {
 	t.Helper()
-	engine, err := accountsEngine()
-	if err != nil {
-		t.Fatal(err)
-	}
 	core, err := render.New(render.Config{MathsParser: maths.NewParser()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := app.NewRenderer(app.RendererDeps{
-		Store: s, Core: core, Engine: engine, Log: slog.New(slog.DiscardHandler),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
+	return core
 }
 
 // newRerenderJobs returns a jobs Client on s that runs rerender jobs with

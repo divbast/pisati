@@ -255,9 +255,13 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
+	core, err := newCore()
+	if err != nil {
+		return nil, err
+	}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: cfg.OIDC,
-		Ways: ways, Jobs: queue,
+		Ways: ways, Jobs: queue, Core: core,
 	})
 	if err != nil {
 		return nil, err

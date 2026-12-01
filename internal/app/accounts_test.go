@@ -57,11 +57,10 @@ func newWorldWith(t *testing.T, jobsOn func(*store.Store) app.Jobs) *world {
 	key := newLogKey(t)
 	log, logs := newSecurityLog(t, s, key, clock.now)
 	accountLogs := &logBuffer{}
-	renderer := accountsRenderer(t, s)
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: sessions, Log: log, Clock: clock.now, Rand: rand.Reader,
 		Logger: slog.New(slog.NewJSONHandler(accountLogs, nil)), Provider: testProvider(t), Ways: testWays(t),
-		Jobs: jobsOn(s), Renderer: renderer,
+		Jobs: jobsOn(s), Core: newCore(t),
 	})
 	if err != nil {
 		t.Fatalf("NewAccounts: %v", err)
@@ -308,7 +307,7 @@ func TestCreateAccount(t *testing.T) {
 		} {
 			accounts, err := app.NewAccounts(app.AccountsDeps{
 				Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rnd,
-				Logger: slog.New(slog.DiscardHandler),
+				Logger: slog.New(slog.DiscardHandler), Core: newCore(t),
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -822,7 +821,10 @@ func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 	w := newWorld(t)
 	full := app.AccountsDeps{
 		Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rand.Reader,
-		Logger: slog.New(slog.DiscardHandler),
+		Logger: slog.New(slog.DiscardHandler), Core: newCore(t),
+	}
+	if _, err := app.NewAccounts(full); err != nil {
+		t.Fatalf("NewAccounts with every dependency: %v", err)
 	}
 	for name, change := range map[string]func(*app.AccountsDeps){
 		"store":    func(d *app.AccountsDeps) { d.Store = nil },
@@ -831,6 +833,7 @@ func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 		"clock":    func(d *app.AccountsDeps) { d.Clock = nil },
 		"rand":     func(d *app.AccountsDeps) { d.Rand = nil },
 		"logger":   func(d *app.AccountsDeps) { d.Logger = nil },
+		"core":     func(d *app.AccountsDeps) { d.Core = nil },
 		"provider's name": func(d *app.AccountsDeps) {
 			d.Provider = testProvider(t)
 			d.Provider.Name = ""

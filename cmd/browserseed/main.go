@@ -44,7 +44,9 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -215,9 +217,15 @@ func accountsOf(ctx context.Context, db *store.Store, keyring *crypto.Keyring, b
 	if err != nil {
 		return nil, err
 	}
+	// The core's renderer's parser finds an export's tags; the seed never
+	// exports, but every Accounts holds one.
+	core, err := render.New(render.Config{MathsParser: maths.NewParser()})
+	if err != nil {
+		return nil, err
+	}
 	return app.NewAccounts(app.AccountsDeps{
 		Store: db, Sessions: sessions, Log: securityLog, Clock: clock, Rand: rand.Reader, Logger: log,
-		Ways: app.SignInWays{},
+		Ways: app.SignInWays{}, Core: core,
 	})
 }
 
