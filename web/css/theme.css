@@ -12,11 +12,41 @@
  *
  * light-dark() takes the scheme of the element a token is used on, and
  * color-scheme is inherited, so one value on :root themes the whole page,
- * form controls and scroll bars included.
+ * form controls and scroll bars included. The tokens are set again on a
+ * blog's area, where the blog's accent moves them.
  */
 @layer tokens {
   :root {
     color-scheme: light dark;
+
+    &[data-theme="light"] {
+      color-scheme: light;
+    }
+
+    &[data-theme="dark"] {
+      color-scheme: dark;
+    }
+  }
+
+  /*
+   * A blog's default scheme, which the page gives its area only for a
+   * reader who has chosen no theme, so that a reader's own choice wins.
+   */
+  .blog-area[data-scheme="light"] {
+    color-scheme: light;
+  }
+
+  .blog-area[data-scheme="dark"] {
+    color-scheme: dark;
+  }
+
+  /*
+   * The colour tokens are set on the blog's area as well as on :root, so
+   * that inside it they are drawn again from the accent the blog's CSS
+   * file sets there.
+   */
+  :root,
+  .blog-area {
     --color-canvas: light-dark(
       oklch(99% 0.004 var(--accent-hue)),
       oklch(18% 0.012 var(--accent-hue))
@@ -71,14 +101,6 @@
      * contrast test checks.
      */
     --color-rule: color-mix(in oklch, var(--color-text) 48%, transparent);
-
-    &[data-theme="light"] {
-      color-scheme: light;
-    }
-
-    &[data-theme="dark"] {
-      color-scheme: dark;
-    }
 
     /*
      * A reader who asks for more contrast gets text and field borders at

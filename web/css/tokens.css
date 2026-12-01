@@ -77,6 +77,9 @@
      * setting changes: about 66 characters a line reads best.
      */
     --content-width: 66ch;
+    /* A blog's narrow and wide widths, beside the medium one above. */
+    --content-width-narrow: 52ch;
+    --content-width-wide: 84ch;
 
     --radius-s: 0.25rem;
     --radius-m: 0.5rem;

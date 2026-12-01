@@ -21,6 +21,11 @@ const MaxCSSBytes = 64 << 10
 // inside it.
 const BlogAreaClass = "blog-area"
 
+// BlogFrameClass is the class of the element around BlogAreaClass's,
+// whose rules are Pisati's alone: no blog rule selects it, and no
+// writer's class names it.
+const BlogFrameClass = "blog-frame"
+
 // The ways RewriteCSS refuses. Each is returned as it is, or inside a
 // CSSSyntaxError, so its message is fixed and never holds the CSS.
 var (

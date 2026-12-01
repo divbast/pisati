@@ -38,8 +38,12 @@ func newPostWorld(t *testing.T) *postWorld {
 // newPosts returns the world's post use cases, queueing jobs through j.
 func (w *postWorld) newPosts(t *testing.T, j app.Jobs) *app.Posts {
 	t.Helper()
+	shares, err := app.NewShares(app.SharesDeps{Store: w.s, Log: w.log, Clock: w.now, Rand: rand.Reader})
+	if err != nil {
+		t.Fatalf("NewShares: %v", err)
+	}
 	p, err := app.NewPosts(app.PostsDeps{
-		Store: w.s, Renderer: w.renderer, Blogs: w.blogs, Jobs: j, Clock: w.now, Rand: rand.Reader,
+		Store: w.s, Renderer: w.renderer, Blogs: w.blogs, Shares: shares, Jobs: j, Clock: w.now, Rand: rand.Reader,
 	})
 	if err != nil {
 		t.Fatalf("NewPosts: %v", err)

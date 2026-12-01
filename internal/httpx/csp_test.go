@@ -108,3 +108,186 @@ func nonceIn(csp string) string {
 	nonce, _, _ := strings.Cut(rest, "'")
 	return nonce
 }
+
+// widenedCSP is the strict policy over https with each part as the
+// widenings give it, in the order the policy writes them.
+func widenedCSP(nonce, img, font, media, frame, attr string) string {
+	s := "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'self'; img-src 'self'" + img +
+		"; font-src 'self'" + font + "; connect-src 'self'" + media + frame +
+		"; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'" + attr +
+		"; report-uri /_/csp-report; report-to csp; upgrade-insecure-requests"
+	return s
+}
+
+// origins parses each of list as a SourceOrigin, failing the test on one
+// that is not.
+func origins(t *testing.T, list ...string) []httpx.SourceOrigin {
+	t.Helper()
+	out := make([]httpx.SourceOrigin, 0, len(list))
+	for _, s := range list {
+		o, err := httpx.ParseSourceOrigin(s)
+		if err != nil {
+			t.Fatalf("ParseSourceOrigin(%q): %v", s, err)
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+func TestCSPWidenings(t *testing.T) {
+	t.Parallel()
+
+	vimeo := origins(t, "https://player.vimeo.com")
+	two := origins(t, "https://w.soundcloud.com", "https://player.vimeo.com", "https://w.soundcloud.com")
+	tests := []struct {
+		name  string
+		widen func(*httpx.CSP)
+		want  func(nonce string) string
+	}{
+		{
+			name: "https images", widen: (*httpx.CSP).AllowHTTPSImages,
+			want: func(n string) string { return widenedCSP(n, " https:", "", "", "", "") },
+		},
+		{
+			name: "https fonts", widen: (*httpx.CSP).AllowHTTPSFonts,
+			want: func(n string) string { return widenedCSP(n, "", " https:", "", "", "") },
+		},
+		{
+			name: "frame origins", widen: func(c *httpx.CSP) { c.AllowFrameSources(vimeo) },
+			want: func(n string) string {
+				return widenedCSP(n, "", "", "", "; frame-src https://player.vimeo.com", "")
+			},
+		},
+		{
+			name: "media origins, each once, sorted", widen: func(c *httpx.CSP) { c.AllowMediaSources(two) },
+			want: func(n string) string {
+				return widenedCSP(n, "", "", "; media-src https://player.vimeo.com https://w.soundcloud.com", "", "")
+			},
+		},
+		{
+			name: "origins after https: add nothing", widen: func(c *httpx.CSP) {
+				c.AllowHTTPSFrames()
+				c.AllowFrameSources(vimeo)
+				c.AllowHTTPSMedia()
+				c.AllowMediaSources(two)
+			},
+			want: func(n string) string { return widenedCSP(n, "", "", "; media-src https:", "; frame-src https:", "") },
+		},
+		{
+			name: "https: after origins replaces them", widen: func(c *httpx.CSP) {
+				c.AllowFrameSources(vimeo)
+				c.AllowHTTPSFrames()
+			},
+			want: func(n string) string { return widenedCSP(n, "", "", "", "; frame-src https:", "") },
+		},
+		{
+			name: "no origins add nothing", widen: func(c *httpx.CSP) {
+				c.AllowFrameSources(nil)
+				c.AllowMediaSources([]httpx.SourceOrigin{})
+			},
+			want: func(n string) string { return widenedCSP(n, "", "", "", "", "") },
+		},
+		{
+			name: "everything", widen: func(c *httpx.CSP) {
+				c.AllowHTTPSImages()
+				c.AllowHTTPSFonts()
+				c.AllowStyleAttributes()
+				c.AllowFrameSources(vimeo)
+				c.AllowMediaSources(two)
+			},
+			want: func(n string) string {
+				return widenedCSP(n, " https:", " https:", "; media-src https://player.vimeo.com https://w.soundcloud.com",
+					"; frame-src https://player.vimeo.com", "; style-src-attr 'unsafe-inline'")
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var widened, late bool
+			h := httpx.Chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				widened = httpx.WithCSP(r.Context(), tt.widen)
+				w.WriteHeader(http.StatusNoContent)
+				// Once the header is written, nothing reaches it.
+				late = httpx.WithCSP(r.Context(), func(c *httpx.CSP) {
+					c.AllowHTTPSImages()
+					c.AllowHTTPSFonts()
+					c.AllowHTTPSFrames()
+				})
+			}), httpx.SecurityHeaders(baseURL(t, "https://blog.example"), config.HSTSHostOnly, config.Dev{}))
+			got := get(t, h).Values("Content-Security-Policy")
+			if len(got) != 1 {
+				t.Fatalf("Content-Security-Policy = %q, want one", got)
+			}
+			nonce := nonceIn(got[0])
+			if want := tt.want(nonce); got[0] != want {
+				t.Errorf("Content-Security-Policy =\n%s\nwant\n%s", got[0], want)
+			}
+			if !widened || late {
+				t.Errorf("WithCSP before the header = %t, after = %t; want true, false", widened, late)
+			}
+			if !strings.Contains(got[0], "; script-src 'nonce-"+nonce+"'; ") {
+				t.Errorf("script-src changed: %s", got[0])
+			}
+		})
+	}
+}
+
+func TestParseSourceOrigin(t *testing.T) {
+	t.Parallel()
+
+	for _, s := range []string{
+		"https://www.youtube-nocookie.com", "https://player.vimeo.com", "https://a.b-c.example:8443",
+		"https://localhost", "https://x1.org:1", "https://x.org:65535",
+	} {
+		o, err := httpx.ParseSourceOrigin(s)
+		if err != nil || o.String() != s {
+			t.Errorf("ParseSourceOrigin(%q) = %q, %v; want it as it is", s, o.String(), err)
+		}
+	}
+	for _, s := range []string{
+		"", "http://player.vimeo.com", "https://a b", "https://x.org/p", "https://x.org;", "https://x.org/",
+		"https://X.org", "https://", "https://x.org:", "https://x.org:0", "https://x.org:65536", "https://x.org:080",
+		"https://x.org:443x", "https://user@x.org", "https://x.org?q", "https://x.org#f", "https://-x.org",
+		"https://x-.org", "https://x..org", "https://.x.org", "https://x.org.", "https://[::1]", "https://1.2.3.4",
+		"https://x.org 'unsafe-inline'", "https://x.org,y.org", "HTTPS://x.org", "https://x.org\n",
+		"https://" + strings.Repeat("a", 64) + ".org", "https://" + strings.Repeat("a.", 127) + "org",
+		"https://*.x.org", "https://x.org:8443:1", "https://xn--b-dha.org\x00",
+	} {
+		if o, err := httpx.ParseSourceOrigin(s); err == nil {
+			t.Errorf("ParseSourceOrigin(%q) = %q, want it refused", s, o.String())
+		}
+	}
+	var zero httpx.SourceOrigin
+	if zero.String() != "" {
+		t.Errorf("the zero SourceOrigin is %q, want \"\"", zero.String())
+	}
+}
+
+func FuzzParseSourceOrigin(f *testing.F) {
+	for _, s := range []string{
+		"https://www.youtube-nocookie.com", "https://x.org:8443", "http://x.org", "https://x.org;", "https://a b",
+		"https://x.org/p", "https://xn--b-dha.org", "https://1a.org:1",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		o, err := httpx.ParseSourceOrigin(s)
+		if err != nil {
+			return
+		}
+		got := o.String()
+		if got != s {
+			t.Fatalf("ParseSourceOrigin(%q) accepted it as %q", s, got)
+		}
+		again, err := httpx.ParseSourceOrigin(got)
+		if err != nil || again != o {
+			t.Fatalf("ParseSourceOrigin(%q), an accepted origin, = %v, %v", got, again, err)
+		}
+		for _, c := range []byte(got) {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '.' && c != ':' && c != '/' && c != '-' {
+				t.Fatalf("ParseSourceOrigin accepted %q, which holds %q", got, c)
+			}
+		}
+	})
+}

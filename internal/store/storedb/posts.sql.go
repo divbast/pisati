@@ -490,6 +490,59 @@ func (q *Queries) PostsOfUserFrom(ctx context.Context, arg PostsOfUserFromParams
 	return items, nil
 }
 
+const publishedPagesOfBlog = `-- name: PublishedPagesOfBlog :many
+SELECT p.slug, p.menu_place, r.title, r.display_title
+FROM posts AS p
+JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
+WHERE p.blog_id = ?1 AND p.state = 'published' AND p.kind = 'page'
+ORDER BY p.menu_place, p.id
+LIMIT ?2
+`
+
+type PublishedPagesOfBlogParams struct {
+	BlogID int64
+	Most   int64
+}
+
+type PublishedPagesOfBlogRow struct {
+	Slug         string
+	MenuPlace    sql.NullInt64
+	Title        string
+	DisplayTitle string
+}
+
+// PublishedPagesOfBlog returns at most most of the published pages of the
+// blog blog_id, as its menu shows them, in the order of their places in
+// it: each one's slug, place, and the title and display title of its
+// public revision.
+func (q *Queries) PublishedPagesOfBlog(ctx context.Context, arg PublishedPagesOfBlogParams) ([]PublishedPagesOfBlogRow, error) {
+	rows, err := q.db.QueryContext(ctx, publishedPagesOfBlog, arg.BlogID, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PublishedPagesOfBlogRow
+	for rows.Next() {
+		var i PublishedPagesOfBlogRow
+		if err := rows.Scan(
+			&i.Slug,
+			&i.MenuPlace,
+			&i.Title,
+			&i.DisplayTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveWorkingCopy = `-- name: SaveWorkingCopy :execrows
 UPDATE posts
 SET title = ?1, body = ?2, font = ?3, lang = ?4, dir = ?5,

@@ -8,97 +8,103 @@
  */
 @layer components {
   /*
-   * Focus shows the skip link in the header's grid cell, where the
-   * header, which comes later, would paint over it. So it is drawn over
-   * the page's corner instead, above everything, on the page's own
-   * background, and nothing else moves.
+   * Every component stops at a post's body, so that a writer's class
+   * never takes its styles; base element styles still reach inside.
    */
-  .skip-link:is(:focus-within, :active) {
-    position: absolute;
-    inset-block-start: var(--space-2xs);
-    inset-inline-start: var(--space-2xs);
-    z-index: var(--layer-skip-link);
-    padding-block: var(--space-3xs);
-    padding-inline: var(--space-xs);
-    background-color: var(--color-canvas);
-    border: var(--border-width) solid currentcolor;
-    border-radius: var(--radius-s);
-  }
+  @scope (:root) to (.post-body) {
+    /*
+     * Focus shows the skip link in the header's grid cell, where the
+     * header, which comes later, would paint over it. So it is drawn over
+     * the page's corner instead, above everything, on the page's own
+     * background, and nothing else moves.
+     */
+    .skip-link:is(:focus-within, :active) {
+      position: absolute;
+      inset-block-start: var(--space-2xs);
+      inset-inline-start: var(--space-2xs);
+      z-index: var(--layer-skip-link);
+      padding-block: var(--space-3xs);
+      padding-inline: var(--space-xs);
+      background-color: var(--color-canvas);
+      border: var(--border-width) solid currentcolor;
+      border-radius: var(--radius-s);
+    }
 
-  /*
-   * The site's name at the start and the theme switch at the end, which
-   * wraps below it where the header is too narrow for both.
-   */
-  .site-header {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-xs);
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .site-name {
-    font-size: var(--step-1);
-    font-weight: var(--weight-strong);
-    text-decoration: none;
-  }
-
-  /*
-   * The theme switch is one row of buttons, each an icon beside its
-   * label. The theme the page has is filled; the others are outlined.
-   */
-  .theme-switch {
-    grid-auto-flow: column;
-    gap: var(--space-3xs);
-    justify-content: start;
-
-    button {
-      display: inline-flex;
-      gap: var(--space-3xs);
+    /*
+     * The site's name at the start and the theme switch at the end, which
+     * wraps below it where the header is too narrow for both.
+     */
+    .site-header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-xs);
       align-items: center;
+      justify-content: space-between;
+    }
 
-      &[aria-pressed="false"] {
-        color: var(--color-accent);
-        background-color: transparent;
-        border-color: currentcolor;
+    .site-name {
+      font-size: var(--step-1);
+      font-weight: var(--weight-strong);
+      text-decoration: none;
+    }
 
-        &:hover {
-          color: var(--color-on-accent);
-          background-color: var(--color-accent-strong);
+    /*
+     * The theme switch is one row of buttons, each an icon beside its
+     * label. The theme the page has is filled; the others are outlined.
+     */
+    .theme-switch {
+      grid-auto-flow: column;
+      gap: var(--space-3xs);
+      justify-content: start;
+
+      button {
+        display: inline-flex;
+        gap: var(--space-3xs);
+        align-items: center;
+
+        &[aria-pressed="false"] {
+          color: var(--color-accent);
+          background-color: transparent;
+          border-color: currentcolor;
+
+          &:hover {
+            color: var(--color-on-accent);
+            background-color: var(--color-accent-strong);
+          }
+        }
+
+        /*
+         * Forced colours paint every button alike, so there the chosen one
+         * has a thicker border instead.
+         */
+        @media (forced-colors: active) {
+          &[aria-pressed="true"] {
+            border-width: var(--border-width-strong);
+          }
         }
       }
 
-      /*
-       * Forced colours paint every button alike, so there the chosen one
-       * has a thicker border instead.
-       */
-      @media (forced-colors: active) {
-        &[aria-pressed="true"] {
-          border-width: var(--border-width-strong);
-        }
+      svg {
+        inline-size: var(--size-icon);
+        block-size: var(--size-icon);
       }
     }
 
-    svg {
-      inline-size: var(--size-icon);
-      block-size: var(--size-icon);
+    /*
+     * The QR code of an authenticator app's key keeps to the page's width
+     * on a narrow screen, and stays square.
+     */
+    .qr-code {
+      max-inline-size: 100%;
+      block-size: auto;
     }
-  }
 
-  /*
-   * The QR code of an authenticator app's key keeps to the page's width
-   * on a narrow screen, and stays square.
-   */
-  .qr-code {
-    max-inline-size: 100%;
-    block-size: auto;
-  }
-
-  /*
-   * The key is read and typed character by character, and on a narrow
-   * screen wraps wherever it must rather than run off the page.
-   */
-  .totp-key code {
-    overflow-wrap: anywhere;
+    /*
+     * The key is read and typed character by character, and on a narrow
+     * screen wraps wherever it must rather than run off the page.
+     */
+    .totp-key code {
+      overflow-wrap: anywhere;
+    }
   }
 }

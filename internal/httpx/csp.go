@@ -37,6 +37,11 @@ type CSP struct {
 	styleAttrs  bool
 	httpsFrames bool
 	httpsMedia  bool
+	httpsImages bool
+	httpsFonts  bool
+	// frames and media are the origins frame-src and media-src name,
+	// each once, sorted, while https: does not stand for them all.
+	frames, media []string
 }
 
 // devServer is where the Vite dev server is: its origin, and its
@@ -63,6 +68,32 @@ func (c *CSP) AllowHTTPSMedia() {
 	c.httpsMedia = true
 }
 
+// AllowHTTPSImages allows images from any https URL, as a page showing a
+// post has them: img-src 'self' https:.
+func (c *CSP) AllowHTTPSImages() {
+	c.httpsImages = true
+}
+
+// AllowHTTPSFonts allows fonts from any https URL, as a blog's CSS that
+// loads remote fonts has them: font-src 'self' https:.
+func (c *CSP) AllowHTTPSFonts() {
+	c.httpsFonts = true
+}
+
+// AllowFrameSources allows frames from each of o: frame-src names each
+// once, in order. After AllowHTTPSFrames it adds nothing, as https:
+// allows them all already; an empty o adds nothing either.
+func (c *CSP) AllowFrameSources(o []SourceOrigin) {
+	c.frames = addOrigins(c.frames, o)
+}
+
+// AllowMediaSources allows audio and video from each of o: media-src
+// names each once, in order. After AllowHTTPSMedia it adds nothing, as
+// https: allows them all already; an empty o adds nothing either.
+func (c *CSP) AllowMediaSources(o []SourceOrigin) {
+	c.media = addOrigins(c.media, o)
+}
+
 // value returns the policy as Content-Security-Policy's value.
 func (c *CSP) value() string {
 	var b strings.Builder
@@ -83,7 +114,15 @@ func (c *CSP) value() string {
 			b.WriteString(" 'nonce-" + c.nonce + "'")
 		}
 	}
-	b.WriteString("; img-src 'self'; font-src 'self'; connect-src 'self'")
+	b.WriteString("; img-src 'self'")
+	if c.httpsImages {
+		b.WriteString(" https:")
+	}
+	b.WriteString("; font-src 'self'")
+	if c.httpsFonts {
+		b.WriteString(" https:")
+	}
+	b.WriteString("; connect-src 'self'")
 	if c.dev.origin != "" {
 		b.WriteString(" " + c.dev.origin + " " + c.dev.socket)
 		// When the dev server goes away, Vite's client polls for its
@@ -93,11 +132,18 @@ func (c *CSP) value() string {
 		// allows them outside dev mode.
 		b.WriteString("; worker-src 'self' blob:")
 	}
-	if c.httpsMedia {
+	// https: allows every origin a list could name.
+	switch {
+	case c.httpsMedia:
 		b.WriteString("; media-src https:")
+	case len(c.media) > 0:
+		b.WriteString("; media-src " + strings.Join(c.media, " "))
 	}
-	if c.httpsFrames {
+	switch {
+	case c.httpsFrames:
 		b.WriteString("; frame-src https:")
+	case len(c.frames) > 0:
+		b.WriteString("; frame-src " + strings.Join(c.frames, " "))
 	}
 	b.WriteString("; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 	if c.styleAttrs {
@@ -112,17 +158,20 @@ func (c *CSP) value() string {
 	return b.String()
 }
 
-// policy is one response's CSP, and whether the response's header has
-// been written, after which the CSP no longer reaches it.
+// policy is one response's CSP and Permissions-Policy, and whether the
+// response's header has been written, after which neither reaches it.
 type policy struct {
-	csp  CSP
-	sent bool
+	csp   CSP
+	perms Permissions
+	sent  bool
 }
 
-// write sets the CSP in h, the header about to be written.
+// write sets the CSP and the Permissions-Policy in h, the header about
+// to be written.
 func (p *policy) write(h http.Header) {
 	p.sent = true
 	h.Set(cspHeader, p.csp.value())
+	h.Set(permissionsHeader, p.perms.value())
 }
 
 // policyKey is the context key of a response's policy.

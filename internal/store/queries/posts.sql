@@ -133,6 +133,18 @@ FROM posts AS p
 WHERE p.blog_id = sqlc.arg(blog_id)
 LIMIT sqlc.arg(most);
 
+-- name: PublishedPagesOfBlog :many
+-- PublishedPagesOfBlog returns at most most of the published pages of the
+-- blog blog_id, as its menu shows them, in the order of their places in
+-- it: each one's slug, place, and the title and display title of its
+-- public revision.
+SELECT p.slug, p.menu_place, r.title, r.display_title
+FROM posts AS p
+JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
+WHERE p.blog_id = sqlc.arg(blog_id) AND p.state = 'published' AND p.kind = 'page'
+ORDER BY p.menu_place, p.id
+LIMIT sqlc.arg(most);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

@@ -143,7 +143,7 @@ func TestNewPostsRefusesMissing(t *testing.T) {
 	if err == nil {
 		t.Fatal("NewPosts took no dependencies")
 	}
-	for _, want := range []string{"store", "Renderer", "Blogs", "Jobs", "clock", "random source"} {
+	for _, want := range []string{"store", "Renderer", "Blogs", "Shares", "Jobs", "clock", "random source"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("NewPosts' error %q does not name the %s", err, want)
 		}

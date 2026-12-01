@@ -51,8 +51,9 @@ const maxRate = Rate(time.Second) / networkFactor
 // LimiterOptions are how a Limiter limits. NewLimiter refuses options with
 // any field outside its range, the zero LimiterOptions included.
 // PageLimiterOptions, CSPReportLimiterOptions, SignInLimiterOptions,
-// SignInDailyLimiterOptions, NewAccountLimiterOptions and
-// SetupLimiterOptions return the values Pisati limits with.
+// SignInDailyLimiterOptions, NewAccountLimiterOptions,
+// SetupLimiterOptions, AutosaveLimiterOptions, PreviewLimiterOptions and
+// ShareLimiterOptions return the values Pisati limits with.
 type LimiterOptions struct {
 	// Rate is how fast a client's bucket refills, in requests a second.
 	// Positive, and at most 125,000,000 a second, so that a /48's bucket,
@@ -110,6 +111,30 @@ func NewAccountLimiterOptions() LimiterOptions {
 // 65,536 buckets, each forgotten after a day unused.
 func SignInDailyLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 1.0 / 432, Burst: 200, MaxEntries: 1 << 16, Idle: 24 * time.Hour}
+}
+
+// AutosaveLimiterOptions returns the LimiterOptions Pisati limits the
+// pad's autosaves with, beside the page limiter: a request a second, in
+// bursts of up to 60, room for a save every 2 seconds from two tabs, in
+// up to 65,536 buckets, each forgotten after 10 minutes unused.
+func AutosaveLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1, Burst: 60, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// PreviewLimiterOptions returns the LimiterOptions Pisati limits a
+// writer's previews with, beside the page limiter, as each may draw
+// maths: a request every 2 seconds, in bursts of up to 20, in up to
+// 65,536 buckets, each forgotten after 10 minutes unused.
+func PreviewLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 0.5, Burst: 20, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// ShareLimiterOptions returns the LimiterOptions Pisati limits the views
+// of share links with, beside the page limiter: 30 requests in 5
+// minutes, a token every 10 seconds in bursts of up to 30, in up to
+// 65,536 buckets, each forgotten after 10 minutes unused.
+func ShareLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 0.1, Burst: 30, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
 }
 
 // SetupLimiterOptions returns the LimiterOptions Pisati limits the setup

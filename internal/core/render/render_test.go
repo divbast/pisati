@@ -687,3 +687,30 @@ func TestNoEmbedHostsDropsEveryFrame(t *testing.T) {
 		t.Fatalf("needs %+v", out.Needs)
 	}
 }
+
+// TestFrameClassesStripped: a writer's class never names the blog's
+// frame or area, whose rules are Pisati's, whatever else it names.
+func TestFrameClassesStripped(t *testing.T) {
+	r := newRenderer(t)
+	for _, tc := range []struct {
+		name, text, want string
+	}{
+		{"area beside another", `<p class="blog-area x">a</p>`, `<p class="x">a</p>`},
+		{"frame alone", `<div class="blog-frame">a</div>`, `<div>a</div>`},
+		{"both, in capitals", `<div class="BLOG-FRAME y Blog-Area">a</div>`, `<div class="y">a</div>`},
+		{"a longer name stays", `<div class="blog-area-x">a</div>`, `<div class="blog-area-x">a</div>`},
+	} {
+		for _, tr := range []render.Trust{render.TrustSafe, render.TrustRich} {
+			t.Run(tc.name+" "+tr.String(), func(t *testing.T) {
+				out := renderText(t, r, tc.text, tr)
+				if got := strings.TrimSpace(out.Body.String()); got != tc.want {
+					t.Errorf("%q renders as %q, want %q", tc.text, got, tc.want)
+				}
+			})
+		}
+	}
+	got, err := r.RenderLine(`<span class="blog-area blog-frame">a</span>`, basePath(t), render.TrustRich)
+	if err != nil || got.String() != "<span>a</span>" {
+		t.Errorf("RenderLine of a span of the frame's classes = %q, %v; want <span>a</span>", got, err)
+	}
+}

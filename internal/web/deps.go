@@ -32,6 +32,9 @@ import (
 //     site's pages serve; Setup also says whether the site is set up,
 //     without which its pages say it is not, and Passkeys whether the site
 //     offers passkeys, without which its pages offer none;
+//   - Blogs and Posts are the use cases of blogs and posts: the files
+//     of blogs' CSS, and the previews of posts, the writer's and a share
+//     link's;
 //   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
 //     as main gives it with the default settings, or nil, for a site with
 //     none, whose pages then offer no provider.
@@ -62,6 +65,8 @@ type Deps struct {
 	Signups     *app.Signups
 	Invites     *app.Invites
 	Passkeys    *app.Passkeys
+	Blogs       *app.Blogs
+	Posts       *app.Posts
 	OIDC        *app.OIDC
 	// Ways is how the site lets an account sign in, as the use cases were
 	// built with: while it lets no password sign in, no page offers or
@@ -78,7 +83,9 @@ type Deps struct {
 // the sign-up page's and an invite's, which share it;
 // Setup, with httpx.SetupLimiterOptions, the setup page; and Invites, with
 // httpx.NewAccountLimiterOptions too, but a Limiter of its own, the form
-// that makes an invite. Each is required.
+// that makes an invite; Preview, with httpx.PreviewLimiterOptions, the
+// writer's previews; and Share, with httpx.ShareLimiterOptions, the views
+// of share links. Each is required.
 type Limiters struct {
-	SignIn, NewAccount, Setup, Invites *httpx.Limiter
+	SignIn, NewAccount, Setup, Invites, Preview, Share *httpx.Limiter
 }

@@ -55,8 +55,13 @@ func newPubEnv(t *testing.T, w *postWorld, alice blogWriter) *pubEnv {
 	t.Helper()
 	e := &pubEnv{w: w, alice: alice, logs: &logBuffer{}, t0: time.Now()}
 	e.log = slog.New(slog.NewJSONHandler(e.logs, nil))
+	shares, err := app.NewShares(app.SharesDeps{Store: w.s, Log: w.log, Clock: time.Now, Rand: rand.Reader})
+	if err != nil {
+		t.Fatalf("NewShares: %v", err)
+	}
 	posts, err := app.NewPosts(app.PostsDeps{
-		Store: w.s, Renderer: w.renderer, Blogs: w.blogs, Jobs: e.client(t), Clock: time.Now, Rand: rand.Reader,
+		Store: w.s, Renderer: w.renderer, Blogs: w.blogs, Shares: shares, Jobs: e.client(t), Clock: time.Now,
+		Rand: rand.Reader,
 	})
 	if err != nil {
 		t.Fatalf("NewPosts: %v", err)

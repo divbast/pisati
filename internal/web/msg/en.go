@@ -579,3 +579,27 @@ func (english) deleteIntro() string {
 func (english) deleteOwner() string {
 	return "You own this site, so you can't delete your account until ownership moves to another account."
 }
+
+func (english) previewDraft() string { return "This is a preview. Only you can see it." }
+func (english) previewChanges() string {
+	return "This is a preview of your latest changes. Readers still see the published version."
+}
+
+func (english) previewShared() string {
+	return "This is a draft, shared with you before it's published."
+}
+func (english) backToEditing() string { return "Back to editing" }
+
+func (english) mathsFailed(n int, f plural.Form) string {
+	word := "expressions"
+	if f == plural.One {
+		word = "expression"
+	}
+	return strconv.Itoa(n) + " maths " + word + " couldn't be drawn. They're shown as TeX."
+}
+
+// postDate is PostDate's form: 26 November 2026, in t's own zone.
+func (english) postDate(t time.Time) string { return t.Format("2 January 2006") }
+
+func (english) shareDeadBody() string { return "Ask the person who gave it to you for a new one." }
+func (english) untitled() string      { return "Untitled" }

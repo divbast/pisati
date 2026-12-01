@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// blogPage is a post in its blog's layout, inside the site's: Pisati's
+// preview bar first, outside the blog's frame, then the frame, which
+// holds the blog's area, the one element the blog's CSS reaches into:
+// the blog's header, with its title, description and menu, then the post,
+// with its header, its body, the blog's signature where it follows the
+// post, and its tags. The area carries the blog's language and direction,
+// so nothing in it takes the page's, and nothing in it says anything of
+// the reader but the scheme a reader with no theme of their own sees.
+templ blogPage(l msg.Lang, v blogView) {
+	@previewBar(l, v)
+	<div class="blog-frame">
+		<div
+			class={ v.area }
+			lang={ v.lang }
+			dir={ v.dir }
+			if v.scheme != "" {
+				data-scheme={ v.scheme }
+			}
+		>
+			<header class="blog-header">
+				<p class="blog-title"><a href={ templ.SafeURL("/" + v.name + "/") }>{ v.title }</a></p>
+				if !v.description.IsZero() {
+					<p class="blog-description">
+						@storedHTML(v.description)
+					</p>
+				}
+				if len(v.menu) > 0 {
+					<nav class="blog-menu">
+						<ul>
+							for _, m := range v.menu {
+								<li><a href={ templ.SafeURL(m.href) }>{ m.title }</a></li>
+							}
+						</ul>
+					</nav>
+				}
+			</header>
+			<article class={ v.postClass } lang={ v.postLang } dir={ v.postDir }>
+				<header class="post-header">
+					if v.postTitle != "" {
+						<h1 class="post-title">{ v.postTitle }</h1>
+					}
+					if v.date != "" {
+						<p class="post-date"><time datetime={ v.datetime }>{ v.date }</time></p>
+					}
+				</header>
+				<div class="post-body">
+					@storedHTML(v.body)
+				</div>
+				if !v.signature.IsZero() {
+					<div class="post-signature">
+						@storedHTML(v.signature)
+					</div>
+				}
+				if len(v.tags) > 0 {
+					<ul class="post-tags">
+						for _, t := range v.tags {
+							<li><a class="hashtag" href={ templ.SafeURL(t.href) }>{ t.written }</a></li>
+						}
+					</ul>
+				}
+			</article>
+		</div>
+	</div>
+}

@@ -146,7 +146,7 @@ func cssOf(t *testing.T, w *signupWorld, id int64) (cssStored, bool) {
 // fileHash returns the hash of the CSS file of hue and rewritten, as the
 // served bytes are named.
 func fileHash(hue int, rewritten string) string {
-	sum := sha256.Sum256([]byte(":root{--accent-hue:" + strconv.Itoa(hue) + "}" + rewritten))
+	sum := sha256.Sum256([]byte(".blog-area{--accent-hue:" + strconv.Itoa(hue) + "}" + rewritten))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -758,7 +758,7 @@ func TestSaveCSS(t *testing.T) {
 		t.Fatalf("the stored CSS is %+v, want src rewritten without url(, named by the served bytes' hash", c)
 	}
 	file, found, err := w.blogs.CSSFile(t.Context(), c.hash)
-	if err != nil || !found || file != ":root{--accent-hue:250}"+c.rewritten {
+	if err != nil || !found || file != ".blog-area{--accent-hue:250}"+c.rewritten {
 		t.Errorf("CSSFile = %q, %t, %v; want the hue's rule and the rewritten CSS", file, found, err)
 	}
 	if v, err := w.blogs.Get(t.Context(), w.sess(t, alice), alice.blog.PublicID); err != nil || v.CSS != src ||
@@ -848,7 +848,7 @@ func TestBlogRenderInputsConverge(t *testing.T) {
 		t.Errorf("after the hue changed the CSS file is %+v, want it named for hue 33 and the CSS kept", c)
 	}
 	if file, found, err := w.blogs.CSSFile(t.Context(), c.hash); err != nil || !found ||
-		!strings.HasPrefix(file, ":root{--accent-hue:33}") {
+		!strings.HasPrefix(file, ".blog-area{--accent-hue:33}") {
 		t.Errorf("CSSFile of the new hash = %q, %t, %v; want the new hue's rule first", file, found, err)
 	}
 	if got := rerenders(w.jobs); len(got) != 0 {
@@ -1059,7 +1059,7 @@ func TestCSSFileKeptThroughRenames(t *testing.T) {
 	before, _ := cssOf(t, w.signupWorld, id)
 	exec(t, w.s, `UPDATE users SET role = 'user' WHERE id = ?`, tess.acct.ID)
 	if file, found, err := w.blogs.CSSFile(t.Context(), before.hash); err != nil || !found ||
-		file != ":root{--accent-hue:250}" {
+		file != ".blog-area{--accent-hue:250}" {
 		t.Errorf("the plain file after a demotion = %q, %t, %v; want it served, as it rewrites the same", file, found, err)
 	}
 	if after, _ := cssOf(t, w.signupWorld, id); after.role != "user" || after.hash != before.hash {
@@ -1107,7 +1107,7 @@ func TestCSSFileRewritesTheDemotedFirst(t *testing.T) {
 	// index on the name finds first.
 	exec(t, w.s, `UPDATE users SET role = 'user' WHERE id = ?`, troy.acct.ID)
 	file, found, err := w.blogs.CSSFile(t.Context(), shared.hash)
-	if err != nil || !found || file != ":root{--accent-hue:250}"+shared.rewritten {
+	if err != nil || !found || file != ".blog-area{--accent-hue:250}"+shared.rewritten {
 		t.Errorf("the shared file = %q, %t, %v; want tess's, still hers, served", file, found, err)
 	}
 	if c, _ := cssOf(t, w.signupWorld, troyID); strings.Contains(c.rewritten, "url(") || c.role != "user" {

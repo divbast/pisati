@@ -1,0 +1,139 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee> */
+
+/*
+ * The maths a post draws. These rules reach inside a post's body, as base
+ * element styles do, since the post's own render writes the classes.
+ *
+ * Each expression sits in a math-box, a span for inline maths and a div
+ * for display maths, which paints nothing outside itself: overflow: clip
+ * and contain: paint, with a small clip margin so a glyph's normal
+ * overhang still shows. So whatever an expression draws, \smash and
+ * \mathrlap among them, stays in its box.
+ */
+@layer base {
+  .math-box {
+    display: inline-block;
+    max-inline-size: 100%;
+    overflow: clip;
+    overflow-clip-margin: 0.25em;
+    contain: paint;
+    vertical-align: baseline;
+  }
+
+  div.math-box {
+    display: block;
+  }
+
+  /* An expression that couldn't be drawn, shown as its TeX. */
+  .math-failed {
+    text-decoration: underline dotted var(--color-danger);
+  }
+
+  /*
+   * The classes the output pass writes in place of Temml's inline styles,
+   * each with the declarations it stands for, in logical properties.
+   */
+  .m-bold {
+    font-weight: bold;
+  }
+
+  .m-neg-thin {
+    margin-inline-start: -0.1667em;
+  }
+
+  .m-neg-med {
+    margin-inline-start: -0.2222em;
+  }
+
+  .m-neg-thick {
+    margin-inline-start: -0.2778em;
+  }
+
+  .m-tag-cell {
+    inline-size: 50%;
+    padding: 0;
+  }
+
+  .m-ps-0 {
+    padding-inline-start: 0;
+  }
+
+  .m-ps-arr {
+    padding-inline-start: 0.1389em;
+  }
+
+  .m-ps-1em {
+    padding-inline-start: 1em;
+  }
+
+  .m-ps-cases {
+    padding-inline-start: 5.9776pt;
+  }
+
+  .m-pe-0 {
+    padding-inline-end: 0;
+  }
+
+  .m-pe-arr {
+    padding-inline-end: 0.1389em;
+  }
+
+  .m-pe-1em {
+    padding-inline-end: 1em;
+  }
+
+  .m-pe-cases {
+    padding-inline-end: 5.9776pt;
+  }
+
+  .m-rule-end {
+    border-inline-end: 0.06em solid;
+  }
+
+  .m-rule-bottom {
+    border-block-end: 0.06em solid;
+  }
+
+  .m-full {
+    inline-size: 100%;
+  }
+
+  .m-boxed {
+    padding: 3pt;
+    border: 1px solid;
+  }
+
+  .m-colorbox {
+    padding: 0.3em;
+  }
+
+  .m-fcolorbox {
+    padding: 0.3em;
+    border: 0.0667em solid;
+  }
+
+  .m-cancelto-line {
+    inset-inline-start: 0.1em;
+    inline-size: 90%;
+  }
+
+  .m-cancelto-pad {
+    padding-block: 0.5ex 0;
+    padding-inline: 0 0.1em;
+  }
+
+  .m-lap {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-end: 0;
+  }
+
+  .m-rel {
+    position: relative;
+  }
+
+  .m-flex {
+    display: flex;
+  }
+}

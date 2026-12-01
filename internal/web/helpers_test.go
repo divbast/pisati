@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,8 +31,10 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/passkeytest"
 	"github.com/divbast/pisati/internal/store"
@@ -80,6 +83,10 @@ type pisati struct {
 	signups  *app.Signups
 	invites  *app.Invites
 	passkeys *app.Passkeys
+	renderer *app.Renderer
+	blogs    *app.Blogs
+	shares   *app.Shares
+	posts    *app.Posts
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
 	authn *passkeytest.Authenticator
@@ -276,6 +283,22 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
 	}
+	p.renderer = newRenderer(t, o.store, log)
+	if p.blogs, err = app.NewBlogs(app.BlogsDeps{
+		Store: o.store, Renderer: p.renderer, Hasher: newCheapVerifier(t), Jobs: queuedJobs{}, Zones: time.LoadLocation,
+		Clock: o.clock, Rand: rand.Reader, Log: log,
+	}); err != nil {
+		t.Fatalf("NewBlogs: %v", err)
+	}
+	if p.shares, err = app.NewShares(app.SharesDeps{Store: o.store, Log: securityLog, Clock: o.clock, Rand: rand.Reader}); err != nil {
+		t.Fatalf("NewShares: %v", err)
+	}
+	if p.posts, err = app.NewPosts(app.PostsDeps{
+		Store: o.store, Renderer: p.renderer, Blogs: p.blogs, Shares: p.shares, Jobs: queuedJobs{}, Clock: o.clock,
+		Rand: rand.Reader,
+	}); err != nil {
+		t.Fatalf("NewPosts: %v", err)
+	}
 	p.authn = passkeytest.New(o.base, rand.Reader)
 	if p.tel, err = telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", log); err != nil {
 		t.Fatalf("NewProviders: %v", err)
@@ -294,7 +317,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys, OIDC: p.oidc, Ways: ways,
+		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Posts: p.posts, OIDC: p.oidc, Ways: ways,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -369,7 +392,37 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		NewAccount: made(httpx.NewAccountLimiterOptions()),
 		Setup:      made(httpx.SetupLimiterOptions()),
 		Invites:    made(httpx.NewAccountLimiterOptions()),
+		Preview:    made(httpx.PreviewLimiterOptions()),
+		Share:      made(httpx.ShareLimiterOptions()),
 	}
+}
+
+// testEngine is the maths engine every site of the package's tests
+// draws with, made once: compiling Temml is the slow part, and the engine
+// is safe for concurrent use and holds nothing of a site.
+var testEngine = sync.OnceValues(func() (*maths.Engine, error) {
+	o := maths.DefaultOptions(2)
+	// No test that is not about time fails on a slow machine.
+	o.CallTimeout, o.Budget = 30*time.Second, time.Minute
+	return maths.NewEngine(o)
+})
+
+// newRenderer returns a Renderer of s, with the package's engine.
+func newRenderer(t testing.TB, s *store.Store, log *slog.Logger) *app.Renderer {
+	t.Helper()
+	engine, err := testEngine()
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	core, err := render.New(render.Config{MathsParser: maths.NewParser()})
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+	r, err := app.NewRenderer(app.RendererDeps{Store: s, Core: core, Engine: engine, Log: log})
+	if err != nil {
+		t.Fatalf("NewRenderer: %v", err)
+	}
+	return r
 }
 
 // account makes the active account name, with the role r, as the

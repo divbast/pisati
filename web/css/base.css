@@ -334,27 +334,22 @@
 }
 
 /*
- * Moving from page to page fades between them, where the browser can and
- * the reader has not asked for less motion. The rule is the document's,
- * not a layer's, so it sits outside them.
+ * Pisati's utilities, like its components, stop at a post's body, so that
+ * a writer's class never takes their styles.
  */
-@media (prefers-reduced-motion: no-preference) {
-  @view-transition {
-    navigation: auto;
-  }
-}
-
 @layer utilities {
-  /*
-   * Hidden from sight but read out by a screen reader: an icon-only
-   * button's name, say. It shows again once focus lands in it.
-   */
-  .visually-hidden:not(:focus-within, :active) {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    white-space: nowrap;
-    clip-path: inset(50%);
+  @scope (:root) to (.post-body) {
+    /*
+     * Hidden from sight but read out by a screen reader: an icon-only
+     * button's name, say. It shows again once focus lands in it.
+     */
+    .visually-hidden:not(:focus-within, :active) {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      white-space: nowrap;
+      clip-path: inset(50%);
+    }
   }
 }

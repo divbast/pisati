@@ -49,7 +49,8 @@ type header struct {
 //   - Cross-Origin-Opener-Policy and Cross-Origin-Resource-Policy:
 //     same-origin;
 //   - Permissions-Policy, which denies every feature in permissionsPolicy
-//     but passkeys, for the site's own pages;
+//     but passkeys, for the site's own pages, and which WithPermissions
+//     lets the handler change for its own response;
 //   - when base is https: upgrade-insecure-requests in the policy, and,
 //     unless base is on localhost, 127.0.0.1 or [::1],
 //     Strict-Transport-Security for two years, reaching as far as hsts
@@ -57,8 +58,9 @@ type header struct {
 //     port, so on a loopback host it would refuse every other site served
 //     there over http.
 //
-// The response is sent with the policy its CSP holds when the header is
-// written, whatever the handler sets as Content-Security-Policy itself.
+// The response is sent with the policies its CSP and Permissions hold
+// when the header is written, whatever the handler sets as
+// Content-Security-Policy or Permissions-Policy itself.
 // Cross-Origin-Embedder-Policy is each route's to set: see Isolation.
 //
 // In dev mode, when dev.ViteURL is set, every policy also lets the page
@@ -87,7 +89,6 @@ func SecurityHeaders(base config.BaseURL, hsts config.HSTSScope, dev config.Dev)
 		{name: "Referrer-Policy", value: "strict-origin-when-cross-origin"},
 		{name: "Cross-Origin-Opener-Policy", value: "same-origin"},
 		{name: "Cross-Origin-Resource-Policy", value: "same-origin"},
-		{name: "Permissions-Policy", value: permissionsPolicy},
 	}
 	if https && !base.IsLocal() {
 		fixed = append(fixed, header{name: "Strict-Transport-Security", value: sts})
@@ -103,6 +104,7 @@ func SecurityHeaders(base config.BaseURL, hsts config.HSTSScope, dev config.Dev)
 			// response written past this writer, as Recover writes its
 			// 500, still carries the strict policy.
 			h.Set(cspHeader, p.csp.value())
+			h.Set(permissionsHeader, p.perms.value())
 			rec := &recorder{ResponseWriter: w, beforeHeader: p.write}
 			next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), policyKey{}, p)))
 			if !p.sent {

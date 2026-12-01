@@ -797,3 +797,32 @@ func DeletedTitle(l Lang) string { return l.text().deletedTitle() }
 
 // DeletedBody says everything in the account is gone.
 func DeletedBody(l Lang) string { return l.text().deletedBody() }
+
+// PreviewDraft is the bar above the writer's preview of a post its readers
+// do not see.
+func PreviewDraft(l Lang) string { return l.text().previewDraft() }
+
+// PreviewChanges is the bar above the writer's preview of a published
+// post's working copy.
+func PreviewChanges(l Lang) string { return l.text().previewChanges() }
+
+// PreviewShared is the bar above a draft shown through its share link.
+func PreviewShared(l Lang) string { return l.text().previewShared() }
+
+// BackToEditing is the preview bar's link back to the post's pad.
+func BackToEditing(l Lang) string { return l.text().backToEditing() }
+
+// MathsFailed says how many maths expressions of a post, n, could not be
+// drawn, in the plural form n takes, and that they are shown as TeX.
+func MathsFailed(l Lang, n int) string { return l.text().mathsFailed(n, l.form(n)) }
+
+// PostDate is a post's date as its page shows it: the day alone, in the
+// time zone t carries, which is its blog's.
+func PostDate(l Lang, t time.Time) string { return l.text().postDate(t) }
+
+// ShareDeadBody tells the visitor of a share link that does not work to
+// ask for a new one.
+func ShareDeadBody(l Lang) string { return l.text().shareDeadBody() }
+
+// Untitled stands for the title of a post or page that has none.
+func Untitled(l Lang) string { return l.text().untitled() }

@@ -418,6 +418,7 @@ func balance(h string, t Trust) (string, error) {
 // tidyTree removes every iframe under n that has no src, and the content
 // of every other, gives every
 // link under n that opens a new window rel="noopener" for the rich set,
+// takes the frame's and the area's classes out of every class under n,
 // and reports whether n is such an iframe itself.
 func tidyTree(n *xhtml.Node, t Trust) bool {
 	for c := n.FirstChild; c != nil; {
@@ -430,6 +431,7 @@ func tidyTree(n *xhtml.Node, t Trust) bool {
 	if n.Type != xhtml.ElementNode {
 		return false
 	}
+	n.Attr = withoutPisatiClasses(n.Attr)
 	if n.DataAtom == atom.A && t == TrustRich && slices.Contains(n.Attr, xhtml.Attribute{Key: "target", Val: "_blank"}) {
 		n.Attr = append(n.Attr, xhtml.Attribute{Key: "rel", Val: "noopener"})
 		// x/net/html keeps a link's attributes sorted by name, so
@@ -445,6 +447,26 @@ func tidyTree(n *xhtml.Node, t Trust) bool {
 		n.RemoveChild(n.FirstChild)
 	}
 	return !slices.ContainsFunc(n.Attr, func(a xhtml.Attribute) bool { return a.Key == "src" })
+}
+
+// withoutPisatiClasses returns attrs with BlogAreaClass and
+// BlogFrameClass taken out of its class, in any case, and the class
+// dropped when nothing is left of it: those are Pisati's own, which a
+// blog's rules and Pisati's frame rules rely on no writer's element
+// having.
+func withoutPisatiClasses(attrs []xhtml.Attribute) []xhtml.Attribute {
+	i := slices.IndexFunc(attrs, func(a xhtml.Attribute) bool { return a.Key == "class" && a.Namespace == "" })
+	if i < 0 {
+		return attrs
+	}
+	kept := slices.DeleteFunc(strings.Fields(attrs[i].Val), func(c string) bool {
+		return strings.EqualFold(c, BlogAreaClass) || strings.EqualFold(c, BlogFrameClass)
+	})
+	if len(kept) == 0 {
+		return slices.Delete(attrs, i, i+1)
+	}
+	attrs[i].Val = strings.Join(kept, " ")
+	return attrs
 }
 
 // cleanHTML is step (4): for the rich set, the style filter over every

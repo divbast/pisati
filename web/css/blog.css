@@ -1,0 +1,128 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee> */
+
+/*
+ * A blog's page: Pisati's preview bar, then the blog's frame, which holds
+ * the blog's area, the one element a blog's own CSS reaches. The frame is
+ * a stacking context of its own that paints nothing outside itself, and
+ * Pisati's parts outside it sit above it, so nothing the blog's CSS draws,
+ * however it is positioned, covers them, with no !important. A blog's CSS
+ * can't select the frame: it reaches only the area and what it holds.
+ */
+@layer layout {
+  /* A blog's page is as wide as the widest a blog may set. */
+  .blog-page {
+    grid-template-columns:
+      minmax(var(--space-s), 1fr)
+      [content-start] minmax(0, var(--content-width-wide)) [content-end]
+      minmax(var(--space-s), 1fr);
+  }
+
+  .blog-frame {
+    position: relative;
+    z-index: 0;
+    contain: paint;
+  }
+
+  /*
+   * The preview bar takes a generic family alone, which no @font-face of
+   * a blog's can name, so its words read as Pisati wrote them.
+   */
+  .preview-bar {
+    position: relative;
+    z-index: 1;
+    padding-block: var(--space-2xs);
+    padding-inline: var(--space-xs);
+    font-family: system-ui, sans-serif;
+    background-color: var(--color-surface);
+    border: var(--border-width) solid var(--color-rule);
+    border-radius: var(--radius-m);
+
+    > * + * {
+      margin-block-start: var(--space-3xs);
+    }
+  }
+
+  /* The blog's text width, centred in the page. */
+  .width-narrow,
+  .width-medium,
+  .width-wide {
+    margin-inline: auto;
+  }
+
+  .width-narrow {
+    max-inline-size: var(--content-width-narrow);
+  }
+
+  .width-medium {
+    max-inline-size: var(--content-width);
+  }
+
+  .width-wide {
+    max-inline-size: var(--content-width-wide);
+  }
+
+  /*
+   * A post's font. Wrapped monospace breaks a long line wherever it must;
+   * code is a block of its own, which keeps its lines.
+   */
+  .font-serif {
+    font-family: var(--font-serif);
+  }
+
+  .font-sans {
+    font-family: var(--font-sans);
+  }
+
+  .font-mono,
+  .font-wrap,
+  .font-code {
+    font-family: var(--font-mono);
+  }
+
+  .font-wrap {
+    overflow-wrap: anywhere;
+  }
+}
+
+/*
+ * The parts of a blog's layout around its post, which stop at the post's
+ * body, as every component does.
+ */
+@layer components {
+  @scope (:root) to (.post-body) {
+    .blog-area > * + * {
+      margin-block-start: var(--space-l);
+    }
+
+    .blog-title {
+      font-size: var(--step-2);
+      font-weight: var(--weight-strong);
+    }
+
+    .blog-description,
+    .post-date {
+      color: var(--color-text-muted);
+    }
+
+    .blog-menu ul,
+    .post-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-xs);
+      padding-inline-start: 0;
+      list-style-type: none;
+    }
+
+    .post-body,
+    .post-signature,
+    .post-tags {
+      margin-block-start: var(--space-m);
+    }
+
+    .post-signature {
+      padding-block-start: var(--space-s);
+      border-block-start: var(--border-width) solid var(--color-rule);
+    }
+  }
+}

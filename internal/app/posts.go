@@ -104,7 +104,8 @@ func (PublishArgs) Kind() string { return "publish-post" }
 
 // PostsDeps is what NewPosts builds Posts from, each required: the store
 // its transactions run in; Renderer, which draws each revision kept;
-// Blogs, whose time zones a writer's dates are read in; Jobs, which
+// Blogs, whose time zones a writer's dates are read in; Shares, through
+// which a share link's preview finds its draft; Jobs, which
 // queues a scheduled post's publishing and the job that draws a post
 // again; and Clock and Rand, which must be safe for concurrent use, as
 // crypto/rand's Reader is, and give the times of saves and the public
@@ -113,6 +114,7 @@ type PostsDeps struct {
 	Store    *store.Store
 	Renderer *Renderer
 	Blogs    *Blogs
+	Shares   *Shares
 	Jobs     Jobs
 	Clock    func() time.Time
 	Rand     io.Reader
@@ -128,6 +130,7 @@ type Posts struct {
 	store    *store.Store
 	renderer *Renderer
 	zones    Zones
+	shares   *Shares
 	jobs     Jobs
 	clock    func() time.Time
 	rnd      io.Reader
@@ -152,6 +155,9 @@ func NewPosts(d PostsDeps) (*Posts, error) {
 	if d.Blogs.Made() != nil {
 		missing("Blogs")
 	}
+	if d.Shares.Made() != nil {
+		missing("Shares")
+	}
 	if d.Jobs == nil {
 		missing("Jobs")
 	}
@@ -165,7 +171,8 @@ func NewPosts(d PostsDeps) (*Posts, error) {
 		return nil, err
 	}
 	return &Posts{
-		store: d.Store, renderer: d.Renderer, zones: d.Blogs.zones, jobs: d.Jobs, clock: d.Clock, rnd: d.Rand,
+		store: d.Store, renderer: d.Renderer, zones: d.Blogs.zones, shares: d.Shares, jobs: d.Jobs, clock: d.Clock,
+		rnd: d.Rand,
 	}, nil
 }
 

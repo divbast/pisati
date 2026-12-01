@@ -210,7 +210,8 @@ func pageNext(p string) (localPath, bool) {
 }
 
 // isPage reports whether a GET of path, a path of this site, shows a page
-// to come back to: any path but the static files', and but a route that
+// to come back to: any path but the static files', blogs' CSS files' and
+// the maths files', and but a route that
 // takes another method and no GET, as a form's target does, whose answer
 // the browser may be showing. A path no route takes is the 404 page, and
 // counts as one.
@@ -222,7 +223,7 @@ func (s *Site) isPage(path string) bool {
 	// No route names a host, so the request needs none.
 	_, get := s.mux.Handler(&http.Request{Method: http.MethodGet, URL: u})
 	switch get {
-	case staticRoute:
+	case staticRoute, blogCSSRoute, mathsRoute:
 		return false
 	case pagesMissing:
 		_, post := s.mux.Handler(&http.Request{Method: http.MethodPost, URL: u})

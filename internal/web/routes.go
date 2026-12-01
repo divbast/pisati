@@ -19,6 +19,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -197,6 +198,9 @@ type Site struct {
 	// sign-up page's and an invite's; and inviteLimit the form's that
 	// makes an invite.
 	reports, signInLimit, setupLimit, newAccountLimit, inviteLimit httpx.Middleware
+	// previewLimit is the limiter of the writer's previews, and
+	// shareLimit that of the views of share links.
+	previewLimit, shareLimit httpx.Middleware
 	// newAccounts is the limiter newAccountLimit spends from, which the
 	// provider's callback spends from too when it makes an account, and ip
 	// finds each request's client for it.
@@ -222,6 +226,10 @@ type Site struct {
 	signups     *app.Signups
 	invites     *app.Invites
 	passkeys    *app.Passkeys
+	blogs       *app.Blogs
+	posts       *app.Posts
+	// maths are the files a page showing maths loads.
+	maths *mathsAssets
 	// oidc is the site's OIDC provider's use case: the zero OIDC, as serve
 	// gives a site with none, or nil, either of which offers none, and
 	// whose provider routes are 404.
@@ -265,6 +273,12 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	if d.Limiters.Invites == nil {
 		missing("Limiters.Invites", "the limiter of the form that makes an invite")
+	}
+	if d.Limiters.Preview == nil {
+		missing("Limiters.Preview", "the limiter of the writer's previews")
+	}
+	if d.Limiters.Share == nil {
+		missing("Limiters.Share", "the limiter of the views of share links")
 	}
 	if d.Log == nil {
 		missing("Log", "the logger")
@@ -323,7 +337,17 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Passkeys.Made() != nil {
 		missing("Passkeys", "Passkeys that app.NewPasskeys made")
 	}
+	if d.Blogs.Made() != nil {
+		missing("Blogs", "Blogs that app.NewBlogs made")
+	}
+	if d.Posts.Made() != nil {
+		missing("Posts", "Posts that app.NewPosts made")
+	}
 	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	mathsFiles, err := newMathsAssets(maths.Assets())
+	if err != nil {
 		return nil, err
 	}
 	s := &Site{
@@ -332,12 +356,13 @@ func NewSite(d Deps) (*Site, error) {
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
-		passkeys: d.Passkeys, oidc: d.OIDC, ways: d.Ways,
+		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
 	s.setupLimit, s.newAccountLimit = d.Limiters.Setup.Middleware(d.IP, s), d.Limiters.NewAccount.Middleware(d.IP, s)
 	s.inviteLimit = d.Limiters.Invites.Middleware(d.IP, s)
+	s.previewLimit, s.shareLimit = d.Limiters.Preview.Middleware(d.IP, s), d.Limiters.Share.Middleware(d.IP, s)
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))
 	return s, nil
@@ -511,6 +536,17 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "GET "+accountDeletePath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.deletePage)))
 	s.Route(mux, "POST "+accountDeletePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.deletePost)))
+	// A post in its blog's layout: the writer's preview, which no cache
+	// keeps, and a share link's, whose token Route hides, each with a
+	// limiter of its own, as each may draw maths. Neither is cross-origin
+	// isolated, as a post embeds frames and media that cannot consent.
+	s.Route(mux, "GET "+previewPattern, &SignedIn{}, httpx.NotIsolated, noBody,
+		storeNothing(s.previewLimit(http.HandlerFunc(s.previewPage))))
+	s.Route(mux, "GET "+sharePattern, &Public{}, httpx.NotIsolated, noBody, s.shareLimit(http.HandlerFunc(s.sharePage)))
+	// The files a blog's page loads, each kept for good, as its name
+	// changes with its bytes.
+	s.Route(mux, blogCSSRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(http.HandlerFunc(s.blogCSSFile)))
+	s.Route(mux, mathsRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.maths.handler()))
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
@@ -610,6 +646,13 @@ type page struct {
 	// signedIn is whether the request came with a session, which the
 	// header then offers to sign out.
 	signedIn bool
+	// styles are the stylesheets a blog's page links after Pisati's own:
+	// the maths stylesheet when its post draws maths, then the blog's CSS
+	// file; relMe is the blog's verification link, "" for none; and
+	// blogPage marks a blog's page, whose body the blog's width lays out.
+	styles   []asset
+	relMe    string
+	blogPage bool
 	// notices are the notices the page shows at the top of its content,
 	// as withNotices gives them: none on a page that is not the account's.
 	notices []noticeItem
