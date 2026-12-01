@@ -98,6 +98,10 @@ func (s *Site) eventText(l msg.Lang, e app.Event) (string, error) {
 		text = msg.EventGaveOwnership(l)
 	case app.EventApproved:
 		text = msg.EventApproved(l)
+	case app.EventShareMade:
+		text = msg.EventShareMade(l)
+	case app.EventShareWithdrawn:
+		text = msg.EventShareWithdrawn(l)
 	}
 	if text == "" {
 		return "", fmt.Errorf("an event of the kind %d, which web cannot word, which is a bug in Pisati", e.Kind)

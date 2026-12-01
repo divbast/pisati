@@ -14,12 +14,13 @@ import (
 )
 
 // The paths of the routes whose last segment is a token, a secret that a
-// link carries: a one-time link's, and an invite's. A browser has the
-// token in its address bar, but no log, redirect, cache or Referer of
-// Pisati's ever holds it.
+// link carries: a one-time link's, an invite's, and a share link's. A
+// browser has the token in its address bar, but no log, redirect, cache
+// or Referer of Pisati's ever holds it.
 const (
 	linkPattern   = "/link/{token}"
 	invitePattern = "/invite/{token}"
+	sharePattern  = "/share/{token}"
 )
 
 // tokenWildcard is the wildcard a token path's last segment is.
@@ -30,7 +31,7 @@ const tokenWildcard = "{token}"
 // main builds the access log's and Recover's httpx.PathMask from, so that
 // a request to such a path logs its pattern, whatever answers it.
 func TokenPaths() []string {
-	return []string{linkPattern, invitePattern}
+	return []string{linkPattern, invitePattern, sharePattern}
 }
 
 // tokenPrefix returns the part of p, one of TokenPaths, before its token.

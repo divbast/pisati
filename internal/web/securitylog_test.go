@@ -210,6 +210,8 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		operator("became-owner", "", "Became the site's owner"),
 		operator("gave-ownership", "", "Gave the site's ownership away"),
 		operator("approved", "", "Application approved"),
+		you("share-made", "", "", "", "Share link made for a draft"),
+		you("share-withdrawn", "", "", "", "Share link withdrawn"),
 	}
 	from := at.Add(time.Minute)
 	p.storeEvents(vic, from, events)

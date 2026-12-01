@@ -697,6 +697,8 @@ func TestLogTextsApproved(t *testing.T) {
 		"EventBecameOwner":                 {msg.EventBecameOwner(en), "Became the site's owner"},
 		"EventGaveOwnership":               {msg.EventGaveOwnership(en), "Gave the site's ownership away"},
 		"EventApproved":                    {msg.EventApproved(en), "Application approved"},
+		"EventShareMade":                   {msg.EventShareMade(en), "Share link made for a draft"},
+		"EventShareWithdrawn":              {msg.EventShareWithdrawn(en), "Share link withdrawn"},
 		"EventCreated":                     {msg.EventCreated(en), "Account created"},
 		"ByYou":                            {msg.ByYou(en), "by you"},
 		"ByOperator":                       {msg.ByOperator(en), "by the site's operator, with the command line"},

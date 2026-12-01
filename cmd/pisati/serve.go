@@ -416,8 +416,8 @@ type secrets struct {
 // the settings, which it logs as they are at start, the flows, the
 // credentials, the sign-in throttle, the password pepper and hasher, the
 // sign-in, the notices, the one-time links, the setup page's use case,
-// given token, the sign-up and the invites, and the count of session
-// cookies that name no session,
+// given token, the sign-up and the invites, the share links, and the
+// count of session cookies that name no session,
 // with a first round of their sweeps; then it logs what the operator
 // should know of the setup page (setupLine), and makes telemetry, both
 // listeners' handlers, and, last, the two listeners. On an error it
@@ -579,6 +579,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
+	shares, err := app.NewShares(app.SharesDeps{Store: st.db, Log: securityLog, Clock: h.Clock, Rand: h.Rand})
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -598,6 +602,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		{What: "expired one-time links", Run: links.Sweep},
 		{What: "expired notices", Run: notices.Sweep},
 		{What: "invites ended 30 days ago", Run: invites.Sweep},
+		{What: "expired share links", Run: shares.Sweep},
 		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {

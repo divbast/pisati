@@ -725,6 +725,13 @@ func EventGaveOwnership(l Lang) string { return l.text().eventGaveOwnership() }
 // EventApproved tells of the account's application approved.
 func EventApproved(l Lang) string { return l.text().eventApproved() }
 
+// EventShareMade tells of a share link made for one of the account's
+// drafts.
+func EventShareMade(l Lang) string { return l.text().eventShareMade() }
+
+// EventShareWithdrawn tells of a share link withdrawn.
+func EventShareWithdrawn(l Lang) string { return l.text().eventShareWithdrawn() }
+
 // EventCreated tells of the account made.
 func EventCreated(l Lang) string { return l.text().eventCreated() }
 

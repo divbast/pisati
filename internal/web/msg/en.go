@@ -513,13 +513,15 @@ func (english) eventReset(k app.ResetKind) string {
 	return ""
 }
 
-func (english) eventBecameOwner() string   { return "Became the site's owner" }
-func (english) eventGaveOwnership() string { return "Gave the site's ownership away" }
-func (english) eventApproved() string      { return "Application approved" }
-func (english) eventCreated() string       { return "Account created" }
-func (english) byYou() string              { return "by you" }
-func (english) byOperator() string         { return "by the site's operator, with the command line" }
-func (english) dismissButton() string      { return "Dismiss" }
+func (english) eventBecameOwner() string    { return "Became the site's owner" }
+func (english) eventGaveOwnership() string  { return "Gave the site's ownership away" }
+func (english) eventApproved() string       { return "Application approved" }
+func (english) eventShareMade() string      { return "Share link made for a draft" }
+func (english) eventShareWithdrawn() string { return "Share link withdrawn" }
+func (english) eventCreated() string        { return "Account created" }
+func (english) byYou() string               { return "by you" }
+func (english) byOperator() string          { return "by the site's operator, with the command line" }
+func (english) dismissButton() string       { return "Dismiss" }
 
 func (english) providerSignInButton(name string) string { return "Sign in with " + name }
 func (english) providerLinked(name string) string       { return "Linked to " + name }
