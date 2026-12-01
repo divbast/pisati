@@ -1114,3 +1114,159 @@ func TestCSSFileRewritesTheDemotedFirst(t *testing.T) {
 		t.Errorf("troy's CSS after the file was asked for is %+v, want it rewritten for the safe set", c)
 	}
 }
+
+// TestBlogStoreFailuresAreErrors: each Blogs method whose database fails,
+// as a table hidden or a write refused makes it, returns an error that is
+// none of app's refusals, which a transport answers as the server's fault.
+func TestBlogStoreFailuresAreErrors(t *testing.T) {
+	hide := func(table string) string { return `ALTER TABLE ` + table + ` RENAME TO ` + table + `_gone` }
+	refuse := func(kind, table string) string {
+		return `CREATE TRIGGER refuse_it BEFORE ` + kind + ` ON ` + table + ` BEGIN SELECT RAISE(ABORT, 'refused'); END`
+	}
+	type call func(w *blogWorld, s app.Session, notes account.PublicID) error
+	list := func(w *blogWorld, s app.Session, _ account.PublicID) error {
+		return second(w.blogs.List(t.Context(), s))
+	}
+	get := func(w *blogWorld, s app.Session, id account.PublicID) error {
+		return second(w.blogs.Get(t.Context(), s, id))
+	}
+	mk := func(w *blogWorld, s app.Session, _ account.PublicID) error {
+		return second(w.blogs.Make(t.Context(), s, "diary"))
+	}
+	save := func(w *blogWorld, s app.Session, id account.PublicID) error {
+		return w.blogs.SaveSettings(t.Context(), s, id, validForm())
+	}
+	css := func(w *blogWorld, s app.Session, id account.PublicID) error {
+		return w.blogs.SaveCSS(t.Context(), s, id, "p { color: red }")
+	}
+	del := func(w *blogWorld, s app.Session, id account.PublicID) error {
+		return w.blogs.Delete(t.Context(), s, id, "notes")
+	}
+	for name, tc := range map[string]struct {
+		breaks string
+		call   call
+	}{
+		"List, the blogs":              {hide("blogs"), list},
+		"List, the posts":              {hide("posts"), list},
+		"Get, the CSS":                 {hide("blog_css"), get},
+		"Get, the posts":               {hide("posts"), get},
+		"Make, the site's settings":    {hide("site_settings"), mk},
+		"Make, the names":              {hide("username_tombstones"), mk},
+		"Make, the embed hosts":        {hide("embed_hosts"), mk},
+		"Make, the blog":               {refuse("INSERT", "blogs"), mk},
+		"Make, its CSS":                {refuse("INSERT", "blog_css"), mk},
+		"SaveSettings, the embeds":     {hide("embed_hosts"), save},
+		"SaveSettings, the blog":       {refuse("UPDATE", "blogs"), save},
+		"SaveSettings, the CSS file":   {hide("blog_css"), save},
+		"SaveCSS, the CSS":             {hide("blog_css"), css},
+		"Delete, the blog":             {refuse("DELETE", "blogs"), del},
+		"Delete, the name kept":        {refuse("INSERT", "username_tombstones"), del},
+		"SaveSettings, the blog's CSS": {refuse("UPDATE", "blog_css"), save},
+		"Get, the writer's role":       {hide("users"), get},
+		"Make, the writer's role":      {hide("users"), mk},
+		"SaveSettings, the role":       {hide("users"), save},
+		"SaveCSS, the writer's role":   {hide("users"), css},
+		"CSSFile, the CSS": {hide("blog_css"), func(w *blogWorld, _ app.Session, _ account.PublicID) error {
+			_, _, err := w.blogs.CSSFile(t.Context(), strings.Repeat("a", 64))
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newBlogWorld(t)
+			alice := w.writer(t, "alice", account.RoleUser)
+			w.perAccount(t, "3")
+			notes, err := w.blogs.Make(t.Context(), w.sess(t, alice), "notes")
+			if err != nil {
+				t.Fatalf("Make: %v", err)
+			}
+			if err := w.blogs.SaveCSS(t.Context(), w.sess(t, alice), notes.PublicID, "a { color: blue }"); err != nil {
+				t.Fatal(err)
+			}
+			sess := w.sess(t, alice)
+			exec(t, w.s, tc.breaks)
+			err = tc.call(w, sess, notes.PublicID)
+			if err == nil || isAppError(err) {
+				t.Errorf("%s with its database failing = %v, want an error that is none of app's refusals", name, err)
+			}
+		})
+	}
+}
+
+// TestPostReadStoreFailuresAreErrors: reading a blog's posts, a post, or a
+// post's preview, whose database fails as a table hidden makes it, returns
+// an error that is none of app's refusals.
+func TestPostReadStoreFailuresAreErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		table string
+		call  func(w *postWorld, s app.Session, b, p account.PublicID) error
+	}{
+		"ListBlog, the revisions": {"revisions", func(w *postWorld, s app.Session, b, _ account.PublicID) error {
+			return second(w.posts.ListBlog(t.Context(), s, b))
+		}},
+		"ListBlog, the posts": {"posts", func(w *postWorld, s app.Session, b, _ account.PublicID) error {
+			return second(w.posts.ListBlog(t.Context(), s, b))
+		}},
+		"Get, the revisions": {"revisions", func(w *postWorld, s app.Session, _, p account.PublicID) error {
+			return second(w.posts.Get(t.Context(), s, p))
+		}},
+		"Preview, the working renders": {"working_renders", func(w *postWorld, s app.Session, _, p account.PublicID) error {
+			return second(w.posts.Preview(t.Context(), s, p))
+		}},
+		"Preview, the blog's CSS": {"blog_css", func(w *postWorld, s app.Session, _, p account.PublicID) error {
+			return second(w.posts.Preview(t.Context(), s, p))
+		}},
+		"Preview, users": {"users", func(w *postWorld, s app.Session, _, p account.PublicID) error {
+			return second(w.posts.Preview(t.Context(), s, p))
+		}},
+		"Preview, posts": {"posts", func(w *postWorld, s app.Session, _, p account.PublicID) error {
+			return second(w.posts.Preview(t.Context(), s, p))
+		}},
+		"Preview, blogs": {"blogs", func(w *postWorld, s app.Session, _, p account.PublicID) error {
+			return second(w.posts.Preview(t.Context(), s, p))
+		}},
+		"Preview, revisions": {"revisions", func(w *postWorld, s app.Session, _, p account.PublicID) error {
+			return second(w.posts.Preview(t.Context(), s, p))
+		}},
+		"Get, blogs": {"blogs", func(w *postWorld, s app.Session, _, p account.PublicID) error {
+			return second(w.posts.Get(t.Context(), s, p))
+		}},
+		"ListBlog, blogs": {"blogs", func(w *postWorld, s app.Session, b, _ account.PublicID) error {
+			return second(w.posts.ListBlog(t.Context(), s, b))
+		}},
+		"Preview, the embed hosts": {"embed_hosts", func(w *postWorld, s app.Session, _, p account.PublicID) error {
+			return second(w.posts.Preview(t.Context(), s, p))
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newPostWorld(t)
+			alice := w.writer(t, "alice", account.RoleUser)
+			id := w.create(t, alice, titled("Hello", "x"), app.HowPublish)
+			sess := w.sess(t, alice)
+			exec(t, w.s, `ALTER TABLE `+tc.table+` RENAME TO `+tc.table+`_gone`)
+			if err := tc.call(w, sess, alice.blog.PublicID, id); err == nil || isAppError(err) {
+				t.Errorf("%s with its database failing = %v, want an error that is none of app's refusals", name, err)
+			}
+		})
+	}
+}
+
+// TestPreviewNeedsItsMakingAndAFullSession: the zero Posts previews
+// nothing, a shared preview included; a session that may only set up how
+// its account signs in previews nothing either.
+func TestPreviewNeedsItsMakingAndAFullSession(t *testing.T) {
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, titled("Hello", "x"), app.HowSave)
+	var zero app.Posts
+	if _, err := zero.Preview(t.Context(), w.sess(t, alice), id); err == nil || isAppError(err) {
+		t.Errorf("the zero Posts' Preview = %v, want an error that is none of app's refusals", err)
+	}
+	if _, err := zero.SharedPreview(t.Context(), auth.Token{}); err == nil || isAppError(err) {
+		t.Errorf("the zero Posts' SharedPreview = %v, want an error that is none of app's refusals", err)
+	}
+	enrolling := loaded(t, w.sessions, renewWith(t, w.sessions, alice.acct.ID, auth.MethodEnrolment, firefoxOnMac).Value,
+		"alice's enrolment session")
+	if _, err := w.posts.Preview(t.Context(), enrolling, id); !isAppError(err) {
+		t.Errorf("Preview with an enrolment session = %v, want one of app's refusals", err)
+	}
+}

@@ -813,3 +813,121 @@ func TestPreviewTextsApproved(t *testing.T) {
 		}
 	}
 }
+
+// TestBlogPageTextsApproved: the lines of the writer's blog pages, as the
+// approved table words them.
+func TestBlogPageTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	sydney, err := time.LoadLocation("Australia/Sydney")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 11, 26, 3, 5, 0, 0, time.UTC)
+	for name, c := range map[string]struct{ got, want string }{
+		"BlogsLink":              {msg.BlogsLink(en), "Your blogs"},
+		"BlogsTitle":             {msg.BlogsTitle(en), "Your blogs"},
+		"BlogPostCount(1)":       {msg.BlogPostCount(en, 1), "1 post"},
+		"BlogPostCount(0)":       {msg.BlogPostCount(en, 0), "0 posts"},
+		"BlogPostCount(12)":      {msg.BlogPostCount(en, 12), "12 posts"},
+		"NoBlogs":                {msg.NoBlogs(en), "You don't have a blog yet."},
+		"NewBlogHeading":         {msg.NewBlogHeading(en), "Make a new blog"},
+		"BlogNameLabel":          {msg.BlogNameLabel(en), "Blog name"},
+		"BlogNameFixed":          {msg.BlogNameFixed(en), "The name is part of the blog's address. It can't be changed later."},
+		"BlogNameTaken":          {msg.BlogNameTaken(en), "That name is taken. Choose another."},
+		"BlogNameReserved":       {msg.BlogNameReserved(en), "That name is reserved. Choose another."},
+		"BlogLimit(1)":           {msg.BlogLimit(en, 1), "You have 1 blog, as many as this site allows."},
+		"BlogLimit(3)":           {msg.BlogLimit(en, 3), "You have 3 blogs, as many as this site allows."},
+		"MakeBlogButton":         {msg.MakeBlogButton(en), "Make the blog"},
+		"SettingsLink":           {msg.SettingsLink(en), "Settings"},
+		"PostsLink":              {msg.PostsLink(en), "Posts"},
+		"BlogSettingsTitle":      {msg.BlogSettingsTitle(en, "Notes"), "Settings for Notes"},
+		"BlogTitleLabel":         {msg.BlogTitleLabel(en), "Title"},
+		"BlogTitleLength":        {msg.BlogTitleLength(en), "Use 1 to 100 characters."},
+		"BlogTitleForm":          {msg.BlogTitleForm(en), "The title must be one line of plain text."},
+		"BlogDescriptionLabel":   {msg.BlogDescriptionLabel(en), "Description"},
+		"BlogDescriptionHint":    {msg.BlogDescriptionHint(en), "A line or two about the blog. Markdown works for links and emphasis."},
+		"DescriptionTooLong":     {msg.DescriptionTooLong(en), "The description can be at most 300 characters."},
+		"VisibilityLabel":        {msg.VisibilityLabel(en), "Who can read it"},
+		"VisibilityPublic":       {msg.VisibilityPublic(en), "Public: anyone can read it, and it's listed on this site."},
+		"VisibilityUnlisted":     {msg.VisibilityUnlisted(en), "Unlisted: anyone with the address can read it. It isn't listed."},
+		"VisibilityPrivate":      {msg.VisibilityPrivate(en), "Private: only you, when you're signed in."},
+		"Visibility (password)":  {msg.VisibilityPassword(en), "Password: readers type a password you choose."},
+		"BlogPasswordLabel":      {msg.BlogPasswordLabel(en), "Blog password"},
+		"BlogPasswordHint":       {msg.BlogPasswordHint(en), "At least 15 characters. Give it only to the people you want to read the blog."},
+		"BlogPasswordKept":       {msg.BlogPasswordKept(en), "Leave this empty to keep the current password."},
+		"BlogPasswordRequired":   {msg.BlogPasswordRequired(en), "A blog that asks for a password needs one. Choose it here."},
+		"FormatLabel":            {msg.FormatLabel(en), "Layout"},
+		"FormatBlog":             {msg.FormatBlog(en), "Blog: newest posts first, with dates"},
+		"FormatNovel":            {msg.FormatNovel(en), "Novel: oldest posts first, without dates"},
+		"FormatNotebook":         {msg.FormatNotebook(en), "Notebook: newest posts first, without dates"},
+		"PostLanguageLabel":      {msg.PostLanguageLabel(en), "Language of new posts"},
+		"LanguageHint":           {msg.LanguageHint(en), "A language tag, such as en, fa or pt-BR."},
+		"LanguageMalformed":      {msg.LanguageMalformed(en), "Use a language tag, such as en, fa or pt-BR."},
+		"DirectionLabel":         {msg.DirectionLabel(en), "Writing direction"},
+		"DirAuto":                {msg.DirAuto(en), "Automatic"},
+		"DirLTR":                 {msg.DirLTR(en), "Left to right"},
+		"DirRTL":                 {msg.DirRTL(en), "Right to left"},
+		"TimeZoneLabel":          {msg.TimeZoneLabel(en), "Time zone"},
+		"TimeZoneHint":           {msg.TimeZoneHint(en), "Scheduled posts use it. For example: Australia/Sydney, Europe/Zagreb or UTC."},
+		"TimeZoneUnknown":        {msg.TimeZoneUnknown(en), "That isn't a time zone this site knows. Use a name such as Europe/Zagreb."},
+		"MathsLabel":             {msg.MathsLabel(en), "Draw maths written as $…$ and $$…$$"},
+		"MathsHint":              {msg.MathsHint(en), `When this is on, write \$ for a dollar sign.`},
+		"SignatureLabel":         {msg.SignatureLabel(en), "Signature"},
+		"SignatureHint":          {msg.SignatureHint(en), "Shown under each post, but not on pages. Markdown works here. Put <!--nosig--> in a post to leave it out there."},
+		"SignatureTooLong":       {msg.SignatureTooLong(en), "The signature can be at most 2,000 characters."},
+		"LookHeading":            {msg.LookHeading(en), "How it looks"},
+		"AccentLabel":            {msg.AccentLabel(en), "Accent colour"},
+		"AccentHint":             {msg.AccentHint(en), "A hue from 0 to 359. 250 is blue."},
+		"AccentOutOfRange":       {msg.AccentOutOfRange(en), "Use a whole number from 0 to 359."},
+		"WidthLabel":             {msg.WidthLabel(en), "Text width"},
+		"WidthNarrow":            {msg.WidthNarrow(en), "Narrow"},
+		"WidthMedium":            {msg.WidthMedium(en), "Medium"},
+		"WidthWide":              {msg.WidthWide(en), "Wide"},
+		"SchemeLabel":            {msg.SchemeLabel(en), "Colours"},
+		"SchemeSystem":           {msg.SchemeSystem(en), "Follow the reader's device"},
+		"SchemeLight":            {msg.SchemeLight(en), "Light"},
+		"SchemeDark":             {msg.SchemeDark(en), "Dark"},
+		"VerificationLabel":      {msg.VerificationLabel(en), "Verification link"},
+		"VerificationHint":       {msg.VerificationHint(en), "The https address of a profile of yours that links back to this blog, such as a Mastodon profile."},
+		"VerificationMalformed":  {msg.VerificationMalformed(en), "Use an https address, such as https://mastodon.example/@you."},
+		"SaveSettingsButton":     {msg.SaveSettingsButton(en), "Save settings"},
+		"Saved":                  {msg.Saved(en), "Saved."},
+		"CSSHeading":             {msg.CSSHeading(en), "Custom CSS"},
+		"CSSHintSafe":            {msg.CSSHintSafe(en), "It styles this blog's pages only. url(), @import and @property are taken out."},
+		"CSSHintRich":            {msg.CSSHintRich(en), "It styles this blog's pages only. url() may load https addresses. @import and @property are taken out."},
+		"CSSUnreadable":          {msg.CSSUnreadable(en, 7), "The CSS can't be read at line 7. Fix it and save again."},
+		"CSSTooLong":             {msg.CSSTooLong(en), "The CSS is too long. It can be at most 64 KB."},
+		"SaveCSSButton":          {msg.SaveCSSButton(en), "Save CSS"},
+		"DeleteBlogLink":         {msg.DeleteBlogLink(en), "Delete this blog"},
+		"DeleteBlogTitle":        {msg.DeleteBlogTitle(en, "notes"), "Delete the blog notes"},
+		"DeleteBlogIntro(1)":     {msg.DeleteBlogIntro(en, 1), "This deletes the blog and its 1 post and page, at once. It can't be undone. Its name stays reserved, and no one can use it again."},
+		"DeleteBlogIntro(4)":     {msg.DeleteBlogIntro(en, 4), "This deletes the blog and its 4 posts and pages, at once. It can't be undone. Its name stays reserved, and no one can use it again."},
+		"DeleteBlogConfirmLabel": {msg.DeleteBlogConfirmLabel(en), "Type the blog's name to confirm"},
+		"DeleteBlogButton":       {msg.DeleteBlogButton(en), "Delete this blog"},
+		"DeleteBlogMismatch":     {msg.DeleteBlogMismatch(en), "That isn't this blog's name."},
+		"AccountBlogStays":       {msg.AccountBlogStays(en), "This blog has your username, so it goes only when your account is deleted."},
+		"BlogDeletedTitle":       {msg.BlogDeletedTitle(en, "notes"), "The blog notes is deleted"},
+		"NewPostButton":          {msg.NewPostButton(en), "New post"},
+		"DraftsHeading":          {msg.DraftsHeading(en), "Drafts"},
+		"ScheduledHeading":       {msg.ScheduledHeading(en), "Scheduled"},
+		"PublishedHeading":       {msg.PublishedHeading(en), "Published"},
+		"PagesHeading":           {msg.PagesHeading(en), "Pages"},
+		"NothingHere":            {msg.NothingHere(en), "Nothing here yet."},
+		"PostSavedOn":            {msg.PostSavedOn(en, "D"), "Last saved D"},
+		"PostPublishedOn":        {msg.PostPublishedOn(en, "D"), "Published D"},
+		"PostScheduledFor":       {msg.PostScheduledFor(en, "D"), "Scheduled for D"},
+		"PostOverdue":            {msg.PostOverdue(en, "D"), "Its time, D, passed while your account was turned off. Publish it, or set a new time."},
+		"PostHasChanges":         {msg.PostHasChanges(en), "Has changes that aren't published"},
+		"EditLink":               {msg.EditLink(en), "Edit"},
+		"PreviewLink":            {msg.PreviewLink(en), "Preview"},
+		// A scheduled time is shown in its blog's zone, named.
+		"DateTimeIn zone": {msg.DateTimeIn(en, at.In(sydney)), "26 November 2026, 14:05 (Australia/Sydney)"},
+		"DateTimeIn UTC":  {msg.DateTimeIn(en, at), "26 November 2026, 03:05 (UTC)"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}

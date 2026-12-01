@@ -603,3 +603,171 @@ func (english) postDate(t time.Time) string { return t.Format("2 January 2006") 
 
 func (english) shareDeadBody() string { return "Ask the person who gave it to you for a new one." }
 func (english) untitled() string      { return "Untitled" }
+
+func (english) blogsLink() string      { return "Your blogs" }
+func (english) blogsTitle() string     { return "Your blogs" }
+func (english) noBlogs() string        { return "You don't have a blog yet." }
+func (english) newBlogHeading() string { return "Make a new blog" }
+func (english) blogNameLabel() string  { return "Blog name" }
+func (english) blogNameFixed() string {
+	return "The name is part of the blog's address. It can't be changed later."
+}
+func (english) blogNameTaken() string        { return "That name is taken. Choose another." }
+func (english) blogNameReserved() string     { return "That name is reserved. Choose another." }
+func (english) makeBlogButton() string       { return "Make the blog" }
+func (english) settingsLink() string         { return "Settings" }
+func (english) postsLink() string            { return "Posts" }
+func (english) blogTitleLabel() string       { return "Title" }
+func (english) blogTitleLength() string      { return "Use 1 to 100 characters." }
+func (english) blogTitleForm() string        { return "The title must be one line of plain text." }
+func (english) blogDescriptionLabel() string { return "Description" }
+func (english) blogDescriptionHint() string {
+	return "A line or two about the blog. Markdown works for links and emphasis."
+}
+
+func (english) descriptionTooLong() string { return "The description can be at most 300 characters." }
+func (english) visibilityLabel() string    { return "Who can read it" }
+func (english) visibilityPublic() string {
+	return "Public: anyone can read it, and it's listed on this site."
+}
+
+func (english) visibilityUnlisted() string {
+	return "Unlisted: anyone with the address can read it. It isn't listed."
+}
+func (english) visibilityPrivate() string  { return "Private: only you, when you're signed in." }
+func (english) visibilityPassword() string { return "Password: readers type a password you choose." }
+func (english) blogPasswordLabel() string  { return "Blog password" }
+func (english) blogPasswordHint() string {
+	return "At least 15 characters. Give it only to the people you want to read the blog."
+}
+func (english) blogPasswordKept() string { return "Leave this empty to keep the current password." }
+func (english) blogPasswordRequired() string {
+	return "A blog that asks for a password needs one. Choose it here."
+}
+func (english) formatLabel() string       { return "Layout" }
+func (english) formatBlog() string        { return "Blog: newest posts first, with dates" }
+func (english) formatNovel() string       { return "Novel: oldest posts first, without dates" }
+func (english) formatNotebook() string    { return "Notebook: newest posts first, without dates" }
+func (english) postLanguageLabel() string { return "Language of new posts" }
+func (english) languageHint() string      { return "A language tag, such as en, fa or pt-BR." }
+func (english) languageMalformed() string { return "Use a language tag, such as en, fa or pt-BR." }
+func (english) directionLabel() string    { return "Writing direction" }
+func (english) dirAuto() string           { return "Automatic" }
+func (english) dirLTR() string            { return "Left to right" }
+func (english) dirRTL() string            { return "Right to left" }
+func (english) timeZoneLabel() string     { return "Time zone" }
+func (english) timeZoneHint() string {
+	return "Scheduled posts use it. For example: Australia/Sydney, Europe/Zagreb or UTC."
+}
+
+func (english) timeZoneUnknown() string {
+	return "That isn't a time zone this site knows. Use a name such as Europe/Zagreb."
+}
+func (english) mathsLabel() string     { return "Draw maths written as $…$ and $$…$$" }
+func (english) mathsHint() string      { return `When this is on, write \$ for a dollar sign.` }
+func (english) signatureLabel() string { return "Signature" }
+func (english) signatureHint() string {
+	return "Shown under each post, but not on pages. Markdown works here. Put <!--nosig--> in a post " +
+		"to leave it out there."
+}
+
+func (english) signatureTooLong() string  { return "The signature can be at most 2,000 characters." }
+func (english) lookHeading() string       { return "How it looks" }
+func (english) accentLabel() string       { return "Accent colour" }
+func (english) accentHint() string        { return "A hue from 0 to 359. 250 is blue." }
+func (english) accentOutOfRange() string  { return "Use a whole number from 0 to 359." }
+func (english) widthLabel() string        { return "Text width" }
+func (english) widthNarrow() string       { return "Narrow" }
+func (english) widthMedium() string       { return "Medium" }
+func (english) widthWide() string         { return "Wide" }
+func (english) schemeLabel() string       { return "Colours" }
+func (english) schemeSystem() string      { return "Follow the reader's device" }
+func (english) schemeLight() string       { return "Light" }
+func (english) schemeDark() string        { return "Dark" }
+func (english) verificationLabel() string { return "Verification link" }
+func (english) verificationHint() string {
+	return "The https address of a profile of yours that links back to this blog, such as a Mastodon " +
+		"profile."
+}
+
+func (english) verificationMalformed() string {
+	return "Use an https address, such as https://mastodon.example/@you."
+}
+func (english) saveSettingsButton() string { return "Save settings" }
+func (english) saved() string              { return "Saved." }
+func (english) cssHeading() string         { return "Custom CSS" }
+func (english) cssHintSafe() string {
+	return "It styles this blog's pages only. url(), @import and @property are taken out."
+}
+
+func (english) cssHintRich() string {
+	return "It styles this blog's pages only. url() may load https addresses. @import and @property " +
+		"are taken out."
+}
+
+func (english) cssTooLong() string             { return "The CSS is too long. It can be at most 64 KB." }
+func (english) saveCSSButton() string          { return "Save CSS" }
+func (english) deleteBlogLink() string         { return "Delete this blog" }
+func (english) deleteBlogConfirmLabel() string { return "Type the blog's name to confirm" }
+func (english) deleteBlogButton() string       { return "Delete this blog" }
+func (english) deleteBlogMismatch() string     { return "That isn't this blog's name." }
+func (english) accountBlogStays() string {
+	return "This blog has your username, so it goes only when your account is deleted."
+}
+func (english) newPostButton() string    { return "New post" }
+func (english) draftsHeading() string    { return "Drafts" }
+func (english) scheduledHeading() string { return "Scheduled" }
+func (english) publishedHeading() string { return "Published" }
+func (english) pagesHeading() string     { return "Pages" }
+func (english) nothingHere() string      { return "Nothing here yet." }
+func (english) postHasChanges() string   { return "Has changes that aren't published" }
+func (english) editLink() string         { return "Edit" }
+func (english) previewLink() string      { return "Preview" }
+
+// dateTimeIn is DateTimeIn's form: 26 November 2026, 14:05
+// (Australia/Sydney), in t's own zone.
+func (english) dateTimeIn(t time.Time) string {
+	return t.Format("2 January 2006, 15:04") + " (" + t.Location().String() + ")"
+}
+
+func (english) blogPostCount(n int, f plural.Form) string {
+	word := "posts"
+	if f == plural.One {
+		word = "post"
+	}
+	return strconv.Itoa(n) + " " + word
+}
+
+func (english) blogLimit(n int, f plural.Form) string {
+	word := "blogs"
+	if f == plural.One {
+		word = "blog"
+	}
+	return "You have " + strconv.Itoa(n) + " " + word + ", as many as this site allows."
+}
+
+func (english) blogSettingsTitle(title string) string { return "Settings for " + title }
+
+func (english) cssUnreadable(line int) string {
+	return "The CSS can't be read at line " + strconv.Itoa(line) + ". Fix it and save again."
+}
+
+func (english) deleteBlogTitle(name string) string { return "Delete the blog " + name }
+
+func (english) deleteBlogIntro(n int, f plural.Form) string {
+	words := "posts and pages"
+	if f == plural.One {
+		words = "post and page"
+	}
+	return "This deletes the blog and its " + strconv.Itoa(n) + " " + words + ", at once. It can't be undone. " +
+		"Its name stays reserved, and no one can use it again."
+}
+
+func (english) blogDeletedTitle(name string) string { return "The blog " + name + " is deleted" }
+func (english) postSavedOn(date string) string      { return "Last saved " + date }
+func (english) postPublishedOn(date string) string  { return "Published " + date }
+func (english) postScheduledFor(date string) string { return "Scheduled for " + date }
+
+func (english) postOverdue(date string) string {
+	return "Its time, " + date + ", passed while your account was turned off. Publish it, or set a new time."
+}

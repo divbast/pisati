@@ -29,7 +29,7 @@ import (
 //     page to come back to once the visitor has confirmed it is them as
 //     next (returnPage), and Cache-Control: no-store;
 //   - *app.Invalid: 400, saying which rule its Reason names, and never
-//     what was sent;
+//     what was sent; for CSS that can't be read, the line it stops at;
 //   - *app.Conflict: 409;
 //   - *app.RateLimited: 429, with Retry-After its whole seconds.
 //
@@ -55,7 +55,11 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	case *app.StepUpRequired:
 		s.redirectToConfirm(w, r)
 	case *app.Invalid:
-		s.problem(w, r, http.StatusBadRequest, msg.InvalidTitle(l), msg.InvalidReason(l, e.Reason))
+		reason := msg.InvalidReason(l, e.Reason)
+		if e.Field == app.FieldCSS && e.Reason == app.Malformed && e.Line > 0 {
+			reason = msg.CSSUnreadable(l, e.Line)
+		}
+		s.problem(w, r, http.StatusBadRequest, msg.InvalidTitle(l), reason)
 	case *app.Conflict:
 		s.problem(w, r, http.StatusConflict, msg.ConflictTitle(l), msg.ConflictBody(l))
 	case *app.RateLimited:

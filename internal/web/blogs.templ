@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// blogsContent is the list of the account's blogs: each blog's title, its
+// name and how many posts it has, with its links to its posts and its
+// settings, each described by the blog's title; or, with none, that the
+// account has none. Then the plain form that makes a blog: its name, with
+// what was wrong with it beside the field, the username's rules and that
+// the name stays as hints, and the button.
+templ blogsContent(l msg.Lang, v blogsView) {
+	<h1>{ msg.BlogsTitle(l) }</h1>
+	if len(v.blogs) == 0 {
+		<p>{ msg.NoBlogs(l) }</p>
+	} else {
+		<ul>
+			for _, b := range v.blogs {
+				<li>
+					<p id={ "blog-" + b.id }><strong>{ b.title }</strong> ({ b.name })</p>
+					<p>{ b.count }</p>
+					<p>
+						<a href={ templ.SafeURL(b.posts) } aria-describedby={ "blog-" + b.id }>{ msg.PostsLink(l) }</a>
+						<a href={ templ.SafeURL(b.settings) } aria-describedby={ "blog-" + b.id }>{ msg.SettingsLink(l) }</a>
+					</p>
+				</li>
+			}
+		</ul>
+	}
+	<section aria-labelledby="new-blog-heading">
+		<h2 id="new-blog-heading">{ msg.NewBlogHeading(l) }</h2>
+		<form method="post" action={ templ.SafeURL(blogsPath) }>
+			<div>
+				<label for={ blogNameID }>{ msg.BlogNameLabel(l) }</label>
+				@fieldProblem(blogNameID+"-error", v.problem)
+				<input
+					id={ blogNameID }
+					name={ string(blogNameField) }
+					type="text"
+					autocomplete="off"
+					autocapitalize="none"
+					spellcheck="false"
+					required
+					aria-describedby={ v.describedBy(l) }
+					if v.problem != "" {
+						aria-invalid="true"
+					}
+					if v.typed != "" {
+						value={ v.typed }
+					}
+				/>
+				if v.hinted(l) {
+					<p id={ blogNameID + "-hint" }>{ msg.UsernameHint(l) }</p>
+				}
+				<p id={ blogNameID + "-fixed" }>{ msg.BlogNameFixed(l) }</p>
+			</div>
+			<button type="submit">{ msg.MakeBlogButton(l) }</button>
+		</form>
+	</section>
+}

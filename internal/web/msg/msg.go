@@ -826,3 +826,305 @@ func ShareDeadBody(l Lang) string { return l.text().shareDeadBody() }
 
 // Untitled stands for the title of a post or page that has none.
 func Untitled(l Lang) string { return l.text().untitled() }
+
+// BlogsLink is the account page's link to the list of the account's blogs.
+func BlogsLink(l Lang) string { return l.text().blogsLink() }
+
+// BlogsTitle is the name and heading of the list of the account's blogs.
+func BlogsTitle(l Lang) string { return l.text().blogsTitle() }
+
+// NoBlogs says the account has no blog.
+func NoBlogs(l Lang) string { return l.text().noBlogs() }
+
+// NewBlogHeading heads the form that makes a blog.
+func NewBlogHeading(l Lang) string { return l.text().newBlogHeading() }
+
+// BlogNameLabel labels the field a new blog's name is typed in.
+func BlogNameLabel(l Lang) string { return l.text().blogNameLabel() }
+
+// BlogNameFixed says a blog's name is part of its address, and stays.
+func BlogNameFixed(l Lang) string { return l.text().blogNameFixed() }
+
+// BlogNameTaken says the name typed for a new blog is taken.
+func BlogNameTaken(l Lang) string { return l.text().blogNameTaken() }
+
+// BlogNameReserved says the name typed for a new blog is reserved.
+func BlogNameReserved(l Lang) string { return l.text().blogNameReserved() }
+
+// MakeBlogButton is the button that makes a blog.
+func MakeBlogButton(l Lang) string { return l.text().makeBlogButton() }
+
+// SettingsLink is a blog's link to its settings page.
+func SettingsLink(l Lang) string { return l.text().settingsLink() }
+
+// PostsLink is a blog's link to the list of its posts.
+func PostsLink(l Lang) string { return l.text().postsLink() }
+
+// BlogTitleLabel labels a blog's title field.
+func BlogTitleLabel(l Lang) string { return l.text().blogTitleLabel() }
+
+// BlogTitleLength says how long a blog's title may be: its hint, and its
+// refusal.
+func BlogTitleLength(l Lang) string { return l.text().blogTitleLength() }
+
+// BlogTitleForm says a blog's title must be one line of plain text.
+func BlogTitleForm(l Lang) string { return l.text().blogTitleForm() }
+
+// BlogDescriptionLabel labels a blog's description field.
+func BlogDescriptionLabel(l Lang) string { return l.text().blogDescriptionLabel() }
+
+// BlogDescriptionHint says what a blog's description is, and that Markdown
+// works in it.
+func BlogDescriptionHint(l Lang) string { return l.text().blogDescriptionHint() }
+
+// DescriptionTooLong says a blog's description is too long.
+func DescriptionTooLong(l Lang) string { return l.text().descriptionTooLong() }
+
+// VisibilityLabel names the choice of who can read a blog.
+func VisibilityLabel(l Lang) string { return l.text().visibilityLabel() }
+
+// VisibilityPublic is the choice of a public blog.
+func VisibilityPublic(l Lang) string { return l.text().visibilityPublic() }
+
+// VisibilityUnlisted is the choice of an unlisted blog.
+func VisibilityUnlisted(l Lang) string { return l.text().visibilityUnlisted() }
+
+// VisibilityPrivate is the choice of a private blog.
+func VisibilityPrivate(l Lang) string { return l.text().visibilityPrivate() }
+
+// VisibilityPassword is the choice of a blog its readers type a password
+// for.
+func VisibilityPassword(l Lang) string { return l.text().visibilityPassword() }
+
+// BlogPasswordLabel labels the field of the password a blog's readers
+// type.
+func BlogPasswordLabel(l Lang) string { return l.text().blogPasswordLabel() }
+
+// BlogPasswordHint says how long a blog's password must be, and whom to
+// give it.
+func BlogPasswordHint(l Lang) string { return l.text().blogPasswordHint() }
+
+// BlogPasswordKept says an empty password field keeps the blog's password.
+func BlogPasswordKept(l Lang) string { return l.text().blogPasswordKept() }
+
+// BlogPasswordRequired says a blog that asks for a password needs one.
+func BlogPasswordRequired(l Lang) string { return l.text().blogPasswordRequired() }
+
+// FormatLabel names the choice of a blog's layout.
+func FormatLabel(l Lang) string { return l.text().formatLabel() }
+
+// FormatBlog is the blog layout.
+func FormatBlog(l Lang) string { return l.text().formatBlog() }
+
+// FormatNovel is the novel layout.
+func FormatNovel(l Lang) string { return l.text().formatNovel() }
+
+// FormatNotebook is the notebook layout.
+func FormatNotebook(l Lang) string { return l.text().formatNotebook() }
+
+// PostLanguageLabel labels the field of the language a blog's new posts
+// are in.
+func PostLanguageLabel(l Lang) string { return l.text().postLanguageLabel() }
+
+// LanguageHint says what a language tag looks like.
+func LanguageHint(l Lang) string { return l.text().languageHint() }
+
+// LanguageMalformed says the language typed is not a language tag.
+func LanguageMalformed(l Lang) string { return l.text().languageMalformed() }
+
+// DirectionLabel names the choice of a blog's writing direction.
+func DirectionLabel(l Lang) string { return l.text().directionLabel() }
+
+// DirAuto is the automatic writing direction.
+func DirAuto(l Lang) string { return l.text().dirAuto() }
+
+// DirLTR is the left-to-right writing direction.
+func DirLTR(l Lang) string { return l.text().dirLTR() }
+
+// DirRTL is the right-to-left writing direction.
+func DirRTL(l Lang) string { return l.text().dirRTL() }
+
+// TimeZoneLabel labels a blog's time zone field.
+func TimeZoneLabel(l Lang) string { return l.text().timeZoneLabel() }
+
+// TimeZoneHint says what a blog's time zone is for, with examples.
+func TimeZoneHint(l Lang) string { return l.text().timeZoneHint() }
+
+// TimeZoneUnknown says the time zone typed is not one the site knows.
+func TimeZoneUnknown(l Lang) string { return l.text().timeZoneUnknown() }
+
+// MathsLabel labels the box that has a blog draw maths.
+func MathsLabel(l Lang) string { return l.text().mathsLabel() }
+
+// MathsHint says how to write a dollar sign while maths is drawn.
+func MathsHint(l Lang) string { return l.text().mathsHint() }
+
+// SignatureLabel labels a blog's signature field.
+func SignatureLabel(l Lang) string { return l.text().signatureLabel() }
+
+// SignatureHint says where a blog's signature is shown, and how a post
+// leaves it out.
+func SignatureHint(l Lang) string { return l.text().signatureHint() }
+
+// SignatureTooLong says a blog's signature is too long.
+func SignatureTooLong(l Lang) string { return l.text().signatureTooLong() }
+
+// LookHeading heads the settings of how a blog looks.
+func LookHeading(l Lang) string { return l.text().lookHeading() }
+
+// AccentLabel labels the field of a blog's accent hue.
+func AccentLabel(l Lang) string { return l.text().accentLabel() }
+
+// AccentHint says what a blog's accent hue is.
+func AccentHint(l Lang) string { return l.text().accentHint() }
+
+// AccentOutOfRange says the hue typed is not a whole number from 0 to 359.
+func AccentOutOfRange(l Lang) string { return l.text().accentOutOfRange() }
+
+// WidthLabel names the choice of how wide a blog's text runs.
+func WidthLabel(l Lang) string { return l.text().widthLabel() }
+
+// WidthNarrow is the narrow text width.
+func WidthNarrow(l Lang) string { return l.text().widthNarrow() }
+
+// WidthMedium is the medium text width.
+func WidthMedium(l Lang) string { return l.text().widthMedium() }
+
+// WidthWide is the wide text width.
+func WidthWide(l Lang) string { return l.text().widthWide() }
+
+// SchemeLabel names the choice of a blog's colours.
+func SchemeLabel(l Lang) string { return l.text().schemeLabel() }
+
+// SchemeSystem is the colours of the reader's device.
+func SchemeSystem(l Lang) string { return l.text().schemeSystem() }
+
+// SchemeLight is the light colours.
+func SchemeLight(l Lang) string { return l.text().schemeLight() }
+
+// SchemeDark is the dark colours.
+func SchemeDark(l Lang) string { return l.text().schemeDark() }
+
+// VerificationLabel labels a blog's verification link field.
+func VerificationLabel(l Lang) string { return l.text().verificationLabel() }
+
+// VerificationHint says what a blog's verification link is.
+func VerificationHint(l Lang) string { return l.text().verificationHint() }
+
+// VerificationMalformed says the verification link typed is not an https
+// address.
+func VerificationMalformed(l Lang) string { return l.text().verificationMalformed() }
+
+// SaveSettingsButton is the button that saves a blog's settings.
+func SaveSettingsButton(l Lang) string { return l.text().saveSettingsButton() }
+
+// Saved says a blog's settings, or its CSS, are saved.
+func Saved(l Lang) string { return l.text().saved() }
+
+// CSSHeading heads a blog's custom CSS.
+func CSSHeading(l Lang) string { return l.text().cssHeading() }
+
+// CSSHintSafe says what a blog's CSS styles, and what is taken out of it,
+// for a writer of the safe set.
+func CSSHintSafe(l Lang) string { return l.text().cssHintSafe() }
+
+// CSSHintRich says what a blog's CSS styles, and what is taken out of it,
+// for a trusted writer.
+func CSSHintRich(l Lang) string { return l.text().cssHintRich() }
+
+// CSSTooLong says a blog's CSS is too long.
+func CSSTooLong(l Lang) string { return l.text().cssTooLong() }
+
+// SaveCSSButton is the button that saves a blog's CSS.
+func SaveCSSButton(l Lang) string { return l.text().saveCSSButton() }
+
+// DeleteBlogLink is a blog's link to the page that deletes it.
+func DeleteBlogLink(l Lang) string { return l.text().deleteBlogLink() }
+
+// DeleteBlogConfirmLabel labels the field a blog's name is typed in, to
+// confirm its deletion.
+func DeleteBlogConfirmLabel(l Lang) string { return l.text().deleteBlogConfirmLabel() }
+
+// DeleteBlogButton is the button that deletes a blog.
+func DeleteBlogButton(l Lang) string { return l.text().deleteBlogButton() }
+
+// DeleteBlogMismatch says the name typed is not the blog's.
+func DeleteBlogMismatch(l Lang) string { return l.text().deleteBlogMismatch() }
+
+// AccountBlogStays says the blog named after the account goes only with
+// the account.
+func AccountBlogStays(l Lang) string { return l.text().accountBlogStays() }
+
+// NewPostButton is a blog's link to the pad of a new post.
+func NewPostButton(l Lang) string { return l.text().newPostButton() }
+
+// DraftsHeading heads a blog's draft posts.
+func DraftsHeading(l Lang) string { return l.text().draftsHeading() }
+
+// ScheduledHeading heads a blog's scheduled posts.
+func ScheduledHeading(l Lang) string { return l.text().scheduledHeading() }
+
+// PublishedHeading heads a blog's published posts.
+func PublishedHeading(l Lang) string { return l.text().publishedHeading() }
+
+// PagesHeading heads a blog's pages.
+func PagesHeading(l Lang) string { return l.text().pagesHeading() }
+
+// NothingHere says a list of posts is empty.
+func NothingHere(l Lang) string { return l.text().nothingHere() }
+
+// PostHasChanges says a post has changes its readers do not see.
+func PostHasChanges(l Lang) string { return l.text().postHasChanges() }
+
+// EditLink is a post's link to its pad.
+func EditLink(l Lang) string { return l.text().editLink() }
+
+// PreviewLink is a post's link to its preview.
+func PreviewLink(l Lang) string { return l.text().previewLink() }
+
+// DateTimeIn is a moment as pages show a scheduled time: its day, month
+// and year, and its hours and minutes, in the time zone t carries, which
+// is its blog's, named, as in 26 November 2026, 14:05 (Australia/Sydney).
+func DateTimeIn(l Lang, t time.Time) string { return l.text().dateTimeIn(t) }
+
+// BlogPostCount says how many posts a blog has, n, in the plural form n
+// takes.
+func BlogPostCount(l Lang, n int) string { return l.text().blogPostCount(n, l.form(n)) }
+
+// BlogLimit says the account has n blogs, as many as the site allows, in
+// the plural form n takes.
+func BlogLimit(l Lang, n int) string { return l.text().blogLimit(n, l.form(n)) }
+
+// BlogSettingsTitle is the name and heading of the settings page of the
+// blog titled title.
+func BlogSettingsTitle(l Lang, title string) string { return l.text().blogSettingsTitle(title) }
+
+// CSSUnreadable says a blog's CSS can't be read at line, and to fix it.
+func CSSUnreadable(l Lang, line int) string { return l.text().cssUnreadable(line) }
+
+// DeleteBlogTitle is the name and heading of the page that deletes the
+// blog named name.
+func DeleteBlogTitle(l Lang, name string) string { return l.text().deleteBlogTitle(name) }
+
+// DeleteBlogIntro says what deleting a blog with n posts and pages does,
+// in the plural form n takes, and that it cannot be undone.
+func DeleteBlogIntro(l Lang, n int) string { return l.text().deleteBlogIntro(n, l.form(n)) }
+
+// BlogDeletedTitle is the name and heading of the page a blog's deletion
+// answers with, the blog named name.
+func BlogDeletedTitle(l Lang, name string) string { return l.text().blogDeletedTitle(name) }
+
+// PostSavedOn says when a post was last saved, date, as DateTime gives it.
+func PostSavedOn(l Lang, date string) string { return l.text().postSavedOn(date) }
+
+// PostPublishedOn says when a post was published, date, as DateTime gives
+// it.
+func PostPublishedOn(l Lang, date string) string { return l.text().postPublishedOn(date) }
+
+// PostScheduledFor says when a post is to be published, date, as
+// DateTimeIn gives it.
+func PostScheduledFor(l Lang, date string) string { return l.text().postScheduledFor(date) }
+
+// PostOverdue says a scheduled post's time, date, as DateTimeIn gives it,
+// passed while the account was turned off, and what to do.
+func PostOverdue(l Lang, date string) string { return l.text().postOverdue(date) }

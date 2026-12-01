@@ -536,6 +536,24 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "GET "+accountDeletePath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.deletePage)))
 	s.Route(mux, "POST "+accountDeletePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.deletePost)))
+	// A writer's blogs: the list, whose form makes one, each blog's
+	// settings and custom CSS, and its deletion, which asks for a fresh
+	// step-up, are cross-origin isolated; the list of a blog's posts is
+	// not, as the pad and the preview it links to are not. Each is the
+	// account's alone, so no cache keeps it.
+	s.Route(mux, "GET "+blogsPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.blogsPage)))
+	s.Route(mux, "POST "+blogsPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit, storeNothing(http.HandlerFunc(s.makeBlog)))
+	s.Route(mux, "GET "+blogPattern, &SignedIn{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.blogPostsPage)))
+	s.Route(mux, "GET "+blogSettingsPattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.blogSettingsPage)))
+	s.Route(mux, "POST "+blogSettingsPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.saveBlogSettings)))
+	s.Route(mux, "POST "+blogCSSPattern, &SignedIn{}, httpx.Isolated, httpx.CSSLimit,
+		storeNothing(http.HandlerFunc(s.saveBlogCSS)))
+	s.Route(mux, "GET "+blogDeletePattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.blogDeletePage)))
+	s.Route(mux, "POST "+blogDeletePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.deleteBlog)))
 	// A post in its blog's layout: the writer's preview, which no cache
 	// keeps, and a share link's, whose token Route hides, each with a
 	// limiter of its own, as each may draw maths. Neither is cross-origin

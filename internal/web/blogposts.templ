@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// blogPostsContent is the list of a blog's posts: the blog's title; the
+// links to a new post's pad and to the blog's settings; then each group
+// under its heading, or that it has nothing yet. Each post shows its
+// title, when it was saved, published or is to be, or that its time passed
+// while the account was off, whether it has changes its readers do not
+// see, and its links to its pad and its preview, each described by its
+// title.
+templ blogPostsContent(l msg.Lang, v blogPostsView) {
+	<h1>{ v.title }</h1>
+	<p>
+		<a href={ templ.SafeURL(v.newPost) }>{ msg.NewPostButton(l) }</a>
+		<a href={ templ.SafeURL(v.settings) }>{ msg.SettingsLink(l) }</a>
+	</p>
+	for _, g := range v.groups {
+		<section aria-labelledby={ g.id + "-heading" }>
+			<h2 id={ g.id + "-heading" }>{ g.heading }</h2>
+			if len(g.items) == 0 {
+				<p>{ msg.NothingHere(l) }</p>
+			} else {
+				<ul>
+					for _, p := range g.items {
+						<li>
+							<p id={ "post-" + p.id }><strong>{ p.title }</strong></p>
+							<p>{ p.when }</p>
+							if p.changed {
+								<p>{ msg.PostHasChanges(l) }</p>
+							}
+							<p>
+								<a href={ templ.SafeURL(p.edit) } aria-describedby={ "post-" + p.id }>{ msg.EditLink(l) }</a>
+								<a href={ templ.SafeURL(p.preview) } aria-describedby={ "post-" + p.id }>{ msg.PreviewLink(l) }</a>
+							</p>
+						</li>
+					}
+				</ul>
+			}
+		</section>
+	}
+}

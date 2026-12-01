@@ -37,6 +37,9 @@ type route struct {
 	contentType string
 }
 
+// aBlog is a blog's public ID, which no blog holds.
+const aBlog = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
+
 // siteRoutes is every route the site serves, as NewSite declares them.
 var siteRoutes = []route{
 	{method: http.MethodGet, target: "/", pattern: "/{$}"},
@@ -129,6 +132,20 @@ var siteRoutes = []route{
 	{method: http.MethodPost, target: "/account/export", pattern: "/account/export", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/account/delete", pattern: "/account/delete", isolated: true},
 	{method: http.MethodPost, target: "/account/delete", pattern: "/account/delete", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/blogs", pattern: "/blogs", isolated: true},
+	{method: http.MethodPost, target: "/blogs", pattern: "/blogs", isolated: true, limit: httpx.FormLimit},
+	{method: http.MethodGet, target: "/blogs/" + aBlog, pattern: "/blogs/{blog}"},
+	{method: http.MethodGet, target: "/blogs/" + aBlog + "/settings", pattern: "/blogs/{blog}/settings", isolated: true},
+	{
+		method: http.MethodPost, target: "/blogs/" + aBlog + "/settings", pattern: "/blogs/{blog}/settings", isolated: true,
+		limit: httpx.FormLimit,
+	},
+	{method: http.MethodPost, target: "/blogs/" + aBlog + "/css", pattern: "/blogs/{blog}/css", isolated: true, limit: httpx.CSSLimit},
+	{method: http.MethodGet, target: "/blogs/" + aBlog + "/delete", pattern: "/blogs/{blog}/delete", isolated: true},
+	{
+		method: http.MethodPost, target: "/blogs/" + aBlog + "/delete", pattern: "/blogs/{blog}/delete", isolated: true,
+		limit: httpx.FormLimit,
+	},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
 	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
 }
