@@ -58,8 +58,10 @@ type autosaveRefused struct {
 // autosaveNew saves a new post of the blog the path names, under its
 // pad's draft key, as createPost does, writing the working copy alone: a
 // copy the key's post holds another of is sent as an edit of that post,
-// on the version the key made it at, so that a newer copy from the same
-// page, its first answer lost, saves. It answers as answerAutosave does.
+// on the version the form names, or else the version the key made it at,
+// so that a newer copy from the same page, its first answer lost, saves,
+// and one sent on the version a 409 gave it, as Keep mine sends it, saves
+// too. It answers as answerAutosave does.
 func (s *Site) autosaveNew(w http.ResponseWriter, r *http.Request) {
 	blogID, ok := s.blogOf(w, r)
 	if !ok {
@@ -74,10 +76,20 @@ func (s *Site) autosaveNew(w http.ResponseWriter, r *http.Request) {
 		s.refuseAutosave(w, r, http.StatusBadRequest, draftField, msg.InvalidReason(msg.English, app.Malformed))
 		return
 	}
+	// The key made its post at version 1, with this page's first copy.
+	base := post.Version(1)
+	if v := form.Get(string(versionField)); v != "" {
+		n, err := strconv.ParseUint(v, 10, 64)
+		if err != nil {
+			s.refuseAutosave(w, r, http.StatusBadRequest, versionField, msg.InvalidReason(msg.English, app.Malformed))
+			return
+		}
+		base = post.Version(n)
+	}
 	sess, _ := SessionFrom(r.Context())
 	id, res, err := s.posts.Create(r.Context(), sess, blogID, key, e, app.HowAutosave)
 	if _, stale := res.(*app.Stale); err == nil && stale {
-		res, err = s.posts.Save(r.Context(), sess, id, 1, e, app.HowAutosave)
+		res, err = s.posts.Save(r.Context(), sess, id, base, e, app.HowAutosave)
 	}
 	if err != nil {
 		s.autosaveFailed(w, r, err, func(ctx context.Context) string {
@@ -157,11 +169,11 @@ func (s *Site) answerAutosave(w http.ResponseWriter, r *http.Request, id account
 	l := msg.English
 	switch res := res.(type) {
 	case *app.Saved:
-		s.writeJSON(w, r, http.StatusOK, autosaved{
+		writeJSON(s, w, r, http.StatusOK, autosaved{
 			Version: uint64(res.Version), Saved: msg.DateTime(l, res.At), Post: id.String(),
 		})
 	case *app.Stale:
-		s.writeJSON(w, r, http.StatusConflict, autosaveStale{
+		writeJSON(s, w, r, http.StatusConflict, autosaveStale{
 			Version: uint64(res.Theirs.Version), Title: res.Theirs.Title, Text: res.Theirs.Text,
 			Saved: msg.DateTime(l, res.Theirs.Saved),
 		})
@@ -206,11 +218,17 @@ func (s *Site) autosaveFailed(w http.ResponseWriter, r *http.Request, err error,
 // refuseAutosave answers with status and, in JSON, the field at fault and
 // problem, what the pad says of it.
 func (s *Site) refuseAutosave(w http.ResponseWriter, r *http.Request, status int, field app.Field, problem string) {
-	s.writeJSON(w, r, status, autosaveRefused{Field: string(field), Problem: problem})
+	writeJSON(s, w, r, status, autosaveRefused{Field: string(field), Problem: problem})
 }
 
-// writeJSON answers with status and v in JSON.
-func (s *Site) writeJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
+// autosaveAnswer is each body the autosave endpoints answer with.
+type autosaveAnswer interface {
+	autosaved | autosaveStale | autosaveRefused
+}
+
+// writeJSON answers with status and v in JSON, or as s.serverError does
+// when v cannot be written, which none of autosaveAnswer's can fail.
+func writeJSON[T autosaveAnswer](s *Site, w http.ResponseWriter, r *http.Request, status int, v T) {
 	body, err := json.Marshal(v)
 	if err != nil {
 		s.serverError(w, r, fmt.Errorf("an answer could not be written as JSON, which is a bug in Pisati: %w", err))

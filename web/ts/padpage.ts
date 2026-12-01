@@ -7,7 +7,6 @@
 // one request at a time, to the form's data-autosave address, which
 // answers in JSON. A new post is saved under its pad's draft key until the
 // first answer names it; then the pad moves to the post's own address.
-//
 // A save that cannot go keeps the text in the browser (padcopy.ts), and
 // goes again when the browser is back online, and every 30 s while the
 // copy waits. A save based on an older version shows both texts, and the
@@ -20,7 +19,7 @@ import { bodyOf, isRefusal, isSaved, type Saved } from "./padanswer.ts";
 import type { PadBrowser } from "./padbrowser.ts";
 import { hideConflict, isTheirs, showConflict, type Choice, type Theirs } from "./padconflict.ts";
 import { confirmed, copyKey, keep, kept, moveCopy, sameText, type Copy } from "./padcopy.ts";
-import { copyOf, field, formBody, holdSubmits, setValue, setVersion, value } from "./padform.ts";
+import { copyOf, field, fill, formBody, holdSubmits, say, setVersion, value } from "./padform.ts";
 import { holdLock, newerThan, notes, type Note } from "./padtabs.ts";
 import { Repeat } from "./padrepeat.ts";
 import { SaveTimer } from "./padtimer.ts";
@@ -63,6 +62,8 @@ class Pad {
   private queued = false;
   // Set while the writer chooses between two versions, when no save goes.
   private choosing = false;
+  // Set from a save that failed, not offline, until one succeeds.
+  private failing = false;
   private readonly resend: Repeat;
 
   constructor(doc: Document, form: HTMLFormElement, browser: PadBrowser) {
@@ -72,13 +73,12 @@ class Pad {
     this.post = form.dataset["post"] ?? "";
     this.draft = value(form, "draft");
     this.note = notes((words) => {
-      this.say("[data-pad-note]", words);
+      say(this.doc, "[data-pad-note]", words);
     });
-    const save = (): void => {
-      this.save();
-    };
-    this.timer = new SaveTimer(save, autosaveDelay, autosaveCap);
-    this.resend = new Repeat(save, resendEvery);
+    this.timer = new SaveTimer(this.save.bind(this), autosaveDelay, autosaveCap);
+    this.resend = new Repeat(() => {
+      this.retry();
+    }, resendEvery);
     const shown = doc.querySelector<HTMLElement>("[data-word-count]");
     this.words = shown === null ? undefined : new WordCount(shown, form, doc.documentElement.lang);
   }
@@ -93,9 +93,7 @@ class Pad {
     });
     holdSubmits(this.form, () => this.inFlight, settled);
     this.browser.onOnline(() => {
-      if (this.held !== undefined) {
-        this.save();
-      }
+      this.retry();
     });
     this.browser.channel.listen((message) => {
       if (newerThan(message, this.post, Number(value(this.form, "version")))) {
@@ -107,20 +105,20 @@ class Pad {
     this.restore();
   }
 
+  /** Sends this tab's copy again; with none, as after Keep the other one, nothing. */
+  private retry(): void {
+    if (this.held !== undefined) {
+      this.save();
+    }
+  }
+
   /** The words of the form's data- attribute name, "" for none. */
   private phrase(name: string): string {
     return this.form.dataset[name] ?? "";
   }
 
-  private say(selector: string, words: string): void {
-    const found = this.doc.querySelector(selector);
-    if (found !== null) {
-      found.textContent = words;
-    }
-  }
-
   private status(words: string): void {
-    this.say("[data-pad-status]", words);
+    say(this.doc, "[data-pad-status]", words);
   }
 
   private count(): void {
@@ -135,6 +133,13 @@ class Pad {
 
   private key(): string {
     return copyKey(this.post, this.draft);
+  }
+
+  /** Drops this tab's copy, a save of copy confirmed or not wanted. */
+  private release(copy: Copy): void {
+    confirmed(this.browser.store, this.key(), copy);
+    this.held = undefined;
+    this.resend.stop();
   }
 
   /** Keeps sent in the browser as this tab's copy. */
@@ -164,7 +169,9 @@ class Pad {
       this.hold(sent);
     }
     this.inFlight = true;
-    this.status(this.phrase("saving"));
+    if (!this.failing) {
+      this.status(this.phrase("saving"));
+    }
     void this.send(body, sent).finally(() => {
       this.inFlight = false;
       if (this.queued) {
@@ -200,11 +207,12 @@ class Pad {
     } else if (response.status >= 400 && response.status < 500 && isRefusal(answer)) {
       this.hold(sent);
       this.status("");
-      this.say("[data-pad-problem]", answer.problem);
+      say(this.doc, "[data-pad-problem]", answer.problem);
     } else {
       // Any other answer, the sign-in page's redirect or the server
       // failing among them, saved nothing: the copy waits, and goes again.
-      this.wait(sent, "");
+      this.failing = true;
+      this.wait(sent, this.phrase("notSavedYet"));
     }
   }
 
@@ -213,13 +221,12 @@ class Pad {
       this.moveTo(answer.post);
     }
     setVersion(this.doc, this.form, String(answer.version));
+    this.failing = false;
     this.status(this.phrase("savedAt").replace("{date}", answer.saved));
-    this.say("[data-pad-problem]", "");
+    say(this.doc, "[data-pad-problem]", "");
     this.note(this.phrase("newerElsewhere"), false);
     if (this.held !== undefined && sameText(this.held, sent)) {
-      confirmed(this.browser.store, this.key(), sent);
-      this.held = undefined;
-      this.resend.stop();
+      this.release(sent);
     }
     this.browser.channel.send({ post: this.post, version: answer.version });
   }
@@ -245,11 +252,7 @@ class Pad {
       return;
     }
     this.held = copy;
-    setValue(this.form, "post-title", copy.title);
-    setValue(this.form, "text", copy.text);
-    if (copy.version !== "") {
-      setVersion(this.doc, this.form, copy.version);
-    }
+    fill(this.doc, this.form, copy);
     this.count();
     this.save();
   }
@@ -280,19 +283,17 @@ class Pad {
    */
   private choose(theirs: Theirs, choice: Choice): void {
     this.choosing = false;
-    setVersion(this.doc, this.form, String(theirs.version));
     if (choice === "theirs") {
-      setValue(this.form, "post-title", theirs.title);
-      setValue(this.form, "text", theirs.text);
+      fill(this.doc, this.form, { ...theirs, version: String(theirs.version) });
       if (this.held !== undefined) {
-        confirmed(this.browser.store, this.key(), this.held);
-        this.held = undefined;
+        this.release(this.held);
       }
       this.status(this.phrase("savedAt").replace("{date}", theirs.saved));
       this.count();
     }
     field(this.form, "text")?.focus();
     if (choice === "mine") {
+      setVersion(this.doc, this.form, String(theirs.version));
       this.save();
     }
   }

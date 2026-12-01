@@ -160,6 +160,7 @@ it("shows both texts on 409 and keeps the copy", async () => {
   type("Mine, typed here.");
   await vi.advanceTimersByTimeAsync(autosaveDelay);
   expect(panel().hidden).toBe(false);
+  expect(panel().getAttribute("aria-labelledby")).toBe("pad-conflict-title");
   const heading = panel().querySelector("h2");
   expect(heading?.textContent).toBe(texts.title);
   expect(document.activeElement).toBe(heading);
@@ -187,6 +188,7 @@ it("shows both texts on 409 and keeps the copy", async () => {
   element("[data-pad-conflict] button[value=mine]").click();
   await vi.advanceTimersByTimeAsync(0);
   expect(panel().hidden).toBe(true);
+  expect(panel().hasAttribute("aria-labelledby")).toBe(false);
   expect(f.sent[1]?.fields).toMatchObject({ version: "7", text: "Mine, typed here, and more." });
   expect(f.store.has(copyKey)).toBe(false);
 });

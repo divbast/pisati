@@ -141,13 +141,76 @@ it("shows the refusal's line and keeps the copy", async () => {
   expect(f.store.has(copyKey)).toBe(false);
 });
 
-it("keeps the copy when the answer is no save", async () => {
-  f.answer = () => Promise.resolve(new Response("<!DOCTYPE html>", { status: 429 }));
+// 0 is the sign-in's redirect, which the script does not follow.
+it.each([429, 500, 413, 404, 0])(
+  "keeps the copy when the answer is %d, no save, and says so until one is",
+  async (code) => {
+    f.answer = () =>
+      Promise.resolve(
+        code === 0 ? Response.error() : new Response("<!DOCTYPE html>", { status: code }),
+      );
+    enhancePad(document, f.browser);
+    type(`answered ${String(code)}`);
+    await vi.advanceTimersByTimeAsync(autosaveDelay);
+    expect(status()).toBe(texts.notSavedYet);
+    expect(f.store.get(copyKey)).toContain(`answered ${String(code)}`);
+    await vi.advanceTimersByTimeAsync(resendEvery);
+    expect(f.sent).toHaveLength(2);
+    expect(status()).toBe(texts.notSavedYet);
+    f.answer = saving();
+    await vi.advanceTimersByTimeAsync(resendEvery);
+    expect(status()).toBe("Saved 1 December 2026, 10:04 UTC");
+    expect(f.store.has(copyKey)).toBe(false);
+  },
+);
+
+it("stops sending again once the writer keeps the other text", async () => {
   enhancePad(document, f.browser);
-  type("too fast");
+  f.online = false;
+  type("Mine.");
   await vi.advanceTimersByTimeAsync(autosaveDelay);
-  expect(status()).toBe("");
-  expect(f.store.get(copyKey)).toContain("too fast");
+  f.online = true;
+  f.answer = () =>
+    json(409, { version: 7, title: "", text: "Theirs.", saved: "1 December 2026, 09:59 UTC" });
+  await vi.advanceTimersByTimeAsync(resendEvery);
+  expect(f.sent).toHaveLength(1);
+  element("[data-pad-conflict] button[value=theirs]").click();
+  f.answer = saving();
+  await vi.advanceTimersByTimeAsync(resendEvery * 2);
+  expect(f.sent).toHaveLength(1);
+});
+
+it("removes a new post's copy once the post is named", async () => {
+  render("new");
+  enhancePad(document, f.browser);
+  f.answer = unreachable;
+  type("one");
+  await vi.advanceTimersByTimeAsync(autosaveDelay);
+  const slow = gated(() => json(200, { version: 1, saved: "1 December 2026, 10:01 UTC", post }));
+  f.answer = slow.answer;
+  await vi.advanceTimersByTimeAsync(resendEvery);
+  f.online = false;
+  type("one two");
+  await vi.advanceTimersByTimeAsync(autosaveDelay);
+  slow.release();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.store.has(`pisati-pad:new:${draft}`)).toBe(false);
+  expect(f.store.get(copyKey)).toContain("one two");
+});
+
+it("sends a new post's copy on the version a 409 gave, once the writer keeps it", async () => {
+  render("new");
+  f.answer = () =>
+    json(409, { version: 2, title: "", text: "One. Two.", saved: "1 December 2026, 10:02 UTC" });
+  enhancePad(document, f.browser);
+  type("One. Two. Three.");
+  await vi.advanceTimersByTimeAsync(autosaveDelay);
+  f.answer = () => json(200, { version: 3, saved: "1 December 2026, 10:03 UTC", post });
+  element("[data-pad-conflict] button[value=mine]").click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.sent[1]?.url).toBe(`/blogs/${blog}/autosave`);
+  expect(f.sent[1]?.fields).toMatchObject({ draft, version: "2", text: "One. Two. Three." });
+  expect(f.urls).toEqual([`/posts/${post}/edit`]);
 });
 
 it("waits for a save in flight before the form is sent", async () => {

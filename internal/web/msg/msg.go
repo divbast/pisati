@@ -1288,6 +1288,11 @@ func OtherTab(l Lang) string { return l.text().otherTab() }
 // another tab or on another device.
 func NewerElsewhere(l Lang) string { return l.text().newerElsewhere() }
 
+// NotSavedYet says a save of the pad's text failed for a reason other
+// than being offline, that the text is kept in the browser, and that
+// saving goes on being tried.
+func NotSavedYet(l Lang) string { return l.text().notSavedYet() }
+
 // WordCount says a text has n words, in the plural form n takes.
 func WordCount(l Lang, n int) string { return l.text().wordCount(l.text().number(n), l.form(n)) }
 

@@ -91,6 +91,7 @@ export function showConflict(
     button(doc, "mine", words("keepMine"), choose),
     button(doc, "theirs", words("keepTheirs"), choose),
   );
+  panel.setAttribute("aria-labelledby", heading.id);
   panel.hidden = false;
   heading.focus();
 }
@@ -98,5 +99,6 @@ export function showConflict(
 /** Hides panel, and empties it. */
 export function hideConflict(panel: HTMLElement): void {
   panel.hidden = true;
+  panel.removeAttribute("aria-labelledby");
   panel.replaceChildren();
 }

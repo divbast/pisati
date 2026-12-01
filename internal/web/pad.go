@@ -203,6 +203,7 @@ func padScriptData(l msg.Lang, v padView) templ.Attributes {
 		"data-kept-offline":       msg.KeptOffline(l),
 		"data-other-tab":          msg.OtherTab(l),
 		"data-newer-elsewhere":    msg.NewerElsewhere(l),
+		"data-not-saved-yet":      msg.NotSavedYet(l),
 		"data-two-versions-title": msg.TwoVersionsTitle(l),
 		"data-two-versions-intro": msg.TwoVersionsIntro(l),
 		"data-conflict-theirs":    msg.ConflictTheirs(l, datePlaceholder),

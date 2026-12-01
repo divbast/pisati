@@ -930,3 +930,7 @@ func (english) wordCount(number string, f plural.Form) string {
 
 // number is a count as English shows it: in digits, grouped by commas.
 func (english) number(n int) string { return grouped(n) }
+
+func (english) notSavedYet() string {
+	return "Your text couldn't be saved just now. It's kept in this browser, and saving will be tried again."
+}

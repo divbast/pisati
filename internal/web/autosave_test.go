@@ -204,6 +204,7 @@ func TestPadLoadsItsScript(t *testing.T) {
 			"data-kept-offline":       msg.KeptOffline(l),
 			"data-other-tab":          msg.OtherTab(l),
 			"data-newer-elsewhere":    msg.NewerElsewhere(l),
+			"data-not-saved-yet":      msg.NotSavedYet(l),
 			"data-words-one":          forms["one"],
 			"data-words-other":        forms["other"],
 			"data-two-versions-title": msg.TwoVersionsTitle(l),
@@ -230,5 +231,46 @@ func TestPadLoadsItsScript(t *testing.T) {
 		if n := len(byAttr(doc, "script", "src", "/static/"+padScript)); n != 0 {
 			t.Errorf("%s loads the pad's script", other)
 		}
+	}
+}
+
+// TestAutosaveNewPostOnTheVersionSent: a new post's pad whose first two
+// answers were lost sends its third copy under the draft key, which gets
+// back the post's copy, 409, the writer's own second; sent again on the
+// version that answer gave, as Keep mine sends it, it saves, so the pad
+// is never stuck.
+func TestAutosaveNewPostOnTheVersionSent(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	target := newAutosavePath(uma.blog.PublicID)
+	form := autosaveForm(writeForm())
+	for i, text := range []string{"One.", "One. Two."} {
+		form.Set("text", text)
+		if w := p.post(target, form, uma.cookie); w.Code != http.StatusOK {
+			t.Fatalf("copy %d under the key = %d, want 200; body:\n%s", i+1, w.Code, w.Body.String())
+		}
+	}
+	form.Set("text", "One. Two. Three.")
+	w := p.post(target, form, uma.cookie)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"version":2`) {
+		t.Fatalf("the third copy under the key = %d, want 409 at version 2; body:\n%s", w.Code, w.Body.String())
+	}
+	form.Set("version", "2")
+	w = p.post(target, form, uma.cookie)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"version":3`) {
+		t.Fatalf("the copy sent on version 2 = %d, want 200 at version 3; body:\n%s", w.Code, w.Body.String())
+	}
+	list, err := p.posts.ListBlog(t.Context(), p.session(uma.cookie), uma.blog.PublicID)
+	if err != nil || len(list.Drafts) != 1 {
+		t.Fatalf("the blog has %d drafts (%v), want 1", len(list.Drafts), err)
+	}
+	if got := p.view(uma, list.Drafts[0].PublicID); got.Copy.Text != "One. Two. Three." || got.Copy.Version != 3 {
+		t.Errorf("the post is %+v, want the third copy at version 3", got.Copy)
+	}
+	form.Set("version", "two")
+	if w := p.post(target, form, uma.cookie); w.Code != http.StatusBadRequest {
+		t.Errorf("a version that is no number = %d, want 400", w.Code)
 	}
 }

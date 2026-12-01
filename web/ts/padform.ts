@@ -81,3 +81,20 @@ export function formBody(form: HTMLFormElement): string {
   body.set("do", "autosave");
   return body.toString();
 }
+
+/** Puts copy's title and text in form, and its version when it has one. */
+export function fill(doc: Document, form: HTMLFormElement, copy: Copy): void {
+  setValue(form, "post-title", copy.title);
+  setValue(form, "text", copy.text);
+  if (copy.version !== "") {
+    setVersion(doc, form, copy.version);
+  }
+}
+
+/** Puts words in doc's element selector names, when it has one. */
+export function say(doc: Document, selector: string, words: string): void {
+  const found = doc.querySelector(selector);
+  if (found !== null) {
+    found.textContent = words;
+  }
+}

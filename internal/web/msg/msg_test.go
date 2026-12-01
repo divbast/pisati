@@ -136,6 +136,7 @@ var messages = map[string]func(msg.Lang) string{
 	"KeptOffline":           msg.KeptOffline,
 	"OtherTab":              msg.OtherTab,
 	"NewerElsewhere":        msg.NewerElsewhere,
+	"NotSavedYet":           msg.NotSavedYet,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -999,6 +1000,7 @@ func TestPadTextsApproved(t *testing.T) {
 		"KeptOffline":         {msg.KeptOffline(en), "You're offline. Your text is kept in this browser, and is sent when you're back online."},
 		"OtherTab":            {msg.OtherTab(en), "This post is open in another tab too. Saving in both can lead to two versions."},
 		"NewerElsewhere":      {msg.NewerElsewhere(en), "A newer version was saved in another tab or on another device."},
+		"NotSavedYet":         {msg.NotSavedYet(en), "Your text couldn't be saved just now. It's kept in this browser, and saving will be tried again."},
 		"WordCount(1)":        {msg.WordCount(en, 1), "1 word"},
 		"WordCount(0)":        {msg.WordCount(en, 0), "0 words"},
 		"WordCount(1234)":     {msg.WordCount(en, 1234), "1,234 words"},
@@ -1044,9 +1046,11 @@ func TestWordCountForms(t *testing.T) {
 			t.Errorf("WordCountForms(English)[%q] = %q, want %q", form, got[form], text)
 		}
 	}
-	for n, form := range map[int]string{1: "one", 0: "other", 2: "other", 1234: "other"} {
-		if a, b := msg.WordCount(en, n), strings.Replace(got[form], "{N}", strconv.Itoa(n), 1); n < 1000 && a != b {
-			t.Errorf("WordCount(%d) = %q, and its form %q gives %q", n, a, form, b)
+	for n, c := range map[int]struct{ form, shown string }{
+		1: {"one", "1"}, 0: {"other", "0"}, 2: {"other", "2"}, 1234: {"other", "1,234"},
+	} {
+		if a, b := msg.WordCount(en, n), strings.Replace(got[c.form], "{N}", c.shown, 1); a != b {
+			t.Errorf("WordCount(%d) = %q, and its form %q gives %q", n, a, c.form, b)
 		}
 	}
 }

@@ -38,7 +38,7 @@ templ padContent(l msg.Lang, v padView) {
 	if v.problem != "" {
 		<p role="alert">{ v.problem }</p>
 	}
-	<section hidden data-pad-conflict aria-labelledby="pad-conflict-title"></section>
+	<section hidden data-pad-conflict></section>
 	<form method="post" action={ templ.SafeURL(v.action) } data-pad { padScriptData(l, v)... }>
 		if v.version != "" {
 			<input type="hidden" name={ string(versionField) } value={ v.version }/>

@@ -16,6 +16,8 @@ export const texts = {
     "You're offline. Your text is kept in this browser, and is sent when you're back online.",
   otherTab: "This post is open in another tab too. Saving in both can lead to two versions.",
   newerElsewhere: "A newer version was saved in another tab or on another device.",
+  notSavedYet:
+    "Your text couldn't be saved just now. It's kept in this browser, and saving will be tried again.",
   wordsOne: "{N} word",
   wordsOther: "{N} words",
   title: "Two versions of this post",
@@ -39,6 +41,7 @@ function data(which: "post" | "new"): string {
       data-post="${which === "post" ? post : ""}"
       data-saving="${texts.saving}" data-saved-at="${texts.savedAt}" data-kept-offline="${texts.keptOffline}"
       data-other-tab="${texts.otherTab}" data-newer-elsewhere="${texts.newerElsewhere}"
+      data-not-saved-yet="${texts.notSavedYet}"
       data-words-one="${texts.wordsOne}" data-words-other="${texts.wordsOther}"
       data-two-versions-title="${texts.title}" data-two-versions-intro="${texts.intro}"
       data-conflict-theirs="${texts.theirs}" data-conflict-yours="${texts.yours}"
@@ -60,7 +63,7 @@ export function render(which: "post" | "new" = "post", text = "Old text."): void
     <p role="status" data-pad-status>${which === "post" ? "Saved 1 December 2026, 10:00 UTC" : ""}</p>
     <p aria-live="polite" data-pad-note></p>
     <p aria-live="assertive" data-pad-problem></p>
-    <section hidden data-pad-conflict aria-labelledby="pad-conflict-title"></section>
+    <section hidden data-pad-conflict></section>
     <form method="post" action="${which === "post" ? `/posts/${post}` : `/blogs/${blog}/write`}" ${data(which)}>
       ${hidden}
       <input id="post-title" name="post-title" type="text" value="">
