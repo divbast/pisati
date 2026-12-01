@@ -4,7 +4,6 @@
 package app_test
 
 import (
-	"context"
 	"crypto/rand"
 	"errors"
 	"log/slog"
@@ -315,25 +314,20 @@ func equalIDs(a, b []account.PublicID) bool {
 	return len(a) == len(b)
 }
 
-// fakePublishWorker stands in for the worker that publishes a scheduled
-// post, which a later change brings: it does nothing.
-type fakePublishWorker struct {
-	river.WorkerDefaults[app.PublishArgs]
-}
-
-func (fakePublishWorker) Work(context.Context, *river.Job[app.PublishArgs]) error { return nil }
-
 // newPostJobs returns a jobs Client on s that runs rerender jobs with r
-// and publish jobs with a worker that does nothing.
+// and publish jobs with the publish worker.
 func newPostJobs(t testing.TB, s *store.Store, r *app.Renderer) *jobs.Client {
 	t.Helper()
 	rw, err := app.NewRerenderWorker(r)
 	if err != nil {
 		t.Fatal(err)
 	}
+	pw, err := app.NewPublishWorker(s, time.Now, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
 	workers := river.NewWorkers()
-	if err := errors.Join(river.AddWorkerSafely(workers, rw), river.AddWorkerSafely(workers,
-		river.Worker[app.PublishArgs](fakePublishWorker{}))); err != nil {
+	if err := errors.Join(river.AddWorkerSafely(workers, rw), river.AddWorkerSafely(workers, pw)); err != nil {
 		t.Fatal(err)
 	}
 	c, err := jobs.New(jobs.Deps{

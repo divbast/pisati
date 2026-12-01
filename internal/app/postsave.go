@@ -530,9 +530,6 @@ func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sav
 	}); err != nil {
 		return nil, err
 	}
-	if err := setPostState(ctx, q, w.row.ID, p1, now); err != nil {
-		return nil, err
-	}
 	if kept {
 		if err := prune(ctx, q, w.row.ID); err != nil {
 			return nil, err
@@ -541,7 +538,7 @@ func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sav
 			return nil, err
 		}
 	}
-	if err := recordTags(ctx, q, w.row.ID, w.placed.target.ID, p1.State); err != nil {
+	if err := storeState(ctx, q, w.row.ID, w.placed.target.ID, p1, now); err != nil {
 		return nil, err
 	}
 	if moving {
@@ -628,6 +625,17 @@ func (p *Posts) carryOut(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w 
 		}
 	}
 	return kept, nil
+}
+
+// storeState stores p, decided at now, as the post id's, in the blog
+// blog, through q: its kind, state, dates and menu place, and the tags
+// its state records. Every change to a post's state goes through it: a
+// writer's save and the publish job alike.
+func storeState(ctx context.Context, q *storedb.Queries, id, blog int64, p post.Post, now time.Time) error {
+	if err := setPostState(ctx, q, id, p, now); err != nil {
+		return err
+	}
+	return recordTags(ctx, q, id, blog, p.State)
 }
 
 // setPostState stores p's kind, state, dates and menu place as the post id's,

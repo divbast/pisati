@@ -692,14 +692,15 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 }
 
 // newJobs returns the jobs Client of the database db: River, running
-// the re-encryption of every field Pisati seals with keyring and the
-// jobs that draw posts again with renderer, reading h's clock and random
-// source, logging to log, and stopping within serve's deadline. Every
-// command that queues a job builds its Client here, with the real
-// workers, as a Client queues only the kinds it has a worker for. A nil
-// renderer leaves out the jobs that draw posts again, for a command that
-// never queues one, and so never compiles Temml: pisati keys rotate. It
-// queues jobs only until Run is called, as pisati keys rotate's does.
+// the re-encryption of every field Pisati seals with keyring, the jobs
+// that publish scheduled posts, and the jobs that draw posts again with
+// renderer, reading h's clock and random source, logging to log, and
+// stopping within serve's deadline. Every command that queues a job
+// builds its Client here, with the real workers, as a Client queues only
+// the kinds it has a worker for. A nil renderer leaves out the jobs that
+// draw posts again, for a command that never queues one, and so never
+// compiles Temml: pisati keys rotate. It queues jobs only until Run is
+// called, as pisati keys rotate's does.
 func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h Host, log *slog.Logger) (*jobs.Client,
 	error,
 ) {
@@ -710,6 +711,14 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, reencrypt); err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot register the worker that runs its re-encryption jobs, which is a "+
+			"bug in Pisati")
+	}
+	publish, err := app.NewPublishWorker(db, h.Clock, log)
+	if err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, publish); err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot register the worker that publishes scheduled posts, which is a "+
 			"bug in Pisati")
 	}
 	if renderer != nil {
