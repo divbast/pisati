@@ -214,6 +214,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"blog_css_by_hash":             "index",
 		"posts":                        "strict table",
 		"posts_by_blog":                "index",
+		"posts_by_blog_id":             "index",
 		"posts_by_schedule":            "index",
 		"revisions":                    "strict table",
 		"revisions_one_public":         "index",

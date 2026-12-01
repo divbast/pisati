@@ -227,6 +227,32 @@ func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string) (re
 	return out, nil
 }
 
+// Tags returns the tags Render records of text in font f with maths
+// switched sw: each once, in the order first written, at most MaxTags,
+// found by the same parser and walk, but with nothing drawn, written or
+// cleaned. It returns ErrTextTooLong for a text of more than
+// MaxTextBytes, and ErrNoMaths for maths on with no maths parser.
+func (r *Renderer) Tags(text string, f Font, sw MathsSwitch) ([]Tag, error) {
+	if len(text) > MaxTextBytes {
+		return nil, ErrTextTooLong
+	}
+	p := r.plain
+	if sw == MathsOn {
+		if r.maths == nil {
+			return nil, ErrNoMaths
+		}
+		p = r.maths
+	}
+	// The code font parses nothing, so it has no tags.
+	if f == FontCode {
+		return nil, nil
+	}
+	source := []byte(text)
+	w := newWalk(source, BasePath{}, mathNonce(text))
+	w.children(p.Parse(source), outsideLink)
+	return w.tags, nil
+}
+
 // RenderLine renders text, a line of inline Markdown such as a blog's
 // description, for a writer of trust t: no block element, no IDs, no
 // frames or media and no maths. Its hashtags link under base. It returns

@@ -131,7 +131,9 @@ type inviteRow int64
 // password alone. Jobs queues the job that draws an account's posts again
 // when a change of role moves its trust; nil for Accounts that never
 // change a role, whose SetRole and TransferOwner then refuse, as a bug,
-// a change that would queue one.
+// a change that would queue one. Renderer finds the tags of each post an
+// export holds, as a render of its text records them; nil for Accounts
+// that never export, whose Export then refuses, as a bug.
 type AccountsDeps struct {
 	Store    *store.Store
 	Sessions *Sessions
@@ -142,6 +144,7 @@ type AccountsDeps struct {
 	Provider config.OIDC
 	Ways     SignInWays
 	Jobs     Jobs
+	Renderer *Renderer
 }
 
 // Accounts makes, reads and changes accounts, each change in one write
@@ -163,6 +166,8 @@ type Accounts struct {
 	ways SignInWays
 	// jobs queues the jobs a change of role causes; nil for none.
 	jobs Jobs
+	// renderer finds the tags of the posts an export holds; nil for none.
+	renderer *Renderer
 }
 
 // siteProvider is the site's OIDC provider as an export names a link to
@@ -215,7 +220,7 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	}
 	return &Accounts{
 		store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand, logger: d.Logger,
-		provider: provider, ways: d.Ways, jobs: d.Jobs,
+		provider: provider, ways: d.Ways, jobs: d.Jobs, renderer: d.Renderer,
 	}, nil
 }
 

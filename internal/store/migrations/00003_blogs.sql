@@ -181,6 +181,10 @@ CREATE TABLE posts (
 -- and the deletion of the blog.
 CREATE INDEX posts_by_blog ON posts (blog_id, state, writer_date);
 
+-- For a blog's posts in the order they were made, which its export reads
+-- one at a time.
+CREATE INDEX posts_by_blog_id ON posts (blog_id, id);
+
 -- For the scheduled posts, by when each publishes.
 CREATE INDEX posts_by_schedule ON posts (state, scheduled_at);
 

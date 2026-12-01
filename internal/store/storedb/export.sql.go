@@ -106,20 +106,20 @@ func (q *Queries) ExportBlogsOfUser(ctx context.Context, arg ExportBlogsOfUserPa
 	return items, nil
 }
 
-const exportPostsOfBlog = `-- name: ExportPostsOfBlog :many
+const exportPostOfBlogAfter = `-- name: ExportPostOfBlogAfter :one
 SELECT id, kind, state, slug, writer_date, first_public_at, title, body, font, lang, dir
 FROM posts
-WHERE blog_id = ?1
+WHERE blog_id = ?1 AND id > ?2
 ORDER BY id
-LIMIT ?2
+LIMIT 1
 `
 
-type ExportPostsOfBlogParams struct {
+type ExportPostOfBlogAfterParams struct {
 	BlogID int64
-	Most   int64
+	After  int64
 }
 
-type ExportPostsOfBlogRow struct {
+type ExportPostOfBlogAfterRow struct {
 	ID            int64
 	Kind          string
 	State         string
@@ -133,44 +133,28 @@ type ExportPostsOfBlogRow struct {
 	Dir           string
 }
 
-// ExportPostsOfBlog returns at most most of the posts and pages of the
-// blog blog_id, in every state, in the order they were made, for its
-// export: each one's working copy, slug, kind, state, its writer's date
-// and when it first went public; never a revision or a share link.
-// TagsOfPost gives each one's tags.
-func (q *Queries) ExportPostsOfBlog(ctx context.Context, arg ExportPostsOfBlogParams) ([]ExportPostsOfBlogRow, error) {
-	rows, err := q.db.QueryContext(ctx, exportPostsOfBlog, arg.BlogID, arg.Most)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ExportPostsOfBlogRow
-	for rows.Next() {
-		var i ExportPostsOfBlogRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.State,
-			&i.Slug,
-			&i.WriterDate,
-			&i.FirstPublicAt,
-			&i.Title,
-			&i.Body,
-			&i.Font,
-			&i.Lang,
-			&i.Dir,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+// ExportPostOfBlogAfter returns the first post or page of the blog
+// blog_id, in every state, made after the post after, in the order they
+// were made, for its export, which reads them one at a time: its working
+// copy, slug, kind, state, its writer's date and when it first went
+// public; never a revision or a share link. No row is the end.
+func (q *Queries) ExportPostOfBlogAfter(ctx context.Context, arg ExportPostOfBlogAfterParams) (ExportPostOfBlogAfterRow, error) {
+	row := q.db.QueryRowContext(ctx, exportPostOfBlogAfter, arg.BlogID, arg.After)
+	var i ExportPostOfBlogAfterRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.State,
+		&i.Slug,
+		&i.WriterDate,
+		&i.FirstPublicAt,
+		&i.Title,
+		&i.Body,
+		&i.Font,
+		&i.Lang,
+		&i.Dir,
+	)
+	return i, err
 }
 
 const openInvitesOf = `-- name: OpenInvitesOf :many

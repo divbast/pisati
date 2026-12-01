@@ -15,6 +15,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
@@ -108,14 +109,16 @@ type exportEvent struct {
 	System  string    `json:"system,omitempty"`
 }
 
-// DataExport is an account's data, as Export gathered it and wrote it as
-// account.json and its blogs' files, to be written as a zip. The zero
-// DataExport holds none: its WriteZip is an error.
+// DataExport is an account's export, as Export began it: account.json,
+// gathered and written as JSON, and what WriteZip reads the account's
+// blogs from. The zero DataExport holds none: its WriteZip is an error.
 type DataExport struct {
 	username string
+	user     auth.UserID
 	doc      []byte
-	blogs    []exportFile
 	at       time.Time
+	store    *store.Store
+	renderer *Renderer
 }
 
 // Name returns the name the export's file is offered under:
@@ -132,43 +135,48 @@ func (e DataExport) Name() string {
 // visitor's language; and the folder blogs, with a folder for each of the
 // account's blogs, which holds its blog.json, its style.css when it has
 // CSS, and its posts' and pages' files, in posts and pages. Each file is
-// stored as it is, not compressed. Every file was written by Export, so
-// the one way this fails is a write to w. An error names account.json or
+// stored as it is, not compressed.
+//
+// The blogs are read in one read transaction, which sees the database as
+// it was when it began and blocks no writer, one post at a time, each
+// file written to w as it is read, so that an export holds one post in
+// memory at a time however many its account has. It fails on a write to
+// w, a read of the database, or a blog or post that names a path this
+// Pisati never writes; once it has written to w, what was written stays
+// written, and the zip is left unfinished. An error names account.json or
 // README.md, and never a blog's or a post's file, whose names hold the
 // writer's words.
-func (e DataExport) WriteZip(w io.Writer, readme string) error {
+func (e DataExport) WriteZip(ctx context.Context, w io.Writer, readme string) error {
 	if e.at.IsZero() {
 		return errors.New("app.DataExport.WriteZip was called on a DataExport that Export did not make, " + bug)
 	}
 	z := zip.NewWriter(w)
-	for _, f := range []struct {
-		name    string
-		content []byte
-	}{
-		{exportDocumentName, e.doc},
-		{exportReadmeName, []byte(readme + "\n")},
-	} {
+	put := func(f exportFile) error {
 		fw, err := z.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Store, Modified: e.at.UTC()})
 		if err != nil {
-			return fmt.Errorf("the export's %s cannot be added to its zip: %w", f.name, err)
+			return fmt.Errorf("the export's %s cannot be added to its zip: %w", f.called(), err)
 		}
 		if _, err := fw.Write(f.content); err != nil {
-			return fmt.Errorf("the export's %s cannot be written: %w", f.name, err)
+			return fmt.Errorf("the export's %s cannot be written: %w", f.called(), err)
 		}
+		return nil
 	}
-	// The folder is there for an account with no blog too, as the README
-	// says it is.
-	if _, err := z.CreateHeader(&zip.FileHeader{Name: exportBlogsDir, Method: zip.Store, Modified: e.at.UTC()}); err != nil {
-		return fmt.Errorf("the export's folder of blogs cannot be added to its zip: %w", err)
-	}
-	for _, f := range e.blogs {
-		fw, err := z.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Store, Modified: e.at.UTC()})
-		if err != nil {
-			return fmt.Errorf("a file of the export's blogs cannot be added to its zip: %w", err)
+	err := e.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		// The folder of blogs is there for an account with no blog too, as
+		// the README says it is.
+		for _, f := range []exportFile{
+			{name: exportDocumentName, content: e.doc, label: exportDocumentName},
+			{name: exportReadmeName, content: []byte(readme + "\n"), label: exportReadmeName},
+			{name: exportBlogsDir, label: "folder of blogs"},
+		} {
+			if err := put(f); err != nil {
+				return err
+			}
 		}
-		if _, err := fw.Write(f.content); err != nil {
-			return fmt.Errorf("a file of the export's blogs cannot be written: %w", err)
-		}
+		return streamBlogs(ctx, q, e.user, e.renderer, put)
+	})
+	if err != nil {
+		return err
 	}
 	if err := z.Close(); err != nil {
 		return fmt.Errorf("the export's zip cannot be finished: %w", err)
@@ -186,10 +194,8 @@ func (e DataExport) WriteZip(w io.Writer, readme string) error {
 // written once the transaction commits when the chain does not hold, and
 // the export saying so; an event the chain cannot vouch for and Pisati
 // cannot read is left out, and one it vouches for but cannot read is an
-// error, which records nothing. Its blogs, their posts and pages are
-// read in the same transaction, as gatherBlogs reads them. The document
-// and every blog's file are written here, so that the caller has nothing
-// left that can fail before it answers but the zip's writing.
+// error, which records nothing. The document is written as JSON here;
+// WriteZip reads the account's blogs and posts as it writes them.
 func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 	if err := a.Made(); err != nil {
 		return DataExport{}, err
@@ -198,9 +204,12 @@ func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 	if err := sensitive(s, now); err != nil {
 		return DataExport{}, err
 	}
+	if a.renderer == nil {
+		return DataExport{}, errors.New("app.Accounts.Export was called on Accounts made with no Renderer, " + bug)
+	}
 	user, _ := s.User()
 	var doc exportDocument
-	var blogs []exportFile
+	var id auth.UserID
 	err := inTx(ctx, a.store, func(q *storedb.Queries, ops *opLog) error {
 		acct, ok, err := accountIn(ctx, q, a.ways, user)
 		switch {
@@ -214,10 +223,8 @@ func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 		if err := a.log.in(q, ops).record(ctx, acct.ID, ev); err != nil {
 			return err
 		}
-		if doc, err = a.gather(ctx, q, ops, acct, s.PublicID(), now); err != nil {
-			return err
-		}
-		blogs, err = gatherBlogs(ctx, q, acct.ID)
+		id = acct.ID
+		doc, err = a.gather(ctx, q, ops, acct, s.PublicID(), now)
 		return err
 	})
 	if err != nil {
@@ -227,7 +234,9 @@ func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 	if err != nil {
 		return DataExport{}, fmt.Errorf("the account's data cannot be written as JSON: %w", err)
 	}
-	return DataExport{username: doc.Username, doc: append(b, '\n'), blogs: blogs, at: now}, nil
+	return DataExport{
+		username: doc.Username, user: id, doc: append(b, '\n'), at: now, store: a.store, renderer: a.renderer,
+	}, nil
 }
 
 // gather reads the data of acct for its export, in the transaction q runs

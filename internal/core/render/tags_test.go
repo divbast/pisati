@@ -4,6 +4,7 @@
 package render_test
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -111,5 +112,50 @@ func TestMentions(t *testing.T) {
 				t.Errorf("%q records mentions %v, want %v", tc.text, got, tc.mentions)
 			}
 		})
+	}
+}
+
+// TestTagsAsRenderRecords: Tags finds the tags Render records, in the
+// same order and spellings, with maths off and on, for every font: none
+// for the code font, which parses nothing; and it refuses a text too
+// long, as Render does.
+func TestTagsAsRenderRecords(t *testing.T) {
+	r := newRenderer(t)
+	for _, text := range []string{
+		"", "#Garden and #moss, #Moss again", "`#code` and #real", "[#link](u) #after", "$#x$ and #y", "$a #inmaths b$ and #y",
+		"## About #go\n\n- #list item\n\n> #quoted", "#" + strings.Repeat("a", render.MaxTagRunes+1) + " #ok",
+		"before <!--more--> #after",
+	} {
+		for _, font := range []render.Font{
+			render.FontSerif, render.FontSans, render.FontMono, render.FontWrap,
+			render.FontCode,
+		} {
+			for _, sw := range []render.MathsSwitch{render.MathsOff, render.MathsOn} {
+				in := input(t, text, render.TrustSafe)
+				in.Font, in.Maths = font, sw
+				out, err := r.Render(in, render.MathsFunc(fakeMaths))
+				if err != nil {
+					t.Fatalf("Render(%q): %v", text, err)
+				}
+				got, err := r.Tags(text, font, sw)
+				if err != nil {
+					t.Fatalf("Tags(%q, %v, %v): %v", text, font, sw, err)
+				}
+				if !slices.Equal(got, out.Tags) {
+					t.Errorf("Tags(%q, %v, %v) = %v, want Render's %v", text, font, sw, got, out.Tags)
+				}
+			}
+		}
+	}
+	if _, err := r.Tags(strings.Repeat("a", render.MaxTextBytes+1), render.FontSerif, render.MathsOff); !errors.Is(err,
+		render.ErrTextTooLong) {
+		t.Errorf("Tags of a text too long: %v, want ErrTextTooLong", err)
+	}
+	plain, err := render.New(render.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plain.Tags("#x", render.FontSerif, render.MathsOn); !errors.Is(err, render.ErrNoMaths) {
+		t.Errorf("Tags with maths on and no maths parser: %v, want ErrNoMaths", err)
 	}
 }

@@ -4,13 +4,17 @@
 package app_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
+	"io"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -264,8 +268,12 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 	// link.
 	const title = `He said "hi": #1 🙂 سلام <b>&</b>` + "\uFFFE"
 	older := "an older revision " + rand.Text()
-	draft := w.create(t, alice, titled(title, older+" #Birds"), app.HowSave)
-	working := "The working copy\n\nwith a second line, 🙂 and سلام.\n"
+	oldTag := "Old" + rand.Text()
+	draft := w.create(t, alice, titled(title, older+" #"+oldTag), app.HowSave)
+	// The working copy's tags, not the saved revision's, are the ones its
+	// file gives, as its text holds them: #Garden, and #Moss, written
+	// twice, once.
+	working := "The working copy #Garden\n\nwith a second line, 🙂 and سلام. #Moss and #moss\n"
 	w.saved(t, alice, draft, 1, titled(title, working), app.HowAutosave)
 	issued := w.share(t, alice, draft)
 	// A published post, with a date its writer gave and two tags.
@@ -346,7 +354,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 	f := readPostFile(t, u, "blogs/alice/posts/"+slug(draft)+".md")
 	wantValues := map[string]any{
 		"title": title, "slug": slug(draft), "kind": "post", "state": "draft", "date": nil, "published": nil,
-		"tags": []any{"Birds"}, "lang": "en", "dir": "auto", "font": "serif",
+		"tags": []any{"Garden", "Moss"}, "lang": "en", "dir": "auto", "font": "serif",
 	}
 	if !reflect.DeepEqual(f.values, wantValues) || f.text != working {
 		t.Errorf("the draft's file is %#v with text %q, want %#v with the working copy %q", f.values, f.text, wantValues,
@@ -361,7 +369,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 	first := w.now().UTC().Format(time.RFC3339Nano)
 	if want := (map[string]any{
 		"title": "Published", "slug": "published", "kind": "post", "state": "published", "date": "2026-01-02T03:04:00Z",
-		"published": first, "tags": []any{"birds", "Go"}, "lang": "en", "dir": "auto", "font": "serif",
+		"published": first, "tags": []any{"Go", "birds"}, "lang": "en", "dir": "auto", "font": "serif",
 	}); !reflect.DeepEqual(f.values, want) || f.text != "Out now #Go #birds" {
 		t.Errorf("the published post's file is %#v, %q; want %#v", f.values, f.text, want)
 	}
@@ -385,7 +393,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 	}
 	digest := issued.Token.Digest()
 	secrets := [][]byte{
-		[]byte(readersPhrase), []byte(hash), []byte(issued.Token.Reveal()), []byte(older), []byte(bobs),
+		[]byte(readersPhrase), []byte(hash), []byte(issued.Token.Reveal()), []byte(older), []byte(oldTag), []byte(bobs),
 		[]byte(bob.acct.PublicID.String()), []byte(bob.blog.PublicID.String()),
 	}
 	secrets = append(secrets, encodings(digest[:])...)
@@ -407,8 +415,9 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 
 // TestExportRefusesAPathOutOfItsFolder: a slug or blog name changed in the
 // database, outside Pisati, to one that would name a path outside its
-// folder fails the export whole, with an error that does not repeat it,
-// and records no export: no file of the zip ever leaves its folder.
+// folder stops the zip's writing, with an error that does not repeat it,
+// before any file is named by it: no file of the zip ever leaves its
+// folder.
 func TestExportRefusesAPathOutOfItsFolder(t *testing.T) {
 	for _, c := range []struct {
 		name, query, value string
@@ -426,17 +435,113 @@ func TestExportRefusesAPathOutOfItsFolder(t *testing.T) {
 			alice := w.writer(t, "alice", account.RoleUser)
 			w.create(t, alice, titled("A post", "Its text"), app.HowSave)
 			exec(t, w.s, c.query, c.value)
-			before := count(t, w.s, `SELECT count(*) FROM security_events WHERE kind = 'exported'`)
 			e, err := w.accounts.Export(t.Context(), w.sess(t, alice))
-			if err == nil || e.Name() != "" {
-				t.Fatalf("Export = %q, %v; want an error", e.Name(), err)
+			if err != nil {
+				t.Fatalf("Export: %v", err)
+			}
+			var b bytes.Buffer
+			err = e.WriteZip(t.Context(), &b, exportReadme)
+			if err == nil {
+				t.Fatal("WriteZip gave no error")
 			}
 			if c.value != "" && strings.Contains(err.Error(), c.value) {
 				t.Errorf("the error %q repeats the path", err)
 			}
-			if n := count(t, w.s, `SELECT count(*) FROM security_events WHERE kind = 'exported'`); n != before {
-				t.Errorf("%d exports recorded, want the %d before", n, before)
+			if bytes.Contains(b.Bytes(), []byte("evil")) || bytes.Contains(b.Bytes(), []byte("posts/.md")) {
+				t.Error("the zip names the path")
 			}
 		})
 	}
+}
+
+// heldWriter is a writer that, from its first write on, holds every write
+// until release is closed, after telling held once.
+type heldWriter struct {
+	buf      bytes.Buffer
+	held     chan struct{}
+	release  chan struct{}
+	heldOnce sync.Once
+}
+
+func (h *heldWriter) Write(p []byte) (int, error) {
+	h.heldOnce.Do(func() { close(h.held) })
+	<-h.release
+	return h.buf.Write(p)
+}
+
+// TestExportStreamsBesideASave: while an export's zip is being written,
+// held by a browser that reads slowly, a writer's save goes through at
+// once, as the export reads its blogs in a read of its own that blocks
+// no writer; and the export, once let go, holds the posts as they were
+// when it began to read them.
+func TestExportStreamsBesideASave(t *testing.T) {
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	// Enough text that the zip writes to the browser while it reads the
+	// posts, past its buffer.
+	long := strings.Repeat("A line of some length, so that the zip fills its buffer.\n", 200)
+	var ids []account.PublicID
+	for i := range 4 {
+		ids = append(ids, w.create(t, alice, titled(fmt.Sprintf("Post %d", i), long), app.HowSave))
+	}
+	e, err := w.accounts.Export(t.Context(), w.sess(t, alice))
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	hw := &heldWriter{held: make(chan struct{}), release: make(chan struct{})}
+	written := make(chan error, 1)
+	go func() { written <- e.WriteZip(t.Context(), hw, exportReadme) }()
+	select {
+	case <-hw.held:
+	case <-time.After(gateWait):
+		t.Fatal("the export never wrote to the browser")
+	}
+
+	saved := make(chan error, 1)
+	go func() {
+		_, err := w.posts.Save(t.Context(), w.sess(t, alice), ids[3], 1, titled("Post 3", "Changed meanwhile"),
+			app.HowAutosave)
+		saved <- err
+	}()
+	waited := false
+	select {
+	case err := <-saved:
+		if err != nil {
+			t.Errorf("the save beside the export: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("the save beside the export waited for it")
+		waited = true
+	}
+	close(hw.release)
+	if err := <-written; err != nil {
+		t.Fatalf("WriteZip: %v", err)
+	}
+	if waited {
+		if err := <-saved; err != nil {
+			t.Errorf("the save beside the export, once the export ended: %v", err)
+		}
+	}
+	z, err := zip.NewReader(bytes.NewReader(hw.buf.Bytes()), int64(hw.buf.Len()))
+	if err != nil {
+		t.Fatalf("the export is not a zip: %v", err)
+	}
+	for _, f := range z.File {
+		if !strings.HasSuffix(f.Name, "/post-3.md") {
+			continue
+		}
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(string(b), long) {
+			t.Errorf("post-3.md holds %q, want its text as it was when the export began to read", b)
+		}
+		return
+	}
+	t.Error("the zip holds no post-3.md")
 }

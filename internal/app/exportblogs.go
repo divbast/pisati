@@ -38,11 +38,41 @@ const (
 	exportPagesDir = "pages/"
 )
 
-// exportFile is one file of an export's blogs: its path in the zip and
-// its contents.
+// exportFile is one file of an export: its path in the zip, its contents,
+// and what an error calls it, label, or, for a blog's file, whose path
+// holds its writer's words, "file of a blog".
 type exportFile struct {
 	name    string
 	content []byte
+	label   string
+}
+
+// called returns what an error calls f.
+func (f exportFile) called() string {
+	if f.label == "" {
+		return "file of a blog"
+	}
+	return f.label
+}
+
+// workingTags returns the tags of the working copy of the post p, in a
+// blog whose maths switch is sw, as r finds them in its text: each once,
+// as first written, in that order, so that the file's tags agree with
+// its text, and hold nothing of an older revision.
+func workingTags(r *Renderer, p storedb.ExportPostOfBlogAfterRow, sw render.MathsSwitch) ([]string, error) {
+	font, ok := render.ParseFont(p.Font)
+	if !ok {
+		return nil, errors.New("a post in the database has a font this Pisati never writes")
+	}
+	tags, err := r.Tags(p.Body, font, sw)
+	if err != nil {
+		return nil, err
+	}
+	written := make([]string, 0, len(tags))
+	for _, t := range tags {
+		written = append(written, t.Written())
+	}
+	return written, nil
 }
 
 // exportBlog is a blog's blog.json, its settings as its writer wrote
@@ -70,55 +100,63 @@ type exportBlog struct {
 	Created      time.Time `json:"created"`
 }
 
-// gatherBlogs reads, through q, the blogs of the account user, and
-// returns their files for its export, in the zip's order: for each blog,
-// oldest first, blog.json, style.css when it has CSS, and a file for each
-// of its posts and pages, in every state, in the order they were made.
-// Each name in a path is checked to be one this Pisati writes, so that no
-// path leaves its folder. A row this Pisati never writes is an error,
-// which names no blog and no post.
-func gatherBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID) ([]exportFile, error) {
+// streamBlogs reads, through q, the blogs of the account user, and puts
+// their files in the export, in the zip's order: for each blog, oldest
+// first, blog.json, style.css when it has CSS, and a file for each of its
+// posts and pages, in every state, in the order they were made, each read
+// and put before the next is read, with the tags r finds in its text. Each name in
+// a path is checked to be one this Pisati writes, so that no path leaves
+// its folder. A row this Pisati never writes is an error, which names no
+// blog and no post.
+func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *Renderer,
+	put func(exportFile) error,
+) error {
 	blogs, err := q.ExportBlogsOfUser(ctx, storedb.ExportBlogsOfUserParams{UserID: int64(user), Most: blog.MaxPerAccount})
 	if err != nil {
-		return nil, fmt.Errorf("the account's blogs cannot be read from the database: %w", err)
+		return fmt.Errorf("the account's blogs cannot be read from the database: %w", err)
 	}
-	var files []exportFile
 	for _, b := range blogs {
 		name, err := blog.ParseName(b.Name)
 		if err != nil || name.String() != b.Name || !pathPart(b.Name) {
-			return nil, errors.New("a blog in the database has a name this Pisati never writes, so its export cannot " +
+			return errors.New("a blog in the database has a name this Pisati never writes, so its export cannot " +
 				"name its folder")
 		}
 		dir := exportBlogsDir + b.Name + "/"
-		settings, err := blogDocument(b)
+		settings, maths, err := blogDocument(b)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		files = append(files, exportFile{name: dir + exportBlogName, content: settings})
+		if err := put(exportFile{name: dir + exportBlogName, content: settings}); err != nil {
+			return err
+		}
 		if b.Css != "" {
-			files = append(files, exportFile{name: dir + exportCSSName, content: []byte(b.Css)})
-		}
-		posts, err := q.ExportPostsOfBlog(ctx, storedb.ExportPostsOfBlogParams{BlogID: b.ID, Most: post.MaxPosts})
-		if err != nil {
-			return nil, fmt.Errorf("a blog's posts cannot be read from the database: %w", err)
-		}
-		for _, p := range posts {
-			tags, err := q.TagsOfPost(ctx, p.ID)
-			if err != nil {
-				return nil, fmt.Errorf("a post's tags cannot be read from the database: %w", err)
+			if err := put(exportFile{name: dir + exportCSSName, content: []byte(b.Css)}); err != nil {
+				return err
 			}
-			written := make([]string, 0, len(tags))
-			for _, t := range tags {
-				written = append(written, t.Written)
+		}
+		for after := int64(0); ; {
+			p, err := q.ExportPostOfBlogAfter(ctx, storedb.ExportPostOfBlogAfterParams{BlogID: b.ID, After: after})
+			if errors.Is(err, sql.ErrNoRows) {
+				break
+			}
+			if err != nil {
+				return fmt.Errorf("a blog's post cannot be read from the database: %w", err)
+			}
+			after = p.ID
+			written, err := workingTags(r, p, maths)
+			if err != nil {
+				return err
 			}
 			f, err := postFile(dir, p, written)
 			if err != nil {
-				return nil, err
+				return err
 			}
-			files = append(files, f)
+			if err := put(f); err != nil {
+				return err
+			}
 		}
 	}
-	return files, nil
+	return nil
 }
 
 // pathPart reports whether s may name a file or folder of an export: not
@@ -128,16 +166,17 @@ func pathPart(s string) bool {
 	return s != "" && s != "." && !strings.ContainsAny(s, `/\`) && !strings.Contains(s, "..")
 }
 
-// blogDocument returns the blog b's blog.json.
-func blogDocument(b storedb.ExportBlogsOfUserRow) ([]byte, error) {
+// blogDocument returns the blog b's blog.json, and its maths switch.
+func blogDocument(b storedb.ExportBlogsOfUserRow) ([]byte, render.MathsSwitch, error) {
 	var maths string
+	var sw render.MathsSwitch
 	switch b.Maths {
 	case 0:
-		maths = "off"
+		maths, sw = "off", render.MathsOff
 	case 1:
-		maths = "on"
+		maths, sw = "on", render.MathsOn
 	default:
-		return nil, errors.New("a blog in the database has a maths switch this Pisati never writes")
+		return nil, sw, errors.New("a blog in the database has a maths switch this Pisati never writes")
 	}
 	doc := exportBlog{
 		Name: b.Name, PublicID: b.PublicID, Title: b.Title, Description: b.Description, Visibility: b.Visibility,
@@ -150,17 +189,17 @@ func blogDocument(b storedb.ExportBlogsOfUserRow) ([]byte, error) {
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(doc); err != nil {
-		return nil, fmt.Errorf("a blog's settings cannot be written as JSON: %w", err)
+		return nil, sw, fmt.Errorf("a blog's settings cannot be written as JSON: %w", err)
 	}
-	return buf.Bytes(), nil
+	return buf.Bytes(), sw, nil
 }
 
 // postFile returns the file, in the blog folder dir, of the post p, whose
-// tags, by key, are written as tags: in posts or pages by its kind, named
+// tags are tags: in posts or pages by its kind, named
 // by its slug; its front matter between
 // two --- lines, one key a line, each value written as JSON in a form
 // YAML 1.2 reads alike; then a blank line and its working copy's text.
-func postFile(dir string, p storedb.ExportPostsOfBlogRow, tags []string) (exportFile, error) {
+func postFile(dir string, p storedb.ExportPostOfBlogAfterRow, tags []string) (exportFile, error) {
 	var folder string
 	switch k, _ := post.ParseKind(p.Kind); {
 	case k.String() != p.Kind:

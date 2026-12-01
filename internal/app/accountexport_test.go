@@ -100,7 +100,7 @@ type unzipped struct {
 func unzip(t *testing.T, e app.DataExport) unzipped {
 	t.Helper()
 	var b bytes.Buffer
-	if err := e.WriteZip(&b, exportReadme); err != nil {
+	if err := e.WriteZip(t.Context(), &b, exportReadme); err != nil {
 		t.Fatalf("WriteZip: %v", err)
 	}
 	z, err := zip.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()))
@@ -392,7 +392,7 @@ func TestExportNeedsStepUp(t *testing.T) {
 		t.Errorf("%d exported events, want none", n)
 	}
 	var zero app.DataExport
-	if err := zero.WriteZip(io.Discard, exportReadme); err == nil {
+	if err := zero.WriteZip(t.Context(), io.Discard, exportReadme); err == nil {
 		t.Error("the zero DataExport wrote a zip")
 	}
 }
@@ -502,7 +502,7 @@ func TestWriteZipToAFailedWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.WriteZip(failingWriter{}, exportReadme); err == nil {
+	if err := e.WriteZip(t.Context(), failingWriter{}, exportReadme); err == nil {
 		t.Error("WriteZip to a writer that fails gave no error")
 	}
 }
@@ -559,7 +559,7 @@ func TestWriteZipFailsInEachPart(t *testing.T) {
 	}
 	readme := strings.Repeat("A README of some length. ", 16384/25)
 	var whole bytes.Buffer
-	if err := e.WriteZip(&whole, readme); err != nil {
+	if err := e.WriteZip(t.Context(), &whole, readme); err != nil {
 		t.Fatal(err)
 	}
 	z, err := zip.NewReader(bytes.NewReader(whole.Bytes()), int64(whole.Len()))
@@ -581,13 +581,13 @@ func TestWriteZipFailsInEachPart(t *testing.T) {
 		{int(second) + len(readme)/2, "README.md cannot be written"},
 		{whole.Len() - 5, "zip cannot be finished"},
 	} {
-		err := e.WriteZip(&shortWriter{left: c.left}, readme)
+		err := e.WriteZip(t.Context(), &shortWriter{left: c.left}, readme)
 		if err == nil || !strings.Contains(err.Error(), c.part) {
 			t.Errorf("WriteZip to a writer that fails after %d of %d bytes = %v, want the error that the export's %s",
 				c.left, whole.Len(), err, c.part)
 		}
 	}
-	if err := e.WriteZip(&shortWriter{left: whole.Len()}, readme); err != nil {
+	if err := e.WriteZip(t.Context(), &shortWriter{left: whole.Len()}, readme); err != nil {
 		t.Errorf("WriteZip to a writer that takes the whole zip: %v", err)
 	}
 }

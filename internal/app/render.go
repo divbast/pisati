@@ -85,6 +85,12 @@ func (r *Renderer) Render(ctx context.Context, post account.PublicID, in render.
 	return r.core.Render(in, r.mathsIn(ctx, post))
 }
 
+// Tags returns the tags a render of text, in font f, in a blog whose
+// maths switch is sw, records, as render.Renderer's Tags finds them.
+func (r *Renderer) Tags(text string, f render.Font, sw render.MathsSwitch) ([]render.Tag, error) {
+	return r.core.Tags(text, f, sw)
+}
+
 // Stamp names the inputs a render was made from beyond its text: the
 // renderer's version, the writer's trust, the blog's maths switch and,
 // for the safe set, the version of the embed-host list. Two renders of

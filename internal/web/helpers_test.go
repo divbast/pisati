@@ -207,9 +207,10 @@ func newPisati(t testing.TB, o options) *pisati {
 	if err != nil {
 		t.Fatalf("NewSecurityLog: %v", err)
 	}
+	p.renderer = newRenderer(t, o.store, log)
 	if p.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: o.store, Sessions: p.sessions, Log: securityLog, Clock: o.clock, Rand: rand.Reader, Logger: log,
-		Provider: o.linked, Ways: ways, Jobs: queuedJobs{},
+		Provider: o.linked, Ways: ways, Jobs: queuedJobs{}, Renderer: p.renderer,
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
@@ -283,7 +284,6 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
 	}
-	p.renderer = newRenderer(t, o.store, log)
 	if p.blogs, err = app.NewBlogs(app.BlogsDeps{
 		Store: o.store, Renderer: p.renderer, Hasher: newCheapVerifier(t), Jobs: queuedJobs{}, Zones: time.LoadLocation,
 		Clock: o.clock, Rand: rand.Reader, Log: log,

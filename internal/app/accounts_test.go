@@ -57,10 +57,11 @@ func newWorldWith(t *testing.T, jobsOn func(*store.Store) app.Jobs) *world {
 	key := newLogKey(t)
 	log, logs := newSecurityLog(t, s, key, clock.now)
 	accountLogs := &logBuffer{}
+	renderer := accountsRenderer(t, s)
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: sessions, Log: log, Clock: clock.now, Rand: rand.Reader,
 		Logger: slog.New(slog.NewJSONHandler(accountLogs, nil)), Provider: testProvider(t), Ways: testWays(t),
-		Jobs: jobsOn(s),
+		Jobs: jobsOn(s), Renderer: renderer,
 	})
 	if err != nil {
 		t.Fatalf("NewAccounts: %v", err)

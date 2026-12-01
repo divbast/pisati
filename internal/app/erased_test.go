@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/divbast/pisati/internal/app"
@@ -71,33 +72,37 @@ func TestErasedNotesLeaveNoBytes(t *testing.T) {
 	}
 }
 
-// postMarkers are the random markers of a post a test erases, and of its
-// blog: its working copy's text, its saved revision's, its working
-// render's, its share link's digest, and its blog's CSS.
+// postMarkers are the random markers of the posts a test erases, and of
+// their blog: a working copy's text, a saved revision's, a working
+// render's, a share link's digest, a tag's spelling, an old slug, and the
+// blog's CSS.
 type postMarkers struct {
-	text, revision, render, share, css []byte
+	text, revision, render, share, tag, oldSlug, css []byte
 }
 
 // all returns every marker of m.
 func (m postMarkers) all() [][]byte {
-	return [][]byte{m.text, m.revision, m.render, m.share, m.css}
+	return [][]byte{m.text, m.revision, m.render, m.share, m.tag, m.oldSlug, m.css}
 }
 
-// markedPost writes, in the blog id of bw, a post whose saved revision,
-// working render and working copy each hold a marker of their own, with a
-// share link, and gives the blog CSS that holds one: the working render
-// is of an earlier working copy, kept as autosave leaves it. It returns
-// the post's public ID and its markers.
-func (w *shareWorld) markedPost(t *testing.T, bw blogWriter, id account.PublicID) (account.PublicID, postMarkers) {
+// markedPost writes, in the blog id of bw, a draft whose saved revision,
+// with a tag, working render and working copy each hold a marker of their
+// own, with a share link; a published post whose old slug holds one; and
+// gives the blog CSS that holds one. The working render is of an earlier
+// working copy, kept as autosave leaves it. It returns the posts' public
+// IDs and their markers.
+func (w *shareWorld) markedPost(t *testing.T, bw blogWriter, id account.PublicID) ([]account.PublicID, postMarkers) {
 	t.Helper()
 	m := postMarkers{
 		revision: []byte("revision-" + rand.Text()), render: []byte("render-" + rand.Text()),
-		text: []byte("text-" + rand.Text()), css: []byte("css-" + rand.Text()),
+		text: []byte("text-" + rand.Text()), css: []byte("css-" + rand.Text()), tag: []byte("Tag" + rand.Text()),
+		oldSlug: []byte(strings.ToLower("slug" + rand.Text())),
 	}
 	if err := w.blogs.SaveCSS(t.Context(), w.sess(t, bw), id, `p::before { content: "`+string(m.css)+`" }`); err != nil {
 		t.Fatalf("SaveCSS: %v", err)
 	}
-	p, res, err := w.posts.Create(t.Context(), w.sess(t, bw), id, newKey(t), text(string(m.revision)), app.HowSave)
+	p, res, err := w.posts.Create(t.Context(), w.sess(t, bw), id, newKey(t), text(string(m.revision)+" #"+string(m.tag)),
+		app.HowSave)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -109,7 +114,16 @@ func (w *shareWorld) markedPost(t *testing.T, bw blogWriter, id account.PublicID
 	w.saved(t, bw, p, 2, text(string(m.text)), app.HowAutosave)
 	digest := w.share(t, bw, p).Token.Digest()
 	m.share = digest[:]
-	return p, m
+	moved := text("A post that moved")
+	moved.Slug = string(m.oldSlug)
+	q, res, err := w.posts.Create(t.Context(), w.sess(t, bw), id, newKey(t), moved, app.HowPublish)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	wantSaved(t, "Create", res, 1)
+	moved.Slug = "moved"
+	w.saved(t, bw, q, 1, moved, app.HowPublish)
+	return []account.PublicID{p, q}, m
 }
 
 // wantNotInBackup fails the test unless a backup of s, made now, holds
@@ -141,7 +155,8 @@ func wantNotInBackup(t *testing.T, w *shareWorld, what string, secrets ...[]byte
 }
 
 // TestErasedPostsLeaveNoBytes: a post's text, its revision, its working
-// render, its share link's digest and its blog's CSS are gone from the
+// render, its share link's digest, its tag, an old slug and its blog's
+// CSS are gone from the
 // database file, and from a backup made afterwards, once the post is
 // deleted, once its blog is, and once its account is: the database
 // overwrites what it deletes, the cascades' rows too.
@@ -173,8 +188,10 @@ func TestErasedPostsLeaveNoBytes(t *testing.T) {
 		return slices.DeleteFunc(m.all(), func(b []byte) bool { return b == nil })
 	}
 
-	if err := w.posts.Delete(t.Context(), w.sess(t, alice), marked); err != nil {
-		t.Fatalf("Delete the post: %v", err)
+	for _, id := range marked {
+		if err := w.posts.Delete(t.Context(), w.sess(t, alice), id); err != nil {
+			t.Fatalf("Delete the post: %v", err)
+		}
 	}
 	exec(t, w.s, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	wantNowhere(t, dir, "the post once deleted", present(byPost)...)
