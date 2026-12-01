@@ -23,6 +23,156 @@ func (q *Queries) ApplicationNote(ctx context.Context, id int64) (sql.NullString
 	return application_note, err
 }
 
+const exportBlogsOfUser = `-- name: ExportBlogsOfUser :many
+SELECT b.id, b.public_id, b.name, b.title, b.description, b.visibility, b.format, b.lang, b.dir, b.time_zone, b.maths,
+    b.signature, b.accent_hue, b.width, b.scheme, b.verification_url, b.created_at,
+    CAST(coalesce(c.source, '') AS TEXT) AS css
+FROM blogs AS b
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.user_id = ?1
+ORDER BY b.id
+LIMIT ?2
+`
+
+type ExportBlogsOfUserParams struct {
+	UserID int64
+	Most   int64
+}
+
+type ExportBlogsOfUserRow struct {
+	ID              int64
+	PublicID        string
+	Name            string
+	Title           string
+	Description     string
+	Visibility      string
+	Format          string
+	Lang            string
+	Dir             string
+	TimeZone        string
+	Maths           int64
+	Signature       string
+	AccentHue       int64
+	Width           string
+	Scheme          string
+	VerificationUrl sql.NullString
+	CreatedAt       int64
+	Css             string
+}
+
+// ExportBlogsOfUser returns at most most of the blogs of the account
+// user_id, oldest first, for its export: each one's settings as its
+// writer wrote them, and its CSS as written, ” for none; never its
+// password's hash or a render.
+func (q *Queries) ExportBlogsOfUser(ctx context.Context, arg ExportBlogsOfUserParams) ([]ExportBlogsOfUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, exportBlogsOfUser, arg.UserID, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExportBlogsOfUserRow
+	for rows.Next() {
+		var i ExportBlogsOfUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.Name,
+			&i.Title,
+			&i.Description,
+			&i.Visibility,
+			&i.Format,
+			&i.Lang,
+			&i.Dir,
+			&i.TimeZone,
+			&i.Maths,
+			&i.Signature,
+			&i.AccentHue,
+			&i.Width,
+			&i.Scheme,
+			&i.VerificationUrl,
+			&i.CreatedAt,
+			&i.Css,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const exportPostsOfBlog = `-- name: ExportPostsOfBlog :many
+SELECT id, kind, state, slug, writer_date, first_public_at, title, body, font, lang, dir
+FROM posts
+WHERE blog_id = ?1
+ORDER BY id
+LIMIT ?2
+`
+
+type ExportPostsOfBlogParams struct {
+	BlogID int64
+	Most   int64
+}
+
+type ExportPostsOfBlogRow struct {
+	ID            int64
+	Kind          string
+	State         string
+	Slug          string
+	WriterDate    sql.NullInt64
+	FirstPublicAt sql.NullInt64
+	Title         string
+	Body          string
+	Font          string
+	Lang          string
+	Dir           string
+}
+
+// ExportPostsOfBlog returns at most most of the posts and pages of the
+// blog blog_id, in every state, in the order they were made, for its
+// export: each one's working copy, slug, kind, state, its writer's date
+// and when it first went public; never a revision or a share link.
+// TagsOfPost gives each one's tags.
+func (q *Queries) ExportPostsOfBlog(ctx context.Context, arg ExportPostsOfBlogParams) ([]ExportPostsOfBlogRow, error) {
+	rows, err := q.db.QueryContext(ctx, exportPostsOfBlog, arg.BlogID, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExportPostsOfBlogRow
+	for rows.Next() {
+		var i ExportPostsOfBlogRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.State,
+			&i.Slug,
+			&i.WriterDate,
+			&i.FirstPublicAt,
+			&i.Title,
+			&i.Body,
+			&i.Font,
+			&i.Lang,
+			&i.Dir,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const openInvitesOf = `-- name: OpenInvitesOf :many
 SELECT uses, max_uses, expires_at, created_at
 FROM invites

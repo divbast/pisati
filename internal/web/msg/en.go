@@ -559,16 +559,21 @@ func (english) deletedTitle() string   { return "Your account is deleted" }
 func (english) deletedBody() string    { return "Everything in it is gone." }
 
 func (english) exportIntro() string {
-	return "Download a file with your account's details, sessions and security log. It holds no passwords, codes " +
-		"or keys."
+	return "Download a file with your account's details, sessions, security log, blogs and posts. It holds no " +
+		"passwords, codes or keys."
 }
 
 func (english) exportReadme() string {
-	return "This export holds two files. account.json has your account's username, public ID, role and state, when " +
-		"it was made, the note you wrote when you applied, the names and dates of your passkeys, the provider you " +
-		"sign in with and when you linked it, the invites you made that are still open, your sessions and your " +
-		"security log, with the sign-in method each change was about. security_log_intact says whether your " +
-		"security log is still as Pisati wrote it. It holds no passwords, codes or keys. Times are in UTC."
+	return "This export holds account.json, this README and a folder, blogs. account.json has your account's " +
+		"username, public ID, role and state, when it was made, the note you wrote when you applied, the names and " +
+		"dates of your passkeys, the provider you sign in with and when you linked it, the invites you made that are " +
+		"still open, your sessions and your security log, with the sign-in method each change was about. " +
+		"security_log_intact says whether your security log is still as Pisati wrote it. It holds no passwords, " +
+		"codes or keys. blogs has a folder for each of your blogs. In it, blog.json has the blog's settings, without " +
+		"its password, and style.css its custom CSS. Its posts are in posts and its pages in pages, one Markdown " +
+		"file each, in every state: draft, scheduled and published. Each file starts with a block between two --- " +
+		"lines, which gives its title, address, kind, state, date, when it was first published, tags, language, " +
+		"direction and font. Old versions and share links aren't included. Times are in UTC."
 }
 
 func (english) deleteIntro() string {

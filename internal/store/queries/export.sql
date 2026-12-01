@@ -20,6 +20,32 @@ LIMIT sqlc.arg(most);
 -- provider's account at issuer: no row when it is linked to none there.
 SELECT created_at FROM oidc_identities WHERE user_id = ? AND issuer = ?;
 
+-- name: ExportBlogsOfUser :many
+-- ExportBlogsOfUser returns at most most of the blogs of the account
+-- user_id, oldest first, for its export: each one's settings as its
+-- writer wrote them, and its CSS as written, '' for none; never its
+-- password's hash or a render.
+SELECT b.id, b.public_id, b.name, b.title, b.description, b.visibility, b.format, b.lang, b.dir, b.time_zone, b.maths,
+    b.signature, b.accent_hue, b.width, b.scheme, b.verification_url, b.created_at,
+    CAST(coalesce(c.source, '') AS TEXT) AS css
+FROM blogs AS b
+LEFT JOIN blog_css AS c ON c.blog_id = b.id
+WHERE b.user_id = sqlc.arg(user_id)
+ORDER BY b.id
+LIMIT sqlc.arg(most);
+
+-- name: ExportPostsOfBlog :many
+-- ExportPostsOfBlog returns at most most of the posts and pages of the
+-- blog blog_id, in every state, in the order they were made, for its
+-- export: each one's working copy, slug, kind, state, its writer's date
+-- and when it first went public; never a revision or a share link.
+-- TagsOfPost gives each one's tags.
+SELECT id, kind, state, slug, writer_date, first_public_at, title, body, font, lang, dir
+FROM posts
+WHERE blog_id = sqlc.arg(blog_id)
+ORDER BY id
+LIMIT sqlc.arg(most);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

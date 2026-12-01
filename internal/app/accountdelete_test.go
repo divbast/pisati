@@ -267,3 +267,62 @@ func TestDeleteFailsWhole(t *testing.T) {
 		})
 	}
 }
+
+// TestDeleteAccountTombstonesBlogNames: deleting an account keeps every
+// one of its blogs' names as a tombstone, in the transaction that deletes
+// it, beside its username, which its own blog shares: each name once,
+// with no clash; an account with no blog leaves its username alone. No
+// other account then takes any of the names.
+func TestDeleteAccountTombstonesBlogNames(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		first bool
+		more  []string
+	}{
+		{"no blog", false, nil},
+		{"its own blog alone", true, nil},
+		{"its own blog and two more", true, []string{"notes", "diary"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newBlogWorld(t)
+			w.perAccount(t, "10")
+			alice := w.account(t, "alice", account.RoleUser, account.StateActive)
+			w.password(t, alice.ID, alicePhrase)
+			w.totp(t, alice.ID)
+			bw := blogWriter{acct: alice, value: renewWith(t, w.sessions, alice.ID, auth.MethodPasswordTOTP, firefoxOnMac).Value}
+			names := []string{"alice"}
+			if c.first {
+				if _, err := w.blogs.Make(t.Context(), w.sess(t, bw), "alice"); err != nil {
+					t.Fatalf("Make(alice): %v", err)
+				}
+			}
+			for _, n := range c.more {
+				if _, err := w.blogs.Make(t.Context(), w.sess(t, bw), n); err != nil {
+					t.Fatalf("Make(%s): %v", n, err)
+				}
+				names = append(names, n)
+			}
+			before := count(t, w.s, `SELECT count(*) FROM username_tombstones`)
+
+			if err := w.accounts.Delete(t.Context(), &app.DeleteByOperator{Username: alice.Username}); err != nil {
+				t.Fatalf("Delete: %v", err)
+			}
+			if n := count(t, w.s, `SELECT count(*) FROM username_tombstones`); n != before+len(names) {
+				t.Errorf("%d tombstones after the deletion, want the %d before and %d more", n, before, len(names))
+			}
+			for _, n := range names {
+				if got := count(t, w.s, `SELECT count(*) FROM username_tombstones WHERE username = ?`, n); got != 1 {
+					t.Errorf("%d tombstones of %s, want 1", got, n)
+				}
+			}
+			if n := count(t, w.s, `SELECT count(*) FROM blogs`); n != 0 {
+				t.Errorf("%d blogs left after the deletion", n)
+			}
+			bob := w.writer(t, "bob", account.RoleUser)
+			for _, n := range names {
+				_, err := w.blogs.Make(t.Context(), w.sess(t, bob), n)
+				wantInvalid(t, err, app.FieldBlogName, app.Taken)
+			}
+		})
+	}
+}

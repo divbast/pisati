@@ -753,6 +753,34 @@ func TestProviderTextsApproved(t *testing.T) {
 	}
 }
 
+// TestExportReadme: the export page's intro and the export's README are
+// the approved texts exactly: the README says what account.json holds,
+// and what the folder blogs holds, a folder for each blog with its
+// settings, its CSS and a Markdown file for each post and page.
+func TestExportReadme(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	const intro = "Download a file with your account's details, sessions, security log, blogs and posts. It holds no " +
+		"passwords, codes or keys."
+	if got := msg.ExportIntro(en); got != intro {
+		t.Errorf("ExportIntro = %q, want %q", got, intro)
+	}
+	const readme = "This export holds account.json, this README and a folder, blogs. account.json has your account's " +
+		"username, public ID, role and state, when it was made, the note you wrote when you applied, the names and " +
+		"dates of your passkeys, the provider you sign in with and when you linked it, the invites you made that are " +
+		"still open, your sessions and your security log, with the sign-in method each change was about. " +
+		"security_log_intact says whether your security log is still as Pisati wrote it. It holds no passwords, " +
+		"codes or keys. blogs has a folder for each of your blogs. In it, blog.json has the blog's settings, without " +
+		"its password, and style.css its custom CSS. Its posts are in posts and its pages in pages, one Markdown " +
+		"file each, in every state: draft, scheduled and published. Each file starts with a block between two --- " +
+		"lines, which gives its title, address, kind, state, date, when it was first published, tags, language, " +
+		"direction and font. Old versions and share links aren't included. Times are in UTC."
+	if got := msg.ExportReadme(en); got != readme {
+		t.Errorf("ExportReadme = %q, want %q", got, readme)
+	}
+}
+
 func TestExportAndDeletionTextsApproved(t *testing.T) {
 	t.Parallel()
 
@@ -762,19 +790,7 @@ func TestExportAndDeletionTextsApproved(t *testing.T) {
 		"DeleteLink":     {msg.DeleteLink(en), "Delete your account"},
 		"ExportTitle":    {msg.ExportTitle(en), "Export your data"},
 		"DownloadButton": {msg.DownloadButton(en), "Download"},
-		"ExportIntro": {
-			msg.ExportIntro(en),
-			"Download a file with your account's details, sessions and security log. It holds no passwords, codes or keys.",
-		},
-		"ExportReadme": {
-			msg.ExportReadme(en),
-			"This export holds two files. account.json has your account's username, public ID, role and state, when it " +
-				"was made, the note you wrote when you applied, the names and dates of your passkeys, the provider you " +
-				"sign in with and when you linked it, the invites you made that are still open, your sessions and your " +
-				"security log, with the sign-in method each change was about. security_log_intact says whether your " +
-				"security log is still as Pisati wrote it. It holds no passwords, codes or keys. Times are in UTC.",
-		},
-		"DeleteTitle": {msg.DeleteTitle(en), "Delete your account"},
+		"DeleteTitle":    {msg.DeleteTitle(en), "Delete your account"},
 		"DeleteIntro": {
 			msg.DeleteIntro(en),
 			"This deletes your account and everything in it, at once. It can't be undone. Your username stays " +

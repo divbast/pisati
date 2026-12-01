@@ -143,6 +143,11 @@ func FuzzSlugify(f *testing.F) {
 		if strings.HasPrefix(got, "-") || strings.HasSuffix(got, "-") || strings.Contains(got, "--") {
 			t.Fatalf("Slugify(%q) = %q, with a stray hyphen", s, got)
 		}
+		// A slug names a file of the export, so it never names a path
+		// outside its folder.
+		if strings.ContainsAny(got, `/\.`) {
+			t.Fatalf("Slugify(%q) = %q, which could name a path outside its folder", s, got)
+		}
 		if i := strings.IndexFunc(got, func(r rune) bool { return !slugRune(r) }); i >= 0 {
 			t.Fatalf("Slugify(%q) = %q, which holds %q", s, got, got[i:])
 		}

@@ -9,6 +9,23 @@ import (
 	"context"
 )
 
+const insertBlogNameTombstones = `-- name: InsertBlogNameTombstones :exec
+INSERT INTO username_tombstones (username)
+SELECT name FROM blogs WHERE user_id = ?
+ON CONFLICT (username) DO NOTHING
+`
+
+// InsertBlogNameTombstones keeps the name of every blog of the account
+// user_id, which is being deleted, as a tombstone, so that no account or
+// blog takes it again. Its own blog's name is its username, which
+// InsertUsernameTombstone keeps already: a name kept already is left as
+// it is. It runs before DeleteUser, which deletes the blogs, in its
+// transaction.
+func (q *Queries) InsertBlogNameTombstones(ctx context.Context, userID int64) error {
+	_, err := q.db.ExecContext(ctx, insertBlogNameTombstones, userID)
+	return err
+}
+
 const insertUsernameTombstone = `-- name: InsertUsernameTombstone :exec
 INSERT INTO username_tombstones (username) VALUES (?)
 `

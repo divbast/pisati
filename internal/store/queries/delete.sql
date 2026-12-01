@@ -4,6 +4,17 @@
 -- deletion, DeleteUser, and this run in one transaction.
 INSERT INTO username_tombstones (username) VALUES (?);
 
+-- name: InsertBlogNameTombstones :exec
+-- InsertBlogNameTombstones keeps the name of every blog of the account
+-- user_id, which is being deleted, as a tombstone, so that no account or
+-- blog takes it again. Its own blog's name is its username, which
+-- InsertUsernameTombstone keeps already: a name kept already is left as
+-- it is. It runs before DeleteUser, which deletes the blogs, in its
+-- transaction.
+INSERT INTO username_tombstones (username)
+SELECT name FROM blogs WHERE user_id = ?
+ON CONFLICT (username) DO NOTHING;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

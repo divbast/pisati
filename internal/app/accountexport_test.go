@@ -174,8 +174,9 @@ func encodings(b []byte) [][]byte {
 	}
 }
 
-// TestExportZip: a fresh session's export is a zip of exactly two files,
-// account.json and README.md, offered as pisati-<username>-<date>.zip;
+// TestExportZip: a fresh session's export of an account with no blog is
+// a zip of exactly two files, account.json and README.md, and an empty
+// folder, blogs, offered as pisati-<username>-<date>.zip;
 // account.json decodes strictly into the test's own struct, and holds the
 // account, its passkeys' names and dates, its sessions, this one marked,
 // and its security log, the export's own event in it, its chain intact;
@@ -252,8 +253,8 @@ func TestExportZip(t *testing.T) {
 		t.Errorf("Name = %q, want pisati-alice-20261126.zip", got)
 	}
 	u := unzip(t, e)
-	if !slices.Equal(u.names, []string{"account.json", "README.md"}) {
-		t.Fatalf("the zip holds %q, want account.json and README.md alone", u.names)
+	if !slices.Equal(u.names, []string{"account.json", "README.md", "blogs/"}) {
+		t.Fatalf("the zip holds %q, want account.json, README.md and an empty folder, blogs, alone", u.names)
 	}
 	if got := string(u.files["README.md"]); got != exportReadme+"\n" {
 		t.Errorf("README.md holds %q, want the README given, and a newline", got)

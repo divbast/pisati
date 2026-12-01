@@ -199,8 +199,9 @@ func TestExportPage(t *testing.T) {
 
 // TestExportZip: the export page's form answers with the zip, as an
 // attachment named pisati-<username>-<date>.zip, which no cache keeps:
-// exactly two files, account.json, which decodes strictly into the
-// test's own struct, and README.md, the catalogue's; none of the
+// for an account with no blog, exactly two files, account.json, which
+// decodes strictly into the test's own struct, and README.md, the
+// catalogue's, and an empty folder, blogs; none of the
 // account's password hash, TOTP key, recovery codes, credential IDs or
 // public keys anywhere in its bytes; exported recorded. Once someone has
 // changed the database by hand, the log is exported all the same, its
@@ -251,8 +252,8 @@ func TestExportZip(t *testing.T) {
 	}
 	wantCache(t, w, noStore, "the export")
 	names, files := zipOf(t, w)
-	if !slices.Equal(names, []string{"account.json", "README.md"}) {
-		t.Fatalf("the zip holds %q, want account.json and README.md alone", names)
+	if !slices.Equal(names, []string{"account.json", "README.md", "blogs/"}) {
+		t.Fatalf("the zip holds %q, want account.json, README.md and an empty folder, blogs, alone", names)
 	}
 	if got := string(files["README.md"]); got != msg.ExportReadme(msg.English)+"\n" {
 		t.Errorf("README.md holds %q, want the catalogue's ExportReadme", got)
@@ -597,10 +598,16 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 				t.Errorf("%s after the deletion:\n%q\nwant:\n%q", name, got, want)
 			}
 		case name == "username_tombstones":
-			if len(after) != len(before[name])+1 || !slices.ContainsFunc(after, func(r row) bool {
-				return len(r) == 1 && r["username"] == "alice"
-			}) {
-				t.Errorf("the tombstones are %v, want one more, alice's username alone", after)
+			// alice's username and each of her blogs' names.
+			names := []any{"alice"}
+			names = append(names, valuesOf("blogs", "name")...)
+			if len(after) != len(before[name])+len(names) {
+				t.Errorf("the tombstones are %v, want %d more: %v", after, len(names), names)
+			}
+			for _, n := range names {
+				if !slices.ContainsFunc(after, func(r row) bool { return len(r) == 1 && r["username"] == n }) {
+					t.Errorf("the tombstones are %v, want %v among them", after, n)
+				}
 			}
 		case name == "ended_sessions":
 			if len(after) != len(before[name])+len(aliceHashes) {
