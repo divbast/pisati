@@ -107,7 +107,7 @@ func (q *Queries) ExportBlogsOfUser(ctx context.Context, arg ExportBlogsOfUserPa
 }
 
 const exportPostOfBlogAfter = `-- name: ExportPostOfBlogAfter :one
-SELECT id, kind, state, slug, writer_date, first_public_at, title, body, font, lang, dir
+SELECT id, kind, state, slug, writer_date, first_public_at, scheduled_at, title, body, font, lang, dir
 FROM posts
 WHERE blog_id = ?1 AND id > ?2
 ORDER BY id
@@ -126,6 +126,7 @@ type ExportPostOfBlogAfterRow struct {
 	Slug          string
 	WriterDate    sql.NullInt64
 	FirstPublicAt sql.NullInt64
+	ScheduledAt   sql.NullInt64
 	Title         string
 	Body          string
 	Font          string
@@ -137,7 +138,8 @@ type ExportPostOfBlogAfterRow struct {
 // blog_id, in every state, made after the post after, in the order they
 // were made, for its export, which reads them one at a time: its working
 // copy, slug, kind, state, its writer's date and when it first went
-// public; never a revision or a share link. No row is the end.
+// public, and when it is scheduled to; never a revision or a share
+// link. No row is the end.
 func (q *Queries) ExportPostOfBlogAfter(ctx context.Context, arg ExportPostOfBlogAfterParams) (ExportPostOfBlogAfterRow, error) {
 	row := q.db.QueryRowContext(ctx, exportPostOfBlogAfter, arg.BlogID, arg.After)
 	var i ExportPostOfBlogAfterRow
@@ -148,6 +150,7 @@ func (q *Queries) ExportPostOfBlogAfter(ctx context.Context, arg ExportPostOfBlo
 		&i.Slug,
 		&i.WriterDate,
 		&i.FirstPublicAt,
+		&i.ScheduledAt,
 		&i.Title,
 		&i.Body,
 		&i.Font,
@@ -155,6 +158,54 @@ func (q *Queries) ExportPostOfBlogAfter(ctx context.Context, arg ExportPostOfBlo
 		&i.Dir,
 	)
 	return i, err
+}
+
+const exportTextsOfPost = `-- name: ExportTextsOfPost :many
+SELECT role, title, body, font, lang, dir
+FROM revisions
+WHERE post_id = ?1 AND role IN ('public', 'scheduled')
+`
+
+type ExportTextsOfPostRow struct {
+	Role  string
+	Title string
+	Body  string
+	Font  string
+	Lang  string
+	Dir   string
+}
+
+// ExportTextsOfPost returns the public and the scheduled revision of the
+// post post_id, those it has, for its export: the role, and the copy
+// each holds.
+func (q *Queries) ExportTextsOfPost(ctx context.Context, postID int64) ([]ExportTextsOfPostRow, error) {
+	rows, err := q.db.QueryContext(ctx, exportTextsOfPost, postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExportTextsOfPostRow
+	for rows.Next() {
+		var i ExportTextsOfPostRow
+		if err := rows.Scan(
+			&i.Role,
+			&i.Title,
+			&i.Body,
+			&i.Font,
+			&i.Lang,
+			&i.Dir,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const openInvitesOf = `-- name: OpenInvitesOf :many

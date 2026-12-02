@@ -21,6 +21,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 )
 
 // exportedBlog is blog.json as the tests read it, strictly.
@@ -546,4 +547,104 @@ func TestExportStreamsBesideASave(t *testing.T) {
 		return
 	}
 	t.Error("the zip holds no post-3.md")
+}
+
+// TestExportKeepsThePublishedText: a post whose working copy differs from
+// its public or its scheduled text also has that text in a second file,
+// <slug>.published.md or <slug>.scheduled.md, whose front matter is that
+// text's, in that state; a post whose working copy is its public text
+// has no second file.
+func TestExportKeepsThePublishedText(t *testing.T) {
+	t.Parallel()
+	w := newShareWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+
+	changed := w.create(t, alice, titled("Out", "Out now #Go"), app.HowPublish)
+	w.saved(t, alice, changed, 1, app.Edit{Title: "Out, edited", Text: "Edited since #Moss", Lang: "fa", Dir: render.DirRTL},
+		app.HowAutosave)
+	later := titled("Later", "Not yet #Soon")
+	later.Date = "2099-01-01T00:00"
+	scheduled := w.create(t, alice, later, app.HowPublish)
+	w.saved(t, alice, scheduled, 1, titled("Later", "Changed since"), app.HowAutosave)
+	same := w.create(t, alice, titled("Same", "As published"), app.HowPublish)
+
+	e, err := w.accounts.Export(t.Context(), w.sess(t, alice))
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	u := unzip(t, e)
+	dir := "blogs/alice/posts/"
+	slug := func(id account.PublicID) string { return w.row(t, id).slug }
+	for _, name := range []string{
+		slug(changed) + ".md", slug(changed) + ".published.md", slug(scheduled) + ".md",
+		slug(scheduled) + ".scheduled.md", slug(same) + ".md",
+	} {
+		if _, ok := u.files[dir+name]; !ok {
+			t.Errorf("the zip holds no %s; it holds %q", name, u.names)
+		}
+	}
+	for _, name := range []string{slug(same) + ".published.md", slug(changed) + ".scheduled.md"} {
+		if _, ok := u.files[dir+name]; ok {
+			t.Errorf("the zip holds %s, whose text is the working copy's or none", name)
+		}
+	}
+
+	pub := readPostFile(t, u, dir+slug(changed)+".published.md")
+	if pub.text != "Out now #Go" || pub.values["title"] != "Out" || pub.values["state"] != "published" ||
+		pub.values["lang"] != "en" || pub.values["dir"] != "auto" || !reflect.DeepEqual(pub.values["tags"], []any{"Go"}) {
+		t.Errorf("the published file: %v, %q; want the public text, its title, language, direction and tags", pub.values,
+			pub.text)
+	}
+	if work := readPostFile(t, u, dir+slug(changed)+".md"); work.text != "Edited since #Moss" ||
+		!reflect.DeepEqual(work.values["tags"], []any{"Moss"}) {
+		t.Errorf("the working copy's file: %v, %q", work.values, work.text)
+	}
+	sch := readPostFile(t, u, dir+slug(scheduled)+".scheduled.md")
+	if sch.text != "Not yet #Soon" || sch.values["state"] != "scheduled" || sch.values["date"] != "2099-01-01T00:00:00Z" {
+		t.Errorf("the scheduled file: %v, %q; want the scheduled text, scheduled for 2099-01-01", sch.values, sch.text)
+	}
+}
+
+// TestExportNamesNoReservedWindowsFile: a slug Windows reserves as a
+// device name (con, prn, aux, nul, com1 to com9, lpt1 to lpt9, with any
+// extension) names its files with a hyphen after it, so the export
+// unpacks on Windows; no other slug ends with a hyphen, so the names stay
+// apart.
+func TestExportNamesNoReservedWindowsFile(t *testing.T) {
+	t.Parallel()
+	w := newShareWorld(t)
+	w.perAccount(t, "2")
+	alice := w.writer(t, "alice", account.RoleUser)
+	if _, err := w.blogs.Make(t.Context(), w.sess(t, alice), "lpt1"); err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	for _, title := range []string{"Con", "nul", "COM1", "lpt9", "aux", "prn", "com10", "console"} {
+		w.create(t, alice, titled(title, "Text of "+title), app.HowSave)
+	}
+	pub := w.create(t, alice, titled("Nul", "Public"), app.HowPublish)
+	w.saved(t, alice, pub, 1, titled("Nul", "Changed"), app.HowAutosave)
+	about := titled("Aux", "A page")
+	about.Kind, about.Menu = post.KindPage, "1"
+	w.create(t, alice, about, app.HowSave)
+
+	e, err := w.accounts.Export(t.Context(), w.sess(t, alice))
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	u := unzip(t, e)
+	dir := "blogs/alice/"
+	for _, name := range []string{
+		"posts/con-.md", "posts/nul-.md", "posts/com1-.md", "posts/lpt9-.md", "posts/aux-.md", "posts/prn-.md",
+		"posts/com10.md", "posts/console.md", "posts/nul-2.md", "posts/nul-2.published.md", "pages/aux-2.md",
+	} {
+		if _, ok := u.files[dir+name]; !ok {
+			t.Errorf("the zip holds no %s; it holds %q", name, u.names)
+		}
+	}
+	if _, ok := u.files["blogs/lpt1-/blog.json"]; !ok {
+		t.Errorf("the blog lpt1's folder is not lpt1-; the zip holds %q", u.names)
+	}
+	if f := readPostFile(t, u, dir+"posts/con-.md"); f.values["slug"] != "con" {
+		t.Errorf("con-.md gives the slug %v, want con, the post's own", f.values["slug"])
+	}
 }

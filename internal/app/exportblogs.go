@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -55,16 +56,27 @@ func (f exportFile) called() string {
 	return f.label
 }
 
-// workingTags returns the tags of the working copy of the post p, in a
-// blog whose maths switch is sw, as r finds them in its text: each once,
-// as first written, in that order, so that the file's tags agree with
-// its text, and hold nothing of an older revision.
-func workingTags(r *render.Renderer, p storedb.ExportPostOfBlogAfterRow, sw render.MathsSwitch) ([]string, error) {
-	font, ok := render.ParseFont(p.Font)
+// postText is one text of a post as its export writes it: the working
+// copy, or its public or scheduled revision; the state its front matter
+// gives, the name its file's name ends with, its date, and its tags as
+// found in its text.
+type postText struct {
+	title, body, font, lang, dir string
+	state, ending                string
+	date                         sql.NullInt64
+	tags                         []string
+}
+
+// textTags returns the tags of the text body, in font font, in a blog
+// whose maths switch is sw, as r finds them in its text: each once, as
+// first written, in that order, so that the file's tags agree with its
+// text, and hold nothing of another revision.
+func textTags(r *render.Renderer, body, fontName string, sw render.MathsSwitch) ([]string, error) {
+	font, ok := render.ParseFont(fontName)
 	if !ok {
 		return nil, errors.New("a post in the database has a font this Pisati never writes")
 	}
-	tags, err := r.Tags(p.Body, font, sw)
+	tags, err := r.Tags(body, font, sw)
 	if err != nil {
 		return nil, fmt.Errorf("a post's tags cannot be found in its text: %w", err)
 	}
@@ -121,7 +133,7 @@ func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *r
 			return errors.New("a blog in the database has a name this Pisati never writes, so its export cannot " +
 				"name its folder")
 		}
-		dir := exportBlogsDir + b.Name + "/"
+		dir := exportBlogsDir + windowsSafe(b.Name) + "/"
 		settings, maths, err := blogDocument(b)
 		if err != nil {
 			return err
@@ -143,20 +155,90 @@ func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *r
 				return fmt.Errorf("a blog's post cannot be read from the database: %w", err)
 			}
 			after = p.ID
-			written, err := workingTags(r, p, maths)
+			texts, err := textsOf(ctx, q, r, p, maths)
 			if err != nil {
 				return err
 			}
-			f, err := postFile(dir, p, written)
-			if err != nil {
-				return err
-			}
-			if err := put(f); err != nil {
-				return err
+			for _, text := range texts {
+				f, err := postFile(dir, p, text)
+				if err != nil {
+					return err
+				}
+				if err := put(f); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	return nil
+}
+
+// The endings of the names of a post's files, before ".md": none for its
+// working copy, and these for its public and its scheduled text when
+// either differs from it.
+const (
+	publishedEnding = ".published"
+	scheduledEnding = ".scheduled"
+)
+
+// textsOf returns the texts of the post p to export, through q, with the
+// tags r finds in each, in a blog whose maths switch is sw: its working
+// copy, then its public text and its scheduled text, each when the post
+// has it and its title, text, font, language or direction differ from
+// the working copy's.
+func textsOf(ctx context.Context, q *storedb.Queries, r *render.Renderer, p storedb.ExportPostOfBlogAfterRow,
+	sw render.MathsSwitch,
+) ([]postText, error) {
+	tags, err := textTags(r, p.Body, p.Font, sw)
+	if err != nil {
+		return nil, err
+	}
+	working := postText{
+		title: p.Title, body: p.Body, font: p.Font, lang: p.Lang, dir: p.Dir, state: p.State, date: p.WriterDate,
+		tags: tags,
+	}
+	texts := []postText{working}
+	revs, err := q.ExportTextsOfPost(ctx, p.ID)
+	if err != nil {
+		return nil, fmt.Errorf("a post's public and scheduled texts cannot be read from the database: %w", err)
+	}
+	// The public text first, then the scheduled one, whatever order the
+	// rows come in.
+	slices.SortFunc(revs, func(a, b storedb.ExportTextsOfPostRow) int { return strings.Compare(a.Role, b.Role) })
+	for _, rev := range revs {
+		if rev.Title == p.Title && rev.Body == p.Body && rev.Font == p.Font && rev.Lang == p.Lang && rev.Dir == p.Dir {
+			continue
+		}
+		text := postText{title: rev.Title, body: rev.Body, font: rev.Font, lang: rev.Lang, dir: rev.Dir}
+		switch role, _ := post.ParseRevisionRole(rev.Role); role {
+		case post.RolePublic:
+			text.state, text.ending, text.date = post.StateName(post.Published{}), publishedEnding, p.WriterDate
+		case post.RoleScheduled:
+			text.state, text.ending, text.date = post.StateName(post.Scheduled{}), scheduledEnding, p.ScheduledAt
+		case post.RoleSaved:
+			return nil, fmt.Errorf("the export read a saved revision as a public or scheduled one, %s", bug)
+		}
+		if text.tags, err = textTags(r, rev.Body, rev.Font, sw); err != nil {
+			return nil, err
+		}
+		texts = append(texts, text)
+	}
+	return texts, nil
+}
+
+// windowsSafe returns name, the first part of a file or folder name of an
+// export, with a hyphen after it when Windows reserves it as a device
+// name, whatever the extension after it: con, prn, aux, nul, com1 to com9
+// and lpt1 to lpt9, in any case. Slugs and blog names never end with a
+// hyphen, so such a name is never another's.
+func windowsSafe(name string) string {
+	switch l := strings.ToLower(name); {
+	case l == "con", l == "prn", l == "aux", l == "nul":
+	case len(l) == 4 && (strings.HasPrefix(l, "com") || strings.HasPrefix(l, "lpt")) && l[3] >= '1' && l[3] <= '9':
+	default:
+		return name
+	}
+	return name + "-"
 }
 
 // pathPart reports whether s may name a file or folder of an export: not
@@ -194,12 +276,12 @@ func blogDocument(b storedb.ExportBlogsOfUserRow) ([]byte, render.MathsSwitch, e
 	return buf.Bytes(), sw, nil
 }
 
-// postFile returns the file, in the blog folder dir, of the post p, whose
-// tags are tags: in posts or pages by its kind, named
-// by its slug; its front matter between
-// two --- lines, one key a line, each value written as JSON in a form
-// YAML 1.2 reads alike; then a blank line and its working copy's text.
-func postFile(dir string, p storedb.ExportPostOfBlogAfterRow, tags []string) (exportFile, error) {
+// postFile returns the file, in the blog folder dir, of the text text of
+// the post p: in posts or pages by its kind, named by its slug and the
+// text's ending; its front matter between two --- lines, one key a line,
+// each value written as JSON in a form YAML 1.2 reads alike; then a blank
+// line and the text.
+func postFile(dir string, p storedb.ExportPostOfBlogAfterRow, text postText) (exportFile, error) {
 	var folder string
 	switch k, _ := post.ParseKind(p.Kind); {
 	case k.String() != p.Kind:
@@ -219,16 +301,16 @@ func postFile(dir string, p storedb.ExportPostOfBlogAfterRow, tags []string) (ex
 		key   string
 		value any
 	}{
-		{"title", p.Title},
+		{"title", text.title},
 		{"slug", p.Slug},
 		{"kind", p.Kind},
-		{"state", p.State},
-		{"date", exportTime(p.WriterDate)},
+		{"state", text.state},
+		{"date", exportTime(text.date)},
 		{"published", exportTime(p.FirstPublicAt)},
-		{"tags", tags},
-		{"lang", p.Lang},
-		{"dir", p.Dir},
-		{"font", p.Font},
+		{"tags", text.tags},
+		{"lang", text.lang},
+		{"dir", text.dir},
+		{"font", text.font},
 	} {
 		v, err := frontMatterValue(kv.value)
 		if err != nil {
@@ -239,8 +321,8 @@ func postFile(dir string, p storedb.ExportPostOfBlogAfterRow, tags []string) (ex
 		b.WriteByte('\n')
 	}
 	b.WriteString("---\n\n")
-	b.WriteString(p.Body)
-	return exportFile{name: dir + folder + p.Slug + ".md", content: b.Bytes()}, nil
+	b.WriteString(text.body)
+	return exportFile{name: dir + folder + windowsSafe(p.Slug) + text.ending + ".md", content: b.Bytes()}, nil
 }
 
 // exportTime returns the time at, in Unix milliseconds, in UTC, and nil

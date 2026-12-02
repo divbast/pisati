@@ -573,7 +573,8 @@ func (english) exportReadme() string {
 		"its password, and style.css its custom CSS. Its posts are in posts and its pages in pages, one Markdown " +
 		"file each, in every state: draft, scheduled and published. Each file starts with a block between two --- " +
 		"lines, which gives its title, address, kind, state, date, when it was first published, tags, language, " +
-		"direction and font. Old versions and share links aren't included. Times are in UTC."
+		"direction and font. Old versions and share links aren't included. When a post has changes you haven't " +
+		"published, the published text is in a second file ending .published.md (or .scheduled.md). Times are in UTC."
 }
 
 func (english) deleteIntro() string {

@@ -39,12 +39,21 @@ LIMIT sqlc.arg(most);
 -- blog_id, in every state, made after the post after, in the order they
 -- were made, for its export, which reads them one at a time: its working
 -- copy, slug, kind, state, its writer's date and when it first went
--- public; never a revision or a share link. No row is the end.
-SELECT id, kind, state, slug, writer_date, first_public_at, title, body, font, lang, dir
+-- public, and when it is scheduled to; never a revision or a share
+-- link. No row is the end.
+SELECT id, kind, state, slug, writer_date, first_public_at, scheduled_at, title, body, font, lang, dir
 FROM posts
 WHERE blog_id = sqlc.arg(blog_id) AND id > sqlc.arg(after)
 ORDER BY id
 LIMIT 1;
+
+-- name: ExportTextsOfPost :many
+-- ExportTextsOfPost returns the public and the scheduled revision of the
+-- post post_id, those it has, for its export: the role, and the copy
+-- each holds.
+SELECT role, title, body, font, lang, dir
+FROM revisions
+WHERE post_id = sqlc.arg(post_id) AND role IN ('public', 'scheduled');
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
