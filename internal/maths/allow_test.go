@@ -92,7 +92,7 @@ func TestAllowListRefusesForeignMarkup(t *testing.T) {
 			`<math><mstyle mathsize="2em"><mpadded voffset="-10.5em"></mpadded></mstyle></math>`, `"voffset"`,
 		},
 		"a mathsize above 20em":   {`<math><mstyle mathsize="20.5em"></mstyle></math>`, `"mathsize"`},
-		"a mathsize above 200pt":  {`<math><mstyle mathsize="201pt"></mstyle></math>`, `"mathsize"`},
+		"a mathsize in pt":        {`<math><mstyle mathsize="10pt"></mstyle></math>`, `"mathsize"`},
 		"a mathsize above 2000%":  {`<math><mstyle mathsize="2001%"></mstyle></math>`, `"mathsize"`},
 		"a mathsize in px":        {`<math><mstyle mathsize="16px"></mstyle></math>`, `"mathsize"`},
 		"a mathsize with no unit": {`<math><mstyle mathsize="100"></mstyle></math>`, `"mathsize"`},
@@ -171,7 +171,7 @@ func TestAllowListKeeps(t *testing.T) {
 				`<mpadded voffset="-100pt"><mpadded voffset="-10em"></mpadded></mpadded>` +
 				`<mpadded voffset="-19em"><mpadded voffset="5pt"><mpadded voffset="5pt"></mpadded></mpadded></mpadded>` +
 				`<mstyle mathsize="2em"><mpadded voffset="-10em"></mpadded><mstyle mathsize="50%"><mpadded voffset="20em"></mpadded></mstyle></mstyle>` +
-				`<mstyle mathsize="20em"></mstyle><mstyle mathsize="200pt"></mstyle><mstyle mathsize="2000%"></mstyle>` +
+				`<mstyle mathsize="20em"></mstyle><mstyle mathsize="2000%"></mstyle>` +
 				`<mstyle mathsize="4em"><mstyle mathsize="500%"></mstyle></mstyle><mstyle scriptlevel="2"></mstyle>` +
 				`<mtable><mtr><mtd columnspan="2" rowspan="3"></mtd></mtr></mtable>` +
 				`<menclose notation="updiagonalstrike downdiagonalstrike"></menclose>` +

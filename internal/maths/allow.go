@@ -17,7 +17,7 @@ import (
 var (
 	lengthValue = regexp.MustCompile(`^(\d+(\.\d+)?|\.\d+)(em|ex|pt|px|mu|%)?$`)
 	offsetValue = regexp.MustCompile(`^-?(\d+(\.\d+)?|\.\d+)(em|pt)$`)
-	sizeValue   = regexp.MustCompile(`^(\d+(\.\d+)?|\.\d+)(em|pt|%)$`)
+	sizeValue   = regexp.MustCompile(`^(\d+(\.\d+)?|\.\d+)(em|%)$`)
 	hexColour   = regexp.MustCompile(`^#[0-9A-Fa-f]{3,8}$`)
 	namedColour = regexp.MustCompile(`^[A-Za-z]+$`)
 	levelValue  = regexp.MustCompile(`^\+?\d{1,3}$`)
@@ -61,8 +61,8 @@ const (
 //     and voffset; on mtd, columnspan and rowspan (1 to 999);
 //   - a length is a number, with em, ex, pt, px, mu or % or no unit, and
 //     never negative, but for voffset, which is in em or pt, between
-//     -20 em and 20 em or -200 pt and 200 pt; a mathsize is in em, pt or
-//     %, at most 20 em, 200 pt or 2,000 %; a scriptlevel is never
+//     -20 em and 20 em or -200 pt and 200 pt; a mathsize is in em or %,
+//     as Temml writes it, at most 20 em or 2,000 %; a scriptlevel is never
 //     negative;
 //   - along each path from the root, with 10 pt read as 1 em, the font
 //     a mathsize sets is at most 20 times the math element's, and the
@@ -113,21 +113,18 @@ type placement struct {
 // place returns the placement of el, whose parent's is p, refusing a
 // mathsize that would make the font more than 20 times the math
 // element's, and a voffset that would move el, with its ancestors' moves
-// added, more than 20 em of the math element's font. A mathsize in pt
-// sets the font outright; one in em or % scales the parent's. Both
-// attributes have already passed allowedAttr.
+// added, more than 20 em of the math element's font. A mathsize, in em
+// or %, scales the parent's font. Both attributes have already passed
+// allowedAttr.
 func place(el element, p placement) (placement, error) {
 	for _, a := range el.attrs {
 		if a.name != "mathsize" {
 			continue
 		}
 		n, unit := parseSize(a.value)
-		switch unit {
-		case "pt":
-			p.scale = n / ptPerEm
-		case "%":
+		if unit == "%" {
 			p.scale *= n / percentPerEm
-		default:
+		} else {
 			p.scale *= n
 		}
 		if p.scale > defaultMaxSize {

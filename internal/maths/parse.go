@@ -4,6 +4,7 @@
 package maths
 
 import (
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -45,8 +46,9 @@ func (*Extension) ParserOptions(_ *parser.Config) []parser.Option {
 //     only if that "$" follows a character other than a space, a tab or
 //     a line break, and comes before anything but a digit, so that
 //     "$5 and $10" stays text;
-//   - "$$" opens display maths, which holds at least one character and
-//     closes at the first unescaped "$$";
+//   - "$$" opens display maths, which holds at least one character that
+//     is not white space, and closes at the first unescaped "$$", so that
+//     "$$ $$" stays text;
 //   - either may run over a line break, and neither past the end of its
 //     paragraph, which ends at a blank line.
 //
@@ -84,7 +86,7 @@ func (dollarParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.N
 	}
 	savedLine, savedPosition := block.Position()
 	tex, ok := scan(block, d)
-	if !ok {
+	if !ok || strings.TrimFunc(tex, unicode.IsSpace) == "" {
 		block.SetPosition(savedLine, savedPosition)
 		return nil
 	}

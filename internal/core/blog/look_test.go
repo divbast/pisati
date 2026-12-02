@@ -36,8 +36,8 @@ func TestAccentHue(t *testing.T) {
 		t.Errorf("DefaultAccentHue() = %d, want 250", got)
 	}
 	var zero blog.AccentHue
-	if zero.Degrees() != 0 || zero.String() != "0" {
-		t.Errorf("the zero AccentHue = %d (%q), want 0", zero.Degrees(), zero.String())
+	if zero.Degrees() != 250 || zero.String() != "250" || zero != blog.DefaultAccentHue() {
+		t.Errorf("the zero AccentHue = %d (%q), want 250, the default", zero.Degrees(), zero.String())
 	}
 }
 

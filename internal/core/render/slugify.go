@@ -15,9 +15,11 @@ import (
 // Slugify returns s as the part of an address that names it, of at most
 // maxRunes characters: s in Unicode's NFKC form, in lower case, and in NFKC
 // again; its letters, marks and decimal digits kept, and each run of
-// anything else (spaces, punctuation, symbols, emoji, and format
-// characters such as bidi controls and the zero-width joiners, and bytes
-// that are not UTF-8) one hyphen; with no hyphen at either end. When that is longer than
+// anything else (spaces, punctuation, symbols, emoji, format characters
+// such as bidi controls and the zero-width joiners, the characters
+// Unicode lets a reader ignore, such as variation selectors, the
+// combining grapheme joiner and the Hangul fillers, and bytes that are
+// not UTF-8) one hyphen; with no hyphen at either end. When that is longer than
 // maxRunes, it is cut at the last hyphen that leaves at most maxRunes
 // characters, or, with none, after the most characters that end where
 // NFKC would not join them to the next. It returns "" when nothing is
@@ -41,7 +43,7 @@ func clean(s string) string {
 	b.Grow(len(t))
 	gap := false
 	for _, r := range t {
-		if !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.Is(unicode.Nd, r) {
+		if !kept(r) {
 			gap = true
 			continue
 		}
@@ -53,6 +55,20 @@ func clean(s string) string {
 	}
 	return b.String()
 }
+
+// kept reports whether a slug keeps r: a letter, a mark or a decimal
+// digit that is not one a reader may ignore, which would leave two slugs
+// that look alike apart.
+func kept(r rune) bool {
+	if unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) || r == cgj {
+		return false
+	}
+	return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.Is(unicode.Nd, r)
+}
+
+// cgj is the combining grapheme joiner, a mark that joins nothing a
+// reader sees.
+const cgj = '\u034F'
 
 // cut returns the longest start of the clean slug t, of at most maxRunes
 // characters, that ends just before a hyphen, or with no hyphen in reach,

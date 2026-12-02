@@ -99,9 +99,21 @@ var ErrAccentRange = errors.New("the accent hue must be a whole number from 0 to
 
 // AccentHue is the hue of a blog's accent colour, a whole number of
 // degrees from 0 to 359, which Pisati's tokens turn into colours that
-// keep their contrast in both schemes. The zero AccentHue is 0.
+// keep their contrast in both schemes. The zero AccentHue is 250,
+// Pisati's own accent, which a new blog starts with: it holds the hue as
+// an offset from 250, so that a Look whose hue was never set is the
+// designed default, not red.
 type AccentHue struct {
-	degrees uint16
+	// offset is the hue minus 250, modulo 360.
+	offset int
+}
+
+// fullTurn is the degrees of a full turn of hue.
+const fullTurn = maxAccentDegrees + 1
+
+// hueOf returns the AccentHue of d degrees, from 0 to 359.
+func hueOf(d int) AccentHue {
+	return AccentHue{offset: (d - defaultAccentDegrees + fullTurn) % fullTurn}
 }
 
 // ParseAccentHue returns the hue that s spells, or ErrAccentRange unless
@@ -112,18 +124,18 @@ func ParseAccentHue(s string) (AccentHue, error) {
 	if err != nil || d < 0 || d > maxAccentDegrees || strconv.Itoa(d) != s {
 		return AccentHue{}, ErrAccentRange
 	}
-	return AccentHue{degrees: uint16(d)}, nil
+	return hueOf(d), nil
 }
 
 // DefaultAccentHue returns 250, the hue a new blog starts with: Pisati's
 // own accent.
 func DefaultAccentHue() AccentHue {
-	return AccentHue{degrees: defaultAccentDegrees}
+	return AccentHue{}
 }
 
 // Degrees returns the hue, from 0 to 359.
 func (h AccentHue) Degrees() int {
-	return int(h.degrees)
+	return (h.offset + defaultAccentDegrees) % fullTurn
 }
 
 // String returns the hue in decimal, as ParseAccentHue reads it.
