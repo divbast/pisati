@@ -29,14 +29,21 @@ func (w *postWorld) postJobsFor(id int64) []app.RerenderArgs {
 }
 
 // noCallTimeEngineOptions are engine options whose time for one span has
-// passed as soon as it starts: every span fails with maths.ErrTimeout, as
-// a span does on a machine too loaded to draw it within the time a span
-// is given. They hold only outside a synctest bubble.
+// passed as soon as it starts: a span fails with maths.ErrTimeout, as a
+// span does on a machine too loaded to draw it within the time a span is
+// given. The interrupt lands from a timer of its own, so only a span that
+// takes the engine some time, as longSpan does, is sure to meet it. They
+// hold only outside a synctest bubble.
 func noCallTimeEngineOptions() maths.Options {
 	o := testEngineOptions()
 	o.CallTimeout = time.Nanosecond
 	return o
 }
+
+// longSpan is a text whose one span of maths, 1,501 terms long, takes
+// the engine milliseconds to draw, however loaded the machine: long
+// enough for an interrupt to land while it draws.
+var longSpan = "Maths: $" + strings.Repeat("x+", 1500) + "x$"
 
 // TestTransientMathsFailureQueuesARerender: a save whose maths the engine
 // could not draw for a reason that passes (its time, or one span's, ran
@@ -50,7 +57,7 @@ func TestTransientMathsFailureQueuesARerender(t *testing.T) {
 		want       int
 	}{
 		{name: "the time ran out", text: "Maths: $x$", options: noTimeEngineOptions, want: 1},
-		{name: "one span's time ran out", text: "Maths: $x$", options: noCallTimeEngineOptions, want: 1},
+		{name: "one span's time ran out", text: longSpan, options: noCallTimeEngineOptions, want: 1},
 		{name: "TeX Temml refuses", text: `Maths: $\notamacro$`, options: testEngineOptions, want: 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
