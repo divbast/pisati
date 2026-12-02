@@ -11,6 +11,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/maths"
 )
 
 // postJobsFor returns the rerender jobs w's posts queued for the post
@@ -27,26 +28,36 @@ func (w *postWorld) postJobsFor(id int64) []app.RerenderArgs {
 	return out
 }
 
+// noCallTimeEngineOptions are engine options whose time for one span has
+// passed as soon as it starts: every span fails with maths.ErrTimeout, as
+// a span does on a machine too loaded to draw it within the time a span
+// is given. They hold only outside a synctest bubble.
+func noCallTimeEngineOptions() maths.Options {
+	o := testEngineOptions()
+	o.CallTimeout = time.Nanosecond
+	return o
+}
+
 // TestTransientMathsFailureQueuesARerender: a save whose maths the engine
-// could not draw for a reason that passes (its time ran out) keeps the
-// revision with the TeX shown, and queues the job that draws the post
-// again; one whose maths failed for its TeX queues none.
+// could not draw for a reason that passes (its time, or one span's, ran
+// out) keeps the revision with the TeX shown, and queues the job that
+// draws the post again; one whose maths failed for its TeX queues none.
 func TestTransientMathsFailureQueuesARerender(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name, text string
+		options    func() maths.Options
 		want       int
 	}{
-		{name: "the time ran out", text: "Maths: $x$", want: 1},
-		{name: "TeX Temml refuses", text: `Maths: $\notamacro$`, want: 0},
+		{name: "the time ran out", text: "Maths: $x$", options: noTimeEngineOptions, want: 1},
+		{name: "one span's time ran out", text: "Maths: $x$", options: noCallTimeEngineOptions, want: 1},
+		{name: "TeX Temml refuses", text: `Maths: $\notamacro$`, options: testEngineOptions, want: 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			w := newPostWorld(t)
-			if c.want > 0 {
-				w.renderer, _ = newRendererOf(t, w.s, testFingerprint(), noTimeEngineOptions())
-				w.posts = w.newPosts(t, w.postJobs)
-			}
+			w.renderer, _ = newRendererOf(t, w.s, testFingerprint(), c.options())
+			w.posts = w.newPosts(t, w.postJobs)
 			ann := w.writer(t, "ann", account.RoleUser)
 			exec(t, w.s, `UPDATE blogs SET maths = 1 WHERE public_id = ?`, ann.blog.PublicID.String())
 			id := w.create(t, ann, text(c.text), app.HowSave)

@@ -22,15 +22,19 @@ const (
 	// mathsSettled is a render whose maths would draw the same again.
 	mathsSettled mathsOutcome = iota
 	// mathsTransient is a render with a span the engine did not draw
-	// because its time ran out, its context ended or its runtime could
-	// not be replaced.
+	// because its time, or the span's own, ran out, its context ended or
+	// its runtime could not be replaced.
 	mathsTransient
 )
 
 // transient reports whether err, a span's error, is one that passes:
-// maths.ErrBudget, maths.ErrStopped or maths.ErrRuntime.
+// maths.ErrBudget, maths.ErrTimeout, maths.ErrStopped or
+// maths.ErrRuntime. A span that ran past its own time under load may
+// draw within it later; one that is slow for its TeX alone soon spends
+// the call's budget, and the retries are bounded.
 func transient(err error) bool {
-	return errors.Is(err, maths.ErrBudget) || errors.Is(err, maths.ErrStopped) || errors.Is(err, maths.ErrRuntime)
+	return errors.Is(err, maths.ErrBudget) || errors.Is(err, maths.ErrTimeout) || errors.Is(err, maths.ErrStopped) ||
+		errors.Is(err, maths.ErrRuntime)
 }
 
 // mathsIn returns the core's Maths for one render of the post post: the
