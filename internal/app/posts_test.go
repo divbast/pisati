@@ -431,29 +431,31 @@ func TestPublishScheduleUpdateUnpublish(t *testing.T) {
 			jobs: []time.Time{tomorrow, later}, scheduleAt: later,
 		},
 		{
-			name: "save while scheduled", how: app.HowSave, edit: dated("v4", tomorrow),
+			// A Save with another future date moves when it publishes, and
+			// queues the job for then; the scheduled text stays.
+			name: "save while scheduled, with an earlier date", how: app.HowSave, edit: dated("v4", tomorrow),
 			roles: []string{"saved", "saved", "scheduled", "saved"}, state: "scheduled",
-			jobs: []time.Time{tomorrow, later}, scheduleAt: later, date: tomorrow,
+			jobs: []time.Time{tomorrow, later, tomorrow}, scheduleAt: tomorrow, date: tomorrow,
 		},
 		{
 			name: "publish now", how: app.HowPublish, edit: text("v5"),
 			roles: []string{"saved", "saved", "saved", "saved", "public"}, state: "published", first: true,
-			shareGone: true, jobs: []time.Time{tomorrow, later},
+			shareGone: true, jobs: []time.Time{tomorrow, later, tomorrow},
 		},
 		{
 			name: "update", how: app.HowPublish, edit: text("v6"),
 			roles: []string{"saved", "saved", "saved", "saved", "saved", "public"}, state: "published", first: true,
-			shareGone: true, jobs: []time.Time{tomorrow, later},
+			shareGone: true, jobs: []time.Time{tomorrow, later, tomorrow},
 		},
 		{
 			name: "unpublish", how: app.HowUnpublish, edit: text("v7"),
 			roles: []string{"saved", "saved", "saved", "saved", "saved", "saved"}, state: "draft", first: true,
-			jobs: []time.Time{tomorrow, later},
+			jobs: []time.Time{tomorrow, later, tomorrow},
 		},
 		{
 			name: "publish again", how: app.HowPublish, edit: text("v8"),
 			roles: []string{"saved", "saved", "saved", "saved", "saved", "saved", "public"}, state: "published",
-			first: true, shareGone: true, jobs: []time.Time{tomorrow, later},
+			first: true, shareGone: true, jobs: []time.Time{tomorrow, later, tomorrow},
 		},
 	}
 	var firstPublic sql.NullInt64

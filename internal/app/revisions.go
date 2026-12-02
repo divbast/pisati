@@ -67,7 +67,7 @@ func mathsOf(column int64) render.MathsSwitch {
 // makes the post's earlier one of that role a saved one first.
 func keepRevision(ctx context.Context, q *storedb.Queries, w saveWork, role post.RevisionRole) error {
 	if !w.drawn.made {
-		return fmt.Errorf("a revision of the post %d is to be kept, but none was drawn, %s", w.row.ID, bug)
+		return fmt.Errorf("a revision of the post %s is to be kept, but none was drawn, %s", w.row.PublicID, bug)
 	}
 	if role != post.RoleSaved {
 		if _, err := q.RetireRevision(ctx, storedb.RetireRevisionParams{PostID: w.row.ID, Role: role.String()}); err != nil {

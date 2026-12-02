@@ -219,7 +219,13 @@ func TestLimits(t *testing.T) {
 	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, post.ErrPageLimit) {
 		t.Errorf("a post made the 51st page: %v, want *app.Conflict wrapping post.ErrPageLimit", err)
 	}
-	insert("post", post.MaxPosts-post.MaxPages-1)
+	// The pages count once: with them, the blog holds 9,999, and takes
+	// one more post.
+	insert("post", post.MaxPosts-post.MaxPages-2)
+	if _, _, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), text("the last"),
+		app.HowAutosave); err != nil {
+		t.Errorf("the 10,000th post, beside %d pages: %v, want it made", post.MaxPages, err)
+	}
 	_, _, err = w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), text("one more"),
 		app.HowAutosave)
 	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, post.ErrPostLimit) {

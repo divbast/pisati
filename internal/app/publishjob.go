@@ -139,7 +139,7 @@ func publishScheduled(ctx context.Context, q *storedb.Queries, p post.Post, now 
 	id := int64(p.ID)
 	rev, err := q.RevisionOfRole(ctx, storedb.RevisionOfRoleParams{PostID: id, Role: post.RoleScheduled.String()})
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("the scheduled post %d has no scheduled revision, %s", id, bug)
+		return fmt.Errorf("the scheduled post %s has no scheduled revision, %s", p.PublicID, bug)
 	}
 	if err != nil {
 		return fmt.Errorf("a post's scheduled revision cannot be read from the database: %w", err)
@@ -151,17 +151,11 @@ func publishScheduled(ctx context.Context, q *storedb.Queries, p post.Post, now 
 	case err != nil:
 		return fmt.Errorf("a post's scheduled revision cannot be made its public one in the database: %w", err)
 	case n != 1:
-		return fmt.Errorf("making the revision %d, which the transaction read, public changed %d rows, not 1, %s",
-			rev.ID, n, bug)
+		return fmt.Errorf("making the scheduled revision of the post %s, which the transaction read, public changed "+
+			"%d rows, not 1, %s", p.PublicID, n, bug)
 	}
 	if _, err := q.DeleteShare(ctx, id); err != nil {
 		return fmt.Errorf("a post's share link cannot be deleted from the database: %w", err)
 	}
-	first := now
-	if f, ok := p.FirstPublic.Time(); ok {
-		first = f
-	}
-	p.FirstPublic = post.NewFirstPublic(first)
-	p.State = post.Published{First: first}
-	return storeState(ctx, q, id, int64(p.Blog), p, now)
+	return storeState(ctx, q, id, int64(p.Blog), post.PublishDue(p, now), now)
 }

@@ -477,8 +477,8 @@ func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sav
 	p1 := was
 	p1.Kind, p1.Menu = w.edit.kind, w.edit.menu
 	// A scheduled post's date is stored as typed; when it publishes moves
-	// only when the writer schedules it again or unpublishes it, as its
-	// state says.
+	// when the writer saves it with another future date, schedules it
+	// again or unpublishes it, as its state says.
 	p1.Date = w.edit.date
 	_, wasPublic := was.FirstPublic.Time()
 	slug, err := chooseSlug(ctx, q, slugChoice{
@@ -504,6 +504,10 @@ func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sav
 		if !same {
 			decided = []post.Effect{post.KeepRevision{As: post.RoleSaved}}
 		}
+		// A scheduled post saved with another future date publishes then.
+		var moved []post.Effect
+		p1, moved = post.Reschedule(p1, now)
+		decided = append(decided, moved...)
 	case HowPublish:
 		p1, decided, err = post.Publish(p1, now)
 		if errors.Is(err, post.ErrPageScheduled) {
@@ -525,7 +529,7 @@ func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sav
 		return nil, err
 	}
 	if err := writeSlug(ctx, q, slugWrite{
-		post: w.row.ID, from: w.row.BlogID, to: w.placed.target.ID, old: was.Slug, new: slug,
+		post: w.row.ID, public: w.row.PublicID, from: w.row.BlogID, to: w.placed.target.ID, old: was.Slug, new: slug,
 		keepOld: w.keepsOld(effects, was), now: now,
 	}); err != nil {
 		return nil, err
@@ -557,11 +561,14 @@ func canAdd(ctx context.Context, q *storedb.Queries, w saveWork, was post.Post) 
 	if err != nil {
 		return fmt.Errorf("a blog's posts cannot be counted in the database: %w", err)
 	}
-	posts, pages := int(n.Posts), int(n.Pages)
+	// The count's posts are posts and pages together, as the core's are
+	// not.
+	posts, pages := int(n.Posts-n.Pages), int(n.Pages)
 	if !w.moving() {
-		posts--
 		if was.Kind == post.KindPage {
 			pages--
+		} else {
+			posts--
 		}
 	}
 	kind := w.edit.kind
@@ -660,8 +667,8 @@ func setPostState(ctx context.Context, q *storedb.Queries, id int64, p post.Post
 	case err != nil:
 		return fmt.Errorf("a post's state cannot be saved in the database: %w", err)
 	case n != 1:
-		return fmt.Errorf("saving the state of the post %d, which the transaction read, changed %d rows, not 1, %s", id, n,
-			bug)
+		return fmt.Errorf("saving the state of the post %s, which the transaction read, changed %d rows, not 1, %s",
+			p.PublicID, n, bug)
 	}
 	return nil
 }

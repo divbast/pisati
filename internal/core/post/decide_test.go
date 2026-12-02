@@ -304,3 +304,73 @@ func TestStateName(t *testing.T) {
 		}
 	}
 }
+
+func TestRescheduleDecides(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		in      post.Post
+		want    post.Post
+		effects []post.Effect
+	}{
+		{
+			name: "a scheduled post given a later future date is scheduled then",
+			in:   dated(scheduled(draft(t), future), later), want: scheduled(draft(t), later),
+			effects: []post.Effect{post.QueuePublish{At: later}},
+		},
+		{
+			name: "a scheduled post given an earlier future date is scheduled then",
+			in:   dated(scheduled(draft(t), later), future), want: scheduled(draft(t), future),
+			effects: []post.Effect{post.QueuePublish{At: future}},
+		},
+		{
+			name: "a scheduled post whose date is its time stays as it is",
+			in:   scheduled(draft(t), future), want: scheduled(draft(t), future),
+		},
+		{
+			name: "a scheduled post given a past date keeps its time",
+			in:   dated(scheduled(draft(t), future), past), want: dated(scheduled(draft(t), future), past),
+		},
+		{
+			name: "a scheduled post given no date keeps its time",
+			in:   in(draft(t), post.Scheduled{At: future}), want: in(draft(t), post.Scheduled{At: future}),
+		},
+		{
+			name: "a draft with a future date is not scheduled",
+			in:   dated(draft(t), future), want: dated(draft(t), future),
+		},
+		{
+			name: "a published post with a future date stays published",
+			in:   dated(published(draft(t), past), future), want: dated(published(draft(t), past), future),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, effects := post.Reschedule(tc.in, now)
+			if got != tc.want || !slices.Equal(effects, tc.effects) {
+				t.Errorf("Reschedule = %+v, %v; want %+v, %v", got, effects, tc.want, tc.effects)
+			}
+		})
+	}
+}
+
+func TestPublishDue(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   post.Post
+		want post.Post
+	}{
+		{
+			name: "a scheduled post never public is first public now",
+			in:   scheduled(draft(t), past), want: dated(published(draft(t), now), past),
+		},
+		{
+			name: "a scheduled post public before keeps its first time",
+			in:   scheduled(unpublished(draft(t), before), past), want: dated(published(draft(t), before), past),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := post.PublishDue(tc.in, now); got != tc.want {
+				t.Errorf("PublishDue = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}

@@ -28,7 +28,7 @@ func (p *Posts) Delete(ctx context.Context, s Session, id account.PublicID) erro
 		case err != nil:
 			return fmt.Errorf("the post cannot be deleted from the database: %w", err)
 		case n != 1:
-			return fmt.Errorf("deleting the post %d, which the transaction read, deleted %d rows, not 1, %s", row.ID, n, bug)
+			return fmt.Errorf("deleting the post %s, which the transaction read, deleted %d rows, not 1, %s", id, n, bug)
 		}
 		return nil
 	})

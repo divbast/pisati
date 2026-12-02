@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -333,6 +334,38 @@ func TestPublishJobDecides(t *testing.T) {
 			// post due later and did nothing.
 			e.wantJobsDone(t, 2)
 		}},
+		{name: "an embargoed post saved with a later date publishes then, never at its old time", run: func(t *testing.T,
+			e *pubEnv, _ account.PublicID,
+		) {
+			id := e.schedule(t, e.alice.blog.PublicID, "Embargoed", due)
+			ed := text("Embargoed, typed since")
+			ed.Date = e.local(t, e.alice.blog.PublicID, 2*due)
+			e.save(t, id, 1, ed, app.HowSave)
+			if r := e.w.row(t, id); !r.scheduled.Valid || r.scheduled.Int64 != e.t0.Add(2*due).Truncate(time.Minute).UnixMilli() {
+				t.Errorf("the post is scheduled at %v, want t+1h", r.scheduled)
+			}
+			e.around(t, due, nil, func() { e.wantState(t, "at its old time", id, "scheduled") })
+			e.around(t, 2*due, func() { e.wantState(t, "just before t+1h", id, "scheduled") }, func() {
+				e.wantPublishedAt(t, "at t+1h", id, 2*due)
+			})
+			// What publishes is the text scheduled, not the one saved.
+			e.wantOnePublic(t, id, "Embargoed")
+			e.wantPublishes(t, id, 1)
+			e.wantJobsDone(t, 2)
+		}},
+		{name: "a scheduled post saved with a past date keeps its time", run: func(t *testing.T, e *pubEnv,
+			_ account.PublicID,
+		) {
+			id := e.schedule(t, e.alice.blog.PublicID, "Kept", due)
+			ed := text("Kept")
+			ed.Date = e.local(t, e.alice.blog.PublicID, -due)
+			e.save(t, id, 1, ed, app.HowSave)
+			e.around(t, due, func() { e.wantState(t, "just before t", id, "scheduled") }, func() {
+				e.wantPublishedAt(t, "at t", id, due)
+			})
+			e.wantOnePublic(t, id, "Kept")
+			e.wantJobsDone(t, 1)
+		}},
 		{name: "rescheduled to t+1h, then back to t+30m, publishes at t+30m alone", run: func(t *testing.T,
 			e *pubEnv, _ account.PublicID,
 		) {
@@ -560,5 +593,30 @@ func TestPublishJobOfNoPostIsCancelled(t *testing.T) {
 	}
 	if err := w.Work(t.Context(), &river.Job[app.PublishArgs]{Args: app.PublishArgs{Post: 12345}}); err != nil {
 		t.Errorf("Work on a post that is gone = %v, want nil", err)
+	}
+}
+
+// TestPublishJobErrorNamesThePublicID: a publish job that cannot publish
+// its post, here one whose scheduled revision is gone, fails with an
+// error that names the post by its public ID, as River keeps its errors,
+// never by its row's ID.
+func TestPublishJobErrorNamesThePublicID(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	later := text("Soon.")
+	later.Date = at.Add(24 * time.Hour).UTC().Format("2006-01-02T15:04")
+	id := w.create(t, alice, later, app.HowPublish)
+	row := w.row(t, id)
+	exec(t, w.s, `DELETE FROM revisions WHERE post_id = ? AND role = 'scheduled'`, row.id)
+	worker, err := app.NewPublishWorker(w.s, func() time.Time { return at.Add(48 * time.Hour) },
+		slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = worker.Work(t.Context(), &river.Job[app.PublishArgs]{Args: app.PublishArgs{Post: post.ID(row.id)}})
+	if err == nil || !strings.Contains(err.Error(), id.String()) ||
+		strings.Contains(err.Error(), "post "+strconv.FormatInt(row.id, 10)+" ") {
+		t.Errorf("Work = %v, want an error naming the post %s, not its row %d", err, id, row.id)
 	}
 }

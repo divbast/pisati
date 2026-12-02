@@ -89,11 +89,13 @@ func chooseSlug(ctx context.Context, q *storedb.Queries, c slugChoice) (post.Slu
 	return s, nil
 }
 
-// slugWrite is a post's slug changing: the post, the blog it was in and
+// slugWrite is a post's slug changing: the post, by its row's ID and its
+// public ID, which errors name it by, the blog it was in and
 // the one it is to be in, its old and new slugs, whether it keeps the old
 // one as an old slug, and when.
 type slugWrite struct {
 	post     int64
+	public   string
 	from, to int64
 	old, new post.Slug
 	keepOld  bool
@@ -147,8 +149,8 @@ func writeSlug(ctx context.Context, q *storedb.Queries, w slugWrite) error {
 	case err != nil:
 		return fmt.Errorf("a post's slug cannot be saved in the database: %w", err)
 	case n != 1:
-		return fmt.Errorf("saving the slug of the post %d, which the transaction read, changed %d rows, not 1, %s", w.post,
-			n, bug)
+		return fmt.Errorf("saving the slug of the post %s, which the transaction read, changed %d rows, not 1, %s",
+			w.public, n, bug)
 	}
 	return nil
 }

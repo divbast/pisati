@@ -214,3 +214,32 @@ func Overdue(p Post, now time.Time) bool {
 	s, ok := p.State.(Scheduled)
 	return ok && !now.Before(s.At)
 }
+
+// Reschedule decides what the writer's Save does to when p publishes: a
+// scheduled post whose Date is after now, and is not when it is
+// scheduled, is scheduled at its Date instead, and its publishing queued
+// then; the job queued for the old time then finds it due later, or
+// published, and does nothing. Its scheduled revision stays as it is,
+// as a Save never changes what publishes. Any other post, a scheduled
+// one with no Date or a Date that has passed among them, is returned as
+// it is, with no effect.
+func Reschedule(p Post, now time.Time) (Post, []Effect) {
+	s, ok := p.State.(Scheduled)
+	date, dated := p.Date.Time()
+	if !ok || !dated || !date.After(now) || date.Equal(s.At) {
+		return p, nil
+	}
+	p.State = Scheduled{At: date}
+	return p, []Effect{QueuePublish{At: date}}
+}
+
+// PublishDue returns p, a scheduled post its publish job found due at
+// now (DueNow), published: first public at the time it first went public,
+// when it has, else now. Its scheduled revision becomes its public one,
+// which the job does as it stores it.
+func PublishDue(p Post, now time.Time) Post {
+	first := firstPublic(p, now)
+	p.FirstPublic = NewFirstPublic(first)
+	p.State = Published{First: first}
+	return p
+}
