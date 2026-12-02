@@ -241,9 +241,12 @@ test("a post's deletion, the account's blog refused, and a blog deleted", async 
   await expectEveryLook(page, "post-delete", { retheme: reload });
   await page.goto(`/blogs/${blog}/delete`);
   await expectHeading(page, `Delete the blog ${writerName}`);
-  await expect(page.getByRole("alert")).toHaveText(
-    "This blog has your username, so it goes only when your account is deleted.",
-  );
+  // On the page as it loads, the line is no alert: only an attempt's
+  // answer is.
+  await expect(
+    page.getByText("This blog has your username, so it goes only when your account is deleted."),
+  ).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expectEveryLook(page, "blog-delete-refused", { retheme: reload });
   const diary = await makeBlog(page, "diary");
   await page.goto(`/blogs/${diary}/delete`);

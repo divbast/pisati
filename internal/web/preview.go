@@ -113,7 +113,7 @@ func (s *Site) renderPreview(w http.ResponseWriter, r *http.Request, v app.Previ
 	if v.Render.Maths {
 		p.styles = append(p.styles, s.maths.stylesheet())
 	}
-	p.styles = append(p.styles, asset{url: blogCSSURL(v.Blog.CSS)})
+	p.styles = append(p.styles, asset{url: blogCSSURL(v.Blog.CSS), integrity: blogCSSIntegrity(v.Blog.CSS)})
 	if u, ok := v.Blog.Blog.Settings.Verification.URL(); ok {
 		p.relMe = u
 	}

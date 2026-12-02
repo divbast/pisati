@@ -37,12 +37,13 @@ export type RequestLock = (
 
 /**
  * What the pad needs of the browser: how a save is posted, its body a
- * URL-encoded form, as the server reads one; its storage;
+ * URL-encoded form, as the server reads one, ending with an error when no
+ * answer comes within timeout ms; its storage;
  * whether it is online, and to be told when it comes back; how the
  * address shown is replaced; its locks; and the channel between its tabs.
  */
 export interface PadBrowser {
-  readonly post: (url: string, body: string) => Promise<Response>;
+  readonly post: (url: string, body: string, timeout: number) => Promise<Response>;
   readonly store: Store;
   readonly online: () => boolean;
   readonly onOnline: (listener: () => void) => void;
@@ -106,13 +107,14 @@ export function browserPad(): PadBrowser {
   return {
     // A session that has ended is sent to sign in: that redirect is no
     // save, so it is not followed.
-    post: (url, body) =>
+    post: (url, body, timeout) =>
       fetch(url, {
         method: "POST",
         body,
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         redirect: "manual",
         credentials: "same-origin",
+        signal: AbortSignal.timeout(timeout),
       }),
     store: browserStore(),
     online: () => navigator.onLine,

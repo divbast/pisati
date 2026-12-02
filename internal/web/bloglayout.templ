@@ -45,6 +45,8 @@ templ blogPage(l msg.Lang, v blogView) {
 				<header class="post-header">
 					if v.postTitle != "" {
 						<h1 class="post-title">{ v.postTitle }</h1>
+					} else {
+						<h1 class="post-title visually-hidden">{ msg.Untitled(l) }</h1>
 					}
 					if v.date != "" {
 						<p class="post-date"><time datetime={ v.datetime }>{ v.date }</time></p>

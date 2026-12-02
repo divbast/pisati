@@ -9,12 +9,34 @@
 
 import { isObject } from "./padcopy.ts";
 
-/** The server's copy, which a save based on an older version gets back. */
+/** One setting as the page of two versions shows it: its label and value. */
+export interface Shown {
+  readonly label: string;
+  readonly value: string;
+}
+
+/**
+ * The server's copy, which a save based on an older version gets back,
+ * with its title and settings, and the writer's as sent, each as the page
+ * of two versions shows them.
+ */
 export interface Theirs {
   readonly version: number;
   readonly title: string;
   readonly text: string;
   readonly saved: string;
+  readonly settings: readonly Shown[];
+  readonly yours: readonly Shown[];
+}
+
+function isShownList(value: unknown): value is readonly Shown[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (s: unknown) =>
+        isObject(s) && typeof s["label"] === "string" && typeof s["value"] === "string",
+    )
+  );
 }
 
 export function isTheirs(value: unknown): value is Theirs {
@@ -23,7 +45,9 @@ export function isTheirs(value: unknown): value is Theirs {
     Number.isSafeInteger(value["version"]) &&
     typeof value["title"] === "string" &&
     typeof value["text"] === "string" &&
-    typeof value["saved"] === "string"
+    typeof value["saved"] === "string" &&
+    isShownList(value["settings"]) &&
+    isShownList(value["yours"])
   );
 }
 
@@ -33,8 +57,17 @@ export type Choice = "mine" | "theirs";
 /** The panel's words, by the name of the form's data- attribute. */
 type Words = (name: string) => string;
 
-/** A box, read only, holding text, labelled label. */
-function box(doc: Document, id: string, label: string, text: string): HTMLDivElement {
+/**
+ * A box, read only, holding text, labelled label, with settings after it,
+ * each its label and value, which the box is described by.
+ */
+function box(
+  doc: Document,
+  id: string,
+  label: string,
+  text: string,
+  settings: readonly Shown[],
+): HTMLDivElement {
   const div = doc.createElement("div");
   const l = doc.createElement("label");
   l.htmlFor = id;
@@ -44,7 +77,17 @@ function box(doc: Document, id: string, label: string, text: string): HTMLDivEle
   area.rows = 12;
   area.readOnly = true;
   area.value = text;
-  div.append(l, area);
+  const list = doc.createElement("dl");
+  list.id = `${id}-settings`;
+  for (const s of settings) {
+    const dt = doc.createElement("dt");
+    dt.textContent = s.label;
+    const dd = doc.createElement("dd");
+    dd.textContent = s.value;
+    list.append(dt, dd);
+  }
+  area.setAttribute("aria-describedby", list.id);
+  div.append(l, area, list);
   return div;
 }
 
@@ -66,8 +109,9 @@ function button(
 }
 
 /**
- * Fills panel with theirs and mine, the writer's text, shows it, and
- * moves the focus to its heading; each button calls choose.
+ * Fills panel with theirs and mine, the writer's text, each with its
+ * title and settings, shows it, and moves the focus to its heading; each
+ * button calls choose.
  */
 export function showConflict(
   doc: Document,
@@ -86,14 +130,42 @@ export function showConflict(
   panel.replaceChildren(
     heading,
     intro,
-    box(doc, "pad-theirs", words("conflictTheirs").replace("{date}", theirs.saved), theirs.text),
-    box(doc, "pad-mine", words("conflictYours"), mine),
+    box(
+      doc,
+      "pad-theirs",
+      words("conflictTheirs").replace("{date}", theirs.saved),
+      theirs.text,
+      theirs.settings,
+    ),
+    box(doc, "pad-mine", words("conflictYours"), mine, theirs.yours),
     button(doc, "mine", words("keepMine"), choose),
     button(doc, "theirs", words("keepTheirs"), choose),
   );
   panel.setAttribute("aria-labelledby", heading.id);
   panel.hidden = false;
   heading.focus();
+}
+
+/**
+ * Shows doc's panel of two versions, as showConflict does, and reports
+ * whether it has one; the writer's choice hides it, then calls choose.
+ */
+export function askWhichToKeep(
+  doc: Document,
+  words: Words,
+  theirs: Theirs,
+  mine: string,
+  choose: (choice: Choice) => void,
+): boolean {
+  const panel = doc.querySelector<HTMLElement>("[data-pad-conflict]");
+  if (panel === null) {
+    return false;
+  }
+  showConflict(doc, panel, words, theirs, mine, (choice) => {
+    hideConflict(panel);
+    choose(choice);
+  });
+  return true;
 }
 
 /** Hides panel, and empties it. */

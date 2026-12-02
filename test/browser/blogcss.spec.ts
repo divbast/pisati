@@ -40,7 +40,7 @@ async function expectBarOnTop(page: Page): Promise<void> {
   }
   const atCentre = await page.evaluate(
     ({ x, y }: Readonly<{ x: number; y: number }>) =>
-      document.elementFromPoint(x, y)?.closest(".preview-bar") !== null,
+      Boolean(document.elementFromPoint(x, y)?.closest(".preview-bar")),
     { x: box.x + box.width / 2, y: box.y + box.height / 2 },
   );
   expect(atCentre, "the preview bar is what is at its own centre").toBe(true);

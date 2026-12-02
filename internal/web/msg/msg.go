@@ -1293,6 +1293,17 @@ func NewerElsewhere(l Lang) string { return l.text().newerElsewhere() }
 // saving goes on being tried.
 func NotSavedYet(l Lang) string { return l.text().notSavedYet() }
 
+// NewPostKept says, on a new post's pad, that this browser kept the text
+// of a new post the account had not saved.
+func NewPostKept(l Lang) string { return l.text().newPostKept() }
+
+// UseItButton labels the button that puts a kept new post's text in the
+// pad.
+func UseItButton(l Lang) string { return l.text().useItButton() }
+
+// DiscardItButton labels the button that deletes a kept new post's text.
+func DiscardItButton(l Lang) string { return l.text().discardItButton() }
+
 // WordCount says a text has n words, in the plural form n takes.
 func WordCount(l Lang, n int) string { return l.text().wordCount(l.text().number(n), l.form(n)) }
 

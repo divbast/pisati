@@ -12,6 +12,7 @@ import {
   field,
   gated,
   json,
+  newCopyKey,
   panel,
   post,
   problem,
@@ -23,7 +24,8 @@ import {
   unreachable,
   version,
 } from "./padfixture.ts";
-import { autosaveDelay, enhancePad, resendEvery } from "./padpage.ts";
+import { enhancePad } from "./padpage.ts";
+import { autosaveDelay, resendEvery } from "./padtimer.ts";
 
 let f: Fake;
 
@@ -60,7 +62,7 @@ it("moves a new post to its address once saved, sending its draft key until then
   f.answer = unreachable;
   type("one");
   await vi.advanceTimersByTimeAsync(autosaveDelay);
-  expect(f.store.get(`pisati-pad:new:${draft}`)).toContain("one");
+  expect(f.store.get(newCopyKey)).toContain("one");
   f.answer = () => json(200, { version: 2, saved: "1 December 2026, 10:02 UTC", post });
   type("one two");
   await vi.advanceTimersByTimeAsync(autosaveDelay);
@@ -113,6 +115,8 @@ it("keeps the other text when the writer chooses it", async () => {
       title: "Theirs",
       text: "Saved in the other tab.",
       saved: "1 December 2026, 09:59 UTC",
+      settings: [],
+      yours: [],
     });
   enhancePad(document, f.browser);
   type("Mine.");
@@ -171,7 +175,14 @@ it("stops sending again once the writer keeps the other text", async () => {
   await vi.advanceTimersByTimeAsync(autosaveDelay);
   f.online = true;
   f.answer = () =>
-    json(409, { version: 7, title: "", text: "Theirs.", saved: "1 December 2026, 09:59 UTC" });
+    json(409, {
+      version: 7,
+      title: "",
+      text: "Theirs.",
+      saved: "1 December 2026, 09:59 UTC",
+      settings: [],
+      yours: [],
+    });
   await vi.advanceTimersByTimeAsync(resendEvery);
   expect(f.sent).toHaveLength(1);
   element("[data-pad-conflict] button[value=theirs]").click();
@@ -194,14 +205,21 @@ it("removes a new post's copy once the post is named", async () => {
   await vi.advanceTimersByTimeAsync(autosaveDelay);
   slow.release();
   await vi.advanceTimersByTimeAsync(0);
-  expect(f.store.has(`pisati-pad:new:${draft}`)).toBe(false);
+  expect(f.store.has(newCopyKey)).toBe(false);
   expect(f.store.get(copyKey)).toContain("one two");
 });
 
 it("sends a new post's copy on the version a 409 gave, once the writer keeps it", async () => {
   render("new");
   f.answer = () =>
-    json(409, { version: 2, title: "", text: "One. Two.", saved: "1 December 2026, 10:02 UTC" });
+    json(409, {
+      version: 2,
+      title: "",
+      text: "One. Two.",
+      saved: "1 December 2026, 10:02 UTC",
+      settings: [],
+      yours: [],
+    });
   enhancePad(document, f.browser);
   type("One. Two. Three.");
   await vi.advanceTimersByTimeAsync(autosaveDelay);

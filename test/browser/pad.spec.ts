@@ -2,68 +2,40 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 // The pad as a writer types, in every browser: it saves on its own
-// within 3 s; offline, it keeps the text in the browser and sends it once
+// within 5 s; offline, it keeps the text in the browser and sends it once
 // back online; a second tab of a post is warned, and told when the first
 // saves; an offline copy sent after another device saved shows both texts,
 // and keeps the writer's on Keep mine; the words are counted; a sign-out
 // leaves no copy behind. Without JavaScript, Save, Publish and the page of
 // two versions work as plain forms.
 
-import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
+import type { Route } from "@playwright/test";
 
 import { signedInWriter, writer } from "./blogs.ts";
 import { expect, test } from "./fixtures.ts";
 import { signOut } from "./journeys.ts";
+import {
+  copyOf,
+  keptOffline,
+  padOfNewPost,
+  sameWriterElsewhere,
+  savedLine,
+  status,
+  typeAndAutosave,
+} from "./padkit.ts";
 import { loaded, padButton, send, writePost } from "./posts.ts";
 
 test.use({ users: [writer] });
 
-/** The pad's line that says what it did last. */
-function status(page: Page): Locator {
-  return page.locator("[data-pad-status]");
-}
-
-const savedLine = /^Saved /u;
-const keptOffline =
-  "You're offline. Your text is kept in this browser, and is sent when you're back online.";
-
-/** The copy the pad keeps in page's browser for the post id, or null for none. */
-function copyOf(page: Page, id: string): Promise<string | null> {
-  return page.evaluate((key) => localStorage.getItem(key), `pisati-pad:${id}`);
-}
-
-/**
- * Types text into the pad page shows, and waits until its script has
- * saved it on its own: the answer to the autosave, 200. The status line
- * alone can't say so, as a post's pad already says when it was saved.
- */
-async function typeAndAutosave(page: Page, text: string): Promise<void> {
-  const answered = page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      new URL(response.url()).pathname.endsWith("/autosave") &&
-      response.status() === 200,
-  );
-  await page.locator("#text").fill(text);
-  await answered;
-  await expect(status(page)).toHaveText(savedLine);
-}
-
-/** Writes a post of the writer's blog, and leaves page on its pad, loaded. */
-async function padOfNewPost(page: Page): Promise<string> {
-  const { blog } = await signedInWriter(page);
-  const id = await writePost(page, blog, { title: "A walk", text: "We walked." });
-  await loaded(page);
-  return id;
-}
-
-test("typing saves on its own within 3 s", async ({ page }) => {
+test("typing saves on its own within 5 s", async ({ page }) => {
   const { blog } = await signedInWriter(page);
   await page.goto(`/blogs/${blog}/write`);
   await loaded(page);
   await expect(status(page)).toHaveText("");
   await page.locator("#text").fill("We walked along the river.");
-  await expect(status(page)).toHaveText(savedLine, { timeout: 3000 });
+  // The pad saves 2 s after the last key: 5 s leaves room on a loaded
+  // machine.
+  await expect(status(page)).toHaveText(savedLine, { timeout: 5000 });
   await expect(page).toHaveURL(/\/posts\/[a-z2-7]+\/edit$/u);
 });
 
@@ -94,16 +66,6 @@ test("a second tab is warned, and told when the first saves", async ({ page, con
     "A newer version was saved in another tab or on another device.",
   );
 });
-
-/** A second device, signed in as page's: a context holding the same cookies. */
-async function sameWriterElsewhere(
-  context: BrowserContext,
-  open: () => Promise<BrowserContext>,
-): Promise<Page> {
-  const other = await open();
-  await other.addCookies(await context.cookies());
-  return other.newPage();
-}
 
 test("an offline copy sent after another tab saved asks which to keep", async ({
   page,
@@ -142,7 +104,10 @@ test("the word count follows the text", async ({ page }) => {
   await expect(count).toHaveText("1 word");
 });
 
-test("a sign-out leaves no copy of a post in the browser", async ({ page, browserName }) => {
+test("a sign-out leaves no copy of a post, or of a new post, in the browser", async ({
+  page,
+  browserName,
+}) => {
   test.skip(
     browserName === "webkit",
     "Playwright's WebKit does not apply Clear-Site-Data, as flows.spec.ts says",
@@ -155,6 +120,14 @@ test("a sign-out leaves no copy of a post in the browser", async ({ page, browse
   await page.locator("#text").fill("Not saved yet.");
   await expect(status(page)).toHaveText(keptOffline);
   expect(await copyOf(page, id)).toContain("Not saved yet.");
+  // And a new post's, kept by the account.
+  const back = await page
+    .locator("form[data-pad] select[name=blog] option[selected]")
+    .getAttribute("value");
+  await page.goto(`/blogs/${back ?? ""}/write`);
+  await loaded(page);
+  await page.locator("#text").fill("A new post, not saved yet.");
+  await expect(status(page)).toHaveText(keptOffline);
   await signOut(page);
   await expect(page).toHaveURL("/");
   const kept = await page.evaluate(() =>

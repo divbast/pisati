@@ -376,6 +376,12 @@ func TestSharePageHidesToken(t *testing.T) {
 	}
 }
 
+// attrOr returns n's attribute key, or "" when it has none.
+func attrOr(n *html.Node, key string) string {
+	v, _ := attr(n, key)
+	return v
+}
+
 // cssLink returns the href of the blog CSS link in doc, and whether it
 // has one.
 func cssLink(doc *html.Node) (string, bool) {
@@ -400,6 +406,17 @@ func TestBlogCSSFile(t *testing.T) {
 	href, ok := cssLink(doc)
 	if !ok {
 		t.Fatal("the preview links no blog CSS")
+	}
+	// The link checks what it loads: sha256- and the SHA-256 of the
+	// file's bytes, in base64.
+	served := p.do(request{target: href}).Body.Bytes()
+	sum := sha256.Sum256(served)
+	for _, l := range all(doc, "link") {
+		if h, _ := attr(l, "href"); h == href {
+			if got, want := attrOr(l, "integrity"), "sha256-"+base64.StdEncoding.EncodeToString(sum[:]); got != want {
+				t.Errorf("the blog CSS link's integrity is %q, want %q", got, want)
+			}
+		}
 	}
 	// Anyone may fetch it, signed in or not, the blog's writer or not.
 	for _, cookies := range [][]*http.Cookie{nil, {uma.cookie}, {p.writer("vic", account.RoleUser).cookie}} {

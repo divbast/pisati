@@ -3,8 +3,10 @@
 
 // The pad's offline copy: the newest text a save could not get confirmed,
 // kept in the browser's storage under pisati-pad:<post public ID>, or
-// pisati-pad:new:<draft key> for a post not yet made, until the server
-// confirms a save of exactly that text.
+// pisati-pad:new:<account public ID> for a post not yet made, until the
+// server confirms a save of exactly that text. A new post's copy is kept
+// by its account, so that the account's next new-post pad in this browser
+// offers it back, and no other account's does.
 
 import type { Store } from "./padbrowser.ts";
 
@@ -37,9 +39,9 @@ export function sameText(a: Copy, b: Copy): boolean {
   return a.title === b.title && a.text === b.text;
 }
 
-/** The key of a pad's copy: by its post, else by its draft key. */
-export function copyKey(post: string, draft: string): string {
-  return post === "" ? `${keyPrefix}new:${draft}` : `${keyPrefix}${post}`;
+/** The key of a pad's copy: by its post, else by its account. */
+export function copyKey(post: string, account: string): string {
+  return post === "" ? `${keyPrefix}new:${account}` : `${keyPrefix}${post}`;
 }
 
 /** The copy kept in store under key, or undefined for none. */

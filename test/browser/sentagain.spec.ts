@@ -31,9 +31,25 @@ const counted = "sign-in refused, and counted as a failed try for its name or it
 // A passkey's ceremony needs a domain name.
 test.use({ host: "localhost", users: [[rae], { scope: "test" }] });
 
-/** How many tries Pisati has counted as failed so far. */
+/**
+ * How many tries Pisati has counted as failed so far, read once its log
+ * has stopped growing for half a second: Pisati writes a request's record
+ * as it answers it, and the log can reach the test after the answer.
+ */
 async function failedTries(pisati: Pisati): Promise<number> {
-  return (await pisati.logged()).split(counted).length - 1;
+  let previous: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const now = await pisati.logged();
+        const settled = now === previous;
+        previous = now;
+        return settled;
+      },
+      { intervals: [500], timeout: 15_000, message: "Pisati's log never stopped growing" },
+    )
+    .toBe(true);
+  return (previous ?? "").split(counted).length - 1;
 }
 
 /** The flow cookies context holds. */

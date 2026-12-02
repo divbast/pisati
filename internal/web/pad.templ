@@ -26,7 +26,8 @@ import (
 // carries every text the script shows, from the catalogue. The status
 // says what the script did last; the word count, which only the script
 // fills, is hidden without it; the notes say what it warns of; and the
-// panel of two versions, which it fills, is hidden until it needs it.
+// panel of two versions, and on a new post's pad the notice of a new post
+// this browser kept, which it fills, are hidden until it needs them.
 templ padContent(l msg.Lang, v padView) {
 	<h1>{ v.heading }</h1>
 	<p role="status" data-pad-status>{ v.saved }</p>
@@ -39,6 +40,7 @@ templ padContent(l msg.Lang, v padView) {
 		<p role="alert">{ v.problem }</p>
 	}
 	<section hidden data-pad-conflict></section>
+	<section hidden data-pad-kept></section>
 	<form method="post" action={ templ.SafeURL(v.action) } data-pad { padScriptData(l, v)... }>
 		if v.version != "" {
 			<input type="hidden" name={ string(versionField) } value={ v.version }/>

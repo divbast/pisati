@@ -704,3 +704,50 @@ func TestUnpublishOfADraftKeepsTheText(t *testing.T) {
 		t.Errorf("the refused Unpublish changed the post: %+v", got.Copy)
 	}
 }
+
+// TestConflictWhenBlogsCannotBeRead: when the writer's blogs cannot be
+// read, the page of two versions, and the pad's stale answer, still come,
+// keeping the writer's text, and name the post's blog by its public ID.
+func TestConflictWhenBlogsCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	p.exec(`UPDATE site_settings SET blogs_per_account = 2`)
+	if _, err := p.blogs.Make(t.Context(), p.session(uma.cookie), "umas"); err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	id := p.newPost(uma, app.Edit{Title: "Plans", Text: "One.", Lang: "en"}, app.HowSave)
+	_, doc := p.page(padPath(id), http.StatusOK, uma.cookie)
+	sent := padOf(t, doc, postPath(id))
+	if _, err := p.posts.Save(t.Context(), p.session(uma.cookie), id, 1, app.Edit{
+		Title: "Plans", Text: "Two.",
+		Lang: "en",
+	}, app.HowSave); err != nil {
+		t.Fatal(err)
+	}
+	// A title no blog may have makes the writer's blogs unreadable.
+	p.exec(`UPDATE blogs SET title = '' WHERE name = 'umas'`)
+
+	sent.Set("text", "Typed on the old page.")
+	sent.Set("do", "save")
+	w := p.post(postPath(id), sent, uma.cookie)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("a stale save: %d, want 409; body:\n%s", w.Code, w.Body)
+	}
+	page := parse(t, w)
+	if got := one(t, byAttr(page, "textarea", "name", "text"), "the writer's text box"); !strings.Contains(text(got),
+		"Typed on the old page.") {
+		t.Errorf("the page of two versions holds %q, want the writer's text", text(got))
+	}
+	if !strings.Contains(text(one(t, byAttr(page, "dl", "id", "theirs-settings"), "their settings")),
+		uma.blog.PublicID.String()) {
+		t.Error("the page of two versions does not name the blog by its public ID")
+	}
+
+	sent.Set("do", "autosave")
+	w = p.post(autosavePath(id), sent, uma.cookie)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), uma.blog.PublicID.String()) {
+		t.Errorf("a stale autosave: %d, %s; want 409 naming the blog by its public ID", w.Code, w.Body)
+	}
+}

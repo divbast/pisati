@@ -4,6 +4,7 @@
 package web
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -181,6 +182,9 @@ type padView struct {
 	publish, unpublish              string
 	post                            string
 	autosave                        string
+	// account is the writer's public ID, which a new post's offline copy
+	// is kept under; "" on a post's pad.
+	account string
 }
 
 // The placeholders the pad's texts with a date or a count hold, which the
@@ -192,8 +196,9 @@ const (
 
 // padScriptData returns the pad form's data- attributes, which the pad's
 // script reads: where it saves; the post's public ID, "" for a new post;
-// and each text it shows, the word count's in each plural form, by the
-// form's CLDR name.
+// each text it shows, the word count's in each plural form, by the form's
+// CLDR name; and, on a new post's pad, the account its offline copy is
+// kept under and the texts of the notice that offers that copy back.
 func padScriptData(l msg.Lang, v padView) templ.Attributes {
 	a := templ.Attributes{
 		"data-autosave":           v.autosave,
@@ -213,6 +218,12 @@ func padScriptData(l msg.Lang, v padView) templ.Attributes {
 	}
 	for form, text := range msg.WordCountForms(l, countPlaceholder) {
 		a["data-words-"+form] = text
+	}
+	if v.account != "" {
+		a["data-account"] = v.account
+		a["data-new-kept"] = msg.NewPostKept(l)
+		a["data-use-it"] = msg.UseItButton(l)
+		a["data-discard-it"] = msg.DiscardItButton(l)
 	}
 	return a
 }
@@ -325,7 +336,7 @@ func (s *Site) showNewPad(w http.ResponseWriter, r *http.Request, status int, ch
 		},
 		blogs: padBlogs(list), slugHint: msg.SlugHint(l, s.slugBase(list, id)),
 		dateHint: msg.DateHint(l, settings.Zone.Name()), zone: settings.Zone.Name(), publish: msg.PublishButton(l),
-		autosave: newAutosavePath(id),
+		autosave: newAutosavePath(id), account: sess.Account().PublicID.String(),
 	}
 	change(&v)
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
@@ -685,6 +696,20 @@ func settingsShown(l msg.Lang, c app.WorkingCopy, list []app.BlogSummary) []show
 	}
 }
 
+// blogLabels returns the writer's blogs, which name a post's blog by its
+// title on the page of two versions; when they cannot be read, none, so
+// that the page names the blog by its public ID and still keeps the
+// writer's text, and the failure is logged.
+func (s *Site) blogLabels(ctx context.Context) []app.BlogSummary {
+	sess, _ := SessionFrom(ctx)
+	list, err := s.blogs.List(ctx, sess)
+	if err != nil {
+		s.log.WarnContext(ctx, "the blogs that name a post's blog could not be read", "error", err)
+		return nil
+	}
+	return list
+}
+
 // showConflict answers with 409 and the page of two versions of the post
 // id: theirs, the copy saved elsewhere, its text, title and settings read
 // only, and the writer's own, as pf sent it, in a form that sends it on
@@ -692,12 +717,7 @@ func settingsShown(l msg.Lang, c app.WorkingCopy, list []app.BlogSummary) []show
 func (s *Site) showConflict(w http.ResponseWriter, r *http.Request, id account.PublicID, pf padForm,
 	theirs app.WorkingCopy,
 ) {
-	sess, _ := SessionFrom(r.Context())
-	list, err := s.blogs.List(r.Context(), sess)
-	if err != nil {
-		s.WriteError(w, r, err)
-		return
-	}
+	list := s.blogLabels(r.Context())
 	l := msg.English
 	v := conflictView{
 		action: postPath(id), theirs: theirs.Text, theirsSaved: msg.DateTime(l, theirs.Saved),

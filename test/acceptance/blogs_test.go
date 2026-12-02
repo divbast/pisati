@@ -242,7 +242,7 @@ func TestScheduledPostPublishesAfterRestart(t *testing.T) {
 // container's log, stdout and stderr, then holds no part of the link's
 // token: neither the token, nor either half of it, nor its bytes as
 // standard or padded base64 or as hex, in any spelling a request gives
-// the site.
+// the site; nor the post's title.
 func TestShareTokenNeverLogged(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
@@ -296,6 +296,7 @@ func TestShareTokenNeverLogged(t *testing.T) {
 		}
 	}
 	harness.Lacks(t, "serve's log finds every security log as Pisati wrote it", chainBroken, logs)
+	harness.Lacks(t, "serve's log never holds the post's title", title, logs)
 }
 
 // tokenParts returns what of token, a share link's, a log must never

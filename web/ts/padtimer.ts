@@ -3,7 +3,19 @@
 
 // When the pad's script saves as the writer types: a pause of delay ms
 // after the last key, or cap ms after the first key not yet saved,
-// whichever comes first.
+// whichever comes first; and the pad's other timings.
+
+/** How long after the last key a save goes. */
+export const autosaveDelay = 2000;
+/** The longest a save waits while typing goes on. */
+export const autosaveCap = 20_000;
+/** How often a copy kept in the browser goes again. */
+export const resendEvery = 30_000;
+/**
+ * The longest a save waits for its answer: one the server never answers
+ * then is kept in the browser, as offline, and sent again.
+ */
+export const saveTimeout = 15_000;
 
 /** The timers of one pad's saves. */
 export class SaveTimer {

@@ -5,10 +5,14 @@ package web_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
+
+	"golang.org/x/net/html"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/web/msg"
 )
 
 // TestBlogTextsWidenThePolicy: a blog's signature and description need
@@ -68,5 +72,57 @@ func TestBlogTextsWidenThePolicy(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestAccountBlogStaysAlertsOnlyAnAttempt: the line that says the blog
+// named after the account stays is an alert only on the answer to an
+// attempt to delete it, not on the page as it loads.
+func TestAccountBlogStaysAlertsOnlyAnAttempt(t *testing.T) {
+	t.Parallel()
+
+	l := msg.English
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	target := blogPath(uma.blog.PublicID, "/delete")
+	stays := func(doc *html.Node) *html.Node {
+		for _, n := range all(doc, "p") {
+			if text(n) == msg.AccountBlogStays(l) {
+				return n
+			}
+		}
+		t.Fatal("the page does not say the blog stays")
+		return nil
+	}
+	_, doc := p.page(target, http.StatusOK, uma.cookie)
+	if role, ok := attr(stays(doc), "role"); ok {
+		t.Errorf("on the page as it loads, the line has the role %q, want none", role)
+	}
+	w := p.deleteBlog(uma.blog.PublicID, "uma", uma.cookie)
+	if role, _ := attr(stays(parse(t, w)), "role"); w.Code != http.StatusConflict || role != "alert" {
+		t.Errorf("an attempt answers %d, the line's role %q; want 409 and alert", w.Code, role)
+	}
+}
+
+// TestUntitledPreviewHasAHeading: the preview of a post with no title has
+// its one h1 all the same, Untitled, for readers who move by headings,
+// hidden from sight, so the page looks as the post does.
+func TestUntitledPreviewHasAHeading(t *testing.T) {
+	t.Parallel()
+
+	l := msg.English
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	id := p.newPost(uma, edit("No title here."), app.HowSave)
+	_, doc := p.page(previewPath(id), http.StatusOK, uma.cookie)
+	h := one(t, all(doc, "h1"), "the preview's heading")
+	if text(h) != msg.Untitled(l) || !strings.Contains(attrOr(h, "class"), "visually-hidden") {
+		t.Errorf("the heading is %q, class %q; want %q, visually hidden", text(h), attrOr(h, "class"), msg.Untitled(l))
+	}
+	titled := p.newPost(uma, app.Edit{Title: "A title", Text: "x", Lang: "en"}, app.HowSave)
+	_, doc = p.page(previewPath(titled), http.StatusOK, uma.cookie)
+	if h := one(t, all(doc, "h1"), "the preview's heading"); text(h) != "A title" ||
+		strings.Contains(attrOr(h, "class"), "visually-hidden") {
+		t.Errorf("a titled post's heading is %q, class %q", text(h), attrOr(h, "class"))
 	}
 }

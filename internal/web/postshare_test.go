@@ -41,9 +41,23 @@ func TestDeletePostPage(t *testing.T) {
 		t.Errorf("the delete button reads %q", got)
 	}
 
-	w = p.post(target, url.Values{}, uma.cookie)
+	sent := formValues(t, form)
+	if sent.Get("blog") != uma.blog.PublicID.String() {
+		t.Errorf("the delete form sends the blog %q, want the post's, %s", sent.Get("blog"), uma.blog.PublicID)
+	}
+	w = p.post(target, sent, uma.cookie)
 	if w.Code != http.StatusOK {
 		t.Fatalf("deleting the post = %d, want 200 with the blog's posts", w.Code)
+	}
+	// The form sent again, as a second click sends it, answers as the
+	// first did; a form that names no blog of the account's still 404s.
+	again := p.post(target, sent, uma.cookie)
+	if again.Code != http.StatusOK || text(one(t, byAttr(parse(t, again), "p", "role", "status"), "the status")) !=
+		msg.PostDeleted(l) {
+		t.Errorf("the deletion sent again = %d, want 200 with the blog's posts, saying it is deleted", again.Code)
+	}
+	if w := p.post(target, url.Values{}, uma.cookie); w.Code != http.StatusNotFound {
+		t.Errorf("a deletion of a post gone, naming no blog = %d, want 404", w.Code)
 	}
 	wantWriterPage(t, w, plainPage, "the blog's posts a deletion answers with")
 	doc = parse(t, w)

@@ -160,7 +160,9 @@ export async function overduePost(
   key: string,
   write: (date: string) => Promise<void>,
 ): Promise<void> {
-  await write(secondsFromNow(8));
+  // Far enough ahead that the account is surely disabled before the post
+  // is due, on a loaded machine.
+  await write(secondsFromNow(30));
   const off = await pisati.run(["user", "disable", writerName]);
   expect(off.code, off.said).toBe(0);
   await expect

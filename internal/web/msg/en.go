@@ -941,6 +941,12 @@ func (english) notSavedYet() string {
 	return "Your text couldn't be saved just now. It's kept in this browser, and saving will be tried again."
 }
 
+func (english) newPostKept() string { return "This browser kept a new post you hadn't saved." }
+
+func (english) useItButton() string { return "Use it" }
+
+func (english) discardItButton() string { return "Discard it" }
+
 func (english) historyTitle(title string) string { return "History of " + title }
 
 func (english) historyKept(n string, f plural.Form) string {

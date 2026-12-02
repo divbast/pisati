@@ -61,6 +61,14 @@ export function holdSubmits(form: HTMLFormElement, busy: () => boolean, settled:
   });
 }
 
+/** Moves a new post's form to the post post, as if its pad were loaded there. */
+export function moveForm(form: HTMLFormElement, post: string): void {
+  form.dataset["post"] = post;
+  form.dataset["autosave"] = `/posts/${post}/autosave`;
+  form.action = `/posts/${post}`;
+  field(form, "draft")?.remove();
+}
+
 /** The version, title and text form holds, as a save sends them. */
 export function copyOf(form: HTMLFormElement): Copy {
   return {

@@ -4,8 +4,11 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -28,7 +31,8 @@ func (s *Site) postDeletePage(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	title := msg.DeletePostTitle(l, titleOf(l, pv))
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, title), postDeleteContent(l, title, "/posts/"+id.String()+"/delete"))
+	s.render(w, r, http.StatusOK, msg.PageTitle(l, title), postDeleteContent(l, title, "/posts/"+id.String()+"/delete",
+		pv.Copy.Blog.String()))
 }
 
 // deleteOnePost answers a post's delete form: the post goes, with its
@@ -39,12 +43,23 @@ func (s *Site) deleteOnePost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := s.readForm(w, r); !ok {
+	form, ok := s.readForm(w, r, app.FieldBlog)
+	if !ok {
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
 	// The blog is read before the post goes, for the list answered.
 	pv, err := s.posts.Get(r.Context(), sess, id)
+	if _, missing := errors.AsType[*app.NotFound](err); missing {
+		// The form sent again, as a second click sends it, names the
+		// post's blog: a blog of the account's answers as the first did.
+		if blog, ok := account.ParsePublicID(form.Get(string(app.FieldBlog))); ok {
+			if _, err := s.blogs.Get(r.Context(), sess, blog); err == nil {
+				s.showBlogPosts(w, r, blog, msg.PostDeleted(msg.English))
+				return
+			}
+		}
+	}
 	if err != nil {
 		s.WriteError(w, r, err)
 		return

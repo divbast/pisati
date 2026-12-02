@@ -204,20 +204,46 @@ type joinedError interface {
 
 // invalidsOf returns each *app.Invalid that err holds, however app
 // joined and wrapped its refusals: one for each refusal, or none when err
-// holds none. Below the first join on err's chain, each error it joins is
-// walked so in turn.
+// holds none, or holds anything but refusals, as a database's error
+// joined beside one, which its caller then answers as an error. Below the
+// first join on err's chain, each error it joins is walked so in turn. An
+// *app.Invalid wrapped with its cause, as app writes a refusal, is one.
 func invalidsOf(err error) []*app.Invalid {
-	if joined, ok := errors.AsType[joinedError](err); ok {
-		var out []*app.Invalid
-		for _, inner := range joined.Unwrap() {
-			out = append(out, invalidsOf(inner)...)
+	joined, ok := errors.AsType[joinedError](err)
+	if !ok {
+		if inv, ok := errors.AsType[*app.Invalid](err); ok {
+			return []*app.Invalid{inv}
 		}
-		return out
+		return nil
 	}
-	if inv, ok := errors.AsType[*app.Invalid](err); ok {
+	parts := joined.Unwrap()
+	if inv, ok := refusalWithCause(joined, parts); ok {
 		return []*app.Invalid{inv}
 	}
-	return nil
+	var out []*app.Invalid
+	for _, inner := range parts {
+		found := invalidsOf(inner)
+		if len(found) == 0 {
+			return nil
+		}
+		out = append(out, found...)
+	}
+	return out
+}
+
+// refusalWithCause returns the *app.Invalid of joined, whose wrapped
+// errors are parts, when it is one refusal as app writes it,
+// fmt.Errorf("%w: %w", invalid, cause): two parts, the first the refusal,
+// and the message theirs joined by ": ", as errors.Join never writes one.
+func refusalWithCause(joined joinedError, parts []error) (*app.Invalid, bool) {
+	if len(parts) != 2 {
+		return nil, false
+	}
+	inv, ok := errors.AsType[*app.Invalid](parts[0])
+	if !ok || joined.Error() != parts[0].Error()+": "+parts[1].Error() {
+		return nil, false
+	}
+	return inv, true
 }
 
 // refusal is a field and the rule it breaks, as an *app.Invalid names

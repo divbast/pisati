@@ -810,6 +810,98 @@ func TestMigrateToBlogs(t *testing.T) {
 			row{"hash": strings.Repeat("0", 64)},
 			row{"hash": strings.Repeat("a", 63)},
 		},
+		{
+			"a hash with a digit that is not hex", "blog_css",
+			func() row {
+				i := next()
+				mustInsert(t, s, "blogs", blogRow(i, 1, fmt.Sprintf("b%d", i)))
+				return cssRow(i)
+			},
+			row{"hash": strings.Repeat("f", 64)},
+			row{"hash": strings.Repeat("f", 63) + "g"},
+		},
+		{
+			"a kind outside the set", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"kind": "post"},
+			row{"kind": "note"},
+		},
+		{
+			"a blog's language of 36 characters", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"lang": strings.Repeat("a", 35)},
+			row{"lang": strings.Repeat("a", 36)},
+		},
+		{
+			"a blog's language that is empty", "blogs",
+			func() row { i := next(); return blogRow(i, 1, fmt.Sprintf("b%d", i)) },
+			row{"lang": "a"},
+			row{"lang": ""},
+		},
+		{
+			"a post's language of 36 characters", "posts",
+			func() row { i := next(); return postRow(i, 1, fmt.Sprintf("p%d", i)) },
+			row{"lang": strings.Repeat("a", 35)},
+			row{"lang": strings.Repeat("a", 36)},
+		},
+		{
+			"a revision's language that is empty", "revisions",
+			func() row { return revisionRow(1, next(), "saved") },
+			row{"lang": "a"},
+			row{"lang": ""},
+		},
+		{
+			"an embed host of 254 characters", "embed_hosts",
+			func() row { return row{"host": fmt.Sprintf("h%d.example", next())} },
+			row{"host": strings.Repeat("a", 253)},
+			row{"host": strings.Repeat("b", 254)},
+		},
+		{
+			"an embed host not in lower case", "embed_hosts",
+			func() row { return row{"host": fmt.Sprintf("h%d.example", next())} },
+			row{},
+			row{"host": "Video.example"},
+		},
+		{
+			"a working render of version 0", "working_renders",
+			func() row {
+				i := next()
+				mustInsert(t, s, "posts", postRow(i, 1, fmt.Sprintf("p%d", i)))
+				return workingRenderRow(i)
+			},
+			row{"version": 1},
+			row{"version": 0},
+		},
+		{
+			"a working render's maths count below 0", "working_renders",
+			func() row {
+				i := next()
+				mustInsert(t, s, "posts", postRow(i, 1, fmt.Sprintf("p%d", i)))
+				return workingRenderRow(i)
+			},
+			row{"maths_failed": 0},
+			row{"maths_failed": -1},
+		},
+		{
+			"a working render's flag but 0 or 1", "working_renders",
+			func() row {
+				i := next()
+				mustInsert(t, s, "posts", postRow(i, 1, fmt.Sprintf("p%d", i)))
+				return workingRenderRow(i)
+			},
+			row{"needs_maths": 1},
+			row{"needs_maths": 2},
+		},
+		{
+			"a working render's tags that are not a JSON array", "working_renders",
+			func() row {
+				i := next()
+				mustInsert(t, s, "posts", postRow(i, 1, fmt.Sprintf("p%d", i)))
+				return workingRenderRow(i)
+			},
+			row{"tags": `["Go"]`},
+			row{"tags": `"Go"`},
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if err := insertRow(t, s, c.table, c.base().with(c.good)); err != nil {
@@ -822,18 +914,18 @@ func TestMigrateToBlogs(t *testing.T) {
 	}
 
 	t.Run("each child's foreign key leads an index", func(t *testing.T) {
+		// The foreign keys this schema adds that are not their table's
+		// primary key, which leads its own.
 		for _, c := range []struct{ table, column string }{
+			{"flows", "session_id"},
+			{"security_events", "user_id"},
 			{"blogs", "user_id"},
-			{"blog_css", "hash"},
 			{"posts", "blog_id"},
-			{"posts", "state"},
 			{"revisions", "post_id"},
-			{"revisions", "renderer_version"},
 			{"post_slugs", "blog_id"},
 			{"post_slugs", "post_id"},
 			{"post_tags", "post_id"},
 			{"post_tags", "blog_id"},
-			{"share_links", "expires_at"},
 		} {
 			if !leadingIndex(t, s, c.table, c.column) {
 				t.Errorf("no index of %s starts with %s", c.table, c.column)

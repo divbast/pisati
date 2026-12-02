@@ -24,6 +24,9 @@ type blogDeleteView struct {
 	posts       int
 	accountBlog bool
 	problem     string
+	// attempted is whether the page answers an attempt to delete the
+	// blog, when the line that says the account's blog stays is an alert.
+	attempted bool
 }
 
 // blogDeletePage serves the delete page of the blog the path names: what
@@ -50,6 +53,7 @@ func (s *Site) showBlogDelete(w http.ResponseWriter, r *http.Request, status int
 	}
 	v := blogDeleteView{
 		id: id, name: b.Blog.Name.String(), posts: b.Posts, accountBlog: b.AccountBlog, problem: problem,
+		attempted: r.Method == http.MethodPost,
 	}
 	l := msg.English
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
@@ -73,14 +77,23 @@ func (s *Site) deleteBlog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
+	l := msg.English
 	// The name is read before the blog goes, for the page that says so.
 	b, err := s.blogs.Get(r.Context(), sess, id)
+	if _, missing := errors.AsType[*app.NotFound](err); missing {
+		// The form sent again, as a second click sends it, names a blog
+		// that is gone: it answers as the first did.
+		if name, gone, err := s.blogs.Gone(r.Context(), sess, form.Get(string(blogNameField))); err == nil && gone {
+			s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.BlogDeletedTitle(l, name.String())),
+				blogDeletedContent(l, name.String()))
+			return
+		}
+	}
 	if err != nil {
 		s.WriteError(w, r, err)
 		return
 	}
 	err = s.blogs.Delete(r.Context(), sess, id, form.Get(string(blogNameField)))
-	l := msg.English
 	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == blogNameField && inv.Reason == app.Mismatch {
 		s.showBlogDelete(w, r, http.StatusOK, msg.DeleteBlogMismatch(l))
 		return

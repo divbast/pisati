@@ -26,6 +26,12 @@ const (
 	autosavePattern    = "/posts/{post}/autosave"
 )
 
+// isAutosave reports whether r came to one of the autosave routes, whose
+// every answer is JSON.
+func isAutosave(r *http.Request) bool {
+	return r.Pattern == "POST "+newAutosavePattern || r.Pattern == "POST "+autosavePattern
+}
+
 // autosaveAction is the do the pad's script sends with every save.
 const autosaveAction = "autosave"
 
@@ -40,12 +46,31 @@ type autosaved struct {
 
 // autosaveStale is the answer to a save based on a version that is no
 // longer the post's: the server's copy, which the pad shows beside the
-// writer's own.
+// writer's own, and the title and settings of each, theirs and the
+// writer's as sent, as the page of two versions shows them.
 type autosaveStale struct {
-	Version uint64 `json:"version"`
-	Title   string `json:"title"`
-	Text    string `json:"text"`
-	Saved   string `json:"saved"`
+	Version  uint64             `json:"version"`
+	Title    string             `json:"title"`
+	Text     string             `json:"text"`
+	Saved    string             `json:"saved"`
+	Settings []shownSettingJSON `json:"settings"`
+	Yours    []shownSettingJSON `json:"yours"`
+}
+
+// shownSettingJSON is one setting of a stale answer: its label and its
+// value, as settingsShown gives them.
+type shownSettingJSON struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// settingsJSON returns list as a stale answer gives it.
+func settingsJSON(list []shownSetting) []shownSettingJSON {
+	out := make([]shownSettingJSON, len(list))
+	for i, s := range list {
+		out[i] = shownSettingJSON{Label: s.label, Value: s.value}
+	}
+	return out
 }
 
 // autosaveRefused is the answer to a save that was refused: the field at
@@ -101,7 +126,7 @@ func (s *Site) autosaveNew(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	s.answerAutosave(w, r, id, res)
+	s.answerAutosave(w, r, id, res, e)
 }
 
 // autosavePost saves the post the path names on the version its form
@@ -133,21 +158,23 @@ func (s *Site) autosavePost(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	s.answerAutosave(w, r, id, res)
+	s.answerAutosave(w, r, id, res, e)
 }
 
 // readAutosave returns the pad's form r posts, as app's Edit and as sent,
-// or false once it has answered: 413 for a body past the route's limit,
-// as the site's page; and 400 in JSON, naming the field, for a form that
-// cannot be read, an action other than an autosave, and what no pad
-// sends.
+// or false once it has answered, in JSON: 413 for a body past the
+// route's limit, as a text too long; and 400, naming the field, for a
+// form that cannot be read, an action other than an autosave, and what no
+// pad sends.
 func (s *Site) readAutosave(w http.ResponseWriter, r *http.Request) (app.Edit, url.Values, bool) {
 	malformed := msg.InvalidReason(msg.English, app.Malformed)
 	form, field, err := parseForm(r, padFields())
+	// Site.Refuse answers an autosave's body past the limit in JSON.
+	if httpx.RefuseTooLarge(w, r, err, s) {
+		return app.Edit{}, nil, false
+	}
 	if err != nil {
-		if !httpx.RefuseTooLarge(w, r, err, s) {
-			s.refuseAutosave(w, r, http.StatusBadRequest, field, malformed)
-		}
+		s.refuseAutosave(w, r, http.StatusBadRequest, field, malformed)
 		return app.Edit{}, nil, false
 	}
 	if form.Get(string(doField)) != autosaveAction {
@@ -162,10 +189,12 @@ func (s *Site) readAutosave(w http.ResponseWriter, r *http.Request) (app.Edit, u
 	return e, form, true
 }
 
-// answerAutosave answers a save of the post id that came to res: saved,
-// 200 with its version, when, and the post; stale, 409 with the server's
-// copy.
-func (s *Site) answerAutosave(w http.ResponseWriter, r *http.Request, id account.PublicID, res app.SaveResult) {
+// answerAutosave answers a save of the post id, sent as mine, that came
+// to res: saved, 200 with its version, when, and the post; stale, 409
+// with the server's copy, and both sides' titles and settings.
+func (s *Site) answerAutosave(w http.ResponseWriter, r *http.Request, id account.PublicID, res app.SaveResult,
+	mine app.Edit,
+) {
 	l := msg.English
 	switch res := res.(type) {
 	case *app.Saved:
@@ -173,9 +202,17 @@ func (s *Site) answerAutosave(w http.ResponseWriter, r *http.Request, id account
 			Version: uint64(res.Version), Saved: msg.DateTime(l, res.At), Post: id.String(),
 		})
 	case *app.Stale:
+		list := s.blogLabels(r.Context())
+		yours := app.WorkingCopy{Edit: mine}
+		if yours.Blog == (account.PublicID{}) {
+			// A blog left empty keeps the post where it is.
+			yours.Blog = res.Theirs.Blog
+		}
 		writeJSON(s, w, r, http.StatusConflict, autosaveStale{
 			Version: uint64(res.Theirs.Version), Title: res.Theirs.Title, Text: res.Theirs.Text,
-			Saved: msg.DateTime(l, res.Theirs.Saved),
+			Saved:    msg.DateTime(l, res.Theirs.Saved),
+			Settings: settingsJSON(settingsShown(l, res.Theirs, list)),
+			Yours:    settingsJSON(settingsShown(l, yours, list)),
 		})
 	default:
 		s.serverError(w, r, fmt.Errorf("an autosave of a post came to %T, which web does not know, which is a bug in "+

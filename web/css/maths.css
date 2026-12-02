@@ -18,11 +18,25 @@
     display: inline-block;
     max-inline-size: 100%;
     clip-path: inset(-0.25em);
+    contain: paint;
     vertical-align: baseline;
   }
 
-  div.math-box {
+  /*
+   * Display maths is a block of its own, which scrolls sideways when it is
+   * wider than its column, so that a wide equation never makes the page
+   * scroll on a narrow screen (WCAG 1.4.10, Reflow). A scroll box clips
+   * what it holds at its own edges, as the clip-path does, so nothing it
+   * draws leaves it; its block padding, given back by its margins, keeps
+   * a glyph's overhang above and below inside it. Inline maths keeps its
+   * overflow, so WebKit keeps it on the line of text.
+   */
+  div.math-box,
+  .math-box:has(> math[display="block"]) {
     display: block;
+    overflow: auto hidden;
+    padding-block: 0.25em;
+    margin-block: -0.25em;
   }
 
   /* An expression that couldn't be drawn, shown as its TeX. */

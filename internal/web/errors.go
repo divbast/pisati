@@ -83,6 +83,12 @@ func (s *Site) Refuse(w http.ResponseWriter, r *http.Request, why httpx.Refusal)
 	case httpx.RefusedCrossOrigin:
 		s.problem(w, r, why.Status(), msg.ForbiddenTitle(l), msg.ForbiddenBody(l))
 	case httpx.RefusedTooLarge:
+		if isAutosave(r) {
+			// The pad's script reads JSON: the text is what makes its
+			// body that long, so it says so, and keeps the text.
+			s.refuseAutosave(w, r, why.Status(), app.FieldText, msg.PostTextTooLong(l))
+			return
+		}
 		s.problem(w, r, why.Status(), msg.InvalidTitle(l), msg.InvalidReason(l, app.TooLong))
 	case httpx.RefusedTooMany:
 		s.problem(w, r, why.Status(), msg.TooManyTitle(l), msg.TooManyBody(l))

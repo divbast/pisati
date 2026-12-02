@@ -23,7 +23,8 @@ import {
   version,
   wordCount,
 } from "./padfixture.ts";
-import { autosaveCap, autosaveDelay, enhancePad, resendEvery } from "./padpage.ts";
+import { enhancePad } from "./padpage.ts";
+import { autosaveCap, autosaveDelay, resendEvery } from "./padtimer.ts";
 
 let f: Fake;
 
@@ -51,6 +52,7 @@ it("debounces to 2 s and caps at 20 s", async () => {
     {
       url: `/posts/${post}/autosave`,
       fields: { version: "3", "post-title": "", text: "ab", lang: "en", do: "autosave" },
+      timeout: 15_000,
     },
   ]);
 
@@ -155,6 +157,8 @@ it("shows both texts on 409 and keeps the copy", async () => {
       title: "Theirs",
       text: "Saved in the other tab.",
       saved: "1 December 2026, 09:59 UTC",
+      settings: [],
+      yours: [],
     });
   enhancePad(document, f.browser);
   type("Mine, typed here.");
@@ -214,7 +218,7 @@ it("marks itself stale on a newer version from another tab", () => {
   expect(note()).toBe(texts.newerElsewhere);
 });
 
-it("counts words in English, Persian and Japanese", () => {
+it("counts words in English, Persian and Japanese", async () => {
   render("post", "Hello, world! It’s a fine day.");
   enhancePad(document, f.browser);
   expect(wordCount().hidden).toBe(false);
@@ -222,17 +226,35 @@ it("counts words in English, Persian and Japanese", () => {
   const lang = field("lang");
   lang.value = "fa";
   type("سلام دنیا، امروز روز خوبی است.");
+  await vi.advanceTimersByTimeAsync(autosaveDelay);
   expect(wordCount().textContent).toBe("6 words");
   lang.value = "ja";
   type("今日はいい天気です。");
+  await vi.advanceTimersByTimeAsync(autosaveDelay);
   expect(wordCount().textContent).toBe("5 words");
   lang.value = "en";
   type("One.");
+  await vi.advanceTimersByTimeAsync(autosaveDelay);
   expect(wordCount().textContent).toBe("1 word");
   type(Array.from({ length: 1234 }, () => "word").join(" "));
+  await vi.advanceTimersByTimeAsync(autosaveDelay);
   expect(wordCount().textContent).toBe("1,234 words");
   // A language tag the browser refuses counts as the page's language.
   lang.value = "not a tag!";
   type("Still counted.");
+  await vi.advanceTimersByTimeAsync(autosaveDelay);
   expect(wordCount().textContent).toBe("2 words");
+});
+
+it("counts the words once typing pauses, not at each key", async () => {
+  render("post", "One.");
+  enhancePad(document, f.browser);
+  expect(wordCount().textContent).toBe("1 word");
+  type("One two.");
+  await vi.advanceTimersByTimeAsync(autosaveDelay / 2);
+  type("One two three.");
+  await vi.advanceTimersByTimeAsync(autosaveDelay - 1);
+  expect(wordCount().textContent).toBe("1 word");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(wordCount().textContent).toBe("3 words");
 });

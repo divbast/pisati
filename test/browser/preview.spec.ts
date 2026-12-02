@@ -234,3 +234,44 @@ test("maths paints nothing outside its box, and sits on the text's baseline", as
   expect(await baselineGap(inline, "0.5em"), "the gap with the maths raised").toBeGreaterThan(2);
   expect(await baselineGap(inline, ""), "the gap between the baselines").toBeLessThanOrEqual(2);
 });
+
+/** A display expression far wider than a phone: 40 rules of 2em side by side. */
+const wideDisplay = [
+  "Before.",
+  `$$${Array.from({ length: 40 }, () => "\\rule{2em}{0.5em}").join("\\,")}$$`,
+  "```math",
+  Array.from({ length: 40 }, () => "\\rule{2em}{0.5em}").join("\\,"),
+  "```",
+  "After $x$ here.",
+].join("\n\n");
+
+test("wide display maths scrolls in its own box, and the page does not", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const { blog } = await signedInWriter(page);
+  await drawMaths(page, blog);
+  await previewOf(page, blog, "Wide", wideDisplay);
+  const boxes = page.locator(".math-box");
+  await expect(boxes).toHaveCount(3);
+  const sizes = await Promise.all(
+    [0, 1].map((n) =>
+      boxes.nth(n).evaluate((e) => ({
+        scroll: e.scrollWidth,
+        client: e.clientWidth,
+        overflow: getComputedStyle(e).overflowX,
+      })),
+    ),
+  );
+  for (const [n, size] of sizes.entries()) {
+    expect(size.overflow, `display box ${String(n)} scrolls`).toBe("auto");
+    expect(size.scroll, `display box ${String(n)} is wider inside`).toBeGreaterThan(size.client);
+  }
+  const whole = await page.evaluate(() => ({
+    scroll: document.documentElement.scrollWidth,
+    width: document.documentElement.clientWidth,
+  }));
+  expect(whole.scroll, "the page scrolls sideways").toBeLessThanOrEqual(whole.width);
+  expect(
+    await boxes.nth(2).evaluate((e) => getComputedStyle(e).overflowX),
+    "inline maths keeps its overflow",
+  ).toBe("visible");
+});

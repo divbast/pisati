@@ -634,6 +634,15 @@ func TestDeleteBlogPage(t *testing.T) {
 		!strings.Contains(text(doc), msg.DeletedBody(l)) {
 		t.Errorf("the deletion is answered with %q", text(doc))
 	}
+	// The form sent again, as a second click sends it, answers as the
+	// first did; another name, of no blog that was deleted, 404s.
+	again := p.deleteBlog(notes.PublicID, "notes", fresh)
+	if again.Code != http.StatusOK || text(one(t, all(parse(t, again), "h1"), "the heading")) != msg.BlogDeletedTitle(l, "notes") {
+		t.Errorf("the deletion sent again = %d, want 200 saying the blog is deleted", again.Code)
+	}
+	if w := p.deleteBlog(notes.PublicID, "diary", fresh); w.Code != http.StatusNotFound {
+		t.Errorf("a deletion of a blog gone, naming a name no blog had = %d, want 404", w.Code)
+	}
 	if _, doc = p.page(blogPath(notes.PublicID, ""), http.StatusNotFound, fresh); text(one(t, all(doc, "h1"), "the heading")) !=
 		msg.NotFoundTitle(l) {
 		t.Error("the deleted blog's posts are not the 404 page")

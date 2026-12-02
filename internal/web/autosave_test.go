@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -113,7 +114,24 @@ func TestAutosaveEndpoint(t *testing.T) {
 	// back, 409, and nothing is written.
 	stale := withField(onPost, "text", "From an older page.")
 	w = p.post(autosavePath(id), stale, uma.cookie)
-	wantJSON(t, w, http.StatusConflict, `{"version":3,"title":"","text":"Third.","saved":`+saved+`}`, "a stale autosave")
+	var staleAnswer struct {
+		Version  int         `json:"version"`
+		Title    string      `json:"title"`
+		Text     string      `json:"text"`
+		Saved    string      `json:"saved"`
+		Settings []shownJSON `json:"settings"`
+		Yours    []shownJSON `json:"yours"`
+	}
+	if w.Code != http.StatusConflict || w.Header().Get("Content-Type") != "application/json" {
+		t.Errorf("a stale autosave: %d, %q; want 409 in JSON", w.Code, w.Header().Get("Content-Type"))
+	}
+	wantCache(t, w, noStore, "a stale autosave")
+	if err := json.Unmarshal(w.Body.Bytes(), &staleAnswer); err != nil || staleAnswer.Version != 3 ||
+		staleAnswer.Title != "" || staleAnswer.Text != "Third." || jsonString(t, staleAnswer.Saved) != saved ||
+		len(staleAnswer.Settings) != 9 || len(staleAnswer.Yours) != 9 {
+		t.Errorf("a stale autosave: %s (%v); want the server's copy at version 3, saved %s, and both settings",
+			w.Body, err, saved)
+	}
 	if got := p.view(uma, id); got.Copy.Text != "Third." || got.Copy.Version != 3 {
 		t.Errorf("after the stale autosave the post is %+v, want it as it was", got.Copy)
 	}
@@ -132,14 +150,21 @@ func TestAutosaveEndpoint(t *testing.T) {
 		t.Errorf("after the refused autosaves the post is %+v, want it as it was", got.Copy)
 	}
 
-	// A body past the pad's limit is refused before it is read.
-	over := strings.Repeat("a", int(httpx.PadLimit)+1)
-	w = p.do(request{
-		method: http.MethodPost, target: autosavePath(id), body: over, length: int64(len(over)),
-		cookies: []*http.Cookie{uma.cookie},
-	})
-	if w.Code != http.StatusRequestEntityTooLarge {
-		t.Errorf("an autosave of %d bytes = %d, want 413", len(over), w.Code)
+	// A body past the pad's limit is refused before it is read, in JSON,
+	// as a text too long, so the pad says so rather than retry it
+	// forever; whether it declares its length or not.
+	tooLong := `{"field":"text","problem":` + jsonString(t, msg.PostTextTooLong(l)) + `}`
+	over := url.Values{"do": {"autosave"}, "version": {"3"}, "text": {strings.Repeat("a", int(httpx.PadLimit))}}.Encode()
+	for _, length := range []int64{int64(len(over)), -1} {
+		w = p.do(request{
+			method: http.MethodPost, target: autosavePath(id), body: over, length: length,
+			cookies: []*http.Cookie{uma.cookie},
+			header:  map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+		})
+		wantJSON(t, w, http.StatusRequestEntityTooLarge, tooLong, "an autosave past the pad's limit")
+	}
+	if got := p.view(uma, id); got.Copy.Text != "Third." {
+		t.Errorf("after the autosave past the limit the post is %+v, want it as it was", got.Copy)
 	}
 }
 
@@ -221,6 +246,28 @@ func TestPadLoadsItsScript(t *testing.T) {
 				t.Errorf("%s: the form's %s is %q (%t), want %q", pad.path, key, got, ok, want)
 			}
 		}
+		// A new post's pad keys its offline copy by the account, and
+		// carries the texts of the notice that offers one back.
+		newPad := map[string]string{
+			"data-account":    uma.acct.PublicID.String(),
+			"data-new-kept":   msg.NewPostKept(l),
+			"data-use-it":     msg.UseItButton(l),
+			"data-discard-it": msg.DiscardItButton(l),
+		}
+		for key, want := range newPad {
+			got, ok := attr(f, key)
+			if pad.post != "" {
+				want = ""
+			}
+			if got != want || ok != (pad.post == "") {
+				t.Errorf("%s: the form's %s is %q (%t), want %q", pad.path, key, got, ok, want)
+			}
+		}
+		if kept := byAttr(doc, "section", "data-pad-kept", ""); len(kept) != 1 {
+			t.Errorf("%s has %d sections for a kept new post, want 1", pad.path, len(kept))
+		} else if _, hidden := attr(kept[0], "hidden"); !hidden {
+			t.Errorf("%s shows the section for a kept new post without the script", pad.path)
+		}
 		count := one(t, byAttr(doc, "p", "data-word-count", ""), "the pad's word count")
 		if live, _ := attr(count, "aria-live"); live != "polite" {
 			t.Errorf("%s: the word count is aria-live %q, want polite", pad.path, live)
@@ -275,5 +322,62 @@ func TestAutosaveNewPostOnTheVersionSent(t *testing.T) {
 	form.Set("version", "two")
 	if w := p.post(target, form, uma.cookie); w.Code != http.StatusBadRequest {
 		t.Errorf("a version that is no number = %d, want 400", w.Code)
+	}
+}
+
+// shownJSON is one setting as the stale answer gives it.
+type shownJSON struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// TestStaleAutosaveCarriesBothSettings: the 409 answer to a stale
+// autosave gives the server's title and settings, and the writer's as
+// sent, each with the labels and values the page of two versions shows,
+// so the pad can show what Keep mine would replace.
+func TestStaleAutosaveCarriesBothSettings(t *testing.T) {
+	t.Parallel()
+
+	l := msg.English
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	id := p.newPost(uma, app.Edit{Title: "Theirs", Text: "Text.", Lang: "en"}, app.HowSave)
+	_, doc := p.page(padPath(id), http.StatusOK, uma.cookie)
+	form := padOf(t, doc, postPath(id))
+	form.Set("do", "autosave")
+	form.Set("post-title", "Mine")
+	form.Set("font", "mono")
+	form.Set("dir", "rtl")
+	form.Set("version", "0")
+	w := p.post(autosavePath(id), form, uma.cookie)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("a stale autosave: %d, want 409; body:\n%s", w.Code, w.Body)
+	}
+	var got struct {
+		Title    string      `json:"title"`
+		Settings []shownJSON `json:"settings"`
+		Yours    []shownJSON `json:"yours"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("the answer %s: %v", w.Body, err)
+	}
+	set := func(title, font, dir string) []shownJSON {
+		return []shownJSON{
+			{msg.TitleLabel(l), title},
+			{msg.BlogLabel(l), "uma"},
+			{msg.KindLabel(l), msg.KindPost(l)},
+			{msg.MenuPlaceLabel(l), ""},
+			{msg.FontLabel(l), font},
+			{msg.LanguageLabel(l), "en"},
+			{msg.DirectionLabel(l), dir},
+			{msg.SlugLabel(l), "theirs"},
+			{msg.DateLabel(l), ""},
+		}
+	}
+	if want := set("Theirs", msg.FontSerif(l), msg.DirAuto(l)); got.Title != "Theirs" || !slices.Equal(got.Settings, want) {
+		t.Errorf("theirs: %q, %+v; want %+v", got.Title, got.Settings, want)
+	}
+	if want := set("Mine", msg.FontMono(l), msg.DirRTL(l)); !slices.Equal(got.Yours, want) {
+		t.Errorf("yours: %+v; want %+v", got.Yours, want)
 	}
 }

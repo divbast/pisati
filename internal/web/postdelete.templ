@@ -7,11 +7,14 @@ import "github.com/divbast/pisati/internal/web/msg"
 
 // postDeleteContent is a post's delete page, headed title: what a
 // deletion does, and that it cannot be undone, then the plain form,
-// posting to action, whose button deletes the post.
-templ postDeleteContent(l msg.Lang, title, action string) {
+// posting to action, whose button deletes the post, and which names the
+// post's blog, so that the form sent again answers with that blog's posts
+// as the first did.
+templ postDeleteContent(l msg.Lang, title, action, blog string) {
 	<h1>{ title }</h1>
 	<p>{ msg.DeletePostIntro(l) }</p>
 	<form method="post" action={ templ.SafeURL(action) }>
+		<input type="hidden" name="blog" value={ blog }/>
 		<button type="submit">{ msg.DeletePostButton(l) }</button>
 	</form>
 }

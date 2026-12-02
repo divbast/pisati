@@ -4,6 +4,9 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"net/http"
 	"strings"
 	"time"
@@ -20,6 +23,18 @@ const (
 // blogCSSURL returns the address of the blog CSS file named hash.
 func blogCSSURL(hash string) string {
 	return blogCSSPrefix + hash + blogCSSSuffix
+}
+
+// blogCSSIntegrity returns the integrity value of the blog CSS file named
+// hash, its SHA-256 in hex: sha256- and the same digest in base64, which
+// a browser checks the file it loads against. A name that is not 64 hex
+// digits, which no blog's file has, gives "".
+func blogCSSIntegrity(hash string) string {
+	sum, err := hex.DecodeString(hash)
+	if err != nil || len(sum) != sha256.Size {
+		return ""
+	}
+	return "sha256-" + base64.StdEncoding.EncodeToString(sum)
 }
 
 // blogCSSFile serves the blog CSS file the route's {file} names, as

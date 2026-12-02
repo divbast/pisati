@@ -7,15 +7,18 @@ import "github.com/divbast/pisati/internal/web/msg"
 
 // blogDeleteContent is a blog's delete page: what a deletion does, and
 // that it cannot be undone; the link to the export, offered first; then,
-// for the blog named after the account, why it stays, and no form; for
+// for the blog named after the account, why it stays, an alert only on
+// the answer to an attempt to delete it, and no form; for
 // any other blog, the plain form that asks for its name, what was wrong
 // with it beside the field, and the button that deletes the blog.
 templ blogDeleteContent(l msg.Lang, v blogDeleteView) {
 	<h1>{ msg.DeleteBlogTitle(l, v.name) }</h1>
 	<p>{ msg.DeleteBlogIntro(l, v.posts) }</p>
 	<p><a href={ templ.SafeURL(accountExportPath) }>{ msg.DeleteExportFirst(l) }</a></p>
-	if v.accountBlog {
+	if v.accountBlog && v.attempted {
 		<p role="alert">{ msg.AccountBlogStays(l) }</p>
+	} else if v.accountBlog {
+		<p>{ msg.AccountBlogStays(l) }</p>
 	} else {
 		<form method="post" action={ templ.SafeURL(blogHref(v.id, "/delete")) }>
 			<div>

@@ -26,13 +26,20 @@ export const texts = {
   yours: "Yours, from this page",
   keepMine: "Keep mine",
   keepTheirs: "Keep the other one",
+  newKept: "This browser kept a new post you hadn't saved.",
+  useIt: "Use it",
+  discardIt: "Discard it",
 };
 
 export const post = "aaaaaaaaaaaaaaaaaaaaaaaaaa";
 export const blog = "bbbbbbbbbbbbbbbbbbbbbbbbbb";
 export const draft = "0123456789abcdef0123456789abcdef";
+/** The writer's public ID, which a new post's offline copy is kept under. */
+export const account = "cccccccccccccccccccccccccc";
 /** The key of the post's offline copy. */
 export const copyKey = `pisati-pad:${post}`;
+/** The key of the offline copy of a new post of the writer's. */
+export const newCopyKey = `pisati-pad:new:${account}`;
 
 /** The pad's form's data- attributes, as the server writes them. */
 function data(which: "post" | "new"): string {
@@ -45,7 +52,12 @@ function data(which: "post" | "new"): string {
       data-words-one="${texts.wordsOne}" data-words-other="${texts.wordsOther}"
       data-two-versions-title="${texts.title}" data-two-versions-intro="${texts.intro}"
       data-conflict-theirs="${texts.theirs}" data-conflict-yours="${texts.yours}"
-      data-keep-mine="${texts.keepMine}" data-keep-theirs="${texts.keepTheirs}"`;
+      data-keep-mine="${texts.keepMine}" data-keep-theirs="${texts.keepTheirs}"${
+        which === "new"
+          ? ` data-account="${account}" data-new-kept="${texts.newKept}" data-use-it="${texts.useIt}"
+      data-discard-it="${texts.discardIt}"`
+          : ""
+      }`;
 }
 
 /**
@@ -64,6 +76,7 @@ export function render(which: "post" | "new" = "post", text = "Old text."): void
     <p aria-live="polite" data-pad-note></p>
     <p aria-live="assertive" data-pad-problem></p>
     <section hidden data-pad-conflict></section>
+    <section hidden data-pad-kept></section>
     <form method="post" action="${which === "post" ? `/posts/${post}` : `/blogs/${blog}/write`}" ${data(which)}>
       ${hidden}
       <input id="post-title" name="post-title" type="text" value="">
@@ -114,10 +127,11 @@ export function type(text: string): void {
   textBox.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-/** One request the pad sent: where, and its fields. */
+/** One request the pad sent: where, its fields, and its timeout in ms. */
 export interface Sent {
   readonly url: string;
   readonly fields: Readonly<Record<string, string>>;
+  readonly timeout: number;
 }
 
 /** How the fake server answers a request. */
@@ -161,6 +175,17 @@ export function gated(then: Answer): { readonly answer: Answer; readonly release
 
 /** A network that fails, as fetch does offline. */
 export const unreachable: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
+
+/**
+ * A server that never answers: the request ends only when its timeout
+ * passes, as fetch with AbortSignal.timeout ends.
+ */
+export const stalled: Answer = (sent) =>
+  new Promise((_resolve, reject) => {
+    setTimeout(() => {
+      reject(new DOMException("The operation timed out.", "TimeoutError"));
+    }, sent.timeout);
+  });
 
 /** The fake browser, whose parts the tests look at and drive. */
 export class Fake {
@@ -235,20 +260,20 @@ export class Fake {
   }
 
   // The body is a form, URL-encoded, as the server reads one.
-  private posted(url: string, body: string): Promise<Response> {
+  private posted(url: string, body: string, timeout: number): Promise<Response> {
     expect(body).toBeTypeOf("string");
     const fields: Record<string, string> = {};
     for (const [name, value] of new URLSearchParams(body)) {
       fields[name] = value;
     }
-    const sent = { url, fields };
+    const sent = { url, fields, timeout };
     this.sent.push(sent);
     return this.answer(sent);
   }
 
   get browser(): PadBrowser {
     return {
-      post: (url, body) => this.posted(url, body),
+      post: (url, body, timeout) => this.posted(url, body, timeout),
       store: this.storage(),
       online: () => this.online,
       onOnline: (listener) => {

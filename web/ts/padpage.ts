@@ -6,7 +6,8 @@
 // the writer stops typing, and at most 20 s apart while typing goes on,
 // one request at a time, to the form's data-autosave address, which
 // answers in JSON. A new post is saved under its pad's draft key until the
-// first answer names it; then the pad moves to the post's own address.
+// first answer names it; then the pad moves to the post's own address,
+// and a new post's kept copy is offered back (padkept.ts).
 // A save that cannot go keeps the text in the browser (padcopy.ts), and
 // goes again when the browser is back online, and every 30 s while the
 // copy waits. A save based on an older version shows both texts, and the
@@ -17,20 +18,24 @@
 
 import { bodyOf, isRefusal, isSaved, type Saved } from "./padanswer.ts";
 import type { PadBrowser } from "./padbrowser.ts";
-import { hideConflict, isTheirs, showConflict, type Choice, type Theirs } from "./padconflict.ts";
-import { confirmed, copyKey, keep, kept, moveCopy, sameText, type Copy } from "./padcopy.ts";
-import { copyOf, field, fill, formBody, holdSubmits, say, setVersion, value } from "./padform.ts";
+import { askWhichToKeep, isTheirs, type Choice, type Theirs } from "./padconflict.ts";
+import { confirmed, copyKey, keep, moveCopy, sameText, type Copy } from "./padcopy.ts";
+import {
+  copyOf,
+  field,
+  fill,
+  formBody,
+  holdSubmits,
+  moveForm,
+  say,
+  setVersion,
+  value,
+} from "./padform.ts";
+import { restoreKept } from "./padkept.ts";
 import { holdLock, newerThan, notes, type Note } from "./padtabs.ts";
 import { Repeat } from "./padrepeat.ts";
-import { SaveTimer } from "./padtimer.ts";
+import { autosaveCap, autosaveDelay, resendEvery, SaveTimer, saveTimeout } from "./padtimer.ts";
 import { WordCount } from "./padwords.ts";
-
-/** How long after the last key a save goes. */
-export const autosaveDelay = 2000;
-/** The longest a save waits while typing goes on. */
-export const autosaveCap = 20_000;
-/** How often a copy kept in the browser goes again. */
-export const resendEvery = 30_000;
 
 /** The event the form gets each time a save has ended. */
 const settled = "pisati-pad-settled";
@@ -48,19 +53,18 @@ class Pad {
   private readonly doc: Document;
   private readonly form: HTMLFormElement;
   private readonly browser: PadBrowser;
-  private readonly draft: string;
+  private readonly account: string;
   private readonly words: WordCount | undefined;
   private readonly note: Note;
   private readonly timer: SaveTimer;
   // The post's public ID, "" until a new post's first save names it.
   private post: string;
-  // The copy this tab keeps in the browser, until a save of it is
-  // confirmed: another tab of the post may keep one under the same key,
-  // which this tab never sends or replaces.
+  // The copy this tab keeps in the browser until a save of it is
+  // confirmed; it replaces one another tab of the post keeps there.
   private held: Copy | undefined;
   private inFlight = false;
   private queued = false;
-  // Set while the writer chooses between two versions, when no save goes.
+  // Set while the writer chooses (two versions, a kept new post): no save goes.
   private choosing = false;
   // Set from a save that failed, not offline, until one succeeds.
   private failing = false;
@@ -71,7 +75,7 @@ class Pad {
     this.form = form;
     this.browser = browser;
     this.post = form.dataset["post"] ?? "";
-    this.draft = value(form, "draft");
+    this.account = form.dataset["account"] ?? "";
     this.note = notes((words) => {
       say(this.doc, "[data-pad-note]", words);
     });
@@ -80,12 +84,12 @@ class Pad {
       this.retry();
     }, resendEvery);
     const shown = doc.querySelector<HTMLElement>("[data-word-count]");
-    this.words = shown === null ? undefined : new WordCount(shown, form, doc.documentElement.lang);
+    this.words = shown === null ? undefined : new WordCount(shown, form, autosaveDelay);
   }
 
   start(): void {
     this.form.addEventListener("input", () => {
-      this.count();
+      this.words?.later();
       this.timer.key();
     });
     this.form.addEventListener("submit", () => {
@@ -100,7 +104,7 @@ class Pad {
         this.note(this.phrase("newerElsewhere"), true);
       }
     });
-    this.count();
+    this.words?.now();
     this.lock();
     this.restore();
   }
@@ -121,10 +125,6 @@ class Pad {
     say(this.doc, "[data-pad-status]", words);
   }
 
-  private count(): void {
-    this.words?.update(value(this.form, "text"), value(this.form, "lang"));
-  }
-
   private lock(): void {
     if (this.post !== "") {
       holdLock(this.browser.requestLock, this.post, this.note, this.phrase("otherTab"));
@@ -132,7 +132,7 @@ class Pad {
   }
 
   private key(): string {
-    return copyKey(this.post, this.draft);
+    return copyKey(this.post, this.account);
   }
 
   /** Drops this tab's copy, a save of copy confirmed or not wanted. */
@@ -161,6 +161,7 @@ class Pad {
     const body = formBody(this.form);
     const sent = copyOf(this.form);
     if (!this.browser.online()) {
+      this.failing = false;
       this.wait(sent, this.phrase("keptOffline"));
       return;
     }
@@ -192,12 +193,16 @@ class Pad {
   private async send(body: string, sent: Copy): Promise<void> {
     let response: Response;
     try {
-      response = await this.browser.post(this.form.dataset["autosave"] ?? "", body);
+      response = await this.browser.post(this.form.dataset["autosave"] ?? "", body, saveTimeout);
     } catch {
+      // No network, or no answer within saveTimeout: kept, as offline.
+      this.failing = false;
       this.wait(sent, this.phrase("keptOffline"));
       return;
     }
     const answer = await bodyOf(response);
+    // Any answer but a failure ends a run of failed saves.
+    this.failing = false;
     if (response.status === 200 && isSaved(answer)) {
       this.saved(answer, sent);
     } else if (response.status === 409 && isTheirs(answer)) {
@@ -221,7 +226,6 @@ class Pad {
       this.moveTo(answer.post);
     }
     setVersion(this.doc, this.form, String(answer.version));
-    this.failing = false;
     this.status(this.phrase("savedAt").replace("{date}", answer.saved));
     say(this.doc, "[data-pad-problem]", "");
     this.note(this.phrase("newerElsewhere"), false);
@@ -235,43 +239,37 @@ class Pad {
   private moveTo(post: string): void {
     const before = this.key();
     this.post = post;
-    this.form.dataset["post"] = post;
-    this.form.dataset["autosave"] = `/posts/${post}/autosave`;
-    this.form.action = `/posts/${post}`;
-    field(this.form, "draft")?.remove();
+    moveForm(this.form, post);
     moveCopy(this.browser.store, before, this.key());
     this.browser.replaceURL(`/posts/${post}/edit`);
     this.lock();
   }
 
-  /** Sends a copy an earlier visit kept and never saw saved, on its version. */
+  /** Sends, or on a new post's pad offers, a copy an earlier visit kept. */
   private restore(): void {
-    const copy = kept(this.browser.store, this.key());
-    if (copy === undefined || sameText(copy, copyOf(this.form))) {
-      this.browser.store.remove(this.key());
-      return;
-    }
-    this.held = copy;
-    fill(this.doc, this.form, copy);
-    this.count();
-    this.save();
+    this.choosing = restoreKept(this.doc, this.browser.store, this.key(), this.post === "", {
+      words: (name) => this.phrase(name),
+      use: (copy) => {
+        this.choosing = false;
+        this.held = copy;
+        fill(this.doc, this.form, copy);
+        this.words?.now();
+        this.save();
+      },
+      discard: () => {
+        this.choosing = false;
+      },
+    });
   }
 
   private conflict(theirs: Theirs, mine: Copy): void {
-    const panel = this.doc.querySelector<HTMLElement>("[data-pad-conflict]");
-    if (panel === null) {
-      return;
-    }
-    this.choosing = true;
     this.timer.clear();
-    showConflict(
+    this.choosing = askWhichToKeep(
       this.doc,
-      panel,
       (name) => this.phrase(name),
       theirs,
       mine.text,
       (choice) => {
-        hideConflict(panel);
         this.choose(theirs, choice);
       },
     );
@@ -289,7 +287,7 @@ class Pad {
         this.release(this.held);
       }
       this.status(this.phrase("savedAt").replace("{date}", theirs.saved));
-      this.count();
+      this.words?.now();
     }
     field(this.form, "text")?.focus();
     if (choice === "mine") {
