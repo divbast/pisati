@@ -106,7 +106,8 @@ const (
 //     allow-list checks the result, a refusal being [ErrUnchecked]; then
 //     the span's TeX, as written and before the rewrite above, goes into
 //     the TeX annotation in place of the rewritten TeX Temml put there,
-//     escaped when it is written;
+//     escaped when it is written; MathML then longer than
+//     Options.MaxMathMLBytes is [ErrMathMLTooLong];
 //   - a runtime that must be replaced and whose replacement does not
 //     start gives [ErrRuntime].
 //
@@ -189,6 +190,9 @@ func (e *Engine) renderSpan(ctx context.Context, rt **runtime, s Span) Result {
 	mathml, err := finish(out, tex)
 	if err != nil {
 		return Result{Err: err}
+	}
+	if len(mathml) > e.o.MaxMathMLBytes {
+		return Result{Err: ErrMathMLTooLong}
 	}
 	return Result{MathML: mathml}
 }

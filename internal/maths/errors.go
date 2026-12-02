@@ -16,6 +16,9 @@ var (
 	// ErrTooMany is a span past the first Options.MaxExpressions of one
 	// call. Temml is not called.
 	ErrTooMany = errors.New("maths: there are more expressions than the engine draws in one call")
+	// ErrMathMLTooLong is a span whose MathML is longer than
+	// Options.MaxMathMLBytes. It is not served.
+	ErrMathMLTooLong = errors.New("maths: the MathML is longer than the engine allows")
 	// ErrBudget is a span the call reached after Options.Budget had
 	// passed, or whose drawing it stopped.
 	ErrBudget = errors.New("maths: the time for all the expressions of one call ran out")

@@ -32,6 +32,10 @@ const (
 	defaultMaxSize = 20
 	// defaultMaxSizePt is the same cap in points.
 	defaultMaxSizePt = 200
+	// defaultMaxMathMLBytes caps one span's MathML, 256 KiB: TeX within
+	// MaxTeXBytes can make MathML far longer (a matrix of 4 KiB makes
+	// about 114 KB), which every page showing it would carry.
+	defaultMaxMathMLBytes = 256 << 10
 )
 
 // Options are the engine's bounds. Every field must be above zero; the
@@ -59,13 +63,16 @@ type Options struct {
 	MaxSize float64
 	// MaxSizePt is Temml's cap on a size in points.
 	MaxSizePt float64
+	// MaxMathMLBytes caps one span's MathML, in bytes: longer MathML is
+	// refused, and the span shown as its TeX.
+	MaxMathMLBytes int
 }
 
 // DefaultOptions returns the default bounds for a program that runs on
 // procs processors (GOMAXPROCS): min(procs, 4) runtimes, at least one;
 // 4,096 bytes of TeX a span; 1,000 nested calls; 500 spans a call;
-// 1,000 macro expansions; 1 s a span; 5 s a call; and sizes capped at
-// 20 em and 200 pt.
+// 1,000 macro expansions; 1 s a span; 5 s a call; sizes capped at 20 em
+// and 200 pt; and 256 KiB of MathML a span.
 func DefaultOptions(procs int) Options {
 	return Options{
 		Runtimes:       max(1, min(procs, defaultRuntimes)),
@@ -77,6 +84,7 @@ func DefaultOptions(procs int) Options {
 		Budget:         defaultBudget,
 		MaxSize:        defaultMaxSize,
 		MaxSizePt:      defaultMaxSizePt,
+		MaxMathMLBytes: defaultMaxMathMLBytes,
 	}
 }
 
@@ -92,6 +100,7 @@ func (o Options) validate() error {
 		{"MaxCallStack", o.MaxCallStack},
 		{"MaxExpressions", o.MaxExpressions},
 		{"MaxExpand", o.MaxExpand},
+		{"MaxMathMLBytes", o.MaxMathMLBytes},
 		{"CallTimeout", int(min(o.CallTimeout, 1))},
 		{"Budget", int(min(o.Budget, 1))},
 	}

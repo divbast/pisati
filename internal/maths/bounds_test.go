@@ -53,6 +53,24 @@ func TestBounds(t *testing.T) {
 			t.Errorf("4,096 bytes: %v", rs[0].Err)
 		}
 	})
+	t.Run("MathML longer than MaxMathMLBytes", func(t *testing.T) {
+		const tex = `\begin{matrix} a & b \\ c & d \end{matrix}`
+		rs := within(t, defaults(), one(tex), 30*time.Second)
+		if rs[0].Err != nil {
+			t.Fatalf("the default cap: %v", rs[0].Err)
+		}
+		o := defaults()
+		o.MaxMathMLBytes = len(rs[0].MathML)
+		if rs = within(t, o, one(tex), 30*time.Second); rs[0].Err != nil {
+			t.Errorf("MathML exactly at the cap: %v", rs[0].Err)
+		}
+		o.MaxMathMLBytes--
+		rs = within(t, o, one(tex), 30*time.Second)
+		is(t, rs[0], maths.ErrMathMLTooLong)
+		if errors.Is(rs[0].Err, maths.ErrBudget) || errors.Is(rs[0].Err, maths.ErrStopped) {
+			t.Errorf("%v is one that passes", rs[0].Err)
+		}
+	})
 	t.Run("501 spans", func(t *testing.T) {
 		spans := make([]maths.Span, 501)
 		for i := range spans {

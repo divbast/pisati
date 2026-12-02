@@ -526,7 +526,7 @@ func TestRenderAllStopsWithContext(t *testing.T) {
 func TestDefaultOptions(t *testing.T) {
 	want := maths.Options{
 		Runtimes: 4, MaxTeXBytes: 4096, MaxCallStack: 1000, MaxExpressions: 500, MaxExpand: 1000,
-		CallTimeout: time.Second, Budget: 5 * time.Second, MaxSize: 20, MaxSizePt: 200,
+		CallTimeout: time.Second, Budget: 5 * time.Second, MaxSize: 20, MaxSizePt: 200, MaxMathMLBytes: 256 << 10,
 	}
 	if got := maths.DefaultOptions(18); got != want {
 		t.Errorf("DefaultOptions(18) = %+v, want %+v", got, want)
@@ -549,6 +549,7 @@ func TestNewEngineRefusesOptions(t *testing.T) {
 		"Budget":         func(o *maths.Options) { o.Budget = -time.Second },
 		"MaxSize":        func(o *maths.Options) { o.MaxSize = 0 },
 		"MaxSizePt":      func(o *maths.Options) { o.MaxSizePt = -1 },
+		"MaxMathMLBytes": func(o *maths.Options) { o.MaxMathMLBytes = 0 },
 	}
 	for field, change := range tests {
 		t.Run(field, func(t *testing.T) {
