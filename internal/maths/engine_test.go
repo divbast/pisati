@@ -508,10 +508,13 @@ func TestRenderAllStopsWithContext(t *testing.T) {
 	t.Run("ended while drawing", func(t *testing.T) {
 		o := slowOptions()
 		o.CallTimeout = 10 * time.Second
+		// The engine is made first: compiling Temml is no part of the call
+		// the bound is about, and takes over a second on a loaded machine.
+		e := newEngine(t, o)
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(200*time.Millisecond, cancel)
 		start := time.Now()
-		rs := newEngine(t, o).RenderAll(ctx, []maths.Span{{TeX: slowTeX()}, {TeX: "x"}})
+		rs := e.RenderAll(ctx, []maths.Span{{TeX: slowTeX()}, {TeX: "x"}})
 		if d := time.Since(start); d > time.Second {
 			t.Errorf("RenderAll returned after %v", d)
 		}
