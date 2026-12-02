@@ -140,8 +140,9 @@ export interface LookOptions {
 
 /**
  * Takes each of looks of page, in turn, as name's baselines: its theme,
- * given as options say when it is not the last look's, its width, then
- * axe-core and the screenshot, with options' masked parts hidden.
+ * given as options say when it is not the last look's, its width, the
+ * pointer in the page's top left corner, over nothing, then axe-core and
+ * the screenshot, with options' masked parts hidden.
  */
 async function takeLooks(
   page: Page,
@@ -158,6 +159,10 @@ async function takeLooks(
     await giveTheme(page, look.theme, options.retheme ?? "in place");
   }
   await page.setViewportSize(look.size);
+  // Nothing is under the pointer: a click before the look can leave it
+  // over a link or button, which Firefox may or may not show hovered
+  // after the page loads again.
+  await page.mouse.move(0, 0);
   await settle(page);
   await expectNoAxeViolations(page);
   await expectScreenshot(page, `${name}-${look.theme}${look.suffix}.png`, {
