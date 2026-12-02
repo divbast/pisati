@@ -72,8 +72,12 @@ const (
 
 // The forms of attribute values the policies allow.
 var (
-	reNumber   = regexp.MustCompile(`^[0-9]{1,6}$`)
-	reHTTPS    = regexp.MustCompile(`(?i)^https://[^/?#\\\s]`)
+	reNumber = regexp.MustCompile(`^[0-9]{1,6}$`)
+	// reHTTPS is an https URL whose host starts with a character that is
+	// no separator, space or control character: bluemonday trims Unicode
+	// space, the vertical tab among it, from a URL before it writes one,
+	// so a URL that starts its host with one would come out with none.
+	reHTTPS    = regexp.MustCompile(`(?i)^https://[^/?#\\\s\p{Z}\p{Cc}]`)
 	reDir      = regexp.MustCompile(`^(ltr|rtl|auto)$`)
 	reLang     = regexp.MustCompile(`^[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$`)
 	reClass    = regexp.MustCompile(`^[\p{L}\p{M}\p{N}_ -]+$`)

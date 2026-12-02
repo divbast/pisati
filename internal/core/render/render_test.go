@@ -743,6 +743,9 @@ func TestCleaningTwiceChangesNothing(t *testing.T) {
 		`<span class="BLOG-FRAME">x</span>`,
 		`<img class="blog-area" alt="">`,
 		`<abbr class=" ">x</abbr>`,
+		"<iframe src=https://\v>",
+		"<img src=\"https://\u00a0\" alt=\"\">",
+		"<img src=\"https://\u2028x\" alt=\"\">",
 	} {
 		for _, tr := range []render.Trust{render.TrustSafe, render.TrustRich} {
 			once := render.CleanForTest(h, tr, render.EmbedHosts{})
