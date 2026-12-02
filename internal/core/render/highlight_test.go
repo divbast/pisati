@@ -6,6 +6,7 @@ package render_test
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 	"testing"
@@ -238,5 +239,44 @@ func TestNewSetsChromaMatchLimit(t *testing.T) {
 	rendererWith(t, time.Now)
 	if chroma.MatchTimeout != render.HighlightMatchLimit {
 		t.Fatalf("after New, chroma bounds a match at %v, want %v", chroma.MatchTimeout, render.HighlightMatchLimit)
+	}
+}
+
+// countingLexer is a lexer that counts how often it is asked to
+// tokenise, and gives one token for any text.
+type countingLexer struct {
+	chroma.Lexer
+
+	tokenised int
+}
+
+func (l *countingLexer) Tokenise(text string, _ ...chroma.TokeniseOption) (iter.Seq[chroma.Token], error) {
+	l.tokenised++
+	return func(yield func(chroma.Token) bool) { yield(chroma.Token{Type: chroma.Text, Value: text}) }, nil
+}
+
+// TestHighlightChecksTheBudgetFirst: a block met with the budget spent is
+// never handed to the lexer, as one token can take a lexer's every rule
+// HighlightMatchLimit long.
+func TestHighlightChecksTheBudgetFirst(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		clock     render.Clock
+		tokenised int
+		ok        bool
+	}{
+		{"time left", clockFrom(0), 1, true},
+		{"spent", clockAfter(render.HighlightBudget), 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := &countingLexer{}
+			_, ok, err := render.HighlightForTest(l, "a < b", c.clock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok != c.ok || l.tokenised != c.tokenised {
+				t.Errorf("highlighted %v, tokenised %d times; want %v, %d", ok, l.tokenised, c.ok, c.tokenised)
+			}
+		})
 	}
 }

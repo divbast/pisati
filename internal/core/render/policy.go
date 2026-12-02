@@ -402,12 +402,16 @@ func balance(h string, t Trust) (string, error) {
 		// is its bound on how deep elements nest.
 		return "", fmt.Errorf("%w: %w", ErrTooDeep, err)
 	}
+	// The nodes go under one root, so that tidyTree can remove or replace
+	// any of them as it does a node deeper down.
+	root := &xhtml.Node{Type: xhtml.ElementNode, Data: "div", DataAtom: atom.Div}
+	for _, n := range nodes {
+		root.AppendChild(n)
+	}
+	tidyTree(root, t)
 	var b strings.Builder
 	b.Grow(len(h))
-	for _, n := range nodes {
-		if tidyTree(n, t) {
-			continue
-		}
+	for n := root.FirstChild; n != nil; n = n.NextSibling {
 		if err := xhtml.Render(&b, n); err != nil {
 			return "", fmt.Errorf("render: writing the cleaned HTML: %w", err)
 		}
@@ -419,11 +423,21 @@ func balance(h string, t Trust) (string, error) {
 // of every other, gives every
 // link under n that opens a new window rel="noopener" for the rich set,
 // takes the frame's and the area's classes out of every class under n,
-// and reports whether n is such an iframe itself.
+// and reports whether n is such an iframe itself. A link left with no
+// attribute once its class is taken out is replaced by its content, as
+// bluemonday replaces one, so cleaning the output again changes nothing.
 func tidyTree(n *xhtml.Node, t Trust) bool {
 	for c := n.FirstChild; c != nil; {
 		next := c.NextSibling
-		if tidyTree(c, t) {
+		switch {
+		case tidyTree(c, t):
+			n.RemoveChild(c)
+		case c.Type == xhtml.ElementNode && c.DataAtom == atom.A && len(c.Attr) == 0:
+			for c.FirstChild != nil {
+				g := c.FirstChild
+				c.RemoveChild(g)
+				n.InsertBefore(g, c)
+			}
 			n.RemoveChild(c)
 		}
 		c = next

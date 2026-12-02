@@ -24,15 +24,17 @@ const (
 	// DisplayTitleRunes is the most characters of the title shown for a
 	// post that has none of its own.
 	DisplayTitleRunes = 80
-	// HighlightBudget is the most time highlighting a post's code takes
-	// in one render, its excerpt's included. Once it is spent, each
-	// block still to come is written plain.
+	// HighlightBudget is the time highlighting a post's code is given in
+	// one render, its excerpt's included. It is read before each block
+	// and between tokens; once it is spent, each block still to come is
+	// written plain.
 	HighlightBudget = time.Second
-	// HighlightMatchLimit bounds one match of a lexer's rule. It is
+	// HighlightMatchLimit bounds one try of a lexer's rule. It is
 	// chroma's own global, chroma.MatchTimeout, which chroma reads when a
 	// lexer's rules compile, so New sets it once, before any lexer
-	// compiles. With it, a render's highlighting takes at most about
-	// HighlightBudget plus one match.
+	// compiles. One token is found by trying the lexer's rules in turn,
+	// so a render's highlighting takes at most HighlightBudget plus the
+	// lexer's number of rules times this limit.
 	HighlightMatchLimit = 250 * time.Millisecond
 )
 

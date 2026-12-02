@@ -104,6 +104,11 @@ type mathsNode interface {
 	MathDisplay() bool
 }
 
+// MaxMathSpans is the most spans of maths one text has drawn: the maths
+// engine's cap on the expressions of one call (500 a post). Each span
+// past it is shown as its TeX, as one the engine did not draw.
+const MaxMathSpans = 500
+
 // nonceHexDigits is how many hex digits of the source's SHA-256 the
 // placeholders carry.
 const nonceHexDigits = 16
@@ -142,6 +147,8 @@ func blockTag(c string) string {
 var (
 	kindPlaceholder      = ast.NewNodeKind("PisatiMathsPlaceholder")      //nolint:gochecknoglobals // goldmark gives out node kinds only through ast.NewNodeKind, once, at start-up; it never changes after
 	kindBlockPlaceholder = ast.NewNodeKind("PisatiMathsBlockPlaceholder") //nolint:gochecknoglobals // goldmark gives out node kinds only through ast.NewNodeKind, once, at start-up; it never changes after
+	kindUndrawn          = ast.NewNodeKind("PisatiMathsUndrawn")          //nolint:gochecknoglobals // goldmark gives out node kinds only through ast.NewNodeKind, once, at start-up; it never changes after
+	kindBlockUndrawn     = ast.NewNodeKind("PisatiMathsBlockUndrawn")     //nolint:gochecknoglobals // goldmark gives out node kinds only through ast.NewNodeKind, once, at start-up; it never changes after
 )
 
 // placeholder stands in for maths inside a line of text.
@@ -188,6 +195,69 @@ func newPlaceholder(m ast.Node, c string) ast.Node { //nolint:ireturn // the pla
 	return n
 }
 
+// undrawn stands in for maths inside a line of text that is past
+// MaxMathSpans, so is never drawn: it is written as its TeX.
+type undrawn struct {
+	ast.BaseInline
+
+	tex string
+}
+
+// Kind returns kindUndrawn.
+func (*undrawn) Kind() ast.NodeKind { return kindUndrawn }
+
+// Dump returns the node with its TeX.
+func (n *undrawn) Dump(_ []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, map[string]any{"TeX": n.tex})
+}
+
+// blockUndrawn is undrawn for maths that is a block of its own.
+type blockUndrawn struct {
+	ast.BaseBlock
+
+	tex string
+}
+
+// Kind returns kindBlockUndrawn.
+func (*blockUndrawn) Kind() ast.NodeKind { return kindBlockUndrawn }
+
+// Dump returns the node with its TeX.
+func (n *blockUndrawn) Dump(_ []byte) *ast.NodeDump {
+	return ast.NewNodeDump(n, map[string]any{"TeX": n.tex})
+}
+
+// newUndrawn returns the node that shows maths node m, whose TeX is tex,
+// as its TeX: a block when m is one, else inline.
+func newUndrawn(m ast.Node, tex string) ast.Node { //nolint:ireturn // the node is a block or an inline node, as the node it replaces is
+	if b, ok := m.(ast.BlockNode); ok {
+		n := &blockUndrawn{tex: tex}
+		n.Init(n)
+		n.SetBlankPreviousLines(b.HasBlankPreviousLines())
+		return n
+	}
+	n := &undrawn{tex: tex}
+	n.Init(n)
+	return n
+}
+
+// renderUndrawn writes an undrawn node as its TeX, escaped, in code of
+// class math-failed, as the swap writes a span not drawn.
+func renderUndrawn(_ io.Writer, _ []byte, n ast.Node, entering bool, rc renderer.Context) (ast.WalkStatus, error) { //nolint:revive // goldmark's node renderer fixes this signature, entering among it
+	if !entering {
+		return ast.WalkSkipChildren, nil
+	}
+	hw := ghtml.ContextHTMLWriter(rc)
+	switch u := n.(type) {
+	case *undrawn:
+		_, err := hw.WriteString(mathFailedOpen + html.EscapeString(u.tex) + mathFailedClose)
+		return ast.WalkSkipChildren, err
+	case *blockUndrawn:
+		_, err := hw.WriteString(mathFailedOpen + html.EscapeString(u.tex) + mathFailedClose + "\n")
+		return ast.WalkSkipChildren, err
+	}
+	return ast.WalkSkipChildren, nil
+}
+
 // renderPlaceholder writes a placeholder node as its empty span.
 func renderPlaceholder(_ io.Writer, _ []byte, n ast.Node, entering bool, rc renderer.Context) (ast.WalkStatus, error) { //nolint:revive // goldmark's node renderer fixes this signature, entering among it
 	if !entering {
@@ -227,16 +297,48 @@ const (
 
 // found returns the spans whose placeholders h holds, in order: a span
 // whose placeholder cleaning dropped, or that fell into an attribute's
-// value, is not among them.
-func found(h string, spans []placedSpan) []placedSpan {
+// value, is not among them. It reads h once: at each class that starts
+// with the placeholders' prefix, it reads the span's number and checks
+// that the span's whole tag stands there.
+func found(h, nonce string, spans []placedSpan) []placedSpan {
+	if len(spans) == 0 {
+		return nil
+	}
+	prefix := placeholderClass(nonce, 0)
+	prefix = prefix[:len(prefix)-1]
+	at := make([]bool, len(spans))
+	for rest, from := h, 0; ; {
+		i := strings.Index(rest, prefix)
+		if i < 0 {
+			break
+		}
+		start := from + i
+		end := start + len(prefix)
+		digits := end
+		for digits < len(h) && digits-end < maxSpanDigits && h[digits] >= '0' && h[digits] <= '9' {
+			digits++
+		}
+		if n, err := strconv.Atoi(h[end:digits]); err == nil && n < len(spans) {
+			s := spans[n]
+			if open := strings.Index(s.tag, prefix); start >= open && strings.HasPrefix(h[start-open:], s.tag) {
+				at[n] = true
+			}
+		}
+		from = end
+		rest = h[from:]
+	}
 	var in []placedSpan
-	for _, s := range spans {
-		if strings.Contains(h, s.tag) {
+	for i, s := range spans {
+		if at[i] {
 			in = append(in, s)
 		}
 	}
 	return in
 }
+
+// maxSpanDigits is the most digits a placeholder's number has: enough
+// for any count of spans a text of MaxTextBytes can hold.
+const maxSpanDigits = 7
 
 // swap replaces each placeholder of spans in h with what results says of
 // it: the MathML, byte for byte, in Pisati's wrapper when it was drawn,

@@ -731,3 +731,24 @@ func TestFrameClassesStripped(t *testing.T) {
 		t.Errorf("RenderLine of a span of the frame's classes = %q, %v; want <span>a</span>", got, err)
 	}
 }
+
+// TestCleaningTwiceChangesNothing: an element left with no attribute once
+// the balancing pass takes out an empty class, or Pisati's own classes,
+// is cleaned the same again, so the output is stable.
+func TestCleaningTwiceChangesNothing(t *testing.T) {
+	for _, h := range []string{
+		`<A ClAss=" ">`,
+		`<a class=" ">x</a>`,
+		`<a class="blog-area">x</a>`,
+		`<span class="BLOG-FRAME">x</span>`,
+		`<img class="blog-area" alt="">`,
+		`<abbr class=" ">x</abbr>`,
+	} {
+		for _, tr := range []render.Trust{render.TrustSafe, render.TrustRich} {
+			once := render.CleanForTest(h, tr, render.EmbedHosts{})
+			if twice := render.CleanForTest(once, tr, render.EmbedHosts{}); twice != once {
+				t.Errorf("%q (%v): cleaning gives %q, then %q", h, tr, once, twice)
+			}
+		}
+	}
+}

@@ -118,11 +118,17 @@ func (b *budget) spent() bool {
 
 // highlight returns code highlighted by l, as <pre class="chroma"><code>
 // holding a span with a class for each token, and false when the block
-// stays plain: b is spent before one of its tokens, or chroma cannot
-// tokenise or write it. A block's own limit is
-// so the time b has left, but for one match of a lexer's rule, which
-// chroma bounds itself.
+// stays plain: b is spent before the block is handed to the lexer, or
+// before one of its tokens, or chroma cannot tokenise or write it. The
+// budget is read between tokens, and chroma bounds each try of a rule
+// at HighlightMatchLimit, but one token is found by trying a lexer's
+// rules in turn, so it can take as long as the lexer's number of rules
+// times HighlightMatchLimit: a render's highlighting can outlast
+// HighlightBudget by that much.
 func (h highlighter) highlight(l codeLexer, code string, b *budget) (string, bool) {
+	if b.spent() {
+		return "", false
+	}
 	tokens, err := l.lexer.Tokenise(code)
 	if err != nil {
 		return "", false

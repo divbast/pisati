@@ -171,14 +171,16 @@ func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
 		}
 	}
 
-	bodySpans, excerptSpans := found(body.html, body.spans), found(excerpt.html, excerpt.spans)
+	bodySpans, excerptSpans := found(body.html, nonce, body.spans), found(excerpt.html, nonce, excerpt.spans)
 	var bodyResults, excerptResults []MathResult
 	if len(bodySpans)+len(excerptSpans) > 0 {
 		bodyResults, excerptResults = drawAll(m, bodySpans, excerptSpans)
 	}
 	// MathsFailed counts the body's spans: the excerpt's are its own,
-	// drawn from the same results.
+	// drawn from the same results. The spans past MaxMathSpans the walk
+	// wrote as TeX count too.
 	bodyHTML, bodyDrawn, failed := swap(body.html, bodySpans, bodyResults)
+	failed += body.undrawn
 	excerptHTML, excerptDrawn, _ := swap(excerpt.html, excerptSpans, excerptResults)
 
 	needs := body.needs.union(excerpt.needs)
@@ -209,6 +211,7 @@ type rendered struct {
 	// byte rewrites, with its placeholders still in it.
 	cleaned, html string
 	spans         []placedSpan
+	undrawn       int
 	tags          []Tag
 	mentions      []Mention
 	plain         string
@@ -238,7 +241,7 @@ func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string, b *
 		w := newWalk(source, in.Base, nonce)
 		w.highlight = highlighting{h: r.highlighter, budget: b}
 		w.children(doc, outsideLink)
-		out.spans, out.tags, out.mentions, out.nosig, out.code = w.spans, w.tags, w.mentions, w.nosig, w.code
+		out.spans, out.undrawn, out.tags, out.mentions, out.nosig, out.code = w.spans, w.undrawn, w.tags, w.mentions, w.nosig, w.code
 		var b strings.Builder
 		if err := r.html.Render(&b, source, doc); err != nil {
 			return rendered{}, fmt.Errorf("render: writing the HTML: %w", err)

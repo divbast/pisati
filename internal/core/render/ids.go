@@ -83,23 +83,28 @@ func (p IDPrefix) String() string {
 
 // headingIDs hands out the IDs of one text's headings: each its text
 // made a slug, or "heading" when that is empty, with -1, -2 and so on
-// after a slug already given.
+// after a slug already given. Each slug's count goes on from the last
+// number it gave, and skips a number a heading titled with it literally
+// took, so a text of n headings costs about n steps, not n².
 type headingIDs struct {
 	used map[string]bool
+	last map[string]int
 }
 
 // next returns the ID of a heading whose text is plain.
 func (h *headingIDs) next(plain string) string {
 	if h.used == nil {
 		h.used = map[string]bool{}
+		h.last = map[string]int{}
 	}
 	base := Slugify(plain, MaxSlugRunes)
 	if base == "" {
 		base = "heading"
 	}
 	id := base
-	for n := 1; h.used[id]; n++ {
+	for n := h.last[base] + 1; h.used[id]; n++ {
 		id = base + "-" + strconv.Itoa(n)
+		h.last[base] = n
 	}
 	h.used[id] = true
 	return id

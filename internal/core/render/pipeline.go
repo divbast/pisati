@@ -129,6 +129,8 @@ func coreNodeRenderers(paragraph html.NodeRenderer) map[ast.NodeKind]html.NodeRe
 		kindMention:          html.NodeRendererFunc(renderMention),
 		kindPlaceholder:      html.NodeRendererFunc(renderPlaceholder),
 		kindBlockPlaceholder: html.NodeRendererFunc(renderPlaceholder),
+		kindUndrawn:          html.NodeRendererFunc(renderUndrawn),
+		kindBlockUndrawn:     html.NodeRendererFunc(renderUndrawn),
 	}
 }
 
@@ -154,6 +156,7 @@ type walk struct {
 	headings headingIDs
 
 	spans       []placedSpan
+	undrawn     int
 	tags        []Tag
 	tagKeys     map[string]bool
 	mentions    []Mention
@@ -238,8 +241,13 @@ func (w *walk) node(n ast.Node, p place) {
 }
 
 // placeMaths records maths node n, which is m, and puts a placeholder in
-// its place.
+// its place; past MaxMathSpans, it puts the TeX in its place instead.
 func (w *walk) placeMaths(n ast.Node, m mathsNode) {
+	if len(w.spans) >= MaxMathSpans {
+		w.undrawn++
+		n.Parent().ReplaceChild(n, newUndrawn(n, m.MathTeX()))
+		return
+	}
 	mode := MathInline
 	if m.MathDisplay() {
 		mode = MathDisplay
@@ -258,7 +266,7 @@ func (w *walk) placeMaths(n ast.Node, m mathsNode) {
 // highlightedAttr, when its language is one chroma knows and the budget
 // lasts; else n stays plain.
 func (w *walk) highlightBlock(n *ast.CodeBlock) {
-	if w.highlight.budget == nil {
+	if w.highlight.budget == nil || w.highlight.budget.spent() {
 		return
 	}
 	l, ok := lexerOf(n, w.source)

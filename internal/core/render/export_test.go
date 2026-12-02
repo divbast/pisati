@@ -6,6 +6,8 @@ package render
 import (
 	"slices"
 	"strings"
+
+	"github.com/alecthomas/chroma/v3"
 )
 
 // CleanForTest runs step (4) of the pipeline on h: the style filter, for
@@ -72,4 +74,16 @@ func RefusedCounterStylesForTest() []string {
 // blog CSS may hold, sorted.
 func AllowedPseudosForTest() []string {
 	return sortedFields(allowedPseudos)
+}
+
+// HighlightForTest highlights code with l, as the walk highlights a
+// block, within a budget of HighlightBudget read from clock, and returns
+// the HTML and whether the block was highlighted.
+func HighlightForTest(l chroma.Lexer, code string, clock Clock) (string, bool, error) {
+	h, err := newHighlighter()
+	if err != nil {
+		return "", false, err
+	}
+	out, ok := h.highlight(codeLexer{lexer: l}, code, newBudget(clock))
+	return out, ok, nil
 }
