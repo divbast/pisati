@@ -72,6 +72,9 @@ func giveFirstBlog(ctx context.Context, q *storedb.Queries, rnd io.Reader, acct 
 	if err != nil {
 		return err
 	}
+	// The services that activate an account hold no renderer, so the
+	// blog's texts, which are empty, are stamped with no fingerprint: the
+	// first preview, or the next start's stale job, stamps them again.
 	_, err = insertBlog(ctx, q, rnd, newBlog{
 		owner: acct.ID, role: acct.Role, name: name,
 		settings: blog.DefaultSettings(name, site.StartVisibility()), now: now,
@@ -80,13 +83,15 @@ func giveFirstBlog(ctx context.Context, q *storedb.Queries, rnd io.Reader, acct 
 }
 
 // newBlog is a blog to store: its owner and the owner's role, which its
-// texts and CSS are made for, its name and settings, and when it is made.
+// texts and CSS are made for, its name and settings, when it is made, and
+// the fingerprint of the libraries its texts are stamped as made with.
 type newBlog struct {
-	owner    auth.UserID
-	role     account.Role
-	name     blog.Name
-	settings blog.Settings
-	now      time.Time
+	owner       auth.UserID
+	role        account.Role
+	name        blog.Name
+	settings    blog.Settings
+	now         time.Time
+	fingerprint render.Fingerprint
 }
 
 // insertBlog stores n through q, with a public ID drawn from rnd, and its
@@ -119,8 +124,9 @@ func insertBlog(ctx context.Context, q *storedb.Queries, rnd io.Reader, n newBlo
 		TimeZone: s.Zone.Name(), Maths: mathsColumn(s.Maths), AccentHue: int64(s.Look.Accent.Degrees()),
 		Width: s.Look.Width.String(), Scheme: s.Look.Scheme.String(),
 		VerificationUrl: sql.NullString{String: verification, Valid: verification != ""},
-		RendererVersion: int64(render.CurrentVersion), RenderedRole: n.role.String(),
-		RenderStamp: BlogTextsStamp(trust, embeds).String(), CreatedAt: n.now.UnixMilli(),
+		RendererVersion: int64(render.CurrentVersion), RendererFingerprint: n.fingerprint.String(),
+		RenderedRole: n.role.String(), RenderStamp: BlogTextsStamp(n.fingerprint, trust, embeds).String(),
+		CreatedAt: n.now.UnixMilli(),
 	})
 	if err != nil {
 		return blog.Blog{}, fmt.Errorf("the new blog cannot be saved in the database: %w", err)

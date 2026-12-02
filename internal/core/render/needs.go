@@ -103,6 +103,18 @@ func sortedOrigins(set map[Origin]bool) []Origin {
 	return out
 }
 
+// NeedsOf returns what h needs of the page that shows it: whether it
+// holds a style attribute, and the origins of its frames and media. Maths
+// and Code are false: only Render knows them.
+func NeedsOf(h HTML) Needs {
+	return needsOf(h.s)
+}
+
+// Union returns the needs of n and m together.
+func (n Needs) Union(m Needs) Needs {
+	return n.union(m)
+}
+
 // union returns the needs of a and b together.
 func (n Needs) union(m Needs) Needs {
 	join := func(a, b []Origin) []Origin {

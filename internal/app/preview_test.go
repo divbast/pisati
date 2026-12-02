@@ -155,6 +155,34 @@ func TestPreviewThroughEndlessAutosaves(t *testing.T) {
 	}
 }
 
+// TestPreviewThroughAutosavesAfterEachKeep: a writer whose autosave lands
+// after each keep of a preview's draw, every time, still gets a preview,
+// at once, of the copy that draw was made for: at most previewTries
+// draws, never an error.
+func TestPreviewThroughAutosavesAfterEachKeep(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, text("Edit 1."), app.HowSave)
+	draws, keeps, v := 0, 0, post.Version(1)
+	app.SetAfterDraw(w.posts, func() { draws++ })
+	app.SetAfterKeep(w.posts, func() {
+		keeps++
+		w.saved(t, alice, id, v, text("Edit "+strconv.Itoa(keeps+1)+"."), app.HowAutosave)
+		v++
+	})
+	p, err := w.posts.Preview(t.Context(), w.sess(t, alice), id)
+	if err != nil {
+		t.Fatalf("Preview: %v", err)
+	}
+	if draws == 0 || draws > app.PreviewTries {
+		t.Errorf("%d draws, want 1 to %d", draws, app.PreviewTries)
+	}
+	if !strings.Contains(p.Render.Body.String(), p.Post.Copy.Text) {
+		t.Errorf("the preview shows %q, which is not the copy it names, %q", p.Render.Body, p.Post.Copy.Text)
+	}
+}
+
 // TestSharedPreviewWithdrawnWhileDrawn: a link withdrawn while its draft
 // is drawn shows nothing, as the link and the post are read together.
 func TestSharedPreviewWithdrawnWhileDrawn(t *testing.T) {

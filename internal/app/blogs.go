@@ -341,6 +341,7 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 		made, err = insertBlog(ctx, q, b.rnd, newBlog{
 			owner: acct.ID, role: role, name: n,
 			settings: blog.DefaultSettings(n, site.StartVisibility()), now: b.clock(),
+			fingerprint: b.renderer.fingerprint(),
 		})
 		return err
 	})

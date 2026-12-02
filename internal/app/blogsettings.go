@@ -239,7 +239,7 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 			return err
 		}
 		trust := render.TrustOf(role)
-		desc, sig, err := b.renderer.blogTexts(ctx, id, base, set.Description.String(), set.Signature.String(), trust,
+		texts, err := b.renderer.blogTexts(ctx, id, base, set.Description.String(), set.Signature.String(), trust,
 			embeds)
 		if err != nil {
 			return err
@@ -247,13 +247,16 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 		link, _ := set.Verification.URL()
 		hue := int64(set.Look.Accent.Degrees())
 		if _, err := q.UpdateBlogSettings(ctx, storedb.UpdateBlogSettingsParams{
-			Title: set.Title.String(), Description: set.Description.String(), DescriptionHtml: desc,
+			Title: set.Title.String(), Description: set.Description.String(), DescriptionHtml: texts.description,
 			Visibility: set.Visibility.String(), PasswordHash: readers, Format: set.Format.String(),
 			Lang: set.Lang.String(), Dir: set.Dir.String(), TimeZone: set.Zone.Name(), Maths: mathsColumn(set.Maths),
-			Signature: set.Signature.String(), SignatureHtml: sig, AccentHue: hue, Width: set.Look.Width.String(),
+			Signature: set.Signature.String(), SignatureHtml: texts.sig, DescriptionNeedsStyles: texts.descStyles,
+			SignatureNeedsStyles: texts.sigStyles, SignatureFrameOrigins: texts.sigFrames,
+			SignatureMediaOrigins: texts.sigMedia, AccentHue: hue, Width: set.Look.Width.String(),
 			Scheme: set.Look.Scheme.String(), VerificationUrl: sql.NullString{String: link, Valid: link != ""},
-			RendererVersion: int64(render.CurrentVersion), RenderedRole: role.String(),
-			RenderStamp: BlogTextsStamp(trust, embeds).String(), ID: row.ID,
+			RendererVersion: int64(render.CurrentVersion), RendererFingerprint: b.renderer.fingerprint().String(),
+			RenderedRole: role.String(), RenderStamp: BlogTextsStamp(b.renderer.fingerprint(), trust, embeds).String(),
+			ID: row.ID,
 		}); err != nil {
 			return fmt.Errorf("the blog's settings cannot be saved in the database: %w", err)
 		}

@@ -64,24 +64,25 @@ func TestRenderStamp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	safe := app.RenderStamp(render.TrustSafe, render.MathsOff, starter)
+	safe := app.RenderStamp(testFingerprint(), render.TrustSafe, render.MathsOff, starter)
 	for name, other := range map[string]app.Stamp{
-		"another trust":     app.RenderStamp(render.TrustRich, render.MathsOff, starter),
-		"maths on":          app.RenderStamp(render.TrustSafe, render.MathsOn, starter),
-		"another host list": app.RenderStamp(render.TrustSafe, render.MathsOff, fewer),
+		"another trust":     app.RenderStamp(testFingerprint(), render.TrustRich, render.MathsOff, starter),
+		"maths on":          app.RenderStamp(testFingerprint(), render.TrustSafe, render.MathsOn, starter),
+		"another host list": app.RenderStamp(testFingerprint(), render.TrustSafe, render.MathsOff, fewer),
+		"other libraries":   app.RenderStamp(otherFingerprint(), render.TrustSafe, render.MathsOff, starter),
 		"the zero Stamp":    {},
 	} {
 		if other == safe {
 			t.Errorf("the stamp with %s equals the safe set's: %q", name, safe)
 		}
 	}
-	if again := app.RenderStamp(render.TrustSafe, render.MathsOff, starter); again != safe {
+	if again := app.RenderStamp(testFingerprint(), render.TrustSafe, render.MathsOff, starter); again != safe {
 		t.Errorf("RenderStamp of the same inputs = %q, then %q", safe, again)
 	}
 	// The rich set embeds from any https host: its renders do not depend
 	// on the list.
-	if a, b := app.RenderStamp(render.TrustRich, render.MathsOn, starter),
-		app.RenderStamp(render.TrustRich, render.MathsOn, fewer); a != b {
+	if a, b := app.RenderStamp(testFingerprint(), render.TrustRich, render.MathsOn, starter),
+		app.RenderStamp(testFingerprint(), render.TrustRich, render.MathsOn, fewer); a != b {
 		t.Errorf("the rich set's stamps differ by host list: %q, %q", a, b)
 	}
 }
@@ -92,8 +93,8 @@ func TestFresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	richStamp := app.RenderStamp(render.TrustRich, render.MathsOff, starter)
-	safeStamp := app.RenderStamp(render.TrustSafe, render.MathsOff, starter)
+	richStamp := app.RenderStamp(testFingerprint(), render.TrustRich, render.MathsOff, starter)
+	safeStamp := app.RenderStamp(testFingerprint(), render.TrustSafe, render.MathsOff, starter)
 	rich := app.StoredRender{Version: render.CurrentVersion, Role: account.RoleTrusted, Stamp: richStamp}
 	for _, c := range []struct {
 		name    string
@@ -108,7 +109,8 @@ func TestFresh(t *testing.T) {
 			Version: render.CurrentVersion - 1, Role: account.RoleTrusted,
 			Stamp: richStamp,
 		}, account.RoleTrusted, richStamp, false},
-		{"made with other inputs", rich, account.RoleTrusted, app.RenderStamp(render.TrustRich, render.MathsOn, starter), false},
+		{"made with other inputs", rich, account.RoleTrusted, app.RenderStamp(testFingerprint(), render.TrustRich, render.MathsOn, starter), false},
+		{"made with other libraries", rich, account.RoleTrusted, app.RenderStamp(otherFingerprint(), render.TrustRich, render.MathsOff, starter), false},
 		{"a writer demoted since", rich, account.RoleUser, safeStamp, false},
 		// Even with stamps that agree, a render with more trust than its
 		// writer has is never served.
@@ -116,7 +118,7 @@ func TestFresh(t *testing.T) {
 		{"less trust than the writer's", app.StoredRender{
 			Version: render.CurrentVersion, Role: account.RoleUser,
 			Stamp: safeStamp,
-		}, account.RoleTrusted, app.RenderStamp(render.TrustRich, render.MathsOff, starter), false},
+		}, account.RoleTrusted, app.RenderStamp(testFingerprint(), render.TrustRich, render.MathsOff, starter), false},
 		{"the zero StoredRender", app.StoredRender{}, account.RoleUser, safeStamp, false},
 	} {
 		if got := app.Fresh(c.stored, c.writer, c.current); got != c.want {
@@ -146,7 +148,7 @@ func TestDemotionNeverServesRichRender(t *testing.T) {
 	}
 	wantRich(t, "the trusted writer's render", out.Body.String())
 	stored := app.StoredRender{
-		Version: out.Version, Role: tess.Role, Stamp: app.RenderStamp(in.Trust, in.Maths, in.Embeds),
+		Version: out.Version, Role: tess.Role, Stamp: app.RenderStamp(testFingerprint(), in.Trust, in.Maths, in.Embeds),
 	}
 	if !app.Fresh(stored, tess.Role, stored.Stamp) {
 		t.Fatal("the render is not fresh for the writer it was made for")
@@ -158,7 +160,7 @@ func TestDemotionNeverServesRichRender(t *testing.T) {
 	// Before the job has run: the stored render is not fresh, so the page
 	// renders the text again, for the writer's role now.
 	writer := w.get(t, tess.ID).Role
-	now := app.RenderStamp(render.TrustOf(writer), in.Maths, in.Embeds)
+	now := app.RenderStamp(testFingerprint(), render.TrustOf(writer), in.Maths, in.Embeds)
 	if app.Fresh(stored, writer, now) {
 		t.Fatal("the rich render is fresh for the demoted writer")
 	}
@@ -209,8 +211,8 @@ func TestFreshBlogTexts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rich := app.BlogTextsStamp(render.TrustRich, starter)
-	safe := app.BlogTextsStamp(render.TrustSafe, starter)
+	rich := app.BlogTextsStamp(testFingerprint(), render.TrustRich, starter)
+	safe := app.BlogTextsStamp(testFingerprint(), render.TrustSafe, starter)
 	if rich == safe || safe == (app.Stamp{}) {
 		t.Fatalf("the blog texts' stamps %q and %q do not tell the trusts apart", rich, safe)
 	}
@@ -235,5 +237,15 @@ func TestFreshBlogTexts(t *testing.T) {
 		if got := app.FreshBlogTexts(c.stored, c.writer, c.current); got != c.want {
 			t.Errorf("%s: FreshBlogTexts = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// TestMaxMathSpansIsTheEngines: the core draws at most as many spans as
+// the engine's defaults draw in one call, so no span the core places is
+// refused by the engine for being one too many.
+func TestMaxMathSpansIsTheEngines(t *testing.T) {
+	t.Parallel()
+	if got := maths.DefaultOptions(1).MaxExpressions; got != render.MaxMathSpans {
+		t.Fatalf("the engine draws %d spans a call, the core places %d", got, render.MaxMathSpans)
 	}
 }

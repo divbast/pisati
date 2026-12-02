@@ -56,15 +56,19 @@ type Preview struct {
 }
 
 // BlogPage is what a blog's pages show of it around a post: the blog;
-// its description and signature as they are drawn for its writer now;
+// its description and signature as they are drawn for its writer now,
+// and what each needs of the page, as PostRender's Styles, Frames and
+// Media are (a description is one line, which holds no frame or media);
 // the name of its CSS file, as rewritten for its writer's trust now, and
 // whether that file loads remote fonts; and its menu.
 type BlogPage struct {
-	Blog                   blog.Blog
-	Description, Signature StoredHTML
-	CSS                    string
-	RemoteFonts            bool
-	Menu                   []MenuPage
+	Blog                               blog.Blog
+	Description, Signature             StoredHTML
+	DescriptionStyles, SignatureStyles bool
+	SignatureFrames, SignatureMedia    []string
+	CSS                                string
+	RemoteFonts                        bool
+	Menu                               []MenuPage
 }
 
 // MenuPage is a published page as its blog's menu shows it: its title,
@@ -170,6 +174,8 @@ type previewRead struct {
 	working    storedb.WorkingRenderRow
 	hasWorking bool
 	menu       []storedb.PublishedPagesOfBlogRow
+	// fp is the fingerprint of the libraries a render made now has.
+	fp render.Fingerprint
 }
 
 // trust returns the trust of the writer's role now.
@@ -177,24 +183,28 @@ func (r previewRead) trust() render.Trust { return render.TrustOf(r.role) }
 
 // stamp returns the stamp a render of the post made now would have.
 func (r previewRead) stamp() Stamp {
-	return RenderStamp(r.trust(), mathsOf(r.row.BlogMaths), r.embeds)
+	return RenderStamp(r.fp, r.trust(), mathsOf(r.row.BlogMaths), r.embeds)
 }
 
 // preview is Preview and SharedPreview: it reads the post with read, and
 // its mode with mode, and serves only what passes the serve-time checks,
-// drawing and storing first what does not. When the post changes while
-// its copy is drawn on each of previewTries reads, the last draw is
-// served, made for that read's copy and role, and not kept.
+// drawing and storing first what does not, on at most previewTries reads.
+// A draw that is kept is served at once, made for the copy and the role
+// its read found, whatever changes after the keep, as is one whose maths
+// was left undrawn for a reason that passes, which is not kept. When the
+// post changes while its copy is drawn on each read, the last draw is
+// served, made for that read's copy and role, and not kept. A blog whose
+// texts change while they are drawn on every read is an error.
 func (p *Posts) preview(ctx context.Context, read func(*storedb.Queries) (storedb.OwnedPostRow, error),
 	mode func(post.State) PreviewMode,
 ) (Preview, error) {
-	for try := 1; ; try++ {
+	for try := 1; try <= previewTries; try++ {
 		r, err := p.readPreview(ctx, read)
 		if err != nil {
 			return Preview{}, err
 		}
 		if !blogFreshFor(r) {
-			if try >= previewTries {
+			if try == previewTries {
 				return Preview{}, fmt.Errorf("a blog changed each of the %d times its texts were drawn", previewTries)
 			}
 			if err := p.refreshBlog(ctx, r.blogRow.ID); err != nil {
@@ -209,20 +219,18 @@ func (p *Posts) preview(ctx context.Context, read func(*storedb.Queries) (stored
 		if err != nil {
 			return Preview{}, err
 		}
-		if !kept && try >= previewTries {
-			// The writer keeps changing the copy while it is drawn: serve
-			// what was drawn for the copy and the role this read found,
-			// as any read just before a change would, without keeping it.
+		if kept || try == previewTries {
 			r.working, r.hasWorking = drawn, true
 			return p.previewOf(r, mode)
 		}
 	}
+	return Preview{}, fmt.Errorf("a preview read its post %d times and served none, %s", previewTries, bug)
 }
 
 // readPreview reads what a preview shows, in one read transaction.
 func (p *Posts) readPreview(ctx context.Context, read func(*storedb.Queries) (storedb.OwnedPostRow, error),
 ) (previewRead, error) {
-	var r previewRead
+	r := previewRead{fp: p.renderer.fingerprint()}
 	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
 		var err error
 		if r.row, err = read(q); err != nil {
@@ -282,7 +290,7 @@ func blogFreshFor(r previewRead) bool {
 		Description: StoredHTML{s: r.blogRow.DescriptionHtml}, Signature: StoredHTML{s: r.blogRow.SignatureHtml},
 		Version: version, Role: role, Stamp: Stamp{s: r.blogRow.RenderStamp},
 	}
-	return FreshBlogTexts(stored, r.role, BlogTextsStamp(r.trust(), r.embeds))
+	return FreshBlogTexts(stored, r.role, BlogTextsStamp(r.fp, r.trust(), r.embeds))
 }
 
 // storedVersion returns n, a renderer's version as the database holds
@@ -314,7 +322,7 @@ func (p *Posts) refreshBlog(ctx context.Context, id int64) error {
 		if err != nil {
 			return err
 		}
-		if err := setBlogRender(ctx, q, drawn, BlogTextsStamp(trustOfRole(in.WriterRole), embeds)); err != nil {
+		if err := setBlogRender(ctx, q, drawn, BlogTextsStamp(drawn.fingerprint, trustOfRole(in.WriterRole), embeds)); err != nil {
 			return err
 		}
 		if in.CssSource.Valid {
@@ -355,8 +363,11 @@ func workingFresh(r previewRead) bool {
 // drawing maths may take seconds, then keeps the render in a write
 // transaction when the post, its writer's role, the blog's maths switch
 // and the embed hosts are still what it was drawn for; otherwise it keeps
-// nothing, and the next read finds what changed. It returns the render as
-// its row would hold it, and whether it kept it.
+// nothing, and the next read finds what changed. A render whose maths
+// was left undrawn for a reason that passes is never kept, so the next
+// preview draws it again, and is returned as kept, to be served at once.
+// It returns the render as its row would hold it, and whether it may be
+// served as it is.
 func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (storedb.OwnedPostRow, error),
 	r previewRead,
 ) (storedb.WorkingRenderRow, bool, error) {
@@ -373,7 +384,7 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 		return storedb.WorkingRenderRow{}, false, err
 	}
 	stamp := r.stamp()
-	out, err := p.renderer.Render(ctx, public, render.Input{
+	out, outcome, err := p.renderer.draw(ctx, public, render.Input{
 		Text: c.Text.String(), Font: c.Font, Lang: c.Lang, Dir: c.Dir, Base: base, Maths: mathsOf(r.row.BlogMaths),
 		Trust: r.trust(), IDs: render.NewIDPrefix(public), Embeds: r.embeds,
 	})
@@ -395,6 +406,9 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 	if p.afterDraw != nil {
 		p.afterDraw()
 	}
+	if outcome == mathsTransient {
+		return drawn, true, nil
+	}
 	kept := false
 	err = inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
 		now, err := read(q)
@@ -410,7 +424,7 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 			return err
 		}
 		if now.Version != r.row.Version || now.BlogID != r.row.BlogID ||
-			RenderStamp(render.TrustOf(role), mathsOf(now.BlogMaths), embeds) != stamp ||
+			RenderStamp(r.fp, render.TrustOf(role), mathsOf(now.BlogMaths), embeds) != stamp ||
 			render.TrustOf(role) != r.trust() {
 			return nil
 		}
@@ -426,6 +440,9 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 		kept = true
 		return nil
 	})
+	if err == nil && kept && p.afterKeep != nil {
+		p.afterKeep()
+	}
 	return drawn, kept, err
 }
 
@@ -472,7 +489,10 @@ func (p *Posts) previewOf(r previewRead, mode func(post.State) PreviewMode) (Pre
 	return Preview{
 		Blog: BlogPage{
 			Blog: b, Description: StoredHTML{s: r.blogRow.DescriptionHtml}, Signature: StoredHTML{s: r.blogRow.SignatureHtml},
-			CSS: r.css.Hash, RemoteFonts: r.css.RemoteFonts == 1, Menu: menu,
+			DescriptionStyles: r.blogRow.DescriptionNeedsStyles == 1, SignatureStyles: r.blogRow.SignatureNeedsStyles == 1,
+			SignatureFrames: strings.Fields(r.blogRow.SignatureFrameOrigins),
+			SignatureMedia:  strings.Fields(r.blogRow.SignatureMediaOrigins),
+			CSS:             r.css.Hash, RemoteFonts: r.css.RemoteFonts == 1, Menu: menu,
 		},
 		Post: PostView{
 			Post: was, Copy: workingCopyOf(r.row, was, held, loc), Zone: b.Settings.Zone,

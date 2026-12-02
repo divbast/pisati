@@ -89,7 +89,7 @@ func TestRerenderWorkerConverges(t *testing.T) {
 		}
 	})
 
-	stamp := app.RenderStamp(render.TrustRich, render.MathsOff, starterHosts(t)).String()
+	stamp := app.RenderStamp(testFingerprint(), render.TrustRich, render.MathsOff, starterHosts(t)).String()
 	for _, id := range revs {
 		got := revisionRender(t, s, id)
 		if got.role != "trusted" || got.stamp != stamp || got.version != int(render.CurrentVersion) {
@@ -105,13 +105,19 @@ func TestRerenderWorkerConverges(t *testing.T) {
 		&blogStamp); err != nil {
 		t.Fatal(err)
 	}
-	if want := app.BlogTextsStamp(render.TrustRich, starterHosts(t)).String(); blogStamp != want {
+	if want := app.BlogTextsStamp(testFingerprint(), render.TrustRich, starterHosts(t)).String(); blogStamp != want {
 		t.Errorf("the blog's texts have the stamp %q, want %q", blogStamp, want)
 	}
 	if !strings.Contains(desc, "<em>short</em>") || role != "trusted" || version != int(render.CurrentVersion) {
 		t.Errorf("the blog's description %q, role %s, version %d; want it drawn again for trusted", desc, role, version)
 	}
 	wantRichSig(t, sig)
+	// The signature's style needs the page's style attributes; the
+	// description holds none.
+	if n := count(t, s, `SELECT count(*) FROM blogs WHERE id = ? AND signature_needs_styles = 1
+		AND description_needs_styles = 0`, wren.blog); n != 1 {
+		t.Error("the blog's texts drawn again do not say the signature needs style attributes")
+	}
 }
 
 // wantRichSig fails the test unless sig is the test blogs' signature
@@ -387,6 +393,55 @@ func TestStaleQueuedOnce(t *testing.T) {
 	}
 }
 
+func TestOtherLibrariesMakeRendersStale(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	kit := addWriter(t, s, "kit", account.RoleUser, render.MathsOff)
+	post, _ := addPost(t, s, kit)
+	revs := addRevisions(t, s, post, 2, "Some *text*", int(render.CurrentVersion), account.RoleUser)
+	exec(t, s, `UPDATE blogs SET renderer_version = ?, renderer_fingerprint = ?, render_stamp = ? WHERE id = ?`,
+		render.CurrentVersion, testFingerprint().String(),
+		app.BlogTextsStamp(testFingerprint(), render.TrustSafe, starterHosts(t)).String(), kit.blog)
+
+	// Made with the libraries this build has: nothing is stale.
+	same, _ := newRenderer(t, s)
+	if err := same.QueueStale(t.Context(), newRerenderJobs(t, s, same)); err != nil {
+		t.Fatal(err)
+	}
+	if all := rerenderJobs(t, s); len(all) != 0 {
+		t.Fatalf("with the same libraries, jobs %+v", all)
+	}
+
+	// A build with other libraries finds every render stale, and draws
+	// each again.
+	synctest.Test(t, func(t *testing.T) {
+		other, _ := newRendererWith(t, s, otherFingerprint())
+		c := newRerenderJobs(t, s, other)
+		if err := other.QueueStale(t.Context(), c); err != nil {
+			t.Fatal(err)
+		}
+		if all := rerenderJobs(t, s); len(all) != 1 || all[0].args != (app.RerenderArgs{Scope: app.RerenderStale}) {
+			t.Fatalf("with other libraries, jobs %+v, want one stale job", all)
+		}
+		runJobs(t, c, 5*time.Second)
+	})
+	want := app.RenderStamp(otherFingerprint(), render.TrustSafe, render.MathsOff, starterHosts(t)).String()
+	for _, id := range revs {
+		if got := revisionRender(t, s, id); got.html == staleHTML || got.stamp != want {
+			t.Errorf("a revision made with other libraries: %q, stamp %q; want drawn again, stamped %q", got.html,
+				got.stamp, want)
+		}
+	}
+	if n := count(t, s, `SELECT count(*) FROM revisions WHERE renderer_fingerprint = ?`,
+		otherFingerprint().String()); n != len(revs) {
+		t.Errorf("%d revisions carry the new libraries' fingerprint, want %d", n, len(revs))
+	}
+	if n := count(t, s, `SELECT count(*) FROM blogs WHERE id = ? AND renderer_fingerprint = ?`, kit.blog,
+		otherFingerprint().String()); n != 1 {
+		t.Error("the blog's texts were not drawn again with the new libraries")
+	}
+}
+
 // onceAfterRow has r's rerender tries run change once, after the first
 // row a try draws: a change made while a try runs.
 func onceAfterRow(t *testing.T, r *app.Renderer, change func(ctx context.Context) error) {
@@ -458,7 +513,7 @@ func TestRerenderThroughSameTrustChange(t *testing.T) {
 			t.Errorf("logged %v, want one try storing the 3 revisions and the blog", tries)
 		}
 	})
-	wantAllDrawn(t, s, revs, app.RenderStamp(render.TrustRich, render.MathsOff, starterHosts(t)), wantRich)
+	wantAllDrawn(t, s, revs, app.RenderStamp(testFingerprint(), render.TrustRich, render.MathsOff, starterHosts(t)), wantRich)
 }
 
 func TestRerenderThroughDemotion(t *testing.T) {
@@ -473,7 +528,7 @@ func TestRerenderThroughDemotion(t *testing.T) {
 		onceAfterRow(t, r, execCtx(s, `UPDATE users SET role = 'user' WHERE id = ?`, gus.user))
 		runStale(t, s, r, time.Minute)
 	})
-	wantAllDrawn(t, s, revs, app.RenderStamp(render.TrustSafe, render.MathsOff, starterHosts(t)), wantSafe)
+	wantAllDrawn(t, s, revs, app.RenderStamp(testFingerprint(), render.TrustSafe, render.MathsOff, starterHosts(t)), wantSafe)
 }
 
 func TestRerenderThroughEmbedChange(t *testing.T) {
@@ -496,8 +551,8 @@ func TestRerenderThroughEmbedChange(t *testing.T) {
 		onceAfterRow(t, r, execCtx(s, `INSERT INTO embed_hosts (host) VALUES ('media.example.org')`))
 		runStale(t, s, r, time.Minute)
 	})
-	wantAllDrawn(t, s, halRevs, app.RenderStamp(render.TrustSafe, render.MathsOff, after), wantSafe)
-	wantAllDrawn(t, s, idaRevs, app.RenderStamp(render.TrustRich, render.MathsOff, after), wantRich)
+	wantAllDrawn(t, s, halRevs, app.RenderStamp(testFingerprint(), render.TrustSafe, render.MathsOff, after), wantSafe)
+	wantAllDrawn(t, s, idaRevs, app.RenderStamp(testFingerprint(), render.TrustRich, render.MathsOff, after), wantRich)
 }
 
 func TestRerenderTryStopsAtItsDeadline(t *testing.T) {
@@ -520,7 +575,7 @@ func TestRerenderTryStopsAtItsDeadline(t *testing.T) {
 			}
 		}
 	})
-	wantAllDrawn(t, s, revs, app.RenderStamp(render.TrustSafe, render.MathsOff, starterHosts(t)), wantSafe)
+	wantAllDrawn(t, s, revs, app.RenderStamp(testFingerprint(), render.TrustSafe, render.MathsOff, starterHosts(t)), wantSafe)
 }
 
 func TestChangeWhileRunningGetsItsOwnJob(t *testing.T) {
@@ -560,7 +615,7 @@ func TestDroppedButFreshCountsAsDone(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
 	lou := addWriter(t, s, "lou", account.RoleUser, render.MathsOff)
-	fresh := app.BlogTextsStamp(render.TrustSafe, starterHosts(t)).String()
+	fresh := app.BlogTextsStamp(testFingerprint(), render.TrustSafe, starterHosts(t)).String()
 	synctest.Test(t, func(t *testing.T) {
 		r, logs := newRenderer(t, s)
 		// Lou saves the blog's settings while the job draws it: the save

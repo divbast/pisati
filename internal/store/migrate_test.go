@@ -210,6 +210,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"blogs":                        "strict table",
 		"blogs_by_user":                "index",
 		"blogs_by_renderer":            "index",
+		"blogs_by_fingerprint":         "index",
 		"blog_css":                     "strict table",
 		"blog_css_by_hash":             "index",
 		"posts":                        "strict table",
@@ -220,6 +221,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"revisions_one_public":         "index",
 		"revisions_one_scheduled":      "index",
 		"revisions_by_renderer":        "index",
+		"revisions_by_fingerprint":     "index",
 		"revisions_by_post":            "index",
 		"working_renders":              "strict table",
 		"post_slugs":                   "strict table",
@@ -452,7 +454,7 @@ func mustInsert(t *testing.T, s *store.Store, table string, r row) {
 func blogRow(id, user int64, name string) row {
 	return row{
 		"id": id, "public_id": "blog-" + name, "user_id": user, "name": name, "title": name,
-		"visibility": "unlisted", "renderer_version": 1, "rendered_role": "user", "render_stamp": "", "created_at": 1,
+		"visibility": "unlisted", "renderer_version": 1, "renderer_fingerprint": "", "rendered_role": "user", "render_stamp": "", "created_at": 1,
 	}
 }
 
@@ -479,7 +481,7 @@ func renderColumns() row {
 func revisionRow(post, number int64, role string) row {
 	return renderColumns().with(row{
 		"post_id": post, "number": number, "role": role, "title": "", "body": "x", "font": "serif", "lang": "en",
-		"dir": "auto", "saved_at": 1, "render_stamp": "1:user:off:none",
+		"dir": "auto", "saved_at": 1, "render_stamp": "1:user:off:none", "renderer_fingerprint": "",
 	})
 }
 

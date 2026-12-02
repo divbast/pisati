@@ -260,12 +260,16 @@ func blogsOf[R ~blogFields](rows []R, err error) ([]blogInput, error) {
 	return out, nil
 }
 
-// revisionInputs returns at most most of a's revisions above after.
-func revisionInputs(ctx context.Context, q *storedb.Queries, a RerenderArgs, after, most int64) ([]revisionInput, error) {
+// revisionInputs returns at most most of a's revisions above after; for
+// the stale scope, those made by an older renderer, or with libraries
+// other than fp names.
+func revisionInputs(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, a RerenderArgs, after,
+	most int64,
+) ([]revisionInput, error) {
 	switch a.Scope {
 	case RerenderStale:
 		return revisionsOf(q.StaleRevisionInputs(ctx, storedb.StaleRevisionInputsParams{
-			Version: int64(render.CurrentVersion), After: after, Most: most,
+			Version: int64(render.CurrentVersion), Fingerprint: fp.String(), After: after, Most: most,
 		}))
 	case RerenderUser:
 		return revisionsOf(q.UserRevisionInputs(ctx, storedb.UserRevisionInputsParams{UserID: a.ID, After: after, Most: most}))
@@ -279,12 +283,15 @@ func revisionInputs(ctx context.Context, q *storedb.Queries, a RerenderArgs, aft
 	return nil, fmt.Errorf("a rerender job has the scope %q, which is none, %s", a.Scope, bug)
 }
 
-// blogInputs returns at most most of a's blogs above after.
-func blogInputs(ctx context.Context, q *storedb.Queries, a RerenderArgs, after, most int64) ([]blogInput, error) {
+// blogInputs returns at most most of a's blogs above after, the stale
+// ones as revisionInputs reads them.
+func blogInputs(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, a RerenderArgs, after,
+	most int64,
+) ([]blogInput, error) {
 	switch a.Scope {
 	case RerenderStale:
 		return blogsOf(q.StaleBlogInputs(ctx, storedb.StaleBlogInputsParams{
-			Version: int64(render.CurrentVersion), After: after, Most: most,
+			Version: int64(render.CurrentVersion), Fingerprint: fp.String(), After: after, Most: most,
 		}))
 	case RerenderUser:
 		return blogsOf(q.UserBlogInputs(ctx, storedb.UserBlogInputsParams{UserID: a.ID, After: after, Most: most}))
@@ -309,12 +316,13 @@ type batch struct {
 
 // readBatch reads the try of a's revisions and blogs, through q, at most
 // RerenderBatch of them in all: the revisions above a.After first, then,
-// with what is left of the batch, the blogs from the first.
-func readBatch(ctx context.Context, q *storedb.Queries, a RerenderArgs) (batch, error) {
+// with what is left of the batch, the blogs from the first. A render made
+// with libraries other than fp names is stale.
+func readBatch(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, a RerenderArgs) (batch, error) {
 	var b batch
 	left := int64(RerenderBatch)
 	if a.Part == RerenderRevisions {
-		revs, err := revisionInputs(ctx, q, a, a.After, left)
+		revs, err := revisionInputs(ctx, q, fp, a, a.After, left)
 		if err != nil {
 			return batch{}, err
 		}
@@ -328,7 +336,7 @@ func readBatch(ctx context.Context, q *storedb.Queries, a RerenderArgs) (batch, 
 	if !a.hasBlogs() {
 		return b, nil
 	}
-	blogs, err := blogInputs(ctx, q, a, blogsAfter(a), left)
+	blogs, err := blogInputs(ctx, q, fp, a, blogsAfter(a), left)
 	if err != nil {
 		return batch{}, err
 	}
@@ -342,17 +350,19 @@ func readBatch(ctx context.Context, q *storedb.Queries, a RerenderArgs) (batch, 
 // renderedRevision is a revision drawn again, and the input it was drawn
 // from.
 type renderedRevision struct {
-	in   revisionInput
-	cols renderColumns
+	in    revisionInput
+	cols  renderColumns
+	maths mathsOutcome
 }
 
 // renderedBlog is a blog's texts drawn again, and the input they were
 // drawn from.
 type renderedBlog struct {
-	in               blogInput
-	description, sig string
-	css              render.BlogCSS
-	rewrite          bool
+	in          blogInput
+	texts       blogTextsDrawn
+	css         render.BlogCSS
+	rewrite     bool
+	fingerprint render.Fingerprint
 }
 
 // rerender runs one try of a rerender job with arguments a: see
@@ -365,7 +375,7 @@ func (r *Renderer) rerender(ctx context.Context, a RerenderArgs, retries int) er
 		if embeds, err = loadEmbeds(ctx, q); err != nil {
 			return err
 		}
-		read, err = readBatch(ctx, q, a)
+		read, err = readBatch(ctx, q, r.fingerprint(), a)
 		return err
 	}); err != nil {
 		return err
@@ -382,14 +392,16 @@ func (r *Renderer) rerender(ctx context.Context, a RerenderArgs, retries int) er
 	next, more := nextTry(a, read, revs, blogs)
 	again := false
 	if err := inSQLTx(ctx, r.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
-		n, stale, err := storeRenders(ctx, q, embeds, revs, blogs)
+		n, stale, err := storeRenders(ctx, q, r.fingerprint(), embeds, revs, blogs)
 		if err != nil {
 			return err
 		}
 		// A render dropped because its inputs changed, and stale for them,
-		// is drawn again by this same job, from the same place, a bounded
-		// number of times; past them, the change's own job draws it.
-		again = (stale && retries < RerenderMaxRetries) || (more && next == a)
+		// or one whose maths was left undrawn for a reason that passes, is
+		// drawn again by this same job, from the same place, a bounded
+		// number of times; past them, the change's own job, or the next
+		// change, draws it.
+		again = ((stale || anyTransient(revs)) && retries < RerenderMaxRetries) || (more && next == a)
 		if more && !again {
 			if err := queueRerender(ctx, tx, jobs.Running{}, next); err != nil {
 				return err
@@ -423,11 +435,11 @@ func (r *Renderer) drawBatch(ctx context.Context, read batch, embeds render.Embe
 		if limit.Err() != nil {
 			return revs, nil, nil
 		}
-		cols, err := r.rerenderRevision(ctx, in, embeds)
+		cols, outcome, err := r.rerenderRevision(ctx, in, embeds)
 		if err != nil {
 			return nil, nil, err
 		}
-		revs = append(revs, renderedRevision{in: in, cols: cols})
+		revs = append(revs, renderedRevision{in: in, cols: cols, maths: outcome})
 		r.rowDone(ctx)
 	}
 	blogs := make([]renderedBlog, 0, len(read.blogs))
@@ -443,6 +455,17 @@ func (r *Renderer) drawBatch(ctx context.Context, read batch, embeds render.Embe
 		r.rowDone(ctx)
 	}
 	return revs, blogs, nil
+}
+
+// anyTransient reports whether any of revs left a span of its maths
+// undrawn for a reason that passes.
+func anyTransient(revs []renderedRevision) bool {
+	for _, r := range revs {
+		if r.maths == mathsTransient {
+			return true
+		}
+	}
+	return false
 }
 
 // nextTry returns where the try after one with arguments a, which read
@@ -473,15 +496,16 @@ type revisionKey struct {
 	stamp                             Stamp
 }
 
-// keyOf returns in's key under embeds.
-func (in revisionInput) keyOf(embeds render.EmbedHosts) revisionKey {
+// keyOf returns in's key under embeds, for renders made with the
+// libraries fp names.
+func (in revisionInput) keyOf(fp render.Fingerprint, embeds render.EmbedHosts) revisionKey {
 	m := render.MathsOff
 	if in.Maths == 1 {
 		m = render.MathsOn
 	}
 	return revisionKey{
 		body: in.Body, font: in.Font, lang: in.Lang, dir: in.Dir, post: in.PostPublicID, blog: in.BlogName,
-		stamp: RenderStamp(trustOfRole(in.WriterRole), m, embeds),
+		stamp: RenderStamp(fp, trustOfRole(in.WriterRole), m, embeds),
 	}
 }
 
@@ -495,11 +519,12 @@ type blogKey struct {
 	cssSaved                             sql.NullInt64
 }
 
-// keyOf returns in's key under embeds.
-func (in blogInput) keyOf(embeds render.EmbedHosts) blogKey {
+// keyOf returns in's key under embeds, for renders made with the
+// libraries fp names.
+func (in blogInput) keyOf(fp render.Fingerprint, embeds render.EmbedHosts) blogKey {
 	return blogKey{
 		public: in.PublicID, name: in.Name, description: in.Description, signature: in.Signature, hue: in.AccentHue,
-		stamp: BlogTextsStamp(trustOfRole(in.WriterRole), embeds), css: in.CssSource,
+		stamp: BlogTextsStamp(fp, trustOfRole(in.WriterRole), embeds), css: in.CssSource,
 		cssTrust: trustOfRole(in.CssRole.String), cssSaved: in.CssUpdatedAt,
 	}
 }
@@ -510,8 +535,8 @@ func (in blogInput) keyOf(embeds render.EmbedHosts) blogKey {
 // transaction. It returns how many it stored, and whether it dropped any
 // whose inputs changed and whose stored render is not fresh for them. A
 // row deleted since is neither.
-func storeRenders(ctx context.Context, q *storedb.Queries, embeds render.EmbedHosts, revs []renderedRevision,
-	blogs []renderedBlog,
+func storeRenders(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, embeds render.EmbedHosts,
+	revs []renderedRevision, blogs []renderedBlog,
 ) (int, bool, error) {
 	now, err := loadEmbeds(ctx, q)
 	if err != nil {
@@ -526,7 +551,7 @@ func storeRenders(ctx context.Context, q *storedb.Queries, embeds render.EmbedHo
 		if err != nil {
 			return 0, false, fmt.Errorf("a revision drawn again cannot be read from the database: %w", err)
 		}
-		if key := revisionInput(row).keyOf(now); key != rev.in.keyOf(embeds) {
+		if key := revisionInput(row).keyOf(fp, now); key != rev.in.keyOf(fp, embeds) {
 			fresh, err := revisionFresh(ctx, q, rev.in.ID, row.WriterRole, key.stamp)
 			if err != nil {
 				return 0, false, err
@@ -550,7 +575,7 @@ func storeRenders(ctx context.Context, q *storedb.Queries, embeds render.EmbedHo
 		if err != nil {
 			return 0, false, fmt.Errorf("a blog drawn again cannot be read from the database: %w", err)
 		}
-		if key := blogInput(row).keyOf(now); key != b.in.keyOf(embeds) {
+		if key := blogInput(row).keyOf(fp, now); key != b.in.keyOf(fp, embeds) {
 			fresh, err := blogFresh(ctx, q, b.in.ID, row.WriterRole, key.stamp)
 			if err != nil {
 				return 0, false, err
@@ -559,7 +584,7 @@ func storeRenders(ctx context.Context, q *storedb.Queries, embeds render.EmbedHo
 			continue
 		}
 		b.in.WriterRole = row.WriterRole
-		if err := setBlogRender(ctx, q, b, BlogTextsStamp(trustOfRole(row.WriterRole), now)); err != nil {
+		if err := setBlogRender(ctx, q, b, BlogTextsStamp(fp, trustOfRole(row.WriterRole), now)); err != nil {
 			return 0, false, err
 		}
 		stored++
@@ -698,17 +723,21 @@ func revisionRenderInput(in revisionInput, embeds render.EmbedHosts) (account.Pu
 	}, role, nil
 }
 
-// rerenderRevision draws the revision in again under embeds.
-func (r *Renderer) rerenderRevision(ctx context.Context, in revisionInput, embeds render.EmbedHosts) (renderColumns, error) {
+// rerenderRevision draws the revision in again under embeds, and says
+// how its maths ended.
+func (r *Renderer) rerenderRevision(ctx context.Context, in revisionInput, embeds render.EmbedHosts) (renderColumns,
+	mathsOutcome, error,
+) {
 	post, input, role, err := revisionRenderInput(in, embeds)
 	if err != nil {
-		return renderColumns{}, err
+		return renderColumns{}, mathsSettled, err
 	}
-	out, err := r.Render(ctx, post, input)
+	out, outcome, err := r.draw(ctx, post, input)
 	if err != nil {
-		return renderColumns{}, fmt.Errorf("a revision of the post %s cannot be drawn again: %w", post, err)
+		return renderColumns{}, mathsSettled, fmt.Errorf("a revision of the post %s cannot be drawn again: %w", post, err)
 	}
-	return columnsOf(out, role, RenderStamp(input.Trust, input.Maths, embeds))
+	cols, err := columnsOf(out, role, RenderStamp(out.Fingerprint, input.Trust, input.Maths, embeds))
+	return cols, outcome, err
 }
 
 // rerenderBlog draws the description and signature of the blog in again
@@ -727,11 +756,11 @@ func (r *Renderer) rerenderBlog(ctx context.Context, in blogInput, embeds render
 		return renderedBlog{}, fmt.Errorf("a writer's role in the database: %w", err)
 	}
 	trust := render.TrustOf(role)
-	desc, sig, err := r.blogTexts(ctx, id, base, in.Description, in.Signature, trust, embeds)
+	texts, err := r.blogTexts(ctx, id, base, in.Description, in.Signature, trust, embeds)
 	if err != nil {
 		return renderedBlog{}, err
 	}
-	done := renderedBlog{in: in, description: desc, sig: sig}
+	done := renderedBlog{in: in, texts: texts, fingerprint: r.fingerprint()}
 	if in.CssSource.Valid && trustOfRole(in.CssRole.String) != trust {
 		css, err := render.RewriteCSS(in.CssSource.String, trust)
 		if err != nil {
@@ -742,32 +771,54 @@ func (r *Renderer) rerenderBlog(ctx context.Context, in blogInput, embeds render
 	return done, nil
 }
 
+// blogTextsDrawn are a blog's description and signature drawn, and what
+// each needs of the page that shows it, as the database holds them: a
+// description is one line, which holds no frame or media.
+type blogTextsDrawn struct {
+	description, sig      string
+	descStyles, sigStyles int64
+	sigFrames, sigMedia   string
+}
+
 // blogTexts renders the description and the signature of the blog id,
 // which sits at base, for a writer of trust t under the embed hosts
 // embeds: the description as one line, the signature as a post is, with
 // maths off, which a blog's own texts never draw.
 func (r *Renderer) blogTexts(ctx context.Context, id account.PublicID, base render.BasePath, description,
 	signature string, t render.Trust, embeds render.EmbedHosts,
-) (string, string, error) {
+) (blogTextsDrawn, error) {
 	desc, err := r.core.RenderLine(description, base, t)
 	if err != nil {
-		return "", "", fmt.Errorf("the description of the blog %s cannot be drawn: %w", id, err)
+		return blogTextsDrawn{}, fmt.Errorf("the description of the blog %s cannot be drawn: %w", id, err)
 	}
 	sig, err := r.Render(ctx, id, render.Input{
 		Text: signature, Base: base, Trust: t, IDs: render.NewIDPrefix(id), Embeds: embeds,
 	})
 	if err != nil {
-		return "", "", fmt.Errorf("the signature of the blog %s cannot be drawn: %w", id, err)
+		return blogTextsDrawn{}, fmt.Errorf("the signature of the blog %s cannot be drawn: %w", id, err)
 	}
-	return desc.String(), sig.Body.String(), nil
+	d := blogTextsDrawn{
+		description: desc.String(), sig: sig.Body.String(), sigFrames: origins(sig.Needs.Frames),
+		sigMedia: origins(sig.Needs.Media),
+	}
+	// The database holds each flag as 1 or 0.
+	if render.NeedsOf(desc).Styles {
+		d.descStyles = 1
+	}
+	if sig.Needs.Styles {
+		d.sigStyles = 1
+	}
+	return d, nil
 }
 
 // setBlogRender stores b's texts, through q, made under stamp, and its CSS
 // when it was rewritten, keeping the time its writer last saved it.
 func setBlogRender(ctx context.Context, q *storedb.Queries, b renderedBlog, stamp Stamp) error {
 	if _, err := q.SetBlogRender(ctx, storedb.SetBlogRenderParams{
-		DescriptionHtml: b.description, SignatureHtml: b.sig, RendererVersion: int64(render.CurrentVersion),
-		RenderedRole: b.in.WriterRole, RenderStamp: stamp.String(), ID: b.in.ID,
+		DescriptionHtml: b.texts.description, SignatureHtml: b.texts.sig, DescriptionNeedsStyles: b.texts.descStyles,
+		SignatureNeedsStyles: b.texts.sigStyles, SignatureFrameOrigins: b.texts.sigFrames,
+		SignatureMediaOrigins: b.texts.sigMedia, RendererVersion: int64(render.CurrentVersion),
+		RendererFingerprint: b.fingerprint.String(), RenderedRole: b.in.WriterRole, RenderStamp: stamp.String(), ID: b.in.ID,
 	}); err != nil {
 		return fmt.Errorf("a blog's texts drawn again cannot be stored in the database: %w", err)
 	}
@@ -802,6 +853,7 @@ type renderColumns struct {
 	mathsFailed     int64
 	role            string
 	stamp           Stamp
+	fingerprint     render.Fingerprint
 }
 
 // columnsOf returns out, a render for a writer of role made under stamp,
@@ -818,7 +870,7 @@ func columnsOf(out render.Output, role account.Role, stamp Stamp) (renderColumns
 	c := renderColumns{
 		html: out.Body.String(), summary: out.Summary, title: out.DisplayTitle, tags: string(tags),
 		frames: origins(out.Needs.Frames), media: origins(out.Needs.Media), mathsFailed: int64(out.MathsFailed),
-		role: role.String(), stamp: stamp,
+		role: role.String(), stamp: stamp, fingerprint: out.Fingerprint,
 	}
 	if !out.Excerpt.IsZero() {
 		c.excerpt = sql.NullString{String: out.Excerpt.String(), Valid: true}
@@ -845,7 +897,7 @@ func setRevisionRender(ctx context.Context, q *storedb.Queries, id int64, c rend
 		Html: c.html, ExcerptHtml: c.excerpt, Summary: c.summary, DisplayTitle: c.title, Tags: c.tags,
 		NeedsMaths: c.maths, NeedsCode: c.code, NeedsStyles: c.styles, FrameOrigins: c.frames, MediaOrigins: c.media,
 		SignatureHidden: c.signatureHidden, MathsFailed: c.mathsFailed, RendererVersion: int64(render.CurrentVersion),
-		RenderedRole: c.role, RenderStamp: c.stamp.String(), ID: id,
+		RendererFingerprint: c.fingerprint.String(), RenderedRole: c.role, RenderStamp: c.stamp.String(), ID: id,
 	}); err != nil {
 		return fmt.Errorf("a revision drawn again cannot be stored in the database: %w", err)
 	}
@@ -862,12 +914,15 @@ func origins(list []render.Origin) string {
 }
 
 // QueueStale queues, through j, the job that draws again every render an
-// older renderer made, when the database holds any, and logs how many.
+// older renderer made, or one with other libraries than this Pisati was
+// built with (the core's Fingerprint), when the database holds any, and logs how many.
 // It is queued once by its arguments while one waits: a start while one
 // waits queues no second, and logs nothing.
 func (r *Renderer) QueueStale(ctx context.Context, j Jobs) error {
 	return inSQLTx(ctx, r.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
-		stale, err := q.CountStaleRenders(ctx, int64(render.CurrentVersion))
+		stale, err := q.CountStaleRenders(ctx, storedb.CountStaleRendersParams{
+			Version: int64(render.CurrentVersion), Fingerprint: r.fingerprint().String(),
+		})
 		if err != nil {
 			return fmt.Errorf("the renders older than this Pisati's renderer cannot be counted in the database: %w", err)
 		}

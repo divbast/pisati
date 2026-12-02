@@ -805,8 +805,8 @@ func TestExportFailsMidStream(t *testing.T) {
 	a := p.account("alice", account.RoleUser)
 	c := p.signIn(a, auth.MethodPasskey, firefoxOnMac)
 	now := time.Now().UnixMilli()
-	p.exec(`INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, rendered_role,
-		render_stamp, created_at) VALUES ('blogpublicid0001', ?, 'alices', 'A blog', 'unlisted', 1, 'user', '', ?)`,
+	p.exec(`INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, renderer_fingerprint,
+		rendered_role, render_stamp, created_at) VALUES ('blogpublicid0001', ?, 'alices', 'A blog', 'unlisted', 1, '', 'user', '', ?)`,
 		a.ID, now)
 	// The first post is long enough that the zip writes to the browser
 	// before the second is read.

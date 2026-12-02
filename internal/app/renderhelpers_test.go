@@ -64,14 +64,49 @@ func testEngineOptions() maths.Options {
 	return o
 }
 
+// testFingerprint is the fingerprint of the libraries the tests'
+// renderers are made with.
+func testFingerprint() render.Fingerprint {
+	return render.NewFingerprint([]string{"the tests' libraries"})
+}
+
+// otherFingerprint is the fingerprint of other builds of those libraries.
+func otherFingerprint() render.Fingerprint {
+	return render.NewFingerprint([]string{"other builds of the tests' libraries"})
+}
+
 // newRenderer returns a Renderer on s, logging to the buffer it returns.
 func newRenderer(t testing.TB, s *store.Store) (*app.Renderer, *logBuffer) {
 	t.Helper()
-	engine, err := maths.NewEngine(testEngineOptions())
+	return newRendererWith(t, s, testFingerprint())
+}
+
+// newRendererWith returns a Renderer on s, made with the libraries fp
+// names, logging to the buffer it returns.
+func newRendererWith(t testing.TB, s *store.Store, fp render.Fingerprint) (*app.Renderer, *logBuffer) {
+	t.Helper()
+	return newRendererOf(t, s, fp, testEngineOptions())
+}
+
+// noTimeEngineOptions are engine options whose budget for a call has
+// passed as soon as the call starts: every span fails with
+// maths.ErrBudget, as on a machine too loaded to draw any. They hold only
+// outside a synctest bubble, where time passes on its own.
+func noTimeEngineOptions() maths.Options {
+	o := testEngineOptions()
+	o.Budget = time.Nanosecond
+	return o
+}
+
+// newRendererOf returns a Renderer on s, made with the libraries fp names,
+// whose engine has the options o, logging to the buffer it returns.
+func newRendererOf(t testing.TB, s *store.Store, fp render.Fingerprint, o maths.Options) (*app.Renderer, *logBuffer) {
+	t.Helper()
+	engine, err := maths.NewEngine(o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: time.Now})
+	core, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: time.Now, Fingerprint: fp})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +124,7 @@ func newRenderer(t testing.TB, s *store.Store) (*app.Renderer, *logBuffer) {
 // as the shell builds it for an Accounts to find an export's tags with.
 func newCore(t testing.TB) *render.Renderer {
 	t.Helper()
-	core, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: time.Now})
+	core, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: time.Now, Fingerprint: testFingerprint()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,9 +241,9 @@ func addWriter(t testing.TB, s *store.Store, name string, role account.Role, m r
 		maths = 1
 	}
 	if err := s.DB().QueryRowContext(ctx, `INSERT INTO blogs (public_id, user_id, name, title, description, visibility,
-		maths, signature, renderer_version, rendered_role, render_stamp, created_at)
+		maths, signature, renderer_version, renderer_fingerprint, rendered_role, render_stamp, created_at)
 		VALUES (?, ?, ?, ?, 'A *short* description', 'unlisted', ?, 'With <span style="color: red">love</span>', 0,
-		'user', 'old', 1) RETURNING id`, w.blogPublic.String(), w.user, name, name, maths).Scan(&w.blog); err != nil {
+		'', 'user', 'old', 1) RETURNING id`, w.blogPublic.String(), w.user, name, name, maths).Scan(&w.blog); err != nil {
 		t.Fatalf("store the blog %s: %v", name, err)
 	}
 	return w
@@ -233,7 +268,8 @@ const staleHTML = "<p>drawn by an older renderer</p>"
 
 // addRevisions stores n revisions of the post post, each with body as
 // its text and the render staleHTML, made by the renderer of version
-// version for a writer of role, and returns their IDs.
+// version, with the tests' libraries, for a writer of role, and returns
+// their IDs.
 func addRevisions(t testing.TB, s *store.Store, post int64, n int, body string, version int, role account.Role) []int64 {
 	t.Helper()
 	ids := make([]int64, 0, n)
@@ -241,10 +277,10 @@ func addRevisions(t testing.TB, s *store.Store, post int64, n int, body string, 
 		var id int64
 		if err := s.DB().QueryRowContext(t.Context(), `INSERT INTO revisions (post_id, number, role, title, body, font,
 			lang, dir, saved_at, html, summary, display_title, tags, needs_maths, needs_code, needs_styles,
-			signature_hidden, maths_failed, renderer_version, rendered_role, render_stamp)
+			signature_hidden, maths_failed, renderer_version, renderer_fingerprint, rendered_role, render_stamp)
 			VALUES (?, (SELECT coalesce(max(number), 0) + 1 FROM revisions WHERE post_id = ?), 'saved', '', ?, 'serif',
-			'en', 'auto', ?, ?, '', '', '[]', 0, 0, 0, 0, 0, ?, ?, 'old') RETURNING id`, post, post, body, i, staleHTML,
-			version, role.String()).Scan(&id); err != nil {
+			'en', 'auto', ?, ?, '', '', '[]', 0, 0, 0, 0, 0, ?, ?, ?, 'old') RETURNING id`, post, post, body, i, staleHTML,
+			version, testFingerprint().String(), role.String()).Scan(&id); err != nil {
 			t.Fatalf("store a revision: %v", err)
 		}
 		ids = append(ids, id)

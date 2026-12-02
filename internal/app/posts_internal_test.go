@@ -16,3 +16,13 @@ func SetBeforeWrite(p *Posts, f func()) {
 func SetAfterDraw(p *Posts, f func()) {
 	p.afterDraw = f
 }
+
+// SetAfterKeep has each preview of p run f once the write that keeps a
+// working copy's render has committed, for the tests of a change made
+// between the keep and the page.
+func SetAfterKeep(p *Posts, f func()) {
+	p.afterKeep = f
+}
+
+// PreviewTries is how many times a preview reads its post at most.
+const PreviewTries = previewTries

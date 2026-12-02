@@ -37,17 +37,17 @@ func TestServePublishesScheduledPost(t *testing.T) {
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	pat := makeAccount(t, s, "pat", account.RoleUser, account.StateActive)
-	execIn(t, s.state, `INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, rendered_role,
-		render_stamp, created_at) VALUES (?, ?, 'pat', 'pat', 'unlisted', ?, 'user', '', 1)`, publicID(t, 1), pat.ID,
+	execIn(t, s.state, `INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, renderer_fingerprint,
+		rendered_role, render_stamp, created_at) VALUES (?, ?, 'pat', 'pat', 'unlisted', ?, '', 'user', '', 1)`, publicID(t, 1), pat.ID,
 		render.CurrentVersion)
 	execIn(t, s.state, `INSERT INTO posts (public_id, blog_id, kind, state, slug, lang, dir, scheduled_at, writer_date,
 		created_at, updated_at) VALUES (?, (SELECT id FROM blogs WHERE name = 'pat'), 'post', 'scheduled', 'p', 'en',
 		'auto', 1000, 1000, 1, 1)`, publicID(t, 2))
 	execIn(t, s.state, `INSERT INTO revisions (post_id, number, role, title, body, font, lang, dir, saved_at, html,
 		summary, display_title, tags, needs_maths, needs_code, needs_styles, signature_hidden, maths_failed,
-		renderer_version, rendered_role, render_stamp)
+		renderer_version, renderer_fingerprint, rendered_role, render_stamp)
 		VALUES ((SELECT id FROM posts), 1, 'scheduled', '', 'Some text', 'serif', 'en', 'auto', 1, '<p>Some text</p>',
-		'', '', '[]', 0, 0, 0, 0, 0, ?, 'user', '')`, render.CurrentVersion)
+		'', '', '[]', 0, 0, 0, 0, 0, ?, '', 'user', '')`, render.CurrentVersion)
 	withStore(t, s.state, func(db *store.Store) {
 		workers := river.NewWorkers()
 		if err := river.AddWorkerSafely(workers, river.Worker[app.PublishArgs](queueOnly{})); err != nil {

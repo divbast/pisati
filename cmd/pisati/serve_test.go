@@ -797,8 +797,8 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 
 	// Two drafts in a blog of kept's: one whose share link expired a minute
 	// ago, and one whose link works a day more.
-	execIn(t, s.state, `INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, rendered_role,
-		render_stamp, created_at) VALUES (?, ?, 'kept', 'kept', 'unlisted', ?, 'user', '', 1)`, publicID(t, 1), kept.ID,
+	execIn(t, s.state, `INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, renderer_fingerprint,
+		rendered_role, render_stamp, created_at) VALUES (?, ?, 'kept', 'kept', 'unlisted', ?, '', 'user', '', 1)`, publicID(t, 1), kept.ID,
 		render.CurrentVersion)
 	execIn(t, s.state, `INSERT INTO posts (public_id, blog_id, kind, state, slug, lang, dir, created_at, updated_at)
 		SELECT column1, (SELECT id FROM blogs WHERE name = 'kept'), 'post', 'draft', '', 'en', 'auto', 1, 1

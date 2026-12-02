@@ -13,14 +13,25 @@ import (
 const anyStaleRender = `-- name: AnyStaleRender :one
 SELECT CAST(
     EXISTS (SELECT 1 FROM revisions AS r WHERE r.renderer_version < ?1)
+    OR EXISTS (SELECT 1 FROM revisions AS r WHERE r.renderer_fingerprint < ?2)
+    OR EXISTS (SELECT 1 FROM revisions AS r WHERE r.renderer_fingerprint > ?2)
     OR EXISTS (SELECT 1 FROM blogs AS b WHERE b.renderer_version < ?1)
+    OR EXISTS (SELECT 1 FROM blogs AS b WHERE b.renderer_fingerprint < ?2)
+    OR EXISTS (SELECT 1 FROM blogs AS b WHERE b.renderer_fingerprint > ?2)
     AS INTEGER) AS stale
 `
 
-// AnyStaleRender reports whether a renderer older than version rendered
-// any revision, or any blog's description and signature.
-func (q *Queries) AnyStaleRender(ctx context.Context, version int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, anyStaleRender, version)
+type AnyStaleRenderParams struct {
+	Version     int64
+	Fingerprint string
+}
+
+// AnyStaleRender reports whether a renderer older than version, or one
+// with libraries other than fingerprint names, rendered any revision, or
+// any blog's description and signature. Each test is its own EXISTS, so
+// each searches an index.
+func (q *Queries) AnyStaleRender(ctx context.Context, arg AnyStaleRenderParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, anyStaleRender, arg.Version, arg.Fingerprint)
 	var stale int64
 	err := row.Scan(&stale)
 	return stale, err
@@ -234,14 +245,29 @@ func (q *Queries) BlogRevisionInputs(ctx context.Context, arg BlogRevisionInputs
 const countStaleRenders = `-- name: CountStaleRenders :one
 SELECT CAST(
     (SELECT count(*) FROM revisions AS r WHERE r.renderer_version < ?1)
+    + (SELECT count(*) FROM revisions AS r
+        WHERE r.renderer_fingerprint < ?2 AND r.renderer_version >= ?1)
+    + (SELECT count(*) FROM revisions AS r
+        WHERE r.renderer_fingerprint > ?2 AND r.renderer_version >= ?1)
     + (SELECT count(*) FROM blogs AS b WHERE b.renderer_version < ?1)
+    + (SELECT count(*) FROM blogs AS b
+        WHERE b.renderer_fingerprint < ?2 AND b.renderer_version >= ?1)
+    + (SELECT count(*) FROM blogs AS b
+        WHERE b.renderer_fingerprint > ?2 AND b.renderer_version >= ?1)
     AS INTEGER) AS stale
 `
 
+type CountStaleRendersParams struct {
+	Version     int64
+	Fingerprint string
+}
+
 // CountStaleRenders returns how many revisions, and blogs' descriptions
-// and signatures, a renderer older than version rendered.
-func (q *Queries) CountStaleRenders(ctx context.Context, version int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countStaleRenders, version)
+// and signatures, a renderer older than version, or one with libraries
+// other than fingerprint names, rendered. Each row is counted by one of
+// three disjoint tests, each of which searches an index.
+func (q *Queries) CountStaleRenders(ctx context.Context, arg CountStaleRendersParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countStaleRenders, arg.Version, arg.Fingerprint)
 	var stale int64
 	err := row.Scan(&stale)
 	return stale, err
@@ -582,15 +608,17 @@ SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.ro
 FROM blogs AS b
 CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
-WHERE b.renderer_version < ?1 AND b.id > ?2
+WHERE (b.renderer_version < ?1 OR b.renderer_fingerprint < ?2
+    OR b.renderer_fingerprint > ?2) AND b.id > ?3
 ORDER BY b.id
-LIMIT ?3
+LIMIT ?4
 `
 
 type StaleBlogInputsParams struct {
-	Version int64
-	After   int64
-	Most    int64
+	Version     int64
+	Fingerprint string
+	After       int64
+	Most        int64
 }
 
 type StaleBlogInputsRow struct {
@@ -607,13 +635,19 @@ type StaleBlogInputsRow struct {
 }
 
 // StaleBlogInputs returns at most most of the blogs above after whose
-// description and signature a renderer older than version rendered, in
+// description and signature a renderer older than version rendered, or
+// one with libraries other than fingerprint names, in
 // order of their IDs, each with what renders its description, signature
 // and CSS again: those texts, its name, accent hue and public ID, its
 // writer's role, and its CSS's source, the role it was rewritten for and
 // when it was last saved, all NULL when the blog has no CSS row.
 func (q *Queries) StaleBlogInputs(ctx context.Context, arg StaleBlogInputsParams) ([]StaleBlogInputsRow, error) {
-	rows, err := q.db.QueryContext(ctx, staleBlogInputs, arg.Version, arg.After, arg.Most)
+	rows, err := q.db.QueryContext(ctx, staleBlogInputs,
+		arg.Version,
+		arg.Fingerprint,
+		arg.After,
+		arg.Most,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -648,15 +682,17 @@ func (q *Queries) StaleBlogInputs(ctx context.Context, arg StaleBlogInputsParams
 
 const staleRenders = `-- name: StaleRenders :many
 SELECT id, post_id FROM revisions
-WHERE renderer_version < ?1 AND id > ?2
+WHERE (renderer_version < ?1 OR renderer_fingerprint < ?2
+    OR renderer_fingerprint > ?2) AND id > ?3
 ORDER BY id
-LIMIT ?3
+LIMIT ?4
 `
 
 type StaleRendersParams struct {
-	Version int64
-	After   int64
-	Most    int64
+	Version     int64
+	Fingerprint string
+	After       int64
+	Most        int64
 }
 
 type StaleRendersRow struct {
@@ -665,10 +701,15 @@ type StaleRendersRow struct {
 }
 
 // StaleRenders returns at most most of the revisions above after that a
-// renderer older than version rendered, in order of their IDs, each with
-// its post.
+// renderer older than version rendered, or one with libraries other than
+// fingerprint names, in order of their IDs, each with its post.
 func (q *Queries) StaleRenders(ctx context.Context, arg StaleRendersParams) ([]StaleRendersRow, error) {
-	rows, err := q.db.QueryContext(ctx, staleRenders, arg.Version, arg.After, arg.Most)
+	rows, err := q.db.QueryContext(ctx, staleRenders,
+		arg.Version,
+		arg.Fingerprint,
+		arg.After,
+		arg.Most,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -697,15 +738,17 @@ FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
 CROSS JOIN blogs AS b ON b.id = p.blog_id
 CROSS JOIN users AS u ON u.id = b.user_id
-WHERE r.renderer_version < ?1 AND r.id > ?2
+WHERE (r.renderer_version < ?1 OR r.renderer_fingerprint < ?2
+    OR r.renderer_fingerprint > ?2) AND r.id > ?3
 ORDER BY r.id
-LIMIT ?3
+LIMIT ?4
 `
 
 type StaleRevisionInputsParams struct {
-	Version int64
-	After   int64
-	Most    int64
+	Version     int64
+	Fingerprint string
+	After       int64
+	Most        int64
 }
 
 type StaleRevisionInputsRow struct {
@@ -721,14 +764,20 @@ type StaleRevisionInputsRow struct {
 }
 
 // StaleRevisionInputs returns at most most of the revisions above after
-// that a renderer older than version rendered, in order of their IDs,
+// that a renderer older than version rendered, or one with libraries
+// other than fingerprint names, in order of their IDs,
 // each with what renders it: its text, its post's public ID, its blog's
 // name and maths switch, and its writer's role. These queries walk the
 // revisions by their IDs, joined in that order (CROSS JOIN), so that no
 // batch sorts every revision that matches: a job reads each row above
 // its first cursor once in all.
 func (q *Queries) StaleRevisionInputs(ctx context.Context, arg StaleRevisionInputsParams) ([]StaleRevisionInputsRow, error) {
-	rows, err := q.db.QueryContext(ctx, staleRevisionInputs, arg.Version, arg.After, arg.Most)
+	rows, err := q.db.QueryContext(ctx, staleRevisionInputs,
+		arg.Version,
+		arg.Fingerprint,
+		arg.After,
+		arg.Most,
+	)
 	if err != nil {
 		return nil, err
 	}

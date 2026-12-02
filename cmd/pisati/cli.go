@@ -753,11 +753,15 @@ func newRenderer(db *store.Store, clock func() time.Time, log *slog.Logger) (*ap
 }
 
 // newCore returns the core's renderer, which finds maths with the maths
-// library's parser, and measures highlighting's budget by clock: its
+// library's parser, stamps its renders with the fingerprint of the
+// libraries this binary was built with, and measures highlighting's
+// budget by clock: its
 // parser alone, which needs no maths engine, is what an account's export
 // finds its posts' tags with.
 func newCore(clock func() time.Time) (*render.Renderer, error) {
-	core, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: clock})
+	core, err := render.New(render.Config{
+		MathsParser: maths.NewParser(), Clock: clock, Fingerprint: buildFingerprint(maths.TemmlSource()),
+	})
 	if err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot start its renderer, which is a bug in Pisati")
 	}

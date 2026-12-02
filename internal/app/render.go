@@ -82,30 +82,42 @@ func NewRenderer(d RendererDeps) (*Renderer, error) {
 // MathML the engine's allow-list refuses is logged at warn, naming post
 // and why, never the TeX.
 func (r *Renderer) Render(ctx context.Context, post account.PublicID, in render.Input) (render.Output, error) {
-	return r.core.Render(in, r.mathsIn(ctx, post))
+	out, _, err := r.draw(ctx, post, in)
+	return out, err
+}
+
+// draw is Render, also saying whether a span of maths was left undrawn
+// for a reason that passes, so that the caller draws it again later.
+func (r *Renderer) draw(ctx context.Context, post account.PublicID, in render.Input) (render.Output, mathsOutcome,
+	error,
+) {
+	var outcome mathsOutcome
+	out, err := r.core.Render(in, r.mathsIn(ctx, post, &outcome))
+	return out, outcome, err
 }
 
 // Stamp names the inputs a render was made from beyond its text: the
-// renderer's version, the writer's trust, the blog's maths switch and,
-// for the safe set, the version of the embed-host list. Two renders of
-// one text with equal stamps are the same. The zero Stamp names none, and
-// equals no stamp RenderStamp makes.
+// renderer's version, the fingerprint of the libraries it renders with,
+// the writer's trust, the blog's maths switch and, for the safe set, the
+// version of the embed-host list. Two renders of one text with equal
+// stamps are the same. The zero Stamp names none, and equals no stamp
+// RenderStamp makes.
 type Stamp struct {
 	s string
 }
 
-// RenderStamp returns the stamp of a render this Pisati makes for a
-// writer of trust t, in a blog whose maths switch is m, under the embed
-// hosts e. The rich set may embed from any https host, so its stamp does
-// not name the list, and a change to the list leaves its renders as they
-// are.
-func RenderStamp(t render.Trust, m render.MathsSwitch, e render.EmbedHosts) Stamp {
+// RenderStamp returns the stamp of a render this Pisati makes, with the
+// libraries f names, for a writer of trust t, in a blog whose maths
+// switch is m, under the embed hosts e. The rich set may embed from any
+// https host, so its stamp does not name the list, and a change to the
+// list leaves its renders as they are.
+func RenderStamp(f render.Fingerprint, t render.Trust, m render.MathsSwitch, e render.EmbedHosts) Stamp {
 	hosts := "any"
 	if t != render.TrustRich {
 		hosts = e.Version()
 	}
-	return Stamp{s: strconv.FormatUint(uint64(render.CurrentVersion), 10) + " " + t.String() + " " + m.String() + " " +
-		hosts}
+	return Stamp{s: strconv.FormatUint(uint64(render.CurrentVersion), 10) + " " + f.String() + " " + t.String() + " " +
+		m.String() + " " + hosts}
 }
 
 // String returns the stamp as the database keeps it.
@@ -156,10 +168,11 @@ func fresh(version render.Version, role account.Role, stamp Stamp, writer accoun
 }
 
 // BlogTextsStamp returns the stamp of a blog's description and signature
-// as this Pisati renders them for a writer of trust t under the embed
-// hosts e: with maths off, which a blog's own texts never draw.
-func BlogTextsStamp(t render.Trust, e render.EmbedHosts) Stamp {
-	return RenderStamp(t, render.MathsOff, e)
+// as this Pisati renders them, with the libraries f names, for a writer
+// of trust t under the embed hosts e: with maths off, which a blog's own
+// texts never draw.
+func BlogTextsStamp(f render.Fingerprint, t render.Trust, e render.EmbedHosts) Stamp {
+	return RenderStamp(f, t, render.MathsOff, e)
 }
 
 // StoredBlogTexts are a blog's description and signature as the database
@@ -177,3 +190,6 @@ type StoredBlogTexts struct {
 func FreshBlogTexts(stored StoredBlogTexts, writer account.Role, current Stamp) bool {
 	return fresh(stored.Version, stored.Role, stored.Stamp, writer, current)
 }
+
+// fingerprint returns the fingerprint of the libraries r renders with.
+func (r *Renderer) fingerprint() render.Fingerprint { return r.core.Fingerprint() }

@@ -141,6 +141,9 @@ type Posts struct {
 	// working copy, before it keeps the render: where a change made
 	// meanwhile lands.
 	afterDraw func()
+	// afterKeep, nil but in tests, runs each time a preview has kept a
+	// working copy's render, once its write has committed.
+	afterKeep func()
 }
 
 // NewPosts returns the Posts d describes, or an error naming each of d's

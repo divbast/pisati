@@ -3,12 +3,13 @@
 -- its newest, and returns its ID and number.
 INSERT INTO revisions (post_id, number, role, title, body, font, lang, dir, saved_at, html, excerpt_html, summary,
     display_title, tags, needs_maths, needs_code, needs_styles, frame_origins, media_origins, signature_hidden,
-    maths_failed, renderer_version, rendered_role, render_stamp)
+    maths_failed, renderer_version, renderer_fingerprint, rendered_role, render_stamp)
 SELECT sqlc.arg(post_id), coalesce(max(r.number), 0) + 1, sqlc.arg(role), sqlc.arg(title), sqlc.arg(body),
     sqlc.arg(font), sqlc.arg(lang), sqlc.arg(dir), sqlc.arg(saved_at), sqlc.arg(html), sqlc.arg(excerpt_html),
     sqlc.arg(summary), sqlc.arg(display_title), sqlc.arg(tags), sqlc.arg(needs_maths), sqlc.arg(needs_code),
     sqlc.arg(needs_styles), sqlc.arg(frame_origins), sqlc.arg(media_origins), sqlc.arg(signature_hidden),
-    sqlc.arg(maths_failed), sqlc.arg(renderer_version), sqlc.arg(rendered_role), sqlc.arg(render_stamp)
+    sqlc.arg(maths_failed), sqlc.arg(renderer_version), sqlc.arg(renderer_fingerprint), sqlc.arg(rendered_role),
+    sqlc.arg(render_stamp)
 FROM revisions AS r
 WHERE r.post_id = sqlc.arg(post_id)
 RETURNING id, number;
@@ -85,7 +86,7 @@ SET html = sqlc.arg(html), excerpt_html = sqlc.arg(excerpt_html), summary = sqlc
     needs_code = sqlc.arg(needs_code), needs_styles = sqlc.arg(needs_styles), frame_origins = sqlc.arg(frame_origins),
     media_origins = sqlc.arg(media_origins), signature_hidden = sqlc.arg(signature_hidden),
     maths_failed = sqlc.arg(maths_failed), renderer_version = sqlc.arg(renderer_version),
-    rendered_role = sqlc.arg(rendered_role), render_stamp = sqlc.arg(render_stamp)
+    renderer_fingerprint = sqlc.arg(renderer_fingerprint), rendered_role = sqlc.arg(rendered_role), render_stamp = sqlc.arg(render_stamp)
 WHERE id = sqlc.arg(id);
 
 -- The licence closes this file rather than opening it: sqlc copies the

@@ -4,8 +4,11 @@
 package render
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +23,38 @@ type Version uint32
 // CurrentVersion is this renderer's version. It goes up whenever the same
 // input would render differently.
 const CurrentVersion Version = 1
+
+// Fingerprint names the builds of the libraries a render depends on
+// beyond this package's own code: the Markdown parser, the cleaner, the
+// highlighter, the HTML tokenizer, the CSS parser, the maths engine and
+// Temml. A stored render made under another Fingerprint is made again,
+// as one older than CurrentVersion is, so a library update reaches every
+// stored render. The zero Fingerprint names none: a Renderer made without
+// one, as in a test.
+type Fingerprint struct {
+	s string
+}
+
+// fingerprintHexDigits is how many hex digits of SHA-256 a Fingerprint
+// holds.
+const fingerprintHexDigits = 16
+
+// NewFingerprint returns the Fingerprint of parts, each naming one
+// library's build, such as its module path and version: the first 16
+// hex digits of SHA-256 over them, in order, so any change to any part
+// gives another.
+func NewFingerprint(parts []string) Fingerprint {
+	h := sha256.New()
+	for _, p := range parts {
+		// The length first, so no two lists of parts hash alike.
+		_, _ = h.Write([]byte(strconv.Itoa(len(p)) + ":" + p))
+	}
+	return Fingerprint{s: hex.EncodeToString(h.Sum(nil))[:fingerprintHexDigits]}
+}
+
+// String returns the fingerprint as the database keeps it: 16 hex
+// digits, or "" for the zero Fingerprint.
+func (f Fingerprint) String() string { return f.s }
 
 // HTML is HTML this package made and cleaned, safe to place in a page as
 // it is. Only this package makes one. The zero HTML is none.
@@ -39,6 +74,10 @@ type Config struct {
 	// maths library's NewParser gives it; nil when maths is not offered.
 	// Its nodes are found by their MathTeX and MathDisplay methods.
 	MathsParser parser.Extension
+	// Fingerprint names the builds of the libraries renders depend on,
+	// which the shell stamps each stored render with. The zero
+	// Fingerprint names none.
+	Fingerprint Fingerprint
 	// Clock tells the time, which highlighting's budget,
 	// HighlightBudget, is measured by. It is required, and must be safe
 	// for concurrent use, as the Renderer is.
@@ -52,6 +91,7 @@ type Clock func() time.Time
 // safe for concurrent use.
 type Renderer struct {
 	clock       Clock
+	fingerprint Fingerprint
 	highlighter highlighter
 	plain       parser.Parser
 	maths       parser.Parser
@@ -75,6 +115,7 @@ func New(c Config) (*Renderer, error) {
 	}
 	r := &Renderer{
 		clock:       c.Clock,
+		fingerprint: c.Fingerprint,
 		highlighter: h,
 		plain:       newBodyParser(nil),
 		line:        newLineParser(),
@@ -86,6 +127,9 @@ func New(c Config) (*Renderer, error) {
 	}
 	return r, nil
 }
+
+// Fingerprint returns the Fingerprint r was made with.
+func (r *Renderer) Fingerprint() Fingerprint { return r.fingerprint }
 
 // Input is what a post is rendered from. The font, language and
 // direction do not change the HTML, which the page places in an element
@@ -122,8 +166,10 @@ type Output struct {
 	// MathsFailed counts the spans of maths shown as TeX, as they were
 	// not drawn.
 	MathsFailed int
-	// Version is the renderer's.
-	Version Version
+	// Version is the renderer's, and Fingerprint the libraries' it was
+	// made with.
+	Version     Version
+	Fingerprint Fingerprint
 }
 
 // Render renders in, drawing its maths with m when in.Maths is MathsOn.
@@ -202,6 +248,7 @@ func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
 		Signature:    signature,
 		MathsFailed:  failed,
 		Version:      CurrentVersion,
+		Fingerprint:  r.fingerprint,
 	}, nil
 }
 

@@ -1,18 +1,25 @@
 -- name: StaleRenders :many
 -- StaleRenders returns at most most of the revisions above after that a
--- renderer older than version rendered, in order of their IDs, each with
--- its post.
+-- renderer older than version rendered, or one with libraries other than
+-- fingerprint names, in order of their IDs, each with its post.
 SELECT id, post_id FROM revisions
-WHERE renderer_version < sqlc.arg(version) AND id > sqlc.arg(after)
+WHERE (renderer_version < sqlc.arg(version) OR renderer_fingerprint < sqlc.arg(fingerprint)
+    OR renderer_fingerprint > sqlc.arg(fingerprint)) AND id > sqlc.arg(after)
 ORDER BY id
 LIMIT sqlc.arg(most);
 
 -- name: AnyStaleRender :one
--- AnyStaleRender reports whether a renderer older than version rendered
--- any revision, or any blog's description and signature.
+-- AnyStaleRender reports whether a renderer older than version, or one
+-- with libraries other than fingerprint names, rendered any revision, or
+-- any blog's description and signature. Each test is its own EXISTS, so
+-- each searches an index.
 SELECT CAST(
     EXISTS (SELECT 1 FROM revisions AS r WHERE r.renderer_version < sqlc.arg(version))
+    OR EXISTS (SELECT 1 FROM revisions AS r WHERE r.renderer_fingerprint < sqlc.arg(fingerprint))
+    OR EXISTS (SELECT 1 FROM revisions AS r WHERE r.renderer_fingerprint > sqlc.arg(fingerprint))
     OR EXISTS (SELECT 1 FROM blogs AS b WHERE b.renderer_version < sqlc.arg(version))
+    OR EXISTS (SELECT 1 FROM blogs AS b WHERE b.renderer_fingerprint < sqlc.arg(fingerprint))
+    OR EXISTS (SELECT 1 FROM blogs AS b WHERE b.renderer_fingerprint > sqlc.arg(fingerprint))
     AS INTEGER) AS stale;
 
 -- name: WorkingRender :one
@@ -45,7 +52,8 @@ DELETE FROM working_renders WHERE post_id = ?;
 
 -- name: StaleRevisionInputs :many
 -- StaleRevisionInputs returns at most most of the revisions above after
--- that a renderer older than version rendered, in order of their IDs,
+-- that a renderer older than version rendered, or one with libraries
+-- other than fingerprint names, in order of their IDs,
 -- each with what renders it: its text, its post's public ID, its blog's
 -- name and maths switch, and its writer's role. These queries walk the
 -- revisions by their IDs, joined in that order (CROSS JOIN), so that no
@@ -57,7 +65,8 @@ FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
 CROSS JOIN blogs AS b ON b.id = p.blog_id
 CROSS JOIN users AS u ON u.id = b.user_id
-WHERE r.renderer_version < sqlc.arg(version) AND r.id > sqlc.arg(after)
+WHERE (r.renderer_version < sqlc.arg(version) OR r.renderer_fingerprint < sqlc.arg(fingerprint)
+    OR r.renderer_fingerprint > sqlc.arg(fingerprint)) AND r.id > sqlc.arg(after)
 ORDER BY r.id
 LIMIT sqlc.arg(most);
 
@@ -119,7 +128,8 @@ LIMIT sqlc.arg(most);
 
 -- name: StaleBlogInputs :many
 -- StaleBlogInputs returns at most most of the blogs above after whose
--- description and signature a renderer older than version rendered, in
+-- description and signature a renderer older than version rendered, or
+-- one with libraries other than fingerprint names, in
 -- order of their IDs, each with what renders its description, signature
 -- and CSS again: those texts, its name, accent hue and public ID, its
 -- writer's role, and its CSS's source, the role it was rewritten for and
@@ -129,7 +139,8 @@ SELECT b.id, b.public_id, b.name, b.description, b.signature, b.accent_hue, u.ro
 FROM blogs AS b
 CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
-WHERE b.renderer_version < sqlc.arg(version) AND b.id > sqlc.arg(after)
+WHERE (b.renderer_version < sqlc.arg(version) OR b.renderer_fingerprint < sqlc.arg(fingerprint)
+    OR b.renderer_fingerprint > sqlc.arg(fingerprint)) AND b.id > sqlc.arg(after)
 ORDER BY b.id
 LIMIT sqlc.arg(most);
 
@@ -212,10 +223,20 @@ WHERE b.id = ?;
 
 -- name: CountStaleRenders :one
 -- CountStaleRenders returns how many revisions, and blogs' descriptions
--- and signatures, a renderer older than version rendered.
+-- and signatures, a renderer older than version, or one with libraries
+-- other than fingerprint names, rendered. Each row is counted by one of
+-- three disjoint tests, each of which searches an index.
 SELECT CAST(
     (SELECT count(*) FROM revisions AS r WHERE r.renderer_version < sqlc.arg(version))
+    + (SELECT count(*) FROM revisions AS r
+        WHERE r.renderer_fingerprint < sqlc.arg(fingerprint) AND r.renderer_version >= sqlc.arg(version))
+    + (SELECT count(*) FROM revisions AS r
+        WHERE r.renderer_fingerprint > sqlc.arg(fingerprint) AND r.renderer_version >= sqlc.arg(version))
     + (SELECT count(*) FROM blogs AS b WHERE b.renderer_version < sqlc.arg(version))
+    + (SELECT count(*) FROM blogs AS b
+        WHERE b.renderer_fingerprint < sqlc.arg(fingerprint) AND b.renderer_version >= sqlc.arg(version))
+    + (SELECT count(*) FROM blogs AS b
+        WHERE b.renderer_fingerprint > sqlc.arg(fingerprint) AND b.renderer_version >= sqlc.arg(version))
     AS INTEGER) AS stale;
 
 -- The licence closes this file rather than opening it: sqlc copies the

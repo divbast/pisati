@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"runtime/debug"
+
+	"github.com/divbast/pisati/internal/core/render"
+)
+
+// renderModules returns the modules whose code decides what a render
+// holds: the Markdown parser, the highlighter, the maths engine's
+// JavaScript runtime, the cleaner, the CSS parser and the HTML tokenizer.
+func renderModules() []string {
+	return []string{
+		"github.com/yuin/goldmark/v2",
+		"github.com/alecthomas/chroma/v3",
+		"github.com/dop251/goja",
+		"github.com/microcosm-cc/bluemonday",
+		"github.com/tdewolff/parse/v2",
+		"golang.org/x/net",
+	}
+}
+
+// renderFingerprint returns the fingerprint of the libraries this build
+// renders with, from info, its build information, and temml, Temml's
+// source: each render module's path and version as built, a replacement's
+// too, and the SHA-256 of Temml's source. A module info lacks, or a nil
+// info, counts as a version of its own, so such a build never shares a
+// fingerprint with one that names it.
+func renderFingerprint(info *debug.BuildInfo, temml string) render.Fingerprint {
+	built := map[string]*debug.Module{}
+	if info != nil {
+		for _, d := range info.Deps {
+			built[d.Path] = d
+		}
+	}
+	parts := make([]string, 0, len(renderModules())+1)
+	for _, path := range renderModules() {
+		d, ok := built[path]
+		switch {
+		case !ok:
+			parts = append(parts, path+" unknown")
+		case d.Replace != nil:
+			parts = append(parts, path+" "+d.Version+" => "+d.Replace.Path+" "+d.Replace.Version+" "+d.Replace.Sum)
+		default:
+			parts = append(parts, path+" "+d.Version+" "+d.Sum)
+		}
+	}
+	sum := sha256.Sum256([]byte(temml))
+	parts = append(parts, "temml "+hex.EncodeToString(sum[:]))
+	return render.NewFingerprint(parts)
+}
+
+// buildFingerprint returns the fingerprint of the libraries this binary
+// renders with, read from its own build information.
+func buildFingerprint(temml string) render.Fingerprint {
+	info, _ := debug.ReadBuildInfo()
+	return renderFingerprint(info, temml)
+}

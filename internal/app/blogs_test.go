@@ -589,7 +589,7 @@ func TestSaveSettings(t *testing.T) {
 	if !strings.Contains(row.desc, "<em>short</em>") || !strings.Contains(row.sig, "<strong>love</strong>") {
 		t.Errorf("the rendered description %q and signature %q, want them drawn", row.desc, row.sig)
 	}
-	if want := app.BlogTextsStamp(render.TrustSafe, starterHosts(t)); row.stamp != want.String() || row.role != "user" {
+	if want := app.BlogTextsStamp(testFingerprint(), render.TrustSafe, starterHosts(t)); row.stamp != want.String() || row.role != "user" {
 		t.Errorf("the texts are stamped %q for %s, want %q for user: fresh for the writer now", row.stamp, row.role, want)
 	}
 }
@@ -855,7 +855,7 @@ func TestBlogRenderInputsConverge(t *testing.T) {
 	}
 	row := blogRows(t, w.signupWorld, alice.acct.ID)[0]
 	if !strings.Contains(row.desc, "<em>new</em>") || !strings.Contains(row.sig, "<strong>anew</strong>") ||
-		row.stamp != app.BlogTextsStamp(render.TrustSafe, starterHosts(t)).String() {
+		row.stamp != app.BlogTextsStamp(testFingerprint(), render.TrustSafe, starterHosts(t)).String() {
 		t.Errorf("after the save the texts are %q, %q, stamped %q; want them drawn fresh", row.desc, row.sig, row.stamp)
 	}
 	c, _ := cssOf(t, w.signupWorld, id)

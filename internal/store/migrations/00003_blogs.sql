@@ -79,10 +79,16 @@ CREATE INDEX security_events_by_time ON security_events (at);
 -- transaction that takes a name checks. AUTOINCREMENT keeps a deleted
 -- blog's ID from ever going to a new one. description_html and
 -- signature_html are the description and signature rendered, by the
--- renderer of version renderer_version for a writer of the role
+-- renderer of version renderer_version, with the libraries named by the
+-- fingerprint renderer_fingerprint, for a writer of the role
 -- rendered_role, with every other input named by render_stamp, so that a
--- render older than the renderer, made with other inputs, or made with
--- more trust than the writer has now, is made again. password_hash is the
+-- render older than the renderer, made with other libraries or other
+-- inputs, or made with more trust than the writer has now, is made again.
+-- description_needs_styles, and signature_needs_styles,
+-- signature_frame_origins and signature_media_origins, are what those two
+-- renders need of the page that shows them, as a revision's needs_styles,
+-- frame_origins and media_origins are: a description is one line, which
+-- holds no frame or media. password_hash is the
 -- hash of the password a password blog's readers type, and is held
 -- exactly when the blog is one. verification_url is the link shown as
 -- rel="me", NULL for none.
@@ -103,11 +109,16 @@ CREATE TABLE blogs (
     maths INTEGER NOT NULL DEFAULT 0 CHECK (maths IN (0, 1)),
     signature TEXT NOT NULL DEFAULT '',
     signature_html TEXT NOT NULL DEFAULT '',
+    description_needs_styles INTEGER NOT NULL DEFAULT 0 CHECK (description_needs_styles IN (0, 1)),
+    signature_needs_styles INTEGER NOT NULL DEFAULT 0 CHECK (signature_needs_styles IN (0, 1)),
+    signature_frame_origins TEXT NOT NULL DEFAULT '',
+    signature_media_origins TEXT NOT NULL DEFAULT '',
     accent_hue INTEGER NOT NULL DEFAULT 250 CHECK (accent_hue BETWEEN 0 AND 359),
     width TEXT NOT NULL DEFAULT 'medium' CHECK (width IN ('narrow', 'medium', 'wide')),
     scheme TEXT NOT NULL DEFAULT 'system' CHECK (scheme IN ('system', 'light', 'dark')),
     verification_url TEXT,
     renderer_version INTEGER NOT NULL,
+    renderer_fingerprint TEXT NOT NULL,
     rendered_role TEXT NOT NULL CHECK (rendered_role IN ('owner', 'admin', 'trusted', 'user')),
     render_stamp TEXT NOT NULL,
     created_at INTEGER NOT NULL,
@@ -117,8 +128,10 @@ CREATE TABLE blogs (
 -- For an account's blogs, and the deletion of the account.
 CREATE INDEX blogs_by_user ON blogs (user_id);
 
--- For the blogs whose description and signature an older renderer made.
+-- For the blogs whose description and signature an older renderer made,
+-- or one with other libraries.
 CREATE INDEX blogs_by_renderer ON blogs (renderer_version);
+CREATE INDEX blogs_by_fingerprint ON blogs (renderer_fingerprint);
 
 -- The CSS file of a blog: one row for every blog, written when the blog
 -- is made, with no custom CSS. source is the CSS its writer wrote, and
@@ -193,8 +206,9 @@ CREATE INDEX posts_by_schedule ON posts (state, scheduled_at);
 -- scheduled post publishes, or the public copy its readers see, at most
 -- one of each of those two. Its columns from title to dir are the copy,
 -- as posts holds the working copy; those from html on are its render,
--- made by the renderer of version renderer_version for a writer of the
--- role rendered_role, with every input named by render_stamp. tags are
+-- made by the renderer of version renderer_version, with the libraries
+-- named by renderer_fingerprint, for a writer of the role rendered_role,
+-- with every input named by render_stamp. tags are
 -- the spellings of its tags as written, in order, as a JSON array.
 -- frame_origins and media_origins are the origins its frames and media
 -- load from, each once, sorted, separated by spaces.
@@ -222,6 +236,7 @@ CREATE TABLE revisions (
     signature_hidden INTEGER NOT NULL CHECK (signature_hidden IN (0, 1)),
     maths_failed INTEGER NOT NULL CHECK (maths_failed >= 0),
     renderer_version INTEGER NOT NULL,
+    renderer_fingerprint TEXT NOT NULL,
     rendered_role TEXT NOT NULL CHECK (rendered_role IN ('owner', 'admin', 'trusted', 'user')),
     render_stamp TEXT NOT NULL,
     UNIQUE (post_id, number)
@@ -231,8 +246,10 @@ CREATE TABLE revisions (
 CREATE UNIQUE INDEX revisions_one_public ON revisions (post_id) WHERE role = 'public';
 CREATE UNIQUE INDEX revisions_one_scheduled ON revisions (post_id) WHERE role = 'scheduled';
 
--- For the revisions an older renderer rendered.
+-- For the revisions an older renderer rendered, or one with other
+-- libraries.
 CREATE INDEX revisions_by_renderer ON revisions (renderer_version);
+CREATE INDEX revisions_by_fingerprint ON revisions (renderer_fingerprint);
 
 -- For a post's revisions in the order of their IDs, which the job that
 -- renders a post again walks.

@@ -11,22 +11,23 @@ import (
 )
 
 // TestStaleQueuedAtStart: serve queues, as it starts, the job that draws
-// again every render an older renderer made, logs it, and runs it; the
-// next start finds nothing stale and queues none.
+// again every render an older renderer made, or one with other libraries
+// than this build's, logs it, and runs it; the next start finds nothing
+// stale and queues none.
 func TestStaleQueuedAtStart(t *testing.T) {
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	sal := makeAccount(t, s, "sal", account.RoleUser, account.StateActive)
 	blogID, postID := publicID(t, 1), publicID(t, 2)
-	execIn(t, s.state, `INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, rendered_role,
-		render_stamp, created_at) VALUES (?, ?, 'sal', 'sal', 'unlisted', ?, 'user', '', 1)`, blogID, sal.ID, render.CurrentVersion)
+	execIn(t, s.state, `INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, renderer_fingerprint,
+		rendered_role, render_stamp, created_at) VALUES (?, ?, 'sal', 'sal', 'unlisted', ?, '', 'user', '', 1)`, blogID, sal.ID, render.CurrentVersion)
 	execIn(t, s.state, `INSERT INTO posts (public_id, blog_id, kind, state, slug, lang, dir, created_at, updated_at)
 		VALUES (?, (SELECT id FROM blogs WHERE name = 'sal'), 'post', 'draft', 'p', 'en', 'auto', 1, 1)`, postID)
 	execIn(t, s.state, `INSERT INTO revisions (post_id, number, role, title, body, font, lang, dir, saved_at, html,
 		summary, display_title, tags, needs_maths, needs_code, needs_styles, signature_hidden, maths_failed,
-		renderer_version, rendered_role, render_stamp)
+		renderer_version, renderer_fingerprint, rendered_role, render_stamp)
 		VALUES ((SELECT id FROM posts), 1, 'saved', '', 'Some *text*', 'serif', 'en', 'auto', 1, 'old', '', '', '[]', 0,
-		0, 0, 0, 0, 0, 'user', 'old')`)
+		0, 0, 0, 0, 0, '', 'user', 'old')`)
 
 	v := s.serve(t)
 	within(t, "the stale revision is drawn again", func() bool {
@@ -37,9 +38,11 @@ func TestStaleQueuedAtStart(t *testing.T) {
 		t.Fatalf("serve exited %d", code)
 	}
 	found := v.stdout.logged(t, "renders older than this Pisati's renderer were queued to be drawn again")
-	if len(found) != 1 || found[0]["level"] != "INFO" || found[0]["stale"] != float64(1) ||
+	// The revision, made by an older renderer, and the blog's texts,
+	// stamped with no libraries' fingerprint, so not with this build's.
+	if len(found) != 1 || found[0]["level"] != "INFO" || found[0]["stale"] != float64(2) ||
 		found[0]["renderer"] != float64(render.CurrentVersion) {
-		t.Errorf("serve logged %v, want one record of 1 stale render under renderer %d", found, render.CurrentVersion)
+		t.Errorf("serve logged %v, want one record of 2 stale renders under renderer %d", found, render.CurrentVersion)
 	}
 
 	again := s.serve(t)

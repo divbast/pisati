@@ -12,12 +12,34 @@ import (
 	"github.com/divbast/pisati/internal/maths"
 )
 
+// mathsOutcome says how a render's maths ended: every span drawn, or
+// left undrawn for its own TeX, which drawing again would not change; or
+// some span left undrawn for a reason that passes, so that drawing again
+// later may draw it.
+type mathsOutcome uint8
+
+const (
+	// mathsSettled is a render whose maths would draw the same again.
+	mathsSettled mathsOutcome = iota
+	// mathsTransient is a render with a span the engine did not draw
+	// because its time ran out, its context ended or its runtime could
+	// not be replaced.
+	mathsTransient
+)
+
+// transient reports whether err, a span's error, is one that passes:
+// maths.ErrBudget, maths.ErrStopped or maths.ErrRuntime.
+func transient(err error) bool {
+	return errors.Is(err, maths.ErrBudget) || errors.Is(err, maths.ErrStopped) || errors.Is(err, maths.ErrRuntime)
+}
+
 // mathsIn returns the core's Maths for one render of the post post: the
 // engine drawing each span under ctx, which a closure holds, as the core
 // takes no context. A span the engine gives no MathML is not drawn, and
 // the core shows its TeX; one whose MathML the allow-list refused is
-// logged at warn.
-func (r *Renderer) mathsIn(ctx context.Context, post account.PublicID) render.MathsFunc {
+// logged at warn. A span not drawn for a reason that passes sets
+// *outcome to mathsTransient.
+func (r *Renderer) mathsIn(ctx context.Context, post account.PublicID, outcome *mathsOutcome) render.MathsFunc {
 	return func(spans []render.MathSpan) []render.MathResult {
 		in := make([]maths.Span, len(spans))
 		for i, s := range spans {
@@ -30,6 +52,9 @@ func (r *Renderer) mathsIn(ctx context.Context, post account.PublicID) render.Ma
 				break
 			}
 			if res.Err != nil {
+				if transient(res.Err) {
+					*outcome = mathsTransient
+				}
 				if errors.Is(res.Err, maths.ErrUnchecked) {
 					// The kind alone: the error names the element or
 					// attribute, which the writer's TeX made.

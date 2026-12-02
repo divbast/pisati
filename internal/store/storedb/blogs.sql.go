@@ -12,8 +12,9 @@ import (
 
 const blogByID = `-- name: BlogByID :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
-    dir, time_zone, maths, signature, signature_html, accent_hue, width, scheme, verification_url, renderer_version,
-    rendered_role, render_stamp, created_at
+    dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
+    signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
+    created_at
 FROM blogs
 WHERE id = ?
 `
@@ -39,11 +40,16 @@ func (q *Queries) BlogByID(ctx context.Context, id int64) (Blog, error) {
 		&i.Maths,
 		&i.Signature,
 		&i.SignatureHtml,
+		&i.DescriptionNeedsStyles,
+		&i.SignatureNeedsStyles,
+		&i.SignatureFrameOrigins,
+		&i.SignatureMediaOrigins,
 		&i.AccentHue,
 		&i.Width,
 		&i.Scheme,
 		&i.VerificationUrl,
 		&i.RendererVersion,
+		&i.RendererFingerprint,
 		&i.RenderedRole,
 		&i.RenderStamp,
 		&i.CreatedAt,
@@ -233,35 +239,36 @@ func (q *Queries) DeleteBlog(ctx context.Context, id int64) (int64, error) {
 const insertBlog = `-- name: InsertBlog :one
 INSERT INTO blogs (public_id, user_id, name, title, description, description_html, visibility, password_hash, format,
     lang, dir, time_zone, maths, signature, signature_html, accent_hue, width, scheme, verification_url,
-    renderer_version, rendered_role, render_stamp, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    renderer_version, renderer_fingerprint, rendered_role, render_stamp, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
 type InsertBlogParams struct {
-	PublicID        string
-	UserID          int64
-	Name            string
-	Title           string
-	Description     string
-	DescriptionHtml string
-	Visibility      string
-	PasswordHash    sql.NullString
-	Format          string
-	Lang            string
-	Dir             string
-	TimeZone        string
-	Maths           int64
-	Signature       string
-	SignatureHtml   string
-	AccentHue       int64
-	Width           string
-	Scheme          string
-	VerificationUrl sql.NullString
-	RendererVersion int64
-	RenderedRole    string
-	RenderStamp     string
-	CreatedAt       int64
+	PublicID            string
+	UserID              int64
+	Name                string
+	Title               string
+	Description         string
+	DescriptionHtml     string
+	Visibility          string
+	PasswordHash        sql.NullString
+	Format              string
+	Lang                string
+	Dir                 string
+	TimeZone            string
+	Maths               int64
+	Signature           string
+	SignatureHtml       string
+	AccentHue           int64
+	Width               string
+	Scheme              string
+	VerificationUrl     sql.NullString
+	RendererVersion     int64
+	RendererFingerprint string
+	RenderedRole        string
+	RenderStamp         string
+	CreatedAt           int64
 }
 
 // InsertBlog stores a new blog of the account user_id, and returns its ID.
@@ -287,6 +294,7 @@ func (q *Queries) InsertBlog(ctx context.Context, arg InsertBlogParams) (int64, 
 		arg.Scheme,
 		arg.VerificationUrl,
 		arg.RendererVersion,
+		arg.RendererFingerprint,
 		arg.RenderedRole,
 		arg.RenderStamp,
 		arg.CreatedAt,
@@ -323,8 +331,9 @@ func (q *Queries) NameTaken(ctx context.Context, arg NameTakenParams) (int64, er
 
 const ownedBlog = `-- name: OwnedBlog :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
-    dir, time_zone, maths, signature, signature_html, accent_hue, width, scheme, verification_url, renderer_version,
-    rendered_role, render_stamp, created_at
+    dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
+    signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
+    created_at
 FROM blogs
 WHERE public_id = ?1 AND user_id = ?2
 `
@@ -357,11 +366,16 @@ func (q *Queries) OwnedBlog(ctx context.Context, arg OwnedBlogParams) (Blog, err
 		&i.Maths,
 		&i.Signature,
 		&i.SignatureHtml,
+		&i.DescriptionNeedsStyles,
+		&i.SignatureNeedsStyles,
+		&i.SignatureFrameOrigins,
+		&i.SignatureMediaOrigins,
 		&i.AccentHue,
 		&i.Width,
 		&i.Scheme,
 		&i.VerificationUrl,
 		&i.RendererVersion,
+		&i.RendererFingerprint,
 		&i.RenderedRole,
 		&i.RenderStamp,
 		&i.CreatedAt,
@@ -403,18 +417,27 @@ func (q *Queries) SetBlogCSS(ctx context.Context, arg SetBlogCSSParams) error {
 const setBlogRender = `-- name: SetBlogRender :execrows
 UPDATE blogs
 SET description_html = ?1, signature_html = ?2,
-    renderer_version = ?3, rendered_role = ?4,
-    render_stamp = ?5
-WHERE id = ?6
+    description_needs_styles = ?3,
+    signature_needs_styles = ?4,
+    signature_frame_origins = ?5,
+    signature_media_origins = ?6, renderer_version = ?7, renderer_fingerprint = ?8,
+    rendered_role = ?9,
+    render_stamp = ?10
+WHERE id = ?11
 `
 
 type SetBlogRenderParams struct {
-	DescriptionHtml string
-	SignatureHtml   string
-	RendererVersion int64
-	RenderedRole    string
-	RenderStamp     string
-	ID              int64
+	DescriptionHtml        string
+	SignatureHtml          string
+	DescriptionNeedsStyles int64
+	SignatureNeedsStyles   int64
+	SignatureFrameOrigins  string
+	SignatureMediaOrigins  string
+	RendererVersion        int64
+	RendererFingerprint    string
+	RenderedRole           string
+	RenderStamp            string
+	ID                     int64
 }
 
 // SetBlogRender replaces the rendered description and signature of the
@@ -424,7 +447,12 @@ func (q *Queries) SetBlogRender(ctx context.Context, arg SetBlogRenderParams) (i
 	result, err := q.db.ExecContext(ctx, setBlogRender,
 		arg.DescriptionHtml,
 		arg.SignatureHtml,
+		arg.DescriptionNeedsStyles,
+		arg.SignatureNeedsStyles,
+		arg.SignatureFrameOrigins,
+		arg.SignatureMediaOrigins,
 		arg.RendererVersion,
+		arg.RendererFingerprint,
 		arg.RenderedRole,
 		arg.RenderStamp,
 		arg.ID,
@@ -437,22 +465,29 @@ func (q *Queries) SetBlogRender(ctx context.Context, arg SetBlogRenderParams) (i
 
 const staleBlogs = `-- name: StaleBlogs :many
 SELECT id FROM blogs
-WHERE renderer_version < ?1 AND id > ?2
+WHERE (renderer_version < ?1 OR renderer_fingerprint < ?2
+    OR renderer_fingerprint > ?2) AND id > ?3
 ORDER BY id
-LIMIT ?3
+LIMIT ?4
 `
 
 type StaleBlogsParams struct {
-	Version int64
-	After   int64
-	Most    int64
+	Version     int64
+	Fingerprint string
+	After       int64
+	Most        int64
 }
 
 // StaleBlogs returns at most most of the IDs of the blogs above after
 // whose description and signature a renderer older than version
-// rendered, in order.
+// rendered, or one with libraries other than fingerprint names, in order.
 func (q *Queries) StaleBlogs(ctx context.Context, arg StaleBlogsParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, staleBlogs, arg.Version, arg.After, arg.Most)
+	rows, err := q.db.QueryContext(ctx, staleBlogs,
+		arg.Version,
+		arg.Fingerprint,
+		arg.After,
+		arg.Most,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -479,34 +514,44 @@ UPDATE blogs
 SET title = ?1, description = ?2, description_html = ?3,
     visibility = ?4, password_hash = ?5, format = ?6,
     lang = ?7, dir = ?8, time_zone = ?9, maths = ?10,
-    signature = ?11, signature_html = ?12, accent_hue = ?13,
-    width = ?14, scheme = ?15, verification_url = ?16,
-    renderer_version = ?17, rendered_role = ?18,
-    render_stamp = ?19
-WHERE id = ?20
+    signature = ?11, signature_html = ?12,
+    description_needs_styles = ?13,
+    signature_needs_styles = ?14,
+    signature_frame_origins = ?15,
+    signature_media_origins = ?16, accent_hue = ?17,
+    width = ?18, scheme = ?19, verification_url = ?20,
+    renderer_version = ?21, renderer_fingerprint = ?22,
+    rendered_role = ?23,
+    render_stamp = ?24
+WHERE id = ?25
 `
 
 type UpdateBlogSettingsParams struct {
-	Title           string
-	Description     string
-	DescriptionHtml string
-	Visibility      string
-	PasswordHash    sql.NullString
-	Format          string
-	Lang            string
-	Dir             string
-	TimeZone        string
-	Maths           int64
-	Signature       string
-	SignatureHtml   string
-	AccentHue       int64
-	Width           string
-	Scheme          string
-	VerificationUrl sql.NullString
-	RendererVersion int64
-	RenderedRole    string
-	RenderStamp     string
-	ID              int64
+	Title                  string
+	Description            string
+	DescriptionHtml        string
+	Visibility             string
+	PasswordHash           sql.NullString
+	Format                 string
+	Lang                   string
+	Dir                    string
+	TimeZone               string
+	Maths                  int64
+	Signature              string
+	SignatureHtml          string
+	DescriptionNeedsStyles int64
+	SignatureNeedsStyles   int64
+	SignatureFrameOrigins  string
+	SignatureMediaOrigins  string
+	AccentHue              int64
+	Width                  string
+	Scheme                 string
+	VerificationUrl        sql.NullString
+	RendererVersion        int64
+	RendererFingerprint    string
+	RenderedRole           string
+	RenderStamp            string
+	ID                     int64
 }
 
 // UpdateBlogSettings replaces the settings of the blog id, with its
@@ -526,11 +571,16 @@ func (q *Queries) UpdateBlogSettings(ctx context.Context, arg UpdateBlogSettings
 		arg.Maths,
 		arg.Signature,
 		arg.SignatureHtml,
+		arg.DescriptionNeedsStyles,
+		arg.SignatureNeedsStyles,
+		arg.SignatureFrameOrigins,
+		arg.SignatureMediaOrigins,
 		arg.AccentHue,
 		arg.Width,
 		arg.Scheme,
 		arg.VerificationUrl,
 		arg.RendererVersion,
+		arg.RendererFingerprint,
 		arg.RenderedRole,
 		arg.RenderStamp,
 		arg.ID,

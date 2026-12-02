@@ -32,41 +32,43 @@ func (q *Queries) DeleteRevision(ctx context.Context, arg DeleteRevisionParams) 
 const insertRevision = `-- name: InsertRevision :one
 INSERT INTO revisions (post_id, number, role, title, body, font, lang, dir, saved_at, html, excerpt_html, summary,
     display_title, tags, needs_maths, needs_code, needs_styles, frame_origins, media_origins, signature_hidden,
-    maths_failed, renderer_version, rendered_role, render_stamp)
+    maths_failed, renderer_version, renderer_fingerprint, rendered_role, render_stamp)
 SELECT ?1, coalesce(max(r.number), 0) + 1, ?2, ?3, ?4,
     ?5, ?6, ?7, ?8, ?9, ?10,
     ?11, ?12, ?13, ?14, ?15,
     ?16, ?17, ?18, ?19,
-    ?20, ?21, ?22, ?23
+    ?20, ?21, ?22, ?23,
+    ?24
 FROM revisions AS r
 WHERE r.post_id = ?1
 RETURNING id, number
 `
 
 type InsertRevisionParams struct {
-	PostID          int64
-	Role            string
-	Title           string
-	Body            string
-	Font            string
-	Lang            string
-	Dir             string
-	SavedAt         int64
-	Html            string
-	ExcerptHtml     sql.NullString
-	Summary         string
-	DisplayTitle    string
-	Tags            string
-	NeedsMaths      int64
-	NeedsCode       int64
-	NeedsStyles     int64
-	FrameOrigins    string
-	MediaOrigins    string
-	SignatureHidden int64
-	MathsFailed     int64
-	RendererVersion int64
-	RenderedRole    string
-	RenderStamp     string
+	PostID              int64
+	Role                string
+	Title               string
+	Body                string
+	Font                string
+	Lang                string
+	Dir                 string
+	SavedAt             int64
+	Html                string
+	ExcerptHtml         sql.NullString
+	Summary             string
+	DisplayTitle        string
+	Tags                string
+	NeedsMaths          int64
+	NeedsCode           int64
+	NeedsStyles         int64
+	FrameOrigins        string
+	MediaOrigins        string
+	SignatureHidden     int64
+	MathsFailed         int64
+	RendererVersion     int64
+	RendererFingerprint string
+	RenderedRole        string
+	RenderStamp         string
 }
 
 type InsertRevisionRow struct {
@@ -99,6 +101,7 @@ func (q *Queries) InsertRevision(ctx context.Context, arg InsertRevisionParams) 
 		arg.SignatureHidden,
 		arg.MathsFailed,
 		arg.RendererVersion,
+		arg.RendererFingerprint,
 		arg.RenderedRole,
 		arg.RenderStamp,
 	)
@@ -485,27 +488,28 @@ SET html = ?1, excerpt_html = ?2, summary = ?3,
     needs_code = ?7, needs_styles = ?8, frame_origins = ?9,
     media_origins = ?10, signature_hidden = ?11,
     maths_failed = ?12, renderer_version = ?13,
-    rendered_role = ?14, render_stamp = ?15
-WHERE id = ?16
+    renderer_fingerprint = ?14, rendered_role = ?15, render_stamp = ?16
+WHERE id = ?17
 `
 
 type SetRevisionRenderParams struct {
-	Html            string
-	ExcerptHtml     sql.NullString
-	Summary         string
-	DisplayTitle    string
-	Tags            string
-	NeedsMaths      int64
-	NeedsCode       int64
-	NeedsStyles     int64
-	FrameOrigins    string
-	MediaOrigins    string
-	SignatureHidden int64
-	MathsFailed     int64
-	RendererVersion int64
-	RenderedRole    string
-	RenderStamp     string
-	ID              int64
+	Html                string
+	ExcerptHtml         sql.NullString
+	Summary             string
+	DisplayTitle        string
+	Tags                string
+	NeedsMaths          int64
+	NeedsCode           int64
+	NeedsStyles         int64
+	FrameOrigins        string
+	MediaOrigins        string
+	SignatureHidden     int64
+	MathsFailed         int64
+	RendererVersion     int64
+	RendererFingerprint string
+	RenderedRole        string
+	RenderStamp         string
+	ID                  int64
 }
 
 // SetRevisionRender replaces the render of the revision id, and returns
@@ -525,6 +529,7 @@ func (q *Queries) SetRevisionRender(ctx context.Context, arg SetRevisionRenderPa
 		arg.SignatureHidden,
 		arg.MathsFailed,
 		arg.RendererVersion,
+		arg.RendererFingerprint,
 		arg.RenderedRole,
 		arg.RenderStamp,
 		arg.ID,

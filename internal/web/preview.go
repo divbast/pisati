@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 
 	"github.com/a-h/templ"
 
@@ -124,22 +125,31 @@ func (s *Site) renderPreview(w http.ResponseWriter, r *http.Request, v app.Previ
 // when it has any, and frames and media from any https origin when it has
 // any; for a safe render, frames and media from exactly the origins it
 // holds; https fonts when the blog's CSS loads remote fonts; and the
-// frame features delegated to exactly the origins of its frames. Nothing
-// else widens, script-src never. An origin a render holds that
+// frame features delegated to exactly the origins of its frames. The
+// blog's description and its signature, when the page shows it, count as
+// the post's text does: they are drawn for the same writer's trust now.
+// Nothing else widens, script-src never. An origin a render holds that
 // httpx.ParseSourceOrigin refuses is an error, as render writes none.
 func widenFor(r *http.Request, v app.Preview) error {
-	frames, err := sourceOrigins(v.Render.Frames)
+	styles := v.Render.Styles || v.Blog.DescriptionStyles
+	frameList, mediaList := v.Render.Frames, v.Render.Media
+	if signatureShown(v) {
+		styles = styles || v.Blog.SignatureStyles
+		frameList = slices.Concat(frameList, v.Blog.SignatureFrames)
+		mediaList = slices.Concat(mediaList, v.Blog.SignatureMedia)
+	}
+	frames, err := sourceOrigins(frameList)
 	if err != nil {
 		return err
 	}
-	media, err := sourceOrigins(v.Render.Media)
+	media, err := sourceOrigins(mediaList)
 	if err != nil {
 		return err
 	}
 	httpx.WithCSP(r.Context(), func(c *httpx.CSP) {
 		c.AllowHTTPSImages()
 		if v.Render.Trust == render.TrustRich {
-			if v.Render.Styles {
+			if styles {
 				c.AllowStyleAttributes()
 			}
 			if len(frames) > 0 {
@@ -215,6 +225,27 @@ type (
 	tagItem  struct{ written, href string }
 )
 
+// menuShown returns the menu the page of v shows: the blog's, but on the
+// share page of a private or password blog, none, as its pages are for
+// the blog's own readers, whom a share link does not make one.
+func menuShown(v app.Preview) []app.MenuPage {
+	switch v.Blog.Blog.Settings.Visibility {
+	case blog.VisibilityPrivate, blog.VisibilityPassword:
+		if v.Mode == app.PreviewShared {
+			return nil
+		}
+	case blog.VisibilityPublic, blog.VisibilityUnlisted:
+	}
+	return v.Blog.Menu
+}
+
+// signatureShown reports whether the page of v shows the blog's
+// signature: after a post that does not leave it out, and never after a
+// page.
+func signatureShown(v app.Preview) bool {
+	return v.Post.Post.Kind == post.KindPost && !v.Render.SignatureHidden
+}
+
 // blogViewOf returns what the blog layout shows of v, for the reader of
 // r.
 func blogViewOf(r *http.Request, v app.Preview) blogView {
@@ -245,7 +276,7 @@ func blogViewOf(r *http.Request, v app.Preview) blogView {
 	if _, noTheme := r.Cookie(themeCookieName); noTheme != nil && b.Settings.Look.Scheme != blog.SchemeSystem {
 		bv.scheme = b.Settings.Look.Scheme.String()
 	}
-	for _, m := range v.Blog.Menu {
+	for _, m := range menuShown(v) {
 		title := m.Title
 		if title == "" {
 			title = msg.Untitled(l)
@@ -256,7 +287,7 @@ func blogViewOf(r *http.Request, v app.Preview) blogView {
 	if isPost && b.Settings.Format == blog.FormatBlog && !v.Date.IsZero() {
 		bv.date, bv.datetime = msg.PostDate(l, v.Date), v.Date.Format("2006-01-02")
 	}
-	if isPost && !v.Render.SignatureHidden {
+	if signatureShown(v) {
 		bv.signature = v.Blog.Signature
 	}
 	for _, t := range v.Render.Tags {

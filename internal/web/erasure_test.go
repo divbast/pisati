@@ -200,8 +200,8 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 	p.exec(`INSERT INTO notice_dismissals (notice_id, session_id)
 		SELECT n.id, s.id FROM notices AS n, sessions AS s WHERE n.public_id = ? AND s.user_id = ? LIMIT 1`, notice, a.ID)
 	blog, post := public(), public()
-	p.exec(`INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, rendered_role,
-		render_stamp, created_at) VALUES (?, ?, ?, 'A blog', 'unlisted', 1, 'user', '', ?)`, blog, a.ID, "b"+blog[:12], now)
+	p.exec(`INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, renderer_fingerprint,
+		rendered_role, render_stamp, created_at) VALUES (?, ?, ?, 'A blog', 'unlisted', 1, '', 'user', '', ?)`, blog, a.ID, "b"+blog[:12], now)
 	p.exec(`INSERT INTO blog_css (blog_id, source, rewritten, hash, remote_fonts, rewritten_role, updated_at)
 		SELECT id, 'p { color: red }', '', ?, 0, 'user', ? FROM blogs WHERE public_id = ?`,
 		fmt.Sprintf("%x", hash("css")), now, blog)
@@ -211,8 +211,8 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 	render := `'<p>The text of a post.</p>', 'The text of a post.', 'The text of a post.', '["Go"]', 0, 0, 0, 0, 0, 1, 'user'`
 	p.exec(`INSERT INTO revisions (post_id, number, role, title, body, font, lang, dir, saved_at, html, summary,
 		display_title, tags, needs_maths, needs_code, needs_styles, signature_hidden, maths_failed, renderer_version,
-		rendered_role, render_stamp)
-		SELECT id, 1, 'saved', '', body, 'serif', 'en', 'auto', ?, `+render+`, 'stamp' FROM posts WHERE public_id = ?`,
+		rendered_role, render_stamp, renderer_fingerprint)
+		SELECT id, 1, 'saved', '', body, 'serif', 'en', 'auto', ?, `+render+`, 'stamp', '' FROM posts WHERE public_id = ?`,
 		now, post)
 	p.exec(`INSERT INTO working_renders (post_id, version, stamp, html, summary, display_title, tags, needs_maths,
 		needs_code, needs_styles, signature_hidden, maths_failed, renderer_version, rendered_role)

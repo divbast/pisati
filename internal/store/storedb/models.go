@@ -9,30 +9,35 @@ import (
 )
 
 type Blog struct {
-	ID              int64
-	PublicID        string
-	UserID          int64
-	Name            string
-	Title           string
-	Description     string
-	DescriptionHtml string
-	Visibility      string
-	PasswordHash    sql.NullString
-	Format          string
-	Lang            string
-	Dir             string
-	TimeZone        string
-	Maths           int64
-	Signature       string
-	SignatureHtml   string
-	AccentHue       int64
-	Width           string
-	Scheme          string
-	VerificationUrl sql.NullString
-	RendererVersion int64
-	RenderedRole    string
-	RenderStamp     string
-	CreatedAt       int64
+	ID                     int64
+	PublicID               string
+	UserID                 int64
+	Name                   string
+	Title                  string
+	Description            string
+	DescriptionHtml        string
+	Visibility             string
+	PasswordHash           sql.NullString
+	Format                 string
+	Lang                   string
+	Dir                    string
+	TimeZone               string
+	Maths                  int64
+	Signature              string
+	SignatureHtml          string
+	DescriptionNeedsStyles int64
+	SignatureNeedsStyles   int64
+	SignatureFrameOrigins  string
+	SignatureMediaOrigins  string
+	AccentHue              int64
+	Width                  string
+	Scheme                 string
+	VerificationUrl        sql.NullString
+	RendererVersion        int64
+	RendererFingerprint    string
+	RenderedRole           string
+	RenderStamp            string
+	CreatedAt              int64
 }
 
 type BlogCss struct {
@@ -204,31 +209,32 @@ type RecoveryCode struct {
 }
 
 type Revision struct {
-	ID              int64
-	PostID          int64
-	Number          int64
-	Role            string
-	Title           string
-	Body            string
-	Font            string
-	Lang            string
-	Dir             string
-	SavedAt         int64
-	Html            string
-	ExcerptHtml     sql.NullString
-	Summary         string
-	DisplayTitle    string
-	Tags            string
-	NeedsMaths      int64
-	NeedsCode       int64
-	NeedsStyles     int64
-	FrameOrigins    string
-	MediaOrigins    string
-	SignatureHidden int64
-	MathsFailed     int64
-	RendererVersion int64
-	RenderedRole    string
-	RenderStamp     string
+	ID                  int64
+	PostID              int64
+	Number              int64
+	Role                string
+	Title               string
+	Body                string
+	Font                string
+	Lang                string
+	Dir                 string
+	SavedAt             int64
+	Html                string
+	ExcerptHtml         sql.NullString
+	Summary             string
+	DisplayTitle        string
+	Tags                string
+	NeedsMaths          int64
+	NeedsCode           int64
+	NeedsStyles         int64
+	FrameOrigins        string
+	MediaOrigins        string
+	SignatureHidden     int64
+	MathsFailed         int64
+	RendererVersion     int64
+	RendererFingerprint string
+	RenderedRole        string
+	RenderStamp         string
 }
 
 type SecurityEvent struct {
