@@ -285,14 +285,19 @@ type placedSpan struct {
 
 // The wrappers the swap puts each drawn span in, so that the page's
 // stylesheet can clip everything the MathML draws to the box Pisati
-// made for it.
+// made for it. A display expression's box scrolls sideways when it is
+// wider than its column, so it is in the tab order, for a keyboard to
+// scroll it: WebKit focuses no scroll box on its own. It is a group,
+// named by nothing of its own: what it holds is the maths element, which
+// assistive technology reads by the maths' own name.
 const (
-	mathBoxInline    = `<span class="math-box">`
-	mathBoxInlineEnd = `</span>`
-	mathBoxBlock     = `<div class="math-box">`
-	mathBoxBlockEnd  = `</div>`
-	mathFailedOpen   = `<code class="math-failed">`
-	mathFailedClose  = `</code>`
+	mathBoxInline        = `<span class="math-box">`
+	mathBoxInlineDisplay = `<span class="math-box" role="group" tabindex="0">`
+	mathBoxInlineEnd     = `</span>`
+	mathBoxBlock         = `<div class="math-box" role="group" tabindex="0">`
+	mathBoxBlockEnd      = `</div>`
+	mathFailedOpen       = `<code class="math-failed">`
+	mathFailedClose      = `</code>`
 )
 
 // found returns the spans whose placeholders h holds, in order: a span
@@ -356,6 +361,9 @@ func swap(h string, spans []placedSpan, results []MathResult) (string, bool, int
 		switch {
 		case i < len(results) && results[i].Drawn && s.block:
 			with = mathBoxBlock + results[i].MathML + mathBoxBlockEnd
+			drawn = true
+		case i < len(results) && results[i].Drawn && s.span.Mode == MathDisplay:
+			with = mathBoxInlineDisplay + results[i].MathML + mathBoxInlineEnd
 			drawn = true
 		case i < len(results) && results[i].Drawn:
 			with = mathBoxInline + results[i].MathML + mathBoxInlineEnd

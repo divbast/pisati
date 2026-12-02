@@ -4,6 +4,6 @@
 <!-- mentions:  -->
 <!-- needs: maths=true code=false styles=false frames=[] media=[] -->
 <!-- signature hidden: false; maths failed: 1 -->
-<p>Inline <span class="math-box"><math display="inline"><mtext>a&lt;b</mtext></math></span>, display <span class="math-box"><math display="block"><mtext>\sum x</mtext></math></span>, a failure <code class="math-failed">fail</code>, and a fence:</p>
-<div class="math-box"><math display="block"><mtext>e^{i\pi}</mtext></math></div>
+<p>Inline <span class="math-box"><math display="inline"><mtext>a&lt;b</mtext></math></span>, display <span class="math-box" role="group" tabindex="0"><math display="block"><mtext>\sum x</mtext></math></span>, a failure <code class="math-failed">fail</code>, and a fence:</p>
+<div class="math-box" role="group" tabindex="0"><math display="block"><mtext>e^{i\pi}</mtext></math></div>
 <p>In a link: <a href="https://e.org" rel="ugc nofollow"><span class="math-box"><math display="inline"><mtext>x</mtext></math></span></a>, in an image: <img referrerpolicy="no-referrer" src="https://e.org/i.png" alt=""/>.</p>

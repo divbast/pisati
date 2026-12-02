@@ -19,8 +19,9 @@ func TestMathSwap(t *testing.T) {
 	t.Run("drawn", func(t *testing.T) {
 		out := renderMaths(t, r, "a $x<y$ b\n\n$$z$$\n\n```math\nw\n```")
 		want := `<p>a <span class="math-box"><math display="inline"><mtext>x&lt;y</mtext></math></span> b</p>` + "\n" +
-			`<p><span class="math-box"><math display="block"><mtext>z</mtext></math></span></p>` + "\n" +
-			`<div class="math-box"><math display="block"><mtext>w</mtext></math></div>` + "\n"
+			`<p><span class="math-box" role="group" tabindex="0"><math display="block"><mtext>z</mtext></math></span></p>` +
+			"\n" + `<div class="math-box" role="group" tabindex="0"><math display="block"><mtext>w</mtext></math></div>` +
+			"\n"
 		if out.Body.String() != want {
 			t.Fatalf("body %q, want %q", out.Body, want)
 		}
@@ -105,7 +106,8 @@ func TestMathSwap(t *testing.T) {
 		if !found || mathElements(t, h) != 1 {
 			t.Fatalf("no drawn fence in %q", h)
 		}
-		if !strings.Contains(h, `<div class="math-box"><math display="block"><mtext>x</mtext></math></div>`) {
+		if !strings.Contains(h, `<div class="math-box" role="group" tabindex="0"><math display="block"><mtext>x</mtext>`+
+			`</math></div>`) {
 			t.Fatalf("the MathML is not placed byte for byte: %q", h)
 		}
 	})
