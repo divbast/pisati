@@ -9,6 +9,7 @@ toolchain go1.27.4
 
 require (
 	github.com/a-h/templ v0.3.1118
+	github.com/alecthomas/chroma/v3 v3.1.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/boombuler/barcode v1.1.1
 	github.com/coreos/go-oidc/v3 v3.21.0

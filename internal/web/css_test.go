@@ -180,9 +180,15 @@ const writerScope = "@scope (:root) to (.post-body > *, .blog-description > *, .
 // classInSelector finds each class a selector names.
 var classInSelector = regexp.MustCompile(`\.(-?[_a-zA-Z][_a-zA-Z0-9-]*)`)
 
+// chromaSelector is the selector of one of code.css's rules: chroma's
+// pre, or one of its token classes inside it, which blog CSS is promised
+// with chroma's own names.
+var chromaSelector = regexp.MustCompile(`^\.chroma(?: \.[a-z0-9]+)?$`)
+
 // writerMayWear reports whether c is a class a writer's element may take
 // Pisati's styles with: the classes blog CSS is promised and the width
 // classes, which only style text, and the maths classes the render writes.
+// chroma's token classes, promised too, are read apart, by chromaSelector.
 func writerMayWear(c string) bool {
 	switch {
 	case slices.Contains(web.PromisedClasses(), c) && c != "blog-area":
@@ -197,7 +203,8 @@ func writerMayWear(c string) bool {
 // base layers, every rule that names a class of Pisati's own controls
 // sits inside writerScope, so no writer's element takes their styles,
 // whether in a post, the blog's description or its signature; only the
-// classes writerMayWear allows are outside it.
+// classes writerMayWear allows, and code.css's rules for chroma's classes,
+// are outside it.
 func TestPisatiClassesStopAtWriterContent(t *testing.T) {
 	t.Parallel()
 
@@ -212,7 +219,7 @@ func TestPisatiClassesStopAtWriterContent(t *testing.T) {
 		}
 		var own []string
 		for _, b := range d.blocks {
-			if strings.HasPrefix(b, "@") {
+			if strings.HasPrefix(b, "@") || chromaSelector.MatchString(b) {
 				continue
 			}
 			for _, m := range classInSelector.FindAllStringSubmatch(b, -1) {

@@ -48,6 +48,19 @@
       }
     },
     {
+      "description": "cmd/genchroma writes web/css/code.css, the colours of highlighted code, from the github and github-dark styles of chroma, which go.mod requires. A bump runs the new chroma's genchroma and commits the stylesheet it writes, so the colours are committed in step with the styles the module holds; when a new style's colour falls under the contrast web/ts/code-contrast.test.ts asks for, just lint fails, and the PR with it. These tasks replace the root module's cmd/modsync task, so they run cmd/modsync too, and commit test/acceptance's go.mod and go.sum. Go is the release mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml.",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["go.mod"],
+      "matchDepNames": ["github.com/alecthomas/chroma/v3"],
+      "constraints": { "golang": "1.27.4" },
+      "postUpgradeTasks": {
+        "commands": ["go run ./cmd/genchroma", "go run ./cmd/modsync"],
+        "fileFilters": ["web/css/code.css", "test/acceptance/go.mod", "test/acceptance/go.sum"],
+        "executionMode": "branch",
+        "installTools": { "golang": {} }
+      }
+    },
+    {
       "description": "sqlc, which tools/go.mod runs, writes the query code under internal/store/storedb. A bump runs the new sqlc and commits only what it writes there, so the query code is committed in step with it. Go is the release mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml.",
       "matchManagers": ["gomod"],
       "matchFileNames": ["tools/go.mod"],

@@ -78,8 +78,8 @@ func describe(out render.Output) string {
 	fmt.Fprintf(&b, "<!-- summary: %s -->\n", out.Summary)
 	fmt.Fprintf(&b, "<!-- tags: %s -->\n", strings.Join(tags, " "))
 	fmt.Fprintf(&b, "<!-- mentions: %s -->\n", strings.Join(mentions, " "))
-	fmt.Fprintf(&b, "<!-- needs: maths=%t styles=%t frames=[%s] media=[%s] -->\n",
-		out.Needs.Maths, out.Needs.Styles, origins(out.Needs.Frames), origins(out.Needs.Media))
+	fmt.Fprintf(&b, "<!-- needs: maths=%t code=%t styles=%t frames=[%s] media=[%s] -->\n",
+		out.Needs.Maths, out.Needs.Code, out.Needs.Styles, origins(out.Needs.Frames), origins(out.Needs.Media))
 	fmt.Fprintf(&b, "<!-- signature hidden: %t; maths failed: %d -->\n",
 		out.Signature == render.SignatureHidden, out.MathsFailed)
 	b.WriteString(out.Body.String())
@@ -425,6 +425,22 @@ func TestNeeds(t *testing.T) {
 		}
 		if out := renderText(t, r, `<p style="color:red">x</p>`, render.TrustSafe); out.Needs.Styles {
 			t.Fatal("a dropped style needs styles")
+		}
+	})
+	t.Run("code", func(t *testing.T) {
+		if out := renderText(t, r, "```go\nfunc main() {}\n```\n", render.TrustSafe); !out.Needs.Code {
+			t.Fatal("a highlighted block does not need code")
+		}
+		for _, text := range []string{"```\nplain\n```\n", "```no-such-language\nx\n```\n", "```math\nx\n```\n"} {
+			if out := renderText(t, r, text, render.TrustSafe); out.Needs.Code {
+				t.Fatalf("%q needs code", text)
+			}
+		}
+		if out := renderMaths(t, r, "```math\nx\n```\n"); out.Needs.Code {
+			t.Fatal("a maths fence needs code")
+		}
+		if out := renderText(t, r, `<pre class="chroma"><code>x</code></pre>`, render.TrustSafe); out.Needs.Code {
+			t.Fatal("a writer's own chroma class needs code")
 		}
 	})
 	embeds := `<iframe src="https://player.vimeo.com/video/1"></iframe>` + "\n\n" +

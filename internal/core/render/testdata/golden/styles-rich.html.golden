@@ -2,7 +2,7 @@
 <!-- summary: a hack an expression a comment -->
 <!-- tags:  -->
 <!-- mentions:  -->
-<!-- needs: maths=false styles=true frames=[] media=[] -->
+<!-- needs: maths=false code=false styles=true frames=[] media=[] -->
 <!-- signature hidden: false; maths failed: 0 -->
 <p style="color: red; background-color: #fff">kept and dropped</p>
 <p style="color: blue">a URL</p>

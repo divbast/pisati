@@ -2,7 +2,7 @@
 <!-- summary:  -->
 <!-- tags:  -->
 <!-- mentions:  -->
-<!-- needs: maths=false styles=false frames=[https://player.vimeo.com https://www.youtube-nocookie.com] media=[https://open.spotify.com https://w.soundcloud.com] -->
+<!-- needs: maths=false code=false styles=false frames=[https://player.vimeo.com https://www.youtube-nocookie.com] media=[https://open.spotify.com https://w.soundcloud.com] -->
 <!-- signature hidden: false; maths failed: 0 -->
 <iframe src="https://www.youtube-nocookie.com/embed/x" width="560" height="315" title="video" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" allow="fullscreen; picture-in-picture; encrypted-media"></iframe>
 <iframe src="https://player.vimeo.com/video/1" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" allow="fullscreen; picture-in-picture; encrypted-media"></iframe>

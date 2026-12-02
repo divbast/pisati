@@ -53,10 +53,14 @@ type Renderer struct {
 // New returns a Renderer. With a nil Config.MathsParser, Render refuses
 // a text with maths on.
 func New(c Config) (*Renderer, error) {
+	h, err := newHighlighter()
+	if err != nil {
+		return nil, err
+	}
 	r := &Renderer{
 		plain:    newBodyParser(nil),
 		line:     newLineParser(),
-		html:     newBodyRenderer(),
+		html:     newBodyRenderer(h),
 		lineHTML: newLineRenderer(),
 	}
 	if c.MathsParser != nil {
@@ -112,7 +116,8 @@ type Output struct {
 // The pipeline, in order: (1) with FontCode the whole text is one
 // preformatted block, nothing parsed; else goldmark parses it; (2) a walk
 // records tags, mentions and shortcodes, gives headings IDs and replaces
-// maths with placeholders; (3) goldmark writes HTML, raw HTML as it is;
+// maths with placeholders; (3) goldmark writes HTML, raw HTML as it is,
+// and fenced code in a language chroma knows as chroma's classes;
 // (4) cleaning: the style filter, for the rich set, then bluemonday with
 // the policy for in.Trust and in.Embeds, then the balancing pass; (5) the
 // byte rewrites; (6) Needs is read from the cleaned HTML; (7) each
@@ -159,6 +164,7 @@ func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
 
 	needs := body.needs.union(excerpt.needs)
 	needs.Maths = bodyDrawn || excerptDrawn
+	needs.Code = body.code || excerpt.code
 	summary, title := summaryOf(body.plain)
 	signature := SignatureShown
 	if body.nosig {
@@ -191,6 +197,7 @@ type rendered struct {
 	more          int
 	hasMore       bool
 	nosig         bool
+	code          bool
 }
 
 // renderPart takes text, all of in.Text or the part before its
@@ -210,7 +217,7 @@ func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string) (re
 		out.more, out.hasMore = moreOffset(doc, source)
 		w := newWalk(source, in.Base, nonce)
 		w.children(doc, outsideLink)
-		out.spans, out.tags, out.mentions, out.nosig = w.spans, w.tags, w.mentions, w.nosig
+		out.spans, out.tags, out.mentions, out.nosig, out.code = w.spans, w.tags, w.mentions, w.nosig, w.code
 		var b strings.Builder
 		if err := r.html.Render(&b, source, doc); err != nil {
 			return rendered{}, fmt.Errorf("render: writing the HTML: %w", err)

@@ -526,10 +526,10 @@ func TestSignatureRules(t *testing.T) {
 }
 
 // promisedClasses is the plan's list of the classes blog CSS is promised,
-// but chroma's, which come with the code highlighter.
+// but chroma's token classes, which follow chroma's own names.
 var promisedClasses = strings.Fields("blog-area blog-header blog-title blog-description blog-menu post " +
 	"post-header post-title post-date post-body post-signature post-tags hashtag mention task done footnotes " +
-	"footnote-ref footnote-backref math-failed font-serif font-sans font-mono font-wrap font-code")
+	"footnote-ref footnote-backref chroma math-failed font-serif font-sans font-mono font-wrap font-code")
 
 func TestPromisedClassesExist(t *testing.T) {
 	t.Parallel()

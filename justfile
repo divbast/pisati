@@ -287,8 +287,9 @@ fe-build:
 
 # The generated code is committed: templ's pages from each .templ file,
 # sqlc's queries from internal/store, the icons from lucide-static, and
-# Temml's files from temml, both of which just setup installs. The templ
-# and sqlc commands are exactly those Renovate may run to regenerate them.
+# Temml's files from temml, both of which just setup installs, and the
+# stylesheet of highlighted code from chroma's styles. The templ and sqlc
+# commands are exactly those Renovate may run to regenerate them.
 
 # Regenerate every generated file from its source
 generate:
@@ -296,6 +297,7 @@ generate:
     go tool -modfile=tools/go.mod sqlc generate
     go run ./cmd/genicons
     go run ./cmd/gentemml
+    go run ./cmd/genchroma
 
 # git diff sees only tracked files, so a generated file never added is
 # looked for apart, under the paths generators write to. Any change to a
@@ -310,7 +312,7 @@ generate-check:
         echo "generate-check: the generated files above differ from their sources; run just generate and commit what it writes" >&2
         exit 1
     fi
-    untracked=$(git ls-files --others --exclude-standard -- '*_templ.go' internal/web/icons internal/store/storedb internal/maths)
+    untracked=$(git ls-files --others --exclude-standard -- '*_templ.go' internal/web/icons internal/store/storedb internal/maths web/css/code.css)
     if [[ -n "${untracked}" ]]; then
         printf 'generate-check: generated, but not committed:\n%s\n' "${untracked}" >&2
         exit 1

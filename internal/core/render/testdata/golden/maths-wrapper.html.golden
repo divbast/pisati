@@ -2,7 +2,7 @@
 <!-- summary: Inline a<b, display \sum x, a failure fail, and a fence: e^{i\pi} In a link: x, in an image: y. -->
 <!-- tags:  -->
 <!-- mentions:  -->
-<!-- needs: maths=true styles=false frames=[] media=[] -->
+<!-- needs: maths=true code=false styles=false frames=[] media=[] -->
 <!-- signature hidden: false; maths failed: 1 -->
 <p>Inline <span class="math-box"><math display="inline"><mtext>a&lt;b</mtext></math></span>, display <span class="math-box"><math display="block"><mtext>\sum x</mtext></math></span>, a failure <code class="math-failed">fail</code>, and a fence:</p>
 <div class="math-box"><math display="block"><mtext>e^{i\pi}</mtext></math></div>

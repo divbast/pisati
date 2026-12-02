@@ -2,7 +2,7 @@
 <!-- summary: A heading A paragraph with emphasis, strong, code and a line break. A quote one two a b an image -->
 <!-- tags:  -->
 <!-- mentions:  -->
-<!-- needs: maths=false styles=false frames=[] media=[] -->
+<!-- needs: maths=false code=true styles=false frames=[] media=[] -->
 <!-- signature hidden: false; maths failed: 0 -->
 <h1 id="u-aebagbaf-a-heading">A heading</h1>
 <p>A paragraph with <em>emphasis</em>, <strong>strong</strong>, <code>code</code> and a line<br/>
@@ -21,6 +21,6 @@ break.</p>
 <hr/>
 <pre><code>indented code
 </code></pre>
-<pre><code class="language-go">fenced &lt;code&gt;
-</code></pre>
+<pre class="chroma"><code><span class="line"><span class="cl"><span class="nx">fenced</span><span class="w"> </span><span class="p">&lt;</span><span class="nx">code</span><span class="p">&gt;</span><span class="w">
+</span></span></span></code></pre>
 <p><img referrerpolicy="no-referrer" src="https://e.org/i.png" alt="an image" title="its title"/></p>

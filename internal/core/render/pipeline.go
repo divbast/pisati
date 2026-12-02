@@ -93,12 +93,11 @@ func newLineParser() parser.Parser { //nolint:ireturn // goldmark's parser.New r
 
 // newBodyRenderer returns goldmark's HTML renderer with raw HTML written
 // as it is, since cleaning follows; GFM's tables with align attributes,
-// as the safe set has no style; strikethrough; footnotes; and the core's
-// own nodes and task list items.
-//
-// Code blocks are written by goldmark's own renderer: the highlighter
-// plugs its renderer for ast.KindCodeBlock in here.
-func newBodyRenderer() html.Renderer { //nolint:ireturn // goldmark's html.New returns its Renderer interface
+// as the safe set has no style; strikethrough; footnotes; the core's own
+// nodes and task list items; and code blocks written by h.
+func newBodyRenderer(h highlighter) html.Renderer { //nolint:ireturn // goldmark's html.New returns its Renderer interface
+	nodes := coreNodeRenderers(html.NodeRendererFunc(renderParagraph))
+	nodes[ast.KindCodeBlock] = html.NodeRendererFunc(h.render)
 	return html.New(
 		html.WithUnsafe(),
 		html.WithExtensions(
@@ -106,7 +105,7 @@ func newBodyRenderer() html.Renderer { //nolint:ireturn // goldmark's html.New r
 			extension.NewStrikethroughHTMLRenderer(),
 			extension.NewFootnoteHTMLRenderer(),
 		),
-		html.WithNodeRenderers(coreNodeRenderers(html.NodeRendererFunc(renderParagraph))),
+		html.WithNodeRenderers(nodes),
 	)
 }
 
@@ -143,9 +142,10 @@ func renderLineParagraph(w io.Writer, _ []byte, n ast.Node, entering bool, _ ren
 }
 
 // walk is step (2): one pass over a parsed text that records its tags,
-// mentions and whether it hides its signature, gives its headings their
-// IDs, turns a hashtag or mention inside a link back into text, and
-// replaces each maths node with a placeholder.
+// mentions, whether it hides its signature and whether it holds a block
+// the highlighter colours, gives its headings their IDs, turns a hashtag
+// or mention inside a link back into text, and replaces each maths node
+// with a placeholder.
 type walk struct {
 	source   []byte
 	base     BasePath
@@ -158,6 +158,7 @@ type walk struct {
 	mentions    []Mention
 	mentionKeys map[string]bool
 	nosig       bool
+	code        bool
 }
 
 // newWalk returns a walk over source, whose hashtags link under base and
@@ -216,6 +217,10 @@ func (w *walk) node(n ast.Node, p place) {
 		id := w.headings.next(tidy(b.String()))
 		n.SetAttribute("id", text.NewMultiLineValueFromString(id, text.IdentityDecoder))
 		w.children(n, p)
+	case *ast.CodeBlock:
+		if _, ok := lexerOf(n, w.source); ok {
+			w.code = true
+		}
 	case *ast.Link, *ast.Image:
 		w.children(n, insideLink)
 	default:

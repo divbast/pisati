@@ -24,7 +24,8 @@ func (o Origin) String() string { return o.s }
 // Needs is what the page showing a post needs beyond its own: the maths
 // stylesheet and fonts, the highlighting stylesheet, inline styles, and
 // the origins its frames and its media load from, each sorted and once.
-// Code is set by the code highlighter; nothing sets it yet.
+// Code is set when the highlighter colours a block of the post's own
+// Markdown, never by a class its writer wrote.
 type Needs struct {
 	Maths, Code, Styles bool
 	Frames, Media       []Origin

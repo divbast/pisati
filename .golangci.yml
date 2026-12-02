@@ -182,6 +182,10 @@ linters:
             - golang.org/x/net/html/atom$ # the element names x/net/html's parser compares
             - github.com/tdewolff/parse/v2$ # the input tdewolff's CSS parser reads
             - github.com/tdewolff/parse/v2/css$ # reads a style attribute's declarations, as a browser does
+            # chroma, which highlights fenced code: exactly these three packages
+            - github.com/alecthomas/chroma/v3$ # the token types, the lexer interface and the style the formatter takes
+            - github.com/alecthomas/chroma/v3/lexers$ # finds a fence's lexer by its language's name, alias or file extension
+            - github.com/alecthomas/chroma/v3/formatters/html$ # writes the tokens as spans with classes, never a style attribute
           deny:
             - pkg: context
               desc: the core takes no context
@@ -298,6 +302,7 @@ linters:
             - "!**/internal/core/**"
             - "!**/internal/maths/**"
             - "!**/cmd/genicons/**"
+            - "!**/cmd/genchroma/**"
           allow:
             - $gostd
             - github.com/divbast/pisati
@@ -365,6 +370,7 @@ linters:
             - $test
             - "!**/internal/maths/**"
             - "!**/cmd/genicons/**"
+            - "!**/cmd/genchroma/**"
           allow:
             - $gostd
             - github.com/divbast/pisati
@@ -414,6 +420,36 @@ linters:
             - go/parser
             - go/token
             - github.com/divbast/pisati/cmd/genicons/internal/icongen$
+            - go.uber.org/goleak
+        # cmd/genchroma writes web/css/code.css from two of chroma's styles.
+        # These two rules allow chroma's root package, whose styles and
+        # colours it reads, and its styles package, which holds github and
+        # github-dark, there alone; the shell and tests rules leave it out,
+        # as they would refuse chroma. Between them they cover every Go file
+        # under cmd/genchroma, at any depth.
+        genchroma:
+          list-mode: strict
+          files:
+            - "**/cmd/genchroma/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/alecthomas/chroma/v3$
+            - github.com/alecthomas/chroma/v3/styles$
+            - github.com/divbast/pisati/cmd/genchroma/internal/chromagen$
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        genchroma-tests:
+          list-mode: strict
+          files:
+            - "**/cmd/genchroma/*_test.go"
+            - "**/cmd/genchroma/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/alecthomas/chroma/v3$
+            - github.com/alecthomas/chroma/v3/styles$
+            - github.com/divbast/pisati/cmd/genchroma/internal/chromagen$
             - go.uber.org/goleak
     gosec:
       excludes:

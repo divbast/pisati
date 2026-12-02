@@ -2,6 +2,6 @@
 <!-- summary: This is the first sentence. This is the second. -->
 <!-- tags:  -->
 <!-- mentions:  -->
-<!-- needs: maths=false styles=false frames=[] media=[] -->
+<!-- needs: maths=false code=false styles=false frames=[] media=[] -->
 <!-- signature hidden: false; maths failed: 0 -->
 <p>This is the first sentence. This is the second.</p>

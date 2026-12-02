@@ -11,7 +11,7 @@ func PromisedClasses() []string {
 	return []string{
 		"blog-area", "blog-header", "blog-title", "blog-description", "blog-menu", "post", "post-header",
 		"post-title", "post-date", "post-body", "post-signature", "post-tags", "hashtag", "mention", "task", "done",
-		"footnotes", "footnote-ref", "footnote-backref", "math-failed", "font-serif", "font-sans", "font-mono",
+		"footnotes", "footnote-ref", "footnote-backref", "chroma", "math-failed", "font-serif", "font-sans", "font-mono",
 		"font-wrap", "font-code",
 	}
 }

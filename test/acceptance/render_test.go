@@ -30,16 +30,23 @@ const mathsText = "Euler's identity, $e^{i\\pi}+1=0$, and water:\n\n" +
 const mathsTitle = "Euler and water"
 
 // What a preview that draws maths holds: a MathML element whose
-// annotation keeps the TeX it was drawn from, and the link to the maths
-// stylesheet, under the address of its set of files.
+// annotation keeps the TeX it was drawn from, for each formula, and the
+// link to the maths stylesheet, under the address of its set of files.
+// Its tags are what highlighted code's text is read without, as the
+// highlighter puts each token in a span of its own.
 var (
 	mathDrawn   = regexp.MustCompile(`(?s)<math[ >].*?<annotation encoding="application/x-tex">.*?</math>`)
+	anyTag      = regexp.MustCompile(`<[^>]*>`)
 	mathsLinked = regexp.MustCompile(`<link[^>]*href="(/static/maths/[0-9a-f]{16}/temml\.css)"`)
 	fontOfMaths = regexp.MustCompile(`url\(\s*['"]?([^'")]+\.woff2)['"]?\s*\)`)
 )
 
 // mathsFontCount is how many fonts the maths stylesheet loads.
 const mathsFontCount = 2
+
+// formulaCount is how many formulas mathsText holds: the inline identity
+// and the display formula with \ce.
+const formulaCount = 2
 
 // immutableCaching is the Cache-Control of every maths file: kept for
 // good, since a changed file is served under a new address.
@@ -66,14 +73,16 @@ func mathsOn(ctx context.Context, tb testing.TB, checks *harness.Checks, v *visi
 }
 
 // drawsMaths checks that page, the preview of the post mathsText wrote
-// on a blog with maths on, what names, draws its maths, and holds no
-// style attribute; and returns the address of the maths stylesheet it
-// links, and whether it links one.
+// on a blog with maths on, what names, draws both its formulas,
+// highlights its fenced code, and holds no style attribute; and returns
+// the address of the maths stylesheet it links, and whether it links one.
 func drawsMaths(tb testing.TB, checks *harness.Checks, what, page string) (string, bool) {
 	tb.Helper()
-	checks.True(what+" draws the maths as MathML that keeps its TeX", mathDrawn.MatchString(page), harness.Clip(page))
+	harness.Equal(checks, what+" draws both formulas as MathML that keeps its TeX", formulaCount,
+		len(mathDrawn.FindAllString(page, -1)))
 	harness.Contains(tb, what+" shows the title", mathsTitle, page)
-	harness.Contains(tb, what+" shows the fenced code", "func main() {}", page)
+	harness.Contains(tb, what+" highlights the fenced code", `<pre class="chroma">`, page)
+	harness.Contains(tb, what+" shows the fenced code", "func main() {}", anyTag.ReplaceAllString(page, ""))
 	harness.Lacks(tb, what+" holds no style attribute", "style=", page)
 	m := mathsLinked.FindStringSubmatch(page)
 	checks.True(what+" links the maths stylesheet", m != nil, "")
@@ -109,8 +118,8 @@ func scriptSrc(csp string) (string, bool) {
 // blog its set-up made, turn maths on there, and write a draft with
 // inline maths, an mhchem formula and a fenced block of Go, through the
 // pad's plain form and its Preview button. The preview answers 200,
-// draws the maths as MathML that keeps its TeX in an annotation, holds no
-// style attribute, and is served under a policy whose script-src never
+// draws both formulas as MathML that keeps its TeX in an annotation,
+// highlights the Go in chroma's classes, holds no style attribute, and is served under a policy whose script-src never
 // allows inline script. The maths stylesheet it links, and both fonts
 // that stylesheet loads, answer 200, kept for good.
 func TestPostRendersInTheImage(t *testing.T) {
@@ -212,7 +221,7 @@ func drawnInside(ctx context.Context, tb testing.TB, checks *harness.Checks, p *
 		return errNotDrawn
 	}
 	sheet, ok := drawsMaths(tb, checks, "the preview, on a network with no route out,", page)
-	if !ok || !mathDrawn.MatchString(page) {
+	if !ok || len(mathDrawn.FindAllString(page, -1)) != formulaCount {
 		return errNotDrawn
 	}
 	css, ok := get("the maths stylesheet, through the probe,", sheet)

@@ -2,7 +2,7 @@
 <!-- summary: Hello, World! Hello, World! سلام دنیا 日本語の見出し Emphasis and a link !!! Hello, World! {#custom} -->
 <!-- tags: custom=custom -->
 <!-- mentions:  -->
-<!-- needs: maths=false styles=false frames=[] media=[] -->
+<!-- needs: maths=false code=false styles=false frames=[] media=[] -->
 <!-- signature hidden: false; maths failed: 0 -->
 <h1 id="u-aebagbaf-hello-world">Hello, World!</h1>
 <h2 id="u-aebagbaf-hello-world-1">Hello, World!</h2>
