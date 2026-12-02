@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,7 +62,8 @@ const (
 	// queued when the embed-host list changes.
 	RerenderEmbeds RerenderScope = "embeds"
 	// RerenderPost is every revision of a post, ID: queued when it moves
-	// to another blog.
+	// to another blog, and when a save or another scope's try left a span
+	// of its maths undrawn for a reason that passes.
 	RerenderPost RerenderScope = "post"
 )
 
@@ -158,7 +160,10 @@ func queueRerender(ctx context.Context, tx *sql.Tx, j Jobs, a RerenderArgs) erro
 // again from the same place, after RerenderRetryDelay, doubling, at most
 // RerenderMaxRetries times; after that the job goes on past it, as the
 // change queued a job of its own. A row whose stored render is fresh for
-// its new inputs, as a save stores one, is done.
+// its new inputs, as a save stores one, is done. A revision whose maths
+// was left undrawn for a reason that passes is stored as drawn; a post's
+// job is then tried again as for a changed row, and any other scope's
+// queues that post's job.
 // A blog's CSS is rewritten again when the role it was rewritten for gives
 // another trust than its writer's.
 type RerenderWorker struct {
@@ -207,6 +212,7 @@ type revisionFields = struct {
 	Font         string
 	Lang         string
 	Dir          string
+	PostID       int64
 	PostPublicID string
 	BlogName     string
 	Maths        int64
@@ -396,12 +402,24 @@ func (r *Renderer) rerender(ctx context.Context, a RerenderArgs, retries int) er
 		if err != nil {
 			return err
 		}
+		// A render whose maths was left undrawn for a reason that passes
+		// is stored as drawn, as a save stores one, and its post's own job
+		// draws it again: a wider scope's next try would no longer find it,
+		// and would draw its whole batch again.
+		if a.Scope != RerenderPost {
+			for _, post := range transientPosts(revs) {
+				if err := queueRerender(ctx, tx, jobs.Running{}, RerenderArgs{Scope: RerenderPost, ID: post}); err != nil {
+					return err
+				}
+			}
+		}
 		// A render dropped because its inputs changed, and stale for them,
-		// or one whose maths was left undrawn for a reason that passes, is
-		// drawn again by this same job, from the same place, a bounded
-		// number of times; past them, the change's own job, or the next
-		// change, draws it.
-		again = ((stale || anyTransient(revs)) && retries < RerenderMaxRetries) || (more && next == a)
+		// or, in a post's job, one whose maths was left undrawn for a
+		// reason that passes, is drawn again by this same job, from the
+		// same place, a bounded number of times; past them, the change's
+		// own job, or the next change, draws it.
+		retry := stale || (a.Scope == RerenderPost && anyTransient(revs))
+		again = (retry && retries < RerenderMaxRetries) || (more && next == a)
 		if more && !again {
 			if err := queueRerender(ctx, tx, jobs.Running{}, next); err != nil {
 				return err
@@ -466,6 +484,18 @@ func anyTransient(revs []renderedRevision) bool {
 		}
 	}
 	return false
+}
+
+// transientPosts returns the internal IDs of the posts of revs whose
+// maths was left undrawn for a reason that passes, each once, in order.
+func transientPosts(revs []renderedRevision) []int64 {
+	var out []int64
+	for _, r := range revs {
+		if r.maths == mathsTransient && !slices.Contains(out, r.in.PostID) {
+			out = append(out, r.in.PostID)
+		}
+	}
+	return out
 }
 
 // nextTry returns where the try after one with arguments a, which read

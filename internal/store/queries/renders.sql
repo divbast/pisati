@@ -53,13 +53,14 @@ DELETE FROM working_renders WHERE post_id = ?;
 -- name: StaleRevisionInputs :many
 -- StaleRevisionInputs returns at most most of the revisions above after
 -- that a renderer older than version rendered, or one with libraries
--- other than fingerprint names, in order of their IDs,
--- each with what renders it: its text, its post's public ID, its blog's
--- name and maths switch, and its writer's role. These queries walk the
+-- other than fingerprint names, in order of their IDs, each with what
+-- renders it: its text, its post's ID and public ID, its blog's name and
+-- maths switch, and its writer's role; the post's ID is for the job that
+-- draws that post again. These queries walk the
 -- revisions by their IDs, joined in that order (CROSS JOIN), so that no
 -- batch sorts every revision that matches: a job reads each row above
 -- its first cursor once in all.
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
@@ -74,7 +75,7 @@ LIMIT sqlc.arg(most);
 -- UserRevisionInputs returns at most most of the revisions above after
 -- of the posts of the account user_id's blogs, in order of their IDs,
 -- with what renders each, as StaleRevisionInputs does.
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
@@ -88,7 +89,7 @@ LIMIT sqlc.arg(most);
 -- BlogRevisionInputs returns at most most of the revisions above after
 -- of the posts of the blog blog_id, in order of their IDs, with what
 -- renders each, as StaleRevisionInputs does.
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
@@ -102,7 +103,7 @@ LIMIT sqlc.arg(most);
 -- SafeRevisionInputs returns at most most of the revisions above after
 -- whose writer has the role user, and so the safe set, in order of their
 -- IDs, with what renders each, as StaleRevisionInputs does.
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
@@ -116,7 +117,7 @@ LIMIT sqlc.arg(most);
 -- PostRevisionInputs returns at most most of the revisions above after
 -- of the post post_id, in order of their IDs, with what renders each, as
 -- StaleRevisionInputs does.
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
@@ -187,7 +188,7 @@ LIMIT sqlc.arg(most);
 -- RevisionInputByID returns the revision id with what renders it, as
 -- StaleRevisionInputs does: a write transaction's check that a render's
 -- inputs still hold.
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id

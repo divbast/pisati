@@ -177,7 +177,7 @@ func (q *Queries) BlogRenderMade(ctx context.Context, id int64) (BlogRenderMadeR
 }
 
 const blogRevisionInputs = `-- name: BlogRevisionInputs :many
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
@@ -200,6 +200,7 @@ type BlogRevisionInputsRow struct {
 	Font         string
 	Lang         string
 	Dir          string
+	PostID       int64
 	PostPublicID string
 	BlogName     string
 	Maths        int64
@@ -224,6 +225,7 @@ func (q *Queries) BlogRevisionInputs(ctx context.Context, arg BlogRevisionInputs
 			&i.Font,
 			&i.Lang,
 			&i.Dir,
+			&i.PostID,
 			&i.PostPublicID,
 			&i.BlogName,
 			&i.Maths,
@@ -285,7 +287,7 @@ func (q *Queries) DeleteWorkingRender(ctx context.Context, postID int64) error {
 }
 
 const postRevisionInputs = `-- name: PostRevisionInputs :many
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
@@ -308,6 +310,7 @@ type PostRevisionInputsRow struct {
 	Font         string
 	Lang         string
 	Dir          string
+	PostID       int64
 	PostPublicID string
 	BlogName     string
 	Maths        int64
@@ -332,6 +335,7 @@ func (q *Queries) PostRevisionInputs(ctx context.Context, arg PostRevisionInputs
 			&i.Font,
 			&i.Lang,
 			&i.Dir,
+			&i.PostID,
 			&i.PostPublicID,
 			&i.BlogName,
 			&i.Maths,
@@ -351,7 +355,7 @@ func (q *Queries) PostRevisionInputs(ctx context.Context, arg PostRevisionInputs
 }
 
 const revisionInputByID = `-- name: RevisionInputByID :one
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
@@ -366,6 +370,7 @@ type RevisionInputByIDRow struct {
 	Font         string
 	Lang         string
 	Dir          string
+	PostID       int64
 	PostPublicID string
 	BlogName     string
 	Maths        int64
@@ -384,6 +389,7 @@ func (q *Queries) RevisionInputByID(ctx context.Context, id int64) (RevisionInpu
 		&i.Font,
 		&i.Lang,
 		&i.Dir,
+		&i.PostID,
 		&i.PostPublicID,
 		&i.BlogName,
 		&i.Maths,
@@ -479,7 +485,7 @@ func (q *Queries) SafeBlogInputs(ctx context.Context, arg SafeBlogInputsParams) 
 }
 
 const safeRevisionInputs = `-- name: SafeRevisionInputs :many
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
@@ -501,6 +507,7 @@ type SafeRevisionInputsRow struct {
 	Font         string
 	Lang         string
 	Dir          string
+	PostID       int64
 	PostPublicID string
 	BlogName     string
 	Maths        int64
@@ -525,6 +532,7 @@ func (q *Queries) SafeRevisionInputs(ctx context.Context, arg SafeRevisionInputs
 			&i.Font,
 			&i.Lang,
 			&i.Dir,
+			&i.PostID,
 			&i.PostPublicID,
 			&i.BlogName,
 			&i.Maths,
@@ -732,7 +740,7 @@ func (q *Queries) StaleRenders(ctx context.Context, arg StaleRendersParams) ([]S
 }
 
 const staleRevisionInputs = `-- name: StaleRevisionInputs :many
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
@@ -757,6 +765,7 @@ type StaleRevisionInputsRow struct {
 	Font         string
 	Lang         string
 	Dir          string
+	PostID       int64
 	PostPublicID string
 	BlogName     string
 	Maths        int64
@@ -765,9 +774,10 @@ type StaleRevisionInputsRow struct {
 
 // StaleRevisionInputs returns at most most of the revisions above after
 // that a renderer older than version rendered, or one with libraries
-// other than fingerprint names, in order of their IDs,
-// each with what renders it: its text, its post's public ID, its blog's
-// name and maths switch, and its writer's role. These queries walk the
+// other than fingerprint names, in order of their IDs, each with what
+// renders it: its text, its post's ID and public ID, its blog's name and
+// maths switch, and its writer's role; the post's ID is for the job that
+// draws that post again. These queries walk the
 // revisions by their IDs, joined in that order (CROSS JOIN), so that no
 // batch sorts every revision that matches: a job reads each row above
 // its first cursor once in all.
@@ -791,6 +801,7 @@ func (q *Queries) StaleRevisionInputs(ctx context.Context, arg StaleRevisionInpu
 			&i.Font,
 			&i.Lang,
 			&i.Dir,
+			&i.PostID,
 			&i.PostPublicID,
 			&i.BlogName,
 			&i.Maths,
@@ -877,7 +888,7 @@ func (q *Queries) UserBlogInputs(ctx context.Context, arg UserBlogInputsParams) 
 }
 
 const userRevisionInputs = `-- name: UserRevisionInputs :many
-SELECT r.id, r.body, r.font, r.lang, r.dir, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
+SELECT r.id, r.body, r.font, r.lang, r.dir, r.post_id, p.public_id AS post_public_id, b.name AS blog_name, b.maths,
     u.role AS writer_role
 FROM revisions AS r
 CROSS JOIN posts AS p ON p.id = r.post_id
@@ -900,6 +911,7 @@ type UserRevisionInputsRow struct {
 	Font         string
 	Lang         string
 	Dir          string
+	PostID       int64
 	PostPublicID string
 	BlogName     string
 	Maths        int64
@@ -924,6 +936,7 @@ func (q *Queries) UserRevisionInputs(ctx context.Context, arg UserRevisionInputs
 			&i.Font,
 			&i.Lang,
 			&i.Dir,
+			&i.PostID,
 			&i.PostPublicID,
 			&i.BlogName,
 			&i.Maths,

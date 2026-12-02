@@ -100,6 +100,52 @@ func TestTransientMathsFailureRetriesTheRerender(t *testing.T) {
 	}
 }
 
+// TestTransientMathsFailureInAWideScopeQueuesThePost: a try of any scope
+// but a post's whose maths the engine could not draw for a reason that
+// passes queues the job that draws that post again, as a save does, and
+// ends, rather than drawing its whole batch again. It runs outside a
+// synctest bubble, so that the engine's budget passes.
+func TestTransientMathsFailureInAWideScopeQueuesThePost(t *testing.T) {
+	for _, scope := range []app.RerenderScope{app.RerenderStale, app.RerenderUser, app.RerenderBlog, app.RerenderEmbeds} {
+		t.Run(string(scope), func(t *testing.T) {
+			t.Parallel()
+			s, _ := newStore(t)
+			lee := addWriter(t, s, "lee", account.RoleUser, render.MathsOn)
+			post, _ := addPost(t, s, lee)
+			addRevisions(t, s, post, 2, "Maths: $x$", 0, account.RoleUser)
+			r, _ := newRendererOf(t, s, testFingerprint(), noTimeEngineOptions())
+			jc := newRerenderJobs(t, s, r)
+			args := app.RerenderArgs{Scope: scope}
+			switch scope {
+			case app.RerenderUser:
+				args.ID = lee.user
+			case app.RerenderBlog:
+				args.ID = lee.blog
+			case app.RerenderStale, app.RerenderEmbeds, app.RerenderPost:
+			}
+			queue(t, s, jc, args)
+			runJobs(t, jc, 2*time.Second)
+			var wide, posts []rerenderJob
+			for _, j := range rerenderJobs(t, s) {
+				switch {
+				case j.args.Scope == scope:
+					wide = append(wide, j)
+				case j.args == app.RerenderArgs{Scope: app.RerenderPost, ID: post}:
+					posts = append(posts, j)
+				default:
+					t.Errorf("the job %+v, want only the %s job and the post's", j, scope)
+				}
+			}
+			if len(wide) != 1 || wide[0].state != "completed" {
+				t.Errorf("%s jobs %+v, want the one, completed, not tried again", scope, wide)
+			}
+			if len(posts) != 1 {
+				t.Errorf("the post's jobs %+v, want one", posts)
+			}
+		})
+	}
+}
+
 // TestTransientMathsFailureInAPreviewIsNotKept: a preview whose maths the
 // engine could not draw for a reason that passes is served, its TeX
 // shown, and not kept, so the next preview draws it again.
