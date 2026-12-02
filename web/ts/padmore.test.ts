@@ -209,6 +209,19 @@ it("removes a new post's copy once the post is named", async () => {
   expect(f.store.get(copyKey)).toContain("one two");
 });
 
+it("leaves another tab's new post where it is when this one's is named", async () => {
+  render("new");
+  enhancePad(document, f.browser);
+  const theirs = JSON.stringify({ version: "", title: "", text: "Theirs.", tab: "another" });
+  f.store.set(newCopyKey, theirs);
+  f.answer = () => json(200, { version: 1, saved: "1 December 2026, 10:01 UTC", post });
+  type("Mine.");
+  await vi.advanceTimersByTimeAsync(autosaveDelay);
+  expect(f.urls).toEqual([`/posts/${post}/edit`]);
+  expect(f.store.get(newCopyKey)).toBe(theirs);
+  expect(f.store.has(copyKey)).toBe(false);
+});
+
 it("sends a new post's copy on the version a 409 gave, once the writer keeps it", async () => {
   render("new");
   f.answer = () =>

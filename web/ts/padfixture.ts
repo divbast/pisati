@@ -224,6 +224,9 @@ export class Fake {
     }
   }
 
+  // How many tabs' browsers this fixture has given: each has its own ID.
+  private tabs = 0;
+
   private readonly requestLock: RequestLock = (_name, options, held) => {
     if (!this.lockHeld) {
       this.lockHeld = true;
@@ -275,6 +278,7 @@ export class Fake {
     return {
       post: (url, body, timeout) => this.posted(url, body, timeout),
       store: this.storage(),
+      tab: `tab-${String(++this.tabs)}`,
       online: () => this.online,
       onOnline: (listener) => {
         this.onOnline.push(listener);

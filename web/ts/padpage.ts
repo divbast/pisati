@@ -142,9 +142,9 @@ class Pad {
     this.resend.stop();
   }
 
-  /** Keeps sent in the browser as this tab's copy. */
+  /** Keeps sent in the browser as this tab's copy, a new post's marked as this tab's. */
   private hold(sent: Copy): void {
-    keep(this.browser.store, this.key(), sent);
+    keep(this.browser.store, this.key(), sent, this.post === "" ? this.browser.tab : undefined);
     this.held = sent;
   }
 
@@ -240,7 +240,7 @@ class Pad {
     const before = this.key();
     this.post = post;
     moveForm(this.form, post);
-    moveCopy(this.browser.store, before, this.key());
+    moveCopy(this.browser.store, before, this.key(), this.browser.tab);
     this.browser.replaceURL(`/posts/${post}/edit`);
     this.lock();
   }

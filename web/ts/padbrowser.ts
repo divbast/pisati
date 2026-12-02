@@ -38,13 +38,15 @@ export type RequestLock = (
 /**
  * What the pad needs of the browser: how a save is posted, its body a
  * URL-encoded form, as the server reads one, ending with an error when no
- * answer comes within timeout ms; its storage;
- * whether it is online, and to be told when it comes back; how the
- * address shown is replaced; its locks; and the channel between its tabs.
+ * answer comes within timeout ms; its storage, and an ID of this tab's
+ * own, which no other tab has; whether it is online, and to be told when
+ * it comes back; how the address shown is replaced; its locks; and the
+ * channel between its tabs.
  */
 export interface PadBrowser {
   readonly post: (url: string, body: string, timeout: number) => Promise<Response>;
   readonly store: Store;
+  readonly tab: string;
   readonly online: () => boolean;
   readonly onOnline: (listener: () => void) => void;
   readonly replaceURL: (path: string) => void;
@@ -117,6 +119,7 @@ export function browserPad(): PadBrowser {
         signal: AbortSignal.timeout(timeout),
       }),
     store: browserStore(),
+    tab: crypto.randomUUID(),
     online: () => navigator.onLine,
     onOnline: (listener) => {
       globalThis.addEventListener("online", listener);

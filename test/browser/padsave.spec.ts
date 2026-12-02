@@ -151,3 +151,47 @@ test("another account's kept new post is never offered", async ({ page }) => {
   await expect(keptNotice(page)).toBeHidden();
   await expect(page.locator("#text")).toHaveValue("");
 });
+
+test("a new post's first save never takes another tab's kept new post", async ({
+  page,
+  context,
+}) => {
+  const { blog } = await signedInWriter(page);
+  await page.goto(`/blogs/${blog}/write`);
+  await loaded(page);
+  const account = await page.locator("form[data-pad]").getAttribute("data-account");
+  const key = `pisati-pad:new:${account ?? ""}`;
+  // Two new-post pads of one account, both open before either keeps a copy.
+  const other = await context.newPage();
+  await other.goto(`/blogs/${blog}/write`);
+  await loaded(other);
+  // The other tab's saves fail, so it keeps its new post in the browser.
+  await other.route("**/autosave", async (route: Readonly<Route>) => {
+    await route.abort();
+  });
+  await other.locator("#post-title").fill("Kept elsewhere");
+  await other.locator("#text").fill("The other tab's text.");
+  await expect(status(other)).toHaveText(keptOffline);
+  await expect
+    .poll(() => page.evaluate((k) => localStorage.getItem(k), key))
+    .toContain("The other tab's text.");
+  // This tab's first save goes through, and names its post.
+  await page.locator("#post-title").fill("Mine");
+  await page.locator("#text").fill("This tab's own text.");
+  await expect(status(page)).toHaveText(savedLine);
+  await expect(page).toHaveURL(/\/posts\/[a-z2-7]+\/edit$/u);
+  const id = /\/posts\/([a-z2-7]+)\/edit$/u.exec(page.url())?.[1] ?? "";
+  expect(await copyOf(page, id), "this post's copy").toBeNull();
+  // This post's pad shows its own text, never the other tab's.
+  await page.reload();
+  await loaded(page);
+  await expect(page.locator("#post-title")).toHaveValue("Mine");
+  await expect(page.locator("#text")).toHaveValue("This tab's own text.");
+  // The other tab's copy is still offered on a new-post pad.
+  await page.goto(`/blogs/${blog}/write`);
+  await loaded(page);
+  await keptNotice(page).getByRole("button", { name: "Use it" }).click();
+  await expect(page.locator("#post-title")).toHaveValue("Kept elsewhere");
+  await expect(page.locator("#text")).toHaveValue("The other tab's text.");
+  await other.unrouteAll({ behavior: "ignoreErrors" });
+});
