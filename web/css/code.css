@@ -10,8 +10,9 @@
  * the light scheme and github-dark's in the dark one, in one light-dark().
  * Plain code's light colour is GitHub's text colour, which github leaves
  * unset, and NameBuiltinPseudo's light colour is darkened to reach 4.5:1.
- * Whitespace draws nothing, so it has no rule. These rules reach inside a post's body, as base element styles do, since the
- * post's own render writes the classes.
+ * Whitespace draws nothing, so it has no rule. These rules reach inside
+ * a post's body, as base element styles do, since the post's own render
+ * writes the classes.
  */
 @layer components {
   .chroma {
@@ -127,7 +128,7 @@
 
   /* NameBuiltinPseudo */
   .chroma .bp {
-    color: light-dark(oklch(55.1% 0.01899 251), oklch(94.25% 0.01105 243.7));
+    color: light-dark(oklch(54.96% 0.01899 251), oklch(94.25% 0.01105 243.7));
   }
 
   /* NameVariable */

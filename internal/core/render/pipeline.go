@@ -94,10 +94,11 @@ func newLineParser() parser.Parser { //nolint:ireturn // goldmark's parser.New r
 // newBodyRenderer returns goldmark's HTML renderer with raw HTML written
 // as it is, since cleaning follows; GFM's tables with align attributes,
 // as the safe set has no style; strikethrough; footnotes; the core's own
-// nodes and task list items; and code blocks written by h.
-func newBodyRenderer(h highlighter) html.Renderer { //nolint:ireturn // goldmark's html.New returns its Renderer interface
+// nodes and task list items; and code blocks as the walk highlighted
+// them, or plain.
+func newBodyRenderer() html.Renderer { //nolint:ireturn // goldmark's html.New returns its Renderer interface
 	nodes := coreNodeRenderers(html.NodeRendererFunc(renderParagraph))
-	nodes[ast.KindCodeBlock] = html.NodeRendererFunc(h.render)
+	nodes[ast.KindCodeBlock] = html.NodeRendererFunc(renderCodeBlock)
 	return html.New(
 		html.WithUnsafe(),
 		html.WithExtensions(
@@ -142,10 +143,10 @@ func renderLineParagraph(w io.Writer, _ []byte, n ast.Node, entering bool, _ ren
 }
 
 // walk is step (2): one pass over a parsed text that records its tags,
-// mentions, whether it hides its signature and whether it holds a block
-// the highlighter colours, gives its headings their IDs, turns a hashtag
-// or mention inside a link back into text, and replaces each maths node
-// with a placeholder.
+// mentions, whether it hides its signature and whether it highlighted a
+// block, gives its headings their IDs, highlights each fenced block it
+// can while its budget lasts, turns a hashtag or mention inside a link
+// back into text, and replaces each maths node with a placeholder.
 type walk struct {
 	source   []byte
 	base     BasePath
@@ -159,6 +160,16 @@ type walk struct {
 	mentionKeys map[string]bool
 	nosig       bool
 	code        bool
+
+	// highlight highlights code blocks, within budget; with a zero
+	// highlight, the walk highlights none.
+	highlight highlighting
+}
+
+// highlighting is a highlighter and the budget it highlights within.
+type highlighting struct {
+	h      highlighter
+	budget *budget
 }
 
 // newWalk returns a walk over source, whose hashtags link under base and
@@ -218,9 +229,7 @@ func (w *walk) node(n ast.Node, p place) {
 		n.SetAttribute("id", text.NewMultiLineValueFromString(id, text.IdentityDecoder))
 		w.children(n, p)
 	case *ast.CodeBlock:
-		if _, ok := lexerOf(n, w.source); ok {
-			w.code = true
-		}
+		w.highlightBlock(n)
 	case *ast.Link, *ast.Image:
 		w.children(n, insideLink)
 	default:
@@ -243,6 +252,25 @@ func (w *walk) placeMaths(n ast.Node, m mathsNode) {
 	}
 	w.spans = append(w.spans, placedSpan{span: MathSpan{TeX: m.MathTeX(), Mode: mode}, tag: tag, block: block})
 	n.Parent().ReplaceChild(n, newPlaceholder(n, class))
+}
+
+// highlightBlock leaves code block n's highlighted HTML in its
+// highlightedAttr, when its language is one chroma knows and the budget
+// lasts; else n stays plain.
+func (w *walk) highlightBlock(n *ast.CodeBlock) {
+	if w.highlight.budget == nil {
+		return
+	}
+	l, ok := lexerOf(n, w.source)
+	if !ok {
+		return
+	}
+	out, ok := w.highlight.h.highlight(l, n.Value.Str(w.source), w.highlight.budget)
+	if !ok {
+		return
+	}
+	n.SetAttribute(highlightedAttr, text.NewMultiLineValueFromString(out, text.IdentityDecoder))
+	w.code = true
 }
 
 // tag records hashtag h, its first spelling, unless its tag is recorded

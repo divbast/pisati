@@ -436,7 +436,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	// The maths engine and the renderer, made once: compiling Temml is
 	// the costly part.
-	renderer, err := newRenderer(st.db, log)
+	renderer, err := newRenderer(st.db, h.Clock, log)
 	if err != nil {
 		return nil, err
 	}
@@ -464,7 +464,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	core, err := newCore()
+	core, err := newCore(h.Clock)
 	if err != nil {
 		return nil, err
 	}

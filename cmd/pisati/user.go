@@ -241,7 +241,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	// real workers: the renderer compiles Temml, once.
 	var queue app.Jobs
 	if need == queuesJobs {
-		renderer, err := newRenderer(db, log)
+		renderer, err := newRenderer(db, h.Clock, log)
 		if err != nil {
 			return nil, err
 		}
@@ -255,7 +255,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
-	core, err := newCore()
+	core, err := newCore(h.Clock)
 	if err != nil {
 		return nil, err
 	}

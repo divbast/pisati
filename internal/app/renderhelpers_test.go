@@ -71,7 +71,7 @@ func newRenderer(t testing.TB, s *store.Store) (*app.Renderer, *logBuffer) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := render.New(render.Config{MathsParser: maths.NewParser()})
+	core, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func newRenderer(t testing.TB, s *store.Store) (*app.Renderer, *logBuffer) {
 // as the shell builds it for an Accounts to find an export's tags with.
 func newCore(t testing.TB) *render.Renderer {
 	t.Helper()
-	core, err := render.New(render.Config{MathsParser: maths.NewParser()})
+	core, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}

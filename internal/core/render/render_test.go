@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -506,7 +507,7 @@ func TestRenderRefuses(t *testing.T) {
 	if _, err := r.Render(on, render.MathsFunc(nil)); !errors.Is(err, render.ErrNoMaths) {
 		t.Fatalf("Render with maths on and a nil MathsFunc: %v, want ErrNoMaths", err)
 	}
-	plain, err := render.New(render.Config{})
+	plain, err := render.New(render.Config{Clock: time.Now})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

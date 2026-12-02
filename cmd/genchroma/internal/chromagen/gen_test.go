@@ -153,7 +153,7 @@ func TestGenerateCodeCSS(t *testing.T) {
 	for selector, want := range map[string]string{
 		".chroma color":     plain,
 		".chroma .ne color": "light-dark(" + oklch(t, chromagen.LightText) + ", " + oklch(t, "#f0883e") + ")",
-		".chroma .bp color": "light-dark(oklch(55.1% 0.01899 251), " + oklch(t, "#e6edf3") + ")",
+		".chroma .bp color": "light-dark(oklch(54.96% 0.01899 251), " + oklch(t, "#e6edf3") + ")",
 	} {
 		if got := colours[selector]; got != want {
 			t.Errorf("%s is %s, want %s", selector, got, want)

@@ -4,7 +4,8 @@
 // Every colour code.css gives highlighted code, chroma's pre and each of
 // its token classes, meets WCAG 2.2's 4.5:1 for text (1.4.3) on the
 // background it is shown on, the token's own or the pre's, in both
-// schemes. Every colour is light-dark() of two oklch() colours: the test
+// schemes, each colour measured as a screen draws it: in 8-bit sRGB, each
+// channel rounded to the nearest of its 256 steps. Every colour is light-dark() of two oklch() colours: the test
 // fails on any other value, currentcolor among them, whose colour would
 // depend on the page around the code.
 
@@ -86,13 +87,28 @@ function rgb([l, c, h]: Colour): Rgb {
   ];
 }
 
+// sRGB's transfer function and its inverse.
+function encode(v: number): number {
+  return v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+}
+
+function decode(v: number): number {
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+}
+
+// The linear sRGB of an oklch colour as an 8-bit screen draws it.
+function drawn(c: Colour): Rgb {
+  const [r, g, b] = rgb(c).map((v) => decode(Math.round(encode(v) * 255) / 255));
+  return [r ?? 0, g ?? 0, b ?? 0];
+}
+
 function luminance([r, g, b]: Rgb): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 function ratio(fore: Colour, back: Colour): number {
-  const a = luminance(rgb(fore));
-  const b = luminance(rgb(back));
+  const a = luminance(drawn(fore));
+  const b = luminance(drawn(back));
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 

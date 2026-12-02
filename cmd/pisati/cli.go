@@ -740,12 +740,12 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h
 // the core's renderer, which finds maths with the maths library's parser,
 // and the maths engine, which compiles Temml once, with the default
 // bounds for this machine's processors.
-func newRenderer(db *store.Store, log *slog.Logger) (*app.Renderer, error) {
+func newRenderer(db *store.Store, clock func() time.Time, log *slog.Logger) (*app.Renderer, error) {
 	engine, err := maths.NewEngine(maths.DefaultOptions(runtime.GOMAXPROCS(0)))
 	if err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot start its maths engine, which is a bug in Pisati")
 	}
-	core, err := newCore()
+	core, err := newCore(clock)
 	if err != nil {
 		return nil, err
 	}
@@ -753,10 +753,11 @@ func newRenderer(db *store.Store, log *slog.Logger) (*app.Renderer, error) {
 }
 
 // newCore returns the core's renderer, which finds maths with the maths
-// library's parser: its parser alone, which needs no maths engine, is
-// what an account's export finds its posts' tags with.
-func newCore() (*render.Renderer, error) {
-	core, err := render.New(render.Config{MathsParser: maths.NewParser()})
+// library's parser, and measures highlighting's budget by clock: its
+// parser alone, which needs no maths engine, is what an account's export
+// finds its posts' tags with.
+func newCore(clock func() time.Time) (*render.Renderer, error) {
+	core, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: clock})
 	if err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot start its renderer, which is a bug in Pisati")
 	}

@@ -207,7 +207,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	if err != nil {
 		t.Fatalf("NewSecurityLog: %v", err)
 	}
-	core, err := render.New(render.Config{MathsParser: maths.NewParser()})
+	core, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: time.Now})
 	if err != nil {
 		t.Fatalf("render.New: %v", err)
 	}
@@ -419,7 +419,7 @@ func newRenderer(t testing.TB, s *store.Store, log *slog.Logger) *app.Renderer {
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
-	core, err := render.New(render.Config{MathsParser: maths.NewParser()})
+	core, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: time.Now})
 	if err != nil {
 		t.Fatalf("render.New: %v", err)
 	}

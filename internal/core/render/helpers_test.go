@@ -7,6 +7,7 @@ import (
 	"html"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
@@ -17,7 +18,7 @@ import (
 // library's parser, as the shell builds it.
 func newRenderer(t testing.TB) *render.Renderer {
 	t.Helper()
-	r, err := render.New(render.Config{MathsParser: maths.NewParser()})
+	r, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: time.Now})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

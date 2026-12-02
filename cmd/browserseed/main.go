@@ -219,7 +219,7 @@ func accountsOf(ctx context.Context, db *store.Store, keyring *crypto.Keyring, b
 	}
 	// The core's renderer's parser finds an export's tags; the seed never
 	// exports, but every Accounts holds one.
-	core, err := render.New(render.Config{MathsParser: maths.NewParser()})
+	core, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: clock})
 	if err != nil {
 		return nil, err
 	}

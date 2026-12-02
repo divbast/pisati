@@ -19,6 +19,9 @@ var (
 	// ErrTooDeep is a text whose HTML nests elements more than 512
 	// deep, which x/net/html's parser, and so the cleaning step, refuses.
 	ErrTooDeep = errors.New("the text nests elements inside one another more than 512 deep")
+	// ErrNoClock is a Config with no Clock, which highlighting's budget
+	// is measured by.
+	ErrNoClock = errors.New("the renderer was given no clock")
 	// ErrBasePathForm is a base path ParseBasePath refuses.
 	ErrBasePathForm = errors.New("the base path must be / or a blog's name between two slashes, such as /notes/")
 )

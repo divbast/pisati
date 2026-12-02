@@ -8,6 +8,7 @@ import (
 	"html"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/alecthomas/chroma/v3"
 	chromahtml "github.com/alecthomas/chroma/v3/formatters/html"
@@ -21,10 +22,14 @@ import (
 // it off the fence stays plain code.
 const mathsLanguage = "math"
 
-// highlighter writes a code block: a fenced block in a language chroma
-// knows as chroma's classes, with no style attribute, which
-// web/css/code.css colours; any other block as plain <pre><code>. It is
-// safe for concurrent use.
+// highlightedAttr is the attribute in which the walk leaves a code
+// block's highlighted HTML for renderCodeBlock to write. No renderer
+// writes a code block's attributes, so it never reaches the page as one.
+const highlightedAttr = "pisati-highlighted"
+
+// highlighter highlights a fenced block in a language chroma knows as
+// chroma's classes, with no style attribute, which web/css/code.css
+// colours. It is safe for concurrent use.
 type highlighter struct {
 	formatter *chromahtml.Formatter
 	// style is an empty style: with classes, the formatter reads none of
@@ -60,8 +65,10 @@ func lexerOf(n *ast.CodeBlock, source []byte) (codeLexer, bool) {
 	return codeLexer{lexer: l}, l != nil
 }
 
-// render is the node renderer of ast.KindCodeBlock.
-func (h highlighter) render(w io.Writer, source []byte, node ast.Node, entering bool, _ renderer.Context) (ast.WalkStatus, error) { //nolint:revive // goldmark's node renderer fixes this signature, entering among it
+// renderCodeBlock is the node renderer of ast.KindCodeBlock: it writes
+// the HTML the walk highlighted the block as, or else the block plain,
+// as <pre><code> with its text escaped.
+func renderCodeBlock(w io.Writer, source []byte, node ast.Node, entering bool, _ renderer.Context) (ast.WalkStatus, error) { //nolint:revive // goldmark's node renderer fixes this signature, entering among it
 	if !entering {
 		return ast.WalkContinue, nil
 	}
@@ -69,29 +76,59 @@ func (h highlighter) render(w io.Writer, source []byte, node ast.Node, entering 
 	if !ok {
 		return ast.WalkStop, fmt.Errorf("render: a %s node reached the code block's renderer", node.Kind())
 	}
-	code := n.Value.Str(source)
-	if l, ok := lexerOf(n, source); ok {
-		if out, ok := h.highlight(l, code); ok {
-			_, err := io.WriteString(w, out)
-			return ast.WalkSkipChildren, err
-		}
+	if out, ok := n.Attribute(highlightedAttr); ok {
+		_, err := io.WriteString(w, out.Value(source))
+		return ast.WalkSkipChildren, err
 	}
-	_, err := io.WriteString(w, "<pre><code>"+html.EscapeString(code)+"</code></pre>\n")
+	_, err := io.WriteString(w, "<pre><code>"+html.EscapeString(n.Value.Str(source))+"</code></pre>\n")
 	return ast.WalkSkipChildren, err
 }
 
+// budget is the time one render's highlighting has left, of
+// HighlightBudget, read from its clock. It is not safe for concurrent
+// use: each render makes its own.
+type budget struct {
+	now      Clock
+	deadline time.Time
+}
+
+// newBudget returns HighlightBudget from now on, read from clock.
+func newBudget(clock Clock) *budget {
+	return &budget{now: clock, deadline: clock().Add(HighlightBudget)}
+}
+
+// spent reports whether the budget has run out.
+func (b *budget) spent() bool {
+	return !b.now().Before(b.deadline)
+}
+
 // highlight returns code highlighted by l, as <pre class="chroma"><code>
-// holding a span with a class for each token, and false when chroma
-// cannot tokenise or write it, which leaves the block plain.
-func (h highlighter) highlight(l codeLexer, code string) (string, bool) {
+// holding a span with a class for each token, and false when the block
+// stays plain: b is spent before one of its tokens, or chroma cannot
+// tokenise or write it. A block's own limit is
+// so the time b has left, but for one match of a lexer's rule, which
+// chroma bounds itself.
+func (h highlighter) highlight(l codeLexer, code string, b *budget) (string, bool) {
 	tokens, err := l.lexer.Tokenise(code)
 	if err != nil {
 		return "", false
 	}
-	var b strings.Builder
-	if err := h.formatter.Format(&b, h.style, tokens); err != nil {
+	expired := false
+	bounded := func(yield func(chroma.Token) bool) {
+		for t := range tokens {
+			if b.spent() {
+				expired = true
+				return
+			}
+			if !yield(t) {
+				return
+			}
+		}
+	}
+	var out strings.Builder
+	if err := h.formatter.Format(&out, h.style, bounded); err != nil || expired {
 		return "", false
 	}
-	b.WriteString("\n")
-	return b.String(), true
+	out.WriteString("\n")
+	return out.String(), true
 }

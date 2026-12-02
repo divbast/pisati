@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/divbast/pisati/internal/core/render"
 )
@@ -151,7 +152,7 @@ func TestTagsAsRenderRecords(t *testing.T) {
 		render.ErrTextTooLong) {
 		t.Errorf("Tags of a text too long: %v, want ErrTextTooLong", err)
 	}
-	plain, err := render.New(render.Config{})
+	plain, err := render.New(render.Config{Clock: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"time"
 
 	"github.com/yuin/goldmark/v2/parser"
 	ghtml "github.com/yuin/goldmark/v2/renderer/html"
@@ -38,30 +39,44 @@ type Config struct {
 	// maths library's NewParser gives it; nil when maths is not offered.
 	// Its nodes are found by their MathTeX and MathDisplay methods.
 	MathsParser parser.Extension
+	// Clock tells the time, which highlighting's budget,
+	// HighlightBudget, is measured by. It is required, and must be safe
+	// for concurrent use, as the Renderer is.
+	Clock Clock
 }
+
+// Clock returns the current time, as time.Now does.
+type Clock func() time.Time
 
 // Renderer turns a post's Markdown into the HTML Pisati serves. It is
 // safe for concurrent use.
 type Renderer struct {
-	plain    parser.Parser
-	maths    parser.Parser
-	line     parser.Parser
-	html     ghtml.Renderer
-	lineHTML ghtml.Renderer
+	clock       Clock
+	highlighter highlighter
+	plain       parser.Parser
+	maths       parser.Parser
+	line        parser.Parser
+	html        ghtml.Renderer
+	lineHTML    ghtml.Renderer
 }
 
-// New returns a Renderer. With a nil Config.MathsParser, Render refuses
-// a text with maths on.
+// New returns a Renderer, or ErrNoClock for a Config with no Clock.
+// With a nil Config.MathsParser, Render refuses a text with maths on.
 func New(c Config) (*Renderer, error) {
+	if c.Clock == nil {
+		return nil, ErrNoClock
+	}
 	h, err := newHighlighter()
 	if err != nil {
 		return nil, err
 	}
 	r := &Renderer{
-		plain:    newBodyParser(nil),
-		line:     newLineParser(),
-		html:     newBodyRenderer(h),
-		lineHTML: newLineRenderer(),
+		clock:       c.Clock,
+		highlighter: h,
+		plain:       newBodyParser(nil),
+		line:        newLineParser(),
+		html:        newBodyRenderer(),
+		lineHTML:    newLineRenderer(),
 	}
 	if c.MathsParser != nil {
 		r.maths = newBodyParser(c.MathsParser)
@@ -141,13 +156,14 @@ func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
 		p = r.maths
 	}
 	nonce := mathNonce(in.Text)
-	body, err := r.renderPart(p, in, in.Text, nonce)
+	b := newBudget(r.clock)
+	body, err := r.renderPart(p, in, in.Text, nonce, b)
 	if err != nil {
 		return "", Output{}, err
 	}
 	var excerpt rendered
 	if body.hasMore {
-		if excerpt, err = r.renderPart(p, in, in.Text[:body.more], nonce); err != nil {
+		if excerpt, err = r.renderPart(p, in, in.Text[:body.more], nonce, b); err != nil {
 			return "", Output{}, err
 		}
 	}
@@ -201,8 +217,9 @@ type rendered struct {
 }
 
 // renderPart takes text, all of in.Text or the part before its
-// <!--more-->, through steps (1) to (6), parsed by p.
-func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string) (rendered, error) {
+// <!--more-->, through steps (1) to (6), parsed by p, highlighting code
+// within b.
+func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string, b *budget) (rendered, error) {
 	var out rendered
 	var raw string
 	if in.Font == FontCode {
@@ -216,6 +233,7 @@ func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string) (re
 		out.plain = tidy(plain.String())
 		out.more, out.hasMore = moreOffset(doc, source)
 		w := newWalk(source, in.Base, nonce)
+		w.highlight = highlighting{h: r.highlighter, budget: b}
 		w.children(doc, outsideLink)
 		out.spans, out.tags, out.mentions, out.nosig, out.code = w.spans, w.tags, w.mentions, w.nosig, w.code
 		var b strings.Builder

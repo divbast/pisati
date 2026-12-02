@@ -3,7 +3,10 @@
 
 package render
 
-import "unicode"
+import (
+	"time"
+	"unicode"
+)
 
 // The bounds on a post that rendering applies, declared here so that the
 // renderer and the post core read one constant each.
@@ -21,6 +24,10 @@ const (
 	// DisplayTitleRunes is the most characters of the title shown for a
 	// post that has none of its own.
 	DisplayTitleRunes = 80
+	// HighlightBudget is the most time highlighting a post's code takes
+	// in one render, its excerpt's included. Once it is spent, each
+	// block still to come is written plain.
+	HighlightBudget = time.Second
 )
 
 // BreaksLine reports whether r is a control character, a line or
