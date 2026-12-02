@@ -26,6 +26,7 @@ func (w *signInWorld) secondStepNotices(t *testing.T, user auth.UserID) int {
 // second step, not two. Once it signs in with its code, the sweep finds
 // no step left unfinished, and the account is told nothing.
 func TestTwinFirstStepLeavesOneStep(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, key, _ := w.alice(t)
 	// The sign-in page's autofill gave the browser its flow.
@@ -72,6 +73,7 @@ func TestTwinFirstStepLeavesOneStep(t *testing.T) {
 // someone gave the password but not the code. A sign-in there to another
 // account withdraws nothing.
 func TestSignInAnotherWayWithdrawsTheNotice(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
 	w.give(t, alice.ID)

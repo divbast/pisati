@@ -27,6 +27,7 @@ import (
 // and given an ID no post or blog has from bob's own, is *app.NotFound,
 // each the same error; and bob's post is left as it was.
 func TestForeignPostIsMissing(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	bob := w.writer(t, "bob", account.RoleUser)
 	bobs := w.create(t, bob, titled("Bob's", "Bob's text"), app.HowPublish)
@@ -98,6 +99,7 @@ func TestForeignPostIsMissing(t *testing.T) {
 // TestPostsNeedAFullSession: no session is *app.Unauthenticated, and a
 // session that may only enrol is *app.Forbidden, for every method.
 func TestPostsNeedAFullSession(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("x"), app.HowSave)
@@ -139,6 +141,7 @@ func TestPostsNeedAFullSession(t *testing.T) {
 // TestNewPostsRefusesMissing: NewPosts names each dependency it is not
 // given.
 func TestNewPostsRefusesMissing(t *testing.T) {
+	t.Parallel()
 	_, err := app.NewPosts(app.PostsDeps{})
 	if err == nil {
 		t.Fatal("NewPosts took no dependencies")
@@ -153,6 +156,7 @@ func TestNewPostsRefusesMissing(t *testing.T) {
 // TestDeletePost: deleting a post deletes it, its revisions, its working
 // render, its slugs, its tags and its share link, at once.
 func TestDeletePost(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	keep := w.create(t, alice, titled("Kept", "#kept"), app.HowPublish)
@@ -188,6 +192,7 @@ func TestDeletePost(t *testing.T) {
 // TestLimits: a blog's 51st page and its 10,001st post are refused as
 // *app.Conflict, wrapping the core's reason, and nothing is made.
 func TestLimits(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	blogID := w.count(t, `SELECT id FROM blogs WHERE public_id = ?`, alice.blog.PublicID.String())
@@ -231,6 +236,7 @@ func TestLimits(t *testing.T) {
 // one with no date, and the pages by place, each with its title or none,
 // and whether it has changes its readers do not see.
 func TestGetAndListBlog(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	if err := w.blogs.SaveSettings(t.Context(), w.sess(t, alice), alice.blog.PublicID, validForm()); err != nil {
@@ -344,6 +350,7 @@ func newPostJobs(t testing.TB, s *store.Store, r *app.Renderer) *jobs.Client {
 // time, queues another publish job, each holding the post's ID alone,
 // each held until its time.
 func TestRescheduleQueuesAgain(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	posts := w.newPosts(t, newPostJobs(t, w.s, w.renderer))
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -398,6 +405,7 @@ func TestRescheduleQueuesAgain(t *testing.T) {
 // user, queues the job that draws the writer's posts again; once it has
 // run, the revision holds the safe set's render.
 func TestSaveDuringRoleChangeConverges(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	tess := w.writer(t, "tess", account.RoleTrusted)
 	id := w.create(t, tess, text("draft"), app.HowAutosave)
@@ -437,6 +445,7 @@ func TestSaveDuringRoleChangeConverges(t *testing.T) {
 // so is one the post reaches between the save's read and its write,
 // which drew nothing for it; neither writes anything.
 func TestForgedBaseIsStale(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("one"), app.HowSave)
@@ -468,6 +477,7 @@ func TestForgedBaseIsStale(t *testing.T) {
 // TestMoveRedrawsEveryRevision: once a moved post's job has run, every
 // revision of it, not only the newest, links its tags under its new blog.
 func TestMoveRedrawsEveryRevision(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	second := w.secondBlog(t, alice, "second", "UTC")

@@ -272,6 +272,7 @@ func (w *enrolWorld) enrolled(t *testing.T, user auth.UserID) bool {
 // browser gets a device cookie, and the log tells of each factor and the
 // codes, with no notice, as a first enrolment changes nothing.
 func TestEnrolmentPasswordAndTOTP(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	alice, value := w.newcomer(t, "alice", account.StateActive)
 	v, err := w.enrol.View(w.session(t, value))
@@ -367,6 +368,7 @@ func sameScope(r app.Result, scope account.Scope) bool {
 // TestEnrolmentOffers: what the enrolment page offers follows what the
 // account must still set up and what the session may do.
 func TestEnrolmentOffers(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	for i, tt := range []struct {
 		name  string
@@ -434,6 +436,7 @@ func (w *enrolWorld) provider(t *testing.T, id auth.UserID) {
 // starts no set-up of its own and proves nothing: a full account changes
 // a factor from its security page, which asks for its current one first.
 func TestEnrolNeedsStepUpWhenFull(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	alice, key, _ := w.alice(t)
 	value := renewWith(t, w.sessions, alice.ID, auth.MethodPasswordTOTP, firefoxOnMac).Value
@@ -496,6 +499,7 @@ func TestEnrolNeedsStepUpWhenFull(t *testing.T) {
 // TestRecoverCannotSetPassword: a session signed in with a recovery code
 // sets up a new second factor and nothing else: never a password.
 func TestRecoverCannotSetPassword(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	alice, _, _ := w.alice(t)
 	sess := w.session(t, renewWith(t, w.sessions, alice.ID, auth.MethodPasswordRecovery, firefoxOnMac).Value)
@@ -518,6 +522,7 @@ func TestRecoverCannotSetPassword(t *testing.T) {
 // password stores nothing, and an account that has its password sets no
 // other here.
 func TestEnrolmentSetPasswordRules(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	alice, value := w.newcomer(t, "alice", account.StateActive)
 	for _, tt := range []struct {
@@ -556,6 +561,7 @@ func TestEnrolmentSetPasswordRules(t *testing.T) {
 // key, until its flow is spent or has expired, or the browser has
 // started another; a flow of another account is never shown.
 func TestStartTOTPReusesTheFlow(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	_, value := w.newcomer(t, "alice", account.StateActive)
 	w.setPassword(t, value)
@@ -582,6 +588,7 @@ func TestStartTOTPReusesTheFlow(t *testing.T) {
 // user's to retype, and counts no failure anywhere: the code is checked
 // against the key the page shows, which is no secret to its user.
 func TestEnrolWrongCodeNotCounted(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	alice, value := w.newcomer(t, "alice", account.StateActive)
 	w.setPassword(t, value)
@@ -608,6 +615,7 @@ func TestEnrolWrongCodeNotCounted(t *testing.T) {
 // TestConfirmTOTPOnce: two confirmations of one set-up at once make one
 // set of codes, which the codes page then shows.
 func TestConfirmTOTPOnce(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	_, value := w.newcomer(t, "alice", account.StateActive)
 	w.setPassword(t, value)
@@ -634,6 +642,7 @@ func TestConfirmTOTPOnce(t *testing.T) {
 // often they are shown, until the box is ticked; a finish without it
 // keeps them, and activates nothing.
 func TestRecoveryCodesStableUntilSaved(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	alice, value := w.newcomer(t, "alice", account.StateActive)
 	w.setPassword(t, value)
@@ -673,6 +682,7 @@ func (w *enrolWorld) wantFinishedSecond(t *testing.T, r app.Result, user auth.Us
 // says the application is waiting, and the browser keeps a device cookie
 // for when the account is approved.
 func TestEnrolPendingEndsWaiting(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	pat, value := w.newcomer(t, "pat", account.StatePending)
 	w.setPassword(t, value)
@@ -701,6 +711,7 @@ func TestEnrolPendingEndsWaiting(t *testing.T) {
 // code, which signs it in with both; or with a recovery code, which signs
 // it in recovered, telling every session of the account.
 func TestProveAfterReset(t *testing.T) {
+	t.Parallel()
 	for _, recovery := range []bool{false, true} {
 		w := newEnrolWorld(t)
 		alice, key, codes := w.alice(t)
@@ -754,6 +765,7 @@ func TestProveAfterReset(t *testing.T) {
 // provider alone sets up an app, and gets no recovery codes, which stand
 // in for a password's second factor alone.
 func TestEnrolProviderAccount(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	pia, _ := w.newcomer(t, "pia", account.StateActive)
 	w.provider(t, pia.ID)
@@ -781,6 +793,7 @@ func TestEnrolProviderAccount(t *testing.T) {
 // told, once. A session that signed in with the password longer ago than
 // the step-up window has not stepped up for the app it adds.
 func TestEnrolLaterRaisesOneNotice(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	sam := w.account(t, "sam", account.RoleAdmin, account.StateActive)
 	w.password(t, sam.ID, alicePhrase)
@@ -808,6 +821,7 @@ func TestEnrolLaterRaisesOneNotice(t *testing.T) {
 // sets up a new app, with new codes; it is then recovered, a full
 // session that has not stepped up, and every session is told.
 func TestEnrolRecoveredSession(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	alice, old, _ := w.alice(t)
 	value := renewWith(t, w.sessions, alice.ID, auth.MethodPasswordRecovery, firefoxOnMac).Value
@@ -843,6 +857,7 @@ func TestEnrolRecoveredSession(t *testing.T) {
 // new browser to tell of, and the account's first sign-in, so that a
 // later one from another browser is.
 func TestEnrolmentGivesTheBrowserADevice(t *testing.T) {
+	t.Parallel()
 	for _, keep := range []bool{true, false} {
 		w := newEnrolWorld(t)
 		alice, value := w.newcomer(t, "alice", account.StateActive)
@@ -888,6 +903,7 @@ func (w *enrolWorld) signInFully(t *testing.T, name string, key auth.TOTPKey, ag
 
 // TestNewEnrolmentRefusesMissingDeps: each dependency missing is named.
 func TestNewEnrolmentRefusesMissingDeps(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	full := w.enrolDeps(t, w.creds)
 	for field, unset := range map[string]func(*app.EnrolDeps){
@@ -918,6 +934,7 @@ func TestNewEnrolmentRefusesMissingDeps(t *testing.T) {
 // as one of now's does, and the key is made active with that code's step
 // and its drift, so that the security page can tell of a slow clock.
 func TestEnrolKeepsTheCodesDrift(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	alice, value := w.newcomer(t, "alice", account.StateActive)
 	w.setPassword(t, value)
@@ -959,6 +976,7 @@ func (w *enrolWorld) signedInWithPassword(t *testing.T, name string, agent auth.
 // replace the app and the codes without proving them. Its page offers to
 // prove the app instead.
 func TestSecondSessionCannotReplaceTheApp(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	alice, a := w.newcomer(t, "alice", account.StateActive)
 	w.setPassword(t, a)
@@ -1005,6 +1023,7 @@ func TestSecondSessionCannotReplaceTheApp(t *testing.T) {
 // its own transaction, which reads the account again: its confirmation,
 // and its finish of a set-up it had confirmed.
 func TestSecondSessionStaleCheckedInTheTransaction(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	_, a := w.newcomer(t, "alice", account.StateActive)
 	w.setPassword(t, a)
@@ -1039,6 +1058,7 @@ func TestSecondSessionStaleCheckedInTheTransaction(t *testing.T) {
 // steps up only when its first is fresh too: the session set the
 // password itself, or signed in within the step-up window.
 func TestEnrolStepUpOnlyWhenFresh(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name      string
 		enrolling bool
@@ -1071,6 +1091,7 @@ func TestEnrolStepUpOnlyWhenFresh(t *testing.T) {
 // TestProveStepsUpOnlyWhenFresh: a proof of the app steps up only when the
 // session's password is fresh too, as for an enrolment.
 func TestProveStepsUpOnlyWhenFresh(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		after time.Duration
 		fresh bool
@@ -1099,6 +1120,7 @@ func TestProveStepsUpOnlyWhenFresh(t *testing.T) {
 // once the failures hold the name back, the form is held back too. A
 // first enrolment has nothing to confirm, and its form asks for none.
 func TestEnrolAsksCurrentPassword(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	_, nina := w.newcomer(t, "nina", account.StateActive)
 	w.setPassword(t, nina)
@@ -1157,6 +1179,7 @@ func TestEnrolAsksCurrentPassword(t *testing.T) {
 // account set up before whose session signed in with its password, a
 // fresh sign-in included, confirms it to add an app.
 func TestEnrolAsksPasswordUnlessSetHere(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	rae := w.account(t, "rae", account.RoleUser, account.StateActive)
 	value := renewWith(t, w.sessions, rae.ID, auth.MethodEnrolment, firefoxOnMac).Value
@@ -1183,6 +1206,7 @@ func TestEnrolAsksPasswordUnlessSetHere(t *testing.T) {
 // method of which was reset, sets a password and then an app: one change,
 // told of once, by the app's finish.
 func TestResetReenrolmentRaisesOneNotice(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	rae := w.account(t, "rae", account.RoleUser, account.StateActive)
 	value := renewWith(t, w.sessions, rae.ID, auth.MethodEnrolment, firefoxOnMac).Value
@@ -1201,6 +1225,7 @@ func TestResetReenrolmentRaisesOneNotice(t *testing.T) {
 // TestOffersRefusesWhatItDoesNotKnow: a scope that is none of account's is
 // a bug, and an error, not a page with nothing on it.
 func TestOffersRefusesWhatItDoesNotKnow(t *testing.T) {
+	t.Parallel()
 	if o, err := app.OffersFor(0, account.Account{}); err == nil || o != nil {
 		t.Errorf("offers of the zero scope = %v, %v; want an error", o, err)
 	}
@@ -1215,6 +1240,7 @@ func TestOffersRefusesWhatItDoesNotKnow(t *testing.T) {
 // the browser back to the enrolment page, and the ceremony's flow is
 // left as it was; once the ceremony has ended, the set-up starts.
 func TestStartTOTPLeavesAPasskeyCeremony(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice := w.account(t, "alice", account.RoleUser, account.StateActive)
 	w.password(t, alice.ID, alicePhrase)

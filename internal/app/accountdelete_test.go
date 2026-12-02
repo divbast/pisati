@@ -88,6 +88,7 @@ func (w *world) wantKept(t *testing.T, a account.Account, when string) {
 // name that is not the account's, in a letter outside ASCII among them,
 // delete nothing.
 func TestDeleteBySession(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
 	bob := w.create(t, "bob", account.RoleUser, app.OriginCLI)
@@ -142,6 +143,7 @@ func TestDeleteBySession(t *testing.T) {
 // *Conflict wrapping account.ErrOwnerCannotDelete, whatever name it
 // typed, its own or another, and the account stays.
 func TestOwnerCannotDeleteItself(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	o := w.create(t, "olga", account.RoleOwner, app.OriginCLI)
 	value := renew(t, w.sessions, o.ID).Value
@@ -163,6 +165,7 @@ func TestOwnerCannotDeleteItself(t *testing.T) {
 // one record by the operator; the owner is refused, and a name no account
 // has is *app.NotFound.
 func TestDeleteByOperator(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	o := w.create(t, "olga", account.RoleOwner, app.OriginCLI)
 	a := w.create(t, "alice", account.RoleAdmin, app.OriginCLI)
@@ -201,6 +204,7 @@ func TestDeleteByOperator(t *testing.T) {
 // refuse it, the last by asking for another name, and then refusing it
 // as taken when it is chosen.
 func TestDeletedNameNeverReissued(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	a := w.account(t, "alice", account.RoleUser, account.StateActive)
@@ -242,6 +246,7 @@ func TestDeletedNameNeverReissued(t *testing.T) {
 // they were, and the operator's log without a record of a deletion that
 // did not happen.
 func TestDeleteFailsWhole(t *testing.T) {
+	t.Parallel()
 	for name, break_ := range map[string]string{
 		"the tombstone cannot be kept": `ALTER TABLE username_tombstones RENAME TO username_tombstones_gone`,
 		"a row of the account cannot be deleted": `CREATE TRIGGER sessions_held BEFORE DELETE ON sessions BEGIN
@@ -274,6 +279,7 @@ func TestDeleteFailsWhole(t *testing.T) {
 // with no clash; an account with no blog leaves its username alone. No
 // other account then takes any of the names.
 func TestDeleteAccountTombstonesBlogNames(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		first bool

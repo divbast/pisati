@@ -51,6 +51,7 @@ func starterHosts(t testing.TB) render.EmbedHosts {
 }
 
 func TestRerenderWorkerConverges(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	wren := addWriter(t, s, "wren", account.RoleTrusted, render.MathsOff)
 	post, _ := addPost(t, s, wren)
@@ -123,6 +124,7 @@ func wantRichSig(t testing.TB, sig string) {
 }
 
 func TestRerenderScopes(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	// Ann writes with the safe set, with maths on; Bo with the rich set.
 	ann := addWriter(t, s, "ann", account.RoleUser, render.MathsOn)
@@ -204,6 +206,7 @@ func TestRerenderScopes(t *testing.T) {
 }
 
 func TestRerenderRefusesBadArgs(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	synctest.Test(t, func(t *testing.T) {
 		r, _ := newRenderer(t, s)
@@ -233,6 +236,7 @@ func TestRerenderRefusesBadArgs(t *testing.T) {
 }
 
 func TestRoleChangeQueuesRerender(t *testing.T) {
+	t.Parallel()
 	w := newWorldWith(t, func(s *store.Store) app.Jobs {
 		r, _ := newRenderer(t, s)
 		return newRerenderJobs(t, s, r)
@@ -336,6 +340,7 @@ func (f failingJobs) InsertTxAt(ctx context.Context, tx *sql.Tx, args river.JobA
 }
 
 func TestQueueFailureRollsBackRole(t *testing.T) {
+	t.Parallel()
 	w := newWorldWith(t, func(s *store.Store) app.Jobs {
 		r, _ := newRenderer(t, s)
 		return failingJobs{inner: newRerenderJobs(t, s, r)}
@@ -353,6 +358,7 @@ func TestQueueFailureRollsBackRole(t *testing.T) {
 }
 
 func TestStaleQueuedOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	r, logs := newRenderer(t, s)
 	c := newRerenderJobs(t, s, r)
@@ -437,6 +443,7 @@ func wantAllDrawn(t *testing.T, s *store.Store, ids []int64, stamp app.Stamp, se
 }
 
 func TestRerenderThroughSameTrustChange(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	// Fay is made an admin while the job draws Fay's posts for trusted:
 	// the trust is the same, so no job is queued for it, and every render
@@ -455,6 +462,7 @@ func TestRerenderThroughSameTrustChange(t *testing.T) {
 }
 
 func TestRerenderThroughDemotion(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	// Gus is made a user while the job draws Gus's posts for trusted. The
 	// job the change queues is the one already running, which River does
@@ -469,6 +477,7 @@ func TestRerenderThroughDemotion(t *testing.T) {
 }
 
 func TestRerenderThroughEmbedChange(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	// The embed-host list changes while the embeds job draws Hal's posts,
 	// a safe writer's; Ida's, rich, do not depend on it.
@@ -492,6 +501,7 @@ func TestRerenderThroughEmbedChange(t *testing.T) {
 }
 
 func TestRerenderTryStopsAtItsDeadline(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	// Each row takes a minute to draw: a batch of 8 would take longer
 	// than a try may run.
@@ -514,6 +524,7 @@ func TestRerenderTryStopsAtItsDeadline(t *testing.T) {
 }
 
 func TestChangeWhileRunningGetsItsOwnJob(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	kit, _ := staleWriter(t, s, "kit", account.RoleUser, 2)
 	args := app.RerenderArgs{Scope: app.RerenderUser, ID: kit.user}
@@ -546,6 +557,7 @@ func TestChangeWhileRunningGetsItsOwnJob(t *testing.T) {
 }
 
 func TestDroppedButFreshCountsAsDone(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	lou := addWriter(t, s, "lou", account.RoleUser, render.MathsOff)
 	fresh := app.BlogTextsStamp(render.TrustSafe, starterHosts(t)).String()
@@ -569,6 +581,7 @@ func TestDroppedButFreshCountsAsDone(t *testing.T) {
 }
 
 func TestWriterSavingEveryTryCannotHoldTheJob(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	max := addWriter(t, s, "max", account.RoleUser, render.MathsOff)
 	synctest.Test(t, func(t *testing.T) {

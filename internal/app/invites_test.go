@@ -89,6 +89,7 @@ func (w *signupWorld) wantDead(t *testing.T, what string, tok auth.Token) {
 }
 
 func TestParseInviteExpiry(t *testing.T) {
+	t.Parallel()
 	for s, want := range map[string]app.InviteExpiry{"1d": app.Expiry1Day, "7d": app.Expiry7Days, "30d": app.Expiry30Days} {
 		got, ok := app.ParseInviteExpiry(s)
 		if !ok || got != want || got.String() != s {
@@ -403,6 +404,7 @@ func TestInviteDead(t *testing.T) {
 // TestInviteLastUseRace: two visitors who use the last use of an invite
 // at once make one account: the other is told the invite does not work.
 func TestInviteLastUseRace(t *testing.T) {
+	t.Parallel()
 	for range 5 {
 		w := newSignupWorld(t)
 		_, tok := w.make(t, operator, app.InviteSpec{Uses: 1})

@@ -14,6 +14,7 @@ import (
 // session as it was loaded, steps it up once: the second is told it is
 // done, and the code the first took counts no failure.
 func TestStepUpSentTwice(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	alice, key, _ := w.alice(t)
 	value := w.signedIn(t, alice)
@@ -39,6 +40,7 @@ func TestStepUpSentTwice(t *testing.T) {
 // first has replaced, changes nothing and counts no failure, and is
 // told its session ID names no session now.
 func TestChangePasswordSentTwice(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	alice, _, _ := w.alice(t)
 	s := loaded(t, w.sessions, w.signedIn(t, alice), "the session changing its password")
@@ -63,6 +65,7 @@ func TestChangePasswordSentTwice(t *testing.T) {
 // commits, the one that commits second changes nothing and counts no
 // failure: its session ID names no session once the first has committed.
 func TestChangePasswordSentTwiceAtOnce(t *testing.T) {
+	t.Parallel()
 	racing := &racingVerifier{inner: newCheapVerifier(t)}
 	w := newManageWorldWith(t, racing)
 	alice, _, _ := w.alice(t)
@@ -87,6 +90,7 @@ func TestChangePasswordSentTwiceAtOnce(t *testing.T) {
 // enrolment, sent twice, proves it once: the second is told it is done,
 // and the code the first took counts no failure.
 func TestProveSentTwice(t *testing.T) {
+	t.Parallel()
 	w := newEnrolWorld(t)
 	alice, key, _ := w.alice(t)
 	exec(t, w.s, `UPDATE users SET password_hash = NULL WHERE id = ?`, alice.ID)

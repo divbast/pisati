@@ -14,6 +14,7 @@ import (
 )
 
 func TestSettingsGetSet(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	ctx := t.Context()
 	settings, err := app.NewSettings(s, time.Now, slog.New(slog.DiscardHandler))
@@ -68,6 +69,7 @@ func TestSettingsGetSet(t *testing.T) {
 }
 
 func TestSettingsChange(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	ctx := t.Context()
 	settings, err := app.NewSettings(s, time.Now, slog.New(slog.DiscardHandler))

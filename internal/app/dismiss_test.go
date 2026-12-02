@@ -43,6 +43,7 @@ func liveKinds(t *testing.T, n *app.Notices, s app.Session) []app.NoticeKind {
 // and every other event, a sign-in among them, none. The web's
 // TestNoticeKinds shows each kind's text.
 func TestEventNoticeKinds(t *testing.T) {
+	t.Parallel()
 	for _, k := range allKinds() {
 		t.Run(k.String(), func(t *testing.T) {
 			w := newWorld(t)
@@ -75,6 +76,7 @@ func TestEventNoticeKinds(t *testing.T) {
 // changes nothing; and a notice that is not the account's, or not there,
 // is *NotFound, as is the zero Session.
 func TestDismiss(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	u := w.create(t, "omar", account.RoleUser, app.OriginCLI)
@@ -137,6 +139,7 @@ func TestDismiss(t *testing.T) {
 // TestDismissSurvivesRotation: a session's dismissal stays with it when it
 // gets a new ID, as a step-up gives it.
 func TestDismissSurvivesRotation(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	u := w.create(t, "quin", account.RoleUser, app.OriginCLI)
@@ -167,6 +170,7 @@ func TestDismissSurvivesRotation(t *testing.T) {
 // their expiry or after, their dismissals with them, 500 a transaction,
 // and keeps the rest.
 func TestNoticesSweep(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	u := w.create(t, "rosa", account.RoleUser, app.OriginCLI)
@@ -211,6 +215,7 @@ func TestNoticesSweep(t *testing.T) {
 // as one signed out from another browser meanwhile, dismisses nothing:
 // *NotFound, as a notice not its own is.
 func TestDismissByAnEndedSession(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	u := w.create(t, "omar", account.RoleUser, app.OriginCLI)
 	w.enrol(t, u.ID)

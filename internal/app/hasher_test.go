@@ -203,6 +203,7 @@ func TestHasherBoundsConcurrency(t *testing.T) {
 }
 
 func TestHasherVerify(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	h := newHasher(t, testPepper(t))
 	p := password(t, "correct horse battery staple")
@@ -283,6 +284,7 @@ func TestVerifyTakesAsLongWithoutUser(t *testing.T) {
 }
 
 func TestNewHasherRefuses(t *testing.T) {
+	t.Parallel()
 	pepper := testPepper(t)
 	for _, tc := range []struct {
 		name   string
@@ -337,6 +339,7 @@ func TestNewHasherRefuses(t *testing.T) {
 // TestHashRoundTripsThroughDatabase stores a hash as its PHC form, the
 // one form that keeps its salt and key, and reads it back.
 func TestHashRoundTripsThroughDatabase(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s, _ := newStore(t)
 	h := newHasher(t, testPepper(t))
@@ -392,6 +395,7 @@ func sealedPepper(t *testing.T, s *store.Store) []byte {
 // opens to the same pepper ever after; and a hash made under it checks
 // under that database's pepper alone.
 func TestLoadPepper(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s, dir := newStore(t)
 	k, _ := newKeyring(t, s)
@@ -452,6 +456,7 @@ func TestLoadPepper(t *testing.T) {
 // pepper again with the new one, under which it opens to the same pepper,
 // so that a hash made before still checks.
 func TestPepperSealedAgainOnRotation(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
@@ -487,6 +492,7 @@ func (r fixedRand) Read(p []byte) (int, error) {
 }
 
 func TestLoadPepperRefuses(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	for _, tc := range []struct {

@@ -206,6 +206,7 @@ func wantInvalid(t *testing.T, err error, field app.Field, reason app.Reason) {
 }
 
 func TestCreateAccount(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	a, err := w.accounts.Create(ctx, app.ActorOperatorCLI, app.NewAccount{
@@ -333,6 +334,7 @@ func (zeroRand) Read(p []byte) (int, error) {
 }
 
 func TestCreateRefusesTakenAndTombstoned(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	w.create(t, "bob", account.RoleUser, app.OriginCLI)
@@ -352,6 +354,7 @@ func TestCreateRefusesTakenAndTombstoned(t *testing.T) {
 }
 
 func TestCreateSecondOwnerRefused(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	w.create(t, "olga", account.RoleOwner, app.OriginCLI)
@@ -370,6 +373,7 @@ func TestCreateSecondOwnerRefused(t *testing.T) {
 }
 
 func TestCreateInsideTransaction(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	n := app.NewAccount{Username: username(t, "quinn"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginSignup}
@@ -394,6 +398,7 @@ func TestCreateInsideTransaction(t *testing.T) {
 }
 
 func TestSetRole(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	dana := w.create(t, "dana", account.RoleUser, app.OriginCLI)
@@ -453,6 +458,7 @@ func insertDevice(t *testing.T, s *store.Store, user auth.UserID, hash string) {
 }
 
 func TestDisableEnable(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	erin := w.create(t, "erin", account.RoleUser, app.OriginCLI)
@@ -529,6 +535,7 @@ func TestDisableEnable(t *testing.T) {
 }
 
 func TestDisableRefusesPending(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	hank := w.createIn(t, "hank", account.RoleUser, account.StatePending, app.OriginSignup)
 	session := renew(t, w.sessions, hank.ID).Value
@@ -551,6 +558,7 @@ func TestDisableRefusesPending(t *testing.T) {
 }
 
 func TestTransferOwner(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	olga := w.create(t, "olga", account.RoleOwner, app.OriginCLI)
@@ -643,6 +651,7 @@ func TestTransferOwner(t *testing.T) {
 }
 
 func TestSweepUnenrolled(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	exec(t, w.store, `INSERT INTO invites (id, public_id, token_hash, made_by, max_uses, uses, expires_at, created_at)
@@ -707,6 +716,7 @@ func TestSweepUnenrolled(t *testing.T) {
 }
 
 func TestSweepUnenrolledKeepsOwners(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	// An owner that the setup page did not make, never set up: the sweep
 	// keeps it, as a site without its owner cannot be set up again.
@@ -725,6 +735,7 @@ func TestSweepUnenrolledKeepsOwners(t *testing.T) {
 // the 501st account to be swept: the first 500 were deleted and committed
 // in a transaction of their own.
 func TestSweepUnenrolledCommitsEachBatch(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	const many, refused = 1203, 500
@@ -770,6 +781,7 @@ func TestSweepUnenrolledCommitsEachBatch(t *testing.T) {
 }
 
 func TestListInBatches(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	const many = 1203
@@ -818,6 +830,7 @@ func TestListInBatches(t *testing.T) {
 }
 
 func TestNewAccountsRefusesMissingDeps(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	full := app.AccountsDeps{
 		Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rand.Reader,
@@ -861,6 +874,7 @@ func devices(t *testing.T, s *store.Store, user auth.UserID) int {
 }
 
 func TestSignOutUser(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
@@ -913,6 +927,7 @@ func TestSignOutUser(t *testing.T) {
 }
 
 func TestSignOutEveryone(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
@@ -956,6 +971,7 @@ func TestSignOutEveryone(t *testing.T) {
 // transaction: the 501st's refusal leaves the first 500 signed out, and
 // stops the rest.
 func TestSignOutEveryoneInBatches(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	const many, refused = 1203, 500
@@ -1017,6 +1033,7 @@ func TestSignOutEveryoneInBatches(t *testing.T) {
 // is no username, a public ID Pisati does not make, and an ID that is not
 // above 0. Deleting such an account is refused too, and deletes nothing.
 func TestAccountsRefuseARowPisatiNeverWrote(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		change string
 		// findable is whether the row is found by its username, which a
@@ -1073,6 +1090,7 @@ func TestAccountsRefuseARowPisatiNeverWrote(t *testing.T) {
 // only with the invite that makes it, as Signups makes one; asked for
 // without one, Create is refused as a bug, and makes nothing.
 func TestInviteOriginNeedsAnInvite(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	_, err := w.accounts.Create(t.Context(), app.ActorAccount, app.NewAccount{
 		Username: username(t, "ivo"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginInvite,

@@ -30,7 +30,7 @@ type postWorld struct {
 func newPostWorld(t *testing.T) *postWorld {
 	t.Helper()
 	w := &postWorld{blogWorld: newBlogWorld(t), postJobs: &queuedJobs{}}
-	w.renderer, _ = newRenderer(t, w.s)
+	w.renderer = w.blogRenderer
 	w.posts = w.newPosts(t, w.postJobs)
 	return w
 }
@@ -221,6 +221,7 @@ func (w *postWorld) publishJobs() []timedJob {
 // and one with another text under the key is stale. Another key makes
 // another post.
 func TestCreateIsIdempotent(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	key := newKey(t)
@@ -266,6 +267,7 @@ func TestCreateIsIdempotent(t *testing.T) {
 // writes its working copy, one version on, and keeps no revision; its
 // slug, tags, date, kind and public revision stay as they were.
 func TestAutosaveTouchesOnlyTheWorkingCopy(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, titled("Hello", "Text with #one"), app.HowPublish)
@@ -300,6 +302,7 @@ func TestAutosaveTouchesOnlyTheWorkingCopy(t *testing.T) {
 // autosaves (5); B's save on 4 is stale, holding A's copy at 5, and
 // writes nothing of B's; B saves again on 5, and it is saved at 6.
 func TestStaleSaveReturnsBothCopies(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("one"), app.HowSave)
@@ -331,6 +334,7 @@ func TestStaleSaveReturnsBothCopies(t *testing.T) {
 // revision and one first-public time; another text on 7 after it is
 // stale.
 func TestPublishSentTwiceKeepsOneRevision(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("draft"), app.HowAutosave)
@@ -359,6 +363,7 @@ func TestPublishSentTwiceKeepsOneRevision(t *testing.T) {
 // TestSaveKeepsARevision: a save of a changed copy keeps a saved
 // revision; a save of the copy the newest revision holds keeps none.
 func TestSaveKeepsARevision(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("one"), app.HowAutosave)
@@ -385,6 +390,7 @@ func TestSaveKeepsARevision(t *testing.T) {
 // decisions: each step's revision roles, state, first public time, share
 // link and publish job.
 func TestPublishScheduleUpdateUnpublish(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("v1"), app.HowSave)
@@ -507,6 +513,7 @@ func TestPublishScheduleUpdateUnpublish(t *testing.T) {
 // the 50 newest saved revisions and the public one; 52 of a scheduled
 // post keep the 50 newest and the scheduled one.
 func TestPruneKeepsPublicAndScheduled(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	future := text("kept")

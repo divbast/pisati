@@ -99,6 +99,7 @@ func noticeKinds(ns []noticeRow) []string {
 }
 
 func TestEventKinds(t *testing.T) {
+	t.Parallel()
 	all := allKinds()
 	got := make([]string, 0, len(all))
 	for _, k := range all {
@@ -150,6 +151,7 @@ func TestEventKinds(t *testing.T) {
 }
 
 func TestSecurityLogRecordsActorAndAgent(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	u := w.create(t, "una", account.RoleUser, app.OriginSignup)
@@ -248,6 +250,7 @@ func TestSecurityLogRecordsActorAndAgent(t *testing.T) {
 }
 
 func TestRecordRaisesNotice(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	u := w.create(t, "vera", account.RoleUser, app.OriginCLI)
@@ -287,6 +290,7 @@ func TestRecordRaisesNotice(t *testing.T) {
 }
 
 func TestRecordOneNoticePerTransaction(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	u := w.create(t, "wade", account.RoleUser, app.OriginCLI)
@@ -328,6 +332,7 @@ func TestRecordOneNoticePerTransaction(t *testing.T) {
 }
 
 func TestRecordNoNoticeBeforeEnrolment(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	u := w.create(t, "yara", account.RoleUser, app.OriginSignup)
@@ -367,6 +372,7 @@ func (w *world) insertEvents(t *testing.T, user auth.UserID, n int, at func(i in
 }
 
 func TestSecurityLogListAndAll(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	u := w.create(t, "zoe", account.RoleUser, app.OriginCLI)
@@ -398,6 +404,7 @@ func TestSecurityLogListAndAll(t *testing.T) {
 }
 
 func TestSecurityLogSweep(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	retention := 90 * 24 * time.Hour
@@ -431,6 +438,7 @@ func TestSecurityLogSweep(t *testing.T) {
 }
 
 func TestNewSecurityLogRefusesMissingDeps(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	for name, f := range map[string]func() (*app.SecurityLog, error){
 		"store": func() (*app.SecurityLog, error) { d := w.logDeps(); d.Store = nil; return app.NewSecurityLog(d) },
@@ -472,6 +480,7 @@ func TestNewSecurityLogRefusesMissingDeps(t *testing.T) {
 }
 
 func TestEventDetailReadByKind(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		kind   string
 		detail sql.NullString
@@ -503,6 +512,7 @@ func TestEventDetailReadByKind(t *testing.T) {
 // records no event of a provider, which would name none: it is a bug, and
 // an error that records nothing.
 func TestNoProviderEventWithoutAProvider(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	u := w.create(t, "wren", account.RoleUser, app.OriginCLI)
 	log, err := app.NewSecurityLog(w.logDeps())

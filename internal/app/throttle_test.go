@@ -175,6 +175,7 @@ func wantResult(t *testing.T, what string, r, want app.Result) {
 }
 
 func TestDefaultThrottleOptions(t *testing.T) {
+	t.Parallel()
 	o := app.DefaultThrottleOptions()
 	if o.Name != throttle.SubjectPolicy() || o.Device != throttle.DevicePolicy() || o.Names != 1<<20 {
 		t.Errorf("DefaultThrottleOptions() = %+v, want the subject's and the device's policies, and 1,048,576 names", o)
@@ -189,6 +190,7 @@ func TestDefaultThrottleOptions(t *testing.T) {
 // sixth wrong password is judged too; after it, the seventh attempt waits
 // 2 s, and costs no hash, even with the right password.
 func TestAccountThrottleAfterFive(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	w.alice(t)
 	for i := range 6 {
@@ -236,6 +238,7 @@ var growingWaits = []time.Duration{
 }
 
 func TestThrottleGrowsAndCaps(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		w := newSignInWorldOn(t, s, time.Now, newCheapVerifier(t))
 		w.alice(t)
@@ -248,6 +251,7 @@ func TestThrottleGrowsAndCaps(t *testing.T) {
 // TestUnknownNameSameWaits: a name no account has waits as an account's
 // does, and each spelling sign-in reads as the name shares its counter.
 func TestUnknownNameSameWaits(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	w.alice(t)
 	sleep := func(d time.Duration) { w.clock.set(w.now().Add(d)) }
@@ -293,6 +297,7 @@ func newStoreToClose(t *testing.T) (*store.Store, config.StateDir) {
 // store is closed and opened again, with a new keyring and throttle, as
 // a new process has.
 func TestNamesAlikeAcrossARestart(t *testing.T) {
+	t.Parallel()
 	s, state := newStoreToClose(t)
 	clock := newFakeClock(at)
 	k, main := newKeyring(t, s)
@@ -343,6 +348,7 @@ func TestNamesAlikeAcrossARestart(t *testing.T) {
 // failure is the oldest are dropped first and the newest kept, whether an
 // account has them or not.
 func TestNamesAlikeAcrossAFlood(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	clock := newFakeClock(at)
 	k, _ := newKeyring(t, s)
@@ -391,6 +397,7 @@ func TestNamesAlikeAcrossAFlood(t *testing.T) {
 // TestNoNameInClear: no column keeps a name as it was typed, nor its
 // plain SHA-256: each is kept as its HMAC alone.
 func TestNoNameInClear(t *testing.T) {
+	t.Parallel()
 	s, dir := newStore(t)
 	k, _ := newKeyring(t, s)
 	th, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
@@ -421,6 +428,7 @@ func TestNoNameInClear(t *testing.T) {
 // sealed, never in the clear, and a rotation of the data keys seals it
 // again with the new one, under which it still opens to the same key.
 func TestThrottleKeySealed(t *testing.T) {
+	t.Parallel()
 	s, dir := newStore(t)
 	k, _ := newKeyring(t, s)
 	th, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
@@ -477,6 +485,7 @@ func TestThrottleKeySealed(t *testing.T) {
 // record makes the key that stays, and a new process finds each counter
 // it kept.
 func TestKeyMadeInARolledBackTransaction(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	th, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
@@ -505,6 +514,7 @@ func TestKeyMadeInARolledBackTransaction(t *testing.T) {
 // one transaction that rolls back is not kept in memory either: only a
 // key known to be committed is.
 func TestKeyReadInARolledBackTransaction(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	th, err := app.NewThrottle(s, k, baseURL(t, httpsBase), time.Now, rand.Reader, app.DefaultThrottleOptions())
@@ -531,6 +541,7 @@ func TestKeyReadInARolledBackTransaction(t *testing.T) {
 // cookie is; its next right password, which the name's counter admits,
 // gives it a new token, trusted again, its row's failures none.
 func TestDeviceDistrustedAtTheAccount(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
 	mine := w.browser(t, "alice", alice.ID)
@@ -566,6 +577,7 @@ func TestDeviceDistrustedAtTheAccount(t *testing.T) {
 // would have come next, its passkey, or a session to enrol a second
 // factor. Nothing starts.
 func TestRightPasswordOfADeletedAccount(t *testing.T) {
+	t.Parallel()
 	wantRightPasswordRefused(t, `DELETE FROM users WHERE username = 'alice'`)
 }
 
@@ -574,6 +586,7 @@ func TestRightPasswordOfADeletedAccount(t *testing.T) {
 // gets the answer a wrong password gets, as a deleted one does: the
 // password it was checked against is no longer the account's.
 func TestRightPasswordOfAClearedPassword(t *testing.T) {
+	t.Parallel()
 	wantRightPasswordRefused(t, `UPDATE users SET password_hash = NULL WHERE username = 'alice'`)
 }
 
@@ -651,6 +664,7 @@ func rotate(t *testing.T, s *store.Store, k *crypto.Keyring) {
 // fades a day after its last failure; the browser it came from gets a
 // device cookie, whose own counter judges that browser from then on.
 func TestNoResetOnSuccess(t *testing.T) {
+	t.Parallel()
 	t.Run("with the password", func(t *testing.T) {
 		w := newSignInWorld(t)
 		alice := w.passwordAlone(t, "alice")
@@ -764,6 +778,7 @@ func (y *tally) add(r app.Result) {
 // password is judged and every other is held back, a right one among
 // them included, which then makes no session.
 func TestSimultaneousAttemptsWithinTheBound(t *testing.T) {
+	t.Parallel()
 	const n = 8
 	for _, c := range []struct {
 		name string
@@ -851,6 +866,7 @@ func TestSimultaneousAttemptsWithinTheBound(t *testing.T) {
 // judged by its own counter: 10 failures free, so after 11 the next
 // attempt waits.
 func TestDeviceCookieExempts(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
 	mine := w.browser(t, "alice", alice.ID)
@@ -875,6 +891,7 @@ func TestDeviceCookieExempts(t *testing.T) {
 func tokensIn(d app.DeviceCookie) int { return len(d.Digests()) }
 
 func TestDeviceCookieIssued(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
 	in, ok := w.attempt(t, from("alice", alicePhrase, app.DeviceCookie{})).(*app.SignedIn)
@@ -939,6 +956,7 @@ func TestDeviceCookieIssued(t *testing.T) {
 // account; a sign-in to one gives that account a new token, and leaves
 // the other's as it was.
 func TestDeviceTokenPerAccount(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
 	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
@@ -978,6 +996,7 @@ func TestDeviceTokenPerAccount(t *testing.T) {
 // in there again, whether the account was signed out everywhere
 // meanwhile or not.
 func TestCopiedDeviceCookie(t *testing.T) {
+	t.Parallel()
 	t.Run("the copy's holder signs in first", func(t *testing.T) {
 		w := newSignInWorld(t)
 		alice := w.passwordAlone(t, "alice")
@@ -1027,6 +1046,7 @@ func TestCopiedDeviceCookie(t *testing.T) {
 // the tokens of the 20 it signed in to last: the oldest is dropped, and
 // its row with it.
 func TestDeviceCookieKeepsTwenty(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	var cookie app.DeviceCookie
 	var first app.DeviceCookie
@@ -1060,6 +1080,7 @@ func TestDeviceCookieKeepsTwenty(t *testing.T) {
 // TestParseDeviceCookie: a device cookie's value is 1 to 20 tokens joined
 // by dots, none twice, and nothing else; its printed forms hide it.
 func TestParseDeviceCookie(t *testing.T) {
+	t.Parallel()
 	tok := func() string {
 		t.Helper()
 		var b [32]byte
@@ -1113,6 +1134,7 @@ func TestParseDeviceCookie(t *testing.T) {
 // issues a new cookie after each success, judged or not; the name's
 // counter stays as it was.
 func TestDeviceSuccessResetsItsCounter(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
 	mine := w.browser(t, "alice", alice.ID)
@@ -1150,6 +1172,7 @@ func TestDeviceSuccessResetsItsCounter(t *testing.T) {
 // judges the browser, together with the step's own try, and the second
 // step is held back as the first is, its try kept for after the wait.
 func TestSecondStepFailuresCount(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
 	tok := w.toSecondStep(t, "alice", auth.Token{})
@@ -1197,6 +1220,7 @@ func TestSecondStepFailuresCount(t *testing.T) {
 // TestThrottleNeverSleeps: a throttled answer comes at once: the bubble's
 // clock has not moved.
 func TestThrottleNeverSleeps(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		w := newSignInWorldOn(t, s, time.Now, newCheapVerifier(t))
 		w.alice(t)
@@ -1217,6 +1241,7 @@ func TestThrottleNeverSleeps(t *testing.T) {
 // everywhere forget every browser it signed in from, which a stranger's
 // failures then slow, as any other.
 func TestDevicesRevoked(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		revoke func(w *signInWorld, t *testing.T)
@@ -1263,6 +1288,7 @@ func TestDevicesRevoked(t *testing.T) {
 // the row of the token the kept cookie holds for that account, even
 // expired, and none of the others; the zero DeviceCookie keeps none.
 func TestRevokeKeepsOneBrowser(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
 	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
@@ -1291,6 +1317,7 @@ func TestRevokeKeepsOneBrowser(t *testing.T) {
 // TestDeviceRowsCapped: an account keeps the rows of the 50 browsers whose
 // last sign-in is the newest: a 51st new browser drops the oldest.
 func TestDeviceRowsCapped(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
 	var browsers []app.DeviceCookie
@@ -1321,6 +1348,7 @@ func TestDeviceRowsCapped(t *testing.T) {
 // the name's counter, as one that never signed in; its next sign-in makes
 // its row again, as new.
 func TestExpiredDeviceIsNone(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
 	mine := w.browser(t, "alice", alice.ID)
@@ -1340,6 +1368,7 @@ func TestExpiredDeviceIsNone(t *testing.T) {
 // TestNoDeviceWithoutASession: an account whose state admits it to no
 // session gets no device cookie either.
 func TestNoDeviceWithoutASession(t *testing.T) {
+	t.Parallel()
 	for _, st := range []account.State{account.StatePending, account.StateDisabled} {
 		t.Run(st.String(), func(t *testing.T) {
 			w := newSignInWorld(t)
@@ -1379,6 +1408,7 @@ func (v deletingVerifier) Hash(ctx context.Context, p auth.Password) (auth.Hash,
 // TestDeletedMidAttempt: an account deleted while its password is checked
 // is a wrong attempt at its name, as at any name, and no error.
 func TestDeletedMidAttempt(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	var w *signInWorld
 	w = newSignInWorldOn(t, s, newFakeClock(at).now, deletingVerifier{inner: newCheapVerifier(t), then: func() {
@@ -1399,6 +1429,7 @@ func TestDeletedMidAttempt(t *testing.T) {
 // row once it has expired; nothing before, and nothing at all is written
 // when nothing is due.
 func TestThrottleSweeps(t *testing.T) {
+	t.Parallel()
 	s, dir := newStore(t)
 	c := newFakeClock(at)
 	w := newSignInWorldOn(t, s, c.now, newCheapVerifier(t))
@@ -1465,6 +1496,7 @@ func TestThrottleSweeps(t *testing.T) {
 }
 
 func TestNewThrottleRefuses(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	base := baseURL(t, httpsBase)
@@ -1536,6 +1568,7 @@ func TestNewThrottleRefuses(t *testing.T) {
 // sign-in of a user ID that is not above 0, is a bug, never judged; and a
 // random source that fails gives no cookie and no key.
 func TestThrottleRefusesNoAccount(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	none := app.AccountName(account.Account{})
 	if _, admitted, err := w.throttle.Check(t.Context(), none, app.DeviceCookie{}); err == nil || admitted {

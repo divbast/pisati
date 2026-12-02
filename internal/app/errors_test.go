@@ -47,6 +47,7 @@ func statusOf(t *testing.T, err error) int {
 }
 
 func TestErrorSwitchIsExhaustive(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		err     app.Error
 		status  int
@@ -160,6 +161,7 @@ func message(t *testing.T, r app.Reason) string {
 }
 
 func TestReasonsAreAClosedSet(t *testing.T) {
+	t.Parallel()
 	seen := map[string]app.Reason{}
 	for _, r := range []app.Reason{
 		app.Required, app.TooShort, app.TooLong, app.NotAllowed, app.Malformed, app.Taken, app.Wrong, app.Expired,
@@ -193,6 +195,7 @@ func TestReasonsAreAClosedSet(t *testing.T) {
 }
 
 func TestRetryAfterSeconds(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		after time.Duration
 		want  int64

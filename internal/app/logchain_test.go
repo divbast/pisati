@@ -147,6 +147,7 @@ func (w *world) fiveEvents(t *testing.T) account.Account {
 }
 
 func TestChainHolds(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	w.wantChainHolds(t, a)
@@ -174,6 +175,7 @@ func TestChainHolds(t *testing.T) {
 }
 
 func TestChainFindsAChangedEvent(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	exec(t, w.store, `UPDATE security_events SET kind = 'signed-out-everywhere' WHERE user_id = ? AND seq = 3`, a.ID)
@@ -181,6 +183,7 @@ func TestChainFindsAChangedEvent(t *testing.T) {
 }
 
 func TestChainFindsAChangedTime(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	exec(t, w.store, `UPDATE security_events SET at = at - 1 WHERE user_id = ? AND seq = 4`, a.ID)
@@ -188,6 +191,7 @@ func TestChainFindsAChangedTime(t *testing.T) {
 }
 
 func TestChainFindsARemovedMiddleEvent(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	exec(t, w.store, `DELETE FROM security_events WHERE user_id = ? AND seq = 3`, a.ID)
@@ -195,6 +199,7 @@ func TestChainFindsARemovedMiddleEvent(t *testing.T) {
 }
 
 func TestChainFindsARemovedNewestEvent(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	exec(t, w.store, `DELETE FROM security_events WHERE user_id = ? AND seq = 5`, a.ID)
@@ -202,6 +207,7 @@ func TestChainFindsARemovedNewestEvent(t *testing.T) {
 }
 
 func TestChainFindsTheOldestRemovedOutsideTheSweep(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	exec(t, w.store, `DELETE FROM security_events WHERE user_id = ? AND seq = 1`, a.ID)
@@ -209,6 +215,7 @@ func TestChainFindsTheOldestRemovedOutsideTheSweep(t *testing.T) {
 }
 
 func TestChainFindsAChangedHead(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	// The newest removed, and the head moved back to say so, unsigned.
@@ -225,6 +232,7 @@ func TestChainFindsAChangedHead(t *testing.T) {
 }
 
 func TestChainFindsAWipedLog(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	exec(t, w.store, `DELETE FROM security_events WHERE user_id = ?`, a.ID)
@@ -238,6 +246,7 @@ func TestChainFindsAWipedLog(t *testing.T) {
 }
 
 func TestChainFindsAnEventCopiedFromAnotherAccount(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	b := w.create(t, "jay", account.RoleUser, app.OriginCLI)
@@ -249,6 +258,7 @@ func TestChainFindsAnEventCopiedFromAnotherAccount(t *testing.T) {
 }
 
 func TestSweepLeavesAChainThatHolds(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	retention := app.SecurityLogRetention
 	w.clock.set(start.Add(-retention - time.Hour))
@@ -279,6 +289,7 @@ func TestSweepLeavesAChainThatHolds(t *testing.T) {
 // TestSweepNeverVouchesForAChange: an old event someone changed, which the
 // sweep then removes, leaves the head saying so, and the chain broken.
 func TestSweepNeverVouchesForAChange(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	retention := app.SecurityLogRetention
 	w.clock.set(start.Add(-retention - time.Hour))
@@ -300,6 +311,7 @@ func TestSweepNeverVouchesForAChange(t *testing.T) {
 // TestSweepNeverVouchesForARemoval: the oldest event removed by someone,
 // then the rest swept, leaves the chain broken.
 func TestSweepNeverVouchesForARemoval(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	retention := app.SecurityLogRetention
 	w.clock.set(start.Add(-retention - time.Hour))
@@ -316,6 +328,7 @@ func TestSweepNeverVouchesForARemoval(t *testing.T) {
 }
 
 func TestConcurrentEventsLeaveAChainThatHolds(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.create(t, "kim", account.RoleUser, app.OriginCLI)
 	const each = 20
@@ -337,6 +350,7 @@ func TestConcurrentEventsLeaveAChainThatHolds(t *testing.T) {
 }
 
 func TestCheckChainsOnceADay(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	log, logs := newSecurityLog(t, w.store, w.logKey, w.clock.now)
@@ -363,6 +377,7 @@ func TestCheckChainsOnceADay(t *testing.T) {
 // TestCheckChainsReadsEveryAccount: the check reads the accounts, and each
 // chain, rowBatch at a time, and finds a break in any.
 func TestCheckChainsReadsEveryAccount(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	var last account.Account
 	for i := range 3 {
@@ -384,6 +399,7 @@ func TestCheckChainsReadsEveryAccount(t *testing.T) {
 // deletes its chain with it, head and entries, and leaves every other
 // chain holding.
 func TestUnenrolledSweepTakesTheChain(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	gone := w.create(t, "gone", account.RoleUser, app.OriginSignup)
 	kept := w.fiveEvents(t)
@@ -406,6 +422,7 @@ func TestUnenrolledSweepTakesTheChain(t *testing.T) {
 // TestDeclineTakesTheChain: declining an application deletes the
 // applicant's chain with it, head and entries.
 func TestDeclineTakesTheChain(t *testing.T) {
+	t.Parallel()
 	w := newSignupWorld(t)
 	w.mode(t, account.SignupApproval, account.InvitesByAdmins)
 	quinn, value := w.signUp(t, form("quinn", "Hello.", auth.Token{}))
@@ -432,6 +449,7 @@ func TestDeclineTakesTheChain(t *testing.T) {
 // List finds, recording nothing, and List leaves that event out, giving the rest; while
 // the chain holds, such a row is an error, as Pisati never writes one.
 func TestListLeavesOutAnEventItCannotRead(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	exec(t, w.store, `UPDATE security_events SET kind = 'role-changed' WHERE user_id = ? AND seq = 3`, a.ID)
@@ -466,6 +484,7 @@ func sealedLogKey(t *testing.T, s *store.Store) []byte {
 }
 
 func TestLoadLogKey(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s, dir := newStore(t)
 	k, _ := newKeyring(t, s)
@@ -538,6 +557,7 @@ func TestLoadLogKey(t *testing.T) {
 // security log's key again with the new one, under which it opens to the
 // same key, so that every chain still holds.
 func TestLogKeySealedAgainOnRotation(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
@@ -617,6 +637,7 @@ func appendSigned(t *testing.T, s *store.Store, key auth.LogKey, user auth.UserI
 // also once the chain is broken at a later event, as that break vouches
 // for nothing before it.
 func TestListRefusesAnUnreadableEventTheChainVouchesFor(t *testing.T) {
+	t.Parallel()
 	t.Run("the chain holds", func(t *testing.T) {
 		w := newWorld(t)
 		a := w.fiveEvents(t)

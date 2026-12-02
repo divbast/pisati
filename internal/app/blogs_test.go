@@ -30,12 +30,16 @@ type blogWorld struct {
 	blogs    *app.Blogs
 	jobs     *queuedJobs
 	blogLogs *logBuffer
+	// blogRenderer is the Renderer blogs draws with, which a post world
+	// shares rather than compile a second maths engine.
+	blogRenderer *app.Renderer
 }
 
 func newBlogWorld(t *testing.T) *blogWorld {
 	t.Helper()
 	w := &blogWorld{signupWorld: newSignupWorld(t), jobs: &queuedJobs{}, blogLogs: &logBuffer{}}
 	r, _ := newRenderer(t, w.s)
+	w.blogRenderer = r
 	var err error
 	if w.blogs, err = app.NewBlogs(app.BlogsDeps{
 		Store: w.s, Renderer: r, Hasher: w.verifier, Jobs: w.jobs, Zones: time.LoadLocation, Clock: w.now,
@@ -227,6 +231,7 @@ func enrolNewcomer(t *testing.T, w *manageWorld, name string) (account.Account, 
 // The blog is named and titled after the account, unlisted unless the
 // site says otherwise.
 func TestFirstBlogAtActivation(t *testing.T) {
+	t.Parallel()
 	t.Run("a CLI account at its finish, and a second finish adds none", func(t *testing.T) {
 		w := newManageWorld(t)
 		sw := &signupWorld{enrolWorld: &enrolWorld{signInWorld: w.signInWorld}}
@@ -311,6 +316,7 @@ func TestFirstBlogAtActivation(t *testing.T) {
 // up, and bob's blog notes are each refused as taken; and still once the
 // blog is deleted, which leaves the name's tombstone.
 func TestOneNamespace(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	w.mode(t, account.SignupOpen, account.InvitesByAdmins)
 	w.perAccount(t, "2")
@@ -350,6 +356,7 @@ func TestOneNamespace(t *testing.T) {
 // raised; a reserved name is NotAllowed, and one the username rules
 // refuse Malformed.
 func TestMakeBlogLimit(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	_, err := w.blogs.Make(t.Context(), w.sess(t, alice), "second")
@@ -396,6 +403,7 @@ func validForm() app.SettingsForm {
 // given an ID no blog has from bob's own, is *app.NotFound, each the same
 // error; and bob's blog is left as it was.
 func TestForeignBlogIsMissing(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	bob := w.writer(t, "bob", account.RoleUser)
 	sessions := []blogWriter{
@@ -473,6 +481,7 @@ func wantInvalids(t *testing.T, what string, err error, want map[app.Field]app.R
 // changes nothing. A save every rule takes stores each setting, the
 // description and signature rendered for the writer now.
 func TestSaveSettings(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	long := func(n int) string { return strings.Repeat("é", n) }
@@ -595,6 +604,7 @@ func refusedAs(f app.Field, r app.Reason) map[app.Field]app.Reason {
 // none is FieldBlogPassword Required; an empty password keeps the one
 // set.
 func TestPasswordVisibility(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	save := func(visibility, raw string) error {
@@ -660,6 +670,7 @@ func rerenders(j *queuedJobs) []app.RerenderArgs {
 // off, queues the job that draws the blog's posts again; a save that
 // leaves it queues none.
 func TestMathsSwitchQueuesRerender(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := blogRows(t, w.signupWorld, alice.acct.ID)[0].id
@@ -693,6 +704,7 @@ func TestMathsSwitchQueuesRerender(t *testing.T) {
 // added twice, or removed when not there, queues none; a list of 50 takes
 // no more.
 func TestEmbedHostsQueueRerender(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	host := func(s string) render.EmbedHost {
 		t.Helper()
@@ -745,6 +757,7 @@ func TestEmbedHostsQueueRerender(t *testing.T) {
 // nothing; CSS too long is TooLong; CSSFile serves the file by its hash;
 // a trusted writer's remote fonts are recorded.
 func TestSaveCSS(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := blogRows(t, w.signupWorld, alice.acct.ID)[0].id
@@ -796,6 +809,7 @@ func TestSaveCSS(t *testing.T) {
 // now is rewritten for the writer's trust before any of it is served:
 // the richer file is never served again, before any job has run.
 func TestCSSAfterDemotion(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	tess := w.writer(t, "tess", account.RoleTrusted)
 	id := blogRows(t, w.signupWorld, tess.acct.ID)[0].id
@@ -827,6 +841,7 @@ func TestCSSAfterDemotion(t *testing.T) {
 // hue and the CSS saved; or queues the job that draws them (the maths
 // switch and the embed hosts, tested on their own).
 func TestBlogRenderInputsConverge(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := blogRows(t, w.signupWorld, alice.acct.ID)[0].id
@@ -862,6 +877,7 @@ func TestBlogRenderInputsConverge(t *testing.T) {
 // transaction, keeps its name's tombstone, and leaves one operator record
 // that names it by public IDs alone.
 func TestDeleteBlog(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	w.perAccount(t, "2")
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -919,6 +935,7 @@ func TestDeleteBlog(t *testing.T) {
 // TestNewBlogsRefusesMissing: NewBlogs names each dependency it is not
 // given, and the zero Blogs and zero Settings do nothing but say so.
 func TestNewBlogsRefusesMissing(t *testing.T) {
+	t.Parallel()
 	_, err := app.NewBlogs(app.BlogsDeps{})
 	for _, name := range []string{"store", "Renderer", "Hasher", "Jobs", "Zones", "clock", "random source", "logger"} {
 		if err == nil || !strings.Contains(err.Error(), name) {
@@ -967,6 +984,7 @@ func TestNewBlogsRefusesMissing(t *testing.T) {
 // TestBlogsNeedAFullSession: the zero Session is *app.Unauthenticated,
 // and one that may only enrol *app.Forbidden, before any blog is read.
 func TestBlogsNeedAFullSession(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	enrolling := loaded(t, w.sessions, renewWith(t, w.sessions, alice.acct.ID, auth.MethodEnrolment, firefoxOnMac).Value,
@@ -1004,6 +1022,7 @@ func second[T any](_ T, err error) error { return err }
 // the site's blog settings to a visibility that is none, or that its
 // function refuses, saves nothing.
 func TestDamagedBlogIsAnError(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	exec(t, w.s, `UPDATE blogs SET title = '', time_zone = 'Nowhere/Zone', verification_url = 'http://x.example',
@@ -1053,6 +1072,7 @@ func TestDamagedBlogIsAnError(t *testing.T) {
 // when its hue changes; and the file of a demoted writer whose CSS
 // rewrites to the same bytes is still served, once rewritten for them.
 func TestCSSFileKeptThroughRenames(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	tess := w.writer(t, "tess", account.RoleTrusted)
 	id := blogRows(t, w.signupWorld, tess.acct.ID)[0].id
@@ -1088,6 +1108,7 @@ func isAppError(err error) bool {
 // rewritten when the file is asked for, whichever row the database would
 // find first; the other's file, still its owner's, is served.
 func TestCSSFileRewritesTheDemotedFirst(t *testing.T) {
+	t.Parallel()
 	w := newBlogWorld(t)
 	const src = "p { background-image: url(https://img.example/a.png) }"
 	tess := w.writer(t, "tess", account.RoleTrusted)
@@ -1119,6 +1140,7 @@ func TestCSSFileRewritesTheDemotedFirst(t *testing.T) {
 // as a table hidden or a write refused makes it, returns an error that is
 // none of app's refusals, which a transport answers as the server's fault.
 func TestBlogStoreFailuresAreErrors(t *testing.T) {
+	t.Parallel()
 	hide := func(table string) string { return `ALTER TABLE ` + table + ` RENAME TO ` + table + `_gone` }
 	refuse := func(kind, table string) string {
 		return `CREATE TRIGGER refuse_it BEFORE ` + kind + ` ON ` + table + ` BEGIN SELECT RAISE(ABORT, 'refused'); END`
@@ -1196,6 +1218,7 @@ func TestBlogStoreFailuresAreErrors(t *testing.T) {
 // post's preview, whose database fails as a table hidden makes it, returns
 // an error that is none of app's refusals.
 func TestPostReadStoreFailuresAreErrors(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		table string
 		call  func(w *postWorld, s app.Session, b, p account.PublicID) error
@@ -1254,6 +1277,7 @@ func TestPostReadStoreFailuresAreErrors(t *testing.T) {
 // nothing, a shared preview included; a session that may only set up how
 // its account signs in previews nothing either.
 func TestPreviewNeedsItsMakingAndAFullSession(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, titled("Hello", "x"), app.HowSave)

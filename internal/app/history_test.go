@@ -42,6 +42,7 @@ func historyPost(t *testing.T, w *postWorld, alice blogWriter) account.PublicID 
 // the post's title and version. Another account's post, and none, are
 // not found.
 func TestHistory(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	bob := w.writer(t, "bob", account.RoleUser)
@@ -78,6 +79,7 @@ func TestHistory(t *testing.T) {
 // working copy's, with the revision and the post's version; a number the
 // post has no revision of, and another account's post, are not found.
 func TestCompareRevision(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	bob := w.writer(t, "bob", account.RoleUser)
@@ -119,6 +121,7 @@ func TestCompareRevision(t *testing.T) {
 // the post's state and its slug as they were. The same restore sent
 // again on the same version changes nothing.
 func TestRestore(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	bob := w.writer(t, "bob", account.RoleUser)
@@ -165,6 +168,7 @@ func TestRestore(t *testing.T) {
 // from is stale, holding the working copy saved meanwhile, and writes
 // nothing.
 func TestRestoreStale(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := historyPost(t, w, alice)

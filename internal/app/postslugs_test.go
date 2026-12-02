@@ -99,6 +99,7 @@ func wantPostInvalid(t *testing.T, what string, err error, f app.Field, r app.Re
 // is taken, reserved or empty is refused; a published post's rename
 // keeps its old slug, a draft's does not, and 21 renames keep 20.
 func TestSlugRules(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	first := w.create(t, alice, titled("Hello, World!", "x"), app.HowPublish)
@@ -187,6 +188,7 @@ func TestSlugRules(t *testing.T) {
 // whatever is saved after; an unpublished one its newest revision's
 // again.
 func TestTagsRecorded(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("Draft #zero"), app.HowAutosave)
@@ -237,6 +239,7 @@ func (w *postWorld) secondBlog(t *testing.T, bw blogWriter, name, zone string) b
 // the blog it was in. A move to another account's blog is *NotFound,
 // and moves nothing.
 func TestMovePost(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	bob := w.writer(t, "bob", account.RoleUser)
@@ -311,6 +314,7 @@ func e2(e app.Edit, b account.PublicID) app.Edit {
 // every refusal is an *app.Invalid of its own, joined, wrapping the
 // core's reason; a refused save writes nothing.
 func TestEditRefusals(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	if err := w.blogs.SaveSettings(t.Context(), w.sess(t, alice), alice.blog.PublicID, validForm()); err != nil {
@@ -401,6 +405,7 @@ func repeat(s string, n int) string {
 // public keeps its address however its text changes, keeping no old slug;
 // one moved gets -2 only on a clash.
 func TestSlugStaysOncePublic(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("Alpha beta gamma."), app.HowPublish)
@@ -421,6 +426,7 @@ func TestSlugStaysOncePublic(t *testing.T) {
 // whatever the save does: an autosave that makes it, a save, or an
 // unpublish of a scheduled post.
 func TestSlugFromOneSource(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	const md = "Some *emphasis* and [a link](https://example.org/x) here"
@@ -443,6 +449,7 @@ func TestSlugFromOneSource(t *testing.T) {
 // TestDraftSlugFollowsTitle: with no slug typed, a draft's slug follows
 // its title, keeping no old one.
 func TestDraftSlugFollowsTitle(t *testing.T) {
+	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, titled("One", "x"), app.HowSave)

@@ -244,6 +244,7 @@ func s256(verifier string) string {
 }
 
 func TestNewOIDCRefusesMissingDeps(t *testing.T) {
+	t.Parallel()
 	_, err := app.NewOIDC(t.Context(), app.OIDCDeps{})
 	if err == nil {
 		t.Fatal("NewOIDC with nothing made an OIDC")
@@ -266,6 +267,7 @@ func TestNewOIDCRefusesMissingDeps(t *testing.T) {
 }
 
 func TestAuthorizeRequest(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	u, _ := w.start(t, app.ProviderRequest{Purpose: app.PurposeSignIn})
 	drawn := w.drawn.last(3 * 32)
@@ -322,6 +324,7 @@ func wrongState(state string) string {
 }
 
 func TestCallbackRefuses(t *testing.T) {
+	t.Parallel()
 	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -479,6 +482,7 @@ func wantNoProviderValues(t *testing.T, w *oidcWorld, q url.Values) {
 }
 
 func TestIssNotRequiredUnlessAdvertised(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	w.fake.with(func(p *fakeProvider) { p.issParam = false })
@@ -493,6 +497,7 @@ func TestIssNotRequiredUnlessAdvertised(t *testing.T) {
 }
 
 func TestFirstSignInFollowsMode(t *testing.T) {
+	t.Parallel()
 	t.Run("open makes an active account", func(t *testing.T) {
 		w := newOIDCWorld(t, nil)
 		w.mode(t, account.SignupOpen)
@@ -602,6 +607,7 @@ func (w *oidcWorld) invite(t *testing.T) auth.Token {
 }
 
 func TestUsernameFromProvider(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	w.account(t, "taken", account.RoleUser, account.StateActive)
@@ -647,6 +653,7 @@ func fmtAny(v any) string {
 }
 
 func TestKeyedByIssuerSubject(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	first, _ := w.signedIn(t, w.providerSignIn(t, map[string]any{
@@ -670,6 +677,7 @@ func TestKeyedByIssuerSubject(t *testing.T) {
 }
 
 func TestProviderMFA(t *testing.T) {
+	t.Parallel()
 	t.Run("a trusted amr signs in fully", func(t *testing.T) {
 		w := newOIDCWorld(t, nil)
 		w.mode(t, account.SignupOpen)
@@ -799,6 +807,7 @@ func (w *oidcWorld) notices(t *testing.T, user auth.UserID, kind string) int {
 }
 
 func TestLinkUnlink(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	a := w.account(t, "hana", account.RoleUser, account.StateActive)
 	w.password(t, a.ID, "a long enough password for hana")
@@ -891,6 +900,7 @@ func isInUse(r app.Result) bool {
 }
 
 func TestProviderStepUp(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	first, _ := w.signedIn(t, w.providerSignIn(t, map[string]any{
@@ -981,6 +991,7 @@ func TestProviderStepUp(t *testing.T) {
 }
 
 func TestDiscoveryCachedAndLazy(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	// The OIDC was made while nothing asked the provider.
@@ -1053,6 +1064,7 @@ func TestDiscoveryWaiterLeaves(t *testing.T) {
 // the provider's name as it was when it was written, MAC'd with the rest
 // of the event, so that a name changed in the database breaks the chain.
 func TestProviderEventsHoldTheName(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	sess, _ := w.signedIn(t, w.providerSignIn(t, map[string]any{"preferred_username": "noa", "amr": []string{trustMFA}}))
@@ -1084,6 +1096,7 @@ func TestProviderEventsHoldTheName(t *testing.T) {
 }
 
 func TestProviderKeepsNoToken(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	var idToken []byte
@@ -1107,6 +1120,7 @@ func TestProviderKeepsNoToken(t *testing.T) {
 }
 
 func TestProviderSignInNotices(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	sess, _ := w.signedIn(t, w.providerSignIn(t, map[string]any{"amr": []string{trustMFA}, "preferred_username": "wes"}))
@@ -1182,6 +1196,7 @@ func FuzzCallbackParams(f *testing.F) {
 }
 
 func TestProviderAccountEnrolsItsOwnFactor(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	_, in := w.signedIn(t, w.providerSignIn(t, map[string]any{"sub": "nia", "preferred_username": "nia"}))
@@ -1223,6 +1238,7 @@ func TestProviderAccountEnrolsItsOwnFactor(t *testing.T) {
 }
 
 func TestProviderEdges(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	a := w.account(t, "pia", account.RoleUser, account.StateActive)
 	const piaPhrase = "a long enough password for pia"
@@ -1291,6 +1307,7 @@ func TestProviderEdges(t *testing.T) {
 }
 
 func TestProviderUnusable(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		document func(doc map[string]any)
 		reason   string
@@ -1363,6 +1380,7 @@ func TestProviderUnusable(t *testing.T) {
 // back, it is *RateLimited, with the wait, and makes no account; admitted,
 // it makes the account.
 func TestProviderNewAccountIsAdmitted(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	w.mode(t, account.SignupOpen)
 	w.fake.set(map[string]any{"sub": "nia-at-provider", "preferred_username": "nia", "amr": []string{trustMFA}})

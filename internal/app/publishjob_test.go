@@ -288,6 +288,7 @@ func (e *pubEnv) wantJobsDone(t *testing.T, n int) {
 // its writer's account is off, and never once it is gone, whatever
 // happens to it before its time.
 func TestPublishJobDecides(t *testing.T) {
+	t.Parallel()
 	rows := []struct {
 		name string
 		// before runs outside the bubble, to make what the row needs
@@ -532,6 +533,7 @@ func TestPublishJobDecides(t *testing.T) {
 // TestPublishWorkerNeedsItsParts: NewPublishWorker refuses a store that
 // is not open, and a missing clock or logger, naming each.
 func TestPublishWorkerNeedsItsParts(t *testing.T) {
+	t.Parallel()
 	_, err := app.NewPublishWorker(nil, nil, nil)
 	if err == nil {
 		t.Fatal("NewPublishWorker with nothing made a worker")
@@ -546,6 +548,7 @@ func TestPublishWorkerNeedsItsParts(t *testing.T) {
 // TestPublishJobOfNoPostIsCancelled: a job whose arguments name no post,
 // as no Pisati queues, is cancelled rather than tried again.
 func TestPublishJobOfNoPostIsCancelled(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	w, err := app.NewPublishWorker(s, time.Now, slog.New(slog.DiscardHandler))
 	if err != nil {

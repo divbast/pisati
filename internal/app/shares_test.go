@@ -106,6 +106,7 @@ func (w *shareWorld) localIn(t *testing.T, bw blogWriter, at time.Time) string {
 // scheduled or published post is a *Conflict wrapping post.ErrNotDraft,
 // and gets none.
 func TestShareOnlyDrafts(t *testing.T) {
+	t.Parallel()
 	w := newShareWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	draft := w.create(t, alice, titled("Draft", "draft"), app.HowSave)
@@ -149,6 +150,7 @@ func TestShareOnlyDrafts(t *testing.T) {
 // TestNewShareReplacesOld: a post has one link; making another stops the
 // old one working.
 func TestNewShareReplacesOld(t *testing.T) {
+	t.Parallel()
 	w := newShareWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("draft"), app.HowSave)
@@ -174,6 +176,7 @@ func TestNewShareReplacesOld(t *testing.T) {
 // turned off; it works again if the account is turned on before it
 // expires; and a move to another blog keeps it.
 func TestShareEnds(t *testing.T) {
+	t.Parallel()
 	w := newShareWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	second := w.secondBlog(t, alice, "second", "UTC")
@@ -268,6 +271,7 @@ func TestShareEnds(t *testing.T) {
 // TestShareExpires: a link works until 7 days after its making, and not
 // from then on, read on the bubble's clock.
 func TestShareExpires(t *testing.T) {
+	t.Parallel()
 	w := newShareWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("draft"), app.HowSave)
@@ -301,6 +305,7 @@ func TestShareExpires(t *testing.T) {
 // TestShareStoresOnlyTheDigest: the database holds a link's SHA-256, and
 // never the token; and the IssuedShare formats without it.
 func TestShareStoresOnlyTheDigest(t *testing.T) {
+	t.Parallel()
 	w := newShareWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("draft"), app.HowSave)
@@ -353,6 +358,7 @@ func decodedBytes(t *testing.T, raw string) []byte {
 // detail: no title of the post, which a deleted post must leave nowhere.
 // A withdrawal with no link records nothing.
 func TestShareEventsRecorded(t *testing.T) {
+	t.Parallel()
 	w := newShareWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	const title = "A title only the post holds"
@@ -407,6 +413,7 @@ func TestShareEventsRecorded(t *testing.T) {
 // *NotFound, a published one too; and no session, or one that may only
 // enrol, is refused before anything is read.
 func TestShareForeignIsMissing(t *testing.T) {
+	t.Parallel()
 	w := newShareWorld(t)
 	bob := w.writer(t, "bob", account.RoleUser)
 	draft := w.create(t, bob, text("bob's draft"), app.HowSave)
@@ -460,6 +467,7 @@ func TestShareForeignIsMissing(t *testing.T) {
 // expiry or after, 500 a transaction, the first to expire first, and
 // keeps the rest.
 func TestShareSweep(t *testing.T) {
+	t.Parallel()
 	w := newShareWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	id := w.create(t, alice, text("draft"), app.HowSave)
@@ -499,6 +507,7 @@ func TestShareSweep(t *testing.T) {
 // TestNewSharesRefusesMissing: NewShares names each dependency it is not
 // given.
 func TestNewSharesRefusesMissing(t *testing.T) {
+	t.Parallel()
 	_, err := app.NewShares(app.SharesDeps{})
 	if err == nil {
 		t.Fatal("NewShares took no dependencies")

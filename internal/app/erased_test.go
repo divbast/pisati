@@ -23,6 +23,7 @@ import (
 // deletes, so nothing of it is left in a free page, which a backup
 // copies too.
 func TestErasedNotesLeaveNoBytes(t *testing.T) {
+	t.Parallel()
 	w := newSignupWorld(t)
 	w.mode(t, account.SignupApproval, account.InvitesByAdmins)
 	declined := []byte("note of the declined applicant " + rand.Text())
@@ -161,6 +162,7 @@ func wantNotInBackup(t *testing.T, w *shareWorld, what string, secrets ...[]byte
 // deleted, once its blog is, and once its account is: the database
 // overwrites what it deletes, the cascades' rows too.
 func TestErasedPostsLeaveNoBytes(t *testing.T) {
+	t.Parallel()
 	w := newShareWorld(t)
 	w.perAccount(t, "2")
 	alice := w.writer(t, "alice", account.RoleUser)

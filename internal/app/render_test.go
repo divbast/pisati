@@ -17,6 +17,7 @@ import (
 )
 
 func TestRendererBindsContext(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	r, _ := newRenderer(t, s)
 	post := newPublicID(t)
@@ -44,6 +45,7 @@ func TestRendererBindsContext(t *testing.T) {
 }
 
 func TestNewRendererRefusesMissing(t *testing.T) {
+	t.Parallel()
 	if _, err := app.NewRenderer(app.RendererDeps{}); err == nil {
 		t.Error("NewRenderer with nothing: no error")
 	}
@@ -53,6 +55,7 @@ func TestNewRendererRefusesMissing(t *testing.T) {
 }
 
 func TestRenderStamp(t *testing.T) {
+	t.Parallel()
 	starter, err := render.NewEmbedHosts(render.StarterEmbedHosts())
 	if err != nil {
 		t.Fatal(err)
@@ -84,6 +87,7 @@ func TestRenderStamp(t *testing.T) {
 }
 
 func TestFresh(t *testing.T) {
+	t.Parallel()
 	starter, err := render.NewEmbedHosts(render.StarterEmbedHosts())
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +126,7 @@ func TestFresh(t *testing.T) {
 }
 
 func TestDemotionNeverServesRichRender(t *testing.T) {
+	t.Parallel()
 	w := newWorldWith(t, func(s *store.Store) app.Jobs {
 		r, _ := newRenderer(t, s)
 		return newRerenderJobs(t, s, r)
@@ -170,6 +175,7 @@ func TestDemotionNeverServesRichRender(t *testing.T) {
 }
 
 func TestUncheckedMathsLoggedByKind(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	r, logs := newRenderer(t, s)
 	post := newPublicID(t)
@@ -198,6 +204,7 @@ func TestUncheckedMathsLoggedByKind(t *testing.T) {
 }
 
 func TestFreshBlogTexts(t *testing.T) {
+	t.Parallel()
 	starter, err := render.NewEmbedHosts(render.StarterEmbedHosts())
 	if err != nil {
 		t.Fatal(err)

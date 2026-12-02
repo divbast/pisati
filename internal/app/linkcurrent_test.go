@@ -22,6 +22,7 @@ func isLinked(r app.Result) bool {
 // nothing, and counts as a failure; the right one goes on. A link's flow
 // that began without it is refused at the callback, and links nothing.
 func TestLinkAndUnlinkAskForTheCurrent(t *testing.T) {
+	t.Parallel()
 	w := newOIDCWorld(t, nil)
 	a := w.account(t, "lena", account.RoleUser, account.StateActive)
 	const phrase = "a long enough password for lena"

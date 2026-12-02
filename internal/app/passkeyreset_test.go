@@ -34,6 +34,7 @@ func (w *passkeyWorld) passwordsOff(t *testing.T) {
 // gets past the app the account kept. The recovery codes it kept, of no
 // use with no password, go once the passkey is set up.
 func TestResetLinkNeverPassesAKeptApp(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	w.passwordsOff(t)
 	kai := w.account(t, "kai", account.RoleUser, account.StateActive)
@@ -83,6 +84,7 @@ func TestResetLinkNeverPassesAKeptApp(t *testing.T) {
 // or a passkey it kept, is offered no passkey in place of its password,
 // and its link's session adds none.
 func TestNoPasskeyInPlaceOfAWayIn(t *testing.T) {
+	t.Parallel()
 	for name, m := range map[string]account.Methods{
 		"the provider and an app": {Providers: 1, TOTP: true},
 		"a passkey kept":          {Passkeys: 1},
@@ -118,6 +120,7 @@ func TestNoPasskeyInPlaceOfAWayIn(t *testing.T) {
 // with its app alone gets the session that sets up a passkey after the
 // app's code.
 func TestResetLinkSignsInAWayKept(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	d := w.linksDeps(t)
 	d.Ways.Passwords = config.PasswordSignInOff
@@ -159,6 +162,7 @@ func TestResetLinkSignsInAWayKept(t *testing.T) {
 // link of an account linked to a provider the site no longer offers
 // starts the session that sets it up.
 func TestNoWayInByAProviderGone(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		pw   config.PasswordSignIn
 		want app.EnrolChoice

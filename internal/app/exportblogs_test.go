@@ -244,6 +244,7 @@ func withPhrase(f app.SettingsForm, raw string) app.SettingsForm {
 // text. Nothing of the blog's password, the share link, an older
 // revision or another account is in the zip's bytes.
 func TestExportZipHoldsBlogs(t *testing.T) {
+	t.Parallel()
 	w := newShareWorld(t)
 	w.perAccount(t, "2")
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -419,6 +420,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 // before any file is named by it: no file of the zip ever leaves its
 // folder.
 func TestExportRefusesAPathOutOfItsFolder(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, query, value string
 	}{

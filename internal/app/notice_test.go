@@ -85,6 +85,7 @@ func newBrowserRow(at time.Time, agent auth.Agent) agentNotice {
 // use up the second step's tries raises one notice, naming when the
 // password was given and the browser that gave it.
 func TestSecondStepFailedWhenTriesRunOut(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, _, _ := w.alice(t)
 	began := w.now()
@@ -112,6 +113,7 @@ func TestSecondStepFailedWhenTriesRunOut(t *testing.T) {
 // in its transaction, and none for a step that signed in or whose tries
 // ran out.
 func TestSecondStepFailedWhenExpiredUnused(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	began := w.now()
 	alice, _, _ := w.alice(t)
@@ -179,6 +181,7 @@ func TestSecondStepFailedWhenExpiredUnused(t *testing.T) {
 // sign-in ever, a browser that has signed in to it before, and one
 // already signed in to it, as the one it was set up in, raise none.
 func TestNewBrowserNotice(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, codes := w.alice(t)
 	signIn := func(what string, c app.CodeAttempt) *app.SignedIn {
@@ -251,6 +254,7 @@ func TestNewBrowserNotice(t *testing.T) {
 // TestNewBrowserNoticeOnFirstSignIn: a new account's first sign-in raises
 // no notice, whatever browser it comes from, and records when it was.
 func TestNewBrowserNoticeOnFirstSignIn(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
 	if n := count(t, w.s, `SELECT count(*) FROM users WHERE id = ? AND first_signed_in_at IS NULL`, alice.ID); n != 1 {
@@ -275,6 +279,7 @@ func TestNewBrowserNoticeOnFirstSignIn(t *testing.T) {
 // code from a new browser, the one that signs in raises the notice, and
 // the one that finds the step done raises none.
 func TestNewBrowserNoticeOnceForADoubleSubmit(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
 	tok := w.toSecondStep(t, "alice", auth.Token{})
@@ -310,6 +315,7 @@ func TestNewBrowserNoticeOnceForADoubleSubmit(t *testing.T) {
 // provider tells of no password: neither its tries running out nor its
 // expiry raises the notice.
 func TestSecondStepFailedOnlyAfterAPassword(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, _, _ := w.alice(t)
 	provider := func() auth.Token {
@@ -342,6 +348,7 @@ func TestSecondStepFailedOnlyAfterAPassword(t *testing.T) {
 // sign-in to the account, the notice is withdrawn: its own person signed
 // in there.
 func TestSecondStepFailedWhenReplaced(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
 	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
