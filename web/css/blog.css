@@ -30,6 +30,16 @@
     }
 
     /*
+     * The blog's area paints its own text and canvas from the tokens it
+     * sets again, so that its scheme, and its accent, reach everything it
+     * shows, not the colours of its links alone.
+     */
+    .blog-area {
+      color: var(--color-text);
+      background-color: var(--color-canvas);
+    }
+
+    /*
      * The preview bar takes a generic family alone, which no @font-face of
      * a blog's can name, so its words read as Pisati wrote them.
      */

@@ -243,14 +243,17 @@ func TestPisatiClassesStopAtWriterContent(t *testing.T) {
 
 // TestFrameRules: the blog's frame is its own stacking context that
 // paints nothing outside itself, Pisati's preview bar sits above it in
-// generic fonts alone, and each maths output paints only inside its box.
+// generic fonts alone, and each maths output paints only inside its box,
+// with room for a glyph's overhang: a clip-path a little larger than the
+// box, which, unlike overflow: clip, keeps an inline box's baseline in
+// WebKit.
 func TestFrameRules(t *testing.T) {
 	t.Parallel()
 
 	want := map[string]map[string]string{
 		".blog-frame":  {"position": "relative", "z-index": "0", "contain": "paint"},
 		".preview-bar": {"position": "relative", "z-index": "1", "font-family": "system-ui, sans-serif"},
-		".math-box":    {"overflow": "clip", "contain": "paint"},
+		".math-box":    {"clip-path": "inset(-0.25em)"},
 	}
 	got := map[string]map[string]string{}
 	for _, d := range pisatiDeclarations(t) {
@@ -272,7 +275,7 @@ func TestFrameRules(t *testing.T) {
 			}
 		}
 	}
-	if _, ok := got[".math-box"]["overflow-clip-margin"]; !ok {
-		t.Error(".math-box sets no overflow-clip-margin, so a glyph's overhang is cut")
+	if _, ok := got[".math-box"]["overflow"]; ok {
+		t.Error(".math-box sets overflow, which moves an inline box's baseline in WebKit")
 	}
 }

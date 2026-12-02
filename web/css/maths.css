@@ -6,18 +6,18 @@
  * element styles do, since the post's own render writes the classes.
  *
  * Each expression sits in a math-box, a span for inline maths and a div
- * for display maths, which paints nothing outside itself: overflow: clip
- * and contain: paint, with a small clip margin so a glyph's normal
- * overhang still shows. So whatever an expression draws, \smash and
- * \mathrlap among them, stays in its box.
+ * for display maths, which paints nothing outside itself: a clip-path
+ * 0.25em larger than the box, so a glyph's normal overhang still shows.
+ * So whatever an expression draws, \smash and \mathrlap among them, stays
+ * in its box. It is a clip-path, not overflow: clip, because WebKit puts
+ * the baseline of an inline-block whose overflow isn't visible at its
+ * bottom edge, which lifts inline maths off the line of text.
  */
 @layer base {
   .math-box {
     display: inline-block;
     max-inline-size: 100%;
-    overflow: clip;
-    overflow-clip-margin: 0.25em;
-    contain: paint;
+    clip-path: inset(-0.25em);
     vertical-align: baseline;
   }
 
