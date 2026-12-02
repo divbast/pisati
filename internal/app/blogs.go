@@ -64,6 +64,9 @@ type Blogs struct {
 	clock    func() time.Time
 	rnd      io.Reader
 	log      *slog.Logger
+	// afterDraw, nil but in tests, runs once a settings save has drawn the
+	// blog's texts, before its write transaction begins.
+	afterDraw func()
 }
 
 // NewBlogs returns the Blogs d describes, or an error naming each of d's
@@ -290,6 +293,54 @@ func summaryOf(row storedb.BlogsOfUserRow) (BlogSummary, error) {
 	return BlogSummary{PublicID: public, Name: name, Title: title, Visibility: v}, nil
 }
 
+// Gone returns the name typed, read as Make reads one, and true when it
+// is the name of a blog that was deleted, or an account's, whose
+// tombstone keeps it: what a blog's deletion sent again names, which
+// answers as the first did. A name the rules refuse is an *Invalid of
+// FieldBlogName with Malformed; it returns writerOf's errors too.
+func (b *Blogs) Gone(ctx context.Context, s Session, typed string) (blog.Name, bool, error) {
+	if err := b.Made(); err != nil {
+		return blog.Name{}, false, err
+	}
+	if _, err := writerOf(s); err != nil {
+		return blog.Name{}, false, err
+	}
+	n, err := blog.ParseName(strings.TrimSpace(typed))
+	if err != nil {
+		return blog.Name{}, false, fmt.Errorf("%w: %w", &Invalid{Field: FieldBlogName, Reason: Malformed}, err)
+	}
+	var gone bool
+	err = b.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		g, err := q.NameTombstoned(ctx, n.String())
+		if err != nil {
+			return fmt.Errorf("whether a name was a deleted blog's cannot be read from the database: %w", err)
+		}
+		gone = g == 1
+		return nil
+	})
+	return n, gone, err
+}
+
+// ownBlogNamed returns the blog of the account user named n, through q,
+// and false when it has none.
+func ownBlogNamed(ctx context.Context, q *storedb.Queries, user auth.UserID, n blog.Name) (storedb.Blog, bool, error) {
+	rows, err := q.BlogsOfUser(ctx, int64(user))
+	if err != nil {
+		return storedb.Blog{}, false, fmt.Errorf("the account's blogs cannot be read from the database: %w", err)
+	}
+	for _, r := range rows {
+		if r.Name != n.String() {
+			continue
+		}
+		row, err := q.BlogByID(ctx, r.ID)
+		if err != nil {
+			return storedb.Blog{}, false, fmt.Errorf("a blog cannot be read from the database: %w", err)
+		}
+		return row, true, nil
+	}
+	return storedb.Blog{}, false, nil
+}
+
 // Make makes a blog named name for the account of s: the name as typed,
 // read by the username rules, with A to Z as a to z; the default settings,
 // with the site's default visibility. It returns writerOf's errors; an
@@ -298,7 +349,9 @@ func summaryOf(row storedb.BlogsOfUserRow) (BlogSummary, error) {
 // a tombstone holds, the account's own username aside; and a *Conflict
 // wrapping blog.ErrBlogLimit for an account with as many blogs as the
 // site allows. The name is checked, and the blog made, in one write
-// transaction, so that no two takers both get it.
+// transaction, so that no two takers both get it. A name of a blog of the
+// account's own that Make made is Make sent again, as a second click
+// sends it: it returns that blog, as the first did, and makes none.
 func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, error) {
 	if err := b.Made(); err != nil {
 		return blog.Blog{}, err
@@ -317,6 +370,18 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 	}
 	var made blog.Blog
 	err = inTx(ctx, b.store, func(q *storedb.Queries, _ *opLog) error {
+		// A blog of the account's own with the name is this Make sent
+		// again, as a second click sends it: it answers as the first did.
+		// The blog named after the account was never made by Make, so its
+		// name stays taken.
+		own, ok, err := ownBlogNamed(ctx, q, acct.ID, n)
+		if err != nil {
+			return err
+		}
+		if ok && n != blog.NameOf(acct.Username) {
+			made, err = blogOf(own, b.zones)
+			return err
+		}
 		site, err := blogSettingsIn(ctx, q)
 		if err != nil {
 			return err

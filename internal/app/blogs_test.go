@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/riverqueue/river"
+
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -1293,4 +1295,66 @@ func TestPreviewNeedsItsMakingAndAFullSession(t *testing.T) {
 	if _, err := w.posts.Preview(t.Context(), enrolling, id); !isAppError(err) {
 		t.Errorf("Preview with an enrolment session = %v, want one of app's refusals", err)
 	}
+}
+
+// TestSaveSettingsDrawsBeforeItsTransaction: a settings save draws the
+// blog's texts before its write transaction, as highlighting may take a
+// second; a writer's role changed between keeps the texts stamped as
+// drawn, for the role they were drawn for, and queues the job that draws
+// the blog again, so no page serves them past the serve-time check.
+func TestSaveSettingsDrawsBeforeItsTransaction(t *testing.T) {
+	t.Parallel()
+	w := newBlogWorld(t)
+	tess := w.writer(t, "tess", account.RoleTrusted)
+	app.SetBlogsAfterDraw(w.blogs, func() {
+		exec(t, w.s, `UPDATE users SET role = 'user' WHERE id = ?`, int64(tess.acct.ID))
+	})
+	form := validForm()
+	form.Signature = `With <span style="color: red">love</span>`
+	if err := w.blogs.SaveSettings(t.Context(), w.sess(t, tess), tess.blog.PublicID, form); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	var role, stamp, sig string
+	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT rendered_role, render_stamp, signature_html FROM blogs
+		WHERE public_id = ?`, tess.blog.PublicID.String()).Scan(&role, &stamp, &sig); err != nil {
+		t.Fatal(err)
+	}
+	if want := app.BlogTextsStamp(testFingerprint(), render.TrustRich, starterHosts(t)).String(); role != "trusted" ||
+		stamp != want || !strings.Contains(sig, "color: red") {
+		t.Errorf("the texts are stored for %s, stamped %q: %q; want as drawn, for trusted", role, stamp, sig)
+	}
+	w.jobs.mu.Lock()
+	queued := slices.Clone(w.jobs.args)
+	w.jobs.mu.Unlock()
+	blogID := int64(count(t, w.s, `SELECT id FROM blogs WHERE public_id = ?`, tess.blog.PublicID.String()))
+	if !slices.Contains(queued, river.JobArgs(app.RerenderArgs{Scope: app.RerenderBlog, ID: blogID})) {
+		t.Errorf("jobs %+v, want the blog drawn again", queued)
+	}
+}
+
+// TestMakeSentTwiceAnswersAsTheFirst: Make sent again with the name of a
+// blog the account has, as a second click on Make the blog sends it,
+// answers with that blog, as the first did, even at the account's limit,
+// and makes no other.
+func TestMakeSentTwiceAnswersAsTheFirst(t *testing.T) {
+	t.Parallel()
+	w := newBlogWorld(t)
+	w.perAccount(t, "2")
+	alice := w.writer(t, "alice", account.RoleUser)
+	first, err := w.blogs.Make(t.Context(), w.sess(t, alice), "notes")
+	if err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	again, err := w.blogs.Make(t.Context(), w.sess(t, alice), " Notes ")
+	if err != nil || again.PublicID != first.PublicID {
+		t.Errorf("Make sent again = %s, %v; want the first, %s", again.PublicID, err, first.PublicID)
+	}
+	if n := count(t, w.s, `SELECT count(*) FROM blogs WHERE user_id = ?`, int64(alice.acct.ID)); n != 2 {
+		t.Errorf("the account has %d blogs, want 2", n)
+	}
+	// Another account's blog, or a name its own blogs never had, is still
+	// taken.
+	bob := w.writer(t, "bob", account.RoleUser)
+	_, err = w.blogs.Make(t.Context(), w.sess(t, bob), "notes")
+	wantInvalid(t, err, app.FieldBlogName, app.Taken)
 }

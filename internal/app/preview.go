@@ -303,26 +303,47 @@ func storedVersion(n int64) (render.Version, bool) {
 }
 
 // refreshBlog draws the texts of the blog id again for its writer's role
-// and the embed hosts now, rewrites its CSS when it was rewritten for
-// another trust, or makes its CSS file when it has none, and stores
-// both, in one write transaction. The texts
-// draw no maths, so drawing them inside it holds the lock briefly.
+// and the embed hosts now, outside any transaction, as highlighting may
+// take a second; then, in one write transaction, keeps them when the
+// blog's inputs are still what they were drawn for, rewriting its CSS
+// when it was rewritten for another trust, or making its CSS file when it
+// has none. When an input changed between, it keeps nothing, and the
+// preview's next read draws them again.
 func (p *Posts) refreshBlog(ctx context.Context, id int64) error {
+	var in blogInput
+	var embeds render.EmbedHosts
+	if err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		row, err := q.BlogInputByID(ctx, id)
+		if err != nil {
+			return fmt.Errorf("a blog cannot be read from the database: %w", err)
+		}
+		in = blogInput(row)
+		embeds, err = loadEmbeds(ctx, q)
+		return err
+	}); err != nil {
+		return err
+	}
+	drawn, err := p.renderer.rerenderBlog(ctx, in, embeds)
+	if err != nil {
+		return err
+	}
+	if p.afterBlogDraw != nil {
+		p.afterBlogDraw()
+	}
+	fp := p.renderer.fingerprint()
 	return inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
 		row, err := q.BlogInputByID(ctx, id)
 		if err != nil {
 			return fmt.Errorf("a blog cannot be read from the database: %w", err)
 		}
-		embeds, err := loadEmbeds(ctx, q)
+		now, err := loadEmbeds(ctx, q)
 		if err != nil {
 			return err
 		}
-		in := blogInput(row)
-		drawn, err := p.renderer.rerenderBlog(ctx, in, embeds)
-		if err != nil {
-			return err
+		if blogInput(row).keyOf(fp, now) != in.keyOf(fp, embeds) {
+			return nil
 		}
-		if err := setBlogRender(ctx, q, drawn, BlogTextsStamp(drawn.fingerprint, trustOfRole(in.WriterRole), embeds)); err != nil {
+		if err := setBlogRender(ctx, q, drawn, BlogTextsStamp(fp, trustOfRole(in.WriterRole), embeds)); err != nil {
 			return err
 		}
 		if in.CssSource.Valid {

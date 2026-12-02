@@ -396,7 +396,7 @@ func TestShareEventsRecorded(t *testing.T) {
 			t.Fatal(errors.Join(err, rows.Close()))
 		}
 		n++
-		if detail != "" || method != "" || factor != "" || strings.Contains(kind, title) {
+		if detail != "" || method != "" || factor != "" {
 			t.Errorf("the %s row holds %q, %q, %q; want nothing beside its kind", kind, detail, method, factor)
 		}
 	}
@@ -405,6 +405,15 @@ func TestShareEventsRecorded(t *testing.T) {
 	}
 	if n != 2 {
 		t.Errorf("%d share rows in the security log, want 2", n)
+	}
+	// No column of any of the account's events holds the title, in any
+	// form SQLite can read it as text.
+	if leaked := count(t, w.s, `SELECT count(*) FROM security_events WHERE user_id = ? AND
+		instr(CAST(kind AS TEXT) || coalesce(CAST(detail AS TEXT), '') || coalesce(CAST(method AS TEXT), '') ||
+		coalesce(CAST(factor AS TEXT), '') || coalesce(CAST(actor AS TEXT), '') ||
+		coalesce(CAST(agent_browser AS TEXT), '') || coalesce(CAST(agent_system AS TEXT), ''), ?) > 0`,
+		alice.acct.ID, title); leaked != 0 {
+		t.Errorf("%d of the account's events hold the post's title", leaked)
 	}
 }
 

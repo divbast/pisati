@@ -183,11 +183,13 @@ func zoneNamed(zones Zones, name string) (blog.TimeZone, error) {
 //
 // A password typed for a password blog is hashed, with the pepper, and
 // replaces the one set; none typed keeps it; any other visibility drops
-// it. In the one write transaction that saves them, the description and
-// signature are drawn for the writer's trust and the embed hosts now, the
-// CSS file is named again when the accent hue changes, and a change of
-// the maths switch queues the job that draws the blog's posts again
-// (RerenderBlog). It returns ownedBlog's errors too.
+// it. The description and signature are drawn before the write
+// transaction, for the writer's trust and the embed hosts then; in the one
+// write transaction that saves them, stamped as drawn, the CSS file is
+// named again when the accent hue changes, and a change of the maths
+// switch, or of the trust or embed hosts since the draw, queues the job
+// that draws the blog again (RerenderBlog). It returns ownedBlog's errors
+// too.
 func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID, in SettingsForm) error {
 	if err := b.Made(); err != nil {
 		return err
@@ -204,6 +206,19 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 		}
 	}
 	set := p.settings
+	// The texts are drawn before the write transaction, as highlighting
+	// may take a second, for the writer's role and the embed hosts read
+	// first; the transaction keeps them as drawn, stamped so, and queues
+	// the blog drawn again when either changed between.
+	var drawn drawnSettingsTexts
+	if len(refused) == 0 {
+		if drawn, err = b.drawTexts(ctx, s, id, set); err != nil {
+			return err
+		}
+		if b.afterDraw != nil {
+			b.afterDraw()
+		}
+	}
 	return inSQLTx(ctx, b.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
 		row, err := ownedBlog(ctx, q, s, id)
 		if err != nil {
@@ -234,16 +249,8 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 		if err != nil {
 			return err
 		}
-		base, err := blogBase(row.Name)
-		if err != nil {
-			return err
-		}
-		trust := render.TrustOf(role)
-		texts, err := b.renderer.blogTexts(ctx, id, base, set.Description.String(), set.Signature.String(), trust,
-			embeds)
-		if err != nil {
-			return err
-		}
+		fp := b.renderer.fingerprint()
+		texts := drawn.texts
 		link, _ := set.Verification.URL()
 		hue := int64(set.Look.Accent.Degrees())
 		if _, err := q.UpdateBlogSettings(ctx, storedb.UpdateBlogSettingsParams{
@@ -254,9 +261,8 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 			SignatureNeedsStyles: texts.sigStyles, SignatureFrameOrigins: texts.sigFrames,
 			SignatureMediaOrigins: texts.sigMedia, AccentHue: hue, Width: set.Look.Width.String(),
 			Scheme: set.Look.Scheme.String(), VerificationUrl: sql.NullString{String: link, Valid: link != ""},
-			RendererVersion: int64(render.CurrentVersion), RendererFingerprint: b.renderer.fingerprint().String(),
-			RenderedRole: role.String(), RenderStamp: BlogTextsStamp(b.renderer.fingerprint(), trust, embeds).String(),
-			ID: row.ID,
+			RendererVersion: int64(render.CurrentVersion), RendererFingerprint: fp.String(),
+			RenderedRole: drawn.role.String(), RenderStamp: drawn.stamp.String(), ID: row.ID,
 		}); err != nil {
 			return fmt.Errorf("the blog's settings cannot be saved in the database: %w", err)
 		}
@@ -265,11 +271,59 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 				return err
 			}
 		}
-		if mathsColumn(set.Maths) != row.Maths {
+		changed := BlogTextsStamp(fp, render.TrustOf(role), embeds) != drawn.stamp
+		if changed || mathsColumn(set.Maths) != row.Maths {
 			return queueRerender(ctx, tx, b.jobs, RerenderArgs{Scope: RerenderBlog, ID: row.ID})
 		}
 		return nil
 	})
+}
+
+// drawnSettingsTexts are a blog's texts drawn for a settings save: the
+// texts, and the role and stamp they were drawn for.
+type drawnSettingsTexts struct {
+	texts blogTextsDrawn
+	role  account.Role
+	stamp Stamp
+}
+
+// drawTexts draws the description and signature of set for the blog id
+// of the account of s, for the writer's role and the embed hosts read in
+// one read transaction, outside any write.
+func (b *Blogs) drawTexts(ctx context.Context, s Session, id account.PublicID, set blog.Settings,
+) (drawnSettingsTexts, error) {
+	var d drawnSettingsTexts
+	var name string
+	var embeds render.EmbedHosts
+	if err := b.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		row, err := ownedBlog(ctx, q, s, id)
+		if err != nil {
+			return err
+		}
+		name = row.Name
+		acct, err := writerOf(s)
+		if err != nil {
+			return err
+		}
+		if d.role, err = roleOf(ctx, q, acct.ID); err != nil {
+			return err
+		}
+		embeds, err = loadEmbeds(ctx, q)
+		return err
+	}); err != nil {
+		return drawnSettingsTexts{}, err
+	}
+	base, err := blogBase(name)
+	if err != nil {
+		return drawnSettingsTexts{}, err
+	}
+	trust := render.TrustOf(d.role)
+	if d.texts, err = b.renderer.blogTexts(ctx, id, base, set.Description.String(), set.Signature.String(), trust,
+		embeds); err != nil {
+		return drawnSettingsTexts{}, err
+	}
+	d.stamp = BlogTextsStamp(b.renderer.fingerprint(), trust, embeds)
+	return d, nil
 }
 
 // renameCSS stores the CSS file of the blog id again, through q, for the

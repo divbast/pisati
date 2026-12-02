@@ -26,3 +26,16 @@ func SetAfterKeep(p *Posts, f func()) {
 
 // PreviewTries is how many times a preview reads its post at most.
 const PreviewTries = previewTries
+
+// SetBlogsAfterDraw has each settings save of b run f once it has drawn
+// the blog's texts, before its write transaction begins, for the tests of
+// a change made between.
+func SetBlogsAfterDraw(b *Blogs, f func()) {
+	b.afterDraw = f
+}
+
+// SetAfterBlogDraw has each preview of p run f once it has drawn its
+// blog's texts again, before the write transaction that keeps them.
+func SetAfterBlogDraw(p *Posts, f func()) {
+	p.afterBlogDraw = f
+}

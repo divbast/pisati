@@ -4,6 +4,7 @@
 package app_test
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 )
 
 // preview returns bw's preview of the post id, failing the test on an
@@ -212,5 +214,43 @@ func TestPreviewMakesAMissingCSSFile(t *testing.T) {
 	p := w.preview(t, alice, id)
 	if p.Blog.CSS == "" || w.count(t, `SELECT count(*) FROM blog_css WHERE hash = ?`, p.Blog.CSS) != 1 {
 		t.Errorf("the preview names the CSS file %q, which is not kept", p.Blog.CSS)
+	}
+}
+
+// TestPreviewDrawsBlogTextsBeforeItsTransaction: a preview draws its
+// blog's stale texts before the write that keeps them; when the embed
+// hosts change between, it keeps nothing, draws them again on its next
+// read, and serves them fresh.
+func TestPreviewDrawsBlogTextsBeforeItsTransaction(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, text("A post."), app.HowSave)
+	exec(t, w.s, `UPDATE blogs SET render_stamp = 'old' WHERE public_id = ?`, alice.blog.PublicID.String())
+	draws := 0
+	app.SetAfterBlogDraw(w.posts, func() {
+		draws++
+		if draws == 1 {
+			exec(t, w.s, `DELETE FROM embed_hosts WHERE host = 'player.vimeo.com'`)
+		}
+	})
+	w.preview(t, alice, id)
+	if draws != 2 {
+		t.Errorf("the blog's texts were drawn %d times, want twice: once before the change, once after", draws)
+	}
+	left := slices.DeleteFunc(render.StarterEmbedHosts(), func(h render.EmbedHost) bool {
+		return h.String() == "player.vimeo.com"
+	})
+	hosts, err := render.NewEmbedHosts(left)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stamp string
+	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT render_stamp FROM blogs WHERE public_id = ?`,
+		alice.blog.PublicID.String()).Scan(&stamp); err != nil {
+		t.Fatal(err)
+	}
+	if want := app.BlogTextsStamp(testFingerprint(), render.TrustSafe, hosts).String(); stamp != want {
+		t.Errorf("the blog's texts are stamped %q, want %q, for the embed hosts now", stamp, want)
 	}
 }

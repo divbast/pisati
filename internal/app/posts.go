@@ -144,6 +144,9 @@ type Posts struct {
 	// afterKeep, nil but in tests, runs each time a preview has kept a
 	// working copy's render, once its write has committed.
 	afterKeep func()
+	// afterBlogDraw, nil but in tests, runs each time a preview has drawn
+	// its blog's texts again, before the write that keeps them.
+	afterBlogDraw func()
 }
 
 // NewPosts returns the Posts d describes, or an error naming each of d's
