@@ -20,8 +20,9 @@ func buildWith(v string) *debug.BuildInfo {
 }
 
 // TestRenderFingerprint: the fingerprint changes with the version of each
-// module renders depend on, with a replacement of one, and with Temml's
-// source, and with nothing else.
+// module renders depend on, golang.org/x/text's among them, with a
+// replacement of one, with the Go toolchain, whose Unicode tables slugs
+// and links read, and with Temml's source, and with nothing else.
 func TestRenderFingerprint(t *testing.T) {
 	const temml = "temml's source"
 	base := renderFingerprint(buildWith("v1.0.0"), temml)
@@ -50,6 +51,19 @@ func TestRenderFingerprint(t *testing.T) {
 	other.Deps[len(other.Deps)-1].Version = "v9.9.9"
 	if renderFingerprint(other, temml) != base {
 		t.Error("a module renders do not use changes the fingerprint")
+	}
+	for _, path := range []string{"golang.org/x/text"} {
+		before, after := buildWith("v1.0.0"), buildWith("v1.0.0")
+		before.Deps = append(before.Deps, &debug.Module{Path: path, Version: "v1.0.0"})
+		after.Deps = append(after.Deps, &debug.Module{Path: path, Version: "v1.0.1"})
+		if renderFingerprint(before, temml) == renderFingerprint(after, temml) {
+			t.Errorf("a new version of %s leaves the fingerprint as it was", path)
+		}
+	}
+	before, after := buildWith("v1.0.0"), buildWith("v1.0.0")
+	before.GoVersion, after.GoVersion = "go1.26.0", "go1.26.1"
+	if renderFingerprint(before, temml) == renderFingerprint(after, temml) {
+		t.Error("another Go toolchain leaves the fingerprint as it was")
 	}
 	if renderFingerprint(nil, temml) == base {
 		t.Error("a build with no information has the same fingerprint as one with every module")
