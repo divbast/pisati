@@ -60,12 +60,15 @@ type Renderer struct {
 	lineHTML    ghtml.Renderer
 }
 
-// New returns a Renderer, or ErrNoClock for a Config with no Clock.
+// New returns a Renderer, or ErrNoClock for a Config with no Clock. The
+// first call sets chroma's per-match limit, a global of chroma's, to
+// HighlightMatchLimit.
 // With a nil Config.MathsParser, Render refuses a text with maths on.
 func New(c Config) (*Renderer, error) {
 	if c.Clock == nil {
 		return nil, ErrNoClock
 	}
+	setMatchLimit()
 	h, err := newHighlighter()
 	if err != nil {
 		return nil, err

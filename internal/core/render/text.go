@@ -28,6 +28,12 @@ const (
 	// in one render, its excerpt's included. Once it is spent, each
 	// block still to come is written plain.
 	HighlightBudget = time.Second
+	// HighlightMatchLimit bounds one match of a lexer's rule. It is
+	// chroma's own global, chroma.MatchTimeout, which chroma reads when a
+	// lexer's rules compile, so New sets it once, before any lexer
+	// compiles. With it, a render's highlighting takes at most about
+	// HighlightBudget plus one match.
+	HighlightMatchLimit = 250 * time.Millisecond
 )
 
 // BreaksLine reports whether r is a control character, a line or

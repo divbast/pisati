@@ -8,6 +8,7 @@ import (
 	"html"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alecthomas/chroma/v3"
@@ -21,6 +22,19 @@ import (
 // highlighted: with maths on, the maths parser takes the fence, and with
 // it off the fence stays plain code.
 const mathsLanguage = "math"
+
+// matchLimitOnce sets chroma's per-match limit to HighlightMatchLimit
+// once. New runs it before it returns, so every lexer a Renderer uses
+// compiles after it, and Once orders New's callers after the write.
+var matchLimitOnce sync.Once //nolint:gochecknoglobals // chroma's limit is one variable for the whole process, so it is set once for it
+
+// setMatchLimit sets chroma's per-match limit to HighlightMatchLimit,
+// the first time it is called.
+func setMatchLimit() {
+	matchLimitOnce.Do(func() {
+		chroma.MatchTimeout = HighlightMatchLimit //nolint:reassign // chroma reads its per-match limit from this variable alone, when a lexer's rules compile
+	})
+}
 
 // highlightedAttr is the attribute in which the walk leaves a code
 // block's highlighted HTML for renderCodeBlock to write. No renderer

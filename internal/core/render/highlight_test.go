@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alecthomas/chroma/v3"
+
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/maths"
 )
@@ -230,4 +232,11 @@ func TestHighlightBudget(t *testing.T) {
 			t.Errorf("a block that outlasts the budget renders as %q, want it plain", got)
 		}
 	})
+}
+
+func TestNewSetsChromaMatchLimit(t *testing.T) {
+	rendererWith(t, time.Now)
+	if chroma.MatchTimeout != render.HighlightMatchLimit {
+		t.Fatalf("after New, chroma bounds a match at %v, want %v", chroma.MatchTimeout, render.HighlightMatchLimit)
+	}
 }

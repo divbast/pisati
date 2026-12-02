@@ -393,6 +393,7 @@ linters:
             - github.com/coreos/go-oidc/v3/oidc/oidctest$ # the fake OIDC provider's discovery document and keys, and the ID tokens it signs, ES256
             - github.com/tdewolff/parse/v2$ # the input tdewolff's CSS parser reads
             - github.com/tdewolff/parse/v2/css$ # reads rewritten blog CSS back as a stylesheet, to check every rule it holds
+            - github.com/alecthomas/chroma/v3$ # reads chroma's per-match limit, which New sets
         # cmd/genicons writes Go source, and its tests check that what it
         # writes is Go, formatted. $gostd leaves out the go/ packages, so
         # these two rules allow the ones it needs, there alone. Between them
