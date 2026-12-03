@@ -43,13 +43,18 @@ export interface Options {
   readonly seedBinary: string;
 }
 
-/** Attaches what Pisati logged in dir to the test, if it logged at all. */
+/**
+ * Attaches what Pisati logged in dir to the test, if it logged at all.
+ * It is attached by its path, which copies the whole log into the test's
+ * output directory, which browser.yml keeps: an attachment's body is
+ * written nowhere, and the list reporter shows only its first lines.
+ */
 async function attachLog(testInfo: TestInfo, dir: string): Promise<void> {
   const path = join(dir, "pisati.log");
   if (!existsSync(path)) {
     return;
   }
-  await testInfo.attach("pisati.log", { body: await readFile(path), contentType: "text/plain" });
+  await testInfo.attach("pisati.log", { path, contentType: "text/plain" });
 }
 
 /**

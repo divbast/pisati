@@ -6,7 +6,8 @@
 # under test/browser/baselines. A screenshot with no baseline yet is
 # written as one, and its test fails: the run keeps what it wrote as the
 # artifact browser-baselines, for approval before it is committed, and a
-# failed run's screenshots, diffs and Pisati's logs as browser-results.
+# failed run's screenshots, diffs, traces and Pisati's whole logs as
+# browser-results.
 
 name: browser
 
@@ -64,7 +65,7 @@ jobs:
           overwrite: true
           if-no-files-found: ignore
 
-      - name: Keep the run's screenshots, diffs and logs
+      - name: Keep the run's screenshots, diffs, traces and logs
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

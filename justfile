@@ -442,11 +442,12 @@ dev:
 # the browsers its release drives the first time; on Linux their system
 # libraries come first, from playwright install-deps, as root. ARGS go to
 # playwright test: --update-snapshots writes this platform's baselines
-# afresh, and --project=webkit runs one browser. A failed run leaves its
-# screenshots, diffs and Pisati's logs where it says, in a directory of
-# its own unless BROWSER_RESULTS names one. Every other way out, a failed
-# build among them, leaves nothing: the run directory goes, and so does
-# any Pisati still running from it, as one a killed test worker leaves.
+# afresh, and --project=webkit runs one browser. A failed run leaves each
+# failed test's screenshots, diffs, trace and Pisati's log where it says,
+# in a directory of its own unless BROWSER_RESULTS names one. Every
+# other way out, a failed build among them, leaves nothing: the run
+# directory goes, and so does any Pisati still running from it, as one a
+# killed test worker leaves.
 
 # Run the browser suite: Chromium, Firefox and WebKit, with axe-core and screenshots
 [positional-arguments]
@@ -476,7 +477,7 @@ browser *ARGS:
         if [[ -z "${BROWSER_RESULTS:-}" ]]; then
             keep=yes
         fi
-        echo "browser: the run's screenshots, diffs and logs are in ${results}" >&2
+        echo "browser: the run's screenshots, diffs, traces and logs are in ${results}" >&2
     fi
     exit "${status}"
 

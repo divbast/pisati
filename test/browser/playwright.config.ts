@@ -21,6 +21,10 @@ export default defineConfig<Options>({
   retries: 0,
   reporter: "list",
   use: {
+    // A failed test's trace, in its output directory beside its
+    // screenshots, diffs and Pisati's log: what it did, step by step,
+    // with the page and the network at each.
+    trace: "retain-on-failure",
     pisatiBinary: process.env["BROWSER_PISATI"] ?? "",
     seedBinary: process.env["BROWSER_SEED"] ?? "",
   },
