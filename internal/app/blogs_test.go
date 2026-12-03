@@ -934,6 +934,44 @@ func TestDeleteBlog(t *testing.T) {
 	}
 }
 
+// TestGoneOnlyForTheAccountsOwnDeletion: Gone answers true for a name
+// of a blog the account deleted, so that its deletion sent again answers
+// as the first did, and false for any other: a blog another account
+// deleted, a deleted account's username and a name never used alike, so
+// that no account learns which names another account's deletions keep.
+func TestGoneOnlyForTheAccountsOwnDeletion(t *testing.T) {
+	t.Parallel()
+	w := newBlogWorld(t)
+	w.perAccount(t, "2")
+	alice := w.writer(t, "alice", account.RoleUser)
+	bob := w.writer(t, "bob", account.RoleUser)
+	notes, err := w.blogs.Make(t.Context(), w.sess(t, alice), "notes")
+	if err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	alice.value = renewWith(t, w.sessions, alice.acct.ID, auth.MethodPasswordTOTP, firefoxOnMac).Value
+	if err := w.blogs.Delete(t.Context(), w.sess(t, alice), notes.PublicID, "notes"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	exec(t, w.s, `INSERT INTO username_tombstones (username) VALUES ('carol')`)
+	for _, c := range []struct {
+		name  string
+		who   blogWriter
+		typed string
+		want  bool
+	}{
+		{"the account's own deleted blog", alice, " Notes ", true},
+		{"another account's deleted blog", bob, "notes", false},
+		{"a deleted account's username", alice, "carol", false},
+		{"a name never used", alice, "diary", false},
+	} {
+		n, gone, err := w.blogs.Gone(t.Context(), w.sess(t, c.who), c.typed)
+		if err != nil || gone != c.want || n.String() != strings.ToLower(strings.TrimSpace(c.typed)) {
+			t.Errorf("Gone, %s = %q, %t, %v; want %t", c.name, n.String(), gone, err, c.want)
+		}
+	}
+}
+
 // TestNewBlogsRefusesMissing: NewBlogs names each dependency it is not
 // given, and the zero Blogs and zero Settings do nothing but say so.
 func TestNewBlogsRefusesMissing(t *testing.T) {

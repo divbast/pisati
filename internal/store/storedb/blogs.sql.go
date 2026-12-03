@@ -329,14 +329,20 @@ func (q *Queries) NameTaken(ctx context.Context, arg NameTakenParams) (int64, er
 	return taken, err
 }
 
-const nameTombstoned = `-- name: NameTombstoned :one
-SELECT CAST(EXISTS (SELECT 1 FROM username_tombstones AS t WHERE t.username = ?1) AS INTEGER) AS gone
+const ownBlogTombstoned = `-- name: OwnBlogTombstoned :one
+SELECT CAST(EXISTS (SELECT 1 FROM blog_tombstones AS t WHERE t.user_id = ?1 AND t.name = ?2)
+    AS INTEGER) AS gone
 `
 
-// NameTombstoned reports whether a deleted account's or blog's tombstone
-// holds name.
-func (q *Queries) NameTombstoned(ctx context.Context, name string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, nameTombstoned, name)
+type OwnBlogTombstonedParams struct {
+	UserID int64
+	Name   string
+}
+
+// OwnBlogTombstoned reports whether name is that of a blog the account
+// user_id deleted. Another account's tombstone is not counted.
+func (q *Queries) OwnBlogTombstoned(ctx context.Context, arg OwnBlogTombstonedParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, ownBlogTombstoned, arg.UserID, arg.Name)
 	var gone int64
 	err := row.Scan(&gone)
 	return gone, err

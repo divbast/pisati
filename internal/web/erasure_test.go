@@ -157,8 +157,8 @@ func (p *pisati) tableRows(table string) []row {
 // provider, an invite of its own, a one-time link, a flow, a browser it
 // signed in from, a notice, two sessions, one of which dismissed the
 // notice, its security log, and a blog with its CSS and a post, which
-// has a revision, a working render, a slug, a tag and a share link. It
-// returns the cookie of a session.
+// has a revision, a working render, a slug, a tag and a share link, and
+// the name of a blog it deleted. It returns the cookie of a session.
 func (p *pisati) holds(a account.Account) *http.Cookie {
 	p.t.Helper()
 	p.password(a, "a passphrase of some length")
@@ -223,6 +223,9 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 		SELECT id, blog_id, 'go', 'Go' FROM posts WHERE public_id = ?`, post)
 	p.exec(`INSERT INTO share_links (post_id, token_hash, created_at, expires_at)
 		SELECT id, ?, ?, ? FROM posts WHERE public_id = ?`, hash("share"), now, later, post)
+	deleted := "d" + blog[:12]
+	p.exec(`INSERT INTO username_tombstones (username) VALUES (?)`, deleted)
+	p.exec(`INSERT INTO blog_tombstones (user_id, name) VALUES (?, ?)`, a.ID, deleted)
 	return c
 }
 

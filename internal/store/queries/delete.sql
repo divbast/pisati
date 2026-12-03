@@ -4,6 +4,12 @@
 -- deletion, DeleteUser, and this run in one transaction.
 INSERT INTO username_tombstones (username) VALUES (?);
 
+-- name: InsertBlogTombstone :exec
+-- InsertBlogTombstone records that the account user_id deleted its blog
+-- name, whose tombstone InsertUsernameTombstone keeps, in the deletion's
+-- transaction.
+INSERT INTO blog_tombstones (user_id, name) VALUES (?, ?);
+
 -- name: InsertBlogNameTombstones :exec
 -- InsertBlogNameTombstones keeps the name of every blog of the account
 -- user_id, which is being deleted, as a tombstone, so that no account or

@@ -294,15 +294,19 @@ func summaryOf(row storedb.BlogsOfUserRow) (BlogSummary, error) {
 }
 
 // Gone returns the name typed, read as Make reads one, and true when it
-// is the name of a blog that was deleted, or an account's, whose
-// tombstone keeps it: what a blog's deletion sent again names, which
-// answers as the first did. A name the rules refuse is an *Invalid of
-// FieldBlogName with Malformed; it returns writerOf's errors too.
+// is the name of a blog the account of s deleted: what a blog's deletion
+// sent again names, which answers as the first did. Any other name, a
+// blog another account deleted or a deleted account's username among
+// them, is false, as a name never used is, so that no account learns
+// which names another account's deletions keep. A name the rules refuse
+// is an *Invalid of FieldBlogName with Malformed; it returns writerOf's
+// errors too.
 func (b *Blogs) Gone(ctx context.Context, s Session, typed string) (blog.Name, bool, error) {
 	if err := b.Made(); err != nil {
 		return blog.Name{}, false, err
 	}
-	if _, err := writerOf(s); err != nil {
+	acct, err := writerOf(s)
+	if err != nil {
 		return blog.Name{}, false, err
 	}
 	n, err := blog.ParseName(strings.TrimSpace(typed))
@@ -311,9 +315,9 @@ func (b *Blogs) Gone(ctx context.Context, s Session, typed string) (blog.Name, b
 	}
 	var gone bool
 	err = b.store.InReadTx(ctx, func(q *storedb.Queries) error {
-		g, err := q.NameTombstoned(ctx, n.String())
+		g, err := q.OwnBlogTombstoned(ctx, storedb.OwnBlogTombstonedParams{UserID: int64(acct.ID), Name: n.String()})
 		if err != nil {
-			return fmt.Errorf("whether a name was a deleted blog's cannot be read from the database: %w", err)
+			return fmt.Errorf("whether a name was a blog the account deleted cannot be read from the database: %w", err)
 		}
 		gone = g == 1
 		return nil
@@ -542,6 +546,9 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		}
 		if err := q.InsertUsernameTombstone(ctx, row.Name); err != nil {
 			return fmt.Errorf("the deleted blog's name cannot be kept as a tombstone: %w", err)
+		}
+		if err := q.InsertBlogTombstone(ctx, storedb.InsertBlogTombstoneParams{UserID: int64(acct.ID), Name: row.Name}); err != nil {
+			return fmt.Errorf("the deleted blog's name cannot be kept as the account's: %w", err)
 		}
 		log, public, owner := b.log, row.PublicID, acct.PublicID.String()
 		ops.add(func(ctx context.Context) {

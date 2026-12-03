@@ -133,6 +133,18 @@ CREATE INDEX blogs_by_user ON blogs (user_id);
 CREATE INDEX blogs_by_renderer ON blogs (renderer_version);
 CREATE INDEX blogs_by_fingerprint ON blogs (renderer_fingerprint);
 
+-- The name of each blog an account deleted, which username_tombstones
+-- keeps for every account, so that the deletion sent again answers as the
+-- first did for that account alone. A name is kept once, so it is the
+-- key; the rows go with the account.
+CREATE TABLE blog_tombstones (
+    name TEXT PRIMARY KEY REFERENCES username_tombstones (username),
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;
+
+-- For the deletion of the account.
+CREATE INDEX blog_tombstones_by_user ON blog_tombstones (user_id);
+
 -- The CSS file of a blog: one row for every blog, written when the blog
 -- is made, with no custom CSS. source is the CSS its writer wrote, and
 -- rewritten what the rewriter made of it for a writer of the role

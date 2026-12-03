@@ -10,10 +10,11 @@ SELECT CAST(
     OR EXISTS (SELECT 1 FROM username_tombstones AS t WHERE t.username = sqlc.arg(name))
     AS INTEGER) AS taken;
 
--- name: NameTombstoned :one
--- NameTombstoned reports whether a deleted account's or blog's tombstone
--- holds name.
-SELECT CAST(EXISTS (SELECT 1 FROM username_tombstones AS t WHERE t.username = sqlc.arg(name)) AS INTEGER) AS gone;
+-- name: OwnBlogTombstoned :one
+-- OwnBlogTombstoned reports whether name is that of a blog the account
+-- user_id deleted. Another account's tombstone is not counted.
+SELECT CAST(EXISTS (SELECT 1 FROM blog_tombstones AS t WHERE t.user_id = sqlc.arg(user_id) AND t.name = sqlc.arg(name))
+    AS INTEGER) AS gone;
 
 -- name: InsertBlog :one
 -- InsertBlog stores a new blog of the account user_id, and returns its ID.

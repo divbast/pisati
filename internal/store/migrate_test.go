@@ -211,6 +211,8 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"blogs_by_user":                "index",
 		"blogs_by_renderer":            "index",
 		"blogs_by_fingerprint":         "index",
+		"blog_tombstones":              "strict table",
+		"blog_tombstones_by_user":      "index",
 		"blog_css":                     "strict table",
 		"blog_css_by_hash":             "index",
 		"posts":                        "strict table",
@@ -1071,6 +1073,8 @@ func TestDeletingAUserCascades(t *testing.T) {
 		mustInsert(t, s, "post_slugs", row{"blog_id": id, "slug": "post-" + name, "post_id": id, "current": 1, "made_at": 1})
 		mustInsert(t, s, "post_tags", row{"post_id": id, "blog_id": id, "tag_key": "go", "written": "Go"})
 		mustInsert(t, s, "share_links", row{"post_id": id, "token_hash": tokenHash(name), "created_at": 1, "expires_at": 2})
+		exec(t, s, `INSERT INTO username_tombstones (username) VALUES (?)`, "old-"+name)
+		mustInsert(t, s, "blog_tombstones", row{"user_id": id, "name": "old-" + name})
 	}
 
 	exec(t, s, `DELETE FROM users WHERE id = 1`)
@@ -1083,6 +1087,7 @@ func TestDeletingAUserCascades(t *testing.T) {
 		{"post_slugs", "post_id"},
 		{"post_tags", "post_id"},
 		{"share_links", "post_id"},
+		{"blog_tombstones", "user_id"},
 	} {
 		if n := countRows(t, s, `SELECT count(*) FROM `+c.table+` WHERE `+c.column+` = 1`); n != 0 {
 			t.Errorf("%s holds %d rows of the deleted account, want 0", c.table, n)
@@ -1118,6 +1123,28 @@ func TestBlogQueriesDecide(t *testing.T) {
 			if err != nil || got != c.taken {
 				t.Errorf("NameTaken(%s, %d) = %d, %v; want %d", c.name, c.user, got, err, c.taken)
 			}
+		}
+	})
+
+	t.Run("a blog's tombstone is its deleting account's alone", func(t *testing.T) {
+		ctx := t.Context()
+		if err := q.InsertBlogTombstone(ctx, storedb.InsertBlogTombstoneParams{UserID: 1, Name: "gone"}); err != nil {
+			t.Fatalf("InsertBlogTombstone: %v", err)
+		}
+		for _, c := range []struct {
+			name string
+			user int64
+			gone int64
+		}{
+			{"gone", 1, 1}, {"gone", 2, 0}, {"notes", 1, 0}, {"free", 1, 0},
+		} {
+			got, err := q.OwnBlogTombstoned(ctx, storedb.OwnBlogTombstonedParams{UserID: c.user, Name: c.name})
+			if err != nil || got != c.gone {
+				t.Errorf("OwnBlogTombstoned(%d, %s) = %d, %v; want %d", c.user, c.name, got, err, c.gone)
+			}
+		}
+		if err := q.InsertBlogTombstone(ctx, storedb.InsertBlogTombstoneParams{UserID: 2, Name: "never-kept"}); err == nil {
+			t.Error("InsertBlogTombstone of a name no tombstone keeps succeeded, want the foreign key to refuse it")
 		}
 	})
 

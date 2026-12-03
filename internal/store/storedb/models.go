@@ -50,6 +50,11 @@ type BlogCss struct {
 	UpdatedAt     int64
 }
 
+type BlogTombstone struct {
+	Name   string
+	UserID int64
+}
+
 type DeviceCookie struct {
 	TokenHash    []byte
 	UserID       int64
