@@ -17,41 +17,17 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// newStore returns a store at Pisati's schema, in a new state directory of
-// its own, and closes it when the test ends.
+// newStore returns a store at Pisati's schema, a copy of the package's
+// template, in a new state directory of its own, and closes it when the
+// test ends.
 func newStore(t *testing.T) *store.Store {
 	t.Helper()
-	dir := t.TempDir()
-	state, err := config.ParseStateDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lock, err := store.AcquireLock(t.Context(), state)
-	if err != nil {
-		t.Fatalf("AcquireLock(%s): %v", dir, err)
-	}
-	s, err := store.Open(t.Context(), store.DatabasePath(state))
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Errorf("Close: %v", err)
-		}
-	})
-	_, _, err = s.Migrate(t.Context(), lock)
-	if rerr := lock.Release(); rerr != nil {
-		t.Fatal(rerr)
-	}
-	if err != nil {
-		t.Fatalf("Migrate: %v", err)
-	}
+	s, _ := templateDB.Store(t)
 	return s
 }
 

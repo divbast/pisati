@@ -88,8 +88,24 @@ func openStore(t *testing.T, path string, opts ...store.Option) *store.Store {
 }
 
 // migratedStore opens the database at path and brings it to Pisati's
-// schema.
+// schema. Where there is no database at path yet, it writes a copy of the
+// package's template there, as the tests that are not of Migrate need
+// only a database at the schema; where there is one, Migrate brings it
+// up.
 func migratedStore(t *testing.T, path string) *store.Store {
+	t.Helper()
+	switch _, err := os.Lstat(path); {
+	case errors.Is(err, fs.ErrNotExist):
+		return templateDB.Open(t, path)
+	case err != nil:
+		t.Fatal(err)
+	}
+	return freshlyMigratedStore(t, path)
+}
+
+// freshlyMigratedStore opens the database at path and has Migrate bring
+// it to Pisati's schema, so that what Migrate wrote is still in the log.
+func freshlyMigratedStore(t *testing.T, path string) *store.Store {
 	t.Helper()
 	s := openStore(t, path)
 	if _, _, err := migrate(t, s, path); err != nil {
@@ -327,7 +343,9 @@ func TestCheckReadsTheFiles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := dbPath(t)
-			s := migratedStore(t, path)
+			// Migrated here, not copied: the damage is to a database
+			// whose pages are still in its log, as Migrate leaves them.
+			s := freshlyMigratedStore(t, path)
 			tc.damage(t, path)
 			err := s.Check(t.Context(), within)
 			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), path) {
