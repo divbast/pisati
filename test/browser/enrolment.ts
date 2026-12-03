@@ -9,6 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Page } from "@playwright/test";
 
 import { expect } from "./fixtures.ts";
+import { clickAndLoad } from "./navigation.ts";
 import { totpCode } from "./totp.ts";
 
 /**
@@ -62,8 +63,7 @@ export async function signIn(page: Page, username: string, password: string): Pr
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill(password);
   // Exactly: at localhost the page has "Sign in with a passkey" too.
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForLoadState();
+  await clickAndLoad(page, page.getByRole("button", { name: "Sign in", exact: true }));
 }
 
 /** Gives the code page the app's code now, for key, and sends it. */

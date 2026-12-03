@@ -17,6 +17,7 @@ import { giveCode, saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expectAtFault, expectNotAtFault } from "./fielderror.ts";
 import { expect, test } from "./fixtures.ts";
 import { appThenPasskey, elsewhere, enrolled, phrase, signOut } from "./journeys.ts";
+import { clickAndLoad } from "./navigation.ts";
 import { totpCode } from "./totp.ts";
 import { newcomer, user } from "./users.ts";
 
@@ -27,8 +28,7 @@ function wrongCode(key: string): string {
 
 /** Sends the form of the button named name on page. */
 async function send(page: Page, name: string): Promise<void> {
-  await page.getByRole("button", { name, exact: true }).click();
-  await page.waitForLoadState();
+  await clickAndLoad(page, page.getByRole("button", { name, exact: true }));
 }
 
 /** What the forms that ask for the current password say of a wrong one. */
@@ -240,8 +240,7 @@ async function removalForms(page: Page, key: string): Promise<void> {
   await send(page, "Remove password");
   await expect(page).toHaveURL("/account?changed");
   await page.locator("#remove-totp-current").fill(wrongCode(key));
-  await page.locator("form:has(#remove-totp-current)").getByRole("button").click();
-  await page.waitForLoadState();
+  await clickAndLoad(page, page.locator("form:has(#remove-totp-current)").getByRole("button"));
   await expectAtFault([page.locator("#remove-totp-current")], wrongCurrent);
 }
 

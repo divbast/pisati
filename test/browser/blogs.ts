@@ -20,6 +20,7 @@ import {
 } from "./fixtures.ts";
 import { enrolled, phrase } from "./journeys.ts";
 import { phone } from "./looks.ts";
+import { clickAndLoad } from "./navigation.ts";
 import type { Pisati } from "./pisati.ts";
 import { totpCode } from "./totp.ts";
 import { user, type User } from "./users.ts";
@@ -103,8 +104,7 @@ export async function drawMaths(page: Page, id: string): Promise<void> {
 export async function typeCSS(page: Page, id: string, css: string): Promise<void> {
   await page.goto(`/blogs/${id}/settings`);
   await page.locator("#css").fill(css);
-  await page.getByRole("button", { name: "Save CSS" }).click();
-  await page.waitForLoadState();
+  await clickAndLoad(page, page.getByRole("button", { name: "Save CSS" }));
 }
 
 /** Saves css as the custom CSS of the blog id, which answers that it is saved. */
@@ -183,8 +183,7 @@ export async function overduePost(
 export async function deleteBlog(page: Page, name: string, key: string): Promise<void> {
   const send = async (): Promise<void> => {
     await page.getByLabel("Type the blog's name to confirm").fill(name);
-    await page.getByRole("button", { name: "Delete this blog" }).click();
-    await page.waitForLoadState();
+    await clickAndLoad(page, page.getByRole("button", { name: "Delete this blog" }));
   };
   await send();
   if (new URL(page.url()).pathname === "/account/confirm") {

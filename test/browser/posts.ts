@@ -9,6 +9,7 @@
 import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
 
 import { expect } from "./fixtures.ts";
+import { clickAndLoad } from "./navigation.ts";
 
 /** The pad's buttons, by the action each sends. */
 export type Act = "save" | "preview" | "publish" | "unpublish";
@@ -75,8 +76,8 @@ export async function fillPad(page: Page, draft: Draft): Promise<void> {
  * Sends the pad page shows with act's button, and waits for the page it
  * answers with to load: the pad, for every act but preview, or the
  * preview. The pad's script may have moved a new post's address to its
- * pad already, so it is the page's load that is waited for, not its
- * address.
+ * pad already, so it is the new page's load that is waited for, not its
+ * address, and that wait starts before the click (clickAndLoad).
  */
 export async function send(page: Page, act: Act): Promise<void> {
   const target = act === "preview" ? "preview" : "edit";
@@ -87,9 +88,7 @@ export async function send(page: Page, act: Act): Promise<void> {
       new URL(response.url()).pathname.endsWith(`/${target}`),
     { timeout: 15_000 },
   );
-  await padButton(page, act).click();
-  await answered;
-  await page.waitForLoadState("load");
+  await Promise.all([answered, clickAndLoad(page, padButton(page, act))]);
 }
 
 /**
