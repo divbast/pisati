@@ -26,7 +26,7 @@ concurrency:
 jobs:
   stall:
     name: stall
-    uses: divbast/ci/.github/workflows/stall.yml@b3b073828931f84e3b72dd0e3d78e55389f6f891 # v5.19.0
+    uses: divbast/ci/.github/workflows/stall.yml@e53a41559d52737dfc61155aa30eac70f44f2218 # v5.21.0
     with:
       # No slots: they count the slots that should have published, and this
       # repository publishes nothing to ghcr.io.
