@@ -8,6 +8,8 @@
 import { errors, type Locator, type Page, type TestInfo } from "@playwright/test";
 
 /**
+ * Only for a click that navigates: after one that does not, no load comes.
+ *
  * Clicks target, which sends a form or follows a link, and waits until
  * the page it leads to has loaded. The wait starts before the click:
  * waitForLoadState after it may find the page it left, already loaded,

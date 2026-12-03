@@ -23,6 +23,8 @@ import { totpCode } from "./totp.ts";
  */
 export async function setUpApp(page: Page, current = ""): Promise<string> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Set up an authenticator app");
+  // The key sits far down the page: read it once the page has loaded whole.
+  await page.waitForLoadState("load");
   const key = (await page.locator(".totp-key code").textContent()) ?? "";
   expect(key).toMatch(/^[A-Z2-7]{32}$/u);
   // Found by its id, as the fields of enrol.spec.ts are.
@@ -39,7 +41,7 @@ export async function setUpApp(page: Page, current = ""): Promise<string> {
     await sleep(left + 100);
   }
   await page.getByLabel("Code", { exact: true }).fill(totpCode(key, Date.now() - 30_000));
-  await page.getByRole("button", { name: "Confirm" }).click();
+  await clickAndLoad(page, page.getByRole("button", { name: "Confirm" }));
   await expect(page).toHaveURL("/enrol/recovery-codes");
   return key;
 }

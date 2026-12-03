@@ -15,6 +15,7 @@ import type { Page } from "@playwright/test";
 import { saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { expect, expectNoAxeViolations, settle, test } from "./fixtures.ts";
 import { signOut } from "./journeys.ts";
+import { clickAndLoad } from "./navigation.ts";
 import { totpCode } from "./totp.ts";
 import { user } from "./users.ts";
 
@@ -104,7 +105,7 @@ test("the confirm page steps a session up, and sends it back to its page", async
 test("a new set of recovery codes shows until it is saved", async ({ page }) => {
   await enrolled(page);
   await page.locator("#new-codes-current").fill(phrase);
-  await page.getByRole("button", { name: "Make new codes" }).click();
+  await clickAndLoad(page, page.getByRole("button", { name: "Make new codes" }));
   await expect(page).toHaveURL("/account/recovery-codes");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Save your recovery codes");
   const shown = await page.locator(".recovery-codes code").allTextContents();
