@@ -24,6 +24,13 @@ const (
 	// no body, and its response, the JSON of the browser's credential, which
 	// a form posts, a few KB with attestation none: 64 KiB.
 	PasskeyLimit ByteLimit = 64 << 10
+	// PadLimit is for the pad's saves: a post's text at its cap,
+	// form-encoded, which may take three times its bytes, and the other
+	// fields: 1 MiB.
+	PadLimit ByteLimit = 1 << 20
+	// CSSLimit is for the form that saves a blog's CSS: the CSS at its
+	// cap, form-encoded: 256 KiB.
+	CSSLimit ByteLimit = 256 << 10
 )
 
 // BodyLimit holds a request's body to n bytes. A request that declares a

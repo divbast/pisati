@@ -19,6 +19,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -197,6 +198,10 @@ type Site struct {
 	// sign-up page's and an invite's; and inviteLimit the form's that
 	// makes an invite.
 	reports, signInLimit, setupLimit, newAccountLimit, inviteLimit httpx.Middleware
+	// previewLimit is the limiter of the writer's previews, shareLimit
+	// that of the views of share links, and autosaveLimit that of the
+	// pad's saves as the writer types.
+	previewLimit, shareLimit, autosaveLimit httpx.Middleware
 	// newAccounts is the limiter newAccountLimit spends from, which the
 	// provider's callback spends from too when it makes an account, and ip
 	// finds each request's client for it.
@@ -222,6 +227,11 @@ type Site struct {
 	signups     *app.Signups
 	invites     *app.Invites
 	passkeys    *app.Passkeys
+	blogs       *app.Blogs
+	posts       *app.Posts
+	shares      *app.Shares
+	// maths are the files a page showing maths loads.
+	maths *mathsAssets
 	// oidc is the site's OIDC provider's use case: the zero OIDC, as serve
 	// gives a site with none, or nil, either of which offers none, and
 	// whose provider routes are 404.
@@ -265,6 +275,15 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	if d.Limiters.Invites == nil {
 		missing("Limiters.Invites", "the limiter of the form that makes an invite")
+	}
+	if d.Limiters.Preview == nil {
+		missing("Limiters.Preview", "the limiter of the writer's previews")
+	}
+	if d.Limiters.Share == nil {
+		missing("Limiters.Share", "the limiter of the views of share links")
+	}
+	if d.Limiters.Autosave == nil {
+		missing("Limiters.Autosave", "the limiter of the pad's saves as the writer types")
 	}
 	if d.Log == nil {
 		missing("Log", "the logger")
@@ -323,7 +342,20 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Passkeys.Made() != nil {
 		missing("Passkeys", "Passkeys that app.NewPasskeys made")
 	}
+	if d.Blogs.Made() != nil {
+		missing("Blogs", "Blogs that app.NewBlogs made")
+	}
+	if d.Posts.Made() != nil {
+		missing("Posts", "Posts that app.NewPosts made")
+	}
+	if d.Shares.Made() != nil {
+		missing("Shares", "Shares that app.NewShares made")
+	}
 	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	mathsFiles, err := newMathsAssets(maths.Assets())
+	if err != nil {
 		return nil, err
 	}
 	s := &Site{
@@ -332,12 +364,14 @@ func NewSite(d Deps) (*Site, error) {
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
-		passkeys: d.Passkeys, oidc: d.OIDC, ways: d.Ways,
+		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
 	s.setupLimit, s.newAccountLimit = d.Limiters.Setup.Middleware(d.IP, s), d.Limiters.NewAccount.Middleware(d.IP, s)
 	s.inviteLimit = d.Limiters.Invites.Middleware(d.IP, s)
+	s.previewLimit, s.shareLimit = d.Limiters.Preview.Middleware(d.IP, s), d.Limiters.Share.Middleware(d.IP, s)
+	s.autosaveLimit = d.Limiters.Autosave.Middleware(d.IP, s)
 	s.mux = s.routes()
 	s.handler = cachePolicy(s.hideTokens(s.mux))
 	return s, nil
@@ -511,6 +545,77 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "GET "+accountDeletePath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.deletePage)))
 	s.Route(mux, "POST "+accountDeletePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.deletePost)))
+	// A writer's blogs: the list, whose form makes one, each blog's
+	// settings and custom CSS, and its deletion, which asks for a fresh
+	// step-up, are cross-origin isolated; the list of a blog's posts is
+	// not, as the pad and the preview it links to are not. Each is the
+	// account's alone, so no cache keeps it.
+	s.Route(mux, "GET "+blogsPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.blogsPage)))
+	s.Route(mux, "POST "+blogsPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit, storeNothing(http.HandlerFunc(s.makeBlog)))
+	s.Route(mux, "GET "+blogPattern, &SignedIn{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.blogPostsPage)))
+	s.Route(mux, "GET "+blogSettingsPattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.blogSettingsPage)))
+	s.Route(mux, "POST "+blogSettingsPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.saveBlogSettings)))
+	s.Route(mux, "POST "+blogCSSPattern, &SignedIn{}, httpx.Isolated, httpx.CSSLimit,
+		storeNothing(http.HandlerFunc(s.saveBlogCSS)))
+	s.Route(mux, "GET "+blogDeletePattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.blogDeletePage)))
+	s.Route(mux, "POST "+blogDeletePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.deleteBlog)))
+	// The pad, a new post's and a post's, the page of two versions it
+	// answers with, a post's deletion and its share page, none of them
+	// cross-origin isolated, as the preview the pad sends to is not, but
+	// the delete page, which shows nothing of the post's but its title;
+	// its form answers with the blog's posts, which are not. The
+	// pad takes a text up to the post's limit, form-encoded; a share link
+	// is shown once, on the answer to the form that made it. Each is the
+	// account's alone, so no cache keeps it.
+	s.Route(mux, "GET "+newPadPattern, &SignedIn{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.newPadPage)))
+	s.Route(mux, "POST "+newPadPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit,
+		storeNothing(http.HandlerFunc(s.createPost)))
+	s.Route(mux, "GET "+editPadPattern, &SignedIn{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.editPadPage)))
+	s.Route(mux, "POST "+postPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit, storeNothing(http.HandlerFunc(s.savePost)))
+	// The pad's script saves as the writer types, a new post under its
+	// draft key until the first save names it: a body as the pad's, each
+	// save through a limiter of its own, and an answer in JSON that no
+	// cache keeps.
+	s.Route(mux, "POST "+newAutosavePattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit,
+		storeNothing(s.autosaveLimit(http.HandlerFunc(s.autosaveNew))))
+	s.Route(mux, "POST "+autosavePattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit,
+		storeNothing(s.autosaveLimit(http.HandlerFunc(s.autosavePost))))
+	s.Route(mux, "GET "+postDeletePattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.postDeletePage)))
+	s.Route(mux, "POST "+postDeletePattern, &SignedIn{}, httpx.NotIsolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.deleteOnePost)))
+	s.Route(mux, "GET "+postSharePattern, &SignedIn{}, httpx.NotIsolated, noBody,
+		storeNothing(http.HandlerFunc(s.postSharePage)))
+	s.Route(mux, "POST "+postSharePattern, &SignedIn{}, httpx.NotIsolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.makeShare)))
+	s.Route(mux, "POST "+postWithdrawPattern, &SignedIn{}, httpx.NotIsolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.withdrawShare)))
+	// A post's history, a version's comparison with the current text, and
+	// its restore, which answers a stale form with the page of two
+	// versions: none cross-origin isolated, as the pad they lead back to
+	// is not, and each the account's alone, so no cache keeps it.
+	s.Route(mux, "GET "+historyPattern, &SignedIn{}, httpx.NotIsolated, noBody,
+		storeNothing(http.HandlerFunc(s.historyPage)))
+	s.Route(mux, "GET "+comparePattern, &SignedIn{}, httpx.NotIsolated, noBody,
+		storeNothing(http.HandlerFunc(s.comparePage)))
+	s.Route(mux, "POST "+restorePattern, &SignedIn{}, httpx.NotIsolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.restoreRevision)))
+	// A post in its blog's layout: the writer's preview, which no cache
+	// keeps, and a share link's, whose token Route hides, each with a
+	// limiter of its own, as each may draw maths. Neither is cross-origin
+	// isolated, as a post embeds frames and media that cannot consent.
+	s.Route(mux, "GET "+previewPattern, &SignedIn{}, httpx.NotIsolated, noBody,
+		storeNothing(s.previewLimit(http.HandlerFunc(s.previewPage))))
+	s.Route(mux, "GET "+sharePattern, &Public{}, httpx.NotIsolated, noBody, s.shareLimit(http.HandlerFunc(s.sharePage)))
+	// The files a blog's page loads, each kept for good, as its name
+	// changes with its bytes; a name that is no file's is the 404 page.
+	s.Route(mux, blogCSSRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(http.HandlerFunc(s.blogCSSFile)))
+	s.Route(mux, mathsRoute, &Public{}, httpx.NotIsolated, noBody,
+		keepsOwnCaching(s.maths.handler(http.HandlerFunc(s.notFound))))
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
@@ -545,6 +650,14 @@ func (s *Site) home(w http.ResponseWriter, r *http.Request) {
 // layout, titled title, as renderPage does.
 func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
 	s.renderPage(w, r, status, s.page(r, title), content)
+}
+
+// renderPad answers as render does, for the pad, which loads the pad's
+// script beside the page's own.
+func (s *Site) renderPad(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
+	p := s.page(r, title)
+	p.pad = assetOf(s.assets.PadTag)
+	s.renderPage(w, r, status, p, content)
 }
 
 // renderSettingPassword answers as render does, for a page that sets a
@@ -601,15 +714,23 @@ type page struct {
 	next                     localPath
 	style, script, devClient asset
 	// password is the script of a page that sets a password, which the
-	// page loads beside script: none for any other page; and passkey that
-	// of a page with a passkey ceremony, while the site offers passkeys.
-	password, passkey asset
+	// page loads beside script: none for any other page; passkey that
+	// of a page with a passkey ceremony, while the site offers passkeys;
+	// and pad the pad's.
+	password, passkey, pad asset
 	// refresh is where a meta refresh sends the browser at once, as the
 	// page that sends it to the OIDC provider does: "" for none.
 	refresh string
 	// signedIn is whether the request came with a session, which the
 	// header then offers to sign out.
 	signedIn bool
+	// styles are the stylesheets a blog's page links after Pisati's own:
+	// the maths stylesheet when its post draws maths, then the blog's CSS
+	// file; relMe is the blog's verification link, "" for none; and
+	// blogPage marks a blog's page, whose body the blog's width lays out.
+	styles   []asset
+	relMe    string
+	blogPage bool
 	// notices are the notices the page shows at the top of its content,
 	// as withNotices gives them: none on a page that is not the account's.
 	notices []noticeItem

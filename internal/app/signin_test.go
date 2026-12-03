@@ -182,7 +182,8 @@ func newSignInWorldWays(t testing.TB, s *store.Store, now func() time.Time, inne
 	w.log, w.chainLogs = newSecurityLog(t, s, w.logKey, now)
 	if w.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: w.sessions, Log: w.log, Clock: now, Rand: rand.Reader,
-		Logger: slog.New(slog.NewJSONHandler(w.accountLogs, nil)), Provider: provider,
+		Logger: slog.New(slog.NewJSONHandler(w.accountLogs, nil)), Provider: provider, Ways: ways, Jobs: &queuedJobs{},
+		Core: newCore(t),
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
@@ -458,6 +459,7 @@ func (w *signInWorld) flowOf(t *testing.T, tok auth.Token) app.Flow {
 // there to check, so that the work done shows nothing either. Here the
 // verifier is the real Hasher.
 func TestPasswordStepSameAnswer(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	h := newHasher(t, testPepper(t))
 	w := newSignInWorldOn(t, s, newFakeClock(at).now, h)
@@ -524,6 +526,7 @@ func TestPasswordStepSameAnswer(t *testing.T) {
 // writes is an error, never taken for an account with no password, and
 // signs nothing in.
 func TestPasswordStepDamagedHash(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.account(t, "alice", account.RoleUser, account.StateActive)
 	exec(t, w.s, `UPDATE users SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$not-a-salt$not-a-key' WHERE id = ?`,
@@ -547,6 +550,7 @@ func TestPasswordStepDamagedHash(t *testing.T) {
 // statement made to fail, each attempt is an error, and none verifies.
 // So no name is answered sooner than another for being no username.
 func TestPasswordStepReadsEveryName(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.account(t, "alice", account.RoleUser, account.StateActive)
 	w.password(t, alice.ID, alicePhrase)
@@ -566,6 +570,7 @@ func TestPasswordStepReadsEveryName(t *testing.T) {
 // TOTP key starts the second step, in a flow of its own, and signs no
 // session in.
 func TestPasswordStepToSecondStep(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, _, _ := w.alice(t)
 	r := w.attempt(t, attemptOf("alice", alicePhrase, firefoxOnMac))
@@ -600,6 +605,7 @@ func TestPasswordStepToSecondStep(t *testing.T) {
 // may only enrol a second factor, which records the sign-in; an account
 // with a passkey is asked for it, and gets no session.
 func TestPasswordAloneNeverSignsIn(t *testing.T) {
+	t.Parallel()
 	for _, role := range []account.Role{account.RoleUser, account.RoleTrusted, account.RoleAdmin, account.RoleOwner} {
 		for _, passkey := range []bool{false, true} {
 			name := role.String()
@@ -639,6 +645,7 @@ func TestPasswordAloneNeverSignsIn(t *testing.T) {
 // TestSecondStepTOTP: the right TOTP code signs the session in, with a
 // password and a code, and records it with the browser it came from.
 func TestSecondStepTOTP(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, codes := w.alice(t)
 	tok := w.toSecondStep(t, "alice", auth.Token{})
@@ -667,6 +674,7 @@ func TestSecondStepTOTP(t *testing.T) {
 // is spent, and the security log records its use, which raises the
 // recovery notice.
 func TestSecondStepRecoveryCode(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, _, codes := w.alice(t)
 	tok := w.toSecondStep(t, "alice", auth.Token{})
@@ -737,6 +745,7 @@ func sameResult(got, want app.Result) bool {
 // fifth sends the browser back to its password, and the step then takes
 // no code, the right one included.
 func TestSecondStepWrongUpToLimit(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
 	tok := w.toSecondStep(t, "alice", auth.Token{})
@@ -771,6 +780,7 @@ func TestSecondStepWrongUpToLimit(t *testing.T) {
 // TestSecondStepExpires: the second step lives 5 minutes from the right
 // password; past that, a code sends the browser back to its password.
 func TestSecondStepExpires(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		w := newSignInWorldOn(t, s, time.Now, newCheapVerifier(t))
 		alice, key, _ := w.alice(t)
@@ -793,6 +803,7 @@ func TestSecondStepExpires(t *testing.T) {
 // one flow, as a double click sends it, signs one session in; the other
 // submit finds the step done, and counts no failure.
 func TestDoubleSubmitSecondStep(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		code func(w *signInWorld, t *testing.T, key auth.TOTPKey, codes []auth.RecoveryCode) app.SecondCode
@@ -860,6 +871,7 @@ func TestDoubleSubmitSecondStep(t *testing.T) {
 // one has replaced, as a second tab's password step does, sends that
 // browser back to its password, counts no failure, and takes no code.
 func TestStaleFlowStartsOver(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
 	stale := w.toSecondStep(t, "alice", auth.Token{})
@@ -893,6 +905,7 @@ func TestStaleFlowStartsOver(t *testing.T) {
 // as they were, nothing is recorded, and its codes work once it is turned
 // on again. Until then it gets no session.
 func TestPendingDisabledAfterAllFactors(t *testing.T) {
+	t.Parallel()
 	for _, state := range []account.State{account.StatePending, account.StateDisabled} {
 		t.Run(state.String(), func(t *testing.T) {
 			w := newSignInWorld(t)
@@ -997,6 +1010,7 @@ func stepIn(last *int64) string {
 // when that session cannot be ended, nothing of the sign-in is kept, and
 // the code is not taken. With no session, nothing is ended.
 func TestSignInEndsTheOldSession(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
 	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
@@ -1070,6 +1084,7 @@ func TestSignInEndsTheOldSession(t *testing.T) {
 // around it dropped, in any case, as a person may type it; the password
 // is taken exactly as it was typed.
 func TestSignInTrimsUsernameNotPassword(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.account(t, "alice", account.RoleUser, account.StateActive)
 	const spaced = alicePhrase + " "
@@ -1094,6 +1109,7 @@ func TestSignInTrimsUsernameNotPassword(t *testing.T) {
 // code, and never a recovery code, which is counted as a wrong code and
 // not spent.
 func TestSecondStepAfterProvider(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, codes := w.alice(t)
 	start := func() auth.Token {
@@ -1118,6 +1134,7 @@ func TestSecondStepAfterProvider(t *testing.T) {
 // TestSecondFactorRefusesNoCode: a code of no variant is a bug, and an
 // error, never a wrong code.
 func TestSecondFactorRefusesNoCode(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	w.alice(t)
 	tok := w.toSecondStep(t, "alice", auth.Token{})
@@ -1148,6 +1165,7 @@ func TestSecondFactorRefusesNoCode(t *testing.T) {
 // TestNewSignInRefuses: a sign-in without one of its use cases, or with
 // one its constructor did not make, is refused, each such field named.
 func TestNewSignInRefuses(t *testing.T) {
+	t.Parallel()
 	fields := []string{"Store", "Accounts", "Credentials", "Flows", "Sessions", "Log", "Throttle", "Hasher", "Logger"}
 	if s, err := app.NewSignIn(app.SignInDeps{}); err == nil || s != nil {
 		t.Errorf("NewSignIn(SignInDeps{}) = %v, %v; want nil and an error", s, err)
@@ -1214,6 +1232,7 @@ func (h changingHasher) Hash(ctx context.Context, p auth.Password) (auth.Hash, e
 // the next sign-in has nothing to do. Here the hasher is the real Hasher,
 // and the old hash is one made with cheapParams, under the same pepper.
 func TestSignInRehashes(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		set  func(w *signInWorld, id auth.UserID)
@@ -1285,6 +1304,7 @@ func TestSignInRehashes(t *testing.T) {
 // what a wrong one does; and a rehash never replaces a password changed
 // while it hashed.
 func TestSignInRehashesOnlyWhatItTakes(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	pepper := testPepper(t)
 	var w *signInWorld
@@ -1363,6 +1383,7 @@ func isThrottled(r app.Result) bool {
 // public ID alone, and holding neither the password nor a hash; the old
 // hash stays; and the next sign-in hashes the password again.
 func TestSignInKeepsItsAnswerWhenTheRehashFails(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	pepper := testPepper(t)
 	w := newSignInWorldOn(t, s, newFakeClock(at).now, newHasher(t, pepper))

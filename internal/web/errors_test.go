@@ -65,6 +65,11 @@ func TestWriteErrorExhaustive(t *testing.T) {
 			name: "Invalid with no reason", err: &app.Invalid{Field: "slug-field-name"},
 			status: http.StatusBadRequest, heading: msg.InvalidTitle(en), body: msg.InvalidReason(en, 0),
 		},
+		{
+			// CSS that can't be read names the line it stops at.
+			name: "Invalid CSS with its line", err: &app.Invalid{Field: app.FieldCSS, Reason: app.Malformed, Line: 3},
+			status: http.StatusBadRequest, heading: msg.InvalidTitle(en), body: msg.CSSUnreadable(en, 3),
+		},
 		{name: "Conflict", err: &app.Conflict{}, status: http.StatusConflict, heading: msg.ConflictTitle(en), body: msg.ConflictBody(en)},
 		{
 			name: "RateLimited", err: &app.RateLimited{RetryAfter: 1500 * time.Millisecond},

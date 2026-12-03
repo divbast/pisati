@@ -1,0 +1,10 @@
+<!-- display title: http https mail relative fragment gopher gemini javascript data ftp… -->
+<!-- summary: http https mail relative fragment gopher gemini javascript data ftp https://e.org/auto a@e.org new window{target=_blank} raw new window -->
+<!-- tags:  -->
+<!-- mentions:  -->
+<!-- needs: maths=false code=false styles=false frames=[] media=[] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<p><a href="http://e.org" rel="ugc nofollow">http</a> <a href="https://e.org/a?b=c&amp;d=e" rel="ugc nofollow">https</a> <a href="mailto:a@e.org" rel="ugc nofollow">mail</a> <a href="/a/b" rel="ugc nofollow">relative</a> <a href="#u-aebagbaf-x" rel="ugc nofollow">fragment</a></p>
+<p><a href="gopher://e.org" rel="ugc nofollow">gopher</a> <a href="gemini://e.org" rel="ugc nofollow">gemini</a> javascript data ftp</p>
+<p><a href="https://e.org/auto" rel="ugc nofollow">https://e.org/auto</a> <a href="mailto:a@e.org" rel="ugc nofollow">a@e.org</a></p>
+<p><a href="https://e.org" rel="ugc nofollow">new window</a>{target=_blank} <a href="https://e.org" rel="ugc nofollow noopener" target="_blank">raw new window</a></p>

@@ -69,6 +69,7 @@ func sweepEvery(t *testing.T, log *slog.Logger, sessions *app.Sessions, every ti
 }
 
 func TestSweepEvery(t *testing.T) {
+	t.Parallel()
 	t.Run("every interval, the first when one has passed", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, s *store.Store) {
 			sessions := newSessions(t, s, time.Now, httpsBase)
@@ -188,6 +189,7 @@ func TestSweepEvery(t *testing.T) {
 }
 
 func TestSweepNow(t *testing.T) {
+	t.Parallel()
 	t.Run("each once, in turn, and a failure stops none", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			log, logs := loggedTo()

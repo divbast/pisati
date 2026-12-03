@@ -70,9 +70,10 @@ var (
 // cascades, every row it holds (its sign-in methods, its provider link,
 // the browsers it signed in from, its sessions, whose cookies the
 // database then knows as sessions that ended, its flows, notices and
-// security log with its chain, and the invites it made, whose accounts
-// keep theirs); and its username, kept as a tombstone, so that no account
-// takes it again. Once it commits, the operator's log gets one record,
+// security log with its chain, the invites it made, whose accounts keep
+// theirs, and its blogs, with their CSS, posts, revisions, working
+// renders, slugs, tags and share links); and its username and its blogs'
+// names, kept as tombstones, so that no account or blog takes them again. Once it commits, the operator's log gets one record,
 // at info, naming the account by its public ID and who asked, never by
 // its username. It returns:
 //   - for a *DeleteBySession, sensitive's errors, and *Unauthenticated for
@@ -160,15 +161,20 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 		if err := confirmed(acct); err != nil {
 			return err
 		}
+		// The username first, then its blogs' names, which the deletion
+		// takes with it: its own blog's name is its username, kept once.
+		if err := q.InsertUsernameTombstone(ctx, acct.Username.String()); err != nil {
+			return fmt.Errorf("the deleted account's username cannot be kept as a tombstone: %w", err)
+		}
+		if err := q.InsertBlogNameTombstones(ctx, int64(acct.ID)); err != nil {
+			return fmt.Errorf("the deleted account's blog names cannot be kept as tombstones: %w", err)
+		}
 		switch n, err := q.DeleteUser(ctx, int64(acct.ID)); {
 		case err != nil:
 			return fmt.Errorf("the account cannot be deleted from the database: %w", err)
 		case n != 1:
 			return fmt.Errorf("deleting the account %d, which the transaction read, deleted %d rows of users, not 1, %s",
 				acct.ID, n, bug)
-		}
-		if err := q.InsertUsernameTombstone(ctx, acct.Username.String()); err != nil {
-			return fmt.Errorf("the deleted account's username cannot be kept as a tombstone: %w", err)
 		}
 		// The federated Delete that tells other servers the account is
 		// gone joins this transaction, as a job, once Pisati federates.

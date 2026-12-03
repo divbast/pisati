@@ -495,6 +495,9 @@ func (s *Site) addPasskey(w http.ResponseWriter, r *http.Request) {
 	if s.passkeyRefused(w, r, refusedOn(addPasskeyForm, sess, current), err) {
 		return
 	}
+	// The zero cookie, which a form sent again by the session that began
+	// the change gets, writes no header: http.SetCookie skips a cookie
+	// with no name, so the browser keeps the cookie the first submit set.
 	http.SetCookie(w, &c)
 	redirectTo(w, accountPasskeyNewPath)
 }

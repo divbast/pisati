@@ -14,21 +14,53 @@ import (
 // hstsMaxAge has a browser keep to https for two years.
 const hstsMaxAge = "max-age=63072000"
 
-// permissionsPolicy is the Permissions-Policy of every response: the
-// features the OWASP Secure Headers Project's current list
-// (headers_add.json, 2026-11-23) switches off, which follows the HTTP
-// Headers cheat sheet's rule to "disable all the features that your site
-// does not need". Where the list leaves a feature open to the page's own
-// origin, sync-xhr and local-fonts, so does this. Passkeys need
-// publickey-credentials-create and -get on the site's own pages, so those
-// two are (self) here, where the list denies -get and names no -create.
-const permissionsPolicy = "accelerometer=(), autoplay=(), camera=(), cross-origin-isolated=(), display-capture=(), " +
-	"encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), keyboard-map=(), magnetometer=(), " +
-	"microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-create=(self), " +
-	"publickey-credentials-get=(self), screen-wake-lock=(), sync-xhr=(self), usb=(), web-share=(), " +
-	"xr-spatial-tracking=(), clipboard-read=(), clipboard-write=(), gamepad=(), hid=(), " +
-	"idle-detection=(), interest-cohort=(), serial=(), unload=(), local-fonts=(self), bluetooth=(), " +
-	"compute-pressure=()"
+// permissionFeatures are the features of every response's
+// Permissions-Policy, in order, each with its allowlist: the features
+// the OWASP Secure Headers Project's current list (headers_add.json,
+// 2026-11-23) switches off, which follows the HTTP Headers cheat sheet's
+// rule to "disable all the features that your site does not need". Where
+// the list leaves a feature open to the page's own origin, sync-xhr and
+// local-fonts, so does this. Passkeys need publickey-credentials-create
+// and -get on the site's own pages, so those two are self here, where the
+// list denies -get and names no -create. Every other is denied: none.
+func permissionFeatures() []permission {
+	none, self := allowNone, allowSelf
+	return []permission{
+		{"accelerometer", none},
+		{"autoplay", none},
+		{"camera", none},
+		{"cross-origin-isolated", none},
+		{"display-capture", none},
+		{"encrypted-media", none},
+		{"fullscreen", none},
+		{"geolocation", none},
+		{"gyroscope", none},
+		{"keyboard-map", none},
+		{"magnetometer", none},
+		{"microphone", none},
+		{"midi", none},
+		{"payment", none},
+		{"picture-in-picture", none},
+		{"publickey-credentials-create", self},
+		{"publickey-credentials-get", self},
+		{"screen-wake-lock", none},
+		{"sync-xhr", self},
+		{"usb", none},
+		{"web-share", none},
+		{"xr-spatial-tracking", none},
+		{"clipboard-read", none},
+		{"clipboard-write", none},
+		{"gamepad", none},
+		{"hid", none},
+		{"idle-detection", none},
+		{"interest-cohort", none},
+		{"serial", none},
+		{"unload", none},
+		{"local-fonts", self},
+		{"bluetooth", none},
+		{"compute-pressure", none},
+	}
+}
 
 // header is one response header and its value.
 type header struct {
@@ -48,8 +80,9 @@ type header struct {
 //   - Referrer-Policy: strict-origin-when-cross-origin;
 //   - Cross-Origin-Opener-Policy and Cross-Origin-Resource-Policy:
 //     same-origin;
-//   - Permissions-Policy, which denies every feature in permissionsPolicy
-//     but passkeys, for the site's own pages;
+//   - Permissions-Policy, which denies every feature in
+//     permissionFeatures but passkeys, for the site's own pages, and which WithPermissions
+//     lets the handler change for its own response;
 //   - when base is https: upgrade-insecure-requests in the policy, and,
 //     unless base is on localhost, 127.0.0.1 or [::1],
 //     Strict-Transport-Security for two years, reaching as far as hsts
@@ -57,8 +90,9 @@ type header struct {
 //     port, so on a loopback host it would refuse every other site served
 //     there over http.
 //
-// The response is sent with the policy its CSP holds when the header is
-// written, whatever the handler sets as Content-Security-Policy itself.
+// The response is sent with the policies its CSP and Permissions hold
+// when the header is written, whatever the handler sets as
+// Content-Security-Policy or Permissions-Policy itself.
 // Cross-Origin-Embedder-Policy is each route's to set: see Isolation.
 //
 // In dev mode, when dev.ViteURL is set, every policy also lets the page
@@ -87,7 +121,6 @@ func SecurityHeaders(base config.BaseURL, hsts config.HSTSScope, dev config.Dev)
 		{name: "Referrer-Policy", value: "strict-origin-when-cross-origin"},
 		{name: "Cross-Origin-Opener-Policy", value: "same-origin"},
 		{name: "Cross-Origin-Resource-Policy", value: "same-origin"},
-		{name: "Permissions-Policy", value: permissionsPolicy},
 	}
 	if https && !base.IsLocal() {
 		fixed = append(fixed, header{name: "Strict-Transport-Security", value: sts})
@@ -103,6 +136,7 @@ func SecurityHeaders(base config.BaseURL, hsts config.HSTSScope, dev config.Dev)
 			// response written past this writer, as Recover writes its
 			// 500, still carries the strict policy.
 			h.Set(cspHeader, p.csp.value())
+			h.Set(permissionsHeader, p.perms.value())
 			rec := &recorder{ResponseWriter: w, beforeHeader: p.write}
 			next.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), policyKey{}, p)))
 			if !p.sent {

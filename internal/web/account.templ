@@ -23,9 +23,10 @@ import (
 // first and marked, as aria-current says to a screen reader, and each
 // other, in the order v holds them, with the form that signs it out, then
 // the form that signs out every other;
-// then the security log, as logSection draws it; for an account that may
-// make invites, a link to its invites page; last, the links to the pages
-// that export the account's data and delete it.
+// then the security log, as logSection draws it; the link to the
+// account's blogs; for an account that may make invites, a link to its
+// invites page; last, the links to the pages that export the account's
+// data and delete it.
 // The layout's header holds the form that signs this browser out, as on
 // every page a session sees. Every form is a plain one, which works
 // without script.
@@ -114,6 +115,7 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 		@signOutOthersForm(l)
 	</section>
 	@logSection(l, v.log)
+	<p><a href={ templ.SafeURL(blogsPath) }>{ msg.BlogsLink(l) }</a></p>
 	if v.invites {
 		<p><a href={ templ.SafeURL(accountInvitesPath) }>{ msg.InvitesTitle(l) }</a></p>
 	}

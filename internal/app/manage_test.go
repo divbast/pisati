@@ -79,6 +79,7 @@ func (w *manageWorld) signsIn(t *testing.T, name, typed string) bool {
 // differs, a password the rules refuse, the site's context words among
 // them, and a wrong current password, which is counted.
 func TestChangePassword(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, _, _ := w.alice(t)
 	value := w.signedIn(t, a)
@@ -137,6 +138,7 @@ func TestChangePassword(t *testing.T) {
 // sign-in, a session can change nothing: each change is
 // *app.StepUpRequired, checks no credential and changes nothing.
 func TestStaleSessionNeedsStepUp(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, _, _ := w.alice(t)
 	w.passkey(t, a.ID)
@@ -185,6 +187,7 @@ func TestStaleSessionNeedsStepUp(t *testing.T) {
 // session that may only enrol, or only set up a new second factor after
 // a recovery, *app.Forbidden: each sets up what it lacks first.
 func TestManageNeedsFullSession(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, _, _ := w.alice(t)
 	if _, err := w.manage.RevokeOthers(t.Context(), app.Session{}, app.DeviceCookie{}); !isUnauthenticated(err) {
@@ -209,6 +212,7 @@ func TestManageNeedsFullSession(t *testing.T) {
 // the log tells of it once, with one notice, and the session gets a new
 // ID.
 func TestRemovePasswordNeedsPasskey(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, _, _ := w.alice(t)
 	value := w.signedIn(t, a)
@@ -268,6 +272,7 @@ func totpState(t *testing.T, w *manageWorld, user auth.UserID) (int64, int64, bo
 // confirming it with the app's own code: a wrong one changes nothing and
 // is counted; the right one removes it, and the codes with it.
 func TestRemoveTOTPRefusedBesidePassword(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, key, _ := w.alice(t)
 	w.passkey(t, a.ID)
@@ -317,6 +322,7 @@ func TestRemoveTOTPRefusedBesidePassword(t *testing.T) {
 // password's removal finds it the last way to sign in, and is refused;
 // the account keeps its password.
 func TestConcurrentRemovalsKeepTheRule(t *testing.T) {
+	t.Parallel()
 	racing := &racingVerifier{inner: newCheapVerifier(t)}
 	w := newManageWorldWith(t, racing)
 	a, _, _ := w.alice(t)
@@ -338,6 +344,7 @@ func TestConcurrentRemovalsKeepTheRule(t *testing.T) {
 // when it was checked, and was changed before the change it guards, is
 // answered as a wrong one, its failure counted, and changes nothing.
 func TestChangedPasswordCountsAFailure(t *testing.T) {
+	t.Parallel()
 	racing := &racingVerifier{inner: newCheapVerifier(t)}
 	w := newManageWorldWith(t, racing)
 	a, _, _ := w.alice(t)
@@ -365,6 +372,7 @@ func TestChangedPasswordCountsAFailure(t *testing.T) {
 // nothing; once saved, only the new set works, the log tells of it once,
 // with one notice, and a save sent again changes nothing more.
 func TestNewCodesStableUntilSaved(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, _, old := w.alice(t)
 	value := w.signedIn(t, a)
@@ -438,6 +446,7 @@ func isSignedIn(r app.Result) bool {
 // it active and the other finds it done: the set is stored once, and the
 // log tells of it once.
 func TestNewCodesSavedOnce(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, _, _ := w.alice(t)
 	sess := loaded(t, w.sessions, w.signedIn(t, a), "alice")
@@ -468,6 +477,7 @@ func TestNewCodesSavedOnce(t *testing.T) {
 // TestNewCodesNeedPasswordAndApp: an account with no password, or no app,
 // has no recovery codes to make anew.
 func TestNewCodesNeedPasswordAndApp(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
 	w.passkey(t, bob.ID)
@@ -486,6 +496,7 @@ func TestNewCodesNeedPasswordAndApp(t *testing.T) {
 // notice; and the session keeps its method and its step-up. A set-up the
 // security page did not begin is none a full session takes up.
 func TestSetUpTOTPFromSecurityPage(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, oldKey, _ := w.alice(t)
 	value := w.signedIn(t, a)
@@ -554,6 +565,7 @@ func TestSetUpTOTPFromSecurityPage(t *testing.T) {
 // set-up up again: the proof ended it, and, were its flow still there, a
 // full session takes up only a set-up the security page began.
 func TestFullSessionResumesOnlyItsOwnSetUp(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a := w.account(t, "alice", account.RoleUser, account.StateActive)
 	w.password(t, a.ID, alicePhrase)
@@ -629,6 +641,7 @@ func (w *manageWorld) eventsOf(t *testing.T, user auth.UserID) []string {
 // which ends, and the log tells of it; its own, another account's and an
 // unknown one are none it signs out.
 func TestRevokeSession(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, _, _ := w.alice(t)
 	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
@@ -667,6 +680,7 @@ func TestRevokeSession(t *testing.T) {
 // not counted; the log tells of it once, with no notice; another account
 // is untouched.
 func TestRevokeOthers(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, _, _ := w.alice(t)
 	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
@@ -729,6 +743,7 @@ func TestRevokeOthers(t *testing.T) {
 // sweep would have. A password's change and removal end only the second
 // steps after a password; signing out everywhere else ends every one.
 func TestChangesEndPendingSecondSteps(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		// change makes the change for the session sess.
@@ -784,6 +799,7 @@ func TestChangesEndPendingSecondSteps(t *testing.T) {
 // request whose context ends as that line is written still counts the
 // failure.
 func TestCurrentCodeRefusalLoggedOnceCommitted(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
 	w.passkey(t, bob.ID)
@@ -808,6 +824,7 @@ func TestCurrentCodeRefusalLoggedOnceCommitted(t *testing.T) {
 }
 
 func TestNewManageRefusesMissingDeps(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	full := w.manageDeps()
 	for name, d := range map[string]app.ManageDeps{
@@ -836,6 +853,7 @@ func TestNewManageRefusesMissingDeps(t *testing.T) {
 // app's code of one with an app and no password; and a passkey of one
 // with neither.
 func TestAsks(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		m    account.Methods
 		want app.Ask
@@ -856,6 +874,7 @@ func TestAsks(t *testing.T) {
 // the set-up its browser's flow cookie names, on the server: the session
 // it replaces began it, and the new one never takes it up.
 func TestSignInEndsTheBrowsersSetUp(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a := w.account(t, "alice", account.RoleUser, account.StateActive)
 	w.password(t, a.ID, alicePhrase)

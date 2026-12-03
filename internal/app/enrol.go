@@ -980,7 +980,8 @@ type enrolledWith struct {
 // deletes those an account with no password keeps, which serve nothing;
 // records the factor added, the codes made and, after a recovery, the
 // recovery completed, before it marks the account set up, so that a first
-// enrolment is no change to warn of; records that the browser, as device
+// enrolment is no change to warn of; gives an active account its first
+// blog, when it has none (giveFirstBlog); records that the browser, as device
 // names it, has signed in to the account; and answers *Waiting for a
 // pending account, whose session ends, *SignInNext for a session a link
 // began, which ends too, and otherwise *SignedIn, s given a new ID, signed
@@ -1020,6 +1021,11 @@ func (e enrolEnd) enrolled(ctx context.Context, q *storedb.Queries, ops *opLog, 
 	}
 	if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: w.now.UnixMilli(), ID: int64(a.ID)}); err != nil {
 		return nil, fmt.Errorf("the account cannot be marked as set up in the database: %w", err)
+	}
+	// An active account is set up now, if it was not before: its first
+	// blog comes with it. A pending one gets its blog when it is approved.
+	if err := giveFirstBlog(ctx, q, e.sessions.rnd, a, w.now); err != nil {
+		return nil, err
 	}
 	fresh, _, err := e.throttle.succeed(ctx, q, a.ID, device)
 	if err != nil {

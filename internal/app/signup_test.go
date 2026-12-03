@@ -449,6 +449,7 @@ func TestSignupListOnlyEnrolled(t *testing.T) {
 // TestSignupUsernameRace: two visitors who sign up as alice at once make
 // one account: the other is told the name is taken.
 func TestSignupUsernameRace(t *testing.T) {
+	t.Parallel()
 	for range 5 {
 		w := newSignupWorld(t)
 		w.mode(t, account.SignupOpen, account.InvitesByAdmins)

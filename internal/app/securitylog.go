@@ -92,6 +92,13 @@ const (
 	EventGaveOwnership
 	// EventApproved is the account's application approved.
 	EventApproved
+	// EventShareMade is a share link made for one of the account's drafts,
+	// which lets anyone who has it read the draft. It names no post, so
+	// that a deleted post leaves nothing of itself in the log.
+	EventShareMade
+	// EventShareWithdrawn is a share link withdrawn, as EventShareMade
+	// names no post.
+	EventShareWithdrawn
 )
 
 // String returns k as the database spells it, as in method-added; "" for
@@ -140,6 +147,10 @@ func (k EventKind) String() string {
 		return "gave-ownership"
 	case EventApproved:
 		return "approved"
+	case EventShareMade:
+		return "share-made"
+	case EventShareWithdrawn:
+		return "share-withdrawn"
 	}
 	return ""
 }
@@ -156,7 +167,7 @@ func (k EventKind) Notice() (NoticeKind, bool) {
 		return NoticeRecovery, true
 	case EventAccountCreated, EventSignedIn, EventSessionRevoked, EventOtherSessionsRevoked, EventSignedOutEverywhere,
 		EventExported, EventRoleChanged, EventDisabled, EventEnabled, EventBecameOwner, EventGaveOwnership,
-		EventApproved:
+		EventApproved, EventShareMade, EventShareWithdrawn:
 	}
 	return 0, false
 }

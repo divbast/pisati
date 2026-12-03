@@ -1,0 +1,11 @@
+<!-- display title:  -->
+<!-- summary:  -->
+<!-- tags:  -->
+<!-- mentions:  -->
+<!-- needs: maths=false code=false styles=false frames=[https://player.vimeo.com https://www.youtube-nocookie.com https://www.youtube.com] media=[https://example.org https://open.spotify.com https://w.soundcloud.com] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<iframe src="https://www.youtube-nocookie.com/embed/x" width="560" height="315" title="video" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" allow="fullscreen; picture-in-picture; encrypted-media"></iframe>
+<iframe src="https://player.vimeo.com/video/1" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" allow="fullscreen; picture-in-picture; encrypted-media"></iframe>
+<iframe src="https://www.youtube.com/embed/x" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" allow="fullscreen; picture-in-picture; encrypted-media"></iframe>
+<p><audio src="https://w.soundcloud.com/a.mp3" controls=""></audio></p>
+<p><video src="https://example.org/v.mp4" controls=""><source src="https://open.spotify.com/v.webm" type="video/webm"/></video></p>

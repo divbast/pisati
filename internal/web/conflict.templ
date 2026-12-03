@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// conflictContent is the page of two versions of a post: what happened,
+// and to choose; the text saved elsewhere, in a box that is read only and
+// never sent, with its title and settings beside it, each under its
+// label; the writer's own text, editable, in a form that holds the
+// rest of what the writer sent, which Keep mine sends on the other
+// version's version; and Keep the other one, a link back to the pad.
+templ conflictContent(l msg.Lang, v conflictView) {
+	<h1>{ msg.TwoVersionsTitle(l) }</h1>
+	<p>{ msg.TwoVersionsIntro(l) }</p>
+	<div>
+		<label for="theirs">{ msg.ConflictTheirs(l, v.theirsSaved) }</label>
+		<textarea id="theirs" rows="12" readonly aria-describedby="theirs-settings">{ "\n" + v.theirs }</textarea>
+		<dl id="theirs-settings">
+			for _, h := range v.theirSettings {
+				<dt>{ h.label }</dt>
+				<dd>{ h.value }</dd>
+			}
+		</dl>
+	</div>
+	<form method="post" action={ templ.SafeURL(v.action) }>
+		<input type="hidden" name={ string(versionField) } value={ v.version }/>
+		@hiddenField(app.FieldPostTitle, v.yours.title)
+		@hiddenField(app.FieldBlog, v.yours.blog)
+		@hiddenField(kindField, v.yours.kind)
+		@hiddenField(app.FieldMenu, v.yours.menu)
+		@hiddenField(fontField, v.yours.font)
+		@hiddenField(app.FieldLang, v.yours.lang)
+		@hiddenField(app.FieldDir, v.yours.dir)
+		@hiddenField(app.FieldSlug, v.yours.slug)
+		@hiddenField(app.FieldDate, v.yours.date)
+		<div>
+			<label for={ string(app.FieldText) }>{ msg.ConflictYours(l) }</label>
+			<textarea id={ string(app.FieldText) } name={ string(app.FieldText) } rows="12">{ "\n" + v.yours.text }</textarea>
+		</div>
+		<button type="submit" name={ string(doField) } value={ v.do }>{ msg.KeepMineButton(l) }</button>
+	</form>
+	<p><a href={ templ.SafeURL(v.back) }>{ msg.KeepTheirsButton(l) }</a></p>
+}
+
+// hiddenField is a hidden input that sends value as f.
+templ hiddenField(f app.Field, value string) {
+	<input type="hidden" name={ string(f) } value={ value }/>
+}

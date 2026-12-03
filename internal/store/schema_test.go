@@ -82,8 +82,8 @@ func stageZeroMigrations(t *testing.T) fstest.MapFS {
 func TestMigrateToAccounts(t *testing.T) {
 	path := dbPath(t)
 	s := openStore(t, path)
-	if from, to, err := migrate(t, s, path); err != nil || from != 0 || to != 2 {
-		t.Fatalf("Migrate = %d, %d, %v; want 0, 2, nil", from, to, err)
+	if from, to, err := migrate(t, s, path); err != nil || from != 0 || to != newestVersion {
+		t.Fatalf("Migrate = %d, %d, %v; want 0, %d, nil", from, to, err, newestVersion)
 	}
 	ctx := t.Context()
 
@@ -113,7 +113,7 @@ func TestMigrateToAccounts(t *testing.T) {
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			t.Fatal(err)
 		}
-		if want := []string{"id", "signup_mode", "invite_makers"}; !slices.Equal(columns, want) {
+		if want := []string{"id", "signup_mode", "invite_makers", "blogs_per_account", "default_visibility"}; !slices.Equal(columns, want) {
 			t.Errorf("site_settings has the columns %q, want %q", columns, want)
 		}
 		if _, err := s.DB().ExecContext(ctx, `INSERT INTO site_settings (id) VALUES (2)`); err == nil {
@@ -481,7 +481,7 @@ func TestCheckSchema(t *testing.T) {
 		path := dbPath(t)
 		fsys := newerMigrations(t)
 		delete(fsys, "99999_newer.sql")
-		fsys["00003_next.sql"] = migration("CREATE TABLE next (id INTEGER PRIMARY KEY) STRICT;\n")
+		fsys["00004_next.sql"] = migration("CREATE TABLE next (id INTEGER PRIMARY KEY) STRICT;\n")
 		newer := openStore(t, path, store.WithMigrations(fsys))
 		if _, _, err := migrate(t, newer, path); err != nil {
 			t.Fatal(err)

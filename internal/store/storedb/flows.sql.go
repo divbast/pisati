@@ -324,6 +324,42 @@ func (q *Queries) FailClaimedFlowSaving(ctx context.Context, arg FailClaimedFlow
 	return attempts, err
 }
 
+const flowBegunBy = `-- name: FlowBegunBy :one
+SELECT id_hash, created_at FROM flows
+WHERE session_id = ?1 AND user_id = ?2 AND kind = ?3 AND spent_at IS NULL
+    AND expires_at > ?4
+ORDER BY id DESC
+LIMIT 1
+`
+
+type FlowBegunByParams struct {
+	SessionID sql.NullInt64
+	UserID    sql.NullInt64
+	Kind      string
+	Now       int64
+}
+
+type FlowBegunByRow struct {
+	IDHash    []byte
+	CreatedAt int64
+}
+
+// FlowBegunBy returns the ID hash, and when it began, of the account
+// user_id's newest flow of kind that the session session_id began, unless
+// it is spent or has expired at now: the flow the first of a form sent
+// twice began, which the second, sent by the same session, finds.
+func (q *Queries) FlowBegunBy(ctx context.Context, arg FlowBegunByParams) (FlowBegunByRow, error) {
+	row := q.db.QueryRowContext(ctx, flowBegunBy,
+		arg.SessionID,
+		arg.UserID,
+		arg.Kind,
+		arg.Now,
+	)
+	var i FlowBegunByRow
+	err := row.Scan(&i.IDHash, &i.CreatedAt)
+	return i, err
+}
+
 const flowClaimHeld = `-- name: FlowClaimHeld :one
 SELECT EXISTS (SELECT 1 FROM flows WHERE id = ?1 AND spent_at = CAST(?2 AS INTEGER)) AS held
 `
@@ -387,9 +423,10 @@ func (q *Queries) GetFlow(ctx context.Context, arg GetFlowParams) (GetFlowRow, e
 
 const insertFlow = `-- name: InsertFlow :one
 INSERT INTO flows (
-    id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, prev_hash, created_at, expires_at
+    id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, prev_hash, session_id, created_at,
+    expires_at
 )
-VALUES (?, ?, ?, x'', ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, x'', ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -401,6 +438,7 @@ type InsertFlowParams struct {
 	AgentBrowser string
 	AgentSystem  string
 	PrevHash     []byte
+	SessionID    sql.NullInt64
 	CreatedAt    int64
 	ExpiresAt    int64
 }
@@ -417,6 +455,7 @@ func (q *Queries) InsertFlow(ctx context.Context, arg InsertFlowParams) (int64, 
 		arg.AgentBrowser,
 		arg.AgentSystem,
 		arg.PrevHash,
+		arg.SessionID,
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)

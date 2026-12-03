@@ -492,19 +492,3 @@ func (q *Queries) UserStanding(ctx context.Context, id int64) (UserStandingRow, 
 	err := row.Scan(&i.Role, &i.State)
 	return i, err
 }
-
-const usernameUnavailable = `-- name: UsernameUnavailable :one
-SELECT CAST(
-    EXISTS (SELECT 1 FROM users AS u WHERE u.username = ?1)
-    OR EXISTS (SELECT 1 FROM username_tombstones AS t WHERE t.username = ?1)
-    AS INTEGER) AS unavailable
-`
-
-// UsernameUnavailable reports whether name is an account's username, or a
-// deleted account's, whose tombstone keeps it.
-func (q *Queries) UsernameUnavailable(ctx context.Context, name string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, usernameUnavailable, name)
-	var unavailable int64
-	err := row.Scan(&unavailable)
-	return unavailable, err
-}

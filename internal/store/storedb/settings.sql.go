@@ -9,6 +9,26 @@ import (
 	"context"
 )
 
+const setBlogSiteSettings = `-- name: SetBlogSiteSettings :execrows
+UPDATE site_settings SET blogs_per_account = ?, default_visibility = ? WHERE id = 1
+`
+
+type SetBlogSiteSettingsParams struct {
+	BlogsPerAccount   int64
+	DefaultVisibility string
+}
+
+// SetBlogSiteSettings replaces the site's settings for blogs: how many an
+// account may have, and the visibility a new one starts with. It returns
+// how many rows it changed: 1, as the migration makes the one row.
+func (q *Queries) SetBlogSiteSettings(ctx context.Context, arg SetBlogSiteSettingsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setBlogSiteSettings, arg.BlogsPerAccount, arg.DefaultVisibility)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setSiteSettings = `-- name: SetSiteSettings :execrows
 UPDATE site_settings SET signup_mode = ?, invite_makers = ? WHERE id = 1
 `
@@ -29,18 +49,25 @@ func (q *Queries) SetSiteSettings(ctx context.Context, arg SetSiteSettingsParams
 }
 
 const siteSettings = `-- name: SiteSettings :one
-SELECT signup_mode, invite_makers FROM site_settings WHERE id = 1
+SELECT signup_mode, invite_makers, blogs_per_account, default_visibility FROM site_settings WHERE id = 1
 `
 
 type SiteSettingsRow struct {
-	SignupMode   string
-	InviteMakers string
+	SignupMode        string
+	InviteMakers      string
+	BlogsPerAccount   int64
+	DefaultVisibility string
 }
 
 // SiteSettings returns the site's settings, from their one row.
 func (q *Queries) SiteSettings(ctx context.Context) (SiteSettingsRow, error) {
 	row := q.db.QueryRowContext(ctx, siteSettings)
 	var i SiteSettingsRow
-	err := row.Scan(&i.SignupMode, &i.InviteMakers)
+	err := row.Scan(
+		&i.SignupMode,
+		&i.InviteMakers,
+		&i.BlogsPerAccount,
+		&i.DefaultVisibility,
+	)
 	return i, err
 }

@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// shareContent is a post's share page: who can read a draft through its
+// link, and for how long; the link just made, in a field to copy it from,
+// labelled as shown once, on the answer to the form that made it alone;
+// until when the post's link works, with the form that withdraws it, or
+// that it has none; then, for a draft, the form that makes a link, with
+// a word that a new one stops the old, or that only a draft can be shared.
+templ shareContent(l msg.Lang, v shareView) {
+	<h1>{ msg.ShareTitle(l) }</h1>
+	<p>{ msg.ShareIntro(l, shareDays) }</p>
+	if v.link != "" {
+		<div>
+			<label for="share-link">{ msg.InviteLinkShownOnce(l) }</label>
+			<input id="share-link" type="text" readonly value={ v.link } autocomplete="off" spellcheck="false"/>
+		</div>
+	}
+	if v.active != "" {
+		<p id="share-active">{ msg.ShareActive(l, v.active) }</p>
+		<form method="post" action={ templ.SafeURL(shareHref(v.id, "/withdraw")) }>
+			<button type="submit" aria-describedby="share-active">{ msg.WithdrawButton(l) }</button>
+		</form>
+	} else {
+		<p>{ msg.ShareNone(l) }</p>
+	}
+	if v.draft {
+		<form method="post" action={ templ.SafeURL(shareHref(v.id, "")) }>
+			if v.active != "" {
+				<p id="share-replaces">{ msg.ShareReplaces(l) }</p>
+				<button type="submit" aria-describedby="share-replaces">{ msg.MakeShareButton(l) }</button>
+			} else {
+				<button type="submit">{ msg.MakeShareButton(l) }</button>
+			}
+		</form>
+	} else {
+		<p>{ msg.ShareOnlyDrafts(l) }</p>
+	}
+}

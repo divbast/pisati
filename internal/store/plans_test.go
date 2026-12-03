@@ -45,4 +45,49 @@ var scansAllowed = map[string][]string{
 	// The names whose last failure is oldest are dropped first: the scan
 	// reads the time index from its oldest end, and stops at the LIMIT.
 	"DropOldestNames": {"SCAN old USING COVERING INDEX name_failures_by_time"},
+	// The embed-host list is read whole, for it is the whole table, of
+	// at most 50 rows: the key's order is the list's.
+	"EmbedHosts": {"SCAN embed_hosts"},
+}
+
+// TestCursorQueriesNeverSort: each query a rerender job walks its rows
+// with reads them in the order of an index, so that no batch sorts every
+// row that matches; and the write transaction's re-reads take one row by
+// its key.
+func TestCursorQueriesNeverSort(t *testing.T) {
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	queries := queriesIn(t, "renders.sql")
+	for _, name := range []string{
+		"StaleRevisionInputs", "UserRevisionInputs", "BlogRevisionInputs", "SafeRevisionInputs", "PostRevisionInputs",
+		"StaleBlogInputs", "UserBlogInputs", "BlogBlogInputs", "SafeBlogInputs", "RevisionInputByID", "BlogInputByID",
+	} {
+		query, ok := queries[name]
+		if !ok {
+			t.Errorf("renders.sql holds no %s", name)
+			continue
+		}
+		for _, step := range planOf(t, s, name, query) {
+			if strings.Contains(step, "TEMP B-TREE") {
+				t.Errorf("%s sorts: %q", name, step)
+			}
+		}
+	}
+}
+
+// TestOldSlugsNeverSort: a post's old slugs are read, oldest first and by
+// slug among those made at one time, in the order of an index.
+func TestOldSlugsNeverSort(t *testing.T) {
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	query, ok := queriesIn(t, "slugs.sql")["OldSlugsOfPost"]
+	if !ok {
+		t.Fatal("slugs.sql holds no OldSlugsOfPost")
+	}
+	if !strings.Contains(query, "ORDER BY made_at, slug") {
+		t.Errorf("OldSlugsOfPost does not order by made_at, then slug: %s", query)
+	}
+	for _, step := range planOf(t, s, "OldSlugsOfPost", query) {
+		if strings.Contains(step, "TEMP B-TREE") {
+			t.Errorf("OldSlugsOfPost sorts: %q", step)
+		}
+	}
 }

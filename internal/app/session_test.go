@@ -67,6 +67,7 @@ func userSessions(t *testing.T, s *store.Store, user auth.UserID) int {
 }
 
 func TestNewSessionCookie(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		base, name string
 		secure     bool
@@ -138,6 +139,7 @@ func TestNewSessionCookie(t *testing.T) {
 }
 
 func TestNewSessionsRefuses(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	base := baseURL(t, httpsBase)
 	discard := slog.New(slog.DiscardHandler)
@@ -190,6 +192,7 @@ func TestNewSessionsRefuses(t *testing.T) {
 }
 
 func TestRenewRefusesWithoutRandomness(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	addUsers(t, s, 1)
 	for name, rnd := range map[string]io.Reader{
@@ -219,6 +222,7 @@ func TestRenewRefusesWithoutRandomness(t *testing.T) {
 // step-up exactly when the method counts as one: never for a password
 // alone, or the provider alone, whatever the account's role.
 func TestRenewRecordsMethodAgentTime(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
 	ada := w.create(t, "ada", account.RoleAdmin, app.OriginCLI)
@@ -286,6 +290,7 @@ func TestRenewRecordsMethodAgentTime(t *testing.T) {
 }
 
 func TestRenewRefuses(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
 	dee := w.create(t, "dee", account.RoleUser, app.OriginCLI)
@@ -334,6 +339,7 @@ func TestRenewRefuses(t *testing.T) {
 // account as the database has it now, with its sign-in methods, and what
 // it may do now: Scope and Fresh.
 func TestLoadCarriesAccountAndScope(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
 	exec(t, w.store, `UPDATE users SET password_hash = 'stored', totp_secret = x'01' WHERE id = ?`, uma.ID)
@@ -433,6 +439,7 @@ func TestLoadCarriesAccountAndScope(t *testing.T) {
 // TestLoadNamesNoSession checks what Load finds for a Token that names no
 // session: none, and for the zero Token without reading the database.
 func TestLoadNamesNoSession(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	addUsers(t, s, 3)
 	sessions := newSessions(t, s, time.Now, httpsBase)
@@ -488,6 +495,7 @@ func FuzzRenewCookieLoads(f *testing.F) {
 }
 
 func TestRenewGivesEachSessionItsOwnID(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	addUsers(t, s, 5)
 	sessions := newSessions(t, s, time.Now, httpsBase)
@@ -541,6 +549,7 @@ func TestRenewGivesEachSessionItsOwnID(t *testing.T) {
 // least recently used, and expired ones, not yet swept, count for
 // nothing.
 func TestSessionCapEndsLeastRecent(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
 	vic := w.create(t, "vic", account.RoleUser, app.OriginCLI)
@@ -608,6 +617,7 @@ func TestSessionCapEndsLeastRecent(t *testing.T) {
 // its own row, so that the notices it dismissed stay dismissed, and what
 // it keeps, sets and clears.
 func TestRotateKeepsDismissals(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
@@ -692,6 +702,7 @@ func TestRotateKeepsDismissals(t *testing.T) {
 }
 
 func TestRotateRefuses(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
@@ -730,6 +741,7 @@ func TestRotateRefuses(t *testing.T) {
 }
 
 func TestListSessions(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
@@ -791,6 +803,7 @@ func TestListSessions(t *testing.T) {
 }
 
 func TestIdleAndAbsoluteExpiry(t *testing.T) {
+	t.Parallel()
 	t.Run("idle", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, s *store.Store) {
 			addUsers(t, s, 4)
@@ -851,6 +864,7 @@ func TestIdleAndAbsoluteExpiry(t *testing.T) {
 // signed in, however much it is used. Its times are written out, so that
 // a change to the limits fails here.
 func TestSessionLifetimesAAL2(t *testing.T) {
+	t.Parallel()
 	t.Run("an hour without use", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, s *store.Store) {
 			addUsers(t, s, 3)
@@ -882,6 +896,7 @@ func TestSessionLifetimesAAL2(t *testing.T) {
 }
 
 func TestLoadTouchesOncePerMinute(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		addUsers(t, s, 2)
 		sessions := newSessions(t, s, time.Now, httpsBase)
@@ -918,6 +933,7 @@ func TestLoadTouchesOncePerMinute(t *testing.T) {
 }
 
 func TestSweep(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		ctx := t.Context()
 		addUsers(t, s, 1, 2, 3)
@@ -988,6 +1004,7 @@ func TestSweep(t *testing.T) {
 // sessions at once, each load touching its session, while sweeps run:
 // every one of them writes, and none may fail with SQLITE_BUSY.
 func TestSessionsConcurrent(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	const goroutines, loads = 50, 20
 	for g := range goroutines {
@@ -1167,6 +1184,7 @@ func TestLoadWithTheWriteLockHeld(t *testing.T) {
 // between the load's read of the row and its touch, so a later touch
 // committed as it is read lands exactly there.
 func TestTouchNeverMovesLastSeenBack(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	addUsers(t, s, 6)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
@@ -1193,6 +1211,7 @@ func TestTouchNeverMovesLastSeenBack(t *testing.T) {
 // touch: the touch is bookkeeping, so the session is served, and the
 // failure logged once, without the cookie.
 func TestLoadServesTheSessionWhenTheTouchFails(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
@@ -1213,6 +1232,7 @@ func TestLoadServesTheSessionWhenTheTouchFails(t *testing.T) {
 // delete an expired session: it is still no session, and the failure is
 // logged once; the sweep deletes the row later.
 func TestLoadSignsOutWhenTheExpiredDeleteFails(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
@@ -1236,6 +1256,7 @@ func TestLoadSignsOutWhenTheExpiredDeleteFails(t *testing.T) {
 // logs nothing: one ended before it began returns its context's error,
 // and one ended between the read and the touch serves the session.
 func TestLoadQuietWhenTheContextEnds(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
@@ -1275,6 +1296,7 @@ func TestLoadQuietWhenTheContextEnds(t *testing.T) {
 // transaction of their own, so they stay deleted when the second fails,
 // and no transaction deleted more.
 func TestSweepCommitsEachBatch(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	addUsers(t, s, 3, 999)
 	ctx := t.Context()
@@ -1324,6 +1346,7 @@ func TestSweepCommitsEachBatch(t *testing.T) {
 // TestLoadFailsOnAClosedStore checks a database error is returned as one,
 // never taken for "no session".
 func TestLoadFailsOnAClosedStore(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	addUsers(t, s, 1)
 	sessions := newSessions(t, s, time.Now, httpsBase)
@@ -1368,6 +1391,7 @@ func TestLoadFailsOnAClosedStore(t *testing.T) {
 // do, so a database whose row of the site's settings is gone loads and
 // starts sessions as ever. Settings.Get is what refuses that database.
 func TestSessionsReadNoSettings(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
 	c := renew(t, w.sessions, uma.ID)

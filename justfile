@@ -155,7 +155,10 @@ go-unit:
 # Each package's statements count as covered by its own tests alone, as
 # go test -cover counts them, and a package with no tests counts with
 # none covered. The floors compare whole numbers of statements, so no
-# rounding lets a package through.
+# rounding lets a package through. The code templ generates, each
+# *_templ.go file, counts for neither floor: most of its statements are
+# its checks of each write, which no page's test can make fail, and the
+# pages' own tests cover what the templates say.
 
 # Fail unless each internal/core package covers 95% and the module 80%
 [script("mise", "exec", "--", "bash", "-euo", "pipefail")]
@@ -166,6 +169,7 @@ coverage:
     module=$(go list -m)
     awk -v core="${module}/internal/core/" -v module="${module}" '
         NR == 1 { next }
+        $1 ~ /_templ\.go:/ { next }
         {
             block = $1
             package = substr(block, 1, index(block, ":") - 1)
@@ -229,14 +233,17 @@ secrets:
 # grep's "no match" may end a search without failing the recipe. The
 # repository needs .gitignore, so this cannot refuse it, though Oxlint and
 # Oxfmt skip what it lists too: review covers its entries, as it does the
-# configs' own ignore lists.
+# configs' own ignore lists. internal/maths/temml.cjs alone is not
+# searched: it is Temml's build, copied byte for byte by cmd/gentemml, and
+# its own comments are Temml's.
 
 # Fail on any suppression comment or ignore file
 [script("mise", "exec", "--", "bash", "-euo", "pipefail")]
 _fe-no-suppression:
     rule="the front end takes no suppression comment or ignore file: fix the finding, or switch its rule off by name in the config, with the reason"
     hits=$(git grep --untracked -n -o -i -I -E -e '(oxlint|eslint|stylelint)[-]disable[a-z-]*' \
-        -e '@ts[-](ignore|expect-error|nocheck)' -e '(prettier|oxfmt)[-]ignore[a-z-]*' || [[ $? -eq 1 ]])
+        -e '@ts[-](ignore|expect-error|nocheck)' -e '(prettier|oxfmt)[-]ignore[a-z-]*' \
+        -- . ':!internal/maths/temml.cjs' || [[ $? -eq 1 ]])
     files=$(git ls-files)
     files+=$'\n'$(ls -A)
     ignores=$(grep -i -E '(^|/)[.]((stylelint|prettier|oxlint|eslint|oxfmt)ignore|templignore_(generate|fmt))$' <<<"${files}" |
@@ -279,15 +286,18 @@ fe-build:
     pnpm exec vp build
 
 # The generated code is committed: templ's pages from each .templ file,
-# sqlc's queries from internal/store, and the icons from lucide-static,
-# which just setup installs. The templ and sqlc commands are exactly those
-# Renovate may run to regenerate them.
+# sqlc's queries from internal/store, the icons from lucide-static, and
+# Temml's files from temml, both of which just setup installs, and the
+# stylesheet of highlighted code from chroma's styles. The templ and sqlc
+# commands are exactly those Renovate may run to regenerate them.
 
 # Regenerate every generated file from its source
 generate:
     go tool -modfile=tools/go.mod templ generate
     go tool -modfile=tools/go.mod sqlc generate
     go run ./cmd/genicons
+    go run ./cmd/gentemml
+    go run ./cmd/genchroma
 
 # git diff sees only tracked files, so a generated file never added is
 # looked for apart, under the paths generators write to. Any change to a
@@ -302,7 +312,7 @@ generate-check:
         echo "generate-check: the generated files above differ from their sources; run just generate and commit what it writes" >&2
         exit 1
     fi
-    untracked=$(git ls-files --others --exclude-standard -- '*_templ.go' internal/web/icons internal/store/storedb)
+    untracked=$(git ls-files --others --exclude-standard -- '*_templ.go' internal/web/icons internal/store/storedb internal/maths web/css/code.css)
     if [[ -n "${untracked}" ]]; then
         printf 'generate-check: generated, but not committed:\n%s\n' "${untracked}" >&2
         exit 1

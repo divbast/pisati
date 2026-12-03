@@ -409,13 +409,15 @@ type secrets struct {
 }
 
 // start makes everything serve runs, in the database st has open: the
-// keyring, the jobs Client, the sessions, the key the security log is
-// chained under and the security log, the accounts,
+// keyring, the renderer, the jobs Client, with the job that draws again
+// the renders an older renderer made queued when there are any, the
+// sessions, the key the security log is chained under and the security
+// log, the accounts,
 // the settings, which it logs as they are at start, the flows, the
 // credentials, the sign-in throttle, the password pepper and hasher, the
 // sign-in, the notices, the one-time links, the setup page's use case,
-// given token, the sign-up and the invites, and the count of session
-// cookies that name no session,
+// given token, the sign-up and the invites, the share links, the blogs
+// and posts, and the count of session cookies that name no session,
 // with a first round of their sweeps; then it logs what the operator
 // should know of the setup page (setupLine), and makes telemetry, both
 // listeners' handlers, and, last, the two listeners. On an error it
@@ -432,8 +434,17 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	queue, err := newJobs(st, keyring, h, log)
+	// The maths engine and the renderer, made once: compiling Temml is
+	// the costly part.
+	renderer, err := newRenderer(st.db, h.Clock, log)
 	if err != nil {
+		return nil, err
+	}
+	queue, err := newJobs(st.db, keyring, renderer, h, log)
+	if err != nil {
+		return nil, err
+	}
+	if err := renderer.QueueStale(ctx, queue); err != nil {
 		return nil, err
 	}
 	ways := signInWays(cfg)
@@ -453,8 +464,13 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
+	core, err := newCore(h.Clock)
+	if err != nil {
+		return nil, err
+	}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: cfg.OIDC,
+		Ways: ways, Jobs: queue, Core: core,
 	})
 	if err != nil {
 		return nil, err
@@ -463,7 +479,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	live, err := settings.Get(ctx)
+	live, err := readSettings(ctx, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -567,6 +583,25 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
+	shares, err := app.NewShares(app.SharesDeps{Store: st.db, Log: securityLog, Clock: h.Clock, Rand: h.Rand})
+	if err != nil {
+		return nil, err
+	}
+	// A blog's time zone is loaded by its name from the zone database
+	// built into Pisati.
+	blogs, err := app.NewBlogs(app.BlogsDeps{
+		Store: st.db, Renderer: renderer, Hasher: hasher, Jobs: queue, Zones: time.LoadLocation, Clock: h.Clock,
+		Rand: h.Rand, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	posts, err := app.NewPosts(app.PostsDeps{
+		Store: st.db, Renderer: renderer, Blogs: blogs, Shares: shares, Jobs: queue, Clock: h.Clock, Rand: h.Rand,
+	})
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -586,6 +621,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		{What: "expired one-time links", Run: links.Sweep},
 		{What: "expired notices", Run: notices.Sweep},
 		{What: "invites ended 30 days ago", Run: invites.Sweep},
+		{What: "expired share links", Run: shares.Sweep},
 		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
@@ -629,7 +665,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
-		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways,
+		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -739,6 +775,9 @@ type accountUseCases struct {
 	signups     *app.Signups
 	invites     *app.Invites
 	passkeys    *app.Passkeys
+	blogs       *app.Blogs
+	posts       *app.Posts
+	shares      *app.Shares
 	// oidc is the OIDC provider's use case: nil with none.
 	oidc *app.OIDC
 	// badCookies counts the session cookies that name no session.
@@ -776,8 +815,8 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
-		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, OIDC: uc.oidc,
-		Ways: uc.ways,
+		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Posts: uc.posts, Shares: uc.shares,
+		OIDC: uc.oidc, Ways: uc.ways,
 	})
 	if err != nil {
 		return nil, err
@@ -800,10 +839,10 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	), nil
 }
 
-// accountLimiters returns the account pages' limiters, each made with its
+// accountLimiters returns the site's own limiters, each made with its
 // presets, reading the time from clock: the sign-in's of its 5 minutes'
-// and its day's; and the invites form's, of the new-account limiter's
-// values, its own.
+// and its day's; the invites form's, of the new-account limiter's values,
+// its own; and the previews' and the share links'.
 func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	signIn, err := httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
 	if err != nil {
@@ -823,7 +862,22 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	if err != nil {
 		return web.Limiters{}, err
 	}
-	return web.Limiters{SignIn: signIn, NewAccount: newAccount, Setup: setup, Invites: invites}, nil
+	preview, err := httpx.NewLimiter(httpx.PreviewLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	share, err := httpx.NewLimiter(httpx.ShareLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	autosave, err := httpx.NewLimiter(httpx.AutosaveLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	return web.Limiters{
+		SignIn: signIn, NewAccount: newAccount, Setup: setup, Invites: invites, Preview: preview, Share: share,
+		Autosave: autosave,
+	}, nil
 }
 
 // internalHandler returns the internal listener's handler: /healthz,

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -199,8 +200,9 @@ func TestExportPage(t *testing.T) {
 
 // TestExportZip: the export page's form answers with the zip, as an
 // attachment named pisati-<username>-<date>.zip, which no cache keeps:
-// exactly two files, account.json, which decodes strictly into the
-// test's own struct, and README.md, the catalogue's; none of the
+// for an account with no blog, exactly two files, account.json, which
+// decodes strictly into the test's own struct, and README.md, the
+// catalogue's, and an empty folder, blogs; none of the
 // account's password hash, TOTP key, recovery codes, credential IDs or
 // public keys anywhere in its bytes; exported recorded. Once someone has
 // changed the database by hand, the log is exported all the same, its
@@ -251,8 +253,8 @@ func TestExportZip(t *testing.T) {
 	}
 	wantCache(t, w, noStore, "the export")
 	names, files := zipOf(t, w)
-	if !slices.Equal(names, []string{"account.json", "README.md"}) {
-		t.Fatalf("the zip holds %q, want account.json and README.md alone", names)
+	if !slices.Equal(names, []string{"account.json", "README.md", "blogs/"}) {
+		t.Fatalf("the zip holds %q, want account.json, README.md and an empty folder, blogs, alone", names)
 	}
 	if got := string(files["README.md"]); got != msg.ExportReadme(msg.English)+"\n" {
 		t.Errorf("README.md holds %q, want the catalogue's ExportReadme", got)
@@ -597,10 +599,16 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 				t.Errorf("%s after the deletion:\n%q\nwant:\n%q", name, got, want)
 			}
 		case name == "username_tombstones":
-			if len(after) != len(before[name])+1 || !slices.ContainsFunc(after, func(r row) bool {
-				return len(r) == 1 && r["username"] == "alice"
-			}) {
-				t.Errorf("the tombstones are %v, want one more, alice's username alone", after)
+			// alice's username and each of her blogs' names.
+			names := []any{"alice"}
+			names = append(names, valuesOf("blogs", "name")...)
+			if len(after) != len(before[name])+len(names) {
+				t.Errorf("the tombstones are %v, want %d more: %v", after, len(names), names)
+			}
+			for _, n := range names {
+				if !slices.ContainsFunc(after, func(r row) bool { return len(r) == 1 && r["username"] == n }) {
+					t.Errorf("the tombstones are %v, want %v among them", after, n)
+				}
 			}
 		case name == "ended_sessions":
 			if len(after) != len(before[name])+len(aliceHashes) {
@@ -682,7 +690,40 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 
 // exportNotSent is the message of the operator's record of an export the
 // browser did not get whole.
-const exportNotSent = "account's export not sent whole, as writing it to the browser failed"
+const exportNotSent = "the account's export could not be finished"
+
+// serveAborted serves r to w through p's handler, and reports whether the
+// handler aborted the response, as it does by panicking with
+// http.ErrAbortHandler, failing the test on any other panic.
+func serveAborted(t *testing.T, p *pisati, w http.ResponseWriter, r *http.Request) (aborted bool) {
+	t.Helper()
+	defer func() {
+		v := recover()
+		if v == nil {
+			return
+		}
+		if err, ok := v.(error); !ok || !errors.Is(err, http.ErrAbortHandler) {
+			t.Fatalf("the handler panicked with %v, want http.ErrAbortHandler", v)
+		}
+		aborted = true
+	}()
+	p.h.ServeHTTP(w, r)
+	return false
+}
+
+// exportRequest returns the export page's form, posted with c, on ctx.
+func exportRequest(ctx context.Context, c *http.Cookie) *http.Request {
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, exportPath, strings.NewReader(""))
+	r.Host = host
+	for k, v := range map[string]string{
+		"Sec-Fetch-Site": "same-origin", "Origin": origin, "Content-Type": "application/x-www-form-urlencoded",
+		"Referer": origin + exportPath, "User-Agent": firefoxOnMacUA,
+	} {
+		r.Header.Set(k, v)
+	}
+	r.AddCookie(c)
+	return r
+}
 
 // brokenPipe is a response writer whose connection has closed: its every
 // Write fails as a write to a closed connection does, after calling
@@ -703,10 +744,11 @@ func (b *brokenPipe) Write([]byte) (int, error) {
 	return 0, syscall.EPIPE
 }
 
-// TestExportClientGone: a zip that cannot be written whole is logged once,
-// as an error, while the request is live; once the request has ended, as
-// when the browser went away mid-download, it is no failure of the
-// server's, and nothing is logged, whatever error the write gave.
+// TestExportClientGone: a zip that cannot be written whole aborts the
+// response, so that the browser sees the download fail, and is logged
+// once, as an error, while the request is live; once the request has
+// ended, as when the browser went away mid-download, it is no failure of
+// the server's, and nothing is logged, whatever error the write gave.
 func TestExportClientGone(t *testing.T) {
 	t.Parallel()
 
@@ -723,20 +765,14 @@ func TestExportClientGone(t *testing.T) {
 			c := p.signIn(p.account("alice", account.RoleUser), auth.MethodPasskey, firefoxOnMac)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			r := httptest.NewRequestWithContext(ctx, http.MethodPost, exportPath, strings.NewReader(""))
-			r.Host = host
-			for k, v := range map[string]string{
-				"Sec-Fetch-Site": "same-origin", "Origin": origin, "Content-Type": "application/x-www-form-urlencoded",
-				"Referer": origin + exportPath, "User-Agent": firefoxOnMacUA,
-			} {
-				r.Header.Set(k, v)
-			}
-			r.AddCookie(c)
+			r := exportRequest(ctx, c)
 			w := &brokenPipe{header: http.Header{}}
 			if tc.ended {
 				w.gone = cancel
 			}
-			p.h.ServeHTTP(w, r)
+			if !serveAborted(t, p, w, r) {
+				t.Error("the export not sent whole was not aborted")
+			}
 			if got := w.header.Get("Content-Type"); got != "application/zip" {
 				t.Fatalf("Content-Type %q, want the zip begun", got)
 			}
@@ -753,6 +789,57 @@ func TestExportClientGone(t *testing.T) {
 				t.Errorf("%d records of the export not sent, want %d:\n%s", n, tc.logged, p.logs.String())
 			}
 		})
+	}
+}
+
+// TestExportFailsMidStream: an export whose reading fails once the zip
+// has begun to reach the browser, here at a post whose slug was changed
+// outside Pisati to one no file may be named, aborts the response, so
+// that the browser sees the download fail rather than take an unfinished
+// zip for the whole; and the failure is logged once, as an error, naming
+// neither the post nor its slug.
+func TestExportFailsMidStream(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	a := p.account("alice", account.RoleUser)
+	c := p.signIn(a, auth.MethodPasskey, firefoxOnMac)
+	now := time.Now().UnixMilli()
+	p.exec(`INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, renderer_fingerprint,
+		rendered_role, render_stamp, created_at) VALUES ('blogpublicid0001', ?, 'alices', 'A blog', 'unlisted', 1, '', 'user', '', ?)`,
+		a.ID, now)
+	// The first post is long enough that the zip writes to the browser
+	// before the second is read.
+	long := strings.Repeat("A line of some length, so that the zip fills its buffer.\n", 200)
+	for i, slug := range []string{"first", "../escaped"} {
+		p.exec(`INSERT INTO posts (public_id, blog_id, kind, state, slug, body, lang, dir, created_at, updated_at)
+			SELECT ?, id, 'post', 'draft', ?, ?, 'en', 'auto', ?, ? FROM blogs WHERE public_id = 'blogpublicid0001'`,
+			fmt.Sprintf("postpublicid%04d", i), slug, long, now, now)
+	}
+	w := httptest.NewRecorder()
+	if !serveAborted(t, p, w, exportRequest(t.Context(), c)) {
+		t.Error("the export that failed mid-stream was not aborted")
+	}
+	if w.Body.Len() == 0 {
+		t.Fatal("nothing reached the browser before the failure, so the test proves nothing")
+	}
+	if _, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len())); err == nil {
+		t.Error("what reached the browser reads as a whole zip")
+	}
+	n := 0
+	for _, rec := range p.records() {
+		if rec["msg"] == exportNotSent {
+			n++
+			if rec["level"] != "ERROR" {
+				t.Errorf("the record is at %v, want ERROR", rec["level"])
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d records of the export not finished, want 1:\n%s", n, p.logs.String())
+	}
+	if strings.Contains(p.logs.String(), "escaped") {
+		t.Errorf("the operator's log names the slug:\n%s", p.logs.String())
 	}
 }
 

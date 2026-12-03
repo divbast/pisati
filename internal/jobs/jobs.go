@@ -22,6 +22,7 @@ package jobs
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -295,6 +296,54 @@ func (c *Client) InsertTx(ctx context.Context, tx *sql.Tx, args river.JobArgs) (
 		return false, errors.New("jobs.Client.InsertTx was called on a Client that jobs.New did not make, which is a " +
 			"bug in Pisati")
 	}
+	return insertTx(ctx, c.river, tx, args, nil)
+}
+
+// InsertTxAt queues a job as InsertTx does, refusing what it refuses, to
+// run no earlier than at: River holds it as scheduled until then, and a
+// running Client runs it at its first poll after River's scheduler has
+// made it due, within seconds of at.
+func (c *Client) InsertTxAt(ctx context.Context, tx *sql.Tx, args river.JobArgs, at time.Time) (bool, error) {
+	if c == nil || c.river == nil {
+		return false, errors.New("jobs.Client.InsertTxAt was called on a Client that jobs.New did not make, which is " +
+			"a bug in Pisati")
+	}
+	return insertTx(ctx, c.river, tx, args, &river.InsertOpts{ScheduledAt: at})
+}
+
+// Running queues jobs through the Client that runs the job whose worker
+// calls it, which River puts in the context it gives the worker: so a
+// worker queues the next job without holding the Client, which is made
+// only once every worker is. Its methods are InsertTx's and InsertTxAt's,
+// refusing what they refuse, and given a context that is not a worker's,
+// they return an error. The zero Running is ready to use.
+type Running struct{}
+
+// InsertTx queues a job as Client.InsertTx does, through the Client
+// running the worker whose context ctx is.
+func (Running) InsertTx(ctx context.Context, tx *sql.Tx, args river.JobArgs) (bool, error) {
+	rc, err := river.ClientFromContextSafely[*sql.Tx](ctx)
+	if err != nil {
+		return false, explain.Wrap(err, "jobs.Running.InsertTx was called outside a worker, which is a bug in Pisati")
+	}
+	return insertTx(ctx, rc, tx, args, nil)
+}
+
+// InsertTxAt queues a job as Client.InsertTxAt does, through the Client
+// running the worker whose context ctx is.
+func (Running) InsertTxAt(ctx context.Context, tx *sql.Tx, args river.JobArgs, at time.Time) (bool, error) {
+	rc, err := river.ClientFromContextSafely[*sql.Tx](ctx)
+	if err != nil {
+		return false, explain.Wrap(err, "jobs.Running.InsertTxAt was called outside a worker, which is a bug in Pisati")
+	}
+	return insertTx(ctx, rc, tx, args, &river.InsertOpts{ScheduledAt: at})
+}
+
+// insertTx queues a job of args' kind through rc, in tx, with opts, nil
+// for args' own: see Client.InsertTx.
+func insertTx(ctx context.Context, rc *river.Client[*sql.Tx], tx *sql.Tx, args river.JobArgs, opts *river.InsertOpts) (bool,
+	error,
+) {
 	if args == nil {
 		return false, explain.New(ErrInvalid, "jobs.Client.InsertTx was given no job, which is a bug in Pisati")
 	}
@@ -302,7 +351,16 @@ func (c *Client) InsertTx(ctx context.Context, tx *sql.Tx, args river.JobArgs) (
 		return false, explain.New(ErrInvalid, "jobs.Client.InsertTx was given no transaction for a %s job, which is a "+
 			"bug in Pisati", args.Kind())
 	}
-	res, err := c.river.InsertTx(ctx, tx, args, nil)
+	if _, once := args.(WaitingOnce); once {
+		waiting, err := waitingWith(ctx, tx, args)
+		if err != nil {
+			return false, err
+		}
+		if waiting {
+			return false, nil
+		}
+	}
+	res, err := rc.InsertTx(ctx, tx, args, opts)
 	if unknown, ok := errors.AsType[*rivertype.UnknownJobKindError](err); ok {
 		return false, explain.New(errors.Join(ErrInvalid, unknown), "Pisati cannot queue a %s job, as no worker for "+
 			"that kind is registered, which is a bug in Pisati", args.Kind())
@@ -311,4 +369,34 @@ func (c *Client) InsertTx(ctx context.Context, tx *sql.Tx, args river.JobArgs) (
 		return false, explain.Wrap(err, "Pisati cannot queue a %s job", args.Kind())
 	}
 	return !res.UniqueSkippedAsDuplicate, nil
+}
+
+// WaitingOnce marks job arguments that are queued once by their kind and
+// arguments while a job of them waits, as River's unique jobs are, but
+// not while one runs: a change that commits while such a job runs, after
+// the job has read what the change touches, gets a job of its own. River's
+// own uniqueness always counts a running job, which is why this is
+// Pisati's. The check is made in the inserting transaction, which holds
+// the database's write lock, so two inserts never both pass it.
+type WaitingOnce interface {
+	river.JobArgs
+	// WaitingOnce marks the type; it does nothing.
+	WaitingOnce()
+}
+
+// waitingWith reports whether a job of args' kind and arguments waits in
+// the job tables, as tx sees them: available, scheduled, pending or
+// retryable.
+func waitingWith(ctx context.Context, tx *sql.Tx, args river.JobArgs) (bool, error) {
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return false, explain.Wrap(err, "Pisati cannot write the arguments of a %s job as JSON", args.Kind())
+	}
+	var waiting bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM river_job WHERE kind = ?
+		AND state IN ('available', 'scheduled', 'pending', 'retryable') AND json(args) = json(?))`, args.Kind(),
+		string(encoded)).Scan(&waiting); err != nil {
+		return false, explain.Wrap(err, "Pisati cannot tell whether a %s job waits already", args.Kind())
+	}
+	return waiting, nil
 }

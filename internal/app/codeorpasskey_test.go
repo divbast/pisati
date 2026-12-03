@@ -13,6 +13,7 @@ import (
 )
 
 func TestTakesPasskey(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		m    account.Methods
 		want bool
@@ -36,6 +37,7 @@ func TestTakesPasskey(t *testing.T) {
 // typed credential where the passkey goes, changes nothing; and an
 // account with a password gives its password, never a passkey.
 func TestCodeOrPasskeyConfirms(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	cora := w.passkeyOnly(t, "cora")
 	w.totp(t, cora.ID)

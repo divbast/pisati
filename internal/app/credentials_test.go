@@ -33,6 +33,7 @@ func wantInvalidOf(t *testing.T, what string, err error, field app.Field, reason
 }
 
 func TestCheckPasswordRules(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	c := newCredentials(t, s, k, time.Now)
@@ -126,6 +127,7 @@ func TestCheckPasswordRules(t *testing.T) {
 }
 
 func TestSetPassword(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	c := newCredentials(t, s, k, time.Now)
@@ -208,6 +210,7 @@ func totpDrift(t *testing.T, s *store.Store, id auth.UserID) int64 {
 // before, and never the next, whatever drift is recorded; and a new key
 // starts with none.
 func TestTOTPDriftRecorded(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	clock := newFakeClock(at)
@@ -327,6 +330,7 @@ func codeAt(t testing.TB, key auth.TOTPKey, when time.Time) auth.Code {
 }
 
 func TestTOTPSealedAtRest(t *testing.T) {
+	t.Parallel()
 	s, dir := newStore(t)
 	k, _ := newKeyring(t, s)
 	c := newCredentials(t, s, k, func() time.Time { return at })
@@ -358,6 +362,7 @@ func TestTOTPSealedAtRest(t *testing.T) {
 }
 
 func TestActivateTOTPRefuses(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	c := newCredentials(t, s, k, func() time.Time { return at })
@@ -387,6 +392,7 @@ func TestActivateTOTPRefuses(t *testing.T) {
 }
 
 func TestNewTOTPKey(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	c := newCredentials(t, s, k, time.Now)
@@ -429,6 +435,7 @@ func TestNewTOTPKey(t *testing.T) {
 }
 
 func TestCheckTOTPOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	clock := newFakeClock(at)
@@ -495,6 +502,7 @@ func TestCheckTOTPOnce(t *testing.T) {
 // it once: the update that takes a step is one statement, which only one
 // of them wins.
 func TestCheckTOTPConcurrent(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	clock := newFakeClock(at)
@@ -529,6 +537,7 @@ func TestCheckTOTPConcurrent(t *testing.T) {
 // read and its update, as the re-encryption job does, is read once more,
 // so a right code still passes, and only once.
 func TestCheckTOTPAcrossReseal(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	clock := newFakeClock(at)
@@ -574,6 +583,7 @@ func TestCheckTOTPAcrossReseal(t *testing.T) {
 // holds the key it was checked against, so that a key replaced in the
 // meantime takes no code of the key before it.
 func TestCheckTOTPForTheKeyItRead(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	clock := newFakeClock(at)
@@ -640,6 +650,7 @@ func left(t *testing.T, c *app.Credentials, user auth.UserID) int {
 }
 
 func TestNewRecoverySet(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	c := newCredentials(t, s, k, time.Now)
@@ -658,6 +669,7 @@ func TestNewRecoverySet(t *testing.T) {
 }
 
 func TestRecoverySetReplacesOld(t *testing.T) {
+	t.Parallel()
 	s, dir := newStore(t)
 	k, _ := newKeyring(t, s)
 	c := newCredentials(t, s, k, time.Now)
@@ -722,6 +734,7 @@ func TestRecoverySetReplacesOld(t *testing.T) {
 }
 
 func TestUseRecoveryCodeOnce(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	c := newCredentials(t, s, k, time.Now)
@@ -766,6 +779,7 @@ func TestUseRecoveryCodeOnce(t *testing.T) {
 }
 
 func TestRecoveryCodesLeft(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	c := newCredentials(t, s, k, time.Now)
@@ -792,6 +806,7 @@ func TestRecoveryCodesLeft(t *testing.T) {
 }
 
 func TestNewCredentialsRefuses(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	base := baseURL(t, httpsBase)

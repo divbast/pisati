@@ -6,8 +6,10 @@ package web
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -52,13 +55,16 @@ const (
 	shownFailed      shown = "failed"
 	shownUnreachable shown = "unreachable"
 	shownStartOver   shown = "start-over"
+	shownTooMany     shown = "too-many"
 )
 
 // The answer page's query: what it shows, the purpose of the flow the
-// callback ended, and the next the flow carried.
+// callback ended, the next the flow carried, and, for an account the
+// limit of new accounts held back, how many whole seconds to wait.
 const (
 	shownField   = "shown"
 	purposeField = "purpose"
+	waitField    = "wait"
 )
 
 // toAnswer sends the browser on from the callback to the answer page,
@@ -71,14 +77,44 @@ func toAnswer(w http.ResponseWriter, what shown, p app.ProviderPurpose, next nex
 	redirectTo(w, oidcAnswerPath+"?"+q.Encode())
 }
 
+// longestNewAccountWait is the longest the limit of new accounts ever
+// asks a browser to wait, in whole seconds: the time a client's empty
+// bucket takes to get one token back, as httpx.NewAccountLimiterOptions
+// sets it. An IPv6 network's bucket refills faster, so its waits are
+// shorter.
+func longestNewAccountWait() int64 {
+	return int64(math.Ceil(1 / float64(httpx.NewAccountLimiterOptions().Rate)))
+}
+
+// toTooMany sends the browser on from the callback to the answer page,
+// showing that the limit of new accounts held back the account a first
+// sign-in would make, for limited's wait: at least a second, so that the
+// page always has one to give, and at most longestNewAccountWait.
+func toTooMany(w http.ResponseWriter, limited *app.RateLimited) {
+	wait := min(max(limited.RetryAfterSeconds(), 1), longestNewAccountWait())
+	q := url.Values{
+		shownField: {string(shownTooMany)}, purposeField: {app.PurposeSignIn.String()},
+		waitField: {strconv.FormatInt(wait, 10)},
+	}
+	redirectTo(w, oidcAnswerPath+"?"+q.Encode())
+}
+
 // oidcAnswerPage shows what the callback that sent the browser here came
 // to, as its query names it: a passkey to prove, sign-up closed, an
 // application that waits, a provider account in use, the provider's
 // failure, or that it cannot be reached, each on the page the flow began
-// on, or that the flow must start again. A query that names none of
-// them, or no purpose, is the 404 page.
+// on, that the flow must start again, or that the limit of new accounts
+// held the account back, 429 with its wait as Retry-After, never more than
+// longestNewAccountWait. A query that
+// names none of them, or no purpose, or a wait that is not a whole number
+// of seconds above 0, is the 404 page; so is every query on a site that
+// offers no provider, whose callback sends no browser here.
 func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
+	if !s.oidc.Offered() {
+		s.WriteError(w, r, &app.NotFound{})
+		return
+	}
 	q := r.URL.Query()
 	p, ok := closed.Parse(q.Get(purposeField), app.PurposeSignIn)
 	if !ok {
@@ -105,6 +141,16 @@ func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
 		s.providerProblem(w, r, p, next, msg.ProviderUnreachable(l, s.oidc.Name()))
 	case shownStartOver:
 		s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.StartOverTitle(l)), startOver(l))
+	case shownTooMany:
+		wait, err := strconv.ParseInt(q.Get(waitField), 10, 64)
+		if err != nil || wait < 1 {
+			s.WriteError(w, r, &app.NotFound{})
+			return
+		}
+		// The query is the browser's to change: it never asks for longer
+		// than the limit ever makes anyone wait.
+		w.Header().Set("Retry-After", strconv.FormatInt(min(wait, longestNewAccountWait()), 10))
+		s.problem(w, r, http.StatusTooManyRequests, msg.TooManyTitle(l), msg.TooManyBody(l))
 	default:
 		s.WriteError(w, r, &app.NotFound{})
 	}
@@ -258,7 +304,10 @@ func (s *Site) unlinkOIDC(w http.ResponseWriter, r *http.Request) {
 // it comes to, the end of a sign-in or a step-up, the next page, a second
 // step, a passkey to prove, the page that chooses a username, the
 // account's page after a link, or the page the flow began on, saying why
-// not. Each answer to a sign-in's step is counted, as the password's is.
+// not; an account the limit of new accounts holds back, the answer page
+// saying so, so that even that refusal is never a page at the callback's
+// address. Each answer to a sign-in's step is counted, as the password's
+// is.
 func (s *Site) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	flow, _ := flowToken(r, s.flows)
 	sess, _ := SessionFrom(r.Context())
@@ -269,6 +318,10 @@ func (s *Site) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		// as the sign-up form does.
 		NewAccount: func() (time.Duration, bool) { return s.newAccounts.Admit(r, s.ip) },
 	})
+	if limited, held := errors.AsType[*app.RateLimited](err); held {
+		toTooMany(w, limited)
+		return
+	}
 	if err != nil {
 		s.WriteError(w, r, err)
 		return

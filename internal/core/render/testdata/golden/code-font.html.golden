@@ -1,0 +1,10 @@
+<!-- display title: func main() { fmt.Println("<b>not bold</b> #tag $x$") } -->
+<!-- summary: func main() { fmt.Println("<b>not bold</b> #tag $x$") } -->
+<!-- tags:  -->
+<!-- mentions:  -->
+<!-- needs: maths=false code=false styles=false frames=[] media=[] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<pre><code>func main() {
+	fmt.Println(&#34;&lt;b&gt;not bold&lt;/b&gt; #tag $x$&#34;)
+}
+</code></pre>

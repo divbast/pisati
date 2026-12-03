@@ -37,6 +37,7 @@ func (w *passkeyWorld) wantNotYet(t *testing.T, what string, r app.Result, value
 // is refused, saying from when it counts, and a sign-in with it is no
 // step-up, while a passkey the account had before steps up at once.
 func TestRecoveredAppWaitsADay(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
 	w.give(t, alice.ID)
@@ -99,6 +100,7 @@ func TestRecoveredAppWaitsADay(t *testing.T) {
 // a step-up only then, while the app the account had before steps up at
 // once.
 func TestRecoveredPasskeyWaitsADay(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, old, _ := w.alice(t)
 	recovered := renewWith(t, w.sessions, alice.ID, auth.MethodPasswordRecovery, firefoxOnMac).Value

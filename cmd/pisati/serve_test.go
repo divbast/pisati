@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -794,6 +795,20 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 		('expired-notice', ?1, 'recovery', ?2, ?3), ('live-notice', ?1, 'recovery', ?2, ?4)`, kept.ID, long,
 		time.Now().Add(-time.Minute).UnixMilli(), time.Now().Add(24*time.Hour).UnixMilli())
 
+	// Two drafts in a blog of kept's: one whose share link expired a minute
+	// ago, and one whose link works a day more.
+	execIn(t, s.state, `INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version, renderer_fingerprint,
+		rendered_role, render_stamp, created_at) VALUES (?, ?, 'kept', 'kept', 'unlisted', ?, '', 'user', '', 1)`, publicID(t, 1), kept.ID,
+		render.CurrentVersion)
+	execIn(t, s.state, `INSERT INTO posts (public_id, blog_id, kind, state, slug, lang, dir, created_at, updated_at)
+		SELECT column1, (SELECT id FROM blogs WHERE name = 'kept'), 'post', 'draft', '', 'en', 'auto', 1, 1
+		FROM (VALUES (?), (?))`, publicID(t, 2), publicID(t, 3))
+	execIn(t, s.state, `INSERT INTO share_links (post_id, token_hash, created_at, expires_at) VALUES
+		((SELECT id FROM posts WHERE public_id = ?), zeroblob(32), ?, ?),
+		((SELECT id FROM posts WHERE public_id = ?), randomblob(32), ?, ?)`,
+		publicID(t, 2), long, time.Now().Add(-time.Minute).UnixMilli(),
+		publicID(t, 3), long, time.Now().Add(24*time.Hour).UnixMilli())
+
 	v := s.serve(t)
 	within(t, "the expired notice is deleted", func() bool {
 		return query(t, s.state, `SELECT count(*) FROM notices WHERE public_id = 'expired-notice'`) == 0
@@ -828,6 +843,12 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 	within(t, "the expired one-time link is deleted", func() bool {
 		return query(t, s.state, `SELECT count(*) FROM one_time_links WHERE token_hash = x'01'`) == 0
 	})
+	within(t, "the expired share link is deleted", func() bool {
+		return query(t, s.state, `SELECT count(*) FROM share_links WHERE token_hash = zeroblob(32)`) == 0
+	})
+	if n := query(t, s.state, `SELECT count(*) FROM share_links`); n != 1 {
+		t.Error("the sweep deleted a share link that still works")
+	}
 	if n := query(t, s.state, `SELECT count(*) FROM one_time_links WHERE token_hash = x'02'`); n != 1 {
 		t.Error("the sweep deleted a one-time link that still works")
 	}

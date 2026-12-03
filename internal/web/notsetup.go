@@ -14,7 +14,8 @@ import (
 // serves before the site is set up as it does after, rather than the
 // not-set-up page: every route but a page's, which is a GET's, or a
 // pattern's that names no method, and so takes GETs too. Of the
-// GETs, these serve: the static files; every path no page has, answered
+// GETs, these serve: the static files, blogs' CSS files and the maths
+// files; every path no page has, answered
 // with the 404 page; the setup page, which answers 404 itself while it is
 // not offered; a one-time link's page, and the enrolment's pages, so that
 // the owner pisati user create makes can set itself up, which sets the
@@ -25,7 +26,8 @@ func beforeSetUp(pattern string) bool {
 		return true
 	}
 	switch pattern {
-	case staticRoute, pagesMissing, "GET " + setupPath, "GET " + linkPattern, "GET " + enrolPath:
+	case staticRoute, blogCSSRoute, mathsRoute, pagesMissing, "GET " + setupPath, "GET " + linkPattern,
+		"GET " + enrolPath:
 		return true
 	}
 	return ok && strings.HasPrefix(path, enrolPath+"/")

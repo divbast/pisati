@@ -481,6 +481,9 @@ func (s *Site) setUpTOTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The zero cookie, which a form sent again by the session that began
+	// the change gets, writes no header: http.SetCookie skips a cookie
+	// with no name, so the browser keeps the cookie the first submit set.
 	http.SetCookie(w, &c)
 	redirectTo(w, enrolTOTPPath)
 }

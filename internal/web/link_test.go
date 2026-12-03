@@ -252,17 +252,29 @@ func TestTokenPathNeverLogged(t *testing.T) {
 			_, tok := p.operatorInvite(1)
 			return tok.Reveal(), "/invite/" + tok.Reveal()
 		},
+		"/share/{token}": func(_ *testing.T, p *pisati) (string, string) {
+			n := p.count(`SELECT count(*) FROM users`)
+			bw := p.writer(fmt.Sprintf("sara-%d", n), account.RoleUser)
+			path := p.share(bw, p.newPost(bw, edit("Shared."), app.HowSave))
+			return strings.TrimPrefix(path, "/share/"), path
+		},
 	} {
 		t.Run(pattern, func(t *testing.T) {
 			t.Parallel()
-			tokenPathNeverLogged(t, pattern, made)
+			// A share link has no form: a POST of it is the mux's 405.
+			post := http.StatusSeeOther
+			if pattern == "/share/{token}" {
+				post = http.StatusMethodNotAllowed
+			}
+			tokenPathNeverLogged(t, pattern, made, post)
 		})
 	}
 }
 
 // tokenPathNeverLogged is TestTokenPathNeverLogged for the token path of
-// pattern, whose tokens made makes, returning each with its path.
-func tokenPathNeverLogged(t *testing.T, pattern string, made func(*testing.T, *pisati) (string, string)) {
+// pattern, whose tokens made makes, returning each with its path, and
+// whose POST answers post.
+func tokenPathNeverLogged(t *testing.T, pattern string, made func(*testing.T, *pisati) (string, string), post int) {
 	p := newPisati(t, options{})
 	mask, err := httpx.NewPathMask(web.TokenPaths()...)
 	if err != nil {
@@ -315,7 +327,7 @@ func tokenPathNeverLogged(t *testing.T, pattern string, made func(*testing.T, *p
 		send(http.MethodPut, otherPath, nil).Code,
 		send(http.MethodGet, otherPath+"/more", nil).Code,
 	}
-	if want := []int{200, 303, 403, 405, 404}; !slices.Equal(statuses, want) {
+	if want := []int{200, post, 403, 405, 404}; !slices.Equal(statuses, want) {
 		t.Errorf("the answers are %v, want %v", statuses, want)
 	}
 	// The session middleware's 500: a session cookie whose table is gone.
@@ -362,7 +374,7 @@ func tokenPathNeverLogged(t *testing.T, pattern string, made func(*testing.T, *p
 			}
 		}
 	}
-	for _, status := range []float64{200, 303, 403, 405, 404, 500, 429} {
+	for _, status := range []float64{200, float64(post), 403, 405, 404, 500, 429} {
 		if !answered[status] {
 			t.Errorf("no record of an answer %v to a path of %s", status, pattern)
 		}

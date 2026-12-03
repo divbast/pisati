@@ -1,0 +1,7 @@
+<!-- display title: Visit https://e.org/path?q=1. -->
+<!-- summary: Visit https://e.org/path?q=1. Or www.e.org, or write to alice@example.org. -->
+<!-- tags:  -->
+<!-- mentions:  -->
+<!-- needs: maths=false code=false styles=false frames=[] media=[] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<p>Visit <a href="https://e.org/path?q=1" rel="ugc nofollow">https://e.org/path?q=1</a>. Or <a href="http://www.e.org" rel="ugc nofollow">www.e.org</a>, or write to <a href="mailto:alice@example.org" rel="ugc nofollow">alice@example.org</a>.</p>

@@ -36,6 +36,18 @@ func TestLimiterPresets(t *testing.T) {
 			name: "CSPReportLimiterOptions", got: httpx.CSPReportLimiterOptions(),
 			want: httpx.LimiterOptions{Rate: 1, Burst: 5, MaxEntries: 65536, Idle: 10 * time.Minute},
 		},
+		{
+			name: "AutosaveLimiterOptions", got: httpx.AutosaveLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 1, Burst: 60, MaxEntries: 65536, Idle: 10 * time.Minute},
+		},
+		{
+			name: "PreviewLimiterOptions", got: httpx.PreviewLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 0.5, Burst: 20, MaxEntries: 65536, Idle: 10 * time.Minute},
+		},
+		{
+			name: "ShareLimiterOptions", got: httpx.ShareLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 0.1, Burst: 30, MaxEntries: 65536, Idle: 10 * time.Minute},
+		},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("%s() = %+v, want %+v", tt.name, tt.got, tt.want)

@@ -1,0 +1,153 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee> */
+
+/*
+ * The maths a post draws. These rules reach inside a post's body, as base
+ * element styles do, since the post's own render writes the classes.
+ *
+ * Each expression sits in a math-box, a span for inline maths and a div
+ * for display maths, which paints nothing outside itself: a clip-path
+ * 0.25em larger than the box, so a glyph's normal overhang still shows.
+ * So whatever an expression draws, \smash and \mathrlap among them, stays
+ * in its box. It is a clip-path, not overflow: clip, because WebKit puts
+ * the baseline of an inline-block whose overflow isn't visible at its
+ * bottom edge, which lifts inline maths off the line of text.
+ */
+@layer base {
+  .math-box {
+    display: inline-block;
+    max-inline-size: 100%;
+    clip-path: inset(-0.25em);
+    contain: paint;
+    vertical-align: baseline;
+  }
+
+  /*
+   * Display maths is a block of its own, which scrolls sideways when it is
+   * wider than its column, so that a wide equation never makes the page
+   * scroll on a narrow screen (WCAG 1.4.10, Reflow). A scroll box clips
+   * what it holds at its own edges, as the clip-path does, so nothing it
+   * draws leaves it; its block padding, given back by its margins, keeps
+   * a glyph's overhang above and below inside it. Inline maths keeps its
+   * overflow, so WebKit keeps it on the line of text.
+   */
+  div.math-box,
+  .math-box:has(> math[display="block"]) {
+    display: block;
+    overflow: auto hidden;
+    padding-block: 0.25em;
+    margin-block: -0.25em;
+  }
+
+  /* An expression that couldn't be drawn, shown as its TeX. */
+  .math-failed {
+    text-decoration: underline dotted var(--color-danger);
+  }
+
+  /*
+   * The classes the output pass writes in place of Temml's inline styles,
+   * each with the declarations it stands for, in logical properties.
+   */
+  .m-bold {
+    font-weight: bold;
+  }
+
+  .m-neg-thin {
+    margin-inline-start: -0.1667em;
+  }
+
+  .m-neg-med {
+    margin-inline-start: -0.2222em;
+  }
+
+  .m-neg-thick {
+    margin-inline-start: -0.2778em;
+  }
+
+  .m-tag-cell {
+    inline-size: 50%;
+    padding: 0;
+  }
+
+  .m-ps-0 {
+    padding-inline-start: 0;
+  }
+
+  .m-ps-arr {
+    padding-inline-start: 0.1389em;
+  }
+
+  .m-ps-1em {
+    padding-inline-start: 1em;
+  }
+
+  .m-ps-cases {
+    padding-inline-start: 5.9776pt;
+  }
+
+  .m-pe-0 {
+    padding-inline-end: 0;
+  }
+
+  .m-pe-arr {
+    padding-inline-end: 0.1389em;
+  }
+
+  .m-pe-1em {
+    padding-inline-end: 1em;
+  }
+
+  .m-pe-cases {
+    padding-inline-end: 5.9776pt;
+  }
+
+  .m-rule-end {
+    border-inline-end: 0.06em solid;
+  }
+
+  .m-rule-bottom {
+    border-block-end: 0.06em solid;
+  }
+
+  .m-full {
+    inline-size: 100%;
+  }
+
+  .m-boxed {
+    padding: 3pt;
+    border: 1px solid;
+  }
+
+  .m-colorbox {
+    padding: 0.3em;
+  }
+
+  .m-fcolorbox {
+    padding: 0.3em;
+    border: 0.0667em solid;
+  }
+
+  .m-cancelto-line {
+    inset-inline-start: 0.1em;
+    inline-size: 90%;
+  }
+
+  .m-cancelto-pad {
+    padding-block: 0.5ex 0;
+    padding-inline: 0 0.1em;
+  }
+
+  .m-lap {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-end: 0;
+  }
+
+  .m-rel {
+    position: relative;
+  }
+
+  .m-flex {
+    display: flex;
+  }
+}

@@ -16,6 +16,7 @@ import (
 // withdrawal, or a role change cannot read the settings it judges by,
 // the change is refused too, and nothing of it is kept.
 func TestRevocationFailureChangesNothing(t *testing.T) {
+	t.Parallel()
 	w := newSignupWorld(t)
 	w.mode(t, account.SignupClosed, account.InvitesByEveryone)
 	ula, us := w.maker(t, "ula", account.RoleUser)

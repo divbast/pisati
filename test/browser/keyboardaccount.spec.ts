@@ -59,6 +59,33 @@ test.describe("at localhost, where the site offers passkeys", () => {
   });
 });
 
+/**
+ * The sign-in and security page's content of an account with a password,
+ * an app and recovery codes, and one notice, in the order focus moves.
+ */
+function securityPageOrder(page: Page): Locator[] {
+  return [
+    signOutButton(page),
+    button(page, "Dismiss"),
+    page.locator("#change-password-current"),
+    page.locator("#new-password"),
+    page.locator("#new-password-again"),
+    button(page, "Change password"),
+    page.locator("#remove-password-current"),
+    button(page, "Remove password"),
+    page.locator("#set-up-totp-current"),
+    button(page, "Set up"),
+    page.locator("#remove-totp-current"),
+    page.locator("form:has(#remove-totp-current)").getByRole("button"),
+    page.locator("#new-codes-current"),
+    button(page, "Make new codes"),
+    button(page, "Sign out everywhere else"),
+    page.getByRole("link", { name: "Your blogs" }),
+    page.getByRole("link", { name: "Export your data" }),
+    page.getByRole("link", { name: "Delete your account" }),
+  ];
+}
+
 const nina = newcomer("nina");
 
 test.describe("with a new account and uma, who signs in with a password", () => {
@@ -90,24 +117,6 @@ test.describe("with a new account and uma, who signs in with a password", () => 
 
   test("focus moves through the sign-in and security page", async ({ page, browserName }) => {
     await enrolled(page, "uma");
-    await expectOrder(page, browserName, [
-      signOutButton(page),
-      button(page, "Dismiss"),
-      page.locator("#change-password-current"),
-      page.locator("#new-password"),
-      page.locator("#new-password-again"),
-      button(page, "Change password"),
-      page.locator("#remove-password-current"),
-      button(page, "Remove password"),
-      page.locator("#set-up-totp-current"),
-      button(page, "Set up"),
-      page.locator("#remove-totp-current"),
-      page.locator("form:has(#remove-totp-current)").getByRole("button"),
-      page.locator("#new-codes-current"),
-      button(page, "Make new codes"),
-      button(page, "Sign out everywhere else"),
-      page.getByRole("link", { name: "Export your data" }),
-      page.getByRole("link", { name: "Delete your account" }),
-    ]);
+    await expectOrder(page, browserName, securityPageOrder(page));
   });
 });

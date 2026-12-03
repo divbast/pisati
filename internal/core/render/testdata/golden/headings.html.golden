@@ -1,0 +1,13 @@
+<!-- display title: Hello, World! -->
+<!-- summary: Hello, World! Hello, World! سلام دنیا 日本語の見出し Emphasis and a link !!! Hello, World! {#custom} -->
+<!-- tags: custom=custom -->
+<!-- mentions:  -->
+<!-- needs: maths=false code=false styles=false frames=[] media=[] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<h1 id="u-aebagbaf-hello-world">Hello, World!</h1>
+<h2 id="u-aebagbaf-hello-world-1">Hello, World!</h2>
+<h2 id="u-aebagbaf-سلام-دنیا">سلام دنیا</h2>
+<h2 id="u-aebagbaf-日本語の見出し">日本語の見出し</h2>
+<h2 id="u-aebagbaf-emphasis-and-a-link"><em>Emphasis</em> and <a href="https://e.org" rel="ugc nofollow">a link</a></h2>
+<h2 id="u-aebagbaf-heading">!!!</h2>
+<h2 id="u-aebagbaf-hello-world-custom">Hello, World! {<a class="hashtag" href="/mira/tag/custom" rel="ugc nofollow">#custom</a>}</h2>

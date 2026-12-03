@@ -129,14 +129,18 @@ func TestPasswordSignInOff(t *testing.T) {
 	t.Run("a reset's link of an account that kept a passkey goes to sign in", func(t *testing.T) {
 		t.Parallel()
 
+		// The link is made while the account's app is its one way in
+		// beside the password, which the reset may leave it; the passkey
+		// it is given after is a way in, so the link then sets up nothing.
 		d := p.account("dee", account.RoleUser)
 		p.password(d, "a long enough password for dee")
-		p.passkey(d)
+		p.totp(d)
 		_, link, err := p.accounts.Reset(t.Context(), app.ActorOperatorCLI, d.Username, app.ResetPassword,
 			app.ResetWhenLinkUsed)
 		if err != nil {
 			t.Fatal(err)
 		}
+		p.passkey(d)
 		w := p.post("/link/"+link.Token.Reveal(), url.Values{})
 		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
 			t.Errorf("the link = %d to %q, want 303 to /login", w.Code, w.Header().Get("Location"))

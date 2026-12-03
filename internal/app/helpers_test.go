@@ -42,36 +42,12 @@ const (
 // urlAlphabet is base64url's alphabet, each character at its value.
 const urlAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
-// newStore returns a store at Pisati's schema, in a new state directory of
-// its own, and that directory. The store is closed when the test ends.
+// newStore returns a store at Pisati's schema, a copy of the package's
+// template, in a new state directory of its own, and that directory. The
+// store is closed when the test ends.
 func newStore(t testing.TB) (*store.Store, string) {
 	t.Helper()
-	dir := t.TempDir()
-	state, err := config.ParseStateDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lock, err := store.AcquireLock(t.Context(), state)
-	if err != nil {
-		t.Fatalf("AcquireLock(%s): %v", dir, err)
-	}
-	s, err := store.Open(t.Context(), store.DatabasePath(state))
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Errorf("Close: %v", err)
-		}
-	})
-	_, _, err = s.Migrate(t.Context(), lock)
-	if rerr := lock.Release(); rerr != nil {
-		t.Fatal(rerr)
-	}
-	if err != nil {
-		t.Fatalf("Migrate: %v", err)
-	}
-	return s, dir
+	return templateDB.Store(t)
 }
 
 // inBubble runs f in a synctest bubble, with a store at Pisati's schema.

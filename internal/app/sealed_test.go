@@ -25,6 +25,7 @@ import (
 )
 
 func TestSealedFields(t *testing.T) {
+	t.Parallel()
 	want := []crypto.Field{
 		{Table: "users", IDColumn: "id", Column: "totp_secret"},
 		{Table: "flows", IDColumn: "id", Column: "payload"},
@@ -67,6 +68,7 @@ func keyIDOf(t *testing.T, sealed []byte) string {
 }
 
 func TestReencryptsSealedFields(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	c := newCredentials(t, s, k, func() time.Time { return at })
@@ -210,6 +212,7 @@ func jobsWith(t testing.TB, s *store.Store, re *crypto.Reencrypter, log *slog.Lo
 // that has lost its data keys, but still holds what they sealed, is
 // refused rather than given new keys that open none of it.
 func TestOpenKeyringRefusesLostDataKeys(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		seal  func(t *testing.T, s *store.Store, k *crypto.Keyring)

@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// previewBar says the page is a preview and whose: for the writer, with
+// the link back to the pad and how many maths expressions could not be
+// drawn; for a share link's reader, that it is a draft. It is Pisati's,
+// outside the blog's frame, so nothing the blog's CSS draws covers it.
+templ previewBar(l msg.Lang, v blogView) {
+	<div class="preview-bar">
+		<p>{ v.bar }</p>
+		if v.failed > 0 {
+			<p class="preview-maths">{ msg.MathsFailed(l, v.failed) }</p>
+		}
+		if v.back != "" {
+			<p><a href={ templ.SafeURL(v.back) }>{ msg.BackToEditing(l) }</a></p>
+		}
+	</div>
+}

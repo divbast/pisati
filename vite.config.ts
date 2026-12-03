@@ -13,68 +13,11 @@ import { defineConfig, loadEnv, type ConfigEnv, type Plugin, type UserConfig } f
 
 import { devServerURL } from "./vite.devserver.ts";
 import { legalNotice, readIfThere } from "./vite.notice.ts";
+import { scriptTargets } from "./vite.targets.ts";
 
 // The browsers package.json's browserslist names, read once, so the
 // stylesheets and the scripts are built for the same ones.
 const browsers = browserslist();
-
-// The engines build.target names, for each browser browserslist names
-// that runs one. Opera and Samsung Internet run Chromium releases older
-// than the Chrome of the same day, so they keep engines of their own.
-const engines: Readonly<Record<string, string>> = {
-  chrome: "chrome",
-  and_chr: "chrome",
-  edge: "edge",
-  firefox: "firefox",
-  and_ff: "firefox",
-  safari: "safari",
-  ios_saf: "ios",
-  opera: "opera",
-  samsung: "samsung",
-};
-
-// A browser version as major and minor numbers, compared as numbers, so
-// that 17.10 comes after 17.4.
-type Version = readonly [major: number, minor: number];
-
-// The version browserslist writes, such as "132", "18.2" or the range
-// "18.5-18.6", whose first version counts; none for one it gives no
-// number, such as "TP".
-function parseVersion(text: string): Version | undefined {
-  const match = /^(\d+)(?:\.(\d+))?/u.exec(text);
-  if (match === null) {
-    return undefined;
-  }
-  return [Number(match[1]), Number(match[2] ?? "0")];
-}
-
-function older(a: Version, b: Version): boolean {
-  return a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
-}
-
-// The script build's targets, in the form build.target takes: the oldest
-// version of each engine the browsers run.
-export function scriptTargets(list: readonly string[]): string[] {
-  const oldest = new Map<string, Version>();
-  for (const browser of list) {
-    const [name = "", text = ""] = browser.split(" ");
-    const engine = engines[name];
-    const version = parseVersion(text);
-    if (engine === undefined || version === undefined) {
-      continue;
-    }
-    const seen = oldest.get(engine);
-    if (seen === undefined || older(version, seen)) {
-      oldest.set(engine, version);
-    }
-  }
-  return [...oldest]
-    .map(
-      ([engine, [major, minor]]: readonly [string, Version]) =>
-        `${engine}${major}${minor === 0 ? "" : `.${minor}`}`,
-    )
-    .toSorted();
-}
 
 // The certificate and key files an https dev server serves with, which
 // PISATI_DEV_VITE_CERT_FILE and PISATI_DEV_VITE_KEY_FILE name, as they do
@@ -195,9 +138,16 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     rolldownOptions: {
       // The stylesheet is an entry of its own, so a page links it with no
-      // script at all; so are password.ts and passkey.ts, which only the
-      // pages that set a password, or run a passkey ceremony, load.
-      input: ["web/css/layers.css", "web/ts/main.ts", "web/ts/password.ts", "web/ts/passkey.ts"],
+      // script at all; so are password.ts, passkey.ts and pad.ts, which
+      // only the pages that set a password, run a passkey ceremony, or are
+      // the pad, load.
+      input: [
+        "web/css/layers.css",
+        "web/ts/main.ts",
+        "web/ts/password.ts",
+        "web/ts/passkey.ts",
+        "web/ts/pad.ts",
+      ],
       // A bundle of a package's code or data carries its terms.
       output: {
         postBanner: ({ moduleIds }: Readonly<{ moduleIds: readonly string[] }>) =>
@@ -221,10 +171,21 @@ export default defineConfig({
   fmt: {
     // Oxfmt formats the front end's code, stylesheets and JSON. The
     // Markdown and YAML are the rest of the repository's, formatted by
-    // hand.
-    ignorePatterns: ["**/*.md", "**/*.yml", "**/*.yaml"],
+    // hand. Temml's build and stylesheet are copied from the temml
+    // package by cmd/gentemml, byte for byte but for the stylesheet's two
+    // edits, and are never reformatted.
+    ignorePatterns: [
+      "**/*.md",
+      "**/*.yml",
+      "**/*.yaml",
+      "internal/maths/temml.cjs",
+      "internal/maths/assets/temml.css",
+    ],
   },
   lint: {
+    // Temml's build, copied byte for byte from the temml package by
+    // cmd/gentemml, is Temml's code, not the front end's.
+    ignorePatterns: ["internal/maths/temml.cjs"],
     categories: {
       correctness: "error",
       suspicious: "error",

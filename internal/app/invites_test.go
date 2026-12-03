@@ -89,6 +89,7 @@ func (w *signupWorld) wantDead(t *testing.T, what string, tok auth.Token) {
 }
 
 func TestParseInviteExpiry(t *testing.T) {
+	t.Parallel()
 	for s, want := range map[string]app.InviteExpiry{"1d": app.Expiry1Day, "7d": app.Expiry7Days, "30d": app.Expiry30Days} {
 		got, ok := app.ParseInviteExpiry(s)
 		if !ok || got != want || got.String() != s {
@@ -403,6 +404,7 @@ func TestInviteDead(t *testing.T) {
 // TestInviteLastUseRace: two visitors who use the last use of an invite
 // at once make one account: the other is told the invite does not work.
 func TestInviteLastUseRace(t *testing.T) {
+	t.Parallel()
 	for range 5 {
 		w := newSignupWorld(t)
 		_, tok := w.make(t, operator, app.InviteSpec{Uses: 1})
@@ -806,5 +808,29 @@ func TestMakeJudgesTheRoleAsItIsNow(t *testing.T) {
 	exec(t, w.s, `UPDATE users SET role = 'user' WHERE id = ?`, ada.ID)
 	if _, _, err := w.invites.Make(t.Context(), &app.MakerSession{Session: s}, app.InviteSpec{Uses: 1}); !isForbidden(err) {
 		t.Errorf("Make by a session read while its account was an admin, once it is a user: %v, want *app.Forbidden", err)
+	}
+}
+
+// TestInviteRefusedAfterDisable: an account turned off after its
+// session was read, as by the operator between the invites form's read
+// and the invite's transaction, makes no invite: Make reads the account
+// again in its transaction, and refuses one that is not active, so no
+// invite of it comes back to work once it is turned on again.
+func TestInviteRefusedAfterDisable(t *testing.T) {
+	t.Parallel()
+
+	w := newSignupWorld(t)
+	w.mode(t, account.SignupClosed, account.InvitesByEveryone)
+	dot, ds := w.maker(t, "dot", account.RoleAdmin)
+	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, dot.Username); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := w.invites.Make(t.Context(), &app.MakerSession{Session: ds}, app.InviteSpec{Uses: 5})
+	wantForbidden(t, "an invite of an account turned off since its session was read", err)
+	if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, dot.Username); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, w.s, `SELECT count(*) FROM invites WHERE maker_id = ?`, dot.ID); n != 0 {
+		t.Errorf("the account has %d invites once turned on again, want none", n)
 	}
 }

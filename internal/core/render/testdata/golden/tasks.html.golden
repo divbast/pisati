@@ -1,0 +1,21 @@
+<!-- display title: to do done done too plain numbered loose with a paragraph -->
+<!-- summary: to do done done too plain numbered loose with a paragraph -->
+<!-- tags:  -->
+<!-- mentions:  -->
+<!-- needs: maths=false code=false styles=false frames=[] media=[] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<ul>
+<li><span class="task">☐</span> to do</li>
+<li><span class="task done">☑</span> done</li>
+<li><span class="task done">☑</span> done too</li>
+<li>plain</li>
+</ul>
+<ol>
+<li><span class="task">☐</span> numbered</li>
+</ol>
+<ul>
+<li>
+<p><span class="task">☐</span> loose</p>
+<p>with a paragraph</p>
+</li>
+</ul>

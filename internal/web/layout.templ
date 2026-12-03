@@ -12,13 +12,15 @@ import (
 
 // layout is every page around its content: the head, with the front
 // end's tags, the password script among them on a page that sets a
-// password, and the passkey script on a page with a passkey ceremony,
-// then a link to skip to the content, the header, with the
+// password, the passkey script on a page with a passkey ceremony, and
+// the pad's script on the pad,
+// and, on a blog's page, the blog's stylesheets after Pisati's and its
+// rel="me" link; then a link to skip to the content, the header, with the
 // site's name, the theme form and, for a request with a session, the
 // form that signs it out, and main, holding the notices of an account
-// page, then the content. Its scripts
-// carry the response's nonce and, outside dev mode, the integrity of
-// what they load. It holds no inline script or style.
+// page, then the content. Its scripts carry the response's nonce and,
+// outside dev mode, the integrity of what they load. It holds no inline
+// script or style.
 templ layout(p page) {
 	{{ nonce := templ.GetNonce(ctx) }}
 	<!DOCTYPE html>
@@ -48,6 +50,18 @@ templ layout(p page) {
 					}
 				/>
 			}
+			for _, a := range p.styles {
+				<link
+					rel="stylesheet"
+					href={ a.url }
+					if a.integrity != "" {
+						integrity={ a.integrity }
+					}
+				/>
+			}
+			if p.relMe != "" {
+				<link rel="me" href={ templ.SafeURL(p.relMe) }/>
+			}
 			if p.script.url != "" {
 				@scriptTag(p.script, nonce)
 			}
@@ -57,8 +71,15 @@ templ layout(p page) {
 			if p.passkey.url != "" {
 				@scriptTag(p.passkey, nonce)
 			}
+			if p.pad.url != "" {
+				@scriptTag(p.pad, nonce)
+			}
 		</head>
-		<body>
+		<body
+			if p.blogPage {
+				class="blog-page"
+			}
+		>
 			<a class="skip-link visually-hidden" href="#main">{ msg.SkipToContent(p.lang) }</a>
 			<header class="site-header">
 				<a class="site-name" href="/">{ msg.SiteName(p.lang) }</a>

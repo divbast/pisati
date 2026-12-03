@@ -79,6 +79,7 @@ func wantRecords(t *testing.T, what string, got []map[string]any, want ...map[st
 }
 
 func TestSignInLogsRefusalsAndWaits(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
 	dave := w.passwordAlone(t, "dave")
@@ -157,6 +158,7 @@ func TestSignInLogsRefusalsAndWaits(t *testing.T) {
 // password and right code are logged exactly as a wrong password and a
 // wrong code are, by the same branch.
 func TestRefusedSignInLogsAsWrong(t *testing.T) {
+	t.Parallel()
 	for _, state := range []account.State{account.StatePending, account.StateDisabled} {
 		t.Run(state.String(), func(t *testing.T) {
 			w := newSignInWorld(t)
@@ -237,6 +239,7 @@ func publicOf(t *testing.T, s *app.Sessions, c string) string {
 }
 
 func TestSessionLifeLogged(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
 	bob := w.passwordAlone(t, "bob")
@@ -375,6 +378,7 @@ func TestSessionLifeLogged(t *testing.T) {
 // TestSessionLifeLoggedOnlyOnceCommitted: a sign-in whose transaction
 // rolls back logs no session it would have started or ended.
 func TestSessionLifeLoggedOnlyOnceCommitted(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	_, key, _ := w.alice(t)
 	bob := w.passwordAlone(t, "bob")
@@ -434,6 +438,7 @@ func endedID(t *testing.T, s *app.Sessions, value string) bool {
 // issued is not; and the sweep forgets them then, writing nothing when
 // nothing is due.
 func TestEndedSessionsRemembered(t *testing.T) {
+	t.Parallel()
 	s, dir := newStore(t)
 	c := newFakeClock(at)
 	w := newSignInWorldOn(t, s, c.now, newCheapVerifier(t))
@@ -525,6 +530,7 @@ func TestEndedSessionsRemembered(t *testing.T) {
 // those whose cookies' life ended first first: of 1,203, the 501st of
 // which the database refuses to delete, the first 500 stay deleted.
 func TestSweepEndedInBatches(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	const many, refused = 1203, 500
 	start := w.now()
@@ -548,6 +554,7 @@ func TestSweepEndedInBatches(t *testing.T) {
 // TestEndedWhileTheExpiredRowStays: an expired session whose row a load
 // could not delete is known as ended all the same.
 func TestEndedWhileTheExpiredRowStays(t *testing.T) {
+	t.Parallel()
 	w := newSignInWorld(t)
 	bob := w.passwordAlone(t, "bob")
 	c := renew(t, w.sessions, bob.ID)

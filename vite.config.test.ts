@@ -8,8 +8,9 @@ import type { ConfigEnv } from "vite-plus";
 import paths from "./internal/config/testdata/dev-certificate-paths.json";
 import viteURLs from "./internal/config/testdata/dev-vite-urls.json";
 
-import { certificateFiles, devCertificate, devHTTPS, scriptTargets } from "./vite.config.ts";
+import { certificateFiles, devCertificate, devHTTPS } from "./vite.config.ts";
 import { devServerURL } from "./vite.devserver.ts";
+import { scriptTargets } from "./vite.targets.ts";
 
 it("targets the oldest version of each engine, comparing versions as numbers", () => {
   expect(

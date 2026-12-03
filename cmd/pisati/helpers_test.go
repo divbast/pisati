@@ -269,15 +269,42 @@ func (s *site) halting(t *testing.T, args ...string) (halt func(), wait func() r
 // request's body unread, as a cut-off request's always is: longer than
 // goleak's own retries at the end of the package wait. It changes nothing
 // goleak checks; it only waits for that goroutine to end.
+//
+// A goroutine whose trace has frames elided, as one deep in goja's
+// parser is, is still running, but goleak cannot read its trace, and
+// panics: settle waits for it as for any other, and fails the test the
+// same way if it still runs at the deadline.
 func settle(t *testing.T) {
 	t.Helper()
 	var err error
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if err = goleak.Find(ignoreProxy); err == nil {
+		if err = findLeaks(); err == nil {
 			return
 		}
 	}
 	t.Fatalf("goroutines still running 5 s after the test's work: %v", err)
+}
+
+// errElided is a goroutine whose trace has frames elided: the runtime
+// elides frames of a stack deeper than it prints, and goleak, unable to
+// read such a trace, panics.
+var errElided = errors.New("a goroutine still runs, too deep in calls for goleak to read its trace")
+
+// findLeaks returns goleak's error for the goroutines running now, nil
+// for none, or errElided, with goleak's words, when goleak could not read
+// one's trace. A
+// goroutine's stack may grow between any check and goleak's own read, so
+// goleak's panic itself is what is caught.
+func findLeaks() (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if !strings.Contains(fmt.Sprint(r), "frames elided") {
+				panic(r)
+			}
+			err = fmt.Errorf("%w: %v", errElided, r)
+		}
+	}()
+	return goleak.Find(ignoreProxy)
 }
 
 // mustRun runs a command of s, failing the test unless it exits 0.
@@ -712,7 +739,7 @@ func makeAccount(t *testing.T, s *site, name string, r account.Role, st account.
 		if err != nil {
 			t.Fatal(err)
 		}
-		state, err := useCases(t.Context(), h, db, cfg, creds)
+		state, err := useCases(t.Context(), h, db, cfg, creds, queuesNone)
 		if err != nil {
 			t.Fatal(err)
 		}

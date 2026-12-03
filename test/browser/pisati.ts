@@ -9,7 +9,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, open, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 
@@ -46,7 +46,12 @@ export interface Pisati {
    * and resolves once it ends.
    */
   readonly run: (args: readonly string[]) => Promise<Ran>;
+  /** Resolves to what it has logged so far, one JSON record a line. */
+  readonly logged: () => Promise<string>;
 }
+
+/** An environment Pisati runs in. */
+type Env = Readonly<Record<string, string>>;
 
 /** How long Pisati has to answer /healthz once started. */
 const startWithin = 10_000;
@@ -220,6 +225,16 @@ async function setupTokenOf(
   return { env: { PISATI_SETUP_TOKEN_FILE: file }, token };
 }
 
+/** The Pisati use gets: at url, given token, running binary in env, logging in dir. */
+function served(url: string, token: string, binary: string, env: Env, dir: string): Pisati {
+  return {
+    url,
+    setupToken: token,
+    run: (args) => run(binary, args, env),
+    logged: () => readFile(join(dir, "pisati.log"), "utf8"),
+  };
+}
+
 /**
  * Runs pisati serve from binary in dir, for use, then stops it. Its
  * environment is only what it is given here: the base URL, both
@@ -265,7 +280,7 @@ export async function serve(
         `http://127.0.0.1:${internalPort}/healthz`,
         Date.now() + startWithin,
       );
-      await use({ url, setupToken: setup.token, run: (args) => run(binary, args, env) });
+      await use(served(url, setup.token, binary, env, dir));
       if (exited(child)) {
         throw new Error(`pisati serve stopped during the test, with ${describeExit(child)}`);
       }

@@ -1,0 +1,12 @@
+<!-- display title: Before. -->
+<!-- summary: Before. After, and <!--more-->. -->
+<!-- tags:  -->
+<!-- mentions:  -->
+<!-- needs: maths=false code=false styles=false frames=[] media=[] -->
+<!-- signature hidden: true; maths failed: 0 -->
+<p>Before.</p>
+
+<p>After,  and <code>&lt;!--more--&gt;</code>.</p>
+
+<!-- excerpt -->
+<p>Before.</p>

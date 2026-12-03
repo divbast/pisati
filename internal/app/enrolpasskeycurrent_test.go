@@ -21,6 +21,7 @@ import (
 // ceremony to the right one; a full session, and one that set its
 // password itself, are asked for none.
 func TestEnrolPasskeyAsksThePassword(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
 	recovered := renewWith(t, w.sessions, alice.ID, auth.MethodPasswordRecovery, firefoxOnMac).Value
@@ -71,6 +72,7 @@ func TestEnrolPasskeyAsksThePassword(t *testing.T) {
 // when it was checked, and was changed before the add's transaction, is
 // answered as a wrong one, its failure counted, and adds nothing.
 func TestEnrolPasskeyPasswordChangedMeanwhile(t *testing.T) {
+	t.Parallel()
 	racing := &racingVerifier{inner: newCheapVerifier(t)}
 	w := &passkeyWorld{
 		manageWorld: newManageWorldWays(t, racing, testWays(t)), authn: passkeytest.New(httpsBase, rand.Reader),

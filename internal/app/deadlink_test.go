@@ -43,6 +43,7 @@ func newPasskeyWorldOffering(t *testing.T, issuer string) *passkeyWorld {
 // the link's issuer, both may. A session and Accounts.Get count the link
 // alike.
 func TestDeadLinkIsNoWayIn(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, offered string
 		dead          bool

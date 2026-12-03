@@ -100,7 +100,7 @@ type unzipped struct {
 func unzip(t *testing.T, e app.DataExport) unzipped {
 	t.Helper()
 	var b bytes.Buffer
-	if err := e.WriteZip(&b, exportReadme); err != nil {
+	if err := e.WriteZip(t.Context(), &b, exportReadme); err != nil {
 		t.Fatalf("WriteZip: %v", err)
 	}
 	z, err := zip.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()))
@@ -174,8 +174,9 @@ func encodings(b []byte) [][]byte {
 	}
 }
 
-// TestExportZip: a fresh session's export is a zip of exactly two files,
-// account.json and README.md, offered as pisati-<username>-<date>.zip;
+// TestExportZip: a fresh session's export of an account with no blog is
+// a zip of exactly two files, account.json and README.md, and an empty
+// folder, blogs, offered as pisati-<username>-<date>.zip;
 // account.json decodes strictly into the test's own struct, and holds the
 // account, its passkeys' names and dates, its sessions, this one marked,
 // and its security log, the export's own event in it, its chain intact;
@@ -183,6 +184,7 @@ func encodings(b []byte) [][]byte {
 // handle of the account is anywhere in the zip; exported is recorded
 // once, from the session's browser; and no chain's warning is written.
 func TestExportZip(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
 	const hash = "$argon2id$v=19$m=65536,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA"
@@ -252,8 +254,8 @@ func TestExportZip(t *testing.T) {
 		t.Errorf("Name = %q, want pisati-alice-20261126.zip", got)
 	}
 	u := unzip(t, e)
-	if !slices.Equal(u.names, []string{"account.json", "README.md"}) {
-		t.Fatalf("the zip holds %q, want account.json and README.md alone", u.names)
+	if !slices.Equal(u.names, []string{"account.json", "README.md", "blogs/"}) {
+		t.Fatalf("the zip holds %q, want account.json, README.md and an empty folder, blogs, alone", u.names)
 	}
 	if got := string(u.files["README.md"]); got != exportReadme+"\n" {
 		t.Errorf("README.md holds %q, want the README given, and a newline", got)
@@ -357,6 +359,7 @@ func TestExportZip(t *testing.T) {
 // that may only enrol, and no session export nothing and record nothing:
 // *StepUpRequired, *Forbidden and *Unauthenticated.
 func TestExportNeedsStepUp(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
 	stale := renew(t, w.sessions, a.ID).Value
@@ -391,7 +394,7 @@ func TestExportNeedsStepUp(t *testing.T) {
 		t.Errorf("%d exported events, want none", n)
 	}
 	var zero app.DataExport
-	if err := zero.WriteZip(io.Discard, exportReadme); err == nil {
+	if err := zero.WriteZip(t.Context(), io.Discard, exportReadme); err == nil {
 		t.Error("the zero DataExport wrote a zip")
 	}
 }
@@ -401,6 +404,7 @@ func TestExportNeedsStepUp(t *testing.T) {
 // records exported, and writes the warning of a broken chain once,
 // naming the account and the first entry it cannot vouch for.
 func TestExportOfABrokenChain(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	exec(t, w.store, `UPDATE security_events SET at = at + 1 WHERE user_id = ? AND seq = 3`, a.ID)
@@ -434,6 +438,7 @@ func TestExportOfABrokenChain(t *testing.T) {
 // export leaves that event out, as the security page does, and gives the
 // rest; the chain is not intact.
 func TestExportLeavesOutAnEventItCannotRead(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	exec(t, w.store, `UPDATE security_events SET kind = 'role-changed' WHERE user_id = ? AND seq = 3`, a.ID)
@@ -455,6 +460,7 @@ func TestExportLeavesOutAnEventItCannotRead(t *testing.T) {
 // chain vouches for, which Pisati signed but cannot read, is an error, as
 // Pisati never writes one: no export, and no exported event recorded.
 func TestExportRefusesAnUnreadableEventTheChainVouchesFor(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.fiveEvents(t)
 	w.appendUnreadable(t, a)
@@ -472,6 +478,7 @@ func TestExportRefusesAnUnreadableEventTheChainVouchesFor(t *testing.T) {
 // table cannot be read, is an error, and records no exported event: its
 // transaction leaves nothing behind.
 func TestExportFailsWhole(t *testing.T) {
+	t.Parallel()
 	for _, table := range []string{"passkeys", "invites", "oidc_identities", "sessions"} {
 		t.Run(table, func(t *testing.T) {
 			w := newWorld(t)
@@ -495,13 +502,14 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("the disk
 
 // TestWriteZipToAFailedWriter: a zip that cannot be written is an error.
 func TestWriteZipToAFailedWriter(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
 	e, err := w.accounts.Export(t.Context(), loaded(t, w.sessions, renew(t, w.sessions, a.ID).Value, "alice's session"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.WriteZip(failingWriter{}, exportReadme); err == nil {
+	if err := e.WriteZip(t.Context(), failingWriter{}, exportReadme); err == nil {
 		t.Error("WriteZip to a writer that fails gave no error")
 	}
 }
@@ -509,6 +517,7 @@ func TestWriteZipToAFailedWriter(t *testing.T) {
 // TestExportOfAnAccountGoneMeanwhile: a session whose account was deleted
 // after the session was loaded exports nothing: *app.Unauthenticated.
 func TestExportOfAnAccountGoneMeanwhile(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
 	sess := loaded(t, w.sessions, renew(t, w.sessions, a.ID).Value, "alice's session")
@@ -545,6 +554,7 @@ func (s *shortWriter) Write(p []byte) (int, error) {
 // so that each cut falls in the part it is meant for. A writer that takes
 // the whole zip takes it with no error.
 func TestWriteZipFailsInEachPart(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
 	for i := range 120 {
@@ -558,7 +568,7 @@ func TestWriteZipFailsInEachPart(t *testing.T) {
 	}
 	readme := strings.Repeat("A README of some length. ", 16384/25)
 	var whole bytes.Buffer
-	if err := e.WriteZip(&whole, readme); err != nil {
+	if err := e.WriteZip(t.Context(), &whole, readme); err != nil {
 		t.Fatal(err)
 	}
 	z, err := zip.NewReader(bytes.NewReader(whole.Bytes()), int64(whole.Len()))
@@ -580,13 +590,13 @@ func TestWriteZipFailsInEachPart(t *testing.T) {
 		{int(second) + len(readme)/2, "README.md cannot be written"},
 		{whole.Len() - 5, "zip cannot be finished"},
 	} {
-		err := e.WriteZip(&shortWriter{left: c.left}, readme)
+		err := e.WriteZip(t.Context(), &shortWriter{left: c.left}, readme)
 		if err == nil || !strings.Contains(err.Error(), c.part) {
 			t.Errorf("WriteZip to a writer that fails after %d of %d bytes = %v, want the error that the export's %s",
 				c.left, whole.Len(), err, c.part)
 		}
 	}
-	if err := e.WriteZip(&shortWriter{left: whole.Len()}, readme); err != nil {
+	if err := e.WriteZip(t.Context(), &shortWriter{left: whole.Len()}, readme); err != nil {
 		t.Errorf("WriteZip to a writer that takes the whole zip: %v", err)
 	}
 }

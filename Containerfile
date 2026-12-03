@@ -30,7 +30,7 @@ WORKDIR /src
 # Exactly the packages pnpm-lock.yaml records, or the build fails
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --ignore-scripts
-COPY tsconfig.json vite.config.ts vite.devserver.ts vite.notice.ts ./
+COPY tsconfig.json vite.config.ts vite.devserver.ts vite.notice.ts vite.targets.ts ./
 COPY web/ web/
 # Writes internal/web/dist: the hashed files, and the manifest that names them
 RUN pnpm exec vp build

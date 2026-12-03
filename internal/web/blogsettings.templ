@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"strconv"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// hint is a sentence that describes a field, by its id.
+type hint struct {
+	id, text string
+}
+
+// fieldView is one field of a form as the page draws it: its id, which is
+// also its name, its label, its value, what was wrong with it, "" for
+// nothing, and its hints.
+type fieldView struct {
+	id, label, value, problem string
+	hints                     []hint
+}
+
+// describedBy returns what describes f, as describedBy gives it.
+func (f fieldView) describedBy() string {
+	ids := make([]string, 0, len(f.hints))
+	for _, h := range f.hints {
+		ids = append(ids, h.id)
+	}
+	return describedBy(f.id, f.problem, ids...)
+}
+
+// choice is one choice of a group of radio buttons: the value it sends,
+// and its label.
+type choice struct {
+	value, label string
+}
+
+// settingsContent is a blog's settings page: its heading; that the
+// settings are saved, when the page answers a save; the links to the
+// blog's posts; the plain form of every setting, each field labelled, with
+// what was wrong with it beside it, as an alert it is described by first,
+// then its hints; then the form of its custom CSS, with its hint for the
+// writer's trust; last, the link to the page that deletes the blog.
+templ settingsContent(l msg.Lang, v settingsView) {
+	<h1>{ msg.BlogSettingsTitle(l, v.heading) }</h1>
+	if v.saved {
+		<p role="status">{ msg.Saved(l) }</p>
+	}
+	<p><a href={ templ.SafeURL(blogHref(v.id, "")) }>{ msg.PostsLink(l) }</a></p>
+	<form method="post" action={ templ.SafeURL(blogHref(v.id, "/settings")) }>
+		@textInput(fieldView{
+			id: string(app.FieldTitle), label: msg.BlogTitleLabel(l), value: v.values.title,
+			problem: v.problem(app.FieldTitle), hints: []hint{{"title-hint", msg.BlogTitleLength(l)}},
+		}, templ.Attributes{"type": "text", "required": true, "maxlength": strconv.Itoa(blog.MaxTitleChars)})
+		@textArea(fieldView{
+			id: string(app.FieldDescription), label: msg.BlogDescriptionLabel(l), value: v.values.description,
+			problem: v.problem(app.FieldDescription), hints: []hint{{"description-hint", msg.BlogDescriptionHint(l)}},
+		}, 2)
+		@radioGroup(string(app.FieldVisibility), msg.VisibilityLabel(l), v.values.visibility, []choice{
+			{blog.VisibilityPublic.String(), msg.VisibilityPublic(l)},
+			{blog.VisibilityUnlisted.String(), msg.VisibilityUnlisted(l)},
+			{blog.VisibilityPrivate.String(), msg.VisibilityPrivate(l)},
+			{blog.VisibilityPassword.String(), msg.VisibilityPassword(l)},
+		})
+		@textInput(fieldView{
+			id: string(app.FieldBlogPassword), label: msg.BlogPasswordLabel(l), problem: v.problem(app.FieldBlogPassword),
+			hints: passwordHints(l, v.passwordSet),
+		}, templ.Attributes{"type": "password", "autocomplete": "new-password"})
+		@radioGroup(string(app.FieldFormat), msg.FormatLabel(l), v.values.format, []choice{
+			{blog.FormatBlog.String(), msg.FormatBlog(l)},
+			{blog.FormatNovel.String(), msg.FormatNovel(l)},
+			{blog.FormatNotebook.String(), msg.FormatNotebook(l)},
+		})
+		@textInput(fieldView{
+			id: string(app.FieldLang), label: msg.PostLanguageLabel(l), value: v.values.lang,
+			problem: v.problem(app.FieldLang), hints: []hint{{"lang-hint", msg.LanguageHint(l)}},
+		}, templ.Attributes{"type": "text", "required": true, "autocapitalize": "none", "spellcheck": "false"})
+		@radioGroup(string(app.FieldDir), msg.DirectionLabel(l), v.values.dir, []choice{
+			{"auto", msg.DirAuto(l)}, {"ltr", msg.DirLTR(l)}, {"rtl", msg.DirRTL(l)},
+		})
+		@textInput(fieldView{
+			id: string(app.FieldZone), label: msg.TimeZoneLabel(l), value: v.values.zone,
+			problem: v.problem(app.FieldZone), hints: []hint{{"zone-hint", msg.TimeZoneHint(l)}},
+		}, templ.Attributes{"type": "text", "required": true, "autocapitalize": "none", "spellcheck": "false"})
+		<div>
+			<input
+				id={ string(mathsField) }
+				name={ string(mathsField) }
+				type="checkbox"
+				aria-describedby="maths-hint"
+				if v.values.maths {
+					checked
+				}
+			/>
+			<label for={ string(mathsField) }>{ msg.MathsLabel(l) }</label>
+			<p id="maths-hint">{ msg.MathsHint(l) }</p>
+		</div>
+		@textArea(fieldView{
+			id: string(app.FieldSignature), label: msg.SignatureLabel(l), value: v.values.signature,
+			problem: v.problem(app.FieldSignature), hints: []hint{{"signature-hint", msg.SignatureHint(l)}},
+		}, 4)
+		<fieldset>
+			<legend>{ msg.LookHeading(l) }</legend>
+			@textInput(fieldView{
+				id: string(app.FieldAccent), label: msg.AccentLabel(l), value: v.values.accent,
+				problem: v.problem(app.FieldAccent), hints: []hint{{"accent-hint", msg.AccentHint(l)}},
+			}, templ.Attributes{"type": "text", "inputmode": "numeric", "required": true})
+			@radioGroup(string(app.FieldWidth), msg.WidthLabel(l), v.values.width, []choice{
+				{blog.WidthNarrow.String(), msg.WidthNarrow(l)},
+				{blog.WidthMedium.String(), msg.WidthMedium(l)},
+				{blog.WidthWide.String(), msg.WidthWide(l)},
+			})
+			@radioGroup(string(app.FieldScheme), msg.SchemeLabel(l), v.values.scheme, []choice{
+				{blog.SchemeSystem.String(), msg.SchemeSystem(l)},
+				{blog.SchemeLight.String(), msg.SchemeLight(l)},
+				{blog.SchemeDark.String(), msg.SchemeDark(l)},
+			})
+		</fieldset>
+		@textInput(fieldView{
+			id: string(app.FieldVerification), label: msg.VerificationLabel(l), value: v.values.verification,
+			problem: v.problem(app.FieldVerification), hints: []hint{{"verification-hint", msg.VerificationHint(l)}},
+		}, templ.Attributes{"type": "url", "autocapitalize": "none", "spellcheck": "false"})
+		<button type="submit">{ msg.SaveSettingsButton(l) }</button>
+	</form>
+	<section aria-labelledby="css-heading">
+		<h2 id="css-heading">{ msg.CSSHeading(l) }</h2>
+		<form method="post" action={ templ.SafeURL(blogHref(v.id, "/css")) }>
+			@textArea(fieldView{
+				id: string(app.FieldCSS), label: msg.CSSHeading(l), value: v.css, problem: v.problem(app.FieldCSS),
+				hints: []hint{{"css-hint", v.cssHint(l)}},
+			}, 12)
+			<button type="submit">{ msg.SaveCSSButton(l) }</button>
+		</form>
+	</section>
+	<p><a href={ templ.SafeURL(blogHref(v.id, "/delete")) }>{ msg.DeleteBlogLink(l) }</a></p>
+}
+
+// passwordHints are the blog password's hints: how long it must be, and,
+// with one set, that an empty field keeps it.
+func passwordHints(l msg.Lang, set bool) []hint {
+	hints := []hint{{"blog-password-hint", msg.BlogPasswordHint(l)}}
+	if set {
+		hints = append(hints, hint{"blog-password-kept", msg.BlogPasswordKept(l)})
+	}
+	return hints
+}
+
+// textInput is a labelled input of f, with what was wrong with it beside
+// it, as an alert it is described by first, then its hints; attrs are the
+// input's own, as its type.
+templ textInput(f fieldView, attrs templ.Attributes) {
+	<div>
+		<label for={ f.id }>{ f.label }</label>
+		@fieldProblem(f.id+"-error", f.problem)
+		<input
+			id={ f.id }
+			name={ f.id }
+			{ attrs... }
+			if f.value != "" {
+				value={ f.value }
+			}
+			if d := f.describedBy(); d != "" {
+				aria-describedby={ d }
+			}
+			if f.problem != "" {
+				aria-invalid="true"
+			}
+		/>
+		for _, h := range f.hints {
+			<p id={ h.id }>{ h.text }</p>
+		}
+	</div>
+}
+
+// textArea is a labelled text area of f, rows high, drawn as textInput
+// draws an input. Its content starts with a line break, which a page's
+// parser drops, so that a value that starts with one keeps it.
+templ textArea(f fieldView, rows int) {
+	<div>
+		<label for={ f.id }>{ f.label }</label>
+		@fieldProblem(f.id+"-error", f.problem)
+		<textarea
+			id={ f.id }
+			name={ f.id }
+			rows={ strconv.Itoa(rows) }
+			if d := f.describedBy(); d != "" {
+				aria-describedby={ d }
+			}
+			if f.problem != "" {
+				aria-invalid="true"
+			}
+		>{ "\n" + f.value }</textarea>
+		for _, h := range f.hints {
+			<p id={ h.id }>{ h.text }</p>
+		}
+	</div>
+}
+
+// radioGroup is a group of radio buttons named name, under legend, the one
+// whose value is chosen checked; each button's id is name-value.
+templ radioGroup(name, legend, chosen string, choices []choice) {
+	<fieldset>
+		<legend>{ legend }</legend>
+		for _, c := range choices {
+			<div>
+				<input
+					id={ name + "-" + c.value }
+					name={ name }
+					type="radio"
+					value={ c.value }
+					if c.value == chosen {
+						checked
+					}
+				/>
+				<label for={ name + "-" + c.value }>{ c.label }</label>
+			</div>
+		}
+	</fieldset>
+}

@@ -16,6 +16,7 @@ import (
 // progress too, as a sign-out everywhere else does: a code given after
 // them starts over, and signs no one in.
 func TestOperatorEndsPendingSecondSteps(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		what string
 		end  func(*signInWorld, *testing.T, account.Account) error

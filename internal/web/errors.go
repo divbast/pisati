@@ -29,7 +29,7 @@ import (
 //     page to come back to once the visitor has confirmed it is them as
 //     next (returnPage), and Cache-Control: no-store;
 //   - *app.Invalid: 400, saying which rule its Reason names, and never
-//     what was sent;
+//     what was sent; for CSS that can't be read, the line it stops at;
 //   - *app.Conflict: 409;
 //   - *app.RateLimited: 429, with Retry-After its whole seconds.
 //
@@ -55,7 +55,11 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	case *app.StepUpRequired:
 		s.redirectToConfirm(w, r)
 	case *app.Invalid:
-		s.problem(w, r, http.StatusBadRequest, msg.InvalidTitle(l), msg.InvalidReason(l, e.Reason))
+		reason := msg.InvalidReason(l, e.Reason)
+		if e.Field == app.FieldCSS && e.Reason == app.Malformed && e.Line > 0 {
+			reason = msg.CSSUnreadable(l, e.Line)
+		}
+		s.problem(w, r, http.StatusBadRequest, msg.InvalidTitle(l), reason)
 	case *app.Conflict:
 		s.problem(w, r, http.StatusConflict, msg.ConflictTitle(l), msg.ConflictBody(l))
 	case *app.RateLimited:
@@ -79,6 +83,12 @@ func (s *Site) Refuse(w http.ResponseWriter, r *http.Request, why httpx.Refusal)
 	case httpx.RefusedCrossOrigin:
 		s.problem(w, r, why.Status(), msg.ForbiddenTitle(l), msg.ForbiddenBody(l))
 	case httpx.RefusedTooLarge:
+		if isAutosave(r) {
+			// The pad's script reads JSON: the text is what makes its
+			// body that long, so it says so, and keeps the text.
+			s.refuseAutosave(w, r, why.Status(), app.FieldText, msg.PostTextTooLong(l))
+			return
+		}
 		s.problem(w, r, why.Status(), msg.InvalidTitle(l), msg.InvalidReason(l, app.TooLong))
 	case httpx.RefusedTooMany:
 		s.problem(w, r, why.Status(), msg.TooManyTitle(l), msg.TooManyBody(l))
@@ -210,7 +220,8 @@ func pageNext(p string) (localPath, bool) {
 }
 
 // isPage reports whether a GET of path, a path of this site, shows a page
-// to come back to: any path but the static files', and but a route that
+// to come back to: any path but the static files', blogs' CSS files' and
+// the maths files', and but a route that
 // takes another method and no GET, as a form's target does, whose answer
 // the browser may be showing. A path no route takes is the 404 page, and
 // counts as one.
@@ -222,7 +233,7 @@ func (s *Site) isPage(path string) bool {
 	// No route names a host, so the request needs none.
 	_, get := s.mux.Handler(&http.Request{Method: http.MethodGet, URL: u})
 	switch get {
-	case staticRoute:
+	case staticRoute, blogCSSRoute, mathsRoute:
 		return false
 	case pagesMissing:
 		_, post := s.mux.Handler(&http.Request{Method: http.MethodPost, URL: u})

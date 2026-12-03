@@ -98,15 +98,27 @@ type accountsState struct {
 	settings *app.Settings
 	signups  *app.Signups
 	invites  *app.Invites
+	// jobs queues the jobs a command's change causes, for a command that
+	// may queue one (withQueueingAccounts); nil for any other.
+	jobs app.Jobs
 	// base is the site's base URL, which a one-time link is at.
 	base config.BaseURL
-	// ways is how the site lets an account sign in, which a reset's link
-	// must leave something to set up.
-	ways app.SignInWays
 	// log is the operator's log, on stderr, as log.format and log.level
 	// say.
 	log *slog.Logger
 }
+
+// jobsNeed is whether a command queues jobs, and so needs the jobs
+// Client, which only such a command builds.
+type jobsNeed uint8
+
+// The needs.
+const (
+	// queuesNone is a command that queues no job.
+	queuesNone jobsNeed = iota
+	// queuesJobs is a command that may queue a job: a change of role.
+	queuesJobs
+)
 
 // withAccounts reads the configuration, opens the database in the state
 // directory, checks that its schema is this Pisati's, runs work on it,
@@ -117,8 +129,20 @@ type accountsState struct {
 // database in the state directory, or one at another schema version, it
 // refuses, saying what to run first.
 func withAccounts(ctx context.Context, h Host, work func(*accountsState) error) error {
+	return withAccountsFor(ctx, h, queuesNone, work)
+}
+
+// withQueueingAccounts is withAccounts for a command that may queue a
+// job, whose accounts queue it with the jobs Client newJobs builds.
+func withQueueingAccounts(ctx context.Context, h Host, work func(*accountsState) error) error {
+	return withAccountsFor(ctx, h, queuesJobs, work)
+}
+
+// withAccountsFor is withAccounts, building the jobs Client when need
+// says so.
+func withAccountsFor(ctx context.Context, h Host, need jobsNeed, work func(*accountsState) error) error {
 	return untilHalt(h, func() (err error) {
-		st, err := openAccounts(ctx, h)
+		st, err := openAccounts(ctx, h, need)
 		if err != nil {
 			return err
 		}
@@ -130,7 +154,7 @@ func withAccounts(ctx context.Context, h Host, work func(*accountsState) error) 
 }
 
 // openAccounts is withAccounts' opening of the database: see there.
-func openAccounts(ctx context.Context, h Host) (*accountsState, error) {
+func openAccounts(ctx context.Context, h Host, need jobsNeed) (*accountsState, error) {
 	cfg, creds, err := loadConfig(ctx, h)
 	if err != nil {
 		return nil, err
@@ -143,7 +167,7 @@ func openAccounts(ctx context.Context, h Host) (*accountsState, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := useCases(ctx, h, db, cfg, creds)
+	st, err := useCases(ctx, h, db, cfg, creds, need)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
@@ -190,8 +214,11 @@ const (
 
 // useCases checks the schema of db, then builds the use cases on it,
 // with the key the security log is chained under, which accountsLogKey
-// loads from the credentials creds holds, or the state directory.
-func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, creds fs.FS) (*accountsState, error) {
+// loads from the credentials creds holds, or the state directory; and,
+// when need is queuesJobs, the jobs Client the accounts queue jobs with.
+func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, creds fs.FS, need jobsNeed) (*accountsState,
+	error,
+) {
 	switch err := db.CheckSchema(ctx); {
 	case errors.Is(err, store.ErrSchemaOlder):
 		return nil, explain.New(err, "%s", schemaOlderLine)
@@ -206,9 +233,21 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
-	logKey, err := accountsLogKey(ctx, h, db, cfg, creds, log)
+	logKey, keyring, err := accountsLogKey(ctx, h, db, cfg, creds, log)
 	if err != nil {
 		return nil, err
+	}
+	// Only a command that queues a job builds the jobs Client, with the
+	// real workers: the renderer compiles Temml, once.
+	var queue app.Jobs
+	if need == queuesJobs {
+		renderer, err := newRenderer(db, h.Clock, log)
+		if err != nil {
+			return nil, err
+		}
+		if queue, err = newJobs(db, keyring, renderer, h, log); err != nil {
+			return nil, err
+		}
 	}
 	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
 		Store: db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg),
@@ -216,8 +255,13 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
+	core, err := newCore(h.Clock)
+	if err != nil {
+		return nil, err
+	}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: cfg.OIDC,
+		Ways: ways, Jobs: queue, Core: core,
 	})
 	if err != nil {
 		return nil, err
@@ -235,13 +279,13 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		return nil, err
 	}
 	return &accountsState{
-		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, base: cfg.Server.BaseURL, log: log,
-		ways: ways,
+		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, jobs: queue,
+		base: cfg.Server.BaseURL, log: log,
 	}, nil
 }
 
 // accountsLogKey returns the key the security log in db is chained
-// under, as serve loads it: with the main key from where cfg says it is,
+// under, and the keyring that seals it, as serve loads them: with the main key from where cfg says it is,
 // in creds or the state directory, the keyring it opens, and the key the
 // keyring seals, made when there is none, as on a database that pisati
 // migrate made and no pisati serve has used. A main key that Pisati
@@ -252,7 +296,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 // command is refused, as noMainKeyLine says.
 // log takes the warnings loading the main key gives.
 func accountsLogKey(ctx context.Context, h Host, db *store.Store, cfg config.Config, creds fs.FS, log *slog.Logger) (_ auth.LogKey,
-	err error,
+	_ *crypto.Keyring, err error,
 ) {
 	dir, src := cfg.Storage.StateDir, cfg.Keys.MainKey
 	if _, generated := src.(config.Generated); generated {
@@ -263,14 +307,14 @@ func accountsLogKey(ctx context.Context, h Host, db *store.Store, cfg config.Con
 			// nothing.
 			held, err := crypto.HasKeyset(ctx, db)
 			if err != nil {
-				return auth.LogKey{}, err
+				return auth.LogKey{}, nil, err
 			}
 			if held {
-				return auth.LogKey{}, explain.New(nil, "%s", noMainKeyLine)
+				return auth.LogKey{}, nil, explain.New(nil, "%s", noMainKeyLine)
 			}
 			lock, err := lockState(ctx, dir)
 			if err != nil {
-				return auth.LogKey{}, err
+				return auth.LogKey{}, nil, err
 			}
 			defer func() {
 				err = errors.Join(err, lock.Release())
@@ -279,13 +323,17 @@ func accountsLogKey(ctx context.Context, h Host, db *store.Store, cfg config.Con
 	}
 	key, origin, err := loadMainKey(ctx, src, creds, dir, log)
 	if err != nil {
-		return auth.LogKey{}, err
+		return auth.LogKey{}, nil, err
 	}
 	keyring, err := openKeyring(ctx, db, dir, src, key, origin)
 	if err != nil {
-		return auth.LogKey{}, err
+		return auth.LogKey{}, nil, err
 	}
-	return app.LoadLogKey(ctx, db, keyring, h.Rand)
+	logKey, err := app.LoadLogKey(ctx, db, keyring, h.Rand)
+	if err != nil {
+		return auth.LogKey{}, nil, err
+	}
+	return logKey, keyring, nil
 }
 
 // noMainKeyLine refuses an account command that has no main key for a
@@ -414,7 +462,7 @@ func (c userShowCmd) Run(ctx context.Context, h Host) error {
 
 // Run gives the account c names the role c names.
 func (c userRoleCmd) Run(ctx context.Context, h Host) error {
-	return withAccounts(ctx, h, func(st *accountsState) error {
+	return withQueueingAccounts(ctx, h, func(st *accountsState) error {
 		u, err := parseUsernameArg(c.Username)
 		if err != nil {
 			return err
@@ -502,7 +550,7 @@ func awaitingApproval(u account.Username) error {
 
 // Run makes the account c names the site's owner.
 func (c userTransferOwnerCmd) Run(ctx context.Context, h Host) error {
-	return withAccounts(ctx, h, func(st *accountsState) error {
+	return withQueueingAccounts(ctx, h, func(st *accountsState) error {
 		u, err := parseUsernameArg(c.Username)
 		if err != nil {
 			return err

@@ -31,17 +31,27 @@ const (
 // body it keeps as it reads it, so that the malformed field can be
 // named: a handler must not change the request it is given.
 func (s *Site) readForm(w http.ResponseWriter, r *http.Request, fields ...app.Field) (url.Values, bool) {
+	form, malformed, err := parseForm(r, fields)
+	if err != nil {
+		if httpx.RefuseTooLarge(w, r, err, s) {
+			return nil, false
+		}
+		s.WriteError(w, r, &app.Invalid{Field: malformed, Reason: app.Malformed})
+		return nil, false
+	}
+	return form, true
+}
+
+// parseForm returns the form r posts, or ParseForm's error with the
+// field it names as malformed, as readForm says. It parses a copy of r.
+func parseForm(r *http.Request, fields []app.Field) (url.Values, app.Field, error) {
 	var body bytes.Buffer
 	form := *r
 	form.Body = io.NopCloser(io.TeeReader(r.Body, &body))
 	if err := form.ParseForm(); err != nil {
-		if httpx.RefuseTooLarge(w, r, err, s) {
-			return nil, false
-		}
-		s.WriteError(w, r, &app.Invalid{Field: malformedField(body.String(), fields), Reason: app.Malformed})
-		return nil, false
+		return nil, malformedField(body.String(), fields), err
 	}
-	return form.PostForm, true
+	return form.PostForm, "", nil
 }
 
 // malformedField returns the field of the first pair in body, a form

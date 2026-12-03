@@ -221,6 +221,7 @@ func randomToken(t testing.TB) auth.Token {
 }
 
 func TestFlowKinds(t *testing.T) {
+	t.Parallel()
 	for _, k := range flowKinds {
 		if got := k.kind.String(); got != k.spelt {
 			t.Errorf("%d.String() = %q, want %q", k.kind, got, k.spelt)
@@ -251,6 +252,7 @@ func TestFlowKinds(t *testing.T) {
 }
 
 func TestFlowCookie(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		base, name string
 		secure     bool
@@ -294,6 +296,7 @@ func TestFlowCookie(t *testing.T) {
 }
 
 func TestFlowBoundToBrowser(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	if f, ok := w.load(t, tok, app.FlowSecondStep); !ok {
@@ -323,6 +326,7 @@ func TestFlowBoundToBrowser(t *testing.T) {
 }
 
 func TestFlowExpires(t *testing.T) {
+	t.Parallel()
 	for _, kind := range flowKinds {
 		t.Run(kind.spelt, func(t *testing.T) {
 			inBubble(t, func(t *testing.T, s *store.Store) {
@@ -359,6 +363,7 @@ func TestFlowExpires(t *testing.T) {
 }
 
 func TestFlowSealed(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	st := confirmedSetup(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, st)
@@ -395,6 +400,7 @@ func TestFlowSealed(t *testing.T) {
 }
 
 func TestFlowRoundTripKeepsSecrets(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	st := totpSetup(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, st)
@@ -443,6 +449,7 @@ func TestFlowRoundTripKeepsSecrets(t *testing.T) {
 // passkey's challenge beside its first factor, each come back from the
 // database as they were saved.
 func TestFlowPasskeyRoundTrip(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	signIn := &app.PasskeyState{Purpose: app.PasskeySignIn, Data: ceremonyData(t)}
 	signIn.Data.UserID = nil
@@ -485,6 +492,7 @@ func TestFlowPasskeyRoundTrip(t *testing.T) {
 // the last; a claim that no longer holds counts nothing; a state of
 // another kind is refused.
 func TestFlowFailWith(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep,
 		&app.SecondStepState{First: app.FirstPassword, Passkey: ceremonyData(t)})
@@ -520,6 +528,7 @@ func TestFlowFailWith(t *testing.T) {
 // TestFlowLiveKind: a flow's kind is read while it is live, and not once
 // it is spent or has expired, nor for a token with no flow.
 func TestFlowLiveKind(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
 	if k, live, err := w.flows.LiveKind(t.Context(), tok); err != nil || !live || k != app.FlowTOTPSetup {
@@ -542,6 +551,7 @@ func TestFlowLiveKind(t *testing.T) {
 }
 
 func TestFlowSave(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
 	if err := w.flows.Save(t.Context(), tok, &app.SecondStepState{First: app.FirstPassword}); !errors.Is(err, app.ErrFlowGone) {
@@ -579,6 +589,7 @@ func TestFlowSave(t *testing.T) {
 }
 
 func TestFlowAttempts(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	const limit = 5
@@ -678,6 +689,7 @@ func TestFlowAttempts(t *testing.T) {
 // write transaction that holds its outcome, one wins; every other waits
 // for the lock, then finds the flow spent, and counts no failure.
 func TestFlowClaimOnce(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	const submits = 8
@@ -703,6 +715,7 @@ func TestFlowClaimOnce(t *testing.T) {
 }
 
 func TestFlowSpentKept(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		k, _ := newKeyring(t, s)
 		addUsers(t, s, 1)
@@ -739,6 +752,7 @@ func TestFlowSpentKept(t *testing.T) {
 }
 
 func TestFlowReplaced(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	_, first := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	_, second := w.start(t, first, app.FlowTOTPSetup, totpSetup(t))
@@ -765,6 +779,7 @@ func TestFlowReplaced(t *testing.T) {
 }
 
 func TestFlowUser(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	c, err := w.flows.Start(t.Context(), auth.Token{}, app.FlowSecondStep, app.ForUser(2), firefoxOnMac,
 		&app.SecondStepState{First: app.FirstPassword})
@@ -790,6 +805,7 @@ func TestFlowUser(t *testing.T) {
 }
 
 func TestStartRefuses(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	second := &app.SecondStepState{First: app.FirstPassword}
 	for name, call := range map[string]func() (http.Cookie, error){
@@ -895,6 +911,7 @@ func TestStartRefuses(t *testing.T) {
 }
 
 func TestFlowLoadRefusesDamage(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	var id int64
@@ -937,6 +954,7 @@ func TestFlowLoadRefusesDamage(t *testing.T) {
 // account, kind or token no longer agrees with its sealed state, and is
 // refused, never served as a flow of theirs.
 func TestFlowRowBoundToItsState(t *testing.T) {
+	t.Parallel()
 	idOf := func(t *testing.T, w *flowWorld, tok auth.Token) int64 {
 		t.Helper()
 		d := tok.Digest()
@@ -992,6 +1010,7 @@ func TestFlowRowBoundToItsState(t *testing.T) {
 }
 
 func TestFlowSweep(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	// 501 that expire at once, past one batch of 500, and one that lives.
 	exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 501)
@@ -1018,6 +1037,7 @@ func TestFlowSweep(t *testing.T) {
 }
 
 func TestNewFlowsRefuses(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
 	base := baseURL(t, httpsBase)
@@ -1389,6 +1409,7 @@ func FuzzFlowState(f *testing.F) {
 // TestFlowFirstFactorKept: a second step's row keeps its first factor
 // beside its sealed state, and a Save keeps the two alike.
 func TestFlowFirstFactorKept(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	d := tok.Digest()
@@ -1426,6 +1447,7 @@ func TestFlowFirstFactorKept(t *testing.T) {
 // that the next step claims it again; it refuses a claim that no longer
 // holds, and a state of another kind, and changes nothing then.
 func TestFlowSaveClaimed(t *testing.T) {
+	t.Parallel()
 	w := newFlowWorld(t)
 	st := totpSetup(t)
 	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, st)

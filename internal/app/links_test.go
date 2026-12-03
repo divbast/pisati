@@ -167,6 +167,7 @@ func (w *linkWorld) resets(t *testing.T, user auth.UserID) []string {
 // token, working for 24 hours, of which the database keeps the SHA-256
 // alone. Its page names the account.
 func TestCreateWithLink(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	a, link := w.created(t, "lena", account.RoleAdmin)
 	if a.Methods != (account.Methods{}) || a.Role != account.RoleAdmin || a.State != account.StateActive {
@@ -205,6 +206,7 @@ func TestCreateWithLink(t *testing.T) {
 // the site has none; a second is a *app.Conflict wrapping ErrOwnerExists,
 // and makes neither an account nor a link.
 func TestCreateOwnerOnlyWhenNone(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	owner, _ := w.created(t, "olga", account.RoleOwner)
 	if owner.Role != account.RoleOwner {
@@ -236,6 +238,7 @@ func TestCreateOwnerOnlyWhenNone(t *testing.T) {
 // and starts a session that may only enrol, with a device cookie for the
 // browser; the operator's log tells of it, never of the token.
 func TestLinkCheckThenUse(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	a, link := w.created(t, "luca", account.RoleUser)
 	for range 2 {
@@ -269,6 +272,7 @@ func TestLinkCheckThenUse(t *testing.T) {
 // TestLinkExpires: a link works for 24 hours, to the millisecond, and is
 // dead after; the sweep then deletes it.
 func TestLinkExpires(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		w := &linkWorld{
 			enrolWorld: &enrolWorld{signInWorld: newSignInWorldOn(t, s, time.Now, newCheapVerifier(t))},
@@ -297,6 +301,7 @@ func TestLinkExpires(t *testing.T) {
 // TestNewLinkCancelsOld: an account has one link at most: a reset's link
 // kills the link before it, and a second reset the first's.
 func TestNewLinkCancelsOld(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	_, first := w.created(t, "nina", account.RoleUser)
 	second := w.reset(t, "nina", app.ResetMethods)
@@ -371,6 +376,7 @@ func (w *resetWorld) providerStepLive(t *testing.T) bool {
 // link's, which gets a device cookie, and records the reset, by the
 // operator, with no notice yet.
 func TestResetChangesNothingUntilUsed(t *testing.T) {
+	t.Parallel()
 	w := newResetWorld(t)
 	link := w.reset(t, "rae", app.ResetPassword)
 	if count(t, w.s, `SELECT count(*) FROM users WHERE id = ? AND password_hash IS NOT NULL AND totp_secret IS NOT NULL`,
@@ -449,6 +455,7 @@ func (w *resetWorld) knownDevice(t *testing.T, device app.DeviceCookie) bool {
 // operator. The link then sets a new password: its spend records no second
 // reset, and the re-enrolment raises exactly one method-changed.
 func TestResetNowClearsAtOnce(t *testing.T) {
+	t.Parallel()
 	w := newResetWorld(t)
 	link := w.resetAtOnce(t, "rae", app.ResetPassword)
 	if count(t, w.s, `SELECT count(*) FROM users WHERE id = ? AND password_hash IS NULL AND totp_secret IS NOT NULL`,
@@ -523,6 +530,7 @@ func (w *linkWorld) resetTimes(t *testing.T, user auth.UserID) ([]app.ResetKind,
 // was spent, which left nothing to remove, is recorded all the same: two
 // resets in all, each when it took effect, by the operator.
 func TestResetNowAfterASpentLink(t *testing.T) {
+	t.Parallel()
 	w := newResetWorld(t)
 	w.use(t, w.reset(t, "rae", app.ResetPassword))
 	w.clock.set(w.now().Add(time.Minute))
@@ -542,6 +550,7 @@ func TestResetNowAfterASpentLink(t *testing.T) {
 // set-up's session and its browser's device row end. The new link's spend
 // records no third reset, and the re-enrolment raises one method-changed.
 func TestResetNowStopsAnInterceptedLink(t *testing.T) {
+	t.Parallel()
 	w := newResetWorld(t)
 	link := w.reset(t, "rae", app.ResetPassword)
 	intercepted, err := w.links.Use(t.Context(), link.Token, app.Session{}, chromeOnLinux, app.DeviceCookie{})
@@ -573,6 +582,7 @@ func TestResetNowStopsAnInterceptedLink(t *testing.T) {
 // TestResetNowOfANewAccount: a reset of every method at once of an account
 // never set up, which holds nothing to remove, is recorded all the same.
 func TestResetNowOfANewAccount(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	a, _ := w.created(t, "nell", account.RoleUser)
 	link := w.resetAtOnce(t, "nell", app.ResetMethods)
@@ -589,6 +599,7 @@ func TestResetNowOfANewAccount(t *testing.T) {
 // then, ends both second steps, and is recorded once; the link leads to a
 // first method, and its finish raises exactly one method-changed.
 func TestResetNowMethods(t *testing.T) {
+	t.Parallel()
 	w := newResetWorld(t)
 	w.passkey(t, w.rae.ID)
 	w.provider(t, w.rae.ID)
@@ -626,6 +637,7 @@ func TestResetNowMethods(t *testing.T) {
 // the new password and the app's code, to a full session. The change
 // raises one notice.
 func TestResetPassword(t *testing.T) {
+	t.Parallel()
 	w := newResetWorld(t)
 	used := w.use(t, w.reset(t, "rae", app.ResetPassword))
 	v, err := w.enrol.View(w.session(t, used.Session.Value))
@@ -672,6 +684,7 @@ func isWrong(r app.Result) bool {
 // browser signs in next with the new password, which leads to the second
 // factor the account kept; and the change raises one notice.
 func TestResetPasswordBesidePasskey(t *testing.T) {
+	t.Parallel()
 	w := newResetWorld(t)
 	petra := w.account(t, "petra", account.RoleUser, account.StateActive)
 	w.password(t, petra.ID, alicePhrase)
@@ -715,6 +728,7 @@ func TestResetPasswordBesidePasskey(t *testing.T) {
 // codes set up then end the session, with a device cookie, and raise one
 // notice.
 func TestResetMethods(t *testing.T) {
+	t.Parallel()
 	w := newResetWorld(t)
 	w.passkey(t, w.rae.ID)
 	w.provider(t, w.rae.ID)
@@ -755,6 +769,7 @@ func TestResetMethods(t *testing.T) {
 // enrolment, whose finish ends the session, with no notice, as a first
 // enrolment changes nothing to warn of; the account is set up.
 func TestLinkEnrolmentSignsNoOneIn(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	a, link := w.created(t, "ines", account.RoleUser)
 	used := w.use(t, link)
@@ -777,6 +792,7 @@ func TestLinkEnrolmentSignsNoOneIn(t *testing.T) {
 // session and removes the password, so the next session proves nothing
 // it never set, and the first can take no further step.
 func TestSecondLinkSessionCannotSkipPassword(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	a, link := w.created(t, "kai", account.RoleUser)
 	first := w.use(t, link).Session.Value
@@ -803,6 +819,7 @@ func TestSecondLinkSessionCannotSkipPassword(t *testing.T) {
 // the link's account ends, so that the link's is the one session that may
 // set it up.
 func TestLinkUseEndsTheBrowsersSession(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	other := w.account(t, "otto", account.RoleUser, account.StateActive)
 	before := renewWith(t, w.sessions, other.ID, auth.MethodPasskey, firefoxOnMac).Value
@@ -827,6 +844,7 @@ func TestLinkUseEndsTheBrowsersSession(t *testing.T) {
 // TestLinkOfATurnedOffAccount: a link works only while its account is on:
 // turned off, it neither shows nor spends, and once on again it works.
 func TestLinkOfATurnedOffAccount(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	_, link := w.created(t, "tove", account.RoleUser)
 	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, username(t, "tove")); err != nil {
@@ -845,6 +863,7 @@ func TestLinkOfATurnedOffAccount(t *testing.T) {
 // to reset every method, which is allowed, each told which it is. An account turned off is
 // refused, and nothing is made for any refusal.
 func TestResetRefusedWithoutSecondFactor(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	alone := w.account(t, "pia", account.RoleUser, account.StateActive)
 	w.password(t, alone.ID, alicePhrase)
@@ -923,6 +942,7 @@ func TestResetRefusedWithoutSecondFactor(t *testing.T) {
 // app's code into a session that signs in, even of an account that holds
 // a password and an app.
 func TestLinkSessionNeverProves(t *testing.T) {
+	t.Parallel()
 	w := newResetWorld(t)
 	used := w.use(t, w.reset(t, "rae", app.ResetPassword))
 	w.password(t, w.rae.ID, newPhrase)
@@ -934,6 +954,7 @@ func TestLinkSessionNeverProves(t *testing.T) {
 // TestResetEventReadByKind: a reset's detail is read as its kind; a reset
 // with none, or with one of no kind, is an error.
 func TestResetEventReadByKind(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	a := w.account(t, "rhea", account.RoleUser, account.StateActive)
 	for _, detail := range []sql.NullString{{}, {String: "root", Valid: true}} {
@@ -958,6 +979,7 @@ func TestResetEventReadByKind(t *testing.T) {
 
 // TestNewLinksRefusesMissingDeps: each dependency missing is named.
 func TestNewLinksRefusesMissingDeps(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	full := w.linksDeps(t)
 	for name, d := range map[string]app.LinksDeps{
@@ -987,6 +1009,7 @@ func TestNewLinksRefusesMissingDeps(t *testing.T) {
 // nothing and leaves the session to go on setting the account up; from
 // any other session, or none, it is a link that does not work.
 func TestLinkPostedAgainFromItsSession(t *testing.T) {
+	t.Parallel()
 	w := newLinkWorld(t)
 	alice, link := w.created(t, "alice", account.RoleUser)
 	used := w.use(t, link)

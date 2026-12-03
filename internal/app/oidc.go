@@ -26,6 +26,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -481,11 +482,17 @@ func (o *OIDC) draw(what string) (string, error) {
 // Passkeys checks a change's, through r.Device: a wrong one is *Invalid
 // of its field with Wrong, counted, and starts nothing. The flow it starts
 // is marked as begun after it, and the callback links nothing for a flow
-// that is not. A step-up needs a
-// session of account.ScopeFull, of an account linked to the provider:
-// else *Unauthenticated or *Forbidden. A sign-in needs nothing; only it
-// takes an invite. A purpose that is none is a bug, and an error; so is a
-// random source that fails.
+// that is not. The same form sent again by r.Session, once the first
+// submit has begun its link, as Flows.begunBy finds it, begins none and
+// checks no credential, so the code the first took counts no failure: it
+// returns *GoToProvider with the first's URL and the zero http.Cookie, so
+// the browser keeps the cookie the first gave it. The throttle still
+// judges a code first: one it holds back is a *RateLimited.
+//
+// A step-up needs a session of account.ScopeFull, of an account linked
+// to the provider: else *Unauthenticated or *Forbidden. A sign-in needs
+// nothing; only it takes an invite. A purpose that is none is a bug, and
+// an error; so is a random source that fails.
 func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
 	if err := o.ready(); err != nil {
 		return nil, err
@@ -504,11 +511,24 @@ func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
 		user, _ := r.Session.User()
 		return o.authorize(ctx, r, ForUser(user), func(ctx context.Context, st *ProviderState) (http.Cookie, error) {
 			st.CredentialChecked = true
+			// The link the same form began from the browser's flow, as its
+			// first submit did: the provider is asked again as that one
+			// asked, with its state, nonce and verifier.
+			begun := func(q *storedb.Queries) (bool, error) {
+				found, ok, err := o.flows.begunBy(ctx, q, r.Session, r.Flow, FlowProvider, func(st FlowState) bool {
+					link, isLink := st.(*ProviderState)
+					return isLink && link != nil && link.Purpose == PurposeLink && link.CredentialChecked
+				})
+				if link, isLink := found.(*ProviderState); ok && isLink {
+					*st = *link
+				}
+				return ok, err
+			}
 			var c http.Cookie
-			err := changeWith(ctx, o.store, o.signIn, r.Session, pr, r.Device, nil,
-				func(q *storedb.Queries, ops *opLog, now account.Account) error {
+			err := changeOnce(ctx, o.store, o.signIn, r.Session, pr, r.Device, nil, begun,
+				func(q *storedb.Queries, ops *opLog, _ account.Account) error {
 					var err error
-					c, err = o.flows.start(ctx, q, ops, r.Flow, FlowProvider, ForUser(now.ID), r.Agent, st)
+					c, err = o.flows.startBy(ctx, q, ops, r.Flow, FlowProvider, r.Session, r.Agent, st)
 					return err
 				})
 			return c, err
@@ -1072,17 +1092,10 @@ func (o *OIDC) firstSignIn(ctx context.Context, q *storedb.Queries, at *attempt,
 	return &ChooseUsername{Flow: flow}, nil
 }
 
-// usernameFree reports whether u is a username no account has or had,
-// through q; false for the zero Username.
+// usernameFree reports whether u is a username no account or blog has
+// or had, through q; false for the zero Username.
 func usernameFree(ctx context.Context, q *storedb.Queries, u account.Username) (bool, error) {
-	if u == (account.Username{}) {
-		return false, nil
-	}
-	taken, err := q.UsernameUnavailable(ctx, u.String())
-	if err != nil {
-		return false, fmt.Errorf("whether the username is taken cannot be read from the database: %w", err)
-	}
-	return taken == 0, nil
+	return nameFree(ctx, q, blog.NameOf(u))
 }
 
 // newProviderAccount is an account a first sign-in with the provider
@@ -1137,8 +1150,13 @@ func (o *OIDC) create(ctx context.Context, q *storedb.Queries, at *attempt, set 
 		return nil, err
 	}
 	if n.mfa == account.ProviderMFAAsserted {
-		if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: o.clock().UnixMilli(), ID: int64(a.ID)}); err != nil {
+		now := o.clock()
+		if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: now.UnixMilli(), ID: int64(a.ID)}); err != nil {
 			return nil, fmt.Errorf("the account cannot be marked as set up in the database: %w", err)
+		}
+		// Active and set up at once: its first blog comes with it.
+		if err := giveFirstBlog(ctx, q, o.rnd, a, now); err != nil {
+			return nil, err
 		}
 	}
 	acct, ok, err := accountIn(ctx, q, o.accounts.ways, a.ID)

@@ -127,6 +127,17 @@
   }
 
   /*
+   * A date or time field takes focus on one of its parts, which browsers
+   * don't always match as :focus-visible: WebKit never does, Chromium not
+   * when Shift+Tab lands on its calendar button. So it shows the ring
+   * whenever focus is in it.
+   */
+  :is(input[type="date"], input[type="time"], input[type="datetime-local"]):focus-within {
+    outline: var(--focus-width) solid var(--color-accent);
+    outline-offset: var(--focus-offset);
+  }
+
+  /*
    * Selected text of every kind, muted text, links and button labels
    * among it, reads in the body colour on the selection, which keeps
    * 4.5:1 for it; each takes its own colour back once deselected. iOS
@@ -334,27 +345,22 @@
 }
 
 /*
- * Moving from page to page fades between them, where the browser can and
- * the reader has not asked for less motion. The rule is the document's,
- * not a layer's, so it sits outside them.
+ * Pisati's utilities, like its components, stop at the writer's content,
+ * so that a writer's class never takes their styles.
  */
-@media (prefers-reduced-motion: no-preference) {
-  @view-transition {
-    navigation: auto;
-  }
-}
-
 @layer utilities {
-  /*
-   * Hidden from sight but read out by a screen reader: an icon-only
-   * button's name, say. It shows again once focus lands in it.
-   */
-  .visually-hidden:not(:focus-within, :active) {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    white-space: nowrap;
-    clip-path: inset(50%);
+  @scope (:root) to (.post-body > *, .blog-description > *, .post-signature > *) {
+    /*
+     * Hidden from sight but read out by a screen reader: an icon-only
+     * button's name, say. It shows again once focus lands in it.
+     */
+    .visually-hidden:not(:focus-within, :active) {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      white-space: nowrap;
+      clip-path: inset(50%);
+    }
   }
 }

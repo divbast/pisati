@@ -149,6 +149,7 @@ func (w *manageWorld) wantSteppedUp(t *testing.T, r app.Result, user auth.UserID
 // fresh again for the window, and no fresher after; the code is taken,
 // and the browser gets a new device cookie.
 func TestStepUpPasswordTOTP(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, key, _ := w.alice(t)
 	value := w.signedIn(t, a)
@@ -195,6 +196,7 @@ func loadedPublicID(t *testing.T, w *manageWorld, value string) account.PublicID
 // app's code at a step-up: the answer is a wrong one, a failure counted,
 // the code kept for a sign-in, and the session stays stale.
 func TestStepUpRefusesRecoveryCode(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, _, codes := w.alice(t)
 	value := w.signedIn(t, a)
@@ -219,6 +221,7 @@ func TestStepUpRefusesRecoveryCode(t *testing.T) {
 // checked once each time, and the app's code is never checked after a
 // wrong password.
 func TestStepUpWrongAnswersAlike(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, key, _ := w.alice(t)
 	value := w.signedIn(t, a)
@@ -258,6 +261,7 @@ func TestStepUpWrongAnswersAlike(t *testing.T) {
 // code too, and its session stays stale; once the wait is over, the right
 // ones step up.
 func TestStepUpThrottled(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, key, _ := w.alice(t)
 	value := w.signedIn(t, a)
@@ -295,6 +299,7 @@ func TestStepUpThrottled(t *testing.T) {
 // is *app.Unauthenticated, and one that may only enrol, or only set up a
 // new second factor after a recovery, *app.Forbidden, checking nothing.
 func TestStepUpNeedsFullSession(t *testing.T) {
+	t.Parallel()
 	w := newManageWorld(t)
 	a, key, _ := w.alice(t)
 	code := codeAt(t, key, w.now()).Reveal()
@@ -322,6 +327,7 @@ func isUnauthenticated(err error) bool {
 // answered as a wrong one, its failure counted, and steps up nothing; so
 // is a sign-in's.
 func TestStepUpRefusesPasswordChangedMidway(t *testing.T) {
+	t.Parallel()
 	racing := &racingVerifier{inner: newCheapVerifier(t)}
 	w := newManageWorldWith(t, racing)
 	a, key, _ := w.alice(t)
@@ -364,6 +370,7 @@ func isNeedSecondFactor(r app.Result) bool {
 }
 
 func TestNewStepUpRefusesMissingDeps(t *testing.T) {
+	t.Parallel()
 	if _, err := app.NewStepUp(app.StepUpDeps{}); err == nil {
 		t.Error("NewStepUp with no SignIn: no error")
 	}

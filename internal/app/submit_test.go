@@ -84,6 +84,7 @@ func (w *submitWorld) submit(t *testing.T, check func(*storedb.Queries) (bool, e
 // then finds the flow spent, and counts no failure. Wrong codes each
 // count, until the limit, and the submits after it find the flow spent.
 func TestSubmitsOfOneCode(t *testing.T) {
+	t.Parallel()
 	const submits = 8
 	for _, tc := range []struct {
 		name                  string
@@ -142,6 +143,7 @@ func TestSubmitsOfOneCode(t *testing.T) {
 // then fails, as when the session cannot be saved, is not taken: the
 // transaction gives back the code, its step and the claim together.
 func TestCodeTakenOnlyWithItsOutcome(t *testing.T) {
+	t.Parallel()
 	w := newSubmitWorld(t)
 	code := codeAt(t, w.key, at)
 	errOutcome := errors.New("the session cannot be saved")

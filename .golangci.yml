@@ -64,7 +64,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/config\.SecretSource$'
         - 'github\.com/divbast/pisati/internal/jobs\.Outcome$'
         - 'github\.com/divbast/pisati/internal/core/auth\.(Verdict|SessionState)$'
-        - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|proof|Current)$'
+        - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|proof|Current)$'
     iface:
       enable:
         - identical
@@ -166,6 +166,26 @@ linters:
             - $gostd
             - github.com/divbast/pisati/internal/core
             - golang.org/x/crypto/argon2 # pure: bytes in, a key out, and its goroutines end before it returns
+            - golang.org/x/text/unicode/norm$ # pure: Unicode normalisation, for slugs and tag keys
+            - golang.org/x/text/cases$ # pure: Unicode case folding, for tag keys
+            # The render core's libraries, each pure: bytes in, bytes out
+            - github.com/yuin/goldmark/v2/ast$ # Markdown's tree, which the core walks and changes
+            - github.com/yuin/goldmark/v2/parser$ # the Markdown parser, and the inline parsers of hashtags and mentions
+            - github.com/yuin/goldmark/v2/renderer$ # the render context a node renderer takes
+            - github.com/yuin/goldmark/v2/renderer/html$ # the tree written as HTML
+            - github.com/yuin/goldmark/v2/text$ # the source's segments and values
+            - github.com/yuin/goldmark/v2/util$ # parser priorities and the buffered writer
+            - github.com/yuin/goldmark/v2/extension$ # GFM's tables, strikethrough, task lists and autolinks, footnotes and the typographer
+            - github.com/yuin/goldmark/v2/extension/ast$ # the footnote nodes, which a post's summary leaves out
+            - github.com/microcosm-cc/bluemonday$ # cleans a post's HTML by the writer's trust level
+            - golang.org/x/net/html$ # reaches style attributes before cleaning, and balances the cleaned HTML
+            - golang.org/x/net/html/atom$ # the element names x/net/html's parser compares
+            - github.com/tdewolff/parse/v2$ # the input tdewolff's CSS parser reads
+            - github.com/tdewolff/parse/v2/css$ # reads a style attribute's declarations, as a browser does
+            # chroma, which highlights fenced code: exactly these three packages
+            - github.com/alecthomas/chroma/v3$ # the token types, the lexer interface and the style the formatter takes
+            - github.com/alecthomas/chroma/v3/lexers$ # finds a fence's lexer by its language's name, alias or file extension
+            - github.com/alecthomas/chroma/v3/formatters/html$ # writes the tokens as spans with classes, never a style attribute
           deny:
             - pkg: context
               desc: the core takes no context
@@ -175,7 +195,18 @@ linters:
               desc: the core does no I/O
             - pkg: log
               desc: the core does not log
-            - pkg: net
+            # depguard matches a package by prefix, and $ ends a match, so
+            # the pure parsers under net (net/url, net/netip, net/mail)
+            # stay allowed and the packages that do I/O are named.
+            - pkg: net$
+              desc: the core does no I/O
+            - pkg: net/http
+              desc: the core does no I/O
+            - pkg: net/rpc
+              desc: the core does no I/O
+            - pkg: net/smtp
+              desc: the core does no I/O
+            - pkg: net/textproto
               desc: the core does no I/O
             - pkg: os
               desc: the core does no I/O
@@ -223,13 +254,55 @@ linters:
             - $gostd
             - github.com/divbast/pisati/internal/throttle$
             - go.uber.org/goleak
+        # internal/maths, the maths library, becomes a library of its own
+        # too, and these two rules hold it as the ones above hold
+        # internal/outbound: the standard library, goja, which runs Temml,
+        # and the four goldmark packages its extension is built from; in
+        # its tests, also its own package, goleak, goldmark's HTML
+        # renderer and the renderer package whose context a node renderer
+        # takes. The shell and tests rules leave it out, as they would
+        # refuse goja and goldmark: these two are stricter than both, and
+        # keep the shell's ban on log.
+        maths:
+          list-mode: strict
+          files:
+            - "**/internal/maths/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/dop251/goja$
+            - github.com/yuin/goldmark/v2/ast$
+            - github.com/yuin/goldmark/v2/parser$
+            - github.com/yuin/goldmark/v2/text$
+            - github.com/yuin/goldmark/v2/util$
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        maths-tests:
+          list-mode: strict
+          files:
+            - "**/internal/maths/*_test.go"
+            - "**/internal/maths/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/maths$
+            - github.com/dop251/goja$
+            - github.com/yuin/goldmark/v2/ast$
+            - github.com/yuin/goldmark/v2/parser$
+            - github.com/yuin/goldmark/v2/text$
+            - github.com/yuin/goldmark/v2/util$
+            - github.com/yuin/goldmark/v2/renderer$
+            - github.com/yuin/goldmark/v2/renderer/html$
+            - go.uber.org/goleak
         shell:
           list-mode: strict
           files:
             - $all
             - "!$test"
             - "!**/internal/core/**"
+            - "!**/internal/maths/**"
             - "!**/cmd/genicons/**"
+            - "!**/cmd/genchroma/**"
           allow:
             - $gostd
             - github.com/divbast/pisati
@@ -260,6 +333,7 @@ linters:
             # these two packages of x/text
             - golang.org/x/text/feature/plural$ # the cardinal rules, which give a count's plural form in a language
             - golang.org/x/text/language$ # the tag of each catalogue's language, which those rules are looked up by
+            - github.com/sergi/go-diff/diffmatchpatch$ # compares a version of a post with its current text, by paragraphs, then by words
             - go.opentelemetry.io/otel$ # SetErrorHandler alone, which serve sets once, so the SDK's errors reach the log
             # The OpenTelemetry SDK and its exporters, for metrics and traces
             - go.opentelemetry.io/otel/attribute
@@ -294,7 +368,9 @@ linters:
           list-mode: strict
           files:
             - $test
+            - "!**/internal/maths/**"
             - "!**/cmd/genicons/**"
+            - "!**/cmd/genchroma/**"
           allow:
             - $gostd
             - github.com/divbast/pisati
@@ -315,6 +391,9 @@ linters:
             - github.com/go-webauthn/webauthn/webauthn$ # a ceremony's data and a credential, as a flow's state and a passkey's row hold them
             - github.com/go-webauthn/webauthn/protocol$ # parses a test authenticator's response as the ceremonies do
             - github.com/coreos/go-oidc/v3/oidc/oidctest$ # the fake OIDC provider's discovery document and keys, and the ID tokens it signs, ES256
+            - github.com/tdewolff/parse/v2$ # the input tdewolff's CSS parser reads
+            - github.com/tdewolff/parse/v2/css$ # reads rewritten blog CSS back as a stylesheet, to check every rule it holds
+            - github.com/alecthomas/chroma/v3$ # reads chroma's per-match limit, which New sets
         # cmd/genicons writes Go source, and its tests check that what it
         # writes is Go, formatted. $gostd leaves out the go/ packages, so
         # these two rules allow the ones it needs, there alone. Between them
@@ -342,6 +421,36 @@ linters:
             - go/parser
             - go/token
             - github.com/divbast/pisati/cmd/genicons/internal/icongen$
+            - go.uber.org/goleak
+        # cmd/genchroma writes web/css/code.css from two of chroma's styles.
+        # These two rules allow chroma's root package, whose styles and
+        # colours it reads, and its styles package, which holds github and
+        # github-dark, there alone; the shell and tests rules leave it out,
+        # as they would refuse chroma. Between them they cover every Go file
+        # under cmd/genchroma, at any depth.
+        genchroma:
+          list-mode: strict
+          files:
+            - "**/cmd/genchroma/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/alecthomas/chroma/v3$
+            - github.com/alecthomas/chroma/v3/styles$
+            - github.com/divbast/pisati/cmd/genchroma/internal/chromagen$
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        genchroma-tests:
+          list-mode: strict
+          files:
+            - "**/cmd/genchroma/*_test.go"
+            - "**/cmd/genchroma/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/alecthomas/chroma/v3$
+            - github.com/alecthomas/chroma/v3/styles$
+            - github.com/divbast/pisati/cmd/genchroma/internal/chromagen$
             - go.uber.org/goleak
     gosec:
       excludes:

@@ -55,12 +55,13 @@ func themeNext(t *testing.T, doc *html.Node) string {
 func TestTokenPathsHidden(t *testing.T) {
 	t.Parallel()
 
-	if got := web.TokenPaths(); !slices.Equal(got, []string{"/link/{token}", "/invite/{token}"}) {
-		t.Errorf("TokenPaths() = %q, want the one-time link's and the invite's", got)
+	if got := web.TokenPaths(); !slices.Equal(got, []string{"/link/{token}", "/invite/{token}", "/share/{token}"}) {
+		t.Errorf("TokenPaths() = %q, want the one-time link's, the invite's and the share link's", got)
 	}
 	p := newPisati(t, options{})
 	for _, target := range []string{
 		"/link/" + aToken + "/more", "/link/" + aToken + "/", "/invite/" + aToken, "/%6Cink/" + aToken + "/x",
+		"/share/" + aToken,
 	} {
 		w, doc := p.page(target, http.StatusNotFound)
 		if got := w.Header().Get("Referrer-Policy"); got != "no-referrer" {
@@ -79,7 +80,9 @@ func TestTokenPathsHidden(t *testing.T) {
 	}
 	// The mux would send these to their cleaned path, the token in its
 	// Location.
-	for _, target := range []string{"/a/../link/" + aToken, "/link//" + aToken, "/./invite/" + aToken} {
+	for _, target := range []string{
+		"/a/../link/" + aToken, "/link//" + aToken, "/./invite/" + aToken, "/a/../share/" + aToken,
+	} {
 		w, _ := p.page(target, http.StatusNotFound)
 		if w.Header().Get("Location") != "" || w.Header().Get("Referrer-Policy") != "no-referrer" {
 			t.Errorf("GET %s: Location %q, Referrer-Policy %q; want the 404 page, with no-referrer", target,
@@ -115,6 +118,7 @@ func TestNoRedirectToATokenPath(t *testing.T) {
 		"/link/" + aToken, "/link/" + aToken + "?x=1", "/%6Cink/" + aToken, "/a/../link/" + aToken, "/link%2F" + aToken,
 		"/invite/" + aToken + "#top", "/link//../" + aToken, "/invite//%2E%2E/" + aToken, "/link/" + aToken + "%zz",
 		"/link%2F" + aToken + "%",
+		"/share/" + aToken, "/a/../share/" + aToken,
 	} {
 		if w := switchTheme(p, "dark", next); w.Header().Get("Location") != "/" {
 			t.Errorf("the theme switch to %q went to %q, want /", next, w.Header().Get("Location"))

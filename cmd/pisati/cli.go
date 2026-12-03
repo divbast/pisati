@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -23,9 +24,11 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/jobs"
+	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/store"
 )
 
@@ -688,12 +691,19 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 	return k, err
 }
 
-// newJobs returns the jobs Client of the database in st: River, running
-// the re-encryption of every field Pisati seals with keyring, reading h's
-// clock and random source, logging to log, and stopping within serve's
-// deadline. It queues jobs only until Run is called, as pisati keys
-// rotate's does.
-func newJobs(st *state, keyring *crypto.Keyring, h Host, log *slog.Logger) (*jobs.Client, error) {
+// newJobs returns the jobs Client of the database db: River, running
+// the re-encryption of every field Pisati seals with keyring, the jobs
+// that publish scheduled posts, and the jobs that draw posts again with
+// renderer, reading h's clock and random source, logging to log, and
+// stopping within serve's deadline. Every command that queues a job
+// builds its Client here, with the real workers, as a Client queues only
+// the kinds it has a worker for. A nil renderer leaves out the jobs that
+// draw posts again, for a command that never queues one, and so never
+// compiles Temml: pisati keys rotate. It queues jobs only until Run is
+// called, as pisati keys rotate's does.
+func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h Host, log *slog.Logger) (*jobs.Client,
+	error,
+) {
 	reencrypt, err := crypto.NewReencrypter(keyring, app.SealedFields()...)
 	if err != nil {
 		return nil, err
@@ -703,9 +713,59 @@ func newJobs(st *state, keyring *crypto.Keyring, h Host, log *slog.Logger) (*job
 		return nil, explain.Wrap(err, "Pisati cannot register the worker that runs its re-encryption jobs, which is a "+
 			"bug in Pisati")
 	}
+	publish, err := app.NewPublishWorker(db, h.Clock, log)
+	if err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, publish); err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot register the worker that publishes scheduled posts, which is a "+
+			"bug in Pisati")
+	}
+	if renderer != nil {
+		rerender, err := app.NewRerenderWorker(renderer)
+		if err != nil {
+			return nil, err
+		}
+		if err := river.AddWorkerSafely(workers, rerender); err != nil {
+			return nil, explain.Wrap(err, "Pisati cannot register the worker that draws posts again, which is a bug "+
+				"in Pisati")
+		}
+	}
 	opts := jobs.DefaultOptions()
 	opts.Drain = drain
-	return jobs.New(jobs.Deps{Store: st.db, Workers: workers, Clock: h.Clock, Rand: h.Rand, Log: log, Options: opts})
+	return jobs.New(jobs.Deps{Store: db, Workers: workers, Clock: h.Clock, Rand: h.Rand, Log: log, Options: opts})
+}
+
+// newRenderer returns the Renderer of the database db, logging to log:
+// the core's renderer, which finds maths with the maths library's parser,
+// and the maths engine, which compiles Temml once, with the default
+// bounds for this machine's processors.
+func newRenderer(db *store.Store, clock func() time.Time, log *slog.Logger) (*app.Renderer, error) {
+	engine, err := maths.NewEngine(maths.DefaultOptions(runtime.GOMAXPROCS(0)))
+	if err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot start its maths engine, which is a bug in Pisati")
+	}
+	core, err := newCore(clock)
+	if err != nil {
+		return nil, err
+	}
+	return app.NewRenderer(app.RendererDeps{Store: db, Core: core, Engine: engine, Log: log})
+}
+
+// newCore returns the core's renderer, which finds maths with the maths
+// library's parser, stamps its renders with the fingerprint of the
+// libraries this binary was built with, and measures highlighting's
+// budget by clock: its
+// parser alone, which needs no maths engine, is what an account's export
+// finds its posts' tags with.
+func newCore(clock func() time.Time) (*render.Renderer, error) {
+	core, err := render.New(render.Config{
+		MathsParser: maths.NewParser(), Clock: clock, Fingerprint: buildFingerprint(maths.TemmlSource()),
+	})
+	if err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot start its renderer, which is a bug in Pisati")
+	}
+	return core, nil
 }
 
 // mainKeyMismatch is the error, around cause, for a main key that does

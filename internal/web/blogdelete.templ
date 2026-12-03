@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// blogDeleteContent is a blog's delete page: what a deletion does, and
+// that it cannot be undone; the link to the export, offered first; then,
+// for the blog named after the account, why it stays, an alert only on
+// the answer to an attempt to delete it, and no form; for
+// any other blog, the plain form that asks for its name, what was wrong
+// with it beside the field, and the button that deletes the blog.
+templ blogDeleteContent(l msg.Lang, v blogDeleteView) {
+	<h1>{ msg.DeleteBlogTitle(l, v.name) }</h1>
+	<p>{ msg.DeleteBlogIntro(l, v.posts) }</p>
+	<p><a href={ templ.SafeURL(accountExportPath) }>{ msg.DeleteExportFirst(l) }</a></p>
+	if v.accountBlog && v.attempted {
+		<p role="alert">{ msg.AccountBlogStays(l) }</p>
+	} else if v.accountBlog {
+		<p>{ msg.AccountBlogStays(l) }</p>
+	} else {
+		<form method="post" action={ templ.SafeURL(blogHref(v.id, "/delete")) }>
+			<div>
+				<label for={ blogNameID }>{ msg.DeleteBlogConfirmLabel(l) }</label>
+				@fieldProblem(blogNameID+"-error", v.problem)
+				<input
+					id={ blogNameID }
+					name={ string(blogNameField) }
+					type="text"
+					autocomplete="off"
+					autocapitalize="none"
+					spellcheck="false"
+					required
+					if v.problem != "" {
+						aria-invalid="true"
+						aria-describedby={ blogNameID + "-error" }
+					}
+				/>
+			</div>
+			<button type="submit">{ msg.DeleteBlogButton(l) }</button>
+		</form>
+	}
+}
+
+// blogDeletedContent is the page a blog's deletion answers with: the blog
+// named name is gone, and everything in it.
+templ blogDeletedContent(l msg.Lang, name string) {
+	<h1>{ msg.BlogDeletedTitle(l, name) }</h1>
+	<p>{ msg.DeletedBody(l) }</p>
+}

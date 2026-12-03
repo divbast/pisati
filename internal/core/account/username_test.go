@@ -16,7 +16,7 @@ import (
 
 // approvedReserved is the list of reserved usernames exactly as it was
 // approved, in its own order, which is not quite Go's string order.
-const approvedReserved = `about account accounts activitypub actor admin administrator admins all anonymous api app assets atom auth authorize blog blogs callback confirm contact css dashboard delete docs draft drafts edit enrol enroll everyone export favicon feed feeds followers following fonts ftp guest healthz help here home hostmaster img inbox index indieauth info instance invite invites js link links localhost login logout mail mailer-daemon me media metrics micropub mod moderator mods new nobody nodeinfo noc noreply no-reply null oauth official oidc operator outbox owner page pages pisati post postmaster posts privacy read reader recover register root rss search security server session sessions settings setup sign-in sign-out sign-up signin signout signup site sitemap staff static status superuser support sysadmin system tag tags team terms timeline token tokens trusted undefined upload uploads user users waiting webfinger webmaster well-known www`
+const approvedReserved = `about account accounts activitypub actor admin administrator admins all anonymous api app assets atom auth authorize blog blogs callback confirm contact css dashboard delete docs draft drafts edit enrol enroll everyone export favicon feed feeds followers following fonts ftp guest healthz help here home hostmaster img inbox index indieauth info instance invite invites js link links localhost login logout mail mailer-daemon me media metrics micropub mod moderator mods new nobody nodeinfo noc noreply no-reply null oauth official oidc operator outbox owner page pages pisati post postmaster posts privacy read reader recover register root rss search security server session sessions settings setup share sign-in sign-out sign-up signin signout signup site sitemap staff static status superuser support sysadmin system tag tags team terms timeline token tokens trusted undefined upload uploads user users waiting webfinger webmaster well-known www`
 
 // wellFormed is a username's form, written out again here rather than
 // taken from the package, so that the two must agree.
@@ -61,6 +61,7 @@ func TestParseUsername(t *testing.T) {
 		{in: "Root", err: account.ErrUsernameReserved},
 		{in: "ADMIN", err: account.ErrUsernameReserved},
 		{in: "setup", err: account.ErrUsernameReserved},
+		{in: "share", err: account.ErrUsernameReserved},
 		{in: "sign-in", err: account.ErrUsernameReserved},
 		{in: "well-known", err: account.ErrUsernameReserved},
 		{in: "no-reply", err: account.ErrUsernameReserved},

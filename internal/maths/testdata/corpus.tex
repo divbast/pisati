@@ -1,0 +1,206 @@
+% SPDX-License-Identifier: AGPL-3.0-only
+% SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+%
+% One expression a line: its mode, a tab, then its TeX. Lines that
+% start with % are comments. Expression n (counting from 1, comments
+% left out) is drawn as golden/n.mathml, three digits wide.
+inline	x^2
+inline	a_i
+inline	x_i^2
+inline	e^{i\pi} + 1 = 0
+inline	\alpha + \beta = \gamma
+inline	\Gamma(n) = (n-1)!
+inline	a \le b \ge c \ne d
+inline	\infty
+inline	\pm 1
+inline	x \in A \subseteq B
+inline	\forall x \exists y
+inline	\neg p \land q \lor r
+inline	f \circ g
+inline	\nabla \cdot \vec{E}
+inline	\partial_t u
+inline	\mathbb{R}^n
+inline	\mathcal{L}
+inline	\mathscr{F}
+inline	\mathfrak{g}
+inline	\mathrm{d}x
+inline	\mathbf{v}
+inline	\mathit{diff}
+inline	\mathsf{T}
+inline	\mathtt{code}
+inline	\boldsymbol{\alpha}
+inline	\boldsymbol{+}
+inline	\pmb{x}
+inline	\frac{a}{b}
+display	\frac{1}{1+\frac{1}{x}}
+inline	\tfrac{1}{2}
+display	\dfrac{a}{b}
+inline	\frac34
+inline	\binom{n}{k}
+display	\dbinom{n}{k}
+inline	x^{\frac{1}{2}}
+inline	\sqrt{2}
+inline	\sqrt[3]{x}
+display	\sqrt{1+\sqrt{1+\sqrt{x}}}
+display	x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+display	\sum_{i=1}^{n} i = \frac{n(n+1)}{2}
+display	\prod_{k=1}^{\infty} \left(1 - \frac{1}{p_k^s}\right)
+display	\int_0^1 x^2 \, dx = \frac{1}{3}
+display	\iint_D f \, dA
+display	\oint_C \mathbf{F} \cdot d\mathbf{r}
+display	\lim_{x \to 0} \frac{\sin x}{x} = 1
+inline	\lim\limits_{n\to\infty} a_n
+display	\int_{-\infty}^{\infty} e^{-x^2} \, dx = \sqrt{\pi}
+display	\begin{matrix} a & b \\ c & d \end{matrix}
+display	\begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix}
+display	\begin{bmatrix} a & b \\ c & d \end{bmatrix}
+display	\begin{vmatrix} a & b \\ c & d \end{vmatrix}
+display	\begin{Vmatrix} x \end{Vmatrix}
+display	\begin{Bmatrix} 1 \end{Bmatrix}
+inline	\begin{smallmatrix} a & b \\ c & d \end{smallmatrix}
+display	\begin{array}{c|c} a & b \\ \hline c & d \end{array}
+display	\begin{array}{lcr} 1 & 2 & 3 \end{array}
+display	|x| = \begin{cases} x & x \ge 0 \\ -x & x < 0 \end{cases}
+display	\begin{dcases} a & b \end{dcases}
+display	\begin{rcases} a & b \end{rcases}
+display	\begin{aligned} a &= b + c \\ &= d \end{aligned}
+display	\begin{align} a &= b \\ c &= d \end{align}
+display	\begin{align*} a &= b \end{align*}
+display	\begin{gather} a \\ b \end{gather}
+display	\begin{gathered} a \\ b \end{gathered}
+display	\begin{alignat}{2} a &= b & c &= d \end{alignat}
+display	\begin{equation} E = mc^2 \end{equation}
+display	\begin{split} a &= b \\ &= c \end{split}
+display	\begin{multline} a + b \\ = c \end{multline}
+display	\begin{CD} A @>a>> B \\ @VbVV @VVcV \\ C @>>d> D \end{CD}
+display	E = mc^2 \tag{1}
+display	a = b \tag*{$\ast$}
+display	\begin{align} a &= b \notag \\ c &= d \end{align}
+inline	\boxed{x^2}
+inline	\fbox{text}
+inline	\cancel{x}
+inline	\bcancel{y}
+inline	\xcancel{z}
+inline	\cancelto{0}{x}
+inline	\sout{abc}
+inline	\color{red}{x}
+inline	\color{#0a0}{y} z
+inline	\textcolor{blue}{w}
+inline	\colorbox{yellow}{a}
+inline	\fcolorbox{red}{yellow}{b}
+inline	\ce{H2O}
+inline	\ce{CO2 + C -> 2 CO}
+inline	\ce{Hg^2+ ->[I-] HgI2}
+inline	\ce{^{227}_{90}Th+}
+inline	\pu{123 kJ/mol}
+inline	\ce{A <=> B}
+inline	\bra{\psi}
+inline	\ket{\phi}
+inline	\braket{\phi|\psi}
+inline	\dv{f}{x}
+inline	\pdv{f}{x}
+inline	\abs{x}
+inline	\norm{v}
+inline	\grad f
+inline	\curl \vb{A}
+inline	\expval{A}
+inline	\N
+inline	\R
+inline	\Z
+inline	\Complex
+inline	\Reals
+inline	\infin
+inline	\sgn x
+inline	\Alpha
+inline	\hat{x}
+inline	\widehat{abc}
+inline	\tilde{a}
+inline	\widetilde{xyz}
+inline	\bar{x}
+inline	\overline{AB}
+inline	\underline{x}
+inline	\vec{v}
+inline	\overrightarrow{AB}
+inline	\overleftarrow{CD}
+inline	\overleftrightarrow{EF}
+inline	\dot{x} \ddot{y}
+inline	\acute{e} \grave{a}
+inline	\breve{u} \check{c}
+display	\underbrace{a + b + c}_{3}
+display	\overbrace{x + y}^{2}
+inline	\operatorname{argmax}_x f(x)
+inline	\operatorname*{lim\,sup}_{n} a_n
+inline	\sin x + \cos y + \tan z
+inline	\log_2 n
+inline	\exp(x)
+inline	\det A
+inline	\max(a, b)
+inline	\mathllap{x}y
+inline	\mathrlap{x}y
+inline	\mathclap{x}y
+inline	a\!b
+inline	a\,b\:c\;d
+inline	a\quad b\qquad c
+inline	a\enspace b \thinspace c
+inline	\hspace{1em} x
+inline	\kern1em x
+inline	\mkern18mu x
+inline	\phantom{x}y
+inline	\hphantom{x}y
+inline	\vphantom{x}y
+inline	\smash{x}
+inline	\xrightarrow{f}
+inline	\xleftarrow[g]{h}
+inline	\stackrel{!}{=}
+inline	\overset{a}{b}
+inline	\underset{c}{d}
+inline	\left( \frac{a}{b} \right)
+inline	\left\{ x \right\}
+inline	\left. \frac{df}{dx} \right|_{x=0}
+inline	\bigl( x \bigr)
+inline	\Bigg[ y \Bigg]
+inline	\langle x \rangle
+inline	\lfloor x \rfloor
+inline	\lceil y \rceil
+inline	\text{if } x > 0
+inline	\textbf{bold} \textit{it}
+inline	\textrm{rm} \textsf{sf} \texttt{tt}
+inline	\mathrm{x}_{\text{max}}
+inline	\displaystyle \sum_i x_i
+inline	\scriptstyle a
+inline	\rightarrow \Rightarrow \leftrightarrow \mapsto
+inline	\to \gets \iff \implies
+inline	\cdots \ldots \vdots \ddots
+inline	\times \div \cdot \ast
+inline	\cup \cap \setminus \emptyset
+inline	\approx \sim \simeq \equiv \propto
+inline	\perp \parallel \angle
+inline	\hbar \ell \Re \Im \aleph
+inline	\prime f'(x) f''(x)
+inline	x^\prime
+inline	a \bmod b
+inline	a \pmod{n}
+inline	\gcd(a, b)
+inline	\not= \nleq \nsubseteq
+inline	\mathring{A}
+inline	\%
+inline	\$ \# \& \_
+inline	\{ a \}
+inline	\char"263A
+inline	\char"1D4D7
+inline	\text{😀}
+inline	𝑓(𝑥)=𝔼[𝑋]+𝒜
+inline	𝔸 \in 𝕏
+inline	\text{naïve café}
+inline	α + β
+inline	\newcommand{\RR}{\mathbb{R}}\RR^2
+inline	\def\foo{x}\foo
+inline	\rule{1em}{2pt}
+inline	\raisebox{0.5em}{x}
+inline	\mspace{18mu} x
+inline	\mspace{-3mu}
+inline	\verb|a+b|
+inline	\mathbin{x}
+inline	\rule[-0.5ex]{1em}{1em}
+inline	\raisebox{20em}{x}
+inline	\lower{200pt}{x}

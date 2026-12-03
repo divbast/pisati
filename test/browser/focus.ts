@@ -21,7 +21,7 @@ export function nextKey(browserName: string): string {
  * Fails unless item, which has focus, shows it: the browser matches it as
  * :focus-visible, and draws its outline, as base.css gives one.
  */
-async function expectFocusShown(item: Locator): Promise<void> {
+export async function expectFocusShown(item: Locator): Promise<void> {
   const shown = await item.evaluate((element) => {
     const style = getComputedStyle(element);
     return {

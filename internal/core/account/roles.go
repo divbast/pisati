@@ -119,6 +119,13 @@ func (r Role) String() string {
 	return ""
 }
 
+// Roles returns every Role, from the fewest rights to the most: user,
+// trusted, admin, owner. The slice is new on each call, so a caller may
+// change it.
+func Roles() []Role {
+	return []Role{RoleUser, RoleTrusted, RoleAdmin, RoleOwner}
+}
+
 // ParseRole returns the Role that String spells as s, or an error wrapping
 // ErrInvalid for any other s, "" included. Its errors never repeat s.
 func ParseRole(s string) (Role, error) {

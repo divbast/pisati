@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// historyContent is a post's history: how many saved versions are kept;
+// that it has none yet, or its versions, the newest first, each named by its role and when it was
+// kept, with a link to its comparison with the current text, which that
+// name describes; and a link back to the pad.
+templ historyContent(l msg.Lang, v historyView) {
+	<h1>{ v.heading }</h1>
+	<p>{ v.kept }</p>
+	if len(v.items) == 0 {
+		<p>{ msg.NothingHere(l) }</p>
+	} else {
+		<ol>
+			for _, item := range v.items {
+				<li>
+					<span id={ item.id }>{ item.label }</span>
+					<a href={ templ.SafeURL(item.compare) } aria-describedby={ item.id }>{ msg.CompareLink(l) }</a>
+				</li>
+			}
+		</ol>
+	}
+	<p><a href={ templ.SafeURL(v.pad) }>{ msg.BackToEditing(l) }</a></p>
+}

@@ -126,6 +126,26 @@ var messages = map[string]func(msg.Lang) string{
 	"DeleteOwner":           msg.DeleteOwner,
 	"DeletedTitle":          msg.DeletedTitle,
 	"DeletedBody":           msg.DeletedBody,
+	"PreviewDraft":          msg.PreviewDraft,
+	"PreviewChanges":        msg.PreviewChanges,
+	"PreviewShared":         msg.PreviewShared,
+	"BackToEditing":         msg.BackToEditing,
+	"ShareDeadBody":         msg.ShareDeadBody,
+	"Untitled":              msg.Untitled,
+	"Saving":                msg.Saving,
+	"KeptOffline":           msg.KeptOffline,
+	"OtherTab":              msg.OtherTab,
+	"NewerElsewhere":        msg.NewerElsewhere,
+	"NotSavedYet":           msg.NotSavedYet,
+	"NewPostKept":           msg.NewPostKept,
+	"UseItButton":           msg.UseItButton,
+	"DiscardItButton":       msg.DiscardItButton,
+	"CompareLink":           msg.CompareLink,
+	"DiffRemoved":           msg.DiffRemoved,
+	"DiffAdded":             msg.DiffAdded,
+	"NoChanges":             msg.NoChanges,
+	"RestoreButton":         msg.RestoreButton,
+	"RestoreHint":           msg.RestoreHint,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -697,6 +717,8 @@ func TestLogTextsApproved(t *testing.T) {
 		"EventBecameOwner":                 {msg.EventBecameOwner(en), "Became the site's owner"},
 		"EventGaveOwnership":               {msg.EventGaveOwnership(en), "Gave the site's ownership away"},
 		"EventApproved":                    {msg.EventApproved(en), "Application approved"},
+		"EventShareMade":                   {msg.EventShareMade(en), "Share link made for a draft"},
+		"EventShareWithdrawn":              {msg.EventShareWithdrawn(en), "Share link withdrawn"},
 		"EventCreated":                     {msg.EventCreated(en), "Account created"},
 		"ByYou":                            {msg.ByYou(en), "by you"},
 		"ByOperator":                       {msg.ByOperator(en), "by the site's operator, with the command line"},
@@ -734,6 +756,35 @@ func TestProviderTextsApproved(t *testing.T) {
 	}
 }
 
+// TestExportReadme: the export page's intro and the export's README are
+// the approved texts exactly: the README says what account.json holds,
+// and what the folder blogs holds, a folder for each blog with its
+// settings, its CSS and a Markdown file for each post and page.
+func TestExportReadme(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	const intro = "Download a file with your account's details, sessions, security log, blogs and posts. It holds no " +
+		"passwords, codes or keys."
+	if got := msg.ExportIntro(en); got != intro {
+		t.Errorf("ExportIntro = %q, want %q", got, intro)
+	}
+	const readme = "This export holds account.json, this README and a folder, blogs. account.json has your account's " +
+		"username, public ID, role and state, when it was made, the note you wrote when you applied, the names and " +
+		"dates of your passkeys, the provider you sign in with and when you linked it, the invites you made that are " +
+		"still open, your sessions and your security log, with the sign-in method each change was about. " +
+		"security_log_intact says whether your security log is still as Pisati wrote it. It holds no passwords, " +
+		"codes or keys. blogs has a folder for each of your blogs. In it, blog.json has the blog's settings, without " +
+		"its password, and style.css its custom CSS. Its posts are in posts and its pages in pages, one Markdown " +
+		"file each, in every state: draft, scheduled and published. Each file starts with a block between two --- " +
+		"lines, which gives its title, address, kind, state, date, when it was first published, tags, language, " +
+		"direction and font. Old versions and share links aren't included. When a post has changes you haven't " +
+		"published, the published text is in a second file ending .published.md (or .scheduled.md). Times are in UTC."
+	if got := msg.ExportReadme(en); got != readme {
+		t.Errorf("ExportReadme = %q, want %q", got, readme)
+	}
+}
+
 func TestExportAndDeletionTextsApproved(t *testing.T) {
 	t.Parallel()
 
@@ -743,19 +794,7 @@ func TestExportAndDeletionTextsApproved(t *testing.T) {
 		"DeleteLink":     {msg.DeleteLink(en), "Delete your account"},
 		"ExportTitle":    {msg.ExportTitle(en), "Export your data"},
 		"DownloadButton": {msg.DownloadButton(en), "Download"},
-		"ExportIntro": {
-			msg.ExportIntro(en),
-			"Download a file with your account's details, sessions and security log. It holds no passwords, codes or keys.",
-		},
-		"ExportReadme": {
-			msg.ExportReadme(en),
-			"This export holds two files. account.json has your account's username, public ID, role and state, when it " +
-				"was made, the note you wrote when you applied, the names and dates of your passkeys, the provider you " +
-				"sign in with and when you linked it, the invites you made that are still open, your sessions and your " +
-				"security log, with the sign-in method each change was about. security_log_intact says whether your " +
-				"security log is still as Pisati wrote it. It holds no passwords, codes or keys. Times are in UTC.",
-		},
-		"DeleteTitle": {msg.DeleteTitle(en), "Delete your account"},
+		"DeleteTitle":    {msg.DeleteTitle(en), "Delete your account"},
 		"DeleteIntro": {
 			msg.DeleteIntro(en),
 			"This deletes your account and everything in it, at once. It can't be undone. Your username stays " +
@@ -771,6 +810,301 @@ func TestExportAndDeletionTextsApproved(t *testing.T) {
 		},
 		"DeletedTitle": {msg.DeletedTitle(en), "Your account is deleted"},
 		"DeletedBody":  {msg.DeletedBody(en), "Everything in it is gone."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+func TestPreviewTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	sydney, err := time.LoadLocation("Australia/Sydney")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 14:05 UTC on the 26th is past midnight on the 27th in Sydney.
+	at := time.Date(2026, 11, 26, 14, 5, 0, 0, time.UTC)
+	for name, c := range map[string]struct{ got, want string }{
+		"PreviewDraft":   {msg.PreviewDraft(en), "This is a preview. Only you can see it."},
+		"PreviewChanges": {msg.PreviewChanges(en), "This is a preview of your latest changes. Readers still see the published version."},
+		"PreviewShared":  {msg.PreviewShared(en), "This is a draft, shared with you before it's published."},
+		"BackToEditing":  {msg.BackToEditing(en), "Back to editing"},
+		"MathsFailed(1)": {msg.MathsFailed(en, 1), "1 maths expression couldn't be drawn. They're shown as TeX."},
+		"MathsFailed(3)": {msg.MathsFailed(en, 3), "3 maths expressions couldn't be drawn. They're shown as TeX."},
+		"PostDate UTC":   {msg.PostDate(en, at), "26 November 2026"},
+		"PostDate zone":  {msg.PostDate(en, at.In(sydney)), "27 November 2026"},
+		"ShareDeadBody":  {msg.ShareDeadBody(en), "Ask the person who gave it to you for a new one."},
+		"Untitled":       {msg.Untitled(en), "Untitled"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestBlogPageTextsApproved: the lines of the writer's blog pages, as the
+// approved table words them.
+func TestBlogPageTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	sydney, err := time.LoadLocation("Australia/Sydney")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 11, 26, 3, 5, 0, 0, time.UTC)
+	for name, c := range map[string]struct{ got, want string }{
+		"BlogsLink":              {msg.BlogsLink(en), "Your blogs"},
+		"BlogsTitle":             {msg.BlogsTitle(en), "Your blogs"},
+		"BlogPostCount(1)":       {msg.BlogPostCount(en, 1), "1 post"},
+		"BlogPostCount(0)":       {msg.BlogPostCount(en, 0), "0 posts"},
+		"BlogPostCount(12)":      {msg.BlogPostCount(en, 12), "12 posts"},
+		"NoBlogs":                {msg.NoBlogs(en), "You don't have a blog yet."},
+		"NewBlogHeading":         {msg.NewBlogHeading(en), "Make a new blog"},
+		"BlogNameLabel":          {msg.BlogNameLabel(en), "Blog name"},
+		"BlogNameFixed":          {msg.BlogNameFixed(en), "The name is part of the blog's address. It can't be changed later."},
+		"BlogNameTaken":          {msg.BlogNameTaken(en), "That name is taken. Choose another."},
+		"BlogNameReserved":       {msg.BlogNameReserved(en), "That name is reserved. Choose another."},
+		"BlogLimit(1)":           {msg.BlogLimit(en, 1), "You have 1 blog, as many as this site allows."},
+		"BlogLimit(3)":           {msg.BlogLimit(en, 3), "You have 3 blogs, as many as this site allows."},
+		"MakeBlogButton":         {msg.MakeBlogButton(en), "Make the blog"},
+		"SettingsLink":           {msg.SettingsLink(en), "Settings"},
+		"PostsLink":              {msg.PostsLink(en), "Posts"},
+		"BlogSettingsTitle":      {msg.BlogSettingsTitle(en, "Notes"), "Settings for Notes"},
+		"BlogTitleLabel":         {msg.BlogTitleLabel(en), "Title"},
+		"BlogTitleLength":        {msg.BlogTitleLength(en), "Use 1 to 100 characters."},
+		"BlogTitleForm":          {msg.BlogTitleForm(en), "The title must be one line of plain text."},
+		"BlogDescriptionLabel":   {msg.BlogDescriptionLabel(en), "Description"},
+		"BlogDescriptionHint":    {msg.BlogDescriptionHint(en), "A line or two about the blog. Markdown works for links and emphasis."},
+		"DescriptionTooLong":     {msg.DescriptionTooLong(en), "The description can be at most 300 characters."},
+		"VisibilityLabel":        {msg.VisibilityLabel(en), "Who can read it"},
+		"VisibilityPublic":       {msg.VisibilityPublic(en), "Public: anyone can read it, and it's listed on this site."},
+		"VisibilityUnlisted":     {msg.VisibilityUnlisted(en), "Unlisted: anyone with the address can read it. It isn't listed."},
+		"VisibilityPrivate":      {msg.VisibilityPrivate(en), "Private: only you, when you're signed in."},
+		"Visibility (password)":  {msg.VisibilityPassword(en), "Password: readers type a password you choose."},
+		"BlogPasswordLabel":      {msg.BlogPasswordLabel(en), "Blog password"},
+		"BlogPasswordHint":       {msg.BlogPasswordHint(en), "At least 15 characters. Give it only to the people you want to read the blog."},
+		"BlogPasswordKept":       {msg.BlogPasswordKept(en), "Leave this empty to keep the current password."},
+		"BlogPasswordRequired":   {msg.BlogPasswordRequired(en), "A blog that asks for a password needs one. Choose it here."},
+		"FormatLabel":            {msg.FormatLabel(en), "Layout"},
+		"FormatBlog":             {msg.FormatBlog(en), "Blog: newest posts first, with dates"},
+		"FormatNovel":            {msg.FormatNovel(en), "Novel: oldest posts first, without dates"},
+		"FormatNotebook":         {msg.FormatNotebook(en), "Notebook: newest posts first, without dates"},
+		"PostLanguageLabel":      {msg.PostLanguageLabel(en), "Language of new posts"},
+		"LanguageHint":           {msg.LanguageHint(en), "A language tag, such as en, fa or pt-BR."},
+		"LanguageMalformed":      {msg.LanguageMalformed(en), "Use a language tag, such as en, fa or pt-BR."},
+		"DirectionLabel":         {msg.DirectionLabel(en), "Writing direction"},
+		"DirAuto":                {msg.DirAuto(en), "Automatic"},
+		"DirLTR":                 {msg.DirLTR(en), "Left to right"},
+		"DirRTL":                 {msg.DirRTL(en), "Right to left"},
+		"TimeZoneLabel":          {msg.TimeZoneLabel(en), "Time zone"},
+		"TimeZoneHint":           {msg.TimeZoneHint(en), "Scheduled posts use it. For example: Australia/Sydney, Europe/Zagreb or UTC."},
+		"TimeZoneUnknown":        {msg.TimeZoneUnknown(en), "That isn't a time zone this site knows. Use a name such as Europe/Zagreb."},
+		"MathsLabel":             {msg.MathsLabel(en), "Draw maths written as $…$ and $$…$$"},
+		"MathsHint":              {msg.MathsHint(en), `When this is on, write \$ for a dollar sign.`},
+		"SignatureLabel":         {msg.SignatureLabel(en), "Signature"},
+		"SignatureHint":          {msg.SignatureHint(en), "Shown under each post, but not on pages. Markdown works here. Put <!--nosig--> in a post to leave it out there."},
+		"SignatureTooLong":       {msg.SignatureTooLong(en), "The signature can be at most 2,000 characters."},
+		"LookHeading":            {msg.LookHeading(en), "How it looks"},
+		"AccentLabel":            {msg.AccentLabel(en), "Accent colour"},
+		"AccentHint":             {msg.AccentHint(en), "A hue from 0 to 359. 250 is blue."},
+		"AccentOutOfRange":       {msg.AccentOutOfRange(en), "Use a whole number from 0 to 359."},
+		"WidthLabel":             {msg.WidthLabel(en), "Text width"},
+		"WidthNarrow":            {msg.WidthNarrow(en), "Narrow"},
+		"WidthMedium":            {msg.WidthMedium(en), "Medium"},
+		"WidthWide":              {msg.WidthWide(en), "Wide"},
+		"SchemeLabel":            {msg.SchemeLabel(en), "Colours"},
+		"SchemeSystem":           {msg.SchemeSystem(en), "Follow the reader's device"},
+		"SchemeLight":            {msg.SchemeLight(en), "Light"},
+		"SchemeDark":             {msg.SchemeDark(en), "Dark"},
+		"VerificationLabel":      {msg.VerificationLabel(en), "Verification link"},
+		"VerificationHint":       {msg.VerificationHint(en), "The https address of a profile of yours that links back to this blog, such as a Mastodon profile."},
+		"VerificationMalformed":  {msg.VerificationMalformed(en), "Use an https address, such as https://mastodon.example/@you."},
+		"SaveSettingsButton":     {msg.SaveSettingsButton(en), "Save settings"},
+		"Saved":                  {msg.Saved(en), "Saved."},
+		"CSSHeading":             {msg.CSSHeading(en), "Custom CSS"},
+		"CSSHintSafe":            {msg.CSSHintSafe(en), "It styles this blog's pages only. url(), @import and @property are taken out."},
+		"CSSHintRich":            {msg.CSSHintRich(en), "It styles this blog's pages only. url() may load https addresses. @import and @property are taken out."},
+		"CSSUnreadable":          {msg.CSSUnreadable(en, 7), "The CSS can't be read at line 7. Fix it and save again."},
+		"CSSTooLong":             {msg.CSSTooLong(en), "The CSS is too long. It can be at most 64 KB."},
+		"SaveCSSButton":          {msg.SaveCSSButton(en), "Save CSS"},
+		"DeleteBlogLink":         {msg.DeleteBlogLink(en), "Delete this blog"},
+		"DeleteBlogTitle":        {msg.DeleteBlogTitle(en, "notes"), "Delete the blog notes"},
+		"DeleteBlogIntro(1)":     {msg.DeleteBlogIntro(en, 1), "This deletes the blog and its 1 post and page, at once. It can't be undone. Its name stays reserved, and no one can use it again."},
+		"DeleteBlogIntro(4)":     {msg.DeleteBlogIntro(en, 4), "This deletes the blog and its 4 posts and pages, at once. It can't be undone. Its name stays reserved, and no one can use it again."},
+		"DeleteBlogConfirmLabel": {msg.DeleteBlogConfirmLabel(en), "Type the blog's name to confirm"},
+		"DeleteBlogButton":       {msg.DeleteBlogButton(en), "Delete this blog"},
+		"DeleteBlogMismatch":     {msg.DeleteBlogMismatch(en), "That isn't this blog's name."},
+		"AccountBlogStays":       {msg.AccountBlogStays(en), "This blog has your username, so it goes only when your account is deleted."},
+		"BlogDeletedTitle":       {msg.BlogDeletedTitle(en, "notes"), "The blog notes is deleted"},
+		"NewPostButton":          {msg.NewPostButton(en), "New post"},
+		"DraftsHeading":          {msg.DraftsHeading(en), "Drafts"},
+		"ScheduledHeading":       {msg.ScheduledHeading(en), "Scheduled"},
+		"PublishedHeading":       {msg.PublishedHeading(en), "Published"},
+		"PagesHeading":           {msg.PagesHeading(en), "Pages"},
+		"NothingHere":            {msg.NothingHere(en), "Nothing here yet."},
+		"PostSavedOn":            {msg.PostSavedOn(en, "D"), "Last saved D"},
+		"PostPublishedOn":        {msg.PostPublishedOn(en, "D"), "Published D"},
+		"PostScheduledFor":       {msg.PostScheduledFor(en, "D"), "Scheduled for D"},
+		"PostOverdue":            {msg.PostOverdue(en, "D"), "Its time, D, passed while your account was turned off. Publish it, or set a new time."},
+		"PostHasChanges":         {msg.PostHasChanges(en), "Has changes that aren't published"},
+		"EditLink":               {msg.EditLink(en), "Edit"},
+		"PreviewLink":            {msg.PreviewLink(en), "Preview"},
+		// A scheduled time is shown in its blog's zone, named.
+		"DateTimeIn zone": {msg.DateTimeIn(en, at.In(sydney)), "26 November 2026, 14:05 (Australia/Sydney)"},
+		"DateTimeIn UTC":  {msg.DateTimeIn(en, at), "26 November 2026, 03:05 (UTC)"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestPadTextsApproved: the lines of the pad, the page of two versions,
+// a post's deletion and its share link, as the approved table words them.
+func TestPadTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"PadNewTitle":         {msg.PadNewTitle(en), "New post"},
+		"PadEditTitle":        {msg.PadEditTitle(en, "Notes"), "Edit Notes"},
+		"TitleLabel":          {msg.TitleLabel(en), "Title"},
+		"TitleHint":           {msg.TitleHint(en), "Optional."},
+		"PostTitleTooLong":    {msg.PostTitleTooLong(en), "The title can be at most 200 characters, on one line."},
+		"TextLabel":           {msg.TextLabel(en), "Text"},
+		"TextHint":            {msg.TextHint(en), "Markdown works here."},
+		"PostTextTooLong":     {msg.PostTextTooLong(en), "The text is too long. It can be at most 256 KB."},
+		"PostSettingsHeading": {msg.PostSettingsHeading(en), "Post settings"},
+		"BlogLabel":           {msg.BlogLabel(en), "Blog"},
+		"KindLabel":           {msg.KindLabel(en), "Kind"},
+		"KindPost":            {msg.KindPost(en), "Post: shown in the blog's stream"},
+		"KindPage":            {msg.KindPage(en), "Page: shown in the blog's menu"},
+		"MenuPlaceLabel":      {msg.MenuPlaceLabel(en), "Place in the menu"},
+		"MenuPlaceRange":      {msg.MenuPlaceRange(en), "Use a whole number from 1 to 50."},
+		"FontLabel":           {msg.FontLabel(en), "Font"},
+		"FontSerif":           {msg.FontSerif(en), "Serif"},
+		"FontSans":            {msg.FontSans(en), "Sans serif"},
+		"FontMono":            {msg.FontMono(en), "Monospace"},
+		"FontWrap":            {msg.FontWrap(en), "Monospace, wrapped"},
+		"FontCode":            {msg.FontCode(en), "Code"},
+		"LanguageLabel":       {msg.LanguageLabel(en), "Language"},
+		"SlugLabel":           {msg.SlugLabel(en), "Address"},
+		"SlugHint":            {msg.SlugHint(en, "https://blog.example.org/notes/"), "The end of the post's address, after https://blog.example.org/notes/. Leave it empty to make one from the title."},
+		"SlugTaken":           {msg.SlugTaken(en), "Another post in this blog uses that address. Choose another."},
+		"SlugReserved":        {msg.SlugReserved(en), "The blog itself uses that address. Choose another."},
+		"SlugEmpty":           {msg.SlugEmpty(en), "That address has no letters or digits."},
+		"DateLabel":           {msg.DateLabel(en), "Date"},
+		"DateHint":            {msg.DateHint(en, "Australia/Sydney"), "Optional, in Australia/Sydney. A future date schedules the post; a past one backdates it."},
+		"DateMalformed":       {msg.DateMalformed(en), "Use a date and time, such as 2026-12-24 18:30."},
+		"TimeSkipped":         {msg.TimeSkipped(en, "Europe/Zagreb"), "That time doesn't exist in Europe/Zagreb, because the clocks change then. Choose another."},
+		"PagesLimit(50)":      {msg.PagesLimit(en, 50), "A blog can have at most 50 pages."},
+		"PagesLimit(1)":       {msg.PagesLimit(en, 1), "A blog can have at most 1 page."},
+		"PostsLimit(10000)":   {msg.PostsLimit(en, 10_000), "A blog can have at most 10,000 posts and pages."},
+		"PostsLimit(1)":       {msg.PostsLimit(en, 1), "A blog can have at most 1 post and page."},
+		"SaveButton":          {msg.SaveButton(en), "Save"},
+		"PreviewButton":       {msg.PreviewButton(en), "Preview"},
+		"PublishButton":       {msg.PublishButton(en), "Publish"},
+		"ScheduleButton":      {msg.ScheduleButton(en), "Schedule"},
+		"UpdateButton":        {msg.UpdateButton(en), "Update"},
+		"UnpublishButton":     {msg.UnpublishButton(en), "Unpublish"},
+		"UnscheduleButton":    {msg.UnscheduleButton(en), "Cancel the schedule"},
+		"HistoryLink":         {msg.HistoryLink(en), "History"},
+		"ShareLinkLink":       {msg.ShareLinkLink(en), "Share link"},
+		"DeletePostLink":      {msg.DeletePostLink(en), "Delete"},
+		"SavedAt":             {msg.SavedAt(en, "D"), "Saved D"},
+		"TwoVersionsTitle":    {msg.TwoVersionsTitle(en), "Two versions of this post"},
+		"TwoVersionsIntro":    {msg.TwoVersionsIntro(en), "It was saved somewhere else after you started editing here. Choose which text to keep."},
+		"ConflictTheirs":      {msg.ConflictTheirs(en, "D"), "Saved elsewhere, D"},
+		"ConflictYours":       {msg.ConflictYours(en), "Yours, from this page"},
+		"KeepMineButton":      {msg.KeepMineButton(en), "Keep mine"},
+		"KeepTheirsButton":    {msg.KeepTheirsButton(en), "Keep the other one"},
+		"Saving":              {msg.Saving(en), "Saving…"},
+		"KeptOffline":         {msg.KeptOffline(en), "You're offline. Your text is kept in this browser, and is sent when you're back online."},
+		"OtherTab":            {msg.OtherTab(en), "This post is open in another tab too. Saving in both can lead to two versions."},
+		"NewerElsewhere":      {msg.NewerElsewhere(en), "A newer version was saved in another tab or on another device."},
+		"NotSavedYet":         {msg.NotSavedYet(en), "Your text couldn't be saved just now. It's kept in this browser, and saving will be tried again."},
+		"NewPostKept":         {msg.NewPostKept(en), "This browser kept a new post you hadn't saved."},
+		"UseItButton":         {msg.UseItButton(en), "Use it"},
+		"DiscardItButton":     {msg.DiscardItButton(en), "Discard it"},
+		"WordCount(1)":        {msg.WordCount(en, 1), "1 word"},
+		"WordCount(0)":        {msg.WordCount(en, 0), "0 words"},
+		"WordCount(1234)":     {msg.WordCount(en, 1234), "1,234 words"},
+		"DeletePostTitle":     {msg.DeletePostTitle(en, "Notes"), "Delete Notes"},
+		"DeletePostIntro":     {msg.DeletePostIntro(en), "This deletes the post, its history and its share link, at once. It can't be undone."},
+		"DeletePostButton":    {msg.DeletePostButton(en), "Delete"},
+		"PostDeleted":         {msg.PostDeleted(en), "The post is deleted."},
+		"ShareTitle":          {msg.ShareTitle(en), "Share this draft"},
+		"ShareIntro(7)":       {msg.ShareIntro(en, 7), "Anyone with the link can read this draft, without signing in, for 7 days, or until you withdraw it or publish the post."},
+		"ShareIntro(1)":       {msg.ShareIntro(en, 1), "Anyone with the link can read this draft, without signing in, for 1 day, or until you withdraw it or publish the post."},
+		"MakeShareButton":     {msg.MakeShareButton(en), "Make a link"},
+		"ShareReplaces":       {msg.ShareReplaces(en), "Making a new link stops the old one working."},
+		"ShareActive":         {msg.ShareActive(en, "D"), "A link works until D."},
+		"ShareNone":           {msg.ShareNone(en), "There's no link."},
+		"ShareOnlyDrafts":     {msg.ShareOnlyDrafts(en), "Only a draft can be shared."},
+		"PageScheduled":       {msg.PageScheduled(en), "A page can't be scheduled. Leave its date empty or in the past."},
+		"SlugsExhausted":      {msg.SlugsExhausted(en), "Too many posts in this blog use that address. Choose another."},
+		"TooDeep":             {msg.TooDeep(en), "The text nests too deeply to show. Use fewer quotes, lists or HTML elements inside each other."},
+		// Reused from stage 1, unchanged.
+		"InviteLinkShownOnce": {msg.InviteLinkShownOnce(en), "Copy this link now. It won't be shown again."},
+		"WithdrawButton":      {msg.WithdrawButton(en), "Withdraw"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestWordCountForms: the word count's text for each plural form English
+// has, by its CLDR name, as a script that counts in the browser picks
+// one, is WordCount's with the number put in its place.
+func TestWordCountForms(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	got := msg.WordCountForms(en, "{N}")
+	want := map[string]string{"one": "{N} word", "other": "{N} words"}
+	if len(got) != len(want) {
+		t.Fatalf("WordCountForms(English) = %q, want %q", got, want)
+	}
+	for form, text := range want {
+		if got[form] != text {
+			t.Errorf("WordCountForms(English)[%q] = %q, want %q", form, got[form], text)
+		}
+	}
+	for n, c := range map[int]struct{ form, shown string }{
+		1: {"one", "1"}, 0: {"other", "0"}, 2: {"other", "2"}, 1234: {"other", "1,234"},
+	} {
+		if a, b := msg.WordCount(en, n), strings.Replace(got[c.form], "{N}", c.shown, 1); a != b {
+			t.Errorf("WordCount(%d) = %q, and its form %q gives %q", n, a, c.form, b)
+		}
+	}
+}
+
+// TestHistoryTextsApproved: the lines of a post's history, its
+// comparison and its restore, as the approved table words them.
+func TestHistoryTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"HistoryTitle":      {msg.HistoryTitle(en, "Notes"), "History of Notes"},
+		"HistoryKept(50)":   {msg.HistoryKept(en, 50), "The newest 50 saved versions are kept, and the published one."},
+		"HistoryKept(1)":    {msg.HistoryKept(en, 1), "The newest 1 saved version is kept, and the published one."},
+		"HistoryKept(1000)": {msg.HistoryKept(en, 1000), "The newest 1,000 saved versions are kept, and the published one."},
+		"RevisionSaved":     {msg.RevisionSaved(en, "D"), "Saved D"},
+		"RevisionPublished": {msg.RevisionPublished(en, "D"), "Published D"},
+		"RevisionScheduled": {msg.RevisionScheduled(en, "D"), "Scheduled D"},
+		"CompareLink":       {msg.CompareLink(en), "Compare with now"},
+		"CompareTitle":      {msg.CompareTitle(en, "D"), "Changes since D"},
+		"DiffRemoved":       {msg.DiffRemoved(en), "Removed"},
+		"DiffAdded":         {msg.DiffAdded(en), "Added"},
+		"NoChanges":         {msg.NoChanges(en), "This version is the same as the current text."},
+		"RestoreButton":     {msg.RestoreButton(en), "Restore this version"},
+		"RestoreHint":       {msg.RestoreHint(en), "Restoring puts this text in the editor. Nothing changes for readers until you publish."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

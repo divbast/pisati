@@ -1,0 +1,30 @@
+<!-- display title: left centre right none a b c d e f g | h -->
+<!-- summary: left centre right none a b c d e f g | h -->
+<!-- tags:  -->
+<!-- mentions:  -->
+<!-- needs: maths=false code=false styles=false frames=[] media=[] -->
+<!-- signature hidden: false; maths failed: 0 -->
+<table>
+<thead>
+<tr>
+<th align="left">left</th>
+<th align="center">centre</th>
+<th align="right">right</th>
+<th>none</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td align="left">a</td>
+<td align="center">b</td>
+<td align="right">c</td>
+<td>d</td>
+</tr>
+<tr>
+<td align="left"><code>e</code></td>
+<td align="center"><em>f</em></td>
+<td align="right">g | h</td>
+<td></td>
+</tr>
+</tbody>
+</table>

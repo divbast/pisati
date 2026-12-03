@@ -193,6 +193,7 @@ func (w *passkeyWorld) addWith(t *testing.T, value string, prev auth.Token, name
 // account; a response from a page of another origin proves nothing; and a
 // site at an IP address offers no passkeys.
 func TestWebAuthnConfig(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	if !w.passkeys.Offered() {
 		t.Fatal("a site at blog.example offers no passkeys")
@@ -273,6 +274,7 @@ func isWrongCredentials(r app.Result) bool {
 // TestNewPasskeysRefusesMissingDeps: each dependency NewPasskeys needs is
 // named when it is missing.
 func TestNewPasskeysRefusesMissingDeps(t *testing.T) {
+	t.Parallel()
 	_, err := app.NewPasskeys(app.PasskeyDeps{})
 	for _, field := range []string{
 		"Store", "Credentials", "Flows", "Sessions", "Log", "Throttle", "SignIn", "Base", "Clock",
@@ -291,6 +293,7 @@ func TestNewPasskeysRefusesMissingDeps(t *testing.T) {
 // the account by is the account's random handle, 32 bytes, never its
 // username or its public ID.
 func TestPasskeyUserHandle(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	a := w.account(t, "nora", account.RoleUser, account.StateActive)
 	s := loaded(t, w.sessions, w.enrolling(t, a), "the enrolling session")
@@ -325,6 +328,7 @@ func TestPasskeyUserHandle(t *testing.T) {
 // browser new to the account is told of, but at the account's first
 // sign-in.
 func TestPasskeySignIn(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	a := w.passkeyOnly(t, "otto")
 	in := w.wantSignedIn(t, w.signInByPasskey(t, passkeytest.Answer{}), a.ID, auth.MethodPasskey, account.ScopeFull)
@@ -358,6 +362,7 @@ func TestPasskeySignIn(t *testing.T) {
 // account holds proves nothing, logged as a refused passkey that names no
 // account.
 func TestPasskeyFinishRefuses(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	w.passkeyOnly(t, "otto")
 	opts, tok := w.signInOptions(t, auth.Token{})
@@ -423,6 +428,7 @@ func creationFor(t *testing.T, w *passkeyWorld) []byte {
 // verify its user is refused, at a sign-in, a step-up, and a second
 // step, and a passkey made without it is never stored.
 func TestPasskeyRefusesUnverified(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	a := w.passkeyOnly(t, "otto")
 	if r := w.signInByPasskey(t, passkeytest.Answer{Unverified: true}); !isWrongCredentials(r) {
@@ -452,6 +458,7 @@ func TestPasskeyRefusesUnverified(t *testing.T) {
 // whose application waits, or that is turned off, is answered exactly as
 // a passkey that proves nothing, and logged with the same record.
 func TestPasskeyNotActiveAnswersAsRefused(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	for _, st := range []account.State{account.StatePending, account.StateDisabled} {
 		a := w.passkeyOnly(t, "u-"+st.String())
@@ -496,6 +503,7 @@ func stripTimes(log string) string {
 // TestPasskeyNotThrottled: a passkey sign-in is never held back by the
 // failures of its account's name, and counts nothing there.
 func TestPasskeyNotThrottled(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
 	w.give(t, alice.ID)
@@ -519,6 +527,7 @@ func TestPasskeyNotThrottled(t *testing.T) {
 // cookie; an applicant's ends its session, waiting; and a session a
 // one-time link started ends, so that the browser signs in next.
 func TestPasskeyEnrolment(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	nora := w.account(t, "nora", account.RoleUser, account.StateActive)
 	exec(t, w.s, `UPDATE users SET enrolled_at = NULL WHERE id = ?`, nora.ID)
@@ -578,6 +587,7 @@ func (w *passkeyWorld) linkSession(t *testing.T, a account.Account) string {
 // with the passkey; but once another session has set up a second factor,
 // its add is refused, before the ceremony and inside it.
 func TestPasskeyBesidePassword(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	pia := w.passwordAlone(t, "pia")
 	value := renewWith(t, w.sessions, pia.ID, auth.MethodPassword, firefoxOnMac).Value
@@ -618,6 +628,7 @@ func TestPasskeyBesidePassword(t *testing.T) {
 // the change raises one notice. An account with neither a password nor
 // an app gives one of its passkeys.
 func TestPasskeyAddFromSecurityPage(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
 	value := w.signedIn(t, alice)
@@ -727,6 +738,7 @@ func isStepUpRequired(err error) bool {
 // TestPasskeyCaps: an account holds 20 passkeys at most, and a passkey's
 // name is 1 to 64 characters, Passkey when none is given.
 func TestPasskeyCaps(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	otto := w.passkeyOnly(t, "otto")
 	for range account.PasskeysPerAccount - 1 {
@@ -768,6 +780,7 @@ func isConflict(err error) bool {
 // account's, the recovery is recorded with one notice, and the session is
 // recovered, with no step-up.
 func TestPasskeyRecovered(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, _, old := w.alice(t)
 	value := renewWith(t, w.sessions, alice.ID, auth.MethodPasswordRecovery, firefoxOnMac).Value
@@ -850,6 +863,7 @@ func (w *passkeyWorld) stepUpByPasskey(t *testing.T, value string, ans passkeyte
 // passkey and no app steps up so too. A session that may only enrol,
 // whose account holds every factor it needs, proves its passkey so.
 func TestPasskeyStepUp(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	pia := w.passwordAlone(t, "pia")
 	w.give(t, pia.ID)
@@ -920,6 +934,7 @@ func (w *passkeyWorld) wantPasskeyStepUp(t *testing.T, r app.Result, user auth.U
 // TestPasskeySpendsSetUp: a passkey ceremony replaces the browser's
 // set-up of an app on the server, as every sign-in and proof ends it.
 func TestPasskeySpendsSetUp(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	w.alice(t)
 	otto := w.passkeyOnly(t, "otto")
@@ -947,6 +962,7 @@ func TestPasskeySpendsSetUp(t *testing.T) {
 // passkey, cannot be removed, nor one that is all that stands beside a
 // password; and a passkey another account holds is none to remove.
 func TestLastPasskeyStays(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	otto := w.passkeyOnly(t, "otto")
 	value := renewWith(t, w.sessions, otto.ID, auth.MethodPasskey, firefoxOnMac).Value
@@ -993,6 +1009,7 @@ func TestLastPasskeyStays(t *testing.T) {
 // never both go: the second, judged again inside its transaction, finds
 // the last way to sign in.
 func TestConcurrentPasskeyRemovals(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	otto := w.account(t, "otto", account.RoleUser, account.StateActive)
 	keys := []account.PublicID{w.give(t, otto.ID), w.give(t, otto.ID)}
@@ -1040,6 +1057,7 @@ func TestConcurrentPasskeyRemovals(t *testing.T) {
 // another account's is none it renames; and a stale one is asked to step
 // up first.
 func TestRenamePasskey(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	otto := w.passkeyOnly(t, "otto")
 	infos, err := w.passkeys.List(t.Context(), otto.ID)
@@ -1089,6 +1107,7 @@ func (w *passkeyWorld) secondByPasskey(t *testing.T, tok auth.Token, ans passkey
 // step, but not on the name, as no guess makes a passkey's signature; the
 // step's ceremony is used once.
 func TestSecondStepPasskey(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
 	w.give(t, alice.ID)
@@ -1138,6 +1157,7 @@ func TestSecondStepPasskey(t *testing.T) {
 // is not active, its right passkey is answered as a wrong code, and
 // nothing is signed in.
 func TestSecondStepPasskeyNotActive(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
 	w.give(t, alice.ID)
@@ -1176,6 +1196,7 @@ func (w *passkeyWorld) foreignSecond(t *testing.T, tok auth.Token, other *passke
 // takes no passkey. None counts on the name, and a new step's right
 // passkey signs in at once.
 func TestSecondStepPasskeyTries(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
 	w.give(t, alice.ID)
@@ -1224,6 +1245,7 @@ func TestSecondStepPasskeyTries(t *testing.T) {
 // that may only enrol, of an account that lacks nothing a passkey gives,
 // for an add; and one a link started, for a proof.
 func TestPasskeyGates(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
 	w.give(t, alice.ID)
@@ -1255,6 +1277,7 @@ func TestPasskeyGates(t *testing.T) {
 // passkey that proves nothing, a response that is none, or a typed
 // credential, begins nothing.
 func TestSetUpTOTPWithPasskey(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	otto := w.passkeyOnly(t, "otto")
 	value := renewWith(t, w.sessions, otto.ID, auth.MethodPasskey, firefoxOnMac).Value
@@ -1319,6 +1342,7 @@ func TestSetUpTOTPWithPasskey(t *testing.T) {
 // a name whose counter holds a code back holds no passkey back, and a
 // passkey that proves nothing counts on the step, not on the name.
 func TestCodePagePasskeyNotHeldByName(t *testing.T) {
+	t.Parallel()
 	w := newPasskeyWorld(t)
 	alice, _, _ := w.alice(t)
 	w.give(t, alice.ID)
