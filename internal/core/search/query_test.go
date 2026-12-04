@@ -70,7 +70,6 @@ var queryCases = []struct {
 	{"bidi override kept", "a\u202eb", []search.Term{word("a\u202eb")}, nil},
 	{"a digit", "42", []search.Term{word("42")}, nil},
 	{"marks brought together", "0\u035d\"\u0743", []search.Term{word("0\u0743\u035d")}, nil},
-	{"a mark", "\u0301", []search.Term{word("\u0301")}, nil},
 	{"longest", longest, []search.Term{
 		word(strings.Repeat("a", search.MaxTermRunes)), word(strings.Repeat("b", search.MaxTermRunes)),
 		word(strings.Repeat("c", search.MaxTermRunes)), word("ddddd"),
@@ -102,6 +101,38 @@ var queryCases = []struct {
 
 func TestParseQueryTable(t *testing.T) {
 	for _, tc := range queryCases {
+		t.Run(tc.name, func(t *testing.T) {
+			q, err := search.ParseQuery(tc.text)
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("ParseQuery(%q): %v, want %v", tc.text, err, tc.err)
+			}
+			if got := q.Terms(); !slices.Equal(got, tc.terms) {
+				t.Errorf("ParseQuery(%q) = %q, want %q", tc.text, got, tc.terms)
+			}
+		})
+	}
+}
+
+// TestParseQueryDropsWordsWithNoLetterOrDigit: a term with no letter
+// and no digit, a mark, a symbol or a run of them, is dropped; a query
+// left with none is ErrQueryEmpty, and a mixed one keeps its other terms.
+func TestParseQueryDropsWordsWithNoLetterOrDigit(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		terms      []search.Term
+		err        error
+	}{
+		{"a lone combining accent", "\u0301", nil, search.ErrQueryEmpty},
+		{"a lone variation selector", "\ufe0f", nil, search.ErrQueryEmpty},
+		{"a run of marks", "\u0301\u0308\u20dd", nil, search.ErrQueryEmpty},
+		{"a run of symbols", "\u2764\ufe0f \u2605+\u20ac", nil, search.ErrQueryEmpty},
+		{"a phrase of marks", "\"\u0301 \u0302\"", nil, search.ErrQueryEmpty},
+		{"marks beside words", "caf\u00e9 \u0301 \u2764\ufe0f tea", []search.Term{word("caf\u00e9"), word("tea")}, nil},
+		{"a letter with a mark", "a\u0301", []search.Term{word("\u00e1")}, nil},
+		{"a roman numeral", "\u216b", []search.Term{word("\u216b")}, nil},
+		{"a superscript digit", "x \u00b2", []search.Term{word("x"), word("\u00b2")}, nil},
+		{"a digit with a keycap", "1\ufe0f\u20e3", []search.Term{word("1\ufe0f\u20e3")}, nil},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q, err := search.ParseQuery(tc.text)
 			if !errors.Is(err, tc.err) {

@@ -226,7 +226,7 @@ func TestSearchWithNoQueryShowsThePrompt(t *testing.T) {
 	uma := searchBlog(p)
 	p.readerOn()
 	for _, path := range []string{"/uma/search", "/read/search", "/blogs/search"} {
-		for i, target := range []string{path, path + "?q=", searchFor(path, `"" !!! `), searchFor(path, "\t")} {
+		for i, target := range []string{path, path + "?q=", searchFor(path, `"" !!! `), searchFor(path, "\t"), path + "?q=%CC%81"} {
 			// Each from a client of its own, past the search limiter's burst.
 			w := p.do(request{target: target, cookies: []*http.Cookie{uma.cookie}, remote: fmt.Sprintf("192.0.2.%d:1234", 10+i)})
 			if w.Code != http.StatusOK {

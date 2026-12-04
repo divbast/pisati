@@ -16,7 +16,7 @@ import (
 
 // FuzzParseQuery holds ParseQuery's promises for any text: it never
 // panics; it gives one of its two errors or a query of 1 to MaxTerms
-// terms, each of 1 to MaxTermRunes characters with a letter, mark or
+// terms, each of 1 to MaxTermRunes characters with a letter or a
 // digit; Words is always quoted terms, and Substrings too when it gives
 // any; and the query written out by String fits the box and reads back
 // as the same terms.
@@ -71,9 +71,9 @@ func FuzzParseQuery(f *testing.F) {
 	})
 }
 
-// wordRune reports whether r is a letter, a mark or a digit.
+// wordRune reports whether r is a letter or a digit.
 func wordRune(r rune) bool {
-	return unicode.In(r, unicode.L, unicode.M, unicode.Nd)
+	return unicode.In(r, unicode.L, unicode.N)
 }
 
 // FuzzSegments holds Segments' promises for any snippet: its texts

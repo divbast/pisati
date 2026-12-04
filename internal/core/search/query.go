@@ -77,8 +77,8 @@ type Query struct {
 // character, a tab or line break becoming a space, normalises the text
 // to NFC and trims it; then text between two double quotes is one phrase
 // term, a double quote with no partner is dropped, and the rest splits
-// on white space into word terms. A term with no letter, mark or digit
-// is dropped. It returns ErrQueryEmpty when no term is left, and
+// on white space into word terms. A term with no letter and no digit is
+// dropped, as a lone accent, variation selector or symbol is. It returns ErrQueryEmpty when no term is left, and
 // ErrQueryTooLong for a text of more than MaxQueryRunes characters, for
 // more than MaxTerms terms, for a term of more than MaxTermRunes
 // characters, or for terms that String writes in more than MaxQueryRunes
@@ -165,10 +165,11 @@ func isBreak(r rune) bool {
 	}
 }
 
-// isWordRune reports whether r is a letter, a mark or a digit: what a
-// term needs at least one of to be searched for.
+// isWordRune reports whether r is a letter or a digit: what a term needs
+// at least one of to be searched for. A mark alone is not enough, as the
+// index holds no token of marks alone.
 func isWordRune(r rune) bool {
-	return unicode.In(r, unicode.L, unicode.M, unicode.Nd)
+	return unicode.In(r, unicode.L, unicode.N)
 }
 
 // Terms returns the query's terms, in the order typed: a copy.
