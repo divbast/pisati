@@ -10,10 +10,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, open, readFile, writeFile } from "node:fs/promises";
-import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 
 import { providerOf, type OIDC } from "./oidc.ts";
+import { freePorts } from "./ports.ts";
 import { run, seed, type Ran, type User } from "./users.ts";
 
 /**
@@ -59,40 +59,6 @@ const startWithin = 10_000;
 const stopWithin = 15_000;
 /** How often /healthz is asked while Pisati starts. */
 const pollEvery = 25;
-
-/** Listens on a free loopback port, which the server holds until closed. */
-async function listen(): Promise<Server> {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  return server;
-}
-
-/** The port server listens on. */
-function portOf(server: Server): number {
-  const address = server.address();
-  if (address === null || typeof address === "string") {
-    throw new Error("a loopback listener has no port");
-  }
-  return address.port;
-}
-
-/**
- * Two loopback ports that were free a moment ago, and are not the same:
- * both are held while the other is found. Pisati's configuration takes
- * no port 0, so the suite picks its own, as the Go tests do.
- */
-async function freePorts(): Promise<[number, number]> {
-  const servers = [await listen(), await listen()] as const;
-  const ports: [number, number] = [portOf(servers[0]), portOf(servers[1])];
-  await Promise.all(
-    servers.map(async (server) => {
-      server.close();
-      await once(server, "close");
-    }),
-  );
-  return ports;
-}
 
 /** Resolves once delay milliseconds have passed. */
 async function sleep(delay: number): Promise<void> {
@@ -236,12 +202,27 @@ function served(url: string, token: string, binary: string, env: Env, dir: strin
 }
 
 /**
+ * What a test asks of its Pisati: its users, whether it is given a setup
+ * token, the host its base URL names, the OIDC provider it signs in with,
+ * if any, and settings of its own, as environment variables, such as
+ * PISATI_SITE_MODE.
+ */
+export type Given = Readonly<{
+  users: readonly User[];
+  setUp: SetUp;
+  host: Host;
+  oidc: OIDC | null;
+  environment: Env;
+}>;
+
+/**
  * Runs pisati serve from binary in dir, for use, then stops it. Its
  * environment is only what it is given here: the base URL, both
  * listeners on loopback, the state directory, an empty configuration
  * directory, so that it reads nothing from /etc/pisati or the suite's
  * own environment, the setup token setUp gives it, if any, and the OIDC
- * provider oidc names, if any. Its base
+ * provider oidc names, if any, and the settings environment gives, such
+ * as PISATI_SITE_MODE. Its base
  * URL names host, and it listens on 127.0.0.1 whatever host is. What it
  * logs goes to pisati.log in dir. It starts with users, which seed writes
  * into its database first, with browserseed from seeder.
@@ -250,15 +231,14 @@ export async function serve(
   binary: string,
   seeder: string,
   dir: string,
-  given: Readonly<{ users: readonly User[]; setUp: SetUp; host: Host; oidc: OIDC | null }>,
+  given: Given,
   use: (p: Pisati) => Promise<void>,
 ): Promise<void> {
   const [publicPort, internalPort] = await freePorts();
   const url = `http://${given.host}:${publicPort}`;
   const state = join(dir, "state");
   const configuration = join(dir, "configuration");
-  await mkdir(state, { mode: 0o700 });
-  await mkdir(configuration, { mode: 0o700 });
+  await Promise.all([state, configuration].map((each) => mkdir(each, { mode: 0o700 })));
   const setup = await setupTokenOf(given.setUp, dir);
   const provider = await providerOf(given.oidc, dir);
   const log = await open(join(dir, "pisati.log"), "w", 0o600);
@@ -271,6 +251,7 @@ export async function serve(
       PISATI_STORAGE_STATE_DIR: state,
       ...setup.env,
       ...provider,
+      ...given.environment,
     };
     await seed(binary, seeder, env, state, given.users);
     const { child, fault } = await start(binary, env, log.fd);

@@ -62,10 +62,14 @@ export async function signedInWriter(page: Page): Promise<Writer> {
 
 /**
  * Gives the writer role with the command line, as the operator does,
- * before she first signs in.
+ * before she first signs in. The role owner is not given with pisati user
+ * role: the site's ownership moves to her, from no one, with
+ * transfer-owner.
  */
-export async function giveRole(pisati: Pisati, role: "trusted" | "admin"): Promise<void> {
-  const changed = await pisati.run(["user", "role", writerName, role]);
+export async function giveRole(pisati: Pisati, role: "trusted" | "admin" | "owner"): Promise<void> {
+  const changed = await pisati.run(
+    role === "owner" ? ["user", "transfer-owner", writerName] : ["user", "role", writerName, role],
+  );
   expect(changed.code, changed.said).toBe(0);
 }
 

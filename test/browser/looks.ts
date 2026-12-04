@@ -36,13 +36,14 @@ interface Look {
 
 /**
  * The date and time every date on a page is shown as in its baselines,
- * in msg.DateTime's form, which each one shown is checked to have.
+ * with the zone each was shown with, as msg.DateTime writes one: UTC
+ * after it, or (UTC), as a blog's pages show it.
  */
-const shownDate = "26 November 2026, 14:05 UTC";
+const shownDate = "26 November 2026, 14:05";
 
 /** A date and time as msg.DateTime writes one. */
 const dateTime =
-  /\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}, \d{2}:\d{2} UTC\b/gu;
+  /\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}, \d{2}:\d{2} (?:UTC\b|\(UTC\))/gu;
 
 /** A wait as SignInTryLater words it, whose seconds a slower run counts lower. */
 const waitFor = /Try again in \d+ seconds?\./gu;
@@ -63,7 +64,9 @@ async function stillClock(page: Page): Promise<void> {
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
         node.textContent = (node.textContent ?? "")
-          .replaceAll(new RegExp(dates, "gu"), date)
+          .replaceAll(new RegExp(dates, "gu"), (shown) =>
+            shown.endsWith(")") ? `${date} (UTC)` : `${date} UTC`,
+          )
           .replaceAll(new RegExp(waits, "gu"), wait);
       }
     },

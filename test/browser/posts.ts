@@ -23,6 +23,12 @@ export interface Draft {
   readonly kind?: "post" | "page";
   /** A page's place in the menu. */
   readonly menu?: string;
+  /** The post's language, as a tag. */
+  readonly lang?: string;
+  /** The post's direction. */
+  readonly dir?: "ltr" | "rtl";
+  /** The post's address, which its title gives when not given. */
+  readonly slug?: string;
 }
 
 /** The pad's button that sends act. */
@@ -53,6 +59,15 @@ export async function fillPad(page: Page, draft: Draft): Promise<void> {
   }
   if (draft.menu !== undefined) {
     await page.locator("#menu").fill(draft.menu);
+  }
+  if (draft.lang !== undefined) {
+    await page.locator("#lang").fill(draft.lang);
+  }
+  if (draft.dir !== undefined) {
+    await page.locator(`#dir-${draft.dir}`).check();
+  }
+  if (draft.slug !== undefined) {
+    await page.locator("#slug").fill(draft.slug);
   }
   if (draft.date === "") {
     // WebKit holds a date and time field filled with nothing as not valid,
