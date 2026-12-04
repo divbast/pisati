@@ -814,9 +814,10 @@ func TestPreviewAndShareLimited(t *testing.T) {
 	}
 }
 
-// TestPreviewShowsTheDateAsThePostPage: the writer's preview of a post
-// shows its date and time in the blog's zone, in the same words and with
-// the same datetime attribute as the post's own page.
+// TestPreviewShowsTheDateAsThePostPage: the writer's preview of a post,
+// and the share page of a draft of the same date, show its date and time
+// in the blog's zone, in the same words and with the same datetime
+// attribute as the post's own page.
 func TestPreviewShowsTheDateAsThePostPage(t *testing.T) {
 	t.Parallel()
 
@@ -830,17 +831,31 @@ func TestPreviewShowsTheDateAsThePostPage(t *testing.T) {
 	id := p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text.", Date: "2026-11-26T14:05"})
 	at := time.Date(2026, time.November, 26, 14, 5, 0, 0, sydney)
 
+	draft := p.newPost(uma, app.Edit{Title: "Draft", Text: "Text.", Lang: "en", Date: "2026-11-26T14:05"}, app.HowSave)
+
 	_, page := p.page("/uma/hello", http.StatusOK)
-	_, preview := p.page(previewPath(id), http.StatusOK, uma.cookie)
-	onPage, inPreview := one(t, all(page, "time"), "the post page's date"), one(t, all(preview, "time"), "the preview's date")
+	onPage := one(t, all(page, "time"), "the post page's date")
 	want := msg.DateTimeIn(msg.English, at)
 	if got := strings.TrimSpace(text(onPage)); got != want {
 		t.Fatalf("the post page's date reads %q, want %q", got, want)
 	}
-	if got := strings.TrimSpace(text(inPreview)); got != want {
-		t.Errorf("the preview's date reads %q, want %q, as the post page's", got, want)
+	if got := attrOr(onPage, "datetime"); got != at.Format(time.RFC3339) {
+		t.Fatalf("the post page's datetime is %q, want %q", got, at.Format(time.RFC3339))
 	}
-	if got, want := attrOr(inPreview, "datetime"), attrOr(onPage, "datetime"); got != want || want != at.Format(time.RFC3339) {
-		t.Errorf("the preview's datetime is %q, the post page's %q; want both %q", got, want, at.Format(time.RFC3339))
+	for _, tc := range []struct {
+		what, path string
+		cookies    []*http.Cookie
+	}{
+		{"the preview", previewPath(id), []*http.Cookie{uma.cookie}},
+		{"the share page", p.share(uma, draft), nil},
+	} {
+		_, doc := p.page(tc.path, http.StatusOK, tc.cookies...)
+		shown := one(t, all(doc, "time"), tc.what+"'s date")
+		if got := strings.TrimSpace(text(shown)); got != want {
+			t.Errorf("%s's date reads %q, want %q, as the post page's", tc.what, got, want)
+		}
+		if got := attrOr(shown, "datetime"); got != attrOr(onPage, "datetime") {
+			t.Errorf("%s's datetime is %q, want the post page's %q", tc.what, got, attrOr(onPage, "datetime"))
+		}
 	}
 }
