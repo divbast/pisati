@@ -110,6 +110,14 @@ path = [
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
+# The feed and sitemap cores' golden documents, which their tests compare
+# byte for byte with what the writers give: a header would be a comment
+# the writers never write.
+[[annotations]]
+path = ["internal/core/feed/testdata/*.golden.xml", "internal/core/sitemap/testdata/*.golden.xml"]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
 # The tokenizer's fuzz inputs, which Go's fuzzer writes in a fixed
 # format with no comment syntax.
 [[annotations]]
