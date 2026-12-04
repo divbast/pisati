@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://site.example/ann/</loc>
+    <lastmod>2026-11-30T05:35:07Z</lastmod>
+  </url>
+  <url>
+    <loc>https://site.example/ann/euler</loc>
+  </url>
+  <url>
+    <loc>https://site.example/ann/tag/maths&amp;go</loc>
+  </url>
+</urlset>
