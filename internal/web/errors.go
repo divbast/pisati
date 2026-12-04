@@ -114,7 +114,8 @@ func (s *Site) serverError(w http.ResponseWriter, r *http.Request, err error) {
 // problem answers with status and the page that says heading and body,
 // with a link home. A 404 to a visitor with no session is a reading page,
 // which any cache may keep, so it loads no script (readingPage), and so
-// is any page whose response may already run none, as a static file's
+// is a 503, which only a reading address answers, and any page whose
+// response may already run none, as a static file's
 // miss (httpx.CSP.NoScript): it would load a script its policy refuses.
 // Every other is the site's layout.
 func (s *Site) problem(w http.ResponseWriter, r *http.Request, status int, heading, body string) {
@@ -122,7 +123,7 @@ func (s *Site) problem(w http.ResponseWriter, r *http.Request, status int, headi
 	_, signedIn := SessionFrom(r.Context())
 	_, scripted := httpx.Nonce(r.Context())
 	var p page
-	if (status == http.StatusNotFound && !signedIn) || !scripted {
+	if (status == http.StatusNotFound && !signedIn) || status == http.StatusServiceUnavailable || !scripted {
 		p = s.readingPage(r, heading)
 	} else {
 		p = s.page(r, heading)

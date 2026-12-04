@@ -906,6 +906,7 @@ func TestBusyPageIs503WithRetryAfter(t *testing.T) {
 			t.Errorf("%s: Retry-After %q, want 5", target, got)
 		}
 		wantCache(t, w, noStore, target)
+		wantNoScript(t, w, target)
 		if got := h1s(doc); !slices.Equal(got, []string{msg.BusyTitle(l)}) {
 			t.Errorf("%s: the heading is %q", target, got)
 		}
