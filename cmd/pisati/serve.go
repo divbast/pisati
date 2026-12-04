@@ -614,6 +614,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
+	unlocks, err := newUnlocks(st.db, hasher, h)
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -634,6 +638,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		{What: "expired notices", Run: notices.Sweep},
 		{What: "invites ended 30 days ago", Run: invites.Sweep},
 		{What: "expired share links", Run: shares.Sweep},
+		{What: "expired unlocks of password blogs", Run: unlocks.Sweep},
 		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {

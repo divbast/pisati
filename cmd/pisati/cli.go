@@ -31,6 +31,7 @@ import (
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/throttle"
 )
 
 // Host is everything run takes from the process it runs in. main builds it
@@ -735,6 +736,21 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h
 	opts := jobs.DefaultOptions()
 	opts.Drain = drain
 	return jobs.New(jobs.Deps{Store: db, Workers: workers, Clock: h.Clock, Rand: h.Rand, Log: log, Options: opts})
+}
+
+// newUnlocks returns the unlocks of the password blogs in db, their
+// passwords verified with hasher: each blog's failed guesses are kept in
+// memory, in a table of app.UnlockTableSize blogs that a restart empties,
+// and judged by app.UnlockPolicy.
+func newUnlocks(db *store.Store, hasher *app.Hasher, h Host) (*app.Unlocks, error) {
+	table, err := throttle.NewTable(app.UnlockTableSize)
+	if err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot make the table of password guesses at its blogs, which is a bug "+
+			"in Pisati")
+	}
+	return app.NewUnlocks(app.UnlockDeps{
+		Store: db, Hasher: hasher, Clock: h.Clock, Rand: h.Rand, Table: table, Policy: app.UnlockPolicy(),
+	})
 }
 
 // newRenderer returns the Renderer of the database db on a site in mode

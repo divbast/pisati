@@ -194,7 +194,8 @@ func zoneNamed(zones Zones, name string) (blog.TimeZone, error) {
 // transaction, for the writer's trust and the embed hosts then; in the one
 // write transaction that saves them, stamped as drawn, with the time of
 // the save as when the blog changed, the CSS file is named again when the
-// accent hue changes, and a change of the maths
+// accent hue changes, a new password or another visibility ends every
+// unlock of the blog, and a change of the maths
 // switch, or of the trust or embed hosts since the draw, queues the job
 // that draws the blog again (RerenderBlog). It returns ownedBlog's errors
 // too.
@@ -274,6 +275,13 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 			ChangedAt: b.clock().UnixMilli(), ID: row.ID,
 		}); err != nil {
 			return fmt.Errorf("the blog's settings cannot be saved in the database: %w", err)
+		}
+		// A new password, or another visibility, ends every unlock: a reader
+		// let in under the old ones types the password again.
+		if p.newPassword || set.Visibility.String() != row.Visibility {
+			if err := endUnlocks(ctx, q, row.ID); err != nil {
+				return err
+			}
 		}
 		if hue != row.AccentHue {
 			if err := renameCSS(ctx, q, row.ID, hue, role, b.clock()); err != nil {

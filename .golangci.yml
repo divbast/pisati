@@ -66,7 +66,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/core/access\.(Asker|Decision)$'
         - 'github\.com/divbast/pisati/internal/core/address\.Address$'
         - 'github\.com/divbast/pisati/internal/core/auth\.(Verdict|SessionState)$'
-        - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|proof|Current)$'
+        - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|UnlockResult|proof|Current)$'
     iface:
       enable:
         - identical
