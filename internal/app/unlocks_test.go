@@ -55,6 +55,9 @@ func (r *seqRand) Read(p []byte) (int, error) {
 type workingVerifier struct {
 	inner hasher
 	idle  atomic.Int64
+	// after, when set, is taken and run once, after the next verification
+	// is done, with its verdict.
+	after atomic.Pointer[func(auth.Verdict)]
 }
 
 func (v *workingVerifier) Verify(ctx context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error) {
@@ -63,7 +66,11 @@ func (v *workingVerifier) Verify(ctx context.Context, p auth.Password, h auth.Ha
 	if errors.Is(auth.CheckPassword(p), auth.ErrPasswordTooShort) {
 		v.idle.Add(1)
 	}
-	return v.inner.Verify(ctx, p, h)
+	verdict, err := v.inner.Verify(ctx, p, h)
+	if f := v.after.Swap(nil); f != nil && err == nil {
+		(*f)(verdict)
+	}
+	return verdict, err
 }
 
 func (v *workingVerifier) Hash(ctx context.Context, p auth.Password) (auth.Hash, error) {
@@ -189,8 +196,8 @@ func TestUnlockWithTheRightPassword(t *testing.T) {
 	if app.UnlockLifetime != 30*24*time.Hour {
 		t.Errorf("UnlockLifetime = %v, want 30 days", app.UnlockLifetime)
 	}
-	if want := w.now().Add(30 * 24 * time.Hour); !u.Expires.Equal(want) {
-		t.Errorf("Expires = %v, want %v", u.Expires, want)
+	if want := w.now().Add(30 * 24 * time.Hour); !u.Expires.Equal(want) || u.Expires.Location() != time.UTC {
+		t.Errorf("Expires = %v, want %v in UTC", u.Expires, want)
 	}
 	var hash []byte
 	var blogID, created, expires int64
@@ -419,6 +426,91 @@ func TestGuessesSlowDownAndNeverLockForGood(t *testing.T) {
 		if r := w.try(t, access.Stranger{}, "notes", wrong); !isWrongPassword(r) {
 			t.Fatalf("an hour on, guess %d: Try = %#v, want *WrongPassword", i+1, r)
 		}
+	}
+}
+
+// afterCheck makes w's verifier run f once, after its next verification.
+func (w *unlockWorld) afterCheck(f func(auth.Verdict)) {
+	w.work.after.Store(&f)
+}
+
+// TestChangeDuringTheCheckUnlocksNothing: a right password whose blog
+// changes while it is checked stores no unlock: a new password answers
+// *WrongPassword; a change to unlisted, and the blog deleted, *NotFound.
+func TestChangeDuringTheCheckUnlocksNothing(t *testing.T) {
+	t.Parallel()
+	w := newUnlockWorld(t)
+	notes := w.passwordBlog(t, "notes", notesPhrase)
+	w.perAccount(t, "2")
+	second, err := w.blogs.Make(t.Context(), w.sess(t, notes), "second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := withPhrase(validForm(), notesPhrase)
+	f.Visibility = "password"
+	if err := w.blogs.SaveSettings(t.Context(), w.sess(t, notes), second.PublicID, f); err != nil {
+		t.Fatal(err)
+	}
+	matched := func(change func()) func(auth.Verdict) {
+		return func(v auth.Verdict) {
+			if _, ok := v.(auth.Match); !ok {
+				t.Errorf("the verdict was %T, want a match", v)
+			}
+			change()
+		}
+	}
+
+	w.afterCheck(matched(func() { w.visibility(t, notes, "password", otherPhrase) }))
+	if r := w.try(t, access.Stranger{}, "notes", notesPhrase); !isWrongPassword(r) {
+		t.Errorf("a password changed during the check: Try = %#v, want *WrongPassword", r)
+	}
+	w.afterCheck(matched(func() { w.visibility(t, notes, "unlisted", "") }))
+	if _, err := w.unlocks.Try(t.Context(), access.Stranger{}, blogName(t, "notes"), otherPhrase); !isNotFound(err) {
+		t.Errorf("a change to unlisted during the check: Try = %v, want *NotFound", err)
+	}
+	if n := unlockRows(t, w, notes.blog.ID); n != 0 {
+		t.Errorf("%d unlocks stored, want none", n)
+	}
+	w.afterCheck(matched(func() {
+		if err := w.blogs.Delete(t.Context(), w.sess(t, notes), second.PublicID, "second"); err != nil {
+			t.Error(err)
+		}
+	}))
+	if _, err := w.unlocks.Try(t.Context(), access.Stranger{}, blogName(t, "second"), notesPhrase); !isNotFound(err) {
+		t.Errorf("the blog deleted during the check: Try = %v, want *NotFound", err)
+	}
+	var all int
+	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM blog_unlocks`).Scan(&all); err != nil || all != 0 {
+		t.Errorf("%d unlocks stored (%v), want none", all, err)
+	}
+}
+
+// TestGuessesSentTogetherAreJudgedOneAtATime: a try admitted before
+// failures that land while it is checked waits as they do, whether its
+// password was wrong or right; the right one stores no unlock.
+func TestGuessesSentTogetherAreJudgedOneAtATime(t *testing.T) {
+	t.Parallel()
+	w := newUnlockWorld(t)
+	notes := w.passwordBlog(t, "notes", notesPhrase)
+	const wrong = "a wrong one, a wrong one"
+	// 21 wrong guesses, sent while another is checked: the next is judged
+	// after a wait of a second.
+	others := func(auth.Verdict) {
+		for range 21 {
+			w.try(t, access.Stranger{}, "notes", wrong)
+		}
+	}
+	w.afterCheck(others)
+	if got, ok := waitOf(w.try(t, access.Stranger{}, "notes", wrong)); !ok || got != time.Second {
+		t.Errorf("a wrong password checked while 21 others failed: Try = %v, %t; want a wait of 1s", got, ok)
+	}
+	w.clock.set(w.now().Add(time.Hour))
+	w.afterCheck(others)
+	if got, ok := waitOf(w.try(t, access.Stranger{}, "notes", notesPhrase)); !ok || got != time.Second {
+		t.Errorf("the right password checked while 21 others failed: Try = %v, %t; want a wait of 1s", got, ok)
+	}
+	if n := unlockRows(t, w, notes.blog.ID); n != 0 {
+		t.Errorf("%d unlocks stored, want none", n)
 	}
 }
 

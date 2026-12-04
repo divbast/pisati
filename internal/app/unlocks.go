@@ -344,7 +344,7 @@ func (u *Unlocks) keep(ctx context.Context, b lockedBlog) (UnlockResult, error) 
 			res = &WrongPassword{}
 			return nil
 		}
-		made := time.UnixMilli(u.clock().UnixMilli())
+		made := time.UnixMilli(u.clock().UnixMilli()).UTC()
 		expires := made.Add(UnlockLifetime)
 		digest := tok.Digest()
 		if err := q.InsertBlogUnlock(ctx, storedb.InsertBlogUnlockParams{
