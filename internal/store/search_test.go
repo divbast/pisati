@@ -14,9 +14,12 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/divbast/pisati/internal/core/search"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
+	"github.com/divbast/pisati/internal/tokenizer"
 )
 
 // parsed returns the query ParseQuery makes of text, failing the test if
@@ -388,4 +391,46 @@ func TestSearchErrorQuotesNothing(t *testing.T) {
 		!strings.Contains(text, "1") {
 		t.Errorf("the error reads %q, want the code and neither the index nor the query", text)
 	}
+}
+
+// TestKeptTermsAreWhatTheIndexHolds: ParseQuery keeps a term exactly when
+// the tokenizer gives it a token, for every character alone, so a search
+// for one it cannot find shows the prompt rather than no results.
+func TestKeptTermsAreWhatTheIndexHolds(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if !utf8.ValidRune(r) {
+			continue
+		}
+		text := string(r)
+		q, err := search.ParseQuery(text)
+		if err != nil && !errors.Is(err, search.ErrQueryEmpty) {
+			t.Fatalf("ParseQuery(%q): %v", text, err)
+		}
+		if err != nil {
+			if n := tokenCount(t, text); n != 0 {
+				t.Errorf("ParseQuery(%q) keeps no term, but the tokenizer gives it %d tokens", text, n)
+			}
+			continue
+		}
+		for _, term := range q.Terms() {
+			if tokenCount(t, term.Text) == 0 {
+				t.Errorf("ParseQuery(%q) keeps the term %q, which the tokenizer gives no token", text, term.Text)
+			}
+		}
+	}
+}
+
+// tokenCount returns how many tokens the tokenizer gives text.
+func tokenCount(t *testing.T, text string) int {
+	t.Helper()
+	n := 0
+	if err := tokenizer.Tokens(text, func(tokenizer.Token) error {
+		n++
+		return nil
+	}); err != nil {
+		t.Fatalf("Tokens(%q): %v", text, err)
+	}
+	return n
 }

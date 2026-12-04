@@ -113,9 +113,11 @@ func TestParseQueryTable(t *testing.T) {
 	}
 }
 
-// TestParseQueryDropsWordsWithNoLetterOrDigit: a term with no letter
-// and no digit, a mark, a symbol or a run of them, is dropped; a query
-// left with none is ErrQueryEmpty, and a mixed one keeps its other terms.
+// TestParseQueryDropsWordsWithNoLetterOrDigit: a term the index can hold
+// no token of is dropped: one with no letter and no decimal digit, even
+// after NFKC, as a mark, a symbol, a number with no digit form or a
+// tatweel alone. A query left with none is ErrQueryEmpty, and a mixed
+// one keeps its other terms.
 func TestParseQueryDropsWordsWithNoLetterOrDigit(t *testing.T) {
 	for _, tc := range []struct {
 		name, text string
@@ -131,6 +133,22 @@ func TestParseQueryDropsWordsWithNoLetterOrDigit(t *testing.T) {
 		{"a letter with a mark", "a\u0301", []search.Term{word("\u00e1")}, nil},
 		{"a roman numeral", "\u216b", []search.Term{word("\u216b")}, nil},
 		{"a superscript digit", "x \u00b2", []search.Term{word("x"), word("\u00b2")}, nil},
+		{"a circled digit", "\u2460", []search.Term{word("\u2460")}, nil},
+		{"a vulgar fraction", "\u00bd", []search.Term{word("\u00bd")}, nil},
+		{"a symbol that folds to letters", "\u2103", []search.Term{word("\u2103")}, nil},
+		{"an Ethiopic number", "\u1372", nil, search.ErrQueryEmpty},
+		{"a runic number", "\u16ee", nil, search.ErrQueryEmpty},
+		{"a cuneiform number", "\U00012400", nil, search.ErrQueryEmpty},
+		{"a Tibetan half number", "\u0f2a", nil, search.ErrQueryEmpty},
+		{"a Bengali currency numerator", "\u09f4", nil, search.ErrQueryEmpty},
+		{"a Coptic fraction", "\u2cfd", nil, search.ErrQueryEmpty},
+		{"an Aegean number", "\U00010107", nil, search.ErrQueryEmpty},
+		{"numbers that give no token, beside a word", "\u1372 tea \u16ee", []search.Term{word("tea")}, nil},
+		{"a tatweel", "\u0640", nil, search.ErrQueryEmpty},
+		{"a CJK radical", "\u2e80", []search.Term{word("\u2e80")}, nil},
+		{"a Hangzhou numeral", "\u3021", []search.Term{word("\u3021")}, nil},
+		{"a mark that folds to a letter", "\u0345", []search.Term{word("\u0345")}, nil},
+		{"a letter whose folded form is a mark", "\ufe70", nil, search.ErrQueryEmpty},
 		{"a digit with a keycap", "1\ufe0f\u20e3", []search.Term{word("1\ufe0f\u20e3")}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

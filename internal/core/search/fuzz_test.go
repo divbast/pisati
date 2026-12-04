@@ -16,15 +16,15 @@ import (
 
 // FuzzParseQuery holds ParseQuery's promises for any text: it never
 // panics; it gives one of its two errors or a query of 1 to MaxTerms
-// terms, each of 1 to MaxTermRunes characters with a letter or a
-// digit; Words is always quoted terms, and Substrings too when it gives
+// terms, each of 1 to MaxTermRunes characters, which ParseQuery keeps
+// as it is when it is typed alone; Words is always quoted terms, and Substrings too when it gives
 // any; and the query written out by String fits the box and reads back
 // as the same terms.
 func FuzzParseQuery(f *testing.F) {
 	for _, tc := range queryCases {
 		f.Add(tc.text)
 	}
-	for _, s := range []string{`"a""b"`, `"""a"`, "a\u2028b", `x"`, "NEAR(a b, 2)", "a:b:c", "\u0301\u0301"} {
+	for _, s := range []string{`"a""b"`, `"""a"`, "a\u2028b", `x"`, "NEAR(a b, 2)", "a:b:c", "\u0301\u0301", "\u0345", "\u2103 \u1372"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, text string) {
@@ -46,8 +46,11 @@ func FuzzParseQuery(f *testing.F) {
 		for _, term := range terms {
 			n := utf8.RuneCountInString(term.Text)
 			if n == 0 || n > search.MaxTermRunes || !utf8.ValidString(term.Text) ||
-				strings.IndexFunc(term.Text, wordRune) < 0 || strings.ContainsFunc(term.Text, unicode.IsControl) {
+				strings.ContainsFunc(term.Text, unicode.IsControl) {
 				t.Fatalf("ParseQuery(%q) gave the term %q", text, term.Text)
+			}
+			if alone, err := search.ParseQuery(typedAlone(term)); err != nil || !slices.Equal(alone.Terms(), []search.Term{term}) {
+				t.Fatalf("ParseQuery(%q) gave the term %q, which typed alone gives %q, %v", text, term.Text, alone.Terms(), err)
 			}
 			long = long || n >= 3
 		}
@@ -71,9 +74,13 @@ func FuzzParseQuery(f *testing.F) {
 	})
 }
 
-// wordRune reports whether r is a letter or a digit.
-func wordRune(r rune) bool {
-	return unicode.In(r, unicode.L, unicode.N)
+// typedAlone returns the term as a person would type it alone: a phrase
+// in double quotes.
+func typedAlone(term search.Term) string {
+	if term.Phrase == search.Phrase {
+		return `"` + term.Text + `"`
+	}
+	return term.Text
 }
 
 // FuzzSegments holds Segments' promises for any snippet: its texts

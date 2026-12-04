@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -77,12 +78,14 @@ type Query struct {
 // character, a tab or line break becoming a space, normalises the text
 // to NFC and trims it; then text between two double quotes is one phrase
 // term, a double quote with no partner is dropped, and the rest splits
-// on white space into word terms. A term with no letter and no digit is
-// dropped, as a lone accent, variation selector or symbol is. It returns ErrQueryEmpty when no term is left, and
-// ErrQueryTooLong for a text of more than MaxQueryRunes characters, for
-// more than MaxTerms terms, for a term of more than MaxTermRunes
-// characters, or for terms that String writes in more than MaxQueryRunes
-// characters.
+// on white space into word terms. A term the words index can hold no
+// token of is dropped: one with no letter and no decimal digit once
+// folded as the index folds it (see indexable), as a lone accent, a
+// variation selector, a symbol or a number with no digit form is. It
+// returns ErrQueryEmpty when no term is left, and ErrQueryTooLong for a
+// text of more than MaxQueryRunes characters, for more than MaxTerms
+// terms, for a term of more than MaxTermRunes characters, or for terms
+// that String writes in more than MaxQueryRunes characters.
 func ParseQuery(s string) (Query, error) {
 	s = strings.TrimSpace(norm.NFC.String(withoutControls(s)))
 	if s == "" {
@@ -96,7 +99,7 @@ func ParseQuery(s string) (Query, error) {
 	// so each term is normalised again.
 	add := func(text string, k Kind) {
 		text = norm.NFC.String(text)
-		if strings.IndexFunc(text, isWordRune) >= 0 {
+		if indexable(text) {
 			terms = append(terms, Term{Text: text, Phrase: k})
 		}
 	}
@@ -165,11 +168,27 @@ func isBreak(r rune) bool {
 	}
 }
 
-// isWordRune reports whether r is a letter or a digit: what a term needs
-// at least one of to be searched for. A mark alone is not enough, as the
-// index holds no token of marks alone.
-func isWordRune(r rune) bool {
-	return unicode.In(r, unicode.L, unicode.N)
+// tatweel lengthens a line of Arabic text, and the index drops it.
+const tatweel = '\u0640'
+
+// indexable reports whether the words index can hold a token of text: it
+// folds text as the tokenizer does, NFKC, full case folding, then NFKC
+// again, and looks for what the tokenizer makes its tokens of: a letter
+// or a decimal digit, the tatweel aside, or a character of the Han,
+// Hiragana, Katakana or Hangul script that is not a mark, as a CJK
+// radical or a Hangzhou numeral is. The core cannot import the tokenizer,
+// so the store's tests hold the two to the same answer for every
+// character.
+func indexable(text string) bool {
+	folded := norm.NFKC.String(cases.Fold().String(norm.NFKC.String(text)))
+	return strings.ContainsFunc(folded, func(r rune) bool {
+		switch {
+		case r == tatweel, unicode.Is(unicode.M, r):
+			return false
+		default:
+			return unicode.In(r, unicode.L, unicode.Nd, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+		}
+	})
 }
 
 // Terms returns the query's terms, in the order typed: a copy.
