@@ -95,7 +95,7 @@ func (q *Queries) SweepBlogUnlocks(ctx context.Context, arg SweepBlogUnlocksPara
 }
 
 const unlockBlogByID = `-- name: UnlockBlogByID :one
-SELECT b.id, b.visibility, b.password_hash, u.state AS writer_state
+SELECT b.id, b.public_id, b.visibility, b.password_hash, u.state AS writer_state
 FROM blogs AS b
 JOIN users AS u ON u.id = b.user_id
 WHERE b.id = ?
@@ -103,6 +103,7 @@ WHERE b.id = ?
 
 type UnlockBlogByIDRow struct {
 	ID           int64
+	PublicID     string
 	Visibility   string
 	PasswordHash sql.NullString
 	WriterState  string
@@ -115,6 +116,7 @@ func (q *Queries) UnlockBlogByID(ctx context.Context, id int64) (UnlockBlogByIDR
 	var i UnlockBlogByIDRow
 	err := row.Scan(
 		&i.ID,
+		&i.PublicID,
 		&i.Visibility,
 		&i.PasswordHash,
 		&i.WriterState,
@@ -123,7 +125,7 @@ func (q *Queries) UnlockBlogByID(ctx context.Context, id int64) (UnlockBlogByIDR
 }
 
 const unlockBlogNamed = `-- name: UnlockBlogNamed :one
-SELECT b.id, b.visibility, b.password_hash, u.state AS writer_state
+SELECT b.id, b.public_id, b.visibility, b.password_hash, u.state AS writer_state
 FROM blogs AS b
 JOIN users AS u ON u.id = b.user_id
 WHERE b.name = ?
@@ -131,18 +133,21 @@ WHERE b.name = ?
 
 type UnlockBlogNamedRow struct {
 	ID           int64
+	PublicID     string
 	Visibility   string
 	PasswordHash sql.NullString
 	WriterState  string
 }
 
-// UnlockBlogNamed returns what an unlock needs of the blog name: its ID,
-// visibility and password hash, and its writer's account's state.
+// UnlockBlogNamed returns what an unlock needs of the blog name: its ID
+// and public ID, visibility and password hash, and its writer's account's
+// state.
 func (q *Queries) UnlockBlogNamed(ctx context.Context, name string) (UnlockBlogNamedRow, error) {
 	row := q.db.QueryRowContext(ctx, unlockBlogNamed, name)
 	var i UnlockBlogNamedRow
 	err := row.Scan(
 		&i.ID,
+		&i.PublicID,
 		&i.Visibility,
 		&i.PasswordHash,
 		&i.WriterState,

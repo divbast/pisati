@@ -622,7 +622,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	unlocks, err := newUnlocks(st.db, hasher, h)
+	unlocks, err := newUnlocks(st.db, hasher, log, h)
 	if err != nil {
 		return nil, err
 	}

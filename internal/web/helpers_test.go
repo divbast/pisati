@@ -328,7 +328,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.unlocks, err = app.NewUnlocks(app.UnlockDeps{
 		Store: o.store, Hasher: newCheapVerifier(t), Clock: o.clock, Rand: rand.Reader, Table: table,
-		Policy: app.UnlockPolicy(),
+		Policy: app.UnlockPolicy(), Logger: slog.New(slog.DiscardHandler),
 	}); err != nil {
 		t.Fatalf("NewUnlocks: %v", err)
 	}

@@ -97,7 +97,7 @@ func newUnlockWorld(t *testing.T) *unlockWorld {
 		t.Fatalf("NewTable: %v", err)
 	}
 	if w.unlocks, err = app.NewUnlocks(app.UnlockDeps{
-		Store: w.s, Hasher: w.work, Clock: w.now, Rand: w.rnd, Table: w.table, Policy: app.UnlockPolicy(),
+		Store: w.s, Hasher: w.work, Clock: w.now, Rand: w.rnd, Table: w.table, Policy: app.UnlockPolicy(), Logger: slog.New(slog.DiscardHandler),
 	}); err != nil {
 		t.Fatalf("NewUnlocks: %v", err)
 	}
@@ -229,7 +229,7 @@ func TestUnlockWithoutRandomnessFails(t *testing.T) {
 	w := newUnlockWorld(t)
 	notes := w.passwordBlog(t, "notes", notesPhrase)
 	u, err := app.NewUnlocks(app.UnlockDeps{
-		Store: w.s, Hasher: w.verifier, Clock: w.now, Rand: failingRand{}, Table: w.table, Policy: app.UnlockPolicy(),
+		Store: w.s, Hasher: w.verifier, Clock: w.now, Rand: failingRand{}, Table: w.table, Policy: app.UnlockPolicy(), Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -693,7 +693,7 @@ func TestNoTokenOrPasswordInLogs(t *testing.T) {
 		log.Info("tried", "result", r, "error", err)
 	}
 	failing, err := app.NewUnlocks(app.UnlockDeps{
-		Store: w.s, Hasher: w.verifier, Clock: w.now, Rand: failingRand{}, Table: w.table, Policy: app.UnlockPolicy(),
+		Store: w.s, Hasher: w.verifier, Clock: w.now, Rand: failingRand{}, Table: w.table, Policy: app.UnlockPolicy(), Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -710,7 +710,7 @@ func TestNoTokenOrPasswordInLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	gone, err := app.NewUnlocks(app.UnlockDeps{
-		Store: broken, Hasher: w.verifier, Clock: w.now, Rand: w.rnd, Table: w.table, Policy: app.UnlockPolicy(),
+		Store: broken, Hasher: w.verifier, Clock: w.now, Rand: w.rnd, Table: w.table, Policy: app.UnlockPolicy(), Logger: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		t.Fatal(err)

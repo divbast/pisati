@@ -1,7 +1,8 @@
 -- name: UnlockBlogNamed :one
--- UnlockBlogNamed returns what an unlock needs of the blog name: its ID,
--- visibility and password hash, and its writer's account's state.
-SELECT b.id, b.visibility, b.password_hash, u.state AS writer_state
+-- UnlockBlogNamed returns what an unlock needs of the blog name: its ID
+-- and public ID, visibility and password hash, and its writer's account's
+-- state.
+SELECT b.id, b.public_id, b.visibility, b.password_hash, u.state AS writer_state
 FROM blogs AS b
 JOIN users AS u ON u.id = b.user_id
 WHERE b.name = ?;
@@ -9,7 +10,7 @@ WHERE b.name = ?;
 -- name: UnlockBlogByID :one
 -- UnlockBlogByID returns what UnlockBlogNamed does, of the blog id, for
 -- the transaction that stores an unlock to check it again.
-SELECT b.id, b.visibility, b.password_hash, u.state AS writer_state
+SELECT b.id, b.public_id, b.visibility, b.password_hash, u.state AS writer_state
 FROM blogs AS b
 JOIN users AS u ON u.id = b.user_id
 WHERE b.id = ?;

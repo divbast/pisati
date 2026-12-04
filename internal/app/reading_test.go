@@ -55,7 +55,7 @@ func newReadingWorld(t *testing.T) *readingWorld {
 		t.Fatalf("NewTable: %v", err)
 	}
 	if w.unlocks, err = app.NewUnlocks(app.UnlockDeps{
-		Store: w.s, Hasher: w.verifier, Clock: w.now, Rand: &seqRand{}, Table: table, Policy: app.UnlockPolicy(),
+		Store: w.s, Hasher: w.verifier, Clock: w.now, Rand: &seqRand{}, Table: table, Policy: app.UnlockPolicy(), Logger: slog.New(slog.DiscardHandler),
 	}); err != nil {
 		t.Fatalf("NewUnlocks: %v", err)
 	}
