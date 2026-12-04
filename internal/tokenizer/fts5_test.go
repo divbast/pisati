@@ -21,6 +21,7 @@ const (
 	japanese
 	fullWidth
 	korean
+	variant
 )
 
 // openDocs opens an in-memory database whose connections have the
@@ -49,6 +50,7 @@ func openDocs(t *testing.T) *sql.DB {
 		japanese:  "日本語を話す",
 		fullWidth: "Ｆｕｌｌ width",
 		korean:    "한국어 검색",
+		variant:   "葛\U000E0100城に住む",
 	} {
 		if _, err := db.ExecContext(t.Context(), `INSERT INTO docs(rowid, body) VALUES (?, ?)`, id, body); err != nil {
 			t.Fatal(err)
@@ -93,6 +95,8 @@ func TestRegisterMakesFTS5Work(t *testing.T) {
 		`"話す"`:      {japanese},
 		`"full"`:    {fullWidth},
 		`"한국어"`:     {korean},
+		`"葛城"`:      {variant},
+		`"住む"`:      {variant},
 	} {
 		if got := match(t, db, query); !slices.Equal(got, want) {
 			t.Errorf("MATCH %s found rows %v, want %v", query, got, want)
@@ -128,9 +132,14 @@ func TestRegisterRefusesArguments(t *testing.T) {
 // it anywhere in a run, the last rune of a run included.
 func TestQueryOfOneCJKRuneMatches(t *testing.T) {
 	db := openDocs(t)
-	for _, query := range []string{`"我"`, `"東"`, `"京"`, `"作"`, `"す"`, `"어"`, `"검"`} {
-		if got := match(t, db, query); len(got) != 1 {
-			t.Errorf("MATCH %s found rows %v, want one", query, got)
+	for query, want := range map[string]int{
+		`"我"`: chinese, `"東"`: chinese, `"京"`: chinese, `"作"`: chinese,
+		`"日"`: japanese, `"す"`: japanese,
+		`"한"`: korean, `"어"`: korean, `"검"`: korean,
+		`"葛"`: variant, `"城"`: variant, `"む"`: variant,
+	} {
+		if got := match(t, db, query); !slices.Equal(got, []int{want}) {
+			t.Errorf("MATCH %s found rows %v, want [%d]", query, got, want)
 		}
 	}
 }

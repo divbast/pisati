@@ -59,8 +59,23 @@ var tableRows = map[string]struct {
 		[]tokenizer.Token{own("שלום", 0, 14)},
 	},
 	// Unicode folds Cherokee to its capitals; cases.Fold swaps its cases.
-	"cherokee small letter":        {"\uabbf", []tokenizer.Token{own("\u13ef", 0, 3)}},
-	"cherokee capital letter":      {"\u13ef", []tokenizer.Token{own("\u13ef", 0, 3)}},
+	"cherokee small letter":   {"\uabbf", []tokenizer.Token{own("\u13ef", 0, 3)}},
+	"cherokee capital letter": {"\u13ef", []tokenizer.Token{own("\u13ef", 0, 3)}},
+	"a leading tatweel":       {"\u0640كتاب", []tokenizer.Token{own("كتاب", 2, 10)}},
+	"a tatweel after a space": {"x \u0640كتاب", []tokenizer.Token{own("x", 0, 1), own("كتاب", 4, 12)}},
+	"a mark at the start":     {"\u0301a", []tokenizer.Token{own("a", 2, 3)}},
+	"a mark after a space":    {"a \u0301b", []tokenizer.Token{own("a", 0, 1), own("b", 4, 5)}},
+	"a variation selector in han": {"葛\U000E0100城", []tokenizer.Token{
+		own("葛", 0, 7), same("葛城", 0, 10), own("城", 7, 10),
+	}},
+	"an emoji's variation selector":       {"I \u2764\ufe0f cats", []tokenizer.Token{own("i", 0, 1), own("cats", 9, 13)}},
+	"a variation selector after a letter": {"\u0431\ufe0e\u0431", []tokenizer.Token{own("\u0431\u0431", 0, 7)}},
+	"a keycap":                            {"1\ufe0f\u20e3 x", []tokenizer.Token{own("1", 0, 7), own("x", 8, 9)}},
+	"a voiced mark that composes":         {"\u30ab\u3099", []tokenizer.Token{own("\u30ac", 0, 6)}},
+	"a voiced mark that does not":         {"\u30a2\u3099", []tokenizer.Token{own("\u30a2", 0, 6)}},
+	"a voiced mark inside a run": {"\u30a2\u3099\u30a2", []tokenizer.Token{
+		own("\u30a2", 0, 6), same("\u30a2\u30a2", 0, 9), own("\u30a2", 6, 9),
+	}},
 	"a mark that does not compose": {"a\u0332b", []tokenizer.Token{own("ab", 0, 4)}},
 	"devanagari vowel sign":        {"की", []tokenizer.Token{own("की", 0, 6)}},
 	"han": {"東京都", []tokenizer.Token{
@@ -85,6 +100,18 @@ var tableRows = map[string]struct {
 	}},
 	"an accented letter ends a run of 64": {strings.Repeat("a", 63) + "\u00e9b", []tokenizer.Token{
 		own(strings.Repeat("a", 63)+"e", 0, 65), own("b", 65, 66),
+	}},
+	"a folded character stays whole at a cut": {strings.Repeat("a", 63) + "ß", []tokenizer.Token{
+		own(strings.Repeat("a", 63), 0, 63), own("ss", 63, 65),
+	}},
+	"a letter keeps its mark at a cut": {strings.Repeat("a", 63) + "\u0431\u0301", []tokenizer.Token{
+		own(strings.Repeat("a", 63), 0, 63), own("\u0431\u0301", 63, 67),
+	}},
+	"an accented letter after a run of 64": {strings.Repeat("a", 64) + "\u00e9", []tokenizer.Token{
+		own(strings.Repeat("a", 64), 0, 64), own("e", 64, 66),
+	}},
+	"a letter with more marks than a token holds": {"\u0431" + strings.Repeat("\u0903", 70), []tokenizer.Token{
+		own("\u0431"+strings.Repeat("\u0903", 63), 0, 212),
 	}},
 	"invalid utf-8 between words": {"foo\xffbar", []tokenizer.Token{own("foo", 0, 3), own("bar", 4, 7)}},
 	"invalid utf-8 inside han":    {"東\xff京", []tokenizer.Token{own("東", 0, 3), own("京", 4, 7)}},
@@ -200,6 +227,10 @@ func FuzzTokens(f *testing.F) {
 			}
 			if tok.Colocated == tokenizer.SamePosition || !wordlike(tok.Text) {
 				continue
+			}
+			cut := text[tok.Start:tok.End]
+			if !slices.ContainsFunc(collect(t, cut), func(again tokenizer.Token) bool { return again.Text == tok.Text }) {
+				t.Fatalf("token %d %q: its offsets cut %q, which gives no such token", i, tok.Text, cut)
 			}
 			want := []tokenizer.Token{own(tok.Text, 0, len(tok.Text))}
 			if again := collect(t, tok.Text); !slices.Equal(again, want) {

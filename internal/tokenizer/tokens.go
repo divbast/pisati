@@ -3,7 +3,11 @@
 
 package tokenizer
 
-import "golang.org/x/text/cases"
+import (
+	"unicode"
+
+	"golang.org/x/text/cases"
+)
 
 const (
 	// Version names the rules by which text becomes tokens. It changes
@@ -60,14 +64,19 @@ const (
 //
 //   - invalid UTF-8 ends a token and is skipped;
 //   - the text is folded: NFKC, full case folding, NFKC again, then the
-//     marks IgnoredMarks names are removed. The rules below read the
-//     folded runes;
+//     marks IgnoredMarks names, the tatweel and every variation selector
+//     are removed. The rules below read the folded runes;
+//   - a mark belongs to the letter or digit before it. After a CJK rune
+//     or a digit it is dropped, and with neither a letter nor a digit
+//     before it, it is never a token;
 //   - a rune of the Han, Hiragana, Katakana or Hangul script is a CJK
 //     rune. In a run of CJK runes, every rune is a token, and every pair
 //     of neighbours is a token too, at the same position as its first
 //     rune: 東京都 gives 東, 東京, 京, 京都 and 都;
 //   - outside CJK, a token is a longest run of letters, marks and decimal
 //     digits, cut into tokens of MaxTokenRunes runes when it is longer.
+//     A cut never parts a letter from its marks, nor the runes one
+//     character folds to.
 func Tokens(text string, yield func(Token) error) error {
 	return tokenize(text, document, yield)
 }
@@ -84,15 +93,25 @@ type cutter struct {
 	yield func(Token) error
 
 	// word is the word being read, outside CJK, from wordStart to
-	// wordEnd in the text.
-	word               []rune
-	wordStart, wordEnd int
+	// wordEnd in the text. Its last cluster, a base and its marks or
+	// the runes one character folds to, begins at word[cluster], from
+	// clusterStart in the text, and the word before it ends at
+	// beforeCluster. A cut never splits a cluster. lastStart is where
+	// the word's last rune came from.
+	word                     []rune
+	wordStart, wordEnd       int
+	cluster                  int
+	clusterStart             int
+	beforeCluster, lastStart int
 
-	// cjk is how many runes the CJK run being read holds; last is its
-	// last rune, from lastStart to lastEnd in the text.
-	cjk                int
-	last               rune
-	lastStart, lastEnd int
+	// run is how many runes the CJK run being read holds. Its last rune
+	// came from [cjkStart, cjkEnd) of the text, and the one before it
+	// from prevStart: their tokens are yielded once the next rune shows
+	// where the last one ends.
+	run              int
+	prev, last       rune
+	prevStart        int
+	cjkStart, cjkEnd int
 }
 
 // rune reads the folded rune r, which came from [start, end) of the text.
@@ -103,22 +122,80 @@ func (c *cutter) rune(r rune, start, end int) error {
 			return err
 		}
 		return c.cjkRune(r, start, end)
-	case isWord(r):
+	case unicode.Is(unicode.M, r):
+		return c.mark(r, start, end)
+	case unicode.In(r, unicode.L, unicode.Nd):
 		if err := c.endRun(); err != nil {
 			return err
 		}
-		if len(c.word) == 0 {
-			c.wordStart = start
-		}
-		c.word = append(c.word, r)
-		c.wordEnd = end
-		if len(c.word) == MaxTokenRunes {
-			return c.endWord()
-		}
-		return nil
+		return c.wordRune(r, start, end, false)
 	default:
 		return c.boundary()
 	}
+}
+
+// mark reads the mark r. A mark after a CJK rune belongs to it: NFKC has
+// composed the two where it can, and what is left is dropped. A mark
+// after a digit is dropped too, as digits take none, and a mark with no
+// letter or digit before it is never a token.
+func (c *cutter) mark(r rune, start, end int) error {
+	switch {
+	case c.run > 0:
+		c.cjkEnd = end
+		return nil
+	case len(c.word) > 0 && !unicode.Is(unicode.Nd, c.word[len(c.word)-1]):
+		return c.wordRune(r, start, end, true)
+	default:
+		c.dropped(end)
+		return nil
+	}
+}
+
+// dropped reads a rune folding removed, which ends at end in the text:
+// the token being read, if any, now ends there, so that a highlight
+// takes in what was dropped.
+func (c *cutter) dropped(end int) {
+	switch {
+	case c.run > 0:
+		c.cjkEnd = end
+	case len(c.word) > 0:
+		c.wordEnd = end
+	}
+}
+
+// wordRune adds r to the word being read. A word of MaxTokenRunes is cut
+// before the cluster that would make it longer; a cluster that alone
+// holds MaxTokenRunes takes no more marks.
+func (c *cutter) wordRune(r rune, start, end int, mark bool) error {
+	fresh := len(c.word) == 0 || (!mark && start != c.lastStart)
+	if len(c.word) == MaxTokenRunes {
+		switch {
+		case !fresh && c.cluster > 0:
+			tok := Token{Text: string(c.word[:c.cluster]), Start: c.wordStart, End: c.beforeCluster}
+			c.word = append(c.word[:0], c.word[c.cluster:]...)
+			c.wordStart, c.cluster = c.clusterStart, 0
+			if err := c.yield(tok); err != nil {
+				return err
+			}
+		case !fresh && mark:
+			c.wordEnd = end
+			return nil
+		default:
+			if err := c.endWord(); err != nil {
+				return err
+			}
+			fresh = true
+		}
+	}
+	if len(c.word) == 0 {
+		c.wordStart = start
+	}
+	if fresh {
+		c.cluster, c.clusterStart, c.beforeCluster = len(c.word), start, c.wordEnd
+	}
+	c.word = append(c.word, r)
+	c.wordEnd, c.lastStart = end, start
+	return nil
 }
 
 // boundary ends the word or CJK run being read.
@@ -139,38 +216,58 @@ func (c *cutter) endWord() error {
 	return c.yield(tok)
 }
 
-// cjkRune reads the CJK rune r, from [start, end) of the text.
+// cjkRune reads the CJK rune r, from [start, end) of the text, after
+// yielding the tokens that end with the rune before it, whose end is now
+// known: the pair it ends, then, in a document, the rune itself.
 func (c *cutter) cjkRune(r rune, start, end int) error {
-	defer func() {
-		c.cjk++
-		c.last, c.lastStart, c.lastEnd = r, start, end
-	}()
-	if c.cjk > 0 {
-		pair := Token{Text: string([]rune{c.last, r}), Start: c.lastStart, End: end, Colocated: SamePosition}
-		if c.mode == query {
-			pair.Colocated = OwnPosition
-		}
-		if err := c.yield(pair); err != nil {
+	if c.run > 0 {
+		if err := c.pair(c.run); err != nil {
 			return err
 		}
+		if c.mode == document {
+			if err := c.yield(c.lastRune()); err != nil {
+				return err
+			}
+		}
+		c.prev, c.prevStart = c.last, c.cjkStart
 	}
-	if c.mode == query {
-		return nil
-	}
-	return c.yield(Token{Text: string(r), Start: start, End: end})
+	c.last, c.cjkStart, c.cjkEnd = r, start, end
+	c.run++
+	return nil
 }
 
-// endRun ends the CJK run being read. In a query it yields the run's last
-// rune, at the position after its last pair. A run of one rune is that
-// rune alone. After pairs, the rune changes no match, since a document
-// holds the last rune of a pair at the next position; it is there so that
-// FTS5's highlight(), which reads the offsets of a document's tokens at
-// their own positions alone, marks the last rune of the phrase too.
-func (c *cutter) endRun() error {
-	n := c.cjk
-	c.cjk = 0
-	if c.mode == query && n > 0 {
-		return c.yield(Token{Text: string(c.last), Start: c.lastStart, End: c.lastEnd})
+// pair yields the pair the last rune of a CJK run of n runes ends, if
+// there is one. A query yields it at its own position.
+func (c *cutter) pair(n int) error {
+	if n < 2 {
+		return nil
 	}
-	return nil
+	tok := Token{Text: string([]rune{c.prev, c.last}), Start: c.prevStart, End: c.cjkEnd, Colocated: SamePosition}
+	if c.mode == query {
+		tok.Colocated = OwnPosition
+	}
+	return c.yield(tok)
+}
+
+// lastRune returns the token of the last rune of the CJK run.
+func (c *cutter) lastRune() Token {
+	return Token{Text: string(c.last), Start: c.cjkStart, End: c.cjkEnd}
+}
+
+// endRun ends the CJK run being read, if any: it yields the pair its last
+// rune ends, then that rune. A query yields the rune here alone, so that
+// FTS5's highlight(), which reads the offsets of the tokens at their own
+// positions alone, marks the last rune of a phrase too. After pairs, that
+// rune changes no match, since a document holds the last rune of a pair
+// at the next position.
+func (c *cutter) endRun() error {
+	n := c.run
+	c.run = 0
+	if n == 0 {
+		return nil
+	}
+	if err := c.pair(n); err != nil {
+		return err
+	}
+	return c.yield(c.lastRune())
 }

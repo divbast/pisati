@@ -6,14 +6,15 @@ package tokenizer
 import "unicode"
 
 const (
-	// tatweel lengthens a line of Arabic text and means nothing.
-	tatweel = 'ـ'
+	// tatweel lengthens a line of Arabic text and means nothing: it is
+	// dropped wherever it is.
+	tatweel = '\u0640'
 	// The first and last of the Arabic vowel points ignored.
-	arabicPointsFirst = 'ً'
-	arabicPointsLast  = 'ْ'
+	arabicPointsFirst = '\u064b'
+	arabicPointsLast  = '\u0652'
 	// The first and last of the Hebrew points ignored.
-	hebrewPointsFirst = 'ְ'
-	hebrewPointsLast  = 'ׇ'
+	hebrewPointsFirst = '\u05b0'
+	hebrewPointsLast  = '\u05c7'
 )
 
 // script is the script of the letter a mark belongs to, as far as the
@@ -26,7 +27,7 @@ const (
 	otherScript script = iota
 	// latinOrGreek drops every combining mark.
 	latinOrGreek
-	// arabic drops the vowel points and the tatweel.
+	// arabic drops the vowel points.
 	arabic
 	// hebrew drops the points.
 	hebrew
@@ -54,20 +55,14 @@ func scriptOf(r rune) script {
 	}
 }
 
-// isMark reports whether r takes its script from the base before it: a
-// combining mark, or the tatweel.
-func isMark(r rune) bool {
-	return r == tatweel || unicode.Is(unicode.M, r)
-}
-
 // ignored reports whether the mark r, after a base of script s, is
 // dropped.
 func ignored(s script, r rune) bool {
 	switch s {
 	case latinOrGreek:
-		return r != tatweel
+		return true
 	case arabic:
-		return r == tatweel || (r >= arabicPointsFirst && r <= arabicPointsLast)
+		return r >= arabicPointsFirst && r <= arabicPointsLast
 	case hebrew:
 		return r >= hebrewPointsFirst && r <= hebrewPointsLast
 	case otherScript:
@@ -80,9 +75,4 @@ func ignored(s script, r rune) bool {
 // isCJK reports whether r is cut into single characters and pairs.
 func isCJK(r rune) bool {
 	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
-}
-
-// isWord reports whether r is part of a word outside CJK.
-func isWord(r rune) bool {
-	return unicode.In(r, unicode.L, unicode.M, unicode.Nd)
 }

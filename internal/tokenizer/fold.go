@@ -106,11 +106,17 @@ func (f *folder) segment(nfkc []byte, start, end int) error {
 	return nil
 }
 
-// rune drops r if it is an ignored mark, takes the marks off a Latin or
-// Greek letter, and hands what is left to the cutter.
+// rune drops r if it is a tatweel, a variation selector or an ignored
+// mark, takes the marks off a Latin or Greek letter, and hands what is
+// left to the cutter.
 func (f *folder) rune(r rune, start, end int) error {
-	if isMark(r) {
+	if r == tatweel || unicode.Is(unicode.Variation_Selector, r) {
+		f.cut.dropped(end)
+		return nil
+	}
+	if unicode.Is(unicode.M, r) {
 		if ignored(f.base, r) {
+			f.cut.dropped(end)
 			return nil
 		}
 		return f.cut.rune(r, start, end)
@@ -120,7 +126,7 @@ func (f *folder) rune(r rune, start, end int) error {
 		return f.cut.rune(r, start, end)
 	}
 	for _, d := range norm.NFD.String(string(r)) {
-		if isMark(d) {
+		if unicode.Is(unicode.M, d) {
 			continue
 		}
 		if err := f.cut.rune(d, start, end); err != nil {
