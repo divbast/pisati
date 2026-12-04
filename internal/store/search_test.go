@@ -176,14 +176,19 @@ func TestTitleOutranksText(t *testing.T) {
 }
 
 // TestTiedHitsComeNewestFirst: documents that score the same come in one
-// order, the newest document first (the highest row), so that a search cut
-// to a page by a limit, as a later page is, returns each exactly once.
+// order, the newest post first (the highest post), whatever order their
+// documents were written in, as the writer's are by jobs that run side by
+// side, so that a search cut to a page by a limit, as a later page is,
+// returns each exactly once.
 func TestTiedHitsComeNewestFirst(t *testing.T) {
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	const tied = 12
 	for post := int64(1); post <= tied; post++ {
 		mustInsert(t, s, "posts", postRow(post, 1, "p"+strconv.FormatInt(post, 10)))
+	}
+	// The documents are written out of the order of their posts.
+	for _, post := range []int64{7, 2, 12, 5, 9, 1, 11, 3, 8, 10, 4, 6} {
 		addDoc(t, s, post, 1, "public", "Notes", "", "the otter")
 	}
 	want := make([]int64, 0, tied)

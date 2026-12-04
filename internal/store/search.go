@@ -24,13 +24,19 @@ import (
 // MATCH text, what the query filters by, if anything, the three weights,
 // and the most hits. So the numbers are search's constants, and the SQL
 // holds none of them.
+//
+// Every one orders by score, then newest post first, then newest document:
+// hits that score the same come in one order, and a page cut from the
+// list holds each hit once. A post's number, not its document's, as the
+// writer's documents are written by jobs that run side by side, in no
+// order of their posts.
 const (
 	searchWordsInBlog = `-- name: SearchWordsInBlog :many
 SELECT d.post_id, d.audience, snippet(search_words, -1, ?, ?, '…', ?)
 FROM search_words
 JOIN search_docs AS d ON d.id = search_words.rowid
 WHERE search_words MATCH ? AND d.blog_id = ? AND d.audience = 'public'
-ORDER BY bm25(search_words, ?, ?, ?), d.id DESC
+ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchWordsListed = `-- name: SearchWordsListed :many
@@ -40,7 +46,7 @@ JOIN search_docs AS d ON d.id = search_words.rowid
 JOIN blogs AS b ON b.id = d.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE search_words MATCH ? AND d.audience = 'public' AND b.visibility = 'public' AND u.state = 'active'
-ORDER BY bm25(search_words, ?, ?, ?), d.id DESC
+ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchWordsOwn = `-- name: SearchWordsOwn :many
@@ -49,7 +55,7 @@ FROM search_words
 JOIN search_docs AS d ON d.id = search_words.rowid
 JOIN blogs AS b ON b.id = d.blog_id
 WHERE search_words MATCH ? AND d.audience = 'writer' AND b.user_id = ?
-ORDER BY bm25(search_words, ?, ?, ?), d.id DESC
+ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchWordsEverything = `-- name: SearchWordsEverything :many
@@ -57,7 +63,7 @@ SELECT d.post_id, d.audience, snippet(search_words, -1, ?, ?, '…', ?)
 FROM search_words
 JOIN search_docs AS d ON d.id = search_words.rowid
 WHERE search_words MATCH ?
-ORDER BY bm25(search_words, ?, ?, ?), d.id DESC
+ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchSubstringsInBlog = `-- name: SearchSubstringsInBlog :many
@@ -65,7 +71,7 @@ SELECT d.post_id, d.audience, snippet(search_trigram, -1, ?, ?, '…', ?)
 FROM search_trigram
 JOIN search_docs AS d ON d.id = search_trigram.rowid
 WHERE search_trigram MATCH ? AND d.blog_id = ? AND d.audience = 'public'
-ORDER BY bm25(search_trigram, ?, ?, ?), d.id DESC
+ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchSubstringsListed = `-- name: SearchSubstringsListed :many
@@ -75,7 +81,7 @@ JOIN search_docs AS d ON d.id = search_trigram.rowid
 JOIN blogs AS b ON b.id = d.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE search_trigram MATCH ? AND d.audience = 'public' AND b.visibility = 'public' AND u.state = 'active'
-ORDER BY bm25(search_trigram, ?, ?, ?), d.id DESC
+ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchSubstringsOwn = `-- name: SearchSubstringsOwn :many
@@ -84,7 +90,7 @@ FROM search_trigram
 JOIN search_docs AS d ON d.id = search_trigram.rowid
 JOIN blogs AS b ON b.id = d.blog_id
 WHERE search_trigram MATCH ? AND d.audience = 'writer' AND b.user_id = ?
-ORDER BY bm25(search_trigram, ?, ?, ?), d.id DESC
+ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchSubstringsEverything = `-- name: SearchSubstringsEverything :many
@@ -92,7 +98,7 @@ SELECT d.post_id, d.audience, snippet(search_trigram, -1, ?, ?, '…', ?)
 FROM search_trigram
 JOIN search_docs AS d ON d.id = search_trigram.rowid
 WHERE search_trigram MATCH ?
-ORDER BY bm25(search_trigram, ?, ?, ?), d.id DESC
+ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 )
 
@@ -108,7 +114,8 @@ type SearchHit struct {
 // Searches runs the searches of the two full-text indexes: the words
 // index, for whole words, through the methods named SearchWords…, and the
 // trigram index, for parts of words, through those named
-// SearchSubstrings…. Each returns, best first, up to limit hits, a match
+// SearchSubstrings…. Each returns, best first, up to limit hits (the
+// newest post first among those that score the same), a match
 // in the title counting for search.WeightTitle, in the tags for
 // search.WeightTags and in the text for search.WeightText, each with a
 // snippet of up to search.SnippetTokens tokens. A limit below 1 is a bug,
