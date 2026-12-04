@@ -86,6 +86,8 @@ func TestFeedDropsWhatXMLForbids(t *testing.T) {
 		f.Entries[i].Tags = []string{hostile}
 		f.Entries[i].Author.Name = hostile
 		f.Entries[i].Source = hostile
+		f.Entries[i].SourceURL = "https://site.example/ann/" + hostile
+		f.Entries[i].SourceID = hostile
 	}
 	for _, w := range writers() {
 		t.Run(w.name, func(t *testing.T) {
@@ -280,5 +282,39 @@ func TestContentTypes(t *testing.T) {
 	}
 	if feed.ContentTypeRSS != "application/rss+xml; charset=utf-8" {
 		t.Errorf("ContentTypeRSS = %q", feed.ContentTypeRSS)
+	}
+}
+
+func TestSourceNeedsItsAddressAndID(t *testing.T) {
+	for name, change := range map[string]func(*feed.Entry){
+		"no SourceURL":         func(e *feed.Entry) { e.SourceURL = "" },
+		"no SourceID":          func(e *feed.Entry) { e.SourceID = "" },
+		"SourceID of controls": func(e *feed.Entry) { e.SourceID = "\x00" },
+	} {
+		f := readerFeed()
+		change(&f.Entries[1])
+		for _, w := range writers() {
+			doc, err := w.write(f)
+			if !errors.Is(err, feed.ErrSourceIncomplete) || doc != nil {
+				t.Errorf("%s, %s: got %q, %v; want ErrSourceIncomplete", w.name, name, doc, err)
+			}
+		}
+	}
+}
+
+func TestAtomSourceNamesItsFeed(t *testing.T) {
+	doc, err := feed.Atom(readerFeed())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `<source>
+      <id>https://site.example/_/id/b-7f3a9c</id>
+      <title>Ann&#39;s notes</title>
+      <link rel="alternate" type="text/html" href="https://site.example/ann/"></link>
+      <updated>2026-11-30T06:10:07Z</updated>
+    </source>`
+	want = strings.ReplaceAll(want, "&#39;", "'")
+	if got := strings.Count(string(doc), want); got != len(readerFeed().Entries) {
+		t.Errorf("Atom writes the source as wanted %d times, want %d:\n%s", got, len(readerFeed().Entries), doc)
 	}
 }

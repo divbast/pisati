@@ -21,7 +21,10 @@
     <content type="html">&lt;p&gt;It holds that &lt;math xmlns="http://www.w3.org/1998/Math/MathML"&gt;&lt;msup&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mrow&gt;&lt;mi&gt;i&lt;/mi&gt;&lt;mi&gt;π&lt;/mi&gt;&lt;/mrow&gt;&lt;/msup&gt;&lt;mo&gt;=&lt;/mo&gt;&lt;mo&gt;−&lt;/mo&gt;&lt;mn&gt;1&lt;/mn&gt;&lt;/math&gt;.&lt;/p&gt;
 &lt;p&gt;&lt;a href="https://site.example/ann/tag/maths"&gt;#maths&lt;/a&gt;&lt;/p&gt;</content>
     <source>
+      <id>https://site.example/_/id/b-7f3a9c</id>
       <title>Ann's notes</title>
+      <link rel="alternate" type="text/html" href="https://site.example/ann/"></link>
+      <updated>2026-11-30T06:10:07Z</updated>
     </source>
   </entry>
   <entry xml:lang="en">
@@ -37,7 +40,10 @@
     <summary type="text">A title of &lt;b&gt;&amp;" stays text &amp; so does &lt;i&gt;this&lt;/i&gt;.</summary>
     <content type="html">&lt;p&gt;Fish &amp;amp; chips &amp;lt;b&amp;gt; ]]&amp;gt; &lt;img src="https://site.example/ann/a.png" alt="A &amp;quot;dish&amp;quot;"&gt;&lt;/p&gt;</content>
     <source>
+      <id>https://site.example/_/id/b-7f3a9c</id>
       <title>Ann's notes</title>
+      <link rel="alternate" type="text/html" href="https://site.example/ann/"></link>
+      <updated>2026-11-30T06:10:07Z</updated>
     </source>
   </entry>
   <entry xml:lang="fa">
@@ -54,7 +60,10 @@
     <summary type="text">متنی به فارسی.</summary>
     <content type="html">&lt;p dir="rtl"&gt;متنی به فارسی.&lt;/p&gt;</content>
     <source>
+      <id>https://site.example/_/id/b-7f3a9c</id>
       <title>Ann's notes</title>
+      <link rel="alternate" type="text/html" href="https://site.example/ann/"></link>
+      <updated>2026-11-30T06:10:07Z</updated>
     </source>
   </entry>
 </feed>

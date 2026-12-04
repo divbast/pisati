@@ -54,9 +54,13 @@ type atomCategory struct {
 	Term string `xml:"term,attr"`
 }
 
-// atomSource names the blog an entry of the reader's feed comes from.
+// atomSource names the blog an entry of the reader's feed comes from:
+// its feed's ID, its title, its home and when its feed last changed.
 type atomSource struct {
-	Title escaped `xml:"title"`
+	ID      escaped  `xml:"id"`
+	Title   escaped  `xml:"title"`
+	Link    atomLink `xml:"link"`
+	Updated string   `xml:"updated"`
 }
 
 // escaped is an element's text, escaped already by xmlText or rssPlain,
@@ -121,7 +125,12 @@ func atomEntryOf(e Entry) atomEntry {
 		out.Categories = append(out.Categories, atomCategory{Term: t})
 	}
 	if e.Source != "" {
-		out.Source = &atomSource{Title: text(e.Source)}
+		out.Source = &atomSource{
+			ID:      text(e.SourceID),
+			Title:   text(e.Source),
+			Link:    atomLink{Rel: "alternate", Type: "text/html", Href: e.SourceURL},
+			Updated: atomTime(e.SourceUpdated),
+		}
 	}
 	return out
 }

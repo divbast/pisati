@@ -26,6 +26,11 @@ const (
 // Title or Self, after Clean.
 var ErrIncomplete = errors.New("feed: a feed needs an ID, a title and its own address")
 
+// ErrSourceIncomplete is the error Atom and RSS return for an entry
+// whose Source is set but whose SourceURL or SourceID is empty, after
+// Clean.
+var ErrSourceIncomplete = errors.New("feed: an entry that names its blog needs that blog's address and feed ID")
+
 // Feed is one feed: a blog's, a tag's or the reader's. Home and Self are
 // absolute addresses: the page the feed follows and the feed itself.
 // Subtitle, Lang and Home may be empty.
@@ -37,10 +42,12 @@ type Feed struct {
 }
 
 // Entry is one post in a feed. Content is cleaned HTML whose addresses
-// are absolute (see Absolute); Summary is plain text. Source and
-// SourceURL name the entry's blog, by its title and its home's absolute
-// address, in the reader's feed, and are empty elsewhere. Every field
-// but ID may be empty; a zero Published is left out.
+// are absolute (see Absolute); Summary is plain text. In the reader's
+// feed the Source fields name the entry's blog: its title, its home's
+// absolute address, its feed's ID and when that feed last changed; they
+// are empty elsewhere, and SourceURL and SourceID must be set whenever
+// Source is. Every other field but ID may be empty; a zero Published is
+// left out.
 type Entry struct {
 	ID, Title, Link, Lang string
 	Published, Updated    time.Time
@@ -48,6 +55,8 @@ type Entry struct {
 	Tags                  []string
 	Author                Author
 	Source, SourceURL     string
+	SourceID              string
+	SourceUpdated         time.Time
 }
 
 // Author names an entry's writer, and the address of their blog. It has
@@ -72,26 +81,43 @@ func cleaned(f Feed) (Feed, error) {
 		return Feed{}, ErrIncomplete
 	}
 	for _, e := range f.Entries {
-		tags := make([]string, 0, len(e.Tags))
-		for _, t := range e.Tags {
-			if t = Clean(t); t != "" {
-				tags = append(tags, t)
-			}
+		e, err := cleanedEntry(e)
+		if err != nil {
+			return Feed{}, err
 		}
-		out.Entries = append(out.Entries, Entry{
-			ID:        Clean(e.ID),
-			Title:     Clean(e.Title),
-			Link:      Clean(e.Link),
-			Lang:      Clean(e.Lang),
-			Published: e.Published,
-			Updated:   e.Updated,
-			Summary:   Clean(e.Summary),
-			Content:   Clean(e.Content),
-			Tags:      tags,
-			Author:    Author{Name: Clean(e.Author.Name), URI: Clean(e.Author.URI)},
-			Source:    Clean(e.Source),
-			SourceURL: Clean(e.SourceURL),
-		})
+		out.Entries = append(out.Entries, e)
+	}
+	return out, nil
+}
+
+// cleanedEntry returns e with every string passed through Clean, or
+// ErrSourceIncomplete when it then names a Source with no SourceURL or
+// SourceID.
+func cleanedEntry(e Entry) (Entry, error) {
+	tags := make([]string, 0, len(e.Tags))
+	for _, t := range e.Tags {
+		if t = Clean(t); t != "" {
+			tags = append(tags, t)
+		}
+	}
+	out := Entry{
+		ID:            Clean(e.ID),
+		Title:         Clean(e.Title),
+		Link:          Clean(e.Link),
+		Lang:          Clean(e.Lang),
+		Published:     e.Published,
+		Updated:       e.Updated,
+		Summary:       Clean(e.Summary),
+		Content:       Clean(e.Content),
+		Tags:          tags,
+		Author:        Author{Name: Clean(e.Author.Name), URI: Clean(e.Author.URI)},
+		Source:        Clean(e.Source),
+		SourceURL:     Clean(e.SourceURL),
+		SourceID:      Clean(e.SourceID),
+		SourceUpdated: e.SourceUpdated,
+	}
+	if out.Source != "" && (out.SourceURL == "" || out.SourceID == "") {
+		return Entry{}, ErrSourceIncomplete
 	}
 	return out, nil
 }

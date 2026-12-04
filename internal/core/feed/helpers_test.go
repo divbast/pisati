@@ -90,6 +90,8 @@ func readerFeed() feed.Feed {
 	for i := range f.Entries {
 		f.Entries[i].Source = "Ann's notes"
 		f.Entries[i].SourceURL = "https://site.example/ann/"
+		f.Entries[i].SourceID = "https://site.example/_/id/b-7f3a9c"
+		f.Entries[i].SourceUpdated = at(40)
 	}
 	return f
 }

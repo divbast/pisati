@@ -28,6 +28,8 @@ func FuzzFeedWellFormed(f *testing.F) {
 			fd.Entries[i].Content = content
 			fd.Entries[i].Tags = []string{title, summary}
 			fd.Entries[i].Source = title
+			fd.Entries[i].SourceURL = "u" + content
+			fd.Entries[i].SourceID = "i" + title
 			fd.Entries[i].Link = content
 		}
 		for _, w := range writers() {
