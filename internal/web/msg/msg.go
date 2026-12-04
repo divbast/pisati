@@ -1579,6 +1579,67 @@ func SearchLabel(l Lang) string { return l.text().searchLabel() }
 // SearchButton is the button that runs a search.
 func SearchButton(l Lang) string { return l.text().searchButton() }
 
+// Framed is a line that names a value a visitor typed, as the words
+// before it, the value and the words after it, so that a page can set the
+// value apart, in a bdi element, whose direction then cannot reorder the
+// line around it.
+type Framed struct {
+	Before, Value, After string
+}
+
+// String returns the line whole.
+func (f Framed) String() string { return f.Before + f.Value + f.After }
+
+// SearchBlogTitle is the heading of the search of the blog titled blog.
+func SearchBlogTitle(l Lang, blog string) string { return l.text().searchBlogTitle(blog) }
+
+// SearchSiteTitle is the heading of the search across the blogs of the
+// site named site.
+func SearchSiteTitle(l Lang, site string) string { return l.text().searchSiteTitle(site) }
+
+// SearchOwnTitle is the heading of a writer's search of their own posts.
+func SearchOwnTitle(l Lang) string { return l.text().searchOwnTitle() }
+
+// SearchPrompt says what a search may hold, on a search page with no
+// query.
+func SearchPrompt(l Lang) string { return l.text().searchPrompt() }
+
+// SearchNone says nothing matches query.
+func SearchNone(l Lang, query string) Framed { return l.text().searchNone(query) }
+
+// SearchTooLong says a search is too long, and how long one may be.
+func SearchTooLong(l Lang) string { return l.text().searchTooLong() }
+
+// SearchTooSlow says a search took too long, and how to narrow it.
+func SearchTooSlow(l Lang) string { return l.text().searchTooSlow() }
+
+// SearchResultsHeading is the heading of the results of query.
+func SearchResultsHeading(l Lang, query string) Framed { return l.text().searchResultsHeading(query) }
+
+// SearchKindPage says a result of a writer's search is a page.
+func SearchKindPage(l Lang) string { return l.text().searchKindPage() }
+
+// SearchStateDraft says a result of a writer's search is a draft.
+func SearchStateDraft(l Lang) string { return l.text().searchStateDraft() }
+
+// SearchStateScheduled says a result of a writer's search is scheduled.
+func SearchStateScheduled(l Lang) string { return l.text().searchStateScheduled() }
+
+// SearchStatePublished says a result of a writer's search is published.
+func SearchStatePublished(l Lang) string { return l.text().searchStatePublished() }
+
+// PostsSearchLabel names the box of a writer's search of their own
+// posts, on their blog list and each posts list.
+func PostsSearchLabel(l Lang) string { return l.text().postsSearchLabel() }
+
+// PostsNewer is the link from a page of a group of the posts list to the
+// page before it.
+func PostsNewer(l Lang) string { return l.text().postsNewer() }
+
+// PostsOlder is the link from a page of a group of the posts list to the
+// page after it.
+func PostsOlder(l Lang) string { return l.text().postsOlder() }
+
 // UnlockTitle is the heading of a password blog's unlock form: it names
 // the blog, by its name, the one thing of it the form shows.
 func UnlockTitle(l Lang, blog string) string { return l.text().unlockTitle(blog) }

@@ -5,7 +5,8 @@ package web
 
 import "github.com/divbast/pisati/internal/web/msg"
 
-// blogsContent is the list of the account's blogs: each blog's title, its
+// blogsContent is the list of the account's blogs, after the form of the
+// writer's search of their own posts: each blog's title, its
 // name and how many posts it has, with its links to its posts and its
 // settings, each described by the blog's title; or, with none, that the
 // account has none. Then the plain form that makes a blog: its name, with
@@ -13,6 +14,7 @@ import "github.com/divbast/pisati/internal/web/msg"
 // the name stays as hints, and the button.
 templ blogsContent(l msg.Lang, v blogsView) {
 	<h1>{ msg.BlogsTitle(l) }</h1>
+	@ownSearchForm(l)
 	if len(v.blogs) == 0 {
 		<p>{ msg.NoBlogs(l) }</p>
 	} else {

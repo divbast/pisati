@@ -137,6 +137,7 @@ var siteRoutes = []route{
 	{method: http.MethodGet, target: "/blogs", pattern: "/blogs", isolated: true},
 	{method: http.MethodPost, target: "/blogs", pattern: "/blogs", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/blogs/" + aBlog, pattern: "/blogs/{blog}"},
+	{method: http.MethodGet, target: "/blogs/search", pattern: "/blogs/search"},
 	{method: http.MethodGet, target: "/blogs/" + aBlog + "/settings", pattern: "/blogs/{blog}/settings", isolated: true},
 	{
 		method: http.MethodPost, target: "/blogs/" + aBlog + "/settings", pattern: "/blogs/{blog}/settings", isolated: true,
@@ -285,8 +286,8 @@ func TestEveryPostRouteRefusesCrossSite(t *testing.T) {
 		b.CSS != "" {
 		t.Errorf("the cross-site requests changed uma's blog: %v", err)
 	}
-	if list, err := p.posts.ListBlog(t.Context(), sess, uma.blog.PublicID); err != nil || len(list.Drafts) != 1 {
-		t.Errorf("after the cross-site requests the blog has %d drafts (%v), want 1", len(list.Drafts), err)
+	if list, err := p.posts.ListBlog(t.Context(), sess, uma.blog.PublicID, app.GroupPages{}); err != nil || len(list.Drafts.Posts) != 1 {
+		t.Errorf("after the cross-site requests the blog has %d drafts (%v), want 1", len(list.Drafts.Posts), err)
 	}
 	if v := p.view(uma, id); v.Copy.Text != "Before." || v.Copy.Version != 1 {
 		t.Errorf("the cross-site requests changed the post: %+v", v.Copy)

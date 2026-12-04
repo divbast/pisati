@@ -40,8 +40,9 @@ templ blogFrame(l msg.Lang, f frameView) {
 // blogHeader is a blog's header: its title, the page's h1 on its home
 // and a paragraph elsewhere, linking home; its description; its menu, of
 // its pages and its archive; and its search form, a GET form to the
-// blog's search. The page of a share link of a blog only its own readers
-// read shows neither menu nor search.
+// blog's search, holding the text typed on the search's own page. The
+// page of a share link of a blog only its own readers read shows neither
+// menu nor search.
 templ blogHeader(l msg.Lang, f frameView) {
 	<header class="blog-header">
 		if f.titleHeading {
@@ -67,11 +68,7 @@ templ blogHeader(l msg.Lang, f frameView) {
 			</nav>
 		}
 		if f.search != "" {
-			<form class="search-form" role="search" method="get" action={ templ.SafeURL(f.search) }>
-				<label class="visually-hidden" for="blog-search">{ msg.SearchLabel(l) }</label>
-				<input class="search-input" id="blog-search" type="search" name="q"/>
-				<button type="submit">{ msg.SearchButton(l) }</button>
-			</form>
+			@searchForm(l, f.search, blogSearchID, msg.SearchLabel(l), f.query)
 		}
 	</header>
 }

@@ -1283,10 +1283,10 @@ func TestPostReadStoreFailuresAreErrors(t *testing.T) {
 		call  func(w *postWorld, s app.Session, b, p account.PublicID) error
 	}{
 		"ListBlog, the revisions": {"revisions", func(w *postWorld, s app.Session, b, _ account.PublicID) error {
-			return second(w.posts.ListBlog(t.Context(), s, b))
+			return second(w.posts.ListBlog(t.Context(), s, b, app.GroupPages{}))
 		}},
 		"ListBlog, the posts": {"posts", func(w *postWorld, s app.Session, b, _ account.PublicID) error {
-			return second(w.posts.ListBlog(t.Context(), s, b))
+			return second(w.posts.ListBlog(t.Context(), s, b, app.GroupPages{}))
 		}},
 		"Get, the revisions": {"revisions", func(w *postWorld, s app.Session, _, p account.PublicID) error {
 			return second(w.posts.Get(t.Context(), s, p))
@@ -1313,7 +1313,7 @@ func TestPostReadStoreFailuresAreErrors(t *testing.T) {
 			return second(w.posts.Get(t.Context(), s, p))
 		}},
 		"ListBlog, blogs": {"blogs", func(w *postWorld, s app.Session, b, _ account.PublicID) error {
-			return second(w.posts.ListBlog(t.Context(), s, b))
+			return second(w.posts.ListBlog(t.Context(), s, b, app.GroupPages{}))
 		}},
 		"Preview, the embed hosts": {"embed_hosts", func(w *postWorld, s app.Session, _, p account.PublicID) error {
 			return second(w.posts.Preview(t.Context(), s, p))

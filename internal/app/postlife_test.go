@@ -62,7 +62,7 @@ func TestForeignPostIsMissing(t *testing.T) {
 			return err
 		}},
 		{name: "ListBlog", blog: true, do: func(s app.Session, id account.PublicID) error {
-			_, err := w.posts.ListBlog(t.Context(), s, id)
+			_, err := w.posts.ListBlog(t.Context(), s, id, app.GroupPages{})
 			return err
 		}},
 	}
@@ -120,7 +120,7 @@ func TestPostsNeedAFullSession(t *testing.T) {
 			second(w.posts.Save(t.Context(), tc.s, id, 1, text("y"), app.HowSave)),
 			second(w.posts.Get(t.Context(), tc.s, id)),
 			w.posts.Delete(t.Context(), tc.s, id),
-			second(w.posts.ListBlog(t.Context(), tc.s, alice.blog.PublicID)),
+			second(w.posts.ListBlog(t.Context(), tc.s, alice.blog.PublicID, app.GroupPages{})),
 		}
 		_, _, err := w.posts.Create(t.Context(), tc.s, alice.blog.PublicID, newKey(t), text("y"), app.HowSave)
 		errs = append(errs, err)
@@ -283,7 +283,7 @@ func TestGetAndListBlog(t *testing.T) {
 		t.Errorf("Get of an overdue post = %+v, %v, want it overdue", v, err)
 	}
 
-	list, err := w.posts.ListBlog(t.Context(), w.sess(t, alice), alice.blog.PublicID)
+	list, err := w.posts.ListBlog(t.Context(), w.sess(t, alice), alice.blog.PublicID, app.GroupPages{})
 	if err != nil {
 		t.Fatalf("ListBlog: %v", err)
 	}
@@ -300,21 +300,21 @@ func TestGetAndListBlog(t *testing.T) {
 			t.Errorf("%s = %v, want %v", what, g, want)
 		}
 	}
-	wantIDs("the drafts", list.Drafts, draft)
-	wantIDs("the scheduled", list.Scheduled, overdue, sched)
-	wantIDs("the published", list.Published, plain, old)
-	wantIDs("the pages", list.Pages, pageA, pageB)
-	if list.Drafts[0].Title != "" || list.Published[0].Title != "Its first sentence." ||
-		!list.Published[0].Changed || list.Published[1].Changed || list.Published[1].Title != "Dated" {
-		t.Errorf("the titles and changes are %+v, %+v", list.Drafts, list.Published)
+	wantIDs("the drafts", list.Drafts.Posts, draft)
+	wantIDs("the scheduled", list.Scheduled.Posts, overdue, sched)
+	wantIDs("the published", list.Published.Posts, plain, old)
+	wantIDs("the pages", list.Pages.Posts, pageA, pageB)
+	if list.Drafts.Posts[0].Title != "" || list.Published.Posts[0].Title != "Its first sentence." ||
+		!list.Published.Posts[0].Changed || list.Published.Posts[1].Changed || list.Published.Posts[1].Title != "Dated" {
+		t.Errorf("the titles and changes are %+v, %+v", list.Drafts.Posts, list.Published.Posts)
 	}
-	if !list.Scheduled[0].Overdue || list.Scheduled[1].Overdue {
-		t.Errorf("the scheduled are %+v, want the first alone overdue", list.Scheduled)
+	if !list.Scheduled.Posts[0].Overdue || list.Scheduled.Posts[1].Overdue {
+		t.Errorf("the scheduled are %+v, want the first alone overdue", list.Scheduled.Posts)
 	}
-	if !list.Published[0].Date.Equal(at) {
-		t.Errorf("a post with no date is listed at %v, want when it first went public, %v", list.Published[0].Date, at)
+	if !list.Published.Posts[0].Date.Equal(at) {
+		t.Errorf("a post with no date is listed at %v, want when it first went public, %v", list.Published.Posts[0].Date, at)
 	}
-	if n, _ := list.Pages[1].Menu.Number(); n != 2 {
+	if n, _ := list.Pages.Posts[1].Menu.Number(); n != 2 {
 		t.Errorf("the second page is at %d, want 2", n)
 	}
 }

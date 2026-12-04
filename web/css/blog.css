@@ -182,6 +182,23 @@
       color: var(--color-text-muted);
     }
 
+    /*
+     * Search results, a blog's, the reader's and the writer's: a plain
+     * list, each result set apart from the next.
+     */
+    .search-results {
+      padding-inline-start: 0;
+      list-style-type: none;
+    }
+
+    .search-result + .search-result {
+      margin-block-start: var(--space-m);
+    }
+
+    .search-result > * + * {
+      margin-block-start: var(--space-3xs);
+    }
+
     /* Links to the pages, or the posts, either side of this one. */
     .paging,
     .post-nav {

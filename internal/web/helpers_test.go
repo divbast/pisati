@@ -96,6 +96,7 @@ type pisati struct {
 	reader   *app.Reader
 	feeds    *app.Feeds
 	sitemaps *app.Sitemaps
+	search   *app.Search
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
 	authn *passkeytest.Authenticator
@@ -349,6 +350,9 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.sitemaps, err = app.NewSitemaps(app.SitemapsDeps{Reading: p.reading, Mode: o.mode, Base: base, Log: log}); err != nil {
 		t.Fatalf("NewSitemaps: %v", err)
 	}
+	if p.search, err = app.NewSearch(app.SearchDeps{Reading: p.reading, Mode: o.mode}); err != nil {
+		t.Fatalf("NewSearch: %v", err)
+	}
 	t.Cleanup(func() {
 		if err := p.reading.Close(context.WithoutCancel(t.Context())); err != nil {
 			t.Errorf("Reading.Close: %v", err)
@@ -374,6 +378,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
+		Search: p.search,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -452,6 +457,7 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		Share:      made(httpx.ShareLimiterOptions()),
 		Autosave:   made(httpx.AutosaveLimiterOptions()),
 		Unlock:     made(httpx.UnlockLimiterOptions()),
+		Search:     made(httpx.SearchLimiterOptions()),
 	}
 }
 

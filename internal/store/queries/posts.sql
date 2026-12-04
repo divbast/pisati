@@ -112,11 +112,12 @@ LIMIT sqlc.arg(most);
 -- rows it deleted: 1, or 0 when there is no such post.
 DELETE FROM posts WHERE id = ?;
 
--- name: PostListOfBlog :many
--- PostListOfBlog returns at most most of the posts and pages of the blog
--- blog_id, as the list of its posts shows them: each post's state, dates,
--- kind, place in the menu, title and when its working copy was saved;
--- the display title of its newest revision, '' for none; and whether its
+-- name: DraftsOfBlog :many
+-- DraftsOfBlog returns at most most of the draft posts of the blog
+-- blog_id, past the first skip, the last saved first, as
+-- the list of its posts shows them: each post's state, dates, kind,
+-- place in the menu, title and when its working copy was saved; the
+-- display title of its newest revision, '' for none; and whether its
 -- working copy differs from the revision its readers see, its public one
 -- when published and its scheduled one when scheduled, 0 for a draft.
 SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_public_at, p.menu_place, p.title,
@@ -130,8 +131,79 @@ SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_publ
         WHERE r.post_id = p.id AND r.role = CASE p.state WHEN 'published' THEN 'public' ELSE 'scheduled' END
     ), p.state <> 'draft') AS INTEGER) AS changed
 FROM posts AS p
-WHERE p.blog_id = sqlc.arg(blog_id)
-LIMIT sqlc.arg(most);
+WHERE p.blog_id = sqlc.arg(blog_id) AND p.kind = 'post' AND p.state = 'draft'
+ORDER BY p.updated_at DESC, p.id DESC
+LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
+
+-- name: ScheduledOfBlog :many
+-- ScheduledOfBlog returns at most most of the scheduled posts of the
+-- blog blog_id, past the first skip, the soonest first, as
+-- the list of its posts shows them: each post's state, dates, kind,
+-- place in the menu, title and when its working copy was saved; the
+-- display title of its newest revision, '' for none; and whether its
+-- working copy differs from the revision its readers see, its public one
+-- when published and its scheduled one when scheduled, 0 for a draft.
+SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_public_at, p.menu_place, p.title,
+    p.updated_at,
+    CAST(coalesce((
+        SELECT n.display_title FROM revisions AS n WHERE n.post_id = p.id ORDER BY n.number DESC LIMIT 1
+    ), '') AS TEXT) AS newest_display_title,
+    CAST(coalesce((
+        SELECT NOT (r.title = p.title AND r.body = p.body AND r.font = p.font AND r.lang = p.lang AND r.dir = p.dir)
+        FROM revisions AS r
+        WHERE r.post_id = p.id AND r.role = CASE p.state WHEN 'published' THEN 'public' ELSE 'scheduled' END
+    ), p.state <> 'draft') AS INTEGER) AS changed
+FROM posts AS p
+WHERE p.blog_id = sqlc.arg(blog_id) AND p.kind = 'post' AND p.state = 'scheduled'
+ORDER BY p.scheduled_at, p.id
+LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
+
+-- name: PublishedOfBlog :many
+-- PublishedOfBlog returns at most most of the published posts of the
+-- blog blog_id, past the first skip, the latest by the blog's order (its
+-- writer's date, else when it first went public) first, as
+-- the list of its posts shows them: each post's state, dates, kind,
+-- place in the menu, title and when its working copy was saved; the
+-- display title of its newest revision, '' for none; and whether its
+-- working copy differs from the revision its readers see, its public one
+-- when published and its scheduled one when scheduled, 0 for a draft.
+SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_public_at, p.menu_place, p.title,
+    p.updated_at,
+    CAST(coalesce((
+        SELECT n.display_title FROM revisions AS n WHERE n.post_id = p.id ORDER BY n.number DESC LIMIT 1
+    ), '') AS TEXT) AS newest_display_title,
+    CAST(coalesce((
+        SELECT NOT (r.title = p.title AND r.body = p.body AND r.font = p.font AND r.lang = p.lang AND r.dir = p.dir)
+        FROM revisions AS r
+        WHERE r.post_id = p.id AND r.role = CASE p.state WHEN 'published' THEN 'public' ELSE 'scheduled' END
+    ), p.state <> 'draft') AS INTEGER) AS changed
+FROM posts AS p
+WHERE p.blog_id = sqlc.arg(blog_id) AND p.kind = 'post' AND p.state = 'published'
+ORDER BY p.ordered_at DESC, p.id DESC
+LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
+
+-- name: PagesOfBlog :many
+-- PagesOfBlog returns at most most of the pages of the blog blog_id, in
+-- any state, past the first skip, by their place in the menu, as
+-- the list of its posts shows them: each post's state, dates, kind,
+-- place in the menu, title and when its working copy was saved; the
+-- display title of its newest revision, '' for none; and whether its
+-- working copy differs from the revision its readers see, its public one
+-- when published and its scheduled one when scheduled, 0 for a draft.
+SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_public_at, p.menu_place, p.title,
+    p.updated_at,
+    CAST(coalesce((
+        SELECT n.display_title FROM revisions AS n WHERE n.post_id = p.id ORDER BY n.number DESC LIMIT 1
+    ), '') AS TEXT) AS newest_display_title,
+    CAST(coalesce((
+        SELECT NOT (r.title = p.title AND r.body = p.body AND r.font = p.font AND r.lang = p.lang AND r.dir = p.dir)
+        FROM revisions AS r
+        WHERE r.post_id = p.id AND r.role = CASE p.state WHEN 'published' THEN 'public' ELSE 'scheduled' END
+    ), p.state <> 'draft') AS INTEGER) AS changed
+FROM posts AS p
+WHERE p.blog_id = sqlc.arg(blog_id) AND p.kind = 'page'
+ORDER BY p.menu_place, p.id
+LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes

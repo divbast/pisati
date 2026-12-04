@@ -205,8 +205,9 @@ type Site struct {
 	reports, signInLimit, setupLimit, newAccountLimit, inviteLimit httpx.Middleware
 	// previewLimit is the limiter of the writer's previews, shareLimit
 	// that of the views of share links, and autosaveLimit that of the
-	// pad's saves as the writer types.
-	previewLimit, shareLimit, autosaveLimit, unlockLimit httpx.Middleware
+	// pad's saves as the writer types; unlockLimit that of the tries at a
+	// password blog's password, and searchLimit that of every search.
+	previewLimit, shareLimit, autosaveLimit, unlockLimit, searchLimit httpx.Middleware
 	// newAccounts is the limiter newAccountLimit spends from, which the
 	// provider's callback spends from too when it makes an account, and ip
 	// finds each request's client for it.
@@ -250,6 +251,8 @@ type Site struct {
 	read *app.Reading
 	// reader reads the site-wide reader.
 	reader *app.Reader
+	// search searches a blog, the site and a writer's own posts.
+	search *app.Search
 	// feeds writes the feeds, and sitemaps the sitemap and robots.txt.
 	feeds    *app.Feeds
 	sitemaps *app.Sitemaps
@@ -306,6 +309,9 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	if d.Limiters.Unlock == nil {
 		missing("Limiters.Unlock", "the limiter of the tries at a password blog's password")
+	}
+	if d.Limiters.Search == nil {
+		missing("Limiters.Search", "the limiter of searches")
 	}
 	if d.Log == nil {
 		missing("Log", "the logger")
@@ -388,6 +394,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Sitemaps.Made() != nil {
 		missing("Sitemaps", "Sitemaps that app.NewSitemaps made")
 	}
+	if d.Search.Made() != nil {
+		missing("Search", "Search that app.NewSearch made")
+	}
 	if d.Mode.String() == "" {
 		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
 			"in Pisati", d.Mode))
@@ -410,6 +419,7 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
+		search: d.Search,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
@@ -417,7 +427,7 @@ func NewSite(d Deps) (*Site, error) {
 	s.inviteLimit = d.Limiters.Invites.Middleware(d.IP, s)
 	s.previewLimit, s.shareLimit = d.Limiters.Preview.Middleware(d.IP, s), d.Limiters.Share.Middleware(d.IP, s)
 	s.autosaveLimit = d.Limiters.Autosave.Middleware(d.IP, s)
-	s.unlockLimit = d.Limiters.Unlock.Middleware(d.IP, s)
+	s.unlockLimit, s.searchLimit = d.Limiters.Unlock.Middleware(d.IP, s), d.Limiters.Search.Middleware(d.IP, s)
 	s.mux = http.NewServeMux()
 	s.routes(s.mux)
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -605,6 +615,10 @@ func (s *Site) routes(mux *http.ServeMux) {
 	s.Route(mux, "GET "+blogsPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.blogsPage)))
 	s.Route(mux, "POST "+blogsPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit, storeNothing(http.HandlerFunc(s.makeBlog)))
 	s.Route(mux, "GET "+blogPattern, &SignedIn{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.blogPostsPage)))
+	// The writer's search of their own posts links to each pad, so it is
+	// not isolated either; each search passes the search limiter.
+	s.Route(mux, "GET "+ownSearchPath, &SignedIn{}, httpx.NotIsolated, noBody,
+		storeNothing(s.searchLimit(http.HandlerFunc(s.ownSearch))))
 	s.Route(mux, "GET "+blogSettingsPattern, &SignedIn{}, httpx.Isolated, noBody,
 		storeNothing(http.HandlerFunc(s.blogSettingsPage)))
 	s.Route(mux, "POST "+blogSettingsPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,

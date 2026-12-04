@@ -45,6 +45,8 @@ import (
 //     site's root;
 //   - Feeds writes the Atom and RSS feeds of blogs, tags and the reader;
 //     Sitemaps writes the sitemap and robots.txt;
+//   - Search searches a blog for its readers, the site's listed blogs
+//     for the reader's, and a writer's own posts;
 //   - Mode is the site's mode, config.Site.Mode: in single mode the one
 //     blog's addresses start at the site's root;
 //   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
@@ -85,6 +87,7 @@ type Deps struct {
 	Feeds       *app.Feeds
 	Sitemaps    *app.Sitemaps
 	Unlocks     *app.Unlocks
+	Search      *app.Search
 	Mode        site.Mode
 	OIDC        *app.OIDC
 	// Ways is how the site lets an account sign in, as the use cases were
@@ -109,8 +112,9 @@ type Deps struct {
 // writer's previews; Share, with httpx.ShareLimiterOptions, the views
 // of share links; and Autosave, with httpx.AutosaveLimiterOptions, the
 // pad's saves as the writer types; and Unlock, with
-// httpx.UnlockLimiterOptions, the tries at a password blog's password. Each is
-// required.
+// httpx.UnlockLimiterOptions, the tries at a password blog's password;
+// and Search, with httpx.SearchLimiterOptions, every search: a blog's,
+// the reader's and the writer's, which share it. Each is required.
 type Limiters struct {
-	SignIn, NewAccount, Setup, Invites, Preview, Share, Autosave, Unlock *httpx.Limiter
+	SignIn, NewAccount, Setup, Invites, Preview, Share, Autosave, Unlock, Search *httpx.Limiter
 }

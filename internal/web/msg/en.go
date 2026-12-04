@@ -990,32 +990,59 @@ func (english) readerFeedTitle(site string) string { return site + ": new posts"
 func (english) siteBarAccount() string             { return "Your account" }
 func (english) siteBarLabel() string               { return "Site" }
 
-func (english) readMore() string                { return "Read more" }
-func (english) readMoreOf(title string) string  { return "Read more of “" + title + "”" }
-func (english) pagingLabel() string             { return "Pages" }
-func (english) newerPosts() string              { return "Newer posts" }
-func (english) olderPosts() string              { return "Older posts" }
-func (english) pageNumber(n int) string         { return "Page " + strconv.Itoa(n) }
-func (english) noPostsYet() string              { return "Nothing has been published here yet." }
-func (english) tagHeading(tag string) string    { return "Posts tagged #" + tag }
-func (english) archiveLink() string             { return "Archive" }
-func (english) archiveHeading() string          { return "Archive" }
-func (english) previousInNovel() string         { return "Previous" }
-func (english) nextInNovel() string             { return "Next" }
-func (english) postNavLabel() string            { return "Previous and next" }
-func (english) editThisPost() string            { return "Edit this post" }
-func (english) openPostsList() string           { return "Posts" }
-func (english) feedLinkAtom(blog string) string { return blog + " (Atom)" }
-func (english) feedLinkRSS(blog string) string  { return blog + " (RSS)" }
-func (english) busyTitle() string               { return "Try again in a moment" }
-func (english) busyBody() string                { return "This page is being prepared. Reload it in a few seconds." }
-func (english) searchLabel() string             { return "Search" }
-func (english) searchButton() string            { return "Search" }
-func (english) unlockTitle(blog string) string  { return blog + " is protected" }
-func (english) unlockBody() string              { return "This blog asks for a password." }
-func (english) unlockPasswordLabel() string     { return "Password" }
-func (english) unlockButton() string            { return "Open the blog" }
-func (english) unlockWrong() string             { return "That password is not right." }
+func (english) readMore() string                   { return "Read more" }
+func (english) readMoreOf(title string) string     { return "Read more of “" + title + "”" }
+func (english) pagingLabel() string                { return "Pages" }
+func (english) newerPosts() string                 { return "Newer posts" }
+func (english) olderPosts() string                 { return "Older posts" }
+func (english) pageNumber(n int) string            { return "Page " + strconv.Itoa(n) }
+func (english) noPostsYet() string                 { return "Nothing has been published here yet." }
+func (english) tagHeading(tag string) string       { return "Posts tagged #" + tag }
+func (english) archiveLink() string                { return "Archive" }
+func (english) archiveHeading() string             { return "Archive" }
+func (english) previousInNovel() string            { return "Previous" }
+func (english) nextInNovel() string                { return "Next" }
+func (english) postNavLabel() string               { return "Previous and next" }
+func (english) editThisPost() string               { return "Edit this post" }
+func (english) openPostsList() string              { return "Posts" }
+func (english) feedLinkAtom(blog string) string    { return blog + " (Atom)" }
+func (english) feedLinkRSS(blog string) string     { return blog + " (RSS)" }
+func (english) busyTitle() string                  { return "Try again in a moment" }
+func (english) busyBody() string                   { return "This page is being prepared. Reload it in a few seconds." }
+func (english) searchLabel() string                { return "Search" }
+func (english) searchButton() string               { return "Search" }
+func (english) searchBlogTitle(blog string) string { return "Search " + blog }
+func (english) searchSiteTitle(site string) string { return "Search " + site }
+func (english) searchOwnTitle() string             { return "Search your posts" }
+func (english) searchPrompt() string {
+	return `Type one or more words. Put a phrase in "double quotes".`
+}
+
+func (english) searchNone(query string) Framed {
+	return Framed{Before: "Nothing matches “", Value: query, After: "”."}
+}
+
+func (english) searchTooLong() string {
+	return "That search is too long. Use at most 10 words and 200 characters."
+}
+
+func (english) searchTooSlow() string { return "That search took too long. Try fewer or longer words." }
+
+func (english) searchResultsHeading(query string) Framed {
+	return Framed{Before: "Results for “", Value: query, After: "”"}
+}
+func (english) searchKindPage() string         { return "Page" }
+func (english) searchStateDraft() string       { return "Draft" }
+func (english) searchStateScheduled() string   { return "Scheduled" }
+func (english) searchStatePublished() string   { return "Published" }
+func (english) postsSearchLabel() string       { return "Search your posts" }
+func (english) postsNewer() string             { return "Newer" }
+func (english) postsOlder() string             { return "Older" }
+func (english) unlockTitle(blog string) string { return blog + " is protected" }
+func (english) unlockBody() string             { return "This blog asks for a password." }
+func (english) unlockPasswordLabel() string    { return "Password" }
+func (english) unlockButton() string           { return "Open the blog" }
+func (english) unlockWrong() string            { return "That password is not right." }
 func (english) unlockWait(seconds int, f plural.Form) string {
 	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
 }

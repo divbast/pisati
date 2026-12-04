@@ -639,6 +639,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
+	search, err := app.NewSearch(app.SearchDeps{Reading: reading, Mode: cfg.Site.Mode})
+	if err != nil {
+		return nil, err
+	}
 	feeds, err := app.NewFeeds(app.FeedsDeps{
 		Reading: reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, ReadTheRest: msg.FeedReadTheRest(msg.English),
 		ReaderTitle: func(siteName string) string { return msg.ReaderFeedTitle(msg.English, siteName) },
@@ -716,6 +720,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
 		reading: reading, reader: reader, feeds: feeds, sitemaps: sitemaps, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
+		search: search,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -838,6 +843,7 @@ type accountUseCases struct {
 	feeds       *app.Feeds
 	sitemaps    *app.Sitemaps
 	unlocks     *app.Unlocks
+	search      *app.Search
 	// mode is the site's mode, and started when Pisati started.
 	mode    coresite.Mode
 	started time.Time
@@ -880,6 +886,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Posts: uc.posts, Shares: uc.shares,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
+		Search: uc.search,
 	})
 	if err != nil {
 		return nil, err
@@ -905,8 +912,8 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 // accountLimiters returns the site's own limiters, each made with its
 // presets, reading the time from clock: the sign-in's of its 5 minutes'
 // and its day's; the invites form's, of the new-account limiter's values,
-// its own; and the previews', the share links', the pad's saves' and the
-// tries at a password blog's password.
+// its own; and the previews', the share links', the pad's saves', the
+// tries at a password blog's password and the searches'.
 func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	signIn, err := httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
 	if err != nil {
@@ -942,9 +949,13 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	if err != nil {
 		return web.Limiters{}, err
 	}
+	search, err := httpx.NewLimiter(httpx.SearchLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
 	return web.Limiters{
 		SignIn: signIn, NewAccount: newAccount, Setup: setup, Invites: invites, Preview: preview, Share: share,
-		Autosave: autosave, Unlock: unlock,
+		Autosave: autosave, Unlock: unlock, Search: search,
 	}, nil
 }
 

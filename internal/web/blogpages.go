@@ -28,6 +28,9 @@ type frameView struct {
 	// archive and its search, "" for a page that shows neither.
 	menu            []menuItem
 	archive, search string
+	// query is the text typed into the search, which its box holds on
+	// the search's own page, "" elsewhere.
+	query string
 	// area is the class of the area's width; scheme the blog's default
 	// scheme, as the area's data-scheme gives it, "" when the reader chose
 	// a theme or it follows the system; lang and dir are the blog's.

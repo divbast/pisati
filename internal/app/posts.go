@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
@@ -235,10 +236,28 @@ type PostItem struct {
 	Changed  bool
 }
 
-// BlogPosts are a blog's posts and pages as its list shows them: its
-// draft posts, the last saved first; its scheduled posts, the soonest
-// first; its published posts, by date, the latest first; and its pages,
-// in any state, by their place in the menu.
+// BlogPosts are a page of each group of a blog's posts and pages, as its
+// list shows them: its draft posts, the last saved first; its scheduled
+// posts, the soonest first; its published posts, by date, the latest
+// first; and its pages, in any state, by their place in the menu.
 type BlogPosts struct {
-	Drafts, Scheduled, Published, Pages []PostItem
+	Drafts, Scheduled, Published, Pages PostGroup
 }
+
+// PostGroup is a page of one group of a blog's posts: PostsListPageSize
+// posts at most, in the group's order, and whether a page after it
+// holds more.
+type PostGroup struct {
+	Posts []PostItem
+	Older More
+}
+
+// GroupPages are the page of each group of a blog's posts that its list
+// shows. The zero GroupPages shows the first page of each.
+type GroupPages struct {
+	Drafts, Scheduled, Published, Pages address.PageNumber
+}
+
+// PostsListPageSize is how many posts a page of each group of a blog's
+// list of posts shows.
+const PostsListPageSize = 50

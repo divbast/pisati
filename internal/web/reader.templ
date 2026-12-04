@@ -11,11 +11,7 @@ import "github.com/divbast/pisati/internal/web/msg"
 // each entry carries its post's own language and direction.
 templ readerPage(l msg.Lang, v readerView) {
 	<h1>{ v.heading }</h1>
-	<form class="search-form" role="search" method="get" action={ templ.SafeURL(v.search) }>
-		<label class="visually-hidden" for="reader-search">{ msg.SearchLabel(l) }</label>
-		<input class="search-input" id="reader-search" type="search" name="q"/>
-		<button type="submit">{ msg.SearchButton(l) }</button>
-	</form>
+	@searchForm(l, v.search, readerSearchID, msg.SearchLabel(l), "")
 	if len(v.entries) == 0 {
 		<p>{ msg.ReaderEmpty(l) }</p>
 	} else {

@@ -37,8 +37,7 @@ const (
 // path as address.Parse does, in the site's mode, with the one blog's
 // name in single mode, tells telemetry the address's own pattern, never
 // the path, and serves the address's page. A path that is no address is
-// the 404 page. So is every address whose surface Pisati does not serve
-// yet: search.
+// the 404 page.
 //
 // In single mode before the owner has a blog, the site's root is the
 // site's own front page, as in multi mode, and every other path is
@@ -92,8 +91,10 @@ func (s *Site) reading(w http.ResponseWriter, r *http.Request) {
 		s.sitemapFile(w, r, a)
 	case address.Robots:
 		s.robotsFile(w, r)
-	case address.BlogSearch, address.ReaderSearch:
-		s.notFound(w, r)
+	case address.BlogSearch:
+		s.searchLimited(w, r, func(w http.ResponseWriter, r *http.Request) { s.blogSearch(w, r, a) })
+	case address.ReaderSearch:
+		s.searchLimited(w, r, s.readerSearch)
 	default:
 		s.serverError(w, r, errors.New("address.Parse gave an address web does not know, which is a bug in Pisati"))
 	}

@@ -478,12 +478,12 @@ func TestPublishJobDecides(t *testing.T) {
 				e.wantState(t, "after Enable", id, "scheduled")
 			})
 			e.alice.value = renewWith(t, e.w.sessions, e.alice.acct.ID, auth.MethodPasswordTOTP, firefoxOnMac).Value
-			list, err := e.posts.ListBlog(t.Context(), e.w.sess(t, e.alice), e.alice.blog.PublicID)
+			list, err := e.posts.ListBlog(t.Context(), e.w.sess(t, e.alice), e.alice.blog.PublicID, app.GroupPages{})
 			if err != nil {
 				t.Fatalf("ListBlog: %v", err)
 			}
-			if len(list.Scheduled) != 1 || list.Scheduled[0].PublicID != id || !list.Scheduled[0].Overdue {
-				t.Errorf("the scheduled posts are %+v, want the held post, overdue", list.Scheduled)
+			if len(list.Scheduled.Posts) != 1 || list.Scheduled.Posts[0].PublicID != id || !list.Scheduled.Posts[0].Overdue {
+				t.Errorf("the scheduled posts are %+v, want the held post, overdue", list.Scheduled.Posts)
 			}
 			view, err := e.posts.Get(t.Context(), e.w.sess(t, e.alice), id)
 			if err != nil || !view.Overdue {

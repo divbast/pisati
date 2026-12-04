@@ -168,6 +168,17 @@ var messages = map[string]func(msg.Lang) string{
 	"BusyBody":              msg.BusyBody,
 	"SearchLabel":           msg.SearchLabel,
 	"SearchButton":          msg.SearchButton,
+	"SearchOwnTitle":        msg.SearchOwnTitle,
+	"SearchPrompt":          msg.SearchPrompt,
+	"SearchTooLong":         msg.SearchTooLong,
+	"SearchTooSlow":         msg.SearchTooSlow,
+	"SearchKindPage":        msg.SearchKindPage,
+	"SearchStateDraft":      msg.SearchStateDraft,
+	"SearchStateScheduled":  msg.SearchStateScheduled,
+	"SearchStatePublished":  msg.SearchStatePublished,
+	"PostsSearchLabel":      msg.PostsSearchLabel,
+	"PostsNewer":            msg.PostsNewer,
+	"PostsOlder":            msg.PostsOlder,
 	"UnlockBody":            msg.UnlockBody,
 	"UnlockPasswordLabel":   msg.UnlockPasswordLabel,
 	"UnlockButton":          msg.UnlockButton,
@@ -1208,6 +1219,45 @@ func TestReadingTextsApproved(t *testing.T) {
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestSearchTextsApproved: the lines of the search pages and of the
+// posts list's search and paging, as the approved table words them; a
+// line that names the query keeps it apart, so that a page can isolate
+// it, and reads whole as the table words it.
+func TestSearchTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SearchBlogTitle":      {msg.SearchBlogTitle(en, "Uma's notes"), "Search Uma's notes"},
+		"SearchSiteTitle":      {msg.SearchSiteTitle(en, "Riverside"), "Search Riverside"},
+		"SearchOwnTitle":       {msg.SearchOwnTitle(en), "Search your posts"},
+		"SearchPrompt":         {msg.SearchPrompt(en), `Type one or more words. Put a phrase in "double quotes".`},
+		"SearchNone":           {msg.SearchNone(en, "herons").String(), "Nothing matches “herons”."},
+		"SearchTooLong":        {msg.SearchTooLong(en), "That search is too long. Use at most 10 words and 200 characters."},
+		"SearchTooSlow":        {msg.SearchTooSlow(en), "That search took too long. Try fewer or longer words."},
+		"SearchResultsHeading": {msg.SearchResultsHeading(en, "herons").String(), "Results for “herons”"},
+		"SearchKindPage":       {msg.SearchKindPage(en), "Page"},
+		"SearchStateDraft":     {msg.SearchStateDraft(en), "Draft"},
+		"SearchStateScheduled": {msg.SearchStateScheduled(en), "Scheduled"},
+		"SearchStatePublished": {msg.SearchStatePublished(en), "Published"},
+		"PostsSearchLabel":     {msg.PostsSearchLabel(en), "Search your posts"},
+		"PostsNewer":           {msg.PostsNewer(en), "Newer"},
+		"PostsOlder":           {msg.PostsOlder(en), "Older"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+	for name, f := range map[string]msg.Framed{
+		"SearchNone":           msg.SearchNone(en, "herons"),
+		"SearchResultsHeading": msg.SearchResultsHeading(en, "herons"),
+	} {
+		if f.Value != "herons" || f.Before+f.Value+f.After != f.String() {
+			t.Errorf("%s(English) = %+v, want the query apart from the words around it", name, f)
 		}
 	}
 }

@@ -549,10 +549,6 @@ var promisedClasses = strings.Fields("blog-area blog-header blog-title blog-desc
 	"archive-list search-form search-input search-results search-result search-snippet post-nav " +
 	"post-nav-previous post-nav-next")
 
-// drawnLater are the promised classes of pages a later part of Pisati
-// draws: a blog's search results.
-var drawnLater = []string{"search-results", "search-result", "search-snippet"}
-
 func TestPromisedClassesExist(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -612,7 +608,7 @@ func TestPromisedClassesExist(t *testing.T) {
 		p.newPost(novel, app.Edit{Title: slug, Text: "Text.", Slug: slug, Lang: "en", Date: fmt.Sprintf("2026-01-0%dT10:00", i+1)},
 			app.HowPublish)
 	}
-	for _, target := range []string{"/uma/", "/uma/page/2", "/uma/tag/rain", "/uma/archive", "/nova/two"} {
+	for _, target := range []string{"/uma/", "/uma/page/2", "/uma/tag/rain", "/uma/archive", "/nova/two", "/uma/search?q=rain"} {
 		_, doc := p.page(target, http.StatusOK)
 		note(doc)
 	}
@@ -633,7 +629,7 @@ func TestPromisedClassesExist(t *testing.T) {
 		note(doc)
 	}
 	for _, c := range promisedClasses {
-		if !found[c] && !slices.Contains(drawnLater, c) {
+		if !found[c] {
 			t.Errorf("the class %s is promised, but neither the blog layout nor the render's golden outputs use it", c)
 		}
 	}

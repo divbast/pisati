@@ -782,9 +782,9 @@ func TestEveryRouteAnswersForeignIDAsMissing(t *testing.T) {
 	} else if _, made := st.Expires(); made {
 		t.Error("uma's requests made a share link of bob's post")
 	}
-	list, err := p.posts.ListBlog(t.Context(), p.session(bob.cookie), bobs.PublicID)
-	if err != nil || len(list.Drafts) != 1 {
-		t.Errorf("bob's blog has %d drafts after uma's requests (%v), want its one", len(list.Drafts), err)
+	list, err := p.posts.ListBlog(t.Context(), p.session(bob.cookie), bobs.PublicID, app.GroupPages{})
+	if err != nil || len(list.Drafts.Posts) != 1 {
+		t.Errorf("bob's blog has %d drafts after uma's requests (%v), want its one", len(list.Drafts.Posts), err)
 	}
 }
 
