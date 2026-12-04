@@ -108,7 +108,7 @@ func TestSurfacesNeverWiderThanPages(t *testing.T) {
 		}
 		open := b.Visibility == blog.VisibilityPublic || b.Visibility == blog.VisibilityUnlisted
 		if allowed.Cache == access.CacheShared &&
-			(a == access.Asker(access.Member{User: owner}) || !open || s.MembersOnly == site.On) {
+			(a != access.Asker(access.Stranger{}) || !open || s.MembersOnly == site.On) {
 			t.Errorf("%+v %+v %#v: CacheShared", s, b, a)
 		}
 		if allowed.Robots == access.RobotsIndex &&
@@ -143,6 +143,7 @@ func TestReadSite(t *testing.T) {
 	t.Parallel()
 	open := access.Allowed{Cache: access.CacheShared, Robots: access.RobotsIndex}
 	closed := access.Allowed{Cache: access.CachePrivate, Robots: access.RobotsHide}
+	signedIn := access.Allowed{Cache: access.CachePrivate, Robots: access.RobotsIndex}
 	tests := []struct {
 		name  string
 		mo    site.Switch
@@ -150,7 +151,7 @@ func TestReadSite(t *testing.T) {
 		want  access.Decision
 	}{
 		{"open site, stranger", site.Off, access.Stranger{}, open},
-		{"open site, member", site.Off, access.Member{User: other}, open},
+		{"open site, member", site.Off, access.Member{User: other}, signedIn},
 		{"members-only, stranger", site.On, access.Stranger{}, access.SignIn{}},
 		{"members-only, member", site.On, access.Member{User: other}, closed},
 	}

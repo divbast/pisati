@@ -28,10 +28,10 @@
 # members-only off ---------------------------------------------------------
 
 off public   active locked   stranger allowed/shared/index  yes yes yes
-off public   active locked   member   allowed/shared/index  yes yes yes
+off public   active locked   member   allowed/private/index yes yes yes
 off public   active locked   owner    allowed/private/index yes yes yes
 off public   active unlocked stranger allowed/shared/index  yes yes yes
-off public   active unlocked member   allowed/shared/index  yes yes yes
+off public   active unlocked member   allowed/private/index yes yes yes
 off public   active unlocked owner    allowed/private/index yes yes yes
 off public   off    locked   stranger missing               no  no  no
 off public   off    locked   member   missing               no  no  no
@@ -41,10 +41,10 @@ off public   off    unlocked member   missing               no  no  no
 off public   off    unlocked owner    missing               no  no  no
 
 off unlisted active locked   stranger allowed/shared/hide   yes no  no
-off unlisted active locked   member   allowed/shared/hide   yes no  no
+off unlisted active locked   member   allowed/private/hide  yes no  no
 off unlisted active locked   owner    allowed/private/hide  yes no  no
 off unlisted active unlocked stranger allowed/shared/hide   yes no  no
-off unlisted active unlocked member   allowed/shared/hide   yes no  no
+off unlisted active unlocked member   allowed/private/hide  yes no  no
 off unlisted active unlocked owner    allowed/private/hide  yes no  no
 off unlisted off    locked   stranger missing               no  no  no
 off unlisted off    locked   member   missing               no  no  no

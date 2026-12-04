@@ -13,8 +13,8 @@ import (
 // ReadSite decides who may read the site's own reading pages: the
 // landing page, the reader and site-wide search. On a members-only site a
 // Stranger is sent to sign in, and a Member's page is kept by no shared
-// cache and hidden from search engines; any other site lets anyone read,
-// with the page shared and indexed.
+// cache and hidden from search engines; any other site lets anyone read, indexed,
+// and shared only when the asker is a Stranger.
 func ReadSite(s site.Settings, a Asker) Decision {
 	stranger := isStranger(a)
 	if membersOnly(s) {
@@ -23,7 +23,7 @@ func ReadSite(s site.Settings, a Asker) Decision {
 		}
 		return Allowed{Cache: CachePrivate, Robots: RobotsHide}
 	}
-	return Allowed{Cache: CacheShared, Robots: RobotsIndex}
+	return Allowed{Cache: cacheFor(a), Robots: RobotsIndex}
 }
 
 // ReadBlog decides who may read b's pages. In this order:
@@ -35,9 +35,9 @@ func ReadSite(s site.Settings, a Asker) Decision {
 //  4. a private blog is Missing to everyone else;
 //  5. a password blog asks for its password until the asker unlocks it;
 //  6. an unlocked password blog is kept by no shared cache and hidden;
-//  7. an unlisted blog may be shared and is hidden, a public one may be
-//     shared and indexed; on a members-only site both are kept by no
-//     shared cache and hidden.
+//  7. an unlisted blog is hidden and a public one indexed, each kept by
+//     a shared cache only for a Stranger; on a members-only site both
+//     are kept by no shared cache and hidden.
 //
 // It takes no role: an admin reads exactly as any other Member. Any
 // value outside its closed set, such as the zero Writer or Visibility,
@@ -70,12 +70,12 @@ func ReadBlog(s site.Settings, b Blog, a Asker) Decision {
 		if mo {
 			return Allowed{Cache: CachePrivate, Robots: RobotsHide}
 		}
-		return Allowed{Cache: CacheShared, Robots: RobotsHide}
+		return Allowed{Cache: cacheFor(a), Robots: RobotsHide}
 	case blog.VisibilityPublic:
 		if mo {
 			return Allowed{Cache: CachePrivate, Robots: RobotsHide}
 		}
-		return Allowed{Cache: CacheShared, Robots: RobotsIndex}
+		return Allowed{Cache: cacheFor(a), Robots: RobotsIndex}
 	}
 	panic("access: a blog's Visibility is not one of blog's constants, which is a bug in Pisati")
 }
@@ -161,6 +161,15 @@ func isStranger(a Asker) bool {
 		return false
 	}
 	panic("access: the Asker is nil or not one of access's askers, which is a bug in Pisati")
+}
+
+// cacheFor returns CacheShared for a Stranger and CachePrivate for a Member:
+// no shared cache keeps an answer to a signed-in person.
+func cacheFor(a Asker) Cache {
+	if isStranger(a) {
+		return CacheShared
+	}
+	return CachePrivate
 }
 
 // owns reports whether a is b's owner, signed in.
