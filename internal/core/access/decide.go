@@ -47,13 +47,14 @@ func ReadBlog(s site.Settings, b Blog, a Asker) Decision {
 	stranger := isStranger(a)
 	active := isActive(b.Writer)
 	locked := isLocked(b.Lock)
+	public := isPublic(b.Visibility)
 	switch {
 	case mo && stranger:
 		return SignIn{}
 	case !active:
 		return Missing{}
 	case owns(a, b.Owner):
-		if isPublic(b.Visibility) && !mo {
+		if public && !mo {
 			return Allowed{Cache: CachePrivate, Robots: RobotsIndex}
 		}
 		return Allowed{Cache: CachePrivate, Robots: RobotsHide}
@@ -77,6 +78,8 @@ func ReadBlog(s site.Settings, b Blog, a Asker) Decision {
 		}
 		return Allowed{Cache: cacheFor(a), Robots: RobotsIndex}
 	}
+	// Unreachable: isPublic refused any other Visibility above. Kept so that
+	// a later change that drops that check panics rather than guess.
 	panic("access: a blog's Visibility is not one of blog's constants, which is a bug in Pisati")
 }
 
@@ -98,12 +101,13 @@ func ReadPost(s site.Settings, b Blog, st post.State, a Asker) Decision {
 	panic("access: a post's State is nil or not one of post's states, which is a bug in Pisati")
 }
 
-// SearchBlog decides who may search b: ReadBlog's answer, but never kept
-// by a shared cache, since results show what a visitor typed.
+// SearchBlog decides who may search b: ReadBlog's answer, but kept by no
+// shared cache and hidden from search engines, as all search results are.
 func SearchBlog(s site.Settings, b Blog, a Asker) Decision {
 	d := ReadBlog(s, b, a)
 	if allowed, ok := d.(Allowed); ok {
 		allowed.Cache = CachePrivate
+		allowed.Robots = RobotsHide
 		return allowed
 	}
 	return d
@@ -127,8 +131,9 @@ func HasFeeds(s site.Settings, b Blog) bool {
 }
 
 // Listed reports whether b's posts appear in the reader, its feed and
-// site-wide search: the writer is active and b is public. Those surfaces
-// ask ReadSite first, so on a members-only site only Members see them.
+// site-wide search: the writer is active and b is public. The reader and
+// site-wide search ask ReadSite first, so on a members-only site only
+// Members see them; such a site has no feeds, the reader's included.
 func Listed(_ site.Settings, b Blog) bool {
 	active := isActive(b.Writer)
 	return isPublic(b.Visibility) && active

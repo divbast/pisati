@@ -66,12 +66,15 @@ func TestReadPostHidesDraftsFromEveryone(t *testing.T) {
 	}
 }
 
+// TestSearchBlogIsReadNeverShared: search results are the blog's answer, but
+// kept by no shared cache and never indexed.
 func TestSearchBlogIsReadNeverShared(t *testing.T) {
 	t.Parallel()
 	for _, r := range readTable(t) {
 		want := r.read
 		if a, ok := want.(access.Allowed); ok {
 			a.Cache = access.CachePrivate
+			a.Robots = access.RobotsHide
 			want = a
 		}
 		if got := access.SearchBlog(r.settings, r.blog, r.asker); got != want {
@@ -182,6 +185,11 @@ func TestUnknownValuesAreBugs(t *testing.T) {
 			b := good
 			b.Visibility = 0
 			access.ReadBlog(open, b, access.Stranger{})
+		},
+		"zero visibility, members-only stranger": func() {
+			b := good
+			b.Visibility = 0
+			access.ReadBlog(site.Settings{MembersOnly: site.On}, b, access.Stranger{})
 		},
 		"unknown visibility for the owner": func() {
 			b := good

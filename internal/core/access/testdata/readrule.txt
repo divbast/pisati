@@ -15,6 +15,8 @@
 #   read          what ReadBlog answers: missing, sign-in, password, or
 #                 allowed/<cache>/<robots>, with cache shared or private
 #                 and robots index or hide
+#                 (only a stranger is ever shared: no answer to a
+#                 signed-in person is)
 #   feeds         yes | no                  HasFeeds
 #   listed        yes | no                  Listed: the reader, its feed
 #                                           and site-wide search
@@ -23,7 +25,7 @@
 #
 # Lines starting with # and empty lines are skipped. A post that is not
 # published answers missing wherever its blog answers allowed, and a
-# blog's search answers as read, never shared.
+# blog's search answers as read, but never shared and always hidden.
 
 # members-only off ---------------------------------------------------------
 
