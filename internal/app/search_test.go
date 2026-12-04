@@ -700,15 +700,16 @@ type ruleBlog struct {
 }
 
 // TestSearchFollowsTheReadRule: over blogs of every visibility, with
-// their writers active and off, holding generated posts and pages in
-// every state, on a site open or for members only with the reader on or
-// off, and for a stranger, another member, each blog's writer and a
-// reader who unlocked a password blog: every hit of a blog's search and
-// of site-wide search opens through Reading.Post for its searcher; a
-// blog's search answers as the blog's home does, and finds every
-// published post and page of a blog the searcher may read; site-wide
-// search finds exactly the published posts and pages of the public blogs
-// of active writers, whenever the searcher may search the site.
+// their writers active and off, each holding a published post and page
+// and generated posts and pages in every state, on a site open or for
+// members only with the reader on or off, and for a stranger, another
+// member, each blog's writer and a reader who unlocked a password blog:
+// every hit of a blog's search and of site-wide search opens through
+// Reading.Post for its searcher; a blog's search answers as the blog's
+// home does, and finds every published post and page of a blog the
+// searcher may read; site-wide search finds exactly the published posts
+// and pages of the public blogs of active writers, whenever the searcher
+// may search the site.
 func TestSearchFollowsTheReadRule(t *testing.T) {
 	testtier.Slow(t)
 	const phrase = "a long blog password"
@@ -721,6 +722,19 @@ func TestSearchFollowsTheReadRule(t *testing.T) {
 	for _, vis := range []string{"public", "unlisted", "private", "password"} {
 		for _, active := range []bool{true, false} {
 			rb := ruleBlog{bw: w.blogOf(t, names[len(blogs)], "blog"), vis: vis, active: active}
+			// A published post and a published page in every blog, so
+			// that each visibility and writer state has something a
+			// search could show where it must not; then the drawn ones.
+			for _, kind := range []post.Kind{post.KindPost, post.KindPage} {
+				e := titled(fmt.Sprintf("%s %v", rb.bw.blog.Name, kind), "A note on plovers")
+				e.Kind = kind
+				if kind == post.KindPage {
+					e.Menu = "9"
+				}
+				id := w.create(t, rb.bw, e, app.HowPublish)
+				rb.published = append(rb.published, id)
+				w.indexed(t, id)
+			}
 			for n := range 1 + rng.IntN(4) {
 				e := titled(fmt.Sprintf("%s %d", rb.bw.blog.Name, n), "A note on plovers")
 				var id account.PublicID
