@@ -88,6 +88,14 @@ precedence = "override"
 SPDX-FileCopyrightText = "2012-2014 B. Jackowski, P. Strzelczyk and P. Pianowski (on behalf of TeX Users Groups)"
 SPDX-License-Identifier = "LicenseRef-GUST-Font-License AND LPPL-1.3c+"
 
+# The go test -json streams cmd/testtimes' tests read: each is recorded
+# output, whose lines must be exactly what go test writes, so none can
+# carry a header.
+[[annotations]]
+path = "cmd/testtimes/internal/testtimes/testdata/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
 # The render core's golden files: each Markdown source is the exact text
 # rendered, and each .html.golden is compared byte for byte with what
 # Render gives, so neither can carry a header; so is each .css.golden with

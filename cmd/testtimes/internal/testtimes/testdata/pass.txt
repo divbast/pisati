@@ -1,0 +1,11 @@
+{"Action":"start","Package":"p/a"}
+{"Action":"start","Package":"p/b"}
+{"Action":"run","Package":"p/a","Test":"TestA"}
+{"Action":"output","Package":"p/a","Test":"TestA","Output":"=== RUN   TestA\n"}
+{"Action":"output","Package":"p/a","Test":"TestA","Output":"--- PASS: TestA (0.00s)\n"}
+{"Action":"pass","Package":"p/a","Test":"TestA","Elapsed":0}
+{"Action":"output","Package":"p/a","Output":"PASS\n"}
+{"Action":"output","Package":"p/a","Output":"ok  \tp/a\t0.012s\n"}
+{"Action":"pass","Package":"p/a","Elapsed":0.012}
+{"Action":"output","Package":"p/b","Output":"?   \tp/b\t[no test files]\n"}
+{"Action":"skip","Package":"p/b","Elapsed":0}

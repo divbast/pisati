@@ -1,0 +1,6 @@
+{"Action":"start","Package":"p/a"}
+{"Action":"run","Package":"p/a","Test":"TestSkipped"}
+{"Action":"output","Package":"p/a","Test":"TestSkipped","Output":"--- SKIP: TestSkipped (3.00s)\n"}
+{"Action":"skip","Package":"p/a","Test":"TestSkipped","Elapsed":3}
+{"Action":"output","Package":"p/a","Output":"ok  \tp/a\t3.100s\n"}
+{"Action":"pass","Package":"p/a","Elapsed":3.1}
