@@ -71,7 +71,11 @@ func markAllowed(r *http.Request, a access.Allowed) {
 // is the site's layout, which offers to sign out.
 func (s *Site) home(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
-	set, changed := s.siteSettingsChanged(r)
+	set, changed, err := s.siteSettingsRead(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	switch d := access.ReadSite(set, s.asker(r)).(type) {
 	case access.SignIn:
 		s.redirectToSignIn(w, r)
@@ -90,7 +94,7 @@ func (s *Site) home(w http.ResponseWriter, r *http.Request) {
 	_, signedIn := SessionFrom(r.Context())
 	v := landingView{
 		name: set.Name.String(), description: set.Description.String(),
-		signIn: !signedIn, signUp: !signedIn && accounts.Signup != account.SignupClosed,
+		signIn: !signedIn, signUp: !signedIn && site.SignUpOpen(s.mode, accounts.Signup) != account.SignupClosed,
 	}
 	if set.Reader == site.On && s.mode == site.ModeMulti {
 		v.reader = address.Path(s.mode, address.Reader{})
@@ -111,8 +115,13 @@ func (s *Site) home(w http.ResponseWriter, r *http.Request) {
 // answers 303, once the read rule has let the visitor in, so that no
 // address answers a visitor with no session differently.
 func (s *Site) readerAddress(w http.ResponseWriter, r *http.Request, a address.Reader) {
-	if s.chorusOn(r) && a.Tag == (address.TagKey{}) && a.Page.Number() == 1 {
-		if _, ok := access.ReadSite(s.siteSettings(r), s.asker(r)).(access.SignIn); ok {
+	set, _, err := s.siteSettingsRead(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if set.Chorus == site.On && a.Tag == (address.TagKey{}) && a.Page.Number() == 1 {
+		if _, ok := access.ReadSite(set, s.asker(r)).(access.SignIn); ok {
 			s.redirectToSignIn(w, r)
 			return
 		}

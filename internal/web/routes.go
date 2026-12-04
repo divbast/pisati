@@ -695,22 +695,39 @@ func (s *Site) siteSettings(r *http.Request) site.Settings {
 // the defaults that stand in for settings that cannot be read.
 func (s *Site) siteSettingsChanged(r *http.Request) (site.Settings, time.Time) {
 	served, inPolicy := servedFor(r)
-	if inPolicy && served.siteRead {
-		return served.site, served.siteChanged
-	}
-	set, changed, err := s.settings.SiteChanged(r.Context())
+	logged := inPolicy && served.siteRead
+	set, changed, err := s.siteSettingsRead(r)
 	if err != nil {
-		if !errors.Is(err, context.Canceled) {
+		if !logged && !errors.Is(err, context.Canceled) {
 			s.log.ErrorContext(r.Context(), "the site's settings could not be read, so the page shows the defaults",
 				"error", err)
 		}
-		set, changed = site.DefaultSettings(), time.Time{}
 		markPrivate(r)
+		set, changed = site.DefaultSettings(), time.Time{}
+	}
+	return set, changed
+}
+
+// siteSettingsRead returns the site's own settings for the answer to r,
+// and when they last changed, or the error that kept them from being
+// read, for a page that decides who may read by them: it must not decide
+// by the defaults that siteSettingsChanged stands in.
+func (s *Site) siteSettingsRead(r *http.Request) (site.Settings, time.Time, error) {
+	served, inPolicy := servedFor(r)
+	if inPolicy && served.siteRead {
+		return served.site, served.siteChanged, served.siteErr
+	}
+	set, changed, err := s.settings.SiteChanged(r.Context())
+	if err != nil {
+		if inPolicy {
+			served.site, served.siteChanged, served.siteRead, served.siteErr = site.DefaultSettings(), time.Time{}, true, err
+		}
+		return site.Settings{}, time.Time{}, err
 	}
 	if inPolicy {
 		served.site, served.siteChanged, served.siteRead = set, changed, true
 	}
-	return set, changed
+	return set, changed, nil
 }
 
 // render answers with status and the page content shows, inside the

@@ -15,15 +15,17 @@ templ landing(l msg.Lang, v landingView) {
 	if v.description != "" {
 		<p>{ v.description }</p>
 	}
-	<ul>
-		if v.signIn {
-			<li><a href="/login">{ msg.LandingSignIn(l) }</a></li>
-		}
-		if v.signUp {
-			<li><a href={ templ.SafeURL(signupPath) }>{ msg.LandingSignUp(l) }</a></li>
-		}
-		if v.reader != "" {
-			<li><a href={ templ.SafeURL(v.reader) }>{ msg.LandingReader(l) }</a></li>
-		}
-	</ul>
+	if v.signIn || v.signUp || v.reader != "" {
+		<ul>
+			if v.signIn {
+				<li><a href="/login">{ msg.LandingSignIn(l) }</a></li>
+			}
+			if v.signUp {
+				<li><a href={ templ.SafeURL(signupPath) }>{ msg.LandingSignUp(l) }</a></li>
+			}
+			if v.reader != "" {
+				<li><a href={ templ.SafeURL(v.reader) }>{ msg.LandingReader(l) }</a></li>
+			}
+		</ul>
+	}
 }

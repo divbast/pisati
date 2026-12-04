@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/net/html"
 
@@ -277,8 +278,15 @@ func TestReaderOnAMembersOnlySite(t *testing.T) {
 		w := wantMovedTo(t, p, target, http.StatusSeeOther, "/login?next="+url.QueryEscape(target))
 		wantCache(t, w, noStore, target)
 	}
+	// With Chorus on, /read and / both send a stranger to sign in.
+	p.chorusOn()
+	for _, target := range []string{"/", "/read"} {
+		w := wantMovedTo(t, p, target, http.StatusSeeOther, "/login?next="+url.QueryEscape(target))
+		wantCache(t, w, noStore, target+" in Chorus")
+	}
 	cleo := p.writer("cleo", account.RoleUser)
-	w, _ := p.page("/read", http.StatusOK, cleo.cookie)
+	wantMovedTo(t, p, "/read", http.StatusSeeOther, "/", cleo.cookie)
+	w, _ := p.page("/", http.StatusOK, cleo.cookie)
 	wantCache(t, w, noStore, "a member's reader")
 	if got := w.Header().Get("X-Robots-Tag"); got != "noindex, nofollow" {
 		t.Errorf("X-Robots-Tag %q, want it hidden", got)
@@ -335,5 +343,168 @@ func TestSiteBarOnBlogPagesInChorus(t *testing.T) {
 		if insideFrame(bar) {
 			t.Errorf("%s: the site bar is inside the blog's frame", target)
 		}
+	}
+}
+
+// TestLandingOffersNoSignUpInSingleMode: in single mode the site has one
+// account, so no sign-up is offered whatever the stored mode is.
+func TestLandingOffersNoSignUpInSingleMode(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{mode: sitecfg.ModeSingle})
+	p.mode(account.SignupOpen, account.InvitesByAdmins)
+	_, doc := p.page("/", http.StatusOK)
+	if _, ok := linkByText(doc, msg.LandingSignUp(msg.English)); ok {
+		t.Error("the landing page offers sign-up in single mode")
+	}
+	if _, ok := linkByText(doc, msg.LandingSignIn(msg.English)); !ok {
+		t.Error("the landing page offers no sign-in in single mode")
+	}
+}
+
+// TestLandingSignedIn: a signed-in visitor is offered neither sign-in nor
+// sign-up, but still the reader.
+func TestLandingSignedIn(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	p.mode(account.SignupOpen, account.InvitesByAdmins)
+	p.readerOn()
+	cleo := p.writer("cleo", account.RoleUser)
+	_, doc := p.page("/", http.StatusOK, cleo.cookie)
+	for _, label := range []string{msg.LandingSignIn(msg.English), msg.LandingSignUp(msg.English)} {
+		if _, ok := linkByText(doc, label); ok {
+			t.Errorf("a signed-in visitor is offered %q", label)
+		}
+	}
+	if _, ok := linkByText(doc, msg.LandingReader(msg.English)); !ok {
+		t.Error("a signed-in visitor is not offered the reader")
+	}
+}
+
+// TestLandingHasNoEmptyList: with no link to offer, the page has no list.
+func TestLandingHasNoEmptyList(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	cleo := p.writer("cleo", account.RoleUser)
+	_, doc := p.page("/", http.StatusOK, cleo.cookie)
+	if n := len(all(doc, "ul")); n != 0 {
+		t.Errorf("%d lists on a landing page with no link, want none", n)
+	}
+}
+
+// TestChorusSecondPageLinksBackToRoot: in Chorus the "Newer posts" link
+// of the reader's second page is the root, not /read.
+func TestChorusSecondPageLinksBackToRoot(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	p.setBlog(uma, "Uma", nil)
+	for i := range 21 {
+		slug := "post-" + string(rune('a'+i))
+		p.publish(uma, slug, app.Edit{Title: slug, Text: "Words."})
+	}
+	p.chorusOn()
+	_, doc := p.page("/read/page/2", http.StatusOK)
+	got, ok := linkByText(doc, msg.NewerPosts(msg.English))
+	if !ok || got != "/" {
+		t.Errorf("the newer link is %q, %t, want /", got, ok)
+	}
+	_, doc = p.page("/", http.StatusOK)
+	if got, ok := linkByText(doc, msg.OlderPosts(msg.English)); !ok || got != "/read/page/2" {
+		t.Errorf("the older link is %q, %t, want /read/page/2", got, ok)
+	}
+}
+
+// TestReaderLastModifiedMovesOnPublish: a new post moves the reader's
+// Last-Modified forward.
+func TestReaderLastModifiedMovesOnPublish(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+	clock := newTestClock(start)
+	p := newPisati(t, options{clock: clock.now})
+	uma := p.writer("uma", account.RoleUser)
+	p.setBlog(uma, "Uma", nil)
+	p.readerOn()
+	w, _ := p.page("/read", http.StatusOK)
+	if got := w.Header().Get("Last-Modified"); got != start.Format(http.TimeFormat) {
+		t.Errorf("Last-Modified %q, want %q", got, start.Format(http.TimeFormat))
+	}
+	later := start.Add(time.Minute)
+	clock.set(later)
+	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Words."})
+	w, _ = p.page("/read", http.StatusOK)
+	if got := w.Header().Get("Last-Modified"); got != later.Format(http.TimeFormat) {
+		t.Errorf("after a publish Last-Modified %q, want %q", got, later.Format(http.TimeFormat))
+	}
+}
+
+// TestLandingLastModifiedFollowsSignUpMode: the landing page, which
+// offers sign-up by the stored mode, is last changed when the mode is.
+func TestLandingLastModifiedFollowsSignUpMode(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+	clock := newTestClock(start)
+	p := newPisati(t, options{clock: clock.now})
+	p.changeSite(func(*sitecfg.Settings) {})
+	later := start.Add(3 * time.Hour)
+	clock.set(later)
+	p.mode(account.SignupOpen, account.InvitesByAdmins)
+	w, _ := p.page("/", http.StatusOK)
+	if got := w.Header().Get("Last-Modified"); got != later.Format(http.TimeFormat) {
+		t.Errorf("Last-Modified %q after the sign-up mode changed, want %q", got, later.Format(http.TimeFormat))
+	}
+}
+
+// TestSignUpPagesAreClosedInSingleMode: in single mode the sign-in page
+// links no sign-up, the sign-up page reads as closed and an invite's page
+// as one that does not work.
+func TestSignUpPagesAreClosedInSingleMode(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{mode: sitecfg.ModeSingle})
+	p.mode(account.SignupOpen, account.InvitesByAdmins)
+	_, tok, err := p.invites.Make(t.Context(), &app.MakerOperator{}, app.InviteSpec{Uses: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, doc := p.page("/login", http.StatusOK)
+	if len(byAttr(doc, "a", "href", "/signup")) != 0 {
+		t.Error("the sign-in page links the sign-up page in single mode")
+	}
+	_, doc = p.page("/signup", http.StatusOK)
+	if len(all(mainOf(t, doc), "form")) != 0 || !strings.Contains(text(doc), msg.SignupClosed(msg.English)) {
+		t.Errorf("the sign-up page is not the closed one:\n%s", text(doc))
+	}
+	_, doc = p.page("/invite/"+tok.Reveal(), http.StatusNotFound)
+	if !strings.Contains(text(doc), msg.InviteDead(msg.English)) {
+		t.Errorf("the invite's page is not the dead one:\n%s", text(doc))
+	}
+	w := p.postFrom(newAddress(), "/invite/"+tok.Reveal(), signupFields("una", ""))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("POST of the invite = %d, want 404", w.Code)
+	}
+}
+
+// TestUnreadableSiteSettingsAreNotDecidedByDefaults: when the site's
+// settings cannot be read, the landing page and the reader answer the
+// error page, kept by no cache, and never decide who may read by the
+// defaults.
+func TestUnreadableSiteSettingsAreNotDecidedByDefaults(t *testing.T) {
+	t.Parallel()
+
+	p, _, _ := publishedReader(t, options{})
+	p.chorusOn()
+	p.exec(hide("site_settings"))
+	for _, target := range []string{"/", "/read"} {
+		w := p.do(request{target: target})
+		if w.Code != http.StatusInternalServerError {
+			t.Errorf("GET %s = %d, want 500", target, w.Code)
+		}
+		wantCache(t, w, noStore, target)
 	}
 }

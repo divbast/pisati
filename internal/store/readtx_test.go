@@ -43,7 +43,7 @@ func TestInReadTxReadsOneSnapshot(t *testing.T) {
 		before = accountsIn(t, q)
 		add("second")
 		after = accountsIn(t, q)
-		if _, err := q.SetSiteSettings(t.Context(), storedb.SetSiteSettingsParams{SignupMode: "open", InviteMakers: "admins"}); err == nil {
+		if _, err := q.SetSiteSettings(t.Context(), storedb.SetSiteSettingsParams{SignupMode: "open", InviteMakers: "admins", ChangedAt: 1}); err == nil {
 			t.Error("a read transaction wrote the site's settings")
 		}
 		return nil

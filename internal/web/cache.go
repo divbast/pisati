@@ -157,6 +157,8 @@ type servedBy struct {
 	site        site.Settings
 	siteChanged time.Time
 	siteRead    bool
+	// siteErr is the error that kept them from being read, when it did.
+	siteErr error
 }
 
 // servedFor returns r's servedBy, and whether r passed through the cache

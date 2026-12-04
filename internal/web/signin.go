@@ -12,6 +12,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -120,7 +121,7 @@ func (s *Site) showSignIn(w http.ResponseWriter, r *http.Request, status int, v 
 		s.WriteError(w, r, err)
 		return
 	}
-	v.signUp = set.Signup != account.SignupClosed
+	v.signUp = site.SignUpOpen(s.mode, set.Signup) != account.SignupClosed
 	v.provider, v.noPassword = s.oidc.Name(), !s.ways.Passwords.Allows()
 	l := msg.English
 	if v.passkeys = s.passkeys.Offered(); v.passkeys {
