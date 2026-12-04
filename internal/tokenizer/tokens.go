@@ -13,7 +13,7 @@ const (
 	// Version names the rules by which text becomes tokens. It changes
 	// with any change to what Tokens yields, and an index built by
 	// another version must be built again.
-	Version = 1
+	Version = 2
 	// Name is the name FTS5 knows the tokenizer by.
 	Name = "pisati"
 	// MaxTokenRunes is the most runes a token holds: a longer word is cut
@@ -69,8 +69,8 @@ const (
 //   - a mark belongs to the letter or digit before it. After a CJK rune
 //     or a digit it is dropped, and with neither a letter nor a digit
 //     before it, it is never a token;
-//   - a rune of the Han, Hiragana, Katakana or Hangul script is a CJK
-//     rune. In a run of CJK runes, every rune is a token, and every pair
+//   - a rune of the Han, Hiragana, Katakana or Hangul script that is not
+//     a mark is a CJK rune. In a run of CJK runes, every rune is a token, and every pair
 //     of neighbours is a token too, at the same position as its first
 //     rune: 東京都 gives 東, 東京, 京, 京都 and 都;
 //   - outside CJK, a token is a longest run of letters, marks and decimal
@@ -116,14 +116,16 @@ type cutter struct {
 
 // rune reads the folded rune r, which came from [start, end) of the text.
 func (c *cutter) rune(r rune, start, end int) error {
+	// A mark is read as one before isCJK is asked, as four marks (U+302E,
+	// U+302F, U+16FF0 and U+16FF1) are of the CJK scripts too.
 	switch {
+	case unicode.Is(unicode.M, r):
+		return c.mark(r, start, end)
 	case isCJK(r):
 		if err := c.endWord(); err != nil {
 			return err
 		}
 		return c.cjkRune(r, start, end)
-	case unicode.Is(unicode.M, r):
-		return c.mark(r, start, end)
 	case unicode.In(r, unicode.L, unicode.Nd):
 		if err := c.endRun(); err != nil {
 			return err

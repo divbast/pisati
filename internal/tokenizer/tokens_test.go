@@ -5,6 +5,7 @@ package tokenizer_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -125,6 +126,39 @@ func TestTokensTable(t *testing.T) {
 				t.Errorf("Tokens(%q)\n got %+v\nwant %+v", tt.text, got, tt.want)
 			}
 		})
+	}
+}
+
+// TestTokenizerKeepsCJKMarksWithTheirBase: the four marks of the CJK
+// scripts, the Hangul tone marks and the Vietnamese reading marks, are
+// marks before they are CJK runes: each belongs to the rune before it,
+// as every other mark does, and never makes a token or a pair of its
+// own. After a CJK rune it is dropped, the rune's token taking it in;
+// after a letter it stays with the letter, unless the letter is Latin or
+// Greek, whose marks are all dropped; alone it is no token.
+func TestTokenizerKeepsCJKMarksWithTheirBase(t *testing.T) {
+	for _, m := range []string{"\u302e", "\u302f", "\U00016ff0", "\U00016ff1"} {
+		n := len(m)
+		for _, tt := range []struct {
+			name, text string
+			want       []tokenizer.Token
+		}{
+			{"after han", "\u6771" + m, []tokenizer.Token{own("\u6771", 0, 3+n)}},
+			{"after hangul", "\ud55c" + m, []tokenizer.Token{own("\ud55c", 0, 3+n)}},
+			{"inside a run", "\u6771" + m + "\u4eac", []tokenizer.Token{
+				own("\u6771", 0, 3+n), same("\u6771\u4eac", 0, 6+n), own("\u4eac", 3+n, 6+n),
+			}},
+			{"after a letter that keeps its marks", "\u0431" + m, []tokenizer.Token{own("\u0431"+m, 0, 2+n)}},
+			{"after a latin letter, which drops them", "a" + m, []tokenizer.Token{own("a", 0, 1+n)}},
+			{"alone", m, nil},
+			{"after a space", "\u6771 " + m, []tokenizer.Token{own("\u6771", 0, 3)}},
+		} {
+			t.Run(fmt.Sprintf("U+%04X %s", []rune(m)[0], tt.name), func(t *testing.T) {
+				if got := collect(t, tt.text); !slices.Equal(got, tt.want) {
+					t.Errorf("Tokens(%q)\n got %+v\nwant %+v", tt.text, got, tt.want)
+				}
+			})
+		}
 	}
 }
 
