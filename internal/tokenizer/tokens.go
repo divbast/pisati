@@ -70,9 +70,9 @@ const (
 //     or a digit it is dropped, and with neither a letter nor a digit
 //     before it, it is never a token;
 //   - a rune of the Han, Hiragana, Katakana or Hangul script that is not
-//     a mark is a CJK rune. In a run of CJK runes, every rune is a token, and every pair
-//     of neighbours is a token too, at the same position as its first
-//     rune: 東京都 gives 東, 東京, 京, 京都 and 都;
+//     a mark is a CJK rune. In a run of CJK runes, every rune is a token,
+//     and every pair of neighbours is a token too, at the same position
+//     as its first rune: 東京都 gives 東, 東京, 京, 京都 and 都;
 //   - outside CJK, a token is a longest run of letters, marks and decimal
 //     digits, cut into tokens of MaxTokenRunes runes when it is longer.
 //     A cut never parts a letter from its marks, nor the runes one
