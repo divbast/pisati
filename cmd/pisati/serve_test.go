@@ -107,6 +107,17 @@ func TestServeAndShutdown(t *testing.T) {
 	if last := records[len(records)-1]["msg"]; last != "stopped" {
 		t.Errorf("serve's last record is %q, want %q", last, "stopped")
 	}
+	// The stop waits for the posts being drawn for readers, after the
+	// listeners have closed.
+	var msgs []any
+	for _, r := range records {
+		msgs = append(msgs, r["msg"])
+	}
+	stoppingAt, drawnAt := slices.Index(msgs, any("stopping")), slices.Index(msgs, any(readersDrawn))
+	if drawnAt < 0 || drawnAt < stoppingAt || slices.Index(msgs[drawnAt+1:], any(readersDrawn)) >= 0 {
+		t.Errorf("serve logged %q at %d, after \"stopping\" at %d; want it once, after it: %q", readersDrawn, drawnAt,
+			stoppingAt, msgs)
+	}
 
 	// Once serve has returned, the store is closed, which removes the
 	// write-ahead log, the lock is free, and the traces are sent.

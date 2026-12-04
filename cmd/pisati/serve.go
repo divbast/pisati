@@ -724,6 +724,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}, nil
 }
 
+// readersDrawn is the record serve logs once the posts still being drawn
+// for readers as it stopped are drawn.
+const readersDrawn = "drawing for readers finished"
+
 // The settings the two listeners' addresses come from, and their
 // variables, for the errors that name them.
 const (
@@ -1020,6 +1024,8 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 	if rerr := r.reading.Close(deadline); rerr != nil {
 		r.log.WarnContext(deadline, "the posts still being drawn for readers did not finish before Pisati stopped",
 			"error", rerr)
+	} else {
+		r.log.InfoContext(deadline, readersDrawn)
 	}
 	if !r.telStopping.CompareAndSwap(false, true) {
 		return err // a halt stopped it

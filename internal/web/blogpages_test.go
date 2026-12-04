@@ -354,7 +354,7 @@ func TestMembersOnlyAnswersEveryAddressAlike(t *testing.T) {
 	p.changeSite(func(s *sitecfg.Settings) { s.MembersOnly = sitecfg.On })
 	for _, target := range []string{
 		"/uma/", "/uma/hello", "/uma/tag/rain", "/uma/archive", "/bob/", "/bob/hello", "/nemo/", "/nemo/hello",
-		"/nemo/archive",
+		"/nemo/archive", "/uma", "/nemo", "/uma/hello/", "/uma/page/1",
 	} {
 		w := wantMovedTo(t, p, target, http.StatusSeeOther, "/login?next="+url.QueryEscape(target))
 		wantCache(t, w, noStore, target)
@@ -514,6 +514,16 @@ func TestNovelPostHasNeighbours(t *testing.T) {
 	if len(classed(doc, "post-nav-previous")) != 0 || len(classed(doc, "post-nav-next")) != 1 {
 		t.Error("the first post of a novel links other than to the next alone")
 	}
+	// A neighbour with no title of any kind is named Untitled.
+	p.publish(uma, "four", app.Edit{Text: "![](https://example.com/a.png)", Date: "2026-01-04T10:00"})
+	_, doc = p.page("/uma/three", http.StatusOK)
+	for class, want := range map[string]string{
+		"post-nav-previous": msg.PreviousInNovel(l) + " Two", "post-nav-next": msg.NextInNovel(l) + " " + msg.Untitled(l),
+	} {
+		if got := strings.Join(strings.Fields(text(one(t, classed(doc, class), class))), " "); got != want {
+			t.Errorf("the %s link reads %q, want %q", class, got, want)
+		}
+	}
 
 	bob := p.writer("bob", account.RoleUser)
 	p.setBlog(bob, "Bob", nil)
@@ -578,7 +588,7 @@ func TestDatesInTheBlogsZone(t *testing.T) {
 	p.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Zone = "Australia/Sydney" })
 	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text.", Date: "2026-11-26T14:05"})
 	at := time.Date(2026, time.November, 26, 14, 5, 0, 0, sydney)
-	for _, target := range []string{"/uma/", "/uma/hello"} {
+	for _, target := range []string{"/uma/", "/uma/hello", "/uma/archive"} {
 		_, doc := p.page(target, http.StatusOK)
 		tm := one(t, all(doc, "time"), "the date")
 		if got := strings.TrimSpace(text(tm)); got != msg.DateTimeIn(msg.English, at) {
@@ -595,7 +605,8 @@ func TestPageOfManyPostsWidensForAllOfThem(t *testing.T) {
 
 	p := newPisati(t, options{})
 	tess := p.writer("tess", account.RoleTrusted)
-	p.setBlog(tess, "Tess", func(f *app.SettingsForm) { f.Maths = render.MathsOn })
+	styled := `<span style="color: red">Red</span> notes.`
+	p.setBlog(tess, "Tess", func(f *app.SettingsForm) { f.Maths, f.Description = render.MathsOn, styled })
 	p.publish(tess, "film", app.Edit{Title: "Film", Text: `<iframe src="https://player.vimeo.com/video/1" title="A film"></iframe>`})
 	p.publish(tess, "red", app.Edit{Title: "Red", Text: `<p style="color: red">Red.</p>`})
 	p.publish(tess, "sums", app.Edit{Title: "Sums", Text: "Inline $x^2$ maths."})
@@ -617,6 +628,25 @@ func TestPageOfManyPostsWidensForAllOfThem(t *testing.T) {
 		t.Error("the page links no maths stylesheet")
 	}
 	wantNoScript(t, w, "the home")
+
+	// A page that shows no post still shows the blog's description, drawn
+	// for its writer's trust now: styled for a trusted writer, and with
+	// its style dropped for any other.
+	empty := p.writer("ella", account.RoleTrusted)
+	p.setBlog(empty, "Ella", func(f *app.SettingsForm) { f.Description = styled })
+	plain := p.writer("uma", account.RoleUser)
+	p.setBlog(plain, "Uma", func(f *app.SettingsForm) { f.Description = styled })
+	for target, want := range map[string]string{
+		"/tess/archive": previewCSP("", "", "", "; style-src-attr 'unsafe-inline'"),
+		"/ella/":        previewCSP("", "", "", "; style-src-attr 'unsafe-inline'"),
+		"/ella/archive": previewCSP("", "", "", "; style-src-attr 'unsafe-inline'"),
+		"/uma/":         previewCSP("", "", "", ""),
+	} {
+		w, _ := p.page(target, http.StatusOK)
+		if got := w.Header().Get("Content-Security-Policy"); got != want {
+			t.Errorf("%s: Content-Security-Policy =\n%s\nwant\n%s", target, got, want)
+		}
+	}
 }
 
 // metaContent returns the content of doc's meta element whose property

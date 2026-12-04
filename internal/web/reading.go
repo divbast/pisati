@@ -76,13 +76,42 @@ func (s *Site) reading(w http.ResponseWriter, r *http.Request) {
 	case address.Archive:
 		s.blogArchivePage(w, r, a)
 	case address.Redirect:
-		movedTo(w, address.Path(s.mode, a.To))
+		s.redirectToOneForm(w, r, a)
 	case address.BlogFeed, address.BlogSearch, address.Unlock, address.Reader, address.ReaderFeed,
 		address.ReaderSearch, address.Sitemap, address.Robots:
 		s.notFound(w, r)
 	default:
 		s.serverError(w, r, errors.New("address.Parse gave an address web does not know, which is a bug in Pisati"))
 	}
+}
+
+// redirectToOneForm answers r, a request for another form of an
+// address, with 301 to the address's one form, as Parse gives it. On a
+// members-only site a visitor with no session is sent to sign in first,
+// as from every other address, so that no address answers them
+// differently.
+func (s *Site) redirectToOneForm(w http.ResponseWriter, r *http.Request, a address.Redirect) {
+	switch access.ReadSite(s.siteSettings(r), s.asker(r)).(type) {
+	case access.SignIn:
+		s.redirectToSignIn(w, r)
+		return
+	case access.Allowed:
+	case access.Missing, access.Password:
+		s.serverError(w, r, errors.New("access.ReadSite decided a blog's answer for the site, which is a bug in Pisati"))
+		return
+	default:
+		s.serverError(w, r, errors.New("access.ReadSite decided what web does not know, which is a bug in Pisati"))
+		return
+	}
+	movedTo(w, address.Path(s.mode, a.To))
+}
+
+// asker returns who asks r: the session's asker, a Stranger with none.
+func (s *Site) asker(r *http.Request) access.Asker {
+	if sess, ok := SessionFrom(r.Context()); ok {
+		return sess.Asker()
+	}
+	return access.Stranger{}
 }
 
 // movedTo answers with 301 Moved Permanently to path, a page of the site:
@@ -96,10 +125,7 @@ func movedTo(w http.ResponseWriter, path string) {
 // asker, a Stranger with none, and the unlock of b the browser holds, the
 // zero Token for none or one that is not a token.
 func (s *Site) asking(r *http.Request, b blog.Name) app.Asking {
-	a := app.Asking{Who: access.Stranger{}}
-	if sess, ok := SessionFrom(r.Context()); ok {
-		a.Who = sess.Asker()
-	}
+	a := app.Asking{Who: s.asker(r)}
 	if c, err := r.Cookie(s.unlockCookieName(b)); err == nil {
 		if t, ok := auth.ParseToken(c.Value); ok {
 			a.Unlock = t
@@ -235,9 +261,14 @@ func (s *Site) blogPost(w http.ResponseWriter, r *http.Request, a address.Post) 
 		to   *menuItem
 		from app.Neighbour
 	}{{&nav.previous, pg.Previous}, {&nav.next, pg.Next}} {
-		if n.from != (app.Neighbour{}) {
-			*n.to = menuItem{title: n.from.Title, href: address.Path(s.mode, address.Post{Blog: a.Blog, Slug: n.from.Slug})}
+		if n.from == (app.Neighbour{}) {
+			continue
 		}
+		title := n.from.Title
+		if title == "" {
+			title = msg.Untitled(l)
+		}
+		*n.to = menuItem{title: title, href: address.Path(s.mode, address.Post{Blog: a.Blog, Slug: n.from.Slug})}
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which renderReading passes; contextcheck reads the closures they are built from as functions that drop it
 	content := blogPostPage(l, s.frameViewOf(r, f.Blog, framePlain), s.postViewOf(f, p, postOwnPage), nav)

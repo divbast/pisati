@@ -143,36 +143,34 @@ type shownTexts struct {
 // any; for a safe render, frames and media from exactly the origins it
 // holds; https fonts when the blog's CSS loads remote fonts; and the
 // frame features delegated to exactly the origins of the frames. The
-// blog's description, and its signature when the page shows it, count as
-// a post's text does, drawn for the same writer's trust now as the
-// renders shown: rich when any of them is. Nothing else widens,
-// script-src never. An origin a render holds that
-// httpx.ParseSourceOrigin refuses is an error, as render writes none.
+// blog's description, and its signature when the page shows it, widen
+// for what they hold as drawn for their writer's trust now: style
+// attributes when they keep any, which only a rich drawing does, and
+// frames and media from exactly their origins. So a page that shows no
+// post, the archive or an empty home, draws them as every other page of
+// the blog does. Nothing else widens, script-src never. An origin a
+// render holds that httpx.ParseSourceOrigin refuses is an error, as
+// render writes none.
 func widenForAll(r *http.Request, t shownTexts) error {
-	var styles, rich, httpsFrames, httpsMedia bool
+	var styles, httpsFrames, httpsMedia bool
 	var frameList, exactFrames, exactMedia []string
-	note := func(trust render.Trust, needsStyles bool, frames, media []string) {
-		frameList = slices.Concat(frameList, frames)
-		if trust == render.TrustRich {
-			styles = styles || needsStyles
-			httpsFrames = httpsFrames || len(frames) > 0
-			httpsMedia = httpsMedia || len(media) > 0
-			return
-		}
-		exactFrames = slices.Concat(exactFrames, frames)
-		exactMedia = slices.Concat(exactMedia, media)
-	}
 	for _, rd := range t.renders {
-		rich = rich || rd.Trust == render.TrustRich
-		note(rd.Trust, rd.Styles, rd.Frames, rd.Media)
+		frameList = slices.Concat(frameList, rd.Frames)
+		if rd.Trust == render.TrustRich {
+			styles = styles || rd.Styles
+			httpsFrames = httpsFrames || len(rd.Frames) > 0
+			httpsMedia = httpsMedia || len(rd.Media) > 0
+			continue
+		}
+		exactFrames = slices.Concat(exactFrames, rd.Frames)
+		exactMedia = slices.Concat(exactMedia, rd.Media)
 	}
-	blogTrust := render.TrustSafe
-	if rich {
-		blogTrust = render.TrustRich
-	}
-	note(blogTrust, t.blog.DescriptionStyles, nil, nil)
+	styles = styles || t.blog.DescriptionStyles
 	if t.signature {
-		note(blogTrust, t.blog.SignatureStyles, t.blog.SignatureFrames, t.blog.SignatureMedia)
+		styles = styles || t.blog.SignatureStyles
+		frameList = slices.Concat(frameList, t.blog.SignatureFrames)
+		exactFrames = slices.Concat(exactFrames, t.blog.SignatureFrames)
+		exactMedia = slices.Concat(exactMedia, t.blog.SignatureMedia)
 	}
 	delegated, err := sourceOrigins(dedupe(frameList))
 	if err != nil {

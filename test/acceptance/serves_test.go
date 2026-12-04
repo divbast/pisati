@@ -17,8 +17,8 @@ const htmlType = "text/html; charset=utf-8"
 
 // unknown are paths the app port answers with its 404 page: a PHP app's
 // script by its own name, /healthz, which only the health port serves,
-// and a path nothing names.
-var unknown = []string{"/index.php", "/healthz", "/nope"}
+// and a path nothing names, not even a blog's address in another form.
+var unknown = []string{"/index.php", "/healthz", "/no/such/page"}
 
 // TestServes checks the app port, from a client outside the container,
 // through the published port, on a site given a setup token, which serves
