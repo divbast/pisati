@@ -812,10 +812,6 @@ func BackToEditing(l Lang) string { return l.text().backToEditing() }
 // drawn, in the plural form n takes, and that they are shown as TeX.
 func MathsFailed(l Lang, n int) string { return l.text().mathsFailed(n, l.form(n)) }
 
-// PostDate is a post's date as its page shows it: the day alone, in the
-// time zone t carries, which is its blog's.
-func PostDate(l Lang, t time.Time) string { return l.text().postDate(t) }
-
 // ShareDeadBody tells the visitor of a share link that does not work to
 // ask for a new one.
 func ShareDeadBody(l Lang) string { return l.text().shareDeadBody() }

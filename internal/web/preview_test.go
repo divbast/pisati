@@ -813,3 +813,34 @@ func TestPreviewAndShareLimited(t *testing.T) {
 		}
 	}
 }
+
+// TestPreviewShowsTheDateAsThePostPage: the writer's preview of a post
+// shows its date and time in the blog's zone, in the same words and with
+// the same datetime attribute as the post's own page.
+func TestPreviewShowsTheDateAsThePostPage(t *testing.T) {
+	t.Parallel()
+
+	sydney, err := time.LoadLocation("Australia/Sydney")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	p.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Zone = "Australia/Sydney" })
+	id := p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text.", Date: "2026-11-26T14:05"})
+	at := time.Date(2026, time.November, 26, 14, 5, 0, 0, sydney)
+
+	_, page := p.page("/uma/hello", http.StatusOK)
+	_, preview := p.page(previewPath(id), http.StatusOK, uma.cookie)
+	onPage, inPreview := one(t, all(page, "time"), "the post page's date"), one(t, all(preview, "time"), "the preview's date")
+	want := msg.DateTimeIn(msg.English, at)
+	if got := strings.TrimSpace(text(onPage)); got != want {
+		t.Fatalf("the post page's date reads %q, want %q", got, want)
+	}
+	if got := strings.TrimSpace(text(inPreview)); got != want {
+		t.Errorf("the preview's date reads %q, want %q, as the post page's", got, want)
+	}
+	if got, want := attrOr(inPreview, "datetime"), attrOr(onPage, "datetime"); got != want || want != at.Format(time.RFC3339) {
+		t.Errorf("the preview's datetime is %q, the post page's %q; want both %q", got, want, at.Format(time.RFC3339))
+	}
+}

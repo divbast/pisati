@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/a-h/templ"
 
@@ -294,7 +295,7 @@ func (s *Site) blogViewOf(r *http.Request, v app.Preview) blogView {
 	}
 	isPost := v.Post.Post.Kind == post.KindPost
 	if isPost && v.Blog.Blog.Settings.Format == blog.FormatBlog && !v.Date.IsZero() {
-		bv.post.date, bv.post.datetime = msg.PostDate(l, v.Date), v.Date.Format("2006-01-02")
+		bv.post.date, bv.post.datetime = msg.DateTimeIn(l, v.Date), v.Date.Format(time.RFC3339)
 	}
 	if signatureShown(v) {
 		bv.post.signature = v.Blog.Signature

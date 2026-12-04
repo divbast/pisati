@@ -858,12 +858,6 @@ func TestPreviewTextsApproved(t *testing.T) {
 	t.Parallel()
 
 	en := msg.English
-	sydney, err := time.LoadLocation("Australia/Sydney")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 14:05 UTC on the 26th is past midnight on the 27th in Sydney.
-	at := time.Date(2026, 11, 26, 14, 5, 0, 0, time.UTC)
 	for name, c := range map[string]struct{ got, want string }{
 		"PreviewDraft":   {msg.PreviewDraft(en), "This is a preview. Only you can see it."},
 		"PreviewChanges": {msg.PreviewChanges(en), "This is a preview of your latest changes. Readers still see the published version."},
@@ -871,8 +865,6 @@ func TestPreviewTextsApproved(t *testing.T) {
 		"BackToEditing":  {msg.BackToEditing(en), "Back to editing"},
 		"MathsFailed(1)": {msg.MathsFailed(en, 1), "1 maths expression couldn't be drawn. They're shown as TeX."},
 		"MathsFailed(3)": {msg.MathsFailed(en, 3), "3 maths expressions couldn't be drawn. They're shown as TeX."},
-		"PostDate UTC":   {msg.PostDate(en, at), "26 November 2026"},
-		"PostDate zone":  {msg.PostDate(en, at.In(sydney)), "27 November 2026"},
 		"ShareDeadBody":  {msg.ShareDeadBody(en), "Ask the person who gave it to you for a new one."},
 		"Untitled":       {msg.Untitled(en), "Untitled"},
 	} {

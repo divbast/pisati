@@ -603,9 +603,6 @@ func (english) mathsFailed(n int, f plural.Form) string {
 	return strconv.Itoa(n) + " maths " + word + " couldn't be drawn. They're shown as TeX."
 }
 
-// postDate is PostDate's form: 26 November 2026, in t's own zone.
-func (english) postDate(t time.Time) string { return t.Format("2 January 2006") }
-
 func (english) shareDeadBody() string { return "Ask the person who gave it to you for a new one." }
 func (english) untitled() string      { return "Untitled" }
 
