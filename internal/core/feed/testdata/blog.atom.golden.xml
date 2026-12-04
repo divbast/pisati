@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">
+  <id>https://site.example/_/id/b-7f3a9c</id>
+  <title>Ann's notes</title>
+  <subtitle>Notes on maths &amp; Go</subtitle>
+  <updated>2026-11-30T06:10:07Z</updated>
+  <link rel="self" type="application/atom+xml" href="https://site.example/ann/feed/atom"></link>
+  <link rel="alternate" type="text/html" href="https://site.example/ann/"></link>
+  <entry xml:lang="en">
+    <id>https://site.example/_/id/p-1111</id>
+    <title>Euler's identity</title>
+    <link rel="alternate" type="text/html" href="https://site.example/ann/euler"></link>
+    <published>2026-11-30T05:31:07Z</published>
+    <updated>2026-11-30T06:00:07Z</updated>
+    <author>
+      <name>ann</name>
+      <uri>https://site.example/ann/</uri>
+    </author>
+    <category term="maths"></category>
+    <category term="Go"></category>
+    <summary type="text">Why e to the i pi is minus one.</summary>
+    <content type="html">&lt;p&gt;It holds that &lt;math xmlns="http://www.w3.org/1998/Math/MathML"&gt;&lt;msup&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mrow&gt;&lt;mi&gt;i&lt;/mi&gt;&lt;mi&gt;π&lt;/mi&gt;&lt;/mrow&gt;&lt;/msup&gt;&lt;mo&gt;=&lt;/mo&gt;&lt;mo&gt;−&lt;/mo&gt;&lt;mn&gt;1&lt;/mn&gt;&lt;/math&gt;.&lt;/p&gt;
+&lt;p&gt;&lt;a href="https://site.example/ann/tag/maths"&gt;#maths&lt;/a&gt;&lt;/p&gt;</content>
+  </entry>
+  <entry xml:lang="en">
+    <id>https://site.example/_/id/p-2222</id>
+    <title>&lt;b&gt;&amp;"</title>
+    <link rel="alternate" type="text/html" href="https://site.example/ann/markup"></link>
+    <published>2026-11-30T05:32:07Z</published>
+    <updated>2026-11-30T05:32:07Z</updated>
+    <author>
+      <name>ann</name>
+      <uri>https://site.example/ann/</uri>
+    </author>
+    <summary type="text">A title of &lt;b&gt;&amp;" stays text &amp; so does &lt;i&gt;this&lt;/i&gt;.</summary>
+    <content type="html">&lt;p&gt;Fish &amp;amp; chips &amp;lt;b&amp;gt; ]]&amp;gt; &lt;img src="https://site.example/ann/a.png" alt="A &amp;quot;dish&amp;quot;"&gt;&lt;/p&gt;</content>
+  </entry>
+  <entry xml:lang="fa">
+    <id>https://site.example/_/id/p-3333</id>
+    <title>سلام دنیا</title>
+    <link rel="alternate" type="text/html" href="https://site.example/ann/%D8%B3%D9%84%D8%A7%D9%85"></link>
+    <published>2026-11-30T05:33:07Z</published>
+    <updated>2026-11-30T05:50:07Z</updated>
+    <author>
+      <name>ann</name>
+      <uri>https://site.example/ann/</uri>
+    </author>
+    <category term="فارسی"></category>
+    <summary type="text">متنی به فارسی.</summary>
+    <content type="html">&lt;p dir="rtl"&gt;متنی به فارسی.&lt;/p&gt;</content>
+  </entry>
+</feed>
