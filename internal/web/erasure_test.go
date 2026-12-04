@@ -37,6 +37,22 @@ var siteTables = map[string]string{
 	"keyset":              "the data keys",
 	"goose_db_version":    "the schema's versions",
 	"embed_hosts":         "the hosts every safe-set post may embed from",
+	"search_state":        "the versions the search indexes were made with",
+}
+
+// isIndexTable reports whether name is a full-text index over
+// search_docs, or one of the tables FTS5 keeps it in. Their rows are the
+// documents' words, which the triggers on search_docs keep in step with
+// it: they hold no foreign key, and FTS5's own check compares them with
+// search_docs.
+func isIndexTable(name string) bool {
+	for _, index := range []string{"search_words", "search_trigram"} {
+		if rest, ok := strings.CutPrefix(name, index); ok && (rest == "" || slices.Contains(
+			[]string{"_data", "_idx", "_docsize", "_config"}, rest)) {
+			return true
+		}
+	}
+	return false
 }
 
 // isRiverTable reports whether name is one of River's own job tables,
@@ -223,6 +239,13 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 		SELECT id, blog_id, 'go', 'Go' FROM posts WHERE public_id = ?`, post)
 	p.exec(`INSERT INTO share_links (post_id, token_hash, created_at, expires_at)
 		SELECT id, ?, ?, ? FROM posts WHERE public_id = ?`, hash("share"), now, later, post)
+	p.exec(`INSERT INTO blog_unlocks (token_hash, blog_id, created_at, expires_at)
+		SELECT ?, id, ?, ? FROM blogs WHERE public_id = ?`, hash("unlock"), now, later, blog)
+	for _, audience := range []string{"public", "writer"} {
+		p.exec(`INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body)
+			SELECT id, blog_id, ?, 'A post', 'Go', ? FROM posts WHERE public_id = ?`,
+			audience, "The text of a post by "+a.PublicID.String(), post)
+	}
 	deleted := "d" + blog[:12]
 	p.exec(`INSERT INTO username_tombstones (username) VALUES (?)`, deleted)
 	p.exec(`INSERT INTO blog_tombstones (user_id, name) VALUES (?, ?)`, a.ID, deleted)

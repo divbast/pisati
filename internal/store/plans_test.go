@@ -7,35 +7,110 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// TestNoQueryScans: no query of any query file scans a table, so that
-// each reads the rows it is for however many others there are. The plan
-// of a query that reads no table, as an INSERT's VALUES is, is a scan of
-// a constant row, which is no table's. A query that reads an index in
-// its order, from one end, for as many rows as its LIMIT asks, is named
-// below with why.
+// TestNoQueryScans: no query of any query file, nor any search of
+// search.go, scans a table, so that each reads the rows it is for however
+// many others there are. The plan of a query that reads no table, as an
+// INSERT's VALUES is, is a scan of a constant row, which is no table's. A
+// query that reads an index in its order, from one end, for as many rows
+// as its LIMIT asks, is named below with why. A full-text index is read
+// through FTS5, whose plan step is always a SCAN of the virtual table: it
+// reads only the documents it is asked for when the step shows a MATCH
+// or a lookup by rowid.
 func TestNoQueryScans(t *testing.T) {
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	files, err := fs.Glob(os.DirFS("queries"), "*.sql")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("the query files: %v, %v", files, err)
 	}
+	all := map[string]map[string]string{"search.go": searchQueries(t)}
 	for _, file := range files {
-		queries := queriesIn(t, file)
+		all[file] = queriesIn(t, file)
+	}
+	for file, queries := range all {
 		if len(queries) == 0 {
 			t.Errorf("%s holds no query", file)
 		}
 		for name, query := range queries {
-			for _, step := range planOf(t, s, name, query) {
-				if strings.HasPrefix(step, "SCAN") && step != "SCAN CONSTANT ROW" && !slices.Contains(scansAllowed[name], step) {
-					t.Errorf("%s: %s scans: %q", file, name, step)
-				}
+			for _, step := range refusedScans(name, planOf(t, s, name, query)) {
+				t.Errorf("%s: %s scans: %q", file, name, step)
 			}
 		}
+	}
+}
+
+// refusedScans returns the steps of plan, the plan of the query name,
+// that TestNoQueryScans refuses: each SCAN of a table, but of a constant
+// row, of a full-text index by a MATCH or a rowid, and those
+// scansAllowed names.
+func refusedScans(name string, plan []string) []string {
+	var refused []string
+	for _, step := range plan {
+		if !strings.HasPrefix(step, "SCAN") || step == "SCAN CONSTANT ROW" || slices.Contains(scansAllowed[name], step) {
+			continue
+		}
+		// FTS5 writes in the index string an M, and the column, for a
+		// MATCH, and an = for a rowid, which reads one document; an L or
+		// a G is a LIKE or a GLOB, which may read them all, and < or > a
+		// range of rowids. Read from the bundled SQLite's
+		// fts5BestIndexMethod.
+		if m := ftsStep.FindStringSubmatch(step); m != nil && strings.ContainsAny(m[1], "M=") {
+			continue
+		}
+		refused = append(refused, step)
+	}
+	return refused
+}
+
+// ftsStep matches the plan step of a full-text index read through FTS5,
+// with the index string FTS5 chose.
+var ftsStep = regexp.MustCompile(`^SCAN search_(?:words|trigram) VIRTUAL TABLE INDEX \d+:(.*)$`)
+
+// searchQuery matches a search of search.go, by its name, as sqlc names a
+// query, and its text.
+var searchQuery = regexp.MustCompile("(?s)`-- name: (\\w+) :many\n(.*?)`")
+
+// searchQueries returns each search of search.go, by its name.
+func searchQueries(t *testing.T) map[string]string {
+	t.Helper()
+	b, err := fs.ReadFile(os.DirFS("."), "search.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, m := range searchQuery.FindAllStringSubmatch(string(b), -1) {
+		out[m[1]] = m[2]
+	}
+	return out
+}
+
+// TestFullScanOfAnIndexIsRefused: the plan test refuses a full-text
+// index read with no MATCH and no rowid, which reads every document, and
+// a LIKE, which may; it accepts a MATCH and a rowid.
+func TestFullScanOfAnIndexIsRefused(t *testing.T) {
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	for query, refused := range map[string]bool{
+		"SELECT rowid FROM search_words":                                true,
+		"SELECT rowid FROM search_words WHERE rowid > ?":                true,
+		"SELECT rowid FROM search_trigram WHERE title LIKE ?":           true,
+		"SELECT title FROM search_words ORDER BY rank":                  true,
+		"SELECT rowid FROM search_words WHERE search_words MATCH ?":     false,
+		"SELECT rowid FROM search_trigram WHERE title MATCH ?":          false,
+		"SELECT rowid FROM search_words WHERE rowid = ?":                false,
+		"SELECT rowid FROM search_trigram WHERE search_trigram MATCH ?": false,
+	} {
+		plan := planOf(t, s, "probe", query)
+		if got := len(refusedScans("probe", plan)) > 0; got != refused {
+			t.Errorf("%s, planned as %q: refused %t, want %t", query, plan, got, refused)
+		}
+	}
+	if n := len(searchQueries(t)); n != 8 {
+		t.Errorf("search.go holds %d searches, want 8", n)
 	}
 }
 

@@ -14,7 +14,7 @@ const blogByID = `-- name: BlogByID :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at
+    created_at, feed_content, changed_at
 FROM blogs
 WHERE id = ?
 `
@@ -53,6 +53,8 @@ func (q *Queries) BlogByID(ctx context.Context, id int64) (Blog, error) {
 		&i.RenderedRole,
 		&i.RenderStamp,
 		&i.CreatedAt,
+		&i.FeedContent,
+		&i.ChangedAt,
 	)
 	return i, err
 }
@@ -352,7 +354,7 @@ const ownedBlog = `-- name: OwnedBlog :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at
+    created_at, feed_content, changed_at
 FROM blogs
 WHERE public_id = ?1 AND user_id = ?2
 `
@@ -398,6 +400,8 @@ func (q *Queries) OwnedBlog(ctx context.Context, arg OwnedBlogParams) (Blog, err
 		&i.RenderedRole,
 		&i.RenderStamp,
 		&i.CreatedAt,
+		&i.FeedContent,
+		&i.ChangedAt,
 	)
 	return i, err
 }

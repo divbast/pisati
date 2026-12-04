@@ -183,7 +183,7 @@ func refuseOwnFile(root *os.Root, dir, src string, names []string) error {
 // database, with the write-ahead log beside it if there is one, so the
 // copy holds every transaction committed to src.
 func copyFrom(ctx context.Context, dst, src string) (err error) {
-	c, err := sqlite3.OpenContext(ctx, dst)
+	c, err := openConn(ctx, dst)
 	if err != nil {
 		return err
 	}

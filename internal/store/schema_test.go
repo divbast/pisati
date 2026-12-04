@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -115,7 +116,10 @@ func TestMigrateToAccounts(t *testing.T) {
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			t.Fatal(err)
 		}
-		if want := []string{"id", "signup_mode", "invite_makers", "blogs_per_account", "default_visibility"}; !slices.Equal(columns, want) {
+		if want := []string{
+			"id", "signup_mode", "invite_makers", "blogs_per_account", "default_visibility", "site_name",
+			"site_description", "reader", "chorus", "members_only", "changed_at",
+		}; !slices.Equal(columns, want) {
 			t.Errorf("site_settings has the columns %q, want %q", columns, want)
 		}
 		if _, err := s.DB().ExecContext(ctx, `INSERT INTO site_settings (id) VALUES (2)`); err == nil {
@@ -484,7 +488,7 @@ func TestCheckSchema(t *testing.T) {
 		path := dbPath(t)
 		fsys := newerMigrations(t)
 		delete(fsys, "99999_newer.sql")
-		fsys["00004_next.sql"] = migration("CREATE TABLE next (id INTEGER PRIMARY KEY) STRICT;\n")
+		fsys["00005_next.sql"] = migration("CREATE TABLE next (id INTEGER PRIMARY KEY) STRICT;\n")
 		newer := openStore(t, path, store.WithMigrations(fsys))
 		if _, _, err := migrate(t, newer, path); err != nil {
 			t.Fatal(err)
@@ -574,4 +578,39 @@ func TestCheckSchema(t *testing.T) {
 			t.Error("CheckSchema with an ended context returned no error")
 		}
 	})
+}
+
+// TestOnlyTheIndexesAreNotStrict: every table of Pisati's is STRICT but
+// the two full-text indexes, which FTS5 makes as virtual tables, and the
+// tables FTS5 keeps each one in.
+func TestOnlyTheIndexesAreNotStrict(t *testing.T) {
+	s := migratedStore(t, dbPath(t))
+	rows, err := s.DB().QueryContext(t.Context(), `
+		SELECT name, type FROM pragma_table_list
+		WHERE schema = 'main' AND strict = 0 AND name NOT LIKE 'sqlite\_%' ESCAPE '\'
+			AND name <> 'goose_db_version' AND name NOT LIKE 'river\_%' ESCAPE '\'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for rows.Next() {
+		var name, kind string
+		if err := rows.Scan(&name, &kind); err != nil {
+			t.Fatal(errors.Join(err, rows.Close()))
+		}
+		got[name] = kind
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{}
+	for _, index := range []string{"search_words", "search_trigram"} {
+		want[index] = "virtual"
+		for _, shadow := range []string{"data", "idx", "docsize", "config"} {
+			want[index+"_"+shadow] = "shadow"
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the tables that are not STRICT are %v, want %v", got, want)
+	}
 }

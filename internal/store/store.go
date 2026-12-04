@@ -33,6 +33,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/tokenizer"
 )
 
 // databaseFile is the name of Pisati's database in its state directory.
@@ -107,7 +108,10 @@ func WithMigrations(fsys fs.FS) Option {
 //   - secure_delete is ON: what a transaction deletes is overwritten with
 //     zeros, so that a deleted account's data is gone from the file at
 //     once, and from every backup made after, which copies free pages too;
-//   - write transactions begin IMMEDIATE, as InTx describes.
+//   - write transactions begin IMMEDIATE, as InTx describes;
+//   - SQLite's full-text search, FTS5, is registered, with Pisati's own
+//     tokenizer, so that the search indexes read and write on every
+//     connection, the ones migrations, backups and restores use among them.
 //
 // path must be absolute. The error names path when the database cannot be
 // opened.
@@ -126,7 +130,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		}
 	}
 
-	db, err := driver.Open(dataSourceName(path))
+	db, err := driver.Open(dataSourceName(path), tokenizer.Register)
 	if err != nil {
 		return nil, cannotOpen(ctx, err, path)
 	}
