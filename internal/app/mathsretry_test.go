@@ -12,6 +12,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/maths"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // postJobsFor returns the rerender jobs w's posts queued for the post
@@ -168,6 +169,7 @@ func TestTransientMathsFailureInAWideScopeQueuesThePost(t *testing.T) {
 // engine could not draw for a reason that passes is served, its TeX
 // shown, and not kept, so the next preview draws it again.
 func TestTransientMathsFailureInAPreviewIsNotKept(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	w.renderer, _ = newRendererOf(t, w.s, testFingerprint(), noTimeEngineOptions())

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // clientSecretSeed is the client secret the tests write: text, so that a
@@ -59,6 +60,7 @@ func withProvider(s *site, issuer, secret string) {
 // cannot use: each refusal names the file and what to do, before the
 // state directory is touched, and never shows what the file holds.
 func TestServeRefusesClientSecretFiles(t *testing.T) {
+	testtier.Slow(t)
 	const named = "the client secret file %s, which oidc.client_secret_file (PISATI_OIDC_CLIENT_SECRET_FILE) names"
 	for _, tc := range []struct {
 		name string
@@ -193,6 +195,7 @@ func TestNoProviderByDefault(t *testing.T) {
 // same request reaches it, so the test sees a connection where one is
 // made.
 func TestNoOutboundWithoutOIDC(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("the default settings", func(t *testing.T) {
 		stand := newStandIn(t)
 		s := newSite(t)
@@ -337,6 +340,7 @@ func TestLoadClientSecret(t *testing.T) {
 // file that serve cannot use are both refused at one start, before the
 // state directory is touched, each on a line of its own.
 func TestServeReportsBothSecretFiles(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.env["PISATI_SETUP_TOKEN_FILE"] = writeSetupToken(t, "\n", 0o400)
 	withProvider(s, "https://id.example.org", writeClientSecret(t, "\n", 0o400))

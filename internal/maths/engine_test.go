@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/maths"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // updateGolden rewrites the golden files from what the engine draws now:
@@ -159,6 +160,7 @@ func slowOptions() maths.Options {
 func slowTeX() string { return nestedFracs(3000) }
 
 func TestRendersCorpus(t *testing.T) {
+	testtier.Slow(t)
 	lines := corpus(t)
 	spans := make([]maths.Span, len(lines))
 	for i, l := range lines {
@@ -385,6 +387,7 @@ func TestRuntimesShareProgram(t *testing.T) {
 }
 
 func TestRuntimeReplacedAfterTimeout(t *testing.T) {
+	testtier.Slow(t)
 	o := slowOptions()
 	o.Runtimes = 1
 	e := newEngine(t, o)
@@ -431,6 +434,7 @@ func TestRuntimeReplacedAfterTimeout(t *testing.T) {
 }
 
 func TestRuntimeThatCannotStart(t *testing.T) {
+	testtier.Slow(t)
 	o := slowOptions()
 	o.Runtimes = 1
 	e := newEngine(t, o)
@@ -473,6 +477,7 @@ func TestDefinitionsStayInTheirSpan(t *testing.T) {
 }
 
 func TestRenderAllStopsWithContext(t *testing.T) {
+	testtier.Slow(t)
 	spans := []maths.Span{{TeX: "x"}, {TeX: "y", Mode: maths.ModeDisplay}, {TeX: "z"}}
 	allStopped := func(t *testing.T, rs []maths.Result) {
 		t.Helper()
@@ -578,6 +583,7 @@ func TestNewEngineRefusesOptions(t *testing.T) {
 }
 
 func FuzzRenderAll(f *testing.F) {
+	testtier.Slow(f)
 	for _, l := range corpus(f) {
 		f.Add(l.span.TeX, l.span.Mode == maths.ModeDisplay)
 	}

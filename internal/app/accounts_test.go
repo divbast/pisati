@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // start is when every test that sets the clock starts.
@@ -735,6 +736,7 @@ func TestSweepUnenrolledKeepsOwners(t *testing.T) {
 // the 501st account to be swept: the first 500 were deleted and committed
 // in a transaction of their own.
 func TestSweepUnenrolledCommitsEachBatch(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
@@ -781,6 +783,7 @@ func TestSweepUnenrolledCommitsEachBatch(t *testing.T) {
 }
 
 func TestListInBatches(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
@@ -971,6 +974,7 @@ func TestSignOutEveryone(t *testing.T) {
 // transaction: the 501st's refusal leaves the first 500 signed out, and
 // stops the rest.
 func TestSignOutEveryoneInBatches(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()

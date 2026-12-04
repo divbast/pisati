@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // chainBroken is the message of the operator's record of a chain that
@@ -377,6 +378,7 @@ func TestCheckChainsOnceADay(t *testing.T) {
 // TestCheckChainsReadsEveryAccount: the check reads the accounts, and each
 // chain, rowBatch at a time, and finds a break in any.
 func TestCheckChainsReadsEveryAccount(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	var last account.Account

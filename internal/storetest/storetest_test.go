@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/storetest"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // freshStore returns a store in a new state directory that Migrate has
@@ -103,6 +104,7 @@ var sameQueries = []string{
 }
 
 func TestStoreIsAFreshMigration(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	var tmpl storetest.Template
 	fresh := freshStore(t)

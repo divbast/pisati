@@ -27,6 +27,7 @@ import (
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/throttle"
 )
 
@@ -297,6 +298,7 @@ func newStoreToClose(t *testing.T) (*store.Store, config.StateDir) {
 // store is closed and opened again, with a new keyring and throttle, as
 // a new process has.
 func TestNamesAlikeAcrossARestart(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, state := newStoreToClose(t)
 	clock := newFakeClock(at)
@@ -778,6 +780,7 @@ func (y *tally) add(r app.Result) {
 // password is judged and every other is held back, a right one among
 // them included, which then makes no session.
 func TestSimultaneousAttemptsWithinTheBound(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	const n = 8
 	for _, c := range []struct {
@@ -1046,6 +1049,7 @@ func TestCopiedDeviceCookie(t *testing.T) {
 // the tokens of the 20 it signed in to last: the oldest is dropped, and
 // its row with it.
 func TestDeviceCookieKeepsTwenty(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newSignInWorld(t)
 	var cookie app.DeviceCookie
@@ -1317,6 +1321,7 @@ func TestRevokeKeepsOneBrowser(t *testing.T) {
 // TestDeviceRowsCapped: an account keeps the rows of the 50 browsers whose
 // last sign-in is the newest: a 51st new browser drops the oldest.
 func TestDeviceRowsCapped(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newSignInWorld(t)
 	alice := w.passwordAlone(t, "alice")
@@ -1429,6 +1434,7 @@ func TestDeletedMidAttempt(t *testing.T) {
 // row once it has expired; nothing before, and nothing at all is written
 // when nothing is due.
 func TestThrottleSweeps(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, dir := newStore(t)
 	c := newFakeClock(at)

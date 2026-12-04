@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // liveSession stores a session in the database at state that expires in
@@ -35,6 +36,7 @@ func dataKeys(t *testing.T, s *site) int {
 }
 
 func TestBackupRestoreCommands(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("no database to back up", func(t *testing.T) {
 		s := newSite(t)
 		dest := filepath.Join(t.TempDir(), "copy.db")
@@ -101,6 +103,7 @@ func TestBackupRestoreCommands(t *testing.T) {
 }
 
 func TestBackupStopped(t *testing.T) {
+	testtier.Slow(t)
 	// No connection can open the database while another holds this lock,
 	// so the backup waits, as a slow one would, when the signal comes.
 	for _, tc := range []struct {

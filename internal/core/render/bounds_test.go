@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // renderBound is the most time a render of the longest text may take in
@@ -39,6 +40,7 @@ func fill(s, mid string) string {
 }
 
 func TestManyMathsRenderWithinBound(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	r := newRenderer(t)
 	text := fill("$a$ ", "\n\n<!--more-->\n\n")

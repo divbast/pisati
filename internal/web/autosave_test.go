@@ -17,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -172,6 +173,7 @@ func TestAutosaveEndpoint(t *testing.T) {
 // limiter, whose burst is 60: the next is refused, 429, and writes
 // nothing.
 func TestAutosaveLimited(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	// The limiter's clock stands still, so no token comes back however

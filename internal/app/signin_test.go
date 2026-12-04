@@ -24,6 +24,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // alicePhrase is the password the sign-in tests' accounts have, unless
@@ -459,6 +460,7 @@ func (w *signInWorld) flowOf(t *testing.T, tok auth.Token) app.Flow {
 // there to check, so that the work done shows nothing either. Here the
 // verifier is the real Hasher.
 func TestPasswordStepSameAnswer(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	h := newHasher(t, testPepper(t))
@@ -605,6 +607,7 @@ func TestPasswordStepToSecondStep(t *testing.T) {
 // may only enrol a second factor, which records the sign-in; an account
 // with a passkey is asked for it, and gets no session.
 func TestPasswordAloneNeverSignsIn(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	for _, role := range []account.Role{account.RoleUser, account.RoleTrusted, account.RoleAdmin, account.RoleOwner} {
 		for _, passkey := range []bool{false, true} {
@@ -1232,6 +1235,7 @@ func (h changingHasher) Hash(ctx context.Context, p auth.Password) (auth.Hash, e
 // the next sign-in has nothing to do. Here the hasher is the real Hasher,
 // and the old hash is one made with cheapParams, under the same pepper.
 func TestSignInRehashes(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
@@ -1304,6 +1308,7 @@ func TestSignInRehashes(t *testing.T) {
 // what a wrong one does; and a rehash never replaces a password changed
 // while it hashed.
 func TestSignInRehashesOnlyWhatItTakes(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	pepper := testPepper(t)
@@ -1383,6 +1388,7 @@ func isThrottled(r app.Result) bool {
 // public ID alone, and holding neither the password nor a hash; the old
 // hash stays; and the next sign-in hashes the password again.
 func TestSignInKeepsItsAnswerWhenTheRehashFails(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	pepper := testPepper(t)

@@ -22,9 +22,11 @@ import (
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 func TestRewrap(t *testing.T) {
+	testtier.Slow(t)
 	s := newStore(t)
 	old, oldKey := newMainKeyBytes(t)
 	next, nextKey := newMainKeyBytes(t)
@@ -85,6 +87,7 @@ func TestRewrap(t *testing.T) {
 }
 
 func TestRewrapBeforeAnyKeyring(t *testing.T) {
+	testtier.Slow(t)
 	// A database no keyring has opened holds no keyset: there is nothing
 	// to encrypt, and the first keyring makes it under the new main key.
 	s := newStore(t)
@@ -143,6 +146,7 @@ func TestRotateSwitchesOnlyAfterCommit(t *testing.T) {
 }
 
 func TestRotateRefusesWhatItCannotUse(t *testing.T) {
+	testtier.Slow(t)
 	s := newStore(t)
 	m, key := newMainKeyBytes(t)
 	k := openKeyring(t, s, m)
@@ -197,6 +201,7 @@ func TestRotateRefusesWhatItCannotUse(t *testing.T) {
 }
 
 func TestRotateKeepsEveryKey(t *testing.T) {
+	testtier.Slow(t)
 	s := newStore(t)
 	m, key := newMainKeyBytes(t)
 	k := openKeyring(t, s, m)
@@ -291,6 +296,7 @@ func plainNote(id int64) []byte {
 }
 
 func TestRotateReencryptsRegisteredFields(t *testing.T) {
+	testtier.Slow(t)
 	s := newStore(t)
 	exec(t, s, secrets)
 	m, key := newMainKeyBytes(t)
@@ -492,6 +498,7 @@ func TestReencryptLeavesWhatItCannotOpen(t *testing.T) {
 }
 
 func TestReencrypterRegistersFields(t *testing.T) {
+	testtier.Slow(t)
 	s := newStore(t)
 	k := openKeyring(t, s, newMainKey(t))
 	good := crypto.Field{Table: "_t1", IDColumn: "id", Column: "a_b"}
@@ -564,6 +571,7 @@ func TestFieldAssoc(t *testing.T) {
 }
 
 func TestOneCurrentKey(t *testing.T) {
+	testtier.Slow(t)
 	s := newStore(t)
 	m, key := newMainKeyBytes(t)
 	// Two keyrings on one database, as two processes would have: the
@@ -599,6 +607,7 @@ func TestOneKeysetRow(t *testing.T) {
 }
 
 func TestReencryptCommitsEachBatch(t *testing.T) {
+	testtier.Slow(t)
 	s := newStore(t)
 	exec(t, s, secrets)
 	m, key := newMainKeyBytes(t)
@@ -649,6 +658,7 @@ func TestReencryptCommitsEachBatch(t *testing.T) {
 }
 
 func TestReencryptRefusesAnIDColumnThatIsNotUnique(t *testing.T) {
+	testtier.Slow(t)
 	s := newStore(t)
 	exec(t, s, `CREATE TABLE dupes (rid INTEGER, value BLOB) STRICT`)
 	f := crypto.Field{Table: "dupes", IDColumn: "rid", Column: "value"}

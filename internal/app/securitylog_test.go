@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // eventSpellings is every event kind's spelling, in the order of the
@@ -404,6 +405,7 @@ func TestSecurityLogListAndAll(t *testing.T) {
 }
 
 func TestSecurityLogSweep(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()

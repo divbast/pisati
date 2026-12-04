@@ -21,6 +21,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -727,6 +728,7 @@ func autosaveForm(f url.Values) url.Values {
 // form with the same 404 page, but for the path it echoes; and changes
 // nothing of the other account's.
 func TestEveryRouteAnswersForeignIDAsMissing(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	p := newPisati(t, options{})
@@ -790,6 +792,7 @@ func TestEveryRouteAnswersForeignIDAsMissing(t *testing.T) {
 // up a second factor after a recovery, to do that, and a visitor with no
 // session to sign in.
 func TestWritingNeedsAFullSession(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	p := newPisati(t, options{})

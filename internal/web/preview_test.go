@@ -28,6 +28,7 @@ import (
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/web"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -152,6 +153,7 @@ func wantBlogPage(t *testing.T, w *httptest.ResponseRecorder, what string) {
 }
 
 func TestPreviewHeaders(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	p := newPisati(t, options{})
@@ -762,6 +764,7 @@ func TestPreviewCSSAfterDemotion(t *testing.T) {
 // views each pass a limiter of their own, which answers 429 once its
 // burst is spent.
 func TestPreviewAndShareLimited(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	p := newPisati(t, options{clock: func() time.Time { return time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC) }})

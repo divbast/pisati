@@ -26,6 +26,7 @@ import (
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // newestVersion is the version of Pisati's newest migration.
@@ -146,6 +147,7 @@ func schemaOf(t *testing.T, s *store.Store) []string {
 }
 
 func TestMigrateFreshThenNoop(t *testing.T) {
+	testtier.Slow(t)
 	path := dbPath(t)
 	s := openStore(t, path)
 	lock := lockOn(t, filepath.Dir(path))
@@ -303,6 +305,7 @@ func TestMigrateRefusesNewerRiverSchema(t *testing.T) {
 }
 
 func TestMigrateRefusesNewerSchema(t *testing.T) {
+	testtier.Slow(t)
 	path := dbPath(t)
 	lock := lockOn(t, filepath.Dir(path))
 	ctx := t.Context()

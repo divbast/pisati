@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // TestErasedNotesLeaveNoBytes: an application's note is gone from the
@@ -162,6 +163,7 @@ func wantNotInBackup(t *testing.T, w *shareWorld, what string, secrets ...[]byte
 // deleted, once its blog is, and once its account is: the database
 // overwrites what it deletes, the cascades' rows too.
 func TestErasedPostsLeaveNoBytes(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newShareWorld(t)
 	w.perAccount(t, "2")

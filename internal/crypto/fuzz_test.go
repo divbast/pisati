@@ -14,6 +14,7 @@ import (
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // FuzzOpen holds Open to its contract on any input: it never panics, and
@@ -22,6 +23,7 @@ import (
 // also goes the other way, as a plaintext and its associated data, which
 // must come back from a round trip through Seal and Open.
 func FuzzOpen(f *testing.F) {
+	testtier.Slow(f)
 	s := newStore(f)
 	k := openKeyring(f, s, newMainKey(f))
 	if err := crypto.Rotate(f.Context(), s, k, newJobs(f, s, k)); err != nil {

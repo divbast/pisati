@@ -6,6 +6,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // settingSet returns the record pisati settings set logs, at level, of
@@ -17,6 +19,7 @@ func settingSet(level, setting, old, now string) logged {
 }
 
 func TestSettingsShowSet(t *testing.T) {
+	testtier.Slow(t)
 	// show writes every setting: these two first, then the blogs'.
 	shown := func(signup, invites string) string {
 		return "signup-mode: " + signup + "\ninvites: " + invites + "\n" +
@@ -76,6 +79,7 @@ const starterShow = "signup-mode: closed\ninvites: admins\nblogs-per-account: 1\
 // have and the visibility a new one starts with, shows them, and refuses
 // a value out of bounds with the line that says what to give.
 func TestSettingsBlogs(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	wantSaid(t, s.run(t, "settings", "show"), starterShow)
@@ -107,6 +111,7 @@ func TestSettingsBlogs(t *testing.T) {
 // already, and says the list it leaves; a URL is refused with the line
 // that says what to give.
 func TestSettingsEmbedHosts(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	jobs := func() int {

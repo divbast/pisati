@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // slugRow is a slug the post_slugs table holds.
@@ -99,6 +100,7 @@ func wantPostInvalid(t *testing.T, what string, err error, f app.Field, r app.Re
 // is taken, reserved or empty is refused; a published post's rename
 // keeps its old slug, a draft's does not, and 21 renames keep 20.
 func TestSlugRules(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)

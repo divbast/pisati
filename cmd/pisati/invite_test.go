@@ -13,6 +13,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // inviteMade matches the one line pisati invite create prints: what was
@@ -61,6 +62,7 @@ func wantInviteMade(t *testing.T, s *site, r result, made string) (string, strin
 }
 
 func TestInviteCommands(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	wantSaidLogging(t, s.run(t, "invite", "list"), "There are no invites.\n")

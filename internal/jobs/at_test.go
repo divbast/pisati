@@ -17,9 +17,11 @@ import (
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 func TestInsertTxAtRunsAtTime(t *testing.T) {
+	testtier.Slow(t)
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var ts tries[testArgs]
 		opts := jobs.DefaultOptions()

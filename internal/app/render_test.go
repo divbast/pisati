@@ -14,6 +14,7 @@ import (
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 func TestRendererBindsContext(t *testing.T) {
@@ -128,6 +129,7 @@ func TestFresh(t *testing.T) {
 }
 
 func TestDemotionNeverServesRichRender(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorldWith(t, func(s *store.Store) app.Jobs {
 		r, _ := newRenderer(t, s)

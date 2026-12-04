@@ -26,6 +26,7 @@ import (
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // wantSameMainKey fails the test unless got is the main key want is: a
@@ -40,6 +41,7 @@ func wantSameMainKey(t *testing.T, want, got crypto.MainKey) {
 }
 
 func TestGeneratedMainKeyAndWarning(t *testing.T) {
+	testtier.Slow(t)
 	dir := t.TempDir()
 	state, err := os.OpenRoot(dir)
 	if err != nil {
@@ -129,6 +131,7 @@ func TestGeneratedMainKeyAndWarning(t *testing.T) {
 // the group to every file, and read, write, search and setgid to every
 // directory.
 func TestGeneratedMainKeySharedWithGroup(t *testing.T) {
+	testtier.Slow(t)
 	for _, c := range []struct {
 		name          string
 		dir, file     fs.FileMode
@@ -315,10 +318,12 @@ func testAccepts(t *testing.T, src operatorSource) {
 }
 
 func TestMainKeyFromFile(t *testing.T) {
+	testtier.Slow(t)
 	testAccepts(t, operatorSources()[0])
 }
 
 func TestMainKeyFromCredential(t *testing.T) {
+	testtier.Slow(t)
 	testAccepts(t, operatorSources()[1])
 
 	t.Run("no credentials directory", func(t *testing.T) {

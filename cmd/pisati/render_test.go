@@ -8,6 +8,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // TestStaleQueuedAtStart: serve queues, as it starts, the job that draws
@@ -15,6 +16,7 @@ import (
 // than this build's, logs it, and runs it; the next start finds nothing
 // stale and queues none.
 func TestStaleQueuedAtStart(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	sal := makeAccount(t, s, "sal", account.RoleUser, account.StateActive)
@@ -77,6 +79,7 @@ func publicID(t *testing.T, n byte) string {
 // again when its trust changes, through the jobs Client the command
 // builds; a change that keeps the trust queues none.
 func TestUserRoleQueuesRerender(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	alice := makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)

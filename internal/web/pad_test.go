@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -287,6 +288,7 @@ func TestPadPublishLabels(t *testing.T) {
 }
 
 func TestPadErrorsBesideFields(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	l := msg.English

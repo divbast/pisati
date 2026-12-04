@@ -22,6 +22,7 @@ import (
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // queue queues a rerender job with args through c, failing the test
@@ -51,6 +52,7 @@ func starterHosts(t testing.TB) render.EmbedHosts {
 }
 
 func TestRerenderWorkerConverges(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	wren := addWriter(t, s, "wren", account.RoleTrusted, render.MathsOff)
@@ -130,6 +132,7 @@ func wantRichSig(t testing.TB, sig string) {
 }
 
 func TestRerenderScopes(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	// Ann writes with the safe set, with maths on; Bo with the rich set.
@@ -212,6 +215,7 @@ func TestRerenderScopes(t *testing.T) {
 }
 
 func TestRerenderRefusesBadArgs(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	synctest.Test(t, func(t *testing.T) {
@@ -394,6 +398,7 @@ func TestStaleQueuedOnce(t *testing.T) {
 }
 
 func TestOtherLibrariesMakeRendersStale(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	kit := addWriter(t, s, "kit", account.RoleUser, render.MathsOff)
@@ -498,6 +503,7 @@ func wantAllDrawn(t *testing.T, s *store.Store, ids []int64, stamp app.Stamp, se
 }
 
 func TestRerenderThroughSameTrustChange(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	// Fay is made an admin while the job draws Fay's posts for trusted:
@@ -517,6 +523,7 @@ func TestRerenderThroughSameTrustChange(t *testing.T) {
 }
 
 func TestRerenderThroughDemotion(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	// Gus is made a user while the job draws Gus's posts for trusted. The
@@ -532,6 +539,7 @@ func TestRerenderThroughDemotion(t *testing.T) {
 }
 
 func TestRerenderThroughEmbedChange(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	// The embed-host list changes while the embeds job draws Hal's posts,
@@ -556,6 +564,7 @@ func TestRerenderThroughEmbedChange(t *testing.T) {
 }
 
 func TestRerenderTryStopsAtItsDeadline(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	// Each row takes a minute to draw: a batch of 8 would take longer
@@ -636,6 +645,7 @@ func TestDroppedButFreshCountsAsDone(t *testing.T) {
 }
 
 func TestWriterSavingEveryTryCannotHoldTheJob(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	max := addWriter(t, s, "max", account.RoleUser, render.MathsOff)

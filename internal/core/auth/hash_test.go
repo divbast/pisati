@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // The known answers come from OpenSSL's HMAC-SHA-256 and Argon2's
@@ -175,6 +176,7 @@ func TestSecretsDoNotCompare(t *testing.T) {
 }
 
 func TestVerifyMatchAndRehash(t *testing.T) {
+	testtier.Slow(t)
 	kat := password(t, katPhrase)
 	pepper := katPepper(t)
 	for _, c := range []struct {

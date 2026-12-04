@@ -22,6 +22,7 @@ import (
 
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // River's own intervals, which Pisati leaves as they are: its scheduler
@@ -70,6 +71,7 @@ func TestRunsAJob(t *testing.T) {
 }
 
 func TestRetryBacksOffThenDiscards(t *testing.T) {
+	testtier.Slow(t)
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var ts tries[testArgs]
 		opts := jobs.DefaultOptions()
@@ -231,6 +233,7 @@ func TestRetryJitterComesFromRnd(t *testing.T) {
 }
 
 func TestJobTimeoutEndsTheTry(t *testing.T) {
+	testtier.Slow(t)
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		type end struct {
 			after time.Duration
@@ -264,6 +267,7 @@ func TestJobTimeoutEndsTheTry(t *testing.T) {
 }
 
 func TestPanicCancelsAtOnce(t *testing.T) {
+	testtier.Slow(t)
 	// The arguments are a number the log must never show.
 	const args = 7_340_219
 	for _, c := range []struct {
@@ -327,6 +331,7 @@ func TestPanicCancelsAtOnce(t *testing.T) {
 }
 
 func TestCancelledJobLogged(t *testing.T) {
+	testtier.Slow(t)
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var ts tries[testArgs]
 		opts := jobs.DefaultOptions()
@@ -432,6 +437,7 @@ func TestStuckJobRescued(t *testing.T) {
 }
 
 func TestRunDrainsOnShutdown(t *testing.T) {
+	testtier.Slow(t)
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		opts := jobs.DefaultOptions()
 		running := make(chan struct{}, 3)
@@ -515,6 +521,7 @@ func TestRunDrainsOnShutdown(t *testing.T) {
 }
 
 func TestRunReturnsAtTheDeadline(t *testing.T) {
+	testtier.Slow(t)
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		opts := jobs.DefaultOptions()
 		running := make(chan struct{}, 1)
@@ -576,6 +583,7 @@ func TestRunRefusesSecondCall(t *testing.T) {
 }
 
 func TestFinishedJobsDeleted(t *testing.T) {
+	testtier.Slow(t)
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		opts := jobs.DefaultOptions()
 		r := registry{
@@ -645,6 +653,7 @@ func TestFinishedJobsDeleted(t *testing.T) {
 }
 
 func TestRiverLogsWarningsOnly(t *testing.T) {
+	testtier.Slow(t)
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		// River's reindexer runs at midnight UTC. The bubble's clock starts
 		// at midnight, so the first run spans the next.

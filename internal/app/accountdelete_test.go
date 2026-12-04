@@ -13,6 +13,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // accountDeleted is the message of the operator's record of an account
@@ -279,6 +280,7 @@ func TestDeleteFailsWhole(t *testing.T) {
 // with no clash; an account with no blog leaves its username alone. No
 // other account then takes any of the names.
 func TestDeleteAccountTombstonesBlogNames(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	for _, c := range []struct {
 		name  string

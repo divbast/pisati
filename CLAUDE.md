@@ -10,9 +10,14 @@ read-only root filesystem as a non-root user. Nothing is published to
 ghcr.io yet. The divbast organisation's settings, rulesets and Renovate
 wiring live in `divbast/infra`.
 
-- Run `just ci` before every commit.
-- Slow suites (browser, VoiceOver, fuzz) run in dispatch-only workflows,
-  and matching `just` recipes run them locally.
+- Run `just fast` and `just static` before every commit, and `just ci` and `just slow` before every push.
+- Tests are in two groups. The fast group is every Go test not marked
+  `testtier.Slow`, run with `-short`, and the front end's unit tests; the
+  slow group is the marked Go tests (a second or more, or one that runs
+  `pisati serve` whole), fuzzing, the acceptance suite and the browser
+  suite. Mark a slow test with `testtier.Slow(t)` as its first statement.
+  Browser and fuzz runs are dispatch-only workflows, and matching `just`
+  recipes run them locally.
 - Generated files are committed, and a check fails when they drift from
   their source.
 
@@ -258,6 +263,16 @@ breaking change.
   `ENGINE=docker IMAGE=localhost/pisati:dev mise exec -- go
   -C test/acceptance test -run TestServes ./...` runs one test
 - `just test` — build, then the acceptance suite
+- `just fast` — the fast group: `go test -short -race -shuffle=on -json`
+  through `cmd/testtimes`, which prints what `go test` would and, at the
+  end, each top-level test that took a second or more (mark it with
+  `testtier.Slow`, or make it faster; it never fails the run alone), then
+  `vp test`. Run it before every commit
+- `just static` — every check that runs no test: `go-gates`, then
+  `fe-static` (the front end's suppression check, `vp check` and
+  Stylelint). Run it before every commit
+- `just slow` — the slow group, whole: `go-unit` (every Go test), `test`,
+  `browser`, then every fuzz target for `TIME` (30 s unless given)
 - `just lint` — pinact, zizmor, actionlint, ShellCheck and shfmt,
   `generate-check`, the Go
   gates (`go-gates`, `go-unit`, `vuln` and `secrets`), `fe-check`,
@@ -274,7 +289,8 @@ breaking change.
   govulncheck over both modules. `secrets` runs betterleaks over the
   history of every ref the clone holds: all of it locally, and in CI
   once the lint job checks out the full history
-- `just fe-check` — the front end's gates: no suppression comment at
+- `just fe-check` — `fe-static`, `vp test` and `pnpm audit --prod`. `fe-static`
+  is the front end's checks: no suppression comment at
   all, of Oxlint, ESLint, Stylelint, TypeScript or Oxfmt, and no ignore
   file they read (`.stylelintignore`, `.prettierignore`, `.oxlintignore`,
   `.eslintignore`, `.oxfmtignore`), nor templ's (`.templignore_generate`,
@@ -321,7 +337,7 @@ breaking change.
   `divbast-scan` over it and the published `:latest`. Needs network access
   to ghcr.io
 - `just actions-pin`, `just actions-update` — move the workflows' action pins
-- `just ci` — every gate, locally. Run this before committing
+- `just ci` — every gate, locally. Run this before pushing
 
 ## Where the toolchain comes from
 

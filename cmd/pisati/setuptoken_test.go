@@ -16,6 +16,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // The setup tokens the tests write: text, so that a leak of one is easy
@@ -94,6 +95,7 @@ func mustRefuseBeforeState(t *testing.T, r result, state, want string) {
 // state directory, naming where the token is and how to make one, never
 // the token.
 func TestServeRefusesShortSetupToken(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("in a file", func(t *testing.T) {
 		s := newSite(t)
 		s.env["PISATI_SETUP_TOKEN_FILE"] = writeSetupToken(t, setupText(shortSetupSeed), 0o400)
@@ -120,6 +122,7 @@ func TestServeRefusesShortSetupToken(t *testing.T) {
 // cannot use: each refusal names the file and what to do, before the state
 // directory is touched, and never shows what the file holds.
 func TestServeRefusesSetupTokenFiles(t *testing.T) {
+	testtier.Slow(t)
 	const named = "the setup token file %s, which setup.token_file (PISATI_SETUP_TOKEN_FILE) names"
 	// 32 bytes whose base64 starts with "/", so that it reads as a path.
 	asPath := base64.StdEncoding.EncodeToString(append([]byte{0xff}, "pisati-token-given-as-its-path!"...))
@@ -216,6 +219,7 @@ func TestServeRefusesSetupTokenFiles(t *testing.T) {
 // a path no page has is the 404 page, as is the setup page; and the link
 // that pisati user create prints for an owner is served all the same.
 func TestNotSetUpPage(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 	found := v.stdout.logged(t, "site not set up")
@@ -277,6 +281,7 @@ func TestNotSetUpPage(t *testing.T) {
 // the token is no longer needed, naming its setting, or its credential,
 // and the setup page is the 404 page. Neither holds the token.
 func TestSetupGoneOnceOwner(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	withSetupToken(t, s)
 	public := fmt.Sprintf("http://127.0.0.1:%d", s.public)
@@ -327,6 +332,7 @@ func TestSetupGoneOnceOwner(t *testing.T) {
 // TestServeWarnsOfASharedSetupToken gives serve a setup token's file that
 // others can read: it serves, and warns, naming the file and the fix.
 func TestServeWarnsOfASharedSetupToken(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	path := writeSetupToken(t, setupText(setupSeed), 0o444)
 	s.env["PISATI_SETUP_TOKEN_FILE"] = path
@@ -346,6 +352,7 @@ func TestServeWarnsOfASharedSetupToken(t *testing.T) {
 // says so once as it starts, naming the setting; a site served at a
 // domain name says nothing of it.
 func TestServeTellsOfPasskeysOff(t *testing.T) {
+	testtier.Slow(t)
 	for base, want := range map[string]int{"http://127.0.0.1:%d": 1, "http://localhost:%d": 0} {
 		s := newSite(t)
 		s.env["PISATI_SERVER_BASE_URL"] = fmt.Sprintf(base, s.public)

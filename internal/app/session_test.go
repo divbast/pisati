@@ -28,6 +28,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // oneDay is a new session cookie's Max-Age: its absolute lifetime, in
@@ -933,6 +934,7 @@ func TestLoadTouchesOncePerMinute(t *testing.T) {
 }
 
 func TestSweep(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		ctx := t.Context()
@@ -1004,6 +1006,7 @@ func TestSweep(t *testing.T) {
 // sessions at once, each load touching its session, while sweeps run:
 // every one of them writes, and none may fail with SQLITE_BUSY.
 func TestSessionsConcurrent(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	const goroutines, loads = 50, 20
@@ -1149,6 +1152,7 @@ func holdWriteLock(t *testing.T, s *store.Store) *sql.Tx {
 // goroutines, not in a synctest bubble: SQLite waits for its locks in
 // system calls a bubble cannot see.
 func TestLoadWithTheWriteLockHeld(t *testing.T) {
+	testtier.Slow(t)
 	s, _ := newStore(t)
 	addUsers(t, s, 6)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
@@ -1296,6 +1300,7 @@ func TestLoadQuietWhenTheContextEnds(t *testing.T) {
 // transaction of their own, so they stay deleted when the second fails,
 // and no transaction deleted more.
 func TestSweepCommitsEachBatch(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	addUsers(t, s, 3, 999)

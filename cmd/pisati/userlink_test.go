@@ -15,6 +15,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // linkLine matches the one line pisati user create and pisati user reset
@@ -69,6 +70,7 @@ func publicIDOf(t *testing.T, state, name string) string {
 }
 
 func TestUserCreatePrintsLink(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	base := s.env["PISATI_SERVER_BASE_URL"]
@@ -126,6 +128,7 @@ func TestUserCreateRefuses(t *testing.T) {
 }
 
 func TestUserReset(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	base := s.env["PISATI_SERVER_BASE_URL"]
@@ -161,6 +164,7 @@ func TestUserReset(t *testing.T) {
 // stderr holds the session ends and the reset's record alone, and no
 // token; --methods with it removes every method.
 func TestUserResetNow(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	base := s.env["PISATI_SERVER_BASE_URL"]
@@ -234,6 +238,7 @@ func TestUserResetNow(t *testing.T) {
 }
 
 func TestUserResetRefused(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	dana := makeAccount(t, s, "dana", account.RoleUser, account.StateActive)
@@ -281,6 +286,7 @@ func TestUserResetRefused(t *testing.T) {
 // link would set up nothing; a link to a provider the site no longer
 // offers is no way in, and its reset is made.
 func TestUserResetRefusedWhileAWayIsKept(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.env["PISATI_AUTH_PASSWORD_SIGN_IN"] = "off-passkeys-only"
 	s.mustRun(t, "migrate")
@@ -316,6 +322,7 @@ func TestUserResetRefusedWhileAWayIsKept(t *testing.T) {
 // refusal of a post with neither Sec-Fetch-Site nor Origin, as well as for
 // the link's page.
 func TestServeLogsNoToken(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	tok := wantLinkPrinted(t, s.run(t, "user", "create", "ruth"), s.env["PISATI_SERVER_BASE_URL"],
@@ -353,6 +360,7 @@ func TestServeLogsNoToken(t *testing.T) {
 // link to a provider at an issuer the site no longer offers is none, and
 // the reset goes through.
 func TestUserResetSeesTheOfferedIssuer(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.env["PISATI_AUTH_PASSWORD_SIGN_IN"] = "off-passkeys-only"
 	withProvider(s, "https://new.example", writeClientSecret(t, clientSecretSeed+"\n", 0o400))

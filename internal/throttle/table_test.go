@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/throttle"
 )
 
@@ -61,6 +62,7 @@ func TestTableHasNoDevices(t *testing.T) {
 // TestTableBounded: ten times as many subjects as the table holds never
 // grow it past its size.
 func TestTableBounded(t *testing.T) {
+	testtier.Slow(t)
 	th := newThrottle(t)
 	tb := newTable(t, throttle.DefaultTableSize)
 	for i := range 10 * throttle.DefaultTableSize {

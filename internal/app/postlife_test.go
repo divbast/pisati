@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // TestForeignPostIsMissing: every Posts method given bob's post or blog
@@ -192,6 +193,7 @@ func TestDeletePost(t *testing.T) {
 // TestLimits: a blog's 51st page and its 10,001st post are refused as
 // *app.Conflict, wrapping the core's reason, and nothing is made.
 func TestLimits(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -242,6 +244,7 @@ func TestLimits(t *testing.T) {
 // one with no date, and the pages by place, each with its title or none,
 // and whether it has changes its readers do not see.
 func TestGetAndListBlog(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -411,6 +414,7 @@ func TestRescheduleQueuesAgain(t *testing.T) {
 // user, queues the job that draws the writer's posts again; once it has
 // run, the revision holds the safe set's render.
 func TestSaveDuringRoleChangeConverges(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	tess := w.writer(t, "tess", account.RoleTrusted)
@@ -483,6 +487,7 @@ func TestForgedBaseIsStale(t *testing.T) {
 // TestMoveRedrawsEveryRevision: once a moved post's job has run, every
 // revision of it, not only the newest, links its tags under its new blog.
 func TestMoveRedrawsEveryRevision(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -518,6 +523,7 @@ func TestMoveRedrawsEveryRevision(t *testing.T) {
 // It says whether the post's date is after now, so that publishing it
 // schedules it.
 func TestGetShowsWhatWasDrawn(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)

@@ -17,6 +17,7 @@ import (
 	"testing/fstest"
 
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // exec runs query on s, failing the test on an error.
@@ -80,6 +81,7 @@ func stageZeroMigrations(t *testing.T) fstest.MapFS {
 }
 
 func TestMigrateToAccounts(t *testing.T) {
+	testtier.Slow(t)
 	path := dbPath(t)
 	s := openStore(t, path)
 	if from, to, err := migrate(t, s, path); err != nil || from != 0 || to != newestVersion {
@@ -443,6 +445,7 @@ func TestSessionsForeignKey(t *testing.T) {
 }
 
 func TestCheckSchema(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("the schema this Pisati makes", func(t *testing.T) {
 		s := migratedStore(t, dbPath(t))
 		if err := s.CheckSchema(t.Context()); err != nil {

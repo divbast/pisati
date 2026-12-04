@@ -23,6 +23,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // blogWorld is a sign-up world with the blog use cases: its blogs'
@@ -233,6 +234,7 @@ func enrolNewcomer(t *testing.T, w *manageWorld, name string) (account.Account, 
 // The blog is named and titled after the account, unlisted unless the
 // site says otherwise.
 func TestFirstBlogAtActivation(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	t.Run("a CLI account at its finish, and a second finish adds none", func(t *testing.T) {
 		w := newManageWorld(t)
@@ -405,6 +407,7 @@ func validForm() app.SettingsForm {
 // given an ID no blog has from bob's own, is *app.NotFound, each the same
 // error; and bob's blog is left as it was.
 func TestForeignBlogIsMissing(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newBlogWorld(t)
 	bob := w.writer(t, "bob", account.RoleUser)
@@ -1180,6 +1183,7 @@ func TestCSSFileRewritesTheDemotedFirst(t *testing.T) {
 // as a table hidden or a write refused makes it, returns an error that is
 // none of app's refusals, which a transport answers as the server's fault.
 func TestBlogStoreFailuresAreErrors(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	hide := func(table string) string { return `ALTER TABLE ` + table + ` RENAME TO ` + table + `_gone` }
 	refuse := func(kind, table string) string {
@@ -1258,6 +1262,7 @@ func TestBlogStoreFailuresAreErrors(t *testing.T) {
 // post's preview, whose database fails as a table hidden makes it, returns
 // an error that is none of app's refusals.
 func TestPostReadStoreFailuresAreErrors(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		table string
@@ -1317,6 +1322,7 @@ func TestPostReadStoreFailuresAreErrors(t *testing.T) {
 // nothing, a shared preview included; a session that may only set up how
 // its account signs in previews nothing either.
 func TestPreviewNeedsItsMakingAndAFullSession(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)

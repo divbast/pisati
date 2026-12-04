@@ -21,6 +21,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // shareWorld is a post world with the share links' use cases, reading
@@ -150,6 +151,7 @@ func TestShareOnlyDrafts(t *testing.T) {
 // TestNewShareReplacesOld: a post has one link; making another stops the
 // old one working.
 func TestNewShareReplacesOld(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newShareWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -176,6 +178,7 @@ func TestNewShareReplacesOld(t *testing.T) {
 // turned off; it works again if the account is turned on before it
 // expires; and a move to another blog keeps it.
 func TestShareEnds(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newShareWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -422,6 +425,7 @@ func TestShareEventsRecorded(t *testing.T) {
 // *NotFound, a published one too; and no session, or one that may only
 // enrol, is refused before anything is read.
 func TestShareForeignIsMissing(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newShareWorld(t)
 	bob := w.writer(t, "bob", account.RoleUser)
@@ -476,6 +480,7 @@ func TestShareForeignIsMissing(t *testing.T) {
 // expiry or after, 500 a transaction, the first to expire first, and
 // keeps the rest.
 func TestShareSweep(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newShareWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)

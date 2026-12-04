@@ -22,6 +22,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/jobs"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // The publish worker's records, as the operator's log holds them.
@@ -289,6 +290,7 @@ func (e *pubEnv) wantJobsDone(t *testing.T, n int) {
 // its writer's account is off, and never once it is gone, whatever
 // happens to it before its time.
 func TestPublishJobDecides(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	rows := []struct {
 		name string

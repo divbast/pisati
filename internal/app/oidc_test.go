@@ -25,6 +25,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/outbound"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // oidcWorld is a sign-in world with an OIDC provider: the fake one, on
@@ -324,6 +325,7 @@ func wrongState(state string) string {
 }
 
 func TestCallbackRefuses(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -677,6 +679,7 @@ func TestKeyedByIssuerSubject(t *testing.T) {
 }
 
 func TestProviderMFA(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	t.Run("a trusted amr signs in fully", func(t *testing.T) {
 		w := newOIDCWorld(t, nil)

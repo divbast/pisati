@@ -22,6 +22,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // exportedBlog is blog.json as the tests read it, strictly.
@@ -245,6 +246,7 @@ func withPhrase(f app.SettingsForm, raw string) app.SettingsForm {
 // text. Nothing of the blog's password, the share link, an older
 // revision or another account is in the zip's bytes.
 func TestExportZipHoldsBlogs(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newShareWorld(t)
 	w.perAccount(t, "2")
@@ -421,6 +423,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 // before any file is named by it: no file of the zip ever leaves its
 // folder.
 func TestExportRefusesAPathOutOfItsFolder(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	for _, c := range []struct {
 		name, query, value string
@@ -478,6 +481,7 @@ func (h *heldWriter) Write(p []byte) (int, error) {
 // no writer; and the export, once let go, holds the posts as they were
 // when it began to read them.
 func TestExportStreamsBesideASave(t *testing.T) {
+	testtier.Slow(t)
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	// Enough text that the zip writes to the browser while it reads the
@@ -611,6 +615,7 @@ func TestExportKeepsThePublishedText(t *testing.T) {
 // unpacks on Windows; no other slug ends with a hyphen, so the names stay
 // apart.
 func TestExportNamesNoReservedWindowsFile(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newShareWorld(t)
 	w.perAccount(t, "2")

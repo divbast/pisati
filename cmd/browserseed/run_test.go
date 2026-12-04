@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // migrated returns a state directory holding a database that pisati
@@ -50,6 +51,7 @@ func migrated(t *testing.T) config.StateDir {
 // the state directory, as pisati serve opens them; an account with no
 // password gets no hash; and the idle limit is Pisati's own.
 func TestRunHashesUnderTheDatabasesPepper(t *testing.T) {
+	testtier.Slow(t)
 	dir := migrated(t)
 	passwords := []string{"correct horse battery staple", "", "another long password, with spaces "}
 	people := make([]person, 0, len(passwords))
@@ -98,6 +100,7 @@ func TestRunHashesUnderTheDatabasesPepper(t *testing.T) {
 // check Pisati runs every day, as serve runs it, finds none broken and
 // logs nothing.
 func TestRunBeginsEachSecurityLog(t *testing.T) {
+	testtier.Slow(t)
 	dir := migrated(t)
 	seed(t, dir, []person{{Username: "robin", Password: longEnough}, {Username: "nina"}})
 	s, k := opened(t, dir)
@@ -202,6 +205,7 @@ const (
 const base = "http://127.0.0.1:8080"
 
 func TestRunRefuses(t *testing.T) {
+	testtier.Slow(t)
 	dir := migrated(t)
 	robin := accounts(t, person{Username: "robin", Password: longEnough})
 	for _, tc := range []struct {

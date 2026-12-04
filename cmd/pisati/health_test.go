@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // fakeHealthz serves /healthz on 127.0.0.1 at a free port, answering with
@@ -49,6 +51,7 @@ func fakeHealthz(t *testing.T, status *atomic.Int32) (int, *atomic.Pointer[[]str
 }
 
 func TestHealthCommand(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("serve running", func(t *testing.T) {
 		s := newSite(t)
 		v := s.serve(t)

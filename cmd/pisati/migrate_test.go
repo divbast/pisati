@@ -6,6 +6,8 @@ package main
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // lockedLine is the line a command that needs the state directory's lock
@@ -16,6 +18,7 @@ func lockedLine(state string) string {
 }
 
 func TestMigrateCommand(t *testing.T) {
+	testtier.Slow(t)
 	withUmask(t, 0o022)
 	s := newSite(t)
 	for _, want := range []string{"schema 0 -> 3\n", "schema 3 -> 3\n"} {

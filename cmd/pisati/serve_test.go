@@ -22,9 +22,11 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 func TestServeAndShutdown(t *testing.T) {
+	testtier.Slow(t)
 	// A umask that would leave the database readable by everyone: serve
 	// must make every file it creates its own user's alone all the same.
 	withUmask(t, 0o022)
@@ -210,6 +212,7 @@ func mustLogNothingAfterHalt(t *testing.T, v *serving) {
 }
 
 func TestServeDrainsWithinDeadline(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 
@@ -233,6 +236,7 @@ func TestServeDrainsWithinDeadline(t *testing.T) {
 }
 
 func TestServeStoppedDuringStart(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	h, stdout, stderr := s.host("serve")
 	ctx, cancel := context.WithCancel(t.Context())
@@ -255,6 +259,7 @@ const (
 )
 
 func TestServeRefusesUnwritableState(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("missing", func(t *testing.T) {
 		s := newSite(t)
 		missing := filepath.Join(t.TempDir(), "absent")
@@ -327,6 +332,7 @@ func mustNotHaveStarted(t *testing.T, r result) {
 }
 
 func TestServeRefusesDatabaseWithoutKey(t *testing.T) {
+	testtier.Slow(t)
 	keys := t.TempDir()
 	// Every line says which key the database needs, and that a backup does
 	// not hold it.
@@ -435,6 +441,7 @@ func TestServeRefusesDatabaseWithoutKey(t *testing.T) {
 }
 
 func TestServeReportsEveryPortRefused(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	holdPorts(t, s)
 	r := s.run(t, "serve")
@@ -453,6 +460,7 @@ func TestServeReportsEveryPortRefused(t *testing.T) {
 }
 
 func TestSecondSignalCutsStopShort(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("during the drain", func(t *testing.T) {
 		s := newSite(t)
 		v := s.serve(t)
@@ -515,6 +523,7 @@ func TestSecondSignalCutsStopShort(t *testing.T) {
 }
 
 func TestServeWithPprof(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.env["PISATI_TELEMETRY_PPROF"] = "on"
 	v := s.serve(t)
@@ -544,6 +553,7 @@ func TestServeWithPprof(t *testing.T) {
 }
 
 func TestServeRefusesSameAddress(t *testing.T) {
+	testtier.Slow(t)
 	const both = "server.listen (PISATI_SERVER_LISTEN) is %s and server.internal_listen (PISATI_SERVER_INTERNAL_LISTEN) " +
 		"is %s, both on port %d. "
 	for _, tc := range []struct {
@@ -590,6 +600,7 @@ func TestServeRefusesSameAddress(t *testing.T) {
 }
 
 func TestServeNamesItsOwnListener(t *testing.T) {
+	testtier.Slow(t)
 	// Two names that Pisati does not compare, as it looks no name up:
 	// localhost listens on 127.0.0.1 here, so the second listener finds
 	// the address in use by the first, whichever binds first.
@@ -621,6 +632,7 @@ func TestServeNamesItsOwnListener(t *testing.T) {
 }
 
 func TestHealthzReadsTheDatabase(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 	healthz := fmt.Sprintf("http://127.0.0.1:%d/healthz", s.internal)
@@ -642,6 +654,7 @@ func TestHealthzReadsTheDatabase(t *testing.T) {
 }
 
 func TestServeWarnsWithoutTrustedProxies(t *testing.T) {
+	testtier.Slow(t)
 	const warning = "no trusted proxy is set"
 	for _, tc := range []struct {
 		name    string
@@ -675,6 +688,7 @@ func TestServeWarnsWithoutTrustedProxies(t *testing.T) {
 }
 
 func TestInternalListenerLogsProbesAtDebug(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 	internal := fmt.Sprintf("http://127.0.0.1:%d", s.internal)
@@ -696,6 +710,7 @@ func TestInternalListenerLogsProbesAtDebug(t *testing.T) {
 }
 
 func TestHealthzSeesTheDatabaseGone(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 	healthz := fmt.Sprintf("http://127.0.0.1:%d/healthz", s.internal)
@@ -717,6 +732,7 @@ func TestHealthzSeesTheDatabaseGone(t *testing.T) {
 }
 
 func TestHealthzSeesTheDatabaseZeroed(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 	healthz := fmt.Sprintf("http://127.0.0.1:%d/healthz", s.internal)
@@ -738,6 +754,7 @@ func TestHealthzSeesTheDatabaseZeroed(t *testing.T) {
 }
 
 func TestServeRunsTheAccountSweeps(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	// A first start makes the data keys, which the flows below need: a
 	// database that holds a flow and no keys is refused.
@@ -878,6 +895,7 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 // TestServeLogsTheSettings: serve logs the site's settings once, as they
 // are when it starts.
 func TestServeLogsTheSettings(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	s.mustRun(t, "settings", "set", "invites", "everyone")

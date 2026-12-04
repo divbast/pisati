@@ -19,6 +19,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // wantRefused fails the test unless r exited 1 with nothing on stdout and
@@ -92,6 +93,7 @@ func wantSaid(t *testing.T, r result, out string) {
 }
 
 func TestUserListShow(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	wantSaid(t, s.run(t, "user", "list"), "There are no accounts yet.\n")
@@ -155,6 +157,7 @@ func TestUserListShow(t *testing.T) {
 }
 
 func TestUserRoleDisableEnable(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
@@ -224,6 +227,7 @@ func TestUserRoleDisableEnable(t *testing.T) {
 }
 
 func TestUserTransferOwner(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	alice := makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
@@ -254,6 +258,7 @@ func TestUserTransferOwner(t *testing.T) {
 }
 
 func TestUserCommandsBesideServe(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 	makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
@@ -351,6 +356,7 @@ func migrationsUpTo(t *testing.T, last string) fstest.MapFS {
 }
 
 func TestUserCommandsRefuseOldSchema(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	migrateWith(t, s.state, migrationsUpTo(t, "00001_init.sql"))
 	for _, args := range accountCommands() {
@@ -481,6 +487,7 @@ func signedOutEvents(t *testing.T, state string, id auth.UserID) int {
 }
 
 func TestUserSignOut(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	alice := makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
@@ -525,6 +532,7 @@ func TestUserSignOut(t *testing.T) {
 }
 
 func TestUserSignOutAll(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	wantSaid(t, s.run(t, "user", "sign-out", "--all"), "Every account is now signed out everywhere: 0 sessions ended.\n")
@@ -554,6 +562,7 @@ func TestUserSignOutAll(t *testing.T) {
 }
 
 func TestUserSignOutNeedsOneTarget(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
@@ -586,6 +595,7 @@ func TestUserSignOutNeedsOneTarget(t *testing.T) {
 // pisati serve that holds the lock, the key is there already, and an
 // account command works.
 func TestAccountCommandsMakeTheMainKey(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	if _, err := os.Lstat(filepath.Join(s.state, "keys", "main.key")); !errors.Is(err, fs.ErrNotExist) {
@@ -618,6 +628,7 @@ func TestAccountCommandsMakeTheMainKey(t *testing.T) {
 // make one; while another Pisati holds the lock, as a pisati serve that is
 // starting does, it is refused, and makes nothing.
 func TestAccountCommandRefusedWhileServeMakesTheKey(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	lock, err := store.AcquireLock(t.Context(), stateDir(t, s.state))

@@ -253,6 +253,7 @@ linters:
           allow:
             - $gostd
             - github.com/divbast/pisati/internal/throttle$
+            - github.com/divbast/pisati/internal/testtier$ # marks a slow test, which the fast group skips
             - go.uber.org/goleak
         # internal/maths, the maths library, becomes a library of its own
         # too, and these two rules hold it as the ones above hold
@@ -286,6 +287,7 @@ linters:
           allow:
             - $gostd
             - github.com/divbast/pisati/internal/maths$
+            - github.com/divbast/pisati/internal/testtier$ # marks a slow test, which the fast group skips
             - github.com/dop251/goja$
             - github.com/yuin/goldmark/v2/ast$
             - github.com/yuin/goldmark/v2/parser$

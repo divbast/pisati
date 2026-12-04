@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/maths"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // TestBounds runs in real time: testing/synctest cannot advance its
@@ -19,6 +20,7 @@ import (
 // and use slowOptions, whose MaxTeXBytes is 32 KiB: within 4,096 bytes
 // neither nesting reaches CallTimeout.
 func TestBounds(t *testing.T) {
+	testtier.Slow(t)
 	// within checks that RenderAll on spans with o took less than limit,
 	// and returns its results.
 	within := func(t *testing.T, o maths.Options, spans []maths.Span, limit time.Duration) []maths.Result {
