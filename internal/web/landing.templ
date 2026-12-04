@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// landing is the site's landing page, at its root in multi mode while
+// Chorus is off: the site's name, its description as text, and the links
+// to sign in, to sign up while sign-up is not closed, and to the reader
+// while it is on. A visitor who is signed in has no use for the first
+// two.
+templ landing(l msg.Lang, v landingView) {
+	<h1>{ v.name }</h1>
+	if v.description != "" {
+		<p>{ v.description }</p>
+	}
+	<ul>
+		if v.signIn {
+			<li><a href="/login">{ msg.LandingSignIn(l) }</a></li>
+		}
+		if v.signUp {
+			<li><a href={ templ.SafeURL(signupPath) }>{ msg.LandingSignUp(l) }</a></li>
+		}
+		if v.reader != "" {
+			<li><a href={ templ.SafeURL(v.reader) }>{ msg.LandingReader(l) }</a></li>
+		}
+	</ul>
+}

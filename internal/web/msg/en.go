@@ -32,7 +32,6 @@ func (english) themeLabel() string          { return "Theme" }
 func (english) themeLight() string          { return "Light" }
 func (english) themeDark() string           { return "Dark" }
 func (english) themeAuto() string           { return "Auto" }
-func (english) homeBody() string            { return "Nothing has been published here yet." }
 func (english) signInLink() string          { return "Sign in" }
 func (english) signInTitle() string         { return "Sign in" }
 func (english) usernameLabel() string       { return "Username" }
@@ -977,8 +976,18 @@ func (english) restoreHint() string {
 
 func (english) poweredFooter(site string) string { return "Published on " + site }
 func (english) landingSignIn() string            { return "Sign in" }
-func (english) siteBarAccount() string           { return "Your account" }
-func (english) siteBarLabel() string             { return "Site" }
+func (english) landingSignUp() string            { return "Sign up" }
+func (english) landingReader() string            { return "Read what people here publish" }
+func (english) readerTitle() string              { return "Reader" }
+func (english) readerEmpty() string              { return "No one has published anything yet." }
+func (english) readerIn(blog string) string      { return "in " + blog }
+func (english) readerBy(username string) string  { return "by " + username }
+func (english) readerTagHeading(tag string) string {
+	return "Posts tagged #" + tag
+}
+func (english) readerFeedTitle(site string) string { return site + ": new posts" }
+func (english) siteBarAccount() string             { return "Your account" }
+func (english) siteBarLabel() string               { return "Site" }
 
 func (english) readMore() string                { return "Read more" }
 func (english) readMoreOf(title string) string  { return "Read more of “" + title + "”" }

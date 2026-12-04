@@ -81,9 +81,6 @@ func ThemeDark(l Lang) string { return l.text().themeDark() }
 // ThemeAuto is the button that has the theme follow the visitor's system.
 func ThemeAuto(l Lang) string { return l.text().themeAuto() }
 
-// HomeBody is what the home page says while nothing is published.
-func HomeBody(l Lang) string { return l.text().homeBody() }
-
 // SignInLink is the home page's link to the sign-in page.
 func SignInLink(l Lang) string { return l.text().signInLink() }
 
@@ -1468,6 +1465,35 @@ func PoweredFooter(l Lang, site string) string { return l.text().poweredFooter(s
 // LandingSignIn is the link to the sign-in page from the site's own
 // parts: the landing page and the site bar.
 func LandingSignIn(l Lang) string { return l.text().landingSignIn() }
+
+// LandingSignUp is the link to the sign-up page from the landing page,
+// shown while sign-up is not closed.
+func LandingSignUp(l Lang) string { return l.text().landingSignUp() }
+
+// LandingReader is the landing page's link to the reader.
+func LandingReader(l Lang) string { return l.text().landingReader() }
+
+// ReaderTitle is the reader's heading, and its page's title.
+func ReaderTitle(l Lang) string { return l.text().readerTitle() }
+
+// ReaderEmpty is the reader while no listed blog has published a post.
+func ReaderEmpty(l Lang) string { return l.text().readerEmpty() }
+
+// ReaderIn names the blog an entry of the reader is in, as in the blog's
+// title.
+func ReaderIn(l Lang, blog string) string { return l.text().readerIn(blog) }
+
+// ReaderBy names the writer of an entry of the reader, by username, in
+// Chorus.
+func ReaderBy(l Lang, username string) string { return l.text().readerBy(username) }
+
+// ReaderTagHeading is the heading of the reader's page of the posts
+// tagged tag.
+func ReaderTagHeading(l Lang, tag string) string { return l.text().readerTagHeading(tag) }
+
+// ReaderFeedTitle is the title of the reader's feeds, of the site named
+// site.
+func ReaderFeedTitle(l Lang, site string) string { return l.text().readerFeedTitle(site) }
 
 // SiteBarAccount is the site bar's link to the account's page, for a
 // visitor who is signed in.

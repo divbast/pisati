@@ -162,7 +162,14 @@ func TestNoCacheablePageCarriesANonce(t *testing.T) {
 	uma := p.writer("uma", account.RoleUser)
 	id := p.newPost(uma, edit("A draft to share."), app.HowSave)
 	p.newPost(uma, app.Edit{Title: "Hello", Text: "About #rain.", Slug: "hello", Lang: "en"}, app.HowPublish)
+	p.changeSite(func(s *sitecfg.Settings) { s.Reader = sitecfg.On })
 	reqs := []request{
+		// The landing page and the reader, whole and by tag and page.
+		{target: "/"},
+		{target: "/read"},
+		{target: "/read/tag/rain"},
+		{target: "/read/page/2"},
+		{method: http.MethodHead, target: "/read"},
 		// A public blog's reading pages, and a redirect.
 		{target: "/uma/"},
 		{target: "/uma/hello"},

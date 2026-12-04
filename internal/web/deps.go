@@ -40,6 +40,9 @@ import (
 //   - Reading reads a blog's pages for its readers: its home, its posts,
 //     its tags and its archive; Unlocks lets a reader into a password blog
 //     with its password;
+//   - Reader reads the site-wide reader's pages: the newest posts of every
+//     listed blog, which the landing page links to and Chorus shows at the
+//     site's root;
 //   - Mode is the site's mode, config.Site.Mode: in single mode the one
 //     blog's addresses start at the site's root;
 //   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
@@ -76,6 +79,7 @@ type Deps struct {
 	Posts       *app.Posts
 	Shares      *app.Shares
 	Reading     *app.Reading
+	Reader      *app.Reader
 	Unlocks     *app.Unlocks
 	Mode        site.Mode
 	OIDC        *app.OIDC

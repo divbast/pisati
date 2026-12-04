@@ -92,6 +92,7 @@ type pisati struct {
 	posts    *app.Posts
 	unlocks  *app.Unlocks
 	reading  *app.Reading
+	reader   *app.Reader
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
 	authn *passkeytest.Authenticator
@@ -333,6 +334,9 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewReading: %v", err)
 	}
+	if p.reader, err = app.NewReader(app.ReaderDeps{Reading: p.reading, Mode: o.mode}); err != nil {
+		t.Fatalf("NewReader: %v", err)
+	}
 	t.Cleanup(func() {
 		if err := p.reading.Close(context.WithoutCancel(t.Context())); err != nil {
 			t.Errorf("Reading.Close: %v", err)
@@ -357,7 +361,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
-		Started: started, Reading: p.reading, Unlocks: p.unlocks, Mode: o.mode,
+		Started: started, Reading: p.reading, Reader: p.reader, Unlocks: p.unlocks, Mode: o.mode,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)

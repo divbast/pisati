@@ -38,8 +38,7 @@ const (
 // name in single mode, tells telemetry the address's own pattern, never
 // the path, and serves the address's page. A path that is no address is
 // the 404 page. So is every address whose surface Pisati does not serve
-// yet: a blog's feeds and search, the reader, the sitemap
-// and robots.txt.
+// yet: feeds and search, the sitemap and robots.txt.
 //
 // In single mode before the owner has a blog, the site's root is the
 // site's own front page, as in multi mode, and every other path is
@@ -66,7 +65,13 @@ func (s *Site) reading(w http.ResponseWriter, r *http.Request) {
 	telemetry.RecordRouteAs(r, a.Pattern(s.mode))
 	switch a := a.(type) {
 	case address.Root:
+		if s.chorusOn(r) {
+			s.readerPage(w, r, address.Reader{})
+			return
+		}
 		s.home(w, r)
+	case address.Reader:
+		s.readerAddress(w, r, a)
 	case address.BlogHome:
 		s.blogHomePage(w, r, a)
 	case address.Post:
@@ -79,8 +84,7 @@ func (s *Site) reading(w http.ResponseWriter, r *http.Request) {
 		s.redirectToOneForm(w, r, a)
 	case address.Unlock:
 		s.unlockForm(w, r, a)
-	case address.BlogFeed, address.BlogSearch, address.Reader, address.ReaderFeed,
-		address.ReaderSearch, address.Sitemap, address.Robots:
+	case address.BlogFeed, address.BlogSearch, address.ReaderFeed, address.ReaderSearch, address.Sitemap, address.Robots:
 		s.notFound(w, r)
 	default:
 		s.serverError(w, r, errors.New("address.Parse gave an address web does not know, which is a bug in Pisati"))
@@ -322,12 +326,7 @@ func (s *Site) serveBlogPage(w http.ResponseWriter, r *http.Request, b blogPageO
 		s.serverError(w, r, err)
 		return
 	}
-	switch {
-	case f.Allowed.Cache != access.CacheShared:
-		markPrivate(r)
-	case f.Allowed.Robots == access.RobotsHide:
-		markHidden(r)
-	}
+	markAllowed(r, f.Allowed)
 	l := msg.English
 	p := s.readingPage(r, b.title)
 	p.blogPage = true

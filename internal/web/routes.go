@@ -248,7 +248,9 @@ type Site struct {
 	started time.Time
 	// read reads a blog's pages, and mode is the site's mode.
 	read *app.Reading
-	mode site.Mode
+	// reader reads the site-wide reader.
+	reader *app.Reader
+	mode   site.Mode
 	// patterns are the patterns of the site's own routes, as Route
 	// registered them on mux.
 	patterns []string
@@ -374,6 +376,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Reading.Made() != nil {
 		missing("Reading", "Reading that app.NewReading made")
 	}
+	if d.Reader.Made() != nil {
+		missing("Reader", "Reader that app.NewReader made")
+	}
 	if d.Mode.String() == "" {
 		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
 			"in Pisati", d.Mode))
@@ -395,7 +400,7 @@ func NewSite(d Deps) (*Site, error) {
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
-		started: d.Started.UTC(), read: d.Reading, mode: d.Mode, unlocks: d.Unlocks,
+		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, mode: d.Mode, unlocks: d.Unlocks,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
@@ -706,23 +711,6 @@ func (s *Site) siteSettingsChanged(r *http.Request) (site.Settings, time.Time) {
 		served.site, served.siteChanged, served.siteRead = set, changed, true
 	}
 	return set, changed
-}
-
-// home serves the home page, which shows nothing yet. To a visitor with
-// no session it is a reading page, which any cache may keep, last
-// changed when the site's settings, whose name it shows, last changed, or
-// when this Pisati started, if later. A session's is the site's layout,
-// which offers to sign out.
-func (s *Site) home(w http.ResponseWriter, r *http.Request) {
-	l := msg.English
-	if _, signedIn := SessionFrom(r.Context()); signedIn {
-		p := s.page(r, "")
-		s.renderPage(w, r, http.StatusOK, p, home(l, p.siteName))
-		return
-	}
-	p := s.readingPage(r, "")
-	_, changed := s.siteSettingsChanged(r)
-	s.renderReading(w, r, p, home(l, p.siteName), latest(s.started, changed))
 }
 
 // render answers with status and the page content shows, inside the

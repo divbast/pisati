@@ -24,7 +24,6 @@ var messages = map[string]func(msg.Lang) string{
 	"ThemeLight":            msg.ThemeLight,
 	"ThemeDark":             msg.ThemeDark,
 	"ThemeAuto":             msg.ThemeAuto,
-	"HomeBody":              msg.HomeBody,
 	"SignInLink":            msg.SignInLink,
 	"SignInTitle":           msg.SignInTitle,
 	"UsernameLabel":         msg.UsernameLabel,
@@ -147,6 +146,10 @@ var messages = map[string]func(msg.Lang) string{
 	"RestoreButton":         msg.RestoreButton,
 	"RestoreHint":           msg.RestoreHint,
 	"LandingSignIn":         msg.LandingSignIn,
+	"LandingSignUp":         msg.LandingSignUp,
+	"LandingReader":         msg.LandingReader,
+	"ReaderTitle":           msg.ReaderTitle,
+	"ReaderEmpty":           msg.ReaderEmpty,
 	"SiteBarAccount":        msg.SiteBarAccount,
 	"SiteBarLabel":          msg.SiteBarLabel,
 	"ReadMore":              msg.ReadMore,
@@ -1146,10 +1149,18 @@ func TestSiteTextsApproved(t *testing.T) {
 
 	en := msg.English
 	for name, c := range map[string]struct{ got, want string }{
-		"PoweredFooter":  {msg.PoweredFooter(en, "Riverside"), "Published on Riverside"},
-		"LandingSignIn":  {msg.LandingSignIn(en), "Sign in"},
-		"SiteBarAccount": {msg.SiteBarAccount(en), "Your account"},
-		"SiteBarLabel":   {msg.SiteBarLabel(en), "Site"},
+		"PoweredFooter":    {msg.PoweredFooter(en, "Riverside"), "Published on Riverside"},
+		"LandingSignIn":    {msg.LandingSignIn(en), "Sign in"},
+		"LandingSignUp":    {msg.LandingSignUp(en), "Sign up"},
+		"LandingReader":    {msg.LandingReader(en), "Read what people here publish"},
+		"ReaderTitle":      {msg.ReaderTitle(en), "Reader"},
+		"ReaderEmpty":      {msg.ReaderEmpty(en), "No one has published anything yet."},
+		"ReaderIn":         {msg.ReaderIn(en, "Uma's notes"), "in Uma's notes"},
+		"ReaderBy":         {msg.ReaderBy(en, "uma"), "by uma"},
+		"ReaderTagHeading": {msg.ReaderTagHeading(en, "rain"), "Posts tagged #rain"},
+		"ReaderFeedTitle":  {msg.ReaderFeedTitle(en, "Riverside"), "Riverside: new posts"},
+		"SiteBarAccount":   {msg.SiteBarAccount(en), "Your account"},
+		"SiteBarLabel":     {msg.SiteBarLabel(en), "Site"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

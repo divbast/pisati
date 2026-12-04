@@ -634,6 +634,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
+	reader, err := app.NewReader(app.ReaderDeps{Reading: reading, Mode: cfg.Site.Mode})
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -699,7 +703,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
-		reading: reading, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
+		reading: reading, reader: reader, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -818,6 +822,7 @@ type accountUseCases struct {
 	posts       *app.Posts
 	shares      *app.Shares
 	reading     *app.Reading
+	reader      *app.Reader
 	unlocks     *app.Unlocks
 	// mode is the site's mode, and started when Pisati started.
 	mode    coresite.Mode
@@ -860,7 +865,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Posts: uc.posts, Shares: uc.shares,
-		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
+		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
 	})
 	if err != nil {
 		return nil, err

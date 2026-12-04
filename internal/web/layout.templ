@@ -128,10 +128,3 @@ templ themeButton(p page, t theme, icon icons.Icon, label string) {
 	</button>
 }
 
-// home is the home page of the site named name, which has nothing to
-// show yet.
-templ home(l msg.Lang, name string) {
-	<h1>{ name }</h1>
-	<p>{ msg.HomeBody(l) }</p>
-	<p><a href="/login">{ msg.SignInLink(l) }</a></p>
-}
