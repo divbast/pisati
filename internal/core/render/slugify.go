@@ -99,7 +99,37 @@ func cut(t string, maxRunes int) string {
 
 // TagKey returns the key two spellings of a tag share when they are the
 // same tag: s without a leading #, in NFKC form, then case-folded, so
-// that #Straße, Strasse and STRASSE share one.
+// that #Straße, Strasse and STRASSE share one. Cherokee letters fold to
+// their capitals, as Unicode's CaseFolding.txt gives them, so the key of
+// a key is that key.
 func TagKey(s string) string {
-	return cases.Fold().String(norm.NFKC.String(strings.TrimPrefix(s, "#")))
+	return strings.Map(cherokeeCapital, cases.Fold().String(norm.NFKC.String(strings.TrimPrefix(s, "#"))))
 }
+
+// cherokeeCapital returns r's Cherokee capital when r is a small Cherokee
+// letter, and r otherwise. x/text's folding maps the capitals, which
+// CaseFolding.txt leaves as they are, to the small letters instead, and
+// the small letters back, so folding a key again would change it.
+func cherokeeCapital(r rune) rune {
+	switch {
+	case r >= cherokeeSmallA && r <= cherokeeSmallMV:
+		return r - cherokeeSmallA + cherokeeCapitalA
+	case r >= cherokeeSmallYe && r <= cherokeeSmallMv:
+		return r - cherokeeSmallYe + cherokeeCapitalYe
+	}
+	return r
+}
+
+// The ranges of Cherokee small letters and the capitals they fold to.
+const (
+	// cherokeeSmallA to cherokeeSmallMV, U+AB70 to U+ABBF, fold to
+	// U+13A0 to U+13EF.
+	cherokeeSmallA   = '\uAB70'
+	cherokeeSmallMV  = '\uABBF'
+	cherokeeCapitalA = '\u13A0'
+	// cherokeeSmallYe to cherokeeSmallMv, U+13F8 to U+13FD, fold to
+	// U+13F0 to U+13F5.
+	cherokeeSmallYe   = '\u13F8'
+	cherokeeSmallMv   = '\u13FD'
+	cherokeeCapitalYe = '\u13F0'
+)

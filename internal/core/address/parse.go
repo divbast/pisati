@@ -45,17 +45,39 @@ type TagKey struct {
 	key string
 }
 
-// ParseTagKey returns s as a TagKey and true when s is a tag's key: 1 to
-// render.MaxTagRunes characters of UTF-8, with no control character and
-// no slash, that render.TagKey leaves as it is. It returns no tag and
-// false for any other s.
+// ParseTagKey returns s as a TagKey and true when s is a key a hashtag
+// may have: 1 to render.MaxTagRunes characters that render.TagKey leaves
+// as they are, each a letter, a mark, a decimal digit or an underscore, as
+// a hashtag's are, or a middle dot or a space, which NFKC makes of some
+// letters, as in the keys of #ŀ and #ﷺ; with no space at the end and
+// none after another. It returns no tag and false for any other s, so no
+// control, format or bidi character and no slash can name a tag.
 func ParseTagKey(s string) (TagKey, bool) {
-	if s == "" || utf8.RuneCountInString(s) > render.MaxTagRunes || strings.Contains(s, "/") ||
-		!segmentText(s) || render.TagKey(s) != s {
+	if s == "" || utf8.RuneCountInString(s) > render.MaxTagRunes || !keyText(s) || render.TagKey(s) != s {
 		return TagKey{}, false
 	}
 	return TagKey{key: s}, true
 }
+
+// keyText reports whether s, which is not empty, holds only the
+// characters of a hashtag's key, with no space at its end and none after
+// another.
+func keyText(s string) bool {
+	if !utf8.ValidString(s) || strings.HasSuffix(s, " ") || strings.Contains(s, "  ") {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.Is(unicode.Nd, r) && !strings.ContainsRune(keyExtras, r) {
+			return false
+		}
+	}
+	return true
+}
+
+// keyExtras are the characters a hashtag's key may hold beyond a
+// hashtag's own: the underscore, and the middle dot and space NFKC
+// makes of some letters.
+const keyExtras = "_\u00B7 "
 
 // String returns the key; "" for no tag.
 func (k TagKey) String() string {

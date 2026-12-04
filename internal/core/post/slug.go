@@ -75,9 +75,9 @@ func FallbackSlug(id account.PublicID) Slug {
 // UniqueSlug returns the first of base, base-2, base-3 and so on, up to
 // MaxSlugTries of them, that is not one of ReservedRoutes or RootRoutes
 // and that taken says is free. To keep each within MaxSlugRunes
-// characters, base is cut as render.Slugify cuts it, before the suffix. It returns the error
-// taken returns, as it is; ErrSlugsExhausted when every one tried is
-// taken; and ErrSlugEmpty for no base.
+// characters, base is cut as render.Slugify cuts it, before the suffix.
+// It returns the error taken returns, as it is; ErrSlugsExhausted when
+// every one tried is taken; and ErrSlugEmpty for no base.
 func UniqueSlug(base Slug, taken func(Slug) (bool, error)) (Slug, error) {
 	if base.text == "" {
 		return Slug{}, ErrSlugEmpty

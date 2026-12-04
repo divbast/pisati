@@ -112,6 +112,35 @@ func TestPathOfAZeroTagIsTheList(t *testing.T) {
 	}
 }
 
+func TestPathPanicsOnAnAddressNoParseGives(t *testing.T) {
+	ann := mustName(t, ownName)
+	for _, tc := range []struct {
+		mode site.Mode
+		a    address.Address
+	}{
+		{site.ModeMulti, nil},
+		{site.ModeSingle, nil},
+		{site.ModeMulti, address.Post{Blog: ann}},
+		{site.ModeSingle, address.Post{Blog: ann}},
+		{site.ModeMulti, address.BlogHome{}},
+		{site.ModeMulti, address.Unlock{}},
+		{site.ModeMulti, address.BlogFeed{Blog: ann, Format: 7}},
+		{site.ModeSingle, address.BlogFeed{Blog: ann, Format: 7}},
+		{site.ModeMulti, address.ReaderFeed{Format: 7}},
+		{site.ModeMulti, address.Redirect{To: address.Post{Blog: ann}}},
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: Path(%#v) did not panic", tc.mode, tc.a)
+				}
+			}()
+			got := address.Path(tc.mode, tc.a)
+			t.Errorf("%s: Path(%#v) = %q", tc.mode, tc.a, got)
+		}()
+	}
+}
+
 func TestPatternsHoldNoNameOrSlug(t *testing.T) {
 	for _, r := range pathRows(t) {
 		got := r.a.Pattern(r.mode)

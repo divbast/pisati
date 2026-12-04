@@ -70,7 +70,12 @@ func TestSitemapPartOf(t *testing.T) {
 
 func TestParseTagKey(t *testing.T) {
 	long := strings.Repeat("é", render.MaxTagRunes)
-	for _, in := range []string{"go", "foo bar", "strasse", "日本語", "c_sharp", long} {
+	// The keys of #ŀa, #ͺ and #ﷺ: what NFKC makes of a letter may hold a
+	// middle dot or a space, even a leading one.
+	for _, in := range []string{
+		"go", "foo bar", "strasse", "日本語", "c_sharp", long, "l\u00B7a", " \u03B9", "\u13A0",
+		"\u0635\u0644\u0649 \u0627\u0644\u0644\u0647 \u0639\u0644\u064A\u0647 \u0648\u0633\u0644\u0645",
+	} {
 		k, ok := address.ParseTagKey(in)
 		if !ok || k.String() != in {
 			t.Errorf("ParseTagKey(%q) = %q, %t; want it kept", in, k, ok)
@@ -78,6 +83,7 @@ func TestParseTagKey(t *testing.T) {
 	}
 	for _, in := range []string{
 		"", "Go", "#go", "Straße", "ﬁ", long + "é", "a/b", "a\x00b", "a\nb", "\x7f", "\xff",
+		" ", "a ", "a  b", "\u202E", "a\u202Eb", "a\u200Db", "a\u00ADb", "a-b", "a.b", "\uAB70",
 	} {
 		if k, ok := address.ParseTagKey(in); ok || k != (address.TagKey{}) {
 			t.Errorf("ParseTagKey(%q) = %q, %t; want it refused", in, k, ok)

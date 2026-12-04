@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/site"
 )
 
@@ -15,8 +16,11 @@ import (
 // url.PathEscape escapes it, so that Parse in m, with a's blog as the
 // single blog, reads a back. A Redirect's path is its target's. Root and
 // the reader's addresses have their multi-mode path in single mode, where
-// Parse reads none of them; an address with the zero blog Name or the
-// zero Slug in multi mode has a path Parse refuses.
+// Parse reads none of them. Single mode ignores a's blog.
+//
+// An address Parse never gives is a bug in its caller, and Path panics on
+// it: a nil Address, the zero blog Name in multi mode, a Post with the
+// zero Slug, and a FeedFormat that is not one of the constants.
 func Path(m site.Mode, a Address) string {
 	switch a := a.(type) {
 	case Root:
@@ -24,6 +28,9 @@ func Path(m site.Mode, a Address) string {
 	case BlogHome:
 		return blogPath(m, a.Blog, "/"+pageSegments(a.Page))
 	case Post:
+		if a.Slug == (post.Slug{}) {
+			panic("address: a Post has no slug, which is a bug in Pisati")
+		}
 		return blogPath(m, a.Blog, "/"+url.PathEscape(a.Slug.String()))
 	case Tag:
 		if a.Tag == (TagKey{}) {
@@ -63,6 +70,9 @@ func blogPath(m site.Mode, b blog.Name, rest string) string {
 	if m == site.ModeSingle {
 		return rest
 	}
+	if b == (blog.Name{}) {
+		panic("address: a blog's address in multi mode has no blog name, which is a bug in Pisati")
+	}
 	return "/" + url.PathEscape(b.String()) + rest
 }
 
@@ -93,7 +103,11 @@ func tagSegments(k TagKey) string {
 
 // feedSuffix returns /feed/<f>.
 func feedSuffix(f FeedFormat) string {
-	return "/" + wordFeed + "/" + f.String()
+	name := f.String()
+	if name == "" {
+		panic("address: a feed's FeedFormat is not one of address's constants, which is a bug in Pisati")
+	}
+	return "/" + wordFeed + "/" + name
 }
 
 // The patterns' parts.

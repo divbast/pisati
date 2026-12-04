@@ -23,6 +23,8 @@ func FuzzParse(f *testing.F) {
 		"/read/tag/Stra%C3%9Fe", "/read/feed/rss", "/read/search", "/sitemap.xml", "/sitemap-7.xml",
 		"/robots.txt", "/ann/%2F", "/ann/%zz", "/ann/\xff", "/ann/tag/a%00", "/a/b/c/d/e/f",
 		"/tag/%E2%84%AA", "/tag/%EF%AC%81", "/archive", "/page/999999",
+		"/bob/tag/a%E1%8E%A0", "/bob/tag/a%EA%AD%B0", "/tag/%E1%8F%B8", "/bob/tag/%C5%80a",
+		"/bob/tag/%CD%BA", "/read/tag/a%E2%80%AEb", "/bob/tag/a%20",
 	} {
 		f.Add(false, p)
 		f.Add(true, p)
