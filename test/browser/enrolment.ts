@@ -9,6 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Page } from "@playwright/test";
 
 import { expect } from "./fixtures.ts";
+import { clickAndLoad } from "./navigation.ts";
 import { totpCode } from "./totp.ts";
 
 /**
@@ -22,6 +23,8 @@ import { totpCode } from "./totp.ts";
  */
 export async function setUpApp(page: Page, current = ""): Promise<string> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Set up an authenticator app");
+  // The key sits far down the page: read it once the page has loaded whole.
+  await page.waitForLoadState("load");
   const key = (await page.locator(".totp-key code").textContent()) ?? "";
   expect(key).toMatch(/^[A-Z2-7]{32}$/u);
   // Found by its id, as the fields of enrol.spec.ts are.
@@ -38,7 +41,7 @@ export async function setUpApp(page: Page, current = ""): Promise<string> {
     await sleep(left + 100);
   }
   await page.getByLabel("Code", { exact: true }).fill(totpCode(key, Date.now() - 30_000));
-  await page.getByRole("button", { name: "Confirm" }).click();
+  await clickAndLoad(page, page.getByRole("button", { name: "Confirm" }));
   await expect(page).toHaveURL("/enrol/recovery-codes");
   return key;
 }
@@ -62,8 +65,7 @@ export async function signIn(page: Page, username: string, password: string): Pr
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill(password);
   // Exactly: at localhost the page has "Sign in with a passkey" too.
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForLoadState();
+  await clickAndLoad(page, page.getByRole("button", { name: "Sign in", exact: true }));
 }
 
 /** Gives the code page the app's code now, for key, and sends it. */

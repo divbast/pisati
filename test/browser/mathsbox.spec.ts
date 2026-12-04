@@ -14,6 +14,9 @@ import { expect, test } from "./fixtures.ts";
 import { loaded, writePost } from "./posts.ts";
 
 test.use({ users: [writer] });
+// As long as the preview specs give theirs: a slow runner takes most of
+// the default 30 s to sign in, turn maths on and save the post.
+test.describe.configure({ timeout: 180_000 });
 
 /** A display expression far wider than a phone, written both ways, and inline maths. */
 const wide = Array.from({ length: 40 }, () => "\\rule{2em}{0.5em}").join("\\,");

@@ -8,6 +8,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { expect, settle, test, themeCookie } from "./fixtures.ts";
+import { clickAndLoad } from "./navigation.ts";
 
 const themeNames = { light: "Light", dark: "Dark", auto: "Auto" } as const;
 
@@ -71,11 +72,10 @@ test.describe("without the script", () => {
     await expectTheme(page, "auto");
     // The page the post is sent on to, which is where the reader lands.
     const landed = page.waitForResponse((response) => response.request().redirectedFrom() !== null);
-    await page.getByRole("button", { name: "Light" }).click();
+    await clickAndLoad(page, page.getByRole("button", { name: "Light" }));
     const back = await landed;
     expect(back.request().redirectedFrom()?.method()).toBe("POST");
     expect(new URL(back.url()).pathname).toBe("/login");
-    await page.waitForLoadState();
     await expect(page).toHaveURL("/login");
     await expectTheme(page, "light");
     expect(await cookieOf(context)).toBe("light");

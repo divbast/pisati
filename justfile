@@ -442,11 +442,12 @@ dev:
 # the browsers its release drives the first time; on Linux their system
 # libraries come first, from playwright install-deps, as root. ARGS go to
 # playwright test: --update-snapshots writes this platform's baselines
-# afresh, and --project=webkit runs one browser. A failed run leaves its
-# screenshots, diffs and Pisati's logs where it says, in a directory of
-# its own unless BROWSER_RESULTS names one. Every other way out, a failed
-# build among them, leaves nothing: the run directory goes, and so does
-# any Pisati still running from it, as one a killed test worker leaves.
+# afresh, and --project=webkit runs one browser. A failed run leaves each
+# failed test's screenshots, diffs, trace and Pisati's log where it says,
+# in a directory of its own unless BROWSER_RESULTS names one. Every
+# other way out, a failed build among them, leaves nothing: the run
+# directory goes, and so does any Pisati still running from it, as one a
+# killed test worker leaves.
 
 # Run the browser suite: Chromium, Firefox and WebKit, with axe-core and screenshots
 [positional-arguments]
@@ -476,12 +477,15 @@ browser *ARGS:
         if [[ -z "${BROWSER_RESULTS:-}" ]]; then
             keep=yes
         fi
-        echo "browser: the run's screenshots, diffs and logs are in ${results}" >&2
+        echo "browser: the run's screenshots, diffs, traces and logs are in ${results}" >&2
     fi
     exit "${status}"
 
 # How long fuzz gives each fuzz target: just FUZZTIME=30s fuzz
 FUZZTIME := "10m"
+
+# Which share of the fuzz targets fuzz takes, as i/N: just SHARD=2/5 fuzz
+SHARD := "1/1"
 
 # Go fuzzes one target of one package at a time, so these go through each
 # in turn. They carry on past a failure, and name every target that failed
@@ -489,10 +493,17 @@ FUZZTIME := "10m"
 # each new input the fuzzer keeps, from taking the target's time as its
 # corpus grows. A failing input lands under its package's testdata/fuzz,
 # where plain go test runs it from then on: commit it with the fix.
+#
+# Every target at 10 minutes takes longer than one fuzz.yml job may run,
+# so fuzz.yml splits them into shards, one job each: shard i of N takes
+# every N-th target, from the i-th, of the targets sorted by package, then
+# by name. So the N shards of one tree take each target exactly once, and
+# `just _fuzz-targets 2/5 ./...` lists the ones shard 2 of 5 takes. The
+# default, 1/1, is every target.
 
-# Fuzz every target in every package, for FUZZTIME each
+# Fuzz every target in every package, or SHARD's share of them, for FUZZTIME each
 fuzz:
-    {{ just_executable() }} _fuzz '{{ FUZZTIME }}' ./...
+    {{ just_executable() }} _fuzz '{{ FUZZTIME }}' '{{ SHARD }}' ./...
 
 # The packages that differ from main are those with a Go file, or a fuzz
 # corpus under testdata/fuzz, that differs from main's, committed on this
@@ -523,20 +534,36 @@ fuzz-changed:
         echo "fuzz-changed: no package differs from main"
         exit 0
     fi
-    {{ just_executable() }} _fuzz 30s "${packages[@]}"
+    {{ just_executable() }} _fuzz 30s 1/1 "${packages[@]}"
 
-# Fuzz each target in PACKAGES for TIME, one at a time
+# List the fuzz targets in PACKAGES that shard SHARD (i/N) takes, as package and name
 [positional-arguments]
 [script("mise", "exec", "--", "bash", "-euo", "pipefail")]
-_fuzz TIME *PACKAGES:
-    time="$1"
+_fuzz-targets SHARD *PACKAGES:
+    shard="$1"
     shift
-    targets=$(go test -list '^Fuzz' "$@" |
-        awk '/^Fuzz/ { names[++n] = $1; next } /^ok / { for (i = 1; i <= n; i++) print $2, names[i]; n = 0 }')
+    if [[ ! "${shard}" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+        echo "fuzz: SHARD must be i/N, with i from 1 to N, not ${shard}" >&2
+        exit 1
+    fi
+    go test -list '^Fuzz' "$@" |
+        awk '/^Fuzz/ { names[++n] = $1; next } /^ok / { for (i = 1; i <= n; i++) print $2, names[i]; n = 0 }' |
+        LC_ALL=C sort -k1,1 -k2,2 |
+        awk -v i="${BASH_REMATCH[1]}" -v n="${BASH_REMATCH[2]}" '(NR - 1) % n == i - 1'
+
+# Fuzz each target in PACKAGES that shard SHARD (i/N) takes for TIME, one at a time
+[positional-arguments]
+[script("mise", "exec", "--", "bash", "-euo", "pipefail")]
+_fuzz TIME SHARD *PACKAGES:
+    time="$1"
+    shard="$2"
+    shift 2
+    targets=$({{ just_executable() }} _fuzz-targets "${shard}" "$@")
     if [[ -z "${targets}" ]]; then
-        echo "fuzz: no fuzz target in $*"
+        echo "fuzz: no fuzz target in $* for shard ${shard}"
         exit 0
     fi
+    echo "fuzz: shard ${shard}: $(wc -l <<<"${targets}") targets"
     failed=()
     while read -r package target; do
         echo "fuzz: ${target} in ${package}, for ${time}"

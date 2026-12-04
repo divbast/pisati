@@ -2,9 +2,10 @@
 # SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 # Every fuzz target, when dispatched: just fuzz, as it runs locally, 10
-# minutes for each target in turn. An input that fails a target is
-# written under its package's testdata/fuzz; a failed run keeps them as
-# the artifact fuzz-failures, to be committed with the fix.
+# minutes for each target in turn, split into 5 shards, one job each:
+# job i runs just SHARD=i/5 fuzz. An input that fails a target is
+# written under its package's testdata/fuzz; a failed shard keeps them as
+# the artifact fuzz-failures-<i>, to be committed with the fix.
 
 name: fuzz
 
@@ -25,10 +26,16 @@ env:
 
 jobs:
   fuzz:
-    name: fuzz
+    name: fuzz ${{ matrix.shard }}/5
     runs-on: ubuntu-26.04
-    # 15 targets at 10 minutes, and building each for fuzzing: more
-    # targets need more time.
+    # 83 targets at 10 minutes are about 14 hours, far past one job's
+    # limit: each shard takes every fifth of them, about 17 targets, or
+    # some 3 hours with building each for fuzzing. More targets need more
+    # shards. A failed shard leaves the others to finish.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     timeout-minutes: 240
     permissions:
       contents: read
@@ -41,13 +48,15 @@ jobs:
         with:
           version: ${{ env.MISE_VERSION }}
 
-      - run: just fuzz
+      - run: just "SHARD=${SHARD}" fuzz
+        env:
+          SHARD: ${{ matrix.shard }}/5
 
       - name: Keep the inputs that failed
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-failures
+          name: fuzz-failures-${{ matrix.shard }}
           path: |
             **/testdata/fuzz/**
             !test/acceptance/**

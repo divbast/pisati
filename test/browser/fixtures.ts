@@ -27,6 +27,7 @@ import {
 
 import { shooting, shot, violationsOf, watchViolations } from "./cspwatch.ts";
 
+import { retryHungNavigation } from "./navigation.ts";
 import { serve, type Host, type Pisati, type SetUp } from "./pisati.ts";
 import { startProvider, type Provider, type User as ProviderUser } from "./provider.ts";
 import type { User } from "./users.ts";
@@ -42,13 +43,18 @@ export interface Options {
   readonly seedBinary: string;
 }
 
-/** Attaches what Pisati logged in dir to the test, if it logged at all. */
+/**
+ * Attaches what Pisati logged in dir to the test, if it logged at all.
+ * It is attached by its path, which copies the whole log into the test's
+ * output directory, which browser.yml keeps: an attachment's body is
+ * written nowhere, and the list reporter shows only its first lines.
+ */
 async function attachLog(testInfo: TestInfo, dir: string): Promise<void> {
   const path = join(dir, "pisati.log");
   if (!existsSync(path)) {
     return;
   }
-  await testInfo.attach("pisati.log", { body: await readFile(path), contentType: "text/plain" });
+  await testInfo.attach("pisati.log", { path, contentType: "text/plain" });
 }
 
 /**
@@ -144,19 +150,27 @@ export const test = base.extend<
   // violation the browser raises (cspwatch.ts), and the test fails if there
   // was one, so that a script, style or other load the policy refuses
   // shows here.
-  context: async ({ context }, use) => {
+  // Each page opened in it, the test's own page among them, retries a
+  // navigation that hangs in WebKit on Linux (retryHungNavigation).
+  context: async ({ context, browserName }, use, testInfo) => {
     await watchViolations(context);
+    context.on("page", (page) => {
+      retryHungNavigation(page, browserName, testInfo);
+    });
     await use(context);
     expect(await violationsOf(context), "content-security-policy violations").toEqual([]);
   },
   // Each further context the test opens, as a second browser, at the
   // test's Pisati, watched as the test's own context is; any the test left
   // open is closed after.
-  newContext: async ({ browser, baseURL }, use) => {
+  newContext: async ({ browser, browserName, baseURL }, use, testInfo) => {
     const opened: BrowserContext[] = [];
     await use(async () => {
       const context = await browser.newContext({ baseURL: baseURL ?? "" });
       await watchViolations(context);
+      context.on("page", (page) => {
+        retryHungNavigation(page, browserName, testInfo);
+      });
       opened.push(context);
       return context;
     });
