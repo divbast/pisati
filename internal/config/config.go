@@ -26,6 +26,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/divbast/pisati/internal/core/site"
 )
 
 // The conditions Load's errors report. Each error Load returns names the
@@ -97,7 +99,15 @@ type Config struct {
 	Setup     Setup
 	OIDC      OIDC
 	Auth      Auth
+	Site      Site
 	Dev       Dev
+}
+
+// Site is how the site is shaped.
+type Site struct {
+	// Mode is whether the site serves many accounts or one: multi, the
+	// zero Mode, by default.
+	Mode site.Mode
 }
 
 // Server is how Pisati is reached.

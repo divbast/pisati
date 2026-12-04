@@ -35,6 +35,12 @@ func ParsePerAccount(s string) (PerAccount, error) {
 	return PerAccount{beyondOne: uint8(n - 1)}, nil
 }
 
+// OnePerAccount returns the PerAccount of 1, the default and the zero
+// PerAccount: what single mode allows.
+func OnePerAccount() PerAccount {
+	return PerAccount{}
+}
+
 // Count returns how many blogs one account may have, from 1 to
 // MaxPerAccount.
 func (p PerAccount) Count() int {
