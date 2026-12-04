@@ -51,10 +51,27 @@ type Reading struct {
 	unlocks  *Unlocks
 	zones    Zones
 	started  time.Time
-	gate     *onceFor
+	// group runs the draws of stale renders and texts, which gate and
+	// texts start, by revision and by blog.
+	group *draws
+	gate  *onceFor[drawnRender]
+	texts *onceFor[struct{}]
 	// onDraw, nil but in tests, runs each time a stale render has been
 	// drawn again, before it is stored.
 	onDraw func(context.Context)
+	// onBlogDraw, nil but in tests, runs each time a blog's stale texts
+	// have been drawn again, before they are stored.
+	onBlogDraw func()
+}
+
+// Close stops r drawing stale renders for the requests after, and waits
+// until each draw running ends, or ctx does.
+// serve calls it as it stops.
+func (r *Reading) Close(ctx context.Context) error {
+	if err := r.Made(); err != nil {
+		return err
+	}
+	return r.group.close(ctx)
 }
 
 // NewReading returns the Reading d describes, or an error naming each of
@@ -79,9 +96,10 @@ func NewReading(d ReadingDeps) (*Reading, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
+	group := &draws{}
 	return &Reading{
 		store: d.Store, renderer: d.Renderer, unlocks: d.Unlocks, zones: d.Zones, started: d.Started.UTC(),
-		gate: newOnceFor(),
+		group: group, gate: newOnceFor[drawnRender](group), texts: newOnceFor[struct{}](group),
 	}, nil
 }
 
@@ -226,9 +244,10 @@ type readerFrame struct {
 // page's posts, through the same transaction. When the blog's
 // description, signature or CSS fail FreshBlogTexts, it draws them again
 // and stores them first, outside any transaction, and reads again, at
-// most readTries times. A blog's search and feeds read their frame here
+// most readTries times, each draw shared with the requests asking at the
+// same time and waited for until limit ends (refreshTexts). A blog's search and feeds read their frame here
 // too, so that no other code reads a blog for a reader.
-func (r *Reading) frameOf(ctx context.Context, a Asking, b blog.Name,
+func (r *Reading) frameOf(ctx, limit context.Context, a Asking, b blog.Name,
 	then func(q *storedb.Queries, f readerFrame) error,
 ) (readerFrame, error) {
 	for try := 1; ; try++ {
@@ -252,7 +271,7 @@ func (r *Reading) frameOf(ctx context.Context, a Asking, b blog.Name,
 		case try == readTries:
 			return readerFrame{}, fmt.Errorf("a blog changed each of the %d times its texts were drawn", readTries)
 		}
-		if err := r.renderer.refreshBlog(ctx, f.rb.row.Blog.ID, nil); err != nil {
+		if err := r.refreshTexts(ctx, limit, f.rb.row.Blog.ID); err != nil {
 			return readerFrame{}, err
 		}
 	}
@@ -365,7 +384,7 @@ func (r *Reading) Home(ctx context.Context, a Asking, b blog.Name, p address.Pag
 	limit, cancel := context.WithTimeout(ctx, StaleRenderLimit)
 	defer cancel()
 	var rows []postRead
-	f, err := r.frameOf(ctx, a, b, func(q *storedb.Queries, f readerFrame) error {
+	f, err := r.frameOf(ctx, limit, a, b, func(q *storedb.Queries, f readerFrame) error {
 		most, skip := pageQuery(p, HomePageSize)
 		var err error
 		if novel(f) {
@@ -405,7 +424,7 @@ func (r *Reading) Tag(ctx context.Context, a Asking, b blog.Name, t address.TagK
 	limit, cancel := context.WithTimeout(ctx, StaleRenderLimit)
 	defer cancel()
 	var rows []postRead
-	f, err := r.frameOf(ctx, a, b, func(q *storedb.Queries, f readerFrame) error {
+	f, err := r.frameOf(ctx, limit, a, b, func(q *storedb.Queries, f readerFrame) error {
 		if t == (address.TagKey{}) {
 			return &NotFound{}
 		}
@@ -470,7 +489,7 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 	defer cancel()
 	var shown postRead
 	var before, after []postRead
-	f, err := r.frameOf(ctx, a, b, func(q *storedb.Queries, f readerFrame) error {
+	f, err := r.frameOf(ctx, limit, a, b, func(q *storedb.Queries, f readerFrame) error {
 		sl, err := q.SlugInBlog(ctx, storedb.SlugInBlogParams{BlogID: f.rb.row.Blog.ID, Slug: s.String()})
 		if errors.Is(err, sql.ErrNoRows) {
 			return &NotFound{}
@@ -589,7 +608,7 @@ func (r *Reading) Archive(ctx context.Context, a Asking, b blog.Name, p address.
 	limit, cancel := context.WithTimeout(ctx, StaleRenderLimit)
 	defer cancel()
 	var rows []archiveRead
-	f, err := r.frameOf(ctx, a, b, func(q *storedb.Queries, f readerFrame) error {
+	f, err := r.frameOf(ctx, limit, a, b, func(q *storedb.Queries, f readerFrame) error {
 		most, skip := pageQuery(p, ArchivePageSize)
 		var err error
 		if novel(f) {

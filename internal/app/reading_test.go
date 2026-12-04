@@ -6,6 +6,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +14,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/riverqueue/river"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/access"
@@ -941,5 +944,233 @@ func TestStaleBlogTextsAreDrawnAgain(t *testing.T) {
 	}
 	if h.Blog.CSS == "" {
 		t.Error("the blog's page names no CSS file")
+	}
+}
+
+// TestStaleRenderDrawerAnswersByTheLimit: the request that starts a draw
+// of a stale render waits for it no longer than StaleRenderLimit, then
+// answers ErrRenderBusy; the draw goes on and stores its render, which the
+// next reader, after it ends, is shown without a draw of its own.
+func TestStaleRenderDrawerAnswersByTheLimit(t *testing.T) {
+	w := newReadingWorld(t)
+	bw := w.blogOf(t, "alice", "blog")
+	_, slug := w.publish(t, bw, titled("Post", "The real text"))
+	w.staleAll(t)
+	const hold = 30 * time.Second
+	w.hold = func(context.Context) { time.Sleep(hold) }
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		_, err := w.reading.Post(t.Context(), stranger(), bw.blog.Name, slug)
+		if took := time.Since(start); !errors.Is(err, app.ErrRenderBusy) || took > app.StaleRenderLimit {
+			t.Errorf("the drawer answered %v after %v; want ErrRenderBusy by %v", err, took, app.StaleRenderLimit)
+		}
+		time.Sleep(hold)
+		synctest.Wait()
+		p, err := w.reading.Post(t.Context(), stranger(), bw.blog.Name, slug)
+		if err != nil || !strings.Contains(p.Post.Render.Body.String(), "The real text") {
+			t.Errorf("the next reader's post = %q, %v; want it drawn", p.Post.Render.Body, err)
+		}
+	})
+	if n := w.draws.Load(); n != 1 {
+		t.Errorf("%d draws, want 1", n)
+	}
+}
+
+// TestCloseWaitsForDraws: Close waits for a draw that outlived its
+// request, or answers ctx's error when ctx ends first; once closed, a
+// stale render is not drawn, and its page answers ErrRenderBusy.
+func TestCloseWaitsForDraws(t *testing.T) {
+	w := newReadingWorld(t)
+	bw := w.blogOf(t, "alice", "blog")
+	_, first := w.publish(t, bw, titled("First", "Text"))
+	_, second := w.publish(t, bw, titled("Second", "Text"))
+	w.staleAll(t)
+	const hold = 30 * time.Second
+	w.hold = func(context.Context) { time.Sleep(hold) }
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		if _, err := w.reading.Post(t.Context(), stranger(), bw.blog.Name, first); !errors.Is(err, app.ErrRenderBusy) {
+			t.Fatalf("the drawer answered %v, want ErrRenderBusy", err)
+		}
+		short, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := w.reading.Close(short); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Close with a draw running past its context = %v, want context.DeadlineExceeded", err)
+		}
+		if err := w.reading.Close(t.Context()); err != nil {
+			t.Errorf("Close = %v", err)
+		}
+		if took := time.Since(start); took < hold {
+			t.Errorf("Close returned after %v, before the draw of %v ended", took, hold)
+		}
+		if _, err := w.reading.Post(t.Context(), stranger(), bw.blog.Name, second); !errors.Is(err, app.ErrRenderBusy) {
+			t.Errorf("a stale page once closed = %v, want ErrRenderBusy", err)
+		}
+	})
+	if n := w.draws.Load(); n != 1 {
+		t.Errorf("%d draws, want 1: none once closed", n)
+	}
+}
+
+// TestStaleBlogTextsAreDrawnOnceForManyAskers: readers asking at once for
+// a blog whose texts are stale share one draw of them, and each is
+// served; a draw that outlives StaleRenderLimit answers ErrRenderBusy by
+// then, and stores the texts for the readers after it.
+func TestStaleBlogTextsAreDrawnOnceForManyAskers(t *testing.T) {
+	w := newReadingWorld(t)
+	bw := w.blogOf(t, "alice", "blog")
+	w.settle(t, bw, func(f *app.SettingsForm) { f.Description = "A *short* line" })
+	stale := func() { exec(t, w.s, `UPDATE blogs SET render_stamp = 'stale', description_html = 'stale'`) }
+	stale()
+	var draws atomic.Int64
+	hold := time.Second
+	// A Reading's draws run in one group, which may not span two bubbles:
+	// each bubble below reads through a Reading of its own.
+	reading := func() *app.Reading {
+		r := w.newReading(t, readingStart)
+		app.SetOnBlogDraw(r, func() {
+			draws.Add(1)
+			time.Sleep(hold)
+		})
+		return r
+	}
+	r := reading()
+	synctest.Test(t, func(t *testing.T) {
+		const askers = 20
+		errs := make([]error, askers)
+		var wg sync.WaitGroup
+		for i := range askers {
+			wg.Go(func() { _, errs[i] = r.Home(t.Context(), stranger(), bw.blog.Name, address.PageNumber{}) })
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			t.Errorf("the readers' homes: %v", err)
+		}
+	})
+	if n := draws.Load(); n != 1 {
+		t.Errorf("%d draws of the blog's texts for 20 readers, want 1", n)
+	}
+	stale()
+	draws.Store(0)
+	hold = 30 * time.Second
+	r = reading()
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		_, err := r.Home(t.Context(), stranger(), bw.blog.Name, address.PageNumber{})
+		if took := time.Since(start); !errors.Is(err, app.ErrRenderBusy) || took > app.StaleRenderLimit {
+			t.Errorf("the drawer answered %v after %v; want ErrRenderBusy by %v", err, took, app.StaleRenderLimit)
+		}
+		time.Sleep(hold)
+		synctest.Wait()
+		h, err := r.Home(t.Context(), stranger(), bw.blog.Name, address.PageNumber{})
+		if err != nil || !strings.Contains(h.Blog.Description.String(), "<em>short</em>") {
+			t.Errorf("the next reader's home = %q, %v; want the texts drawn", h.Blog.Description, err)
+		}
+	})
+	if n := draws.Load(); n != 1 {
+		t.Errorf("%d draws past the limit, want 1", n)
+	}
+}
+
+// TestRenderDrawnForAnotherTrustIsBusy: a render drawn again while the
+// writer's role changed, for a trust other than the one the page was read
+// for, is never shown: the page answers ErrRenderBusy.
+func TestRenderDrawnForAnotherTrustIsBusy(t *testing.T) {
+	w := newReadingWorld(t)
+	bw := w.blogOf(t, "alice", "blog")
+	w.publish(t, bw, titled("One", richBody))
+	w.publish(t, bw, titled("Two", richBody))
+	w.staleAll(t)
+	w.hold = func(ctx context.Context) {
+		if w.draws.Load() != 1 {
+			return
+		}
+		// The hold runs on the draw's own goroutine, where t.Fatal may not.
+		if _, err := w.s.DB().ExecContext(ctx, `UPDATE users SET role = 'trusted' WHERE id = ?`, bw.acct.ID); err != nil {
+			t.Errorf("promote the writer: %v", err)
+		}
+	}
+	h, err := w.reading.Home(t.Context(), stranger(), bw.blog.Name, address.PageNumber{})
+	if !errors.Is(err, app.ErrRenderBusy) {
+		bodies := make([]string, len(h.Posts))
+		for i, p := range h.Posts {
+			bodies[i] = p.Render.Body.String()
+		}
+		t.Errorf("a home read for a user, drawn after a promotion = %q, %v; want ErrRenderBusy", bodies, err)
+	}
+}
+
+// TestModifiedNeverMovesBack: a blog's pages' Modified moves on when a
+// published post leaves them or changes how they show it, though no time
+// they read of a post moves: unpublished, renamed, deleted, moved to
+// another blog, or published by its job.
+func TestModifiedNeverMovesBack(t *testing.T) {
+	w := newReadingWorld(t)
+	w.perAccount(t, "3")
+	bw := w.blogOf(t, "alice", "blog")
+	ctx := t.Context()
+	other, err := w.blogs.Make(ctx, w.sess(t, bw), "elsewhere")
+	if err != nil {
+		t.Fatal(err)
+	}
+	modified := func(t *testing.T, b blog.Name) time.Time {
+		t.Helper()
+		h, err := w.reading.Home(t.Context(), stranger(), b, address.PageNumber{})
+		if err != nil {
+			t.Fatalf("Home(%s): %v", b, err)
+		}
+		return h.Modified
+	}
+	step := func(t *testing.T, what string, change func(), blogs ...blog.Name) {
+		t.Helper()
+		next := w.clock.now().Add(time.Minute)
+		w.clock.set(next)
+		change()
+		for _, b := range blogs {
+			if got := modified(t, b); !got.Equal(next) {
+				t.Errorf("after %s, %s's Modified = %v, want %v", what, b, got, next)
+			}
+		}
+	}
+	w.publish(t, bw, titled("Old", "Text"))
+	newest, _ := w.publish(t, bw, titled("Newest", "Text"))
+	renamed, _ := w.publish(t, bw, titled("Renamed", "Text"))
+	gone, _ := w.publish(t, bw, titled("Gone", "Text"))
+	moving, _ := w.publish(t, bw, titled("Moving", "Text"))
+	// Saved before every step, so that only its publishing can move the
+	// pages on.
+	due := w.create(t, bw, dated("Due", "Text", "2026-11-27T12:00"), app.HowPublish)
+	if st := w.row(t, due).state; st != "scheduled" {
+		t.Fatalf("the post to publish by its job is %s, want scheduled", st)
+	}
+	step(t, "a post moves to another blog", func() {
+		e := titled("Moving", "Text")
+		e.Blog = other.PublicID
+		w.saved(t, bw, moving, 1, e, app.HowPublish)
+	}, bw.blog.Name, other.Name)
+	step(t, "a post is deleted", func() {
+		if err := w.posts.Delete(t.Context(), w.sess(t, bw), gone); err != nil {
+			t.Fatal(err)
+		}
+	}, bw.blog.Name)
+	step(t, "a post's slug changes", func() {
+		e := titled("Renamed", "Text")
+		e.Slug = "another-slug"
+		w.saved(t, bw, renamed, 1, e, app.HowSave)
+	}, bw.blog.Name)
+	step(t, "the newest post is unpublished", func() {
+		w.saved(t, bw, newest, 1, titled("Newest", "Text"), app.HowUnpublish)
+	}, bw.blog.Name)
+
+	was := modified(t, bw.blog.Name)
+	pw, err := app.NewPublishWorker(w.s, time.Now, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pw.Work(ctx, &river.Job[app.PublishArgs]{Args: app.PublishArgs{Post: post.ID(w.row(t, due).id)}}); err != nil {
+		t.Fatalf("the publish job: %v", err)
+	}
+	if got := modified(t, bw.blog.Name); !got.After(was) {
+		t.Errorf("after a scheduled post is published, Modified = %v, want after %v", got, was)
 	}
 }

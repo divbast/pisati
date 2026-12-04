@@ -147,7 +147,7 @@ func (r *Reading) shown(ctx, limit context.Context, f *readerFrame, rows []postR
 	out := make([]PublicPost, 0, len(rows))
 	for _, row := range rows {
 		if !f.fresh(row.RendererVersion, row.RenderedRole, row.RenderStamp) {
-			d, err := r.redraw(ctx, limit, row.RevisionID)
+			d, err := r.redraw(ctx, limit, f, row.RevisionID)
 			if err != nil {
 				return nil, err
 			}
@@ -244,7 +244,7 @@ func (r *Reading) archiveYears(ctx, limit context.Context, f *readerFrame, rows 
 		title := row.Title
 		if title == "" {
 			if !f.fresh(row.RendererVersion, row.RenderedRole, row.RenderStamp) {
-				d, err := r.redraw(ctx, limit, row.RevisionID)
+				d, err := r.redraw(ctx, limit, f, row.RevisionID)
 				if err != nil {
 					return nil, err
 				}
@@ -270,12 +270,15 @@ func (r *Reading) archiveYears(ctx, limit context.Context, f *readerFrame, rows 
 	return years, nil
 }
 
-// redraw returns the revision rev's render drawn again, through the
-// gate: drawn by this request when no other draws it now, else by the one
-// that does. It waits until limit ends, which StaleRenderLimit after the
-// request began; past it, it is ErrRenderBusy, and the draw goes on for
-// the requests after. It is ctx's error when the request itself ended.
-func (r *Reading) redraw(ctx, limit context.Context, rev int64) (drawnRender, error) {
+// redraw returns the revision rev's render drawn again for f's page,
+// through the gate: the draw running for rev, else one started now. It
+// waits until limit ends, which is StaleRenderLimit after the request
+// began; past it, it is ErrRenderBusy, and the draw goes on for the
+// requests after. A render drawn for a trust other than the one f was read
+// for, as when the writer's role changed meanwhile, is never shown: it is
+// ErrRenderBusy too, and the next request reads the role again. It is
+// ctx's error when the request itself ended.
+func (r *Reading) redraw(ctx, limit context.Context, f *readerFrame, rev int64) (drawnRender, error) {
 	if err := ctx.Err(); err != nil {
 		return drawnRender{}, err
 	}
@@ -283,22 +286,51 @@ func (r *Reading) redraw(ctx, limit context.Context, rev int64) (drawnRender, er
 		return drawnRender{}, ErrRenderBusy
 	}
 	// The draw is shared: a request that ends while it draws, as one whose
-	// reader went away, still finishes it for the others, within the
+	// reader went away, leaves it to finish for the others, within the
 	// renderer's own bounds on one render.
 	d, err := r.gate.do(limit, rev, func() (drawnRender, error) {
 		return r.drawRevision(context.WithoutCancel(ctx), rev)
 	})
-	switch {
-	case ctx.Err() != nil:
-		return drawnRender{}, ctx.Err()
-	case err != nil && errors.Is(err, context.DeadlineExceeded) && limit.Err() != nil:
-		return drawnRender{}, ErrRenderBusy
-	case err != nil:
-		return drawnRender{}, err
-	case limit.Err() != nil:
+	if err != nil {
+		return drawnRender{}, busyOr(ctx, limit, err)
+	}
+	if !f.fresh(int64(render.CurrentVersion), d.cols.role, d.cols.stamp.String()) {
 		return drawnRender{}, ErrRenderBusy
 	}
 	return d, nil
+}
+
+// refreshTexts draws the blog id's texts again and stores them, through
+// the texts gate, as redraw draws a render: shared with the requests
+// asking at the same time, waited for until limit ends, and
+// ErrRenderBusy past it.
+func (r *Reading) refreshTexts(ctx, limit context.Context, id int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if limit.Err() != nil {
+		return ErrRenderBusy
+	}
+	_, err := r.texts.do(limit, id, func() (struct{}, error) {
+		return struct{}{}, r.renderer.refreshBlog(context.WithoutCancel(ctx), id, r.onBlogDraw)
+	})
+	if err != nil {
+		return busyOr(ctx, limit, err)
+	}
+	return nil
+}
+
+// busyOr returns err, which a gate answered, as a request sees it: ctx's
+// error when the request ended; ErrRenderBusy when limit ended first, or
+// no draw may start as Pisati stops; else err.
+func busyOr(ctx, limit context.Context, err error) error {
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, errDrawsClosed), limit.Err() != nil && errors.Is(err, limit.Err()):
+		return ErrRenderBusy
+	}
+	return err
 }
 
 // drawRevision draws the revision id again for its writer's role and the

@@ -8,12 +8,15 @@ import (
 	"fmt"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
 // Delete deletes the post id of the account of s, at once, in one write
 // transaction: the post, and with it, by the database's cascades, its
-// revisions, its working render, its slugs, its tags and its share link.
+// revisions, its working render, its slugs, its tags and its share link;
+// a published one changes its blog's pages, so it records that the blog
+// changed.
 // It returns ownedPost's errors.
 func (p *Posts) Delete(ctx context.Context, s Session, id account.PublicID) error {
 	if err := p.Made(); err != nil {
@@ -30,6 +33,9 @@ func (p *Posts) Delete(ctx context.Context, s Session, id account.PublicID) erro
 		case n != 1:
 			return fmt.Errorf("deleting the post %s, which the transaction read, deleted %d rows, not 1, %s", id, n, bug)
 		}
-		return nil
+		if row.State != post.StateName(post.Published{}) {
+			return nil
+		}
+		return blogsChanged(ctx, q, p.clock(), row.BlogID)
 	})
 }

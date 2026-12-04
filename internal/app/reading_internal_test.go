@@ -11,3 +11,10 @@ import "context"
 func SetOnDraw(r *Reading, f func(context.Context)) {
 	r.onDraw = f
 }
+
+// SetOnBlogDraw has each draw r makes of a blog's stale texts run f once
+// they are drawn, before they are stored: for the tests that count those
+// draws, and that hold one while others ask.
+func SetOnBlogDraw(r *Reading, f func()) {
+	r.onBlogDraw = f
+}

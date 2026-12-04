@@ -157,5 +157,8 @@ func publishScheduled(ctx context.Context, q *storedb.Queries, p post.Post, now 
 	if _, err := q.DeleteShare(ctx, id); err != nil {
 		return fmt.Errorf("a post's share link cannot be deleted from the database: %w", err)
 	}
-	return storeState(ctx, q, id, int64(p.Blog), post.PublishDue(p, now), now)
+	if err := storeState(ctx, q, id, int64(p.Blog), post.PublishDue(p, now), now); err != nil {
+		return err
+	}
+	return blogsChanged(ctx, q, now, int64(p.Blog))
 }

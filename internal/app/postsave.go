@@ -545,6 +545,12 @@ func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sav
 	if err := storeState(ctx, q, w.row.ID, w.placed.target.ID, p1, now); err != nil {
 		return nil, err
 	}
+	_, wasPublished := was.State.(post.Published)
+	if _, published := p1.State.(post.Published); published || wasPublished {
+		if err := blogsChanged(ctx, q, now, w.row.BlogID, w.placed.target.ID); err != nil {
+			return nil, err
+		}
+	}
 	if moving {
 		if err := queueRerender(ctx, tx, p.jobs, RerenderArgs{Scope: RerenderPost, ID: w.row.ID}); err != nil {
 			return nil, err
@@ -669,6 +675,19 @@ func setPostState(ctx context.Context, q *storedb.Queries, id int64, p post.Post
 	case n != 1:
 		return fmt.Errorf("saving the state of the post %s, which the transaction read, changed %d rows, not 1, %s",
 			p.PublicID, n, bug)
+	}
+	return nil
+}
+
+// blogsChanged records that what readers see of each of the blogs ids
+// changed at now, through q: a published post left, joined or changed on
+// their pages, which no time its rows hold may show, so that their pages'
+// Last-Modified never moves back while what they show changes.
+func blogsChanged(ctx context.Context, q *storedb.Queries, now time.Time, ids ...int64) error {
+	for _, id := range ids {
+		if err := q.SetBlogChangedAt(ctx, storedb.SetBlogChangedAtParams{ChangedAt: now.UnixMilli(), ID: id}); err != nil {
+			return fmt.Errorf("when a blog changed cannot be saved in the database: %w", err)
+		}
 	}
 	return nil
 }
