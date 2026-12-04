@@ -385,7 +385,7 @@ func (r *Reading) drawRevision(ctx context.Context, id int64) (drawnRender, erro
 		// What the render was made for, now: a role of the same trust is
 		// the one stored.
 		cols.role = row.WriterRole
-		return setRevisionRender(ctx, q, id, cols, d.at)
+		return setRevisionRender(ctx, q, r.renderer, id, cols, d.at)
 	})
 	if err != nil {
 		return drawnRender{}, err

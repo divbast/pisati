@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 	"unicode"
 
 	"github.com/riverqueue/river"
@@ -501,4 +502,25 @@ func jsonOf(t testing.TB, v any) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// TestRedrawUpdatesThePublicDocument: a rerender that stores a post's
+// public revision again writes its public document again in the same
+// transaction, so the display title search shows follows the page.
+func TestRedrawUpdatesThePublicDocument(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, text("Its first sentence. And more words."), app.HowPublish)
+	pid := w.row(t, id).id
+	exec(t, w.s, `UPDATE search_docs SET title = 'An older title.' WHERE post_id = ? AND audience = 'public'`, pid)
+	synctest.Test(t, func(t *testing.T) {
+		c := newRerenderJobs(t, w.s, w.renderer)
+		queue(t, w.s, c, app.RerenderArgs{Scope: app.RerenderPost, ID: pid})
+		runJobs(t, c, 5*time.Second)
+	})
+	if d, ok := docOf(t, w.s, pid, "public"); !ok || d.title != "Its first sentence." {
+		t.Errorf("after the redraw the public document is %+v (%v), want the title %q", d, ok, "Its first sentence.")
+	}
 }

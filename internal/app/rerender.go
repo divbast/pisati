@@ -17,6 +17,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/jobs"
@@ -399,7 +400,7 @@ func (r *Renderer) rerender(ctx context.Context, a RerenderArgs, retries int) er
 	next, more := nextTry(a, read, revs, blogs)
 	again := false
 	if err := inSQLTx(ctx, r.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
-		n, stale, err := storeRenders(ctx, q, r.fingerprint(), embeds, revs, blogs, r.clock())
+		n, stale, err := storeRenders(ctx, q, r, embeds, revs, blogs, r.clock())
 		if err != nil {
 			return err
 		}
@@ -566,10 +567,12 @@ func (in blogInput) keyOf(fp render.Fingerprint, embeds render.EmbedHosts) blogK
 // transaction. It returns how many it stored, and whether it dropped any
 // whose inputs changed and whose stored render is not fresh for them. A
 // row deleted since is neither. Each revision and blog it stores records
-// that it changed at at.
-func storeRenders(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, embeds render.EmbedHosts,
+// that it changed at at. The renders are keyed by r's fingerprint, and
+// a public revision's search document is written again with r.
+func storeRenders(ctx context.Context, q *storedb.Queries, r *Renderer, embeds render.EmbedHosts,
 	revs []renderedRevision, blogs []renderedBlog, at time.Time,
 ) (int, bool, error) {
+	fp := r.fingerprint()
 	now, err := loadEmbeds(ctx, q)
 	if err != nil {
 		return 0, false, err
@@ -594,7 +597,7 @@ func storeRenders(ctx context.Context, q *storedb.Queries, fp render.Fingerprint
 		// What the render was made for, now: a role of the same trust is
 		// the one stored.
 		rev.cols.role = row.WriterRole
-		if err := setRevisionRender(ctx, q, rev.in.ID, rev.cols, at); err != nil {
+		if err := setRevisionRender(ctx, q, r, rev.in.ID, rev.cols, at); err != nil {
 			return 0, false, err
 		}
 		stored++
@@ -996,16 +999,28 @@ func columnsOf(out render.Output, role account.Role, stamp Stamp) (renderColumns
 
 // setRevisionRender stores c as the render of the revision id, through q,
 // drawn again at at: the pages that show it record that it changed then.
-func setRevisionRender(ctx context.Context, q *storedb.Queries, id int64, c renderColumns, at time.Time) error {
-	if _, err := q.SetRevisionRender(ctx, storedb.SetRevisionRenderParams{
+// A post's public revision drawn again may show another display title
+// or tags, so its public search document is written again, its text
+// taken with r, in the same transaction.
+func setRevisionRender(ctx context.Context, q *storedb.Queries, r *Renderer, id int64, c renderColumns,
+	at time.Time,
+) error {
+	row, err := q.SetRevisionRender(ctx, storedb.SetRevisionRenderParams{
 		Html: c.html, ExcerptHtml: c.excerpt, Summary: c.summary, DisplayTitle: c.title, Tags: c.tags,
 		NeedsMaths: c.maths, NeedsCode: c.code, NeedsStyles: c.styles, FrameOrigins: c.frames, MediaOrigins: c.media,
 		SignatureHidden: c.signatureHidden, MathsFailed: c.mathsFailed, RendererVersion: int64(render.CurrentVersion),
 		RendererFingerprint: c.fingerprint.String(), RenderedRole: c.role, RenderStamp: c.stamp.String(), RenderedAt: at.UnixMilli(), ID: id,
-	}); err != nil {
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("a revision drawn again cannot be stored in the database: %w", err)
 	}
-	return nil
+	if row.Role != post.RolePublic.String() {
+		return nil
+	}
+	return indexPublic(ctx, q, r, row.PostID)
 }
 
 // origins returns list as the database holds them: separated by spaces.

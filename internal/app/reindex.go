@@ -27,18 +27,12 @@ const ReindexBatch = 50
 // refuses.
 type ReindexPart string
 
-// The parts.
-const (
-	// ReindexWords is the words index, rebuilt from the documents as they
-	// are, in one statement: queued when the tokenizer's version alone
-	// differs from the one the index was made with.
-	ReindexWords ReindexPart = "words"
-	// ReindexTexts is every post's documents, written again from the
-	// posts, a batch at a time, after the words index is rebuilt if the
-	// tokenizer's version differs too: queued when the plain text's
-	// version differs, whatever the tokenizer's.
-	ReindexTexts ReindexPart = "texts"
-)
+// ReindexTexts is every post's documents, written again from the posts,
+// a batch at a time: queued when the plain text's version differs from
+// the one the documents were written with. It is the one part: the words
+// index made by another tokenizer is rebuilt as Pisati starts
+// (Renderer.QueueReindex), never by a job.
+const ReindexTexts ReindexPart = "texts"
 
 // ReindexArgs are a reindex job's arguments: its part, and, for texts,
 // After, the ID of the last post the try before it wrote, 0 for the
@@ -58,72 +52,72 @@ func (ReindexArgs) WaitingOnce() {}
 
 // check returns an error, a bug, for arguments no reindex job takes.
 func (a ReindexArgs) check() error {
-	switch a.Part {
-	case ReindexWords:
-		if a.After != 0 {
-			return fmt.Errorf("a reindex job of the words index starts after %d, but it has no batches, %s", a.After, bug)
-		}
-	case ReindexTexts:
-		if a.After < 0 {
-			return fmt.Errorf("a reindex job starts after %d, below every ID, %s", a.After, bug)
-		}
-	default:
+	if a.Part != ReindexTexts {
 		return fmt.Errorf("a reindex job has the part %q, which is none, %s", a.Part, bug)
+	}
+	if a.After < 0 {
+		return fmt.Errorf("a reindex job starts after %d, below every ID, %s", a.After, bug)
 	}
 	return nil
 }
 
-// QueueReindex queues, through j, the job that makes the search indexes
-// again when the database says they were made with another version of
-// the tokenizer (tokenizer.Version) or of the plain text
-// (render.TextVersion) than this Pisati's: the texts part when the text's
-// differs, which covers both, else the words part when the tokenizer's
-// does; and logs which. It queues nothing while both are current, and
-// nothing while the same job waits.
+// QueueReindex makes the search indexes current as Pisati starts, before
+// it serves. When the database says the words index was made by another
+// version of the tokenizer (tokenizer.Version), it rebuilds that index
+// from the documents and records this one, at once, in one transaction:
+// a document's entries must be removed as they were cut, so no document
+// may be written while the index and the tokenizer differ. When the
+// documents were written from another version of the plain text
+// (render.TextVersion), it queues, through j, the job that writes them
+// all again, unless the same job waits. It logs what it did.
 func (r *Renderer) QueueReindex(ctx context.Context, j Jobs) error {
 	return inSQLTx(ctx, r.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
 		state, err := q.SearchState(ctx)
 		if err != nil {
 			return fmt.Errorf("the versions the search indexes were made with cannot be read from the database: %w", err)
 		}
-		var part ReindexPart
-		switch {
-		case state.TextVersion != render.TextVersion:
-			part = ReindexTexts
-		case state.TokenizerVersion != tokenizer.Version:
-			part = ReindexWords
-		default:
+		log := r.log
+		if was := state.TokenizerVersion; was != tokenizer.Version {
+			if err := q.RebuildSearchWords(ctx); err != nil {
+				return fmt.Errorf("the words search index cannot be rebuilt in the database: %w", err)
+			}
+			state.TokenizerVersion = tokenizer.Version
+			if err := q.SetSearchState(ctx, storedb.SetSearchStateParams(state)); err != nil {
+				return fmt.Errorf("the versions the search indexes were made with cannot be saved: %w", err)
+			}
+			ops.add(func(ctx context.Context) {
+				log.InfoContext(ctx, "the words search index was made by another version of Pisati and was rebuilt",
+					"was", was, "tokenizer", int64(tokenizer.Version))
+			})
+		}
+		if state.TextVersion == render.TextVersion {
 			return nil
 		}
 		if j == nil {
 			return errors.New("app.Renderer.QueueReindex was given nothing to queue jobs with, " + bug)
 		}
-		queued, err := j.InsertTx(ctx, tx, ReindexArgs{Part: part})
+		queued, err := j.InsertTx(ctx, tx, ReindexArgs{Part: ReindexTexts})
 		if err != nil {
-			return fmt.Errorf("the job that makes the search indexes again cannot be queued: %w", err)
+			return fmt.Errorf("the job that indexes every post again cannot be queued: %w", err)
 		}
 		if !queued {
 			return nil
 		}
-		log := r.log
+		was := state.TextVersion
 		ops.add(func(ctx context.Context) {
-			log.InfoContext(ctx, "the search indexes were made by another version of Pisati and were queued to be "+
-				"made again", "part", string(part), "tokenizer", state.TokenizerVersion, "text", state.TextVersion)
+			log.InfoContext(ctx, "the search documents were written by another version of Pisati and were queued to "+
+				"be written again", "was", was, "text", int64(render.TextVersion))
 		})
 		return nil
 	})
 }
 
-// ReindexWorker runs reindex jobs. A words job rebuilds the words index
-// from the documents, and records the tokenizer's version, in one
-// transaction. Each try of a texts job, in one transaction, first
-// rebuilds the words index if the tokenizer's version differs from the
-// one recorded, so that the documents' old entries are removed as they
-// were cut; then writes again the documents of at most ReindexBatch
-// posts, those with IDs above its After, in order: each post's writer's
-// document from its working copy, and its public one from its public
-// revision, deleted when it has none. While more may remain it queues the
-// next try; the last records both versions.
+// ReindexWorker runs reindex jobs: each try, in one transaction, writes
+// again the documents of at most ReindexBatch posts, those with IDs above
+// its After, in order: each post's writer's document from its working
+// copy, and its public one from its public revision, deleted when it has
+// none. While more may remain it queues the next try; the last records
+// the plain text's version.
 type ReindexWorker struct {
 	river.WorkerDefaults[ReindexArgs]
 
@@ -147,26 +141,6 @@ func (w *ReindexWorker) Work(ctx context.Context, j *river.Job[ReindexArgs]) err
 		return river.JobCancel(err)
 	}
 	return inSQLTx(ctx, w.r.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
-		state, err := q.SearchState(ctx)
-		if err != nil {
-			return fmt.Errorf("the versions the search indexes were made with cannot be read from the database: %w", err)
-		}
-		if state.TokenizerVersion != tokenizer.Version {
-			if err := q.RebuildSearchWords(ctx); err != nil {
-				return fmt.Errorf("the words search index cannot be rebuilt in the database: %w", err)
-			}
-			state.TokenizerVersion = tokenizer.Version
-			if err := q.SetSearchState(ctx, storedb.SetSearchStateParams(state)); err != nil {
-				return fmt.Errorf("the versions the search indexes were made with cannot be saved: %w", err)
-			}
-		}
-		if a.Part == ReindexWords {
-			log := w.r.log
-			ops.add(func(ctx context.Context) {
-				log.InfoContext(ctx, "the words search index was rebuilt", "tokenizer", int64(tokenizer.Version))
-			})
-			return nil
-		}
 		return w.r.reindexTexts(ctx, tx, q, ops, a)
 	})
 }

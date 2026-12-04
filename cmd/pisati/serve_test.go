@@ -23,6 +23,7 @@ import (
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/testtier"
+	"github.com/divbast/pisati/internal/tokenizer"
 )
 
 func TestServeAndShutdown(t *testing.T) {
@@ -942,4 +943,30 @@ func TestServeRefusesSingleModeWithTwoAccounts(t *testing.T) {
 	if r.code != 1 || !slices.Contains(r.lines(t), want) {
 		t.Errorf("serve in single mode with two accounts: exit %d, stderr %q; want 1 and %q", r.code, r.stderr, want)
 	}
+}
+
+// TestServeKeepsTheSearchIndexesCurrent: a first start on a fresh
+// database, whose search indexes record no version, rebuilds the words
+// index before it serves, recording the tokenizer's version, and leaves
+// the job that indexes every post's text queued, or done.
+func TestServeKeepsTheSearchIndexesCurrent(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	if code := s.serve(t).stop(); code != 0 {
+		t.Fatalf("serve exited %d", code)
+	}
+	withStore(t, s.state, func(db *store.Store) {
+		var words, texts, jobs int
+		if err := db.DB().QueryRowContext(t.Context(), `SELECT tokenizer_version, text_version,
+			(SELECT count(*) FROM river_job WHERE kind = 'reindex') FROM search_state`).Scan(&words, &texts,
+			&jobs); err != nil {
+			t.Fatal(err)
+		}
+		if words != tokenizer.Version {
+			t.Errorf("the words index records the tokenizer %d, want %d", words, tokenizer.Version)
+		}
+		if texts != render.TextVersion && jobs == 0 {
+			t.Errorf("the texts record the version %d, and no reindex job is queued", texts)
+		}
+	})
 }

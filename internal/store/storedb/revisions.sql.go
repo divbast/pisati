@@ -481,7 +481,7 @@ func (q *Queries) RevisionsOfPostFrom(ctx context.Context, arg RevisionsOfPostFr
 	return items, nil
 }
 
-const setRevisionRender = `-- name: SetRevisionRender :execrows
+const setRevisionRender = `-- name: SetRevisionRender :one
 UPDATE revisions
 SET html = ?1, excerpt_html = ?2, summary = ?3,
     display_title = ?4, tags = ?5, needs_maths = ?6,
@@ -491,6 +491,7 @@ SET html = ?1, excerpt_html = ?2, summary = ?3,
     renderer_fingerprint = ?14, rendered_role = ?15, render_stamp = ?16,
     rendered_at = ?17
 WHERE id = ?18
+RETURNING post_id, role
 `
 
 type SetRevisionRenderParams struct {
@@ -514,11 +515,16 @@ type SetRevisionRenderParams struct {
 	ID                  int64
 }
 
+type SetRevisionRenderRow struct {
+	PostID int64
+	Role   string
+}
+
 // SetRevisionRender replaces the render of the revision id, drawn again
-// at rendered_at, and returns how many rows it changed: 1, or 0 when
-// there is no such revision.
-func (q *Queries) SetRevisionRender(ctx context.Context, arg SetRevisionRenderParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setRevisionRender,
+// at rendered_at, and returns its post and its role; no row when there
+// is no such revision.
+func (q *Queries) SetRevisionRender(ctx context.Context, arg SetRevisionRenderParams) (SetRevisionRenderRow, error) {
+	row := q.db.QueryRowContext(ctx, setRevisionRender,
 		arg.Html,
 		arg.ExcerptHtml,
 		arg.Summary,
@@ -538,10 +544,9 @@ func (q *Queries) SetRevisionRender(ctx context.Context, arg SetRevisionRenderPa
 		arg.RenderedAt,
 		arg.ID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	var i SetRevisionRenderRow
+	err := row.Scan(&i.PostID, &i.Role)
+	return i, err
 }
 
 const setRevisionRole = `-- name: SetRevisionRole :execrows

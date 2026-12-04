@@ -135,9 +135,9 @@ func addPublished(t testing.TB, s *store.Store, w writer, body string) int64 {
 }
 
 // TestReindexQueuesNothingWhenCurrent: QueueReindex queues nothing while
-// the indexes were made with this Pisati's tokenizer and text; the words
-// part when only the tokenizer differs; and the texts part, which covers
-// both, whenever the text differs.
+// the texts were indexed by this Pisati's version, whatever the
+// tokenizer's, which it rebuilds itself; and the texts part whenever the
+// text's differs.
 func TestReindexQueuesNothingWhenCurrent(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
@@ -147,7 +147,7 @@ func TestReindexQueuesNothingWhenCurrent(t *testing.T) {
 		want         []app.ReindexArgs
 	}{
 		{tokenizer.Version, render.TextVersion, nil},
-		{tokenizer.Version - 1, render.TextVersion, []app.ReindexArgs{{Part: app.ReindexWords}}},
+		{tokenizer.Version - 1, render.TextVersion, nil},
 		{tokenizer.Version, render.TextVersion - 1, []app.ReindexArgs{{Part: app.ReindexTexts}}},
 		{0, 0, []app.ReindexArgs{{Part: app.ReindexTexts}}},
 	}
@@ -164,39 +164,51 @@ func TestReindexQueuesNothingWhenCurrent(t *testing.T) {
 }
 
 // TestReindexAfterATokenizerChange: an index made by another tokenizer
-// has the words part queued, which rebuilds the words index from the
-// documents and records the tokenizer's version.
+// is rebuilt as Pisati starts, in QueueReindex, before anything writes a
+// document: so a document's old entries are removed as they were cut,
+// and publishing, updating and deleting posts go on working. No job is
+// queued for it, and the tokenizer's version is recorded.
 func TestReindexAfterATokenizerChange(t *testing.T) {
-	testtier.Slow(t)
 	t.Parallel()
-	s, _ := newStore(t)
-	kit := addWriter(t, s, "kit", account.RoleUser, render.MathsOff)
-	pid := addPublished(t, s, kit, "Words of nu")
-	exec(t, s, `INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body) VALUES (?, ?, 'public', 'T', '',
-		'Words of nu')`, pid, kit.blog)
-	exec(t, s, `INSERT INTO search_words (search_words) VALUES ('delete-all')`)
-	if got := foundInBlog(t, s, kit.blog, "nu"); len(got) != 0 {
-		t.Fatalf("the emptied words index found %v", got)
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, titled("Out", "Real words here #Tag"), app.HowPublish)
+	pid, blog := w.row(t, id).id, int64(alice.blog.ID)
+	// The words index as another tokenizer cut the post's document: one
+	// token more than this one cuts.
+	exec(t, w.s, `INSERT INTO search_words (search_words) VALUES ('delete-all')`)
+	exec(t, w.s, `INSERT INTO search_words (rowid, title, tags, body) SELECT id, title, tags, body || ' extra'
+		FROM search_docs WHERE post_id = ?`, pid)
+	setSearchState(t, w.s, tokenizer.Version-1, render.TextVersion)
+
+	j := &queuedJobs{}
+	if err := w.renderer.QueueReindex(t.Context(), j); err != nil {
+		t.Fatalf("QueueReindex: %v", err)
 	}
-	setSearchState(t, s, 0, render.TextVersion)
-	synctest.Test(t, func(t *testing.T) {
-		r, _ := newRenderer(t, s)
-		c := newReindexJobs(t, s, r)
-		if err := r.QueueReindex(t.Context(), c); err != nil {
-			t.Fatalf("QueueReindex: %v", err)
-		}
-		runJobs(t, c, 5*time.Second)
-	})
-	all := reindexJobs(t, s)
-	if len(all) != 1 || all[0].state != "completed" || all[0].args != (app.ReindexArgs{Part: app.ReindexWords}) {
-		t.Errorf("jobs %+v, want one completed words job", all)
+	if got := queuedReindex(j); len(got) != 0 {
+		t.Errorf("queued %+v, want nothing: the words index is rebuilt at once", got)
 	}
-	if got := foundInBlog(t, s, kit.blog, "nu"); len(got) != 1 || got[0] != pid {
-		t.Errorf("the rebuilt words index found %v, want the post %d", got, pid)
-	}
-	if words, texts := searchState(t, s); words != tokenizer.Version || texts != render.TextVersion {
+	if words, texts := searchState(t, w.s); words != tokenizer.Version || texts != render.TextVersion {
 		t.Errorf("the state is (%d, %d), want (%d, %d)", words, texts, tokenizer.Version, render.TextVersion)
 	}
+	w.saved(t, alice, id, 1, titled("Out", "Real words updated #Tag"), app.HowPublish)
+	other := w.create(t, alice, titled("Other", "Real words too"), app.HowPublish)
+	if err := w.posts.Delete(t.Context(), w.sess(t, alice), id); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if got := foundInBlog(t, w.s, blog, "real"); len(got) != 1 || got[0] != w.row(t, other).id {
+		t.Errorf("a search found %v, want the other post alone", got)
+	}
+	for _, word := range []string{"extra", "updated", "here"} {
+		if got := foundInBlog(t, w.s, blog, word); len(got) != 0 {
+			t.Errorf("a search for %q found %v, want nothing", word, got)
+		}
+	}
+	var check string
+	if err := w.s.DB().QueryRowContext(t.Context(), `PRAGMA integrity_check`).Scan(&check); err != nil || check != "ok" {
+		t.Errorf("the database's integrity check: %q, %v", check, err)
+	}
+	exec(t, w.s, `INSERT INTO search_words (search_words, rank) VALUES ('integrity-check', 1)`)
 }
 
 // TestReindexAfterATextChange: an index made from another version of the
@@ -279,8 +291,7 @@ func TestReindexWorkerRefusesBadArguments(t *testing.T) {
 	}
 	for _, a := range []app.ReindexArgs{
 		{},
-		{Part: "other"},
-		{Part: app.ReindexWords, After: 3},
+		{Part: "words"},
 		{Part: app.ReindexTexts, After: -1},
 	} {
 		err := w.Work(t.Context(), &river.Job[app.ReindexArgs]{Args: a})

@@ -700,8 +700,8 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 // deadline. Every command that queues a job builds its Client here, with
 // the real workers, as a Client queues only the kinds it has a worker
 // for. A nil renderer leaves out the jobs of posts, for a command that
-// never queues one, and so never compiles Temml: pisati keys rotate. It queues jobs only until Run is
-// called, as pisati keys rotate's does.
+// never queues one, and so never compiles Temml: pisati keys rotate. It
+// queues jobs only until Run is called, as pisati keys rotate's does.
 func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h Host, log *slog.Logger) (*jobs.Client,
 	error,
 ) {
@@ -727,7 +727,7 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h
 // addPostWorkers registers with workers the workers of the jobs a post's
 // change queues, each of which takes its text with renderer: those that
 // publish scheduled posts, draw posts again, index a post's working copy
-// and make the search indexes again.
+// and write every post's search documents again.
 func addPostWorkers(workers *river.Workers, db *store.Store, renderer *app.Renderer, h Host, log *slog.Logger) error {
 	publish, err := app.NewPublishWorker(db, renderer, h.Clock, log)
 	if err != nil {
