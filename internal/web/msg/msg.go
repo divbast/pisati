@@ -58,13 +58,12 @@ func (l Lang) form(n int) plural.Form {
 	return plural.Cardinal.MatchPlural(l.text().tag(), n, 0, 0, 0, 0)
 }
 
-// SiteName is the site's name, as the header shows it and every page's
-// title ends with it.
+// SiteName is the name a site has until its settings give it another.
 func SiteName(l Lang) string { return l.text().siteName() }
 
-// PageTitle is a page's title: page, the page's own name, and the site's
-// name after it.
-func PageTitle(l Lang, page string) string { return l.text().pageTitle(page) }
+// PageTitle is a page's title: page, the page's own name, and site, the
+// site's name, after it.
+func PageTitle(l Lang, page, site string) string { return l.text().pageTitle(page, site) }
 
 // SkipToContent is the link a keyboard reaches first, which skips the
 // header to the page's content.

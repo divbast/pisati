@@ -340,7 +340,7 @@ func (s *Site) showNewPad(w http.ResponseWriter, r *http.Request, status int, ch
 	}
 	change(&v)
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.renderPad(w, r, status, msg.PageTitle(l, v.heading), padContent(l, v))
+	s.renderPad(w, r, status, v.heading, padContent(l, v))
 }
 
 // editPadPage serves the pad of the post the path names, the account's
@@ -383,7 +383,7 @@ func (s *Site) showPad(w http.ResponseWriter, r *http.Request, status int, chang
 	v.publish, v.unpublish = publishLabels(l, pv)
 	change(&v, pv)
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.renderPad(w, r, status, msg.PageTitle(l, v.heading), padContent(l, v))
+	s.renderPad(w, r, status, v.heading, padContent(l, v))
 }
 
 // titleOf returns the title the pad gives the post pv: its own, else its
@@ -726,5 +726,5 @@ func (s *Site) showConflict(w http.ResponseWriter, r *http.Request, id account.P
 		back: padPath(id),
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, http.StatusConflict, msg.PageTitle(l, msg.TwoVersionsTitle(l)), conflictContent(l, v))
+	s.render(w, r, http.StatusConflict, msg.TwoVersionsTitle(l), conflictContent(l, v))
 }

@@ -65,7 +65,7 @@ func (s *Site) setupPage(w http.ResponseWriter, r *http.Request) {
 // showSetup answers with status and the setup page that v describes.
 func (s *Site) showSetup(w http.ResponseWriter, r *http.Request, status int, v setupView) {
 	l := msg.English
-	s.render(w, r, status, msg.PageTitle(l, msg.SetupTitle(l)), setupForm(l, v))
+	s.render(w, r, status, msg.SetupTitle(l), setupForm(l, v))
 }
 
 // setupPost answers the setup page's form, while it is offered: the token,

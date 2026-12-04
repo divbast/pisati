@@ -25,7 +25,7 @@ func (english) siteName() string { return "Pisati" }
 // tag is the language whose plural rules English's counts take.
 func (english) tag() language.Tag { return language.English }
 
-func (e english) pageTitle(page string) string { return page + " · " + e.siteName() }
+func (english) pageTitle(page, site string) string { return page + " · " + site }
 
 func (english) skipToContent() string       { return "Skip to content" }
 func (english) themeLabel() string          { return "Theme" }

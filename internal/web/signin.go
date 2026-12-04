@@ -134,7 +134,7 @@ func (s *Site) showSignIn(w http.ResponseWriter, r *http.Request, status int, v 
 		v.passkey.autofill, v.passkey.problem = autofill, v.passkeyProblem
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.renderWithPasskey(w, r, status, s.page(r, msg.PageTitle(l, msg.SignInTitle(l))), signInForm(l, v))
+	s.renderWithPasskey(w, r, status, s.page(r, msg.SignInTitle(l)), signInForm(l, v))
 }
 
 // heldBack readies the answer to a sign-in's step that the throttle held
@@ -195,7 +195,7 @@ func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 		redirectTo(w, next.on(codePath))
 	case *app.NeedPasskey:
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-		s.renderWithPasskey(w, r, http.StatusOK, s.page(r, msg.PageTitle(l, msg.ProveTitle(l))),
+		s.renderWithPasskey(w, r, http.StatusOK, s.page(r, msg.ProveTitle(l)),
 			provePasskey(l, signInPasskey(l, next.field())))
 	case *app.WrongCredentials:
 		s.showSignIn(w, r, http.StatusOK, signInView{
@@ -264,7 +264,7 @@ func (s *Site) showCodeWith(w http.ResponseWriter, r *http.Request, status int, 
 			}
 		}
 	}
-	p := s.page(r, msg.PageTitle(l, msg.SecondStepTitle(l)))
+	p := s.page(r, msg.SecondStepTitle(l))
 	if v.passkeys {
 		s.renderWithPasskey(w, r, status, p, codeForm(l, v))
 		return
@@ -430,7 +430,7 @@ func parseSecondCode(s string) (app.SecondCode, bool) {
 func (s *Site) showStartOver(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	s.clearFlow(w, r)
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.StartOverTitle(l)), startOver(l))
+	s.render(w, r, http.StatusOK, msg.StartOverTitle(l), startOver(l))
 }
 
 // finishSignIn answers a sign-in done, whose transaction has ended the

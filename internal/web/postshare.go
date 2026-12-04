@@ -81,7 +81,7 @@ func (s *Site) showShare(w http.ResponseWriter, r *http.Request, status int, lin
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, status, msg.PageTitle(l, msg.ShareTitle(l)), shareContent(l, v))
+	s.render(w, r, status, msg.ShareTitle(l), shareContent(l, v))
 }
 
 // makeShare answers the share page's form: app.Shares.Make makes the

@@ -63,7 +63,7 @@ func (s *Site) linkPage(w http.ResponseWriter, r *http.Request) {
 			"Pisati", v.Purpose))
 		return
 	}
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, title), linkContent(l, title))
+	s.render(w, r, http.StatusOK, title, linkContent(l, title))
 }
 
 // linkPost answers the link page's form: it spends the link, as

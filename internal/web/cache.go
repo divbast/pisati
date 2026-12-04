@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 )
 
@@ -149,6 +150,10 @@ type servedBy struct {
 	staticFiles  bool
 	storeNothing bool
 	hidden       bool
+	// site is the site's settings the request's pages show, once
+	// siteRead says they were read (siteSettings).
+	site     site.Settings
+	siteRead bool
 }
 
 // servedFor returns r's servedBy, and whether r passed through the cache

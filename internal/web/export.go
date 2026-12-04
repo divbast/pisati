@@ -17,7 +17,7 @@ const accountExportPath = "/account/export"
 func (s *Site) exportPage(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.ExportTitle(l)), exportContent(l))
+	s.render(w, r, http.StatusOK, msg.ExportTitle(l), exportContent(l))
 }
 
 // exportPost answers the export page's form: app.Accounts.Export gathers

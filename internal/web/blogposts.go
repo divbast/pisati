@@ -87,7 +87,7 @@ func (s *Site) showBlogPosts(w http.ResponseWriter, r *http.Request, id account.
 		},
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, v.title), blogPostsContent(l, v))
+	s.render(w, r, http.StatusOK, v.title, blogPostsContent(l, v))
 }
 
 // postItemOf returns p as the list shows it, a scheduled time in zone,

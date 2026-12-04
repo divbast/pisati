@@ -50,7 +50,7 @@ func (s *Site) showDelete(w http.ResponseWriter, r *http.Request, status int, pr
 	}
 	l := msg.English
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, status, msg.PageTitle(l, msg.DeleteTitle(l)), deleteContent(l, v))
+	s.render(w, r, status, msg.DeleteTitle(l), deleteContent(l, v))
 }
 
 // deletePost answers the delete page's form: the username typed,
@@ -86,7 +86,7 @@ func (s *Site) deletePost(w http.ResponseWriter, r *http.Request) {
 	expired := s.sessions.Clear()
 	replaceCookie(w.Header(), &expired)
 	w.Header().Set("Clear-Site-Data", clearSiteData)
-	s.render(w, withoutSession(r), http.StatusOK, msg.PageTitle(l, msg.DeletedTitle(l)), deletedContent(l))
+	s.render(w, withoutSession(r), http.StatusOK, msg.DeletedTitle(l), deletedContent(l))
 }
 
 // withoutSession returns r as a request with no session, as SessionFrom

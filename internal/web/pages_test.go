@@ -53,7 +53,7 @@ func TestLoginPage(t *testing.T) {
 	if lang, _ := attr(root, "lang"); lang != "en" {
 		t.Errorf("<html lang=%q>, want en", lang)
 	}
-	if got, want := text(one(t, all(doc, "title"), "titles")), msg.PageTitle(msg.English, msg.SignInTitle(msg.English)); got != want {
+	if got, want := text(one(t, all(doc, "title"), "titles")), msg.PageTitle(msg.English, msg.SignInTitle(msg.English), msg.SiteName(msg.English)); got != want {
 		t.Errorf("title %q, want %q", got, want)
 	}
 	if got := text(one(t, all(doc, "h1"), "headings")); got != msg.SignInTitle(msg.English) {
@@ -316,7 +316,7 @@ func TestNotFoundPage(t *testing.T) {
 		if got := text(one(t, all(doc, "h1"), "headings")); got != msg.NotFoundTitle(msg.English) {
 			t.Errorf("GET %s: heading %q, want %q", target, got, msg.NotFoundTitle(msg.English))
 		}
-		if got, want := text(one(t, all(doc, "title"), "titles")), msg.PageTitle(msg.English, msg.NotFoundTitle(msg.English)); got != want {
+		if got, want := text(one(t, all(doc, "title"), "titles")), msg.PageTitle(msg.English, msg.NotFoundTitle(msg.English), msg.SiteName(msg.English)); got != want {
 			t.Errorf("GET %s: title %q, want %q", target, got, want)
 		}
 		if !strings.Contains(text(doc), msg.NotFoundBody(msg.English)) {

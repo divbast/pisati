@@ -110,7 +110,7 @@ func (s *Site) renderPreview(w http.ResponseWriter, r *http.Request, v app.Previ
 	if title == "" {
 		title = msg.Untitled(l)
 	}
-	p := s.readingPage(r, msg.PageTitle(l, title))
+	p := s.readingPage(r, title)
 	p.blogPage = true
 	if v.Render.Maths {
 		p.styles = append(p.styles, s.maths.stylesheet())

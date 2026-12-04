@@ -648,6 +648,29 @@ func (s *Site) made() {
 	}
 }
 
+// siteSettings returns the site's own settings for the answer to r, read
+// once a request: settings that cannot be read are logged, once, and the
+// defaults stand in for them, on an answer no cache keeps (markPrivate).
+func (s *Site) siteSettings(r *http.Request) site.Settings {
+	served, inPolicy := servedFor(r)
+	if inPolicy && served.siteRead {
+		return served.site
+	}
+	set, err := s.settings.Site(r.Context())
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			s.log.ErrorContext(r.Context(), "the site's settings could not be read, so the page shows the defaults",
+				"error", err)
+		}
+		set = site.DefaultSettings()
+		markPrivate(r)
+	}
+	if inPolicy {
+		served.site, served.siteRead = set, true
+	}
+	return set
+}
+
 // home serves the home page, which shows nothing yet. To a visitor with
 // no session it is a reading page, which any cache may keep, with no
 // Last-Modified: the site's name, which it shows, may change at any time,
@@ -657,17 +680,15 @@ func (s *Site) home(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	if _, signedIn := SessionFrom(r.Context()); signedIn {
 		p := s.page(r, "")
-		p.title = p.siteName
 		s.renderPage(w, r, http.StatusOK, p, home(l, p.siteName))
 		return
 	}
 	p := s.readingPage(r, "")
-	p.title = p.siteName
 	s.renderReading(w, r, p, home(l, p.siteName), time.Time{})
 }
 
 // render answers with status and the page content shows, inside the
-// layout, titled title, as renderPage does.
+// layout, titled title, as page titles it, as renderPage does.
 func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
 	s.renderPage(w, r, status, s.page(r, title), content)
 }
@@ -787,26 +808,23 @@ const (
 	scriptFree
 )
 
-// page returns what the layout shows around the answer to r, titled
-// title, with the site's name and whether it is in Chorus from its
-// settings. Settings that cannot be read are logged, and the page shows
-// the defaults, but no cache keeps it.
-func (s *Site) page(r *http.Request, title string) page {
+// page returns what the layout shows around the answer to r, with the
+// site's name and whether it is in Chorus from its settings
+// (siteSettings): titled heading, the page's own name, with the site's
+// name after it, or the site's name alone for an empty heading.
+func (s *Site) page(r *http.Request, heading string) page {
 	// A path refused is the zero localPath: the home page.
 	next, _ := parseLocalPath(r.URL.RequestURI())
 	_, signedIn := SessionFrom(r.Context())
-	set, err := s.settings.Site(r.Context())
-	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			s.log.ErrorContext(r.Context(), "the site's settings could not be read, so the page shows the defaults",
-				"error", err)
-		}
-		set = site.DefaultSettings()
-		markPrivate(r)
+	set := s.siteSettings(r)
+	l := msg.English
+	title := set.Name.String()
+	if heading != "" {
+		title = msg.PageTitle(l, heading, title)
 	}
 	return page{
 		signedIn:  signedIn,
-		lang:      msg.English,
+		lang:      l,
 		title:     title,
 		theme:     themeOf(r),
 		next:      next,

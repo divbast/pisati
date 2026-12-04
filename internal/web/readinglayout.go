@@ -82,12 +82,12 @@ func cardTime(t time.Time) string {
 }
 
 // readingPage returns what readingLayout shows around the answer to r,
-// titled title, as page does, and has the response load no script:
+// titled from heading as page titles it, and has the response load no script:
 // its policy then names no nonce (httpx.CSP.NoScript), so that a shared
 // cache may keep it. In dev mode, where Vite's client runs on every page
 // with the nonce, no cache keeps it.
-func (s *Site) readingPage(r *http.Request, title string) page {
-	p := s.page(r, title)
+func (s *Site) readingPage(r *http.Request, heading string) page {
+	p := s.page(r, heading)
 	p.layout = scriptFree
 	httpx.WithCSP(r.Context(), (*httpx.CSP).NoScript)
 	return p

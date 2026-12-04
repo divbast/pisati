@@ -150,7 +150,7 @@ func (s *Site) signupPage(w http.ResponseWriter, r *http.Request) {
 // showSignup answers with status and the sign-up page that v describes.
 func (s *Site) showSignup(w http.ResponseWriter, r *http.Request, status int, v signupView) {
 	l := msg.English
-	s.render(w, r, status, msg.PageTitle(l, msg.SignupTitle(l)), signupContent(l, v))
+	s.render(w, r, status, msg.SignupTitle(l), signupContent(l, v))
 }
 
 // signupPost answers the sign-up page's form: the username and the note,
@@ -243,7 +243,7 @@ func (s *Site) invitePage(w http.ResponseWriter, r *http.Request) {
 // field as v says.
 func (s *Site) showInvite(w http.ResponseWriter, r *http.Request, status int, v usernameView) {
 	l := msg.English
-	s.render(w, r, status, msg.PageTitle(l, msg.InviteTitle(l)), inviteContent(l, v, s.oidc.Name()))
+	s.render(w, r, status, msg.InviteTitle(l), inviteContent(l, v, s.oidc.Name()))
 }
 
 // invitePost answers an invite's form: the username, trimmed of the space

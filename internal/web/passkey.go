@@ -527,7 +527,7 @@ func (s *Site) showAddPasskey(w http.ResponseWriter, r *http.Request, v passkeyV
 	l := msg.English
 	form := makePasskey(msg.EnrolPasskeyButton(l))
 	form.named, form.nameProblem, form.problem = true, v.nameProblem, v.problem
-	s.renderWithPasskey(w, r, http.StatusOK, s.page(r, msg.PageTitle(l, msg.AddPasskeyButton(l))), addPasskeyContent(l, form))
+	s.renderWithPasskey(w, r, http.StatusOK, s.page(r, msg.AddPasskeyButton(l)), addPasskeyContent(l, form))
 }
 
 // renamePasskey answers the form that renames the passkey its path names

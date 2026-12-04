@@ -226,6 +226,62 @@ func TestNotFoundHasNoScriptAndIsStillCacheable(t *testing.T) {
 	if got := w.Header().Get("X-Robots-Tag"); got != robotsHidden {
 		t.Errorf("a 404, signed in: X-Robots-Tag %q, want %q", got, robotsHidden)
 	}
+
+	// A static file's miss runs no script, signed in too, so its page
+	// loads none its policy would refuse.
+	w = p.do(request{target: "/static/maths/none/none.css", cookies: []*http.Cookie{signedIn}})
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("a static file's miss, signed in: %d", w.Code)
+	}
+	wantCache(t, w, noStore, "a static file's miss, signed in")
+	wantNoScript(t, w, "a static file's miss, signed in")
+}
+
+// TestSettingsOutageLogsOnce: while the site's settings cannot be read, a
+// page shows the defaults, no cache keeps it, and the failure is logged
+// once a request, however many times the request draws a page.
+func TestSettingsOutageLogsOnce(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	signedIn := p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)
+	p.exec(hide("site_settings"))
+	// The export page draws its page, then fails to read its notices, and
+	// draws the 500 page.
+	p.exec(hide("notices"))
+	logged := func() int {
+		n := 0
+		for _, rec := range p.records() {
+			if rec["msg"] == "the site's settings could not be read, so the page shows the defaults" {
+				n++
+			}
+		}
+		return n
+	}
+	for _, tt := range []struct {
+		name   string
+		req    request
+		status int
+	}{
+		{name: "a 404", req: request{target: "/nothing-here"}, status: http.StatusNotFound},
+		{
+			name: "the export page", req: request{target: "/account/export", cookies: []*http.Cookie{signedIn}},
+			status: http.StatusInternalServerError,
+		},
+	} {
+		before := logged()
+		w := p.do(tt.req)
+		if w.Code != tt.status {
+			t.Errorf("%s: %d, want %d", tt.name, w.Code, tt.status)
+		}
+		wantCache(t, w, noStore, tt.name)
+		if !strings.Contains(w.Body.String(), msg.SiteName(msg.English)) {
+			t.Errorf("%s: the page does not show the default name", tt.name)
+		}
+		if n := logged() - before; n != 1 {
+			t.Errorf("%s: the outage was logged %d times, want once", tt.name, n)
+		}
+	}
 }
 
 func TestCachePolicyBySurface(t *testing.T) {
@@ -468,7 +524,8 @@ func TestMetaIsWrittenOnlyWhenSet(t *testing.T) {
 	}
 	website := web.ReadingMeta{
 		Canonical: origin + "/uma/",
-		Card:      web.ReadingCard{Kind: "website", Title: "Uma", Description: "Notes.", URL: origin + "/uma/"},
+		// A card with no description writes none.
+		Card: web.ReadingCard{Kind: "website", Title: "Uma", URL: origin + "/uma/"},
 	}
 	p := newPisati(t, options{})
 	p.testRoutes(func(mux *http.ServeMux) {
@@ -505,7 +562,6 @@ func TestMetaIsWrittenOnlyWhenSet(t *testing.T) {
 			want: []string{
 				"link canonical   " + origin + "/uma/",
 				"meta og:title Uma",
-				"meta og:description Notes.",
 				"meta og:url " + origin + "/uma/",
 				"meta og:site_name Pisati",
 				"meta og:type website",
@@ -589,6 +645,22 @@ func TestBothLayoutsShowTheSitesName(t *testing.T) {
 	p := newPisati(t, options{})
 	const name = "Riverside Notes"
 	p.changeSite(func(s *sitecfg.Settings) { s.Name = siteName(t, name) })
+
+	en := msg.English
+	for _, tt := range []struct {
+		target string
+		status int
+		want   string
+	}{
+		{target: "/login", status: http.StatusOK, want: msg.PageTitle(en, msg.SignInTitle(en), name)},
+		{target: "/nothing-here", status: http.StatusNotFound, want: msg.PageTitle(en, msg.NotFoundTitle(en), name)},
+		{target: "/", status: http.StatusOK, want: name},
+	} {
+		_, doc := p.page(tt.target, tt.status)
+		if got := text(one(t, all(doc, "title"), "titles")); got != tt.want {
+			t.Errorf("%s: the title is %q, want %q", tt.target, got, tt.want)
+		}
+	}
 
 	_, doc := p.page("/login", http.StatusOK)
 	header := one(t, byAttr(doc, "a", "class", "site-name"), "the site's name in the header")

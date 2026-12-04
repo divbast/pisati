@@ -70,7 +70,7 @@ templ readingLayout(p page) {
 				if len(p.meta.ownerLinks) > 0 {
 					<ul class="owner-links">
 						for _, l := range p.meta.ownerLinks {
-							<li><a href={ templ.SafeURL(l.href) }>{ l.text }</a></li>
+							<li><a href={ l.href }>{ l.text }</a></li>
 						}
 					</ul>
 				}
@@ -87,20 +87,23 @@ templ readingLayout(p page) {
 
 // metaTags are the page's meta, each only when it is set: its canonical
 // address, its description, a link to each of its feeds, and its preview
-// card, as Open Graph reads one, with a post's dates.
+// card, as Open Graph reads one, with its description and a post's dates
+// when it has them.
 templ metaTags(p page) {
 	if p.meta.canonical != "" {
-		<link rel="canonical" href={ templ.SafeURL(p.meta.canonical) }/>
+		<link rel="canonical" href={ p.meta.canonical }/>
 	}
 	for _, f := range p.meta.feeds {
-		<link rel="alternate" type={ f.mime } title={ f.title } href={ templ.SafeURL(f.href) }/>
+		<link rel="alternate" type={ f.mime } title={ f.title } href={ f.href }/>
 	}
 	if p.meta.description != "" {
 		<meta name="description" content={ p.meta.description }/>
 	}
 	if c := p.meta.card; c.kind != cardNone {
 		<meta property="og:title" content={ c.title }/>
-		<meta property="og:description" content={ c.description }/>
+		if c.description != "" {
+			<meta property="og:description" content={ c.description }/>
+		}
 		<meta property="og:url" content={ c.url }/>
 		<meta property="og:site_name" content={ p.siteName }/>
 		<meta property="og:type" content={ c.kind.String() }/>

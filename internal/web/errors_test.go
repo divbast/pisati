@@ -115,7 +115,7 @@ func TestWriteErrorExhaustive(t *testing.T) {
 				if got := text(one(t, all(doc, "h1"), "headings")); got != tt.heading {
 					t.Errorf("heading %q, want %q", got, tt.heading)
 				}
-				if got, want := text(one(t, all(doc, "title"), "titles")), msg.PageTitle(en, tt.heading); got != want {
+				if got, want := text(one(t, all(doc, "title"), "titles")), msg.PageTitle(en, tt.heading, msg.SiteName(en)); got != want {
 					t.Errorf("title %q, want %q", got, want)
 				}
 				if !strings.Contains(text(doc), tt.body) {

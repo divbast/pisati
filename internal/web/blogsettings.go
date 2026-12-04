@@ -126,7 +126,7 @@ func (s *Site) showSettings(w http.ResponseWriter, r *http.Request, change func(
 	change(&v)
 	l := msg.English
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.BlogSettingsTitle(l, v.heading)), settingsContent(l, v))
+	s.render(w, r, http.StatusOK, msg.BlogSettingsTitle(l, v.heading), settingsContent(l, v))
 }
 
 // saveBlogSettings answers the settings form: every field goes to

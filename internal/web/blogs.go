@@ -129,7 +129,7 @@ func (s *Site) renderBlogs(w http.ResponseWriter, r *http.Request, list []app.Bl
 			count: msg.BlogPostCount(l, b.Posts), posts: blogHref(b.PublicID, ""), settings: blogHref(b.PublicID, "/settings"),
 		})
 	}
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.BlogsTitle(l)), blogsContent(l, v))
+	s.render(w, r, http.StatusOK, msg.BlogsTitle(l), blogsContent(l, v))
 }
 
 // makeBlog answers the blogs page's form: the name typed goes to

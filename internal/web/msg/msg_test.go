@@ -177,8 +177,8 @@ func TestEnglishIsTheZeroLang(t *testing.T) {
 func TestPageTitle(t *testing.T) {
 	t.Parallel()
 
-	if got, want := msg.PageTitle(msg.English, "Sign in"), "Sign in · Pisati"; got != want {
-		t.Errorf("PageTitle(English, %q) = %q, want %q", "Sign in", got, want)
+	if got, want := msg.PageTitle(msg.English, "Sign in", "Riverside"), "Sign in · Riverside"; got != want {
+		t.Errorf("PageTitle(English, %q, %q) = %q, want %q", "Sign in", "Riverside", got, want)
 	}
 }
 

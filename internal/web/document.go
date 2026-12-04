@@ -30,7 +30,9 @@ func etagOf(body []byte) string {
 // to a request that already holds it, by If-None-Match, or by
 // If-Modified-Since when it sends no If-None-Match; and the headers alone
 // to a HEAD. Whether a cache may keep it is the cache policy's to decide,
-// a 304 as the 200 it stands for.
+// a 304 as the 200 it stands for. ServeContent answers a Range request
+// with 206 and a part of body, which the policy's table keeps from every
+// cache, as any status but 200, 304 and 404.
 func (s *Site) serveDocument(w http.ResponseWriter, r *http.Request, body []byte, contentType string, modified time.Time) {
 	h := w.Header()
 	h.Set("Content-Type", contentType)
