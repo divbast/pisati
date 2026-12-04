@@ -358,7 +358,7 @@ func TestNewSiteRefuses(t *testing.T) {
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
 		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links", "Setup",
-		"Signups", "Invites",
+		"Signups", "Invites", "Started",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup", "Limiters.Invites"}
 	site, err := web.NewSite(web.Deps{})

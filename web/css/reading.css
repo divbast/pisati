@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee> */
+
+/*
+ * A reading page's own parts: the header, with the site bar a site in
+ * Chorus shows, the theme switch and the owner's links, and the footer
+ * that names the site. Each sits outside the blog's frame and above it,
+ * as the preview bar does, so nothing a blog's CSS draws covers them.
+ */
+@layer layout {
+  @scope (:root) to (.post-body > *, .blog-description > *, .post-signature > *) {
+    .reading-header,
+    .site-footer {
+      position: relative;
+      z-index: 1;
+    }
+  }
+}
+
+@layer components {
+  @scope (:root) to (.post-body > *, .blog-description > *, .post-signature > *) {
+    /*
+     * The site bar is one slim row: the site's name at the start, and the
+     * link to sign in, or to the account, after it.
+     */
+    .site-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-xs);
+      align-items: baseline;
+    }
+
+    /* The owner's links are one row of plain links, which wraps. */
+    .owner-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-xs);
+      padding: 0;
+      margin: 0;
+      list-style: none;
+    }
+
+    /* The footer is quiet: small text, the page's colour. */
+    .site-footer {
+      font-size: var(--step--1);
+    }
+  }
+}

@@ -12,12 +12,14 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/a-h/templ"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/telemetry"
@@ -238,6 +240,8 @@ type Site struct {
 	oidc *app.OIDC
 	// ways is how the site lets an account sign in.
 	ways app.SignInWays
+	// started is when this Pisati started, in UTC.
+	started time.Time
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -351,6 +355,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Shares.Made() != nil {
 		missing("Shares", "Shares that app.NewShares made")
 	}
+	if d.Started.IsZero() {
+		missing("Started", "when this Pisati started (the zero time)")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -365,6 +372,7 @@ func NewSite(d Deps) (*Site, error) {
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
+		started: d.Started.UTC(),
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
@@ -640,10 +648,22 @@ func (s *Site) made() {
 	}
 }
 
-// home serves the home page, which shows nothing yet.
+// home serves the home page, which shows nothing yet. To a visitor with
+// no session it is a reading page, which any cache may keep, with no
+// Last-Modified: the site's name, which it shows, may change at any time,
+// and its ETag follows it. A session's is the site's layout, which offers
+// to sign out.
 func (s *Site) home(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
-	s.render(w, r, http.StatusOK, msg.SiteName(l), home(l))
+	if _, signedIn := SessionFrom(r.Context()); signedIn {
+		p := s.page(r, "")
+		p.title = p.siteName
+		s.renderPage(w, r, http.StatusOK, p, home(l, p.siteName))
+		return
+	}
+	p := s.readingPage(r, "")
+	p.title = p.siteName
+	s.renderReading(w, r, p, home(l, p.siteName), time.Time{})
 }
 
 // render answers with status and the page content shows, inside the
@@ -672,32 +692,24 @@ func (s *Site) renderSettingPassword(w http.ResponseWriter, r *http.Request, sta
 }
 
 // renderPage answers with status and the page content shows, inside the
-// layout p describes, with the notices of an account page, as withNotices
+// layout p names and describes, with the notices of an account page, as withNotices
 // gives them: a failure to read them is answered as serverError does. It renders the page whole before it writes
 // anything, so that a failure to render is answered 500 rather than sent
 // as half a page. A failure is logged, but for a request whose client
 // has gone.
 func (s *Site) renderPage(w http.ResponseWriter, r *http.Request, status int, p page, content templ.Component) {
-	ctx := r.Context()
 	if err := s.withNotices(r, status, &p); err != nil {
 		// The 500 page reads no notices, as withNotices reads them for a
 		// success alone.
 		s.serverError(w, r, err)
 		return
 	}
-	if nonce, ok := httpx.Nonce(ctx); ok {
-		ctx = templ.WithNonce(ctx, nonce)
-	}
 	var b bytes.Buffer
-	//nolint:contextcheck // templ's generated components take their context from Render, which this call passes; contextcheck reads the closures they are built from as functions that drop it
-	if err := layout(p).Render(templ.WithChildren(ctx, content), &b); err != nil {
-		if !errors.Is(err, context.Canceled) {
-			s.log.ErrorContext(ctx, "page not rendered, so the request was answered with status 500", "error", err)
-		}
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	if err := s.draw(r.Context(), p, content, &b); err != nil {
+		s.drawFailed(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Type", htmlType)
 	w.WriteHeader(status)
 	//nolint:errcheck // a failed write means the client has gone, and nothing is left to answer it
 	w.Write(b.Bytes())
@@ -731,6 +743,15 @@ type page struct {
 	styles   []asset
 	relMe    string
 	blogPage bool
+	// layout is the layout the page is drawn in: layout, or readingLayout
+	// for a page readingPage made.
+	layout pageLayout
+	// siteName is the site's name, from its settings; chorus whether the
+	// site is in Chorus, when a reading page shows the site bar.
+	siteName string
+	chorus   bool
+	// meta is a reading page's meta, which readingLayout writes.
+	meta pageMeta
 	// notices are the notices the page shows at the top of its content,
 	// as withNotices gives them: none on a page that is not the account's.
 	notices []noticeItem
@@ -754,12 +775,35 @@ func assetOf(tagOf func() (AssetTag, bool)) asset {
 	return asset{url: tag.URL(), integrity: integrity, crossOrigin: tag.CrossOrigin()}
 }
 
+// pageLayout is the layout a page is drawn in. The zero pageLayout is
+// siteLayout.
+type pageLayout uint8
+
+// The layouts.
+const (
+	// siteLayout is layout, with the site's script.
+	siteLayout pageLayout = iota
+	// scriptFree is readingLayout, which loads no script.
+	scriptFree
+)
+
 // page returns what the layout shows around the answer to r, titled
-// title.
+// title, with the site's name and whether it is in Chorus from its
+// settings. Settings that cannot be read are logged, and the page shows
+// the defaults, but no cache keeps it.
 func (s *Site) page(r *http.Request, title string) page {
 	// A path refused is the zero localPath: the home page.
 	next, _ := parseLocalPath(r.URL.RequestURI())
 	_, signedIn := SessionFrom(r.Context())
+	set, err := s.settings.Site(r.Context())
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			s.log.ErrorContext(r.Context(), "the site's settings could not be read, so the page shows the defaults",
+				"error", err)
+		}
+		set = site.DefaultSettings()
+		markPrivate(r)
+	}
 	return page{
 		signedIn:  signedIn,
 		lang:      msg.English,
@@ -769,5 +813,7 @@ func (s *Site) page(r *http.Request, title string) page {
 		style:     assetOf(s.assets.StyleTag),
 		script:    assetOf(s.assets.ScriptTag),
 		devClient: assetOf(s.assets.DevClient),
+		siteName:  set.Name.String(),
+		chorus:    set.Chorus == site.On,
 	}
 }

@@ -974,3 +974,8 @@ func (english) restoreButton() string             { return "Restore this version
 func (english) restoreHint() string {
 	return "Restoring puts this text in the editor. Nothing changes for readers until you publish."
 }
+
+func (english) poweredFooter(site string) string { return "Published on " + site }
+func (english) landingSignIn() string            { return "Sign in" }
+func (english) siteBarAccount() string           { return "Your account" }
+func (english) siteBarLabel() string             { return "Site" }

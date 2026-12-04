@@ -22,6 +22,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -128,6 +129,9 @@ type options struct {
 	// passes the site's. When oidc gives the site a fake provider, that one
 	// is, and linked is not looked at.
 	linked config.OIDC
+	// build is the front end's build the site loads, build(manifest) when
+	// nil.
+	build fstest.MapFS
 	// notSetUp gives the site no setup token, so that, with no owner set
 	// up, its pages say it is not set up yet. Every other site is given
 	// the token setupTyped spells, with which its pages serve while it has
@@ -163,7 +167,10 @@ func newPisati(t testing.TB, o options) *pisati {
 		o.clock = time.Now
 	}
 	base := baseURL(t, o.base)
-	assets, err := web.NewAssets(t.Context(), build(manifest), base, o.dev)
+	if o.build == nil {
+		o.build = build(manifest)
+	}
+	assets, err := web.NewAssets(t.Context(), o.build, base, o.dev)
 	if err != nil {
 		t.Fatalf("NewAssets: %v", err)
 	}
@@ -322,6 +329,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
+		Started: o.clock(),
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)

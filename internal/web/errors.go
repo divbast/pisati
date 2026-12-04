@@ -112,10 +112,19 @@ func (s *Site) serverError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // problem answers with status and the page that says heading and body,
-// with a link home.
+// with a link home. A 404 to a visitor with no session is a reading page,
+// which any cache may keep, so it loads no script (readingPage); every
+// other is the site's layout.
 func (s *Site) problem(w http.ResponseWriter, r *http.Request, status int, heading, body string) {
 	l := msg.English
-	s.render(w, r, status, msg.PageTitle(l, heading), problemContent(l, heading, body))
+	title := msg.PageTitle(l, heading)
+	var p page
+	if _, signedIn := SessionFrom(r.Context()); status == http.StatusNotFound && !signedIn {
+		p = s.readingPage(r, title)
+	} else {
+		p = s.page(r, title)
+	}
+	s.renderPage(w, r, status, p, problemContent(l, heading, body))
 }
 
 // redirectToSignIn sends r to sign in: 303 See Other to the sign-in page,

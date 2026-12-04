@@ -91,8 +91,10 @@ func (s *Site) deadShare(w http.ResponseWriter, r *http.Request) {
 	s.problem(w, r, http.StatusNotFound, msg.DeadLinkTitle(l), msg.ShareDeadBody(l))
 }
 
-// renderPreview answers with v in its blog's layout, its response's
-// policies widened for what it shows, as widenFor does: the blog's CSS
+// renderPreview answers with v in its blog's layout, inside the reading
+// layout, as its readers will see it once it is published, so the two
+// can't drift apart, with no script; its response's policies widened for
+// what it shows, as widenFor does: the blog's CSS
 // file, and the maths stylesheet when the post draws maths, are linked
 // after Pisati's own.
 func (s *Site) renderPreview(w http.ResponseWriter, r *http.Request, v app.Preview) {
@@ -108,7 +110,7 @@ func (s *Site) renderPreview(w http.ResponseWriter, r *http.Request, v app.Previ
 	if title == "" {
 		title = msg.Untitled(l)
 	}
-	p := s.page(r, msg.PageTitle(l, title))
+	p := s.readingPage(r, msg.PageTitle(l, title))
 	p.blogPage = true
 	if v.Render.Maths {
 		p.styles = append(p.styles, s.maths.stylesheet())

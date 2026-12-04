@@ -82,7 +82,7 @@ templ layout(p page) {
 		>
 			<a class="skip-link visually-hidden" href="#main">{ msg.SkipToContent(p.lang) }</a>
 			<header class="site-header">
-				<a class="site-name" href="/">{ msg.SiteName(p.lang) }</a>
+				<a class="site-name" href="/">{ p.siteName }</a>
 				@themeForm(p)
 				if p.signedIn {
 					<form class="sign-out" method="post" action={ signOutPath }>
@@ -128,9 +128,10 @@ templ themeButton(p page, t theme, icon icons.Icon, label string) {
 	</button>
 }
 
-// home is the home page, which has nothing to show yet.
-templ home(l msg.Lang) {
-	<h1>{ msg.SiteName(l) }</h1>
+// home is the home page of the site named name, which has nothing to
+// show yet.
+templ home(l msg.Lang, name string) {
+	<h1>{ name }</h1>
 	<p>{ msg.HomeBody(l) }</p>
 	<p><a href="/login">{ msg.SignInLink(l) }</a></p>
 }

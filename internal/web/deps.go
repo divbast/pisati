@@ -5,6 +5,7 @@ package web
 
 import (
 	"log/slog"
+	"time"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
@@ -39,7 +40,7 @@ import (
 //     as main gives it with the default settings, or nil, for a site with
 //     none, whose pages then offer no provider.
 //
-// OIDC is the one that may be left empty.
+// OIDC is the one that may be left empty. Started is required as well.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
@@ -73,6 +74,9 @@ type Deps struct {
 	// built with: while it lets no password sign in, no page offers or
 	// takes one.
 	Ways app.SignInWays
+	// Started is when this Pisati started, from main's clock: the oldest
+	// a page's Last-Modified may be, for the pages no use case gives one.
+	Started time.Time
 }
 
 // Limiters are the per-IP limiters of the account pages, each a Limiter

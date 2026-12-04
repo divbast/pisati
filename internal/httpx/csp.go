@@ -23,8 +23,8 @@ const cspHeader = "Content-Security-Policy"
 // in one line, with the response's nonce as <n>, and with
 // upgrade-insecure-requests at the end over https. A handler widens its
 // own response's policy through WithCSP, and only in the ways CSP's
-// methods allow, none of which touches script-src: a script runs only
-// with the nonce whatever a handler does. Nothing it allows outlasts the
+// methods allow, none of which widens script-src: a script runs only
+// with the nonce whatever a handler does, and NoScript lets none run. Nothing it allows outlasts the
 // one response. The only other widening is dev mode's, which
 // SecurityHeaders makes for the Vite dev server.
 //
@@ -48,6 +48,18 @@ type CSP struct {
 // hot-update WebSocket's. Both are empty outside dev mode.
 type devServer struct {
 	origin, socket string
+}
+
+// NoScript allows no script at all: script-src 'none', and the policy
+// names no nonce, so the response may be kept by a shared cache without
+// handing one visitor's nonce to the next. Nonce then gives none. It is
+// the one change of a policy that narrows it. In dev mode it does
+// nothing, as Vite's client runs on every page with the nonce.
+func (c *CSP) NoScript() {
+	if c.dev.origin != "" {
+		return
+	}
+	c.nonce = ""
 }
 
 // AllowStyleAttributes allows style attributes, as a rich post's HTML

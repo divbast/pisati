@@ -1461,3 +1461,18 @@ func RestoreButton(l Lang) string { return l.text().restoreButton() }
 // RestoreHint says restoring puts the text in the editor, and that the
 // post's readers see no change until it is published.
 func RestoreHint(l Lang) string { return l.text().restoreHint() }
+
+// PoweredFooter is the footer of a reading page, which names the site,
+// site, and links to its home.
+func PoweredFooter(l Lang, site string) string { return l.text().poweredFooter(site) }
+
+// LandingSignIn is the link to the sign-in page from the site's own
+// parts: the landing page and the site bar.
+func LandingSignIn(l Lang) string { return l.text().landingSignIn() }
+
+// SiteBarAccount is the site bar's link to the account's page, for a
+// visitor who is signed in.
+func SiteBarAccount(l Lang) string { return l.text().siteBarAccount() }
+
+// SiteBarLabel names the site bar, for a screen reader.
+func SiteBarLabel(l Lang) string { return l.text().siteBarLabel() }

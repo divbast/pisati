@@ -836,7 +836,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Posts: uc.posts, Shares: uc.shares,
-		OIDC: uc.oidc, Ways: uc.ways,
+		OIDC: uc.oidc, Ways: uc.ways, Started: h.Clock(),
 	})
 	if err != nil {
 		return nil, err

@@ -146,6 +146,9 @@ var messages = map[string]func(msg.Lang) string{
 	"NoChanges":             msg.NoChanges,
 	"RestoreButton":         msg.RestoreButton,
 	"RestoreHint":           msg.RestoreHint,
+	"LandingSignIn":         msg.LandingSignIn,
+	"SiteBarAccount":        msg.SiteBarAccount,
+	"SiteBarLabel":          msg.SiteBarLabel,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -1109,6 +1112,24 @@ func TestHistoryTextsApproved(t *testing.T) {
 		"NoChanges":         {msg.NoChanges(en), "This version is the same as the current text."},
 		"RestoreButton":     {msg.RestoreButton(en), "Restore this version"},
 		"RestoreHint":       {msg.RestoreHint(en), "Restoring puts this text in the editor. Nothing changes for readers until you publish."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestSiteTextsApproved: the lines of the site's own parts around a
+// reading page, as the approved table words them.
+func TestSiteTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"PoweredFooter":  {msg.PoweredFooter(en, "Riverside"), "Published on Riverside"},
+		"LandingSignIn":  {msg.LandingSignIn(en), "Sign in"},
+		"SiteBarAccount": {msg.SiteBarAccount(en), "Your account"},
+		"SiteBarLabel":   {msg.SiteBarLabel(en), "Site"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

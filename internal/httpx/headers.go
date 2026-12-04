@@ -184,10 +184,10 @@ func devServerOf(base config.BaseURL, dev config.Dev) devServer {
 // Nonce returns the nonce of the response to the request ctx belongs to,
 // which each script element the response sends must carry, and whether
 // there is one: a context that did not pass through SecurityHeaders has
-// none.
+// none, nor does a response whose CSP NoScript changed.
 func Nonce(ctx context.Context) (string, bool) {
 	p, ok := ctx.Value(policyKey{}).(*policy)
-	if !ok {
+	if !ok || p.csp.nonce == "" {
 		return "", false
 	}
 	return p.csp.nonce, true

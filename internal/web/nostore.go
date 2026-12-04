@@ -13,7 +13,7 @@ import "net/http"
 // marks nothing, and changes nothing.
 func storeNothing(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if served, ok := r.Context().Value(servedByKey{}).(*servedBy); ok {
+		if served, ok := servedFor(r); ok {
 			served.storeNothing = true
 		}
 		next.ServeHTTP(w, r)

@@ -107,9 +107,9 @@ func (p *pisati) share(bw blogWriter, id account.PublicID) string {
 }
 
 // previewCSP is the policy of a preview over https, with the parts the
-// post widens as given, and the nonce n.
-func previewCSP(n, font, media, frame, attr string) string {
-	return "default-src 'none'; script-src 'nonce-" + n + "'; style-src 'self'; img-src 'self' https:; font-src 'self'" +
+// post widens as given: it runs no script, and names no nonce.
+func previewCSP(font, media, frame, attr string) string {
+	return "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self' https:; font-src 'self'" +
 		font + "; connect-src 'self'" + media + frame +
 		"; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'" + attr +
 		"; report-uri /_/csp-report; report-to csp; upgrade-insecure-requests"
@@ -171,53 +171,45 @@ func TestPreviewHeaders(t *testing.T) {
 		name   string
 		writer blogWriter
 		text   string
-		csp    func(nonce string) string
+		csp    string
 		perms  string
 		maths  bool
 	}{
 		{
 			name: "a plain post", writer: uma, text: "Hello, *world*.",
-			csp: func(n string) string { return previewCSP(n, "", "", "", "") }, perms: stagePermissions,
+			csp: previewCSP("", "", "", ""), perms: stagePermissions,
 		},
 		{
 			name: "a rich post", writer: tess,
 			text: `<p style="color: red">Red.</p>` + "\n\n" + `<iframe src="https://video.example/v/1"></iframe>` + "\n\n" +
 				`<video src="https://cdn.example/a.mp4"></video>`,
-			csp: func(n string) string {
-				return previewCSP(n, "", "; media-src https:", "; frame-src https:", "; style-src-attr 'unsafe-inline'")
-			},
+			csp:   previewCSP("", "; media-src https:", "; frame-src https:", "; style-src-attr 'unsafe-inline'"),
 			perms: delegatedTo("https://video.example"),
 		},
 		{
 			name: "a safe post with a Vimeo embed", writer: uma,
-			text: `<iframe src="https://player.vimeo.com/video/1" title="A film"></iframe>`,
-			csp: func(n string) string {
-				return previewCSP(n, "", "", "; frame-src https://player.vimeo.com", "")
-			},
+			text:  `<iframe src="https://player.vimeo.com/video/1" title="A film"></iframe>`,
+			csp:   previewCSP("", "", "; frame-src https://player.vimeo.com", ""),
 			perms: delegatedTo("https://player.vimeo.com"),
 		},
 		{
 			name: "a blog whose CSS loads remote fonts", writer: fay, text: "Fonts.",
-			csp: func(n string) string { return previewCSP(n, " https:", "", "", "") }, perms: stagePermissions,
+			csp: previewCSP(" https:", "", "", ""), perms: stagePermissions,
 		},
 		{
 			name: "a safe post with media", writer: uma,
-			text: `<audio src="https://w.soundcloud.com/a.mp3" controls></audio>`,
-			csp: func(n string) string {
-				return previewCSP(n, "", "; media-src https://w.soundcloud.com", "", "")
-			},
+			text:  `<audio src="https://w.soundcloud.com/a.mp3" controls></audio>`,
+			csp:   previewCSP("", "; media-src https://w.soundcloud.com", "", ""),
 			perms: stagePermissions,
 		},
 		{
 			name: "a rich post with styles and no frames", writer: tess, text: `<p style="color: red">Red.</p>`,
-			csp: func(n string) string {
-				return previewCSP(n, "", "", "", "; style-src-attr 'unsafe-inline'")
-			},
+			csp:   previewCSP("", "", "", "; style-src-attr 'unsafe-inline'"),
 			perms: stagePermissions,
 		},
 		{
 			name: "a maths post", writer: mia, text: "Inline $x^2$ maths.",
-			csp: func(n string) string { return previewCSP(n, "", "", "", "") }, perms: stagePermissions, maths: true,
+			csp: previewCSP("", "", "", ""), perms: stagePermissions, maths: true,
 		},
 	}
 	for _, tt := range tests {
@@ -225,7 +217,7 @@ func TestPreviewHeaders(t *testing.T) {
 			id := p.newPost(tt.writer, edit(tt.text), app.HowSave)
 			w, doc := p.page(previewPath(id), http.StatusOK, tt.writer.cookie)
 			wantBlogPage(t, w, tt.name)
-			if got, want := w.Header().Get("Content-Security-Policy"), tt.csp(nonceOf(t, w)); got != want {
+			if got, want := w.Header().Get("Content-Security-Policy"), tt.csp; got != want {
 				t.Errorf("Content-Security-Policy =\n%s\nwant\n%s", got, want)
 			}
 			if got := w.Header().Values("Permissions-Policy"); len(got) != 1 || got[0] != tt.perms {
@@ -296,11 +288,13 @@ func TestPreviewAfterDemotion(t *testing.T) {
 	}
 }
 
-// deadSharePage is the dead share link's page as w answers it, its nonce
-// taken out, which is new for each response.
+// deadSharePage is the dead share link's page as w answers it, which
+// loads no script, so it holds no nonce, new for each response, to take
+// out.
 func deadSharePage(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
-	return strings.ReplaceAll(w.Body.String(), nonceOf(t, w), "")
+	wantNoScript(t, w, "the dead share link's page")
+	return w.Body.String()
 }
 
 // TestSharePageHidesToken: a share link's page is the draft, sent with

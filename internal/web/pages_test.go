@@ -277,8 +277,8 @@ func TestTemplatesEscape(t *testing.T) {
 				t.Fatalf("GET = %d, want 404", w.Code)
 			}
 			doc := parse(t, w)
-			if n := len(all(doc, "script")); n != 1 {
-				t.Errorf("the page has %d scripts, want only its own", n)
+			if n := len(all(doc, "script")); n != 0 {
+				t.Errorf("the page has %d scripts, want none", n)
 			}
 			if n := len(all(doc, "img")); n != 0 {
 				t.Errorf("the page has %d images, made from the request", n)
