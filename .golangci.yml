@@ -63,6 +63,7 @@ linters:
         - generic
         - 'github\.com/divbast/pisati/internal/config\.SecretSource$'
         - 'github\.com/divbast/pisati/internal/jobs\.Outcome$'
+        - 'github\.com/divbast/pisati/internal/core/access\.(Asker|Decision)$'
         - 'github\.com/divbast/pisati/internal/core/auth\.(Verdict|SessionState)$'
         - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|proof|Current)$'
     iface:
