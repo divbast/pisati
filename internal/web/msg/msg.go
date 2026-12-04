@@ -1491,6 +1491,10 @@ func ReaderBy(l Lang, username string) string { return l.text().readerBy(usernam
 // tagged tag.
 func ReaderTagHeading(l Lang, tag string) string { return l.text().readerTagHeading(tag) }
 
+// FeedReadTheRest names the link, in a feed, from an excerpt to the rest of
+// its post.
+func FeedReadTheRest(l Lang) string { return l.text().feedReadTheRest() }
+
 // ReaderFeedTitle is the title of the reader's feeds, of the site named
 // site.
 func ReaderFeedTitle(l Lang, site string) string { return l.text().readerFeedTitle(site) }

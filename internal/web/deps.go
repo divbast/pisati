@@ -43,6 +43,8 @@ import (
 //   - Reader reads the site-wide reader's pages: the newest posts of every
 //     listed blog, which the landing page links to and Chorus shows at the
 //     site's root;
+//   - Feeds writes the Atom and RSS feeds of blogs, tags and the reader;
+//     Sitemaps writes the sitemap and robots.txt;
 //   - Mode is the site's mode, config.Site.Mode: in single mode the one
 //     blog's addresses start at the site's root;
 //   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
@@ -80,6 +82,8 @@ type Deps struct {
 	Shares      *app.Shares
 	Reading     *app.Reading
 	Reader      *app.Reader
+	Feeds       *app.Feeds
+	Sitemaps    *app.Sitemaps
 	Unlocks     *app.Unlocks
 	Mode        site.Mode
 	OIDC        *app.OIDC

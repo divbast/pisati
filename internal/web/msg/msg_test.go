@@ -1158,6 +1158,7 @@ func TestSiteTextsApproved(t *testing.T) {
 		"ReaderIn":         {msg.ReaderIn(en, "Uma's notes"), "in Uma's notes"},
 		"ReaderBy":         {msg.ReaderBy(en, "uma"), "by uma"},
 		"ReaderTagHeading": {msg.ReaderTagHeading(en, "rain"), "Posts tagged #rain"},
+		"FeedReadTheRest":  {msg.FeedReadTheRest(en), "Read the rest"},
 		"ReaderFeedTitle":  {msg.ReaderFeedTitle(en, "Riverside"), "Riverside: new posts"},
 		"SiteBarAccount":   {msg.SiteBarAccount(en), "Your account"},
 		"SiteBarLabel":     {msg.SiteBarLabel(en), "Site"},

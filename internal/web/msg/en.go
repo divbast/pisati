@@ -985,6 +985,7 @@ func (english) readerBy(username string) string  { return "by " + username }
 func (english) readerTagHeading(tag string) string {
 	return "Posts tagged #" + tag
 }
+func (english) feedReadTheRest() string            { return "Read the rest" }
 func (english) readerFeedTitle(site string) string { return site + ": new posts" }
 func (english) siteBarAccount() string             { return "Your account" }
 func (english) siteBarLabel() string               { return "Site" }

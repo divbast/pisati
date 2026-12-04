@@ -250,7 +250,10 @@ type Site struct {
 	read *app.Reading
 	// reader reads the site-wide reader.
 	reader *app.Reader
-	mode   site.Mode
+	// feeds writes the feeds, and sitemaps the sitemap and robots.txt.
+	feeds    *app.Feeds
+	sitemaps *app.Sitemaps
+	mode     site.Mode
 	// patterns are the patterns of the site's own routes, as Route
 	// registered them on mux.
 	patterns []string
@@ -379,6 +382,12 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Reader.Made() != nil {
 		missing("Reader", "Reader that app.NewReader made")
 	}
+	if d.Feeds.Made() != nil {
+		missing("Feeds", "Feeds that app.NewFeeds made")
+	}
+	if d.Sitemaps.Made() != nil {
+		missing("Sitemaps", "Sitemaps that app.NewSitemaps made")
+	}
 	if d.Mode.String() == "" {
 		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
 			"in Pisati", d.Mode))
@@ -400,7 +409,7 @@ func NewSite(d Deps) (*Site, error) {
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
-		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, mode: d.Mode, unlocks: d.Unlocks,
+		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)

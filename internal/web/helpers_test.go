@@ -43,6 +43,7 @@ import (
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/throttle"
 	"github.com/divbast/pisati/internal/web"
+	"github.com/divbast/pisati/internal/web/msg"
 )
 
 // The site's address in every test but those that say otherwise.
@@ -93,6 +94,8 @@ type pisati struct {
 	unlocks  *app.Unlocks
 	reading  *app.Reading
 	reader   *app.Reader
+	feeds    *app.Feeds
+	sitemaps *app.Sitemaps
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
 	authn *passkeytest.Authenticator
@@ -337,6 +340,15 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.reader, err = app.NewReader(app.ReaderDeps{Reading: p.reading, Mode: o.mode}); err != nil {
 		t.Fatalf("NewReader: %v", err)
 	}
+	if p.feeds, err = app.NewFeeds(app.FeedsDeps{
+		Reading: p.reading, Mode: o.mode, Base: base, ReadTheRest: msg.FeedReadTheRest(msg.English),
+		ReaderTitle: func(site string) string { return msg.ReaderFeedTitle(msg.English, site) },
+	}); err != nil {
+		t.Fatalf("NewFeeds: %v", err)
+	}
+	if p.sitemaps, err = app.NewSitemaps(app.SitemapsDeps{Reading: p.reading, Mode: o.mode, Base: base, Log: log}); err != nil {
+		t.Fatalf("NewSitemaps: %v", err)
+	}
 	t.Cleanup(func() {
 		if err := p.reading.Close(context.WithoutCancel(t.Context())); err != nil {
 			t.Errorf("Reading.Close: %v", err)
@@ -361,7 +373,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
-		Started: started, Reading: p.reading, Reader: p.reader, Unlocks: p.unlocks, Mode: o.mode,
+		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
