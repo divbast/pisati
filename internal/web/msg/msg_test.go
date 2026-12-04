@@ -149,6 +149,22 @@ var messages = map[string]func(msg.Lang) string{
 	"LandingSignIn":         msg.LandingSignIn,
 	"SiteBarAccount":        msg.SiteBarAccount,
 	"SiteBarLabel":          msg.SiteBarLabel,
+	"ReadMore":              msg.ReadMore,
+	"PagingLabel":           msg.PagingLabel,
+	"NewerPosts":            msg.NewerPosts,
+	"OlderPosts":            msg.OlderPosts,
+	"NoPostsYet":            msg.NoPostsYet,
+	"ArchiveLink":           msg.ArchiveLink,
+	"ArchiveHeading":        msg.ArchiveHeading,
+	"PreviousInNovel":       msg.PreviousInNovel,
+	"NextInNovel":           msg.NextInNovel,
+	"PostNavLabel":          msg.PostNavLabel,
+	"EditThisPost":          msg.EditThisPost,
+	"OpenPostsList":         msg.OpenPostsList,
+	"BusyTitle":             msg.BusyTitle,
+	"BusyBody":              msg.BusyBody,
+	"SearchLabel":           msg.SearchLabel,
+	"SearchButton":          msg.SearchButton,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -1130,6 +1146,42 @@ func TestSiteTextsApproved(t *testing.T) {
 		"LandingSignIn":  {msg.LandingSignIn(en), "Sign in"},
 		"SiteBarAccount": {msg.SiteBarAccount(en), "Your account"},
 		"SiteBarLabel":   {msg.SiteBarLabel(en), "Site"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestReadingTextsApproved: the lines of a blog's reading pages, and of the page
+// that asks a reader to come back in a moment, as the approved table
+// words them.
+func TestReadingTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"ReadMore":        {msg.ReadMore(en), "Read more"},
+		"ReadMoreOf":      {msg.ReadMoreOf(en, "Rain"), "Read more of \u201cRain\u201d"},
+		"PagingLabel":     {msg.PagingLabel(en), "Pages"},
+		"NewerPosts":      {msg.NewerPosts(en), "Newer posts"},
+		"OlderPosts":      {msg.OlderPosts(en), "Older posts"},
+		"PageNumber":      {msg.PageNumber(en, 2), "Page 2"},
+		"NoPostsYet":      {msg.NoPostsYet(en), "Nothing has been published here yet."},
+		"TagHeading":      {msg.TagHeading(en, "Rain"), "Posts tagged #Rain"},
+		"ArchiveLink":     {msg.ArchiveLink(en), "Archive"},
+		"ArchiveHeading":  {msg.ArchiveHeading(en), "Archive"},
+		"PreviousInNovel": {msg.PreviousInNovel(en), "Previous"},
+		"NextInNovel":     {msg.NextInNovel(en), "Next"},
+		"PostNavLabel":    {msg.PostNavLabel(en), "Previous and next"},
+		"EditThisPost":    {msg.EditThisPost(en), "Edit this post"},
+		"OpenPostsList":   {msg.OpenPostsList(en), "Posts"},
+		"FeedLinkAtom":    {msg.FeedLinkAtom(en, "Notes"), "Notes (Atom)"},
+		"FeedLinkRSS":     {msg.FeedLinkRSS(en, "Notes"), "Notes (RSS)"},
+		"BusyTitle":       {msg.BusyTitle(en), "Try again in a moment"},
+		"BusyBody":        {msg.BusyBody(en), "This page is being prepared. Reload it in a few seconds."},
+		"SearchLabel":     {msg.SearchLabel(en), "Search"},
+		"SearchButton":    {msg.SearchButton(en), "Search"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

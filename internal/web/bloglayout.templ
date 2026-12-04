@@ -6,68 +6,123 @@ package web
 import "github.com/divbast/pisati/internal/web/msg"
 
 // blogPage is a post in its blog's layout, inside the site's: Pisati's
-// preview bar first, outside the blog's frame, then the frame, which
-// holds the blog's area, the one element the blog's CSS reaches into:
-// the blog's header, with its title, description and menu, then the post,
-// with its header, its body, the blog's signature where it follows the
-// post, and its tags. The area carries the blog's language and direction,
-// so nothing in it takes the page's, and nothing in it says anything of
-// the reader but the scheme a reader with no theme of their own sees.
+// preview bar first, outside the blog's frame, then the frame, holding
+// the post (postArticle).
 templ blogPage(l msg.Lang, v blogView) {
 	@previewBar(l, v)
+	@blogFrame(l, v.frame) {
+		@postArticle(l, v.post)
+	}
+}
+
+// blogFrame is a blog's frame around what a page of it shows, children:
+// the frame holds the blog's area, the one element the blog's CSS reaches
+// into, and the area holds the blog's header, then children. The area
+// carries the blog's language and direction, so nothing in it takes the
+// page's, and nothing in it says anything of the reader but the scheme a
+// reader with no theme of their own sees.
+templ blogFrame(l msg.Lang, f frameView) {
 	<div class="blog-frame">
 		<div
-			class={ v.area }
-			lang={ v.lang }
-			dir={ v.dir }
-			if v.scheme != "" {
-				data-scheme={ v.scheme }
+			class={ f.area }
+			lang={ f.lang }
+			dir={ f.dir }
+			if f.scheme != "" {
+				data-scheme={ f.scheme }
 			}
 		>
-			<header class="blog-header">
-				<p class="blog-title"><a href={ templ.SafeURL("/" + v.name + "/") }>{ v.title }</a></p>
-				if !v.description.IsZero() {
-					<p class="blog-description">
-						@storedHTML(v.description)
-					</p>
-				}
-				if len(v.menu) > 0 {
-					<nav class="blog-menu">
-						<ul>
-							for _, m := range v.menu {
-								<li><a href={ templ.SafeURL(m.href) }>{ m.title }</a></li>
-							}
-						</ul>
-					</nav>
-				}
-			</header>
-			<article class={ v.postClass } lang={ v.postLang } dir={ v.postDir }>
-				<header class="post-header">
-					if v.postTitle != "" {
-						<h1 class="post-title">{ v.postTitle }</h1>
-					} else {
-						<h1 class="post-title visually-hidden">{ msg.Untitled(l) }</h1>
-					}
-					if v.date != "" {
-						<p class="post-date"><time datetime={ v.datetime }>{ v.date }</time></p>
-					}
-				</header>
-				<div class="post-body">
-					@storedHTML(v.body)
-				</div>
-				if !v.signature.IsZero() {
-					<div class="post-signature">
-						@storedHTML(v.signature)
-					</div>
-				}
-				if len(v.tags) > 0 {
-					<ul class="post-tags">
-						for _, t := range v.tags {
-							<li><a class="hashtag" href={ templ.SafeURL(t.href) }>{ t.written }</a></li>
-						}
-					</ul>
-				}
-			</article>
+			@blogHeader(l, f)
+			{ children... }
 		</div>
 	</div>
+}
+
+// blogHeader is a blog's header: its title, the page's h1 on its home
+// and a paragraph elsewhere, linking home; its description; its menu, of
+// its pages and its archive; and its search form, a GET form to the
+// blog's search. The page of a share link of a blog only its own readers
+// read shows neither menu nor search.
+templ blogHeader(l msg.Lang, f frameView) {
+	<header class="blog-header">
+		if f.titleHeading {
+			<h1 class="blog-title"><a href={ templ.SafeURL(f.home) }>{ f.title }</a></h1>
+		} else {
+			<p class="blog-title"><a href={ templ.SafeURL(f.home) }>{ f.title }</a></p>
+		}
+		if !f.description.IsZero() {
+			<p class="blog-description">
+				@storedHTML(f.description)
+			</p>
+		}
+		if len(f.menu) > 0 || f.archive != "" {
+			<nav class="blog-menu">
+				<ul>
+					for _, m := range f.menu {
+						<li><a href={ templ.SafeURL(m.href) }>{ m.title }</a></li>
+					}
+					if f.archive != "" {
+						<li><a href={ templ.SafeURL(f.archive) }>{ msg.ArchiveLink(l) }</a></li>
+					}
+				</ul>
+			</nav>
+		}
+		if f.search != "" {
+			<form class="search-form" role="search" method="get" action={ templ.SafeURL(f.search) }>
+				<label class="visually-hidden" for="blog-search">{ msg.SearchLabel(l) }</label>
+				<input class="search-input" id="blog-search" type="search" name="q"/>
+				<button type="submit">{ msg.SearchButton(l) }</button>
+			</form>
+		}
+	</header>
+}
+
+// postArticle is a post: its header, with its title, the page's h1 on
+// its own page and an h2 linking to it in a list, and its date where the
+// blog shows dates; its body, or in a list the part before its "Read
+// more" mark, with a link to the rest named for the post; the blog's
+// signature where it follows the post; and its tags. It carries its own
+// language and direction.
+templ postArticle(l msg.Lang, v postView) {
+	<article class={ v.class } lang={ v.lang } dir={ v.dir }>
+		<header class="post-header">
+			if v.place == postInList {
+				<h2
+					if v.titleHidden {
+						class="post-title visually-hidden"
+					} else {
+						class="post-title"
+					}
+				><a href={ templ.SafeURL(v.href) }>{ v.title }</a></h2>
+			} else if v.titleHidden {
+				<h1 class="post-title visually-hidden">{ v.title }</h1>
+			} else {
+				<h1 class="post-title">{ v.title }</h1>
+			}
+			if v.date != "" {
+				<p class="post-date"><time datetime={ v.datetime }>{ v.date }</time></p>
+			}
+		</header>
+		if !v.excerpt.IsZero() {
+			<div class="post-body post-excerpt">
+				@storedHTML(v.excerpt)
+			</div>
+			<p><a class="read-more" href={ templ.SafeURL(v.href) } aria-label={ msg.ReadMoreOf(l, v.title) }>{ msg.ReadMore(l) }</a></p>
+		} else {
+			<div class="post-body">
+				@storedHTML(v.body)
+			</div>
+		}
+		if !v.signature.IsZero() {
+			<div class="post-signature">
+				@storedHTML(v.signature)
+			</div>
+		}
+		if len(v.tags) > 0 {
+			<ul class="post-tags">
+				for _, t := range v.tags {
+					<li><a class="hashtag" href={ templ.SafeURL(t.href) }>{ t.written }</a></li>
+				}
+			</ul>
+		}
+	</article>
 }

@@ -171,6 +171,15 @@ func (s *Settings) Site(ctx context.Context) (site.Settings, error) {
 	return siteSettingsIn(ctx, s.store.Queries())
 }
 
+// SiteChanged returns the site's own settings, as Site does, and when
+// they last changed, in UTC: the zero time while they never have.
+func (s *Settings) SiteChanged(ctx context.Context) (site.Settings, time.Time, error) {
+	if err := s.Made(); err != nil {
+		return site.Settings{}, time.Time{}, err
+	}
+	return siteReadingIn(ctx, s.store.Queries())
+}
+
 // siteSettingsIn reads the site's own settings through q.
 func siteSettingsIn(ctx context.Context, q *storedb.Queries) (site.Settings, error) {
 	set, _, err := siteReadingIn(ctx, q)

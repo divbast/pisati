@@ -127,7 +127,7 @@ func TestDevModeKeepsVitesClientAndStoresNothing(t *testing.T) {
 		status int
 	}{
 		{target: "/", status: http.StatusOK},
-		{target: "/nothing-here", status: http.StatusNotFound},
+		{target: "/no/such/page", status: http.StatusNotFound},
 	} {
 		w, doc := p.page(tt.target, tt.status)
 		nonce := nonceOf(t, w)
@@ -161,17 +161,26 @@ func TestNoCacheablePageCarriesANonce(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	id := p.newPost(uma, edit("A draft to share."), app.HowSave)
+	p.newPost(uma, app.Edit{Title: "Hello", Text: "About #rain.", Slug: "hello", Lang: "en"}, app.HowPublish)
 	reqs := []request{
+		// A public blog's reading pages, and a redirect.
+		{target: "/uma/"},
+		{target: "/uma/hello"},
+		{target: "/uma/tag/rain"},
+		{target: "/uma/archive"},
+		{method: http.MethodHead, target: "/uma/hello"},
+		{target: "/uma/page/2"},
+		{target: "/uma"},
 		{method: http.MethodHead, target: "/"},
-		{method: http.MethodHead, target: "/nothing-here"},
+		{method: http.MethodHead, target: "/no/such/page"},
 		{target: previewPath(id)},
 		{target: p.share(uma, id)},
 		{target: "/share/" + aToken},
 		{target: "/_/blog-css/" + strings.Repeat("0", 64) + ".css"},
 		{target: "/static/maths/none/none.css"},
-		{target: "/nothing-here?q=1"},
+		{target: "/no/such/page?q=1"},
 		// The error pages.
-		{method: http.MethodPost, target: "/nothing-here"},
+		{method: http.MethodPost, target: "/no/such/page"},
 		{target: "/", body: "x", length: 1},
 		{method: http.MethodPost, target: "/_/theme", body: "next=%zz"},
 		{method: http.MethodPost, target: "/_/theme", body: "theme=dark", header: map[string]string{"Sec-Fetch-Site": "cross-site"}},
@@ -196,9 +205,10 @@ func TestNoCacheablePageCarriesANonce(t *testing.T) {
 			t.Errorf("%s (%d, %s): the body holds a nonce or a script", what, w.Code, w.Header().Get("Cache-Control"))
 		}
 	}
-	// The home page, its HEAD, the 404s and the static file at least.
-	if public < 5 {
-		t.Errorf("%d responses a shared cache may keep, want 5 or more", public)
+	// The home page, its HEAD, the blog's pages, the 404s and the static
+	// file at least.
+	if public < 10 {
+		t.Errorf("%d responses a shared cache may keep, want 10 or more", public)
 	}
 }
 
@@ -206,7 +216,7 @@ func TestNotFoundHasNoScriptAndIsStillCacheable(t *testing.T) {
 	t.Parallel()
 
 	p := newPisati(t, options{})
-	w, doc := p.page("/nothing-here", http.StatusNotFound)
+	w, doc := p.page("/no/such/page", http.StatusNotFound)
 	wantCache(t, w, publicPage, "a 404 with no session")
 	wantNoScript(t, w, "a 404 with no session")
 	if got := w.Header().Get("X-Robots-Tag"); got != "" {
@@ -218,7 +228,7 @@ func TestNotFoundHasNoScriptAndIsStillCacheable(t *testing.T) {
 
 	// A signed-in visitor's 404 is theirs alone.
 	signedIn := p.signIn(p.account("uma", account.RoleUser), auth.MethodPasskey, firefoxOnMac)
-	w = p.do(request{target: "/nothing-here", cookies: []*http.Cookie{signedIn}})
+	w = p.do(request{target: "/no/such/page", cookies: []*http.Cookie{signedIn}})
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("a 404, signed in: %d", w.Code)
 	}
@@ -263,7 +273,7 @@ func TestSettingsOutageLogsOnce(t *testing.T) {
 		req    request
 		status int
 	}{
-		{name: "a 404", req: request{target: "/nothing-here"}, status: http.StatusNotFound},
+		{name: "a 404", req: request{target: "/no/such/page"}, status: http.StatusNotFound},
 		{
 			name: "the export page", req: request{target: "/account/export", cookies: []*http.Cookie{signedIn}},
 			status: http.StatusInternalServerError,
@@ -653,7 +663,7 @@ func TestBothLayoutsShowTheSitesName(t *testing.T) {
 		want   string
 	}{
 		{target: "/login", status: http.StatusOK, want: msg.PageTitle(en, msg.SignInTitle(en), name)},
-		{target: "/nothing-here", status: http.StatusNotFound, want: msg.PageTitle(en, msg.NotFoundTitle(en), name)},
+		{target: "/no/such/page", status: http.StatusNotFound, want: msg.PageTitle(en, msg.NotFoundTitle(en), name)},
 		{target: "/", status: http.StatusOK, want: name},
 	} {
 		_, doc := p.page(tt.target, tt.status)
@@ -667,7 +677,7 @@ func TestBothLayoutsShowTheSitesName(t *testing.T) {
 	if text(header) != name {
 		t.Errorf("the layout's header names the site %q, want %q", text(header), name)
 	}
-	w, doc := p.page("/nothing-here", http.StatusNotFound)
+	w, doc := p.page("/no/such/page", http.StatusNotFound)
 	wantNoScript(t, w, "the 404")
 	footer := one(t, all(doc, "footer"), "footers")
 	home := one(t, all(footer, "a"), "links in the footer")

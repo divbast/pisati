@@ -35,7 +35,7 @@ func TestCachePolicy(t *testing.T) {
 		// cache for 5 minutes, apart for each set of cookies.
 		{name: "the home page", req: request{target: "/"}, status: http.StatusOK, want: publicPage},
 		{name: "HEAD of a page", req: request{method: http.MethodHead, target: "/"}, status: http.StatusOK, want: publicPage},
-		{name: "a page not found", req: request{target: "/nothing-here"}, status: http.StatusNotFound, want: publicPage},
+		{name: "a page not found", req: request{target: "/no/such/page"}, status: http.StatusNotFound, want: publicPage},
 		{name: "a static file not found", req: request{target: "/static/assets/gone-0000.js"}, status: http.StatusNotFound, want: publicPage},
 
 		// The build's files keep their own caching, for every visitor.
@@ -50,12 +50,12 @@ func TestCachePolicy(t *testing.T) {
 
 		// A signed-in visitor's answers are theirs alone.
 		{name: "a page, signed in", req: request{target: "/", cookies: signedIn}, status: http.StatusOK, want: noStore},
-		{name: "a 404, signed in", req: request{target: "/nothing-here", cookies: signedIn}, status: http.StatusNotFound, want: noStore},
+		{name: "a 404, signed in", req: request{target: "/no/such/page", cookies: signedIn}, status: http.StatusNotFound, want: noStore},
 
 		// An answer that sets or clears a cookie is never kept, even one
 		// that would otherwise be public or immutable.
 		{name: "a page clearing a stale session", req: request{target: "/", cookies: stale}, status: http.StatusOK, want: noStore, cleared: true},
-		{name: "a 404 clearing a stale session", req: request{target: "/nothing-here", cookies: stale}, status: http.StatusNotFound, want: noStore, cleared: true},
+		{name: "a 404 clearing a stale session", req: request{target: "/no/such/page", cookies: stale}, status: http.StatusNotFound, want: noStore, cleared: true},
 		{name: "a static file clearing a stale session", req: request{target: staticFile, cookies: stale}, status: http.StatusOK, want: noStore, cleared: true},
 		{name: "the theme switch", req: request{method: http.MethodPost, target: "/_/theme", body: "theme=dark&next=%2F"}, status: http.StatusSeeOther, want: noStore},
 
@@ -64,7 +64,7 @@ func TestCachePolicy(t *testing.T) {
 		{name: "the mux's 307", req: request{target: "//login"}, status: http.StatusTemporaryRedirect, want: noStore},
 		{name: "a 204", req: chromeUpload(chromeReports), status: http.StatusNoContent, want: noStore},
 		{name: "a 400", req: request{method: http.MethodPost, target: "/_/theme", body: "next=%zz"}, status: http.StatusBadRequest, want: noStore},
-		{name: "the mux's 405", req: request{method: http.MethodPost, target: "/nothing-here"}, status: http.StatusMethodNotAllowed, want: noStore},
+		{name: "the mux's 405", req: request{method: http.MethodPost, target: "/no/such/page"}, status: http.StatusMethodNotAllowed, want: noStore},
 		{name: "a 413", req: request{target: "/", body: "x", length: 1}, status: http.StatusRequestEntityTooLarge, want: noStore},
 		{
 			name: "a 416", req: request{target: staticFile, header: map[string]string{"Range": "bytes=100000-"}},
@@ -115,7 +115,7 @@ func TestCachePolicyKeepsOnlyTheStaticFilesOwn(t *testing.T) {
 	}{
 		{name: "a page, signed in", req: request{target: "/", cookies: signedIn}, want: noStore},
 		{name: "a page, signed out", req: request{target: "/"}, want: publicPage},
-		{name: "a 404, signed out", req: request{target: "/nothing-here"}, want: publicPage},
+		{name: "a 404, signed out", req: request{target: "/no/such/page"}, want: publicPage},
 		{name: "the theme switch", req: request{method: http.MethodPost, target: "/_/theme", body: "theme=dark&next=%2F"}, want: noStore},
 		{name: "a static file", req: request{target: "/static/" + script}, want: immutable},
 		{name: "a static file, signed in", req: request{target: "/static/" + script, cookies: signedIn}, want: immutable},
@@ -147,12 +147,12 @@ func TestRobotsTag(t *testing.T) {
 		want string
 	}{
 		{name: "the home page, signed out", req: request{target: "/"}},
-		{name: "a page not found, signed out", req: request{target: "/nothing-here"}},
+		{name: "a page not found, signed out", req: request{target: "/no/such/page"}},
 		{name: "the sign-in page", req: request{target: "/login"}, want: "noindex, nofollow"},
 		{name: "the second step without a flow", req: request{target: "/login/code"}, want: "noindex, nofollow"},
 		{name: "the home page, signed in", req: request{target: "/", cookies: signedIn}, want: "noindex, nofollow"},
 		{name: "the account page, signed in", req: request{target: "/account", cookies: signedIn}, want: "noindex, nofollow"},
-		{name: "a 404, signed in", req: request{target: "/nothing-here", cookies: signedIn}, want: "noindex, nofollow"},
+		{name: "a 404, signed in", req: request{target: "/no/such/page", cookies: signedIn}, want: "noindex, nofollow"},
 		{name: "a one-time link's page", req: request{target: link}, want: "noindex, nofollow"},
 		{name: "a one-time link that does not work", req: request{target: "/link/" + aToken}, want: "noindex, nofollow"},
 		{name: "the setup page", req: request{target: "/setup"}, want: "noindex, nofollow"},

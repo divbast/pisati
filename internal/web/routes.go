@@ -130,6 +130,9 @@ func (s *Site) Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Iso
 	if tokened {
 		served = hideToken(served, shown)
 	}
+	if mux == s.mux {
+		s.patterns = append(s.patterns, pattern)
+	}
 	mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		telemetry.RecordRoute(r)
 		served.ServeHTTP(w, r)
@@ -242,6 +245,12 @@ type Site struct {
 	ways app.SignInWays
 	// started is when this Pisati started, in UTC.
 	started time.Time
+	// read reads a blog's pages, and mode is the site's mode.
+	read *app.Reading
+	mode site.Mode
+	// patterns are the patterns of the site's own routes, as Route
+	// registered them on mux.
+	patterns []string
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -355,6 +364,13 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Shares.Made() != nil {
 		missing("Shares", "Shares that app.NewShares made")
 	}
+	if d.Reading.Made() != nil {
+		missing("Reading", "Reading that app.NewReading made")
+	}
+	if d.Mode.String() == "" {
+		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
+			"in Pisati", d.Mode))
+	}
 	if d.Started.IsZero() {
 		missing("Started", "when this Pisati started (the zero time)")
 	}
@@ -372,7 +388,7 @@ func NewSite(d Deps) (*Site, error) {
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
-		started: d.Started.UTC(),
+		started: d.Started.UTC(), read: d.Reading, mode: d.Mode,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
@@ -380,7 +396,8 @@ func NewSite(d Deps) (*Site, error) {
 	s.inviteLimit = d.Limiters.Invites.Middleware(d.IP, s)
 	s.previewLimit, s.shareLimit = d.Limiters.Preview.Middleware(d.IP, s), d.Limiters.Share.Middleware(d.IP, s)
 	s.autosaveLimit = d.Limiters.Autosave.Middleware(d.IP, s)
-	s.mux = s.routes()
+	s.mux = http.NewServeMux()
+	s.routes(s.mux)
 	s.handler = cachePolicy(s.hideTokens(s.mux))
 	return s, nil
 }
@@ -396,10 +413,11 @@ func (s *Site) Handler() http.Handler {
 	return s.handler
 }
 
-// routes returns the mux with every route of the site.
-func (s *Site) routes() *http.ServeMux {
-	mux := http.NewServeMux()
-	s.Route(mux, "GET /{$}", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.home))
+// routes registers every route of the site on mux.
+func (s *Site) routes(mux *http.ServeMux) {
+	// The reading pages, the site's front page among them, go through
+	// one dispatcher, which names each address's own route.
+	s.Route(mux, "GET /{$}", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.reading))
 	// The sign-in's pages depend on the site's settings and the browser's
 	// flow, so no cache keeps them. Each of its steps passes the sign-in's
 	// own limiter.
@@ -627,10 +645,9 @@ func (s *Site) routes() *http.ServeMux {
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
-	// Every other GET finds no page. Other methods to a path no route
-	// takes are the mux's own 405.
-	s.Route(mux, pagesMissing, &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.notFound))
-	return mux
+	// Every other GET is a reading address, or finds no page. Other
+	// methods to a path no route takes are the mux's own 405.
+	s.Route(mux, pagesMissing, &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.reading))
 }
 
 // The routes that serve no page of their own: the static files, and
@@ -652,30 +669,38 @@ func (s *Site) made() {
 // once a request: settings that cannot be read are logged, once, and the
 // defaults stand in for them, on an answer no cache keeps (markPrivate).
 func (s *Site) siteSettings(r *http.Request) site.Settings {
+	set, _ := s.siteSettingsChanged(r)
+	return set
+}
+
+// siteSettingsChanged returns the site's own settings for the answer to
+// r, as siteSettings does, and when they last changed: the zero time for
+// the defaults that stand in for settings that cannot be read.
+func (s *Site) siteSettingsChanged(r *http.Request) (site.Settings, time.Time) {
 	served, inPolicy := servedFor(r)
 	if inPolicy && served.siteRead {
-		return served.site
+		return served.site, served.siteChanged
 	}
-	set, err := s.settings.Site(r.Context())
+	set, changed, err := s.settings.SiteChanged(r.Context())
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			s.log.ErrorContext(r.Context(), "the site's settings could not be read, so the page shows the defaults",
 				"error", err)
 		}
-		set = site.DefaultSettings()
+		set, changed = site.DefaultSettings(), time.Time{}
 		markPrivate(r)
 	}
 	if inPolicy {
-		served.site, served.siteRead = set, true
+		served.site, served.siteChanged, served.siteRead = set, changed, true
 	}
-	return set
+	return set, changed
 }
 
 // home serves the home page, which shows nothing yet. To a visitor with
-// no session it is a reading page, which any cache may keep, with no
-// Last-Modified: the site's name, which it shows, may change at any time,
-// and its ETag follows it. A session's is the site's layout, which offers
-// to sign out.
+// no session it is a reading page, which any cache may keep, last
+// changed when the site's settings, whose name it shows, last changed, or
+// when this Pisati started, if later. A session's is the site's layout,
+// which offers to sign out.
 func (s *Site) home(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	if _, signedIn := SessionFrom(r.Context()); signedIn {
@@ -684,7 +709,8 @@ func (s *Site) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := s.readingPage(r, "")
-	s.renderReading(w, r, p, home(l, p.siteName), time.Time{})
+	_, changed := s.siteSettingsChanged(r)
+	s.renderReading(w, r, p, home(l, p.siteName), latest(s.started, changed))
 }
 
 // render answers with status and the page content shows, inside the

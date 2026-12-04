@@ -18,6 +18,7 @@ import (
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/telemetry"
 )
 
 // duration is the histogram's name in the Prometheus text format.
@@ -133,6 +134,47 @@ func TestMetricsUsesRoutePattern(t *testing.T) {
 		t.Errorf("%d series, want 5:\n%s", n, text)
 	}
 	for _, leak := range []string{"/p/123", "/p/456", "/p/789", "app.css", "quokka-nowhere", "quokka-teapot", "BREW"} {
+		if strings.Contains(text, leak) {
+			t.Errorf("/metrics shows %q of a request:\n%s", leak, text)
+		}
+	}
+}
+
+// TestRecordRouteAsNamesTheRouteGiven: a handler that serves many
+// addresses through one pattern names each request's own route, which
+// wins over the pattern the mux matched, and the path never reaches a
+// label.
+func TestRecordRouteAsNamesTheRouteGiven(t *testing.T) {
+	t.Parallel()
+
+	p := newProviders(t, config.Telemetry{})
+	mux := http.NewServeMux()
+	route(mux, "GET /", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/quokka-blog/") {
+			telemetry.RecordRouteAs(r, "/{blog}/{slug}")
+		}
+		ok(w, r)
+	})
+	h := httpx.Chain(mux, p.HTTP(steppingClock(time.Millisecond), nil))
+	for _, target := range []string{"/quokka-blog/first-post", "/quokka-blog/second-post", "/quokka-other"} {
+		if got := serve(t, h, http.MethodGet, target); got != http.StatusOK {
+			t.Fatalf("GET %s: status %d, want 200", target, got)
+		}
+	}
+	// Outside HTTP it records nothing, and does not panic.
+	telemetry.RecordRouteAs(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/x", http.NoBody), "/{x}")
+
+	text := scrape(t, p)
+	all := samples(t, text)
+	for route, count := range map[string]string{"/{blog}/{slug}": "2", "/": "1"} {
+		series := map[string]string{
+			"http_request_method": "GET", "http_route": route, "http_response_status_code": "200",
+		}
+		if got := value(t, all, duration+"_count", series); got != count {
+			t.Errorf("%s: count %s, want %s", route, got, count)
+		}
+	}
+	for _, leak := range []string{"quokka-blog", "first-post", "quokka-other"} {
 		if strings.Contains(text, leak) {
 			t.Errorf("/metrics shows %q of a request:\n%s", leak, text)
 		}

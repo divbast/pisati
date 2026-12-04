@@ -26,6 +26,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/auth"
+	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/jobs"
@@ -396,6 +397,9 @@ type running struct {
 	publicLn, internalLn net.Listener
 	// jobs runs the jobs queued in the database, on River.
 	jobs *jobs.Client
+	// reading reads a blog's pages, drawing again the stale renders they
+	// show, which serve waits for as it stops.
+	reading *app.Reading
 	// sweeps are what serve sweeps, in the order it sweeps them.
 	sweeps []app.Sweep
 }
@@ -621,6 +625,15 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
+	// When Pisati started, read once: a reading page is never older, as
+	// this Pisati may draw it differently from the last.
+	started := h.Clock()
+	reading, err := app.NewReading(app.ReadingDeps{
+		Store: st.db, Renderer: renderer, Unlocks: unlocks, Zones: time.LoadLocation, Started: started,
+	})
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -686,6 +699,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
+		reading: reading, mode: cfg.Site.Mode, started: started,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -705,6 +719,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		publicLn:    publicLn,
 		internalLn:  internalLn,
 		jobs:        queue,
+		reading:     reading,
 		sweeps:      sweeps,
 	}, nil
 }
@@ -798,6 +813,10 @@ type accountUseCases struct {
 	blogs       *app.Blogs
 	posts       *app.Posts
 	shares      *app.Shares
+	reading     *app.Reading
+	// mode is the site's mode, and started when Pisati started.
+	mode    coresite.Mode
+	started time.Time
 	// oidc is the OIDC provider's use case: nil with none.
 	oidc *app.OIDC
 	// badCookies counts the session cookies that name no session.
@@ -836,7 +855,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Posts: uc.posts, Shares: uc.shares,
-		OIDC: uc.oidc, Ways: uc.ways, Started: h.Clock(),
+		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Mode: uc.mode, Started: uc.started,
 	})
 	if err != nil {
 		return nil, err
@@ -994,11 +1013,17 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 	g.Go(func() error { return app.SweepEvery(gctx, r.log, sweepEvery, r.sweeps...) })
 
 	err := g.Wait()
+	deadline, cancel := context.WithDeadline(context.WithoutCancel(ctx), stopAt())
+	defer cancel()
+	// No request is left to start a draw: wait for those still running,
+	// so none is cut off as the database closes.
+	if rerr := r.reading.Close(deadline); rerr != nil {
+		r.log.WarnContext(deadline, "the posts still being drawn for readers did not finish before Pisati stopped",
+			"error", rerr)
+	}
 	if !r.telStopping.CompareAndSwap(false, true) {
 		return err // a halt stopped it
 	}
-	deadline, cancel := context.WithDeadline(context.WithoutCancel(ctx), stopAt())
-	defer cancel()
 	if ferr := r.tel.Shutdown(deadline); ferr != nil {
 		// Only traces leave Pisati, and only for a collector: without one,
 		// nothing waited to be sent.

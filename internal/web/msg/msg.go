@@ -1475,3 +1475,76 @@ func SiteBarAccount(l Lang) string { return l.text().siteBarAccount() }
 
 // SiteBarLabel names the site bar, for a screen reader.
 func SiteBarLabel(l Lang) string { return l.text().siteBarLabel() }
+
+// ReadMore is the link from a post cut at its "Read more" mark, in a
+// list, to the whole post.
+func ReadMore(l Lang) string { return l.text().readMore() }
+
+// ReadMoreOf names the ReadMore link of the post titled title for a
+// screen reader, so that each such link on a page says where it goes.
+func ReadMoreOf(l Lang, title string) string { return l.text().readMoreOf(title) }
+
+// PagingLabel names the links to a list's newer and older pages, for a
+// screen reader.
+func PagingLabel(l Lang) string { return l.text().pagingLabel() }
+
+// NewerPosts is the link to the page of a list that holds newer posts.
+func NewerPosts(l Lang) string { return l.text().newerPosts() }
+
+// OlderPosts is the link to the page of a list that holds older posts.
+func OlderPosts(l Lang) string { return l.text().olderPosts() }
+
+// PageNumber names the page n of a list, in its title.
+func PageNumber(l Lang, n int) string { return l.text().pageNumber(n) }
+
+// NoPostsYet is a blog's home while the blog has published nothing.
+func NoPostsYet(l Lang) string { return l.text().noPostsYet() }
+
+// TagHeading is the heading of a blog's page of the posts tagged tag.
+func TagHeading(l Lang, tag string) string { return l.text().tagHeading(tag) }
+
+// ArchiveLink is a blog's link to its archive.
+func ArchiveLink(l Lang) string { return l.text().archiveLink() }
+
+// ArchiveHeading is the heading of a blog's archive.
+func ArchiveHeading(l Lang) string { return l.text().archiveHeading() }
+
+// PreviousInNovel is the link from a post in a novel to the one before
+// it.
+func PreviousInNovel(l Lang) string { return l.text().previousInNovel() }
+
+// NextInNovel is the link from a post in a novel to the one after it.
+func NextInNovel(l Lang) string { return l.text().nextInNovel() }
+
+// PostNavLabel names the links to the posts before and after one in a
+// novel, for a screen reader.
+func PostNavLabel(l Lang) string { return l.text().postNavLabel() }
+
+// EditThisPost is the link, for a post's writer alone, from the post's
+// page to its editor.
+func EditThisPost(l Lang) string { return l.text().editThisPost() }
+
+// OpenPostsList is the link, for a blog's writer alone, from any of its
+// pages to the list of its posts.
+func OpenPostsList(l Lang) string { return l.text().openPostsList() }
+
+// FeedLinkAtom names the Atom feed of the blog titled blog, for a feed
+// reader.
+func FeedLinkAtom(l Lang, blog string) string { return l.text().feedLinkAtom(blog) }
+
+// FeedLinkRSS names the RSS feed of the blog titled blog, for a feed
+// reader.
+func FeedLinkRSS(l Lang, blog string) string { return l.text().feedLinkRSS(blog) }
+
+// BusyTitle is the title of the page that answers a request whose posts
+// are still being drawn.
+func BusyTitle(l Lang) string { return l.text().busyTitle() }
+
+// BusyBody says a page is being prepared, and to reload it soon.
+func BusyBody(l Lang) string { return l.text().busyBody() }
+
+// SearchLabel names a search box.
+func SearchLabel(l Lang) string { return l.text().searchLabel() }
+
+// SearchButton is the button that runs a search.
+func SearchButton(l Lang) string { return l.text().searchButton() }

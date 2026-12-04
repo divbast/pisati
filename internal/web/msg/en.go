@@ -979,3 +979,25 @@ func (english) poweredFooter(site string) string { return "Published on " + site
 func (english) landingSignIn() string            { return "Sign in" }
 func (english) siteBarAccount() string           { return "Your account" }
 func (english) siteBarLabel() string             { return "Site" }
+
+func (english) readMore() string                { return "Read more" }
+func (english) readMoreOf(title string) string  { return "Read more of “" + title + "”" }
+func (english) pagingLabel() string             { return "Pages" }
+func (english) newerPosts() string              { return "Newer posts" }
+func (english) olderPosts() string              { return "Older posts" }
+func (english) pageNumber(n int) string         { return "Page " + strconv.Itoa(n) }
+func (english) noPostsYet() string              { return "Nothing has been published here yet." }
+func (english) tagHeading(tag string) string    { return "Posts tagged #" + tag }
+func (english) archiveLink() string             { return "Archive" }
+func (english) archiveHeading() string          { return "Archive" }
+func (english) previousInNovel() string         { return "Previous" }
+func (english) nextInNovel() string             { return "Next" }
+func (english) postNavLabel() string            { return "Previous and next" }
+func (english) editThisPost() string            { return "Edit this post" }
+func (english) openPostsList() string           { return "Posts" }
+func (english) feedLinkAtom(blog string) string { return blog + " (Atom)" }
+func (english) feedLinkRSS(blog string) string  { return blog + " (RSS)" }
+func (english) busyTitle() string               { return "Try again in a moment" }
+func (english) busyBody() string                { return "This page is being prepared. Reload it in a few seconds." }
+func (english) searchLabel() string             { return "Search" }
+func (english) searchButton() string            { return "Search" }

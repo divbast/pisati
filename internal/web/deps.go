@@ -9,6 +9,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/telemetry"
 )
@@ -36,6 +37,10 @@ import (
 //   - Blogs and Posts are the use cases of blogs and posts: the files
 //     of blogs' CSS, the pad, and the previews of posts, the writer's and
 //     a share link's; Shares makes and withdraws a draft's share link;
+//   - Reading reads a blog's pages for its readers: its home, its posts,
+//     its tags and its archive;
+//   - Mode is the site's mode, config.Site.Mode: in single mode the one
+//     blog's addresses start at the site's root;
 //   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
 //     as main gives it with the default settings, or nil, for a site with
 //     none, whose pages then offer no provider.
@@ -69,6 +74,8 @@ type Deps struct {
 	Blogs       *app.Blogs
 	Posts       *app.Posts
 	Shares      *app.Shares
+	Reading     *app.Reading
+	Mode        site.Mode
 	OIDC        *app.OIDC
 	// Ways is how the site lets an account sign in, as the use cases were
 	// built with: while it lets no password sign in, no page offers or

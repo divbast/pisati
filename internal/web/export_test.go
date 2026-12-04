@@ -8,6 +8,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
@@ -147,4 +148,13 @@ type paragraph string
 func (t paragraph) Render(_ context.Context, w io.Writer) error {
 	_, err := io.WriteString(w, "<p>"+html.EscapeString(string(t))+"</p>")
 	return err
+}
+
+// Patterns returns the patterns of the site's own routes, for the tests.
+func (s *Site) Patterns() []string { return slices.Clone(s.patterns) }
+
+// AnswerReading answers every request as a reading page answers err, its
+// use case's outcome, for the tests.
+func (s *Site) AnswerReading(err error) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.readingFailed(w, r, err) })
 }

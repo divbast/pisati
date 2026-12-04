@@ -171,7 +171,7 @@ var siteRoutes = []route{
 		pattern: "/posts/{post}/history/{rev}/restore", limit: httpx.FormLimit,
 	},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
-	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
+	{method: http.MethodGet, target: "/no/such/page", pattern: "/"},
 }
 
 func TestEveryRouteDeclaresAccess(t *testing.T) {
@@ -358,7 +358,7 @@ func TestNewSiteRefuses(t *testing.T) {
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
 		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links", "Setup",
-		"Signups", "Invites", "Started",
+		"Signups", "Invites", "Reading", "Started",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup", "Limiters.Invites"}
 	site, err := web.NewSite(web.Deps{})
@@ -422,6 +422,7 @@ func TestNewSiteRefuses(t *testing.T) {
 		"Manage":      func(d *web.Deps) { d.Manage = &app.Manage{} },
 		"Signups":     func(d *web.Deps) { d.Signups = &app.Signups{} },
 		"Invites":     func(d *web.Deps) { d.Invites = &app.Invites{} },
+		"Reading":     func(d *web.Deps) { d.Reading = &app.Reading{} },
 	} {
 		d := full
 		zero(&d)
@@ -429,5 +430,11 @@ func TestNewSiteRefuses(t *testing.T) {
 		if err == nil || site != nil || !strings.Contains(err.Error(), "Deps."+f+":") {
 			t.Errorf("NewSite with the zero %s = %v, %v; want nil and an error naming Deps.%s", f, site, err, f)
 		}
+	}
+	// A mode that is none of the modes is a bug.
+	d := full
+	d.Mode = 7
+	if site, err := web.NewSite(d); err == nil || site != nil || !strings.Contains(err.Error(), "Deps.Mode") {
+		t.Errorf("NewSite with the mode 7 = %v, %v; want nil and an error naming Deps.Mode", site, err)
 	}
 }

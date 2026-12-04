@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 
 	"github.com/a-h/templ"
@@ -119,59 +118,104 @@ func (s *Site) renderPreview(w http.ResponseWriter, r *http.Request, v app.Previ
 	if u, ok := v.Blog.Blog.Settings.Verification.URL(); ok {
 		p.relMe = u
 	}
-	s.renderPage(w, r, http.StatusOK, p, blogPage(l, blogViewOf(r, v)))
+	s.renderPage(w, r, http.StatusOK, p, blogPage(l, s.blogViewOf(r, v)))
 }
 
-// widenFor widens the policies of the response to r for v: https images
+// widenFor widens the policies of the response to r for v, as
+// widenForAll does for the one post the preview shows.
+func widenFor(r *http.Request, v app.Preview) error {
+	return widenForAll(r, shownTexts{blog: v.Blog, renders: []app.PostRender{v.Render}, signature: signatureShown(v)})
+}
+
+// shownTexts are what a blog's page shows that its policies follow: the
+// blog, with its description; the renders of the posts it shows, as many
+// as a list holds; and whether it shows the blog's signature.
+type shownTexts struct {
+	blog      app.BlogPage
+	renders   []app.PostRender
+	signature bool
+}
+
+// widenForAll widens the policies of the response to r for everything t
+// shows together, the union of what each render needs: https images
 // always, as a post may show any; for a rich render, style attributes
 // when it has any, and frames and media from any https origin when it has
 // any; for a safe render, frames and media from exactly the origins it
 // holds; https fonts when the blog's CSS loads remote fonts; and the
-// frame features delegated to exactly the origins of its frames. The
-// blog's description and its signature, when the page shows it, count as
-// the post's text does: they are drawn for the same writer's trust now.
-// Nothing else widens, script-src never. An origin a render holds that
+// frame features delegated to exactly the origins of the frames. The
+// blog's description, and its signature when the page shows it, count as
+// a post's text does, drawn for the same writer's trust now as the
+// renders shown: rich when any of them is. Nothing else widens,
+// script-src never. An origin a render holds that
 // httpx.ParseSourceOrigin refuses is an error, as render writes none.
-func widenFor(r *http.Request, v app.Preview) error {
-	styles := v.Render.Styles || v.Blog.DescriptionStyles
-	frameList, mediaList := v.Render.Frames, v.Render.Media
-	if signatureShown(v) {
-		styles = styles || v.Blog.SignatureStyles
-		frameList = slices.Concat(frameList, v.Blog.SignatureFrames)
-		mediaList = slices.Concat(mediaList, v.Blog.SignatureMedia)
+func widenForAll(r *http.Request, t shownTexts) error {
+	var styles, rich, httpsFrames, httpsMedia bool
+	var frameList, exactFrames, exactMedia []string
+	note := func(trust render.Trust, needsStyles bool, frames, media []string) {
+		frameList = slices.Concat(frameList, frames)
+		if trust == render.TrustRich {
+			styles = styles || needsStyles
+			httpsFrames = httpsFrames || len(frames) > 0
+			httpsMedia = httpsMedia || len(media) > 0
+			return
+		}
+		exactFrames = slices.Concat(exactFrames, frames)
+		exactMedia = slices.Concat(exactMedia, media)
 	}
-	frames, err := sourceOrigins(frameList)
+	for _, rd := range t.renders {
+		rich = rich || rd.Trust == render.TrustRich
+		note(rd.Trust, rd.Styles, rd.Frames, rd.Media)
+	}
+	blogTrust := render.TrustSafe
+	if rich {
+		blogTrust = render.TrustRich
+	}
+	note(blogTrust, t.blog.DescriptionStyles, nil, nil)
+	if t.signature {
+		note(blogTrust, t.blog.SignatureStyles, t.blog.SignatureFrames, t.blog.SignatureMedia)
+	}
+	delegated, err := sourceOrigins(dedupe(frameList))
 	if err != nil {
 		return err
 	}
-	media, err := sourceOrigins(mediaList)
+	frames, err := sourceOrigins(dedupe(exactFrames))
+	if err != nil {
+		return err
+	}
+	media, err := sourceOrigins(dedupe(exactMedia))
 	if err != nil {
 		return err
 	}
 	httpx.WithCSP(r.Context(), func(c *httpx.CSP) {
 		c.AllowHTTPSImages()
-		if v.Render.Trust == render.TrustRich {
-			if styles {
-				c.AllowStyleAttributes()
-			}
-			if len(frames) > 0 {
-				c.AllowHTTPSFrames()
-			}
-			if len(media) > 0 {
-				c.AllowHTTPSMedia()
-			}
+		if styles {
+			c.AllowStyleAttributes()
+		}
+		if httpsFrames {
+			c.AllowHTTPSFrames()
 		} else {
 			c.AllowFrameSources(frames)
+		}
+		if httpsMedia {
+			c.AllowHTTPSMedia()
+		} else {
 			c.AllowMediaSources(media)
 		}
-		if v.Blog.RemoteFonts {
+		if t.blog.RemoteFonts {
 			c.AllowHTTPSFonts()
 		}
 	})
-	if len(frames) > 0 {
-		httpx.WithPermissions(r.Context(), func(p *httpx.Permissions) { p.DelegateToFrames(frames) })
+	if len(delegated) > 0 {
+		httpx.WithPermissions(r.Context(), func(p *httpx.Permissions) { p.DelegateToFrames(delegated) })
 	}
 	return nil
+}
+
+// dedupe returns list sorted, each value once.
+func dedupe(list []string) []string {
+	out := slices.Clone(list)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // sourceOrigins returns list as SourceOrigins, or an error for one that
@@ -188,7 +232,8 @@ func sourceOrigins(list []string) ([]httpx.SourceOrigin, error) {
 	return out, nil
 }
 
-// blogView is what the blog layout shows of a preview.
+// blogView is what the blog layout shows of a preview: the bar above
+// the blog, the blog's frame and the post.
 type blogView struct {
 	// bar is what the bar above the blog says; back is the pad's address
 	// for the writer's preview, "" for a shared one; failed is how many
@@ -196,49 +241,21 @@ type blogView struct {
 	bar    string
 	back   string
 	failed int
-	// name, title, description and menu are the blog's; area is the
-	// class of its area's width; scheme is its default scheme, as the
-	// area's data-scheme gives it, "" when the reader chose a theme or it
-	// follows the system; lang and dir are the blog's.
-	name        string
-	title       string
-	description app.StoredHTML
-	menu        []menuItem
-	area        string
-	scheme      string
-	lang, dir   string
-	// The post: its classes, language and direction, title, its date as
-	// shown and as datetime gives it, "" for none; its HTML; the blog's
-	// signature where it follows the post, zero where it does not; and its
-	// tags.
-	postClass         string
-	postLang, postDir string
-	postTitle         string
-	date, datetime    string
-	body              app.StoredHTML
-	signature         app.StoredHTML
-	tags              []tagItem
+	frame  frameView
+	post   postView
 }
 
-// menuItem is a page in a blog's menu, and tagItem a post's tag: what a
-// link shows, and where it goes.
-type (
-	menuItem struct{ title, href string }
-	tagItem  struct{ written, href string }
-)
-
-// menuShown returns the menu the page of v shows: the blog's, but on the
-// share page of a private or password blog, none, as its pages are for
-// the blog's own readers, whom a share link does not make one.
-func menuShown(v app.Preview) []app.MenuPage {
+// menuShown reports whether the page of v shows the blog's menu, its
+// archive and its search: on every page but the share page of a private
+// or password blog, as its pages are for the blog's own readers, whom a
+// share link does not make one.
+func menuShown(v app.Preview) bool {
 	switch v.Blog.Blog.Settings.Visibility {
 	case blog.VisibilityPrivate, blog.VisibilityPassword:
-		if v.Mode == app.PreviewShared {
-			return nil
-		}
+		return v.Mode != app.PreviewShared
 	case blog.VisibilityPublic, blog.VisibilityUnlisted:
 	}
-	return v.Blog.Menu
+	return true
 }
 
 // signatureShown reports whether the page of v shows the blog's
@@ -250,18 +267,22 @@ func signatureShown(v app.Preview) bool {
 
 // blogViewOf returns what the blog layout shows of v, for the reader of
 // r.
-func blogViewOf(r *http.Request, v app.Preview) blogView {
+func (s *Site) blogViewOf(r *http.Request, v app.Preview) blogView {
 	l := msg.English
-	b := v.Blog.Blog
-	name := b.Name.String()
-	bv := blogView{
-		name: name, title: b.Settings.Title.String(), description: v.Blog.Description,
-		area: render.BlogAreaClass + " width-" + b.Settings.Look.Width.String(),
-		lang: b.Settings.Lang.String(), dir: b.Settings.Dir.String(),
-		postClass: "post font-" + v.Post.Copy.Font.String(),
-		postLang:  v.Post.Copy.Lang, postDir: v.Post.Copy.Dir.String(), postTitle: v.Post.Copy.Title,
-		body: v.Render.Body,
+	f := s.frameViewOf(r, v.Blog, framePlain)
+	if !menuShown(v) {
+		f.menu, f.archive, f.search = nil, "", ""
 	}
+	title := v.Post.Copy.Title
+	pv := postView{
+		place: postOwnPage, class: "post font-" + v.Post.Copy.Font.String(),
+		lang: v.Post.Copy.Lang, dir: v.Post.Copy.Dir.String(), title: title, titleHidden: title == "",
+		body: v.Render.Body, tags: s.tagItems(v.Blog.Blog.Name, v.Render.Tags),
+	}
+	if pv.titleHidden {
+		pv.title = msg.Untitled(l)
+	}
+	bv := blogView{frame: f, post: pv}
 	switch v.Mode {
 	case app.PreviewDraft:
 		bv.bar = msg.PreviewDraft(l)
@@ -273,29 +294,12 @@ func blogViewOf(r *http.Request, v app.Preview) blogView {
 	if v.Mode != app.PreviewShared {
 		bv.back, bv.failed = padPath(v.Post.Post.PublicID), v.Render.MathsFailed
 	}
-	// A reader's own theme wins: the blog's scheme is only for a reader
-	// with no theme cookie.
-	if _, noTheme := r.Cookie(themeCookieName); noTheme != nil && b.Settings.Look.Scheme != blog.SchemeSystem {
-		bv.scheme = b.Settings.Look.Scheme.String()
-	}
-	for _, m := range menuShown(v) {
-		title := m.Title
-		if title == "" {
-			title = msg.Untitled(l)
-		}
-		bv.menu = append(bv.menu, menuItem{title: title, href: "/" + name + "/" + url.PathEscape(m.Slug.String())})
-	}
 	isPost := v.Post.Post.Kind == post.KindPost
-	if isPost && b.Settings.Format == blog.FormatBlog && !v.Date.IsZero() {
-		bv.date, bv.datetime = msg.PostDate(l, v.Date), v.Date.Format("2006-01-02")
+	if isPost && v.Blog.Blog.Settings.Format == blog.FormatBlog && !v.Date.IsZero() {
+		bv.post.date, bv.post.datetime = msg.PostDate(l, v.Date), v.Date.Format("2006-01-02")
 	}
 	if signatureShown(v) {
-		bv.signature = v.Blog.Signature
-	}
-	for _, t := range v.Render.Tags {
-		bv.tags = append(bv.tags, tagItem{
-			written: "#" + t, href: "/" + name + "/tag/" + url.PathEscape(render.TagKey(t)),
-		})
+		bv.post.signature = v.Blog.Signature
 	}
 	return bv
 }

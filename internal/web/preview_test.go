@@ -9,6 +9,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -543,9 +544,17 @@ func TestSignatureRules(t *testing.T) {
 // but chroma's token classes, which follow chroma's own names.
 var promisedClasses = strings.Fields("blog-area blog-header blog-title blog-description blog-menu post " +
 	"post-header post-title post-date post-body post-signature post-tags hashtag mention task done footnotes " +
-	"footnote-ref footnote-backref chroma math-failed font-serif font-sans font-mono font-wrap font-code")
+	"footnote-ref footnote-backref chroma math-failed font-serif font-sans font-mono font-wrap font-code " +
+	"post-list post-excerpt read-more paging paging-newer paging-older tag-heading archive archive-year " +
+	"archive-list search-form search-input search-results search-result search-snippet post-nav " +
+	"post-nav-previous post-nav-next")
+
+// drawnLater are the promised classes of pages a later part of Pisati
+// draws: a blog's search results.
+var drawnLater = []string{"search-results", "search-result", "search-snippet"}
 
 func TestPromisedClassesExist(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	if got := web.PromisedClasses(); !slices.Equal(got, promisedClasses) {
@@ -582,6 +591,31 @@ func TestPromisedClassesExist(t *testing.T) {
 		_, doc := p.page(previewPath(id), http.StatusOK, uma.cookie)
 		note(doc)
 	}
+	// A blog's own pages: a home of two pages, one post cut at its mark;
+	// a tag; the archive; and a post of a novel, between two others.
+	for i := range 11 {
+		text := "Words about #rain."
+		if i == 10 {
+			text = "The start.\n\n<!--more-->\n\nThe rest."
+		}
+		p.newPost(uma, app.Edit{Title: "Post", Text: text, Lang: "en", Date: fmt.Sprintf("2026-01-%02dT10:00", i+1)},
+			app.HowPublish)
+	}
+	novel := p.writer("nova", account.RoleUser)
+	if err := p.blogs.SaveSettings(t.Context(), p.session(novel.cookie), novel.blog.PublicID, app.SettingsForm{
+		Title: "Nova", Visibility: "public", Format: "novel", Lang: "en", Dir: "auto", Zone: "UTC", Accent: "250",
+		Width: "medium", Scheme: "system", Feed: "full",
+	}); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	for i, slug := range []string{"one", "two", "three"} {
+		p.newPost(novel, app.Edit{Title: slug, Text: "Text.", Slug: slug, Lang: "en", Date: fmt.Sprintf("2026-01-0%dT10:00", i+1)},
+			app.HowPublish)
+	}
+	for _, target := range []string{"/uma/", "/uma/page/2", "/uma/tag/rain", "/uma/archive", "/nova/two"} {
+		_, doc := p.page(target, http.StatusOK)
+		note(doc)
+	}
 	golden := os.DirFS(filepath.Join("..", "core", "render", "testdata", "golden"))
 	files, err := fs.Glob(golden, "*.golden")
 	if err != nil || len(files) == 0 {
@@ -599,7 +633,7 @@ func TestPromisedClassesExist(t *testing.T) {
 		note(doc)
 	}
 	for _, c := range promisedClasses {
-		if !found[c] {
+		if !found[c] && !slices.Contains(drawnLater, c) {
 			t.Errorf("the class %s is promised, but neither the blog layout nor the render's golden outputs use it", c)
 		}
 	}

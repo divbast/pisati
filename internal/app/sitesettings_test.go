@@ -164,6 +164,30 @@ func TestChangeSiteStampsChangedAt(t *testing.T) {
 	}
 }
 
+// TestSiteChangedSaysWhenTheSettingsChanged: SiteChanged returns the
+// settings Site returns, and when they last changed, in UTC.
+func TestSiteChangedSaysWhenTheSettingsChanged(t *testing.T) {
+	t.Parallel()
+	w := newSignupWorld(t)
+	at := w.now().Add(time.Hour).Truncate(time.Millisecond)
+	w.clock.set(at)
+	setSwitches(t, w, site.ModeMulti, site.On, site.Off, site.Off)
+	set, changed, err := w.settings.SiteChanged(t.Context())
+	if err != nil {
+		t.Fatalf("SiteChanged: %v", err)
+	}
+	if set != siteNow(t.Context(), t, w) {
+		t.Errorf("SiteChanged's settings = %+v, want Site's", set)
+	}
+	if !changed.Equal(at) || changed.Location() != time.UTC {
+		t.Errorf("SiteChanged's time = %v, want %v in UTC", changed, at)
+	}
+	var none app.Settings
+	if _, _, err := none.SiteChanged(t.Context()); err == nil {
+		t.Error("the zero Settings' SiteChanged = nil error")
+	}
+}
+
 // TestCheckStart: in single mode a database of more than one account or
 // blog is refused, with the counts; one of each, none, and any count in
 // multi mode are not.

@@ -33,6 +33,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/render"
+	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/maths"
@@ -40,6 +41,7 @@ import (
 	"github.com/divbast/pisati/internal/passkeytest"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/telemetry"
+	"github.com/divbast/pisati/internal/throttle"
 	"github.com/divbast/pisati/internal/web"
 )
 
@@ -88,6 +90,8 @@ type pisati struct {
 	blogs    *app.Blogs
 	shares   *app.Shares
 	posts    *app.Posts
+	unlocks  *app.Unlocks
+	reading  *app.Reading
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
 	authn *passkeytest.Authenticator
@@ -137,6 +141,9 @@ type options struct {
 	// the token setupTyped spells, with which its pages serve while it has
 	// no owner.
 	notSetUp bool
+	// mode is the site's mode: multi, the zero Mode, unless a test says
+	// single.
+	mode sitecfg.Mode
 }
 
 // idExample returns the provider at https://id.example, named Example ID,
@@ -294,10 +301,10 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
 	}
-	p.renderer = newRenderer(t, o.store, log)
+	p.renderer = newRendererIn(t, o.store, log, o.mode)
 	if p.blogs, err = app.NewBlogs(app.BlogsDeps{
 		Store: o.store, Renderer: p.renderer, Hasher: newCheapVerifier(t), Jobs: queuedJobs{}, Zones: time.LoadLocation,
-		Clock: o.clock, Rand: rand.Reader, Log: log,
+		Clock: o.clock, Rand: rand.Reader, Log: log, Mode: o.mode,
 	}); err != nil {
 		t.Fatalf("NewBlogs: %v", err)
 	}
@@ -310,6 +317,27 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewPosts: %v", err)
 	}
+	table, err := throttle.NewTable(app.UnlockTableSize)
+	if err != nil {
+		t.Fatalf("NewTable: %v", err)
+	}
+	if p.unlocks, err = app.NewUnlocks(app.UnlockDeps{
+		Store: o.store, Hasher: newCheapVerifier(t), Clock: o.clock, Rand: rand.Reader, Table: table,
+		Policy: app.UnlockPolicy(),
+	}); err != nil {
+		t.Fatalf("NewUnlocks: %v", err)
+	}
+	started := o.clock()
+	if p.reading, err = app.NewReading(app.ReadingDeps{
+		Store: o.store, Renderer: p.renderer, Unlocks: p.unlocks, Zones: time.LoadLocation, Started: started,
+	}); err != nil {
+		t.Fatalf("NewReading: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := p.reading.Close(context.WithoutCancel(t.Context())); err != nil {
+			t.Errorf("Reading.Close: %v", err)
+		}
+	})
 	p.authn = passkeytest.New(o.base, rand.Reader)
 	if p.tel, err = telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", log); err != nil {
 		t.Fatalf("NewProviders: %v", err)
@@ -329,7 +357,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
-		Started: o.clock(),
+		Started: started, Reading: p.reading, Mode: o.mode,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -420,8 +448,16 @@ var testEngine = sync.OnceValues(func() (*maths.Engine, error) {
 	return maths.NewEngine(o)
 })
 
-// newRenderer returns a Renderer of s, with the package's engine.
+// newRenderer returns a Renderer of s, with the package's engine, on a
+// site in multi mode.
 func newRenderer(t testing.TB, s *store.Store, log *slog.Logger) *app.Renderer {
+	t.Helper()
+	return newRendererIn(t, s, log, sitecfg.ModeMulti)
+}
+
+// newRendererIn returns a Renderer of s, with the package's engine, on a
+// site in mode m.
+func newRendererIn(t testing.TB, s *store.Store, log *slog.Logger, m sitecfg.Mode) *app.Renderer {
 	t.Helper()
 	engine, err := testEngine()
 	if err != nil {
@@ -431,7 +467,7 @@ func newRenderer(t testing.TB, s *store.Store, log *slog.Logger) *app.Renderer {
 	if err != nil {
 		t.Fatalf("render.New: %v", err)
 	}
-	r, err := app.NewRenderer(app.RendererDeps{Store: s, Core: core, Engine: engine, Log: log, Clock: time.Now})
+	r, err := app.NewRenderer(app.RendererDeps{Store: s, Core: core, Engine: engine, Log: log, Clock: time.Now, Mode: m})
 	if err != nil {
 		t.Fatalf("NewRenderer: %v", err)
 	}

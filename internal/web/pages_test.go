@@ -255,15 +255,15 @@ func TestTemplatesEscape(t *testing.T) {
 	}{
 		{
 			name:     "an escaped query",
-			req:      request{target: "/nothing-here?q=" + url.QueryEscape(markup)},
-			wantNext: "/nothing-here?q=" + url.QueryEscape(markup),
+			req:      request{target: "/no/such/page?q=" + url.QueryEscape(markup)},
+			wantNext: "/no/such/page?q=" + url.QueryEscape(markup),
 		},
 		{
 			// As a client may send it, unescaped: Go's server takes such
 			// a query as it comes.
 			name:     "a raw query",
-			req:      request{target: "/nothing-here", rawQuery: markup},
-			wantNext: "/nothing-here?" + markup,
+			req:      request{target: "/no/such/page", rawQuery: markup},
+			wantNext: "/no/such/page?" + markup,
 		},
 	}
 	for _, tt := range tests {
@@ -300,7 +300,7 @@ func TestNotFoundPage(t *testing.T) {
 	t.Parallel()
 
 	p := newPisati(t, options{})
-	for _, target := range []string{"/nothing-here", "/login/", "/_/theme", "/static"} {
+	for _, target := range []string{"/no/such/page", "/login/", "/_/theme", "/static"} {
 		w := p.do(request{target: target})
 		if target == "/static" {
 			// The mux sends /static on to /static/ itself.
@@ -327,9 +327,9 @@ func TestNotFoundPage(t *testing.T) {
 		wantNoInlineCode(t, doc, w.Body.String())
 	}
 
-	w := p.do(request{method: http.MethodHead, target: "/nothing-here"})
+	w := p.do(request{method: http.MethodHead, target: "/no/such/page"})
 	if w.Code != http.StatusNotFound {
-		t.Errorf("HEAD /nothing-here = %d, want 404", w.Code)
+		t.Errorf("HEAD /no/such/page = %d, want 404", w.Code)
 	}
-	wantCache(t, w, publicPage, "HEAD /nothing-here")
+	wantCache(t, w, publicPage, "HEAD /no/such/page")
 }
