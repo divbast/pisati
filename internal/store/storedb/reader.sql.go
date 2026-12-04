@@ -18,13 +18,13 @@ SELECT p.id, p.public_id, p.kind, p.slug, p.writer_date, p.first_public_at, r.id
     r.renderer_version, r.rendered_role, r.render_stamp, p.ordered_at
 FROM posts AS p
 CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
-WHERE p.id IN (/*SLICE:ids*/?) AND p.blog_id = ?2 AND p.kind = 'post' AND p.state = 'published'
+WHERE p.blog_id = ?1 AND p.id IN (/*SLICE:ids*/?) AND p.kind = 'post' AND p.state = 'published'
 ORDER BY p.first_public_at DESC, p.id DESC
 `
 
 type FeedPostsByIDParams struct {
-	Ids    []int64
 	BlogID int64
+	Ids    []int64
 }
 
 type FeedPostsByIDRow struct {
@@ -65,6 +65,7 @@ type FeedPostsByIDRow struct {
 func (q *Queries) FeedPostsByID(ctx context.Context, arg FeedPostsByIDParams) ([]FeedPostsByIDRow, error) {
 	query := feedPostsByID
 	var queryParams []interface{}
+	queryParams = append(queryParams, arg.BlogID)
 	if len(arg.Ids) > 0 {
 		for _, v := range arg.Ids {
 			queryParams = append(queryParams, v)
@@ -73,7 +74,6 @@ func (q *Queries) FeedPostsByID(ctx context.Context, arg FeedPostsByIDParams) ([
 	} else {
 		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
 	}
-	queryParams = append(queryParams, arg.BlogID)
 	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
@@ -334,7 +334,7 @@ func (q *Queries) FeedTaggedPostsOfBlog(ctx context.Context, arg FeedTaggedPosts
 }
 
 const readerFeedPosts = `-- name: ReaderFeedPosts :many
-SELECT p.id, b.name AS blog_name
+SELECT p.id, p.public_id, b.name AS blog_name
 FROM posts AS p INDEXED BY posts_by_first_public
 CROSS JOIN blogs AS b ON b.id = p.blog_id
 CROSS JOIN users AS u ON u.id = b.user_id
@@ -345,13 +345,15 @@ LIMIT ?1
 
 type ReaderFeedPostsRow struct {
 	ID       int64
+	PublicID string
 	BlogName string
 }
 
 // ReaderFeedPosts returns at most most of the published posts, not
 // pages, of the public blogs of active accounts, those that went public
-// last first, as the reader's feed lists them: each one's ID and its
-// blog's name. It walks posts_by_first_public as ReaderPosts does.
+// last first, as the reader's feed lists them: each one's ID and public
+// ID, and its blog's name. It walks posts_by_first_public as ReaderPosts
+// does.
 func (q *Queries) ReaderFeedPosts(ctx context.Context, most int64) ([]ReaderFeedPostsRow, error) {
 	rows, err := q.db.QueryContext(ctx, readerFeedPosts, most)
 	if err != nil {
@@ -361,7 +363,7 @@ func (q *Queries) ReaderFeedPosts(ctx context.Context, most int64) ([]ReaderFeed
 	var items []ReaderFeedPostsRow
 	for rows.Next() {
 		var i ReaderFeedPostsRow
-		if err := rows.Scan(&i.ID, &i.BlogName); err != nil {
+		if err := rows.Scan(&i.ID, &i.PublicID, &i.BlogName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

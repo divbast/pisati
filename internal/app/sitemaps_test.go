@@ -182,8 +182,7 @@ func TestRobotsOnAMembersOnlySite(t *testing.T) {
 }
 
 // TestSitemapLeavesOutAnAddressTooLong: an address longer than a sitemap
-// may hold is left out, never written broken; one at the limit is kept,
-// percent-encoded.
+// may hold is left out, never written broken; one at the limit is kept.
 func TestSitemapLeavesOutAnAddressTooLong(t *testing.T) {
 	base := baseURL(t, httpsBase)
 	room := app.MaxSitemapLoc - len(httpsBase)
@@ -193,8 +192,20 @@ func TestSitemapLeavesOutAnAddressTooLong(t *testing.T) {
 	if _, ok := app.SitemapLocOf(base, "/"+strings.Repeat("a", room)); ok {
 		t.Error("an address past the limit was kept")
 	}
-	if loc, ok := app.SitemapLocOf(base, "/ann/%E6%97%A5"); !ok || loc != httpsBase+"/ann/%E6%97%A5" {
-		t.Errorf("an encoded address is %q, %t", loc, ok)
+}
+
+// TestSitemapPercentEncodesAnAddress: a post whose slug is not ASCII is
+// listed with its slug percent-encoded, as RFC 3986 spells it.
+func TestSitemapPercentEncodesAnAddress(t *testing.T) {
+	w := newDiscoveryWorld(t)
+	ann := w.blogOf(t, "ann", "blog")
+	_, slug := w.publish(t, ann, titled("日記", "Plovers"))
+	if slug.String() != "日記" {
+		t.Fatalf("the post's slug is %q, want 日記", slug)
+	}
+	d := w.sitemapPart(t, 0)
+	if want := httpsBase + "/ann/%E6%97%A5%E8%A8%98"; !slices.Contains(d.locs(), want) {
+		t.Errorf("the sitemap lists %v, want %s among them", d.locs(), want)
 	}
 }
 

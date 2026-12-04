@@ -39,9 +39,10 @@ LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
 -- name: ReaderFeedPosts :many
 -- ReaderFeedPosts returns at most most of the published posts, not
 -- pages, of the public blogs of active accounts, those that went public
--- last first, as the reader's feed lists them: each one's ID and its
--- blog's name. It walks posts_by_first_public as ReaderPosts does.
-SELECT p.id, b.name AS blog_name
+-- last first, as the reader's feed lists them: each one's ID and public
+-- ID, and its blog's name. It walks posts_by_first_public as ReaderPosts
+-- does.
+SELECT p.id, p.public_id, b.name AS blog_name
 FROM posts AS p INDEXED BY posts_by_first_public
 CROSS JOIN blogs AS b ON b.id = p.blog_id
 CROSS JOIN users AS u ON u.id = b.user_id
@@ -89,7 +90,7 @@ SELECT p.id, p.public_id, p.kind, p.slug, p.writer_date, p.first_public_at, r.id
     r.renderer_version, r.rendered_role, r.render_stamp, p.ordered_at
 FROM posts AS p
 CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
-WHERE p.id IN (sqlc.slice(ids)) AND p.blog_id = sqlc.arg(blog_id) AND p.kind = 'post' AND p.state = 'published'
+WHERE p.blog_id = sqlc.arg(blog_id) AND p.id IN (sqlc.slice(ids)) AND p.kind = 'post' AND p.state = 'published'
 ORDER BY p.first_public_at DESC, p.id DESC;
 
 -- The licence closes this file rather than opening it: sqlc copies the

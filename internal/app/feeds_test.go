@@ -245,6 +245,27 @@ func TestReaderFeedFollowsEachBlog(t *testing.T) {
 	}
 }
 
+// TestReaderFeedOrdersByFirstPublic: the reader's feed lists its
+// entries across blogs in the order its walk found them, the one that
+// went public last first, so a post backdated by its writer sits where
+// it first went public, not at its date.
+func TestReaderFeedOrdersByFirstPublic(t *testing.T) {
+	w := newDiscoveryWorld(t)
+	w.readerOn(t)
+	ann := w.blogOf(t, "ann", "blog")
+	ben := w.blogOf(t, "ben", "blog")
+	at := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
+	w.clock.set(at)
+	w.publish(t, ann, titled("First", "One"))
+	w.clock.set(at.Add(time.Hour))
+	w.publish(t, ben, dated("Backdated", "Two", "2019-01-01T10:00"))
+	w.clock.set(at.Add(2 * time.Hour))
+	w.publish(t, ann, titled("Newest", "Three"))
+	if got, want := feedTitles(w.readerFeed(t)), []string{"Newest", "Backdated", "First"}; !slices.Equal(got, want) {
+		t.Fatalf("the reader's feed holds %v, want %v", got, want)
+	}
+}
+
 // TestFeedLinksAreAbsolute: a feed's own address, its home, each entry's
 // link and every link inside its content are absolute addresses.
 func TestFeedLinksAreAbsolute(t *testing.T) {
@@ -252,8 +273,10 @@ func TestFeedLinksAreAbsolute(t *testing.T) {
 	w.readerOn(t)
 	ann := w.blogOf(t, "ann", "blog")
 	_, slug := w.publish(t, ann, titled("Links", "See [the other](other) and #plovers."))
-	for what, d := range map[string]atomDoc{"ann's": w.blogFeed(t, ann, address.TagKey{}), "the reader's": w.readerFeed(t)} {
-		if what == "ann's" && (d.link("self") != httpsBase+"/ann/feed/atom" || d.link("alternate") != httpsBase+"/ann/") {
+	feeds := map[string]atomDoc{"ann's": w.blogFeed(t, ann, address.TagKey{}), "the reader's": w.readerFeed(t)}
+	for what, d := range feeds {
+		if what == "ann's" &&
+			(d.link("self") != httpsBase+"/ann/feed/atom" || d.link("alternate") != httpsBase+"/ann/") {
 			t.Errorf("%s feed: self %s, home %s", what, d.link("self"), d.link("alternate"))
 		}
 		e := entryTitled(t, d, "Links")

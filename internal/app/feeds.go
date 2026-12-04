@@ -229,7 +229,7 @@ func (fs *Feeds) Reader(ctx context.Context, f address.FeedFormat) (FeedDoc, err
 }
 
 // rankedEntry is an entry of the reader's feed, and its place in the walk
-// that found it.
+// that found it, looked up by its post's public ID.
 type rankedEntry struct {
 	rank  int
 	entry feed.Entry
@@ -242,11 +242,11 @@ type rankedEntry struct {
 // to the latest time any blog's frame changed.
 func (fs *Feeds) readerEntries(ctx, limit context.Context, walked []storedb.ReaderFeedPostsRow, modified *time.Time,
 ) ([]feed.Entry, error) {
-	rank := make(map[int64]int, len(walked))
+	rank := make(map[string]int, len(walked))
 	var names []string
 	byBlog := map[string][]int64{}
 	for i, w := range walked {
-		rank[w.ID] = i
+		rank[w.PublicID] = i
 		if _, ok := byBlog[w.BlogName]; !ok {
 			names = append(names, w.BlogName)
 		}
@@ -280,14 +280,18 @@ func (fs *Feeds) readerEntries(ctx, limit context.Context, walked []storedb.Read
 			return nil, err
 		}
 		bp := fr.Blog
-		for i, p := range posts {
+		for _, p := range posts {
 			e, err := fs.entryOf(p, bp, fr.rb.row.WriterUsername)
 			if err != nil {
 				return nil, err
 			}
 			e.Source, e.SourceURL = bp.Blog.Settings.Title.String(), fs.abs(address.BlogHome{Blog: name})
 			e.SourceID, e.SourceUpdated = fs.blogID(bp.Blog), fr.Modified
-			ranked = append(ranked, rankedEntry{rank: rank[rows[i].ID], entry: e})
+			r, ok := rank[p.ID.String()]
+			if !ok {
+				return nil, errors.New("the reader's feed read a post again that its walk did not find, " + bug)
+			}
+			ranked = append(ranked, rankedEntry{rank: r, entry: e})
 		}
 		*modified = latest(*modified, fr.Modified)
 	}

@@ -74,8 +74,8 @@ func readRuleTable(t *testing.T) []ruleLine {
 
 // surfaceBlog is a blog of the surfaces test: its writer, its
 // visibility and writer state as the table spells them, its unlock token
-// for a password blog, and one post in each state, each with a word of
-// its own.
+// for a password blog, and one post in each state and a published page,
+// each with a word of its own.
 type surfaceBlog struct {
 	bw                 blogWriter
 	visibility, writer string
@@ -83,13 +83,24 @@ type surfaceBlog struct {
 	posts              []surfacePost
 }
 
-// surfacePost is a post of the surfaces test: its ID, slug, state, title
-// and the word of its own its text holds.
+// surfacePost is a post of the surfaces test: its ID, slug, state,
+// whether it is a page, its title and the word of its own its text
+// holds.
 type surfacePost struct {
 	id          account.PublicID
 	slug        post.Slug
 	state       string
+	page        bool
 	title, word string
+}
+
+// String names p in a message: its state, and whether it is a post or a
+// page.
+func (p surfacePost) String() string {
+	if p.page {
+		return p.state + " page"
+	}
+	return p.state + " post"
 }
 
 // readKind returns the error kind (errorKind) a page answers when the
@@ -129,8 +140,8 @@ func allowedOf(t *testing.T, read string) access.Allowed {
 
 // surfaceWorld makes, in a discovery world with the reader on, a blog for
 // each of the visibilities and writer states keep allows, each with a
-// published post, a draft and a scheduled post, and a member who owns
-// none of them.
+// published post, a draft, a scheduled post and a published page, and a
+// member who owns none of them.
 func surfaceWorld(t *testing.T, keep func(visibility, writer string) bool) (*discoveryWorld, []surfaceBlog,
 	blogWriter,
 ) {
@@ -147,10 +158,14 @@ func surfaceWorld(t *testing.T, keep func(visibility, writer string) bool) (*dis
 			}
 			name := names[2*i+j]
 			b := surfaceBlog{bw: w.blogOf(t, name, "blog"), visibility: vis, writer: writer}
-			for _, state := range []string{"published", "draft", "scheduled"} {
+			for _, state := range []string{"published", "draft", "scheduled", "page"} {
 				p := surfacePost{state: state, title: name + " " + state, word: "zq" + name + state}
 				e := titled(p.title, "A note: "+p.word)
 				switch state {
+				case "page":
+					p.state, p.page = "published", true
+					e.Kind, e.Menu = post.KindPage, "1"
+					p.id = w.create(t, b.bw, e, app.HowPublish)
 				case "published":
 					p.id = w.create(t, b.bw, e, app.HowPublish)
 				case "draft":
@@ -191,10 +206,17 @@ func surfaceWorld(t *testing.T, keep func(visibility, writer string) bool) (*dis
 // keep allows, that each surface shows each post of the line's blog
 // exactly when the table says it may: its page, the blog's feed, its
 // search, the reader, the reader's feed, site-wide search and the
-// sitemap.
+// sitemap, which lists the blog's home too. The feeds and the reader
+// never show a page.
 func surfacesAgree(t *testing.T, keep func(ruleLine) bool) {
 	t.Helper()
 	table := readRuleTable(t)
+	want := 0
+	for _, l := range table {
+		if keep(l) {
+			want++
+		}
+	}
 	w, blogs, member := surfaceWorld(t, func(vis, writer string) bool {
 		return slices.ContainsFunc(table, func(l ruleLine) bool {
 			return keep(l) && l.visibility == vis && l.writer == writer
@@ -229,8 +251,8 @@ func surfacesAgree(t *testing.T, keep func(ruleLine) bool) {
 			}
 		}
 	}
-	if checked == 0 {
-		t.Fatal("no line of the read rule's table was checked")
+	if want == 0 || checked != want {
+		t.Fatalf("%d lines of the read rule's table were checked, want the %d the test keeps", checked, want)
 	}
 }
 
@@ -246,17 +268,17 @@ func (w *discoveryWorld) checkSurfaces(t *testing.T, on string, line ruleLine, b
 		// Its page.
 		page, err := w.reading.Post(ctx, a, b.bw.blog.Name, p.slug)
 		if want := readKind(line.read, p.state, b); errorKind(err) != want {
-			t.Errorf("%s: the %s post's page = %v, want %q", on, p.state, err, want)
+			t.Errorf("%s: the %s's page = %v, want %q", on, p, err, want)
 		} else if err == nil && page.Allowed != allowedOf(t, line.read) {
 			t.Errorf("%s: the page is %+v, want %s", on, page.Allowed, line.read)
 		}
 		// The blog's search.
 		res, err := w.search.InBlog(ctx, a, b.bw.blog.Name, query(t, p.word), first)
 		if want := readKind(line.read, "published", b); errorKind(err) != want {
-			t.Errorf("%s: the blog's search for the %s post = %v, want %q", on, p.state, err, want)
+			t.Errorf("%s: the blog's search for the %s = %v, want %q", on, p, err, want)
 		}
 		if got, want := hitsHold(res.Hits, p.id), err == nil && published; got != want {
-			t.Errorf("%s: the blog's search shows the %s post %t, want %t", on, p.state, got, want)
+			t.Errorf("%s: the blog's search shows the %s %t, want %t", on, p, got, want)
 		}
 		// Site-wide search.
 		res, err = w.search.Site(ctx, a.Who, query(t, p.word), first)
@@ -264,7 +286,7 @@ func (w *discoveryWorld) checkSurfaces(t *testing.T, on string, line ruleLine, b
 			t.Errorf("%s: site-wide search = %v, want %q", on, err, want)
 		}
 		if got, want := hitsHold(res.Hits, p.id), line.listed && published && !siteSignIn; got != want {
-			t.Errorf("%s: site-wide search shows the %s post %t, want %t", on, p.state, got, want)
+			t.Errorf("%s: site-wide search shows the %s %t, want %t", on, p, got, want)
 		}
 	}
 	// The blog's feed asks no one: it shows the blog's published posts
@@ -283,8 +305,8 @@ func (w *discoveryWorld) checkSurfaces(t *testing.T, on string, line ruleLine, b
 		got := slices.ContainsFunc(rp.Entries, func(e app.ReaderEntry) bool {
 			return e.Blog == b.bw.blog.Name && e.Slug == p.slug
 		})
-		if want := line.listed && p.state == "published" && !siteSignIn; got != want {
-			t.Errorf("%s: the reader shows the %s post %t, want %t", on, p.state, got, want)
+		if want := line.listed && p.state == "published" && !p.page && !siteSignIn; got != want {
+			t.Errorf("%s: the reader shows the %s %t, want %t", on, p, got, want)
 		}
 	}
 	// The reader's feed, which no members-only site has.
@@ -298,23 +320,28 @@ func (w *discoveryWorld) checkSurfaces(t *testing.T, on string, line ruleLine, b
 	if want := line.membersOnly == "off"; want != (err == nil) || (err != nil && !isNotFound(err)) {
 		t.Errorf("%s: the sitemap = %v, want one %t", on, err, want)
 	}
+	home := httpsBase + "/" + b.bw.blog.Name.String() + "/"
+	if got := strings.Contains(string(sm.Body), "<loc>"+home+"</loc>"); got != line.sitemap {
+		t.Errorf("%s: the sitemap lists the blog's home %t, want %t", on, got, line.sitemap)
+	}
 	for _, p := range b.posts {
-		loc := httpsBase + "/" + b.bw.blog.Name.String() + "/" + p.slug.String()
+		loc := home + p.slug.String()
 		if got, want := strings.Contains(string(sm.Body), "<loc>"+loc+"</loc>"),
 			line.sitemap && p.state == "published"; got != want {
-			t.Errorf("%s: the sitemap lists the %s post %t, want %t", on, p.state, got, want)
+			t.Errorf("%s: the sitemap lists the %s %t, want %t", on, p, got, want)
 		}
 	}
 }
 
 // checkFeedHolds checks that doc, empty for none, holds b's published
-// post exactly when want says, and never its draft or scheduled post.
+// post exactly when want says, and never its draft, its scheduled post
+// or its page.
 func (w *discoveryWorld) checkFeedHolds(t *testing.T, what string, doc app.FeedDoc, b surfaceBlog, want bool) {
 	t.Helper()
 	for _, p := range b.posts {
 		got := strings.Contains(string(doc.Body), "<id>"+entryID(p.id)+"</id>")
-		if w := want && p.state == "published"; got != w {
-			t.Errorf("%s shows the %s post %t, want %t", what, p.state, got, w)
+		if w := want && p.state == "published" && !p.page; got != w {
+			t.Errorf("%s shows the %s %t, want %t", what, p, got, w)
 		}
 	}
 }
@@ -372,7 +399,7 @@ func (w *discoveryWorld) surfacesOf(t *testing.T, bw blogWriter, id account.Publ
 	out["reader feed"] = holds(w.feeds.Reader(ctx, address.FeedAtom))
 	rp, err := w.reader.Page(ctx, a.Who, address.TagKey{}, first)
 	out["reader"] = err == nil && slices.ContainsFunc(rp.Entries, func(e app.ReaderEntry) bool {
-		return e.Blog == b && e.Slug == slug
+		return e.Slug == slug
 	})
 	res, err := w.search.InBlog(ctx, a, b, query(t, word), first)
 	out["blog search"] = err == nil && hitsHold(res.Hits, id)

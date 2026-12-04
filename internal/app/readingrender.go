@@ -298,9 +298,10 @@ func (r *Reading) archiveYears(ctx, limit context.Context, f *readerFrame, rows 
 // else one started now. It waits until limit ends, which is
 // StaleRenderLimit after the request began; past it, it is
 // ErrRenderBusy, and the draw goes on for the requests after. A render
-// drawn for a trust other than the one fr was read for, as when the writer's role changed meanwhile, is never shown: it is
-// ErrRenderBusy too, and the next request reads the role again. It is
-// ctx's error when the request itself ended.
+// drawn for a trust other than the one fr was read for, as when the
+// writer's role changed meanwhile, is never shown: it is ErrRenderBusy
+// too, and the next request reads the role again. It is ctx's error when
+// the request itself ended.
 func (r *Reading) redraw(ctx, limit context.Context, fr freshness, rev int64) (drawnRender, error) {
 	if err := ctx.Err(); err != nil {
 		return drawnRender{}, err
