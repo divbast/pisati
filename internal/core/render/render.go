@@ -282,7 +282,7 @@ func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string, b *
 		source := []byte(text)
 		doc := p.Parse(source)
 		var plain strings.Builder
-		plainText(doc, source, &plain)
+		plainText(doc, source, &plain, forSummary)
 		out.plain = tidy(plain.String())
 		out.more, out.hasMore = moreOffset(doc, source)
 		w := newWalk(source, in.Base, nonce)

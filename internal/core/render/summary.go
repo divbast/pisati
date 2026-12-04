@@ -24,11 +24,30 @@ const (
 	sentenceEnds  = ".!?…"
 )
 
+// plainMode is what plainText writes the text for.
+type plainMode uint8
+
+// The modes of plainText.
+const (
+	// forSummary writes the text a summary is cut from: a space after
+	// each block, with code blocks and footnotes left out.
+	forSummary plainMode = iota
+	// forIndex writes the text a search index holds: a line break after
+	// each block, with code blocks and footnotes kept.
+	forIndex
+)
+
 // plainText writes the text a reader sees of the tree under n to b: the
 // words of its paragraphs, headings, lists and tables, the text of its
 // links and images, its code spans and the TeX of its maths, with a
-// space after each block. Code blocks, HTML and footnotes are left out.
-func plainText(n ast.Node, source []byte, b *strings.Builder) {
+// space after each block in mode forSummary and a line break in mode
+// forIndex. HTML and footnote references are left out; code blocks and
+// footnotes are left out in mode forSummary, and kept in mode forIndex.
+func plainText(n ast.Node, source []byte, b *strings.Builder, m plainMode) {
+	end := byte(' ')
+	if m == forIndex {
+		end = '\n'
+	}
 	switch n := n.(type) {
 	case *ast.Text:
 		b.WriteString(n.Value.Value(source))
@@ -51,17 +70,27 @@ func plainText(n ast.Node, source []byte, b *strings.Builder) {
 	case mathsNode:
 		b.WriteString(n.MathTeX())
 		if _, block := n.(ast.BlockNode); block {
-			b.WriteByte(' ')
+			b.WriteByte(end)
 		}
 		return
-	case *ast.CodeBlock, *ast.HTMLBlock, *ast.RawHTML, *east.FootnoteDefinition, *east.FootnoteReference:
+	case *ast.CodeBlock:
+		if m == forIndex {
+			b.WriteString(n.Value.Str(source))
+			b.WriteByte(end)
+		}
+		return
+	case *east.FootnoteDefinition:
+		if m == forSummary {
+			return
+		}
+	case *ast.HTMLBlock, *ast.RawHTML, *east.FootnoteReference:
 		return
 	}
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
-		plainText(c, source, b)
+		plainText(c, source, b, m)
 	}
 	if _, block := n.(ast.BlockNode); block {
-		b.WriteByte(' ')
+		b.WriteByte(end)
 	}
 }
 
