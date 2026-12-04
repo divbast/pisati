@@ -39,21 +39,21 @@ const (
 )
 
 // TagKey is a tag as its addresses name it: the key render.TagKey gives
-// every spelling of the tag, of 1 to render.MaxTagRunes characters. The
+// every spelling of the tag, of 1 to MaxTagKeyRunes characters. The
 // zero TagKey is no tag.
 type TagKey struct {
 	key string
 }
 
 // ParseTagKey returns s as a TagKey and true when s is a key a hashtag
-// may have: 1 to render.MaxTagRunes characters that render.TagKey leaves
+// may have: 1 to MaxTagKeyRunes characters that render.TagKey leaves
 // as they are, each a letter, a mark, a decimal digit or an underscore, as
 // a hashtag's are, or a middle dot or a space, which NFKC makes of some
 // letters, as in the keys of #ŀ and #ﷺ; with no space at the end and
 // none after another. It returns no tag and false for any other s, so no
 // control, format or bidi character and no slash can name a tag.
 func ParseTagKey(s string) (TagKey, bool) {
-	if s == "" || utf8.RuneCountInString(s) > render.MaxTagRunes || !keyText(s) || render.TagKey(s) != s {
+	if s == "" || utf8.RuneCountInString(s) > MaxTagKeyRunes || !keyText(s) || render.TagKey(s) != s {
 		return TagKey{}, false
 	}
 	return TagKey{key: s}, true

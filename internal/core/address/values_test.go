@@ -6,6 +6,8 @@ package address_test
 import (
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/render"
@@ -69,7 +71,7 @@ func TestSitemapPartOf(t *testing.T) {
 }
 
 func TestParseTagKey(t *testing.T) {
-	long := strings.Repeat("é", render.MaxTagRunes)
+	long := strings.Repeat("é", address.MaxTagKeyRunes)
 	// The keys of #ŀa, #ͺ and #ﷺ: what NFKC makes of a letter may hold a
 	// middle dot or a space, even a leading one.
 	for _, in := range []string{
@@ -91,6 +93,36 @@ func TestParseTagKey(t *testing.T) {
 	}
 	if (address.TagKey{}).String() != "" {
 		t.Error("the zero TagKey is not empty")
+	}
+}
+
+// TestMaxTagKeyRunesHoldsEveryHashtagsKey sweeps every character a
+// hashtag may hold for the longest key one character makes, and checks
+// that MaxTagKeyRunes is the hashtag cap times that.
+func TestMaxTagKeyRunesHoldsEveryHashtagsKey(t *testing.T) {
+	most, worst := 0, rune(0)
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.Is(unicode.Nd, r) && r != '_' {
+			continue
+		}
+		if n := utf8.RuneCountInString(render.TagKey(string(r))); n > most {
+			most, worst = n, r
+		}
+	}
+	if want := render.MaxTagRunes * most; address.MaxTagKeyRunes != want {
+		t.Fatalf("MaxTagKeyRunes = %d, want %d: %d characters times %+q's key of %d",
+			address.MaxTagKeyRunes, want, render.MaxTagRunes, worst, most)
+	}
+}
+
+func TestTheKeyOfTheLongestHashtagIsATag(t *testing.T) {
+	for _, r := range []string{"ß", "\uFDFA", "\u0390"} {
+		written := strings.Repeat(r, render.MaxTagRunes)
+		key := render.TagKey(written)
+		if k, ok := address.ParseTagKey(key); !ok || k.String() != key {
+			t.Errorf("ParseTagKey(TagKey(%d × %+q)) = %q, %t; want the key, of %d characters",
+				render.MaxTagRunes, r, k, ok, utf8.RuneCountInString(key))
+		}
 	}
 }
 

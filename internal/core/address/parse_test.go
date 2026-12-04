@@ -159,7 +159,7 @@ func TestParseRefuses(t *testing.T) {
 		"/admin/", "/read/x", "/x/", "/bob/Hello-World", "/bob/hello world", "/bob/tag", "/bob/login",
 		"/bob/unlock/x", "/bob/-x", "/bob/" + strings.Repeat("a", 101),
 		// A tag that is no tag.
-		"/bob/tag/%23", "/bob/tag/a%2Fb", "/bob/tag/" + strings.Repeat("a", 101),
+		"/bob/tag/%23", "/bob/tag/a%2Fb", "/bob/tag/" + strings.Repeat("a", address.MaxTagKeyRunes+1),
 		// Escapes that do not decode, or decode to what no address holds.
 		"/bob/%zz", "/bob/%", "/bob/%2F", "/bob%2Fhello", "/bob/%FF", "/bob/\xff", "/bob/hello%0A",
 		"/bob/tag/a%7F", "/bob/tag/a%C2%85",

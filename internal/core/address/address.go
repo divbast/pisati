@@ -15,6 +15,7 @@ package address
 import (
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
 )
 
@@ -25,6 +26,14 @@ const (
 	// MaxSitemapPart is the highest numbered sitemap file an address may
 	// name.
 	MaxSitemapPart = 99_999
+	// MaxTagKeyRunes is the longest TagKey an address may hold: the
+	// longest key render.TagKey makes of a hashtag of render.MaxTagRunes
+	// characters, so every hashtag's link names its tag page.
+	MaxTagKeyRunes = render.MaxTagRunes * maxTagKeyGrowth
+	// maxTagKeyGrowth is the most characters render.TagKey makes of one
+	// character a hashtag may hold: the 18 of U+FDFA, whose NFKC form is
+	// a phrase of four words.
+	maxTagKeyGrowth = 18
 )
 
 // Address is one reading address: Root, BlogHome, Post, Tag, Archive,
