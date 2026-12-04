@@ -149,3 +149,28 @@ func (q *Queries) UnlockBlogNamed(ctx context.Context, name string) (UnlockBlogN
 	)
 	return i, err
 }
+
+const upgradeBlogPasswordHash = `-- name: UpgradeBlogPasswordHash :execrows
+UPDATE blogs SET password_hash = ?1
+WHERE id = ?2 AND password_hash = ?3
+`
+
+type UpgradeBlogPasswordHashParams struct {
+	Upgraded sql.NullString
+	ID       int64
+	Checked  sql.NullString
+}
+
+// UpgradeBlogPasswordHash stores upgraded, a new hash of the password
+// that checked hashes, made with today's params, as the password hash of
+// the blog id, only while the blog still holds checked, so that it never
+// replaces a password changed meanwhile. The password is the same, so it
+// ends no unlock and leaves changed_at as it is. It returns how many rows
+// it changed: 1, or 0.
+func (q *Queries) UpgradeBlogPasswordHash(ctx context.Context, arg UpgradeBlogPasswordHashParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upgradeBlogPasswordHash, arg.Upgraded, arg.ID, arg.Checked)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

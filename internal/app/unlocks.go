@@ -47,21 +47,15 @@ var ErrSignInNeeded = errors.New("the site is for its members only, and the visi
 // is never checked against a blog's hash.
 const standInText = "a stand-in for a password that cannot be one"
 
-// passwordVerifier verifies a password against its hash, as Hasher does:
-// the zero Hash against a decoy, in the same time.
-type passwordVerifier interface {
-	Verify(ctx context.Context, p auth.Password, h auth.Hash) (auth.Verdict, error)
-}
-
 // UnlockDeps is what NewUnlocks builds Unlocks from, each required: the
 // store the unlocks are kept in; the hasher that verifies a blog's
-// password; the clock; the random source tokens are drawn from, safe for
+// password, and hashes it again when its hash is outdated; the clock; the random source tokens are drawn from, safe for
 // concurrent use, as crypto/rand's Reader is; the table that keeps each
 // blog's failed guesses, in memory, so that a restart forgets them; and
 // the policy it judges them by, UnlockPolicy's in Pisati.
 type UnlockDeps struct {
 	Store  *store.Store
-	Hasher passwordVerifier
+	Hasher passwordHasher
 	Clock  func() time.Time
 	Rand   io.Reader
 	Table  *throttle.Table
@@ -81,13 +75,16 @@ type UnlockDeps struct {
 //     the policy, in a table in memory; a right password clears none, and
 //     only time forgets them. Readers who unlocked the blog are not slowed;
 //   - a new password, and each change of the blog's visibility, ends every
-//     unlock of the blog, and deleting the blog deletes them.
+//     unlock of the blog, and deleting the blog deletes them;
+//   - the right password, when its hash was made with other params than
+//     today's, is hashed again with today's, as OWASP's Password Storage
+//     cheat sheet says. That is no new password: it ends no unlock.
 //
 // Its methods are safe for concurrent use. The zero Unlocks has no
 // database: its methods return an error.
 type Unlocks struct {
 	store  *store.Store
-	hasher passwordVerifier
+	hasher passwordHasher
 	clock  func() time.Time
 	rnd    io.Reader
 	table  *throttle.Table
@@ -195,10 +192,15 @@ type lockedBlog struct {
 //  4. a password that is not the blog's, or that auth.ParsePassword
 //     refuses, verified against a decoy then, records a failure and is
 //     *WrongPassword;
-//  5. the right one stores a new unlock, and is *Unlocked.
+//  5. the right one stores a new unlock, and is *Unlocked. When its hash
+//     was made with other params than today's, a new hash of it, made
+//     before the unlock's write transaction, replaces the old one in that
+//     transaction; a new hash that cannot be made is left for a later
+//     right password to make.
 //
 // A password or visibility that changed while typed was checked answers
-// as the blog now is. Try never logs, and its errors hold neither typed
+// as the blog now is: typed is still the password when the hash the blog
+// now holds checks it, as after another try's new hash of it. Try never logs, and its errors hold neither typed
 // nor a token.
 func (u *Unlocks) Try(ctx context.Context, who access.Asker, b blog.Name, typed string) (UnlockResult, error) {
 	if err := u.Made(); err != nil {
@@ -254,8 +256,10 @@ func (u *Unlocks) Try(ctx context.Context, who access.Asker, b blog.Name, typed 
 	if err != nil {
 		return nil, err
 	}
-	switch verdict.(type) {
+	var outdated bool
+	switch v := verdict.(type) {
 	case auth.Match:
+		outdated = v.NeedsRehash
 	case auth.Mismatch:
 		wait, admitted, err = u.judge.Record(ctx, guesses, throttle.Failed, u.clock())
 		if err != nil {
@@ -277,7 +281,16 @@ func (u *Unlocks) Try(ctx context.Context, who access.Asker, b blog.Name, typed 
 	if !admitted {
 		return &UnlockWait{RetryAfter: wait}, nil
 	}
-	return u.keep(ctx, locked)
+	var upgraded auth.Hash
+	if outdated {
+		// A new hash is a gain, never a condition of the unlock: one that
+		// cannot be made, as when the random source fails, leaves the old
+		// hash for a later right password to replace.
+		if made, err := u.hasher.Hash(ctx, p); err == nil {
+			upgraded = made
+		}
+	}
+	return u.keep(ctx, locked, p, upgraded)
 }
 
 // guessKey is the guess table's key of the blog id: its ID, which a blog
@@ -318,21 +331,66 @@ func lockedBlogOf(id int64, visibility string, hash sql.NullString, writer strin
 	return true, lockedBlog{id: blog.ID(id), hash: h}, nil
 }
 
-// keep stores a new unlock of b, whose password was just checked, and
-// returns it: in one write transaction that reads the blog again, so that
-// a password or visibility changed since the check answers as the blog
-// now is, and no unlock outlives the change that ends it.
-func (u *Unlocks) keep(ctx context.Context, b lockedBlog) (UnlockResult, error) {
+// keep stores a new unlock of b, whose password p was just checked
+// against b's hash, and returns it, with upgraded, a new hash of p, in
+// place of b's hash unless it is the zero Hash. It does so in a write
+// transaction that reads the blog again, so that a visibility changed
+// since the check answers as the blog now is, and no unlock outlives the
+// change that ends it. When the blog holds another hash by then, p is
+// checked against that one, outside any transaction: the same password,
+// hashed again by another try, is stored as its unlock in a second
+// transaction, which keeps the other try's hash; another password is
+// *WrongPassword, as is one changed again before that transaction.
+func (u *Unlocks) keep(ctx context.Context, b lockedBlog, p auth.Password, upgraded auth.Hash) (UnlockResult, error) {
+	tok, err := u.newToken()
+	if err != nil {
+		return nil, err
+	}
+	res, now, err := u.keepIfHeld(ctx, b, upgraded, tok)
+	if err != nil || res != nil {
+		return res, err
+	}
+	verdict, err := u.hasher.Verify(ctx, p, now.hash)
+	if err != nil {
+		return nil, err
+	}
+	switch verdict.(type) {
+	case auth.Match:
+	case auth.Mismatch:
+		return &WrongPassword{}, nil
+	default:
+		return nil, fmt.Errorf("the hasher gave the verdict %T, which is neither a match nor a mismatch, %s", verdict, bug)
+	}
+	if res, _, err = u.keepIfHeld(ctx, now, auth.Hash{}, tok); err != nil || res != nil {
+		return res, err
+	}
+	return &WrongPassword{}, nil
+}
+
+// newToken draws a new unlock's token from the random source.
+func (u *Unlocks) newToken() (auth.Token, error) {
 	var drawn [32]byte
 	if _, err := io.ReadFull(u.rnd, drawn[:]); err != nil {
-		return nil, fmt.Errorf("the %d random bytes of an unlock's token cannot be read: %w", len(drawn), err)
+		return auth.Token{}, fmt.Errorf("the %d random bytes of an unlock's token cannot be read: %w", len(drawn), err)
 	}
 	tok, err := auth.NewToken(drawn)
 	if err != nil {
-		return nil, fmt.Errorf("an unlock's token cannot be made from the random source: %w", err)
+		return auth.Token{}, fmt.Errorf("an unlock's token cannot be made from the random source: %w", err)
 	}
+	return tok, nil
+}
+
+// keepIfHeld stores tok as a new unlock of b, and upgraded, unless it is
+// the zero Hash, as b's hash, in one write transaction, while the blog
+// still holds b's hash, and returns the unlock. A blog that is no longer
+// a password blog of an active writer is *NotFound. A blog that holds
+// another hash stores nothing, and returns no result, and the blog as it
+// is now.
+func (u *Unlocks) keepIfHeld(ctx context.Context, b lockedBlog, upgraded auth.Hash, tok auth.Token,
+) (UnlockResult, lockedBlog, error) {
 	var res UnlockResult
-	err = inTx(ctx, u.store, func(q *storedb.Queries, _ *opLog) error {
+	var now lockedBlog
+	err := inTx(ctx, u.store, func(q *storedb.Queries, _ *opLog) error {
 		row, err := q.UnlockBlogByID(ctx, int64(b.id))
 		found, current, err := lockedBlogOf(row.ID, row.Visibility, row.PasswordHash, row.WriterState, err)
 		switch {
@@ -341,8 +399,16 @@ func (u *Unlocks) keep(ctx context.Context, b lockedBlog) (UnlockResult, error) 
 		case !found:
 			return &NotFound{}
 		case current.hash.PHC() != b.hash.PHC():
-			res = &WrongPassword{}
+			now = current
 			return nil
+		}
+		if made := upgraded.PHC(); made != "" {
+			if _, err := q.UpgradeBlogPasswordHash(ctx, storedb.UpgradeBlogPasswordHashParams{
+				Upgraded: sql.NullString{String: made, Valid: true}, ID: int64(b.id),
+				Checked: sql.NullString{String: b.hash.PHC(), Valid: true},
+			}); err != nil {
+				return fmt.Errorf("the blog's password, hashed again, cannot be saved in the database: %w", err)
+			}
 		}
 		made := time.UnixMilli(u.clock().UnixMilli()).UTC()
 		expires := made.Add(UnlockLifetime)
@@ -356,9 +422,9 @@ func (u *Unlocks) keep(ctx context.Context, b lockedBlog) (UnlockResult, error) 
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, lockedBlog{}, err
 	}
-	return res, nil
+	return res, now, nil
 }
 
 // Holds reports, through q, which may run in the caller's transaction,

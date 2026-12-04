@@ -43,6 +43,16 @@ WHERE token_hash IN (
     LIMIT sqlc.arg(batch)
 );
 
+-- name: UpgradeBlogPasswordHash :execrows
+-- UpgradeBlogPasswordHash stores upgraded, a new hash of the password
+-- that checked hashes, made with today's params, as the password hash of
+-- the blog id, only while the blog still holds checked, so that it never
+-- replaces a password changed meanwhile. The password is the same, so it
+-- ends no unlock and leaves changed_at as it is. It returns how many rows
+-- it changed: 1, or 0.
+UPDATE blogs SET password_hash = sqlc.arg(upgraded)
+WHERE id = sqlc.arg(id) AND password_hash = sqlc.arg(checked);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.
