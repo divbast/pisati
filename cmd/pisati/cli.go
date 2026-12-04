@@ -694,14 +694,13 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 }
 
 // newJobs returns the jobs Client of the database db: River, running
-// the re-encryption of every field Pisati seals with keyring, the jobs
-// that publish scheduled posts, and the jobs that draw posts again with
-// renderer, reading h's clock and random source, logging to log, and
-// stopping within serve's deadline. Every command that queues a job
-// builds its Client here, with the real workers, as a Client queues only
-// the kinds it has a worker for. A nil renderer leaves out the jobs that
-// draw posts again, for a command that never queues one, and so never
-// compiles Temml: pisati keys rotate. It queues jobs only until Run is
+// the re-encryption of every field Pisati seals with keyring, and, with
+// renderer, the jobs a post's change queues (addPostWorkers), reading h's
+// clock and random source, logging to log, and stopping within serve's
+// deadline. Every command that queues a job builds its Client here, with
+// the real workers, as a Client queues only the kinds it has a worker
+// for. A nil renderer leaves out the jobs of posts, for a command that
+// never queues one, and so never compiles Temml: pisati keys rotate. It queues jobs only until Run is
 // called, as pisati keys rotate's does.
 func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h Host, log *slog.Logger) (*jobs.Client,
 	error,
@@ -715,27 +714,51 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h
 		return nil, explain.Wrap(err, "Pisati cannot register the worker that runs its re-encryption jobs, which is a "+
 			"bug in Pisati")
 	}
-	publish, err := app.NewPublishWorker(db, h.Clock, log)
-	if err != nil {
-		return nil, err
-	}
-	if err := river.AddWorkerSafely(workers, publish); err != nil {
-		return nil, explain.Wrap(err, "Pisati cannot register the worker that publishes scheduled posts, which is a "+
-			"bug in Pisati")
-	}
 	if renderer != nil {
-		rerender, err := app.NewRerenderWorker(renderer)
-		if err != nil {
+		if err := addPostWorkers(workers, db, renderer, h, log); err != nil {
 			return nil, err
-		}
-		if err := river.AddWorkerSafely(workers, rerender); err != nil {
-			return nil, explain.Wrap(err, "Pisati cannot register the worker that draws posts again, which is a bug "+
-				"in Pisati")
 		}
 	}
 	opts := jobs.DefaultOptions()
 	opts.Drain = drain
 	return jobs.New(jobs.Deps{Store: db, Workers: workers, Clock: h.Clock, Rand: h.Rand, Log: log, Options: opts})
+}
+
+// addPostWorkers registers with workers the workers of the jobs a post's
+// change queues, each of which takes its text with renderer: those that
+// publish scheduled posts, draw posts again, index a post's working copy
+// and make the search indexes again.
+func addPostWorkers(workers *river.Workers, db *store.Store, renderer *app.Renderer, h Host, log *slog.Logger) error {
+	publish, err := app.NewPublishWorker(db, renderer, h.Clock, log)
+	if err != nil {
+		return err
+	}
+	rerender, err := app.NewRerenderWorker(renderer)
+	if err != nil {
+		return err
+	}
+	index, err := app.NewIndexWorker(renderer)
+	if err != nil {
+		return err
+	}
+	reindex, err := app.NewReindexWorker(renderer)
+	if err != nil {
+		return err
+	}
+	for _, add := range []struct {
+		err  error
+		what string
+	}{
+		{river.AddWorkerSafely(workers, publish), "publishes scheduled posts"},
+		{river.AddWorkerSafely(workers, rerender), "draws posts again"},
+		{river.AddWorkerSafely(workers, index), "indexes a post for its writer's search"},
+		{river.AddWorkerSafely(workers, reindex), "makes the search indexes again"},
+	} {
+		if add.err != nil {
+			return explain.Wrap(add.err, "Pisati cannot register the worker that %s, which is a bug in Pisati", add.what)
+		}
+	}
+	return nil
 }
 
 // newUnlocks returns the unlocks of the password blogs in db, their

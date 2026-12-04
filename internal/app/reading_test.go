@@ -1163,7 +1163,7 @@ func TestModifiedNeverMovesBack(t *testing.T) {
 	}, bw.blog.Name)
 
 	was := modified(t, bw.blog.Name)
-	pw, err := app.NewPublishWorker(w.s, time.Now, slog.New(slog.DiscardHandler))
+	pw, err := app.NewPublishWorker(w.s, w.renderer, time.Now, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

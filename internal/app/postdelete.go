@@ -14,9 +14,9 @@ import (
 
 // Delete deletes the post id of the account of s, at once, in one write
 // transaction: the post, and with it, by the database's cascades, its
-// revisions, its working render, its slugs, its tags and its share link;
-// a published one changes its blog's pages, so it records that the blog
-// changed.
+// revisions, its working render, its slugs, its tags, its share link and
+// its search documents; a published one changes its blog's pages, so it
+// records that the blog changed.
 // It returns ownedPost's errors.
 func (p *Posts) Delete(ctx context.Context, s Session, id account.PublicID) error {
 	if err := p.Made(); err != nil {

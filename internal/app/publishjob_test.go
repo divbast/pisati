@@ -73,7 +73,8 @@ func newPubEnv(t *testing.T, w *postWorld, alice blogWriter) *pubEnv {
 }
 
 // client returns a new jobs Client of the env's store with the real
-// publish worker and the rerender worker, which a move queues for. It
+// publish worker, the rerender worker, which a move queues for, and the
+// index worker, which every write of a working copy queues for. It
 // draws with the world's renderer, made outside the bubble: compiling
 // Temml again for each row would only slow the test.
 func (e *pubEnv) client(t *testing.T) *jobs.Client {
@@ -82,12 +83,17 @@ func (e *pubEnv) client(t *testing.T) *jobs.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pw, err := app.NewPublishWorker(e.w.s, time.Now, e.log)
+	pw, err := app.NewPublishWorker(e.w.s, e.w.renderer, time.Now, e.log)
 	if err != nil {
 		t.Fatalf("NewPublishWorker: %v", err)
 	}
+	iw, err := app.NewIndexWorker(e.w.renderer)
+	if err != nil {
+		t.Fatal(err)
+	}
 	workers := river.NewWorkers()
-	if err := errors.Join(river.AddWorkerSafely(workers, rw), river.AddWorkerSafely(workers, pw)); err != nil {
+	if err := errors.Join(river.AddWorkerSafely(workers, rw), river.AddWorkerSafely(workers, pw),
+		river.AddWorkerSafely(workers, iw)); err != nil {
 		t.Fatal(err)
 	}
 	c, err := jobs.New(jobs.Deps{
@@ -569,11 +575,11 @@ func TestPublishJobDecides(t *testing.T) {
 // is not open, and a missing clock or logger, naming each.
 func TestPublishWorkerNeedsItsParts(t *testing.T) {
 	t.Parallel()
-	_, err := app.NewPublishWorker(nil, nil, nil)
+	_, err := app.NewPublishWorker(nil, nil, nil, nil)
 	if err == nil {
 		t.Fatal("NewPublishWorker with nothing made a worker")
 	}
-	for _, part := range []string{"store", "clock", "logger"} {
+	for _, part := range []string{"store", "Renderer", "clock", "logger"} {
 		if !strings.Contains(err.Error(), part) {
 			t.Errorf("NewPublishWorker's error %q does not name the %s", err, part)
 		}
@@ -585,7 +591,8 @@ func TestPublishWorkerNeedsItsParts(t *testing.T) {
 func TestPublishJobOfNoPostIsCancelled(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
-	w, err := app.NewPublishWorker(s, time.Now, slog.New(slog.DiscardHandler))
+	r, _ := newRenderer(t, s)
+	w, err := app.NewPublishWorker(s, r, time.Now, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,7 +618,7 @@ func TestPublishJobErrorNamesThePublicID(t *testing.T) {
 	id := w.create(t, alice, later, app.HowPublish)
 	row := w.row(t, id)
 	exec(t, w.s, `DELETE FROM revisions WHERE post_id = ? AND role = 'scheduled'`, row.id)
-	worker, err := app.NewPublishWorker(w.s, func() time.Time { return at.Add(48 * time.Hour) },
+	worker, err := app.NewPublishWorker(w.s, w.renderer, func() time.Time { return at.Add(48 * time.Hour) },
 		slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

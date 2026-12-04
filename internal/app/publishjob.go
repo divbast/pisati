@@ -24,13 +24,13 @@ import (
 // transaction, by post.Due on the post and its writer's account as they
 // are then: a post due now has its scheduled revision become its public
 // one, is published, first public now unless it has been before, has its
-// share link ended and records the tags of that revision. A post due
-// later, held because its writer's account is not active, not scheduled,
-// or gone, is left as it is, and the job is done: it is never tried
-// again for these. A held post waits, overdue, for its writer to publish
-// or schedule it again by hand. As the decision and the change are one
-// transaction, which holds the database's write lock, two jobs due at
-// once publish the post once.
+// share link ended, records the tags of that revision and has its public
+// search document written from it. A post due later, held because its
+// writer's account is not active, not scheduled, or gone, is left as it
+// is, and the job is done: it is never tried again for these. A held post
+// waits, overdue, for its writer to publish or schedule it again by hand.
+// As the decision and the change are one transaction, which holds the
+// database's write lock, two jobs due at once publish the post once.
 //
 // The operator's log gets a record, at info, for each post published and
 // each one held, naming it by its public ID alone.
@@ -38,19 +38,24 @@ type PublishWorker struct {
 	river.WorkerDefaults[PublishArgs]
 
 	store *store.Store
+	r     *Renderer
 	clock func() time.Time
 	log   *slog.Logger
 }
 
 // NewPublishWorker returns the worker of publish-post jobs, which reads
-// and writes posts in s, takes the time of each decision from clock and
-// logs to log; or an error naming each of them that is missing. It takes
+// and writes posts in s, takes the plain text of each post it publishes
+// with r, for its search document, takes the time of each decision from
+// clock and logs to log; or an error naming each of them that is missing. It takes
 // no jobs Client, so that it can be registered before the Client that
 // runs it is made.
-func NewPublishWorker(s *store.Store, clock func() time.Time, log *slog.Logger) (*PublishWorker, error) {
+func NewPublishWorker(s *store.Store, r *Renderer, clock func() time.Time, log *slog.Logger) (*PublishWorker, error) {
 	var errs []error
 	if s.DB() == nil {
 		errs = append(errs, errors.New("app.NewPublishWorker was given a store that store.Open did not return, "+bug))
+	}
+	if r == nil {
+		errs = append(errs, errors.New("app.NewPublishWorker was given no Renderer, "+bug))
 	}
 	if clock == nil {
 		errs = append(errs, errors.New("app.NewPublishWorker was given no clock, "+bug))
@@ -61,7 +66,7 @@ func NewPublishWorker(s *store.Store, clock func() time.Time, log *slog.Logger) 
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &PublishWorker{store: s, clock: clock, log: log}, nil
+	return &PublishWorker{store: s, r: r, clock: clock, log: log}, nil
 }
 
 // Work runs the job j. Arguments that name no post, which no Pisati
@@ -92,7 +97,7 @@ func (w *PublishWorker) Work(ctx context.Context, j *river.Job[PublishArgs]) err
 		if verdict != post.DueNow {
 			return nil
 		}
-		return publishScheduled(ctx, q, p, now)
+		return publishScheduled(ctx, q, w.r, p, now)
 	})
 	if err != nil {
 		return err
@@ -133,9 +138,10 @@ func duePostOf(row storedb.DuePostRow) (post.Post, account.State, error) {
 // publishScheduled publishes the scheduled post p at now, through q: its
 // scheduled revision becomes its public one, any earlier public one a
 // saved one; it is published, first public now unless it has been
-// before; its share link is ended; and storeState stores it, with the
-// tags of its new public revision.
-func publishScheduled(ctx context.Context, q *storedb.Queries, p post.Post, now time.Time) error {
+// before; its share link is ended; storeState stores it, with the tags
+// of its new public revision; and its public search document is written
+// from that revision, its text taken with r.
+func publishScheduled(ctx context.Context, q *storedb.Queries, r *Renderer, p post.Post, now time.Time) error {
 	id := int64(p.ID)
 	rev, err := q.RevisionOfRole(ctx, storedb.RevisionOfRoleParams{PostID: id, Role: post.RoleScheduled.String()})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -160,5 +166,8 @@ func publishScheduled(ctx context.Context, q *storedb.Queries, p post.Post, now 
 	if err := storeState(ctx, q, id, int64(p.Blog), post.PublishDue(p, now), now); err != nil {
 		return err
 	}
-	return blogsChanged(ctx, q, now, int64(p.Blog))
+	if err := blogsChanged(ctx, q, now, int64(p.Blog)); err != nil {
+		return err
+	}
+	return indexPublic(ctx, q, r, id)
 }

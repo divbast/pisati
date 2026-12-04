@@ -106,10 +106,10 @@ func (PublishArgs) Kind() string { return "publish-post" }
 // its transactions run in; Renderer, which draws each revision kept;
 // Blogs, whose time zones a writer's dates are read in; Shares, through
 // which a share link's preview finds its draft; Jobs, which
-// queues a scheduled post's publishing and the job that draws a post
-// again; and Clock and Rand, which must be safe for concurrent use, as
-// crypto/rand's Reader is, and give the times of saves and the public
-// IDs of new posts.
+// queues a scheduled post's publishing, the job that draws a post
+// again and the job that indexes its working copy; and Clock and Rand,
+// which must be safe for concurrent use, as crypto/rand's Reader is,
+// and give the times of saves and the public IDs of new posts.
 type PostsDeps struct {
 	Store    *store.Store
 	Renderer *Renderer

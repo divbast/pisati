@@ -329,20 +329,25 @@ func equalIDs(a, b []account.PublicID) bool {
 	return len(a) == len(b)
 }
 
-// newPostJobs returns a jobs Client on s that runs rerender jobs with r
-// and publish jobs with the publish worker.
+// newPostJobs returns a jobs Client on s that runs rerender and index
+// jobs with r, and publish jobs with the publish worker.
 func newPostJobs(t testing.TB, s *store.Store, r *app.Renderer) *jobs.Client {
 	t.Helper()
 	rw, err := app.NewRerenderWorker(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pw, err := app.NewPublishWorker(s, time.Now, slog.New(slog.DiscardHandler))
+	pw, err := app.NewPublishWorker(s, r, time.Now, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	iw, err := app.NewIndexWorker(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	workers := river.NewWorkers()
-	if err := errors.Join(river.AddWorkerSafely(workers, rw), river.AddWorkerSafely(workers, pw)); err != nil {
+	if err := errors.Join(river.AddWorkerSafely(workers, rw), river.AddWorkerSafely(workers, pw),
+		river.AddWorkerSafely(workers, iw)); err != nil {
 		t.Fatal(err)
 	}
 	c, err := jobs.New(jobs.Deps{

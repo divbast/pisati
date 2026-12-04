@@ -280,7 +280,10 @@ func (p *Posts) Create(ctx context.Context, s Session, blogID account.PublicID, 
 // leaves a published post's slugs behind as old slugs and drops a
 // draft's, and queues the job that draws the post again. A revision
 // whose writer's trust or other inputs changed while it was drawn is
-// stored, and the job that draws it again is queued.
+// stored, and the job that draws it again is queued. Every save queues
+// the job that writes the post's writer's search document; a publish, an
+// update, an unpublish and a move write its public one in the save's
+// transaction.
 //
 // Every refusal changes nothing. Each field's is an *Invalid of it,
 // joined, wrapping the core's reason:
@@ -458,8 +461,22 @@ type saveWork struct {
 }
 
 // apply carries out w, through q, in tx: for any save but an autosave,
-// the post's settings and the core's decision, with their effects.
+// the post's settings and the core's decision, with their effects; then,
+// as the working copy was written, it queues the job that writes the
+// post's writer's search document.
 func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w saveWork) (SaveResult, error) {
+	res, err := p.decide(ctx, tx, q, w)
+	if err != nil {
+		return nil, err
+	}
+	if err := queueIndex(ctx, tx, p.jobs, w.row.ID); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// decide carries out w's settings and the core's decision, for apply.
+func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w saveWork) (SaveResult, error) {
 	was, _, err := postOf(w.row)
 	if err != nil {
 		return nil, err
@@ -548,6 +565,13 @@ func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sav
 	_, wasPublished := was.State.(post.Published)
 	if _, published := p1.State.(post.Published); published || wasPublished {
 		if err := blogsChanged(ctx, q, now, w.row.BlogID, w.placed.target.ID); err != nil {
+			return nil, err
+		}
+	}
+	// A publish, an update, an unpublish and a move change what readers
+	// search, in this same transaction.
+	if _, published := p1.State.(post.Published); published || wasPublished || moving {
+		if err := indexPublic(ctx, q, p.renderer, w.row.ID); err != nil {
 			return nil, err
 		}
 	}

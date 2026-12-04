@@ -25,6 +25,78 @@ func (q *Queries) DeleteSearchDoc(ctx context.Context, arg DeleteSearchDocParams
 	return err
 }
 
+const postIDsFrom = `-- name: PostIDsFrom :many
+SELECT id FROM posts WHERE id > ?1 ORDER BY id LIMIT ?2
+`
+
+type PostIDsFromParams struct {
+	After int64
+	Most  int64
+}
+
+// PostIDsFrom returns, in order, at most most of the IDs of the posts
+// above after, of every blog, for a job that writes every post's search
+// documents again a batch at a time.
+func (q *Queries) PostIDsFrom(ctx context.Context, arg PostIDsFromParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, postIDsFrom, arg.After, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const publicSearchText = `-- name: PublicSearchText :one
+SELECT p.blog_id, r.title, r.display_title, r.tags, r.body, r.font, b.maths
+FROM posts AS p
+CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
+JOIN blogs AS b ON b.id = p.blog_id
+WHERE p.id = ?1
+`
+
+type PublicSearchTextRow struct {
+	BlogID       int64
+	Title        string
+	DisplayTitle string
+	Tags         string
+	Body         string
+	Font         string
+	Maths        int64
+}
+
+// PublicSearchText returns what the public search document of the post
+// id is written from: its blog, its public revision's title, display
+// title, tags, text and font, and its blog's maths switch; no row when
+// it has no public revision.
+func (q *Queries) PublicSearchText(ctx context.Context, id int64) (PublicSearchTextRow, error) {
+	row := q.db.QueryRowContext(ctx, publicSearchText, id)
+	var i PublicSearchTextRow
+	err := row.Scan(
+		&i.BlogID,
+		&i.Title,
+		&i.DisplayTitle,
+		&i.Tags,
+		&i.Body,
+		&i.Font,
+		&i.Maths,
+	)
+	return i, err
+}
+
 const rebuildSearchWords = `-- name: RebuildSearchWords :exec
 INSERT INTO search_words (search_words) VALUES ('rebuild')
 `
@@ -34,53 +106,6 @@ INSERT INTO search_words (search_words) VALUES ('rebuild')
 func (q *Queries) RebuildSearchWords(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, rebuildSearchWords)
 	return err
-}
-
-const searchDocsAfter = `-- name: SearchDocsAfter :many
-SELECT id, post_id, blog_id, audience FROM search_docs WHERE id > ?1 ORDER BY id LIMIT ?2
-`
-
-type SearchDocsAfterParams struct {
-	ID      int64
-	MaxDocs int64
-}
-
-type SearchDocsAfterRow struct {
-	ID       int64
-	PostID   int64
-	BlogID   int64
-	Audience string
-}
-
-// SearchDocsAfter returns, in the order of their IDs, up to max_docs
-// search documents whose ID is above id, for a job that writes every
-// document again a batch at a time.
-func (q *Queries) SearchDocsAfter(ctx context.Context, arg SearchDocsAfterParams) ([]SearchDocsAfterRow, error) {
-	rows, err := q.db.QueryContext(ctx, searchDocsAfter, arg.ID, arg.MaxDocs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []SearchDocsAfterRow
-	for rows.Next() {
-		var i SearchDocsAfterRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.PostID,
-			&i.BlogID,
-			&i.Audience,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const searchState = `-- name: SearchState :one
@@ -145,4 +170,35 @@ func (q *Queries) UpsertSearchDoc(ctx context.Context, arg UpsertSearchDocParams
 		arg.Body,
 	)
 	return err
+}
+
+const writerSearchText = `-- name: WriterSearchText :one
+SELECT p.blog_id, p.title, p.body, p.font, b.maths
+FROM posts AS p
+JOIN blogs AS b ON b.id = p.blog_id
+WHERE p.id = ?1
+`
+
+type WriterSearchTextRow struct {
+	BlogID int64
+	Title  string
+	Body   string
+	Font   string
+	Maths  int64
+}
+
+// WriterSearchText returns what the writer's search document of the post
+// id is written from: its blog, its working copy's title, text and font,
+// and its blog's maths switch; no row when the post is gone.
+func (q *Queries) WriterSearchText(ctx context.Context, id int64) (WriterSearchTextRow, error) {
+	row := q.db.QueryRowContext(ctx, writerSearchText, id)
+	var i WriterSearchTextRow
+	err := row.Scan(
+		&i.BlogID,
+		&i.Title,
+		&i.Body,
+		&i.Font,
+		&i.Maths,
+	)
+	return i, err
 }

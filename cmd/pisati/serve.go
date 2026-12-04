@@ -457,6 +457,9 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err := renderer.QueueStale(ctx, queue); err != nil {
 		return nil, err
 	}
+	if err := renderer.QueueReindex(ctx, queue); err != nil {
+		return nil, err
+	}
 	ways := signInWays(cfg)
 	sessions, err := app.NewSessions(st.db, h.Clock, h.Rand, cfg.Server.BaseURL, ways, log)
 	if err != nil {

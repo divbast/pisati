@@ -11,11 +11,31 @@ ON CONFLICT (post_id, audience) DO UPDATE SET
 -- audience, and its entries in both indexes, if it has one.
 DELETE FROM search_docs WHERE post_id = ? AND audience = ?;
 
--- name: SearchDocsAfter :many
--- SearchDocsAfter returns, in the order of their IDs, up to max_docs
--- search documents whose ID is above id, for a job that writes every
--- document again a batch at a time.
-SELECT id, post_id, blog_id, audience FROM search_docs WHERE id > sqlc.arg(id) ORDER BY id LIMIT sqlc.arg(max_docs);
+-- name: PublicSearchText :one
+-- PublicSearchText returns what the public search document of the post
+-- id is written from: its blog, its public revision's title, display
+-- title, tags, text and font, and its blog's maths switch; no row when
+-- it has no public revision.
+SELECT p.blog_id, r.title, r.display_title, r.tags, r.body, r.font, b.maths
+FROM posts AS p
+CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
+JOIN blogs AS b ON b.id = p.blog_id
+WHERE p.id = sqlc.arg(id);
+
+-- name: WriterSearchText :one
+-- WriterSearchText returns what the writer's search document of the post
+-- id is written from: its blog, its working copy's title, text and font,
+-- and its blog's maths switch; no row when the post is gone.
+SELECT p.blog_id, p.title, p.body, p.font, b.maths
+FROM posts AS p
+JOIN blogs AS b ON b.id = p.blog_id
+WHERE p.id = sqlc.arg(id);
+
+-- name: PostIDsFrom :many
+-- PostIDsFrom returns, in order, at most most of the IDs of the posts
+-- above after, of every blog, for a job that writes every post's search
+-- documents again a batch at a time.
+SELECT id FROM posts WHERE id > sqlc.arg(after) ORDER BY id LIMIT sqlc.arg(most);
 
 -- name: SearchState :one
 -- SearchState returns the versions of the tokenizer and of the plain text
