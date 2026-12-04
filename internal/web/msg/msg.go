@@ -896,6 +896,20 @@ func VisibilityPrivate(l Lang) string { return l.text().visibilityPrivate() }
 // for.
 func VisibilityPassword(l Lang) string { return l.text().visibilityPassword() }
 
+// FeedContentLabel names the choice of what a blog's feeds hold of each
+// post.
+func FeedContentLabel(l Lang) string { return l.text().feedContentLabel() }
+
+// FeedContentFull is the choice of feeds that hold each post whole.
+func FeedContentFull(l Lang) string { return l.text().feedContentFull() }
+
+// FeedContentExcerpt is the choice of feeds that hold each post up to
+// its "Read more" mark.
+func FeedContentExcerpt(l Lang) string { return l.text().feedContentExcerpt() }
+
+// FeedContentHint says a post with no "Read more" mark is sent whole.
+func FeedContentHint(l Lang) string { return l.text().feedContentHint() }
+
 // BlogPasswordLabel labels the field of the password a blog's readers
 // type.
 func BlogPasswordLabel(l Lang) string { return l.text().blogPasswordLabel() }

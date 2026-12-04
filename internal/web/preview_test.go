@@ -521,6 +521,7 @@ func TestSignatureRules(t *testing.T) {
 	if err := p.blogs.SaveSettings(t.Context(), p.session(uma.cookie), uma.blog.PublicID, app.SettingsForm{
 		Title: "Uma", Visibility: "unlisted", Format: "blog", Lang: "en", Dir: "auto", Zone: "UTC",
 		Signature: "Signed, *Uma*.", Accent: "250", Width: "medium", Scheme: "system",
+		Feed: "full",
 	}); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
@@ -575,7 +576,7 @@ func TestPromisedClassesExist(t *testing.T) {
 	uma := p.writer("uma", account.RoleUser)
 	if err := p.blogs.SaveSettings(t.Context(), p.session(uma.cookie), uma.blog.PublicID, app.SettingsForm{
 		Title: "Uma", Description: "A *line*.", Visibility: "unlisted", Format: "blog", Lang: "en", Dir: "auto",
-		Zone: "UTC", Signature: "Signed.", Accent: "250", Width: "medium", Scheme: "system",
+		Zone: "UTC", Signature: "Signed.", Accent: "250", Width: "medium", Scheme: "system", Feed: "full",
 	}); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
@@ -621,7 +622,7 @@ func TestBlogAreaCarriesItsOwnLanguage(t *testing.T) {
 	uma := p.writer("uma", account.RoleUser)
 	if err := p.blogs.SaveSettings(t.Context(), p.session(uma.cookie), uma.blog.PublicID, app.SettingsForm{
 		Title: "Uma", Visibility: "unlisted", Format: "blog", Lang: "fa", Dir: "rtl", Zone: "UTC", Accent: "33",
-		Width: "wide", Scheme: "dark", Verification: "https://mastodon.example/@uma",
+		Width: "wide", Scheme: "dark", Verification: "https://mastodon.example/@uma", Feed: "full",
 	}); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
@@ -695,7 +696,7 @@ func TestPreviewCSSAfterDemotion(t *testing.T) {
 	}
 	if err := p.blogs.SaveSettings(t.Context(), sess, tess.blog.PublicID, app.SettingsForm{
 		Title: "Tess", Visibility: "unlisted", Format: "blog", Lang: "en", Dir: "auto", Zone: "UTC",
-		Signature: `<span style="color: red">Signed.</span>`, Accent: "250", Width: "medium", Scheme: "system",
+		Signature: `<span style="color: red">Signed.</span>`, Accent: "250", Width: "medium", Scheme: "system", Feed: "full",
 	}); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}

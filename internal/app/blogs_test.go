@@ -23,6 +23,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/testtier"
 )
 
@@ -40,13 +41,20 @@ type blogWorld struct {
 
 func newBlogWorld(t *testing.T) *blogWorld {
 	t.Helper()
+	return newBlogWorldIn(t, site.ModeMulti)
+}
+
+// newBlogWorldIn returns a blog world on a site in mode m, whose
+// renderer draws for that mode.
+func newBlogWorldIn(t *testing.T, m site.Mode) *blogWorld {
+	t.Helper()
 	w := &blogWorld{signupWorld: newSignupWorld(t), jobs: &queuedJobs{}, blogLogs: &logBuffer{}}
-	r, _ := newRenderer(t, w.s)
+	r, _ := newRendererIn(t, w.s, testFingerprint(), testEngineOptions(), m)
 	w.blogRenderer = r
 	var err error
 	if w.blogs, err = app.NewBlogs(app.BlogsDeps{
 		Store: w.s, Renderer: r, Hasher: w.verifier, Jobs: w.jobs, Zones: time.LoadLocation, Clock: w.now,
-		Rand: rand.Reader, Log: slog.New(slog.NewJSONHandler(w.blogLogs, nil)),
+		Rand: rand.Reader, Log: slog.New(slog.NewJSONHandler(w.blogLogs, nil)), Mode: m,
 	}); err != nil {
 		t.Fatalf("NewBlogs: %v", err)
 	}
@@ -398,7 +406,7 @@ func validForm() app.SettingsForm {
 	return app.SettingsForm{
 		Title: "Alice writes", Description: "A *short* line", Visibility: "public", Format: "novel", Lang: "fa",
 		Dir: "rtl", Zone: "Europe/Zagreb", Maths: render.MathsOff, Signature: "With **love**", Accent: "120",
-		Width: "wide", Scheme: "dark", Verification: "https://mastodon.example/@alice",
+		Width: "wide", Scheme: "dark", Verification: "https://mastodon.example/@alice", Feed: "full",
 	}
 }
 

@@ -30,7 +30,7 @@ func TestBlogTextsWidenThePolicy(t *testing.T) {
 		t.Helper()
 		if err := p.blogs.SaveSettings(t.Context(), p.session(bw.cookie), bw.blog.PublicID, app.SettingsForm{
 			Title: "A blog", Description: description, Visibility: "unlisted", Format: "blog", Lang: "en",
-			Dir: "auto", Zone: "UTC", Signature: signature, Accent: "250", Width: "medium", Scheme: "system",
+			Dir: "auto", Zone: "UTC", Signature: signature, Accent: "250", Width: "medium", Scheme: "system", Feed: "full",
 		}); err != nil {
 			t.Fatalf("SaveSettings: %v", err)
 		}

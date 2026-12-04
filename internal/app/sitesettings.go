@@ -12,6 +12,8 @@ import (
 
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
@@ -155,4 +157,172 @@ func (s *Settings) changeEmbeds(ctx context.Context, j Jobs, h render.EmbedHost,
 		return render.EmbedHosts{}, false, err
 	}
 	return saved, changed, nil
+}
+
+// Site returns the site's own settings, as the database holds them now:
+// its name and description, and its reader, Chorus and members-only
+// switches. A value the database holds that this Pisati does not write is
+// an error.
+func (s *Settings) Site(ctx context.Context) (site.Settings, error) {
+	if err := s.Made(); err != nil {
+		return site.Settings{}, err
+	}
+	return siteSettingsIn(ctx, s.store.Queries())
+}
+
+// siteSettingsIn reads the site's own settings through q.
+func siteSettingsIn(ctx context.Context, q *storedb.Queries) (site.Settings, error) {
+	row, err := q.SiteReading(ctx)
+	if err != nil {
+		return site.Settings{}, fmt.Errorf("the site's settings cannot be read from the database: %w", err)
+	}
+	var errs []error
+	name, err := site.ParseName(row.SiteName)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	desc, err := site.ParseDescription(row.SiteDescription)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	switchOf := func(what string, v int64) site.Switch {
+		switch v {
+		case 0:
+			return site.Off
+		case 1:
+			return site.On
+		}
+		errs = append(errs, fmt.Errorf("the %s switch is not one", what))
+		return site.Off
+	}
+	set := site.Settings{
+		Name: name, Description: desc, Reader: switchOf("reader", row.Reader), Chorus: switchOf("chorus", row.Chorus),
+		MembersOnly: switchOf("members-only", row.MembersOnly),
+	}
+	if err := errors.Join(errs...); err != nil {
+		return site.Settings{}, fmt.Errorf("the site's settings in the database cannot be read: %w", err)
+	}
+	return set, nil
+}
+
+// switchColumn returns sw as the database holds it, 0 or 1, or false for
+// a Switch that is not one of the constants.
+func switchColumn(sw site.Switch) (int64, bool) {
+	switch sw {
+	case site.Off:
+		return 0, true
+	case site.On:
+		return 1, true
+	}
+	return 0, false
+}
+
+// ChangeSite reads the site's own settings, has change change them, and
+// saves them, with the time it saves them at, all in one write
+// transaction, as Change does for the others, and returns the settings
+// saved. The settings change leaves must keep each rule of the mode m
+// that site.Settings.Check says they keep before it: the rules they break
+// that they did not break before are Check's errors for them, returned
+// as they are, joined when there are two, and change nothing. So a site that starts in single mode with the
+// reader or Chorus on, as a multi site left them, may turn each off,
+// and change its other settings, but turns neither on. An error change
+// returns is returned as it is, and changes nothing; so does a name the
+// change leaves empty, or a switch that is not one of the constants,
+// which is a bug.
+func (s *Settings) ChangeSite(ctx context.Context, m site.Mode, change func(*site.Settings) error) (site.Settings,
+	error,
+) {
+	if err := s.Made(); err != nil {
+		return site.Settings{}, err
+	}
+	var saved site.Settings
+	err := inTx(ctx, s.store, func(q *storedb.Queries, _ *opLog) error {
+		set, err := siteSettingsIn(ctx, q)
+		if err != nil {
+			return err
+		}
+		broken := set.Check(m)
+		if err := change(&set); err != nil {
+			return err
+		}
+		if err := newlyBroken(broken, set.Check(m)); err != nil {
+			return err
+		}
+		reader, okR := switchColumn(set.Reader)
+		chorus, okC := switchColumn(set.Chorus)
+		members, okM := switchColumn(set.MembersOnly)
+		if !okR || !okC || !okM || set.Name == (site.Name{}) {
+			return fmt.Errorf("app.Settings was given a site setting that is none of its values, %s", bug)
+		}
+		n, err := q.SetSiteReading(ctx, storedb.SetSiteReadingParams{
+			SiteName: set.Name.String(), SiteDescription: set.Description.String(), Reader: reader, Chorus: chorus,
+			MembersOnly: members, ChangedAt: s.clock().UnixMilli(),
+		})
+		if err != nil {
+			return fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
+		}
+		if n != 1 {
+			return errors.New("the site's settings cannot be saved, as the database has no row for them: the " +
+				"database's schema is damaged; restore a backup with pisati restore")
+		}
+		saved = set
+		return nil
+	})
+	if err != nil {
+		return site.Settings{}, err
+	}
+	return saved, nil
+}
+
+// siteRules are the errors site.Settings.Check returns, one for each
+// rule.
+func siteRules() []error {
+	return []error{site.ErrChorusNeedsReader, site.ErrSingleHasNoReader, site.ErrSingleHasNoChorus}
+}
+
+// newlyBroken returns the rules after, Check's error for the settings
+// changed, holds that before, the error for the settings as they were,
+// does not: the one as it is, several joined, or nil for none.
+func newlyBroken(before, after error) error {
+	var broken []error
+	for _, rule := range siteRules() {
+		if errors.Is(after, rule) && !errors.Is(before, rule) {
+			broken = append(broken, rule)
+		}
+	}
+	if len(broken) == 1 {
+		return broken[0]
+	}
+	return errors.Join(broken...)
+}
+
+// SingleHoldsMany is CheckStart's refusal: a site in single mode whose
+// database holds Accounts accounts and Blogs blogs, more than one of
+// either. It wraps site.ErrSingleHoldsMany.
+type SingleHoldsMany struct {
+	Accounts, Blogs int
+}
+
+func (e *SingleHoldsMany) Error() string {
+	return fmt.Sprintf("%v: the database holds %d accounts and %d blogs", site.ErrSingleHoldsMany, e.Accounts, e.Blogs)
+}
+
+func (e *SingleHoldsMany) Unwrap() error { return site.ErrSingleHoldsMany }
+
+// CheckStart counts the accounts and the blogs in s, of every state, and
+// returns a *SingleHoldsMany with the counts when site.StartCheck refuses
+// them for the mode m; else nil. pisati serve calls it once, before it
+// listens.
+func CheckStart(ctx context.Context, s *store.Store, m site.Mode) error {
+	if s.DB() == nil {
+		return errors.New("app.CheckStart was given a store that store.Open did not return, " + bug)
+	}
+	n, err := s.Queries().CountAccountsAndBlogs(ctx)
+	if err != nil {
+		return fmt.Errorf("the accounts and blogs cannot be counted in the database: %w", err)
+	}
+	if site.StartCheck(m, int(n.Accounts), int(n.Blogs)) != nil {
+		return &SingleHoldsMany{Accounts: int(n.Accounts), Blogs: int(n.Blogs)}
+	}
+	return nil
 }

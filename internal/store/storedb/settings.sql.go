@@ -9,6 +9,25 @@ import (
 	"context"
 )
 
+const countAccountsAndBlogs = `-- name: CountAccountsAndBlogs :one
+SELECT (SELECT count(*) FROM users) AS accounts, (SELECT count(*) FROM blogs) AS blogs
+`
+
+type CountAccountsAndBlogsRow struct {
+	Accounts int64
+	Blogs    int64
+}
+
+// CountAccountsAndBlogs returns how many accounts and how many blogs the
+// database holds, in any state, as pisati serve counts them once as it
+// starts.
+func (q *Queries) CountAccountsAndBlogs(ctx context.Context) (CountAccountsAndBlogsRow, error) {
+	row := q.db.QueryRowContext(ctx, countAccountsAndBlogs)
+	var i CountAccountsAndBlogsRow
+	err := row.Scan(&i.Accounts, &i.Blogs)
+	return i, err
+}
+
 const setBlogSiteSettings = `-- name: SetBlogSiteSettings :execrows
 UPDATE site_settings SET blogs_per_account = ?, default_visibility = ? WHERE id = 1
 `
@@ -23,6 +42,40 @@ type SetBlogSiteSettingsParams struct {
 // how many rows it changed: 1, as the migration makes the one row.
 func (q *Queries) SetBlogSiteSettings(ctx context.Context, arg SetBlogSiteSettingsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setBlogSiteSettings, arg.BlogsPerAccount, arg.DefaultVisibility)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setSiteReading = `-- name: SetSiteReading :execrows
+UPDATE site_settings
+SET site_name = ?1, site_description = ?2, reader = ?3,
+    chorus = ?4, members_only = ?5, changed_at = ?6
+WHERE id = 1
+`
+
+type SetSiteReadingParams struct {
+	SiteName        string
+	SiteDescription string
+	Reader          int64
+	Chorus          int64
+	MembersOnly     int64
+	ChangedAt       int64
+}
+
+// SetSiteReading replaces the site's own settings for reading, and when
+// they changed, and returns how many rows it changed: 1, as the migration
+// makes the one row.
+func (q *Queries) SetSiteReading(ctx context.Context, arg SetSiteReadingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setSiteReading,
+		arg.SiteName,
+		arg.SiteDescription,
+		arg.Reader,
+		arg.Chorus,
+		arg.MembersOnly,
+		arg.ChangedAt,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -46,6 +99,36 @@ func (q *Queries) SetSiteSettings(ctx context.Context, arg SetSiteSettingsParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const siteReading = `-- name: SiteReading :one
+SELECT site_name, site_description, reader, chorus, members_only, changed_at FROM site_settings WHERE id = 1
+`
+
+type SiteReadingRow struct {
+	SiteName        string
+	SiteDescription string
+	Reader          int64
+	Chorus          int64
+	MembersOnly     int64
+	ChangedAt       int64
+}
+
+// SiteReading returns the site's own settings for reading: its name and
+// description, its three switches, each 0 or 1, and when any of them last
+// changed.
+func (q *Queries) SiteReading(ctx context.Context) (SiteReadingRow, error) {
+	row := q.db.QueryRowContext(ctx, siteReading)
+	var i SiteReadingRow
+	err := row.Scan(
+		&i.SiteName,
+		&i.SiteDescription,
+		&i.Reader,
+		&i.Chorus,
+		&i.MembersOnly,
+		&i.ChangedAt,
+	)
+	return i, err
 }
 
 const siteSettings = `-- name: SiteSettings :one

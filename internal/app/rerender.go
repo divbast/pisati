@@ -18,6 +18,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -706,19 +707,30 @@ func loadEmbeds(ctx context.Context, q *storedb.Queries) (render.EmbedHosts, err
 	return list, nil
 }
 
-// blogBase returns where the blog named name sits on the site, which its
-// posts' hashtag links start with: /name/.
-func blogBase(name string) (render.BasePath, error) {
+// blogBase returns where the blog named name sits on a site in mode m,
+// which its posts' hashtag links start with: /name/ in multi mode, and /
+// in single mode, whose one blog is at the root.
+func blogBase(m site.Mode, name string) (render.BasePath, error) {
 	base, err := render.ParseBasePath("/" + name + "/")
 	if err != nil {
 		return render.BasePath{}, fmt.Errorf("a blog's name in the database is not one: %w", err)
 	}
+	if m == site.ModeSingle {
+		return render.BasePath{}, nil
+	}
 	return base, nil
 }
 
+// base returns where the blog named name sits on r's site, as blogBase
+// says.
+func (r *Renderer) base(name string) (render.BasePath, error) { return blogBase(r.mode, name) }
+
 // revisionRenderInput returns the post a revision in is of, and what it
-// is rendered from, under the embed hosts embeds, with its writer's role.
-func revisionRenderInput(in revisionInput, embeds render.EmbedHosts) (account.PublicID, render.Input, account.Role, error) {
+// is rendered from on a site in mode, under the embed hosts embeds, with its
+// writer's role.
+func revisionRenderInput(mode site.Mode, in revisionInput, embeds render.EmbedHosts) (account.PublicID, render.Input,
+	account.Role, error,
+) {
 	post, ok := account.ParsePublicID(in.PostPublicID)
 	if !ok {
 		return account.PublicID{}, render.Input{}, 0, errors.New("a post's public ID in the database is not one")
@@ -735,7 +747,7 @@ func revisionRenderInput(in revisionInput, embeds render.EmbedHosts) (account.Pu
 	if !ok {
 		return account.PublicID{}, render.Input{}, 0, errors.New("a revision's direction in the database is not one")
 	}
-	base, err := blogBase(in.BlogName)
+	base, err := blogBase(mode, in.BlogName)
 	if err != nil {
 		return account.PublicID{}, render.Input{}, 0, err
 	}
@@ -758,7 +770,7 @@ func revisionRenderInput(in revisionInput, embeds render.EmbedHosts) (account.Pu
 func (r *Renderer) rerenderRevision(ctx context.Context, in revisionInput, embeds render.EmbedHosts) (renderColumns,
 	mathsOutcome, error,
 ) {
-	post, input, role, err := revisionRenderInput(in, embeds)
+	post, input, role, err := revisionRenderInput(r.mode, in, embeds)
 	if err != nil {
 		return renderColumns{}, mathsSettled, err
 	}
@@ -777,7 +789,7 @@ func (r *Renderer) rerenderBlog(ctx context.Context, in blogInput, embeds render
 	if !ok {
 		return renderedBlog{}, errors.New("a blog's public ID in the database is not one")
 	}
-	base, err := blogBase(in.Name)
+	base, err := r.base(in.Name)
 	if err != nil {
 		return renderedBlog{}, err
 	}

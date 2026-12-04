@@ -43,6 +43,7 @@ type exportedBlog struct {
 	Scheme       string    `json:"scheme"`
 	Verification string    `json:"verification"`
 	Created      time.Time `json:"created"`
+	Feed         string    `json:"feed_content"`
 }
 
 // blogOfZip returns the blog.json at name in u, decoded strictly.
@@ -341,7 +342,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 		Name: "notes", PublicID: notes.PublicID.String(), Title: settings.Title, Description: "A *short* line",
 		Visibility: "password", Format: "novel", Lang: "fa", Dir: "rtl", TimeZone: "Europe/Zagreb", Maths: "off",
 		Signature: "With **love**", Accent: 120, Width: "wide", Scheme: "dark",
-		Verification: "https://mastodon.example/@alice", Created: made,
+		Verification: "https://mastodon.example/@alice", Created: made, Feed: "full",
 	}
 	if !nb.Created.Equal(made) || nb.Created.Location() != time.UTC {
 		t.Errorf("notes was made at %v, want %v in UTC", nb.Created, made)
@@ -651,5 +652,25 @@ func TestExportNamesNoReservedWindowsFile(t *testing.T) {
 	}
 	if f := readPostFile(t, u, dir+"posts/con-.md"); f.values["slug"] != "con" {
 		t.Errorf("con-.md gives the slug %v, want con, the post's own", f.values["slug"])
+	}
+}
+
+// TestExportHoldsFeedContent: each blog's blog.json says what its feeds
+// hold, as its settings say.
+func TestExportHoldsFeedContent(t *testing.T) {
+	t.Parallel()
+	w := newBlogWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	f := validForm()
+	f.Feed = "excerpt"
+	if err := w.blogs.SaveSettings(t.Context(), w.sess(t, alice), alice.blog.PublicID, f); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	e, err := w.accounts.Export(t.Context(), w.sess(t, alice))
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if got := unzip(t, e).blogOfZip(t, "blogs/alice/blog.json").Feed; got != "excerpt" {
+		t.Errorf("blog.json's feed_content is %q, want excerpt", got)
 	}
 }

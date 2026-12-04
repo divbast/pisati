@@ -52,6 +52,8 @@ const (
 	FieldVerification Field = "verification"
 	// FieldCSS is a blog's custom CSS.
 	FieldCSS Field = "css"
+	// FieldFeed is what a blog's feeds hold of each post.
+	FieldFeed Field = "feed"
 )
 
 // SettingsForm is the blog settings form as a request gives it: each
@@ -65,6 +67,8 @@ type SettingsForm struct {
 	Format, Lang, Dir, Zone                        string
 	Maths                                          render.MathsSwitch
 	Signature, Accent, Width, Scheme, Verification string
+	// Feed is what the blog's feeds hold: full or excerpt.
+	Feed string
 }
 
 // parsedSettings are a SettingsForm's fields parsed: the settings, and
@@ -150,6 +154,9 @@ func (in SettingsForm) parse(zones Zones) (parsedSettings, []error) {
 	if s.Verification, err = blog.ParseVerification(in.Verification); err != nil {
 		refuse(FieldVerification, Malformed, err)
 	}
+	if s.Feed, ok = blog.ParseFeedContent(in.Feed); !ok {
+		refuse(FieldFeed, Malformed, errors.New("the feed content is not one of the choices"))
+	}
 	return p, errs
 }
 
@@ -174,8 +181,8 @@ func zoneNamed(zones Zones, name string) (blog.TimeZone, error) {
 //   - FieldTitle: Required when empty, TooLong past blog.MaxTitleChars,
 //     Malformed for more than one line of plain text;
 //   - FieldDescription and FieldSignature: TooLong;
-//   - FieldVisibility, FieldFormat, FieldDir, FieldWidth and FieldScheme:
-//     Malformed for a value that is not one of the choices;
+//   - FieldVisibility, FieldFormat, FieldDir, FieldWidth, FieldScheme and
+//     FieldFeed: Malformed for a value that is not one of the choices;
 //   - FieldBlogPassword, for a password blog: Required when none is typed
 //     and none is set, and TooShort, TooLong or Malformed as
 //     auth.ParsePassword refuses one typed;
@@ -185,8 +192,9 @@ func zoneNamed(zones Zones, name string) (blog.TimeZone, error) {
 // replaces the one set; none typed keeps it; any other visibility drops
 // it. The description and signature are drawn before the write
 // transaction, for the writer's trust and the embed hosts then; in the one
-// write transaction that saves them, stamped as drawn, the CSS file is
-// named again when the accent hue changes, and a change of the maths
+// write transaction that saves them, stamped as drawn, with the time of
+// the save as when the blog changed, the CSS file is named again when the
+// accent hue changes, and a change of the maths
 // switch, or of the trust or embed hosts since the draw, queues the job
 // that draws the blog again (RerenderBlog). It returns ownedBlog's errors
 // too.
@@ -262,7 +270,8 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 			SignatureMediaOrigins: texts.sigMedia, AccentHue: hue, Width: set.Look.Width.String(),
 			Scheme: set.Look.Scheme.String(), VerificationUrl: sql.NullString{String: link, Valid: link != ""},
 			RendererVersion: int64(render.CurrentVersion), RendererFingerprint: fp.String(),
-			RenderedRole: drawn.role.String(), RenderStamp: drawn.stamp.String(), ID: row.ID,
+			RenderedRole: drawn.role.String(), RenderStamp: drawn.stamp.String(), FeedContent: set.Feed.String(),
+			ChangedAt: b.clock().UnixMilli(), ID: row.ID,
 		}); err != nil {
 			return fmt.Errorf("the blog's settings cannot be saved in the database: %w", err)
 		}
@@ -313,7 +322,7 @@ func (b *Blogs) drawTexts(ctx context.Context, s Session, id account.PublicID, s
 	}); err != nil {
 		return drawnSettingsTexts{}, err
 	}
-	base, err := blogBase(name)
+	base, err := b.renderer.base(name)
 	if err != nil {
 		return drawnSettingsTexts{}, err
 	}
@@ -351,7 +360,7 @@ func renameCSS(ctx context.Context, q *storedb.Queries, id, hue int64, role acco
 // SaveCSS replaces the custom CSS of the blog id of the account of s with
 // src, rewritten for the writer's trust now (render.RewriteCSS), in one
 // write transaction, with the blog's CSS file named again for the bytes
-// served. CSS longer than render.MaxCSSBytes is an *Invalid of FieldCSS
+// served, and the time of the save as when the blog changed. CSS longer than render.MaxCSSBytes is an *Invalid of FieldCSS
 // with TooLong, and CSS that can't be read one with Malformed and the
 // line of the first token that can't be; each saves nothing. It returns
 // ownedBlog's errors too.
@@ -382,7 +391,15 @@ func (b *Blogs) SaveCSS(ctx context.Context, s Session, id account.PublicID, src
 		if err != nil {
 			return fmt.Errorf("render.RewriteCSS refused CSS for a reason app does not know, %s: %w", bug, err)
 		}
-		return storeCSS(ctx, q, row.ID, cssRow{source: src, hue: row.AccentHue, role: role, saved: b.clock()}.
-			rewrittenAs(css))
+		now := b.clock()
+		if err := storeCSS(ctx, q, row.ID, cssRow{source: src, hue: row.AccentHue, role: role, saved: now}.
+			rewrittenAs(css)); err != nil {
+			return err
+		}
+		// The CSS changes the blog's pages, so it changes when they did.
+		if err := q.SetBlogChangedAt(ctx, storedb.SetBlogChangedAtParams{ChangedAt: now.UnixMilli(), ID: row.ID}); err != nil {
+			return fmt.Errorf("when the blog changed cannot be saved in the database: %w", err)
+		}
+		return nil
 	})
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/store"
@@ -106,6 +107,9 @@ type accountsState struct {
 	// log is the operator's log, on stderr, as log.format and log.level
 	// say.
 	log *slog.Logger
+	// mode is the site's mode, site.mode, which the settings it lets
+	// change are checked against.
+	mode coresite.Mode
 }
 
 // jobsNeed is whether a command queues jobs, and so needs the jobs
@@ -241,7 +245,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	// real workers: the renderer compiles Temml, once.
 	var queue app.Jobs
 	if need == queuesJobs {
-		renderer, err := newRenderer(db, h.Clock, log)
+		renderer, err := newRenderer(db, h.Clock, log, cfg.Site.Mode)
 		if err != nil {
 			return nil, err
 		}
@@ -255,7 +259,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
-	core, err := newCore(h.Clock)
+	core, err := newCore(h.Clock, cfg.Site.Mode)
 	if err != nil {
 		return nil, err
 	}
@@ -270,17 +274,19 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
-	signups, err := app.NewSignups(app.SignupDeps{Store: db, Accounts: accounts, Sessions: sessions, Logger: log, Clock: h.Clock})
+	signups, err := app.NewSignups(app.SignupDeps{
+		Store: db, Accounts: accounts, Sessions: sessions, Logger: log, Clock: h.Clock, Mode: cfg.Site.Mode,
+	})
 	if err != nil {
 		return nil, err
 	}
-	invites, err := app.NewInvites(app.InvitesDeps{Store: db, Logger: log, Clock: h.Clock, Rand: h.Rand})
+	invites, err := app.NewInvites(app.InvitesDeps{Store: db, Logger: log, Clock: h.Clock, Rand: h.Rand, Mode: cfg.Site.Mode})
 	if err != nil {
 		return nil, err
 	}
 	return &accountsState{
 		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, jobs: queue,
-		base: cfg.Server.BaseURL, log: log,
+		base: cfg.Server.BaseURL, log: log, mode: cfg.Site.Mode,
 	}, nil
 }
 

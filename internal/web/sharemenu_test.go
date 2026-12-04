@@ -34,7 +34,7 @@ func TestShareOfAClosedBlogLeavesOutTheMenu(t *testing.T) {
 			if err := p.blogs.SaveSettings(t.Context(), p.session(bw.cookie), bw.blog.PublicID, app.SettingsForm{
 				Title: "A blog", Description: "About *it*.", Visibility: tc.visibility, Password: tc.password,
 				Format: "blog", Lang: "en", Dir: "auto", Zone: "UTC",
-				Signature: "Signed.", Accent: "250", Width: "medium", Scheme: "system",
+				Signature: "Signed.", Accent: "250", Width: "medium", Scheme: "system", Feed: "full",
 			}); err != nil {
 				t.Fatalf("SaveSettings: %v", err)
 			}

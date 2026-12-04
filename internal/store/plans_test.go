@@ -123,6 +123,12 @@ var scansAllowed = map[string][]string{
 	// The embed-host list is read whole, for it is the whole table, of
 	// at most 50 rows: the key's order is the list's.
 	"EmbedHosts": {"SCAN embed_hosts"},
+	// pisati serve counts every account and every blog once as it starts,
+	// to refuse a single site that holds more than one: a count reads the
+	// whole of the smallest index, once.
+	"CountAccountsAndBlogs": {
+		"SCAN users USING COVERING INDEX users_by_invite", "SCAN blogs USING COVERING INDEX blogs_by_renderer",
+	},
 }
 
 // TestCursorQueriesNeverSort: each query a rerender job walks its rows

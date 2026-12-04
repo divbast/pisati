@@ -923,3 +923,23 @@ func TestAccountLimitersApart(t *testing.T) {
 			l.Setup, l.SignIn)
 	}
 }
+
+// TestServeRefusesSingleModeWithTwoAccounts: in single mode, serve
+// refuses to start on a database that holds two accounts, saying how
+// many accounts and blogs it holds, and what to do.
+func TestServeRefusesSingleModeWithTwoAccounts(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.migrate(t)
+	s.mustRun(t, "user", "create", "oscar", "--role", "owner")
+	s.mustRun(t, "user", "create", "alice")
+	s.env["PISATI_SITE_MODE"] = "single"
+	holdPorts(t, s)
+	r := s.run(t, "serve")
+	mustNotHaveStarted(t, r)
+	want := "pisati: site.mode is single, but the database holds 2 accounts and 0 blogs. Single mode serves one " +
+		"account's one blog. Set site.mode to multi, or delete the others, then start Pisati again."
+	if r.code != 1 || !slices.Contains(r.lines(t), want) {
+		t.Errorf("serve in single mode with two accounts: exit %d, stderr %q; want 1 and %q", r.code, r.stderr, want)
+	}
+}

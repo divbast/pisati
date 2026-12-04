@@ -25,7 +25,7 @@ func (q *Queries) ApplicationNote(ctx context.Context, id int64) (sql.NullString
 
 const exportBlogsOfUser = `-- name: ExportBlogsOfUser :many
 SELECT b.id, b.public_id, b.name, b.title, b.description, b.visibility, b.format, b.lang, b.dir, b.time_zone, b.maths,
-    b.signature, b.accent_hue, b.width, b.scheme, b.verification_url, b.created_at,
+    b.signature, b.accent_hue, b.width, b.scheme, b.verification_url, b.created_at, b.feed_content,
     CAST(coalesce(c.source, '') AS TEXT) AS css
 FROM blogs AS b
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
@@ -57,6 +57,7 @@ type ExportBlogsOfUserRow struct {
 	Scheme          string
 	VerificationUrl sql.NullString
 	CreatedAt       int64
+	FeedContent     string
 	Css             string
 }
 
@@ -91,6 +92,7 @@ func (q *Queries) ExportBlogsOfUser(ctx context.Context, arg ExportBlogsOfUserPa
 			&i.Scheme,
 			&i.VerificationUrl,
 			&i.CreatedAt,
+			&i.FeedContent,
 			&i.Css,
 		); err != nil {
 			return nil, err

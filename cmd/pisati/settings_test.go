@@ -42,13 +42,11 @@ func TestSettingsShowSet(t *testing.T) {
 		`pisati: "Open" is not a value of signup-mode. Give closed, approval or open.`)
 	wantRefused(t, s.run(t, "settings", "set", "invites", ""), `pisati: "" is not a value of invites. Give admins or everyone.`)
 	wantRefused(t, s.run(t, "settings", "set", "colour", "blue"),
-		`pisati: there is no setting named "colour". The settings are signup-mode, invites, blogs-per-account and `+
-			`default-visibility.`)
+		`pisati: there is no setting named "colour". The settings are `+settingsListed+`.`)
 	// Every account proves a second factor: no setting relaxes that.
 	for _, value := range []string{"relaxed", "required"} {
 		wantRefused(t, s.run(t, "settings", "set", "mfa", value),
-			`pisati: there is no setting named "mfa". The settings are signup-mode, invites, blogs-per-account and `+
-				`default-visibility.`)
+			`pisati: there is no setting named "mfa". The settings are `+settingsListed+`.`)
 	}
 	wantSaid(t, s.run(t, "settings", "show"), shown("approval", "everyone"))
 
@@ -73,7 +71,7 @@ func TestSettingsShowSet(t *testing.T) {
 // starterShow is what pisati settings show writes of a new site's
 // settings.
 const starterShow = "signup-mode: closed\ninvites: admins\nblogs-per-account: 1\ndefault-visibility: unlisted\n" +
-	"embed-hosts: open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com\n"
+	starterSite + "site.mode: multi (set in the file)\n" + "embed-hosts: open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com\n"
 
 // TestSettingsBlogs: pisati settings sets how many blogs an account may
 // have and the visibility a new one starts with, shows them, and refuses
@@ -101,7 +99,7 @@ func TestSettingsBlogs(t *testing.T) {
 	wantRefused(t, s.run(t, "settings", "set", "default-visibility", "password"),
 		"pisati: password is not a value of default-visibility. Give public, unlisted or private.")
 	wantRefused(t, s.run(t, "settings", "set", "colour", "blue"), `pisati: there is no setting named "colour". The `+
-		`settings are signup-mode, invites, blogs-per-account and default-visibility.`)
+		`settings are `+settingsListed+`.`)
 	wantSaid(t, s.run(t, "settings", "show"), strings.Replace(strings.Replace(starterShow, "blogs-per-account: 1",
 		"blogs-per-account: 3", 1), "default-visibility: unlisted", "default-visibility: private", 1))
 }
@@ -154,4 +152,68 @@ func TestSettingsEmbedHosts(t *testing.T) {
 		t.Errorf("%d jobs queued after an add and a remove, want the one waiting", n)
 	}
 	wantSaid(t, s.run(t, "settings", "show"), starterShow)
+}
+
+// starterSite is what pisati settings show writes of a new site's own
+// settings.
+const starterSite = "site-name: Pisati\nsite-description: \nreader: off\nchorus: off\nmembers-only: off\n"
+
+// settingsListed is how a refusal lists the settings pisati settings set
+// changes.
+const settingsListed = "signup-mode, invites, blogs-per-account, default-visibility, site-name, site-description, " +
+	"reader, chorus and members-only"
+
+// TestSettingsSetSite: pisati settings sets the site's name, description,
+// reader, Chorus and members-only reading, shows them and the mode, logs
+// each change, a warning when it opens the site more, and refuses, with
+// the line that says why and what to do, a value out of bounds, Chorus
+// without the reader, the reader off under Chorus, and in single mode
+// either turned on.
+func TestSettingsSetSite(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.migrate(t)
+	wantSaidLogging(t, s.run(t, "settings", "set", "site-name", "  Our notes "), "The setting site-name is now Our notes.\n",
+		settingSet("INFO", "site-name", "Pisati", "Our notes"))
+	wantSaidLogging(t, s.run(t, "settings", "set", "site-description", "What we write"),
+		"The setting site-description is now What we write.\n", settingSet("INFO", "site-description", "", "What we write"))
+	wantSaidLogging(t, s.run(t, "settings", "set", "members-only", "on"), "The setting members-only is now on.\n",
+		settingSet("INFO", "members-only", "off", "on"))
+	wantSaidLogging(t, s.run(t, "settings", "set", "members-only", "off"), "The setting members-only is now off.\n",
+		settingSet("WARN", "members-only", "on", "off"))
+	wantRefused(t, s.run(t, "settings", "set", "chorus", "on"),
+		`pisati: Chorus needs the reader. Run "pisati settings set reader on" first.`)
+	wantSaidLogging(t, s.run(t, "settings", "set", "reader", "on"), "The setting reader is now on.\n",
+		settingSet("WARN", "reader", "off", "on"))
+	wantSaidLogging(t, s.run(t, "settings", "set", "chorus", "on"), "The setting chorus is now on.\n",
+		settingSet("WARN", "chorus", "off", "on"))
+	wantRefused(t, s.run(t, "settings", "set", "reader", "off"),
+		`pisati: The reader stays on while Chorus is on. Run "pisati settings set chorus off" first.`)
+	wantRefused(t, s.run(t, "settings", "set", "site-name", ""),
+		`pisati: "" is not a value of site-name. Give one line of 1 to 60 characters.`)
+	wantRefused(t, s.run(t, "settings", "set", "site-name", "two\nlines"),
+		`pisati: "two\nlines" is not a value of site-name. Give one line of 1 to 60 characters.`)
+	long := strings.Repeat("d", 201)
+	wantRefused(t, s.run(t, "settings", "set", "site-description", long),
+		`pisati: "`+long+`" is not a value of site-description. Give one line of at most 200 characters.`)
+	wantRefused(t, s.run(t, "settings", "set", "reader", "yes"), `pisati: "yes" is not a value of reader. Give on or off.`)
+	wantSaid(t, s.run(t, "settings", "show"), strings.Replace(starterShow, starterSite,
+		"site-name: Our notes\nsite-description: What we write\nreader: on\nchorus: on\nmembers-only: off\n", 1))
+
+	// In single mode, Chorus and the reader stay off: each may be turned
+	// off, but neither on.
+	s.env["PISATI_SITE_MODE"] = "single"
+	wantSaidLogging(t, s.run(t, "settings", "set", "chorus", "off"), "The setting chorus is now off.\n",
+		settingSet("INFO", "chorus", "on", "off"))
+	wantRefused(t, s.run(t, "settings", "set", "chorus", "on"),
+		"pisati: Chorus stays off: site.mode is single. Set site.mode to multi and restart Pisati to use it.")
+	wantSaidLogging(t, s.run(t, "settings", "set", "reader", "off"), "The setting reader is now off.\n",
+		settingSet("INFO", "reader", "on", "off"))
+	wantRefused(t, s.run(t, "settings", "set", "reader", "on"), "pisati: The reader stays off: site.mode is single, and "+
+		"the reader lists many blogs. Set site.mode to multi and restart Pisati to use it.")
+	wantSaid(t, s.run(t, "settings", "show"), strings.Replace(strings.Replace(starterShow, starterSite,
+		"site-name: Our notes\nsite-description: What we write\nreader: off\nchorus: off\nmembers-only: off\n", 1),
+		"site.mode: multi", "site.mode: single", 1))
+	wantRefused(t, s.run(t, "settings", "set", "site.mode", "multi"),
+		`pisati: there is no setting named "site.mode". The settings are `+settingsListed+`.`)
 }

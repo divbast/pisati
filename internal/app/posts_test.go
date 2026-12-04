@@ -16,6 +16,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/testtier"
 )
 
@@ -30,7 +31,13 @@ type postWorld struct {
 
 func newPostWorld(t *testing.T) *postWorld {
 	t.Helper()
-	w := &postWorld{blogWorld: newBlogWorld(t), postJobs: &queuedJobs{}}
+	return newPostWorldIn(t, site.ModeMulti)
+}
+
+// newPostWorldIn returns a post world on a site in mode m.
+func newPostWorldIn(t *testing.T, m site.Mode) *postWorld {
+	t.Helper()
+	w := &postWorld{blogWorld: newBlogWorldIn(t, m), postJobs: &queuedJobs{}}
 	w.renderer = w.blogRenderer
 	w.posts = w.newPosts(t, w.postJobs)
 	return w

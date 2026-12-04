@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -37,8 +38,9 @@ type Zones func(name string) (*time.Location, error)
 // in main; Jobs, which queues the job that draws a blog's posts again
 // when its maths switch changes; Zones, which loads a blog's time zone;
 // Clock and Rand, which must be safe for concurrent use, as crypto/rand's
-// Reader is, and give new blogs' times and public IDs; and Log, the
-// operator's log.
+// Reader is, and give new blogs' times and public IDs; Log, the
+// operator's log; and Mode, the site's mode, config.Site.Mode, whose zero
+// value is multi: in single mode an account has one blog.
 type BlogsDeps struct {
 	Store    *store.Store
 	Renderer *Renderer
@@ -48,6 +50,7 @@ type BlogsDeps struct {
 	Clock    func() time.Time
 	Rand     io.Reader
 	Log      *slog.Logger
+	Mode     site.Mode
 }
 
 // Blogs makes, reads, changes and deletes a writer's blogs, each change
@@ -64,6 +67,7 @@ type Blogs struct {
 	clock    func() time.Time
 	rnd      io.Reader
 	log      *slog.Logger
+	mode     site.Mode
 	// afterDraw, nil but in tests, runs once a settings save has drawn the
 	// blog's texts, before its write transaction begins.
 	afterDraw func()
@@ -100,12 +104,16 @@ func NewBlogs(d BlogsDeps) (*Blogs, error) {
 	if d.Log == nil {
 		missing("logger")
 	}
+	if d.Mode.String() == "" {
+		errs = append(errs, fmt.Errorf("app.NewBlogs was given the site mode %d, which is none of the modes, %s", d.Mode,
+			bug))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	return &Blogs{
 		store: d.Store, renderer: d.Renderer, hasher: d.Hasher, jobs: d.Jobs, zones: d.Zones, clock: d.Clock,
-		rnd: d.Rand, log: d.Log,
+		rnd: d.Rand, log: d.Log, mode: d.Mode,
 	}, nil
 }
 
@@ -226,6 +234,9 @@ func blogOf(row storedb.Blog, zones Zones) (blog.Blog, error) {
 	}
 	s.Verification, err = blog.ParseVerification(row.VerificationUrl.String)
 	note(err)
+	if s.Feed, ok = blog.ParseFeedContent(row.FeedContent); !ok {
+		note(errors.New("its feed content is not one"))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return blog.Blog{}, fmt.Errorf("a blog in the database cannot be read: %w", err)
 	}
@@ -386,15 +397,18 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 			made, err = blogOf(own, b.zones)
 			return err
 		}
-		site, err := blogSettingsIn(ctx, q)
+		set, err := blogSettingsIn(ctx, q)
 		if err != nil {
 			return err
+		}
+		if b.mode == site.ModeSingle {
+			set.PerAccount = blog.OnePerAccount()
 		}
 		have, err := q.CountBlogsOfUser(ctx, int64(acct.ID))
 		if err != nil {
 			return fmt.Errorf("the account's blogs cannot be counted in the database: %w", err)
 		}
-		if err := blog.CanMake(int(have), site); err != nil {
+		if err := blog.CanMake(int(have), set); err != nil {
 			return fmt.Errorf("%w: %w", &Conflict{}, err)
 		}
 		switch free, err := nameFreeFor(ctx, q, n, acct.ID); {
@@ -409,7 +423,7 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 		}
 		made, err = insertBlog(ctx, q, b.rnd, newBlog{
 			owner: acct.ID, role: role, name: n,
-			settings: blog.DefaultSettings(n, site.StartVisibility()), now: b.clock(),
+			settings: blog.DefaultSettings(n, set.StartVisibility()), now: b.clock(),
 			fingerprint: b.renderer.fingerprint(),
 		})
 		return err
@@ -418,6 +432,28 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 		return blog.Blog{}, err
 	}
 	return made, nil
+}
+
+// Single returns the name of the site owner's own blog, the one named
+// after the owner's username, which a site in single mode serves at its
+// root, in one indexed read; and false before the owner exists, as
+// before the site is set up, or while the owner has no such blog.
+func (b *Blogs) Single(ctx context.Context) (blog.Name, bool, error) {
+	if err := b.Made(); err != nil {
+		return blog.Name{}, false, err
+	}
+	raw, err := b.store.Queries().OwnersBlog(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return blog.Name{}, false, nil
+	}
+	if err != nil {
+		return blog.Name{}, false, fmt.Errorf("the owner's blog cannot be read from the database: %w", err)
+	}
+	name, err := blog.ParseName(raw)
+	if err != nil {
+		return blog.Name{}, false, fmt.Errorf("the owner's blog in the database cannot be read: %w", err)
+	}
+	return name, true, nil
 }
 
 // roleOf returns the role the account user has now, through q.

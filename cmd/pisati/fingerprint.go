@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 
 	"github.com/divbast/pisati/internal/core/render"
+	coresite "github.com/divbast/pisati/internal/core/site"
 )
 
 // renderModules returns the modules whose code decides what a render
@@ -28,21 +29,22 @@ func renderModules() []string {
 	}
 }
 
-// renderFingerprint returns the fingerprint of the libraries this build
-// renders with, from info, its build information, and temml, Temml's
-// source: each render module's path and version as built, a replacement's
-// too, the Go toolchain that built it, whose Unicode tables slugs and
-// links read, and the SHA-256 of Temml's source. A module info lacks, or
-// a nil info, counts as a version of its own, so such a build never
-// shares a fingerprint with one that names it.
-func renderFingerprint(info *debug.BuildInfo, temml string) render.Fingerprint {
+// renderFingerprint returns the fingerprint of what this build renders
+// with on a site in mode m, from info, its build information, and temml,
+// Temml's source: each render module's path and version as built, a
+// replacement's too, the Go toolchain that built it, whose Unicode tables
+// slugs and links read, the SHA-256 of Temml's source, and base=<m>, as
+// in base=single, since the mode says where every blog's links start. A
+// module info lacks, or a nil info, counts as a version of its own, so
+// such a build never shares a fingerprint with one that names it.
+func renderFingerprint(m coresite.Mode, info *debug.BuildInfo, temml string) render.Fingerprint {
 	built := map[string]*debug.Module{}
 	if info != nil {
 		for _, d := range info.Deps {
 			built[d.Path] = d
 		}
 	}
-	parts := make([]string, 0, len(renderModules())+2)
+	parts := make([]string, 0, len(renderModules())+3)
 	for _, path := range renderModules() {
 		d, ok := built[path]
 		switch {
@@ -60,13 +62,13 @@ func renderFingerprint(info *debug.BuildInfo, temml string) render.Fingerprint {
 		parts = append(parts, "go unknown")
 	}
 	sum := sha256.Sum256([]byte(temml))
-	parts = append(parts, "temml "+hex.EncodeToString(sum[:]))
+	parts = append(parts, "temml "+hex.EncodeToString(sum[:]), "base="+m.String())
 	return render.NewFingerprint(parts)
 }
 
-// buildFingerprint returns the fingerprint of the libraries this binary
-// renders with, read from its own build information.
-func buildFingerprint(temml string) render.Fingerprint {
+// buildFingerprint returns the fingerprint of what this binary renders
+// with on a site in mode m, read from its own build information.
+func buildFingerprint(m coresite.Mode, temml string) render.Fingerprint {
 	info, _ := debug.ReadBuildInfo()
-	return renderFingerprint(info, temml)
+	return renderFingerprint(m, info, temml)
 }

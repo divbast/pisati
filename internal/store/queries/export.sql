@@ -26,7 +26,7 @@ SELECT created_at FROM oidc_identities WHERE user_id = ? AND issuer = ?;
 -- writer wrote them, and its CSS as written, '' for none; never its
 -- password's hash or a render.
 SELECT b.id, b.public_id, b.name, b.title, b.description, b.visibility, b.format, b.lang, b.dir, b.time_zone, b.maths,
-    b.signature, b.accent_hue, b.width, b.scheme, b.verification_url, b.created_at,
+    b.signature, b.accent_hue, b.width, b.scheme, b.verification_url, b.created_at, b.feed_content,
     CAST(coalesce(c.source, '') AS TEXT) AS css
 FROM blogs AS b
 LEFT JOIN blog_css AS c ON c.blog_id = b.id

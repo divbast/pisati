@@ -13,6 +13,27 @@ UPDATE site_settings SET signup_mode = ?, invite_makers = ? WHERE id = 1;
 -- how many rows it changed: 1, as the migration makes the one row.
 UPDATE site_settings SET blogs_per_account = ?, default_visibility = ? WHERE id = 1;
 
+-- name: SiteReading :one
+-- SiteReading returns the site's own settings for reading: its name and
+-- description, its three switches, each 0 or 1, and when any of them last
+-- changed.
+SELECT site_name, site_description, reader, chorus, members_only, changed_at FROM site_settings WHERE id = 1;
+
+-- name: SetSiteReading :execrows
+-- SetSiteReading replaces the site's own settings for reading, and when
+-- they changed, and returns how many rows it changed: 1, as the migration
+-- makes the one row.
+UPDATE site_settings
+SET site_name = sqlc.arg(site_name), site_description = sqlc.arg(site_description), reader = sqlc.arg(reader),
+    chorus = sqlc.arg(chorus), members_only = sqlc.arg(members_only), changed_at = sqlc.arg(changed_at)
+WHERE id = 1;
+
+-- name: CountAccountsAndBlogs :one
+-- CountAccountsAndBlogs returns how many accounts and how many blogs the
+-- database holds, in any state, as pisati serve counts them once as it
+-- starts.
+SELECT (SELECT count(*) FROM users) AS accounts, (SELECT count(*) FROM blogs) AS blogs;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

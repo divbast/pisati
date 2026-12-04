@@ -400,7 +400,7 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 	if err != nil {
 		return storedb.WorkingRenderRow{}, false, err
 	}
-	base, err := blogBase(r.row.BlogName)
+	base, err := p.renderer.base(r.row.BlogName)
 	if err != nil {
 		return storedb.WorkingRenderRow{}, false, err
 	}

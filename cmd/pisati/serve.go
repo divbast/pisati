@@ -426,6 +426,16 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	l *life,
 ) (_ *running, err error) {
 	token := given.token
+	// A single site with more than one account or blog is refused before
+	// anything is made.
+	if err := app.CheckStart(ctx, st.db, cfg.Site.Mode); err != nil {
+		if many, ok := errors.AsType[*app.SingleHoldsMany](err); ok {
+			return nil, explain.New(err, "site.mode is single, but the database holds %s and %s. Single mode serves "+
+				"one account's one blog. Set site.mode to multi, or delete the others, then start Pisati again.",
+				explain.Count(int64(many.Accounts), "account", "accounts"), explain.Count(int64(many.Blogs), "blog", "blogs"))
+		}
+		return nil, err
+	}
 	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
 	if err != nil {
 		return nil, err
@@ -436,7 +446,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	// The maths engine and the renderer, made once: compiling Temml is
 	// the costly part.
-	renderer, err := newRenderer(st.db, h.Clock, log)
+	renderer, err := newRenderer(st.db, h.Clock, log, cfg.Site.Mode)
 	if err != nil {
 		return nil, err
 	}
@@ -464,7 +474,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	core, err := newCore(h.Clock)
+	core, err := newCore(h.Clock, cfg.Site.Mode)
 	if err != nil {
 		return nil, err
 	}
@@ -554,12 +564,14 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		return nil, err
 	}
 	signups, err := app.NewSignups(app.SignupDeps{
-		Store: st.db, Accounts: accounts, Sessions: sessions, Logger: log, Clock: h.Clock,
+		Store: st.db, Accounts: accounts, Sessions: sessions, Logger: log, Clock: h.Clock, Mode: cfg.Site.Mode,
 	})
 	if err != nil {
 		return nil, err
 	}
-	invites, err := app.NewInvites(app.InvitesDeps{Store: st.db, Logger: log, Clock: h.Clock, Rand: h.Rand, Flows: flows})
+	invites, err := app.NewInvites(app.InvitesDeps{
+		Store: st.db, Logger: log, Clock: h.Clock, Rand: h.Rand, Flows: flows, Mode: cfg.Site.Mode,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -591,7 +603,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	// built into Pisati.
 	blogs, err := app.NewBlogs(app.BlogsDeps{
 		Store: st.db, Renderer: renderer, Hasher: hasher, Jobs: queue, Zones: time.LoadLocation, Clock: h.Clock,
-		Rand: h.Rand, Log: log,
+		Rand: h.Rand, Log: log, Mode: cfg.Site.Mode,
 	})
 	if err != nil {
 		return nil, err
@@ -1078,7 +1090,7 @@ func newProvider(ctx context.Context, cfg config.Config, secret config.Secret, u
 		Config: cfg.OIDC, Secret: secret, Base: cfg.Server.BaseURL, Client: client.HTTPClient(), Store: uc.store,
 		Accounts: uc.accounts, Flows: uc.flows, Sessions: uc.sessions, Log: uc.log, SignIn: uc.signIn,
 		Passkeys: uc.passkeys, Logger: log,
-		Clock: h.Clock, Rand: h.Rand,
+		Clock: h.Clock, Rand: h.Rand, Mode: cfg.Site.Mode,
 	})
 	if err != nil {
 		return nil, err

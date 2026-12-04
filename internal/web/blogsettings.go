@@ -29,7 +29,7 @@ func settingsFields() []app.Field {
 	return []app.Field{
 		app.FieldTitle, app.FieldDescription, app.FieldVisibility, app.FieldBlogPassword, app.FieldFormat,
 		app.FieldLang, app.FieldDir, app.FieldZone, mathsField, app.FieldSignature, app.FieldAccent, app.FieldWidth,
-		app.FieldScheme, app.FieldVerification,
+		app.FieldScheme, app.FieldVerification, app.FieldFeed,
 	}
 }
 
@@ -40,6 +40,7 @@ type settingsValues struct {
 	title, description, visibility, format, lang, dir, zone string
 	maths                                                   bool
 	signature, accent, width, scheme, verification          string
+	feed                                                    string
 }
 
 // valuesOf returns s as the settings form shows it.
@@ -49,7 +50,7 @@ func valuesOf(s blog.Settings) settingsValues {
 		title: s.Title.String(), description: s.Description.String(), visibility: s.Visibility.String(),
 		format: s.Format.String(), lang: s.Lang.String(), dir: s.Dir.String(), zone: s.Zone.Name(),
 		maths: s.Maths == render.MathsOn, signature: s.Signature.String(), accent: s.Look.Accent.String(),
-		width: s.Look.Width.String(), scheme: s.Look.Scheme.String(), verification: link,
+		width: s.Look.Width.String(), scheme: s.Look.Scheme.String(), verification: link, feed: s.Feed.String(),
 	}
 }
 
@@ -61,6 +62,7 @@ func valuesFrom(form url.Values) settingsValues {
 		format: get(app.FieldFormat), lang: get(app.FieldLang), dir: get(app.FieldDir), zone: get(app.FieldZone),
 		maths: get(mathsField) == mathsOn, signature: get(app.FieldSignature), accent: get(app.FieldAccent),
 		width: get(app.FieldWidth), scheme: get(app.FieldScheme), verification: get(app.FieldVerification),
+		feed: get(app.FieldFeed),
 	}
 }
 
@@ -157,7 +159,7 @@ func (s *Site) saveBlogSettings(w http.ResponseWriter, r *http.Request) {
 		Password: get(app.FieldBlogPassword), Format: get(app.FieldFormat), Lang: get(app.FieldLang),
 		Dir: get(app.FieldDir), Zone: get(app.FieldZone), Maths: maths, Signature: get(app.FieldSignature),
 		Accent: get(app.FieldAccent), Width: get(app.FieldWidth), Scheme: get(app.FieldScheme),
-		Verification: get(app.FieldVerification),
+		Verification: get(app.FieldVerification), Feed: get(app.FieldFeed),
 	})
 	if err == nil {
 		s.showSettings(w, r, func(v *settingsView) { v.saved = true })

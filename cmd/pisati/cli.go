@@ -25,6 +25,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/render"
+	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/jobs"
@@ -736,31 +737,32 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h
 	return jobs.New(jobs.Deps{Store: db, Workers: workers, Clock: h.Clock, Rand: h.Rand, Log: log, Options: opts})
 }
 
-// newRenderer returns the Renderer of the database db, logging to log:
-// the core's renderer, which finds maths with the maths library's parser,
-// and the maths engine, which compiles Temml once, with the default
-// bounds for this machine's processors.
-func newRenderer(db *store.Store, clock func() time.Time, log *slog.Logger) (*app.Renderer, error) {
+// newRenderer returns the Renderer of the database db on a site in mode
+// m, logging to log: the core's renderer, which finds maths with the
+// maths library's parser, and the maths engine, which compiles Temml
+// once, with the default bounds for this machine's processors.
+func newRenderer(db *store.Store, clock func() time.Time, log *slog.Logger, m coresite.Mode) (*app.Renderer, error) {
 	engine, err := maths.NewEngine(maths.DefaultOptions(runtime.GOMAXPROCS(0)))
 	if err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot start its maths engine, which is a bug in Pisati")
 	}
-	core, err := newCore(clock)
+	core, err := newCore(clock, m)
 	if err != nil {
 		return nil, err
 	}
-	return app.NewRenderer(app.RendererDeps{Store: db, Core: core, Engine: engine, Log: log})
+	return app.NewRenderer(app.RendererDeps{Store: db, Core: core, Engine: engine, Log: log, Mode: m})
 }
 
 // newCore returns the core's renderer, which finds maths with the maths
 // library's parser, stamps its renders with the fingerprint of the
-// libraries this binary was built with, and measures highlighting's
+// libraries this binary was built with and of the site's mode m, and
+// measures highlighting's
 // budget by clock: its
 // parser alone, which needs no maths engine, is what an account's export
 // finds its posts' tags with.
-func newCore(clock func() time.Time) (*render.Renderer, error) {
+func newCore(clock func() time.Time, m coresite.Mode) (*render.Renderer, error) {
 	core, err := render.New(render.Config{
-		MathsParser: maths.NewParser(), Clock: clock, Fingerprint: buildFingerprint(maths.TemmlSource()),
+		MathsParser: maths.NewParser(), Clock: clock, Fingerprint: buildFingerprint(m, maths.TemmlSource()),
 	})
 	if err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot start its renderer, which is a bug in Pisati")

@@ -11,6 +11,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/web"
 )
 
@@ -59,6 +60,9 @@ func (c inviteCreateCmd) Run(ctx context.Context, h Host) error {
 				"one of those", c.Expires)
 		}
 		inv, tok, err := st.invites.Make(ctx, &app.MakerOperator{}, app.InviteSpec{Expiry: expiry, Uses: c.Uses})
+		if errors.Is(err, app.ErrSingleMode) {
+			return explain.New(err, "No invite was made: site.mode is single, so the site has one account.")
+		}
 		if inv, ok := errors.AsType[*app.Invalid](err); ok && inv.Field == app.FieldUses {
 			return fmt.Errorf("--uses is %d, but an invite can make 1 to %d accounts. Give a number from 1 to %d", c.Uses,
 				app.MaxInviteUses, app.MaxInviteUses)

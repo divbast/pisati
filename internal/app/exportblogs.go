@@ -110,6 +110,8 @@ type exportBlog struct {
 	Scheme       string    `json:"scheme"`
 	Verification string    `json:"verification"`
 	Created      time.Time `json:"created"`
+	// Feed is what the blog's feeds hold: full or excerpt.
+	Feed string `json:"feed_content"`
 }
 
 // streamBlogs reads, through q, the blogs of the account user, and puts
@@ -264,7 +266,7 @@ func blogDocument(b storedb.ExportBlogsOfUserRow) ([]byte, render.MathsSwitch, e
 		Name: b.Name, PublicID: b.PublicID, Title: b.Title, Description: b.Description, Visibility: b.Visibility,
 		Format: b.Format, Lang: b.Lang, Dir: b.Dir, TimeZone: b.TimeZone, Maths: maths, Signature: b.Signature,
 		Accent: b.AccentHue, Width: b.Width, Scheme: b.Scheme, Verification: b.VerificationUrl.String,
-		Created: time.UnixMilli(b.CreatedAt).UTC(),
+		Created: time.UnixMilli(b.CreatedAt).UTC(), Feed: b.FeedContent,
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

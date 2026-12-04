@@ -27,6 +27,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -158,9 +159,11 @@ type ProviderChoice struct {
 // read it; Base, the site's base URL, which the redirect URI is on;
 // Client, the HTTP client every request to the provider goes through,
 // outbound's, with the issuer's host exempt; the store and the use cases
-// a sign-in reads and writes; Logger, the operator's log; Clock; and
-// Rand, which the state, the nonce and the verifier are drawn from, safe
-// for concurrent use.
+// a sign-in reads and writes; Logger, the operator's log; Clock; Rand,
+// which the state, the nonce and the verifier are drawn from, safe for
+// concurrent use; and Mode, the site's mode, config.Site.Mode, whose zero
+// value is multi: in single mode no one signs up through the provider,
+// with an invite or without.
 type OIDCDeps struct {
 	Config   config.OIDC
 	Secret   config.Secret
@@ -178,6 +181,7 @@ type OIDCDeps struct {
 	Logger   *slog.Logger
 	Clock    func() time.Time
 	Rand     io.Reader
+	Mode     site.Mode
 }
 
 // OIDC signs visitors in with the site's one OpenID Connect provider,
@@ -220,6 +224,7 @@ type OIDC struct {
 	logger                 *slog.Logger
 	clock                  func() time.Time
 	rnd                    io.Reader
+	mode                   site.Mode
 
 	// keys is the context the provider's key set is fetched under, as
 	// long as Pisati serves, which no request's end stops.
@@ -303,6 +308,9 @@ func NewOIDC(ctx context.Context, d OIDCDeps) (*OIDC, error) {
 	if d.Rand == nil {
 		missing("Rand", "a random source")
 	}
+	if d.Mode.String() == "" {
+		missing("Mode", "one of the site's modes")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -317,7 +325,7 @@ func NewOIDC(ctx context.Context, d OIDCDeps) (*OIDC, error) {
 		local:  issuer.Scheme == "http",
 		client: d.Client, store: d.Store, accounts: d.Accounts, flows: d.Flows, sessions: d.Sessions, log: d.Log,
 		signIn: d.SignIn, passkeys: d.Passkeys, logger: d.Logger, clock: d.Clock, rnd: d.Rand,
-		keys: ctx, slot: make(chan struct{}, 1),
+		mode: d.Mode, keys: ctx, slot: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -1035,13 +1043,14 @@ func (o *OIDC) signInAs(ctx context.Context, q *storedb.Queries, at *attempt, ac
 }
 
 // entryOf returns how a first sign-in with invite, the zero Token for
-// none, starts under the settings set.
-func entryOf(set account.Settings, invite auth.Token) account.Entry {
+// none, starts under the settings set: refused in single mode, as
+// site.SignUpOpen closes sign-up there and an invite opens nothing.
+func (o *OIDC) entryOf(set account.Settings, invite auth.Token) account.Entry {
 	via := account.ViaProvider
-	if invite.Digest() != (auth.Digest{}) {
+	if invite.Digest() != (auth.Digest{}) && o.mode != site.ModeSingle {
 		via = account.ViaInvite
 	}
-	return account.EntryFor(set.Signup, via)
+	return account.EntryFor(site.SignUpOpen(o.mode, set.Signup), via)
 }
 
 // firstSignIn ends the callback of a sign-in whose provider account is
@@ -1057,7 +1066,7 @@ func (o *OIDC) firstSignIn(ctx context.Context, q *storedb.Queries, at *attempt,
 	if err != nil {
 		suggested = account.Username{}
 	}
-	entry := entryOf(set, st.Invite)
+	entry := o.entryOf(set, st.Invite)
 	switch entry {
 	case account.EntryRefused:
 		return &SignupRefused{}, nil
@@ -1211,7 +1220,7 @@ func (o *OIDC) Choice(ctx context.Context, flow auth.Token) (ProviderChoice, boo
 	if err != nil {
 		return ProviderChoice{}, false, err
 	}
-	return ProviderChoice{Suggested: st.Suggested, Note: entryOf(set, st.Invite) == account.EntryPending}, true, nil
+	return ProviderChoice{Suggested: st.Suggested, Note: o.entryOf(set, st.Invite) == account.EntryPending}, true, nil
 }
 
 // ChooseUsername ends the first sign-in that u.Flow names with the
@@ -1262,7 +1271,7 @@ func (o *OIDC) ChooseUsername(ctx context.Context, u ProviderUsername) (Result, 
 		}
 		n := newProviderAccount{state: account.StateActive, invite: st.Invite, subject: st.Subject, mfa: st.MFA}
 		var errs []error
-		switch entry := entryOf(set, st.Invite); entry {
+		switch entry := o.entryOf(set, st.Invite); entry {
 		case account.EntryRefused:
 			r = &SignupRefused{}
 			return o.flows.Spend(ctx, q, claim)

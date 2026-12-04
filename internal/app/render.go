@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/store"
 )
@@ -31,12 +33,17 @@ type Jobs interface {
 
 // RendererDeps is what NewRenderer builds a Renderer from: the database
 // whose renders it keeps, the core's renderer, the maths engine that
-// draws maths, and the operator's log.
+// draws maths, the operator's log, and the site's mode, config.Site.Mode,
+// which says where each blog sits, and so where its posts' hashtags link
+// to: its zero value is multi. The core's fingerprint must name the same
+// mode, as main makes it, so that a change of mode makes every render
+// stale.
 type RendererDeps struct {
 	Store  *store.Store
 	Core   *render.Renderer
 	Engine *maths.Engine
 	Log    *slog.Logger
+	Mode   site.Mode
 }
 
 // Renderer renders posts and blogs' texts in the shell: the core's
@@ -48,6 +55,7 @@ type Renderer struct {
 	core   *render.Renderer
 	engine *maths.Engine
 	log    *slog.Logger
+	mode   site.Mode
 	// afterRow, nil but in tests, runs each time a rerender try has drawn
 	// a row, before it stores its batch: where a change made meanwhile,
 	// or time passing, lands.
@@ -73,7 +81,10 @@ func NewRenderer(d RendererDeps) (*Renderer, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Renderer{store: d.Store, core: d.Core, engine: d.Engine, log: d.Log}, nil
+	if d.Mode.String() == "" {
+		return nil, fmt.Errorf("app.NewRenderer was given the site mode %d, which is none of the modes, %s", d.Mode, bug)
+	}
+	return &Renderer{store: d.Store, core: d.Core, engine: d.Engine, log: d.Log, mode: d.Mode}, nil
 }
 
 // Render renders in, the text of the post whose public ID is post, as
