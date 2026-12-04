@@ -565,8 +565,8 @@ func (in blogInput) keyOf(fp render.Fingerprint, embeds render.EmbedHosts) blogK
 // row again by its ID and the embed hosts again, in the write
 // transaction. It returns how many it stored, and whether it dropped any
 // whose inputs changed and whose stored render is not fresh for them. A
-// row deleted since is neither. Each blog it stores records that it
-// changed at at.
+// row deleted since is neither. Each revision and blog it stores records
+// that it changed at at.
 func storeRenders(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, embeds render.EmbedHosts,
 	revs []renderedRevision, blogs []renderedBlog, at time.Time,
 ) (int, bool, error) {
@@ -594,7 +594,7 @@ func storeRenders(ctx context.Context, q *storedb.Queries, fp render.Fingerprint
 		// What the render was made for, now: a role of the same trust is
 		// the one stored.
 		rev.cols.role = row.WriterRole
-		if err := setRevisionRender(ctx, q, rev.in.ID, rev.cols); err != nil {
+		if err := setRevisionRender(ctx, q, rev.in.ID, rev.cols, at); err != nil {
 			return 0, false, err
 		}
 		stored++
@@ -814,6 +814,64 @@ func (r *Renderer) rerenderBlog(ctx context.Context, in blogInput, embeds render
 	return done, nil
 }
 
+// refreshBlog draws the texts of the blog id again for its writer's role
+// and the embed hosts now, outside any transaction, as highlighting may
+// take a second, and runs drawn, when it is not nil, once they are drawn;
+// then, in one write transaction, keeps them when the blog's inputs are
+// still what they were drawn for, rewriting its CSS when it was rewritten
+// for another trust, or making its CSS file when it has none. When an
+// input changed between, it keeps nothing, and the caller's next read
+// draws them again. A preview and a reader's page both call it.
+func (r *Renderer) refreshBlog(ctx context.Context, id int64, drawn func()) error {
+	var in blogInput
+	var embeds render.EmbedHosts
+	if err := r.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		row, err := q.BlogInputByID(ctx, id)
+		if err != nil {
+			return fmt.Errorf("a blog cannot be read from the database: %w", err)
+		}
+		in = blogInput(row)
+		embeds, err = loadEmbeds(ctx, q)
+		return err
+	}); err != nil {
+		return err
+	}
+	texts, err := r.rerenderBlog(ctx, in, embeds)
+	if err != nil {
+		return err
+	}
+	if drawn != nil {
+		drawn()
+	}
+	fp := r.fingerprint()
+	return inTx(ctx, r.store, func(q *storedb.Queries, _ *opLog) error {
+		row, err := q.BlogInputByID(ctx, id)
+		if err != nil {
+			return fmt.Errorf("a blog cannot be read from the database: %w", err)
+		}
+		now, err := loadEmbeds(ctx, q)
+		if err != nil {
+			return err
+		}
+		if blogInput(row).keyOf(fp, now) != in.keyOf(fp, embeds) {
+			return nil
+		}
+		if err := setBlogRender(ctx, q, texts, BlogTextsStamp(fp, trustOfRole(in.WriterRole), embeds), r.clock()); err != nil {
+			return err
+		}
+		if in.CssSource.Valid {
+			return nil
+		}
+		// Every blog has a CSS file, made with the blog; one that has
+		// none is given its file, with no custom CSS.
+		role, err := account.ParseRole(in.WriterRole)
+		if err != nil {
+			return fmt.Errorf("a writer's role in the database: %w", err)
+		}
+		return storeCSS(ctx, q, id, cssRow{hue: in.AccentHue, role: role, saved: r.clock()})
+	})
+}
+
 // blogTextsDrawn are a blog's description and signature drawn, and what
 // each needs of the page that shows it, as the database holds them: a
 // description is one line, which holds no frame or media.
@@ -936,13 +994,14 @@ func columnsOf(out render.Output, role account.Role, stamp Stamp) (renderColumns
 	return c, nil
 }
 
-// setRevisionRender stores c as the render of the revision id, through q.
-func setRevisionRender(ctx context.Context, q *storedb.Queries, id int64, c renderColumns) error {
+// setRevisionRender stores c as the render of the revision id, through q,
+// drawn again at at: the pages that show it record that it changed then.
+func setRevisionRender(ctx context.Context, q *storedb.Queries, id int64, c renderColumns, at time.Time) error {
 	if _, err := q.SetRevisionRender(ctx, storedb.SetRevisionRenderParams{
 		Html: c.html, ExcerptHtml: c.excerpt, Summary: c.summary, DisplayTitle: c.title, Tags: c.tags,
 		NeedsMaths: c.maths, NeedsCode: c.code, NeedsStyles: c.styles, FrameOrigins: c.frames, MediaOrigins: c.media,
 		SignatureHidden: c.signatureHidden, MathsFailed: c.mathsFailed, RendererVersion: int64(render.CurrentVersion),
-		RendererFingerprint: c.fingerprint.String(), RenderedRole: c.role, RenderStamp: c.stamp.String(), ID: id,
+		RendererFingerprint: c.fingerprint.String(), RenderedRole: c.role, RenderStamp: c.stamp.String(), RenderedAt: at.UnixMilli(), ID: id,
 	}); err != nil {
 		return fmt.Errorf("a revision drawn again cannot be stored in the database: %w", err)
 	}

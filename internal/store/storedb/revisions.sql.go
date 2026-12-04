@@ -488,8 +488,9 @@ SET html = ?1, excerpt_html = ?2, summary = ?3,
     needs_code = ?7, needs_styles = ?8, frame_origins = ?9,
     media_origins = ?10, signature_hidden = ?11,
     maths_failed = ?12, renderer_version = ?13,
-    renderer_fingerprint = ?14, rendered_role = ?15, render_stamp = ?16
-WHERE id = ?17
+    renderer_fingerprint = ?14, rendered_role = ?15, render_stamp = ?16,
+    rendered_at = ?17
+WHERE id = ?18
 `
 
 type SetRevisionRenderParams struct {
@@ -509,11 +510,13 @@ type SetRevisionRenderParams struct {
 	RendererFingerprint string
 	RenderedRole        string
 	RenderStamp         string
+	RenderedAt          int64
 	ID                  int64
 }
 
-// SetRevisionRender replaces the render of the revision id, and returns
-// how many rows it changed: 1, or 0 when there is no such revision.
+// SetRevisionRender replaces the render of the revision id, drawn again
+// at rendered_at, and returns how many rows it changed: 1, or 0 when
+// there is no such revision.
 func (q *Queries) SetRevisionRender(ctx context.Context, arg SetRevisionRenderParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setRevisionRender,
 		arg.Html,
@@ -532,6 +535,7 @@ func (q *Queries) SetRevisionRender(ctx context.Context, arg SetRevisionRenderPa
 		arg.RendererFingerprint,
 		arg.RenderedRole,
 		arg.RenderStamp,
+		arg.RenderedAt,
 		arg.ID,
 	)
 	if err != nil {

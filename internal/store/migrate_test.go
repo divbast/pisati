@@ -259,6 +259,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"post_tags_by_key":             "index",
 		"posts_by_first_public":        "index",
 		"posts_by_blog_first_public":   "index",
+		"posts_by_blog_order":          "index",
 	}
 	if got := tables(t, s); !maps.Equal(got, want) {
 		t.Errorf("schema = %v, want %v", got, want)
@@ -1319,6 +1320,33 @@ func TestMigrateTo4(t *testing.T) {
 			if !leadingIndex(t, s, c.table, c.column) {
 				t.Errorf("no index of %s starts with %s", c.table, c.column)
 			}
+		}
+	})
+
+	t.Run("a post sits in its blog's order by the writer's date, else its first public time", func(t *testing.T) {
+		exec(t, s, `UPDATE posts SET state = 'published', first_public_at = 7 WHERE id = 1`)
+		if n := countRows(t, s, `SELECT ordered_at FROM posts WHERE id = 1`); n != 7 {
+			t.Errorf("ordered_at with no writer's date = %d, want 7", n)
+		}
+		exec(t, s, `UPDATE posts SET writer_date = 3 WHERE id = 1`)
+		if n := countRows(t, s, `SELECT ordered_at FROM posts WHERE id = 1`); n != 3 {
+			t.Errorf("ordered_at with a writer's date = %d, want 3", n)
+		}
+		refused(t, `UPDATE posts SET ordered_at = 9 WHERE id = 1`)
+		var cols string
+		if err := s.DB().QueryRowContext(t.Context(), `SELECT group_concat(name, ' ') FROM
+			(SELECT name FROM pragma_index_info('posts_by_blog_order') ORDER BY seqno)`).Scan(&cols); err != nil {
+			t.Fatal(err)
+		}
+		if cols != "blog_id kind state ordered_at id" {
+			t.Errorf("the index that walks a blog's order holds %q, want blog_id kind state ordered_at id", cols)
+		}
+	})
+
+	t.Run("a revision's render was drawn at its save until drawn again", func(t *testing.T) {
+		mustInsert(t, s, "revisions", revisionRow(1, 1, "public"))
+		if n := countRows(t, s, `SELECT rendered_at FROM revisions WHERE post_id = 1`); n != 0 {
+			t.Errorf("rendered_at = %d, want 0", n)
 		}
 	})
 

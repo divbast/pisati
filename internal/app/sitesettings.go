@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
@@ -172,9 +173,16 @@ func (s *Settings) Site(ctx context.Context) (site.Settings, error) {
 
 // siteSettingsIn reads the site's own settings through q.
 func siteSettingsIn(ctx context.Context, q *storedb.Queries) (site.Settings, error) {
+	set, _, err := siteReadingIn(ctx, q)
+	return set, err
+}
+
+// siteReadingIn reads the site's own settings through q, and when any of
+// them last changed.
+func siteReadingIn(ctx context.Context, q *storedb.Queries) (site.Settings, time.Time, error) {
 	row, err := q.SiteReading(ctx)
 	if err != nil {
-		return site.Settings{}, fmt.Errorf("the site's settings cannot be read from the database: %w", err)
+		return site.Settings{}, time.Time{}, fmt.Errorf("the site's settings cannot be read from the database: %w", err)
 	}
 	var errs []error
 	name, err := site.ParseName(row.SiteName)
@@ -200,9 +208,9 @@ func siteSettingsIn(ctx context.Context, q *storedb.Queries) (site.Settings, err
 		MembersOnly: switchOf("members-only", row.MembersOnly),
 	}
 	if err := errors.Join(errs...); err != nil {
-		return site.Settings{}, fmt.Errorf("the site's settings in the database cannot be read: %w", err)
+		return site.Settings{}, time.Time{}, fmt.Errorf("the site's settings in the database cannot be read: %w", err)
 	}
-	return set, nil
+	return set, time.UnixMilli(row.ChangedAt).UTC(), nil
 }
 
 // switchColumn returns sw as the database holds it, 0 or 1, or false for

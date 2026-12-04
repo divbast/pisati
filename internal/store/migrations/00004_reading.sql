@@ -126,3 +126,15 @@ CREATE INDEX posts_by_first_public ON posts (first_public_at) WHERE state = 'pub
 
 -- For a blog's feed, its posts by when each first went public.
 CREATE INDEX posts_by_blog_first_public ON posts (blog_id, kind, state, first_public_at);
+
+-- When each post sits in its blog's order: the writer's date, else when it
+-- first went public. A blog's home, tag and archive pages walk it from
+-- either end, by the index below, so that no page sorts every post.
+ALTER TABLE posts ADD COLUMN ordered_at INTEGER GENERATED ALWAYS AS (coalesce(writer_date, first_public_at)) VIRTUAL;
+
+CREATE INDEX posts_by_blog_order ON posts (blog_id, kind, state, ordered_at, id);
+
+-- When a revision's render was last drawn again and stored, 0 for the one
+-- its save made, whose time is saved_at: a page's Last-Modified moves
+-- when what it shows is drawn again.
+ALTER TABLE revisions ADD COLUMN rendered_at INTEGER NOT NULL DEFAULT 0;

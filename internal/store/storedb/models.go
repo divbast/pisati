@@ -200,6 +200,7 @@ type Post struct {
 	Version       int64
 	CreatedAt     int64
 	UpdatedAt     int64
+	OrderedAt     sql.NullInt64
 }
 
 type PostSlug struct {
@@ -249,6 +250,7 @@ type Revision struct {
 	RendererFingerprint string
 	RenderedRole        string
 	RenderStamp         string
+	RenderedAt          int64
 }
 
 type SearchDoc struct {

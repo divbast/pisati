@@ -66,6 +66,10 @@ var namedQuery = regexp.MustCompile(`(?s)-- name: (\w+) :\w+\n(.*?)(?:\n-- name:
 // sqlcArg matches sqlc's macros for a query's parameters.
 var sqlcArg = regexp.MustCompile(`sqlc\.n?arg\(\w+\)`)
 
+// sqlcEmbed matches sqlc's macro for every column of a table, by its
+// alias, which SQLite reads as the alias's star.
+var sqlcEmbed = regexp.MustCompile(`sqlc\.embed\((\w+)\)`)
+
 // inviteQueries returns each query of queries/invites.sql, by its name,
 // as SQLite runs it: its comments dropped, and each of sqlc's macros a ?.
 func inviteQueries(t *testing.T) map[string]string {
@@ -94,7 +98,8 @@ func queriesIn(t *testing.T, path string) map[string]string {
 				lines = append(lines, line)
 			}
 		}
-		out[text[m[2]:m[3]]] = sqlcArg.ReplaceAllString(strings.Join(lines, ""), "?")
+		query := sqlcEmbed.ReplaceAllString(strings.Join(lines, ""), "$1.*")
+		out[text[m[2]:m[3]]] = sqlcArg.ReplaceAllString(query, "?")
 		text = text[m[5]:]
 	}
 }

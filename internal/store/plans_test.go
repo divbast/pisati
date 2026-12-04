@@ -155,6 +155,33 @@ func TestCursorQueriesNeverSort(t *testing.T) {
 	}
 }
 
+// TestBlogOrderNeverSorts: a blog's home, archive and a novel's
+// neighbours walk its posts in the blog's order, by posts_by_blog_order,
+// so that a page reads its own rows and sorts none, however many posts the
+// blog has. A tag's pages sort the posts with that tag alone.
+func TestBlogOrderNeverSorts(t *testing.T) {
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	queries := queriesIn(t, "reading.sql")
+	for _, name := range []string{
+		"NewestPostsOfBlog", "OldestPostsOfBlog", "NewestArchiveOfBlog", "OldestArchiveOfBlog", "PostBefore", "PostAfter",
+	} {
+		query, ok := queries[name]
+		if !ok {
+			t.Errorf("reading.sql holds no %s", name)
+			continue
+		}
+		plan := planOf(t, s, name, query)
+		if joined := strings.Join(plan, "; "); !strings.Contains(joined, "posts_by_blog_order") {
+			t.Errorf("%s's plan is %q, want it to walk posts_by_blog_order", name, joined)
+		}
+		for _, step := range plan {
+			if strings.Contains(step, "TEMP B-TREE") {
+				t.Errorf("%s sorts: %q", name, step)
+			}
+		}
+	}
+}
+
 // TestOldSlugsNeverSort: a post's old slugs are read, oldest first and by
 // slug among those made at one time, in the order of an index.
 func TestOldSlugsNeverSort(t *testing.T) {
