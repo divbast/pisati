@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ncruces/go-sqlite3"
+
 	"github.com/divbast/pisati/internal/core/search"
 )
 
@@ -112,9 +114,15 @@ type SearchHit struct {
 // snippet of up to search.SnippetTokens tokens. A limit below 1 is a bug,
 // and gets an error, as does the zero Query; a SearchSubstrings… search
 // of a query with no term of three characters or more, which the trigram
-// index cannot match, finds nothing. The zero Searches returns an error.
+// index cannot match, finds nothing. An error of SQLite's is an
+// *IndexError. The zero Searches returns an error.
 type Searches struct {
-	db *sql.DB
+	db searchDB
+}
+
+// searchDB is where Searches run: the pool, or a transaction.
+type searchDB interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 // Searches returns the searches, each run outside any transaction on a
@@ -124,6 +132,15 @@ func (s *Store) Searches() Searches {
 		return Searches{}
 	}
 	return Searches{db: s.db}
+}
+
+// SearchesIn returns the searches, each run in tx, so that they read what
+// the transaction's other reads see; the zero Searches for a nil tx.
+func SearchesIn(tx *sql.Tx) Searches {
+	if tx == nil {
+		return Searches{}
+	}
+	return Searches{db: tx}
 }
 
 // SearchWordsInBlog searches the public documents of the blog blogID.
@@ -202,7 +219,16 @@ func (q Searches) substrings(ctx context.Context, sqlText string, query search.Q
 }
 
 // run runs sqlText with the arguments Searches' searches all bind.
-func (q Searches) run(ctx context.Context, sqlText, match string, limit int, filter []any) (_ []SearchHit, err error) {
+func (q Searches) run(ctx context.Context, sqlText, match string, limit int, filter []any) ([]SearchHit, error) {
+	hits, err := q.query(ctx, sqlText, match, limit, filter)
+	if err != nil {
+		return nil, indexError(err)
+	}
+	return hits, nil
+}
+
+// query is run, with SQLite's errors as SQLite gives them.
+func (q Searches) query(ctx context.Context, sqlText, match string, limit int, filter []any) (_ []SearchHit, err error) {
 	if q.db == nil {
 		return nil, errors.New("a store.Searches was used that store.Store.Searches did not return, which is a bug " +
 			"in Pisati")
@@ -233,4 +259,27 @@ func (q Searches) run(ctx context.Context, sqlText, match string, limit int, fil
 		return nil, err
 	}
 	return hits, nil
+}
+
+// IndexError is a search the full-text indexes refused: its SQLite result
+// code, primary or extended, as SQLite numbers them, with none of SQLite's
+// message, which can quote the MATCH text, and so what was searched for.
+type IndexError struct {
+	Code int
+}
+
+// Error names the result code, and says why SQLite's message is left out.
+func (e *IndexError) Error() string {
+	return fmt.Sprintf("the search indexes answered SQLite's result code %d; SQLite's message is left out, as it can "+
+		"quote what was searched for", e.Code)
+}
+
+// indexError returns err, which a search ended with, as an *IndexError
+// when it is SQLite's, and as it is otherwise: database/sql's own errors
+// and a context's quote nothing.
+func indexError(err error) error {
+	if se, ok := errors.AsType[*sqlite3.Error](err); ok {
+		return &IndexError{Code: int(se.ExtendedCode())}
+	}
+	return err
 }

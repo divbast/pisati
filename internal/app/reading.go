@@ -250,18 +250,28 @@ type readerFrame struct {
 func (r *Reading) frameOf(ctx, limit context.Context, a Asking, b blog.Name,
 	then func(q *storedb.Queries, f readerFrame) error,
 ) (readerFrame, error) {
+	return r.frameOfTx(ctx, limit, a, b, func(_ *sql.Tx, q *storedb.Queries, f readerFrame) error {
+		if then == nil {
+			return nil
+		}
+		return then(q, f)
+	})
+}
+
+// frameOfTx is frameOf whose then is given the read transaction itself
+// too, for a blog's search, whose full-text searches read in it.
+func (r *Reading) frameOfTx(ctx, limit context.Context, a Asking, b blog.Name,
+	then func(tx *sql.Tx, q *storedb.Queries, f readerFrame) error,
+) (readerFrame, error) {
 	for try := 1; ; try++ {
 		var f readerFrame
 		stale := false
-		err := r.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		err := r.store.InReadSQLTx(ctx, func(tx *sql.Tx, q *storedb.Queries) error {
 			var err error
 			if f, stale, err = r.frameIn(ctx, q, a, b); err != nil || stale {
 				return err
 			}
-			if then == nil {
-				return nil
-			}
-			return then(q, f)
+			return then(tx, q, f)
 		})
 		switch {
 		case err != nil:

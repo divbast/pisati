@@ -5,6 +5,7 @@ package store_test
 
 import (
 	"bufio"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -368,5 +369,23 @@ func TestHostileQueriesRunInFTS5(t *testing.T) {
 	}
 	if searched < len(hostileQueries)/2 {
 		t.Errorf("only %d of the texts were searched", searched)
+	}
+}
+
+// TestSearchErrorQuotesNothing: a search the indexes refuse is an
+// *IndexError holding SQLite's result code and none of its message, which
+// can quote what was searched for, nor the index's name.
+func TestSearchErrorQuotesNothing(t *testing.T) {
+	s := migratedStore(t, dbPath(t))
+	addAuthor(t, s, 1, 1, "public")
+	exec(t, s, `DROP TABLE search_trigram`)
+	_, err := s.Searches().SearchSubstringsInBlog(t.Context(), parsed(t, "zanzibarquux"), 1, 20)
+	ie, ok := errors.AsType[*store.IndexError](err)
+	if !ok || ie.Code != 1 {
+		t.Fatalf("a search of a dropped index = %v, want an *IndexError of code 1", err)
+	}
+	if text := err.Error(); strings.Contains(text, "search_trigram") || strings.Contains(text, "zanzibarquux") ||
+		!strings.Contains(text, "1") {
+		t.Errorf("the error reads %q, want the code and neither the index nor the query", text)
 	}
 }

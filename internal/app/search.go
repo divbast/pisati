@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -39,19 +40,13 @@ const searchPages = SearchDepth / SearchPageSize
 // of it is shown: the searcher may ask again, or narrow the search.
 var ErrSearchSlow = errors.New("the search did not end in time")
 
-// errSearchIndex is a search the full-text indexes refused. It carries
-// none of SQLite's message, which can quote the MATCH text, and so what
-// was searched for, which no log may hold.
-var errSearchIndex = errors.New("the search indexes cannot be searched; SQLite's own message is left out, " +
-	"as it can quote what was searched for")
-
 // Hit is a post a search found, as a page of results shows it: its
 // public ID; its blog's name and title; its slug, kind and state; its
 // title, its search document's own, which for a reader's search is its
-// public revision's title or else its display title, and for the
-// writer's is the working copy's title or else, as the writer's list of
-// posts shows it, its newest revision's display title, "" for none,
-// which the page shows as Untitled; its date, the writer's or else when
+// public revision's title or else that revision's display title, "" for
+// none, and for the writer's is the working copy's title or else, as the
+// writer's list of posts shows it, its newest revision's display title,
+// "" for none; the page shows "" as Untitled; its date, the writer's or else when
 // it first went public, in its blog's time zone, the zero time for
 // neither; and a snippet of its plain text, the matched words marked.
 type Hit struct {
@@ -150,36 +145,37 @@ func (s *Search) InBlog(ctx context.Context, a Asking, b blog.Name, q search.Que
 	return res, nil
 }
 
-// inBlog is InBlog under its limit, ctx.
+// inBlog is InBlog under its limit, ctx. The read decision, both
+// passes over the indexes and the read of the hits see one snapshot, so
+// that a blog made private meanwhile shows nothing of what it held.
 func (s *Search) inBlog(ctx context.Context, a Asking, b blog.Name, q search.Query, p address.PageNumber) (Results,
 	error,
 ) {
-	f, err := s.reading.frameOf(ctx, ctx, a, b, nil)
-	if err != nil {
-		return Results{}, err
-	}
-	// The frame's answer is ReadBlog's; a search of the blog is
-	// SearchBlog's, which no shared cache keeps.
-	allowed, ok := access.SearchBlog(f.Site, f.Facts, a.Who).(access.Allowed)
-	if !ok {
-		return Results{}, errors.New("the read rule lets a reader read a blog it does not let them search, " + bug)
-	}
-	f.Allowed = allowed
-	res := Results{Frame: f.Frame, Query: q, Page: p}
-	id := f.rb.row.Blog.ID
-	searches := s.reading.store.Searches()
-	hits, err := s.found(ctx, q, p, &res,
-		func(ctx context.Context, q search.Query, most int) ([]store.SearchHit, error) {
-			return searches.SearchWordsInBlog(ctx, q, id, most)
-		},
-		func(ctx context.Context, q search.Query, most int) ([]store.SearchHit, error) {
-			return searches.SearchSubstringsInBlog(ctx, q, id, most)
-		})
-	if err != nil {
-		return Results{}, err
-	}
-	// A post moved to another blog since the search is not this blog's.
-	res.Hits, err = s.hitsOf(ctx, audiencePublic, hits, func(r storedb.SearchHitsOfRow) bool { return r.BlogID == id })
+	var res Results
+	_, err := s.reading.frameOfTx(ctx, ctx, a, b, func(tx *sql.Tx, dbq *storedb.Queries, f readerFrame) error {
+		// The frame's answer is ReadBlog's; a search of the blog is
+		// SearchBlog's, which no shared cache keeps.
+		allowed, ok := access.SearchBlog(f.Site, f.Facts, a.Who).(access.Allowed)
+		if !ok {
+			return errors.New("the read rule lets a reader read a blog it does not let them search, " + bug)
+		}
+		f.Allowed = allowed
+		res = Results{Frame: f.Frame, Query: q, Page: p}
+		id := f.rb.row.Blog.ID
+		searches := store.SearchesIn(tx)
+		hits, err := s.found(ctx, q, p, &res,
+			func(ctx context.Context, q search.Query, most int) ([]store.SearchHit, error) {
+				return searches.SearchWordsInBlog(ctx, q, id, most)
+			},
+			func(ctx context.Context, q search.Query, most int) ([]store.SearchHit, error) {
+				return searches.SearchSubstringsInBlog(ctx, q, id, most)
+			})
+		if err != nil {
+			return err
+		}
+		res.Hits, err = s.hitsOf(ctx, dbq, audiencePublic, hits)
+		return err
+	})
 	if err != nil {
 		return Results{}, err
 	}
@@ -208,29 +204,34 @@ func (s *Search) Site(ctx context.Context, who access.Asker, q search.Query, p a
 	return res, nil
 }
 
-// site is Site under its limit, ctx.
+// site is Site under its limit, ctx, in one snapshot, as inBlog is.
 func (s *Search) site(ctx context.Context, who access.Asker, q search.Query, p address.PageNumber) (Results, error) {
-	set, _, err := siteReadingIn(ctx, s.reading.store.Queries())
+	var res Results
+	err := s.reading.store.InReadSQLTx(ctx, func(tx *sql.Tx, dbq *storedb.Queries) error {
+		set, _, err := siteReadingIn(ctx, dbq)
+		if err != nil {
+			return err
+		}
+		switch access.ReadSite(set, who).(type) {
+		case access.SignIn:
+			return ErrSignInNeeded
+		case access.Allowed:
+		case access.Missing, access.Password:
+			return errors.New("access.ReadSite answered neither SignIn nor Allowed, " + bug)
+		}
+		if s.mode == site.ModeSingle || set.Reader != site.On {
+			return &NotFound{}
+		}
+		res = Results{Query: q, Page: p}
+		searches := store.SearchesIn(tx)
+		hits, err := s.found(ctx, q, p, &res, searches.SearchWordsListed, searches.SearchSubstringsListed)
+		if err != nil {
+			return err
+		}
+		res.Hits, err = s.hitsOf(ctx, dbq, audiencePublic, hits)
+		return err
+	})
 	if err != nil {
-		return Results{}, err
-	}
-	switch access.ReadSite(set, who).(type) {
-	case access.SignIn:
-		return Results{}, ErrSignInNeeded
-	case access.Allowed:
-	case access.Missing, access.Password:
-		return Results{}, errors.New("access.ReadSite answered neither SignIn nor Allowed, " + bug)
-	}
-	if s.mode == site.ModeSingle || set.Reader != site.On {
-		return Results{}, &NotFound{}
-	}
-	res := Results{Query: q, Page: p}
-	searches := s.reading.store.Searches()
-	hits, err := s.found(ctx, q, p, &res, searches.SearchWordsListed, searches.SearchSubstringsListed)
-	if err != nil {
-		return Results{}, err
-	}
-	if res.Hits, err = s.hitsOf(ctx, audiencePublic, hits, nil); err != nil {
 		return Results{}, err
 	}
 	return res, nil
@@ -252,18 +253,22 @@ func (s *Search) Own(ctx context.Context, sess Session, q search.Query, p addres
 	limit, cancel := context.WithTimeoutCause(ctx, SearchLimit, ErrSearchSlow)
 	defer cancel()
 	user := int64(acct.ID)
-	searches := s.reading.store.Searches()
 	res := Results{Query: q, Page: p}
-	hits, err := s.found(limit, q, p, &res,
-		func(ctx context.Context, q search.Query, most int) ([]store.SearchHit, error) {
-			return searches.SearchWordsOwn(ctx, q, user, most)
-		},
-		func(ctx context.Context, q search.Query, most int) ([]store.SearchHit, error) {
-			return searches.SearchSubstringsOwn(ctx, q, user, most)
-		})
-	if err == nil {
-		res.Hits, err = s.hitsOf(limit, audienceWriter, hits, nil)
-	}
+	err = s.reading.store.InReadSQLTx(limit, func(tx *sql.Tx, dbq *storedb.Queries) error {
+		searches := store.SearchesIn(tx)
+		hits, err := s.found(limit, q, p, &res,
+			func(ctx context.Context, q search.Query, most int) ([]store.SearchHit, error) {
+				return searches.SearchWordsOwn(ctx, q, user, most)
+			},
+			func(ctx context.Context, q search.Query, most int) ([]store.SearchHit, error) {
+				return searches.SearchSubstringsOwn(ctx, q, user, most)
+			})
+		if err != nil {
+			return err
+		}
+		res.Hits, err = s.hitsOf(limit, dbq, audienceWriter, hits)
+		return err
+	})
 	if err != nil {
 		return Results{}, searchError(ctx, limit, err)
 	}
@@ -357,21 +362,19 @@ func ranked(ctx context.Context, q search.Query, words, parts searchPass) ([]sto
 	return hits, nil
 }
 
-// indexError returns err, an index's, as errSearchIndex, unless ctx
+// indexError returns err, an index's, which quotes nothing, unless ctx
 // ended, whose end answers it instead.
 func indexError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
-	return errSearchIndex
+	return fmt.Errorf("a search cannot be run: %w", err)
 }
 
 // hitsOf returns found, hits of the search documents for aud, as the
-// page shows them, read in one query, in found's order. A hit whose
-// document is gone since the search, or whose row keep refuses, is left
-// out; a nil keep keeps every row.
-func (s *Search) hitsOf(ctx context.Context, aud audience, found []store.SearchHit,
-	keep func(storedb.SearchHitsOfRow) bool,
+// page shows them, read through dbq in one query, in found's order, from
+// the snapshot the search read. A hit with no row is left out.
+func (s *Search) hitsOf(ctx context.Context, dbq *storedb.Queries, aud audience, found []store.SearchHit,
 ) ([]Hit, error) {
 	if len(found) == 0 {
 		return nil, nil
@@ -380,7 +383,7 @@ func (s *Search) hitsOf(ctx context.Context, aud audience, found []store.SearchH
 	for i, h := range found {
 		ids[i] = h.PostID
 	}
-	rows, err := s.reading.store.Queries().SearchHitsOf(ctx, storedb.SearchHitsOfParams{Audience: string(aud), Ids: ids})
+	rows, err := dbq.SearchHitsOf(ctx, storedb.SearchHitsOfParams{Audience: string(aud), Ids: ids})
 	if err != nil {
 		return nil, fmt.Errorf("the posts a search found cannot be read from the database: %w", err)
 	}
@@ -391,10 +394,10 @@ func (s *Search) hitsOf(ctx context.Context, aud audience, found []store.SearchH
 	hits := make([]Hit, 0, len(found))
 	for _, h := range found {
 		r, ok := byID[h.PostID]
-		if !ok || (keep != nil && !keep(r)) {
+		if !ok {
 			continue
 		}
-		hit, err := s.hitOf(r, h.Snippet)
+		hit, err := s.hitOf(aud, r, h.Snippet)
 		if err != nil {
 			return nil, err
 		}
@@ -403,9 +406,12 @@ func (s *Search) hitsOf(ctx context.Context, aud audience, found []store.SearchH
 	return hits, nil
 }
 
-// hitOf returns the post r, with the snippet a search gave it, as a Hit.
-// A column that holds what this Pisati never writes is an error.
-func (s *Search) hitOf(r storedb.SearchHitsOfRow, snippet string) (Hit, error) {
+// hitOf returns the post r, with the snippet a search of aud's documents
+// gave it, as a Hit. Its title is the document's own; only the writer's,
+// which may be untitled, falls back to the newest revision's display
+// title, which a reader may never have been shown. A column that holds
+// what this Pisati never writes is an error.
+func (s *Search) hitOf(aud audience, r storedb.SearchHitsOfRow, snippet string) (Hit, error) {
 	p, errs := settingsOf(postColumns{
 		publicID: r.PublicID, kind: r.Kind, state: r.State, slug: r.Slug, date: r.WriterDate,
 		scheduled: r.ScheduledAt, first: r.FirstPublicAt,
@@ -423,7 +429,10 @@ func (s *Search) hitOf(r storedb.SearchHitsOfRow, snippet string) (Hit, error) {
 	}
 	hit := Hit{
 		Post: p.PublicID, Blog: name, BlogTitle: r.BlogTitle, Slug: p.Slug, Kind: p.Kind, State: p.State,
-		Title: titleOr(r.Title, r.NewestDisplayTitle), Snippet: search.Segments(snippet),
+		Title: r.Title, Snippet: search.Segments(snippet),
+	}
+	if aud == audienceWriter {
+		hit.Title = titleOr(r.Title, r.NewestDisplayTitle)
 	}
 	if d, ok := p.Date.Time(); ok {
 		hit.Date = d.In(loc)

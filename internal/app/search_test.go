@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +23,7 @@ import (
 	"github.com/divbast/pisati/internal/core/search"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/logtest"
+	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/testtier"
 )
 
@@ -178,7 +181,6 @@ func TestAllWordsMustMatch(t *testing.T) {
 // TestPhraseMatchesInOrder: a phrase in double quotes matches its words
 // next to each other, in order.
 func TestPhraseMatchesInOrder(t *testing.T) {
-	testtier.Slow(t)
 	w := newSearchWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("In order", "The quick fox ran"))
@@ -619,8 +621,9 @@ func TestQueryNeverLogged(t *testing.T) {
 	_, err = w.search.InBlog(ctx, stranger(), bw.blog.Name, q, pageNumber(t, 11))
 	wantNotFound(t, "page 11 on a broken index", err)
 	for i, err := range errs[before:] {
-		if err == nil || errors.Is(err, app.ErrSearchSlow) || strings.Contains(err.Error(), "search_words") {
-			t.Errorf("search %d on a broken index = %v, want an error that names no table", i, err)
+		ie, ok := errors.AsType[*store.IndexError](err)
+		if !ok || ie.Code != 1 || strings.Contains(err.Error(), "search_words") {
+			t.Errorf("search %d on a broken index = %v, want SQLite's code 1 and no table's name", i, err)
 		}
 	}
 	for _, err := range errs {
@@ -647,4 +650,192 @@ func TestNewSearchRefusesMissing(t *testing.T) {
 	if _, err := s.Site(t.Context(), access.Stranger{}, search.Query{}, address.PageNumber{}); err == nil {
 		t.Error("the zero Search searched")
 	}
+}
+
+// TestPublicHitNeverShowsAnUnpublishedTitle: a reader's hit of an
+// untitled post whose public version draws no display title is untitled,
+// in a blog's search and site-wide, though a newer saved copy, which
+// readers never see, draws one.
+func TestPublicHitNeverShowsAnUnpublishedTitle(t *testing.T) {
+	w := newSearchWorld(t)
+	w.readerOn(t)
+	bw := w.blogOf(t, "alice", "blog")
+	id, _ := w.publish(t, bw, text("```\nzebra\n```"))
+	w.saved(t, bw, id, 1, text("Secret unpublished sentence. More."), app.HowSave)
+	for name, r := range map[string]app.Results{
+		"InBlog": w.inBlog(t, stranger(), bw, "zebra"), "Site": w.site(t, access.Stranger{}, "zebra"),
+	} {
+		if got := hitTitles(r); !slices.Equal(got, []string{""}) {
+			t.Errorf("%s found %q, want one untitled hit", name, got)
+		}
+	}
+}
+
+// errorKind names the reading outcome err is, for comparing a search's
+// answer with a page's: "" for none.
+func errorKind(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, app.ErrSignInNeeded):
+		return "sign in"
+	}
+	if _, ok := errors.AsType[*app.NotFound](err); ok {
+		return "not found"
+	}
+	if l, ok := errors.AsType[*app.Locked](err); ok {
+		return "locked " + l.Blog.String()
+	}
+	return "other: " + err.Error()
+}
+
+// ruleBlog is a blog TestSearchFollowsTheReadRule made: its writer, its
+// visibility, whether its writer is active, and its published posts and
+// pages.
+type ruleBlog struct {
+	bw        blogWriter
+	vis       string
+	active    bool
+	published []account.PublicID
+}
+
+// TestSearchFollowsTheReadRule: over blogs of every visibility, with
+// their writers active and off, holding generated posts and pages in
+// every state, on a site open or for members only with the reader on or
+// off, and for a stranger, another member, each blog's writer and a
+// reader who unlocked a password blog: every hit of a blog's search and
+// of site-wide search opens through Reading.Post for its searcher; a
+// blog's search answers as the blog's home does, and finds every
+// published post and page of a blog the searcher may read; site-wide
+// search finds exactly the published posts and pages of the public blogs
+// of active writers, whenever the searcher may search the site.
+func TestSearchFollowsTheReadRule(t *testing.T) {
+	testtier.Slow(t)
+	const phrase = "a long blog password"
+	w := newSearchWorld(t)
+	// A fixed seed, so that every run makes the same cases.
+	//nolint:gosec // G404: the generator picks test cases, repeatably; nothing it draws is a secret
+	rng := rand.New(rand.NewPCG(14, 1))
+	names := []string{"ann", "ben", "cat", "dan", "eve", "fay", "gus", "hal"}
+	var blogs []ruleBlog
+	for _, vis := range []string{"public", "unlisted", "private", "password"} {
+		for _, active := range []bool{true, false} {
+			rb := ruleBlog{bw: w.blogOf(t, names[len(blogs)], "blog"), vis: vis, active: active}
+			for n := range 1 + rng.IntN(4) {
+				e := titled(fmt.Sprintf("%s %d", rb.bw.blog.Name, n), "A note on plovers")
+				var id account.PublicID
+				switch rng.IntN(4) {
+				case 0:
+					id = w.create(t, rb.bw, e, app.HowPublish)
+					rb.published = append(rb.published, id)
+				case 1:
+					id = w.create(t, rb.bw, e, app.HowSave)
+				case 2:
+					e.Date = "2099-01-01T10:00"
+					id = w.create(t, rb.bw, e, app.HowPublish)
+				case 3:
+					e.Kind, e.Menu = post.KindPage, fmt.Sprint(n+1)
+					id = w.create(t, rb.bw, e, app.HowPublish)
+					rb.published = append(rb.published, id)
+				}
+				// Each post has its writer's document too, which no
+				// reader's search may find.
+				w.indexed(t, id)
+			}
+			w.settle(t, rb.bw, func(f *app.SettingsForm) {
+				if vis == "password" {
+					*f = withPhrase(*f, phrase)
+				}
+				f.Visibility = vis
+			})
+			blogs = append(blogs, rb)
+		}
+	}
+	askers := map[string]app.Asking{"a stranger": stranger(), "another member": asMember(w.blogOf(t, "mel", "blog"))}
+	for _, rb := range blogs {
+		askers[rb.bw.blog.Name.String()+"'s writer"] = asMember(rb.bw)
+		if rb.vis == "password" {
+			u, ok := w.try(t, rb.bw.blog.Name, phrase).(*app.Unlocked)
+			if !ok {
+				t.Fatalf("the unlock of %s failed", rb.bw.blog.Name)
+			}
+			askers["a reader who unlocked "+rb.bw.blog.Name.String()] = app.Asking{Who: access.Stranger{}, Unlock: u.Token}
+		}
+	}
+	listed := map[account.PublicID]bool{}
+	for _, rb := range blogs {
+		if !rb.active {
+			exec(t, w.s, `UPDATE users SET state = 'disabled' WHERE id = ?`, rb.bw.acct.ID)
+		} else if rb.vis == "public" {
+			for _, id := range rb.published {
+				listed[id] = true
+			}
+		}
+	}
+	ctx, q := t.Context(), query(t, "plovers")
+	// opens fails the test unless every hit opens for a, and returns
+	// the posts found.
+	opens := func(what string, a app.Asking, hits []app.Hit) map[account.PublicID]bool {
+		t.Helper()
+		found := map[account.PublicID]bool{}
+		for _, h := range hits {
+			found[h.Post] = true
+			page, err := w.reading.Post(ctx, a, h.Blog, h.Slug)
+			if err != nil || page.Post.ID != h.Post {
+				t.Errorf("%s found %s/%s, which does not open for its searcher: %v", what, h.Blog, h.Slug, err)
+			}
+		}
+		return found
+	}
+	for _, mo := range []site.Switch{site.Off, site.On} {
+		for _, reader := range []site.Switch{site.Off, site.On} {
+			if _, err := w.settings.ChangeSite(ctx, site.ModeMulti, func(s *site.Settings) error {
+				s.MembersOnly, s.Reader = mo, reader
+				return nil
+			}); err != nil {
+				t.Fatalf("ChangeSite: %v", err)
+			}
+			for who, a := range askers {
+				on := fmt.Sprintf("members-only %v, reader %v, %s", mo, reader, who)
+				r, err := w.search.Site(ctx, a.Who, q, address.PageNumber{})
+				want := ""
+				switch {
+				case mo == site.On && a.Who == access.Asker(access.Stranger{}):
+					want = "sign in"
+				case reader == site.Off:
+					want = "not found"
+				}
+				if errorKind(err) != want {
+					t.Errorf("%s: site-wide search = %v, want %q", on, err, want)
+				}
+				found := opens(on+": site-wide search", a, r.Hits)
+				if err == nil && (!maps.Equal(found, listed) || len(r.Hits) != len(listed)) {
+					t.Errorf("%s: site-wide search found %d hits, want the %d listed", on, len(r.Hits), len(listed))
+				}
+				for _, rb := range blogs {
+					r, err := w.search.InBlog(ctx, a, rb.bw.blog.Name, q, address.PageNumber{})
+					_, page := w.reading.Home(ctx, a, rb.bw.blog.Name, address.PageNumber{})
+					what := on + ": the search of " + rb.bw.blog.Name.String()
+					if errorKind(err) != errorKind(page) {
+						t.Errorf("%s = %v, the home %v; want the same", what, err, page)
+					}
+					found := opens(what, a, r.Hits)
+					if err == nil && (len(r.Hits) != len(rb.published) || len(found) != len(rb.published) ||
+						!allIn(rb.published, found)) {
+						t.Errorf("%s found %d hits, want its %d published", what, len(r.Hits), len(rb.published))
+					}
+				}
+			}
+		}
+	}
+}
+
+// allIn reports whether every one of ids is in set.
+func allIn(ids []account.PublicID, set map[account.PublicID]bool) bool {
+	for _, id := range ids {
+		if !set[id] {
+			return false
+		}
+	}
+	return true
 }
