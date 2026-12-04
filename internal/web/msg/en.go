@@ -1001,3 +1001,11 @@ func (english) busyTitle() string               { return "Try again in a moment"
 func (english) busyBody() string                { return "This page is being prepared. Reload it in a few seconds." }
 func (english) searchLabel() string             { return "Search" }
 func (english) searchButton() string            { return "Search" }
+func (english) unlockTitle(blog string) string  { return blog + " is protected" }
+func (english) unlockBody() string              { return "This blog asks for a password." }
+func (english) unlockPasswordLabel() string     { return "Password" }
+func (english) unlockButton() string            { return "Open the blog" }
+func (english) unlockWrong() string             { return "That password is not right." }
+func (english) unlockWait(seconds int, f plural.Form) string {
+	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
+}

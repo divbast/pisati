@@ -699,7 +699,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
-		reading: reading, mode: cfg.Site.Mode, started: started,
+		reading: reading, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -818,6 +818,7 @@ type accountUseCases struct {
 	posts       *app.Posts
 	shares      *app.Shares
 	reading     *app.Reading
+	unlocks     *app.Unlocks
 	// mode is the site's mode, and started when Pisati started.
 	mode    coresite.Mode
 	started time.Time
@@ -859,7 +860,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Posts: uc.posts, Shares: uc.shares,
-		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Mode: uc.mode, Started: uc.started,
+		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
 	})
 	if err != nil {
 		return nil, err
@@ -885,7 +886,8 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 // accountLimiters returns the site's own limiters, each made with its
 // presets, reading the time from clock: the sign-in's of its 5 minutes'
 // and its day's; the invites form's, of the new-account limiter's values,
-// its own; and the previews' and the share links'.
+// its own; and the previews', the share links', the pad's saves' and the
+// tries at a password blog's password.
 func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	signIn, err := httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
 	if err != nil {
@@ -917,9 +919,13 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	if err != nil {
 		return web.Limiters{}, err
 	}
+	unlock, err := httpx.NewLimiter(httpx.UnlockLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
 	return web.Limiters{
 		SignIn: signIn, NewAccount: newAccount, Setup: setup, Invites: invites, Preview: preview, Share: share,
-		Autosave: autosave,
+		Autosave: autosave, Unlock: unlock,
 	}, nil
 }
 

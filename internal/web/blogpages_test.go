@@ -1099,8 +1099,8 @@ func TestBlogPageLastModifiedIsItsNewestChange(t *testing.T) {
 	wantCache(t, again, publicPage, "the 304")
 }
 
-// TestReadingSurfacesAnswerAs404UntilServed: a blog's feeds, search and
-// unlock form, the reader, the sitemap and robots.txt answer as missing,
+// TestReadingSurfacesAnswerAs404UntilServed: a blog's feeds, search, the
+// reader, the sitemap and robots.txt answer as missing,
 // until each is served.
 func TestReadingSurfacesAnswerAs404UntilServed(t *testing.T) {
 	t.Parallel()
@@ -1109,7 +1109,7 @@ func TestReadingSurfacesAnswerAs404UntilServed(t *testing.T) {
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", nil)
 	for _, target := range []string{
-		"/uma/feed/atom", "/uma/search", "/uma/unlock", "/read", "/read/feed/rss", "/read/search", "/sitemap.xml",
+		"/uma/feed/atom", "/uma/search", "/read", "/read/feed/rss", "/read/search", "/sitemap.xml",
 		"/robots.txt",
 	} {
 		wantNotFoundPage(t, p, target)

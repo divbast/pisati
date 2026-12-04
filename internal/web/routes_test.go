@@ -49,6 +49,7 @@ var siteRoutes = []route{
 	{method: http.MethodGet, target: "/login/code", pattern: "/login/code", isolated: true},
 	{method: http.MethodPost, target: "/login/code", pattern: "/login/code", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodPost, target: "/_/theme", pattern: "/_/theme", limit: httpx.FormLimit},
+	{method: http.MethodPost, target: "/_/unlock", pattern: "/_/unlock", limit: httpx.FormLimit},
 	{
 		method: http.MethodPost, target: "/_/csp-report", pattern: "/_/csp-report", limit: httpx.CSPReportLimit,
 		contentType: "application/reports+json",

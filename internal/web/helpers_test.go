@@ -357,7 +357,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
-		Started: started, Reading: p.reading, Mode: o.mode,
+		Started: started, Reading: p.reading, Unlocks: p.unlocks, Mode: o.mode,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -435,6 +435,7 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		Preview:    made(httpx.PreviewLimiterOptions()),
 		Share:      made(httpx.ShareLimiterOptions()),
 		Autosave:   made(httpx.AutosaveLimiterOptions()),
+		Unlock:     made(httpx.UnlockLimiterOptions()),
 	}
 }
 

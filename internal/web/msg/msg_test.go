@@ -165,6 +165,10 @@ var messages = map[string]func(msg.Lang) string{
 	"BusyBody":              msg.BusyBody,
 	"SearchLabel":           msg.SearchLabel,
 	"SearchButton":          msg.SearchButton,
+	"UnlockBody":            msg.UnlockBody,
+	"UnlockPasswordLabel":   msg.UnlockPasswordLabel,
+	"UnlockButton":          msg.UnlockButton,
+	"UnlockWrong":           msg.UnlockWrong,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -1182,6 +1186,13 @@ func TestReadingTextsApproved(t *testing.T) {
 		"BusyBody":        {msg.BusyBody(en), "This page is being prepared. Reload it in a few seconds."},
 		"SearchLabel":     {msg.SearchLabel(en), "Search"},
 		"SearchButton":    {msg.SearchButton(en), "Search"},
+		"UnlockTitle":     {msg.UnlockTitle(en, "uma"), "uma is protected"},
+		"UnlockBody":      {msg.UnlockBody(en), "This blog asks for a password."},
+		"UnlockLabel":     {msg.UnlockPasswordLabel(en), "Password"},
+		"UnlockButton":    {msg.UnlockButton(en), "Open the blog"},
+		"UnlockWrong":     {msg.UnlockWrong(en), "That password is not right."},
+		"UnlockWait":      {msg.UnlockWait(en, 1), "Too many tries. Try again in 1 second."},
+		"UnlockWaitMany":  {msg.UnlockWait(en, 20), "Too many tries. Try again in 20 seconds."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

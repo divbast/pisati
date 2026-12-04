@@ -1548,3 +1548,26 @@ func SearchLabel(l Lang) string { return l.text().searchLabel() }
 
 // SearchButton is the button that runs a search.
 func SearchButton(l Lang) string { return l.text().searchButton() }
+
+// UnlockTitle is the heading of a password blog's unlock form: it names
+// the blog, by its name, the one thing of it the form shows.
+func UnlockTitle(l Lang, blog string) string { return l.text().unlockTitle(blog) }
+
+// UnlockBody says a blog asks for a password.
+func UnlockBody(l Lang) string { return l.text().unlockBody() }
+
+// UnlockPasswordLabel names the unlock form's password field.
+func UnlockPasswordLabel(l Lang) string { return l.text().unlockPasswordLabel() }
+
+// UnlockButton is the button that sends the unlock form.
+func UnlockButton(l Lang) string { return l.text().unlockButton() }
+
+// UnlockWrong says the password typed is not the blog's, whatever was
+// wrong with it.
+func UnlockWrong(l Lang) string { return l.text().unlockWrong() }
+
+// UnlockWait says the blog's failed tries hold back a new one, and to
+// try again in seconds, in the plural form seconds takes in l.
+func UnlockWait(l Lang, seconds int) string {
+	return l.text().unlockWait(seconds, l.form(seconds))
+}

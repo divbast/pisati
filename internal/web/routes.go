@@ -206,7 +206,7 @@ type Site struct {
 	// previewLimit is the limiter of the writer's previews, shareLimit
 	// that of the views of share links, and autosaveLimit that of the
 	// pad's saves as the writer types.
-	previewLimit, shareLimit, autosaveLimit httpx.Middleware
+	previewLimit, shareLimit, autosaveLimit, unlockLimit httpx.Middleware
 	// newAccounts is the limiter newAccountLimit spends from, which the
 	// provider's callback spends from too when it makes an account, and ip
 	// finds each request's client for it.
@@ -235,6 +235,7 @@ type Site struct {
 	blogs       *app.Blogs
 	posts       *app.Posts
 	shares      *app.Shares
+	unlocks     *app.Unlocks
 	// maths are the files a page showing maths loads.
 	maths *mathsAssets
 	// oidc is the site's OIDC provider's use case: the zero OIDC, as serve
@@ -297,6 +298,9 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	if d.Limiters.Autosave == nil {
 		missing("Limiters.Autosave", "the limiter of the pad's saves as the writer types")
+	}
+	if d.Limiters.Unlock == nil {
+		missing("Limiters.Unlock", "the limiter of the tries at a password blog's password")
 	}
 	if d.Log == nil {
 		missing("Log", "the logger")
@@ -364,6 +368,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Shares.Made() != nil {
 		missing("Shares", "Shares that app.NewShares made")
 	}
+	if d.Unlocks.Made() != nil {
+		missing("Unlocks", "Unlocks that app.NewUnlocks made")
+	}
 	if d.Reading.Made() != nil {
 		missing("Reading", "Reading that app.NewReading made")
 	}
@@ -388,7 +395,7 @@ func NewSite(d Deps) (*Site, error) {
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
-		started: d.Started.UTC(), read: d.Reading, mode: d.Mode,
+		started: d.Started.UTC(), read: d.Reading, mode: d.Mode, unlocks: d.Unlocks,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
@@ -396,6 +403,7 @@ func NewSite(d Deps) (*Site, error) {
 	s.inviteLimit = d.Limiters.Invites.Middleware(d.IP, s)
 	s.previewLimit, s.shareLimit = d.Limiters.Preview.Middleware(d.IP, s), d.Limiters.Share.Middleware(d.IP, s)
 	s.autosaveLimit = d.Limiters.Autosave.Middleware(d.IP, s)
+	s.unlockLimit = d.Limiters.Unlock.Middleware(d.IP, s)
 	s.mux = http.NewServeMux()
 	s.routes(s.mux)
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -459,6 +467,10 @@ func (s *Site) routes(mux *http.ServeMux) {
 	}
 	s.Route(mux, "GET "+accountPasskeyNewPath, &SignedIn{}, httpx.Isolated, noBody,
 		storeNothing(http.HandlerFunc(s.addPasskeyPage)))
+	// A try at a password blog's password passes the unlock limiter, beside
+	// the blog's own slowing; no cache keeps the answer.
+	s.Route(mux, "POST "+unlockPath, &Public{}, httpx.NotIsolated, httpx.FormLimit,
+		storeNothing(s.unlockLimit(http.HandlerFunc(s.unlockPost))))
 	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
 	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
 	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))

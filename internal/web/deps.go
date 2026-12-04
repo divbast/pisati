@@ -38,7 +38,8 @@ import (
 //     of blogs' CSS, the pad, and the previews of posts, the writer's and
 //     a share link's; Shares makes and withdraws a draft's share link;
 //   - Reading reads a blog's pages for its readers: its home, its posts,
-//     its tags and its archive;
+//     its tags and its archive; Unlocks lets a reader into a password blog
+//     with its password;
 //   - Mode is the site's mode, config.Site.Mode: in single mode the one
 //     blog's addresses start at the site's root;
 //   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
@@ -75,6 +76,7 @@ type Deps struct {
 	Posts       *app.Posts
 	Shares      *app.Shares
 	Reading     *app.Reading
+	Unlocks     *app.Unlocks
 	Mode        site.Mode
 	OIDC        *app.OIDC
 	// Ways is how the site lets an account sign in, as the use cases were
@@ -98,7 +100,9 @@ type Deps struct {
 // that makes an invite; Preview, with httpx.PreviewLimiterOptions, the
 // writer's previews; Share, with httpx.ShareLimiterOptions, the views
 // of share links; and Autosave, with httpx.AutosaveLimiterOptions, the
-// pad's saves as the writer types. Each is required.
+// pad's saves as the writer types; and Unlock, with
+// httpx.UnlockLimiterOptions, the tries at a password blog's password. Each is
+// required.
 type Limiters struct {
-	SignIn, NewAccount, Setup, Invites, Preview, Share, Autosave *httpx.Limiter
+	SignIn, NewAccount, Setup, Invites, Preview, Share, Autosave, Unlock *httpx.Limiter
 }
