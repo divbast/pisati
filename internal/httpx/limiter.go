@@ -147,6 +147,14 @@ func UnlockLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 0.1, Burst: 10, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
 }
 
+// SearchLimiterOptions returns the LimiterOptions Pisati limits searches
+// with, beside the page limiter, as each reads the full-text indexes for
+// up to 2 seconds: a search a second, in bursts of up to 10, in up to
+// 65,536 buckets, each forgotten after 10 minutes unused.
+func SearchLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1, Burst: 10, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
 // SetupLimiterOptions returns the LimiterOptions Pisati limits the setup
 // page with, beside the page limiter: 5 requests in 5 minutes, a token a
 // minute in bursts of up to 5, in up to 65,536 buckets, each forgotten

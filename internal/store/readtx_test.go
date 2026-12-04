@@ -63,8 +63,9 @@ func TestInReadTxReadsOneSnapshot(t *testing.T) {
 // up to the next query or the file's closing comment.
 var namedQuery = regexp.MustCompile(`(?s)-- name: (\w+) :\w+\n(.*?)(?:\n-- name:|\n-- The licence closes)`)
 
-// sqlcArg matches sqlc's macros for a query's parameters.
-var sqlcArg = regexp.MustCompile(`sqlc\.n?arg\(\w+\)`)
+// sqlcArg matches sqlc's macros for a query's parameters; a slice's
+// stands for one value, as a slice of one is bound.
+var sqlcArg = regexp.MustCompile(`sqlc\.(?:n?arg|slice)\(\w+\)`)
 
 // sqlcEmbed matches sqlc's macro for every column of a table, by its
 // alias, which SQLite reads as the alias's star.
