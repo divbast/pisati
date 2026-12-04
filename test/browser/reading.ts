@@ -9,7 +9,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import type { BrowserContext, Locator, Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 
 import { saveSettings } from "./blogs.ts";
 import { expect, themeCookie } from "./fixtures.ts";
@@ -204,47 +204,31 @@ export const blogPhrase = "a password for the blog";
 export const proxied = { PISATI_SERVER_TRUSTED_PROXIES: "127.0.0.1" } as const;
 
 /**
- * What a page that answers a form says again after its reload, which
- * sends the form again: it fails unless shown is still on the page.
- */
-export function answeredAgain(shown: Locator): (page: Page) => Promise<void> {
-  return async () => {
-    await expect(shown).toBeVisible();
-  };
-}
-
-/** The wait at which tooManyTries stops: so long that the looks taken in it end before it. */
-const longWait = 50;
-
-/**
  * Sends the unlock form page shows a wrong password, again and again,
  * each time as from another address (the proxy in front is believed,
  * proxied), so that only the blog's own count of failures holds the tries
- * back, until the form answers that the reader must wait a long time:
- * the twenty failures that are free, then waits that double, each waited
- * out before the next try. The page is left on that answer, from the
- * last address.
+ * back, until the form answers that the reader must wait: after the
+ * twenty failures that are free, each failure starts a wait that doubles,
+ * and the next try comes at once, inside it. The page is left on that
+ * answer, which no look sends again.
  */
 export async function tooManyTries(page: Page): Promise<void> {
   await tryFrom(page, 1);
 }
 
-/** Sends the n-th wrong password, from the n-th address, and goes on until the wait is long. */
+/** Sends the n-th wrong password, from the n-th address, and goes on until the form asks for a wait. */
 async function tryFrom(page: Page, n: number): Promise<void> {
   if (n > 60) {
-    throw new Error("the blog never asked for a long wait");
+    throw new Error("the blog never asked for a wait");
   }
   await page.setExtraHTTPHeaders({ "X-Forwarded-For": `198.51.100.${n}` });
   await page.getByLabel("Password").fill(`${blogPhrase}!`);
   await clickAndLoad(page, page.getByRole("button", { name: "Open the blog" }));
-  const said = /Too many tries\. Try again in (\d+) seconds?\./u.exec(
-    await page.locator("main").innerText(),
-  );
-  const seconds = Number(said?.[1] ?? "0");
-  if (seconds >= longWait) {
+  if (
+    /Too many tries\. Try again in \d+ seconds?\./u.test(await page.locator("main").innerText())
+  ) {
     return;
   }
-  await sleep(seconds * 1000 + 200);
   await tryFrom(page, n + 1);
 }
 

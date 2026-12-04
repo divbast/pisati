@@ -114,16 +114,36 @@ async function showTheme(page: Page, theme: Theme): Promise<void> {
  * In Playwright's Firefox, a theme changed in place, once axe-core and a
  * full-page screenshot have run, crashes a page that has a script and a
  * section named by its heading, as the enrolment and security pages have.
+ * "attributes" is for a page with no script that answers a form whose
+ * answer depends on the clock, which a reload would send again: the page
+ * is never loaded again, and the attributes the theme form's answer
+ * would give it, the theme on the page and the pressed button, are set
+ * on it as they are.
  */
-export type Retheme = "in place" | { readonly again: (page: Page) => Promise<void> };
+export type Retheme = "in place" | "attributes" | { readonly again: (page: Page) => Promise<void> };
 
 /** A page reached by its address, with nothing to do to it after a reload. */
 export const reload: Retheme = { again: async () => {} };
+
+/** Gives page theme as the theme form's answer would, without sending it. */
+async function showThemeAttributes(page: Page, theme: Theme): Promise<void> {
+  await page.evaluate((chosen: string) => {
+    document.documentElement.dataset["theme"] = chosen;
+    for (const button of document.querySelectorAll("form[data-theme-form] button[name='theme']")) {
+      button.setAttribute("aria-pressed", String(button.getAttribute("value") === chosen));
+    }
+  }, theme);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+}
 
 /** Gives page theme as retheme says, every date and wait then stilled. */
 async function giveTheme(page: Page, theme: Theme, retheme: Retheme): Promise<void> {
   if (retheme === "in place") {
     await showTheme(page, theme);
+    return;
+  }
+  if (retheme === "attributes") {
+    await showThemeAttributes(page, theme);
     return;
   }
   await page.context().addCookies([{ name: themeCookie, value: theme, url: page.url() }]);

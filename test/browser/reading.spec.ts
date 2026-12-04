@@ -12,11 +12,11 @@
 
 import type { Page, Request } from "@playwright/test";
 
-import { writer } from "./blogs.ts";
+import { giveRole, writer } from "./blogs.ts";
 import { expect, test, themeCookie } from "./fixtures.ts";
 import { loaded } from "./posts.ts";
-import { asReader, eachOf, setSite, setVisibility, blogPhrase } from "./reading.ts";
-import { pagedBlog } from "./readingblogs.ts";
+import { asReader, eachOf, setFormat, setSite, setVisibility, blogPhrase } from "./reading.ts";
+import { pagedBlog, smallBlog } from "./readingblogs.ts";
 
 test.describe.configure({ timeout: 180_000 });
 test.use({ users: [writer] });
@@ -76,13 +76,43 @@ test("no reading page loads a script, and none breaks its policy", async ({
   const { blog } = await pagedBlog(page);
   await asReader(newContext, baseURL ?? "", async (reader) => {
     await eachOf(
-      addresses.filter((each) => each !== "/uma/unlock"),
+      [...addresses.filter((each) => each !== "/uma/unlock"), "/read/search?q=zebra"],
       (address) => expectNoScript(reader, address),
     );
+    // A query keeps the browser from showing the page it kept in the other format.
+    await eachOf(["novel", "notebook"] as const, async (format) => {
+      await setFormat(page, blog, format);
+      await expectNoScript(reader, `/uma/bridge?${format}`);
+      await expectNoScript(reader, `/uma/page/2?${format}`);
+    });
     await setVisibility(page, blog, "password", blogPhrase);
     await expectNoScript(reader, "/uma/unlock");
-    // The 404 page of an address that is no page at all, and the form's answers.
+    // The unlock form's answer to a wrong password.
+    await reader.getByLabel("Password").fill(`${blogPhrase}!`);
+    const answered = reader.waitForResponse((response) => response.request().method() === "POST");
+    await reader.getByRole("button", { name: "Open the blog" }).click();
+    expect((await answered).headers()["content-security-policy"]).toContain("script-src 'none'");
+    await expect(reader.getByText("That password is not right.")).toBeVisible();
+    expect(await reader.locator("script").count()).toBe(0);
+    // The 404 page of an address that is no page at all.
     await expectNoScript(reader, "/nothing/at/all/here");
+  });
+});
+
+test.describe("in single mode", () => {
+  test.use({ environment: { PISATI_SITE_MODE: "single" } });
+
+  test("the blog's home and a post, at the site's own address, load no script", async ({
+    page,
+    pisati,
+    newContext,
+    baseURL,
+  }) => {
+    await giveRole(pisati, "owner");
+    await smallBlog(page);
+    await asReader(newContext, baseURL ?? "", async (reader) => {
+      await eachOf(["/", "/bridge"], (address) => expectNoScript(reader, address));
+    });
   });
 });
 

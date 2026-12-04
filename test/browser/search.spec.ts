@@ -7,9 +7,9 @@
 
 import type { Page } from "@playwright/test";
 
-import { writer } from "./blogs.ts";
+import { signedInWriter, writer } from "./blogs.ts";
 import { expect, test } from "./fixtures.ts";
-import { asReader } from "./reading.ts";
+import { asReader, dateOf, publishMany, setVisibility } from "./reading.ts";
 import { smallBlog } from "./readingblogs.ts";
 
 test.use({ users: [writer] });
@@ -63,5 +63,39 @@ test("a script typed into the search is shown as text, and runs nowhere", async 
     await expect(reader.getByRole("searchbox", { name: "Search" })).toHaveValue(typed);
     expect(await reader.locator("script").count()).toBe(0);
     expect(await reader.locator("ol.search-results > li").count()).toBe(0);
+  });
+});
+
+test("posts that score the same come newest first, each once, across a page", async ({
+  page,
+  newContext,
+  baseURL,
+}) => {
+  const { blog } = await signedInWriter(page);
+  await setVisibility(page, blog, "public");
+  // Twenty-five posts alike but for their address, written one after another:
+  // a page of results holds twenty, so the tie crosses a page.
+  const numbers = Array.from({ length: 25 }, (_, i) => String(i + 1).padStart(2, "0"));
+  await publishMany(
+    page,
+    blog,
+    numbers.map((number, i) => ({
+      title: "Otter note",
+      text: "An otter on the river bank.",
+      slug: `note-${number}`,
+      date: dateOf(i),
+    })),
+  );
+  const newestFirst = numbers.toReversed().map((number) => `/uma/note-${number}`);
+  await asReader(newContext, baseURL ?? "", async (reader) => {
+    const hrefs = async (address: string): Promise<(string | null)[]> => {
+      await reader.goto(address);
+      const links = await reader.locator("ol.search-results > li.search-result h3 a").all();
+      return Promise.all(links.map((link) => link.getAttribute("href")));
+    };
+    expect(await hrefs("/uma/search?q=otter"), "the first page").toEqual(newestFirst.slice(0, 20));
+    expect(await hrefs("/uma/search?q=otter&page=2"), "the second page").toEqual(
+      newestFirst.slice(20),
+    );
   });
 });

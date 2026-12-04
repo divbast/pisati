@@ -23,7 +23,6 @@ import { expect, test } from "./fixtures.ts";
 import { expectEveryLook, startLight, type Retheme } from "./looks.ts";
 import { loaded, withFakeEmbeds } from "./posts.ts";
 import {
-  answeredAgain,
   asReader,
   dateOf,
   proxied,
@@ -160,15 +159,12 @@ test.describe("behind a proxy that forwards each address", () => {
       await reader.getByRole("button", { name: "Open the blog" }).click();
       const wrong = reader.getByText("That password is not right.");
       await expect(wrong).toBeVisible();
-      await expectEveryLook(reader, "reading-unlock-wrong", {
-        retheme: { again: answeredAgain(wrong) },
-      });
+      // These answers depend on the form's own tries and on the clock, so no look sends the form again.
+      await expectEveryLook(reader, "reading-unlock-wrong", { retheme: "attributes" });
       await tooManyTries(reader);
-      const wait = reader.getByText(/^Too many tries\. Try again in \d+ seconds\.$/u);
+      const wait = reader.getByText(/^Too many tries\. Try again in \d+ seconds?\.$/u);
       await expect(wait).toBeVisible();
-      await expectEveryLook(reader, "reading-unlock-wait", {
-        retheme: { again: answeredAgain(wait) },
-      });
+      await expectEveryLook(reader, "reading-unlock-wait", { retheme: "attributes" });
     });
   });
 });
@@ -215,10 +211,7 @@ test("the writer's search, the posts list with pages, and a blog's settings with
     blog,
     Array.from({ length: 55 }, (_, i) => ({
       title: `Note ${String(i).padStart(2, "0")}`,
-      // Only three mention the river, each a different number of times, so that the
-      // order of the results is the scores' alone: posts that score the same are
-      // listed in no fixed order.
-      text: `The ${i}th thing that happened${i < 3 ? " by the river".repeat(i + 1) : ""}.`,
+      text: `The ${i}th thing that happened by the river.`,
       date: dateOf(i),
     })),
   );

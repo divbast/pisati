@@ -58,6 +58,39 @@ function boxesOf(page: Page): Promise<string> {
   });
 }
 
+/**
+ * Fails unless the blog's CSS reached the blog's area on page, which it
+ * lays over the window: the html rule reaches the area, which stands for
+ * the html element inside the blog's frame, and not the page's own html
+ * element, which stays where it is; and the other rule, which the
+ * rewrite prefixes with the area again, reaches nothing in it.
+ */
+async function expectCovering(page: Page): Promise<void> {
+  await expect(page.locator(".blog-area")).toHaveCSS("position", "fixed");
+  await expect(page.locator(".blog-area")).toHaveCSS("z-index", "2147483647");
+  // ".blog-area *" is made ".blog-area .blog-area *", which matches nothing.
+  await expect(page.locator(".blog-header")).toHaveCSS("position", "static");
+  await expect(page.locator("html")).toHaveCSS("position", "static");
+}
+
+/**
+ * Fails unless page, a page that is not the blog's, is as it was before
+ * the blog's CSS was saved: the boxes of its parts are those before, it
+ * holds no blog area and no blog stylesheet, and its html element is not
+ * laid over the window.
+ */
+async function expectUntouched(page: Page, before: string, what: string): Promise<void> {
+  await expect(page.locator(".blog-area"), `the blog's area on ${what}`).toHaveCount(0);
+  const sheets = await page.locator('link[rel="stylesheet"]').all();
+  const hrefs = await Promise.all(sheets.map((sheet) => sheet.getAttribute("href")));
+  expect(
+    hrefs.filter((href) => !(href ?? "").startsWith("/static/")),
+    `stylesheets of ${what} that are not Pisati's`,
+  ).toEqual([]);
+  await expect(page.locator("html")).toHaveCSS("position", "static");
+  expect(await boxesOf(page), `the boxes of ${what}`).toBe(before);
+}
+
 test("blog CSS cannot cover the site bar, the footer or the owner's links, or change the reader or the unlock form", async ({
   page,
   pisati,
@@ -77,21 +110,25 @@ test("blog CSS cannot cover the site bar, the footer or the owner's links, or ch
     await saveCSS(page, blog, covering);
     await setVisibility(page, blog, "public");
 
+    // The reader's page may be kept by the browser for five minutes, so it is
+    // asked for again, as the reader's reload does.
     await reader.goto("/read");
-    expect(await boxesOf(reader), "the reader, with the blog's CSS saved").toBe(readerBefore);
+    await reader.reload();
+    await expectUntouched(reader, readerBefore, "the reader");
     await setVisibility(page, blog, "password", blogPhrase);
     await reader.goto("/uma/unlock");
-    expect(await boxesOf(reader), "the unlock form, with the blog's CSS saved").toBe(unlockBefore);
+    await reader.reload();
+    await expectUntouched(reader, unlockBefore, "the unlock form");
     await setVisibility(page, blog, "public");
 
     // The blog's own pages, as a stranger and as the owner see them.
     await eachOf(["/uma/", "/uma/bridge", "/uma/archive"], async (address) => {
       await reader.goto(address);
-      await expect(reader.locator(".blog-area")).toHaveCSS("position", "fixed");
+      await expectCovering(reader);
       await expectOnTop(reader.locator(".site-bar"), "site bar");
       await expectOnTop(reader.locator(".site-footer"), "footer");
       await page.goto(address);
-      await expect(page.locator(".blog-area")).toHaveCSS("position", "fixed");
+      await expectCovering(page);
       await expectOnTop(page.locator(".site-bar"), "site bar");
       await expectOnTop(page.locator(".owner-links"), "owner's links");
       await expectOnTop(page.locator(".site-footer"), "footer");
