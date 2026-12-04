@@ -175,6 +175,48 @@ func TestTitleOutranksText(t *testing.T) {
 	}
 }
 
+// TestTiedHitsComeNewestFirst: documents that score the same come in one
+// order, the newest document first (the highest row), so that a search cut
+// to a page by a limit, as a later page is, returns each exactly once.
+func TestTiedHitsComeNewestFirst(t *testing.T) {
+	s := migratedStore(t, dbPath(t))
+	addAuthor(t, s, 1, 1, "public")
+	const tied = 12
+	for post := int64(1); post <= tied; post++ {
+		mustInsert(t, s, "posts", postRow(post, 1, "p"+strconv.FormatInt(post, 10)))
+		addDoc(t, s, post, 1, "public", "Notes", "", "the otter")
+	}
+	want := make([]int64, 0, tied)
+	for post := int64(tied); post >= 1; post-- {
+		want = append(want, post)
+	}
+	ctx := t.Context()
+	q := parsed(t, "otter")
+	for kind, run := range map[string]func(limit int) ([]store.SearchHit, error){
+		"words": func(limit int) ([]store.SearchHit, error) { return s.Searches().SearchWordsInBlog(ctx, q, 1, limit) },
+		"substrings": func(limit int) ([]store.SearchHit, error) {
+			return s.Searches().SearchSubstringsInBlog(ctx, q, 1, limit)
+		},
+	} {
+		for range 20 {
+			all, err := run(tied)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hitPosts(all); !slices.Equal(got, want) {
+				t.Fatalf("%s: the posts in the order %v, want %v", kind, got, want)
+			}
+			cut, err := run(5)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hitPosts(cut); !slices.Equal(got, want[:5]) {
+				t.Fatalf("%s: the first 5 hits are %v, want %v", kind, got, want[:5])
+			}
+		}
+	}
+}
+
 // TestSnippetCarriesTheMarks: a hit's snippet holds its matched word
 // between the marks, in both indexes.
 func TestSnippetCarriesTheMarks(t *testing.T) {
