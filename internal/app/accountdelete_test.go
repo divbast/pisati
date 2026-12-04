@@ -6,6 +6,7 @@ package app_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -332,5 +333,83 @@ func TestDeleteAccountTombstonesBlogNames(t *testing.T) {
 				wantInvalid(t, err, app.FieldBlogName, app.Taken)
 			}
 		})
+	}
+}
+
+// TestAccountDeleteLeavesNoStage3Rows: deleting an account takes what
+// stage 3 keeps of it: its blogs' unlocks, its posts' search documents,
+// and what each full-text index holds of them, in every table FTS5 keeps
+// it in, while another account's are left whole.
+func TestAccountDeleteLeavesNoStage3Rows(t *testing.T) {
+	t.Parallel()
+	w := newSearchWorld(t)
+	const aliceWord, bobWord = "quillfeatherwren", "marblelanternfinch"
+	alice := w.blogOf(t, "alice", "blog")
+	bob := w.blogOf(t, "bob", "blog")
+	for _, bw := range []struct {
+		writer blogWriter
+		word   string
+	}{{alice, aliceWord}, {bob, bobWord}} {
+		id, _ := w.publish(t, bw.writer, titled("A post", "Notes on "+bw.word))
+		w.indexed(t, id)
+		exec(t, w.s, `INSERT INTO blog_unlocks (token_hash, blog_id, created_at, expires_at)
+			VALUES (randomblob(32), ?, 1, 2)`, bw.writer.blog.ID)
+	}
+	// holding counts the rows of the indexes' own tables, their segments and
+	// keys, that hold word.
+	holding := func(word string) int {
+		n := 0
+		for _, index := range []string{"search_words", "search_trigram"} {
+			n += count(t, w.s, `SELECT count(*) FROM `+index+`_data WHERE instr(block, ?)`, word) +
+				count(t, w.s, `SELECT count(*) FROM `+index+`_idx WHERE instr(term, ?)`, word)
+		}
+		return n
+	}
+	for _, c := range []struct {
+		what  string
+		query string
+		want  int
+	}{
+		{"documents", `SELECT count(*) FROM search_docs`, 4},
+		{"unlocks", `SELECT count(*) FROM blog_unlocks`, 2},
+		{"words index rows", `SELECT count(*) FROM search_words_docsize`, 4},
+		{"trigram index rows", `SELECT count(*) FROM search_trigram_docsize`, 4},
+	} {
+		if got := count(t, w.s, c.query); got != c.want {
+			t.Fatalf("%s before the deletion: %d, want %d, so the test proves nothing", c.what, got, c.want)
+		}
+	}
+	if holding(aliceWord) == 0 {
+		t.Fatal("alice's word is in no index table before the deletion, so the test proves nothing")
+	}
+
+	if err := w.accounts.Delete(t.Context(), &app.DeleteByOperator{Username: alice.acct.Username}); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	for _, c := range []struct {
+		what  string
+		query string
+		want  int
+	}{
+		{"documents", `SELECT count(*) FROM search_docs`, 2},
+		{"documents of alice's blog", `SELECT count(*) FROM search_docs WHERE blog_id = ` + fmt.Sprint(alice.blog.ID), 0},
+		{"unlocks", `SELECT count(*) FROM blog_unlocks`, 1},
+		{"unlocks of alice's blog", `SELECT count(*) FROM blog_unlocks WHERE blog_id = ` + fmt.Sprint(alice.blog.ID), 0},
+		{"words index rows", `SELECT count(*) FROM search_words_docsize`, 2},
+		{"trigram index rows", `SELECT count(*) FROM search_trigram_docsize`, 2},
+		{"words found of alice's", `SELECT count(*) FROM search_words WHERE search_words MATCH '` + aliceWord + `'`, 0},
+		{"trigrams found of alice's", `SELECT count(*) FROM search_trigram WHERE search_trigram MATCH '` + aliceWord + `'`, 0},
+		{"words found of bob's", `SELECT count(*) FROM search_words WHERE search_words MATCH '` + bobWord + `'`, 2},
+		{"trigrams found of bob's", `SELECT count(*) FROM search_trigram WHERE search_trigram MATCH '` + bobWord + `'`, 2},
+	} {
+		if got := count(t, w.s, c.query); got != c.want {
+			t.Errorf("%s after the deletion: %d, want %d", c.what, got, c.want)
+		}
+	}
+	if n := holding(aliceWord); n != 0 {
+		t.Errorf("%d rows of the indexes' tables still hold alice's word", n)
+	}
+	for _, index := range []string{"search_words", "search_trigram"} {
+		exec(t, w.s, `INSERT INTO `+index+` (`+index+`, rank) VALUES ('integrity-check', 1)`)
 	}
 }

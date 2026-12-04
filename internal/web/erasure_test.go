@@ -9,15 +9,23 @@ package web_test
 // fixture that gives an account a row in every such table.
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"testing"
 	"time"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 )
@@ -316,4 +324,174 @@ func columnOf(before map[string][]row, theirs map[string]map[string]bool, table,
 		}
 	}
 	return out
+}
+
+// The words of the post TestDeletedPostLeavesNoIndexBytes erases, each
+// found nowhere else in the database: a Latin one, written with a capital
+// in the title, a Persian one and three Han characters.
+const (
+	erasedLatin   = "Zyqjoxvukwaj"
+	erasedPersian = "ژرفانشیب"
+	erasedHan     = "鑻龘靐"
+)
+
+// erasedNeedles are the byte strings none of which may be left once the
+// post is deleted: each word as written, the Latin one in lower case, as
+// both indexes hold it, every run of three bytes of that, as the trigram
+// index holds it, and each Han character and pair of them.
+func erasedNeedles() [][]byte {
+	lower := strings.ToLower(erasedLatin)
+	needles := [][]byte{
+		[]byte(erasedLatin), []byte(lower), []byte(erasedPersian), []byte(erasedHan),
+		[]byte("鑻"), []byte("龘"), []byte("靐"), []byte("鑻龘"), []byte("龘靐"),
+	}
+	for i := range len(lower) - 2 {
+		needles = append(needles, []byte(lower[i:i+3]))
+	}
+	return needles
+}
+
+// diskBytes returns the site's database file and its write-ahead log, as
+// one run of bytes.
+func (p *pisati) diskBytes() []byte {
+	p.t.Helper()
+	path := p.store.Path()
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer func() {
+		if err := root.Close(); err != nil {
+			p.t.Error(err)
+		}
+	}()
+	var all []byte
+	for _, name := range []string{filepath.Base(path), filepath.Base(path) + "-wal"} {
+		b, err := root.ReadFile(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		all = append(all, b...)
+	}
+	return all
+}
+
+// backupBytes returns a backup of the site's database, made now.
+func (p *pisati) backupBytes() []byte {
+	p.t.Helper()
+	dir := p.t.TempDir()
+	if err := p.store.Backup(p.t.Context(), filepath.Join(dir, "backup.db")); err != nil {
+		p.t.Fatalf("Backup: %v", err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer func() {
+		if err := root.Close(); err != nil {
+			p.t.Error(err)
+		}
+	}()
+	b, err := root.ReadFile("backup.db")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return b
+}
+
+// TestDeletedPostLeavesNoIndexBytes: a published post's three words, found
+// by a search of its blog and by its writer's, are left in neither the
+// database file, its write-ahead log nor a backup made afterwards, once the
+// post is deleted on its page, once its blog is, and once its account is:
+// neither full-text index keeps what the deletion removed from it.
+func TestDeletedPostLeavesNoIndexBytes(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		// erase deletes what holds the post, through the page that does.
+		erase func(p *pisati, bw blogWriter, id account.PublicID)
+	}{
+		{"its post", func(p *pisati, bw blogWriter, id account.PublicID) {
+			target := "/posts/" + id.String() + "/delete"
+			if w := p.post(target, url.Values{"blog": {bw.blog.PublicID.String()}}, bw.cookie); w.Code != http.StatusOK {
+				t.Fatalf("deleting the post = %d, want 200", w.Code)
+			}
+		}},
+		{"its blog", func(p *pisati, bw blogWriter, _ account.PublicID) {
+			if w := p.deleteBlog(bw.blog.PublicID, bw.blog.Name.String(), bw.cookie); w.Code != http.StatusOK {
+				t.Fatalf("deleting the blog = %d, want 200", w.Code)
+			}
+		}},
+		{"its account", func(p *pisati, bw blogWriter, _ account.PublicID) {
+			if w := p.deleteForm(bw.cookie, bw.acct.Username.String()); w.Code != http.StatusOK {
+				t.Fatalf("deleting the account = %d, want 200", w.Code)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newPisati(t, options{})
+			uma := p.writer("uma", account.RoleUser)
+			p.allowBlogs("2")
+			// The account's own blog cannot be deleted by itself: the post
+			// is in another.
+			bw := uma
+			bw.blog = p.makeBlog(uma, "notes")
+			p.setBlog(bw, "Notes", nil)
+			// The post is made with other words first, and the database is read
+			// then: a run of three bytes that is in it already, as random as
+			// its keys and digests are, says nothing of the post, and is left
+			// out. The post's own words are saved after.
+			id := p.publish(bw, "words", app.Edit{Title: "Plain", Text: "Plain text", Date: "2026-01-02T10:00"})
+			p.exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+			before := p.diskBytes()
+			needles := slices.DeleteFunc(erasedNeedles(), func(n []byte) bool {
+				found := bytes.Contains(before, n)
+				if found && len(n) > 3 {
+					t.Fatalf("the database holds %q before the post has it, so the test proves nothing", n)
+				}
+				return found
+			})
+			p.save(bw, id, 1, app.Edit{
+				Slug: "words", Lang: "en", Title: erasedLatin, Text: erasedPersian + " " + erasedHan, Date: "2026-01-02T10:00",
+			}, app.HowPublish)
+			p.indexed(id)
+
+			// Both indexes are read: by a search of the blog, whole words
+			// and a part of one, and by its writer's.
+			found := func(path, q string) {
+				t.Helper()
+				_, doc := p.page(searchFor(path, q), http.StatusOK, bw.cookie)
+				if len(resultsOf(t, doc)) != 1 {
+					t.Fatalf("the search %s for %q finds %d results, want the post", path, q, len(resultsOf(t, doc)))
+				}
+			}
+			for _, q := range []string{erasedLatin, erasedPersian, erasedHan, erasedLatin[3:9]} {
+				found("/notes/search", q)
+			}
+			found("/blogs/search", erasedLatin)
+			p.exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+			if disk := p.diskBytes(); !bytes.Contains(disk, []byte(strings.ToLower(erasedLatin))) ||
+				!bytes.Contains(disk, []byte(erasedPersian)) {
+				t.Fatal("the words are not in the database file before the post is deleted, so the test proves nothing")
+			}
+
+			tc.erase(p, bw, id)
+			p.exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+			for where, b := range map[string][]byte{"the database file": p.diskBytes(), "a backup": p.backupBytes()} {
+				for _, n := range needles {
+					if bytes.Contains(b, n) {
+						t.Errorf("%s holds %q once %s is deleted", where, n, tc.name)
+					}
+				}
+			}
+			if n := p.count(`SELECT count(*) FROM search_docs`); n != 0 {
+				t.Errorf("%d search documents are left, want none", n)
+			}
+		})
+	}
 }

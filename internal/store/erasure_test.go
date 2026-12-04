@@ -28,10 +28,14 @@ const (
 // document is deleted: each word as written, the Latin word in lower case,
 // which both indexes hold, and every run of three bytes of that, as the
 // trigram index holds it and the words index may keep only part of a term
-// after the term before it.
+// after the term before it; and each Han character and pair of them, which
+// the words index holds by themselves.
 func erasedNeedles() [][]byte {
 	lower := strings.ToLower(erasedLatin)
-	needles := [][]byte{[]byte(erasedLatin), []byte(lower), []byte(erasedPersian), []byte(erasedHan)}
+	needles := [][]byte{
+		[]byte(erasedLatin), []byte(lower), []byte(erasedPersian), []byte(erasedHan),
+		[]byte("鑻"), []byte("龘"), []byte("靐"), []byte("鑻龘"), []byte("龘靐"),
+	}
 	for i := range len(lower) - 2 {
 		needles = append(needles, []byte(lower[i:i+3]))
 	}

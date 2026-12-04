@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -550,5 +551,45 @@ func TestPasswordNeverInLogsOrRedirects(t *testing.T) {
 	w := p.do(request{method: http.MethodPost, target: "/_/unlock", body: "password=" + typed + "&blog=%zz"})
 	if strings.Contains(w.Body.String(), typed) || strings.Contains(p.logs.String(), typed) {
 		t.Error("a malformed form echoes or logs the typed text")
+	}
+}
+
+// TestSecurityLogGainsNothing: unlocking a blog, with its password or a
+// wrong one, by a visitor or by a signed-in account, writes no event to
+// any account's security log: an unlock is a reader's, no account's.
+func TestSecurityLogGainsNothing(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := aLockedBlog(p)
+	events := func() int { return p.count(`SELECT count(*) FROM security_events`) }
+	before := events()
+	if before == 0 {
+		t.Fatal("the security log holds no event before the unlocks, so the test proves nothing")
+	}
+	for _, tc := range []struct {
+		what    string
+		typed   string
+		cookies []*http.Cookie
+		unlocks bool
+	}{
+		{"a wrong password by a visitor", "not the password at all", nil, false},
+		{"the right password by a visitor", phraseFor(uma), nil, true},
+		{"a wrong password by a signed-in account", "not the password at all", []*http.Cookie{uma.cookie}, false},
+		{"the right password by a signed-in account", phraseFor(uma), []*http.Cookie{uma.cookie}, true},
+	} {
+		w := p.unlockPost("uma", tc.typed, "", tc.cookies...)
+		set := slices.ContainsFunc(w.Result().Cookies(), func(c *http.Cookie) bool {
+			return strings.HasPrefix(c.Name, "__Host-pisati-unlock-") && c.Value != ""
+		})
+		if set != tc.unlocks {
+			t.Errorf("%s: the unlock cookie is set = %t, want %t (status %d)", tc.what, set, tc.unlocks, w.Code)
+		}
+		if got := events(); got != before {
+			t.Errorf("%s: the security log holds %d events, want the %d it held", tc.what, got, before)
+		}
+	}
+	if n := p.count(`SELECT count(*) FROM blog_unlocks`); n != 2 {
+		t.Errorf("%d unlocks are stored, want the 2 of the right passwords", n)
 	}
 }
