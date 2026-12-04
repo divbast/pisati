@@ -328,25 +328,30 @@ func columnOf(before map[string][]row, theirs map[string]map[string]bool, table,
 
 // The words of the post TestDeletedPostLeavesNoIndexBytes erases, each
 // found nowhere else in the database: a Latin one, written with a capital
-// in the title, a Persian one and three Han characters.
+// in the title, a Persian one, three Han characters and a Cyrillic one,
+// whose letters take two bytes each, so that every run of three of them is
+// six bytes, which random bytes hold by chance only negligibly often.
 const (
-	erasedLatin   = "Zyqjoxvukwaj"
-	erasedPersian = "ژرفانشیب"
-	erasedHan     = "鑻龘靐"
+	erasedLatin    = "Zyqjoxvukwaj"
+	erasedPersian  = "ژرفانشیب"
+	erasedHan      = "鑻龘靐"
+	erasedCyrillic = "Щъжчцйфяы"
 )
 
 // erasedNeedles are the byte strings none of which may be left once the
-// post is deleted: each word as written, the Latin one in lower case, as
-// both indexes hold it, every run of three bytes of that, as the trigram
-// index holds it, and each Han character and pair of them.
+// post is deleted: each word as written, the Latin and Cyrillic ones in
+// lower case, as both indexes hold them, every run of three letters of the
+// Cyrillic one, as the trigram index holds it, and each Han character and
+// pair of them.
 func erasedNeedles() [][]byte {
-	lower := strings.ToLower(erasedLatin)
+	lower := []rune(strings.ToLower(erasedCyrillic))
 	needles := [][]byte{
-		[]byte(erasedLatin), []byte(lower), []byte(erasedPersian), []byte(erasedHan),
+		[]byte(erasedLatin), []byte(strings.ToLower(erasedLatin)), []byte(erasedPersian), []byte(erasedHan),
+		[]byte(erasedCyrillic), []byte(string(lower)),
 		[]byte("鑻"), []byte("龘"), []byte("靐"), []byte("鑻龘"), []byte("龘靐"),
 	}
 	for i := range len(lower) - 2 {
-		needles = append(needles, []byte(lower[i:i+3]))
+		needles = append(needles, []byte(string(lower[i:i+3])))
 	}
 	return needles
 }
@@ -442,23 +447,10 @@ func TestDeletedPostLeavesNoIndexBytes(t *testing.T) {
 			bw := uma
 			bw.blog = p.makeBlog(uma, "notes")
 			p.setBlog(bw, "Notes", nil)
-			// The post is made with other words first, and the database is read
-			// then: a run of three bytes that is in it already, as random as
-			// its keys and digests are, says nothing of the post, and is left
-			// out. The post's own words are saved after.
-			id := p.publish(bw, "words", app.Edit{Title: "Plain", Text: "Plain text", Date: "2026-01-02T10:00"})
-			p.exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
-			before := p.diskBytes()
-			needles := slices.DeleteFunc(erasedNeedles(), func(n []byte) bool {
-				found := bytes.Contains(before, n)
-				if found && len(n) > 3 {
-					t.Fatalf("the database holds %q before the post has it, so the test proves nothing", n)
-				}
-				return found
+			needles := erasedNeedles()
+			id := p.publish(bw, "words", app.Edit{
+				Title: erasedLatin, Text: erasedPersian + " " + erasedHan + " " + erasedCyrillic, Date: "2026-01-02T10:00",
 			})
-			p.save(bw, id, 1, app.Edit{
-				Slug: "words", Lang: "en", Title: erasedLatin, Text: erasedPersian + " " + erasedHan, Date: "2026-01-02T10:00",
-			}, app.HowPublish)
 			p.indexed(id)
 
 			// Both indexes are read: by a search of the blog, whole words
@@ -470,14 +462,18 @@ func TestDeletedPostLeavesNoIndexBytes(t *testing.T) {
 					t.Fatalf("the search %s for %q finds %d results, want the post", path, q, len(resultsOf(t, doc)))
 				}
 			}
-			for _, q := range []string{erasedLatin, erasedPersian, erasedHan, erasedLatin[3:9]} {
+			for _, q := range []string{erasedLatin, erasedPersian, erasedHan, erasedCyrillic, string([]rune(erasedCyrillic)[2:6])} {
 				found("/notes/search", q)
 			}
 			found("/blogs/search", erasedLatin)
 			p.exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
-			if disk := p.diskBytes(); !bytes.Contains(disk, []byte(strings.ToLower(erasedLatin))) ||
-				!bytes.Contains(disk, []byte(erasedPersian)) {
-				t.Fatal("the words are not in the database file before the post is deleted, so the test proves nothing")
+			// Every needle is in the file before the deletion, so that each
+			// absence after it is the deletion's.
+			disk := p.diskBytes()
+			for _, n := range needles {
+				if !bytes.Contains(disk, n) {
+					t.Errorf("the database file does not hold %q before the post is deleted, so the test proves nothing", n)
+				}
 			}
 
 			tc.erase(p, bw, id)
