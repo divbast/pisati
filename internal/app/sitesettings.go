@@ -220,11 +220,12 @@ func switchColumn(sw site.Switch) (int64, bool) {
 // ChangeSite reads the site's own settings, has change change them, and
 // saves them, with the time it saves them at, all in one write
 // transaction, as Change does for the others, and returns the settings
-// saved. The settings change leaves must keep each rule of the mode m
-// that site.Settings.Check says they keep before it: the rules they break
-// that they did not break before are Check's errors for them, returned
-// as they are, joined when there are two, and change nothing. So a site that starts in single mode with the
-// reader or Chorus on, as a multi site left them, may turn each off,
+// saved. The settings change leaves must keep each rule of the mode m,
+// and of multi mode, that site.Settings.Check says they keep before it:
+// the rules they break that they did not break before are Check's errors
+// for them, returned as they are, joined when there are two, and change
+// nothing. So a site that starts in single mode with the reader or Chorus
+// on, as a multi site left them, may turn Chorus off, then the reader,
 // and change its other settings, but turns neither on. An error change
 // returns is returned as it is, and changes nothing; so does a name the
 // change leaves empty, or a switch that is not one of the constants,
@@ -241,11 +242,11 @@ func (s *Settings) ChangeSite(ctx context.Context, m site.Mode, change func(*sit
 		if err != nil {
 			return err
 		}
-		broken := set.Check(m)
+		broken := checkIn(set, m)
 		if err := change(&set); err != nil {
 			return err
 		}
-		if err := newlyBroken(broken, set.Check(m)); err != nil {
+		if err := newlyBroken(broken, checkIn(set, m)); err != nil {
 			return err
 		}
 		reader, okR := switchColumn(set.Reader)
@@ -272,6 +273,14 @@ func (s *Settings) ChangeSite(ctx context.Context, m site.Mode, change func(*sit
 		return site.Settings{}, err
 	}
 	return saved, nil
+}
+
+// checkIn returns the rules set breaks in mode m, and those it breaks in
+// multi mode, each once: Chorus needs the reader in every mode, so a
+// single site that a multi site left with both on still keeps the reader
+// on while Chorus is.
+func checkIn(set site.Settings, m site.Mode) error {
+	return errors.Join(set.Check(m), set.Check(site.ModeMulti))
 }
 
 // siteRules are the errors site.Settings.Check returns, one for each

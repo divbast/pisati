@@ -12,6 +12,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/testtier"
@@ -47,8 +48,11 @@ func TestRendererBindsContext(t *testing.T) {
 
 func TestNewRendererRefusesMissing(t *testing.T) {
 	t.Parallel()
-	if _, err := app.NewRenderer(app.RendererDeps{}); err == nil {
-		t.Error("NewRenderer with nothing: no error")
+	_, err := app.NewRenderer(app.RendererDeps{Mode: site.Mode(9)})
+	for _, want := range []string{"store", "core renderer", "maths engine", "logger", "clock", "site mode 9"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("NewRenderer with nothing and an unknown mode: %v, want it to name the %s", err, want)
+		}
 	}
 	if _, err := app.NewRerenderWorker(nil); err == nil {
 		t.Error("NewRerenderWorker with no Renderer: no error")

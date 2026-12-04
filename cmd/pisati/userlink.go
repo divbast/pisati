@@ -10,6 +10,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/web"
 )
 
@@ -71,6 +72,8 @@ func (c userCreateCmd) Run(ctx context.Context, h Host) error {
 			return fmt.Errorf("the username %s is taken, or was used by an account that was deleted. Choose another", u)
 		}
 		switch {
+		case errors.Is(err, app.ErrSingleHasAccount):
+			return explain.New(err, "No account was made: site.mode is single, and the site has its one account.")
 		case errors.Is(err, app.ErrOwnerExists):
 			return fmt.Errorf("the site has an owner already, so %s cannot be made its owner. Make %s with another role. "+
 				"Once it has set up how it signs in, pisati user transfer-owner %s makes it the owner", u, u, u)

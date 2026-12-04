@@ -5,7 +5,9 @@ package app_test
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -123,6 +125,8 @@ func TestChangeSiteRunsTheCheck(t *testing.T) {
 		t.Errorf("Chorus on in single mode beside the reader: %v, want ErrSingleHasNoChorus alone", err)
 	}
 	setSwitches(t, w, site.ModeMulti, site.On, site.On, site.Off)
+	refused("the reader off under Chorus in single mode", site.ModeSingle, site.ErrChorusNeedsReader,
+		func(s *site.Settings) { s.Reader = site.Off })
 	if _, err := w.settings.ChangeSite(ctx, site.ModeSingle, func(s *site.Settings) error {
 		s.Name = site.DefaultName()
 		return nil
@@ -196,25 +200,72 @@ func TestCheckStart(t *testing.T) {
 	wantMany("with two accounts", 2, 3)
 }
 
-// TestSingleNamesTheOwnersBlog: Single names the owner's blog named after
-// the owner, not another of the owner's nor another account's, and is
-// false before the owner exists.
+// TestSingleNamesTheOwnersBlog: Single names the owner's one blog,
+// whatever its name, never another account's; it is false before the
+// owner exists, and while the owner has no blog.
 func TestSingleNamesTheOwnersBlog(t *testing.T) {
 	t.Parallel()
 	w := newBlogWorld(t)
 	ctx := t.Context()
 	w.writer(t, "bob", account.RoleAdmin)
-	if name, ok, err := w.blogs.Single(ctx); err != nil || ok {
-		t.Fatalf("Single with no owner = %q, %t, %v; want none", name, ok, err)
+	none := func(what string) {
+		t.Helper()
+		if name, ok, err := w.blogs.Single(ctx); err != nil || ok {
+			t.Errorf("Single %s = %q, %t, %v; want none", what, name, ok, err)
+		}
 	}
-	w.perAccount(t, "3")
-	olive := w.writer(t, "olive", account.RoleOwner)
-	if _, err := w.blogs.Make(ctx, w.sess(t, olive), "aardvark"); err != nil {
+	none("with no owner")
+	a := w.account(t, "olive", account.RoleOwner, account.StateActive)
+	w.password(t, a.ID, alicePhrase)
+	w.totp(t, a.ID)
+	olive := blogWriter{acct: a, value: renewWith(t, w.sessions, a.ID, auth.MethodPasswordTOTP, firefoxOnMac).Value}
+	none("while the owner has no blog")
+	if _, err := w.blogs.Make(ctx, w.sess(t, olive), "diary"); err != nil {
 		t.Fatal(err)
 	}
-	name, ok, err := w.blogs.Single(ctx)
-	if err != nil || !ok || name.String() != "olive" {
-		t.Errorf("Single = %q, %t, %v; want olive", name, ok, err)
+	if name, ok, err := w.blogs.Single(ctx); err != nil || !ok || name.String() != "diary" {
+		t.Errorf("Single with the owner's blog named diary = %q, %t, %v; want diary", name, ok, err)
+	}
+}
+
+// TestSingleModeMakesOneAccount: in single mode the operator makes the
+// first account, the owner, and no other once one exists.
+func TestSingleModeMakesOneAccount(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	d := app.AccountsDeps{
+		Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rand.Reader,
+		Logger: slog.New(slog.DiscardHandler), Core: newCore(t),
+	}
+	multi, err := app.NewAccounts(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Mode = site.ModeSingle
+	single, err := app.NewAccounts(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	newAccount := func(name string, r account.Role) app.NewAccount {
+		u, err := account.ParseUsername(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return app.NewAccount{Username: u, Role: r, State: account.StateActive, Origin: app.OriginCLI}
+	}
+	if _, _, err := single.CreateWithLink(ctx, app.ActorOperatorCLI, newAccount("olive", account.RoleOwner)); err != nil {
+		t.Fatalf("the first account in single mode: %v", err)
+	}
+	_, _, err = single.CreateWithLink(ctx, app.ActorOperatorCLI, newAccount("alice", account.RoleUser))
+	if !errors.Is(err, app.ErrSingleHasAccount) {
+		t.Errorf("a second account in single mode: %v, want ErrSingleHasAccount", err)
+	}
+	if n := countRows(t, w.store, `SELECT count(*) FROM users`); n != 1 {
+		t.Errorf("single mode holds %d accounts, want 1", n)
+	}
+	if _, _, err := multi.CreateWithLink(ctx, app.ActorOperatorCLI, newAccount("alice", account.RoleUser)); err != nil {
+		t.Errorf("a second account in multi mode: %v", err)
 	}
 }
 
@@ -273,9 +324,9 @@ func TestSingleModeRefusesInvites(t *testing.T) {
 	if _, _, err := single.Make(t.Context(), &app.MakerOperator{}, spec); !errors.Is(err, app.ErrSingleMode) {
 		t.Errorf("the operator's invite in single mode: %v, want ErrSingleMode", err)
 	}
-	if _, _, err := single.Make(t.Context(), &app.MakerSession{Session: w.sess(t, olive)}, spec); !errors.Is(err,
-		app.ErrSingleMode) {
-		t.Errorf("the owner's invite in single mode: %v, want ErrSingleMode", err)
+	_, _, err = single.Make(t.Context(), &app.MakerSession{Session: w.sess(t, olive)}, spec)
+	if _, forbidden := errors.AsType[*app.Forbidden](err); !forbidden || !errors.Is(err, app.ErrSingleMode) {
+		t.Errorf("the owner's invite in single mode: %v, want a *app.Forbidden that wraps ErrSingleMode", err)
 	}
 	if may, err := single.MayMake(t.Context(), w.sess(t, olive)); err != nil || may {
 		t.Errorf("MayMake for the owner in single mode = %t, %v; want false", may, err)
@@ -286,9 +337,10 @@ func TestSingleModeRefusesInvites(t *testing.T) {
 }
 
 // TestModeChangeMakesRendersStale: the site's mode is part of the
-// fingerprint, as main makes it, so a render stored under one mode is not
-// fresh under the other, QueueStale queues the job that draws every render
-// again, and the job links a single site's tags from its root.
+// fingerprint (main's own test holds that), so after a change QueueStale
+// queues the job that draws every render again, and the job links a
+// single site's tags from its root, and records when the blog it drew
+// again changed.
 func TestModeChangeMakesRendersStale(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -303,14 +355,7 @@ func TestModeChangeMakesRendersStale(t *testing.T) {
 	exec(t, s, `UPDATE blogs SET renderer_version = ?, renderer_fingerprint = ?, render_stamp = ?`,
 		render.CurrentVersion, multi.String(), app.BlogTextsStamp(multi, render.TrustSafe, starterHosts(t)).String())
 
-	stored := app.StoredRender{Version: render.CurrentVersion, Role: account.RoleUser, Stamp: stamp}
-	if !app.Fresh(stored, account.RoleUser, stamp) {
-		t.Fatal("a render is not fresh under the mode it was made in")
-	}
-	if app.Fresh(stored, account.RoleUser, app.RenderStamp(single, render.TrustSafe, render.MathsOff,
-		starterHosts(t))) {
-		t.Error("a render made in multi mode is fresh in single mode")
-	}
+	exec(t, s, `UPDATE blogs SET changed_at = 0`)
 	synctest.Test(t, func(t *testing.T) {
 		r, _ := newRendererIn(t, s, single, testEngineOptions(), site.ModeSingle)
 		c := newRerenderJobs(t, s, r)
@@ -324,6 +369,9 @@ func TestModeChangeMakesRendersStale(t *testing.T) {
 	})
 	if got := revisionRender(t, s, revs[0]); !strings.Contains(got.html, `href="/tag/go"`) {
 		t.Errorf("the revision drawn again in single mode is %q, want its tag linked at /tag/go", got.html)
+	}
+	if n := countRows(t, s, `SELECT count(*) FROM blogs WHERE changed_at = 0`); n != 0 {
+		t.Errorf("%d blogs drawn again record no change", n)
 	}
 }
 

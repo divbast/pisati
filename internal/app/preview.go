@@ -343,7 +343,7 @@ func (p *Posts) refreshBlog(ctx context.Context, id int64) error {
 		if blogInput(row).keyOf(fp, now) != in.keyOf(fp, embeds) {
 			return nil
 		}
-		if err := setBlogRender(ctx, q, drawn, BlogTextsStamp(fp, trustOfRole(in.WriterRole), embeds)); err != nil {
+		if err := setBlogRender(ctx, q, drawn, BlogTextsStamp(fp, trustOfRole(in.WriterRole), embeds), p.clock()); err != nil {
 			return err
 		}
 		if in.CssSource.Valid {

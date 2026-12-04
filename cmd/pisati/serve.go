@@ -480,7 +480,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: cfg.OIDC,
-		Ways: ways, Jobs: queue, Core: core,
+		Ways: ways, Jobs: queue, Core: core, Mode: cfg.Site.Mode,
 	})
 	if err != nil {
 		return nil, err

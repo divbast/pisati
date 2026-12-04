@@ -80,13 +80,15 @@ WHERE id = sqlc.arg(id);
 UPDATE blogs SET changed_at = sqlc.arg(changed_at) WHERE id = sqlc.arg(id);
 
 -- name: OwnersBlog :one
--- OwnersBlog returns the name of the site owner's own blog, the one named
--- after the owner's username: no row before the owner exists, or while
--- the owner has no such blog.
+-- OwnersBlog returns the name of the site owner's first blog, whatever
+-- its name: no row before the owner exists, or while the owner has no
+-- blog.
 SELECT b.name
 FROM users AS u
-JOIN blogs AS b ON b.name = u.username AND b.user_id = u.id
-WHERE u.role = 'owner';
+JOIN blogs AS b ON b.user_id = u.id
+WHERE u.role = 'owner'
+ORDER BY b.id
+LIMIT 1;
 
 -- name: SetBlogRender :execrows
 -- SetBlogRender replaces the rendered description and signature of the
@@ -99,7 +101,7 @@ SET description_html = sqlc.arg(description_html), signature_html = sqlc.arg(sig
     signature_frame_origins = sqlc.arg(signature_frame_origins),
     signature_media_origins = sqlc.arg(signature_media_origins), renderer_version = sqlc.arg(renderer_version), renderer_fingerprint = sqlc.arg(renderer_fingerprint),
     rendered_role = sqlc.arg(rendered_role),
-    render_stamp = sqlc.arg(render_stamp)
+    render_stamp = sqlc.arg(render_stamp), changed_at = sqlc.arg(changed_at)
 WHERE id = sqlc.arg(id);
 
 -- name: StaleBlogs :many

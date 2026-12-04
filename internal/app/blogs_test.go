@@ -820,7 +820,8 @@ func TestSaveCSS(t *testing.T) {
 
 // TestCSSAfterDemotion: CSS rewritten for more trust than its writer has
 // now is rewritten for the writer's trust before any of it is served:
-// the richer file is never served again, before any job has run.
+// the richer file is never served again, before any job has run, and the
+// blog records that it changed.
 func TestCSSAfterDemotion(t *testing.T) {
 	t.Parallel()
 	w := newBlogWorld(t)
@@ -835,8 +836,13 @@ func TestCSSAfterDemotion(t *testing.T) {
 		t.Fatalf("the trusted writer's CSS is %q, want its url() kept", rich.rewritten)
 	}
 	exec(t, w.s, `UPDATE users SET role = 'user' WHERE id = ?`, tess.acct.ID)
+	exec(t, w.s, `UPDATE blogs SET changed_at = 1 WHERE id = ?`, id)
 	if file, found, err := w.blogs.CSSFile(t.Context(), rich.hash); err != nil || found || strings.Contains(file, "url(") {
 		t.Errorf("the rich file after a demotion = %q, %t, %v; want it no longer served", file, found, err)
+	}
+	if at := countRows(t, w.s, `SELECT changed_at FROM blogs WHERE id = `+strconv.FormatInt(id, 10)); at != int(
+		w.now().UnixMilli()) {
+		t.Errorf("the blog whose CSS was rewritten changed at %d, want %d", at, w.now().UnixMilli())
 	}
 	safe, _ := cssOf(t, w.signupWorld, id)
 	if strings.Contains(safe.rewritten, "url(") || safe.role != "user" || safe.source != src ||

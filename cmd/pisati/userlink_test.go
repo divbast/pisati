@@ -127,6 +127,21 @@ func TestUserCreateRefuses(t *testing.T) {
 	}
 }
 
+// TestUserCreateInSingleMode: on a single site, pisati user create makes
+// the first account, and no other once one exists.
+func TestUserCreateInSingleMode(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	s.env["PISATI_SITE_MODE"] = "single"
+	s.mustRun(t, "user", "create", "olga", "--role", "owner")
+	wantRefused(t, s.run(t, "user", "create", "alice"),
+		"pisati: No account was made: site.mode is single, and the site has its one account.")
+	if n := query(t, s.state, `SELECT count(*) FROM users`); n != 1 {
+		t.Errorf("%d accounts in single mode, want olga alone", n)
+	}
+}
+
 func TestUserReset(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)

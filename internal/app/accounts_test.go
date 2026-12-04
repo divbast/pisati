@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 	"github.com/divbast/pisati/internal/testtier"
@@ -857,6 +858,7 @@ func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 		// The ways name a provider the site does not offer.
 		"provider in its ways": func(d *app.AccountsDeps) { d.Ways = testWays(t) },
 		"ways' provider":       func(d *app.AccountsDeps) { d.Provider = testProvider(t) },
+		"mode":                 func(d *app.AccountsDeps) { d.Mode = site.Mode(9) },
 	} {
 		d := full
 		change(&d)

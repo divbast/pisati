@@ -423,7 +423,7 @@ func newRenderer(t testing.TB, s *store.Store, log *slog.Logger) *app.Renderer {
 	if err != nil {
 		t.Fatalf("render.New: %v", err)
 	}
-	r, err := app.NewRenderer(app.RendererDeps{Store: s, Core: core, Engine: engine, Log: log})
+	r, err := app.NewRenderer(app.RendererDeps{Store: s, Core: core, Engine: engine, Log: log, Clock: time.Now})
 	if err != nil {
 		t.Fatalf("NewRenderer: %v", err)
 	}

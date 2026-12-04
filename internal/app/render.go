@@ -44,6 +44,8 @@ type RendererDeps struct {
 	Engine *maths.Engine
 	Log    *slog.Logger
 	Mode   site.Mode
+	// Clock is when a blog drawn again records that it changed.
+	Clock func() time.Time
 }
 
 // Renderer renders posts and blogs' texts in the shell: the core's
@@ -56,6 +58,7 @@ type Renderer struct {
 	engine *maths.Engine
 	log    *slog.Logger
 	mode   site.Mode
+	clock  func() time.Time
 	// afterRow, nil but in tests, runs each time a rerender try has drawn
 	// a row, before it stores its batch: where a change made meanwhile,
 	// or time passing, lands.
@@ -63,7 +66,7 @@ type Renderer struct {
 }
 
 // NewRenderer returns the Renderer d describes, or an error naming each
-// of d's fields that is missing.
+// of d's fields that is missing, and a Mode that is none of the modes.
 func NewRenderer(d RendererDeps) (*Renderer, error) {
 	var errs []error
 	if d.Store.DB() == nil {
@@ -78,13 +81,17 @@ func NewRenderer(d RendererDeps) (*Renderer, error) {
 	if d.Log == nil {
 		errs = append(errs, errors.New("app.NewRenderer was given no logger, "+bug))
 	}
+	if d.Clock == nil {
+		errs = append(errs, errors.New("app.NewRenderer was given no clock, "+bug))
+	}
+	if d.Mode.String() == "" {
+		errs = append(errs, fmt.Errorf("app.NewRenderer was given the site mode %d, which is none of the modes, %s",
+			d.Mode, bug))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	if d.Mode.String() == "" {
-		return nil, fmt.Errorf("app.NewRenderer was given the site mode %d, which is none of the modes, %s", d.Mode, bug)
-	}
-	return &Renderer{store: d.Store, core: d.Core, engine: d.Engine, log: d.Log, mode: d.Mode}, nil
+	return &Renderer{store: d.Store, core: d.Core, engine: d.Engine, log: d.Log, mode: d.Mode, clock: d.Clock}, nil
 }
 
 // Render renders in, the text of the post whose public ID is post, as

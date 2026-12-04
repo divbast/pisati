@@ -409,13 +409,15 @@ func (q *Queries) OwnedBlog(ctx context.Context, arg OwnedBlogParams) (Blog, err
 const ownersBlog = `-- name: OwnersBlog :one
 SELECT b.name
 FROM users AS u
-JOIN blogs AS b ON b.name = u.username AND b.user_id = u.id
+JOIN blogs AS b ON b.user_id = u.id
 WHERE u.role = 'owner'
+ORDER BY b.id
+LIMIT 1
 `
 
-// OwnersBlog returns the name of the site owner's own blog, the one named
-// after the owner's username: no row before the owner exists, or while
-// the owner has no such blog.
+// OwnersBlog returns the name of the site owner's first blog, whatever
+// its name: no row before the owner exists, or while the owner has no
+// blog.
 func (q *Queries) OwnersBlog(ctx context.Context) (string, error) {
 	row := q.db.QueryRowContext(ctx, ownersBlog)
 	var name string
@@ -478,8 +480,8 @@ SET description_html = ?1, signature_html = ?2,
     signature_frame_origins = ?5,
     signature_media_origins = ?6, renderer_version = ?7, renderer_fingerprint = ?8,
     rendered_role = ?9,
-    render_stamp = ?10
-WHERE id = ?11
+    render_stamp = ?10, changed_at = ?11
+WHERE id = ?12
 `
 
 type SetBlogRenderParams struct {
@@ -493,6 +495,7 @@ type SetBlogRenderParams struct {
 	RendererFingerprint    string
 	RenderedRole           string
 	RenderStamp            string
+	ChangedAt              int64
 	ID                     int64
 }
 
@@ -511,6 +514,7 @@ func (q *Queries) SetBlogRender(ctx context.Context, arg SetBlogRenderParams) (i
 		arg.RendererFingerprint,
 		arg.RenderedRole,
 		arg.RenderStamp,
+		arg.ChangedAt,
 		arg.ID,
 	)
 	if err != nil {

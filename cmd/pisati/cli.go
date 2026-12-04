@@ -750,7 +750,7 @@ func newRenderer(db *store.Store, clock func() time.Time, log *slog.Logger, m co
 	if err != nil {
 		return nil, err
 	}
-	return app.NewRenderer(app.RendererDeps{Store: db, Core: core, Engine: engine, Log: log, Mode: m})
+	return app.NewRenderer(app.RendererDeps{Store: db, Core: core, Engine: engine, Log: log, Mode: m, Clock: clock})
 }
 
 // newCore returns the core's renderer, which finds maths with the maths

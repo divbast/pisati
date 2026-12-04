@@ -434,10 +434,11 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 	return made, nil
 }
 
-// Single returns the name of the site owner's own blog, the one named
-// after the owner's username, which a site in single mode serves at its
-// root, in one indexed read; and false before the owner exists, as
-// before the site is set up, or while the owner has no such blog.
+// Single returns the name of the site owner's blog, whatever it is named,
+// which a site in single mode serves at its root, in one indexed read; and
+// false before the owner exists, as before the site is set up, or while
+// the owner has no blog. Single mode allows an account one blog: of a
+// multi site's owner with several, it names the first made.
 func (b *Blogs) Single(ctx context.Context) (blog.Name, bool, error) {
 	if err := b.Made(); err != nil {
 		return blog.Name{}, false, err
@@ -615,7 +616,7 @@ func (b *Blogs) CSSFile(ctx context.Context, hash string) (string, bool, error) 
 	}
 	if trustOfRole(row.RewrittenRole) > trustOfRole(row.OwnerRole) {
 		if err := inTx(ctx, b.store, func(q *storedb.Queries, _ *opLog) error {
-			return rewriteForOwner(ctx, q, row.BlogID)
+			return rewriteForOwner(ctx, q, row.BlogID, b.clock())
 		}); err != nil {
 			return "", false, err
 		}
@@ -647,8 +648,9 @@ func cssFileRow(ctx context.Context, q *storedb.Queries, hash string) (storedb.C
 
 // rewriteForOwner rewrites the CSS of the blog id for its owner's trust
 // now, through q, when it was rewritten for more, and stores it under the
-// name of its new bytes, keeping when its writer saved it.
-func rewriteForOwner(ctx context.Context, q *storedb.Queries, id int64) error {
+// name of its new bytes, keeping when its writer saved it; the blog
+// records that it changed at at.
+func rewriteForOwner(ctx context.Context, q *storedb.Queries, id int64, at time.Time) error {
 	blogRow, err := q.BlogByID(ctx, id)
 	if err != nil {
 		return fmt.Errorf("a blog cannot be read from the database: %w", err)
@@ -668,9 +670,15 @@ func rewriteForOwner(ctx context.Context, q *storedb.Queries, id int64) error {
 	if err != nil {
 		return fmt.Errorf("a blog's CSS, read once, cannot be read again: %w", err)
 	}
-	return storeCSS(ctx, q, id, cssRow{
+	if err := storeCSS(ctx, q, id, cssRow{
 		source: css.Source, hue: blogRow.AccentHue, role: role, saved: time.UnixMilli(css.UpdatedAt),
-	}.rewrittenAs(rewritten))
+	}.rewrittenAs(rewritten)); err != nil {
+		return err
+	}
+	if err := q.SetBlogChangedAt(ctx, storedb.SetBlogChangedAtParams{ChangedAt: at.UnixMilli(), ID: id}); err != nil {
+		return fmt.Errorf("when a blog changed cannot be saved in the database: %w", err)
+	}
+	return nil
 }
 
 // cssHashForm reports whether s is written as a CSS file's name is: 64

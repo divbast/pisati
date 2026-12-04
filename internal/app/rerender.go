@@ -399,7 +399,7 @@ func (r *Renderer) rerender(ctx context.Context, a RerenderArgs, retries int) er
 	next, more := nextTry(a, read, revs, blogs)
 	again := false
 	if err := inSQLTx(ctx, r.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
-		n, stale, err := storeRenders(ctx, q, r.fingerprint(), embeds, revs, blogs)
+		n, stale, err := storeRenders(ctx, q, r.fingerprint(), embeds, revs, blogs, r.clock())
 		if err != nil {
 			return err
 		}
@@ -565,9 +565,10 @@ func (in blogInput) keyOf(fp render.Fingerprint, embeds render.EmbedHosts) blogK
 // row again by its ID and the embed hosts again, in the write
 // transaction. It returns how many it stored, and whether it dropped any
 // whose inputs changed and whose stored render is not fresh for them. A
-// row deleted since is neither.
+// row deleted since is neither. Each blog it stores records that it
+// changed at at.
 func storeRenders(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, embeds render.EmbedHosts,
-	revs []renderedRevision, blogs []renderedBlog,
+	revs []renderedRevision, blogs []renderedBlog, at time.Time,
 ) (int, bool, error) {
 	now, err := loadEmbeds(ctx, q)
 	if err != nil {
@@ -615,7 +616,7 @@ func storeRenders(ctx context.Context, q *storedb.Queries, fp render.Fingerprint
 			continue
 		}
 		b.in.WriterRole = row.WriterRole
-		if err := setBlogRender(ctx, q, b, BlogTextsStamp(fp, trustOfRole(row.WriterRole), now)); err != nil {
+		if err := setBlogRender(ctx, q, b, BlogTextsStamp(fp, trustOfRole(row.WriterRole), now), at); err != nil {
 			return 0, false, err
 		}
 		stored++
@@ -854,13 +855,15 @@ func (r *Renderer) blogTexts(ctx context.Context, id account.PublicID, base rend
 }
 
 // setBlogRender stores b's texts, through q, made under stamp, and its CSS
-// when it was rewritten, keeping the time its writer last saved it.
-func setBlogRender(ctx context.Context, q *storedb.Queries, b renderedBlog, stamp Stamp) error {
+// when it was rewritten, keeping the time its writer last saved it; the
+// blog records that it changed at now, as its pages' bytes may have.
+func setBlogRender(ctx context.Context, q *storedb.Queries, b renderedBlog, stamp Stamp, now time.Time) error {
 	if _, err := q.SetBlogRender(ctx, storedb.SetBlogRenderParams{
 		DescriptionHtml: b.texts.description, SignatureHtml: b.texts.sig, DescriptionNeedsStyles: b.texts.descStyles,
 		SignatureNeedsStyles: b.texts.sigStyles, SignatureFrameOrigins: b.texts.sigFrames,
 		SignatureMediaOrigins: b.texts.sigMedia, RendererVersion: int64(render.CurrentVersion),
-		RendererFingerprint: b.fingerprint.String(), RenderedRole: b.in.WriterRole, RenderStamp: stamp.String(), ID: b.in.ID,
+		RendererFingerprint: b.fingerprint.String(), RenderedRole: b.in.WriterRole, RenderStamp: stamp.String(),
+		ChangedAt: now.UnixMilli(), ID: b.in.ID,
 	}); err != nil {
 		return fmt.Errorf("a blog's texts drawn again cannot be stored in the database: %w", err)
 	}

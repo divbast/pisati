@@ -122,7 +122,7 @@ func newRendererIn(t testing.TB, s *store.Store, fp render.Fingerprint, o maths.
 	}
 	logs := &logBuffer{}
 	r, err := app.NewRenderer(app.RendererDeps{
-		Store: s, Core: core, Engine: engine, Log: slog.New(slog.NewJSONHandler(logs, nil)), Mode: m,
+		Store: s, Core: core, Engine: engine, Log: slog.New(slog.NewJSONHandler(logs, nil)), Mode: m, Clock: time.Now,
 	})
 	if err != nil {
 		t.Fatal(err)
