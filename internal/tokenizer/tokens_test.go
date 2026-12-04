@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package tokenizer_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/divbast/pisati/internal/tokenizer"
+)
+
+// own is a token at its own position; same, one at the position of the
+// token before it.
+func own(text string, start, end int) tokenizer.Token {
+	return tokenizer.Token{Text: text, Start: start, End: end}
+}
+
+func same(text string, start, end int) tokenizer.Token {
+	return tokenizer.Token{Text: text, Start: start, End: end, Colocated: tokenizer.SamePosition}
+}
+
+// collect returns every token Tokens yields for text.
+func collect(t testing.TB, text string) []tokenizer.Token {
+	t.Helper()
+	var got []tokenizer.Token
+	if err := tokenizer.Tokens(text, func(tok tokenizer.Token) error {
+		got = append(got, tok)
+		return nil
+	}); err != nil {
+		t.Fatalf("Tokens(%q): %v", text, err)
+	}
+	return got
+}
+
+// tableRows are the texts of TestTokensTable with the tokens each gives.
+var tableRows = map[string]struct {
+	text string
+	want []tokenizer.Token
+}{
+	"words and punctuation": {"Hello, World", []tokenizer.Token{own("hello", 0, 5), own("world", 7, 12)}},
+	"an apostrophe":         {"don't", []tokenizer.Token{own("don", 0, 3), own("t", 4, 5)}},
+	"a decimal point":       {"3.14", []tokenizer.Token{own("3", 0, 1), own("14", 2, 4)}},
+	"full-width letters":    {"Ｆｕｌｌ", []tokenizer.Token{own("full", 0, 12)}},
+	"sharp s":               {"Straße", []tokenizer.Token{own("strasse", 0, 7)}},
+	"composed accent":       {"café", []tokenizer.Token{own("cafe", 0, 5)}},
+	"decomposed accent":     {"café", []tokenizer.Token{own("cafe", 0, 6)}},
+	"greek tonos":           {"ά", []tokenizer.Token{own("α", 0, 2)}},
+	"cyrillic short i":      {"й", []tokenizer.Token{own("й", 0, 2)}},
+	"decomposed short i":    {"й", []tokenizer.Token{own("й", 0, 4)}},
+	"arabic vowel points":   {"كِتَاب", []tokenizer.Token{own("كتاب", 0, 12)}},
+	"arabic tatweel":        {"كـتاب", []tokenizer.Token{own("كتاب", 0, 10)}},
+	"hebrew points": {
+		"שָׁלוֹם",
+		[]tokenizer.Token{own("שלום", 0, 14)},
+	},
+	// Unicode folds Cherokee to its capitals; cases.Fold swaps its cases.
+	"cherokee small letter":        {"\uabbf", []tokenizer.Token{own("\u13ef", 0, 3)}},
+	"cherokee capital letter":      {"\u13ef", []tokenizer.Token{own("\u13ef", 0, 3)}},
+	"a mark that does not compose": {"a\u0332b", []tokenizer.Token{own("ab", 0, 4)}},
+	"devanagari vowel sign":        {"की", []tokenizer.Token{own("की", 0, 6)}},
+	"han": {"東京都", []tokenizer.Token{
+		own("東", 0, 3), same("東京", 0, 6), own("京", 3, 6), same("京都", 3, 9), own("都", 6, 9),
+	}},
+	"han and hiragana in one run": {"日本語を話す", []tokenizer.Token{
+		own("日", 0, 3), same("日本", 0, 6), own("本", 3, 6), same("本語", 3, 9),
+		own("語", 6, 9), same("語を", 6, 12), own("を", 9, 12), same("を話", 9, 15),
+		own("話", 12, 15), same("話す", 12, 18), own("す", 15, 18),
+	}},
+	"hangul": {"한국어", []tokenizer.Token{
+		own("한", 0, 3), same("한국", 0, 6), own("국", 3, 6), same("국어", 3, 9), own("어", 6, 9),
+	}},
+	"half-width katakana":    {"ｶﾞ", []tokenizer.Token{own("ガ", 0, 6)}},
+	"a space ends a cjk run": {"東 京", []tokenizer.Token{own("東", 0, 3), own("京", 4, 7)}},
+	"latin around han":       {"a東b", []tokenizer.Token{own("a", 0, 1), own("東", 1, 4), own("b", 4, 5)}},
+	"a run past 64 runes": {strings.Repeat("a", 130), []tokenizer.Token{
+		own(strings.Repeat("a", 64), 0, 64), own(strings.Repeat("a", 64), 64, 128), own("aa", 128, 130),
+	}},
+	"folding that lengthens a run": {strings.Repeat("ß", 40), []tokenizer.Token{
+		own(strings.Repeat("s", 64), 0, 64), own(strings.Repeat("s", 16), 64, 80),
+	}},
+	"an accented letter ends a run of 64": {strings.Repeat("a", 63) + "\u00e9b", []tokenizer.Token{
+		own(strings.Repeat("a", 63)+"e", 0, 65), own("b", 65, 66),
+	}},
+	"invalid utf-8 between words": {"foo\xffbar", []tokenizer.Token{own("foo", 0, 3), own("bar", 4, 7)}},
+	"invalid utf-8 inside han":    {"東\xff京", []tokenizer.Token{own("東", 0, 3), own("京", 4, 7)}},
+	"nothing":                     {"", nil},
+}
+
+func TestTokensTable(t *testing.T) {
+	for name, tt := range tableRows {
+		t.Run(name, func(t *testing.T) {
+			if got := collect(t, tt.text); !slices.Equal(got, tt.want) {
+				t.Errorf("Tokens(%q)\n got %+v\nwant %+v", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestOffsetsCutTheOriginalText checks that each token's offsets cut from
+// the text exactly the characters that fold to the token.
+func TestOffsetsCutTheOriginalText(t *testing.T) {
+	for name, tt := range tableRows {
+		t.Run(name, func(t *testing.T) {
+			for _, tok := range collect(t, tt.text) {
+				cut := tt.text[tok.Start:tok.End]
+				whole := func(again tokenizer.Token) bool {
+					return again.Text == tok.Text && again.Start == 0 && again.End == len(cut)
+				}
+				if again := collect(t, cut); !slices.ContainsFunc(again, whole) {
+					t.Errorf("%q[%d:%d] = %q gives %+v, which holds no %q over all of it",
+						tt.text, tok.Start, tok.End, cut, again, tok.Text)
+				}
+			}
+		})
+	}
+}
+
+func TestNoStopWordsNoStemming(t *testing.T) {
+	want := []tokenizer.Token{own("the", 0, 3), own("running", 4, 11)}
+	if got := collect(t, "The running"); !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestIgnoredMarksMatchThePlan(t *testing.T) {
+	want := []string{"Latin", "Greek", "Arabic", "Hebrew"}
+	got := tokenizer.IgnoredMarks()
+	if !slices.Equal(got, want) {
+		t.Fatalf("IgnoredMarks() = %q, want %q", got, want)
+	}
+	got[0] = "changed"
+	if again := tokenizer.IgnoredMarks(); !slices.Equal(again, want) {
+		t.Errorf("a change to the returned list reached the next call: %q", again)
+	}
+}
+
+// TestTokensReturnsTheCallbacksError stops each row at each of its
+// tokens in turn.
+func TestTokensReturnsTheCallbacksError(t *testing.T) {
+	stop := errStop{}
+	for name, tt := range tableRows {
+		for k := 1; k <= len(tt.want); k++ {
+			calls := 0
+			err := tokenizer.Tokens(tt.text, func(tokenizer.Token) error {
+				calls++
+				if calls == k {
+					return stop
+				}
+				return nil
+			})
+			if !errors.Is(err, stop) || calls != k {
+				t.Errorf("%s: stopped at token %d, Tokens returned %v after %d calls", name, k, err, calls)
+			}
+		}
+	}
+}
+
+type errStop struct{}
+
+func (errStop) Error() string { return "stop" }
+
+// wordlike reports whether every rune of s is a letter, a mark or a
+// decimal digit.
+func wordlike(s string) bool {
+	for _, r := range s {
+		if !unicode.In(r, unicode.L, unicode.M, unicode.Nd) {
+			return false
+		}
+	}
+	return true
+}
+
+func FuzzTokens(f *testing.F) {
+	for _, tt := range tableRows {
+		f.Add(tt.text)
+	}
+	f.Add("ﬃﷺ½㍿")
+	f.Add("أَ ـَ אְ")
+	f.Fuzz(func(t *testing.T, text string) {
+		prevStart := 0
+		for i, tok := range collect(t, text) {
+			if tok.Start < prevStart || tok.Start >= tok.End || tok.End > len(text) {
+				t.Fatalf("token %d %q has offsets [%d,%d) after a start of %d, in %d bytes",
+					i, tok.Text, tok.Start, tok.End, prevStart, len(text))
+			}
+			if !utf8.ValidString(text[tok.Start:tok.End]) {
+				t.Fatalf("token %d %q has offsets [%d,%d) off the rune boundaries", i, tok.Text, tok.Start, tok.End)
+			}
+			prevStart = tok.Start
+			if n := utf8.RuneCountInString(tok.Text); n == 0 || n > tokenizer.MaxTokenRunes {
+				t.Fatalf("token %d %q has %d runes", i, tok.Text, n)
+			}
+			if i == 0 && tok.Colocated != tokenizer.OwnPosition {
+				t.Fatalf("the first token %q shares a position with none before it", tok.Text)
+			}
+			if tok.Colocated == tokenizer.SamePosition || !wordlike(tok.Text) {
+				continue
+			}
+			want := []tokenizer.Token{own(tok.Text, 0, len(tok.Text))}
+			if again := collect(t, tok.Text); !slices.Equal(again, want) {
+				t.Fatalf("token %d %q tokenizes again as %+v", i, tok.Text, again)
+			}
+		}
+	})
+}
