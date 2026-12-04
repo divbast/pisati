@@ -48,8 +48,10 @@ type searchAsked struct {
 }
 
 // searchAskedOf returns what r, a search page's request, asks. The query
-// string is read here, once, and never logged.
-func searchAskedOf(r *http.Request) searchAsked {
+// string is read here, once, and never logged. An error from
+// search.ParseQuery that is neither of its own is a bug, which it
+// returns, quoting nothing of the query.
+func searchAskedOf(r *http.Request) (searchAsked, error) {
 	v := r.URL.Query()
 	a := searchAsked{typed: v.Get(queryField)}
 	if v.Has(pageField) {
@@ -63,8 +65,11 @@ func searchAskedOf(r *http.Request) searchAsked {
 		a.query = q
 	case errors.Is(err, search.ErrQueryTooLong):
 		a.tooLong = true
+	case errors.Is(err, search.ErrQueryEmpty):
+	default:
+		return searchAsked{}, errors.New("search.ParseQuery answered an error web does not know, which is a bug in Pisati")
 	}
-	return a
+	return a, nil
 }
 
 // searchOutcome is what a search page says below its form. The zero
@@ -194,7 +199,11 @@ func (s *Site) searchLimited(w http.ResponseWriter, r *http.Request, next http.H
 // engine indexes it.
 func (s *Site) blogSearch(w http.ResponseWriter, r *http.Request, a address.BlogSearch) {
 	markPrivate(r)
-	asked := searchAskedOf(r)
+	asked, err := searchAskedOf(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	res, err := s.search.InBlog(r.Context(), s.asking(r, a.Blog), a.Blog, asked.query, asked.page)
 	if errors.Is(err, app.ErrSearchSlow) {
 		// The blog's frame is not read yet: the page is Pisati's own.
@@ -237,7 +246,11 @@ func (s *Site) blogSearch(w http.ResponseWriter, r *http.Request, a address.Blog
 // it, and no search engine indexes it.
 func (s *Site) readerSearch(w http.ResponseWriter, r *http.Request) {
 	markPrivate(r)
-	asked := searchAskedOf(r)
+	asked, err := searchAskedOf(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	res, err := s.search.Site(r.Context(), s.asker(r), asked.query, asked.page)
 	status := http.StatusOK
 	switch {
@@ -275,7 +288,11 @@ func (s *Site) readerSearch(w http.ResponseWriter, r *http.Request) {
 // kind when it is a page, and its state, and links to its pad.
 func (s *Site) ownSearch(w http.ResponseWriter, r *http.Request) {
 	sess, _ := SessionFrom(r.Context())
-	asked := searchAskedOf(r)
+	asked, err := searchAskedOf(r)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	res, err := s.search.Own(r.Context(), sess, asked.query, asked.page)
 	status := http.StatusOK
 	switch {

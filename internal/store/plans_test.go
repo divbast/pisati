@@ -231,3 +231,31 @@ func TestReadingWalksNeverSort(t *testing.T) {
 		}
 	}
 }
+
+// TestPostsListQueriesReadTheSameColumns: the four queries of a blog's
+// posts list, one a group, read each post with the same text, from SELECT
+// to their own WHERE, so that the columns and the subqueries that work
+// out a post's newest title and whether it changed cannot drift apart.
+func TestPostsListQueriesReadTheSameColumns(t *testing.T) {
+	t.Parallel()
+
+	queries := queriesIn(t, "posts.sql")
+	var first, firstName string
+	for _, name := range []string{"DraftsOfBlog", "ScheduledOfBlog", "PublishedOfBlog", "PagesOfBlog"} {
+		query, ok := queries[name]
+		if !ok {
+			t.Fatalf("posts.sql holds no %s", name)
+		}
+		columns, _, found := strings.Cut(query, "\nWHERE ")
+		if !strings.HasPrefix(query, "SELECT ") || !found {
+			t.Fatalf("%s is no SELECT with a WHERE of its own: %s", name, query)
+		}
+		if first == "" {
+			first, firstName = columns, name
+			continue
+		}
+		if columns != first {
+			t.Errorf("%s reads its posts with other text than %s:\n%s\n---\n%s", name, firstName, columns, first)
+		}
+	}
+}

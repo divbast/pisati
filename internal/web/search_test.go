@@ -128,6 +128,13 @@ func TestBlogSearchPage(t *testing.T) {
 	if href, ok := linkByText(r, "At dawn"); !ok || href != "/uma/dawn" {
 		t.Errorf("the result links %q (%t), want /uma/dawn", href, ok)
 	}
+	// A title and a snippet take the direction of their own text, so that
+	// one in another script cannot reorder the line around it.
+	for _, n := range append(byAttr(r, "a", "href", "/uma/dawn"), classed(r, "search-snippet")...) {
+		if d, _ := attr(n, "dir"); d != "auto" {
+			t.Errorf("the result's %s has dir %q, want auto", n.Data, d)
+		}
+	}
 	if times := all(r, "time"); len(times) != 1 || attrOr(times[0], "datetime") != "2026-01-02T10:00:00Z" {
 		t.Errorf("the result's dates are %d, want one, 2026-01-02T10:00:00Z", len(times))
 	}
@@ -361,6 +368,30 @@ func TestSearchOfALockedBlogSendsToUnlock(t *testing.T) {
 	}
 }
 
+// TestSearchOnAMembersOnlySiteAsksToSignIn: on a members-only site a
+// stranger is sent to sign in from a blog's search, public or missing, as
+// from the blog's pages, and comes back to it with no query; a member
+// searches.
+func TestSearchOnAMembersOnlySiteAsksToSignIn(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	searchBlog(p)
+	p.changeSite(func(s *sitecfg.Settings) { s.MembersOnly = sitecfg.On })
+	for _, blogName := range []string{"uma", "nemo"} {
+		path := "/" + blogName + "/search"
+		for _, target := range []string{searchFor(path, "sanderlings"), path} {
+			w := wantMovedTo(t, p, target, http.StatusSeeOther, "/login?next="+url.QueryEscape(path))
+			wantCache(t, w, noStore, target)
+		}
+	}
+	cleo := p.writer("cleo", account.RoleUser)
+	_, doc := p.page(searchFor("/uma/search", "sanderlings"), http.StatusOK, cleo.cookie)
+	if got := len(resultsOf(t, doc)); got != 1 {
+		t.Errorf("a member's search found %d posts, want 1", got)
+	}
+}
+
 func TestSearchOfAPrivateBlogIsTheSame404(t *testing.T) {
 	t.Parallel()
 
@@ -546,18 +577,44 @@ func TestQueryStringNeverLogged(t *testing.T) {
 	id := p.publish(uma, "flowers", app.Edit{Title: "Flowers", Text: "A " + word + " flower."})
 	p.indexed(id)
 	p.readerOn()
+	send := func(ctx context.Context, target string, cookies ...*http.Cookie) int {
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+		r.Host = host
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
 	for _, target := range []string{
 		searchFor("/uma/search", word), searchFor("/read/search", word), searchFor("/blogs/search", word),
 		searchFor("/uma/search", word+" "+strings.Repeat("x", 200)), searchFor("/nemo/search", word),
 		searchFor("/blogs/search", word+" nothing"),
 	} {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
-		r.Host = host
-		r.AddCookie(uma.cookie)
-		h.ServeHTTP(httptest.NewRecorder(), r)
+		send(t.Context(), target, uma.cookie)
 	}
 	if !strings.Contains(p.logs.String(), "/uma/search") {
 		t.Fatal("the access log recorded no search, so this test proves nothing")
+	}
+	// A search the index cannot run is a server error, which logs its
+	// error.
+	p.exec(`DROP TABLE search_words`)
+	if code := send(t.Context(), searchFor("/uma/search", word)); code != http.StatusInternalServerError {
+		t.Fatalf("a search with no index = %d, want 500", code)
+	}
+	// A search past its limit is 503, and the page drawn after it logs
+	// that the site's settings could not be read.
+	holdDatabase(t, p)
+	synctest.Test(t, func(t *testing.T) {
+		for _, path := range []string{"/uma/search", "/read/search"} {
+			if code := send(t.Context(), searchFor(path, word)); code != http.StatusServiceUnavailable {
+				t.Errorf("%s past its limit = %d, want 503", path, code)
+			}
+		}
+	})
+	if !strings.Contains(p.logs.String(), "request answered with status 500") {
+		t.Error("no server error was logged, so this test proves nothing of one")
 	}
 	if v, found, err := logtest.NameIn(p.logs.String(), word); err != nil || found {
 		t.Errorf("a record holds the query: %q, %v", v, err)

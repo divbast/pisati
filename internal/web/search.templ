@@ -46,7 +46,8 @@ templ blogSearchPage(l msg.Lang, f frameView, v searchView) {
 // searchAnswer is what a search page says below its form: the prompt,
 // that the search is too long or took too long, that nothing matches, or
 // the results under their heading, each its title linking to it, what it
-// is and where, its date, and its snippet with each matched part a mark;
+// is and where, its date, and its snippet with each matched part a mark,
+// the title and the snippet each taking the direction of its own text;
 // then the links to the pages of results next to this one. The query is
 // set apart in a bdi, so that its direction cannot reorder the line.
 templ searchAnswer(l msg.Lang, v searchView) {
@@ -68,7 +69,7 @@ templ searchAnswer(l msg.Lang, v searchView) {
 			<ol class="search-results">
 				for _, r := range v.results {
 					<li class="search-result">
-						<h3><a href={ templ.SafeURL(r.href) }>{ r.title }</a></h3>
+						<h3><a href={ templ.SafeURL(r.href) } dir="auto">{ r.title }</a></h3>
 						<p>
 							if r.blogHref != "" {
 								<a href={ templ.SafeURL(r.blogHref) }>{ r.blogTitle }</a>
@@ -88,7 +89,7 @@ templ searchAnswer(l msg.Lang, v searchView) {
 								<time datetime={ r.datetime }>{ r.date }</time>
 							}
 						</p>
-						<p class="search-snippet">
+						<p class="search-snippet" dir="auto">
 							@snippet(r.snippet)
 						</p>
 					</li>
