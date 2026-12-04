@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package address_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/divbast/pisati/internal/core/address"
+	"github.com/divbast/pisati/internal/core/render"
+)
+
+func TestParsePageNumber(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want int
+	}{
+		{"1", 1},
+		{"2", 2},
+		{"10", 10},
+		{"999999", 999_999},
+	} {
+		p, ok := address.ParsePageNumber(tc.in)
+		if !ok || p.Number() != tc.want {
+			t.Errorf("ParsePageNumber(%q) = %d, %t; want %d", tc.in, p.Number(), ok, tc.want)
+		}
+	}
+	if p, _ := address.ParsePageNumber("1"); p != (address.PageNumber{}) {
+		t.Errorf("ParsePageNumber(1) = %v, not the zero PageNumber", p)
+	}
+	for _, in := range []string{"", "0", "01", "002", "1000000", "9999999", "-2", "+2", " 2", "2 ", "1e3", "2.0", "٢", "２"} {
+		if p, ok := address.ParsePageNumber(in); ok || p != (address.PageNumber{}) {
+			t.Errorf("ParsePageNumber(%q) = %v, %t; want it refused", in, p, ok)
+		}
+	}
+}
+
+func TestPageNumberOf(t *testing.T) {
+	if p := (address.PageNumber{}); p.Number() != 1 {
+		t.Errorf("the zero PageNumber is page %d, want 1", p.Number())
+	}
+	for _, n := range []int{1, 2, address.MaxPage} {
+		if p, ok := address.PageNumberOf(n); !ok || p.Number() != n {
+			t.Errorf("PageNumberOf(%d) = %d, %t", n, p.Number(), ok)
+		}
+	}
+	for _, n := range []int{0, -1, address.MaxPage + 1} {
+		if p, ok := address.PageNumberOf(n); ok || p != (address.PageNumber{}) {
+			t.Errorf("PageNumberOf(%d) = %v, %t; want it refused", n, p, ok)
+		}
+	}
+}
+
+func TestSitemapPartOf(t *testing.T) {
+	if p := (address.SitemapPart{}); p.Number() != 0 {
+		t.Errorf("the zero SitemapPart is %d, want 0", p.Number())
+	}
+	for _, n := range []int{1, 2, address.MaxSitemapPart} {
+		if p, ok := address.SitemapPartOf(n); !ok || p.Number() != n {
+			t.Errorf("SitemapPartOf(%d) = %d, %t", n, p.Number(), ok)
+		}
+	}
+	for _, n := range []int{0, -1, address.MaxSitemapPart + 1} {
+		if p, ok := address.SitemapPartOf(n); ok || p != (address.SitemapPart{}) {
+			t.Errorf("SitemapPartOf(%d) = %v, %t; want it refused", n, p, ok)
+		}
+	}
+}
+
+func TestParseTagKey(t *testing.T) {
+	long := strings.Repeat("é", render.MaxTagRunes)
+	for _, in := range []string{"go", "foo bar", "strasse", "日本語", "c_sharp", long} {
+		k, ok := address.ParseTagKey(in)
+		if !ok || k.String() != in {
+			t.Errorf("ParseTagKey(%q) = %q, %t; want it kept", in, k, ok)
+		}
+	}
+	for _, in := range []string{
+		"", "Go", "#go", "Straße", "ﬁ", long + "é", "a/b", "a\x00b", "a\nb", "\x7f", "\xff",
+	} {
+		if k, ok := address.ParseTagKey(in); ok || k != (address.TagKey{}) {
+			t.Errorf("ParseTagKey(%q) = %q, %t; want it refused", in, k, ok)
+		}
+	}
+	if (address.TagKey{}).String() != "" {
+		t.Error("the zero TagKey is not empty")
+	}
+}
+
+func TestFeedFormat(t *testing.T) {
+	for _, tc := range []struct {
+		f    address.FeedFormat
+		name string
+	}{
+		{address.FeedAtom, "atom"},
+		{address.FeedRSS, "rss"},
+	} {
+		if tc.f.String() != tc.name {
+			t.Errorf("%d.String() = %q, want %q", tc.f, tc.f.String(), tc.name)
+		}
+		if f, ok := address.ParseFeedFormat(tc.name); !ok || f != tc.f {
+			t.Errorf("ParseFeedFormat(%q) = %v, %t", tc.name, f, ok)
+		}
+	}
+	if address.FeedFormat(0) != address.FeedAtom {
+		t.Error("the zero FeedFormat is not FeedAtom")
+	}
+	for _, in := range []string{"", "Atom", "json", "atom "} {
+		if f, ok := address.ParseFeedFormat(in); ok {
+			t.Errorf("ParseFeedFormat(%q) = %v, true", in, f)
+		}
+	}
+	if s := address.FeedFormat(9).String(); s != "" {
+		t.Errorf("FeedFormat(9).String() = %q", s)
+	}
+}
