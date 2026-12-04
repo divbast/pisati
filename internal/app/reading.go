@@ -132,6 +132,7 @@ type readingBlogFields = struct {
 	Blog           storedb.Blog
 	WriterState    string
 	WriterRole     string
+	WriterUsername string
 	CssHash        sql.NullString
 	CssRemoteFonts sql.NullInt64
 	CssRole        sql.NullString

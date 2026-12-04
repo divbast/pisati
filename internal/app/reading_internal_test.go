@@ -3,7 +3,11 @@
 
 package app
 
-import "context"
+import (
+	"context"
+
+	"github.com/divbast/pisati/internal/config"
+)
 
 // SetOnDraw has each draw r makes of a stale render run f once the render
 // is drawn, before it is stored: for the tests that count draws, and that
@@ -17,4 +21,13 @@ func SetOnDraw(r *Reading, f func(context.Context)) {
 // draws, and that hold one while others ask.
 func SetOnBlogDraw(r *Reading, f func()) {
 	r.onBlogDraw = f
+}
+
+// MaxSitemapLoc is the longest address a sitemap lists.
+const MaxSitemapLoc = maxSitemapLoc
+
+// SitemapLocOf returns the absolute address of path, a path address.Path
+// wrote, on the site at base, and whether a sitemap may list it.
+func SitemapLocOf(base config.BaseURL, path string) (string, bool) {
+	return sitemapLoc(base, path)
 }

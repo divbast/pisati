@@ -132,12 +132,35 @@ type drawnRender struct {
 	at   time.Time
 }
 
+// freshness is what decides whether a render of a post may be shown: the
+// fingerprint of the libraries a render made now has, the embed hosts
+// now, the role of the post's writer now, and its blog's maths switch.
+type freshness struct {
+	fp     render.Fingerprint
+	embeds render.EmbedHosts
+	role   account.Role
+	maths  render.MathsSwitch
+}
+
+// fresh reports whether a render made by the renderer of version, for a
+// writer of role, under stamp, as the database spells them, may be shown:
+// Fresh for the writer now.
+func (f freshness) fresh(version int64, role, stamp string) bool {
+	current := RenderStamp(f.fp, render.TrustOf(f.role), f.maths, f.embeds)
+	return freshAs(version, role, stamp, f.role.String(), current)
+}
+
+// freshness returns what decides whether a render may be shown on f's
+// page.
+func (f readerFrame) freshness() freshness {
+	return freshness{fp: f.fp, embeds: f.embeds, role: f.rb.role, maths: f.rb.blog.Settings.Maths}
+}
+
 // fresh reports whether a render made by the renderer of version, for a
 // writer of role, under stamp, as the database spells them, may be shown
 // on f's page: Fresh for the blog's writer now.
 func (f readerFrame) fresh(version int64, role, stamp string) bool {
-	current := RenderStamp(f.fp, render.TrustOf(f.rb.role), f.rb.blog.Settings.Maths, f.embeds)
-	return freshAs(version, role, stamp, f.rb.role.String(), current)
+	return f.freshness().fresh(version, role, stamp)
 }
 
 // shown returns rows as the posts f's page shows, each render fresh: one
@@ -147,7 +170,7 @@ func (r *Reading) shown(ctx, limit context.Context, f *readerFrame, rows []postR
 	out := make([]PublicPost, 0, len(rows))
 	for _, row := range rows {
 		if !f.fresh(row.RendererVersion, row.RenderedRole, row.RenderStamp) {
-			d, err := r.redraw(ctx, limit, f, row.RevisionID)
+			d, err := r.redraw(ctx, limit, f.freshness(), row.RevisionID)
 			if err != nil {
 				return nil, err
 			}
@@ -244,7 +267,7 @@ func (r *Reading) archiveYears(ctx, limit context.Context, f *readerFrame, rows 
 		title := row.Title
 		if title == "" {
 			if !f.fresh(row.RendererVersion, row.RenderedRole, row.RenderStamp) {
-				d, err := r.redraw(ctx, limit, f, row.RevisionID)
+				d, err := r.redraw(ctx, limit, f.freshness(), row.RevisionID)
 				if err != nil {
 					return nil, err
 				}
@@ -270,15 +293,15 @@ func (r *Reading) archiveYears(ctx, limit context.Context, f *readerFrame, rows 
 	return years, nil
 }
 
-// redraw returns the revision rev's render drawn again for f's page,
-// through the gate: the draw running for rev, else one started now. It
-// waits until limit ends, which is StaleRenderLimit after the request
-// began; past it, it is ErrRenderBusy, and the draw goes on for the
-// requests after. A render drawn for a trust other than the one f was read
-// for, as when the writer's role changed meanwhile, is never shown: it is
+// redraw returns the revision rev's render drawn again for a page that
+// shows renders fresh by fr, through the gate: the draw running for rev,
+// else one started now. It waits until limit ends, which is
+// StaleRenderLimit after the request began; past it, it is
+// ErrRenderBusy, and the draw goes on for the requests after. A render
+// drawn for a trust other than the one fr was read for, as when the writer's role changed meanwhile, is never shown: it is
 // ErrRenderBusy too, and the next request reads the role again. It is
 // ctx's error when the request itself ended.
-func (r *Reading) redraw(ctx, limit context.Context, f *readerFrame, rev int64) (drawnRender, error) {
+func (r *Reading) redraw(ctx, limit context.Context, fr freshness, rev int64) (drawnRender, error) {
 	if err := ctx.Err(); err != nil {
 		return drawnRender{}, err
 	}
@@ -294,7 +317,7 @@ func (r *Reading) redraw(ctx, limit context.Context, f *readerFrame, rev int64) 
 	if err != nil {
 		return drawnRender{}, busyOr(ctx, limit, err)
 	}
-	if !f.fresh(int64(render.CurrentVersion), d.cols.role, d.cols.stamp.String()) {
+	if !fr.fresh(int64(render.CurrentVersion), d.cols.role, d.cols.stamp.String()) {
 		return drawnRender{}, ErrRenderBusy
 	}
 	return d, nil

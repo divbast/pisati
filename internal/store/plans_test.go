@@ -129,6 +129,12 @@ var scansAllowed = map[string][]string{
 	"CountAccountsAndBlogs": {
 		"SCAN users USING COVERING INDEX users_by_invite", "SCAN blogs USING COVERING INDEX blogs_by_renderer",
 	},
+	// The reader and its feed walk every published post from the one that
+	// went public last, by posts_by_first_public, and drop what is not
+	// listed: the walk stops at the LIMIT, and the request's time limit
+	// bounds it where few posts are listed.
+	"ReaderPosts":     {"SCAN p USING INDEX posts_by_first_public"},
+	"ReaderFeedPosts": {"SCAN p USING INDEX posts_by_first_public"},
 }
 
 // TestCursorQueriesNeverSort: each query a rerender job walks its rows
@@ -196,6 +202,32 @@ func TestOldSlugsNeverSort(t *testing.T) {
 	for _, step := range planOf(t, s, "OldSlugsOfPost", query) {
 		if strings.Contains(step, "TEMP B-TREE") {
 			t.Errorf("OldSlugsOfPost sorts: %q", step)
+		}
+	}
+}
+
+// TestReadingWalksNeverSort: the reader and its feed walk every published
+// post in the order they went public, a blog's feed its own posts, and
+// the sitemap each public blog and its posts, each by an index, so that
+// none sorts every row it might read.
+func TestReadingWalksNeverSort(t *testing.T) {
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	for file, names := range map[string][]string{
+		"reader.sql":  {"ReaderPosts", "ReaderFeedPosts", "FeedPostsOfBlog"},
+		"sitemap.sql": {"SitemapEntries"},
+	} {
+		queries := queriesIn(t, file)
+		for _, name := range names {
+			query, ok := queries[name]
+			if !ok {
+				t.Errorf("%s holds no %s", file, name)
+				continue
+			}
+			for _, step := range planOf(t, s, name, query) {
+				if strings.Contains(step, "TEMP B-TREE") {
+					t.Errorf("%s sorts: %q", name, step)
+				}
+			}
 		}
 	}
 }

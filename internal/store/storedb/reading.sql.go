@@ -896,8 +896,8 @@ func (q *Queries) PublicPostByID(ctx context.Context, id int64) (PublicPostByIDR
 }
 
 const readingBlogByID = `-- name: ReadingBlogByID :one
-SELECT b.id, b.public_id, b.user_id, b.name, b.title, b.description, b.description_html, b.visibility, b.password_hash, b.format, b.lang, b.dir, b.time_zone, b.maths, b.signature, b.signature_html, b.description_needs_styles, b.signature_needs_styles, b.signature_frame_origins, b.signature_media_origins, b.accent_hue, b.width, b.scheme, b.verification_url, b.renderer_version, b.renderer_fingerprint, b.rendered_role, b.render_stamp, b.created_at, b.feed_content, b.changed_at, u.state AS writer_state, u.role AS writer_role, c.hash AS css_hash,
-    c.remote_fonts AS css_remote_fonts, c.rewritten_role AS css_role
+SELECT b.id, b.public_id, b.user_id, b.name, b.title, b.description, b.description_html, b.visibility, b.password_hash, b.format, b.lang, b.dir, b.time_zone, b.maths, b.signature, b.signature_html, b.description_needs_styles, b.signature_needs_styles, b.signature_frame_origins, b.signature_media_origins, b.accent_hue, b.width, b.scheme, b.verification_url, b.renderer_version, b.renderer_fingerprint, b.rendered_role, b.render_stamp, b.created_at, b.feed_content, b.changed_at, u.state AS writer_state, u.role AS writer_role, u.username AS writer_username,
+    c.hash AS css_hash, c.remote_fonts AS css_remote_fonts, c.rewritten_role AS css_role
 FROM blogs AS b
 CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
@@ -908,6 +908,7 @@ type ReadingBlogByIDRow struct {
 	Blog           Blog
 	WriterState    string
 	WriterRole     string
+	WriterUsername string
 	CssHash        sql.NullString
 	CssRemoteFonts sql.NullInt64
 	CssRole        sql.NullString
@@ -952,6 +953,7 @@ func (q *Queries) ReadingBlogByID(ctx context.Context, id int64) (ReadingBlogByI
 		&i.Blog.ChangedAt,
 		&i.WriterState,
 		&i.WriterRole,
+		&i.WriterUsername,
 		&i.CssHash,
 		&i.CssRemoteFonts,
 		&i.CssRole,
@@ -960,8 +962,8 @@ func (q *Queries) ReadingBlogByID(ctx context.Context, id int64) (ReadingBlogByI
 }
 
 const readingBlogNamed = `-- name: ReadingBlogNamed :one
-SELECT b.id, b.public_id, b.user_id, b.name, b.title, b.description, b.description_html, b.visibility, b.password_hash, b.format, b.lang, b.dir, b.time_zone, b.maths, b.signature, b.signature_html, b.description_needs_styles, b.signature_needs_styles, b.signature_frame_origins, b.signature_media_origins, b.accent_hue, b.width, b.scheme, b.verification_url, b.renderer_version, b.renderer_fingerprint, b.rendered_role, b.render_stamp, b.created_at, b.feed_content, b.changed_at, u.state AS writer_state, u.role AS writer_role, c.hash AS css_hash,
-    c.remote_fonts AS css_remote_fonts, c.rewritten_role AS css_role
+SELECT b.id, b.public_id, b.user_id, b.name, b.title, b.description, b.description_html, b.visibility, b.password_hash, b.format, b.lang, b.dir, b.time_zone, b.maths, b.signature, b.signature_html, b.description_needs_styles, b.signature_needs_styles, b.signature_frame_origins, b.signature_media_origins, b.accent_hue, b.width, b.scheme, b.verification_url, b.renderer_version, b.renderer_fingerprint, b.rendered_role, b.render_stamp, b.created_at, b.feed_content, b.changed_at, u.state AS writer_state, u.role AS writer_role, u.username AS writer_username,
+    c.hash AS css_hash, c.remote_fonts AS css_remote_fonts, c.rewritten_role AS css_role
 FROM blogs AS b
 CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
@@ -972,15 +974,16 @@ type ReadingBlogNamedRow struct {
 	Blog           Blog
 	WriterState    string
 	WriterRole     string
+	WriterUsername string
 	CssHash        sql.NullString
 	CssRemoteFonts sql.NullInt64
 	CssRole        sql.NullString
 }
 
 // ReadingBlogNamed returns the blog name as its readers' pages need it:
-// the blog, its writer's account's state and role, and its CSS file's
-// hash, whether that loads remote fonts, and the role it was rewritten
-// for, all NULL when it has no CSS row.
+// the blog, its writer's account's state, role and username, and its
+// CSS file's hash, whether that loads remote fonts, and the role it was
+// rewritten for, all NULL when it has no CSS row.
 func (q *Queries) ReadingBlogNamed(ctx context.Context, name string) (ReadingBlogNamedRow, error) {
 	row := q.db.QueryRowContext(ctx, readingBlogNamed, name)
 	var i ReadingBlogNamedRow
@@ -1018,6 +1021,7 @@ func (q *Queries) ReadingBlogNamed(ctx context.Context, name string) (ReadingBlo
 		&i.Blog.ChangedAt,
 		&i.WriterState,
 		&i.WriterRole,
+		&i.WriterUsername,
 		&i.CssHash,
 		&i.CssRemoteFonts,
 		&i.CssRole,

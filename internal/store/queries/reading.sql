@@ -1,10 +1,10 @@
 -- name: ReadingBlogNamed :one
 -- ReadingBlogNamed returns the blog name as its readers' pages need it:
--- the blog, its writer's account's state and role, and its CSS file's
--- hash, whether that loads remote fonts, and the role it was rewritten
--- for, all NULL when it has no CSS row.
-SELECT sqlc.embed(b), u.state AS writer_state, u.role AS writer_role, c.hash AS css_hash,
-    c.remote_fonts AS css_remote_fonts, c.rewritten_role AS css_role
+-- the blog, its writer's account's state, role and username, and its
+-- CSS file's hash, whether that loads remote fonts, and the role it was
+-- rewritten for, all NULL when it has no CSS row.
+SELECT sqlc.embed(b), u.state AS writer_state, u.role AS writer_role, u.username AS writer_username,
+    c.hash AS css_hash, c.remote_fonts AS css_remote_fonts, c.rewritten_role AS css_role
 FROM blogs AS b
 CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
@@ -13,8 +13,8 @@ WHERE b.name = ?;
 -- name: ReadingBlogByID :one
 -- ReadingBlogByID returns what ReadingBlogNamed does, of the blog id:
 -- the blog a post moved to, from an old address.
-SELECT sqlc.embed(b), u.state AS writer_state, u.role AS writer_role, c.hash AS css_hash,
-    c.remote_fonts AS css_remote_fonts, c.rewritten_role AS css_role
+SELECT sqlc.embed(b), u.state AS writer_state, u.role AS writer_role, u.username AS writer_username,
+    c.hash AS css_hash, c.remote_fonts AS css_remote_fonts, c.rewritten_role AS css_role
 FROM blogs AS b
 CROSS JOIN users AS u ON u.id = b.user_id
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
