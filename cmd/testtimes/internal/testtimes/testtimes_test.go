@@ -68,6 +68,15 @@ func TestExitsOneOnAFailedTest(t *testing.T) {
 	}
 }
 
+// TestPrintsTheOutputOfACutOffRun checks that the output of a failed
+// test is printed even when its package never reported.
+func TestPrintsTheOutputOfACutOffRun(t *testing.T) {
+	_, stdout, _ := run(t, "cut-off.txt")
+	if want := "    bad_test.go:7: got 1, want 2\n"; !strings.Contains(stdout, want) {
+		t.Errorf("stdout lacks %q:\n%s", want, stdout)
+	}
+}
+
 // TestExitsOneOnABuildFailure checks that a package that fails to build,
 // with no test event, fails the run and shows why.
 func TestExitsOneOnABuildFailure(t *testing.T) {

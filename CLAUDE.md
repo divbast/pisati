@@ -10,7 +10,8 @@ read-only root filesystem as a non-root user. Nothing is published to
 ghcr.io yet. The divbast organisation's settings, rulesets and Renovate
 wiring live in `divbast/infra`.
 
-- Run `just fast` and `just static` before every commit, and `just ci` and `just slow` before every push.
+- Run `just fast` and `just static` before every commit. Run `just ci` and
+  `just slow` before every push.
 - Tests are in two groups. The fast group is every Go test not marked
   `testtier.Slow`, run with `-short`, and the front end's unit tests; the
   slow group is the marked Go tests (a second or more, or one that runs
