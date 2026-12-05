@@ -210,6 +210,7 @@ func indexHits(t *testing.T, state, word string) (words, trigram int) {
 // search of either index with no index rebuilt: the indexes are in the
 // backup, as they were, and the versions they were made with.
 func TestBackupCarriesTheIndexes(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s := newSite(t)
 	s.mustRun(t, "migrate")

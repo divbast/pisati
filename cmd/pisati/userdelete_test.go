@@ -9,6 +9,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/logtest"
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/tokenizer"
 )
 
@@ -24,6 +25,7 @@ const accountDeleted = "account deleted at once, with everything it held. Its us
 // first, and a name no account has is refused as pisati user show
 // refuses it; each refusal deletes nothing.
 func TestUserDeleteCommand(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
@@ -68,6 +70,7 @@ func TestUserDeleteCommand(t *testing.T) {
 // once, and deletes nothing. A database no serve has indexed yet, as one
 // pisati migrate just made, holds no document, and deletes as before.
 func TestUserDeleteWaitsForTheIndex(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)

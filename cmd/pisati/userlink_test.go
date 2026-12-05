@@ -100,6 +100,7 @@ func TestUserCreatePrintsLink(t *testing.T) {
 }
 
 func TestUserCreateRefuses(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	s.mustRun(t, "user", "create", "olga", "--role", "owner")
