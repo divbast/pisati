@@ -99,7 +99,8 @@ func NewReading(d ReadingDeps) (*Reading, error) {
 	group := &draws{}
 	return &Reading{
 		store: d.Store, renderer: d.Renderer, unlocks: d.Unlocks, zones: d.Zones, started: d.Started.UTC(),
-		group: group, gate: newOnceFor[drawnRender](group), texts: newOnceFor[struct{}](group),
+		group: group, gate: newOnceFor[drawnRender](group, d.Renderer.log, "revision"),
+		texts: newOnceFor[struct{}](group, d.Renderer.log, "blog"),
 	}, nil
 }
 

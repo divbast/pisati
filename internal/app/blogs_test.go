@@ -35,8 +35,10 @@ type blogWorld struct {
 	jobs     *queuedJobs
 	blogLogs *logBuffer
 	// blogRenderer is the Renderer blogs draws with, which a post world
-	// shares rather than compile a second maths engine.
+	// shares rather than compile a second maths engine, and rendererLogs
+	// what it logs.
 	blogRenderer *app.Renderer
+	rendererLogs *logBuffer
 }
 
 func newBlogWorld(t *testing.T) *blogWorld {
@@ -49,8 +51,8 @@ func newBlogWorld(t *testing.T) *blogWorld {
 func newBlogWorldIn(t *testing.T, m site.Mode) *blogWorld {
 	t.Helper()
 	w := &blogWorld{signupWorld: newSignupWorld(t), jobs: &queuedJobs{}, blogLogs: &logBuffer{}}
-	r, _ := newRendererIn(t, w.s, testFingerprint(), testEngineOptions(), m)
-	w.blogRenderer = r
+	r, logs := newRendererIn(t, w.s, testFingerprint(), testEngineOptions(), m)
+	w.blogRenderer, w.rendererLogs = r, logs
 	var err error
 	if w.blogs, err = app.NewBlogs(app.BlogsDeps{
 		Store: w.s, Renderer: r, Hasher: w.verifier, Jobs: w.jobs, Zones: time.LoadLocation, Clock: w.now,

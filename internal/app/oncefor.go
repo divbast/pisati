@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"sync"
 )
 
@@ -64,26 +66,34 @@ func (d *draws) close(ctx context.Context) error {
 // onceFor is a gate a reader's request draws something stale again
 // through, one T for each key: the first caller for a key starts its
 // draw, in the group, and the callers that ask for the key meanwhile wait
-// for that draw and share what it made, rather than draw it each. Its
-// zero value is not ready: newOnceFor makes one.
+// for that draw and share what it made, rather than draw it each. A draw
+// that fails once no caller is left waiting is logged, as no caller can
+// handle it. Its zero value is not ready: newOnceFor makes one.
 type onceFor[T any] struct {
 	group *draws
-	mu    sync.Mutex
+	log   *slog.Logger
+	// keyName names what a key is, in a log record: a revision or a blog.
+	keyName string
+	mu      sync.Mutex
 	// calls holds the draw running for each key until it ends.
 	calls map[int64]*drawCall[T]
 }
 
-// drawCall is one draw: done is closed once val and err are set.
+// drawCall is one draw: done is closed once val and err are set. waiters
+// is how many callers still wait for it; one that stops waiting at its
+// limit leaves.
 type drawCall[T any] struct {
-	done chan struct{}
-	val  T
-	err  error
+	done    chan struct{}
+	val     T
+	err     error
+	waiters int
 }
 
 // newOnceFor returns a gate with no draw running, whose draws run in
-// group.
-func newOnceFor[T any](group *draws) *onceFor[T] {
-	return &onceFor[T]{group: group, calls: map[int64]*drawCall[T]{}}
+// group, and whose failures no caller waits for are logged to log, each
+// naming its key as keyName.
+func newOnceFor[T any](group *draws, log *slog.Logger, keyName string) *onceFor[T] {
+	return &onceFor[T]{group: group, log: log, keyName: keyName, calls: map[int64]*drawCall[T]{}}
 }
 
 // do returns what draw makes for key: started now, when no draw of key
@@ -105,27 +115,43 @@ func (o *onceFor[T]) do(limit context.Context, key int64, draw func() (T, error)
 			return zero, errDrawsClosed
 		}
 	}
+	c.waiters++
 	o.mu.Unlock()
 	select {
 	case <-c.done:
 		return c.val, c.err
 	case <-limit.Done():
+	}
+	// A draw ends under the lock, so either it has ended, and this caller
+	// takes its answer, or it sees this caller gone.
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	select {
+	case <-c.done:
+		return c.val, c.err
+	default:
+		c.waiters--
 		return zero, limit.Err()
 	}
 }
 
 // run draws c for key, on the group's goroutine, and ends it: a panic,
 // a bug, is recovered here, at the top of the goroutine, and given to
-// the callers as an error.
+// the callers as an error that keeps its stack. A failure with no caller
+// left waiting is logged, naming the key alone.
 func (o *onceFor[T]) run(key int64, c *drawCall[T], draw func() (T, error)) {
 	defer func() {
 		if p := recover(); p != nil {
-			c.err = fmt.Errorf("%w: %v", errDrawAbandoned, p)
+			c.err = fmt.Errorf("%w: %v\n%s", errDrawAbandoned, p, debug.Stack())
 		}
 		o.mu.Lock()
 		delete(o.calls, key)
-		o.mu.Unlock()
+		unseen := c.waiters == 0
 		close(c.done)
+		o.mu.Unlock()
+		if unseen && c.err != nil {
+			o.log.Error("a draw no reader waited for failed", o.keyName, key, "error", c.err)
+		}
 	}()
 	c.val, c.err = draw()
 }
