@@ -8,7 +8,8 @@
 // [Tokens] folds text before it cuts it: NFKC, which folds full-width and
 // half-width forms, then full case folding, then NFKC again, then the
 // removal of the marks [IgnoredMarks] names, the tatweel, variation
-// selectors and the Hangul fillers. It cuts on the folded text, and gives
+// selectors and the Hangul fillers, then NFKC once more, so that runes a
+// removed one kept apart compose. It cuts on the folded text, and gives
 // each token the byte offsets of the original characters it came from,
 // so that a highlight marks what the reader wrote. It has no stop words and no stemming.
 //

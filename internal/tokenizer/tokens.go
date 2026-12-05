@@ -7,13 +7,14 @@ import (
 	"unicode"
 
 	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
 	// Version names the rules by which text becomes tokens. It changes
 	// with any change to what Tokens yields, and an index built by
 	// another version must be built again.
-	Version = 3
+	Version = 4
 	// Name is the name FTS5 knows the tokenizer by.
 	Name = "pisati"
 	// MaxTokenRunes is the most runes a token holds: a longer word is cut
@@ -64,8 +65,10 @@ const (
 //
 //   - invalid UTF-8 ends a token and is skipped;
 //   - the text is folded: NFKC, full case folding, NFKC again, then the
-//     marks IgnoredMarks names, the tatweel and every variation selector
-//     are removed. The rules below read the folded runes;
+//     marks IgnoredMarks names, the tatweel, every variation selector
+//     and the Hangul fillers are removed, and what is left is NFKC once
+//     more, so that runes a removed one kept apart compose. The rules
+//     below read the folded runes;
 //   - a mark belongs to the letter or digit before it. After a CJK rune
 //     or a digit it is dropped, and with neither a letter nor a digit
 //     before it, it is never a token;
@@ -112,6 +115,12 @@ type cutter struct {
 	prev, last       rune
 	prevStart        int
 	cjkStart, cjkEnd int
+
+	// dirty is whether folding has removed a rune since the word's last
+	// cluster, or the CJK run's last rune, began: what follows may then
+	// compose with it, as NFKC could not while the removed rune stood
+	// between them.
+	dirty bool
 }
 
 // rune reads the folded rune r, which came from [start, end) of the text.
@@ -143,10 +152,19 @@ func (c *cutter) rune(r rune, start, end int) error {
 func (c *cutter) mark(r rune, start, end int) error {
 	switch {
 	case c.run > 0:
+		if c.dirty {
+			c.composeCJK(r)
+		}
 		c.cjkEnd = end
 		return nil
 	case len(c.word) > 0 && !unicode.Is(unicode.Nd, c.word[len(c.word)-1]):
-		return c.wordRune(r, start, end, true)
+		if err := c.wordRune(r, start, end, true); err != nil {
+			return err
+		}
+		if c.dirty {
+			c.recompose()
+		}
+		return nil
 	default:
 		c.dropped(end)
 		return nil
@@ -159,10 +177,30 @@ func (c *cutter) mark(r rune, start, end int) error {
 func (c *cutter) dropped(end int) {
 	switch {
 	case c.run > 0:
-		c.cjkEnd = end
+		c.cjkEnd, c.dirty = end, true
 	case len(c.word) > 0:
-		c.wordEnd = end
+		c.wordEnd, c.dirty = end, true
 	}
+}
+
+// composeCJK composes the CJK run's last rune with r, after a removed
+// rune, and reports whether the two made one rune.
+func (c *cutter) composeCJK(r rune) bool {
+	composed := []rune(norm.NFKC.String(string([]rune{c.last, r})))
+	if len(composed) != 1 {
+		return false
+	}
+	c.last = composed[0]
+	return true
+}
+
+// recompose normalises the word's last cluster again, after a removed
+// rune, so that a mark that followed it composes with the base, and the
+// marks stand in their canonical order. Each part of the cluster is NFKC
+// already, so this never makes it longer.
+func (c *cutter) recompose() {
+	cluster := norm.NFKC.String(string(c.word[c.cluster:]))
+	c.word = append(c.word[:c.cluster], []rune(cluster)...)
 }
 
 // wordRune adds r to the word being read. A word of MaxTokenRunes is cut
@@ -180,6 +218,13 @@ func (c *cutter) wordRune(r rune, start, end int, mark bool) error {
 				return err
 			}
 		case !fresh && mark:
+			// A cluster of MaxTokenRunes takes no more marks, but one
+			// that composes with it changes no length.
+			if c.dirty {
+				if composed := []rune(norm.NFKC.String(string(c.word[c.cluster:]) + string(r))); len(composed) <= len(c.word)-c.cluster {
+					c.word = append(c.word[:c.cluster], composed...)
+				}
+			}
 			c.wordEnd = end
 			return nil
 		default:
@@ -194,6 +239,7 @@ func (c *cutter) wordRune(r rune, start, end int, mark bool) error {
 	}
 	if fresh {
 		c.cluster, c.clusterStart, c.beforeCluster = len(c.word), start, c.wordEnd
+		c.dirty = false
 	}
 	c.word = append(c.word, r)
 	c.wordEnd, c.lastStart = end, start
@@ -214,7 +260,7 @@ func (c *cutter) endWord() error {
 		return nil
 	}
 	tok := Token{Text: string(c.word), Start: c.wordStart, End: c.wordEnd}
-	c.word = c.word[:0]
+	c.word, c.dirty = c.word[:0], false
 	return c.yield(tok)
 }
 
@@ -222,6 +268,12 @@ func (c *cutter) endWord() error {
 // yielding the tokens that end with the rune before it, whose end is now
 // known: the pair it ends, then, in a document, the rune itself.
 func (c *cutter) cjkRune(r rune, start, end int) error {
+	// Hangul jamo a removed rune kept apart compose into a syllable.
+	if c.run > 0 && c.dirty && c.composeCJK(r) {
+		c.cjkEnd = end
+		return nil
+	}
+	c.dirty = false
 	if c.run > 0 {
 		if err := c.pair(c.run); err != nil {
 			return err
@@ -268,6 +320,7 @@ func (c *cutter) endRun() error {
 	if n == 0 {
 		return nil
 	}
+	c.dirty = false
 	if err := c.pair(n); err != nil {
 		return err
 	}

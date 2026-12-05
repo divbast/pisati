@@ -78,8 +78,15 @@ var tableRows = map[string]struct {
 	"a hangul filler in a run": {"\uac00\u3164\ub098", []tokenizer.Token{
 		own("\uac00", 0, 6), same("\uac00\ub098", 0, 9), own("\ub098", 6, 9),
 	}},
-	"a voiced mark that composes": {"\u30ab\u3099", []tokenizer.Token{own("\u30ac", 0, 6)}},
-	"a voiced mark that does not": {"\u30a2\u3099", []tokenizer.Token{own("\u30a2", 0, 6)}},
+	// What is left once a rune is removed is normalised again, so a mark
+	// a tatweel or a variation selector kept apart composes with the
+	// letter before it, as it would have with nothing between them.
+	"a hamza across a tatweel":            {"\u0627\u0640\u0654", []tokenizer.Token{own("\u0623", 0, 6)}},
+	"a hamza across a variation selector": {"\u0627\ufe00\u0654", []tokenizer.Token{own("\u0623", 0, 7)}},
+	"a voiced mark across a tatweel":      {"\u30ab\u0640\u3099", []tokenizer.Token{own("\u30ac", 0, 8)}},
+	"hangul jamo across a tatweel":        {"\u1100\u0640\u1161", []tokenizer.Token{own("\uac00", 0, 8)}},
+	"a voiced mark that composes":         {"\u30ab\u3099", []tokenizer.Token{own("\u30ac", 0, 6)}},
+	"a voiced mark that does not":         {"\u30a2\u3099", []tokenizer.Token{own("\u30a2", 0, 6)}},
 	"a voiced mark inside a run": {"\u30a2\u3099\u30a2", []tokenizer.Token{
 		own("\u30a2", 0, 6), same("\u30a2\u30a2", 0, 9), own("\u30a2", 6, 9),
 	}},

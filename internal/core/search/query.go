@@ -183,18 +183,28 @@ func hangulFiller(r rune) bool {
 }
 
 // indexable reports whether the words index can hold a token of text: it
-// folds text as the tokenizer does, NFKC, full case folding, then NFKC
-// again, and looks for what the tokenizer makes its tokens of: a letter
-// or a decimal digit, the tatweel and the Hangul fillers aside, or a
-// character of the Han, Hiragana, Katakana or Hangul script that is not
-// a mark, as a CJK radical or a Hangzhou numeral is. The core cannot import the tokenizer,
-// so the store's tests hold the two to the same answer for every
-// character.
+// folds text as the tokenizer does, NFKC, full case folding, NFKC again,
+// the removal of the tatweel, the variation selectors and the Hangul
+// fillers, then NFKC once more, and looks for what the tokenizer makes
+// its tokens of: a letter or a decimal digit, or a character of the Han,
+// Hiragana, Katakana or Hangul script that is not a mark, as a CJK
+// radical or a Hangzhou numeral is. The core cannot import the
+// tokenizer, so the store's tests hold the two to the same answer for
+// every character.
 func indexable(text string) bool {
 	folded := norm.NFKC.String(cases.Fold().String(norm.NFKC.String(text)))
+	// The marks the tokenizer removes too are left in: a mark is never
+	// what this looks for, and removing one composes nothing a letter
+	// was not already.
+	folded = norm.NFKC.String(strings.Map(func(r rune) rune {
+		if r == tatweel || unicode.Is(unicode.Variation_Selector, r) || hangulFiller(r) {
+			return -1
+		}
+		return r
+	}, folded))
 	return strings.ContainsFunc(folded, func(r rune) bool {
 		switch {
-		case r == tatweel, unicode.Is(unicode.M, r), hangulFiller(r):
+		case unicode.Is(unicode.M, r):
 			return false
 		default:
 			return unicode.In(r, unicode.L, unicode.Nd, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
