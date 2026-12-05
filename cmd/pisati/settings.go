@@ -24,7 +24,7 @@ import (
 // settingsCmd is pisati settings.
 type settingsCmd struct {
 	Show   settingsShowCmd   `cmd:"" help:"Show the site's settings."`
-	Set    settingsSetCmd    `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open), invites (admins or everyone), blogs-per-account (a whole number from 1 to 10), default-visibility (public, unlisted or private), site-name (one line of 1 to 60 characters), site-description (one line of at most 200 characters), reader, chorus or members-only (on or off). Chorus needs the reader. The change applies at once, also to a pisati serve that runs. site.mode is set in the file, not here."`
+	Set    settingsSetCmd    `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open), invites (admins or everyone), blogs-per-account (a whole number from 1 to 10), default-visibility (public, unlisted or private), site-name (one line of 1 to 60 characters), site-description (one line of at most 200 characters), reader, chorus or members-only (on or off). Chorus needs the reader. The change applies at once, also to a pisati serve that runs. site.mode is set in the file or by PISATI_SITE_MODE."`
 	Add    settingsAddCmd    `cmd:"" help:"Add a host to embed-hosts, the hosts whose frames and media the posts of users may embed. Posts are drawn again with the new list."`
 	Remove settingsRemoveCmd `cmd:"" help:"Remove a host from embed-hosts. Posts are drawn again with the new list."`
 }
@@ -289,6 +289,9 @@ func cutRefused(v string) string {
 // only the file or the environment sets.
 const modeSetting = "site.mode"
 
+// modeVariable is the variable that sets site.mode, over the file.
+const modeVariable = "PISATI_SITE_MODE"
+
 // hostList returns list as pisati settings writes it: the hosts in
 // order, separated by commas.
 func hostList(list render.EmbedHosts) string {
@@ -301,7 +304,9 @@ func hostList(list render.EmbedHosts) string {
 }
 
 // Run writes each setting, one a line, as name: value, then the site's
-// mode, saying it is set in the file, and the embed hosts last.
+// mode, saying where it is set: by PISATI_SITE_MODE when that is set, as
+// it overrides the file, and in the file otherwise; and the embed hosts
+// last.
 func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
 		s, err := readSettings(ctx, st.settings)
@@ -317,7 +322,11 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 				return err
 			}
 		}
-		if _, err := fmt.Fprintf(h.Stdout, "%s: %s (set in the file)\n", modeSetting, st.mode); err != nil {
+		source := "set in the file"
+		if _, ok := h.Lookup(modeVariable); ok {
+			source = "set by " + modeVariable
+		}
+		if _, err := fmt.Fprintf(h.Stdout, "%s: %s (%s)\n", modeSetting, st.mode, source); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintf(h.Stdout, "%s: %s\n", embedHosts, hostList(hosts))

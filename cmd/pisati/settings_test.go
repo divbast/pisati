@@ -4,6 +4,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -216,7 +218,20 @@ func TestSettingsSetSite(t *testing.T) {
 		"the reader lists many blogs. Set site.mode to multi and restart Pisati to use it.")
 	wantSaid(t, s.run(t, "settings", "show"), strings.Replace(strings.Replace(starterShow, starterSite,
 		"site-name: Our notes\nsite-description: What we write\nreader: off\nchorus: off\nmembers-only: off\n", 1),
-		"site.mode: multi", "site.mode: single", 1))
+		"site.mode: multi (set in the file)", "site.mode: single (set by PISATI_SITE_MODE)", 1))
 	wantRefused(t, s.run(t, "settings", "set", "site.mode", "multi"),
 		`pisati: there is no setting named "site.mode". The settings are `+settingsListed+`.`)
+	// Set in the file, show says so.
+	delete(s.env, "PISATI_SITE_MODE")
+	if err := os.WriteFile(filepath.Join(s.env["CONFIGURATION_DIRECTORY"], "pisati.toml"),
+		[]byte("[site]\nmode = \"single\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.mustRun(t, "settings", "show"); !strings.Contains(r.stdout, "site.mode: single (set in the file)\n") {
+		t.Errorf("show with site.mode in the file says:\n%s", r.stdout)
+	}
+	help := strings.Join(strings.Fields(s.mustRun(t, "settings", "set", "--help").stdout), " ")
+	if strings.Contains(help, "not here") || !strings.Contains(help, "site.mode is set in the file or by PISATI_SITE_MODE.") {
+		t.Errorf("the help of settings set does not say where site.mode is set:\n%s", help)
+	}
 }
