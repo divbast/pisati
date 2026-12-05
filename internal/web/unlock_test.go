@@ -143,6 +143,9 @@ func TestUnlockFormCarriesOnlyANextInsideTheBlog(t *testing.T) {
 		"/other-blog/":   "",
 		"/account":       "",
 		"https://x.test": "",
+		// A feed is for a feed reader, which never comes through the form.
+		"/uma/feed/atom":          "",
+		"/uma/tag/rain/feed/atom": "",
 	} {
 		_, doc := p.page("/uma/unlock?next="+url.QueryEscape(next), http.StatusOK)
 		var got string
@@ -182,8 +185,10 @@ func TestRightPasswordSetsTheCookieAndGoesBack(t *testing.T) {
 	if want := start.Add(app.UnlockLifetime); !c.Expires.Equal(want) {
 		t.Errorf("the cookie expires at %v, want %v", c.Expires, want)
 	}
-	if want := int(app.UnlockLifetime / time.Second); c.MaxAge != want {
-		t.Errorf("the cookie's Max-Age is %d, want %d", c.MaxAge, want)
+	// Expires alone says when the cookie ends, so that no second figure
+	// can drift from the unlock's own.
+	if c.MaxAge != 0 {
+		t.Errorf("the cookie's Max-Age is %d, want none", c.MaxAge)
 	}
 	if len(c.Value) != 43 {
 		t.Errorf("the cookie's value has %d characters, want a 43-character token", len(c.Value))

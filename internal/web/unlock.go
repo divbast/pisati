@@ -40,7 +40,10 @@ type unlockView struct {
 // blog's home for a blog the reader may read already; the sign-in page
 // on a members-only site for a visitor with no session; and the 404 page
 // for a blog that is missing, private, or not a password blog. No cache
-// keeps any of them.
+// keeps the form or the redirects. The 404 is the ordinary one, which a
+// cache may keep as it keeps any 404, on purpose: a private blog's answer
+// is then the same as a missing blog's, so it does not say the blog is
+// there.
 func (s *Site) unlockForm(w http.ResponseWriter, r *http.Request, a address.Unlock) {
 	name, err := s.read.Unlock(r.Context(), s.asking(r, a.Blog), a.Blog)
 	if m, ok := errors.AsType[*app.Moved](err); ok {
@@ -134,7 +137,8 @@ func (s *Site) unlockPost(w http.ResponseWriter, r *http.Request) {
 // unlockCookie returns the cookie that holds the browser's unlock u of
 // the blog named b: HttpOnly, SameSite=Lax, Path=/, with no Domain, and
 // Secure and __Host- prefixed over https (unlockCookieName), expiring
-// with the unlock.
+// with the unlock: its Expires alone, with no Max-Age, so that the two
+// cannot say different times.
 func (s *Site) unlockCookie(b blog.Name, u *app.Unlocked) *http.Cookie {
 	//nolint:gosec // G124: Secure is false only for a plain-http base URL, which config.ParseBaseURL allows on localhost alone, for development, where Safari refuses a Secure cookie.
 	return &http.Cookie{
@@ -142,7 +146,6 @@ func (s *Site) unlockCookie(b blog.Name, u *app.Unlocked) *http.Cookie {
 		Value:    u.Token.Reveal(),
 		Path:     "/",
 		Expires:  u.Expires,
-		MaxAge:   int(app.UnlockLifetime / time.Second),
 		Secure:   s.secure,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
@@ -151,10 +154,11 @@ func (s *Site) unlockCookie(b blog.Name, u *app.Unlocked) *http.Cookie {
 
 // nextInBlog returns raw as the page to send a reader back to once they
 // have unlocked the blog named b, and whether it is one: a path
-// parseLocalPath takes that is a page, a post, a tag, the archive, the
-// search or a feed of that blog, a query kept, and no other address of
-// the site, as the blog's own unlock form, another blog or an account
-// page, for which the caller goes to the blog's home.
+// parseLocalPath takes that is a page, a post, a tag, the archive or the
+// search of that blog, a query kept, and no other address of the site,
+// as the blog's own unlock form, its feeds, which a feed reader asks for
+// and never through the form, another blog or an account page, for which
+// the caller goes to the blog's home.
 func (s *Site) nextInBlog(raw string, b blog.Name) (localPath, bool) {
 	p, ok := parseLocalPath(raw)
 	if !ok {
@@ -182,9 +186,7 @@ func (s *Site) nextInBlog(raw string, b blog.Name) (localPath, bool) {
 		in = a.Blog
 	case address.BlogSearch:
 		in = a.Blog
-	case address.BlogFeed:
-		in = a.Blog
-	case address.Root, address.Unlock, address.Reader, address.ReaderFeed, address.ReaderSearch, address.Sitemap,
+	case address.Root, address.Unlock, address.BlogFeed, address.Reader, address.ReaderFeed, address.ReaderSearch, address.Sitemap,
 		address.Robots, address.Redirect:
 		return localPath{}, false
 	}
