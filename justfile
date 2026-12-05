@@ -213,11 +213,14 @@ fast:
     set -o pipefail; go test -short -race -shuffle=on -vet=off -count=1 -json ./... | go run ./cmd/testtimes
     pnpm exec vp test
 
-# The checks, which run no test: every Go gate, then the front end's
-# checks.
+# The checks that run no test: the compiler, Go lint and the front end's
+# checks, then reuse lint. reuse-lint comes from divbast/ci, so it is
+# called from the body, never as a dependency, and the justfile still
+# parses before .ci exists.
 
-# Run every check that tests nothing: the Go gates and the front end's checks
+# Run the compiler, Go lint, the front end's checks and reuse lint
 static: go-gates fe-static
+    {{ just_executable() }} reuse-lint
 
 # The acceptance module is all tests, so govulncheck sees its code only
 # with -test.
@@ -614,6 +617,6 @@ slow TIME="30s":
 lint:
     {{ just_executable() }} ci-fresh actions-check workflow-audit actionlint shell-lint generate-check go-gates go-unit coverage vuln secrets fe-check reuse-lint app-lint
 
-# Every gate. Run before committing
+# Every gate. Run before pushing
 ci:
     {{ just_executable() }} lint test archive scan
