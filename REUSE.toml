@@ -88,6 +88,14 @@ precedence = "override"
 SPDX-FileCopyrightText = "2012-2014 B. Jackowski, P. Strzelczyk and P. Pianowski (on behalf of TeX Users Groups)"
 SPDX-License-Identifier = "LicenseRef-GUST-Font-License AND LPPL-1.3c+"
 
+# The go test -json streams cmd/testtimes' tests read: each is recorded
+# output, whose lines must be exactly what go test writes, so none can
+# carry a header.
+[[annotations]]
+path = "cmd/testtimes/internal/testtimes/testdata/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
 # The render core's golden files: each Markdown source is the exact text
 # rendered, and each .html.golden is compared byte for byte with what
 # Render gives, so neither can carry a header; so is each .css.golden with
@@ -99,6 +107,33 @@ path = [
   "internal/core/render/testdata/css/*.css.golden",
   "internal/core/render/testdata/fuzz/**",
 ]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The feed and sitemap cores' golden documents, which their tests compare
+# byte for byte with what the writers give: a header would be a comment
+# the writers never write.
+[[annotations]]
+path = ["internal/core/feed/testdata/*.golden.xml", "internal/core/sitemap/testdata/*.golden.xml"]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The tokenizer's fuzz inputs, which Go's fuzzer writes in a fixed
+# format with no comment syntax.
+[[annotations]]
+path = "internal/tokenizer/testdata/fuzz/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The search core's fuzz inputs, in the same fixed format.
+[[annotations]]
+path = "internal/core/search/testdata/fuzz/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The web package's fuzz inputs, in the same fixed format.
+[[annotations]]
+path = "internal/web/testdata/fuzz/**"
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 

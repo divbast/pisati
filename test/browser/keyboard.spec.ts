@@ -7,25 +7,33 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { expect, expectScreenshot, test } from "./fixtures.ts";
-import { expectFocusOrder, header, nextKey } from "./focus.ts";
+import { expectFocusOrder, header, nextKey, readingFooter, readingHeader } from "./focus.ts";
 
-/** A page, and what its main content holds that focus reaches, in order. */
+/**
+ * A page, and the stops focus reaches on it, in order: its header, what
+ * its main content holds, and its footer.
+ */
 interface Ordered {
   readonly name: string;
   readonly path: string;
-  readonly content: (page: Page) => Locator[];
+  readonly stops: (page: Page) => Locator[];
 }
 
 const ordered: readonly Ordered[] = [
   {
     name: "home",
     path: "/",
-    content: (page) => [page.getByRole("link", { name: "Sign in" })],
+    stops: (page) => [
+      ...readingHeader(page),
+      page.getByRole("link", { name: "Sign in" }),
+      readingFooter(page),
+    ],
   },
   {
     name: "sign-in",
     path: "/login",
-    content: (page) => [
+    stops: (page) => [
+      ...header(page),
       page.getByLabel("Username"),
       page.getByLabel("Password"),
       page.getByRole("button", { name: "Sign in" }),
@@ -34,17 +42,21 @@ const ordered: readonly Ordered[] = [
   {
     name: "not-found",
     path: "/no-page-here",
-    content: (page) => [page.getByRole("link", { name: "Go to the home page" })],
+    stops: (page) => [
+      ...readingHeader(page),
+      page.getByRole("link", { name: "Go to the home page" }),
+      readingFooter(page),
+    ],
   },
 ];
 
-for (const { name, path, content } of ordered) {
+for (const { name, path, stops } of ordered) {
   test(`focus moves through the ${name} page in reading order, and back`, async ({
     page,
     browserName,
   }) => {
     await page.goto(path);
-    const order = [...header(page), ...content(page)];
+    const order = stops(page);
     const key = nextKey(browserName);
     await expectFocusOrder(page, key, order);
     await expectFocusOrder(page, `Shift+${key}`, order.toReversed().slice(1));
@@ -72,13 +84,15 @@ test("the theme buttons work from the keyboard", async ({ page, browserName }) =
   const dark = page.getByRole("button", { name: "Dark" });
   const light = page.getByRole("button", { name: "Light" });
   const key = nextKey(browserName);
-  await expectFocusOrder(page, key, header(page).slice(0, 4));
+  await expectFocusOrder(page, key, readingHeader(page).slice(0, 3));
   await expect(dark).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(dark).toHaveAttribute("aria-pressed", "true");
 
-  await page.keyboard.press(`Shift+${key}`);
+  // The theme form is a plain form on a reading page: the press sends
+  // it, and the page comes back in the new theme, with focus at its start.
+  await expectFocusOrder(page, key, readingHeader(page).slice(0, 2));
   await expect(light).toBeFocused();
   await page.keyboard.press("Space");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");

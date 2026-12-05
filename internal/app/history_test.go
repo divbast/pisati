@@ -13,6 +13,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // wantNotFound fails the test unless err is an *app.NotFound.
@@ -79,6 +80,7 @@ func TestHistory(t *testing.T) {
 // working copy's, with the revision and the post's version; a number the
 // post has no revision of, and another account's post, are not found.
 func TestCompareRevision(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -168,6 +170,7 @@ func TestRestore(t *testing.T) {
 // from is stale, holding the working copy saved meanwhile, and writes
 // nothing.
 func TestRestoreStale(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)

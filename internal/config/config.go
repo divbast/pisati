@@ -26,6 +26,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/divbast/pisati/internal/core/site"
 )
 
 // The conditions Load's errors report. Each error Load returns names the
@@ -97,7 +99,45 @@ type Config struct {
 	Setup     Setup
 	OIDC      OIDC
 	Auth      Auth
+	Site      Site
 	Dev       Dev
+}
+
+// Site is how the site is shaped.
+type Site struct {
+	// Mode is whether the site serves many accounts or one: multi, the
+	// zero Mode, by default.
+	Mode site.Mode
+	// ModeFrom is where Mode was given.
+	ModeFrom Given
+}
+
+// Given is where a setting's value comes from: the last of the sources
+// Load reads that gives it. The zero Given is GivenByDefault.
+type Given uint8
+
+// The sources of a setting, in the order each overrides the one before.
+const (
+	// GivenByDefault is the built-in default: no file and no variable gives
+	// the setting.
+	GivenByDefault Given = iota
+	// GivenInFile is pisati.toml or a file of pisati.toml.d.
+	GivenInFile
+	// GivenByEnv is the setting's PISATI_ variable.
+	GivenByEnv
+)
+
+// String returns g's name: default, file or environment.
+func (g Given) String() string {
+	switch g {
+	case GivenByDefault:
+		return "default"
+	case GivenInFile:
+		return "file"
+	case GivenByEnv:
+		return "environment"
+	}
+	return "Given(" + strconv.Itoa(int(g)) + ")"
 }
 
 // Server is how Pisati is reached.

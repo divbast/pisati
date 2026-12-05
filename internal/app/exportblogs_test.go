@@ -22,6 +22,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // exportedBlog is blog.json as the tests read it, strictly.
@@ -42,6 +43,7 @@ type exportedBlog struct {
 	Scheme       string    `json:"scheme"`
 	Verification string    `json:"verification"`
 	Created      time.Time `json:"created"`
+	Feed         string    `json:"feed_content"`
 }
 
 // blogOfZip returns the blog.json at name in u, decoded strictly.
@@ -245,6 +247,7 @@ func withPhrase(f app.SettingsForm, raw string) app.SettingsForm {
 // text. Nothing of the blog's password, the share link, an older
 // revision or another account is in the zip's bytes.
 func TestExportZipHoldsBlogs(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newShareWorld(t)
 	w.perAccount(t, "2")
@@ -339,7 +342,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 		Name: "notes", PublicID: notes.PublicID.String(), Title: settings.Title, Description: "A *short* line",
 		Visibility: "password", Format: "novel", Lang: "fa", Dir: "rtl", TimeZone: "Europe/Zagreb", Maths: "off",
 		Signature: "With **love**", Accent: 120, Width: "wide", Scheme: "dark",
-		Verification: "https://mastodon.example/@alice", Created: made,
+		Verification: "https://mastodon.example/@alice", Created: made, Feed: "full",
 	}
 	if !nb.Created.Equal(made) || nb.Created.Location() != time.UTC {
 		t.Errorf("notes was made at %v, want %v in UTC", nb.Created, made)
@@ -421,6 +424,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 // before any file is named by it: no file of the zip ever leaves its
 // folder.
 func TestExportRefusesAPathOutOfItsFolder(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	for _, c := range []struct {
 		name, query, value string
@@ -478,6 +482,7 @@ func (h *heldWriter) Write(p []byte) (int, error) {
 // no writer; and the export, once let go, holds the posts as they were
 // when it began to read them.
 func TestExportStreamsBesideASave(t *testing.T) {
+	testtier.Slow(t)
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	// Enough text that the zip writes to the browser while it reads the
@@ -611,6 +616,7 @@ func TestExportKeepsThePublishedText(t *testing.T) {
 // unpacks on Windows; no other slug ends with a hyphen, so the names stay
 // apart.
 func TestExportNamesNoReservedWindowsFile(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newShareWorld(t)
 	w.perAccount(t, "2")
@@ -646,5 +652,97 @@ func TestExportNamesNoReservedWindowsFile(t *testing.T) {
 	}
 	if f := readPostFile(t, u, dir+"posts/con-.md"); f.values["slug"] != "con" {
 		t.Errorf("con-.md gives the slug %v, want con, the post's own", f.values["slug"])
+	}
+}
+
+// TestExportHoldsFeedContent: each blog's blog.json says what its feeds
+// hold, as its settings say.
+func TestExportHoldsFeedContent(t *testing.T) {
+	t.Parallel()
+	w := newBlogWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	f := validForm()
+	f.Feed = "excerpt"
+	if err := w.blogs.SaveSettings(t.Context(), w.sess(t, alice), alice.blog.PublicID, f); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	e, err := w.accounts.Export(t.Context(), w.sess(t, alice))
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if got := unzip(t, e).blogOfZip(t, "blogs/alice/blog.json").Feed; got != "excerpt" {
+		t.Errorf("blog.json's feed_content is %q, want excerpt", got)
+	}
+}
+
+// stage3Stores are the tables stage 3's migration made, and why the
+// export holds none of them: a table that a later migration makes must
+// be named here, or in the export, so that none is forgotten.
+var stage3Stores = map[string]string{
+	"blog_unlocks":     "a reader's unlock of a password blog, held as a digest of a token in the reader's browser",
+	"search_docs":      "the plain text of each post, made from the post, which the export holds",
+	"search_words":     "an index over search_docs, made from it, holding no text of its own",
+	"search_trigram":   "an index over search_docs, made from it, holding no text of its own",
+	"search_state":     "the versions the indexes were made with, which belong to the site",
+	"site_settings":    "the site's own name, description and switches, which are no account's",
+	"blogs":            "a blog's feed_content, which the export holds in blog.json",
+	"posts":            "a post's ordering column, made from its dates",
+	"revisions":        "when a render was drawn again, which the export does not hold",
+	"post_tags":        "an index over a tag's posts, which the export holds in each post's file",
+	"goose_db_version": "the schema's versions",
+}
+
+// TestExportHoldsEverythingStage3Stores: the export's blogs carry their
+// feed content; nothing else stage 3 stores is the writer's, so that the
+// export holds no unlock, no search document and none of the site's own
+// settings. stage3Stores names each table, so that a later migration's
+// table makes this test fail until it says whether it is exported.
+func TestExportHoldsEverythingStage3Stores(t *testing.T) {
+	t.Parallel()
+	w := newSearchWorld(t)
+	alice := w.blogOf(t, "alice", "blog")
+	w.settle(t, alice, func(f *app.SettingsForm) { f.Feed = "excerpt" })
+	id, _ := w.publish(t, alice, titled("A post", "Notes on a topic"))
+	w.indexed(t, id)
+	exec(t, w.s, `INSERT INTO blog_unlocks (token_hash, blog_id, created_at, expires_at)
+		VALUES (randomblob(32), ?, 1, 2)`, alice.blog.ID)
+	const siteName, siteDescription = "Marker site name", "Marker site description"
+	exec(t, w.s, `UPDATE site_settings SET site_name = '`+siteName+`', site_description = '`+siteDescription+`'`)
+
+	// Every table is named, or a later migration made one.
+	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 4 {
+		t.Fatalf("the schema is at version %d, and this test knows stage 3's, 4: name each table of the later "+
+			"migrations in stage3Stores, with why the export holds it or not", got)
+	}
+	for name := range stage3Stores {
+		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
+			t.Errorf("stage3Stores names %s, which is no table", name)
+		}
+	}
+
+	e, err := w.accounts.Export(t.Context(), w.sess(t, alice))
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	u := unzip(t, e)
+	if got := u.blogOfZip(t, "blogs/alice/blog.json").Feed; got != "excerpt" {
+		t.Errorf("blog.json's feed_content is %q, want excerpt", got)
+	}
+	var hash []byte
+	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT token_hash FROM blog_unlocks`).Scan(&hash); err != nil {
+		t.Fatal(err)
+	}
+	for what, marker := range map[string][]byte{
+		"the unlock's digest": hash, "its hex": fmt.Appendf(nil, "%x", hash),
+		"the site's name": []byte(siteName), "the site's description": []byte(siteDescription),
+	} {
+		if bytes.Contains(u.raw, marker) {
+			t.Errorf("the export holds %s", what)
+		}
+	}
+	for _, name := range u.names {
+		if strings.Contains(name, "search") || strings.Contains(name, "unlock") {
+			t.Errorf("the export holds the file %s", name)
+		}
 	}
 }

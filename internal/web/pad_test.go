@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -152,9 +153,9 @@ func TestPadNewSavesOnce(t *testing.T) {
 	if again := postIDOf(t, p.post(target, sent, uma.cookie)); again != id {
 		t.Errorf("the same form sent twice made %s and %s, want one post", id, again)
 	}
-	list, err := p.posts.ListBlog(t.Context(), p.session(uma.cookie), uma.blog.PublicID)
-	if err != nil || len(list.Drafts) != 1 {
-		t.Fatalf("after the same form twice the blog has %d drafts (%v), want 1", len(list.Drafts), err)
+	list, err := p.posts.ListBlog(t.Context(), p.session(uma.cookie), uma.blog.PublicID, app.GroupPages{})
+	if err != nil || len(list.Drafts.Posts) != 1 {
+		t.Fatalf("after the same form twice the blog has %d drafts (%v), want 1", len(list.Drafts.Posts), err)
 	}
 	if got := p.view(uma, id); got.Copy.Title != "Hello" || got.Copy.Text != "First words." || got.Copy.Version != 1 {
 		t.Errorf("the new post is %+v, want the form's copy at version 1", got.Copy)
@@ -287,6 +288,7 @@ func TestPadPublishLabels(t *testing.T) {
 }
 
 func TestPadErrorsBesideFields(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	l := msg.English
@@ -595,9 +597,9 @@ func TestPadRefusesWhatNoPageSends(t *testing.T) {
 	if got := p.view(uma, id); got.Copy.Text != "Before." || got.Copy.Version != 1 {
 		t.Errorf("a refused form changed the post: %+v", got.Copy)
 	}
-	list, err := p.posts.ListBlog(t.Context(), p.session(uma.cookie), uma.blog.PublicID)
-	if err != nil || len(list.Drafts) != 1 {
-		t.Errorf("after the refused forms the blog has %d drafts (%v), want 1", len(list.Drafts), err)
+	list, err := p.posts.ListBlog(t.Context(), p.session(uma.cookie), uma.blog.PublicID, app.GroupPages{})
+	if err != nil || len(list.Drafts.Posts) != 1 {
+		t.Errorf("after the refused forms the blog has %d drafts (%v), want 1", len(list.Drafts.Posts), err)
 	}
 }
 

@@ -22,9 +22,12 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
+	"github.com/divbast/pisati/internal/tokenizer"
 )
 
 func TestServeAndShutdown(t *testing.T) {
+	testtier.Slow(t)
 	// A umask that would leave the database readable by everyone: serve
 	// must make every file it creates its own user's alone all the same.
 	withUmask(t, 0o022)
@@ -103,6 +106,17 @@ func TestServeAndShutdown(t *testing.T) {
 	records := v.stdout.records(t)
 	if last := records[len(records)-1]["msg"]; last != "stopped" {
 		t.Errorf("serve's last record is %q, want %q", last, "stopped")
+	}
+	// The stop waits for the posts being drawn for readers, after the
+	// listeners have closed.
+	var msgs []any
+	for _, r := range records {
+		msgs = append(msgs, r["msg"])
+	}
+	stoppingAt, drawnAt := slices.Index(msgs, any("stopping")), slices.Index(msgs, any(readersDrawn))
+	if drawnAt < 0 || drawnAt < stoppingAt || slices.Index(msgs[drawnAt+1:], any(readersDrawn)) >= 0 {
+		t.Errorf("serve logged %q at %d, after \"stopping\" at %d; want it once, after it: %q", readersDrawn, drawnAt,
+			stoppingAt, msgs)
 	}
 
 	// Once serve has returned, the store is closed, which removes the
@@ -210,6 +224,7 @@ func mustLogNothingAfterHalt(t *testing.T, v *serving) {
 }
 
 func TestServeDrainsWithinDeadline(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 
@@ -233,6 +248,7 @@ func TestServeDrainsWithinDeadline(t *testing.T) {
 }
 
 func TestServeStoppedDuringStart(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	h, stdout, stderr := s.host("serve")
 	ctx, cancel := context.WithCancel(t.Context())
@@ -255,6 +271,7 @@ const (
 )
 
 func TestServeRefusesUnwritableState(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("missing", func(t *testing.T) {
 		s := newSite(t)
 		missing := filepath.Join(t.TempDir(), "absent")
@@ -327,6 +344,7 @@ func mustNotHaveStarted(t *testing.T, r result) {
 }
 
 func TestServeRefusesDatabaseWithoutKey(t *testing.T) {
+	testtier.Slow(t)
 	keys := t.TempDir()
 	// Every line says which key the database needs, and that a backup does
 	// not hold it.
@@ -435,6 +453,7 @@ func TestServeRefusesDatabaseWithoutKey(t *testing.T) {
 }
 
 func TestServeReportsEveryPortRefused(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	holdPorts(t, s)
 	r := s.run(t, "serve")
@@ -453,6 +472,7 @@ func TestServeReportsEveryPortRefused(t *testing.T) {
 }
 
 func TestSecondSignalCutsStopShort(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("during the drain", func(t *testing.T) {
 		s := newSite(t)
 		v := s.serve(t)
@@ -515,6 +535,7 @@ func TestSecondSignalCutsStopShort(t *testing.T) {
 }
 
 func TestServeWithPprof(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.env["PISATI_TELEMETRY_PPROF"] = "on"
 	v := s.serve(t)
@@ -544,6 +565,7 @@ func TestServeWithPprof(t *testing.T) {
 }
 
 func TestServeRefusesSameAddress(t *testing.T) {
+	testtier.Slow(t)
 	const both = "server.listen (PISATI_SERVER_LISTEN) is %s and server.internal_listen (PISATI_SERVER_INTERNAL_LISTEN) " +
 		"is %s, both on port %d. "
 	for _, tc := range []struct {
@@ -590,6 +612,7 @@ func TestServeRefusesSameAddress(t *testing.T) {
 }
 
 func TestServeNamesItsOwnListener(t *testing.T) {
+	testtier.Slow(t)
 	// Two names that Pisati does not compare, as it looks no name up:
 	// localhost listens on 127.0.0.1 here, so the second listener finds
 	// the address in use by the first, whichever binds first.
@@ -621,6 +644,7 @@ func TestServeNamesItsOwnListener(t *testing.T) {
 }
 
 func TestHealthzReadsTheDatabase(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 	healthz := fmt.Sprintf("http://127.0.0.1:%d/healthz", s.internal)
@@ -642,6 +666,7 @@ func TestHealthzReadsTheDatabase(t *testing.T) {
 }
 
 func TestServeWarnsWithoutTrustedProxies(t *testing.T) {
+	testtier.Slow(t)
 	const warning = "no trusted proxy is set"
 	for _, tc := range []struct {
 		name    string
@@ -675,6 +700,7 @@ func TestServeWarnsWithoutTrustedProxies(t *testing.T) {
 }
 
 func TestInternalListenerLogsProbesAtDebug(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 	internal := fmt.Sprintf("http://127.0.0.1:%d", s.internal)
@@ -696,6 +722,7 @@ func TestInternalListenerLogsProbesAtDebug(t *testing.T) {
 }
 
 func TestHealthzSeesTheDatabaseGone(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 	healthz := fmt.Sprintf("http://127.0.0.1:%d/healthz", s.internal)
@@ -717,6 +744,7 @@ func TestHealthzSeesTheDatabaseGone(t *testing.T) {
 }
 
 func TestHealthzSeesTheDatabaseZeroed(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	v := s.serve(t)
 	healthz := fmt.Sprintf("http://127.0.0.1:%d/healthz", s.internal)
@@ -738,6 +766,7 @@ func TestHealthzSeesTheDatabaseZeroed(t *testing.T) {
 }
 
 func TestServeRunsTheAccountSweeps(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	// A first start makes the data keys, which the flows below need: a
 	// database that holds a flow and no keys is refused.
@@ -878,6 +907,7 @@ func TestServeRunsTheAccountSweeps(t *testing.T) {
 // TestServeLogsTheSettings: serve logs the site's settings once, as they
 // are when it starts.
 func TestServeLogsTheSettings(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	s.mustRun(t, "settings", "set", "invites", "everyone")
@@ -904,4 +934,50 @@ func TestAccountLimitersApart(t *testing.T) {
 		t.Errorf("the invites form's limiter is %p, the others %p, %p, %p; want one of its own", l.Invites, l.NewAccount,
 			l.Setup, l.SignIn)
 	}
+}
+
+// TestServeRefusesSingleModeWithTwoAccounts: in single mode, serve
+// refuses to start on a database that holds two accounts, saying how
+// many accounts and blogs it holds, and what to do.
+func TestServeRefusesSingleModeWithTwoAccounts(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.migrate(t)
+	s.mustRun(t, "user", "create", "oscar", "--role", "owner")
+	s.mustRun(t, "user", "create", "alice")
+	s.env["PISATI_SITE_MODE"] = "single"
+	holdPorts(t, s)
+	r := s.run(t, "serve")
+	mustNotHaveStarted(t, r)
+	want := "pisati: site.mode is single, but the database holds 2 accounts and 0 blogs. Single mode serves one " +
+		"account's one blog. Set site.mode to multi, or delete the others, then start Pisati again."
+	if r.code != 1 || !slices.Contains(r.lines(t), want) {
+		t.Errorf("serve in single mode with two accounts: exit %d, stderr %q; want 1 and %q", r.code, r.stderr, want)
+	}
+}
+
+// TestServeKeepsTheSearchIndexesCurrent: a first start on a fresh
+// database, whose search indexes record no version, rebuilds the words
+// index before it serves, recording the tokenizer's version, and leaves
+// the job that indexes every post's text queued, or done.
+func TestServeKeepsTheSearchIndexesCurrent(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	if code := s.serve(t).stop(); code != 0 {
+		t.Fatalf("serve exited %d", code)
+	}
+	withStore(t, s.state, func(db *store.Store) {
+		var words, texts, jobs int64
+		if err := db.DB().QueryRowContext(t.Context(), `SELECT tokenizer_version, text_version,
+			(SELECT count(*) FROM river_job WHERE kind = 'reindex') FROM search_state`).Scan(&words, &texts,
+			&jobs); err != nil {
+			t.Fatal(err)
+		}
+		if words != tokenizer.Fingerprint() {
+			t.Errorf("the words index records the tokenizer %d, want %d", words, tokenizer.Fingerprint())
+		}
+		if texts != render.TextVersion && jobs == 0 {
+			t.Errorf("the texts record the version %d, and no reindex job is queued", texts)
+		}
+	})
 }

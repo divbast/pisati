@@ -48,6 +48,14 @@ func TestLimiterPresets(t *testing.T) {
 			name: "ShareLimiterOptions", got: httpx.ShareLimiterOptions(),
 			want: httpx.LimiterOptions{Rate: 0.1, Burst: 30, MaxEntries: 65536, Idle: 10 * time.Minute},
 		},
+		{
+			name: "UnlockLimiterOptions", got: httpx.UnlockLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 0.1, Burst: 10, MaxEntries: 65536, Idle: 10 * time.Minute},
+		},
+		{
+			name: "SearchLimiterOptions", got: httpx.SearchLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 1, Burst: 10, MaxEntries: 65536, Idle: 10 * time.Minute},
+		},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("%s() = %+v, want %+v", tt.name, tt.got, tt.want)

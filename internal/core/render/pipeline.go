@@ -227,7 +227,7 @@ func (w *walk) node(n ast.Node, p place) {
 		w.mention(n)
 	case *ast.Heading:
 		var b strings.Builder
-		plainText(n, w.source, &b)
+		plainText(n, w.source, &b, forSummary)
 		id := w.headings.next(tidy(b.String()))
 		n.SetAttribute("id", text.NewMultiLineValueFromString(id, text.IdentityDecoder))
 		w.children(n, p)

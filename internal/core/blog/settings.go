@@ -10,6 +10,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/closed"
 	"github.com/divbast/pisati/internal/core/render"
 )
 
@@ -42,6 +43,8 @@ type Settings struct {
 	Signature    Signature
 	Look         Look
 	Verification Verification
+	// Feed is what the blog's feeds hold of each post.
+	Feed FeedContent
 }
 
 // DefaultSettings returns the settings a blog named n starts with: its
@@ -57,6 +60,38 @@ func DefaultSettings(n Name, v Visibility) Settings {
 		Visibility: v.orUnlisted(),
 		Look:       Look{Accent: DefaultAccentHue()},
 	}
+}
+
+// FeedContent is what a blog's feeds hold of each post. The zero
+// FeedContent is FeedFull; String spells each as the database holds it,
+// and ParseFeedContent reads that spelling back.
+type FeedContent uint8
+
+// What a feed holds of a post.
+const (
+	// FeedFull is the default: each post whole.
+	FeedFull FeedContent = iota
+	// FeedExcerpt is each post up to its "Read more" mark, or whole when
+	// it has none.
+	FeedExcerpt
+)
+
+// String returns c as the database spells it, as in excerpt; "" for any
+// value that is not one of the constants.
+func (c FeedContent) String() string {
+	switch c {
+	case FeedFull:
+		return "full"
+	case FeedExcerpt:
+		return "excerpt"
+	}
+	return ""
+}
+
+// ParseFeedContent returns the FeedContent that String spells as s and
+// true, or the zero FeedContent and false for any other s, "" included.
+func ParseFeedContent(s string) (FeedContent, bool) {
+	return closed.Parse(s, FeedFull)
 }
 
 // The bounds of a blog's texts, in characters.

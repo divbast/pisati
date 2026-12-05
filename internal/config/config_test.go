@@ -28,6 +28,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/site"
 )
 
 const baseURL = "https://blog.example.org"
@@ -69,6 +70,9 @@ mfa_acr = ["urn:file:loa:2"]
 
 [auth]
 password_sign_in = "off"
+
+[site]
+mode = "single"
 
 [dev]
 vite_url = ""
@@ -134,6 +138,7 @@ func describe(c config.Config) map[string]string {
 		"oidc.mfa_amr":            fmt.Sprint(c.OIDC.MFAAMR),
 		"oidc.mfa_acr":            fmt.Sprint(c.OIDC.MFAACR),
 		"auth.password_sign_in":   c.Auth.PasswordSignIn.String(),
+		"site.mode":               c.Site.Mode.String(),
 		"dev.vite_url":            optional(c.Dev.ViteURL),
 		"dev.vite_cert_file":      c.Dev.ViteCertFile,
 		"dev.vite_key_file":       c.Dev.ViteKeyFile,
@@ -228,6 +233,7 @@ func TestLoadDefaults(t *testing.T) {
 		"oidc.mfa_amr":            "[]",
 		"oidc.mfa_acr":            "[]",
 		"auth.password_sign_in":   "on",
+		"site.mode":               "multi",
 		"dev.vite_url":            "unset",
 		"dev.vite_cert_file":      "",
 		"dev.vite_key_file":       "",
@@ -313,6 +319,7 @@ level = "debug"
 		"oidc.mfa_amr":            "[]",
 		"oidc.mfa_acr":            "[]",
 		"auth.password_sign_in":   "on",
+		"site.mode":               "multi",
 		"dev.vite_url":            "unset",
 	})
 
@@ -359,6 +366,7 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"oidc.mfa_amr":            "[hwk]",
 		"oidc.mfa_acr":            "[urn:file:loa:2]",
 		"auth.password_sign_in":   "off",
+		"site.mode":               "single",
 		"dev.vite_url":            "unset",
 		"dev.vite_cert_file":      "/srv/file/vite.pem",
 		"dev.vite_key_file":       "/srv/file/vite-key.pem",
@@ -385,6 +393,7 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"PISATI_OIDC_MFA_AMR":            "",
 		"PISATI_OIDC_MFA_ACR":            "urn:env:loa:3, urn:env:loa:4",
 		"PISATI_AUTH_PASSWORD_SIGN_IN":   "off-passkeys-only",
+		"PISATI_SITE_MODE":               "multi",
 		"PISATI_DEV_VITE_URL":            "http://localhost:5173",
 		"PISATI_DEV_VITE_CERT_FILE":      "/srv/env/vite.pem",
 		"PISATI_DEV_VITE_KEY_FILE":       "/srv/env/vite-key.pem",
@@ -413,6 +422,7 @@ func TestEnvWinsOverFiles(t *testing.T) {
 		"oidc.mfa_amr":            "[]",
 		"oidc.mfa_acr":            "[urn:env:loa:3 urn:env:loa:4]",
 		"auth.password_sign_in":   "off-passkeys-only",
+		"site.mode":               "multi",
 		"dev.vite_url":            "http://localhost:5173",
 		"dev.vite_cert_file":      "/srv/env/vite.pem",
 		"dev.vite_key_file":       "/srv/env/vite-key.pem",
@@ -637,7 +647,7 @@ var knownEnv = []string{
 	"PISATI_TELEMETRY_PPROF", "PISATI_KEYS_MAIN_KEY", "PISATI_KEYS_MAIN_KEY_FILE",
 	"PISATI_SETUP_TOKEN", "PISATI_SETUP_TOKEN_FILE", "PISATI_OIDC_ISSUER", "PISATI_OIDC_CLIENT_ID",
 	"PISATI_OIDC_CLIENT_SECRET", "PISATI_OIDC_CLIENT_SECRET_FILE", "PISATI_OIDC_SCOPES", "PISATI_OIDC_NAME",
-	"PISATI_OIDC_MFA_AMR", "PISATI_OIDC_MFA_ACR", "PISATI_AUTH_PASSWORD_SIGN_IN", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
+	"PISATI_OIDC_MFA_AMR", "PISATI_OIDC_MFA_ACR", "PISATI_AUTH_PASSWORD_SIGN_IN", "PISATI_SITE_MODE", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
 	"PISATI_DEV_VITE_KEY_FILE",
 }
 
@@ -806,6 +816,9 @@ func TestSettingsTable(t *testing.T) {
 		switch r.Absent {
 		case "default":
 			cfg, err := setup{env: env{"PISATI_SERVER_BASE_URL": baseURL, r.Env: r.Default}}.load(t.Context())
+			// Where the mode was given differs, as the variable gives it:
+			// TestSiteMode holds that.
+			cfg.Site.ModeFrom = defaults.Site.ModeFrom
 			if err != nil || !reflect.DeepEqual(cfg, defaults) {
 				t.Errorf("%s=%q, its default, gives %+v, %v; want what giving nothing gives, %+v", r.Env, r.Default, cfg, err, defaults)
 			}
@@ -2985,5 +2998,70 @@ func TestOtherCaseOneMessage(t *testing.T) {
 		if _, err := s.load(t.Context()); err == nil || err.Error() != first.Error() {
 			t.Fatalf("Load = %v, want the same answer each time: %v", err, first)
 		}
+	}
+}
+
+// TestSiteMode: the file and the variable set site.mode, the variable
+// wins, nothing given is multi, and any other value is refused with the
+// operator's text, without repeating the value.
+func TestSiteMode(t *testing.T) {
+	t.Parallel()
+
+	const refusal = "site.mode (PISATI_SITE_MODE) must be multi or single."
+	for _, tt := range []struct {
+		name  string
+		setup setup
+		want  site.Mode
+		from  config.Given
+		bad   string
+	}{
+		{name: "absent", setup: setup{}, want: site.ModeMulti, from: config.GivenByDefault},
+		{
+			name: "file", setup: setup{files: fstest.MapFS{"pisati.toml": tomlFile("[site]\nmode = \"single\"\n")}},
+			want: site.ModeSingle, from: config.GivenInFile,
+		},
+		{
+			name: "a file that leaves it out", setup: setup{files: fstest.MapFS{"pisati.toml": tomlFile("[log]\nlevel = \"info\"\n")}},
+			want: site.ModeMulti, from: config.GivenByDefault,
+		},
+		{
+			name: "environment", setup: setup{env: env{"PISATI_SITE_MODE": "single"}}, want: site.ModeSingle,
+			from: config.GivenByEnv,
+		},
+		{
+			name: "the variable wins",
+			setup: setup{
+				files: fstest.MapFS{"pisati.toml": tomlFile("[site]\nmode = \"single\"\n")},
+				env:   env{"PISATI_SITE_MODE": "multi"},
+			},
+			want: site.ModeMulti, from: config.GivenByEnv,
+		},
+		{name: "capitalised", setup: setup{env: env{"PISATI_SITE_MODE": "Single"}}, bad: "Single"},
+		{name: "both", setup: setup{env: env{"PISATI_SITE_MODE": "both"}}, bad: "both"},
+		{name: "in the file", setup: setup{files: fstest.MapFS{"pisati.toml": tomlFile("[site]\nmode = \"many\"\n")}}, bad: "many"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := tt.setup
+			if s.env == nil {
+				s.env = env{}
+			}
+			if _, set := s.env["PISATI_SERVER_BASE_URL"]; !set {
+				s.env["PISATI_SERVER_BASE_URL"] = baseURL
+			}
+			cfg, err := s.load(t.Context())
+			if tt.bad == "" {
+				if err != nil || cfg.Site.Mode != tt.want || cfg.Site.ModeFrom != tt.from {
+					t.Errorf("Load = %v from %v, %v; want the mode %v from %v", cfg.Site.Mode, cfg.Site.ModeFrom, err,
+						tt.want, tt.from)
+				}
+				return
+			}
+			refused(t, err, config.ErrInvalid, refusal)
+			if strings.Contains(err.Error(), tt.bad) {
+				t.Errorf("error %q repeats the value %q", err, tt.bad)
+			}
+		})
 	}
 }

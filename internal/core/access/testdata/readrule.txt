@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+#
+# The read rule, written out by hand from the design's "Who may read
+# what": one line for each blog state and asker. Tests read it; nothing
+# computes it.
+#
+# A line is nine fields, or ten, split by spaces:
+#
+#   members-only  off | on                  the site's setting
+#   visibility    public | unlisted | password | private
+#   writer        active | off              the owner's account
+#   lock          locked | unlocked         the asker typed the password
+#   asker         stranger | member | owner member: signed in, not the owner
+#   read          what ReadBlog answers: missing, sign-in, password, or
+#                 allowed/<cache>/<robots>, with cache shared or private
+#                 and robots index or hide
+#                 (only a stranger is ever shared: no answer to a
+#                 signed-in person is)
+#   feeds         yes | no                  HasFeeds
+#   listed        yes | no                  Listed: the reader, its feed
+#                                           and site-wide search
+#   sitemap       yes | no                  InSitemap
+#   name          optional: a name for the line's case
+#
+# Lines starting with # and empty lines are skipped. A post that is not
+# published answers missing wherever its blog answers allowed, and a
+# blog's search answers as read, but never shared and always hidden.
+
+# members-only off ---------------------------------------------------------
+
+off public   active locked   stranger allowed/shared/index  yes yes yes
+off public   active locked   member   allowed/private/index yes yes yes
+off public   active locked   owner    allowed/private/index yes yes yes
+off public   active unlocked stranger allowed/shared/index  yes yes yes
+off public   active unlocked member   allowed/private/index yes yes yes
+off public   active unlocked owner    allowed/private/index yes yes yes
+off public   off    locked   stranger missing               no  no  no
+off public   off    locked   member   missing               no  no  no
+off public   off    locked   owner    missing               no  no  no
+off public   off    unlocked stranger missing               no  no  no
+off public   off    unlocked member   missing               no  no  no
+off public   off    unlocked owner    missing               no  no  no
+
+off unlisted active locked   stranger allowed/shared/hide   yes no  no
+off unlisted active locked   member   allowed/private/hide  yes no  no
+off unlisted active locked   owner    allowed/private/hide  yes no  no
+off unlisted active unlocked stranger allowed/shared/hide   yes no  no
+off unlisted active unlocked member   allowed/private/hide  yes no  no
+off unlisted active unlocked owner    allowed/private/hide  yes no  no
+off unlisted off    locked   stranger missing               no  no  no
+off unlisted off    locked   member   missing               no  no  no
+off unlisted off    locked   owner    missing               no  no  no
+off unlisted off    unlocked stranger missing               no  no  no
+off unlisted off    unlocked member   missing               no  no  no
+off unlisted off    unlocked owner    missing               no  no  no
+
+off password active locked   stranger password              no  no  no
+off password active locked   member   password              no  no  no
+off password active locked   owner    allowed/private/hide  no  no  no
+off password active unlocked stranger allowed/private/hide  no  no  no
+off password active unlocked member   allowed/private/hide  no  no  no
+off password active unlocked owner    allowed/private/hide  no  no  no
+off password off    locked   stranger missing               no  no  no
+off password off    locked   member   missing               no  no  no
+off password off    locked   owner    missing               no  no  no
+off password off    unlocked stranger missing               no  no  no
+off password off    unlocked member   missing               no  no  no
+off password off    unlocked owner    missing               no  no  no
+
+off private  active locked   stranger missing               no  no  no
+off private  active locked   member   missing               no  no  no  an-admin-gets-nothing-extra
+off private  active locked   owner    allowed/private/hide  no  no  no
+off private  active unlocked stranger missing               no  no  no
+off private  active unlocked member   missing               no  no  no
+off private  active unlocked owner    allowed/private/hide  no  no  no
+off private  off    locked   stranger missing               no  no  no
+off private  off    locked   member   missing               no  no  no
+off private  off    locked   owner    missing               no  no  no
+off private  off    unlocked stranger missing               no  no  no
+off private  off    unlocked member   missing               no  no  no
+off private  off    unlocked owner    missing               no  no  no
+
+# members-only on ----------------------------------------------------------
+
+on  public   active locked   stranger sign-in               no  yes no
+on  public   active locked   member   allowed/private/hide  no  yes no
+on  public   active locked   owner    allowed/private/hide  no  yes no
+on  public   active unlocked stranger sign-in               no  yes no
+on  public   active unlocked member   allowed/private/hide  no  yes no
+on  public   active unlocked owner    allowed/private/hide  no  yes no
+on  public   off    locked   stranger sign-in               no  no  no
+on  public   off    locked   member   missing               no  no  no
+on  public   off    locked   owner    missing               no  no  no
+on  public   off    unlocked stranger sign-in               no  no  no
+on  public   off    unlocked member   missing               no  no  no
+on  public   off    unlocked owner    missing               no  no  no
+
+on  unlisted active locked   stranger sign-in               no  no  no
+on  unlisted active locked   member   allowed/private/hide  no  no  no
+on  unlisted active locked   owner    allowed/private/hide  no  no  no
+on  unlisted active unlocked stranger sign-in               no  no  no
+on  unlisted active unlocked member   allowed/private/hide  no  no  no
+on  unlisted active unlocked owner    allowed/private/hide  no  no  no
+on  unlisted off    locked   stranger sign-in               no  no  no
+on  unlisted off    locked   member   missing               no  no  no
+on  unlisted off    locked   owner    missing               no  no  no
+on  unlisted off    unlocked stranger sign-in               no  no  no
+on  unlisted off    unlocked member   missing               no  no  no
+on  unlisted off    unlocked owner    missing               no  no  no
+
+on  password active locked   stranger sign-in               no  no  no
+on  password active locked   member   password              no  no  no
+on  password active locked   owner    allowed/private/hide  no  no  no
+on  password active unlocked stranger sign-in               no  no  no
+on  password active unlocked member   allowed/private/hide  no  no  no
+on  password active unlocked owner    allowed/private/hide  no  no  no
+on  password off    locked   stranger sign-in               no  no  no
+on  password off    locked   member   missing               no  no  no
+on  password off    locked   owner    missing               no  no  no
+on  password off    unlocked stranger sign-in               no  no  no
+on  password off    unlocked member   missing               no  no  no
+on  password off    unlocked owner    missing               no  no  no
+
+on  private  active locked   stranger sign-in               no  no  no
+on  private  active locked   member   missing               no  no  no
+on  private  active locked   owner    allowed/private/hide  no  no  no
+on  private  active unlocked stranger sign-in               no  no  no
+on  private  active unlocked member   missing               no  no  no
+on  private  active unlocked owner    allowed/private/hide  no  no  no
+on  private  off    locked   stranger sign-in               no  no  no
+on  private  off    locked   member   missing               no  no  no
+on  private  off    locked   owner    missing               no  no  no
+on  private  off    unlocked stranger sign-in               no  no  no
+on  private  off    unlocked member   missing               no  no  no
+on  private  off    unlocked owner    missing               no  no  no

@@ -278,7 +278,7 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 		return
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	title, content := msg.PageTitle(l, msg.SecurityTitle(l)), accountContent(l, v, levels)
+	title, content := msg.SecurityTitle(l), accountContent(l, v, levels)
 	p := s.page(r, title)
 	// The strength script reads the new password's field, which the page
 	// has only while a password signs in; the passkey script runs the
@@ -536,7 +536,7 @@ func (s *Site) showNewCodes(w http.ResponseWriter, r *http.Request, problem stri
 	}
 	l := msg.English
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.RecoveryTitle(l)), codesContent(l, codesView{
+	s.render(w, r, http.StatusOK, msg.RecoveryTitle(l), codesContent(l, codesView{
 		codes: shown, problem: problem, action: accountCodesSavePath,
 	}))
 }

@@ -31,7 +31,7 @@ type drawnRevision struct {
 // nests too deep to show is an *Invalid of FieldText with Malformed,
 // wrapping render.ErrTooDeep.
 func (p *Posts) drawFor(ctx context.Context, public account.PublicID, e parsedEdit, pl placed) (drawnRevision, error) {
-	base, err := blogBase(pl.target.Name)
+	base, err := p.renderer.base(pl.target.Name)
 	if err != nil {
 		return drawnRevision{}, err
 	}

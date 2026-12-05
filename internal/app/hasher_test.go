@@ -21,6 +21,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // password returns s as a Password, failing the test if it is not one.
@@ -110,6 +111,7 @@ func (r *laterFailingRand) Read(p []byte) (int, error) {
 }
 
 func TestHasherBoundsConcurrency(t *testing.T) {
+	testtier.Slow(t)
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		rnd := newGatedRand()
@@ -203,6 +205,7 @@ func TestHasherBoundsConcurrency(t *testing.T) {
 }
 
 func TestHasherVerify(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	ctx := t.Context()
 	h := newHasher(t, testPepper(t))
@@ -259,6 +262,7 @@ func TestHasherVerify(t *testing.T) {
 // tens of milliseconds, far outside the margin of four allowed for noise.
 // Each side is timed at its quickest of three.
 func TestVerifyTakesAsLongWithoutUser(t *testing.T) {
+	testtier.Slow(t)
 	ctx := t.Context()
 	h := newHasher(t, testPepper(t))
 	p := password(t, "correct horse battery staple")
@@ -284,6 +288,7 @@ func TestVerifyTakesAsLongWithoutUser(t *testing.T) {
 }
 
 func TestNewHasherRefuses(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	pepper := testPepper(t)
 	for _, tc := range []struct {
@@ -339,6 +344,7 @@ func TestNewHasherRefuses(t *testing.T) {
 // TestHashRoundTripsThroughDatabase stores a hash as its PHC form, the
 // one form that keeps its salt and key, and reads it back.
 func TestHashRoundTripsThroughDatabase(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	ctx := t.Context()
 	s, _ := newStore(t)
@@ -395,6 +401,7 @@ func sealedPepper(t *testing.T, s *store.Store) []byte {
 // opens to the same pepper ever after; and a hash made under it checks
 // under that database's pepper alone.
 func TestLoadPepper(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	ctx := t.Context()
 	s, dir := newStore(t)
@@ -456,6 +463,7 @@ func TestLoadPepper(t *testing.T) {
 // pepper again with the new one, under which it opens to the same pepper,
 // so that a hash made before still checks.
 func TestPepperSealedAgainOnRotation(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	ctx := t.Context()
 	s, _ := newStore(t)

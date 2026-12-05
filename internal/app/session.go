@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/access"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
@@ -358,6 +359,17 @@ func (s Session) Agent() auth.Agent {
 // signed in with a password alone.
 func (s Session) Scope() account.Scope {
 	return s.account.Scope(s.method)
+}
+
+// Asker returns who the session reads as: an access.Member for a full
+// session of an active account, and an access.Stranger for any other,
+// the zero Session, a pending or disabled account's, and one signed in
+// with a password alone among them.
+func (s Session) Asker() access.Asker {
+	if user, ok := s.User(); ok && s.Scope() == account.ScopeFull {
+		return access.Member{User: user}
+	}
+	return access.Stranger{}
 }
 
 // Fresh reports whether, at now, the session may do what needs a step-up:

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // applicant makes the pending account name, which applied at at with
@@ -24,6 +25,7 @@ func applicant(t *testing.T, s *site, name, note string, at time.Time) string {
 }
 
 func TestSignupCommands(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	wantSaidLogging(t, s.run(t, "signup", "list"), "There are no applications waiting.\n")

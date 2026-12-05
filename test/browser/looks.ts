@@ -36,13 +36,14 @@ interface Look {
 
 /**
  * The date and time every date on a page is shown as in its baselines,
- * in msg.DateTime's form, which each one shown is checked to have.
+ * with the zone each was shown with, as msg.DateTime writes one: UTC
+ * after it, or (UTC), as a blog's pages show it.
  */
-const shownDate = "26 November 2026, 14:05 UTC";
+const shownDate = "26 November 2026, 14:05";
 
 /** A date and time as msg.DateTime writes one. */
 const dateTime =
-  /\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}, \d{2}:\d{2} UTC\b/gu;
+  /\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}, \d{2}:\d{2} (?:UTC\b|\(UTC\))/gu;
 
 /** A wait as SignInTryLater words it, whose seconds a slower run counts lower. */
 const waitFor = /Try again in \d+ seconds?\./gu;
@@ -63,7 +64,9 @@ async function stillClock(page: Page): Promise<void> {
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
         node.textContent = (node.textContent ?? "")
-          .replaceAll(new RegExp(dates, "gu"), date)
+          .replaceAll(new RegExp(dates, "gu"), (shown) =>
+            shown.endsWith(")") ? `${date} (UTC)` : `${date} UTC`,
+          )
           .replaceAll(new RegExp(waits, "gu"), wait);
       }
     },
@@ -111,16 +114,36 @@ async function showTheme(page: Page, theme: Theme): Promise<void> {
  * In Playwright's Firefox, a theme changed in place, once axe-core and a
  * full-page screenshot have run, crashes a page that has a script and a
  * section named by its heading, as the enrolment and security pages have.
+ * "attributes" is for a page with no script that answers a form whose
+ * answer depends on the clock, which a reload would send again: the page
+ * is never loaded again, and the attributes the theme form's answer
+ * would give it, the theme on the page and the pressed button, are set
+ * on it as they are.
  */
-export type Retheme = "in place" | { readonly again: (page: Page) => Promise<void> };
+export type Retheme = "in place" | "attributes" | { readonly again: (page: Page) => Promise<void> };
 
 /** A page reached by its address, with nothing to do to it after a reload. */
 export const reload: Retheme = { again: async () => {} };
+
+/** Gives page theme as the theme form's answer would, without sending it. */
+async function showThemeAttributes(page: Page, theme: Theme): Promise<void> {
+  await page.evaluate((chosen: string) => {
+    document.documentElement.dataset["theme"] = chosen;
+    for (const button of document.querySelectorAll("form[data-theme-form] button[name='theme']")) {
+      button.setAttribute("aria-pressed", String(button.getAttribute("value") === chosen));
+    }
+  }, theme);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+}
 
 /** Gives page theme as retheme says, every date and wait then stilled. */
 async function giveTheme(page: Page, theme: Theme, retheme: Retheme): Promise<void> {
   if (retheme === "in place") {
     await showTheme(page, theme);
+    return;
+  }
+  if (retheme === "attributes") {
+    await showThemeAttributes(page, theme);
     return;
   }
   await page.context().addCookies([{ name: themeCookie, value: theme, url: page.url() }]);

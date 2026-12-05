@@ -14,6 +14,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -41,13 +42,16 @@ type SignupForm struct {
 // SignupDeps is what NewSignups builds Signups from, each required: the
 // store its transactions run in; the accounts a new one is made among;
 // the sessions its browser's session is started and ended through;
-// Logger, the operator's log; and Clock.
+// Logger, the operator's log; Clock; and Mode, the site's mode,
+// config.Site.Mode, whose zero value is multi: in single mode no one signs
+// up, as site.SignUpOpen says, not even with an invite.
 type SignupDeps struct {
 	Store    *store.Store
 	Accounts *Accounts
 	Sessions *Sessions
 	Logger   *slog.Logger
 	Clock    func() time.Time
+	Mode     site.Mode
 }
 
 // Signups makes the accounts visitors ask for, through the sign-up form,
@@ -61,6 +65,7 @@ type Signups struct {
 	sessions *Sessions
 	logger   *slog.Logger
 	clock    func() time.Time
+	mode     site.Mode
 }
 
 // NewSignups returns the Signups d describes, or an error naming each of
@@ -85,10 +90,15 @@ func NewSignups(d SignupDeps) (*Signups, error) {
 	if d.Clock == nil {
 		missing("Clock", "a clock")
 	}
+	if d.Mode.String() == "" {
+		missing("Mode", "one of the site's modes")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Signups{store: d.Store, accounts: d.Accounts, sessions: d.Sessions, logger: d.Logger, clock: d.Clock}, nil
+	return &Signups{
+		store: d.Store, accounts: d.Accounts, sessions: d.Sessions, logger: d.Logger, clock: d.Clock, mode: d.Mode,
+	}, nil
 }
 
 // Made returns nil for Signups that NewSignups made, and an error for any
@@ -141,7 +151,9 @@ func (s *Signups) Begin(ctx context.Context, f SignupForm) (http.Cookie, error) 
 		return http.Cookie{}, err
 	}
 	via := account.ViaDirect
-	if f.Invite.Digest() != (auth.Digest{}) {
+	// In single mode an invite, which a multi site may have made, opens
+	// nothing: it is not used, and the sign-up is refused as closed.
+	if f.Invite.Digest() != (auth.Digest{}) && s.mode != site.ModeSingle {
 		via = account.ViaInvite
 	}
 	var c http.Cookie
@@ -160,7 +172,7 @@ func (s *Signups) Begin(ctx context.Context, f SignupForm) (http.Cookie, error) 
 				return &NotFound{}
 			}
 		}
-		n, err := newSignup(account.EntryFor(set.Signup, via), f)
+		n, err := newSignup(account.EntryFor(site.SignUpOpen(s.mode, set.Signup), via), f)
 		if err != nil {
 			return err
 		}

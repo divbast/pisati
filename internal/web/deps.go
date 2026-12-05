@@ -5,9 +5,11 @@ package web
 
 import (
 	"log/slog"
+	"time"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/telemetry"
 )
@@ -35,11 +37,23 @@ import (
 //   - Blogs and Posts are the use cases of blogs and posts: the files
 //     of blogs' CSS, the pad, and the previews of posts, the writer's and
 //     a share link's; Shares makes and withdraws a draft's share link;
+//   - Reading reads a blog's pages for its readers: its home, its posts,
+//     its tags and its archive; Unlocks lets a reader into a password blog
+//     with its password;
+//   - Reader reads the site-wide reader's pages: the newest posts of every
+//     listed blog, which the landing page links to and Chorus shows at the
+//     site's root;
+//   - Feeds writes the Atom and RSS feeds of blogs, tags and the reader;
+//     Sitemaps writes the sitemap and robots.txt;
+//   - Search searches a blog for its readers, the site's listed blogs
+//     for the reader's, and a writer's own posts;
+//   - Mode is the site's mode, config.Site.Mode: in single mode the one
+//     blog's addresses start at the site's root;
 //   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
 //     as main gives it with the default settings, or nil, for a site with
 //     none, whose pages then offer no provider.
 //
-// OIDC is the one that may be left empty.
+// OIDC is the one that may be left empty. Started is required as well.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
@@ -68,11 +82,21 @@ type Deps struct {
 	Blogs       *app.Blogs
 	Posts       *app.Posts
 	Shares      *app.Shares
+	Reading     *app.Reading
+	Reader      *app.Reader
+	Feeds       *app.Feeds
+	Sitemaps    *app.Sitemaps
+	Unlocks     *app.Unlocks
+	Search      *app.Search
+	Mode        site.Mode
 	OIDC        *app.OIDC
 	// Ways is how the site lets an account sign in, as the use cases were
 	// built with: while it lets no password sign in, no page offers or
 	// takes one.
 	Ways app.SignInWays
+	// Started is when this Pisati started, from main's clock: the oldest
+	// a page's Last-Modified may be, for the pages no use case gives one.
+	Started time.Time
 }
 
 // Limiters are the per-IP limiters of the account pages, each a Limiter
@@ -87,7 +111,10 @@ type Deps struct {
 // that makes an invite; Preview, with httpx.PreviewLimiterOptions, the
 // writer's previews; Share, with httpx.ShareLimiterOptions, the views
 // of share links; and Autosave, with httpx.AutosaveLimiterOptions, the
-// pad's saves as the writer types. Each is required.
+// pad's saves as the writer types; and Unlock, with
+// httpx.UnlockLimiterOptions, the tries at a password blog's password;
+// and Search, with httpx.SearchLimiterOptions, every search: a blog's,
+// the reader's and the writer's, which share it. Each is required.
 type Limiters struct {
-	SignIn, NewAccount, Setup, Invites, Preview, Share, Autosave *httpx.Limiter
+	SignIn, NewAccount, Setup, Invites, Preview, Share, Autosave, Unlock, Search *httpx.Limiter
 }

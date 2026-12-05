@@ -9,15 +9,26 @@ package web_test
 // fixture that gives an account a row in every such table.
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"testing"
 	"time"
 
+	"github.com/ncruces/go-sqlite3/driver"
+
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 )
@@ -37,6 +48,22 @@ var siteTables = map[string]string{
 	"keyset":              "the data keys",
 	"goose_db_version":    "the schema's versions",
 	"embed_hosts":         "the hosts every safe-set post may embed from",
+	"search_state":        "the versions the search indexes were made with",
+}
+
+// isIndexTable reports whether name is a full-text index over
+// search_docs, or one of the tables FTS5 keeps it in. Their rows are the
+// documents' words, which the triggers on search_docs keep in step with
+// it: they hold no foreign key, and FTS5's own check compares them with
+// search_docs.
+func isIndexTable(name string) bool {
+	for _, index := range []string{"search_words", "search_trigram"} {
+		if rest, ok := strings.CutPrefix(name, index); ok && (rest == "" || slices.Contains(
+			[]string{"_data", "_idx", "_docsize", "_config"}, rest)) {
+			return true
+		}
+	}
+	return false
 }
 
 // isRiverTable reports whether name is one of River's own job tables,
@@ -223,6 +250,13 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 		SELECT id, blog_id, 'go', 'Go' FROM posts WHERE public_id = ?`, post)
 	p.exec(`INSERT INTO share_links (post_id, token_hash, created_at, expires_at)
 		SELECT id, ?, ?, ? FROM posts WHERE public_id = ?`, hash("share"), now, later, post)
+	p.exec(`INSERT INTO blog_unlocks (token_hash, blog_id, created_at, expires_at)
+		SELECT ?, id, ?, ? FROM blogs WHERE public_id = ?`, hash("unlock"), now, later, blog)
+	for _, audience := range []string{"public", "writer"} {
+		p.exec(`INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body)
+			SELECT id, blog_id, ?, 'A post', 'Go', ? FROM posts WHERE public_id = ?`,
+			audience, "The text of a post by "+a.PublicID.String(), post)
+	}
 	deleted := "d" + blog[:12]
 	p.exec(`INSERT INTO username_tombstones (username) VALUES (?)`, deleted)
 	p.exec(`INSERT INTO blog_tombstones (user_id, name) VALUES (?, ?)`, a.ID, deleted)
@@ -293,4 +327,220 @@ func columnOf(before map[string][]row, theirs map[string]map[string]bool, table,
 		}
 	}
 	return out
+}
+
+// The words of the post TestDeletedPostLeavesNoIndexBytes erases, each
+// found nowhere else in the database: a Latin one, written with a capital
+// in the title, a Persian one, three Han characters and a Cyrillic one,
+// whose letters take two bytes each, so that every run of three of them is
+// six bytes, which random bytes hold by chance only negligibly often.
+const (
+	erasedLatin    = "Zyqjoxvukwaj"
+	erasedPersian  = "ژرفانشیب"
+	erasedHan      = "鑻龘靐"
+	erasedCyrillic = "Щъжчцйфяы"
+)
+
+// erasedNeedles are the byte strings none of which may be left once the
+// post is deleted: each word as written, the Latin and Cyrillic ones in
+// lower case, as both indexes hold them, every run of three letters of the
+// Cyrillic one, as the trigram index holds it, and each pair of Han
+// characters. Each Han character alone is three bytes, which random bytes
+// hold by chance too often for a scan of the whole file: erasedSingles are
+// checked in the indexes' own tables instead.
+func erasedNeedles() [][]byte {
+	lower := []rune(strings.ToLower(erasedCyrillic))
+	needles := [][]byte{
+		[]byte(erasedLatin), []byte(strings.ToLower(erasedLatin)), []byte(erasedPersian), []byte(erasedHan),
+		[]byte(erasedCyrillic), []byte(string(lower)),
+		[]byte("鑻龘"), []byte("龘靐"),
+	}
+	for i := range len(lower) - 2 {
+		needles = append(needles, []byte(string(lower[i:i+3])))
+	}
+	return needles
+}
+
+// erasedSingles are the Han characters of erasedHan, each alone.
+var erasedSingles = []string{"鑻", "龘", "靐"}
+
+// indexPagesHolding returns how many rows of the tables the two full-text
+// indexes keep their segments and keys in, in db, hold the bytes of s.
+// (Their _docsize tables hold only each document's size.)
+func indexPagesHolding(t *testing.T, db *sql.DB, s string) int {
+	t.Helper()
+	total := 0
+	for _, table := range []string{"search_words_data", "search_words_idx", "search_trigram_data", "search_trigram_idx"} {
+		column := "block"
+		if strings.HasSuffix(table, "_idx") {
+			column = "term"
+		}
+		var n int
+		if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM `+table+` WHERE instr(`+column+`, ?)`,
+			[]byte(s)).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		total += n
+	}
+	return total
+}
+
+// diskBytes returns the site's database file and its write-ahead log, as
+// one run of bytes.
+func (p *pisati) diskBytes() []byte {
+	p.t.Helper()
+	path := p.store.Path()
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer func() {
+		if err := root.Close(); err != nil {
+			p.t.Error(err)
+		}
+	}()
+	var all []byte
+	for _, name := range []string{filepath.Base(path), filepath.Base(path) + "-wal"} {
+		b, err := root.ReadFile(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		all = append(all, b...)
+	}
+	return all
+}
+
+// backup returns a backup of the site's database, made now: its bytes, and
+// the database opened read-only.
+func (p *pisati) backup() ([]byte, *sql.DB) {
+	p.t.Helper()
+	dir := p.t.TempDir()
+	if err := p.store.Backup(p.t.Context(), filepath.Join(dir, "backup.db")); err != nil {
+		p.t.Fatalf("Backup: %v", err)
+	}
+	db, err := driver.Open("file:"+filepath.ToSlash(filepath.Join(dir, "backup.db"))+"?mode=ro", nil)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			p.t.Error(err)
+		}
+	})
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer func() {
+		if err := root.Close(); err != nil {
+			p.t.Error(err)
+		}
+	}()
+	b, err := root.ReadFile("backup.db")
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return b, db
+}
+
+// TestDeletedPostLeavesNoIndexBytes: a published post's three words, found
+// by a search of its blog and by its writer's, are left in neither the
+// database file, its write-ahead log nor a backup made afterwards, once the
+// post is deleted on its page, once its blog is, and once its account is:
+// neither full-text index keeps what the deletion removed from it.
+func TestDeletedPostLeavesNoIndexBytes(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		// erase deletes what holds the post, through the page that does.
+		erase func(p *pisati, bw blogWriter, id account.PublicID)
+	}{
+		{"its post", func(p *pisati, bw blogWriter, id account.PublicID) {
+			target := "/posts/" + id.String() + "/delete"
+			if w := p.post(target, url.Values{"blog": {bw.blog.PublicID.String()}}, bw.cookie); w.Code != http.StatusOK {
+				t.Fatalf("deleting the post = %d, want 200", w.Code)
+			}
+		}},
+		{"its blog", func(p *pisati, bw blogWriter, _ account.PublicID) {
+			if w := p.deleteBlog(bw.blog.PublicID, bw.blog.Name.String(), bw.cookie); w.Code != http.StatusOK {
+				t.Fatalf("deleting the blog = %d, want 200", w.Code)
+			}
+		}},
+		{"its account", func(p *pisati, bw blogWriter, _ account.PublicID) {
+			if w := p.deleteForm(bw.cookie, bw.acct.Username.String()); w.Code != http.StatusOK {
+				t.Fatalf("deleting the account = %d, want 200", w.Code)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newPisati(t, options{})
+			uma := p.writer("uma", account.RoleUser)
+			p.allowBlogs("2")
+			// The account's own blog cannot be deleted by itself: the post
+			// is in another.
+			bw := uma
+			bw.blog = p.makeBlog(uma, "notes")
+			p.setBlog(bw, "Notes", nil)
+			needles := erasedNeedles()
+			id := p.publish(bw, "words", app.Edit{
+				Title: erasedLatin, Text: erasedPersian + " " + erasedHan + " " + erasedCyrillic, Date: "2026-01-02T10:00",
+			})
+			p.indexed(id)
+
+			// Both indexes are read: by a search of the blog, whole words
+			// and a part of one, and by its writer's.
+			found := func(path, q string) {
+				t.Helper()
+				_, doc := p.page(searchFor(path, q), http.StatusOK, bw.cookie)
+				if len(resultsOf(t, doc)) != 1 {
+					t.Fatalf("the search %s for %q finds %d results, want the post", path, q, len(resultsOf(t, doc)))
+				}
+			}
+			for _, q := range []string{erasedLatin, erasedPersian, erasedHan, erasedCyrillic, string([]rune(erasedCyrillic)[2:6])} {
+				found("/notes/search", q)
+			}
+			found("/blogs/search", erasedLatin)
+			p.exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+			// Every needle is in the file before the deletion, so that each
+			// absence after it is the deletion's.
+			disk := p.diskBytes()
+			for _, n := range needles {
+				if !bytes.Contains(disk, n) {
+					t.Errorf("the database file does not hold %q before the post is deleted, so the test proves nothing", n)
+				}
+			}
+
+			for _, c := range erasedSingles {
+				if indexPagesHolding(t, p.store.DB(), c) == 0 {
+					t.Errorf("the indexes' tables do not hold %q before the post is deleted, so the test proves nothing", c)
+				}
+			}
+
+			tc.erase(p, bw, id)
+			p.exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+			backup, backupDB := p.backup()
+			for where, b := range map[string][]byte{"the database file": p.diskBytes(), "a backup": backup} {
+				for _, n := range needles {
+					if bytes.Contains(b, n) {
+						t.Errorf("%s holds %q once %s is deleted", where, n, tc.name)
+					}
+				}
+			}
+			for where, db := range map[string]*sql.DB{"the database": p.store.DB(), "a backup": backupDB} {
+				for _, c := range erasedSingles {
+					if n := indexPagesHolding(t, db, c); n != 0 {
+						t.Errorf("%s holds %q in %d rows of its indexes' tables once %s is deleted", where, c, n, tc.name)
+					}
+				}
+			}
+			if n := p.count(`SELECT count(*) FROM search_docs`); n != 0 {
+				t.Errorf("%d search documents are left, want none", n)
+			}
+		})
+	}
 }

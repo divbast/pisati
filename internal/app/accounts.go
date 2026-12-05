@@ -17,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -51,6 +52,9 @@ var (
 	// ErrOwnerExists is a new account asked to be the site's owner while
 	// the site has one: ownership moves only by TransferOwner.
 	ErrOwnerExists = errors.New("the site has an owner already")
+	// ErrSingleHasAccount is a new account asked for on a site in single
+	// mode that has its one account already.
+	ErrSingleHasAccount = errors.New("the site is in single mode, and has its one account")
 )
 
 // Origin is how an account was made: by the operator, with the CLI; as
@@ -145,6 +149,9 @@ type AccountsDeps struct {
 	Ways     SignInWays
 	Jobs     Jobs
 	Core     *render.Renderer
+	// Mode is the site's mode: in single mode, no account is made once
+	// the site has one. The zero Mode is multi.
+	Mode site.Mode
 }
 
 // Accounts makes, reads and changes accounts, each change in one write
@@ -168,6 +175,8 @@ type Accounts struct {
 	jobs Jobs
 	// core finds the tags of the posts an export holds.
 	core *render.Renderer
+	// mode is the site's mode.
+	mode site.Mode
 }
 
 // siteProvider is the site's OIDC provider as an export names a link to
@@ -215,6 +224,10 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 				"of text, which config refuses, %s", config.MaxProviderNameChars, bug))
 		}
 	}
+	if d.Mode.String() == "" {
+		errs = append(errs, fmt.Errorf("app.NewAccounts was given the site mode %d, which is none of the modes, %s",
+			d.Mode, bug))
+	}
 	if d.Ways.linksAt() != (SignInWays{Provider: d.Provider.Issuer}).linksAt() {
 		errs = append(errs, errors.New("app.NewAccounts was given Ways whose provider is not Provider's issuer, "+bug))
 	}
@@ -223,7 +236,7 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	}
 	return &Accounts{
 		store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand, logger: d.Logger,
-		provider: provider, ways: d.Ways, jobs: d.Jobs, core: d.Core,
+		provider: provider, ways: d.Ways, jobs: d.Jobs, core: d.Core, mode: d.Mode,
 	}, nil
 }
 
@@ -371,7 +384,9 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 // or a blog has as its name, or that the tombstone of a deleted account
 // or blog keeps, is an *Invalid{FieldUsername, Taken}, checked in tx, as
 // usernames and blog names are one namespace; an owner while there is one, a *Conflict
-// wrapping ErrOwnerExists. An n with a field missing, or made by an actor
+// wrapping ErrOwnerExists; and any account on a site in single mode that
+// has one already, a *Conflict wrapping ErrSingleHasAccount, so that the
+// first account, the owner set up on an empty site, is its only one. An n with a field missing, or made by an actor
 // its origin does not have, is a bug, and an error.
 func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount) (account.Account, error) {
 	if err := n.check(by); err != nil {
@@ -384,6 +399,15 @@ func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount
 	}
 	if !free {
 		return account.Account{}, &Invalid{Field: FieldUsername, Reason: Taken}
+	}
+	if a.mode == site.ModeSingle {
+		held, err := q.CountAccountsAndBlogs(ctx)
+		if err != nil {
+			return account.Account{}, fmt.Errorf("the site's accounts cannot be counted in the database: %w", err)
+		}
+		if held.Accounts > 0 {
+			return account.Account{}, fmt.Errorf("%w: %w", &Conflict{}, ErrSingleHasAccount)
+		}
 	}
 	if n.Role == account.RoleOwner {
 		switch _, err := q.OwnerID(ctx); {
@@ -736,9 +760,10 @@ func setState(ctx context.Context, q *storedb.Queries, id auth.UserID, st accoun
 }
 
 // Disable turns the account u off, by: it can no longer sign in, every
-// one of its sessions ends, and every browser it signed in from is
-// forgotten (its device cookies' rows deleted), all in one transaction
-// that records disabled. An account turned off already changes nothing,
+// one of its sessions ends, every browser it signed in from is forgotten
+// (its device cookies' rows deleted), and its blogs leave the reader and
+// the sitemap, which records that the site's pages changed, all in one
+// transaction that records disabled. An account turned off already changes nothing,
 // and records nothing. The site's owner is a *Conflict wrapping
 // ErrOwnerDisabled; a pending account, whose application is approved or
 // declined instead, a *Conflict wrapping ErrAwaitingApproval; and no
@@ -759,6 +784,9 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 		if err := setState(ctx, q, acct.ID, account.StateDisabled); err != nil {
 			return err
 		}
+		if err := siteChanged(ctx, q, a.clock()); err != nil {
+			return err
+		}
 		if _, err := a.sessions.endAll(ctx, q, log.ops, acct.ID, acct.PublicID, endTurnedOff); err != nil {
 			return err
 		}
@@ -775,7 +803,9 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 	})
 }
 
-// Enable turns the account u on again, by, and records enabled. An active
+// Enable turns the account u on again, by, which brings its public blogs
+// back to the reader and the sitemap and so records that the site's pages
+// changed, and records enabled. An active
 // account changes nothing, and records nothing. A pending account is a
 // *Conflict wrapping ErrAwaitingApproval, and no account u a *NotFound.
 func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) error {
@@ -788,6 +818,9 @@ func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) err
 		case account.StateDisabled:
 		}
 		if err := setState(ctx, q, acct.ID, account.StateActive); err != nil {
+			return err
+		}
+		if err := siteChanged(ctx, q, a.clock()); err != nil {
 			return err
 		}
 		return log.record(ctx, acct.ID, Event{Kind: EventEnabled, Actor: by})

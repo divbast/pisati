@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/explain"
 )
 
@@ -25,6 +26,7 @@ type layer struct {
 	Setup     setupLayer     `toml:"setup"`
 	OIDC      oidcLayer      `toml:"oidc"`
 	Auth      authLayer      `toml:"auth"`
+	Site      siteLayer      `toml:"site"`
 	Dev       devLayer       `toml:"dev"`
 }
 
@@ -73,6 +75,10 @@ type oidcLayer struct {
 
 type authLayer struct {
 	PasswordSignIn *string `toml:"password_sign_in"`
+}
+
+type siteLayer struct {
+	Mode *string `toml:"mode"`
 }
 
 type devLayer struct {
@@ -394,6 +400,15 @@ func settings() []setting {
 			},
 		},
 		{
+			key:   "site.mode",
+			value: "one of multi or single",
+			def:   site.ModeMulti.String(),
+			kind: text{
+				field: func(l *layer) **string { return &l.Site.Mode },
+				apply: into(parseSiteMode, func(c *Config) *site.Mode { return &c.Site.Mode }),
+			},
+		},
+		{
 			key: "dev.vite_url",
 			value: "a URL on localhost, 127.0.0.1 or [::1], which starts with https:// or http://, with " +
 				"server.base_url on one of them too; or nothing, for no Vite dev server",
@@ -423,6 +438,16 @@ func settings() []setting {
 			},
 		},
 	}
+}
+
+// parseSiteMode returns the site mode s spells, or an error wrapping
+// ErrInvalid that says what the setting takes. It never repeats s.
+func parseSiteMode(s string) (site.Mode, error) {
+	m, ok := site.ParseMode(s)
+	if !ok {
+		return site.ModeMulti, explain.New(ErrInvalid, "%s must be multi or single.", label("site.mode"))
+	}
+	return m, nil
 }
 
 // into returns an apply that parses a value with parse and stores what it

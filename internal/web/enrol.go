@@ -194,7 +194,7 @@ func (s *Site) showEnrolWith(w http.ResponseWriter, r *http.Request, status int,
 		return
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	title, content := msg.PageTitle(l, e.title), enrolContent(l, e, levels)
+	title, content := e.title, enrolContent(l, e, levels)
 	p := s.page(r, title)
 	if e.password {
 		p.password = assetOf(s.assets.PasswordTag)
@@ -343,7 +343,7 @@ func (s *Site) showTOTP(w http.ResponseWriter, r *http.Request, status int, prob
 	}
 	l := msg.English
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, status, msg.PageTitle(l, msg.TOTPTitle(l)), totpContent(l, totpView{
+	s.render(w, r, status, msg.TOTPTitle(l), totpContent(l, totpView{
 		qr: qr, key: setup.Key(), problem: problems.page, asks: setup.AsksPassword(),
 		currentProblem: problems.current, codeProblem: problems.code,
 	}))
@@ -425,7 +425,7 @@ func (s *Site) enrolGone(w http.ResponseWriter, r *http.Request, err error) bool
 	case errors.Is(err, app.ErrFlowGone), conflict:
 		l := msg.English
 		s.clearFlow(w, r)
-		s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.StartOverTitle(l)), enrolStartOver(l))
+		s.render(w, r, http.StatusOK, msg.StartOverTitle(l), enrolStartOver(l))
 	default:
 		s.WriteError(w, r, err)
 	}
@@ -473,7 +473,7 @@ func (s *Site) showCodes(w http.ResponseWriter, r *http.Request, problem string)
 	}
 	l := msg.English
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.RecoveryTitle(l)), codesContent(l, codesView{
+	s.render(w, r, http.StatusOK, msg.RecoveryTitle(l), codesContent(l, codesView{
 		codes: shown, problem: problem, action: enrolCodesPath,
 	}))
 }
@@ -571,7 +571,7 @@ func (s *Site) finishEnrol(w http.ResponseWriter, r *http.Request, res app.Resul
 		l := msg.English
 		// The session the request came with has ended: the page has none
 		// to sign out.
-		p := s.page(r, msg.PageTitle(l, msg.WaitingTitle(l)))
+		p := s.page(r, msg.WaitingTitle(l))
 		p.signedIn = false
 		s.renderPage(w, r, http.StatusOK, p, waitingContent(l))
 	case *app.SignInNext:

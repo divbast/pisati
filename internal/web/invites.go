@@ -147,7 +147,7 @@ func (s *Site) invitesPage(w http.ResponseWriter, r *http.Request) {
 func (s *Site) showInvites(w http.ResponseWriter, r *http.Request, status int, v invitesView) {
 	l := msg.English
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	s.render(w, r, status, msg.PageTitle(l, msg.InvitesTitle(l)), invitesContent(l, v))
+	s.render(w, r, status, msg.InvitesTitle(l), invitesContent(l, v))
 }
 
 // makeInvite answers the invites page's form: how long the invite works,

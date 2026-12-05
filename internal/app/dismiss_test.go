@@ -12,6 +12,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // newNotices returns w's Notices.
@@ -43,6 +44,7 @@ func liveKinds(t *testing.T, n *app.Notices, s app.Session) []app.NoticeKind {
 // and every other event, a sign-in among them, none. The web's
 // TestNoticeKinds shows each kind's text.
 func TestEventNoticeKinds(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	for _, k := range allKinds() {
 		t.Run(k.String(), func(t *testing.T) {
@@ -170,6 +172,7 @@ func TestDismissSurvivesRotation(t *testing.T) {
 // their expiry or after, their dismissals with them, 500 a transaction,
 // and keeps the rest.
 func TestNoticesSweep(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()

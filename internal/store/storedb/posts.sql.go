@@ -43,6 +43,85 @@ func (q *Queries) DeletePost(ctx context.Context, id int64) (int64, error) {
 	return result.RowsAffected()
 }
 
+const draftsOfBlog = `-- name: DraftsOfBlog :many
+SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_public_at, p.menu_place, p.title,
+    p.updated_at,
+    CAST(coalesce((
+        SELECT n.display_title FROM revisions AS n WHERE n.post_id = p.id ORDER BY n.number DESC LIMIT 1
+    ), '') AS TEXT) AS newest_display_title,
+    CAST(coalesce((
+        SELECT NOT (r.title = p.title AND r.body = p.body AND r.font = p.font AND r.lang = p.lang AND r.dir = p.dir)
+        FROM revisions AS r
+        WHERE r.post_id = p.id AND r.role = CASE p.state WHEN 'published' THEN 'public' ELSE 'scheduled' END
+    ), p.state <> 'draft') AS INTEGER) AS changed
+FROM posts AS p
+WHERE p.blog_id = ?1 AND p.kind = 'post' AND p.state = 'draft'
+ORDER BY p.updated_at DESC, p.id DESC
+LIMIT ?3 OFFSET ?2
+`
+
+type DraftsOfBlogParams struct {
+	BlogID int64
+	Skip   int64
+	Most   int64
+}
+
+type DraftsOfBlogRow struct {
+	PublicID           string
+	Kind               string
+	State              string
+	WriterDate         sql.NullInt64
+	ScheduledAt        sql.NullInt64
+	FirstPublicAt      sql.NullInt64
+	MenuPlace          sql.NullInt64
+	Title              string
+	UpdatedAt          int64
+	NewestDisplayTitle string
+	Changed            int64
+}
+
+// DraftsOfBlog returns at most most of the draft posts of the blog
+// blog_id, past the first skip, the last saved first, as
+// the list of its posts shows them: each post's state, dates, kind,
+// place in the menu, title and when its working copy was saved; the
+// display title of its newest revision, ” for none; and whether its
+// working copy differs from the revision its readers see, its public one
+// when published and its scheduled one when scheduled, 0 for a draft.
+func (q *Queries) DraftsOfBlog(ctx context.Context, arg DraftsOfBlogParams) ([]DraftsOfBlogRow, error) {
+	rows, err := q.db.QueryContext(ctx, draftsOfBlog, arg.BlogID, arg.Skip, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DraftsOfBlogRow
+	for rows.Next() {
+		var i DraftsOfBlogRow
+		if err := rows.Scan(
+			&i.PublicID,
+			&i.Kind,
+			&i.State,
+			&i.WriterDate,
+			&i.ScheduledAt,
+			&i.FirstPublicAt,
+			&i.MenuPlace,
+			&i.Title,
+			&i.UpdatedAt,
+			&i.NewestDisplayTitle,
+			&i.Changed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const duePost = `-- name: DuePost :one
 SELECT p.id, p.public_id, p.blog_id, p.kind, p.state, p.slug, p.writer_date, p.scheduled_at, p.first_public_at,
     p.menu_place, p.version, b.user_id, u.state AS writer_state, u.role AS writer_role
@@ -248,26 +327,7 @@ func (q *Queries) OwnedPost(ctx context.Context, arg OwnedPostParams) (OwnedPost
 	return i, err
 }
 
-const postByCreateKey = `-- name: PostByCreateKey :one
-SELECT public_id FROM posts WHERE blog_id = ? AND create_key = ?
-`
-
-type PostByCreateKeyParams struct {
-	BlogID    int64
-	CreateKey []byte
-}
-
-// PostByCreateKey returns the public ID of the post of the blog blog_id
-// that the pad page whose key is create_key made, so that the same form
-// sent twice makes one post.
-func (q *Queries) PostByCreateKey(ctx context.Context, arg PostByCreateKeyParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, postByCreateKey, arg.BlogID, arg.CreateKey)
-	var public_id string
-	err := row.Scan(&public_id)
-	return public_id, err
-}
-
-const postListOfBlog = `-- name: PostListOfBlog :many
+const pagesOfBlog = `-- name: PagesOfBlog :many
 SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_public_at, p.menu_place, p.title,
     p.updated_at,
     CAST(coalesce((
@@ -279,16 +339,18 @@ SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_publ
         WHERE r.post_id = p.id AND r.role = CASE p.state WHEN 'published' THEN 'public' ELSE 'scheduled' END
     ), p.state <> 'draft') AS INTEGER) AS changed
 FROM posts AS p
-WHERE p.blog_id = ?1
-LIMIT ?2
+WHERE p.blog_id = ?1 AND p.kind = 'page'
+ORDER BY p.menu_place, p.id
+LIMIT ?3 OFFSET ?2
 `
 
-type PostListOfBlogParams struct {
+type PagesOfBlogParams struct {
 	BlogID int64
+	Skip   int64
 	Most   int64
 }
 
-type PostListOfBlogRow struct {
+type PagesOfBlogRow struct {
 	PublicID           string
 	Kind               string
 	State              string
@@ -302,21 +364,22 @@ type PostListOfBlogRow struct {
 	Changed            int64
 }
 
-// PostListOfBlog returns at most most of the posts and pages of the blog
-// blog_id, as the list of its posts shows them: each post's state, dates,
-// kind, place in the menu, title and when its working copy was saved;
-// the display title of its newest revision, ” for none; and whether its
+// PagesOfBlog returns at most most of the pages of the blog blog_id, in
+// any state, past the first skip, by their place in the menu, as
+// the list of its posts shows them: each post's state, dates, kind,
+// place in the menu, title and when its working copy was saved; the
+// display title of its newest revision, ” for none; and whether its
 // working copy differs from the revision its readers see, its public one
 // when published and its scheduled one when scheduled, 0 for a draft.
-func (q *Queries) PostListOfBlog(ctx context.Context, arg PostListOfBlogParams) ([]PostListOfBlogRow, error) {
-	rows, err := q.db.QueryContext(ctx, postListOfBlog, arg.BlogID, arg.Most)
+func (q *Queries) PagesOfBlog(ctx context.Context, arg PagesOfBlogParams) ([]PagesOfBlogRow, error) {
+	rows, err := q.db.QueryContext(ctx, pagesOfBlog, arg.BlogID, arg.Skip, arg.Most)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []PostListOfBlogRow
+	var items []PagesOfBlogRow
 	for rows.Next() {
-		var i PostListOfBlogRow
+		var i PagesOfBlogRow
 		if err := rows.Scan(
 			&i.PublicID,
 			&i.Kind,
@@ -341,6 +404,25 @@ func (q *Queries) PostListOfBlog(ctx context.Context, arg PostListOfBlogParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const postByCreateKey = `-- name: PostByCreateKey :one
+SELECT public_id FROM posts WHERE blog_id = ? AND create_key = ?
+`
+
+type PostByCreateKeyParams struct {
+	BlogID    int64
+	CreateKey []byte
+}
+
+// PostByCreateKey returns the public ID of the post of the blog blog_id
+// that the pad page whose key is create_key made, so that the same form
+// sent twice makes one post.
+func (q *Queries) PostByCreateKey(ctx context.Context, arg PostByCreateKeyParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, postByCreateKey, arg.BlogID, arg.CreateKey)
+	var public_id string
+	err := row.Scan(&public_id)
+	return public_id, err
 }
 
 const postsOfBlog = `-- name: PostsOfBlog :many
@@ -490,45 +572,72 @@ func (q *Queries) PostsOfUserFrom(ctx context.Context, arg PostsOfUserFromParams
 	return items, nil
 }
 
-const publishedPagesOfBlog = `-- name: PublishedPagesOfBlog :many
-SELECT p.slug, p.menu_place, r.title, r.display_title
+const publishedOfBlog = `-- name: PublishedOfBlog :many
+SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_public_at, p.menu_place, p.title,
+    p.updated_at,
+    CAST(coalesce((
+        SELECT n.display_title FROM revisions AS n WHERE n.post_id = p.id ORDER BY n.number DESC LIMIT 1
+    ), '') AS TEXT) AS newest_display_title,
+    CAST(coalesce((
+        SELECT NOT (r.title = p.title AND r.body = p.body AND r.font = p.font AND r.lang = p.lang AND r.dir = p.dir)
+        FROM revisions AS r
+        WHERE r.post_id = p.id AND r.role = CASE p.state WHEN 'published' THEN 'public' ELSE 'scheduled' END
+    ), p.state <> 'draft') AS INTEGER) AS changed
 FROM posts AS p
-JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
-WHERE p.blog_id = ?1 AND p.state = 'published' AND p.kind = 'page'
-ORDER BY p.menu_place, p.id
-LIMIT ?2
+WHERE p.blog_id = ?1 AND p.kind = 'post' AND p.state = 'published'
+ORDER BY p.ordered_at DESC, p.id DESC
+LIMIT ?3 OFFSET ?2
 `
 
-type PublishedPagesOfBlogParams struct {
+type PublishedOfBlogParams struct {
 	BlogID int64
+	Skip   int64
 	Most   int64
 }
 
-type PublishedPagesOfBlogRow struct {
-	Slug         string
-	MenuPlace    sql.NullInt64
-	Title        string
-	DisplayTitle string
+type PublishedOfBlogRow struct {
+	PublicID           string
+	Kind               string
+	State              string
+	WriterDate         sql.NullInt64
+	ScheduledAt        sql.NullInt64
+	FirstPublicAt      sql.NullInt64
+	MenuPlace          sql.NullInt64
+	Title              string
+	UpdatedAt          int64
+	NewestDisplayTitle string
+	Changed            int64
 }
 
-// PublishedPagesOfBlog returns at most most of the published pages of the
-// blog blog_id, as its menu shows them, in the order of their places in
-// it: each one's slug, place, and the title and display title of its
-// public revision.
-func (q *Queries) PublishedPagesOfBlog(ctx context.Context, arg PublishedPagesOfBlogParams) ([]PublishedPagesOfBlogRow, error) {
-	rows, err := q.db.QueryContext(ctx, publishedPagesOfBlog, arg.BlogID, arg.Most)
+// PublishedOfBlog returns at most most of the published posts of the
+// blog blog_id, past the first skip, the latest by the blog's order (its
+// writer's date, else when it first went public) first, as
+// the list of its posts shows them: each post's state, dates, kind,
+// place in the menu, title and when its working copy was saved; the
+// display title of its newest revision, ” for none; and whether its
+// working copy differs from the revision its readers see, its public one
+// when published and its scheduled one when scheduled, 0 for a draft.
+func (q *Queries) PublishedOfBlog(ctx context.Context, arg PublishedOfBlogParams) ([]PublishedOfBlogRow, error) {
+	rows, err := q.db.QueryContext(ctx, publishedOfBlog, arg.BlogID, arg.Skip, arg.Most)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []PublishedPagesOfBlogRow
+	var items []PublishedOfBlogRow
 	for rows.Next() {
-		var i PublishedPagesOfBlogRow
+		var i PublishedOfBlogRow
 		if err := rows.Scan(
-			&i.Slug,
+			&i.PublicID,
+			&i.Kind,
+			&i.State,
+			&i.WriterDate,
+			&i.ScheduledAt,
+			&i.FirstPublicAt,
 			&i.MenuPlace,
 			&i.Title,
-			&i.DisplayTitle,
+			&i.UpdatedAt,
+			&i.NewestDisplayTitle,
+			&i.Changed,
 		); err != nil {
 			return nil, err
 		}
@@ -608,6 +717,85 @@ func (q *Queries) ScheduledBefore(ctx context.Context, arg ScheduledBeforeParams
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const scheduledOfBlog = `-- name: ScheduledOfBlog :many
+SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_public_at, p.menu_place, p.title,
+    p.updated_at,
+    CAST(coalesce((
+        SELECT n.display_title FROM revisions AS n WHERE n.post_id = p.id ORDER BY n.number DESC LIMIT 1
+    ), '') AS TEXT) AS newest_display_title,
+    CAST(coalesce((
+        SELECT NOT (r.title = p.title AND r.body = p.body AND r.font = p.font AND r.lang = p.lang AND r.dir = p.dir)
+        FROM revisions AS r
+        WHERE r.post_id = p.id AND r.role = CASE p.state WHEN 'published' THEN 'public' ELSE 'scheduled' END
+    ), p.state <> 'draft') AS INTEGER) AS changed
+FROM posts AS p
+WHERE p.blog_id = ?1 AND p.kind = 'post' AND p.state = 'scheduled'
+ORDER BY p.scheduled_at, p.id
+LIMIT ?3 OFFSET ?2
+`
+
+type ScheduledOfBlogParams struct {
+	BlogID int64
+	Skip   int64
+	Most   int64
+}
+
+type ScheduledOfBlogRow struct {
+	PublicID           string
+	Kind               string
+	State              string
+	WriterDate         sql.NullInt64
+	ScheduledAt        sql.NullInt64
+	FirstPublicAt      sql.NullInt64
+	MenuPlace          sql.NullInt64
+	Title              string
+	UpdatedAt          int64
+	NewestDisplayTitle string
+	Changed            int64
+}
+
+// ScheduledOfBlog returns at most most of the scheduled posts of the
+// blog blog_id, past the first skip, the soonest first, as
+// the list of its posts shows them: each post's state, dates, kind,
+// place in the menu, title and when its working copy was saved; the
+// display title of its newest revision, ” for none; and whether its
+// working copy differs from the revision its readers see, its public one
+// when published and its scheduled one when scheduled, 0 for a draft.
+func (q *Queries) ScheduledOfBlog(ctx context.Context, arg ScheduledOfBlogParams) ([]ScheduledOfBlogRow, error) {
+	rows, err := q.db.QueryContext(ctx, scheduledOfBlog, arg.BlogID, arg.Skip, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ScheduledOfBlogRow
+	for rows.Next() {
+		var i ScheduledOfBlogRow
+		if err := rows.Scan(
+			&i.PublicID,
+			&i.Kind,
+			&i.State,
+			&i.WriterDate,
+			&i.ScheduledAt,
+			&i.FirstPublicAt,
+			&i.MenuPlace,
+			&i.Title,
+			&i.UpdatedAt,
+			&i.NewestDisplayTitle,
+			&i.Changed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

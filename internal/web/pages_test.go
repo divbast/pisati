@@ -53,7 +53,7 @@ func TestLoginPage(t *testing.T) {
 	if lang, _ := attr(root, "lang"); lang != "en" {
 		t.Errorf("<html lang=%q>, want en", lang)
 	}
-	if got, want := text(one(t, all(doc, "title"), "titles")), msg.PageTitle(msg.English, msg.SignInTitle(msg.English)); got != want {
+	if got, want := text(one(t, all(doc, "title"), "titles")), msg.PageTitle(msg.English, msg.SignInTitle(msg.English), msg.SiteName(msg.English)); got != want {
 		t.Errorf("title %q, want %q", got, want)
 	}
 	if got := text(one(t, all(doc, "h1"), "headings")); got != msg.SignInTitle(msg.English) {
@@ -255,15 +255,15 @@ func TestTemplatesEscape(t *testing.T) {
 	}{
 		{
 			name:     "an escaped query",
-			req:      request{target: "/nothing-here?q=" + url.QueryEscape(markup)},
-			wantNext: "/nothing-here?q=" + url.QueryEscape(markup),
+			req:      request{target: "/no/such/page?q=" + url.QueryEscape(markup)},
+			wantNext: "/no/such/page?q=" + url.QueryEscape(markup),
 		},
 		{
 			// As a client may send it, unescaped: Go's server takes such
 			// a query as it comes.
 			name:     "a raw query",
-			req:      request{target: "/nothing-here", rawQuery: markup},
-			wantNext: "/nothing-here?" + markup,
+			req:      request{target: "/no/such/page", rawQuery: markup},
+			wantNext: "/no/such/page?" + markup,
 		},
 	}
 	for _, tt := range tests {
@@ -277,8 +277,8 @@ func TestTemplatesEscape(t *testing.T) {
 				t.Fatalf("GET = %d, want 404", w.Code)
 			}
 			doc := parse(t, w)
-			if n := len(all(doc, "script")); n != 1 {
-				t.Errorf("the page has %d scripts, want only its own", n)
+			if n := len(all(doc, "script")); n != 0 {
+				t.Errorf("the page has %d scripts, want none", n)
 			}
 			if n := len(all(doc, "img")); n != 0 {
 				t.Errorf("the page has %d images, made from the request", n)
@@ -300,7 +300,7 @@ func TestNotFoundPage(t *testing.T) {
 	t.Parallel()
 
 	p := newPisati(t, options{})
-	for _, target := range []string{"/nothing-here", "/login/", "/_/theme", "/static"} {
+	for _, target := range []string{"/no/such/page", "/login/", "/_/theme", "/static"} {
 		w := p.do(request{target: target})
 		if target == "/static" {
 			// The mux sends /static on to /static/ itself.
@@ -316,7 +316,7 @@ func TestNotFoundPage(t *testing.T) {
 		if got := text(one(t, all(doc, "h1"), "headings")); got != msg.NotFoundTitle(msg.English) {
 			t.Errorf("GET %s: heading %q, want %q", target, got, msg.NotFoundTitle(msg.English))
 		}
-		if got, want := text(one(t, all(doc, "title"), "titles")), msg.PageTitle(msg.English, msg.NotFoundTitle(msg.English)); got != want {
+		if got, want := text(one(t, all(doc, "title"), "titles")), msg.PageTitle(msg.English, msg.NotFoundTitle(msg.English), msg.SiteName(msg.English)); got != want {
 			t.Errorf("GET %s: title %q, want %q", target, got, want)
 		}
 		if !strings.Contains(text(doc), msg.NotFoundBody(msg.English)) {
@@ -327,9 +327,9 @@ func TestNotFoundPage(t *testing.T) {
 		wantNoInlineCode(t, doc, w.Body.String())
 	}
 
-	w := p.do(request{method: http.MethodHead, target: "/nothing-here"})
+	w := p.do(request{method: http.MethodHead, target: "/no/such/page"})
 	if w.Code != http.StatusNotFound {
-		t.Errorf("HEAD /nothing-here = %d, want 404", w.Code)
+		t.Errorf("HEAD /no/such/page = %d, want 404", w.Code)
 	}
-	wantCache(t, w, publicPage, "HEAD /nothing-here")
+	wantCache(t, w, publicPage, "HEAD /no/such/page")
 }

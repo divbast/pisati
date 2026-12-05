@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"github.com/divbast/pisati/internal/core/search"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// searchForm is a plain GET form to action: its box, id, named label for
+// a screen reader, holding typed, and its button.
+templ searchForm(l msg.Lang, action, id, label, typed string) {
+	<form class="search-form" role="search" method="get" action={ templ.SafeURL(action) }>
+		<label class="visually-hidden" for={ id }>{ label }</label>
+		<input
+			class="search-input"
+			id={ id }
+			type="search"
+			name={ queryField }
+			if typed != "" {
+				value={ typed }
+			}
+		/>
+		<button type="submit">{ msg.SearchButton(l) }</button>
+	</form>
+}
+
+// searchPage is the reader's or the writer's search: its heading, its
+// form, then what the search found.
+templ searchPage(l msg.Lang, v searchView) {
+	<h1>{ v.heading }</h1>
+	@searchForm(l, v.action, v.boxID, v.label, v.typed)
+	@searchAnswer(l, v)
+}
+
+// blogSearchPage is a blog's search, in its frame, whose header holds the
+// form: its heading, then what the search found.
+templ blogSearchPage(l msg.Lang, f frameView, v searchView) {
+	@blogFrame(l, f) {
+		<h1>{ v.heading }</h1>
+		@searchAnswer(l, v)
+	}
+}
+
+// searchAnswer is what a search page says below its form: the prompt,
+// that the search is too long or took too long, that nothing matches, or
+// the results under their heading, each its title linking to it, what it
+// is and where, its date, and its snippet with each matched part a mark,
+// the title and the snippet each in the post's own language and
+// direction, as an untitled post's title, the page's word, is not;
+// then the links to the pages of results next to this one. The query is
+// set apart in a bdi, so that its direction cannot reorder the line.
+templ searchAnswer(l msg.Lang, v searchView) {
+	switch v.outcome {
+		case searchPrompt:
+			<p>{ msg.SearchPrompt(l) }</p>
+		case searchTooLong:
+			<p>{ msg.SearchTooLong(l) }</p>
+		case searchTooSlow:
+			<p>{ msg.SearchTooSlow(l) }</p>
+		case searchNone:
+			<p>
+				@framed(msg.SearchNone(l, v.query))
+			</p>
+		case searchFound:
+			<h2>
+				@framed(msg.SearchResultsHeading(l, v.query))
+			</h2>
+			<ol class="search-results">
+				for _, r := range v.results {
+					<li class="search-result">
+						<h3>
+							if r.titled {
+								<a href={ templ.SafeURL(r.href) } lang={ r.lang } dir={ r.dir }>{ r.title }</a>
+							} else {
+								<a href={ templ.SafeURL(r.href) }>{ r.title }</a>
+							}
+						</h3>
+						<p>
+							if r.blogHref != "" {
+								<a href={ templ.SafeURL(r.blogHref) }>{ r.blogTitle }</a>
+							} else if r.blogTitle != "" {
+								<span>{ r.blogTitle }</span>
+							}
+							if r.kind != "" {
+								{ " " }
+								<span>{ r.kind }</span>
+							}
+							if r.state != "" {
+								{ " " }
+								<span>{ r.state }</span>
+							}
+							if r.date != "" {
+								{ " " }
+								<time datetime={ r.datetime }>{ r.date }</time>
+							}
+						</p>
+						<p class="search-snippet" lang={ r.lang } dir={ r.dir }>
+							@snippet(r.snippet)
+						</p>
+					</li>
+				}
+			</ol>
+			if v.paging.before != "" || v.paging.after != "" {
+				<nav class="paging" aria-label={ msg.PagingLabel(l) }>
+					if v.paging.before != "" {
+						<a class="paging-newer" rel="prev" href={ templ.SafeURL(v.paging.before) }>{ v.paging.beforeLabel }</a>
+					}
+					if v.paging.after != "" {
+						<a class="paging-older" rel="next" href={ templ.SafeURL(v.paging.after) }>{ v.paging.afterLabel }</a>
+					}
+				</nav>
+			}
+	}
+}
+
+// framed is a line that names a value typed, the value in a bdi.
+templ framed(f msg.Framed) {
+	{ f.Before }<bdi>{ f.Value }</bdi>{ f.After }
+}
+
+// snippet is a result's snippet: each part as text, a matched one in a
+// mark element.
+templ snippet(parts []search.Segment) {
+	for _, p := range parts {
+		if p.Marked == search.Matched {
+			<mark>{ p.Text }</mark>
+		} else {
+			{ p.Text }
+		}
+	}
+}

@@ -282,7 +282,7 @@ func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string, b *
 		source := []byte(text)
 		doc := p.Parse(source)
 		var plain strings.Builder
-		plainText(doc, source, &plain)
+		plainText(doc, source, &plain, forSummary)
 		out.plain = tidy(plain.String())
 		out.more, out.hasMore = moreOffset(doc, source)
 		w := newWalk(source, in.Base, nonce)
@@ -352,4 +352,21 @@ func (r *Renderer) RenderLine(text string, base BasePath, t Trust) (HTML, error)
 		return HTML{}, err
 	}
 	return HTML{s: rewriteLinks(cleaned, t)}, nil
+}
+
+// LineText returns the plain text of text, a line of inline Markdown as
+// RenderLine takes, for a page's description and its preview card: its
+// words without their markup, a link's text without its address and no
+// raw HTML, on one line, as a post's summary is, with each run of white
+// space one space, none at either end, and no control character or bidi
+// override. It returns ErrTextTooLong for a text of more than
+// MaxTextBytes.
+func (r *Renderer) LineText(text string) (string, error) {
+	if len(text) > MaxTextBytes {
+		return "", ErrTextTooLong
+	}
+	source := []byte(text)
+	var b strings.Builder
+	plainText(r.line.Parse(source), source, &b, forSummary)
+	return tidy(b.String()), nil
 }

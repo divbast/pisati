@@ -52,7 +52,7 @@ func (s *Site) setUpFirst(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		default:
 			l := msg.English
-			s.render(w, r, http.StatusServiceUnavailable, msg.PageTitle(l, msg.NotSetUpTitle(l)), notSetUpContent(l))
+			s.render(w, r, http.StatusServiceUnavailable, msg.NotSetUpTitle(l), notSetUpContent(l))
 		}
 	})
 }

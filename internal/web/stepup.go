@@ -83,7 +83,7 @@ func (s *Site) showConfirm(w http.ResponseWriter, r *http.Request, status int, v
 			v.provider = s.oidc.Name()
 		}
 	}
-	p := s.page(r, msg.PageTitle(l, msg.ConfirmTitle(l)))
+	p := s.page(r, msg.ConfirmTitle(l))
 	if v.passkeys {
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.renderWithPasskey(w, r, status, p, confirmContent(l, v))

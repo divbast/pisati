@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"time"
@@ -14,7 +15,9 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/store"
 )
@@ -31,12 +34,19 @@ type Jobs interface {
 
 // RendererDeps is what NewRenderer builds a Renderer from: the database
 // whose renders it keeps, the core's renderer, the maths engine that
-// draws maths, and the operator's log.
+// draws maths, the operator's log, and the site's mode, config.Site.Mode,
+// which says where each blog sits, and so where its posts' hashtags link
+// to: its zero value is multi. The core's fingerprint must name the same
+// mode, as main makes it, so that a change of mode makes every render
+// stale.
 type RendererDeps struct {
 	Store  *store.Store
 	Core   *render.Renderer
 	Engine *maths.Engine
 	Log    *slog.Logger
+	Mode   site.Mode
+	// Clock is when a blog drawn again records that it changed.
+	Clock func() time.Time
 }
 
 // Renderer renders posts and blogs' texts in the shell: the core's
@@ -48,6 +58,8 @@ type Renderer struct {
 	core   *render.Renderer
 	engine *maths.Engine
 	log    *slog.Logger
+	mode   site.Mode
+	clock  func() time.Time
 	// afterRow, nil but in tests, runs each time a rerender try has drawn
 	// a row, before it stores its batch: where a change made meanwhile,
 	// or time passing, lands.
@@ -55,7 +67,7 @@ type Renderer struct {
 }
 
 // NewRenderer returns the Renderer d describes, or an error naming each
-// of d's fields that is missing.
+// of d's fields that is missing, and a Mode that is none of the modes.
 func NewRenderer(d RendererDeps) (*Renderer, error) {
 	var errs []error
 	if d.Store.DB() == nil {
@@ -70,10 +82,17 @@ func NewRenderer(d RendererDeps) (*Renderer, error) {
 	if d.Log == nil {
 		errs = append(errs, errors.New("app.NewRenderer was given no logger, "+bug))
 	}
+	if d.Clock == nil {
+		errs = append(errs, errors.New("app.NewRenderer was given no clock, "+bug))
+	}
+	if d.Mode.String() == "" {
+		errs = append(errs, fmt.Errorf("app.NewRenderer was given the site mode %d, which is none of the modes, %s",
+			d.Mode, bug))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Renderer{store: d.Store, core: d.Core, engine: d.Engine, log: d.Log}, nil
+	return &Renderer{store: d.Store, core: d.Core, engine: d.Engine, log: d.Log, mode: d.Mode, clock: d.Clock}, nil
 }
 
 // Render renders in, the text of the post whose public ID is post, as
@@ -193,3 +212,13 @@ func FreshBlogTexts(stored StoredBlogTexts, writer account.Role, current Stamp) 
 
 // fingerprint returns the fingerprint of the libraries r renders with.
 func (r *Renderer) fingerprint() render.Fingerprint { return r.core.Fingerprint() }
+
+// descriptionText returns the plain text of b's description, for its
+// pages' meta and preview cards, as the core renderer's LineText gives it.
+func (r *Renderer) descriptionText(b blog.Blog) (string, error) {
+	s, err := r.core.LineText(b.Settings.Description.String())
+	if err != nil {
+		return "", fmt.Errorf("a blog's description cannot be read as plain text: %w", err)
+	}
+	return s, nil
+}

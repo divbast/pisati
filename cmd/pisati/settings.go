@@ -14,15 +14,18 @@ import (
 	"unicode"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
+	coresite "github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/explain"
 )
 
 // settingsCmd is pisati settings.
 type settingsCmd struct {
 	Show   settingsShowCmd   `cmd:"" help:"Show the site's settings."`
-	Set    settingsSetCmd    `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open), invites (admins or everyone), blogs-per-account (a whole number from 1 to 10) or default-visibility (public, unlisted or private). The change applies at once, also to a pisati serve that runs."`
+	Set    settingsSetCmd    `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open), invites (admins or everyone), blogs-per-account (a whole number from 1 to 10), default-visibility (public, unlisted or private), site-name (one line of 1 to 60 characters), site-description (one line of at most 200 characters), reader, chorus or members-only (on or off). Chorus needs the reader. The change applies at once, also to a pisati serve that runs. site.mode is set in the file or by PISATI_SITE_MODE."`
 	Add    settingsAddCmd    `cmd:"" help:"Add a host to embed-hosts, the hosts whose frames and media the posts of users may embed. Posts are drawn again with the new list."`
 	Remove settingsRemoveCmd `cmd:"" help:"Remove a host from embed-hosts. Posts are drawn again with the new list."`
 }
@@ -32,8 +35,8 @@ type settingsShowCmd struct{}
 
 // settingsSetCmd is pisati settings set.
 type settingsSetCmd struct {
-	Name  string `arg:"" help:"The setting: signup-mode, invites, blogs-per-account or default-visibility."`
-	Value string `arg:"" help:"Its new value: for signup-mode, closed, approval or open; for invites, admins or everyone; for blogs-per-account, a whole number from 1 to 10; for default-visibility, public, unlisted or private."`
+	Name  string `arg:"" help:"The setting: signup-mode, invites, blogs-per-account, default-visibility, site-name, site-description, reader, chorus or members-only."`
+	Value string `arg:"" help:"Its new value: for signup-mode, closed, approval or open; for invites, admins or everyone; for blogs-per-account, a whole number from 1 to 10; for default-visibility, public, unlisted or private; for site-name, one line of 1 to 60 characters; for site-description, one line of at most 200 characters; for reader, chorus and members-only, on or off."`
 }
 
 // settingsAddCmd is pisati settings add.
@@ -63,10 +66,11 @@ const (
 const embedHosts = "embed-hosts"
 
 // siteValues are the site's settings pisati settings shows and sets, but
-// the embed hosts: the accounts' and the blogs'.
+// the embed hosts: the accounts', the blogs' and the site's own.
 type siteValues struct {
 	accounts account.Settings
 	blogs    blog.SiteSettings
+	site     coresite.Settings
 }
 
 // settingPart is which of the site's settings a setting is one of, and so
@@ -80,6 +84,10 @@ const (
 	// partBlogs is how many blogs an account may have, and how a new one
 	// starts.
 	partBlogs
+	// partSite is the site's own: its name and description, and its
+	// reader, Chorus and members-only switches, which the site's mode
+	// rules.
+	partSite
 )
 
 // siteSetting is one of the settings pisati settings shows and sets:
@@ -151,7 +159,79 @@ func siteSettings() []siteSetting {
 				return nil
 			},
 		},
+		{
+			name: "site-name", values: "one line of 1 to 60 characters", part: partSite, spell: strconv.Quote,
+			get: func(s siteValues) string { return s.site.Name.String() },
+			set: func(s *siteValues, v string) (err error) {
+				s.site.Name, err = coresite.ParseName(v)
+				return err
+			},
+		},
+		{
+			name: "site-description", values: "one line of at most 200 characters", part: partSite, spell: strconv.Quote,
+			get: func(s siteValues) string { return s.site.Description.String() },
+			set: func(s *siteValues, v string) (err error) {
+				s.site.Description, err = coresite.ParseDescription(v)
+				return err
+			},
+		},
+		switchSetting("reader", func(s *siteValues) *coresite.Switch { return &s.site.Reader }, coresite.Off, coresite.On),
+		switchSetting("chorus", func(s *siteValues) *coresite.Switch { return &s.site.Chorus }, coresite.Off, coresite.On),
+		// Members-only reading closes the site, so turning it off opens it.
+		switchSetting("members-only", func(s *siteValues) *coresite.Switch { return &s.site.MembersOnly }, coresite.On,
+			coresite.Off),
 	}
+}
+
+// switchSetting returns the site's switch named name, which field
+// reaches in siteValues, with its values in opening's order, from the one
+// that opens the site least.
+func switchSetting(name string, field func(*siteValues) *coresite.Switch, opening ...coresite.Switch) siteSetting {
+	order := make([]string, len(opening))
+	for i, sw := range opening {
+		order[i] = sw.String()
+	}
+	return siteSetting{
+		name: name, values: "on or off", part: partSite, spell: strconv.Quote, opening: order,
+		get: func(s siteValues) string { return field(&s).String() },
+		set: func(s *siteValues, v string) error {
+			sw, ok := coresite.ParseSwitch(v)
+			if !ok {
+				return errors.New("not a switch")
+			}
+			*field(s) = sw
+			return nil
+		},
+	}
+}
+
+// siteRefusal returns the line the operator is told when ChangeSite
+// refuses to set the setting name because of err, which holds each rule
+// of the site's mode the change would break: one line for each, saying
+// why and what to do. Any other err is returned as it is.
+func siteRefusal(name string, err error) error {
+	var lines []error
+	if errors.Is(err, coresite.ErrSingleHasNoReader) {
+		lines = append(lines, explain.New(coresite.ErrSingleHasNoReader, "The reader stays off: site.mode is single, "+
+			"and the reader lists many blogs. Set site.mode to multi and restart Pisati to use it."))
+	}
+	if errors.Is(err, coresite.ErrSingleHasNoChorus) {
+		lines = append(lines, explain.New(coresite.ErrSingleHasNoChorus, "Chorus stays off: site.mode is single. "+
+			"Set site.mode to multi and restart Pisati to use it."))
+	}
+	if errors.Is(err, coresite.ErrChorusNeedsReader) {
+		if name == "reader" {
+			lines = append(lines, explain.New(coresite.ErrChorusNeedsReader, `The reader stays on while Chorus is on. `+
+				`Run "pisati settings set chorus off" first.`))
+		} else {
+			lines = append(lines, explain.New(coresite.ErrChorusNeedsReader, `Chorus needs the reader. Run "pisati `+
+				`settings set reader on" first.`))
+		}
+	}
+	if len(lines) == 0 {
+		return err
+	}
+	return errors.Join(lines...)
 }
 
 // asGiven returns v as a refusal shows it: as it is, or quoted when it is
@@ -185,8 +265,33 @@ func readSettings(ctx context.Context, settings *app.Settings) (siteValues, erro
 	if err != nil {
 		return siteValues{}, err
 	}
-	return siteValues{accounts: accounts, blogs: blogs}, nil
+	own, err := settings.Site(ctx)
+	if err != nil {
+		return siteValues{}, err
+	}
+	return siteValues{accounts: accounts, blogs: blogs, site: own}, nil
 }
+
+// refusedRunes is the most characters of a refused value a refusal
+// repeats, so that a value pasted by mistake does not fill the screen.
+const refusedRunes = 80
+
+// cutRefused returns v cut to its first refusedRunes characters, with an
+// ellipsis after them, or v whole when it is no longer.
+func cutRefused(v string) string {
+	runes := []rune(v)
+	if len(runes) <= refusedRunes {
+		return v
+	}
+	return string(runes[:refusedRunes]) + "…"
+}
+
+// modeSetting is how pisati settings show names the site's mode, which
+// only the file or the environment sets.
+const modeSetting = "site.mode"
+
+// modeVariable is the variable that sets site.mode, over the file.
+const modeVariable = "PISATI_SITE_MODE"
 
 // hostList returns list as pisati settings writes it: the hosts in
 // order, separated by commas.
@@ -199,8 +304,10 @@ func hostList(list render.EmbedHosts) string {
 	return strings.Join(names, ", ")
 }
 
-// Run writes each setting, one a line, as name: value, the embed hosts
-// last.
+// Run writes each setting, one a line, as name: value, then the site's
+// mode, saying where it is given: by PISATI_SITE_MODE, which overrides
+// the file, in the file, or by default when neither gives it; and the
+// embed hosts last.
 func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
 		s, err := readSettings(ctx, st.settings)
@@ -216,6 +323,20 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 				return err
 			}
 		}
+		var source string
+		switch st.modeFrom {
+		case config.GivenByDefault:
+			source = "the default"
+		case config.GivenInFile:
+			source = "set in the file"
+		case config.GivenByEnv:
+			source = "set by " + modeVariable
+		default:
+			return fmt.Errorf("site.mode was given by %v, which pisati does not know, which is a bug in Pisati", st.modeFrom)
+		}
+		if _, err := fmt.Fprintf(h.Stdout, "%s: %s (%s)\n", modeSetting, st.mode, source); err != nil {
+			return err
+		}
 		_, err = fmt.Fprintf(h.Stdout, "%s: %s\n", embedHosts, hostList(hosts))
 		return err
 	})
@@ -226,8 +347,11 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 // change to the operator's log, with the setting and its value before
 // and after, whatever they are: as a warning when it opens the site more,
 // sign-up from closed to approval or open, or from approval to open,
-// invites from admins to everyone, or new blogs' visibility towards
-// public; and at info level otherwise. The command line acts as no
+// invites from admins to everyone, new blogs' visibility towards public,
+// the reader or Chorus on, or members-only off; and at info level
+// otherwise. The site's own settings are checked against the site's mode:
+// a change that breaks one of its rules is refused, saying why and what
+// to do. The command line acts as no
 // account, so no account's security log records it.
 func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
@@ -243,7 +367,8 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 		change := func(v *siteValues) error {
 			old = setting.get(*v)
 			if err := setting.set(v, c.Value); err != nil {
-				return fmt.Errorf("%s is not a value of %s. Give %s", setting.spell(c.Value), setting.name, setting.values)
+				return fmt.Errorf("%s is not a value of %s. Give %s", setting.spell(cutRefused(c.Value)), setting.name,
+					setting.values)
 			}
 			return nil
 		}
@@ -264,6 +389,14 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 				*s = v.blogs
 				return err
 			})
+		case partSite:
+			saved.site, err = st.settings.ChangeSite(ctx, st.mode, func(s *coresite.Settings) error {
+				v := siteValues{site: *s}
+				err := change(&v)
+				*s = v.site
+				return err
+			})
+			err = siteRefusal(setting.name, err)
 		default:
 			err = fmt.Errorf("the setting %s is saved with no part of the settings, which is a bug in Pisati",
 				setting.name)

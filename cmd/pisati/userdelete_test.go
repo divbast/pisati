@@ -9,6 +9,8 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/logtest"
+	"github.com/divbast/pisati/internal/testtier"
+	"github.com/divbast/pisati/internal/tokenizer"
 )
 
 // accountDeleted is the operator's record of an account deleted.
@@ -23,6 +25,7 @@ const accountDeleted = "account deleted at once, with everything it held. Its us
 // first, and a name no account has is refused as pisati user show
 // refuses it; each refusal deletes nothing.
 func TestUserDeleteCommand(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
@@ -57,6 +60,32 @@ func TestUserDeleteCommand(t *testing.T) {
 	if r := s.mustRun(t, "user", "show", "bob"); !strings.Contains(r.stdout, "Username: bob") {
 		t.Errorf("deleting alice took bob: %q", r.stdout)
 	}
+}
+
+// TestUserDeleteWaitsForTheIndex: pisati user delete refuses while the
+// database says its words index was made by another tokenizer or under
+// other Unicode tables, which only pisati serve rebuilds: deleting the
+// account's posts would remove their entries as this tokenizer cuts
+// them, leaving the old ones in the index. It says to start pisati serve
+// once, and deletes nothing. A database no serve has indexed yet, as one
+// pisati migrate just made, holds no document, and deletes as before.
+func TestUserDeleteWaitsForTheIndex(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.migrate(t)
+	makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
+	makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
+	makeAccount(t, s, "bob", account.RoleUser, account.StateActive)
+	s.mustRun(t, "user", "delete", "bob")
+	execIn(t, s.state, `UPDATE search_state SET tokenizer_version = ?`, tokenizer.Fingerprint()+1)
+	wantRefused(t, s.run(t, "user", "delete", "alice"), "pisati: the search index was made by another version of "+
+		"Pisati, so no account can be deleted yet. Start pisati serve once, so that it rebuilds the index, then try "+
+		"again.")
+	if r := s.mustRun(t, "user", "show", "alice"); !strings.Contains(r.stdout, "Username: alice") {
+		t.Errorf("alice is gone after the refusal: %q", r.stdout)
+	}
+	execIn(t, s.state, `UPDATE search_state SET tokenizer_version = ?`, tokenizer.Fingerprint())
+	s.mustRun(t, "user", "delete", "alice")
 }
 
 // TestUserDeleteHelp: the command's help says what goes, that it cannot

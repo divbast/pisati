@@ -1,0 +1,10 @@
+{"Action":"start","Package":"p/a"}
+{"Action":"run","Package":"p/a","Test":"TestGood"}
+{"Action":"output","Package":"p/a","Test":"TestGood","Output":"=== RUN   TestGood\n"}
+{"Action":"output","Package":"p/a","Test":"TestGood","Output":"noise of a test that passed\n"}
+{"Action":"pass","Package":"p/a","Test":"TestGood","Elapsed":0}
+{"Action":"run","Package":"p/a","Test":"TestBad"}
+{"Action":"output","Package":"p/a","Test":"TestBad","Output":"=== RUN   TestBad\n"}
+{"Action":"output","Package":"p/a","Test":"TestBad","Output":"    bad_test.go:7: got 1, want 2\n"}
+{"Action":"output","Package":"p/a","Test":"TestBad","Output":"--- FAIL: TestBad (0.00s)\n"}
+{"Action":"fail","Package":"p/a","Test":"TestBad","Elapsed":0}

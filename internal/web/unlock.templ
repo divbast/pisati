@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// unlockPage is a password blog's unlock form: the heading that names the
+// blog, one line that says it asks for a password, and a plain form that
+// posts the blog's name, the page to go back to when there is one, and
+// the password to /_/unlock. The form works with no script. After a wrong
+// try the page says so first in the form, the field marked invalid and
+// described by it; any other problem, a wait, is said first too, with the
+// field as it was. The password field is never filled in.
+templ unlockPage(l msg.Lang, v unlockView) {
+	<h1>{ msg.UnlockTitle(l, v.blog) }</h1>
+	<p>{ msg.UnlockBody(l) }</p>
+	<form method="post" action="/_/unlock">
+		<input type="hidden" name="blog" value={ v.blog }/>
+		if v.next != "" {
+			<input type="hidden" name="next" value={ v.next }/>
+		}
+		if v.problem != "" {
+			<p id="unlock-error" role="alert">{ v.problem }</p>
+		}
+		<div>
+			<label for="unlock-password">{ msg.UnlockPasswordLabel(l) }</label>
+			<input
+				id="unlock-password"
+				name="password"
+				type="password"
+				autocomplete="current-password"
+				required
+				if v.wrong {
+					aria-invalid="true"
+					aria-describedby="unlock-error"
+				}
+			/>
+		</div>
+		<button type="submit">{ msg.UnlockButton(l) }</button>
+	</form>
+}

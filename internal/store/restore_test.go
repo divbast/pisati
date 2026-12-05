@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // target is a state directory to restore into: it holds a database with
@@ -73,6 +74,7 @@ func sourceWith(t *testing.T, name string) string {
 }
 
 func TestRestoreChecksIntegrityAndVersion(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("a sound backup replaces the database", func(t *testing.T) {
 		tg := newTarget(t)
 		lock := tg.lock(t)
@@ -323,6 +325,7 @@ func TestRestoreRefusesItsOwnFiles(t *testing.T) {
 // of one Lock. Each builds its copy under the same name, so each must
 // wait for the one before it to finish.
 func TestRestoreSharedLockRunsOneAtATime(t *testing.T) {
+	testtier.Slow(t)
 	tg := newTarget(t)
 	lock := tg.lock(t)
 	ctx := t.Context()
@@ -368,6 +371,7 @@ func TestRestoreSharedLockRunsOneAtATime(t *testing.T) {
 // bounded in real time rather than run in a synctest bubble: what holds
 // Migrate up is SQLite's lock on the file, which a bubble cannot see.
 func TestQueuedRestoreStopsWithItsContext(t *testing.T) {
+	testtier.Slow(t)
 	state := t.TempDir()
 	path := store.DatabasePath(stateDir(t, state))
 	s := openStore(t, path)
@@ -586,6 +590,7 @@ func holds(t *testing.T, s *store.Store, name string) bool {
 }
 
 func TestRestoreLeavesOneWholeDatabase(t *testing.T) {
+	testtier.Slow(t)
 	// A stop after each check Restore makes of its context in turn, until
 	// one comes after the last: each time the state directory holds the
 	// old database, its log and all, or the whole of the new one, and

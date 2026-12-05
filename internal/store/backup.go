@@ -16,6 +16,7 @@ import (
 	"github.com/ncruces/go-sqlite3/driver"
 
 	"github.com/divbast/pisati/internal/explain"
+	"github.com/divbast/pisati/internal/tokenizer"
 )
 
 // Backup writes a consistent copy of the database to dest, a new file it
@@ -262,7 +263,7 @@ func (s *Store) copyTo(ctx context.Context, dest string) (err error) {
 // WAL, and opening a WAL database writes a log and its index beside it,
 // even to read it; one with a rollback journal is read without writing.
 func useRollbackJournal(ctx context.Context, path string) (err error) {
-	c, err := sqlite3.OpenContext(ctx, path)
+	c, err := openConn(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -287,4 +288,22 @@ func useRollbackJournal(ctx context.Context, path string) (err error) {
 		return fmt.Errorf("SQLite left the copy in the journal mode %s, not delete", mode)
 	}
 	return nil
+}
+
+// openConn opens one connection to the database at path, outside the
+// pool, with FTS5 and Pisati's tokenizer registered on it, as Open
+// registers them on each of the pool's: a connection without them cannot
+// read or change the search indexes, which the copy holds. It sets none
+// of the pragmas Open sets, secure_delete and foreign_keys among them, so
+// a delete through it would leave the deleted rows' bytes in the file and
+// skip the cascades: it must never delete anything.
+func openConn(ctx context.Context, path string) (*sqlite3.Conn, error) {
+	c, err := sqlite3.OpenContext(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if err := tokenizer.Register(c); err != nil {
+		return nil, errors.Join(err, c.Close())
+	}
+	return c, nil
 }

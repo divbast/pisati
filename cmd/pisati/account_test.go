@@ -22,12 +22,14 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // TestServeSignedIn checks serve's site reads the sessions in the
 // database it serves: a session started beside it is served the sign-in
 // and security page, and signing out ends it.
 func TestServeSignedIn(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	withSetupToken(t, s)
 	v := s.serve(t)
@@ -108,6 +110,7 @@ func TestServeSignedIn(t *testing.T) {
 // gets the sign-in page again, and the right one a session, which, as the
 // account has no second factor, is sent to set one up.
 func TestServeSignsInWithAPassword(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	withSetupToken(t, s)
 	v := s.serve(t)

@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // queueOnly stands in for the publish worker in the client that queues
@@ -34,6 +35,7 @@ func (queueOnly) Work(context.Context, *river.Job[app.PublishArgs]) error { retu
 // scheduled post, with the real worker: a post whose time has passed is
 // published once serve runs, with its scheduled revision public.
 func TestServePublishesScheduledPost(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.mustRun(t, "migrate")
 	pat := makeAccount(t, s, "pat", account.RoleUser, account.StateActive)

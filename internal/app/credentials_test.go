@@ -17,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // at is when the credential tests run, by their clock.
@@ -33,6 +34,7 @@ func wantInvalidOf(t *testing.T, what string, err error, field app.Field, reason
 }
 
 func TestCheckPasswordRules(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)
@@ -127,6 +129,7 @@ func TestCheckPasswordRules(t *testing.T) {
 }
 
 func TestSetPassword(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
 	k, _ := newKeyring(t, s)

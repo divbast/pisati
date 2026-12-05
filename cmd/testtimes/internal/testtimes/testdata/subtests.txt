@@ -1,0 +1,13 @@
+{"Action":"start","Package":"p/a"}
+{"Action":"run","Package":"p/a","Test":"TestParent"}
+{"Action":"run","Package":"p/a","Test":"TestParent/one"}
+{"Action":"pass","Package":"p/a","Test":"TestParent/one","Elapsed":1.5}
+{"Action":"run","Package":"p/a","Test":"TestParent/two"}
+{"Action":"pass","Package":"p/a","Test":"TestParent/two","Elapsed":1.5}
+{"Action":"pass","Package":"p/a","Test":"TestParent","Elapsed":3}
+{"Action":"run","Package":"p/a","Test":"TestFastParent"}
+{"Action":"run","Package":"p/a","Test":"TestFastParent/long"}
+{"Action":"pass","Package":"p/a","Test":"TestFastParent/long","Elapsed":9}
+{"Action":"pass","Package":"p/a","Test":"TestFastParent","Elapsed":0.5}
+{"Action":"output","Package":"p/a","Output":"ok  \tp/a\t3.100s\n"}
+{"Action":"pass","Package":"p/a","Elapsed":3.1}

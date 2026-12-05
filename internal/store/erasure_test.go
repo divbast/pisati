@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package store_test
+
+import (
+	"bytes"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/divbast/pisati/internal/store"
+)
+
+// The words of the document TestDeletedPostLeavesNoIndexBytes erases, each
+// found nowhere else in the database: a Latin one, written with a capital
+// in the title, a Persian one and one of three Han characters.
+const (
+	erasedLatin   = "Zyqjoxvukwaj"
+	erasedPersian = "ژرفانشیب"
+	erasedHan     = "鑻龘靐"
+)
+
+// erasedNeedles are the byte strings none of which may be left once the
+// document is deleted: each word as written, the Latin word in lower case,
+// which both indexes hold, and every run of three bytes of that, as the
+// trigram index holds it and the words index may keep only part of a term
+// after the term before it; and each Han character and pair of them, which
+// the words index holds by themselves.
+func erasedNeedles() [][]byte {
+	lower := strings.ToLower(erasedLatin)
+	needles := [][]byte{
+		[]byte(erasedLatin), []byte(lower), []byte(erasedPersian), []byte(erasedHan),
+		[]byte("鑻"), []byte("龘"), []byte("靐"), []byte("鑻龘"), []byte("龘靐"),
+	}
+	for i := range len(lower) - 2 {
+		needles = append(needles, []byte(lower[i:i+3]))
+	}
+	return needles
+}
+
+// diskBytes returns the database file at path and its write-ahead log, if
+// there is one, as one run of bytes.
+func diskBytes(t *testing.T, path string) []byte {
+	t.Helper()
+	all := readFile(t, path)
+	wal, err := fs.ReadFile(os.DirFS(filepath.Dir(path)), filepath.Base(path)+"-wal")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return append(all, wal...)
+}
+
+// backupBytes returns a backup of s, made now.
+func backupBytes(t *testing.T, s *store.Store) []byte {
+	t.Helper()
+	dest := filepath.Join(t.TempDir(), "backup.db")
+	if err := s.Backup(t.Context(), dest); err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+	return readFile(t, dest)
+}
+
+// TestDeletedPostLeavesNoIndexBytes: once a post is deleted, no byte of its
+// search document's words is left in the database file, its write-ahead
+// log or a backup made afterwards: not in search_docs, and not in either
+// full-text index, which remove a deleted document's entries at once.
+func TestDeletedPostLeavesNoIndexBytes(t *testing.T) {
+	path := dbPath(t)
+	s := migratedStore(t, path)
+	needles := erasedNeedles()
+	exec(t, s, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	before := diskBytes(t, path)
+	for _, n := range needles {
+		if bytes.Contains(before, n) {
+			t.Fatalf("the database holds %q before the document is written, so the test proves nothing", n)
+		}
+	}
+
+	addAuthor(t, s, 1, 1, "public")
+	mustInsert(t, s, "posts", postRow(1, 1, "erased"))
+	addDoc(t, s, 1, 1, "public", erasedLatin, erasedPersian, erasedHan)
+	for _, q := range []struct{ table, match string }{
+		{"search_words", `"` + erasedLatin + `"`},
+		{"search_words", `"` + erasedPersian + `"`},
+		{"search_words", `"` + erasedHan + `"`},
+		{"search_trigram", `"` + strings.ToLower(erasedLatin)[2:7] + `"`},
+		{"search_trigram", `"` + erasedHan + `"`},
+	} {
+		if n := countRows(t, s, `SELECT count(*) FROM `+q.table+` WHERE `+q.table+` MATCH ?`, q.match); n != 1 {
+			t.Fatalf("%s MATCH %s: %d rows, want the document", q.table, q.match, n)
+		}
+	}
+	exec(t, s, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	if disk := diskBytes(t, path); !bytes.Contains(disk, []byte(strings.ToLower(erasedLatin))) {
+		t.Fatal("the index's words are not in the database file before the post is deleted, so the test proves nothing")
+	}
+
+	exec(t, s, `DELETE FROM posts WHERE id = 1`)
+	exec(t, s, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	if n := countRows(t, s, `SELECT count(*) FROM search_docs`); n != 0 {
+		t.Fatalf("%d documents are left, want none", n)
+	}
+	for where, b := range map[string][]byte{"the database file": diskBytes(t, path), "a backup": backupBytes(t, s)} {
+		for _, n := range needles {
+			if bytes.Contains(b, n) {
+				t.Errorf("%s holds %q once the post is deleted", where, n)
+			}
+		}
+	}
+}

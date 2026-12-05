@@ -156,6 +156,7 @@ test("focus moves through a blog's settings", async ({ page, browserName }) => {
     chosen(page, "width"),
     chosen(page, "scheme"),
     page.locator("#verification"),
+    chosen(page, "feed"),
     button(page, "Save settings"),
     page.locator("#css"),
     button(page, "Save CSS"),

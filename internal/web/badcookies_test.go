@@ -21,6 +21,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/web"
 )
 
@@ -176,6 +177,7 @@ func (c *lineCounter) Write(b []byte) (int, error) {
 }
 
 func TestBadCookiesBounded(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	logs := &lineCounter{}

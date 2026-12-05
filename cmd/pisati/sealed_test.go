@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // withKeyring opens the database of the site s, stopped, and its keyring,
@@ -65,6 +66,7 @@ func flowsOf(t *testing.T, s *site, db *store.Store, k *crypto.Keyring) *app.Flo
 // next serve re-seals every TOTP key and flow under the new data key, and
 // each still opens.
 func TestKeysRotateReencryptsSealedFields(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	keyFile := writeKeyFile(t, t.TempDir(), "main.key")
 	s.env["PISATI_KEYS_MAIN_KEY_FILE"] = keyFile
@@ -152,6 +154,7 @@ func sealedPair(t *testing.T, db *store.Store, user auth.UserID) (totp, flow []b
 // than given new keys that open none of them. The first serve has sealed
 // the pepper already.
 func TestServeRefusesLostDataKeys(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	if code := s.serve(t).stop(); code != 0 {
 		t.Fatalf("serve exited %d", code)

@@ -317,7 +317,11 @@ func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 		}
 		return "", areaInside, false
 	}
-	if c.lead != "" || p.kind != placeScopeRoot && !parserReadsNested(c) {
+	// A selector that starts with a custom property's name, such as
+	// --&, reads to a parser as a custom property with no colon, even
+	// straight inside @scope, so it is removed there too.
+	if c.lead != "" || c.parts[0][0].kind == css.CustomPropertyNameToken ||
+		p.kind != placeScopeRoot && !parserReadsNested(c) {
 		return "", areaInside, false
 	}
 	// A compound before the first anchor is matched against the

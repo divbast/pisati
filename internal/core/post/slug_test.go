@@ -60,24 +60,58 @@ func TestParseSlug(t *testing.T) {
 	}
 }
 
-func TestReservedRoutesAreTheList(t *testing.T) {
-	want := strings.Fields("archive archives atom css draft drafts edit feed feeds page pages " +
-		"preview rss search share sitemap static subscribe tag tags unsubscribe")
-	got := post.ReservedRoutes()
-	if !slices.Equal(got, want) {
-		t.Fatalf("ReservedRoutes() = %q, want %q", got, want)
-	}
-	if !slices.IsSorted(got) {
-		t.Fatalf("ReservedRoutes() = %q, not sorted", got)
-	}
-	for _, r := range got {
-		if render.Slugify(r, render.MaxSlugRunes) != r {
-			t.Errorf("%q is not a slug", r)
+func TestReservedListsMatchThePlan(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		list func() []string
+		want string
+	}{
+		{"ReservedRoutes", post.ReservedRoutes, "archive archives atom css draft drafts edit feed feeds page pages " +
+			"preview rss search share sitemap static subscribe tag tags unlock unsubscribe"},
+		{"RootRoutes", post.RootRoutes, "account admin api auth blogs enrol inbox invite link login logout " +
+			"media nodeinfo oauth oidc outbox posts read setup share signup static uploads users"},
+	} {
+		got := tc.list()
+		if strings.Join(got, " ") != tc.want {
+			t.Fatalf("%s() = %q, want %q", tc.name, got, tc.want)
+		}
+		if !slices.IsSorted(got) {
+			t.Fatalf("%s() = %q, not sorted", tc.name, got)
+		}
+		for _, r := range got {
+			if render.Slugify(r, render.MaxSlugRunes) != r {
+				t.Errorf("%s: %q is not a slug", tc.name, r)
+			}
+		}
+		first := got[0]
+		got[0] = "changed"
+		if tc.list()[0] != first {
+			t.Fatalf("%s returns its own list, not a copy", tc.name)
 		}
 	}
-	got[0] = "changed"
-	if post.ReservedRoutes()[0] != want[0] {
-		t.Fatal("ReservedRoutes returns its own list, not a copy")
+}
+
+func TestSlugRefusesRootRoutes(t *testing.T) {
+	for _, s := range []string{"login", "read", "api", "unlock", "Inbox", "users"} {
+		if sl, err := post.ParseSlug(s); !errors.Is(err, post.ErrSlugReserved) {
+			t.Errorf("ParseSlug(%q) = %q, %v; want %v", s, sl, err, post.ErrSlugReserved)
+		}
+	}
+	for _, s := range []string{"about", "contact", "privacy", "help"} {
+		if sl, err := post.ParseSlug(s); err != nil || sl.String() != s {
+			t.Errorf("ParseSlug(%q) = %q, %v; want it kept", s, sl, err)
+		}
+	}
+}
+
+func TestUniqueSlugSkipsRootRoutes(t *testing.T) {
+	base, ok := post.SlugFrom(mustTitle(t, "Read"), "")
+	if !ok {
+		t.Fatal("SlugFrom gave no slug for Read")
+	}
+	got, err := post.UniqueSlug(base, func(post.Slug) (bool, error) { return false, nil })
+	if err != nil || got.String() != "read-2" {
+		t.Fatalf("UniqueSlug(read) = %q, %v; want read-2", got, err)
 	}
 }
 

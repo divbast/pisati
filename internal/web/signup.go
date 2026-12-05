@@ -11,6 +11,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -144,13 +145,13 @@ func (s *Site) signupPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.showSignup(w, r, http.StatusOK, signupView{mode: set.Signup})
+	s.showSignup(w, r, http.StatusOK, signupView{mode: site.SignUpOpen(s.mode, set.Signup)})
 }
 
 // showSignup answers with status and the sign-up page that v describes.
 func (s *Site) showSignup(w http.ResponseWriter, r *http.Request, status int, v signupView) {
 	l := msg.English
-	s.render(w, r, status, msg.PageTitle(l, msg.SignupTitle(l)), signupContent(l, v))
+	s.render(w, r, status, msg.SignupTitle(l), signupContent(l, v))
 }
 
 // signupPost answers the sign-up page's form: the username and the note,
@@ -195,7 +196,7 @@ func (s *Site) signupPost(w http.ResponseWriter, r *http.Request) {
 		s.WriteError(w, r, err)
 		return
 	}
-	v.mode, v.username.value, v.note.value = set.Signup, typed, note
+	v.mode, v.username.value, v.note.value = site.SignUpOpen(s.mode, set.Signup), typed, note
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.showSignup(w, r, http.StatusOK, v)
 }
@@ -221,6 +222,11 @@ func signupProblems(l msg.Lang, err error) (signupView, bool) {
 // changes nothing, so that a chat's preview of the link leaves it as it
 // was. An invite that does not work gets the page that says so, 404.
 func (s *Site) invitePage(w http.ResponseWriter, r *http.Request) {
+	if s.mode == site.ModeSingle {
+		// The site has one account, so no invite opens anything.
+		s.deadInvite(w, r)
+		return
+	}
 	tok, ok := linkToken(r)
 	if !ok {
 		s.deadInvite(w, r)
@@ -243,7 +249,7 @@ func (s *Site) invitePage(w http.ResponseWriter, r *http.Request) {
 // field as v says.
 func (s *Site) showInvite(w http.ResponseWriter, r *http.Request, status int, v usernameView) {
 	l := msg.English
-	s.render(w, r, status, msg.PageTitle(l, msg.InviteTitle(l)), inviteContent(l, v, s.oidc.Name()))
+	s.render(w, r, status, msg.InviteTitle(l), inviteContent(l, v, s.oidc.Name()))
 }
 
 // invitePost answers an invite's form: the username, trimmed of the space
@@ -257,7 +263,7 @@ func (s *Site) invitePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tok, ok := linkToken(r)
-	if !ok {
+	if !ok || s.mode == site.ModeSingle {
 		s.deadInvite(w, r)
 		return
 	}

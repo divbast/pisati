@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 func TestVersion(t *testing.T) {
@@ -197,6 +199,7 @@ func TestDirectoryVariablesRefused(t *testing.T) {
 }
 
 func TestSecondSignalStopsOtherCommands(t *testing.T) {
+	testtier.Slow(t)
 	const line = "pisati: the command stopped at once, before it finished, because a second SIGTERM or SIGINT signal arrived."
 	for _, tc := range []struct {
 		name    string
@@ -347,6 +350,7 @@ func TestHealthStoppedBySignal(t *testing.T) {
 }
 
 func TestCommandStoppedWhileWaiting(t *testing.T) {
+	testtier.Slow(t)
 	// A first signal while a command waits for a lock another connection
 	// holds: SQLite's wait then ends with "database is locked", which the
 	// store reports as the stop it is, and no failure.

@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// readerPage is a page of the reader: its heading, the search form, the
+// entries newest first or the line that says there are none, and the
+// links to the newer and older pages. Everything in an entry is text;
+// each entry carries its post's own language and direction.
+templ readerPage(l msg.Lang, v readerView) {
+	<h1>{ v.heading }</h1>
+	@searchForm(l, v.search, readerSearchID, msg.SearchLabel(l), "")
+	if len(v.entries) == 0 {
+		<p>{ msg.ReaderEmpty(l) }</p>
+	} else {
+		<ol>
+			for _, e := range v.entries {
+				<li lang={ e.lang } dir={ e.dir }>
+					<h2><a href={ templ.SafeURL(e.href) }>{ e.title }</a></h2>
+					<p>
+						<a href={ templ.SafeURL(e.blogHref) }>{ msg.ReaderIn(l, e.blogTitle) }</a>
+						if e.by != "" {
+							{ " " + e.by }
+						}
+						{ " " }
+						<time datetime={ e.datetime }>{ e.date }</time>
+					</p>
+					<p>{ e.summary }</p>
+				</li>
+			}
+		</ol>
+	}
+	@paging(l, v.paging)
+}

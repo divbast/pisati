@@ -93,3 +93,29 @@ func TestNeedsPassword(t *testing.T) {
 		}
 	}
 }
+
+// TestParseFeedContent: the two spellings read back, the zero value is the
+// whole post, and a new blog's feed holds whole posts.
+func TestParseFeedContent(t *testing.T) {
+	roundTrip(t, blog.ParseFeedContent, []spelling[blog.FeedContent]{
+		{"full", blog.FeedFull}, {"excerpt", blog.FeedExcerpt},
+	})
+	if blog.FeedContent(0) != blog.FeedFull || blog.FeedContent(9).String() != "" {
+		t.Error("the zero FeedContent is not FeedFull, or a value past the last has a spelling")
+	}
+	name, err := blog.ParseName("writer")
+	if err != nil {
+		t.Fatalf("ParseName: %v", err)
+	}
+	if got := blog.DefaultSettings(name, blog.VisibilityPublic).Feed; got != blog.FeedFull {
+		t.Errorf("a new blog's feed is %v, want full", got)
+	}
+}
+
+// TestOnePerAccount: one an account is the default, and what single mode
+// allows.
+func TestOnePerAccount(t *testing.T) {
+	if got := blog.OnePerAccount(); got != (blog.PerAccount{}) || got.Count() != 1 || got.String() != "1" {
+		t.Errorf("OnePerAccount = %v, want 1, the zero PerAccount", got)
+	}
+}

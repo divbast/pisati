@@ -25,14 +25,13 @@ func (english) siteName() string { return "Pisati" }
 // tag is the language whose plural rules English's counts take.
 func (english) tag() language.Tag { return language.English }
 
-func (e english) pageTitle(page string) string { return page + " · " + e.siteName() }
+func (english) pageTitle(page, site string) string { return page + " · " + site }
 
 func (english) skipToContent() string       { return "Skip to content" }
 func (english) themeLabel() string          { return "Theme" }
 func (english) themeLight() string          { return "Light" }
 func (english) themeDark() string           { return "Dark" }
 func (english) themeAuto() string           { return "Auto" }
-func (english) homeBody() string            { return "Nothing has been published here yet." }
 func (english) signInLink() string          { return "Sign in" }
 func (english) signInTitle() string         { return "Sign in" }
 func (english) usernameLabel() string       { return "Username" }
@@ -604,9 +603,6 @@ func (english) mathsFailed(n int, f plural.Form) string {
 	return strconv.Itoa(n) + " maths " + word + " couldn't be drawn. They're shown as TeX."
 }
 
-// postDate is PostDate's form: 26 November 2026, in t's own zone.
-func (english) postDate(t time.Time) string { return t.Format("2 January 2006") }
-
 func (english) shareDeadBody() string { return "Ask the person who gave it to you for a new one." }
 func (english) untitled() string      { return "Untitled" }
 
@@ -638,10 +634,15 @@ func (english) visibilityPublic() string {
 }
 
 func (english) visibilityUnlisted() string {
-	return "Unlisted: anyone with the address can read it. It isn't listed."
+	return "Unlisted: anyone with the address can read it. It isn't listed, and search engines are asked not to " +
+		"index it."
 }
 func (english) visibilityPrivate() string  { return "Private: only you, when you're signed in." }
 func (english) visibilityPassword() string { return "Password: readers type a password you choose." }
+func (english) feedContentLabel() string   { return "What feeds hold" }
+func (english) feedContentFull() string    { return "Whole posts" }
+func (english) feedContentExcerpt() string { return "Each post up to its \u201cRead more\u201d mark" }
+func (english) feedContentHint() string    { return "A post with no mark is sent whole." }
 func (english) blogPasswordLabel() string  { return "Blog password" }
 func (english) blogPasswordHint() string {
 	return "At least 15 characters. Give it only to the people you want to read the blog."
@@ -968,4 +969,77 @@ func (english) restoreButton() string             { return "Restore this version
 
 func (english) restoreHint() string {
 	return "Restoring puts this text in the editor. Nothing changes for readers until you publish."
+}
+
+func (english) poweredFooter(site string) string { return "Published on " + site }
+func (english) landingSignIn() string            { return "Sign in" }
+func (english) landingSignUp() string            { return "Sign up" }
+func (english) landingReader() string            { return "Read what people here publish" }
+func (english) readerTitle() string              { return "Reader" }
+func (english) readerEmpty() string              { return "No one has published anything yet." }
+func (english) readerIn(blog string) string      { return "in " + blog }
+func (english) readerBy(username string) string  { return "by " + username }
+func (english) readerTagHeading(tag string) string {
+	return "Posts tagged #" + tag
+}
+func (english) feedReadTheRest() string            { return "Read the rest" }
+func (english) readerFeedTitle(site string) string { return site + ": new posts" }
+func (english) siteBarAccount() string             { return "Your account" }
+func (english) siteBarLabel() string               { return "Site" }
+
+func (english) readMore() string                   { return "Read more" }
+func (english) readMoreOf(title string) string     { return "Read more of “" + title + "”" }
+func (english) pagingLabel() string                { return "Pages" }
+func (english) newerPosts() string                 { return "Newer posts" }
+func (english) olderPosts() string                 { return "Older posts" }
+func (english) pageNumber(n int) string            { return "Page " + strconv.Itoa(n) }
+func (english) noPostsYet() string                 { return "Nothing has been published here yet." }
+func (english) tagHeading(tag string) string       { return "Posts tagged #" + tag }
+func (english) archiveLink() string                { return "Archive" }
+func (english) archiveHeading() string             { return "Archive" }
+func (english) previousInNovel() string            { return "Previous" }
+func (english) nextInNovel() string                { return "Next" }
+func (english) postNavLabel() string               { return "Previous and next" }
+func (english) editThisPost() string               { return "Edit this post" }
+func (english) openPostsList() string              { return "Posts" }
+func (english) feedLinkAtom(blog string) string    { return blog + " (Atom)" }
+func (english) feedLinkRSS(blog string) string     { return blog + " (RSS)" }
+func (english) busyTitle() string                  { return "Try again in a moment" }
+func (english) busyBody() string                   { return "This page is being prepared. Reload it in a few seconds." }
+func (english) searchLabel() string                { return "Search" }
+func (english) searchButton() string               { return "Search" }
+func (english) searchBlogTitle(blog string) string { return "Search " + blog }
+func (english) searchSiteTitle(site string) string { return "Search " + site }
+func (english) searchOwnTitle() string             { return "Search your posts" }
+func (english) searchPrompt() string {
+	return `Type one or more words. Put a phrase in "double quotes".`
+}
+
+func (english) searchNone(query string) Framed {
+	return Framed{Before: "Nothing matches “", Value: query, After: "”."}
+}
+
+func (english) searchTooLong() string {
+	return "That search is too long. Use at most 10 words and 200 characters."
+}
+
+func (english) searchTooSlow() string { return "That search took too long. Try fewer or longer words." }
+
+func (english) searchResultsHeading(query string) Framed {
+	return Framed{Before: "Results for “", Value: query, After: "”"}
+}
+func (english) searchKindPage() string         { return "Page" }
+func (english) searchStateDraft() string       { return "Draft" }
+func (english) searchStateScheduled() string   { return "Scheduled" }
+func (english) searchStatePublished() string   { return "Published" }
+func (english) postsSearchLabel() string       { return "Search your posts" }
+func (english) postsNewer() string             { return "Newer" }
+func (english) postsOlder() string             { return "Older" }
+func (english) unlockTitle(blog string) string { return blog + " is protected" }
+func (english) unlockBody() string             { return "This blog asks for a password." }
+func (english) unlockPasswordLabel() string    { return "Password" }
+func (english) unlockButton() string           { return "Open the blog" }
+func (english) unlockWrong() string            { return "That password is not right." }
+func (english) unlockWait(seconds int, f plural.Form) string {
+	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
 }

@@ -52,8 +52,9 @@ const maxRate = Rate(time.Second) / networkFactor
 // any field outside its range, the zero LimiterOptions included.
 // PageLimiterOptions, CSPReportLimiterOptions, SignInLimiterOptions,
 // SignInDailyLimiterOptions, NewAccountLimiterOptions,
-// SetupLimiterOptions, AutosaveLimiterOptions, PreviewLimiterOptions and
-// ShareLimiterOptions return the values Pisati limits with.
+// SetupLimiterOptions, AutosaveLimiterOptions, PreviewLimiterOptions,
+// ShareLimiterOptions and UnlockLimiterOptions return the values Pisati
+// limits with.
 type LimiterOptions struct {
 	// Rate is how fast a client's bucket refills, in requests a second.
 	// Positive, and at most 125,000,000 a second, so that a /48's bucket,
@@ -135,6 +136,23 @@ func PreviewLimiterOptions() LimiterOptions {
 // 65,536 buckets, each forgotten after 10 minutes unused.
 func ShareLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 0.1, Burst: 30, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// UnlockLimiterOptions returns the LimiterOptions Pisati limits the
+// guesses at a password blog's password with, beside the page limiter
+// and each blog's own slowing: a guess every 10 seconds, in bursts of up
+// to 10, room for a person who mistypes a few times, in up to 65,536
+// buckets, each forgotten after 10 minutes unused.
+func UnlockLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 0.1, Burst: 10, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// SearchLimiterOptions returns the LimiterOptions Pisati limits searches
+// with, beside the page limiter, as each reads the full-text indexes for
+// up to 2 seconds: a search a second, in bursts of up to 10, in up to
+// 65,536 buckets, each forgotten after 10 minutes unused.
+func SearchLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1, Burst: 10, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
 }
 
 // SetupLimiterOptions returns the LimiterOptions Pisati limits the setup

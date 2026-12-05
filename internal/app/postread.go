@@ -4,15 +4,14 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -101,10 +100,15 @@ func changed(ctx context.Context, q *storedb.Queries, id int64, state post.State
 	return !same, err
 }
 
-// ListBlog returns the posts and pages of the blog blogID of the account
-// of s, as the list of its posts shows them, read with one query. It
-// returns ownedBlog's errors.
-func (p *Posts) ListBlog(ctx context.Context, s Session, blogID account.PublicID) (BlogPosts, error) {
+// ListBlog returns a page of each group of the posts and pages of the
+// blog blogID of the account of s, as the list of its posts shows them:
+// the page of each group that pages names, PostsListPageSize posts at
+// most, each group read with one query over the posts in it alone. It
+// returns ownedBlog's errors, and *NotFound for a page past the first of
+// a group that holds nothing there.
+func (p *Posts) ListBlog(ctx context.Context, s Session, blogID account.PublicID, pages GroupPages) (BlogPosts,
+	error,
+) {
 	if err := p.Made(); err != nil {
 		return BlogPosts{}, err
 	}
@@ -115,29 +119,89 @@ func (p *Posts) ListBlog(ctx context.Context, s Session, blogID account.PublicID
 		if err != nil {
 			return err
 		}
-		rows, err := q.PostListOfBlog(ctx, storedb.PostListOfBlogParams{BlogID: b.ID, Most: post.MaxPosts})
-		if err != nil {
-			return fmt.Errorf("a blog's posts cannot be read from the database: %w", err)
-		}
-		for _, r := range rows {
-			item, err := listItem(r, now)
-			if err != nil {
+		for _, g := range []struct {
+			to   *PostGroup
+			page address.PageNumber
+			read func(listArgs) ([]listRow, error)
+		}{
+			{&list.Drafts, pages.Drafts, func(a listArgs) ([]listRow, error) { return q.DraftsOfBlog(ctx, a) }},
+			{&list.Scheduled, pages.Scheduled, func(a listArgs) ([]listRow, error) {
+				rows, err := q.ScheduledOfBlog(ctx, storedb.ScheduledOfBlogParams(a))
+				return listRows(rows, func(r storedb.ScheduledOfBlogRow) listRow { return listRow(r) }), err
+			}},
+			{&list.Published, pages.Published, func(a listArgs) ([]listRow, error) {
+				rows, err := q.PublishedOfBlog(ctx, storedb.PublishedOfBlogParams(a))
+				return listRows(rows, func(r storedb.PublishedOfBlogRow) listRow { return listRow(r) }), err
+			}},
+			{&list.Pages, pages.Pages, func(a listArgs) ([]listRow, error) {
+				rows, err := q.PagesOfBlog(ctx, storedb.PagesOfBlogParams(a))
+				return listRows(rows, func(r storedb.PagesOfBlogRow) listRow { return listRow(r) }), err
+			}},
+		} {
+			if *g.to, err = groupOf(b.ID, g.page, now, g.read); err != nil {
 				return err
 			}
-			list.add(item)
 		}
 		return nil
 	})
 	if err != nil {
 		return BlogPosts{}, err
 	}
-	list.sort()
 	return list, nil
+}
+
+// listRow is a post as the queries of a blog's groups of posts read it:
+// each of them returns the columns of DraftsOfBlog's rows. listArgs are
+// their arguments, each the same.
+type (
+	listRow  = storedb.DraftsOfBlogRow
+	listArgs = storedb.DraftsOfBlogParams
+)
+
+// listRows returns rows, the rows of one group's query, as listRows,
+// through as, which converts one.
+func listRows[R any](rows []R, as func(R) listRow) []listRow {
+	out := make([]listRow, len(rows))
+	for i, r := range rows {
+		out[i] = as(r)
+	}
+	return out
+}
+
+// groupOf returns the page p of a group of the blog blogID, at now,
+// through read, which reads at most its most rows past the first skip:
+// one more than the page shows, which says whether an older page
+// follows. A page past the first that holds nothing is *NotFound.
+func groupOf(blogID int64, p address.PageNumber, now time.Time, read func(listArgs) ([]listRow, error)) (PostGroup,
+	error,
+) {
+	rows, err := read(listArgs{
+		BlogID: blogID, Most: PostsListPageSize + 1, Skip: int64(p.Number()-1) * PostsListPageSize,
+	})
+	if err != nil {
+		return PostGroup{}, fmt.Errorf("a blog's posts cannot be read from the database: %w", err)
+	}
+	if len(rows) == 0 && p.Number() > 1 {
+		return PostGroup{}, &NotFound{}
+	}
+	g := PostGroup{Older: NoMore}
+	if len(rows) > PostsListPageSize {
+		rows, g.Older = rows[:PostsListPageSize], HasMore
+	}
+	g.Posts = make([]PostItem, 0, len(rows))
+	for _, r := range rows {
+		item, err := listItem(r, now)
+		if err != nil {
+			return PostGroup{}, err
+		}
+		g.Posts = append(g.Posts, item)
+	}
+	return g, nil
 }
 
 // listItem returns the post r as the list shows it at now. A column that
 // holds what this Pisati never writes is an error.
-func listItem(r storedb.PostListOfBlogRow, now time.Time) (PostItem, error) {
+func listItem(r listRow, now time.Time) (PostItem, error) {
 	was, errs := settingsOf(postColumns{
 		publicID: r.PublicID, kind: r.Kind, state: r.State, date: r.WriterDate, scheduled: r.ScheduledAt,
 		first: r.FirstPublicAt, menu: r.MenuPlace,
@@ -152,49 +216,11 @@ func listItem(r storedb.PostListOfBlogRow, now time.Time) (PostItem, error) {
 	if item.Title == "" {
 		item.Title = r.NewestDisplayTitle
 	}
-	// The date shown and sorted by: the writer's, else when it first went
-	// public.
+	// The date shown: the writer's, else when it first went public.
 	if d, ok := was.Date.Time(); ok {
 		item.Date = d
 	} else if f, ok := was.FirstPublic.Time(); ok {
 		item.Date = f
 	}
 	return item, nil
-}
-
-// add puts item in its part of l.
-func (l *BlogPosts) add(item PostItem) {
-	if item.Kind == post.KindPage {
-		l.Pages = append(l.Pages, item)
-		return
-	}
-	switch item.State.(type) {
-	case post.Scheduled:
-		l.Scheduled = append(l.Scheduled, item)
-	case post.Published:
-		l.Published = append(l.Published, item)
-	case post.Draft, nil:
-		l.Drafts = append(l.Drafts, item)
-	}
-}
-
-// sort puts each part of l in its order.
-func (l *BlogPosts) sort() {
-	slices.SortStableFunc(l.Drafts, func(a, b PostItem) int { return b.Saved.Compare(a.Saved) })
-	slices.SortStableFunc(l.Scheduled, func(a, b PostItem) int { return scheduledAt(a).Compare(scheduledAt(b)) })
-	slices.SortStableFunc(l.Published, func(a, b PostItem) int { return b.Date.Compare(a.Date) })
-	slices.SortStableFunc(l.Pages, func(a, b PostItem) int {
-		an, _ := a.Menu.Number()
-		bn, _ := b.Menu.Number()
-		return cmp.Compare(an, bn)
-	})
-}
-
-// scheduledAt returns when the scheduled post item publishes.
-func scheduledAt(item PostItem) time.Time {
-	s, ok := item.State.(post.Scheduled)
-	if !ok {
-		return time.Time{}
-	}
-	return s.At
 }

@@ -1,0 +1,4 @@
+go: downloading example.com/x v1.0.0
+{"Action":"output","Package":"p/a","Output":"ok  \tp/a\t0.1s\n"}
+{"Action":"pass","Package":"p/a","Elapsed":0.1}
+not { json

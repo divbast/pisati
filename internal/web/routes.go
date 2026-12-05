@@ -12,12 +12,14 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/a-h/templ"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/telemetry"
@@ -128,6 +130,9 @@ func (s *Site) Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Iso
 	if tokened {
 		served = hideToken(served, shown)
 	}
+	if mux == s.mux {
+		s.patterns = append(s.patterns, pattern)
+	}
 	mux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		telemetry.RecordRoute(r)
 		served.ServeHTTP(w, r)
@@ -200,8 +205,9 @@ type Site struct {
 	reports, signInLimit, setupLimit, newAccountLimit, inviteLimit httpx.Middleware
 	// previewLimit is the limiter of the writer's previews, shareLimit
 	// that of the views of share links, and autosaveLimit that of the
-	// pad's saves as the writer types.
-	previewLimit, shareLimit, autosaveLimit httpx.Middleware
+	// pad's saves as the writer types; unlockLimit that of the tries at a
+	// password blog's password, and searchLimit that of every search.
+	previewLimit, shareLimit, autosaveLimit, unlockLimit, searchLimit httpx.Middleware
 	// newAccounts is the limiter newAccountLimit spends from, which the
 	// provider's callback spends from too when it makes an account, and ip
 	// finds each request's client for it.
@@ -230,6 +236,7 @@ type Site struct {
 	blogs       *app.Blogs
 	posts       *app.Posts
 	shares      *app.Shares
+	unlocks     *app.Unlocks
 	// maths are the files a page showing maths loads.
 	maths *mathsAssets
 	// oidc is the site's OIDC provider's use case: the zero OIDC, as serve
@@ -238,6 +245,21 @@ type Site struct {
 	oidc *app.OIDC
 	// ways is how the site lets an account sign in.
 	ways app.SignInWays
+	// started is when this Pisati started, in UTC.
+	started time.Time
+	// read reads a blog's pages, and mode is the site's mode.
+	read *app.Reading
+	// reader reads the site-wide reader.
+	reader *app.Reader
+	// search searches a blog, the site and a writer's own posts.
+	search *app.Search
+	// feeds writes the feeds, and sitemaps the sitemap and robots.txt.
+	feeds    *app.Feeds
+	sitemaps *app.Sitemaps
+	mode     site.Mode
+	// patterns are the patterns of the site's own routes, as Route
+	// registered them on mux.
+	patterns []string
 	// mux holds every route, and handler is mux inside the cache policy.
 	mux     *http.ServeMux
 	handler http.Handler
@@ -284,6 +306,12 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	if d.Limiters.Autosave == nil {
 		missing("Limiters.Autosave", "the limiter of the pad's saves as the writer types")
+	}
+	if d.Limiters.Unlock == nil {
+		missing("Limiters.Unlock", "the limiter of the tries at a password blog's password")
+	}
+	if d.Limiters.Search == nil {
+		missing("Limiters.Search", "the limiter of searches")
 	}
 	if d.Log == nil {
 		missing("Log", "the logger")
@@ -351,6 +379,31 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Shares.Made() != nil {
 		missing("Shares", "Shares that app.NewShares made")
 	}
+	if d.Unlocks.Made() != nil {
+		missing("Unlocks", "Unlocks that app.NewUnlocks made")
+	}
+	if d.Reading.Made() != nil {
+		missing("Reading", "Reading that app.NewReading made")
+	}
+	if d.Reader.Made() != nil {
+		missing("Reader", "Reader that app.NewReader made")
+	}
+	if d.Feeds.Made() != nil {
+		missing("Feeds", "Feeds that app.NewFeeds made")
+	}
+	if d.Sitemaps.Made() != nil {
+		missing("Sitemaps", "Sitemaps that app.NewSitemaps made")
+	}
+	if d.Search.Made() != nil {
+		missing("Search", "Search that app.NewSearch made")
+	}
+	if d.Mode.String() == "" {
+		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
+			"in Pisati", d.Mode))
+	}
+	if d.Started.IsZero() {
+		missing("Started", "when this Pisati started (the zero time)")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -365,6 +418,8 @@ func NewSite(d Deps) (*Site, error) {
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
+		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
+		search: d.Search,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
@@ -372,7 +427,9 @@ func NewSite(d Deps) (*Site, error) {
 	s.inviteLimit = d.Limiters.Invites.Middleware(d.IP, s)
 	s.previewLimit, s.shareLimit = d.Limiters.Preview.Middleware(d.IP, s), d.Limiters.Share.Middleware(d.IP, s)
 	s.autosaveLimit = d.Limiters.Autosave.Middleware(d.IP, s)
-	s.mux = s.routes()
+	s.unlockLimit, s.searchLimit = d.Limiters.Unlock.Middleware(d.IP, s), d.Limiters.Search.Middleware(d.IP, s)
+	s.mux = http.NewServeMux()
+	s.routes(s.mux)
 	s.handler = cachePolicy(s.hideTokens(s.mux))
 	return s, nil
 }
@@ -388,10 +445,11 @@ func (s *Site) Handler() http.Handler {
 	return s.handler
 }
 
-// routes returns the mux with every route of the site.
-func (s *Site) routes() *http.ServeMux {
-	mux := http.NewServeMux()
-	s.Route(mux, "GET /{$}", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.home))
+// routes registers every route of the site on mux.
+func (s *Site) routes(mux *http.ServeMux) {
+	// The reading pages, the site's front page among them, go through
+	// one dispatcher, which names each address's own route.
+	s.Route(mux, "GET /{$}", &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.reading))
 	// The sign-in's pages depend on the site's settings and the browser's
 	// flow, so no cache keeps them. Each of its steps passes the sign-in's
 	// own limiter.
@@ -433,6 +491,10 @@ func (s *Site) routes() *http.ServeMux {
 	}
 	s.Route(mux, "GET "+accountPasskeyNewPath, &SignedIn{}, httpx.Isolated, noBody,
 		storeNothing(http.HandlerFunc(s.addPasskeyPage)))
+	// A try at a password blog's password passes the unlock limiter, beside
+	// the blog's own slowing; no cache keeps the answer.
+	s.Route(mux, "POST "+unlockPath, &Public{}, httpx.NotIsolated, httpx.FormLimit,
+		storeNothing(s.unlockLimit(http.HandlerFunc(s.unlockPost))))
 	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
 	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
 	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))
@@ -553,6 +615,10 @@ func (s *Site) routes() *http.ServeMux {
 	s.Route(mux, "GET "+blogsPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.blogsPage)))
 	s.Route(mux, "POST "+blogsPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit, storeNothing(http.HandlerFunc(s.makeBlog)))
 	s.Route(mux, "GET "+blogPattern, &SignedIn{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.blogPostsPage)))
+	// The writer's search of their own posts links to each pad, so it is
+	// not isolated either; each search passes the search limiter.
+	s.Route(mux, "GET "+ownSearchPath, &SignedIn{}, httpx.NotIsolated, noBody,
+		storeNothing(s.searchLimit(http.HandlerFunc(s.ownSearch))))
 	s.Route(mux, "GET "+blogSettingsPattern, &SignedIn{}, httpx.Isolated, noBody,
 		storeNothing(http.HandlerFunc(s.blogSettingsPage)))
 	s.Route(mux, "POST "+blogSettingsPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
@@ -619,10 +685,9 @@ func (s *Site) routes() *http.ServeMux {
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
-	// Every other GET finds no page. Other methods to a path no route
-	// takes are the mux's own 405.
-	s.Route(mux, pagesMissing, &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.notFound))
-	return mux
+	// Every other GET is a reading address, or finds no page. Other
+	// methods to a path no route takes are the mux's own 405.
+	s.Route(mux, pagesMissing, &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.reading))
 }
 
 // The routes that serve no page of their own: the static files, and
@@ -640,14 +705,56 @@ func (s *Site) made() {
 	}
 }
 
-// home serves the home page, which shows nothing yet.
-func (s *Site) home(w http.ResponseWriter, r *http.Request) {
-	l := msg.English
-	s.render(w, r, http.StatusOK, msg.SiteName(l), home(l))
+// siteSettings returns the site's own settings for the answer to r, read
+// once a request: settings that cannot be read are logged, once, and the
+// defaults stand in for them, on an answer no cache keeps (markPrivate).
+func (s *Site) siteSettings(r *http.Request) site.Settings {
+	set, _ := s.siteSettingsChanged(r)
+	return set
+}
+
+// siteSettingsChanged returns the site's own settings for the answer to
+// r, as siteSettings does, and when they last changed: the zero time for
+// the defaults that stand in for settings that cannot be read.
+func (s *Site) siteSettingsChanged(r *http.Request) (site.Settings, time.Time) {
+	served, inPolicy := servedFor(r)
+	logged := inPolicy && served.siteRead
+	set, changed, err := s.siteSettingsRead(r)
+	if err != nil {
+		if !logged && !errors.Is(err, context.Canceled) {
+			s.log.ErrorContext(r.Context(), "the site's settings could not be read, so the page shows the defaults",
+				"error", err)
+		}
+		markPrivate(r)
+		set, changed = site.DefaultSettings(), time.Time{}
+	}
+	return set, changed
+}
+
+// siteSettingsRead returns the site's own settings for the answer to r,
+// and when they last changed, or the error that kept them from being
+// read, for a page that decides who may read by them: it must not decide
+// by the defaults that siteSettingsChanged stands in.
+func (s *Site) siteSettingsRead(r *http.Request) (site.Settings, time.Time, error) {
+	served, inPolicy := servedFor(r)
+	if inPolicy && served.siteRead {
+		return served.site, served.siteChanged, served.siteErr
+	}
+	set, changed, err := s.settings.SiteChanged(r.Context())
+	if err != nil {
+		if inPolicy {
+			served.site, served.siteChanged, served.siteRead, served.siteErr = site.DefaultSettings(), time.Time{}, true, err
+		}
+		return site.Settings{}, time.Time{}, err
+	}
+	if inPolicy {
+		served.site, served.siteChanged, served.siteRead = set, changed, true
+	}
+	return set, changed, nil
 }
 
 // render answers with status and the page content shows, inside the
-// layout, titled title, as renderPage does.
+// layout, titled title, as page titles it, as renderPage does.
 func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
 	s.renderPage(w, r, status, s.page(r, title), content)
 }
@@ -672,32 +779,24 @@ func (s *Site) renderSettingPassword(w http.ResponseWriter, r *http.Request, sta
 }
 
 // renderPage answers with status and the page content shows, inside the
-// layout p describes, with the notices of an account page, as withNotices
+// layout p names and describes, with the notices of an account page, as withNotices
 // gives them: a failure to read them is answered as serverError does. It renders the page whole before it writes
 // anything, so that a failure to render is answered 500 rather than sent
 // as half a page. A failure is logged, but for a request whose client
 // has gone.
 func (s *Site) renderPage(w http.ResponseWriter, r *http.Request, status int, p page, content templ.Component) {
-	ctx := r.Context()
 	if err := s.withNotices(r, status, &p); err != nil {
 		// The 500 page reads no notices, as withNotices reads them for a
 		// success alone.
 		s.serverError(w, r, err)
 		return
 	}
-	if nonce, ok := httpx.Nonce(ctx); ok {
-		ctx = templ.WithNonce(ctx, nonce)
-	}
 	var b bytes.Buffer
-	//nolint:contextcheck // templ's generated components take their context from Render, which this call passes; contextcheck reads the closures they are built from as functions that drop it
-	if err := layout(p).Render(templ.WithChildren(ctx, content), &b); err != nil {
-		if !errors.Is(err, context.Canceled) {
-			s.log.ErrorContext(ctx, "page not rendered, so the request was answered with status 500", "error", err)
-		}
-		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	if err := s.draw(r.Context(), p, content, &b); err != nil {
+		s.drawFailed(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Type", htmlType)
 	w.WriteHeader(status)
 	//nolint:errcheck // a failed write means the client has gone, and nothing is left to answer it
 	w.Write(b.Bytes())
@@ -731,6 +830,15 @@ type page struct {
 	styles   []asset
 	relMe    string
 	blogPage bool
+	// layout is the layout the page is drawn in: layout, or readingLayout
+	// for a page readingPage made.
+	layout pageLayout
+	// siteName is the site's name, from its settings; chorus whether the
+	// site is in Chorus, when a reading page shows the site bar.
+	siteName string
+	chorus   bool
+	// meta is a reading page's meta, which readingLayout writes.
+	meta pageMeta
 	// notices are the notices the page shows at the top of its content,
 	// as withNotices gives them: none on a page that is not the account's.
 	notices []noticeItem
@@ -754,20 +862,42 @@ func assetOf(tagOf func() (AssetTag, bool)) asset {
 	return asset{url: tag.URL(), integrity: integrity, crossOrigin: tag.CrossOrigin()}
 }
 
-// page returns what the layout shows around the answer to r, titled
-// title.
-func (s *Site) page(r *http.Request, title string) page {
+// pageLayout is the layout a page is drawn in. The zero pageLayout is
+// siteLayout.
+type pageLayout uint8
+
+// The layouts.
+const (
+	// siteLayout is layout, with the site's script.
+	siteLayout pageLayout = iota
+	// scriptFree is readingLayout, which loads no script.
+	scriptFree
+)
+
+// page returns what the layout shows around the answer to r, with the
+// site's name and whether it is in Chorus from its settings
+// (siteSettings): titled heading, the page's own name, with the site's
+// name after it, or the site's name alone for an empty heading.
+func (s *Site) page(r *http.Request, heading string) page {
 	// A path refused is the zero localPath: the home page.
 	next, _ := parseLocalPath(r.URL.RequestURI())
 	_, signedIn := SessionFrom(r.Context())
+	set := s.siteSettings(r)
+	l := msg.English
+	title := set.Name.String()
+	if heading != "" {
+		title = msg.PageTitle(l, heading, title)
+	}
 	return page{
 		signedIn:  signedIn,
-		lang:      msg.English,
+		lang:      l,
 		title:     title,
 		theme:     themeOf(r),
 		next:      next,
 		style:     assetOf(s.assets.StyleTag),
 		script:    assetOf(s.assets.ScriptTag),
 		devClient: assetOf(s.assets.DevClient),
+		siteName:  set.Name.String(),
+		chorus:    set.Chorus == site.On,
 	}
 }

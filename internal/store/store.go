@@ -33,6 +33,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/tokenizer"
 )
 
 // databaseFile is the name of Pisati's database in its state directory.
@@ -107,7 +108,10 @@ func WithMigrations(fsys fs.FS) Option {
 //   - secure_delete is ON: what a transaction deletes is overwritten with
 //     zeros, so that a deleted account's data is gone from the file at
 //     once, and from every backup made after, which copies free pages too;
-//   - write transactions begin IMMEDIATE, as InTx describes.
+//   - write transactions begin IMMEDIATE, as InTx describes;
+//   - SQLite's full-text search, FTS5, is registered, with Pisati's own
+//     tokenizer, so that the search indexes read and write on every
+//     connection, the ones migrations, backups and restores use among them.
 //
 // path must be absolute. The error names path when the database cannot be
 // opened.
@@ -126,7 +130,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		}
 	}
 
-	db, err := driver.Open(dataSourceName(path))
+	db, err := driver.Open(dataSourceName(path), tokenizer.Register)
 	if err != nil {
 		return nil, cannotOpen(ctx, err, path)
 	}
@@ -313,7 +317,16 @@ func (s *Store) InTx(ctx context.Context, fn func(*storedb.Queries) error) error
 // connection writes meanwhile, as SQLite's write-ahead log keeps that
 // snapshot for a reader, and none can write. fn's error is returned as it
 // is; the transaction ends however fn ends.
-func (s *Store) InReadTx(ctx context.Context, fn func(*storedb.Queries) error) (err error) {
+func (s *Store) InReadTx(ctx context.Context, fn func(*storedb.Queries) error) error {
+	return s.InReadSQLTx(ctx, func(_ *sql.Tx, q *storedb.Queries) error {
+		return fn(q)
+	})
+}
+
+// InReadSQLTx is InReadTx for reads a library makes too, such as the
+// full-text searches of SearchesIn: fn is given the transaction itself as
+// well as the Queries that read in it, and both see one snapshot.
+func (s *Store) InReadSQLTx(ctx context.Context, fn func(tx *sql.Tx, q *storedb.Queries) error) (err error) {
 	if err := s.open(); err != nil {
 		return err
 	}
@@ -327,7 +340,7 @@ func (s *Store) InReadTx(ctx context.Context, fn func(*storedb.Queries) error) (
 			err = errors.Join(err, s.rollback(tx))
 		}
 	}()
-	if err := fn(s.queries.WithTx(tx)); err != nil {
+	if err := fn(tx, s.queries.WithTx(tx)); err != nil {
 		return err
 	}
 	ending = true

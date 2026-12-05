@@ -124,6 +124,10 @@ templ settingsContent(l msg.Lang, v settingsView) {
 			id: string(app.FieldVerification), label: msg.VerificationLabel(l), value: v.values.verification,
 			problem: v.problem(app.FieldVerification), hints: []hint{{"verification-hint", msg.VerificationHint(l)}},
 		}, templ.Attributes{"type": "url", "autocapitalize": "none", "spellcheck": "false"})
+		@hintedRadioGroup(string(app.FieldFeed), msg.FeedContentLabel(l), v.values.feed, []choice{
+			{blog.FeedFull.String(), msg.FeedContentFull(l)},
+			{blog.FeedExcerpt.String(), msg.FeedContentExcerpt(l)},
+		}, hint{"feed-hint", msg.FeedContentHint(l)})
 		<button type="submit">{ msg.SaveSettingsButton(l) }</button>
 	</form>
 	<section aria-labelledby="css-heading">
@@ -219,5 +223,29 @@ templ radioGroup(name, legend, chosen string, choices []choice) {
 				<label for={ name + "-" + c.value }>{ c.label }</label>
 			</div>
 		}
+	</fieldset>
+}
+
+// hintedRadioGroup is radioGroup with the hint h under its buttons, which
+// describes each of them.
+templ hintedRadioGroup(name, legend, chosen string, choices []choice, h hint) {
+	<fieldset>
+		<legend>{ legend }</legend>
+		for _, c := range choices {
+			<div>
+				<input
+					id={ name + "-" + c.value }
+					name={ name }
+					type="radio"
+					value={ c.value }
+					aria-describedby={ h.id }
+					if c.value == chosen {
+						checked
+					}
+				/>
+				<label for={ name + "-" + c.value }>{ c.label }</label>
+			</div>
+		}
+		<p id={ h.id }>{ h.text }</p>
 	</fieldset>
 }

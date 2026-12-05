@@ -30,7 +30,7 @@ func TestBlogTextsWidenThePolicy(t *testing.T) {
 		t.Helper()
 		if err := p.blogs.SaveSettings(t.Context(), p.session(bw.cookie), bw.blog.PublicID, app.SettingsForm{
 			Title: "A blog", Description: description, Visibility: "unlisted", Format: "blog", Lang: "en",
-			Dir: "auto", Zone: "UTC", Signature: signature, Accent: "250", Width: "medium", Scheme: "system",
+			Dir: "auto", Zone: "UTC", Signature: signature, Accent: "250", Width: "medium", Scheme: "system", Feed: "full",
 		}); err != nil {
 			t.Fatalf("SaveSettings: %v", err)
 		}
@@ -38,14 +38,14 @@ func TestBlogTextsWidenThePolicy(t *testing.T) {
 	settings(uma, "", `<iframe src="https://player.vimeo.com/video/1" title="A film"></iframe>`)
 	settings(tess, `<span style="color: red">Red</span> notes`, "Signed.")
 
-	vimeo := func(n string) string { return previewCSP(n, "", "", "; frame-src https://player.vimeo.com", "") }
-	styles := func(n string) string { return previewCSP(n, "", "", "", "; style-src-attr 'unsafe-inline'") }
-	plain := func(n string) string { return previewCSP(n, "", "", "", "") }
+	vimeo := previewCSP("", "", "; frame-src https://player.vimeo.com", "")
+	styles := previewCSP("", "", "", "; style-src-attr 'unsafe-inline'")
+	plain := previewCSP("", "", "", "")
 	for _, tc := range []struct {
 		name   string
 		writer blogWriter
 		text   string
-		csp    func(string) string
+		csp    string
 		perms  string
 	}{
 		{"an embed in a safe writer's signature", uma, "A post.", vimeo, delegatedTo("https://player.vimeo.com")},
@@ -64,7 +64,7 @@ func TestBlogTextsWidenThePolicy(t *testing.T) {
 			} {
 				w := p.do(request{target: target.path, cookies: target.cookies})
 				wantBlogPage(t, w, target.what)
-				if got, want := w.Header().Get("Content-Security-Policy"), tc.csp(nonceOf(t, w)); got != want {
+				if got, want := w.Header().Get("Content-Security-Policy"), tc.csp; got != want {
 					t.Errorf("%s: Content-Security-Policy =\n%s\nwant\n%s", target.what, got, want)
 				}
 				if got := w.Header().Values("Permissions-Policy"); len(got) != 1 || got[0] != tc.perms {

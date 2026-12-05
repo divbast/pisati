@@ -77,17 +77,20 @@ WHERE post_id = sqlc.arg(post_id) AND id > sqlc.arg(after)
 ORDER BY id
 LIMIT sqlc.arg(most);
 
--- name: SetRevisionRender :execrows
--- SetRevisionRender replaces the render of the revision id, and returns
--- how many rows it changed: 1, or 0 when there is no such revision.
+-- name: SetRevisionRender :one
+-- SetRevisionRender replaces the render of the revision id, drawn again
+-- at rendered_at, and returns its post and its role; no row when there
+-- is no such revision.
 UPDATE revisions
 SET html = sqlc.arg(html), excerpt_html = sqlc.arg(excerpt_html), summary = sqlc.arg(summary),
     display_title = sqlc.arg(display_title), tags = sqlc.arg(tags), needs_maths = sqlc.arg(needs_maths),
     needs_code = sqlc.arg(needs_code), needs_styles = sqlc.arg(needs_styles), frame_origins = sqlc.arg(frame_origins),
     media_origins = sqlc.arg(media_origins), signature_hidden = sqlc.arg(signature_hidden),
     maths_failed = sqlc.arg(maths_failed), renderer_version = sqlc.arg(renderer_version),
-    renderer_fingerprint = sqlc.arg(renderer_fingerprint), rendered_role = sqlc.arg(rendered_role), render_stamp = sqlc.arg(render_stamp)
-WHERE id = sqlc.arg(id);
+    renderer_fingerprint = sqlc.arg(renderer_fingerprint), rendered_role = sqlc.arg(rendered_role), render_stamp = sqlc.arg(render_stamp),
+    rendered_at = sqlc.arg(rendered_at)
+WHERE id = sqlc.arg(id)
+RETURNING post_id, role;
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes

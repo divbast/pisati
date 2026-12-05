@@ -38,6 +38,8 @@ type Blog struct {
 	RenderedRole           string
 	RenderStamp            string
 	CreatedAt              int64
+	FeedContent            string
+	ChangedAt              int64
 }
 
 type BlogCss struct {
@@ -53,6 +55,13 @@ type BlogCss struct {
 type BlogTombstone struct {
 	Name   string
 	UserID int64
+}
+
+type BlogUnlock struct {
+	TokenHash []byte
+	BlogID    int64
+	CreatedAt int64
+	ExpiresAt int64
 }
 
 type DeviceCookie struct {
@@ -191,6 +200,7 @@ type Post struct {
 	Version       int64
 	CreatedAt     int64
 	UpdatedAt     int64
+	OrderedAt     sql.NullInt64
 }
 
 type PostSlug struct {
@@ -240,6 +250,35 @@ type Revision struct {
 	RendererFingerprint string
 	RenderedRole        string
 	RenderStamp         string
+	RenderedAt          int64
+}
+
+type SearchDoc struct {
+	ID       int64
+	PostID   int64
+	BlogID   int64
+	Audience string
+	Title    string
+	Tags     string
+	Body     string
+}
+
+type SearchState struct {
+	ID               int64
+	TokenizerVersion int64
+	TextVersion      int64
+}
+
+type SearchTrigram struct {
+	Title string
+	Tags  string
+	Body  string
+}
+
+type SearchWord struct {
+	Title string
+	Tags  string
+	Body  string
 }
 
 type SecurityEvent struct {
@@ -294,6 +333,12 @@ type SiteSetting struct {
 	InviteMakers      string
 	BlogsPerAccount   int64
 	DefaultVisibility string
+	SiteName          string
+	SiteDescription   string
+	Reader            int64
+	Chorus            int64
+	MembersOnly       int64
+	ChangedAt         int64
 }
 
 type ThrottleKey struct {

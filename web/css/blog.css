@@ -140,5 +140,81 @@
       padding-block-start: var(--space-s);
       border-block-start: var(--border-width) solid var(--color-rule);
     }
+
+    .blog-header > * + * {
+      margin-block-start: var(--space-s);
+    }
+
+    /* The search form: its field grows, its button keeps its size. */
+    .search-form {
+      display: flex;
+      gap: var(--space-2xs);
+      max-inline-size: var(--content-width-narrow);
+    }
+
+    .search-input {
+      flex: 1;
+      min-inline-size: 0;
+    }
+
+    /* A list of posts, each set apart from the next by a rule. */
+    .post-list,
+    .archive-list {
+      padding-inline-start: 0;
+      list-style-type: none;
+    }
+
+    .post-list > li + li {
+      padding-block-start: var(--space-l);
+      margin-block-start: var(--space-l);
+      border-block-start: var(--border-width) solid var(--color-rule);
+    }
+
+    .archive-year + .archive-year {
+      margin-block-start: var(--space-m);
+    }
+
+    .archive-list > li + li {
+      margin-block-start: var(--space-3xs);
+    }
+
+    .archive-list time {
+      color: var(--color-text-muted);
+    }
+
+    /*
+     * Search results, a blog's, the reader's and the writer's: a plain
+     * list, each result set apart from the next.
+     */
+    .search-results {
+      padding-inline-start: 0;
+      list-style-type: none;
+    }
+
+    .search-result + .search-result {
+      margin-block-start: var(--space-m);
+    }
+
+    .search-result > * + * {
+      margin-block-start: var(--space-3xs);
+    }
+
+    /* Links to the pages, or the posts, either side of this one. */
+    .paging,
+    .post-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-s);
+      justify-content: space-between;
+    }
+
+    .paging-older,
+    .post-nav-next {
+      margin-inline-start: auto;
+    }
+
+    .post-nav span {
+      color: var(--color-text-muted);
+    }
   }
 }

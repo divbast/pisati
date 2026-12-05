@@ -49,6 +49,7 @@ var siteRoutes = []route{
 	{method: http.MethodGet, target: "/login/code", pattern: "/login/code", isolated: true},
 	{method: http.MethodPost, target: "/login/code", pattern: "/login/code", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodPost, target: "/_/theme", pattern: "/_/theme", limit: httpx.FormLimit},
+	{method: http.MethodPost, target: "/_/unlock", pattern: "/_/unlock", limit: httpx.FormLimit},
 	{
 		method: http.MethodPost, target: "/_/csp-report", pattern: "/_/csp-report", limit: httpx.CSPReportLimit,
 		contentType: "application/reports+json",
@@ -136,6 +137,7 @@ var siteRoutes = []route{
 	{method: http.MethodGet, target: "/blogs", pattern: "/blogs", isolated: true},
 	{method: http.MethodPost, target: "/blogs", pattern: "/blogs", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/blogs/" + aBlog, pattern: "/blogs/{blog}"},
+	{method: http.MethodGet, target: "/blogs/search", pattern: "/blogs/search"},
 	{method: http.MethodGet, target: "/blogs/" + aBlog + "/settings", pattern: "/blogs/{blog}/settings", isolated: true},
 	{
 		method: http.MethodPost, target: "/blogs/" + aBlog + "/settings", pattern: "/blogs/{blog}/settings", isolated: true,
@@ -171,7 +173,7 @@ var siteRoutes = []route{
 		pattern: "/posts/{post}/history/{rev}/restore", limit: httpx.FormLimit,
 	},
 	{method: http.MethodGet, target: "/static/" + script, pattern: "/static/"},
-	{method: http.MethodGet, target: "/nothing-here", pattern: "/"},
+	{method: http.MethodGet, target: "/no/such/page", pattern: "/"},
 }
 
 func TestEveryRouteDeclaresAccess(t *testing.T) {
@@ -284,8 +286,8 @@ func TestEveryPostRouteRefusesCrossSite(t *testing.T) {
 		b.CSS != "" {
 		t.Errorf("the cross-site requests changed uma's blog: %v", err)
 	}
-	if list, err := p.posts.ListBlog(t.Context(), sess, uma.blog.PublicID); err != nil || len(list.Drafts) != 1 {
-		t.Errorf("after the cross-site requests the blog has %d drafts (%v), want 1", len(list.Drafts), err)
+	if list, err := p.posts.ListBlog(t.Context(), sess, uma.blog.PublicID, app.GroupPages{}); err != nil || len(list.Drafts.Posts) != 1 {
+		t.Errorf("after the cross-site requests the blog has %d drafts (%v), want 1", len(list.Drafts.Posts), err)
 	}
 	if v := p.view(uma, id); v.Copy.Text != "Before." || v.Copy.Version != 1 {
 		t.Errorf("the cross-site requests changed the post: %+v", v.Copy)
@@ -358,7 +360,7 @@ func TestNewSiteRefuses(t *testing.T) {
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
 		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links", "Setup",
-		"Signups", "Invites",
+		"Signups", "Invites", "Reading", "Started",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup", "Limiters.Invites"}
 	site, err := web.NewSite(web.Deps{})
@@ -422,6 +424,7 @@ func TestNewSiteRefuses(t *testing.T) {
 		"Manage":      func(d *web.Deps) { d.Manage = &app.Manage{} },
 		"Signups":     func(d *web.Deps) { d.Signups = &app.Signups{} },
 		"Invites":     func(d *web.Deps) { d.Invites = &app.Invites{} },
+		"Reading":     func(d *web.Deps) { d.Reading = &app.Reading{} },
 	} {
 		d := full
 		zero(&d)
@@ -429,5 +432,11 @@ func TestNewSiteRefuses(t *testing.T) {
 		if err == nil || site != nil || !strings.Contains(err.Error(), "Deps."+f+":") {
 			t.Errorf("NewSite with the zero %s = %v, %v; want nil and an error naming Deps.%s", f, site, err, f)
 		}
+	}
+	// A mode that is none of the modes is a bug.
+	d := full
+	d.Mode = 7
+	if site, err := web.NewSite(d); err == nil || site != nil || !strings.Contains(err.Error(), "Deps.Mode") {
+		t.Errorf("NewSite with the mode 7 = %v, %v; want nil and an error naming Deps.Mode", site, err)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // The lines the keys commands print once they have done their work.
@@ -104,6 +105,7 @@ func keyStates(t *testing.T, s *site) []string {
 }
 
 func TestKeysRewrapAndRotate(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	if code := s.serve(t).stop(); code != 0 {
 		t.Fatalf("serve exited %d", code)

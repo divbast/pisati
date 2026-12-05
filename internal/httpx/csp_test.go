@@ -291,3 +291,88 @@ func FuzzParseSourceOrigin(f *testing.F) {
 		}
 	})
 }
+
+// TestNoScript: a response whose handler calls NoScript before its header
+// is written allows no script at all, script-src 'none', and names no
+// nonce anywhere, every other directive as its widenings left it; Nonce
+// then gives none. Called once the header is written, it changes
+// nothing, as the widenings do. In dev mode it changes nothing either:
+// Vite's client needs the nonce.
+func TestNoScript(t *testing.T) {
+	t.Parallel()
+
+	https := baseURL(t, "https://blog.example")
+	local := baseURL(t, "http://localhost:8080")
+	tests := []struct {
+		name string
+		base config.BaseURL
+		dev  config.Dev
+		// late calls NoScript once the header is written.
+		late bool
+		// want is the policy, given the response's nonce: "" when it has
+		// none.
+		want func(nonce string) string
+		// keepsNonce is whether Nonce still gives the nonce.
+		keepsNonce bool
+	}{
+		{
+			name: "before the header", base: https,
+			want: func(string) string {
+				return "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self' https:; " +
+					"font-src 'self'; connect-src 'self'; media-src https:; frame-src https:; form-action 'self'; " +
+					"frame-ancestors 'none'; base-uri 'none'; object-src 'none'; style-src-attr 'unsafe-inline'; " +
+					"report-uri /_/csp-report; report-to csp; upgrade-insecure-requests"
+			},
+		},
+		{
+			name: "after the header", base: https, late: true, keepsNonce: true,
+			want: func(n string) string {
+				return widenedCSP(n, " https:", "", "; media-src https:", "; frame-src https:", "; style-src-attr 'unsafe-inline'")
+			},
+		},
+		{
+			name: "in dev mode", base: local, dev: devAt(t, "http://localhost:5174"), keepsNonce: true,
+			want: func(n string) string {
+				return "default-src 'none'; script-src 'nonce-" + n + "'; style-src 'self' http://localhost:5174 'nonce-" + n +
+					"'; img-src 'self' https:; font-src 'self'; connect-src 'self' http://localhost:5174 ws://localhost:5174; " +
+					"worker-src 'self' blob:; media-src https:; frame-src https:; form-action 'self'; frame-ancestors 'none'; " +
+					"base-uri 'none'; object-src 'none'; style-src-attr 'unsafe-inline'; report-uri /_/csp-report; report-to csp"
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var ran bool
+			var nonce string
+			var hasNonce bool
+			h := httpx.Chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				httpx.WithCSP(r.Context(), func(c *httpx.CSP) {
+					c.AllowHTTPSImages()
+					rich(c)
+				})
+				if tt.late {
+					w.WriteHeader(http.StatusNoContent)
+				}
+				ran = httpx.WithCSP(r.Context(), (*httpx.CSP).NoScript)
+				nonce, hasNonce = httpx.Nonce(r.Context())
+			}), httpx.SecurityHeaders(tt.base, config.HSTSHostOnly, tt.dev))
+			got := get(t, h).Values("Content-Security-Policy")
+			if len(got) != 1 {
+				t.Fatalf("Content-Security-Policy = %q, want one", got)
+			}
+			if want := tt.want(nonceIn(got[0])); got[0] != want {
+				t.Errorf("Content-Security-Policy =\n%s\nwant\n%s", got[0], want)
+			}
+			if ran == tt.late {
+				t.Errorf("WithCSP(NoScript) = %t, want %t", ran, !tt.late)
+			}
+			if hasNonce != tt.keepsNonce || (hasNonce && nonce != nonceIn(got[0])) || (!hasNonce && nonce != "") {
+				t.Errorf("Nonce = %q, %t; want the policy's nonce %t", nonce, hasNonce, tt.keepsNonce)
+			}
+			if !tt.keepsNonce && strings.Contains(got[0], "nonce-") {
+				t.Errorf("the policy names a nonce: %s", got[0])
+			}
+		})
+	}
+}

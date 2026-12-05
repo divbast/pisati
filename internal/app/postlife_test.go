@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // TestForeignPostIsMissing: every Posts method given bob's post or blog
@@ -61,7 +62,7 @@ func TestForeignPostIsMissing(t *testing.T) {
 			return err
 		}},
 		{name: "ListBlog", blog: true, do: func(s app.Session, id account.PublicID) error {
-			_, err := w.posts.ListBlog(t.Context(), s, id)
+			_, err := w.posts.ListBlog(t.Context(), s, id, app.GroupPages{})
 			return err
 		}},
 	}
@@ -119,7 +120,7 @@ func TestPostsNeedAFullSession(t *testing.T) {
 			second(w.posts.Save(t.Context(), tc.s, id, 1, text("y"), app.HowSave)),
 			second(w.posts.Get(t.Context(), tc.s, id)),
 			w.posts.Delete(t.Context(), tc.s, id),
-			second(w.posts.ListBlog(t.Context(), tc.s, alice.blog.PublicID)),
+			second(w.posts.ListBlog(t.Context(), tc.s, alice.blog.PublicID, app.GroupPages{})),
 		}
 		_, _, err := w.posts.Create(t.Context(), tc.s, alice.blog.PublicID, newKey(t), text("y"), app.HowSave)
 		errs = append(errs, err)
@@ -192,6 +193,7 @@ func TestDeletePost(t *testing.T) {
 // TestLimits: a blog's 51st page and its 10,001st post are refused as
 // *app.Conflict, wrapping the core's reason, and nothing is made.
 func TestLimits(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -242,6 +244,7 @@ func TestLimits(t *testing.T) {
 // one with no date, and the pages by place, each with its title or none,
 // and whether it has changes its readers do not see.
 func TestGetAndListBlog(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -280,7 +283,7 @@ func TestGetAndListBlog(t *testing.T) {
 		t.Errorf("Get of an overdue post = %+v, %v, want it overdue", v, err)
 	}
 
-	list, err := w.posts.ListBlog(t.Context(), w.sess(t, alice), alice.blog.PublicID)
+	list, err := w.posts.ListBlog(t.Context(), w.sess(t, alice), alice.blog.PublicID, app.GroupPages{})
 	if err != nil {
 		t.Fatalf("ListBlog: %v", err)
 	}
@@ -297,21 +300,21 @@ func TestGetAndListBlog(t *testing.T) {
 			t.Errorf("%s = %v, want %v", what, g, want)
 		}
 	}
-	wantIDs("the drafts", list.Drafts, draft)
-	wantIDs("the scheduled", list.Scheduled, overdue, sched)
-	wantIDs("the published", list.Published, plain, old)
-	wantIDs("the pages", list.Pages, pageA, pageB)
-	if list.Drafts[0].Title != "" || list.Published[0].Title != "Its first sentence." ||
-		!list.Published[0].Changed || list.Published[1].Changed || list.Published[1].Title != "Dated" {
-		t.Errorf("the titles and changes are %+v, %+v", list.Drafts, list.Published)
+	wantIDs("the drafts", list.Drafts.Posts, draft)
+	wantIDs("the scheduled", list.Scheduled.Posts, overdue, sched)
+	wantIDs("the published", list.Published.Posts, plain, old)
+	wantIDs("the pages", list.Pages.Posts, pageA, pageB)
+	if list.Drafts.Posts[0].Title != "" || list.Published.Posts[0].Title != "Its first sentence." ||
+		!list.Published.Posts[0].Changed || list.Published.Posts[1].Changed || list.Published.Posts[1].Title != "Dated" {
+		t.Errorf("the titles and changes are %+v, %+v", list.Drafts.Posts, list.Published.Posts)
 	}
-	if !list.Scheduled[0].Overdue || list.Scheduled[1].Overdue {
-		t.Errorf("the scheduled are %+v, want the first alone overdue", list.Scheduled)
+	if !list.Scheduled.Posts[0].Overdue || list.Scheduled.Posts[1].Overdue {
+		t.Errorf("the scheduled are %+v, want the first alone overdue", list.Scheduled.Posts)
 	}
-	if !list.Published[0].Date.Equal(at) {
-		t.Errorf("a post with no date is listed at %v, want when it first went public, %v", list.Published[0].Date, at)
+	if !list.Published.Posts[0].Date.Equal(at) {
+		t.Errorf("a post with no date is listed at %v, want when it first went public, %v", list.Published.Posts[0].Date, at)
 	}
-	if n, _ := list.Pages[1].Menu.Number(); n != 2 {
+	if n, _ := list.Pages.Posts[1].Menu.Number(); n != 2 {
 		t.Errorf("the second page is at %d, want 2", n)
 	}
 }
@@ -326,20 +329,25 @@ func equalIDs(a, b []account.PublicID) bool {
 	return len(a) == len(b)
 }
 
-// newPostJobs returns a jobs Client on s that runs rerender jobs with r
-// and publish jobs with the publish worker.
+// newPostJobs returns a jobs Client on s that runs rerender and index
+// jobs with r, and publish jobs with the publish worker.
 func newPostJobs(t testing.TB, s *store.Store, r *app.Renderer) *jobs.Client {
 	t.Helper()
 	rw, err := app.NewRerenderWorker(r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pw, err := app.NewPublishWorker(s, time.Now, slog.New(slog.DiscardHandler))
+	pw, err := app.NewPublishWorker(s, r, time.Now, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	iw, err := app.NewIndexWorker(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	workers := river.NewWorkers()
-	if err := errors.Join(river.AddWorkerSafely(workers, rw), river.AddWorkerSafely(workers, pw)); err != nil {
+	if err := errors.Join(river.AddWorkerSafely(workers, rw), river.AddWorkerSafely(workers, pw),
+		river.AddWorkerSafely(workers, iw)); err != nil {
 		t.Fatal(err)
 	}
 	c, err := jobs.New(jobs.Deps{
@@ -411,6 +419,7 @@ func TestRescheduleQueuesAgain(t *testing.T) {
 // user, queues the job that draws the writer's posts again; once it has
 // run, the revision holds the safe set's render.
 func TestSaveDuringRoleChangeConverges(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	tess := w.writer(t, "tess", account.RoleTrusted)
@@ -483,6 +492,7 @@ func TestForgedBaseIsStale(t *testing.T) {
 // TestMoveRedrawsEveryRevision: once a moved post's job has run, every
 // revision of it, not only the newest, links its tags under its new blog.
 func TestMoveRedrawsEveryRevision(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -518,6 +528,7 @@ func TestMoveRedrawsEveryRevision(t *testing.T) {
 // It says whether the post's date is after now, so that publishing it
 // schedules it.
 func TestGetShowsWhatWasDrawn(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)

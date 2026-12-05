@@ -110,6 +110,36 @@ func TestTagKey(t *testing.T) {
 	}
 }
 
+func TestTagKeyFoldsCherokeeToCapitals(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"\u13A0", "\u13A0"},
+		{"\uAB70", "\u13A0"},
+		{"\u13F0", "\u13F0"},
+		{"\u13F8", "\u13F0"},
+		{"\uABBF\u13F5", "\u13EF\u13F5"},
+	} {
+		if got := render.TagKey(tc.in); got != tc.want {
+			t.Errorf("TagKey(%+q) = %+q, want %+q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// TestTagKeyIsItsOwnKey checks every character a hashtag may hold, alone
+// and after a letter: the key of a tag's key is that key, so the key a
+// post records names its tag page.
+func TestTagKeyIsItsOwnKey(t *testing.T) {
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.Is(unicode.Nd, r) && r != '_' {
+			continue
+		}
+		for _, s := range []string{string(r), "a" + string(r)} {
+			if k := render.TagKey(s); render.TagKey(k) != k {
+				t.Errorf("TagKey(%+q) = %+q, whose key is %+q", s, k, render.TagKey(k))
+			}
+		}
+	}
+}
+
 func TestBreaksLine(t *testing.T) {
 	for _, r := range []rune{'\n', '\r', '\t', 0, 0x7f, 0x85, '\u2028', '\u2029', '\u202A', '\u202E', '\u2066', '\u2069'} {
 		if !render.BreaksLine(r) {

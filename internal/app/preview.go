@@ -59,11 +59,13 @@ type Preview struct {
 // its description and signature as they are drawn for its writer now,
 // and what each needs of the page, as PostRender's Styles, Frames and
 // Media are (a description is one line, which holds no frame or media);
+// its description's plain text, for the page's meta and preview card;
 // the name of its CSS file, as rewritten for its writer's trust now, and
 // whether that file loads remote fonts; and its menu.
 type BlogPage struct {
 	Blog                               blog.Blog
 	Description, Signature             StoredHTML
+	DescriptionText                    string
 	DescriptionStyles, SignatureStyles bool
 	SignatureFrames, SignatureMedia    []string
 	CSS                                string
@@ -72,10 +74,14 @@ type BlogPage struct {
 }
 
 // MenuPage is a published page as its blog's menu shows it: its title,
-// its own or else its display title, "" for neither, and its slug.
+// its own or else its display title, "" for neither, its slug, and the
+// language and direction of its public revision, which its title is
+// written in.
 type MenuPage struct {
 	Title string
 	Slug  post.Slug
+	Lang  string
+	Dir   render.Dir
 }
 
 // PostRender is the render of a post as its page shows it: its HTML;
@@ -173,7 +179,7 @@ type previewRead struct {
 	hasCSS     bool
 	working    storedb.WorkingRenderRow
 	hasWorking bool
-	menu       []storedb.PublishedPagesOfBlogRow
+	menu       []MenuPage
 	// fp is the fingerprint of the libraries a render made now has.
 	fp render.Fingerprint
 }
@@ -207,7 +213,11 @@ func (p *Posts) preview(ctx context.Context, read func(*storedb.Queries) (stored
 			if try == previewTries {
 				return Preview{}, fmt.Errorf("a blog changed each of the %d times its texts were drawn", previewTries)
 			}
-			if err := p.refreshBlog(ctx, r.blogRow.ID); err != nil {
+			var drawn func(context.Context)
+			if p.afterBlogDraw != nil {
+				drawn = func(context.Context) { p.afterBlogDraw() }
+			}
+			if err := p.renderer.refreshBlog(ctx, r.blogRow.ID, drawn); err != nil {
 				return Preview{}, err
 			}
 			continue
@@ -261,12 +271,8 @@ func (p *Posts) readPreview(ctx context.Context, read func(*storedb.Queries) (st
 		default:
 			r.hasWorking = true
 		}
-		if r.menu, err = q.PublishedPagesOfBlog(ctx, storedb.PublishedPagesOfBlogParams{
-			BlogID: r.blogRow.ID, Most: post.MaxPages,
-		}); err != nil {
-			return fmt.Errorf("a blog's pages cannot be read from the database: %w", err)
-		}
-		return nil
+		r.menu, _, err = menuOf(ctx, q, r.blogRow.ID)
+		return err
 	})
 	return r, err
 }
@@ -275,22 +281,34 @@ func (p *Posts) readPreview(ctx context.Context, read func(*storedb.Queries) (st
 // FreshBlogTexts for the writer now, and it has a CSS file, rewritten for
 // the writer's trust now: neither may be served otherwise.
 func blogFreshFor(r previewRead) bool {
-	if !r.hasCSS || trustOfRole(r.css.RewrittenRole) != r.trust() {
+	css := sql.NullString{String: r.css.RewrittenRole, Valid: r.hasCSS}
+	return blogTextsFresh(r.blogRow, css, r.role, r.fp, r.embeds)
+}
+
+// blogTextsFresh reports whether the texts of the blog row, as the
+// database holds them drawn, pass FreshBlogTexts for a writer of role now,
+// with the libraries fp names under the embed hosts embeds, and whether
+// its CSS file exists, rewritten for a role of the same trust: cssRole,
+// NULL for no file.
+func blogTextsFresh(row storedb.Blog, cssRole sql.NullString, role account.Role, fp render.Fingerprint,
+	embeds render.EmbedHosts,
+) bool {
+	if !cssRole.Valid || trustOfRole(cssRole.String) != render.TrustOf(role) {
 		return false
 	}
-	role, err := account.ParseRole(r.blogRow.RenderedRole)
+	made, err := account.ParseRole(row.RenderedRole)
 	if err != nil {
 		return false
 	}
-	version, ok := storedVersion(r.blogRow.RendererVersion)
+	version, ok := storedVersion(row.RendererVersion)
 	if !ok {
 		return false
 	}
 	stored := StoredBlogTexts{
-		Description: StoredHTML{s: r.blogRow.DescriptionHtml}, Signature: StoredHTML{s: r.blogRow.SignatureHtml},
-		Version: version, Role: role, Stamp: Stamp{s: r.blogRow.RenderStamp},
+		Description: StoredHTML{s: row.DescriptionHtml}, Signature: StoredHTML{s: row.SignatureHtml},
+		Version: version, Role: made, Stamp: Stamp{s: row.RenderStamp},
 	}
-	return FreshBlogTexts(stored, r.role, BlogTextsStamp(r.fp, r.trust(), r.embeds))
+	return FreshBlogTexts(stored, role, BlogTextsStamp(fp, render.TrustOf(role), embeds))
 }
 
 // storedVersion returns n, a renderer's version as the database holds
@@ -300,63 +318,6 @@ func storedVersion(n int64) (render.Version, bool) {
 		return 0, false
 	}
 	return render.Version(n), true
-}
-
-// refreshBlog draws the texts of the blog id again for its writer's role
-// and the embed hosts now, outside any transaction, as highlighting may
-// take a second; then, in one write transaction, keeps them when the
-// blog's inputs are still what they were drawn for, rewriting its CSS
-// when it was rewritten for another trust, or making its CSS file when it
-// has none. When an input changed between, it keeps nothing, and the
-// preview's next read draws them again.
-func (p *Posts) refreshBlog(ctx context.Context, id int64) error {
-	var in blogInput
-	var embeds render.EmbedHosts
-	if err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
-		row, err := q.BlogInputByID(ctx, id)
-		if err != nil {
-			return fmt.Errorf("a blog cannot be read from the database: %w", err)
-		}
-		in = blogInput(row)
-		embeds, err = loadEmbeds(ctx, q)
-		return err
-	}); err != nil {
-		return err
-	}
-	drawn, err := p.renderer.rerenderBlog(ctx, in, embeds)
-	if err != nil {
-		return err
-	}
-	if p.afterBlogDraw != nil {
-		p.afterBlogDraw()
-	}
-	fp := p.renderer.fingerprint()
-	return inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
-		row, err := q.BlogInputByID(ctx, id)
-		if err != nil {
-			return fmt.Errorf("a blog cannot be read from the database: %w", err)
-		}
-		now, err := loadEmbeds(ctx, q)
-		if err != nil {
-			return err
-		}
-		if blogInput(row).keyOf(fp, now) != in.keyOf(fp, embeds) {
-			return nil
-		}
-		if err := setBlogRender(ctx, q, drawn, BlogTextsStamp(fp, trustOfRole(in.WriterRole), embeds)); err != nil {
-			return err
-		}
-		if in.CssSource.Valid {
-			return nil
-		}
-		// Every blog has a CSS file, made with the blog; one that has
-		// none is given its file, with no custom CSS.
-		role, err := account.ParseRole(in.WriterRole)
-		if err != nil {
-			return fmt.Errorf("a writer's role in the database: %w", err)
-		}
-		return storeCSS(ctx, q, id, cssRow{hue: in.AccentHue, role: role, saved: p.clock()})
-	})
 }
 
 // workingFresh reports whether the render r read of the post's working
@@ -400,7 +361,7 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 	if err != nil {
 		return storedb.WorkingRenderRow{}, false, err
 	}
-	base, err := blogBase(r.row.BlogName)
+	base, err := p.renderer.base(r.row.BlogName)
 	if err != nil {
 		return storedb.WorkingRenderRow{}, false, err
 	}
@@ -495,25 +456,18 @@ func (p *Posts) previewOf(r previewRead, mode func(post.State) PreviewMode) (Pre
 	} else if f, ok := was.FirstPublic.Time(); ok {
 		date = f.In(loc)
 	}
-	menu := make([]MenuPage, 0, len(r.menu))
-	for _, m := range r.menu {
-		slug, err := post.ParseSlug(m.Slug)
-		if err != nil {
-			return Preview{}, fmt.Errorf("a page's slug in the database: %w", err)
-		}
-		title := m.Title
-		if title == "" {
-			title = m.DisplayTitle
-		}
-		menu = append(menu, MenuPage{Title: title, Slug: slug})
+	descText, err := p.renderer.descriptionText(b)
+	if err != nil {
+		return Preview{}, err
 	}
 	return Preview{
 		Blog: BlogPage{
 			Blog: b, Description: StoredHTML{s: r.blogRow.DescriptionHtml}, Signature: StoredHTML{s: r.blogRow.SignatureHtml},
+			DescriptionText:   descText,
 			DescriptionStyles: r.blogRow.DescriptionNeedsStyles == 1, SignatureStyles: r.blogRow.SignatureNeedsStyles == 1,
 			SignatureFrames: strings.Fields(r.blogRow.SignatureFrameOrigins),
 			SignatureMedia:  strings.Fields(r.blogRow.SignatureMediaOrigins),
-			CSS:             r.css.Hash, RemoteFonts: r.css.RemoteFonts == 1, Menu: menu,
+			CSS:             r.css.Hash, RemoteFonts: r.css.RemoteFonts == 1, Menu: r.menu,
 		},
 		Post: PostView{
 			Post: was, Copy: workingCopyOf(r.row, was, held, loc), Zone: b.Settings.Zone,

@@ -16,6 +16,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -48,6 +49,11 @@ const (
 	// FieldUses is how many accounts it may make.
 	FieldUses Field = "uses"
 )
+
+// ErrSingleMode is an invite asked for on a site in single mode, which
+// has one account: Make and MakeOnPage refuse it, as a *Forbidden for an
+// account, and make nothing.
+var ErrSingleMode = errors.New("the site is in single mode, so it has one account and makes no invite")
 
 // ErrInvitesFull is a new invite from an account that has
 // InvitesPerAccount invites that still work: one of them is withdrawn, or
@@ -170,13 +176,15 @@ type InviteView struct {
 // must be safe for concurrent use, as crypto/rand's Reader is. Flows
 // keeps the invites page's step, as Step and MakeOnPage say; the command
 // line, which has no keyring, gives none, and its Invites then refuse
-// those two.
+// those two. Mode is the site's mode, config.Site.Mode, whose zero value
+// is multi: in single mode no invite is made.
 type InvitesDeps struct {
 	Store  *store.Store
 	Logger *slog.Logger
 	Clock  func() time.Time
 	Rand   io.Reader
 	Flows  *Flows
+	Mode   site.Mode
 }
 
 // Invites makes, lists, withdraws and checks invites. Its methods are
@@ -189,6 +197,7 @@ type Invites struct {
 	rnd    io.Reader
 	// flows is nil for the command line's Invites.
 	flows *Flows
+	mode  site.Mode
 }
 
 // NewInvites returns the Invites d describes, or an error naming each of
@@ -213,10 +222,13 @@ func NewInvites(d InvitesDeps) (*Invites, error) {
 	if d.Flows != nil && d.Flows.Made() != nil {
 		missing("Flows", "Flows that NewFlows made, or nil for none")
 	}
+	if d.Mode.String() == "" {
+		missing("Mode", "one of the site's modes")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Invites{store: d.Store, logger: d.Logger, clock: d.Clock, rnd: d.Rand, flows: d.Flows}, nil
+	return &Invites{store: d.Store, logger: d.Logger, clock: d.Clock, rnd: d.Rand, flows: d.Flows, mode: d.Mode}, nil
 }
 
 // Steps returns nil for Invites that keep the invites page's step, which
@@ -326,12 +338,12 @@ func makerOf(by InviteMaker) (maker, error) {
 
 // MayMake reports whether s may make invites, as the invites page offers
 // to: a full session whose account's role may, as the site's invites
-// setting says now. Make also asks that it has just stepped up.
+// setting says now, on a site that is not in single mode. Make also asks that it has just stepped up.
 func (i *Invites) MayMake(ctx context.Context, s Session) (bool, error) {
 	if err := i.Made(); err != nil {
 		return false, err
 	}
-	if _, ok := s.User(); !ok || s.Scope() != account.ScopeFull {
+	if _, ok := s.User(); !ok || s.Scope() != account.ScopeFull || i.mode == site.ModeSingle {
 		return false, nil
 	}
 	set, err := settingsIn(ctx, i.store.Queries())
@@ -355,7 +367,9 @@ func (i *Invites) MayMake(ctx context.Context, s Session) (bool, error) {
 //     stepped up;
 //   - *Invalid of FieldUses with NotAllowed for uses outside 1 to
 //     MaxInviteUses;
-//   - a *Conflict wrapping ErrInvitesFull for an account at its bound.
+//   - a *Conflict wrapping ErrInvitesFull for an account at its bound;
+//   - ErrSingleMode on a site in single mode, for the operator, and for an
+//     account a *Forbidden that wraps it, before anything else.
 //
 // An expiry that is none of the constants is a bug, and an error. An
 // account's invite is told to the operator's log.
@@ -386,6 +400,12 @@ func (i *Invites) mayMake(ctx context.Context, by InviteMaker, spec InviteSpec) 
 	m, err := makerOf(by)
 	if err != nil {
 		return maker{}, time.Time{}, err
+	}
+	if i.mode == site.ModeSingle {
+		if m.id.Valid {
+			return maker{}, time.Time{}, fmt.Errorf("%w: %w", &Forbidden{}, ErrSingleMode)
+		}
+		return maker{}, time.Time{}, ErrSingleMode
 	}
 	now := i.clock()
 	if s, ok := by.(*MakerSession); ok && !s.Session.Fresh(now) {

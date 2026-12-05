@@ -61,7 +61,7 @@ func mathsOn(ctx context.Context, tb testing.TB, checks *harness.Checks, v *visi
 	resp, err := v.post(ctx, "/blogs/"+blog+"/settings", url.Values{
 		"title": {name}, "description": {""}, "visibility": {"unlisted"}, "format": {"blog"}, "lang": {"en"},
 		"dir": {"auto"}, "zone": {"UTC"}, "maths": {"on"}, "signature": {""}, "accent": {"250"},
-		"width": {"medium"}, "scheme": {"system"}, "verification": {""},
+		"width": {"medium"}, "scheme": {"system"}, "verification": {""}, "feed": {"full"},
 	})
 	if !shown(tb, checks, "the blog's settings, with maths ticked,", resp, err) {
 		return false

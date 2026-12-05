@@ -6,9 +6,10 @@ package web
 import "github.com/divbast/pisati/internal/web/msg"
 
 // blogPostsContent is the list of a blog's posts: the blog's title; what
-// the page answers, as a post deleted; the
-// links to a new post's pad and to the blog's settings; then each group
-// under its heading, or that it has nothing yet. Each post shows its
+// the page answers, as a post deleted; the links to a new post's pad and
+// to the blog's settings; the form of the writer's search; then a page of
+// each group under its heading, or that it has nothing yet, with the
+// links to its newer and older pages, each described by the heading. Each post shows its
 // title, when it was saved, published or is to be, or that its time passed
 // while the account was off, whether it has changes its readers do not
 // see, and its links to its pad and its preview, each described by its
@@ -22,6 +23,7 @@ templ blogPostsContent(l msg.Lang, v blogPostsView) {
 		<a href={ templ.SafeURL(v.newPost) }>{ msg.NewPostButton(l) }</a>
 		<a href={ templ.SafeURL(v.settings) }>{ msg.SettingsLink(l) }</a>
 	</p>
+	@ownSearchForm(l)
 	for _, g := range v.groups {
 		<section aria-labelledby={ g.id + "-heading" }>
 			<h2 id={ g.id + "-heading" }>{ g.heading }</h2>
@@ -44,6 +46,22 @@ templ blogPostsContent(l msg.Lang, v blogPostsView) {
 					}
 				</ul>
 			}
+			if g.newer != "" || g.older != "" {
+				<p>
+					if g.newer != "" {
+						<a href={ templ.SafeURL(g.newer) } aria-describedby={ g.id + "-heading" }>{ msg.PostsNewer(l) }</a>
+					}
+					if g.older != "" {
+						<a href={ templ.SafeURL(g.older) } aria-describedby={ g.id + "-heading" }>{ msg.PostsOlder(l) }</a>
+					}
+				</p>
+			}
 		</section>
 	}
+}
+
+// ownSearchForm is the form of the writer's search of their own posts,
+// on their blog list and each posts list.
+templ ownSearchForm(l msg.Lang) {
+	@searchForm(l, ownSearchPath, ownSearchID, msg.PostsSearchLabel(l), "")
 }

@@ -280,7 +280,10 @@ func (p *Posts) Create(ctx context.Context, s Session, blogID account.PublicID, 
 // leaves a published post's slugs behind as old slugs and drops a
 // draft's, and queues the job that draws the post again. A revision
 // whose writer's trust or other inputs changed while it was drawn is
-// stored, and the job that draws it again is queued.
+// stored, and the job that draws it again is queued. Every save queues
+// the job that writes the post's writer's search document; a publish, an
+// update, an unpublish and a move write its public one in the save's
+// transaction.
 //
 // Every refusal changes nothing. Each field's is an *Invalid of it,
 // joined, wrapping the core's reason:
@@ -458,8 +461,22 @@ type saveWork struct {
 }
 
 // apply carries out w, through q, in tx: for any save but an autosave,
-// the post's settings and the core's decision, with their effects.
+// the post's settings and the core's decision, with their effects; then,
+// as the working copy was written, it queues the job that writes the
+// post's writer's search document.
 func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w saveWork) (SaveResult, error) {
+	res, err := p.decide(ctx, tx, q, w)
+	if err != nil {
+		return nil, err
+	}
+	if err := queueIndex(ctx, tx, p.jobs, w.row.ID); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// decide carries out w's settings and the core's decision, for apply.
+func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w saveWork) (SaveResult, error) {
 	was, _, err := postOf(w.row)
 	if err != nil {
 		return nil, err
@@ -545,12 +562,52 @@ func (p *Posts) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sav
 	if err := storeState(ctx, q, w.row.ID, w.placed.target.ID, p1, now); err != nil {
 		return nil, err
 	}
+	_, wasPublished := was.State.(post.Published)
+	if _, published := p1.State.(post.Published); (published || wasPublished) && w.readersSee(was, p1, effects) {
+		if err := blogsChanged(ctx, q, now, w.row.BlogID, w.placed.target.ID); err != nil {
+			return nil, err
+		}
+	}
+	// A publish, an update, an unpublish and a move change what readers
+	// search, in this same transaction.
+	if _, published := p1.State.(post.Published); published || wasPublished || moving {
+		if err := indexPublic(ctx, q, p.renderer, w.row.ID); err != nil {
+			return nil, err
+		}
+	}
 	if moving {
 		if err := queueRerender(ctx, tx, p.jobs, RerenderArgs{Scope: RerenderPost, ID: w.row.ID}); err != nil {
 			return nil, err
 		}
 	}
 	return &Saved{Version: w.version, At: now, State: p1.State}, nil
+}
+
+// readersSee reports whether w, which made its post was into now, with
+// effects, changes what readers see of it: its blog, state, kind, slug,
+// menu place or date, or its public revision. A save of the working copy
+// alone changes none of them.
+func (w saveWork) readersSee(was, now post.Post, effects []post.Effect) bool {
+	wasDate, wasDated := was.Date.Time()
+	nowDate, nowDated := now.Date.Time()
+	if w.moving() || post.StateName(was.State) != post.StateName(now.State) || was.Kind != now.Kind ||
+		was.Slug != now.Slug || was.Menu != now.Menu || wasDated != nowDated || !wasDate.Equal(nowDate) {
+		return true
+	}
+	for _, eff := range effects {
+		switch e := eff.(type) {
+		case post.KeepRevision:
+			if e.As == post.RolePublic {
+				return true
+			}
+		case post.RetireRevision:
+			if e.Role == post.RolePublic {
+				return true
+			}
+		case post.EndShareLink, post.QueuePublish, post.KeepOldSlug:
+		}
+	}
+	return false
 }
 
 // canAdd returns a *Conflict wrapping the core's reason when the blog w's
@@ -669,6 +726,30 @@ func setPostState(ctx context.Context, q *storedb.Queries, id int64, p post.Post
 	case n != 1:
 		return fmt.Errorf("saving the state of the post %s, which the transaction read, changed %d rows, not 1, %s",
 			p.PublicID, n, bug)
+	}
+	return nil
+}
+
+// blogsChanged records that what readers see of each of the blogs ids
+// changed at now, through q: a published post left, joined or changed on
+// their pages, which no time its rows hold may show, so that their pages'
+// Last-Modified never moves back while what they show changes.
+func blogsChanged(ctx context.Context, q *storedb.Queries, now time.Time, ids ...int64) error {
+	for _, id := range ids {
+		if err := q.SetBlogChangedAt(ctx, storedb.SetBlogChangedAtParams{ChangedAt: now.UnixMilli(), ID: id}); err != nil {
+			return fmt.Errorf("when a blog changed cannot be saved in the database: %w", err)
+		}
+	}
+	return nil
+}
+
+// siteChanged records that what the site's own pages list, the reader and
+// the sitemap, changed at now, through q: a blog joined or left them,
+// which no time its posts hold may show, so that their Last-Modified
+// never moves back while what they list changes.
+func siteChanged(ctx context.Context, q *storedb.Queries, now time.Time) error {
+	if err := q.SiteChanged(ctx, now.UnixMilli()); err != nil {
+		return fmt.Errorf("when the site's pages changed cannot be saved in the database: %w", err)
 	}
 	return nil
 }

@@ -31,7 +31,7 @@ func (s *Site) postDeletePage(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	title := msg.DeletePostTitle(l, titleOf(l, pv))
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, title), postDeleteContent(l, title, "/posts/"+id.String()+"/delete",
+	s.render(w, r, http.StatusOK, title, postDeleteContent(l, title, "/posts/"+id.String()+"/delete",
 		pv.Copy.Blog.String()))
 }
 

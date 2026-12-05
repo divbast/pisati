@@ -16,6 +16,8 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // postWorld is a blog world with the post use cases, whose jobs go to
@@ -29,7 +31,13 @@ type postWorld struct {
 
 func newPostWorld(t *testing.T) *postWorld {
 	t.Helper()
-	w := &postWorld{blogWorld: newBlogWorld(t), postJobs: &queuedJobs{}}
+	return newPostWorldIn(t, site.ModeMulti)
+}
+
+// newPostWorldIn returns a post world on a site in mode m.
+func newPostWorldIn(t *testing.T, m site.Mode) *postWorld {
+	t.Helper()
+	w := &postWorld{blogWorld: newBlogWorldIn(t, m), postJobs: &queuedJobs{}}
 	w.renderer = w.blogRenderer
 	w.posts = w.newPosts(t, w.postJobs)
 	return w
@@ -334,6 +342,7 @@ func TestStaleSaveReturnsBothCopies(t *testing.T) {
 // revision and one first-public time; another text on 7 after it is
 // stale.
 func TestPublishSentTwiceKeepsOneRevision(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -390,6 +399,7 @@ func TestSaveKeepsARevision(t *testing.T) {
 // decisions: each step's revision roles, state, first public time, share
 // link and publish job.
 func TestPublishScheduleUpdateUnpublish(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
@@ -515,6 +525,7 @@ func TestPublishScheduleUpdateUnpublish(t *testing.T) {
 // the 50 newest saved revisions and the public one; 52 of a scheduled
 // post keep the 50 newest and the scheduled one.
 func TestPruneKeepsPublicAndScheduled(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)

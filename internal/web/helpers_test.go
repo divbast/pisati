@@ -22,6 +22,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -32,6 +33,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/render"
+	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/maths"
@@ -39,7 +41,9 @@ import (
 	"github.com/divbast/pisati/internal/passkeytest"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/telemetry"
+	"github.com/divbast/pisati/internal/throttle"
 	"github.com/divbast/pisati/internal/web"
+	"github.com/divbast/pisati/internal/web/msg"
 )
 
 // The site's address in every test but those that say otherwise.
@@ -87,6 +91,12 @@ type pisati struct {
 	blogs    *app.Blogs
 	shares   *app.Shares
 	posts    *app.Posts
+	unlocks  *app.Unlocks
+	reading  *app.Reading
+	reader   *app.Reader
+	feeds    *app.Feeds
+	sitemaps *app.Sitemaps
+	search   *app.Search
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
 	authn *passkeytest.Authenticator
@@ -128,11 +138,17 @@ type options struct {
 	// passes the site's. When oidc gives the site a fake provider, that one
 	// is, and linked is not looked at.
 	linked config.OIDC
+	// build is the front end's build the site loads, build(manifest) when
+	// nil.
+	build fstest.MapFS
 	// notSetUp gives the site no setup token, so that, with no owner set
 	// up, its pages say it is not set up yet. Every other site is given
 	// the token setupTyped spells, with which its pages serve while it has
 	// no owner.
 	notSetUp bool
+	// mode is the site's mode: multi, the zero Mode, unless a test says
+	// single.
+	mode sitecfg.Mode
 }
 
 // idExample returns the provider at https://id.example, named Example ID,
@@ -163,7 +179,10 @@ func newPisati(t testing.TB, o options) *pisati {
 		o.clock = time.Now
 	}
 	base := baseURL(t, o.base)
-	assets, err := web.NewAssets(t.Context(), build(manifest), base, o.dev)
+	if o.build == nil {
+		o.build = build(manifest)
+	}
+	assets, err := web.NewAssets(t.Context(), o.build, base, o.dev)
 	if err != nil {
 		t.Fatalf("NewAssets: %v", err)
 	}
@@ -287,10 +306,10 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
 	}
-	p.renderer = newRenderer(t, o.store, log)
+	p.renderer = newRendererIn(t, o.store, log, o.mode)
 	if p.blogs, err = app.NewBlogs(app.BlogsDeps{
 		Store: o.store, Renderer: p.renderer, Hasher: newCheapVerifier(t), Jobs: queuedJobs{}, Zones: time.LoadLocation,
-		Clock: o.clock, Rand: rand.Reader, Log: log,
+		Clock: o.clock, Rand: rand.Reader, Log: log, Mode: o.mode,
 	}); err != nil {
 		t.Fatalf("NewBlogs: %v", err)
 	}
@@ -303,6 +322,42 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewPosts: %v", err)
 	}
+	table, err := throttle.NewTable(app.UnlockTableSize)
+	if err != nil {
+		t.Fatalf("NewTable: %v", err)
+	}
+	if p.unlocks, err = app.NewUnlocks(app.UnlockDeps{
+		Store: o.store, Hasher: newCheapVerifier(t), Clock: o.clock, Rand: rand.Reader, Table: table,
+		Policy: app.UnlockPolicy(), Logger: slog.New(slog.DiscardHandler),
+	}); err != nil {
+		t.Fatalf("NewUnlocks: %v", err)
+	}
+	started := o.clock()
+	if p.reading, err = app.NewReading(app.ReadingDeps{
+		Store: o.store, Renderer: p.renderer, Unlocks: p.unlocks, Zones: time.LoadLocation, Started: started,
+	}); err != nil {
+		t.Fatalf("NewReading: %v", err)
+	}
+	if p.reader, err = app.NewReader(app.ReaderDeps{Reading: p.reading, Mode: o.mode}); err != nil {
+		t.Fatalf("NewReader: %v", err)
+	}
+	if p.feeds, err = app.NewFeeds(app.FeedsDeps{
+		Reading: p.reading, Mode: o.mode, Base: base, ReadTheRest: msg.FeedReadTheRest(msg.English),
+		ReaderTitle: func(site string) string { return msg.ReaderFeedTitle(msg.English, site) },
+	}); err != nil {
+		t.Fatalf("NewFeeds: %v", err)
+	}
+	if p.sitemaps, err = app.NewSitemaps(app.SitemapsDeps{Reading: p.reading, Mode: o.mode, Base: base, Log: log}); err != nil {
+		t.Fatalf("NewSitemaps: %v", err)
+	}
+	if p.search, err = app.NewSearch(app.SearchDeps{Reading: p.reading, Mode: o.mode}); err != nil {
+		t.Fatalf("NewSearch: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := p.reading.Close(context.WithoutCancel(t.Context())); err != nil {
+			t.Errorf("Reading.Close: %v", err)
+		}
+	})
 	p.authn = passkeytest.New(o.base, rand.Reader)
 	if p.tel, err = telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", log); err != nil {
 		t.Fatalf("NewProviders: %v", err)
@@ -322,6 +377,8 @@ func newPisati(t testing.TB, o options) *pisati {
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
+		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
+		Search: p.search,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -399,6 +456,8 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		Preview:    made(httpx.PreviewLimiterOptions()),
 		Share:      made(httpx.ShareLimiterOptions()),
 		Autosave:   made(httpx.AutosaveLimiterOptions()),
+		Unlock:     made(httpx.UnlockLimiterOptions()),
+		Search:     made(httpx.SearchLimiterOptions()),
 	}
 }
 
@@ -412,8 +471,16 @@ var testEngine = sync.OnceValues(func() (*maths.Engine, error) {
 	return maths.NewEngine(o)
 })
 
-// newRenderer returns a Renderer of s, with the package's engine.
+// newRenderer returns a Renderer of s, with the package's engine, on a
+// site in multi mode.
 func newRenderer(t testing.TB, s *store.Store, log *slog.Logger) *app.Renderer {
+	t.Helper()
+	return newRendererIn(t, s, log, sitecfg.ModeMulti)
+}
+
+// newRendererIn returns a Renderer of s, with the package's engine, on a
+// site in mode m.
+func newRendererIn(t testing.TB, s *store.Store, log *slog.Logger, m sitecfg.Mode) *app.Renderer {
 	t.Helper()
 	engine, err := testEngine()
 	if err != nil {
@@ -423,7 +490,7 @@ func newRenderer(t testing.TB, s *store.Store, log *slog.Logger) *app.Renderer {
 	if err != nil {
 		t.Fatalf("render.New: %v", err)
 	}
-	r, err := app.NewRenderer(app.RendererDeps{Store: s, Core: core, Engine: engine, Log: log})
+	r, err := app.NewRenderer(app.RendererDeps{Store: s, Core: core, Engine: engine, Log: log, Clock: time.Now, Mode: m})
 	if err != nil {
 		t.Fatalf("NewRenderer: %v", err)
 	}

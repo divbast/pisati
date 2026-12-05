@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -20,7 +21,7 @@ import (
 // WriteError answers r with the page err calls for, mapping each
 // app.Error, found with errors.AsType, once:
 //
-//   - *app.NotFound: 404;
+//   - *app.NotFound: 404, marked private on a members-only site;
 //   - *app.Forbidden: 403;
 //   - *app.Unauthenticated: 303 See Other to /login, with the page to come
 //     back to once the visitor has signed in as next (returnPage), and
@@ -47,6 +48,11 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	switch e := e.(type) {
 	case *app.NotFound:
+		// A members-only site keeps all it says from strangers' caches and
+		// from search engines, its 404 among it.
+		if s.siteSettings(r).MembersOnly == site.On {
+			markPrivate(r)
+		}
 		s.problem(w, r, http.StatusNotFound, msg.NotFoundTitle(l), msg.NotFoundBody(l))
 	case *app.Forbidden:
 		s.problem(w, r, http.StatusForbidden, msg.ForbiddenTitle(l), msg.ForbiddenBody(l))
@@ -112,10 +118,23 @@ func (s *Site) serverError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // problem answers with status and the page that says heading and body,
-// with a link home.
+// with a link home. A 404 to a visitor with no session is a reading page,
+// which any cache may keep, so it loads no script (readingPage), and so
+// is a 503, which only a reading address answers, and any page whose
+// response may already run none, as a static file's
+// miss (httpx.CSP.NoScript): it would load a script its policy refuses.
+// Every other is the site's layout.
 func (s *Site) problem(w http.ResponseWriter, r *http.Request, status int, heading, body string) {
 	l := msg.English
-	s.render(w, r, status, msg.PageTitle(l, heading), problemContent(l, heading, body))
+	_, signedIn := SessionFrom(r.Context())
+	_, scripted := httpx.Nonce(r.Context())
+	var p page
+	if (status == http.StatusNotFound && !signedIn) || status == http.StatusServiceUnavailable || !scripted {
+		p = s.readingPage(r, heading)
+	} else {
+		p = s.page(r, heading)
+	}
+	s.renderPage(w, r, status, p, problemContent(l, heading, body))
 }
 
 // redirectToSignIn sends r to sign in: 303 See Other to the sign-in page,

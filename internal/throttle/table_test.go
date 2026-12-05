@@ -61,6 +61,10 @@ func TestTableHasNoDevices(t *testing.T) {
 // TestTableBounded: ten times as many subjects as the table holds never
 // grow it past its size.
 func TestTableBounded(t *testing.T) {
+	// A slow test, which the fast group, run with -short, skips.
+	if testing.Short() {
+		t.Skip("a slow test: \"just slow\" runs it")
+	}
 	th := newThrottle(t)
 	tb := newTable(t, throttle.DefaultTableSize)
 	for i := range 10 * throttle.DefaultTableSize {

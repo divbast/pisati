@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// blogHome is a page of a blog's home, in its frame: its posts, or the
+// line that says it has published nothing, then the links to the newer
+// and older pages.
+templ blogHome(l msg.Lang, f frameView, posts []postView, pg pagingView) {
+	@blogFrame(l, f) {
+		if len(posts) == 0 {
+			<p>{ msg.NoPostsYet(l) }</p>
+		} else {
+			@postList(l, posts)
+		}
+		@paging(l, pg)
+	}
+}
+
+// blogTag is a page of a blog's posts with one tag, under the tag's
+// heading.
+templ blogTag(l msg.Lang, f frameView, heading string, posts []postView, pg pagingView) {
+	@blogFrame(l, f) {
+		<h1 class="tag-heading">{ heading }</h1>
+		@postList(l, posts)
+		@paging(l, pg)
+	}
+}
+
+// blogPostPage is a post's own page, with the links to the posts before
+// and after it in a novel.
+templ blogPostPage(l msg.Lang, f frameView, v postView, nav postNavView) {
+	@blogFrame(l, f) {
+		@postArticle(l, v)
+		if nav.previous.href != "" || nav.next.href != "" {
+			<nav class="post-nav" aria-label={ msg.PostNavLabel(l) }>
+				if nav.previous.href != "" {
+					<a class="post-nav-previous" rel="prev" href={ templ.SafeURL(nav.previous.href) }>
+						<span>{ msg.PreviousInNovel(l) }</span>
+						{ " " }
+						@titleText(nav.previous)
+					</a>
+				}
+				if nav.next.href != "" {
+					<a class="post-nav-next" rel="next" href={ templ.SafeURL(nav.next.href) }>
+						<span>{ msg.NextInNovel(l) }</span>
+						{ " " }
+						@titleText(nav.next)
+					</a>
+				}
+			</nav>
+		}
+	}
+}
+
+// blogArchive is a page of a blog's archive: each post's title, linking
+// to it, and its date, by year.
+templ blogArchive(l msg.Lang, f frameView, years []archiveYearView, pg pagingView) {
+	@blogFrame(l, f) {
+		<section class="archive">
+			<h1>{ msg.ArchiveHeading(l) }</h1>
+			for _, y := range years {
+				<section class="archive-year">
+					<h2>{ y.year }</h2>
+					<ol class="archive-list">
+						for _, i := range y.items {
+							<li>
+								@titleLink(i.menuItem)
+								{ " " }
+								<time datetime={ i.datetime }>{ i.date }</time>
+							</li>
+						}
+					</ol>
+				</section>
+			}
+		</section>
+		@paging(l, pg)
+	}
+}
+
+// postList is a list's posts, each cut at its "Read more" mark.
+templ postList(l msg.Lang, posts []postView) {
+	<ol class="post-list">
+		for _, p := range posts {
+			<li>
+				@postArticle(l, p)
+			</li>
+		}
+	</ol>
+}
+
+// paging is the links from a page of a list to the newer and the older
+// page next to it, when there is either.
+templ paging(l msg.Lang, pg pagingView) {
+	if pg.newer != "" || pg.older != "" {
+		<nav class="paging" aria-label={ msg.PagingLabel(l) }>
+			if pg.newer != "" {
+				<a class="paging-newer" rel={ pg.newerRel } href={ templ.SafeURL(pg.newer) }>{ msg.NewerPosts(l) }</a>
+			}
+			if pg.older != "" {
+				<a class="paging-older" rel={ pg.olderRel } href={ templ.SafeURL(pg.older) }>{ msg.OlderPosts(l) }</a>
+			}
+		</nav>
+	}
+}
+
+// titleText is a post's title inside a longer link, set apart in a bdi,
+// in the post's language and direction when the title is its own.
+templ titleText(m menuItem) {
+	if m.lang != "" {
+		<bdi lang={ m.lang } dir={ m.dir }>{ m.title }</bdi>
+	} else {
+		<bdi>{ m.title }</bdi>
+	}
+}

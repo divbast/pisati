@@ -6,12 +6,18 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
+	"github.com/divbast/pisati/internal/tokenizer"
 )
 
 // liveSession stores a session in the database at state that expires in
@@ -35,6 +41,7 @@ func dataKeys(t *testing.T, s *site) int {
 }
 
 func TestBackupRestoreCommands(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("no database to back up", func(t *testing.T) {
 		s := newSite(t)
 		dest := filepath.Join(t.TempDir(), "copy.db")
@@ -101,6 +108,7 @@ func TestBackupRestoreCommands(t *testing.T) {
 }
 
 func TestBackupStopped(t *testing.T) {
+	testtier.Slow(t)
 	// No connection can open the database while another holds this lock,
 	// so the backup waits, as a slow one would, when the signal comes.
 	for _, tc := range []struct {
@@ -153,5 +161,139 @@ func TestBackupStopped(t *testing.T) {
 				t.Errorf("the backup's directory holds %v (%v), want nothing", entries, err)
 			}
 		})
+	}
+}
+
+// indexedWord is the word of the post indexedPost writes, found nowhere
+// else.
+const indexedWord = "sanderlings"
+
+// indexedPost makes the account pat in the site s, with a public blog, pat,
+// whose one post, p, is published and holds indexedWord, with its public
+// search document, written as the database's triggers write it: both
+// indexes hold it. The versions the indexes were made with are the
+// current ones, so that a start rebuilds nothing.
+func indexedPost(t *testing.T, s *site) {
+	t.Helper()
+	pat := makeAccount(t, s, "pat", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `INSERT INTO blogs (public_id, user_id, name, title, visibility, renderer_version,
+		renderer_fingerprint, rendered_role, render_stamp, created_at)
+		VALUES (?, ?, 'pat', 'Pat''s notes', 'public', ?, '', 'user', '', 1)`, publicID(t, 1), pat.ID, render.CurrentVersion)
+	execIn(t, s.state, `INSERT INTO posts (public_id, blog_id, kind, state, slug, lang, dir, first_public_at,
+		writer_date, created_at, updated_at)
+		VALUES (?, (SELECT id FROM blogs WHERE name = 'pat'), 'post', 'published', 'p', 'en', 'auto', 1000, 1000, 1, 1)`,
+		publicID(t, 2))
+	execIn(t, s.state, `INSERT INTO revisions (post_id, number, role, title, body, font, lang, dir, saved_at, html,
+		summary, display_title, tags, needs_maths, needs_code, needs_styles, signature_hidden, maths_failed,
+		renderer_version, renderer_fingerprint, rendered_role, render_stamp)
+		VALUES ((SELECT id FROM posts), 1, 'public', 'At dawn', 'We watched the `+indexedWord+` run.', 'serif', 'en',
+		'auto', 1, '<p>We watched the `+indexedWord+` run.</p>', 'We watched the `+indexedWord+` run.', 'At dawn',
+		'[]', 0, 0, 0, 0, 0, ?, '', 'user', '')`, render.CurrentVersion)
+	execIn(t, s.state, `INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body)
+		SELECT id, blog_id, 'public', 'At dawn', '', 'We watched the `+indexedWord+` run.' FROM posts`)
+	execIn(t, s.state, `UPDATE search_state SET tokenizer_version = ?, text_version = ?`, tokenizer.Fingerprint(), render.TextVersion)
+}
+
+// indexHits returns how many documents each index of the database in the
+// state directory state finds for word, the words index then the trigram
+// index.
+func indexHits(t *testing.T, state, word string) (words, trigram int) {
+	t.Helper()
+	withStore(t, state, func(db *store.Store) {
+		words = count(t, db, `SELECT count(*) FROM search_words WHERE search_words MATCH ?`, `"`+word+`"`)
+		trigram = count(t, db, `SELECT count(*) FROM search_trigram WHERE search_trigram MATCH ?`, `"`+word[2:8]+`"`)
+	})
+	return words, trigram
+}
+
+// TestBackupCarriesTheIndexes: a database restored from a backup answers a
+// search of either index with no index rebuilt: the indexes are in the
+// backup, as they were, and the versions they were made with.
+func TestBackupCarriesTheIndexes(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	indexedPost(t, s)
+	copied := filepath.Join(t.TempDir(), "copy.db")
+	s.mustRun(t, "backup", copied)
+
+	// Everything of the search is gone from the database before it is
+	// restored: the documents and, with them, both indexes.
+	execIn(t, s.state, `DELETE FROM search_docs`)
+	if words, trigram := indexHits(t, s.state, indexedWord); words != 0 || trigram != 0 {
+		t.Fatalf("the indexes find %d and %d before the restore, want none, so the test proves nothing", words, trigram)
+	}
+	s.mustRun(t, "restore", copied)
+
+	if words, trigram := indexHits(t, s.state, indexedWord); words != 1 || trigram != 1 {
+		t.Errorf("the restored indexes find %d and %d documents, want 1 and 1", words, trigram)
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM search_state WHERE tokenizer_version = ? AND text_version = ?`,
+		tokenizer.Fingerprint(), render.TextVersion); n != 1 {
+		t.Error("the restored database does not record the versions the indexes were made with")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM river_job WHERE kind = 'reindex'`); n != 0 {
+		t.Errorf("%d reindex jobs are queued after the restore, want none: no index needed rebuilding", n)
+	}
+	withStore(t, s.state, func(db *store.Store) {
+		for _, index := range []string{"search_words", "search_trigram"} {
+			if _, err := db.DB().ExecContext(t.Context(),
+				`INSERT INTO `+index+` (`+index+`, rank) VALUES ('integrity-check', 1)`); err != nil {
+				t.Errorf("the integrity check of the restored %s: %v", index, err)
+			}
+		}
+	})
+}
+
+// TestRestoreFromAnOlderTokenizerReindexes: a database restored from a
+// backup whose words index another version of the tokenizer made is not
+// served as it is: serve rebuilds the index as it starts, before the first
+// request, and records the current version, so that a search finds the
+// post.
+func TestRestoreFromAnOlderTokenizerReindexes(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	indexedPost(t, s)
+	// An index made by another tokenizer cuts words as this one does not:
+	// here, it finds nothing, and the database says it is version 0.
+	execIn(t, s.state, `INSERT INTO search_words (search_words) VALUES ('delete-all')`)
+	execIn(t, s.state, `UPDATE search_state SET tokenizer_version = 0`)
+	copied := filepath.Join(t.TempDir(), "copy.db")
+	s.mustRun(t, "backup", copied)
+	// A session made after the backup is gone once it is restored.
+	later := liveSession(t, s.state)
+	s.mustRun(t, "restore", copied)
+
+	if n := query(t, s.state, `SELECT count(*) FROM sessions WHERE id_hash = ?`, later); n != 0 {
+		t.Fatal("the restore did not put the backup's database back")
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM search_state WHERE tokenizer_version = 0`); n != 1 {
+		t.Fatal("the restored database does not say its words index is from an older tokenizer")
+	}
+	if words, _ := indexHits(t, s.state, indexedWord); words != 0 {
+		t.Fatalf("the restored words index finds %d documents before serve starts, want none, so the test proves nothing", words)
+	}
+
+	v := s.serve(t)
+	// serve answered /healthz, so it has finished its start: the index is
+	// rebuilt and its version recorded, before the first request.
+	if n := query(t, s.state, `SELECT count(*) FROM search_state WHERE tokenizer_version = ?`, tokenizer.Fingerprint()); n != 1 {
+		t.Errorf("the words index is not recorded as the tokenizer %d's once serve is up", tokenizer.Fingerprint())
+	}
+	if words, _ := indexHits(t, s.state, indexedWord); words != 1 {
+		t.Errorf("the words index finds %d documents once serve is up, want 1", words)
+	}
+	target := fmt.Sprintf("http://localhost:%d/pat/search?%s", s.public, url.Values{"q": {indexedWord}}.Encode())
+	status, body := get(t, "GET", target)
+	if status != 200 || !strings.Contains(body, `href="/pat/p"`) {
+		t.Errorf("the blog's search for %q = %d, want 200 with a link to the post /pat/p:\n%s", indexedWord, status, body)
+	}
+	if code := v.stop(); code != 0 {
+		t.Errorf("serve exited %d", code)
+	}
+	if found := v.stdout.logged(t, "the words search index was made by another version of Pisati and was rebuilt"); len(found) != 1 {
+		t.Errorf("serve logged %d rebuilds of the words index, want 1", len(found))
 	}
 }

@@ -24,7 +24,6 @@ var messages = map[string]func(msg.Lang) string{
 	"ThemeLight":            msg.ThemeLight,
 	"ThemeDark":             msg.ThemeDark,
 	"ThemeAuto":             msg.ThemeAuto,
-	"HomeBody":              msg.HomeBody,
 	"SignInLink":            msg.SignInLink,
 	"SignInTitle":           msg.SignInTitle,
 	"UsernameLabel":         msg.UsernameLabel,
@@ -146,6 +145,44 @@ var messages = map[string]func(msg.Lang) string{
 	"NoChanges":             msg.NoChanges,
 	"RestoreButton":         msg.RestoreButton,
 	"RestoreHint":           msg.RestoreHint,
+	"LandingSignIn":         msg.LandingSignIn,
+	"LandingSignUp":         msg.LandingSignUp,
+	"LandingReader":         msg.LandingReader,
+	"ReaderTitle":           msg.ReaderTitle,
+	"ReaderEmpty":           msg.ReaderEmpty,
+	"SiteBarAccount":        msg.SiteBarAccount,
+	"SiteBarLabel":          msg.SiteBarLabel,
+	"ReadMore":              msg.ReadMore,
+	"PagingLabel":           msg.PagingLabel,
+	"NewerPosts":            msg.NewerPosts,
+	"OlderPosts":            msg.OlderPosts,
+	"NoPostsYet":            msg.NoPostsYet,
+	"ArchiveLink":           msg.ArchiveLink,
+	"ArchiveHeading":        msg.ArchiveHeading,
+	"PreviousInNovel":       msg.PreviousInNovel,
+	"NextInNovel":           msg.NextInNovel,
+	"PostNavLabel":          msg.PostNavLabel,
+	"EditThisPost":          msg.EditThisPost,
+	"OpenPostsList":         msg.OpenPostsList,
+	"BusyTitle":             msg.BusyTitle,
+	"BusyBody":              msg.BusyBody,
+	"SearchLabel":           msg.SearchLabel,
+	"SearchButton":          msg.SearchButton,
+	"SearchOwnTitle":        msg.SearchOwnTitle,
+	"SearchPrompt":          msg.SearchPrompt,
+	"SearchTooLong":         msg.SearchTooLong,
+	"SearchTooSlow":         msg.SearchTooSlow,
+	"SearchKindPage":        msg.SearchKindPage,
+	"SearchStateDraft":      msg.SearchStateDraft,
+	"SearchStateScheduled":  msg.SearchStateScheduled,
+	"SearchStatePublished":  msg.SearchStatePublished,
+	"PostsSearchLabel":      msg.PostsSearchLabel,
+	"PostsNewer":            msg.PostsNewer,
+	"PostsOlder":            msg.PostsOlder,
+	"UnlockBody":            msg.UnlockBody,
+	"UnlockPasswordLabel":   msg.UnlockPasswordLabel,
+	"UnlockButton":          msg.UnlockButton,
+	"UnlockWrong":           msg.UnlockWrong,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -174,8 +211,8 @@ func TestEnglishIsTheZeroLang(t *testing.T) {
 func TestPageTitle(t *testing.T) {
 	t.Parallel()
 
-	if got, want := msg.PageTitle(msg.English, "Sign in"), "Sign in · Pisati"; got != want {
-		t.Errorf("PageTitle(English, %q) = %q, want %q", "Sign in", got, want)
+	if got, want := msg.PageTitle(msg.English, "Sign in", "Riverside"), "Sign in · Riverside"; got != want {
+		t.Errorf("PageTitle(English, %q, %q) = %q, want %q", "Sign in", "Riverside", got, want)
 	}
 }
 
@@ -821,12 +858,6 @@ func TestPreviewTextsApproved(t *testing.T) {
 	t.Parallel()
 
 	en := msg.English
-	sydney, err := time.LoadLocation("Australia/Sydney")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 14:05 UTC on the 26th is past midnight on the 27th in Sydney.
-	at := time.Date(2026, 11, 26, 14, 5, 0, 0, time.UTC)
 	for name, c := range map[string]struct{ got, want string }{
 		"PreviewDraft":   {msg.PreviewDraft(en), "This is a preview. Only you can see it."},
 		"PreviewChanges": {msg.PreviewChanges(en), "This is a preview of your latest changes. Readers still see the published version."},
@@ -834,8 +865,6 @@ func TestPreviewTextsApproved(t *testing.T) {
 		"BackToEditing":  {msg.BackToEditing(en), "Back to editing"},
 		"MathsFailed(1)": {msg.MathsFailed(en, 1), "1 maths expression couldn't be drawn. They're shown as TeX."},
 		"MathsFailed(3)": {msg.MathsFailed(en, 3), "3 maths expressions couldn't be drawn. They're shown as TeX."},
-		"PostDate UTC":   {msg.PostDate(en, at), "26 November 2026"},
-		"PostDate zone":  {msg.PostDate(en, at.In(sydney)), "27 November 2026"},
 		"ShareDeadBody":  {msg.ShareDeadBody(en), "Ask the person who gave it to you for a new one."},
 		"Untitled":       {msg.Untitled(en), "Untitled"},
 	} {
@@ -882,7 +911,11 @@ func TestBlogPageTextsApproved(t *testing.T) {
 		"DescriptionTooLong":     {msg.DescriptionTooLong(en), "The description can be at most 300 characters."},
 		"VisibilityLabel":        {msg.VisibilityLabel(en), "Who can read it"},
 		"VisibilityPublic":       {msg.VisibilityPublic(en), "Public: anyone can read it, and it's listed on this site."},
-		"VisibilityUnlisted":     {msg.VisibilityUnlisted(en), "Unlisted: anyone with the address can read it. It isn't listed."},
+		"VisibilityUnlisted":     {msg.VisibilityUnlisted(en), "Unlisted: anyone with the address can read it. It isn't listed, and search engines are asked not to index it."},
+		"FeedContentLabel":       {msg.FeedContentLabel(en), "What feeds hold"},
+		"FeedContentFull":        {msg.FeedContentFull(en), "Whole posts"},
+		"FeedContentExcerpt":     {msg.FeedContentExcerpt(en), "Each post up to its \u201cRead more\u201d mark"},
+		"FeedContentHint":        {msg.FeedContentHint(en), "A post with no mark is sent whole."},
 		"VisibilityPrivate":      {msg.VisibilityPrivate(en), "Private: only you, when you're signed in."},
 		"Visibility (password)":  {msg.VisibilityPassword(en), "Password: readers type a password you choose."},
 		"BlogPasswordLabel":      {msg.BlogPasswordLabel(en), "Blog password"},
@@ -1108,6 +1141,115 @@ func TestHistoryTextsApproved(t *testing.T) {
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestSiteTextsApproved: the lines of the site's own parts around a
+// reading page, as the approved table words them.
+func TestSiteTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"PoweredFooter":    {msg.PoweredFooter(en, "Riverside"), "Published on Riverside"},
+		"LandingSignIn":    {msg.LandingSignIn(en), "Sign in"},
+		"LandingSignUp":    {msg.LandingSignUp(en), "Sign up"},
+		"LandingReader":    {msg.LandingReader(en), "Read what people here publish"},
+		"ReaderTitle":      {msg.ReaderTitle(en), "Reader"},
+		"ReaderEmpty":      {msg.ReaderEmpty(en), "No one has published anything yet."},
+		"ReaderIn":         {msg.ReaderIn(en, "Uma's notes"), "in Uma's notes"},
+		"ReaderBy":         {msg.ReaderBy(en, "uma"), "by uma"},
+		"ReaderTagHeading": {msg.ReaderTagHeading(en, "rain"), "Posts tagged #rain"},
+		"FeedReadTheRest":  {msg.FeedReadTheRest(en), "Read the rest"},
+		"ReaderFeedTitle":  {msg.ReaderFeedTitle(en, "Riverside"), "Riverside: new posts"},
+		"SiteBarAccount":   {msg.SiteBarAccount(en), "Your account"},
+		"SiteBarLabel":     {msg.SiteBarLabel(en), "Site"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestReadingTextsApproved: the lines of a blog's reading pages, and of the page
+// that asks a reader to come back in a moment, as the approved table
+// words them.
+func TestReadingTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"ReadMore":        {msg.ReadMore(en), "Read more"},
+		"ReadMoreOf":      {msg.ReadMoreOf(en, "Rain"), "Read more of \u201cRain\u201d"},
+		"PagingLabel":     {msg.PagingLabel(en), "Pages"},
+		"NewerPosts":      {msg.NewerPosts(en), "Newer posts"},
+		"OlderPosts":      {msg.OlderPosts(en), "Older posts"},
+		"PageNumber":      {msg.PageNumber(en, 2), "Page 2"},
+		"NoPostsYet":      {msg.NoPostsYet(en), "Nothing has been published here yet."},
+		"TagHeading":      {msg.TagHeading(en, "Rain"), "Posts tagged #Rain"},
+		"ArchiveLink":     {msg.ArchiveLink(en), "Archive"},
+		"ArchiveHeading":  {msg.ArchiveHeading(en), "Archive"},
+		"PreviousInNovel": {msg.PreviousInNovel(en), "Previous"},
+		"NextInNovel":     {msg.NextInNovel(en), "Next"},
+		"PostNavLabel":    {msg.PostNavLabel(en), "Previous and next"},
+		"EditThisPost":    {msg.EditThisPost(en), "Edit this post"},
+		"OpenPostsList":   {msg.OpenPostsList(en), "Posts"},
+		"FeedLinkAtom":    {msg.FeedLinkAtom(en, "Notes"), "Notes (Atom)"},
+		"FeedLinkRSS":     {msg.FeedLinkRSS(en, "Notes"), "Notes (RSS)"},
+		"BusyTitle":       {msg.BusyTitle(en), "Try again in a moment"},
+		"BusyBody":        {msg.BusyBody(en), "This page is being prepared. Reload it in a few seconds."},
+		"SearchLabel":     {msg.SearchLabel(en), "Search"},
+		"SearchButton":    {msg.SearchButton(en), "Search"},
+		"UnlockTitle":     {msg.UnlockTitle(en, "uma"), "uma is protected"},
+		"UnlockBody":      {msg.UnlockBody(en), "This blog asks for a password."},
+		"UnlockLabel":     {msg.UnlockPasswordLabel(en), "Password"},
+		"UnlockButton":    {msg.UnlockButton(en), "Open the blog"},
+		"UnlockWrong":     {msg.UnlockWrong(en), "That password is not right."},
+		"UnlockWait":      {msg.UnlockWait(en, 1), "Too many tries. Try again in 1 second."},
+		"UnlockWaitMany":  {msg.UnlockWait(en, 20), "Too many tries. Try again in 20 seconds."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestSearchTextsApproved: the lines of the search pages and of the
+// posts list's search and paging, as the approved table words them; a
+// line that names the query keeps it apart, so that a page can isolate
+// it, and reads whole as the table words it.
+func TestSearchTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SearchBlogTitle":      {msg.SearchBlogTitle(en, "Uma's notes"), "Search Uma's notes"},
+		"SearchSiteTitle":      {msg.SearchSiteTitle(en, "Riverside"), "Search Riverside"},
+		"SearchOwnTitle":       {msg.SearchOwnTitle(en), "Search your posts"},
+		"SearchPrompt":         {msg.SearchPrompt(en), `Type one or more words. Put a phrase in "double quotes".`},
+		"SearchNone":           {msg.SearchNone(en, "herons").String(), "Nothing matches “herons”."},
+		"SearchTooLong":        {msg.SearchTooLong(en), "That search is too long. Use at most 10 words and 200 characters."},
+		"SearchTooSlow":        {msg.SearchTooSlow(en), "That search took too long. Try fewer or longer words."},
+		"SearchResultsHeading": {msg.SearchResultsHeading(en, "herons").String(), "Results for “herons”"},
+		"SearchKindPage":       {msg.SearchKindPage(en), "Page"},
+		"SearchStateDraft":     {msg.SearchStateDraft(en), "Draft"},
+		"SearchStateScheduled": {msg.SearchStateScheduled(en), "Scheduled"},
+		"SearchStatePublished": {msg.SearchStatePublished(en), "Published"},
+		"PostsSearchLabel":     {msg.PostsSearchLabel(en), "Search your posts"},
+		"PostsNewer":           {msg.PostsNewer(en), "Newer"},
+		"PostsOlder":           {msg.PostsOlder(en), "Older"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+	for name, f := range map[string]msg.Framed{
+		"SearchNone":           msg.SearchNone(en, "herons"),
+		"SearchResultsHeading": msg.SearchResultsHeading(en, "herons"),
+	} {
+		if f.Value != "herons" || f.Before+f.Value+f.After != f.String() {
+			t.Errorf("%s(English) = %+v, want the query apart from the words around it", name, f)
 		}
 	}
 }

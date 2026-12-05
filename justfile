@@ -202,6 +202,26 @@ coverage:
         }
     ' "${profile}"
 
+# The fast group: the Go tests that are not marked testtier.Slow, run with
+# -short, and the front end's unit tests. cmd/testtimes prints go test's
+# own lines, the output of each test that failed, and at the end each test
+# that took a second or more, so that it can be marked. It exits 1 when
+# anything failed, which pipefail passes on. Vet is off as in go-unit.
+
+# Run the fast group: Go tests marked slow are skipped, and any that should be are listed
+fast:
+    set -o pipefail; go test -short -race -shuffle=on -vet=off -count=1 -json ./... | go run ./cmd/testtimes
+    pnpm exec vp test
+
+# The checks that run no test: the compiler, Go lint and the front end's
+# checks, then reuse lint. reuse-lint comes from divbast/ci, so it is
+# called from the body, never as a dependency, and the justfile still
+# parses before .ci exists.
+
+# Run the compiler, Go lint, the front end's checks and reuse lint
+static: go-gates fe-static
+    {{ just_executable() }} reuse-lint
+
 # The acceptance module is all tests, so govulncheck sees its code only
 # with -test.
 
@@ -266,13 +286,17 @@ _fe-no-suppression:
 # The front end's gates. vp check runs Oxfmt, Oxlint and the TypeScript
 # type checks, and vp test the scripts' tests. pnpm audit reads only the
 # packages whose code a page ships, the dependencies; the tools that build
-# it are devDependencies. The audit asks the npm registry.
+# it are devDependencies. The audit asks the npm registry. fe-static holds
+# the checks, which test nothing and need no network.
+
+# The front end's checks: no suppression, Oxfmt, Oxlint, TypeScript and Stylelint
+fe-static: _fe-no-suppression
+    pnpm exec vp check
+    pnpm exec stylelint "web/**/*.css"
 
 # Every gate of the stylesheets and scripts under web/
-fe-check: _fe-no-suppression
-    pnpm exec vp check
+fe-check: fe-static
     pnpm exec vp test
-    pnpm exec stylelint "web/**/*.css"
     pnpm audit --prod
 
 # vp build writes internal/web/dist, which go:embed compiles into the
@@ -576,12 +600,16 @@ _fuzz TIME SHARD *PACKAGES:
         exit 1
     fi
 
-# What runs before every push: the browser suite, then every fuzz target
-# for TIME, 30 s unless given, as `just slow 10m` gives the 10 minutes of
+# What runs before every push, with just ci: the slow group, whole, in
+# this order. Every Go test, which runs the tests the fast group skips;
+# the acceptance suite; the browser suite; then every fuzz target for
+# TIME, 30 s unless given, as `just slow 10m` gives the 10 minutes of
 # just fuzz and fuzz.yml.
 
-# Before every push: the browser suite, then every fuzz target for TIME
+# Before every push: every Go test, the acceptance and browser suites, then every fuzz target for TIME
 slow TIME="30s":
+    {{ just_executable() }} go-unit
+    {{ just_executable() }} test
     {{ just_executable() }} browser
     {{ just_executable() }} FUZZTIME='{{ TIME }}' fuzz
 
@@ -589,6 +617,6 @@ slow TIME="30s":
 lint:
     {{ just_executable() }} ci-fresh actions-check workflow-audit actionlint shell-lint generate-check go-gates go-unit coverage vuln secrets fe-check reuse-lint app-lint
 
-# Every gate. Run before committing
+# Every gate. Run before pushing
 ci:
     {{ just_executable() }} lint test archive scan

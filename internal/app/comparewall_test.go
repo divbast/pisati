@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // TestCompareWallTime: two texts of 256 KiB with no line in common, in
@@ -21,9 +22,7 @@ import (
 // within 2 s, and the comparison holds each text whole. It is skipped
 // with -short.
 func TestCompareWallTime(t *testing.T) {
-	if testing.Short() {
-		t.Skip("measures wall time")
-	}
+	testtier.Slow(t)
 	const size = 256 << 10
 	x, y := bigText("x", size), bigText("y", size)
 	for name, texts := range map[string][2]string{

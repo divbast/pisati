@@ -6,13 +6,17 @@ package web
 import (
 	"context"
 	"net/http"
+	"time"
+
+	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/httpx"
 )
 
 // The Cache-Control values the cache policy sends.
 const (
-	// publicPage lets any cache keep a page for 5 minutes. A page's CSP
-	// nonce is then shared by everyone the cache serves it to in that
-	// time.
+	// publicPage lets any cache keep a page for 5 minutes. Such a page
+	// loads no script, and its policy names no nonce, so no nonce is
+	// shared by everyone the cache serves it to.
 	publicPage = "public, max-age=300"
 	noStore    = "no-store"
 )
@@ -27,8 +31,13 @@ type response struct {
 	// setsCookie is whether the response sets or clears a cookie.
 	setsCookie bool
 	// storeNothing is whether the route marked its response with
-	// storeNothing.
+	// storeNothing or markPrivate.
 	storeNothing bool
+	// hidden is whether the handler marked its response with markHidden.
+	hidden bool
+	// scripted is whether the response's policy names a nonce: whether it
+	// may run a script of the site's.
+	scripted bool
 	// own is the Cache-Control the static files' handler set itself,
 	// during this request, if any. A Cache-Control the response held
 	// before that handler ran, or that any other handler sets, is not
@@ -42,25 +51,31 @@ type response struct {
 const robotsHidden = "noindex, nofollow"
 
 // private reports whether resp is one no search engine should keep: an
-// answer to a signed-in visitor, or a page its route marked with
-// storeNothing, since it holds a token or depends on the browser's flow.
+// answer to a signed-in visitor, a page its route marked with
+// storeNothing, since it holds a token or depends on the browser's flow,
+// or one its handler marked with markPrivate or markHidden.
 func (resp response) private() bool {
-	return resp.signedIn || resp.storeNothing
+	return resp.signedIn || resp.storeNothing || resp.hidden
 }
 
 // cacheControl returns the Cache-Control resp is sent with, and whether
 // it varies by the request's cookies. The first rule that applies wins:
 //
-//  1. a response its route marked with storeNothing is stored by no
-//     cache;
+//  1. a response its route marked with storeNothing, or its handler with
+//     markPrivate, is stored by no cache;
 //  2. a response that sets or clears a cookie is stored by no cache, even
 //     one that would otherwise be kept;
 //  3. a static file's response keeps a Cache-Control its handler set
 //     during this request, which is immutable: the only handler whose own
 //     is kept;
-//  4. a response to a signed-in visitor is stored by no cache;
-//  5. a GET or HEAD answered 200 or 404 may be kept by any cache for 5
-//     minutes, apart for each set of cookies: Vary: Cookie;
+//  4. a response to a signed-in visitor is stored by no cache, and so is
+//     one whose policy names a nonce, which is the response's own: a page
+//     that loads a script, as every page does in dev mode;
+//  5. a GET or HEAD answered 200, 304 or 404 may be kept by any cache
+//     for 5 minutes, apart for each set of cookies: Vary: Cookie. A 304
+//     says the same as the 200 it stands for, since a cache takes its
+//     headers in place of the ones it keeps; markHidden changes nothing
+//     here;
 //  6. every other response is stored by no cache.
 func (resp response) cacheControl() (value string, varyCookie bool) {
 	switch {
@@ -68,9 +83,10 @@ func (resp response) cacheControl() (value string, varyCookie bool) {
 		return noStore, false
 	case resp.own != "":
 		return resp.own, false
-	case resp.signedIn:
+	case resp.signedIn, resp.scripted:
 		return noStore, false
-	case resp.page && (resp.status == http.StatusOK || resp.status == http.StatusNotFound):
+	case resp.page && (resp.status == http.StatusOK || resp.status == http.StatusNotModified ||
+		resp.status == http.StatusNotFound):
 		return publicPage, true
 	}
 	return noStore, false
@@ -85,11 +101,15 @@ func (resp response) cacheControl() (value string, varyCookie bool) {
 // as the response's. It also sends X-Robots-Tag: noindex, nofollow on
 // every response that is private (see response.private).
 func cachePolicy(next http.Handler) http.Handler {
+	//nolint:contextcheck // decide reads the request's own context, ctx, when the header is written; contextcheck reads a closure that calls a function with a context it captured as one that makes a new context
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, signedIn := SessionFrom(r.Context())
 		page := r.Method == http.MethodGet || r.Method == http.MethodHead
 		served := &servedBy{}
 		r = r.WithContext(context.WithValue(r.Context(), servedByKey{}, served))
+		// Whether the policy names a nonce is read when the header is
+		// written, after the handler has had its say.
+		ctx := r.Context()
 		cw := &cacheWriter{ResponseWriter: w}
 		cw.decide = func(status int) {
 			h := w.Header()
@@ -97,9 +117,11 @@ func cachePolicy(next http.Handler) http.Handler {
 			if served.staticFiles {
 				own = h.Get("Cache-Control")
 			}
+			_, scripted := httpx.Nonce(ctx)
 			resp := response{
 				status: status, page: page, signedIn: signedIn,
-				setsCookie: len(h.Values("Set-Cookie")) > 0, storeNothing: served.storeNothing, own: own,
+				setsCookie: len(h.Values("Set-Cookie")) > 0, storeNothing: served.storeNothing, hidden: served.hidden,
+				own: own, scripted: scripted,
 			}
 			value, vary := resp.cacheControl()
 			h.Set("Cache-Control", value)
@@ -121,12 +143,51 @@ func cachePolicy(next http.Handler) http.Handler {
 }
 
 // servedBy records, for the cache policy, whether a request was served by
-// the static files' handler, and whether its route marked it with
-// storeNothing. A pointer to it rides in the request's context, so the
-// copy the handler gets shares it.
+// the static files' handler, whether its route marked it with
+// storeNothing or its handler with markPrivate, and whether its handler
+// marked it with markHidden. A pointer to it rides in the request's
+// context, so the copy the handler gets shares it.
 type servedBy struct {
 	staticFiles  bool
 	storeNothing bool
+	hidden       bool
+	// site is the site's settings the request's pages show, and
+	// siteChanged when they last changed, once siteRead says they were
+	// read (siteSettings).
+	site        site.Settings
+	siteChanged time.Time
+	siteRead    bool
+	// siteErr is the error that kept them from being read, when it did.
+	siteErr error
+}
+
+// servedFor returns r's servedBy, and whether r passed through the cache
+// policy, which gives it one.
+func servedFor(r *http.Request) (*servedBy, bool) {
+	served, ok := r.Context().Value(servedByKey{}).(*servedBy)
+	return served, ok
+}
+
+// markPrivate marks the response to r as one no cache may keep, and no
+// search engine either, as storeNothing marks a route's: for a page that
+// only some visitors may read, as a password or private blog's. A handler
+// calls it, from what the read rule decided, before it writes the header.
+// Outside the cache policy it marks nothing.
+func markPrivate(r *http.Request) {
+	if served, ok := servedFor(r); ok {
+		served.storeNothing = true
+	}
+}
+
+// markHidden marks the response to r as one a cache may keep as it keeps
+// any page, but no search engine should: X-Robots-Tag: noindex, nofollow.
+// It is for a page anyone with its address may read but that is not
+// listed, as an unlisted blog's. A handler calls it before it writes the
+// header. Outside the cache policy it marks nothing.
+func markHidden(r *http.Request) {
+	if served, ok := servedFor(r); ok {
+		served.hidden = true
+	}
 }
 
 // servedByKey keys a request's servedBy in its context.
@@ -137,12 +198,16 @@ type servedByKey struct{}
 // first removes any Cache-Control the response holds, so that what the
 // policy keeps is only what next sets during this request: immutable,
 // for a file. A response next sets none on, a miss, falls to the
-// policy's table. No other handler's is kept.
+// policy's table. No other handler's is kept. A file runs no script of
+// the site's, and any cache may keep it, so its policy names no nonce
+// (httpx.CSP.NoScript); a miss's 404 page, which any cache may keep too,
+// loads no script either.
 func keepsOwnCaching(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if served, ok := r.Context().Value(servedByKey{}).(*servedBy); ok {
+		if served, ok := servedFor(r); ok {
 			served.staticFiles = true
 		}
+		httpx.WithCSP(r.Context(), (*httpx.CSP).NoScript)
 		w.Header().Del("Cache-Control")
 		next.ServeHTTP(w, r)
 	})

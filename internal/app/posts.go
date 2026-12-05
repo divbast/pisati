@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
@@ -106,10 +107,10 @@ func (PublishArgs) Kind() string { return "publish-post" }
 // its transactions run in; Renderer, which draws each revision kept;
 // Blogs, whose time zones a writer's dates are read in; Shares, through
 // which a share link's preview finds its draft; Jobs, which
-// queues a scheduled post's publishing and the job that draws a post
-// again; and Clock and Rand, which must be safe for concurrent use, as
-// crypto/rand's Reader is, and give the times of saves and the public
-// IDs of new posts.
+// queues a scheduled post's publishing, the job that draws a post
+// again and the job that indexes its working copy; and Clock and Rand,
+// which must be safe for concurrent use, as crypto/rand's Reader is,
+// and give the times of saves and the public IDs of new posts.
 type PostsDeps struct {
 	Store    *store.Store
 	Renderer *Renderer
@@ -235,10 +236,28 @@ type PostItem struct {
 	Changed  bool
 }
 
-// BlogPosts are a blog's posts and pages as its list shows them: its
-// draft posts, the last saved first; its scheduled posts, the soonest
-// first; its published posts, by date, the latest first; and its pages,
-// in any state, by their place in the menu.
+// BlogPosts are a page of each group of a blog's posts and pages, as its
+// list shows them: its draft posts, the last saved first; its scheduled
+// posts, the soonest first; its published posts, by date, the latest
+// first; and its pages, in any state, by their place in the menu.
 type BlogPosts struct {
-	Drafts, Scheduled, Published, Pages []PostItem
+	Drafts, Scheduled, Published, Pages PostGroup
 }
+
+// PostGroup is a page of one group of a blog's posts: PostsListPageSize
+// posts at most, in the group's order, and whether a page after it
+// holds more.
+type PostGroup struct {
+	Posts []PostItem
+	Older More
+}
+
+// GroupPages are the page of each group of a blog's posts that its list
+// shows. The zero GroupPages shows the first page of each.
+type GroupPages struct {
+	Drafts, Scheduled, Published, Pages address.PageNumber
+}
+
+// PostsListPageSize is how many posts a page of each group of a blog's
+// list of posts shows.
+const PostsListPageSize = 50

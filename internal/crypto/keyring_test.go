@@ -20,9 +20,11 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 func TestSealOpenRoundTrip(t *testing.T) {
+	testtier.Slow(t)
 	s := newStore(t)
 	m, key := newMainKeyBytes(t)
 	k := openKeyring(t, s, m)
@@ -280,6 +282,7 @@ func TestZeroKeyring(t *testing.T) {
 }
 
 func TestOpenKeyringRefusesWrongMainKey(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("a new database gets its first key", func(t *testing.T) {
 		s := newStore(t)
 		m, key := newMainKeyBytes(t)
@@ -380,6 +383,7 @@ func TestOpenKeyringRefusesWrongMainKey(t *testing.T) {
 // while a registered field holds a sealed value gets no new keyset, which
 // could never open those values, but a refusal that says to restore it.
 func TestOpenKeyringRefusesLostDataKeys(t *testing.T) {
+	testtier.Slow(t)
 	// lose stores a database with the given values sealed, then deletes
 	// its keyset row, as a damaged or half-restored database has it.
 	lose := func(t *testing.T, value, note []byte) *store.Store {
@@ -468,6 +472,7 @@ func TestOpenKeyringRefusesLostDataKeys(t *testing.T) {
 }
 
 func TestMainKeyMismatchShowsNoLibraryText(t *testing.T) {
+	testtier.Slow(t)
 	s := newStore(t)
 	m := newMainKey(t)
 	k := openKeyring(t, s, m)
@@ -521,6 +526,7 @@ func wantDamaged(t *testing.T, what string, err error) {
 }
 
 func TestKeysetDamaged(t *testing.T) {
+	testtier.Slow(t)
 	for _, c := range []struct {
 		name   string
 		damage func(t *testing.T, s *store.Store, mainKey []byte)
@@ -554,6 +560,7 @@ func TestKeysetDamaged(t *testing.T) {
 }
 
 func TestKeysetRowCap(t *testing.T) {
+	testtier.Slow(t)
 	const limit = 1 << 20
 	t.Run("at the cap", func(t *testing.T) {
 		s := newStore(t)
@@ -610,6 +617,7 @@ func TestKeysetRowCap(t *testing.T) {
 }
 
 func TestSealRefusesAnotherFormat(t *testing.T) {
+	testtier.Slow(t)
 	// Pisati makes only XChaCha20-Poly1305 keys with Tink's prefix, whose
 	// values are 45 bytes longer and start 0x01 and the key's ID. A primary
 	// key of another kind, made here, writes another format.

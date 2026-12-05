@@ -9,6 +9,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,7 @@ import (
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/web"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -106,9 +108,9 @@ func (p *pisati) share(bw blogWriter, id account.PublicID) string {
 }
 
 // previewCSP is the policy of a preview over https, with the parts the
-// post widens as given, and the nonce n.
-func previewCSP(n, font, media, frame, attr string) string {
-	return "default-src 'none'; script-src 'nonce-" + n + "'; style-src 'self'; img-src 'self' https:; font-src 'self'" +
+// post widens as given: it runs no script, and names no nonce.
+func previewCSP(font, media, frame, attr string) string {
+	return "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self' https:; font-src 'self'" +
 		font + "; connect-src 'self'" + media + frame +
 		"; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'" + attr +
 		"; report-uri /_/csp-report; report-to csp; upgrade-insecure-requests"
@@ -152,6 +154,7 @@ func wantBlogPage(t *testing.T, w *httptest.ResponseRecorder, what string) {
 }
 
 func TestPreviewHeaders(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	p := newPisati(t, options{})
@@ -169,53 +172,45 @@ func TestPreviewHeaders(t *testing.T) {
 		name   string
 		writer blogWriter
 		text   string
-		csp    func(nonce string) string
+		csp    string
 		perms  string
 		maths  bool
 	}{
 		{
 			name: "a plain post", writer: uma, text: "Hello, *world*.",
-			csp: func(n string) string { return previewCSP(n, "", "", "", "") }, perms: stagePermissions,
+			csp: previewCSP("", "", "", ""), perms: stagePermissions,
 		},
 		{
 			name: "a rich post", writer: tess,
 			text: `<p style="color: red">Red.</p>` + "\n\n" + `<iframe src="https://video.example/v/1"></iframe>` + "\n\n" +
 				`<video src="https://cdn.example/a.mp4"></video>`,
-			csp: func(n string) string {
-				return previewCSP(n, "", "; media-src https:", "; frame-src https:", "; style-src-attr 'unsafe-inline'")
-			},
+			csp:   previewCSP("", "; media-src https:", "; frame-src https:", "; style-src-attr 'unsafe-inline'"),
 			perms: delegatedTo("https://video.example"),
 		},
 		{
 			name: "a safe post with a Vimeo embed", writer: uma,
-			text: `<iframe src="https://player.vimeo.com/video/1" title="A film"></iframe>`,
-			csp: func(n string) string {
-				return previewCSP(n, "", "", "; frame-src https://player.vimeo.com", "")
-			},
+			text:  `<iframe src="https://player.vimeo.com/video/1" title="A film"></iframe>`,
+			csp:   previewCSP("", "", "; frame-src https://player.vimeo.com", ""),
 			perms: delegatedTo("https://player.vimeo.com"),
 		},
 		{
 			name: "a blog whose CSS loads remote fonts", writer: fay, text: "Fonts.",
-			csp: func(n string) string { return previewCSP(n, " https:", "", "", "") }, perms: stagePermissions,
+			csp: previewCSP(" https:", "", "", ""), perms: stagePermissions,
 		},
 		{
 			name: "a safe post with media", writer: uma,
-			text: `<audio src="https://w.soundcloud.com/a.mp3" controls></audio>`,
-			csp: func(n string) string {
-				return previewCSP(n, "", "; media-src https://w.soundcloud.com", "", "")
-			},
+			text:  `<audio src="https://w.soundcloud.com/a.mp3" controls></audio>`,
+			csp:   previewCSP("", "; media-src https://w.soundcloud.com", "", ""),
 			perms: stagePermissions,
 		},
 		{
 			name: "a rich post with styles and no frames", writer: tess, text: `<p style="color: red">Red.</p>`,
-			csp: func(n string) string {
-				return previewCSP(n, "", "", "", "; style-src-attr 'unsafe-inline'")
-			},
+			csp:   previewCSP("", "", "", "; style-src-attr 'unsafe-inline'"),
 			perms: stagePermissions,
 		},
 		{
 			name: "a maths post", writer: mia, text: "Inline $x^2$ maths.",
-			csp: func(n string) string { return previewCSP(n, "", "", "", "") }, perms: stagePermissions, maths: true,
+			csp: previewCSP("", "", "", ""), perms: stagePermissions, maths: true,
 		},
 	}
 	for _, tt := range tests {
@@ -223,7 +218,7 @@ func TestPreviewHeaders(t *testing.T) {
 			id := p.newPost(tt.writer, edit(tt.text), app.HowSave)
 			w, doc := p.page(previewPath(id), http.StatusOK, tt.writer.cookie)
 			wantBlogPage(t, w, tt.name)
-			if got, want := w.Header().Get("Content-Security-Policy"), tt.csp(nonceOf(t, w)); got != want {
+			if got, want := w.Header().Get("Content-Security-Policy"), tt.csp; got != want {
 				t.Errorf("Content-Security-Policy =\n%s\nwant\n%s", got, want)
 			}
 			if got := w.Header().Values("Permissions-Policy"); len(got) != 1 || got[0] != tt.perms {
@@ -294,11 +289,13 @@ func TestPreviewAfterDemotion(t *testing.T) {
 	}
 }
 
-// deadSharePage is the dead share link's page as w answers it, its nonce
-// taken out, which is new for each response.
+// deadSharePage is the dead share link's page as w answers it, which
+// loads no script, so it holds no nonce, new for each response, to take
+// out.
 func deadSharePage(t *testing.T, w *httptest.ResponseRecorder) string {
 	t.Helper()
-	return strings.ReplaceAll(w.Body.String(), nonceOf(t, w), "")
+	wantNoScript(t, w, "the dead share link's page")
+	return w.Body.String()
 }
 
 // TestSharePageHidesToken: a share link's page is the draft, sent with
@@ -519,6 +516,7 @@ func TestSignatureRules(t *testing.T) {
 	if err := p.blogs.SaveSettings(t.Context(), p.session(uma.cookie), uma.blog.PublicID, app.SettingsForm{
 		Title: "Uma", Visibility: "unlisted", Format: "blog", Lang: "en", Dir: "auto", Zone: "UTC",
 		Signature: "Signed, *Uma*.", Accent: "250", Width: "medium", Scheme: "system",
+		Feed: "full",
 	}); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
@@ -546,9 +544,13 @@ func TestSignatureRules(t *testing.T) {
 // but chroma's token classes, which follow chroma's own names.
 var promisedClasses = strings.Fields("blog-area blog-header blog-title blog-description blog-menu post " +
 	"post-header post-title post-date post-body post-signature post-tags hashtag mention task done footnotes " +
-	"footnote-ref footnote-backref chroma math-failed font-serif font-sans font-mono font-wrap font-code")
+	"footnote-ref footnote-backref chroma math-failed font-serif font-sans font-mono font-wrap font-code " +
+	"post-list post-excerpt read-more paging paging-newer paging-older tag-heading archive archive-year " +
+	"archive-list search-form search-input search-results search-result search-snippet post-nav " +
+	"post-nav-previous post-nav-next")
 
 func TestPromisedClassesExist(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	if got := web.PromisedClasses(); !slices.Equal(got, promisedClasses) {
@@ -573,7 +575,7 @@ func TestPromisedClassesExist(t *testing.T) {
 	uma := p.writer("uma", account.RoleUser)
 	if err := p.blogs.SaveSettings(t.Context(), p.session(uma.cookie), uma.blog.PublicID, app.SettingsForm{
 		Title: "Uma", Description: "A *line*.", Visibility: "unlisted", Format: "blog", Lang: "en", Dir: "auto",
-		Zone: "UTC", Signature: "Signed.", Accent: "250", Width: "medium", Scheme: "system",
+		Zone: "UTC", Signature: "Signed.", Accent: "250", Width: "medium", Scheme: "system", Feed: "full",
 	}); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
@@ -583,6 +585,31 @@ func TestPromisedClassesExist(t *testing.T) {
 		e := app.Edit{Title: "Titled", Text: "A #tag.", Lang: "en", Font: f}
 		id := p.newPost(uma, e, app.HowPublish)
 		_, doc := p.page(previewPath(id), http.StatusOK, uma.cookie)
+		note(doc)
+	}
+	// A blog's own pages: a home of two pages, one post cut at its mark;
+	// a tag; the archive; and a post of a novel, between two others.
+	for i := range 11 {
+		text := "Words about #rain."
+		if i == 10 {
+			text = "The start.\n\n<!--more-->\n\nThe rest."
+		}
+		p.newPost(uma, app.Edit{Title: "Post", Text: text, Lang: "en", Date: fmt.Sprintf("2026-01-%02dT10:00", i+1)},
+			app.HowPublish)
+	}
+	novel := p.writer("nova", account.RoleUser)
+	if err := p.blogs.SaveSettings(t.Context(), p.session(novel.cookie), novel.blog.PublicID, app.SettingsForm{
+		Title: "Nova", Visibility: "public", Format: "novel", Lang: "en", Dir: "auto", Zone: "UTC", Accent: "250",
+		Width: "medium", Scheme: "system", Feed: "full",
+	}); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	for i, slug := range []string{"one", "two", "three"} {
+		p.newPost(novel, app.Edit{Title: slug, Text: "Text.", Slug: slug, Lang: "en", Date: fmt.Sprintf("2026-01-0%dT10:00", i+1)},
+			app.HowPublish)
+	}
+	for _, target := range []string{"/uma/", "/uma/page/2", "/uma/tag/rain", "/uma/archive", "/nova/two", "/uma/search?q=rain"} {
+		_, doc := p.page(target, http.StatusOK)
 		note(doc)
 	}
 	golden := os.DirFS(filepath.Join("..", "core", "render", "testdata", "golden"))
@@ -619,7 +646,7 @@ func TestBlogAreaCarriesItsOwnLanguage(t *testing.T) {
 	uma := p.writer("uma", account.RoleUser)
 	if err := p.blogs.SaveSettings(t.Context(), p.session(uma.cookie), uma.blog.PublicID, app.SettingsForm{
 		Title: "Uma", Visibility: "unlisted", Format: "blog", Lang: "fa", Dir: "rtl", Zone: "UTC", Accent: "33",
-		Width: "wide", Scheme: "dark", Verification: "https://mastodon.example/@uma",
+		Width: "wide", Scheme: "dark", Verification: "https://mastodon.example/@uma", Feed: "full",
 	}); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
@@ -693,7 +720,7 @@ func TestPreviewCSSAfterDemotion(t *testing.T) {
 	}
 	if err := p.blogs.SaveSettings(t.Context(), sess, tess.blog.PublicID, app.SettingsForm{
 		Title: "Tess", Visibility: "unlisted", Format: "blog", Lang: "en", Dir: "auto", Zone: "UTC",
-		Signature: `<span style="color: red">Signed.</span>`, Accent: "250", Width: "medium", Scheme: "system",
+		Signature: `<span style="color: red">Signed.</span>`, Accent: "250", Width: "medium", Scheme: "system", Feed: "full",
 	}); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
@@ -762,6 +789,7 @@ func TestPreviewCSSAfterDemotion(t *testing.T) {
 // views each pass a limiter of their own, which answers 429 once its
 // burst is spent.
 func TestPreviewAndShareLimited(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	p := newPisati(t, options{clock: func() time.Time { return time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC) }})
@@ -782,6 +810,52 @@ func TestPreviewAndShareLimited(t *testing.T) {
 		}
 		if w := p.do(tc.req); w.Code != http.StatusTooManyRequests {
 			t.Errorf("%s past its burst: %d, want 429", what, w.Code)
+		}
+	}
+}
+
+// TestPreviewShowsTheDateAsThePostPage: the writer's preview of a post,
+// and the share page of a draft of the same date, show its date and time
+// in the blog's zone, in the same words and with the same datetime
+// attribute as the post's own page.
+func TestPreviewShowsTheDateAsThePostPage(t *testing.T) {
+	t.Parallel()
+
+	sydney, err := time.LoadLocation("Australia/Sydney")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	p.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Zone = "Australia/Sydney" })
+	id := p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text.", Date: "2026-11-26T14:05"})
+	at := time.Date(2026, time.November, 26, 14, 5, 0, 0, sydney)
+
+	draft := p.newPost(uma, app.Edit{Title: "Draft", Text: "Text.", Lang: "en", Date: "2026-11-26T14:05"}, app.HowSave)
+
+	_, page := p.page("/uma/hello", http.StatusOK)
+	onPage := one(t, all(page, "time"), "the post page's date")
+	want := msg.DateTimeIn(msg.English, at)
+	if got := strings.TrimSpace(text(onPage)); got != want {
+		t.Fatalf("the post page's date reads %q, want %q", got, want)
+	}
+	if got := attrOr(onPage, "datetime"); got != at.Format(time.RFC3339) {
+		t.Fatalf("the post page's datetime is %q, want %q", got, at.Format(time.RFC3339))
+	}
+	for _, tc := range []struct {
+		what, path string
+		cookies    []*http.Cookie
+	}{
+		{"the preview", previewPath(id), []*http.Cookie{uma.cookie}},
+		{"the share page", p.share(uma, draft), nil},
+	} {
+		_, doc := p.page(tc.path, http.StatusOK, tc.cookies...)
+		shown := one(t, all(doc, "time"), tc.what+"'s date")
+		if got := strings.TrimSpace(text(shown)); got != want {
+			t.Errorf("%s's date reads %q, want %q, as the post page's", tc.what, got, want)
+		}
+		if got := attrOr(shown, "datetime"); got != attrOr(onPage, "datetime") {
+			t.Errorf("%s's datetime is %q, want the post page's %q", tc.what, got, attrOr(onPage, "datetime"))
 		}
 	}
 }

@@ -543,7 +543,7 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 		switch {
 		case held[name] && site:
 			t.Errorf("%s is listed as the site's own, but its foreign keys lead to an account", name)
-		case !held[name] && !site && !isRiverTable(name):
+		case !held[name] && !site && !isRiverTable(name) && !isIndexTable(name):
 			t.Errorf("the table %s holds no foreign key that leads to an account, and is not listed as the site's own: "+
 				"add it to siteTables, saying why no account's row is in it, or give it its foreign key", name)
 		}
@@ -565,6 +565,23 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 		}
 		aliceHashes = append(aliceHashes, h)
 	}
+
+	// alice's documents, found in both indexes before the deletion.
+	wantIndexed := func(when string, want int) {
+		t.Helper()
+		for _, index := range []string{"search_words", "search_trigram"} {
+			var n int
+			if err := p.store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM `+index+` WHERE `+index+` MATCH ?`,
+				`"`+alice.PublicID.String()+`"`).Scan(&n); err != nil || n != want {
+				t.Errorf("%s: %s finds %d of alice's documents (%v), want %d", when, index, n, err, want)
+			}
+			if _, err := p.store.DB().ExecContext(t.Context(),
+				`INSERT INTO `+index+` (`+index+`, rank) VALUES ('integrity-check', 1)`); err != nil {
+				t.Errorf("%s: the integrity check of %s: %v", when, index, err)
+			}
+		}
+	}
+	wantIndexed("before the deletion", 2)
 
 	w := p.deleteForm(c, "alice")
 	if w.Code != http.StatusOK {
@@ -598,6 +615,8 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("%s after the deletion:\n%q\nwant:\n%q", name, got, want)
 			}
+		case isIndexTable(name):
+			// Checked as a whole below, by FTS5, against search_docs.
 		case name == "username_tombstones":
 			// alice's username and each of her blogs' names.
 			names := []any{"alice"}
@@ -609,6 +628,27 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 				if !slices.ContainsFunc(after, func(r row) bool { return len(r) == 1 && r["username"] == n }) {
 					t.Errorf("the tombstones are %v, want %v among them", after, n)
 				}
+			}
+		case name == "site_settings":
+			// Only when the site's pages changed moves, as alice's blogs
+			// left the reader and the sitemap.
+			if len(after) != 1 || len(before[name]) != 1 {
+				t.Fatalf("site_settings holds %d rows after and %d before, want 1", len(after), len(before[name]))
+			}
+			was, now := maps.Clone(before[name][0]), maps.Clone(after[0])
+			wasAt, okWas := was["changed_at"].(int64)
+			nowAt, okNow := now["changed_at"].(int64)
+			if !okWas || !okNow {
+				t.Fatalf("site_settings' changed_at is %T before and %T after, want integers", was["changed_at"],
+					now["changed_at"])
+			}
+			if nowAt < wasAt {
+				t.Errorf("the deletion moved the site's changed_at back, from %d to %d", wasAt, nowAt)
+			}
+			delete(was, "changed_at")
+			delete(now, "changed_at")
+			if was.key() != now.key() {
+				t.Errorf("the deletion changed site_settings beyond its changed_at:\n%v\nwant:\n%v", now, was)
 			}
 		case name == "ended_sessions":
 			if len(after) != len(before[name])+len(aliceHashes) {
@@ -651,6 +691,7 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 			}
 		}
 	}
+	wantIndexed("after the deletion", 0)
 	if n := p.users("bob"); n != 1 {
 		t.Error("deleting alice took bob")
 	}

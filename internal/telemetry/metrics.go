@@ -152,6 +152,18 @@ func RecordRoute(r *http.Request) {
 	}
 }
 
+// RecordRouteAs tells HTTP the route r was matched to, as RecordRoute
+// does, but as route, the pattern of a handler that tells many addresses
+// apart itself, as the site's reading pages do: route must be a fixed
+// pattern, never anything of the request's path. It wins over a route
+// recorded before it, and does nothing for a request that did not come
+// through HTTP.
+func RecordRouteAs(r *http.Request, route string) {
+	if m, ok := r.Context().Value(routeKey{}).(*matched); ok {
+		m.route = route
+	}
+}
+
 // requestMethod returns method as the conventions record it: as itself
 // when they know it, and as _OTHER otherwise, so that a client cannot add
 // a series by inventing a method.

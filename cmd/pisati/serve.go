@@ -26,6 +26,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/auth"
+	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/jobs"
@@ -33,6 +34,7 @@ import (
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web"
+	"github.com/divbast/pisati/internal/web/msg"
 )
 
 const (
@@ -396,6 +398,9 @@ type running struct {
 	publicLn, internalLn net.Listener
 	// jobs runs the jobs queued in the database, on River.
 	jobs *jobs.Client
+	// reading reads a blog's pages, drawing again the stale renders they
+	// show, which serve waits for as it stops.
+	reading *app.Reading
 	// sweeps are what serve sweeps, in the order it sweeps them.
 	sweeps []app.Sweep
 }
@@ -426,6 +431,16 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	l *life,
 ) (_ *running, err error) {
 	token := given.token
+	// A single site with more than one account or blog is refused before
+	// anything is made.
+	if err := app.CheckStart(ctx, st.db, cfg.Site.Mode); err != nil {
+		if many, ok := errors.AsType[*app.SingleHoldsMany](err); ok {
+			return nil, explain.New(err, "site.mode is single, but the database holds %s and %s. Single mode serves "+
+				"one account's one blog. Set site.mode to multi, or delete the others, then start Pisati again.",
+				explain.Count(int64(many.Accounts), "account", "accounts"), explain.Count(int64(many.Blogs), "blog", "blogs"))
+		}
+		return nil, err
+	}
 	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
 	if err != nil {
 		return nil, err
@@ -436,7 +451,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	// The maths engine and the renderer, made once: compiling Temml is
 	// the costly part.
-	renderer, err := newRenderer(st.db, h.Clock, log)
+	renderer, err := newRenderer(st.db, h.Clock, log, cfg.Site.Mode)
 	if err != nil {
 		return nil, err
 	}
@@ -445,6 +460,9 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		return nil, err
 	}
 	if err := renderer.QueueStale(ctx, queue); err != nil {
+		return nil, err
+	}
+	if err := renderer.QueueReindex(ctx, queue); err != nil {
 		return nil, err
 	}
 	ways := signInWays(cfg)
@@ -464,13 +482,13 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	core, err := newCore(h.Clock)
+	core, err := newCore(h.Clock, cfg.Site.Mode)
 	if err != nil {
 		return nil, err
 	}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: cfg.OIDC,
-		Ways: ways, Jobs: queue, Core: core,
+		Ways: ways, Jobs: queue, Core: core, Mode: cfg.Site.Mode,
 	})
 	if err != nil {
 		return nil, err
@@ -554,12 +572,14 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		return nil, err
 	}
 	signups, err := app.NewSignups(app.SignupDeps{
-		Store: st.db, Accounts: accounts, Sessions: sessions, Logger: log, Clock: h.Clock,
+		Store: st.db, Accounts: accounts, Sessions: sessions, Logger: log, Clock: h.Clock, Mode: cfg.Site.Mode,
 	})
 	if err != nil {
 		return nil, err
 	}
-	invites, err := app.NewInvites(app.InvitesDeps{Store: st.db, Logger: log, Clock: h.Clock, Rand: h.Rand, Flows: flows})
+	invites, err := app.NewInvites(app.InvitesDeps{
+		Store: st.db, Logger: log, Clock: h.Clock, Rand: h.Rand, Flows: flows, Mode: cfg.Site.Mode,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -591,7 +611,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	// built into Pisati.
 	blogs, err := app.NewBlogs(app.BlogsDeps{
 		Store: st.db, Renderer: renderer, Hasher: hasher, Jobs: queue, Zones: time.LoadLocation, Clock: h.Clock,
-		Rand: h.Rand, Log: log,
+		Rand: h.Rand, Log: log, Mode: cfg.Site.Mode,
 	})
 	if err != nil {
 		return nil, err
@@ -599,6 +619,38 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	posts, err := app.NewPosts(app.PostsDeps{
 		Store: st.db, Renderer: renderer, Blogs: blogs, Shares: shares, Jobs: queue, Clock: h.Clock, Rand: h.Rand,
 	})
+	if err != nil {
+		return nil, err
+	}
+	unlocks, err := newUnlocks(st.db, hasher, log, h)
+	if err != nil {
+		return nil, err
+	}
+	// When Pisati started, read once: a reading page is never older, as
+	// this Pisati may draw it differently from the last.
+	started := h.Clock()
+	reading, err := app.NewReading(app.ReadingDeps{
+		Store: st.db, Renderer: renderer, Unlocks: unlocks, Zones: time.LoadLocation, Started: started,
+	})
+	if err != nil {
+		return nil, err
+	}
+	reader, err := app.NewReader(app.ReaderDeps{Reading: reading, Mode: cfg.Site.Mode})
+	if err != nil {
+		return nil, err
+	}
+	search, err := app.NewSearch(app.SearchDeps{Reading: reading, Mode: cfg.Site.Mode})
+	if err != nil {
+		return nil, err
+	}
+	feeds, err := app.NewFeeds(app.FeedsDeps{
+		Reading: reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, ReadTheRest: msg.FeedReadTheRest(msg.English),
+		ReaderTitle: func(siteName string) string { return msg.ReaderFeedTitle(msg.English, siteName) },
+	})
+	if err != nil {
+		return nil, err
+	}
+	sitemaps, err := app.NewSitemaps(app.SitemapsDeps{Reading: reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, Log: log})
 	if err != nil {
 		return nil, err
 	}
@@ -622,6 +674,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		{What: "expired notices", Run: notices.Sweep},
 		{What: "invites ended 30 days ago", Run: invites.Sweep},
 		{What: "expired share links", Run: shares.Sweep},
+		{What: "expired unlocks of password blogs", Run: unlocks.Sweep},
 		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
@@ -666,6 +719,8 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
+		reading: reading, reader: reader, feeds: feeds, sitemaps: sitemaps, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
+		search: search,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -685,9 +740,14 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		publicLn:    publicLn,
 		internalLn:  internalLn,
 		jobs:        queue,
+		reading:     reading,
 		sweeps:      sweeps,
 	}, nil
 }
+
+// readersDrawn is the record serve logs once the posts still being drawn
+// for readers as it stopped are drawn.
+const readersDrawn = "drawing for readers finished"
 
 // The settings the two listeners' addresses come from, and their
 // variables, for the errors that name them.
@@ -778,6 +838,15 @@ type accountUseCases struct {
 	blogs       *app.Blogs
 	posts       *app.Posts
 	shares      *app.Shares
+	reading     *app.Reading
+	reader      *app.Reader
+	feeds       *app.Feeds
+	sitemaps    *app.Sitemaps
+	unlocks     *app.Unlocks
+	search      *app.Search
+	// mode is the site's mode, and started when Pisati started.
+	mode    coresite.Mode
+	started time.Time
 	// oidc is the OIDC provider's use case: nil with none.
 	oidc *app.OIDC
 	// badCookies counts the session cookies that name no session.
@@ -816,7 +885,8 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Posts: uc.posts, Shares: uc.shares,
-		OIDC: uc.oidc, Ways: uc.ways,
+		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
+		Search: uc.search,
 	})
 	if err != nil {
 		return nil, err
@@ -842,7 +912,8 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 // accountLimiters returns the site's own limiters, each made with its
 // presets, reading the time from clock: the sign-in's of its 5 minutes'
 // and its day's; the invites form's, of the new-account limiter's values,
-// its own; and the previews' and the share links'.
+// its own; and the previews', the share links', the pad's saves', the
+// tries at a password blog's password and the searches'.
 func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	signIn, err := httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
 	if err != nil {
@@ -874,9 +945,17 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	if err != nil {
 		return web.Limiters{}, err
 	}
+	unlock, err := httpx.NewLimiter(httpx.UnlockLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	search, err := httpx.NewLimiter(httpx.SearchLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
 	return web.Limiters{
 		SignIn: signIn, NewAccount: newAccount, Setup: setup, Invites: invites, Preview: preview, Share: share,
-		Autosave: autosave,
+		Autosave: autosave, Unlock: unlock, Search: search,
 	}, nil
 }
 
@@ -974,11 +1053,19 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 	g.Go(func() error { return app.SweepEvery(gctx, r.log, sweepEvery, r.sweeps...) })
 
 	err := g.Wait()
+	deadline, cancel := context.WithDeadline(context.WithoutCancel(ctx), stopAt())
+	defer cancel()
+	// No request is left to start a draw: wait for those still running,
+	// so none is cut off as the database closes.
+	if rerr := r.reading.Close(deadline); rerr != nil {
+		r.log.WarnContext(deadline, "the posts still being drawn for readers did not finish before Pisati stopped",
+			"error", rerr)
+	} else {
+		r.log.InfoContext(deadline, readersDrawn)
+	}
 	if !r.telStopping.CompareAndSwap(false, true) {
 		return err // a halt stopped it
 	}
-	deadline, cancel := context.WithDeadline(context.WithoutCancel(ctx), stopAt())
-	defer cancel()
 	if ferr := r.tel.Shutdown(deadline); ferr != nil {
 		// Only traces leave Pisati, and only for a collector: without one,
 		// nothing waited to be sent.
@@ -1078,7 +1165,7 @@ func newProvider(ctx context.Context, cfg config.Config, secret config.Secret, u
 		Config: cfg.OIDC, Secret: secret, Base: cfg.Server.BaseURL, Client: client.HTTPClient(), Store: uc.store,
 		Accounts: uc.accounts, Flows: uc.flows, Sessions: uc.sessions, Log: uc.log, SignIn: uc.signIn,
 		Passkeys: uc.passkeys, Logger: log,
-		Clock: h.Clock, Rand: h.Rand,
+		Clock: h.Clock, Rand: h.Rand, Mode: cfg.Site.Mode,
 	})
 	if err != nil {
 		return nil, err

@@ -63,8 +63,10 @@ linters:
         - generic
         - 'github\.com/divbast/pisati/internal/config\.SecretSource$'
         - 'github\.com/divbast/pisati/internal/jobs\.Outcome$'
+        - 'github\.com/divbast/pisati/internal/core/access\.(Asker|Decision)$'
+        - 'github\.com/divbast/pisati/internal/core/address\.Address$'
         - 'github\.com/divbast/pisati/internal/core/auth\.(Verdict|SessionState)$'
-        - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|proof|Current)$'
+        - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|UnlockResult|proof|Current)$'
     iface:
       enable:
         - identical
@@ -294,6 +296,38 @@ linters:
             - github.com/yuin/goldmark/v2/renderer$
             - github.com/yuin/goldmark/v2/renderer/html$
             - go.uber.org/goleak
+        # internal/tokenizer, the search tokenizer, becomes a library of
+        # its own too, and these two rules hold it as the two above hold
+        # internal/maths: the standard library, x/text's normalisation and
+        # case folding, and the SQLite driver with its FTS5 extension,
+        # which the tokenizer registers on a connection; in its tests,
+        # also its own package, goleak and the driver's database/sql
+        # driver, which opens a database to search. The shell and tests
+        # rules leave it out.
+        tokenizer:
+          list-mode: strict
+          files:
+            - "**/internal/tokenizer/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - golang.org/x/text/unicode/norm$
+            - golang.org/x/text/cases$
+            - github.com/ncruces/go-sqlite3$
+            - github.com/ncruces/go-sqlite3/ext/fts5$
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        tokenizer-tests:
+          list-mode: strict
+          files:
+            - "**/internal/tokenizer/*_test.go"
+            - "**/internal/tokenizer/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/tokenizer$
+            - github.com/ncruces/go-sqlite3/driver$
+            - go.uber.org/goleak
         shell:
           list-mode: strict
           files:
@@ -301,6 +335,7 @@ linters:
             - "!$test"
             - "!**/internal/core/**"
             - "!**/internal/maths/**"
+            - "!**/internal/tokenizer/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
           allow:
@@ -369,6 +404,7 @@ linters:
           files:
             - $test
             - "!**/internal/maths/**"
+            - "!**/internal/tokenizer/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
           allow:

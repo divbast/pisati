@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // part is a DiffPart as a test writes it.
@@ -214,6 +215,7 @@ func jumpingClock(first, after time.Time, reads int32) func() time.Time {
 // same. The clock jumps past the deadline once the comparison has read
 // it and compared the paragraphs, so no wall time is measured.
 func TestCompareIsBounded(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	const size = 256 << 10

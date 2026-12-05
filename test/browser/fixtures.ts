@@ -97,6 +97,7 @@ export const test = base.extend<
     host: Host;
     providerUser: ProviderUser | null;
     provider: Provider | null;
+    environment: Readonly<Record<string, string>>;
     newContext: () => Promise<BrowserContext>;
   },
   Options
@@ -107,6 +108,9 @@ export const test = base.extend<
   setUp: ["token", { option: true }],
   host: ["127.0.0.1", { option: true }],
   providerUser: [null, { option: true }],
+  // Settings of the test's Pisati, as environment variables, besides the
+  // ones every test's has: a test of single mode sets PISATI_SITE_MODE.
+  environment: [{}, { option: true }],
   // A fake OIDC provider on loopback, when the test asks for one with
   // providerUser, which its Pisati signs in with; none otherwise.
   provider: async ({ providerUser }, use) => {
@@ -121,7 +125,11 @@ export const test = base.extend<
       await provider.close();
     }
   },
-  pisati: async ({ pisatiBinary, seedBinary, users, setUp, host, provider }, use, testInfo) => {
+  pisati: async (
+    { pisatiBinary, seedBinary, users, setUp, host, provider, environment },
+    use,
+    testInfo,
+  ) => {
     if (pisatiBinary === "" || seedBinary === "") {
       throw new Error(
         "no pisati or browserseed binary: run the suite with just browser, which builds both",
@@ -129,7 +137,13 @@ export const test = base.extend<
     }
     const dir = await mkdtemp(join(tmpdir(), "pisati-browser-"));
     try {
-      await serve(pisatiBinary, seedBinary, dir, { users, setUp, host, oidc: provider }, use);
+      await serve(
+        pisatiBinary,
+        seedBinary,
+        dir,
+        { users, setUp, host, oidc: provider, environment },
+        use,
+      );
       if (testInfo.status !== testInfo.expectedStatus) {
         await attachLog(testInfo, dir);
       }

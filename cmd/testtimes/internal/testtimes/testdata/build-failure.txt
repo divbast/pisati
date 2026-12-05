@@ -1,0 +1,5 @@
+{"Action":"start","Package":"p/a"}
+{"Action":"output","Package":"p/a","Output":"# p/a [p/a.test]\n"}
+{"Action":"output","Package":"p/a","Output":"a_test.go:5:2: undefined: Missing\n"}
+{"Action":"output","Package":"p/a","Output":"FAIL\tp/a [build failed]\n"}
+{"Action":"fail","Package":"p/a","Elapsed":0,"FailedBuild":"p/a [p/a.test]"}

@@ -112,7 +112,7 @@ func (s *Site) historyPage(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, v.heading), historyContent(l, v))
+	s.render(w, r, http.StatusOK, v.heading, historyContent(l, v))
 }
 
 // compareView is what a version's comparison shows: its heading; the
@@ -155,7 +155,7 @@ func (s *Site) comparePage(w http.ResponseWriter, r *http.Request) {
 		version: strconv.FormatUint(uint64(c.Version), 10), history: historyHref(id),
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.render(w, r, http.StatusOK, msg.PageTitle(l, v.heading), compareContent(l, v))
+	s.render(w, r, http.StatusOK, v.heading, compareContent(l, v))
 }
 
 // restoreRevision answers the form that restores a version: the

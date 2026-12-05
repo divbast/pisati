@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Pisati: new posts</title>
+    <link>https://site.example/read</link>
+    <description></description>
+    <atom:link href="https://site.example/read/feed/rss" rel="self" type="application/rss+xml"></atom:link>
+    <language>en</language>
+    <lastBuildDate>Mon, 30 Nov 2026 06:10:07 +0000</lastBuildDate>
+    <item>
+      <title>Euler's identity</title>
+      <link>https://site.example/ann/euler</link>
+      <guid isPermaLink="false">https://site.example/_/id/p-1111</guid>
+      <pubDate>Mon, 30 Nov 2026 05:31:07 +0000</pubDate>
+      <category>maths</category>
+      <category>Go</category>
+      <description>Why e to the i pi is minus one.</description>
+      <content:encoded>&lt;p&gt;It holds that &lt;math xmlns="http://www.w3.org/1998/Math/MathML"&gt;&lt;msup&gt;&lt;mi&gt;e&lt;/mi&gt;&lt;mrow&gt;&lt;mi&gt;i&lt;/mi&gt;&lt;mi&gt;π&lt;/mi&gt;&lt;/mrow&gt;&lt;/msup&gt;&lt;mo&gt;=&lt;/mo&gt;&lt;mo&gt;−&lt;/mo&gt;&lt;mn&gt;1&lt;/mn&gt;&lt;/math&gt;.&lt;/p&gt;
+&lt;p&gt;&lt;a href="https://site.example/ann/tag/maths"&gt;#maths&lt;/a&gt;&lt;/p&gt;</content:encoded>
+      <source url="https://site.example/ann/">Ann's notes</source>
+    </item>
+    <item>
+      <title>&#x3C;b&#x3E;&#x26;"</title>
+      <link>https://site.example/ann/markup</link>
+      <guid isPermaLink="false">https://site.example/_/id/p-2222</guid>
+      <pubDate>Mon, 30 Nov 2026 05:32:07 +0000</pubDate>
+      <description>A title of &amp;lt;b&amp;gt;&amp;amp;" stays text &amp;amp; so does &amp;lt;i&amp;gt;this&amp;lt;/i&amp;gt;.</description>
+      <content:encoded>&lt;p&gt;Fish &amp;amp; chips &amp;lt;b&amp;gt; ]]&amp;gt; &lt;img src="https://site.example/ann/a.png" alt="A &amp;quot;dish&amp;quot;"&gt;&lt;/p&gt;</content:encoded>
+      <source url="https://site.example/ann/">Ann's notes</source>
+    </item>
+    <item>
+      <title>سلام دنیا</title>
+      <link>https://site.example/ann/%D8%B3%D9%84%D8%A7%D9%85</link>
+      <guid isPermaLink="false">https://site.example/_/id/p-3333</guid>
+      <pubDate>Mon, 30 Nov 2026 05:33:07 +0000</pubDate>
+      <category>فارسی</category>
+      <description>متنی به فارسی.</description>
+      <content:encoded>&lt;p dir="rtl"&gt;متنی به فارسی.&lt;/p&gt;</content:encoded>
+      <source url="https://site.example/ann/">Ann's notes</source>
+    </item>
+  </channel>
+</rss>

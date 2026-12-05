@@ -125,12 +125,12 @@ func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
 	switch shown(q.Get(shownField)) {
 	case shownPasskey:
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-		s.renderWithPasskey(w, r, http.StatusOK, s.page(r, msg.PageTitle(l, msg.ProveTitle(l))),
+		s.renderWithPasskey(w, r, http.StatusOK, s.page(r, msg.ProveTitle(l)),
 			provePasskey(l, signInPasskey(l, next.field())))
 	case shownRefused:
 		s.problem(w, r, http.StatusForbidden, msg.SignupTitle(l), msg.SignupClosed(l))
 	case shownWaiting:
-		pg := s.page(r, msg.PageTitle(l, msg.WaitingTitle(l)))
+		pg := s.page(r, msg.WaitingTitle(l))
 		pg.signedIn = false
 		s.renderPage(w, r, http.StatusOK, pg, waitingContent(l))
 	case shownInUse:
@@ -140,7 +140,7 @@ func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
 	case shownUnreachable:
 		s.providerProblem(w, r, p, next, msg.ProviderUnreachable(l, s.oidc.Name()))
 	case shownStartOver:
-		s.render(w, r, http.StatusOK, msg.PageTitle(l, msg.StartOverTitle(l)), startOver(l))
+		s.render(w, r, http.StatusOK, msg.StartOverTitle(l), startOver(l))
 	case shownTooMany:
 		wait, err := strconv.ParseInt(q.Get(waitField), 10, 64)
 		if err != nil || wait < 1 {
@@ -181,7 +181,7 @@ func (s *Site) toProvider(w http.ResponseWriter, r *http.Request, res app.Result
 		http.SetCookie(w, &res.Flow)
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		text := msg.ProviderSignInButton(l, s.oidc.Name())
-		pg := s.page(r, msg.PageTitle(l, text))
+		pg := s.page(r, text)
 		pg.refresh = res.URL
 		s.renderPage(w, r, http.StatusOK, pg, providerRedirect(text, res.URL))
 	case *app.ProviderUnreachable:
@@ -441,7 +441,7 @@ func (s *Site) showChoose(w http.ResponseWriter, r *http.Request, status int, v 
 	if v.note {
 		title = msg.SignupTitle(l)
 	}
-	s.render(w, r, status, msg.PageTitle(l, title), chooseContent(l, v))
+	s.render(w, r, status, title, chooseContent(l, v))
 }
 
 // oidcUsernamePost answers the page's form: the username and the note,

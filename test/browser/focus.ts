@@ -52,7 +52,7 @@ export async function expectFocusOrder(
   await expectFocusOrder(page, key, rest);
 }
 
-/** What every page's header holds, in order. */
+/** What the header of a page in the signed-in layout holds, in order. */
 export function header(page: Page): Locator[] {
   return [
     page.getByRole("link", { name: "Skip to content" }),
@@ -61,4 +61,23 @@ export function header(page: Page): Locator[] {
     page.getByRole("button", { name: "Dark" }),
     page.getByRole("button", { name: "Auto" }),
   ];
+}
+
+/**
+ * What a reading page's header holds, in order: the skip link and the
+ * theme form. A visitor with no session sees the home page and the
+ * not-found page in this layout too.
+ */
+export function readingHeader(page: Page): Locator[] {
+  return [
+    page.getByRole("link", { name: "Skip to content" }),
+    page.getByRole("button", { name: "Light" }),
+    page.getByRole("button", { name: "Dark" }),
+    page.getByRole("button", { name: "Auto" }),
+  ];
+}
+
+/** A reading page's footer's link home. */
+export function readingFooter(page: Page): Locator {
+  return page.getByRole("link", { name: "Published on Pisati" });
 }

@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// readingLayout is a reading page around its content, as layout is, but
+// loading no script at all, so that a shared cache may keep it: in dev
+// mode alone it loads Vite's client, with the response's nonce. Its head
+// holds the page's meta (pageMeta) and, on a blog's page, the blog's
+// stylesheets after Pisati's and its rel="me" link. Then come the link
+// to skip to the content; the header, with the site bar when the site is
+// in Chorus, the theme form, which works as a plain form, and the
+// owner's links when there are any; main; and the footer, which names
+// the site and links home. Pisati's parts sit outside the blog's frame,
+// which the content holds, and above it. It holds no inline script or
+// style.
+templ readingLayout(p page) {
+	<!DOCTYPE html>
+	<html lang={ p.lang.Code() } data-theme={ p.theme.String() }>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ p.title }</title>
+			if p.devClient.url != "" {
+				{{ nonce := templ.GetNonce(ctx) }}
+				// Vite's client gives the style elements it adds the nonce
+				// this element carries, which is how the policy allows them.
+				<meta property="csp-nonce" nonce={ nonce }/>
+				@scriptTag(p.devClient, nonce)
+			}
+			if p.style.url != "" {
+				<link
+					rel="stylesheet"
+					href={ p.style.url }
+					if p.style.integrity != "" {
+						integrity={ p.style.integrity }
+					}
+					if p.style.crossOrigin {
+						crossorigin
+					}
+				/>
+			}
+			for _, a := range p.styles {
+				<link
+					rel="stylesheet"
+					href={ a.url }
+					if a.integrity != "" {
+						integrity={ a.integrity }
+					}
+				/>
+			}
+			if p.relMe != "" {
+				<link rel="me" href={ templ.SafeURL(p.relMe) }/>
+			}
+			@metaTags(p)
+		</head>
+		<body
+			if p.blogPage {
+				class="blog-page"
+			}
+		>
+			<a class="skip-link visually-hidden" href="#main">{ msg.SkipToContent(p.lang) }</a>
+			<header class="site-header reading-header">
+				if p.chorus {
+					@siteBar(p)
+				}
+				@themeForm(p)
+				if len(p.meta.ownerLinks) > 0 {
+					<ul class="owner-links">
+						for _, l := range p.meta.ownerLinks {
+							<li><a href={ l.href }>{ l.text }</a></li>
+						}
+					</ul>
+				}
+			</header>
+			<main id="main">
+				{ children... }
+			</main>
+			<footer class="site-footer">
+				<p><a href="/">{ msg.PoweredFooter(p.lang, p.siteName) }</a></p>
+			</footer>
+		</body>
+	</html>
+}
+
+// metaTags are the page's meta, each only when it is set: its canonical
+// address, its description, a link to each of its feeds, and its preview
+// card, as Open Graph reads one, with its description and a post's dates
+// when it has them.
+templ metaTags(p page) {
+	if p.meta.canonical != "" {
+		<link rel="canonical" href={ p.meta.canonical }/>
+	}
+	for _, f := range p.meta.feeds {
+		<link rel="alternate" type={ f.mime } title={ f.title } href={ f.href }/>
+	}
+	if p.meta.description != "" {
+		<meta name="description" content={ p.meta.description }/>
+	}
+	if c := p.meta.card; c.kind != cardNone {
+		<meta property="og:title" content={ c.title }/>
+		if c.description != "" {
+			<meta property="og:description" content={ c.description }/>
+		}
+		<meta property="og:url" content={ c.url }/>
+		<meta property="og:site_name" content={ p.siteName }/>
+		<meta property="og:type" content={ c.kind.String() }/>
+		if c.kind == cardArticle {
+			if !c.published.IsZero() {
+				<meta property="article:published_time" content={ cardTime(c.published) }/>
+			}
+			if !c.modified.IsZero() {
+				<meta property="article:modified_time" content={ cardTime(c.modified) }/>
+			}
+		}
+	}
+}
+
+// siteBar is the slim bar of a site in Chorus: the site's name, linking
+// home, and a link to sign in, or to the account for a visitor who is
+// signed in.
+templ siteBar(p page) {
+	<nav class="site-bar" aria-label={ msg.SiteBarLabel(p.lang) }>
+		<a class="site-name" href="/">{ p.siteName }</a>
+		if p.signedIn {
+			<a href={ templ.SafeURL(accountPath) }>{ msg.SiteBarAccount(p.lang) }</a>
+		} else {
+			<a href={ templ.SafeURL(signInPath) }>{ msg.LandingSignIn(p.lang) }</a>
+		}
+	</nav>
+}

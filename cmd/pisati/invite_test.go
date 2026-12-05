@@ -13,6 +13,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // inviteMade matches the one line pisati invite create prints: what was
@@ -61,6 +62,7 @@ func wantInviteMade(t *testing.T, s *site, r result, made string) (string, strin
 }
 
 func TestInviteCommands(t *testing.T) {
+	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
 	wantSaidLogging(t, s.run(t, "invite", "list"), "There are no invites.\n")
@@ -166,5 +168,19 @@ func TestInviteCommands(t *testing.T) {
 		`letters and digits, as pisati invite list shows it.`)
 	if n := query(t, s.state, `SELECT count(*) FROM invites WHERE revoked_at IS NOT NULL`); n != 2 {
 		t.Errorf("%d invites withdrawn, want 2", n)
+	}
+}
+
+// TestInviteRefusedInSingleMode: in single mode pisati invite create
+// makes no invite, and says why.
+func TestInviteRefusedInSingleMode(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.migrate(t)
+	s.env["PISATI_SITE_MODE"] = "single"
+	wantRefused(t, s.run(t, "invite", "create"),
+		"pisati: No invite was made: site.mode is single, so the site has one account.")
+	if n := query(t, s.state, `SELECT count(*) FROM invites`); n != 0 {
+		t.Errorf("%d invites made in single mode", n)
 	}
 }

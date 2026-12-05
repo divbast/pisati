@@ -21,6 +21,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/store"
@@ -102,6 +103,15 @@ func noTimeEngineOptions() maths.Options {
 // whose engine has the options o, logging to the buffer it returns.
 func newRendererOf(t testing.TB, s *store.Store, fp render.Fingerprint, o maths.Options) (*app.Renderer, *logBuffer) {
 	t.Helper()
+	return newRendererIn(t, s, fp, o, site.ModeMulti)
+}
+
+// newRendererIn returns a Renderer as newRendererOf does, for a site in
+// mode m.
+func newRendererIn(t testing.TB, s *store.Store, fp render.Fingerprint, o maths.Options, m site.Mode) (*app.Renderer,
+	*logBuffer,
+) {
+	t.Helper()
 	engine, err := maths.NewEngine(o)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +122,7 @@ func newRendererOf(t testing.TB, s *store.Store, fp render.Fingerprint, o maths.
 	}
 	logs := &logBuffer{}
 	r, err := app.NewRenderer(app.RendererDeps{
-		Store: s, Core: core, Engine: engine, Log: slog.New(slog.NewJSONHandler(logs, nil)),
+		Store: s, Core: core, Engine: engine, Log: slog.New(slog.NewJSONHandler(logs, nil)), Mode: m, Clock: time.Now,
 	})
 	if err != nil {
 		t.Fatal(err)

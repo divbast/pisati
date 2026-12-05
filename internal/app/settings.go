@@ -125,7 +125,9 @@ func (s *Settings) Change(ctx context.Context, change func(*account.Settings) er
 		if signup == "" || invites == "" {
 			return fmt.Errorf("app.Settings was given a setting that is not one of its constants, %s", bug)
 		}
-		n, err := q.SetSiteSettings(ctx, storedb.SetSiteSettingsParams{SignupMode: signup, InviteMakers: invites})
+		n, err := q.SetSiteSettings(ctx, storedb.SetSiteSettingsParams{
+			SignupMode: signup, InviteMakers: invites, ChangedAt: s.clock().UnixMilli(),
+		})
 		if err != nil {
 			return fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
 		}

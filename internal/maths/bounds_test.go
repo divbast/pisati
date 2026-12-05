@@ -19,6 +19,10 @@ import (
 // and use slowOptions, whose MaxTeXBytes is 32 KiB: within 4,096 bytes
 // neither nesting reaches CallTimeout.
 func TestBounds(t *testing.T) {
+	// A slow test, which the fast group, run with -short, skips.
+	if testing.Short() {
+		t.Skip("a slow test: \"just slow\" runs it")
+	}
 	// within checks that RenderAll on spans with o took less than limit,
 	// and returns its results.
 	within := func(t *testing.T, o maths.Options, spans []maths.Span, limit time.Duration) []maths.Result {

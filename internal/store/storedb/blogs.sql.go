@@ -14,7 +14,7 @@ const blogByID = `-- name: BlogByID :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at
+    created_at, feed_content, changed_at
 FROM blogs
 WHERE id = ?
 `
@@ -53,6 +53,8 @@ func (q *Queries) BlogByID(ctx context.Context, id int64) (Blog, error) {
 		&i.RenderedRole,
 		&i.RenderStamp,
 		&i.CreatedAt,
+		&i.FeedContent,
+		&i.ChangedAt,
 	)
 	return i, err
 }
@@ -352,7 +354,7 @@ const ownedBlog = `-- name: OwnedBlog :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at
+    created_at, feed_content, changed_at
 FROM blogs
 WHERE public_id = ?1 AND user_id = ?2
 `
@@ -398,8 +400,29 @@ func (q *Queries) OwnedBlog(ctx context.Context, arg OwnedBlogParams) (Blog, err
 		&i.RenderedRole,
 		&i.RenderStamp,
 		&i.CreatedAt,
+		&i.FeedContent,
+		&i.ChangedAt,
 	)
 	return i, err
+}
+
+const ownersBlog = `-- name: OwnersBlog :one
+SELECT b.name
+FROM users AS u
+JOIN blogs AS b ON b.user_id = u.id
+WHERE u.role = 'owner'
+ORDER BY b.id
+LIMIT 1
+`
+
+// OwnersBlog returns the name of the site owner's first blog, whatever
+// its name: no row before the owner exists, or while the owner has no
+// blog.
+func (q *Queries) OwnersBlog(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, ownersBlog)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const setBlogCSS = `-- name: SetBlogCSS :exec
@@ -433,6 +456,22 @@ func (q *Queries) SetBlogCSS(ctx context.Context, arg SetBlogCSSParams) error {
 	return err
 }
 
+const setBlogChangedAt = `-- name: SetBlogChangedAt :exec
+UPDATE blogs SET changed_at = ?1 WHERE id = ?2
+`
+
+type SetBlogChangedAtParams struct {
+	ChangedAt int64
+	ID        int64
+}
+
+// SetBlogChangedAt records that what readers see of the blog id itself
+// changed at changed_at, as its CSS does.
+func (q *Queries) SetBlogChangedAt(ctx context.Context, arg SetBlogChangedAtParams) error {
+	_, err := q.db.ExecContext(ctx, setBlogChangedAt, arg.ChangedAt, arg.ID)
+	return err
+}
+
 const setBlogRender = `-- name: SetBlogRender :execrows
 UPDATE blogs
 SET description_html = ?1, signature_html = ?2,
@@ -441,8 +480,8 @@ SET description_html = ?1, signature_html = ?2,
     signature_frame_origins = ?5,
     signature_media_origins = ?6, renderer_version = ?7, renderer_fingerprint = ?8,
     rendered_role = ?9,
-    render_stamp = ?10
-WHERE id = ?11
+    render_stamp = ?10, changed_at = ?11
+WHERE id = ?12
 `
 
 type SetBlogRenderParams struct {
@@ -456,6 +495,7 @@ type SetBlogRenderParams struct {
 	RendererFingerprint    string
 	RenderedRole           string
 	RenderStamp            string
+	ChangedAt              int64
 	ID                     int64
 }
 
@@ -474,6 +514,7 @@ func (q *Queries) SetBlogRender(ctx context.Context, arg SetBlogRenderParams) (i
 		arg.RendererFingerprint,
 		arg.RenderedRole,
 		arg.RenderStamp,
+		arg.ChangedAt,
 		arg.ID,
 	)
 	if err != nil {
@@ -541,8 +582,8 @@ SET title = ?1, description = ?2, description_html = ?3,
     width = ?18, scheme = ?19, verification_url = ?20,
     renderer_version = ?21, renderer_fingerprint = ?22,
     rendered_role = ?23,
-    render_stamp = ?24
-WHERE id = ?25
+    render_stamp = ?24, feed_content = ?25, changed_at = ?26
+WHERE id = ?27
 `
 
 type UpdateBlogSettingsParams struct {
@@ -570,12 +611,14 @@ type UpdateBlogSettingsParams struct {
 	RendererFingerprint    string
 	RenderedRole           string
 	RenderStamp            string
+	FeedContent            string
+	ChangedAt              int64
 	ID                     int64
 }
 
 // UpdateBlogSettings replaces the settings of the blog id, with its
-// description and signature rendered, and returns how many rows it
-// changed: 1, or 0 when there is no such blog.
+// description and signature rendered, and when they changed, and returns
+// how many rows it changed: 1, or 0 when there is no such blog.
 func (q *Queries) UpdateBlogSettings(ctx context.Context, arg UpdateBlogSettingsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateBlogSettings,
 		arg.Title,
@@ -602,6 +645,8 @@ func (q *Queries) UpdateBlogSettings(ctx context.Context, arg UpdateBlogSettings
 		arg.RendererFingerprint,
 		arg.RenderedRole,
 		arg.RenderStamp,
+		arg.FeedContent,
+		arg.ChangedAt,
 		arg.ID,
 	)
 	if err != nil {

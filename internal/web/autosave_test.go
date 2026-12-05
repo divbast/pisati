@@ -17,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -78,12 +79,12 @@ func TestAutosaveEndpoint(t *testing.T) {
 	// A new post's first autosave makes it, under the pad's draft key, and
 	// names it.
 	w := p.post(newAutosavePath(uma.blog.PublicID), form, uma.cookie)
-	list, err := p.posts.ListBlog(t.Context(), p.session(uma.cookie), uma.blog.PublicID)
-	if err != nil || len(list.Drafts) != 1 {
-		t.Fatalf("after the first autosave the blog has %d drafts (%v), want 1; answer %d:\n%s", len(list.Drafts), err,
+	list, err := p.posts.ListBlog(t.Context(), p.session(uma.cookie), uma.blog.PublicID, app.GroupPages{})
+	if err != nil || len(list.Drafts.Posts) != 1 {
+		t.Fatalf("after the first autosave the blog has %d drafts (%v), want 1; answer %d:\n%s", len(list.Drafts.Posts), err,
 			w.Code, w.Body.String())
 	}
-	id := list.Drafts[0].PublicID
+	id := list.Drafts.Posts[0].PublicID
 	saved := jsonString(t, msg.DateTime(l, blogsAt))
 	wantJSON(t, w, http.StatusOK, `{"version":1,"saved":`+saved+`,"post":"`+id.String()+`"}`, "the first autosave")
 	if n := p.revisionCount(id); n != 0 {
@@ -172,6 +173,7 @@ func TestAutosaveEndpoint(t *testing.T) {
 // limiter, whose burst is 60: the next is refused, 429, and writes
 // nothing.
 func TestAutosaveLimited(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	// The limiter's clock stands still, so no token comes back however
@@ -312,11 +314,11 @@ func TestAutosaveNewPostOnTheVersionSent(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"version":3`) {
 		t.Fatalf("the copy sent on version 2 = %d, want 200 at version 3; body:\n%s", w.Code, w.Body.String())
 	}
-	list, err := p.posts.ListBlog(t.Context(), p.session(uma.cookie), uma.blog.PublicID)
-	if err != nil || len(list.Drafts) != 1 {
-		t.Fatalf("the blog has %d drafts (%v), want 1", len(list.Drafts), err)
+	list, err := p.posts.ListBlog(t.Context(), p.session(uma.cookie), uma.blog.PublicID, app.GroupPages{})
+	if err != nil || len(list.Drafts.Posts) != 1 {
+		t.Fatalf("the blog has %d drafts (%v), want 1", len(list.Drafts.Posts), err)
 	}
-	if got := p.view(uma, list.Drafts[0].PublicID); got.Copy.Text != "One. Two. Three." || got.Copy.Version != 3 {
+	if got := p.view(uma, list.Drafts.Posts[0].PublicID); got.Copy.Text != "One. Two. Three." || got.Copy.Version != 3 {
 		t.Errorf("the post is %+v, want the third copy at version 3", got.Copy)
 	}
 	form.Set("version", "two")

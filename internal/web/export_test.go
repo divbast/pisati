@@ -5,8 +5,11 @@ package web
 
 import (
 	"context"
+	"html"
 	"io"
 	"net/http"
+	"slices"
+	"time"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
@@ -63,3 +66,95 @@ func ParseUses(s string) (int, bool) { return parseUses(s) }
 
 // InvalidsOf is invalidsOf, for the tests.
 func InvalidsOf(err error) []*app.Invalid { return invalidsOf(err) }
+
+// MarkHidden serves h, its response marked with markHidden, for the
+// tests.
+func MarkHidden(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		markHidden(r)
+		h.ServeHTTP(w, r)
+	})
+}
+
+// MarkPrivate serves h, its response marked with markPrivate, for the
+// tests.
+func MarkPrivate(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		markPrivate(r)
+		h.ServeHTTP(w, r)
+	})
+}
+
+// ReadingPage is a reading page a test draws: its title, the text its
+// content shows in a paragraph, its meta, and when it last changed.
+type ReadingPage struct {
+	Title, Body string
+	Meta        ReadingMeta
+	Modified    time.Time
+}
+
+// ReadingMeta is pageMeta, for the tests. Card.Kind is "article",
+// "website" or "" for none.
+type ReadingMeta struct {
+	Canonical, Description string
+	Feeds                  []ReadingFeed
+	Card                   ReadingCard
+	OwnerLinks             []ReadingLink
+}
+
+// ReadingFeed is feedLink, ReadingCard previewCard and ReadingLink
+// ownerLink, for the tests.
+type (
+	ReadingFeed struct{ Title, Href, Type string }
+	ReadingCard struct {
+		Kind, Title, Description, URL string
+		Published, Modified           time.Time
+	}
+	ReadingLink struct{ Text, Href string }
+)
+
+// ReadingHandler draws the page next gives, on each request, as a
+// reading page of the site, through readingPage and renderReading.
+func (s *Site) ReadingHandler(next func() ReadingPage) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rp := next()
+		p := s.readingPage(r, rp.Title)
+		m := rp.Meta
+		p.meta = pageMeta{canonical: m.Canonical, description: m.Description}
+		for _, f := range m.Feeds {
+			p.meta.feeds = append(p.meta.feeds, feedLink{title: f.Title, href: f.Href, mime: f.Type})
+		}
+		for _, l := range m.OwnerLinks {
+			p.meta.ownerLinks = append(p.meta.ownerLinks, ownerLink{text: l.Text, href: l.Href})
+		}
+		c := m.Card
+		p.meta.card = previewCard{
+			title: c.Title, description: c.Description, url: c.URL, published: c.Published, modified: c.Modified,
+		}
+		switch c.Kind {
+		case "article":
+			p.meta.card.kind = cardArticle
+		case "website":
+			p.meta.card.kind = cardWebsite
+		}
+		s.renderReading(w, r, p, paragraph(rp.Body), rp.Modified)
+	})
+}
+
+// paragraph is a page's content that shows its text, escaped, in a
+// paragraph.
+type paragraph string
+
+func (t paragraph) Render(_ context.Context, w io.Writer) error {
+	_, err := io.WriteString(w, "<p>"+html.EscapeString(string(t))+"</p>")
+	return err
+}
+
+// Patterns returns the patterns of the site's own routes, for the tests.
+func (s *Site) Patterns() []string { return slices.Clone(s.patterns) }
+
+// AnswerReading answers every request as a reading page answers err, its
+// use case's outcome, for the tests.
+func (s *Site) AnswerReading(err error) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.readingFailed(w, r, err) })
+}

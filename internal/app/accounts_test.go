@@ -18,8 +18,10 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // start is when every test that sets the clock starts.
@@ -735,6 +737,7 @@ func TestSweepUnenrolledKeepsOwners(t *testing.T) {
 // the 501st account to be swept: the first 500 were deleted and committed
 // in a transaction of their own.
 func TestSweepUnenrolledCommitsEachBatch(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
@@ -781,6 +784,7 @@ func TestSweepUnenrolledCommitsEachBatch(t *testing.T) {
 }
 
 func TestListInBatches(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()
@@ -854,6 +858,7 @@ func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 		// The ways name a provider the site does not offer.
 		"provider in its ways": func(d *app.AccountsDeps) { d.Ways = testWays(t) },
 		"ways' provider":       func(d *app.AccountsDeps) { d.Provider = testProvider(t) },
+		"mode":                 func(d *app.AccountsDeps) { d.Mode = site.Mode(9) },
 	} {
 		d := full
 		change(&d)
@@ -971,6 +976,7 @@ func TestSignOutEveryone(t *testing.T) {
 // transaction: the 501st's refusal leaves the first 500 signed out, and
 // stops the rest.
 func TestSignOutEveryoneInBatches(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	ctx := t.Context()

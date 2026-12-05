@@ -24,7 +24,9 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/outbound"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // oidcWorld is a sign-in world with an OIDC provider: the fake one, on
@@ -324,6 +326,7 @@ func wrongState(state string) string {
 }
 
 func TestCallbackRefuses(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -585,6 +588,26 @@ func TestFirstSignInFollowsMode(t *testing.T) {
 	})
 }
 
+// TestSingleModeRefusesProviderSignUp: in single mode a first sign-in
+// through the provider makes no account, whatever the sign-up mode says.
+func TestSingleModeRefusesProviderSignUp(t *testing.T) {
+	t.Parallel()
+	w := newOIDCWorld(t, nil)
+	w.mode(t, account.SignupOpen)
+	d := w.oidcDeps(t, w.providerConfig(t))
+	d.Mode = site.ModeSingle
+	var err error
+	if w.oidc, err = app.NewOIDC(t.Context(), d); err != nil {
+		t.Fatalf("NewOIDC: %v", err)
+	}
+	if r := w.providerSignIn(t, map[string]any{"preferred_username": "frank"}); !isRefused(r) {
+		t.Errorf("a first sign-in in single mode came to %T, want *SignupRefused", r)
+	}
+	if _, found, err := w.accounts.Find(t.Context(), username(t, "frank")); err != nil || found {
+		t.Errorf("Find(frank) = %t, %v; want no account", found, err)
+	}
+}
+
 // isRefused reports whether r is a *SignupRefused.
 func isRefused(r app.Result) bool {
 	_, ok := r.(*app.SignupRefused)
@@ -677,6 +700,7 @@ func TestKeyedByIssuerSubject(t *testing.T) {
 }
 
 func TestProviderMFA(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	t.Run("a trusted amr signs in fully", func(t *testing.T) {
 		w := newOIDCWorld(t, nil)

@@ -58,13 +58,12 @@ func (l Lang) form(n int) plural.Form {
 	return plural.Cardinal.MatchPlural(l.text().tag(), n, 0, 0, 0, 0)
 }
 
-// SiteName is the site's name, as the header shows it and every page's
-// title ends with it.
+// SiteName is the name a site has until its settings give it another.
 func SiteName(l Lang) string { return l.text().siteName() }
 
-// PageTitle is a page's title: page, the page's own name, and the site's
-// name after it.
-func PageTitle(l Lang, page string) string { return l.text().pageTitle(page) }
+// PageTitle is a page's title: page, the page's own name, and site, the
+// site's name, after it.
+func PageTitle(l Lang, page, site string) string { return l.text().pageTitle(page, site) }
 
 // SkipToContent is the link a keyboard reaches first, which skips the
 // header to the page's content.
@@ -81,9 +80,6 @@ func ThemeDark(l Lang) string { return l.text().themeDark() }
 
 // ThemeAuto is the button that has the theme follow the visitor's system.
 func ThemeAuto(l Lang) string { return l.text().themeAuto() }
-
-// HomeBody is what the home page says while nothing is published.
-func HomeBody(l Lang) string { return l.text().homeBody() }
 
 // SignInLink is the home page's link to the sign-in page.
 func SignInLink(l Lang) string { return l.text().signInLink() }
@@ -816,10 +812,6 @@ func BackToEditing(l Lang) string { return l.text().backToEditing() }
 // drawn, in the plural form n takes, and that they are shown as TeX.
 func MathsFailed(l Lang, n int) string { return l.text().mathsFailed(n, l.form(n)) }
 
-// PostDate is a post's date as its page shows it: the day alone, in the
-// time zone t carries, which is its blog's.
-func PostDate(l Lang, t time.Time) string { return l.text().postDate(t) }
-
 // ShareDeadBody tells the visitor of a share link that does not work to
 // ask for a new one.
 func ShareDeadBody(l Lang) string { return l.text().shareDeadBody() }
@@ -895,6 +887,20 @@ func VisibilityPrivate(l Lang) string { return l.text().visibilityPrivate() }
 // VisibilityPassword is the choice of a blog its readers type a password
 // for.
 func VisibilityPassword(l Lang) string { return l.text().visibilityPassword() }
+
+// FeedContentLabel names the choice of what a blog's feeds hold of each
+// post.
+func FeedContentLabel(l Lang) string { return l.text().feedContentLabel() }
+
+// FeedContentFull is the choice of feeds that hold each post whole.
+func FeedContentFull(l Lang) string { return l.text().feedContentFull() }
+
+// FeedContentExcerpt is the choice of feeds that hold each post up to
+// its "Read more" mark.
+func FeedContentExcerpt(l Lang) string { return l.text().feedContentExcerpt() }
+
+// FeedContentHint says a post with no "Read more" mark is sent whole.
+func FeedContentHint(l Lang) string { return l.text().feedContentHint() }
 
 // BlogPasswordLabel labels the field of the password a blog's readers
 // type.
@@ -1447,3 +1453,208 @@ func RestoreButton(l Lang) string { return l.text().restoreButton() }
 // RestoreHint says restoring puts the text in the editor, and that the
 // post's readers see no change until it is published.
 func RestoreHint(l Lang) string { return l.text().restoreHint() }
+
+// PoweredFooter is the footer of a reading page, which names the site,
+// site, and links to its home.
+func PoweredFooter(l Lang, site string) string { return l.text().poweredFooter(site) }
+
+// LandingSignIn is the link to the sign-in page from the site's own
+// parts: the landing page and the site bar.
+func LandingSignIn(l Lang) string { return l.text().landingSignIn() }
+
+// LandingSignUp is the link to the sign-up page from the landing page,
+// shown while sign-up is not closed.
+func LandingSignUp(l Lang) string { return l.text().landingSignUp() }
+
+// LandingReader is the landing page's link to the reader.
+func LandingReader(l Lang) string { return l.text().landingReader() }
+
+// ReaderTitle is the reader's heading, and its page's title.
+func ReaderTitle(l Lang) string { return l.text().readerTitle() }
+
+// ReaderEmpty is the reader while no listed blog has published a post.
+func ReaderEmpty(l Lang) string { return l.text().readerEmpty() }
+
+// ReaderIn names the blog an entry of the reader is in, as in the blog's
+// title.
+func ReaderIn(l Lang, blog string) string { return l.text().readerIn(blog) }
+
+// ReaderBy names the writer of an entry of the reader, by username, in
+// Chorus.
+func ReaderBy(l Lang, username string) string { return l.text().readerBy(username) }
+
+// ReaderTagHeading is the heading of the reader's page of the posts
+// tagged tag.
+func ReaderTagHeading(l Lang, tag string) string { return l.text().readerTagHeading(tag) }
+
+// FeedReadTheRest names the link, in a feed, from an excerpt to the rest of
+// its post.
+func FeedReadTheRest(l Lang) string { return l.text().feedReadTheRest() }
+
+// ReaderFeedTitle is the title of the reader's feeds, of the site named
+// site.
+func ReaderFeedTitle(l Lang, site string) string { return l.text().readerFeedTitle(site) }
+
+// SiteBarAccount is the site bar's link to the account's page, for a
+// visitor who is signed in.
+func SiteBarAccount(l Lang) string { return l.text().siteBarAccount() }
+
+// SiteBarLabel names the site bar, for a screen reader.
+func SiteBarLabel(l Lang) string { return l.text().siteBarLabel() }
+
+// ReadMore is the link from a post cut at its "Read more" mark, in a
+// list, to the whole post.
+func ReadMore(l Lang) string { return l.text().readMore() }
+
+// ReadMoreOf names the ReadMore link of the post titled title for a
+// screen reader, so that each such link on a page says where it goes.
+func ReadMoreOf(l Lang, title string) string { return l.text().readMoreOf(title) }
+
+// PagingLabel names the links to a list's newer and older pages, for a
+// screen reader.
+func PagingLabel(l Lang) string { return l.text().pagingLabel() }
+
+// NewerPosts is the link to the page of a list that holds newer posts.
+func NewerPosts(l Lang) string { return l.text().newerPosts() }
+
+// OlderPosts is the link to the page of a list that holds older posts.
+func OlderPosts(l Lang) string { return l.text().olderPosts() }
+
+// PageNumber names the page n of a list, in its title.
+func PageNumber(l Lang, n int) string { return l.text().pageNumber(n) }
+
+// NoPostsYet is a blog's home while the blog has published nothing.
+func NoPostsYet(l Lang) string { return l.text().noPostsYet() }
+
+// TagHeading is the heading of a blog's page of the posts tagged tag.
+func TagHeading(l Lang, tag string) string { return l.text().tagHeading(tag) }
+
+// ArchiveLink is a blog's link to its archive.
+func ArchiveLink(l Lang) string { return l.text().archiveLink() }
+
+// ArchiveHeading is the heading of a blog's archive.
+func ArchiveHeading(l Lang) string { return l.text().archiveHeading() }
+
+// PreviousInNovel is the link from a post in a novel to the one before
+// it.
+func PreviousInNovel(l Lang) string { return l.text().previousInNovel() }
+
+// NextInNovel is the link from a post in a novel to the one after it.
+func NextInNovel(l Lang) string { return l.text().nextInNovel() }
+
+// PostNavLabel names the links to the posts before and after one in a
+// novel, for a screen reader.
+func PostNavLabel(l Lang) string { return l.text().postNavLabel() }
+
+// EditThisPost is the link, for a post's writer alone, from the post's
+// page to its editor.
+func EditThisPost(l Lang) string { return l.text().editThisPost() }
+
+// OpenPostsList is the link, for a blog's writer alone, from any of its
+// pages to the list of its posts.
+func OpenPostsList(l Lang) string { return l.text().openPostsList() }
+
+// FeedLinkAtom names the Atom feed of the blog titled blog, for a feed
+// reader.
+func FeedLinkAtom(l Lang, blog string) string { return l.text().feedLinkAtom(blog) }
+
+// FeedLinkRSS names the RSS feed of the blog titled blog, for a feed
+// reader.
+func FeedLinkRSS(l Lang, blog string) string { return l.text().feedLinkRSS(blog) }
+
+// BusyTitle is the title of the page that answers a request whose posts
+// are still being drawn.
+func BusyTitle(l Lang) string { return l.text().busyTitle() }
+
+// BusyBody says a page is being prepared, and to reload it soon.
+func BusyBody(l Lang) string { return l.text().busyBody() }
+
+// SearchLabel names a search box.
+func SearchLabel(l Lang) string { return l.text().searchLabel() }
+
+// SearchButton is the button that runs a search.
+func SearchButton(l Lang) string { return l.text().searchButton() }
+
+// Framed is a line that names a value a visitor typed, as the words
+// before it, the value and the words after it, so that a page can set the
+// value apart, in a bdi element, whose direction then cannot reorder the
+// line around it.
+type Framed struct {
+	Before, Value, After string
+}
+
+// String returns the line whole.
+func (f Framed) String() string { return f.Before + f.Value + f.After }
+
+// SearchBlogTitle is the heading of the search of the blog titled blog.
+func SearchBlogTitle(l Lang, blog string) string { return l.text().searchBlogTitle(blog) }
+
+// SearchSiteTitle is the heading of the search across the blogs of the
+// site named site.
+func SearchSiteTitle(l Lang, site string) string { return l.text().searchSiteTitle(site) }
+
+// SearchOwnTitle is the heading of a writer's search of their own posts.
+func SearchOwnTitle(l Lang) string { return l.text().searchOwnTitle() }
+
+// SearchPrompt says what a search may hold, on a search page with no
+// query.
+func SearchPrompt(l Lang) string { return l.text().searchPrompt() }
+
+// SearchNone says nothing matches query.
+func SearchNone(l Lang, query string) Framed { return l.text().searchNone(query) }
+
+// SearchTooLong says a search is too long, and how long one may be.
+func SearchTooLong(l Lang) string { return l.text().searchTooLong() }
+
+// SearchTooSlow says a search took too long, and how to narrow it.
+func SearchTooSlow(l Lang) string { return l.text().searchTooSlow() }
+
+// SearchResultsHeading is the heading of the results of query.
+func SearchResultsHeading(l Lang, query string) Framed { return l.text().searchResultsHeading(query) }
+
+// SearchKindPage says a result of a writer's search is a page.
+func SearchKindPage(l Lang) string { return l.text().searchKindPage() }
+
+// SearchStateDraft says a result of a writer's search is a draft.
+func SearchStateDraft(l Lang) string { return l.text().searchStateDraft() }
+
+// SearchStateScheduled says a result of a writer's search is scheduled.
+func SearchStateScheduled(l Lang) string { return l.text().searchStateScheduled() }
+
+// SearchStatePublished says a result of a writer's search is published.
+func SearchStatePublished(l Lang) string { return l.text().searchStatePublished() }
+
+// PostsSearchLabel names the box of a writer's search of their own
+// posts, on their blog list and each posts list.
+func PostsSearchLabel(l Lang) string { return l.text().postsSearchLabel() }
+
+// PostsNewer is the link from a page of a group of the posts list to the
+// page before it.
+func PostsNewer(l Lang) string { return l.text().postsNewer() }
+
+// PostsOlder is the link from a page of a group of the posts list to the
+// page after it.
+func PostsOlder(l Lang) string { return l.text().postsOlder() }
+
+// UnlockTitle is the heading of a password blog's unlock form: it names
+// the blog, by its name, the one thing of it the form shows.
+func UnlockTitle(l Lang, blog string) string { return l.text().unlockTitle(blog) }
+
+// UnlockBody says a blog asks for a password.
+func UnlockBody(l Lang) string { return l.text().unlockBody() }
+
+// UnlockPasswordLabel names the unlock form's password field.
+func UnlockPasswordLabel(l Lang) string { return l.text().unlockPasswordLabel() }
+
+// UnlockButton is the button that sends the unlock form.
+func UnlockButton(l Lang) string { return l.text().unlockButton() }
+
+// UnlockWrong says the password typed is not the blog's, whatever was
+// wrong with it.
+func UnlockWrong(l Lang) string { return l.text().unlockWrong() }
+
+// UnlockWait says the blog's failed tries hold back a new one, and to
+// try again in seconds, in the plural form seconds takes in l.
+func UnlockWait(l Lang, seconds int) string {
+	return l.text().unlockWait(seconds, l.form(seconds))
+}

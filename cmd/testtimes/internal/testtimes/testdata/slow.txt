@@ -1,0 +1,14 @@
+{"Action":"start","Package":"p/a"}
+{"Action":"run","Package":"p/a","Test":"TestQuick"}
+{"Action":"pass","Package":"p/a","Test":"TestQuick","Elapsed":0.99}
+{"Action":"run","Package":"p/a","Test":"TestEdge"}
+{"Action":"pass","Package":"p/a","Test":"TestEdge","Elapsed":1.0}
+{"Action":"run","Package":"p/a","Test":"TestSlowest"}
+{"Action":"pass","Package":"p/a","Test":"TestSlowest","Elapsed":4.25}
+{"Action":"output","Package":"p/a","Output":"ok  \tp/a\t6.300s\n"}
+{"Action":"pass","Package":"p/a","Elapsed":6.3}
+{"Action":"start","Package":"p/b"}
+{"Action":"run","Package":"p/b","Test":"TestMiddle"}
+{"Action":"pass","Package":"p/b","Test":"TestMiddle","Elapsed":2.5}
+{"Action":"output","Package":"p/b","Output":"ok  \tp/b\t2.600s\n"}
+{"Action":"pass","Package":"p/b","Elapsed":2.6}

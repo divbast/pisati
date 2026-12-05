@@ -23,6 +23,8 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // blogWorld is a sign-up world with the blog use cases: its blogs'
@@ -33,19 +35,28 @@ type blogWorld struct {
 	jobs     *queuedJobs
 	blogLogs *logBuffer
 	// blogRenderer is the Renderer blogs draws with, which a post world
-	// shares rather than compile a second maths engine.
+	// shares rather than compile a second maths engine, and rendererLogs
+	// what it logs.
 	blogRenderer *app.Renderer
+	rendererLogs *logBuffer
 }
 
 func newBlogWorld(t *testing.T) *blogWorld {
 	t.Helper()
+	return newBlogWorldIn(t, site.ModeMulti)
+}
+
+// newBlogWorldIn returns a blog world on a site in mode m, whose
+// renderer draws for that mode.
+func newBlogWorldIn(t *testing.T, m site.Mode) *blogWorld {
+	t.Helper()
 	w := &blogWorld{signupWorld: newSignupWorld(t), jobs: &queuedJobs{}, blogLogs: &logBuffer{}}
-	r, _ := newRenderer(t, w.s)
-	w.blogRenderer = r
+	r, logs := newRendererIn(t, w.s, testFingerprint(), testEngineOptions(), m)
+	w.blogRenderer, w.rendererLogs = r, logs
 	var err error
 	if w.blogs, err = app.NewBlogs(app.BlogsDeps{
 		Store: w.s, Renderer: r, Hasher: w.verifier, Jobs: w.jobs, Zones: time.LoadLocation, Clock: w.now,
-		Rand: rand.Reader, Log: slog.New(slog.NewJSONHandler(w.blogLogs, nil)),
+		Rand: rand.Reader, Log: slog.New(slog.NewJSONHandler(w.blogLogs, nil)), Mode: m,
 	}); err != nil {
 		t.Fatalf("NewBlogs: %v", err)
 	}
@@ -233,6 +244,7 @@ func enrolNewcomer(t *testing.T, w *manageWorld, name string) (account.Account, 
 // The blog is named and titled after the account, unlisted unless the
 // site says otherwise.
 func TestFirstBlogAtActivation(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	t.Run("a CLI account at its finish, and a second finish adds none", func(t *testing.T) {
 		w := newManageWorld(t)
@@ -396,7 +408,7 @@ func validForm() app.SettingsForm {
 	return app.SettingsForm{
 		Title: "Alice writes", Description: "A *short* line", Visibility: "public", Format: "novel", Lang: "fa",
 		Dir: "rtl", Zone: "Europe/Zagreb", Maths: render.MathsOff, Signature: "With **love**", Accent: "120",
-		Width: "wide", Scheme: "dark", Verification: "https://mastodon.example/@alice",
+		Width: "wide", Scheme: "dark", Verification: "https://mastodon.example/@alice", Feed: "full",
 	}
 }
 
@@ -405,6 +417,7 @@ func validForm() app.SettingsForm {
 // given an ID no blog has from bob's own, is *app.NotFound, each the same
 // error; and bob's blog is left as it was.
 func TestForeignBlogIsMissing(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newBlogWorld(t)
 	bob := w.writer(t, "bob", account.RoleUser)
@@ -809,7 +822,8 @@ func TestSaveCSS(t *testing.T) {
 
 // TestCSSAfterDemotion: CSS rewritten for more trust than its writer has
 // now is rewritten for the writer's trust before any of it is served:
-// the richer file is never served again, before any job has run.
+// the richer file is never served again, before any job has run, and the
+// blog records that it changed.
 func TestCSSAfterDemotion(t *testing.T) {
 	t.Parallel()
 	w := newBlogWorld(t)
@@ -824,8 +838,13 @@ func TestCSSAfterDemotion(t *testing.T) {
 		t.Fatalf("the trusted writer's CSS is %q, want its url() kept", rich.rewritten)
 	}
 	exec(t, w.s, `UPDATE users SET role = 'user' WHERE id = ?`, tess.acct.ID)
+	exec(t, w.s, `UPDATE blogs SET changed_at = 1 WHERE id = ?`, id)
 	if file, found, err := w.blogs.CSSFile(t.Context(), rich.hash); err != nil || found || strings.Contains(file, "url(") {
 		t.Errorf("the rich file after a demotion = %q, %t, %v; want it no longer served", file, found, err)
+	}
+	if at := countRows(t, w.s, `SELECT changed_at FROM blogs WHERE id = `+strconv.FormatInt(id, 10)); at != int(
+		w.now().UnixMilli()) {
+		t.Errorf("the blog whose CSS was rewritten changed at %d, want %d", at, w.now().UnixMilli())
 	}
 	safe, _ := cssOf(t, w.signupWorld, id)
 	if strings.Contains(safe.rewritten, "url(") || safe.role != "user" || safe.source != src ||
@@ -1180,6 +1199,7 @@ func TestCSSFileRewritesTheDemotedFirst(t *testing.T) {
 // as a table hidden or a write refused makes it, returns an error that is
 // none of app's refusals, which a transport answers as the server's fault.
 func TestBlogStoreFailuresAreErrors(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	hide := func(table string) string { return `ALTER TABLE ` + table + ` RENAME TO ` + table + `_gone` }
 	refuse := func(kind, table string) string {
@@ -1258,16 +1278,17 @@ func TestBlogStoreFailuresAreErrors(t *testing.T) {
 // post's preview, whose database fails as a table hidden makes it, returns
 // an error that is none of app's refusals.
 func TestPostReadStoreFailuresAreErrors(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		table string
 		call  func(w *postWorld, s app.Session, b, p account.PublicID) error
 	}{
 		"ListBlog, the revisions": {"revisions", func(w *postWorld, s app.Session, b, _ account.PublicID) error {
-			return second(w.posts.ListBlog(t.Context(), s, b))
+			return second(w.posts.ListBlog(t.Context(), s, b, app.GroupPages{}))
 		}},
 		"ListBlog, the posts": {"posts", func(w *postWorld, s app.Session, b, _ account.PublicID) error {
-			return second(w.posts.ListBlog(t.Context(), s, b))
+			return second(w.posts.ListBlog(t.Context(), s, b, app.GroupPages{}))
 		}},
 		"Get, the revisions": {"revisions", func(w *postWorld, s app.Session, _, p account.PublicID) error {
 			return second(w.posts.Get(t.Context(), s, p))
@@ -1294,7 +1315,7 @@ func TestPostReadStoreFailuresAreErrors(t *testing.T) {
 			return second(w.posts.Get(t.Context(), s, p))
 		}},
 		"ListBlog, blogs": {"blogs", func(w *postWorld, s app.Session, b, _ account.PublicID) error {
-			return second(w.posts.ListBlog(t.Context(), s, b))
+			return second(w.posts.ListBlog(t.Context(), s, b, app.GroupPages{}))
 		}},
 		"Preview, the embed hosts": {"embed_hosts", func(w *postWorld, s app.Session, _, p account.PublicID) error {
 			return second(w.posts.Preview(t.Context(), s, p))
@@ -1317,6 +1338,7 @@ func TestPostReadStoreFailuresAreErrors(t *testing.T) {
 // nothing, a shared preview included; a session that may only set up how
 // its account signs in previews nothing either.
 func TestPreviewNeedsItsMakingAndAFullSession(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)

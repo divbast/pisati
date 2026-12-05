@@ -21,6 +21,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -247,6 +248,7 @@ func settingsForm() url.Values {
 		"width":         {"wide"},
 		"scheme":        {"dark"},
 		"verification":  {"https://mastodon.example/@uma"},
+		"feed":          {"excerpt"},
 	}
 }
 
@@ -356,7 +358,7 @@ func TestBlogSettingsRoundTrip(t *testing.T) {
 
 	// A value no choice of the page sends has no line of its own: the
 	// site's 400 page.
-	for _, key := range []string{"visibility", "format", "dir", "width", "scheme"} {
+	for _, key := range []string{"visibility", "format", "dir", "width", "scheme", "feed"} {
 		w = p.post(settings, with(settingsForm(), key, "forged"), uma.cookie)
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("POST settings with a forged %s = %d, want 400", key, w.Code)
@@ -727,6 +729,7 @@ func autosaveForm(f url.Values) url.Values {
 // form with the same 404 page, but for the path it echoes; and changes
 // nothing of the other account's.
 func TestEveryRouteAnswersForeignIDAsMissing(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	p := newPisati(t, options{})
@@ -779,9 +782,9 @@ func TestEveryRouteAnswersForeignIDAsMissing(t *testing.T) {
 	} else if _, made := st.Expires(); made {
 		t.Error("uma's requests made a share link of bob's post")
 	}
-	list, err := p.posts.ListBlog(t.Context(), p.session(bob.cookie), bobs.PublicID)
-	if err != nil || len(list.Drafts) != 1 {
-		t.Errorf("bob's blog has %d drafts after uma's requests (%v), want its one", len(list.Drafts), err)
+	list, err := p.posts.ListBlog(t.Context(), p.session(bob.cookie), bobs.PublicID, app.GroupPages{})
+	if err != nil || len(list.Drafts.Posts) != 1 {
+		t.Errorf("bob's blog has %d drafts after uma's requests (%v), want its one", len(list.Drafts.Posts), err)
 	}
 }
 
@@ -790,6 +793,7 @@ func TestEveryRouteAnswersForeignIDAsMissing(t *testing.T) {
 // up a second factor after a recovery, to do that, and a visitor with no
 // session to sign in.
 func TestWritingNeedsAFullSession(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 
 	p := newPisati(t, options{})
@@ -921,5 +925,80 @@ func TestPreviewStoreFailureAnswers500(t *testing.T) {
 	}
 	if !loggedError(p) {
 		t.Error("the failure was not logged as an error")
+	}
+}
+
+// TestUnlistedChoiceSaysItIsNotIndexed: the settings page's unlisted
+// choice says that search engines are asked not to index the blog.
+func TestUnlistedChoiceSaysItIsNotIndexed(t *testing.T) {
+	t.Parallel()
+	l := msg.English
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	_, doc := p.page(blogPath(uma.blog.PublicID, "/settings"), http.StatusOK, uma.cookie)
+	want := "Unlisted: anyone with the address can read it. It isn't listed, and search engines are asked not to " +
+		"index it."
+	if msg.VisibilityUnlisted(l) != want {
+		t.Errorf("the unlisted choice says %q, want %q", msg.VisibilityUnlisted(l), want)
+	}
+	if got := text(one(t, labelsFor(doc, "visibility-unlisted"), "the unlisted choice's label")); got != want {
+		t.Errorf("the unlisted choice is labelled %q, want %q", got, want)
+	}
+}
+
+// labelsFor returns the labels of doc for the field id.
+func labelsFor(doc *html.Node, id string) []*html.Node {
+	var out []*html.Node
+	for _, n := range all(doc, "label") {
+		if attrOr(n, "for") == id {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// TestBlogSettingsShowsFeedChoice: the settings page offers what feeds
+// hold as two radio buttons, under their legend, with the hint, the saved
+// choice checked: whole posts for a new blog, and excerpts once saved so.
+// A value neither button sends is the site's 400 page, as for the other
+// choices.
+func TestBlogSettingsShowsFeedChoice(t *testing.T) {
+	t.Parallel()
+	l := msg.English
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	settings := blogPath(uma.blog.PublicID, "/settings")
+	_, doc := p.page(settings, http.StatusOK, uma.cookie)
+	for id, label := range map[string]string{"feed-full": msg.FeedContentFull(l), "feed-excerpt": msg.FeedContentExcerpt(l)} {
+		f := field(t, doc, id)
+		if attrOr(f, "type") != "radio" || attrOr(f, "name") != "feed" {
+			t.Errorf("%s is not a radio button of feed", id)
+		}
+		if got := text(one(t, labelsFor(doc, id), id+"'s label")); got != label {
+			t.Errorf("%s is labelled %q, want %q", id, got, label)
+		}
+	}
+	if !checked(t, doc, "feed-full") || checked(t, doc, "feed-excerpt") {
+		t.Error("a new blog's feeds do not hold whole posts")
+	}
+	page := text(doc)
+	for _, want := range []string{msg.FeedContentLabel(l), msg.FeedContentHint(l)} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the settings page does not say %q", want)
+		}
+	}
+	if d := attrOr(field(t, doc, "feed-full"), "aria-describedby"); d != "feed-hint" {
+		t.Errorf("the feed choice is described by %q, want its hint", d)
+	}
+	if w := p.post(settings, settingsForm(), uma.cookie); w.Code != http.StatusOK {
+		t.Fatalf("POST settings = %d, want 200", w.Code)
+	}
+	_, doc = p.page(settings, http.StatusOK, uma.cookie)
+	if checked(t, doc, "feed-full") || !checked(t, doc, "feed-excerpt") {
+		t.Error("the feeds saved as excerpts do not show so")
+	}
+	w := p.post(settings, with(settingsForm(), "feed", "summary"), uma.cookie)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("POST settings with a feed choice of summary = %d, want 400", w.Code)
 	}
 }

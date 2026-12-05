@@ -17,7 +17,8 @@ import (
 var (
 	// ErrSlugEmpty is a slug with no letters or digits.
 	ErrSlugEmpty = errors.New("the address has no letters or digits")
-	// ErrSlugReserved is a slug that one of the blog's own pages uses.
+	// ErrSlugReserved is a slug that one of the blog's own pages, or one
+	// of the site's own addresses, uses.
 	ErrSlugReserved = errors.New("the blog itself uses that address")
 	// ErrSlugsExhausted is a slug whose MaxSlugTries forms UniqueSlug
 	// tried were all taken.
@@ -33,7 +34,8 @@ type Slug struct {
 
 // ParseSlug returns the slug a writer typed as s, as render.Slugify
 // spells it. It returns ErrSlugEmpty when nothing is left, and
-// ErrSlugReserved when what is left is one of ReservedRoutes.
+// ErrSlugReserved when what is left is one of ReservedRoutes or
+// RootRoutes.
 func ParseSlug(s string) (Slug, error) {
 	t := render.Slugify(s, MaxSlugRunes)
 	switch {
@@ -48,8 +50,8 @@ func ParseSlug(s string) (Slug, error) {
 // SlugFrom returns the slug a post with no slug of its own starts from:
 // its title's, or, when that has no letters or digits, the slug of the
 // first SlugWords words of summary, the start of its text. It returns
-// false when neither has any. The slug may be one of ReservedRoutes:
-// UniqueSlug then gives the post another.
+// false when neither has any. The slug may be one of ReservedRoutes or
+// RootRoutes: UniqueSlug then gives the post another.
 func SlugFrom(title Title, summary string) (Slug, bool) {
 	if t := render.Slugify(title.String(), MaxSlugRunes); t != "" {
 		return Slug{text: t}, true
@@ -71,11 +73,11 @@ func FallbackSlug(id account.PublicID) Slug {
 }
 
 // UniqueSlug returns the first of base, base-2, base-3 and so on, up to
-// MaxSlugTries of them, that is not one of ReservedRoutes and that taken
-// says is free. To keep each within MaxSlugRunes characters, base is cut
-// as render.Slugify cuts it, before the suffix. It returns the error
-// taken returns, as it is; ErrSlugsExhausted when every one tried is
-// taken; and ErrSlugEmpty for no base.
+// MaxSlugTries of them, that is not one of ReservedRoutes or RootRoutes
+// and that taken says is free. To keep each within MaxSlugRunes
+// characters, base is cut as render.Slugify cuts it, before the suffix.
+// It returns the error taken returns, as it is; ErrSlugsExhausted when
+// every one tried is taken; and ErrSlugEmpty for no base.
 func UniqueSlug(base Slug, taken func(Slug) (bool, error)) (Slug, error) {
 	if base.text == "" {
 		return Slug{}, ErrSlugEmpty

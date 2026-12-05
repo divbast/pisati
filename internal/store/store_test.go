@@ -21,6 +21,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // stateDir returns dir as a state directory, failing the test unless it is
@@ -285,6 +286,7 @@ func overwrite(t *testing.T, path string, from int, b byte) {
 }
 
 func TestCheckReadsTheFiles(t *testing.T) {
+	testtier.Slow(t)
 	t.Run("a database just migrated", func(t *testing.T) {
 		if err := migratedStore(t, dbPath(t)).Check(t.Context(), within); err != nil {
 			t.Errorf("Check: %v", err)
@@ -669,6 +671,7 @@ func TestAcquireLockKeepsThePathError(t *testing.T) {
 // failed. It runs in real time: the wait is in SQLite's file locking,
 // which a synctest bubble cannot see.
 func TestLockWaitCutShortIsTheStop(t *testing.T) {
+	testtier.Slow(t)
 	// cutShort runs call with a context it ends 200 ms on, while another
 	// connection to the database at path, which runs stmts first, holds
 	// a lock that call must wait for, and fails the test unless call

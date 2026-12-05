@@ -26,10 +26,11 @@ import (
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // newestVersion is the version of Pisati's newest migration.
-const newestVersion store.SchemaVersion = 3
+const newestVersion store.SchemaVersion = 4
 
 // newestJobsVersion is the version of the newest of River's migrations,
 // which make the job tables: River v0.51.2's.
@@ -146,6 +147,7 @@ func schemaOf(t *testing.T, s *store.Store) []string {
 }
 
 func TestMigrateFreshThenNoop(t *testing.T) {
+	testtier.Slow(t)
 	path := dbPath(t)
 	s := openStore(t, path)
 	lock := lockOn(t, filepath.Dir(path))
@@ -234,6 +236,30 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"share_links":                  "strict table",
 		"share_links_by_expiry":        "index",
 		"embed_hosts":                  "strict table",
+		"blogs_by_visibility":          "index",
+		"blog_unlocks":                 "strict table",
+		"blog_unlocks_by_blog":         "index",
+		"blog_unlocks_by_expiry":       "index",
+		"search_docs":                  "strict table",
+		"search_docs_by_blog":          "index",
+		"search_docs_ai":               "trigger",
+		"search_docs_ad":               "trigger",
+		"search_docs_au":               "trigger",
+		"search_words":                 "table",
+		"search_words_data":            "table",
+		"search_words_idx":             "table",
+		"search_words_docsize":         "table",
+		"search_words_config":          "table",
+		"search_trigram":               "table",
+		"search_trigram_data":          "table",
+		"search_trigram_idx":           "table",
+		"search_trigram_docsize":       "table",
+		"search_trigram_config":        "table",
+		"search_state":                 "strict table",
+		"post_tags_by_key":             "index",
+		"posts_by_first_public":        "index",
+		"posts_by_blog_first_public":   "index",
+		"posts_by_blog_order":          "index",
 	}
 	if got := tables(t, s); !maps.Equal(got, want) {
 		t.Errorf("schema = %v, want %v", got, want)
@@ -303,6 +329,7 @@ func TestMigrateRefusesNewerRiverSchema(t *testing.T) {
 }
 
 func TestMigrateRefusesNewerSchema(t *testing.T) {
+	testtier.Slow(t)
 	path := dbPath(t)
 	lock := lockOn(t, filepath.Dir(path))
 	ctx := t.Context()
@@ -507,10 +534,11 @@ func cssRow(blog int64) row {
 }
 
 func TestMigrateToBlogs(t *testing.T) {
+	testtier.Slow(t)
 	path := dbPath(t)
 	s := openStore(t, path)
-	if from, to, err := migrate(t, s, path); err != nil || from != 0 || to != 3 {
-		t.Fatalf("Migrate = %d, %d, %v; want 0, 3, nil", from, to, err)
+	if from, to, err := migrate(t, s, path); err != nil || from != 0 || to != newestVersion {
+		t.Fatalf("Migrate = %d, %d, %v; want 0, %d, nil", from, to, err, newestVersion)
 	}
 
 	t.Run("the site's blog settings start as the defaults", func(t *testing.T) {
@@ -1004,8 +1032,8 @@ func TestMigrateKeepsTheSecurityLog(t *testing.T) {
 	}
 
 	s := openStore(t, path)
-	if from, to, err := s.Migrate(ctx, lock); err != nil || from != 2 || to != 3 {
-		t.Fatalf("Migrate = %d, %d, %v; want 2, 3, nil", from, to, err)
+	if from, to, err := s.Migrate(ctx, lock); err != nil || from != 2 || to != newestVersion {
+		t.Fatalf("Migrate = %d, %d, %v; want 2, %d, nil", from, to, err, newestVersion)
 	}
 	if got := events(s); !slices.Equal(got, wantEvents) {
 		t.Errorf("the events after the migration:\n%q\nwant\n%q", got, wantEvents)
@@ -1185,6 +1213,148 @@ func TestBlogQueriesDecide(t *testing.T) {
 			got, err := q.SlugTaken(ctx, storedb.SlugTakenParams{BlogID: 1, Slug: "post-one", PostID: c.post})
 			if err != nil || got != c.taken {
 				t.Errorf("SlugTaken for post %d = %d, %v; want %d", c.post, got, err, c.taken)
+			}
+		}
+	})
+}
+
+// TestMigrateTo4: stage 3's migration gives the site and each blog their
+// reading settings, at their defaults and checked against their sets;
+// keeps the unlocks of password blogs and the search documents with their
+// blogs and posts; starts the search state at no version; and adds the
+// indexes the reading pages walk.
+func TestMigrateTo4(t *testing.T) {
+	testtier.Slow(t)
+	path := dbPath(t)
+	s := openStore(t, path)
+	if from, to, err := migrate(t, s, path); err != nil || from != 0 || to != 4 {
+		t.Fatalf("Migrate = %d, %d, %v; want 0, 4, nil", from, to, err)
+	}
+	refused := func(t *testing.T, statements ...string) {
+		t.Helper()
+		for _, bad := range statements {
+			if _, err := s.DB().ExecContext(t.Context(), bad); err == nil {
+				t.Errorf("%s: stored", bad)
+			}
+		}
+	}
+
+	t.Run("the site's reading settings start as the defaults", func(t *testing.T) {
+		ctx := t.Context()
+		var name, description string
+		var reader, chorus, membersOnly, changed int
+		if err := s.DB().QueryRowContext(ctx, `SELECT site_name, site_description, reader, chorus, members_only, changed_at
+			FROM site_settings WHERE id = 1`).Scan(&name, &description, &reader, &chorus, &membersOnly, &changed); err != nil {
+			t.Fatal(err)
+		}
+		if name != "Pisati" || description != "" || reader != 0 || chorus != 0 || membersOnly != 0 || changed != 0 {
+			t.Errorf("settings = %q, %q, %d, %d, %d, %d; want Pisati, none, 0, 0, 0, 0", name, description, reader, chorus,
+				membersOnly, changed)
+		}
+		refused(t, `UPDATE site_settings SET reader = 2`, `UPDATE site_settings SET chorus = -1`,
+			`UPDATE site_settings SET members_only = 2`, `UPDATE site_settings SET site_name = NULL`)
+		exec(t, s, `UPDATE site_settings SET reader = 1, chorus = 1, members_only = 1, changed_at = 5`)
+	})
+
+	if err := insertUser(t, s, 1, "alice", "user"); err != nil {
+		t.Fatal(err)
+	}
+	mustInsert(t, s, "blogs", blogRow(1, 1, "notes"))
+	mustInsert(t, s, "posts", postRow(1, 1, "first"))
+
+	t.Run("a blog's feed carries whole posts, until told otherwise", func(t *testing.T) {
+		ctx := t.Context()
+		var content string
+		var changed int
+		if err := s.DB().QueryRowContext(ctx, `SELECT feed_content, changed_at FROM blogs WHERE id = 1`).
+			Scan(&content, &changed); err != nil {
+			t.Fatal(err)
+		}
+		if content != "full" || changed != 0 {
+			t.Errorf("feed_content, changed_at = %s, %d; want full, 0", content, changed)
+		}
+		refused(t, `UPDATE blogs SET feed_content = 'summary' WHERE id = 1`)
+		exec(t, s, `UPDATE blogs SET feed_content = 'excerpt' WHERE id = 1`)
+	})
+
+	t.Run("an unlock is a hash of 32 bytes, for one blog", func(t *testing.T) {
+		refused(t,
+			`INSERT INTO blog_unlocks (token_hash, blog_id, created_at, expires_at) VALUES (x'00', 1, 1, 2)`,
+			`INSERT INTO blog_unlocks (token_hash, blog_id, created_at, expires_at) VALUES (zeroblob(32), 99, 1, 2)`)
+		exec(t, s, `INSERT INTO blog_unlocks (token_hash, blog_id, created_at, expires_at) VALUES (zeroblob(32), 1, 1, 2)`)
+		refused(t, `INSERT INTO blog_unlocks (token_hash, blog_id, created_at, expires_at) VALUES (zeroblob(32), 1, 3, 4)`)
+	})
+
+	t.Run("a post has one document for each audience", func(t *testing.T) {
+		refused(t,
+			`INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body) VALUES (1, 1, 'reader', '', '', '')`,
+			`INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body) VALUES (99, 1, 'public', '', '', '')`,
+			`INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body) VALUES (1, 1, 'public', NULL, '', '')`)
+		exec(t, s, `INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body) VALUES (1, 1, 'public', '', '', '')`)
+		exec(t, s, `INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body) VALUES (1, 1, 'writer', '', '', '')`)
+		refused(t, `INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body) VALUES (1, 1, 'public', '', '', '')`)
+	})
+
+	t.Run("the search state is one row, at no version", func(t *testing.T) {
+		ctx := t.Context()
+		var tokenizer, text int
+		if err := s.DB().QueryRowContext(ctx, `SELECT tokenizer_version, text_version FROM search_state WHERE id = 1`).
+			Scan(&tokenizer, &text); err != nil {
+			t.Fatal(err)
+		}
+		if tokenizer != 0 || text != 0 {
+			t.Errorf("search_state = %d, %d; want 0, 0", tokenizer, text)
+		}
+		refused(t, `INSERT INTO search_state (id, tokenizer_version, text_version) VALUES (2, 0, 0)`)
+	})
+
+	t.Run("the reading pages' walks lead an index", func(t *testing.T) {
+		for _, c := range []struct{ table, column string }{
+			{"blogs", "visibility"},
+			{"blog_unlocks", "blog_id"},
+			{"blog_unlocks", "expires_at"},
+			{"search_docs", "blog_id"},
+			{"post_tags", "tag_key"},
+			{"posts", "first_public_at"},
+		} {
+			if !leadingIndex(t, s, c.table, c.column) {
+				t.Errorf("no index of %s starts with %s", c.table, c.column)
+			}
+		}
+	})
+
+	t.Run("a post sits in its blog's order by the writer's date, else its first public time", func(t *testing.T) {
+		exec(t, s, `UPDATE posts SET state = 'published', first_public_at = 7 WHERE id = 1`)
+		if n := countRows(t, s, `SELECT ordered_at FROM posts WHERE id = 1`); n != 7 {
+			t.Errorf("ordered_at with no writer's date = %d, want 7", n)
+		}
+		exec(t, s, `UPDATE posts SET writer_date = 3 WHERE id = 1`)
+		if n := countRows(t, s, `SELECT ordered_at FROM posts WHERE id = 1`); n != 3 {
+			t.Errorf("ordered_at with a writer's date = %d, want 3", n)
+		}
+		refused(t, `UPDATE posts SET ordered_at = 9 WHERE id = 1`)
+		var cols string
+		if err := s.DB().QueryRowContext(t.Context(), `SELECT group_concat(name, ' ') FROM
+			(SELECT name FROM pragma_index_info('posts_by_blog_order') ORDER BY seqno)`).Scan(&cols); err != nil {
+			t.Fatal(err)
+		}
+		if cols != "blog_id kind state ordered_at id" {
+			t.Errorf("the index that walks a blog's order holds %q, want blog_id kind state ordered_at id", cols)
+		}
+	})
+
+	t.Run("a revision's render was drawn at its save until drawn again", func(t *testing.T) {
+		mustInsert(t, s, "revisions", revisionRow(1, 1, "public"))
+		if n := countRows(t, s, `SELECT rendered_at FROM revisions WHERE post_id = 1`); n != 0 {
+			t.Errorf("rendered_at = %d, want 0", n)
+		}
+	})
+
+	t.Run("deleting the blog deletes its unlocks and documents", func(t *testing.T) {
+		exec(t, s, `DELETE FROM blogs WHERE id = 1`)
+		for _, table := range []string{"blog_unlocks", "search_docs"} {
+			if n := countRows(t, s, `SELECT count(*) FROM `+table); n != 0 {
+				t.Errorf("%s holds %d rows of the deleted blog, want 0", table, n)
 			}
 		}
 	})

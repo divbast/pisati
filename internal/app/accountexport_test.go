@@ -21,6 +21,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // exportReadme is the README the tests give an export, as web gives it
@@ -478,6 +479,7 @@ func TestExportRefusesAnUnreadableEventTheChainVouchesFor(t *testing.T) {
 // table cannot be read, is an error, and records no exported event: its
 // transaction leaves nothing behind.
 func TestExportFailsWhole(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	for _, table := range []string{"passkeys", "invites", "oidc_identities", "sessions"} {
 		t.Run(table, func(t *testing.T) {
