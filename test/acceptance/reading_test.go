@@ -361,7 +361,7 @@ func TestPrivateBlogIsMissingInTheImage(t *testing.T) {
 // out, and reads the blog as missing there once it is private. Reads from
 // inside compare status and body only, as the probe gives no headers. That
 // the app never tried to reach out is shown by its log, which holds no
-// warning, no error and no word of a failed lookup or connection, and by
+// warning, no error and no phrase of a failed lookup or connection, and by
 // the probe's reading of its sockets: it listens on its two ports and
 // holds no UDP socket. The harness cannot read outbound sockets, which a
 // refused connect leaves none of. The writer works in a
@@ -432,13 +432,30 @@ func checkReaderPages(ctx context.Context, tb testing.TB, get fetcher) {
 	}
 }
 
-// dialled are the words a log holds of a lookup or a connection that did
-// not go out, in lower case.
-var dialled = []string{"dial", "resolve", "lookup", "timeout", "no such host", "network is unreachable"}
+// dialled are the phrases Go's resolver and dialer write of a lookup or a
+// connection that did not go out, in lower case: whole phrases, not bare
+// words such as timeout, which an ordinary record, as one naming the
+// settings, holds too.
+var dialled = []string{
+	"dial tcp", "dial udp", "no such host", "server misbehaving", "network is unreachable", "i/o timeout",
+	"connection refused",
+}
+
+// dialledIn returns each of dialled that logs holds, in any case.
+func dialledIn(logs string) []string {
+	lower := strings.ToLower(logs)
+	var out []string
+	for _, word := range dialled {
+		if strings.Contains(lower, word) {
+			out = append(out, word)
+		}
+	}
+	return out
+}
 
 // checkStayedIn checks, after the reads, that the app did not try to reach
 // out and degrade: its whole log holds no warning or error record and
-// none of the words of a failed connection, and the probe finds no socket
+// none of the phrases of a failed connection, and the probe finds no socket
 // it holds but the two it listens on and no UDP socket. The harness has no
 // way to read a container's outbound sockets, which a failed connect
 // leaves none of, so the log is what shows an attempt.
@@ -453,9 +470,8 @@ func checkStayedIn(ctx context.Context, tb testing.TB, checks *harness.Checks, c
 	for _, level := range []string{"WARN", "ERROR"} {
 		harness.Lacks(tb, "the offline container's log holds no "+level+" record", `"level":"`+level+`"`, logs)
 	}
-	lower := strings.ToLower(logs)
-	for _, word := range dialled {
-		harness.Lacks(tb, "the offline container's log never says "+word, word, lower)
+	for _, word := range dialledIn(logs) {
+		harness.Lacks(tb, "the offline container's log never says "+word, word, strings.ToLower(logs))
 	}
 	records, err := p.Run(ctx, "assert-listeners", strconv.Itoa(appPort), strconv.Itoa(healthPort))
 	if err != nil {
