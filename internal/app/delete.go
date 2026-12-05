@@ -72,8 +72,10 @@ var (
 // database then knows as sessions that ended, its flows, notices and
 // security log with its chain, the invites it made, whose accounts keep
 // theirs, and its blogs, with their CSS, posts, revisions, working
-// renders, slugs, tags and share links); and its username and its blogs'
-// names, kept as tombstones, so that no account or blog takes them again. Once it commits, the operator's log gets one record,
+// renders, slugs, tags and share links); its username and its blogs'
+// names, kept as tombstones, so that no account or blog takes them again;
+// and the time the site's pages changed, as its blogs leave the reader
+// and the sitemap. Once it commits, the operator's log gets one record,
 // at info, naming the account by its public ID and who asked, never by
 // its username. It returns:
 //   - for a *DeleteBySession, sensitive's errors, and *Unauthenticated for
@@ -182,6 +184,11 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 		case n != 1:
 			return fmt.Errorf("deleting the account %d, which the transaction read, deleted %d rows of users, not 1, %s",
 				acct.ID, n, bug)
+		}
+		// Its blogs leave the reader and the sitemap, which no post's time
+		// left there shows.
+		if err := siteChanged(ctx, q, a.clock()); err != nil {
+			return err
 		}
 		// The federated Delete that tells other servers the account is
 		// gone joins this transaction, as a job, once Pisati federates.

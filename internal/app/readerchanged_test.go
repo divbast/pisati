@@ -13,8 +13,8 @@ import (
 )
 
 // TestReaderModifiedNeverMovesBack: when a blog leaves the reader, as it
-// turns private or its writer is turned off, or comes back, as its
-// writer is turned on again, the reader's page, the reader's feed and the
+// turns private or its writer is turned off or deleted, or comes back,
+// as its writer is turned on again, the reader's page, the reader's feed and the
 // sitemap each say they changed then, never at an older time from the
 // posts left.
 func TestReaderModifiedNeverMovesBack(t *testing.T) {
@@ -45,6 +45,11 @@ func TestReaderModifiedNeverMovesBack(t *testing.T) {
 		{"ann turned on again", func() {
 			if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, ann.acct.Username); err != nil {
 				t.Fatalf("Enable: %v", err)
+			}
+		}},
+		{"ann deleted", func() {
+			if err := w.accounts.Delete(t.Context(), &app.DeleteByOperator{Username: ann.acct.Username}); err != nil {
+				t.Fatalf("Delete: %v", err)
 			}
 		}},
 	}

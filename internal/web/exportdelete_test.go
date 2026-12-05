@@ -629,6 +629,27 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 					t.Errorf("the tombstones are %v, want %v among them", after, n)
 				}
 			}
+		case name == "site_settings":
+			// Only when the site's pages changed moves, as alice's blogs
+			// left the reader and the sitemap.
+			if len(after) != 1 || len(before[name]) != 1 {
+				t.Fatalf("site_settings holds %d rows after and %d before, want 1", len(after), len(before[name]))
+			}
+			was, now := maps.Clone(before[name][0]), maps.Clone(after[0])
+			wasAt, okWas := was["changed_at"].(int64)
+			nowAt, okNow := now["changed_at"].(int64)
+			if !okWas || !okNow {
+				t.Fatalf("site_settings' changed_at is %T before and %T after, want integers", was["changed_at"],
+					now["changed_at"])
+			}
+			if nowAt < wasAt {
+				t.Errorf("the deletion moved the site's changed_at back, from %d to %d", wasAt, nowAt)
+			}
+			delete(was, "changed_at")
+			delete(now, "changed_at")
+			if was.key() != now.key() {
+				t.Errorf("the deletion changed site_settings beyond its changed_at:\n%v\nwant:\n%v", now, was)
+			}
 		case name == "ended_sessions":
 			if len(after) != len(before[name])+len(aliceHashes) {
 				t.Errorf("%d ended sessions, want the %d before and alice's %d", len(after), len(before[name]),
