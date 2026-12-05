@@ -39,13 +39,15 @@ templ blogPostPage(l msg.Lang, f frameView, v postView, nav postNavView) {
 				if nav.previous.href != "" {
 					<a class="post-nav-previous" rel="prev" href={ templ.SafeURL(nav.previous.href) }>
 						<span>{ msg.PreviousInNovel(l) }</span>
-						{ " " + nav.previous.title }
+						{ " " }
+						@titleText(nav.previous)
 					</a>
 				}
 				if nav.next.href != "" {
 					<a class="post-nav-next" rel="next" href={ templ.SafeURL(nav.next.href) }>
 						<span>{ msg.NextInNovel(l) }</span>
-						{ " " + nav.next.title }
+						{ " " }
+						@titleText(nav.next)
 					</a>
 				}
 			</nav>
@@ -65,7 +67,7 @@ templ blogArchive(l msg.Lang, f frameView, years []archiveYearView, pg pagingVie
 					<ol class="archive-list">
 						for _, i := range y.items {
 							<li>
-								<a href={ templ.SafeURL(i.href) }>{ i.title }</a>
+								@titleLink(i.menuItem)
 								{ " " }
 								<time datetime={ i.datetime }>{ i.date }</time>
 							</li>
@@ -101,5 +103,15 @@ templ paging(l msg.Lang, pg pagingView) {
 				<a class="paging-older" rel={ pg.olderRel } href={ templ.SafeURL(pg.older) }>{ msg.OlderPosts(l) }</a>
 			}
 		</nav>
+	}
+}
+
+// titleText is a post's title inside a longer link, set apart in a bdi,
+// in the post's language and direction when the title is its own.
+templ titleText(m menuItem) {
+	if m.lang != "" {
+		<bdi lang={ m.lang } dir={ m.dir }>{ m.title }</bdi>
+	} else {
+		<bdi>{ m.title }</bdi>
 	}
 }

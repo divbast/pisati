@@ -338,7 +338,11 @@ func menuOf(ctx context.Context, q *storedb.Queries, id int64) ([]MenuPage, time
 		if err != nil {
 			return nil, time.Time{}, fmt.Errorf("a page's slug in the database: %w", err)
 		}
-		menu = append(menu, MenuPage{Title: titleOr(m.Title, m.DisplayTitle), Slug: slug})
+		dir, ok := render.ParseDir(m.Dir)
+		if !ok {
+			return nil, time.Time{}, fmt.Errorf("a page's direction in the database, %q, is not one", m.Dir)
+		}
+		menu = append(menu, MenuPage{Title: titleOr(m.Title, m.DisplayTitle), Slug: slug, Lang: m.Lang, Dir: dir})
 		changed = latest(changed, millisUTC(m.SavedAt), millisUTC(m.RenderedAt))
 	}
 	return menu, changed, nil
@@ -603,7 +607,8 @@ func (r *Reading) neighbour(ctx, limit context.Context, f *readerFrame, rows []p
 	if err != nil {
 		return Neighbour{}, err
 	}
-	return Neighbour{Title: titleOr(posts[0].Title, posts[0].Render.DisplayTitle), Slug: posts[0].Slug}, nil
+	n := posts[0]
+	return Neighbour{Title: titleOr(n.Title, n.Render.DisplayTitle), Slug: n.Slug, Lang: n.Lang, Dir: n.Dir}, nil
 }
 
 // Archive returns the page p of the blog named b's archive, for a: its

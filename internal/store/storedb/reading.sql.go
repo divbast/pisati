@@ -11,7 +11,7 @@ import (
 )
 
 const menuOfBlog = `-- name: MenuOfBlog :many
-SELECT p.slug, p.menu_place, r.title, r.display_title, r.saved_at, r.rendered_at
+SELECT p.slug, p.menu_place, r.title, r.display_title, r.lang, r.dir, r.saved_at, r.rendered_at
 FROM posts AS p
 CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
 WHERE p.blog_id = ?1 AND p.state = 'published' AND p.kind = 'page'
@@ -29,14 +29,17 @@ type MenuOfBlogRow struct {
 	MenuPlace    sql.NullInt64
 	Title        string
 	DisplayTitle string
+	Lang         string
+	Dir          string
 	SavedAt      int64
 	RenderedAt   int64
 }
 
 // MenuOfBlog returns at most most of the published pages of the blog
 // blog_id, as its menu shows them, in the order of their places in it:
-// each one's slug, place, and the title and display title of its public
-// revision, and when that was saved and its render last drawn again.
+// each one's slug, place, and the title, display title, language and
+// direction of its public revision, and when that was saved and its
+// render last drawn again.
 func (q *Queries) MenuOfBlog(ctx context.Context, arg MenuOfBlogParams) ([]MenuOfBlogRow, error) {
 	rows, err := q.db.QueryContext(ctx, menuOfBlog, arg.BlogID, arg.Most)
 	if err != nil {
@@ -51,6 +54,8 @@ func (q *Queries) MenuOfBlog(ctx context.Context, arg MenuOfBlogParams) ([]MenuO
 			&i.MenuPlace,
 			&i.Title,
 			&i.DisplayTitle,
+			&i.Lang,
+			&i.Dir,
 			&i.SavedAt,
 			&i.RenderedAt,
 		); err != nil {
@@ -68,8 +73,8 @@ func (q *Queries) MenuOfBlog(ctx context.Context, arg MenuOfBlogParams) ([]MenuO
 }
 
 const newestArchiveOfBlog = `-- name: NewestArchiveOfBlog :many
-SELECT p.id, p.slug, p.writer_date, p.first_public_at, r.id AS revision_id, r.title, r.display_title, r.saved_at,
-    r.rendered_at, r.renderer_version, r.rendered_role, r.render_stamp
+SELECT p.id, p.slug, p.writer_date, p.first_public_at, r.id AS revision_id, r.title, r.display_title, r.lang, r.dir,
+    r.saved_at, r.rendered_at, r.renderer_version, r.rendered_role, r.render_stamp
 FROM posts AS p
 CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
 WHERE p.blog_id = ?1 AND p.kind = 'post' AND p.state = 'published'
@@ -91,6 +96,8 @@ type NewestArchiveOfBlogRow struct {
 	RevisionID      int64
 	Title           string
 	DisplayTitle    string
+	Lang            string
+	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
 	RendererVersion int64
@@ -101,8 +108,8 @@ type NewestArchiveOfBlogRow struct {
 // NewestArchiveOfBlog returns at most most of the published posts, not
 // pages, of the blog blog_id, after the first skip, the newest in the
 // blog's order first, as its archive lists them: each one's slug and
-// dates, and its public revision's title, display title, times, and what
-// made its render.
+// dates, and its public revision's title, display title, language and
+// direction, times, and what made its render.
 func (q *Queries) NewestArchiveOfBlog(ctx context.Context, arg NewestArchiveOfBlogParams) ([]NewestArchiveOfBlogRow, error) {
 	rows, err := q.db.QueryContext(ctx, newestArchiveOfBlog, arg.BlogID, arg.Skip, arg.Most)
 	if err != nil {
@@ -120,6 +127,8 @@ func (q *Queries) NewestArchiveOfBlog(ctx context.Context, arg NewestArchiveOfBl
 			&i.RevisionID,
 			&i.Title,
 			&i.DisplayTitle,
+			&i.Lang,
+			&i.Dir,
 			&i.SavedAt,
 			&i.RenderedAt,
 			&i.RendererVersion,
@@ -356,8 +365,8 @@ func (q *Queries) NewestTaggedPosts(ctx context.Context, arg NewestTaggedPostsPa
 }
 
 const oldestArchiveOfBlog = `-- name: OldestArchiveOfBlog :many
-SELECT p.id, p.slug, p.writer_date, p.first_public_at, r.id AS revision_id, r.title, r.display_title, r.saved_at,
-    r.rendered_at, r.renderer_version, r.rendered_role, r.render_stamp
+SELECT p.id, p.slug, p.writer_date, p.first_public_at, r.id AS revision_id, r.title, r.display_title, r.lang, r.dir,
+    r.saved_at, r.rendered_at, r.renderer_version, r.rendered_role, r.render_stamp
 FROM posts AS p
 CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
 WHERE p.blog_id = ?1 AND p.kind = 'post' AND p.state = 'published'
@@ -379,6 +388,8 @@ type OldestArchiveOfBlogRow struct {
 	RevisionID      int64
 	Title           string
 	DisplayTitle    string
+	Lang            string
+	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
 	RendererVersion int64
@@ -405,6 +416,8 @@ func (q *Queries) OldestArchiveOfBlog(ctx context.Context, arg OldestArchiveOfBl
 			&i.RevisionID,
 			&i.Title,
 			&i.DisplayTitle,
+			&i.Lang,
+			&i.Dir,
 			&i.SavedAt,
 			&i.RenderedAt,
 			&i.RendererVersion,

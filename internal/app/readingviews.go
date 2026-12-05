@@ -136,11 +136,14 @@ type PostPage struct {
 }
 
 // Neighbour is the post before or after another in a novel: its title,
-// its own or else its display title, and its slug. The zero Neighbour is
-// none.
+// its own or else its display title, its slug, and the language and
+// direction of its public revision, which its title is written in. The
+// zero Neighbour is none.
 type Neighbour struct {
 	Title string
 	Slug  post.Slug
+	Lang  string
+	Dir   render.Dir
 }
 
 // ArchivePage is a page of a blog's archive: its posts by year, in the
@@ -160,10 +163,13 @@ type ArchiveYear struct {
 }
 
 // ArchiveItem is a post as an archive lists it: its title, its own or else
-// its display title, its slug, and its date, the writer's or else when it
-// first went public, in the blog's time zone.
+// its display title, its slug, the language and direction of its public
+// revision, which its title is written in, and its date, the writer's or
+// else when it first went public, in the blog's time zone.
 type ArchiveItem struct {
 	Title string
 	Slug  post.Slug
+	Lang  string
+	Dir   render.Dir
 	Date  time.Time
 }

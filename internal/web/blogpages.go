@@ -53,7 +53,7 @@ const (
 // menuItem is a page in a blog's menu, and tagItem a post's tag: what a
 // link shows, and where it goes.
 type (
-	menuItem struct{ title, href string }
+	menuItem struct{ title, href, lang, dir string }
 	tagItem  struct{ written, href string }
 )
 
@@ -76,13 +76,20 @@ func (s *Site) frameViewOf(r *http.Request, bp app.BlogPage, how frameTitle) fra
 		f.scheme = b.Settings.Look.Scheme.String()
 	}
 	for _, m := range bp.Menu {
-		title := m.Title
-		if title == "" {
-			title = msg.Untitled(l)
-		}
-		f.menu = append(f.menu, menuItem{title: title, href: address.Path(s.mode, address.Post{Blog: b.Name, Slug: m.Slug})})
+		f.menu = append(f.menu, titledItem(l, m.Title, m.Lang, m.Dir,
+			address.Path(s.mode, address.Post{Blog: b.Name, Slug: m.Slug})))
 	}
 	return f
+}
+
+// titledItem returns the link to href named title, a post's, in the
+// post's language lang and direction dir; an untitled post's link is the
+// site's word for it, in the page's language, with neither.
+func titledItem(l msg.Lang, title, lang string, dir render.Dir, href string) menuItem {
+	if title == "" {
+		return menuItem{title: msg.Untitled(l), href: href}
+	}
+	return menuItem{title: title, href: href, lang: lang, dir: dir.String()}
 }
 
 // tagItems returns the tags written, of a post in the blog named b, each
@@ -231,7 +238,8 @@ type (
 		items []archiveItemView
 	}
 	archiveItemView struct {
-		title, href, date, datetime string
+		menuItem
+		date, datetime string
 	}
 )
 
@@ -243,13 +251,9 @@ func (s *Site) archiveViews(b blog.Name, years []app.ArchiveYear) []archiveYearV
 	for _, y := range years {
 		yv := archiveYearView{year: strconv.Itoa(y.Year)}
 		for _, i := range y.Items {
-			title := i.Title
-			if title == "" {
-				title = msg.Untitled(l)
-			}
 			yv.items = append(yv.items, archiveItemView{
-				title: title, href: address.Path(s.mode, address.Post{Blog: b, Slug: i.Slug}),
-				date: msg.DateTimeIn(l, i.Date), datetime: i.Date.Format(time.RFC3339),
+				menuItem: titledItem(l, i.Title, i.Lang, i.Dir, address.Path(s.mode, address.Post{Blog: b, Slug: i.Slug})),
+				date:     msg.DateTimeIn(l, i.Date), datetime: i.Date.Format(time.RFC3339),
 			})
 		}
 		out = append(out, yv)

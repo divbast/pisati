@@ -116,6 +116,11 @@ type searchResultView struct {
 	kind, state         string
 	date, datetime      string
 	snippet             []search.Segment
+	// lang and dir are the post's, which its snippet is written in, and
+	// its title too when titled: an untitled post's title is the site's
+	// word for it, in the page's language.
+	lang, dir string
+	titled    bool
 }
 
 // searchPagingView is the links from a page of results to the pages
@@ -140,7 +145,9 @@ func searchViewOf(a searchAsked, res app.Results, action string, result func(app
 	default:
 		v.outcome = searchFound
 		for _, h := range res.Hits {
-			v.results = append(v.results, result(h))
+			rv := result(h)
+			rv.lang, rv.dir, rv.titled = h.Lang, h.Dir.String(), h.Title != ""
+			v.results = append(v.results, rv)
 		}
 		v.paging = searchPagingOf(action, res)
 	}

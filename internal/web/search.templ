@@ -47,7 +47,8 @@ templ blogSearchPage(l msg.Lang, f frameView, v searchView) {
 // that the search is too long or took too long, that nothing matches, or
 // the results under their heading, each its title linking to it, what it
 // is and where, its date, and its snippet with each matched part a mark,
-// the title and the snippet each taking the direction of its own text;
+// the title and the snippet each in the post's own language and
+// direction, as an untitled post's title, the page's word, is not;
 // then the links to the pages of results next to this one. The query is
 // set apart in a bdi, so that its direction cannot reorder the line.
 templ searchAnswer(l msg.Lang, v searchView) {
@@ -69,7 +70,13 @@ templ searchAnswer(l msg.Lang, v searchView) {
 			<ol class="search-results">
 				for _, r := range v.results {
 					<li class="search-result">
-						<h3><a href={ templ.SafeURL(r.href) } dir="auto">{ r.title }</a></h3>
+						<h3>
+							if r.titled {
+								<a href={ templ.SafeURL(r.href) } lang={ r.lang } dir={ r.dir }>{ r.title }</a>
+							} else {
+								<a href={ templ.SafeURL(r.href) }>{ r.title }</a>
+							}
+						</h3>
 						<p>
 							if r.blogHref != "" {
 								<a href={ templ.SafeURL(r.blogHref) }>{ r.blogTitle }</a>
@@ -89,7 +96,7 @@ templ searchAnswer(l msg.Lang, v searchView) {
 								<time datetime={ r.datetime }>{ r.date }</time>
 							}
 						</p>
-						<p class="search-snippet" dir="auto">
+						<p class="search-snippet" lang={ r.lang } dir={ r.dir }>
 							@snippet(r.snippet)
 						</p>
 					</li>

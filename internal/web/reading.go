@@ -279,11 +279,8 @@ func (s *Site) blogPost(w http.ResponseWriter, r *http.Request, a address.Post) 
 		if n.from == (app.Neighbour{}) {
 			continue
 		}
-		title := n.from.Title
-		if title == "" {
-			title = msg.Untitled(l)
-		}
-		*n.to = menuItem{title: title, href: address.Path(s.mode, address.Post{Blog: a.Blog, Slug: n.from.Slug})}
+		*n.to = titledItem(l, n.from.Title, n.from.Lang, n.from.Dir,
+			address.Path(s.mode, address.Post{Blog: a.Blog, Slug: n.from.Slug}))
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which renderReading passes; contextcheck reads the closures they are built from as functions that drop it
 	content := blogPostPage(l, s.frameViewOf(r, f.Blog, framePlain), s.postViewOf(f, p, postOwnPage), nav)

@@ -72,10 +72,14 @@ type BlogPage struct {
 }
 
 // MenuPage is a published page as its blog's menu shows it: its title,
-// its own or else its display title, "" for neither, and its slug.
+// its own or else its display title, "" for neither, its slug, and the
+// language and direction of its public revision, which its title is
+// written in.
 type MenuPage struct {
 	Title string
 	Slug  post.Slug
+	Lang  string
+	Dir   render.Dir
 }
 
 // PostRender is the render of a post as its page shows it: its HTML;

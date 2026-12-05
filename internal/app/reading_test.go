@@ -676,7 +676,8 @@ func TestNovelHasNeighbours(t *testing.T) {
 	_, two := w.publish(t, bw, dated("", "Second words", "2025-01-02T10:00"))
 	_, three := w.publish(t, bw, dated("Three", "Text", "2025-01-03T10:00"))
 	mid := w.postPage(t, stranger(), bw, two)
-	if mid.Previous != (app.Neighbour{Title: "One", Slug: one}) || mid.Next != (app.Neighbour{Title: "Three", Slug: three}) {
+	if mid.Previous != (app.Neighbour{Title: "One", Slug: one, Lang: "en", Dir: render.DirAuto}) ||
+		mid.Next != (app.Neighbour{Title: "Three", Slug: three, Lang: "en", Dir: render.DirAuto}) {
 		t.Errorf("the middle post's neighbours = %+v, %+v; want One and Three", mid.Previous, mid.Next)
 	}
 	first, last := w.postPage(t, stranger(), bw, one), w.postPage(t, stranger(), bw, three)

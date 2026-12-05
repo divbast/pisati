@@ -132,10 +132,10 @@ LIMIT 1;
 -- NewestArchiveOfBlog returns at most most of the published posts, not
 -- pages, of the blog blog_id, after the first skip, the newest in the
 -- blog's order first, as its archive lists them: each one's slug and
--- dates, and its public revision's title, display title, times, and what
--- made its render.
-SELECT p.id, p.slug, p.writer_date, p.first_public_at, r.id AS revision_id, r.title, r.display_title, r.saved_at,
-    r.rendered_at, r.renderer_version, r.rendered_role, r.render_stamp
+-- dates, and its public revision's title, display title, language and
+-- direction, times, and what made its render.
+SELECT p.id, p.slug, p.writer_date, p.first_public_at, r.id AS revision_id, r.title, r.display_title, r.lang, r.dir,
+    r.saved_at, r.rendered_at, r.renderer_version, r.rendered_role, r.render_stamp
 FROM posts AS p
 CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
 WHERE p.blog_id = sqlc.arg(blog_id) AND p.kind = 'post' AND p.state = 'published'
@@ -145,8 +145,8 @@ LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
 -- name: OldestArchiveOfBlog :many
 -- OldestArchiveOfBlog returns what NewestArchiveOfBlog does, the oldest
 -- in the blog's order first.
-SELECT p.id, p.slug, p.writer_date, p.first_public_at, r.id AS revision_id, r.title, r.display_title, r.saved_at,
-    r.rendered_at, r.renderer_version, r.rendered_role, r.render_stamp
+SELECT p.id, p.slug, p.writer_date, p.first_public_at, r.id AS revision_id, r.title, r.display_title, r.lang, r.dir,
+    r.saved_at, r.rendered_at, r.renderer_version, r.rendered_role, r.render_stamp
 FROM posts AS p
 CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
 WHERE p.blog_id = sqlc.arg(blog_id) AND p.kind = 'post' AND p.state = 'published'
@@ -156,9 +156,10 @@ LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
 -- name: MenuOfBlog :many
 -- MenuOfBlog returns at most most of the published pages of the blog
 -- blog_id, as its menu shows them, in the order of their places in it:
--- each one's slug, place, and the title and display title of its public
--- revision, and when that was saved and its render last drawn again.
-SELECT p.slug, p.menu_place, r.title, r.display_title, r.saved_at, r.rendered_at
+-- each one's slug, place, and the title, display title, language and
+-- direction of its public revision, and when that was saved and its
+-- render last drawn again.
+SELECT p.slug, p.menu_place, r.title, r.display_title, r.lang, r.dir, r.saved_at, r.rendered_at
 FROM posts AS p
 CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
 WHERE p.blog_id = sqlc.arg(blog_id) AND p.state = 'published' AND p.kind = 'page'

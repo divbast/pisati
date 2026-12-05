@@ -102,6 +102,8 @@ type archiveFields = struct {
 	RevisionID      int64
 	Title           string
 	DisplayTitle    string
+	Lang            string
+	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
 	RendererVersion int64
@@ -282,12 +284,16 @@ func (r *Reading) archiveYears(ctx, limit context.Context, f *readerFrame, rows 
 		if !row.FirstPublicAt.Valid {
 			return nil, errors.New("a published post in the database has no time it first went public")
 		}
+		dir, ok := render.ParseDir(row.Dir)
+		if !ok {
+			return nil, fmt.Errorf("a post's direction in the database, %q, is not one", row.Dir)
+		}
 		date := dateOf(row.WriterDate, millisUTC(row.FirstPublicAt.Int64), f.loc)
 		if len(years) == 0 || years[len(years)-1].Year != date.Year() {
 			years = append(years, ArchiveYear{Year: date.Year()})
 		}
 		last := &years[len(years)-1]
-		last.Items = append(last.Items, ArchiveItem{Title: title, Slug: slug, Date: date})
+		last.Items = append(last.Items, ArchiveItem{Title: title, Slug: slug, Lang: row.Lang, Dir: dir, Date: date})
 		f.Modified = latest(f.Modified, millisUTC(row.SavedAt), millisUTC(row.RenderedAt))
 	}
 	return years, nil

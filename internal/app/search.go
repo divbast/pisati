@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/search"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/store"
@@ -41,7 +42,10 @@ const searchPages = SearchDepth / SearchPageSize
 var ErrSearchSlow = errors.New("the search did not end in time")
 
 // Hit is a post a search found, as a page of results shows it: its
-// public ID; its blog's name and title; its slug, kind and state; its
+// public ID; its blog's name and title; its slug, kind and state; the
+// language and direction of what its document was written from, which
+// its title and snippet are in: its public revision's for a reader's
+// search, its working copy's for the writer's; its
 // title, its search document's own, which for a reader's search is its
 // public revision's title or else that revision's display title, "" for
 // none, and for the writer's is the working copy's title or else, as the
@@ -56,6 +60,8 @@ type Hit struct {
 	Slug      post.Slug
 	Kind      post.Kind
 	State     post.State
+	Lang      string
+	Dir       render.Dir
 	Title     string
 	Date      time.Time
 	Snippet   []search.Segment
@@ -427,6 +433,10 @@ func (s *Search) hitOf(aud audience, r storedb.SearchHitsOfRow, snippet string) 
 	if err != nil {
 		errs = append(errs, fmt.Errorf("its blog's name: %w", err))
 	}
+	dir, ok := render.ParseDir(r.Dir)
+	if !ok {
+		errs = append(errs, fmt.Errorf("its direction, %q, is not one", r.Dir))
+	}
 	loc, err := s.reading.zones(r.TimeZone)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("its blog's time zone, %q, cannot be loaded: %w", r.TimeZone, err))
@@ -436,7 +446,7 @@ func (s *Search) hitOf(aud audience, r storedb.SearchHitsOfRow, snippet string) 
 	}
 	hit := Hit{
 		Post: p.PublicID, Blog: name, BlogTitle: r.BlogTitle, Slug: p.Slug, Kind: p.Kind, State: p.State,
-		Title: r.Title, Snippet: search.Segments(snippet),
+		Lang: r.Lang, Dir: dir, Title: r.Title, Snippet: search.Segments(snippet),
 	}
 	if aud == audienceWriter {
 		hit.Title = titleOr(r.Title, r.NewestDisplayTitle)

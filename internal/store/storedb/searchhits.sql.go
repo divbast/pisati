@@ -16,6 +16,12 @@ SELECT p.id, p.public_id, p.kind, p.state, p.slug, p.writer_date, p.scheduled_at
     CAST(CASE WHEN d.audience = 'writer' THEN coalesce((
         SELECT n.display_title FROM revisions AS n WHERE n.post_id = p.id ORDER BY n.number DESC LIMIT 1
     ), '') ELSE '' END AS TEXT) AS newest_display_title,
+    CAST(CASE WHEN d.audience = 'writer' THEN p.lang ELSE coalesce((
+        SELECT pr.lang FROM revisions AS pr WHERE pr.post_id = p.id AND pr.role = 'public'
+    ), p.lang) END AS TEXT) AS lang,
+    CAST(CASE WHEN d.audience = 'writer' THEN p.dir ELSE coalesce((
+        SELECT pr.dir FROM revisions AS pr WHERE pr.post_id = p.id AND pr.role = 'public'
+    ), p.dir) END AS TEXT) AS dir,
     b.id AS blog_id, b.name AS blog_name, b.title AS blog_title, b.time_zone
 FROM search_docs AS d
 JOIN posts AS p ON p.id = d.post_id
@@ -39,6 +45,8 @@ type SearchHitsOfRow struct {
 	FirstPublicAt      sql.NullInt64
 	Title              string
 	NewestDisplayTitle string
+	Lang               string
+	Dir                string
 	BlogID             int64
 	BlogName           string
 	BlogTitle          string
@@ -50,7 +58,10 @@ type SearchHitsOfRow struct {
 // public ID, kind, state, slug and dates; the document's title; for the
 // writer's documents, the display title of the post's newest revision,
 // empty for none, and empty for the public ones, as a reader may never
-// have been shown it; and its blog's ID, name, title and time zone. A
+// have been shown it; the language and direction of what the document
+// was written from, the working copy's for the writer's and the public
+// revision's for the public ones; and its blog's ID, name, title and
+// time zone. A
 // post with no such document, as one deleted or unpublished since the
 // search, has no row.
 func (q *Queries) SearchHitsOf(ctx context.Context, arg SearchHitsOfParams) ([]SearchHitsOfRow, error) {
@@ -84,6 +95,8 @@ func (q *Queries) SearchHitsOf(ctx context.Context, arg SearchHitsOfParams) ([]S
 			&i.FirstPublicAt,
 			&i.Title,
 			&i.NewestDisplayTitle,
+			&i.Lang,
+			&i.Dir,
 			&i.BlogID,
 			&i.BlogName,
 			&i.BlogTitle,

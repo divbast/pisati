@@ -59,7 +59,9 @@ templ blogHeader(l msg.Lang, f frameView) {
 			<nav class="blog-menu">
 				<ul>
 					for _, m := range f.menu {
-						<li><a href={ templ.SafeURL(m.href) }>{ m.title }</a></li>
+						<li>
+							@titleLink(m)
+						</li>
 					}
 					if f.archive != "" {
 						<li><a href={ templ.SafeURL(f.archive) }>{ msg.ArchiveLink(l) }</a></li>
@@ -122,4 +124,14 @@ templ postArticle(l msg.Lang, v postView) {
 			</ul>
 		}
 	</article>
+}
+
+// titleLink is a link to a post named by its title, in the post's
+// language and direction when the title is its own.
+templ titleLink(m menuItem) {
+	if m.lang != "" {
+		<a href={ templ.SafeURL(m.href) } lang={ m.lang } dir={ m.dir }>{ m.title }</a>
+	} else {
+		<a href={ templ.SafeURL(m.href) }>{ m.title }</a>
+	}
 }
