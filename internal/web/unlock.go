@@ -40,10 +40,10 @@ type unlockView struct {
 // blog's home for a blog the reader may read already; the sign-in page
 // on a members-only site for a visitor with no session; and the 404 page
 // for a blog that is missing, private, or not a password blog. No cache
-// keeps the form or the redirects. The 404 is the ordinary one, which a
-// cache may keep as it keeps any 404, on purpose: a private blog's answer
-// is then the same as a missing blog's, so it does not say the blog is
-// there.
+// keeps the form or the redirects. The 404 is the ordinary one, on
+// purpose: a private blog's answer is then the same as a missing blog's,
+// so it does not say the blog is there. Like any 404, a cache may keep
+// it, but on a members-only site, where every 404 is private.
 func (s *Site) unlockForm(w http.ResponseWriter, r *http.Request, a address.Unlock) {
 	name, err := s.read.Unlock(r.Context(), s.asking(r, a.Blog), a.Blog)
 	if m, ok := errors.AsType[*app.Moved](err); ok {
