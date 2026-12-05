@@ -195,7 +195,10 @@ func TestSettingsSetSite(t *testing.T) {
 		`pisati: "two\nlines" is not a value of site-name. Give one line of 1 to 60 characters.`)
 	long := strings.Repeat("d", 201)
 	wantRefused(t, s.run(t, "settings", "set", "site-description", long),
-		`pisati: "`+long+`" is not a value of site-description. Give one line of at most 200 characters.`)
+		`pisati: "`+long[:80]+`…" is not a value of site-description. Give one line of at most 200 characters.`)
+	// A refused value is cut to 80 characters, never into a character.
+	wantRefused(t, s.run(t, "settings", "set", "site-name", strings.Repeat("é", 81)),
+		`pisati: "`+strings.Repeat("é", 80)+`…" is not a value of site-name. Give one line of 1 to 60 characters.`)
 	wantRefused(t, s.run(t, "settings", "set", "reader", "yes"), `pisati: "yes" is not a value of reader. Give on or off.`)
 	wantSaid(t, s.run(t, "settings", "show"), strings.Replace(starterShow, starterSite,
 		"site-name: Our notes\nsite-description: What we write\nreader: on\nchorus: on\nmembers-only: off\n", 1))

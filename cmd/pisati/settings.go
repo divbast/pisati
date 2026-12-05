@@ -271,6 +271,20 @@ func readSettings(ctx context.Context, settings *app.Settings) (siteValues, erro
 	return siteValues{accounts: accounts, blogs: blogs, site: own}, nil
 }
 
+// refusedRunes is the most characters of a refused value a refusal
+// repeats, so that a value pasted by mistake does not fill the screen.
+const refusedRunes = 80
+
+// cutRefused returns v cut to its first refusedRunes characters, with an
+// ellipsis after them, or v whole when it is no longer.
+func cutRefused(v string) string {
+	runes := []rune(v)
+	if len(runes) <= refusedRunes {
+		return v
+	}
+	return string(runes[:refusedRunes]) + "…"
+}
+
 // modeSetting is how pisati settings show names the site's mode, which
 // only the file or the environment sets.
 const modeSetting = "site.mode"
@@ -336,7 +350,8 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 		change := func(v *siteValues) error {
 			old = setting.get(*v)
 			if err := setting.set(v, c.Value); err != nil {
-				return fmt.Errorf("%s is not a value of %s. Give %s", setting.spell(c.Value), setting.name, setting.values)
+				return fmt.Errorf("%s is not a value of %s. Give %s", setting.spell(cutRefused(c.Value)), setting.name,
+					setting.values)
 			}
 			return nil
 		}
