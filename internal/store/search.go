@@ -20,10 +20,13 @@ import (
 // refuses them. Each is named as sqlc names a query, so that the plan
 // test reads them from this file as it reads the queries files.
 //
-// Every one binds, in order: the snippet's marks and its most tokens, the
-// MATCH text, what the query filters by, if anything, the three weights,
-// and the most hits. So the numbers are search's constants, and the SQL
-// holds none of them.
+// Every search binds, in order: the MATCH text, what the query filters
+// by, if anything, the three weights, and the most hits. So the numbers
+// are search's constants, and the SQL holds none of them. No search draws
+// a snippet: FTS5 draws one for every document a query matches, before
+// its LIMIT, so the snippets of the hits shown are drawn after, by the
+// two SnippetOf… queries, one document at a time. Each binds the
+// snippet's marks and its most tokens, the MATCH text and the document.
 //
 // Every one orders by score, then newest post first, then newest document:
 // hits that score the same come in one order, and a page cut from the
@@ -32,7 +35,7 @@ import (
 // order of their posts.
 const (
 	searchWordsInBlog = `-- name: SearchWordsInBlog :many
-SELECT d.post_id, d.audience, snippet(search_words, -1, ?, ?, '…', ?)
+SELECT d.post_id, d.id, d.audience
 FROM search_words
 JOIN search_docs AS d ON d.id = search_words.rowid
 WHERE search_words MATCH ? AND d.blog_id = ? AND d.audience = 'public'
@@ -40,7 +43,7 @@ ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchWordsListed = `-- name: SearchWordsListed :many
-SELECT d.post_id, d.audience, snippet(search_words, -1, ?, ?, '…', ?)
+SELECT d.post_id, d.id, d.audience
 FROM search_words
 JOIN search_docs AS d ON d.id = search_words.rowid
 JOIN blogs AS b ON b.id = d.blog_id
@@ -50,7 +53,7 @@ ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchWordsOwn = `-- name: SearchWordsOwn :many
-SELECT d.post_id, d.audience, snippet(search_words, -1, ?, ?, '…', ?)
+SELECT d.post_id, d.id, d.audience
 FROM search_words
 JOIN search_docs AS d ON d.id = search_words.rowid
 JOIN blogs AS b ON b.id = d.blog_id
@@ -59,7 +62,7 @@ ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchWordsEverything = `-- name: SearchWordsEverything :many
-SELECT d.post_id, d.audience, snippet(search_words, -1, ?, ?, '…', ?)
+SELECT d.post_id, d.id, d.audience
 FROM search_words
 JOIN search_docs AS d ON d.id = search_words.rowid
 WHERE search_words MATCH ?
@@ -67,7 +70,7 @@ ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchSubstringsInBlog = `-- name: SearchSubstringsInBlog :many
-SELECT d.post_id, d.audience, snippet(search_trigram, -1, ?, ?, '…', ?)
+SELECT d.post_id, d.id, d.audience
 FROM search_trigram
 JOIN search_docs AS d ON d.id = search_trigram.rowid
 WHERE search_trigram MATCH ? AND d.blog_id = ? AND d.audience = 'public'
@@ -75,7 +78,7 @@ ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchSubstringsListed = `-- name: SearchSubstringsListed :many
-SELECT d.post_id, d.audience, snippet(search_trigram, -1, ?, ?, '…', ?)
+SELECT d.post_id, d.id, d.audience
 FROM search_trigram
 JOIN search_docs AS d ON d.id = search_trigram.rowid
 JOIN blogs AS b ON b.id = d.blog_id
@@ -85,7 +88,7 @@ ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchSubstringsOwn = `-- name: SearchSubstringsOwn :many
-SELECT d.post_id, d.audience, snippet(search_trigram, -1, ?, ?, '…', ?)
+SELECT d.post_id, d.id, d.audience
 FROM search_trigram
 JOIN search_docs AS d ON d.id = search_trigram.rowid
 JOIN blogs AS b ON b.id = d.blog_id
@@ -94,21 +97,40 @@ ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
 	searchSubstringsEverything = `-- name: SearchSubstringsEverything :many
-SELECT d.post_id, d.audience, snippet(search_trigram, -1, ?, ?, '…', ?)
+SELECT d.post_id, d.id, d.audience
 FROM search_trigram
 JOIN search_docs AS d ON d.id = search_trigram.rowid
 WHERE search_trigram MATCH ?
 ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
+
+	snippetOfWords = `-- name: SnippetOfWords :one
+SELECT snippet(search_words, -1, ?, ?, '…', ?) FROM search_words WHERE search_words MATCH ? AND rowid = ?`
+
+	snippetOfSubstrings = `-- name: SnippetOfSubstrings :one
+SELECT snippet(search_trigram, -1, ?, ?, '…', ?) FROM search_trigram WHERE search_trigram MATCH ? AND rowid = ?`
 )
 
-// SearchHit is one document a search found: its post, its audience,
-// public or writer, and a snippet of its plain text in which each match
-// is between search.MarkOpen and search.MarkClose.
+// SearchIndex is the full-text index a search ran over. The zero
+// SearchIndex is none.
+type SearchIndex uint8
+
+// The two indexes.
+const (
+	// SearchIndexWords is the words index, of whole words.
+	SearchIndexWords SearchIndex = iota + 1
+	// SearchIndexTrigram is the trigram index, of parts of words.
+	SearchIndexTrigram
+)
+
+// SearchHit is one document a search found: its post, the document's own
+// ID, its audience, public or writer, and the index that found it, which
+// Snippet draws its snippet from.
 type SearchHit struct {
 	PostID   int64
+	DocID    int64
 	Audience string
-	Snippet  string
+	Index    SearchIndex
 }
 
 // Searches runs the searches of the two full-text indexes: the words
@@ -117,8 +139,8 @@ type SearchHit struct {
 // SearchSubstrings…. Each returns, best first, up to limit hits (the
 // newest post first among those that score the same), a match
 // in the title counting for search.WeightTitle, in the tags for
-// search.WeightTags and in the text for search.WeightText, each with a
-// snippet of up to search.SnippetTokens tokens. A limit below 1 is a bug,
+// search.WeightTags and in the text for search.WeightText, with no
+// snippet: Snippet draws the snippet of each hit shown. A limit below 1 is a bug,
 // and gets an error, as does the zero Query; a SearchSubstrings… search
 // of a query with no term of three characters or more, which the trigram
 // index cannot match, finds nothing. An error of SQLite's is an
@@ -130,6 +152,7 @@ type Searches struct {
 // searchDB is where Searches run: the pool, or a transaction.
 type searchDB interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 // Searches returns the searches, each run outside any transaction on a
@@ -207,7 +230,7 @@ func (q Searches) words(ctx context.Context, sqlText string, query search.Query,
 		return nil, errors.New("a search of the zero search.Query was run, which is a bug in Pisati: it searches " +
 			"only with a query search.ParseQuery gave")
 	}
-	return q.run(ctx, sqlText, match, limit, filter)
+	return q.run(ctx, sqlText, match, limit, SearchIndexWords, filter)
 }
 
 // substrings runs the search sqlText of the trigram index for query.
@@ -222,12 +245,14 @@ func (q Searches) substrings(ctx context.Context, sqlText string, query search.Q
 	if !ok {
 		return nil, nil
 	}
-	return q.run(ctx, sqlText, match, limit, filter)
+	return q.run(ctx, sqlText, match, limit, SearchIndexTrigram, filter)
 }
 
-// run runs sqlText with the arguments Searches' searches all bind.
-func (q Searches) run(ctx context.Context, sqlText, match string, limit int, filter []any) ([]SearchHit, error) {
-	hits, err := q.query(ctx, sqlText, match, limit, filter)
+// run runs sqlText, a search of the index ix, with the arguments
+// Searches' searches all bind.
+func (q Searches) run(ctx context.Context, sqlText, match string, limit int, ix SearchIndex, filter []any,
+) ([]SearchHit, error) {
+	hits, err := q.query(ctx, sqlText, match, limit, ix, filter)
 	if err != nil {
 		return nil, indexError(err)
 	}
@@ -235,16 +260,16 @@ func (q Searches) run(ctx context.Context, sqlText, match string, limit int, fil
 }
 
 // query is run, with SQLite's errors as SQLite gives them.
-func (q Searches) query(ctx context.Context, sqlText, match string, limit int, filter []any) (_ []SearchHit, err error) {
-	if q.db == nil {
-		return nil, errors.New("a store.Searches was used that store.Store.Searches did not return, which is a bug " +
-			"in Pisati")
+func (q Searches) query(ctx context.Context, sqlText, match string, limit int, ix SearchIndex, filter []any,
+) (_ []SearchHit, err error) {
+	if err := q.made(); err != nil {
+		return nil, err
 	}
 	if limit < 1 {
 		return nil, fmt.Errorf("a search was asked for %d hits, which is a bug in Pisati: it needs 1 or more", limit)
 	}
-	args := make([]any, 0, 9)
-	args = append(args, search.MarkOpen, search.MarkClose, search.SnippetTokens, match)
+	args := make([]any, 0, 6)
+	args = append(args, match)
 	args = append(args, filter...)
 	args = append(args, search.WeightTitle, search.WeightTags, search.WeightText, limit)
 	rows, err := q.db.QueryContext(ctx, sqlText, args...)
@@ -256,8 +281,8 @@ func (q Searches) query(ctx context.Context, sqlText, match string, limit int, f
 	}()
 	var hits []SearchHit
 	for rows.Next() {
-		var h SearchHit
-		if err := rows.Scan(&h.PostID, &h.Audience, &h.Snippet); err != nil {
+		h := SearchHit{Index: ix}
+		if err := rows.Scan(&h.PostID, &h.DocID, &h.Audience); err != nil {
 			return nil, err
 		}
 		hits = append(hits, h)
@@ -266,6 +291,56 @@ func (q Searches) query(ctx context.Context, sqlText, match string, limit int, f
 		return nil, err
 	}
 	return hits, nil
+}
+
+// made returns an error for Searches that Store.Searches and SearchesIn
+// did not return.
+func (q Searches) made() error {
+	if q.db == nil {
+		return errors.New("a store.Searches was used that store.Store.Searches did not return, which is a bug " +
+			"in Pisati")
+	}
+	return nil
+}
+
+// Snippet returns the snippet of the document of hit, which a search of
+// query found: up to search.SnippetTokens tokens of its plain text, each
+// match of query between search.MarkOpen and search.MarkClose, drawn from
+// the index that found it. It is "" for a document that is gone. The zero
+// Query, and a hit of no index, are bugs, and get an error; an error of
+// SQLite's is an *IndexError.
+func (q Searches) Snippet(ctx context.Context, query search.Query, hit SearchHit) (string, error) {
+	if err := q.made(); err != nil {
+		return "", err
+	}
+	if len(query.Terms()) == 0 {
+		return "", errors.New("a snippet of the zero search.Query was drawn, which is a bug in Pisati: it draws " +
+			"one only with a query search.ParseQuery gave")
+	}
+	var sqlText, match string
+	switch hit.Index {
+	case SearchIndexWords:
+		sqlText, match = snippetOfWords, query.Words()
+	case SearchIndexTrigram:
+		sqlText = snippetOfSubstrings
+		match, _ = query.Substrings()
+	default:
+		return "", fmt.Errorf("a snippet was asked of a hit of the index %d, which is none, a bug in Pisati", hit.Index)
+	}
+	if match == "" {
+		return "", fmt.Errorf("a snippet was asked of a trigram hit of a query the trigram index cannot match, " +
+			"which is a bug in Pisati")
+	}
+	var snippet string
+	err := q.db.QueryRowContext(ctx, sqlText, search.MarkOpen, search.MarkClose, search.SnippetTokens, match,
+		hit.DocID).Scan(&snippet)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", nil
+	case err != nil:
+		return "", indexError(err)
+	}
+	return snippet, nil
 }
 
 // IndexError is a search the full-text indexes refused: its SQLite result

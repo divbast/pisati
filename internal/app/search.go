@@ -173,7 +173,7 @@ func (s *Search) inBlog(ctx context.Context, a Asking, b blog.Name, q search.Que
 		if err != nil {
 			return err
 		}
-		res.Hits, err = s.hitsOf(ctx, dbq, audiencePublic, hits)
+		res.Hits, err = s.hitsOf(ctx, dbq, searches, q, audiencePublic, hits)
 		return err
 	})
 	if err != nil {
@@ -228,7 +228,7 @@ func (s *Search) site(ctx context.Context, who access.Asker, q search.Query, p a
 		if err != nil {
 			return err
 		}
-		res.Hits, err = s.hitsOf(ctx, dbq, audiencePublic, hits)
+		res.Hits, err = s.hitsOf(ctx, dbq, searches, q, audiencePublic, hits)
 		return err
 	})
 	if err != nil {
@@ -266,7 +266,7 @@ func (s *Search) Own(ctx context.Context, sess Session, q search.Query, p addres
 		if err != nil {
 			return err
 		}
-		res.Hits, err = s.hitsOf(limit, dbq, audienceWriter, hits)
+		res.Hits, err = s.hitsOf(limit, dbq, searches, q, audienceWriter, hits)
 		return err
 	})
 	if err != nil {
@@ -371,10 +371,13 @@ func indexError(ctx context.Context, err error) error {
 	return fmt.Errorf("a search cannot be run: %w", err)
 }
 
-// hitsOf returns found, hits of the search documents for aud, as the
-// page shows them, read through dbq in one query, in found's order, from
-// the snapshot the search read. A hit with no row is left out.
-func (s *Search) hitsOf(ctx context.Context, dbq *storedb.Queries, aud audience, found []store.SearchHit,
+// hitsOf returns found, hits of q among the search documents for aud,
+// as the page shows them, read through dbq in one query, in found's
+// order, from the snapshot the search read, each with its snippet drawn
+// through searches: only the hits a page shows have one drawn. A hit
+// with no row is left out.
+func (s *Search) hitsOf(ctx context.Context, dbq *storedb.Queries, searches store.Searches, q search.Query,
+	aud audience, found []store.SearchHit,
 ) ([]Hit, error) {
 	if len(found) == 0 {
 		return nil, nil
@@ -397,7 +400,11 @@ func (s *Search) hitsOf(ctx context.Context, dbq *storedb.Queries, aud audience,
 		if !ok {
 			continue
 		}
-		hit, err := s.hitOf(aud, r, h.Snippet)
+		snippet, err := searches.Snippet(ctx, q, h)
+		if err != nil {
+			return nil, indexError(ctx, err)
+		}
+		hit, err := s.hitOf(aud, r, snippet)
 		if err != nil {
 			return nil, err
 		}

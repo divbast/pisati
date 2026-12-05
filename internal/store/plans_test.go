@@ -73,7 +73,7 @@ var ftsStep = regexp.MustCompile(`^SCAN search_(?:words|trigram) VIRTUAL TABLE I
 
 // searchQuery matches a search of search.go, by its name, as sqlc names a
 // query, and its text.
-var searchQuery = regexp.MustCompile("(?s)`-- name: (\\w+) :many\n(.*?)`")
+var searchQuery = regexp.MustCompile("(?s)`-- name: (\\w+) :(?:many|one)\n(.*?)`")
 
 // searchQueries returns each search of search.go, by its name.
 func searchQueries(t *testing.T) map[string]string {
@@ -109,8 +109,8 @@ func TestFullScanOfAnIndexIsRefused(t *testing.T) {
 			t.Errorf("%s, planned as %q: refused %t, want %t", query, plan, got, refused)
 		}
 	}
-	if n := len(searchQueries(t)); n != 8 {
-		t.Errorf("search.go holds %d searches, want 8", n)
+	if n := len(searchQueries(t)); n != 10 {
+		t.Errorf("search.go holds %d queries, want 10: 8 searches and 2 snippets", n)
 	}
 }
 

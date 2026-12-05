@@ -223,7 +223,8 @@ func TestTiedHitsComeNewestFirst(t *testing.T) {
 }
 
 // TestSnippetCarriesTheMarks: a hit's snippet holds its matched word
-// between the marks, in both indexes.
+// between the marks, in both indexes; a document gone since is "", and
+// misuse is an error.
 func TestSnippetCarriesTheMarks(t *testing.T) {
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
@@ -239,12 +240,57 @@ func TestSnippetCarriesTheMarks(t *testing.T) {
 	if err != nil || len(parts) != 1 {
 		t.Fatalf("SearchSubstringsInBlog: %v, %v; want one hit", parts, err)
 	}
-	for kind, snippet := range map[string]string{"words": words[0].Snippet, "substrings": parts[0].Snippet} {
+	for kind, hit := range map[string]store.SearchHit{"words": words[0], "substrings": parts[0]} {
+		snippet, err := s.Searches().Snippet(ctx, q, hit)
+		if err != nil {
+			t.Fatalf("%s: Snippet: %v", kind, err)
+		}
 		if !strings.Contains(snippet, search.MarkOpen+"estuary"+search.MarkClose) {
 			t.Errorf("%s: the snippet %q does not hold the word between the marks", kind, snippet)
 		}
 		if strings.Count(snippet, search.MarkOpen) != 1 || strings.Count(snippet, search.MarkClose) != 1 {
 			t.Errorf("%s: the snippet %q holds other marks", kind, snippet)
+		}
+	}
+	if _, err := s.Searches().Snippet(ctx, search.Query{}, words[0]); err == nil {
+		t.Error("a snippet of the zero Query returned no error")
+	}
+	if _, err := s.Searches().Snippet(ctx, q, store.SearchHit{DocID: words[0].DocID}); err == nil {
+		t.Error("a snippet of a hit of no index returned no error")
+	}
+	if _, err := s.Searches().Snippet(ctx, parsed(t, "es"), parts[0]); err == nil {
+		t.Error("a trigram snippet of a query with no term of three characters returned no error")
+	}
+	if _, err := (store.Searches{}).Snippet(ctx, q, words[0]); err == nil {
+		t.Error("the zero Searches returned no error")
+	}
+	exec(t, s, `DELETE FROM search_docs`)
+	if snippet, err := s.Searches().Snippet(ctx, q, words[0]); err != nil || snippet != "" {
+		t.Errorf("the snippet of a document gone = %q, %v; want \"\"", snippet, err)
+	}
+}
+
+// TestSearchesDrawNoSnippets: no search of search.go draws a snippet.
+// FTS5 draws one for every document a query matches, before its ORDER
+// BY and LIMIT keep the best, by cutting that document's text again, so
+// a search that drew them would cost as many draws as there are matches.
+// Only the two snippet queries draw one, each for the one document it is
+// given by its rowid.
+func TestSearchesDrawNoSnippets(t *testing.T) {
+	queries := searchQueries(t)
+	for _, name := range []string{"SnippetOfWords", "SnippetOfSubstrings"} {
+		query, ok := queries[name]
+		if !ok {
+			t.Errorf("search.go holds no %s", name)
+			continue
+		}
+		if !strings.Contains(query, "snippet(") || !strings.Contains(query, "rowid = ?") {
+			t.Errorf("%s does not draw the snippet of one document by its rowid:\n%s", name, query)
+		}
+	}
+	for name, query := range queries {
+		if !strings.HasPrefix(name, "SnippetOf") && strings.Contains(query, "snippet(") {
+			t.Errorf("%s draws a snippet of every document it matches", name)
 		}
 	}
 }
