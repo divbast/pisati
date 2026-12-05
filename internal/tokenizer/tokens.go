@@ -13,7 +13,7 @@ const (
 	// Version names the rules by which text becomes tokens. It changes
 	// with any change to what Tokens yields, and an index built by
 	// another version must be built again.
-	Version = 2
+	Version = 3
 	// Name is the name FTS5 knows the tokenizer by.
 	Name = "pisati"
 	// MaxTokenRunes is the most runes a token holds: a longer word is cut

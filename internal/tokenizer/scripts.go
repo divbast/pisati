@@ -72,6 +72,19 @@ func ignored(s script, r rune) bool {
 	}
 }
 
+// hangulFiller reports whether r is one of the Hangul fillers, which
+// stand for an empty part of a syllable and are letters to Unicode, but
+// mean nothing alone: the choseong and jungseong fillers U+115F and
+// U+1160, and the Hangul filler U+3164 and its half-width form U+FFA0,
+// which NFKC folds to U+1160.
+func hangulFiller(r rune) bool {
+	switch r {
+	case '\u115f', '\u1160', '\u3164', '\uffa0':
+		return true
+	}
+	return false
+}
+
 // isCJK reports whether r is cut into single characters and pairs.
 func isCJK(r rune) bool {
 	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)

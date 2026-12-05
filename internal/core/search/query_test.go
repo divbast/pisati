@@ -126,6 +126,7 @@ func TestParseQueryDropsWordsWithNoLetterOrDigit(t *testing.T) {
 	}{
 		{"a lone combining accent", "\u0301", nil, search.ErrQueryEmpty},
 		{"a lone variation selector", "\ufe0f", nil, search.ErrQueryEmpty},
+		{"the hangul fillers", "\u115f \u1160 \u3164 \uffa0", nil, search.ErrQueryEmpty},
 		{"a run of marks", "\u0301\u0308\u20dd", nil, search.ErrQueryEmpty},
 		{"a run of symbols", "\u2764\ufe0f \u2605+\u20ac", nil, search.ErrQueryEmpty},
 		{"a phrase of marks", "\"\u0301 \u0302\"", nil, search.ErrQueryEmpty},

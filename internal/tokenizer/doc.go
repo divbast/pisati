@@ -7,10 +7,10 @@
 //
 // [Tokens] folds text before it cuts it: NFKC, which folds full-width and
 // half-width forms, then full case folding, then NFKC again, then the
-// removal of the marks [IgnoredMarks] names, the tatweel and variation
-// selectors. It cuts on the folded text, and gives each token the byte
-// offsets of the original characters it came from, so that a highlight
-// marks what the reader wrote. It has no stop words and no stemming.
+// removal of the marks [IgnoredMarks] names, the tatweel, variation
+// selectors and the Hangul fillers. It cuts on the folded text, and gives
+// each token the byte offsets of the original characters it came from,
+// so that a highlight marks what the reader wrote. It has no stop words and no stemming.
 //
 // [Register] makes the tokenizer available to SQLite's FTS5 on one
 // connection, as [Name]. An index built under another [Fingerprint],

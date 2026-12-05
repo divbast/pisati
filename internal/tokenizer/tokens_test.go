@@ -72,8 +72,14 @@ var tableRows = map[string]struct {
 	"an emoji's variation selector":       {"I \u2764\ufe0f cats", []tokenizer.Token{own("i", 0, 1), own("cats", 9, 13)}},
 	"a variation selector after a letter": {"\u0431\ufe0e\u0431", []tokenizer.Token{own("\u0431\u0431", 0, 7)}},
 	"a keycap":                            {"1\ufe0f\u20e3 x", []tokenizer.Token{own("1", 0, 7), own("x", 8, 9)}},
-	"a voiced mark that composes":         {"\u30ab\u3099", []tokenizer.Token{own("\u30ac", 0, 6)}},
-	"a voiced mark that does not":         {"\u30a2\u3099", []tokenizer.Token{own("\u30a2", 0, 6)}},
+	// The Hangul fillers stand for an empty part of a syllable and are
+	// read as nothing, as variation selectors are.
+	"hangul fillers alone": {"\u115f \u1160 \u3164 \uffa0", nil},
+	"a hangul filler in a run": {"\uac00\u3164\ub098", []tokenizer.Token{
+		own("\uac00", 0, 6), same("\uac00\ub098", 0, 9), own("\ub098", 6, 9),
+	}},
+	"a voiced mark that composes": {"\u30ab\u3099", []tokenizer.Token{own("\u30ac", 0, 6)}},
+	"a voiced mark that does not": {"\u30a2\u3099", []tokenizer.Token{own("\u30a2", 0, 6)}},
 	"a voiced mark inside a run": {"\u30a2\u3099\u30a2", []tokenizer.Token{
 		own("\u30a2", 0, 6), same("\u30a2\u30a2", 0, 9), own("\u30a2", 6, 9),
 	}},
