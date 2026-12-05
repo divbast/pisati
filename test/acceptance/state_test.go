@@ -156,7 +156,24 @@ func sameTables(ctx context.Context, tb testing.TB, checks *harness.Checks, what
 		checks.True("the first container's tables can be listed", false, err.Error())
 		return
 	}
+	virtual, err := namesOf(ctx, first, `SELECT name FROM sqlite_schema WHERE type = 'table'
+		AND sql LIKE 'CREATE VIRTUAL TABLE%' ORDER BY name`)
+	if err != nil {
+		checks.True("the first container's virtual tables can be listed", false, err.Error())
+		return
+	}
 	for _, name := range tables {
+		if slices.Contains(virtual, name) {
+			// This connection has no Pisati tokenizer, so SQLite cannot open
+			// a full-text table here. Its content lives in its shadow
+			// tables, compared below like any other; its definition is
+			// compared in the schema above.
+			for _, shadow := range []string{"_config", "_data", "_docsize", "_idx"} {
+				checks.True("the shadow table "+name+shadow+" of the virtual table "+name+" is compared",
+					slices.Contains(tables, name+shadow), "")
+			}
+			continue
+		}
 		columns, err := namesOf(ctx, first, `SELECT name FROM pragma_table_info(?) ORDER BY cid`, name)
 		if err != nil || len(columns) == 0 {
 			checks.True("the columns of "+name+" can be listed", false, fmt.Sprint(err))
