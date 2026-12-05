@@ -316,10 +316,12 @@ func (r *Reading) redraw(ctx, limit context.Context, fr freshness, rev int64) (d
 		return drawnRender{}, ErrRenderBusy
 	}
 	// The draw is shared: a request that ends while it draws, as one whose
-	// reader went away, leaves it to finish for the others, within the
-	// renderer's own bounds on one render.
+	// reader went away, leaves it to finish for the others, for at most
+	// RerenderTryLimit, as long as a rerender job gives its rows.
 	d, err := r.gate.do(limit, rev, func() (drawnRender, error) {
-		return r.drawRevision(context.WithoutCancel(ctx), rev)
+		bound, cancel := context.WithTimeout(context.WithoutCancel(ctx), RerenderTryLimit)
+		defer cancel()
+		return r.drawRevision(bound, rev)
 	})
 	if err != nil {
 		return drawnRender{}, busyOr(ctx, limit, err)
@@ -332,8 +334,8 @@ func (r *Reading) redraw(ctx, limit context.Context, fr freshness, rev int64) (d
 
 // refreshTexts draws the blog id's texts again and stores them, through
 // the texts gate, as redraw draws a render: shared with the requests
-// asking at the same time, waited for until limit ends, and
-// ErrRenderBusy past it.
+// asking at the same time, waited for until limit ends, ErrRenderBusy
+// past it, and cancelled after RerenderTryLimit.
 func (r *Reading) refreshTexts(ctx, limit context.Context, id int64) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -342,7 +344,9 @@ func (r *Reading) refreshTexts(ctx, limit context.Context, id int64) error {
 		return ErrRenderBusy
 	}
 	_, err := r.texts.do(limit, id, func() (struct{}, error) {
-		return struct{}{}, r.renderer.refreshBlog(context.WithoutCancel(ctx), id, r.onBlogDraw)
+		bound, cancel := context.WithTimeout(context.WithoutCancel(ctx), RerenderTryLimit)
+		defer cancel()
+		return struct{}{}, r.renderer.refreshBlog(bound, id, r.onBlogDraw)
 	})
 	if err != nil {
 		return busyOr(ctx, limit, err)

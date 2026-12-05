@@ -61,7 +61,7 @@ type Reading struct {
 	onDraw func(context.Context)
 	// onBlogDraw, nil but in tests, runs each time a blog's stale texts
 	// have been drawn again, before they are stored.
-	onBlogDraw func()
+	onBlogDraw func(context.Context)
 }
 
 // Close stops r drawing stale renders for the requests after, and waits

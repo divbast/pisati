@@ -211,7 +211,11 @@ func (p *Posts) preview(ctx context.Context, read func(*storedb.Queries) (stored
 			if try == previewTries {
 				return Preview{}, fmt.Errorf("a blog changed each of the %d times its texts were drawn", previewTries)
 			}
-			if err := p.renderer.refreshBlog(ctx, r.blogRow.ID, p.afterBlogDraw); err != nil {
+			var drawn func(context.Context)
+			if p.afterBlogDraw != nil {
+				drawn = func(context.Context) { p.afterBlogDraw() }
+			}
+			if err := p.renderer.refreshBlog(ctx, r.blogRow.ID, drawn); err != nil {
 				return Preview{}, err
 			}
 			continue

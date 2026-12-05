@@ -1029,7 +1029,7 @@ func TestStaleBlogTextsAreDrawnOnceForManyAskers(t *testing.T) {
 	// each bubble below reads through a Reading of its own.
 	reading := func() *app.Reading {
 		r := w.newReading(t, readingStart)
-		app.SetOnBlogDraw(r, func() {
+		app.SetOnBlogDraw(r, func(context.Context) {
 			draws.Add(1)
 			time.Sleep(hold)
 		})

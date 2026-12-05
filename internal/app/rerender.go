@@ -819,13 +819,14 @@ func (r *Renderer) rerenderBlog(ctx context.Context, in blogInput, embeds render
 
 // refreshBlog draws the texts of the blog id again for its writer's role
 // and the embed hosts now, outside any transaction, as highlighting may
-// take a second, and runs drawn, when it is not nil, once they are drawn;
+// take a second, and runs drawn, when it is not nil, with ctx, once they
+// are drawn;
 // then, in one write transaction, keeps them when the blog's inputs are
 // still what they were drawn for, rewriting its CSS when it was rewritten
 // for another trust, or making its CSS file when it has none. When an
 // input changed between, it keeps nothing, and the caller's next read
 // draws them again. A preview and a reader's page both call it.
-func (r *Renderer) refreshBlog(ctx context.Context, id int64, drawn func()) error {
+func (r *Renderer) refreshBlog(ctx context.Context, id int64, drawn func(context.Context)) error {
 	var in blogInput
 	var embeds render.EmbedHosts
 	if err := r.store.InReadTx(ctx, func(q *storedb.Queries) error {
@@ -844,7 +845,7 @@ func (r *Renderer) refreshBlog(ctx context.Context, id int64, drawn func()) erro
 		return err
 	}
 	if drawn != nil {
-		drawn()
+		drawn(ctx)
 	}
 	fp := r.fingerprint()
 	return inTx(ctx, r.store, func(q *storedb.Queries, _ *opLog) error {
