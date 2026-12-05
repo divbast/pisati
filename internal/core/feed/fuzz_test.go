@@ -9,25 +9,35 @@ import (
 	"github.com/divbast/pisati/internal/core/feed"
 )
 
-// FuzzFeedWellFormed holds that for any title, summary and content,
-// Atom and RSS each give a document encoding/xml reads to its end, with
-// no code point XML forbids.
+// FuzzFeedWellFormed holds that for any text in any of a feed's strings,
+// its ID, title, subtitle, language, home and self, and each entry's ID,
+// title, link, language, summary, content, tags, author and source, Atom
+// and RSS each give a document encoding/xml reads to its end, with no
+// code point XML forbids. The fields that must not be empty get a letter
+// before the fuzzed text.
 func FuzzFeedWellFormed(f *testing.F) {
-	f.Add("t", "s", "<p>c</p>")
-	f.Add(hostile, hostile, hostile)
-	f.Add("<b>&\"", "]]>", "<![CDATA[x]]>")
-	f.Add("\xED\xA0\x80", "\uFFFE", "\x00")
-	f.Add("\r\n\r", "&amp;", "&#x0;&#0;")
-	f.Fuzz(func(t *testing.T, title, summary, content string) {
+	f.Add("t", "s", "<p>c</p>", "ann", "en")
+	f.Add(hostile, hostile, hostile, hostile, hostile)
+	f.Add("<b>&\"", "]]>", "<![CDATA[x]]>", "a&b<c>", "en\"-x")
+	f.Add("\xED\xA0\x80", "\uFFFE", "\x00", "\x01", "\x1b")
+	f.Add("\r\n\r", "&amp;", "&#x0;&#0;", "]]>", "<")
+	f.Fuzz(func(t *testing.T, title, summary, content, name, lang string) {
 		fd := blogFeed()
+		fd.ID = "i" + name
 		fd.Title = "T" + title
 		fd.Subtitle = summary
+		fd.Lang = lang
+		fd.Home = content
+		fd.Self = "s" + name
 		for i := range fd.Entries {
+			fd.Entries[i].ID = "e" + name
 			fd.Entries[i].Title = title
+			fd.Entries[i].Lang = lang
 			fd.Entries[i].Summary = summary
 			fd.Entries[i].Content = content
-			fd.Entries[i].Tags = []string{title, summary}
-			fd.Entries[i].Source = title
+			fd.Entries[i].Tags = []string{title, summary, name}
+			fd.Entries[i].Author = feed.Author{Name: name, URI: lang}
+			fd.Entries[i].Source = name
 			fd.Entries[i].SourceURL = "u" + content
 			fd.Entries[i].SourceID = "i" + title
 			fd.Entries[i].Link = content
