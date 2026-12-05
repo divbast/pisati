@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -338,9 +339,29 @@ func TestPrivateBlogIsTheSame404(t *testing.T) {
 	}
 }
 
+// asNemo returns w as the same answer for the blog nemo would be: the
+// blog name in its Location and body, plain and escaped, made nemo, and
+// every CSP nonce, which each response draws afresh, dropped.
+func asNemo(w *httptest.ResponseRecorder, name string) *httptest.ResponseRecorder {
+	swap := strings.NewReplacer("/"+name, "/nemo", "%2F"+name, "%2Fnemo")
+	out := httptest.NewRecorder()
+	out.Code = w.Code
+	for k, vs := range w.Header() {
+		for _, v := range vs {
+			out.Header().Add(k, cspNonce.ReplaceAllString(swap.Replace(v), "nonce"))
+		}
+	}
+	out.Body.WriteString(cspNonce.ReplaceAllString(swap.Replace(w.Body.String()), "nonce"))
+	return out
+}
+
+// cspNonce matches a CSP nonce, in a policy or an attribute.
+var cspNonce = regexp.MustCompile(`nonce(-|=")[A-Za-z0-9+/=_-]+`)
+
 // TestMembersOnlyAnswersEveryAddressAlike: on a members-only site a
 // visitor with no session is sent to sign in from every address of a
-// blog, whether it is public, private or missing.
+// blog, whether it is public, unlisted, private or missing, with the
+// same status, headers and body but for the blog's name.
 func TestMembersOnlyAnswersEveryAddressAlike(t *testing.T) {
 	t.Parallel()
 
@@ -351,6 +372,9 @@ func TestMembersOnlyAnswersEveryAddressAlike(t *testing.T) {
 	bob := p.writer("bob", account.RoleUser)
 	p.setBlog(bob, "Bob", func(f *app.SettingsForm) { f.Visibility = "private" })
 	p.publish(bob, "hello", app.Edit{Title: "Hello", Text: "Text."})
+	una := p.writer("una", account.RoleUser)
+	p.setBlog(una, "Una", func(f *app.SettingsForm) { f.Visibility = "unlisted" })
+	p.publish(una, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
 	p.changeSite(func(s *sitecfg.Settings) { s.MembersOnly = sitecfg.On })
 	for _, target := range []string{
 		"/uma/", "/uma/hello", "/uma/tag/rain", "/uma/archive", "/bob/", "/bob/hello", "/nemo/", "/nemo/hello",
@@ -358,6 +382,12 @@ func TestMembersOnlyAnswersEveryAddressAlike(t *testing.T) {
 	} {
 		w := wantMovedTo(t, p, target, http.StatusSeeOther, "/login?next="+url.QueryEscape(target))
 		wantCache(t, w, noStore, target)
+	}
+	for _, path := range []string{"/", "/hello", "/tag/rain", "/archive", "", "/hello/", "/page/1"} {
+		missing := asNemo(p.do(request{target: "/nemo" + path}), "nemo")
+		for _, name := range []string{"uma", "bob", "una"} {
+			sameAnswer(t, "/"+name+path, asNemo(p.do(request{target: "/" + name + path}), name), missing)
+		}
 	}
 	// A member reads the public blog, and is kept from the private one.
 	cleo := p.writer("cleo", account.RoleUser)
