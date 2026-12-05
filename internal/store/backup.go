@@ -293,7 +293,10 @@ func useRollbackJournal(ctx context.Context, path string) (err error) {
 // openConn opens one connection to the database at path, outside the
 // pool, with FTS5 and Pisati's tokenizer registered on it, as Open
 // registers them on each of the pool's: a connection without them cannot
-// read or change the search indexes, which the copy holds.
+// read or change the search indexes, which the copy holds. It sets none
+// of the pragmas Open sets, secure_delete and foreign_keys among them, so
+// a delete through it would leave the deleted rows' bytes in the file and
+// skip the cascades: it must never delete anything.
 func openConn(ctx context.Context, path string) (*sqlite3.Conn, error) {
 	c, err := sqlite3.OpenContext(ctx, path)
 	if err != nil {
