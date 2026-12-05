@@ -131,6 +131,12 @@ path = "internal/core/search/testdata/fuzz/**"
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
+# The web package's fuzz inputs, in the same fixed format.
+[[annotations]]
+path = "internal/web/testdata/fuzz/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
 # The maths engine's golden MathML, which its tests compare byte for byte
 # with what the engine draws: the engine refuses comments in MathML, so
 # a header would make each file one it does not draw.

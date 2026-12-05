@@ -259,6 +259,14 @@ func FuzzThemeNext(f *testing.F) {
 	f.Fuzz(func(t *testing.T, next string) {
 		p := newPisati(t, options{store: s, keys: keys})
 		w := switchTheme(p, "dark", next)
+		// A form over the limit is refused before next is read, and the
+		// refusal sends the browser nowhere.
+		if body := (url.Values{"next": {next}, "theme": {"dark"}}).Encode(); len(body) > int(httpx.FormLimit) {
+			if w.Code != http.StatusRequestEntityTooLarge || w.Header().Get("Location") != "" {
+				t.Fatalf("a form of %d bytes: %d, Location %q, want 413 and none", len(body), w.Code, w.Header().Get("Location"))
+			}
+			return
+		}
 		if w.Code != http.StatusSeeOther {
 			t.Fatalf("next %q: %d, want 303", next, w.Code)
 		}
