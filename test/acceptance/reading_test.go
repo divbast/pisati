@@ -6,11 +6,14 @@ package acceptance_test
 import (
 	"context"
 	"fmt"
+	"html"
 	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -264,7 +267,6 @@ func TestSingleModeServesTheBlogAtRoot(t *testing.T) {
 	if !ok {
 		return
 	}
-	checks.True("the post is at /"+postSlug, sc.post() == "/"+postSlug, sc.post())
 	checkPublished(ctx, t, checks, fromHost(s), sc, withHeaders)
 	checkFeeds(ctx, t, checks, fromHost(s), sc)
 	resp, err := s.Get(ctx, "/", nil)
@@ -276,7 +278,8 @@ func TestSingleModeServesTheBlogAtRoot(t *testing.T) {
 	resp, err = s.Get(ctx, "/read", nil)
 	harness.Answers(t, "GET /read answers 404", http.StatusNotFound, resp, err)
 	if err == nil && missing.Status == http.StatusNotFound {
-		harness.Equal(checks, "GET /read is the 404 page", notFoundText(missing), notFoundText(resp))
+		harness.Equal(checks, "GET /read is the 404 page",
+			notFoundText(checks, nothingThere, missing), notFoundText(checks, "/read", resp))
 	}
 	harness.LogLacks(t, s.C, "serve's log finds every security log as Pisati wrote it", chainBroken)
 }
@@ -284,12 +287,20 @@ func TestSingleModeServesTheBlogAtRoot(t *testing.T) {
 // themeNext is the hidden field of the theme switch, whose value is the
 // address the page was asked for, so that the switch sends the browser
 // back to it: the one thing in the 404 page that is the address's own.
-var themeNext = regexp.MustCompile(`(<input type="hidden" name="next" value=")[^"]*(">)`)
+var themeNext = regexp.MustCompile(`(<input type="hidden" name="next" value=")([^"]*)(">)`)
 
-// notFoundText returns the body of resp, a 404 page, without the address
-// it was asked for, so that the pages of two addresses can be compared.
-func notFoundText(resp harness.Response) string {
-	return themeNext.ReplaceAllString(string(resp.Body), "${1}${2}")
+// notFoundText returns the body of resp, the 404 page for path, without
+// the address it was asked for, so that the pages of two addresses can be
+// compared. It first checks that the page holds that field once, and that
+// its value is path: what it empties is what it says it is.
+func notFoundText(checks *harness.Checks, path string, resp harness.Response) string {
+	body := string(resp.Body)
+	found := themeNext.FindAllStringSubmatch(body, -1)
+	checks.True("the 404 page for "+path+" holds the theme switch's next field once", len(found) == 1, fmt.Sprint(len(found)))
+	if len(found) == 1 {
+		harness.Equal(checks, "the 404 page for "+path+" has the address in its next field", path, html.UnescapeString(found[0][2]))
+	}
+	return themeNext.ReplaceAllString(body, "${1}${3}")
 }
 
 // checkHidden checks that every page of the blog sc, but the post's own,
@@ -303,6 +314,7 @@ func checkHidden(ctx context.Context, tb testing.TB, checks *harness.Checks, get
 	if err != nil {
 		return
 	}
+	want := notFoundText(checks, nothingThere, missing)
 	for _, path := range []string{
 		sc.path("/"), sc.post(), sc.path("/feed/atom"), sc.path("/feed/rss"), sc.path("/search?q=lamp"),
 	} {
@@ -310,7 +322,7 @@ func checkHidden(ctx context.Context, tb testing.TB, checks *harness.Checks, get
 		resp, err := get(ctx, path, nil)
 		harness.Answers(tb, what+" answers 404", http.StatusNotFound, resp, err)
 		if err == nil {
-			harness.Equal(checks, what+" is the 404 page a missing address gets", notFoundText(missing), notFoundText(resp))
+			harness.Equal(checks, what+" is the 404 page a missing address gets", want, notFoundText(checks, path, resp))
 		}
 	}
 	resp, err := get(ctx, sitemapPath, nil)
@@ -344,9 +356,15 @@ func TestPrivateBlogIsMissingInTheImage(t *testing.T) {
 }
 
 // TestReadingNeedsNoEgress reads the post, the feeds, the sitemap, the
-// robots.txt and the search from inside a container on the contract's
-// network with no route out, which then cannot connect out, and reads the
-// blog as missing there once it is private. The writer works in a
+// robots.txt, the search, the site's root and /read from inside a container
+// on the contract's network with no route out, which then cannot connect
+// out, and reads the blog as missing there once it is private. Reads from
+// inside compare status and body only, as the probe gives no headers. That
+// the app never tried to reach out is shown by its log, which holds no
+// warning, no error and no word of a failed lookup or connection, and by
+// the probe's reading of its sockets: it listens on its two ports and
+// holds no UDP socket. The harness cannot read outbound sockets, which a
+// refused connect leaves none of. The writer works in a
 // container on the same state beside it, which is stopped before each
 // read, since a network with no route out publishes no port to write
 // through.
@@ -363,16 +381,26 @@ func TestReadingNeedsNoEgress(t *testing.T) {
 		return
 	}
 	sc, v, ok := publishPost(ctx, t, checks, s, "nea", modeMulti)
-	if !ok || !stopped(ctx, t, checks, e, s) {
+	if !ok {
 		return
 	}
-	get, c, ok := offline(ctx, t, checks, e, image, state)
+	res, err := s.C.Exec(ctx, nil, binary, "settings", "set", "reader", "on")
+	if err != nil || res.Code != 0 {
+		checks.True("pisati settings set reader on turns the reader on", false, fmt.Sprintf("%v, exit %d", err, res.Code))
+		return
+	}
+	if !stopped(ctx, t, checks, e, s) {
+		return
+	}
+	get, c, p, ok := offline(ctx, t, checks, e, image, state)
 	if !ok {
 		return
 	}
 	checkPublished(ctx, t, checks, get, sc, withoutHeaders)
 	checkFeeds(ctx, t, checks, get, sc)
 	checkSearch(ctx, t, get, sc)
+	checkReaderPages(ctx, t, get)
+	checkStayedIn(ctx, t, checks, c, p)
 	if !stoppedContainer(ctx, checks, e, c) {
 		return
 	}
@@ -384,11 +412,57 @@ func TestReadingNeedsNoEgress(t *testing.T) {
 	if !setVisibility(ctx, t, checks, v, sc, "private", "") || !stopped(ctx, t, checks, e, s) {
 		return
 	}
-	get, _, ok = offline(ctx, t, checks, e, image, state)
+	get, _, _, ok = offline(ctx, t, checks, e, image, state)
 	if !ok {
 		return
 	}
 	checkHidden(ctx, t, checks, get, sc)
+}
+
+// checkReaderPages checks that the site's root and the reader, /read, once
+// it is on, answer 200 to a stranger, and the reader lists the post.
+func checkReaderPages(ctx context.Context, tb testing.TB, get fetcher) {
+	tb.Helper()
+	for _, path := range []string{"/", "/read"} {
+		resp, err := get(ctx, path, nil)
+		harness.Answers(tb, "GET "+path+" answers 200", http.StatusOK, resp, err)
+		if err == nil && path == "/read" {
+			harness.Contains(tb, "the reader lists the post", postTitle, string(resp.Body))
+		}
+	}
+}
+
+// dialled are the words a log holds of a lookup or a connection that did
+// not go out, in lower case.
+var dialled = []string{"dial", "resolve", "lookup", "timeout", "no such host", "network is unreachable"}
+
+// checkStayedIn checks, after the reads, that the app did not try to reach
+// out and degrade: its whole log holds no warning or error record and
+// none of the words of a failed connection, and the probe finds no socket
+// it holds but the two it listens on and no UDP socket. The harness has no
+// way to read a container's outbound sockets, which a failed connect
+// leaves none of, so the log is what shows an attempt.
+func checkStayedIn(ctx context.Context, tb testing.TB, checks *harness.Checks, c *harness.Container, p *harness.Probe) {
+	tb.Helper()
+	logs, err := c.Logs(ctx)
+	if err != nil {
+		checks.True("the offline container's log can be read", false, err.Error())
+		return
+	}
+	checks.True("the offline container logged something", logs != "", "")
+	for _, level := range []string{"WARN", "ERROR"} {
+		harness.Lacks(tb, "the offline container's log holds no "+level+" record", `"level":"`+level+`"`, logs)
+	}
+	lower := strings.ToLower(logs)
+	for _, word := range dialled {
+		harness.Lacks(tb, "the offline container's log never says "+word, word, lower)
+	}
+	records, err := p.Run(ctx, "assert-listeners", strconv.Itoa(appPort), strconv.Itoa(healthPort))
+	if err != nil {
+		checks.True("the probe reads the container's sockets", false, err.Error())
+		return
+	}
+	checks.Records(records)
 }
 
 // stopped stops s's container, as a user does, and reports whether it did.
@@ -409,14 +483,14 @@ func stoppedContainer(ctx context.Context, checks *harness.Checks, e harness.Eng
 
 // offline starts the image on state, under the contract, on a network
 // with no route out, waits for it to serve, checks it cannot connect out,
-// and returns the fetcher that reads it from inside, and the container.
+// and returns the fetcher that reads it from inside, the container and its probe.
 func offline(ctx context.Context, tb testing.TB, checks *harness.Checks, e harness.Engine, image string, state harness.Mount,
-) (fetcher, *harness.Container, bool) {
+) (fetcher, *harness.Container, *harness.Probe, bool) {
 	tb.Helper()
 	network, err := e.Network(ctx, tb, "", "", true)
 	if err != nil {
 		checks.True("a network with no route out is made", false, err.Error())
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	spec := serving(image, state)
 	spec.Network = network
@@ -424,24 +498,24 @@ func offline(ctx context.Context, tb testing.TB, checks *harness.Checks, e harne
 	c, err := e.Start(ctx, tb, &spec)
 	if err != nil {
 		checks.True("the container starts on a network with no route out", false, err.Error())
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	p, err := harness.AttachProbe(ctx, c)
 	if err != nil {
 		checks.True("the probe is installed", false, err.Error())
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	if _, err := p.WaitHTTP(ctx, fmt.Sprintf("http://127.0.0.1:%d/", appPort), harness.ServeWithin); err != nil {
 		checks.True("the container serves on a network with no route out", false, err.Error())
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	records, err := p.Run(ctx, "probe-egress")
 	if err != nil {
 		checks.True("the probe tries to connect out", false, err.Error())
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	checks.Records(records)
-	return fromInside(p), c, true
+	return fromInside(p), c, p, true
 }
 
 // unlockCookie is the cookie that holds a browser's unlock of the blog
@@ -491,7 +565,10 @@ func TestUnlockTokenAndPasswordNeverLogged(t *testing.T) {
 	if !sentTo(t, checks, "the unlock form, sent the right password,", resp, err, next) {
 		return
 	}
+	where := resp.Header.Get("Location")
+	harness.Lacks(t, "the answer to the right password sends the browser to no address that holds it", right, where)
 	token := reader.cookies[unlockCookie(sc.name)]
+	harness.Lacks(t, "the answer to the right password sends the browser to no address that holds the unlock cookie's value", token, where)
 	checks.True("the right password sets the blog's unlock cookie", token != "", "")
 	resp, err = reader.get(ctx, sc.post())
 	harness.Answers(t, "GET "+sc.post()+", unlocked, answers 200", http.StatusOK, resp, err)
