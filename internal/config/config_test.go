@@ -816,6 +816,9 @@ func TestSettingsTable(t *testing.T) {
 		switch r.Absent {
 		case "default":
 			cfg, err := setup{env: env{"PISATI_SERVER_BASE_URL": baseURL, r.Env: r.Default}}.load(t.Context())
+			// Where the mode was given differs, as the variable gives it:
+			// TestSiteMode holds that.
+			cfg.Site.ModeFrom = defaults.Site.ModeFrom
 			if err != nil || !reflect.DeepEqual(cfg, defaults) {
 				t.Errorf("%s=%q, its default, gives %+v, %v; want what giving nothing gives, %+v", r.Env, r.Default, cfg, err, defaults)
 			}
@@ -3009,18 +3012,29 @@ func TestSiteMode(t *testing.T) {
 		name  string
 		setup setup
 		want  site.Mode
+		from  config.Given
 		bad   string
 	}{
-		{name: "absent", setup: setup{}, want: site.ModeMulti},
-		{name: "file", setup: setup{files: fstest.MapFS{"pisati.toml": tomlFile("[site]\nmode = \"single\"\n")}}, want: site.ModeSingle},
-		{name: "environment", setup: setup{env: env{"PISATI_SITE_MODE": "single"}}, want: site.ModeSingle},
+		{name: "absent", setup: setup{}, want: site.ModeMulti, from: config.GivenByDefault},
+		{
+			name: "file", setup: setup{files: fstest.MapFS{"pisati.toml": tomlFile("[site]\nmode = \"single\"\n")}},
+			want: site.ModeSingle, from: config.GivenInFile,
+		},
+		{
+			name: "a file that leaves it out", setup: setup{files: fstest.MapFS{"pisati.toml": tomlFile("[log]\nlevel = \"info\"\n")}},
+			want: site.ModeMulti, from: config.GivenByDefault,
+		},
+		{
+			name: "environment", setup: setup{env: env{"PISATI_SITE_MODE": "single"}}, want: site.ModeSingle,
+			from: config.GivenByEnv,
+		},
 		{
 			name: "the variable wins",
 			setup: setup{
 				files: fstest.MapFS{"pisati.toml": tomlFile("[site]\nmode = \"single\"\n")},
 				env:   env{"PISATI_SITE_MODE": "multi"},
 			},
-			want: site.ModeMulti,
+			want: site.ModeMulti, from: config.GivenByEnv,
 		},
 		{name: "capitalised", setup: setup{env: env{"PISATI_SITE_MODE": "Single"}}, bad: "Single"},
 		{name: "both", setup: setup{env: env{"PISATI_SITE_MODE": "both"}}, bad: "both"},
@@ -3038,8 +3052,9 @@ func TestSiteMode(t *testing.T) {
 			}
 			cfg, err := s.load(t.Context())
 			if tt.bad == "" {
-				if err != nil || cfg.Site.Mode != tt.want {
-					t.Errorf("Load = %v, %v; want the mode %v", cfg.Site.Mode, err, tt.want)
+				if err != nil || cfg.Site.Mode != tt.want || cfg.Site.ModeFrom != tt.from {
+					t.Errorf("Load = %v from %v, %v; want the mode %v from %v", cfg.Site.Mode, cfg.Site.ModeFrom, err,
+						tt.want, tt.from)
 				}
 				return
 			}

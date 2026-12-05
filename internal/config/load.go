@@ -112,6 +112,12 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 		errs = append(errs, unknownVariable(name))
 	}
 	cfg, refusedValues, missing := build(merged, files.otherCase)
+	switch {
+	case env.Site.Mode != nil:
+		cfg.Site.ModeFrom = GivenByEnv
+	case files.values.Site.Mode != nil:
+		cfg.Site.ModeFrom = GivenInFile
+	}
 	errs = append(errs, refusedValues...)
 	if len(files.unread) == 0 {
 		errs = append(errs, missing...)

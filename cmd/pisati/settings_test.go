@@ -73,7 +73,7 @@ func TestSettingsShowSet(t *testing.T) {
 // starterShow is what pisati settings show writes of a new site's
 // settings.
 const starterShow = "signup-mode: closed\ninvites: admins\nblogs-per-account: 1\ndefault-visibility: unlisted\n" +
-	starterSite + "site.mode: multi (set in the file)\n" + "embed-hosts: open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com\n"
+	starterSite + "site.mode: multi (the default)\n" + "embed-hosts: open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com\n"
 
 // TestSettingsBlogs: pisati settings sets how many blogs an account may
 // have and the visibility a new one starts with, shows them, and refuses
@@ -218,7 +218,7 @@ func TestSettingsSetSite(t *testing.T) {
 		"the reader lists many blogs. Set site.mode to multi and restart Pisati to use it.")
 	wantSaid(t, s.run(t, "settings", "show"), strings.Replace(strings.Replace(starterShow, starterSite,
 		"site-name: Our notes\nsite-description: What we write\nreader: off\nchorus: off\nmembers-only: off\n", 1),
-		"site.mode: multi (set in the file)", "site.mode: single (set by PISATI_SITE_MODE)", 1))
+		"site.mode: multi (the default)", "site.mode: single (set by PISATI_SITE_MODE)", 1))
 	wantRefused(t, s.run(t, "settings", "set", "site.mode", "multi"),
 		`pisati: there is no setting named "site.mode". The settings are `+settingsListed+`.`)
 	// Set in the file, show says so.

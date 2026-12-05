@@ -108,8 +108,9 @@ type accountsState struct {
 	// say.
 	log *slog.Logger
 	// mode is the site's mode, site.mode, which the settings it lets
-	// change are checked against.
-	mode coresite.Mode
+	// change are checked against, and modeFrom where it was given.
+	mode     coresite.Mode
+	modeFrom config.Given
 }
 
 // jobsNeed is whether a command queues jobs, and so needs the jobs
@@ -286,7 +287,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	}
 	return &accountsState{
 		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, jobs: queue,
-		base: cfg.Server.BaseURL, log: log, mode: cfg.Site.Mode,
+		base: cfg.Server.BaseURL, log: log, mode: cfg.Site.Mode, modeFrom: cfg.Site.ModeFrom,
 	}, nil
 }
 

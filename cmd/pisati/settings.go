@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
@@ -304,9 +305,9 @@ func hostList(list render.EmbedHosts) string {
 }
 
 // Run writes each setting, one a line, as name: value, then the site's
-// mode, saying where it is set: by PISATI_SITE_MODE when that is set, as
-// it overrides the file, and in the file otherwise; and the embed hosts
-// last.
+// mode, saying where it is given: by PISATI_SITE_MODE, which overrides
+// the file, in the file, or by default when neither gives it; and the
+// embed hosts last.
 func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
 		s, err := readSettings(ctx, st.settings)
@@ -322,9 +323,16 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 				return err
 			}
 		}
-		source := "set in the file"
-		if _, ok := h.Lookup(modeVariable); ok {
+		var source string
+		switch st.modeFrom {
+		case config.GivenByDefault:
+			source = "the default"
+		case config.GivenInFile:
+			source = "set in the file"
+		case config.GivenByEnv:
 			source = "set by " + modeVariable
+		default:
+			return fmt.Errorf("site.mode was given by %v, which pisati does not know, which is a bug in Pisati", st.modeFrom)
 		}
 		if _, err := fmt.Fprintf(h.Stdout, "%s: %s (%s)\n", modeSetting, st.mode, source); err != nil {
 			return err
