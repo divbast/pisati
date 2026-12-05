@@ -408,7 +408,7 @@ func (s *Site) blogMeta(f app.Frame, a address.Address) pageMeta {
 func (s *Site) listMeta(f app.Frame, a address.Address) pageMeta {
 	m := s.blogMeta(f, a)
 	set := f.Blog.Blog.Settings
-	m.description = set.Description.String()
+	m.description = f.Blog.DescriptionText
 	m.card = previewCard{kind: cardWebsite, title: set.Title.String(), description: m.description, url: m.canonical}
 	return m
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/maths"
@@ -211,3 +212,13 @@ func FreshBlogTexts(stored StoredBlogTexts, writer account.Role, current Stamp) 
 
 // fingerprint returns the fingerprint of the libraries r renders with.
 func (r *Renderer) fingerprint() render.Fingerprint { return r.core.Fingerprint() }
+
+// descriptionText returns the plain text of b's description, for its
+// pages' meta and preview cards, as the core renderer's LineText gives it.
+func (r *Renderer) descriptionText(b blog.Blog) (string, error) {
+	s, err := r.core.LineText(b.Settings.Description.String())
+	if err != nil {
+		return "", fmt.Errorf("a blog's description cannot be read as plain text: %w", err)
+	}
+	return s, nil
+}

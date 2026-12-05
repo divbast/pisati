@@ -548,6 +548,37 @@ func TestRenderLine(t *testing.T) {
 	}
 }
 
+// TestLineText: the plain text of a line of inline Markdown, for a page's
+// description, holds its words without their markup, a link's text
+// without its address, on one tidy line.
+func TestLineText(t *testing.T) {
+	r := newRenderer(t)
+	for _, tc := range []struct{ name, text, want string }{
+		{"plain", "Notes on rain.", "Notes on rain."},
+		{"emphasis", "a *b* **c** `d`", "a b c d"},
+		{"link", "see [the docs](https://e.org/docs)", "see the docs"},
+		{"hashtag stays", "#go and #rust", "#go and #rust"},
+		{"raw HTML dropped", "a <b>b</b> <script>x</script>", "a b x"},
+		{"two lines", "a\nb", "a b"},
+		{"white space", "  a \t b  ", "a b"},
+		{"bidi override dropped", "a\u202eb", "ab"},
+		{"empty", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := r.LineText(tc.text)
+			if err != nil {
+				t.Fatalf("LineText: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("LineText(%q) = %q, want %q", tc.text, got, tc.want)
+			}
+		})
+	}
+	if _, err := r.LineText(strings.Repeat("a", render.MaxTextBytes+1)); !errors.Is(err, render.ErrTextTooLong) {
+		t.Fatalf("LineText of a long text: %v, want ErrTextTooLong", err)
+	}
+}
+
 func TestRenderIsDeterministic(t *testing.T) {
 	r := newRenderer(t)
 	text := "# T\n\n#a #b @x@e.org $y$ [^1]\n\n[^1]: n\n\n<iframe src=\"https://player.vimeo.com/v\"></iframe>"

@@ -312,9 +312,14 @@ func (r *Reading) frameIn(ctx context.Context, q *storedb.Queries, a Asking, b b
 		return readerFrame{}, false, err
 	}
 	row := rb.row.Blog
+	descText, err := r.renderer.descriptionText(rb.blog)
+	if err != nil {
+		return readerFrame{}, false, err
+	}
 	f.Frame = Frame{
 		Blog: BlogPage{
 			Blog: rb.blog, Description: StoredHTML{s: row.DescriptionHtml}, Signature: StoredHTML{s: row.SignatureHtml},
+			DescriptionText:   descText,
 			DescriptionStyles: row.DescriptionNeedsStyles == 1, SignatureStyles: row.SignatureNeedsStyles == 1,
 			SignatureFrames: strings.Fields(row.SignatureFrameOrigins), SignatureMedia: strings.Fields(row.SignatureMediaOrigins),
 			CSS: rb.row.CssHash.String, RemoteFonts: rb.row.CssRemoteFonts.Int64 == 1, Menu: menu,

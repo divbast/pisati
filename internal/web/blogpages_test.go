@@ -666,7 +666,7 @@ func TestPublicPageMeta(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma's notes", func(f *app.SettingsForm) {
-		f.Description = "Notes on rain."
+		f.Description = "Notes on *rain* and [storms](https://storms.example/) #weather"
 		f.Verification = "https://mastodon.example/@uma"
 	})
 	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "A summary of rain."})
@@ -718,8 +718,20 @@ func TestPublicPageMeta(t *testing.T) {
 			if got, _ := metaContent(doc, "og:description"); got != "A summary of rain." {
 				t.Errorf("%s: og:description %q", c.target, got)
 			}
-		} else if got, _ := metaContent(doc, "og:description"); got != "Notes on rain." {
-			t.Errorf("%s: og:description %q", c.target, got)
+		} else {
+			// A blog's description is Markdown; its card and meta hold its
+			// plain text.
+			const plain = "Notes on rain and storms #weather"
+			if got, _ := metaContent(doc, "og:description"); got != plain {
+				t.Errorf("%s: og:description %q, want %q", c.target, got, plain)
+			}
+			var named string
+			for _, m := range byAttr(doc, "meta", "name", "description") {
+				named, _ = attr(m, "content")
+			}
+			if named != plain {
+				t.Errorf("%s: the meta description %q, want %q", c.target, named, plain)
+			}
 		}
 	}
 }

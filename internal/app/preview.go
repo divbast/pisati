@@ -59,11 +59,13 @@ type Preview struct {
 // its description and signature as they are drawn for its writer now,
 // and what each needs of the page, as PostRender's Styles, Frames and
 // Media are (a description is one line, which holds no frame or media);
+// its description's plain text, for the page's meta and preview card;
 // the name of its CSS file, as rewritten for its writer's trust now, and
 // whether that file loads remote fonts; and its menu.
 type BlogPage struct {
 	Blog                               blog.Blog
 	Description, Signature             StoredHTML
+	DescriptionText                    string
 	DescriptionStyles, SignatureStyles bool
 	SignatureFrames, SignatureMedia    []string
 	CSS                                string
@@ -454,9 +456,14 @@ func (p *Posts) previewOf(r previewRead, mode func(post.State) PreviewMode) (Pre
 	} else if f, ok := was.FirstPublic.Time(); ok {
 		date = f.In(loc)
 	}
+	descText, err := p.renderer.descriptionText(b)
+	if err != nil {
+		return Preview{}, err
+	}
 	return Preview{
 		Blog: BlogPage{
 			Blog: b, Description: StoredHTML{s: r.blogRow.DescriptionHtml}, Signature: StoredHTML{s: r.blogRow.SignatureHtml},
+			DescriptionText:   descText,
 			DescriptionStyles: r.blogRow.DescriptionNeedsStyles == 1, SignatureStyles: r.blogRow.SignatureNeedsStyles == 1,
 			SignatureFrames: strings.Fields(r.blogRow.SignatureFrameOrigins),
 			SignatureMedia:  strings.Fields(r.blogRow.SignatureMediaOrigins),
