@@ -563,7 +563,7 @@ func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sa
 		return nil, err
 	}
 	_, wasPublished := was.State.(post.Published)
-	if _, published := p1.State.(post.Published); published || wasPublished {
+	if _, published := p1.State.(post.Published); (published || wasPublished) && w.readersSee(was, p1, effects) {
 		if err := blogsChanged(ctx, q, now, w.row.BlogID, w.placed.target.ID); err != nil {
 			return nil, err
 		}
@@ -581,6 +581,33 @@ func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sa
 		}
 	}
 	return &Saved{Version: w.version, At: now, State: p1.State}, nil
+}
+
+// readersSee reports whether w, which made its post was into now, with
+// effects, changes what readers see of it: its blog, state, kind, slug,
+// menu place or date, or its public revision. A save of the working copy
+// alone changes none of them.
+func (w saveWork) readersSee(was, now post.Post, effects []post.Effect) bool {
+	wasDate, wasDated := was.Date.Time()
+	nowDate, nowDated := now.Date.Time()
+	if w.moving() || post.StateName(was.State) != post.StateName(now.State) || was.Kind != now.Kind ||
+		was.Slug != now.Slug || was.Menu != now.Menu || wasDated != nowDated || !wasDate.Equal(nowDate) {
+		return true
+	}
+	for _, eff := range effects {
+		switch e := eff.(type) {
+		case post.KeepRevision:
+			if e.As == post.RolePublic {
+				return true
+			}
+		case post.RetireRevision:
+			if e.Role == post.RolePublic {
+				return true
+			}
+		case post.EndShareLink, post.QueuePublish, post.KeepOldSlug:
+		}
+	}
+	return false
 }
 
 // canAdd returns a *Conflict wrapping the core's reason when the blog w's
