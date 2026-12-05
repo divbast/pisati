@@ -107,6 +107,19 @@ func (q *Queries) SetSiteSettings(ctx context.Context, arg SetSiteSettingsParams
 	return result.RowsAffected()
 }
 
+const siteChanged = `-- name: SiteChanged :exec
+UPDATE site_settings SET changed_at = max(changed_at, ?1) WHERE id = 1
+`
+
+// SiteChanged records that what the site's own pages list changed at
+// changed_at: a blog joined or left them with no post of its own
+// changing, as when its visibility or its writer's state changes. It
+// never moves changed_at back.
+func (q *Queries) SiteChanged(ctx context.Context, changedAt interface{}) error {
+	_, err := q.db.ExecContext(ctx, siteChanged, changedAt)
+	return err
+}
+
 const siteReading = `-- name: SiteReading :one
 SELECT site_name, site_description, reader, chorus, members_only, changed_at FROM site_settings WHERE id = 1
 `

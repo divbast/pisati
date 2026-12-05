@@ -283,6 +283,13 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 				return err
 			}
 		}
+		// Another visibility moves the blog onto or off the reader and the
+		// sitemap, whose posts' times cannot show it.
+		if set.Visibility.String() != row.Visibility {
+			if err := siteChanged(ctx, q, b.clock()); err != nil {
+				return err
+			}
+		}
 		if hue != row.AccentHue {
 			if err := renameCSS(ctx, q, row.ID, hue, role, b.clock()); err != nil {
 				return err

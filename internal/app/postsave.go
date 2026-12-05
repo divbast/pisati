@@ -742,3 +742,14 @@ func blogsChanged(ctx context.Context, q *storedb.Queries, now time.Time, ids ..
 	}
 	return nil
 }
+
+// siteChanged records that what the site's own pages list, the reader and
+// the sitemap, changed at now, through q: a blog joined or left them,
+// which no time its posts hold may show, so that their Last-Modified
+// never moves back while what they list changes.
+func siteChanged(ctx context.Context, q *storedb.Queries, now time.Time) error {
+	if err := q.SiteChanged(ctx, now.UnixMilli()); err != nil {
+		return fmt.Errorf("when the site's pages changed cannot be saved in the database: %w", err)
+	}
+	return nil
+}

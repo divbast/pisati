@@ -33,6 +33,13 @@ SET site_name = sqlc.arg(site_name), site_description = sqlc.arg(site_descriptio
     chorus = sqlc.arg(chorus), members_only = sqlc.arg(members_only), changed_at = sqlc.arg(changed_at)
 WHERE id = 1;
 
+-- name: SiteChanged :exec
+-- SiteChanged records that what the site's own pages list changed at
+-- changed_at: a blog joined or left them with no post of its own
+-- changing, as when its visibility or its writer's state changes. It
+-- never moves changed_at back.
+UPDATE site_settings SET changed_at = max(changed_at, sqlc.arg(changed_at)) WHERE id = 1;
+
 -- name: CountAccountsAndBlogs :one
 -- CountAccountsAndBlogs returns how many accounts and how many blogs the
 -- database holds, in any state, as pisati serve counts them once as it

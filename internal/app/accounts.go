@@ -760,9 +760,10 @@ func setState(ctx context.Context, q *storedb.Queries, id auth.UserID, st accoun
 }
 
 // Disable turns the account u off, by: it can no longer sign in, every
-// one of its sessions ends, and every browser it signed in from is
-// forgotten (its device cookies' rows deleted), all in one transaction
-// that records disabled. An account turned off already changes nothing,
+// one of its sessions ends, every browser it signed in from is forgotten
+// (its device cookies' rows deleted), and its blogs leave the reader and
+// the sitemap, which records that the site's pages changed, all in one
+// transaction that records disabled. An account turned off already changes nothing,
 // and records nothing. The site's owner is a *Conflict wrapping
 // ErrOwnerDisabled; a pending account, whose application is approved or
 // declined instead, a *Conflict wrapping ErrAwaitingApproval; and no
@@ -783,6 +784,9 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 		if err := setState(ctx, q, acct.ID, account.StateDisabled); err != nil {
 			return err
 		}
+		if err := siteChanged(ctx, q, a.clock()); err != nil {
+			return err
+		}
 		if _, err := a.sessions.endAll(ctx, q, log.ops, acct.ID, acct.PublicID, endTurnedOff); err != nil {
 			return err
 		}
@@ -799,7 +803,9 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 	})
 }
 
-// Enable turns the account u on again, by, and records enabled. An active
+// Enable turns the account u on again, by, which brings its public blogs
+// back to the reader and the sitemap and so records that the site's pages
+// changed, and records enabled. An active
 // account changes nothing, and records nothing. A pending account is a
 // *Conflict wrapping ErrAwaitingApproval, and no account u a *NotFound.
 func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) error {
@@ -812,6 +818,9 @@ func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) err
 		case account.StateDisabled:
 		}
 		if err := setState(ctx, q, acct.ID, account.StateActive); err != nil {
+			return err
+		}
+		if err := siteChanged(ctx, q, a.clock()); err != nil {
 			return err
 		}
 		return log.record(ctx, acct.ID, Event{Kind: EventEnabled, Actor: by})
