@@ -51,7 +51,8 @@ func (q *Queries) SetBlogSiteSettings(ctx context.Context, arg SetBlogSiteSettin
 const setSiteReading = `-- name: SetSiteReading :execrows
 UPDATE site_settings
 SET site_name = ?1, site_description = ?2, reader = ?3,
-    chorus = ?4, members_only = ?5, changed_at = ?6
+    chorus = ?4, members_only = ?5,
+    changed_at = max(changed_at, ?6)
 WHERE id = 1
 `
 
@@ -61,12 +62,12 @@ type SetSiteReadingParams struct {
 	Reader          int64
 	Chorus          int64
 	MembersOnly     int64
-	ChangedAt       int64
+	ChangedAt       interface{}
 }
 
 // SetSiteReading replaces the site's own settings for reading, and when
-// they changed, and returns how many rows it changed: 1, as the migration
-// makes the one row.
+// they changed, never moving that back, and returns how many rows it
+// changed: 1, as the migration makes the one row.
 func (q *Queries) SetSiteReading(ctx context.Context, arg SetSiteReadingParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setSiteReading,
 		arg.SiteName,

@@ -26,11 +26,12 @@ SELECT site_name, site_description, reader, chorus, members_only, changed_at FRO
 
 -- name: SetSiteReading :execrows
 -- SetSiteReading replaces the site's own settings for reading, and when
--- they changed, and returns how many rows it changed: 1, as the migration
--- makes the one row.
+-- they changed, never moving that back, and returns how many rows it
+-- changed: 1, as the migration makes the one row.
 UPDATE site_settings
 SET site_name = sqlc.arg(site_name), site_description = sqlc.arg(site_description), reader = sqlc.arg(reader),
-    chorus = sqlc.arg(chorus), members_only = sqlc.arg(members_only), changed_at = sqlc.arg(changed_at)
+    chorus = sqlc.arg(chorus), members_only = sqlc.arg(members_only),
+    changed_at = max(changed_at, sqlc.arg(changed_at))
 WHERE id = 1;
 
 -- name: SiteChanged :exec

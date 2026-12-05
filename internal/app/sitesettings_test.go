@@ -149,7 +149,8 @@ func TestChangeSiteRunsTheCheck(t *testing.T) {
 	}
 }
 
-// TestChangeSiteStampsChangedAt: a saved change records when it was made.
+// TestChangeSiteStampsChangedAt: a saved change records when it was made,
+// and never moves the record back.
 func TestChangeSiteStampsChangedAt(t *testing.T) {
 	t.Parallel()
 	w := newSignupWorld(t)
@@ -161,6 +162,13 @@ func TestChangeSiteStampsChangedAt(t *testing.T) {
 	setSwitches(t, w, site.ModeMulti, site.On, site.Off, site.Off)
 	if got := siteChangedAt(t.Context(), t, w); got != at.UnixMilli() {
 		t.Errorf("changed_at = %d, want %d", got, at.UnixMilli())
+	}
+	// A change saved by a clock behind the last one, as another
+	// process's, never moves changed_at back.
+	w.clock.set(at.Add(-time.Minute))
+	setSwitches(t, w, site.ModeMulti, site.On, site.On, site.Off)
+	if got := siteChangedAt(t.Context(), t, w); got != at.UnixMilli() {
+		t.Errorf("after a change at an earlier time changed_at = %d, want %d still", got, at.UnixMilli())
 	}
 }
 
