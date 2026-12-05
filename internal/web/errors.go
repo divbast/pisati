@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -20,7 +21,7 @@ import (
 // WriteError answers r with the page err calls for, mapping each
 // app.Error, found with errors.AsType, once:
 //
-//   - *app.NotFound: 404;
+//   - *app.NotFound: 404, marked private on a members-only site;
 //   - *app.Forbidden: 403;
 //   - *app.Unauthenticated: 303 See Other to /login, with the page to come
 //     back to once the visitor has signed in as next (returnPage), and
@@ -47,6 +48,11 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	switch e := e.(type) {
 	case *app.NotFound:
+		// A members-only site keeps all it says from strangers' caches and
+		// from search engines, its 404 among it.
+		if s.siteSettings(r).MembersOnly == site.On {
+			markPrivate(r)
+		}
 		s.problem(w, r, http.StatusNotFound, msg.NotFoundTitle(l), msg.NotFoundBody(l))
 	case *app.Forbidden:
 		s.problem(w, r, http.StatusForbidden, msg.ForbiddenTitle(l), msg.ForbiddenBody(l))

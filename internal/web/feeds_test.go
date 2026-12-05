@@ -164,7 +164,7 @@ func TestNoFeedsOrSitemapOnAMembersOnlySite(t *testing.T) {
 	p.changeSite(func(s *sitecfg.Settings) { s.MembersOnly = sitecfg.On })
 	missing := p.do(request{target: missingFeed})
 	for _, target := range []string{
-		"/uma/feed/atom", "/uma/feed/rss", "/uma/tag/rain/feed/atom", "/read/feed/atom", "/read/feed/rss",
+		"/no/such/address", "/uma/feed/atom", "/uma/feed/rss", "/uma/tag/rain/feed/atom", "/read/feed/atom", "/read/feed/rss",
 		"/sitemap.xml", "/sitemap-1.xml",
 	} {
 		w := p.do(request{target: target})
@@ -173,6 +173,12 @@ func TestNoFeedsOrSitemapOnAMembersOnlySite(t *testing.T) {
 		}
 		if w.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404", target, w.Code)
+		}
+		// A members-only site's 404 to a stranger is kept by no cache and
+		// indexed by no search engine, as its every other answer is.
+		wantCache(t, w, noStore, target)
+		if got := w.Header().Get("X-Robots-Tag"); got != robotsHidden {
+			t.Errorf("GET %s: X-Robots-Tag %q, want %q", target, got, robotsHidden)
 		}
 	}
 	// Robots on this site is stated in TestRobotsRoute.
