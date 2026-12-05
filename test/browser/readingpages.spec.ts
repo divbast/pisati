@@ -218,8 +218,17 @@ test("the writer's search, the posts list with pages, and a blog's settings with
   await page.goto("/blogs/search");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Search your posts");
   await expectEveryLook(page, "writer-search-prompt", { retheme: { again: loaded } });
-  await page.goto("/blogs/search?q=river");
-  await expect(page.locator("ol.search-results > li.search-result").first()).toBeVisible();
+  // The writer's documents are written by jobs after each save, so the
+  // results grow as they run: ask again until the newest post is listed
+  // and a full page of 20 shows.
+  const results = page.locator("ol.search-results > li.search-result");
+  await expect(async () => {
+    await page.goto("/blogs/search?q=river");
+    await expect(results).toHaveCount(20, { timeout: 1000 });
+    await expect(results.getByRole("link", { name: "Note 54", exact: true })).toBeVisible({
+      timeout: 1000,
+    });
+  }).toPass();
   await expectEveryLook(page, "writer-search", { retheme: { again: loaded } });
   await page.goto(`/blogs/${blog}`);
   await expect(page.getByRole("link", { name: "Older" })).toBeVisible();

@@ -44,10 +44,14 @@ const addresses = [
   "/uma/unlock",
 ] as const;
 
+/** The addresses above, and the one below, that no page has: they answer the 404 page. */
+const missingAddresses: ReadonlySet<string> = new Set(["/uma/missing", "/nothing/at/all/here"]);
+
 /**
- * Fails unless the page at address, which page loads, holds no script:
- * its policy's script-src is 'none', its document has no script element,
- * and none of its requests was for a script.
+ * Fails unless the page at address, which page loads, answers 200, or 404
+ * for an address no page has, and holds no script: its policy's
+ * script-src is 'none', its document has no script element, and none of
+ * its requests was for a script.
  */
 async function expectNoScript(page: Page, address: string): Promise<void> {
   const requested: string[] = [];
@@ -60,6 +64,9 @@ async function expectNoScript(page: Page, address: string): Promise<void> {
   const response = await page.goto(address);
   await loaded(page);
   page.off("request", watch);
+  expect(response?.status(), `the status of ${address}`).toBe(
+    missingAddresses.has(address) ? 404 : 200,
+  );
   const policy = response?.headers()["content-security-policy"] ?? "";
   expect(policy, `the policy of ${address}`).toContain("script-src 'none'");
   expect(await page.locator("script").count(), `script elements of ${address}`).toBe(0);
