@@ -637,6 +637,9 @@ func (c userDeleteCmd) Run(ctx context.Context, h Host) error {
 		case errors.Is(err, account.ErrOwnerCannotDelete):
 			return fmt.Errorf("%s owns the site, so its account cannot be deleted. Make another account the owner "+
 				"first, with pisati user transfer-owner, then delete %s", u, u)
+		case errors.Is(err, app.ErrSearchIndexStale):
+			return errors.New("the search index was made by another version of Pisati, so no account can be " +
+				"deleted yet. Start pisati serve once, so that it rebuilds the index, then try again")
 		case isNotFound(err):
 			return notFound(u)
 		case err != nil:

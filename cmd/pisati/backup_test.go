@@ -191,7 +191,7 @@ func indexedPost(t *testing.T, s *site) {
 		'[]', 0, 0, 0, 0, 0, ?, '', 'user', '')`, render.CurrentVersion)
 	execIn(t, s.state, `INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body)
 		SELECT id, blog_id, 'public', 'At dawn', '', 'We watched the `+indexedWord+` run.' FROM posts`)
-	execIn(t, s.state, `UPDATE search_state SET tokenizer_version = ?, text_version = ?`, tokenizer.Version, render.TextVersion)
+	execIn(t, s.state, `UPDATE search_state SET tokenizer_version = ?, text_version = ?`, tokenizer.Fingerprint(), render.TextVersion)
 }
 
 // indexHits returns how many documents each index of the database in the
@@ -229,7 +229,7 @@ func TestBackupCarriesTheIndexes(t *testing.T) {
 		t.Errorf("the restored indexes find %d and %d documents, want 1 and 1", words, trigram)
 	}
 	if n := query(t, s.state, `SELECT count(*) FROM search_state WHERE tokenizer_version = ? AND text_version = ?`,
-		tokenizer.Version, render.TextVersion); n != 1 {
+		tokenizer.Fingerprint(), render.TextVersion); n != 1 {
 		t.Error("the restored database does not record the versions the indexes were made with")
 	}
 	if n := query(t, s.state, `SELECT count(*) FROM river_job WHERE kind = 'reindex'`); n != 0 {
@@ -278,8 +278,8 @@ func TestRestoreFromAnOlderTokenizerReindexes(t *testing.T) {
 	v := s.serve(t)
 	// serve answered /healthz, so it has finished its start: the index is
 	// rebuilt and its version recorded, before the first request.
-	if n := query(t, s.state, `SELECT count(*) FROM search_state WHERE tokenizer_version = ?`, tokenizer.Version); n != 1 {
-		t.Errorf("the words index is not recorded as the tokenizer %d's once serve is up", tokenizer.Version)
+	if n := query(t, s.state, `SELECT count(*) FROM search_state WHERE tokenizer_version = ?`, tokenizer.Fingerprint()); n != 1 {
+		t.Errorf("the words index is not recorded as the tokenizer %d's once serve is up", tokenizer.Fingerprint())
 	}
 	if words, _ := indexHits(t, s.state, indexedWord); words != 1 {
 		t.Errorf("the words index finds %d documents once serve is up, want 1", words)

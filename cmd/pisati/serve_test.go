@@ -967,14 +967,14 @@ func TestServeKeepsTheSearchIndexesCurrent(t *testing.T) {
 		t.Fatalf("serve exited %d", code)
 	}
 	withStore(t, s.state, func(db *store.Store) {
-		var words, texts, jobs int
+		var words, texts, jobs int64
 		if err := db.DB().QueryRowContext(t.Context(), `SELECT tokenizer_version, text_version,
 			(SELECT count(*) FROM river_job WHERE kind = 'reindex') FROM search_state`).Scan(&words, &texts,
 			&jobs); err != nil {
 			t.Fatal(err)
 		}
-		if words != tokenizer.Version {
-			t.Errorf("the words index records the tokenizer %d, want %d", words, tokenizer.Version)
+		if words != tokenizer.Fingerprint() {
+			t.Errorf("the words index records the tokenizer %d, want %d", words, tokenizer.Fingerprint())
 		}
 		if texts != render.TextVersion && jobs == 0 {
 			t.Errorf("the texts record the version %d, and no reindex job is queued", texts)

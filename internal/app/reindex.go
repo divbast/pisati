@@ -62,14 +62,15 @@ func (a ReindexArgs) check() error {
 }
 
 // QueueReindex makes the search indexes current as Pisati starts, before
-// it serves. When the database says the words index was made by another
-// version of the tokenizer (tokenizer.Version), it rebuilds that index
-// from the documents and records this one, at once, in one transaction:
-// a document's entries must be removed as they were cut, so no document
-// may be written while the index and the tokenizer differ. When the
-// documents were written from another version of the plain text
-// (render.TextVersion), it queues, through j, the job that writes them
-// all again, unless the same job waits. It logs what it did.
+// it serves. When the database says the words index was made under
+// another tokenizer.Fingerprint, by another version of the tokenizer or
+// under other Unicode tables, it rebuilds that index from the documents
+// and records this one, at once, in one transaction: a document's entries
+// must be removed as they were cut, so no document may be written while
+// the index and the tokenizer differ. When the documents were written
+// from another version of the plain text (render.TextVersion), it queues,
+// through j, the job that writes them all again, unless the same job
+// waits. It logs what it did.
 func (r *Renderer) QueueReindex(ctx context.Context, j Jobs) error {
 	return inSQLTx(ctx, r.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
 		state, err := q.SearchState(ctx)
@@ -77,17 +78,17 @@ func (r *Renderer) QueueReindex(ctx context.Context, j Jobs) error {
 			return fmt.Errorf("the versions the search indexes were made with cannot be read from the database: %w", err)
 		}
 		log := r.log
-		if was := state.TokenizerVersion; was != tokenizer.Version {
+		if was := state.TokenizerVersion; was != tokenizer.Fingerprint() {
 			if err := q.RebuildSearchWords(ctx); err != nil {
 				return fmt.Errorf("the words search index cannot be rebuilt in the database: %w", err)
 			}
-			state.TokenizerVersion = tokenizer.Version
+			state.TokenizerVersion = tokenizer.Fingerprint()
 			if err := q.SetSearchState(ctx, storedb.SetSearchStateParams(state)); err != nil {
 				return fmt.Errorf("the versions the search indexes were made with cannot be saved: %w", err)
 			}
 			ops.add(func(ctx context.Context) {
 				log.InfoContext(ctx, "the words search index was made by another version of Pisati and was rebuilt",
-					"was", was, "tokenizer", int64(tokenizer.Version))
+					"was", was, "tokenizer", tokenizer.Identity())
 			})
 		}
 		if state.TextVersion == render.TextVersion {
@@ -166,7 +167,7 @@ func (r *Renderer) reindexTexts(ctx context.Context, tx *sql.Tx, q *storedb.Quer
 			return err
 		}
 	} else if err := q.SetSearchState(ctx, storedb.SetSearchStateParams{
-		TokenizerVersion: tokenizer.Version, TextVersion: render.TextVersion,
+		TokenizerVersion: tokenizer.Fingerprint(), TextVersion: render.TextVersion,
 	}); err != nil {
 		return fmt.Errorf("the versions the search indexes were made with cannot be saved: %w", err)
 	}
@@ -182,6 +183,29 @@ func (r *Renderer) reindexTexts(ctx context.Context, tx *sql.Tx, q *storedb.Quer
 func queueReindex(ctx context.Context, tx *sql.Tx, a ReindexArgs) error {
 	if _, err := (jobs.Running{}).InsertTx(ctx, tx, a); err != nil {
 		return fmt.Errorf("the next try of the job that indexes posts again cannot be queued: %w", err)
+	}
+	return nil
+}
+
+// ErrSearchIndexStale is a deletion refused because the database says its
+// words index was made under another tokenizer.Fingerprint, which only
+// QueueReindex, as Pisati serves, rebuilds: the deleted documents'
+// entries would be removed as this tokenizer cuts them, and the old ones
+// left in the index.
+var ErrSearchIndexStale = errors.New("the words search index was made by another version of Pisati and is not " +
+	"rebuilt yet")
+
+// searchIndexCurrent returns ErrSearchIndexStale while the words index
+// was made under another fingerprint than this tokenizer's, read through
+// q. A database no index was made in yet, which records 0, holds no
+// document: QueueReindex records the fingerprint before any is written.
+func searchIndexCurrent(ctx context.Context, q *storedb.Queries) error {
+	state, err := q.SearchState(ctx)
+	if err != nil {
+		return fmt.Errorf("the versions the search indexes were made with cannot be read from the database: %w", err)
+	}
+	if was := state.TokenizerVersion; was != 0 && was != tokenizer.Fingerprint() {
+		return ErrSearchIndexStale
 	}
 	return nil
 }

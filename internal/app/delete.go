@@ -84,7 +84,10 @@ var (
 //     its page always says why;
 //   - for a *DeleteBySession of any other account, *Invalid of
 //     FieldUsername with Mismatch when Typed, read as a username, with A
-//     to Z as a to z, is not the account's.
+//     to Z as a to z, is not the account's;
+//   - for either, ErrSearchIndexStale while the words search index was
+//     made by another version of Pisati and is not rebuilt yet, as the
+//     account's posts take their search documents with them.
 //
 // Each refusal deletes nothing.
 //
@@ -159,6 +162,10 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 			return fmt.Errorf("the account cannot be deleted: %w", err)
 		}
 		if err := confirmed(acct); err != nil {
+			return err
+		}
+		// The account's posts take their search documents with them.
+		if err := searchIndexCurrent(ctx, q); err != nil {
 			return err
 		}
 		// The username first, then its blogs' names, which the deletion

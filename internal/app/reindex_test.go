@@ -26,16 +26,16 @@ import (
 
 // setSearchState sets the versions the database says its indexes were
 // made with.
-func setSearchState(t *testing.T, s *store.Store, words, texts int) {
+func setSearchState(t *testing.T, s *store.Store, words, texts int64) {
 	t.Helper()
 	exec(t, s, `UPDATE search_state SET tokenizer_version = ?, text_version = ? WHERE id = 1`, words, texts)
 }
 
 // searchState returns the versions the database says its indexes were
 // made with.
-func searchState(t *testing.T, s *store.Store) (int, int) {
+func searchState(t *testing.T, s *store.Store) (int64, int64) {
 	t.Helper()
-	var words, texts int
+	var words, texts int64
 	if err := s.DB().QueryRowContext(t.Context(), `SELECT tokenizer_version, text_version FROM search_state`).
 		Scan(&words, &texts); err != nil {
 		t.Fatal(err)
@@ -143,12 +143,12 @@ func TestReindexQueuesNothingWhenCurrent(t *testing.T) {
 	s, _ := newStore(t)
 	r, _ := newRenderer(t, s)
 	rows := []struct {
-		words, texts int
+		words, texts int64
 		want         []app.ReindexArgs
 	}{
-		{tokenizer.Version, render.TextVersion, nil},
-		{tokenizer.Version - 1, render.TextVersion, nil},
-		{tokenizer.Version, render.TextVersion - 1, []app.ReindexArgs{{Part: app.ReindexTexts}}},
+		{tokenizer.Fingerprint(), render.TextVersion, nil},
+		{tokenizer.Fingerprint() - 1, render.TextVersion, nil},
+		{tokenizer.Fingerprint(), render.TextVersion - 1, []app.ReindexArgs{{Part: app.ReindexTexts}}},
 		{0, 0, []app.ReindexArgs{{Part: app.ReindexTexts}}},
 	}
 	for _, row := range rows {
@@ -179,7 +179,7 @@ func TestReindexAfterATokenizerChange(t *testing.T) {
 	exec(t, w.s, `INSERT INTO search_words (search_words) VALUES ('delete-all')`)
 	exec(t, w.s, `INSERT INTO search_words (rowid, title, tags, body) SELECT id, title, tags, body || ' extra'
 		FROM search_docs WHERE post_id = ?`, pid)
-	setSearchState(t, w.s, tokenizer.Version-1, render.TextVersion)
+	setSearchState(t, w.s, tokenizer.Fingerprint()-1, render.TextVersion)
 
 	j := &queuedJobs{}
 	if err := w.renderer.QueueReindex(t.Context(), j); err != nil {
@@ -188,8 +188,8 @@ func TestReindexAfterATokenizerChange(t *testing.T) {
 	if got := queuedReindex(j); len(got) != 0 {
 		t.Errorf("queued %+v, want nothing: the words index is rebuilt at once", got)
 	}
-	if words, texts := searchState(t, w.s); words != tokenizer.Version || texts != render.TextVersion {
-		t.Errorf("the state is (%d, %d), want (%d, %d)", words, texts, tokenizer.Version, render.TextVersion)
+	if words, texts := searchState(t, w.s); words != tokenizer.Fingerprint() || texts != render.TextVersion {
+		t.Errorf("the state is (%d, %d), want (%d, %d)", words, texts, tokenizer.Fingerprint(), render.TextVersion)
 	}
 	w.saved(t, alice, id, 1, titled("Out", "Real words updated #Tag"), app.HowPublish)
 	other := w.create(t, alice, titled("Other", "Real words too"), app.HowPublish)
@@ -211,6 +211,32 @@ func TestReindexAfterATokenizerChange(t *testing.T) {
 	exec(t, w.s, `INSERT INTO search_words (search_words, rank) VALUES ('integrity-check', 1)`)
 }
 
+// TestReindexAfterAUnicodeChange: an index whose database records the
+// tokenizer's bare version, as one made before the Unicode tables were
+// part of what is recorded, or made under other tables with the same
+// version, is rebuilt as Pisati starts, and the fingerprint of this
+// tokenizer and these tables is recorded.
+func TestReindexAfterAUnicodeChange(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, titled("Out", "Real words here #Tag"), app.HowPublish)
+	pid, blog := w.row(t, id).id, int64(alice.blog.ID)
+	exec(t, w.s, `INSERT INTO search_words (search_words) VALUES ('delete-all')`)
+	exec(t, w.s, `INSERT INTO search_words (rowid, title, tags, body) SELECT id, title, tags, body || ' extra'
+		FROM search_docs WHERE post_id = ?`, pid)
+	setSearchState(t, w.s, tokenizer.Version, render.TextVersion)
+	if err := w.renderer.QueueReindex(t.Context(), &queuedJobs{}); err != nil {
+		t.Fatalf("QueueReindex: %v", err)
+	}
+	if got := foundInBlog(t, w.s, blog, "extra"); len(got) != 0 {
+		t.Errorf("a search for a word only the old index held found %v: the index was not rebuilt", got)
+	}
+	if words, _ := searchState(t, w.s); words != tokenizer.Fingerprint() {
+		t.Errorf("the state records %d for the words index, want the fingerprint %d", words, tokenizer.Fingerprint())
+	}
+}
+
 // TestReindexAfterATextChange: an index made from another version of the
 // plain text has every post's documents written again, a batch of posts
 // a transaction, each try queueing the next with its cursor, then the
@@ -227,7 +253,7 @@ func TestReindexAfterATextChange(t *testing.T) {
 	}
 	exec(t, s, `INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body) VALUES (?, ?, 'writer', 'Old', '',
 		'stale omicron')`, ids[0], kit.blog)
-	setSearchState(t, s, tokenizer.Version, 0)
+	setSearchState(t, s, tokenizer.Fingerprint(), 0)
 	synctest.Test(t, func(t *testing.T) {
 		r, _ := newRenderer(t, s)
 		c := newReindexJobs(t, s, r)
@@ -274,8 +300,8 @@ func TestReindexAfterATextChange(t *testing.T) {
 	if got := foundInBlog(t, s, kit.blog, "xi"); len(got) != 10 {
 		t.Errorf("a search found %d posts, want its limit of 10", len(got))
 	}
-	if words, texts := searchState(t, s); words != tokenizer.Version || texts != render.TextVersion {
-		t.Errorf("the state is (%d, %d), want (%d, %d)", words, texts, tokenizer.Version, render.TextVersion)
+	if words, texts := searchState(t, s); words != tokenizer.Fingerprint() || texts != render.TextVersion {
+		t.Errorf("the state is (%d, %d), want (%d, %d)", words, texts, tokenizer.Fingerprint(), render.TextVersion)
 	}
 }
 

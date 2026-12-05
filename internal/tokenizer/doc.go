@@ -13,6 +13,7 @@
 // marks what the reader wrote. It has no stop words and no stemming.
 //
 // [Register] makes the tokenizer available to SQLite's FTS5 on one
-// connection, as [Name]. An index built by another [Version] must be
+// connection, as [Name]. An index built under another [Fingerprint],
+// which names the [Version] and the Unicode tables it reads, must be
 // built again. The package imports nothing of the program that uses it.
 package tokenizer
