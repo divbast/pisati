@@ -160,7 +160,13 @@ func (r *Reader) Page(ctx context.Context, who access.Asker, t address.TagKey, p
 		if p.Number() > ReaderDepth {
 			return &NotFound{}
 		}
-		page = ReaderPage{Site: set, Allowed: allowed, Tag: t, Page: p, Modified: latest(r.reading.started, changed)}
+		listed, err := listedBlogsChanged(walk, q)
+		if err != nil {
+			return err
+		}
+		page = ReaderPage{
+			Site: set, Allowed: allowed, Tag: t, Page: p, Modified: latest(r.reading.started, changed, listed),
+		}
 		if fresh.embeds, err = loadEmbeds(walk, q); err != nil {
 			return err
 		}
@@ -331,4 +337,16 @@ func readerEntryOf(row readerRow) (ReaderEntry, error) {
 		Blog: name, BlogTitle: row.BlogTitle, Writer: writer, Slug: slug, Title: titleOr(row.Title, row.DisplayTitle),
 		Lang: row.Lang, Dir: dir, FirstPublic: millisUTC(row.FirstPublicAt.Int64), Summary: row.Summary,
 	}, nil
+}
+
+// listedBlogsChanged returns, through q, when what readers see of any blog
+// the reader lists last changed: a post leaving the reader, as one
+// unpublished or deleted, moves its blog's time, which no post the reader
+// still lists may show.
+func listedBlogsChanged(ctx context.Context, q *storedb.Queries) (time.Time, error) {
+	at, err := q.ListedBlogsChangedAt(ctx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("when the reader's blogs last changed cannot be read from the database: %w", err)
+	}
+	return millisUTC(at), nil
 }

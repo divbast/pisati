@@ -333,6 +333,31 @@ func (q *Queries) FeedTaggedPostsOfBlog(ctx context.Context, arg FeedTaggedPosts
 	return items, nil
 }
 
+const listedBlogsChangedAt = `-- name: ListedBlogsChangedAt :one
+
+SELECT CAST(coalesce(max(b.changed_at), 0) AS INTEGER) AS changed_at
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+WHERE b.visibility = 'public' AND u.state = 'active'
+`
+
+// The licence closes this file rather than opening it: sqlc copies the
+// comments above a query into the code it generates, so a new query goes
+// above these lines.
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+// ListedBlogsChangedAt returns when what readers see of any blog the
+// reader lists, a public blog of an active account, last changed: the
+// newest changed_at among them, 0 for none. A post that leaves the reader
+// moves its blog's changed_at, which no post left there shows.
+func (q *Queries) ListedBlogsChangedAt(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, listedBlogsChangedAt)
+	var changed_at int64
+	err := row.Scan(&changed_at)
+	return changed_at, err
+}
+
 const readerFeedPosts = `-- name: ReaderFeedPosts :many
 SELECT p.id, p.public_id, b.name AS blog_name
 FROM posts AS p INDEXED BY posts_by_first_public

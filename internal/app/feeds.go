@@ -198,6 +198,7 @@ func (fs *Feeds) Reader(ctx context.Context, f address.FeedFormat) (FeedDoc, err
 	var set site.Settings
 	var changed time.Time
 	var walked []storedb.ReaderFeedPostsRow
+	var listed time.Time
 	err := fs.reading.store.InReadTx(walk, func(q *storedb.Queries) error {
 		var err error
 		if set, changed, err = siteReadingIn(walk, q); err != nil {
@@ -210,12 +211,13 @@ func (fs *Feeds) Reader(ctx context.Context, f address.FeedFormat) (FeedDoc, err
 		if walked, err = q.ReaderFeedPosts(walk, ReaderFeedEntries); err != nil {
 			return fmt.Errorf("the reader's feed's posts cannot be read from the database: %w", err)
 		}
-		return nil
+		listed, err = listedBlogsChanged(walk, q)
+		return err
 	})
 	if err != nil {
 		return FeedDoc{}, walkError(ctx, walk, err)
 	}
-	modified := latest(fs.reading.started, changed)
+	modified := latest(fs.reading.started, changed, listed)
 	entries, err := fs.readerEntries(ctx, limit, walked, &modified)
 	if err != nil {
 		return FeedDoc{}, err

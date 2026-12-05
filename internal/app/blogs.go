@@ -538,8 +538,9 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 // Delete deletes the blog id of the account of s, at once, once typed,
 // trimmed and read with A to Z as a to z, is its name: in one write
 // transaction, the blog, and with it, by the database's cascades, its CSS,
-// its posts and all that goes with them; and its name, kept as a
-// tombstone, so that no account or blog takes it again. Once it commits,
+// its posts and all that goes with them; its name, kept as a tombstone,
+// so that no account or blog takes it again; and the time the site's
+// pages changed, as it leaves the reader and the sitemap. Once it commits,
 // the operator's log gets one record, at info, naming the blog and its
 // account by their public IDs. It returns sensitive's errors, as it asks
 // for a step-up; ownedBlog's; a *Conflict wrapping blog.ErrAccountBlog
@@ -586,6 +587,11 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		}
 		if err := q.InsertBlogTombstone(ctx, storedb.InsertBlogTombstoneParams{UserID: int64(acct.ID), Name: row.Name}); err != nil {
 			return fmt.Errorf("the deleted blog's name cannot be kept as the account's: %w", err)
+		}
+		// The blog leaves the reader and the sitemap, which no post's time
+		// left there shows.
+		if err := siteChanged(ctx, q, b.clock()); err != nil {
+			return err
 		}
 		log, public, owner := b.log, row.PublicID, acct.PublicID.String()
 		ops.add(func(ctx context.Context) {

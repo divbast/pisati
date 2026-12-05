@@ -99,3 +99,13 @@ ORDER BY p.first_public_at DESC, p.id DESC;
 --
 -- SPDX-License-Identifier: AGPL-3.0-only
 -- SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+-- name: ListedBlogsChangedAt :one
+-- ListedBlogsChangedAt returns when what readers see of any blog the
+-- reader lists, a public blog of an active account, last changed: the
+-- newest changed_at among them, 0 for none. A post that leaves the reader
+-- moves its blog's changed_at, which no post left there shows.
+SELECT CAST(coalesce(max(b.changed_at), 0) AS INTEGER) AS changed_at
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+WHERE b.visibility = 'public' AND u.state = 'active';
