@@ -44,6 +44,23 @@ func queueIndex(ctx context.Context, tx *sql.Tx, j Jobs, postID int64) error {
 	return nil
 }
 
+// reindexBlog queues, through j, in tx, the job that writes the writer's
+// search document of each post of the blog id, read through q: drafts and
+// pages too, as each document's text is read with the blog's maths
+// switch.
+func reindexBlog(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Jobs, id int64) error {
+	ids, err := q.PostsOfBlogFrom(ctx, storedb.PostsOfBlogFromParams{BlogID: id, After: 0, Most: post.MaxPosts})
+	if err != nil {
+		return fmt.Errorf("a blog's posts cannot be read from the database: %w", err)
+	}
+	for _, p := range ids {
+		if err := queueIndex(ctx, tx, j, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // IndexWorker runs index-post jobs: each writes, in one write
 // transaction, the writer's search document of its post from the post's
 // working copy as it is then. A post that is gone is a success, as its

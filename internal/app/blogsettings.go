@@ -296,6 +296,11 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 			}
 		}
 		changed := BlogTextsStamp(fp, render.TrustOf(role), embeds) != drawn.stamp
+		if mathsColumn(set.Maths) != row.Maths {
+			if err := reindexBlog(ctx, tx, q, b.jobs, row.ID); err != nil {
+				return err
+			}
+		}
 		if changed || mathsColumn(set.Maths) != row.Maths {
 			return queueRerender(ctx, tx, b.jobs, RerenderArgs{Scope: RerenderBlog, ID: row.ID})
 		}
