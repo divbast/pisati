@@ -13,9 +13,9 @@ import (
 
 const searchHitsOf = `-- name: SearchHitsOf :many
 SELECT p.id, p.public_id, p.kind, p.state, p.slug, p.writer_date, p.scheduled_at, p.first_public_at, d.title,
-    CAST(coalesce((
+    CAST(CASE WHEN d.audience = 'writer' THEN coalesce((
         SELECT n.display_title FROM revisions AS n WHERE n.post_id = p.id ORDER BY n.number DESC LIMIT 1
-    ), '') AS TEXT) AS newest_display_title,
+    ), '') ELSE '' END AS TEXT) AS newest_display_title,
     b.id AS blog_id, b.name AS blog_name, b.title AS blog_title, b.time_zone
 FROM search_docs AS d
 JOIN posts AS p ON p.id = d.post_id
@@ -47,10 +47,12 @@ type SearchHitsOfRow struct {
 
 // SearchHitsOf returns what a page of search results shows of each of
 // the posts ids that has a search document for audience: the post's ID,
-// public ID, kind, state, slug and dates; the document's title; the
-// display title of the post's newest revision, empty for none; and its
-// blog's ID, name, title and time zone. A post with no such document,
-// as one deleted or unpublished since the search, has no row.
+// public ID, kind, state, slug and dates; the document's title; for the
+// writer's documents, the display title of the post's newest revision,
+// empty for none, and empty for the public ones, as a reader may never
+// have been shown it; and its blog's ID, name, title and time zone. A
+// post with no such document, as one deleted or unpublished since the
+// search, has no row.
 func (q *Queries) SearchHitsOf(ctx context.Context, arg SearchHitsOfParams) ([]SearchHitsOfRow, error) {
 	query := searchHitsOf
 	var queryParams []interface{}

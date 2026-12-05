@@ -18,6 +18,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/search"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
 	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/tokenizer"
 )
@@ -291,6 +292,30 @@ func TestSearchesDrawNoSnippets(t *testing.T) {
 	for name, query := range queries {
 		if !strings.HasPrefix(name, "SnippetOf") && strings.Contains(query, "snippet(") {
 			t.Errorf("%s draws a snippet of every document it matches", name)
+		}
+	}
+}
+
+// TestHitsOfAReadersSearchHoldNoUnpublishedTitle: what a page of a
+// reader's results reads of a post holds no display title of a revision
+// newer than the public one, which only its writer has seen; the
+// writer's results hold it.
+func TestHitsOfAReadersSearchHoldNoUnpublishedTitle(t *testing.T) {
+	s := migratedStore(t, dbPath(t))
+	addAuthor(t, s, 1, 1, "public")
+	mustInsert(t, s, "posts", postRow(1, 1, "p1").with(row{"state": "published", "first_public_at": 1}))
+	mustInsert(t, s, "revisions", revisionRow(1, 1, "public").with(row{"display_title": "Out"}))
+	mustInsert(t, s, "revisions", revisionRow(1, 2, "saved").with(row{"display_title": "Not yet out"}))
+	addDoc(t, s, 1, 1, "public", "", "", "out")
+	addDoc(t, s, 1, 1, "writer", "", "", "not yet out")
+	q := storedb.New(s.DB())
+	for audience, want := range map[string]string{"public": "", "writer": "Not yet out"} {
+		rows, err := q.SearchHitsOf(t.Context(), storedb.SearchHitsOfParams{Audience: audience, Ids: []int64{1}})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("SearchHitsOf(%s): %+v, %v; want one row", audience, rows, err)
+		}
+		if got := rows[0].NewestDisplayTitle; got != want {
+			t.Errorf("SearchHitsOf(%s) reads the newest display title %q, want %q", audience, got, want)
 		}
 	}
 }
