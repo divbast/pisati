@@ -466,12 +466,17 @@ dev:
 # the browsers its release drives the first time; on Linux their system
 # libraries come first, from playwright install-deps, as root. ARGS go to
 # playwright test: --update-snapshots writes this platform's baselines
-# afresh, and --project=webkit runs one browser. A failed run leaves each
+# afresh. BROWSERS names the browsers it fetches and runs, so
+# `just BROWSERS=webkit browser` runs WebKit alone, as each job of
+# browser.yml runs one browser. A failed run leaves each
 # failed test's screenshots, diffs, trace and Pisati's log where it says,
 # in a directory of its own unless BROWSER_RESULTS names one. Every
 # other way out, a failed build among them, leaves nothing: the run
 # directory goes, and so does any Pisati still running from it, as one a
 # killed test worker leaves.
+
+# Which browsers browser fetches and runs: just BROWSERS=webkit browser
+BROWSERS := "chromium firefox webkit"
 
 # Run the browser suite: Chromium, Firefox and WebKit, with axe-core and screenshots
 [positional-arguments]
@@ -492,11 +497,16 @@ browser *ARGS:
     results="${BROWSER_RESULTS:-${run}/results}"
     go build -o "${run}/pisati" ./cmd/pisati
     go build -o "${run}/browserseed" ./cmd/browserseed
-    pnpm exec playwright install chromium firefox webkit
+    read -ra browsers <<< '{{ BROWSERS }}'
+    projects=()
+    for b in "${browsers[@]}"; do
+        projects+=("--project=${b}")
+    done
+    pnpm exec playwright install "${browsers[@]}"
     status=0
     BROWSER_PISATI="${run}/pisati" BROWSER_SEED="${run}/browserseed" pnpm exec playwright test \
         --config test/browser/playwright.config.ts \
-        --output "${results}" "$@" || status=$?
+        --output "${results}" "${projects[@]}" "$@" || status=$?
     if [[ "${status}" -ne 0 ]]; then
         if [[ -z "${BROWSER_RESULTS:-}" ]]; then
             keep=yes
