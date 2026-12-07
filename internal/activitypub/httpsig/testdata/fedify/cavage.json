@@ -1,5 +1,5 @@
 {
-  "source": "The draft-cavage requests of Fedify's HTTP signature tests, packages/fedify/src/sig/http.test.ts at commit dec9ee0644bf3220624b3c98e0336ab1f01f761e, with the public keys of its fixtures (packages/fixture/src/fixtures); and the draft-cavage requests captured from tootik and Mitra under packages/fedify/test-vectors/fep-ef61, with the changed requests Fedify's interop tests build from them (src/sig/*-interop.test.ts), each with its actor's public key from the same directory. Each vector gives the request, the clock and window it is verified at, the key ID Parse reads (empty when Parse refuses the request), the key it is verified with, and the outcome: an empty want verifies, otherwise the error it wraps. The notes say what Fedify does and, where it differs in form, why the outcome here is what it is.",
+  "source": "The draft-cavage requests of Fedify's HTTP signature tests, packages/fedify/src/sig/http.test.ts at commit dec9ee0644bf3220624b3c98e0336ab1f01f761e, with the public keys of its fixtures (packages/fixture/src/fixtures); and the draft-cavage requests captured from tootik and Mitra under packages/fedify/test-vectors/fep-ef61, with the changed requests Fedify's interop tests build from them (src/sig/*-interop.test.ts), each with its actor's public key from the same directory. Each vector gives the request, the clock and window it is verified at, the key ID Parse reads (empty when Parse refuses the request), the key it is verified with, and the outcome: an empty want verifies, otherwise the error it wraps. The notes say what Fedify does and, where it differs in form, why the outcome here is what it is. One value differs from Fedify's: the algorithm name in unknown-algorithm, renamed x-unlisted-algorithm; nothing else was changed.",
   "keys": {
     "https://example.com/key": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyIB9rotX8G6r6/6toT+x\n24BUiQ/HaPH1Em9dOt4c94s+OPFoEdH7DY7Iym9A8LlH4JaGF8KD38bLHWe1S4x0\njV3gHJKhK7veJfGZCKUENcQecBZ+YWUs5HWvUIX1vVB//0luHrg6BQKGOrSOE+WI\nAxyr0qsWCFfZzQrvSnUD2yvg1arJX2xhms14uxoRd5Kg9efKSCmmQaNEapicARUm\nFWrIEpGFa/nUUnqimssAGw1eZFqf3wA4TjhsuARBhGaJtv/3KEa016eMZxy3kDlO\njZnXZTaTgWkXdodwUvy8563fes3Al6BlcS2iJ9qbtha8rSm0FHqoUKH73JsLPKQI\nwQIDAQAB\n-----END PUBLIC KEY-----",
     "https://example.com/key2": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoRmBtnxbdFutoRd1GLGw\nwGTrsqlRRWUe11hHQaoRLGf5LwQ0tIc6I9q+dynliw+2kxYsLn9SH2je6HcTYOol\ngW7F/cOWXZQN04b+OiYcU1ConAhLjmn4k1uKawJ614y0ScPNd8PQ+CljsnlPxbq9\nofaCMe2BV3B6y09aCuGFJ0nxn1/ubjmIBIWWFTAznoz1J9BhJDGyt3IO3ABy3f9z\nDVlR32L/n5VIkXnxkjUKdzMAOzYb62kuKOp1iznRTPrV71SNtivJMwSh/LVgBrmZ\njtIn/oim+KyX/fdLU3tQ7VClyqmJzyAjccOH6Qj6nFTPh+vX07gqN8IlLT2uye4w\nawIDAQAB\n-----END PUBLIC KEY-----",
@@ -375,13 +375,13 @@
     },
     {
       "name": "unknown-algorithm",
-      "note": "A POST whose algorithm parameter names an algorithm no one defines: Fedify refuses it. Here the algorithm is read first: ErrAlgorithm.",
+      "note": "A POST whose algorithm parameter names an algorithm no one defines: Fedify refuses it. Here the algorithm is read first: ErrAlgorithm. Only the algorithm name differs from Fedify's request: it is renamed x-unlisted-algorithm here, to keep this file's wording neutral.",
       "method": "POST",
       "url": "https://example.com/",
       "headers": {
         "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
         "Digest": "sha-256=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
-        "Signature": "keyId=\"https://example.com/key2\",algorithm=\"x-attacker-supplied\",headers=\"(request-target) date digest\",signature=\"AAAA\""
+        "Signature": "keyId=\"https://example.com/key2\",algorithm=\"x-unlisted-algorithm\",headers=\"(request-target) date digest\",signature=\"AAAA\""
       },
       "body": "",
       "now": "2024-03-05T07:49:44Z",
