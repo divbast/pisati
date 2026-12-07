@@ -21,7 +21,7 @@ var ErrKey = errors.New("activitypub: not an accepted public key")
 // RSA returns the key's RSA public key when its PEM holds exactly one
 // public key block (PKIX "PUBLIC KEY" or PKCS #1 "RSA PUBLIC KEY", without
 // headers) of an RSA key from minBits to maxBits bits. Anything else is an
-// error wrapping ErrKey.
+// error wrapping ErrKey, which does not repeat the PEM.
 func (k PublicKey) RSA(minBits, maxBits int) (*rsa.PublicKey, error) {
 	if minBits > maxBits {
 		return nil, fmt.Errorf("%w: no size allowed", ErrKey)
@@ -35,7 +35,7 @@ func (k PublicKey) RSA(minBits, maxBits int) (*rsa.PublicKey, error) {
 	case "PUBLIC KEY":
 		key, err := x509.ParsePKIXPublicKey(block.Bytes)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrKey, err)
+			return nil, fmt.Errorf("%w: not a PKIX public key", ErrKey)
 		}
 		r, ok := key.(*rsa.PublicKey)
 		if !ok {
@@ -45,7 +45,7 @@ func (k PublicKey) RSA(minBits, maxBits int) (*rsa.PublicKey, error) {
 	case "RSA PUBLIC KEY":
 		r, err := x509.ParsePKCS1PublicKey(block.Bytes)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrKey, err)
+			return nil, fmt.Errorf("%w: not a PKCS #1 public key", ErrKey)
 		}
 		pub = r
 	default:

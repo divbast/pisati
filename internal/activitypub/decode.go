@@ -26,7 +26,8 @@ var (
 
 // ShapeError is a member Decode found in a shape its document's type does
 // not allow: of the wrong JSON kind, an IRI ParseIRI refuses, or a JSON-LD
-// keyword such as @id where a plain member is read.
+// keyword such as @id where a plain member is read. Neither it nor any
+// error it wraps holds text from the document.
 type ShapeError struct {
 	// Path names the member from the document's top, as "object.tag[1].href";
 	// "" is the document itself. It holds member names this package reads
@@ -42,8 +43,8 @@ func (e *ShapeError) Error() string {
 	return "activitypub: member " + e.Path + " of an unexpected shape"
 }
 
-// Unwrap returns ErrShape, and the cause when there is one, such as an
-// error wrapping ErrIRI.
+// Unwrap returns ErrShape, and ErrIRI when the member is an IRI ParseIRI
+// refused.
 func (e *ShapeError) Unwrap() []error {
 	if e.err == nil {
 		return []error{ErrShape}
@@ -56,7 +57,8 @@ func (e *ShapeError) Unwrap() []error {
 // l.MaxBytes bytes, objects and arrays nested at most l.MaxDepth levels,
 // at most l.MaxItems entries in any array, and no member name given twice
 // in any object. Otherwise it returns ErrTooLarge, ErrTooDeep, ErrTooMany,
-// ErrDuplicate or ErrNotJSON. Its work is linear in len(data).
+// ErrDuplicate or ErrNotJSON; an error holds at most a byte offset, never
+// text from data. Its work is linear in len(data).
 //
 // Run it before any decoder that would build values from data, so that a
 // document made to cost time or memory is refused first.
@@ -70,7 +72,9 @@ func CheckJSON(data []byte, l Limits) error {
 			if errors.Is(err, jsontext.ErrDuplicateName) {
 				return ErrDuplicate
 			}
-			return fmt.Errorf("%w: %w", ErrNotJSON, err)
+			// jsontext's error names the place by the document's own
+			// member names, so only the byte offset is kept.
+			return fmt.Errorf("%w at byte %d", ErrNotJSON, dec.InputOffset())
 		}
 		depth := dec.StackDepth()
 		if depth > l.MaxDepth {

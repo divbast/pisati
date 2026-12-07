@@ -30,7 +30,8 @@ type IRI struct {
 	host string // lower case, without a port or brackets
 }
 
-// ParseIRI accepts s as an IRI, or returns an error wrapping ErrIRI.
+// ParseIRI accepts s as an IRI, or returns an error wrapping ErrIRI that
+// says why without repeating s.
 func ParseIRI(s string) (IRI, error) {
 	if len(s) > maxIRI {
 		return IRI{}, fmt.Errorf("%w: longer than %d bytes", ErrIRI, maxIRI)
@@ -42,7 +43,8 @@ func ParseIRI(s string) (IRI, error) {
 	}
 	u, err := url.Parse(s)
 	if err != nil {
-		return IRI{}, fmt.Errorf("%w: %w", ErrIRI, err)
+		// url.Parse's error quotes the input, which is the sender's text.
+		return IRI{}, fmt.Errorf("%w: not a URL", ErrIRI)
 	}
 	switch {
 	case u.Scheme != "https":

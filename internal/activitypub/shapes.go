@@ -6,6 +6,7 @@ package activitypub
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"strconv"
 	"time"
 )
@@ -87,9 +88,13 @@ type wireApproval struct {
 	Manual    jsontext.Value `json:"manualApproval"`
 }
 
-// shape is a *ShapeError at path p, with its cause.
+// shape is a *ShapeError at path p. Of its cause it keeps only ErrIRI:
+// the errors of the JSON and time parsers quote the document's text.
 func shape(p string, cause error) error {
-	return &ShapeError{Path: p, err: cause}
+	if errors.Is(cause, ErrIRI) {
+		return &ShapeError{Path: p, err: ErrIRI}
+	}
+	return &ShapeError{Path: p}
 }
 
 // member is the path of member name below p.
