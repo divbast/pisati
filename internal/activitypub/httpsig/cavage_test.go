@@ -258,11 +258,11 @@ func TestVerifyCavageRefusals(t *testing.T) {
 			}
 			return r, body
 		}, clock, nil, httpsig.ErrMalformed},
-		{"a Signature-Input field", func(t *testing.T) (httpsig.Request, []byte) {
+		{"a Signature-Input field, read as RFC 9421", func(t *testing.T) (httpsig.Request, []byte) {
 			r, body := post(t)
 			r.Header.Set("Signature-Input", `sig1=("@method");created=1`)
 			return r, body
-		}, clock, nil, httpsig.ErrAlgorithm},
+		}, clock, nil, httpsig.ErrMalformed},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, body := c.make(t)

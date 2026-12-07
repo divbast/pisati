@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -34,6 +35,9 @@ type fedifyVector struct {
 	KeyID string `json:"keyId"`
 	Key   string `json:"key"`
 	Want  string `json:"want"`
+	// Base, when given, is the RFC 9421 signature base the request's
+	// signature must have.
+	Base string `json:"base"`
 }
 
 var sentinels = map[string]error{
@@ -63,10 +67,18 @@ func publicKey(t *testing.T, p string) *rsa.PublicKey {
 	return rk
 }
 
-// TestFedifyVectors runs every draft-cavage request Fedify's tests keep:
-// each verifies, or is refused with the error its note gives.
+// TestFedifyVectors runs every draft-cavage and RFC 9421 request Fedify's
+// tests keep: each verifies, or is refused with the error its note gives.
 func TestFedifyVectors(t *testing.T) {
-	raw, err := os.ReadFile("testdata/fedify/cavage.json")
+	for _, file := range []string{"cavage.json", "rfc9421.json"} {
+		t.Run(file, func(t *testing.T) { runFedifyVectors(t, file) })
+	}
+}
+
+// runFedifyVectors runs the vectors of file, under testdata/fedify.
+func runFedifyVectors(t *testing.T, file string) {
+	t.Helper()
+	raw, err := fs.ReadFile(os.DirFS("testdata/fedify"), file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,6 +111,11 @@ func TestFedifyVectors(t *testing.T) {
 			s, err := httpsig.Parse(r)
 			if s.KeyID() != v.KeyID {
 				t.Errorf("KeyID = %q, want %q", s.KeyID(), v.KeyID)
+			}
+			if err == nil && v.Base != "" {
+				if base, berr := httpsig.SignatureBase(r, s); berr != nil || base != v.Base {
+					t.Errorf("base = %q, %v; want %q", base, berr, v.Base)
+				}
 			}
 			if err == nil {
 				err = s.Verify(r, []byte(v.Body), publicKey(t, doc.Keys[v.Key]), v.Now, w)

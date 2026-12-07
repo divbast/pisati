@@ -10,6 +10,12 @@
 // send and accept. It reads draft-cavage signatures, refusing any that do
 // not cover the target, the host and the date, and the digest of a body.
 //
+// It also reads HTTP Message Signatures (RFC 9421) in the profile Mastodon
+// sends when a server refuses its draft-cavage signature: one signature,
+// RSASSA-PKCS1-v1_5 with SHA-256, with created and keyid, covering
+// @method and @target-uri and, on a request with a body, the
+// Content-Digest field (RFC 9530). SignRFC9421 signs in that profile.
+//
 // Every refusal wraps one of the package's errors, so a caller can tell an
 // unsigned request from a bad one without reading text. No error repeats
 // the text of a header or a body: what a request carries is the sender's,
