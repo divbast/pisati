@@ -1,0 +1,7 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://mastodon.example/users/alice#likes/42",
+  "type": "Like",
+  "actor": "https://mastodon.example/users/alice",
+  "object": "https://blog.example/users/b1/posts/p1/1"
+}

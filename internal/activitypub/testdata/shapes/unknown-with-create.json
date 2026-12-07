@@ -1,0 +1,11 @@
+{
+  "id": "https://a.example/things/1",
+  "type": "Bite",
+  "actor": "https://a.example/users/u",
+  "object": {
+    "id": "https://a.example/creates/1",
+    "type": "Create",
+    "actor": "https://a.example/users/u",
+    "object": "https://a.example/notes/1"
+  }
+}

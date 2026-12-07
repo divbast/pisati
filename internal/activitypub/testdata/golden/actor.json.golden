@@ -1,0 +1,72 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1",
+    {
+      "toot": "http://joinmastodon.org/ns#",
+      "discoverable": "toot:discoverable",
+      "indexable": "toot:indexable",
+      "attributionDomains": {
+        "@id": "toot:attributionDomains",
+        "@container": "@set"
+      },
+      "schema": "http://schema.org#",
+      "PropertyValue": "schema:PropertyValue",
+      "value": "schema:value",
+      "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+      "Hashtag": "as:Hashtag",
+      "sensitive": "as:sensitive",
+      "gts": "https://gotosocial.org/ns#",
+      "interactionPolicy": {
+        "@id": "gts:interactionPolicy",
+        "@type": "@id"
+      },
+      "canQuote": {
+        "@id": "gts:canQuote",
+        "@type": "@id"
+      },
+      "automaticApproval": {
+        "@id": "gts:automaticApproval",
+        "@type": "@id"
+      },
+      "manualApproval": {
+        "@id": "gts:manualApproval",
+        "@type": "@id"
+      },
+      "webfinger": "https://purl.archive.org/socialweb/webfinger#webfinger"
+    }
+  ],
+  "id": "https://blog.example/users/b1",
+  "type": "Person",
+  "preferredUsername": "b1",
+  "webfinger": "b1@blog.example",
+  "name": "A blog",
+  "summary": "<p>What the blog is about.</p>",
+  "url": "https://blog.example/b1/",
+  "inbox": "https://blog.example/users/b1/inbox",
+  "outbox": "https://blog.example/users/b1/outbox",
+  "followers": "https://blog.example/users/b1/followers",
+  "following": "https://blog.example/users/b1/following",
+  "endpoints": {
+    "sharedInbox": "https://blog.example/inbox"
+  },
+  "publicKey": {
+    "id": "https://blog.example/users/b1#main-key",
+    "owner": "https://blog.example/users/b1",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAexample\n-----END PUBLIC KEY-----\n"
+  },
+  "published": "2026-01-02T03:04:05Z",
+  "discoverable": true,
+  "indexable": true,
+  "manuallyApprovesFollowers": false,
+  "attributionDomains": [
+    "blog.example"
+  ],
+  "attachment": [
+    {
+      "type": "PropertyValue",
+      "name": "Website",
+      "value": "<a href=\"https://writer.example\" rel=\"me\">writer.example</a>"
+    }
+  ]
+}

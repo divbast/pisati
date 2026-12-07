@@ -144,3 +144,19 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 path = "internal/maths/testdata/golden/**"
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The ActivityPub documents package's samples, golden documents and fuzz
+# inputs: JSON has no comment syntax, and Go's fuzz inputs have a fixed
+# format. The samples were written for these tests from the sources
+# testdata/README.md names. Fedify's list under testdata/fedify carries
+# its own licence beside it.
+[[annotations]]
+path = [
+  "internal/activitypub/testdata/mastodon/**",
+  "internal/activitypub/testdata/gotosocial/**",
+  "internal/activitypub/testdata/shapes/**",
+  "internal/activitypub/testdata/golden/**",
+  "internal/activitypub/testdata/fuzz/**",
+]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"

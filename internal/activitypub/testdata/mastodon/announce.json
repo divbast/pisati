@@ -1,0 +1,10 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://mastodon.example/users/alice/statuses/115000000000000002/activity",
+  "type": "Announce",
+  "actor": "https://mastodon.example/users/alice",
+  "published": "2026-12-05T10:00:00Z",
+  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+  "cc": ["https://blog.example/users/b1", "https://mastodon.example/users/alice/followers"],
+  "object": "https://blog.example/users/b1/posts/p1/1"
+}

@@ -1,0 +1,46 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1",
+    {
+      "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+      "toot": "http://joinmastodon.org/ns#",
+      "discoverable": "toot:discoverable",
+      "indexable": "toot:indexable"
+    }
+  ],
+  "id": "https://mastodon.example/users/alice#updates/1765000000",
+  "type": "Update",
+  "actor": "https://mastodon.example/users/alice",
+  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+  "object": {
+    "id": "https://mastodon.example/users/alice",
+    "type": "Person",
+    "following": "https://mastodon.example/users/alice/following",
+    "followers": "https://mastodon.example/users/alice/followers",
+    "inbox": "https://mastodon.example/users/alice/inbox",
+    "outbox": "https://mastodon.example/users/alice/outbox",
+    "preferredUsername": "alice",
+    "name": "Alice B.",
+    "summary": "<p>Reads blogs.</p>",
+    "url": "https://mastodon.example/@alice",
+    "manuallyApprovesFollowers": false,
+    "discoverable": true,
+    "indexable": false,
+    "published": "2026-03-04T00:00:00Z",
+    "publicKey": {
+      "id": "https://mastodon.example/users/alice#main-key",
+      "owner": "https://mastodon.example/users/alice",
+      "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1PfjoxKijI1FdayKbHZu\n5n+H4775Pg4zqhXiuMGODIEnoPzr/hh7b3plQ0E5xt/Uew/N/nUhKnu/4qnMVyqC\n1I4jdDtUiuwQW2QNnetfpkJUz5tDAuEW+skKF6xPtLIQglO3UnPraIonefvkPBB2\nfVnE562DNXvVvOuZh7CS0gsb/jx7bqzRX10u7U8Un1FpWTfsVVi8OEM92GFLdHHI\nNWjAPybLXMivlbzp6V73JahBaHdr8hXE19Cn3i7x2H1rdGzb/BgJMpE59R5SJYfb\nXWGdQ5h+RgikC/1npAOUHIy0kVvyAg2BF+8yVxsX+xIOyvIhZwkz/TZkyFGfADnO\nIQIDAQAB\n-----END PUBLIC KEY-----\n"
+    },
+    "tag": [],
+    "attachment": [],
+    "endpoints": { "sharedInbox": "https://mastodon.example/inbox" }
+  },
+  "signature": {
+    "type": "RsaSignature2017",
+    "creator": "https://mastodon.example/users/alice#main-key",
+    "created": "2026-12-05T12:00:00Z",
+    "signatureValue": "c2lnbmF0dXJlIHZhbHVlIGZvciB0ZXN0cyBvbmx5"
+  }
+}

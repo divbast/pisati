@@ -1,0 +1,12 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://mastodon.example/users/alice#follows/7/undo",
+  "type": "Undo",
+  "actor": "https://mastodon.example/users/alice",
+  "object": {
+    "id": "https://mastodon.example/5d2c6e1a-7f40-4f7e-9d0e-0d1f2c3b4a59",
+    "type": "Follow",
+    "actor": "https://mastodon.example/users/alice",
+    "object": "https://blog.example/users/b1"
+  }
+}

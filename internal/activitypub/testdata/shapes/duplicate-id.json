@@ -1,0 +1,7 @@
+{
+  "id": "https://a.example/likes/1",
+  "type": "Like",
+  "actor": "https://a.example/users/u",
+  "object": "https://blog.example/users/b1/posts/p1/1",
+  "id": "https://a.example/likes/2"
+}

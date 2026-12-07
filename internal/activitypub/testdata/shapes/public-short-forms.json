@@ -1,0 +1,8 @@
+{
+  "id": "https://a.example/announces/1",
+  "type": "Announce",
+  "actor": "https://a.example/users/u",
+  "object": "https://blog.example/users/b1/posts/p1/1",
+  "to": ["as:Public", "Public"],
+  "cc": ["https://www.w3.org/ns/activitystreams#Public", "https://a.example/users/u/followers"]
+}
