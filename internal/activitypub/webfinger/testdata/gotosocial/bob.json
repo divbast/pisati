@@ -1,0 +1,16 @@
+{
+  "subject": "acct:bob@gts.example",
+  "aliases": ["https://gts.example/users/bob", "https://gts.example/@bob"],
+  "links": [
+    {
+      "rel": "http://webfinger.net/rel/profile-page",
+      "type": "text/html",
+      "href": "https://gts.example/@bob"
+    },
+    {
+      "rel": "self",
+      "type": "application/activity+json",
+      "href": "https://gts.example/users/bob"
+    }
+  ]
+}

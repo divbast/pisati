@@ -68,6 +68,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/core/auth\.(Verdict|SessionState)$'
         - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|UnlockResult|proof|Current)$'
         - 'github\.com/divbast/pisati/internal/activitypub\.Document$'
+        - 'github\.com/divbast/pisati/internal/activitypub/webfinger\.Resource$'
     iface:
       enable:
         - identical

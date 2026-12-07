@@ -160,3 +160,19 @@ path = [
 ]
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The WebFinger and NodeInfo packages' samples, golden documents and fuzz
+# inputs: JSON has no comment syntax, and Go's fuzz inputs have a fixed
+# format. The samples were written for these tests from the sources each
+# testdata/README.md names.
+[[annotations]]
+path = [
+  "internal/activitypub/webfinger/testdata/mastodon/**",
+  "internal/activitypub/webfinger/testdata/gotosocial/**",
+  "internal/activitypub/webfinger/testdata/shapes/**",
+  "internal/activitypub/webfinger/testdata/golden/**",
+  "internal/activitypub/webfinger/testdata/fuzz/**",
+  "internal/activitypub/nodeinfo/testdata/golden/**",
+]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
