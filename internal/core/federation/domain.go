@@ -78,11 +78,33 @@ func (d Domain) String() string {
 
 // Covers reports whether host is d or a subdomain of it. host is
 // compared without regard to case, and a trailing dot, which names the
-// same host, is ignored. The zero Domain covers nothing.
+// same host, is ignored. A host that is not a well-formed name, whose
+// every label obeys ParseDomain's rules, is covered by no domain, so
+// text that was never parsed cannot match by its ending. The zero Domain
+// covers nothing.
 func (d Domain) Covers(host string) bool {
 	if d.name == "" {
 		return false
 	}
-	h := strings.TrimSuffix(asciiLower(host), ".")
+	h, ok := normalHost(host)
+	if !ok {
+		return false
+	}
 	return h == d.name || strings.HasSuffix(h, "."+d.name)
+}
+
+// normalHost returns host in lower case without one trailing dot, and
+// true when every label of it obeys ParseDomain's rules; a host of one
+// label is well formed, and an all-numeric one is too.
+func normalHost(host string) (string, bool) {
+	h := strings.TrimSuffix(asciiLower(host), ".")
+	if len(h) > maxDomainBytes {
+		return "", false
+	}
+	for l := range strings.SplitSeq(h, ".") {
+		if !isLabel(l) {
+			return "", false
+		}
+	}
+	return h, true
 }

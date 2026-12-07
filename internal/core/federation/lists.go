@@ -21,6 +21,9 @@ const (
 	Blocked
 	// NotListed: in allow-list mode, the host is not on the allow list.
 	NotListed
+	// Malformed: the host is not a well-formed name, so no list can say
+	// anything about it; it is never federated with, in either mode.
+	Malformed
 )
 
 // String returns a as words; "" for any value that is not one of the
@@ -33,6 +36,8 @@ func (a Admission) String() string {
 		return "blocked"
 	case NotListed:
 		return "not listed"
+	case Malformed:
+		return "malformed"
 	}
 	return ""
 }
@@ -51,10 +56,14 @@ func NewLists(blocked, allowed []Domain) Lists {
 }
 
 // Admit decides whether the site may federate with host in mode m: a host
+// that is not a well-formed name is Malformed, in either mode; a host
 // covered by a blocked domain is Blocked, in either mode and whatever the
 // allow list says; in allow-list mode a host no allowed domain covers is
 // NotListed; any other is Admitted.
 func (l Lists) Admit(host string, m Mode) Admission {
+	if _, ok := normalHost(host); !ok {
+		return Malformed
+	}
 	if covered(l.blocked, host) {
 		return Blocked
 	}

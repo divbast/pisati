@@ -72,10 +72,17 @@ func TestCoversSubdomains(t *testing.T) {
 		"b.example": true, "a.b.example": true, "x.y.b.example": true, "B.Example": true,
 		"b.example.": true, "ab.example": false, "xb.example": false, "example": false, "b.example.evil": false,
 		"": false,
+		// not well-formed names are never covered
+		".b.example": false, "a..b.example": false, "evil.example:80#.b.example": false,
+		"x.com/.b.example": false, "a b.b.example": false, "-a.b.example": false, "a.b.example..": false,
+		"1.2.3.4": false, "[::1]": false,
 	} {
 		if got := d.Covers(host); got != want {
 			t.Errorf("Covers(%q) = %t, want %t", host, got, want)
 		}
+	}
+	if !mustDomain(t, "example.com").Covers("1.2.3.example.com") {
+		t.Error("a numeric label under a domain is not covered")
 	}
 	var zero federation.Domain
 	if zero.Covers("") || zero.Covers("example") {
@@ -118,6 +125,16 @@ func TestAdmitTable(t *testing.T) {
 				[]federation.Domain{mustDomain(t, "x.good.example")}, []federation.Domain{mustDomain(t, "good.example")}),
 			"y.x.good.example", federation.ModeAllowList, federation.Blocked,
 		},
+		{"empty label, open", both, ".good.example", federation.ModeOpen, federation.Malformed},
+		{"empty label, allow-list", both, ".good.example", federation.ModeAllowList, federation.Malformed},
+		{"double dot, open", both, "a..good.example", federation.ModeOpen, federation.Malformed},
+		{"double dot, allow-list", both, "a..good.example", federation.ModeAllowList, federation.Malformed},
+		{"port and fragment, open", both, "evil.example:80#.good.example", federation.ModeOpen, federation.Malformed},
+		{"port and fragment, allow-list", both, "evil.example:80#.good.example", federation.ModeAllowList, federation.Malformed},
+		{"path, open", both, "x.com/.good.example", federation.ModeOpen, federation.Malformed},
+		{"path, allow-list", both, "x.com/.good.example", federation.ModeAllowList, federation.Malformed},
+		{"empty, open", both, "", federation.ModeOpen, federation.Malformed},
+		{"one label, open", both, "localhost", federation.ModeOpen, federation.Admitted},
 		{"empty lists, open", federation.Lists{}, "a.example", federation.ModeOpen, federation.Admitted},
 		{"empty lists, allow-list", federation.Lists{}, "a.example", federation.ModeAllowList, federation.NotListed},
 	} {
@@ -145,7 +162,7 @@ func TestAdmissionSpellings(t *testing.T) {
 	t.Parallel()
 
 	for a, want := range map[federation.Admission]string{
-		federation.Admitted: "admitted", federation.Blocked: "blocked", federation.NotListed: "not listed", 9: "",
+		federation.Admitted: "admitted", federation.Blocked: "blocked", federation.NotListed: "not listed", federation.Malformed: "malformed", 9: "",
 	} {
 		if a.String() != want {
 			t.Errorf("Admission(%d).String() = %q, want %q", a, a.String(), want)
