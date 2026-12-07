@@ -1,0 +1,352 @@
+{
+  "source": "The draft-cavage requests of Fedify's HTTP signature tests, packages/fedify/src/sig/http.test.ts at commit dec9ee0644bf3220624b3c98e0336ab1f01f761e, with the public keys of its fixtures (packages/fixture/src/fixtures). Each vector gives the request, the clock and window it is verified at, the key ID Parse reads (empty when Parse refuses the request), the key it is verified with, and the outcome: an empty want verifies, otherwise the error it wraps. The notes say what Fedify does and, where it differs in form, why the outcome here is what it is.",
+  "keys": {
+    "https://example.com/key": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyIB9rotX8G6r6/6toT+x\n24BUiQ/HaPH1Em9dOt4c94s+OPFoEdH7DY7Iym9A8LlH4JaGF8KD38bLHWe1S4x0\njV3gHJKhK7veJfGZCKUENcQecBZ+YWUs5HWvUIX1vVB//0luHrg6BQKGOrSOE+WI\nAxyr0qsWCFfZzQrvSnUD2yvg1arJX2xhms14uxoRd5Kg9efKSCmmQaNEapicARUm\nFWrIEpGFa/nUUnqimssAGw1eZFqf3wA4TjhsuARBhGaJtv/3KEa016eMZxy3kDlO\njZnXZTaTgWkXdodwUvy8563fes3Al6BlcS2iJ9qbtha8rSm0FHqoUKH73JsLPKQI\nwQIDAQAB\n-----END PUBLIC KEY-----",
+    "https://oeee.cafe/ap/users/3609fd4e-d51d-4db8-9f04-4189815864dd#main-key": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAowJfOzpA/nAYyL0bVDTm\niCAOlhFCIBnqwk1jvGrbkDhMzxlsgyoDqUSlmcJdKaPwu24YdFajDtJIgto27Ju7\nIC3hB7OFchnZ4JZrdYFo7CJABOzK58o12sdmmkCdY5hXWf1604E+mzyIdBAJ1FFJ\nL8vP07VEUsZ7yo9x0iVNg7HpCOK+y6BqI2GHS2dq9qkqQEIhC2TKHXn/RQVXwYB6\nG+YQmVUtcsbCVKdcWyTKhItLRGnepu3BqBSbieLxV27B1O9NFSoPu8xiBUnYwMoe\nsUQCE5tGcqxc75HzcVCbq7PqVqHZ1NW9RYssaSUqi4FYcjXxQrR08DrAl8rR4eXT\n4QIDAQAB\n-----END PUBLIC KEY-----\n"
+  },
+  "vectors": [
+    {
+      "name": "example-post",
+      "note": "A POST signed over (request-target), accept, content-type, date, digest and host, with no algorithm and its Digest's algorithm in lower case: Fedify verifies it.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Accept": "text/plain",
+        "Content-Type": "text/plain; charset=utf-8",
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Digest": "sha-256=MV9b23bQeMQ7isAGTkoBZGErH853yGk0W/yUx1iU7dM=",
+        "Signature": "keyId=\"https://example.com/key\",headers=\"(request-target) accept content-type date digest host\",signature=\"ZDeMzjBKPfJvkv4QaxAdOQxKCJ96pOzOCFhhGgGnlsw4N80oN4GEZ/n8nNKjpoW95Bcs8N0dZVSQHj3g08AReKIOXpun0tgmaWGKRcRT4kEhAW+uP1wVZPbuOIvVCEhMYv6+SbnttgX0GvN365BTZpxh7+gRrRC4mns5qV69cv45I5iJB0aw24GJW9u7lUAm6yDEh4N0aXfNqNRq3LHiuPqlDzSenfXbHr0UnAMaGuI4v9/uflu/jNi3hRX4Y/T+ngM1zvLvi/BjKK4I1rh520qnkrWpxz9ikLCjIMO7Dwh1nOsPzrZE2t43XHD3evdvm1RM5Ppes+M6DrfkfQuUBw==\""
+      },
+      "body": "Hello, world!",
+      "now": "2024-03-05T07:49:44Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://example.com/key",
+      "want": "",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L91",
+      "keyId": "https://example.com/key"
+    },
+    {
+      "name": "example-post-unsigned",
+      "note": "A request with no Signature field: Fedify finds no signature; here ErrUnsigned.",
+      "method": "GET",
+      "url": "https://example.com/",
+      "headers": {},
+      "body": "",
+      "now": "2024-03-05T07:49:44Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://example.com/key",
+      "want": "ErrUnsigned",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L134",
+      "keyId": ""
+    },
+    {
+      "name": "example-post-date-only",
+      "note": "A Date field and no signature: Fedify finds no signature; here ErrUnsigned.",
+      "method": "GET",
+      "url": "https://example.com/",
+      "headers": {
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT"
+      },
+      "body": "",
+      "now": "2024-03-05T07:49:44Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://example.com/key",
+      "want": "ErrUnsigned",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L141",
+      "keyId": ""
+    },
+    {
+      "name": "signature-asdf",
+      "note": "A Signature field of asdf, which holds no parameter: Fedify refuses it; here ErrMalformed.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Signature": "asdf"
+      },
+      "body": "",
+      "now": "2024-03-05T07:49:44Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://example.com/key",
+      "want": "ErrMalformed",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L150",
+      "keyId": ""
+    },
+    {
+      "name": "signature-asdf-digest-invalid",
+      "note": "The same, with a Digest field of invalid: the signature is refused before the digest is read; here ErrMalformed.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Signature": "asdf",
+        "Digest": "invalid"
+      },
+      "body": "",
+      "now": "2024-03-05T07:49:44Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://example.com/key",
+      "want": "ErrMalformed",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L163",
+      "keyId": ""
+    },
+    {
+      "name": "signature-asdf-digest-other-body",
+      "note": "The same, with the digest of another body: the signature is refused before the digest is read; here ErrMalformed.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Signature": "asdf",
+        "Digest": "sha-256=MV9b23bQeMQ7isAGTkoBZGErH853yGk0W/yUx1iU7dM="
+      },
+      "body": "",
+      "now": "2024-03-05T07:49:44Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://example.com/key",
+      "want": "ErrMalformed",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L178",
+      "keyId": ""
+    },
+    {
+      "name": "example-post-date-ahead",
+      "note": "Verified at a clock just over an hour before the Date: past Fedify's default window of an hour, as past the one here; ErrDate.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Accept": "text/plain",
+        "Content-Type": "text/plain; charset=utf-8",
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Digest": "sha-256=MV9b23bQeMQ7isAGTkoBZGErH853yGk0W/yUx1iU7dM=",
+        "Signature": "keyId=\"https://example.com/key\",headers=\"(request-target) accept content-type date digest host\",signature=\"ZDeMzjBKPfJvkv4QaxAdOQxKCJ96pOzOCFhhGgGnlsw4N80oN4GEZ/n8nNKjpoW95Bcs8N0dZVSQHj3g08AReKIOXpun0tgmaWGKRcRT4kEhAW+uP1wVZPbuOIvVCEhMYv6+SbnttgX0GvN365BTZpxh7+gRrRC4mns5qV69cv45I5iJB0aw24GJW9u7lUAm6yDEh4N0aXfNqNRq3LHiuPqlDzSenfXbHr0UnAMaGuI4v9/uflu/jNi3hRX4Y/T+ngM1zvLvi/BjKK4I1rh520qnkrWpxz9ikLCjIMO7Dwh1nOsPzrZE2t43XHD3evdvm1RM5Ppes+M6DrfkfQuUBw==\""
+      },
+      "body": "Hello, world!",
+      "now": "2024-03-05T06:49:43.9999Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://example.com/key",
+      "want": "ErrDate",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L193",
+      "keyId": "https://example.com/key"
+    },
+    {
+      "name": "example-post-date-ahead-30s",
+      "note": "Verified at a clock just over 30 s before the Date, with a window of 30 s: ErrDate.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Accept": "text/plain",
+        "Content-Type": "text/plain; charset=utf-8",
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Digest": "sha-256=MV9b23bQeMQ7isAGTkoBZGErH853yGk0W/yUx1iU7dM=",
+        "Signature": "keyId=\"https://example.com/key\",headers=\"(request-target) accept content-type date digest host\",signature=\"ZDeMzjBKPfJvkv4QaxAdOQxKCJ96pOzOCFhhGgGnlsw4N80oN4GEZ/n8nNKjpoW95Bcs8N0dZVSQHj3g08AReKIOXpun0tgmaWGKRcRT4kEhAW+uP1wVZPbuOIvVCEhMYv6+SbnttgX0GvN365BTZpxh7+gRrRC4mns5qV69cv45I5iJB0aw24GJW9u7lUAm6yDEh4N0aXfNqNRq3LHiuPqlDzSenfXbHr0UnAMaGuI4v9/uflu/jNi3hRX4Y/T+ngM1zvLvi/BjKK4I1rh520qnkrWpxz9ikLCjIMO7Dwh1nOsPzrZE2t43XHD3evdvm1RM5Ppes+M6DrfkfQuUBw==\""
+      },
+      "body": "Hello, world!",
+      "now": "2024-03-05T07:49:13.9999Z",
+      "window": {
+        "past": 30,
+        "future": 30
+      },
+      "key": "https://example.com/key",
+      "want": "ErrDate",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L201",
+      "keyId": "https://example.com/key"
+    },
+    {
+      "name": "example-post-date-old",
+      "note": "Verified at a clock just over an hour after the Date, with the window of an hour: ErrDate.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Accept": "text/plain",
+        "Content-Type": "text/plain; charset=utf-8",
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Digest": "sha-256=MV9b23bQeMQ7isAGTkoBZGErH853yGk0W/yUx1iU7dM=",
+        "Signature": "keyId=\"https://example.com/key\",headers=\"(request-target) accept content-type date digest host\",signature=\"ZDeMzjBKPfJvkv4QaxAdOQxKCJ96pOzOCFhhGgGnlsw4N80oN4GEZ/n8nNKjpoW95Bcs8N0dZVSQHj3g08AReKIOXpun0tgmaWGKRcRT4kEhAW+uP1wVZPbuOIvVCEhMYv6+SbnttgX0GvN365BTZpxh7+gRrRC4mns5qV69cv45I5iJB0aw24GJW9u7lUAm6yDEh4N0aXfNqNRq3LHiuPqlDzSenfXbHr0UnAMaGuI4v9/uflu/jNi3hRX4Y/T+ngM1zvLvi/BjKK4I1rh520qnkrWpxz9ikLCjIMO7Dwh1nOsPzrZE2t43XHD3evdvm1RM5Ppes+M6DrfkfQuUBw==\""
+      },
+      "body": "Hello, world!",
+      "now": "2024-03-05T08:49:44.0001Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://example.com/key",
+      "want": "ErrDate",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L210",
+      "keyId": "https://example.com/key"
+    },
+    {
+      "name": "example-post-date-old-30s",
+      "note": "Verified at a clock just over 30 s after the Date, with a window of 30 s: ErrDate.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Accept": "text/plain",
+        "Content-Type": "text/plain; charset=utf-8",
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Digest": "sha-256=MV9b23bQeMQ7isAGTkoBZGErH853yGk0W/yUx1iU7dM=",
+        "Signature": "keyId=\"https://example.com/key\",headers=\"(request-target) accept content-type date digest host\",signature=\"ZDeMzjBKPfJvkv4QaxAdOQxKCJ96pOzOCFhhGgGnlsw4N80oN4GEZ/n8nNKjpoW95Bcs8N0dZVSQHj3g08AReKIOXpun0tgmaWGKRcRT4kEhAW+uP1wVZPbuOIvVCEhMYv6+SbnttgX0GvN365BTZpxh7+gRrRC4mns5qV69cv45I5iJB0aw24GJW9u7lUAm6yDEh4N0aXfNqNRq3LHiuPqlDzSenfXbHr0UnAMaGuI4v9/uflu/jNi3hRX4Y/T+ngM1zvLvi/BjKK4I1rh520qnkrWpxz9ikLCjIMO7Dwh1nOsPzrZE2t43XHD3evdvm1RM5Ppes+M6DrfkfQuUBw==\""
+      },
+      "body": "Hello, world!",
+      "now": "2024-03-05T07:50:14.0001Z",
+      "window": {
+        "past": 30,
+        "future": 30
+      },
+      "key": "https://example.com/key",
+      "want": "ErrDate",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L218",
+      "keyId": "https://example.com/key"
+    },
+    {
+      "name": "example-post-no-window-before",
+      "note": "Fedify turns its window off and verifies at a clock two months before the Date. A window is always given here, so one of 400 days stands in, and the signature verifies.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Accept": "text/plain",
+        "Content-Type": "text/plain; charset=utf-8",
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Digest": "sha-256=MV9b23bQeMQ7isAGTkoBZGErH853yGk0W/yUx1iU7dM=",
+        "Signature": "keyId=\"https://example.com/key\",headers=\"(request-target) accept content-type date digest host\",signature=\"ZDeMzjBKPfJvkv4QaxAdOQxKCJ96pOzOCFhhGgGnlsw4N80oN4GEZ/n8nNKjpoW95Bcs8N0dZVSQHj3g08AReKIOXpun0tgmaWGKRcRT4kEhAW+uP1wVZPbuOIvVCEhMYv6+SbnttgX0GvN365BTZpxh7+gRrRC4mns5qV69cv45I5iJB0aw24GJW9u7lUAm6yDEh4N0aXfNqNRq3LHiuPqlDzSenfXbHr0UnAMaGuI4v9/uflu/jNi3hRX4Y/T+ngM1zvLvi/BjKK4I1rh520qnkrWpxz9ikLCjIMO7Dwh1nOsPzrZE2t43XHD3evdvm1RM5Ppes+M6DrfkfQuUBw==\""
+      },
+      "body": "Hello, world!",
+      "now": "2024-01-01T00:00:00Z",
+      "window": {
+        "past": 34560000,
+        "future": 34560000
+      },
+      "key": "https://example.com/key",
+      "want": "",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L227",
+      "keyId": "https://example.com/key"
+    },
+    {
+      "name": "example-post-no-window-after",
+      "note": "Fedify turns its window off and verifies at a clock ten months after the Date; a window of 400 days stands in, and the signature verifies.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Accept": "text/plain",
+        "Content-Type": "text/plain; charset=utf-8",
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Digest": "sha-256=MV9b23bQeMQ7isAGTkoBZGErH853yGk0W/yUx1iU7dM=",
+        "Signature": "keyId=\"https://example.com/key\",headers=\"(request-target) accept content-type date digest host\",signature=\"ZDeMzjBKPfJvkv4QaxAdOQxKCJ96pOzOCFhhGgGnlsw4N80oN4GEZ/n8nNKjpoW95Bcs8N0dZVSQHj3g08AReKIOXpun0tgmaWGKRcRT4kEhAW+uP1wVZPbuOIvVCEhMYv6+SbnttgX0GvN365BTZpxh7+gRrRC4mns5qV69cv45I5iJB0aw24GJW9u7lUAm6yDEh4N0aXfNqNRq3LHiuPqlDzSenfXbHr0UnAMaGuI4v9/uflu/jNi3hRX4Y/T+ngM1zvLvi/BjKK4I1rh520qnkrWpxz9ikLCjIMO7Dwh1nOsPzrZE2t43XHD3evdvm1RM5Ppes+M6DrfkfQuUBw==\""
+      },
+      "body": "Hello, world!",
+      "now": "2025-01-01T00:00:00Z",
+      "window": {
+        "past": 34560000,
+        "future": 34560000
+      },
+      "key": "https://example.com/key",
+      "want": "",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L236",
+      "keyId": "https://example.com/key"
+    },
+    {
+      "name": "oeee-cafe-accept",
+      "note": "An Accept from oeee.cafe, signed with hs2019 over (request-target), (created), (expires), content-type, date, digest and host, its Digest's algorithm in upper case: Fedify verifies it.",
+      "method": "POST",
+      "url": "https://c27a97f98d5f.ngrok.app/i/inbox",
+      "headers": {
+        "Host": "c27a97f98d5f.ngrok.app",
+        "Content-Type": "application/activity+json",
+        "Date": "Mon, 25 Aug 2025 12:58:14 GMT",
+        "Digest": "SHA-256=YZyjeVQW5GwliJowASkteBJhFBTq3eQk/AMqRETc//A=",
+        "Signature": "keyId=\"https://oeee.cafe/ap/users/3609fd4e-d51d-4db8-9f04-4189815864dd#main-key\",algorithm=\"hs2019\",created=\"1756126694\",expires=\"1756130294\",headers=\"(request-target) (created) (expires) content-type date digest host\",signature=\"XFb0jl2uMhE7RhbneE9sK9Zls2qZec8iy6+9O8UgDQeBGJThORFLjXKlps4QO1WAf1YSVB/i5aV6yF+h73Lm3ZiuAJDx1h+00iLsxoYuIw1CZvF0V2jELoo3sQ2/ZzqeoO6H5TbK7tKnU+ulFAPTuJgjIvPwYl11OMRouVS34NiaHP9Yx9pU813TLv37thG/hUKanyq8kk0IJWtDWteY/zxDvzoe7VOkBXVBHslMyrNAI/5JGulVQAQp/E61dJAhTHHIyGxkc/7iutWFZuqFXIiPJ9KR2OuKDj/B32hEzlsf5xH/CjqOJPIg1qMK8FzDiALCq6zjiKIBEnW8HQc/hQ==\""
+      },
+      "body": "{\"@context\":[\"https://www.w3.org/ns/activitystreams\",\"https://w3id.org/security/v1\"],\"actor\":\"https://oeee.cafe/ap/users/3609fd4e-d51d-4db8-9f04-4189815864dd\",\"object\":{\"actor\":\"https://c27a97f98d5f.ngrok.app/i\",\"object\":\"https://oeee.cafe/ap/users/3609fd4e-d51d-4db8-9f04-4189815864dd\",\"type\":\"Follow\",\"id\":\"https://c27a97f98d5f.ngrok.app/i#follows/https://oeee.cafe/ap/users/3609fd4e-d51d-4db8-9f04-4189815864dd\"},\"type\":\"Accept\",\"id\":\"https://oeee.cafe/objects/0fc2608f-5660-4b91-b8c7-63c0c2ac2e20\"}",
+      "now": "2025-08-25T12:58:14Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://oeee.cafe/ap/users/3609fd4e-d51d-4db8-9f04-4189815864dd#main-key",
+      "want": "",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L246",
+      "keyId": "https://oeee.cafe/ap/users/3609fd4e-d51d-4db8-9f04-4189815864dd#main-key"
+    },
+    {
+      "name": "missing-key-id",
+      "note": "A signature with no keyId: Fedify classes it as an invalid signature; here ErrMalformed.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Digest": "sha-256=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+        "Signature": "headers=\"(request-target) date digest\",signature=\"AAAA\""
+      },
+      "body": "",
+      "now": "2024-03-05T07:49:44Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://example.com/key",
+      "want": "ErrMalformed",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L266",
+      "keyId": ""
+    },
+    {
+      "name": "key-id-not-a-url",
+      "note": "A keyId that is not a URL: Fedify classes it as an invalid signature. Here the key ID is the caller's to resolve, and the signature is refused first because it leaves out host: ErrCoverage.",
+      "method": "POST",
+      "url": "https://example.com/",
+      "headers": {
+        "Date": "Tue, 05 Mar 2024 07:49:44 GMT",
+        "Digest": "sha-256=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+        "Signature": "keyId=\"not a url\",headers=\"(request-target) date digest\",signature=\"AAAA\""
+      },
+      "body": "",
+      "now": "2024-03-05T07:49:44Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://example.com/key",
+      "want": "ErrCoverage",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L285",
+      "keyId": "not a url"
+    },
+    {
+      "name": "listed-malformed",
+      "note": "A keyId that is not a URL and no header list: Fedify lists no signature. Here the signature covers no part named, so ErrCoverage.",
+      "method": "POST",
+      "url": "https://example.com/inbox",
+      "headers": {
+        "Signature": "keyId=\"not a URL\",signature=\"AA==\""
+      },
+      "body": "Test message",
+      "now": "2024-03-05T07:49:44Z",
+      "window": {
+        "past": 3600,
+        "future": 3600
+      },
+      "key": "https://example.com/key",
+      "want": "ErrCoverage",
+      "from": "https://github.com/fedify-dev/fedify/blob/dec9ee0644bf3220624b3c98e0336ab1f01f761e/packages/fedify/src/sig/http.test.ts#L4901",
+      "keyId": "not a URL"
+    }
+  ]
+}

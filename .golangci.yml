@@ -362,6 +362,31 @@ linters:
             - github.com/divbast/pisati/internal/activitypub/webfinger$
             - github.com/divbast/pisati/internal/activitypub/nodeinfo$
             - go.uber.org/goleak
+        # internal/activitypub/httpsig, the HTTP signatures, belongs to the
+        # same library and is held the same way, with one more module:
+        # dunglas/httpsfv, which parses RFC 9651 structured fields, as the
+        # digest and RFC 9421 fields are written.
+        httpsig:
+          list-mode: strict
+          files:
+            - "**/internal/activitypub/httpsig/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/dunglas/httpsfv$
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        httpsig-tests:
+          list-mode: strict
+          files:
+            - "**/internal/activitypub/httpsig/*_test.go"
+            - "**/internal/activitypub/httpsig/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/dunglas/httpsfv$
+            - github.com/divbast/pisati/internal/activitypub/httpsig$
+            - go.uber.org/goleak
         shell:
           list-mode: strict
           files:
