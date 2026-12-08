@@ -296,21 +296,17 @@ WHERE p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public' AND 
 -- PostMentionTargets returns the mentions found in the post post_id, by
 -- the text the writer wrote, each with the actor address of the remote
 -- account it names, or the public ID of the blog of this site it names;
--- one of the two is NULL, and both are when neither is there any more.
-SELECT m.written, a.iri AS actor_iri, b.public_id AS blog_public_id
+-- one of the two is NULL, and both are when neither is there any more. A
+-- blog also gives its visibility and its writer's state, which decide
+-- whether it is on the fediverse.
+SELECT m.written, a.iri AS actor_iri, b.public_id AS blog_public_id, b.visibility AS blog_visibility,
+    u.state AS blog_state
 FROM post_mentions AS m
 LEFT JOIN remote_actors AS a ON a.id = m.actor_id
 LEFT JOIN blogs AS b ON b.id = m.blog_id
+LEFT JOIN users AS u ON u.id = b.user_id
 WHERE m.post_id = ?
 ORDER BY m.written;
-
--- name: FederationFirstBlog :one
--- FederationFirstBlog returns what FederationBlogByID does, of the blog
--- made first: the one blog of a site in single mode, whose address is the
--- site's root. It returns no row when the site has no blog.
-SELECT b.id, b.public_id, b.name, b.visibility, u.state
-FROM blogs AS b JOIN users AS u ON u.id = b.user_id
-WHERE b.id = (SELECT min(m.id) FROM blogs AS m);
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes

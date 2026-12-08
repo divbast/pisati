@@ -581,7 +581,8 @@ func TestWebFingerResources(t *testing.T) {
 	// A site in single mode has its blog at its root.
 	solo := newFedDocsWorld(t)
 	solo.on(t)
-	only := solo.blogOf(t, "solo", "blog")
+	only := solo.writer(t, "solo", account.RoleOwner)
+	solo.settle(t, only, func(*app.SettingsForm) {})
 	single := solo.newDocs(t, site.ModeSingle)
 	jrd, err := find(single, httpsBase+"/")
 	if err != nil {
@@ -643,17 +644,21 @@ func TestNodeInfoUsageSwitch(t *testing.T) {
 	if _, err := w.fed.Change(ctx, func(s *federation.Settings) error { s.Usage = site.On; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if got := must[[]byte](t)(w.docs.NodeInfo(ctx)); string(got) != string(first) {
-		t.Errorf("a second ask within 30 minutes worked it out again:\n%s", got)
+	counted := must[[]byte](t)(w.docs.NodeInfo(ctx))
+	if u, m, h, p := usage(t, counted); u != 2 || p != 2 || m < 1 || m > u || h < m {
+		t.Errorf("with usage on the counts are %v %v %v %v, want 2 accounts, 1 active, 2 posts", u, m, h, p)
+	}
+	w.published(t, ann, titled("Three", "3"))
+	if got := must[[]byte](t)(w.docs.NodeInfo(ctx)); string(got) != string(counted) {
+		t.Errorf("a second ask within 30 minutes worked it out again")
 	}
 	w.clock.set(w.now().Add(app.NodeInfoCache - time.Second))
-	if got := must[[]byte](t)(w.docs.NodeInfo(ctx)); string(got) != string(first) {
+	if got := must[[]byte](t)(w.docs.NodeInfo(ctx)); string(got) != string(counted) {
 		t.Errorf("an ask a second before 30 minutes worked it out again")
 	}
 	w.clock.set(w.now().Add(time.Second))
-	u, m, h, p := usage(t, must[[]byte](t)(w.docs.NodeInfo(ctx)))
-	if u != 2 || p != 2 || m < 1 || m > u || h < m {
-		t.Errorf("with usage on the counts are %v %v %v %v, want 2 accounts, 1 active, 2 posts", u, m, h, p)
+	if _, _, _, p := usage(t, must[[]byte](t)(w.docs.NodeInfo(ctx))); p != 3 {
+		t.Errorf("after 30 minutes the posts are %v, want 3", p)
 	}
 	disc := must[[]byte](t)(w.docs.NodeInfoDiscovery(ctx))
 	if !strings.Contains(string(disc), nodeinfo.Schema21) || !strings.Contains(string(disc), httpsBase+"/nodeinfo/2.1") {
@@ -812,5 +817,95 @@ func TestDocumentsParse(t *testing.T) {
 		if _, err := activitypub.Decode(b, activitypub.DefaultLimits()); err != nil {
 			t.Errorf("%s: %v\n%s", what, err, b)
 		}
+	}
+}
+
+// TestSingleModeRootIsTheOwnersBlog: in single mode the root names the
+// site owner's first blog, as the page router does, even when another
+// account's blog was made before it.
+func TestSingleModeRootIsTheOwnersBlog(t *testing.T) {
+	w := newFedDocsWorld(t)
+	w.on(t)
+	early := w.writer(t, "early", account.RoleUser)
+	w.settle(t, early, func(*app.SettingsForm) {})
+	boss := w.writer(t, "boss", account.RoleOwner)
+	w.settle(t, boss, func(*app.SettingsForm) {})
+	single := w.newDocs(t, site.ModeSingle)
+	r, err := webfinger.ParseResource(httpsBase + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jrd, err := webfinger.Decode(must[[]byte](t)(single.WebFinger(t.Context(), r)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jrd.Subject != "acct:boss@blog.example" {
+		t.Errorf("the root names %q, want the owner's blog, boss", jrd.Subject)
+	}
+}
+
+// TestHiddenLocalMentionsAreLeftOut: a post names a mentioned blog of
+// this site only while that blog is on the fediverse; once it is
+// unlisted, private, behind a password or disabled, the object has no mention of it and no copy to it.
+func TestHiddenLocalMentionsAreLeftOut(t *testing.T) {
+	type hide func(t *testing.T, w *fedDocsWorld, bw blogWriter)
+	visibility := func(v string) hide {
+		return func(t *testing.T, w *fedDocsWorld, bw blogWriter) {
+			t.Helper()
+			w.settle(t, bw, func(f *app.SettingsForm) {
+				*f = withPhrase(*f, "a long blog password")
+				f.Visibility = v
+			})
+		}
+	}
+	for name, hidden := range map[string]hide{
+		"public (control)": func(*testing.T, *fedDocsWorld, blogWriter) {},
+		"unlisted":         visibility("unlisted"), "private": visibility("private"), "password": visibility("password"),
+		"disabled writer": func(t *testing.T, w *fedDocsWorld, bw blogWriter) {
+			t.Helper()
+			exec(t, w.s, `UPDATE users SET state = 'disabled' WHERE id = ?`, int64(bw.acct.ID))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newFedDocsWorld(t)
+			w.on(t)
+			ann, ben := w.blogOf(t, "ann", "blog"), w.blogOf(t, "ben", "blog")
+			id := w.published(t, ann, titled("Hello", "Hello @ben."))
+			exec(t, w.s, `INSERT INTO post_mentions (post_id, written, blog_id, link, resolved_at)
+				SELECT p.id, '@ben@blog.example', ?, 'https://blog.example/ben/', 1 FROM posts AS p WHERE p.public_id = ?`,
+				int64(ben.blog.ID), id.String())
+			hidden(t, w, ben)
+			doc := fedDoc(t, must[[]byte](t)(w.docs.Object(t.Context(), ref(t, ann, id, 1))))
+			benActor := httpsBase + "/users/" + ben.blog.PublicID.String()
+			named := strings.Contains(fmt.Sprint(doc["tag"]), benActor) || slices.Contains(fedList(doc, "cc"), any(benActor))
+			if want := name == "public (control)"; named != want {
+				t.Errorf("the object names the mentioned blog = %v, want %v: %v", named, want, doc)
+			}
+		})
+	}
+}
+
+// TestNodeInfoUsageOffTakesEffectAtOnce: turning nodeinfo-usage off
+// stops the counts at once, though the document was kept less than 30
+// minutes ago.
+func TestNodeInfoUsageOffTakesEffectAtOnce(t *testing.T) {
+	w := newFedDocsWorld(t)
+	w.on(t)
+	ann := w.blogOf(t, "ann", "blog")
+	w.published(t, ann, titled("One", "1"))
+	ctx := t.Context()
+	set := func(v site.Switch) {
+		t.Helper()
+		if _, err := w.fed.Change(ctx, func(s *federation.Settings) error { s.Usage = v; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(site.On)
+	if u, _, _, p := usage(t, must[[]byte](t)(w.docs.NodeInfo(ctx))); u != 1 || p != 1 {
+		t.Fatalf("with usage on the counts are %v accounts, %v posts, want 1 and 1", u, p)
+	}
+	set(site.Off)
+	if u, m, h, p := usage(t, must[[]byte](t)(w.docs.NodeInfo(ctx))); u+m+h+p != 0 {
+		t.Errorf("right after usage went off the counts are %v %v %v %v, want 0", u, m, h, p)
 	}
 }

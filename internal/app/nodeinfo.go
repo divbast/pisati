@@ -24,23 +24,25 @@ const NodeInfoPath = "/nodeinfo/2.1"
 // Its counts are 0 while nodeinfo-usage is off. With it on they are the
 // active accounts, those among them who published in the last month and
 // in the last six, and the public posts. The document is worked out at
-// most once every NodeInfoCache and held in memory. It is *NotFound while
+// most once every NodeInfoCache and held in memory, and at once when
+// nodeinfo-usage changes. It is *NotFound while
 // federation is off.
 func (d *FedDocs) NodeInfo(ctx context.Context) ([]byte, error) {
-	if _, err := d.federating(ctx); err != nil {
+	set, err := d.federating(ctx)
+	if err != nil {
 		return nil, err
 	}
 	d.nodeMu.Lock()
 	defer d.nodeMu.Unlock()
 	now := d.clock()
-	if d.nodeBody != nil && now.Sub(d.nodeAt) < NodeInfoCache && !now.Before(d.nodeAt) {
+	if d.nodeBody != nil && d.nodeUsage == set.Usage && now.Sub(d.nodeAt) < NodeInfoCache && !now.Before(d.nodeAt) {
 		return slices.Clone(d.nodeBody), nil
 	}
 	body, err := d.nodeInfo(ctx)
 	if err != nil {
 		return nil, err
 	}
-	d.nodeBody, d.nodeAt = body, now
+	d.nodeBody, d.nodeAt, d.nodeUsage = body, now, set.Usage
 	return slices.Clone(body), nil
 }
 

@@ -100,6 +100,8 @@ type FedDocs struct {
 	nodeMu   sync.Mutex
 	nodeAt   time.Time
 	nodeBody []byte
+	// nodeUsage is the usage switch nodeBody was worked out under.
+	nodeUsage site.Switch
 }
 
 // NewFedDocs returns the FedDocs d describes, or an error naming each of
@@ -457,6 +459,9 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 	var facts postFacts
 	var shown postRead
 	var mentions []storedb.PostMentionTargetsRow
+	// onFediverse says, by the public ID of each blog the post mentions,
+	// whether that blog is on the fediverse now.
+	onFediverse := map[string]bool{}
 	fr, err := d.reading.frameOf(ctx, limit, asStranger(), fb.Name, func(q *storedb.Queries, f readerFrame) error {
 		var err error
 		if facts, err = read(q); errors.Is(err, sql.ErrNoRows) {
@@ -474,6 +479,14 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 		mentions, err = q.PostMentionTargets(ctx, facts.ID)
 		if err != nil {
 			return fmt.Errorf("a post's mentions cannot be read from the database: %w", err)
+		}
+		for _, m := range mentions {
+			if !m.BlogPublicID.Valid {
+				continue
+			}
+			if onFediverse[m.BlogPublicID.String], err = federatesIn(ctx, q, m.BlogVisibility.String, m.BlogState.String); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -512,7 +525,7 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 		switch {
 		case m.ActorIri.Valid:
 			in.Mentions = append(in.Mentions, apdoc.MentionLink{Handle: m.Written, Actor: m.ActorIri.String})
-		case m.BlogPublicID.Valid:
+		case m.BlogPublicID.Valid && onFediverse[m.BlogPublicID.String]:
 			id, ok := account.ParsePublicID(m.BlogPublicID.String)
 			if !ok {
 				return publicObject{}, errors.New("a mentioned blog's public ID in the database is not one this Pisati writes, " + bug)
@@ -657,15 +670,15 @@ func (d *FedDocs) addressTarget(ctx context.Context, addrs federation.Addresses,
 	}
 	var own blog.Name
 	if d.mode == site.ModeSingle {
-		row, err := d.store.Queries().FederationFirstBlog(ctx)
+		raw, err := d.store.Queries().OwnersBlog(ctx)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return false, none, nil
 		case err != nil:
-			return false, nil, fmt.Errorf("the site's blog cannot be read from the database: %w", err)
+			return false, nil, fmt.Errorf("the owner's blog cannot be read from the database: %w", err)
 		}
-		if own, err = blog.ParseName(row.Name); err != nil {
-			return false, nil, fmt.Errorf("a blog's name in the database: %w", err)
+		if own, err = blog.ParseName(raw); err != nil {
+			return false, nil, fmt.Errorf("the owner's blog in the database: %w", err)
 		}
 	}
 	a, ok := address.Parse(d.mode, own, u.EscapedPath())

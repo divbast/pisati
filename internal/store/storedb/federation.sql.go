@@ -464,36 +464,6 @@ func (q *Queries) FederationDomainsOfList(ctx context.Context, arg FederationDom
 	return items, nil
 }
 
-const federationFirstBlog = `-- name: FederationFirstBlog :one
-SELECT b.id, b.public_id, b.name, b.visibility, u.state
-FROM blogs AS b JOIN users AS u ON u.id = b.user_id
-WHERE b.id = (SELECT min(m.id) FROM blogs AS m)
-`
-
-type FederationFirstBlogRow struct {
-	ID         int64
-	PublicID   string
-	Name       string
-	Visibility string
-	State      string
-}
-
-// FederationFirstBlog returns what FederationBlogByID does, of the blog
-// made first: the one blog of a site in single mode, whose address is the
-// site's root. It returns no row when the site has no blog.
-func (q *Queries) FederationFirstBlog(ctx context.Context) (FederationFirstBlogRow, error) {
-	row := q.db.QueryRowContext(ctx, federationFirstBlog)
-	var i FederationFirstBlogRow
-	err := row.Scan(
-		&i.ID,
-		&i.PublicID,
-		&i.Name,
-		&i.Visibility,
-		&i.State,
-	)
-	return i, err
-}
-
 const federationSettings = `-- name: FederationSettings :one
 SELECT federation, federation_mode, nodeinfo_usage, federated_mode FROM site_settings WHERE id = 1
 `
@@ -735,24 +705,30 @@ func (q *Queries) MarkRemoteActorRefetch(ctx context.Context, iri string) (int64
 }
 
 const postMentionTargets = `-- name: PostMentionTargets :many
-SELECT m.written, a.iri AS actor_iri, b.public_id AS blog_public_id
+SELECT m.written, a.iri AS actor_iri, b.public_id AS blog_public_id, b.visibility AS blog_visibility,
+    u.state AS blog_state
 FROM post_mentions AS m
 LEFT JOIN remote_actors AS a ON a.id = m.actor_id
 LEFT JOIN blogs AS b ON b.id = m.blog_id
+LEFT JOIN users AS u ON u.id = b.user_id
 WHERE m.post_id = ?
 ORDER BY m.written
 `
 
 type PostMentionTargetsRow struct {
-	Written      string
-	ActorIri     sql.NullString
-	BlogPublicID sql.NullString
+	Written        string
+	ActorIri       sql.NullString
+	BlogPublicID   sql.NullString
+	BlogVisibility sql.NullString
+	BlogState      sql.NullString
 }
 
 // PostMentionTargets returns the mentions found in the post post_id, by
 // the text the writer wrote, each with the actor address of the remote
 // account it names, or the public ID of the blog of this site it names;
-// one of the two is NULL, and both are when neither is there any more.
+// one of the two is NULL, and both are when neither is there any more. A
+// blog also gives its visibility and its writer's state, which decide
+// whether it is on the fediverse.
 func (q *Queries) PostMentionTargets(ctx context.Context, postID int64) ([]PostMentionTargetsRow, error) {
 	rows, err := q.db.QueryContext(ctx, postMentionTargets, postID)
 	if err != nil {
@@ -762,7 +738,13 @@ func (q *Queries) PostMentionTargets(ctx context.Context, postID int64) ([]PostM
 	var items []PostMentionTargetsRow
 	for rows.Next() {
 		var i PostMentionTargetsRow
-		if err := rows.Scan(&i.Written, &i.ActorIri, &i.BlogPublicID); err != nil {
+		if err := rows.Scan(
+			&i.Written,
+			&i.ActorIri,
+			&i.BlogPublicID,
+			&i.BlogVisibility,
+			&i.BlogState,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
