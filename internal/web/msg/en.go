@@ -1104,3 +1104,43 @@ func (english) fediverseHidden() string {
 }
 
 func (english) followersLink(n int) string { return "Followers (" + strconv.Itoa(n) + ")" }
+
+func (english) fediverseHandle(handle string) string { return "On the fediverse: " + handle }
+func (english) followLabel() string                  { return "Your fediverse address" }
+func (english) followHint() string {
+	return "Such as @you@your.server. Your server will ask you to confirm."
+}
+func (english) followButton() string { return "Follow" }
+func (english) followInvalid() string {
+	return "Type your address as @name@server, such as @you@your.server."
+}
+
+func (english) followNotFound() string {
+	return "Your server could not be found, or did not answer. Check the address and try again."
+}
+
+func (english) followTooMany(seconds int, f plural.Form) string {
+	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
+}
+func (english) followManualTitle(blog string) string { return "Follow " + blog + " from your app" }
+func (english) followManualBody(handle string) string {
+	return "Your server does not say where to follow from. Search for " + handle + " in your app, then follow it there."
+}
+func (english) followManualBack() string { return "Back to the blog" }
+func (english) reactionsLabel() string   { return "On the fediverse" }
+
+func (english) likesCount(n int, f plural.Form) string {
+	word := "likes"
+	if f == plural.One {
+		word = "like"
+	}
+	return strconv.Itoa(n) + " " + word
+}
+
+func (english) boostsCount(n int, f plural.Form) string {
+	word := "boosts"
+	if f == plural.One {
+		word = "boost"
+	}
+	return strconv.Itoa(n) + " " + word
+}

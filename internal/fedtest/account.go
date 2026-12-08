@@ -61,6 +61,7 @@ type behaviour struct {
 	stub              bool
 	mediaType         string
 	selfLink          string
+	links             []webfinger.Link
 	stubNames         string
 	authorizedFetch   bool
 	webfingerRedirect string
@@ -349,15 +350,15 @@ func (f *Fediverse) webfinger(w http.ResponseWriter, r *http.Request, host strin
 		w.WriteHeader(http.StatusFound)
 		return
 	}
-	out, err := webfinger.Encode(webfinger.JRD{
-		Subject: "acct:" + a.Handle(),
-		Aliases: []string{a.ID()},
-		Links: []webfinger.Link{
-			{Rel: webfinger.RelProfile, Type: "text/html", Href: "https://" + host + "/@" + a.user},
-			{Rel: webfinger.RelSelf, Type: documentType, Href: cmp.Or(b.selfLink, a.ID())},
-			{Rel: webfinger.RelSubscribe, Template: "https://" + host + "/authorize_interaction?uri={uri}"},
-		},
-	})
+	links := []webfinger.Link{
+		{Rel: webfinger.RelProfile, Type: "text/html", Href: "https://" + host + "/@" + a.user},
+		{Rel: webfinger.RelSelf, Type: documentType, Href: cmp.Or(b.selfLink, a.ID())},
+		{Rel: webfinger.RelSubscribe, Template: "https://" + host + "/authorize_interaction?uri={uri}"},
+	}
+	if b.links != nil {
+		links = append(links[:2:2], b.links...)
+	}
+	out, err := webfinger.Encode(webfinger.JRD{Subject: "acct:" + a.Handle(), Aliases: []string{a.ID()}, Links: links})
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return

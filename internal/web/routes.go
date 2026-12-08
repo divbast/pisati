@@ -251,6 +251,7 @@ type Site struct {
 	passkeys    *app.Passkeys
 	blogs       *app.Blogs
 	followers   *app.FollowerControls
+	followForm  *app.FollowForm
 	posts       *app.Posts
 	shares      *app.Shares
 	unlocks     *app.Unlocks
@@ -410,6 +411,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Followers.Made() != nil {
 		missing("Followers", "FollowerControls that app.NewFollowerControls made")
 	}
+	if d.FollowForm.Made() != nil {
+		missing("FollowForm", "FollowForm that app.NewFollowForm made")
+	}
 	if d.Posts.Made() != nil {
 		missing("Posts", "Posts that app.NewPosts made")
 	}
@@ -454,7 +458,7 @@ func NewSite(d Deps) (*Site, error) {
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
-		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
+		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
 		search: d.Search, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
@@ -676,6 +680,11 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(http.HandlerFunc(s.blockFollower)))
 	s.Route(mux, "POST "+unblockPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.unblockAccount)))
+	// The Follow form on a blog's pages is anyone's: its answer depends on
+	// what the reader typed, so no cache keeps it. It passes the follow
+	// limiter, by the reader's address, beside the page limiter.
+	s.Route(mux, "POST "+followPath, &Public{}, httpx.NotIsolated, httpx.FormLimit,
+		storeNothing(s.followLimit(http.HandlerFunc(s.followPost))))
 	s.Route(mux, "GET "+blogDeletePattern, &SignedIn{}, httpx.Isolated, noBody,
 		storeNothing(http.HandlerFunc(s.blogDeletePage)))
 	s.Route(mux, "POST "+blogDeletePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,

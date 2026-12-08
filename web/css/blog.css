@@ -199,6 +199,35 @@
       margin-block-start: var(--space-3xs);
     }
 
+    /*
+     * A blog on the fediverse: its handle and the Follow form, whose
+     * field grows beside its button, and a post's counts under it.
+     */
+    .fediverse {
+      max-inline-size: var(--content-width-narrow);
+    }
+
+    .fediverse > * + * {
+      margin-block-start: var(--space-s);
+    }
+
+    .fediverse-handle,
+    .follow-form p,
+    .reactions {
+      color: var(--color-text-muted);
+    }
+
+    .follow-input {
+      inline-size: 100%;
+    }
+
+    .reactions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-s);
+      margin-block-start: var(--space-m);
+    }
+
     /* Links to the pages, or the posts, either side of this one. */
     .paging,
     .post-nav {

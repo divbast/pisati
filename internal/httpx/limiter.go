@@ -55,7 +55,7 @@ const maxRate = Rate(time.Second) / networkFactor
 // SetupLimiterOptions, AutosaveLimiterOptions, PreviewLimiterOptions,
 // ShareLimiterOptions, UnlockLimiterOptions, SearchLimiterOptions,
 // InboxLimiterOptions, InboxHostLimiterOptions, DocumentLimiterOptions,
-// WebFingerLimiterOptions and FollowLimiterOptions return the values
+// WebFingerLimiterOptions, FollowLimiterOptions and FollowHostLimiterOptions return the values
 // Pisati limits with.
 type LimiterOptions struct {
 	// Rate is how fast a client's bucket refills, in requests a second.
@@ -210,6 +210,15 @@ func WebFingerLimiterOptions() LimiterOptions {
 // buckets, each forgotten after 10 minutes unused.
 func FollowLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 0.1, Burst: 10, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// FollowHostLimiterOptions returns the LimiterOptions Pisati limits the
+// Follow form's lookups of one reader's server with, by the server's host
+// (AdmitKey), so that Pisati never sends one server more than a reader
+// would: a lookup a second, in bursts of up to 30, in up to 4,096
+// buckets, one for each host, each forgotten after 10 minutes unused.
+func FollowHostLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1, Burst: 30, MaxEntries: 1 << 12, Idle: 10 * time.Minute}
 }
 
 // rule is how one kind of bucket fills: limit tokens a second, to as many

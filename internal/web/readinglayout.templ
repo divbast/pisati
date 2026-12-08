@@ -93,6 +93,12 @@ templ metaTags(p page) {
 	if p.meta.canonical != "" {
 		<link rel="canonical" href={ p.meta.canonical }/>
 	}
+	if p.meta.alternate != "" {
+		<link rel="alternate" type="application/activity+json" href={ p.meta.alternate }/>
+	}
+	if p.meta.creator != "" {
+		<meta name="fediverse:creator" content={ p.meta.creator }/>
+	}
 	for _, f := range p.meta.feeds {
 		<link rel="alternate" type={ f.mime } title={ f.title } href={ f.href }/>
 	}

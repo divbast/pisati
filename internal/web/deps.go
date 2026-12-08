@@ -36,6 +36,8 @@ import (
 //     offers passkeys, without which its pages offer none;
 //   - Followers lists a blog's followers and the accounts it blocks, and
 //     removes, blocks and unblocks them;
+//   - FollowForm sends a reader who types their fediverse address to
+//     their own server to follow a blog;
 //   - Blogs and Posts are the use cases of blogs and posts: the files
 //     of blogs' CSS, the pad, and the previews of posts, the writer's and
 //     a share link's; Shares makes and withdraws a draft's share link;
@@ -91,6 +93,7 @@ type Deps struct {
 	Passkeys    *app.Passkeys
 	Blogs       *app.Blogs
 	Followers   *app.FollowerControls
+	FollowForm  *app.FollowForm
 	Posts       *app.Posts
 	Shares      *app.Shares
 	Reading     *app.Reading

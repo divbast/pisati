@@ -1306,6 +1306,22 @@ func TestTextIsTheApprovedTable(t *testing.T) {
 		"FediverseOffVisibility": {msg.FediverseOffVisibility(en), "This blog is not on the fediverse: only public blogs are."},
 		"FediverseHidden":        {msg.FediverseHidden(en), "It keeps its followers. They get what it publishes once it is on the fediverse again."},
 		"FollowersLink":          {msg.FollowersLink(en, 12), "Followers (12)"},
+		"FediverseHandle":        {msg.FediverseHandle(en, "@a@b.example"), "On the fediverse: @a@b.example"},
+		"FollowLabel":            {msg.FollowLabel(en), "Your fediverse address"},
+		"FollowHint":             {msg.FollowHint(en), "Such as @you@your.server. Your server will ask you to confirm."},
+		"FollowButton":           {msg.FollowButton(en), "Follow"},
+		"FollowInvalid":          {msg.FollowInvalid(en), "Type your address as @name@server, such as @you@your.server."},
+		"FollowNotFound":         {msg.FollowNotFound(en), "Your server could not be found, or did not answer. Check the address and try again."},
+		"FollowTooMany(1)":       {msg.FollowTooMany(en, 1), "Too many tries. Try again in 1 second."},
+		"FollowTooMany(7)":       {msg.FollowTooMany(en, 7), "Too many tries. Try again in 7 seconds."},
+		"FollowManualTitle":      {msg.FollowManualTitle(en, "Notes"), "Follow Notes from your app"},
+		"FollowManualBody":       {msg.FollowManualBody(en, "@a@b.example"), "Your server does not say where to follow from. Search for @a@b.example in your app, then follow it there."},
+		"FollowManualBack":       {msg.FollowManualBack(en), "Back to the blog"},
+		"ReactionsLabel":         {msg.ReactionsLabel(en), "On the fediverse"},
+		"LikesCount(1)":          {msg.LikesCount(en, 1), "1 like"},
+		"LikesCount(2)":          {msg.LikesCount(en, 2), "2 likes"},
+		"BoostsCount(1)":         {msg.BoostsCount(en, 1), "1 boost"},
+		"BoostsCount(3)":         {msg.BoostsCount(en, 3), "3 boosts"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

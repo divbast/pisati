@@ -655,6 +655,18 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
+	// The Follow form's limit by the reader's server, apart from its limit
+	// by the reader's address, which the site's limiters hold.
+	followHosts, err := httpx.NewLimiter(httpx.FollowHostLimiterOptions(), h.Clock)
+	if err != nil {
+		return nil, err
+	}
+	followForm, err := app.NewFollowForm(app.FollowFormDeps{
+		Federation: fed, Fetcher: snd.fetcher, Limit: followHosts.AdmitKey, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -724,7 +736,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
 		reading: reading, reader: reader, feeds: feeds, sitemaps: sitemaps, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
-		search: search, followers: followers, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
+		search: search, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -861,6 +873,8 @@ type accountUseCases struct {
 	// followers lists a blog's followers and removes, blocks and unblocks
 	// them.
 	followers *app.FollowerControls
+	// followForm sends a reader to their own server to follow a blog.
+	followForm *app.FollowForm
 	// fed, fedDocs, verifier and inbox are the federation's use cases,
 	// which its routes serve: inbox is nil for a site whose address cannot
 	// federate.
@@ -941,7 +955,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
-		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, Posts: uc.posts, Shares: uc.shares,
+		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
 		Search: uc.search,

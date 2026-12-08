@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// fediverseBox is what a blog's home and post pages show of a blog on the
+// fediverse, and nothing for any other: its handle as plain text, and the
+// Follow form, a plain form that posts the blog's name and the reader's
+// own address to /_/follow. The field has its label and its hint; a
+// problem is said first, the field marked invalid and described by it.
+// It holds no script.
+templ fediverseBox(l msg.Lang, f frameView) {
+	if f.handle != "" {
+		<section class="fediverse">
+			<p class="fediverse-handle">{ msg.FediverseHandle(l, f.handle) }</p>
+			<form class="follow-form" method="post" action="/_/follow">
+				<input type="hidden" name="blog" value={ f.name }/>
+				if f.follow.problem != "" {
+					<p id="follow-error" role="alert">{ f.follow.problem }</p>
+				}
+				<div>
+					<label for="follow-handle">{ msg.FollowLabel(l) }</label>
+					<input
+						class="follow-input"
+						id="follow-handle"
+						name="handle"
+						type="text"
+						autocomplete="off"
+						autocapitalize="none"
+						spellcheck="false"
+						required
+						value={ f.follow.typed }
+						if f.follow.invalid {
+							aria-invalid="true"
+							aria-describedby="follow-error follow-hint"
+						} else {
+							aria-describedby="follow-hint"
+						}
+					/>
+					<p id="follow-hint">{ msg.FollowHint(l) }</p>
+				</div>
+				<button type="submit">{ msg.FollowButton(l) }</button>
+			</form>
+		</section>
+	}
+}
+
+// followManual is the page for a reader whose server does not say where
+// to follow from: what to search for in their app, and the way back.
+templ followManual(l msg.Lang, v followManualView) {
+	<h1>{ msg.FollowManualTitle(l, v.blog) }</h1>
+	<p>{ msg.FollowManualBody(l, v.handle) }</p>
+	if v.home != "" {
+		<p><a href={ templ.SafeURL(v.home) }>{ msg.FollowManualBack(l) }</a></p>
+	}
+}

@@ -3,7 +3,11 @@
 
 package fedtest
 
-import "time"
+import (
+	"time"
+
+	"github.com/divbast/pisati/internal/activitypub/webfinger"
+)
 
 // Each method here switches on one way the account misbehaves, from then
 // on. They may be combined.
@@ -75,3 +79,11 @@ func (a *Account) WebFingerRedirectTo(addr string) {
 // ListsKey makes the account's actor list keyID as its key, with the
 // account's own public key.
 func (a *Account) ListsKey(keyID string) { a.change(func(b *behaviour) { b.listsKey = keyID }) }
+
+// FollowLinks makes the account's WebFinger descriptor carry links in
+// place of its remote-follow link, after its profile and self links: a
+// server that publishes FEP-3b86's Follow intent, or a template that is
+// not safe to follow.
+func (a *Account) FollowLinks(links ...webfinger.Link) {
+	a.change(func(b *behaviour) { b.links = append([]webfinger.Link{}, links...) })
+}

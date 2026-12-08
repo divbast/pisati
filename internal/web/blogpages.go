@@ -35,6 +35,19 @@ type frameView struct {
 	// scheme, as the area's data-scheme gives it, "" when the reader chose
 	// a theme or it follows the system; lang and dir are the blog's.
 	area, scheme, lang, dir string
+	// name is the blog's name, which the Follow form posts, and handle its
+	// handle on the fediverse, "" for a blog that is not on it, which then
+	// shows no handle and no form; follow is the form's state.
+	name, handle string
+	follow       followView
+}
+
+// followView is the Follow form's state: the text typed back into its
+// field, and the problem to say first, "" for none, with whether it is
+// the typed text that is the problem, so that its field is marked.
+type followView struct {
+	typed, problem string
+	invalid        bool
 }
 
 // frameTitle is how a blog's frame shows the blog's title. The zero
@@ -69,6 +82,7 @@ func (s *Site) frameViewOf(r *http.Request, bp app.BlogPage, how frameTitle) fra
 		search:  address.Path(s.mode, address.BlogSearch{Blog: b.Name}),
 		area:    render.BlogAreaClass + " width-" + b.Settings.Look.Width.String(),
 		lang:    b.Settings.Lang.String(), dir: b.Settings.Dir.String(),
+		name: b.Name.String(), handle: bp.Handle,
 	}
 	// A reader's own theme wins: the blog's scheme is only for a reader
 	// with no theme cookie.
@@ -127,6 +141,9 @@ type postView struct {
 	body, excerpt app.StoredHTML
 	signature     app.StoredHTML
 	tags          []tagItem
+	// likes and boosts are the post's counts as shown on its own page, ""
+	// for a count of none.
+	likes, boosts string
 }
 
 // postPlace is where a post is shown. The zero postPlace is postOwnPage.
@@ -163,6 +180,14 @@ func (s *Site) postViewOf(f app.Frame, p app.PublicPost, place postPlace) postVi
 	case postOwnPage:
 		if signatureOn(p) {
 			v.signature = f.Blog.Signature
+		}
+		if f.Blog.Handle != "" {
+			if p.Likes > 0 {
+				v.likes = msg.LikesCount(l, p.Likes)
+			}
+			if p.Boosts > 0 {
+				v.boosts = msg.BoostsCount(l, p.Boosts)
+			}
 		}
 	}
 	return v

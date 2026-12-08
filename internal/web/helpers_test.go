@@ -91,14 +91,16 @@ type pisati struct {
 	renderer  *app.Renderer
 	blogs     *app.Blogs
 	followers *app.FollowerControls
-	shares    *app.Shares
-	posts     *app.Posts
-	unlocks   *app.Unlocks
-	reading   *app.Reading
-	reader    *app.Reader
-	feeds     *app.Feeds
-	sitemaps  *app.Sitemaps
-	search    *app.Search
+	// followForm is the Follow form's use case, made by newFederation.
+	followForm *app.FollowForm
+	shares     *app.Shares
+	posts      *app.Posts
+	unlocks    *app.Unlocks
+	reading    *app.Reading
+	reader     *app.Reader
+	feeds      *app.Feeds
+	sitemaps   *app.Sitemaps
+	search     *app.Search
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
 	authn *passkeytest.Authenticator
@@ -160,6 +162,9 @@ type options struct {
 	// verse is the fake fediverse the site fetches keys from, nil for a
 	// site that reaches none.
 	verse *fedtest.Fediverse
+	// followHosts is the limiter of the Follow form's lookups by the
+	// reader's server, httpx.FollowHostLimiterOptions' when nil.
+	followHosts *httpx.Limiter
 	// limiters are the site's limiters, limiters(t, clock) when nil.
 	limiters *web.Limiters
 }
@@ -346,8 +351,14 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("NewUnlocks: %v", err)
 	}
 	started := o.clock()
+	if p.fed, err = app.NewFederation(app.FederationDeps{
+		Store: o.store, Keyring: p.keys, Clock: o.clock, Rand: rand.Reader, Log: log, Base: base, Mode: o.mode,
+		NewKey: actorKey,
+	}); err != nil {
+		t.Fatalf("NewFederation: %v", err)
+	}
 	if p.reading, err = app.NewReading(app.ReadingDeps{
-		Store: o.store, Renderer: p.renderer, Unlocks: p.unlocks, Zones: time.LoadLocation, Started: started,
+		Store: o.store, Renderer: p.renderer, Unlocks: p.unlocks, Zones: time.LoadLocation, Started: started, Federation: p.fed,
 	}); err != nil {
 		t.Fatalf("NewReading: %v", err)
 	}
@@ -399,7 +410,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
+		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
 		Search: p.search, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 	}

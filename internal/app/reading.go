@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/federation"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
@@ -37,6 +38,9 @@ type ReadingDeps struct {
 	Unlocks  *Unlocks
 	Zones    Zones
 	Started  time.Time
+	// Federation names the handle a blog has on the fediverse, and its
+	// settings, read with each page, decide whether the blog has one.
+	Federation *Federation
 }
 
 // Reading reads a blog's pages for its readers: its home, a post, a tag
@@ -51,6 +55,7 @@ type Reading struct {
 	unlocks  *Unlocks
 	zones    Zones
 	started  time.Time
+	fed      *Federation
 	// group runs the draws of stale renders and texts, which gate and
 	// texts start, by revision and by blog.
 	group *draws
@@ -93,12 +98,15 @@ func NewReading(d ReadingDeps) (*Reading, error) {
 	if d.Started.IsZero() {
 		errs = append(errs, errors.New("app.NewReading was given no time Pisati started, "+bug))
 	}
+	if d.Federation.Made() != nil {
+		errs = append(errs, errors.New("app.NewReading was given no federation, "+bug))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	group := &draws{}
 	return &Reading{
-		store: d.Store, renderer: d.Renderer, unlocks: d.Unlocks, zones: d.Zones, started: d.Started.UTC(),
+		store: d.Store, renderer: d.Renderer, unlocks: d.Unlocks, zones: d.Zones, started: d.Started.UTC(), fed: d.Federation,
 		group: group, gate: newOnceFor[drawnRender](group, d.Renderer.log, "revision"),
 		texts: newOnceFor[struct{}](group, d.Renderer.log, "blog"),
 	}, nil
@@ -311,6 +319,10 @@ func (r *Reading) frameIn(ctx context.Context, q *storedb.Queries, a Asking, b b
 	if err != nil {
 		return readerFrame{}, false, err
 	}
+	handle, err := r.handleIn(ctx, q, rb)
+	if err != nil {
+		return readerFrame{}, false, err
+	}
 	row := rb.row.Blog
 	descText, err := r.renderer.descriptionText(rb.blog)
 	if err != nil {
@@ -319,7 +331,7 @@ func (r *Reading) frameIn(ctx context.Context, q *storedb.Queries, a Asking, b b
 	f.Frame = Frame{
 		Blog: BlogPage{
 			Blog: rb.blog, Description: StoredHTML{s: row.DescriptionHtml}, Signature: StoredHTML{s: row.SignatureHtml},
-			DescriptionText:   descText,
+			DescriptionText: descText, Handle: handle,
 			DescriptionStyles: row.DescriptionNeedsStyles == 1, SignatureStyles: row.SignatureNeedsStyles == 1,
 			SignatureFrames: strings.Fields(row.SignatureFrameOrigins), SignatureMedia: strings.Fields(row.SignatureMediaOrigins),
 			CSS: rb.row.CssHash.String, RemoteFonts: rb.row.CssRemoteFonts.Int64 == 1, Menu: menu,
@@ -328,6 +340,23 @@ func (r *Reading) frameIn(ctx context.Context, q *storedb.Queries, a Asking, b b
 		Modified: latest(r.started, rb.siteChanged, millisUTC(row.ChangedAt), changed),
 	}
 	return f, false, nil
+}
+
+// handleIn returns the fediverse handle of the blog rb, through q, or ""
+// when the blog is not on the fediverse now, by federation's rule.
+func (r *Reading) handleIn(ctx context.Context, q *storedb.Queries, rb readerBlog) (string, error) {
+	set, err := federationIn(ctx, q)
+	if err != nil {
+		return "", err
+	}
+	writer, err := account.ParseState(rb.row.WriterState)
+	if err != nil {
+		return "", fmt.Errorf("a blog's writer's state in the database: %w", err)
+	}
+	if !federation.Federates(set, rb.site, rb.blog.Settings.Visibility, writer) {
+		return "", nil
+	}
+	return r.fed.Handle(rb.blog.Name), nil
 }
 
 // menuOf returns the menu of the blog id, through q, and when any page in
@@ -509,6 +538,7 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 	limit, cancel := context.WithTimeout(ctx, StaleRenderLimit)
 	defer cancel()
 	var shown postRead
+	var counts reactionCounts
 	var before, after []postRead
 	f, err := r.frameOf(ctx, limit, a, b, func(q *storedb.Queries, f readerFrame) error {
 		sl, err := q.SlugInBlog(ctx, storedb.SlugInBlogParams{BlogID: f.rb.row.Blog.ID, Slug: s.String()})
@@ -527,6 +557,11 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 		if shown, err = onePost(q.PublicPostByID(ctx, sl.PostID)); err != nil {
 			return err
 		}
+		if f.Blog.Handle != "" {
+			if counts, err = countsOf(ctx, q, shown.ID); err != nil {
+				return err
+			}
+		}
 		if shown.Kind != post.KindPost.String() || !novel(f) {
 			return nil
 		}
@@ -544,6 +579,8 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 	if err != nil {
 		return PostPage{}, err
 	}
+	posts[0].Likes, posts[0].Boosts, posts[0].Counted = counts.likes, counts.boosts, counts.at
+	f.Modified = latest(f.Modified, counts.at)
 	page := PostPage{Frame: f.Frame, Post: posts[0]}
 	if page.Previous, err = r.neighbour(ctx, limit, &f, before); err != nil {
 		return PostPage{}, err
@@ -684,4 +721,34 @@ func (r *Reading) Unlock(ctx context.Context, a Asking, b blog.Name) (blog.Name,
 		return blog.Name{}, &NotFound{}
 	}
 	return blog.Name{}, &Moved{To: address.BlogHome{Blog: b}}
+}
+
+// reactionCounts are the likes and boosts of a post's object, and when
+// either last changed.
+type reactionCounts struct {
+	likes, boosts int
+	at            time.Time
+}
+
+// countsOf returns the counts of the post whose database ID is id, through
+// q: its object's likes and boosts, and its counts_changed_at.
+func countsOf(ctx context.Context, q *storedb.Queries, id int64) (reactionCounts, error) {
+	obj, err := q.PostObject(ctx, id)
+	if err != nil {
+		return reactionCounts{}, fmt.Errorf("a post's object cannot be read from the database: %w", err)
+	}
+	rows, err := q.ReactionCounts(ctx, storedb.ReactionCountsParams{PostID: obj.ID, Number: obj.ObjectNumber})
+	if err != nil {
+		return reactionCounts{}, fmt.Errorf("a post's likes and boosts cannot be counted in the database: %w", err)
+	}
+	c := reactionCounts{at: millisUTC(obj.CountsChangedAt)}
+	for _, row := range rows {
+		switch row.Kind {
+		case "like":
+			c.likes = int(row.Total)
+		case "boost":
+			c.boosts = int(row.Total)
+		}
+	}
+	return c, nil
 }

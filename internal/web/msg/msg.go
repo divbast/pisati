@@ -1751,3 +1751,49 @@ func FediverseHidden(l Lang) string { return l.text().fediverseHidden() }
 // FollowersLink is a blog's link to its followers page, with n, how many
 // follow it.
 func FollowersLink(l Lang, n int) string { return l.text().followersLink(n) }
+
+// FediverseHandle tells a reader the blog's handle on the fediverse.
+func FediverseHandle(l Lang, handle string) string { return l.text().fediverseHandle(handle) }
+
+// FollowLabel names the Follow form's field, for the reader's own address.
+func FollowLabel(l Lang) string { return l.text().followLabel() }
+
+// FollowHint says what to type in the Follow form's field, and that the
+// reader's server asks them to confirm.
+func FollowHint(l Lang) string { return l.text().followHint() }
+
+// FollowButton is the button that sends the Follow form.
+func FollowButton(l Lang) string { return l.text().followButton() }
+
+// FollowInvalid says the text typed in the Follow form is not an address.
+func FollowInvalid(l Lang) string { return l.text().followInvalid() }
+
+// FollowNotFound says the reader's server could not be found or did not
+// answer, whatever the reason.
+func FollowNotFound(l Lang) string { return l.text().followNotFound() }
+
+// FollowTooMany says the Follow form holds back a new try, and to try
+// again in seconds, in the plural form seconds takes in l.
+func FollowTooMany(l Lang, seconds int) string {
+	return l.text().followTooMany(seconds, l.form(seconds))
+}
+
+// FollowManualTitle is the heading of the page for a reader whose server
+// does not say where to follow from, naming the blog.
+func FollowManualTitle(l Lang, blog string) string { return l.text().followManualTitle(blog) }
+
+// FollowManualBody tells that reader to search for handle in their app.
+func FollowManualBody(l Lang, handle string) string { return l.text().followManualBody(handle) }
+
+// FollowManualBack is the link from that page back to the blog.
+func FollowManualBack(l Lang) string { return l.text().followManualBack() }
+
+// ReactionsLabel names, for a screen reader, the group of a post's counts
+// of likes and boosts.
+func ReactionsLabel(l Lang) string { return l.text().reactionsLabel() }
+
+// LikesCount says how many accounts liked a post, n.
+func LikesCount(l Lang, n int) string { return l.text().likesCount(n, l.form(n)) }
+
+// BoostsCount says how many accounts boosted a post, n.
+func BoostsCount(l Lang, n int) string { return l.text().boostsCount(n, l.form(n)) }

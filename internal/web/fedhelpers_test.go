@@ -14,6 +14,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/federation"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -30,12 +31,6 @@ func (p *pisati) newFederation(base config.BaseURL, o options, log *slog.Logger)
 	t := p.t
 	t.Helper()
 	var err error
-	if p.fed, err = app.NewFederation(app.FederationDeps{
-		Store: o.store, Keyring: p.keys, Clock: o.clock, Rand: rand.Reader, Log: log, Base: base, Mode: o.mode,
-		NewKey: actorKey,
-	}); err != nil {
-		t.Fatalf("NewFederation: %v", err)
-	}
 	if p.docs, err = app.NewFedDocs(app.FedDocsDeps{
 		Store: o.store, Federation: p.fed, Reading: p.reading, Base: base, Mode: o.mode, Clock: o.clock,
 		Version: "test", ReadTheRest: msg.FeedReadTheRest(msg.English),
@@ -59,6 +54,17 @@ func (p *pisati) newFederation(base config.BaseURL, o options, log *slog.Logger)
 	})
 	if err != nil {
 		t.Fatalf("NewFetcher: %v", err)
+	}
+	hosts := o.followHosts
+	if hosts == nil {
+		if hosts, err = httpx.NewLimiter(httpx.FollowHostLimiterOptions(), o.clock); err != nil {
+			t.Fatalf("NewLimiter: %v", err)
+		}
+	}
+	if p.followForm, err = app.NewFollowForm(app.FollowFormDeps{
+		Federation: p.fed, Fetcher: fetcher, Limit: hosts.AdmitKey, Log: log,
+	}); err != nil {
+		t.Fatalf("NewFollowForm: %v", err)
 	}
 	if p.verifier, err = app.NewVerifier(app.VerifierDeps{
 		Fetcher: fetcher, Federation: p.fed, Base: base, Clock: o.clock,

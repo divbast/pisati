@@ -816,14 +816,14 @@ func newSenders(ctx context.Context, db *store.Store, keyring *crypto.Keyring, r
 	if err != nil {
 		return senders{}, err
 	}
-	reading, err := app.NewReading(app.ReadingDeps{
-		Store: db, Renderer: renderer, Unlocks: unlocks, Zones: time.LoadLocation, Started: started,
+	fed, err := app.NewFederation(app.FederationDeps{
+		Store: db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode,
 	})
 	if err != nil {
 		return senders{}, err
 	}
-	fed, err := app.NewFederation(app.FederationDeps{
-		Store: db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode,
+	reading, err := app.NewReading(app.ReadingDeps{
+		Store: db, Renderer: renderer, Unlocks: unlocks, Zones: time.LoadLocation, Started: started, Federation: fed,
 	})
 	if err != nil {
 		return senders{}, err

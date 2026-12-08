@@ -17,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/federation"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web/msg"
@@ -196,6 +197,13 @@ func (s *Site) readingFailed(w http.ResponseWriter, r *http.Request, err error) 
 
 // blogHomePage serves a page of a blog's home.
 func (s *Site) blogHomePage(w http.ResponseWriter, r *http.Request, a address.BlogHome) {
+	s.serveHome(w, r, a, followView{}, http.StatusOK)
+}
+
+// serveHome serves a page of a blog's home answered with status, its
+// Follow form in the state follow says: the form's own answer shows the
+// home again with its problem said first.
+func (s *Site) serveHome(w http.ResponseWriter, r *http.Request, a address.BlogHome, follow followView, status int) {
 	pg, err := s.read.Home(r.Context(), s.asking(r, a.Blog), a.Blog, a.Page)
 	if err != nil {
 		s.readingFailed(w, r, err)
@@ -210,10 +218,12 @@ func (s *Site) blogHomePage(w http.ResponseWriter, r *http.Request, a address.Bl
 	paging := pagingOf(a.Page, pg.Older, f.Blog.Blog.Settings.Format, func(p address.PageNumber) string {
 		return address.Path(s.mode, address.BlogHome{Blog: a.Blog, Page: p})
 	})
+	view := s.frameViewOf(r, f.Blog, frameHeading)
+	view.follow = follow
 	//nolint:contextcheck // templ's generated components take their context from Render, which renderReading passes; contextcheck reads the closures they are built from as functions that drop it
-	content := blogHome(l, s.frameViewOf(r, f.Blog, frameHeading), s.postViews(f, pg.Posts), paging)
+	content := blogHome(l, view, s.postViews(f, pg.Posts), paging)
 	s.serveBlogPage(w, r, blogPageOf{
-		frame: f, address: a, title: title, renders: rendersOf(pg.Posts), meta: s.listMeta(f, a),
+		frame: f, address: a, title: title, renders: rendersOf(pg.Posts), meta: s.listMeta(f, a), status: status,
 	}, content)
 }
 
@@ -315,6 +325,9 @@ type blogPageOf struct {
 	signature  bool
 	meta       pageMeta
 	ownerLinks []ownerLink
+	// status is the status the page is answered with, 0 for 200, which
+	// is served as a document, with its validators.
+	status int
 }
 
 // serveBlogPage answers r with a blog's page, content, in readingLayout:
@@ -354,6 +367,10 @@ func (s *Site) serveBlogPage(w http.ResponseWriter, r *http.Request, b blogPageO
 			text: msg.OpenPostsList(l), href: "/blogs/" + f.Blog.Blog.PublicID.String(),
 		})
 	}
+	if b.status != 0 && b.status != http.StatusOK {
+		s.renderPage(w, r, b.status, p, content)
+		return
+	}
 	s.renderReading(w, r, p, content, f.Modified)
 }
 
@@ -392,6 +409,11 @@ func (s *Site) blogMeta(f app.Frame, a address.Address) pageMeta {
 	l := msg.English
 	b := f.Blog.Blog
 	m := pageMeta{canonical: s.absolute(a)}
+	if h := f.Blog.Handle; h != "" {
+		if addrs, err := federation.NewAddresses(s.origin); err == nil {
+			m.alternate = addrs.Actor(b.PublicID)
+		}
+	}
 	if access.HasFeeds(f.Site, f.Facts) {
 		title := b.Settings.Title.String()
 		m.feeds = []feedLink{
@@ -418,6 +440,7 @@ func (s *Site) listMeta(f app.Frame, a address.Address) pageMeta {
 // its card.
 func (s *Site) postMeta(f app.Frame, a address.Address, p app.PublicPost) pageMeta {
 	m := s.blogMeta(f, a)
+	m.creator = f.Blog.Handle
 	m.description = p.Summary
 	m.card = previewCard{
 		kind: cardArticle, title: displayTitle(p), description: p.Summary, url: m.canonical,
