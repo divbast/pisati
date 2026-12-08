@@ -5,6 +5,8 @@ package outbound
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net"
@@ -63,6 +65,10 @@ type Options struct {
 	// addresses its name has, as ExemptHost says. The zero ExemptHost,
 	// the default, exempts nothing.
 	Exempt ExemptHost
+	// RootCAs are the certificate authorities an https server's
+	// certificate must chain to. Nil, the default, trusts the system's
+	// roots. Tests set it, to trust a server of their own.
+	RootCAs *x509.CertPool
 }
 
 // DefaultOptions returns the default Options: a
@@ -191,6 +197,9 @@ func New(o Options) (*Client, error) {
 			// see.
 			Proxy:       nil,
 			DialContext: c.dial,
+			// Nil RootCAs trusts the system's roots, as a nil config does;
+			// the minimum version is the client's default.
+			TLSClientConfig: &tls.Config{RootCAs: o.RootCAs, MinVersion: tls.VersionTLS12},
 			// The transport bounds a handshake only when told to.
 			TLSHandshakeTimeout:    o.Timeout,
 			MaxResponseHeaderBytes: maxResponseHeader,
