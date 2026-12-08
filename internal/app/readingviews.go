@@ -110,6 +110,9 @@ type PublicPost struct {
 	// on the fediverse; elsewhere they are zero.
 	Likes, Boosts int
 	Counted       time.Time
+	// Object is the address of the post's current ActivityPub object, read
+	// on the same terms; "" for none.
+	Object string
 }
 
 // HomePage is a page of a blog's home: its posts in the blog's order,

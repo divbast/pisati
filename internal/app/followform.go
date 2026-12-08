@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -146,7 +147,7 @@ func (f *FollowForm) Destination(ctx context.Context, blogName, typed string) (F
 	if err := f.Made(); err != nil {
 		return nil, err
 	}
-	handle, err := f.blogHandle(ctx, blogName)
+	vals, err := f.blogValues(ctx, blogName)
 	if err != nil {
 		return nil, err
 	}
@@ -176,47 +177,62 @@ func (f *FollowForm) Destination(ctx context.Context, blogName, typed string) (F
 		f.log.InfoContext(ctx, "a reader's server could not be looked up for the follow form", "host", h.Host())
 		return FollowNotFound{}, nil //nolint:nilerr // a lookup that fails is an answer to the reader, logged here, not a failure of the form
 	}
-	if to, ok := followURL(jrd, handle); ok {
+	if to, ok := followURL(jrd, vals); ok {
 		return FollowGoTo{URL: to}, nil
 	}
-	return FollowManual{Handle: handle}, nil
+	return FollowManual{Handle: vals.handle}, nil
 }
 
-// blogHandle returns the handle of the blog named name, which must be on
-// the fediverse now: ErrNotOnFediverse for any other.
-func (f *FollowForm) blogHandle(ctx context.Context, name string) (string, error) {
+// blogValues returns the handle and the actor's address of the blog named
+// name, which must be on the fediverse now: ErrNotOnFediverse for any
+// other.
+func (f *FollowForm) blogValues(ctx context.Context, name string) (followValues, error) {
 	n, err := blog.ParseName(name)
 	if err != nil {
-		return "", ErrNotOnFediverse
+		return followValues{}, ErrNotOnFediverse
 	}
 	fb, ok, err := f.fed.BlogNamed(ctx, name)
 	if err != nil {
-		return "", err
+		return followValues{}, err
 	}
 	if !ok {
-		return "", ErrNotOnFediverse
+		return followValues{}, ErrNotOnFediverse
 	}
 	on, err := f.fed.Federating(ctx, fb.ID)
 	if err != nil {
-		return "", err
+		return followValues{}, err
 	}
 	if !on {
-		return "", ErrNotOnFediverse
+		return followValues{}, ErrNotOnFediverse
 	}
-	return f.fed.Handle(n), nil
+	if f.fed.addrsErr != nil {
+		return followValues{}, ErrNotOnFediverse
+	}
+	return followValues{handle: f.fed.Handle(n), actor: f.fed.addrs.Actor(fb.Public)}, nil
 }
 
+// followValues are what a follow template's variables are filled with:
+// the blog's handle for OStatus's, its actor's address for FEP-3b86's.
+type followValues struct{ handle, actor string }
+
+// followVariable matches one variable of a template: "{" and a name of
+// letters, digits, hyphens and underscores, "}".
+var followVariable = regexp.MustCompile(`\{[A-Za-z0-9_-]+\}`)
+
 // followURL returns the address to send a reader to from the descriptor
-// jrd, for the blog whose handle is handle: the first template of rel
-// FEP-3b86's Follow, else the first of OStatus's subscribe, that
-// followTemplate accepts.
-func followURL(jrd webfinger.JRD, handle string) (string, bool) {
-	for _, rel := range [...]string{webfinger.RelFollowIntent, webfinger.RelSubscribe} {
+// jrd, for the blog v describes: the first template of rel FEP-3b86's
+// Follow, else the first of OStatus's subscribe, that followTemplate
+// accepts.
+func followURL(jrd webfinger.JRD, v followValues) (string, bool) {
+	for _, c := range [...]struct{ rel, variable, value string }{
+		{webfinger.RelFollowIntent, followObjectVariable, v.actor},
+		{webfinger.RelSubscribe, followURIVariable, v.handle},
+	} {
 		for _, l := range jrd.Links {
-			if l.Rel != rel {
+			if l.Rel != c.rel {
 				continue
 			}
-			if to, ok := followTemplate(l.Template, handle); ok {
+			if to, ok := followTemplate(l.Template, c.variable, c.value, c.rel == webfinger.RelFollowIntent); ok {
 				return to, true
 			}
 		}
@@ -224,32 +240,32 @@ func followURL(jrd webfinger.JRD, handle string) (string, bool) {
 	return "", false
 }
 
-// followTemplate returns the address template names with handle in place
-// of each of its variables, escaped as a query's value, and true when
-// template is an https address with a host and no user information, and
-// holds a variable; and false for any other, a relative one, a script's
-// and one whose host is made by a variable included.
-func followTemplate(template, handle string) (string, bool) {
-	if template == "" || len(template) > maxFollowTemplate {
+// followTemplate returns the address template names with value, escaped
+// for a query, in place of its variable named variable, and true when
+// template is an https address with a host and no user information, holds
+// that variable, and has no variable in its host; and false for any other,
+// a relative one and a script's included. With clear, every other
+// variable of the template is replaced by the empty string, as FEP-3b86
+// asks of a server that does not know it.
+func followTemplate(template, variable, value string, clear bool) (string, bool) {
+	if template == "" || len(template) > maxFollowTemplate || !strings.Contains(template, variable) {
 		return "", false
 	}
-	marked := template
-	for _, v := range [...]string{followURIVariable, followObjectVariable} {
-		marked = strings.ReplaceAll(marked, v, followMarker)
-	}
-	if marked == template {
-		return "", false
-	}
-	u, err := url.Parse(marked)
+	u, err := url.Parse(followVariable.ReplaceAllString(template, followMarker))
 	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.User != nil || u.Hostname() == "" ||
 		strings.Contains(u.Host, followMarker) {
 		return "", false
 	}
-	escaped := url.QueryEscape(handle)
-	out := template
-	for _, v := range [...]string{followURIVariable, followObjectVariable} {
-		out = strings.ReplaceAll(out, v, escaped)
-	}
+	escaped := url.QueryEscape(value)
+	out := followVariable.ReplaceAllStringFunc(template, func(m string) string {
+		switch {
+		case m == variable:
+			return escaped
+		case clear:
+			return ""
+		}
+		return m
+	})
 	to, err := url.Parse(out)
 	if err != nil || to.Scheme != "https" || to.Host != u.Host {
 		return "", false

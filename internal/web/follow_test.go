@@ -54,7 +54,7 @@ func TestFollowGoesToTheReadersServer(t *testing.T) {
 	for name, c := range map[string]struct {
 		links  []webfinger.Link
 		typed  string
-		wantTo string
+		wantTo string // %s is the blog's actor address, escaped
 	}{
 		"ostatus": {
 			typed:  "@alice@social.example",
@@ -63,10 +63,10 @@ func TestFollowGoesToTheReadersServer(t *testing.T) {
 		"fep first": {
 			links: []webfinger.Link{
 				{Rel: webfinger.RelSubscribe, Template: "https://social.example/old?uri={uri}"},
-				{Rel: webfinger.RelFollowIntent, Template: "https://social.example/intent/follow?object={object}&x=1"},
+				{Rel: webfinger.RelFollowIntent, Template: "https://social.example/intent/follow?object={object}&on-success={on-success}&x=1"},
 			},
 			typed:  "alice@social.example",
-			wantTo: "https://social.example/intent/follow?object=%40ann%40blog.example.org&x=1",
+			wantTo: "https://social.example/intent/follow?object=%s&on-success=&x=1",
 		},
 		"folded": {typed: "  @Alice@Social.Example ", wantTo: "https://social.example/authorize_interaction?uri=%40ann%40blog.example.org"},
 	} {
@@ -77,8 +77,12 @@ func TestFollowGoesToTheReadersServer(t *testing.T) {
 				w.alice.FollowLinks(c.links...)
 			}
 			rec := w.follow("ann", c.typed)
-			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != c.wantTo {
-				t.Fatalf("POST /_/follow = %d to %q, want 303 to %q", rec.Code, rec.Header().Get("Location"), c.wantTo)
+			want := c.wantTo
+			if strings.Contains(want, "%s") {
+				want = fmt.Sprintf(want, url.QueryEscape(origin+actorPath(w.ann.blog.PublicID)))
+			}
+			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
+				t.Fatalf("POST /_/follow = %d to %q, want 303 to %q", rec.Code, rec.Header().Get("Location"), want)
 			}
 			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 				t.Errorf("Cache-Control %q, want no-store", got)
@@ -462,8 +466,12 @@ func TestAlternateLinkAndCreator(t *testing.T) {
 		if rel, _ := attr(link, "rel"); rel != "alternate" {
 			t.Errorf("%s: rel = %q", target, rel)
 		}
-		if href, _ := attr(link, "href"); href != actor {
-			t.Errorf("%s: href = %q, want %q", target, href, actor)
+		want := actor
+		if target == "/ann/hello" {
+			want = origin + objectPath(w.ann.blog.PublicID, w.post)
+		}
+		if href, _ := attr(link, "href"); href != want {
+			t.Errorf("%s: href = %q, want %q", target, href, want)
 		}
 		creators := byAttr(doc, "meta", "name", "fediverse:creator")
 		if target == "/ann/" && len(creators) != 0 {

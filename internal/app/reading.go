@@ -558,7 +558,7 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 			return err
 		}
 		if f.Blog.Handle != "" {
-			if counts, err = countsOf(ctx, q, shown.ID); err != nil {
+			if counts, err = r.countsOf(ctx, q, shown.ID); err != nil {
 				return err
 			}
 		}
@@ -579,7 +579,7 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 	if err != nil {
 		return PostPage{}, err
 	}
-	posts[0].Likes, posts[0].Boosts, posts[0].Counted = counts.likes, counts.boosts, counts.at
+	posts[0].Likes, posts[0].Boosts, posts[0].Counted, posts[0].Object = counts.likes, counts.boosts, counts.at, counts.object
 	f.Modified = latest(f.Modified, counts.at)
 	page := PostPage{Frame: f.Frame, Post: posts[0]}
 	if page.Previous, err = r.neighbour(ctx, limit, &f, before); err != nil {
@@ -728,11 +728,13 @@ func (r *Reading) Unlock(ctx context.Context, a Asking, b blog.Name) (blog.Name,
 type reactionCounts struct {
 	likes, boosts int
 	at            time.Time
+	// object is the address of the post's current object, "" for none.
+	object string
 }
 
 // countsOf returns the counts of the post whose database ID is id, through
 // q: its object's likes and boosts, and its counts_changed_at.
-func countsOf(ctx context.Context, q *storedb.Queries, id int64) (reactionCounts, error) {
+func (r *Reading) countsOf(ctx context.Context, q *storedb.Queries, id int64) (reactionCounts, error) {
 	obj, err := q.PostObject(ctx, id)
 	if err != nil {
 		return reactionCounts{}, fmt.Errorf("a post's object cannot be read from the database: %w", err)
@@ -742,6 +744,14 @@ func countsOf(ctx context.Context, q *storedb.Queries, id int64) (reactionCounts
 		return reactionCounts{}, fmt.Errorf("a post's likes and boosts cannot be counted in the database: %w", err)
 	}
 	c := reactionCounts{at: millisUTC(obj.CountsChangedAt)}
+	if r.fed.addrsErr != nil {
+		return reactionCounts{}, fmt.Errorf("the site has no address its objects can be at: %w", r.fed.addrsErr)
+	}
+	blogID, okB := account.ParsePublicID(obj.BlogPublicID)
+	postID, okP := account.ParsePublicID(obj.PublicID)
+	if n, okN := federation.ParseObjectNumber(obj.ObjectNumber); okB && okP && okN {
+		c.object = r.fed.addrs.Object(blogID, postID, n)
+	}
 	for _, row := range rows {
 		switch row.Kind {
 		case "like":

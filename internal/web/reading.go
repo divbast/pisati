@@ -441,6 +441,9 @@ func (s *Site) listMeta(f app.Frame, a address.Address) pageMeta {
 func (s *Site) postMeta(f app.Frame, a address.Address, p app.PublicPost) pageMeta {
 	m := s.blogMeta(f, a)
 	m.creator = f.Blog.Handle
+	if p.Object != "" {
+		m.alternate = p.Object
+	}
 	m.description = p.Summary
 	m.card = previewCard{
 		kind: cardArticle, title: displayTitle(p), description: p.Summary, url: m.canonical,
