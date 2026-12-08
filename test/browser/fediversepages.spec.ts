@@ -49,25 +49,26 @@ async function follow(page: Page, address: string): Promise<void> {
 }
 
 /**
- * Fails unless the Follow form's problem on page is drawn in the colour the
- * site marks a problem with, and not in its hint's muted colour.
+ * Fails unless the Follow form's problem on page is drawn in the plain text
+ * colour, as every field's problem on the site is, and not in its hint's
+ * muted colour.
  */
 async function expectProblemColour(page: Page): Promise<void> {
   const colours = await page.locator(".follow-form").evaluate((form) => {
     const probe = document.createElement("span");
-    probe.style.color = "var(--color-danger)";
+    probe.style.color = "var(--color-text)";
     form.append(probe);
-    const danger = getComputedStyle(probe).color;
+    const text = getComputedStyle(probe).color;
     probe.remove();
     const problem = form.querySelector('[role="alert"]');
     const hint = form.querySelector("#follow-hint");
     return {
       problem: problem === null ? "" : getComputedStyle(problem).color,
       hint: hint === null ? "" : getComputedStyle(hint).color,
-      danger,
+      text,
     };
   });
-  expect(colours.problem, "the problem's colour").toBe(colours.danger);
+  expect(colours.problem, "the problem's colour").toBe(colours.text);
   expect(colours.problem, "the problem's colour").not.toBe(colours.hint);
 }
 
