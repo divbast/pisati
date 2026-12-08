@@ -76,9 +76,11 @@ acceptance:
     set -o pipefail; ENGINE={{ ENGINE }} IMAGE={{ IMAGE }} go -C test/acceptance test -json -count=1 -timeout 90m ./... | .ci/bin/divbast-testcount
 
 # The Go gates run under .golangci.yml, in place of ci's go-lint and
-# go-test. Each runs in the root module and the acceptance module, which is
-# a module of its own; tools/ holds only tool directives, so it has nothing
-# to build or lint. golangci-lint run reports formatting too, so there is
+# go-test. Each runs in the root module, the acceptance module and the
+# interop module, which are modules of their own; tools/ holds only tool
+# directives, so it has nothing to build or lint. The interop module
+# requires nothing of this one's, and replaces nothing, so cmd/modsync has
+# no part in it, and Renovate updates it as it does the root module. golangci-lint run reports formatting too, so there is
 # no separate format gate.
 
 # Every Go gate but the tests: nothing to change, and nothing reported
@@ -95,6 +97,11 @@ go-gates: _modules-in-step _one-suppression
     go -C test/acceptance mod tidy -diff
     go -C test/acceptance mod verify
     cd test/acceptance && golangci-lint run ./...
+    go -C test/interop build ./...
+    go -C test/interop fix -diff -testingcontext=false ./...
+    go -C test/interop mod tidy -diff
+    go -C test/interop mod verify
+    cd test/interop && golangci-lint run ./...
 
 # Renovate leaves test/acceptance alone, since its replace of
 # github.com/divbast/ci points at the checkout just setup makes, which
@@ -222,13 +229,14 @@ fast:
 static: go-gates fe-static
     {{ just_executable() }} reuse-lint
 
-# The acceptance module is all tests, so govulncheck sees its code only
-# with -test.
+# The acceptance and interop modules are all tests, so govulncheck sees
+# their code only with -test.
 
 # Fail when the code reaches a known Go advisory
 vuln:
     go tool -modfile=tools/go.mod govulncheck ./...
     go -C test/acceptance tool -modfile=../../tools/go.mod govulncheck -test ./...
+    go -C test/interop tool -modfile=../../tools/go.mod govulncheck -test ./...
 
 # A shallow clone has only its last commit to scan, so CI needs a full one.
 # Without --verbose, betterleaks reports only how many it found; with it,
@@ -610,18 +618,45 @@ _fuzz TIME SHARD *PACKAGES:
         exit 1
     fi
 
+# Which servers interop starts Pisati beside, one after the other: mastodon,
+# gotosocial or all. Name it before the recipe: just TARGET=mastodon interop
+TARGET := "all"
+
+# The interop lab, which test/interop's own module holds: Pisati's image
+# beside Mastodon 5.0 or GoToSocial 0.22, each behind one TLS proxy with a
+# certificate authority made for the run, on a Docker network with no route
+# out. Docker with Compose is the engine, whatever ENGINE says. The image
+# is IMAGE, which just build writes. The run starts and removes its own
+# containers, networks and volumes, and the first run pulls the servers'
+# images. A target's tests are the subtests named for it, so TARGET
+# selects them, and `just TARGET=gotosocial interop` runs one target's.
+# INTEROP_REPORT names a file the time every service took to be healthy,
+# and the memory each used, is appended to as a table, as interop.yml
+# gives the job's summary. Dispatched as interop.yml, one job per target.
+
+# Run the interop lab's tests, for TARGET, against IMAGE
+[script("mise", "exec", "--", "bash", "-euo", "pipefail")]
+interop:
+    case '{{ TARGET }}' in
+        all) filter=() ;;
+        mastodon | gotosocial) filter=(-run '/^{{ TARGET }}$') ;;
+        *) echo 'interop: TARGET must be mastodon, gotosocial or all, not {{ TARGET }}' >&2; exit 1 ;;
+    esac
+    IMAGE='{{ IMAGE }}' go -C test/interop test -count=1 -timeout 60m -v ${filter[@]+"${filter[@]}"} ./...
+
 # What runs before every push, with just ci: the slow group, whole, in
 # this order. Every Go test, which runs the tests the fast group skips;
 # the acceptance suite; the browser suite; then every fuzz target for
 # TIME, 30 s unless given, as `just slow 10m` gives the 10 minutes of
-# just fuzz and fuzz.yml.
+# just fuzz and fuzz.yml; and the interop lab, last.
 
-# Before every push: every Go test, the acceptance and browser suites, then every fuzz target for TIME
+# Before every push: every Go test, the acceptance and browser suites, every fuzz target for TIME, then the interop lab
 slow TIME="30s":
     {{ just_executable() }} go-unit
     {{ just_executable() }} test
     {{ just_executable() }} browser
     {{ just_executable() }} FUZZTIME='{{ TIME }}' fuzz
+    {{ just_executable() }} interop
 
 # Every lint gate. Needs a running Docker daemon, for docker build --check
 lint:

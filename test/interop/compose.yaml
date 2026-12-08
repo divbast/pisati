@@ -1,0 +1,187 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# The interop lab: Pisati beside Mastodon or GoToSocial, each behind one
+# TLS proxy, on a network with no route out. lab.go writes this file, the
+# Caddyfile, the CA and the certificates into a directory of its own for
+# each run, and starts it with the profile of the target: mastodon or
+# gotosocial. LAB_DIR is that directory, LAB_PORT the port on 127.0.0.1
+# that reaches the proxy, and PISATI_IMAGE the image under test.
+
+name: pisati-interop
+
+services:
+  pisati:
+    image: ${PISATI_IMAGE:?the image under test}
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=16m,noexec,nosuid,nodev"]
+    environment:
+      PISATI_SERVER_BASE_URL: https://pisati.interop.test
+      PISATI_SERVER_TRUSTED_PROXIES: 11.42.0.0/24
+      PISATI_SETUP_TOKEN_FILE: /lab/pisati/setup-token
+      SSL_CERT_FILE: /lab/trust/ca.pem
+    volumes:
+      - pisati-state:/var/lib/pisati
+      - ${LAB_DIR:?the lab's directory}/trust:/lab/trust:ro
+      - ${LAB_DIR}/pisati:/lab/pisati:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/pisati", "health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    networks: [lab]
+
+  caddy:
+    image: docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    command: ["caddy", "run", "--config", "/lab/caddy/Caddyfile", "--adapter", "caddyfile"]
+    ports:
+      - "127.0.0.1:${LAB_PORT:?the proxy's port}:443"
+    volumes:
+      - ${LAB_DIR}/caddy:/lab/caddy:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    networks:
+      lab:
+        aliases:
+          - pisati.interop.test
+          - mastodon.interop.test
+          - gotosocial.interop.test
+      edge: {}
+
+  gotosocial:
+    profiles: [gotosocial]
+    image: docker.io/superseriousbusiness/gotosocial:0.22.3@sha256:3f36dcf14a4f2e5562122e4783117c48a219d67988f841181b5c2ecaa65d5581
+    environment:
+      GTS_HOST: gotosocial.interop.test
+      GTS_PROTOCOL: https
+      GTS_DB_TYPE: sqlite
+      GTS_DB_ADDRESS: /gotosocial/storage/sqlite.db
+      GTS_LETSENCRYPT_ENABLED: "false"
+      GTS_TRUSTED_PROXIES: 11.42.0.0/24
+      GTS_WAZERO_COMPILATION_CACHE: /gotosocial/.cache
+      GTS_ACCOUNTS_REGISTRATION_OPEN: "false"
+      SSL_CERT_FILE: /lab/trust/ca.pem
+    volumes:
+      - gotosocial-storage:/gotosocial/storage
+      - gotosocial-cache:/gotosocial/.cache
+      - ${LAB_DIR}/trust:/lab/trust:ro
+    networks: [lab]
+
+  postgres:
+    profiles: [mastodon]
+    image: docker.io/library/postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+    environment:
+      POSTGRES_USER: mastodon
+      POSTGRES_DB: mastodon
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "mastodon", "-d", "mastodon"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    networks: [lab]
+
+  redis:
+    profiles: [mastodon]
+    image: docker.io/library/redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    networks: [lab]
+
+  mastodon-setup:
+    profiles: [mastodon]
+    image: ghcr.io/mastodon/mastodon:v5.0.0@sha256:03dd77547446b48e1a1039609885cd370fa161cea148daed68665b2f14c7aecc
+    command: ["bundle", "exec", "rails", "db:setup"]
+    restart: "no"
+    env_file: ${LAB_DIR}/mastodon.env
+    environment: &mastodon-environment
+      RAILS_ENV: production
+      NODE_ENV: production
+      LOCAL_DOMAIN: mastodon.interop.test
+      LOCAL_HTTPS: "true"
+      AUTHORIZED_FETCH: "true"
+      TRUSTED_PROXY_IP: 11.42.0.0/24
+      DB_HOST: postgres
+      DB_USER: mastodon
+      DB_NAME: mastodon
+      REDIS_HOST: redis
+      ES_ENABLED: "false"
+      DEFAULT_LOCALE: en
+      WEB_CONCURRENCY: "1"
+      MAX_THREADS: "5"
+      SIDEKIQ_THREADS: "5"
+      MALLOC_ARENA_MAX: "2"
+      SSL_CERT_FILE: /lab/trust/ca.pem
+    volumes:
+      - ${LAB_DIR}/trust:/lab/trust:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    networks: [lab]
+
+  mastodon-web:
+    profiles: [mastodon]
+    image: ghcr.io/mastodon/mastodon:v5.0.0@sha256:03dd77547446b48e1a1039609885cd370fa161cea148daed68665b2f14c7aecc
+    command: ["bundle", "exec", "puma", "-C", "config/puma.rb"]
+    env_file: ${LAB_DIR}/mastodon.env
+    environment: *mastodon-environment
+    volumes:
+      - mastodon-system:/mastodon/public/system
+      - ${LAB_DIR}/trust:/lab/trust:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s --noproxy localhost localhost:3000/health | grep -q OK"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+    depends_on:
+      mastodon-setup: {condition: service_completed_successfully}
+    networks: [lab]
+
+  mastodon-sidekiq:
+    profiles: [mastodon]
+    image: ghcr.io/mastodon/mastodon:v5.0.0@sha256:03dd77547446b48e1a1039609885cd370fa161cea148daed68665b2f14c7aecc
+    command: ["bundle", "exec", "sidekiq"]
+    env_file: ${LAB_DIR}/mastodon.env
+    environment: *mastodon-environment
+    volumes:
+      - mastodon-system:/mastodon/public/system
+      - ${LAB_DIR}/trust:/lab/trust:ro
+    healthcheck:
+      test: ["CMD-SHELL", "ps aux | grep '[s]idekiq' || false"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+    depends_on:
+      mastodon-setup: {condition: service_completed_successfully}
+    networks: [lab]
+
+volumes:
+  pisati-state: {}
+  gotosocial-storage: {}
+  gotosocial-cache: {}
+  postgres-data: {}
+  mastodon-system: {}
+
+networks:
+  # No route out: a network marked internal has no gateway. The range is
+  # a public one, so that no server in the lab needs its check of private
+  # addresses loosened, Pisati's included.
+  lab:
+    internal: true
+    ipam:
+      config:
+        - subnet: 11.42.0.0/24
+  # Caddy's way to the host's loopback, and nothing else's
+  edge: {}

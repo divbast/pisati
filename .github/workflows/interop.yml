@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# The interop lab, on Linux, when dispatched: just interop, as it runs
+# locally, in two jobs side by side, one each for Mastodon and GoToSocial.
+# Each builds the image, then starts it beside its target's server in the
+# lab, a Docker network with no route out, and runs the lab's tests. The
+# job's summary holds the time each service took to be healthy and the
+# memory each used, the figures the lab's time limits are set from.
+
+name: interop
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# One interop run at a time on each ref; a second waits for the first.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The mise release jdx/mise-action installs. Renovate moves it.
+  # renovate: datasource=github-releases depName=jdx/mise
+  MISE_VERSION: 2026.12.2
+
+jobs:
+  interop:
+    name: interop ${{ matrix.target }}
+    runs-on: ubuntu-26.04
+    # A failed job leaves the other to finish.
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [mastodon, gotosocial]
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+
+      - run: just setup
+
+      # dhi.io answers nothing without a login, and the build reads the
+      # Docker Hardened Images the Containerfile builds from. The same
+      # username and token build.yml gives divbast/ci's app-check.yml.
+      - name: Log in to dhi.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: dhi.io
+          username: ${{ vars.DHI_USERNAME }}
+          password: ${{ secrets.DHI_TOKEN }} # zizmor: ignore[secrets-outside-env] the repository's DHI_TOKEN, as build.yml passes it to divbast/ci; this workflow is dispatched by hand
+
+      - run: just build
+
+      # The lab appends its table to the job's summary.
+      - run: INTEROP_REPORT="${GITHUB_STEP_SUMMARY}" just TARGET="${TARGET}" interop
+        env:
+          TARGET: ${{ matrix.target }}
