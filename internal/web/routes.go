@@ -250,6 +250,7 @@ type Site struct {
 	invites     *app.Invites
 	passkeys    *app.Passkeys
 	blogs       *app.Blogs
+	followers   *app.FollowerControls
 	posts       *app.Posts
 	shares      *app.Shares
 	unlocks     *app.Unlocks
@@ -406,6 +407,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Blogs.Made() != nil {
 		missing("Blogs", "Blogs that app.NewBlogs made")
 	}
+	if d.Followers.Made() != nil {
+		missing("Followers", "FollowerControls that app.NewFollowerControls made")
+	}
 	if d.Posts.Made() != nil {
 		missing("Posts", "Posts that app.NewPosts made")
 	}
@@ -450,7 +454,7 @@ func NewSite(d Deps) (*Site, error) {
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
-		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
+		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
 		search: d.Search, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
@@ -661,6 +665,17 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(http.HandlerFunc(s.saveBlogSettings)))
 	s.Route(mux, "POST "+blogCSSPattern, &SignedIn{}, httpx.Isolated, httpx.CSSLimit,
 		storeNothing(http.HandlerFunc(s.saveBlogCSS)))
+	// A blog's followers page, and the forms that remove and block a
+	// follower and lift a block, are the account's alone as well: no cache
+	// keeps them, and each form answers with 303 back to the page.
+	s.Route(mux, "GET "+followersPattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.followersPage)))
+	s.Route(mux, "POST "+followerRemovePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.removeFollower)))
+	s.Route(mux, "POST "+followerBlockPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.blockFollower)))
+	s.Route(mux, "POST "+unblockPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.unblockAccount)))
 	s.Route(mux, "GET "+blogDeletePattern, &SignedIn{}, httpx.Isolated, noBody,
 		storeNothing(http.HandlerFunc(s.blogDeletePage)))
 	s.Route(mux, "POST "+blogDeletePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,

@@ -41,9 +41,10 @@ type choice struct {
 
 // settingsContent is a blog's settings page: its heading; that the
 // settings are saved, when the page answers a save; the links to the
-// blog's posts; the plain form of every setting, each field labelled, with
-// what was wrong with it beside it, as an alert it is described by first,
-// then its hints; then the form of its custom CSS, with its hint for the
+// blog's posts; what it says of the fediverse, with the link to its
+// followers page; the plain form of every setting, each field labelled,
+// with what was wrong with it beside it, as an alert it is described by
+// first, then its hints; then the form of its custom CSS, with its hint for the
 // writer's trust; last, the link to the page that deletes the blog.
 templ settingsContent(l msg.Lang, v settingsView) {
 	<h1>{ msg.BlogSettingsTitle(l, v.heading) }</h1>
@@ -51,6 +52,16 @@ templ settingsContent(l msg.Lang, v settingsView) {
 		<p role="status">{ msg.Saved(l) }</p>
 	}
 	<p><a href={ templ.SafeURL(blogHref(v.id, "")) }>{ msg.PostsLink(l) }</a></p>
+	<section aria-labelledby="fediverse-heading">
+		<h2 id="fediverse-heading">{ msg.FediverseHeading(l) }</h2>
+		<p>{ v.fediverse.line }</p>
+		if v.fediverse.kept != "" {
+			<p>{ v.fediverse.kept }</p>
+		}
+		if v.fediverse.followersText != "" {
+			<p><a href={ templ.SafeURL(v.fediverse.followersHref) }>{ v.fediverse.followersText }</a></p>
+		}
+	</section>
 	<form method="post" action={ templ.SafeURL(blogHref(v.id, "/settings")) }>
 		@textInput(fieldView{
 			id: string(app.FieldTitle), label: msg.BlogTitleLabel(l), value: v.values.title,

@@ -35,7 +35,8 @@ const (
 const blogNameField = app.FieldBlogName
 
 // blogHref returns the address of the blog id's page, with rest after it:
-// "" for its posts, or one of "/settings", "/css" and "/delete".
+// "" for its posts, or one of "/settings", "/css", "/delete" and
+// "/followers".
 func blogHref(id account.PublicID, rest string) string {
 	return blogsPath + "/" + id.String() + rest
 }
@@ -60,6 +61,10 @@ func (s *Site) blogOf(w http.ResponseWriter, r *http.Request) (account.PublicID,
 type blogItem struct {
 	id, title, name, count string
 	posts, settings        string
+	// followers is the text of the link to the blog's followers page and
+	// followersHref its address, both "" for a blog that is not on the
+	// fediverse and has no followers.
+	followers, followersHref string
 }
 
 // blogsView is what the blogs page shows: the account's blogs, and the
@@ -124,10 +129,14 @@ func (s *Site) renderBlogs(w http.ResponseWriter, r *http.Request, list []app.Bl
 	l := msg.English
 	v.blogs = make([]blogItem, 0, len(list))
 	for _, b := range list {
-		v.blogs = append(v.blogs, blogItem{
+		item := blogItem{
 			id: b.PublicID.String(), title: b.Title.String(), name: b.Name.String(),
 			count: msg.BlogPostCount(l, b.Posts), posts: blogHref(b.PublicID, ""), settings: blogHref(b.PublicID, "/settings"),
-		})
+		}
+		if b.Fediverse == app.FediverseOn || b.Followers > 0 {
+			item.followers, item.followersHref = msg.FollowersLink(l, b.Followers), blogHref(b.PublicID, "/followers")
+		}
+		v.blogs = append(v.blogs, item)
 	}
 	s.render(w, r, http.StatusOK, msg.BlogsTitle(l), blogsContent(l, v))
 }

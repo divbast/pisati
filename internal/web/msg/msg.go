@@ -1658,3 +1658,96 @@ func UnlockWrong(l Lang) string { return l.text().unlockWrong() }
 func UnlockWait(l Lang, seconds int) string {
 	return l.text().unlockWait(seconds, l.form(seconds))
 }
+
+// FollowersTitle is the name and heading of the followers page of the blog
+// titled title.
+func FollowersTitle(l Lang, title string) string { return l.text().followersTitle(title) }
+
+// FollowersCount says how many accounts follow a blog on the fediverse, n,
+// in the plural form n takes.
+func FollowersCount(l Lang, n int) string { return l.text().followersCount(n, l.form(n)) }
+
+// FollowersEmpty says no one follows the blog yet.
+func FollowersEmpty(l Lang) string { return l.text().followersEmpty() }
+
+// FollowerAccount is the heading of the column of followers' accounts.
+func FollowerAccount(l Lang) string { return l.text().followerAccount() }
+
+// FollowerServer is the heading of the column of followers' servers.
+func FollowerServer(l Lang) string { return l.text().followerServer() }
+
+// FollowerActions is the heading of the column of each follower's buttons.
+func FollowerActions(l Lang) string { return l.text().followerActions() }
+
+// FollowerRemove is the button that removes a follower.
+func FollowerRemove(l Lang) string { return l.text().followerRemove() }
+
+// FollowerRemoveLabel names, for a screen reader, the button that removes
+// the follower whose handle is handle.
+func FollowerRemoveLabel(l Lang, handle string) string { return l.text().followerRemoveLabel(handle) }
+
+// FollowerBlock is the button that blocks a follower.
+func FollowerBlock(l Lang) string { return l.text().followerBlock() }
+
+// FollowerBlockLabel names, for a screen reader, the button that blocks
+// the follower whose handle is handle.
+func FollowerBlockLabel(l Lang, handle string) string { return l.text().followerBlockLabel(handle) }
+
+// BlockedHeading is the heading of the accounts a blog blocks.
+func BlockedHeading(l Lang) string { return l.text().blockedHeading() }
+
+// BlockedEmpty says the blog blocks no one.
+func BlockedEmpty(l Lang) string { return l.text().blockedEmpty() }
+
+// FollowerUnblock is the button that lifts a block.
+func FollowerUnblock(l Lang) string { return l.text().followerUnblock() }
+
+// FollowerUnblockLabel names, for a screen reader, the button that lifts
+// the block of the account whose handle is handle.
+func FollowerUnblockLabel(l Lang, handle string) string { return l.text().followerUnblockLabel(handle) }
+
+// FollowerRemoved tells the writer that the account whose handle is
+// handle no longer follows the blog.
+func FollowerRemoved(l Lang, handle string) string { return l.text().followerRemoved(handle) }
+
+// FollowerBlocked tells the writer that the account whose handle is handle
+// is blocked, and what that took away.
+func FollowerBlocked(l Lang, handle string) string { return l.text().followerBlocked(handle) }
+
+// FollowerUnblocked tells the writer that the account whose handle is
+// handle is no longer blocked.
+func FollowerUnblocked(l Lang, handle string) string { return l.text().followerUnblocked(handle) }
+
+// BlocksFull says the blog blocks as many accounts as it may.
+func BlocksFull(l Lang) string { return l.text().blocksFull() }
+
+// FollowersNewer is the link from a page of followers to the page before
+// it.
+func FollowersNewer(l Lang) string { return l.text().followersNewer() }
+
+// FollowersOlder is the link from a page of followers to the page after
+// it.
+func FollowersOlder(l Lang) string { return l.text().followersOlder() }
+
+// FediverseHeading is the heading of a blog's settings about the
+// fediverse.
+func FediverseHeading(l Lang) string { return l.text().fediverseHeading() }
+
+// FediverseAddress tells the writer the blog's fediverse address, handle.
+func FediverseAddress(l Lang, handle string) string { return l.text().fediverseAddress(handle) }
+
+// FediverseOffSite says the blog is not on the fediverse because the site
+// has federation off.
+func FediverseOffSite(l Lang) string { return l.text().fediverseOffSite() }
+
+// FediverseOffVisibility says the blog is not on the fediverse because it
+// is not public.
+func FediverseOffVisibility(l Lang) string { return l.text().fediverseOffVisibility() }
+
+// FediverseHidden says a blog that is not on the fediverse keeps its
+// followers.
+func FediverseHidden(l Lang) string { return l.text().fediverseHidden() }
+
+// FollowersLink is a blog's link to its followers page, with n, how many
+// follow it.
+func FollowersLink(l Lang, n int) string { return l.text().followersLink(n) }

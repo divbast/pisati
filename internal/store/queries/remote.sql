@@ -55,6 +55,25 @@ FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id
 WHERE f.blog_id = sqlc.arg(blog_id) AND f.id > sqlc.arg(after)
 ORDER BY f.id LIMIT sqlc.arg(max);
 
+-- name: FollowersOfBlogPage :many
+-- FollowersOfBlogPage returns a page of the followers of the blog blog_id,
+-- in the order they followed, skipping the first skip of them, at most
+-- limit: each with its handle and its server, for the writer's page, which
+-- is named by a page number.
+SELECT f.public_id, a.handle, a.host
+FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id
+WHERE f.blog_id = sqlc.arg(blog_id)
+ORDER BY f.id LIMIT sqlc.arg(max) OFFSET sqlc.arg(skip);
+
+-- name: FollowerOfBlogByPublicID :one
+-- FollowerOfBlogByPublicID returns the follower whose public ID is
+-- public_id of the blog blog_id, with the account's row, its address and
+-- its handle, and what a Reject of its follow names: no row for a follower
+-- of another blog, or none.
+SELECT f.id, f.actor_id, f.follow_iri, a.iri, a.handle, a.host
+FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id
+WHERE f.public_id = sqlc.arg(public_id) AND f.blog_id = sqlc.arg(blog_id);
+
 -- name: DeleteFollowerOfBlog :one
 -- DeleteFollowerOfBlog deletes the follower whose public ID is public_id
 -- from the blog blog_id, and returns what a Reject of its follow names: no
@@ -107,6 +126,11 @@ ON CONFLICT (blog_id, actor_iri) DO NOTHING;
 SELECT id, public_id, actor_iri, handle, created_at FROM blog_blocks
 WHERE blog_id = sqlc.arg(blog_id) AND id > sqlc.arg(after) ORDER BY id LIMIT sqlc.arg(max);
 
+-- name: BlockOfBlogByPublicID :one
+-- BlockOfBlogByPublicID returns the block whose public ID is public_id of
+-- the blog blog_id, and no row for a block of another blog, or none.
+SELECT id, public_id, actor_iri, handle FROM blog_blocks WHERE public_id = ? AND blog_id = ?;
+
 -- name: CountBlocksOfBlog :one
 -- CountBlocksOfBlog returns how many accounts the blog blog_id blocks.
 SELECT count(*) FROM blog_blocks WHERE blog_id = ?;
@@ -158,6 +182,16 @@ SELECT CAST(EXISTS (
 DELETE FROM reactions
 WHERE actor_id = (SELECT a.id FROM remote_actors AS a WHERE a.iri = sqlc.arg(actor_iri))
     AND post_id IN (SELECT p.id FROM posts AS p WHERE p.blog_id = sqlc.arg(blog_id));
+
+-- name: SetCountsChangedOfActorReactionsInBlog :execrows
+-- SetCountsChangedOfActorReactionsInBlog records that the counts of every
+-- post of the blog blog_id that the account whose address is actor_iri liked
+-- or boosted changed at changed_at, never moving that back, as a block of
+-- it removes them, and returns how many posts it changed.
+UPDATE posts SET counts_changed_at = max(counts_changed_at, CAST(sqlc.arg(changed_at) AS INTEGER))
+WHERE blog_id = sqlc.arg(blog_id) AND id IN (
+    SELECT r.post_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id WHERE a.iri = sqlc.arg(actor_iri)
+);
 
 -- name: DeleteReactionsOfDomain :execrows
 -- DeleteReactionsOfDomain deletes at most limit likes and boosts of the

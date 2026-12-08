@@ -35,6 +35,36 @@ func (q *Queries) BlockOfBlog(ctx context.Context, arg BlockOfBlogParams) (BlogB
 	return i, err
 }
 
+const blockOfBlogByPublicID = `-- name: BlockOfBlogByPublicID :one
+SELECT id, public_id, actor_iri, handle FROM blog_blocks WHERE public_id = ? AND blog_id = ?
+`
+
+type BlockOfBlogByPublicIDParams struct {
+	PublicID string
+	BlogID   int64
+}
+
+type BlockOfBlogByPublicIDRow struct {
+	ID       int64
+	PublicID string
+	ActorIri string
+	Handle   string
+}
+
+// BlockOfBlogByPublicID returns the block whose public ID is public_id of
+// the blog blog_id, and no row for a block of another blog, or none.
+func (q *Queries) BlockOfBlogByPublicID(ctx context.Context, arg BlockOfBlogByPublicIDParams) (BlockOfBlogByPublicIDRow, error) {
+	row := q.db.QueryRowContext(ctx, blockOfBlogByPublicID, arg.PublicID, arg.BlogID)
+	var i BlockOfBlogByPublicIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.ActorIri,
+		&i.Handle,
+	)
+	return i, err
+}
+
 const blocksOfBlog = `-- name: BlocksOfBlog :many
 SELECT id, public_id, actor_iri, handle, created_at FROM blog_blocks
 WHERE blog_id = ?1 AND id > ?2 ORDER BY id LIMIT ?3
@@ -410,6 +440,44 @@ func (q *Queries) FollowerByActor(ctx context.Context, arg FollowerByActorParams
 	return i, err
 }
 
+const followerOfBlogByPublicID = `-- name: FollowerOfBlogByPublicID :one
+SELECT f.id, f.actor_id, f.follow_iri, a.iri, a.handle, a.host
+FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id
+WHERE f.public_id = ?1 AND f.blog_id = ?2
+`
+
+type FollowerOfBlogByPublicIDParams struct {
+	PublicID string
+	BlogID   int64
+}
+
+type FollowerOfBlogByPublicIDRow struct {
+	ID        int64
+	ActorID   int64
+	FollowIri string
+	Iri       string
+	Handle    string
+	Host      string
+}
+
+// FollowerOfBlogByPublicID returns the follower whose public ID is
+// public_id of the blog blog_id, with the account's row, its address and
+// its handle, and what a Reject of its follow names: no row for a follower
+// of another blog, or none.
+func (q *Queries) FollowerOfBlogByPublicID(ctx context.Context, arg FollowerOfBlogByPublicIDParams) (FollowerOfBlogByPublicIDRow, error) {
+	row := q.db.QueryRowContext(ctx, followerOfBlogByPublicID, arg.PublicID, arg.BlogID)
+	var i FollowerOfBlogByPublicIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.ActorID,
+		&i.FollowIri,
+		&i.Iri,
+		&i.Handle,
+		&i.Host,
+	)
+	return i, err
+}
+
 const followersOfBlog = `-- name: FollowersOfBlog :many
 SELECT f.id, f.public_id, f.actor_id, f.follow_iri, f.created_at, a.iri, a.handle, a.host
 FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id
@@ -456,6 +524,52 @@ func (q *Queries) FollowersOfBlog(ctx context.Context, arg FollowersOfBlogParams
 			&i.Handle,
 			&i.Host,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const followersOfBlogPage = `-- name: FollowersOfBlogPage :many
+SELECT f.public_id, a.handle, a.host
+FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id
+WHERE f.blog_id = ?1
+ORDER BY f.id LIMIT ?3 OFFSET ?2
+`
+
+type FollowersOfBlogPageParams struct {
+	BlogID int64
+	Skip   int64
+	Max    int64
+}
+
+type FollowersOfBlogPageRow struct {
+	PublicID string
+	Handle   string
+	Host     string
+}
+
+// FollowersOfBlogPage returns a page of the followers of the blog blog_id,
+// in the order they followed, skipping the first skip of them, at most
+// limit: each with its handle and its server, for the writer's page, which
+// is named by a page number.
+func (q *Queries) FollowersOfBlogPage(ctx context.Context, arg FollowersOfBlogPageParams) ([]FollowersOfBlogPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, followersOfBlogPage, arg.BlogID, arg.Skip, arg.Max)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FollowersOfBlogPageRow
+	for rows.Next() {
+		var i FollowersOfBlogPageRow
+		if err := rows.Scan(&i.PublicID, &i.Handle, &i.Host); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -832,6 +946,31 @@ type SetCountsChangedOfActorReactionsParams struct {
 // returns how many posts it changed.
 func (q *Queries) SetCountsChangedOfActorReactions(ctx context.Context, arg SetCountsChangedOfActorReactionsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setCountsChangedOfActorReactions, arg.ChangedAt, arg.ActorIri)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setCountsChangedOfActorReactionsInBlog = `-- name: SetCountsChangedOfActorReactionsInBlog :execrows
+UPDATE posts SET counts_changed_at = max(counts_changed_at, CAST(?1 AS INTEGER))
+WHERE blog_id = ?2 AND id IN (
+    SELECT r.post_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id WHERE a.iri = ?3
+)
+`
+
+type SetCountsChangedOfActorReactionsInBlogParams struct {
+	ChangedAt int64
+	BlogID    int64
+	ActorIri  string
+}
+
+// SetCountsChangedOfActorReactionsInBlog records that the counts of every
+// post of the blog blog_id that the account whose address is actor_iri liked
+// or boosted changed at changed_at, never moving that back, as a block of
+// it removes them, and returns how many posts it changed.
+func (q *Queries) SetCountsChangedOfActorReactionsInBlog(ctx context.Context, arg SetCountsChangedOfActorReactionsInBlogParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setCountsChangedOfActorReactionsInBlog, arg.ChangedAt, arg.BlogID, arg.ActorIri)
 	if err != nil {
 		return 0, err
 	}

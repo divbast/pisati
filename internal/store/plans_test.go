@@ -532,6 +532,19 @@ func TestFederationQueries(t *testing.T) {
 		if err != nil || len(page) != 1 || page[0].ID != ids[1] || page[0].Handle != "a2@far.example" || page[0].Host != "far.example" {
 			t.Errorf("FollowersOfBlog = %+v, %v; want the second follower", page, err)
 		}
+		if rows, err := q.FollowersOfBlogPage(t.Context(), storedb.FollowersOfBlogPageParams{BlogID: 1, Skip: 1, Max: 1}); err != nil ||
+			len(rows) != 1 || rows[0].PublicID != "f2" || rows[0].Handle != "a2@far.example" || rows[0].Host != "far.example" {
+			t.Errorf("FollowersOfBlogPage = %+v, %v; want the second follower alone", rows, err)
+		}
+		if rows, err := q.FollowersOfBlogPage(t.Context(), storedb.FollowersOfBlogPageParams{BlogID: 1, Skip: 3, Max: 1}); err != nil || len(rows) != 0 {
+			t.Errorf("FollowersOfBlogPage past the last = %+v, %v; want none", rows, err)
+		}
+		_, err = q.FollowerOfBlogByPublicID(t.Context(), storedb.FollowerOfBlogByPublicIDParams{PublicID: "f2", BlogID: 2})
+		noRow(t, "FollowerOfBlogByPublicID of another blog's follower", err)
+		if f, err := q.FollowerOfBlogByPublicID(t.Context(), storedb.FollowerOfBlogByPublicIDParams{PublicID: "f2", BlogID: 1}); err != nil ||
+			f.ActorID != a2 || f.Iri != "https://far.example/users/a2" || f.Handle != "a2@far.example" || f.FollowIri == "" {
+			t.Errorf("FollowerOfBlogByPublicID = %+v, %v; want the second follower", f, err)
+		}
 		want(t, "CountFollowersOfHost", mustCount(q.CountFollowersOfHost(t.Context(), "far.example")), 2)
 		_, err = q.DeleteFollowerOfBlog(t.Context(), storedb.DeleteFollowerOfBlogParams{PublicID: "f2", BlogID: 2})
 		noRow(t, "DeleteFollowerOfBlog of another blog's follower", err)
@@ -741,6 +754,16 @@ func TestFederationQueries(t *testing.T) {
 		if r, err := q.DeleteReactionByActivity(t.Context(), storedb.DeleteReactionByActivityParams{ActivityIri: "https://x.example/like/" + strconv.FormatInt(a5, 10), ActorID: a5}); err != nil || r.Kind != "like" || r.PostID != 1 || r.Number != 1 {
 			t.Errorf("DeleteReactionByActivity = %+v, %v", r, err)
 		}
+		if n, err := q.SetCountsChangedOfActorReactionsInBlog(t.Context(), storedb.SetCountsChangedOfActorReactionsInBlogParams{
+			ChangedAt: 25, BlogID: 2, ActorIri: "https://liked.example/users/a5",
+		}); err != nil || n != 0 {
+			t.Errorf("SetCountsChangedOfActorReactionsInBlog for another blog changed %d posts, %v", n, err)
+		}
+		if n, err := q.SetCountsChangedOfActorReactionsInBlog(t.Context(), storedb.SetCountsChangedOfActorReactionsInBlogParams{
+			ChangedAt: 25, BlogID: 1, ActorIri: "https://liked.example/users/a5",
+		}); err != nil || n != 1 {
+			t.Errorf("SetCountsChangedOfActorReactionsInBlog = %d, %v; want the one post a5 reacted to", n, err)
+		}
 		if n, err := q.DeleteReactionsOfActorInBlog(t.Context(), storedb.DeleteReactionsOfActorInBlogParams{ActorIri: "https://liked.example/users/a5", BlogID: 2}); err != nil || n != 0 {
 			t.Errorf("a block by another blog dropped %d reactions, %v", n, err)
 		}
@@ -798,6 +821,12 @@ func TestFederationQueries(t *testing.T) {
 		}
 		if bs, err := q.BlocksOfBlog(t.Context(), storedb.BlocksOfBlogParams{BlogID: 1, After: 0, Max: 5}); err != nil || len(bs) != 1 {
 			t.Errorf("BlocksOfBlog = %+v, %v", bs, err)
+		}
+		_, err := q.BlockOfBlogByPublicID(t.Context(), storedb.BlockOfBlogByPublicIDParams{PublicID: "k1", BlogID: 2})
+		noRow(t, "BlockOfBlogByPublicID of another blog's block", err)
+		if k, err := q.BlockOfBlogByPublicID(t.Context(), storedb.BlockOfBlogByPublicIDParams{PublicID: "k1", BlogID: 1}); err != nil ||
+			k.ActorIri != add.ActorIri || k.Handle != add.Handle {
+			t.Errorf("BlockOfBlogByPublicID = %+v, %v; want the block", k, err)
 		}
 		if n := must(q.DeleteBlogBlock(t.Context(), storedb.DeleteBlogBlockParams{PublicID: "k1", BlogID: 2})); n != 0 {
 			t.Error("another blog lifted the block")
@@ -880,13 +909,16 @@ func TestFederationQueryPlans(t *testing.T) {
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	for file, want := range map[string]map[string]string{
 		"remote.sql": {
-			"FollowersOfBlog":         "followers_by_blog (blog_id=? AND id>?)",
-			"PostByPublicID":          "sqlite_autoindex_posts_1 (public_id=?)",
-			"ReactionCounts":          "PRIMARY KEY (post_id=? AND number=?)",
-			"ReactionsFull":           "PRIMARY KEY (post_id=? AND number=? AND kind=?)",
-			"DeleteFollowersOfDomain": "remote_actors_by_host_key (host_key>? AND host_key<?)",
-			"DeleteReactionsOfDomain": "remote_actors_by_host_key (host_key>? AND host_key<?)",
-			"CountFollowersOfBlog":    "followers_by_blog (blog_id=?)",
+			"FollowersOfBlog":          "followers_by_blog (blog_id=? AND id>?)",
+			"FollowersOfBlogPage":      "followers_by_blog (blog_id=?)",
+			"FollowerOfBlogByPublicID": "sqlite_autoindex_followers_1 (public_id=?)",
+			"BlockOfBlogByPublicID":    "sqlite_autoindex_blog_blocks_1 (public_id=?)",
+			"PostByPublicID":           "sqlite_autoindex_posts_1 (public_id=?)",
+			"ReactionCounts":           "PRIMARY KEY (post_id=? AND number=?)",
+			"ReactionsFull":            "PRIMARY KEY (post_id=? AND number=? AND kind=?)",
+			"DeleteFollowersOfDomain":  "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"DeleteReactionsOfDomain":  "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"CountFollowersOfBlog":     "followers_by_blog (blog_id=?)",
 		},
 		"outbox.sql": {
 			"OutboxInboxesOf":           "outbox_inboxes_by_outbox (outbox_id=? AND id>?)",

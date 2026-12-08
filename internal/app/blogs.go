@@ -244,14 +244,17 @@ func blogOf(row storedb.Blog, zones Zones) (blog.Blog, error) {
 }
 
 // BlogSummary is a blog as the list of a writer's blogs shows it: its
-// public ID, name, title and visibility, and how many posts it has, not
-// counting its pages.
+// public ID, name, title and visibility, how many posts it has, not
+// counting its pages, how many accounts follow it, and whether it is on
+// the fediverse, and if not, why.
 type BlogSummary struct {
 	PublicID   account.PublicID
 	Name       blog.Name
 	Title      blog.Title
 	Visibility blog.Visibility
 	Posts      int
+	Followers  int
+	Fediverse  FediverseState
 }
 
 // List returns the blogs of the account of s, oldest first. It returns
@@ -270,6 +273,10 @@ func (b *Blogs) List(ctx context.Context, s Session) ([]BlogSummary, error) {
 		if err != nil {
 			return fmt.Errorf("the account's blogs cannot be read from the database: %w", err)
 		}
+		set, own, err := fediverseSettings(ctx, q)
+		if err != nil {
+			return err
+		}
 		list = make([]BlogSummary, 0, len(rows))
 		for _, row := range rows {
 			sum, err := summaryOf(row)
@@ -281,6 +288,12 @@ func (b *Blogs) List(ctx context.Context, s Session) ([]BlogSummary, error) {
 				return fmt.Errorf("a blog's posts cannot be counted in the database: %w", err)
 			}
 			sum.Posts = int(n.Posts - n.Pages)
+			followers, err := q.CountFollowersOfBlog(ctx, row.ID)
+			if err != nil {
+				return fmt.Errorf("a blog's followers cannot be counted in the database: %w", err)
+			}
+			sum.Followers = int(followers)
+			sum.Fediverse = fediverseOf(set, own, sum.Visibility, acct.State)
 			list = append(list, sum)
 		}
 		return nil
@@ -476,8 +489,9 @@ func roleOf(ctx context.Context, q *storedb.Queries, user auth.UserID) (account.
 // BlogView is a blog as its settings page shows it: the blog; whether a
 // password is set for it; its custom CSS, as its writer wrote it, and the
 // trust the writer's CSS is rewritten for now; how many posts and pages
-// it has, together and the pages alone; and whether it is the blog named
-// after its account, which goes only with the account.
+// it has, together and the pages alone; whether it is the blog named
+// after its account, which goes only with the account; how many accounts
+// follow it; and whether it is on the fediverse, and if not, why.
 type BlogView struct {
 	Blog        blog.Blog
 	PasswordSet bool
@@ -486,6 +500,8 @@ type BlogView struct {
 	Posts       int
 	Pages       int
 	AccountBlog bool
+	Followers   int
+	Fediverse   FediverseState
 }
 
 // Get returns the blog id of the account of s, as its settings page shows
@@ -526,6 +542,16 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 			return err
 		}
 		v.CSSTrust = render.TrustOf(role)
+		followers, err := q.CountFollowersOfBlog(ctx, row.ID)
+		if err != nil {
+			return fmt.Errorf("a blog's followers cannot be counted in the database: %w", err)
+		}
+		v.Followers = int(followers)
+		set, own, err := fediverseSettings(ctx, q)
+		if err != nil {
+			return err
+		}
+		v.Fediverse = fediverseOf(set, own, v.Blog.Settings.Visibility, acct.State)
 		return nil
 	})
 	if err != nil {

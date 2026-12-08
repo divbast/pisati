@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// followersContent is a blog's followers page: its title; what the writer
+// just did, as a status; why the blog is not on the fediverse, when it is
+// not, and that it keeps its followers; the links to its posts and its
+// settings; how many accounts follow it, and a table of a page of them,
+// each with the buttons that remove and block it, each button named by the
+// follower; or that no one does; the links to the newer and older pages;
+// then the accounts the blog blocks, each with the button that lifts its
+// block, or that it blocks no one. Every form carries the page it was
+// posted from, so that the browser comes back to it.
+templ followersContent(l msg.Lang, v followersView) {
+	<h1>{ v.title }</h1>
+	if v.notice != "" {
+		<p role="status">{ v.notice }</p>
+	}
+	if v.off != "" {
+		<p>{ v.off }</p>
+		if v.kept != "" {
+			<p>{ v.kept }</p>
+		}
+	}
+	<p>
+		<a href={ templ.SafeURL(v.posts) }>{ msg.PostsLink(l) }</a>
+		<a href={ templ.SafeURL(v.settings) }>{ msg.SettingsLink(l) }</a>
+	</p>
+	if v.count == 0 {
+		<p>{ msg.FollowersEmpty(l) }</p>
+	} else {
+		<p>{ msg.FollowersCount(l, v.count) }</p>
+		<table>
+			<thead>
+				<tr>
+					<th scope="col">{ msg.FollowerAccount(l) }</th>
+					<th scope="col">{ msg.FollowerServer(l) }</th>
+					<th scope="col">{ msg.FollowerActions(l) }</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range v.rows {
+					<tr>
+						<th scope="row"><bdi>{ r.handle }</bdi></th>
+						<td><bdi>{ r.host }</bdi></td>
+						<td>
+							<form method="post" action={ templ.SafeURL(r.removeHref) }>
+								<input type="hidden" name={ followersPageField } value={ v.page }/>
+								<button type="submit" aria-label={ r.removeLabel }>{ r.remove }</button>
+							</form>
+							<form method="post" action={ templ.SafeURL(r.blockHref) }>
+								<input type="hidden" name={ followersPageField } value={ v.page }/>
+								<button type="submit" aria-label={ r.blockLabel }>{ r.block }</button>
+							</form>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if v.newer != "" || v.older != "" {
+			<p>
+				if v.newer != "" {
+					<a href={ templ.SafeURL(v.newer) }>{ msg.FollowersNewer(l) }</a>
+				}
+				if v.older != "" {
+					<a href={ templ.SafeURL(v.older) }>{ msg.FollowersOlder(l) }</a>
+				}
+			</p>
+		}
+	}
+	<section aria-labelledby="blocked-heading">
+		<h2 id="blocked-heading">{ msg.BlockedHeading(l) }</h2>
+		if len(v.blocked) == 0 {
+			<p>{ msg.BlockedEmpty(l) }</p>
+		} else {
+			<ul>
+				for _, b := range v.blocked {
+					<li>
+						<bdi>{ b.handle }</bdi>
+						<form method="post" action={ templ.SafeURL(b.href) }>
+							<input type="hidden" name={ followersPageField } value={ v.page }/>
+							<button type="submit" aria-label={ b.label }>{ msg.FollowerUnblock(l) }</button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}

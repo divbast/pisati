@@ -79,6 +79,7 @@ type Federation struct {
 	rnd    io.Reader
 	log    *slog.Logger
 	origin string
+	host   string
 	mode   site.Mode
 	// addrs are the addresses of the site's actors; addrsErr says why
 	// there are none: a site that is not at an https name cannot turn
@@ -124,7 +125,7 @@ func NewFederation(deps FederationDeps) (*Federation, error) {
 	}
 	return &Federation{
 		newKey: newKey, store: deps.Store, keys: deps.Keyring, clock: deps.Clock, rnd: deps.Rand, log: deps.Log, origin: origin,
-		mode: deps.Mode, addrs: addrs, addrsErr: addrsErr,
+		host: deps.Base.Hostname(), mode: deps.Mode, addrs: addrs, addrsErr: addrsErr,
 	}, nil
 }
 
@@ -136,6 +137,10 @@ func (f *Federation) Made() error {
 	}
 	return nil
 }
+
+// Handle returns the handle the blog named n has on the fediverse, as
+// people write one: @name@host, the host being the site's.
+func (f *Federation) Handle(n blog.Name) string { return "@" + n.String() + "@" + f.host }
 
 // Settings returns the site's federation settings, as the database holds
 // them now. A value the database holds that this Pisati does not write is

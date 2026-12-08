@@ -34,6 +34,8 @@ import (
 //     site's pages serve; Setup also says whether the site is set up,
 //     without which its pages say it is not, and Passkeys whether the site
 //     offers passkeys, without which its pages offer none;
+//   - Followers lists a blog's followers and the accounts it blocks, and
+//     removes, blocks and unblocks them;
 //   - Blogs and Posts are the use cases of blogs and posts: the files
 //     of blogs' CSS, the pad, and the previews of posts, the writer's and
 //     a share link's; Shares makes and withdraws a draft's share link;
@@ -88,6 +90,7 @@ type Deps struct {
 	Invites     *app.Invites
 	Passkeys    *app.Passkeys
 	Blogs       *app.Blogs
+	Followers   *app.FollowerControls
 	Posts       *app.Posts
 	Shares      *app.Shares
 	Reading     *app.Reading
