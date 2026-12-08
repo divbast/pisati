@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/divbast/pisati/internal/config"
@@ -234,32 +235,58 @@ func queueActorUpdate(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Job
 }
 
 // departBlog departs, through q, in tx, at now, the actor of the blog b,
-// about to be deleted, if it has one, as depart does.
-func departBlog(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Jobs, b blog.ID, now time.Time) error {
+// about to be deleted, if it has one, as depart does, and returns the
+// accounts of other servers the blog names, for eraseOrphans to look at
+// once the blog is deleted.
+func departBlog(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Jobs, b blog.ID, now time.Time) ([]int64, error) {
+	named, err := q.RemoteActorIDsOfBlog(ctx, int64(b))
+	if err != nil {
+		return nil, fmt.Errorf("the accounts a blog names cannot be read from the database: %w", err)
+	}
 	a, err := q.LocalActorOfBlog(ctx, sql.NullInt64{Int64: int64(b), Valid: true})
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return named, nil
 	}
 	if err != nil {
-		return fmt.Errorf("a blog's actor cannot be read from the database: %w", err)
+		return nil, fmt.Errorf("a blog's actor cannot be read from the database: %w", err)
 	}
-	return depart(ctx, tx, q, j, departing{actor: a.ID, blog: b, hasKey: a.PublicKey.Valid}, now)
+	return named, depart(ctx, tx, q, j, departing{actor: a.ID, blog: b, hasKey: a.PublicKey.Valid}, now)
 }
 
 // departAccount departs, through q, in tx, at now, the actor of each blog
-// of the account user, about to be deleted, as depart does.
-func departAccount(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Jobs, user int64, now time.Time) error {
+// of the account user, about to be deleted, as depart does, and returns
+// the accounts of other servers its blogs name, for eraseOrphans to look
+// at once the account is deleted.
+func departAccount(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Jobs, user int64, now time.Time) ([]int64, error) {
+	named, err := q.RemoteActorIDsOfUser(ctx, user)
+	if err != nil {
+		return nil, fmt.Errorf("the accounts an account's blogs name cannot be read from the database: %w", err)
+	}
 	actors, err := q.LocalActorsOfUser(ctx, user)
 	if err != nil {
-		return fmt.Errorf("an account's actors cannot be read from the database: %w", err)
+		return nil, fmt.Errorf("an account's actors cannot be read from the database: %w", err)
 	}
 	for _, a := range actors {
 		if !a.BlogID.Valid {
-			return fmt.Errorf("an actor of a blog of the account has no blog, %s", bug)
+			return nil, fmt.Errorf("an actor of a blog of the account has no blog, %s", bug)
 		}
 		if err := depart(ctx, tx, q, j, departing{actor: a.ID, blog: blog.ID(a.BlogID.Int64), hasKey: a.HasKey == 1},
 			now); err != nil {
-			return err
+			return nil, err
+		}
+	}
+	return named, nil
+}
+
+// eraseOrphans deletes, through q, those of the accounts of other servers
+// ids that no follow, like, boost or mention names, now that the blog or
+// account that named them is deleted, a batch of removeBatch at a time:
+// what is known of an account that only the deleted rows named is not
+// kept for the days an unused account is.
+func eraseOrphans(ctx context.Context, q *storedb.Queries, ids []int64) error {
+	for batch := range slices.Chunk(ids, removeBatch) {
+		if _, err := q.DeleteUnreferencedRemoteActors(ctx, batch); err != nil {
+			return fmt.Errorf("the accounts of other servers that only a deleted blog named cannot be deleted: %w", err)
 		}
 	}
 	return nil

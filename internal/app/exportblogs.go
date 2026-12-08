@@ -112,9 +112,18 @@ type exportBlog struct {
 	Created      time.Time `json:"created"`
 	// Feed is what the blog's feeds hold: full or excerpt.
 	Feed string `json:"feed_content"`
+	// Handle is the blog's address on the fediverse as user@host, "" for
+	// a blog that is not on it; Followers and Blocked are the handles of
+	// the accounts that follow the blog, in the order they followed, and
+	// of those it blocked, in the order it blocked them, in the same
+	// form. They hold no key, address, inbox or activity.
+	Handle    string   `json:"fediverse_handle"`
+	Followers []string `json:"followers"`
+	Blocked   []string `json:"blocked"`
 }
 
-// streamBlogs reads, through q, the blogs of the account user, and puts
+// streamBlogs reads, through q, the blogs of the account user, whose
+// handles end with host, "" for a site whose host is not known, and puts
 // their files in the export, in the zip's order: for each blog, oldest
 // first, blog.json, style.css when it has CSS, and a file for each of its
 // posts and pages, in every state, in the order they were made, each read
@@ -122,7 +131,7 @@ type exportBlog struct {
 // a path is checked to be one this Pisati writes, so that no path leaves
 // its folder. A row this Pisati never writes is an error, which names no
 // blog and no post.
-func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *render.Renderer,
+func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *render.Renderer, host string,
 	put func(exportFile) error,
 ) error {
 	blogs, err := q.ExportBlogsOfUser(ctx, storedb.ExportBlogsOfUserParams{UserID: int64(user), Most: blog.MaxPerAccount})
@@ -136,7 +145,11 @@ func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *r
 				"name its folder")
 		}
 		dir := exportBlogsDir + windowsSafe(b.Name) + "/"
-		settings, maths, err := blogDocument(b)
+		fed, err := federationOfBlog(ctx, q, b, host)
+		if err != nil {
+			return err
+		}
+		settings, maths, err := blogDocument(b, fed)
 		if err != nil {
 			return err
 		}
@@ -161,8 +174,12 @@ func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *r
 			if err != nil {
 				return err
 			}
+			counts, err := reactionsOfObject(ctx, q, p.ID, p.ObjectNumber)
+			if err != nil {
+				return err
+			}
 			for _, text := range texts {
-				f, err := postFile(dir, p, text)
+				f, err := postFile(dir, p, text, counts)
 				if err != nil {
 					return err
 				}
@@ -250,8 +267,94 @@ func pathPart(s string) bool {
 	return s != "" && s != "." && !strings.ContainsAny(s, `/\`) && !strings.Contains(s, "..")
 }
 
-// blogDocument returns the blog b's blog.json, and its maths switch.
-func blogDocument(b storedb.ExportBlogsOfUserRow) ([]byte, render.MathsSwitch, error) {
+// exportFederation is what federation stores of a blog that its export
+// holds: its handle, "" when it is not on the fediverse, and the handles
+// of its followers and of the accounts it blocked, never nil.
+type exportFederation struct {
+	handle             string
+	followers, blocked []string
+}
+
+// exportHandle returns the handle h, as the database holds it, as user@host
+// in its folded form: without a leading @, in lower case.
+func exportHandle(h string) string {
+	return strings.ToLower(strings.TrimPrefix(h, "@"))
+}
+
+// federationOfBlog reads, through q, what federation stores of the blog b
+// for its export: the blog's handle on a site whose host is host, when
+// federation's rule has the blog on the fediverse now, and the handles of
+// its followers and of the accounts it blocked, whether or not it is.
+func federationOfBlog(ctx context.Context, q *storedb.Queries, b storedb.ExportBlogsOfUserRow, host string,
+) (exportFederation, error) {
+	out := exportFederation{followers: []string{}, blocked: []string{}}
+	if host != "" {
+		row, err := q.FederationBlogByID(ctx, b.ID)
+		if err != nil {
+			return exportFederation{}, fmt.Errorf("a blog's place on the fediverse cannot be read from the database: %w", err)
+		}
+		on, err := federatesIn(ctx, q, row.Visibility, row.State)
+		if err != nil {
+			return exportFederation{}, err
+		}
+		if on {
+			out.handle = b.Name + "@" + host
+		}
+	}
+	for after := int64(0); ; {
+		page, err := q.FollowersOfBlog(ctx, storedb.FollowersOfBlogParams{BlogID: b.ID, After: after, Max: removeBatch})
+		if err != nil {
+			return exportFederation{}, fmt.Errorf("a blog's followers cannot be read from the database: %w", err)
+		}
+		for _, f := range page {
+			out.followers = append(out.followers, exportHandle(f.Handle))
+			after = f.ID
+		}
+		if len(page) < removeBatch {
+			break
+		}
+	}
+	blocks, err := q.BlocksOfBlog(ctx, storedb.BlocksOfBlogParams{BlogID: b.ID, Max: MaxBlocks})
+	if err != nil {
+		return exportFederation{}, fmt.Errorf("a blog's blocks cannot be read from the database: %w", err)
+	}
+	for _, k := range blocks {
+		out.blocked = append(out.blocked, exportHandle(k.Handle))
+	}
+	return out, nil
+}
+
+// reactions is how many accounts liked and how many boosted a post's
+// object.
+type reactions struct {
+	likes, boosts int64
+}
+
+// reactionsOfObject returns, through q, how many accounts liked and how
+// many boosted the object numbered number of the post id: the count of
+// the object now, and none of an earlier one.
+func reactionsOfObject(ctx context.Context, q *storedb.Queries, id, number int64) (reactions, error) {
+	rows, err := q.ReactionCounts(ctx, storedb.ReactionCountsParams{PostID: id, Number: number})
+	if err != nil {
+		return reactions{}, fmt.Errorf("a post's likes and boosts cannot be counted in the database: %w", err)
+	}
+	var out reactions
+	for _, r := range rows {
+		switch r.Kind {
+		case "like":
+			out.likes = r.Total
+		case "boost":
+			out.boosts = r.Total
+		default:
+			return reactions{}, errors.New("a reaction in the database is of a kind this Pisati never writes")
+		}
+	}
+	return out, nil
+}
+
+// blogDocument returns the blog b's blog.json, with what federation
+// stores of it, fed, and its maths switch.
+func blogDocument(b storedb.ExportBlogsOfUserRow, fed exportFederation) ([]byte, render.MathsSwitch, error) {
 	var maths string
 	var sw render.MathsSwitch
 	switch b.Maths {
@@ -267,6 +370,7 @@ func blogDocument(b storedb.ExportBlogsOfUserRow) ([]byte, render.MathsSwitch, e
 		Format: b.Format, Lang: b.Lang, Dir: b.Dir, TimeZone: b.TimeZone, Maths: maths, Signature: b.Signature,
 		Accent: b.AccentHue, Width: b.Width, Scheme: b.Scheme, Verification: b.VerificationUrl.String,
 		Created: time.UnixMilli(b.CreatedAt).UTC(), Feed: b.FeedContent,
+		Handle: fed.handle, Followers: fed.followers, Blocked: fed.blocked,
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -282,8 +386,9 @@ func blogDocument(b storedb.ExportBlogsOfUserRow) ([]byte, render.MathsSwitch, e
 // the post p: in posts or pages by its kind, named by its slug and the
 // text's ending; its front matter between two --- lines, one key a line,
 // each value written as JSON in a form YAML 1.2 reads alike; then a blank
-// line and the text.
-func postFile(dir string, p storedb.ExportPostOfBlogAfterRow, text postText) (exportFile, error) {
+// line and the text. Its front matter ends with how many accounts liked
+// and boosted the post's current object.
+func postFile(dir string, p storedb.ExportPostOfBlogAfterRow, text postText, counts reactions) (exportFile, error) {
 	var folder string
 	switch k, _ := post.ParseKind(p.Kind); {
 	case k.String() != p.Kind:
@@ -313,6 +418,8 @@ func postFile(dir string, p storedb.ExportPostOfBlogAfterRow, text postText) (ex
 		{"lang", text.lang},
 		{"dir", text.dir},
 		{"font", text.font},
+		{"likes", counts.likes},
+		{"boosts", counts.boosts},
 	} {
 		v, err := frontMatterValue(kv.value)
 		if err != nil {

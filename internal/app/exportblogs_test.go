@@ -44,6 +44,12 @@ type exportedBlog struct {
 	Verification string    `json:"verification"`
 	Created      time.Time `json:"created"`
 	Feed         string    `json:"feed_content"`
+	// Handle, Followers and Blocked are what federation adds: the blog's
+	// address on the fediverse, "" for a blog not on it, and the handles
+	// of the accounts that follow it and of those it blocked.
+	Handle    string   `json:"fediverse_handle"`
+	Followers []string `json:"followers"`
+	Blocked   []string `json:"blocked"`
 }
 
 // blogOfZip returns the blog.json at name in u, decoded strictly.
@@ -62,7 +68,9 @@ func (u unzipped) blogOfZip(t *testing.T, name string) exportedBlog {
 }
 
 // frontMatterKeys are the keys of a post file's front matter, in order.
-var frontMatterKeys = []string{"title", "slug", "kind", "state", "date", "published", "tags", "lang", "dir", "font"}
+var frontMatterKeys = []string{
+	"title", "slug", "kind", "state", "date", "published", "tags", "lang", "dir", "font", "likes", "boosts",
+}
 
 // postFile is a post's file of an export as the tests read it: its front
 // matter's values by key, each read as YAML 1.2 and as JSON alike, and
@@ -135,6 +143,8 @@ func yamlValue(s string) ([]byte, error) {
 	switch {
 	case s == "null":
 		return []byte("null"), nil
+	case yamlInteger(s):
+		return []byte(s), nil
 	case strings.HasPrefix(s, `"`):
 		v, rest, err := yamlQuoted(s)
 		if err == nil && rest != "" {
@@ -169,6 +179,12 @@ func yamlValue(s string) ([]byte, error) {
 		return json.Marshal(out)
 	}
 	return nil, yamlError("not a form a JSON writer makes")
+}
+
+// yamlInteger reports whether s is a YAML 1.2 integer in the form JSON
+// writes: digits, with no sign, no leading zero and no point.
+func yamlInteger(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == "" && (s == "0" || s[0] != '0')
 }
 
 // yamlPrintable reports whether YAML 1.2 allows r unescaped (its
@@ -343,12 +359,13 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 		Visibility: "password", Format: "novel", Lang: "fa", Dir: "rtl", TimeZone: "Europe/Zagreb", Maths: "off",
 		Signature: "With **love**", Accent: 120, Width: "wide", Scheme: "dark",
 		Verification: "https://mastodon.example/@alice", Created: made, Feed: "full",
+		Followers: []string{}, Blocked: []string{},
 	}
 	if !nb.Created.Equal(made) || nb.Created.Location() != time.UTC {
 		t.Errorf("notes was made at %v, want %v in UTC", nb.Created, made)
 	}
 	nb.Created = made
-	if nb != wantNotes {
+	if !reflect.DeepEqual(nb, wantNotes) {
 		t.Errorf("notes' blog.json is\n%+v\nwant\n%+v", nb, wantNotes)
 	}
 	if ab := u.blogOfZip(t, "blogs/alice/blog.json"); ab.Name != "alice" || ab.PublicID != alice.blog.PublicID.String() ||
@@ -359,7 +376,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 	f := readPostFile(t, u, "blogs/alice/posts/"+slug(draft)+".md")
 	wantValues := map[string]any{
 		"title": title, "slug": slug(draft), "kind": "post", "state": "draft", "date": nil, "published": nil,
-		"tags": []any{"Garden", "Moss"}, "lang": "en", "dir": "auto", "font": "serif",
+		"tags": []any{"Garden", "Moss"}, "lang": "en", "dir": "auto", "font": "serif", "likes": float64(0), "boosts": float64(0),
 	}
 	if !reflect.DeepEqual(f.values, wantValues) || f.text != working {
 		t.Errorf("the draft's file is %#v with text %q, want %#v with the working copy %q", f.values, f.text, wantValues,
@@ -374,7 +391,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 	first := w.now().UTC().Format(time.RFC3339Nano)
 	if want := (map[string]any{
 		"title": "Published", "slug": "published", "kind": "post", "state": "published", "date": "2026-01-02T03:04:00Z",
-		"published": first, "tags": []any{"Go", "birds"}, "lang": "en", "dir": "auto", "font": "serif",
+		"published": first, "tags": []any{"Go", "birds"}, "lang": "en", "dir": "auto", "font": "serif", "likes": float64(0), "boosts": float64(0),
 	}); !reflect.DeepEqual(f.values, want) || f.text != "Out now #Go #birds" {
 		t.Errorf("the published post's file is %#v, %q; want %#v", f.values, f.text, want)
 	}

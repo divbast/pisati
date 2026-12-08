@@ -40,8 +40,9 @@ LIMIT sqlc.arg(most);
 -- were made, for its export, which reads them one at a time: its working
 -- copy, slug, kind, state, its writer's date and when it first went
 -- public, and when it is scheduled to; never a revision or a share
--- link. No row is the end.
-SELECT id, kind, state, slug, writer_date, first_public_at, scheduled_at, title, body, font, lang, dir
+-- link. object_number is the number of its current object, which its
+-- likes and boosts belong to. No row is the end.
+SELECT id, kind, state, slug, writer_date, first_public_at, scheduled_at, title, body, font, lang, dir, object_number
 FROM posts
 WHERE blog_id = sqlc.arg(blog_id) AND id > sqlc.arg(after)
 ORDER BY id

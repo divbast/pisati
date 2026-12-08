@@ -8,6 +8,7 @@ package storedb
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const blockOfBlog = `-- name: BlockOfBlog :one
@@ -409,6 +410,35 @@ type DeleteReactionsOfPostUpToParams struct {
 // them, and returns how many it deleted.
 func (q *Queries) DeleteReactionsOfPostUpTo(ctx context.Context, arg DeleteReactionsOfPostUpToParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteReactionsOfPostUpTo, arg.PostID, arg.Number)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteUnreferencedRemoteActors = `-- name: DeleteUnreferencedRemoteActors :execrows
+DELETE FROM remote_actors WHERE remote_actors.id IN (/*SLICE:ids*/?)
+    AND NOT EXISTS (SELECT 1 FROM followers AS f WHERE f.actor_id = remote_actors.id)
+    AND NOT EXISTS (SELECT 1 FROM reactions AS r WHERE r.actor_id = remote_actors.id)
+    AND NOT EXISTS (SELECT 1 FROM post_mentions AS m WHERE m.actor_id = remote_actors.id)
+`
+
+// DeleteUnreferencedRemoteActors deletes those of the accounts ids that no
+// follow, like, boost or mention names, however recently they were used,
+// and returns how many it deleted: what a deletion of a blog or an
+// account leaves of the accounts only it named.
+func (q *Queries) DeleteUnreferencedRemoteActors(ctx context.Context, ids []int64) (int64, error) {
+	query := deleteUnreferencedRemoteActors
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	result, err := q.db.ExecContext(ctx, query, queryParams...)
 	if err != nil {
 		return 0, err
 	}
@@ -926,6 +956,76 @@ func (q *Queries) ReactionsFull(ctx context.Context, arg ReactionsFullParams) (i
 	var reached int64
 	err := row.Scan(&reached)
 	return reached, err
+}
+
+const remoteActorIDsOfBlog = `-- name: RemoteActorIDsOfBlog :many
+SELECT f.actor_id AS id FROM followers AS f WHERE f.blog_id = ?1
+UNION
+SELECT r.actor_id FROM posts AS p JOIN reactions AS r ON r.post_id = p.id WHERE p.blog_id = ?1
+UNION
+SELECT m.actor_id FROM posts AS p JOIN post_mentions AS m ON m.post_id = p.id
+WHERE p.blog_id = ?1 AND m.actor_id IS NOT NULL
+`
+
+// RemoteActorIDsOfBlog returns the accounts of other servers that the blog
+// blog_id names: those that follow it, that liked or boosted one of its
+// posts, or that one of its posts mentions, each once.
+func (q *Queries) RemoteActorIDsOfBlog(ctx context.Context, blogID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, remoteActorIDsOfBlog, blogID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const remoteActorIDsOfUser = `-- name: RemoteActorIDsOfUser :many
+SELECT f.actor_id AS id FROM blogs AS b JOIN followers AS f ON f.blog_id = b.id WHERE b.user_id = ?1
+UNION
+SELECT r.actor_id FROM blogs AS b JOIN posts AS p ON p.blog_id = b.id JOIN reactions AS r ON r.post_id = p.id
+WHERE b.user_id = ?1
+UNION
+SELECT m.actor_id FROM blogs AS b JOIN posts AS p ON p.blog_id = b.id JOIN post_mentions AS m ON m.post_id = p.id
+WHERE b.user_id = ?1 AND m.actor_id IS NOT NULL
+`
+
+// RemoteActorIDsOfUser returns the accounts of other servers that the blogs
+// of the account user_id name, as RemoteActorIDsOfBlog does of one blog.
+func (q *Queries) RemoteActorIDsOfUser(ctx context.Context, userID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, remoteActorIDsOfUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setCountsChangedOfActorReactions = `-- name: SetCountsChangedOfActorReactions :execrows

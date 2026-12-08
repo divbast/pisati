@@ -263,6 +263,38 @@ WHERE p.id = ?;
 -- them, and returns how many it deleted.
 DELETE FROM reactions WHERE post_id = ? AND number <= ?;
 
+-- name: RemoteActorIDsOfBlog :many
+-- RemoteActorIDsOfBlog returns the accounts of other servers that the blog
+-- blog_id names: those that follow it, that liked or boosted one of its
+-- posts, or that one of its posts mentions, each once.
+SELECT f.actor_id AS id FROM followers AS f WHERE f.blog_id = sqlc.arg(blog_id)
+UNION
+SELECT r.actor_id FROM posts AS p JOIN reactions AS r ON r.post_id = p.id WHERE p.blog_id = sqlc.arg(blog_id)
+UNION
+SELECT m.actor_id FROM posts AS p JOIN post_mentions AS m ON m.post_id = p.id
+WHERE p.blog_id = sqlc.arg(blog_id) AND m.actor_id IS NOT NULL;
+
+-- name: RemoteActorIDsOfUser :many
+-- RemoteActorIDsOfUser returns the accounts of other servers that the blogs
+-- of the account user_id name, as RemoteActorIDsOfBlog does of one blog.
+SELECT f.actor_id AS id FROM blogs AS b JOIN followers AS f ON f.blog_id = b.id WHERE b.user_id = sqlc.arg(user_id)
+UNION
+SELECT r.actor_id FROM blogs AS b JOIN posts AS p ON p.blog_id = b.id JOIN reactions AS r ON r.post_id = p.id
+WHERE b.user_id = sqlc.arg(user_id)
+UNION
+SELECT m.actor_id FROM blogs AS b JOIN posts AS p ON p.blog_id = b.id JOIN post_mentions AS m ON m.post_id = p.id
+WHERE b.user_id = sqlc.arg(user_id) AND m.actor_id IS NOT NULL;
+
+-- name: DeleteUnreferencedRemoteActors :execrows
+-- DeleteUnreferencedRemoteActors deletes those of the accounts ids that no
+-- follow, like, boost or mention names, however recently they were used,
+-- and returns how many it deleted: what a deletion of a blog or an
+-- account leaves of the accounts only it named.
+DELETE FROM remote_actors WHERE remote_actors.id IN (sqlc.slice(ids))
+    AND NOT EXISTS (SELECT 1 FROM followers AS f WHERE f.actor_id = remote_actors.id)
+    AND NOT EXISTS (SELECT 1 FROM reactions AS r WHERE r.actor_id = remote_actors.id)
+    AND NOT EXISTS (SELECT 1 FROM post_mentions AS m WHERE m.actor_id = remote_actors.id);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

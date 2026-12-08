@@ -120,6 +120,9 @@ type DataExport struct {
 	at       time.Time
 	store    *store.Store
 	core     *render.Renderer
+	// host is the site's host, which a blog's fediverse handle ends with,
+	// "" for none.
+	host string
 }
 
 // Name returns the name the export's file is offered under:
@@ -144,7 +147,8 @@ func (e DataExport) Name() string {
 // are written, and every blog and post the zip holds is read from that
 // one snapshot, whatever is written meanwhile. They are read one post at
 // a time, each file written to w as it is read, so that an export holds
-// one post in memory at a time however many its account has. It fails on a write to
+// one post in memory at a time however many its account has; a blog's
+// followers' handles are all in memory with its blog.json. It fails on a write to
 // w, a read of the database, or a blog or post that names a path this
 // Pisati never writes; once it has written to w, what was written stays
 // written, and the zip is left unfinished. An error names account.json or
@@ -177,7 +181,7 @@ func (e DataExport) WriteZip(ctx context.Context, w io.Writer, readme string) er
 				return err
 			}
 		}
-		return streamBlogs(ctx, q, e.user, e.core, put)
+		return streamBlogs(ctx, q, e.user, e.core, e.host, put)
 	})
 	if err != nil {
 		return err
@@ -236,7 +240,7 @@ func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 		return DataExport{}, fmt.Errorf("the account's data cannot be written as JSON: %w", err)
 	}
 	return DataExport{
-		username: doc.Username, user: id, doc: append(b, '\n'), at: now, store: a.store, core: a.core,
+		username: doc.Username, user: id, doc: append(b, '\n'), at: now, store: a.store, core: a.core, host: a.host,
 	}, nil
 }
 

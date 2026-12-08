@@ -152,6 +152,10 @@ type AccountsDeps struct {
 	// Mode is the site's mode: in single mode, no account is made once
 	// the site has one. The zero Mode is multi.
 	Mode site.Mode
+	// Base is the site's address, which an export's fediverse handles
+	// take their host from. The zero BaseURL, as the command line has,
+	// leaves them out.
+	Base config.BaseURL
 }
 
 // Accounts makes, reads and changes accounts, each change in one write
@@ -177,6 +181,8 @@ type Accounts struct {
 	core *render.Renderer
 	// mode is the site's mode.
 	mode site.Mode
+	// host is the site's host, "" when the site's address is not known.
+	host string
 }
 
 // siteProvider is the site's OIDC provider as an export names a link to
@@ -236,7 +242,7 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	}
 	return &Accounts{
 		store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand, logger: d.Logger,
-		provider: provider, ways: d.Ways, jobs: d.Jobs, core: d.Core, mode: d.Mode,
+		provider: provider, ways: d.Ways, jobs: d.Jobs, core: d.Core, mode: d.Mode, host: d.Base.Hostname(),
 	}, nil
 }
 

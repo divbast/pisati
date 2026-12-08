@@ -615,6 +615,36 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("%s after the deletion:\n%q\nwant:\n%q", name, got, want)
 			}
+		case name == "remote_actors":
+			// The accounts of other servers that only alice's rows named,
+			// a follow, a like, a boost or a mention, go with them; those
+			// another row names stay.
+			named := func(mine bool) map[any]bool {
+				out := map[any]bool{}
+				for _, table := range []string{"followers", "reactions", "post_mentions"} {
+					for _, r := range before[table] {
+						if r["actor_id"] != nil && theirs[table][r.key()] == mine {
+							out[r["actor_id"]] = true
+						}
+					}
+				}
+				return out
+			}
+			hers, others := named(true), named(false)
+			var want, got []string
+			for _, r := range before[name] {
+				if !hers[r["id"]] || others[r["id"]] {
+					want = append(want, r.key())
+				}
+			}
+			for _, r := range after {
+				got = append(got, r.key())
+			}
+			slices.Sort(want)
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Errorf("remote_actors after the deletion:\n%q\nwant those no row of another account names:\n%q", got, want)
+			}
 		case isIndexTable(name):
 			// Checked as a whole below, by FTS5, against search_docs.
 		case name == "username_tombstones":

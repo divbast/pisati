@@ -50,7 +50,7 @@ var siteTables = map[string]string{
 	"embed_hosts":         "the hosts every safe-set post may embed from",
 	"search_state":        "the versions the search indexes were made with",
 	"federation_domains":  "the servers the operator blocks or allows",
-	"remote_actors":       "the accounts of other servers the site has heard of, which no account owns",
+	"remote_actors":       "the accounts of other servers the site has heard of, which no account owns: a deletion takes those only its rows named",
 	"remote_hosts":        "what is known of the servers the site sends to",
 	"local_actors":        "the accounts that sign: a deleted blog's that has signed keeps its row, with the blog gone, for its address",
 }
