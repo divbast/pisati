@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/divbast/pisati/internal/activitypub"
 	"github.com/divbast/pisati/internal/activitypub/httpsig"
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/federation"
@@ -354,7 +355,7 @@ func TestVerifyRefusesEachForgery(t *testing.T) {
 		},
 		{
 			name: "no signature",
-			forge: func(*testing.T, *verifying, *fedtest.Account, *fedtest.Account) (*http.Request, []byte) {
+			forge: func(t *testing.T, _ *verifying, _, _ *fedtest.Account) (*http.Request, []byte) {
 				return request(t, http.MethodPost, pisatiBase+"/inbox", activityBody), activityBody
 			},
 			check:   func(t *testing.T, err error) { wantErr(t, "verify", err, app.ErrUnsigned) },
@@ -362,7 +363,7 @@ func TestVerifyRefusesEachForgery(t *testing.T) {
 		},
 		{
 			name: "a signature that cannot be read",
-			forge: func(*testing.T, *verifying, *fedtest.Account, *fedtest.Account) (*http.Request, []byte) {
+			forge: func(t *testing.T, _ *verifying, _, _ *fedtest.Account) (*http.Request, []byte) {
 				r := request(t, http.MethodPost, pisatiBase+"/inbox", activityBody)
 				r.Header.Set("Signature", `keyId="https://social.example/users/alice#main-key",signature=`)
 				return r, activityBody
@@ -378,21 +379,69 @@ func TestVerifyRefusesEachForgery(t *testing.T) {
 					httpsig.Cavage, time.Now())
 				return r, activityBody
 			},
-			check:   func(t *testing.T, err error) { wantBadSignature(t, err, nil) },
+			check:   func(t *testing.T, err error) { wantBadSignature(t, err, activitypub.ErrIRI) },
 			atParse: true,
 		},
 		{
 			name: "a signed request while federation is off",
 			forge: func(t *testing.T, vx *verifying, alice, _ *fedtest.Account) (*http.Request, []byte) {
-				if _, err := vx.w.f.Change(t.Context(), func(s *federation.Settings) error {
-					s.Federation = site.Off
-					return nil
-				}); err != nil {
-					t.Fatal(err)
-				}
+				turnOff(t, vx)
 				return signed(t, alice, httpsig.Cavage, http.MethodPost, pisatiBase+"/inbox", activityBody), activityBody
 			},
-			check:   func(t *testing.T, err error) { wantErr(t, "verify", err, app.ErrFederationOff) },
+			check:   wantOff,
+			atParse: true,
+		},
+		{
+			name: "no signature while federation is off",
+			forge: func(t *testing.T, vx *verifying, _, _ *fedtest.Account) (*http.Request, []byte) {
+				turnOff(t, vx)
+				return request(t, http.MethodPost, pisatiBase+"/inbox", activityBody), activityBody
+			},
+			check:   wantOff,
+			atParse: true,
+		},
+		{
+			name: "a signature that cannot be read while federation is off",
+			forge: func(t *testing.T, vx *verifying, _, _ *fedtest.Account) (*http.Request, []byte) {
+				turnOff(t, vx)
+				r := request(t, http.MethodPost, pisatiBase+"/inbox", activityBody)
+				r.Header.Set("Signature", `keyId="https://social.example/users/alice#main-key",signature=`)
+				return r, activityBody
+			},
+			check:   wantOff,
+			atParse: true,
+		},
+		{
+			name: "a key that is not at an https address while federation is off",
+			forge: func(t *testing.T, vx *verifying, alice, _ *fedtest.Account) (*http.Request, []byte) {
+				turnOff(t, vx)
+				r := request(t, http.MethodPost, pisatiBase+"/inbox", activityBody)
+				signAs(t, r, activityBody, httpsig.Key{ID: "http://social.example/users/alice#main-key", Private: alice.Key().Private},
+					httpsig.Cavage, time.Now())
+				return r, activityBody
+			},
+			check:   wantOff,
+			atParse: true,
+		},
+		{
+			name: "a key on a server whose name is not a host name",
+			forge: func(t *testing.T, _ *verifying, alice, _ *fedtest.Account) (*http.Request, []byte) {
+				r := request(t, http.MethodPost, pisatiBase+"/inbox", activityBody)
+				signAs(t, r, activityBody, httpsig.Key{ID: "https://" + plantedHost + "/users/alice#main-key", Private: alice.Key().Private},
+					httpsig.Cavage, time.Now())
+				return r, activityBody
+			},
+			check: func(t *testing.T, err error) {
+				na, ok := errors.AsType[*app.NotAdmitted](err)
+				if !ok || na.Host != "" {
+					t.Errorf("verify: %v, want NotAdmitted naming no host", err)
+				}
+				for _, s := range []string{"planted", "<b>", "!$&"} {
+					if strings.Contains(err.Error(), s) {
+						t.Errorf("verify: the error %q holds the sender's text %q", err, s)
+					}
+				}
+			},
 			atParse: true,
 		},
 	}
@@ -423,6 +472,27 @@ func TestVerifyRefusesEachForgery(t *testing.T) {
 			}
 		})
 	}
+}
+
+// plantedHost is the host of a key ID that url.Parse reads and that is
+// not a well-formed host name: text the sender chose.
+const plantedHost = "planted<b>!$&'()*+,;=.example"
+
+// turnOff turns vx's federation off.
+func turnOff(t *testing.T, vx *verifying) {
+	t.Helper()
+	if _, err := vx.w.f.Change(t.Context(), func(s *federation.Settings) error {
+		s.Federation = site.Off
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// wantOff fails the test unless err is ErrFederationOff.
+func wantOff(t *testing.T, err error) {
+	t.Helper()
+	wantErr(t, "verify", err, app.ErrFederationOff)
 }
 
 // wantNotAdmitted fails the test unless err is a NotAdmitted naming
