@@ -78,8 +78,10 @@ func answered(status int, format string, args ...any) error {
 }
 
 // transient reports whether err may pass if the request is sent again:
-// the proxy found the server down or busy, or the connection was refused
-// or reset.
+// the proxy found the server down or busy, the connection was refused or
+// reset, or the client's own timeout ended the request, as a slow server
+// on a slow runner makes it. await still ends at its own limit: an error
+// once its wait is over is never taken for "not yet".
 func transient(err error) bool {
 	if se, ok := errors.AsType[*statusError](err); ok {
 		switch se.status {
@@ -87,6 +89,9 @@ func transient(err error) bool {
 			return true
 		}
 		return false
+	}
+	if ue, ok := errors.AsType[*url.Error](err); ok && ue.Timeout() {
+		return true
 	}
 	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET)
 }

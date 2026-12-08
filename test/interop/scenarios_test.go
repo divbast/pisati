@@ -363,10 +363,12 @@ func (x *world) notDelivered(t *testing.T) {
 	x.absent(t, p)
 }
 
-// absent checks that the reader's server holds no copy of the post p.
-// Pisati queues the deliveries of a post published later after p's, and
-// starts them in the order they are queued, so once a later post has
-// reached the server, p would have reached it too, had it been sent.
+// absent checks that the reader's server holds no copy of the post p, at
+// the moment it asks. Callers ask once a post published after p has
+// arrived: Pisati queues p's deliveries first, but runs deliveries side by
+// side and retries them, so it does not promise p would have arrived
+// first. A p sent by mistake is most often there by then, and the check
+// may miss one that is slower.
 func (x *world) absent(t *testing.T, p post) {
 	t.Helper()
 	list, err := x.r.statusesOf(t.Context(), x.acct.ID)
@@ -399,6 +401,14 @@ func blockingAccount(t *testing.T, x *world) {
 	// post shows when Pisati's deliveries to the reader's server have gone
 	// past the blocked blog's.
 	other := x.w.makeBlog(t, "lantern")
+	// Deleted however the scenario ends, so that a failure here leaves the
+	// scenarios after it, which share the lab, no blog of its own.
+	t.Cleanup(func() {
+		// The test's context has ended by now.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), interop.ArriveWithin)
+		defer cancel()
+		x.w.deleteBlogIn(ctx, t, other)
+	})
 	otherAcct, ok := x.r.findAccount(t, other.handle())
 	if !ok {
 		t.Fatalf("%s finds no account %s", x.r.host, other.handle())
@@ -422,7 +432,6 @@ func blockingAccount(t *testing.T, x *world) {
 	x.awaitUnfollowed(t, "a later follow is refused")
 	x.w.sends(t, unblock, url.Values{"page": {"1"}}, "")
 	x.follow(t, x.blog, x.acct)
-	x.w.deleteBlog(t, other)
 }
 
 // awaitFetched waits until the reader's server finds the post p by its

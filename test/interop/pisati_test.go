@@ -354,8 +354,14 @@ func (w *writer) deletePost(t *testing.T, p post) {
 // deleteBlog deletes b from its delete page, typing its name.
 func (w *writer) deleteBlog(t *testing.T, b blog) {
 	t.Helper()
-	w.page(t, "/blogs/"+b.id+"/delete")
-	a := w.do(t, http.MethodPost, "/blogs/"+b.id+"/delete", url.Values{"blog-name": {b.name}})
+	w.deleteBlogIn(t.Context(), t, b)
+}
+
+// deleteBlogIn is deleteBlog, in ctx.
+func (w *writer) deleteBlogIn(ctx context.Context, t *testing.T, b blog) {
+	t.Helper()
+	w.pageIn(ctx, t, "/blogs/"+b.id+"/delete")
+	a := w.doIn(ctx, t, http.MethodPost, "/blogs/"+b.id+"/delete", url.Values{"blog-name": {b.name}})
 	if a.status != http.StatusOK && a.status != http.StatusSeeOther {
 		t.Fatalf("deleting %s answered %d: %s", b.name, a.status, clip(a.body))
 	}
