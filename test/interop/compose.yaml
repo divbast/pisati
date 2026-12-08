@@ -75,7 +75,7 @@ services:
 
   postgres:
     profiles: [mastodon]
-    image: docker.io/library/postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+    image: docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
     environment:
       POSTGRES_USER: mastodon
       POSTGRES_DB: mastodon
