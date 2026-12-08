@@ -110,6 +110,9 @@ type placed struct {
 	target storedb.Blog
 	role   account.Role
 	embeds render.EmbedHosts
+	// links are the links of the post's mentions found: none for a new
+	// post.
+	links mentionLinks
 }
 
 // place reads, through q, where a post of the blog current is to be when
@@ -325,7 +328,10 @@ func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base p
 		if err != nil {
 			return err
 		}
-		pl, err = place(ctx, q, s, current, e.Blog, h)
+		if pl, err = place(ctx, q, s, current, e.Blog, h); err != nil {
+			return err
+		}
+		pl.links, err = linksOf(ctx, q, row.ID)
 		return err
 	})
 	if err != nil {

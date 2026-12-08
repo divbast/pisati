@@ -1172,9 +1172,13 @@ func newProvider(ctx context.Context, cfg config.Config, secret config.Secret, u
 // newDeliveryWorkers returns what registers the workers that fan out and
 // deliver activities: the fan-out, which builds each activity's body with
 // the documents of fed and reading, and the delivery, which sends through
-// a client of its own, made from app.DeliveryOptions.
-func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Reading, cfg config.Config, h Host,
-	log *slog.Logger,
+// a client of its own, made from app.DeliveryOptions; and, with a
+// renderer, the lookup of a post's mentions, which fetches through
+// clients of its own, made from app.DocumentOptions and
+// app.WebFingerOptions, and draws the post again with renderer. A nil
+// renderer leaves the lookup out, for a command that changes no post.
+func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Reading, renderer *app.Renderer,
+	cfg config.Config, h Host, log *slog.Logger,
 ) (func(*river.Workers) error, error) {
 	docs, err := app.NewFedDocs(app.FedDocsDeps{
 		Store: db, Federation: fed, Reading: reading, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode, Clock: h.Clock,
@@ -1201,11 +1205,46 @@ func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Readi
 	if err != nil {
 		return nil, err
 	}
+	var resolve *app.ResolveMentionsWorker
+	if renderer != nil {
+		if resolve, err = newResolveWorker(db, fed, renderer, cfg, h); err != nil {
+			return nil, err
+		}
+	}
 	return func(workers *river.Workers) error {
-		if err := errors.Join(river.AddWorkerSafely(workers, fan), river.AddWorkerSafely(workers, deliver),
-			river.AddWorkerSafely(workers, announce)); err != nil {
+		errs := []error{
+			river.AddWorkerSafely(workers, fan), river.AddWorkerSafely(workers, deliver),
+			river.AddWorkerSafely(workers, announce),
+		}
+		if resolve != nil {
+			errs = append(errs, river.AddWorkerSafely(workers, resolve))
+		}
+		if err := errors.Join(errs...); err != nil {
 			return explain.Wrap(err, "Pisati cannot register the workers that deliver activities, which is a bug in Pisati")
 		}
 		return nil
 	}, nil
+}
+
+// newResolveWorker returns the worker that looks up a post's mentions,
+// fetching through clients made from app.DocumentOptions and
+// app.WebFingerOptions, as fed's settings and lists allow, and drawing the
+// post again with renderer.
+func newResolveWorker(db *store.Store, fed *app.Federation, renderer *app.Renderer, cfg config.Config, h Host,
+) (*app.ResolveMentionsWorker, error) {
+	docs, err := outbound.New(app.DocumentOptions())
+	if err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot make the client that fetches documents, which is a bug in Pisati")
+	}
+	finger, err := outbound.New(app.WebFingerOptions())
+	if err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot make the client that looks accounts up, which is a bug in Pisati")
+	}
+	fetcher, err := app.NewFetcher(app.FetcherDeps{Docs: docs, WebFinger: finger, Store: db, Federation: fed, Clock: h.Clock})
+	if err != nil {
+		return nil, err
+	}
+	return app.NewResolveMentionsWorker(app.ResolveMentionsDeps{
+		Store: db, Fetcher: fetcher, Renderer: renderer, Base: cfg.Server.BaseURL, Jobs: jobs.Running{}, Clock: h.Clock,
+	})
 }

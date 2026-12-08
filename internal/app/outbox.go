@@ -83,7 +83,9 @@ func (OneInbox) recipients()     {}
 //     accept, a reject and a quote's reject;
 //   - Made is when the change that causes it was made: the time an
 //     update's ID carries;
-//   - FanOutAt is when its fan-out runs: the zero time for at once.
+//   - FanOutAt is when its fan-out runs: the zero time for at once; a
+//     fan-out held to a time is queued as held, apart from one queued at
+//     once, which a held one does not hold back.
 type OutboxEntry struct {
 	Actor                             OutboxActor
 	Kind                              OutboxKind
@@ -224,11 +226,10 @@ func queueOutbox(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Jobs, e 
 	if err != nil {
 		return 0, fmt.Errorf("the inboxes of an activity cannot be saved in the outbox: %w", err)
 	}
-	args := FederateArgs{Outbox: id}
 	if e.FanOutAt.IsZero() {
-		_, err = j.InsertTx(ctx, tx, args)
+		_, err = j.InsertTx(ctx, tx, FederateArgs{Outbox: id})
 	} else {
-		_, err = j.InsertTxAt(ctx, tx, args, e.FanOutAt)
+		_, err = j.InsertTxAt(ctx, tx, FederateArgs{Outbox: id, Held: true}, e.FanOutAt)
 	}
 	if err != nil {
 		return 0, err

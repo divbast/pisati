@@ -15,25 +15,28 @@ import (
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/federation"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
 // sender queues, in the transaction of a change, what the change sends to
-// other servers: jobs queues each activity's fan-out, and addrs names a
-// post's object. A site whose address no actor can be at, one not at an
-// https host name, has no addresses (ok is false): no blog of it is on
-// the fediverse, so nothing is sent from it.
+// other servers: jobs queues each activity's fan-out, addrs names a
+// post's object, and core finds a post's mentions. A site whose address
+// no actor can be at, one not at an https host name, has no addresses (ok
+// is false): no blog of it is on the fediverse, so nothing is sent from
+// it.
 type sender struct {
 	jobs  Jobs
 	addrs federation.Addresses
+	core  *render.Renderer
 	ok    bool
 }
 
 // newSender returns the sender that queues through j for the site at
-// base.
-func newSender(j Jobs, base config.BaseURL) sender {
+// base, finding mentions with r's core.
+func newSender(j Jobs, base config.BaseURL, r *Renderer) sender {
 	addrs, err := federation.NewAddresses(base.String())
-	return sender{jobs: j, addrs: addrs, ok: err == nil}
+	return sender{jobs: j, addrs: addrs, core: r.core, ok: err == nil}
 }
 
 // postFed is a post as federation sees it at one moment: its state, as
@@ -151,7 +154,9 @@ func (s sender) withdraw(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id
 // post id from before to after sends, as federation.PostChange returns
 // them: a Create or an Update to the post's audience in its blog, and a
 // Delete of the old object, named by its address, to its audience in the
-// blog it was in.
+// blog it was in. A Create of a post with mentions is held mentionWait,
+// beside the job that looks them up, which sends it as soon as they are
+// found.
 func (s sender) send(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id post.ID, before, after postFed,
 	now time.Time,
 ) error {
@@ -162,6 +167,16 @@ func (s sender) send(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id pos
 			e = OutboxEntry{
 				Kind: OutboxCreate, Actor: FromBlog{Blog: after.blog}, Post: id, Number: c.Number,
 				Recipients: PostAudience{Post: id, Blog: after.blog},
+			}
+			mentions, err := publicMentions(ctx, q, s.core, after.state.Revision)
+			if err != nil {
+				return err
+			}
+			if len(mentions) > 0 {
+				e.FanOutAt = now.Add(mentionWait)
+				if _, err := s.jobs.InsertTx(ctx, tx, ResolveMentionsArgs{Post: id}); err != nil {
+					return err
+				}
 			}
 		case federation.SendUpdate:
 			e = OutboxEntry{

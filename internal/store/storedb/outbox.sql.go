@@ -159,6 +159,33 @@ func (q *Queries) InsertFollowerInbox(ctx context.Context, arg InsertFollowerInb
 	return result.RowsAffected()
 }
 
+const insertMentionRecipients = `-- name: InsertMentionRecipients :execrows
+INSERT INTO outbox_inboxes (outbox_id, inbox, host)
+SELECT DISTINCT ?1, coalesce(a.shared_inbox, a.inbox), a.host
+FROM post_mentions AS m JOIN remote_actors AS a ON a.id = m.actor_id
+WHERE m.post_id = ?2
+    AND NOT EXISTS (SELECT 1 FROM blog_blocks AS b WHERE b.blog_id = ?3 AND b.actor_iri = a.iri)
+ON CONFLICT (outbox_id, inbox) DO NOTHING
+`
+
+type InsertMentionRecipientsParams struct {
+	OutboxID int64
+	PostID   int64
+	BlogID   int64
+}
+
+// InsertMentionRecipients copies into the activity outbox_id the inboxes of
+// the remote accounts the post post_id mentions, but an account its blog
+// blog_id blocked, one row for each inbox, the shared one where an account
+// offers it, and returns how many it made.
+func (q *Queries) InsertMentionRecipients(ctx context.Context, arg InsertMentionRecipientsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertMentionRecipients, arg.OutboxID, arg.PostID, arg.BlogID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertOutbox = `-- name: InsertOutbox :one
 INSERT INTO outbox (actor_id, kind, post_id, number, object_iri, follow_iri, follower_iri, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -356,4 +383,17 @@ func (q *Queries) SetOutboxBody(ctx context.Context, arg SetOutboxBodyParams) (i
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const waitingCreateOfPost = `-- name: WaitingCreateOfPost :one
+SELECT id FROM outbox WHERE post_id = ? AND kind = 'create' AND fanned_at IS NULL ORDER BY id DESC LIMIT 1
+`
+
+// WaitingCreateOfPost returns the ID of the Create of the post post_id that
+// is not fanned out yet, and no row when it has none.
+func (q *Queries) WaitingCreateOfPost(ctx context.Context, postID sql.NullInt64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, waitingCreateOfPost, postID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }

@@ -192,7 +192,7 @@ func NewPosts(d PostsDeps) (*Posts, error) {
 	}
 	return &Posts{
 		store: d.Store, renderer: d.Renderer, zones: d.Blogs.zones, shares: d.Shares, jobs: d.Jobs, clock: d.Clock,
-		rnd: d.Rand, send: newSender(d.Jobs, d.Base),
+		rnd: d.Rand, send: newSender(d.Jobs, d.Base, d.Renderer),
 	}, nil
 }
 

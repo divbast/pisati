@@ -22,9 +22,13 @@ import (
 const fanOutBatch = 500
 
 // FederateArgs are the arguments of a fan-out job: the activity's row in
-// the outbox. A fan-out is queued once while one of it waits.
+// the outbox, and whether the fan-out is held, queued to run later, as a
+// Create waits for its mentions. A fan-out is queued once while one of
+// the same arguments waits: one queued at once is queued beside a held
+// one, and runs before it.
 type FederateArgs struct {
 	Outbox int64 `json:"outbox"`
+	Held   bool  `json:"held,omitempty"`
 }
 
 // Kind returns federate, the kind River runs the fan-out worker for.
@@ -113,6 +117,10 @@ func (w *FederateWorker) Work(ctx context.Context, j *river.Job[FederateArgs]) e
 		if err != nil || done {
 			return err
 		}
+	} else if j.Args.Held {
+		// The fan-out queued at once ran first, and its own retries finish
+		// it: the held one has nothing left to do.
+		return nil
 	}
 	return w.queue(ctx, row)
 }

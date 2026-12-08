@@ -6,6 +6,8 @@ package render
 import (
 	stdhtml "html"
 	"io"
+	"net/url"
+	"strings"
 
 	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/parser"
@@ -14,8 +16,8 @@ import (
 	"github.com/yuin/goldmark/v2/text"
 )
 
-// Mention is an @user@host a text holds, as written. Stage 4 links it;
-// until then it is kept as text.
+// Mention is an @user@host a text holds, as written. A mention found is
+// linked through Input.Mentions; one not found is kept as text.
 type Mention struct {
 	s string
 }
@@ -23,14 +25,85 @@ type Mention struct {
 // String returns the mention as written, as in @alice@example.org.
 func (m Mention) String() string { return m.s }
 
+// maxLinkBytes is the longest link a mention may have: the longest
+// address Pisati takes from another server.
+const maxLinkBytes = 2048
+
+// MentionLinks are the links of the mentions of a post that were found,
+// each by the mention as written, its case aside, to the absolute https
+// address of the account it names. The zero MentionLinks links none.
+type MentionLinks struct {
+	// m holds each link by its mention in lower case.
+	m map[string]string
+}
+
+// NewMentionLinks returns the links m holds, by the mention as written,
+// such as @alice@example.org, to the address it links to. It returns
+// ErrMentionLink for a key that is not one mention as a post's text holds
+// it; for two keys that are one mention in two cases; and for a link that
+// is not an absolute https address of at most 2,048 bytes of printable
+// ASCII, with a host and no user information. It keeps a copy of m.
+func NewMentionLinks(m map[string]string) (MentionLinks, error) {
+	out := make(map[string]string, len(m))
+	for mention, link := range m {
+		if !isMention(mention) || !isHTTPSLink(link) {
+			return MentionLinks{}, ErrMentionLink
+		}
+		key := strings.ToLower(mention)
+		if _, twice := out[key]; twice {
+			return MentionLinks{}, ErrMentionLink
+		}
+		out[key] = link
+	}
+	return MentionLinks{m: out}, nil
+}
+
+// link returns the link of the mention written, in any case, and whether
+// it has one.
+func (l MentionLinks) link(written string) (string, bool) {
+	s, ok := l.m[strings.ToLower(written)]
+	return s, ok
+}
+
+// isMention reports whether s is one whole mention, as mentionParser
+// reads it: @, a user, @ and a host.
+func isMention(s string) bool {
+	if s == "" || s[0] != '@' {
+		return false
+	}
+	user := scanUser([]byte(s[1:]))
+	if user == 0 || 1+user >= len(s) || s[1+user] != '@' {
+		return false
+	}
+	start := 2 + user
+	return start+scanHost([]byte(s[start:])) == len(s)
+}
+
+// isHTTPSLink reports whether s is an absolute https address of at most
+// maxLinkBytes of printable ASCII, with a host and no user information.
+func isHTTPSLink(s string) bool {
+	if s == "" || len(s) > maxLinkBytes {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] <= ' ' || s[i] > '~' {
+			return false
+		}
+	}
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && u.Opaque == "" && u.User == nil && u.Hostname() != ""
+}
+
 // kindMention is the kind of a mention node.
 var kindMention = ast.NewNodeKind("PisatiMention") //nolint:gochecknoglobals // goldmark gives out node kinds only through ast.NewNodeKind, once, at start-up; it never changes after
 
-// mention is an @user@host in a text.
+// mention is an @user@host in a text: as written, and the link the walk
+// found for it, or "" for none.
 type mention struct {
 	ast.BaseInline
 
 	written string
+	href    string
 }
 
 // newMention returns a mention node for written.
@@ -142,12 +215,17 @@ func isASCIIAlnum(c byte) bool {
 	return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9')
 }
 
-// renderMention writes a mention node as a span of class mention.
+// renderMention writes a mention node as a link of class u-url mention to
+// its link, or, with none, as a span of class mention.
 func renderMention(_ io.Writer, _ []byte, n ast.Node, entering bool, rc renderer.Context) (ast.WalkStatus, error) { //nolint:revive // goldmark's node renderer fixes this signature, entering among it
 	m, ok := n.(*mention)
 	if !ok || !entering {
 		return ast.WalkSkipChildren, nil
 	}
-	_, err := html.ContextHTMLWriter(rc).WriteString(`<span class="mention">` + stdhtml.EscapeString(m.written) + `</span>`)
+	s := `<span class="mention">` + stdhtml.EscapeString(m.written) + `</span>`
+	if m.href != "" {
+		s = `<a class="u-url mention" href="` + stdhtml.EscapeString(m.href) + `">` + stdhtml.EscapeString(m.written) + `</a>`
+	}
+	_, err := html.ContextHTMLWriter(rc).WriteString(s)
 	return ast.WalkSkipChildren, err
 }

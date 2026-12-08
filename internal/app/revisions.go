@@ -22,12 +22,15 @@ import (
 type drawnRevision struct {
 	cols  renderColumns
 	trust render.Trust
+	// links is the key of the mention links it was drawn with.
+	links string
 	made  bool
 	maths mathsOutcome
 }
 
 // drawFor draws e's copy as the post post would keep it in the blog pl
-// names, for the writer's role and the embed hosts pl holds. A text that
+// names, for the writer's role, the embed hosts and the post's mention
+// links pl holds. A text that
 // nests too deep to show is an *Invalid of FieldText with Malformed,
 // wrapping render.ErrTooDeep.
 func (p *Posts) drawFor(ctx context.Context, public account.PublicID, e parsedEdit, pl placed) (drawnRevision, error) {
@@ -39,7 +42,7 @@ func (p *Posts) drawFor(ctx context.Context, public account.PublicID, e parsedEd
 	trust := render.TrustOf(pl.role)
 	out, outcome, err := p.renderer.draw(ctx, public, render.Input{
 		Text: e.copy.Text.String(), Font: e.copy.Font, Lang: e.copy.Lang, Dir: e.copy.Dir, Base: base, Maths: m,
-		Trust: trust, IDs: render.NewIDPrefix(public), Embeds: pl.embeds,
+		Trust: trust, IDs: render.NewIDPrefix(public), Embeds: pl.embeds, Mentions: pl.links.links,
 	})
 	if errors.Is(err, render.ErrTooDeep) {
 		return drawnRevision{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldText, Reason: Malformed}, err)
@@ -51,7 +54,7 @@ func (p *Posts) drawFor(ctx context.Context, public account.PublicID, e parsedEd
 	if err != nil {
 		return drawnRevision{}, err
 	}
-	return drawnRevision{cols: cols, trust: trust, made: true, maths: outcome}, nil
+	return drawnRevision{cols: cols, trust: trust, links: pl.links.key, made: true, maths: outcome}, nil
 }
 
 // mathsOf returns the maths switch a blog's maths column holds.
@@ -114,14 +117,19 @@ func prune(ctx context.Context, q *storedb.Queries, id int64) error {
 // requeueIfChanged queues, in tx, the job that draws w's revision again
 // when what it was drawn for is no longer what a render made now is for:
 // the writer's account's posts when the writer's trust changed meanwhile,
-// and the post's when its blog's maths switch or the embed hosts did, or
-// when a span of its maths was left undrawn for a reason that passes. The
+// and the post's when its blog's maths switch or the embed hosts did,
+// when its mentions were found meanwhile, or when a span of its maths was
+// left undrawn for a reason that passes. The
 // revision is stored as drawn, its role and stamp saying what for, so a
 // page never serves it past the serve-time check before the job has run.
 func requeueIfChanged(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Jobs, w saveWork) error {
 	now := RenderStamp(w.drawn.cols.fingerprint, render.TrustOf(w.placed.role), mathsOf(w.placed.target.Maths),
 		w.placed.embeds)
-	if now == w.drawn.cols.stamp && w.drawn.maths == mathsSettled {
+	links, err := linksOf(ctx, q, w.row.ID)
+	if err != nil {
+		return err
+	}
+	if now == w.drawn.cols.stamp && w.drawn.maths == mathsSettled && links.key == w.drawn.links {
 		return nil
 	}
 	if render.TrustOf(w.placed.role) != w.drawn.trust {

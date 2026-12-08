@@ -826,7 +826,7 @@ func newSenders(ctx context.Context, db *store.Store, keyring *crypto.Keyring, r
 	}
 	// They send nothing while federation is off: every delivery is
 	// dropped as it runs.
-	register, err := newDeliveryWorkers(db, fed, reading, cfg, h, log)
+	register, err := newDeliveryWorkers(db, fed, reading, renderer, cfg, h, log)
 	if err != nil {
 		return senders{}, err
 	}

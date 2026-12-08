@@ -90,7 +90,7 @@ func NewPublishWorker(d PublishDeps) (*PublishWorker, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &PublishWorker{store: d.Store, r: d.Renderer, send: newSender(d.Jobs, d.Base), clock: d.Clock, log: d.Log}, nil
+	return &PublishWorker{store: d.Store, r: d.Renderer, send: newSender(d.Jobs, d.Base, d.Renderer), clock: d.Clock, log: d.Log}, nil
 }
 
 // Work runs the job j. Arguments that name no post, which no Pisati

@@ -114,6 +114,23 @@ FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id
 WHERE f.blog_id = sqlc.arg(blog_id)
 ON CONFLICT (outbox_id, inbox) DO NOTHING;
 
+-- name: WaitingCreateOfPost :one
+-- WaitingCreateOfPost returns the ID of the Create of the post post_id that
+-- is not fanned out yet, and no row when it has none.
+SELECT id FROM outbox WHERE post_id = ? AND kind = 'create' AND fanned_at IS NULL ORDER BY id DESC LIMIT 1;
+
+-- name: InsertMentionRecipients :execrows
+-- InsertMentionRecipients copies into the activity outbox_id the inboxes of
+-- the remote accounts the post post_id mentions, but an account its blog
+-- blog_id blocked, one row for each inbox, the shared one where an account
+-- offers it, and returns how many it made.
+INSERT INTO outbox_inboxes (outbox_id, inbox, host)
+SELECT DISTINCT sqlc.arg(outbox_id), coalesce(a.shared_inbox, a.inbox), a.host
+FROM post_mentions AS m JOIN remote_actors AS a ON a.id = m.actor_id
+WHERE m.post_id = sqlc.arg(post_id)
+    AND NOT EXISTS (SELECT 1 FROM blog_blocks AS b WHERE b.blog_id = sqlc.arg(blog_id) AND b.actor_iri = a.iri)
+ON CONFLICT (outbox_id, inbox) DO NOTHING;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.
