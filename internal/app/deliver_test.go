@@ -66,9 +66,10 @@ type delivWorld struct {
 func newDelivWorld(t *testing.T) *delivWorld {
 	t.Helper()
 	w := &delivWorld{fedDocsWorld: newFedDocsWorld(t)}
-	w.on(t)
 	w.ann = w.blogOf(t, "ann", "blog")
 	w.post = w.published(t, w.ann, titled("Hello", "Hello, everyone."))
+	// On only now, so that the post's publishing queued nothing.
+	w.on(t)
 	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT id FROM posts WHERE public_id = ?`, w.post.String()).Scan(&w.postID); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +209,7 @@ func (w *delivWorld) createEntry(t *testing.T) app.OutboxEntry {
 // queue queues e through w.queued, and returns the activity's ID.
 func (w *delivWorld) queue(t *testing.T, e app.OutboxEntry) int64 {
 	t.Helper()
-	return must[int64](t)(app.QueueOutbox(t.Context(), w.s, w.queued, e, nil))
+	return must[int64](t)(app.QueueOutbox(t.Context(), w.s, w.queued, e))
 }
 
 // fanOut runs the fan-out of the activity id by hand, and returns the
@@ -485,14 +486,14 @@ func TestDeletingAPublishedPostSendsItsDelete(t *testing.T) {
 	w.rig(t, nil, "remote.example")
 	bob := w.follower(t, "remote.example", "bob", ownInbox)
 	object := httpsBase + "/users/" + w.ann.blog.PublicID.String() + "/posts/" + w.post.String() + "/1"
-	id := must[int64](t)(app.QueueOutbox(t.Context(), w.s, w.queued, app.OutboxEntry{
-		Actor: app.FromBlog{Blog: w.ann.blog.ID}, Kind: app.OutboxDelete, ObjectIRI: object, Number: one(t),
-		Recipients: app.PostAudience{Post: post.ID(w.postID), Blog: w.ann.blog.ID}, Made: w.clock(),
-	}, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(t.Context(), `DELETE FROM posts WHERE id = ?`, w.postID)
-		return err
-	}))
-	for _, d := range w.fanOut(t, id) {
+	if err := w.fedDocsWorld.posts.Delete(t.Context(), w.sess(t, w.ann), w.post); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	rows := w.outbox(t)
+	if len(rows) != 1 || rows[0].kind != "delete" {
+		t.Fatalf("the outbox holds %+v, want the post's Delete", rows)
+	}
+	for _, d := range w.fanOut(t, rows[0].id) {
 		if err := w.try(t, d, 1, 16); err != nil {
 			t.Fatalf("deliver: %v", err)
 		}
@@ -739,13 +740,13 @@ func TestQueueOutboxMakesTheActorRow(t *testing.T) {
 	if _, err := app.QueueOutbox(t.Context(), w.s, w.queued, app.OutboxEntry{
 		Actor: app.FromBlog{Blog: ben.blog.ID}, Kind: app.OutboxCreate, Recipients: app.Followers{Blog: ben.blog.ID},
 		Made: w.clock(),
-	}, nil); err == nil {
+	}); err == nil {
 		t.Error("a create with no post was queued")
 	}
 	if _, err := app.QueueOutbox(t.Context(), w.s, w.queued, app.OutboxEntry{
 		Actor: app.FromBlog{Blog: ben.blog.ID}, Kind: app.OutboxQuoteReject, FollowIRI: "https://remote.example/q/1",
 		FollowerIRI: "https://remote.example/users/bob", Recipients: app.Followers{Blog: ben.blog.ID}, Made: w.clock(),
-	}, nil); err == nil {
+	}); err == nil {
 		t.Error("a quote's reject with no object was queued")
 	}
 }
@@ -858,7 +859,7 @@ func running(t *testing.T, c *jobs.Client) func() {
 // queueWith queues e through c, and returns the activity's ID.
 func (w *delivWorld) queueWith(t *testing.T, c *jobs.Client, e app.OutboxEntry) int64 {
 	t.Helper()
-	return must[int64](t)(app.QueueOutbox(t.Context(), w.s, c, e, nil))
+	return must[int64](t)(app.QueueOutbox(t.Context(), w.s, c, e))
 }
 
 // inBubbleWith runs f in a synctest bubble.
@@ -998,7 +999,10 @@ func TestDeliveriesDoNotStarveTheDefaultQueue(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		pw := must[*app.PublishWorker](t)(app.NewPublishWorker(w.s, w.renderer, w.now, slog.New(slog.DiscardHandler)))
+		pw := must[*app.PublishWorker](t)(app.NewPublishWorker(app.PublishDeps{
+			Store: w.s, Renderer: w.renderer, Jobs: jobs.Running{}, Base: baseURL(t, httpsBase), Clock: w.now,
+			Log: slog.New(slog.DiscardHandler),
+		}))
 		c := w.jobsClient(t, func(ws *river.Workers) error { return river.AddWorkerSafely(ws, pw) })
 		if err := w.s.InSQLTx(t.Context(), func(tx *sql.Tx, q *storedb.Queries) error {
 			inboxes, err := q.OutboxInboxesOf(t.Context(), storedb.OutboxInboxesOfParams{OutboxID: id, After: 0, Max: 2000})

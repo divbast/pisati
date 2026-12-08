@@ -337,7 +337,10 @@ func newPostJobs(t testing.TB, s *store.Store, r *app.Renderer) *jobs.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pw, err := app.NewPublishWorker(s, r, time.Now, slog.New(slog.DiscardHandler))
+	pw, err := app.NewPublishWorker(app.PublishDeps{
+		Store: s, Renderer: r, Jobs: jobs.Running{}, Base: baseURL(t, httpsBase), Clock: time.Now,
+		Log: slog.New(slog.DiscardHandler),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

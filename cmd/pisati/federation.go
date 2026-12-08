@@ -271,7 +271,7 @@ func plural(n int, unit string) string {
 // that is no blog, or a blog that is not on the fediverse, changes no
 // key, and says so.
 func (c federationRotateKeyCmd) Run(ctx context.Context, h Host) error {
-	return withAccounts(ctx, h, func(st *accountsState) error {
+	return withQueueingAccounts(ctx, h, func(st *accountsState) error {
 		if c.Target == siteTarget {
 			if err := st.fed.RotateSiteKey(ctx); err != nil {
 				if errors.Is(err, federation.ErrOrigin) {
@@ -291,7 +291,7 @@ func (c federationRotateKeyCmd) Run(ctx context.Context, h Host) error {
 		if !ok {
 			return refused
 		}
-		if err := st.fed.RotateKey(ctx, b.ID); err != nil {
+		if err := st.fed.RotateKey(ctx, st.jobs, b.ID); err != nil {
 			if errors.Is(err, app.ErrNotOnFediverse) || errors.Is(err, federation.ErrOrigin) {
 				return refused
 			}

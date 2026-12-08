@@ -365,6 +365,26 @@ func (q *Queries) DeleteReactionsOfDomain(ctx context.Context, arg DeleteReactio
 	return result.RowsAffected()
 }
 
+const deleteReactionsOfPostUpTo = `-- name: DeleteReactionsOfPostUpTo :execrows
+DELETE FROM reactions WHERE post_id = ? AND number <= ?
+`
+
+type DeleteReactionsOfPostUpToParams struct {
+	PostID int64
+	Number int64
+}
+
+// DeleteReactionsOfPostUpTo deletes the likes and boosts of the objects of
+// the post post_id numbered number or less, as the post stops being one of
+// them, and returns how many it deleted.
+func (q *Queries) DeleteReactionsOfPostUpTo(ctx context.Context, arg DeleteReactionsOfPostUpToParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteReactionsOfPostUpTo, arg.PostID, arg.Number)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const followerByActor = `-- name: FollowerByActor :one
 SELECT id, public_id, blog_id, actor_id, follow_iri, created_at FROM followers WHERE blog_id = ? AND actor_id = ?
 `
@@ -566,6 +586,53 @@ func (q *Queries) PostByPublicID(ctx context.Context, publicID string) (PostByPu
 		&i.ObjectPublishedAt,
 		&i.CountsChangedAt,
 		&i.BlogPublicID,
+	)
+	return i, err
+}
+
+const postFederationState = `-- name: PostFederationState :one
+SELECT p.id, p.public_id, p.kind, p.state, p.slug, p.object_number, b.id AS blog_id, b.public_id AS blog_public_id,
+    b.visibility, u.state AS writer_state,
+    CAST(coalesce((SELECT r.id FROM revisions AS r WHERE r.post_id = p.id AND r.role = 'public'), 0) AS INTEGER)
+        AS public_revision
+FROM posts AS p JOIN blogs AS b ON b.id = p.blog_id JOIN users AS u ON u.id = b.user_id
+WHERE p.id = ?
+`
+
+type PostFederationStateRow struct {
+	ID             int64
+	PublicID       string
+	Kind           string
+	State          string
+	Slug           string
+	ObjectNumber   int64
+	BlogID         int64
+	BlogPublicID   string
+	Visibility     string
+	WriterState    string
+	PublicRevision int64
+}
+
+// PostFederationState returns what federation knows of the post id at one
+// moment: its kind, its state, its slug and the number of its object; its
+// blog, with what decides whether the blog is on the fediverse, the blog's
+// visibility and the state of the account that writes it; and the ID of
+// its public revision, 0 for none. No row for a post that is gone.
+func (q *Queries) PostFederationState(ctx context.Context, id int64) (PostFederationStateRow, error) {
+	row := q.db.QueryRowContext(ctx, postFederationState, id)
+	var i PostFederationStateRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.Kind,
+		&i.State,
+		&i.Slug,
+		&i.ObjectNumber,
+		&i.BlogID,
+		&i.BlogPublicID,
+		&i.Visibility,
+		&i.WriterState,
+		&i.PublicRevision,
 	)
 	return i, err
 }

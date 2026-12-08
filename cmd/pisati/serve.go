@@ -456,46 +456,21 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	// The pepper every password is hashed under, made on the first start.
-	// The hasher makes its decoy under it now, one hash's time, so that
-	// the first sign-in of a name no account has costs what every later one
-	// does.
-	pepper, err := app.LoadPepper(ctx, st.db, keyring, h.Rand)
-	if err != nil {
-		return nil, err
-	}
-	hasher, err := app.NewHasher(ctx, pepper, h.Rand)
-	if err != nil {
-		return nil, err
-	}
-	unlocks, err := newUnlocks(st.db, hasher, log, h)
-	if err != nil {
-		return nil, err
-	}
 	// When Pisati started, read once: a reading page is never older, as
 	// this Pisati may draw it differently from the last.
 	started := h.Clock()
-	reading, err := app.NewReading(app.ReadingDeps{
-		Store: st.db, Renderer: renderer, Unlocks: unlocks, Zones: time.LoadLocation, Started: started,
-	})
+	snd, err := newSenders(ctx, st.db, keyring, renderer, cfg, h, log, started)
 	if err != nil {
 		return nil, err
 	}
-	fed, err := app.NewFederation(app.FederationDeps{
-		Store: st.db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode,
-	})
+	hasher, unlocks, reading, fed := snd.hasher, snd.unlocks, snd.reading, snd.fed
+	queue, err := newJobs(st.db, keyring, renderer, cfg.Server.BaseURL, h, log, snd.register)
 	if err != nil {
 		return nil, err
 	}
-	// The workers that fan activities out and deliver them, registered
-	// before the jobs Client is made. They send nothing while federation
-	// is off: every delivery is dropped as it runs.
-	deliveries, err := newDeliveryWorkers(st.db, fed, reading, cfg, h, log)
-	if err != nil {
-		return nil, err
-	}
-	queue, err := newJobs(st.db, keyring, renderer, h, log, deliveries)
-	if err != nil {
+	// A change of the site's mode changes every actor's addresses, which
+	// their followers' servers are told once.
+	if _, err := app.QueueAnnounce(ctx, st.db, queue, cfg.Site.Mode); err != nil {
 		return nil, err
 	}
 	if err := renderer.QueueStale(ctx, queue); err != nil {
@@ -645,6 +620,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	posts, err := app.NewPosts(app.PostsDeps{
 		Store: st.db, Renderer: renderer, Blogs: blogs, Shares: shares, Jobs: queue, Clock: h.Clock, Rand: h.Rand,
+		Base: cfg.Server.BaseURL,
 	})
 	if err != nil {
 		return nil, err
@@ -1219,8 +1195,15 @@ func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Readi
 	if err != nil {
 		return nil, err
 	}
+	announce, err := app.NewAnnounceWorker(app.AnnounceDeps{
+		Store: db, Jobs: jobs.Running{}, Mode: cfg.Site.Mode, Clock: h.Clock, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
 	return func(workers *river.Workers) error {
-		if err := errors.Join(river.AddWorkerSafely(workers, fan), river.AddWorkerSafely(workers, deliver)); err != nil {
+		if err := errors.Join(river.AddWorkerSafely(workers, fan), river.AddWorkerSafely(workers, deliver),
+			river.AddWorkerSafely(workers, announce)); err != nil {
 			return explain.Wrap(err, "Pisati cannot register the workers that deliver activities, which is a bug in Pisati")
 		}
 		return nil

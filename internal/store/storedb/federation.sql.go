@@ -10,6 +10,45 @@ import (
 	"database/sql"
 )
 
+const announcedBlogs = `-- name: AnnouncedBlogs :many
+SELECT b.id FROM blogs AS b JOIN users AS u ON u.id = b.user_id
+WHERE b.id > ?1 AND b.visibility = 'public' AND u.state = 'active'
+    AND EXISTS (SELECT 1 FROM followers AS f WHERE f.blog_id = b.id)
+ORDER BY b.id LIMIT ?2
+`
+
+type AnnouncedBlogsParams struct {
+	After int64
+	Max   int64
+}
+
+// AnnouncedBlogs returns, after the blog after, in order, at most limit of
+// the blogs that are public, written by an active account, and followed
+// by at least one account: those whose actors a change of the site's mode
+// tells their followers of.
+func (q *Queries) AnnouncedBlogs(ctx context.Context, arg AnnouncedBlogsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, announcedBlogs, arg.After, arg.Max)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countActiveAccounts = `-- name: CountActiveAccounts :one
 SELECT count(*) FROM users WHERE state = 'active'
 `

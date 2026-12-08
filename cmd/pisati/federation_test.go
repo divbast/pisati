@@ -189,6 +189,12 @@ func TestFederationStatusAndKeys(t *testing.T) {
 			t.Errorf("a record holds a key or a name, or no actor: %v", rec)
 		}
 	}
+	// Its follower's server is told: the actor's Update waits in the
+	// outbox, its fan-out queued, which only a command that registers the
+	// workers that send can queue.
+	if n := query(t, s.state, `SELECT count(*) FROM outbox WHERE kind = 'actor-update'`); n != 1 {
+		t.Errorf("%d actor updates in the outbox after rotate-key, want 1", n)
+	}
 	first := query(t, s.state, `SELECT length(public_key) FROM local_actors WHERE blog_id = ?`, blog)
 	if first == 0 {
 		t.Errorf("the blog has no key after rotate-key")

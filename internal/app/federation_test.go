@@ -677,7 +677,7 @@ func TestRotateKeyChangesTheKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.f.RotateKey(ctx, blog.ID(alice.blog)); err != nil {
+	if err := w.f.RotateKey(ctx, &queuedJobs{}, blog.ID(alice.blog)); err != nil {
 		t.Fatal(err)
 	}
 	now, err := w.f.BlogKey(ctx, blog.ID(alice.blog))
@@ -696,7 +696,7 @@ func TestRotateKeyChangesTheKey(t *testing.T) {
 		t.Errorf("rotated_at after RotateKey = %v, %v; want a time", rotated, err)
 	}
 	for name, id := range map[string]int64{"an unlisted blog": quiet.blog, "no blog": alice.blog + 1000} {
-		if err := w.f.RotateKey(ctx, blog.ID(id)); !errors.Is(err, app.ErrNotOnFediverse) {
+		if err := w.f.RotateKey(ctx, &queuedJobs{}, blog.ID(id)); !errors.Is(err, app.ErrNotOnFediverse) {
 			t.Errorf("RotateKey for %s = %v, want ErrNotOnFediverse", name, err)
 		}
 	}
@@ -704,7 +704,7 @@ func TestRotateKeyChangesTheKey(t *testing.T) {
 		t.Errorf("a refused rotation made %d actor rows", n)
 	}
 	bob := publicBlog(t, w.s, "bob")
-	if err := w.f.RotateKey(ctx, blog.ID(bob.blog)); err != nil {
+	if err := w.f.RotateKey(ctx, &queuedJobs{}, blog.ID(bob.blog)); err != nil {
 		t.Fatalf("RotateKey of a blog with no key: %v", err)
 	}
 	if k, err := w.f.BlogKey(ctx, blog.ID(bob.blog)); err != nil || k.PEM == "" {
@@ -827,7 +827,7 @@ func TestKeyIsNotMadeInsideAWriteTransaction(t *testing.T) {
 	if _, err := w.f.BlogKey(ctx, blog.ID(alice.blog)); err != nil {
 		t.Fatalf("BlogKey: %v", err)
 	}
-	if err := w.f.RotateKey(ctx, blog.ID(alice.blog)); err != nil {
+	if err := w.f.RotateKey(ctx, &queuedJobs{}, blog.ID(alice.blog)); err != nil {
 		t.Fatalf("RotateKey: %v", err)
 	}
 	if err := w.f.RotateSiteKey(ctx); err != nil {

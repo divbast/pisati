@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -75,7 +76,9 @@ var (
 // renders, slugs, tags and share links); its username and its blogs'
 // names, kept as tombstones, so that no account or blog takes them again;
 // and the time the site's pages changed, as its blogs leave the reader
-// and the sitemap. Once it commits, the operator's log gets one record,
+// and the sitemap; and the actor of each of its blogs departs (depart):
+// its address answers as gone, and a blog on the fediverse sends its
+// followers its Delete. Once it commits, the operator's log gets one record,
 // at info, naming the account by its public ID and who asked, never by
 // its username. It returns:
 //   - for a *DeleteBySession, sensitive's errors, and *Unauthenticated for
@@ -152,7 +155,7 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 	if find == nil || !known {
 		return fmt.Errorf("app.Accounts.Delete was given %T, which names no account to delete, %s", r, bug)
 	}
-	return inTx(ctx, a.store, func(q *storedb.Queries, ops *opLog) error {
+	return inSQLTx(ctx, a.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
 		acct, err := find(q)
 		if err != nil {
 			return err
@@ -178,6 +181,10 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 		if err := q.InsertBlogNameTombstones(ctx, int64(acct.ID)); err != nil {
 			return fmt.Errorf("the deleted account's blog names cannot be kept as tombstones: %w", err)
 		}
+		now := a.clock()
+		if err := departAccount(ctx, tx, q, a.jobs, int64(acct.ID), now); err != nil {
+			return err
+		}
 		switch n, err := q.DeleteUser(ctx, int64(acct.ID)); {
 		case err != nil:
 			return fmt.Errorf("the account cannot be deleted from the database: %w", err)
@@ -187,11 +194,9 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 		}
 		// Its blogs leave the reader and the sitemap, which no post's time
 		// left there shows.
-		if err := siteChanged(ctx, q, a.clock()); err != nil {
+		if err := siteChanged(ctx, q, now); err != nil {
 			return err
 		}
-		// The federated Delete that tells other servers the account is
-		// gone joins this transaction, as a job, once Pisati federates.
 		public := acct.PublicID.String()
 		ops.add(func(ctx context.Context) {
 			a.logger.InfoContext(ctx, accountDeleted, "account", public, "by", asked)

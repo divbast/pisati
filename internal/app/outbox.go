@@ -77,7 +77,10 @@ func (OneInbox) recipients()     {}
 //     quote's reject names FollowIRI, the quote request it answers,
 //     FollowerIRI, its account, and ObjectIRI, the object it asked to
 //     quote;
-//   - Recipients are whom it reaches;
+//   - Recipients are whom it reaches, as its kind says: a post's
+//     audience for a create, an update and a delete; the blog's
+//     followers for an actor's update or deletion; one account for an
+//     accept, a reject and a quote's reject;
 //   - Made is when the change that causes it was made: the time an
 //     update's ID carries;
 //   - FanOutAt is when its fan-out runs: the zero time for at once.
@@ -110,6 +113,9 @@ func (e OutboxEntry) check() error {
 	if e.Made.IsZero() {
 		bad("it has no time it was made")
 	}
+	if e.Recipients != nil && recipientsOf(e.Kind) != recipientsKind(e.Recipients) {
+		bad("its recipients are not those its kind reaches")
+	}
 	switch e.Kind {
 	case OutboxCreate, OutboxUpdate:
 		if e.Post <= 0 || e.Number.Int64() == 0 {
@@ -132,6 +138,47 @@ func (e OutboxEntry) check() error {
 		bad("its kind is none of the kinds")
 	}
 	return errors.Join(errs...)
+}
+
+// recipientKind is which variant of Recipients an activity reaches.
+type recipientKind int
+
+// The variants of Recipients; noRecipients is an unknown one.
+const (
+	noRecipients recipientKind = iota
+	toPostAudience
+	toFollowers
+	toOneInbox
+)
+
+// recipientsOf returns the variant of Recipients an activity of kind k
+// reaches, and noRecipients for a kind that is none.
+func recipientsOf(k OutboxKind) recipientKind {
+	switch k {
+	case OutboxCreate, OutboxUpdate, OutboxDelete:
+		return toPostAudience
+	case OutboxActorUpdate, OutboxActorDelete:
+		return toFollowers
+	case OutboxAccept, OutboxReject, OutboxQuoteReject:
+		return toOneInbox
+	default:
+		return noRecipients
+	}
+}
+
+// recipientsKind returns the variant r is, and noRecipients for one that
+// is none of them.
+func recipientsKind(r Recipients) recipientKind {
+	switch r.(type) {
+	case PostAudience:
+		return toPostAudience
+	case Followers:
+		return toFollowers
+	case OneInbox:
+		return toOneInbox
+	default:
+		return noRecipients
+	}
 }
 
 // queueOutbox stores the activity e in tx, the transaction of the change

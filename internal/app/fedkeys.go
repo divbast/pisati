@@ -379,14 +379,20 @@ func (f *Federation) tellMade(ops *opLog, public string) {
 // RotateKey gives the actor of the blog b a new key, in place of its old
 // one, made when it had none. A blog that does not exist, or that
 // federation's rule keeps off the fediverse, is refused with
-// ErrNotOnFediverse, and keeps its key. It changes the key alone: the
-// actor's Update, which tells its followers' servers, is queued by the
-// delivery of activities.
-func (f *Federation) RotateKey(ctx context.Context, b blog.ID) error {
+// ErrNotOnFediverse, and keeps its key. The actor's Update, made when the
+// key is stored, is queued through j in the same transaction, so that its
+// followers' servers learn the new key (queueActorUpdate).
+func (f *Federation) RotateKey(ctx context.Context, j Jobs, b blog.ID) error {
 	if err := f.Made(); err != nil {
 		return err
 	}
-	return f.rotate(ctx, f.blogFinder(b), func(ctx context.Context, q *storedb.Queries) error {
+	if j == nil {
+		return fmt.Errorf("app.Federation.RotateKey was given no Jobs, %s", bug)
+	}
+	tell := func(ctx context.Context, tx *sql.Tx, q *storedb.Queries, now time.Time) error {
+		return queueActorUpdate(ctx, tx, q, j, b, now)
+	}
+	return f.rotate(ctx, f.blogFinder(b), tell, func(ctx context.Context, q *storedb.Queries) error {
 		row, err := q.FederationBlogByID(ctx, int64(b))
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotOnFediverse
@@ -411,7 +417,7 @@ func (f *Federation) RotateSiteKey(ctx context.Context) error {
 	if err := f.Made(); err != nil {
 		return err
 	}
-	return f.rotate(ctx, f.siteFinder(), func(context.Context, *storedb.Queries) error { return nil })
+	return f.rotate(ctx, f.siteFinder(), nil, func(context.Context, *storedb.Queries) error { return nil })
 }
 
 // rotate replaces the key of the actor a names with a new one, after
@@ -420,7 +426,12 @@ func (f *Federation) RotateSiteKey(ctx context.Context) error {
 // key is sealed for, and the key is stored in a second one, which finds
 // the row as it was. A row that holds another key by then was changed by
 // someone else, who was first: this key is dropped, and theirs stands.
-func (f *Federation) rotate(ctx context.Context, a actorFinder, allow func(context.Context, *storedb.Queries) error) error {
+// tell, when not nil, runs in the second transaction once the key is
+// stored, with the time it was, to queue what the new key sends.
+func (f *Federation) rotate(ctx context.Context, a actorFinder,
+	tell func(context.Context, *sql.Tx, *storedb.Queries, time.Time) error,
+	allow func(context.Context, *storedb.Queries) error,
+) error {
 	if f.addrsErr != nil {
 		return fmt.Errorf("the site has no address its actors can be at: %w", f.addrsErr)
 	}
@@ -444,7 +455,7 @@ func (f *Federation) rotate(ctx context.Context, a actorFinder, allow func(conte
 	if err != nil {
 		return err
 	}
-	return inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
+	return inSQLTx(ctx, f.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
 		if err := allow(ctx, q); err != nil {
 			return err
 		}
@@ -459,10 +470,11 @@ func (f *Federation) rotate(ctx context.Context, a actorFinder, allow func(conte
 			return nil
 		}
 		public := sql.NullString{String: pair.pem, Valid: true}
+		now := f.clock()
 		var n int64
 		if row.PublicKey.Valid {
 			n, err = q.RotateLocalActorKey(ctx, storedb.RotateLocalActorKeyParams{
-				PublicKey: public, PrivateKey: pair.sealed, RotatedAt: sql.NullInt64{Int64: f.clock().UnixMilli(), Valid: true},
+				PublicKey: public, PrivateKey: pair.sealed, RotatedAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
 				ID: row.ID,
 			})
 		} else {
@@ -476,6 +488,11 @@ func (f *Federation) rotate(ctx context.Context, a actorFinder, allow func(conte
 		}
 		if n != 1 {
 			return fmt.Errorf("an actor's key cannot be saved in the database: %w", errNoRowChanged)
+		}
+		if tell != nil {
+			if err := tell(ctx, tx, q, now); err != nil {
+				return err
+			}
 		}
 		f.tellMade(ops, row.PublicID)
 		return nil

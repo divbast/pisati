@@ -325,6 +325,16 @@ LEFT JOIN users AS u ON u.id = b.user_id
 WHERE m.post_id = ?
 ORDER BY m.written;
 
+-- name: AnnouncedBlogs :many
+-- AnnouncedBlogs returns, after the blog after, in order, at most limit of
+-- the blogs that are public, written by an active account, and followed
+-- by at least one account: those whose actors a change of the site's mode
+-- tells their followers of.
+SELECT b.id FROM blogs AS b JOIN users AS u ON u.id = b.user_id
+WHERE b.id > sqlc.arg(after) AND b.visibility = 'public' AND u.state = 'active'
+    AND EXISTS (SELECT 1 FROM followers AS f WHERE f.blog_id = b.id)
+ORDER BY b.id LIMIT sqlc.arg(max);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

@@ -540,7 +540,9 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 // transaction, the blog, and with it, by the database's cascades, its CSS,
 // its posts and all that goes with them; its name, kept as a tombstone,
 // so that no account or blog takes it again; and the time the site's
-// pages changed, as it leaves the reader and the sitemap. Once it commits,
+// pages changed, as it leaves the reader and the sitemap; and its actor
+// departs (depart): its address answers as gone, and a blog on the
+// fediverse sends its followers its Delete. Once it commits,
 // the operator's log gets one record, at info, naming the blog and its
 // account by their public IDs. It returns sensitive's errors, as it asks
 // for a step-up; ownedBlog's; a *Conflict wrapping blog.ErrAccountBlog
@@ -559,7 +561,7 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		return err
 	}
 	name, nameErr := blog.ParseName(strings.TrimSpace(typed))
-	return inTx(ctx, b.store, func(q *storedb.Queries, ops *opLog) error {
+	return inSQLTx(ctx, b.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
 		row, err := ownedBlog(ctx, q, s, id)
 		if err != nil {
 			return err
@@ -576,6 +578,10 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		if nameErr != nil || name.String() != row.Name {
 			return &Invalid{Field: FieldBlogName, Reason: Mismatch}
 		}
+		now := b.clock()
+		if err := departBlog(ctx, tx, q, b.jobs, blog.ID(row.ID), now); err != nil {
+			return err
+		}
 		switch n, err := q.DeleteBlog(ctx, row.ID); {
 		case err != nil:
 			return fmt.Errorf("the blog cannot be deleted from the database: %w", err)
@@ -590,7 +596,7 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		}
 		// The blog leaves the reader and the sitemap, which no post's time
 		// left there shows.
-		if err := siteChanged(ctx, q, b.clock()); err != nil {
+		if err := siteChanged(ctx, q, now); err != nil {
 			return err
 		}
 		log, public, owner := b.log, row.PublicID, acct.PublicID.String()

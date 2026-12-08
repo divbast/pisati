@@ -26,6 +26,7 @@ import (
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/throttle"
 )
@@ -1164,7 +1165,10 @@ func TestModifiedNeverMovesBack(t *testing.T) {
 	}, bw.blog.Name)
 
 	was := modified(t, bw.blog.Name)
-	pw, err := app.NewPublishWorker(w.s, w.renderer, time.Now, slog.New(slog.DiscardHandler))
+	pw, err := app.NewPublishWorker(app.PublishDeps{
+		Store: w.s, Renderer: w.renderer, Jobs: jobs.Running{}, Base: baseURL(t, httpsBase), Clock: time.Now,
+		Log: slog.New(slog.DiscardHandler),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

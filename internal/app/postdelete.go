@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	"github.com/divbast/pisati/internal/core/account"
@@ -14,17 +15,25 @@ import (
 
 // Delete deletes the post id of the account of s, at once, in one write
 // transaction: the post, and with it, by the database's cascades, its
-// revisions, its working render, its slugs, its tags, its share link and
-// its search documents; a published one changes its blog's pages, so it
-// records that the blog changed.
+// revisions, its working render, its slugs, its tags, its share link, its
+// search documents and the likes and boosts of it; a published one
+// changes its blog's pages, so it records that the blog changed. A post
+// on the fediverse sends the Delete of its object, queued before the
+// post goes, so that its inboxes, those of the accounts it mentions and
+// of those that liked or boosted it among them, are copied while they
+// are there; its Create and Update that wait go.
 // It returns ownedPost's errors.
 func (p *Posts) Delete(ctx context.Context, s Session, id account.PublicID) error {
 	if err := p.Made(); err != nil {
 		return err
 	}
-	return inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
+	return inSQLTx(ctx, p.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
 		row, err := ownedPost(ctx, q, s, id)
 		if err != nil {
+			return err
+		}
+		now := p.clock()
+		if err := p.send.withdraw(ctx, tx, q, post.ID(row.ID), now); err != nil {
 			return err
 		}
 		switch n, err := q.DeletePost(ctx, row.ID); {
@@ -36,6 +45,6 @@ func (p *Posts) Delete(ctx context.Context, s Session, id account.PublicID) erro
 		if row.State != post.StateName(post.Published{}) {
 			return nil
 		}
-		return blogsChanged(ctx, q, p.clock(), row.BlogID)
+		return blogsChanged(ctx, q, now, row.BlogID)
 	})
 }

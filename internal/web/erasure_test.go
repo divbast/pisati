@@ -52,7 +52,7 @@ var siteTables = map[string]string{
 	"federation_domains":  "the servers the operator blocks or allows",
 	"remote_actors":       "the accounts of other servers the site has heard of, which no account owns",
 	"remote_hosts":        "what is known of the servers the site sends to",
-	"local_actors":        "the accounts that sign: a blog's deletion keeps its row, with the blog gone, for its address",
+	"local_actors":        "the accounts that sign: a deleted blog's that has signed keeps its row, with the blog gone, for its address",
 }
 
 // isIndexTable reports whether name is a full-text index over

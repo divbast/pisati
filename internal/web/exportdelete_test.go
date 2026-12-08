@@ -651,15 +651,18 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 				t.Errorf("the deletion changed site_settings beyond its changed_at:\n%v\nwant:\n%v", now, was)
 			}
 		case name == "local_actors":
-			// The actor of alice's blog stays, for its address, with no blog.
+			// The actor of alice's blog never signed, so it leaves nothing:
+			// no address of it was ever handed out with a key.
 			blogs := valuesOf("blogs", "id")
 			var want []string
 			for _, r := range before[name] {
-				kept := maps.Clone(r)
-				if slices.ContainsFunc(blogs, func(v any) bool { return v == kept["blog_id"] }) {
-					kept["blog_id"] = nil
+				if slices.ContainsFunc(blogs, func(v any) bool { return v == r["blog_id"] }) {
+					if r["public_key"] != nil {
+						t.Fatalf("an actor of alice's holds a key, which this case does not cover: %v", r)
+					}
+					continue
 				}
-				want = append(want, kept.key())
+				want = append(want, r.key())
 			}
 			got := make([]string, 0, len(after))
 			for _, r := range after {

@@ -318,7 +318,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.posts, err = app.NewPosts(app.PostsDeps{
 		Store: o.store, Renderer: p.renderer, Blogs: p.blogs, Shares: p.shares, Jobs: queuedJobs{}, Clock: o.clock,
-		Rand: rand.Reader,
+		Rand: rand.Reader, Base: base,
 	}); err != nil {
 		t.Fatalf("NewPosts: %v", err)
 	}

@@ -51,7 +51,7 @@ func (w *postWorld) newPosts(t *testing.T, j app.Jobs) *app.Posts {
 		t.Fatalf("NewShares: %v", err)
 	}
 	p, err := app.NewPosts(app.PostsDeps{
-		Store: w.s, Renderer: w.renderer, Blogs: w.blogs, Shares: shares, Jobs: j, Clock: w.now, Rand: rand.Reader,
+		Store: w.s, Renderer: w.renderer, Blogs: w.blogs, Shares: shares, Jobs: j, Clock: w.now, Rand: rand.Reader, Base: baseURL(t, httpsBase),
 	})
 	if err != nil {
 		t.Fatalf("NewPosts: %v", err)

@@ -696,7 +696,8 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 
 // newJobs returns the jobs Client of the database db: River, running
 // the re-encryption of every field Pisati seals with keyring, and, with
-// renderer, the jobs a post's change queues (addPostWorkers), reading h's
+// renderer, the jobs a post's change queues (addPostWorkers), whose
+// activities name their objects at base, the site's address, reading h's
 // clock and random source, logging to log, and stopping within serve's
 // deadline. Every command that queues a job builds its Client here, with
 // the real workers, as a Client queues only the kinds it has a worker
@@ -706,8 +707,8 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 // made, as serve's fan-out and delivery workers (newDeliveryWorkers); a
 // command passes nil when it queues none of their jobs. It queues jobs
 // only until Run is called, as pisati keys rotate's does.
-func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h Host, log *slog.Logger,
-	register func(*river.Workers) error,
+func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, base config.BaseURL, h Host,
+	log *slog.Logger, register func(*river.Workers) error,
 ) (*jobs.Client, error) {
 	reencrypt, err := crypto.NewReencrypter(keyring, app.SealedFields()...)
 	if err != nil {
@@ -719,7 +720,7 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h
 			"bug in Pisati")
 	}
 	if renderer != nil {
-		if err := addPostWorkers(workers, db, renderer, h, log); err != nil {
+		if err := addPostWorkers(workers, db, renderer, base, h, log); err != nil {
 			return nil, err
 		}
 	}
@@ -736,9 +737,14 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h
 // addPostWorkers registers with workers the workers of the jobs a post's
 // change queues, each of which takes its text with renderer: those that
 // publish scheduled posts, draw posts again, index a post's working copy
-// and write every post's search documents again.
-func addPostWorkers(workers *river.Workers, db *store.Store, renderer *app.Renderer, h Host, log *slog.Logger) error {
-	publish, err := app.NewPublishWorker(db, renderer, h.Clock, log)
+// and write every post's search documents again. A publication's
+// activities name their objects at base.
+func addPostWorkers(workers *river.Workers, db *store.Store, renderer *app.Renderer, base config.BaseURL, h Host,
+	log *slog.Logger,
+) error {
+	publish, err := app.NewPublishWorker(app.PublishDeps{
+		Store: db, Renderer: renderer, Jobs: jobs.Running{}, Base: base, Clock: h.Clock, Log: log,
+	})
 	if err != nil {
 		return err
 	}
@@ -768,6 +774,63 @@ func addPostWorkers(workers *river.Workers, db *store.Store, renderer *app.Rende
 		}
 	}
 	return nil
+}
+
+// senders is what the workers that send activities are built from, and
+// what serve uses of it too: the password hasher, the unlocks of password
+// blogs, the reading of posts, the federation of actors, and register,
+// which registers the workers that fan activities out, deliver them and
+// announce the actors, before a jobs Client is made.
+type senders struct {
+	hasher   *app.Hasher
+	unlocks  *app.Unlocks
+	reading  *app.Reading
+	fed      *app.Federation
+	register func(*river.Workers) error
+}
+
+// newSenders builds the senders of the database db, whose sealed fields
+// keyring opens, drawing with renderer, as of started: serve's, and those
+// of every command that may queue an activity, as a Client refuses to
+// queue a job whose kind has no worker.
+func newSenders(ctx context.Context, db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, cfg config.Config,
+	h Host, log *slog.Logger, started time.Time,
+) (senders, error) {
+	// The pepper every password is hashed under, made on the first start.
+	// The hasher makes its decoy under it now, one hash's time, so that
+	// the first sign-in of a name no account has costs what every later one
+	// does.
+	pepper, err := app.LoadPepper(ctx, db, keyring, h.Rand)
+	if err != nil {
+		return senders{}, err
+	}
+	hasher, err := app.NewHasher(ctx, pepper, h.Rand)
+	if err != nil {
+		return senders{}, err
+	}
+	unlocks, err := newUnlocks(db, hasher, log, h)
+	if err != nil {
+		return senders{}, err
+	}
+	reading, err := app.NewReading(app.ReadingDeps{
+		Store: db, Renderer: renderer, Unlocks: unlocks, Zones: time.LoadLocation, Started: started,
+	})
+	if err != nil {
+		return senders{}, err
+	}
+	fed, err := app.NewFederation(app.FederationDeps{
+		Store: db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode,
+	})
+	if err != nil {
+		return senders{}, err
+	}
+	// They send nothing while federation is off: every delivery is
+	// dropped as it runs.
+	register, err := newDeliveryWorkers(db, fed, reading, cfg, h, log)
+	if err != nil {
+		return senders{}, err
+	}
+	return senders{hasher: hasher, unlocks: unlocks, reading: reading, fed: fed, register: register}, nil
 }
 
 // newUnlocks returns the unlocks of the password blogs in db, their

@@ -210,6 +210,25 @@ WHERE id IN (
     SELECT r.post_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id WHERE a.iri = sqlc.arg(actor_iri)
 );
 
+-- name: PostFederationState :one
+-- PostFederationState returns what federation knows of the post id at one
+-- moment: its kind, its state, its slug and the number of its object; its
+-- blog, with what decides whether the blog is on the fediverse, the blog's
+-- visibility and the state of the account that writes it; and the ID of
+-- its public revision, 0 for none. No row for a post that is gone.
+SELECT p.id, p.public_id, p.kind, p.state, p.slug, p.object_number, b.id AS blog_id, b.public_id AS blog_public_id,
+    b.visibility, u.state AS writer_state,
+    CAST(coalesce((SELECT r.id FROM revisions AS r WHERE r.post_id = p.id AND r.role = 'public'), 0) AS INTEGER)
+        AS public_revision
+FROM posts AS p JOIN blogs AS b ON b.id = p.blog_id JOIN users AS u ON u.id = b.user_id
+WHERE p.id = ?;
+
+-- name: DeleteReactionsOfPostUpTo :execrows
+-- DeleteReactionsOfPostUpTo deletes the likes and boosts of the objects of
+-- the post post_id numbered number or less, as the post stops being one of
+-- them, and returns how many it deleted.
+DELETE FROM reactions WHERE post_id = ? AND number <= ?;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.
