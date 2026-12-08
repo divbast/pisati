@@ -82,7 +82,7 @@ func recordDisallowed(ctx context.Context, log *slog.Logger, d federation.Domain
 // The lines the commands tell the operator, as the approved table words
 // them.
 const (
-	blockedLine   = "%s is blocked, with every server under it. Its %s, and its likes and boosts, were removed.\n"
+	blockedLine   = "%s is blocked, with every server under it. Its %d follower(s), and its likes and boosts, were removed.\n"
 	unblockedLine = "%s is no longer blocked.\n"
 	allowedLine   = "%s is on the allow-list. It is used while federation-mode is allow-list.\n"
 	disallowLine  = "%s is off the allow-list.\n"
@@ -128,7 +128,7 @@ func (c federationBlockCmd) Run(ctx context.Context, h Host) error {
 			return fullRefusal(err)
 		}
 		st.log.InfoContext(ctx, serverBlocked, "domain", d.String(), "followers", removed)
-		_, err = fmt.Fprintf(h.Stdout, blockedLine, d, plural(removed, "follower"))
+		_, err = fmt.Fprintf(h.Stdout, blockedLine, d, removed)
 		return err
 	})
 }
