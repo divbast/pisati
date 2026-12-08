@@ -151,7 +151,7 @@ func TestFederationStatusAndKeys(t *testing.T) {
 	alice := makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
 	blog := addBlog(t, s, alice, "public")
 	addFollower(t, s, blog, "keep.example", "example.keep.")
-	execIn(t, s.state, `INSERT INTO remote_hosts (host, failing_since) VALUES ('dead.example', 1)`)
+	execIn(t, s.state, `INSERT INTO remote_hosts (host, failing_since, last_failed_at) VALUES ('dead.example', 1, 1)`)
 	// The blog is public, but federation is off: none is on the fediverse.
 	r := s.mustRun(t, "federation", "status")
 	if !strings.HasPrefix(r.stdout, starterFederation+"blogs on the fediverse: 0\nfollowers: 1\nfollower servers: 1\n"+

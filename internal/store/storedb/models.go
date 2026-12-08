@@ -318,6 +318,7 @@ type RemoteActor struct {
 type RemoteHost struct {
 	Host         string
 	FailingSince sql.NullInt64
+	LastFailedAt sql.NullInt64
 	DeliveredAt  sql.NullInt64
 }
 

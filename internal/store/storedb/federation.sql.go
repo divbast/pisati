@@ -552,12 +552,14 @@ func (q *Queries) FederationSettings(ctx context.Context) (FederationSettingsRow
 }
 
 const hostsFailingSince = `-- name: HostsFailingSince :many
-SELECT host, failing_since FROM remote_hosts WHERE failing_since < ?1
-ORDER BY failing_since, host LIMIT ?2
+SELECT host, failing_since FROM remote_hosts
+WHERE failing_since < ?1 AND last_failed_at - failing_since >= ?2
+ORDER BY failing_since, host LIMIT ?3
 `
 
 type HostsFailingSinceParams struct {
 	FailingBefore sql.NullInt64
+	FailingFor    sql.NullInt64
 	Max           int64
 }
 
@@ -567,11 +569,12 @@ type HostsFailingSinceRow struct {
 }
 
 // HostsFailingSince returns the servers whose deliveries have been failing
-// since before failing_before, the longest first, at most limit of them.
-// A caller that dealt with a server deletes its row, so that the next call
-// returns the next.
+// since before failing_before and still failed failing_for or more after
+// they began, the longest first, at most max of them. A server that failed
+// for less and was sent nothing since is not returned. A caller that dealt
+// with a server deletes its row, so that the next call returns the next.
 func (q *Queries) HostsFailingSince(ctx context.Context, arg HostsFailingSinceParams) ([]HostsFailingSinceRow, error) {
-	rows, err := q.db.QueryContext(ctx, hostsFailingSince, arg.FailingBefore, arg.Max)
+	rows, err := q.db.QueryContext(ctx, hostsFailingSince, arg.FailingBefore, arg.FailingFor, arg.Max)
 	if err != nil {
 		return nil, err
 	}
@@ -829,7 +832,7 @@ func (q *Queries) PostMentionTargets(ctx context.Context, postID int64) ([]PostM
 
 const recordDelivered = `-- name: RecordDelivered :exec
 INSERT INTO remote_hosts (host, delivered_at) VALUES (?, ?)
-ON CONFLICT (host) DO UPDATE SET failing_since = NULL, delivered_at = excluded.delivered_at
+ON CONFLICT (host) DO UPDATE SET failing_since = NULL, last_failed_at = NULL, delivered_at = excluded.delivered_at
 `
 
 type RecordDeliveredParams struct {
@@ -845,19 +848,22 @@ func (q *Queries) RecordDelivered(ctx context.Context, arg RecordDeliveredParams
 }
 
 const recordFailed = `-- name: RecordFailed :exec
-INSERT INTO remote_hosts (host, failing_since) VALUES (?, ?)
-ON CONFLICT (host) DO UPDATE SET failing_since = coalesce(remote_hosts.failing_since, excluded.failing_since)
+INSERT INTO remote_hosts (host, failing_since, last_failed_at) VALUES (?1, ?2, ?2)
+ON CONFLICT (host) DO UPDATE SET
+    failing_since = coalesce(remote_hosts.failing_since, excluded.failing_since),
+    last_failed_at = max(coalesce(remote_hosts.last_failed_at, excluded.last_failed_at), excluded.last_failed_at)
 `
 
 type RecordFailedParams struct {
-	Host         string
-	FailingSince sql.NullInt64
+	Host     string
+	FailedAt sql.NullInt64
 }
 
 // RecordFailed records that a delivery to the server host failed at
-// failing_since, which keeps the time of the first failure of those since.
+// failed_at: failing_since keeps the time of the first failure since the
+// last delivery that arrived, and last_failed_at becomes failed_at.
 func (q *Queries) RecordFailed(ctx context.Context, arg RecordFailedParams) error {
-	_, err := q.db.ExecContext(ctx, recordFailed, arg.Host, arg.FailingSince)
+	_, err := q.db.ExecContext(ctx, recordFailed, arg.Host, arg.FailedAt)
 	return err
 }
 
@@ -1038,16 +1044,21 @@ func (q *Queries) RemoteActorIDsOfDomain(ctx context.Context, arg RemoteActorIDs
 }
 
 const remoteHost = `-- name: RemoteHost :one
-SELECT host, failing_since, delivered_at FROM remote_hosts WHERE host = ?
+SELECT host, failing_since, last_failed_at, delivered_at FROM remote_hosts WHERE host = ?
 `
 
 // RemoteHost returns what is known of the server host: since when its
-// deliveries have been failing and when one last arrived, no row when
-// nothing is.
+// deliveries have been failing, when one last failed and when one last
+// arrived, no row when nothing is.
 func (q *Queries) RemoteHost(ctx context.Context, host string) (RemoteHost, error) {
 	row := q.db.QueryRowContext(ctx, remoteHost, host)
 	var i RemoteHost
-	err := row.Scan(&i.Host, &i.FailingSince, &i.DeliveredAt)
+	err := row.Scan(
+		&i.Host,
+		&i.FailingSince,
+		&i.LastFailedAt,
+		&i.DeliveredAt,
+	)
 	return i, err
 }
 

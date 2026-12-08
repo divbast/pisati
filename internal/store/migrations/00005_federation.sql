@@ -99,11 +99,15 @@ CREATE INDEX remote_actors_by_host_key ON remote_actors (host_key);
 CREATE INDEX remote_actors_by_used ON remote_actors (used_at);
 
 -- What Pisati knows of a server it sends to: since when its deliveries
--- have been failing, NULL when they are not, and when one last arrived.
+-- have been failing and when one last failed, both NULL when they are
+-- not failing, and when one last arrived.
 CREATE TABLE remote_hosts (
     host TEXT PRIMARY KEY CHECK (length(host) BETWEEN 1 AND 253),
     failing_since INTEGER,
-    delivered_at INTEGER
+    last_failed_at INTEGER,
+    delivered_at INTEGER,
+    CHECK ((failing_since IS NULL) = (last_failed_at IS NULL)),
+    CHECK (last_failed_at >= failing_since)
 ) STRICT, WITHOUT ROWID;
 
 -- For the servers whose deliveries have been failing the longest.

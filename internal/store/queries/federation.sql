@@ -200,28 +200,33 @@ DELETE FROM remote_actors WHERE id IN (
 
 -- name: RemoteHost :one
 -- RemoteHost returns what is known of the server host: since when its
--- deliveries have been failing and when one last arrived, no row when
--- nothing is.
-SELECT host, failing_since, delivered_at FROM remote_hosts WHERE host = ?;
+-- deliveries have been failing, when one last failed and when one last
+-- arrived, no row when nothing is.
+SELECT host, failing_since, last_failed_at, delivered_at FROM remote_hosts WHERE host = ?;
 
 -- name: RecordDelivered :exec
 -- RecordDelivered records that a delivery to the server host arrived at
 -- delivered_at, and that it is no longer failing.
 INSERT INTO remote_hosts (host, delivered_at) VALUES (?, ?)
-ON CONFLICT (host) DO UPDATE SET failing_since = NULL, delivered_at = excluded.delivered_at;
+ON CONFLICT (host) DO UPDATE SET failing_since = NULL, last_failed_at = NULL, delivered_at = excluded.delivered_at;
 
 -- name: RecordFailed :exec
 -- RecordFailed records that a delivery to the server host failed at
--- failing_since, which keeps the time of the first failure of those since.
-INSERT INTO remote_hosts (host, failing_since) VALUES (?, ?)
-ON CONFLICT (host) DO UPDATE SET failing_since = coalesce(remote_hosts.failing_since, excluded.failing_since);
+-- failed_at: failing_since keeps the time of the first failure since the
+-- last delivery that arrived, and last_failed_at becomes failed_at.
+INSERT INTO remote_hosts (host, failing_since, last_failed_at) VALUES (sqlc.arg(host), sqlc.arg(failed_at), sqlc.arg(failed_at))
+ON CONFLICT (host) DO UPDATE SET
+    failing_since = coalesce(remote_hosts.failing_since, excluded.failing_since),
+    last_failed_at = max(coalesce(remote_hosts.last_failed_at, excluded.last_failed_at), excluded.last_failed_at);
 
 -- name: HostsFailingSince :many
 -- HostsFailingSince returns the servers whose deliveries have been failing
--- since before failing_before, the longest first, at most limit of them.
--- A caller that dealt with a server deletes its row, so that the next call
--- returns the next.
-SELECT host, failing_since FROM remote_hosts WHERE failing_since < sqlc.arg(failing_before)
+-- since before failing_before and still failed failing_for or more after
+-- they began, the longest first, at most max of them. A server that failed
+-- for less and was sent nothing since is not returned. A caller that dealt
+-- with a server deletes its row, so that the next call returns the next.
+SELECT host, failing_since FROM remote_hosts
+WHERE failing_since < sqlc.arg(failing_before) AND last_failed_at - failing_since >= sqlc.arg(failing_for)
 ORDER BY failing_since, host LIMIT sqlc.arg(max);
 
 -- name: DeleteRemoteHost :execrows

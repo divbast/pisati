@@ -13,6 +13,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -758,7 +759,7 @@ func TestDeadHostLosesFollowersOnce(t *testing.T) {
 	for host, since := range map[string]time.Time{
 		"dead.example": now.Add(-federation.DeadAfter), "ill.example": now.Add(-federation.DeadAfter + time.Minute),
 	} {
-		exec(t, w.s, `INSERT INTO remote_hosts (host, failing_since) VALUES (?, ?)`, host, since.UnixMilli())
+		exec(t, w.s, `INSERT INTO remote_hosts (host, failing_since, last_failed_at) VALUES (?, ?, ?)`, host, since.UnixMilli(), now.UnixMilli())
 	}
 	n, err := w.sender.SweepDeadHosts(t.Context())
 	if err != nil || n != 2 {
@@ -781,6 +782,83 @@ func TestDeadHostLosesFollowersOnce(t *testing.T) {
 		t.Errorf("logged %d times, want once", len(recs))
 	}
 }
+
+// TestRecoveredHostKeepsFollowers: a server loses its followers only when
+// its deliveries are still failing 7 days after they began. One that
+// failed for 2 days and was sent nothing more, and one that failed for 2
+// days and then took a delivery, keep theirs on day 8; one that failed
+// from day 0 to day 7 loses them, and the warning names its host alone.
+func TestRecoveredHostKeepsFollowers(t *testing.T) {
+	w := newDelivWorld(t)
+	inBubbleWith(t, func(t *testing.T) {
+		w.rig(t, nil, "silent.example", "back.example", "dead.example")
+		by := map[string]*fedtest.Account{}
+		for _, h := range []string{"silent.example", "back.example", "dead.example"} {
+			by[h] = w.follower(t, h, "f", ownInbox)
+			by[h].InboxStatus(http.StatusServiceUnavailable)
+		}
+		of := map[string]app.DeliverArgs{}
+		for _, d := range w.fanOut(t, w.queue(t, w.createEntry(t))) {
+			var host string
+			if err := w.s.DB().QueryRowContext(t.Context(), `SELECT host FROM outbox_inboxes WHERE id = ?`, d.Inbox).Scan(&host); err != nil {
+				t.Fatal(err)
+			}
+			of[host] = d
+		}
+		attempt := 0
+		failing := map[string]bool{"silent.example": true, "back.example": true, "dead.example": true}
+		tryAll := func(hosts ...string) {
+			attempt++
+			for _, h := range hosts {
+				err := w.try(t, of[h], attempt, 100)
+				if failing[h] {
+					wantRetried(t, h+"'s failing delivery", err)
+				} else if err != nil {
+					t.Fatalf("the delivery to %s = %v, want it arrived", h, err)
+				}
+			}
+		}
+		// Days 0 to 2: every server fails.
+		for range 3 {
+			tryAll("silent.example", "back.example", "dead.example")
+			time.Sleep(24 * time.Hour)
+		}
+		// Day 3: back.example takes a delivery; dead.example still fails.
+		by["back.example"].InboxStatus(0)
+		failing["back.example"] = false
+		tryAll("back.example", "dead.example")
+		if n := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE host = 'back.example'`); n != 0 {
+			t.Fatalf("%d deliveries left for back.example, want the one that arrived gone", n)
+		}
+		// Days 4 to 7: dead.example still fails, once a day.
+		for range 4 {
+			time.Sleep(24 * time.Hour)
+			tryAll("dead.example")
+		}
+		time.Sleep(24 * time.Hour)
+		n, err := w.sender.SweepDeadHosts(t.Context())
+		if err != nil || n != 1 {
+			t.Fatalf("SweepDeadHosts on day 8 = %d, %v, want dead.example's 1 follower", n, err)
+		}
+		for h, want := range map[string]int{"silent.example": 1, "back.example": 1, "dead.example": 0} {
+			if got := w.count(t, `SELECT count(*) FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id WHERE a.host = ?`, h); got != want {
+				t.Errorf("%s has %d followers left, want %d", h, got, want)
+			}
+		}
+		recs := logRecords(t, w.logs, deadHostMsgText)
+		if len(recs) != 1 || recs[0]["host"] != "dead.example" || recs[0]["level"] != "WARN" {
+			t.Fatalf("logged %v, want one warning naming dead.example", recs)
+		}
+		for k, v := range recs[0] {
+			if s, ok := v.(string); ok && strings.Contains(s, "/users/") {
+				t.Errorf("the warning's %s names an account: %q", k, s)
+			}
+		}
+	})
+}
+
+// deadHostMsgText is the warning a dead server's sweep logs.
+const deadHostMsgText = "a server whose deliveries failed for 7 days lost its followers"
 
 // TestUnusedRemoteAccountsAreSwept: an account no row names, last used 30
 // days ago, is deleted; one used since, and a follower, stay.

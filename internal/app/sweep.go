@@ -189,7 +189,10 @@ const deadHostMsg = "a server whose deliveries failed for 7 days lost its follow
 // have been failing for federation.DeadAfter, with the deliveries still
 // waiting for it, and forgets the server, one write transaction for each,
 // so that it loses them once: a server that fails again is counted from
-// its next failure. Each is logged once, at warning, with its host and how
+// its next failure. A server's deliveries have failed for DeadAfter only
+// when one still failed DeadAfter or more after the first of them, with
+// none arriving between: one that failed for less and was sent nothing
+// since keeps its followers. Each is logged once, at warning, with its host and how
 // many followers it lost. It returns how many followers it removed.
 func (f *Federation) SweepDeadHosts(ctx context.Context) (int, error) {
 	if err := f.Made(); err != nil {
@@ -198,7 +201,9 @@ func (f *Federation) SweepDeadHosts(ctx context.Context) (int, error) {
 	removed := 0
 	for {
 		before := sql.NullInt64{Int64: f.clock().Add(-federation.DeadAfter).UnixMilli() + 1, Valid: true}
-		hosts, err := f.store.Queries().HostsFailingSince(ctx, storedb.HostsFailingSinceParams{FailingBefore: before, Max: rowBatch})
+		hosts, err := f.store.Queries().HostsFailingSince(ctx, storedb.HostsFailingSinceParams{
+			FailingBefore: before, FailingFor: sql.NullInt64{Int64: federation.DeadAfter.Milliseconds(), Valid: true}, Max: rowBatch,
+		})
 		if err != nil {
 			return removed, fmt.Errorf("the failing servers cannot be read from the database: %w", err)
 		}

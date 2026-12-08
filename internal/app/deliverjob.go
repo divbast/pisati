@@ -396,7 +396,7 @@ func (w *DeliverWorker) recordDelivered(ctx context.Context, host string) error 
 func (w *DeliverWorker) recordFailed(ctx context.Context, host string) error {
 	now := sql.NullInt64{Int64: w.clock().UnixMilli(), Valid: true}
 	return w.recordHealth(ctx, host, func(q *storedb.Queries) error {
-		return q.RecordFailed(ctx, storedb.RecordFailedParams{Host: host, FailingSince: now})
+		return q.RecordFailed(ctx, storedb.RecordFailedParams{Host: host, FailedAt: now})
 	})
 }
 

@@ -838,19 +838,23 @@ func TestFederationQueries(t *testing.T) {
 
 	t.Run("a server's failures are told from their first, and its followers go with it", func(t *testing.T) {
 		for _, at := range []int64{10, 20} {
-			if err := q.RecordFailed(t.Context(), storedb.RecordFailedParams{Host: "dead.example", FailingSince: num(at)}); err != nil {
+			if err := q.RecordFailed(t.Context(), storedb.RecordFailedParams{Host: "dead.example", FailedAt: num(at)}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Int64 != 10 {
-			t.Errorf("RemoteHost = %+v, %v; want failing since the first failure, 10", h, err)
+		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Int64 != 10 || h.LastFailedAt.Int64 != 20 {
+			t.Errorf("RemoteHost = %+v, %v; want failing since the first failure, 10, and last at 20", h, err)
 		}
-		if err := q.RecordFailed(t.Context(), storedb.RecordFailedParams{Host: "late.example", FailingSince: num(30)}); err != nil {
+		if err := q.RecordFailed(t.Context(), storedb.RecordFailedParams{Host: "late.example", FailedAt: num(30)}); err != nil {
 			t.Fatal(err)
 		}
-		hosts, err := q.HostsFailingSince(t.Context(), storedb.HostsFailingSinceParams{FailingBefore: num(25), Max: 5})
+		hosts, err := q.HostsFailingSince(t.Context(), storedb.HostsFailingSinceParams{FailingBefore: num(25), FailingFor: num(10), Max: 5})
 		if err != nil || len(hosts) != 1 || hosts[0].Host != "dead.example" {
 			t.Errorf("HostsFailingSince = %+v, %v; want dead.example alone", hosts, err)
+		}
+		// dead.example last failed 10 after its first failure: not 11.
+		if hosts, err := q.HostsFailingSince(t.Context(), storedb.HostsFailingSinceParams{FailingBefore: num(25), FailingFor: num(11), Max: 5}); err != nil || len(hosts) != 0 {
+			t.Errorf("HostsFailingSince for 11 = %+v, %v; want none", hosts, err)
 		}
 		if failing, err := q.FailingHosts(t.Context(), 5); err != nil || len(failing) != 2 || failing[0].Host != "dead.example" {
 			t.Errorf("FailingHosts = %+v, %v; want both, the longest first", failing, err)
@@ -858,7 +862,7 @@ func TestFederationQueries(t *testing.T) {
 		if err := q.RecordDelivered(t.Context(), storedb.RecordDeliveredParams{Host: "dead.example", DeliveredAt: num(60)}); err != nil {
 			t.Fatal(err)
 		}
-		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Valid || h.DeliveredAt.Int64 != 60 {
+		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Valid || h.LastFailedAt.Valid || h.DeliveredAt.Int64 != 60 {
 			t.Errorf("RemoteHost after a delivery = %+v, %v; want it no longer failing", h, err)
 		}
 		if n, err := q.DeleteRemoteHost(t.Context(), "late.example"); err != nil || n != 1 {
