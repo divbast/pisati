@@ -316,10 +316,11 @@ type RemoteActor struct {
 }
 
 type RemoteHost struct {
-	Host         string
-	FailingSince sql.NullInt64
-	LastFailedAt sql.NullInt64
-	DeliveredAt  sql.NullInt64
+	Host          string
+	FailingSince  sql.NullInt64
+	FailingDays   sql.NullInt64
+	LastFailedDay sql.NullInt64
+	DeliveredAt   sql.NullInt64
 }
 
 type Revision struct {

@@ -836,37 +836,55 @@ func TestFederationQueries(t *testing.T) {
 		}
 	})
 
-	t.Run("a server's failures are told from their first, and its followers go with it", func(t *testing.T) {
-		for _, at := range []int64{10, 20} {
-			if err := q.RecordFailed(t.Context(), storedb.RecordFailedParams{Host: "dead.example", FailedAt: num(at)}); err != nil {
+	t.Run("a server's failing days are counted once each, and a delivery starts them again", func(t *testing.T) {
+		fail := func(host string, at, day int64) {
+			t.Helper()
+			if err := q.RecordFailed(t.Context(), storedb.RecordFailedParams{Host: host, FailedAt: num(at), FailedDay: num(day)}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Int64 != 10 || h.LastFailedAt.Int64 != 20 {
-			t.Errorf("RemoteHost = %+v, %v; want failing since the first failure, 10, and last at 20", h, err)
+		// Three failures on day 1, one on day 3, and one late, on day 2.
+		for _, f := range [][2]int64{{10, 1}, {20, 1}, {30, 1}, {40, 3}, {50, 2}} {
+			fail("dead.example", f[0], f[1])
 		}
-		if err := q.RecordFailed(t.Context(), storedb.RecordFailedParams{Host: "late.example", FailedAt: num(30)}); err != nil {
-			t.Fatal(err)
+		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Int64 != 10 ||
+			h.FailingDays.Int64 != 2 || h.LastFailedDay.Int64 != 3 {
+			t.Errorf("RemoteHost = %+v, %v; want failing since 10, on 2 days, the last day 3", h, err)
 		}
-		hosts, err := q.HostsFailingSince(t.Context(), storedb.HostsFailingSinceParams{FailingBefore: num(25), FailingFor: num(10), Max: 5})
-		if err != nil || len(hosts) != 1 || hosts[0].Host != "dead.example" {
-			t.Errorf("HostsFailingSince = %+v, %v; want dead.example alone", hosts, err)
+		fail("late.example", 60, 4)
+		dead := func(days int64) []string {
+			t.Helper()
+			hosts, err := q.DeadHosts(t.Context(), storedb.DeadHostsParams{Days: num(days), Max: 5})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return hosts
 		}
-		// dead.example last failed 10 after its first failure: not 11.
-		if hosts, err := q.HostsFailingSince(t.Context(), storedb.HostsFailingSinceParams{FailingBefore: num(25), FailingFor: num(11), Max: 5}); err != nil || len(hosts) != 0 {
-			t.Errorf("HostsFailingSince for 11 = %+v, %v; want none", hosts, err)
+		if got := dead(2); !slices.Equal(got, []string{"dead.example"}) {
+			t.Errorf("DeadHosts of 2 days = %v, want dead.example alone", got)
+		}
+		if got := dead(3); len(got) != 0 {
+			t.Errorf("DeadHosts of 3 days = %v, want none", got)
 		}
 		if failing, err := q.FailingHosts(t.Context(), 5); err != nil || len(failing) != 2 || failing[0].Host != "dead.example" {
 			t.Errorf("FailingHosts = %+v, %v; want both, the longest first", failing, err)
 		}
-		if err := q.RecordDelivered(t.Context(), storedb.RecordDeliveredParams{Host: "dead.example", DeliveredAt: num(60)}); err != nil {
+		if err := q.RecordDelivered(t.Context(), storedb.RecordDeliveredParams{Host: "dead.example", DeliveredAt: num(70)}); err != nil {
 			t.Fatal(err)
 		}
-		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Valid || h.LastFailedAt.Valid || h.DeliveredAt.Int64 != 60 {
+		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Valid || h.FailingDays.Valid ||
+			h.LastFailedDay.Valid || h.DeliveredAt.Int64 != 70 {
 			t.Errorf("RemoteHost after a delivery = %+v, %v; want it no longer failing", h, err)
 		}
-		if n, err := q.DeleteRemoteHost(t.Context(), "late.example"); err != nil || n != 1 {
-			t.Errorf("DeleteRemoteHost = %d, %v", n, err)
+		// Failing again on day 4 counts from one.
+		fail("dead.example", 80, 4)
+		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Int64 != 80 || h.FailingDays.Int64 != 1 {
+			t.Errorf("RemoteHost failing again = %+v, %v; want failing since 80, on 1 day", h, err)
+		}
+		for _, h := range []string{"dead.example", "late.example"} {
+			if n, err := q.DeleteRemoteHost(t.Context(), h); err != nil || n != 1 {
+				t.Errorf("DeleteRemoteHost(%s) = %d, %v", h, n, err)
+			}
 		}
 	})
 
@@ -931,7 +949,7 @@ func TestFederationQueryPlans(t *testing.T) {
 			"DeleteOutboxOfPost":        "outbox_by_post (post_id=?)",
 		},
 		"federation.sql": {
-			"HostsFailingSince":        "remote_hosts_by_failing",
+			"DeadHosts":                "remote_hosts_by_failing_days (failing_days>?)",
 			"FederationDomainsOfList":  "federation_domains_by_list (list=? AND domain>?)",
 			"DeleteUnusedRemoteActors": "remote_actors_by_used (used_at<?)",
 			"RemoteActorIDsOfDomain":   "remote_actors_by_host_key (host_key>? AND host_key<?)",

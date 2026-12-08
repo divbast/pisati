@@ -482,8 +482,8 @@ func TestStatus(t *testing.T) {
 	for _, id := range []int64{a1, a2, b} {
 		follow(t, w.s, alice.blog, id)
 	}
-	exec(t, w.s, `INSERT INTO remote_hosts (host, failing_since, last_failed_at) VALUES ('slow.example', 2000, 2000),
-		('old.example', 1000, 1000), ('fine.example', NULL, NULL)`)
+	exec(t, w.s, `INSERT INTO remote_hosts (host, failing_since, failing_days, last_failed_day) VALUES
+		('slow.example', 2000, 1, 0), ('old.example', 1000, 1, 0), ('fine.example', NULL, NULL, NULL)`)
 	exec(t, w.s, `INSERT INTO federation_domains (domain, list, added_at) VALUES ('x.example', 'block', 1),
 		('y.example', 'block', 1), ('z.example', 'allow', 1)`)
 	off, err := w.f.Status(ctx)
@@ -507,7 +507,7 @@ func TestStatus(t *testing.T) {
 		t.Errorf("Failing = %+v, want old.example then slow.example", got.Failing)
 	}
 	exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
-		INSERT INTO remote_hosts (host, failing_since, last_failed_at) SELECT 'h' || i || '.example', 5000 + i, 5000 + i FROM n`)
+		INSERT INTO remote_hosts (host, failing_since, failing_days, last_failed_day) SELECT 'h' || i || '.example', 5000 + i, 1, 0 FROM n`)
 	many, err := w.f.Status(ctx)
 	if err != nil || many.FailingTotal != 302 || len(many.Failing) != app.StatusHosts {
 		t.Errorf("Status with 302 failing = %d failing, %d named, %v; want 302 and %d named", many.FailingTotal,

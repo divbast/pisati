@@ -745,9 +745,9 @@ func TestQueueOutboxMakesTheActorRow(t *testing.T) {
 	}
 }
 
-// TestDeadHostLosesFollowersOnce: a server failing for 7 days loses its
-// followers and the deliveries waiting for it, logged once; one failing
-// for less keeps them; and the next sweep does nothing again.
+// TestDeadHostLosesFollowersOnce: a server whose deliveries failed on 7
+// days loses its followers and the deliveries waiting for it, logged once;
+// one that failed on 6 keeps them; and the next sweep does nothing again.
 func TestDeadHostLosesFollowersOnce(t *testing.T) {
 	w := newDelivWorld(t)
 	w.rig(t, nil, "dead.example", "ill.example")
@@ -755,11 +755,8 @@ func TestDeadHostLosesFollowersOnce(t *testing.T) {
 	w.follower(t, "dead.example", "b", ownInbox)
 	w.follower(t, "ill.example", "c", ownInbox)
 	_ = w.fanOut(t, w.queue(t, w.createEntry(t)))
-	now := w.clock()
-	for host, since := range map[string]time.Time{
-		"dead.example": now.Add(-federation.DeadAfter), "ill.example": now.Add(-federation.DeadAfter + time.Minute),
-	} {
-		exec(t, w.s, `INSERT INTO remote_hosts (host, failing_since, last_failed_at) VALUES (?, ?, ?)`, host, since.UnixMilli(), now.UnixMilli())
+	for host, days := range map[string]int{"dead.example": federation.DeadDays, "ill.example": federation.DeadDays - 1} {
+		exec(t, w.s, `INSERT INTO remote_hosts (host, failing_since, failing_days, last_failed_day) VALUES (?, 1, ?, 20)`, host, days)
 	}
 	n, err := w.sender.SweepDeadHosts(t.Context())
 	if err != nil || n != 2 {
@@ -771,83 +768,90 @@ func TestDeadHostLosesFollowersOnce(t *testing.T) {
 	if got := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE host = 'dead.example'`); got != 0 {
 		t.Errorf("%d deliveries left for the dead server", got)
 	}
-	recs := logRecords(t, w.logs, "a server whose deliveries failed for 7 days lost its followers")
+	recs := logRecords(t, w.logs, deadHostMsgText)
 	if len(recs) != 1 || recs[0]["host"] != "dead.example" || recs[0]["level"] != "WARN" {
 		t.Errorf("logged %v, want one warning naming dead.example", recs)
 	}
 	if n, err := w.sender.SweepDeadHosts(t.Context()); err != nil || n != 0 {
 		t.Errorf("a second sweep = %d, %v, want nothing", n, err)
 	}
-	if recs := logRecords(t, w.logs, "a server whose deliveries failed for 7 days lost its followers"); len(recs) != 1 {
+	if recs := logRecords(t, w.logs, deadHostMsgText); len(recs) != 1 {
 		t.Errorf("logged %d times, want once", len(recs))
 	}
 }
 
-// TestRecoveredHostKeepsFollowers: a server loses its followers only when
-// its deliveries are still failing 7 days after they began. One that
-// failed for 2 days and was sent nothing more, and one that failed for 2
-// days and then took a delivery, keep theirs on day 8; one that failed
-// from day 0 to day 7 loses them, and the warning names its host alone.
-func TestRecoveredHostKeepsFollowers(t *testing.T) {
+// TestDeadHostCountsFailingDays: a server loses its followers once its
+// deliveries have failed on 7 different UTC days with none arriving
+// between, however far apart those days are. One that failed on 6 days
+// keeps them; so does one that failed on 7 days with a delivery arriving
+// between them, and one that failed many times on a single day. The
+// warning names the server's host alone.
+func TestDeadHostCountsFailingDays(t *testing.T) {
 	w := newDelivWorld(t)
 	inBubbleWith(t, func(t *testing.T) {
-		w.rig(t, nil, "silent.example", "back.example", "dead.example")
-		by := map[string]*fedtest.Account{}
-		for _, h := range []string{"silent.example", "back.example", "dead.example"} {
-			by[h] = w.follower(t, h, "f", ownInbox)
-			by[h].InboxStatus(http.StatusServiceUnavailable)
+		hosts := []string{"seven.example", "six.example", "reset.example", "oneday.example"}
+		w.rig(t, nil, hosts...)
+		for _, h := range hosts {
+			w.follower(t, h, "f", ownInbox).InboxStatus(http.StatusServiceUnavailable)
 		}
+		// A second account on reset.example, whose inbox takes deliveries.
+		w.follower(t, "reset.example", "g", ownInbox)
 		of := map[string]app.DeliverArgs{}
 		for _, d := range w.fanOut(t, w.queue(t, w.createEntry(t))) {
-			var host string
-			if err := w.s.DB().QueryRowContext(t.Context(), `SELECT host FROM outbox_inboxes WHERE id = ?`, d.Inbox).Scan(&host); err != nil {
+			var inbox string
+			if err := w.s.DB().QueryRowContext(t.Context(), `SELECT inbox FROM outbox_inboxes WHERE id = ?`, d.Inbox).Scan(&inbox); err != nil {
 				t.Fatal(err)
 			}
-			of[host] = d
+			of[strings.Split(inbox, "/")[2]+"/"+strings.Split(inbox, "/")[4]] = d
 		}
 		attempt := 0
-		failing := map[string]bool{"silent.example": true, "back.example": true, "dead.example": true}
-		tryAll := func(hosts ...string) {
+		try := func(h string, arrives bool) {
+			t.Helper()
 			attempt++
-			for _, h := range hosts {
-				err := w.try(t, of[h], attempt, 100)
-				if failing[h] {
-					wantRetried(t, h+"'s failing delivery", err)
-				} else if err != nil {
-					t.Fatalf("the delivery to %s = %v, want it arrived", h, err)
-				}
+			err := w.try(t, of[h], attempt, 1000)
+			if !arrives {
+				wantRetried(t, h+"'s failing delivery", err)
+			} else if err != nil {
+				t.Fatalf("the delivery to %s = %v, want it arrived", h, err)
 			}
 		}
-		// Days 0 to 2: every server fails.
-		for range 3 {
-			tryAll("silent.example", "back.example", "dead.example")
-			time.Sleep(24 * time.Hour)
+		// The bubble's clock starts at midnight UTC. On each even day, from
+		// day 0 to day 12, deliveries fail; the odd days are quiet.
+		for d := range 13 {
+			if d > 0 {
+				time.Sleep(24 * time.Hour)
+			}
+			if d%2 != 0 {
+				continue
+			}
+			try("seven.example/f", false)
+			if d < 12 {
+				try("six.example/f", false)
+			}
+			if d == 6 {
+				// A delivery to reset.example arrives between its failures:
+				// 3 failing days before it, then 4 after.
+				try("reset.example/g", true)
+			}
+			try("reset.example/f", false)
 		}
-		// Day 3: back.example takes a delivery; dead.example still fails.
-		by["back.example"].InboxStatus(0)
-		failing["back.example"] = false
-		tryAll("back.example", "dead.example")
-		if n := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE host = 'back.example'`); n != 0 {
-			t.Fatalf("%d deliveries left for back.example, want the one that arrived gone", n)
+		// oneday.example fails 12 times within day 12.
+		for range 12 {
+			try("oneday.example/f", false)
+			time.Sleep(10 * time.Minute)
 		}
-		// Days 4 to 7: dead.example still fails, once a day.
-		for range 4 {
-			time.Sleep(24 * time.Hour)
-			tryAll("dead.example")
-		}
-		time.Sleep(24 * time.Hour)
 		n, err := w.sender.SweepDeadHosts(t.Context())
 		if err != nil || n != 1 {
-			t.Fatalf("SweepDeadHosts on day 8 = %d, %v, want dead.example's 1 follower", n, err)
+			t.Fatalf("SweepDeadHosts = %d, %v, want seven.example's 1 follower", n, err)
 		}
-		for h, want := range map[string]int{"silent.example": 1, "back.example": 1, "dead.example": 0} {
+		for h, want := range map[string]int{"seven.example": 0, "six.example": 1, "reset.example": 2, "oneday.example": 1} {
 			if got := w.count(t, `SELECT count(*) FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id WHERE a.host = ?`, h); got != want {
 				t.Errorf("%s has %d followers left, want %d", h, got, want)
 			}
 		}
 		recs := logRecords(t, w.logs, deadHostMsgText)
-		if len(recs) != 1 || recs[0]["host"] != "dead.example" || recs[0]["level"] != "WARN" {
-			t.Fatalf("logged %v, want one warning naming dead.example", recs)
+		if len(recs) != 1 || recs[0]["host"] != "seven.example" || recs[0]["level"] != "WARN" {
+			t.Fatalf("logged %v, want one warning naming seven.example", recs)
 		}
 		for k, v := range recs[0] {
 			if s, ok := v.(string); ok && strings.Contains(s, "/users/") {
@@ -858,7 +862,7 @@ func TestRecoveredHostKeepsFollowers(t *testing.T) {
 }
 
 // deadHostMsgText is the warning a dead server's sweep logs.
-const deadHostMsgText = "a server whose deliveries failed for 7 days lost its followers"
+const deadHostMsgText = "a server whose deliveries failed on 7 different days, with none arriving between, lost its followers"
 
 // TestUnusedRemoteAccountsAreSwept: an account no row names, last used 30
 // days ago, is deleted; one used since, and a follower, stay.

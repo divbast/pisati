@@ -392,11 +392,14 @@ func (w *DeliverWorker) recordDelivered(ctx context.Context, host string) error 
 	})
 }
 
-// recordFailed records that a delivery to host failed.
+// recordFailed records that a delivery to host failed, now, on today's
+// UTC day.
 func (w *DeliverWorker) recordFailed(ctx context.Context, host string) error {
-	now := sql.NullInt64{Int64: w.clock().UnixMilli(), Valid: true}
+	at := w.clock()
+	now := sql.NullInt64{Int64: at.UnixMilli(), Valid: true}
+	day := sql.NullInt64{Int64: federation.FailingDay(at), Valid: true}
 	return w.recordHealth(ctx, host, func(q *storedb.Queries) error {
-		return q.RecordFailed(ctx, storedb.RecordFailedParams{Host: host, FailedAt: now})
+		return q.RecordFailed(ctx, storedb.RecordFailedParams{Host: host, FailedAt: now, FailedDay: day})
 	})
 }
 

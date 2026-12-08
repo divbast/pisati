@@ -200,34 +200,42 @@ DELETE FROM remote_actors WHERE id IN (
 
 -- name: RemoteHost :one
 -- RemoteHost returns what is known of the server host: since when its
--- deliveries have been failing, when one last failed and when one last
--- arrived, no row when nothing is.
-SELECT host, failing_since, last_failed_at, delivered_at FROM remote_hosts WHERE host = ?;
+-- deliveries have been failing, on how many days they failed and the last
+-- of those days, and when one last arrived, no row when nothing is.
+SELECT host, failing_since, failing_days, last_failed_day, delivered_at FROM remote_hosts WHERE host = ?;
 
 -- name: RecordDelivered :exec
 -- RecordDelivered records that a delivery to the server host arrived at
--- delivered_at, and that it is no longer failing.
+-- delivered_at, and that it is no longer failing: its failing days start
+-- again from none.
 INSERT INTO remote_hosts (host, delivered_at) VALUES (?, ?)
-ON CONFLICT (host) DO UPDATE SET failing_since = NULL, last_failed_at = NULL, delivered_at = excluded.delivered_at;
+ON CONFLICT (host) DO UPDATE SET
+    failing_since = NULL, failing_days = NULL, last_failed_day = NULL, delivered_at = excluded.delivered_at;
 
 -- name: RecordFailed :exec
 -- RecordFailed records that a delivery to the server host failed at
--- failed_at: failing_since keeps the time of the first failure since the
--- last delivery that arrived, and last_failed_at becomes failed_at.
-INSERT INTO remote_hosts (host, failing_since, last_failed_at) VALUES (sqlc.arg(host), sqlc.arg(failed_at), sqlc.arg(failed_at))
+-- failed_at, on the UTC day failed_day: failing_since keeps the time of
+-- the first failure since a delivery last arrived, and failing_days goes
+-- up by one only for a day later than the last it counted, so that many
+-- failures on one day count once.
+INSERT INTO remote_hosts (host, failing_since, failing_days, last_failed_day)
+VALUES (sqlc.arg(host), sqlc.arg(failed_at), 1, sqlc.arg(failed_day))
 ON CONFLICT (host) DO UPDATE SET
     failing_since = coalesce(remote_hosts.failing_since, excluded.failing_since),
-    last_failed_at = max(coalesce(remote_hosts.last_failed_at, excluded.last_failed_at), excluded.last_failed_at);
+    failing_days = CASE
+        WHEN remote_hosts.failing_days IS NULL THEN 1
+        WHEN excluded.last_failed_day > remote_hosts.last_failed_day THEN remote_hosts.failing_days + 1
+        ELSE remote_hosts.failing_days
+    END,
+    last_failed_day = max(coalesce(remote_hosts.last_failed_day, excluded.last_failed_day), excluded.last_failed_day);
 
--- name: HostsFailingSince :many
--- HostsFailingSince returns the servers whose deliveries have been failing
--- since before failing_before and still failed failing_for or more after
--- they began, the longest first, at most max of them. A server that failed
--- for less and was sent nothing since is not returned. A caller that dealt
--- with a server deletes its row, so that the next call returns the next.
-SELECT host, failing_since FROM remote_hosts
-WHERE failing_since < sqlc.arg(failing_before) AND last_failed_at - failing_since >= sqlc.arg(failing_for)
-ORDER BY failing_since, host LIMIT sqlc.arg(max);
+-- name: DeadHosts :many
+-- DeadHosts returns the servers whose deliveries failed on days or more
+-- different days since one last arrived, at most max of them. A caller
+-- that dealt with a server deletes its row, so that the next call returns
+-- the next.
+SELECT host FROM remote_hosts WHERE failing_days >= sqlc.arg(days)
+ORDER BY failing_days, host LIMIT sqlc.arg(max);
 
 -- name: DeleteRemoteHost :execrows
 -- DeleteRemoteHost forgets the server host, as when its followers are

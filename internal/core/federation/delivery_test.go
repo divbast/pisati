@@ -43,28 +43,44 @@ func TestAnswerTable(t *testing.T) {
 	}
 }
 
+func TestFailingDayIsTheUTCDay(t *testing.T) {
+	t.Parallel()
+
+	east := time.FixedZone("UTC+10", 10*60*60)
+	for _, tc := range []struct {
+		name string
+		at   time.Time
+		want int64
+	}{
+		{"the epoch", time.Unix(0, 0), 0},
+		{"a moment before the epoch's next day", time.Unix(24*60*60, -1), 0},
+		{"the next day", time.Unix(24*60*60, 0), 1},
+		{"a moment before the epoch", time.Unix(0, -1), -1},
+		{"midnight UTC", time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC), 20796},
+		{"a moment before it", time.Date(2026, 12, 8, 23, 59, 59, 999_999_999, time.UTC), 20795},
+		{"the same moment in another zone", time.Date(2026, 12, 9, 9, 59, 59, 999_999_999, east), 20795},
+	} {
+		if got := federation.FailingDay(tc.at); got != tc.want {
+			t.Errorf("%s: FailingDay = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestHostDead(t *testing.T) {
 	t.Parallel()
 
-	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
-		name  string
-		since time.Time
-		want  bool
+		days int64
+		want bool
 	}{
-		{"never failing", time.Time{}, false},
-		{"failing since now", now, false},
-		{"failing a moment short of 7 days", now.Add(-7*24*time.Hour + time.Millisecond), false},
-		{"failing 7 days", now.Add(-7 * 24 * time.Hour), true},
-		{"failing 30 days", now.Add(-30 * 24 * time.Hour), true},
-		{"failing from the future", now.Add(time.Hour), false},
+		{0, false}, {1, false}, {6, false}, {7, true}, {30, true},
 	} {
-		if got := federation.HostDead(tc.since, now); got != tc.want {
-			t.Errorf("%s: HostDead = %t, want %t", tc.name, got, tc.want)
+		if got := federation.HostDead(tc.days); got != tc.want {
+			t.Errorf("HostDead(%d) = %t, want %t", tc.days, got, tc.want)
 		}
 	}
-	if federation.DeadAfter != 7*24*time.Hour {
-		t.Errorf("DeadAfter = %v, want 7 days", federation.DeadAfter)
+	if federation.DeadDays != 7 {
+		t.Errorf("DeadDays = %d, want 7", federation.DeadDays)
 	}
 	if federation.MaxFollowers != 50000 || federation.MaxReactions != 100000 {
 		t.Errorf("MaxFollowers, MaxReactions = %d, %d, want 50000, 100000", federation.MaxFollowers, federation.MaxReactions)

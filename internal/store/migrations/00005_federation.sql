@@ -99,19 +99,23 @@ CREATE INDEX remote_actors_by_host_key ON remote_actors (host_key);
 CREATE INDEX remote_actors_by_used ON remote_actors (used_at);
 
 -- What Pisati knows of a server it sends to: since when its deliveries
--- have been failing and when one last failed, both NULL when they are
--- not failing, and when one last arrived.
+-- have been failing, on how many different UTC days they failed since
+-- one last arrived, and the last of those days, as days since 1970, all
+-- three NULL when they are not failing; and when one last arrived.
 CREATE TABLE remote_hosts (
     host TEXT PRIMARY KEY CHECK (length(host) BETWEEN 1 AND 253),
     failing_since INTEGER,
-    last_failed_at INTEGER,
+    failing_days INTEGER CHECK (failing_days >= 1),
+    last_failed_day INTEGER,
     delivered_at INTEGER,
-    CHECK ((failing_since IS NULL) = (last_failed_at IS NULL)),
-    CHECK (last_failed_at >= failing_since)
+    CHECK ((failing_since IS NULL) = (failing_days IS NULL) AND (failing_days IS NULL) = (last_failed_day IS NULL))
 ) STRICT, WITHOUT ROWID;
 
 -- For the servers whose deliveries have been failing the longest.
 CREATE INDEX remote_hosts_by_failing ON remote_hosts (failing_since) WHERE failing_since IS NOT NULL;
+
+-- For the servers whose deliveries failed on the most days.
+CREATE INDEX remote_hosts_by_failing_days ON remote_hosts (failing_days, host) WHERE failing_days IS NOT NULL;
 
 -- Who follows a blog: an account follows a blog once, by the Follow whose
 -- address follow_iri is, which an Accept or a Reject names. They go with

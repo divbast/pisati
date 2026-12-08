@@ -5,9 +5,10 @@ package federation
 
 import "time"
 
-// DeadAfter is how long a server's deliveries fail before it loses its
-// followers, as Mastodon marks a server unavailable after 7 days.
-const DeadAfter = 7 * 24 * time.Hour
+// DeadDays is on how many different days a server's deliveries fail,
+// with none arriving between, before it loses its followers, as Mastodon
+// marks a server unavailable after failures on 7 different days.
+const DeadDays = 7
 
 // Outcome is what an inbox's answer to a delivery means. The zero Outcome
 // is none: Answer never returns it.
@@ -41,8 +42,21 @@ func Answer(status int) Outcome {
 	return Retry
 }
 
-// HostDead reports whether a server failing since failingSince is dead
-// at now. The zero failingSince is a server that is not failing.
-func HostDead(failingSince, now time.Time) bool {
-	return !failingSince.IsZero() && now.Sub(failingSince) >= DeadAfter
+// FailingDay returns the UTC calendar day t falls on, as days since
+// 1 January 1970: the days a server's deliveries failed on are counted
+// by it.
+func FailingDay(t time.Time) int64 {
+	const day = 24 * 60 * 60
+	sec := t.Unix()
+	d := sec / day
+	if sec%day < 0 {
+		d--
+	}
+	return d
+}
+
+// HostDead reports whether a server whose deliveries failed on
+// failingDays different days, with none arriving between, is dead.
+func HostDead(failingDays int64) bool {
+	return failingDays >= DeadDays
 }

@@ -768,11 +768,12 @@ func TestFederationSchema(t *testing.T) {
 			}
 		}
 		mustInsert(t, s, "remote_actors", remoteRow(4, "far.example").with(row{"shared_inbox": "https://far.example/inbox", "refetch": 1}))
-		refusedBy(t, s, `INSERT INTO remote_hosts (host, failing_since, last_failed_at) VALUES (NULL, 1, 1)`)
+		refusedBy(t, s, `INSERT INTO remote_hosts (host, failing_since, failing_days, last_failed_day) VALUES (NULL, 1, 1, 0)`)
 		refusedBy(t, s, `INSERT INTO remote_hosts (host, failing_since) VALUES ('near.example', 1)`)
-		refusedBy(t, s, `INSERT INTO remote_hosts (host, last_failed_at) VALUES ('near.example', 1)`)
-		refusedBy(t, s, `INSERT INTO remote_hosts (host, failing_since, last_failed_at) VALUES ('near.example', 2, 1)`)
-		exec(t, s, `INSERT INTO remote_hosts (host, failing_since, last_failed_at) VALUES ('far.example', 5, 5)`)
+		refusedBy(t, s, `INSERT INTO remote_hosts (host, failing_days) VALUES ('near.example', 1)`)
+		refusedBy(t, s, `INSERT INTO remote_hosts (host, last_failed_day) VALUES ('near.example', 1)`)
+		refusedBy(t, s, `INSERT INTO remote_hosts (host, failing_since, failing_days, last_failed_day) VALUES ('near.example', 1, 0, 0)`)
+		exec(t, s, `INSERT INTO remote_hosts (host, failing_since, failing_days, last_failed_day) VALUES ('far.example', 5, 1, 0)`)
 		refusedBy(t, s, `INSERT INTO remote_hosts (host) VALUES ('far.example')`)
 		for _, c := range []struct{ table, column string }{
 			{"remote_actors", "host"},

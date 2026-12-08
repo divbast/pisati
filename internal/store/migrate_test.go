@@ -270,6 +270,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"remote_actors_by_used":        "index",
 		"remote_hosts":                 "strict table",
 		"remote_hosts_by_failing":      "index",
+		"remote_hosts_by_failing_days": "index",
 		"followers":                    "strict table",
 		"followers_by_blog":            "index",
 		"followers_by_actor":           "index",

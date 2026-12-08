@@ -175,6 +175,43 @@ func (q *Queries) CountPublicPostsOfBlog(ctx context.Context, blogID int64) (int
 	return count, err
 }
 
+const deadHosts = `-- name: DeadHosts :many
+SELECT host FROM remote_hosts WHERE failing_days >= ?1
+ORDER BY failing_days, host LIMIT ?2
+`
+
+type DeadHostsParams struct {
+	Days sql.NullInt64
+	Max  int64
+}
+
+// DeadHosts returns the servers whose deliveries failed on days or more
+// different days since one last arrived, at most max of them. A caller
+// that dealt with a server deletes its row, so that the next call returns
+// the next.
+func (q *Queries) DeadHosts(ctx context.Context, arg DeadHostsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, deadHosts, arg.Days, arg.Max)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var host string
+		if err := rows.Scan(&host); err != nil {
+			return nil, err
+		}
+		items = append(items, host)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteFederationDomain = `-- name: DeleteFederationDomain :execrows
 DELETE FROM federation_domains WHERE domain = ? AND list = ?
 `
@@ -551,51 +588,6 @@ func (q *Queries) FederationSettings(ctx context.Context) (FederationSettingsRow
 	return i, err
 }
 
-const hostsFailingSince = `-- name: HostsFailingSince :many
-SELECT host, failing_since FROM remote_hosts
-WHERE failing_since < ?1 AND last_failed_at - failing_since >= ?2
-ORDER BY failing_since, host LIMIT ?3
-`
-
-type HostsFailingSinceParams struct {
-	FailingBefore sql.NullInt64
-	FailingFor    sql.NullInt64
-	Max           int64
-}
-
-type HostsFailingSinceRow struct {
-	Host         string
-	FailingSince sql.NullInt64
-}
-
-// HostsFailingSince returns the servers whose deliveries have been failing
-// since before failing_before and still failed failing_for or more after
-// they began, the longest first, at most max of them. A server that failed
-// for less and was sent nothing since is not returned. A caller that dealt
-// with a server deletes its row, so that the next call returns the next.
-func (q *Queries) HostsFailingSince(ctx context.Context, arg HostsFailingSinceParams) ([]HostsFailingSinceRow, error) {
-	rows, err := q.db.QueryContext(ctx, hostsFailingSince, arg.FailingBefore, arg.FailingFor, arg.Max)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []HostsFailingSinceRow
-	for rows.Next() {
-		var i HostsFailingSinceRow
-		if err := rows.Scan(&i.Host, &i.FailingSince); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const insertFederationDomain = `-- name: InsertFederationDomain :execrows
 INSERT INTO federation_domains (domain, list, added_at) VALUES (?, ?, ?) ON CONFLICT (domain, list) DO NOTHING
 `
@@ -832,7 +824,8 @@ func (q *Queries) PostMentionTargets(ctx context.Context, postID int64) ([]PostM
 
 const recordDelivered = `-- name: RecordDelivered :exec
 INSERT INTO remote_hosts (host, delivered_at) VALUES (?, ?)
-ON CONFLICT (host) DO UPDATE SET failing_since = NULL, last_failed_at = NULL, delivered_at = excluded.delivered_at
+ON CONFLICT (host) DO UPDATE SET
+    failing_since = NULL, failing_days = NULL, last_failed_day = NULL, delivered_at = excluded.delivered_at
 `
 
 type RecordDeliveredParams struct {
@@ -841,29 +834,39 @@ type RecordDeliveredParams struct {
 }
 
 // RecordDelivered records that a delivery to the server host arrived at
-// delivered_at, and that it is no longer failing.
+// delivered_at, and that it is no longer failing: its failing days start
+// again from none.
 func (q *Queries) RecordDelivered(ctx context.Context, arg RecordDeliveredParams) error {
 	_, err := q.db.ExecContext(ctx, recordDelivered, arg.Host, arg.DeliveredAt)
 	return err
 }
 
 const recordFailed = `-- name: RecordFailed :exec
-INSERT INTO remote_hosts (host, failing_since, last_failed_at) VALUES (?1, ?2, ?2)
+INSERT INTO remote_hosts (host, failing_since, failing_days, last_failed_day)
+VALUES (?1, ?2, 1, ?3)
 ON CONFLICT (host) DO UPDATE SET
     failing_since = coalesce(remote_hosts.failing_since, excluded.failing_since),
-    last_failed_at = max(coalesce(remote_hosts.last_failed_at, excluded.last_failed_at), excluded.last_failed_at)
+    failing_days = CASE
+        WHEN remote_hosts.failing_days IS NULL THEN 1
+        WHEN excluded.last_failed_day > remote_hosts.last_failed_day THEN remote_hosts.failing_days + 1
+        ELSE remote_hosts.failing_days
+    END,
+    last_failed_day = max(coalesce(remote_hosts.last_failed_day, excluded.last_failed_day), excluded.last_failed_day)
 `
 
 type RecordFailedParams struct {
-	Host     string
-	FailedAt sql.NullInt64
+	Host      string
+	FailedAt  sql.NullInt64
+	FailedDay sql.NullInt64
 }
 
 // RecordFailed records that a delivery to the server host failed at
-// failed_at: failing_since keeps the time of the first failure since the
-// last delivery that arrived, and last_failed_at becomes failed_at.
+// failed_at, on the UTC day failed_day: failing_since keeps the time of
+// the first failure since a delivery last arrived, and failing_days goes
+// up by one only for a day later than the last it counted, so that many
+// failures on one day count once.
 func (q *Queries) RecordFailed(ctx context.Context, arg RecordFailedParams) error {
-	_, err := q.db.ExecContext(ctx, recordFailed, arg.Host, arg.FailedAt)
+	_, err := q.db.ExecContext(ctx, recordFailed, arg.Host, arg.FailedAt, arg.FailedDay)
 	return err
 }
 
@@ -1044,19 +1047,20 @@ func (q *Queries) RemoteActorIDsOfDomain(ctx context.Context, arg RemoteActorIDs
 }
 
 const remoteHost = `-- name: RemoteHost :one
-SELECT host, failing_since, last_failed_at, delivered_at FROM remote_hosts WHERE host = ?
+SELECT host, failing_since, failing_days, last_failed_day, delivered_at FROM remote_hosts WHERE host = ?
 `
 
 // RemoteHost returns what is known of the server host: since when its
-// deliveries have been failing, when one last failed and when one last
-// arrived, no row when nothing is.
+// deliveries have been failing, on how many days they failed and the last
+// of those days, and when one last arrived, no row when nothing is.
 func (q *Queries) RemoteHost(ctx context.Context, host string) (RemoteHost, error) {
 	row := q.db.QueryRowContext(ctx, remoteHost, host)
 	var i RemoteHost
 	err := row.Scan(
 		&i.Host,
 		&i.FailingSince,
-		&i.LastFailedAt,
+		&i.FailingDays,
+		&i.LastFailedDay,
 		&i.DeliveredAt,
 	)
 	return i, err

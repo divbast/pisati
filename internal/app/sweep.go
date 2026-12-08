@@ -181,34 +181,33 @@ func sweepInBatches(ctx context.Context, s *store.Store, batch func(context.Cont
 const unusedAccountAge = 30 * 24 * time.Hour
 
 // deadHostMsg is what the operator's log is told, once, of each server
-// whose deliveries failed for federation.DeadAfter, with its host and how
-// many followers it lost.
-const deadHostMsg = "a server whose deliveries failed for 7 days lost its followers"
+// whose deliveries failed on federation.DeadDays different days with none
+// arriving between, with its host and how many followers it lost.
+const deadHostMsg = "a server whose deliveries failed on 7 different days, with none arriving between, lost its followers"
 
 // SweepDeadHosts removes the followers of each server whose deliveries
-// have been failing for federation.DeadAfter, with the deliveries still
-// waiting for it, and forgets the server, one write transaction for each,
-// so that it loses them once: a server that fails again is counted from
-// its next failure. A server's deliveries have failed for DeadAfter only
-// when one still failed DeadAfter or more after the first of them, with
-// none arriving between: one that failed for less and was sent nothing
-// since keeps its followers. Each is logged once, at warning, with its host and how
-// many followers it lost. It returns how many followers it removed.
+// failed on federation.DeadDays different UTC days, however far apart,
+// with none arriving between, as Mastodon does. It removes the deliveries
+// still waiting for the server too, and forgets it, one write transaction
+// for each, so that it loses them once: a server that fails again counts
+// its days from none. Many failures on one day count once, and a delivery
+// that arrives starts the count again. Each server is logged once, at
+// warning, with its host and how many followers it lost. It returns how
+// many followers it removed.
 func (f *Federation) SweepDeadHosts(ctx context.Context) (int, error) {
 	if err := f.Made(); err != nil {
 		return 0, err
 	}
 	removed := 0
 	for {
-		before := sql.NullInt64{Int64: f.clock().Add(-federation.DeadAfter).UnixMilli() + 1, Valid: true}
-		hosts, err := f.store.Queries().HostsFailingSince(ctx, storedb.HostsFailingSinceParams{
-			FailingBefore: before, FailingFor: sql.NullInt64{Int64: federation.DeadAfter.Milliseconds(), Valid: true}, Max: rowBatch,
+		hosts, err := f.store.Queries().DeadHosts(ctx, storedb.DeadHostsParams{
+			Days: sql.NullInt64{Int64: federation.DeadDays, Valid: true}, Max: rowBatch,
 		})
 		if err != nil {
 			return removed, fmt.Errorf("the failing servers cannot be read from the database: %w", err)
 		}
 		for _, h := range hosts {
-			n, err := f.dropHost(ctx, h.Host)
+			n, err := f.dropHost(ctx, h)
 			removed += n
 			if err != nil {
 				return removed, err
