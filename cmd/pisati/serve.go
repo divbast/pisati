@@ -497,7 +497,13 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	live, err := readSettings(ctx, settings)
+	fed, err := app.NewFederation(app.FederationDeps{
+		Store: st.db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode,
+	})
+	if err != nil {
+		return nil, err
+	}
+	live, err := readSettings(ctx, settings, fed)
 	if err != nil {
 		return nil, err
 	}

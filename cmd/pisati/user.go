@@ -99,6 +99,8 @@ type accountsState struct {
 	settings *app.Settings
 	signups  *app.Signups
 	invites  *app.Invites
+	// fed holds the site's federation switches, its lists and its keys.
+	fed *app.Federation
 	// jobs queues the jobs a command's change causes, for a command that
 	// may queue one (withQueueingAccounts); nil for any other.
 	jobs app.Jobs
@@ -285,8 +287,14 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
+	fed, err := app.NewFederation(app.FederationDeps{
+		Store: db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode,
+	})
+	if err != nil {
+		return nil, err
+	}
 	return &accountsState{
-		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, jobs: queue,
+		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, fed: fed, jobs: queue,
 		base: cfg.Server.BaseURL, log: log, mode: cfg.Site.Mode, modeFrom: cfg.Site.ModeFrom,
 	}, nil
 }

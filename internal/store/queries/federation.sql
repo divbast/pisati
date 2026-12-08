@@ -222,6 +222,29 @@ DELETE FROM remote_hosts WHERE host = ?;
 -- longest first, at most limit of them: the operator's list.
 SELECT host, failing_since FROM remote_hosts WHERE failing_since IS NOT NULL ORDER BY failing_since, host LIMIT ?;
 
+-- name: FederationBlogByID :one
+-- FederationBlogByID returns what decides whether the blog id is on the
+-- fediverse: its public ID, its name, its visibility and the state of the
+-- account that writes it.
+SELECT b.id, b.public_id, b.name, b.visibility, u.state
+FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.id = ?;
+
+-- name: FederationBlogByName :one
+-- FederationBlogByName returns the same of the blog named name, for the
+-- operator's commands, which name a blog as its readers do.
+SELECT b.id, b.public_id, b.name, b.visibility, u.state
+FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.name = ?;
+
+-- name: CountFederatingBlogs :one
+-- CountFederatingBlogs returns how many blogs are public and written by an
+-- active account: those that are on the fediverse while federation is on.
+SELECT count(*) FROM blogs AS b JOIN users AS u ON u.id = b.user_id
+WHERE b.visibility = 'public' AND u.state = 'active';
+
+-- name: CountFollowers :one
+-- CountFollowers returns how many follows every blog holds together.
+SELECT count(*) FROM followers;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

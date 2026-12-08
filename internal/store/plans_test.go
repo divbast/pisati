@@ -134,6 +134,9 @@ var scansAllowed = map[string][]string{
 	"CountAccountsAndBlogs": {
 		"SCAN users USING COVERING INDEX users_by_invite", "SCAN blogs USING COVERING INDEX blogs_by_renderer",
 	},
+	// pisati federation status counts every follow once, as the operator
+	// asks: a count reads the whole of the smallest index, once.
+	"CountFollowers": {"SCAN followers USING COVERING INDEX followers_by_actor"},
 	// The reader and its feed walk every published post from the one that
 	// went public last, by posts_by_first_public, and drop what is not
 	// listed: the walk stops at the LIMIT, and the request's time limit

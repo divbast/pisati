@@ -10,6 +10,20 @@ import (
 	"database/sql"
 )
 
+const countFederatingBlogs = `-- name: CountFederatingBlogs :one
+SELECT count(*) FROM blogs AS b JOIN users AS u ON u.id = b.user_id
+WHERE b.visibility = 'public' AND u.state = 'active'
+`
+
+// CountFederatingBlogs returns how many blogs are public and written by an
+// active account: those that are on the fediverse while federation is on.
+func (q *Queries) CountFederatingBlogs(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFederatingBlogs)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countFederationDomainsOfList = `-- name: CountFederationDomainsOfList :one
 SELECT count(*) FROM federation_domains WHERE list = ?
 `
@@ -17,6 +31,18 @@ SELECT count(*) FROM federation_domains WHERE list = ?
 // CountFederationDomainsOfList returns how many domains the list holds.
 func (q *Queries) CountFederationDomainsOfList(ctx context.Context, list string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countFederationDomainsOfList, list)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countFollowers = `-- name: CountFollowers :one
+SELECT count(*) FROM followers
+`
+
+// CountFollowers returns how many follows every blog holds together.
+func (q *Queries) CountFollowers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFollowers)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -203,6 +229,63 @@ func (q *Queries) FailingHosts(ctx context.Context, limit int64) ([]FailingHosts
 		return nil, err
 	}
 	return items, nil
+}
+
+const federationBlogByID = `-- name: FederationBlogByID :one
+SELECT b.id, b.public_id, b.name, b.visibility, u.state
+FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.id = ?
+`
+
+type FederationBlogByIDRow struct {
+	ID         int64
+	PublicID   string
+	Name       string
+	Visibility string
+	State      string
+}
+
+// FederationBlogByID returns what decides whether the blog id is on the
+// fediverse: its public ID, its name, its visibility and the state of the
+// account that writes it.
+func (q *Queries) FederationBlogByID(ctx context.Context, id int64) (FederationBlogByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, federationBlogByID, id)
+	var i FederationBlogByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.Name,
+		&i.Visibility,
+		&i.State,
+	)
+	return i, err
+}
+
+const federationBlogByName = `-- name: FederationBlogByName :one
+SELECT b.id, b.public_id, b.name, b.visibility, u.state
+FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.name = ?
+`
+
+type FederationBlogByNameRow struct {
+	ID         int64
+	PublicID   string
+	Name       string
+	Visibility string
+	State      string
+}
+
+// FederationBlogByName returns the same of the blog named name, for the
+// operator's commands, which name a blog as its readers do.
+func (q *Queries) FederationBlogByName(ctx context.Context, name string) (FederationBlogByNameRow, error) {
+	row := q.db.QueryRowContext(ctx, federationBlogByName, name)
+	var i FederationBlogByNameRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.Name,
+		&i.Visibility,
+		&i.State,
+	)
+	return i, err
 }
 
 const federationDomainListed = `-- name: FederationDomainListed :one

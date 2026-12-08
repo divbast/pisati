@@ -73,7 +73,7 @@ func TestSettingsShowSet(t *testing.T) {
 // starterShow is what pisati settings show writes of a new site's
 // settings.
 const starterShow = "signup-mode: closed\ninvites: admins\nblogs-per-account: 1\ndefault-visibility: unlisted\n" +
-	starterSite + "site.mode: multi (the default)\n" + "embed-hosts: open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com\n"
+	starterSite + starterFederation + "site.mode: multi (the default)\n" + "embed-hosts: open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com\n"
 
 // TestSettingsBlogs: pisati settings sets how many blogs an account may
 // have and the visibility a new one starts with, shows them, and refuses
@@ -160,10 +160,14 @@ func TestSettingsEmbedHosts(t *testing.T) {
 // settings.
 const starterSite = "site-name: Pisati\nsite-description: \nreader: off\nchorus: off\nmembers-only: off\n"
 
+// starterFederation is what pisati settings show writes of a new site's
+// federation settings.
+const starterFederation = "federation: off\nfederation-mode: open\nnodeinfo-usage: off\n"
+
 // settingsListed is how a refusal lists the settings pisati settings set
 // changes.
 const settingsListed = "signup-mode, invites, blogs-per-account, default-visibility, site-name, site-description, " +
-	"reader, chorus and members-only"
+	"reader, chorus, members-only, federation, federation-mode and nodeinfo-usage"
 
 // TestSettingsSetSite: pisati settings sets the site's name, description,
 // reader, Chorus and members-only reading, shows them and the mode, logs

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -64,7 +65,7 @@ func wantSaidLogging(t *testing.T, r result, out string, want ...logged) {
 			t.Errorf("record %d is %v %q, want %s %q", i+1, got[i]["level"], got[i]["msg"], w.level, w.msg)
 		}
 		for k, v := range w.fields {
-			if got[i][k] != v {
+			if fmt.Sprint(got[i][k]) != v {
 				t.Errorf("record %d: %s = %v, want %q", i+1, k, got[i][k], v)
 			}
 		}
