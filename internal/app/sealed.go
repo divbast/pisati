@@ -37,10 +37,17 @@ func LogKeyField() crypto.Field {
 	return crypto.Field{Table: "security_log_key", IDColumn: "id", Column: "sealed"}
 }
 
+// FederationKeyField is where each local actor's private key is kept:
+// local_actors.private_key, sealed with the keyring for the actor's row,
+// so that a key opens only there. It is opened to sign, and nowhere else.
+func FederationKeyField() crypto.Field {
+	return crypto.Field{Table: "local_actors", IDColumn: "id", Column: "private_key"}
+}
+
 // SealedFields returns every field Pisati seals with the keyring, a new
 // list on each call: what crypto.NewReencrypter re-seals after a
 // rotation, and what crypto.OpenKeyring looks in before it makes data
 // keys for a database that has none.
 func SealedFields() []crypto.Field {
-	return []crypto.Field{TOTPField(), FlowField(), ThrottleKeyField(), PepperField(), LogKeyField()}
+	return []crypto.Field{TOTPField(), FlowField(), ThrottleKeyField(), PepperField(), LogKeyField(), FederationKeyField()}
 }

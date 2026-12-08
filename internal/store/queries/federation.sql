@@ -1,0 +1,221 @@
+-- name: FederationSettings :one
+-- FederationSettings returns the site's federation switches, from their
+-- one row: whether it federates, the mode it takes servers in, whether its
+-- NodeInfo shows its counts of use, and the mode its addresses were last
+-- made in, empty before the first start with federation on.
+SELECT federation, federation_mode, nodeinfo_usage, federated_mode FROM site_settings WHERE id = 1;
+
+-- name: SetFederationSettings :execrows
+-- SetFederationSettings replaces the site's federation switches, and
+-- returns how many rows it changed: 1, as the migration makes the one row.
+UPDATE site_settings SET federation = ?, federation_mode = ?, nodeinfo_usage = ? WHERE id = 1;
+
+-- name: SetFederatedMode :execrows
+-- SetFederatedMode records the mode the site's addresses were made in, and
+-- returns how many rows it changed: 1, as the migration makes the one row.
+UPDATE site_settings SET federated_mode = ? WHERE id = 1;
+
+-- name: FederationDomainsOfList :many
+-- FederationDomainsOfList returns the domains of one list, after the
+-- domain after, in order, at most limit of them.
+SELECT domain, added_at FROM federation_domains WHERE list = sqlc.arg(list) AND domain > sqlc.arg(after)
+ORDER BY domain LIMIT sqlc.arg(max);
+
+-- name: FederationDomainListed :one
+-- FederationDomainListed reports whether domain is on the list, 1 or 0.
+SELECT CAST(EXISTS (SELECT 1 FROM federation_domains WHERE domain = sqlc.arg(domain) AND list = sqlc.arg(list))
+    AS INTEGER) AS listed;
+
+-- name: CountFederationDomainsOfList :one
+-- CountFederationDomainsOfList returns how many domains the list holds.
+SELECT count(*) FROM federation_domains WHERE list = ?;
+
+-- name: InsertFederationDomain :execrows
+-- InsertFederationDomain puts domain on the list, and returns 1, or 0 when
+-- it was on it already.
+INSERT INTO federation_domains (domain, list, added_at) VALUES (?, ?, ?) ON CONFLICT (domain, list) DO NOTHING;
+
+-- name: DeleteFederationDomain :execrows
+-- DeleteFederationDomain takes domain off the list, and returns 1, or 0
+-- when it was not on it.
+DELETE FROM federation_domains WHERE domain = ? AND list = ?;
+
+-- name: LocalActorByPublicID :one
+-- LocalActorByPublicID returns the local actor whose public ID is
+-- public_id: a blog's, or 'site' for the site's own. A departed actor is
+-- returned too, with its departed_at.
+SELECT id, public_id, blog_id, public_key, private_key, made_at, rotated_at, departed_at
+FROM local_actors WHERE public_id = ?;
+
+-- name: LocalActorByID :one
+-- LocalActorByID returns the local actor id, for a job that names it by its
+-- ID; a departed actor too.
+SELECT id, public_id, blog_id, public_key, private_key, made_at, rotated_at, departed_at
+FROM local_actors WHERE id = ?;
+
+-- name: LocalActorOfBlog :one
+-- LocalActorOfBlog returns the local actor of the blog blog_id, and no row
+-- when the blog has none yet.
+SELECT id, public_id, blog_id, public_key, private_key, made_at, rotated_at, departed_at
+FROM local_actors WHERE blog_id = ?;
+
+-- name: LocalActorsOfUser :many
+-- LocalActorsOfUser returns the local actors of the blogs of the account
+-- user_id: what a deletion of the account departs. has_key is 1 for one
+-- that holds a key pair.
+SELECT a.id, a.public_id, a.blog_id, CAST(a.public_key IS NOT NULL AS INTEGER) AS has_key
+FROM blogs AS b JOIN local_actors AS a ON a.blog_id = b.id
+WHERE b.user_id = ?
+ORDER BY a.id;
+
+-- name: InsertLocalActor :execrows
+-- InsertLocalActor makes the local actor public_id of the blog blog_id (NULL
+-- for the site's own), with no key yet, and returns 1, or 0 when the actor
+-- or the blog has a row already: two requests at once make one.
+INSERT INTO local_actors (public_id, blog_id, made_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING;
+
+-- name: SetLocalActorKey :execrows
+-- SetLocalActorKey gives the actor id its key pair, when it has none and
+-- has not departed, and returns 1, or 0 when another request was first.
+UPDATE local_actors SET public_key = ?, private_key = ?
+WHERE id = sqlc.arg(id) AND public_key IS NULL AND departed_at IS NULL;
+
+-- name: RotateLocalActorKey :execrows
+-- RotateLocalActorKey replaces the key pair of the actor id, which has one
+-- and has not departed, and returns 1, or 0 when it has none.
+UPDATE local_actors SET public_key = ?, private_key = ?, rotated_at = ?
+WHERE id = sqlc.arg(id) AND public_key IS NOT NULL AND departed_at IS NULL;
+
+-- name: DepartLocalActor :execrows
+-- DepartLocalActor marks the actor id as gone at departed_at, keeping its
+-- key until its last activity is sent, and returns 1, or 0 when it had
+-- departed already.
+UPDATE local_actors SET departed_at = ? WHERE id = sqlc.arg(id) AND departed_at IS NULL;
+
+-- name: DepartLocalActorUnsigned :execrows
+-- DepartLocalActorUnsigned marks the actor id as gone at departed_at and
+-- erases its key at once, as it has nothing left to sign, and returns 1,
+-- or 0 when it had departed already.
+UPDATE local_actors SET departed_at = ?, public_key = NULL, private_key = NULL
+WHERE id = sqlc.arg(id) AND departed_at IS NULL;
+
+-- name: EraseDepartedActorKey :execrows
+-- EraseDepartedActorKey erases the key of the departed actor id when no
+-- activity of it is left to send, and returns 1, or 0 when one is left or
+-- the actor has not departed. What stays is its public ID and when it left.
+UPDATE local_actors SET public_key = NULL, private_key = NULL
+WHERE local_actors.id = sqlc.arg(id) AND departed_at IS NOT NULL AND (public_key IS NOT NULL OR private_key IS NOT NULL)
+    AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.actor_id = sqlc.arg(id));
+
+-- name: DeleteLocalActor :execrows
+-- DeleteLocalActor deletes the actor id, with what it was to send, and
+-- returns 1, or 0 when it had a key or departed: such a row stays, as its
+-- address must still answer. A blog that never signed leaves nothing.
+DELETE FROM local_actors
+WHERE id = ? AND public_key IS NULL AND departed_at IS NULL;
+
+-- name: RemoteActorByIRI :one
+-- RemoteActorByIRI returns the remote account whose address is iri.
+SELECT id, iri, host, handle, inbox, shared_inbox, key_id, public_key, fetched_at, refetch, used_at
+FROM remote_actors WHERE iri = ?;
+
+-- name: RemoteActorByKeyID :one
+-- RemoteActorByKeyID returns the remote account whose key's address is
+-- key_id.
+SELECT id, iri, host, handle, inbox, shared_inbox, key_id, public_key, fetched_at, refetch, used_at
+FROM remote_actors WHERE key_id = ?;
+
+-- name: RemoteActorByID :one
+-- RemoteActorByID returns the remote account id, for a job that names it by
+-- its ID.
+SELECT id, iri, host, handle, inbox, shared_inbox, key_id, public_key, fetched_at, refetch, used_at
+FROM remote_actors WHERE id = ?;
+
+-- name: UpsertRemoteActor :one
+-- UpsertRemoteActor stores a remote account as it was fetched, or replaces
+-- what is known of the one with its address, and returns its ID. A fetch
+-- clears the account's refetch mark.
+INSERT INTO remote_actors (iri, host, handle, inbox, shared_inbox, key_id, public_key, fetched_at, refetch, used_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, sqlc.arg(fetched_at), 0, sqlc.arg(fetched_at))
+ON CONFLICT (iri) DO UPDATE SET host = excluded.host, handle = excluded.handle, inbox = excluded.inbox,
+    shared_inbox = excluded.shared_inbox, key_id = excluded.key_id, public_key = excluded.public_key,
+    fetched_at = excluded.fetched_at, refetch = 0, used_at = max(remote_actors.used_at, excluded.used_at)
+RETURNING id;
+
+-- name: MarkRemoteActorRefetch :execrows
+-- MarkRemoteActorRefetch marks the account whose address is iri to be
+-- fetched again when next needed, and returns 1, or 0 when Pisati holds
+-- nothing of it.
+UPDATE remote_actors SET refetch = 1 WHERE iri = ?;
+
+-- name: TouchRemoteActor :execrows
+-- TouchRemoteActor records that a row named the account id at used_at,
+-- never moving that back, and returns 1, or 0 when it is gone.
+UPDATE remote_actors SET used_at = max(used_at, CAST(sqlc.arg(used_at) AS INTEGER)) WHERE id = sqlc.arg(id);
+
+-- name: DeleteRemoteActorByIRI :execrows
+-- DeleteRemoteActorByIRI deletes the account whose address is iri, with its
+-- follows, likes and boosts, and returns 1, or 0 when Pisati holds nothing
+-- of it.
+DELETE FROM remote_actors WHERE iri = ?;
+
+-- name: RemoteActorIDsOfHost :many
+-- RemoteActorIDsOfHost returns the IDs of the accounts of the server host,
+-- after the ID after, in order, at most limit of them.
+SELECT id FROM remote_actors WHERE host = sqlc.arg(host) AND id > sqlc.arg(after) ORDER BY id LIMIT sqlc.arg(max);
+
+-- name: DeleteUnusedRemoteActors :execrows
+-- DeleteUnusedRemoteActors deletes at most limit accounts no row names, a
+-- follow, a reaction or a mention, that were last used before used_before,
+-- the longest unused first, and returns how many it deleted.
+DELETE FROM remote_actors WHERE id IN (
+    SELECT a.id FROM remote_actors AS a
+    WHERE a.used_at < sqlc.arg(used_before)
+        AND NOT EXISTS (SELECT 1 FROM followers AS f WHERE f.actor_id = a.id)
+        AND NOT EXISTS (SELECT 1 FROM reactions AS r WHERE r.actor_id = a.id)
+        AND NOT EXISTS (SELECT 1 FROM post_mentions AS m WHERE m.actor_id = a.id)
+    ORDER BY a.used_at LIMIT sqlc.arg(max)
+);
+
+-- name: RemoteHost :one
+-- RemoteHost returns what is known of the server host: since when its
+-- deliveries have been failing and when one last arrived, no row when
+-- nothing is.
+SELECT host, failing_since, delivered_at FROM remote_hosts WHERE host = ?;
+
+-- name: RecordDelivered :exec
+-- RecordDelivered records that a delivery to the server host arrived at
+-- delivered_at, and that it is no longer failing.
+INSERT INTO remote_hosts (host, delivered_at) VALUES (?, ?)
+ON CONFLICT (host) DO UPDATE SET failing_since = NULL, delivered_at = excluded.delivered_at;
+
+-- name: RecordFailed :exec
+-- RecordFailed records that a delivery to the server host failed at
+-- failing_since, which keeps the time of the first failure of those since.
+INSERT INTO remote_hosts (host, failing_since) VALUES (?, ?)
+ON CONFLICT (host) DO UPDATE SET failing_since = coalesce(remote_hosts.failing_since, excluded.failing_since);
+
+-- name: HostsFailingSince :many
+-- HostsFailingSince returns the servers whose deliveries have been failing
+-- since before failing_before, the longest first, at most limit of them.
+-- A caller that dealt with a server deletes its row, so that the next call
+-- returns the next.
+SELECT host, failing_since FROM remote_hosts WHERE failing_since < sqlc.arg(failing_before)
+ORDER BY failing_since, host LIMIT sqlc.arg(max);
+
+-- name: DeleteRemoteHost :execrows
+-- DeleteRemoteHost forgets the server host, as when its followers are
+-- removed, and returns 1, or 0 when nothing was known of it.
+DELETE FROM remote_hosts WHERE host = ?;
+
+-- name: FailingHosts :many
+-- FailingHosts returns the servers whose deliveries are failing, the
+-- longest first, at most limit of them: the operator's list.
+SELECT host, failing_since FROM remote_hosts WHERE failing_since IS NOT NULL ORDER BY failing_since, host LIMIT ?;
+
+-- The licence closes this file rather than opening it: sqlc copies the
+-- comments above a query into the code it generates, so a new query goes
+-- above these lines.
+--
+-- SPDX-License-Identifier: AGPL-3.0-only
+-- SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>

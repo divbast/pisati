@@ -24,6 +24,23 @@ import (
 	"github.com/divbast/pisati/internal/throttle"
 )
 
+// TestSealedFieldsListTheFederationKey: the key an actor signs with is a
+// sealed field of local_actors, in the list a rotation and a first start
+// read, and a row's key opens only for that row.
+func TestSealedFieldsListTheFederationKey(t *testing.T) {
+	t.Parallel()
+	f := app.FederationKeyField()
+	if want := (crypto.Field{Table: "local_actors", IDColumn: "id", Column: "private_key"}); f != want {
+		t.Errorf("FederationKeyField = %v, want %v", f, want)
+	}
+	if !slices.Contains(app.SealedFields(), f) {
+		t.Error("SealedFields leaves out the federation key, so a rotation would not seal it again")
+	}
+	if string(f.Assoc(1)) == string(f.Assoc(2)) {
+		t.Error("two actors' keys share their associated data")
+	}
+}
+
 func TestSealedFields(t *testing.T) {
 	t.Parallel()
 	want := []crypto.Field{
@@ -32,13 +49,14 @@ func TestSealedFields(t *testing.T) {
 		{Table: "throttle_key", IDColumn: "id", Column: "sealed"},
 		{Table: "password_pepper", IDColumn: "id", Column: "sealed"},
 		{Table: "security_log_key", IDColumn: "id", Column: "sealed"},
+		{Table: "local_actors", IDColumn: "id", Column: "private_key"},
 	}
 	got := app.SealedFields()
 	if !slices.Equal(got, want) {
 		t.Fatalf("SealedFields = %v, want %v", got, want)
 	}
 	if app.TOTPField() != want[0] || app.FlowField() != want[1] || app.ThrottleKeyField() != want[2] ||
-		app.PepperField() != want[3] || app.LogKeyField() != want[4] {
+		app.PepperField() != want[3] || app.LogKeyField() != want[4] || app.FederationKeyField() != want[5] {
 		t.Errorf("TOTPField, FlowField, ThrottleKeyField, PepperField = %v, %v, %v, %v; want %v", app.TOTPField(),
 			app.FlowField(), app.ThrottleKeyField(), app.PepperField(), want)
 	}

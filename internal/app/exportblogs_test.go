@@ -692,6 +692,23 @@ var stage3Stores = map[string]string{
 	"goose_db_version": "the schema's versions",
 }
 
+// stage4Stores are the tables stage 4's migration made, with the same
+// duty as stage3Stores: each is named, so that none is forgotten. This
+// test holds that the export names none of them as it stands, and a table
+// the export comes to hold leaves the list.
+var stage4Stores = map[string]string{
+	"federation_domains": "the operator's lists of servers, which are the site's and no account's",
+	"local_actors":       "the key pair an account's blog signs with, which the export never holds",
+	"remote_actors":      "the accounts of other servers the site has heard of, which are no account's",
+	"remote_hosts":       "the servers the site sends to, with whether they answer, which are the site's",
+	"followers":          "who follows a blog, which the export is to hold as handles when it holds federation",
+	"blog_blocks":        "the accounts a blog blocked, which the export is to hold when it holds federation",
+	"reactions":          "who liked or boosted a post, which the export holds as counts alone, when it holds federation",
+	"post_mentions":      "the mentions found in a post, made from its text, which the export holds",
+	"outbox":             "the activities waiting to be sent, which are in flight and no part of an export",
+	"outbox_inboxes":     "the inboxes an activity is still to reach, which are in flight and no part of an export",
+}
+
 // TestExportHoldsEverythingStage3Stores: the export's blogs carry their
 // feed content; nothing else stage 3 stores is the writer's, so that the
 // export holds no unlock, no search document and none of the site's own
@@ -710,13 +727,18 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	exec(t, w.s, `UPDATE site_settings SET site_name = '`+siteName+`', site_description = '`+siteDescription+`'`)
 
 	// Every table is named, or a later migration made one.
-	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 4 {
-		t.Fatalf("the schema is at version %d, and this test knows stage 3's, 4: name each table of the later "+
+	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 5 {
+		t.Fatalf("the schema is at version %d, and this test knows stage 4's, 5: name each table of the later "+
 			"migrations in stage3Stores, with why the export holds it or not", got)
 	}
 	for name := range stage3Stores {
 		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
 			t.Errorf("stage3Stores names %s, which is no table", name)
+		}
+	}
+	for name := range stage4Stores {
+		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
+			t.Errorf("stage4Stores names %s, which is no table", name)
 		}
 	}
 

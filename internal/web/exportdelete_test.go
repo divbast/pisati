@@ -650,6 +650,26 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 			if was.key() != now.key() {
 				t.Errorf("the deletion changed site_settings beyond its changed_at:\n%v\nwant:\n%v", now, was)
 			}
+		case name == "local_actors":
+			// The actor of alice's blog stays, for its address, with no blog.
+			blogs := valuesOf("blogs", "id")
+			var want []string
+			for _, r := range before[name] {
+				kept := maps.Clone(r)
+				if slices.ContainsFunc(blogs, func(v any) bool { return v == kept["blog_id"] }) {
+					kept["blog_id"] = nil
+				}
+				want = append(want, kept.key())
+			}
+			got := make([]string, 0, len(after))
+			for _, r := range after {
+				got = append(got, r.key())
+			}
+			slices.Sort(want)
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Errorf("local_actors after the deletion:\n%q\nwant:\n%q", got, want)
+			}
 		case name == "ended_sessions":
 			if len(after) != len(before[name])+len(aliceHashes) {
 				t.Errorf("%d ended sessions, want the %d before and alice's %d", len(after), len(before[name]),

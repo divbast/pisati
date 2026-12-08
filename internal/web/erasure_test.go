@@ -49,6 +49,10 @@ var siteTables = map[string]string{
 	"goose_db_version":    "the schema's versions",
 	"embed_hosts":         "the hosts every safe-set post may embed from",
 	"search_state":        "the versions the search indexes were made with",
+	"federation_domains":  "the servers the operator blocks or allows",
+	"remote_actors":       "the accounts of other servers the site has heard of, which no account owns",
+	"remote_hosts":        "what is known of the servers the site sends to",
+	"local_actors":        "the accounts that sign: a blog's deletion keeps its row, with the blog gone, for its address",
 }
 
 // isIndexTable reports whether name is a full-text index over
@@ -185,7 +189,9 @@ func (p *pisati) tableRows(table string) []row {
 // signed in from, a notice, two sessions, one of which dismissed the
 // notice, its security log, and a blog with its CSS and a post, which
 // has a revision, a working render, a slug, a tag and a share link, and
-// the name of a blog it deleted. It returns the cookie of a session.
+// the name of a blog it deleted; and, for its blog, an actor with a
+// follower, a block, a like, a mention and an activity of its post waiting
+// for an inbox, from a remote account. It returns the cookie of a session.
 func (p *pisati) holds(a account.Account) *http.Cookie {
 	p.t.Helper()
 	p.password(a, "a passphrase of some length")
@@ -257,6 +263,26 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 			SELECT id, blog_id, ?, 'A post', 'Go', ? FROM posts WHERE public_id = ?`,
 			audience, "The text of a post by "+a.PublicID.String(), post)
 	}
+	remote := fmt.Sprintf("%x", hash("remote"))
+	p.exec(`INSERT INTO remote_actors (iri, host, handle, inbox, key_id, public_key, fetched_at, used_at)
+		VALUES (?, 'far.example', ?, ?, ?, 'pem', ?, ?)`, "https://far.example/users/"+remote, "r"+remote[:12]+"@far.example",
+		"https://far.example/users/"+remote+"/inbox", "https://far.example/users/"+remote+"#main-key", now, now)
+	p.exec(`INSERT INTO local_actors (public_id, blog_id, made_at) SELECT public_id, id, ? FROM blogs WHERE public_id = ?`, now, blog)
+	p.exec(`INSERT INTO followers (public_id, blog_id, actor_id, follow_iri, created_at)
+		SELECT ?, b.id, a.id, 'https://far.example/follow/' || ?, ? FROM blogs AS b, remote_actors AS a
+		WHERE b.public_id = ? AND a.iri = ?`, public(), remote, now, blog, "https://far.example/users/"+remote)
+	p.exec(`INSERT INTO blog_blocks (public_id, blog_id, actor_iri, handle, created_at)
+		SELECT ?, id, 'https://blocked.example/users/x', 'x@blocked.example', ? FROM blogs WHERE public_id = ?`, public(), now, blog)
+	p.exec(`INSERT INTO reactions (post_id, number, kind, actor_id, activity_iri, created_at)
+		SELECT p.id, 0, 'like', a.id, 'https://far.example/like/' || ?, ? FROM posts AS p, remote_actors AS a
+		WHERE p.public_id = ? AND a.iri = ?`, remote, now, post, "https://far.example/users/"+remote)
+	p.exec(`INSERT INTO post_mentions (post_id, written, actor_id, link, resolved_at)
+		SELECT p.id, '@r@far.example', a.id, a.iri, ? FROM posts AS p, remote_actors AS a WHERE p.public_id = ? AND a.iri = ?`,
+		now, post, "https://far.example/users/"+remote)
+	p.exec(`INSERT INTO outbox (actor_id, kind, post_id, number, created_at)
+		SELECT l.id, 'create', p.id, 0, ? FROM posts AS p, local_actors AS l WHERE p.public_id = ? AND l.public_id = ?`, now, post, blog)
+	p.exec(`INSERT INTO outbox_inboxes (outbox_id, inbox, host)
+		SELECT o.id, 'https://far.example/inbox', 'far.example' FROM outbox AS o, posts AS p WHERE o.post_id = p.id AND p.public_id = ?`, post)
 	deleted := "d" + blog[:12]
 	p.exec(`INSERT INTO username_tombstones (username) VALUES (?)`, deleted)
 	p.exec(`INSERT INTO blog_tombstones (user_id, name) VALUES (?, ?)`, a.ID, deleted)

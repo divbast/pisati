@@ -118,7 +118,8 @@ func TestMigrateToAccounts(t *testing.T) {
 		}
 		if want := []string{
 			"id", "signup_mode", "invite_makers", "blogs_per_account", "default_visibility", "site_name",
-			"site_description", "reader", "chorus", "members_only", "changed_at",
+			"site_description", "reader", "chorus", "members_only", "changed_at", "federation", "federation_mode",
+			"nodeinfo_usage", "federated_mode",
 		}; !slices.Equal(columns, want) {
 			t.Errorf("site_settings has the columns %q, want %q", columns, want)
 		}
@@ -488,7 +489,7 @@ func TestCheckSchema(t *testing.T) {
 		path := dbPath(t)
 		fsys := newerMigrations(t)
 		delete(fsys, "99999_newer.sql")
-		fsys["00005_next.sql"] = migration("CREATE TABLE next (id INTEGER PRIMARY KEY) STRICT;\n")
+		fsys["00006_next.sql"] = migration("CREATE TABLE next (id INTEGER PRIMARY KEY) STRICT;\n")
 		newer := openStore(t, path, store.WithMigrations(fsys))
 		if _, _, err := migrate(t, newer, path); err != nil {
 			t.Fatal(err)
@@ -613,4 +614,311 @@ func TestOnlyTheIndexesAreNotStrict(t *testing.T) {
 	if !maps.Equal(got, want) {
 		t.Errorf("the tables that are not STRICT are %v, want %v", got, want)
 	}
+}
+
+// insertRemote stores a remote account of the server host, with the ID id.
+func insertRemote(t *testing.T, s *store.Store, id int64, host string) {
+	t.Helper()
+	mustInsert(t, s, "remote_actors", remoteRow(id, host))
+}
+
+// remoteRow is a remote account of the server host, whose address, handle and
+// key's address are made from its ID.
+func remoteRow(id int64, host string) row {
+	n := strconv.FormatInt(id, 10)
+	return row{
+		"id": id, "iri": "https://" + host + "/users/a" + n, "host": host, "handle": "a" + n + "@" + host,
+		"inbox": "https://" + host + "/users/a" + n + "/inbox", "key_id": "https://" + host + "/users/a" + n + "#main-key",
+		"public_key": "-----BEGIN PUBLIC KEY-----", "fetched_at": 1, "used_at": 1,
+	}
+}
+
+// refusedBy fails the test for each statement s stores.
+func refusedBy(t *testing.T, s *store.Store, statements ...string) {
+	t.Helper()
+	for _, bad := range statements {
+		if _, err := s.DB().ExecContext(t.Context(), bad); err == nil {
+			t.Errorf("%s: stored", bad)
+		}
+	}
+}
+
+// TestFederationSchema: the tables federation needs, each STRICT, with its
+// columns' defaults and checks, its keys, and what goes with what it
+// belongs to: a user's blogs' followers, blocks, reactions and mentions go
+// with the user, and its blogs' actors lose their blog; a post's reactions,
+// mentions and waiting activities go with the post, but the activity that
+// tells of the post's deletion, which names its object and no post, stays.
+func TestFederationSchema(t *testing.T) {
+	testtier.Slow(t)
+	s := migratedStore(t, dbPath(t))
+
+	t.Run("the site's federation settings start off", func(t *testing.T) {
+		var federation, usage int
+		var mode, federated string
+		if err := s.DB().QueryRowContext(t.Context(), `SELECT federation, federation_mode, nodeinfo_usage, federated_mode
+			FROM site_settings WHERE id = 1`).Scan(&federation, &mode, &usage, &federated); err != nil {
+			t.Fatal(err)
+		}
+		if federation != 0 || mode != "open" || usage != 0 || federated != "" {
+			t.Errorf("settings = %d, %q, %d, %q; want 0, open, 0, none", federation, mode, usage, federated)
+		}
+		refusedBy(t, s, `UPDATE site_settings SET federation = 2`, `UPDATE site_settings SET federation_mode = 'closed'`,
+			`UPDATE site_settings SET nodeinfo_usage = -1`, `UPDATE site_settings SET federated_mode = 'both'`,
+			`UPDATE site_settings SET federation_mode = NULL`)
+		exec(t, s, `UPDATE site_settings SET federation = 1, federation_mode = 'allow-list', nodeinfo_usage = 1,
+			federated_mode = 'single'`)
+		exec(t, s, `UPDATE site_settings SET federated_mode = 'multi'`)
+	})
+
+	t.Run("every table is strict and no column holds an address of a visitor", func(t *testing.T) {
+		for _, name := range []string{
+			"federation_domains", "local_actors", "remote_actors", "remote_hosts", "followers",
+			"blog_blocks", "reactions", "post_mentions", "outbox", "outbox_inboxes",
+		} {
+			if kind := tables(t, s)[name]; kind != "strict table" {
+				t.Errorf("%s is a %q, want a strict table", name, kind)
+			}
+		}
+		for _, name := range []string{"federation_domains", "remote_hosts", "reactions", "post_mentions"} {
+			if n := countRows(t, s, `SELECT wr FROM pragma_table_list WHERE name = ?`, name); n != 1 {
+				t.Errorf("%s is not WITHOUT ROWID", name)
+			}
+		}
+		if n := countRows(t, s, `
+			SELECT count(*) FROM sqlite_schema AS s, pragma_table_info(s.name) AS c
+			WHERE s.type = 'table' AND s.name IN ('federation_domains', 'local_actors', 'remote_actors', 'remote_hosts',
+				'followers', 'blog_blocks', 'reactions', 'post_mentions', 'outbox', 'outbox_inboxes')
+				AND (c.name LIKE '%ip%' OR c.name LIKE '%addr%')`); n != 0 {
+			t.Errorf("%d columns of the federation tables are named for an address", n)
+		}
+	})
+
+	if err := insertUser(t, s, 1, "alice", "user"); err != nil {
+		t.Fatal(err)
+	}
+	if err := insertUser(t, s, 2, "bob", "user"); err != nil {
+		t.Fatal(err)
+	}
+	mustInsert(t, s, "blogs", blogRow(1, 1, "notes"))
+	mustInsert(t, s, "blogs", blogRow(2, 2, "other"))
+	mustInsert(t, s, "posts", postRow(1, 1, "first"))
+	mustInsert(t, s, "posts", postRow(2, 2, "second"))
+
+	t.Run("a post keeps the number of its object, and when it went public", func(t *testing.T) {
+		var number, counts int
+		var published any
+		if err := s.DB().QueryRowContext(t.Context(), `SELECT object_number, object_published_at, counts_changed_at
+			FROM posts WHERE id = 1`).Scan(&number, &published, &counts); err != nil {
+			t.Fatal(err)
+		}
+		if number != 0 || published != nil || counts != 0 {
+			t.Errorf("object_number, object_published_at, counts_changed_at = %d, %v, %d; want 0, nil, 0", number, published, counts)
+		}
+		refusedBy(t, s, `UPDATE posts SET object_number = -1 WHERE id = 1`, `UPDATE posts SET counts_changed_at = NULL WHERE id = 1`)
+		exec(t, s, `UPDATE posts SET object_number = 2, object_published_at = 5, counts_changed_at = 6 WHERE id = 1`)
+	})
+
+	t.Run("a domain is on one list once", func(t *testing.T) {
+		refusedBy(t, s, `INSERT INTO federation_domains (domain, list, added_at) VALUES ('a.example', 'deny', 1)`,
+			`INSERT INTO federation_domains (domain, list, added_at) VALUES (NULL, 'block', 1)`)
+		exec(t, s, `INSERT INTO federation_domains (domain, list, added_at) VALUES ('a.example', 'block', 1)`)
+		exec(t, s, `INSERT INTO federation_domains (domain, list, added_at) VALUES ('a.example', 'allow', 1)`)
+		refusedBy(t, s, `INSERT INTO federation_domains (domain, list, added_at) VALUES ('a.example', 'block', 2)`)
+	})
+
+	t.Run("a local actor has a public ID, at most one blog, and a key pair or none", func(t *testing.T) {
+		mustInsert(t, s, "local_actors", row{"id": 1, "public_id": "site", "made_at": 1})
+		mustInsert(t, s, "local_actors", row{"id": 2, "public_id": "blog-notes", "blog_id": 1, "made_at": 1})
+		mustInsert(t, s, "local_actors", row{"id": 3, "public_id": "blog-other", "blog_id": 2, "made_at": 1})
+		refusedBy(t, s,
+			`INSERT INTO local_actors (public_id, made_at) VALUES ('site', 1)`,
+			`INSERT INTO local_actors (public_id, blog_id, made_at) VALUES ('again', 1, 1)`,
+			`INSERT INTO local_actors (public_id, blog_id, made_at) VALUES ('nobody', 99, 1)`,
+			`UPDATE local_actors SET private_key = x'00' WHERE id = 1`,
+			`UPDATE local_actors SET public_key = 'pem' WHERE id = 1`,
+			`UPDATE local_actors SET departed_at = NULL, made_at = NULL WHERE id = 1`)
+		exec(t, s, `UPDATE local_actors SET public_key = 'pem', private_key = x'00' WHERE id = 1`)
+		exec(t, s, `UPDATE local_actors SET public_key = NULL, private_key = NULL, departed_at = 9 WHERE id = 1`)
+		exec(t, s, `UPDATE local_actors SET public_key = 'pem', private_key = x'01', rotated_at = 3 WHERE id = 2`)
+	})
+
+	t.Run("a remote account is known by its address and its key's", func(t *testing.T) {
+		insertRemote(t, s, 1, "far.example")
+		insertRemote(t, s, 2, "far.example")
+		insertRemote(t, s, 3, "other.example")
+		refused := remoteRow(9, "far.example")
+		for name, over := range map[string]row{
+			"its address again": {"iri": remoteRow(1, "far.example")["iri"]},
+			"its key again":     {"key_id": remoteRow(1, "far.example")["key_id"]},
+			"no inbox":          {"inbox": nil},
+			"a refetch of 2":    {"refetch": 2},
+		} {
+			r := refused.with(over)
+			if err := insertRow(t, s, "remote_actors", r); err == nil {
+				t.Errorf("a remote account with %s was stored", name)
+			}
+		}
+		mustInsert(t, s, "remote_actors", remoteRow(4, "far.example").with(row{"shared_inbox": "https://far.example/inbox", "refetch": 1}))
+		refusedBy(t, s, `INSERT INTO remote_hosts (host, failing_since) VALUES (NULL, 1)`)
+		exec(t, s, `INSERT INTO remote_hosts (host, failing_since) VALUES ('far.example', 5)`)
+		refusedBy(t, s, `INSERT INTO remote_hosts (host) VALUES ('far.example')`)
+		for _, c := range []struct{ table, column string }{
+			{"remote_actors", "host"},
+			{"remote_actors", "used_at"},
+			{"followers", "actor_id"},
+			{"reactions", "activity_iri"},
+			{"reactions", "actor_id"},
+			{"outbox_inboxes", "host"},
+			{"post_mentions", "actor_id"},
+			{"post_mentions", "blog_id"},
+			{"outbox", "post_id"},
+			{"outbox", "actor_id"},
+			{"federation_domains", "list"},
+		} {
+			if !leadingIndex(t, s, c.table, c.column) {
+				t.Errorf("no index of %s starts with %s", c.table, c.column)
+			}
+		}
+	})
+
+	t.Run("a follower follows a blog once, and goes with the blog and with the account", func(t *testing.T) {
+		mustInsert(t, s, "followers", row{"id": 1, "public_id": "f1", "blog_id": 1, "actor_id": 1, "follow_iri": "https://far.example/f1", "created_at": 1})
+		mustInsert(t, s, "followers", row{"id": 2, "public_id": "f2", "blog_id": 1, "actor_id": 2, "follow_iri": "https://far.example/f2", "created_at": 1})
+		mustInsert(t, s, "followers", row{"id": 3, "public_id": "f3", "blog_id": 2, "actor_id": 1, "follow_iri": "https://far.example/f3", "created_at": 1})
+		refusedBy(t, s,
+			`INSERT INTO followers (public_id, blog_id, actor_id, follow_iri, created_at) VALUES ('f9', 1, 1, 'x', 1)`,
+			`INSERT INTO followers (public_id, blog_id, actor_id, follow_iri, created_at) VALUES ('f1', 1, 3, 'x', 1)`,
+			`INSERT INTO followers (public_id, blog_id, actor_id, follow_iri, created_at) VALUES ('f8', 99, 3, 'x', 1)`,
+			`INSERT INTO followers (public_id, blog_id, actor_id, follow_iri, created_at) VALUES ('f8', 1, 99, 'x', 1)`)
+		exec(t, s, `DELETE FROM remote_actors WHERE id = 2`)
+		if n := countRows(t, s, `SELECT count(*) FROM followers WHERE actor_id = 2`); n != 0 {
+			t.Errorf("%d followers of a deleted account are left", n)
+		}
+		insertRemote(t, s, 2, "far.example")
+	})
+
+	t.Run("a blog blocks an account once", func(t *testing.T) {
+		mustInsert(t, s, "blog_blocks", row{"id": 1, "public_id": "b1", "blog_id": 1, "actor_iri": "https://far.example/users/a1", "handle": "a1@far.example", "created_at": 1})
+		mustInsert(t, s, "blog_blocks", row{"id": 2, "public_id": "b2", "blog_id": 2, "actor_iri": "https://far.example/users/a1", "handle": "a1@far.example", "created_at": 1})
+		refusedBy(t, s,
+			`INSERT INTO blog_blocks (public_id, blog_id, actor_iri, handle, created_at) VALUES ('b3', 1, 'https://far.example/users/a1', 'h', 1)`,
+			`INSERT INTO blog_blocks (public_id, blog_id, actor_iri, handle, created_at) VALUES ('b1', 1, 'https://far.example/other', 'h', 1)`)
+	})
+
+	t.Run("a reaction is a like or a boost, once for each account and object", func(t *testing.T) {
+		add := func(post, number int64, kind string, actor int64, iri string) row {
+			return row{"post_id": post, "number": number, "kind": kind, "actor_id": actor, "activity_iri": iri, "created_at": 1}
+		}
+		mustInsert(t, s, "reactions", add(1, 2, "like", 1, "https://far.example/l1"))
+		mustInsert(t, s, "reactions", add(1, 2, "boost", 1, "https://far.example/b1"))
+		mustInsert(t, s, "reactions", add(1, 1, "like", 1, "https://far.example/l0"))
+		mustInsert(t, s, "reactions", add(2, 0, "like", 3, "https://other.example/l2"))
+		for name, r := range map[string]row{
+			"a repeat":         add(1, 2, "like", 1, "https://far.example/l1b"),
+			"another kind":     add(1, 2, "share", 2, "https://far.example/x"),
+			"a missing post":   add(99, 0, "like", 2, "https://far.example/x"),
+			"a missing author": add(1, 2, "like", 99, "https://far.example/x"),
+			"a negative count": add(1, -1, "like", 2, "https://far.example/x"),
+		} {
+			if err := insertRow(t, s, "reactions", r); err == nil {
+				t.Errorf("%s was stored", name)
+			}
+		}
+	})
+
+	t.Run("a mention names an account or a blog, and is read by its text", func(t *testing.T) {
+		mustInsert(t, s, "post_mentions", row{"post_id": 1, "written": "@a1@far.example", "actor_id": 1, "link": "https://far.example/@a1", "resolved_at": 1})
+		mustInsert(t, s, "post_mentions", row{"post_id": 1, "written": "@other", "blog_id": 2, "link": "/other", "resolved_at": 1})
+		refusedBy(t, s,
+			`INSERT INTO post_mentions (post_id, written, actor_id, link, resolved_at) VALUES (1, '@a1@far.example', 2, 'l', 1)`,
+			`INSERT INTO post_mentions (post_id, written, actor_id, blog_id, link, resolved_at) VALUES (1, '@both', 2, 2, 'l', 1)`,
+			`INSERT INTO post_mentions (post_id, written, actor_id, link, resolved_at) VALUES (99, '@x', 2, 'l', 1)`)
+	})
+
+	t.Run("an activity to send is of a kind, with what it is about and the inboxes to reach", func(t *testing.T) {
+		out := func(id int64, kind string, over row) row {
+			return row{"id": id, "actor_id": 2, "kind": kind, "created_at": 1}.with(over)
+		}
+		mustInsert(t, s, "outbox", out(1, "create", row{"post_id": 1, "number": 2, "body": []byte("the post's text")}))
+		mustInsert(t, s, "outbox", out(2, "update", row{"post_id": 1, "number": 2}))
+		mustInsert(t, s, "outbox", out(3, "delete", row{"object_iri": "https://site.example/users/blog-notes/posts/first/1"}))
+		mustInsert(t, s, "outbox", out(4, "accept", row{"follow_iri": "https://far.example/f1", "follower_iri": "https://far.example/users/a1"}))
+		mustInsert(t, s, "outbox", out(5, "reject", row{"follow_iri": "https://far.example/f1", "follower_iri": "https://far.example/users/a1"}))
+		mustInsert(t, s, "outbox", out(6, "actor-update", nil))
+		mustInsert(t, s, "outbox", out(7, "actor-delete", row{"fanned_at": 3}))
+		for name, r := range map[string]row{
+			"another kind":                         out(8, "move", nil),
+			"a create with no post":                out(8, "create", row{"number": 1}),
+			"an update with no post":               out(8, "update", nil),
+			"a delete that names its post":         out(8, "delete", row{"post_id": 1, "object_iri": "https://x.example/o"}),
+			"a delete that names no object":        out(8, "delete", nil),
+			"an accept with no follow":             out(8, "accept", row{"follower_iri": "https://far.example/users/a1"}),
+			"a reject with no follower":            out(8, "reject", row{"follow_iri": "https://far.example/f1"}),
+			"an actor that is not there":           out(8, "actor-update", row{"actor_id": 99}),
+			"a post that is not there":             out(8, "create", row{"post_id": 99}),
+			"a negative object number":             out(8, "update", row{"post_id": 1, "number": -1}),
+			"no time it was made":                  out(8, "actor-update", row{"created_at": nil}),
+			"a body that is not bytes":             out(8, "actor-update", row{"body": 5}),
+			"a time it was fanned that is no time": out(8, "actor-update", row{"fanned_at": "soon"}),
+		} {
+			if err := insertRow(t, s, "outbox", r); err == nil {
+				t.Errorf("%s was stored", name)
+			}
+		}
+		mustInsert(t, s, "outbox_inboxes", row{"id": 1, "outbox_id": 1, "inbox": "https://far.example/inbox", "host": "far.example"})
+		mustInsert(t, s, "outbox_inboxes", row{"id": 2, "outbox_id": 1, "inbox": "https://other.example/inbox", "host": "other.example"})
+		mustInsert(t, s, "outbox_inboxes", row{"id": 3, "outbox_id": 3, "inbox": "https://far.example/inbox", "host": "far.example"})
+		refusedBy(t, s,
+			`INSERT INTO outbox_inboxes (outbox_id, inbox, host) VALUES (1, 'https://far.example/inbox', 'far.example')`,
+			`INSERT INTO outbox_inboxes (outbox_id, inbox, host) VALUES (99, 'https://far.example/x', 'far.example')`)
+	})
+
+	t.Run("deleting a post removes its reactions, mentions and waiting create and update, and keeps its delete", func(t *testing.T) {
+		exec(t, s, `DELETE FROM posts WHERE id = 1`)
+		for table, want := range map[string]int{
+			"reactions WHERE post_id = 1": 0, "reactions": 1, "post_mentions": 0,
+			"outbox WHERE kind IN ('create', 'update')": 0, "outbox WHERE kind = 'delete'": 1,
+			"outbox_inboxes WHERE outbox_id IN (1, 2)": 0, "outbox_inboxes WHERE outbox_id = 3": 1,
+		} {
+			if n := countRows(t, s, `SELECT count(*) FROM `+table); n != want {
+				t.Errorf("%s: %d rows, want %d", table, n, want)
+			}
+		}
+		var postID any = 0
+		if err := s.DB().QueryRowContext(t.Context(), `SELECT post_id FROM outbox WHERE kind = 'delete'`).Scan(&postID); err != nil || postID != nil {
+			t.Errorf("the delete's post = %v, %v; want none", postID, err)
+		}
+	})
+
+	t.Run("deleting a user removes its blogs' followers, blocks, reactions and mentions, and frees their actors", func(t *testing.T) {
+		mustInsert(t, s, "posts", postRow(3, 1, "third"))
+		mustInsert(t, s, "reactions", row{"post_id": 3, "number": 0, "kind": "like", "actor_id": 2, "activity_iri": "https://far.example/l3", "created_at": 1})
+		mustInsert(t, s, "post_mentions", row{"post_id": 3, "written": "@a2@far.example", "actor_id": 2, "link": "l", "resolved_at": 1})
+		mustInsert(t, s, "post_mentions", row{"post_id": 2, "written": "@notes", "blog_id": 1, "link": "/notes", "resolved_at": 1})
+		exec(t, s, `DELETE FROM users WHERE id = 1`)
+		for table, want := range map[string]int{
+			"blogs WHERE id = 1": 0, "followers WHERE blog_id = 1": 0, "blog_blocks WHERE blog_id = 1": 0,
+			"reactions WHERE post_id = 3": 0, "post_mentions WHERE post_id = 3": 0,
+			"followers": 1, "blog_blocks": 1, "reactions": 1, "local_actors": 3, "remote_actors": 4,
+			"local_actors WHERE blog_id IS NULL AND public_id = 'blog-notes'": 1,
+			"post_mentions WHERE written = '@notes' AND blog_id IS NULL":      1,
+			"outbox WHERE actor_id = 2":                                       5,
+		} {
+			if n := countRows(t, s, `SELECT count(*) FROM `+table); n != want {
+				t.Errorf("%s: %d rows, want %d", table, n, want)
+			}
+		}
+		exec(t, s, `DELETE FROM remote_actors WHERE id = 3`)
+		if n := countRows(t, s, `SELECT count(*) FROM reactions`); n != 0 {
+			t.Errorf("%d reactions of a deleted account are left", n)
+		}
+	})
+
+	t.Run("deleting a local actor removes what it was to send", func(t *testing.T) {
+		exec(t, s, `DELETE FROM local_actors WHERE id = 2`)
+		if n := countRows(t, s, `SELECT count(*) FROM outbox`); n != 0 {
+			t.Errorf("%d activities of a deleted actor are left", n)
+		}
+	})
 }
