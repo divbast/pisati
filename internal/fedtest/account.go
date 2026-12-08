@@ -154,6 +154,12 @@ func (a *Account) Handle() string { return a.user + "@" + a.host }
 // PublicKey returns the public half of the account's key.
 func (a *Account) PublicKey() *rsa.PublicKey { return &a.key.PublicKey }
 
+// Key returns the account's key, its ID as KeyID gives it and its private
+// half, so that a test can sign a request as the account would, or sign
+// one the account would not send, such as one whose signature leaves a
+// part of the request out.
+func (a *Account) Key() httpsig.Key { return httpsig.Key{ID: a.KeyID(), Private: a.key} }
+
 // Requests returns the requests the fediverse received for the account's
 // actor, key and inbox, in order.
 func (a *Account) Requests() []Request {
@@ -203,7 +209,7 @@ func (a *Account) Fetch(ctx context.Context, url string) (*http.Response, error)
 
 // sign signs req, which carries body, in the scheme s.
 func (a *Account) sign(req *http.Request, body []byte, s httpsig.Scheme) error {
-	k := httpsig.Key{ID: a.KeyID(), Private: a.key}
+	k := a.Key()
 	var err error
 	switch s {
 	case httpsig.Cavage:

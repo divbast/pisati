@@ -294,51 +294,77 @@ const (
 // whose id is not its address is refused. The key reaches the caller only
 // through activitypub.PublicKey.RSA, as RSA of 2,048 to 4,096 bits.
 func (f *Fetcher) Key(ctx context.Context, keyID string, use KeyFetch) (RemoteActor, *rsa.PublicKey, error) {
+	k, err := f.key(ctx, keyID, use)
+	return k.actor, k.pub, err
+}
+
+// keyFound is a key Key found: the account that owns it, its public half,
+// and how it was found.
+type keyFound struct {
+	actor RemoteActor
+	pub   *rsa.PublicKey
+	from  keySource
+}
+
+// keySource is where Key found a key.
+type keySource uint8
+
+const (
+	// keyFetched is a key Key fetched from its server.
+	keyFetched keySource = iota + 1
+	// keyFromHeld is a key remote_actors held, fresh.
+	keyFromHeld
+)
+
+// key is Key, telling also where it found the key, so that a signature
+// that fails with a held key can fetch it once more, and one that fails
+// with a key just fetched does not fetch it twice.
+func (f *Fetcher) key(ctx context.Context, keyID string, use KeyFetch) (keyFound, error) {
 	if err := f.made(); err != nil {
-		return RemoteActor{}, nil, err
+		return keyFound{}, err
 	}
 	kid, err := activitypub.ParseIRI(keyID)
 	if err != nil {
-		return RemoteActor{}, nil, &remoteError{
+		return keyFound{}, &remoteError{
 			kind: ErrRemoteInvalid, msg: "a signature names a key whose address is not an https address", cause: err,
 		}
 	}
 	g, err := f.open(ctx, kid.Host())
 	if err != nil {
-		return RemoteActor{}, nil, err
+		return keyFound{}, err
 	}
 	if use == KeyHeld {
 		row, ok, err := remoteByKeyID(ctx, f.store.Queries(), kid.String())
 		if err != nil {
-			return RemoteActor{}, nil, err
+			return keyFound{}, err
 		}
 		if ok && row.fresh(f.clock()) {
 			// A held key that no longer passes is fetched again below.
 			if pub, err := (activitypub.PublicKey{PEM: row.PublicKey}).RSA(minRemoteKeyBits, maxRemoteKeyBits); err == nil {
 				a, err := row.actor()
 				if err != nil {
-					return RemoteActor{}, nil, err
+					return keyFound{}, err
 				}
-				return a, pub, nil
+				return keyFound{actor: a, pub: pub, from: keyFromHeld}, nil
 			}
 		}
 	}
 	doc, err := f.ownerOf(ctx, g, kid)
 	if err != nil {
-		return RemoteActor{}, nil, err
+		return keyFound{}, err
 	}
 	a, pub, err := ownKey(doc)
 	if err != nil {
-		return RemoteActor{}, nil, err
+		return keyFound{}, err
 	}
 	// ownerOf proved the key, at a fragment of its owner or at its own
 	// address.
 	a.proven = true
 	saved, err := f.saveRemote(ctx, a, f.clock())
 	if err != nil {
-		return RemoteActor{}, nil, err
+		return keyFound{}, err
 	}
-	return saved, pub, nil
+	return keyFound{actor: saved, pub: pub, from: keyFetched}, nil
 }
 
 // ownerOf fetches the actor that owns the key kid, as Key says.
