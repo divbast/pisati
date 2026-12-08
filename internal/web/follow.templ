@@ -56,3 +56,10 @@ templ followManual(l msg.Lang, v followManualView) {
 		<p><a href={ templ.SafeURL(v.home) }>{ msg.FollowManualBack(l) }</a></p>
 	}
 }
+
+// followContinue is the page for a reader whose server says where to
+// follow from: the blog's name as its heading, and one plain link there.
+templ followContinue(l msg.Lang, blog, to string) {
+	<h1>{ blog }</h1>
+	<p><a href={ templ.SafeURL(to) }>{ msg.FollowContinue(l) }</a></p>
+}

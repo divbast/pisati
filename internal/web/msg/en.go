@@ -1144,3 +1144,5 @@ func (english) boostsCount(n int, f plural.Form) string {
 	}
 	return strconv.Itoa(n) + " " + word
 }
+
+func (english) followContinue() string { return "Continue to your server" }

@@ -1317,6 +1317,7 @@ func TestTextIsTheApprovedTable(t *testing.T) {
 		"FollowManualTitle":      {msg.FollowManualTitle(en, "Notes"), "Follow Notes from your app"},
 		"FollowManualBody":       {msg.FollowManualBody(en, "@a@b.example"), "Your server does not say where to follow from. Search for @a@b.example in your app, then follow it there."},
 		"FollowManualBack":       {msg.FollowManualBack(en), "Back to the blog"},
+		"FollowContinue":         {msg.FollowContinue(en), "Continue to your server"},
 		"ReactionsLabel":         {msg.ReactionsLabel(en), "On the fediverse"},
 		"LikesCount(1)":          {msg.LikesCount(en, 1), "1 like"},
 		"LikesCount(2)":          {msg.LikesCount(en, 2), "2 likes"},

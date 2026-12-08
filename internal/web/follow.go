@@ -28,8 +28,10 @@ type followManualView struct{ blog, handle, home string }
 
 // followPost answers the Follow form: the blog's name and the reader's
 // address go to app.FollowForm.Destination.
-//   - A server that says where to follow from gets 303 to that address,
-//     which is https and made from the server's template alone.
+//   - A server that says where to follow from gets a page with one link
+//     to that address, which is https and made from the server's template
+//     alone. No redirect is sent: the page's policy lets a form post only
+//     to the site, and browsers check a redirect against it.
 //   - A server that does not gets the page that tells the reader to search
 //     for the blog's handle in their app.
 //   - Text that is no address, a server that cannot be found, or a reader
@@ -59,8 +61,8 @@ func (s *Site) followPost(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
 	switch a := answer.(type) {
 	case app.FollowGoTo:
-		w.Header().Set("Location", a.URL)
-		w.WriteHeader(http.StatusSeeOther)
+		//nolint:contextcheck // templ's generated components take their context from Render, which renderPage passes; contextcheck reads the closures they are built from as functions that drop it
+		s.showFollowContinue(w, r, named, a.URL)
 		return
 	case app.FollowManual:
 		//nolint:contextcheck // templ's generated components take their context from Render, which renderPage passes; contextcheck reads the closures they are built from as functions that drop it
@@ -94,4 +96,11 @@ func (s *Site) showFollowManual(w http.ResponseWriter, r *http.Request, name, ha
 		v.home = address.Path(s.mode, address.BlogHome{Blog: n})
 	}
 	s.renderPage(w, r, http.StatusOK, s.readingPage(r, msg.FollowManualTitle(l, name)), followManual(l, v))
+}
+
+// showFollowContinue answers 200 with the page whose one link, "Continue
+// to your server", goes to to, the destination app.FollowForm gave.
+func (s *Site) showFollowContinue(w http.ResponseWriter, r *http.Request, name, to string) {
+	l := msg.English
+	s.renderPage(w, r, http.StatusOK, s.readingPage(r, name), followContinue(l, name, to))
 }

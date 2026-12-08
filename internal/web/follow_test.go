@@ -44,10 +44,39 @@ func followLimiter(t *testing.T, rate float64, burst int) *httpx.Limiter {
 	return l
 }
 
+// wantContinue fails the test unless rec is the page that holds one link,
+// "Continue to your server", to href: 200, with no Location, no script and
+// nothing kept by a cache.
+func wantContinue(t *testing.T, rec *httptest.ResponseRecorder, href string) {
+	t.Helper()
+	if rec.Code != http.StatusOK || rec.Header().Get("Location") != "" {
+		t.Fatalf("POST /_/follow = %d, Location %q; want 200 and none", rec.Code, rec.Header().Get("Location"))
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control %q, want no-store", got)
+	}
+	doc := parse(t, rec)
+	if len(all(doc, "script")) != 0 {
+		t.Error("the page holds a script")
+	}
+	var links []*html.Node
+	for _, a := range all(mainOf(t, doc), "a") {
+		if h, _ := attr(a, "href"); h == href {
+			links = append(links, a)
+		}
+	}
+	if link := one(t, links, "links to "+href); text(link) != msg.FollowContinue(msg.English) {
+		t.Errorf("the link says %q, want %q", text(link), msg.FollowContinue(msg.English))
+	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self'") {
+		t.Errorf("policy %q does not keep form-action 'self'", csp)
+	}
+}
+
 // TestFollowGoesToTheReadersServer: a server's FEP-3b86 Follow link is
 // used before its OStatus one; with only the OStatus one, that is used;
-// the blog's handle is filled in, escaped, and the answer is 303 that no
-// cache keeps. The handle typed is folded to lower case.
+// the blog's handle is filled in, escaped, and the answer is a page whose
+// link goes there, which no cache keeps. The handle typed is folded to lower case.
 func TestFollowGoesToTheReadersServer(t *testing.T) {
 	t.Parallel()
 
@@ -81,9 +110,7 @@ func TestFollowGoesToTheReadersServer(t *testing.T) {
 			if strings.Contains(want, "%s") {
 				want = fmt.Sprintf(want, url.QueryEscape(origin+actorPath(w.ann.blog.PublicID)))
 			}
-			if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
-				t.Fatalf("POST /_/follow = %d to %q, want 303 to %q", rec.Code, rec.Header().Get("Location"), want)
-			}
+			wantContinue(t, rec, want)
 			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 				t.Errorf("Cache-Control %q, want no-store", got)
 			}
@@ -140,9 +167,7 @@ func TestFollowFormUsesFirstGoodTemplate(t *testing.T) {
 		webfinger.Link{Rel: webfinger.RelSubscribe, Template: "https://social.example/s?uri={uri}"},
 	)
 	rec := w.follow("ann", "@alice@social.example")
-	if want := "https://social.example/s?uri=%40ann%40blog.example.org"; rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != want {
-		t.Errorf("POST /_/follow = %d to %q, want 303 to %q", rec.Code, rec.Header().Get("Location"), want)
-	}
+	wantContinue(t, rec, "https://social.example/s?uri=%40ann%40blog.example.org")
 }
 
 // TestFollowFormSaysWhatIsWrong: text that is no address, a server that is
@@ -195,8 +220,8 @@ func TestFollowFormLimits(t *testing.T) {
 		lims.Follow = followLimiter(t, 0.001, 2)
 		w := newFedWorld(t, options{limiters: &lims})
 		for i := range 2 {
-			if rec := w.follow("ann", "@alice@social.example"); rec.Code != http.StatusSeeOther {
-				t.Fatalf("try %d = %d, want 303", i+1, rec.Code)
+			if rec := w.follow("ann", "@alice@social.example"); rec.Code != http.StatusOK {
+				t.Fatalf("try %d = %d, want 200", i+1, rec.Code)
 			}
 		}
 		rec := w.follow("ann", "@alice@social.example")
@@ -207,8 +232,8 @@ func TestFollowFormLimits(t *testing.T) {
 	t.Run("by target host", func(t *testing.T) {
 		t.Parallel()
 		w := newFedWorld(t, options{followHosts: followLimiter(t, 0.001, 1)})
-		if rec := w.follow("ann", "@alice@social.example"); rec.Code != http.StatusSeeOther {
-			t.Fatalf("first try = %d, want 303", rec.Code)
+		if rec := w.follow("ann", "@alice@social.example"); rec.Code != http.StatusOK {
+			t.Fatalf("first try = %d, want 200", rec.Code)
 		}
 		asked := len(w.verse.Requests())
 		rec := w.follow("ann", "@bob@social.example")

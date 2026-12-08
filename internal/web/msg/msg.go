@@ -1797,3 +1797,7 @@ func LikesCount(l Lang, n int) string { return l.text().likesCount(n, l.form(n))
 
 // BoostsCount says how many accounts boosted a post, n.
 func BoostsCount(l Lang, n int) string { return l.text().boostsCount(n, l.form(n)) }
+
+// FollowContinue is the link to the reader's own server, where they
+// confirm the follow.
+func FollowContinue(l Lang) string { return l.text().followContinue() }
