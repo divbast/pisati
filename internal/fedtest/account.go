@@ -49,19 +49,22 @@ type Account struct {
 
 // behaviour is how an account misbehaves: the zero behaviour is none.
 type behaviour struct {
-	wrongID      bool
-	redirect     string
-	slow         time.Duration
-	keyGone      bool
-	status       int
-	inboxStatus  int
-	inboxAt      string
-	keyElsewhere bool
-	noBackLink   bool
-	stub         bool
-	mediaType    string
-	selfLink     string
-	stubNames    string
+	wrongID           bool
+	redirect          string
+	slow              time.Duration
+	keyGone           bool
+	status            int
+	inboxStatus       int
+	inboxAt           string
+	keyElsewhere      bool
+	noBackLink        bool
+	stub              bool
+	mediaType         string
+	selfLink          string
+	stubNames         string
+	authorizedFetch   bool
+	webfingerRedirect string
+	listsKey          string
 }
 
 // Account returns a new account user of host, which must be one of the
@@ -228,6 +231,8 @@ func (a *Account) serve(w http.ResponseWriter, r *http.Request, rest string, rec
 		}
 	}
 	switch {
+	case b.authorizedFetch && r.Method == http.MethodGet && !rec.Verified:
+		w.WriteHeader(http.StatusUnauthorized)
 	case rest == "" && r.Method == http.MethodGet:
 		a.document(w, b, !b.stub, a.actor(b))
 	case rest == "main-key" && b.stub && r.Method == http.MethodGet:
@@ -286,6 +291,8 @@ func (a *Account) actor(b behaviour) *activitypub.Actor {
 	}
 	keyID := a.KeyID()
 	switch {
+	case b.listsKey != "":
+		keyID = b.listsKey
 	case b.keyElsewhere:
 		keyID = "https://keys.elsewhere.example/users/" + a.user + "#main-key"
 	case b.noBackLink && b.stub:
@@ -330,6 +337,11 @@ func (f *Fediverse) webfinger(w http.ResponseWriter, r *http.Request, host strin
 		case <-r.Context().Done():
 			return
 		}
+	}
+	if b.webfingerRedirect != "" {
+		w.Header().Set("Location", b.webfingerRedirect)
+		w.WriteHeader(http.StatusFound)
+		return
 	}
 	out, err := webfinger.Encode(webfinger.JRD{
 		Subject: "acct:" + a.Handle(),

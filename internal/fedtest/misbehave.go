@@ -60,3 +60,18 @@ func (a *Account) SelfLink(addr string) { a.change(func(b *behaviour) { b.selfLi
 // StubNames makes the account's GoToSocial stub name addr as its id, in
 // place of the actor's address.
 func (a *Account) StubNames(addr string) { a.change(func(b *behaviour) { b.stubNames = addr }) }
+
+// AuthorizedFetch makes the account's documents answer 401 to a GET whose
+// signature does not verify, as a server that requires signed fetches
+// does. Its WebFinger descriptor stays public.
+func (a *Account) AuthorizedFetch() { a.change(func(b *behaviour) { b.authorizedFetch = true }) }
+
+// WebFingerRedirectTo makes the account's WebFinger descriptor answer 302
+// to addr.
+func (a *Account) WebFingerRedirectTo(addr string) {
+	a.change(func(b *behaviour) { b.webfingerRedirect = addr })
+}
+
+// ListsKey makes the account's actor list keyID as its key, with the
+// account's own public key.
+func (a *Account) ListsKey(keyID string) { a.change(func(b *behaviour) { b.listsKey = keyID }) }

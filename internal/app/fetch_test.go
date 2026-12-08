@@ -653,6 +653,207 @@ func TestFetchRefusesServersTheListsRefuse(t *testing.T) {
 	}
 }
 
+// TestActorDoesNotProveAKeyAtAnotherAddress: an actor that lists a key
+// whose address is not its own, with a fragment, is stored, but its key
+// is not usable until Key has proved it at the key's own address; and the
+// key ID it lists is not taken from the account that does own it.
+func TestActorDoesNotProveAKeyAtAnotherAddress(t *testing.T) {
+	t.Parallel()
+
+	fx := newFetching(t, newFedWorldForFetch(t), fetchSetup{}, "social.example")
+	gts := fx.fed.Account("social.example", "gts")
+	gts.GoToSocialKey()
+	mallory := fx.fed.Account("social.example", "mallory")
+	mallory.ListsKey(gts.KeyID())
+
+	if _, err := fx.fetcher.Actor(t.Context(), iriOf(t, gts.ID())); err != nil {
+		t.Fatalf("Actor of gts: %v", err)
+	}
+	if _, err := fx.fetcher.Actor(t.Context(), iriOf(t, mallory.ID())); err != nil {
+		t.Fatalf("Actor of mallory: %v", err)
+	}
+	var held int
+	if err := fx.w.s.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM remote_actors WHERE key_id = ?`, gts.KeyID()).Scan(&held); err != nil {
+		t.Fatal(err)
+	}
+	if held != 0 {
+		t.Errorf("%d accounts hold gts's key ID before it was proved, want none", held)
+	}
+
+	keyAt := func() int {
+		n := 0
+		for _, r := range gts.Requests() {
+			if r.URL == gts.KeyID() {
+				n++
+			}
+		}
+		return n
+	}
+	before := keyAt()
+	owner, key, err := fx.fetcher.Key(t.Context(), gts.KeyID(), app.KeyHeld)
+	if err != nil {
+		t.Fatalf("Key: %v, want gts's key", err)
+	}
+	if owner.IRI.String() != gts.ID() || !key.Equal(gts.PublicKey()) {
+		t.Errorf("Key returned %s's key, want gts's", owner.IRI)
+	}
+	if keyAt() != before+1 {
+		t.Errorf("the key's own address was fetched %d times, want once: a held key that was never proved is proved first", keyAt()-before)
+	}
+
+	// A key at a fragment of the actor's address is proved by the actor
+	// itself, and used as held.
+	alice := fx.fed.Account("social.example", "alice")
+	if _, err := fx.fetcher.Actor(t.Context(), iriOf(t, alice.ID())); err != nil {
+		t.Fatalf("Actor of alice: %v", err)
+	}
+	n := len(alice.Requests())
+	if owner, key, err := fx.fetcher.Key(t.Context(), alice.KeyID(), app.KeyHeld); err != nil || owner.IRI.String() != alice.ID() || !key.Equal(alice.PublicKey()) {
+		t.Errorf("Key of alice: %v, want alice's key", err)
+	}
+	if got := len(alice.Requests()) - n; got != 0 {
+		t.Errorf("alice received %d more requests, want none: the key Actor stored is held", got)
+	}
+}
+
+// TestFetcherRefusesAClientThatDoesNotDecideRedirects: a documents client
+// made without the Fetcher's redirect decision is a bug, and a fetch it
+// redirected fails, as no redirect may go undecided.
+func TestFetcherRefusesAClientThatDoesNotDecideRedirects(t *testing.T) {
+	t.Parallel()
+
+	w := newFedWorldForFetch(t)
+	w.turnOn(t)
+	fed := fedtest.New(t, "social.example")
+	o := fed.Options(app.DocumentOptions())
+	o.Redirect = nil
+	docs, err := outbound.New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(docs.CloseIdleConnections)
+	wf, err := outbound.New(fed.Options(app.WebFingerOptions()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(wf.CloseIdleConnections)
+	f, err := app.NewFetcher(app.FetcherDeps{Docs: docs, WebFinger: wf, Store: w.s, Federation: w.f, Clock: time.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := fed.Account("social.example", "moved")
+	old := fed.Account("social.example", "old")
+	old.RedirectTo(moved.ID())
+	if _, err := f.Actor(t.Context(), iriOf(t, old.ID())); err == nil || errors.Is(err, app.ErrRemoteInvalid) || errors.Is(err, app.ErrRemoteUnavailable) {
+		t.Errorf("Actor: %v, want an error that is no fault of the other server", err)
+	}
+	var n int
+	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM remote_actors`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d accounts stored (%v), want none", n, err)
+	}
+}
+
+// requestsTo returns the requests the fediverse received for host.
+func (fx *fetching) requestsTo(host string) []fedtest.Request {
+	var out []fedtest.Request
+	for _, r := range fx.fed.Requests() {
+		if strings.HasPrefix(r.URL, "https://"+host+"/") {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// TestRedirectsAreDecidedBeforeTheyAreSent: a redirect a fetch does not
+// allow is refused before anything is sent to its target. A document's
+// redirect must stay on the first address's origin; a WebFinger lookup's
+// may change server, to an https one the lists admit, and is never
+// signed. A document's redirect on its origin is signed again, for its
+// new address, so that a server that requires signed fetches answers it.
+func TestRedirectsAreDecidedBeforeTheyAreSent(t *testing.T) {
+	t.Parallel()
+
+	fx := newFetching(t, newFedWorldForFetch(t), fetchSetup{}, "social.example", "other.example", "blocked.example")
+	keyID := fx.knowSiteKey(t)
+	if _, err := fx.w.f.Block(t.Context(), domain(t, "blocked.example")); err != nil {
+		t.Fatal(err)
+	}
+	// Few accounts, as each makes a key: a redirects as each case sets,
+	// and both it and the account it moved to require signed fetches.
+	bob := fx.fed.Account("other.example", "bob")
+	moved := fx.fed.Account("social.example", "moved")
+	moved.AuthorizedFetch()
+	a := fx.fed.Account("social.example", "old")
+	a.AuthorizedFetch()
+	const carol = "https://blocked.example/users/carol"
+	carolQuery := handleOf(t, "carol@blocked.example").QueryURL()
+
+	t.Run("a document redirected to another server", func(t *testing.T) {
+		a.RedirectTo(bob.ID())
+		_, err := fx.fetcher.Actor(t.Context(), iriOf(t, a.ID()))
+		wantErr(t, "Actor", err, app.ErrRemoteInvalid)
+		if rs := fx.requestsTo("other.example"); len(rs) != 0 {
+			t.Errorf("other.example received %+v, want nothing", rs)
+		}
+	})
+	t.Run("a document redirected to a blocked server", func(t *testing.T) {
+		a.RedirectTo(carol)
+		_, err := fx.fetcher.Actor(t.Context(), iriOf(t, a.ID()))
+		wantErr(t, "Actor", err, app.ErrRemoteInvalid)
+		if rs := fx.requestsTo("blocked.example"); len(rs) != 0 {
+			t.Errorf("blocked.example received %+v, want nothing", rs)
+		}
+	})
+	t.Run("a document redirected on its server is signed for its new address", func(t *testing.T) {
+		a.RedirectTo(moved.ID())
+		got, err := fx.fetcher.Actor(t.Context(), iriOf(t, a.ID()))
+		if err != nil {
+			t.Fatalf("Actor: %v, want the account it was redirected to", err)
+		}
+		if got.IRI.String() != moved.ID() {
+			t.Errorf("Actor returned %s, want %s", got.IRI, moved.ID())
+		}
+		rs := moved.Requests()
+		if len(rs) != 1 || !rs[0].Verified || rs[0].KeyID != keyID || rs[0].URL != moved.ID() {
+			t.Errorf("the new address received %+v, want one GET whose signature verifies for it", rs)
+		}
+	})
+	t.Run("a lookup redirected to a blocked server", func(t *testing.T) {
+		a.WebFingerRedirectTo(carolQuery)
+		_, err := fx.fetcher.Lookup(t.Context(), handleOf(t, a.Handle()))
+		wantErr(t, "Lookup", err, app.ErrRemoteInvalid)
+		if rs := fx.requestsTo("blocked.example"); len(rs) != 0 {
+			t.Errorf("blocked.example received %+v, want nothing", rs)
+		}
+	})
+	t.Run("a lookup redirected to an http address", func(t *testing.T) {
+		a.WebFingerRedirectTo(strings.Replace(handleOf(t, bob.Handle()).QueryURL(), "https:", "http:", 1))
+		_, err := fx.fetcher.Lookup(t.Context(), handleOf(t, a.Handle()))
+		wantErr(t, "Lookup", err, app.ErrRemoteInvalid)
+		if _, connected := fx.net.seen(); slices.ContainsFunc(connected, func(to netip.AddrPort) bool { return to.Port() == 80 }) {
+			t.Errorf("connected to %v, want no connection to port 80", connected)
+		}
+		if rs := fx.requestsTo("other.example"); len(rs) != 0 {
+			t.Errorf("other.example received %+v, want nothing", rs)
+		}
+	})
+	t.Run("a lookup redirected to another server it may ask", func(t *testing.T) {
+		a.WebFingerRedirectTo(handleOf(t, bob.Handle()).QueryURL())
+		jrd, err := fx.fetcher.Lookup(t.Context(), handleOf(t, a.Handle()))
+		if err != nil {
+			t.Fatalf("Lookup: %v, want bob's descriptor", err)
+		}
+		if jrd.Subject != "acct:"+bob.Handle() {
+			t.Errorf("Lookup ended at %q, want bob's", jrd.Subject)
+		}
+		for _, r := range fx.fed.Requests() {
+			if strings.Contains(r.URL, "/.well-known/webfinger") && r.KeyID != "" {
+				t.Errorf("the lookup %s carried a signature, want none", r.URL)
+			}
+		}
+	})
+}
+
 func TestFetchRefusesAnIPv6LiteralHost(t *testing.T) {
 	t.Parallel()
 

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -95,15 +94,71 @@ func invalid(host, what string) error {
 }
 
 // DocumentOptions are the outbound options of the client that fetches
-// documents: 10 s, 1 MiB and 3 redirects.
+// documents: 10 s, 1 MiB and 3 redirects, each decided by the Fetcher
+// before it is sent.
 func DocumentOptions() outbound.Options {
-	return outbound.Options{Timeout: documentTimeout, MaxBody: documentBytes, MaxRedirects: documentRedirects}
+	return outbound.Options{
+		Timeout: documentTimeout, MaxBody: documentBytes, MaxRedirects: documentRedirects, Redirect: decideRedirect,
+	}
 }
 
 // WebFingerOptions are the outbound options of the client that looks
-// accounts up by WebFinger: 5 s, 64 KiB and 3 redirects.
+// accounts up by WebFinger: 5 s, 64 KiB and 3 redirects, each decided by
+// the Fetcher before it is sent.
 func WebFingerOptions() outbound.Options {
-	return outbound.Options{Timeout: webfingerTimeout, MaxBody: webfingerBytes, MaxRedirects: webfingerRedirects}
+	return outbound.Options{
+		Timeout: webfingerTimeout, MaxBody: webfingerBytes, MaxRedirects: webfingerRedirects, Redirect: decideRedirect,
+	}
+}
+
+// redirectKey is the context key of a fetch's redirectRule.
+type redirectKey struct{}
+
+// redirectRule is how one fetch's redirects are decided: get puts it on
+// the context the fetch is sent with, where decideRedirect finds it.
+// hops counts the redirects decided; the client calls decideRedirect on
+// the goroutine that runs Do, so get reads it once Do returns.
+type redirectRule struct {
+	kind  getKind
+	g     gate
+	host  string
+	key   httpsig.Key
+	clock func() time.Time
+	hops  int
+}
+
+// decideRedirect is the clients' Options.Redirect: it decides a redirect
+// of a fetch before anything is sent to it, after the guard's own checks.
+// It drops the fields a redirect carries over that belong to the request
+// before it: the signature, its date, and the Referer net/http adds. It
+// refuses an address that is not https, and a host the site's lists do
+// not admit. A document's redirect must stay on the first address's
+// origin, and is signed again for its new address; a WebFinger lookup's
+// may change server, and is never signed.
+func decideRedirect(req *http.Request, via []*http.Request) error {
+	r, ok := req.Context().Value(redirectKey{}).(*redirectRule)
+	if !ok {
+		return errors.New("a client made for the Fetcher was redirected on a request the Fetcher did not send, " + bug)
+	}
+	r.hops++
+	req.Header.Del("Signature")
+	req.Header.Del("Date")
+	req.Header.Del("Referer")
+	if req.URL.Scheme != "https" {
+		return invalid(r.host, "redirected Pisati to an address that is not https")
+	}
+	if r.kind == getDocument && !strings.EqualFold(req.URL.Host, via[0].URL.Host) {
+		return invalid(r.host, "redirected Pisati to another server")
+	}
+	if err := r.g.admit(req.URL.Hostname()); err != nil {
+		return err
+	}
+	if r.kind == getDocument {
+		if err := httpsig.SignCavage(req, nil, r.key, r.clock()); err != nil {
+			return fmt.Errorf("a redirect of a fetch from %s cannot be signed: %w", r.host, err)
+		}
+	}
+	return nil
 }
 
 // FetcherDeps is what NewFetcher builds a Fetcher from, each required: Docs,
@@ -111,7 +166,9 @@ func WebFingerOptions() outbound.Options {
 // WebFinger, the client accounts are looked up with, made from
 // WebFingerOptions; the store remote accounts are kept in; the site's
 // Federation, whose settings and lists decide what is fetched and whose
-// site key signs each fetch; and Clock.
+// site key signs each fetch; and Clock. A client made from other options
+// would follow redirects the Fetcher has not decided: a fetch that was
+// redirected without its decision fails, as a bug.
 type FetcherDeps struct {
 	Docs       *outbound.Client
 	WebFinger  *outbound.Client
@@ -126,7 +183,8 @@ type FetcherDeps struct {
 // be a name the site's lists admit. Every document is fetched with a GET
 // signed with the site's key; it must be an ActivityPub document whose id
 // is the address fetched, after redirects, each of which stays on the
-// first address's origin. At most maxFetches fetches run at once. Its
+// first address's origin and is decided before it is sent, as
+// decideRedirect says. At most maxFetches fetches run at once. Its
 // methods are safe for concurrent use. The zero Fetcher fetches nothing:
 // its methods return an error.
 type Fetcher struct {
@@ -178,6 +236,8 @@ func (f *Fetcher) made() error {
 // it while its key is fresh, else fetched with a signed GET and stored.
 // The actor's document must hold its key, RSA of 2,048 to 4,096 bits,
 // owned by the actor and on its origin, and its inboxes on its origin.
+// The key is stored only when it is at a fragment of the actor's address;
+// a key at an address of its own is left for Key to prove there.
 func (f *Fetcher) Actor(ctx context.Context, iri activitypub.IRI) (RemoteActor, error) {
 	if err := f.made(); err != nil {
 		return RemoteActor{}, err
@@ -271,6 +331,9 @@ func (f *Fetcher) Key(ctx context.Context, keyID string, use KeyFetch) (RemoteAc
 	if err != nil {
 		return RemoteActor{}, nil, err
 	}
+	// ownerOf proved the key, at a fragment of its owner or at its own
+	// address.
+	a.proven = true
 	saved, err := f.saveRemote(ctx, a, f.clock())
 	if err != nil {
 		return RemoteActor{}, nil, err
@@ -326,7 +389,7 @@ func ownKey(doc *activitypub.Actor) (fetchedActor, *rsa.PublicKey, error) {
 			kind: ErrRemoteInvalid, msg: "the server " + host + " serves a key that is not RSA of 2,048 to 4,096 bits", cause: err,
 		}
 	}
-	return fetchedActor{doc: doc}, pub, nil
+	return fetchedActor{doc: doc, proven: doc.PublicKey.ID.Document() == doc.ID}, pub, nil
 }
 
 // Resolve returns the account of the handle h: looked up by WebFinger,
@@ -464,6 +527,8 @@ func (f *Fetcher) get(ctx context.Context, kind getKind, g gate, target, host st
 	}
 	defer func() { <-f.slots }()
 
+	rule := &redirectRule{kind: kind, g: g, host: host, clock: f.clock}
+	ctx = context.WithValue(ctx, redirectKey{}, rule)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, "", &remoteError{kind: ErrRemoteInvalid, msg: "the server " + host + " is at an address Pisati cannot ask", cause: err}
@@ -474,7 +539,8 @@ func (f *Fetcher) get(ctx context.Context, kind getKind, g gate, target, host st
 		if err != nil {
 			return nil, "", err
 		}
-		if err := httpsig.SignCavage(req, nil, key.Signer, f.clock()); err != nil {
+		rule.key = key.Signer
+		if err := httpsig.SignCavage(req, nil, rule.key, f.clock()); err != nil {
 			return nil, "", fmt.Errorf("a fetch from %s cannot be signed: %w", host, err)
 		}
 	}
@@ -488,8 +554,8 @@ func (f *Fetcher) get(ctx context.Context, kind getKind, g gate, target, host st
 			err = &remoteError{kind: ErrRemoteUnavailable, msg: "the answer of " + host + " could not be closed", cause: cerr}
 		}
 	}()
-	if err := checkRedirects(kind, g, resp, target, host); err != nil {
-		return nil, "", err
+	if redirected := resp.Request != nil && resp.Request.Response != nil; redirected && rule.hops == 0 {
+		return nil, "", errors.New("a fetch from " + host + " was redirected by a client not made from the Fetcher's options, " + bug)
 	}
 	switch code := resp.StatusCode; {
 	case code == http.StatusOK:
@@ -514,41 +580,14 @@ func (f *Fetcher) get(ctx context.Context, kind getKind, g gate, target, host st
 	return body, fetched, nil
 }
 
-// checkRedirects refuses an answer that came after a redirect kind does
-// not allow: every request of the chain, from target to the last, is
-// checked.
-func checkRedirects(kind getKind, g gate, resp *http.Response, target, host string) error {
-	first, err := url.Parse(target)
-	if err != nil {
-		return invalid(host, "is at an address Pisati cannot ask")
-	}
-	for r := resp.Request; r != nil; {
-		u := r.URL
-		if u.Scheme != "https" {
-			return invalid(host, "redirected Pisati to an address that is not https")
-		}
-		switch kind {
-		case getDocument:
-			if !strings.EqualFold(u.Host, first.Host) {
-				return invalid(host, "redirected Pisati to another server")
-			}
-		case getWebFinger:
-			if err := g.admit(u.Hostname()); err != nil {
-				return err
-			}
-		}
-		if r.Response == nil {
-			break
-		}
-		r = r.Response.Request
-	}
-	return nil
-}
-
 // sendError returns err, the client's for a fetch from host that it could
 // not send or read, as a remoteError of its kind. Its text, which may hold
 // the address asked for, is not shown.
 func sendError(ctx context.Context, host string, err error) error {
+	// decideRedirect's refusal is already one, with its host.
+	if re, ok := errors.AsType[*remoteError](err); ok {
+		return re
+	}
 	var kind error
 	var what string
 	_, untrusted := errors.AsType[*tls.CertificateVerificationError](err)

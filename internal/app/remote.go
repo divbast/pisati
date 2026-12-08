@@ -5,7 +5,9 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -101,9 +103,25 @@ func remoteByKeyID(ctx context.Context, q *storedb.Queries, keyID string) (remot
 }
 
 // fetchedActor is an actor document whose key was checked: it is RSA of
-// the accepted sizes, and the actor owns it.
+// the accepted sizes, and the actor names itself its owner. proven says
+// whether the key is the actor's own: at a fragment of the actor's
+// address, or proved at its own address as Key does.
 type fetchedActor struct {
-	doc *activitypub.Actor
+	doc    *activitypub.Actor
+	proven bool
+}
+
+// unprovenKeyPrefix begins the key_id of an account whose key was not
+// proven, which no https key ID can equal, so that Key never finds the
+// row by a key ID and proves the key at its own address first. The rest
+// is a digest of the account's address, as key_id is unique.
+const unprovenKeyPrefix = "unproven:"
+
+// unprovenKeyID returns the key_id of the account at iri whose key was
+// not proven.
+func unprovenKeyID(iri activitypub.IRI) string {
+	sum := sha256.Sum256([]byte(iri.String()))
+	return unprovenKeyPrefix + hex.EncodeToString(sum[:])
 }
 
 // saveRemote stores a, fetched at now, as the account at its address, or
@@ -111,7 +129,9 @@ type fetchedActor struct {
 // wrapping ErrRemoteInvalid, an actor whose host is not a name (an IPv6
 // literal among them), whose key, inbox or shared inbox is on another
 // origin than the actor, or whose handle is not one; and an actor whose key
-// another account holds, as only one account may hold a key.
+// another account holds, as only one account may hold a key. A key that is
+// not proven is not stored, so that it is neither used nor taken from the
+// account that owns it: the row holds unprovenKeyID and no key.
 func (f *Fetcher) saveRemote(ctx context.Context, a fetchedActor, now time.Time) (RemoteActor, error) {
 	doc := a.doc
 	host := doc.ID.Host()
@@ -134,9 +154,13 @@ func (f *Fetcher) saveRemote(ctx context.Context, a fetchedActor, now time.Time)
 		return RemoteActor{}, invalid(host, "names its account by a user name that is not one")
 	}
 	shared := sql.NullString{String: doc.SharedInbox.String(), Valid: doc.SharedInbox != (activitypub.IRI{})}
+	keyID, pem := doc.PublicKey.ID.String(), doc.PublicKey.PEM
+	if !a.proven {
+		keyID, pem = unprovenKeyID(doc.ID), ""
+	}
 	var id int64
 	err = f.store.InTx(ctx, func(q *storedb.Queries) error {
-		held, ok, err := remoteByKeyID(ctx, q, doc.PublicKey.ID.String())
+		held, ok, err := remoteByKeyID(ctx, q, keyID)
 		if err != nil {
 			return err
 		}
@@ -145,7 +169,7 @@ func (f *Fetcher) saveRemote(ctx context.Context, a fetchedActor, now time.Time)
 		}
 		id, err = q.UpsertRemoteActor(ctx, storedb.UpsertRemoteActorParams{
 			Iri: doc.ID.String(), Host: host, HostKey: hostKey, Handle: handle.String(), Inbox: doc.Inbox.String(),
-			SharedInbox: shared, KeyID: doc.PublicKey.ID.String(), PublicKey: doc.PublicKey.PEM, FetchedAt: now.UnixMilli(),
+			SharedInbox: shared, KeyID: keyID, PublicKey: pem, FetchedAt: now.UnixMilli(),
 		})
 		if err != nil {
 			return fmt.Errorf("a remote account cannot be saved in the database: %w", err)

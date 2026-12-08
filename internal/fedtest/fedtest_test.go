@@ -257,8 +257,10 @@ func TestMisbehaviours(t *testing.T) {
 	f := fedtest.New(t, "social.example", "other.example")
 	c := client(t, f)
 	bob := f.Account("other.example", "bob")
+	// The cases run at once, as each makes an account, and a key.
 
 	t.Run("WrongID", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "wrongid")
 		a.WrongID()
 		if got := actorAt(t, c, a.ID()); got.ID.String() == a.ID() || !got.ID.SameOrigin(got.PublicKey.ID) {
@@ -266,13 +268,55 @@ func TestMisbehaviours(t *testing.T) {
 		}
 	})
 	t.Run("RedirectTo", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "redirect")
 		a.RedirectTo(bob.ID())
 		if got := actorAt(t, c, a.ID()); got.ID.String() != bob.ID() {
 			t.Errorf("the actor redirected to %q, want bob's", got.ID)
 		}
 	})
+	t.Run("AuthorizedFetch", func(t *testing.T) {
+		t.Parallel()
+		a := f.Account("social.example", "authorized")
+		a.AuthorizedFetch()
+		if status, _ := get(t, c, a.ID()); status != http.StatusUnauthorized {
+			t.Errorf("an unsigned GET of the actor: %d, want 401", status)
+		}
+		resp, err := bob.Fetch(t.Context(), a.ID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		readClose(t, resp)
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("a signed GET of the actor: %d, want 200", resp.StatusCode)
+		}
+		if status, _ := get(t, c, handleOf(t, a.Handle()).QueryURL()); status != http.StatusOK {
+			t.Errorf("an unsigned WebFinger query: %d, want 200", status)
+		}
+	})
+	t.Run("WebFingerRedirectTo", func(t *testing.T) {
+		t.Parallel()
+		a := f.Account("social.example", "wfredirect")
+		a.WebFingerRedirectTo(handleOf(t, bob.Handle()).QueryURL())
+		status, body := get(t, c, handleOf(t, a.Handle()).QueryURL())
+		jrd, err := webfinger.Decode(body)
+		if err != nil || status != http.StatusOK {
+			t.Fatalf("WebFinger: %d, %v", status, err)
+		}
+		if jrd.Subject != "acct:"+bob.Handle() {
+			t.Errorf("the lookup ended at %q, want bob's", jrd.Subject)
+		}
+	})
+	t.Run("ListsKey", func(t *testing.T) {
+		t.Parallel()
+		a := f.Account("social.example", "listskey")
+		a.ListsKey(bob.KeyID())
+		if got := actorAt(t, c, a.ID()); got.PublicKey.ID.String() != bob.KeyID() || got.PublicKey.Owner.String() != a.ID() {
+			t.Errorf("the actor lists the key %q owned by %q, want bob's key ID owned by itself", got.PublicKey.ID, got.PublicKey.Owner)
+		}
+	})
 	t.Run("KeyGone", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "keygone")
 		a.KeyGone()
 		if status, _ := get(t, c, a.KeyID()); status != http.StatusGone {
@@ -280,6 +324,7 @@ func TestMisbehaviours(t *testing.T) {
 		}
 	})
 	t.Run("DocumentStatus", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "status")
 		a.DocumentStatus(http.StatusServiceUnavailable)
 		if status, _ := get(t, c, a.ID()); status != http.StatusServiceUnavailable {
@@ -287,6 +332,7 @@ func TestMisbehaviours(t *testing.T) {
 		}
 	})
 	t.Run("InboxStatus", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "inbox")
 		a.InboxStatus(http.StatusInternalServerError)
 		resp, err := bob.Send(t.Context(), a.Inbox(), follow(t, bob.ID(), a.ID()), httpsig.Cavage)
@@ -299,6 +345,7 @@ func TestMisbehaviours(t *testing.T) {
 		}
 	})
 	t.Run("InboxAt", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "inboxat")
 		a.InboxAt("https://127.0.0.1/inbox")
 		if got := actorAt(t, c, a.ID()); got.Inbox.String() != "https://127.0.0.1/inbox" || got.Inbox.String() != a.Inbox() {
@@ -306,6 +353,7 @@ func TestMisbehaviours(t *testing.T) {
 		}
 	})
 	t.Run("KeyElsewhere", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "elsewhere")
 		a.KeyElsewhere()
 		if got := actorAt(t, c, a.ID()); got.PublicKey.ID.SameOrigin(got.ID) {
@@ -313,6 +361,7 @@ func TestMisbehaviours(t *testing.T) {
 		}
 	})
 	t.Run("NoKeyBackLink", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "nobacklink")
 		a.NoKeyBackLink()
 		if got := actorAt(t, c, a.ID()); got.PublicKey.ID.String() == a.KeyID() || got.ID.String() != a.ID() {
@@ -320,6 +369,7 @@ func TestMisbehaviours(t *testing.T) {
 		}
 	})
 	t.Run("ServeAs", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "serveas")
 		a.ServeAs("application/json")
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, a.ID(), nil)
@@ -336,6 +386,7 @@ func TestMisbehaviours(t *testing.T) {
 		}
 	})
 	t.Run("SelfLink", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "selflink")
 		a.SelfLink("http://social.example/users/selflink")
 		status, body := get(t, c, handleOf(t, a.Handle()).QueryURL())
@@ -348,6 +399,7 @@ func TestMisbehaviours(t *testing.T) {
 		}
 	})
 	t.Run("GoToSocialKey", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "gts")
 		a.GoToSocialKey()
 		if a.KeyID() != a.ID()+"/main-key" {
@@ -362,6 +414,7 @@ func TestMisbehaviours(t *testing.T) {
 		}
 	})
 	t.Run("GoToSocialKey with WrongID and StubNames", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "gtswrong")
 		a.GoToSocialKey()
 		a.WrongID()
@@ -377,6 +430,7 @@ func TestMisbehaviours(t *testing.T) {
 		}
 	})
 	t.Run("GoToSocialKey with NoKeyBackLink", func(t *testing.T) {
+		t.Parallel()
 		a := f.Account("social.example", "gtsnoback")
 		a.GoToSocialKey()
 		a.NoKeyBackLink()
