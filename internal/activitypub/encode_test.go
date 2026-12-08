@@ -212,6 +212,7 @@ func TestEncodeContext(t *testing.T) {
 		`"canQuote":{"@id":"gts:canQuote","@type":"@id"},` +
 		`"automaticApproval":{"@id":"gts:automaticApproval","@type":"@id"},` +
 		`"manualApproval":{"@id":"gts:manualApproval","@type":"@id"},` +
+		`"QuoteRequest":"https://w3id.org/fep/044f#QuoteRequest",` +
 		`"webfinger":"https://purl.archive.org/socialweb/webfinger#webfinger"}]`
 	for _, g := range goldens(t) {
 		out, err := activitypub.Encode(g.doc)

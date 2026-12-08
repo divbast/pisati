@@ -45,6 +45,7 @@ func planTerms() map[string]string {
 		"canQuote":                  "gts:canQuote",
 		"automaticApproval":         "gts:automaticApproval",
 		"manualApproval":            "gts:manualApproval",
+		"QuoteRequest":              "https://w3id.org/fep/044f#QuoteRequest",
 		"webfinger":                 "https://purl.archive.org/socialweb/webfinger#webfinger",
 	}
 }
@@ -85,8 +86,12 @@ func TestContextTermsMatchThePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	quote, err := apdoc.RejectQuote(actor.ID.String(), quoteRequestOf(t, article.ID.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
 	used := map[string]bool{}
-	for _, d := range []activitypub.Document{&actor, &site, &article, &note, &create, &au, &accept, &del, &coll} {
+	for _, d := range []activitypub.Document{&actor, &site, &article, &note, &create, &au, &accept, &del, &coll, &quote} {
 		var top struct {
 			Context []jsontext.Value `json:"@context"`
 		}

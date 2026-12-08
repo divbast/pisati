@@ -33,6 +33,7 @@
         "@id": "gts:manualApproval",
         "@type": "@id"
       },
+      "QuoteRequest": "https://w3id.org/fep/044f#QuoteRequest",
       "webfinger": "https://purl.archive.org/socialweb/webfinger#webfinger"
     }
   ],

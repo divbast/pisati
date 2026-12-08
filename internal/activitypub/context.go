@@ -6,7 +6,8 @@ package activitypub
 // documentContext is the @context of every document Encode writes: the
 // ActivityStreams and security vocabularies, and one object naming each
 // extension term the documents use, with the definitions Mastodon and
-// GoToSocial give them.
+// GoToSocial give them, and FEP-044f's QuoteRequest, the type a rejected
+// quote request carries.
 const documentContext = `["https://www.w3.org/ns/activitystreams","https://w3id.org/security/v1",{` +
 	`"toot":"http://joinmastodon.org/ns#",` +
 	`"discoverable":"toot:discoverable",` +
@@ -23,4 +24,5 @@ const documentContext = `["https://www.w3.org/ns/activitystreams","https://w3id.
 	`"canQuote":{"@id":"gts:canQuote","@type":"@id"},` +
 	`"automaticApproval":{"@id":"gts:automaticApproval","@type":"@id"},` +
 	`"manualApproval":{"@id":"gts:manualApproval","@type":"@id"},` +
+	`"QuoteRequest":"https://w3id.org/fep/044f#QuoteRequest",` +
 	`"webfinger":"https://purl.archive.org/socialweb/webfinger#webfinger"}]`
