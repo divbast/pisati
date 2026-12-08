@@ -913,16 +913,17 @@ func TestFederationQueryPlans(t *testing.T) {
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	for file, want := range map[string]map[string]string{
 		"remote.sql": {
-			"FollowersOfBlog":          "followers_by_blog (blog_id=? AND id>?)",
-			"FollowersOfBlogPage":      "followers_by_blog (blog_id=?)",
-			"FollowerOfBlogByPublicID": "sqlite_autoindex_followers_1 (public_id=?)",
-			"BlockOfBlogByPublicID":    "sqlite_autoindex_blog_blocks_1 (public_id=?)",
-			"PostByPublicID":           "sqlite_autoindex_posts_1 (public_id=?)",
-			"ReactionCounts":           "PRIMARY KEY (post_id=? AND number=?)",
-			"ReactionsFull":            "PRIMARY KEY (post_id=? AND number=? AND kind=?)",
-			"DeleteFollowersOfDomain":  "remote_actors_by_host_key (host_key>? AND host_key<?)",
-			"DeleteReactionsOfDomain":  "remote_actors_by_host_key (host_key>? AND host_key<?)",
-			"CountFollowersOfBlog":     "followers_by_blog (blog_id=?)",
+			"FollowersOfBlog":                   "followers_by_blog (blog_id=? AND id>?)",
+			"FollowersOfBlogPage":               "followers_by_blog (blog_id=?)",
+			"FollowerOfBlogByPublicID":          "sqlite_autoindex_followers_1 (public_id=?)",
+			"BlockOfBlogByPublicID":             "sqlite_autoindex_blog_blocks_1 (public_id=?)",
+			"PostByPublicID":                    "sqlite_autoindex_posts_1 (public_id=?)",
+			"ReactionCounts":                    "PRIMARY KEY (post_id=? AND number=?)",
+			"ReactionsFull":                     "PRIMARY KEY (post_id=? AND number=? AND kind=?)",
+			"DeleteFollowersOfDomain":           "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"DeleteReactionsOfDomain":           "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"SetCountsChangedOfDomainReactions": "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"CountFollowersOfBlog":              "followers_by_blog (blog_id=?)",
 		},
 		"outbox.sql": {
 			"OutboxInboxesOf":           "outbox_inboxes_by_outbox (outbox_id=? AND id>?)",

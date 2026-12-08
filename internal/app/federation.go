@@ -284,7 +284,8 @@ func (f *Federation) Lists(ctx context.Context) (federation.Lists, error) {
 }
 
 // Block puts d on the block list, and removes the follows, likes and
-// boosts of every account of d and of its subdomains, all in one write
+// boosts of every account of d and of its subdomains, recording that the
+// counts of each post they liked or boosted changed, all in one write
 // transaction. It returns how many followers it removed. A domain that is
 // blocked already is not put there again, and the removal runs once more.
 // A full list refuses a new domain with ErrListFull.
@@ -312,6 +313,11 @@ func (f *Federation) Block(ctx context.Context, d federation.Domain) (int, error
 			if n < removeBatch {
 				break
 			}
+		}
+		if _, err := q.SetCountsChangedOfDomainReactions(ctx, storedb.SetCountsChangedOfDomainReactionsParams{
+			ChangedAt: f.clock().UnixMilli(), KeyFrom: from, KeyTo: to,
+		}); err != nil {
+			return fmt.Errorf("the counts of a blocked server's likes and boosts cannot be marked changed in the database: %w", err)
 		}
 		for {
 			if err := ctx.Err(); err != nil {

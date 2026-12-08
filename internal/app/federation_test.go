@@ -274,6 +274,7 @@ func TestBlockRemovesFollowersAndReactions(t *testing.T) {
 	ctx := t.Context()
 	alice, bob := publicBlog(t, w.s, "alice"), publicBlog(t, w.s, "bob")
 	post, _ := addPost(t, w.s, alice)
+	untouched, _ := addPost(t, w.s, bob)
 	bad1, bad2 := remoteActor(t, w.s, "bad.example", "one"), remoteActor(t, w.s, "bad.example", "two")
 	good := remoteActor(t, w.s, "good.example", "one")
 	for _, a := range []int64{bad1, bad2, good} {
@@ -281,6 +282,8 @@ func TestBlockRemovesFollowersAndReactions(t *testing.T) {
 		react(t, w.s, post, a)
 	}
 	follow(t, w.s, bob.blog, bad1)
+	react(t, w.s, untouched, good)
+	exec(t, w.s, `UPDATE posts SET counts_changed_at = 5`)
 
 	removed, err := w.f.Block(ctx, domain(t, "bad.example"))
 	if err != nil || removed != 3 {
@@ -289,11 +292,18 @@ func TestBlockRemovesFollowersAndReactions(t *testing.T) {
 	if n := countOf(t, w.s, `SELECT count(*) FROM followers`); n != 1 {
 		t.Errorf("%d follows left, want the one of good.example", n)
 	}
-	if n := countOf(t, w.s, `SELECT count(*) FROM reactions WHERE actor_id = ?`, good); n != 2 {
-		t.Errorf("%d of good.example's reactions left, want 2", n)
+	if n := countOf(t, w.s, `SELECT count(*) FROM reactions WHERE actor_id = ?`, good); n != 4 {
+		t.Errorf("%d of good.example's reactions left, want 4", n)
 	}
-	if n := countOf(t, w.s, `SELECT count(*) FROM reactions`); n != 2 {
-		t.Errorf("%d reactions left, want only good.example's 2", n)
+	if n := countOf(t, w.s, `SELECT count(*) FROM reactions`); n != 4 {
+		t.Errorf("%d reactions left, want only good.example's 4", n)
+	}
+	// The post whose reactions went records that its counts changed, so its
+	// page's Last-Modified moves; the other post's stays.
+	for id, want := range map[int64]int64{post: 1_800_000_000_000, untouched: 5} {
+		if got := countOf(t, w.s, `SELECT counts_changed_at FROM posts WHERE id = ?`, id); int64(got) != want {
+			t.Errorf("post %d's counts changed at %d, want %d", id, got, want)
+		}
 	}
 	lists, err := w.f.Lists(ctx)
 	if err != nil || lists.Admit("bad.example", federation.ModeOpen) != federation.Blocked ||

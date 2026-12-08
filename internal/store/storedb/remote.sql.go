@@ -977,6 +977,33 @@ func (q *Queries) SetCountsChangedOfActorReactionsInBlog(ctx context.Context, ar
 	return result.RowsAffected()
 }
 
+const setCountsChangedOfDomainReactions = `-- name: SetCountsChangedOfDomainReactions :execrows
+UPDATE posts SET counts_changed_at = max(counts_changed_at, CAST(?1 AS INTEGER))
+WHERE id IN (
+    SELECT r.post_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id
+    WHERE a.host_key >= ?2 AND a.host_key < ?3
+)
+`
+
+type SetCountsChangedOfDomainReactionsParams struct {
+	ChangedAt int64
+	KeyFrom   string
+	KeyTo     string
+}
+
+// SetCountsChangedOfDomainReactions records that the counts of every post
+// the accounts of a domain and its subdomains liked or boosted changed at
+// changed_at, never moving that back, as a block of the domain removes
+// them, and returns how many posts it changed. key_from and key_to are as
+// for RemoteActorIDsOfDomain.
+func (q *Queries) SetCountsChangedOfDomainReactions(ctx context.Context, arg SetCountsChangedOfDomainReactionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setCountsChangedOfDomainReactions, arg.ChangedAt, arg.KeyFrom, arg.KeyTo)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setPostCountsChanged = `-- name: SetPostCountsChanged :execrows
 UPDATE posts SET counts_changed_at = max(counts_changed_at, CAST(?1 AS INTEGER)) WHERE id = ?2
 `

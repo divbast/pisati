@@ -193,6 +193,18 @@ WHERE blog_id = sqlc.arg(blog_id) AND id IN (
     SELECT r.post_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id WHERE a.iri = sqlc.arg(actor_iri)
 );
 
+-- name: SetCountsChangedOfDomainReactions :execrows
+-- SetCountsChangedOfDomainReactions records that the counts of every post
+-- the accounts of a domain and its subdomains liked or boosted changed at
+-- changed_at, never moving that back, as a block of the domain removes
+-- them, and returns how many posts it changed. key_from and key_to are as
+-- for RemoteActorIDsOfDomain.
+UPDATE posts SET counts_changed_at = max(counts_changed_at, CAST(sqlc.arg(changed_at) AS INTEGER))
+WHERE id IN (
+    SELECT r.post_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id
+    WHERE a.host_key >= sqlc.arg(key_from) AND a.host_key < sqlc.arg(key_to)
+);
+
 -- name: DeleteReactionsOfDomain :execrows
 -- DeleteReactionsOfDomain deletes at most limit likes and boosts of the
 -- accounts of a domain and its subdomains, and returns how many it deleted.
