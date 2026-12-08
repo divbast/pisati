@@ -85,9 +85,34 @@ func contentCases() []struct{ name, in, want string } {
 			`<p><a>go</a></p>`,
 		},
 		{
-			"a plain http link loses its href",
+			"a plain http link keeps its href",
+			`<a href="http://e.example/" rel="nofollow">go</a>`,
 			`<a href="http://e.example/">go</a>`,
+		},
+		{
+			"an https link keeps its href",
+			`<a href="https://e.example/" rel="nofollow">go</a>`,
+			`<a href="https://e.example/">go</a>`,
+		},
+		{
+			"an http link without a host loses its href",
+			`<a href="http:e.example">go</a>`,
 			`<a>go</a>`,
+		},
+		{
+			"a data link loses its href",
+			`<a href="data:text/html,x">go</a>`,
+			`<a>go</a>`,
+		},
+		{
+			"a relative link loses its href",
+			`<a href="/about">go</a><a href="//e.example/">go</a>`,
+			`<a>go</a><a>go</a>`,
+		},
+		{
+			"a link of another scheme loses its href",
+			`<a href="ftp://e.example/">go</a><a href="gopher://e.example/">go</a>`,
+			`<a>go</a><a>go</a>`,
 		},
 		{
 			"a mailto link keeps its href",

@@ -84,7 +84,7 @@ func attrAllowed(el string, a html.Attribute) bool {
 	switch {
 	case el == "a" && a.Key == "href":
 		u, err := url.Parse(a.Val)
-		return err == nil && (u.Scheme == "https" && u.Host != "" || u.Scheme == "mailto")
+		return err == nil && ((u.Scheme == "https" || u.Scheme == "http") && u.Host != "" || u.Scheme == "mailto")
 	case el == "a" && a.Key == "class":
 		for c := range strings.FieldsSeq(a.Val) {
 			if !slices.Contains(strings.Fields(apdoc.LinkClasses), c) {

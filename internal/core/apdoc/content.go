@@ -31,21 +31,20 @@ const cellGap = " | "
 
 // Content returns a post's HTML made fit for other servers. It keeps the
 // elements KeptElements names; on a link, an href that is an absolute
-// https or a mailto address, and the classes LinkClasses names; on a
-// span, its class; on an ol, a numeric start; and no other attribute. A
-// <math> becomes its TeX annotation, or its text without one, as <code>,
-// or as <pre><code> when it is display maths where a block may stand. An
-// <img> becomes a link to its source named by its alt text, or by the
-// source without one, or its alt text alone inside a link or for a
-// source that is not https. A table keeps its cells' text, the cells of
-// a row separated by " | " and each row a line. A script, a style and
-// the like go with their text; every other element is unwrapped to its
-// text. A block that would stand inside a paragraph, a heading, a pre or
-// text is unwrapped too, so the result reads back as the same tree, and
-// Content of its own result changes nothing. Text that is not UTF-8 is
-// replaced. It returns ErrTooDeep for HTML whose elements nest deeper
-// than x/net/html's parser allows, 512, which Pisati's renderer refuses
-// too.
+// https or http address or a mailto address, and the classes LinkClasses
+// names; on a span, its class; on an ol, a numeric start; and no other
+// attribute. A <math> becomes its TeX annotation, or its text without one,
+// as <code>, or as <pre><code> when it is display maths where a block may
+// stand. An <img> becomes a link to its source named by its alt text, or
+// by the source without one, or its alt text alone inside a link or for a
+// source that is not https. A table keeps its cells' text, the cells of a
+// row separated by " | " and each row a line. A script, a style and the
+// like go with their text; every other element is unwrapped to its text. A
+// block that would stand inside a paragraph, a heading, a pre or text is
+// unwrapped too, so the result reads back as the same tree, and Content of
+// its own result changes nothing. Text that is not UTF-8 is replaced. It
+// returns ErrTooDeep for HTML whose elements nest deeper than x/net/html's
+// parser allows, 512, which Pisati's renderer refuses too.
 func Content(s string) (string, error) {
 	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
 	nodes, err := html.ParseFragment(strings.NewReader(strings.ToValidUTF8(s, "\uFFFD")), body)
@@ -221,14 +220,14 @@ func attrOf(n *html.Node, key string) (string, bool) {
 }
 
 // linkable returns ref, trimmed, and true when it is an absolute https
-// address with a host or a mailto address.
+// or http address with a host or a mailto address.
 func linkable(ref string) (string, bool) {
 	ref = strings.Trim(ref, asciiSpace)
 	u, err := url.Parse(ref)
 	if err != nil {
 		return "", false
 	}
-	return ref, u.Scheme == "https" && u.Host != "" || u.Scheme == "mailto" && u.Opaque != ""
+	return ref, (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" || u.Scheme == "mailto" && u.Opaque != ""
 }
 
 // linkAttrs returns the attributes Content keeps of the link n: its
