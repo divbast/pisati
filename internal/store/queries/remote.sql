@@ -186,6 +186,30 @@ ON CONFLICT (post_id, written) DO UPDATE SET actor_id = excluded.actor_id, blog_
 -- how many it deleted.
 DELETE FROM post_mentions WHERE post_id = ?;
 
+-- name: DeleteFollowerByFollow :execrows
+-- DeleteFollowerByFollow deletes the follow follow_iri of the account
+-- actor_id, whichever blog it follows, as an Undo that names the follow by
+-- its ID alone does, and returns 1, or 0 when the account has no such
+-- follow: no account removes another's follow.
+DELETE FROM followers WHERE actor_id = ? AND follow_iri = ?;
+
+-- name: DeleteReactionOfObject :execrows
+-- DeleteReactionOfObject deletes the like or boost, by kind, of the account
+-- actor_id of the object numbered number of the post post_id, as an Undo
+-- whose undone activity has no ID does, and returns 1, or 0 when it had
+-- none.
+DELETE FROM reactions WHERE post_id = ? AND number = ? AND kind = ? AND actor_id = ?;
+
+-- name: SetCountsChangedOfActorReactions :execrows
+-- SetCountsChangedOfActorReactions records that the counts of every post
+-- the account whose address is actor_iri liked or boosted changed at
+-- changed_at, never moving that back, as its deletion removes them, and
+-- returns how many posts it changed.
+UPDATE posts SET counts_changed_at = max(counts_changed_at, CAST(sqlc.arg(changed_at) AS INTEGER))
+WHERE id IN (
+    SELECT r.post_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id WHERE a.iri = sqlc.arg(actor_iri)
+);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

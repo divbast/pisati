@@ -141,6 +141,27 @@ func (q *Queries) DeleteBlogBlock(ctx context.Context, arg DeleteBlogBlockParams
 	return result.RowsAffected()
 }
 
+const deleteFollowerByFollow = `-- name: DeleteFollowerByFollow :execrows
+DELETE FROM followers WHERE actor_id = ? AND follow_iri = ?
+`
+
+type DeleteFollowerByFollowParams struct {
+	ActorID   int64
+	FollowIri string
+}
+
+// DeleteFollowerByFollow deletes the follow follow_iri of the account
+// actor_id, whichever blog it follows, as an Undo that names the follow by
+// its ID alone does, and returns 1, or 0 when the account has no such
+// follow: no account removes another's follow.
+func (q *Queries) DeleteFollowerByFollow(ctx context.Context, arg DeleteFollowerByFollowParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteFollowerByFollow, arg.ActorID, arg.FollowIri)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteFollowerOfBlog = `-- name: DeleteFollowerOfBlog :one
 DELETE FROM followers WHERE public_id = ?1 AND blog_id = ?2
 RETURNING actor_id, follow_iri
@@ -268,6 +289,34 @@ func (q *Queries) DeleteReactionByActivity(ctx context.Context, arg DeleteReacti
 	var i DeleteReactionByActivityRow
 	err := row.Scan(&i.PostID, &i.Number, &i.Kind)
 	return i, err
+}
+
+const deleteReactionOfObject = `-- name: DeleteReactionOfObject :execrows
+DELETE FROM reactions WHERE post_id = ? AND number = ? AND kind = ? AND actor_id = ?
+`
+
+type DeleteReactionOfObjectParams struct {
+	PostID  int64
+	Number  int64
+	Kind    string
+	ActorID int64
+}
+
+// DeleteReactionOfObject deletes the like or boost, by kind, of the account
+// actor_id of the object numbered number of the post post_id, as an Undo
+// whose undone activity has no ID does, and returns 1, or 0 when it had
+// none.
+func (q *Queries) DeleteReactionOfObject(ctx context.Context, arg DeleteReactionOfObjectParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteReactionOfObject,
+		arg.PostID,
+		arg.Number,
+		arg.Kind,
+		arg.ActorID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteReactionsOfActorInBlog = `-- name: DeleteReactionsOfActorInBlog :execrows
@@ -696,6 +745,30 @@ func (q *Queries) ReactionsFull(ctx context.Context, arg ReactionsFullParams) (i
 	var reached int64
 	err := row.Scan(&reached)
 	return reached, err
+}
+
+const setCountsChangedOfActorReactions = `-- name: SetCountsChangedOfActorReactions :execrows
+UPDATE posts SET counts_changed_at = max(counts_changed_at, CAST(?1 AS INTEGER))
+WHERE id IN (
+    SELECT r.post_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id WHERE a.iri = ?2
+)
+`
+
+type SetCountsChangedOfActorReactionsParams struct {
+	ChangedAt int64
+	ActorIri  string
+}
+
+// SetCountsChangedOfActorReactions records that the counts of every post
+// the account whose address is actor_iri liked or boosted changed at
+// changed_at, never moving that back, as its deletion removes them, and
+// returns how many posts it changed.
+func (q *Queries) SetCountsChangedOfActorReactions(ctx context.Context, arg SetCountsChangedOfActorReactionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setCountsChangedOfActorReactions, arg.ChangedAt, arg.ActorIri)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setPostCountsChanged = `-- name: SetPostCountsChanged :execrows
