@@ -701,8 +701,11 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 // deadline. Every command that queues a job builds its Client here, with
 // the real workers, as a Client queues only the kinds it has a worker
 // for. A nil renderer leaves out the jobs of posts, for a command that
-// never queues one, and so never compiles Temml: pisati keys rotate. It
-// queues jobs only until Run is called, as pisati keys rotate's does.
+// never queues one, and so never compiles Temml: pisati keys rotate.
+// register, when not nil, registers more workers before the Client is
+// made, as serve's fan-out and delivery workers (newDeliveryWorkers); a
+// command passes nil when it queues none of their jobs. It queues jobs
+// only until Run is called, as pisati keys rotate's does.
 func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h Host, log *slog.Logger,
 	register func(*river.Workers) error,
 ) (*jobs.Client, error) {

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/divbast/pisati/internal/activitypub"
 	"github.com/divbast/pisati/internal/activitypub/httpsig"
@@ -64,10 +65,18 @@ type DeliverArgs struct {
 func (DeliverArgs) Kind() string { return "deliver" }
 
 // InsertOpts puts a delivery on the deliveries queue, with its own
-// attempts, queued once by its arguments.
+// attempts, queued once by its arguments while one of them waits or runs,
+// so that a fan-out run again does not queue it twice. One that is done,
+// cancelled or discarded does not count: its inbox row is gone by then,
+// and no later delivery names the same rows, but were one to, it must
+// still be sent.
 func (DeliverArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{
-		Queue: jobs.QueueDeliveries, MaxAttempts: deliveryAttempts, UniqueOpts: river.UniqueOpts{ByArgs: true},
+		Queue: jobs.QueueDeliveries, MaxAttempts: deliveryAttempts,
+		UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{
+			rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRetryable,
+			rivertype.JobStateRunning, rivertype.JobStateScheduled,
+		}},
 	}
 }
 

@@ -83,7 +83,7 @@ func (w *delivWorld) rig(t *testing.T, change func(*outbound.Options), hosts ...
 	w.clock = time.Now
 	w.verse = fedtest.New(t, hosts...)
 	w.logs = &logBuffer{}
-	log := slog.New(slog.NewJSONHandler(w.logs, nil))
+	log := slog.New(slog.NewJSONHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	var err error
 	w.sender, err = app.NewFederation(app.FederationDeps{
 		Store: w.s, Keyring: w.keys, Clock: w.clock, Rand: deterministicRand{}, Log: log, Base: baseURL(t, httpsBase),
@@ -114,7 +114,7 @@ func (w *delivWorld) rig(t *testing.T, change func(*outbound.Options), hosts ...
 	}
 	w.queued = &queuedJobs{}
 	w.fan = must[*app.FederateWorker](t)(app.NewFederateWorker(app.FederateDeps{
-		Store: w.s, Docs: w.docs, Jobs: w.queued, Clock: w.clock,
+		Store: w.s, Docs: w.docs, Jobs: w.queued, Clock: w.clock, Log: log,
 	}))
 	w.deliver = must[*app.DeliverWorker](t)(app.NewDeliverWorker(app.DeliverDeps{
 		Store: w.s, Federation: w.sender, Client: client, Clock: w.clock, Log: log,
@@ -721,6 +721,7 @@ func TestDepartedKeyGoesWithNoRecipients(t *testing.T) {
 // TestQueueOutboxMakesTheActorRow: a blog that never signed gets its actor
 // row, with no key, when its first activity is queued.
 func TestQueueOutboxMakesTheActorRow(t *testing.T) {
+	testtier.Slow(t)
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example")
 	ben := w.blogOf(t, "ben", "blog")
@@ -812,7 +813,7 @@ func TestUnusedRemoteAccountsAreSwept(t *testing.T) {
 func (w *delivWorld) jobsClient(t *testing.T, add func(*river.Workers) error) *jobs.Client {
 	t.Helper()
 	fan := must[*app.FederateWorker](t)(app.NewFederateWorker(app.FederateDeps{
-		Store: w.s, Docs: w.docs, Jobs: jobs.Running{}, Clock: w.clock,
+		Store: w.s, Docs: w.docs, Jobs: jobs.Running{}, Clock: w.clock, Log: slog.New(slog.DiscardHandler),
 	}))
 	workers := river.NewWorkers()
 	if err := errors.Join(river.AddWorkerSafely(workers, fan), river.AddWorkerSafely(workers, w.deliver)); err != nil {
@@ -1041,4 +1042,168 @@ func (w *delivWorld) clock2(t *testing.T) *fakeClock {
 		t.Fatal("the world has no fake clock")
 	}
 	return w.signInWorld.clock
+}
+
+// TestTwoActivitiesReachTheSameInbox: a second activity to an inbox that
+// had one delivered reaches it too, though the first's rows are gone and
+// its delivery is kept as done, and the outbox empties after each.
+func TestTwoActivitiesReachTheSameInbox(t *testing.T) {
+	w := newDelivWorld(t)
+	inBubbleWith(t, func(t *testing.T) {
+		w.rig(t, nil, "remote.example")
+		bob := w.follower(t, "remote.example", "bob", ownInbox)
+		c := w.jobsClient(t, nil)
+		stop := running(t, c)
+		first := w.queueWith(t, c, w.createEntry(t))
+		time.Sleep(3 * time.Second)
+		if n := w.count(t, `SELECT count(*) FROM outbox`); n != 0 {
+			t.Fatalf("%d activities left after the first, want none", n)
+		}
+		firstInbox := w.count(t, `SELECT json_extract(args, '$.inbox') FROM river_job WHERE kind = 'deliver'`)
+		update := w.createEntry(t)
+		update.Kind = app.OutboxUpdate
+		// An activity's ID, and its inboxes', is never given again.
+		if second := w.queueWith(t, c, update); second == first {
+			t.Errorf("the second activity has the first's ID %d", first)
+		}
+		if n := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE id = ?`, firstInbox); n != 0 {
+			t.Errorf("the second activity's inbox has the first's ID %d", firstInbox)
+		}
+		time.Sleep(3 * time.Second)
+		stop()
+		if n := len(w.posts(bob.Inbox())); n != 2 {
+			t.Errorf("the inbox got %d deliveries, want 2", n)
+		}
+		if n := w.count(t, `SELECT count(*) FROM outbox`); n != 0 {
+			t.Errorf("%d activities left after the second, want none", n)
+		}
+	})
+}
+
+// skippingJobs queues nothing, and reports each job as queued already.
+type skippingJobs struct{}
+
+func (skippingJobs) InsertTx(context.Context, *sql.Tx, river.JobArgs) (bool, error) {
+	return false, nil
+}
+
+func (skippingJobs) InsertTxAt(context.Context, *sql.Tx, river.JobArgs, time.Time) (bool, error) {
+	return false, nil
+}
+
+// TestFanOutNotesDeliveriesQueuedAlready: a fan-out whose deliveries were
+// queued already says how many, at debug, naming no inbox.
+func TestFanOutNotesDeliveriesQueuedAlready(t *testing.T) {
+	w := newDelivWorld(t)
+	w.rig(t, nil, "remote.example")
+	bob := w.follower(t, "remote.example", "bob", ownInbox)
+	w.follower(t, "remote.example", "ann", ownInbox)
+	fan := must[*app.FederateWorker](t)(app.NewFederateWorker(app.FederateDeps{
+		Store: w.s, Docs: w.docs, Jobs: skippingJobs{}, Clock: w.clock,
+		Log: slog.New(slog.NewJSONHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	}))
+	id := w.queue(t, w.createEntry(t))
+	if err := fan.Work(t.Context(), &river.Job[app.FederateArgs]{
+		JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 12}, Args: app.FederateArgs{Outbox: id},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	recs := logRecords(t, w.logs, "a fan-out found deliveries queued already")
+	if len(recs) != 1 || recs[0]["level"] != "DEBUG" || recs[0]["deliveries"] != float64(2) {
+		t.Errorf("logged %v, want one debug record of 2 deliveries", recs)
+	}
+	if strings.Contains(w.logs.String(), bob.Inbox()) {
+		t.Error("the log names an inbox")
+	}
+}
+
+// TestBlockedMentionIsLeftOutOfTheBody: an account the post mentions that
+// the blog blocked, or that is on a blocked domain, is neither tagged nor
+// addressed in the body that reaches a server it shares with a follower,
+// so that server does not show it the post; the account mentioned beside
+// it is.
+func TestBlockedMentionIsLeftOutOfTheBody(t *testing.T) {
+	w := newDelivWorld(t)
+	w.rig(t, nil, "remote.example", "blocked.example")
+	w.follower(t, "remote.example", "fan", sharedInbox)
+	ok := w.verse.Account("remote.example", "ok")
+	blocked := w.verse.Account("remote.example", "blocked")
+	far := w.verse.Account("blocked.example", "far")
+	for i, a := range []*fedtest.Account{ok, blocked, far} {
+		if err := w.s.Queries().UpsertPostMention(t.Context(), storedb.UpsertPostMentionParams{
+			PostID: w.postID, Written: "@" + a.Handle() + strconv.Itoa(i),
+			ActorID: sql.NullInt64{Int64: w.remote(t, a, sharedInbox), Valid: true}, Link: a.ID(), ResolvedAt: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.s.Queries().InsertBlogBlock(t.Context(), storedb.InsertBlogBlockParams{
+		PublicID: newPublicID(t).String(), BlogID: int64(w.ann.blog.ID), ActorIri: blocked.ID(), Handle: blocked.Handle(),
+		CreatedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := federation.ParseDomain("blocked.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.fed.Block(t.Context(), d); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range w.fanOut(t, w.queue(t, w.createEntry(t))) {
+		if err := w.try(t, d, 1, 16); err != nil {
+			t.Errorf("deliver: %v", err)
+		}
+	}
+	got := w.posts("https://remote.example/inbox")
+	if len(got) != 1 {
+		t.Fatalf("the shared inbox got %d deliveries, want 1", len(got))
+	}
+	body := string(got[0].Body)
+	if !strings.Contains(body, ok.ID()) {
+		t.Error("the body leaves out the account mentioned beside them")
+	}
+	for _, a := range []*fedtest.Account{blocked, far} {
+		if strings.Contains(body, a.ID()) {
+			t.Errorf("the body names %s", a.Handle())
+		}
+	}
+}
+
+// TestDoneDeliveryDoesNotHoldItsArguments: a delivery kept as done does
+// not stop a later one of the same arguments from being queued and sent.
+func TestDoneDeliveryDoesNotHoldItsArguments(t *testing.T) {
+	w := newDelivWorld(t)
+	inBubbleWith(t, func(t *testing.T) {
+		w.rig(t, nil, "remote.example")
+		bob := w.follower(t, "remote.example", "bob", ownInbox)
+		c := w.jobsClient(t, nil)
+		stop := running(t, c)
+		id := w.queueWith(t, c, w.createEntry(t))
+		time.Sleep(3 * time.Second)
+		inbox := w.count(t, `SELECT json_extract(args, '$.inbox') FROM river_job WHERE kind = 'deliver' AND state = 'completed'`)
+		// The same rows again, as a store that gave IDs again would make.
+		if err := w.s.InSQLTx(t.Context(), func(tx *sql.Tx, _ *storedb.Queries) error {
+			if _, err := tx.ExecContext(t.Context(), `INSERT INTO outbox (id, actor_id, kind, post_id, number, created_at)
+				VALUES (?, ?, 'create', ?, 1, ?)`, id, w.actor, w.postID, w.clock().UnixMilli()); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(t.Context(), `INSERT INTO outbox_inboxes (id, outbox_id, inbox, host)
+				VALUES (?, ?, ?, 'remote.example')`, inbox, id, bob.Inbox()); err != nil {
+				return err
+			}
+			_, err := c.InsertTx(t.Context(), tx, app.FederateArgs{Outbox: id})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(3 * time.Second)
+		stop()
+		if n := len(w.posts(bob.Inbox())); n != 2 {
+			t.Errorf("the inbox got %d deliveries, want 2", n)
+		}
+		if n := w.count(t, `SELECT count(*) FROM outbox`); n != 0 {
+			t.Errorf("%d activities left, want none", n)
+		}
+	})
 }

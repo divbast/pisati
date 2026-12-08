@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -428,6 +429,37 @@ func (d *FedDocs) BlogPage(ctx context.Context, b account.PublicID) (string, boo
 	return d.abs(address.BlogHome{Blog: fb.Name}), true, nil
 }
 
+// mentionsAddressed returns, by actor address, whether each remote account
+// of mentions may be named in the post, read through q: the blog did not
+// block it, and the site's lists admit its server.
+func mentionsAddressed(ctx context.Context, q *storedb.Queries, mentions []storedb.PostMentionTargetsRow) (map[string]bool,
+	error,
+) {
+	out := map[string]bool{}
+	if !slices.ContainsFunc(mentions, func(m storedb.PostMentionTargetsRow) bool { return m.ActorIri.Valid }) {
+		return out, nil
+	}
+	set, err := federationIn(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	blocked, err := domainsOf(ctx, q, listBlock)
+	if err != nil {
+		return nil, err
+	}
+	allowed, err := domainsOf(ctx, q, listAllow)
+	if err != nil {
+		return nil, err
+	}
+	lists := federation.NewLists(blocked, allowed)
+	for _, m := range mentions {
+		if m.ActorIri.Valid {
+			out[m.ActorIri.String] = m.ActorBlocked == 0 && lists.Admit(m.ActorHost.String, set.Mode) == federation.Admitted
+		}
+	}
+	return out, nil
+}
+
 // postFacts is what decides whether a post is the object an address
 // names.
 type postFacts struct {
@@ -462,6 +494,11 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 	// onFediverse says, by the public ID of each blog the post mentions,
 	// whether that blog is on the fediverse now.
 	onFediverse := map[string]bool{}
+	// addressed says, by the actor address of each remote account the post
+	// mentions, whether the post may name it: not when the blog blocked it,
+	// or its server is not admitted, as its server would then show it the
+	// post on the strength of the mention alone.
+	addressed := map[string]bool{}
 	fr, err := d.reading.frameOf(ctx, limit, asStranger(), fb.Name, func(q *storedb.Queries, f readerFrame) error {
 		var err error
 		if facts, err = read(q); errors.Is(err, sql.ErrNoRows) {
@@ -479,6 +516,9 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 		mentions, err = q.PostMentionTargets(ctx, facts.ID)
 		if err != nil {
 			return fmt.Errorf("a post's mentions cannot be read from the database: %w", err)
+		}
+		if addressed, err = mentionsAddressed(ctx, q, mentions); err != nil {
+			return err
 		}
 		for _, m := range mentions {
 			if !m.BlogPublicID.Valid {
@@ -523,7 +563,7 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 	}
 	for _, m := range mentions {
 		switch {
-		case m.ActorIri.Valid:
+		case m.ActorIri.Valid && addressed[m.ActorIri.String]:
 			in.Mentions = append(in.Mentions, apdoc.MentionLink{Handle: m.Written, Actor: m.ActorIri.String})
 		case m.BlogPublicID.Valid && onFediverse[m.BlogPublicID.String]:
 			id, ok := account.ParsePublicID(m.BlogPublicID.String)

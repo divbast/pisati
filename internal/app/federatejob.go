@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -40,12 +41,13 @@ func (FederateArgs) WaitingOnce() {}
 // FederateDeps is what NewFederateWorker builds a FederateWorker from,
 // each required: the store the outbox is in; Docs, which builds the
 // activity's body; Jobs, which queues the deliveries (jobs.Running in
-// Pisati); and Clock.
+// Pisati); Clock; and Log, the operator's log.
 type FederateDeps struct {
 	Store *store.Store
 	Docs  *FedDocs
 	Jobs  Jobs
 	Clock func() time.Time
+	Log   *slog.Logger
 }
 
 // FederateWorker runs fan-out jobs. Each builds its activity's body once,
@@ -65,6 +67,7 @@ type FederateWorker struct {
 	docs  *FedDocs
 	jobs  Jobs
 	clock func() time.Time
+	log   *slog.Logger
 }
 
 // NewFederateWorker returns the worker d describes, or an error naming
@@ -83,10 +86,13 @@ func NewFederateWorker(d FederateDeps) (*FederateWorker, error) {
 	if d.Clock == nil {
 		errs = append(errs, errors.New("app.NewFederateWorker was given no clock, "+bug))
 	}
+	if d.Log == nil {
+		errs = append(errs, errors.New("app.NewFederateWorker was given no log, "+bug))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &FederateWorker{store: d.Store, docs: d.Docs, jobs: d.Jobs, clock: d.Clock}, nil
+	return &FederateWorker{store: d.Store, docs: d.Docs, jobs: d.Jobs, clock: d.Clock, log: d.Log}, nil
 }
 
 // Work runs the fan-out j.
@@ -149,9 +155,16 @@ func (w *FederateWorker) build(ctx context.Context, row storedb.Outbox) (bool, e
 
 // queue queues a delivery for each inbox the activity row has still to
 // reach, a batch to a transaction, and deletes the activity when it has
-// none.
+// none. A delivery queued already, as when a cut fan-out runs again, is
+// not queued twice; how many were is logged at debug.
 func (w *FederateWorker) queue(ctx context.Context, row storedb.Outbox) error {
 	var after int64
+	skipped := 0
+	defer func() {
+		if skipped > 0 {
+			w.log.DebugContext(ctx, "a fan-out found deliveries queued already", "deliveries", skipped)
+		}
+	}()
 	for {
 		var got int
 		err := inSQLTx(ctx, w.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
@@ -164,8 +177,12 @@ func (w *FederateWorker) queue(ctx context.Context, row storedb.Outbox) error {
 				return finishOutbox(ctx, q, row.ID, row.ActorID)
 			}
 			for _, in := range inboxes {
-				if _, err := w.jobs.InsertTx(ctx, tx, DeliverArgs{Outbox: row.ID, Inbox: in.ID}); err != nil {
+				queued, err := w.jobs.InsertTx(ctx, tx, DeliverArgs{Outbox: row.ID, Inbox: in.ID})
+				if err != nil {
 					return err
+				}
+				if !queued {
+					skipped++
 				}
 				after = in.ID
 			}

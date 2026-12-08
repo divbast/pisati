@@ -6,7 +6,7 @@ package app
 import "sync"
 
 // hostSlots counts the deliveries running to each server, in this process,
-// so that at most most run to one at once. It holds a host only while a
+// so that no more than its field most run to one at once. It holds a host only while a
 // delivery to it runs, so it holds no more hosts than deliveries run at
 // once. Its methods are safe for concurrent use.
 type hostSlots struct {

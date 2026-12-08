@@ -726,8 +726,12 @@ func (q *Queries) MarkRemoteActorRefetch(ctx context.Context, iri string) (int64
 }
 
 const postMentionTargets = `-- name: PostMentionTargets :many
-SELECT m.written, a.iri AS actor_iri, b.public_id AS blog_public_id, b.visibility AS blog_visibility,
-    u.state AS blog_state
+SELECT m.written, a.iri AS actor_iri, a.host AS actor_host,
+    CAST(EXISTS (
+        SELECT 1 FROM posts AS p JOIN blog_blocks AS k ON k.blog_id = p.blog_id
+        WHERE p.id = m.post_id AND k.actor_iri = a.iri
+    ) AS INTEGER) AS actor_blocked,
+    b.public_id AS blog_public_id, b.visibility AS blog_visibility, u.state AS blog_state
 FROM post_mentions AS m
 LEFT JOIN remote_actors AS a ON a.id = m.actor_id
 LEFT JOIN blogs AS b ON b.id = m.blog_id
@@ -739,6 +743,8 @@ ORDER BY m.written
 type PostMentionTargetsRow struct {
 	Written        string
 	ActorIri       sql.NullString
+	ActorHost      sql.NullString
+	ActorBlocked   int64
 	BlogPublicID   sql.NullString
 	BlogVisibility sql.NullString
 	BlogState      sql.NullString
@@ -749,7 +755,8 @@ type PostMentionTargetsRow struct {
 // account it names, or the public ID of the blog of this site it names;
 // one of the two is NULL, and both are when neither is there any more. A
 // blog also gives its visibility and its writer's state, which decide
-// whether it is on the fediverse.
+// whether it is on the fediverse. A remote account also gives its host,
+// and whether the blog of the post blocked it.
 func (q *Queries) PostMentionTargets(ctx context.Context, postID int64) ([]PostMentionTargetsRow, error) {
 	rows, err := q.db.QueryContext(ctx, postMentionTargets, postID)
 	if err != nil {
@@ -762,6 +769,8 @@ func (q *Queries) PostMentionTargets(ctx context.Context, postID int64) ([]PostM
 		if err := rows.Scan(
 			&i.Written,
 			&i.ActorIri,
+			&i.ActorHost,
+			&i.ActorBlocked,
 			&i.BlogPublicID,
 			&i.BlogVisibility,
 			&i.BlogState,

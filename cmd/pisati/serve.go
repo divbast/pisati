@@ -1211,7 +1211,7 @@ func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Readi
 	if err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot make the client that delivers activities, which is a bug in Pisati")
 	}
-	fan, err := app.NewFederateWorker(app.FederateDeps{Store: db, Docs: docs, Jobs: jobs.Running{}, Clock: h.Clock})
+	fan, err := app.NewFederateWorker(app.FederateDeps{Store: db, Docs: docs, Jobs: jobs.Running{}, Clock: h.Clock, Log: log})
 	if err != nil {
 		return nil, err
 	}
