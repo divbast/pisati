@@ -208,6 +208,22 @@ type Site struct {
 	// pad's saves as the writer types; unlockLimit that of the tries at a
 	// password blog's password, and searchLimit that of every search.
 	previewLimit, shareLimit, autosaveLimit, unlockLimit, searchLimit httpx.Middleware
+	// inboxLimit is the limiter of the posts to the inboxes, by address,
+	// and inboxHosts the one they spend from by the host of the server
+	// that signed them; documentLimit is the limiter of the ActivityPub
+	// documents, and webFingerLimit that of WebFinger and NodeInfo; and
+	// followLimit that of a reader's follows of a blog from another
+	// server.
+	inboxLimit, documentLimit, webFingerLimit, followLimit httpx.Middleware
+	inboxHosts                                             *httpx.Limiter
+	// fed says whether federation is on; docs builds the documents the
+	// federation's routes serve; verifier checks the signature of a
+	// request for one; and inbox receives activities, nil for a site that
+	// cannot federate.
+	fed      *app.Federation
+	docs     *app.FedDocs
+	verifier *app.Verifier
+	inbox    *app.Inbox
 	// newAccounts is the limiter newAccountLimit spends from, which the
 	// provider's callback spends from too when it makes an account, and ip
 	// finds each request's client for it.
@@ -312,6 +328,23 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	if d.Limiters.Search == nil {
 		missing("Limiters.Search", "the limiter of searches")
+	}
+	for field, l := range map[string]*httpx.Limiter{
+		"Inbox": d.Limiters.Inbox, "InboxHost": d.Limiters.InboxHost, "Documents": d.Limiters.Documents,
+		"WebFinger": d.Limiters.WebFinger, "Follow": d.Limiters.Follow,
+	} {
+		if l == nil {
+			missing("Limiters."+field, "a limiter of the federation's routes")
+		}
+	}
+	if d.Federation.Made() != nil {
+		missing("Federation", "a Federation that app.NewFederation made")
+	}
+	if d.FedDocs.Made() != nil {
+		missing("FedDocs", "FedDocs that app.NewFedDocs made")
+	}
+	if d.Verifier == nil {
+		missing("Verifier", "a Verifier that app.NewVerifier made")
 	}
 	if d.Log == nil {
 		missing("Log", "the logger")
@@ -419,7 +452,8 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search,
+		search: d.Search, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
@@ -428,6 +462,8 @@ func NewSite(d Deps) (*Site, error) {
 	s.previewLimit, s.shareLimit = d.Limiters.Preview.Middleware(d.IP, s), d.Limiters.Share.Middleware(d.IP, s)
 	s.autosaveLimit = d.Limiters.Autosave.Middleware(d.IP, s)
 	s.unlockLimit, s.searchLimit = d.Limiters.Unlock.Middleware(d.IP, s), d.Limiters.Search.Middleware(d.IP, s)
+	s.inboxLimit, s.documentLimit = d.Limiters.Inbox.Middleware(d.IP, s), d.Limiters.Documents.Middleware(d.IP, s)
+	s.webFingerLimit, s.followLimit = d.Limiters.WebFinger.Middleware(d.IP, s), d.Limiters.Follow.Middleware(d.IP, s)
 	s.mux = http.NewServeMux()
 	s.routes(s.mux)
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -685,6 +721,7 @@ func (s *Site) routes(mux *http.ServeMux) {
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
+	s.federationRoutes(mux)
 	// Every other GET is a reading address, or finds no page. Other
 	// methods to a path no route takes are the mux's own 405.
 	s.Route(mux, pagesMissing, &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.reading))

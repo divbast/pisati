@@ -35,6 +35,7 @@ import (
 	"github.com/divbast/pisati/internal/core/render"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/fedtest"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/outbound"
@@ -104,6 +105,12 @@ type pisati struct {
 	tel telemetry.Providers
 	// bad counts the session cookies that name no session.
 	bad *web.BadCookies
+	// fed is the site's federation, docs its documents, and inbox its
+	// inbox, nil for a site that cannot federate.
+	fed      *app.Federation
+	docs     *app.FedDocs
+	verifier *app.Verifier
+	inbox    *app.Inbox
 	// fake is the OIDC provider the site signs in with, and oidc its use
 	// case, when options asked for one; nil otherwise.
 	fake *webProvider
@@ -149,6 +156,11 @@ type options struct {
 	// mode is the site's mode: multi, the zero Mode, unless a test says
 	// single.
 	mode sitecfg.Mode
+	// verse is the fake fediverse the site fetches keys from, nil for a
+	// site that reaches none.
+	verse *fedtest.Fediverse
+	// limiters are the site's limiters, limiters(t, clock) when nil.
+	limiters *web.Limiters
 }
 
 // idExample returns the provider at https://id.example, named Example ID,
@@ -370,15 +382,20 @@ func newPisati(t testing.TB, o options) *pisati {
 	if o.oidc {
 		p.oidc = newSiteOIDC(t, p, base, o.provider, securityLog, log)
 	}
+	p.newFederation(base, o, log)
+	lims := limiters(t, o.clock)
+	if o.limiters != nil {
+		lims = *o.limiters
+	}
 	p.deps = web.Deps{
-		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Limiters: limiters(t, o.clock), Log: log,
+		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Limiters: lims, Log: log,
 		SignIns:  p.tel.SignIns(),
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search,
+		Search: p.search, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -387,7 +404,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("NewBadCookies: %v", err)
 	}
 	h := web.SessionMiddleware(p.sessions, p.bad, log)(p.site.Handler())
-	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site))
+	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site, web.ServerPost))
 	return p
 }
 
@@ -458,6 +475,11 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		Autosave:   made(httpx.AutosaveLimiterOptions()),
 		Unlock:     made(httpx.UnlockLimiterOptions()),
 		Search:     made(httpx.SearchLimiterOptions()),
+		Inbox:      made(httpx.InboxLimiterOptions()),
+		InboxHost:  made(httpx.InboxHostLimiterOptions()),
+		Documents:  made(httpx.DocumentLimiterOptions()),
+		WebFinger:  made(httpx.WebFingerLimiterOptions()),
+		Follow:     made(httpx.FollowLimiterOptions()),
 	}
 }
 

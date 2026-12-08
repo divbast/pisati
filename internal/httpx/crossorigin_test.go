@@ -97,7 +97,7 @@ func TestCrossOriginRefusesForeignPost(t *testing.T) {
 
 			served := false
 			h := httpx.Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served = true }),
-				httpx.CrossOrigin(baseURL(t, "https://blog.example"), refuser{}))
+				httpx.CrossOrigin(baseURL(t, "https://blog.example"), refuser{}, nil))
 			req := httptest.NewRequestWithContext(t.Context(), tt.method, "/_/theme", http.NoBody)
 			req.Host = tt.host
 			for k, v := range tt.header {
@@ -127,14 +127,14 @@ func TestCrossOriginRefusesForeignPost(t *testing.T) {
 			}
 		}()
 		var zero config.BaseURL
-		httpx.CrossOrigin(zero, refuser{})
+		httpx.CrossOrigin(zero, refuser{}, nil)
 	})
 }
 
 func TestCrossOriginRefusalIsNotStored(t *testing.T) {
 	t.Parallel()
 
-	h := httpx.CrossOrigin(baseURL(t, "https://blog.example"), refuser{})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	h := httpx.CrossOrigin(baseURL(t, "https://blog.example"), refuser{}, nil)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("a refused request reached the handler")
 	}))
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/_/theme", http.NoBody)
@@ -150,5 +150,61 @@ func TestCrossOriginRefusalIsNotStored(t *testing.T) {
 	// The refusal answers this request alone: no cache may keep it.
 	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("the 403 has Cache-Control %q, want no-store", cc)
+	}
+}
+
+// TestCrossOriginLetsServersPost: a POST that serverPost names, which
+// another server sends with neither Sec-Fetch-Site nor Origin, passes; a
+// browser's cross-site one to the same path, any other method with
+// neither header, and a POST serverPost does not name, are refused as
+// before.
+func TestCrossOriginLetsServersPost(t *testing.T) {
+	t.Parallel()
+
+	inbox := func(r *http.Request) bool { return r.URL.Path == "/inbox" }
+	for _, tt := range []struct {
+		name, method, path string
+		header             map[string]string
+		want               int
+	}{
+		{name: "a server's POST", method: http.MethodPost, path: "/inbox", want: http.StatusOK},
+		{
+			name: "cross-site", method: http.MethodPost, path: "/inbox",
+			header: map[string]string{"Sec-Fetch-Site": "cross-site"}, want: http.StatusForbidden,
+		},
+		{
+			name: "cross-site with Origin", method: http.MethodPost, path: "/inbox",
+			header: map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://foreign.example"},
+			want:   http.StatusForbidden,
+		},
+		{
+			name: "a foreign Origin alone", method: http.MethodPost, path: "/inbox",
+			header: map[string]string{"Origin": "https://foreign.example"}, want: http.StatusForbidden,
+		},
+		{
+			name: "same-origin", method: http.MethodPost, path: "/inbox",
+			header: map[string]string{"Sec-Fetch-Site": "same-origin"}, want: http.StatusOK,
+		},
+		{name: "PUT", method: http.MethodPut, path: "/inbox", want: http.StatusForbidden},
+		{name: "DELETE", method: http.MethodDelete, path: "/inbox", want: http.StatusForbidden},
+		{name: "another path", method: http.MethodPost, path: "/_/theme", want: http.StatusForbidden},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			served := false
+			h := httpx.CrossOrigin(baseURL(t, "https://blog.example"), refuser{}, inbox)(
+				http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served = true }))
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, http.NoBody)
+			req.Host = "blog.example"
+			for k, v := range tt.header {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tt.want || served != (tt.want == http.StatusOK) {
+				t.Errorf("%s %s with %v = %d, reached %t; want %d", tt.method, tt.path, tt.header, rec.Code, served, tt.want)
+			}
+		})
 	}
 }

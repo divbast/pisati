@@ -419,9 +419,10 @@ func (d *FedDocs) Following(ctx context.Context, b account.PublicID) ([]byte, er
 
 // BlogPage returns the address of the page of the blog b, and true, when
 // the blog is on the fediverse; a browser that asked for its actor is
-// sent there. A blog that is not gets no page, and no error.
+// sent there. A blog that is not gets no page, and no error; one whose
+// actor departed is *Gone, as every address of its actor answers.
 func (d *FedDocs) BlogPage(ctx context.Context, b account.PublicID) (string, bool, error) {
-	fb, err := d.blogOf(ctx, b)
+	fb, err := d.actorOf(ctx, b)
 	if _, missing := errors.AsType[*NotFound](err); missing {
 		return "", false, nil
 	}

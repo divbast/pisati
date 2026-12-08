@@ -290,7 +290,7 @@ func tokenPathNeverLogged(t *testing.T, pattern string, made func(*testing.T, *p
 			t.Fatal(err)
 		}
 		return httpx.Chain(site, httpx.RequestID(), httpx.Recover(p.log, mask), httpx.AccessLog(p.log, time.Now, mask),
-			httpx.SecurityHeaders(baseURL(t, origin), config.HSTSHostOnly, config.Dev{}), httpx.CrossOrigin(baseURL(t, origin), p.site),
+			httpx.SecurityHeaders(baseURL(t, origin), config.HSTSHostOnly, config.Dev{}), httpx.CrossOrigin(baseURL(t, origin), p.site, web.ServerPost),
 			pages.Middleware(httpx.NewClientIP(nil), p.site), web.SessionMiddleware(p.sessions, p.bad, p.log))
 	}
 	h := chain(p.site.Handler())

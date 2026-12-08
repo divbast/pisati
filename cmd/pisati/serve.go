@@ -27,6 +27,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/federation"
 	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/httpx"
@@ -644,6 +645,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
+	fedUses, err := newFederationUseCases(st.db, fed, reading, queue, cfg, h, log)
+	if err != nil {
+		return nil, err
+	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
 	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
 	if err != nil {
@@ -713,7 +718,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
 		reading: reading, reader: reader, feeds: feeds, sitemaps: sitemaps, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
-		search: search,
+		search: search, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -847,6 +852,69 @@ type accountUseCases struct {
 	// ways is how the site lets an account sign in, which the use cases
 	// were built with.
 	ways app.SignInWays
+	// fed, fedDocs, verifier and inbox are the federation's use cases,
+	// which its routes serve: inbox is nil for a site whose address cannot
+	// federate.
+	fed      *app.Federation
+	fedDocs  *app.FedDocs
+	verifier *app.Verifier
+	inbox    *app.Inbox
+}
+
+// federationUseCases are what the federation's routes serve: the
+// documents, the verifier of signatures, and the inbox, nil for a site
+// whose address cannot federate.
+type federationUseCases struct {
+	docs     *app.FedDocs
+	verifier *app.Verifier
+	inbox    *app.Inbox
+}
+
+// newFederationUseCases returns the use cases the federation's routes
+// serve from fed and reading: the documents; the verifier of signatures,
+// which fetches keys through clients of its own, made from
+// app.DocumentOptions and app.WebFingerOptions; and the inbox, which
+// queues what it sends with queue. A site whose address is not https at
+// a host name can never turn federation on, so it gets no inbox, and its
+// inboxes answer as routes that are not there.
+func newFederationUseCases(db *store.Store, fed *app.Federation, reading *app.Reading, queue app.Jobs, cfg config.Config,
+	h Host, log *slog.Logger,
+) (federationUseCases, error) {
+	base := cfg.Server.BaseURL
+	docs, err := app.NewFedDocs(app.FedDocsDeps{
+		Store: db, Federation: fed, Reading: reading, Base: base, Mode: cfg.Site.Mode, Clock: h.Clock,
+		Version: version, ReadTheRest: msg.FeedReadTheRest(msg.English),
+	})
+	if err != nil {
+		return federationUseCases{}, err
+	}
+	documents, err := outbound.New(app.DocumentOptions())
+	if err != nil {
+		return federationUseCases{}, explain.Wrap(err, "Pisati cannot make the client that fetches keys, which is a bug in Pisati")
+	}
+	finger, err := outbound.New(app.WebFingerOptions())
+	if err != nil {
+		return federationUseCases{}, explain.Wrap(err, "Pisati cannot make the client that looks accounts up, which is a bug in Pisati")
+	}
+	fetcher, err := app.NewFetcher(app.FetcherDeps{Docs: documents, WebFinger: finger, Store: db, Federation: fed, Clock: h.Clock})
+	if err != nil {
+		return federationUseCases{}, err
+	}
+	verifier, err := app.NewVerifier(app.VerifierDeps{Fetcher: fetcher, Federation: fed, Base: base, Clock: h.Clock})
+	if err != nil {
+		return federationUseCases{}, err
+	}
+	uses := federationUseCases{docs: docs, verifier: verifier}
+	addrs, err := federation.NewAddresses(base.String())
+	if err != nil {
+		return uses, nil //nolint:nilerr // an address that cannot federate has no inbox, as its doc comment says
+	}
+	if uses.inbox, err = app.NewInbox(app.InboxDeps{
+		Store: db, Federation: fed, Verifier: verifier, Jobs: queue, Clock: h.Clock, Rand: h.Rand, Log: log, Addresses: addrs,
+	}); err != nil {
+		return federationUseCases{}, err
+	}
+	return uses, nil
 }
 
 // publicHandler returns the public listener's handler: the site, inside
@@ -878,6 +946,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Posts: uc.posts, Shares: uc.shares,
+		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
 		Search: uc.search,
 	})
@@ -896,8 +965,10 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		tel.HTTP(h.Clock, cfg.Server.TrustedProxies),
 		httpx.AccessLog(log, h.Clock, tokens),
 		httpx.SecurityHeaders(base, cfg.Server.HSTS, cfg.Dev),
-		httpx.CrossOrigin(base, site),
-		pages.Middleware(clientIP, site),
+		// Other servers post to the inboxes with neither Sec-Fetch-Site nor
+		// Origin, and the federation's routes have limiters of their own.
+		httpx.CrossOrigin(base, site, web.ServerPost),
+		pages.MiddlewareSkipping(clientIP, site, func(r *http.Request) bool { return web.FederationPath(r.URL.Path) }),
 		web.SessionMiddleware(uc.sessions, uc.badCookies, log),
 	), nil
 }
@@ -905,8 +976,10 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 // accountLimiters returns the site's own limiters, each made with its
 // presets, reading the time from clock: the sign-in's of its 5 minutes'
 // and its day's; the invites form's, of the new-account limiter's values,
-// its own; and the previews', the share links', the pad's saves', the
-// tries at a password blog's password and the searches'.
+// its own; the previews', the share links', the pad's saves', the
+// tries at a password blog's password and the searches'; and the
+// federation's: the inboxes', by address and by the signing server's
+// host, the documents', WebFinger's and NodeInfo's, and the follows'.
 func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	signIn, err := httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
 	if err != nil {
@@ -946,9 +1019,30 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	if err != nil {
 		return web.Limiters{}, err
 	}
+	inbox, err := httpx.NewLimiter(httpx.InboxLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	inboxHost, err := httpx.NewLimiter(httpx.InboxHostLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	documents, err := httpx.NewLimiter(httpx.DocumentLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	finger, err := httpx.NewLimiter(httpx.WebFingerLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	follow, err := httpx.NewLimiter(httpx.FollowLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
 	return web.Limiters{
 		SignIn: signIn, NewAccount: newAccount, Setup: setup, Invites: invites, Preview: preview, Share: share,
 		Autosave: autosave, Unlock: unlock, Search: search,
+		Inbox: inbox, InboxHost: inboxHost, Documents: documents, WebFinger: finger, Follow: follow,
 	}, nil
 }
 

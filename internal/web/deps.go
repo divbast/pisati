@@ -51,9 +51,17 @@ import (
 //     blog's addresses start at the site's root;
 //   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
 //     as main gives it with the default settings, or nil, for a site with
-//     none, whose pages then offer no provider.
+//     none, whose pages then offer no provider;
+//   - Federation says whether federation is on, by which the ActivityPub
+//     addresses, WebFinger and NodeInfo answer; FedDocs builds the
+//     documents they serve; Verifier checks the signature of a request for
+//     a document; and Inbox receives the activities other servers post to
+//     the inboxes, nil for a site whose address cannot federate, not https
+//     at a host name, whose inboxes then answer as a route that is not
+//     there.
 //
-// OIDC is the one that may be left empty. Started is required as well.
+// OIDC and Inbox are the ones that may be left empty. Started is required
+// as well.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
@@ -90,6 +98,10 @@ type Deps struct {
 	Search      *app.Search
 	Mode        site.Mode
 	OIDC        *app.OIDC
+	Federation  *app.Federation
+	FedDocs     *app.FedDocs
+	Verifier    *app.Verifier
+	Inbox       *app.Inbox
 	// Ways is how the site lets an account sign in, as the use cases were
 	// built with: while it lets no password sign in, no page offers or
 	// takes one.
@@ -114,7 +126,20 @@ type Deps struct {
 // pad's saves as the writer types; and Unlock, with
 // httpx.UnlockLimiterOptions, the tries at a password blog's password;
 // and Search, with httpx.SearchLimiterOptions, every search: a blog's,
-// the reader's and the writer's, which share it. Each is required.
+// the reader's and the writer's, which share it.
+//
+// The federation's routes have limiters of their own, in place of the
+// page limiter, which serve has skip them (FederationPath): Inbox, with
+// httpx.InboxLimiterOptions, the posts to the two inboxes by address, and
+// InboxHost, with httpx.InboxHostLimiterOptions, the same posts by the
+// host of the server whose key signed them; Documents, with
+// httpx.DocumentLimiterOptions, the requests for the ActivityPub
+// documents, the site's actor among them; and WebFinger, with
+// httpx.WebFingerLimiterOptions, WebFinger and NodeInfo. Follow, with
+// httpx.FollowLimiterOptions, is the limiter of a reader's follows of a
+// blog from another server, by the reader's address, beside the page
+// limiter. Each is required.
 type Limiters struct {
 	SignIn, NewAccount, Setup, Invites, Preview, Share, Autosave, Unlock, Search *httpx.Limiter
+	Inbox, InboxHost, Documents, WebFinger, Follow                               *httpx.Limiter
 }

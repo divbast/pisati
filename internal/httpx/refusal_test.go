@@ -38,7 +38,7 @@ func TestNoRefuserIsABug(t *testing.T) {
 	}
 	for name, build := range map[string]func(){
 		"Limiter.Middleware": func() { l.Middleware(httpx.NewClientIP(nil), nil) },
-		"CrossOrigin":        func() { httpx.CrossOrigin(baseURL(t, "https://blog.example"), nil) },
+		"CrossOrigin":        func() { httpx.CrossOrigin(baseURL(t, "https://blog.example"), nil, nil) },
 		"BodyLimit":          func() { httpx.BodyLimit(httpx.FormLimit, nil) },
 	} {
 		func() {
