@@ -182,8 +182,7 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 			return fmt.Errorf("the deleted account's blog names cannot be kept as tombstones: %w", err)
 		}
 		now := a.clock()
-		named, err := departAccount(ctx, tx, q, a.jobs, int64(acct.ID), now)
-		if err != nil {
+		if err := departAccount(ctx, tx, q, a.jobs, int64(acct.ID), now); err != nil {
 			return err
 		}
 		switch n, err := q.DeleteUser(ctx, int64(acct.ID)); {
@@ -193,7 +192,7 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 			return fmt.Errorf("deleting the account %d, which the transaction read, deleted %d rows of users, not 1, %s",
 				acct.ID, n, bug)
 		}
-		if err := eraseOrphans(ctx, q, named); err != nil {
+		if err := eraseOrphans(ctx, q); err != nil {
 			return err
 		}
 		// Its blogs leave the reader and the sitemap, which no post's time

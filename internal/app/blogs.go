@@ -605,8 +605,7 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 			return &Invalid{Field: FieldBlogName, Reason: Mismatch}
 		}
 		now := b.clock()
-		named, err := departBlog(ctx, tx, q, b.jobs, blog.ID(row.ID), now)
-		if err != nil {
+		if err := departBlog(ctx, tx, q, b.jobs, blog.ID(row.ID), now); err != nil {
 			return err
 		}
 		switch n, err := q.DeleteBlog(ctx, row.ID); {
@@ -615,7 +614,7 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		case n != 1:
 			return fmt.Errorf("deleting the blog %d, which the transaction read, deleted %d rows, not 1, %s", row.ID, n, bug)
 		}
-		if err := eraseOrphans(ctx, q, named); err != nil {
+		if err := eraseOrphans(ctx, q); err != nil {
 			return err
 		}
 		if err := q.InsertUsernameTombstone(ctx, row.Name); err != nil {

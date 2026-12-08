@@ -75,6 +75,17 @@ func TestAccountDeletionLeavesNoFederationBytes(t *testing.T) {
 	const mallory = "https://remote.example/users/mallory"
 	exec(t, w.s, `INSERT INTO blog_blocks (public_id, blog_id, actor_iri, handle, created_at) VALUES (?, ?, ?, '@mallory@remote.example', 1)`,
 		newPublicID(t).String(), int64(w.ann.blog.ID), mallory)
+	// A follower the blog blocked and one it removed earlier: cached, and
+	// named by no row.
+	blocked := w.verse.Account("remote.example", "blocked")
+	w.remote(t, blocked, ownInbox)
+	former := w.verse.Account("other.example", "former")
+	w.remote(t, former, ownInbox)
+	// An account another writer's blog still has as a follower.
+	zed := w.blogOf(t, "zed", "blog")
+	kept := w.verse.Account("other.example", "kept")
+	exec(t, w.s, `INSERT INTO followers (public_id, blog_id, actor_id, follow_iri, created_at) VALUES (?, ?, ?, ?, 1)`,
+		newPublicID(t).String(), int64(zed.blog.ID), w.remote(t, kept, ownInbox), "https://other.example/follows/kept")
 	w.knownKey(t, w.ann.blog.ID)
 
 	var followIRI, reactionIRI, publicKey string
@@ -93,6 +104,8 @@ func TestAccountDeletionLeavesNoFederationBytes(t *testing.T) {
 		"a follower's address": []byte(bob.ID()), "a follower's handle": []byte(bob.Handle()),
 		"a follower's inbox": []byte(bob.Inbox()),
 		"a liker's address":  []byte(carol.ID()), "a liker's handle": []byte(carol.Handle()),
+		"a blocked follower's address": []byte(blocked.ID()), "a blocked follower's handle": []byte(blocked.Handle()),
+		"a removed follower's address": []byte(former.ID()), "a removed follower's handle": []byte(former.Handle()),
 		"a follow's address": []byte(followIRI), "a like's address": []byte(reactionIRI),
 		"a blocked account's address": []byte(mallory), "a blocked account's handle": []byte("@mallory@remote.example"),
 		"the public key": []byte(publicKey[len("-----BEGIN PUBLIC KEY-----\n"):][:60]), "the sealed private key": sealed,
@@ -121,14 +134,20 @@ func TestAccountDeletionLeavesNoFederationBytes(t *testing.T) {
 	}
 	for table, n := range map[string]int{
 		"outbox": w.count(t, `SELECT count(*) FROM outbox`), "outbox_inboxes": w.count(t, `SELECT count(*) FROM outbox_inboxes`),
-		"followers": w.count(t, `SELECT count(*) FROM followers`), "blog_blocks": w.count(t, `SELECT count(*) FROM blog_blocks`),
-		"reactions": w.count(t, `SELECT count(*) FROM reactions`), "remote_actors": w.count(t, `SELECT count(*) FROM remote_actors`),
+		"followers": w.count(t, `SELECT count(*) FROM followers WHERE blog_id = ?`, int64(w.ann.blog.ID)), "blog_blocks": w.count(t, `SELECT count(*) FROM blog_blocks`),
+		"reactions": w.count(t, `SELECT count(*) FROM reactions`),
 	} {
 		if n != 0 {
 			t.Errorf("%s holds %d rows once the Delete is delivered, want none", table, n)
 		}
 	}
 
+	if n := w.count(t, `SELECT count(*) FROM remote_actors WHERE iri = ?`, kept.ID()); n != 1 {
+		t.Errorf("the account another blog still has as a follower has %d rows, want it kept", n)
+	}
+	if n := w.count(t, `SELECT count(*) FROM remote_actors`); n != 1 {
+		t.Errorf("remote_actors holds %d rows once the account is deleted, want the kept one alone", n)
+	}
 	disk, backup := w.diskOf(t)
 	for where, b := range map[string][]byte{"the database file": disk, "a backup": backup} {
 		for what, n := range needles {

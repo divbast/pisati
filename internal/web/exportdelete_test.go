@@ -616,8 +616,8 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 				t.Errorf("%s after the deletion:\n%q\nwant:\n%q", name, got, want)
 			}
 		case name == "remote_actors":
-			// The accounts of other servers that only alice's rows named,
-			// a follow, a like, a boost or a mention, go with them; those
+			// Every account of another server that no row names once alice
+			// is deleted goes, those only her rows named among them; those
 			// another row names stay.
 			named := func(mine bool) map[any]bool {
 				out := map[any]bool{}
@@ -630,10 +630,10 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 				}
 				return out
 			}
-			hers, others := named(true), named(false)
+			others := named(false)
 			var want, got []string
 			for _, r := range before[name] {
-				if !hers[r["id"]] || others[r["id"]] {
+				if others[r["id"]] {
 					want = append(want, r.key())
 				}
 			}
