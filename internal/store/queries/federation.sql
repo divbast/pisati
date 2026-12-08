@@ -254,6 +254,64 @@ SELECT count(DISTINCT a.host) FROM followers AS f JOIN remote_actors AS a ON a.i
 -- CountFailingHosts returns how many servers have deliveries failing.
 SELECT count(*) FROM remote_hosts WHERE failing_since IS NOT NULL;
 
+-- name: FederationBlogByPublicID :one
+-- FederationBlogByPublicID returns what FederationBlogByID does, of the
+-- blog whose public ID is public_id: what an address that names a blog by
+-- its public ID needs to decide whether the blog is on the fediverse.
+SELECT b.id, b.public_id, b.name, b.visibility, u.state
+FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.public_id = ?;
+
+-- name: CountPublicPostsOfBlog :one
+-- CountPublicPostsOfBlog returns how many published posts, not pages, the
+-- blog blog_id holds: the count its outbox gives.
+SELECT count(*) FROM posts WHERE blog_id = ? AND kind = 'post' AND state = 'published';
+
+-- name: CountActiveAccounts :one
+-- CountActiveAccounts returns how many accounts are active: the total
+-- NodeInfo shows with its usage on.
+SELECT count(*) FROM users WHERE state = 'active';
+
+-- name: CountPostingAccountsSince :one
+-- CountPostingAccountsSince returns how many active accounts wrote a post
+-- that went public at or after since, in a public blog: the accounts
+-- NodeInfo shows as active in a month or half a year.
+SELECT count(DISTINCT b.user_id)
+FROM posts AS p
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE p.state = 'published' AND p.kind = 'post' AND p.first_public_at >= sqlc.arg(since)
+    AND b.visibility = 'public' AND u.state = 'active';
+
+-- name: CountPublicPosts :one
+-- CountPublicPosts returns how many published posts, not pages, public
+-- blogs of active accounts hold together: the count NodeInfo shows with
+-- its usage on.
+SELECT count(*)
+FROM posts AS p
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public' AND u.state = 'active';
+
+-- name: PostMentionTargets :many
+-- PostMentionTargets returns the mentions found in the post post_id, by
+-- the text the writer wrote, each with the actor address of the remote
+-- account it names, or the public ID of the blog of this site it names;
+-- one of the two is NULL, and both are when neither is there any more.
+SELECT m.written, a.iri AS actor_iri, b.public_id AS blog_public_id
+FROM post_mentions AS m
+LEFT JOIN remote_actors AS a ON a.id = m.actor_id
+LEFT JOIN blogs AS b ON b.id = m.blog_id
+WHERE m.post_id = ?
+ORDER BY m.written;
+
+-- name: FederationFirstBlog :one
+-- FederationFirstBlog returns what FederationBlogByID does, of the blog
+-- made first: the one blog of a site in single mode, whose address is the
+-- site's root. It returns no row when the site has no blog.
+SELECT b.id, b.public_id, b.name, b.visibility, u.state
+FROM blogs AS b JOIN users AS u ON u.id = b.user_id
+WHERE b.id = (SELECT min(m.id) FROM blogs AS m);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

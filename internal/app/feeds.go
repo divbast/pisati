@@ -310,10 +310,10 @@ func (fs *Feeds) readerEntries(ctx, limit context.Context, walked []storedb.Read
 // its absolute address, its language, its writer's date or else its
 // first-public time as published, its public revision's save as updated,
 // its summary, its tags, its writer by username with the blog's home, and
-// its content as the blog chose (contentOf).
+// its content as the blog chose (feedContent).
 func (fs *Feeds) entryOf(p PublicPost, bp BlogPage, writer string) (feed.Entry, error) {
 	link := fs.abs(address.Post{Blog: bp.Blog.Name, Slug: p.Slug})
-	content, err := fs.contentOf(p, bp, link)
+	content, err := feedContent(p, bp, link, fs.readTheRest)
 	if err != nil {
 		return feed.Entry{}, err
 	}
@@ -325,13 +325,14 @@ func (fs *Feeds) entryOf(p PublicPost, bp BlogPage, writer string) (feed.Entry, 
 	}, nil
 }
 
-// contentOf returns the content of p's entry, as its blog bp chose: the
-// whole post with the blog's signature, unless the post hides it; or, for
-// excerpts, the post up to its mark and a link to the rest at link, its
-// address, or the whole post, as for whole posts, when it has no mark.
-// The HTML is cleaned for XML, then every address in it made absolute
-// against link.
-func (fs *Feeds) contentOf(p PublicPost, bp BlogPage, link string) (string, error) {
+// feedContent returns the content of p as its blog bp chose to give it
+// in a feed, which other servers get too: the whole post with the blog's
+// signature, unless the post hides it; or, for excerpts, the post up to
+// its mark and a link to the rest at link, its address, named
+// readTheRest, or the whole post, as for whole posts, when it has no
+// mark. The HTML is cleaned for XML, then every address in it made
+// absolute against link.
+func feedContent(p PublicPost, bp BlogPage, link, readTheRest string) (string, error) {
 	excerpt := false
 	switch bp.Blog.Settings.Feed {
 	case blog.FeedFull:
@@ -342,7 +343,7 @@ func (fs *Feeds) contentOf(p PublicPost, bp BlogPage, link string) (string, erro
 	switch {
 	case excerpt:
 		body = p.Excerpt.String() + `<p><a href="` + html.EscapeString(link) + `">` +
-			html.EscapeString(fs.readTheRest) + `</a></p>`
+			html.EscapeString(readTheRest) + `</a></p>`
 	case p.Render.SignatureHidden:
 		body = p.Render.Body.String()
 	default:

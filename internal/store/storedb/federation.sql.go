@@ -10,6 +10,19 @@ import (
 	"database/sql"
 )
 
+const countActiveAccounts = `-- name: CountActiveAccounts :one
+SELECT count(*) FROM users WHERE state = 'active'
+`
+
+// CountActiveAccounts returns how many accounts are active: the total
+// NodeInfo shows with its usage on.
+func (q *Queries) CountActiveAccounts(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveAccounts)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countFailingHosts = `-- name: CountFailingHosts :one
 SELECT count(*) FROM remote_hosts WHERE failing_since IS NOT NULL
 `
@@ -68,6 +81,56 @@ SELECT count(*) FROM followers
 // CountFollowers returns how many follows every blog holds together.
 func (q *Queries) CountFollowers(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countFollowers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPostingAccountsSince = `-- name: CountPostingAccountsSince :one
+SELECT count(DISTINCT b.user_id)
+FROM posts AS p
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE p.state = 'published' AND p.kind = 'post' AND p.first_public_at >= ?1
+    AND b.visibility = 'public' AND u.state = 'active'
+`
+
+// CountPostingAccountsSince returns how many active accounts wrote a post
+// that went public at or after since, in a public blog: the accounts
+// NodeInfo shows as active in a month or half a year.
+func (q *Queries) CountPostingAccountsSince(ctx context.Context, since sql.NullInt64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPostingAccountsSince, since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPublicPosts = `-- name: CountPublicPosts :one
+SELECT count(*)
+FROM posts AS p
+JOIN blogs AS b ON b.id = p.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public' AND u.state = 'active'
+`
+
+// CountPublicPosts returns how many published posts, not pages, public
+// blogs of active accounts hold together: the count NodeInfo shows with
+// its usage on.
+func (q *Queries) CountPublicPosts(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPublicPosts)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPublicPostsOfBlog = `-- name: CountPublicPostsOfBlog :one
+SELECT count(*) FROM posts WHERE blog_id = ? AND kind = 'post' AND state = 'published'
+`
+
+// CountPublicPostsOfBlog returns how many published posts, not pages, the
+// blog blog_id holds: the count its outbox gives.
+func (q *Queries) CountPublicPostsOfBlog(ctx context.Context, blogID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPublicPostsOfBlog, blogID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -313,6 +376,35 @@ func (q *Queries) FederationBlogByName(ctx context.Context, name string) (Federa
 	return i, err
 }
 
+const federationBlogByPublicID = `-- name: FederationBlogByPublicID :one
+SELECT b.id, b.public_id, b.name, b.visibility, u.state
+FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.public_id = ?
+`
+
+type FederationBlogByPublicIDRow struct {
+	ID         int64
+	PublicID   string
+	Name       string
+	Visibility string
+	State      string
+}
+
+// FederationBlogByPublicID returns what FederationBlogByID does, of the
+// blog whose public ID is public_id: what an address that names a blog by
+// its public ID needs to decide whether the blog is on the fediverse.
+func (q *Queries) FederationBlogByPublicID(ctx context.Context, publicID string) (FederationBlogByPublicIDRow, error) {
+	row := q.db.QueryRowContext(ctx, federationBlogByPublicID, publicID)
+	var i FederationBlogByPublicIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.Name,
+		&i.Visibility,
+		&i.State,
+	)
+	return i, err
+}
+
 const federationDomainListed = `-- name: FederationDomainListed :one
 SELECT CAST(EXISTS (SELECT 1 FROM federation_domains WHERE domain = ?1 AND list = ?2)
     AS INTEGER) AS listed
@@ -370,6 +462,36 @@ func (q *Queries) FederationDomainsOfList(ctx context.Context, arg FederationDom
 		return nil, err
 	}
 	return items, nil
+}
+
+const federationFirstBlog = `-- name: FederationFirstBlog :one
+SELECT b.id, b.public_id, b.name, b.visibility, u.state
+FROM blogs AS b JOIN users AS u ON u.id = b.user_id
+WHERE b.id = (SELECT min(m.id) FROM blogs AS m)
+`
+
+type FederationFirstBlogRow struct {
+	ID         int64
+	PublicID   string
+	Name       string
+	Visibility string
+	State      string
+}
+
+// FederationFirstBlog returns what FederationBlogByID does, of the blog
+// made first: the one blog of a site in single mode, whose address is the
+// site's root. It returns no row when the site has no blog.
+func (q *Queries) FederationFirstBlog(ctx context.Context) (FederationFirstBlogRow, error) {
+	row := q.db.QueryRowContext(ctx, federationFirstBlog)
+	var i FederationFirstBlogRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.Name,
+		&i.Visibility,
+		&i.State,
+	)
+	return i, err
 }
 
 const federationSettings = `-- name: FederationSettings :one
@@ -610,6 +732,48 @@ func (q *Queries) MarkRemoteActorRefetch(ctx context.Context, iri string) (int64
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const postMentionTargets = `-- name: PostMentionTargets :many
+SELECT m.written, a.iri AS actor_iri, b.public_id AS blog_public_id
+FROM post_mentions AS m
+LEFT JOIN remote_actors AS a ON a.id = m.actor_id
+LEFT JOIN blogs AS b ON b.id = m.blog_id
+WHERE m.post_id = ?
+ORDER BY m.written
+`
+
+type PostMentionTargetsRow struct {
+	Written      string
+	ActorIri     sql.NullString
+	BlogPublicID sql.NullString
+}
+
+// PostMentionTargets returns the mentions found in the post post_id, by
+// the text the writer wrote, each with the actor address of the remote
+// account it names, or the public ID of the blog of this site it names;
+// one of the two is NULL, and both are when neither is there any more.
+func (q *Queries) PostMentionTargets(ctx context.Context, postID int64) ([]PostMentionTargetsRow, error) {
+	rows, err := q.db.QueryContext(ctx, postMentionTargets, postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PostMentionTargetsRow
+	for rows.Next() {
+		var i PostMentionTargetsRow
+		if err := rows.Scan(&i.Written, &i.ActorIri, &i.BlogPublicID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordDelivered = `-- name: RecordDelivered :exec

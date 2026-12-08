@@ -140,6 +140,10 @@ var scansAllowed = map[string][]string{
 	// The same, for the servers they are on: each server once, from the
 	// host index.
 	"CountFollowerServers": {"SCAN a USING COVERING INDEX remote_actors_by_host"},
+	// NodeInfo, with its usage on, counts the active accounts once every
+	// half hour: an account table is the smallest a site holds, and no
+	// index covers the state.
+	"CountActiveAccounts": {"SCAN users"},
 	// The reader and its feed walk every published post from the one that
 	// went public last, by posts_by_first_public, and drop what is not
 	// listed: the walk stops at the LIMIT, and the request's time limit
