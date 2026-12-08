@@ -137,6 +137,9 @@ var scansAllowed = map[string][]string{
 	// pisati federation status counts every follow once, as the operator
 	// asks: a count reads the whole of the smallest index, once.
 	"CountFollowers": {"SCAN followers USING COVERING INDEX followers_by_actor"},
+	// The same, for the servers they are on: each server once, from the
+	// host index.
+	"CountFollowerServers": {"SCAN a USING COVERING INDEX remote_actors_by_host"},
 	// The reader and its feed walk every published post from the one that
 	// went public last, by posts_by_first_public, and drop what is not
 	// listed: the walk stops at the LIMIT, and the request's time limit

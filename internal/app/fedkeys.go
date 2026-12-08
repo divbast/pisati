@@ -45,23 +45,73 @@ type ActorKey struct {
 	Signer httpsig.Key
 }
 
+// ActorPublicKey is the public half of an actor's key: what an actor's
+// document serves. Reading it never opens the sealed private key.
+type ActorPublicKey struct {
+	ID    int64
+	KeyID string
+	PEM   string
+}
+
 // SiteKey returns the key of the site's own actor, made when it is first
-// needed.
+// needed, for signing.
 func (f *Federation) SiteKey(ctx context.Context) (ActorKey, error) {
-	return f.keyOf(ctx, actorFinder{
+	return f.keyOf(ctx, f.siteFinder())
+}
+
+// SitePublicKey returns the public half of the site actor's key, made
+// when it is first needed.
+func (f *Federation) SitePublicKey(ctx context.Context) (ActorPublicKey, error) {
+	return f.publicOf(ctx, f.siteFinder())
+}
+
+// BlogKey returns the key of the actor of the blog b, made when it is
+// first needed, for signing. A blog that does not exist has none:
+// ErrNotOnFediverse.
+func (f *Federation) BlogKey(ctx context.Context, b blog.ID) (ActorKey, error) {
+	return f.keyOf(ctx, f.blogFinder(b))
+}
+
+// BlogPublicKey returns the public half of the key of the blog b's actor,
+// made when it is first needed.
+func (f *Federation) BlogPublicKey(ctx context.Context, b blog.ID) (ActorPublicKey, error) {
+	return f.publicOf(ctx, f.blogFinder(b))
+}
+
+// ActorKey returns the key of the actor whose row is actor, made when the
+// row has none and the actor has not departed, for signing. A delivery
+// signs by the row, as a departed blog's row, which holds its key until
+// its last activity is sent, has no blog.
+func (f *Federation) ActorKey(ctx context.Context, actor int64) (ActorKey, error) {
+	return f.keyOf(ctx, f.rowFinder(actor))
+}
+
+// PublicKey returns the public half of the key of the actor whose row is
+// actor, made when the row has none and the actor has not departed.
+func (f *Federation) PublicKey(ctx context.Context, actor int64) (ActorPublicKey, error) {
+	return f.publicOf(ctx, f.rowFinder(actor))
+}
+
+// siteFinder finds, and when it is not there yet makes the row of, the
+// site's own actor.
+func (f *Federation) siteFinder() actorFinder {
+	return actorFinder{
 		find: func(ctx context.Context, q *storedb.Queries) (storedb.LocalActor, error) {
 			return q.LocalActorByPublicID(ctx, siteActorID)
 		},
 		insert: func(context.Context, *storedb.Queries) (storedb.InsertLocalActorParams, error) {
 			return storedb.InsertLocalActorParams{PublicID: siteActorID}, nil
 		},
-	})
+	}
 }
 
-// BlogKey returns the key of the actor of the blog b, made when it is
-// first needed. A blog that does not exist has none: ErrNotOnFediverse.
-func (f *Federation) BlogKey(ctx context.Context, b blog.ID) (ActorKey, error) {
-	return f.keyOf(ctx, f.blogFinder(b))
+// rowFinder finds the row actor, and makes none.
+func (f *Federation) rowFinder(actor int64) actorFinder {
+	return actorFinder{
+		find: func(ctx context.Context, q *storedb.Queries) (storedb.LocalActor, error) {
+			return q.LocalActorByID(ctx, actor)
+		},
+	}
 }
 
 // blogFinder finds, and when it is not there yet makes the row of, the
@@ -86,18 +136,6 @@ func (f *Federation) blogFinder(b blog.ID) actorFinder {
 	}
 }
 
-// ActorKey returns the key of the actor whose row is actor, made when the
-// row has none and the actor has not departed. A delivery signs by the
-// row, as a departed blog's row, which holds its key until its last
-// activity is sent, has no blog.
-func (f *Federation) ActorKey(ctx context.Context, actor int64) (ActorKey, error) {
-	return f.keyOf(ctx, actorFinder{
-		find: func(ctx context.Context, q *storedb.Queries) (storedb.LocalActor, error) {
-			return q.LocalActorByID(ctx, actor)
-		},
-	})
-}
-
 // actorFinder is how one actor's row is found, and, for an actor whose row
 // may not exist yet, made: insert gives the row's columns, or an error
 // when there is nothing to make it from. A nil insert makes no row.
@@ -106,61 +144,105 @@ type actorFinder struct {
 	insert func(context.Context, *storedb.Queries) (storedb.InsertLocalActorParams, error)
 }
 
-// keyOf returns the key of the actor a names. A key that is there is read
-// with no write at all; otherwise the row is found again in a write
-// transaction, and its key made there, so that two requests at once make
-// one.
+// keyOf returns the key of the actor a names, with its private half
+// opened for signing.
 func (f *Federation) keyOf(ctx context.Context, a actorFinder) (ActorKey, error) {
-	if err := f.Made(); err != nil {
+	row, made, err := f.ensureKey(ctx, a)
+	if err != nil {
 		return ActorKey{}, err
 	}
+	if made != nil {
+		return f.build(row, made)
+	}
+	return f.open(row)
+}
+
+// publicOf returns the public half of the key of the actor a names, and
+// never opens the private half.
+func (f *Federation) publicOf(ctx context.Context, a actorFinder) (ActorPublicKey, error) {
+	row, _, err := f.ensureKey(ctx, a)
+	if err != nil {
+		return ActorPublicKey{}, err
+	}
+	keyID, err := f.keyIDOf(row)
+	if err != nil {
+		return ActorPublicKey{}, err
+	}
+	return ActorPublicKey{ID: row.ID, KeyID: keyID, PEM: row.PublicKey.String}, nil
+}
+
+// ensureKey returns the row of the actor a names with its key in it,
+// making the key when there is none, and the private key too when this
+// call made it, nil when it was there. A key that is there is read with no
+// write at all. Otherwise the keyless row is made in one short write
+// transaction, which gives the row ID the key is sealed for; the key is
+// made with no transaction open, so that no other write waits for it; and
+// a second short write transaction stores it where there is none yet. Two
+// requests at once may each make a key, but the store keeps the first, and
+// the other takes it.
+func (f *Federation) ensureKey(ctx context.Context, a actorFinder) (storedb.LocalActor, *rsa.PrivateKey, error) {
+	if err := f.Made(); err != nil {
+		return storedb.LocalActor{}, nil, err
+	}
 	if f.addrsErr != nil {
-		return ActorKey{}, fmt.Errorf("the site has no address its actors can be at: %w", f.addrsErr)
+		return storedb.LocalActor{}, nil, fmt.Errorf("the site has no address its actors can be at: %w", f.addrsErr)
 	}
 	row, err := a.find(ctx, f.store.Queries())
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
-		return ActorKey{}, fmt.Errorf("an actor cannot be read from the database: %w", err)
+		return storedb.LocalActor{}, nil, fmt.Errorf("an actor cannot be read from the database: %w", err)
 	case row.PublicKey.Valid:
-		return f.open(row)
+		return row, nil, nil
 	}
-	var key ActorKey
+	err = inTx(ctx, f.store, func(q *storedb.Queries, _ *opLog) (err error) {
+		row, err = f.ensureRow(ctx, q, a)
+		return err
+	})
+	if err != nil {
+		return storedb.LocalActor{}, nil, err
+	}
+	if row.PublicKey.Valid {
+		return row, nil, nil
+	}
+	if row.DepartedAt.Valid {
+		return storedb.LocalActor{}, nil, ErrActorGone
+	}
+	pair, err := f.makePair(row.ID)
+	if err != nil {
+		return storedb.LocalActor{}, nil, err
+	}
+	var won bool
 	err = inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
-		row, err := f.ensureRow(ctx, q, a)
-		if err != nil {
-			return err
-		}
-		if row.PublicKey.Valid {
-			key, err = f.open(row)
-			return err
-		}
-		if row.DepartedAt.Valid {
-			return ErrActorGone
-		}
-		pair, err := f.makePair(row.ID)
-		if err != nil {
-			return err
-		}
 		n, err := q.SetLocalActorKey(ctx, storedb.SetLocalActorKeyParams{
 			PublicKey: sql.NullString{String: pair.pem, Valid: true}, PrivateKey: pair.sealed, ID: row.ID,
 		})
 		if err != nil {
 			return fmt.Errorf("an actor's key cannot be saved in the database: %w", err)
 		}
-		if n != 1 {
-			return errors.New("an actor's key cannot be saved, as another change took the row, which write " +
-				"transactions that run one after the other do not allow, " + bug)
+		if n == 1 {
+			won = true
+			row.PublicKey, row.PrivateKey = sql.NullString{String: pair.pem, Valid: true}, pair.sealed
+			f.tellMade(ops, row.PublicID)
+			return nil
 		}
-		row.PublicKey, row.PrivateKey = sql.NullString{String: pair.pem, Valid: true}, pair.sealed
-		f.tellMade(ops, row.PublicID)
-		key, err = f.build(row, pair.private)
-		return err
+		// Another request stored its key first: take that one.
+		row, err = q.LocalActorByID(ctx, row.ID)
+		if err != nil {
+			return fmt.Errorf("an actor cannot be read from the database: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
-		return ActorKey{}, err
+		return storedb.LocalActor{}, nil, err
 	}
-	return key, nil
+	if won {
+		return row, pair.private, nil
+	}
+	if !row.PublicKey.Valid {
+		return storedb.LocalActor{}, nil, ErrActorGone
+	}
+	return row, nil, nil
 }
 
 // ensureRow finds the actor's row in the write transaction q runs in,
@@ -199,12 +281,14 @@ type keyPair struct {
 	sealed  []byte
 }
 
-// makePair makes a key of federationKeyBits bits, with the Federation's
-// random source, sealed with the keyring for the actor row id. The key
+// makePair makes a key, of federationKeyBits bits unless the Federation
+// was given a maker (Go's RSA generation reads crypto/rand whatever
+// reader it is given), sealed with the keyring for the actor row id. It
+// takes no transaction: the making takes the time it takes. The key
 // is kept as its PKCS #8 encoding, which is cleared as soon as it is
 // sealed.
 func (f *Federation) makePair(id int64) (keyPair, error) {
-	private, err := rsa.GenerateKey(f.rnd, federationKeyBits)
+	private, err := f.newKey()
 	if err != nil {
 		return keyPair{}, fmt.Errorf("a key for an actor cannot be made: %w", err)
 	}
@@ -246,15 +330,24 @@ func (f *Federation) open(row storedb.LocalActor) (ActorKey, error) {
 	return f.build(row, private)
 }
 
+// keyIDOf returns the address the public half of the row's key is served
+// at.
+func (f *Federation) keyIDOf(row storedb.LocalActor) (string, error) {
+	if row.PublicID == siteActorID {
+		return f.addrs.SiteKey(), nil
+	}
+	id, ok := account.ParsePublicID(row.PublicID)
+	if !ok {
+		return "", errors.New("an actor's public ID in the database is not one this Pisati writes")
+	}
+	return f.addrs.Key(id), nil
+}
+
 // build returns the ActorKey of the row, which holds private.
 func (f *Federation) build(row storedb.LocalActor, private *rsa.PrivateKey) (ActorKey, error) {
-	keyID := f.addrs.SiteKey()
-	if row.PublicID != siteActorID {
-		id, ok := account.ParsePublicID(row.PublicID)
-		if !ok {
-			return ActorKey{}, errors.New("an actor's public ID in the database is not one this Pisati writes")
-		}
-		keyID = f.addrs.Key(id)
+	keyID, err := f.keyIDOf(row)
+	if err != nil {
+		return ActorKey{}, err
 	}
 	return ActorKey{ID: row.ID, KeyID: keyID, PEM: row.PublicKey.String, Signer: httpsig.Key{ID: keyID, Private: private}}, nil
 }
@@ -270,9 +363,9 @@ func (f *Federation) tellMade(ops *opLog, public string) {
 // RotateKey gives the actor of the blog b a new key, in place of its old
 // one, made when it had none. A blog that does not exist, or that
 // federation's rule keeps off the fediverse, is refused with
-// ErrNotOnFediverse, and keeps its key. The blog's actor Update, which
-// tells its followers' servers, is queued where the blog's other
-// activities are.
+// ErrNotOnFediverse, and keeps its key. It changes the key alone: the
+// actor's Update, which tells its followers' servers, is queued by the
+// delivery of activities.
 func (f *Federation) RotateKey(ctx context.Context, b blog.ID) error {
 	if err := f.Made(); err != nil {
 		return err
@@ -302,52 +395,71 @@ func (f *Federation) RotateSiteKey(ctx context.Context) error {
 	if err := f.Made(); err != nil {
 		return err
 	}
-	return f.rotate(ctx, actorFinder{
-		find: func(ctx context.Context, q *storedb.Queries) (storedb.LocalActor, error) {
-			return q.LocalActorByPublicID(ctx, siteActorID)
-		},
-		insert: func(context.Context, *storedb.Queries) (storedb.InsertLocalActorParams, error) {
-			return storedb.InsertLocalActorParams{PublicID: siteActorID}, nil
-		},
-	}, func(context.Context, *storedb.Queries) error { return nil })
+	return f.rotate(ctx, f.siteFinder(), func(context.Context, *storedb.Queries) error { return nil })
 }
 
-// rotate replaces the key of the actor a names with a new one, in one
-// write transaction, after allow, run in it, has agreed.
+// rotate replaces the key of the actor a names with a new one, after
+// allow has agreed. The new key is made with no transaction open: the
+// actor's row is made in a short write transaction first, for the ID the
+// key is sealed for, and the key is stored in a second one, which finds
+// the row as it was. A row that holds another key by then was changed by
+// someone else, who was first: this key is dropped, and theirs stands.
 func (f *Federation) rotate(ctx context.Context, a actorFinder, allow func(context.Context, *storedb.Queries) error) error {
 	if f.addrsErr != nil {
 		return fmt.Errorf("the site has no address its actors can be at: %w", f.addrsErr)
 	}
-	return inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
+	var row storedb.LocalActor
+	err := inTx(ctx, f.store, func(q *storedb.Queries, _ *opLog) (err error) {
 		if err := allow(ctx, q); err != nil {
 			return err
 		}
-		row, err := f.ensureRow(ctx, q, a)
-		if err != nil {
+		if row, err = f.ensureRow(ctx, q, a); err != nil {
 			return err
 		}
 		if row.DepartedAt.Valid {
 			return ErrActorGone
 		}
-		pair, err := f.makePair(row.ID)
-		if err != nil {
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	pair, err := f.makePair(row.ID)
+	if err != nil {
+		return err
+	}
+	return inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
+		if err := allow(ctx, q); err != nil {
 			return err
 		}
+		cur, err := q.LocalActorByID(ctx, row.ID)
+		if err != nil {
+			return fmt.Errorf("an actor cannot be read from the database: %w", err)
+		}
+		if cur.DepartedAt.Valid {
+			return ErrActorGone
+		}
+		if cur.PublicKey != row.PublicKey {
+			return nil
+		}
 		public := sql.NullString{String: pair.pem, Valid: true}
-		n, err := q.RotateLocalActorKey(ctx, storedb.RotateLocalActorKeyParams{
-			PublicKey: public, PrivateKey: pair.sealed, RotatedAt: sql.NullInt64{Int64: f.clock().UnixMilli(), Valid: true},
-			ID: row.ID,
-		})
+		var n int64
+		if row.PublicKey.Valid {
+			n, err = q.RotateLocalActorKey(ctx, storedb.RotateLocalActorKeyParams{
+				PublicKey: public, PrivateKey: pair.sealed, RotatedAt: sql.NullInt64{Int64: f.clock().UnixMilli(), Valid: true},
+				ID: row.ID,
+			})
+		} else {
+			// The actor held no key yet: this one is its first.
+			n, err = q.SetLocalActorKey(ctx, storedb.SetLocalActorKeyParams{
+				PublicKey: public, PrivateKey: pair.sealed, ID: row.ID,
+			})
+		}
 		if err != nil {
 			return fmt.Errorf("an actor's key cannot be saved in the database: %w", err)
 		}
-		if n == 0 {
-			// The actor held no key yet: this one is its first.
-			if n, err = q.SetLocalActorKey(ctx, storedb.SetLocalActorKeyParams{
-				PublicKey: public, PrivateKey: pair.sealed, ID: row.ID,
-			}); err != nil || n != 1 {
-				return fmt.Errorf("an actor's key cannot be saved in the database: %w", errors.Join(err, errNoRowChanged))
-			}
+		if n != 1 {
+			return fmt.Errorf("an actor's key cannot be saved in the database: %w", errNoRowChanged)
 		}
 		f.tellMade(ops, row.PublicID)
 		return nil

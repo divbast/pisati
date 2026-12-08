@@ -82,7 +82,7 @@ func TestFederationCommands(t *testing.T) {
 	addFollower(t, s, blog, "keep.example", "example.keep.")
 
 	wantSaidLogging(t, s.run(t, "federation", "block", "other.example"),
-		"other.example is blocked, with every server under it. Its 1 followers, and its likes and boosts, were removed.\n",
+		"other.example is blocked, with every server under it. Its 1 follower, and its likes and boosts, were removed.\n",
 		listed("INFO", "a server was blocked with pisati federation block", "other.example", "followers", "1"))
 	wantSaidLogging(t, s.run(t, "federation", "block", "Bad.Example"),
 		"bad.example is blocked, with every server under it. Its 0 followers, and its likes and boosts, were removed.\n",
@@ -137,15 +137,18 @@ func TestFederationCommands(t *testing.T) {
 func TestFederationStatusAndKeys(t *testing.T) {
 	testtier.Slow(t)
 	s := httpsSite(t)
-	wantSaid(t, s.run(t, "federation", "status"), starterFederation+
-		"blogs on the fediverse: 0\nfollowers: 0\nservers failing: 0\n")
+	const none = "blogs on the fediverse: 0\nfollowers: 0\nfollower servers: 0\nblocked domains: 0\n" +
+		"allowed domains: 0\nservers failing: 0\n"
+	wantSaid(t, s.run(t, "federation", "status"), starterFederation+none)
 
 	alice := makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
 	blog := addBlog(t, s, alice, "public")
 	addFollower(t, s, blog, "keep.example", "example.keep.")
 	execIn(t, s.state, `INSERT INTO remote_hosts (host, failing_since) VALUES ('dead.example', 1)`)
+	// The blog is public, but federation is off: none is on the fediverse.
 	r := s.mustRun(t, "federation", "status")
-	if !strings.HasPrefix(r.stdout, starterFederation+"blogs on the fediverse: 1\nfollowers: 1\nservers failing: 1\n  dead.example, for ") ||
+	if !strings.HasPrefix(r.stdout, starterFederation+"blogs on the fediverse: 0\nfollowers: 1\nfollower servers: 1\n"+
+		"blocked domains: 0\nallowed domains: 0\nservers failing: 1\n  dead.example, for ") ||
 		!strings.HasSuffix(r.stdout, " days\n") {
 		t.Errorf("status = %q, want the counts and dead.example failing for days", r.stdout)
 	}
@@ -162,6 +165,10 @@ func TestFederationStatusAndKeys(t *testing.T) {
 	}
 
 	s.mustRun(t, "settings", "set", "federation", "on")
+	if r := s.mustRun(t, "federation", "status"); !strings.Contains(r.stdout, "federation: on\n") ||
+		!strings.Contains(r.stdout, "blogs on the fediverse: 1\n") {
+		t.Errorf("status with federation on = %q, want the blog counted", r.stdout)
+	}
 	r = s.mustRun(t, "federation", "rotate-key", "alice")
 	if r.stdout != "The blog alice has a new key. Its followers' servers are being told.\n" {
 		t.Errorf("rotate-key alice said %q", r.stdout)
@@ -227,4 +234,23 @@ func TestSettingsShowsFederation(t *testing.T) {
 	s.mustRun(t, "settings", "set", "members-only", "on")
 	wantRefused(t, s.run(t, "settings", "set", "federation", "on"),
 		`pisati: Federation stays off while the site is for members only. Run "pisati settings set members-only off" first.`)
+}
+
+// TestRotateKeyOnASiteThatCannotFederate: at an http address, no key is
+// changed, and the operator is told why, as for federation on, not given
+// the internal error; a blog is told it is not on the fediverse.
+func TestRotateKeyOnASiteThatCannotFederate(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.migrate(t)
+	alice := makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
+	addBlog(t, s, alice, "public")
+	wantRefused(t, s.run(t, "federation", "rotate-key", "site"),
+		"pisati: No key was changed: the site's address (server.base_url, PISATI_SERVER_BASE_URL) must be https, with a "+
+			"host name and no port. Other servers find blogs as name@host.")
+	wantRefused(t, s.run(t, "federation", "rotate-key", "alice"),
+		"pisati: No key was changed: alice is not a blog that is on the fediverse.")
+	if n := query(t, s.state, `SELECT count(*) FROM local_actors`); n != 0 {
+		t.Errorf("refused rotations made %d actor rows", n)
+	}
 }

@@ -245,6 +245,15 @@ WHERE b.visibility = 'public' AND u.state = 'active';
 -- CountFollowers returns how many follows every blog holds together.
 SELECT count(*) FROM followers;
 
+-- name: CountFollowerServers :one
+-- CountFollowerServers returns on how many servers the accounts that follow
+-- a blog are, over all blogs.
+SELECT count(DISTINCT a.host) FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id;
+
+-- name: CountFailingHosts :one
+-- CountFailingHosts returns how many servers have deliveries failing.
+SELECT count(*) FROM remote_hosts WHERE failing_since IS NOT NULL;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

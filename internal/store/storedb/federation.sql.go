@@ -10,6 +10,18 @@ import (
 	"database/sql"
 )
 
+const countFailingHosts = `-- name: CountFailingHosts :one
+SELECT count(*) FROM remote_hosts WHERE failing_since IS NOT NULL
+`
+
+// CountFailingHosts returns how many servers have deliveries failing.
+func (q *Queries) CountFailingHosts(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFailingHosts)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countFederatingBlogs = `-- name: CountFederatingBlogs :one
 SELECT count(*) FROM blogs AS b JOIN users AS u ON u.id = b.user_id
 WHERE b.visibility = 'public' AND u.state = 'active'
@@ -31,6 +43,19 @@ SELECT count(*) FROM federation_domains WHERE list = ?
 // CountFederationDomainsOfList returns how many domains the list holds.
 func (q *Queries) CountFederationDomainsOfList(ctx context.Context, list string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countFederationDomainsOfList, list)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countFollowerServers = `-- name: CountFollowerServers :one
+SELECT count(DISTINCT a.host) FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id
+`
+
+// CountFollowerServers returns on how many servers the accounts that follow
+// a blog are, over all blogs.
+func (q *Queries) CountFollowerServers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countFollowerServers)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

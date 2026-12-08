@@ -5,7 +5,9 @@ package app_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"database/sql"
 	"encoding/pem"
@@ -25,6 +27,7 @@ import (
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
 	"github.com/divbast/pisati/internal/testtier"
 )
 
@@ -40,6 +43,13 @@ type fedWorld struct {
 // newFedWorld returns the federation of a site served from base.
 func newFedWorld(t *testing.T, base string) *fedWorld {
 	t.Helper()
+	return newFedWorldWith(t, base, nil)
+}
+
+// newFedWorldWith is newFedWorld with newKey making the actors' private
+// keys, when it is not nil.
+func newFedWorldWith(t *testing.T, base string, newKey func() (*rsa.PrivateKey, error)) *fedWorld {
+	t.Helper()
 	s, _ := newStore(t)
 	keys, _ := newKeyring(t, s)
 	w := &fedWorld{s: s, keys: keys, logs: &logBuffer{}}
@@ -48,6 +58,7 @@ func newFedWorld(t *testing.T, base string) *fedWorld {
 	var err error
 	w.f, err = app.NewFederation(app.FederationDeps{
 		Store: s, Keyring: keys, Clock: clock, Rand: rand.Reader, Log: log, Base: baseURL(t, base), Mode: site.ModeMulti,
+		NewKey: newKey,
 	})
 	if err != nil {
 		t.Fatalf("NewFederation: %v", err)
@@ -446,30 +457,51 @@ func TestFederatingFollowsTheRule(t *testing.T) {
 	check(alice.blog, false, "a blog of a disabled account")
 }
 
-// TestStatus: the status counts the blogs on the fediverse and the
-// followers, and names the failing servers, the longest first.
+// TestStatus: the status counts the blogs on the fediverse, the followers
+// and the servers they are on, the domains on each list, and the failing
+// servers, whose number is the true one when more are named than it
+// lists; the blogs are none while federation is off.
 func TestStatus(t *testing.T) {
 	t.Parallel()
 	w := newFedWorld(t, httpsBase)
 	ctx := t.Context()
-	w.turnOn(t)
 	alice := publicBlog(t, w.s, "alice")
 	addWriter(t, w.s, "quiet", account.RoleUser, 0)
-	a, b := remoteActor(t, w.s, "a.example", "u"), remoteActor(t, w.s, "b.example", "u")
-	follow(t, w.s, alice.blog, a)
-	follow(t, w.s, alice.blog, b)
+	a1, a2 := remoteActor(t, w.s, "a.example", "u"), remoteActor(t, w.s, "a.example", "v")
+	b := remoteActor(t, w.s, "b.example", "u")
+	for _, id := range []int64{a1, a2, b} {
+		follow(t, w.s, alice.blog, id)
+	}
 	exec(t, w.s, `INSERT INTO remote_hosts (host, failing_since) VALUES ('slow.example', 2000), ('old.example', 1000),
 		('fine.example', NULL)`)
+	exec(t, w.s, `INSERT INTO federation_domains (domain, list, added_at) VALUES ('x.example', 'block', 1),
+		('y.example', 'block', 1), ('z.example', 'allow', 1)`)
+	off, err := w.f.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.Settings.Federation != site.Off || off.Blogs != 0 {
+		t.Errorf("Status with federation off = %+v, want no blogs on the fediverse", off)
+	}
+	w.turnOn(t)
 	got, err := w.f.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Settings.Federation != site.On || got.Blogs != 1 || got.Followers != 2 {
-		t.Errorf("Status = %+v, want federation on, 1 blog and 2 followers", got)
+	if got.Settings.Federation != site.On || got.Blogs != 1 || got.Followers != 3 || got.FollowerServers != 2 ||
+		got.Blocked != 2 || got.Allowed != 1 || got.FailingTotal != 2 {
+		t.Errorf("Status = %+v, want on, 1 blog, 3 followers on 2 servers, 2 blocked, 1 allowed, 2 failing", got)
 	}
 	if len(got.Failing) != 2 || got.Failing[0].Host != "old.example" || got.Failing[1].Host != "slow.example" ||
 		!got.Failing[0].Since.Equal(time.UnixMilli(1000)) {
 		t.Errorf("Failing = %+v, want old.example then slow.example", got.Failing)
+	}
+	exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
+		INSERT INTO remote_hosts (host, failing_since) SELECT 'h' || i || '.example', 5000 + i FROM n`)
+	many, err := w.f.Status(ctx)
+	if err != nil || many.FailingTotal != 302 || len(many.Failing) != app.StatusHosts {
+		t.Errorf("Status with 302 failing = %d failing, %d named, %v; want 302 and %d named", many.FailingTotal,
+			len(many.Failing), err, app.StatusHosts)
 	}
 }
 
@@ -736,5 +768,116 @@ func TestNewFederationNeedsEverything(t *testing.T) {
 	var zero *app.Federation
 	if _, err := zero.Settings(t.Context()); err == nil {
 		t.Errorf("a nil Federation read the settings")
+	}
+}
+
+// freshKeys returns n RSA keys, made once, for a test that has Federation
+// make its actors' keys from them, one after another, so that each key is
+// a different one.
+func freshKeys(t *testing.T, n int) func() (*rsa.PrivateKey, error) {
+	t.Helper()
+	keys := make([]*rsa.PrivateKey, n)
+	for i := range keys {
+		k, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[i] = k
+	}
+	var mu sync.Mutex
+	return func() (*rsa.PrivateKey, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(keys) == 0 {
+			return nil, errors.New("no more test keys")
+		}
+		k := keys[0]
+		keys = keys[1:]
+		return k, nil
+	}
+}
+
+// TestKeyIsNotMadeInsideAWriteTransaction: while a key is being made, by
+// first use or by rotation, another write to the database goes through at
+// once, so no write transaction is held open for the making. The test's
+// key maker is asked for the key and, in its place, writes through the
+// store with a short deadline: it fails when the write lock is held.
+func TestKeyIsNotMadeInsideAWriteTransaction(t *testing.T) {
+	t.Parallel()
+	var w *fedWorld
+	var mu sync.Mutex
+	var blocked []error
+	keys := freshKeys(t, 4)
+	newKey := func() (*rsa.PrivateKey, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		defer cancel()
+		err := w.s.InTx(ctx, func(q *storedb.Queries) error {
+			_, err := q.SetFederatedMode(ctx, "multi")
+			return err
+		})
+		mu.Lock()
+		blocked = append(blocked, err)
+		mu.Unlock()
+		return keys()
+	}
+	w = newFedWorldWith(t, httpsBase, newKey)
+	w.turnOn(t)
+	ctx := t.Context()
+	alice := publicBlog(t, w.s, "alice")
+	if _, err := w.f.BlogKey(ctx, blog.ID(alice.blog)); err != nil {
+		t.Fatalf("BlogKey: %v", err)
+	}
+	if err := w.f.RotateKey(ctx, blog.ID(alice.blog)); err != nil {
+		t.Fatalf("RotateKey: %v", err)
+	}
+	if err := w.f.RotateSiteKey(ctx); err != nil {
+		t.Fatalf("RotateSiteKey: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(blocked) != 3 {
+		t.Fatalf("the key maker was asked %d times, want 3", len(blocked))
+	}
+	for i, err := range blocked {
+		if err != nil {
+			t.Errorf("key %d: a write made while the key was made failed: %v", i+1, err)
+		}
+	}
+}
+
+// TestPublicKeyNeverOpensThePrivateKey: the public half of a key is read,
+// and made when it is not there yet, without opening the sealed private
+// key: with the column overwritten by bytes that open to nothing, the
+// public reads still answer, and a read for signing does not.
+func TestPublicKeyNeverOpensThePrivateKey(t *testing.T) {
+	t.Parallel()
+	w := newFedWorldWith(t, httpsBase, freshKeys(t, 3))
+	ctx := t.Context()
+	alice, bob := publicBlog(t, w.s, "alice"), publicBlog(t, w.s, "bob")
+	first, err := w.f.BlogPublicKey(ctx, blog.ID(alice.blog))
+	if err != nil || first.PEM == "" || first.ID == 0 ||
+		first.KeyID != httpsBase+"/users/"+alice.blogPublic.String()+"#main-key" {
+		t.Fatalf("BlogPublicKey = %+v, %v; want a key at the blog's address", first, err)
+	}
+	site, err := w.f.SitePublicKey(ctx)
+	if err != nil || site.KeyID != httpsBase+"/actor#main-key" || site.PEM == "" {
+		t.Fatalf("SitePublicKey = %+v, %v", site, err)
+	}
+	signing, err := w.f.BlogKey(ctx, blog.ID(bob.blog))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, w.s, `UPDATE local_actors SET private_key = x'00ff00ff'`)
+	if got, err := w.f.BlogPublicKey(ctx, blog.ID(alice.blog)); err != nil || got != first {
+		t.Errorf("BlogPublicKey with an unopenable private key = %+v, %v; want %+v", got, err, first)
+	}
+	if got, err := w.f.SitePublicKey(ctx); err != nil || got != site {
+		t.Errorf("SitePublicKey with an unopenable private key = %+v, %v; want %+v", got, err, site)
+	}
+	if got, err := w.f.PublicKey(ctx, signing.ID); err != nil || got.PEM != signing.PEM || got.KeyID != signing.KeyID {
+		t.Errorf("PublicKey by row = %+v, %v; want the key's public half", got, err)
+	}
+	if _, err := w.f.ActorKey(ctx, signing.ID); err == nil {
+		t.Errorf("ActorKey opened a private key that cannot be opened")
 	}
 }

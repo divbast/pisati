@@ -82,7 +82,7 @@ func recordDisallowed(ctx context.Context, log *slog.Logger, d federation.Domain
 // The lines the commands tell the operator, as the approved table words
 // them.
 const (
-	blockedLine   = "%s is blocked, with every server under it. Its %d followers, and its likes and boosts, were removed.\n"
+	blockedLine   = "%s is blocked, with every server under it. Its %s, and its likes and boosts, were removed.\n"
 	unblockedLine = "%s is no longer blocked.\n"
 	allowedLine   = "%s is on the allow-list. It is used while federation-mode is allow-list.\n"
 	disallowLine  = "%s is off the allow-list.\n"
@@ -91,6 +91,8 @@ const (
 	siteKeyLine   = "The site's key is new. Servers fetch it again when they next check a signature.\n"
 	blogKeyLine   = "The blog %s has a new key. Its followers' servers are being told.\n"
 	noKeyLine     = "No key was changed: %s is not a blog that is on the fediverse."
+	noSiteKeyLine = "No key was changed: the site's address (server.base_url, PISATI_SERVER_BASE_URL) must be https, " +
+		"with a host name and no port. Other servers find blogs as name@host."
 )
 
 // domainOf returns the domain the command line gives, or the line that
@@ -126,7 +128,7 @@ func (c federationBlockCmd) Run(ctx context.Context, h Host) error {
 			return fullRefusal(err)
 		}
 		st.log.InfoContext(ctx, serverBlocked, "domain", d.String(), "followers", removed)
-		_, err = fmt.Fprintf(h.Stdout, blockedLine, d, removed)
+		_, err = fmt.Fprintf(h.Stdout, blockedLine, d, plural(removed, "follower"))
 		return err
 	})
 }
@@ -228,8 +230,9 @@ func (federationStatusCmd) Run(ctx context.Context, h Host) error {
 				return err
 			}
 		}
-		if _, err := fmt.Fprintf(h.Stdout, "blogs on the fediverse: %d\nfollowers: %d\nservers failing: %d\n", s.Blogs,
-			s.Followers, len(s.Failing)); err != nil {
+		if _, err := fmt.Fprintf(h.Stdout, "blogs on the fediverse: %d\nfollowers: %d\nfollower servers: %d\n"+
+			"blocked domains: %d\nallowed domains: %d\nservers failing: %d\n", s.Blogs, s.Followers, s.FollowerServers,
+			s.Blocked, s.Allowed, s.FailingTotal); err != nil {
 			return err
 		}
 		now := h.Clock()
@@ -271,6 +274,9 @@ func (c federationRotateKeyCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
 		if c.Target == siteTarget {
 			if err := st.fed.RotateSiteKey(ctx); err != nil {
+				if errors.Is(err, federation.ErrOrigin) {
+					return explain.New(err, "%s", noSiteKeyLine)
+				}
 				return err
 			}
 			st.log.InfoContext(ctx, keyRotated, "actor", siteTarget)
@@ -286,7 +292,7 @@ func (c federationRotateKeyCmd) Run(ctx context.Context, h Host) error {
 			return refused
 		}
 		if err := st.fed.RotateKey(ctx, b.ID); err != nil {
-			if errors.Is(err, app.ErrNotOnFediverse) {
+			if errors.Is(err, app.ErrNotOnFediverse) || errors.Is(err, federation.ErrOrigin) {
 				return refused
 			}
 			return err

@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"crypto/rsa"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -59,6 +60,10 @@ type FederationDeps struct {
 	Log     *slog.Logger
 	Base    config.BaseURL
 	Mode    site.Mode
+	// NewKey makes the private key of a new actor key. Nil makes one of
+	// federationKeyBits bits with Rand; a test gives a faster one, or one
+	// that watches when it is asked.
+	NewKey func() (*rsa.PrivateKey, error)
 }
 
 // Federation holds the site's federation switches and its block and allow
@@ -80,6 +85,7 @@ type Federation struct {
 	// federation on, so it never needs one.
 	addrs    federation.Addresses
 	addrsErr error
+	newKey   func() (*rsa.PrivateKey, error)
 }
 
 // NewFederation returns the Federation that deps describe, or an error
@@ -112,8 +118,12 @@ func NewFederation(deps FederationDeps) (*Federation, error) {
 	}
 	origin := deps.Base.String()
 	addrs, addrsErr := federation.NewAddresses(origin)
+	newKey := deps.NewKey
+	if newKey == nil {
+		newKey = func() (*rsa.PrivateKey, error) { return rsa.GenerateKey(deps.Rand, federationKeyBits) }
+	}
 	return &Federation{
-		store: deps.Store, keys: deps.Keyring, clock: deps.Clock, rnd: deps.Rand, log: deps.Log, origin: origin,
+		newKey: newKey, store: deps.Store, keys: deps.Keyring, clock: deps.Clock, rnd: deps.Rand, log: deps.Log, origin: origin,
 		mode: deps.Mode, addrs: addrs, addrsErr: addrsErr,
 	}, nil
 }
@@ -408,14 +418,22 @@ type FailingHost struct {
 }
 
 // FedStatus is what the operator is told of federation: its settings, how
-// many blogs are on the fediverse and how many followers they hold
-// together, and the servers whose deliveries are failing, the longest
-// first, at most StatusHosts of them.
+// many blogs are on the fediverse (none while the settings keep every blog
+// off it) and how many followers they hold together, on how many servers,
+// how many domains each list holds, and the servers whose deliveries are
+// failing, the longest first, at most StatusHosts of them.
 type FedStatus struct {
 	Settings  federation.Settings
 	Blogs     int
 	Followers int
-	Failing   []FailingHost
+	// FollowerServers is how many servers the followers are on.
+	FollowerServers int
+	// Blocked and Allowed are how many domains each list holds.
+	Blocked, Allowed int
+	// FailingTotal is how many servers are failing, of which Failing names
+	// at most StatusHosts.
+	FailingTotal int
+	Failing      []FailingHost
 }
 
 // Status reads FedStatus in one read transaction, so that its counts agree.
@@ -428,19 +446,43 @@ func (f *Federation) Status(ctx context.Context) (FedStatus, error) {
 		if st.Settings, err = federationIn(ctx, q); err != nil {
 			return err
 		}
-		blogs, err := q.CountFederatingBlogs(ctx)
+		own, err := siteSettingsIn(ctx, q)
 		if err != nil {
-			return fmt.Errorf("the blogs on the fediverse cannot be counted in the database: %w", err)
+			return err
 		}
-		followers, err := q.CountFollowers(ctx)
-		if err != nil {
-			return fmt.Errorf("the followers cannot be counted in the database: %w", err)
+		// The blogs count is the blogs that are public and written by an
+		// active account, and only while the settings let a blog federate:
+		// federation's rule asked of such a blog, so that the settings' half
+		// of the rule is not written a second time.
+		if federation.Federates(st.Settings, own, blog.VisibilityPublic, account.StateActive) {
+			blogs, err := q.CountFederatingBlogs(ctx)
+			if err != nil {
+				return fmt.Errorf("the blogs on the fediverse cannot be counted in the database: %w", err)
+			}
+			st.Blogs = int(blogs)
+		}
+		counts := []struct {
+			into *int
+			read func(context.Context) (int64, error)
+			what string
+		}{
+			{&st.Followers, q.CountFollowers, "the followers"},
+			{&st.FollowerServers, q.CountFollowerServers, "the servers of the followers"},
+			{&st.FailingTotal, q.CountFailingHosts, "the failing servers"},
+			{&st.Blocked, inList(q, listBlock), "the blocked domains"},
+			{&st.Allowed, inList(q, listAllow), "the allowed domains"},
+		}
+		for _, c := range counts {
+			n, err := c.read(ctx)
+			if err != nil {
+				return fmt.Errorf("%s cannot be counted in the database: %w", c.what, err)
+			}
+			*c.into = int(n)
 		}
 		hosts, err := q.FailingHosts(ctx, StatusHosts)
 		if err != nil {
 			return fmt.Errorf("the failing servers cannot be read from the database: %w", err)
 		}
-		st.Blogs, st.Followers = int(blogs), int(followers)
 		for _, h := range hosts {
 			st.Failing = append(st.Failing, FailingHost{Host: h.Host, Since: time.UnixMilli(h.FailingSince.Int64).UTC()})
 		}
@@ -450,6 +492,11 @@ func (f *Federation) Status(ctx context.Context) (FedStatus, error) {
 		return FedStatus{}, err
 	}
 	return st, nil
+}
+
+// inList returns the count of the domains of one list, through q.
+func inList(q *storedb.Queries, list string) func(context.Context) (int64, error) {
+	return func(ctx context.Context) (int64, error) { return q.CountFederationDomainsOfList(ctx, list) }
 }
 
 // FedBlog names a blog the operator asked for: its row and its public ID.
