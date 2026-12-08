@@ -264,8 +264,8 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 			audience, "The text of a post by "+a.PublicID.String(), post)
 	}
 	remote := fmt.Sprintf("%x", hash("remote"))
-	p.exec(`INSERT INTO remote_actors (iri, host, handle, inbox, key_id, public_key, fetched_at, used_at)
-		VALUES (?, 'far.example', ?, ?, ?, 'pem', ?, ?)`, "https://far.example/users/"+remote, "r"+remote[:12]+"@far.example",
+	p.exec(`INSERT INTO remote_actors (iri, host, host_key, handle, inbox, key_id, public_key, fetched_at, used_at)
+		VALUES (?, 'far.example', 'example.far.', ?, ?, ?, 'pem', ?, ?)`, "https://far.example/users/"+remote, "r"+remote[:12]+"@far.example",
 		"https://far.example/users/"+remote+"/inbox", "https://far.example/users/"+remote+"#main-key", now, now)
 	p.exec(`INSERT INTO local_actors (public_id, blog_id, made_at) SELECT public_id, id, ? FROM blogs WHERE public_id = ?`, now, blog)
 	p.exec(`INSERT INTO followers (public_id, blog_id, actor_id, follow_iri, created_at)

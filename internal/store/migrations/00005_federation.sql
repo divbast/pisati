@@ -67,11 +67,16 @@ CREATE TABLE local_actors (
 -- is sent, and the key it signs with, as fetched at fetched_at. refetch is
 -- 1 once the account's own server told of a change, so that the key and
 -- the inboxes are fetched again when next needed. used_at is when a row
--- last named it, for the sweep of those no row names.
+-- last named it, for the sweep of those no row names. host_key is the
+-- host's labels in reverse order, each followed by a dot, so that a.b.example
+-- is example.b.a.: the accounts of a domain and its subdomains are then the
+-- keys from the domain's key up to, but not with, the key with its last dot
+-- changed to the next byte, a range of an index and no scan.
 CREATE TABLE remote_actors (
     id INTEGER PRIMARY KEY,
     iri TEXT NOT NULL UNIQUE CHECK (length(iri) <= 2048),
     host TEXT NOT NULL CHECK (length(host) BETWEEN 1 AND 253),
+    host_key TEXT NOT NULL CHECK (length(host_key) = length(host) + 1),
     handle TEXT NOT NULL CHECK (length(handle) <= 512),
     inbox TEXT NOT NULL CHECK (length(inbox) <= 2048),
     shared_inbox TEXT CHECK (length(shared_inbox) <= 2048),
@@ -82,9 +87,11 @@ CREATE TABLE remote_actors (
     used_at INTEGER NOT NULL
 ) STRICT;
 
--- For a server's accounts, which a block or a dead server removes, and for
--- the sweep of the accounts that were used longest ago.
+-- For a server's accounts, which a dead server removes, for the accounts a
+-- domain covers, which a block removes, and for the sweep of the accounts
+-- that were used longest ago.
 CREATE INDEX remote_actors_by_host ON remote_actors (host);
+CREATE INDEX remote_actors_by_host_key ON remote_actors (host_key);
 CREATE INDEX remote_actors_by_used ON remote_actors (used_at);
 
 -- What Pisati knows of a server it sends to: since when its deliveries

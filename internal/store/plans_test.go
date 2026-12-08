@@ -299,7 +299,7 @@ func TestFederationQueries(t *testing.T) {
 	remote := func(host, name string, shared string) int64 {
 		t.Helper()
 		id, err := q.UpsertRemoteActor(t.Context(), storedb.UpsertRemoteActorParams{
-			Iri: "https://" + host + "/users/" + name, Host: host, Handle: name + "@" + host,
+			Iri: "https://" + host + "/users/" + name, Host: host, HostKey: hostKey(host), Handle: name + "@" + host,
 			Inbox: "https://" + host + "/users/" + name + "/inbox", KeyID: "https://" + host + "/users/" + name + "#main-key",
 			PublicKey: "pem", FetchedAt: 10, SharedInbox: sql.NullString{String: shared, Valid: shared != ""},
 		})
@@ -491,8 +491,8 @@ func TestFederationQueries(t *testing.T) {
 		if got, err := q.RemoteActorByID(t.Context(), a1); err != nil || got.UsedAt != 10 {
 			t.Errorf("used_at moved back to %d, %v", got.UsedAt, err)
 		}
-		if ids, err := q.RemoteActorIDsOfHost(t.Context(), storedb.RemoteActorIDsOfHostParams{Host: "far.example", After: a1, Max: 5}); err != nil || len(ids) != 1 || ids[0] != a2 {
-			t.Errorf("RemoteActorIDsOfHost = %v, %v; want %d", ids, err, a2)
+		if ids, err := q.RemoteActorIDsOfDomain(t.Context(), storedb.RemoteActorIDsOfDomainParams{KeyFrom: "example.far.", KeyTo: "example.far/", After: a1, Max: 5}); err != nil || len(ids) != 1 || ids[0] != a2 {
+			t.Errorf("RemoteActorIDsOfDomain = %v, %v; want %d", ids, err, a2)
 		}
 	})
 
@@ -712,8 +712,8 @@ func TestFederationQueries(t *testing.T) {
 		if n, err := q.DeleteReactionsOfActorInBlog(t.Context(), storedb.DeleteReactionsOfActorInBlogParams{ActorIri: "https://liked.example/users/a5", BlogID: 1}); err != nil || n != 1 {
 			t.Errorf("DeleteReactionsOfActorInBlog = %d, %v; want the boost", n, err)
 		}
-		if n, err := q.DeleteReactionsOfHost(t.Context(), storedb.DeleteReactionsOfHostParams{Host: "liked.example", Max: 5}); err != nil || n != 1 {
-			t.Errorf("DeleteReactionsOfHost = %d, %v; want a6's like", n, err)
+		if n, err := q.DeleteReactionsOfDomain(t.Context(), storedb.DeleteReactionsOfDomainParams{KeyFrom: "example.liked.", KeyTo: "example.liked/", Max: 5}); err != nil || n != 1 {
+			t.Errorf("DeleteReactionsOfDomain = %d, %v; want a6's like", n, err)
 		}
 		if n, err := q.SetPostCountsChanged(t.Context(), storedb.SetPostCountsChangedParams{ChangedAt: 40, ID: 1}); err != nil || n != 1 {
 			t.Errorf("SetPostCountsChanged = %d, %v", n, err)

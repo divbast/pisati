@@ -191,3 +191,67 @@ func FuzzParseDomain(f *testing.F) {
 		}
 	})
 }
+
+func TestHostKeys(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		host, key string
+		ok        bool
+	}{
+		{"a.b.example", "example.b.a.", true},
+		{"A.B.Example.", "example.b.a.", true},
+		{"example", "example.", true},
+		{"b.example", "example.b.", true},
+		{"", "", false},
+		{"a..example", "", false},
+		{"-a.example", "", false},
+		{"bücher.example", "", false},
+	} {
+		key, ok := federation.HostKey(tc.host)
+		if key != tc.key || ok != tc.ok {
+			t.Errorf("HostKey(%q) = %q, %t; want %q, %t", tc.host, key, ok, tc.key, tc.ok)
+		}
+	}
+	if k := strings.Repeat("a", 63) + ".example"; len(k) > 253 {
+		t.Fatal("test host too long")
+	}
+	long := strings.Repeat(strings.Repeat("a", 63)+".", 4) + "example"
+	if key, ok := federation.HostKey(long); ok || key != "" {
+		t.Errorf("HostKey of a name over 253 bytes = %q, %t; want none", key, ok)
+	}
+}
+
+// TestKeyRangeHoldsTheDomainAndItsSubdomains: the range of a domain's keys
+// holds exactly the hosts Covers says it covers.
+func TestKeyRangeHoldsTheDomainAndItsSubdomains(t *testing.T) {
+	t.Parallel()
+
+	d, err := federation.ParseDomain("b.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Key(); got != "example.b." {
+		t.Errorf("Key = %q, want example.b.", got)
+	}
+	from, to := d.KeyRange()
+	if from != "example.b." || to != "example.b/" {
+		t.Errorf("KeyRange = %q, %q; want example.b., example.b/", from, to)
+	}
+	for _, host := range []string{"b.example", "a.b.example", "x.y.b.example", "ab.example", "example", "c.example", "b.example.org", "xb.example"} {
+		key, ok := federation.HostKey(host)
+		if !ok {
+			t.Fatalf("HostKey(%q) refused", host)
+		}
+		if in := key >= from && key < to; in != d.Covers(host) {
+			t.Errorf("%s: in the range %t, Covers %t", host, in, d.Covers(host))
+		}
+	}
+	var zero federation.Domain
+	if zero.Key() != "" {
+		t.Error("the zero Domain has a key")
+	}
+	if f, to := zero.KeyRange(); f != "" || to != "" {
+		t.Errorf("the zero Domain's KeyRange = %q, %q; want none", f, to)
+	}
+}

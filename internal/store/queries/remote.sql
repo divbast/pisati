@@ -67,10 +67,20 @@ RETURNING actor_id, follow_iri;
 -- account actor_id, and returns its follow, or no row when it did not follow.
 DELETE FROM followers WHERE blog_id = ? AND actor_id = ? RETURNING follow_iri;
 
+-- name: DeleteFollowersOfDomain :execrows
+-- DeleteFollowersOfDomain deletes at most limit follows of the accounts of a
+-- domain and its subdomains, and returns how many it deleted: a blocked
+-- domain loses its followers. key_from and key_to are as for
+-- RemoteActorIDsOfDomain.
+DELETE FROM followers WHERE id IN (
+    SELECT f.id FROM remote_actors AS a JOIN followers AS f ON f.actor_id = a.id
+    WHERE a.host_key >= sqlc.arg(key_from) AND a.host_key < sqlc.arg(key_to) LIMIT sqlc.arg(max)
+);
+
 -- name: DeleteFollowersOfHost :execrows
 -- DeleteFollowersOfHost deletes at most limit follows of the accounts of the
--- server host, and returns how many it deleted: a dead server loses its
--- followers, a blocked one too.
+-- one server host, and returns how many it deleted: a dead server loses its
+-- followers.
 DELETE FROM followers WHERE id IN (
     SELECT f.id FROM remote_actors AS a JOIN followers AS f ON f.actor_id = a.id WHERE a.host = sqlc.arg(host) LIMIT sqlc.arg(max)
 );
@@ -149,12 +159,13 @@ DELETE FROM reactions
 WHERE actor_id = (SELECT a.id FROM remote_actors AS a WHERE a.iri = sqlc.arg(actor_iri))
     AND post_id IN (SELECT p.id FROM posts AS p WHERE p.blog_id = sqlc.arg(blog_id));
 
--- name: DeleteReactionsOfHost :execrows
--- DeleteReactionsOfHost deletes at most limit likes and boosts of the
--- accounts of the server host, and returns how many it deleted.
+-- name: DeleteReactionsOfDomain :execrows
+-- DeleteReactionsOfDomain deletes at most limit likes and boosts of the
+-- accounts of a domain and its subdomains, and returns how many it deleted.
+-- key_from and key_to are as for RemoteActorIDsOfDomain.
 DELETE FROM reactions WHERE (post_id, number, kind, actor_id) IN (
     SELECT r.post_id, r.number, r.kind, r.actor_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id
-    WHERE a.host = sqlc.arg(host) LIMIT sqlc.arg(max)
+    WHERE a.host_key >= sqlc.arg(key_from) AND a.host_key < sqlc.arg(key_to) LIMIT sqlc.arg(max)
 );
 
 -- name: PostMentions :many

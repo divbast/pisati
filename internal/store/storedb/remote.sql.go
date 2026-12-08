@@ -184,6 +184,31 @@ func (q *Queries) DeleteFollowerOfBlogByActor(ctx context.Context, arg DeleteFol
 	return follow_iri, err
 }
 
+const deleteFollowersOfDomain = `-- name: DeleteFollowersOfDomain :execrows
+DELETE FROM followers WHERE id IN (
+    SELECT f.id FROM remote_actors AS a JOIN followers AS f ON f.actor_id = a.id
+    WHERE a.host_key >= ?1 AND a.host_key < ?2 LIMIT ?3
+)
+`
+
+type DeleteFollowersOfDomainParams struct {
+	KeyFrom string
+	KeyTo   string
+	Max     int64
+}
+
+// DeleteFollowersOfDomain deletes at most limit follows of the accounts of a
+// domain and its subdomains, and returns how many it deleted: a blocked
+// domain loses its followers. key_from and key_to are as for
+// RemoteActorIDsOfDomain.
+func (q *Queries) DeleteFollowersOfDomain(ctx context.Context, arg DeleteFollowersOfDomainParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteFollowersOfDomain, arg.KeyFrom, arg.KeyTo, arg.Max)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteFollowersOfHost = `-- name: DeleteFollowersOfHost :execrows
 DELETE FROM followers WHERE id IN (
     SELECT f.id FROM remote_actors AS a JOIN followers AS f ON f.actor_id = a.id WHERE a.host = ?1 LIMIT ?2
@@ -196,8 +221,8 @@ type DeleteFollowersOfHostParams struct {
 }
 
 // DeleteFollowersOfHost deletes at most limit follows of the accounts of the
-// server host, and returns how many it deleted: a dead server loses its
-// followers, a blocked one too.
+// one server host, and returns how many it deleted: a dead server loses its
+// followers.
 func (q *Queries) DeleteFollowersOfHost(ctx context.Context, arg DeleteFollowersOfHostParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteFollowersOfHost, arg.Host, arg.Max)
 	if err != nil {
@@ -267,22 +292,24 @@ func (q *Queries) DeleteReactionsOfActorInBlog(ctx context.Context, arg DeleteRe
 	return result.RowsAffected()
 }
 
-const deleteReactionsOfHost = `-- name: DeleteReactionsOfHost :execrows
+const deleteReactionsOfDomain = `-- name: DeleteReactionsOfDomain :execrows
 DELETE FROM reactions WHERE (post_id, number, kind, actor_id) IN (
     SELECT r.post_id, r.number, r.kind, r.actor_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id
-    WHERE a.host = ?1 LIMIT ?2
+    WHERE a.host_key >= ?1 AND a.host_key < ?2 LIMIT ?3
 )
 `
 
-type DeleteReactionsOfHostParams struct {
-	Host string
-	Max  int64
+type DeleteReactionsOfDomainParams struct {
+	KeyFrom string
+	KeyTo   string
+	Max     int64
 }
 
-// DeleteReactionsOfHost deletes at most limit likes and boosts of the
-// accounts of the server host, and returns how many it deleted.
-func (q *Queries) DeleteReactionsOfHost(ctx context.Context, arg DeleteReactionsOfHostParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteReactionsOfHost, arg.Host, arg.Max)
+// DeleteReactionsOfDomain deletes at most limit likes and boosts of the
+// accounts of a domain and its subdomains, and returns how many it deleted.
+// key_from and key_to are as for RemoteActorIDsOfDomain.
+func (q *Queries) DeleteReactionsOfDomain(ctx context.Context, arg DeleteReactionsOfDomainParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteReactionsOfDomain, arg.KeyFrom, arg.KeyTo, arg.Max)
 	if err != nil {
 		return 0, err
 	}

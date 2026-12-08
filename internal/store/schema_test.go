@@ -627,10 +627,18 @@ func insertRemote(t *testing.T, s *store.Store, id int64, host string) {
 func remoteRow(id int64, host string) row {
 	n := strconv.FormatInt(id, 10)
 	return row{
-		"id": id, "iri": "https://" + host + "/users/a" + n, "host": host, "handle": "a" + n + "@" + host,
+		"id": id, "iri": "https://" + host + "/users/a" + n, "host": host, "host_key": hostKey(host), "handle": "a" + n + "@" + host,
 		"inbox": "https://" + host + "/users/a" + n + "/inbox", "key_id": "https://" + host + "/users/a" + n + "#main-key",
 		"public_key": "-----BEGIN PUBLIC KEY-----", "fetched_at": 1, "used_at": 1,
 	}
+}
+
+// hostKey returns the labels of host in reverse order, each followed by a
+// dot.
+func hostKey(host string) string {
+	labels := strings.Split(host, ".")
+	slices.Reverse(labels)
+	return strings.Join(labels, ".") + "."
 }
 
 // refusedBy fails the test for each statement s stores.
@@ -780,6 +788,34 @@ func TestFederationSchema(t *testing.T) {
 				t.Errorf("no index of %s starts with %s", c.table, c.column)
 			}
 		}
+	})
+
+	t.Run("a domain's range of host keys holds it and its subdomains, and no other", func(t *testing.T) {
+		hosts := []string{"b.example", "a.b.example", "ab.example", "example", "xb.example", "b.example.org"}
+		for i, h := range hosts {
+			mustInsert(t, s, "remote_actors", remoteRow(int64(100+i), h))
+		}
+		rows, err := s.DB().QueryContext(t.Context(), `SELECT host FROM remote_actors
+			WHERE host_key >= 'example.b.' AND host_key < 'example.b/' AND id >= 100 ORDER BY host`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for rows.Next() {
+			var h string
+			if err := rows.Scan(&h); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, h)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"a.b.example", "b.example"}; !slices.Equal(got, want) {
+			t.Errorf("the range holds %q, want %q", got, want)
+		}
+		refusedBy(t, s, `UPDATE remote_actors SET host_key = 'x' WHERE id = 100`)
+		exec(t, s, `DELETE FROM remote_actors WHERE id >= 100`)
 	})
 
 	t.Run("a follower follows a blog once, and goes with the blog and with the account", func(t *testing.T) {

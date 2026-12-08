@@ -5,6 +5,7 @@ package federation
 
 import (
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -91,6 +92,54 @@ func (d Domain) Covers(host string) bool {
 		return false
 	}
 	return h == d.name || strings.HasSuffix(h, "."+d.name)
+}
+
+// Key returns the domain's host key: its labels in reverse order, each
+// followed by a dot, so that a.b.example is example.b.a. The accounts of the
+// domain and of every subdomain of it have keys that start with this one;
+// "" for the zero Domain.
+func (d Domain) Key() string {
+	if d.name == "" {
+		return ""
+	}
+	return reverseLabels(d.name)
+}
+
+// KeyRange returns the range of host keys that hold the domain and every
+// subdomain: from the domain's key up to, but not with, the key with its
+// last dot changed to the next byte. No other domain falls in it, as the
+// key of ab.example, example.ab., is above it. Both are "" for the zero
+// Domain.
+func (d Domain) KeyRange() (from, to string) {
+	from = d.Key()
+	if from == "" {
+		return "", ""
+	}
+	return from, strings.TrimSuffix(from, ".") + "/"
+}
+
+// HostKey returns the host key of host, as Domain.Key makes one, and true;
+// or "" and false for a host that is not a well-formed name. The case of
+// host and a trailing dot are ignored, as Covers ignores them.
+func HostKey(host string) (string, bool) {
+	h, ok := normalHost(host)
+	if !ok {
+		return "", false
+	}
+	return reverseLabels(h), true
+}
+
+// reverseLabels returns the labels of the name h in reverse order, each
+// followed by a dot.
+func reverseLabels(h string) string {
+	labels := strings.Split(h, ".")
+	var b strings.Builder
+	b.Grow(len(h) + 1)
+	for _, label := range slices.Backward(labels) {
+		b.WriteString(label)
+		b.WriteByte('.')
+	}
+	return b.String()
 }
 
 // normalHost returns host in lower case without one trailing dot, and

@@ -543,11 +543,25 @@ SELECT id, iri, host, handle, inbox, shared_inbox, key_id, public_key, fetched_a
 FROM remote_actors WHERE id = ?
 `
 
+type RemoteActorByIDRow struct {
+	ID          int64
+	Iri         string
+	Host        string
+	Handle      string
+	Inbox       string
+	SharedInbox sql.NullString
+	KeyID       string
+	PublicKey   string
+	FetchedAt   int64
+	Refetch     int64
+	UsedAt      int64
+}
+
 // RemoteActorByID returns the remote account id, for a job that names it by
 // its ID.
-func (q *Queries) RemoteActorByID(ctx context.Context, id int64) (RemoteActor, error) {
+func (q *Queries) RemoteActorByID(ctx context.Context, id int64) (RemoteActorByIDRow, error) {
 	row := q.db.QueryRowContext(ctx, remoteActorByID, id)
-	var i RemoteActor
+	var i RemoteActorByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.Iri,
@@ -569,10 +583,24 @@ SELECT id, iri, host, handle, inbox, shared_inbox, key_id, public_key, fetched_a
 FROM remote_actors WHERE iri = ?
 `
 
+type RemoteActorByIRIRow struct {
+	ID          int64
+	Iri         string
+	Host        string
+	Handle      string
+	Inbox       string
+	SharedInbox sql.NullString
+	KeyID       string
+	PublicKey   string
+	FetchedAt   int64
+	Refetch     int64
+	UsedAt      int64
+}
+
 // RemoteActorByIRI returns the remote account whose address is iri.
-func (q *Queries) RemoteActorByIRI(ctx context.Context, iri string) (RemoteActor, error) {
+func (q *Queries) RemoteActorByIRI(ctx context.Context, iri string) (RemoteActorByIRIRow, error) {
 	row := q.db.QueryRowContext(ctx, remoteActorByIRI, iri)
-	var i RemoteActor
+	var i RemoteActorByIRIRow
 	err := row.Scan(
 		&i.ID,
 		&i.Iri,
@@ -594,11 +622,25 @@ SELECT id, iri, host, handle, inbox, shared_inbox, key_id, public_key, fetched_a
 FROM remote_actors WHERE key_id = ?
 `
 
+type RemoteActorByKeyIDRow struct {
+	ID          int64
+	Iri         string
+	Host        string
+	Handle      string
+	Inbox       string
+	SharedInbox sql.NullString
+	KeyID       string
+	PublicKey   string
+	FetchedAt   int64
+	Refetch     int64
+	UsedAt      int64
+}
+
 // RemoteActorByKeyID returns the remote account whose key's address is
 // key_id.
-func (q *Queries) RemoteActorByKeyID(ctx context.Context, keyID string) (RemoteActor, error) {
+func (q *Queries) RemoteActorByKeyID(ctx context.Context, keyID string) (RemoteActorByKeyIDRow, error) {
 	row := q.db.QueryRowContext(ctx, remoteActorByKeyID, keyID)
-	var i RemoteActor
+	var i RemoteActorByKeyIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.Iri,
@@ -615,20 +657,30 @@ func (q *Queries) RemoteActorByKeyID(ctx context.Context, keyID string) (RemoteA
 	return i, err
 }
 
-const remoteActorIDsOfHost = `-- name: RemoteActorIDsOfHost :many
-SELECT id FROM remote_actors WHERE host = ?1 AND id > ?2 ORDER BY id LIMIT ?3
+const remoteActorIDsOfDomain = `-- name: RemoteActorIDsOfDomain :many
+SELECT id FROM remote_actors WHERE host_key >= ?1 AND host_key < ?2 AND id > ?3
+ORDER BY id LIMIT ?4
 `
 
-type RemoteActorIDsOfHostParams struct {
-	Host  string
-	After int64
-	Max   int64
+type RemoteActorIDsOfDomainParams struct {
+	KeyFrom string
+	KeyTo   string
+	After   int64
+	Max     int64
 }
 
-// RemoteActorIDsOfHost returns the IDs of the accounts of the server host,
-// after the ID after, in order, at most limit of them.
-func (q *Queries) RemoteActorIDsOfHost(ctx context.Context, arg RemoteActorIDsOfHostParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, remoteActorIDsOfHost, arg.Host, arg.After, arg.Max)
+// RemoteActorIDsOfDomain returns the IDs of the accounts of a domain and its
+// subdomains, after the ID after, in order, at most limit of them. key_from
+// is the domain's host key, as Domain.Key makes it, and key_to the same with
+// its last dot changed to a slash, so that the range holds the domain and
+// every subdomain, and no other domain that ends in the same letters.
+func (q *Queries) RemoteActorIDsOfDomain(ctx context.Context, arg RemoteActorIDsOfDomainParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, remoteActorIDsOfDomain,
+		arg.KeyFrom,
+		arg.KeyTo,
+		arg.After,
+		arg.Max,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -766,9 +818,9 @@ func (q *Queries) TouchRemoteActor(ctx context.Context, arg TouchRemoteActorPara
 }
 
 const upsertRemoteActor = `-- name: UpsertRemoteActor :one
-INSERT INTO remote_actors (iri, host, handle, inbox, shared_inbox, key_id, public_key, fetched_at, refetch, used_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?8, 0, ?8)
-ON CONFLICT (iri) DO UPDATE SET host = excluded.host, handle = excluded.handle, inbox = excluded.inbox,
+INSERT INTO remote_actors (iri, host, host_key, handle, inbox, shared_inbox, key_id, public_key, fetched_at, refetch, used_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?9, 0, ?9)
+ON CONFLICT (iri) DO UPDATE SET host = excluded.host, host_key = excluded.host_key, handle = excluded.handle, inbox = excluded.inbox,
     shared_inbox = excluded.shared_inbox, key_id = excluded.key_id, public_key = excluded.public_key,
     fetched_at = excluded.fetched_at, refetch = 0, used_at = max(remote_actors.used_at, excluded.used_at)
 RETURNING id
@@ -777,6 +829,7 @@ RETURNING id
 type UpsertRemoteActorParams struct {
 	Iri         string
 	Host        string
+	HostKey     string
 	Handle      string
 	Inbox       string
 	SharedInbox sql.NullString
@@ -792,6 +845,7 @@ func (q *Queries) UpsertRemoteActor(ctx context.Context, arg UpsertRemoteActorPa
 	row := q.db.QueryRowContext(ctx, upsertRemoteActor,
 		arg.Iri,
 		arg.Host,
+		arg.HostKey,
 		arg.Handle,
 		arg.Inbox,
 		arg.SharedInbox,

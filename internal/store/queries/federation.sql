@@ -135,9 +135,9 @@ FROM remote_actors WHERE id = ?;
 -- UpsertRemoteActor stores a remote account as it was fetched, or replaces
 -- what is known of the one with its address, and returns its ID. A fetch
 -- clears the account's refetch mark.
-INSERT INTO remote_actors (iri, host, handle, inbox, shared_inbox, key_id, public_key, fetched_at, refetch, used_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, sqlc.arg(fetched_at), 0, sqlc.arg(fetched_at))
-ON CONFLICT (iri) DO UPDATE SET host = excluded.host, handle = excluded.handle, inbox = excluded.inbox,
+INSERT INTO remote_actors (iri, host, host_key, handle, inbox, shared_inbox, key_id, public_key, fetched_at, refetch, used_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, sqlc.arg(fetched_at), 0, sqlc.arg(fetched_at))
+ON CONFLICT (iri) DO UPDATE SET host = excluded.host, host_key = excluded.host_key, handle = excluded.handle, inbox = excluded.inbox,
     shared_inbox = excluded.shared_inbox, key_id = excluded.key_id, public_key = excluded.public_key,
     fetched_at = excluded.fetched_at, refetch = 0, used_at = max(remote_actors.used_at, excluded.used_at)
 RETURNING id;
@@ -159,10 +159,14 @@ UPDATE remote_actors SET used_at = max(used_at, CAST(sqlc.arg(used_at) AS INTEGE
 -- of it.
 DELETE FROM remote_actors WHERE iri = ?;
 
--- name: RemoteActorIDsOfHost :many
--- RemoteActorIDsOfHost returns the IDs of the accounts of the server host,
--- after the ID after, in order, at most limit of them.
-SELECT id FROM remote_actors WHERE host = sqlc.arg(host) AND id > sqlc.arg(after) ORDER BY id LIMIT sqlc.arg(max);
+-- name: RemoteActorIDsOfDomain :many
+-- RemoteActorIDsOfDomain returns the IDs of the accounts of a domain and its
+-- subdomains, after the ID after, in order, at most limit of them. key_from
+-- is the domain's host key, as Domain.Key makes it, and key_to the same with
+-- its last dot changed to a slash, so that the range holds the domain and
+-- every subdomain, and no other domain that ends in the same letters.
+SELECT id FROM remote_actors WHERE host_key >= sqlc.arg(key_from) AND host_key < sqlc.arg(key_to) AND id > sqlc.arg(after)
+ORDER BY id LIMIT sqlc.arg(max);
 
 -- name: DeleteUnusedRemoteActors :execrows
 -- DeleteUnusedRemoteActors deletes at most limit accounts no row names, a

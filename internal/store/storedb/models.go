@@ -304,6 +304,7 @@ type RemoteActor struct {
 	ID          int64
 	Iri         string
 	Host        string
+	HostKey     string
 	Handle      string
 	Inbox       string
 	SharedInbox sql.NullString

@@ -265,6 +265,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"local_actors":                 "strict table",
 		"remote_actors":                "strict table",
 		"remote_actors_by_host":        "index",
+		"remote_actors_by_host_key":    "index",
 		"remote_actors_by_used":        "index",
 		"remote_hosts":                 "strict table",
 		"remote_hosts_by_failing":      "index",
