@@ -689,7 +689,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		{What: "expired share links", Run: shares.Sweep},
 		{What: "expired unlocks of password blogs", Run: unlocks.Sweep},
 		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
-		{What: "followers of servers whose deliveries failed on 7 different days, with none arriving between", Run: fed.SweepDeadHosts},
+		{What: "followers of servers that failed on 7 different days", Run: fed.SweepDeadHosts},
 		{What: "remote accounts unused for 30 days", Run: fed.SweepUnusedAccounts},
 		{What: "keys of departed blogs with nothing left to send", Run: fed.SweepDepartedKeys},
 	}

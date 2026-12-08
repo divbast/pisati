@@ -183,7 +183,7 @@ const unusedAccountAge = 30 * 24 * time.Hour
 // deadHostMsg is what the operator's log is told, once, of each server
 // whose deliveries failed on federation.DeadDays different days with none
 // arriving between, with its host and how many followers it lost.
-const deadHostMsg = "a server whose deliveries failed on 7 different days, with none arriving between, lost its followers"
+const deadHostMsg = "a server that failed on 7 different days lost its followers"
 
 // SweepDeadHosts removes the followers of each server whose deliveries
 // failed on federation.DeadDays different UTC days, however far apart,
@@ -221,11 +221,23 @@ func (f *Federation) SweepDeadHosts(ctx context.Context) (int, error) {
 
 // dropHost removes the followers of the server host and the deliveries
 // waiting for it, and forgets it, in one write transaction, and returns
-// how many followers it removed.
+// how many followers it removed. It reads the server's failing days again
+// in that transaction, and removes nothing from a server that is no
+// longer dead: a delivery that arrived since the sweep found it started
+// its count again.
 func (f *Federation) dropHost(ctx context.Context, host string) (int, error) {
 	removed := 0
 	err := inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
 		removed = 0
+		h, err := q.RemoteHost(ctx, host)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return nil
+		case err != nil:
+			return fmt.Errorf("a failing server cannot be read from the database: %w", err)
+		case !federation.HostDead(h.FailingDays.Int64):
+			return nil
+		}
 		for {
 			n, err := q.DeleteFollowersOfHost(ctx, storedb.DeleteFollowersOfHostParams{Host: host, Max: removeBatch})
 			if err != nil {

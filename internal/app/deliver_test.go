@@ -861,8 +861,43 @@ func TestDeadHostCountsFailingDays(t *testing.T) {
 	})
 }
 
+// TestDeadHostRecheckedWhenRemoved: a server the sweep found dead, whose
+// delivery arrived before its followers were removed, keeps them: the
+// removal checks its failing days again, in its own transaction.
+func TestDeadHostRecheckedWhenRemoved(t *testing.T) {
+	w := newDelivWorld(t)
+	w.rig(t, nil, "back.example")
+	w.follower(t, "back.example", "f", ownInbox)
+	exec(t, w.s, `INSERT INTO remote_hosts (host, failing_since, failing_days, last_failed_day) VALUES ('back.example', 1, ?, 20)`,
+		federation.DeadDays)
+	// The sweep's selection, before the delivery.
+	hosts, err := w.s.Queries().DeadHosts(t.Context(), storedb.DeadHostsParams{
+		Days: sql.NullInt64{Int64: federation.DeadDays, Valid: true}, Max: 10,
+	})
+	if err != nil || len(hosts) != 1 || hosts[0] != "back.example" {
+		t.Fatalf("DeadHosts = %v, %v; want back.example", hosts, err)
+	}
+	if err := w.s.Queries().RecordDelivered(t.Context(), storedb.RecordDeliveredParams{
+		Host: "back.example", DeliveredAt: sql.NullInt64{Int64: w.clock().UnixMilli(), Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := w.sender.DropHost(t.Context(), hosts[0]); err != nil || n != 0 {
+		t.Errorf("DropHost of a server whose delivery arrived = %d, %v; want nothing removed", n, err)
+	}
+	if got := w.count(t, `SELECT count(*) FROM followers`); got != 1 {
+		t.Errorf("%d followers left, want back.example's 1", got)
+	}
+	if recs := logRecords(t, w.logs, deadHostMsgText); len(recs) != 0 {
+		t.Errorf("logged %v, want no warning", recs)
+	}
+	if got := w.count(t, `SELECT count(*) FROM remote_hosts WHERE host = 'back.example' AND delivered_at IS NOT NULL`); got != 1 {
+		t.Error("the server's delivery was forgotten")
+	}
+}
+
 // deadHostMsgText is the warning a dead server's sweep logs.
-const deadHostMsgText = "a server whose deliveries failed on 7 different days, with none arriving between, lost its followers"
+const deadHostMsgText = "a server that failed on 7 different days lost its followers"
 
 // TestUnusedRemoteAccountsAreSwept: an account no row names, last used 30
 // days ago, is deleted; one used since, and a follower, stay.

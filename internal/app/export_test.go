@@ -354,3 +354,10 @@ func (l *SecurityLog) All(ctx context.Context, user auth.UserID) ([]Event, error
 	l.report(ctx, found)
 	return events, nil
 }
+
+// DropHost runs the sweep's removal step for host alone, as SweepDeadHosts
+// runs it for each server it found dead: a test calls it with a selection
+// that a delivery has made stale since.
+func (f *Federation) DropHost(ctx context.Context, host string) (int, error) {
+	return f.dropHost(ctx, host)
+}
