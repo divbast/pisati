@@ -894,3 +894,64 @@ func TestNewFetcherNeedsItsDependencies(t *testing.T) {
 		t.Errorf("a nil Fetcher fetched")
 	}
 }
+
+// TestFetchKeepsAMalformedHostOutOfItsErrors: a server named by text that
+// is not a host name, which url.Parse reads, is refused on each path that
+// can meet one, before anything is looked up, and its name, the sender's
+// text, is in no error.
+func TestFetchKeepsAMalformedHostOutOfItsErrors(t *testing.T) {
+	t.Parallel()
+
+	planted := "https://" + plantedHost + "/users/alice"
+	cases := []struct {
+		name  string
+		fetch func(t *testing.T, fx *fetching, alice *fedtest.Account) error
+	}{
+		{"Actor", func(t *testing.T, fx *fetching, _ *fedtest.Account) error {
+			_, err := fx.fetcher.Actor(t.Context(), iriOf(t, planted))
+			return err
+		}},
+		{"Key", func(t *testing.T, fx *fetching, _ *fedtest.Account) error {
+			_, _, err := fx.fetcher.Key(t.Context(), planted+"#main-key", app.KeyHeld)
+			return err
+		}},
+		{"Resolve, a self link", func(t *testing.T, fx *fetching, alice *fedtest.Account) error {
+			alice.SelfLink(planted)
+			_, err := fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()))
+			return err
+		}},
+		{"Lookup, a redirect", func(t *testing.T, fx *fetching, alice *fedtest.Account) error {
+			alice.WebFingerRedirectTo("https://" + plantedHost + "/.well-known/webfinger?resource=acct:alice@social.example")
+			_, err := fx.fetcher.Lookup(t.Context(), handleOf(t, alice.Handle()))
+			return err
+		}},
+		{"Resolve, a redirect", func(t *testing.T, fx *fetching, alice *fedtest.Account) error {
+			alice.WebFingerRedirectTo("https://" + plantedHost + "/.well-known/webfinger?resource=acct:alice@social.example")
+			_, err := fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()))
+			return err
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			fx := newFetching(t, newFedWorldForFetch(t), fetchSetup{}, "social.example")
+			alice := fx.fed.Account("social.example", "alice")
+			err := c.fetch(t, fx, alice)
+			if !errors.Is(err, app.ErrRemoteInvalid) {
+				t.Fatalf("%s: %v, want an error wrapping %v", c.name, err, app.ErrRemoteInvalid)
+			}
+			for _, s := range []string{"planted", "<b>", "!$&"} {
+				if strings.Contains(err.Error(), s) {
+					t.Errorf("%s: the error %q holds the sender's text %q", c.name, err, s)
+				}
+			}
+			lookups, _ := fx.net.seen()
+			for _, l := range lookups {
+				if l != "social.example" {
+					t.Errorf("%s: looked up %q, want only social.example", c.name, l)
+				}
+			}
+		})
+	}
+}

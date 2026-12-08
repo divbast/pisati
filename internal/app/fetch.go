@@ -70,8 +70,9 @@ var ErrRemoteInvalid = errors.New("the other server's answer is refused")
 var ErrFederationOff = errors.New("federation is off")
 
 // remoteError is an error of a fetch: msg names the server by its host
-// alone, never an address, a handle, a key or a document's text. It wraps
-// kind, one of the errors above, and the cause, whose text it never shows.
+// alone, through serverName, never an address, a handle, a key or a
+// document's text. It wraps kind, one of the errors above, and the cause,
+// whose text it never shows.
 type remoteError struct {
 	kind  error
 	msg   string
@@ -90,7 +91,18 @@ func (e *remoteError) Unwrap() []error {
 // invalid is the ErrRemoteInvalid of the server host, which does what
 // says.
 func invalid(host, what string) error {
-	return &remoteError{kind: ErrRemoteInvalid, msg: "the server " + host + " " + what}
+	return &remoteError{kind: ErrRemoteInvalid, msg: serverName(host) + " " + what}
+}
+
+// serverName names the server host in an error: "the server" and host,
+// when host is a well-formed name as the site's lists read one; else a
+// fixed text, since such a host is the sender's text, which no error or
+// log holds.
+func serverName(host string) string {
+	if _, ok := federation.HostKey(host); !ok {
+		return "a server not named by a host name"
+	}
+	return "the server " + host
 }
 
 // DocumentOptions are the outbound options of the client that fetches
@@ -155,7 +167,7 @@ func decideRedirect(req *http.Request, via []*http.Request) error {
 	}
 	if r.kind == getDocument {
 		if err := httpsig.SignCavage(req, nil, r.key, r.clock()); err != nil {
-			return fmt.Errorf("a redirect of a fetch from %s cannot be signed: %w", r.host, err)
+			return fmt.Errorf("a redirect of a fetch from %s cannot be signed: %w", serverName(r.host), err)
 		}
 	}
 	return nil
@@ -412,7 +424,7 @@ func ownKey(doc *activitypub.Actor) (fetchedActor, *rsa.PublicKey, error) {
 	pub, err := doc.PublicKey.RSA(minRemoteKeyBits, maxRemoteKeyBits)
 	if err != nil {
 		return fetchedActor{}, nil, &remoteError{
-			kind: ErrRemoteInvalid, msg: "the server " + host + " serves a key that is not RSA of 2,048 to 4,096 bits", cause: err,
+			kind: ErrRemoteInvalid, msg: serverName(host) + " serves a key that is not RSA of 2,048 to 4,096 bits", cause: err,
 		}
 	}
 	return fetchedActor{doc: doc, proven: doc.PublicKey.ID.Document() == doc.ID}, pub, nil
@@ -432,7 +444,7 @@ func (f *Fetcher) Resolve(ctx context.Context, h webfinger.Handle) (RemoteActor,
 	iri, err := activitypub.ParseIRI(self)
 	if err != nil {
 		return RemoteActor{}, &remoteError{
-			kind: ErrRemoteInvalid, msg: "the server " + h.Host() + " names the account's document at an address that is not https",
+			kind: ErrRemoteInvalid, msg: serverName(h.Host()) + " names the account's document at an address that is not https",
 			cause: err,
 		}
 	}
@@ -461,7 +473,7 @@ func (f *Fetcher) Lookup(ctx context.Context, h webfinger.Handle) (webfinger.JRD
 	jrd, err := webfinger.Decode(body)
 	if err != nil {
 		return webfinger.JRD{}, &remoteError{
-			kind: ErrRemoteInvalid, msg: "the server " + h.Host() + " answered with a WebFinger document Pisati cannot read", cause: err,
+			kind: ErrRemoteInvalid, msg: serverName(h.Host()) + " answered with a WebFinger document Pisati cannot read", cause: err,
 		}
 	}
 	return jrd, nil
@@ -529,7 +541,7 @@ func (f *Fetcher) fetchActor(ctx context.Context, g gate, at activitypub.IRI) (*
 	}
 	doc, err := activitypub.Decode(body, activitypub.DefaultLimits())
 	if err != nil {
-		return nil, "", &remoteError{kind: ErrRemoteInvalid, msg: "the server " + host + " serves a document Pisati cannot read", cause: err}
+		return nil, "", &remoteError{kind: ErrRemoteInvalid, msg: serverName(host) + " serves a document Pisati cannot read", cause: err}
 	}
 	a, ok := doc.(*activitypub.Actor)
 	if !ok {
@@ -549,7 +561,7 @@ func (f *Fetcher) get(ctx context.Context, kind getKind, g gate, target, host st
 	select {
 	case f.slots <- struct{}{}:
 	case <-ctx.Done():
-		return nil, "", &remoteError{kind: ErrRemoteUnavailable, msg: "a fetch from " + host + " was stopped before it began", cause: ctx.Err()}
+		return nil, "", &remoteError{kind: ErrRemoteUnavailable, msg: "a fetch from " + serverName(host) + " was stopped before it began", cause: ctx.Err()}
 	}
 	defer func() { <-f.slots }()
 
@@ -557,7 +569,7 @@ func (f *Fetcher) get(ctx context.Context, kind getKind, g gate, target, host st
 	ctx = context.WithValue(ctx, redirectKey{}, rule)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, "", &remoteError{kind: ErrRemoteInvalid, msg: "the server " + host + " is at an address Pisati cannot ask", cause: err}
+		return nil, "", &remoteError{kind: ErrRemoteInvalid, msg: serverName(host) + " is at an address Pisati cannot ask", cause: err}
 	}
 	req.Header.Set("Accept", accept)
 	if kind == getDocument {
@@ -567,7 +579,7 @@ func (f *Fetcher) get(ctx context.Context, kind getKind, g gate, target, host st
 		}
 		rule.key = key.Signer
 		if err := httpsig.SignCavage(req, nil, rule.key, f.clock()); err != nil {
-			return nil, "", fmt.Errorf("a fetch from %s cannot be signed: %w", host, err)
+			return nil, "", fmt.Errorf("a fetch from %s cannot be signed: %w", serverName(host), err)
 		}
 	}
 	resp, err := client.Do(ctx, req)
@@ -577,18 +589,18 @@ func (f *Fetcher) get(ctx context.Context, kind getKind, g gate, target, host st
 	defer func() {
 		if cerr := resp.Body.Close(); cerr != nil && err == nil {
 			body, fetched = nil, ""
-			err = &remoteError{kind: ErrRemoteUnavailable, msg: "the answer of " + host + " could not be closed", cause: cerr}
+			err = &remoteError{kind: ErrRemoteUnavailable, msg: "the answer of " + serverName(host) + " could not be closed", cause: cerr}
 		}
 	}()
 	if redirected := resp.Request != nil && resp.Request.Response != nil; redirected && rule.hops == 0 {
-		return nil, "", errors.New("a fetch from " + host + " was redirected by a client not made from the Fetcher's options, " + bug)
+		return nil, "", errors.New("a fetch from " + serverName(host) + " was redirected by a client not made from the Fetcher's options, " + bug)
 	}
 	switch code := resp.StatusCode; {
 	case code == http.StatusOK:
 	case code == http.StatusGone:
-		return nil, "", &remoteError{kind: ErrRemoteGone, msg: "the server " + host + " answered 410: what was asked for is gone"}
+		return nil, "", &remoteError{kind: ErrRemoteGone, msg: serverName(host) + " answered 410: what was asked for is gone"}
 	case code == http.StatusTooManyRequests, code >= 500:
-		return nil, "", &remoteError{kind: ErrRemoteUnavailable, msg: "the server " + host + " answered " + strconv.Itoa(code)}
+		return nil, "", &remoteError{kind: ErrRemoteUnavailable, msg: serverName(host) + " answered " + strconv.Itoa(code)}
 	default:
 		return nil, "", invalid(host, "answered "+strconv.Itoa(code))
 	}
@@ -633,5 +645,5 @@ func sendError(ctx context.Context, host string, err error) error {
 	default:
 		kind, what = ErrRemoteUnavailable, "could not be reached, or did not answer in time"
 	}
-	return &remoteError{kind: kind, msg: "the server " + host + " " + what, cause: err}
+	return &remoteError{kind: kind, msg: serverName(host) + " " + what, cause: err}
 }
