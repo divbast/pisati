@@ -128,8 +128,8 @@ func TestFollowersPageLists(t *testing.T) {
 	if got := p.Followers[1]; got.Handle != "@u000@far.example" || got.Host != "far.example" {
 		t.Errorf("the second follower = %+v, want @u000@far.example on far.example", got)
 	}
-	if p.Handle != "@ann@blog.example" || p.Fediverse != app.FediverseOn || p.Blog.Name.String() != "ann" {
-		t.Errorf("the page names %q, %v, %q; want @ann@blog.example, on the fediverse, ann", p.Handle, p.Fediverse, p.Blog.Name)
+	if p.Fediverse != app.FediverseOn || p.Blog.Name.String() != "ann" {
+		t.Errorf("the page is %v, for %q; want on the fediverse, for ann", p.Fediverse, p.Blog.Name.String())
 	}
 	if len(p.Blocked) != 1 || p.Blocked[0].Handle != "@mallory@social.example" {
 		t.Errorf("the blocked list = %+v, want @mallory@social.example", p.Blocked)
@@ -481,4 +481,41 @@ func TestBlogsReportFollowersAndFediverse(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("federation off", app.FediverseOffSite)
+}
+
+// TestExistingPageClamps: ExistingPage keeps a page the followers reach,
+// takes one past the last back to the last, and never answers below the
+// first; Page still refuses a page past the last.
+func TestExistingPageClamps(t *testing.T) {
+	t.Parallel()
+
+	w := newFollowWorld(t, "social.example")
+	sess := w.sess(t, w.ann)
+	at := func(n int) address.PageNumber {
+		p, ok := address.PageNumberOf(n)
+		if !ok {
+			t.Fatalf("%d is no page", n)
+		}
+		return p
+	}
+	want := func(when string, asked, got int) {
+		t.Helper()
+		p, err := w.fc.ExistingPage(t.Context(), sess, w.ann.blog.PublicID, at(asked))
+		if err != nil || p.Number() != got {
+			t.Errorf("%s: ExistingPage(%d) = %d, %v; want %d", when, asked, p.Number(), err, got)
+		}
+	}
+	want("no followers", 2, 1)
+	for i := range app.FollowersPerPage + 1 {
+		w.follow(t, int64(remoteActor(t, w.s, "far.example", fmt.Sprintf("u%03d", i))))
+	}
+	want("101 followers", 2, 2)
+	want("101 followers", 3, 2)
+	want("101 followers", 1, 1)
+	if _, err := w.fc.ExistingPage(t.Context(), w.sess(t, w.writer(t, "bob", account.RoleUser)), w.ann.blog.PublicID, at(1)); !isNotFound(err) {
+		t.Errorf("another account's ExistingPage = %v, want *NotFound", err)
+	}
+	if _, err := w.fc.Page(t.Context(), sess, w.ann.blog.PublicID, at(3)); !isNotFound(err) {
+		t.Errorf("Page(3) = %v, want *NotFound", err)
+	}
 }

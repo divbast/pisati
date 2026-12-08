@@ -210,7 +210,7 @@ func TestRemoveBlockUnblockAnswer(t *testing.T) {
 	}
 
 	rec = w.followerForm(base+"/"+bob+"/block", "2")
-	wantRedirect(t, rec, base+"?page=2", "blocking a follower from page 2")
+	wantRedirect(t, rec, base, "blocking the last follower from page 2, which is gone")
 	cookie, _ = setCookie(t, rec, noticeCookie)
 	_, doc = w.page(base, http.StatusOK, w.ann.cookie, cookie)
 	if got := text(one(t, byAttr(doc, "p", "role", "status"), "status lines")); got != msg.FollowerBlocked(l, "@bob@social.example") {
@@ -386,5 +386,44 @@ func TestSettingsAndListLinkToFollowers(t *testing.T) {
 	_, doc = w.page("/blogs", http.StatusOK, bob.cookie)
 	if links := linkTo(mainOf(t, doc), followersPath(bob.blog.PublicID)); len(links) != 0 {
 		t.Errorf("a blog off the fediverse with no followers links to its followers page")
+	}
+}
+
+// TestLastFollowerOfALaterPage: with 101 followers, removing or blocking
+// the one on page 2 leaves no page 2, so the browser is sent to the last
+// page that exists, which answers 200, shows the notice, and takes the
+// notice's cookie away. A page that never existed is still the 404 page.
+func TestLastFollowerOfALaterPage(t *testing.T) {
+	t.Parallel()
+
+	for _, action := range []string{"remove", "block"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+
+			w := newFedWorld(t, options{})
+			for i := range 100 {
+				w.addFollower(w.ann, fmt.Sprintf("u%03d", i), "far.example")
+			}
+			last := w.addFollower(w.ann, "zed", "far.example")
+			base, l := followersPath(w.ann.blog.PublicID), msg.English
+			rec := w.followerForm(base+"/"+last+"/"+action, "2")
+			wantRedirect(t, rec, base, action+" of the one follower on page 2")
+			cookie, ok := setCookie(t, rec, noticeCookie)
+			if !ok {
+				t.Fatal("no notice cookie")
+			}
+			rec, doc := w.page(rec.Header().Get("Location"), http.StatusOK, w.ann.cookie, cookie)
+			want := msg.FollowerRemoved(l, "@zed@far.example")
+			if action == "block" {
+				want = msg.FollowerBlocked(l, "@zed@far.example")
+			}
+			if got := text(one(t, byAttr(doc, "p", "role", "status"), "status lines")); got != want {
+				t.Errorf("the notice = %q, want %q", got, want)
+			}
+			if gone, ok := setCookie(t, rec, noticeCookie); !ok || gone.MaxAge >= 0 {
+				t.Errorf("the page left the notice cookie as %+v, want it taken away", gone)
+			}
+			w.page(base+"?page=2", http.StatusNotFound, w.ann.cookie)
+		})
 	}
 }

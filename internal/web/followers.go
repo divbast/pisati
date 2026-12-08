@@ -283,12 +283,20 @@ func (s *Site) followersPage(w http.ResponseWriter, r *http.Request) {
 
 // backToFollowers sends the browser, with 303 See Other, back to the
 // followers page of the blog id, at the page the form that posted held in
-// its page field, the first for none or for one that is not a page, with
-// a notice of kind, naming handle.
-func (s *Site) backToFollowers(w http.ResponseWriter, id account.PublicID, page string, k noticeKind, handle string) {
+// its page field, the first for none or for one that is not a page, or
+// the last that still exists when the change left that one empty, so that
+// the browser lands on a page and shows the notice; with a notice of kind,
+// naming handle.
+func (s *Site) backToFollowers(w http.ResponseWriter, r *http.Request, id account.PublicID, page string, k noticeKind, handle string) {
 	var n address.PageNumber
 	if parsed, ok := address.ParsePageNumber(page); ok {
 		n = parsed
+	}
+	sess, _ := SessionFrom(r.Context())
+	n, err := s.followers.ExistingPage(r.Context(), sess, id, n)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
 	}
 	http.SetCookie(w, s.noticeCookie(id, k, handle))
 	redirectTo(w, followersHref(id, n))
@@ -320,11 +328,11 @@ func (s *Site) followerAction(w http.ResponseWriter, r *http.Request, value stri
 	handle, err := do(r.Context(), sess, blog, target)
 	switch {
 	case errors.Is(err, app.ErrBlocksFull):
-		s.backToFollowers(w, blog, form.Get(followersPageField), noticeFull, "")
+		s.backToFollowers(w, r, blog, form.Get(followersPageField), noticeFull, "")
 	case err != nil:
 		s.WriteError(w, r, err)
 	default:
-		s.backToFollowers(w, blog, form.Get(followersPageField), kind, handle)
+		s.backToFollowers(w, r, blog, form.Get(followersPageField), kind, handle)
 	}
 }
 

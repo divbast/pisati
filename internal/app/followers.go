@@ -105,14 +105,13 @@ type Blocked struct {
 	Handle string
 }
 
-// FollowersPage is a blog's followers page: the blog; its fediverse
-// handle; whether it is on the fediverse, and why not; how many accounts
+// FollowersPage is a blog's followers page: the blog; whether it is on the
+// fediverse, and why not; how many accounts
 // follow it in all; a page of its followers, FollowersPerPage at most;
 // every account it blocks; and whether the page has older and newer
 // pages. A blog off the fediverse keeps its followers.
 type FollowersPage struct {
 	Blog         blog.Blog
-	Handle       string
 	Fediverse    FediverseState
 	Count        int
 	Followers    []Follower
@@ -211,6 +210,37 @@ func hostOfIRI(iri string) string {
 	return u.Hostname()
 }
 
+// ExistingPage returns page, or, when the blog's followers no longer reach
+// it, the last page they do: the page a browser can be sent back to after
+// a follower is removed or blocked. Page itself still refuses a page that
+// is past the last. It returns *NotFound for a blog of another account or
+// none, and ownedBlog's errors.
+func (f *FollowerControls) ExistingPage(ctx context.Context, s Session, b account.PublicID, page address.PageNumber) (address.PageNumber, error) {
+	if err := f.Made(); err != nil {
+		return page, err
+	}
+	var count int64
+	err := f.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		row, err := ownedBlog(ctx, q, s, b)
+		if err != nil {
+			return err
+		}
+		if count, err = q.CountFollowersOfBlog(ctx, row.ID); err != nil {
+			return fmt.Errorf("a blog's followers cannot be counted in the database: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return page, err
+	}
+	last := max(1, (int(count)+FollowersPerPage-1)/FollowersPerPage)
+	if page.Number() <= last {
+		return page, nil
+	}
+	n, _ := address.PageNumberOf(last)
+	return n, nil
+}
+
 // Page returns page of the followers page of the blog b of the account of
 // s: *NotFound for a blog of another account, for none, and for a page
 // past the last. It returns ownedBlog's errors.
@@ -227,7 +257,6 @@ func (f *FollowerControls) Page(ctx context.Context, s Session, b account.Public
 		if out.Blog, err = blogOf(row, f.zones); err != nil {
 			return err
 		}
-		out.Handle = f.fed.Handle(out.Blog.Name)
 		set, own, err := fediverseSettings(ctx, q)
 		if err != nil {
 			return err
@@ -312,8 +341,8 @@ func followerOf(ctx context.Context, q *storedb.Queries, blogID int64, id accoun
 	return row, nil
 }
 
-// dropFollower deletes the follower id of the blog blogID, the row f
-// describes, which the same transaction read.
+// dropFollower deletes the follower id of the blog blogID, *NotFound when
+// the blog has none by it.
 func dropFollower(ctx context.Context, q *storedb.Queries, blogID int64, id account.PublicID) error {
 	_, err := q.DeleteFollowerOfBlog(ctx, storedb.DeleteFollowerOfBlogParams{PublicID: id.String(), BlogID: blogID})
 	if errors.Is(err, sql.ErrNoRows) {
