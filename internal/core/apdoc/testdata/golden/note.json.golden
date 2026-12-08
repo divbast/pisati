@@ -1,0 +1,74 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1",
+    {
+      "toot": "http://joinmastodon.org/ns#",
+      "discoverable": "toot:discoverable",
+      "indexable": "toot:indexable",
+      "attributionDomains": {
+        "@id": "toot:attributionDomains",
+        "@container": "@set"
+      },
+      "schema": "http://schema.org#",
+      "PropertyValue": "schema:PropertyValue",
+      "value": "schema:value",
+      "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+      "Hashtag": "as:Hashtag",
+      "sensitive": "as:sensitive",
+      "gts": "https://gotosocial.org/ns#",
+      "interactionPolicy": {
+        "@id": "gts:interactionPolicy",
+        "@type": "@id"
+      },
+      "canQuote": {
+        "@id": "gts:canQuote",
+        "@type": "@id"
+      },
+      "automaticApproval": {
+        "@id": "gts:automaticApproval",
+        "@type": "@id"
+      },
+      "manualApproval": {
+        "@id": "gts:manualApproval",
+        "@type": "@id"
+      },
+      "webfinger": "https://purl.archive.org/socialweb/webfinger#webfinger"
+    }
+  ],
+  "id": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae/posts/aibaeaqcaibaeaqcaibaeaqcai/3",
+  "type": "Note",
+  "attributedTo": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae",
+  "content": "<p>Long text, with <a href=\"https://blog.example/notes/tag/tea\" class=\"hashtag\">#tea</a> and <a href=\"https://mastodon.example/@alice\" class=\"u-url mention\">@alice@mastodon.example</a>.</p>",
+  "contentMap": {
+    "fa": "<p>Long text, with <a href=\"https://blog.example/notes/tag/tea\" class=\"hashtag\">#tea</a> and <a href=\"https://mastodon.example/@alice\" class=\"u-url mention\">@alice@mastodon.example</a>.</p>"
+  },
+  "url": "https://blog.example/notes/tea-and-toast",
+  "published": "2026-12-05T09:30:12Z",
+  "to": [
+    "https://www.w3.org/ns/activitystreams#Public"
+  ],
+  "cc": [
+    "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae/followers",
+    "https://mastodon.example/users/alice"
+  ],
+  "tag": [
+    {
+      "type": "Hashtag",
+      "href": "https://blog.example/notes/tag/tea",
+      "name": "#tea"
+    },
+    {
+      "type": "Mention",
+      "href": "https://mastodon.example/users/alice",
+      "name": "@alice@mastodon.example"
+    }
+  ],
+  "interactionPolicy": {
+    "canQuote": {
+      "automaticApproval": [
+        "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae"
+      ]
+    }
+  }
+}

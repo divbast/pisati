@@ -176,3 +176,11 @@ path = [
 ]
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The documents core's golden documents, which its tests compare byte for
+# byte with what it builds, and its fuzz inputs: JSON has no comment
+# syntax, and Go's fuzz inputs have a fixed format.
+[[annotations]]
+path = ["internal/core/apdoc/testdata/golden/**", "internal/core/apdoc/testdata/fuzz/**"]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
