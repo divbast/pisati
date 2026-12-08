@@ -123,9 +123,14 @@ type jobsNeed uint8
 const (
 	// queuesNone is a command that queues no job.
 	queuesNone jobsNeed = iota
-	// queuesJobs is a command that may queue a job: a change of role, a
-	// key's rotation or an account's deletion.
+	// queuesJobs is a command that may queue a job: a change of role, or
+	// of the hosts posts may embed from.
 	queuesJobs
+	// queuesJobsAfterServe is a command that may queue a job and needs the
+	// secrets pisati serve makes at its first start: a key's rotation or
+	// an account's deletion. On a database no serve has used, it is
+	// refused, as serveFirstLine says, before anything is made.
+	queuesJobsAfterServe
 )
 
 // withAccounts reads the configuration, opens the database in the state
@@ -144,6 +149,12 @@ func withAccounts(ctx context.Context, h Host, work func(*accountsState) error) 
 // job, whose accounts queue it with the jobs Client newJobs builds.
 func withQueueingAccounts(ctx context.Context, h Host, work func(*accountsState) error) error {
 	return withAccountsFor(ctx, h, queuesJobs, work)
+}
+
+// withServedAccounts is withQueueingAccounts for a command that needs
+// the secrets pisati serve makes at its first start.
+func withServedAccounts(ctx context.Context, h Host, work func(*accountsState) error) error {
+	return withAccountsFor(ctx, h, queuesJobsAfterServe, work)
 }
 
 // withAccountsFor is withAccounts, building the jobs Client when need
@@ -220,10 +231,17 @@ const (
 		"updated it. Run this command with that newer version"
 )
 
-// useCases checks the schema of db, then builds the use cases on it,
-// with the key the security log is chained under, which accountsLogKey
-// loads from the credentials creds holds, or the state directory; and,
-// when need is queuesJobs, the jobs Client the accounts queue jobs with.
+// serveFirstLine refuses a command that needs the secrets pisati serve
+// makes at its first start, on a database no serve has used.
+const serveFirstLine = "pisati serve has not run yet, so nothing was changed. Start pisati serve once, so that it " +
+	"makes the site's secrets, then try again"
+
+// useCases checks the schema of db, and, when need is
+// queuesJobsAfterServe, that pisati serve has made the site's secrets,
+// then builds the use cases on it, with the key the security log is
+// chained under, which accountsLogKey loads from the credentials creds
+// holds, or the state directory; and, when need is queuesJobs or
+// queuesJobsAfterServe, the jobs Client the accounts queue jobs with.
 func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, creds fs.FS, need jobsNeed) (*accountsState,
 	error,
 ) {
@@ -234,6 +252,18 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		return nil, explain.New(err, "%s", schemaNewerLine)
 	case err != nil:
 		return nil, err
+	}
+	// Checked before the main key and the security log's key are loaded,
+	// which a command makes when there are none, so that a refused command
+	// makes nothing.
+	if need == queuesJobsAfterServe {
+		made, err := app.PepperMade(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		if !made {
+			return nil, explain.New(nil, "%s", serveFirstLine)
+		}
 	}
 	log := telemetry.NewLogger(h.Stderr, cfg.Log)
 	ways := signInWays(cfg)
@@ -249,7 +279,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	// real workers, those that send activities among them: the renderer
 	// compiles Temml, once.
 	var queue app.Jobs
-	if need == queuesJobs {
+	if need == queuesJobs || need == queuesJobsAfterServe {
 		renderer, err := newRenderer(db, h.Clock, log, cfg.Site.Mode)
 		if err != nil {
 			return nil, err
@@ -640,9 +670,10 @@ func sessionsEnded(n int) string {
 }
 
 // Run deletes the account c names, at once, and says so in one line that
-// names no account.
+// names no account. On a database no pisati serve has used, it deletes
+// nothing, as serveFirstLine says.
 func (c userDeleteCmd) Run(ctx context.Context, h Host) error {
-	return withQueueingAccounts(ctx, h, func(st *accountsState) error {
+	return withServedAccounts(ctx, h, func(st *accountsState) error {
 		u, err := parseUsernameArg(c.Username)
 		if err != nil {
 			return err

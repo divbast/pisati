@@ -28,6 +28,7 @@ func TestUserDeleteCommand(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
+	s.servedOnce(t)
 	makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
 	alice := makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
 	makeAccount(t, s, "bob", account.RoleUser, account.StateActive)
@@ -69,6 +70,7 @@ func TestUserDeleteCommand(t *testing.T) {
 func TestUserDeleteDepartsItsBlogs(t *testing.T) {
 	testtier.Slow(t)
 	s := httpsSite(t)
+	s.servedOnce(t)
 	makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
 	alice := makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
 	blog := addBlog(t, s, alice, "public")
@@ -98,6 +100,7 @@ func TestUserDeleteWaitsForTheIndex(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
+	s.servedOnce(t)
 	makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
 	makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
 	makeAccount(t, s, "bob", account.RoleUser, account.StateActive)

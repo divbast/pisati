@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -88,6 +89,24 @@ func pepperIn(ctx context.Context, q *storedb.Queries, k *crypto.Keyring, rnd io
 			restoreAdvice, err)
 	}
 	return pepper, nil
+}
+
+// PepperMade reports whether the database s holds the pepper, which
+// LoadPepper makes at pisati serve's first start. It reads, and makes
+// nothing, so a command can refuse to run on a database no serve has
+// used, rather than make the site's secrets itself. It returns an error
+// for a store Open did not return, and a database that cannot be read.
+func PepperMade(ctx context.Context, s *store.Store) (bool, error) {
+	if s.DB() == nil {
+		return false, errors.New("app.PepperMade was given a store that store.Open did not return, " + bug)
+	}
+	switch _, err := s.Queries().PasswordPepper(ctx); {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("%s cannot be read from the database: %w", pepperKey().what, err)
+	}
+	return true, nil
 }
 
 // Hasher hashes passwords, and verifies them against their hashes, with

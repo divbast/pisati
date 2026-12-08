@@ -29,6 +29,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -334,6 +335,18 @@ func (s *site) migrate(t *testing.T) {
 		t.Fatalf("the first account command after pisati migrate logged %v, want the one warning %q", logged,
 			mainKeyGenerated)
 	}
+}
+
+// servedOnce makes the pepper of the site s, migrated, as pisati serve's
+// first start makes it, under the main key on the data volume, so that
+// the commands that need serve to have run once work.
+func (s *site) servedOnce(t *testing.T) {
+	t.Helper()
+	withKeyring(t, s, filepath.Join(s.state, "keys", "main.key"), func(db *store.Store, k *crypto.Keyring) {
+		if _, err := app.LoadPepper(t.Context(), db, k, rand.Reader); err != nil {
+			t.Fatalf("LoadPepper: %v", err)
+		}
+	})
 }
 
 // recordsOf returns the JSON log records r's stderr holds.

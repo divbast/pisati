@@ -269,9 +269,10 @@ func plural(n int, unit string) string {
 
 // Run gives the site, or the blog named, a new key, and logs it. A name
 // that is no blog, or a blog that is not on the fediverse, changes no
-// key, and says so.
+// key, and says so. On a database no pisati serve has used, no key
+// changes, as serveFirstLine says.
 func (c federationRotateKeyCmd) Run(ctx context.Context, h Host) error {
-	return withQueueingAccounts(ctx, h, func(st *accountsState) error {
+	return withServedAccounts(ctx, h, func(st *accountsState) error {
 		if c.Target == siteTarget {
 			if err := st.fed.RotateSiteKey(ctx); err != nil {
 				if errors.Is(err, federation.ErrOrigin) {

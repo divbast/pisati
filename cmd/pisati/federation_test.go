@@ -144,6 +144,7 @@ func TestFederationCommands(t *testing.T) {
 func TestFederationStatusAndKeys(t *testing.T) {
 	testtier.Slow(t)
 	s := httpsSite(t)
+	s.servedOnce(t)
 	const none = "blogs on the fediverse: 0\nfollowers: 0\nfollower servers: 0\nblocked domains: 0\n" +
 		"allowed domains: 0\nservers failing: 0\n"
 	wantSaid(t, s.run(t, "federation", "status"), starterFederation+none)
@@ -256,6 +257,7 @@ func TestRotateKeyOnASiteThatCannotFederate(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
+	s.servedOnce(t)
 	alice := makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
 	addBlog(t, s, alice, "public")
 	wantRefused(t, s.run(t, "federation", "rotate-key", "site"),
