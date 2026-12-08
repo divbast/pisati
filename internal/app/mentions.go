@@ -196,6 +196,25 @@ func publicMentions(ctx context.Context, q *storedb.Queries, core *render.Render
 	return mentions, nil
 }
 
+// mentionsWritten returns each of mentions as written.
+func mentionsWritten(mentions []render.Mention) []string {
+	out := make([]string, 0, len(mentions))
+	for _, m := range mentions {
+		out = append(out, m.String())
+	}
+	return out
+}
+
+// mentionsHeld returns the set of mentions, each as written, in lower
+// case, as stored mentions are matched against those a text holds now.
+func mentionsHeld(mentions []render.Mention) map[string]bool {
+	out := make(map[string]bool, len(mentions))
+	for _, m := range mentions {
+		out[strings.ToLower(m.String())] = true
+	}
+	return out
+}
+
 // foundMention is a mention that was found: as written, the remote
 // account or the blog of this site it names, and its link.
 type foundMention struct {

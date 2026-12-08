@@ -117,9 +117,14 @@ func (w *FederateWorker) Work(ctx context.Context, j *river.Job[FederateArgs]) e
 		if err != nil || done {
 			return err
 		}
-	} else if j.Args.Held {
-		// The fan-out queued at once ran first, and its own retries finish
-		// it: the held one has nothing left to do.
+	} else if j.Args.Held && j.Attempt <= 1 {
+		// On its first run, a held fan-out that finds the activity fanned
+		// out finds the work of the fan-out queued at once, whose own
+		// retries finish it: it has nothing left to do. On a later run the
+		// activity may have been fanned out by its own first run, cut
+		// before its deliveries were all queued, so it queues them: one
+		// queued already is not queued twice, and an inbox reached already
+		// is no longer the activity's.
 		return nil
 	}
 	return w.queue(ctx, row)

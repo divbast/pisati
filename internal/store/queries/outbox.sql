@@ -78,8 +78,11 @@ DELETE FROM outbox_inboxes WHERE id IN (SELECT i.id FROM outbox_inboxes AS i WHE
 -- everyone an activity about an object reaches: the followers of the blog
 -- blog_id, the remote accounts the post post_id mentions, and the accounts
 -- that liked or boosted the object numbered number of it, but an account
--- the blog blocked. It makes one row for each inbox, the shared one where
--- an account offers it, and returns how many it made. The rows are made in
+-- the blog blocked. A mentioned account is reached when every_mention is
+-- 1, or when its mention, as written, in lower case, is in mentions, a
+-- JSON array of those the post's text still holds. It makes one row for
+-- each inbox, the shared one where an account offers it, and returns how
+-- many it made. The rows are made in
 -- the transaction of the change, so that a deletion still reaches those
 -- whose rows it removes.
 INSERT INTO outbox_inboxes (outbox_id, inbox, host)
@@ -89,6 +92,7 @@ WHERE a.id IN (
     SELECT f.actor_id FROM followers AS f WHERE f.blog_id = sqlc.arg(blog_id)
     UNION
     SELECT m.actor_id FROM post_mentions AS m WHERE m.post_id = sqlc.arg(post_id) AND m.actor_id IS NOT NULL
+        AND (CAST(sqlc.arg(every_mention) AS INTEGER) = 1 OR lower(m.written) IN (SELECT value FROM json_each(CAST(sqlc.arg(mentions) AS TEXT))))
     UNION
     SELECT r.actor_id FROM reactions AS r WHERE r.post_id = sqlc.arg(post_id) AND r.number = sqlc.arg(number)
 )

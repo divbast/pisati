@@ -232,26 +232,32 @@ WHERE a.id IN (
     SELECT f.actor_id FROM followers AS f WHERE f.blog_id = ?2
     UNION
     SELECT m.actor_id FROM post_mentions AS m WHERE m.post_id = ?3 AND m.actor_id IS NOT NULL
+        AND (CAST(?4 AS INTEGER) = 1 OR lower(m.written) IN (SELECT value FROM json_each(CAST(?5 AS TEXT))))
     UNION
-    SELECT r.actor_id FROM reactions AS r WHERE r.post_id = ?3 AND r.number = ?4
+    SELECT r.actor_id FROM reactions AS r WHERE r.post_id = ?3 AND r.number = ?6
 )
     AND NOT EXISTS (SELECT 1 FROM blog_blocks AS b WHERE b.blog_id = ?2 AND b.actor_iri = a.iri)
 ON CONFLICT (outbox_id, inbox) DO NOTHING
 `
 
 type InsertPostRecipientsParams struct {
-	OutboxID int64
-	BlogID   int64
-	PostID   int64
-	Number   int64
+	OutboxID     int64
+	BlogID       int64
+	PostID       int64
+	EveryMention int64
+	Mentions     string
+	Number       int64
 }
 
 // InsertPostRecipients copies into the activity outbox_id the inboxes of
 // everyone an activity about an object reaches: the followers of the blog
 // blog_id, the remote accounts the post post_id mentions, and the accounts
 // that liked or boosted the object numbered number of it, but an account
-// the blog blocked. It makes one row for each inbox, the shared one where
-// an account offers it, and returns how many it made. The rows are made in
+// the blog blocked. A mentioned account is reached when every_mention is
+// 1, or when its mention, as written, in lower case, is in mentions, a
+// JSON array of those the post's text still holds. It makes one row for
+// each inbox, the shared one where an account offers it, and returns how
+// many it made. The rows are made in
 // the transaction of the change, so that a deletion still reaches those
 // whose rows it removes.
 func (q *Queries) InsertPostRecipients(ctx context.Context, arg InsertPostRecipientsParams) (int64, error) {
@@ -259,6 +265,8 @@ func (q *Queries) InsertPostRecipients(ctx context.Context, arg InsertPostRecipi
 		arg.OutboxID,
 		arg.BlogID,
 		arg.PostID,
+		arg.EveryMention,
+		arg.Mentions,
 		arg.Number,
 	)
 	if err != nil {

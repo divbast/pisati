@@ -612,14 +612,7 @@ func TestBlockedMentionGetsNothing(t *testing.T) {
 	ok := w.verse.Account("remote.example", "ok")
 	blocked := w.verse.Account("remote.example", "blocked")
 	far := w.verse.Account("blocked.example", "far")
-	for i, a := range []*fedtest.Account{ok, blocked, far} {
-		if err := w.s.Queries().UpsertPostMention(t.Context(), storedb.UpsertPostMentionParams{
-			PostID: w.postID, Written: "@" + a.Handle() + string(rune('0'+i)),
-			ActorID: sql.NullInt64{Int64: w.remote(t, a, ownInbox), Valid: true}, Link: a.ID(), ResolvedAt: 1,
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	e := w.mentionAll(t, ownInbox, ok, blocked, far)
 	if _, err := w.s.Queries().InsertBlogBlock(t.Context(), storedb.InsertBlogBlockParams{
 		PublicID: newPublicID(t).String(), BlogID: int64(w.ann.blog.ID), ActorIri: blocked.ID(), Handle: blocked.Handle(),
 		CreatedAt: 1,
@@ -633,7 +626,7 @@ func TestBlockedMentionGetsNothing(t *testing.T) {
 	if _, err := w.fed.Block(t.Context(), d); err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range w.fanOut(t, w.queue(t, w.createEntry(t))) {
+	for _, d := range w.fanOut(t, w.queue(t, e)) {
 		if err := w.try(t, d, 1, 16); err != nil {
 			t.Errorf("deliver: %v", err)
 		}
@@ -1139,14 +1132,7 @@ func TestBlockedMentionIsLeftOutOfTheBody(t *testing.T) {
 	ok := w.verse.Account("remote.example", "ok")
 	blocked := w.verse.Account("remote.example", "blocked")
 	far := w.verse.Account("blocked.example", "far")
-	for i, a := range []*fedtest.Account{ok, blocked, far} {
-		if err := w.s.Queries().UpsertPostMention(t.Context(), storedb.UpsertPostMentionParams{
-			PostID: w.postID, Written: "@" + a.Handle() + strconv.Itoa(i),
-			ActorID: sql.NullInt64{Int64: w.remote(t, a, sharedInbox), Valid: true}, Link: a.ID(), ResolvedAt: 1,
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	e := w.mentionAll(t, sharedInbox, ok, blocked, far)
 	if _, err := w.s.Queries().InsertBlogBlock(t.Context(), storedb.InsertBlogBlockParams{
 		PublicID: newPublicID(t).String(), BlogID: int64(w.ann.blog.ID), ActorIri: blocked.ID(), Handle: blocked.Handle(),
 		CreatedAt: 1,
@@ -1160,7 +1146,7 @@ func TestBlockedMentionIsLeftOutOfTheBody(t *testing.T) {
 	if _, err := w.fed.Block(t.Context(), d); err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range w.fanOut(t, w.queue(t, w.createEntry(t))) {
+	for _, d := range w.fanOut(t, w.queue(t, e)) {
 		if err := w.try(t, d, 1, 16); err != nil {
 			t.Errorf("deliver: %v", err)
 		}
@@ -1216,4 +1202,90 @@ func TestDoneDeliveryDoesNotHoldItsArguments(t *testing.T) {
 			t.Errorf("%d activities left, want none", n)
 		}
 	})
+}
+
+// failOnceJobs queues through queued, but fails the first delivery it is
+// asked to queue.
+type failOnceJobs struct {
+	queued *queuedJobs
+	failed bool
+}
+
+func (j *failOnceJobs) InsertTx(ctx context.Context, tx *sql.Tx, args river.JobArgs) (bool, error) {
+	if _, ok := args.(app.DeliverArgs); ok && !j.failed {
+		j.failed = true
+		return false, errors.New("the job queue is not there")
+	}
+	return j.queued.InsertTx(ctx, tx, args)
+}
+
+func (j *failOnceJobs) InsertTxAt(ctx context.Context, tx *sql.Tx, args river.JobArgs, at time.Time) (bool, error) {
+	return j.queued.InsertTxAt(ctx, tx, args, at)
+}
+
+// TestHeldFanOutRetryQueuesEveryDelivery: a held fan-out that builds the
+// activity's body, then fails to queue its deliveries, queues every one
+// of them when it runs again, and the activity is finished once they are
+// delivered.
+func TestHeldFanOutRetryQueuesEveryDelivery(t *testing.T) {
+	w := newDelivWorld(t)
+	w.rig(t, nil, "remote.example")
+	bob := w.follower(t, "remote.example", "bob", ownInbox)
+	ann := w.follower(t, "remote.example", "ann", ownInbox)
+	e := w.createEntry(t)
+	e.FanOutAt = w.clock().Add(30 * time.Second)
+	id := w.queue(t, e)
+	fan := must[*app.FederateWorker](t)(app.NewFederateWorker(app.FederateDeps{
+		Store: w.s, Docs: w.docs, Jobs: &failOnceJobs{queued: w.queued}, Clock: w.clock, Log: slog.New(slog.DiscardHandler),
+	}))
+	held := func(attempt int) error {
+		return fan.Work(t.Context(), &river.Job[app.FederateArgs]{
+			JobRow: &rivertype.JobRow{Attempt: attempt, MaxAttempts: 12}, Args: app.FederateArgs{Outbox: id, Held: true},
+		})
+	}
+	if err := held(1); err == nil {
+		t.Fatal("the held fan-out whose deliveries could not be queued did not fail")
+	}
+	if err := held(2); err != nil {
+		t.Fatalf("the held fan-out run again: %v", err)
+	}
+	deliveries := w.recorded()
+	if len(deliveries) != 2 {
+		t.Fatalf("the held fan-out run again queued %d deliveries, want 2", len(deliveries))
+	}
+	for _, d := range deliveries {
+		if err := w.try(t, d, 1, 16); err != nil {
+			t.Errorf("deliver: %v", err)
+		}
+	}
+	for _, a := range []*fedtest.Account{bob, ann} {
+		if n := len(w.posts(a.Inbox())); n != 1 {
+			t.Errorf("%s got %d deliveries, want 1", a.Handle(), n)
+		}
+	}
+	if n := w.count(t, `SELECT count(*) FROM outbox WHERE id = ?`, id); n != 0 {
+		t.Errorf("the activity is still in the outbox (%d rows), want it finished", n)
+	}
+}
+
+// mentionAll makes the world's post mention each of accounts, stored with
+// their inboxes in, and found, and returns the Create of the post to its
+// audience with those mentions.
+func (w *delivWorld) mentionAll(t *testing.T, in inboxes, accounts ...*fedtest.Account) app.OutboxEntry {
+	t.Helper()
+	var written []string
+	for _, a := range accounts {
+		m := "@" + a.Handle()
+		if err := w.s.Queries().UpsertPostMention(t.Context(), storedb.UpsertPostMentionParams{
+			PostID: w.postID, Written: m,
+			ActorID: sql.NullInt64{Int64: w.remote(t, a, in), Valid: true}, Link: a.ID(), ResolvedAt: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		written = append(written, m)
+	}
+	exec(t, w.s, `UPDATE revisions SET body = ? WHERE post_id = ?`, "Hello "+strings.Join(written, " ")+".", w.postID)
+	e := w.createEntry(t)
+	e.Recipients = app.PostAudience{Post: post.ID(w.postID), Blog: w.ann.blog.ID, Mentions: written}
+	return e
 }

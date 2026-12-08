@@ -890,7 +890,7 @@ func TestHiddenLocalMentionsAreLeftOut(t *testing.T) {
 			w := newFedDocsWorld(t)
 			w.on(t)
 			ann, ben := w.blogOf(t, "ann", "blog"), w.blogOf(t, "ben", "blog")
-			id := w.published(t, ann, titled("Hello", "Hello @ben."))
+			id := w.published(t, ann, titled("Hello", "Hello @ben@blog.example."))
 			exec(t, w.s, `INSERT INTO post_mentions (post_id, written, blog_id, link, resolved_at)
 				SELECT p.id, '@ben@blog.example', ?, 'https://blog.example/ben/', 1 FROM posts AS p WHERE p.public_id = ?`,
 				int64(ben.blog.ID), id.String())

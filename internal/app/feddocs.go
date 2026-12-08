@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -514,9 +515,21 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 		if shown, err = onePost(q.PublicPostByID(ctx, facts.ID)); err != nil {
 			return err
 		}
-		mentions, err = q.PostMentionTargets(ctx, facts.ID)
+		stored, err := q.PostMentionTargets(ctx, facts.ID)
 		if err != nil {
 			return fmt.Errorf("a post's mentions cannot be read from the database: %w", err)
+		}
+		// Of the mentions found, those the post's text still holds: an
+		// edit may have taken one out since.
+		now, err := publicMentions(ctx, q, d.reading.renderer.core, shown.RevisionID)
+		if err != nil {
+			return err
+		}
+		held := mentionsHeld(now)
+		for _, m := range stored {
+			if held[strings.ToLower(m.Written)] {
+				mentions = append(mentions, m)
+			}
 		}
 		if addressed, err = mentionsAddressed(ctx, q, mentions); err != nil {
 			return err

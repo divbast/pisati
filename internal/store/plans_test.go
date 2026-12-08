@@ -128,6 +128,9 @@ var scansAllowed = map[string][]string{
 	// The embed-host list is read whole, for it is the whole table, of
 	// at most 50 rows: the key's order is the list's.
 	"EmbedHosts": {"SCAN embed_hosts"},
+	// The mentions a post's text holds come as a JSON array, read whole:
+	// it is the list given, not a table.
+	"InsertPostRecipients": {"SCAN json_each VIRTUAL TABLE INDEX 1:"},
 	// pisati serve counts every account and every blog once as it starts,
 	// to refuse a single site that holds more than one: a count reads the
 	// whole of the smallest index, once.
@@ -597,7 +600,27 @@ func TestFederationQueries(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		n, err := q.InsertPostRecipients(t.Context(), storedb.InsertPostRecipientsParams{OutboxID: out, BlogID: 1, PostID: 1, Number: 1})
+		// A mention the text no longer holds reaches no one; nor does any
+		// with no list.
+		for _, held := range []string{`[]`, `["@a5@mentioned.example"]`} {
+			other, err := q.InsertOutbox(t.Context(), storedb.InsertOutboxParams{ActorID: actor.ID, Kind: "update", PostID: num(1), Number: num(1), CreatedAt: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, err := q.InsertPostRecipients(t.Context(), storedb.InsertPostRecipientsParams{
+				OutboxID: other, BlogID: 1, PostID: 1, Number: 1, Mentions: held,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want(t, "InsertPostRecipients without the mention", n, 3)
+			if _, err := q.DeleteOutbox(t.Context(), other); err != nil {
+				t.Fatal(err)
+			}
+		}
+		n, err := q.InsertPostRecipients(t.Context(), storedb.InsertPostRecipientsParams{
+			OutboxID: out, BlogID: 1, PostID: 1, Number: 1, Mentions: `["@a4@mentioned.example"]`,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -618,7 +641,9 @@ func TestFederationQueries(t *testing.T) {
 		if !slices.Equal(got, wantInboxes) {
 			t.Errorf("the inboxes = %q, want %q", got, wantInboxes)
 		}
-		if n := must(q.InsertPostRecipients(t.Context(), storedb.InsertPostRecipientsParams{OutboxID: out, BlogID: 1, PostID: 1, Number: 1})); n != 0 {
+		if n := must(q.InsertPostRecipients(t.Context(), storedb.InsertPostRecipientsParams{
+			OutboxID: out, BlogID: 1, PostID: 1, Number: 1, Mentions: `[]`, EveryMention: 1,
+		})); n != 0 {
 			t.Errorf("the same recipients were made again: %d", n)
 		}
 		if n, err := q.InsertFollowerInbox(t.Context(), storedb.InsertFollowerInboxParams{OutboxID: out, ActorID: a7}); err != nil || n != 1 {

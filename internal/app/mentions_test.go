@@ -675,3 +675,48 @@ func (w *mentionWorld) replay(t *testing.T, c app.Jobs) {
 		t.Fatal(errors.Join(errors.New("replay"), err))
 	}
 }
+
+// TestRemovedMentionGetsNoUpdate: after an edit takes a mention out of a
+// post, its Update neither reaches the account no longer mentioned nor
+// tags it, and the object served names it no more; a mention that stays,
+// written in other case, is still tagged and still reached.
+func TestRemovedMentionGetsNoUpdate(t *testing.T) {
+	w := newMentionWorld(t)
+	w.rig(t, "social.example", "other.example")
+	alice := w.verse.Account("social.example", "alice")
+	bob := w.verse.Account("other.example", "bob")
+	id, row := w.mentioning(t, "Hi @alice@social.example and @bob@other.example.")
+	w.resolveNow(t, row)
+	w.sendNow(t, w.createOf(t, row))
+	if n := len(w.posts(bob.SharedInbox())); n != 1 {
+		t.Fatalf("bob got %d Creates, want 1", n)
+	}
+
+	// Made, then published: version 1.
+	w.saved(t, w.ann, id, post.Version(1), titled("Hi", "Hi again @Alice@social.example."), app.HowPublish)
+	var update int64
+	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT id FROM outbox WHERE post_id = ? AND kind = 'update'`, row).Scan(&update); err != nil {
+		t.Fatalf("the edit queued no Update: %v", err)
+	}
+	if n := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE outbox_id = ? AND host = 'other.example'`, update); n != 0 {
+		t.Errorf("the Update reaches %d inboxes of bob's server, want none", n)
+	}
+	if n := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE outbox_id = ? AND host = 'social.example'`, update); n != 1 {
+		t.Errorf("the Update reaches %d inboxes of alice's server, want 1", n)
+	}
+	body := must[[]byte](t)(w.docs.Body(t.Context(), must[storedb.Outbox](t)(w.s.Queries().OutboxByID(t.Context(), update)), w.now()))
+	if tags := mentionTags(t, body); len(tags) != 1 || tags[0] != alice.ID() {
+		t.Errorf("the Update's mentions are %v, want alice's alone", tags)
+	}
+	obj := must[[]byte](t)(w.docs.Object(t.Context(), ref(t, w.ann, id, 1)))
+	if tags := mentionTags(t, []byte(`{"object":`+string(obj)+`}`)); len(tags) != 1 || tags[0] != alice.ID() {
+		t.Errorf("the served object's mentions are %v, want alice's alone", tags)
+	}
+	w.sendNow(t, update)
+	if n := len(w.posts(bob.SharedInbox())); n != 1 {
+		t.Errorf("bob got %d deliveries, want the Create alone", n)
+	}
+	if n := len(w.posts(alice.SharedInbox())); n != 2 {
+		t.Errorf("alice got %d deliveries, want the Create and the Update", n)
+	}
+}

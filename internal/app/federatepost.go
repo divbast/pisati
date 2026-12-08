@@ -164,13 +164,13 @@ func (s sender) send(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id pos
 		var e OutboxEntry
 		switch c := change.(type) {
 		case federation.SendCreate:
-			e = OutboxEntry{
-				Kind: OutboxCreate, Actor: FromBlog{Blog: after.blog}, Post: id, Number: c.Number,
-				Recipients: PostAudience{Post: id, Blog: after.blog},
-			}
 			mentions, err := publicMentions(ctx, q, s.core, after.state.Revision)
 			if err != nil {
 				return err
+			}
+			e = OutboxEntry{
+				Kind: OutboxCreate, Actor: FromBlog{Blog: after.blog}, Post: id, Number: c.Number,
+				Recipients: PostAudience{Post: id, Blog: after.blog, Mentions: mentionsWritten(mentions)},
 			}
 			if len(mentions) > 0 {
 				e.FanOutAt = now.Add(mentionWait)
@@ -179,15 +179,19 @@ func (s sender) send(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id pos
 				}
 			}
 		case federation.SendUpdate:
+			mentions, err := publicMentions(ctx, q, s.core, after.state.Revision)
+			if err != nil {
+				return err
+			}
 			e = OutboxEntry{
 				Kind: OutboxUpdate, Actor: FromBlog{Blog: after.blog}, Post: id, Number: c.Number,
-				Recipients: PostAudience{Post: id, Blog: after.blog},
+				Recipients: PostAudience{Post: id, Blog: after.blog, Mentions: mentionsWritten(mentions)},
 			}
 		case federation.SendDelete:
 			e = OutboxEntry{
 				Kind: OutboxDelete, Actor: FromBlog{Blog: before.blog}, Number: c.Number,
 				ObjectIRI:  s.addrs.Object(c.Blog, before.public, c.Number),
-				Recipients: PostAudience{Post: id, Blog: before.blog},
+				Recipients: PostAudience{Post: id, Blog: before.blog, EveryMention: true},
 			}
 		default:
 			return fmt.Errorf("a post's change sends %T, none of the kinds, %s", c, bug)

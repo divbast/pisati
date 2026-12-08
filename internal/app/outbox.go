@@ -6,8 +6,10 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/divbast/pisati/internal/core/blog"
@@ -52,10 +54,17 @@ func (FromRow) outboxActor()  {}
 type Recipients interface{ recipients() }
 
 // PostAudience is everyone an activity about the post Post of the blog
-// Blog reaches, at the entry's object number.
+// Blog reaches, at the entry's object number. Of the accounts the post
+// mentions, it reaches those whose mention, as written, its case aside,
+// is one of Mentions, the mentions the post's text holds now: an account
+// an edit no longer mentions is not sent the post again. With
+// EveryMention it reaches each account a mention was found for, as a
+// Delete does, since each of them may hold a copy.
 type PostAudience struct {
-	Post post.ID
-	Blog blog.ID
+	Post         post.ID
+	Blog         blog.ID
+	Mentions     []string
+	EveryMention bool
 }
 
 // Followers are the followers of the blog Blog.
@@ -213,8 +222,21 @@ func queueOutbox(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Jobs, e 
 	}
 	switch r := e.Recipients.(type) {
 	case PostAudience:
+		mentions := make([]string, 0, len(r.Mentions))
+		for _, m := range r.Mentions {
+			mentions = append(mentions, strings.ToLower(m))
+		}
+		held, jerr := json.Marshal(mentions)
+		if jerr != nil {
+			return 0, fmt.Errorf("the mentions of a post cannot be written as JSON: %w", jerr)
+		}
+		every := int64(0)
+		if r.EveryMention {
+			every = 1
+		}
 		_, err = q.InsertPostRecipients(ctx, storedb.InsertPostRecipientsParams{
 			OutboxID: id, BlogID: int64(r.Blog), PostID: int64(r.Post), Number: e.Number.Int64(),
+			EveryMention: every, Mentions: string(held),
 		})
 	case Followers:
 		_, err = q.InsertDepartureRecipients(ctx, storedb.InsertDepartureRecipientsParams{OutboxID: id, BlogID: int64(r.Blog)})
