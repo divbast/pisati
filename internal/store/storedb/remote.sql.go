@@ -541,7 +541,7 @@ const followersOfBlogPage = `-- name: FollowersOfBlogPage :many
 SELECT f.public_id, a.handle, a.host
 FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id
 WHERE f.blog_id = ?1
-ORDER BY f.id LIMIT ?3 OFFSET ?2
+ORDER BY f.id DESC LIMIT ?3 OFFSET ?2
 `
 
 type FollowersOfBlogPageParams struct {
@@ -557,7 +557,7 @@ type FollowersOfBlogPageRow struct {
 }
 
 // FollowersOfBlogPage returns a page of the followers of the blog blog_id,
-// in the order they followed, skipping the first skip of them, at most
+// the newest follower first, skipping the first skip of them, at most
 // limit: each with its handle and its server, for the writer's page, which
 // is named by a page number.
 func (q *Queries) FollowersOfBlogPage(ctx context.Context, arg FollowersOfBlogPageParams) ([]FollowersOfBlogPageRow, error) {

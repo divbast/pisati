@@ -5,8 +5,10 @@
 // alone, on a site that federates (front.ts): it is sent once and answered
 // with the form again, with what is wrong said first. And no page that a
 // reader of a federating blog reaches loads a script, the Follow form's
-// answers included; no content-security-policy violation is raised (the
-// suite's watcher, on every context here).
+// answers included; no content-security-policy violation is raised, which
+// the suite's watcher sees only where JavaScript runs, so the form's
+// answer is also checked in a context that runs it. The watcher is
+// blind to the JavaScript-off context: its script never runs there.
 
 import type { Request } from "@playwright/test";
 

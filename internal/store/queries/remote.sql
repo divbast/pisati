@@ -57,13 +57,13 @@ ORDER BY f.id LIMIT sqlc.arg(max);
 
 -- name: FollowersOfBlogPage :many
 -- FollowersOfBlogPage returns a page of the followers of the blog blog_id,
--- in the order they followed, skipping the first skip of them, at most
+-- the newest follower first, skipping the first skip of them, at most
 -- limit: each with its handle and its server, for the writer's page, which
 -- is named by a page number.
 SELECT f.public_id, a.handle, a.host
 FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id
 WHERE f.blog_id = sqlc.arg(blog_id)
-ORDER BY f.id LIMIT sqlc.arg(max) OFFSET sqlc.arg(skip);
+ORDER BY f.id DESC LIMIT sqlc.arg(max) OFFSET sqlc.arg(skip);
 
 -- name: FollowerOfBlogByPublicID :one
 -- FollowerOfBlogByPublicID returns the follower whose public ID is

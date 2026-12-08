@@ -200,7 +200,7 @@ test("the last follower of the last page removed lands on the page before", asyn
   addFollowers(pisati, blog, 101);
   await open(page, `/blogs/${blog}/followers?page=2`, "Followers of uma");
   await expect(page.locator("tbody tr")).toHaveCount(1);
-  await page.getByRole("button", { name: /^Remove @follower100@/u }).click();
+  await page.getByRole("button", { name: /^Remove @follower0@/u }).click();
   await expect(page).toHaveURL(`/blogs/${blog}/followers`);
   await expect(page.getByRole("status")).toContainText("no longer follows this blog");
   await expect(page.locator("tbody tr")).toHaveCount(100);

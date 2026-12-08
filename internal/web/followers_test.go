@@ -76,8 +76,8 @@ func TestFollowersPageLists(t *testing.T) {
 	t.Parallel()
 
 	w := newFedWorld(t, options{})
-	alice := w.addFollower(w.ann, "alice", "social.example")
 	w.addFollower(w.ann, "bob", "other.example")
+	alice := w.addFollower(w.ann, "alice", "social.example")
 	blk := w.addBlock(w.ann, "m", "far.example")
 	rec, doc := w.page(followersPath(w.ann.blog.PublicID), http.StatusOK, w.ann.cookie)
 	wantWriterPage(t, rec, isolatedPage, "the followers page")
@@ -94,7 +94,7 @@ func TestFollowersPageLists(t *testing.T) {
 		t.Fatalf("%d rows, want 2", len(rows))
 	}
 	if got := text(rows[0]); !strings.Contains(got, "@alice@social.example") || !strings.Contains(got, "social.example") {
-		t.Errorf("the first row = %q, want alice and her server", got)
+		t.Errorf("the first row = %q, want alice, the newest, and her server", got)
 	}
 	remove := formsOf(rows[0], followersPath(w.ann.blog.PublicID)+"/"+alice+"/remove")
 	block := formsOf(rows[0], followersPath(w.ann.blog.PublicID)+"/"+alice+"/block")
@@ -390,7 +390,7 @@ func TestSettingsAndListLinkToFollowers(t *testing.T) {
 }
 
 // TestLastFollowerOfALaterPage: with 101 followers, removing or blocking
-// the one on page 2 leaves no page 2, so the browser is sent to the last
+// the oldest, the one on page 2 leaves no page 2, so the browser is sent to the last
 // page that exists, which answers 200, shows the notice, and takes the
 // notice's cookie away. A page that never existed is still the 404 page.
 func TestLastFollowerOfALaterPage(t *testing.T) {
@@ -401,10 +401,10 @@ func TestLastFollowerOfALaterPage(t *testing.T) {
 			t.Parallel()
 
 			w := newFedWorld(t, options{})
+			last := w.addFollower(w.ann, "zed", "far.example")
 			for i := range 100 {
 				w.addFollower(w.ann, fmt.Sprintf("u%03d", i), "far.example")
 			}
-			last := w.addFollower(w.ann, "zed", "far.example")
 			base, l := followersPath(w.ann.blog.PublicID), msg.English
 			rec := w.followerForm(base+"/"+last+"/"+action, "2")
 			wantRedirect(t, rec, base, action+" of the one follower on page 2")

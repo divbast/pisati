@@ -96,7 +96,7 @@ func (w *followWorld) likes(t *testing.T, a *fedtest.Account, post int64) {
 }
 
 // TestFollowersPageLists: the page shows each follower's handle and
-// server, 100 to a page in the order they followed, how many follow in
+// server, 100 to a page, the newest follower first, how many follow in
 // all, and every account the blog blocks; a page past the last is not
 // found.
 func TestFollowersPageLists(t *testing.T) {
@@ -122,11 +122,11 @@ func TestFollowersPageLists(t *testing.T) {
 		t.Fatalf("page 1: count %d, %d followers, older %t, newer %t; want 101, 100, true, false", p.Count,
 			len(p.Followers), p.Older, p.Newer)
 	}
-	if got := p.Followers[0]; got.Handle != "@first@social.example" || got.Host != "social.example" {
-		t.Errorf("the first follower = %+v, want @first@social.example on social.example", got)
+	if got := p.Followers[0]; got.Handle != "@u099@far.example" || got.Host != "far.example" {
+		t.Errorf("the first follower = %+v, want the newest, @u099@far.example on far.example", got)
 	}
-	if got := p.Followers[1]; got.Handle != "@u000@far.example" || got.Host != "far.example" {
-		t.Errorf("the second follower = %+v, want @u000@far.example on far.example", got)
+	if got := p.Followers[1]; got.Handle != "@u098@far.example" || got.Host != "far.example" {
+		t.Errorf("the second follower = %+v, want @u098@far.example on far.example", got)
 	}
 	if p.Fediverse != app.FediverseOn || p.Blog.Name.String() != "ann" {
 		t.Errorf("the page is %v, for %q; want on the fediverse, for ann", p.Fediverse, p.Blog.Name.String())
@@ -139,8 +139,8 @@ func TestFollowersPageLists(t *testing.T) {
 		t.Fatal("no page 2")
 	}
 	p = w.pageAt(t, w.ann, two)
-	if len(p.Followers) != 1 || p.Older || !p.Newer || p.Followers[0].Handle != "@u099@far.example" {
-		t.Errorf("page 2 = %d followers, older %t, newer %t, first %+v; want the last one alone, with a newer page",
+	if len(p.Followers) != 1 || p.Older || !p.Newer || p.Followers[0].Handle != "@first@social.example" {
+		t.Errorf("page 2 = %d followers, older %t, newer %t, first %+v; want the oldest alone, with a newer page",
 			len(p.Followers), p.Older, p.Newer, p.Followers)
 	}
 	three, _ := address.PageNumberOf(3)
