@@ -195,7 +195,7 @@ CREATE TABLE outbox (
     body BLOB,
     created_at INTEGER NOT NULL,
     fanned_at INTEGER,
-    CHECK (kind NOT IN ('create', 'update') OR post_id IS NOT NULL),
+    CHECK (kind NOT IN ('create', 'update') OR (post_id IS NOT NULL AND number IS NOT NULL)),
     CHECK (kind <> 'delete' OR (post_id IS NULL AND object_iri IS NOT NULL)),
     CHECK (kind NOT IN ('accept', 'reject') OR (follow_iri IS NOT NULL AND follower_iri IS NOT NULL))
 ) STRICT;

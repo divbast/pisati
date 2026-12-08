@@ -658,40 +658,52 @@ func (q *Queries) RemoteActorByKeyID(ctx context.Context, keyID string) (RemoteA
 }
 
 const remoteActorIDsOfDomain = `-- name: RemoteActorIDsOfDomain :many
-SELECT id FROM remote_actors WHERE host_key >= ?1 AND host_key < ?2 AND id > ?3
-ORDER BY id LIMIT ?4
+SELECT id, host_key FROM remote_actors
+WHERE host_key >= ?1 AND host_key < ?2
+    AND (host_key, id) > (CAST(?3 AS TEXT), CAST(?4 AS INTEGER))
+ORDER BY host_key, id LIMIT ?5
 `
 
 type RemoteActorIDsOfDomainParams struct {
-	KeyFrom string
-	KeyTo   string
-	After   int64
-	Max     int64
+	KeyFrom  string
+	KeyTo    string
+	AfterKey string
+	AfterID  int64
+	Max      int64
 }
 
-// RemoteActorIDsOfDomain returns the IDs of the accounts of a domain and its
-// subdomains, after the ID after, in order, at most limit of them. key_from
-// is the domain's host key, as Domain.Key makes it, and key_to the same with
+type RemoteActorIDsOfDomainRow struct {
+	ID      int64
+	HostKey string
+}
+
+// RemoteActorIDsOfDomain returns a page of the accounts of a domain and its
+// subdomains, in the order of their host keys and then their IDs, after the
+// account whose key is after_key and ID after_id (an empty key and 0 for the
+// first page), at most limit of them, each with its host key. key_from is
+// the domain's host key, as Domain.Key makes it, and key_to the same with
 // its last dot changed to a slash, so that the range holds the domain and
-// every subdomain, and no other domain that ends in the same letters.
-func (q *Queries) RemoteActorIDsOfDomain(ctx context.Context, arg RemoteActorIDsOfDomainParams) ([]int64, error) {
+// every subdomain, and no other domain that ends in the same letters. The
+// order is the index's, so no page sorts the domain.
+func (q *Queries) RemoteActorIDsOfDomain(ctx context.Context, arg RemoteActorIDsOfDomainParams) ([]RemoteActorIDsOfDomainRow, error) {
 	rows, err := q.db.QueryContext(ctx, remoteActorIDsOfDomain,
 		arg.KeyFrom,
 		arg.KeyTo,
-		arg.After,
+		arg.AfterKey,
+		arg.AfterID,
 		arg.Max,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []int64
+	var items []RemoteActorIDsOfDomainRow
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var i RemoteActorIDsOfDomainRow
+		if err := rows.Scan(&i.ID, &i.HostKey); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

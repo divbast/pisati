@@ -160,13 +160,18 @@ UPDATE remote_actors SET used_at = max(used_at, CAST(sqlc.arg(used_at) AS INTEGE
 DELETE FROM remote_actors WHERE iri = ?;
 
 -- name: RemoteActorIDsOfDomain :many
--- RemoteActorIDsOfDomain returns the IDs of the accounts of a domain and its
--- subdomains, after the ID after, in order, at most limit of them. key_from
--- is the domain's host key, as Domain.Key makes it, and key_to the same with
+-- RemoteActorIDsOfDomain returns a page of the accounts of a domain and its
+-- subdomains, in the order of their host keys and then their IDs, after the
+-- account whose key is after_key and ID after_id (an empty key and 0 for the
+-- first page), at most limit of them, each with its host key. key_from is
+-- the domain's host key, as Domain.Key makes it, and key_to the same with
 -- its last dot changed to a slash, so that the range holds the domain and
--- every subdomain, and no other domain that ends in the same letters.
-SELECT id FROM remote_actors WHERE host_key >= sqlc.arg(key_from) AND host_key < sqlc.arg(key_to) AND id > sqlc.arg(after)
-ORDER BY id LIMIT sqlc.arg(max);
+-- every subdomain, and no other domain that ends in the same letters. The
+-- order is the index's, so no page sorts the domain.
+SELECT id, host_key FROM remote_actors
+WHERE host_key >= sqlc.arg(key_from) AND host_key < sqlc.arg(key_to)
+    AND (host_key, id) > (CAST(sqlc.arg(after_key) AS TEXT), CAST(sqlc.arg(after_id) AS INTEGER))
+ORDER BY host_key, id LIMIT sqlc.arg(max);
 
 -- name: DeleteUnusedRemoteActors :execrows
 -- DeleteUnusedRemoteActors deletes at most limit accounts no row names, a

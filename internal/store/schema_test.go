@@ -886,6 +886,8 @@ func TestFederationSchema(t *testing.T) {
 		for name, r := range map[string]row{
 			"another kind":                         out(8, "move", nil),
 			"a create with no post":                out(8, "create", row{"number": 1}),
+			"a create with no object number":       out(8, "create", row{"post_id": 1}),
+			"an update with no object number":      out(8, "update", row{"post_id": 1}),
 			"an update with no post":               out(8, "update", nil),
 			"a delete that names its post":         out(8, "delete", row{"post_id": 1, "object_iri": "https://x.example/o"}),
 			"a delete that names no object":        out(8, "delete", nil),

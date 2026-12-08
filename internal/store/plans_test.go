@@ -491,7 +491,7 @@ func TestFederationQueries(t *testing.T) {
 		if got, err := q.RemoteActorByID(t.Context(), a1); err != nil || got.UsedAt != 10 {
 			t.Errorf("used_at moved back to %d, %v", got.UsedAt, err)
 		}
-		if ids, err := q.RemoteActorIDsOfDomain(t.Context(), storedb.RemoteActorIDsOfDomainParams{KeyFrom: "example.far.", KeyTo: "example.far/", After: a1, Max: 5}); err != nil || len(ids) != 1 || ids[0] != a2 {
+		if ids, err := q.RemoteActorIDsOfDomain(t.Context(), storedb.RemoteActorIDsOfDomainParams{KeyFrom: "example.far.", KeyTo: "example.far/", AfterKey: "example.far.", AfterID: a1, Max: 5}); err != nil || len(ids) != 1 || ids[0].ID != a2 {
 			t.Errorf("RemoteActorIDsOfDomain = %v, %v; want %d", ids, err, a2)
 		}
 	})
@@ -845,11 +845,13 @@ func TestFederationQueryPlans(t *testing.T) {
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	for file, want := range map[string]map[string]string{
 		"remote.sql": {
-			"FollowersOfBlog":      "followers_by_blog (blog_id=? AND id>?)",
-			"PostByPublicID":       "sqlite_autoindex_posts_1 (public_id=?)",
-			"ReactionCounts":       "PRIMARY KEY (post_id=? AND number=?)",
-			"ReactionsFull":        "PRIMARY KEY (post_id=? AND number=? AND kind=?)",
-			"CountFollowersOfBlog": "followers_by_blog (blog_id=?)",
+			"FollowersOfBlog":         "followers_by_blog (blog_id=? AND id>?)",
+			"PostByPublicID":          "sqlite_autoindex_posts_1 (public_id=?)",
+			"ReactionCounts":          "PRIMARY KEY (post_id=? AND number=?)",
+			"ReactionsFull":           "PRIMARY KEY (post_id=? AND number=? AND kind=?)",
+			"DeleteFollowersOfDomain": "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"DeleteReactionsOfDomain": "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"CountFollowersOfBlog":    "followers_by_blog (blog_id=?)",
 		},
 		"outbox.sql": {
 			"OutboxInboxesOf":           "outbox_inboxes_by_outbox (outbox_id=? AND id>?)",
@@ -860,6 +862,7 @@ func TestFederationQueryPlans(t *testing.T) {
 			"HostsFailingSince":        "remote_hosts_by_failing",
 			"FederationDomainsOfList":  "federation_domains_by_list (list=? AND domain>?)",
 			"DeleteUnusedRemoteActors": "remote_actors_by_used (used_at<?)",
+			"RemoteActorIDsOfDomain":   "remote_actors_by_host_key (host_key>? AND host_key<?)",
 		},
 	} {
 		queries := queriesIn(t, file)
