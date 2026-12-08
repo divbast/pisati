@@ -10,48 +10,52 @@ import (
 	"github.com/divbast/pisati/internal/core/federation"
 )
 
-// federationPatterns are the paths of the federation's routes, as
-// federation names them: the site's actor and its inbox, a blog's actor,
-// inbox, collections and objects, WebFinger and NodeInfo.
-func federationPatterns() []string {
+// documentPatterns are the paths of the federation's GET routes, as
+// federation names them: the site's actor, a blog's actor, collections and
+// objects, WebFinger and NodeInfo.
+func documentPatterns() []string {
 	return []string{
-		federation.PathSiteActor, federation.PathSharedInbox, federation.PatternActor, federation.PatternInbox,
-		federation.PatternOutbox, federation.PatternFollowers, federation.PatternFollowing, federation.PatternObject,
-		federation.PathWebFinger, federation.PathNodeInfoWellKnown, federation.PathNodeInfo,
+		federation.PathSiteActor, federation.PatternActor, federation.PatternOutbox, federation.PatternFollowers,
+		federation.PatternFollowing, federation.PatternObject, federation.PathWebFinger, federation.PathNodeInfoWellKnown,
+		federation.PathNodeInfo,
 	}
 }
 
-// inboxPatterns are the paths of the two inboxes: the site's and a blog's.
+// inboxPatterns are the paths of the two inboxes, the federation's POST
+// routes: the site's and a blog's.
 func inboxPatterns() []string {
 	return []string{federation.PathSharedInbox, federation.PatternInbox}
 }
 
-// FederationPath reports whether path, a request's path, is one of the
-// federation's routes: the site's actor, the inboxes, a blog's actor, its
-// collections and its objects, WebFinger and NodeInfo. Each has a limiter
-// of its own, so serve has the page limiter skip them. A wildcard of a
-// route, such as a blog's public ID, matches any one segment that is not
-// empty; any other path, one with a segment more or less among them, is
-// not one.
-func FederationPath(path string) bool {
-	return matchesAny(path, federationPatterns())
-}
-
-// InboxPath reports whether path is one of the two inboxes, the site's
-// or a blog's, as FederationPath reads a path.
-func InboxPath(path string) bool {
-	return matchesAny(path, inboxPatterns())
+// FederationRoute reports whether r is a request one of the federation's
+// routes takes, by its method and its path as sent, escaped, as the mux
+// matches it: a GET or HEAD of the site's actor, a blog's actor, its
+// collections and its objects, WebFinger or NodeInfo, or a POST to an
+// inbox. Each has a limiter of its own, so serve has the page limiter
+// skip these, and these alone: another method to one of these paths, or a
+// GET of an inbox, meets the page limiter as any request does. A wildcard
+// of a route, such as a blog's public ID, matches any one segment that is
+// not empty.
+func FederationRoute(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		return matchesAny(r.URL.EscapedPath(), documentPatterns())
+	case http.MethodPost:
+		return ServerPost(r)
+	}
+	return false
 }
 
 // ServerPost reports whether r is a POST that other servers send, which
-// carries neither Sec-Fetch-Site nor Origin: a POST to an inbox. serve
-// gives it to httpx.CrossOrigin, which lets such a POST through.
+// carries neither Sec-Fetch-Site nor Origin: a POST to an inbox, by its
+// escaped path, as FederationRoute reads one. serve gives it to
+// httpx.CrossOrigin, which lets such a POST through.
 func ServerPost(r *http.Request) bool {
-	return r.Method == http.MethodPost && InboxPath(r.URL.Path)
+	return r.Method == http.MethodPost && matchesAny(r.URL.EscapedPath(), inboxPatterns())
 }
 
 // matchesAny reports whether path matches one of patterns, as
-// FederationPath reads them.
+// FederationRoute reads them.
 func matchesAny(path string, patterns []string) bool {
 	for _, p := range patterns {
 		if matches(path, p) {

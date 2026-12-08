@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/activitypub"
+	"github.com/divbast/pisati/internal/activitypub/httpsig"
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
@@ -44,8 +45,10 @@ func follow(t testing.TB, a *fedtest.Account, b account.PublicID) []byte {
 type inboxPost struct {
 	target string
 	body   []byte
-	// signer signs the post, when not nil, as from.
+	// signer signs the post, when not nil, as from; or forged, when its
+	// Private is not nil.
 	signer *fedtest.Account
+	forged httpsig.Key
 	// header holds headers beyond a server's, as request.header does.
 	header map[string]string
 	remote string
@@ -56,10 +59,13 @@ type inboxPost struct {
 func (p *pisati) postTo(ip inboxPost) *httptest.ResponseRecorder {
 	p.t.Helper()
 	h := map[string]string{"Sec-Fetch-Site": "", "Origin": ""}
-	if ip.signer != nil {
+	switch {
+	case ip.signer != nil:
 		h = signedBy(p.t, ip.signer, http.MethodPost, ip.target, ip.body)
-		h["Sec-Fetch-Site"], h["Origin"] = "", ""
+	case ip.forged.Private != nil:
+		h = signedByKey(p.t, ip.forged, http.MethodPost, ip.target, ip.body)
 	}
+	h["Sec-Fetch-Site"], h["Origin"] = "", ""
 	h["Content-Type"] = activitypub.ContentType
 	maps.Copy(h, ip.header)
 	return p.do(request{method: http.MethodPost, target: ip.target, body: string(ip.body), header: h, remote: ip.remote})
@@ -79,7 +85,9 @@ func TestInboxStatuses(t *testing.T) {
 	blog := w.ann.blog.PublicID
 	bob := w.verse.Account(remoteHost, "bob")
 	bob.DocumentStatus(http.StatusServiceUnavailable)
-	mallory := w.verse.Account(remoteHost, "mallory")
+	// alice's key id, with bob's key: a signature that fails. One account
+	// fewer to make keeps the test fast, as a key takes a while to make.
+	forged := httpsig.Key{ID: w.alice.KeyID(), Private: bob.Key().Private}
 	big := append(follow(t, w.alice, blog), strings.Repeat(" ", 256<<10)...)
 	for _, target := range []string{"/inbox", actorPath(blog) + "/inbox"} {
 		for _, tc := range []struct {
@@ -94,7 +102,11 @@ func TestInboxStatuses(t *testing.T) {
 			{"a body that is not JSON", inboxPost{body: []byte("this is not JSON"), signer: w.alice}, http.StatusBadRequest},
 			{"a blocked server's follow", inboxPost{body: follow(t, w.eve(), blog), signer: w.eve()}, http.StatusForbidden},
 			{"an unsigned follow", inboxPost{body: follow(t, w.alice, blog)}, http.StatusUnauthorized},
-			{"alice's follow signed by mallory", inboxPost{body: follow(t, w.alice, blog), signer: mallory}, http.StatusUnauthorized},
+			{
+				"alice's follow with a signature that fails",
+				inboxPost{body: follow(t, w.alice, blog), forged: forged},
+				http.StatusUnauthorized,
+			},
 			{"a key that cannot be fetched", inboxPost{body: follow(t, bob, blog), signer: bob}, http.StatusServiceUnavailable},
 			{"257 KiB", inboxPost{body: big, signer: w.alice}, http.StatusRequestEntityTooLarge},
 		} {
@@ -261,8 +273,18 @@ func TestFederationLimitersRefuse(t *testing.T) {
 		post := func(a *fedtest.Account, remote string) *httptest.ResponseRecorder {
 			return w.postTo(inboxPost{target: "/inbox", body: follow(t, a, blog), signer: a, remote: remote})
 		}
+		// Posts whose signatures name alice's key but fail, from one
+		// address, cost that address alone, never her server's bucket.
+		forged := httpsig.Key{ID: w.alice.KeyID(), Private: carol.Key().Private}
+		for i := range 3 {
+			r := w.postTo(inboxPost{target: "/inbox", body: follow(t, w.alice, blog), forged: forged, remote: third})
+			if r.Code != http.StatusUnauthorized {
+				t.Errorf("forged post %d = %d, want 401", i+1, r.Code)
+			}
+		}
 		wantRefused(t, "alice's post", post(w.alice, here), false)
 		wantRefused(t, "carol's post, from her server, from another address", post(carol, there), true)
+		wantRefused(t, "alice's next post", post(w.alice, here), true)
 		wantRefused(t, "a post from another server", post(w.eve(), there), false)
 		wantRefused(t, "an unsigned post", w.postTo(inboxPost{target: "/inbox", body: follow(t, carol, blog), remote: third}),
 			false)

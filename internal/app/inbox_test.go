@@ -124,7 +124,7 @@ func inboxRequest(t *testing.T, path string, b []byte, signer *fedtest.Account) 
 // receive gives the inbox r, carrying b, and returns its answer.
 func (w *inboxWorld) receive(t *testing.T, r *http.Request, b []byte) app.InboxAnswer {
 	t.Helper()
-	got, err := w.inbox.Receive(t.Context(), r, b)
+	got, err := w.inbox.Receive(t.Context(), r, b, nil)
 	if err != nil {
 		t.Fatalf("Receive: %v", err)
 	}
@@ -367,7 +367,7 @@ func TestInboxBoundsBeforeParsing(t *testing.T) {
 			if tc.contentType != "" {
 				r.Header.Set("Content-Type", tc.contentType)
 			}
-			got, err := w.inbox.Receive(t.Context(), r, b)
+			got, err := w.inbox.Receive(t.Context(), r, b, nil)
 			if err != nil {
 				t.Fatalf("Receive: %v", err)
 			}

@@ -109,11 +109,17 @@ func objectPath(b, post account.PublicID) string {
 // Digest a body does.
 func signedBy(t testing.TB, a *fedtest.Account, method, target string, body []byte) map[string]string {
 	t.Helper()
+	return signedByKey(t, a.Key(), method, target, body)
+}
+
+// signedByKey is signedBy, with the key k.
+func signedByKey(t testing.TB, k httpsig.Key, method, target string, body []byte) map[string]string {
+	t.Helper()
 	r, err := http.NewRequestWithContext(t.Context(), method, origin+target, bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := httpsig.SignCavage(r, body, a.Key(), time.Now()); err != nil {
+	if err := httpsig.SignCavage(r, body, k, time.Now()); err != nil {
 		t.Fatalf("SignCavage: %v", err)
 	}
 	h := map[string]string{}
@@ -197,10 +203,11 @@ func docID(t *testing.T, r *httptest.ResponseRecorder) string {
 	return doc.ID
 }
 
-// TestFederationPath: the paths of the federation's routes, and no
-// other, are the federation's; the inboxes alone are the inboxes; and a
-// POST to an inbox alone is a server's post.
-func TestFederationPath(t *testing.T) {
+// TestFederationRoute: the requests the federation's routes take, by
+// method and escaped path, and no other, are the federation's: a GET or
+// HEAD of a document, WebFinger or NodeInfo, and a POST to an inbox; and
+// a POST to an inbox alone is a server's post.
+func TestFederationRoute(t *testing.T) {
 	t.Parallel()
 
 	id := newPublicID(t).String()
@@ -235,15 +242,21 @@ func TestFederationPath(t *testing.T) {
 		{"/nodeinfo/2.0", false, false},
 		{"/ann/inbox", false, false},
 		{"/login", false, false},
+		{"/users/a%2Finbox", true, false},
+		{"/users/" + id + "/posts/a%2Fb/1", true, false},
 	} {
-		if got := web.FederationPath(tc.path); got != tc.fed {
-			t.Errorf("FederationPath(%q) = %v, want %v", tc.path, got, tc.fed)
-		}
-		if got := web.InboxPath(tc.path); got != tc.isInbox {
-			t.Errorf("InboxPath(%q) = %v, want %v", tc.path, got, tc.isInbox)
-		}
-		for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodPut} {
+		for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete} {
 			r := httptest.NewRequestWithContext(t.Context(), method, tc.path, nil)
+			got, want := web.FederationRoute(r), false
+			switch method {
+			case http.MethodPost:
+				want = tc.isInbox
+			case http.MethodGet, http.MethodHead:
+				want = tc.fed && !tc.isInbox
+			}
+			if got != want {
+				t.Errorf("FederationRoute(%s %s) = %v, want %v", method, tc.path, got, want)
+			}
 			if got, want := web.ServerPost(r), tc.isInbox && method == http.MethodPost; got != want {
 				t.Errorf("ServerPost(%s %s) = %v, want %v", method, tc.path, got, want)
 			}
@@ -279,8 +292,7 @@ func TestSiteActorIsUnsigned(t *testing.T) {
 // TestDocumentsNeedASignature: a blog's actor, collections and objects
 // are served only to a request signed by a server the site admits, by
 // the path alone, kept by no cache: unsigned, the same 404 as a blog
-// that is not there; a signature that fails, 401; a blocked server, 403;
-// a key that cannot be fetched now, 503 with Retry-After.
+// that is not there; a signature that fails, 401; a blocked server, 403.
 func TestDocumentsNeedASignature(t *testing.T) {
 	t.Parallel()
 
@@ -310,9 +322,19 @@ func TestDocumentsNeedASignature(t *testing.T) {
 		wantDocumentAnswer(t, "a signature of another path, "+target, w.do(request{target: target, header: forged}),
 			http.StatusUnauthorized)
 	}
+}
+
+// TestUnfetchableKeyIs503: a request for a document signed by a key that
+// cannot be fetched now is 503, with Retry-After, kept by no cache. It is
+// a test apart from TestDocumentsNeedASignature, as each account's key
+// takes a while to make.
+func TestUnfetchableKeyIs503(t *testing.T) {
+	t.Parallel()
+
+	w := newFedWorld(t, options{})
 	bob := w.verse.Account(remoteHost, "bob")
 	bob.DocumentStatus(http.StatusServiceUnavailable)
-	r := w.get(actor, apAccept, bob)
+	r := w.get(actorPath(w.ann.blog.PublicID), apAccept, bob)
 	wantDocumentAnswer(t, "a key that cannot be fetched", r, http.StatusServiceUnavailable)
 	if s, err := strconv.Atoi(r.Header().Get("Retry-After")); err != nil || s <= 0 {
 		t.Errorf("a key that cannot be fetched: Retry-After %q, want whole seconds", r.Header().Get("Retry-After"))
@@ -364,18 +386,32 @@ func TestDepartedIs410(t *testing.T) {
 	w := newFedWorld(t, options{})
 	gone := newPublicID(t)
 	w.exec(`INSERT INTO local_actors (public_id, made_at, departed_at) VALUES (?, 1, 2)`, gone.String())
+	want410 := func(what string, r *httptest.ResponseRecorder) {
+		t.Helper()
+		if r.Code != http.StatusGone || r.Body.Len() != 0 {
+			t.Errorf("%s = %d %q, want 410 with no body", what, r.Code, r.Body)
+		}
+		if cc := r.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Errorf("%s: Cache-Control %q, want no-store", what, cc)
+		}
+		if v := r.Header().Get("Vary"); v != documentVary {
+			t.Errorf("%s: Vary %q, want %q", what, v, documentVary)
+		}
+	}
 	for _, target := range []string{
 		actorPath(gone), actorPath(gone) + "/outbox", actorPath(gone) + "/followers", actorPath(gone) + "/following",
+		objectPath(gone, w.post),
 	} {
 		for _, accept := range []string{apAccept, htmlAccept} {
 			for _, signer := range []*fedtest.Account{nil, w.alice} {
-				r := w.get(target, accept, signer)
-				if r.Code != http.StatusGone || r.Body.Len() != 0 {
-					t.Errorf("GET %s, Accept %q, signed %v = %d %q, want 410 with no body", target, accept, signer != nil, r.Code,
-						r.Body)
-				}
+				want410("GET "+target+", Accept "+accept+", signed "+strconv.FormatBool(signer != nil),
+					w.get(target, accept, signer))
 			}
 		}
+	}
+	for _, signer := range []*fedtest.Account{nil, w.alice} {
+		want410("a follow posted to the departed actor's inbox, signed "+strconv.FormatBool(signer != nil),
+			w.postTo(inboxPost{target: actorPath(gone) + "/inbox", body: follow(t, w.alice, gone), signer: signer}))
 	}
 	w.federate(sitecfg.Off)
 	wantMissingRoute(t, "a departed actor, federation off", w.get(actorPath(gone), apAccept, nil))

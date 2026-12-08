@@ -782,10 +782,14 @@ func addPostWorkers(workers *river.Workers, db *store.Store, renderer *app.Rende
 // which registers the workers that fan activities out, deliver them and
 // announce the actors, before a jobs Client is made.
 type senders struct {
-	hasher   *app.Hasher
-	unlocks  *app.Unlocks
-	reading  *app.Reading
-	fed      *app.Federation
+	hasher  *app.Hasher
+	unlocks *app.Unlocks
+	reading *app.Reading
+	fed     *app.Federation
+	// fetcher is the one Fetcher of the process, which the lookup of
+	// mentions and serve's verifier of signatures share, so that its bound
+	// on the fetches that run at once holds for them all.
+	fetcher  *app.Fetcher
 	register func(*river.Workers) error
 }
 
@@ -824,13 +828,17 @@ func newSenders(ctx context.Context, db *store.Store, keyring *crypto.Keyring, r
 	if err != nil {
 		return senders{}, err
 	}
-	// They send nothing while federation is off: every delivery is
-	// dropped as it runs.
-	register, err := newDeliveryWorkers(db, fed, reading, renderer, cfg, h, log)
+	fetcher, err := newFetcher(db, fed, h)
 	if err != nil {
 		return senders{}, err
 	}
-	return senders{hasher: hasher, unlocks: unlocks, reading: reading, fed: fed, register: register}, nil
+	// They send nothing while federation is off: every delivery is
+	// dropped as it runs.
+	register, err := newDeliveryWorkers(db, fed, reading, renderer, fetcher, cfg, h, log)
+	if err != nil {
+		return senders{}, err
+	}
+	return senders{hasher: hasher, unlocks: unlocks, reading: reading, fed: fed, fetcher: fetcher, register: register}, nil
 }
 
 // newUnlocks returns the unlocks of the password blogs in db, their

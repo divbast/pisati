@@ -23,8 +23,9 @@ import (
 // InboxAnswer is how the inbox answers an activity another server
 // posted. The web gives each its status: InboxAccepted 202 with an empty
 // body, InboxUnsupported 415, InboxMalformed 400, InboxForbidden 403,
-// InboxUnauthorized 401, InboxUnavailable 503 with Retry-After, and
-// InboxMissing the answer of a route that is not there. A body past the
+// InboxUnauthorized 401, InboxUnavailable 503 with Retry-After,
+// InboxTooMany 429 with Retry-After, and InboxMissing the answer of a
+// route that is not there. A body past the
 // limit is the route's to refuse, before Receive.
 //
 //sumtype:decl
@@ -62,6 +63,20 @@ type InboxUnavailable struct {
 // as one to a route that is not there.
 type InboxMissing struct{}
 
+// InboxTooMany is an activity, signed by a key that verified, from a
+// server that has sent more than its limit allows. RetryAfter is when to
+// try again. Nothing of it was carried out.
+type InboxTooMany struct {
+	RetryAfter time.Duration
+}
+
+// HostAdmit says whether the server at host, whose key verified a
+// signature, may have one more activity taken now; when not, it returns
+// how long to wait. Receive asks it only once a signature verified, so
+// that a request whose signature fails, or names another server's key,
+// never spends that server's limit.
+type HostAdmit func(host string) (wait time.Duration, ok bool)
+
 func (InboxAccepted) inboxAnswer()     {}
 func (InboxUnsupported) inboxAnswer()  {}
 func (InboxMalformed) inboxAnswer()    {}
@@ -69,6 +84,7 @@ func (InboxForbidden) inboxAnswer()    {}
 func (InboxUnauthorized) inboxAnswer() {}
 func (InboxUnavailable) inboxAnswer()  {}
 func (InboxMissing) inboxAnswer()      {}
+func (InboxTooMany) inboxAnswer()      {}
 
 // InboxDeps is what NewInbox builds an Inbox from, each required: the
 // store its transactions run in; the site's Federation, whose settings and
@@ -162,11 +178,13 @@ func NewInbox(deps InboxDeps) (*Inbox, error) {
 //     actor. A key whose address answers 410 is an account that is gone:
 //     its Delete of itself is carried out, and anything else from it
 //     dropped;
+//   - the server of the key that verified, admitted by admit, which a nil
+//     admit always does: InboxTooMany when it is not;
 //   - federation's decision, carried out in one transaction.
 //
 // Every activity it takes, carried out or dropped, is InboxAccepted. An
 // error is the server's fault, never the sender's.
-func (in *Inbox) Receive(ctx context.Context, r *http.Request, body []byte) (InboxAnswer, error) {
+func (in *Inbox) Receive(ctx context.Context, r *http.Request, body []byte, admit HostAdmit) (InboxAnswer, error) {
 	if in == nil || in.clock == nil {
 		return nil, errors.New("app.Inbox was used without app.NewInbox, " + bug)
 	}
@@ -234,6 +252,12 @@ func (in *Inbox) Receive(ctx context.Context, r *http.Request, body []byte) (Inb
 	if verified.Actor.IRI != act.Actor {
 		in.log.DebugContext(ctx, "an activity's actor is not the account that signed it", "host", host)
 		return InboxUnauthorized{}, nil
+	}
+	if admit != nil {
+		if wait, ok := admit(host); !ok {
+			in.log.DebugContext(ctx, "a server sent more activities than its limit allows", "host", host)
+			return InboxTooMany{RetryAfter: wait}, nil
+		}
 	}
 	return InboxAccepted{}, in.carryOut(ctx, received{act: *act, actor: verified.Actor.ID, host: host, known: known}, intent)
 }

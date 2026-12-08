@@ -138,7 +138,9 @@ func TestInboxStatusesThroughServe(t *testing.T) {
 // TestFederationRoutesSkipThePageLimiter: pisati serve's posts to the
 // inboxes spend from the inboxes' limiter alone: 200 of them from one
 // address pass, past the page limiter's 40, the next ones are refused, by
-// the inbox limiter, and a page after them is not.
+// the inbox limiter, and a page after them is not. A request to a
+// federation path that no federation route takes, by its method, spends
+// from the page limiter: a GET of an inbox, a PUT of an actor.
 func TestFederationRoutesSkipThePageLimiter(t *testing.T) {
 	testtier.Slow(t)
 	s := httpsSite(t)
@@ -167,5 +169,33 @@ func TestFederationRoutesSkipThePageLimiter(t *testing.T) {
 	status, _ := get(t, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/no/such/page", s.public))
 	if status == http.StatusTooManyRequests {
 		t.Error("a page after the posts to the inbox was refused, 429, want the page limiter unspent by them")
+	}
+	// A GET of an inbox, which no federation route takes, spends from the
+	// page limiter: its burst of 40 runs out.
+	refused = false
+	for range 50 {
+		if status, _ := get(t, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/inbox", s.public)); status == http.StatusTooManyRequests {
+			refused = true
+			break
+		}
+	}
+	if !refused {
+		t.Error("50 GETs of the inbox passed, want the page limiter to refuse some")
+	}
+	// Same-origin, so that the cross-origin check lets it on.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, fmt.Sprintf("http://127.0.0.1:%d/actor", s.public), http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("a PUT of the site's actor, once the page limiter ran out = %d, want 429", resp.StatusCode)
 	}
 }

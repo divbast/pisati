@@ -9,7 +9,6 @@ import (
 	"net/http"
 
 	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/httpx"
 )
@@ -25,16 +24,16 @@ func inboxBodyLimit() httpx.ByteLimit {
 // decides what is done with it, so a blog that is hidden, missing or
 // public takes the same path to the same answer. Route has refused a body
 // past inboxBodyLimit, 413, and the inbox limiter a client past its
-// limit, before it runs. A request whose signature names a key on a
-// server spends from that server's host's bucket of the host limiter,
-// and is refused, 429, past it, before its body is read; one with no
-// signature that can be read spends from none, and the inbox refuses it.
-// Then app.Inbox.Receive answers it, each answer by its status:
+// limit, by its address, before it runs. The inbox of a blog whose actor
+// departed answers 410 with no body, as every address of that actor
+// does. Then app.Inbox.Receive answers it, each answer by its status:
 // accepted, 202 with no body; a Content-Type that is not an ActivityPub
 // one, 415; a body that is not a document, 400; a server not admitted,
 // 403; a signature that does not pass, 401; a key that cannot be fetched
-// now, 503 with Retry-After; and federation off, as a route that is not
-// there.
+// now, 503 with Retry-After; a server past its limit, 429; and federation
+// off, as a route that is not there. Only an activity whose signature
+// verified spends from the limit of its key's server, the host limiter,
+// so that no one can spend another server's limit by naming its key.
 func (s *Site) inboxPost(w http.ResponseWriter, r *http.Request) {
 	// No answer of an inbox runs a script: none has a body but the 404
 	// page, which runs none.
@@ -43,11 +42,8 @@ func (s *Site) inboxPost(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	if host, ok := signingHost(r); ok {
-		if wait, admitted := s.inboxHosts.AdmitKey(host); !admitted {
-			httpx.RefuseTooMany(w, r, wait, s)
-			return
-		}
+	if blog := r.PathValue("blog"); blog != "" && s.departed(w, r, blogOf(r)) {
+		return
 	}
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -58,7 +54,7 @@ func (s *Site) inboxPost(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	answer, err := s.inbox.Receive(r.Context(), r, body)
+	answer, err := s.inbox.Receive(r.Context(), r, body, s.inboxHosts.AdmitKey)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -77,26 +73,11 @@ func (s *Site) inboxPost(w http.ResponseWriter, r *http.Request) {
 	case app.InboxUnavailable:
 		w.Header().Set("Retry-After", retryAfter(a.RetryAfter))
 		w.WriteHeader(http.StatusServiceUnavailable)
+	case app.InboxTooMany:
+		httpx.RefuseTooMany(w, r, a.RetryAfter, s)
 	case app.InboxMissing:
 		s.notFound(w, r)
 	default:
 		s.serverError(w, r, errors.New("the inbox gave an answer web does not know, which is a bug in Pisati"))
 	}
-}
-
-// signingHost returns the host of the server whose key signed r, in lower
-// case, as the signature names the key, and true; or false when r carries
-// no signature that can be read, or one whose key is not at an https
-// address. It reads the signature's header fields alone, and trusts
-// nothing of them: the inbox checks the signature.
-func signingHost(r *http.Request) (string, bool) {
-	sig, err := httpsig.Parse(httpsig.Request{Method: r.Method, Header: r.Header})
-	if err != nil {
-		return "", false
-	}
-	key, err := activitypub.ParseIRI(sig.KeyID())
-	if err != nil {
-		return "", false
-	}
-	return key.Host(), true
 }

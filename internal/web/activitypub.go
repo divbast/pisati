@@ -36,7 +36,7 @@ const noDocument = "{}"
 // WebFinger and NodeInfo. Each is anyone's, as other servers ask for
 // them, none is cross-origin isolated, and each passes a limiter of its
 // own in place of the page limiter, which serve has skip them
-// (FederationPath). What a cache may keep of each answer is its handler's
+// (FederationRoute). What a cache may keep of each answer is its handler's
 // to mark. Each serves the path alone: no query changes what it answers.
 func (s *Site) federationRoutes(mux *http.ServeMux) {
 	documents := map[string]http.HandlerFunc{
@@ -113,12 +113,11 @@ func (s *Site) siteActor(w http.ResponseWriter, r *http.Request) {
 // serveAPDocument serves it.
 type docAddress struct {
 	// actor is the blog page of the blog whose actor the address is, or
-	// is one of the collections of: the page a browser is sent to, and
-	// whether there is one, or *app.Gone for an actor that departed. Nil
-	// for a post's object.
+	// whose collection or object it is: the page a browser is sent to, and
+	// whether there is one, or *app.Gone for an actor that departed.
 	actor func(context.Context) (string, bool, error)
-	// page is the page a browser is sent to, and whether there is one,
-	// for an address whose actor is nil.
+	// page, when not nil, is the page a browser is sent to in place of
+	// actor's, and whether there is one: a post's, for its object.
 	page func(context.Context) (string, bool, error)
 	// browsed is whether a browser is sent to the page, as it is for an
 	// actor and an object, and not for a collection.
@@ -131,7 +130,8 @@ type docAddress struct {
 // serveAPDocument answers r at the address a, in this order, as every
 // address of a blog's or a post's answers:
 //   - federation off: the 404 page, as any route that is not there;
-//   - a departed actor, or one of its collections: 410 with no body;
+//   - a departed actor, or one of its collections or objects: 410 with no
+//     body;
 //   - a request that does not ask for a document: 303 to the page of a
 //     blog on the fediverse or of a post it serves, at its actor's or
 //     object's address, and the 404 page for anything else;
@@ -244,9 +244,25 @@ func (s *Site) signatureRefused(w http.ResponseWriter, r *http.Request, err erro
 	writeDocument(w, status, []byte(noDocument))
 }
 
+// departed reports whether the actor of the blog b departed, and then
+// answers r as every address of a departed actor answers: 410 with no
+// body, with documentVary, kept by no cache. It answers an error it
+// meets as documentFailed does, and reports true. A blog that is hidden,
+// missing or public reads the same and reports false.
+func (s *Site) departed(w http.ResponseWriter, r *http.Request, b account.PublicID) bool {
+	_, _, err := s.docs.BlogPage(r.Context(), b)
+	if err == nil {
+		return false
+	}
+	documentHeaders(w, r)
+	s.documentFailed(w, r, err)
+	return true
+}
+
 // documentFailed answers r, at an ActivityPub address, for err: 410 with
-// no body for a departed actor, 404 with noDocument for a document not
-// served, and the server's fault for any other.
+// no body for a departed actor, which the cache policy marks no-store as
+// every status but a page's 200, 304 and 404; 404 with noDocument for a
+// document not served; and the server's fault for any other.
 func (s *Site) documentFailed(w http.ResponseWriter, r *http.Request, err error) {
 	if _, gone := errors.AsType[*app.Gone](err); gone {
 		w.WriteHeader(http.StatusGone)
@@ -326,6 +342,9 @@ func (s *Site) postObject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.serveAPDocument(w, r, docAddress{
+		// The blog's actor first, as the object of a departed actor is gone
+		// with it.
+		actor:   func(ctx context.Context) (string, bool, error) { return s.docs.BlogPage(ctx, ref.Blog) },
 		page:    func(ctx context.Context) (string, bool, error) { return s.docs.PostPage(ctx, ref) },
 		browsed: true,
 		doc:     func(ctx context.Context) ([]byte, error) { return s.docs.Object(ctx, ref) },

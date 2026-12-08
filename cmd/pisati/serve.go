@@ -645,7 +645,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	fedUses, err := newFederationUseCases(st.db, fed, reading, queue, cfg, h, log)
+	fedUses, err := newFederationUseCases(st.db, fed, reading, snd.fetcher, queue, cfg, h, log)
 	if err != nil {
 		return nil, err
 	}
@@ -872,31 +872,18 @@ type federationUseCases struct {
 
 // newFederationUseCases returns the use cases the federation's routes
 // serve from fed and reading: the documents; the verifier of signatures,
-// which fetches keys through clients of its own, made from
-// app.DocumentOptions and app.WebFingerOptions; and the inbox, which
+// which fetches keys with fetcher, the process's one; and the inbox, which
 // queues what it sends with queue. A site whose address is not https at
 // a host name can never turn federation on, so it gets no inbox, and its
 // inboxes answer as routes that are not there.
-func newFederationUseCases(db *store.Store, fed *app.Federation, reading *app.Reading, queue app.Jobs, cfg config.Config,
-	h Host, log *slog.Logger,
+func newFederationUseCases(db *store.Store, fed *app.Federation, reading *app.Reading, fetcher *app.Fetcher, queue app.Jobs,
+	cfg config.Config, h Host, log *slog.Logger,
 ) (federationUseCases, error) {
 	base := cfg.Server.BaseURL
 	docs, err := app.NewFedDocs(app.FedDocsDeps{
 		Store: db, Federation: fed, Reading: reading, Base: base, Mode: cfg.Site.Mode, Clock: h.Clock,
 		Version: version, ReadTheRest: msg.FeedReadTheRest(msg.English),
 	})
-	if err != nil {
-		return federationUseCases{}, err
-	}
-	documents, err := outbound.New(app.DocumentOptions())
-	if err != nil {
-		return federationUseCases{}, explain.Wrap(err, "Pisati cannot make the client that fetches keys, which is a bug in Pisati")
-	}
-	finger, err := outbound.New(app.WebFingerOptions())
-	if err != nil {
-		return federationUseCases{}, explain.Wrap(err, "Pisati cannot make the client that looks accounts up, which is a bug in Pisati")
-	}
-	fetcher, err := app.NewFetcher(app.FetcherDeps{Docs: documents, WebFinger: finger, Store: db, Federation: fed, Clock: h.Clock})
 	if err != nil {
 		return federationUseCases{}, err
 	}
@@ -968,7 +955,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		// Other servers post to the inboxes with neither Sec-Fetch-Site nor
 		// Origin, and the federation's routes have limiters of their own.
 		httpx.CrossOrigin(base, site, web.ServerPost),
-		pages.MiddlewareSkipping(clientIP, site, func(r *http.Request) bool { return web.FederationPath(r.URL.Path) }),
+		pages.MiddlewareSkipping(clientIP, site, web.FederationRoute),
 		web.SessionMiddleware(uc.sessions, uc.badCookies, log),
 	), nil
 }
@@ -1267,12 +1254,11 @@ func newProvider(ctx context.Context, cfg config.Config, secret config.Secret, u
 // deliver activities: the fan-out, which builds each activity's body with
 // the documents of fed and reading, and the delivery, which sends through
 // a client of its own, made from app.DeliveryOptions; and, with a
-// renderer, the lookup of a post's mentions, which fetches through
-// clients of its own, made from app.DocumentOptions and
-// app.WebFingerOptions, and draws the post again with renderer. A nil
+// renderer, the lookup of a post's mentions, which fetches with fetcher,
+// the process's one, and draws the post again with renderer. A nil
 // renderer leaves the lookup out, for a command that changes no post.
 func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Reading, renderer *app.Renderer,
-	cfg config.Config, h Host, log *slog.Logger,
+	fetcher *app.Fetcher, cfg config.Config, h Host, log *slog.Logger,
 ) (func(*river.Workers) error, error) {
 	docs, err := app.NewFedDocs(app.FedDocsDeps{
 		Store: db, Federation: fed, Reading: reading, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode, Clock: h.Clock,
@@ -1301,7 +1287,7 @@ func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Readi
 	}
 	var resolve *app.ResolveMentionsWorker
 	if renderer != nil {
-		if resolve, err = newResolveWorker(db, fed, renderer, cfg, h); err != nil {
+		if resolve, err = newResolveWorker(db, fetcher, renderer, cfg, h); err != nil {
 			return nil, err
 		}
 	}
@@ -1320,12 +1306,10 @@ func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Readi
 	}, nil
 }
 
-// newResolveWorker returns the worker that looks up a post's mentions,
-// fetching through clients made from app.DocumentOptions and
-// app.WebFingerOptions, as fed's settings and lists allow, and drawing the
-// post again with renderer.
-func newResolveWorker(db *store.Store, fed *app.Federation, renderer *app.Renderer, cfg config.Config, h Host,
-) (*app.ResolveMentionsWorker, error) {
+// newFetcher returns the process's one Fetcher, which fetches through
+// clients made from app.DocumentOptions and app.WebFingerOptions, as fed's
+// settings and lists allow.
+func newFetcher(db *store.Store, fed *app.Federation, h Host) (*app.Fetcher, error) {
 	docs, err := outbound.New(app.DocumentOptions())
 	if err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot make the client that fetches documents, which is a bug in Pisati")
@@ -1334,10 +1318,13 @@ func newResolveWorker(db *store.Store, fed *app.Federation, renderer *app.Render
 	if err != nil {
 		return nil, explain.Wrap(err, "Pisati cannot make the client that looks accounts up, which is a bug in Pisati")
 	}
-	fetcher, err := app.NewFetcher(app.FetcherDeps{Docs: docs, WebFinger: finger, Store: db, Federation: fed, Clock: h.Clock})
-	if err != nil {
-		return nil, err
-	}
+	return app.NewFetcher(app.FetcherDeps{Docs: docs, WebFinger: finger, Store: db, Federation: fed, Clock: h.Clock})
+}
+
+// newResolveWorker returns the worker that looks up a post's mentions,
+// fetching with fetcher, and drawing the post again with renderer.
+func newResolveWorker(db *store.Store, fetcher *app.Fetcher, renderer *app.Renderer, cfg config.Config, h Host,
+) (*app.ResolveMentionsWorker, error) {
 	return app.NewResolveMentionsWorker(app.ResolveMentionsDeps{
 		Store: db, Fetcher: fetcher, Renderer: renderer, Base: cfg.Server.BaseURL, Jobs: jobs.Running{}, Clock: h.Clock,
 	})

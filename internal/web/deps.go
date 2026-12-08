@@ -129,7 +129,7 @@ type Deps struct {
 // the reader's and the writer's, which share it.
 //
 // The federation's routes have limiters of their own, in place of the
-// page limiter, which serve has skip them (FederationPath): Inbox, with
+// page limiter, which serve has skip them (FederationRoute): Inbox, with
 // httpx.InboxLimiterOptions, the posts to the two inboxes by address, and
 // InboxHost, with httpx.InboxHostLimiterOptions, the same posts by the
 // host of the server whose key signed them; Documents, with
