@@ -25,6 +25,7 @@ import (
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/fedtest"
 	"github.com/divbast/pisati/internal/outbound"
+	"github.com/divbast/pisati/internal/store/storedb"
 	"github.com/divbast/pisati/internal/testtier"
 )
 
@@ -703,8 +704,17 @@ func TestLikeAndUndoChangeTheCount(t *testing.T) {
 	step("a like again", alice, w.act(alice, "Like", w.object(t)), 1, true)
 	step("an undo with no ID", alice, w.act(alice, "Undo", map[string]any{"type": "Like", "actor": alice.ID(), "object": w.object(t)}),
 		0, true)
-	if n := w.count(t, `SELECT count(*) FROM reactions WHERE kind = 'like'`); n != 0 {
-		t.Errorf("%d likes held, want none", n)
+	// An undo may name what it undoes by its ID alone, with nothing
+	// embedded: a like's or a boost's, as a follow's.
+	like = w.act(alice, "Like", w.object(t))
+	step("a like once more", alice, like, 1, true)
+	step("bob's undo of alice's like by its ID alone", bob, w.act(bob, "Undo", like["id"]), 1, false)
+	step("an undo naming the like by its ID alone", alice, w.act(alice, "Undo", like["id"]), 0, true)
+	boost := w.act(alice, "Announce", w.object(t))
+	step("a boost", alice, boost, 1, true)
+	step("an undo naming the boost by its ID alone", alice, w.act(alice, "Undo", boost["id"]), 0, true)
+	if n := w.count(t, `SELECT count(*) FROM reactions`); n != 0 {
+		t.Errorf("%d likes and boosts held, want none", n)
 	}
 }
 
@@ -827,9 +837,24 @@ func TestQuoteRequestIsRejected(t *testing.T) {
 	alice := w.verse.Account("social.example", "alice")
 	quote := w.act(alice, "QuoteRequest", w.object(t))
 	wantAnswer(t, "the quote request", w.send(t, alice, quote), app.InboxAccepted{})
-	_, actor, gotQuote, gotBy := w.outboxOf(t, app.OutboxReject)
-	if actor != w.actor || gotQuote != quote["id"] || gotBy != alice.ID() {
-		t.Errorf("the reject is from actor %d of %q by %q, want ann's blog's of alice's request", actor, gotQuote, gotBy)
+	if n := w.count(t, `SELECT count(*) FROM outbox`); n != 1 {
+		t.Fatalf("%d outbox rows, want the one reject", n)
+	}
+	ctx := t.Context()
+	row := must[storedb.Outbox](t)(w.s.Queries().OutboxByID(ctx, int64(w.count(t, `SELECT id FROM outbox`))))
+	if row.ActorID != w.actor {
+		t.Errorf("the reject is from actor %d, want ann's blog's, %d", row.ActorID, w.actor)
+	}
+	// The Reject embeds the request itself, so that no server reads it as
+	// the Reject of a follow.
+	b := fedDoc(t, must[[]byte](t)(w.docs.Body(ctx, row, time.Now())))
+	if fedMember(b, "type") != "Reject" || fedMember(b, "actor") != w.blogActor() ||
+		fedMember(b, "object", "type") != "QuoteRequest" || fedMember(b, "object", "id") != quote["id"] ||
+		fedMember(b, "object", "actor") != alice.ID() || fedMember(b, "object", "object") != w.object(t) {
+		t.Errorf("the reject = %v, want ann's blog's Reject embedding alice's QuoteRequest of the post", b)
+	}
+	if to := fedList(b, "to"); len(to) != 1 || to[0] != alice.ID() {
+		t.Errorf("the reject is addressed to %v, want alice alone", to)
 	}
 }
 

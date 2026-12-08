@@ -126,22 +126,45 @@ func Reject(actor string, follow activitypub.Activity) (activitypub.Activity, er
 	return answer(activitypub.Reject, ids().RejectID(actor, follow.ID.String()), actor, follow)
 }
 
+// RejectQuote returns actor's Reject of request, a QuoteRequest of one of
+// its posts, with the request embedded, so that the receiver reads it as
+// the refusal of a quote and never of a follow, addressed to the
+// requester alone. Its ID is made from the request's, as Reject's is from
+// the follow's. It returns ErrInput for an activity that is not a
+// QuoteRequest, or has no ID, actor or object, and ErrAddress for an actor
+// that is not an IRI.
+func RejectQuote(actor string, request activitypub.Activity) (activitypub.Activity, error) {
+	if request.Type != activitypub.QuoteRequest || request.Object == nil {
+		return activitypub.Activity{}, missing("only a QuoteRequest with its ID, actor and object is rejected")
+	}
+	return embedAnswer(activitypub.Reject, ids().RejectID(actor, request.ID.String()), actor, request)
+}
+
 // answer returns the Accept or the Reject of follow.
 func answer(typ activitypub.ActivityType, id, actor string, follow activitypub.Activity) (activitypub.Activity, error) {
-	if follow.Type != activitypub.Follow || follow.ID.IsZero() || follow.Actor.IsZero() {
+	if follow.Type != activitypub.Follow {
 		return activitypub.Activity{}, missing("only a Follow with its ID and actor is answered")
 	}
-	embedded := follow
-	embedded.To = slices.Clone(follow.To)
-	embedded.CC = slices.Clone(follow.CC)
-	embedded.Objects = slices.Clone(follow.Objects)
+	return embedAnswer(typ, id, actor, follow)
+}
+
+// embedAnswer returns actor's answer typ, with the ID id, to the activity
+// asked, which it embeds, addressed to asked's actor alone.
+func embedAnswer(typ activitypub.ActivityType, id, actor string, asked activitypub.Activity) (activitypub.Activity, error) {
+	if asked.ID.IsZero() || asked.Actor.IsZero() {
+		return activitypub.Activity{}, missing("only an activity with its ID and actor is answered")
+	}
+	embedded := asked
+	embedded.To = slices.Clone(asked.To)
+	embedded.CC = slices.Clone(asked.CC)
+	embedded.Objects = slices.Clone(asked.Objects)
 	var p iris
 	act := activitypub.Activity{
 		ID:     p.parse("the activity", id),
 		Type:   typ,
 		Actor:  p.parse("the actor", actor),
 		Object: activitypub.Embedded{Doc: &embedded},
-		To:     []activitypub.IRI{follow.Actor},
+		To:     []activitypub.IRI{asked.Actor},
 	}
 	if p.err != nil {
 		return activitypub.Activity{}, p.err

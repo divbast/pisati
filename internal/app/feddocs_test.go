@@ -706,8 +706,9 @@ func outboxRow(actor int64, kind app.OutboxKind) storedb.Outbox {
 // TestBodyOfEachKind: the fan-out builds each kind of activity from its
 // outbox row alone: a create and an update from the post, a delete from
 // the object's address even when the post is gone or has moved to
-// another blog, an accept and a reject embedding the follow, and an
-// actor's update and deletion from its row, which may have departed.
+// another blog, an accept and a reject embedding the follow, a quote's
+// reject embedding the quote request, and an actor's update and deletion
+// from its row, which may have departed.
 func TestBodyOfEachKind(t *testing.T) {
 	w := newFedDocsWorld(t)
 	w.on(t)
@@ -781,6 +782,25 @@ func TestBodyOfEachKind(t *testing.T) {
 		if to := fedList(b, "to"); len(to) != 1 || to[0] != "https://remote.example/users/bob" {
 			t.Errorf("%s is addressed to %v, want the follower alone", typ, to)
 		}
+	}
+	// A quote's reject embeds the request, with the object it asked to
+	// quote, never a follow.
+	qr := outboxRow(key.ID, app.OutboxQuoteReject)
+	qr.FollowIri = sql.NullString{String: "https://remote.example/quotes/1", Valid: true}
+	qr.FollowerIri = sql.NullString{String: "https://remote.example/users/bob", Valid: true}
+	qr.ObjectIri = sql.NullString{String: object, Valid: true}
+	q := body(qr)
+	if fedMember(q, "type") != "Reject" || fedMember(q, "actor") != actor || fedMember(q, "object", "type") != "QuoteRequest" ||
+		fedMember(q, "object", "id") != "https://remote.example/quotes/1" ||
+		fedMember(q, "object", "actor") != "https://remote.example/users/bob" || fedMember(q, "object", "object") != object {
+		t.Errorf("a quote's Reject = %v", q)
+	}
+	if to := fedList(q, "to"); len(to) != 1 || to[0] != "https://remote.example/users/bob" {
+		t.Errorf("a quote's Reject is addressed to %v, want the requester alone", to)
+	}
+	qr.ObjectIri = sql.NullString{}
+	if _, err := w.docs.Body(ctx, qr, at); err == nil {
+		t.Errorf("Body of a quote's reject naming no object: no error")
 	}
 	au := body(outboxRow(key.ID, app.OutboxActorUpdate))
 	if fedMember(au, "type") != "Update" || fedMember(au, "object", "id") != actor || fedMember(au, "object", "type") != "Person" ||

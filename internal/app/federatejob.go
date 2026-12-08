@@ -125,7 +125,7 @@ func (w *FederateWorker) build(ctx context.Context, row storedb.Outbox) (bool, e
 	if errors.Is(err, ErrNothingToSend) {
 		switch OutboxKind(row.Kind) {
 		case OutboxCreate, OutboxUpdate, OutboxActorUpdate:
-		case OutboxDelete, OutboxAccept, OutboxReject, OutboxActorDelete:
+		case OutboxDelete, OutboxAccept, OutboxReject, OutboxQuoteReject, OutboxActorDelete:
 			return false, fmt.Errorf("an activity of kind %s has nothing to send, %s", row.Kind, bug)
 		default:
 			return false, fmt.Errorf("an activity's kind %s is none of the kinds, %s", row.Kind, bug)

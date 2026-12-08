@@ -73,7 +73,10 @@ func (OneInbox) recipients()     {}
 //   - a create and an update name Post and its object's Number; a delete
 //     names the object by ObjectIRI alone, so that it outlives the post,
 //     and Number, whose likers it reaches; an accept and a reject name
-//     FollowIRI, the follow they answer, and FollowerIRI, its account;
+//     FollowIRI, the follow they answer, and FollowerIRI, its account; a
+//     quote's reject names FollowIRI, the quote request it answers,
+//     FollowerIRI, its account, and ObjectIRI, the object it asked to
+//     quote;
 //   - Recipients are whom it reaches;
 //   - Made is when the change that causes it was made: the time an
 //     update's ID carries;
@@ -119,6 +122,10 @@ func (e OutboxEntry) check() error {
 	case OutboxAccept, OutboxReject:
 		if e.FollowIRI == "" || e.FollowerIRI == "" {
 			bad("an accept or a reject names no follow or no follower")
+		}
+	case OutboxQuoteReject:
+		if e.Post != 0 || e.FollowIRI == "" || e.FollowerIRI == "" || e.ObjectIRI == "" {
+			bad("a quote's reject names a post, or no request, account or object")
 		}
 	case OutboxActorUpdate, OutboxActorDelete:
 	default:

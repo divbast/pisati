@@ -185,12 +185,13 @@ CREATE INDEX post_mentions_by_blog ON post_mentions (blog_id);
 -- post's text, goes with it. A delete names the object by its address and
 -- no post, so that it outlives the post it tells of, and holds none of its
 -- text. An accept and a reject name the follow and the account that
--- followed. body is NULL until the activity is built, when it is fanned out
+-- followed; a quote's reject names the quote request in follow_iri, its
+-- account in follower_iri and the object it asked to quote. body is NULL until the activity is built, when it is fanned out
 -- to its inboxes: fanned_at is then the time.
 CREATE TABLE outbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     actor_id INTEGER NOT NULL REFERENCES local_actors (id) ON DELETE CASCADE,
-    kind TEXT NOT NULL CHECK (kind IN ('create', 'update', 'delete', 'accept', 'reject', 'actor-update', 'actor-delete')),
+    kind TEXT NOT NULL CHECK (kind IN ('create', 'update', 'delete', 'accept', 'reject', 'quote-reject', 'actor-update', 'actor-delete')),
     post_id INTEGER REFERENCES posts (id) ON DELETE CASCADE,
     number INTEGER CHECK (number >= 0),
     object_iri TEXT CHECK (length(object_iri) <= 2048),
@@ -201,7 +202,8 @@ CREATE TABLE outbox (
     fanned_at INTEGER,
     CHECK (kind NOT IN ('create', 'update') OR (post_id IS NOT NULL AND number IS NOT NULL)),
     CHECK (kind <> 'delete' OR (post_id IS NULL AND object_iri IS NOT NULL)),
-    CHECK (kind NOT IN ('accept', 'reject') OR (follow_iri IS NOT NULL AND follower_iri IS NOT NULL))
+    CHECK (kind NOT IN ('accept', 'reject', 'quote-reject') OR (follow_iri IS NOT NULL AND follower_iri IS NOT NULL)),
+    CHECK (kind <> 'quote-reject' OR (post_id IS NULL AND object_iri IS NOT NULL))
 ) STRICT;
 
 -- For an actor's activities, and the deletion of the actor; for a post's,

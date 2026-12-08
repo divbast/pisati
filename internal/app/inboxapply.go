@@ -178,7 +178,7 @@ func (in *Inbox) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, ops 
 		}
 		return in.answer(ctx, tx, q, from, OutboxReject, rc, d.FollowID, now)
 	case federation.RemoveFollower:
-		return removeFollower(ctx, q, rc, d)
+		return removeFollower(ctx, q, rc, d, now)
 	case federation.AddReaction:
 		return in.addReaction(ctx, q, rc, d, now)
 	case federation.RemoveReaction:
@@ -205,7 +205,14 @@ func (in *Inbox) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, ops 
 		if err != nil || !ok {
 			return err
 		}
-		return in.answer(ctx, tx, q, FromBlog{Blog: blog.ID(p.blogID)}, OutboxReject, rc, d.ID, now)
+		// The Reject embeds the request, the quoted object with it, so that
+		// no server reads it as the Reject of a follow.
+		_, err = queueOutbox(ctx, tx, q, in.jobs, OutboxEntry{
+			Actor: FromBlog{Blog: blog.ID(p.blogID)}, Kind: OutboxQuoteReject, FollowIRI: d.ID,
+			FollowerIRI: rc.act.Actor.String(), ObjectIRI: in.addrs.Object(d.Object.Blog, d.Object.Post, d.Object.Number),
+			Recipients: OneInbox{Actor: rc.actor}, Made: now,
+		})
+		return err
 	case federation.Drop:
 		in.dropped(ctx, rc.host, d.Why)
 		return nil
@@ -260,15 +267,20 @@ func (in *Inbox) answer(ctx context.Context, tx *sql.Tx, q *storedb.Queries, fro
 }
 
 // removeFollower removes rc's account's follow that d names: of its blog,
-// or by the follow's ID. A follow the account does not hold is no error.
-func removeFollower(ctx context.Context, q *storedb.Queries, rc received, d federation.RemoveFollower) error {
+// or by the follow's ID. An undo that names what it undoes by its ID
+// alone reads as an unfollow, so an ID that is none of the account's
+// follows removes the account's like or boost of that ID instead. A
+// follow the account does not hold is no error.
+func removeFollower(ctx context.Context, q *storedb.Queries, rc received, d federation.RemoveFollower, now time.Time) error {
 	if d.Blog == (account.PublicID{}) {
-		if _, err := q.DeleteFollowerByFollow(ctx, storedb.DeleteFollowerByFollowParams{
-			ActorID: rc.actor, FollowIri: d.FollowID,
-		}); err != nil {
+		n, err := q.DeleteFollowerByFollow(ctx, storedb.DeleteFollowerByFollowParams{ActorID: rc.actor, FollowIri: d.FollowID})
+		if err != nil {
 			return fmt.Errorf("a follower cannot be removed from the database: %w", err)
 		}
-		return nil
+		if n != 0 {
+			return nil
+		}
+		return removeReactionByID(ctx, q, rc.actor, d.FollowID, now)
 	}
 	row, ok, err := inboxBlog(ctx, q, d.Blog)
 	if err != nil || !ok {
@@ -319,14 +331,7 @@ func (in *Inbox) addReaction(ctx context.Context, q *storedb.Queries, rc receive
 // account does not hold is no error.
 func removeReaction(ctx context.Context, q *storedb.Queries, rc received, d federation.RemoveReaction, now time.Time) error {
 	if d.ID != "" {
-		row, err := q.DeleteReactionByActivity(ctx, storedb.DeleteReactionByActivityParams{ActivityIri: d.ID, ActorID: rc.actor})
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("a reaction cannot be removed from the database: %w", err)
-		}
-		return countsChanged(ctx, q, row.PostID, now)
+		return removeReactionByID(ctx, q, rc.actor, d.ID, now)
 	}
 	kind, err := reactionKind(d.Kind)
 	if err != nil {
@@ -346,6 +351,20 @@ func removeReaction(ctx context.Context, q *storedb.Queries, rc received, d fede
 		return nil
 	}
 	return countsChanged(ctx, q, p.id, now)
+}
+
+// removeReactionByID removes the like or boost that the account actor
+// made with the activity id, and records that its post's counts changed.
+// A reaction the account does not hold is no error.
+func removeReactionByID(ctx context.Context, q *storedb.Queries, actor int64, id string, now time.Time) error {
+	row, err := q.DeleteReactionByActivity(ctx, storedb.DeleteReactionByActivityParams{ActivityIri: id, ActorID: actor})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("a reaction cannot be removed from the database: %w", err)
+	}
+	return countsChanged(ctx, q, row.PostID, now)
 }
 
 // countsChanged records that the counts of the post id changed at now.

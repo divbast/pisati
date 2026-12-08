@@ -60,6 +60,7 @@ const (
 	OutboxDelete      OutboxKind = "delete"
 	OutboxAccept      OutboxKind = "accept"
 	OutboxReject      OutboxKind = "reject"
+	OutboxQuoteReject OutboxKind = "quote-reject"
 	OutboxActorUpdate OutboxKind = "actor-update"
 	OutboxActorDelete OutboxKind = "actor-delete"
 )
@@ -816,6 +817,12 @@ func (d *FedDocs) Body(ctx context.Context, row storedb.Outbox, at time.Time) ([
 			return nil, err
 		}
 		doc = &act
+	case OutboxQuoteReject:
+		act, err := d.quoteReject(row, from)
+		if err != nil {
+			return nil, err
+		}
+		doc = &act
 	case OutboxActorUpdate:
 		act, err := d.actorUpdate(ctx, actor, at)
 		if err != nil {
@@ -908,6 +915,35 @@ func (d *FedDocs) answer(row storedb.Outbox, from string) (activitypub.Activity,
 	act, err := build(from, follow)
 	if err != nil {
 		return activitypub.Activity{}, fmt.Errorf("an answer to a follow cannot be built: %w", err)
+	}
+	return act, nil
+}
+
+// quoteReject builds the Reject of the quote request a row names: its ID
+// in follow_iri, its account in follower_iri, and the quoted object in
+// object_iri.
+func (d *FedDocs) quoteReject(row storedb.Outbox, from string) (activitypub.Activity, error) {
+	if !row.FollowIri.Valid || !row.FollowerIri.Valid || !row.ObjectIri.Valid {
+		return activitypub.Activity{}, errors.New("a quote's reject in the outbox names no request, account or object, " + bug)
+	}
+	var errs []error
+	parse := func(s string) activitypub.IRI {
+		i, err := activitypub.ParseIRI(s)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		return i
+	}
+	request := activitypub.Activity{
+		ID: parse(row.FollowIri.String), Type: activitypub.QuoteRequest, Actor: parse(row.FollowerIri.String),
+		Object: activitypub.Link{IRI: parse(row.ObjectIri.String)},
+	}
+	if err := errors.Join(errs...); err != nil {
+		return activitypub.Activity{}, fmt.Errorf("a quote request's address cannot be read back: %w", err)
+	}
+	act, err := apdoc.RejectQuote(from, request)
+	if err != nil {
+		return activitypub.Activity{}, fmt.Errorf("the reject of a quote request cannot be built: %w", err)
 	}
 	return act, nil
 }

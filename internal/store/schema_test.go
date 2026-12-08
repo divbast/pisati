@@ -883,6 +883,26 @@ func TestFederationSchema(t *testing.T) {
 		mustInsert(t, s, "outbox", out(5, "reject", row{"follow_iri": "https://far.example/f1", "follower_iri": "https://far.example/users/a1"}))
 		mustInsert(t, s, "outbox", out(6, "actor-update", nil))
 		mustInsert(t, s, "outbox", out(7, "actor-delete", row{"fanned_at": 3}))
+		mustInsert(t, s, "outbox", out(9, "quote-reject", row{
+			"follow_iri": "https://far.example/q1", "follower_iri": "https://far.example/users/a1",
+			"object_iri": "https://site.example/users/blog-notes/posts/first/1",
+		}))
+		// The quote's reject is not one of the rows the later steps count.
+		exec(t, s, `DELETE FROM outbox WHERE id = 9`)
+		quote := func(over row) row {
+			return out(8, "quote-reject", row{
+				"follow_iri": "https://far.example/q1", "follower_iri": "https://far.example/users/a1", "object_iri": "https://x.example/o",
+			}.with(over))
+		}
+		for name, r := range map[string]row{
+			"a quote's reject with no object":    quote(row{"object_iri": nil}),
+			"a quote's reject that names a post": quote(row{"post_id": 1}),
+			"a quote's reject with no request":   quote(row{"follow_iri": nil}),
+		} {
+			if err := insertRow(t, s, "outbox", r); err == nil {
+				t.Errorf("%s was stored", name)
+			}
+		}
 		for name, r := range map[string]row{
 			"another kind":                         out(8, "move", nil),
 			"a create with no post":                out(8, "create", row{"number": 1}),

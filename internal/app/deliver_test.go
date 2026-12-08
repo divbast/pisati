@@ -742,6 +742,12 @@ func TestQueueOutboxMakesTheActorRow(t *testing.T) {
 	}, nil); err == nil {
 		t.Error("a create with no post was queued")
 	}
+	if _, err := app.QueueOutbox(t.Context(), w.s, w.queued, app.OutboxEntry{
+		Actor: app.FromBlog{Blog: ben.blog.ID}, Kind: app.OutboxQuoteReject, FollowIRI: "https://remote.example/q/1",
+		FollowerIRI: "https://remote.example/users/bob", Recipients: app.Followers{Blog: ben.blog.ID}, Made: w.clock(),
+	}, nil); err == nil {
+		t.Error("a quote's reject with no object was queued")
+	}
 }
 
 // TestDeadHostLosesFollowersOnce: a server failing for 7 days loses its

@@ -25,6 +25,18 @@ func followOf(t *testing.T, actor string) activitypub.Activity {
 	}
 }
 
+// quoteRequestOf is the request follower sent to quote the object at
+// object.
+func quoteRequestOf(t *testing.T, object string) activitypub.Activity {
+	t.Helper()
+	return activitypub.Activity{
+		ID:     iri(t, "https://gts.example/users/bob/quote/01J"),
+		Type:   activitypub.QuoteRequest,
+		Actor:  iri(t, follower),
+		Object: activitypub.Link{IRI: iri(t, object)},
+	}
+}
+
 // fixtures returns the test blog's actor and article.
 func fixtures(t *testing.T) (activitypub.Actor, activitypub.Object) {
 	t.Helper()
@@ -59,6 +71,10 @@ func TestActivitiesGolden(t *testing.T) {
 		}},
 		{"reject", func() (activitypub.Document, error) {
 			a, err := apdoc.Reject(actor.ID.String(), follow)
+			return &a, err
+		}},
+		{"quote-reject", func() (activitypub.Document, error) {
+			a, err := apdoc.RejectQuote(actor.ID.String(), quoteRequestOf(t, article.ID.String()))
 			return &a, err
 		}},
 		{"actor-update", func() (activitypub.Document, error) { a, err := apdoc.ActorUpdate(actor, saved); return &a, err }},
@@ -103,6 +119,15 @@ func TestActivityIDsAndAddressing(t *testing.T) {
 	check(t, "accept", acc, err, a.AcceptID(actor.ID.String(), follow.ID.String()), activitypub.Accept, toFollower, nil)
 	rej, err := apdoc.Reject(actor.ID.String(), follow)
 	check(t, "reject", rej, err, a.RejectID(actor.ID.String(), follow.ID.String()), activitypub.Reject, toFollower, nil)
+	quote := quoteRequestOf(t, obj)
+	qr, err := apdoc.RejectQuote(actor.ID.String(), quote)
+	check(t, "quote reject", qr, err, a.RejectID(actor.ID.String(), quote.ID.String()), activitypub.Reject, toFollower, nil)
+	if e, ok := qr.Object.(activitypub.Embedded); !ok {
+		t.Errorf("quote reject object %T, want the request embedded", qr.Object)
+	} else if r, ok := e.Doc.(*activitypub.Activity); !ok || r.ID != quote.ID || r.Type != activitypub.QuoteRequest ||
+		r.Actor != quote.Actor || r.Object != quote.Object {
+		t.Errorf("quote reject object %#v, want the request", e.Doc)
+	}
 	au, err := apdoc.ActorUpdate(actor, saved)
 	check(t, "actor update", au, err, a.ActorUpdateID(actor.ID.String(), saved), activitypub.Update, public, followers)
 	ad, err := apdoc.ActorDelete(actor.ID.String())
@@ -223,6 +248,11 @@ func TestActivitiesRefuse(t *testing.T) {
 	noFollower.Actor = activitypub.IRI{}
 	noID := follow
 	noID.ID = activitypub.IRI{}
+	quote := quoteRequestOf(t, article.ID.String())
+	noQuoted := quote
+	noQuoted.Object = nil
+	noRequestID := quote
+	noRequestID.ID = activitypub.IRI{}
 	tomb := article
 	tomb.Type = activitypub.Tombstone
 	noAuthor := article
@@ -247,6 +277,10 @@ func TestActivitiesRefuse(t *testing.T) {
 		{"accept without a follower", second(apdoc.Accept(actor.ID.String(), noFollower)), apdoc.ErrInput},
 		{"reject of a follow without an id", second(apdoc.Reject(actor.ID.String(), noID)), apdoc.ErrInput},
 		{"accept by a plain http actor", second(apdoc.Accept("http://secret.example/a", follow)), apdoc.ErrAddress},
+		{"quote reject of a follow", second(apdoc.RejectQuote(actor.ID.String(), follow)), apdoc.ErrInput},
+		{"quote reject of a request with no object", second(apdoc.RejectQuote(actor.ID.String(), noQuoted)), apdoc.ErrInput},
+		{"quote reject of a request without an id", second(apdoc.RejectQuote(actor.ID.String(), noRequestID)), apdoc.ErrInput},
+		{"quote reject by a plain http actor", second(apdoc.RejectQuote("http://secret.example/a", quote)), apdoc.ErrAddress},
 		{"actor update at no time", second(apdoc.ActorUpdate(actor, time.Time{})), apdoc.ErrInput},
 		{"actor update without an id", second(apdoc.ActorUpdate(noActorID, when)), apdoc.ErrInput},
 		{"actor delete of a plain http actor", second(apdoc.ActorDelete("http://secret.example/a")), apdoc.ErrAddress},
