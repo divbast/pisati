@@ -146,10 +146,20 @@ func logged(target interop.Target) []string {
 func (x *world) readerHandle() string { return "@" + x.r.handle }
 
 // listed reports whether the followers page of b lists the reader.
-func (x *world) listed(ctx context.Context, t *testing.T, b blog) bool {
+func (x *world) listed(t *testing.T, b blog) bool {
 	t.Helper()
-	_, ok := x.w.followers(ctx, t, b)[x.readerHandle()]
+	ok, err := x.listedAt(t.Context(), b)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return ok
+}
+
+// listedAt is listed, in ctx, and returns why it could not read the page.
+func (x *world) listedAt(ctx context.Context, b blog) (bool, error) {
+	rows, err := x.w.followersAt(ctx, b)
+	_, ok := rows[x.readerHandle()]
+	return ok, err
 }
 
 // follow has the reader follow the blog of the account acct, and waits
@@ -160,12 +170,17 @@ func (x *world) follow(t *testing.T, b blog, acct remoteAccount) {
 	x.r.act(t, "/api/v1/accounts/"+acct.ID+"/follow")
 	await(t, "the follow of "+b.name+" is accepted", func(ctx context.Context) error {
 		rel, err := x.r.relation(ctx, acct.ID)
+		if err != nil {
+			return err
+		}
+		if !rel.Following {
+			return notYet("following %t, requested %t", rel.Following, rel.Requested)
+		}
+		listed, err := x.listedAt(ctx, b)
 		switch {
 		case err != nil:
 			return err
-		case !rel.Following:
-			return notYet("following %t, requested %t", rel.Following, rel.Requested)
-		case !x.listed(ctx, t, b):
+		case !listed:
 			return notYet("the followers page does not list %s", x.readerHandle())
 		}
 		return nil
@@ -179,7 +194,7 @@ func (x *world) ensureFollowing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rel.Following || !x.listed(t.Context(), t, x.blog) {
+	if !rel.Following || !x.listed(t, x.blog) {
 		x.follow(t, x.blog, x.acct)
 	}
 }
@@ -190,12 +205,17 @@ func (x *world) awaitUnfollowed(t *testing.T, what string) {
 	t.Helper()
 	await(t, what, func(ctx context.Context) error {
 		rel, err := x.r.relation(ctx, x.acct.ID)
+		if err != nil {
+			return err
+		}
+		if rel.Following || rel.Requested {
+			return notYet("following %t, requested %t", rel.Following, rel.Requested)
+		}
+		listed, err := x.listedAt(ctx, x.blog)
 		switch {
 		case err != nil:
 			return err
-		case rel.Following || rel.Requested:
-			return notYet("following %t, requested %t", rel.Following, rel.Requested)
-		case x.listed(ctx, t, x.blog):
+		case listed:
 			return notYet("the followers page lists %s", x.readerHandle())
 		}
 		return nil
@@ -293,7 +313,10 @@ func reactionsCount(t *testing.T, x *world) {
 	counts := func(what, likes, boosts string) {
 		t.Helper()
 		await(t, what, func(ctx context.Context) error {
-			l, b := x.w.counts(ctx, t, p)
+			l, b, err := x.w.counts(ctx, p)
+			if err != nil {
+				return err
+			}
 			if l != likes || b != boosts {
 				return notYet("the page shows likes %q and boosts %q", l, b)
 			}
@@ -319,9 +342,9 @@ func unfollowing(t *testing.T, x *world) {
 
 func removingFollower(t *testing.T, x *world) {
 	x.ensureFollowing(t)
-	row := x.w.followers(t.Context(), t, x.blog)[x.readerHandle()]
+	row := x.w.followers(t, x.blog)[x.readerHandle()]
 	x.w.sends(t, row[0], url.Values{"page": {"1"}}, "")
-	if x.listed(t.Context(), t, x.blog) {
+	if x.listed(t, x.blog) {
 		t.Fatalf("the followers page still lists %s", x.readerHandle())
 	}
 	x.notDelivered(t)
@@ -337,6 +360,15 @@ func (x *world) notDelivered(t *testing.T) {
 	p := x.w.publish(t, x.blog, slug("unsent"), "", "No follower of the reader's server is sent this.")
 	m := x.w.publish(t, x.blog, slug("mention"), "", "Hello "+x.readerHandle()+", this one is for you.")
 	x.awaitMention(t, m)
+	x.absent(t, p)
+}
+
+// absent checks that the reader's server holds no copy of the post p.
+// Pisati queues the deliveries of a post published later after p's, and
+// starts them in the order they are queued, so once a later post has
+// reached the server, p would have reached it too, had it been sent.
+func (x *world) absent(t *testing.T, p post) {
+	t.Helper()
 	list, err := x.r.statusesOf(t.Context(), x.acct.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -363,8 +395,24 @@ func (x *world) endFollow(t *testing.T, what string) {
 
 func blockingAccount(t *testing.T, x *world) {
 	x.ensureFollowing(t)
-	row := x.w.followers(t.Context(), t, x.blog)[x.readerHandle()]
+	// A second blog the reader follows, which the block leaves alone: its
+	// post shows when Pisati's deliveries to the reader's server have gone
+	// past the blocked blog's.
+	other := x.w.makeBlog(t, "lantern")
+	otherAcct, ok := x.r.findAccount(t, other.handle())
+	if !ok {
+		t.Fatalf("%s finds no account %s", x.r.host, other.handle())
+	}
+	x.follow(t, other, otherAcct)
+	row := x.w.followers(t, x.blog)[x.readerHandle()]
 	x.w.sends(t, row[1], url.Values{"page": {"1"}}, "")
+	// Published while the reader's server still has it follow the blog,
+	// as GoToSocial does until the reader unfollows: it would take the
+	// post, had Pisati sent it.
+	p := x.w.publish(t, x.blog, slug("blocked"), "", "A blocked reader is not sent this.")
+	q := x.w.publish(t, other, slug("beside"), "", "The block of another blog leaves this one alone.")
+	x.r.arrived(t, "a post of a blog the block leaves alone", otherAcct.ID, q.object, nil)
+	x.absent(t, p)
 	x.endFollow(t, "the block reaches "+x.r.host)
 	unblock, ok := x.w.blocked(t, x.blog)[x.readerHandle()]
 	if !ok {
@@ -374,6 +422,7 @@ func blockingAccount(t *testing.T, x *world) {
 	x.awaitUnfollowed(t, "a later follow is refused")
 	x.w.sends(t, unblock, url.Values{"page": {"1"}}, "")
 	x.follow(t, x.blog, x.acct)
+	x.w.deleteBlog(t, other)
 }
 
 // awaitFetched waits until the reader's server finds the post p by its
@@ -411,7 +460,7 @@ func blockedServer(t *testing.T, x *world) {
 			x.w.cli(t, "federation", "unblock", x.r.host)
 		}
 	})
-	if x.listed(t.Context(), t, x.blog) {
+	if x.listed(t, x.blog) {
 		t.Fatalf("the block left %s among the followers", x.readerHandle())
 	}
 	p := x.w.publish(t, x.blog, slug("blocked"), "", "A blocked server cannot fetch this.")
@@ -449,12 +498,16 @@ func hiddenBlog(t *testing.T, x *world) {
 	x.w.setVisibility(t, x.blog, "private")
 	shown := false
 	t.Cleanup(func() {
-		if !shown {
-			x.w.setVisibility(t, x.blog, "public")
+		if shown {
+			return
 		}
+		// The test's context has ended by now.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), interop.ArriveWithin)
+		defer cancel()
+		x.w.setVisibilityIn(ctx, t, x.blog, "public")
 	})
 	x.refusedFetch(t, p)
-	if !x.listed(t.Context(), t, x.blog) {
+	if !x.listed(t, x.blog) {
 		t.Errorf("the hidden blog's followers page does not list %s", x.readerHandle())
 	}
 	x.w.setVisibility(t, x.blog, "public")

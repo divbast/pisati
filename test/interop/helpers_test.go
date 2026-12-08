@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -63,6 +64,33 @@ func exchange(ctx context.Context, c *http.Client, method, u, token, kind string
 	return answer{status: resp.StatusCode, header: resp.Header, body: got}, nil
 }
 
+// statusError is an answer whose status is not the one asked for.
+type statusError struct {
+	status int
+	msg    string
+}
+
+func (e *statusError) Error() string { return e.msg }
+
+// answered returns a statusError for status, which the message describes.
+func answered(status int, format string, args ...any) error {
+	return &statusError{status: status, msg: fmt.Sprintf(format, args...)}
+}
+
+// transient reports whether err may pass if the request is sent again:
+// the proxy found the server down or busy, or the connection was refused
+// or reset.
+func transient(err error) bool {
+	if se, ok := errors.AsType[*statusError](err); ok {
+		switch se.status {
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true
+		}
+		return false
+	}
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET)
+}
+
 // formBody returns form as a request body.
 func formBody(form url.Values) io.Reader { return strings.NewReader(form.Encode()) }
 
@@ -95,7 +123,7 @@ func await(t *testing.T, what string, check func(ctx context.Context) error) tim
 			took := time.Since(start)
 			t.Logf("%s after %s", what, took.Round(100*time.Millisecond))
 			return took
-		case errors.Is(err, errNotYet):
+		case errors.Is(err, errNotYet), transient(err) && ctx.Err() == nil:
 			last = err
 		case ctx.Err() == nil:
 			t.Fatalf("waiting until %s: %v", what, err)

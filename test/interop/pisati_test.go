@@ -107,6 +107,16 @@ func (w *writer) do(t *testing.T, method, path string, form url.Values) answer {
 // doIn is do, in ctx.
 func (w *writer) doIn(ctx context.Context, t *testing.T, method, path string, form url.Values) answer {
 	t.Helper()
+	a, err := w.send(ctx, method, path, form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// send sends method to path, with form as the site's own page posts it,
+// and returns the answer, or why there was none.
+func (w *writer) send(ctx context.Context, method, path string, form url.Values) (answer, error) {
 	var (
 		header = http.Header{}
 		kind   string
@@ -119,11 +129,7 @@ func (w *writer) doIn(ctx context.Context, t *testing.T, method, path string, fo
 	} else {
 		body = nil
 	}
-	a, err := exchange(ctx, w.c, method, pisatiBase+path, "", kind, body, header)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
+	return exchange(ctx, w.c, method, pisatiBase+path, "", kind, body, header)
 }
 
 // page returns the body of the page at path, which must answer 200.
@@ -135,11 +141,24 @@ func (w *writer) page(t *testing.T, path string) []byte {
 // pageIn is page, in ctx.
 func (w *writer) pageIn(ctx context.Context, t *testing.T, path string) []byte {
 	t.Helper()
-	a := w.doIn(ctx, t, http.MethodGet, path, nil)
-	if a.status != http.StatusOK {
-		t.Fatalf("GET %s answered %d, sending to %q: %s", path, a.status, a.location(), clip(a.body))
+	body, err := w.pageAt(ctx, path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return a.body
+	return body
+}
+
+// pageAt returns the body of the page at path, or an error when it does
+// not answer 200.
+func (w *writer) pageAt(ctx context.Context, path string) ([]byte, error) {
+	a, err := w.send(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	if a.status != http.StatusOK {
+		return nil, answered(a.status, "GET %s answered %d, sending to %q: %s", path, a.status, a.location(), clip(a.body))
+	}
+	return a.body, nil
 }
 
 // sends posts form to path, which must answer 303 to where, and returns
@@ -219,7 +238,13 @@ func (w *writer) makeBlog(t *testing.T, name string) blog {
 // a new blog has them.
 func (w *writer) setVisibility(t *testing.T, b blog, visibility string) {
 	t.Helper()
-	a := w.do(t, http.MethodPost, "/blogs/"+b.id+"/settings", url.Values{
+	w.setVisibilityIn(t.Context(), t, b, visibility)
+}
+
+// setVisibilityIn is setVisibility, in ctx.
+func (w *writer) setVisibilityIn(ctx context.Context, t *testing.T, b blog, visibility string) {
+	t.Helper()
+	a := w.doIn(ctx, t, http.MethodPost, "/blogs/"+b.id+"/settings", url.Values{
 		"title": {b.name}, "description": {""}, "visibility": {visibility}, "blog-password": {""},
 		"format": {"blog"}, "lang": {"en"}, "dir": {"auto"}, "zone": {"UTC"}, "signature": {""},
 		"accent": {"250"}, "width": {"medium"}, "scheme": {"system"}, "verification": {""}, "feed": {"full"},
@@ -264,7 +289,11 @@ func (w *writer) publish(t *testing.T, b blog, slug, title, text string) post {
 // links to it.
 func (w *writer) objectOf(t *testing.T, p post) string {
 	t.Helper()
-	m := documentLink.FindSubmatch(w.reading(t.Context(), t, p))
+	page, err := w.reading(t.Context(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := documentLink.FindSubmatch(page)
 	if m == nil {
 		t.Fatalf("the page of %s links to no ActivityPub document", p.url())
 	}
@@ -272,29 +301,30 @@ func (w *writer) objectOf(t *testing.T, p post) string {
 }
 
 // reading returns p's page, as a reader with no cookie gets it.
-func (w *writer) reading(ctx context.Context, t *testing.T, p post) []byte {
-	t.Helper()
+func (w *writer) reading(ctx context.Context, p post) ([]byte, error) {
 	a, err := exchange(ctx, w.lab.Client(interop.PisatiHost), http.MethodGet, p.url(), "", "", nil, nil)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	if a.status != http.StatusOK {
-		t.Fatalf("GET %s answered %d", p.url(), a.status)
+		return nil, answered(a.status, "GET %s answered %d", p.url(), a.status)
 	}
-	return a.body
+	return a.body, nil
 }
 
 // counts returns the likes and the boosts p's page shows, "" for none.
-func (w *writer) counts(ctx context.Context, t *testing.T, p post) (likes, boosts string) {
-	t.Helper()
-	page := w.reading(ctx, t, p)
+func (w *writer) counts(ctx context.Context, p post) (likes, boosts string, err error) {
+	page, err := w.reading(ctx, p)
+	if err != nil {
+		return "", "", err
+	}
 	if m := likesShown.FindSubmatch(page); m != nil {
 		likes = string(m[1])
 	}
 	if m := boostsShown.FindSubmatch(page); m != nil {
 		boosts = string(m[1])
 	}
-	return likes, boosts
+	return likes, boosts, nil
 }
 
 // edit publishes p again with title and text, as its pad sends a change
@@ -342,13 +372,27 @@ var blockedRow = regexp.MustCompile(`(?s)<li><bdi>([^<]+)</bdi>\s*<form method="
 
 // followers returns the handles the followers page of b lists, each with
 // the addresses of its Remove and Block forms.
-func (w *writer) followers(ctx context.Context, t *testing.T, b blog) map[string][2]string {
+func (w *writer) followers(t *testing.T, b blog) map[string][2]string {
 	t.Helper()
-	rows := map[string][2]string{}
-	for _, m := range followerRow.FindAllStringSubmatch(string(w.pageIn(ctx, t, "/blogs/"+b.id+"/followers")), -1) {
-		rows[html.UnescapeString(m[1])] = [2]string{html.UnescapeString(m[2]), html.UnescapeString(m[3])}
+	rows, err := w.followersAt(t.Context(), b)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return rows
+}
+
+// followersAt is followers, in ctx, and returns why it could not read the
+// page.
+func (w *writer) followersAt(ctx context.Context, b blog) (map[string][2]string, error) {
+	page, err := w.pageAt(ctx, "/blogs/"+b.id+"/followers")
+	if err != nil {
+		return nil, err
+	}
+	rows := map[string][2]string{}
+	for _, m := range followerRow.FindAllStringSubmatch(string(page), -1) {
+		rows[html.UnescapeString(m[1])] = [2]string{html.UnescapeString(m[2]), html.UnescapeString(m[3])}
+	}
+	return rows, nil
 }
 
 // blocked returns the handles b blocks, each with the address of its

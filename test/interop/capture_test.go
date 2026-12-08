@@ -104,6 +104,9 @@ func captures(ctx context.Context, lab *interop.Lab) ([]record, error) {
 	if err != nil {
 		return nil, err
 	}
+	if a.status != http.StatusOK {
+		return nil, answered(a.status, "capture answered %d: %s", a.status, clip(a.body))
+	}
 	var recs []record
 	if err := json.Unmarshal(a.body, &recs); err != nil {
 		return nil, fmt.Errorf("capture answered %d, not its records: %w", a.status, err)

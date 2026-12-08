@@ -107,7 +107,7 @@ func (r *reader) search(ctx context.Context, q, kind string) (searchResult, erro
 	var found searchResult
 	status, err := r.call(ctx, http.MethodGet, "/api/v2/search", url.Values{"q": {q}, "type": {kind}, "resolve": {"true"}}, &found)
 	if err == nil && status != http.StatusOK {
-		err = fmt.Errorf("searching %s on %s answered %d", q, r.host, status)
+		err = answered(status, "searching %s on %s answered %d", q, r.host, status)
 	}
 	return found, err
 }
@@ -161,7 +161,9 @@ func (r *reader) relation(ctx context.Context, id string) (relationship, error) 
 	switch {
 	case err != nil:
 		return relationship{}, err
-	case status != http.StatusOK || len(rels) != 1:
+	case status != http.StatusOK:
+		return relationship{}, answered(status, "the relationship with %s answered %d", id, status)
+	case len(rels) != 1:
 		return relationship{}, fmt.Errorf("the relationship with %s answered %d with %d entries", id, status, len(rels))
 	}
 	return rels[0], nil
@@ -179,7 +181,7 @@ func (r *reader) statusesOf(ctx context.Context, id string) ([]status, error) {
 	var list []status
 	code, err := r.call(ctx, http.MethodGet, "/api/v1/accounts/"+id+"/statuses", url.Values{"limit": {"40"}}, &list)
 	if err == nil && code != http.StatusOK {
-		err = fmt.Errorf("the statuses of %s answered %d", id, code)
+		err = answered(code, "the statuses of %s answered %d", id, code)
 	}
 	return list, err
 }
@@ -219,7 +221,7 @@ func (r *reader) notifications(ctx context.Context) ([]notification, error) {
 	var list []notification
 	code, err := r.call(ctx, http.MethodGet, "/api/v1/notifications", url.Values{"limit": {"40"}}, &list)
 	if err == nil && code != http.StatusOK {
-		err = fmt.Errorf("the notifications answered %d", code)
+		err = answered(code, "the notifications answered %d", code)
 	}
 	return list, err
 }
