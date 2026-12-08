@@ -600,7 +600,9 @@ linters:
       # The acceptance suite is a module of its own, built against the
       # checkout of divbast/ci that just setup makes: its replace of
       # github.com/divbast/ci, and the go line ci's module forces on it, are
-      # not this repository's to choose. Only those two findings are
+      # not this repository's to choose; its replace of the root module,
+      # github.com/divbast/pisati, is how the suite signs requests with
+      # internal/activitypub/httpsig. Only those three findings are
       # excluded: every other directive there, and every other linter, is
       # still checked.
       - path: '^test/acceptance/go\.mod$'
@@ -609,6 +611,10 @@ linters:
           - gomoddirectives
       - path: '^test/acceptance/go\.mod$'
         text: '^local replacement are not allowed: github\.com/divbast/ci$'
+        linters:
+          - gomoddirectives
+      - path: '^test/acceptance/go\.mod$'
+        text: '^local replacement are not allowed: github\.com/divbast/pisati$'
         linters:
           - gomoddirectives
 
