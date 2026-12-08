@@ -212,9 +212,14 @@
     }
 
     .fediverse-handle,
-    .follow-form p,
+    .follow-form p:not([role="alert"]),
     .reactions {
       color: var(--color-text-muted);
+    }
+
+    /* The form's problem is drawn in the colour of a field at fault. */
+    .follow-form [role="alert"] {
+      color: var(--color-danger);
     }
 
     .follow-input {

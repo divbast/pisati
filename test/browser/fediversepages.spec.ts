@@ -48,6 +48,29 @@ async function follow(page: Page, address: string): Promise<void> {
   await loaded(page);
 }
 
+/**
+ * Fails unless the Follow form's problem on page is drawn in the colour the
+ * site marks a problem with, and not in its hint's muted colour.
+ */
+async function expectProblemColour(page: Page): Promise<void> {
+  const colours = await page.locator(".follow-form").evaluate((form) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--color-danger)";
+    form.append(probe);
+    const danger = getComputedStyle(probe).color;
+    probe.remove();
+    const problem = form.querySelector('[role="alert"]');
+    const hint = form.querySelector("#follow-hint");
+    return {
+      problem: problem === null ? "" : getComputedStyle(problem).color,
+      hint: hint === null ? "" : getComputedStyle(hint).color,
+      danger,
+    };
+  });
+  expect(colours.problem, "the problem's colour").toBe(colours.danger);
+  expect(colours.problem, "the problem's colour").not.toBe(colours.hint);
+}
+
 /** The writer's blog on a site that federates, public, with its three posts; the blog's ID. */
 async function federatingBlog(page: Page, pisati: Parameters<typeof setSite>[0]): Promise<string> {
   await setSite(pisati, "federation", "on");
@@ -110,6 +133,7 @@ test("a blog's home with its handle and the form, the form with each answer, and
       "aria-invalid",
       "true",
     );
+    await expectProblemColour(reader);
     await expectEveryLook(reader, "fediverse-follow-invalid", { retheme: "attributes" });
 
     // A server the site's block list refuses, which no lookup is made of.
