@@ -68,7 +68,7 @@ interface Seeded {
 const base32 = "abcdefghijklmnopqrstuvwxyz234567";
 
 /** Spells bytes as Pisati spells a public ID: base32, lower case, unpadded. */
-function publicID(bytes: readonly number[]): string {
+export function publicID(bytes: readonly number[]): string {
   let out = "";
   let value = 0;
   let bits = 0;
