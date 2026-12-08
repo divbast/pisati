@@ -128,6 +128,12 @@ type Facts struct {
 	Blocked bool
 	// Known is whether the site holds the activity's account.
 	Known bool
+	// PostBlog is the blog the named post belongs to now, read from the
+	// post itself, never from the object's address; the zero PublicID
+	// when there is no such post. A reaction or a quote request whose
+	// address names another blog is dropped, so an address that puts a
+	// hidden blog's post under a blog that federates reaches nothing.
+	PostBlog account.PublicID
 	// Number is the named post's current object number; the zero
 	// ObjectNumber when the post is not public.
 	Number ObjectNumber
@@ -229,6 +235,7 @@ const (
 	whyHidden       = "the blog does not federate"
 	whyOldNumber    = "the object is not the post's current one"
 	whyBlocked      = "the blog blocked the account"
+	whyOtherBlog    = "the object's address names a blog the post is not in"
 	whyUnknown      = "the account is not one this site holds"
 	whyUnknownInput = "the intent is none of the known ones"
 )
@@ -424,7 +431,8 @@ func updatesSelf(a activitypub.Activity) bool {
 }
 
 // Decide returns what the site does about in, given the facts f the
-// shell read for it. Joining (a follow, a like, a boost) and a quote's
+// shell read for it. A reaction or a quote request is acted on only when
+// f.PostBlog is the blog its object's address names. Joining (a follow, a like, a boost) and a quote's
 // refusal need the blog to federate, since anything sent from a blog that
 // does not would show it; leaving (an unfollow, a block, an undo, an
 // account's deletion) never does, so a reader who left is not sent posts
@@ -447,6 +455,8 @@ func Decide(in Intent, f Facts) Decision {
 		return RemoveFollower{Blog: in.Blog}
 	case React:
 		switch {
+		case in.Object.Blog != f.PostBlog:
+			return Drop{Why: whyOtherBlog}
 		case !f.BlogFederates:
 			return Drop{Why: whyHidden}
 		case in.Object.Number != f.Number:
@@ -470,7 +480,10 @@ func Decide(in Intent, f Facts) Decision {
 	case Report:
 		return LogReport{Blogs: slices.Clone(in.Blogs)}
 	case QuoteAsked:
-		if !f.BlogFederates {
+		switch {
+		case in.Object.Blog != f.PostBlog:
+			return Drop{Why: whyOtherBlog}
+		case !f.BlogFederates:
 			return Drop{Why: whyHidden}
 		}
 		return RefuseQuote(in)

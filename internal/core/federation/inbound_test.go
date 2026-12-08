@@ -229,7 +229,7 @@ func TestDecideRefusesCrossOrigin(t *testing.T) {
 			ID: iri(t, innerID), Type: activitypub.Follow, Actor: iri(t, by), Object: link(t, site.Actor(b)),
 		}})
 	}
-	facts := federation.Facts{BlogFederates: true, Known: true, Number: number(t, 3), Followers: 1}
+	facts := federation.Facts{BlogFederates: true, Known: true, PostBlog: b, Number: number(t, 3), Followers: 1}
 	for _, tc := range []struct {
 		name string
 		a    activitypub.Activity
@@ -284,8 +284,12 @@ func TestDecideTable(t *testing.T) {
 	three := number(t, 3)
 	obj := federation.ObjectRef{Blog: b, Post: p, Number: three}
 	const follow, like = "https://remote.example/follows/1", "https://remote.example/likes/1"
-	open := federation.Facts{BlogFederates: true, Known: true, Number: three, Followers: 10}
-	hidden := federation.Facts{Known: true, Number: three, Followers: 10}
+	open := federation.Facts{BlogFederates: true, Known: true, PostBlog: b, Number: three, Followers: 10}
+	hidden := federation.Facts{Known: true, PostBlog: b, Number: three, Followers: 10}
+	// elsewhere names the post under b2, a blog that federates, while the
+	// post is b's, a blog that does not.
+	b2 := pid(t, 90)
+	elsewhere := federation.ObjectRef{Blog: b2, Post: p, Number: three}
 	with := func(change func(*federation.Facts)) federation.Facts {
 		f := open
 		change(&f)
@@ -370,6 +374,16 @@ func TestDecideTable(t *testing.T) {
 		},
 		{"a like in a hidden blog", federation.React{Kind: federation.Like, Object: obj, ID: like}, hidden, drop},
 		{
+			"a like naming a federating blog, of a hidden blog's post",
+			federation.React{Kind: federation.Like, Object: elsewhere, ID: like},
+			open, drop,
+		},
+		{
+			"a like of a post of no blog the shell found",
+			federation.React{Kind: federation.Like, Object: obj, ID: like},
+			with(func(f *federation.Facts) { f.PostBlog = account.PublicID{} }), drop,
+		},
+		{
 			"a like from a blocked account",
 			federation.React{Kind: federation.Like, Object: obj, ID: like},
 			with(func(f *federation.Facts) { f.Blocked = true }), drop,
@@ -405,6 +419,11 @@ func TestDecideTable(t *testing.T) {
 			federation.RefuseQuote{Object: obj, ID: like},
 		},
 		{"a hidden blog's quote request", federation.QuoteAsked{Object: obj, ID: like}, hidden, drop},
+		{
+			"a quote request naming a federating blog, of a hidden blog's post",
+			federation.QuoteAsked{Object: elsewhere, ID: like},
+			open, drop,
+		},
 		{"nothing of ours", federation.NotOurs{Why: "x"}, open, federation.Drop{Why: "x"}},
 		{"no intent", nil, open, drop},
 	} {
