@@ -632,7 +632,10 @@ TARGET := "all"
 # selects them, and `just TARGET=gotosocial interop` runs one target's.
 # INTEROP_REPORT names a file the time every service took to be healthy,
 # and the memory each used, is appended to as a table, as interop.yml
-# gives the job's summary. Dispatched as interop.yml, one job per target.
+# gives the job's summary. INTEROP_CAPTURE names a directory the signed
+# requests the lab captures from each target are written to, as the
+# fixtures of internal/activitypub/httpsig's TestCapturedRequestsVerify.
+# Dispatched as interop.yml, one job per target.
 
 # Run the interop lab's tests, for TARGET, against IMAGE
 [script("mise", "exec", "--", "bash", "-euo", "pipefail")]

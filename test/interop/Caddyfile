@@ -30,3 +30,8 @@ https://gotosocial.interop.test {
 	tls /lab/caddy/gotosocial.pem /lab/caddy/gotosocial-key.pem
 	reverse_proxy gotosocial:8080
 }
+
+https://capture.interop.test {
+	tls /lab/caddy/capture.pem /lab/caddy/capture-key.pem
+	reverse_proxy capture:8080
+}

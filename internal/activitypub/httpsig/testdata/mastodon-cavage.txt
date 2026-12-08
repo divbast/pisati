@@ -1,0 +1,27 @@
+# Mastodon 5.0.0's first delivery of a Follow, signed by draft-cavage-12.
+# Recorded by the interop lab's capture account, which answered the first
+# draft-cavage request of each key and body 401. The fields the lab's proxy
+# adds are left out. Then the clock, the request's address and the
+# sender's public key, then the request.
+now: 2026-12-08T20:14:06Z
+target: https://capture.interop.test/users/capture/inbox
+-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuE1O9Fzz1b7R14HUPBLz
+F+zSmjAysW+dT/Vfgbrniom4Wl7t4v7Z4vybFG+o59l1m2xvaAZvGb0cwpmpybEl
+i6iXrHl3+OARB7/QiEsna3aq+xdJ7VPd/yGN7PNH0ZliGXGu91WglSzH2BlEG3Fn
+sGLgU8fpiFpDWPFffm5XVyoAPMmkdA5vGrMte0hTHeG6qqARyhtUYdHuBbxxSTOw
+pWoRQuc80jZF2y0eRy8ZePRH1+xHEp1CzyA/yQr4D1X796sE+6PucLFp3FsjHKWU
+i2uY186y1qE66KEs9cTQ9sowAmoIc9wIw72E9NjAuyCICu5sWTTIECzVFhhckody
+4QIDAQAB
+-----END PUBLIC KEY-----
+POST /users/capture/inbox HTTP/1.1
+Host: capture.interop.test
+Accept-Encoding: gzip
+Content-Length: 264
+Content-Type: application/activity+json
+Date: Tue, 08 Dec 2026 20:14:06 GMT
+Digest: SHA-256=AsaJz5KqQWjSKPFAXY/Fb777te/05NR6BAEzKZ46WkY=
+Signature: keyId="https://mastodon.interop.test/ap/users/117752518661663628#rsa-318bed9f266529cc",algorithm="rsa-sha256",headers="host date content-type digest (request-target)",signature="E2TSoCHHPvHinwdAWpELaV0NFWurLYEHoSpRq4/PM5IoCdroxC23eS+KBf6iL+lksG+AASlU8dT/5kFsUn1EL57M7Mvfl7x65gnh3J1YW5G/G1VkS7l+1B2X1940LRV5lbBzRmytC5r7qnzb9I6msVLDYOzVe6vVlexvx7Rny2bEvCUM4k2W9g8e4VMwaNrFB9VxZETwq8IZgS8s2AT51pnoINxD33Gis/2Kxtzhh5jtnsn7MzoF4iyE3ipLuOAc5+wMX/fuC1KWRfNlA2iKGTE8walrk/td5N3pQPEIMa9xvsNlGbTeUP1ow6bffp/RNmdrZGQljE6EbnkszUGC4Q=="
+User-Agent: Mastodon/5.0.0 (http.rb/5.3.1; +https://mastodon.interop.test/)
+
+{"@context":"https://www.w3.org/ns/activitystreams","id":"https://mastodon.interop.test/022814f5-c72d-468e-ae58-9bc462bd0c81","type":"Follow","actor":"https://mastodon.interop.test/ap/users/117752518661663628","object":"https://capture.interop.test/users/capture"}

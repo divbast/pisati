@@ -52,6 +52,7 @@ services:
           - pisati.interop.test
           - mastodon.interop.test
           - gotosocial.interop.test
+          - capture.interop.test
       edge: {}
 
   gotosocial:
@@ -66,11 +67,32 @@ services:
       GTS_TRUSTED_PROXIES: 11.42.0.0/24
       GTS_WAZERO_COMPILATION_CACHE: /gotosocial/.cache
       GTS_ACCOUNTS_REGISTRATION_OPEN: "false"
+      # Every request of the driver comes through the proxy, and its waits
+      # ask the API many times a minute, past GoToSocial's limit of 300
+      # requests in 5 minutes from one address.
+      GTS_ADVANCED_RATE_LIMIT_REQUESTS: "0"
       SSL_CERT_FILE: /lab/trust/ca.pem
     volumes:
       - gotosocial-storage:/gotosocial/storage
       - gotosocial-cache:/gotosocial/.cache
       - ${LAB_DIR}/trust:/lab/trust:ro
+    networks: [lab]
+
+  # capture, the account that records the signed requests it is sent: a
+  # static Go program, which lab.go builds into LAB_DIR/capture, on
+  # scratch.
+  capture:
+    profiles: [mastodon, gotosocial]
+    build:
+      context: ${LAB_DIR}/capture
+      dockerfile_inline: |
+        FROM scratch
+        COPY capture /capture
+        USER 65532:65532
+        ENTRYPOINT ["/capture", "-host", "capture.interop.test", "-listen", ":8080"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     networks: [lab]
 
   postgres:

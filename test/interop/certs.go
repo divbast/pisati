@@ -19,14 +19,16 @@ import (
 
 // Hosts returns the names the lab's servers have, each answered by the
 // proxy with a certificate of its own.
-func Hosts() []string { return []string{PisatiHost, MastodonHost, GoToSocialHost} }
+func Hosts() []string { return []string{PisatiHost, MastodonHost, GoToSocialHost, CaptureHost} }
 
-// The names of the three servers, as every other server in the lab and the
-// driver reach them.
+// The names of the lab's servers, as every other server in the lab and the
+// driver reach them: Pisati, the two targets, and capture, the account that
+// records the signed requests it is sent.
 const (
 	PisatiHost     = "pisati.interop.test"
 	MastodonHost   = "mastodon.interop.test"
 	GoToSocialHost = "gotosocial.interop.test"
+	CaptureHost    = "capture.interop.test"
 )
 
 // certLife is how long the lab's authority and certificates last: far

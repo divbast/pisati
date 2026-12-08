@@ -1,0 +1,28 @@
+# Mastodon 5.0.0's second delivery of the same Follow, signed by RFC 9421.
+# Recorded by the interop lab's capture account, which answered the first
+# draft-cavage request of each key and body 401. The fields the lab's proxy
+# adds are left out. Then the clock, the request's address and the
+# sender's public key, then the request.
+now: 2026-12-08T20:14:06Z
+target: https://capture.interop.test/users/capture/inbox
+-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuE1O9Fzz1b7R14HUPBLz
+F+zSmjAysW+dT/Vfgbrniom4Wl7t4v7Z4vybFG+o59l1m2xvaAZvGb0cwpmpybEl
+i6iXrHl3+OARB7/QiEsna3aq+xdJ7VPd/yGN7PNH0ZliGXGu91WglSzH2BlEG3Fn
+sGLgU8fpiFpDWPFffm5XVyoAPMmkdA5vGrMte0hTHeG6qqARyhtUYdHuBbxxSTOw
+pWoRQuc80jZF2y0eRy8ZePRH1+xHEp1CzyA/yQr4D1X796sE+6PucLFp3FsjHKWU
+i2uY186y1qE66KEs9cTQ9sowAmoIc9wIw72E9NjAuyCICu5sWTTIECzVFhhckody
+4QIDAQAB
+-----END PUBLIC KEY-----
+POST /users/capture/inbox HTTP/1.1
+Host: capture.interop.test
+Accept-Encoding: gzip
+Content-Digest: sha-256=:AsaJz5KqQWjSKPFAXY/Fb777te/05NR6BAEzKZ46WkY=:
+Content-Length: 264
+Content-Type: application/activity+json
+Date: Tue, 08 Dec 2026 20:14:06 GMT
+Signature: sig1=:XlSp3ddOhye5dD49PIQrAWK1qsTwHNyCb1e3Ce0oTXvPR7whDA1AH9YZJPtucYPqAFTDMZBoQYSfTG+GJ4hsOwJWlatt5Gb59acASqEj2NfrChwaE/uRrKD4DUleQhBUVvVsORktlXj0Cxd++x+ptGfLkV7ui8XtR9KvaAI86h0jDEF9i9wxndxGlEkCFgaxarpcvYIR+n5Nk5128CaYLqk2TPF7Y0c5EURAcapQcgTwOV4jkRdjfKOXVcl/is0O1K1Wz8WHJd7etcw6hYZqCMiy4o8STh9NFb15lvAtGVUBOGwBSFe0OoDGQAE89NYWHxRKGjTUkp010g8DTfG5yA==:
+Signature-Input: sig1=("@method" "@target-uri" "content-digest");created=1796760846;keyid="https://mastodon.interop.test/ap/users/117752518661663628#rsa-318bed9f266529cc"
+User-Agent: Mastodon/5.0.0 (http.rb/5.3.1; +https://mastodon.interop.test/)
+
+{"@context":"https://www.w3.org/ns/activitystreams","id":"https://mastodon.interop.test/022814f5-c72d-468e-ae58-9bc462bd0c81","type":"Follow","actor":"https://mastodon.interop.test/ap/users/117752518661663628","object":"https://capture.interop.test/users/capture"}

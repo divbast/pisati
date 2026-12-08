@@ -38,6 +38,17 @@ var composeFile []byte
 //go:embed Caddyfile
 var caddyFile []byte
 
+// The lab's time limits.
+const (
+	// HealthyWithin is how long every server of a lab may take to answer,
+	// from the start of its containers; pulling their images comes
+	// before, and is not counted.
+	HealthyWithin = 3 * time.Minute
+	// ArriveWithin is how long one thing may take to reach the other
+	// server and show there: a follow, a post, an edit, a like.
+	ArriveWithin = 60 * time.Second
+)
+
 // Target is the server Pisati is put beside.
 type Target uint8
 
@@ -77,9 +88,12 @@ func (t Target) Host() string {
 func (t Target) services() (inCompose []string, overHTTP map[string]string) {
 	switch t {
 	case Mastodon:
-		return []string{"pisati", "caddy", "postgres", "redis", "mastodon-web", "mastodon-sidekiq"}, nil
+		return []string{"pisati", "caddy", "postgres", "redis", "mastodon-web", "mastodon-sidekiq"},
+			map[string]string{"capture": "https://" + CaptureHost + "/healthz"}
 	case GoToSocial:
-		return []string{"pisati", "caddy"}, map[string]string{"gotosocial": "https://" + GoToSocialHost + "/readyz"}
+		return []string{"pisati", "caddy"}, map[string]string{
+			"gotosocial": "https://" + GoToSocialHost + "/readyz", "capture": "https://" + CaptureHost + "/healthz",
+		}
 	}
 	return nil, nil
 }
@@ -90,9 +104,12 @@ type Options struct {
 	// Image is the image of Pisati under test.
 	Image string
 	// Dir is an empty directory the run keeps its files in: the
-	// authority, the certificates and the Compose file. It is not
-	// removed; the caller makes it and removes it.
+	// authority, the certificates, the Compose file and capture's
+	// program. It is not removed; the caller makes it and removes it.
 	Dir string
+	// Source is the directory of the lab's Go module, which holds
+	// capture's source.
+	Source string
 	// Environ is the environment the docker command runs in, as
 	// os.Environ gives it.
 	Environ []string
@@ -100,8 +117,6 @@ type Options struct {
 	Now func() time.Time
 	// Logf reports progress. It may be nil.
 	Logf func(format string, args ...any)
-	// StartWithin bounds the wait for every server to answer.
-	StartWithin time.Duration
 	// Measure has the lab read the memory of its containers from before
 	// they start until Peaks or Down.
 	Measure bool
@@ -131,8 +146,8 @@ type Lab struct {
 // answers, or the first error. The caller removes it with Down, also after
 // an error from Up that returns a lab.
 func Up(ctx context.Context, target Target, opt *Options) (*Lab, error) {
-	if opt.Image == "" || opt.Dir == "" || opt.Now == nil || opt.StartWithin <= 0 {
-		return nil, errors.New("interop.Up needs an image, a directory, a clock and a time to start within")
+	if opt.Image == "" || opt.Dir == "" || opt.Source == "" || opt.Now == nil {
+		return nil, errors.New("interop.Up needs an image, a directory, the module's source and a clock")
 	}
 	if target.Host() == "" {
 		return nil, fmt.Errorf("interop.Up was given %s, which is no target", target)
@@ -167,6 +182,9 @@ func Up(ctx context.Context, target Target, opt *Options) (*Lab, error) {
 		now: opt.Now, logf: logf, setup: setup, roots: roots, healthy: map[string]time.Duration{}, accounts: map[string]Account{},
 		env: append(slices.Clone(opt.Environ), "LAB_DIR="+opt.Dir, "LAB_PORT="+strconv.Itoa(port), "PISATI_IMAGE="+opt.Image),
 	}
+	if err := l.buildCapture(ctx, opt.Source); err != nil {
+		return l, err
+	}
 	// What is pulled is not what is measured: the pull comes first, and a
 	// failure of it is left to up, which names the image it cannot get.
 	if _, err := l.compose(ctx, "pull", "--quiet", "--ignore-pull-failures"); err != nil {
@@ -186,7 +204,7 @@ func Up(ctx context.Context, target Target, opt *Options) (*Lab, error) {
 		defer close(up.done)
 		_, up.err = l.compose(upCtx, "up", "--detach", "--no-build")
 	}()
-	waitCtx, cancel := context.WithTimeout(ctx, opt.StartWithin)
+	waitCtx, cancel := context.WithTimeout(ctx, HealthyWithin)
 	err = l.waitHealthy(waitCtx, up)
 	cancel()
 	cancelUp()
@@ -225,7 +243,28 @@ func (l *Lab) Down(ctx context.Context) error {
 	if _, err := l.Peaks(); err != nil {
 		l.logf("reading the containers' memory: %v", err)
 	}
-	_, err := l.compose(ctx, "down", "--volumes", "--remove-orphans", "--timeout", "10")
+	_, err := l.compose(ctx, "down", "--volumes", "--remove-orphans", "--rmi", "local", "--timeout", "10")
+	return err
+}
+
+// buildCapture builds capture's program from source, static, for the
+// engine's own platform, and its image on scratch.
+func (l *Lab) buildCapture(ctx context.Context, source string) error {
+	arch, err := dockerOutput(ctx, l.env, "version", "--format", "{{.Server.Arch}}")
+	if err != nil {
+		return err
+	}
+	out := filepath.Join(l.dir, "capture")
+	if err := os.MkdirAll(out, 0o755); err != nil { //nolint:gosec // G301: the engine reads it to build the image
+		return fmt.Errorf("making capture's directory: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", filepath.Join(out, "capture"), "./capture") //nolint:gosec // G204: go, with arguments of the lab's own
+	cmd.Dir = source
+	cmd.Env = append(slices.Clone(l.env), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+strings.TrimSpace(arch))
+	if msg, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("building capture: %w: %s", err, tail(string(msg), 2000))
+	}
+	_, err = l.compose(ctx, "build", "--quiet", "capture")
 	return err
 }
 
@@ -400,13 +439,19 @@ func (l *Lab) answers(ctx context.Context, host, url string) bool {
 
 // logs returns the end of service's log.
 func (l *Lab) logs(ctx context.Context, service string) string {
+	return tail(l.Logs(ctx, service, 40), 3000)
+}
+
+// Logs returns the last lines of service's log, or why they could not be
+// read.
+func (l *Lab) Logs(ctx context.Context, service string, lines int) string {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	out, err := l.compose(ctx, "logs", "--no-color", "--tail", "40", service)
+	out, err := l.compose(ctx, "logs", "--no-color", "--tail", strconv.Itoa(lines), service)
 	if err != nil {
 		return err.Error()
 	}
-	return tail(out, 3000)
+	return out
 }
 
 // freePort returns a port on 127.0.0.1 that nothing listens on.

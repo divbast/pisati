@@ -19,12 +19,8 @@ import (
 	"github.com/divbast/pisati/test/interop"
 )
 
-// The times a lab may take, for a first run: a target's whole start, and
-// the removal of what it made.
-const (
-	startWithin = 30 * time.Minute
-	downWithin  = 3 * time.Minute
-)
+// downWithin is how long the removal of what a lab made may take.
+const downWithin = 3 * time.Minute
 
 // The lab's own handle: the site's actor, which answers a lookup with no
 // blog made.
@@ -67,8 +63,7 @@ func TestLabStarts(t *testing.T) {
 func bringUp(t *testing.T, image string, target interop.Target) *interop.Lab {
 	t.Helper()
 	lab, err := interop.Up(t.Context(), target, &interop.Options{
-		Image: image, Dir: t.TempDir(), Environ: os.Environ(), Now: time.Now, Logf: t.Logf,
-		StartWithin: startWithin, Measure: true,
+		Image: image, Dir: t.TempDir(), Source: ".", Environ: os.Environ(), Now: time.Now, Logf: t.Logf, Measure: true,
 	})
 	if lab != nil {
 		t.Cleanup(func() {
