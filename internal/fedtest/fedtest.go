@@ -72,6 +72,10 @@ type Fediverse struct {
 	accounts map[string]*Account // by host, then "/", then user
 	keys     map[string]*rsa.PublicKey
 	requests []Request
+	// held is how many recorded requests are being answered now, and
+	// most the most there ever were.
+	held int
+	most int
 }
 
 // Request is a request the fediverse received: its method, its URL as
@@ -280,6 +284,15 @@ func (f *Fediverse) Requests() []Request {
 	return cloneRequests(f.requests)
 }
 
+// MostAtOnce returns the most requests the fediverse was answering at
+// once: each counts from when it is recorded until its answer begins, so
+// before its client can read any of it.
+func (f *Fediverse) MostAtOnce() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.most
+}
+
 // cloneRequests returns a copy of rs, bodies and all.
 func cloneRequests(rs []Request) []Request {
 	out := slices.Clone(rs)
@@ -313,7 +326,16 @@ func (f *Fediverse) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	rec := f.check(r, host, body)
 	f.mu.Lock()
 	f.requests = append(f.requests, rec)
+	f.held++
+	f.most = max(f.most, f.held)
 	f.mu.Unlock()
+	aw := &answering{ResponseWriter: w, end: func() {
+		f.mu.Lock()
+		f.held--
+		f.mu.Unlock()
+	}}
+	defer aw.ended()
+	w = aw
 
 	switch {
 	case r.URL.Path == "/.well-known/webfinger" && r.Method == http.MethodGet:
@@ -332,6 +354,29 @@ func (f *Fediverse) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}
 }
+
+// answering is the ResponseWriter of a recorded request: end runs once,
+// when the answer begins or the handler returns, whichever is first.
+type answering struct {
+	http.ResponseWriter
+	end  func()
+	once sync.Once
+}
+
+func (a *answering) ended() { a.once.Do(a.end) }
+
+func (a *answering) WriteHeader(code int) {
+	a.ended()
+	a.ResponseWriter.WriteHeader(code)
+}
+
+func (a *answering) Write(b []byte) (int, error) {
+	a.ended()
+	return a.ResponseWriter.Write(b)
+}
+
+// Unwrap returns the ResponseWriter a wraps, for http.ResponseController.
+func (a *answering) Unwrap() http.ResponseWriter { return a.ResponseWriter }
 
 // check reads r's signature and verifies it, and returns r as a Request.
 func (f *Fediverse) check(r *http.Request, host string, body []byte) Request {

@@ -482,6 +482,9 @@ func TestFetchRefusesAnotherMediaType(t *testing.T) {
 	}
 }
 
+// TestFetchesAreBounded: 17 fetches asked for at once are all made, and
+// never more than 16 of them at once. The server counts the most it held,
+// so the test never depends on the moment it looks.
 func TestFetchesAreBounded(t *testing.T) {
 	t.Parallel()
 
@@ -502,18 +505,15 @@ func TestFetchesAreBounded(t *testing.T) {
 				_, errs[i] = fx.fetcher.Actor(t.Context(), iriOf(t, alice.ID()))
 			})
 		}
-		synctest.Wait()
-		if n := len(fx.fed.Requests()); n != 16 {
-			t.Errorf("%d fetches running at once, want 16", n)
-		}
-		time.Sleep(5 * time.Second)
-		synctest.Wait()
-		if n := len(fx.fed.Requests()); n != 17 {
-			t.Errorf("%d fetches once the first ended, want 17", n)
-		}
 		wg.Wait()
 		if err := errors.Join(errs...); err != nil {
 			t.Errorf("Actor: %v", err)
+		}
+		if n := fx.fed.MostAtOnce(); n != 16 {
+			t.Errorf("%d fetches ran at once, want 16", n)
+		}
+		if n := len(fx.fed.Requests()); n != 17 {
+			t.Errorf("%d fetches in all, want 17", n)
 		}
 	})
 }

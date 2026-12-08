@@ -461,6 +461,40 @@ func TestSlowWaits(t *testing.T) {
 	})
 }
 
+// TestMostAtOnce: the fediverse counts the most requests it held at once,
+// however long after they were served it is asked.
+func TestMostAtOnce(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		f := fedtest.New(t, "social.example")
+		if n := f.MostAtOnce(); n != 0 {
+			t.Errorf("MostAtOnce before any request = %d, want 0", n)
+		}
+		a := f.Account("social.example", "slow")
+		a.Slow(3 * time.Second)
+		c := client(t, f)
+		done := make(chan struct{})
+		for range 3 {
+			go func() {
+				defer func() { done <- struct{}{} }()
+				get(t, c, a.ID())
+			}()
+		}
+		for range 3 {
+			<-done
+		}
+		// One more, alone, held as long: the most stays 3.
+		get(t, c, a.ID())
+		if n := f.MostAtOnce(); n != 3 {
+			t.Errorf("MostAtOnce = %d, want 3", n)
+		}
+		if n := len(f.Requests()); n != 4 {
+			t.Errorf("%d requests, want 4", n)
+		}
+	})
+}
+
 func TestOptionsReachOnlyTheFediverse(t *testing.T) {
 	t.Parallel()
 
