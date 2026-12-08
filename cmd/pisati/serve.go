@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/riverqueue/river"
 	"go.opentelemetry.io/otel"
 	"golang.org/x/sync/errgroup"
 
@@ -455,7 +456,45 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	queue, err := newJobs(st.db, keyring, renderer, h, log)
+	// The pepper every password is hashed under, made on the first start.
+	// The hasher makes its decoy under it now, one hash's time, so that
+	// the first sign-in of a name no account has costs what every later one
+	// does.
+	pepper, err := app.LoadPepper(ctx, st.db, keyring, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	hasher, err := app.NewHasher(ctx, pepper, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	unlocks, err := newUnlocks(st.db, hasher, log, h)
+	if err != nil {
+		return nil, err
+	}
+	// When Pisati started, read once: a reading page is never older, as
+	// this Pisati may draw it differently from the last.
+	started := h.Clock()
+	reading, err := app.NewReading(app.ReadingDeps{
+		Store: st.db, Renderer: renderer, Unlocks: unlocks, Zones: time.LoadLocation, Started: started,
+	})
+	if err != nil {
+		return nil, err
+	}
+	fed, err := app.NewFederation(app.FederationDeps{
+		Store: st.db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The workers that fan activities out and deliver them, registered
+	// before the jobs Client is made. They send nothing while federation
+	// is off: every delivery is dropped as it runs.
+	deliveries, err := newDeliveryWorkers(st.db, fed, reading, cfg, h, log)
+	if err != nil {
+		return nil, err
+	}
+	queue, err := newJobs(st.db, keyring, renderer, h, log, deliveries)
 	if err != nil {
 		return nil, err
 	}
@@ -497,12 +536,6 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	fed, err := app.NewFederation(app.FederationDeps{
-		Store: st.db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode,
-	})
-	if err != nil {
-		return nil, err
-	}
 	live, err := readSettings(ctx, settings, fed)
 	if err != nil {
 		return nil, err
@@ -522,18 +555,6 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		return nil, err
 	}
 	throttle, err := app.NewThrottle(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand, app.DefaultThrottleOptions())
-	if err != nil {
-		return nil, err
-	}
-	// The pepper every password is hashed under, made on the first start.
-	// The hasher makes its decoy under it now, one hash's time, so that
-	// the first sign-in of a name no account has costs what every later one
-	// does.
-	pepper, err := app.LoadPepper(ctx, st.db, keyring, h.Rand)
-	if err != nil {
-		return nil, err
-	}
-	hasher, err := app.NewHasher(ctx, pepper, h.Rand)
 	if err != nil {
 		return nil, err
 	}
@@ -628,19 +649,6 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	unlocks, err := newUnlocks(st.db, hasher, log, h)
-	if err != nil {
-		return nil, err
-	}
-	// When Pisati started, read once: a reading page is never older, as
-	// this Pisati may draw it differently from the last.
-	started := h.Clock()
-	reading, err := app.NewReading(app.ReadingDeps{
-		Store: st.db, Renderer: renderer, Unlocks: unlocks, Zones: time.LoadLocation, Started: started,
-	})
-	if err != nil {
-		return nil, err
-	}
 	reader, err := app.NewReader(app.ReaderDeps{Reading: reading, Mode: cfg.Site.Mode})
 	if err != nil {
 		return nil, err
@@ -682,6 +690,9 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		{What: "expired share links", Run: shares.Sweep},
 		{What: "expired unlocks of password blogs", Run: unlocks.Sweep},
 		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
+		{What: "followers of servers whose deliveries failed for 7 days", Run: fed.SweepDeadHosts},
+		{What: "remote accounts unused for 30 days", Run: fed.SweepUnusedAccounts},
+		{What: "keys of departed blogs with nothing left to send", Run: fed.SweepDepartedKeys},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
 		return nil, err
@@ -1180,4 +1191,38 @@ func newProvider(ctx context.Context, cfg config.Config, secret config.Secret, u
 		"setting", "oidc.issuer (PISATI_OIDC_ISSUER)", "exempt", "the provider's host and port, "+exempt.String()+
 			", may be at a private address; every other address stays refused")
 	return provider, nil
+}
+
+// newDeliveryWorkers returns what registers the workers that fan out and
+// deliver activities: the fan-out, which builds each activity's body with
+// the documents of fed and reading, and the delivery, which sends through
+// a client of its own, made from app.DeliveryOptions.
+func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Reading, cfg config.Config, h Host,
+	log *slog.Logger,
+) (func(*river.Workers) error, error) {
+	docs, err := app.NewFedDocs(app.FedDocsDeps{
+		Store: db, Federation: fed, Reading: reading, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode, Clock: h.Clock,
+		Version: version, ReadTheRest: msg.FeedReadTheRest(msg.English),
+	})
+	if err != nil {
+		return nil, err
+	}
+	client, err := outbound.New(app.DeliveryOptions())
+	if err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot make the client that delivers activities, which is a bug in Pisati")
+	}
+	fan, err := app.NewFederateWorker(app.FederateDeps{Store: db, Docs: docs, Jobs: jobs.Running{}, Clock: h.Clock})
+	if err != nil {
+		return nil, err
+	}
+	deliver, err := app.NewDeliverWorker(app.DeliverDeps{Store: db, Federation: fed, Client: client, Clock: h.Clock, Log: log})
+	if err != nil {
+		return nil, err
+	}
+	return func(workers *river.Workers) error {
+		if err := errors.Join(river.AddWorkerSafely(workers, fan), river.AddWorkerSafely(workers, deliver)); err != nil {
+			return explain.Wrap(err, "Pisati cannot register the workers that deliver activities, which is a bug in Pisati")
+		}
+		return nil
+	}, nil
 }

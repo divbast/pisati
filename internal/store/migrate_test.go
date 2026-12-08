@@ -263,6 +263,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"federation_domains":           "strict table",
 		"federation_domains_by_list":   "index",
 		"local_actors":                 "strict table",
+		"local_actors_departed_keyed":  "index",
 		"remote_actors":                "strict table",
 		"remote_actors_by_host":        "index",
 		"remote_actors_by_host_key":    "index",

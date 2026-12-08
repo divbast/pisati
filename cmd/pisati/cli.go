@@ -703,9 +703,9 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 // for. A nil renderer leaves out the jobs of posts, for a command that
 // never queues one, and so never compiles Temml: pisati keys rotate. It
 // queues jobs only until Run is called, as pisati keys rotate's does.
-func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h Host, log *slog.Logger) (*jobs.Client,
-	error,
-) {
+func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h Host, log *slog.Logger,
+	register func(*river.Workers) error,
+) (*jobs.Client, error) {
 	reencrypt, err := crypto.NewReencrypter(keyring, app.SealedFields()...)
 	if err != nil {
 		return nil, err
@@ -717,6 +717,11 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, h
 	}
 	if renderer != nil {
 		if err := addPostWorkers(workers, db, renderer, h, log); err != nil {
+			return nil, err
+		}
+	}
+	if register != nil {
+		if err := register(workers); err != nil {
 			return nil, err
 		}
 	}

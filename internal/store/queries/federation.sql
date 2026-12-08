@@ -107,6 +107,18 @@ UPDATE local_actors SET public_key = NULL, private_key = NULL
 WHERE local_actors.id = sqlc.arg(id) AND departed_at IS NOT NULL AND (public_key IS NOT NULL OR private_key IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM outbox WHERE outbox.actor_id = sqlc.arg(id));
 
+-- name: EraseDepartedKeys :execrows
+-- EraseDepartedKeys erases the keys of at most limit departed actors that
+-- have no activity left to send, and returns how many it erased: the sweep
+-- of those whose last activity went without a delivery that erased it.
+UPDATE local_actors SET public_key = NULL, private_key = NULL
+WHERE id IN (
+    SELECT a.id FROM local_actors AS a
+    WHERE a.departed_at IS NOT NULL AND a.public_key IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM outbox AS o WHERE o.actor_id = a.id)
+    LIMIT sqlc.arg(max)
+);
+
 -- name: DeleteLocalActor :execrows
 -- DeleteLocalActor deletes the actor id, with what it was to send, and
 -- returns 1, or 0 when it had a key or departed: such a row stays, as its

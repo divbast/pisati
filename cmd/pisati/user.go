@@ -252,7 +252,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		if err != nil {
 			return nil, err
 		}
-		if queue, err = newJobs(db, keyring, renderer, h, log); err != nil {
+		if queue, err = newJobs(db, keyring, renderer, h, log, nil); err != nil {
 			return nil, err
 		}
 	}

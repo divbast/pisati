@@ -208,6 +208,7 @@ WHERE a.id IN (
     UNION
     SELECT r.actor_id FROM reactions AS r WHERE r.post_id = ?3 AND r.number = ?4
 )
+    AND NOT EXISTS (SELECT 1 FROM blog_blocks AS b WHERE b.blog_id = ?2 AND b.actor_iri = a.iri)
 ON CONFLICT (outbox_id, inbox) DO NOTHING
 `
 
@@ -221,10 +222,11 @@ type InsertPostRecipientsParams struct {
 // InsertPostRecipients copies into the activity outbox_id the inboxes of
 // everyone an activity about an object reaches: the followers of the blog
 // blog_id, the remote accounts the post post_id mentions, and the accounts
-// that liked or boosted the object numbered number of it. It makes one row
-// for each inbox, the shared one where an account offers it, and returns
-// how many it made. The rows are made in the transaction of the change, so
-// that a deletion still reaches those whose rows it removes.
+// that liked or boosted the object numbered number of it, but an account
+// the blog blocked. It makes one row for each inbox, the shared one where
+// an account offers it, and returns how many it made. The rows are made in
+// the transaction of the change, so that a deletion still reaches those
+// whose rows it removes.
 func (q *Queries) InsertPostRecipients(ctx context.Context, arg InsertPostRecipientsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, insertPostRecipients,
 		arg.OutboxID,

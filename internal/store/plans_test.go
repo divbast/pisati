@@ -873,6 +873,7 @@ func TestFederationQueryPlans(t *testing.T) {
 			"FederationDomainsOfList":  "federation_domains_by_list (list=? AND domain>?)",
 			"DeleteUnusedRemoteActors": "remote_actors_by_used (used_at<?)",
 			"RemoteActorIDsOfDomain":   "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"EraseDepartedKeys":        "local_actors_departed_keyed",
 		},
 	} {
 		queries := queriesIn(t, file)

@@ -77,10 +77,11 @@ DELETE FROM outbox_inboxes WHERE id IN (SELECT i.id FROM outbox_inboxes AS i WHE
 -- InsertPostRecipients copies into the activity outbox_id the inboxes of
 -- everyone an activity about an object reaches: the followers of the blog
 -- blog_id, the remote accounts the post post_id mentions, and the accounts
--- that liked or boosted the object numbered number of it. It makes one row
--- for each inbox, the shared one where an account offers it, and returns
--- how many it made. The rows are made in the transaction of the change, so
--- that a deletion still reaches those whose rows it removes.
+-- that liked or boosted the object numbered number of it, but an account
+-- the blog blocked. It makes one row for each inbox, the shared one where
+-- an account offers it, and returns how many it made. The rows are made in
+-- the transaction of the change, so that a deletion still reaches those
+-- whose rows it removes.
 INSERT INTO outbox_inboxes (outbox_id, inbox, host)
 SELECT DISTINCT sqlc.arg(outbox_id), coalesce(a.shared_inbox, a.inbox), a.host
 FROM remote_actors AS a
@@ -91,6 +92,7 @@ WHERE a.id IN (
     UNION
     SELECT r.actor_id FROM reactions AS r WHERE r.post_id = sqlc.arg(post_id) AND r.number = sqlc.arg(number)
 )
+    AND NOT EXISTS (SELECT 1 FROM blog_blocks AS b WHERE b.blog_id = sqlc.arg(blog_id) AND b.actor_iri = a.iri)
 ON CONFLICT (outbox_id, inbox) DO NOTHING;
 
 -- name: InsertFollowerInbox :execrows

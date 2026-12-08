@@ -63,6 +63,10 @@ CREATE TABLE local_actors (
     CHECK ((public_key IS NULL) = (private_key IS NULL))
 ) STRICT;
 
+-- For the departed actors that still hold a key, whose keys the sweep
+-- erases once they have nothing left to send.
+CREATE INDEX local_actors_departed_keyed ON local_actors (departed_at) WHERE departed_at IS NOT NULL AND public_key IS NOT NULL;
+
 -- The accounts of other servers that are known: where each takes what it
 -- is sent, and the key it signs with, as fetched at fetched_at. refetch is
 -- 1 once the account's own server told of a change, so that the key and

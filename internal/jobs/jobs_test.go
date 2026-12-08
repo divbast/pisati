@@ -39,7 +39,7 @@ func TestNewRefusesInvalid(t *testing.T) {
 	}
 	for _, want := range []string{
 		"store", "workers", "clock", "random source", "logger",
-		"Workers", "JobTimeout", "RescueAfter", "BackoffBase", "MaxAttempts", "Poll", "Drain", "Reserve",
+		"Workers", "DeliveryWorkers", "JobTimeout", "RescueAfter", "BackoffBase", "MaxAttempts", "Poll", "Drain", "Reserve",
 		"KeepDone", "KeepDead",
 	} {
 		if !strings.Contains(err.Error(), want) {
@@ -59,6 +59,8 @@ func TestNewRefusesInvalid(t *testing.T) {
 		{"no logger", func(d *jobs.Deps) { d.Log = nil }, "logger"},
 		{"no workers to run at once", func(d *jobs.Deps) { d.Options.Workers = 0 }, "Workers"},
 		{"too many workers to run at once", func(d *jobs.Deps) { d.Options.Workers = 10_001 }, "Workers"},
+		{"no delivery workers", func(d *jobs.Deps) { d.Options.DeliveryWorkers = 0 }, "DeliveryWorkers"},
+		{"too many delivery workers", func(d *jobs.Deps) { d.Options.DeliveryWorkers = 10_001 }, "DeliveryWorkers"},
 		{"no job timeout", func(d *jobs.Deps) { d.Options.JobTimeout = 0 }, "JobTimeout"},
 		{"no rescue time", func(d *jobs.Deps) { d.Options.RescueAfter = 0 }, "RescueAfter"},
 		{"a rescue time no longer than the job timeout", func(d *jobs.Deps) {

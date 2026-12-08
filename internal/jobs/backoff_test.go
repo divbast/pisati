@@ -21,18 +21,19 @@ const (
 
 func TestDefaultOptions(t *testing.T) {
 	want := jobs.Options{
-		Workers:     4,
-		JobTimeout:  5 * time.Minute,
-		RescueAfter: 6 * time.Minute,
-		BackoffBase: base,
-		BackoffCap:  backCap,
-		Jitter:      0.2,
-		MaxAttempts: 12,
-		Poll:        time.Second,
-		Drain:       8 * time.Second,
-		Reserve:     time.Second,
-		KeepDone:    7 * 24 * time.Hour,
-		KeepDead:    30 * 24 * time.Hour,
+		Workers:         4,
+		DeliveryWorkers: 8,
+		JobTimeout:      5 * time.Minute,
+		RescueAfter:     6 * time.Minute,
+		BackoffBase:     base,
+		BackoffCap:      backCap,
+		Jitter:          0.2,
+		MaxAttempts:     12,
+		Poll:            time.Second,
+		Drain:           8 * time.Second,
+		Reserve:         time.Second,
+		KeepDone:        7 * 24 * time.Hour,
+		KeepDead:        30 * 24 * time.Hour,
 	}
 	if got := jobs.DefaultOptions(); got != want {
 		t.Errorf("DefaultOptions() = %+v, want the approved values %+v", got, want)

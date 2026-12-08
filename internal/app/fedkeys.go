@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/divbast/pisati/internal/activitypub/httpsig"
 	"github.com/divbast/pisati/internal/core/account"
@@ -94,7 +95,10 @@ func (f *Federation) PublicKey(ctx context.Context, actor int64) (ActorPublicKey
 
 // siteFinder finds, and when it is not there yet makes the row of, the
 // site's own actor.
-func (f *Federation) siteFinder() actorFinder {
+func (f *Federation) siteFinder() actorFinder { return siteActorFinder() }
+
+// siteActorFinder is siteFinder, for a caller with no Federation.
+func siteActorFinder() actorFinder {
 	return actorFinder{
 		find: func(ctx context.Context, q *storedb.Queries) (storedb.LocalActor, error) {
 			return q.LocalActorByPublicID(ctx, siteActorID)
@@ -106,7 +110,10 @@ func (f *Federation) siteFinder() actorFinder {
 }
 
 // rowFinder finds the row actor, and makes none.
-func (f *Federation) rowFinder(actor int64) actorFinder {
+func (f *Federation) rowFinder(actor int64) actorFinder { return rowActorFinder(actor) }
+
+// rowActorFinder is rowFinder, for a caller with no Federation.
+func rowActorFinder(actor int64) actorFinder {
 	return actorFinder{
 		find: func(ctx context.Context, q *storedb.Queries) (storedb.LocalActor, error) {
 			return q.LocalActorByID(ctx, actor)
@@ -116,7 +123,10 @@ func (f *Federation) rowFinder(actor int64) actorFinder {
 
 // blogFinder finds, and when it is not there yet makes the row of, the
 // actor of the blog b.
-func (f *Federation) blogFinder(b blog.ID) actorFinder {
+func (f *Federation) blogFinder(b blog.ID) actorFinder { return blogActorFinder(b) }
+
+// blogActorFinder is blogFinder, for a caller with no Federation.
+func blogActorFinder(b blog.ID) actorFinder {
 	return actorFinder{
 		find: func(ctx context.Context, q *storedb.Queries) (storedb.LocalActor, error) {
 			return q.LocalActorOfBlog(ctx, sql.NullInt64{Int64: int64(b), Valid: true})
@@ -248,6 +258,12 @@ func (f *Federation) ensureKey(ctx context.Context, a actorFinder) (storedb.Loca
 // ensureRow finds the actor's row in the write transaction q runs in,
 // making it, with no key, when it is not there and a can make it.
 func (f *Federation) ensureRow(ctx context.Context, q *storedb.Queries, a actorFinder) (storedb.LocalActor, error) {
+	return ensureActorRow(ctx, q, a, f.clock())
+}
+
+// ensureActorRow is ensureRow, for a caller with no Federation: a row it
+// makes is made at now.
+func ensureActorRow(ctx context.Context, q *storedb.Queries, a actorFinder, now time.Time) (storedb.LocalActor, error) {
 	row, err := a.find(ctx, q)
 	if err == nil {
 		return row, nil
@@ -262,7 +278,7 @@ func (f *Federation) ensureRow(ctx context.Context, q *storedb.Queries, a actorF
 	if err != nil {
 		return storedb.LocalActor{}, err
 	}
-	params.MadeAt = f.clock().UnixMilli()
+	params.MadeAt = now.UnixMilli()
 	if _, err := q.InsertLocalActor(ctx, params); err != nil {
 		return storedb.LocalActor{}, fmt.Errorf("an actor cannot be saved in the database: %w", err)
 	}

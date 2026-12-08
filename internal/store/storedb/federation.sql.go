@@ -285,6 +285,27 @@ func (q *Queries) EraseDepartedActorKey(ctx context.Context, id int64) (int64, e
 	return result.RowsAffected()
 }
 
+const eraseDepartedKeys = `-- name: EraseDepartedKeys :execrows
+UPDATE local_actors SET public_key = NULL, private_key = NULL
+WHERE id IN (
+    SELECT a.id FROM local_actors AS a
+    WHERE a.departed_at IS NOT NULL AND a.public_key IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM outbox AS o WHERE o.actor_id = a.id)
+    LIMIT ?1
+)
+`
+
+// EraseDepartedKeys erases the keys of at most limit departed actors that
+// have no activity left to send, and returns how many it erased: the sweep
+// of those whose last activity went without a delivery that erased it.
+func (q *Queries) EraseDepartedKeys(ctx context.Context, max int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, eraseDepartedKeys, max)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const failingHosts = `-- name: FailingHosts :many
 SELECT host, failing_since FROM remote_hosts WHERE failing_since IS NOT NULL ORDER BY failing_since, host LIMIT ?
 `
