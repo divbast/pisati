@@ -136,66 +136,88 @@ func TestInboxStatusesThroughServe(t *testing.T) {
 }
 
 // TestFederationRoutesSkipThePageLimiter: pisati serve's posts to the
-// inboxes spend from the inboxes' limiter alone: 200 of them from one
-// address pass, past the page limiter's 40, the next ones are refused, by
-// the inbox limiter, and a page after them is not. A request to a
-// federation path that no federation route takes, by its method, spends
-// from the page limiter: a GET of an inbox, a PUT of an actor.
+// inboxes spend from the inboxes' limiter alone: posts from one address
+// are sent until the first is refused, and every one before it passed,
+// past the page limiter's 40 and the inbox limiter's 200, and a page
+// after them is not refused. A request to a federation path that no
+// federation route takes, by its method, spends from the page limiter: a
+// GET of an inbox, a PUT of an actor. Each loop runs until the first
+// refusal, bounded far above the bursts, so that slow requests, which let
+// a limiter refill, only make it run longer.
 func TestFederationRoutesSkipThePageLimiter(t *testing.T) {
 	testtier.Slow(t)
 	s := httpsSite(t)
 	s.mustRun(t, "settings", "set", "federation", "on")
 	s.serve(t)
-	send := func() int {
+	passed := untilRefused(t, func() int {
 		status, _ := postInbox(t, s, inboxSend{path: "/inbox", body: drop})
+		// The inbox answers each it lets on: it has no signature.
+		if status != http.StatusTooManyRequests && status != http.StatusUnauthorized {
+			t.Fatalf("a post to the inbox = %d, want 401 from the inbox", status)
+		}
 		return status
-	}
-	for i := range 200 {
-		// The inbox answers each: it has no signature.
-		if status := send(); status != http.StatusUnauthorized {
-			t.Fatalf("post %d to the inbox = %d, want 401 from the inbox, within its limiter's 200", i+1, status)
-		}
-	}
-	refused := false
-	for range 100 {
-		if send() == http.StatusTooManyRequests {
-			refused = true
-			break
-		}
-	}
-	if !refused {
-		t.Error("300 posts to the inbox from one address passed, want the inbox limiter to refuse some")
+	})
+	// The page limiter would have refused the 41st; the inbox limiter
+	// refuses none of its first 200.
+	if passed < 200 {
+		t.Errorf("the inbox refused post %d, want none of the first 200 refused", passed+1)
 	}
 	status, _ := get(t, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/no/such/page", s.public))
 	if status == http.StatusTooManyRequests {
 		t.Error("a page after the posts to the inbox was refused, 429, want the page limiter unspent by them")
 	}
 	// A GET of an inbox, which no federation route takes, spends from the
-	// page limiter: its burst of 40 runs out.
-	refused = false
-	for range 50 {
-		if status, _ := get(t, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/inbox", s.public)); status == http.StatusTooManyRequests {
-			refused = true
-			break
+	// page limiter: it refuses one, and none of the first 39 after the page.
+	inboxGET := fmt.Sprintf("http://127.0.0.1:%d/inbox", s.public)
+	gets := untilRefused(t, func() int {
+		status, _ := get(t, http.MethodGet, inboxGET)
+		return status
+	})
+	if gets < 39 {
+		t.Errorf("GET %d of the inbox was refused, want none of the first 39 refused", gets+1)
+	}
+	// A PUT of the site's actor sent once the page limiter refused is
+	// refused too. A token the limiter gained between them lets it pass,
+	// so the limiter is spent again and the PUT sent again.
+	put := func() int {
+		// Same-origin, so that the cross-origin check lets it on.
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, fmt.Sprintf("http://127.0.0.1:%d/actor", s.public), http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := resp.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode
+	}
+	for range 20 {
+		if put() == http.StatusTooManyRequests {
+			return
+		}
+		untilRefused(t, func() int {
+			status, _ := get(t, http.MethodGet, inboxGET)
+			return status
+		})
+	}
+	t.Error("20 PUTs of the site's actor, each once the page limiter ran out, passed, want 429")
+}
+
+// untilRefused calls send until it answers 429, at most 2,000 times, far
+// past any limiter's burst, and returns how many times it did not. It
+// fails the test when none was refused.
+func untilRefused(t *testing.T, send func() int) int {
+	t.Helper()
+	const most = 2000
+	for n := range most {
+		if send() == http.StatusTooManyRequests {
+			return n
 		}
 	}
-	if !refused {
-		t.Error("50 GETs of the inbox passed, want the page limiter to refuse some")
-	}
-	// Same-origin, so that the cross-origin check lets it on.
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, fmt.Sprintf("http://127.0.0.1:%d/actor", s.public), http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Sec-Fetch-Site", "same-origin")
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := resp.Body.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if resp.StatusCode != http.StatusTooManyRequests {
-		t.Errorf("a PUT of the site's actor, once the page limiter ran out = %d, want 429", resp.StatusCode)
-	}
+	t.Fatalf("%d requests from one address passed, want a limiter to refuse some", most)
+	return most
 }
