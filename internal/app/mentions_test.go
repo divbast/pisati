@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,6 +39,10 @@ type mentionWorld struct {
 	// names gives a host of the fediverse another address, as a server
 	// whose name leads to a private address.
 	names map[string]netip.Addr
+	// onLookup, when set before a lookup starts, is called with each host
+	// a request is about to go to, before its address is found: a test
+	// holds a lookup there to change the post while it runs.
+	onLookup func(host string)
 }
 
 // newMentionWorld returns a mentionWorld with no fediverse yet: rig makes
@@ -56,6 +61,9 @@ func (w *mentionWorld) rig(t *testing.T, hosts ...string) {
 		o = w.verse.Options(o)
 		lookup := o.Lookup
 		o.Lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
+			if w.onLookup != nil {
+				w.onLookup(host)
+			}
 			if a, ok := w.names[host]; ok {
 				return []netip.Addr{a}, nil
 			}
@@ -894,5 +902,91 @@ func TestEditAddingAMentionNotFound(t *testing.T) {
 	}
 	if tags := mentionTags(t, got[0].Body); len(tags) != 1 || tags[0] != alice.ID() {
 		t.Errorf("the Update's mentions are %v, want alice's alone", tags)
+	}
+}
+
+// TestEditDuringALookupIsLookedUpAgain: a lookup that began on the post
+// as it was published, and ends after an edit removed one of its mentions
+// and added another, stores nothing and releases nothing: it queues the
+// lookup again. That lookup, of the edited post, stores and notifies its
+// mentions alone: the account the edit removed gets neither the Create nor
+// the Update, and the one it added gets both.
+func TestEditDuringALookupIsLookedUpAgain(t *testing.T) {
+	w := newMentionWorld(t)
+	w.rig(t, "social.example", "carol.example", "other.example")
+	alice := w.verse.Account("social.example", "alice")
+	carol := w.verse.Account("carol.example", "carol")
+	bob := w.verse.Account("other.example", "bob")
+	id, row := w.mentioning(t, "Hi @alice@social.example and @carol@carol.example.")
+	create := w.createOf(t, row)
+
+	held, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	w.onLookup = func(host string) {
+		if host == "carol.example" {
+			once.Do(func() {
+				close(held)
+				<-release
+			})
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- w.resolve.Work(t.Context(), &river.Job[app.ResolveMentionsArgs]{
+			JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 12}, Args: app.ResolveMentionsArgs{Post: post.ID(row)},
+		})
+	}()
+	<-held
+	// Made, then published: version 1.
+	w.saved(t, w.ann, id, post.Version(1), titled("Hi", "Hi @alice@social.example and @bob@other.example."),
+		app.HowPublish)
+	update := w.updateOf(t, row)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("the first lookup: %v", err)
+	}
+	if n := w.count(t, `SELECT count(*) FROM post_mentions WHERE post_id = ?`, row); n != 0 {
+		t.Errorf("the lookup of the old text stored %d mentions, want none", n)
+	}
+	if n := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE host = 'carol.example'`); n != 0 {
+		t.Errorf("%d inboxes of the removed account in the outbox, want none", n)
+	}
+	if got := w.fannedAtOnce(); len(got) != 0 {
+		t.Errorf("fan-outs queued at once: %+v, want none", got)
+	}
+	var again []app.ResolveMentionsArgs
+	w.queued.mu.Lock()
+	for _, a := range w.queued.args {
+		if r, ok := a.(app.ResolveMentionsArgs); ok {
+			again = append(again, r)
+		}
+	}
+	w.queued.mu.Unlock()
+	if len(again) != 1 || again[0] != (app.ResolveMentionsArgs{Post: post.ID(row)}) {
+		t.Fatalf("lookups queued again: %+v, want the post's", again)
+	}
+
+	w.onLookup = nil
+	w.resolveNow(t, row)
+	if n := w.count(t, `SELECT count(*) FROM post_mentions WHERE post_id = ?`, row); n != 2 {
+		t.Errorf("%d mentions stored, want alice's and bob's", n)
+	}
+	w.sendNow(t, create)
+	w.sendNow(t, update)
+	if n := len(w.posts(carol.SharedInbox())); n != 0 {
+		t.Errorf("the removed account got %d deliveries, want none", n)
+	}
+	for who, a := range map[string]*fedtest.Account{"alice": alice, "bob": bob} {
+		got := w.posts(a.SharedInbox())
+		if len(got) != 2 {
+			t.Errorf("%s got %d deliveries, want the Create and the Update", who, len(got))
+			continue
+		}
+		for _, d := range got {
+			if tags := mentionTags(t, d.Body); len(tags) != 2 || !slices.Contains(tags, alice.ID()) ||
+				!slices.Contains(tags, bob.ID()) {
+				t.Errorf("%s got an activity whose mentions are %v, want alice's and bob's", who, tags)
+			}
+		}
 	}
 }

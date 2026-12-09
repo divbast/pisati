@@ -80,17 +80,19 @@ type ResolveMentionsDeps struct {
 // takes the first maxMentionLookups mentions of the post's public
 // revision; keeps, with no request, each that was found before; and looks
 // the others up, mentionLookupsAtOnce at once, each within
-// mentionLookupTimeout: a blog of this site that is on the fediverse from
-// the database, with no request; an account of another server by
-// WebFinger, then a signed fetch of its actor. A lookup that fails, for
-// whatever reason, is a mention not found, which stays text; the job never
-// fails for it. With federation off, nothing is looked up.
+// mentionLookupTimeout: a blog of this site that is on the
+// fediverse from the database, with no request; an account of another
+// server by WebFinger, then a signed fetch of its actor. A lookup that
+// fails, for whatever reason, is a mention not found, which stays text;
+// the job never fails for it. With federation off, nothing is looked up.
 //
 // It then draws the post's revisions again with the links of the mentions
 // found, and, in one transaction, stores the mentions, the renders, and,
 // while the post's Create has not fanned out, the inboxes of the accounts
 // found in it, then queues its fan-out at once; so does an Update that
 // waits for the mentions its edit added.
+// A lookup that ends after the post was edited stores nothing, and is
+// queued again for the post as it is now.
 type ResolveMentionsWorker struct {
 	river.WorkerDefaults[ResolveMentionsArgs]
 
@@ -141,7 +143,7 @@ func (w *ResolveMentionsWorker) Work(ctx context.Context, j *river.Job[ResolveMe
 	if id <= 0 {
 		return river.JobCancel(fmt.Errorf("a lookup of mentions names the post %d, which is none, %s", id, bug))
 	}
-	mentions, ok, err := w.mentionsOf(ctx, id)
+	mentions, rev, ok, err := w.mentionsOf(ctx, id)
 	if err != nil || !ok {
 		return err
 	}
@@ -159,7 +161,7 @@ func (w *ResolveMentionsWorker) Work(ctx context.Context, j *river.Job[ResolveMe
 		}
 		unknown = append(unknown, m)
 	}
-	return w.keep(ctx, id, append(found, w.lookUp(ctx, unknown)...))
+	return w.keep(ctx, id, rev, append(found, w.lookUp(ctx, unknown)...))
 }
 
 // foundBefore returns the mentions of the post id that were found before
@@ -183,10 +185,12 @@ func (w *ResolveMentionsWorker) foundBefore(ctx context.Context, id post.ID) (ma
 }
 
 // mentionsOf returns the mentions to look up of the post id, the first
-// maxMentionLookups of its public revision, and false when there is
-// nothing to look up: federation is off, or the post is not public.
-func (w *ResolveMentionsWorker) mentionsOf(ctx context.Context, id post.ID) ([]render.Mention, bool, error) {
+// maxMentionLookups of its public revision, and that revision; and false
+// when there is nothing to look up: federation is off, or the post is
+// not public.
+func (w *ResolveMentionsWorker) mentionsOf(ctx context.Context, id post.ID) ([]render.Mention, int64, bool, error) {
 	var mentions []render.Mention
+	var rev int64
 	ok := false
 	err := w.store.InReadTx(ctx, func(q *storedb.Queries) error {
 		set, err := federationIn(ctx, q)
@@ -206,13 +210,13 @@ func (w *ResolveMentionsWorker) mentionsOf(ctx context.Context, id post.ID) ([]r
 		if mentions, err = publicMentions(ctx, q, w.renderer.core, row.PublicRevision); err != nil {
 			return err
 		}
-		ok = true
+		rev, ok = row.PublicRevision, true
 		return nil
 	})
 	if len(mentions) > maxMentionLookups {
 		mentions = mentions[:maxMentionLookups]
 	}
-	return mentions, ok, err
+	return mentions, rev, ok, err
 }
 
 // publicMentions returns, through q, the mentions core finds in the
@@ -384,8 +388,11 @@ func (w *ResolveMentionsWorker) findBlog(ctx context.Context, h webfinger.Handle
 // Updates while they have not fanned out, queueing their fan-outs at
 // once. A render dropped,
 // or one whose maths was left undrawn for a reason that passes, has its
-// post's rerender job draw it again, from the links stored.
-func (w *ResolveMentionsWorker) keep(ctx context.Context, id post.ID, found []foundMention) error {
+// post's rerender job draw it again, from the links stored. When the
+// post's public revision is no longer rev, the one found was looked up
+// in, as when it was edited meanwhile, it stores and sends nothing, and
+// queues the lookup again, of the revision readers see now.
+func (w *ResolveMentionsWorker) keep(ctx context.Context, id post.ID, rev int64, found []foundMention) error {
 	links, err := linksOfFound(found)
 	if err != nil {
 		return err
@@ -413,6 +420,15 @@ func (w *ResolveMentionsWorker) keep(ctx context.Context, id post.ID, found []fo
 	}
 	now := w.clock()
 	return inSQLTx(ctx, w.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
+		switch row, err := q.PostFederationState(ctx, int64(id)); {
+		case errors.Is(err, sql.ErrNoRows):
+			return nil
+		case err != nil:
+			return fmt.Errorf("a post cannot be read from the database for its mentions: %w", err)
+		case row.PublicRevision != rev:
+			_, err := w.jobs.InsertTx(ctx, tx, ResolveMentionsArgs{Post: id})
+			return err
+		}
 		if err := storeMentions(ctx, q, id, found, now); err != nil {
 			return err
 		}
