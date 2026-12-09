@@ -486,6 +486,15 @@ func runStale(t *testing.T, s *store.Store, r *app.Renderer, d time.Duration) {
 	runJobs(t, c, d)
 }
 
+// runStaleUntilDone runs the stale job on s with r until no rerender job
+// is still to run, failing the test if one still is after limit.
+func runStaleUntilDone(t *testing.T, s *store.Store, r *app.Renderer, limit time.Duration) {
+	t.Helper()
+	c := newRerenderJobs(t, s, r)
+	queue(t, s, c, app.RerenderArgs{Scope: app.RerenderStale})
+	runJobsUntilDone(t, c, s, "rerender", limit)
+}
+
 // wantAllDrawn fails the test unless every revision of ids holds the
 // render this renderer makes under stamp, which set checks: wantRich or
 // wantSafe.
@@ -573,7 +582,7 @@ func TestRerenderTryStopsAtItsDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, logs := newRenderer(t, s)
 		app.SetAfterRow(r, func(context.Context) { time.Sleep(time.Minute) })
-		runStale(t, s, r, time.Hour)
+		runStaleUntilDone(t, s, r, time.Hour)
 		tries := logRecords(t, logs, "posts were drawn again")
 		if len(tries) < 2 {
 			t.Errorf("logged %v, want the batch drawn over several tries", tries)
@@ -663,7 +672,7 @@ func TestWriterSavingEveryTryCannotHoldTheJob(t *testing.T) {
 		})
 		c := newRerenderJobs(t, s, r)
 		queue(t, s, c, app.RerenderArgs{Scope: app.RerenderStale})
-		runJobs(t, c, time.Hour)
+		runJobsUntilDone(t, c, s, "rerender", time.Hour)
 		tries := logRecords(t, logs, "posts were drawn again")
 		if len(tries) != app.RerenderMaxRetries+1 {
 			t.Fatalf("logged %d tries, want the first and %d retries", len(tries), app.RerenderMaxRetries)
