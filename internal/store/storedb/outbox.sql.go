@@ -393,15 +393,31 @@ func (q *Queries) SetOutboxBody(ctx context.Context, arg SetOutboxBodyParams) (i
 	return result.RowsAffected()
 }
 
-const waitingCreateOfPost = `-- name: WaitingCreateOfPost :one
-SELECT id FROM outbox WHERE post_id = ? AND kind = 'create' AND fanned_at IS NULL ORDER BY id DESC LIMIT 1
+const waitingActivitiesOfPost = `-- name: WaitingActivitiesOfPost :many
+SELECT id FROM outbox WHERE post_id = ? AND kind IN ('create', 'update') AND fanned_at IS NULL ORDER BY id
 `
 
-// WaitingCreateOfPost returns the ID of the Create of the post post_id that
-// is not fanned out yet, and no row when it has none.
-func (q *Queries) WaitingCreateOfPost(ctx context.Context, postID sql.NullInt64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, waitingCreateOfPost, postID)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
+// WaitingActivitiesOfPost returns the IDs of the Create and the Updates of
+// the post post_id that are not fanned out yet, the oldest first.
+func (q *Queries) WaitingActivitiesOfPost(ctx context.Context, postID sql.NullInt64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, waitingActivitiesOfPost, postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

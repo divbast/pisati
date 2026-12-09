@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -718,5 +719,180 @@ func TestRemovedMentionGetsNoUpdate(t *testing.T) {
 	}
 	if n := len(w.posts(alice.SharedInbox())); n != 2 {
 		t.Errorf("alice got %d deliveries, want the Create and the Update", n)
+	}
+}
+
+// postQueued returns what the post's saves queued through w.postJobs so
+// far: the lookups of mentions, and the fan-outs held.
+func (w *mentionWorld) postQueued() ([]app.ResolveMentionsArgs, []timedJob) {
+	w.postJobs.mu.Lock()
+	defer w.postJobs.mu.Unlock()
+	var resolves []app.ResolveMentionsArgs
+	for _, a := range w.postJobs.args {
+		if r, ok := a.(app.ResolveMentionsArgs); ok {
+			resolves = append(resolves, r)
+		}
+	}
+	var held []timedJob
+	for _, j := range w.postJobs.at {
+		if f, ok := j.args.(app.FederateArgs); ok && f.Held {
+			held = append(held, j)
+		}
+	}
+	return resolves, held
+}
+
+// postFannedAtOnce reports whether the post's saves queued the fan-out
+// of the activity outbox at once, not held.
+func (w *mentionWorld) postFannedAtOnce(outbox int64) bool {
+	w.postJobs.mu.Lock()
+	defer w.postJobs.mu.Unlock()
+	return slices.Contains(w.postJobs.args, river.JobArgs(app.FederateArgs{Outbox: outbox}))
+}
+
+// updateOf returns the outbox row of the newest Update of the post row.
+func (w *mentionWorld) updateOf(t *testing.T, row int64) int64 {
+	t.Helper()
+	var id int64
+	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT id FROM outbox WHERE post_id = ? AND kind = 'update'
+		ORDER BY id DESC LIMIT 1`, row).Scan(&id); err != nil {
+		t.Fatalf("the post's Update: %v", err)
+	}
+	return id
+}
+
+// requestsTo returns how many requests the world's fediverse got for the
+// host.
+func (w *mentionWorld) requestsTo(host string) int {
+	n := 0
+	for _, r := range w.verse.Requests() {
+		if strings.Contains(r.URL, "://"+host+"/") {
+			n++
+		}
+	}
+	return n
+}
+
+// TestEditAddingAMentionLooksItUp: an edit of a public post that adds a
+// mention queues the lookup the first publication queues, and holds the
+// Update's fan-out as the Create's is held; the lookup finds the new
+// account without looking up the one found before, adds its inbox to the
+// Update and queues the fan-out at once; the Update tags both accounts,
+// and the new one's inbox gets it.
+func TestEditAddingAMentionLooksItUp(t *testing.T) {
+	w := newMentionWorld(t)
+	w.rig(t, "social.example", "other.example")
+	alice := w.verse.Account("social.example", "alice")
+	bob := w.verse.Account("other.example", "bob")
+	id, row := w.mentioning(t, "Hi @alice@social.example.")
+	w.resolveNow(t, row)
+	w.sendNow(t, w.createOf(t, row))
+	resolves, held := w.postQueued()
+
+	// Made, then published: version 1.
+	w.saved(t, w.ann, id, post.Version(1), titled("Hi", "Hi @alice@social.example and @bob@other.example."),
+		app.HowPublish)
+	update := w.updateOf(t, row)
+	nowResolves, nowHeld := w.postQueued()
+	if len(nowResolves) != len(resolves)+1 || nowResolves[len(nowResolves)-1] != (app.ResolveMentionsArgs{Post: post.ID(row)}) {
+		t.Fatalf("lookups queued: %+v, want one more for the post", nowResolves)
+	}
+	if len(nowHeld) != len(held)+1 || nowHeld[len(nowHeld)-1].args != (app.FederateArgs{Outbox: update, Held: true}) ||
+		!nowHeld[len(nowHeld)-1].at.Equal(w.now().Add(30*time.Second)) {
+		t.Fatalf("fan-outs held: %+v, want the Update's at %v", nowHeld, w.now().Add(30*time.Second))
+	}
+
+	aliceAsked := w.requestsTo("social.example")
+	w.resolveNow(t, row)
+	if n := w.requestsTo("social.example") - aliceAsked; n != 0 {
+		t.Errorf("%d requests to alice's server after the edit, want none: she was found before", n)
+	}
+	if page := w.page(t, id); !strings.Contains(page, linkTo(bob.ID(), "@bob@other.example")) ||
+		!strings.Contains(page, linkTo(alice.ID(), "@alice@social.example")) {
+		t.Errorf("the page is %q, want alice and bob linked", page)
+	}
+	if got := w.fannedAtOnce(); len(got) == 0 || got[len(got)-1].Outbox != update {
+		t.Fatalf("fan-outs queued at once: %+v, want the Update's last", got)
+	}
+	if n := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE outbox_id = ? AND host = 'other.example'`, update); n != 1 {
+		t.Errorf("the Update reaches %d inboxes of bob's server, want 1", n)
+	}
+	w.sendNow(t, update)
+	got := w.posts(bob.SharedInbox())
+	if len(got) != 1 {
+		t.Fatalf("bob got %d deliveries, want the Update", len(got))
+	}
+	if typ := fedDoc(t, got[0].Body)["type"]; typ != "Update" {
+		t.Errorf("bob got a %v, want an Update", typ)
+	}
+	if tags := mentionTags(t, got[0].Body); len(tags) != 2 || !slices.Contains(tags, alice.ID()) ||
+		!slices.Contains(tags, bob.ID()) {
+		t.Errorf("the Update's mentions are %v, want alice's and bob's", tags)
+	}
+	if n := len(w.posts(alice.SharedInbox())); n != 2 {
+		t.Errorf("alice got %d deliveries, want the Create and the Update", n)
+	}
+}
+
+// TestEditKeepingMentionsLooksNothingUp: an edit of a public post whose
+// mentions are those it had, one written in other case, and one that was
+// not found before, queues no lookup and sends its Update at once.
+func TestEditKeepingMentionsLooksNothingUp(t *testing.T) {
+	w := newMentionWorld(t)
+	w.rig(t, "social.example")
+	w.verse.Account("social.example", "alice")
+	id, row := w.mentioning(t, "Hi @alice@social.example and @nobody@social.example.")
+	w.resolveNow(t, row)
+	resolves, held := w.postQueued()
+	before := len(w.verse.Requests())
+
+	// Made, then published: version 1.
+	w.saved(t, w.ann, id, post.Version(1), titled("Hi", "Hello @Alice@social.example and @nobody@social.example."),
+		app.HowPublish)
+	update := w.updateOf(t, row)
+	nowResolves, nowHeld := w.postQueued()
+	if len(nowResolves) != len(resolves) {
+		t.Errorf("lookups queued: %+v, want none after the edit", nowResolves[len(resolves):])
+	}
+	if len(nowHeld) != len(held) {
+		t.Errorf("fan-outs held: %+v, want none after the edit", nowHeld[len(held):])
+	}
+	if !w.postFannedAtOnce(update) {
+		t.Errorf("the Update's fan-out is not queued at once")
+	}
+	if n := len(w.verse.Requests()) - before; n != 0 {
+		t.Errorf("%d requests to other servers after the edit, want none", n)
+	}
+}
+
+// TestEditAddingAMentionNotFound: a mention an edit adds that is not
+// found stays text, the mentions found before stay linked and stored,
+// the job fails nothing, and the Update goes to the accounts found.
+func TestEditAddingAMentionNotFound(t *testing.T) {
+	w := newMentionWorld(t)
+	w.rig(t, "social.example")
+	alice := w.verse.Account("social.example", "alice")
+	id, row := w.mentioning(t, "Hi @alice@social.example.")
+	w.resolveNow(t, row)
+
+	// Made, then published: version 1.
+	w.saved(t, w.ann, id, post.Version(1), titled("Hi", "Hi @alice@social.example and @nobody@social.example."),
+		app.HowPublish)
+	update := w.updateOf(t, row)
+	w.resolveNow(t, row)
+	page := w.page(t, id)
+	if !strings.Contains(page, linkTo(alice.ID(), "@alice@social.example")) || !strings.Contains(page, spanOf("@nobody@social.example")) {
+		t.Errorf("the page is %q, want alice linked and nobody as text", page)
+	}
+	if n := w.count(t, `SELECT count(*) FROM post_mentions WHERE post_id = ?`, row); n != 1 {
+		t.Errorf("%d mentions stored, want alice's alone", n)
+	}
+	w.sendNow(t, update)
+	got := w.posts(alice.SharedInbox())
+	if len(got) != 1 {
+		t.Fatalf("alice got %d deliveries, want the Update", len(got))
+	}
+	if tags := mentionTags(t, got[0].Body); len(tags) != 1 || tags[0] != alice.ID() {
+		t.Errorf("the Update's mentions are %v, want alice's alone", tags)
 	}
 }

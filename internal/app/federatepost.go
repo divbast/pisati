@@ -155,9 +155,9 @@ func (s sender) withdraw(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id
 // post id from before to after sends, as federation.PostChange returns
 // them: a Create or an Update to the post's audience in its blog, and a
 // Delete of the old object, named by its address, to its audience in the
-// blog it was in. A Create of a post with mentions is held mentionWait,
-// beside the job that looks them up, which sends it as soon as they are
-// found.
+// blog it was in. A Create of a post with mentions, and an Update of an
+// edit that added one, is held mentionWait, beside the job that looks
+// them up, which sends it as soon as they are found.
 func (s sender) send(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id post.ID, before, after postFed,
 	now time.Time,
 ) error {
@@ -174,8 +174,7 @@ func (s sender) send(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id pos
 				Recipients: PostAudience{Post: id, Blog: after.blog, Mentions: mentionsWritten(mentions)},
 			}
 			if len(mentions) > 0 {
-				e.FanOutAt = now.Add(mentionWait)
-				if _, err := s.jobs.InsertTx(ctx, tx, ResolveMentionsArgs{Post: id}); err != nil {
+				if err := s.holdForLookups(ctx, tx, &e, now); err != nil {
 					return err
 				}
 			}
@@ -187,6 +186,15 @@ func (s sender) send(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id pos
 			e = OutboxEntry{
 				Kind: OutboxUpdate, Actor: FromBlog{Blog: after.blog}, Post: id, Number: c.Number,
 				Recipients: PostAudience{Post: id, Blog: after.blog, Mentions: mentionsWritten(mentions)},
+			}
+			added, err := mentionsAdded(ctx, q, s.core, before.state.Revision, mentions)
+			if err != nil {
+				return err
+			}
+			if added {
+				if err := s.holdForLookups(ctx, tx, &e, now); err != nil {
+					return err
+				}
 			}
 		case federation.SendDelete:
 			e = OutboxEntry{
@@ -203,6 +211,15 @@ func (s sender) send(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id pos
 		}
 	}
 	return nil
+}
+
+// holdForLookups holds the fan-out of e, the Create or Update of the
+// post e.Post, mentionWait from now, and queues in tx the job that looks
+// up the post's mentions, which sends e as soon as they are found.
+func (s sender) holdForLookups(ctx context.Context, tx *sql.Tx, e *OutboxEntry, now time.Time) error {
+	e.FanOutAt = now.Add(mentionWait)
+	_, err := s.jobs.InsertTx(ctx, tx, ResolveMentionsArgs{Post: e.Post})
+	return err
 }
 
 // queueActorUpdate queues, through q, in tx, through j, the Update of the

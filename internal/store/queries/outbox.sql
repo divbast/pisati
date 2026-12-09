@@ -118,10 +118,10 @@ FROM followers AS f JOIN remote_actors AS a ON a.id = f.actor_id
 WHERE f.blog_id = sqlc.arg(blog_id)
 ON CONFLICT (outbox_id, inbox) DO NOTHING;
 
--- name: WaitingCreateOfPost :one
--- WaitingCreateOfPost returns the ID of the Create of the post post_id that
--- is not fanned out yet, and no row when it has none.
-SELECT id FROM outbox WHERE post_id = ? AND kind = 'create' AND fanned_at IS NULL ORDER BY id DESC LIMIT 1;
+-- name: WaitingActivitiesOfPost :many
+-- WaitingActivitiesOfPost returns the IDs of the Create and the Updates of
+-- the post post_id that are not fanned out yet, the oldest first.
+SELECT id FROM outbox WHERE post_id = ? AND kind IN ('create', 'update') AND fanned_at IS NULL ORDER BY id;
 
 -- name: InsertMentionRecipients :execrows
 -- InsertMentionRecipients copies into the activity outbox_id the inboxes of

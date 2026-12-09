@@ -47,8 +47,9 @@ const (
 )
 
 // ResolveMentionsArgs are the arguments of the job that looks up the
-// mentions of the post Post, queued when it becomes public with mentions.
-// It is queued once while one of it waits.
+// mentions of the post Post, queued when it becomes public with mentions,
+// and when an edit of it while public adds one. It is queued once while
+// one of it waits.
 type ResolveMentionsArgs struct {
 	Post post.ID `json:"post"`
 }
@@ -77,7 +78,8 @@ type ResolveMentionsDeps struct {
 
 // ResolveMentionsWorker runs the jobs that look up a post's mentions. Each
 // takes the first maxMentionLookups mentions of the post's public
-// revision, and looks them up, mentionLookupsAtOnce at once, each within
+// revision; keeps, with no request, each that was found before; and looks
+// the others up, mentionLookupsAtOnce at once, each within
 // mentionLookupTimeout: a blog of this site that is on the fediverse from
 // the database, with no request; an account of another server by
 // WebFinger, then a signed fetch of its actor. A lookup that fails, for
@@ -87,7 +89,8 @@ type ResolveMentionsDeps struct {
 // It then draws the post's revisions again with the links of the mentions
 // found, and, in one transaction, stores the mentions, the renders, and,
 // while the post's Create has not fanned out, the inboxes of the accounts
-// found in it, then queues its fan-out at once.
+// found in it, then queues its fan-out at once; so does an Update that
+// waits for the mentions its edit added.
 type ResolveMentionsWorker struct {
 	river.WorkerDefaults[ResolveMentionsArgs]
 
@@ -142,7 +145,41 @@ func (w *ResolveMentionsWorker) Work(ctx context.Context, j *river.Job[ResolveMe
 	if err != nil || !ok {
 		return err
 	}
-	return w.keep(ctx, id, w.lookUp(ctx, mentions))
+	known, err := w.foundBefore(ctx, id)
+	if err != nil {
+		return err
+	}
+	var found []foundMention
+	var unknown []render.Mention
+	for _, m := range mentions {
+		if f, ok := known[strings.ToLower(m.String())]; ok {
+			f.written = m.String()
+			found = append(found, f)
+			continue
+		}
+		unknown = append(unknown, m)
+	}
+	return w.keep(ctx, id, append(found, w.lookUp(ctx, unknown)...))
+}
+
+// foundBefore returns the mentions of the post id that were found before
+// and still name an account or a blog, by what was written, in lower
+// case, so that a mention found once is not looked up again.
+func (w *ResolveMentionsWorker) foundBefore(ctx context.Context, id post.ID) (map[string]foundMention, error) {
+	known := map[string]foundMention{}
+	err := w.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		rows, err := q.PostMentions(ctx, int64(id))
+		if err != nil {
+			return fmt.Errorf("a post's mentions cannot be read from the database: %w", err)
+		}
+		for _, r := range rows {
+			if r.ActorID.Valid || r.BlogID.Valid {
+				known[strings.ToLower(r.Written)] = foundMention{actor: r.ActorID, blog: r.BlogID, link: r.Link}
+			}
+		}
+		return nil
+	})
+	return known, err
 }
 
 // mentionsOf returns the mentions to look up of the post id, the first
@@ -213,6 +250,31 @@ func mentionsHeld(mentions []render.Mention) map[string]bool {
 		out[strings.ToLower(m.String())] = true
 	}
 	return out
+}
+
+// mentionsAdded reports whether mentions, those of a post's new public
+// revision, hold one among the first maxMentionLookups that its previous
+// public revision prev did not, in any case: an edit that added a mention
+// to look up. When prev is no longer stored, every mention counts as
+// added; the lookup then keeps those found before without a request.
+func mentionsAdded(ctx context.Context, q *storedb.Queries, core *render.Renderer, prev int64,
+	mentions []render.Mention,
+) (bool, error) {
+	mentions = mentions[:min(len(mentions), maxMentionLookups)]
+	if len(mentions) == 0 {
+		return false, nil
+	}
+	had, err := publicMentions(ctx, q, core, prev)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	held := mentionsHeld(had)
+	for _, m := range mentions {
+		if !held[strings.ToLower(m.String())] {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // foundMention is a mention that was found: as written, the remote
@@ -318,8 +380,9 @@ func (w *ResolveMentionsWorker) findBlog(ctx context.Context, h webfinger.Handle
 // outside any transaction, as drawing maths may take seconds; then, in
 // one transaction, stores found as the post's mentions, in place of any
 // it had, and each render whose inputs are still those it was drawn from;
-// and adds the inboxes of the accounts found to the post's Create while
-// it has not fanned out, queueing its fan-out at once. A render dropped,
+// and adds the inboxes of the accounts found to the post's Create and
+// Updates while they have not fanned out, queueing their fan-outs at
+// once. A render dropped,
 // or one whose maths was left undrawn for a reason that passes, has its
 // post's rerender job draw it again, from the links stored.
 func (w *ResolveMentionsWorker) keep(ctx context.Context, id post.ID, found []foundMention) error {
@@ -383,30 +446,34 @@ func storeMentions(ctx context.Context, q *storedb.Queries, id post.ID, found []
 }
 
 // notify adds, through q, in tx, the inboxes of the remote accounts the
-// post id mentions, but those its blog blocked, to its Create that has
-// not fanned out, and queues the Create's fan-out at once: the one held
-// for the lookups then finds it fanned out, and stops. A Create that has
-// fanned out already, as when the lookups ended after its wait, is sent
-// as it went: the accounts found late get nothing more.
+// post id mentions, but those its blog blocked, to each of its Create and
+// Updates that has not fanned out, and queues each one's fan-out at once:
+// the one held for the lookups then finds it fanned out, and stops. One
+// that has fanned out already, as when the lookups ended after its wait,
+// is sent as it went: the accounts found late get nothing more.
 func (w *ResolveMentionsWorker) notify(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id post.ID) error {
-	create, err := q.WaitingCreateOfPost(ctx, sql.NullInt64{Int64: int64(id), Valid: true})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
+	waiting, err := q.WaitingActivitiesOfPost(ctx, sql.NullInt64{Int64: int64(id), Valid: true})
 	if err != nil {
-		return fmt.Errorf("a post's Create cannot be read from the outbox: %w", err)
+		return fmt.Errorf("a post's Create and Updates cannot be read from the outbox: %w", err)
+	}
+	if len(waiting) == 0 {
+		return nil
 	}
 	row, err := q.PostFederationState(ctx, int64(id))
 	if err != nil {
 		return fmt.Errorf("a post cannot be read from the database for its mentions: %w", err)
 	}
-	if _, err := q.InsertMentionRecipients(ctx, storedb.InsertMentionRecipientsParams{
-		OutboxID: create, PostID: int64(id), BlogID: row.BlogID,
-	}); err != nil {
-		return fmt.Errorf("the inboxes of a post's mentions cannot be saved in the outbox: %w", err)
+	for _, activity := range waiting {
+		if _, err := q.InsertMentionRecipients(ctx, storedb.InsertMentionRecipientsParams{
+			OutboxID: activity, PostID: int64(id), BlogID: row.BlogID,
+		}); err != nil {
+			return fmt.Errorf("the inboxes of a post's mentions cannot be saved in the outbox: %w", err)
+		}
+		if _, err := w.jobs.InsertTx(ctx, tx, FederateArgs{Outbox: activity}); err != nil {
+			return err
+		}
 	}
-	_, err = w.jobs.InsertTx(ctx, tx, FederateArgs{Outbox: create})
-	return err
+	return nil
 }
 
 // mentionLinks are the links of the mentions of a post that were found,
