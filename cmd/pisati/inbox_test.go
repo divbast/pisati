@@ -119,7 +119,13 @@ func TestInboxStatusesThroughServe(t *testing.T) {
 			{"a blocked server's", inboxSend{body: follow, key: blocked}, http.StatusForbidden},
 			{"an HTML body", inboxSend{body: "<p>hi</p>", contentType: "text/html", key: key}, http.StatusUnsupportedMediaType},
 			{"a body that is not JSON", inboxSend{body: "not JSON", key: key}, http.StatusBadRequest},
-			{"257 KiB", inboxSend{body: drop + strings.Repeat(" ", 256<<10), key: key}, http.StatusRequestEntityTooLarge},
+			// The inbox refuses a body this large on its Content-Length
+			// alone, and closes the connection without reading it. The
+			// client waits for that answer before it sends the body, so
+			// no write of the body can meet a closed connection.
+			{"257 KiB", inboxSend{
+				body: drop + strings.Repeat(" ", 256<<10), key: key, header: map[string]string{"Expect": "100-continue"},
+			}, http.StatusRequestEntityTooLarge},
 			{"one from a browser on another site", inboxSend{
 				body: drop, key: key, header: map[string]string{"Sec-Fetch-Site": "cross-site"},
 			}, http.StatusForbidden},
