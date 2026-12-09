@@ -36,10 +36,13 @@ const (
 // written are those files.
 var written = []string{database, lock, mainKey}
 
-// TestStatePersists serves from a fresh volume, and checks what Pisati
-// wrote there is its user's alone: every file 0600, every directory 0700.
-// It stops that container, runs pisati migrate on the volume in a second,
-// and serves the volume again from a third, which it stops too. Nothing in
+// TestStatePersists serves from a fresh volume, stops that container, and
+// checks what Pisati wrote there is its user's alone: every file 0600,
+// every directory 0700. It checks the modes once the container has
+// stopped, not while it serves: a serving Pisati keeps writing its
+// write-ahead log, and a copy of the live directory can catch the log
+// in the middle of a write, which fails Podman's cp. It then runs pisati
+// migrate on the volume in a second, and serves the volume again from a third, which it stops too. Nothing in
 // a migrate with nothing to do writes to the database, so the second must
 // leave it exactly as the first left it, byte for byte: a database made
 // anew, as when the state did not persist, differs. A serve start with
@@ -63,26 +66,21 @@ func TestStatePersists(t *testing.T) {
 		return
 	}
 	harness.StatusIs(t, first, "GET / from the first container answers 200", http.StatusOK, "/")
-	files, err := copyOut(ctx, e, first.C, stateDir)
-	if err != nil {
-		checks.True("the first container's state directory can be read", false, err.Error())
+	left, ok := stopAndCopy(ctx, t, checks, e, first.C, "the first container")
+	if !ok {
 		return
 	}
 	for _, name := range written {
-		_, ok := files[name]
-		checks.True("the first start wrote "+name, ok, listed(files))
+		_, ok := left[name]
+		checks.True("the first start wrote "+name, ok, listed(left))
 	}
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		f := files[name]
+	for _, name := range slices.Sorted(maps.Keys(left)) {
+		f := left[name]
 		want := fs.FileMode(0o600)
 		if f.mode.IsDir() {
 			want = fs.ModeDir | 0o700
 		}
 		harness.Equal(checks, "only Pisati's user may use "+name+" in the state directory", want.String(), f.mode.String())
-	}
-	left, ok := stopAndCopy(ctx, t, checks, e, first.C, "the first container")
-	if !ok {
-		return
 	}
 
 	spec := serving(image, state)
