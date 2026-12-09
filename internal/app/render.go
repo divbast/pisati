@@ -152,6 +152,13 @@ type StoredHTML struct {
 // String returns the HTML.
 func (h StoredHTML) String() string { return h.s }
 
+// WithoutSubscribe returns h without the subscribe placeholder
+// (render.SubscribePlaceholder). A page that does not offer the
+// subscribe form shows the post this way.
+func (h StoredHTML) WithoutSubscribe() StoredHTML {
+	return StoredHTML{s: render.RemoveSubscribe(h.s)}
+}
+
 // IsZero reports whether h holds nothing.
 func (h StoredHTML) IsZero() bool { return h.s == "" }
 

@@ -276,7 +276,7 @@ func (s *Site) blogViewOf(r *http.Request, v app.Preview) blogView {
 	pv := postView{
 		place: postOwnPage, class: "post font-" + v.Post.Copy.Font.String(),
 		lang: v.Post.Copy.Lang, dir: v.Post.Copy.Dir.String(), title: title, titleHidden: title == "",
-		body: v.Render.Body, tags: s.tagItems(v.Blog.Blog.Name, v.Render.Tags),
+		body: v.Render.Body.WithoutSubscribe(), tags: s.tagItems(v.Blog.Blog.Name, v.Render.Tags),
 	}
 	if pv.titleHidden {
 		pv.title = msg.Untitled(l)

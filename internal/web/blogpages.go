@@ -166,7 +166,7 @@ func (s *Site) postViewOf(f app.Frame, p app.PublicPost, place postPlace) postVi
 	v := postView{
 		place: place, class: "post font-" + p.Font.String(), lang: p.Lang, dir: p.Dir.String(),
 		title: p.Title, titleHidden: p.Title == "", href: address.Path(s.mode, address.Post{Blog: b.Name, Slug: p.Slug}),
-		body: p.Render.Body, tags: s.tagItems(b.Name, p.Render.Tags),
+		body: p.Render.Body.WithoutSubscribe(), tags: s.tagItems(b.Name, p.Render.Tags),
 	}
 	if v.titleHidden {
 		v.title = displayTitle(p)
@@ -176,7 +176,7 @@ func (s *Site) postViewOf(f app.Frame, p app.PublicPost, place postPlace) postVi
 	}
 	switch place {
 	case postInList:
-		v.excerpt = p.Excerpt
+		v.excerpt = p.Excerpt.WithoutSubscribe()
 	case postOwnPage:
 		if signatureOn(p) {
 			v.signature = f.Blog.Signature

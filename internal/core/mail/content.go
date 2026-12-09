@@ -64,7 +64,7 @@ func Content(storedHTML string, page *url.URL) (string, error) {
 	if page == nil || page.Scheme == "" || page.Host == "" {
 		return "", feed.ErrPageNotAbsolute
 	}
-	nodes, err := parse(strings.ToValidUTF8(storedHTML, "�"))
+	nodes, err := parse(render.RemoveSubscribe(strings.ToValidUTF8(storedHTML, "�")))
 	if err != nil {
 		return "", err
 	}

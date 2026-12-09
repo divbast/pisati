@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/divbast/pisati/internal/core/apdoc"
+	"github.com/divbast/pisati/internal/core/render"
 )
 
 // contentCases are the inputs TestContentTable checks, and the seeds of
@@ -229,5 +230,17 @@ func TestKeptListsMatchThePlan(t *testing.T) {
 	}
 	if apdoc.LinkClasses != "mention hashtag u-url" {
 		t.Errorf("LinkClasses %q", apdoc.LinkClasses)
+	}
+}
+
+// TestAPContentDropsSubscribe: the subscribe placeholder never reaches
+// another server.
+func TestAPContentDropsSubscribe(t *testing.T) {
+	got, err := apdoc.Content("<p>a</p>" + render.SubscribePlaceholder + "<p>b</p>")
+	if err != nil {
+		t.Fatalf("Content: %v", err)
+	}
+	if want := "<p>a</p><p>b</p>"; got != want {
+		t.Errorf("Content = %q, want %q", got, want)
 	}
 }

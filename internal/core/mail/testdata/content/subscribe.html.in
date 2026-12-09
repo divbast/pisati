@@ -1,4 +1,5 @@
 <p>Before.</p>
 <!--emailsub-->
+<div data-pisati="subscribe"></div>
 <p>After.<!-- a comment --></p>
 <!--[if mso]><p>Outlook only</p><![endif]-->

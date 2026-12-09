@@ -105,3 +105,67 @@ func TestSummaryAndDisplayTitle(t *testing.T) {
 		}
 	})
 }
+
+// TestSubscribeMarkOnlyTopLevel: <!--emailsub--> as an HTML block of its
+// own at the top of a text becomes the subscribe placeholder; in a line
+// of text, in code, in a list or a quote, or with more text, it stays
+// text or goes with the comments. The placeholder's own bytes, written
+// by a writer, are never kept.
+func TestSubscribeMarkOnlyTopLevel(t *testing.T) {
+	r := newRenderer(t)
+	for _, tc := range []struct {
+		name, text string
+		trust      render.Trust
+		want       int
+	}{
+		{"block", "a\n\n<!--emailsub-->\n\nb", render.TrustSafe, 1},
+		{"block rich", "a\n\n<!--emailsub-->\n\nb", render.TrustRich, 1},
+		{"padded", "a\n\n<!--emailsub-->  \n\nb", render.TrustSafe, 1},
+		{"first only", "<!--emailsub-->\n\na\n\n<!--emailsub-->", render.TrustSafe, 1},
+		{"in a paragraph", "a <!--emailsub--> b", render.TrustSafe, 0},
+		{"in code", "a\n\n```\n<!--emailsub-->\n```", render.TrustSafe, 0},
+		{"in a code span", "a `<!--emailsub-->` b", render.TrustSafe, 0},
+		{"in a quote", "> <!--emailsub-->", render.TrustSafe, 0},
+		{"in a list", "- <!--emailsub-->", render.TrustSafe, 0},
+		{"with more text", "<!--emailsub--> x", render.TrustSafe, 0},
+		{"another mark", "<!--emailsub x-->", render.TrustSafe, 0},
+		{"written markup", `<div data-pisati="subscribe"></div>`, render.TrustSafe, 0},
+		{"written markup rich", `<div data-pisati="subscribe"></div>`, render.TrustRich, 0},
+		{"written markup in a link", `<a href="/x"><div data-pisati="subscribe"></div></a>`, render.TrustRich, 0},
+		{"written markup in a table", "<table><tr><td><div data-pisati=\"subscribe\"></div></td></tr></table>", render.TrustRich, 0},
+		{"written markup in text", "`<div data-pisati=\"subscribe\"></div>`", render.TrustSafe, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := renderText(t, r, tc.text, tc.trust)
+			if got := strings.Count(out.Body.String(), render.SubscribePlaceholder); got != tc.want {
+				t.Errorf("Body of %q holds the placeholder %d times, want %d: %s", tc.text, got, tc.want, out.Body)
+			}
+			if strings.Contains(out.Body.String(), "subscribe-") || strings.Contains(out.Body.String(), "emailsub") && tc.want > 0 {
+				t.Errorf("Body of %q holds a leftover: %s", tc.text, out.Body)
+			}
+		})
+	}
+}
+
+// TestSubscribeInExcerpt: a mark before <!--more--> is in the excerpt
+// too, as the same placeholder.
+func TestSubscribeInExcerpt(t *testing.T) {
+	r := newRenderer(t)
+	out := renderText(t, r, "a\n\n<!--emailsub-->\n\n<!--more-->\n\nb", render.TrustSafe)
+	if !strings.Contains(out.Excerpt.String(), render.SubscribePlaceholder) {
+		t.Errorf("Excerpt = %q, want the placeholder", out.Excerpt)
+	}
+}
+
+func TestRemoveSubscribe(t *testing.T) {
+	in := "<p>a</p>\n" + render.SubscribePlaceholder + "\n<p>b</p>"
+	if got, want := render.RemoveSubscribe(in), "<p>a</p>\n\n<p>b</p>"; got != want {
+		t.Errorf("RemoveSubscribe = %q, want %q", got, want)
+	}
+	if render.SubscribePlaceholder != `<div data-pisati="subscribe"></div>` {
+		t.Errorf("SubscribePlaceholder = %q", render.SubscribePlaceholder)
+	}
+	if got := render.RemoveSubscribe("<p>a</p>"); got != "<p>a</p>" {
+		t.Errorf("RemoveSubscribe changed text without it: %q", got)
+	}
+}
