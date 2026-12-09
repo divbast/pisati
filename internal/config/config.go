@@ -98,6 +98,7 @@ type Config struct {
 	Keys      Keys
 	Setup     Setup
 	OIDC      OIDC
+	SMTP      SMTP
 	Auth      Auth
 	Site      Site
 	Dev       Dev

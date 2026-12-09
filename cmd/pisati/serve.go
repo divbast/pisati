@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -106,7 +107,11 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 	// wrong with both.
 	token, tokenErr := loadSetupToken(ctx, cfg.Setup.Token, creds, log)
 	secret, secretErr := loadClientSecret(ctx, cfg.OIDC.ClientSecret, creds, log)
-	if err := errors.Join(tokenErr, secretErr); err != nil {
+	// The mail relay's password and the roots its certificate may chain to
+	// are read there too, the zero Secret with mail off.
+	relayPassword, passwordErr := loadSMTPPassword(ctx, cfg.SMTP.Password, creds, log)
+	roots, rootsErr := loadRelayRoots(ctx, cfg.SMTP.CAFile)
+	if err := errors.Join(tokenErr, secretErr, passwordErr, rootsErr); err != nil {
 		return ignoreStop(ctx, err)
 	}
 
@@ -121,7 +126,7 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 			log.InfoContext(ctx, "stopped")
 		}
 	}()
-	r, err = start(ctx, h, cfg, creds, secrets{token: token, client: secret}, st, log, l)
+	r, err = start(ctx, h, cfg, creds, secrets{token: token, client: secret, relayPassword: relayPassword, relayRoots: roots}, st, log, l)
 	if err != nil {
 		return ignoreStop(ctx, err)
 	}
@@ -409,10 +414,14 @@ type running struct {
 
 // secrets are the secrets serve reads before it touches the state
 // directory: the setup token, the zero SetupToken for none, and the OIDC
-// provider's client secret, the zero Secret for no provider.
+// provider's client secret, the zero Secret for no provider; and the mail
+// relay's password, the zero Secret with mail off, with the roots its
+// certificate may chain to: the system's, and those of smtp.ca_file.
 type secrets struct {
-	token  auth.SetupToken
-	client config.Secret
+	token         auth.SetupToken
+	client        config.Secret
+	relayPassword config.Secret
+	relayRoots    *x509.CertPool
 }
 
 // start makes everything serve runs, in the database st has open: the
