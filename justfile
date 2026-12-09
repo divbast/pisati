@@ -154,10 +154,13 @@ _one-suppression:
 # Vet is off because golangci-lint's govet runs every check it would.
 # ./... never reaches the acceptance suite, a module of its own, which
 # needs an image.
+# The timeout is 20 minutes, about twice what the slowest package takes
+# on CI under the race detector, so that it stops a test that hangs
+# rather than one on a slow runner.
 
 # The unit tests, under the race detector and in random order
 go-unit:
-    go test -race -shuffle=on -vet=off -count=1 ./...
+    go test -race -shuffle=on -vet=off -count=1 -timeout 20m ./...
 
 # Each package's statements count as covered by its own tests alone, as
 # go test -cover counts them, and a package with no tests counts with

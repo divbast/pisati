@@ -16,10 +16,19 @@ import { smallBlog } from "./readingblogs.ts";
 
 test.use({ users: [writer] });
 
-/** Fills the unlock form page shows with typed, and sends it. */
+/**
+ * Fills the unlock form page shows with typed, sends it, and returns once
+ * the page the answer leads to has loaded. A click can return before the
+ * browser sends the form, and an address opened then cancels it.
+ */
 async function typeIn(page: Page, typed: string): Promise<void> {
   await page.getByLabel("Password").fill(typed);
+  const answered = page.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/unlock"),
+  );
+  const loaded = page.waitForEvent("load");
   await page.getByRole("button", { name: "Open the blog" }).click();
+  await Promise.all([answered, loaded]);
 }
 
 /** Fails unless page, at address, was sent to the blog's unlock form, that returns to address. */

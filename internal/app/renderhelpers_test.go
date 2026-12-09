@@ -176,6 +176,31 @@ func runJobs(t *testing.T, c *jobs.Client, d time.Duration) {
 	}
 }
 
+// runJobsUntilDone runs c until no job of kind in s is still to run,
+// looking each time c would poll, then stops it. The test fails if Run
+// fails, or if a job of kind is still to run once limit has passed.
+func runJobsUntilDone(t *testing.T, c *jobs.Client, s *store.Store, kind string, limit time.Duration) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx) }()
+	poll := jobs.DefaultOptions().Poll
+	end := time.Now().Add(limit)
+	left := 1
+	for left > 0 && time.Now().Before(end) {
+		time.Sleep(poll)
+		left = count(t, s, `SELECT count(*) FROM river_job WHERE kind = ?
+			AND state NOT IN ('completed', 'cancelled', 'discarded')`, kind)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if left > 0 {
+		t.Fatalf("%d %s jobs were still to run after %v", left, kind, limit)
+	}
+}
+
 // rerenderJob is a rerender job as river_job holds it.
 type rerenderJob struct {
 	state string

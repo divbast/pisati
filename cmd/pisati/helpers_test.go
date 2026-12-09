@@ -462,9 +462,11 @@ func holdPorts(t *testing.T, s *site) {
 }
 
 // client is the client the tests send their requests with. It keeps no
-// connection open between requests, which goleak would see.
+// connection open between requests, which goleak would see. A request
+// that sends Expect: 100-continue waits for the server's answer before
+// its body, for as long as the client waits for any answer.
 var client = &http.Client{
-	Transport: &http.Transport{DisableKeepAlives: true},
+	Transport: &http.Transport{DisableKeepAlives: true, ExpectContinueTimeout: 5 * time.Second},
 	Timeout:   5 * time.Second,
 }
 
