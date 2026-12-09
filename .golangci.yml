@@ -170,6 +170,7 @@ linters:
           allow:
             - $gostd
             - github.com/divbast/pisati/internal/core
+            - github.com/divbast/pisati/internal/mailkit$ # the mail library, pure: addresses, and later the text and headers of a message
             - github.com/divbast/pisati/internal/activitypub$ # the documents package, pure: bytes in, values out
             - golang.org/x/crypto/argon2 # pure: bytes in, a key out, and its goroutines end before it returns
             - golang.org/x/text/unicode/norm$ # pure: Unicode normalisation, for slugs and tag keys
@@ -389,6 +390,32 @@ linters:
             - github.com/dunglas/httpsfv$
             - github.com/divbast/pisati/internal/activitypub/httpsig$
             - go.uber.org/goleak
+        # internal/mailkit, the mail library, becomes a library of its own
+        # too, and these two rules hold it as tokenizer and tokenizer-tests
+        # hold internal/tokenizer: the standard library, x/net's IDNA and
+        # x/text's normalisation; in its tests, also its own package and
+        # goleak. The shell and tests rules leave it out.
+        mailkit:
+          list-mode: strict
+          files:
+            - "**/internal/mailkit/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - golang.org/x/net/idna$
+            - golang.org/x/text/unicode/norm$
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        mailkit-tests:
+          list-mode: strict
+          files:
+            - "**/internal/mailkit/*_test.go"
+            - "**/internal/mailkit/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/mailkit$
+            - go.uber.org/goleak
         shell:
           list-mode: strict
           files:
@@ -397,6 +424,7 @@ linters:
             - "!**/internal/core/**"
             - "!**/internal/maths/**"
             - "!**/internal/tokenizer/**"
+            - "!**/internal/mailkit/**"
             - "!**/internal/activitypub/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
@@ -467,6 +495,7 @@ linters:
             - $test
             - "!**/internal/maths/**"
             - "!**/internal/tokenizer/**"
+            - "!**/internal/mailkit/**"
             - "!**/internal/activitypub/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
