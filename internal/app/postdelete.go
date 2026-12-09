@@ -21,7 +21,9 @@ import (
 // on the fediverse sends the Delete of its object, queued before the
 // post goes, so that its inboxes, those of the accounts it mentions and
 // of those that liked or boosted it among them, are copied while they
-// are there; its Create and Update that wait go.
+// are there; its Create and Update that wait go. The accounts of other
+// servers that only the post named, by a like, a boost or a mention, go
+// with it.
 // It returns ownedPost's errors.
 func (p *Posts) Delete(ctx context.Context, s Session, id account.PublicID) error {
 	if err := p.Made(); err != nil {
@@ -34,6 +36,9 @@ func (p *Posts) Delete(ctx context.Context, s Session, id account.PublicID) erro
 		}
 		now := p.clock()
 		if err := p.send.withdraw(ctx, tx, q, post.ID(row.ID), now); err != nil {
+			return err
+		}
+		if err := eraseOnlyNamedBy(ctx, q, post.ID(row.ID)); err != nil {
 			return err
 		}
 		switch n, err := q.DeletePost(ctx, row.ID); {

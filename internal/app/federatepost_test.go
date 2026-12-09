@@ -405,6 +405,77 @@ func TestDeleteReachesLikersAndMentions(t *testing.T) {
 	}
 }
 
+// TestPostDeletionErasesAccountsOnlyItNamed: deleting a post deletes, in
+// its own transaction, each account of another server that only it named,
+// a liker, a booster or a mention, after the post's Delete has copied
+// their inboxes; an account that also follows the blog, or reacted to or
+// is mentioned in another post, stays, and so does one the post never
+// named.
+func TestPostDeletionErasesAccountsOnlyItNamed(t *testing.T) {
+	w := newSendWorld(t)
+	id := w.create(t, w.ann, titled("Hello", "Hello @m@mention.example."), app.HowPublish)
+	other := w.create(t, w.ann, titled("Again", "Hello again."), app.HowPublish)
+	postRow, otherRow := w.postIDOf(t, id), w.postIDOf(t, other)
+	reacts := func(post, actor int64, kind string) {
+		exec(t, w.s, `INSERT INTO reactions (post_id, number, kind, actor_id, activity_iri, created_at) VALUES (?, 1, ?, ?, ?, 1)`,
+			post, kind, actor, "https://react.example/"+newPublicID(t).String())
+	}
+	mentions := func(post, actor int64, written string) {
+		exec(t, w.s, `INSERT INTO post_mentions (post_id, written, actor_id, link, resolved_at) VALUES (?, ?, ?, ?, 1)`,
+			post, written, actor, "https://mention.example/"+written)
+	}
+	liker := w.remoteAccount(t, "like.example", "liker")
+	reacts(postRow, liker, "like")
+	booster := w.remoteAccount(t, "like.example", "booster")
+	reacts(postRow, booster, "boost")
+	reacts(postRow, booster, "like")
+	mentioned := w.remoteAccount(t, "mention.example", "m")
+	mentions(postRow, mentioned, "@m@mention.example")
+	follower, _ := w.followedBy(t, w.ann.blog.ID, "follow.example", "f")
+	reacts(postRow, follower, "like")
+	elsewhere := w.remoteAccount(t, "like.example", "elsewhere")
+	reacts(postRow, elsewhere, "like")
+	reacts(otherRow, elsewhere, "boost")
+	mentionedTwice := w.remoteAccount(t, "mention.example", "twice")
+	mentions(postRow, mentionedTwice, "@twice@mention.example")
+	mentions(otherRow, mentionedTwice, "@twice@mention.example")
+	unnamed := w.remoteAccount(t, "other.example", "unnamed")
+
+	if err := w.posts.Delete(t.Context(), w.sess(t, w.ann), id); err != nil {
+		t.Fatal(err)
+	}
+	for who, c := range map[string]struct {
+		row  int64
+		want int
+	}{
+		"a liker of the deleted post alone": {liker, 0}, "a booster of the deleted post alone": {booster, 0},
+		"an account the deleted post alone mentions": {mentioned, 0}, "a liker that follows the blog": {follower, 1},
+		"a liker that boosted another post": {elsewhere, 1}, "an account another post mentions too": {mentionedTwice, 1},
+		"an account no post named": {unnamed, 1},
+	} {
+		if n := w.count(t, `SELECT count(*) FROM remote_actors WHERE id = ?`, c.row); n != c.want {
+			t.Errorf("%s: %d rows of remote_actors, want %d", who, n, c.want)
+		}
+	}
+	var deletes []queuedRow
+	for _, r := range w.outbox(t) {
+		if r.kind == "delete" {
+			deletes = append(deletes, r)
+		}
+	}
+	if len(deletes) != 1 || deletes[0].object.String != objectIRI(w.ann.blog.PublicID, id, "1") {
+		t.Fatalf("the outbox holds the Deletes %+v, want the post's alone", deletes)
+	}
+	for _, inbox := range []string{
+		"https://like.example/users/liker/inbox", "https://like.example/users/booster/inbox",
+		"https://mention.example/users/m/inbox",
+	} {
+		if n := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE outbox_id = ? AND inbox = ?`, deletes[0].id, inbox); n != 1 {
+			t.Errorf("the Delete does not reach %s, whose account is gone", inbox)
+		}
+	}
+}
+
 // TestBlogSettingsSendActorUpdate: a new title, description or
 // verification link of a blog that has followers queues its actor's
 // Update, made when the blog changed; another setting queues nothing,

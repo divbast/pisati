@@ -285,6 +285,25 @@ func eraseOrphans(ctx context.Context, q *storedb.Queries) error {
 	}
 }
 
+// eraseOnlyNamedBy deletes, through q, every account of another server
+// that the post id, about to be deleted, alone names, by a like, a boost
+// or a mention: one no follow, and no reaction to or mention in another
+// post, names. It runs after the post's Delete has copied their inboxes,
+// and a batch of removeBatch at a time, as eraseOrphans does.
+func eraseOnlyNamedBy(ctx context.Context, q *storedb.Queries, id post.ID) error {
+	for {
+		n, err := q.DeleteRemoteActorsOnlyPostNames(ctx, storedb.DeleteRemoteActorsOnlyPostNamesParams{
+			PostID: int64(id), Max: removeBatch,
+		})
+		if err != nil {
+			return fmt.Errorf("the accounts of other servers that only a deleted post names cannot be deleted: %w", err)
+		}
+		if n < removeBatch {
+			return nil
+		}
+	}
+}
+
 // departing is the actor of a blog about to be deleted: its row, its
 // blog, and whether it holds a key.
 type departing struct {

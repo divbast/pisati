@@ -262,6 +262,39 @@ func (q *Queries) DeleteRemoteActorByIRI(ctx context.Context, iri string) (int64
 	return result.RowsAffected()
 }
 
+const deleteRemoteActorsOnlyPostNames = `-- name: DeleteRemoteActorsOnlyPostNames :execrows
+DELETE FROM remote_actors WHERE id IN (
+    SELECT a.id FROM remote_actors AS a
+    WHERE a.id IN (
+            SELECT r.actor_id FROM reactions AS r WHERE r.post_id = ?1
+            UNION
+            SELECT m.actor_id FROM post_mentions AS m WHERE m.post_id = ?1 AND m.actor_id IS NOT NULL
+        )
+        AND NOT EXISTS (SELECT 1 FROM followers AS f WHERE f.actor_id = a.id)
+        AND NOT EXISTS (SELECT 1 FROM reactions AS r WHERE r.actor_id = a.id AND r.post_id <> ?1)
+        AND NOT EXISTS (SELECT 1 FROM post_mentions AS m WHERE m.actor_id = a.id AND m.post_id <> ?1)
+    LIMIT ?2
+)
+`
+
+type DeleteRemoteActorsOnlyPostNamesParams struct {
+	PostID int64
+	Max    int64
+}
+
+// DeleteRemoteActorsOnlyPostNames deletes at most limit accounts that the
+// post post_id names, by a reaction or a mention, and that no other row
+// names: no follow, and no reaction to or mention in another post, as
+// DeleteUnusedRemoteActors judges them, before the post is deleted. It
+// returns how many it deleted.
+func (q *Queries) DeleteRemoteActorsOnlyPostNames(ctx context.Context, arg DeleteRemoteActorsOnlyPostNamesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteRemoteActorsOnlyPostNames, arg.PostID, arg.Max)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteRemoteHost = `-- name: DeleteRemoteHost :execrows
 DELETE FROM remote_hosts WHERE host = ?
 `
