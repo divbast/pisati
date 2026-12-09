@@ -8,6 +8,11 @@
 // it goes when its hold ends ([QueueAt], [AtHoldEnd]); what a relay's
 // reply means for a recipient, and when refusals remove a subscriber
 // ([Judge], [Refusals]); which accounts receive which kind of message
-// ([Receives]); and what changing an account's address does
-// ([PlanChange]). It does no I/O, reads no clock and logs nothing.
+// ([Receives]); what changing an account's address does
+// ([PlanChange]); who a message goes from and to, and the header fields
+// its kind carries ([AccountEnvelope], [BlogEnvelope], [CleanSubject]);
+// a post's HTML made fit for mail, and its excerpt ([Content],
+// [Excerpt]); the colours of an HTML message ([PaletteFor]); and a cell
+// of an exported CSV file ([CSVCell]). It does no I/O, reads no clock and
+// logs nothing.
 package mail

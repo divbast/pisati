@@ -1,0 +1,4 @@
+<p>Before.</p>
+<!--emailsub-->
+<p>After.<!-- a comment --></p>
+<!--[if mso]><p>Outlook only</p><![endif]-->

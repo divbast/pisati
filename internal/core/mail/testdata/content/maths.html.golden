@@ -1,0 +1,3 @@
+<p>Inline <span class="math-box"><code>x^2</code></span> and in a paragraph <span class="math-box" role="group" tabindex="0"><code>\sum x</code></span>.</p>
+<div class="math-box" role="group" tabindex="0"><pre><code>e^{i\pi} &lt; 0</code></pre></div>
+<p>A failure stays: <code class="math-failed">fail</code>.</p>

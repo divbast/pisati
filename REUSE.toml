@@ -133,6 +133,18 @@ path = ["internal/mailkit/testdata/fuzz/**", "internal/mailkit/testdata/flowed/*
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
+# The mail core's inputs and golden files, which its tests compare byte
+# for byte with what it writes, so neither can carry a header, and its
+# fuzz inputs, in the same fixed format.
+[[annotations]]
+path = [
+  "internal/core/mail/testdata/content/**",
+  "internal/core/mail/testdata/palette/**",
+  "internal/core/mail/testdata/fuzz/**",
+]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
 # The search core's fuzz inputs, in the same fixed format.
 [[annotations]]
 path = "internal/core/search/testdata/fuzz/**"
