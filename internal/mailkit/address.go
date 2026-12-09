@@ -18,10 +18,12 @@ import (
 // 4.5.3.1 sets them for the local part and for the path, less its angle
 // brackets.
 const (
-	// MaxLocalBytes is the most bytes a local part holds, in NFC.
+	// MaxLocalBytes is the most bytes a local part holds, in NFC, in the
+	// case given and lower-cased.
 	MaxLocalBytes = 64
 	// MaxAddressBytes is the most bytes a whole address holds: the local
-	// part in NFC, the @ and the domain in ASCII.
+	// part in NFC, the @ and the domain in ASCII, with the local part
+	// in the case given and lower-cased.
 	MaxAddressBytes = 254
 )
 
@@ -50,9 +52,11 @@ const (
 	// ReasonQuoted is an address whose local part is a quoted string, as
 	// in "a b"@example.org.
 	ReasonQuoted
-	// ReasonLocalTooLong is a local part over MaxLocalBytes.
+	// ReasonLocalTooLong is a local part over MaxLocalBytes, in the case given
+	// or lower-cased.
 	ReasonLocalTooLong
-	// ReasonTooLong is an address over MaxAddressBytes.
+	// ReasonTooLong is an address over MaxAddressBytes, in the case given or
+	// with its local part lower-cased.
 	ReasonTooLong
 	// ReasonDomain is a domain IDNA refuses, or one without a dot, with an
 	// empty label or with a label over 63 bytes.
@@ -120,9 +124,11 @@ type Address struct {
 // mail to such an address needs SMTPUTF8 (see [Address.ASCII]). It writes
 // the domain in ASCII with IDNA's lookup profile, which also refuses a
 // label that starts or ends with a hyphen and any character other than a
-// letter, a digit or a hyphen. It refuses a local part over MaxLocalBytes,
-// a whole address over MaxAddressBytes, and a domain without a dot, with
-// an empty label or with a label over 63 bytes.
+// letter, a digit or a hyphen. It refuses a local part over MaxLocalBytes
+// and a whole address over MaxAddressBytes, in the case given or with the
+// local part lower-cased, so that the Fold of every address it keeps
+// parses too; and it refuses a domain without a dot, with an empty label
+// or with a label over 63 bytes.
 func ParseAddress(s string) (Address, error) {
 	if !utf8.ValidString(s) {
 		return Address{}, refuse(ReasonSyntax)
@@ -146,7 +152,11 @@ func ParseAddress(s string) (Address, error) {
 	if !dotAtom(local) {
 		return Address{}, refuse(ReasonSyntax)
 	}
-	if len(local) > MaxLocalBytes {
+	// Lower case can take more bytes than the given case, as U+023A takes
+	// two and U+2C65 three, so the limits hold for the longer of the two,
+	// and every kept address's Fold parses too.
+	localBytes := max(len(local), len(strings.ToLower(local)))
+	if localBytes > MaxLocalBytes {
 		return Address{}, refuse(ReasonLocalTooLong)
 	}
 	ascii, err := idna.Lookup.ToASCII(domain)
@@ -157,7 +167,7 @@ func ParseAddress(s string) (Address, error) {
 	if !hostName(ascii) {
 		return Address{}, refuse(ReasonDomain)
 	}
-	if len(local)+1+len(ascii) > MaxAddressBytes {
+	if localBytes+1+len(ascii) > MaxAddressBytes {
 		return Address{}, refuse(ReasonTooLong)
 	}
 	return Address{local: local, domain: ascii}, nil

@@ -203,6 +203,37 @@ func checkFold(t *testing.T, a mailkit.Address) {
 	}
 }
 
+// TestFoldFitsTheLimits checks that the limits hold for the Fold as well
+// as for the address as given, so that every kept address's Fold parses:
+// U+023A takes two bytes and its lower case, U+2C65, three.
+func TestFoldFitsTheLimits(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want mailkit.AddressReason
+	}{
+		{growingLocal, mailkit.ReasonLocalTooLong},
+		{growingAddress, mailkit.ReasonTooLong},
+	} {
+		a, err := mailkit.ParseAddress(c.in)
+		checkRefused(t, c.in, a, err, c.want)
+	}
+	fits := strings.Repeat("\u023a", 21) + "@x.org"
+	a, err := mailkit.ParseAddress(fits)
+	if err != nil {
+		t.Fatalf("ParseAddress(%q) = %v, want it kept", fits, err)
+	}
+	checkFold(t, a)
+}
+
+// growingLocal is a local part of MaxLocalBytes whose lower case holds
+// 96 bytes.
+var growingLocal = strings.Repeat("\u023a", 32) + "@x.org"
+
+// growingAddress is an address of 234 bytes whose Fold holds 255: a local
+// part of 42 bytes that grows to 63, and a domain of 191.
+var growingAddress = strings.Repeat("\u023a", 21) + "@" +
+	strings.Repeat("a", 63) + "." + strings.Repeat("b", 63) + "." + strings.Repeat("c", 63)
+
 // TestStringParsesToItself checks that an address's String parses to an
 // equal Address.
 func TestStringParsesToItself(t *testing.T) {
@@ -265,6 +296,7 @@ func FuzzParseAddress(f *testing.F) {
 		"Name <a@b.org>", "a@b.org (c)", `"a b"@x.org`, "a@[127.0.0.1]", "a@x..org", "a@-x.org",
 		"a@b.org\r\nBcc: c@d.org", "a\u0085b@x.org", "a\u2028b@x.org", "\u212a@x.org", "a\u037eb@x.org",
 		"", "@", "a@xn--bcher-kva.example", longest, "l" + longest,
+		growingLocal, growingAddress,
 	} {
 		f.Add(s)
 	}
