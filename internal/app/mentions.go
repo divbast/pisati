@@ -78,9 +78,9 @@ type ResolveMentionsDeps struct {
 
 // ResolveMentionsWorker runs the jobs that look up a post's mentions. Each
 // takes the first maxMentionLookups mentions of the post's public
-// revision; keeps, with no request, each that was found before; and looks
-// the others up, mentionLookupsAtOnce at once, each within
-// mentionLookupTimeout: a blog of this site that is on the
+// revision; keeps, with no request, each account of another server that
+// was found before; and looks the others up, mentionLookupsAtOnce at once,
+// each within mentionLookupTimeout: a blog of this site that is on the
 // fediverse from the database, with no request; an account of another
 // server by WebFinger, then a signed fetch of its actor. A lookup that
 // fails, for whatever reason, is a mention not found, which stays text;
@@ -165,8 +165,10 @@ func (w *ResolveMentionsWorker) Work(ctx context.Context, j *river.Job[ResolveMe
 }
 
 // foundBefore returns the mentions of the post id that were found before
-// and still name an account or a blog, by what was written, in lower
-// case, so that a mention found once is not looked up again.
+// and still name an account of another server, by what was written, in
+// lower case, so that such a mention is not looked up again. A blog of
+// this site is found again each time, with no request, so that one no
+// longer on the fediverse is no longer linked.
 func (w *ResolveMentionsWorker) foundBefore(ctx context.Context, id post.ID) (map[string]foundMention, error) {
 	known := map[string]foundMention{}
 	err := w.store.InReadTx(ctx, func(q *storedb.Queries) error {
@@ -175,8 +177,8 @@ func (w *ResolveMentionsWorker) foundBefore(ctx context.Context, id post.ID) (ma
 			return fmt.Errorf("a post's mentions cannot be read from the database: %w", err)
 		}
 		for _, r := range rows {
-			if r.ActorID.Valid || r.BlogID.Valid {
-				known[strings.ToLower(r.Written)] = foundMention{actor: r.ActorID, blog: r.BlogID, link: r.Link}
+			if r.ActorID.Valid {
+				known[strings.ToLower(r.Written)] = foundMention{actor: r.ActorID, link: r.Link}
 			}
 		}
 		return nil

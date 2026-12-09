@@ -990,3 +990,28 @@ func TestEditDuringALookupIsLookedUpAgain(t *testing.T) {
 		}
 	}
 }
+
+// TestBlogThatLeftIsNotLinkedAgain: a mention of a blog of this site found
+// before is checked again at each lookup, with no request: once the blog
+// is no longer on the fediverse, the mention is text again.
+func TestBlogThatLeftIsNotLinkedAgain(t *testing.T) {
+	w := newMentionWorld(t)
+	w.rig(t, "social.example")
+	bob := w.blogOf(t, "bob", "blog")
+	id, row := w.mentioning(t, "Hi @bob@blog.example.")
+	w.resolveNow(t, row)
+	if page := w.page(t, id); !strings.Contains(page, linkTo(httpsBase+"/bob/", "@bob@blog.example")) {
+		t.Fatalf("the page is %q, want bob's blog linked", page)
+	}
+	w.settle(t, bob, func(f *app.SettingsForm) { f.Visibility = "unlisted" })
+	w.resolveNow(t, row)
+	if page := w.page(t, id); !strings.Contains(page, spanOf("@bob@blog.example")) {
+		t.Errorf("the page is %q, want the mention of the blog that left as text", page)
+	}
+	if n := w.count(t, `SELECT count(*) FROM post_mentions WHERE post_id = ?`, row); n != 0 {
+		t.Errorf("%d mentions stored, want none", n)
+	}
+	if n := len(w.verse.Requests()); n != 0 {
+		t.Errorf("%d requests to other servers, want none", n)
+	}
+}
