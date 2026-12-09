@@ -125,9 +125,11 @@ path = "internal/tokenizer/testdata/fuzz/**"
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
-# The mail library's fuzz inputs, in the same fixed format.
+# The mail library's fuzz inputs, in the same fixed format, and its
+# format=flowed inputs and golden files, which its tests compare byte for
+# byte with what the encoder writes, so neither can carry a header.
 [[annotations]]
-path = "internal/mailkit/testdata/fuzz/**"
+path = ["internal/mailkit/testdata/fuzz/**", "internal/mailkit/testdata/flowed/**"]
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
