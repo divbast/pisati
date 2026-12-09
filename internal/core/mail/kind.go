@@ -104,11 +104,13 @@ type Group uint8
 
 // The groups.
 const (
-	// GroupSecurity is account mail about the account's security: its
-	// notices and alerts, which a disabled account still receives.
+	// GroupSecurity is account mail about the security of the
+	// recipient's own account: its notices and alerts, which a disabled
+	// account still receives.
 	GroupSecurity Group = iota + 1
-	// GroupService is account mail an account's own request causes: a
-	// reset link, or a new address's confirmation.
+	// GroupService is the rest of account mail: a reset link, a new
+	// address's confirmation, and an admin's notice about another
+	// account.
 	GroupService
 	// GroupBlog is a blog's mail to one address: a confirmation, or a
 	// test of a newsletter.
@@ -123,9 +125,9 @@ const (
 func (k Kind) Group() Group {
 	switch k {
 	case KindMethodChanged, KindRecoveryUsed, KindSecondStepFailed, KindNewBrowser, KindAdminReset,
-		KindAddressChanging, KindAddressRemoved, KindAddressTaken, KindAddressReported:
+		KindAddressChanging, KindAddressRemoved, KindAddressTaken:
 		return GroupSecurity
-	case KindReset, KindAddressConfirm:
+	case KindReset, KindAddressConfirm, KindAddressReported:
 		return GroupService
 	case KindSubscribeConfirm, KindReplyToConfirm, KindTest:
 		return GroupBlog
