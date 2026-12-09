@@ -127,9 +127,12 @@ func TestBackupStopped(t *testing.T) {
 				"No backup was made, and nothing of it is left at %s.",
 		},
 		{
-			// main cancels the context on the first signal, and closes
-			// Host.Halt only on the second: never Host.Halt alone.
-			"by a second signal", func(cancel, halt func()) { cancel(); halt() },
+			// Host.Halt closes first, so Run, parked in its select while
+			// the copy waits, sees the halt whatever the scheduler does.
+			// Run stops the copy itself; the cancel only ends run's
+			// context, as the process's exit does after a real second
+			// signal.
+			"by a second signal", func(cancel, halt func()) { halt(); cancel() },
 			"pisati: the backup stopped at once, before it finished, because a second SIGTERM or SIGINT signal " +
 				"arrived. No backup was made, and nothing of it is left at %s.",
 		},

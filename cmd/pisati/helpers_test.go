@@ -244,10 +244,13 @@ func (s *site) run(t *testing.T, args ...string) result {
 
 // halting starts a command of s with its own Host.Halt, and returns a
 // function that halts it, as a second SIGTERM or SIGINT does, and one that
-// waits for the command's result. The halt first cancels the command's
-// context, then closes Host.Halt, in the order main does: main never closes
-// Host.Halt while the context is live, so the work the command leaves
-// behind stops then, rather than run on after the test.
+// waits for the command's result. The halt closes Host.Halt first, so the
+// command sees the halt whatever the scheduler does: its goroutine, parked
+// in untilHalt's select while the work waits, is woken by the close alone
+// and takes that case. Only then does the halt cancel the command's
+// context, which stops the work the command left behind, as the process's
+// exit does after a real second signal. Without it, that work would run
+// on after the test, a whole migration among it.
 func (s *site) halting(t *testing.T, args ...string) (halt func(), wait func() result) {
 	t.Helper()
 	h, stdout, stderr := s.host(args...)
@@ -257,8 +260,8 @@ func (s *site) halting(t *testing.T, args ...string) (halt func(), wait func() r
 	done := make(chan int, 1)
 	go func() { done <- run(ctx, h) }()
 	halt = func() {
-		cancel()
 		close(halted)
+		cancel()
 	}
 	return halt, func() result {
 		select {
