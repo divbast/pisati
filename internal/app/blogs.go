@@ -244,14 +244,17 @@ func blogOf(row storedb.Blog, zones Zones) (blog.Blog, error) {
 }
 
 // BlogSummary is a blog as the list of a writer's blogs shows it: its
-// public ID, name, title and visibility, and how many posts it has, not
-// counting its pages.
+// public ID, name, title and visibility, how many posts it has, not
+// counting its pages, how many accounts follow it, and whether it is on
+// the fediverse, and if not, why.
 type BlogSummary struct {
 	PublicID   account.PublicID
 	Name       blog.Name
 	Title      blog.Title
 	Visibility blog.Visibility
 	Posts      int
+	Followers  int
+	Fediverse  FediverseState
 }
 
 // List returns the blogs of the account of s, oldest first. It returns
@@ -270,6 +273,10 @@ func (b *Blogs) List(ctx context.Context, s Session) ([]BlogSummary, error) {
 		if err != nil {
 			return fmt.Errorf("the account's blogs cannot be read from the database: %w", err)
 		}
+		set, own, err := fediverseSettings(ctx, q)
+		if err != nil {
+			return err
+		}
 		list = make([]BlogSummary, 0, len(rows))
 		for _, row := range rows {
 			sum, err := summaryOf(row)
@@ -281,6 +288,12 @@ func (b *Blogs) List(ctx context.Context, s Session) ([]BlogSummary, error) {
 				return fmt.Errorf("a blog's posts cannot be counted in the database: %w", err)
 			}
 			sum.Posts = int(n.Posts - n.Pages)
+			followers, err := q.CountFollowersOfBlog(ctx, row.ID)
+			if err != nil {
+				return fmt.Errorf("a blog's followers cannot be counted in the database: %w", err)
+			}
+			sum.Followers = int(followers)
+			sum.Fediverse = fediverseOf(set, own, sum.Visibility, acct.State)
 			list = append(list, sum)
 		}
 		return nil
@@ -476,8 +489,9 @@ func roleOf(ctx context.Context, q *storedb.Queries, user auth.UserID) (account.
 // BlogView is a blog as its settings page shows it: the blog; whether a
 // password is set for it; its custom CSS, as its writer wrote it, and the
 // trust the writer's CSS is rewritten for now; how many posts and pages
-// it has, together and the pages alone; and whether it is the blog named
-// after its account, which goes only with the account.
+// it has, together and the pages alone; whether it is the blog named
+// after its account, which goes only with the account; how many accounts
+// follow it; and whether it is on the fediverse, and if not, why.
 type BlogView struct {
 	Blog        blog.Blog
 	PasswordSet bool
@@ -486,6 +500,8 @@ type BlogView struct {
 	Posts       int
 	Pages       int
 	AccountBlog bool
+	Followers   int
+	Fediverse   FediverseState
 }
 
 // Get returns the blog id of the account of s, as its settings page shows
@@ -526,6 +542,16 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 			return err
 		}
 		v.CSSTrust = render.TrustOf(role)
+		followers, err := q.CountFollowersOfBlog(ctx, row.ID)
+		if err != nil {
+			return fmt.Errorf("a blog's followers cannot be counted in the database: %w", err)
+		}
+		v.Followers = int(followers)
+		set, own, err := fediverseSettings(ctx, q)
+		if err != nil {
+			return err
+		}
+		v.Fediverse = fediverseOf(set, own, v.Blog.Settings.Visibility, acct.State)
 		return nil
 	})
 	if err != nil {
@@ -540,7 +566,9 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 // transaction, the blog, and with it, by the database's cascades, its CSS,
 // its posts and all that goes with them; its name, kept as a tombstone,
 // so that no account or blog takes it again; and the time the site's
-// pages changed, as it leaves the reader and the sitemap. Once it commits,
+// pages changed, as it leaves the reader and the sitemap; and its actor
+// departs (depart): its address answers as gone, and a blog on the
+// fediverse sends its followers its Delete. Once it commits,
 // the operator's log gets one record, at info, naming the blog and its
 // account by their public IDs. It returns sensitive's errors, as it asks
 // for a step-up; ownedBlog's; a *Conflict wrapping blog.ErrAccountBlog
@@ -559,7 +587,7 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		return err
 	}
 	name, nameErr := blog.ParseName(strings.TrimSpace(typed))
-	return inTx(ctx, b.store, func(q *storedb.Queries, ops *opLog) error {
+	return inSQLTx(ctx, b.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
 		row, err := ownedBlog(ctx, q, s, id)
 		if err != nil {
 			return err
@@ -576,11 +604,18 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		if nameErr != nil || name.String() != row.Name {
 			return &Invalid{Field: FieldBlogName, Reason: Mismatch}
 		}
+		now := b.clock()
+		if err := departBlog(ctx, tx, q, b.jobs, blog.ID(row.ID), now); err != nil {
+			return err
+		}
 		switch n, err := q.DeleteBlog(ctx, row.ID); {
 		case err != nil:
 			return fmt.Errorf("the blog cannot be deleted from the database: %w", err)
 		case n != 1:
 			return fmt.Errorf("deleting the blog %d, which the transaction read, deleted %d rows, not 1, %s", row.ID, n, bug)
+		}
+		if err := eraseOrphans(ctx, q); err != nil {
+			return err
 		}
 		if err := q.InsertUsernameTombstone(ctx, row.Name); err != nil {
 			return fmt.Errorf("the deleted blog's name cannot be kept as a tombstone: %w", err)
@@ -590,7 +625,7 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		}
 		// The blog leaves the reader and the sitemap, which no post's time
 		// left there shows.
-		if err := siteChanged(ctx, q, b.clock()); err != nil {
+		if err := siteChanged(ctx, q, now); err != nil {
 			return err
 		}
 		log, public, owner := b.log, row.PublicID, acct.PublicID.String()

@@ -48,6 +48,8 @@ export interface Pisati {
   readonly run: (args: readonly string[]) => Promise<Ran>;
   /** Resolves to what it has logged so far, one JSON record a line. */
   readonly logged: () => Promise<string>;
+  /** The path of its database, which a test that seeds what no page makes writes to. */
+  readonly database: string;
 }
 
 /** An environment Pisati runs in. */
@@ -194,6 +196,7 @@ async function setupTokenOf(
 /** The Pisati use gets: at url, given token, running binary in env, logging in dir. */
 function served(url: string, token: string, binary: string, env: Env, dir: string): Pisati {
   return {
+    database: join(dir, "state", "pisati.db"),
     url,
     setupToken: token,
     run: (args) => run(binary, args, env),

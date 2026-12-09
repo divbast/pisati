@@ -1,0 +1,28 @@
+# GoToSocial 0.22.3's delivery of a Follow, signed by draft-cavage-12.
+# Recorded by the interop lab's capture account, which answered the first
+# draft-cavage request of each key and body 401. The fields the lab's proxy
+# adds are left out. Then the clock, the request's address and the
+# sender's public key, then the request.
+now: 2026-12-08T20:05:43Z
+target: https://capture.interop.test/inbox
+-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAneCpKbR1VLbhdlU688yJ
+vhGjWOTUWBcM7K/CDFDKPAyhViyFh0kll+kWpLVKSQsgunjNmdjCC89fHipnxiT+
+tChlmPMTNJhRXCT3HGT66EtSlPxzuEaizG+xeFlPYFTBFxzJMozxCC0Nm+1ouL8o
+7aqH3ZCCKtupXuGju+sjC3ssRI6ASQPIbrMICiQP5Aqyg3OPgp5KT+EGAmRk5oId
+WNhmoxiLdhIBV2+NQ/FCO/tzpY5OikWkl1wlMkBJDT0pG6fWyLgTVJL6uIYAPHg5
+cFsM2oGtm+kMUKACwtoRaG5U11X14lxw7xx4AQQKOlznmBUUOUKoLOdBQ41n3jkm
+aQIDAQAB
+-----END PUBLIC KEY-----
+POST /inbox HTTP/1.1
+Host: capture.interop.test
+Accept-Charset: utf-8
+Accept-Encoding: zstd,gzip
+Content-Length: 311
+Content-Type: application/ld+json; profile="https://www.w3.org/ns/activitystreams"
+Date: Tue, 08 Dec 2026 20:05:43 GMT
+Digest: SHA-256=3+cs8XJ7V4iyJPFDh43Ftx0t23x7L7ZcOsij91jFW4E=
+Signature: keyId="https://gotosocial.interop.test/users/alice/main-key",algorithm="hs2019",headers="(request-target) host date digest",signature="Gj9bDQETlIa7cJd0hOF/nIPPlcLgcqCgG3WbJqfQtTpY37NBBKltAAnVTYOUg8pQHfziDkYVASw/prybcIBPHauOV8fNZY38WFIA58FGK6pvordWEZD+T6HQlVltfJEivfDjbGt9LXz6TUhf7kQsyENy7L6PQyxDV3AEFFwWi59DfbKSP469Od8KjPAu0JF01JPzwfxwVFytoVDJIMoHC7VUghgJ5N+qbAzMaTiSaui0WWkq3Au+qhYBf9B2yCsR132l6W5GrORoqipYribsHzebsP3S2frEUbw0fkRxEf6LwEKbdxGAr0/QFhkpKh+XkbFbGbqIogMoW8aOiUBELg=="
+User-Agent: gotosocial/0.22.3+git-5a6c8e2 (+https://gotosocial.interop.test)
+
+{"@context":"https://www.w3.org/ns/activitystreams","actor":"https://gotosocial.interop.test/users/alice","id":"https://gotosocial.interop.test/users/alice/follow/01XSMYBQBSW65SSJWA3XEKF2W6","object":"https://capture.interop.test/users/capture","to":"https://capture.interop.test/users/capture","type":"Follow"}

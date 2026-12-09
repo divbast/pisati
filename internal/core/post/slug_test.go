@@ -68,7 +68,7 @@ func TestReservedListsMatchThePlan(t *testing.T) {
 	}{
 		{"ReservedRoutes", post.ReservedRoutes, "archive archives atom css draft drafts edit feed feeds page pages " +
 			"preview rss search share sitemap static subscribe tag tags unlock unsubscribe"},
-		{"RootRoutes", post.RootRoutes, "account admin api auth blogs enrol inbox invite link login logout " +
+		{"RootRoutes", post.RootRoutes, "account actor admin api auth blogs enrol inbox invite link login logout " +
 			"media nodeinfo oauth oidc outbox posts read setup share signup static uploads users"},
 	} {
 		got := tc.list()
@@ -249,5 +249,16 @@ func TestUniqueSlugOfNone(t *testing.T) {
 	})
 	if !errors.Is(err, post.ErrSlugEmpty) {
 		t.Fatalf("UniqueSlug(none) = %v, want ErrSlugEmpty", err)
+	}
+}
+
+// TestRootListHoldsActor: the site's actor is served at /actor, so no
+// slug may be that word.
+func TestRootListHoldsActor(t *testing.T) {
+	if !slices.Contains(post.RootRoutes(), "actor") {
+		t.Errorf("RootRoutes() = %q, want actor in it", post.RootRoutes())
+	}
+	if sl, err := post.ParseSlug("actor"); !errors.Is(err, post.ErrSlugReserved) {
+		t.Errorf("ParseSlug(actor) = %q, %v; want %v", sl, err, post.ErrSlugReserved)
 	}
 }

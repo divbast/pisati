@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# The lab's one TLS proxy. Each server is reached through it, by its own
+# name, with the certificate the run made for that name. A server that the
+# run does not start has no upstream to answer, and its name is never asked
+# for.
+{
+	admin off
+	auto_https off
+	skip_install_trust
+}
+
+# What the engine's health check asks, and nothing else
+http://:8080 {
+	respond /health 200
+}
+
+https://pisati.interop.test {
+	tls /lab/caddy/pisati.pem /lab/caddy/pisati-key.pem
+	reverse_proxy pisati:8080
+}
+
+https://mastodon.interop.test {
+	tls /lab/caddy/mastodon.pem /lab/caddy/mastodon-key.pem
+	reverse_proxy mastodon-web:3000
+}
+
+https://gotosocial.interop.test {
+	tls /lab/caddy/gotosocial.pem /lab/caddy/gotosocial-key.pem
+	reverse_proxy gotosocial:8080
+}
+
+https://capture.interop.test {
+	tls /lab/caddy/capture.pem /lab/caddy/capture-key.pem
+	reverse_proxy capture:8080
+}

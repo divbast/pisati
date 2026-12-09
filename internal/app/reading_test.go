@@ -5,6 +5,7 @@ package app_test
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"log/slog"
 	"slices"
@@ -26,6 +27,7 @@ import (
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/throttle"
 )
@@ -67,8 +69,15 @@ func newReadingWorld(t *testing.T) *readingWorld {
 // started at start, its draws counted.
 func (w *readingWorld) newReading(t *testing.T, start time.Time) *app.Reading {
 	t.Helper()
+	fed, err := app.NewFederation(app.FederationDeps{
+		Store: w.s, Keyring: w.keys, Clock: w.now, Rand: rand.Reader, Log: slog.New(slog.DiscardHandler),
+		Base: baseURL(t, httpsBase), Mode: site.ModeMulti,
+	})
+	if err != nil {
+		t.Fatalf("NewFederation: %v", err)
+	}
 	r, err := app.NewReading(app.ReadingDeps{
-		Store: w.s, Renderer: w.renderer, Unlocks: w.unlocks, Zones: time.LoadLocation, Started: start,
+		Store: w.s, Renderer: w.renderer, Unlocks: w.unlocks, Zones: time.LoadLocation, Started: start, Federation: fed,
 	})
 	if err != nil {
 		t.Fatalf("NewReading: %v", err)
@@ -1164,7 +1173,10 @@ func TestModifiedNeverMovesBack(t *testing.T) {
 	}, bw.blog.Name)
 
 	was := modified(t, bw.blog.Name)
-	pw, err := app.NewPublishWorker(w.s, w.renderer, time.Now, slog.New(slog.DiscardHandler))
+	pw, err := app.NewPublishWorker(app.PublishDeps{
+		Store: w.s, Renderer: w.renderer, Jobs: jobs.Running{}, Base: baseURL(t, httpsBase), Clock: time.Now,
+		Log: slog.New(slog.DiscardHandler),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

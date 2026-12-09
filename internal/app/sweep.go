@@ -5,11 +5,13 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
+	"github.com/divbast/pisati/internal/core/federation"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -172,4 +174,134 @@ func sweepInBatches(ctx context.Context, s *store.Store, batch func(context.Cont
 			return removed, nil
 		}
 	}
+}
+
+// unusedAccountAge is how long a remote account no row names is kept
+// after it was last used.
+const unusedAccountAge = 30 * 24 * time.Hour
+
+// deadHostMsg is what the operator's log is told, once, of each server
+// whose deliveries failed on federation.DeadDays different days with none
+// arriving between, with its host and how many followers it lost.
+const deadHostMsg = "a server that failed on 7 different days lost its followers"
+
+// SweepDeadHosts removes the followers of each server whose deliveries
+// failed on federation.DeadDays different UTC days, however far apart,
+// with none arriving between, as Mastodon does. It removes the deliveries
+// still waiting for the server too, and forgets it, one write transaction
+// for each, so that it loses them once: a server that fails again counts
+// its days from none. Many failures on one day count once, and a delivery
+// that arrives starts the count again. Each server is logged once, at
+// warning, with its host and how many followers it lost. It returns how
+// many followers it removed.
+func (f *Federation) SweepDeadHosts(ctx context.Context) (int, error) {
+	if err := f.Made(); err != nil {
+		return 0, err
+	}
+	removed := 0
+	for {
+		hosts, err := f.store.Queries().DeadHosts(ctx, storedb.DeadHostsParams{
+			Days: sql.NullInt64{Int64: federation.DeadDays, Valid: true}, Max: rowBatch,
+		})
+		if err != nil {
+			return removed, fmt.Errorf("the failing servers cannot be read from the database: %w", err)
+		}
+		for _, h := range hosts {
+			n, err := f.dropHost(ctx, h)
+			removed += n
+			if err != nil {
+				return removed, err
+			}
+		}
+		if len(hosts) < rowBatch {
+			return removed, nil
+		}
+	}
+}
+
+// dropHost removes the followers of the server host and the deliveries
+// waiting for it, and forgets it, in one write transaction, and returns
+// how many followers it removed. It reads the server's failing days again
+// in that transaction, and removes nothing from a server that is no
+// longer dead: a delivery that arrived since the sweep found it started
+// its count again.
+func (f *Federation) dropHost(ctx context.Context, host string) (int, error) {
+	removed := 0
+	err := inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
+		removed = 0
+		h, err := q.RemoteHost(ctx, host)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return nil
+		case err != nil:
+			return fmt.Errorf("a failing server cannot be read from the database: %w", err)
+		case !federation.HostDead(h.FailingDays.Int64):
+			return nil
+		}
+		for {
+			n, err := q.DeleteFollowersOfHost(ctx, storedb.DeleteFollowersOfHostParams{Host: host, Max: removeBatch})
+			if err != nil {
+				return fmt.Errorf("the followers of a dead server cannot be removed from the database: %w", err)
+			}
+			removed += int(n)
+			if n < removeBatch {
+				break
+			}
+		}
+		for {
+			n, err := q.DeleteOutboxInboxesOfHost(ctx, storedb.DeleteOutboxInboxesOfHostParams{Host: host, Max: removeBatch})
+			if err != nil {
+				return fmt.Errorf("the deliveries to a dead server cannot be removed from the database: %w", err)
+			}
+			if n < removeBatch {
+				break
+			}
+		}
+		if _, err := q.DeleteRemoteHost(ctx, host); err != nil {
+			return fmt.Errorf("a dead server cannot be forgotten in the database: %w", err)
+		}
+		n := removed
+		ops.add(func(ctx context.Context) {
+			f.log.WarnContext(ctx, deadHostMsg, "host", host, "followers", n)
+		})
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
+
+// SweepUnusedAccounts deletes the remote accounts that no follow, like,
+// boost or mention names and that were last used unusedAccountAge ago or
+// more, in batches, and returns how many it deleted.
+func (f *Federation) SweepUnusedAccounts(ctx context.Context) (int, error) {
+	if err := f.Made(); err != nil {
+		return 0, err
+	}
+	before := f.clock().Add(-unusedAccountAge).UnixMilli() + 1
+	return sweepInBatches(ctx, f.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
+		n, err := q.DeleteUnusedRemoteActors(ctx, storedb.DeleteUnusedRemoteActorsParams{UsedBefore: before, Max: rowBatch})
+		if err != nil {
+			return 0, fmt.Errorf("the unused remote accounts cannot be deleted from the database: %w", err)
+		}
+		return n, nil
+	})
+}
+
+// SweepDepartedKeys erases the keys of the departed actors that have no
+// activity left to send, in batches, and returns how many it erased: a
+// delivery erases one as its last activity is done, and this catches any
+// whose last activity went otherwise.
+func (f *Federation) SweepDepartedKeys(ctx context.Context) (int, error) {
+	if err := f.Made(); err != nil {
+		return 0, err
+	}
+	return sweepInBatches(ctx, f.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
+		n, err := q.EraseDepartedKeys(ctx, rowBatch)
+		if err != nil {
+			return 0, fmt.Errorf("the keys of departed actors cannot be erased: %w", err)
+		}
+		return n, nil
+	})
 }

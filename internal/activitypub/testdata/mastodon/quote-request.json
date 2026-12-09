@@ -1,0 +1,11 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    { "QuoteRequest": "https://w3id.org/fep/044f#QuoteRequest" }
+  ],
+  "id": "https://mastodon.example/users/alice/quote_requests/9",
+  "type": "QuoteRequest",
+  "actor": "https://mastodon.example/users/alice",
+  "object": "https://blog.example/users/b1/posts/p1/1",
+  "instrument": "https://mastodon.example/users/alice/statuses/115000000000000003"
+}

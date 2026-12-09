@@ -1,0 +1,65 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1",
+    {
+      "toot": "http://joinmastodon.org/ns#",
+      "discoverable": "toot:discoverable",
+      "indexable": "toot:indexable",
+      "attributionDomains": {
+        "@id": "toot:attributionDomains",
+        "@container": "@set"
+      },
+      "schema": "http://schema.org#",
+      "PropertyValue": "schema:PropertyValue",
+      "value": "schema:value",
+      "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+      "Hashtag": "as:Hashtag",
+      "sensitive": "as:sensitive",
+      "gts": "https://gotosocial.org/ns#",
+      "interactionPolicy": {
+        "@id": "gts:interactionPolicy",
+        "@type": "@id"
+      },
+      "canQuote": {
+        "@id": "gts:canQuote",
+        "@type": "@id"
+      },
+      "automaticApproval": {
+        "@id": "gts:automaticApproval",
+        "@type": "@id"
+      },
+      "manualApproval": {
+        "@id": "gts:manualApproval",
+        "@type": "@id"
+      },
+      "QuoteRequest": "https://w3id.org/fep/044f#QuoteRequest",
+      "webfinger": "https://purl.archive.org/socialweb/webfinger#webfinger"
+    }
+  ],
+  "id": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae",
+  "type": "Person",
+  "preferredUsername": "notes",
+  "webfinger": "notes@blog.example",
+  "name": "Notes & sketches",
+  "url": "https://blog.example/notes/",
+  "inbox": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae/inbox",
+  "outbox": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae/outbox",
+  "followers": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae/followers",
+  "following": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae/following",
+  "endpoints": {
+    "sharedInbox": "https://blog.example/inbox"
+  },
+  "publicKey": {
+    "id": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae#main-key",
+    "owner": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAexample\n-----END PUBLIC KEY-----\n"
+  },
+  "published": "2026-11-01T08:00:00Z",
+  "discoverable": true,
+  "indexable": true,
+  "manuallyApprovesFollowers": false,
+  "attributionDomains": [
+    "blog.example"
+  ]
+}

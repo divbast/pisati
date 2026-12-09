@@ -35,7 +35,7 @@ func (p *pisati) testRoutes(routes func(mux *http.ServeMux)) {
 	mux := http.NewServeMux()
 	routes(mux)
 	h := web.SessionMiddleware(p.sessions, p.bad, p.log)(web.CachePolicy(mux))
-	p.h = httpx.Chain(h, httpx.SecurityHeaders(p.deps.Base, config.HSTSHostOnly, config.Dev{}), httpx.CrossOrigin(p.deps.Base, p.site))
+	p.h = httpx.Chain(h, httpx.SecurityHeaders(p.deps.Base, config.HSTSHostOnly, config.Dev{}), httpx.CrossOrigin(p.deps.Base, p.site, web.ServerPost))
 }
 
 // changeSite changes the site's own settings as change does.

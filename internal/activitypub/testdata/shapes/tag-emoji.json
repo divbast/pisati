@@ -1,0 +1,19 @@
+{
+  "id": "https://a.example/notes/1",
+  "type": "Note",
+  "attributedTo": "https://a.example/users/u",
+  "content": "<p>:blobcat: #blogs</p>",
+  "tag": [
+    {
+      "id": "https://a.example/emojis/1",
+      "type": "Emoji",
+      "name": ":blobcat:",
+      "icon": {
+        "type": "Image",
+        "mediaType": "image/png",
+        "url": "https://a.example/emoji/blobcat.png"
+      }
+    },
+    { "type": "Hashtag", "href": "https://a.example/tags/blogs", "name": "#blogs" }
+  ]
+}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/blog"
@@ -110,7 +111,9 @@ func (PublishArgs) Kind() string { return "publish-post" }
 // queues a scheduled post's publishing, the job that draws a post
 // again and the job that indexes its working copy; and Clock and Rand,
 // which must be safe for concurrent use, as crypto/rand's Reader is,
-// and give the times of saves and the public IDs of new posts.
+// and give the times of saves and the public IDs of new posts; and Base,
+// the site's address, which names the objects a change sends to other
+// servers.
 type PostsDeps struct {
 	Store    *store.Store
 	Renderer *Renderer
@@ -119,6 +122,7 @@ type PostsDeps struct {
 	Jobs     Jobs
 	Clock    func() time.Time
 	Rand     io.Reader
+	Base     config.BaseURL
 }
 
 // Posts writes, saves, publishes, moves, reads and deletes a writer's
@@ -135,6 +139,8 @@ type Posts struct {
 	jobs     Jobs
 	clock    func() time.Time
 	rnd      io.Reader
+	// send queues what a change of a post sends to other servers.
+	send sender
 	// beforeWrite, nil but in tests, runs once a save has read and drawn
 	// what it needs, just before its write transaction begins.
 	beforeWrite func()
@@ -178,12 +184,15 @@ func NewPosts(d PostsDeps) (*Posts, error) {
 	if d.Rand == nil {
 		missing("random source")
 	}
+	if d.Base == (config.BaseURL{}) {
+		missing("base URL")
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	return &Posts{
 		store: d.Store, renderer: d.Renderer, zones: d.Blogs.zones, shares: d.Shares, jobs: d.Jobs, clock: d.Clock,
-		rnd: d.Rand,
+		rnd: d.Rand, send: newSender(d.Jobs, d.Base, d.Renderer),
 	}, nil
 }
 

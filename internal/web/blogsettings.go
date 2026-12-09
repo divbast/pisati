@@ -79,6 +79,38 @@ type settingsView struct {
 	passwordSet bool
 	problems    map[app.Field]string
 	saved       bool
+	// fediverse is the blog's lines about the fediverse.
+	fediverse fediverseView
+}
+
+// fediverseView is a blog's settings about the fediverse: what it says of
+// whether the blog is on it, and why not; that it keeps its followers, when
+// it is not on it and has some; and the link to its followers page,
+// followersText "" for none.
+type fediverseView struct {
+	line, kept                   string
+	followersText, followersHref string
+}
+
+// fediverseOf returns what the settings page of the blog b says of the
+// fediverse, in l.
+func (s *Site) fediverseOf(l msg.Lang, b app.BlogView) fediverseView {
+	var v fediverseView
+	switch b.Fediverse {
+	case app.FediverseOn:
+		v.line = msg.FediverseAddress(l, s.fed.Handle(b.Blog.Name))
+	case app.FediverseOffSite:
+		v.line = msg.FediverseOffSite(l)
+	case app.FediverseOffVisibility:
+		v.line = msg.FediverseOffVisibility(l)
+	}
+	if b.Fediverse != app.FediverseOn && b.Followers > 0 {
+		v.kept = msg.FediverseHidden(l)
+	}
+	if b.Fediverse == app.FediverseOn || b.Followers > 0 {
+		v.followersText, v.followersHref = msg.FollowersLink(l, b.Followers), blogHref(b.Blog.PublicID, "/followers")
+	}
+	return v
 }
 
 // problem returns what was wrong with the field f, "" for nothing.
@@ -122,9 +154,10 @@ func (s *Site) showSettings(w http.ResponseWriter, r *http.Request, change func(
 		s.WriteError(w, r, err)
 		return
 	}
-	v := settingsOf(id, b)
-	change(&v)
 	l := msg.English
+	v := settingsOf(id, b)
+	v.fediverse = s.fediverseOf(l, b)
+	change(&v)
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.render(w, r, http.StatusOK, msg.BlogSettingsTitle(l, v.heading), settingsContent(l, v))
 }

@@ -44,6 +44,12 @@ type exportedBlog struct {
 	Verification string    `json:"verification"`
 	Created      time.Time `json:"created"`
 	Feed         string    `json:"feed_content"`
+	// Handle, Followers and Blocked are what federation adds: the blog's
+	// address on the fediverse, "" for a blog not on it, and the handles
+	// of the accounts that follow it and of those it blocked.
+	Handle    string   `json:"fediverse_handle"`
+	Followers []string `json:"followers"`
+	Blocked   []string `json:"blocked"`
 }
 
 // blogOfZip returns the blog.json at name in u, decoded strictly.
@@ -62,7 +68,9 @@ func (u unzipped) blogOfZip(t *testing.T, name string) exportedBlog {
 }
 
 // frontMatterKeys are the keys of a post file's front matter, in order.
-var frontMatterKeys = []string{"title", "slug", "kind", "state", "date", "published", "tags", "lang", "dir", "font"}
+var frontMatterKeys = []string{
+	"title", "slug", "kind", "state", "date", "published", "tags", "lang", "dir", "font", "likes", "boosts",
+}
 
 // postFile is a post's file of an export as the tests read it: its front
 // matter's values by key, each read as YAML 1.2 and as JSON alike, and
@@ -135,6 +143,8 @@ func yamlValue(s string) ([]byte, error) {
 	switch {
 	case s == "null":
 		return []byte("null"), nil
+	case yamlInteger(s):
+		return []byte(s), nil
 	case strings.HasPrefix(s, `"`):
 		v, rest, err := yamlQuoted(s)
 		if err == nil && rest != "" {
@@ -169,6 +179,12 @@ func yamlValue(s string) ([]byte, error) {
 		return json.Marshal(out)
 	}
 	return nil, yamlError("not a form a JSON writer makes")
+}
+
+// yamlInteger reports whether s is a YAML 1.2 integer in the form JSON
+// writes: digits, with no sign, no leading zero and no point.
+func yamlInteger(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == "" && (s == "0" || s[0] != '0')
 }
 
 // yamlPrintable reports whether YAML 1.2 allows r unescaped (its
@@ -343,12 +359,13 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 		Visibility: "password", Format: "novel", Lang: "fa", Dir: "rtl", TimeZone: "Europe/Zagreb", Maths: "off",
 		Signature: "With **love**", Accent: 120, Width: "wide", Scheme: "dark",
 		Verification: "https://mastodon.example/@alice", Created: made, Feed: "full",
+		Followers: []string{}, Blocked: []string{},
 	}
 	if !nb.Created.Equal(made) || nb.Created.Location() != time.UTC {
 		t.Errorf("notes was made at %v, want %v in UTC", nb.Created, made)
 	}
 	nb.Created = made
-	if nb != wantNotes {
+	if !reflect.DeepEqual(nb, wantNotes) {
 		t.Errorf("notes' blog.json is\n%+v\nwant\n%+v", nb, wantNotes)
 	}
 	if ab := u.blogOfZip(t, "blogs/alice/blog.json"); ab.Name != "alice" || ab.PublicID != alice.blog.PublicID.String() ||
@@ -359,7 +376,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 	f := readPostFile(t, u, "blogs/alice/posts/"+slug(draft)+".md")
 	wantValues := map[string]any{
 		"title": title, "slug": slug(draft), "kind": "post", "state": "draft", "date": nil, "published": nil,
-		"tags": []any{"Garden", "Moss"}, "lang": "en", "dir": "auto", "font": "serif",
+		"tags": []any{"Garden", "Moss"}, "lang": "en", "dir": "auto", "font": "serif", "likes": float64(0), "boosts": float64(0),
 	}
 	if !reflect.DeepEqual(f.values, wantValues) || f.text != working {
 		t.Errorf("the draft's file is %#v with text %q, want %#v with the working copy %q", f.values, f.text, wantValues,
@@ -374,7 +391,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 	first := w.now().UTC().Format(time.RFC3339Nano)
 	if want := (map[string]any{
 		"title": "Published", "slug": "published", "kind": "post", "state": "published", "date": "2026-01-02T03:04:00Z",
-		"published": first, "tags": []any{"Go", "birds"}, "lang": "en", "dir": "auto", "font": "serif",
+		"published": first, "tags": []any{"Go", "birds"}, "lang": "en", "dir": "auto", "font": "serif", "likes": float64(0), "boosts": float64(0),
 	}); !reflect.DeepEqual(f.values, want) || f.text != "Out now #Go #birds" {
 		t.Errorf("the published post's file is %#v, %q; want %#v", f.values, f.text, want)
 	}
@@ -692,6 +709,23 @@ var stage3Stores = map[string]string{
 	"goose_db_version": "the schema's versions",
 }
 
+// stage4Stores are the tables stage 4's migration made, with the same
+// duty as stage3Stores: each is named, so that none is forgotten. This
+// test holds that the export names none of them as it stands, and a table
+// the export comes to hold leaves the list.
+var stage4Stores = map[string]string{
+	"federation_domains": "the operator's lists of servers, which are the site's and no account's",
+	"local_actors":       "the key pair an account's blog signs with, which the export never holds",
+	"remote_actors":      "the accounts of other servers the site has heard of, which are no account's",
+	"remote_hosts":       "the servers the site sends to, with whether they answer, which are the site's",
+	"followers":          "who follows a blog, which the export is to hold as handles when it holds federation",
+	"blog_blocks":        "the accounts a blog blocked, which the export is to hold when it holds federation",
+	"reactions":          "who liked or boosted a post, which the export holds as counts alone, when it holds federation",
+	"post_mentions":      "the mentions found in a post, made from its text, which the export holds",
+	"outbox":             "the activities waiting to be sent, which are in flight and no part of an export",
+	"outbox_inboxes":     "the inboxes an activity is still to reach, which are in flight and no part of an export",
+}
+
 // TestExportHoldsEverythingStage3Stores: the export's blogs carry their
 // feed content; nothing else stage 3 stores is the writer's, so that the
 // export holds no unlock, no search document and none of the site's own
@@ -710,13 +744,18 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	exec(t, w.s, `UPDATE site_settings SET site_name = '`+siteName+`', site_description = '`+siteDescription+`'`)
 
 	// Every table is named, or a later migration made one.
-	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 4 {
-		t.Fatalf("the schema is at version %d, and this test knows stage 3's, 4: name each table of the later "+
+	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 5 {
+		t.Fatalf("the schema is at version %d, and this test knows stage 4's, 5: name each table of the later "+
 			"migrations in stage3Stores, with why the export holds it or not", got)
 	}
 	for name := range stage3Stores {
 		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
 			t.Errorf("stage3Stores names %s, which is no table", name)
+		}
+	}
+	for name := range stage4Stores {
+		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
+			t.Errorf("stage4Stores names %s, which is no table", name)
 		}
 	}
 

@@ -53,8 +53,10 @@ const maxRate = Rate(time.Second) / networkFactor
 // PageLimiterOptions, CSPReportLimiterOptions, SignInLimiterOptions,
 // SignInDailyLimiterOptions, NewAccountLimiterOptions,
 // SetupLimiterOptions, AutosaveLimiterOptions, PreviewLimiterOptions,
-// ShareLimiterOptions and UnlockLimiterOptions return the values Pisati
-// limits with.
+// ShareLimiterOptions, UnlockLimiterOptions, SearchLimiterOptions,
+// InboxLimiterOptions, InboxHostLimiterOptions, DocumentLimiterOptions,
+// WebFingerLimiterOptions, FollowLimiterOptions and FollowHostLimiterOptions return the values
+// Pisati limits with.
 type LimiterOptions struct {
 	// Rate is how fast a client's bucket refills, in requests a second.
 	// Positive, and at most 125,000,000 a second, so that a /48's bucket,
@@ -67,7 +69,8 @@ type LimiterOptions struct {
 	Burst int
 	// MaxEntries is how many buckets the Limiter keeps at most: one for
 	// each IPv4 address, and one for each IPv6 /64 and each IPv6 /48 that
-	// requests come from. At least 2, room for an IPv6 client's two.
+	// requests come from, and one for each key AdmitKey is given. At
+	// least 2, room for an IPv6 client's two.
 	MaxEntries int
 	// Idle is how long a bucket goes unused before the Limiter forgets it.
 	// At least Burst / Rate, how long an empty bucket takes to fill, so
@@ -163,6 +166,61 @@ func SetupLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 1.0 / 60, Burst: 5, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
 }
 
+// InboxLimiterOptions returns the LimiterOptions Pisati limits the posts
+// to its inboxes with, by the address they come from, in place of the
+// page limiter, as a busy server delivers in bursts from one address: 20
+// requests a second, in bursts of up to 200, in up to 65,536 buckets,
+// each forgotten after 10 minutes unused.
+func InboxLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 20, Burst: 200, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// InboxHostLimiterOptions returns the LimiterOptions Pisati limits the
+// posts to its inboxes with by the host of the server that signed them,
+// beside InboxLimiterOptions, so that one server spread over many
+// addresses is bounded too: 10 requests a second, in bursts of up to 100,
+// in up to 4,096 buckets, one for each host (AdmitKey), each forgotten
+// after 10 minutes unused.
+func InboxHostLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 10, Burst: 100, MaxEntries: 1 << 12, Idle: 10 * time.Minute}
+}
+
+// DocumentLimiterOptions returns the LimiterOptions Pisati limits the
+// requests for its ActivityPub documents with, in place of the page
+// limiter: the page limiter's 10 requests a second, in deeper bursts of
+// up to 100, in up to 65,536 buckets, each forgotten after 10 minutes
+// unused.
+func DocumentLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 10, Burst: 100, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// WebFingerLimiterOptions returns the LimiterOptions Pisati limits
+// WebFinger and NodeInfo with, in place of the page limiter, as a lookup
+// is one request for each account searched: 5 requests a second, in
+// bursts of up to 50, in up to 65,536 buckets, each forgotten after 10
+// minutes unused.
+func WebFingerLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 5, Burst: 50, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// FollowLimiterOptions returns the LimiterOptions Pisati limits a
+// reader's follows of a blog from another server with, by the reader's
+// address, beside the page limiter, as a person follows a few blogs at a
+// time: a follow every 10 seconds, in bursts of up to 10, in up to 65,536
+// buckets, each forgotten after 10 minutes unused.
+func FollowLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 0.1, Burst: 10, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// FollowHostLimiterOptions returns the LimiterOptions Pisati limits the
+// Follow form's lookups of one reader's server with, by the server's host
+// (AdmitKey), so that Pisati never sends one server more than a reader
+// would: a lookup a second, in bursts of up to 30, in up to 4,096
+// buckets, one for each host, each forgotten after 10 minutes unused.
+func FollowHostLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1, Burst: 30, MaxEntries: 1 << 12, Idle: 10 * time.Minute}
+}
+
 // rule is how one kind of bucket fills: limit tokens a second, to as many
 // as burst holds.
 type rule struct {
@@ -252,6 +310,11 @@ func (o LimiterOptions) problems(made string) []error {
 // finds its band full of buckets used within Idle takes the place of the
 // band's one used longest ago, which is full again if its client
 // returns, so that new clients are never all refused.
+//
+// A Limiter may also limit by a key of the caller's, such as the host of
+// the server that signed a request, with AdmitKey: each key has a bucket
+// of its own in each band, as an IPv4 address does, apart from every
+// client's, and counted in the band's MaxEntries with them.
 type Limiter struct {
 	// bands are how the Limiter's buckets fill, and where each band's are
 	// listed, one band for each LimiterOptions it was made with.
@@ -283,10 +346,13 @@ type band struct {
 }
 
 // bucketKey names a bucket: the band it is of, and the client or network
-// it counts.
+// it counts, or, when keyed, the key AdmitKey was given, so that no key,
+// the empty one included, shares a bucket with a client.
 type bucketKey struct {
 	band   int
 	prefix netip.Prefix
+	keyed  bool
+	key    string
 }
 
 // bucket is one token bucket: x/time/rate's, which counts the tokens, and
@@ -360,26 +426,61 @@ func newLimiter(made string, clock func() time.Time, bands []LimiterOptions) (*L
 // refused request takes no token from any bucket. A nil ip or refuse, or
 // a Limiter not made by NewLimiter, is a bug, and Middleware panics on it.
 func (l *Limiter) Middleware(ip ClientIP, refuse Refuser) Middleware {
+	return l.middleware("httpx.Limiter.Middleware", ip, refuse, func(*http.Request) bool { return false })
+}
+
+// MiddlewareSkipping returns the middleware Middleware returns, but for
+// the requests skip reports true for, which it serves at once, taking no
+// token and refusing none: for routes that a limiter of their own limits
+// in place of l. A nil ip, refuse or skip, or a Limiter not made by
+// NewLimiter, is a bug, and MiddlewareSkipping panics on it.
+func (l *Limiter) MiddlewareSkipping(ip ClientIP, refuse Refuser, skip func(*http.Request) bool) Middleware {
+	if skip == nil {
+		panic("httpx.Limiter.MiddlewareSkipping was given no skip, " + bug)
+	}
+	return l.middleware("httpx.Limiter.MiddlewareSkipping", ip, refuse, skip)
+}
+
+// middleware is Middleware and MiddlewareSkipping, named made in their
+// panics.
+func (l *Limiter) middleware(made string, ip ClientIP, refuse Refuser, skip func(*http.Request) bool) Middleware {
 	if l == nil || l.buckets == nil {
-		panic("httpx.Limiter.Middleware was called on a Limiter that httpx.NewLimiter did not make, " + bug)
+		panic(made + " was called on a Limiter that httpx.NewLimiter did not make, " + bug)
 	}
 	if ip == nil {
-		panic("httpx.Limiter.Middleware was given no ClientIP, " + bug)
+		panic(made + " was given no ClientIP, " + bug)
 	}
 	if refuse == nil {
-		panic("httpx.Limiter.Middleware was given no Refuser, " + bug)
+		panic(made + " was given no Refuser, " + bug)
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if skip(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			if wait, ok := l.admit(r, ip); !ok {
-				w.Header().Set("Retry-After", strconv.FormatInt(wholeSeconds(wait), 10))
-				w.Header().Set("Cache-Control", "no-store")
-				refuse.Refuse(w, r, RefusedTooMany)
+				RefuseTooMany(w, r, wait, refuse)
 				return
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// RefuseTooMany answers r, which a limiter refused, as Middleware answers
+// one: with a Retry-After of wait's whole seconds, rounded up, and
+// Cache-Control: no-store, as the refusal answers that client alone; then
+// refuse answers it as RefusedTooMany. It is for a handler that spends
+// from a Limiter itself, with Admit or AdmitKey. A nil refuse is a bug,
+// and RefuseTooMany panics on it.
+func RefuseTooMany(w http.ResponseWriter, r *http.Request, wait time.Duration, refuse Refuser) {
+	if refuse == nil {
+		panic("httpx.RefuseTooMany was given no Refuser, " + bug)
+	}
+	w.Header().Set("Retry-After", strconv.FormatInt(wholeSeconds(wait), 10))
+	w.Header().Set("Cache-Control", "no-store")
+	refuse.Refuse(w, r, RefusedTooMany)
 }
 
 // Admit takes a token from each of r's client's buckets, as ip finds the
@@ -397,6 +498,25 @@ func (l *Limiter) Admit(r *http.Request, ip ClientIP) (time.Duration, bool) {
 		panic("httpx.Limiter.Admit was given no ClientIP, " + bug)
 	}
 	return l.admit(r, ip)
+}
+
+// AdmitKey takes a token from each band's bucket of key, and reports
+// whether it took them: for a limit by something other than the client's
+// address, such as the host of the server that signed a request. Each key
+// has buckets of its own, as LimiterOptions describe an IPv4 address's,
+// apart from every other key's and from every client's. When it refuses,
+// it returns how long until every bucket that refused has a token again,
+// and takes none. A Limiter not made by NewLimiter is a bug, and
+// AdmitKey panics on it.
+func (l *Limiter) AdmitKey(key string) (time.Duration, bool) {
+	if l == nil || l.buckets == nil {
+		panic("httpx.Limiter.AdmitKey was called on a Limiter that httpx.NewLimiter did not make, " + bug)
+	}
+	claims := make([]claim, 0, len(l.bands))
+	for i, b := range l.bands {
+		claims = append(claims, claim{key: bucketKey{band: i, keyed: true, key: key}, rule: b.client})
+	}
+	return l.take(claims...)
 }
 
 // Len returns how many buckets l keeps, of every band: never more than

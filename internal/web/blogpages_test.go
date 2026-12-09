@@ -1071,7 +1071,9 @@ func TestBlogCSSReachesOnlyTheBlogArea(t *testing.T) {
 
 // TestEveryRootRouteIsReserved: the first segment of each of the site's
 // own routes is one no slug may take, so that in single mode, where a
-// blog's posts sit at the root beside them, no post can be one.
+// blog's posts sit at the root beside them, no post can be one. A
+// segment no slug is ever spelled as, such as .well-known, which no slug
+// starts with a dot of, needs no reserving.
 func TestEveryRootRouteIsReserved(t *testing.T) {
 	t.Parallel()
 
@@ -1086,9 +1088,9 @@ func TestEveryRootRouteIsReserved(t *testing.T) {
 		if first == "" || strings.HasPrefix(first, "{") {
 			continue
 		}
-		_, err := post.ParseSlug(first)
+		slug, err := post.ParseSlug(first)
 		switch {
-		case err == nil:
+		case err == nil && slug.String() == first:
 			t.Errorf("the route %s starts with %q, which a post's slug may take", pattern, first)
 		case errors.Is(err, post.ErrSlugReserved) && !slices.Contains(post.RootRoutes(), first):
 			t.Errorf("the route %s starts with %q, a blog's own route, not one of the root's", pattern, first)

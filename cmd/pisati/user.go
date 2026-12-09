@@ -99,6 +99,8 @@ type accountsState struct {
 	settings *app.Settings
 	signups  *app.Signups
 	invites  *app.Invites
+	// fed holds the site's federation switches, its lists and its keys.
+	fed *app.Federation
 	// jobs queues the jobs a command's change causes, for a command that
 	// may queue one (withQueueingAccounts); nil for any other.
 	jobs app.Jobs
@@ -114,14 +116,24 @@ type accountsState struct {
 }
 
 // jobsNeed is whether a command queues jobs, and so needs the jobs
-// Client, which only such a command builds.
+// Client, which only such a command builds; and whether it needs the
+// secrets pisati serve makes at its first start. A command that needs
+// them is refused on a database no serve has used, as serveFirstLine
+// says, before anything is made.
 type jobsNeed uint8
 
 // The needs.
 const (
-	// queuesNone is a command that queues no job.
+	// queuesNone is a command that queues no job and needs no secret of
+	// serve's.
 	queuesNone jobsNeed = iota
-	// queuesJobs is a command that may queue a job: a change of role.
+	// queuesNoneAfterServe is a command that queues no job but needs the
+	// secrets serve makes: turning an account off or on.
+	queuesNoneAfterServe
+	// queuesJobs is a command that may queue a job, and so needs the
+	// secrets serve makes: a change of role or of the site's owner, a
+	// key's rotation, an account's deletion, or a change of the hosts
+	// posts may embed from.
 	queuesJobs
 )
 
@@ -138,9 +150,16 @@ func withAccounts(ctx context.Context, h Host, work func(*accountsState) error) 
 }
 
 // withQueueingAccounts is withAccounts for a command that may queue a
-// job, whose accounts queue it with the jobs Client newJobs builds.
+// job, whose accounts queue it with the jobs Client newJobs builds. It
+// needs the secrets pisati serve makes at its first start.
 func withQueueingAccounts(ctx context.Context, h Host, work func(*accountsState) error) error {
 	return withAccountsFor(ctx, h, queuesJobs, work)
+}
+
+// withServedAccounts is withAccounts for a command that queues no job but
+// needs the secrets pisati serve makes at its first start.
+func withServedAccounts(ctx context.Context, h Host, work func(*accountsState) error) error {
+	return withAccountsFor(ctx, h, queuesNoneAfterServe, work)
 }
 
 // withAccountsFor is withAccounts, building the jobs Client when need
@@ -217,10 +236,16 @@ const (
 		"updated it. Run this command with that newer version"
 )
 
-// useCases checks the schema of db, then builds the use cases on it,
-// with the key the security log is chained under, which accountsLogKey
-// loads from the credentials creds holds, or the state directory; and,
-// when need is queuesJobs, the jobs Client the accounts queue jobs with.
+// serveFirstLine refuses a command that needs the secrets pisati serve
+// makes at its first start, on a database no serve has used.
+const serveFirstLine = "nothing was changed. Start pisati serve once first: it makes the site's secrets"
+
+// useCases checks the schema of db, and, when need is not queuesNone,
+// that pisati serve has made the site's secrets, then builds the use
+// cases on it, with the key the security log is chained under, which
+// accountsLogKey loads from the credentials creds holds, or the state
+// directory; and, when need is queuesJobs, the jobs Client the accounts
+// queue jobs with.
 func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, creds fs.FS, need jobsNeed) (*accountsState,
 	error,
 ) {
@@ -231,6 +256,18 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		return nil, explain.New(err, "%s", schemaNewerLine)
 	case err != nil:
 		return nil, err
+	}
+	// Checked before the main key and the security log's key are loaded,
+	// which a command makes when there are none, so that a refused command
+	// makes nothing.
+	if need != queuesNone {
+		made, err := app.PepperMade(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		if !made {
+			return nil, explain.New(nil, "%s", serveFirstLine)
+		}
 	}
 	log := telemetry.NewLogger(h.Stderr, cfg.Log)
 	ways := signInWays(cfg)
@@ -243,14 +280,19 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		return nil, err
 	}
 	// Only a command that queues a job builds the jobs Client, with the
-	// real workers: the renderer compiles Temml, once.
+	// real workers, those that send activities among them: the renderer
+	// compiles Temml, once.
 	var queue app.Jobs
 	if need == queuesJobs {
 		renderer, err := newRenderer(db, h.Clock, log, cfg.Site.Mode)
 		if err != nil {
 			return nil, err
 		}
-		if queue, err = newJobs(db, keyring, renderer, h, log); err != nil {
+		snd, err := newSenders(ctx, db, keyring, renderer, cfg, h, log, h.Clock())
+		if err != nil {
+			return nil, err
+		}
+		if queue, err = newJobs(db, keyring, renderer, cfg.Server.BaseURL, h, log, snd.register); err != nil {
 			return nil, err
 		}
 	}
@@ -285,8 +327,14 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
+	fed, err := app.NewFederation(app.FederationDeps{
+		Store: db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode,
+	})
+	if err != nil {
+		return nil, err
+	}
 	return &accountsState{
-		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, jobs: queue,
+		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, fed: fed, jobs: queue,
 		base: cfg.Server.BaseURL, log: log, mode: cfg.Site.Mode, modeFrom: cfg.Site.ModeFrom,
 	}, nil
 }
@@ -504,7 +552,7 @@ func isNotFound(err error) bool {
 
 // Run turns off the account c names.
 func (c userDisableCmd) Run(ctx context.Context, h Host) error {
-	return withAccounts(ctx, h, func(st *accountsState) error {
+	return withServedAccounts(ctx, h, func(st *accountsState) error {
 		u, err := parseUsernameArg(c.Username)
 		if err != nil {
 			return err
@@ -529,7 +577,7 @@ func (c userDisableCmd) Run(ctx context.Context, h Host) error {
 
 // Run turns on again the account c names.
 func (c userEnableCmd) Run(ctx context.Context, h Host) error {
-	return withAccounts(ctx, h, func(st *accountsState) error {
+	return withServedAccounts(ctx, h, func(st *accountsState) error {
 		u, err := parseUsernameArg(c.Username)
 		if err != nil {
 			return err
@@ -626,9 +674,10 @@ func sessionsEnded(n int) string {
 }
 
 // Run deletes the account c names, at once, and says so in one line that
-// names no account.
+// names no account. On a database no pisati serve has used, it deletes
+// nothing, as serveFirstLine says.
 func (c userDeleteCmd) Run(ctx context.Context, h Host) error {
-	return withAccounts(ctx, h, func(st *accountsState) error {
+	return withQueueingAccounts(ctx, h, func(st *accountsState) error {
 		u, err := parseUsernameArg(c.Username)
 		if err != nil {
 			return err

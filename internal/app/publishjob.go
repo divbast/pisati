@@ -13,6 +13,7 @@ import (
 
 	"github.com/riverqueue/river"
 
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
@@ -32,6 +33,9 @@ import (
 // As the decision and the change are one transaction, which holds the
 // database's write lock, two jobs due at once publish the post once.
 //
+// A post published sends its Create to other servers, queued in the same
+// transaction (federatePost).
+//
 // The operator's log gets a record, at info, for each post published and
 // each one held, naming it by its public ID alone.
 type PublishWorker struct {
@@ -39,34 +43,54 @@ type PublishWorker struct {
 
 	store *store.Store
 	r     *Renderer
+	send  sender
 	clock func() time.Time
 	log   *slog.Logger
 }
 
-// NewPublishWorker returns the worker of publish-post jobs, which reads
-// and writes posts in s, takes the plain text of each post it publishes
-// with r, for its search document, takes the time of each decision from
-// clock and logs to log; or an error naming each of them that is missing. It takes
-// no jobs Client, so that it can be registered before the Client that
-// runs it is made.
-func NewPublishWorker(s *store.Store, r *Renderer, clock func() time.Time, log *slog.Logger) (*PublishWorker, error) {
+// PublishDeps is what NewPublishWorker builds a PublishWorker from, each
+// required: the store whose posts it reads and writes; Renderer, which
+// takes the plain text of each post it publishes, for its search
+// document; Jobs, which queues what a publication sends to other servers
+// (jobs.Running in Pisati); Base, the site's address, which names those
+// activities' objects; Clock, which times each decision; and Log, the
+// operator's log. It takes no jobs Client, so that it can be registered
+// before the Client that runs it is made.
+type PublishDeps struct {
+	Store    *store.Store
+	Renderer *Renderer
+	Jobs     Jobs
+	Base     config.BaseURL
+	Clock    func() time.Time
+	Log      *slog.Logger
+}
+
+// NewPublishWorker returns the worker of publish-post jobs d describes,
+// or an error naming each of d's fields that is missing.
+func NewPublishWorker(d PublishDeps) (*PublishWorker, error) {
 	var errs []error
-	if s.DB() == nil {
+	if d.Store.DB() == nil {
 		errs = append(errs, errors.New("app.NewPublishWorker was given a store that store.Open did not return, "+bug))
 	}
-	if r == nil {
+	if d.Renderer == nil {
 		errs = append(errs, errors.New("app.NewPublishWorker was given no Renderer, "+bug))
 	}
-	if clock == nil {
+	if d.Jobs == nil {
+		errs = append(errs, errors.New("app.NewPublishWorker was given no Jobs, "+bug))
+	}
+	if d.Base == (config.BaseURL{}) {
+		errs = append(errs, errors.New("app.NewPublishWorker was given no base URL, "+bug))
+	}
+	if d.Clock == nil {
 		errs = append(errs, errors.New("app.NewPublishWorker was given no clock, "+bug))
 	}
-	if log == nil {
+	if d.Log == nil {
 		errs = append(errs, errors.New("app.NewPublishWorker was given no logger, "+bug))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &PublishWorker{store: s, r: r, clock: clock, log: log}, nil
+	return &PublishWorker{store: d.Store, r: d.Renderer, send: newSender(d.Jobs, d.Base, d.Renderer), clock: d.Clock, log: d.Log}, nil
 }
 
 // Work runs the job j. Arguments that name no post, which no Pisati
@@ -78,7 +102,7 @@ func (w *PublishWorker) Work(ctx context.Context, j *river.Job[PublishArgs]) err
 	}
 	var verdict post.DueVerdict
 	var public account.PublicID
-	err := w.store.InTx(ctx, func(q *storedb.Queries) error {
+	err := w.store.InSQLTx(ctx, func(tx *sql.Tx, q *storedb.Queries) error {
 		row, err := q.DuePost(ctx, int64(id))
 		if errors.Is(err, sql.ErrNoRows) {
 			verdict = post.DueNothing
@@ -97,7 +121,14 @@ func (w *PublishWorker) Work(ctx context.Context, j *river.Job[PublishArgs]) err
 		if verdict != post.DueNow {
 			return nil
 		}
-		return publishScheduled(ctx, q, w.r, p, now)
+		before, err := w.send.postState(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		if err := publishScheduled(ctx, q, w.r, p, now); err != nil {
+			return err
+		}
+		return w.send.federatePost(ctx, tx, q, id, before, now)
 	})
 	if err != nil {
 		return err

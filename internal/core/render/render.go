@@ -144,6 +144,9 @@ type Input struct {
 	Trust  Trust
 	IDs    IDPrefix
 	Embeds EmbedHosts
+	// Mentions are the links of the mentions found: a mention with one
+	// renders as a link to it, and one without as text.
+	Mentions MentionLinks
 }
 
 // Output is a render of a post.
@@ -286,6 +289,7 @@ func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string, b *
 		out.plain = tidy(plain.String())
 		out.more, out.hasMore = moreOffset(doc, source)
 		w := newWalk(source, in.Base, nonce)
+		w.links = in.Mentions
 		w.highlight = highlighting{h: r.highlighter, budget: b}
 		w.children(doc, outsideLink)
 		out.spans, out.undrawn, out.tags, out.mentions, out.nosig, out.code = w.spans, w.undrawn, w.tags, w.mentions, w.nosig, w.code
@@ -311,6 +315,29 @@ func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string, b *
 // cleaned. It returns ErrTextTooLong for a text of more than
 // MaxTextBytes, and ErrNoMaths for maths on with no maths parser.
 func (r *Renderer) Tags(text string, f Font, sw MathsSwitch) ([]Tag, error) {
+	w, err := r.scan(text, f, sw)
+	if err != nil {
+		return nil, err
+	}
+	return w.tags, nil
+}
+
+// Mentions returns the mentions Render records of text in font f with
+// maths switched sw: each once, its case aside, as first written, in that
+// order, found as Tags finds tags. It returns what Tags returns.
+func (r *Renderer) Mentions(text string, f Font, sw MathsSwitch) ([]Mention, error) {
+	w, err := r.scan(text, f, sw)
+	if err != nil {
+		return nil, err
+	}
+	return w.mentions, nil
+}
+
+// scan parses text in font f with maths switched sw, and walks it as
+// Render does, with nothing drawn, written or cleaned: it returns the
+// walk, which for the code font, which parses nothing, has found nothing,
+// or the errors Tags returns.
+func (r *Renderer) scan(text string, f Font, sw MathsSwitch) (*walk, error) {
 	if len(text) > MaxTextBytes {
 		return nil, ErrTextTooLong
 	}
@@ -321,14 +348,12 @@ func (r *Renderer) Tags(text string, f Font, sw MathsSwitch) ([]Tag, error) {
 		}
 		p = r.maths
 	}
-	// The code font parses nothing, so it has no tags.
-	if f == FontCode {
-		return nil, nil
-	}
 	source := []byte(text)
 	w := newWalk(source, BasePath{}, mathNonce(text))
-	w.children(p.Parse(source), outsideLink)
-	return w.tags, nil
+	if f != FontCode {
+		w.children(p.Parse(source), outsideLink)
+	}
+	return w, nil
 }
 
 // RenderLine renders text, a line of inline Markdown such as a blog's

@@ -8,7 +8,8 @@ import "github.com/divbast/pisati/internal/web/msg"
 // blogsContent is the list of the account's blogs, after the form of the
 // writer's search of their own posts: each blog's title, its
 // name and how many posts it has, with its links to its posts and its
-// settings, each described by the blog's title; or, with none, that the
+// settings, and, for a blog on the fediverse or with followers, to its
+// followers, each described by the blog's title; or, with none, that the
 // account has none. Then the plain form that makes a blog: its name, with
 // what was wrong with it beside the field, the username's rules and that
 // the name stays as hints, and the button.
@@ -26,6 +27,9 @@ templ blogsContent(l msg.Lang, v blogsView) {
 					<p>
 						<a href={ templ.SafeURL(b.posts) } aria-describedby={ "blog-" + b.id }>{ msg.PostsLink(l) }</a>
 						<a href={ templ.SafeURL(b.settings) } aria-describedby={ "blog-" + b.id }>{ msg.SettingsLink(l) }</a>
+						if b.followers != "" {
+							<a href={ templ.SafeURL(b.followersHref) } aria-describedby={ "blog-" + b.id }>{ b.followers }</a>
+						}
 					</p>
 				</li>
 			}

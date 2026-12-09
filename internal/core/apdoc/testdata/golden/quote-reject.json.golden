@@ -1,0 +1,52 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1",
+    {
+      "toot": "http://joinmastodon.org/ns#",
+      "discoverable": "toot:discoverable",
+      "indexable": "toot:indexable",
+      "attributionDomains": {
+        "@id": "toot:attributionDomains",
+        "@container": "@set"
+      },
+      "schema": "http://schema.org#",
+      "PropertyValue": "schema:PropertyValue",
+      "value": "schema:value",
+      "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+      "Hashtag": "as:Hashtag",
+      "sensitive": "as:sensitive",
+      "gts": "https://gotosocial.org/ns#",
+      "interactionPolicy": {
+        "@id": "gts:interactionPolicy",
+        "@type": "@id"
+      },
+      "canQuote": {
+        "@id": "gts:canQuote",
+        "@type": "@id"
+      },
+      "automaticApproval": {
+        "@id": "gts:automaticApproval",
+        "@type": "@id"
+      },
+      "manualApproval": {
+        "@id": "gts:manualApproval",
+        "@type": "@id"
+      },
+      "QuoteRequest": "https://w3id.org/fep/044f#QuoteRequest",
+      "webfinger": "https://purl.archive.org/socialweb/webfinger#webfinger"
+    }
+  ],
+  "id": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae#reject-9c7ccb488aa81355f9fc424159f99e17",
+  "type": "Reject",
+  "actor": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae",
+  "object": {
+    "id": "https://gts.example/users/bob/quote/01J",
+    "type": "QuoteRequest",
+    "actor": "https://gts.example/users/bob",
+    "object": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae/posts/aibaeaqcaibaeaqcaibaeaqcai/3"
+  },
+  "to": [
+    "https://gts.example/users/bob"
+  ]
+}

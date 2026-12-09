@@ -1,0 +1,8 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "actor": "https://gts.example/users/1happyturtle",
+  "id": "https://gts.example/users/1happyturtle/liked/01JEXAMPLELIKE00000000000000",
+  "object": "https://blog.example/users/b1/posts/p1/1",
+  "to": "https://blog.example/users/b1",
+  "type": "Like"
+}

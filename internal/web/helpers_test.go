@@ -35,6 +35,7 @@ import (
 	"github.com/divbast/pisati/internal/core/render"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/fedtest"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/outbound"
@@ -62,41 +63,44 @@ const (
 // CrossOrigin, SessionMiddleware, then the site's own handler, with the
 // use cases it was built with.
 type pisati struct {
-	t        testing.TB
-	site     *web.Site
-	deps     web.Deps
-	h        http.Handler
-	logs     *logBuffer
-	log      *slog.Logger
-	store    *store.Store
-	sessions *app.Sessions
-	accounts *app.Accounts
-	settings *app.Settings
-	clock    func() time.Time
-	keys     *crypto.Keyring
-	creds    *app.Credentials
-	flows    *app.Flows
-	throttle *app.Throttle
-	steps    *app.SignIn
-	notices  *app.Notices
-	enrol    *app.Enrolment
-	stepUp   *app.StepUp
-	manage   *app.Manage
-	links    *app.Links
-	setup    *app.Setup
-	signups  *app.Signups
-	invites  *app.Invites
-	passkeys *app.Passkeys
-	renderer *app.Renderer
-	blogs    *app.Blogs
-	shares   *app.Shares
-	posts    *app.Posts
-	unlocks  *app.Unlocks
-	reading  *app.Reading
-	reader   *app.Reader
-	feeds    *app.Feeds
-	sitemaps *app.Sitemaps
-	search   *app.Search
+	t         testing.TB
+	site      *web.Site
+	deps      web.Deps
+	h         http.Handler
+	logs      *logBuffer
+	log       *slog.Logger
+	store     *store.Store
+	sessions  *app.Sessions
+	accounts  *app.Accounts
+	settings  *app.Settings
+	clock     func() time.Time
+	keys      *crypto.Keyring
+	creds     *app.Credentials
+	flows     *app.Flows
+	throttle  *app.Throttle
+	steps     *app.SignIn
+	notices   *app.Notices
+	enrol     *app.Enrolment
+	stepUp    *app.StepUp
+	manage    *app.Manage
+	links     *app.Links
+	setup     *app.Setup
+	signups   *app.Signups
+	invites   *app.Invites
+	passkeys  *app.Passkeys
+	renderer  *app.Renderer
+	blogs     *app.Blogs
+	followers *app.FollowerControls
+	// followForm is the Follow form's use case, made by newFederation.
+	followForm *app.FollowForm
+	shares     *app.Shares
+	posts      *app.Posts
+	unlocks    *app.Unlocks
+	reading    *app.Reading
+	reader     *app.Reader
+	feeds      *app.Feeds
+	sitemaps   *app.Sitemaps
+	search     *app.Search
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
 	authn *passkeytest.Authenticator
@@ -104,6 +108,12 @@ type pisati struct {
 	tel telemetry.Providers
 	// bad counts the session cookies that name no session.
 	bad *web.BadCookies
+	// fed is the site's federation, docs its documents, and inbox its
+	// inbox, nil for a site that cannot federate.
+	fed      *app.Federation
+	docs     *app.FedDocs
+	verifier *app.Verifier
+	inbox    *app.Inbox
 	// fake is the OIDC provider the site signs in with, and oidc its use
 	// case, when options asked for one; nil otherwise.
 	fake *webProvider
@@ -149,6 +159,14 @@ type options struct {
 	// mode is the site's mode: multi, the zero Mode, unless a test says
 	// single.
 	mode sitecfg.Mode
+	// verse is the fake fediverse the site fetches keys from, nil for a
+	// site that reaches none.
+	verse *fedtest.Fediverse
+	// followHosts is the limiter of the Follow form's lookups by the
+	// reader's server, httpx.FollowHostLimiterOptions' when nil.
+	followHosts *httpx.Limiter
+	// limiters are the site's limiters, limiters(t, clock) when nil.
+	limiters *web.Limiters
 }
 
 // idExample returns the provider at https://id.example, named Example ID,
@@ -318,7 +336,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.posts, err = app.NewPosts(app.PostsDeps{
 		Store: o.store, Renderer: p.renderer, Blogs: p.blogs, Shares: p.shares, Jobs: queuedJobs{}, Clock: o.clock,
-		Rand: rand.Reader,
+		Rand: rand.Reader, Base: base,
 	}); err != nil {
 		t.Fatalf("NewPosts: %v", err)
 	}
@@ -333,8 +351,14 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("NewUnlocks: %v", err)
 	}
 	started := o.clock()
+	if p.fed, err = app.NewFederation(app.FederationDeps{
+		Store: o.store, Keyring: p.keys, Clock: o.clock, Rand: rand.Reader, Log: log, Base: base, Mode: o.mode,
+		NewKey: actorKey,
+	}); err != nil {
+		t.Fatalf("NewFederation: %v", err)
+	}
 	if p.reading, err = app.NewReading(app.ReadingDeps{
-		Store: o.store, Renderer: p.renderer, Unlocks: p.unlocks, Zones: time.LoadLocation, Started: started,
+		Store: o.store, Renderer: p.renderer, Unlocks: p.unlocks, Zones: time.LoadLocation, Started: started, Federation: p.fed,
 	}); err != nil {
 		t.Fatalf("NewReading: %v", err)
 	}
@@ -370,15 +394,25 @@ func newPisati(t testing.TB, o options) *pisati {
 	if o.oidc {
 		p.oidc = newSiteOIDC(t, p, base, o.provider, securityLog, log)
 	}
+	p.newFederation(base, o, log)
+	if p.followers, err = app.NewFollowerControls(app.FollowerControlsDeps{
+		Store: o.store, Federation: p.fed, Jobs: queuedJobs{}, Zones: time.LoadLocation, Clock: o.clock, Rand: rand.Reader, Log: log,
+	}); err != nil {
+		t.Fatalf("NewFollowerControls: %v", err)
+	}
+	lims := limiters(t, o.clock)
+	if o.limiters != nil {
+		lims = *o.limiters
+	}
 	p.deps = web.Deps{
-		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Limiters: limiters(t, o.clock), Log: log,
+		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Limiters: lims, Log: log,
 		SignIns:  p.tel.SignIns(),
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
+		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search,
+		Search: p.search, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -387,7 +421,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("NewBadCookies: %v", err)
 	}
 	h := web.SessionMiddleware(p.sessions, p.bad, log)(p.site.Handler())
-	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site))
+	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site, web.ServerPost))
 	return p
 }
 
@@ -458,6 +492,11 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		Autosave:   made(httpx.AutosaveLimiterOptions()),
 		Unlock:     made(httpx.UnlockLimiterOptions()),
 		Search:     made(httpx.SearchLimiterOptions()),
+		Inbox:      made(httpx.InboxLimiterOptions()),
+		InboxHost:  made(httpx.InboxHostLimiterOptions()),
+		Documents:  made(httpx.DocumentLimiterOptions()),
+		WebFinger:  made(httpx.WebFingerLimiterOptions()),
+		Follow:     made(httpx.FollowLimiterOptions()),
 	}
 }
 

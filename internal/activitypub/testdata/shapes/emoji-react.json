@@ -1,0 +1,11 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    { "EmojiReact": "http://litepub.social/ns#EmojiReact" }
+  ],
+  "id": "https://misskey.example/likes/9xyz",
+  "type": "EmojiReact",
+  "actor": "https://misskey.example/users/9abc",
+  "object": "https://blog.example/users/b1/posts/p1/1",
+  "content": "🔥"
+}

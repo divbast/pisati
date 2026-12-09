@@ -1043,3 +1043,106 @@ func (english) unlockWrong() string            { return "That password is not ri
 func (english) unlockWait(seconds int, f plural.Form) string {
 	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
 }
+
+func (english) followersTitle(title string) string { return "Followers of " + title }
+
+func (english) followersCount(n int, f plural.Form) string {
+	word := "followers"
+	if f == plural.One {
+		word = "follower"
+	}
+	return strconv.Itoa(n) + " " + word + " on the fediverse"
+}
+
+func (english) followersEmpty() string  { return "No one follows this blog yet." }
+func (english) followerAccount() string { return "Account" }
+func (english) followerServer() string  { return "Server" }
+func (english) followerActions() string { return "Actions" }
+func (english) followerRemove() string  { return "Remove" }
+func (english) followerRemoveLabel(handle string) string {
+	return "Remove " + handle + " from followers"
+}
+func (english) followerBlock() string                     { return "Block" }
+func (english) followerBlockLabel(handle string) string   { return "Block " + handle }
+func (english) blockedHeading() string                    { return "Blocked accounts" }
+func (english) blockedEmpty() string                      { return "This blog blocks no one." }
+func (english) followerUnblock() string                   { return "Unblock" }
+func (english) followerUnblockLabel(handle string) string { return "Unblock " + handle }
+
+func (english) followerRemoved(handle string) string {
+	return handle + " no longer follows this blog. They can follow it again."
+}
+
+func (english) followerBlocked(handle string) string {
+	return handle + " is blocked. They can't follow this blog, and their likes and boosts are gone."
+}
+
+func (english) followerUnblocked(handle string) string { return handle + " is no longer blocked." }
+
+func (english) blocksFull() string {
+	return "This blog already blocks 1,000 accounts. Unblock one first."
+}
+
+func (english) followersNewer() string   { return "Newer" }
+func (english) followersOlder() string   { return "Older" }
+func (english) fediverseHeading() string { return "Fediverse" }
+
+func (english) fediverseAddress(handle string) string {
+	return "This blog's fediverse address is " + handle + ". People can follow it from Mastodon and other servers."
+}
+
+func (english) fediverseOffSite() string {
+	return "This blog is not on the fediverse: federation is off on this site."
+}
+
+func (english) fediverseOffVisibility() string {
+	return "This blog is not on the fediverse: only public blogs are."
+}
+
+func (english) fediverseHidden() string {
+	return "It keeps its followers. They get what it publishes once it is on the fediverse again."
+}
+
+func (english) followersLink(n int) string { return "Followers (" + strconv.Itoa(n) + ")" }
+
+func (english) fediverseHandle(handle string) string { return "On the fediverse: " + handle }
+func (english) followLabel() string                  { return "Your fediverse address" }
+func (english) followHint() string {
+	return "Such as @you@your.server. Your server will ask you to confirm."
+}
+func (english) followButton() string { return "Follow" }
+func (english) followInvalid() string {
+	return "Type your address as @name@server, such as @you@your.server."
+}
+
+func (english) followNotFound() string {
+	return "Your server could not be found, or did not answer. Check the address and try again."
+}
+
+func (english) followTooMany(seconds int, f plural.Form) string {
+	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
+}
+func (english) followManualTitle(blog string) string { return "Follow " + blog + " from your app" }
+func (english) followManualBody(handle string) string {
+	return "Your server does not say where to follow from. Search for " + handle + " in your app, then follow it there."
+}
+func (english) followManualBack() string { return "Back to the blog" }
+func (english) reactionsLabel() string   { return "On the fediverse" }
+
+func (english) likesCount(n int, f plural.Form) string {
+	word := "likes"
+	if f == plural.One {
+		word = "like"
+	}
+	return strconv.Itoa(n) + " " + word
+}
+
+func (english) boostsCount(n int, f plural.Form) string {
+	word := "boosts"
+	if f == plural.One {
+		word = "boost"
+	}
+	return strconv.Itoa(n) + " " + word
+}
+
+func (english) followContinue() string { return "Continue to your server" }

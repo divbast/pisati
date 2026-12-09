@@ -26,6 +26,9 @@ type pageMeta struct {
 	canonical, description string
 	// feeds are the page's feeds, which feed readers find by their links.
 	feeds []feedLink
+	// alternate is the address of the page's ActivityPub document, and
+	// creator the handle of the account that wrote the page, "" for none.
+	alternate, creator string
 	// card is the page's preview card.
 	card previewCard
 	// ownerLinks are the links the blog's owner alone sees on the page,

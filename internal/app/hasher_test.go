@@ -459,6 +459,29 @@ func TestLoadPepper(t *testing.T) {
 	}
 }
 
+// TestPepperMade: a database holds no pepper until the first load makes
+// it, and asking makes none.
+func TestPepperMade(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	k, _ := newKeyring(t, s)
+	for range 2 {
+		if made, err := app.PepperMade(t.Context(), s); err != nil || made {
+			t.Fatalf("PepperMade before the first load = %v, %v; want false", made, err)
+		}
+	}
+	if n := count(t, s, `SELECT count(*) FROM password_pepper`); n != 0 {
+		t.Fatalf("%d peppers after asking, want none", n)
+	}
+	loadPepper(t, s, k)
+	if made, err := app.PepperMade(t.Context(), s); err != nil || !made {
+		t.Errorf("PepperMade after the first load = %v, %v; want true", made, err)
+	}
+	if _, err := app.PepperMade(t.Context(), &store.Store{}); err == nil {
+		t.Error("PepperMade of a store Open did not return gave no error")
+	}
+}
+
 // TestPepperSealedAgainOnRotation: a rotation of the data keys seals the
 // pepper again with the new one, under which it opens to the same pepper,
 // so that a hash made before still checks.

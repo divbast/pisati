@@ -66,7 +66,10 @@ linters:
         - 'github\.com/divbast/pisati/internal/core/access\.(Asker|Decision)$'
         - 'github\.com/divbast/pisati/internal/core/address\.Address$'
         - 'github\.com/divbast/pisati/internal/core/auth\.(Verdict|SessionState)$'
-        - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|UnlockResult|proof|Current)$'
+        - 'github\.com/divbast/pisati/internal/core/federation\.(Send|Intent|Decision)$'
+        - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|UnlockResult|proof|Current|InboxAnswer|FollowAnswer)$'
+        - 'github\.com/divbast/pisati/internal/activitypub\.Document$'
+        - 'github\.com/divbast/pisati/internal/activitypub/webfinger\.Resource$'
     iface:
       enable:
         - identical
@@ -167,6 +170,7 @@ linters:
           allow:
             - $gostd
             - github.com/divbast/pisati/internal/core
+            - github.com/divbast/pisati/internal/activitypub$ # the documents package, pure: bytes in, values out
             - golang.org/x/crypto/argon2 # pure: bytes in, a key out, and its goroutines end before it returns
             - golang.org/x/text/unicode/norm$ # pure: Unicode normalisation, for slugs and tag keys
             - golang.org/x/text/cases$ # pure: Unicode case folding, for tag keys
@@ -328,6 +332,63 @@ linters:
             - github.com/divbast/pisati/internal/tokenizer$
             - github.com/ncruces/go-sqlite3/driver$
             - go.uber.org/goleak
+        # internal/activitypub, the ActivityPub documents, and its packages
+        # webfinger and nodeinfo become a library of their own too, and
+        # these two rules hold them as the two above hold internal/tokenizer:
+        # the standard library and each other; in their tests, also goleak.
+        # internal/activitypub/httpsig is held by rules of its own. The
+        # shell and tests rules leave them out.
+        activitypub:
+          list-mode: strict
+          files:
+            - "**/internal/activitypub/**"
+            - "!**/internal/activitypub/httpsig/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/activitypub$
+            - github.com/divbast/pisati/internal/activitypub/webfinger$
+            - github.com/divbast/pisati/internal/activitypub/nodeinfo$
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        activitypub-tests:
+          list-mode: strict
+          files:
+            - "**/internal/activitypub/*_test.go"
+            - "**/internal/activitypub/**/*_test.go"
+            - "!**/internal/activitypub/httpsig/**"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/activitypub$
+            - github.com/divbast/pisati/internal/activitypub/webfinger$
+            - github.com/divbast/pisati/internal/activitypub/nodeinfo$
+            - go.uber.org/goleak
+        # internal/activitypub/httpsig, the HTTP signatures, belongs to the
+        # same library and is held the same way, with one more module:
+        # dunglas/httpsfv, which parses RFC 9651 structured fields, as the
+        # digest and RFC 9421 fields are written.
+        httpsig:
+          list-mode: strict
+          files:
+            - "**/internal/activitypub/httpsig/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/dunglas/httpsfv$
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        httpsig-tests:
+          list-mode: strict
+          files:
+            - "**/internal/activitypub/httpsig/*_test.go"
+            - "**/internal/activitypub/httpsig/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/dunglas/httpsfv$
+            - github.com/divbast/pisati/internal/activitypub/httpsig$
+            - go.uber.org/goleak
         shell:
           list-mode: strict
           files:
@@ -336,6 +397,7 @@ linters:
             - "!**/internal/core/**"
             - "!**/internal/maths/**"
             - "!**/internal/tokenizer/**"
+            - "!**/internal/activitypub/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
           allow:
@@ -405,6 +467,7 @@ linters:
             - $test
             - "!**/internal/maths/**"
             - "!**/internal/tokenizer/**"
+            - "!**/internal/activitypub/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
           allow:
@@ -537,7 +600,9 @@ linters:
       # The acceptance suite is a module of its own, built against the
       # checkout of divbast/ci that just setup makes: its replace of
       # github.com/divbast/ci, and the go line ci's module forces on it, are
-      # not this repository's to choose. Only those two findings are
+      # not this repository's to choose; its replace of the root module,
+      # github.com/divbast/pisati, is how the suite signs requests with
+      # internal/activitypub/httpsig. Only those three findings are
       # excluded: every other directive there, and every other linter, is
       # still checked.
       - path: '^test/acceptance/go\.mod$'
@@ -546,6 +611,10 @@ linters:
           - gomoddirectives
       - path: '^test/acceptance/go\.mod$'
         text: '^local replacement are not allowed: github\.com/divbast/ci$'
+        linters:
+          - gomoddirectives
+      - path: '^test/acceptance/go\.mod$'
+        text: '^local replacement are not allowed: github\.com/divbast/pisati$'
         linters:
           - gomoddirectives
 

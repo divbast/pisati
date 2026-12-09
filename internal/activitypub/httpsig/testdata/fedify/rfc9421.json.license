@@ -1,0 +1,8 @@
+SPDX-License-Identifier: MIT
+SPDX-FileCopyrightText: 2024-2026 Hong Minhee
+
+Copied from https://github.com/fedify-dev/fedify at commit
+dec9ee0644bf3220624b3c98e0336ab1f01f761e: packages/fedify/src/sig/http.test.ts
+and mitra-send-interop.test.ts beside it, the keys in
+packages/fixture/src/fixtures, and the captures in
+packages/fedify/test-vectors/fep-ef61.

@@ -1,0 +1,12 @@
+{
+  "id": "https://a.example/undo/1",
+  "type": "Undo",
+  "actor": "https://a.example/users/u",
+  "object": {
+    "id": "https://a.example/follows/1",
+    "type": "Follow",
+    "actor": "https://a.example/users/u",
+    "object": "https://blog.example/users/b1",
+    "id": "https://a.example/follows/2"
+  }
+}

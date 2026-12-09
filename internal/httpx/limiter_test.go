@@ -56,6 +56,30 @@ func TestLimiterPresets(t *testing.T) {
 			name: "SearchLimiterOptions", got: httpx.SearchLimiterOptions(),
 			want: httpx.LimiterOptions{Rate: 1, Burst: 10, MaxEntries: 65536, Idle: 10 * time.Minute},
 		},
+		{
+			name: "InboxLimiterOptions", got: httpx.InboxLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 20, Burst: 200, MaxEntries: 65536, Idle: 10 * time.Minute},
+		},
+		{
+			name: "InboxHostLimiterOptions", got: httpx.InboxHostLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 10, Burst: 100, MaxEntries: 4096, Idle: 10 * time.Minute},
+		},
+		{
+			name: "DocumentLimiterOptions", got: httpx.DocumentLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 10, Burst: 100, MaxEntries: 65536, Idle: 10 * time.Minute},
+		},
+		{
+			name: "WebFingerLimiterOptions", got: httpx.WebFingerLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 5, Burst: 50, MaxEntries: 65536, Idle: 10 * time.Minute},
+		},
+		{
+			name: "FollowLimiterOptions", got: httpx.FollowLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 0.1, Burst: 10, MaxEntries: 65536, Idle: 10 * time.Minute},
+		},
+		{
+			name: "FollowHostLimiterOptions", got: httpx.FollowHostLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 1, Burst: 30, MaxEntries: 4096, Idle: 10 * time.Minute},
+		},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("%s() = %+v, want %+v", tt.name, tt.got, tt.want)
@@ -1006,5 +1030,142 @@ func TestLimiterRefusalIsNotStored(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// TestLimiterSkipsWhatSkipSays: a request skip reports true for passes
+// MiddlewareSkipping's limiter whatever its client has spent, and spends
+// nothing; every other request is limited as Middleware limits it.
+func TestLimiterSkipsWhatSkipSays(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		o := httpx.PageLimiterOptions()
+		l, err := httpx.NewLimiter(o, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reached := 0
+		h := l.MiddlewareSkipping(httpx.NewClientIP(nil), refuser{}, func(r *http.Request) bool {
+			return r.URL.Path == "/skipped"
+		})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached++
+			w.WriteHeader(http.StatusOK)
+		}))
+		send := func(path string) int {
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+			r.RemoteAddr = "192.0.2.1:1"
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			return w.Code
+		}
+		for i := range 3 * o.Burst {
+			if code := send("/skipped"); code != http.StatusOK {
+				t.Fatalf("skipped request %d = %d, want 200", i+1, code)
+			}
+		}
+		for i := range o.Burst {
+			if code := send("/limited"); code != http.StatusOK {
+				t.Fatalf("limited request %d = %d, want 200: the skipped requests spent its tokens", i+1, code)
+			}
+		}
+		if code := send("/limited"); code != http.StatusTooManyRequests {
+			t.Errorf("the limited request past the burst = %d, want 429", code)
+		}
+		if code := send("/skipped"); code != http.StatusOK {
+			t.Errorf("a skipped request once the client is refused = %d, want 200", code)
+		}
+		if want := 3*o.Burst + o.Burst + 1; reached != want {
+			t.Errorf("%d requests reached the handler, want %d", reached, want)
+		}
+	})
+
+	t.Run("no skip", func(t *testing.T) {
+		t.Parallel()
+
+		defer func() {
+			if recover() == nil {
+				t.Error("MiddlewareSkipping(nil skip) returned, want a panic: only a bug passes it")
+			}
+		}()
+		l, err := httpx.NewLimiter(httpx.PageLimiterOptions(), time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.MiddlewareSkipping(httpx.NewClientIP(nil), refuser{}, nil)
+	})
+}
+
+// TestLimiterByKey: AdmitKey spends from a bucket of its key alone, as
+// Admit spends from a client's: Burst at once, then one each 1 / Rate,
+// each key apart from the others and from every client's address, in a
+// table of at most MaxEntries buckets.
+func TestLimiterByKey(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		o := httpx.LimiterOptions{Rate: 10, Burst: 3, MaxEntries: 4, Idle: time.Minute}
+		l, err := httpx.NewLimiter(o, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range o.Burst {
+			if wait, ok := l.AdmitKey("a.example"); !ok {
+				t.Fatalf("AdmitKey(a.example) %d of %d refused, wait %v", i+1, o.Burst, wait)
+			}
+		}
+		wait, ok := l.AdmitKey("a.example")
+		if ok || wait != 100*time.Millisecond {
+			t.Errorf("AdmitKey(a.example) past the burst = %v, %t; want 100ms, false", wait, ok)
+		}
+		// Another key, and a request with no address, which a key's bucket
+		// never stands for, the empty key's included, have their own.
+		if _, ok := l.AdmitKey("b.example"); !ok {
+			t.Error("AdmitKey(b.example) refused: it spent from a.example's bucket")
+		}
+		if _, ok := l.AdmitKey(""); !ok {
+			t.Error(`AdmitKey("") refused`)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		if _, ok := l.Admit(r, func(*http.Request) (netip.Addr, bool) { return netip.Addr{}, false }); !ok {
+			t.Error("a request with no address refused: it spent from a key's bucket")
+		}
+		time.Sleep(100 * time.Millisecond)
+		if _, ok := l.AdmitKey("a.example"); !ok {
+			t.Error("AdmitKey(a.example) refused once a token came back")
+		}
+		for n := range 100 {
+			l.AdmitKey(strconv.Itoa(n) + ".example")
+		}
+		if got := l.Len(); got > o.MaxEntries {
+			t.Errorf("the Limiter keeps %d buckets, want at most %d", got, o.MaxEntries)
+		}
+	})
+
+	t.Run("not made", func(t *testing.T) {
+		t.Parallel()
+
+		defer func() {
+			if recover() == nil {
+				t.Error("AdmitKey on the zero Limiter returned, want a panic: only a bug calls it")
+			}
+		}()
+		var l httpx.Limiter
+		l.AdmitKey("a.example")
+	})
+}
+
+// TestRefuseTooMany: a request a handler refuses for a limiter is answered
+// as Middleware answers one: Retry-After in whole seconds, rounded up, no
+// cache, and the Refuser's answer.
+func TestRefuseTooMany(t *testing.T) {
+	t.Parallel()
+
+	w := httptest.NewRecorder()
+	httpx.RefuseTooMany(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil), 1500*time.Millisecond, refuser{})
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "2" || w.Header().Get("Cache-Control") != "no-store" ||
+		w.Body.String() != refusedBody(httpx.RefusedTooMany) {
+		t.Errorf("RefuseTooMany = %d, Retry-After %q, Cache-Control %q, body %q; want 429, 2, no-store, the Refuser's",
+			w.Code, w.Header().Get("Retry-After"), w.Header().Get("Cache-Control"), w.Body.String())
 	}
 }

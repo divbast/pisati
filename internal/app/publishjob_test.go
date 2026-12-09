@@ -63,7 +63,7 @@ func newPubEnv(t *testing.T, w *postWorld, alice blogWriter) *pubEnv {
 	}
 	posts, err := app.NewPosts(app.PostsDeps{
 		Store: w.s, Renderer: w.renderer, Blogs: w.blogs, Shares: shares, Jobs: e.client(t), Clock: time.Now,
-		Rand: rand.Reader,
+		Rand: rand.Reader, Base: baseURL(t, httpsBase),
 	})
 	if err != nil {
 		t.Fatalf("NewPosts: %v", err)
@@ -83,7 +83,10 @@ func (e *pubEnv) client(t *testing.T) *jobs.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pw, err := app.NewPublishWorker(e.w.s, e.w.renderer, time.Now, e.log)
+	pw, err := app.NewPublishWorker(app.PublishDeps{
+		Store: e.w.s, Renderer: e.w.renderer, Jobs: jobs.Running{}, Base: baseURL(t, httpsBase), Clock: time.Now,
+		Log: e.log,
+	})
 	if err != nil {
 		t.Fatalf("NewPublishWorker: %v", err)
 	}
@@ -575,7 +578,7 @@ func TestPublishJobDecides(t *testing.T) {
 // is not open, and a missing clock or logger, naming each.
 func TestPublishWorkerNeedsItsParts(t *testing.T) {
 	t.Parallel()
-	_, err := app.NewPublishWorker(nil, nil, nil, nil)
+	_, err := app.NewPublishWorker(app.PublishDeps{})
 	if err == nil {
 		t.Fatal("NewPublishWorker with nothing made a worker")
 	}
@@ -592,7 +595,10 @@ func TestPublishJobOfNoPostIsCancelled(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
 	r, _ := newRenderer(t, s)
-	w, err := app.NewPublishWorker(s, r, time.Now, slog.New(slog.DiscardHandler))
+	w, err := app.NewPublishWorker(app.PublishDeps{
+		Store: s, Renderer: r, Jobs: jobs.Running{}, Base: baseURL(t, httpsBase), Clock: time.Now,
+		Log: slog.New(slog.DiscardHandler),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,8 +624,10 @@ func TestPublishJobErrorNamesThePublicID(t *testing.T) {
 	id := w.create(t, alice, later, app.HowPublish)
 	row := w.row(t, id)
 	exec(t, w.s, `DELETE FROM revisions WHERE post_id = ? AND role = 'scheduled'`, row.id)
-	worker, err := app.NewPublishWorker(w.s, w.renderer, func() time.Time { return at.Add(48 * time.Hour) },
-		slog.New(slog.DiscardHandler))
+	worker, err := app.NewPublishWorker(app.PublishDeps{
+		Store: w.s, Renderer: w.renderer, Jobs: jobs.Running{}, Base: baseURL(t, httpsBase),
+		Clock: func() time.Time { return at.Add(48 * time.Hour) }, Log: slog.New(slog.DiscardHandler),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

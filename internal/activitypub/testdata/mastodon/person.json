@@ -1,0 +1,100 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1",
+    "https://purl.archive.org/socialweb/webfinger",
+    {
+      "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+      "toot": "http://joinmastodon.org/ns#",
+      "featured": { "@id": "toot:featured", "@type": "@id" },
+      "featuredTags": { "@id": "toot:featuredTags", "@type": "@id" },
+      "alsoKnownAs": { "@id": "as:alsoKnownAs", "@type": "@id" },
+      "movedTo": { "@id": "as:movedTo", "@type": "@id" },
+      "schema": "http://schema.org#",
+      "PropertyValue": "schema:PropertyValue",
+      "value": "schema:value",
+      "discoverable": "toot:discoverable",
+      "suspended": "toot:suspended",
+      "memorial": "toot:memorial",
+      "indexable": "toot:indexable",
+      "attributionDomains": { "@id": "toot:attributionDomains", "@container": "@set" },
+      "showFeatured": "toot:showFeatured",
+      "showMedia": "toot:showMedia",
+      "showRepliesInMedia": "toot:showRepliesInMedia",
+      "gts": "https://gotosocial.org/ns#",
+      "interactionPolicy": { "@id": "gts:interactionPolicy", "@type": "@id" },
+      "canFeature": { "@id": "https://w3id.org/fep/7aa9#canFeature", "@type": "@id" },
+      "canQuote": { "@id": "gts:canQuote", "@type": "@id" },
+      "automaticApproval": { "@id": "gts:automaticApproval", "@type": "@id" },
+      "manualApproval": { "@id": "gts:manualApproval", "@type": "@id" },
+      "Hashtag": "as:Hashtag",
+      "Emoji": "toot:Emoji",
+      "focalPoint": { "@container": "@list", "@id": "toot:focalPoint" }
+    }
+  ],
+  "id": "https://mastodon.example/users/alice",
+  "webfinger": "alice@mastodon.example",
+  "type": "Person",
+  "following": "https://mastodon.example/users/alice/following",
+  "followers": "https://mastodon.example/users/alice/followers",
+  "inbox": "https://mastodon.example/users/alice/inbox",
+  "outbox": "https://mastodon.example/users/alice/outbox",
+  "featured": "https://mastodon.example/users/alice/collections/featured",
+  "featuredTags": "https://mastodon.example/users/alice/collections/tags",
+  "preferredUsername": "alice",
+  "name": "Alice",
+  "summary": "<p>Reads blogs.</p>",
+  "url": "https://mastodon.example/@alice",
+  "manuallyApprovesFollowers": false,
+  "discoverable": true,
+  "indexable": false,
+  "published": "2026-03-04T00:00:00Z",
+  "memorial": false,
+  "showFeatured": true,
+  "showMedia": true,
+  "showRepliesInMedia": false,
+  "interactionPolicy": {
+    "canFeature": {
+      "automaticApproval": ["https://www.w3.org/ns/activitystreams#Public"]
+    }
+  },
+  "featuredCollections": "https://mastodon.example/ap/accounts/1/featured_collections",
+  "publicKey": {
+    "id": "https://mastodon.example/users/alice#main-key",
+    "owner": "https://mastodon.example/users/alice",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1PfjoxKijI1FdayKbHZu\n5n+H4775Pg4zqhXiuMGODIEnoPzr/hh7b3plQ0E5xt/Uew/N/nUhKnu/4qnMVyqC\n1I4jdDtUiuwQW2QNnetfpkJUz5tDAuEW+skKF6xPtLIQglO3UnPraIonefvkPBB2\nfVnE562DNXvVvOuZh7CS0gsb/jx7bqzRX10u7U8Un1FpWTfsVVi8OEM92GFLdHHI\nNWjAPybLXMivlbzp6V73JahBaHdr8hXE19Cn3i7x2H1rdGzb/BgJMpE59R5SJYfb\nXWGdQ5h+RgikC/1npAOUHIy0kVvyAg2BF+8yVxsX+xIOyvIhZwkz/TZkyFGfADnO\nIQIDAQAB\n-----END PUBLIC KEY-----\n"
+  },
+  "tag": [
+    {
+      "id": "https://mastodon.example/emojis/1",
+      "type": "Emoji",
+      "name": ":blobcat:",
+      "updated": "2026-01-01T00:00:00Z",
+      "icon": {
+        "type": "Image",
+        "mediaType": "image/png",
+        "url": "https://mastodon.example/system/custom_emojis/1.png"
+      }
+    },
+    {
+      "type": "Hashtag",
+      "href": "https://mastodon.example/tags/blogs",
+      "name": "#blogs"
+    }
+  ],
+  "attachment": [
+    {
+      "type": "PropertyValue",
+      "name": "Website",
+      "value": "<a href=\"https://alice.example\" rel=\"me nofollow noopener\" target=\"_blank\">alice.example</a>"
+    }
+  ],
+  "endpoints": {
+    "sharedInbox": "https://mastodon.example/inbox"
+  },
+  "icon": {
+    "type": "Image",
+    "mediaType": "image/png",
+    "url": "https://mastodon.example/system/accounts/avatars/1.png"
+  }
+}

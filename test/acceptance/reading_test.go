@@ -135,6 +135,14 @@ func setVisibility(ctx context.Context, tb testing.TB, checks *harness.Checks, v
 func publishPost(ctx context.Context, tb testing.TB, checks *harness.Checks, s *harness.Serving, name string, mode siteMode,
 ) (scene, *visitor, bool) {
 	tb.Helper()
+	return publishText(ctx, tb, checks, s, name, mode, postText)
+}
+
+// publishText is publishPost for a post of the text text.
+func publishText(ctx context.Context, tb testing.TB, checks *harness.Checks, s *harness.Serving, name string, mode siteMode,
+	text string,
+) (scene, *visitor, bool) {
+	tb.Helper()
 	v, id, ok := writer(ctx, tb, checks, s, name)
 	if !ok {
 		return scene{}, nil, false
@@ -143,7 +151,7 @@ func publishPost(ctx context.Context, tb testing.TB, checks *harness.Checks, s *
 	if !setVisibility(ctx, tb, checks, v, sc, "public", "") {
 		return sc, v, false
 	}
-	form := padForm(tb, postTitle, postText, doPublish, "")
+	form := padForm(tb, postTitle, text, doPublish, "")
 	form.Set("slug", postSlug)
 	if _, ok := writePost(ctx, tb, checks, v, id, form); !ok {
 		return sc, v, false

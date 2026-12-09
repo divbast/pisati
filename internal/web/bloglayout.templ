@@ -116,6 +116,16 @@ templ postArticle(l msg.Lang, v postView) {
 				@storedHTML(v.signature)
 			</div>
 		}
+		if v.likes != "" || v.boosts != "" {
+			<p class="reactions" role="group" aria-label={ msg.ReactionsLabel(l) }>
+				if v.likes != "" {
+					<span class="reactions-likes">{ v.likes }</span>
+				}
+				if v.boosts != "" {
+					<span class="reactions-boosts">{ v.boosts }</span>
+				}
+			</p>
+		}
 		if len(v.tags) > 0 {
 			<ul class="post-tags">
 				for _, t := range v.tags {

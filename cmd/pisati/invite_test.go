@@ -65,6 +65,7 @@ func TestInviteCommands(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
+	s.servedOnce(t)
 	wantSaidLogging(t, s.run(t, "invite", "list"), "There are no invites.\n")
 
 	tok, first, uses, hours := wantInviteMade(t, s, s.run(t, "invite", "create"),

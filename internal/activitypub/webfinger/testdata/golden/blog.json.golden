@@ -1,0 +1,1 @@
+{"subject":"acct:b1@blog.example","aliases":["https://blog.example/b1/","https://blog.example/users/b1"],"links":[{"rel":"http://webfinger.net/rel/profile-page","type":"text/html","href":"https://blog.example/b1/"},{"rel":"self","type":"application/activity+json","href":"https://blog.example/users/b1"}]}

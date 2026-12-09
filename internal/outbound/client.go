@@ -5,6 +5,8 @@ package outbound
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net"
@@ -63,6 +65,17 @@ type Options struct {
 	// addresses its name has, as ExemptHost says. The zero ExemptHost,
 	// the default, exempts nothing.
 	Exempt ExemptHost
+	// RootCAs are the certificate authorities an https server's
+	// certificate must chain to. Nil, the default, trusts the system's
+	// roots. Tests set it, to trust a server of their own.
+	RootCAs *x509.CertPool
+	// Redirect, when not nil, is called for each redirect the client's own
+	// checks pass, before anything is sent to it, with the request about
+	// to be sent and the ones sent before it, oldest first, as
+	// http.Client's CheckRedirect is. A change it makes to the request is
+	// sent; an error it returns stops the redirect, and Do's error wraps
+	// it. Nil, the default, follows every redirect the checks pass.
+	Redirect func(req *http.Request, via []*http.Request) error
 }
 
 // DefaultOptions returns the default Options: a
@@ -99,9 +112,10 @@ func (o Options) problems() []error {
 //     checked on every connection it makes;
 //   - reads an IPv4-mapped address (::ffff:0:0/96), the way a dual-stack
 //     socket spells IPv4, as the IPv4 address it maps;
-//   - checks each redirect as a request, and follows one as net/http does:
-//     a 301, 302 or 303 sends the next request as a GET with no body, and
-//     a 307 or 308 with the method and the body of the one before;
+//   - checks each redirect as a request, then asks Options.Redirect, and
+//     follows one as net/http does: a 301, 302 or 303 sends the next
+//     request as a GET with no body, and a 307 or 308 with the method and
+//     the body of the one before;
 //   - checks a request to Options.Exempt's host and port for its scheme
 //     alone, and connects it to any of its addresses; checks a redirect
 //     from that host to any other as any request; and refuses a redirect
@@ -183,7 +197,7 @@ func New(o Options) (*Client, error) {
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	protocols.SetHTTP2(true)
-	maxRedirects := o.MaxRedirects
+	maxRedirects, hook := o.MaxRedirects, o.Redirect
 	c.client = &http.Client{
 		Transport: &http.Transport{
 			// Never http.ProxyFromEnvironment: the environment is main's
@@ -191,6 +205,9 @@ func New(o Options) (*Client, error) {
 			// see.
 			Proxy:       nil,
 			DialContext: c.dial,
+			// Nil RootCAs trusts the system's roots, as a nil config does;
+			// the minimum version is the client's default.
+			TLSClientConfig: &tls.Config{RootCAs: o.RootCAs, MinVersion: tls.VersionTLS12},
 			// The transport bounds a handshake only when told to.
 			TLSHandshakeTimeout:    o.Timeout,
 			MaxResponseHeaderBytes: maxResponseHeader,
@@ -215,7 +232,13 @@ func New(o Options) (*Client, error) {
 				return newError(ErrAddressRefused, "the request was redirected onto the host exempt from the address "+
 					"check from another host, and only a request that begins at that host is exempt")
 			}
-			return c.checkURL(req.URL)
+			if err := c.checkURL(req.URL); err != nil {
+				return err
+			}
+			if hook != nil {
+				return hook(req, via)
+			}
+			return nil
 		},
 	}
 	return c, nil

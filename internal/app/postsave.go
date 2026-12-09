@@ -110,6 +110,9 @@ type placed struct {
 	target storedb.Blog
 	role   account.Role
 	embeds render.EmbedHosts
+	// links are the links of the post's mentions found: none for a new
+	// post.
+	links mentionLinks
 }
 
 // place reads, through q, where a post of the blog current is to be when
@@ -325,7 +328,10 @@ func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base p
 		if err != nil {
 			return err
 		}
-		pl, err = place(ctx, q, s, current, e.Blog, h)
+		if pl, err = place(ctx, q, s, current, e.Blog, h); err != nil {
+			return err
+		}
+		pl.links, err = linksOf(ctx, q, row.ID)
 		return err
 	})
 	if err != nil {
@@ -491,6 +497,10 @@ func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sa
 		return &Saved{Version: w.version, At: w.now, State: was.State}, nil
 	}
 	now := w.now
+	before, err := p.send.postState(ctx, q, post.ID(w.row.ID))
+	if err != nil {
+		return nil, err
+	}
 	p1 := was
 	p1.Kind, p1.Menu = w.edit.kind, w.edit.menu
 	// A scheduled post's date is stored as typed; when it publishes moves
@@ -579,6 +589,9 @@ func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sa
 		if err := queueRerender(ctx, tx, p.jobs, RerenderArgs{Scope: RerenderPost, ID: w.row.ID}); err != nil {
 			return nil, err
 		}
+	}
+	if err := p.send.federatePost(ctx, tx, q, post.ID(w.row.ID), before, now); err != nil {
+		return nil, err
 	}
 	return &Saved{Version: w.version, At: now, State: p1.State}, nil
 }

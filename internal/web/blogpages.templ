@@ -10,6 +10,7 @@ import "github.com/divbast/pisati/internal/web/msg"
 // and older pages.
 templ blogHome(l msg.Lang, f frameView, posts []postView, pg pagingView) {
 	@blogFrame(l, f) {
+		@fediverseBox(l, f)
 		if len(posts) == 0 {
 			<p>{ msg.NoPostsYet(l) }</p>
 		} else {
@@ -33,6 +34,7 @@ templ blogTag(l msg.Lang, f frameView, heading string, posts []postView, pg pagi
 // and after it in a novel.
 templ blogPostPage(l msg.Lang, f frameView, v postView, nav postNavView) {
 	@blogFrame(l, f) {
+		@fediverseBox(l, f)
 		@postArticle(l, v)
 		if nav.previous.href != "" || nav.next.href != "" {
 			<nav class="post-nav" aria-label={ msg.PostNavLabel(l) }>

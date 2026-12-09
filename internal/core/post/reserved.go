@@ -18,7 +18,7 @@ const reservedRoutes = "archive archives atom css draft drafts edit feed feeds p
 // single-user mode a blog's posts sit beside them at the site's root.
 // Names with a dot or an underscore need no entry, since no slug holds
 // either.
-const rootRoutes = "account admin api auth blogs enrol inbox invite link login logout " +
+const rootRoutes = "account actor admin api auth blogs enrol inbox invite link login logout " +
 	"media nodeinfo oauth oidc outbox posts read setup share signup static uploads users"
 
 // ReservedRoutes returns the addresses under a blog that its own pages

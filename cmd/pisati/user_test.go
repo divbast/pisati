@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -64,7 +65,7 @@ func wantSaidLogging(t *testing.T, r result, out string, want ...logged) {
 			t.Errorf("record %d is %v %q, want %s %q", i+1, got[i]["level"], got[i]["msg"], w.level, w.msg)
 		}
 		for k, v := range w.fields {
-			if got[i][k] != v {
+			if fmt.Sprint(got[i][k]) != v {
 				t.Errorf("record %d: %s = %v, want %q", i+1, k, got[i][k], v)
 			}
 		}
@@ -163,6 +164,7 @@ func TestUserRoleDisableEnable(t *testing.T) {
 	makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
 	bob := makeAccount(t, s, "bob", account.RoleUser, account.StateActive)
 	makeAccount(t, s, "carol", account.RoleUser, account.StatePending)
+	s.servedOnce(t)
 
 	wantSaid(t, s.run(t, "user", "role", "bob", "admin"), "The account bob now has the role admin.\n")
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'bob' AND role = 'admin'`); n != 1 {
@@ -235,6 +237,7 @@ func TestUserTransferOwner(t *testing.T) {
 	makeAccount(t, s, "carol", account.RoleUser, account.StatePending)
 	makeAccount(t, s, "dora", account.RoleUser, account.StateActive)
 	execIn(t, s.state, `UPDATE users SET enrolled_at = 1 WHERE username IN ('bob', 'carol')`)
+	s.servedOnce(t)
 
 	wantSaid(t, s.run(t, "user", "transfer-owner", "bob"),
 		"The account bob now owns the site. The account alice, which owned it before, is now an admin.\n")

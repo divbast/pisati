@@ -317,9 +317,12 @@ func blogInputs(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, 
 // and where the next try starts, if one is needed.
 type batch struct {
 	revisions []revisionInput
-	blogs     []blogInput
-	next      RerenderArgs
-	more      bool
+	// links are the links of the mentions found of each post of
+	// revisions, by its ID.
+	links map[int64]mentionLinks
+	blogs []blogInput
+	next  RerenderArgs
+	more  bool
 }
 
 // readBatch reads the try of a's revisions and blogs, through q, at most
@@ -327,7 +330,7 @@ type batch struct {
 // with what is left of the batch, the blogs from the first. A render made
 // with libraries other than fp names is stale.
 func readBatch(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, a RerenderArgs) (batch, error) {
-	var b batch
+	b := batch{links: map[int64]mentionLinks{}}
 	left := int64(RerenderBatch)
 	if a.Part == RerenderRevisions {
 		revs, err := revisionInputs(ctx, q, fp, a, a.After, left)
@@ -335,6 +338,14 @@ func readBatch(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, a
 			return batch{}, err
 		}
 		b.revisions = revs
+		for _, r := range revs {
+			if _, ok := b.links[r.PostID]; ok {
+				continue
+			}
+			if b.links[r.PostID], err = linksOf(ctx, q, r.PostID); err != nil {
+				return batch{}, err
+			}
+		}
 		if int64(len(revs)) == left {
 			b.next, b.more = RerenderArgs{Scope: a.Scope, ID: a.ID, After: revs[len(revs)-1].ID}, true
 			return b, nil
@@ -359,6 +370,7 @@ func readBatch(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, a
 // from.
 type renderedRevision struct {
 	in    revisionInput
+	links string
 	cols  renderColumns
 	maths mathsOutcome
 }
@@ -455,11 +467,12 @@ func (r *Renderer) drawBatch(ctx context.Context, read batch, embeds render.Embe
 		if limit.Err() != nil {
 			return revs, nil, nil
 		}
-		cols, outcome, err := r.rerenderRevision(ctx, in, embeds)
+		links := read.links[in.PostID]
+		cols, outcome, err := r.rerenderRevision(ctx, in, embeds, links.links)
 		if err != nil {
 			return nil, nil, err
 		}
-		revs = append(revs, renderedRevision{in: in, cols: cols, maths: outcome})
+		revs = append(revs, renderedRevision{in: in, links: links.key, cols: cols, maths: outcome})
 		r.rowDone(ctx)
 	}
 	blogs := make([]renderedBlog, 0, len(read.blogs))
@@ -521,22 +534,24 @@ func nextTry(a RerenderArgs, read batch, revs []renderedRevision, blogs []render
 }
 
 // revisionKey is what a revision's render depends on: its text, where it
-// sits, and the stamp of its other inputs. Two inputs with equal keys
-// render the same, whatever the writer's role spells.
+// sits, the links of its post's mentions, and the stamp of its other
+// inputs. Two inputs with equal keys render the same, whatever the
+// writer's role spells.
 type revisionKey struct {
 	body, font, lang, dir, post, blog string
+	links                             string
 	stamp                             Stamp
 }
 
-// keyOf returns in's key under embeds, for renders made with the
-// libraries fp names.
-func (in revisionInput) keyOf(fp render.Fingerprint, embeds render.EmbedHosts) revisionKey {
+// keyOf returns in's key under embeds, with the mention links whose key
+// is links, for renders made with the libraries fp names.
+func (in revisionInput) keyOf(fp render.Fingerprint, embeds render.EmbedHosts, links string) revisionKey {
 	m := render.MathsOff
 	if in.Maths == 1 {
 		m = render.MathsOn
 	}
 	return revisionKey{
-		body: in.Body, font: in.Font, lang: in.Lang, dir: in.Dir, post: in.PostPublicID, blog: in.BlogName,
+		body: in.Body, font: in.Font, lang: in.Lang, dir: in.Dir, post: in.PostPublicID, blog: in.BlogName, links: links,
 		stamp: RenderStamp(fp, trustOfRole(in.WriterRole), m, embeds),
 	}
 }
@@ -586,7 +601,11 @@ func storeRenders(ctx context.Context, q *storedb.Queries, r *Renderer, embeds r
 		if err != nil {
 			return 0, false, fmt.Errorf("a revision drawn again cannot be read from the database: %w", err)
 		}
-		if key := revisionInput(row).keyOf(fp, now); key != rev.in.keyOf(fp, embeds) {
+		links, err := linksOf(ctx, q, row.PostID)
+		if err != nil {
+			return 0, false, err
+		}
+		if key := revisionInput(row).keyOf(fp, now, links.key); key != rev.in.keyOf(fp, embeds, rev.links) {
 			fresh, err := revisionFresh(ctx, q, rev.in.ID, row.WriterRole, key.stamp)
 			if err != nil {
 				return 0, false, err
@@ -730,10 +749,10 @@ func blogBase(m site.Mode, name string) (render.BasePath, error) {
 func (r *Renderer) base(name string) (render.BasePath, error) { return blogBase(r.mode, name) }
 
 // revisionRenderInput returns the post a revision in is of, and what it
-// is rendered from on a site in mode, under the embed hosts embeds, with its
-// writer's role.
-func revisionRenderInput(mode site.Mode, in revisionInput, embeds render.EmbedHosts) (account.PublicID, render.Input,
-	account.Role, error,
+// is rendered from on a site in mode, under the embed hosts embeds, with
+// its post's mention links, with its writer's role.
+func revisionRenderInput(mode site.Mode, in revisionInput, embeds render.EmbedHosts, links render.MentionLinks) (
+	account.PublicID, render.Input, account.Role, error,
 ) {
 	post, ok := account.ParsePublicID(in.PostPublicID)
 	if !ok {
@@ -765,16 +784,16 @@ func revisionRenderInput(mode site.Mode, in revisionInput, embeds render.EmbedHo
 	}
 	return post, render.Input{
 		Text: in.Body, Font: font, Lang: lang, Dir: dir, Base: base, Maths: m, Trust: render.TrustOf(role),
-		IDs: render.NewIDPrefix(post), Embeds: embeds,
+		IDs: render.NewIDPrefix(post), Embeds: embeds, Mentions: links,
 	}, role, nil
 }
 
-// rerenderRevision draws the revision in again under embeds, and says
-// how its maths ended.
-func (r *Renderer) rerenderRevision(ctx context.Context, in revisionInput, embeds render.EmbedHosts) (renderColumns,
-	mathsOutcome, error,
-) {
-	post, input, role, err := revisionRenderInput(r.mode, in, embeds)
+// rerenderRevision draws the revision in again under embeds, with its
+// post's mention links, and says how its maths ended.
+func (r *Renderer) rerenderRevision(ctx context.Context, in revisionInput, embeds render.EmbedHosts,
+	links render.MentionLinks,
+) (renderColumns, mathsOutcome, error) {
+	post, input, role, err := revisionRenderInput(r.mode, in, embeds, links)
 	if err != nil {
 		return renderColumns{}, mathsSettled, err
 	}

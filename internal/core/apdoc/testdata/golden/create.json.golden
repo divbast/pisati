@@ -1,0 +1,95 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    "https://w3id.org/security/v1",
+    {
+      "toot": "http://joinmastodon.org/ns#",
+      "discoverable": "toot:discoverable",
+      "indexable": "toot:indexable",
+      "attributionDomains": {
+        "@id": "toot:attributionDomains",
+        "@container": "@set"
+      },
+      "schema": "http://schema.org#",
+      "PropertyValue": "schema:PropertyValue",
+      "value": "schema:value",
+      "manuallyApprovesFollowers": "as:manuallyApprovesFollowers",
+      "Hashtag": "as:Hashtag",
+      "sensitive": "as:sensitive",
+      "gts": "https://gotosocial.org/ns#",
+      "interactionPolicy": {
+        "@id": "gts:interactionPolicy",
+        "@type": "@id"
+      },
+      "canQuote": {
+        "@id": "gts:canQuote",
+        "@type": "@id"
+      },
+      "automaticApproval": {
+        "@id": "gts:automaticApproval",
+        "@type": "@id"
+      },
+      "manualApproval": {
+        "@id": "gts:manualApproval",
+        "@type": "@id"
+      },
+      "QuoteRequest": "https://w3id.org/fep/044f#QuoteRequest",
+      "webfinger": "https://purl.archive.org/socialweb/webfinger#webfinger"
+    }
+  ],
+  "id": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae/posts/aibaeaqcaibaeaqcaibaeaqcai/3#create",
+  "type": "Create",
+  "actor": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae",
+  "object": {
+    "id": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae/posts/aibaeaqcaibaeaqcaibaeaqcai/3",
+    "type": "Article",
+    "attributedTo": "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae",
+    "name": "Tea <and> toast",
+    "summary": "On a &lt;b&gt; &amp; what follows.",
+    "content": "<p>Long text, with <a href=\"https://blog.example/notes/tag/tea\" class=\"hashtag\">#tea</a> and <a href=\"https://mastodon.example/@alice\" class=\"u-url mention\">@alice@mastodon.example</a>.</p>",
+    "contentMap": {
+      "en": "<p>Long text, with <a href=\"https://blog.example/notes/tag/tea\" class=\"hashtag\">#tea</a> and <a href=\"https://mastodon.example/@alice\" class=\"u-url mention\">@alice@mastodon.example</a>.</p>"
+    },
+    "url": "https://blog.example/notes/tea-and-toast",
+    "published": "2026-12-05T09:30:12Z",
+    "updated": "2026-12-06T10:00:00Z",
+    "to": [
+      "https://www.w3.org/ns/activitystreams#Public"
+    ],
+    "cc": [
+      "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae/followers",
+      "https://mastodon.example/users/alice"
+    ],
+    "tag": [
+      {
+        "type": "Hashtag",
+        "href": "https://blog.example/notes/tag/tea",
+        "name": "#tea"
+      },
+      {
+        "type": "Mention",
+        "href": "https://mastodon.example/users/alice",
+        "name": "@alice@mastodon.example"
+      }
+    ],
+    "preview": {
+      "type": "Note",
+      "content": "<p><strong>Tea &lt;and&gt; toast</strong></p><p>On a &lt;b&gt; &amp; what follows.</p>"
+    },
+    "interactionPolicy": {
+      "canQuote": {
+        "automaticApproval": [
+          "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae"
+        ]
+      }
+    }
+  },
+  "to": [
+    "https://www.w3.org/ns/activitystreams#Public"
+  ],
+  "cc": [
+    "https://blog.example/users/aeaqcaibaeaqcaibaeaqcaibae/followers",
+    "https://mastodon.example/users/alice"
+  ],
+  "published": "2026-12-05T09:30:12Z"
+}

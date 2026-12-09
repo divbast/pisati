@@ -1,0 +1,5 @@
+SPDX-License-Identifier: AGPL-3.0-only
+SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+A signed request recorded in the interop lab (test/interop) by its capture
+account, as the server named in the file sent it.

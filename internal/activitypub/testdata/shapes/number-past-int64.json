@@ -1,0 +1,5 @@
+{
+  "id": "https://a.example/users/u/followers",
+  "type": "OrderedCollection",
+  "totalItems": 99999999999999999999
+}

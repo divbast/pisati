@@ -111,7 +111,7 @@ func (rotateCmd) rotate(ctx context.Context, h Host) (err error) {
 		return err
 	}
 	// Rotation queues only the re-encryption.
-	queue, err := newJobs(st.db, keyring, nil, h, log)
+	queue, err := newJobs(st.db, keyring, nil, cfg.Server.BaseURL, h, log, nil)
 	if err != nil {
 		return err
 	}

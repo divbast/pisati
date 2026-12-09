@@ -71,6 +71,9 @@ type BlogPage struct {
 	CSS                                string
 	RemoteFonts                        bool
 	Menu                               []MenuPage
+	// Handle is the blog's handle on the fediverse, "@name@host", and ""
+	// when the blog is not on the fediverse.
+	Handle string
 }
 
 // MenuPage is a published page as its blog's menu shows it: its title,

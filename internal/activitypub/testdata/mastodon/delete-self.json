@@ -1,0 +1,17 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    { "ostatus": "http://ostatus.org#", "atomUri": "ostatus:atomUri" }
+  ],
+  "id": "https://mastodon.example/users/alice#delete",
+  "type": "Delete",
+  "actor": "https://mastodon.example/users/alice",
+  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+  "object": "https://mastodon.example/users/alice",
+  "signature": {
+    "type": "RsaSignature2017",
+    "creator": "https://mastodon.example/users/alice#main-key",
+    "created": "2026-12-05T11:00:00Z",
+    "signatureValue": "c2lnbmF0dXJlIHZhbHVlIGZvciB0ZXN0cyBvbmx5"
+  }
+}

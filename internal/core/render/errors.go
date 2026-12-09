@@ -24,4 +24,6 @@ var (
 	ErrNoClock = errors.New("the renderer was given no clock")
 	// ErrBasePathForm is a base path ParseBasePath refuses.
 	ErrBasePathForm = errors.New("the base path must be / or a blog's name between two slashes, such as /notes/")
+	// ErrMentionLink is a mention or a link NewMentionLinks refuses.
+	ErrMentionLink = errors.New("a mention's link must be an absolute https address for a mention as @user@host")
 )

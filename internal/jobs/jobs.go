@@ -44,6 +44,12 @@ import (
 // package returns for one wraps it and says which rule.
 var ErrInvalid = errors.New("invalid")
 
+// QueueDeliveries is the queue of the jobs that send activities to other
+// servers and fan them out, which runs on workers of its own
+// (Options.DeliveryWorkers), so that a backlog of deliveries never holds
+// back a job of the default queue, such as a scheduled post's.
+const QueueDeliveries = "deliveries"
+
 // Options are how a Client runs its jobs, each mapped onto River's
 // configuration. New refuses Options with any field outside its range,
 // the zero Options included. DefaultOptions returns the values Pisati
@@ -52,6 +58,9 @@ type Options struct {
 	// Workers is how many jobs run at once, each on a goroutine of its
 	// own: the MaxWorkers of River's default queue. 1 to 10,000.
 	Workers int
+	// DeliveryWorkers is how many jobs of QueueDeliveries run at once,
+	// beside Workers: the MaxWorkers of that queue. 1 to 10,000.
+	DeliveryWorkers int
 	// JobTimeout is how long one try may run, after which its context
 	// ends with context.DeadlineExceeded, and the try counts as failed.
 	// Positive.
@@ -93,25 +102,27 @@ type Options struct {
 	KeepDone, KeepDead time.Duration
 }
 
-// DefaultOptions returns the Options Pisati runs with: 4 workers, a 5 min
+// DefaultOptions returns the Options Pisati runs with: 4 workers and 8
+// more for the deliveries queue, a 5 min
 // time limit on each try, a try given back 6 min after it began, a
 // backoff of 30 s doubling to 6 h with ±20% jitter, 12 attempts, a poll
 // every second, an 8 s drain whose last second is kept for recording
 // outcomes, and completed jobs kept for 7 days and failed ones for 30.
 func DefaultOptions() Options {
 	return Options{
-		Workers:     4,
-		JobTimeout:  5 * time.Minute,
-		RescueAfter: 6 * time.Minute,
-		BackoffBase: 30 * time.Second,
-		BackoffCap:  6 * time.Hour,
-		Jitter:      0.2,
-		MaxAttempts: 12,
-		Poll:        time.Second,
-		Drain:       8 * time.Second,
-		Reserve:     time.Second,
-		KeepDone:    7 * 24 * time.Hour,
-		KeepDead:    30 * 24 * time.Hour,
+		Workers:         4,
+		DeliveryWorkers: 8,
+		JobTimeout:      5 * time.Minute,
+		RescueAfter:     6 * time.Minute,
+		BackoffBase:     30 * time.Second,
+		BackoffCap:      6 * time.Hour,
+		Jitter:          0.2,
+		MaxAttempts:     12,
+		Poll:            time.Second,
+		Drain:           8 * time.Second,
+		Reserve:         time.Second,
+		KeepDone:        7 * 24 * time.Hour,
+		KeepDead:        30 * 24 * time.Hour,
 	}
 }
 
@@ -120,6 +131,10 @@ func (o Options) problems() []error {
 	var errs []error
 	if o.Workers < 1 || o.Workers > river.QueueNumWorkersMax {
 		errs = append(errs, badOptions("Workers is %d, but it must be from 1 to %d", o.Workers, river.QueueNumWorkersMax))
+	}
+	if o.DeliveryWorkers < 1 || o.DeliveryWorkers > river.QueueNumWorkersMax {
+		errs = append(errs, badOptions("DeliveryWorkers is %d, but it must be from 1 to %d", o.DeliveryWorkers,
+			river.QueueNumWorkersMax))
 	}
 	if o.MaxAttempts < 1 {
 		errs = append(errs, badOptions("MaxAttempts is %d, but it must be at least 1", o.MaxAttempts))
@@ -254,7 +269,10 @@ func New(d Deps) (*Client, error) {
 		MaxAttempts:                 o.MaxAttempts,
 		Middleware:                  []rivertype.Middleware{&workerMiddleware{client: c}},
 		PollOnly:                    true,
-		Queues:                      map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: o.Workers}},
+		Queues: map[string]river.QueueConfig{
+			river.QueueDefault: {MaxWorkers: o.Workers},
+			QueueDeliveries:    {MaxWorkers: o.DeliveryWorkers},
+		},
 		// River's reindexer runs at midnight UTC, and its own list of
 		// indexes names three that its SQLite schema does not have, for
 		// which it would log a warning each night: these are the ones its

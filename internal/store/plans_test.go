@@ -4,13 +4,18 @@
 package store_test
 
 import (
+	"database/sql"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/divbast/pisati/internal/store/storedb"
 )
 
 // TestNoQueryScans: no query of any query file, nor any search of
@@ -123,12 +128,25 @@ var scansAllowed = map[string][]string{
 	// The embed-host list is read whole, for it is the whole table, of
 	// at most 50 rows: the key's order is the list's.
 	"EmbedHosts": {"SCAN embed_hosts"},
+	// The mentions a post's text holds come as a JSON array, read whole:
+	// it is the list given, not a table.
+	"InsertPostRecipients": {"SCAN json_each VIRTUAL TABLE INDEX 1:"},
 	// pisati serve counts every account and every blog once as it starts,
 	// to refuse a single site that holds more than one: a count reads the
 	// whole of the smallest index, once.
 	"CountAccountsAndBlogs": {
 		"SCAN users USING COVERING INDEX users_by_invite", "SCAN blogs USING COVERING INDEX blogs_by_renderer",
 	},
+	// pisati federation status counts every follow once, as the operator
+	// asks: a count reads the whole of the smallest index, once.
+	"CountFollowers": {"SCAN followers USING COVERING INDEX followers_by_actor"},
+	// The same, for the servers they are on: each server once, from the
+	// host index.
+	"CountFollowerServers": {"SCAN a USING COVERING INDEX remote_actors_by_host"},
+	// NodeInfo, with its usage on, counts the active accounts once every
+	// half hour: an account table is the smallest a site holds, and no
+	// index covers the state.
+	"CountActiveAccounts": {"SCAN users"},
 	// The reader and its feed walk every published post from the one that
 	// went public last, by posts_by_first_public, and drop what is not
 	// listed: the walk stops at the LIMIT, and the request's time limit
@@ -256,6 +274,704 @@ func TestPostsListQueriesReadTheSameColumns(t *testing.T) {
 		}
 		if columns != first {
 			t.Errorf("%s reads its posts with other text than %s:\n%s\n---\n%s", name, firstName, columns, first)
+		}
+	}
+}
+
+// TestFederationQueries: the queries of the federation tables do what
+// their names say, over rows made by hand: an actor row is made with no key,
+// and given one once; a departed actor keeps its public ID and when it left
+// and no key, once what it was to send is sent; the recipients of an
+// activity are the followers, the mentioned and the likers, one inbox for
+// each server that shares one; a reaction is found by its activity and the
+// account that made it; the sweeps leave what a row names.
+func TestFederationQueries(t *testing.T) {
+	s := migratedStore(t, dbPath(t))
+	q := s.Queries()
+	must := func(n int64, err error) int64 {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	str := func(v string) sql.NullString { return sql.NullString{String: v, Valid: true} }
+	num := func(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true} }
+	want := func(t *testing.T, what string, got, want int64) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s = %d, want %d", what, got, want)
+		}
+	}
+	noRow := func(t *testing.T, what string, err error) {
+		t.Helper()
+		if !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("%s: %v, want no row", what, err)
+		}
+	}
+	remote := func(host, name string, shared string) int64 {
+		t.Helper()
+		id, err := q.UpsertRemoteActor(t.Context(), storedb.UpsertRemoteActorParams{
+			Iri: "https://" + host + "/users/" + name, Host: host, HostKey: hostKey(host), Handle: name + "@" + host,
+			Inbox: "https://" + host + "/users/" + name + "/inbox", KeyID: "https://" + host + "/users/" + name + "#main-key",
+			PublicKey: "pem", FetchedAt: 10, SharedInbox: sql.NullString{String: shared, Valid: shared != ""},
+		})
+		if err != nil {
+			t.Fatalf("UpsertRemoteActor(%s): %v", name, err)
+		}
+		return id
+	}
+
+	addAuthor(t, s, 1, 1, "public")
+	addAuthor(t, s, 2, 2, "public")
+	mustInsert(t, s, "posts", postRow(1, 1, "first"))
+	mustInsert(t, s, "posts", postRow(2, 2, "second"))
+
+	t.Run("the settings and the lists", func(t *testing.T) {
+		if n, err := q.SetFederationSettings(t.Context(), storedb.SetFederationSettingsParams{Federation: 1, FederationMode: "allow-list", NodeinfoUsage: 1}); err != nil || n != 1 {
+			t.Fatalf("SetFederationSettings = %d, %v", n, err)
+		}
+		if n, err := q.SetFederatedMode(t.Context(), "multi"); err != nil || n != 1 {
+			t.Fatalf("SetFederatedMode = %d, %v", n, err)
+		}
+		if got, err := q.FederationSettings(t.Context()); err != nil || got != (storedb.FederationSettingsRow{Federation: 1, FederationMode: "allow-list", NodeinfoUsage: 1, FederatedMode: "multi"}) {
+			t.Errorf("FederationSettings = %+v, %v", got, err)
+		}
+		for _, d := range []string{"a.example", "b.example", "c.example"} {
+			if n, err := q.InsertFederationDomain(t.Context(), storedb.InsertFederationDomainParams{Domain: d, List: "block", AddedAt: 1}); err != nil || n != 1 {
+				t.Fatalf("InsertFederationDomain(%s) = %d, %v", d, n, err)
+			}
+		}
+		if n := must(q.InsertFederationDomain(t.Context(), storedb.InsertFederationDomainParams{Domain: "a.example", List: "block", AddedAt: 2})); n != 0 {
+			t.Errorf("a domain put on a list twice was stored: %d", n)
+		}
+		if n := must(q.CountFederationDomainsOfList(t.Context(), "block")); n != 3 {
+			t.Errorf("CountFederationDomainsOfList(block) = %d, want 3", n)
+		}
+		if n := must(q.CountFederationDomainsOfList(t.Context(), "allow")); n != 0 {
+			t.Errorf("CountFederationDomainsOfList(allow) = %d, want 0", n)
+		}
+		page, err := q.FederationDomainsOfList(t.Context(), storedb.FederationDomainsOfListParams{List: "block", After: "a.example", Max: 1})
+		if err != nil || len(page) != 1 || page[0].Domain != "b.example" {
+			t.Errorf("FederationDomainsOfList = %+v, %v; want b.example alone", page, err)
+		}
+		if n := must(q.FederationDomainListed(t.Context(), storedb.FederationDomainListedParams{Domain: "a.example", List: "allow"})); n != 0 {
+			t.Error("a domain is listed on the list it is not on")
+		}
+		if n := must(q.FederationDomainListed(t.Context(), storedb.FederationDomainListedParams{Domain: "a.example", List: "block"})); n != 1 {
+			t.Error("a domain is not listed on its list")
+		}
+		if n, err := q.DeleteFederationDomain(t.Context(), storedb.DeleteFederationDomainParams{Domain: "a.example", List: "block"}); err != nil || n != 1 {
+			t.Errorf("DeleteFederationDomain = %d, %v", n, err)
+		}
+	})
+
+	t.Run("an actor is made with no key, given one once, and departs holding none", func(t *testing.T) {
+		for i := range 2 {
+			n, err := q.InsertLocalActor(t.Context(), storedb.InsertLocalActorParams{PublicID: "blog-blog1", BlogID: num(1), MadeAt: 5})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want(t, "InsertLocalActor", n, int64(1-min(i, 1)))
+		}
+		if n := must(q.InsertLocalActor(t.Context(), storedb.InsertLocalActorParams{PublicID: "other-name", BlogID: num(1), MadeAt: 5})); n != 0 {
+			t.Error("a second actor of one blog was made")
+		}
+		a, err := q.LocalActorOfBlog(t.Context(), num(1))
+		if err != nil || a.PublicKey.Valid || a.PrivateKey != nil || a.DepartedAt.Valid || a.MadeAt != 5 {
+			t.Fatalf("LocalActorOfBlog = %+v, %v; want a row with no key", a, err)
+		}
+		set := storedb.SetLocalActorKeyParams{PublicKey: str("pem"), PrivateKey: []byte("sealed"), ID: a.ID}
+		if n, err := q.SetLocalActorKey(t.Context(), set); err != nil || n != 1 {
+			t.Fatalf("SetLocalActorKey = %d, %v", n, err)
+		}
+		set.PrivateKey = []byte("other")
+		if n := must(q.SetLocalActorKey(t.Context(), set)); n != 0 {
+			t.Error("a key pair was set over one")
+		}
+		if n, err := q.RotateLocalActorKey(t.Context(), storedb.RotateLocalActorKeyParams{PublicKey: str("pem2"), PrivateKey: []byte("sealed2"), RotatedAt: num(8), ID: a.ID}); err != nil || n != 1 {
+			t.Fatalf("RotateLocalActorKey = %d, %v", n, err)
+		}
+		got, err := q.LocalActorByPublicID(t.Context(), "blog-blog1")
+		if err != nil || got.PublicKey.String != "pem2" || string(got.PrivateKey) != "sealed2" || got.RotatedAt.Int64 != 8 {
+			t.Errorf("LocalActorByPublicID = %+v, %v", got, err)
+		}
+		if n := must(q.DeleteLocalActor(t.Context(), a.ID)); n != 0 {
+			t.Error("an actor with a key was deleted as one that never signed")
+		}
+		users, err := q.LocalActorsOfUser(t.Context(), 1)
+		if err != nil || len(users) != 1 || users[0].HasKey != 1 {
+			t.Errorf("LocalActorsOfUser = %+v, %v; want the one actor, with a key", users, err)
+		}
+
+		// A departed actor with a Delete to send keeps its key until the
+		// Delete is gone.
+		if n, err := q.DepartLocalActor(t.Context(), storedb.DepartLocalActorParams{DepartedAt: num(20), ID: a.ID}); err != nil || n != 1 {
+			t.Fatalf("DepartLocalActor = %d, %v", n, err)
+		}
+		if n := must(q.DepartLocalActor(t.Context(), storedb.DepartLocalActorParams{DepartedAt: num(21), ID: a.ID})); n != 0 {
+			t.Error("an actor departed twice")
+		}
+		if n := must(q.SetLocalActorKey(t.Context(), storedb.SetLocalActorKeyParams{PublicKey: str("x"), PrivateKey: []byte("x"), ID: a.ID})); n != 0 {
+			t.Error("a departed actor was given a key")
+		}
+		out, err := q.InsertOutbox(t.Context(), storedb.InsertOutboxParams{
+			ActorID: a.ID, Kind: "actor-delete", CreatedAt: 20,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := must(q.EraseDepartedActorKey(t.Context(), a.ID)); n != 0 {
+			t.Error("the key of an actor with an activity left was erased")
+		}
+		if n, err := q.DeleteOutbox(t.Context(), out); err != nil || n != 1 {
+			t.Fatalf("DeleteOutbox = %d, %v", n, err)
+		}
+		if n, err := q.EraseDepartedActorKey(t.Context(), a.ID); err != nil || n != 1 {
+			t.Fatalf("EraseDepartedActorKey = %d, %v", n, err)
+		}
+		got, err = q.LocalActorByID(t.Context(), a.ID)
+		if err != nil || got.PublicKey.Valid || got.PrivateKey != nil || got.DepartedAt.Int64 != 20 || got.PublicID != "blog-blog1" {
+			t.Errorf("a departed actor = %+v, %v; want its public ID and when it left alone", got, err)
+		}
+		if n := must(q.DeleteLocalActor(t.Context(), a.ID)); n != 0 {
+			t.Error("a departed actor's row was deleted, and with it its address's answer")
+		}
+
+		// One that never signed leaves nothing; one that has a key, but
+		// is not federating, has it erased at once.
+		if n := must(q.InsertLocalActor(t.Context(), storedb.InsertLocalActorParams{PublicID: "blog-blog2", BlogID: num(2), MadeAt: 5})); n != 1 {
+			t.Fatal("no actor of blog 2")
+		}
+		b, err := q.LocalActorOfBlog(t.Context(), num(2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := q.DeleteLocalActor(t.Context(), b.ID); err != nil || n != 1 {
+			t.Errorf("DeleteLocalActor of an actor that never signed = %d, %v", n, err)
+		}
+		if n := must(q.InsertLocalActor(t.Context(), storedb.InsertLocalActorParams{PublicID: "site", MadeAt: 5})); n != 1 {
+			t.Fatal("no actor of the site")
+		}
+		site, err := q.LocalActorByPublicID(t.Context(), "site")
+		if err != nil || site.BlogID.Valid {
+			t.Fatalf("the site's actor = %+v, %v", site, err)
+		}
+		if n := must(q.SetLocalActorKey(t.Context(), storedb.SetLocalActorKeyParams{PublicKey: str("pem"), PrivateKey: []byte("sealed"), ID: site.ID})); n != 1 {
+			t.Fatal("no key for the site's actor")
+		}
+		if n, err := q.DepartLocalActorUnsigned(t.Context(), storedb.DepartLocalActorUnsignedParams{DepartedAt: num(30), ID: site.ID}); err != nil || n != 1 {
+			t.Fatalf("DepartLocalActorUnsigned = %d, %v", n, err)
+		}
+		if got, err := q.LocalActorByID(t.Context(), site.ID); err != nil || got.PublicKey.Valid || got.PrivateKey != nil || got.DepartedAt.Int64 != 30 {
+			t.Errorf("an actor that left unsigned = %+v, %v", got, err)
+		}
+		exec(t, s, `DELETE FROM local_actors WHERE public_id = 'site'`)
+	})
+
+	a1 := remote("far.example", "a1", "https://far.example/inbox")
+	a2 := remote("far.example", "a2", "https://far.example/inbox")
+	a3 := remote("near.example", "a3", "")
+	a4 := remote("mentioned.example", "a4", "")
+	a5 := remote("liked.example", "a5", "")
+	a6 := remote("liked.example", "a6", "")
+	a7 := remote("quiet.example", "a7", "")
+
+	t.Run("a remote account is stored again as it is fetched", func(t *testing.T) {
+		if again := remote("far.example", "a1", "https://far.example/shared"); again != a1 {
+			t.Errorf("UpsertRemoteActor made %d for the account %d", again, a1)
+		}
+		exec(t, s, `UPDATE remote_actors SET refetch = 1 WHERE id = ?`, a1)
+		if again := remote("far.example", "a1", "https://far.example/inbox"); again != a1 {
+			t.Errorf("UpsertRemoteActor made %d for the account %d", again, a1)
+		}
+		got, err := q.RemoteActorByIRI(t.Context(), "https://far.example/users/a1")
+		if err != nil || got.Refetch != 0 || got.SharedInbox.String != "https://far.example/inbox" || got.FetchedAt != 10 {
+			t.Errorf("RemoteActorByIRI = %+v, %v; want the fetched account, with no refetch", got, err)
+		}
+		if n := must(q.MarkRemoteActorRefetch(t.Context(), got.Iri)); n != 1 {
+			t.Error("no account was marked")
+		}
+		if n := must(q.MarkRemoteActorRefetch(t.Context(), "https://nobody.example/x")); n != 0 {
+			t.Error("an account Pisati holds nothing of was marked")
+		}
+		if byKey, err := q.RemoteActorByKeyID(t.Context(), got.KeyID); err != nil || byKey.ID != a1 {
+			t.Errorf("RemoteActorByKeyID = %+v, %v", byKey, err)
+		}
+		if n := must(q.TouchRemoteActor(t.Context(), storedb.TouchRemoteActorParams{UsedAt: 5, ID: a1})); n != 1 {
+			t.Error("TouchRemoteActor changed no row")
+		}
+		if got, err := q.RemoteActorByID(t.Context(), a1); err != nil || got.UsedAt != 10 {
+			t.Errorf("used_at moved back to %d, %v", got.UsedAt, err)
+		}
+		if ids, err := q.RemoteActorIDsOfDomain(t.Context(), storedb.RemoteActorIDsOfDomainParams{KeyFrom: "example.far.", KeyTo: "example.far/", AfterKey: "example.far.", AfterID: a1, Max: 5}); err != nil || len(ids) != 1 || ids[0].ID != a2 {
+			t.Errorf("RemoteActorIDsOfDomain = %v, %v; want %d", ids, err, a2)
+		}
+	})
+
+	t.Run("followers are paged, replaced and removed", func(t *testing.T) {
+		var ids []int64
+		for i, a := range []int64{a1, a2, a3} {
+			row, err := q.UpsertFollower(t.Context(), storedb.UpsertFollowerParams{
+				PublicID: "f" + strconv.Itoa(i+1), BlogID: 1, ActorID: a, FollowIri: "https://x.example/follow/1", CreatedAt: 1,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, row.ID)
+		}
+		again, err := q.UpsertFollower(t.Context(), storedb.UpsertFollowerParams{PublicID: "other", BlogID: 1, ActorID: a1, FollowIri: "https://x.example/follow/2", CreatedAt: 2})
+		if err != nil || again.ID != ids[0] || again.PublicID != "f1" {
+			t.Errorf("a follow again = %+v, %v; want the first row, with its public ID", again, err)
+		}
+		if f, err := q.FollowerByActor(t.Context(), storedb.FollowerByActorParams{BlogID: 1, ActorID: a1}); err != nil || f.FollowIri != "https://x.example/follow/2" {
+			t.Errorf("FollowerByActor = %+v, %v; want the new follow", f, err)
+		}
+		want(t, "CountFollowersOfBlog", mustCount(q.CountFollowersOfBlog(t.Context(), 1)), 3)
+		page, err := q.FollowersOfBlog(t.Context(), storedb.FollowersOfBlogParams{BlogID: 1, After: ids[0], Max: 1})
+		if err != nil || len(page) != 1 || page[0].ID != ids[1] || page[0].Handle != "a2@far.example" || page[0].Host != "far.example" {
+			t.Errorf("FollowersOfBlog = %+v, %v; want the second follower", page, err)
+		}
+		if rows, err := q.FollowersOfBlogPage(t.Context(), storedb.FollowersOfBlogPageParams{BlogID: 1, Skip: 1, Max: 1}); err != nil ||
+			len(rows) != 1 || rows[0].PublicID != "f2" || rows[0].Handle != "a2@far.example" || rows[0].Host != "far.example" {
+			t.Errorf("FollowersOfBlogPage = %+v, %v; want the second follower alone", rows, err)
+		}
+		if rows, err := q.FollowersOfBlogPage(t.Context(), storedb.FollowersOfBlogPageParams{BlogID: 1, Skip: 3, Max: 1}); err != nil || len(rows) != 0 {
+			t.Errorf("FollowersOfBlogPage past the last = %+v, %v; want none", rows, err)
+		}
+		_, err = q.FollowerOfBlogByPublicID(t.Context(), storedb.FollowerOfBlogByPublicIDParams{PublicID: "f2", BlogID: 2})
+		noRow(t, "FollowerOfBlogByPublicID of another blog's follower", err)
+		if f, err := q.FollowerOfBlogByPublicID(t.Context(), storedb.FollowerOfBlogByPublicIDParams{PublicID: "f2", BlogID: 1}); err != nil ||
+			f.ActorID != a2 || f.Iri != "https://far.example/users/a2" || f.Handle != "a2@far.example" || f.FollowIri == "" {
+			t.Errorf("FollowerOfBlogByPublicID = %+v, %v; want the second follower", f, err)
+		}
+		want(t, "CountFollowersOfHost", mustCount(q.CountFollowersOfHost(t.Context(), "far.example")), 2)
+		_, err = q.DeleteFollowerOfBlog(t.Context(), storedb.DeleteFollowerOfBlogParams{PublicID: "f2", BlogID: 2})
+		noRow(t, "DeleteFollowerOfBlog of another blog's follower", err)
+		if got, err := q.DeleteFollowerOfBlog(t.Context(), storedb.DeleteFollowerOfBlogParams{PublicID: "f2", BlogID: 1}); err != nil || got.ActorID != a2 {
+			t.Errorf("DeleteFollowerOfBlog = %+v, %v", got, err)
+		}
+		if iri, err := q.DeleteFollowerOfBlogByActor(t.Context(), storedb.DeleteFollowerOfBlogByActorParams{BlogID: 1, ActorID: a3}); err != nil || iri == "" {
+			t.Errorf("DeleteFollowerOfBlogByActor = %q, %v", iri, err)
+		}
+		_, err = q.DeleteFollowerOfBlogByActor(t.Context(), storedb.DeleteFollowerOfBlogByActorParams{BlogID: 1, ActorID: a3})
+		noRow(t, "DeleteFollowerOfBlogByActor again", err)
+		for _, a := range []int64{a2, a3} {
+			if _, err := q.UpsertFollower(t.Context(), storedb.UpsertFollowerParams{PublicID: "g" + strconv.FormatInt(a, 10), BlogID: 1, ActorID: a, FollowIri: "https://x.example/follow/3", CreatedAt: 3}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n, err := q.DeleteFollowersOfHost(t.Context(), storedb.DeleteFollowersOfHostParams{Host: "far.example", Max: 1}); err != nil || n != 1 {
+			t.Errorf("DeleteFollowersOfHost = %d, %v; want a batch of 1", n, err)
+		}
+		if n := must(q.DeleteFollowersOfHost(t.Context(), storedb.DeleteFollowersOfHostParams{Host: "far.example", Max: 10})); n != 1 {
+			t.Errorf("DeleteFollowersOfHost, the rest = %d, want 1", n)
+		}
+	})
+
+	t.Run("the recipients are the followers, the mentioned and the likers, one inbox for each shared one", func(t *testing.T) {
+		for _, a := range []int64{a1, a2, a3} {
+			if _, err := q.UpsertFollower(t.Context(), storedb.UpsertFollowerParams{PublicID: "h" + strconv.FormatInt(a, 10), BlogID: 1, ActorID: a, FollowIri: "https://x.example/f", CreatedAt: 3}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The follower of another blog is no recipient.
+		if _, err := q.UpsertFollower(t.Context(), storedb.UpsertFollowerParams{PublicID: "i7", BlogID: 2, ActorID: a7, FollowIri: "https://x.example/f", CreatedAt: 3}); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.UpsertPostMention(t.Context(), storedb.UpsertPostMentionParams{PostID: 1, Written: "@a4@mentioned.example", ActorID: num(a4), Link: "l", ResolvedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.UpsertPostMention(t.Context(), storedb.UpsertPostMentionParams{PostID: 1, Written: "@blog2", BlogID: num(2), Link: "/blog2", ResolvedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+		// Updating a mention replaces it.
+		if err := q.UpsertPostMention(t.Context(), storedb.UpsertPostMentionParams{PostID: 1, Written: "@blog2", BlogID: num(2), Link: "/blog-two", ResolvedAt: 2}); err != nil {
+			t.Fatal(err)
+		}
+		if ms, err := q.PostMentions(t.Context(), 1); err != nil || len(ms) != 2 || ms[1].Link != "/blog-two" {
+			t.Errorf("PostMentions = %+v, %v", ms, err)
+		}
+		for _, r := range []struct {
+			actor, number int64
+			kind          string
+		}{{a5, 1, "like"}, {a5, 1, "boost"}, {a6, 2, "like"}} {
+			if n, err := q.InsertReaction(t.Context(), storedb.InsertReactionParams{
+				PostID: 1, Number: r.number, Kind: r.kind, ActorID: r.actor, ActivityIri: "https://x.example/" + r.kind + "/" + strconv.FormatInt(r.actor, 10), CreatedAt: 1,
+			}); err != nil || n != 1 {
+				t.Fatalf("InsertReaction = %d, %v", n, err)
+			}
+		}
+		if n := must(q.InsertLocalActor(t.Context(), storedb.InsertLocalActorParams{PublicID: "blog-blog2", BlogID: num(2), MadeAt: 5})); n != 1 {
+			t.Fatal("no actor for blog 2")
+		}
+		actor, err := q.LocalActorOfBlog(t.Context(), num(2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := q.InsertOutbox(t.Context(), storedb.InsertOutboxParams{ActorID: actor.ID, Kind: "update", PostID: num(1), Number: num(1), CreatedAt: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A mention the text no longer holds reaches no one; nor does any
+		// with no list.
+		for _, held := range []string{`[]`, `["@a5@mentioned.example"]`} {
+			other, err := q.InsertOutbox(t.Context(), storedb.InsertOutboxParams{ActorID: actor.ID, Kind: "update", PostID: num(1), Number: num(1), CreatedAt: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, err := q.InsertPostRecipients(t.Context(), storedb.InsertPostRecipientsParams{
+				OutboxID: other, BlogID: 1, PostID: 1, Number: 1, Mentions: held,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want(t, "InsertPostRecipients without the mention", n, 3)
+			if _, err := q.DeleteOutbox(t.Context(), other); err != nil {
+				t.Fatal(err)
+			}
+		}
+		n, err := q.InsertPostRecipients(t.Context(), storedb.InsertPostRecipientsParams{
+			OutboxID: out, BlogID: 1, PostID: 1, Number: 1, Mentions: `["@a4@mentioned.example"]`,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want(t, "InsertPostRecipients", n, 4)
+		inboxes, err := q.OutboxInboxesOf(t.Context(), storedb.OutboxInboxesOfParams{OutboxID: out, After: 0, Max: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, i := range inboxes {
+			got = append(got, i.Host+" "+i.Inbox)
+		}
+		slices.Sort(got)
+		wantInboxes := []string{
+			"far.example https://far.example/inbox", "liked.example https://liked.example/users/a5/inbox",
+			"mentioned.example https://mentioned.example/users/a4/inbox", "near.example https://near.example/users/a3/inbox",
+		}
+		if !slices.Equal(got, wantInboxes) {
+			t.Errorf("the inboxes = %q, want %q", got, wantInboxes)
+		}
+		if n := must(q.InsertPostRecipients(t.Context(), storedb.InsertPostRecipientsParams{
+			OutboxID: out, BlogID: 1, PostID: 1, Number: 1, Mentions: `[]`, EveryMention: 1,
+		})); n != 0 {
+			t.Errorf("the same recipients were made again: %d", n)
+		}
+		if n, err := q.InsertFollowerInbox(t.Context(), storedb.InsertFollowerInboxParams{OutboxID: out, ActorID: a7}); err != nil || n != 1 {
+			t.Errorf("InsertFollowerInbox = %d, %v", n, err)
+		}
+		if n, err := q.InsertFollowerInbox(t.Context(), storedb.InsertFollowerInboxParams{OutboxID: out, ActorID: 9999}); err != nil || n != 0 {
+			t.Errorf("InsertFollowerInbox of an account that is not there = %d, %v", n, err)
+		}
+		dep, err := q.InsertOutbox(t.Context(), storedb.InsertOutboxParams{ActorID: actor.ID, Kind: "actor-delete", CreatedAt: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := q.InsertDepartureRecipients(t.Context(), storedb.InsertDepartureRecipientsParams{OutboxID: dep, BlogID: 1}); err != nil || n != 2 {
+			t.Errorf("InsertDepartureRecipients = %d, %v; want 2: the followers' inboxes, the shared one once", n, err)
+		}
+
+		// An activity is done when it is fanned out and no inbox is left.
+		if n := must(q.DeleteOutboxIfDone(t.Context(), out)); n != 0 {
+			t.Error("an activity that is not fanned out was deleted as done")
+		}
+		if n, err := q.SetOutboxBody(t.Context(), storedb.SetOutboxBodyParams{Body: []byte("{}"), FannedAt: num(7), ID: out}); err != nil || n != 1 {
+			t.Fatalf("SetOutboxBody = %d, %v", n, err)
+		}
+		if n := must(q.DeleteOutboxIfDone(t.Context(), out)); n != 0 {
+			t.Error("an activity with inboxes left was deleted as done")
+		}
+		if n, err := q.DeleteOutboxInboxesOfHost(t.Context(), storedb.DeleteOutboxInboxesOfHostParams{Host: "far.example", Max: 5}); err != nil || n != 2 {
+			t.Errorf("DeleteOutboxInboxesOfHost = %d, %v; want its inbox of both activities", n, err)
+		}
+		for _, i := range inboxes {
+			if i.Host == "far.example" {
+				continue
+			}
+			if one, err := q.OutboxInboxByID(t.Context(), i.ID); err != nil || one.Inbox != i.Inbox {
+				t.Errorf("OutboxInboxByID = %+v, %v", one, err)
+			}
+			if n, err := q.DeleteOutboxInbox(t.Context(), i.ID); err != nil || n != 1 {
+				t.Errorf("DeleteOutboxInbox = %d, %v", n, err)
+			}
+		}
+		rest, err := q.OutboxInboxesOf(t.Context(), storedb.OutboxInboxesOfParams{OutboxID: out, After: 0, Max: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, i := range rest {
+			if _, err := q.DeleteOutboxInbox(t.Context(), i.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n, err := q.DeleteOutboxIfDone(t.Context(), out); err != nil || n != 1 {
+			t.Errorf("DeleteOutboxIfDone of a done activity = %d, %v", n, err)
+		}
+		if _, err := q.OutboxByID(t.Context(), out); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("a done activity is still there: %v", err)
+		}
+
+		// A post returned to a draft takes its waiting activities with it,
+		// but not one that tells of a deletion.
+		if _, err := q.InsertOutbox(t.Context(), storedb.InsertOutboxParams{ActorID: actor.ID, Kind: "create", PostID: num(1), Number: num(2), CreatedAt: 9}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.InsertOutbox(t.Context(), storedb.InsertOutboxParams{ActorID: actor.ID, Kind: "delete", ObjectIri: str("https://x.example/o"), CreatedAt: 9}); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := q.DeleteOutboxOfPost(t.Context(), num(1)); err != nil || n != 1 {
+			t.Errorf("DeleteOutboxOfPost = %d, %v; want the create alone", n, err)
+		}
+		if n := must(q.DeleteOldOutbox(t.Context(), storedb.DeleteOldOutboxParams{MadeBefore: 20, Max: 1})); n != 1 {
+			t.Errorf("DeleteOldOutbox = %d, want 1 of the 2 left (the departure's and the delete)", n)
+		}
+		if n := must(q.OutboxOfActorExists(t.Context(), actor.ID)); n != 1 {
+			t.Error("the actor's last activity is gone before the sweep reached it")
+		}
+	})
+
+	t.Run("reactions are counted once, found by their activity, and dropped by a block", func(t *testing.T) {
+		counts, err := q.ReactionCounts(t.Context(), storedb.ReactionCountsParams{PostID: 1, Number: 1})
+		if err != nil || len(counts) != 2 || counts[0].Total != 1 || counts[1].Total != 1 {
+			t.Errorf("ReactionCounts = %+v, %v; want one like and one boost", counts, err)
+		}
+		if n := must(q.InsertReaction(t.Context(), storedb.InsertReactionParams{PostID: 1, Number: 1, Kind: "like", ActorID: a5, ActivityIri: "https://x.example/like2", CreatedAt: 2})); n != 0 {
+			t.Error("an account's second like of one object was stored")
+		}
+		if n := must(q.ReactionsFull(t.Context(), storedb.ReactionsFullParams{PostID: 1, Number: 1, Kind: "like", Max: 1})); n != 1 {
+			t.Error("an object with one like is not full at 1")
+		}
+		if n := must(q.ReactionsFull(t.Context(), storedb.ReactionsFullParams{PostID: 1, Number: 1, Kind: "like", Max: 2})); n != 0 {
+			t.Error("an object with one like is full at 2")
+		}
+		if r, err := q.ReactionByActivity(t.Context(), storedb.ReactionByActivityParams{ActivityIri: "https://x.example/like/" + strconv.FormatInt(a5, 10), ActorID: a5}); err != nil || r.Kind != "like" {
+			t.Errorf("ReactionByActivity = %+v, %v", r, err)
+		}
+		_, err = q.DeleteReactionByActivity(t.Context(), storedb.DeleteReactionByActivityParams{ActivityIri: "https://x.example/like/" + strconv.FormatInt(a5, 10), ActorID: a6})
+		noRow(t, "an Undo by another account", err)
+		if r, err := q.DeleteReactionByActivity(t.Context(), storedb.DeleteReactionByActivityParams{ActivityIri: "https://x.example/like/" + strconv.FormatInt(a5, 10), ActorID: a5}); err != nil || r.Kind != "like" || r.PostID != 1 || r.Number != 1 {
+			t.Errorf("DeleteReactionByActivity = %+v, %v", r, err)
+		}
+		if n, err := q.SetCountsChangedOfActorReactionsInBlog(t.Context(), storedb.SetCountsChangedOfActorReactionsInBlogParams{
+			ChangedAt: 25, BlogID: 2, ActorIri: "https://liked.example/users/a5",
+		}); err != nil || n != 0 {
+			t.Errorf("SetCountsChangedOfActorReactionsInBlog for another blog changed %d posts, %v", n, err)
+		}
+		if n, err := q.SetCountsChangedOfActorReactionsInBlog(t.Context(), storedb.SetCountsChangedOfActorReactionsInBlogParams{
+			ChangedAt: 25, BlogID: 1, ActorIri: "https://liked.example/users/a5",
+		}); err != nil || n != 1 {
+			t.Errorf("SetCountsChangedOfActorReactionsInBlog = %d, %v; want the one post a5 reacted to", n, err)
+		}
+		if n, err := q.DeleteReactionsOfActorInBlog(t.Context(), storedb.DeleteReactionsOfActorInBlogParams{ActorIri: "https://liked.example/users/a5", BlogID: 2}); err != nil || n != 0 {
+			t.Errorf("a block by another blog dropped %d reactions, %v", n, err)
+		}
+		if n, err := q.DeleteReactionsOfActorInBlog(t.Context(), storedb.DeleteReactionsOfActorInBlogParams{ActorIri: "https://liked.example/users/a5", BlogID: 1}); err != nil || n != 1 {
+			t.Errorf("DeleteReactionsOfActorInBlog = %d, %v; want the boost", n, err)
+		}
+		if n, err := q.DeleteReactionsOfDomain(t.Context(), storedb.DeleteReactionsOfDomainParams{KeyFrom: "example.liked.", KeyTo: "example.liked/", Max: 5}); err != nil || n != 1 {
+			t.Errorf("DeleteReactionsOfDomain = %d, %v; want a6's like", n, err)
+		}
+		if n, err := q.SetPostCountsChanged(t.Context(), storedb.SetPostCountsChangedParams{ChangedAt: 40, ID: 1}); err != nil || n != 1 {
+			t.Errorf("SetPostCountsChanged = %d, %v", n, err)
+		}
+		if n := must(q.SetPostCountsChanged(t.Context(), storedb.SetPostCountsChangedParams{ChangedAt: 30, ID: 1})); n != 1 {
+			t.Error("SetPostCountsChanged changed no row")
+		}
+		if p, err := q.PostObject(t.Context(), 1); err != nil || p.CountsChangedAt != 40 {
+			t.Errorf("PostObject = %+v, %v; want counts_changed_at not moved back", p, err)
+		}
+	})
+
+	t.Run("a post is found by its public ID, with the blog it is in now", func(t *testing.T) {
+		p, err := q.PostByPublicID(t.Context(), "first")
+		if err != nil || p.ID != 1 || p.BlogID != 1 || p.BlogPublicID != "blog-blog1" || p.ObjectNumber != 0 {
+			t.Fatalf("PostByPublicID = %+v, %v", p, err)
+		}
+		exec(t, s, `UPDATE posts SET blog_id = 2 WHERE id = 1`)
+		if p, err := q.PostByPublicID(t.Context(), "first"); err != nil || p.BlogPublicID != "blog-blog2" {
+			t.Errorf("PostByPublicID after a move: the blog is %s, want blog-blog2", p.BlogPublicID)
+		}
+		_, err = q.PostByPublicID(t.Context(), "nobody")
+		noRow(t, "PostByPublicID of a post that is not there", err)
+		for i := int64(1); i <= 2; i++ {
+			if got, err := q.NewPostObject(t.Context(), storedb.NewPostObjectParams{ObjectPublishedAt: num(50 + i), ID: 1}); err != nil || got != i {
+				t.Errorf("NewPostObject = %d, %v; want %d", got, err, i)
+			}
+		}
+		if p, err := q.PostObject(t.Context(), 1); err != nil || p.ObjectPublishedAt.Int64 != 52 {
+			t.Errorf("object_published_at = %d, want 52", p.ObjectPublishedAt.Int64)
+		}
+		exec(t, s, `UPDATE posts SET blog_id = 1 WHERE id = 1`)
+	})
+
+	t.Run("the blocks are kept once and lifted by their public ID", func(t *testing.T) {
+		add := storedb.InsertBlogBlockParams{PublicID: "k1", BlogID: 1, ActorIri: "https://far.example/users/a1", Handle: "a1@far.example", CreatedAt: 1}
+		if n, err := q.InsertBlogBlock(t.Context(), add); err != nil || n != 1 {
+			t.Fatalf("InsertBlogBlock = %d, %v", n, err)
+		}
+		add.PublicID = "k2"
+		if n := must(q.InsertBlogBlock(t.Context(), add)); n != 0 {
+			t.Error("an account was blocked twice")
+		}
+		want(t, "CountBlocksOfBlog", mustCount(q.CountBlocksOfBlog(t.Context(), 1)), 1)
+		if b, err := q.BlockOfBlog(t.Context(), storedb.BlockOfBlogParams{BlogID: 1, ActorIri: add.ActorIri}); err != nil || b.PublicID != "k1" {
+			t.Errorf("BlockOfBlog = %+v, %v", b, err)
+		}
+		if bs, err := q.BlocksOfBlog(t.Context(), storedb.BlocksOfBlogParams{BlogID: 1, After: 0, Max: 5}); err != nil || len(bs) != 1 {
+			t.Errorf("BlocksOfBlog = %+v, %v", bs, err)
+		}
+		_, err := q.BlockOfBlogByPublicID(t.Context(), storedb.BlockOfBlogByPublicIDParams{PublicID: "k1", BlogID: 2})
+		noRow(t, "BlockOfBlogByPublicID of another blog's block", err)
+		if k, err := q.BlockOfBlogByPublicID(t.Context(), storedb.BlockOfBlogByPublicIDParams{PublicID: "k1", BlogID: 1}); err != nil ||
+			k.ActorIri != add.ActorIri || k.Handle != add.Handle {
+			t.Errorf("BlockOfBlogByPublicID = %+v, %v; want the block", k, err)
+		}
+		if n := must(q.DeleteBlogBlock(t.Context(), storedb.DeleteBlogBlockParams{PublicID: "k1", BlogID: 2})); n != 0 {
+			t.Error("another blog lifted the block")
+		}
+		if n := must(q.DeleteBlogBlock(t.Context(), storedb.DeleteBlogBlockParams{PublicID: "k1", BlogID: 1})); n != 1 {
+			t.Error("the block was not lifted")
+		}
+	})
+
+	t.Run("a server's failing days are counted once each, and a delivery starts them again", func(t *testing.T) {
+		fail := func(host string, at, day int64) {
+			t.Helper()
+			if err := q.RecordFailed(t.Context(), storedb.RecordFailedParams{Host: host, FailedAt: num(at), FailedDay: num(day)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Three failures on day 1, one on day 3, and one late, on day 2.
+		for _, f := range [][2]int64{{10, 1}, {20, 1}, {30, 1}, {40, 3}, {50, 2}} {
+			fail("dead.example", f[0], f[1])
+		}
+		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Int64 != 10 ||
+			h.FailingDays.Int64 != 2 || h.LastFailedDay.Int64 != 3 {
+			t.Errorf("RemoteHost = %+v, %v; want failing since 10, on 2 days, the last day 3", h, err)
+		}
+		fail("late.example", 60, 4)
+		dead := func(days int64) []string {
+			t.Helper()
+			hosts, err := q.DeadHosts(t.Context(), storedb.DeadHostsParams{Days: num(days), Max: 5})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return hosts
+		}
+		if got := dead(2); !slices.Equal(got, []string{"dead.example"}) {
+			t.Errorf("DeadHosts of 2 days = %v, want dead.example alone", got)
+		}
+		if got := dead(3); len(got) != 0 {
+			t.Errorf("DeadHosts of 3 days = %v, want none", got)
+		}
+		if failing, err := q.FailingHosts(t.Context(), 5); err != nil || len(failing) != 2 || failing[0].Host != "dead.example" {
+			t.Errorf("FailingHosts = %+v, %v; want both, the longest first", failing, err)
+		}
+		if err := q.RecordDelivered(t.Context(), storedb.RecordDeliveredParams{Host: "dead.example", DeliveredAt: num(70)}); err != nil {
+			t.Fatal(err)
+		}
+		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Valid || h.FailingDays.Valid ||
+			h.LastFailedDay.Valid || h.DeliveredAt.Int64 != 70 {
+			t.Errorf("RemoteHost after a delivery = %+v, %v; want it no longer failing", h, err)
+		}
+		// Failing again on day 4 counts from one.
+		fail("dead.example", 80, 4)
+		if h, err := q.RemoteHost(t.Context(), "dead.example"); err != nil || h.FailingSince.Int64 != 80 || h.FailingDays.Int64 != 1 {
+			t.Errorf("RemoteHost failing again = %+v, %v; want failing since 80, on 1 day", h, err)
+		}
+		for _, h := range []string{"dead.example", "late.example"} {
+			if n, err := q.DeleteRemoteHost(t.Context(), h); err != nil || n != 1 {
+				t.Errorf("DeleteRemoteHost(%s) = %d, %v", h, n, err)
+			}
+		}
+	})
+
+	t.Run("the sweep deletes the accounts no row names, the longest unused first", func(t *testing.T) {
+		exec(t, s, `UPDATE remote_actors SET used_at = 1`)
+		exec(t, s, `UPDATE remote_actors SET used_at = 2 WHERE id = ?`, a7)
+		// a1, a2 and a3 follow blog 1; a4 is mentioned; a7 follows blog 2; the
+		// reactions of a5 and a6 are gone.
+		if n, err := q.DeleteUnusedRemoteActors(t.Context(), storedb.DeleteUnusedRemoteActorsParams{UsedBefore: 100, Max: 1}); err != nil || n != 1 {
+			t.Fatalf("DeleteUnusedRemoteActors = %d, %v; want a batch of 1", n, err)
+		}
+		if n := must(q.DeleteUnusedRemoteActors(t.Context(), storedb.DeleteUnusedRemoteActorsParams{UsedBefore: 100, Max: 10})); n != 1 {
+			t.Errorf("the rest of the sweep deleted %d accounts, want 1: a5 and a6 are the two no row names", n)
+		}
+		for _, a := range []int64{a1, a2, a3, a4, a7} {
+			if _, err := q.RemoteActorByID(t.Context(), a); err != nil {
+				t.Errorf("an account a row names was swept: %v", err)
+			}
+		}
+		if n, err := q.DeleteRemoteActorByIRI(t.Context(), "https://far.example/users/a1"); err != nil || n != 1 {
+			t.Errorf("DeleteRemoteActorByIRI = %d, %v", n, err)
+		}
+		want(t, "followers of far.example left", mustCount(q.CountFollowersOfHost(t.Context(), "far.example")), 1)
+	})
+}
+
+// mustCount returns n, and panics on an error, for a count a test reads
+// beside others.
+func mustCount(n int64, err error) int64 {
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+// TestFederationQueryPlans: the walks federation makes read the rows they
+// are for, in an index's order and sorting none: a blog's followers a page
+// at a time, an activity's inboxes a batch at a time, the servers that
+// have failed longest, and a post's reactions; an Undo finds its reaction
+// by the activity's index, and the inbox's post is found by its public ID.
+// The query files are read by TestNoQueryScans whole, which this names
+// the queries of.
+func TestFederationQueryPlans(t *testing.T) {
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	for file, want := range map[string]map[string]string{
+		"remote.sql": {
+			"FollowersOfBlog":                   "followers_by_blog (blog_id=? AND id>?)",
+			"FollowersOfBlogPage":               "followers_by_blog (blog_id=?)",
+			"FollowerOfBlogByPublicID":          "sqlite_autoindex_followers_1 (public_id=?)",
+			"BlockOfBlogByPublicID":             "sqlite_autoindex_blog_blocks_1 (public_id=?)",
+			"PostByPublicID":                    "sqlite_autoindex_posts_1 (public_id=?)",
+			"ReactionCounts":                    "PRIMARY KEY (post_id=? AND number=?)",
+			"ReactionsFull":                     "PRIMARY KEY (post_id=? AND number=? AND kind=?)",
+			"DeleteFollowersOfDomain":           "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"DeleteReactionsOfDomain":           "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"SetCountsChangedOfDomainReactions": "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"CountFollowersOfBlog":              "followers_by_blog (blog_id=?)",
+		},
+		"outbox.sql": {
+			"OutboxInboxesOf":           "outbox_inboxes_by_outbox (outbox_id=? AND id>?)",
+			"DeleteOutboxInboxesOfHost": "outbox_inboxes_by_host (host=?)",
+			"DeleteOutboxOfPost":        "outbox_by_post (post_id=?)",
+		},
+		"federation.sql": {
+			"DeadHosts":                "remote_hosts_by_failing_days (failing_days>?)",
+			"FederationDomainsOfList":  "federation_domains_by_list (list=? AND domain>?)",
+			"DeleteUnusedRemoteActors": "remote_actors_by_used (used_at<?)",
+			"RemoteActorIDsOfDomain":   "remote_actors_by_host_key (host_key>? AND host_key<?)",
+			"EraseDepartedKeys":        "local_actors_departed_keyed",
+		},
+	} {
+		queries := queriesIn(t, file)
+		for name, index := range want {
+			query, ok := queries[name]
+			if !ok {
+				t.Errorf("%s holds no %s", file, name)
+				continue
+			}
+			plan := planOf(t, s, name, query)
+			if joined := strings.Join(plan, "; "); !strings.Contains(joined, index) {
+				t.Errorf("%s's plan is %q, want it to use %s", name, joined, index)
+			}
+			for _, step := range plan {
+				if strings.Contains(step, "TEMP B-TREE") {
+					t.Errorf("%s sorts: %q", name, step)
+				}
+			}
 		}
 	}
 }

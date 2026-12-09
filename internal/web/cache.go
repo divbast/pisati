@@ -193,8 +193,9 @@ func markHidden(r *http.Request) {
 // servedByKey keys a request's servedBy in its context.
 type servedByKey struct{}
 
-// keepsOwnCaching serves next, the static files' handler, and marks the
-// response as one whose own Cache-Control the cache policy keeps. It
+// keepsOwnCaching serves next, the static files' handler or NodeInfo's,
+// and marks the response as one whose own Cache-Control the cache policy
+// keeps. It
 // first removes any Cache-Control the response holds, so that what the
 // policy keeps is only what next sets during this request: immutable,
 // for a file. A response next sets none on, a miss, falls to the

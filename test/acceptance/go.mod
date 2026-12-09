@@ -7,11 +7,13 @@ go 1.27.4
 
 require (
 	github.com/divbast/ci v0.0.0-00010101000000-000000000000
+	github.com/divbast/pisati v0.0.0-00010101000000-000000000000
 	github.com/ncruces/go-sqlite3 v0.38.2
 	go.uber.org/goleak v1.3.0
 )
 
 require (
+	github.com/dunglas/httpsfv v1.1.2 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.7.35401 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
@@ -20,3 +22,5 @@ require (
 // The harness and the contract suite, from the checkout of divbast/ci that
 // just setup makes at the commit the workflows pin
 replace github.com/divbast/ci => ../../.ci
+
+replace github.com/divbast/pisati => ../..

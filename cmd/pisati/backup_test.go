@@ -4,8 +4,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,8 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/testtier"
 	"github.com/divbast/pisati/internal/tokenizer"
@@ -296,4 +301,48 @@ func TestRestoreFromAnOlderTokenizerReindexes(t *testing.T) {
 	if found := v.stdout.logged(t, "the words search index was made by another version of Pisati and was rebuilt"); len(found) != 1 {
 		t.Errorf("serve logged %d rebuilds of the words index, want 1", len(found))
 	}
+}
+
+// TestBackupAndRestoreKeepKeys: a database restored from a backup holds the
+// actor's key as the backup had it, and it signs with the main key that
+// sealed it, for the public key it always had; a key made after the backup
+// is gone, and a main key that is not the backup's opens nothing.
+func TestBackupAndRestoreKeepKeys(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	dir := t.TempDir()
+	keyFile := writeKeyFile(t, dir, "main.key")
+	s.env["PISATI_KEYS_MAIN_KEY_FILE"] = keyFile
+	if code := s.serve(t).stop(); code != 0 {
+		t.Fatalf("serve exited %d", code)
+	}
+	made, sealed := siteKeyOf(t, s, keyFile)
+	wantPEM := made.PEM
+	copyPath := filepath.Join(dir, "copy.db")
+	s.mustRun(t, "backup", copyPath)
+
+	// What the database holds after the backup: the key made again.
+	execIn(t, s.state, `UPDATE local_actors SET public_key = NULL, private_key = NULL WHERE public_id = 'site'`)
+	again, _ := siteKeyOf(t, s, keyFile)
+	if again.PEM == wantPEM {
+		t.Fatal("a second key has the first one's public half, so the test proves nothing")
+	}
+
+	s.mustRun(t, "restore", copyPath)
+	restored, afterRestore := siteKeyOf(t, s, keyFile)
+	mustSignAs(t, "the restored database", restored, wantPEM)
+	if !bytes.Equal(afterRestore, sealed) {
+		t.Error("the restored actor's sealed key is not the backup's")
+	}
+
+	m, err := crypto.LoadMainKey(t.Context(), config.FromFile{Path: writeKeyFile(t, dir, "other.key")}, nil, nil,
+		slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("LoadMainKey: %v", err)
+	}
+	withStore(t, s.state, func(db *store.Store) {
+		if _, err := crypto.OpenKeyring(t.Context(), db, m, app.SealedFields()...); err == nil {
+			t.Error("a main key that is not the backup's opens the restored keyring")
+		}
+	})
 }

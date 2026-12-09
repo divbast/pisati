@@ -615,6 +615,36 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("%s after the deletion:\n%q\nwant:\n%q", name, got, want)
 			}
+		case name == "remote_actors":
+			// Every account of another server that no row names once alice
+			// is deleted goes, those only her rows named among them; those
+			// another row names stay.
+			named := func(mine bool) map[any]bool {
+				out := map[any]bool{}
+				for _, table := range []string{"followers", "reactions", "post_mentions"} {
+					for _, r := range before[table] {
+						if r["actor_id"] != nil && theirs[table][r.key()] == mine {
+							out[r["actor_id"]] = true
+						}
+					}
+				}
+				return out
+			}
+			others := named(false)
+			var want, got []string
+			for _, r := range before[name] {
+				if others[r["id"]] {
+					want = append(want, r.key())
+				}
+			}
+			for _, r := range after {
+				got = append(got, r.key())
+			}
+			slices.Sort(want)
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Errorf("remote_actors after the deletion:\n%q\nwant those no row of another account names:\n%q", got, want)
+			}
 		case isIndexTable(name):
 			// Checked as a whole below, by FTS5, against search_docs.
 		case name == "username_tombstones":
@@ -649,6 +679,29 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 			delete(now, "changed_at")
 			if was.key() != now.key() {
 				t.Errorf("the deletion changed site_settings beyond its changed_at:\n%v\nwant:\n%v", now, was)
+			}
+		case name == "local_actors":
+			// The actor of alice's blog never signed, so it leaves nothing:
+			// no address of it was ever handed out with a key.
+			blogs := valuesOf("blogs", "id")
+			var want []string
+			for _, r := range before[name] {
+				if slices.ContainsFunc(blogs, func(v any) bool { return v == r["blog_id"] }) {
+					if r["public_key"] != nil {
+						t.Fatalf("an actor of alice's holds a key, which this case does not cover: %v", r)
+					}
+					continue
+				}
+				want = append(want, r.key())
+			}
+			got := make([]string, 0, len(after))
+			for _, r := range after {
+				got = append(got, r.key())
+			}
+			slices.Sort(want)
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Errorf("local_actors after the deletion:\n%q\nwant:\n%q", got, want)
 			}
 		case name == "ended_sessions":
 			if len(after) != len(before[name])+len(aliceHashes) {

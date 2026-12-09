@@ -1,0 +1,41 @@
+{
+  "@context": [
+    "http://joinmastodon.org/ns",
+    "https://w3id.org/security/v1",
+    "https://www.w3.org/ns/activitystreams",
+    "http://schema.org"
+  ],
+  "attachment": [
+    {
+      "name": "should you follow me?",
+      "type": "PropertyValue",
+      "value": "maybe!"
+    },
+    {
+      "name": "age",
+      "type": "PropertyValue",
+      "value": "120"
+    }
+  ],
+  "discoverable": false,
+  "featured": "https://gts.example/users/1happyturtle/collections/featured",
+  "followers": "https://gts.example/users/1happyturtle/followers",
+  "following": "https://gts.example/users/1happyturtle/following",
+  "id": "https://gts.example/users/1happyturtle",
+  "inbox": "https://gts.example/users/1happyturtle/inbox",
+  "indexable": false,
+  "manuallyApprovesFollowers": true,
+  "name": "happy little turtle :3",
+  "outbox": "https://gts.example/users/1happyturtle/outbox",
+  "preferredUsername": "1happyturtle",
+  "publicKey": {
+    "id": "https://gts.example/users/1happyturtle/main-key",
+    "owner": "https://gts.example/users/1happyturtle",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxfFaR3aDK39qIfXkXObJ\nqAFYHsAd1Ylwo/tPChfN+PPaG2FWqPJ+f5m00WTps3vvlMzQLMOJSrHxPqxa5DsH\n230f9d8uiKUZQoRAjR5eYXEBLEMwsQonIHRVV5fPi/5hf+yHlJ6aDExOhkm/fJZW\nveLwc2Wx0jVQnVlr6NQRbZNmqJWWejubyZekHUuBZ4dHT+H8X74UfJQzi53msbt2\n5u8DF7G0iNDtvxVW+02UDmL91oZ/IoXVH8JVOoPdWJpKHsgrpbgMQZm0u31M75pK\n+5f7EA5rk6ic/tn1/2Yq2TicZIyYW4ux9/DG67YO5ARJQ3/3JvKuhrwPqTvfFw7w\nyQIDAQAB\n-----END PUBLIC KEY-----\n"
+  },
+  "published": "2026-02-10T08:00:00Z",
+  "summary": "<p>i post about things that concern me</p>",
+  "tag": [],
+  "type": "Person",
+  "url": "https://gts.example/@1happyturtle"
+}

@@ -1,0 +1,95 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/activitystreams",
+    {
+      "ostatus": "http://ostatus.org#",
+      "atomUri": "ostatus:atomUri",
+      "inReplyToAtomUri": "ostatus:inReplyToAtomUri",
+      "conversation": "ostatus:conversation",
+      "sensitive": "as:sensitive",
+      "toot": "http://joinmastodon.org/ns#",
+      "votersCount": "toot:votersCount",
+      "Hashtag": "as:Hashtag",
+      "Emoji": "toot:Emoji",
+      "gts": "https://gotosocial.org/ns#",
+      "interactionPolicy": { "@id": "gts:interactionPolicy", "@type": "@id" },
+      "canQuote": { "@id": "gts:canQuote", "@type": "@id" },
+      "automaticApproval": { "@id": "gts:automaticApproval", "@type": "@id" }
+    }
+  ],
+  "id": "https://mastodon.example/users/alice/statuses/115000000000000001/activity",
+  "type": "Create",
+  "actor": "https://mastodon.example/users/alice",
+  "published": "2026-12-05T09:30:12Z",
+  "to": ["https://www.w3.org/ns/activitystreams#Public"],
+  "cc": ["https://mastodon.example/users/alice/followers", "https://blog.example/users/b1"],
+  "object": {
+    "id": "https://mastodon.example/users/alice/statuses/115000000000000001",
+    "type": "Note",
+    "summary": null,
+    "inReplyTo": null,
+    "published": "2026-12-05T09:30:12Z",
+    "url": "https://mastodon.example/@alice/115000000000000001",
+    "attributedTo": "https://mastodon.example/users/alice",
+    "to": ["https://www.w3.org/ns/activitystreams#Public"],
+    "cc": ["https://mastodon.example/users/alice/followers", "https://blog.example/users/b1"],
+    "sensitive": false,
+    "atomUri": "https://mastodon.example/users/alice/statuses/115000000000000001",
+    "inReplyToAtomUri": null,
+    "conversation": "tag:mastodon.example,2026-12-05:objectId=1:objectType=Conversation",
+    "context": "https://mastodon.example/contexts/1",
+    "content": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://blog.example/b1/\" class=\"u-url mention\">@<span>b1</span></a></span> Lovely post :blobcat: <a href=\"https://mastodon.example/tags/blogs\" class=\"mention hashtag\" rel=\"tag\">#<span>blogs</span></a></p>",
+    "contentMap": {
+      "en": "<p><span class=\"h-card\" translate=\"no\"><a href=\"https://blog.example/b1/\" class=\"u-url mention\">@<span>b1</span></a></span> Lovely post :blobcat: <a href=\"https://mastodon.example/tags/blogs\" class=\"mention hashtag\" rel=\"tag\">#<span>blogs</span></a></p>"
+    },
+    "attachment": [],
+    "tag": [
+      {
+        "type": "Mention",
+        "href": "https://blog.example/users/b1",
+        "name": "@b1@blog.example"
+      },
+      {
+        "type": "Hashtag",
+        "href": "https://mastodon.example/tags/blogs",
+        "name": "#blogs"
+      },
+      {
+        "id": "https://mastodon.example/emojis/1",
+        "type": "Emoji",
+        "name": ":blobcat:",
+        "updated": "2026-01-01T00:00:00Z",
+        "icon": {
+          "type": "Image",
+          "mediaType": "image/png",
+          "url": "https://mastodon.example/system/custom_emojis/1.png"
+        }
+      }
+    ],
+    "replies": {
+      "id": "https://mastodon.example/users/alice/statuses/115000000000000001/replies",
+      "type": "Collection",
+      "first": {
+        "type": "CollectionPage",
+        "next": "https://mastodon.example/users/alice/statuses/115000000000000001/replies?only_other_accounts=true&page=true",
+        "partOf": "https://mastodon.example/users/alice/statuses/115000000000000001/replies",
+        "items": []
+      }
+    },
+    "likes": {
+      "id": "https://mastodon.example/users/alice/statuses/115000000000000001/likes",
+      "type": "Collection",
+      "totalItems": 0
+    },
+    "shares": {
+      "id": "https://mastodon.example/users/alice/statuses/115000000000000001/shares",
+      "type": "Collection",
+      "totalItems": 0
+    },
+    "interactionPolicy": {
+      "canQuote": {
+        "automaticApproval": ["https://www.w3.org/ns/activitystreams#Public"]
+      }
+    }
+  }
+}

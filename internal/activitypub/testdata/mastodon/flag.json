@@ -1,0 +1,8 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "id": "https://mastodon.example/0b8b4f5e-1e4c-4f1a-9a39-4c8b2b5d6e7f",
+  "type": "Flag",
+  "actor": "https://mastodon.example/actor",
+  "content": "Report comment",
+  "object": ["https://blog.example/users/b1", "https://blog.example/users/b1/posts/p1/1"]
+}

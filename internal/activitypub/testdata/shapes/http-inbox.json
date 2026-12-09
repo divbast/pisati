@@ -1,0 +1,6 @@
+{
+  "id": "https://a.example/users/u",
+  "type": "Person",
+  "preferredUsername": "u",
+  "inbox": "http://a.example/users/u/inbox"
+}

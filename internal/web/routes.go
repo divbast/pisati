@@ -208,6 +208,22 @@ type Site struct {
 	// pad's saves as the writer types; unlockLimit that of the tries at a
 	// password blog's password, and searchLimit that of every search.
 	previewLimit, shareLimit, autosaveLimit, unlockLimit, searchLimit httpx.Middleware
+	// inboxLimit is the limiter of the posts to the inboxes, by address,
+	// and inboxHosts the one they spend from by the host of the server
+	// that signed them; documentLimit is the limiter of the ActivityPub
+	// documents, and webFingerLimit that of WebFinger and NodeInfo; and
+	// followLimit that of a reader's follows of a blog from another
+	// server.
+	inboxLimit, documentLimit, webFingerLimit, followLimit httpx.Middleware
+	inboxHosts                                             *httpx.Limiter
+	// fed says whether federation is on; docs builds the documents the
+	// federation's routes serve; verifier checks the signature of a
+	// request for one; and inbox receives activities, nil for a site that
+	// cannot federate.
+	fed      *app.Federation
+	docs     *app.FedDocs
+	verifier *app.Verifier
+	inbox    *app.Inbox
 	// newAccounts is the limiter newAccountLimit spends from, which the
 	// provider's callback spends from too when it makes an account, and ip
 	// finds each request's client for it.
@@ -234,6 +250,8 @@ type Site struct {
 	invites     *app.Invites
 	passkeys    *app.Passkeys
 	blogs       *app.Blogs
+	followers   *app.FollowerControls
+	followForm  *app.FollowForm
 	posts       *app.Posts
 	shares      *app.Shares
 	unlocks     *app.Unlocks
@@ -313,6 +331,23 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Limiters.Search == nil {
 		missing("Limiters.Search", "the limiter of searches")
 	}
+	for field, l := range map[string]*httpx.Limiter{
+		"Inbox": d.Limiters.Inbox, "InboxHost": d.Limiters.InboxHost, "Documents": d.Limiters.Documents,
+		"WebFinger": d.Limiters.WebFinger, "Follow": d.Limiters.Follow,
+	} {
+		if l == nil {
+			missing("Limiters."+field, "a limiter of the federation's routes")
+		}
+	}
+	if d.Federation.Made() != nil {
+		missing("Federation", "a Federation that app.NewFederation made")
+	}
+	if d.FedDocs.Made() != nil {
+		missing("FedDocs", "FedDocs that app.NewFedDocs made")
+	}
+	if d.Verifier == nil {
+		missing("Verifier", "a Verifier that app.NewVerifier made")
+	}
 	if d.Log == nil {
 		missing("Log", "the logger")
 	}
@@ -373,6 +408,12 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Blogs.Made() != nil {
 		missing("Blogs", "Blogs that app.NewBlogs made")
 	}
+	if d.Followers.Made() != nil {
+		missing("Followers", "FollowerControls that app.NewFollowerControls made")
+	}
+	if d.FollowForm.Made() != nil {
+		missing("FollowForm", "FollowForm that app.NewFollowForm made")
+	}
 	if d.Posts.Made() != nil {
 		missing("Posts", "Posts that app.NewPosts made")
 	}
@@ -417,9 +458,10 @@ func NewSite(d Deps) (*Site, error) {
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
-		passkeys: d.Passkeys, blogs: d.Blogs, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
+		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search,
+		search: d.Search, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
@@ -428,6 +470,8 @@ func NewSite(d Deps) (*Site, error) {
 	s.previewLimit, s.shareLimit = d.Limiters.Preview.Middleware(d.IP, s), d.Limiters.Share.Middleware(d.IP, s)
 	s.autosaveLimit = d.Limiters.Autosave.Middleware(d.IP, s)
 	s.unlockLimit, s.searchLimit = d.Limiters.Unlock.Middleware(d.IP, s), d.Limiters.Search.Middleware(d.IP, s)
+	s.inboxLimit, s.documentLimit = d.Limiters.Inbox.Middleware(d.IP, s), d.Limiters.Documents.Middleware(d.IP, s)
+	s.webFingerLimit, s.followLimit = d.Limiters.WebFinger.Middleware(d.IP, s), d.Limiters.Follow.Middleware(d.IP, s)
 	s.mux = http.NewServeMux()
 	s.routes(s.mux)
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -625,6 +669,22 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(http.HandlerFunc(s.saveBlogSettings)))
 	s.Route(mux, "POST "+blogCSSPattern, &SignedIn{}, httpx.Isolated, httpx.CSSLimit,
 		storeNothing(http.HandlerFunc(s.saveBlogCSS)))
+	// A blog's followers page, and the forms that remove and block a
+	// follower and lift a block, are the account's alone as well: no cache
+	// keeps them, and each form answers with 303 back to the page.
+	s.Route(mux, "GET "+followersPattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.followersPage)))
+	s.Route(mux, "POST "+followerRemovePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.removeFollower)))
+	s.Route(mux, "POST "+followerBlockPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.blockFollower)))
+	s.Route(mux, "POST "+unblockPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.unblockAccount)))
+	// The Follow form on a blog's pages is anyone's: its answer depends on
+	// what the reader typed, so no cache keeps it. It passes the follow
+	// limiter, by the reader's address, beside the page limiter.
+	s.Route(mux, "POST "+followPath, &Public{}, httpx.NotIsolated, httpx.FormLimit,
+		storeNothing(s.followLimit(http.HandlerFunc(s.followPost))))
 	s.Route(mux, "GET "+blogDeletePattern, &SignedIn{}, httpx.Isolated, noBody,
 		storeNothing(http.HandlerFunc(s.blogDeletePage)))
 	s.Route(mux, "POST "+blogDeletePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
@@ -685,6 +745,7 @@ func (s *Site) routes(mux *http.ServeMux) {
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
+	s.federationRoutes(mux)
 	// Every other GET is a reading address, or finds no page. Other
 	// methods to a path no route takes are the mux's own 405.
 	s.Route(mux, pagesMissing, &Public{}, httpx.NotIsolated, noBody, http.HandlerFunc(s.reading))

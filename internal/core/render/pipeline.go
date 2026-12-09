@@ -161,8 +161,10 @@ type walk struct {
 	tagKeys     map[string]bool
 	mentions    []Mention
 	mentionKeys map[string]bool
-	nosig       bool
-	code        bool
+	// links are the links its mentions are given.
+	links MentionLinks
+	nosig bool
+	code  bool
 
 	// highlight highlights code blocks, within budget; with a zero
 	// highlight, the walk highlights none.
@@ -293,8 +295,10 @@ func (w *walk) tag(h *hashtag) {
 	w.tags = append(w.tags, Tag{written: h.written, key: key})
 }
 
-// mention records m, its first spelling, unless it is recorded.
+// mention records m, its first spelling, unless it is recorded, and sets
+// its link, if it has one.
 func (w *walk) mention(m *mention) {
+	m.href, _ = w.links.link(m.written)
 	key := strings.ToLower(m.written)
 	if w.mentionKeys[key] {
 		return

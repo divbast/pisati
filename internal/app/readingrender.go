@@ -378,18 +378,22 @@ func busyOr(ctx, limit context.Context, err error) error {
 func (r *Reading) drawRevision(ctx context.Context, id int64) (drawnRender, error) {
 	var in revisionInput
 	var embeds render.EmbedHosts
+	var links mentionLinks
 	if err := r.store.InReadTx(ctx, func(q *storedb.Queries) error {
 		row, err := q.RevisionInputByID(ctx, id)
 		if err != nil {
 			return fmt.Errorf("a revision to draw again cannot be read from the database: %w", err)
 		}
 		in = revisionInput(row)
+		if links, err = linksOf(ctx, q, in.PostID); err != nil {
+			return err
+		}
 		embeds, err = loadEmbeds(ctx, q)
 		return err
 	}); err != nil {
 		return drawnRender{}, err
 	}
-	cols, outcome, err := r.renderer.rerenderRevision(ctx, in, embeds)
+	cols, outcome, err := r.renderer.rerenderRevision(ctx, in, embeds, links.links)
 	if err != nil {
 		return drawnRender{}, err
 	}
@@ -413,7 +417,11 @@ func (r *Reading) drawRevision(ctx context.Context, id int64) (drawnRender, erro
 		if err != nil {
 			return err
 		}
-		if revisionInput(row).keyOf(fp, now) != in.keyOf(fp, embeds) {
+		nowLinks, err := linksOf(ctx, q, row.PostID)
+		if err != nil {
+			return err
+		}
+		if revisionInput(row).keyOf(fp, now, nowLinks.key) != in.keyOf(fp, embeds, links.key) {
 			return nil
 		}
 		// What the render was made for, now: a role of the same trust is

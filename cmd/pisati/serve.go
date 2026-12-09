@@ -20,12 +20,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/riverqueue/river"
 	"go.opentelemetry.io/otel"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/federation"
 	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/httpx"
@@ -455,8 +457,21 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	queue, err := newJobs(st.db, keyring, renderer, h, log)
+	// When Pisati started, read once: a reading page is never older, as
+	// this Pisati may draw it differently from the last.
+	started := h.Clock()
+	snd, err := newSenders(ctx, st.db, keyring, renderer, cfg, h, log, started)
 	if err != nil {
+		return nil, err
+	}
+	hasher, unlocks, reading, fed := snd.hasher, snd.unlocks, snd.reading, snd.fed
+	queue, err := newJobs(st.db, keyring, renderer, cfg.Server.BaseURL, h, log, snd.register)
+	if err != nil {
+		return nil, err
+	}
+	// A change of the site's mode changes every actor's addresses, which
+	// their followers' servers are told once.
+	if _, err := app.QueueAnnounce(ctx, st.db, queue, cfg.Site.Mode); err != nil {
 		return nil, err
 	}
 	if err := renderer.QueueStale(ctx, queue); err != nil {
@@ -488,7 +503,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: cfg.OIDC,
-		Ways: ways, Jobs: queue, Core: core, Mode: cfg.Site.Mode,
+		Ways: ways, Jobs: queue, Core: core, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL,
 	})
 	if err != nil {
 		return nil, err
@@ -497,7 +512,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	live, err := readSettings(ctx, settings)
+	live, err := readSettings(ctx, settings, fed)
 	if err != nil {
 		return nil, err
 	}
@@ -516,18 +531,6 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		return nil, err
 	}
 	throttle, err := app.NewThrottle(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand, app.DefaultThrottleOptions())
-	if err != nil {
-		return nil, err
-	}
-	// The pepper every password is hashed under, made on the first start.
-	// The hasher makes its decoy under it now, one hash's time, so that
-	// the first sign-in of a name no account has costs what every later one
-	// does.
-	pepper, err := app.LoadPepper(ctx, st.db, keyring, h.Rand)
-	if err != nil {
-		return nil, err
-	}
-	hasher, err := app.NewHasher(ctx, pepper, h.Rand)
 	if err != nil {
 		return nil, err
 	}
@@ -618,19 +621,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	posts, err := app.NewPosts(app.PostsDeps{
 		Store: st.db, Renderer: renderer, Blogs: blogs, Shares: shares, Jobs: queue, Clock: h.Clock, Rand: h.Rand,
-	})
-	if err != nil {
-		return nil, err
-	}
-	unlocks, err := newUnlocks(st.db, hasher, log, h)
-	if err != nil {
-		return nil, err
-	}
-	// When Pisati started, read once: a reading page is never older, as
-	// this Pisati may draw it differently from the last.
-	started := h.Clock()
-	reading, err := app.NewReading(app.ReadingDeps{
-		Store: st.db, Renderer: renderer, Unlocks: unlocks, Zones: time.LoadLocation, Started: started,
+		Base: cfg.Server.BaseURL,
 	})
 	if err != nil {
 		return nil, err
@@ -651,6 +642,28 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		return nil, err
 	}
 	sitemaps, err := app.NewSitemaps(app.SitemapsDeps{Reading: reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, Log: log})
+	if err != nil {
+		return nil, err
+	}
+	fedUses, err := newFederationUseCases(st.db, fed, reading, snd.fetcher, queue, cfg, h, log)
+	if err != nil {
+		return nil, err
+	}
+	followers, err := app.NewFollowerControls(app.FollowerControlsDeps{
+		Store: st.db, Federation: fed, Jobs: queue, Zones: time.LoadLocation, Clock: h.Clock, Rand: h.Rand, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The Follow form's limit by the reader's server, apart from its limit
+	// by the reader's address, which the site's limiters hold.
+	followHosts, err := httpx.NewLimiter(httpx.FollowHostLimiterOptions(), h.Clock)
+	if err != nil {
+		return nil, err
+	}
+	followForm, err := app.NewFollowForm(app.FollowFormDeps{
+		Federation: fed, Fetcher: snd.fetcher, Limit: followHosts.AdmitKey, Log: log,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -676,6 +689,9 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		{What: "expired share links", Run: shares.Sweep},
 		{What: "expired unlocks of password blogs", Run: unlocks.Sweep},
 		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
+		{What: "followers of servers that failed on 7 different days", Run: fed.SweepDeadHosts},
+		{What: "remote accounts unused for 30 days", Run: fed.SweepUnusedAccounts},
+		{What: "keys of departed blogs with nothing left to send", Run: fed.SweepDepartedKeys},
 	}
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
 		return nil, err
@@ -720,7 +736,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
 		reading: reading, reader: reader, feeds: feeds, sitemaps: sitemaps, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
-		search: search,
+		search: search, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -854,6 +870,61 @@ type accountUseCases struct {
 	// ways is how the site lets an account sign in, which the use cases
 	// were built with.
 	ways app.SignInWays
+	// followers lists a blog's followers and removes, blocks and unblocks
+	// them.
+	followers *app.FollowerControls
+	// followForm sends a reader to their own server to follow a blog.
+	followForm *app.FollowForm
+	// fed, fedDocs, verifier and inbox are the federation's use cases,
+	// which its routes serve: inbox is nil for a site whose address cannot
+	// federate.
+	fed      *app.Federation
+	fedDocs  *app.FedDocs
+	verifier *app.Verifier
+	inbox    *app.Inbox
+}
+
+// federationUseCases are what the federation's routes serve: the
+// documents, the verifier of signatures, and the inbox, nil for a site
+// whose address cannot federate.
+type federationUseCases struct {
+	docs     *app.FedDocs
+	verifier *app.Verifier
+	inbox    *app.Inbox
+}
+
+// newFederationUseCases returns the use cases the federation's routes
+// serve from fed and reading: the documents; the verifier of signatures,
+// which fetches keys with fetcher, the process's one; and the inbox, which
+// queues what it sends with queue. A site whose address is not https at
+// a host name can never turn federation on, so it gets no inbox, and its
+// inboxes answer as routes that are not there.
+func newFederationUseCases(db *store.Store, fed *app.Federation, reading *app.Reading, fetcher *app.Fetcher, queue app.Jobs,
+	cfg config.Config, h Host, log *slog.Logger,
+) (federationUseCases, error) {
+	base := cfg.Server.BaseURL
+	docs, err := app.NewFedDocs(app.FedDocsDeps{
+		Store: db, Federation: fed, Reading: reading, Base: base, Mode: cfg.Site.Mode, Clock: h.Clock,
+		Version: version, ReadTheRest: msg.FeedReadTheRest(msg.English),
+	})
+	if err != nil {
+		return federationUseCases{}, err
+	}
+	verifier, err := app.NewVerifier(app.VerifierDeps{Fetcher: fetcher, Federation: fed, Base: base, Clock: h.Clock})
+	if err != nil {
+		return federationUseCases{}, err
+	}
+	uses := federationUseCases{docs: docs, verifier: verifier}
+	addrs, err := federation.NewAddresses(base.String())
+	if err != nil {
+		return uses, nil //nolint:nilerr // an address that cannot federate has no inbox, as its doc comment says
+	}
+	if uses.inbox, err = app.NewInbox(app.InboxDeps{
+		Store: db, Federation: fed, Verifier: verifier, Jobs: queue, Clock: h.Clock, Rand: h.Rand, Log: log, Addresses: addrs,
+	}); err != nil {
+		return federationUseCases{}, err
+	}
+	return uses, nil
 }
 
 // publicHandler returns the public listener's handler: the site, inside
@@ -884,7 +955,8 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
-		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Posts: uc.posts, Shares: uc.shares,
+		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
+		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
 		Search: uc.search,
 	})
@@ -903,8 +975,10 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		tel.HTTP(h.Clock, cfg.Server.TrustedProxies),
 		httpx.AccessLog(log, h.Clock, tokens),
 		httpx.SecurityHeaders(base, cfg.Server.HSTS, cfg.Dev),
-		httpx.CrossOrigin(base, site),
-		pages.Middleware(clientIP, site),
+		// Other servers post to the inboxes with neither Sec-Fetch-Site nor
+		// Origin, and the federation's routes have limiters of their own.
+		httpx.CrossOrigin(base, site, web.ServerPost),
+		pages.MiddlewareSkipping(clientIP, site, web.FederationRoute),
 		web.SessionMiddleware(uc.sessions, uc.badCookies, log),
 	), nil
 }
@@ -912,8 +986,10 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 // accountLimiters returns the site's own limiters, each made with its
 // presets, reading the time from clock: the sign-in's of its 5 minutes'
 // and its day's; the invites form's, of the new-account limiter's values,
-// its own; and the previews', the share links', the pad's saves', the
-// tries at a password blog's password and the searches'.
+// its own; the previews', the share links', the pad's saves', the
+// tries at a password blog's password and the searches'; and the
+// federation's: the inboxes', by address and by the signing server's
+// host, the documents', WebFinger's and NodeInfo's, and the follows'.
 func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	signIn, err := httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
 	if err != nil {
@@ -953,9 +1029,30 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	if err != nil {
 		return web.Limiters{}, err
 	}
+	inbox, err := httpx.NewLimiter(httpx.InboxLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	inboxHost, err := httpx.NewLimiter(httpx.InboxHostLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	documents, err := httpx.NewLimiter(httpx.DocumentLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	finger, err := httpx.NewLimiter(httpx.WebFingerLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	follow, err := httpx.NewLimiter(httpx.FollowLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
 	return web.Limiters{
 		SignIn: signIn, NewAccount: newAccount, Setup: setup, Invites: invites, Preview: preview, Share: share,
 		Autosave: autosave, Unlock: unlock, Search: search,
+		Inbox: inbox, InboxHost: inboxHost, Documents: documents, WebFinger: finger, Follow: follow,
 	}, nil
 }
 
@@ -1174,4 +1271,84 @@ func newProvider(ctx context.Context, cfg config.Config, secret config.Secret, u
 		"setting", "oidc.issuer (PISATI_OIDC_ISSUER)", "exempt", "the provider's host and port, "+exempt.String()+
 			", may be at a private address; every other address stays refused")
 	return provider, nil
+}
+
+// newDeliveryWorkers returns what registers the workers that fan out and
+// deliver activities: the fan-out, which builds each activity's body with
+// the documents of fed and reading, and the delivery, which sends through
+// a client of its own, made from app.DeliveryOptions; and, with a
+// renderer, the lookup of a post's mentions, which fetches with fetcher,
+// the process's one, and draws the post again with renderer. A nil
+// renderer leaves the lookup out, for a command that changes no post.
+func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Reading, renderer *app.Renderer,
+	fetcher *app.Fetcher, cfg config.Config, h Host, log *slog.Logger,
+) (func(*river.Workers) error, error) {
+	docs, err := app.NewFedDocs(app.FedDocsDeps{
+		Store: db, Federation: fed, Reading: reading, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode, Clock: h.Clock,
+		Version: version, ReadTheRest: msg.FeedReadTheRest(msg.English),
+	})
+	if err != nil {
+		return nil, err
+	}
+	client, err := outbound.New(app.DeliveryOptions())
+	if err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot make the client that delivers activities, which is a bug in Pisati")
+	}
+	fan, err := app.NewFederateWorker(app.FederateDeps{Store: db, Docs: docs, Jobs: jobs.Running{}, Clock: h.Clock, Log: log})
+	if err != nil {
+		return nil, err
+	}
+	deliver, err := app.NewDeliverWorker(app.DeliverDeps{Store: db, Federation: fed, Client: client, Clock: h.Clock, Log: log})
+	if err != nil {
+		return nil, err
+	}
+	announce, err := app.NewAnnounceWorker(app.AnnounceDeps{
+		Store: db, Jobs: jobs.Running{}, Mode: cfg.Site.Mode, Clock: h.Clock, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var resolve *app.ResolveMentionsWorker
+	if renderer != nil {
+		if resolve, err = newResolveWorker(db, fetcher, renderer, cfg, h); err != nil {
+			return nil, err
+		}
+	}
+	return func(workers *river.Workers) error {
+		errs := []error{
+			river.AddWorkerSafely(workers, fan), river.AddWorkerSafely(workers, deliver),
+			river.AddWorkerSafely(workers, announce),
+		}
+		if resolve != nil {
+			errs = append(errs, river.AddWorkerSafely(workers, resolve))
+		}
+		if err := errors.Join(errs...); err != nil {
+			return explain.Wrap(err, "Pisati cannot register the workers that deliver activities, which is a bug in Pisati")
+		}
+		return nil
+	}, nil
+}
+
+// newFetcher returns the process's one Fetcher, which fetches through
+// clients made from app.DocumentOptions and app.WebFingerOptions, as fed's
+// settings and lists allow.
+func newFetcher(db *store.Store, fed *app.Federation, h Host) (*app.Fetcher, error) {
+	docs, err := outbound.New(app.DocumentOptions())
+	if err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot make the client that fetches documents, which is a bug in Pisati")
+	}
+	finger, err := outbound.New(app.WebFingerOptions())
+	if err != nil {
+		return nil, explain.Wrap(err, "Pisati cannot make the client that looks accounts up, which is a bug in Pisati")
+	}
+	return app.NewFetcher(app.FetcherDeps{Docs: docs, WebFinger: finger, Store: db, Federation: fed, Clock: h.Clock})
+}
+
+// newResolveWorker returns the worker that looks up a post's mentions,
+// fetching with fetcher, and drawing the post again with renderer.
+func newResolveWorker(db *store.Store, fetcher *app.Fetcher, renderer *app.Renderer, cfg config.Config, h Host,
+) (*app.ResolveMentionsWorker, error) {
+	return app.NewResolveMentionsWorker(app.ResolveMentionsDeps{
+		Store: db, Fetcher: fetcher, Renderer: renderer, Base: cfg.Server.BaseURL, Jobs: jobs.Running{}, Clock: h.Clock,
+	})
 }

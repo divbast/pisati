@@ -262,6 +262,7 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 		texts := drawn.texts
 		link, _ := set.Verification.URL()
 		hue := int64(set.Look.Accent.Degrees())
+		now := b.clock()
 		if _, err := q.UpdateBlogSettings(ctx, storedb.UpdateBlogSettingsParams{
 			Title: set.Title.String(), Description: set.Description.String(), DescriptionHtml: texts.description,
 			Visibility: set.Visibility.String(), PasswordHash: readers, Format: set.Format.String(),
@@ -272,9 +273,17 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 			Scheme: set.Look.Scheme.String(), VerificationUrl: sql.NullString{String: link, Valid: link != ""},
 			RendererVersion: int64(render.CurrentVersion), RendererFingerprint: fp.String(),
 			RenderedRole: drawn.role.String(), RenderStamp: drawn.stamp.String(), FeedContent: set.Feed.String(),
-			ChangedAt: b.clock().UnixMilli(), ID: row.ID,
+			ChangedAt: now.UnixMilli(), ID: row.ID,
 		}); err != nil {
 			return fmt.Errorf("the blog's settings cannot be saved in the database: %w", err)
+		}
+		// Its name, description and verification link are what other
+		// servers show of the blog's actor: a new one is sent to them.
+		if set.Title.String() != row.Title || set.Description.String() != row.Description ||
+			(sql.NullString{String: link, Valid: link != ""}) != row.VerificationUrl {
+			if err := queueActorUpdate(ctx, tx, q, b.jobs, blog.ID(row.ID), now); err != nil {
+				return err
+			}
 		}
 		// A new password, or another visibility, ends every unlock: a reader
 		// let in under the old ones types the password again.

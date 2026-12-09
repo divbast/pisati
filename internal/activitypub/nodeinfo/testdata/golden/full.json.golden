@@ -1,0 +1,1 @@
+{"version":"2.1","software":{"name":"pisati","version":"1.2.3","repository":"https://github.com/divbast/pisati","homepage":"https://pisati.example/"},"protocols":["activitypub"],"services":{"inbound":[],"outbound":["rss2.0"]},"openRegistrations":true,"usage":{"users":{"total":12,"activeMonth":5,"activeHalfyear":9},"localPosts":340},"metadata":{"nodeName":"A blog host"}}

@@ -17,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/federation"
 	"github.com/divbast/pisati/internal/core/render"
 	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/explain"
@@ -25,7 +26,7 @@ import (
 // settingsCmd is pisati settings.
 type settingsCmd struct {
 	Show   settingsShowCmd   `cmd:"" help:"Show the site's settings."`
-	Set    settingsSetCmd    `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open), invites (admins or everyone), blogs-per-account (a whole number from 1 to 10), default-visibility (public, unlisted or private), site-name (one line of 1 to 60 characters), site-description (one line of at most 200 characters), reader, chorus or members-only (on or off). Chorus needs the reader. The change applies at once, also to a pisati serve that runs. site.mode is set in the file or by PISATI_SITE_MODE."`
+	Set    settingsSetCmd    `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open), invites (admins or everyone), blogs-per-account (a whole number from 1 to 10), default-visibility (public, unlisted or private), site-name (one line of 1 to 60 characters), site-description (one line of at most 200 characters), reader, chorus, members-only, federation or nodeinfo-usage (on or off), federation-mode (open or allow-list). Chorus needs the reader. Federation needs the site's address to be https, and members-only off. The change applies at once, also to a pisati serve that runs. site.mode is set in the file or by PISATI_SITE_MODE."`
 	Add    settingsAddCmd    `cmd:"" help:"Add a host to embed-hosts, the hosts whose frames and media the posts of users may embed. Posts are drawn again with the new list."`
 	Remove settingsRemoveCmd `cmd:"" help:"Remove a host from embed-hosts. Posts are drawn again with the new list."`
 }
@@ -35,8 +36,8 @@ type settingsShowCmd struct{}
 
 // settingsSetCmd is pisati settings set.
 type settingsSetCmd struct {
-	Name  string `arg:"" help:"The setting: signup-mode, invites, blogs-per-account, default-visibility, site-name, site-description, reader, chorus or members-only."`
-	Value string `arg:"" help:"Its new value: for signup-mode, closed, approval or open; for invites, admins or everyone; for blogs-per-account, a whole number from 1 to 10; for default-visibility, public, unlisted or private; for site-name, one line of 1 to 60 characters; for site-description, one line of at most 200 characters; for reader, chorus and members-only, on or off."`
+	Name  string `arg:"" help:"The setting: signup-mode, invites, blogs-per-account, default-visibility, site-name, site-description, reader, chorus, members-only, federation, federation-mode or nodeinfo-usage."`
+	Value string `arg:"" help:"Its new value: for signup-mode, closed, approval or open; for invites, admins or everyone; for blogs-per-account, a whole number from 1 to 10; for default-visibility, public, unlisted or private; for site-name, one line of 1 to 60 characters; for site-description, one line of at most 200 characters; for reader, chorus, members-only, federation and nodeinfo-usage, on or off; for federation-mode, open or allow-list."`
 }
 
 // settingsAddCmd is pisati settings add.
@@ -71,6 +72,7 @@ type siteValues struct {
 	accounts account.Settings
 	blogs    blog.SiteSettings
 	site     coresite.Settings
+	fed      federation.Settings
 }
 
 // settingPart is which of the site's settings a setting is one of, and so
@@ -88,6 +90,9 @@ const (
 	// reader, Chorus and members-only switches, which the site's mode
 	// rules.
 	partSite
+	// partFederation is the site's federation: whether it is on, which
+	// servers it takes, and whether NodeInfo shows its counts.
+	partFederation
 )
 
 // siteSetting is one of the settings pisati settings shows and sets:
@@ -180,7 +185,32 @@ func siteSettings() []siteSetting {
 		// Members-only reading closes the site, so turning it off opens it.
 		switchSetting("members-only", func(s *siteValues) *coresite.Switch { return &s.site.MembersOnly }, coresite.On,
 			coresite.Off),
+		// Turning federation on opens the site to other servers.
+		federationSwitch("federation", func(s *siteValues) *coresite.Switch { return &s.fed.Federation }),
+		{
+			name: "federation-mode", values: "open or allow-list", part: partFederation, spell: strconv.Quote,
+			opening: []string{federation.ModeAllowList.String(), federation.ModeOpen.String()},
+			get:     func(s siteValues) string { return s.fed.Mode.String() },
+			set: func(s *siteValues, v string) error {
+				m, ok := federation.ParseMode(v)
+				if !ok {
+					return errors.New("not a mode")
+				}
+				s.fed.Mode = m
+				return nil
+			},
+		},
+		// Showing the counts of use shows more of the site.
+		federationSwitch("nodeinfo-usage", func(s *siteValues) *coresite.Switch { return &s.fed.Usage }),
 	}
+}
+
+// federationSwitch returns the federation switch named name, which field
+// reaches in siteValues: on opens the site more than off does.
+func federationSwitch(name string, field func(*siteValues) *coresite.Switch) siteSetting {
+	st := switchSetting(name, field, coresite.Off, coresite.On)
+	st.part = partFederation
+	return st
 }
 
 // switchSetting returns the site's switch named name, which field
@@ -228,6 +258,42 @@ func siteRefusal(name string, err error) error {
 				`settings set reader on" first.`))
 		}
 	}
+	if errors.Is(err, coresite.ErrMembersOnlyFederates) {
+		lines = append(lines, explain.New(coresite.ErrMembersOnlyFederates, "%s", membersOnlyStays))
+	}
+	if len(lines) == 0 {
+		return err
+	}
+	return errors.Join(lines...)
+}
+
+// The lines the operator is told when federation and members-only reading
+// refuse each other, and when federation is refused for the site's
+// address, and when it is turned on.
+const (
+	membersOnlyStays = `Members-only stays off while federation is on. Run "pisati settings set federation off" first.`
+	federationStays  = `Federation stays off while the site is for members only. Run "pisati settings set members-only off" first.`
+	needsAddress     = "Federation stays off: the site's address (server.base_url, PISATI_SERVER_BASE_URL) must be https, " +
+		"with a host name and no port. Other servers find blogs as name@host."
+	federationIsOn = "Federation is on. Public blogs can be followed from other servers. Posts already published are " +
+		"not sent; new ones are."
+)
+
+// federationRefusal returns the lines the operator is told when
+// federation refuses to turn on because of err, which holds each rule the
+// site breaks: one line for each rule that has its own, the three of the
+// site's address together. Any other err is returned as it is.
+func federationRefusal(err error) error {
+	var lines []error
+	for _, rule := range []error{federation.ErrNeedsHTTPS, federation.ErrNeedsName, federation.ErrNeedsNoPort} {
+		if errors.Is(err, rule) {
+			lines = append(lines, explain.New(rule, "%s", needsAddress))
+			break
+		}
+	}
+	if errors.Is(err, federation.ErrMembersOnly) {
+		lines = append(lines, explain.New(federation.ErrMembersOnly, "%s", federationStays))
+	}
 	if len(lines) == 0 {
 		return err
 	}
@@ -256,7 +322,7 @@ func settingNames() string {
 
 // readSettings returns the site's settings that pisati settings set
 // changes, as the database holds them now.
-func readSettings(ctx context.Context, settings *app.Settings) (siteValues, error) {
+func readSettings(ctx context.Context, settings *app.Settings, fed *app.Federation) (siteValues, error) {
 	accounts, err := settings.Get(ctx)
 	if err != nil {
 		return siteValues{}, err
@@ -269,7 +335,11 @@ func readSettings(ctx context.Context, settings *app.Settings) (siteValues, erro
 	if err != nil {
 		return siteValues{}, err
 	}
-	return siteValues{accounts: accounts, blogs: blogs, site: own}, nil
+	fedSet, err := fed.Settings(ctx)
+	if err != nil {
+		return siteValues{}, err
+	}
+	return siteValues{accounts: accounts, blogs: blogs, site: own, fed: fedSet}, nil
 }
 
 // refusedRunes is the most characters of a refused value a refusal
@@ -310,7 +380,7 @@ func hostList(list render.EmbedHosts) string {
 // embed hosts last.
 func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
-		s, err := readSettings(ctx, st.settings)
+		s, err := readSettings(ctx, st.settings, st.fed)
 		if err != nil {
 			return err
 		}
@@ -397,6 +467,14 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 				return err
 			})
 			err = siteRefusal(setting.name, err)
+		case partFederation:
+			saved.fed, err = st.fed.Change(ctx, func(s *federation.Settings) error {
+				v := siteValues{fed: *s}
+				err := change(&v)
+				*s = v.fed
+				return err
+			})
+			err = federationRefusal(err)
 		default:
 			err = fmt.Errorf("the setting %s is saved with no part of the settings, which is a bug in Pisati",
 				setting.name)
@@ -410,6 +488,10 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 			level = slog.LevelWarn
 		}
 		st.log.Log(ctx, level, settingChanged, "setting", setting.name, "old", old, "new", now)
+		if setting.name == "federation" && now == coresite.On.String() {
+			_, err = fmt.Fprintln(h.Stdout, federationIsOn)
+			return err
+		}
 		_, err = fmt.Fprintf(h.Stdout, "The setting %s is now %s.\n", setting.name, now)
 		return err
 	})

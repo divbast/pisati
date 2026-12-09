@@ -28,6 +28,7 @@ func TestUserDeleteCommand(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
+	s.servedOnce(t)
 	makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
 	alice := makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
 	makeAccount(t, s, "bob", account.RoleUser, account.StateActive)
@@ -62,6 +63,32 @@ func TestUserDeleteCommand(t *testing.T) {
 	}
 }
 
+// TestUserDeleteDepartsItsBlogs: pisati user delete of an account whose
+// blog is on the fediverse, with a key and a follower, queues the blog's
+// actor's Delete to its follower, and the actor stays, with no blog, for
+// its address.
+func TestUserDeleteDepartsItsBlogs(t *testing.T) {
+	testtier.Slow(t)
+	s := httpsSite(t)
+	s.servedOnce(t)
+	makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
+	alice := makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
+	blog := addBlog(t, s, alice, "public")
+	addFollower(t, s, blog, "keep.example", "example.keep.")
+	s.mustRun(t, "settings", "set", "federation", "on")
+	s.mustRun(t, "federation", "rotate-key", "alice")
+	execIn(t, s.state, `DELETE FROM outbox`)
+	s.mustRun(t, "user", "delete", "alice")
+	if n := query(t, s.state, `SELECT count(*) FROM outbox AS o JOIN outbox_inboxes AS i ON i.outbox_id = o.id
+		WHERE o.kind = 'actor-delete'`); n != 1 {
+		t.Errorf("%d inboxes of an actor's Delete in the outbox, want the follower's", n)
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM local_actors WHERE blog_id IS NULL AND departed_at IS NOT NULL
+		AND public_key IS NOT NULL`); n != 1 {
+		t.Errorf("%d departed actors that keep their key, want the blog's", n)
+	}
+}
+
 // TestUserDeleteWaitsForTheIndex: pisati user delete refuses while the
 // database says its words index was made by another tokenizer or under
 // other Unicode tables, which only pisati serve rebuilds: deleting the
@@ -73,6 +100,7 @@ func TestUserDeleteWaitsForTheIndex(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
+	s.servedOnce(t)
 	makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
 	makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
 	makeAccount(t, s, "bob", account.RoleUser, account.StateActive)

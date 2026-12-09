@@ -112,3 +112,47 @@ func TestDeletedPostLeavesNoIndexBytes(t *testing.T) {
 		}
 	}
 }
+
+// outboxMarker is the text of the post TestDeletedPostLeavesNoOutboxBytes
+// puts in an activity's body, found nowhere else in the database.
+const outboxMarker = "Qwvzkjhxmpfa tells of a thing nobody else wrote"
+
+// TestDeletedPostLeavesNoOutboxBytes: once a post is deleted, the body of
+// the activity that was to send it is in no byte of the database file, its
+// write-ahead log or a backup made afterwards; the activity that tells of
+// the deletion stays, and holds no text of the post.
+func TestDeletedPostLeavesNoOutboxBytes(t *testing.T) {
+	path := dbPath(t)
+	s := migratedStore(t, path)
+	needle := []byte(outboxMarker)
+	exec(t, s, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	if bytes.Contains(diskBytes(t, path), needle) {
+		t.Fatal("the database holds the text before the activity is written, so the test proves nothing")
+	}
+
+	addAuthor(t, s, 1, 1, "public")
+	mustInsert(t, s, "posts", postRow(1, 1, "erased"))
+	mustInsert(t, s, "local_actors", row{"id": 1, "public_id": "blog-blog1", "blog_id": 1, "made_at": 1})
+	mustInsert(t, s, "outbox", row{"id": 1, "actor_id": 1, "kind": "create", "post_id": 1, "number": 1, "created_at": 1, "body": []byte(outboxMarker)})
+	exec(t, s, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	if !bytes.Contains(diskBytes(t, path), needle) {
+		t.Fatal("the body is not in the database file before the post is deleted, so the test proves nothing")
+	}
+	mustInsert(t, s, "outbox", row{
+		"id": 2, "actor_id": 1, "kind": "delete", "object_iri": "https://site.example/users/blog-blog1/posts/erased/1", "created_at": 2,
+	})
+
+	exec(t, s, `DELETE FROM posts WHERE id = 1`)
+	exec(t, s, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	if n := countRows(t, s, `SELECT count(*) FROM outbox WHERE kind = 'create'`); n != 0 {
+		t.Fatalf("%d activities of the post are left, want none", n)
+	}
+	if n := countRows(t, s, `SELECT count(*) FROM outbox WHERE kind = 'delete' AND body IS NULL`); n != 1 {
+		t.Fatalf("%d activities of the deletion, with no body, are left, want 1", n)
+	}
+	for where, b := range map[string][]byte{"the database file": diskBytes(t, path), "a backup": backupBytes(t, s)} {
+		if bytes.Contains(b, needle) {
+			t.Errorf("%s holds the post's text once the post is deleted", where)
+		}
+	}
+}

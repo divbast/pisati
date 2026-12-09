@@ -42,6 +42,15 @@ type Blog struct {
 	ChangedAt              int64
 }
 
+type BlogBlock struct {
+	ID        int64
+	PublicID  string
+	BlogID    int64
+	ActorIri  string
+	Handle    string
+	CreatedAt int64
+}
+
 type BlogCss struct {
 	BlogID        int64
 	Source        string
@@ -82,6 +91,12 @@ type EndedSession struct {
 	EndsAt int64
 }
 
+type FederationDomain struct {
+	Domain  string
+	List    string
+	AddedAt int64
+}
+
 type Flow struct {
 	ID           int64
 	IDHash       []byte
@@ -97,6 +112,15 @@ type Flow struct {
 	CreatedAt    int64
 	ExpiresAt    int64
 	SessionID    sql.NullInt64
+}
+
+type Follower struct {
+	ID        int64
+	PublicID  string
+	BlogID    int64
+	ActorID   int64
+	FollowIri string
+	CreatedAt int64
 }
 
 type Invite struct {
@@ -116,6 +140,17 @@ type Invite struct {
 type Keyset struct {
 	ID        int64
 	Encrypted []byte
+}
+
+type LocalActor struct {
+	ID         int64
+	PublicID   string
+	BlogID     sql.NullInt64
+	PublicKey  sql.NullString
+	PrivateKey []byte
+	MadeAt     int64
+	RotatedAt  sql.NullInt64
+	DepartedAt sql.NullInt64
 }
 
 type NameFailure struct {
@@ -163,6 +198,27 @@ type OneTimeLink struct {
 	ExpiresAt int64
 }
 
+type Outbox struct {
+	ID          int64
+	ActorID     int64
+	Kind        string
+	PostID      sql.NullInt64
+	Number      sql.NullInt64
+	ObjectIri   sql.NullString
+	FollowIri   sql.NullString
+	FollowerIri sql.NullString
+	Body        []byte
+	CreatedAt   int64
+	FannedAt    sql.NullInt64
+}
+
+type OutboxInbox struct {
+	ID       int64
+	OutboxID int64
+	Inbox    string
+	Host     string
+}
+
 type Passkey struct {
 	ID           int64
 	PublicID     string
@@ -181,26 +237,38 @@ type PasswordPepper struct {
 }
 
 type Post struct {
-	ID            int64
-	PublicID      string
-	BlogID        int64
-	Kind          string
-	State         string
-	Slug          string
-	WriterDate    sql.NullInt64
-	ScheduledAt   sql.NullInt64
-	FirstPublicAt sql.NullInt64
-	MenuPlace     sql.NullInt64
-	CreateKey     []byte
-	Title         string
-	Body          string
-	Font          string
-	Lang          string
-	Dir           string
-	Version       int64
-	CreatedAt     int64
-	UpdatedAt     int64
-	OrderedAt     sql.NullInt64
+	ID                int64
+	PublicID          string
+	BlogID            int64
+	Kind              string
+	State             string
+	Slug              string
+	WriterDate        sql.NullInt64
+	ScheduledAt       sql.NullInt64
+	FirstPublicAt     sql.NullInt64
+	MenuPlace         sql.NullInt64
+	CreateKey         []byte
+	Title             string
+	Body              string
+	Font              string
+	Lang              string
+	Dir               string
+	Version           int64
+	CreatedAt         int64
+	UpdatedAt         int64
+	OrderedAt         sql.NullInt64
+	ObjectNumber      int64
+	ObjectPublishedAt sql.NullInt64
+	CountsChangedAt   int64
+}
+
+type PostMention struct {
+	PostID     int64
+	Written    string
+	ActorID    sql.NullInt64
+	BlogID     sql.NullInt64
+	Link       string
+	ResolvedAt int64
 }
 
 type PostSlug struct {
@@ -218,9 +286,41 @@ type PostTag struct {
 	Written string
 }
 
+type Reaction struct {
+	PostID      int64
+	Number      int64
+	Kind        string
+	ActorID     int64
+	ActivityIri string
+	CreatedAt   int64
+}
+
 type RecoveryCode struct {
 	UserID   int64
 	CodeHash []byte
+}
+
+type RemoteActor struct {
+	ID          int64
+	Iri         string
+	Host        string
+	HostKey     string
+	Handle      string
+	Inbox       string
+	SharedInbox sql.NullString
+	KeyID       string
+	PublicKey   string
+	FetchedAt   int64
+	Refetch     int64
+	UsedAt      int64
+}
+
+type RemoteHost struct {
+	Host          string
+	FailingSince  sql.NullInt64
+	FailingDays   sql.NullInt64
+	LastFailedDay sql.NullInt64
+	DeliveredAt   sql.NullInt64
 }
 
 type Revision struct {
@@ -339,6 +439,10 @@ type SiteSetting struct {
 	Chorus            int64
 	MembersOnly       int64
 	ChangedAt         int64
+	Federation        int64
+	FederationMode    string
+	NodeinfoUsage     int64
+	FederatedMode     string
 }
 
 type ThrottleKey struct {

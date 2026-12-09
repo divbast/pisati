@@ -30,7 +30,7 @@ import (
 )
 
 // newestVersion is the version of Pisati's newest migration.
-const newestVersion store.SchemaVersion = 4
+const newestVersion store.SchemaVersion = 5
 
 // newestJobsVersion is the version of the newest of River's migrations,
 // which make the job tables: River v0.51.2's.
@@ -260,6 +260,34 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"posts_by_first_public":        "index",
 		"posts_by_blog_first_public":   "index",
 		"posts_by_blog_order":          "index",
+		"federation_domains":           "strict table",
+		"federation_domains_by_list":   "index",
+		"local_actors":                 "strict table",
+		"local_actors_departed_keyed":  "index",
+		"remote_actors":                "strict table",
+		"remote_actors_by_host":        "index",
+		"remote_actors_by_host_key":    "index",
+		"remote_actors_by_used":        "index",
+		"remote_hosts":                 "strict table",
+		"remote_hosts_by_failing":      "index",
+		"remote_hosts_by_failing_days": "index",
+		"followers":                    "strict table",
+		"followers_by_blog":            "index",
+		"followers_by_actor":           "index",
+		"blog_blocks":                  "strict table",
+		"reactions":                    "strict table",
+		"reactions_by_activity":        "index",
+		"reactions_by_actor":           "index",
+		"post_mentions":                "strict table",
+		"post_mentions_by_actor":       "index",
+		"post_mentions_by_blog":        "index",
+		"outbox":                       "strict table",
+		"outbox_by_actor":              "index",
+		"outbox_by_post":               "index",
+		"outbox_by_created":            "index",
+		"outbox_inboxes":               "strict table",
+		"outbox_inboxes_by_outbox":     "index",
+		"outbox_inboxes_by_host":       "index",
 	}
 	if got := tables(t, s); !maps.Equal(got, want) {
 		t.Errorf("schema = %v, want %v", got, want)
@@ -1227,8 +1255,8 @@ func TestMigrateTo4(t *testing.T) {
 	testtier.Slow(t)
 	path := dbPath(t)
 	s := openStore(t, path)
-	if from, to, err := migrate(t, s, path); err != nil || from != 0 || to != 4 {
-		t.Fatalf("Migrate = %d, %d, %v; want 0, 4, nil", from, to, err)
+	if from, to, err := migrate(t, s, path); err != nil || from != 0 || to != newestVersion {
+		t.Fatalf("Migrate = %d, %d, %v; want 0, %d, nil", from, to, err, newestVersion)
 	}
 	refused := func(t *testing.T, statements ...string) {
 		t.Helper()
