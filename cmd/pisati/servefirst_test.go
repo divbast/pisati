@@ -18,8 +18,7 @@ import (
 
 // serveFirst is the refusal of a command that needs the secrets pisati
 // serve makes at its first start.
-const serveFirst = "pisati: pisati serve has not run yet, so nothing was changed. Start pisati serve once, so that " +
-	"it makes the site's secrets, then try again."
+const serveFirst = "pisati: nothing was changed. Start pisati serve once first: it makes the site's secrets."
 
 // stateFiles returns each file in the state directory state, by its
 // path there, with the SHA-256 of what it holds; SQLite's write-ahead
@@ -69,17 +68,28 @@ func wantUnchanged(t *testing.T, state string, before map[string][sha256.Size]by
 	}
 }
 
-// TestCommandsNeedServeFirst: pisati user delete and pisati federation
-// rotate-key need the secrets pisati serve makes at its first start. On a
-// database no serve has used, each is refused with one line that says to
-// start serve once, and makes nothing: no main key, no pepper, no other
-// change to the state directory. Once serve has started, each works.
+// TestCommandsNeedServeFirst: pisati user delete, role, disable, enable
+// and transfer-owner, pisati federation rotate-key, and pisati settings
+// add and remove of embed-hosts need the secrets pisati serve makes at
+// its first start. On a database no serve has used, each is refused with
+// one line that says to start serve once, and makes nothing: no main key,
+// no pepper, no other change to the state directory. Once serve has
+// started, each works.
 func TestCommandsNeedServeFirst(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)
 	s.env["PISATI_SERVER_BASE_URL"] = "https://blog.example"
 	s.mustRun(t, "migrate")
-	commands := [][]string{{"user", "delete", "alice"}, {"federation", "rotate-key", "site"}}
+	commands := [][]string{
+		{"user", "delete", "alice"},
+		{"federation", "rotate-key", "site"},
+		{"user", "role", "alice", "trusted"},
+		{"user", "disable", "alice"},
+		{"user", "enable", "alice"},
+		{"user", "transfer-owner", "bob"},
+		{"settings", "add", "embed-hosts", "player.example.org"},
+		{"settings", "remove", "embed-hosts", "player.example.org"},
+	}
 
 	before := stateFiles(t, s.state)
 	for _, args := range commands {
@@ -89,11 +99,16 @@ func TestCommandsNeedServeFirst(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(s.state, "keys", "main.key")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a refused command made the main key (%v)", err)
 	}
+	if n := query(t, s.state, `SELECT count(*) FROM password_pepper`); n != 0 {
+		t.Errorf("%d peppers after the first refusals, want none", n)
+	}
 
 	// An account command makes the main key and the security log's key,
 	// but not the pepper: the commands are still refused.
 	makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
 	makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
+	makeAccount(t, s, "bob", account.RoleAdmin, account.StateActive)
+	execIn(t, s.state, `UPDATE users SET enrolled_at = 1 WHERE username = 'bob'`)
 	before = stateFiles(t, s.state)
 	for _, args := range commands {
 		wantRefused(t, s.run(t, args...), serveFirst)
@@ -112,8 +127,21 @@ func TestCommandsNeedServeFirst(t *testing.T) {
 	if n := query(t, s.state, `SELECT count(*) FROM password_pepper`); n != 1 {
 		t.Fatalf("%d peppers after serve's first start, want 1", n)
 	}
-	s.mustRun(t, "user", "delete", "alice")
-	s.mustRun(t, "federation", "rotate-key", "site")
+	for _, args := range [][]string{
+		{"user", "role", "alice", "trusted"},
+		{"user", "disable", "alice"},
+		{"user", "enable", "alice"},
+		{"settings", "add", "embed-hosts", "player.example.org"},
+		{"settings", "remove", "embed-hosts", "player.example.org"},
+		{"user", "delete", "alice"},
+		{"federation", "rotate-key", "site"},
+		{"user", "transfer-owner", "bob"},
+	} {
+		s.mustRun(t, args...)
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'bob' AND role = 'owner'`); n != 1 {
+		t.Error("bob does not own the site after pisati user transfer-owner")
+	}
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'alice'`); n != 0 {
 		t.Error("alice is still there after pisati user delete")
 	}

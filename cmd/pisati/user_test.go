@@ -164,6 +164,7 @@ func TestUserRoleDisableEnable(t *testing.T) {
 	makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
 	bob := makeAccount(t, s, "bob", account.RoleUser, account.StateActive)
 	makeAccount(t, s, "carol", account.RoleUser, account.StatePending)
+	s.servedOnce(t)
 
 	wantSaid(t, s.run(t, "user", "role", "bob", "admin"), "The account bob now has the role admin.\n")
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'bob' AND role = 'admin'`); n != 1 {
@@ -236,6 +237,7 @@ func TestUserTransferOwner(t *testing.T) {
 	makeAccount(t, s, "carol", account.RoleUser, account.StatePending)
 	makeAccount(t, s, "dora", account.RoleUser, account.StateActive)
 	execIn(t, s.state, `UPDATE users SET enrolled_at = 1 WHERE username IN ('bob', 'carol')`)
+	s.servedOnce(t)
 
 	wantSaid(t, s.run(t, "user", "transfer-owner", "bob"),
 		"The account bob now owns the site. The account alice, which owned it before, is now an admin.\n")

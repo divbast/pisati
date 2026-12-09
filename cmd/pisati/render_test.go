@@ -84,6 +84,7 @@ func TestUserRoleQueuesRerender(t *testing.T) {
 	s.mustRun(t, "migrate")
 	alice := makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
 	bob := makeAccount(t, s, "bob", account.RoleUser, account.StateActive)
+	s.servedOnce(t)
 	jobsOf := func(id any) int {
 		return query(t, s.state, `SELECT count(*) FROM river_job WHERE kind = 'rerender' AND json_extract(args, '$.scope') =
 			'user' AND json_extract(args, '$.id') = ?`, id)

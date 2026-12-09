@@ -272,7 +272,7 @@ func plural(n int, unit string) string {
 // key, and says so. On a database no pisati serve has used, no key
 // changes, as serveFirstLine says.
 func (c federationRotateKeyCmd) Run(ctx context.Context, h Host) error {
-	return withServedAccounts(ctx, h, func(st *accountsState) error {
+	return withQueueingAccounts(ctx, h, func(st *accountsState) error {
 		if c.Target == siteTarget {
 			if err := st.fed.RotateSiteKey(ctx); err != nil {
 				if errors.Is(err, federation.ErrOrigin) {

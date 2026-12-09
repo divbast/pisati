@@ -114,6 +114,7 @@ func TestSettingsEmbedHosts(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
+	s.servedOnce(t)
 	jobs := func() int {
 		t.Helper()
 		return query(t, s.state, `SELECT count(*) FROM river_job WHERE kind = 'rerender' AND args->>'scope' = 'embeds'`)
