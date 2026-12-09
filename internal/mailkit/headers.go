@@ -6,7 +6,6 @@ package mailkit
 import (
 	"encoding/base32"
 	"net/url"
-	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -129,12 +128,23 @@ func ListUnsubscribe(link string) string {
 }
 
 // IsOneClick reports whether a posted form asks to unsubscribe in one
-// click (RFC 8058 section 3.1): whether its key List-Unsubscribe has the
-// value One-Click, matched exactly. values is the form as decoded from
-// either application/x-www-form-urlencoded or multipart/form-data; other
-// keys do not matter.
+// click (RFC 8058 section 3.1): whether its key List-Unsubscribe has
+// exactly one value, and that value is One-Click, matched exactly once
+// one trailing CRLF or LF is trimmed. The trim lets a client end an
+// urlencoded body with a line break, which a form decoder leaves in the
+// value. values is the form as decoded from either
+// application/x-www-form-urlencoded or multipart/form-data; other keys
+// do not matter.
 func IsOneClick(values url.Values) bool {
-	return slices.Contains(values[oneClickKey], oneClickValue)
+	got := values[oneClickKey]
+	if len(got) != 1 {
+		return false
+	}
+	v, ok := strings.CutSuffix(got[0], "\r\n")
+	if !ok {
+		v = strings.TrimSuffix(v, "\n")
+	}
+	return v == oneClickValue
 }
 
 // MessageID gives the value of a Message-ID header: random written in

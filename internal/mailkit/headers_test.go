@@ -85,6 +85,15 @@ func TestListHeaders(t *testing.T) {
 		{"List-Unsubscribe=", false},
 		{"List-Unsubscribe=One-Click+", false},
 		{"Unsubscribe=One-Click", false},
+		{mailkit.OneClickPost + "\r\n", true},
+		{mailkit.OneClickPost + "\n", true},
+		{mailkit.OneClickPost + "\r\n\r\n", false},
+		{mailkit.OneClickPost + "\n\n", false},
+		{mailkit.OneClickPost + "\r", false},
+		{mailkit.OneClickPost + "\n\r", false},
+		{"List-Unsubscribe=+One-Click", false},
+		{mailkit.OneClickPost + "&" + mailkit.OneClickPost, false},
+		{"List-Unsubscribe=Other&" + mailkit.OneClickPost, false},
 	}
 	for _, c := range oneClick {
 		values, err := url.ParseQuery(c.form)
