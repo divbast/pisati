@@ -4,6 +4,7 @@
 package mail
 
 import (
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -41,7 +42,10 @@ type TextForm struct {
 // TextFormOf returns the text form of mailHTML, the HTML of a message,
 // such as Content's mail form. Each link becomes its text followed by its
 // address in brackets, or its address alone when its text is empty or is
-// the address; a link with no address becomes its text. Each block the
+// the address; a link with no address becomes its text. Each image
+// becomes its alt text in square brackets, or nothing when it has none.
+// Each item of an ordered list becomes a line that starts with its
+// number, as a browser counts it. Each block the
 // converter does not know becomes a paragraph, and a table cell ends in
 // a space. Each pre becomes a mark, which Finish replaces with the pre's
 // text as written, and each blockquote is marked at its start and its
@@ -211,11 +215,83 @@ func (f *TextForm) element(n *html.Node) {
 	case n.DataAtom == atom.Blockquote:
 		n.Parent.InsertBefore(mark(quoteOpen), n)
 		n.Parent.InsertBefore(mark(quoteClose), n.NextSibling)
+	case n.DataAtom == atom.Img:
+		image(n)
+	case n.DataAtom == atom.Ol:
+		numbered(n)
 	case n.DataAtom == atom.Td || n.DataAtom == atom.Th:
 		n.AppendChild(&html.Node{Type: html.TextNode, Data: " "})
 	case named(paragraphElements, n.Data):
 		n.Data, n.DataAtom, n.Attr = "p", atom.P, nil
 	}
+}
+
+// image puts the image n's alt text in its place, in brackets, or takes
+// it out when it has none: a converter writes nothing for an image.
+func image(n *html.Node) {
+	alt, _ := attrOf(n, "alt")
+	alt = strings.Join(strings.Fields(unmarked(alt)), " ")
+	if alt == "" {
+		n.Parent.RemoveChild(n)
+		return
+	}
+	replace(n, &html.Node{Type: html.TextNode, Data: "[" + alt + "]"})
+}
+
+// numbered writes each item of the ordered list n as a line break, then
+// its number as a browser counts it, from the list's start, down when it
+// is reversed, and from an item's own value, then the item's content: a
+// converter writes every item of a list as a bullet.
+func numbered(n *html.Node) {
+	var items []*html.Node
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && c.DataAtom == atom.Li {
+			items = append(items, c)
+		}
+	}
+	_, reversed := attrOf(n, "reversed")
+	step, next := 1, 1
+	if reversed {
+		step, next = -1, len(items)
+	}
+	if v, ok := numberOf(n, "start"); ok {
+		next = v
+	}
+	for _, li := range items {
+		if v, ok := numberOf(li, "value"); ok {
+			next = v
+		}
+		n.InsertBefore(newElement(atom.Br, nil), li)
+		n.InsertBefore(&html.Node{Type: html.TextNode, Data: strconv.Itoa(next) + ". "}, li)
+		for c := li.FirstChild; c != nil; c = li.FirstChild {
+			li.RemoveChild(c)
+			n.InsertBefore(c, li)
+		}
+		n.RemoveChild(li)
+		next += step
+	}
+	n.Attr = nil
+}
+
+// attrOf returns the value of n's attribute key, and whether n has it.
+func attrOf(n *html.Node, key string) (string, bool) {
+	for _, a := range n.Attr {
+		if a.Key == key && a.Namespace == "" {
+			return a.Val, true
+		}
+	}
+	return "", false
+}
+
+// numberOf returns n's attribute key as an integer, and whether it is
+// one.
+func numberOf(n *html.Node, key string) (int, bool) {
+	v, ok := attrOf(n, key)
+	if !ok {
+		return 0, false
+	}
+	i, err := strconv.Atoi(strings.TrimSpace(v))
+	return i, err == nil
 }
 
 // mark returns a paragraph holding the mark r alone.

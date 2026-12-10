@@ -305,6 +305,23 @@ func TestNewsletterGolden(t *testing.T) {
 	}
 }
 
+// TestNewsletterTextImagesAndLists: in a newsletter's text, an image is
+// its alt text in brackets, or nothing without one, and each item of an
+// ordered list keeps its number, from the list's start.
+func TestNewsletterTextImagesAndLists(t *testing.T) {
+	v := newsletterValues(t)
+	v.Body = `<p><img src="https://e.org/h.png" alt="A heron at dawn"></p><p>Caption.<img src="https://e.org/x.png"></p>` +
+		`<ol><li>one</li><li>two</li></ol><ol start="3"><li>three</li></ol><ul><li>dot</li></ul>`
+	s, err := mailview.Newsletter(msg.English, mail.FormatText, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "High water\n\n[A heron at dawn]\n\nCaption.\n\n1. one\n2. two\n\n3. three\n\n- dot\n\n"
+	if !strings.HasPrefix(s.Text, want) {
+		t.Errorf("the text starts\n%q\nwant\n%q", s.Text, want)
+	}
+}
+
 // quoteMarksTitle, quoteMarksBody and quoteMarksPostal are a newsletter
 // whose lines start with ">" outside a blockquote, in its title, in code
 // and in a paragraph, then a blockquote, and a postal address line that

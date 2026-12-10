@@ -12,9 +12,11 @@ import (
 )
 
 // TestTextFormHTML: each link becomes its text and its address, or the
-// address alone when the text is the address or empty; a block a simple
-// converter does not know becomes a paragraph; a table cell ends in a
-// space; and a pre and a blockquote's ends become marks, each in a
+// address alone when the text is the address or empty; an image becomes
+// its alt text in brackets, or nothing without one; each item of an
+// ordered list becomes a line that starts with its number; a block a
+// simple converter does not know becomes a paragraph; a table cell ends
+// in a space; and a pre and a blockquote's ends become marks, each in a
 // paragraph of its own.
 func TestTextFormHTML(t *testing.T) {
 	for _, c := range []struct{ name, in, want string }{
@@ -31,6 +33,19 @@ func TestTextFormHTML(t *testing.T) {
 		{"pre", "<pre>x</pre>", "<p>\ufffc</p>"},
 		{"blockquote", "<blockquote><p>q</p></blockquote>", "<p>\ufff9</p><blockquote><p>q</p></blockquote><p>\ufffb</p>"},
 		{"marks in the text go", "<p>a\ufffcb\ufff9c&#xfffb;</p><!-- c -->", "<p>abc</p>"},
+		{"image", `<p><img src="https://e.org/h.png" alt=" A  heron "> at dawn</p>`, `<p>[A heron] at dawn</p>`},
+		{"image without alt", `<p><img src="https://e.org/h.png">x<img alt=" "></p>`, `<p>x</p>`},
+		{"image in a link", `<a href="https://e.org/a"><img alt="A heron"></a>`, `[A heron] (https://e.org/a)`},
+		{"ordered list", `<ol><li>a</li><li>b</li></ol>`, `<ol><br/>1. a<br/>2. b</ol>`},
+		{"ordered list from 3", `<ol start="3"><li>a</li><li>b</li></ol>`, `<ol><br/>3. a<br/>4. b</ol>`},
+		{"reversed list", `<ol reversed><li>a</li><li>b</li><li>c</li></ol>`, `<ol><br/>3. a<br/>2. b<br/>1. c</ol>`},
+		{"reversed list from 10", `<ol reversed start="10"><li>a</li><li>b</li></ol>`, `<ol><br/>10. a<br/>9. b</ol>`},
+		{"item with a value", `<ol><li>a</li><li value="7">b</li><li>c</li></ol>`, `<ol><br/>1. a<br/>7. b<br/>8. c</ol>`},
+		{"bad numbers", `<ol start="x"><li value="">a</li></ol>`, `<ol><br/>1. a</ol>`},
+		{
+			"nested lists", `<ol><li>a<ul><li>b</li></ul></li><li>c<ol><li>d</li></ol></li></ol>`,
+			`<ol><br/>1. a<ul><li>b</li></ul><br/>2. c<ol><br/>1. d</ol></ol>`,
+		},
 	} {
 		f, err := mail.TextFormOf(c.in)
 		if err != nil || f.HTML() != c.want {
