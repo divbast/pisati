@@ -1133,17 +1133,26 @@ func (p *Passkeys) proofOf(ctx context.Context, s Session, current Current, devi
 		if c == nil || !TakesPasskey(a) {
 			return nil, &Forbidden{}
 		}
-		parsed, err := parseAssertion(strings.NewReader(c.Response))
-		if err != nil {
-			return nil, err
-		}
-		return &passkeyProof{check: func(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account) (bool,
-			error,
-		) {
-			return p.current(ctx, q, ops, acct, c.Flow, parsed)
-		}}, nil
+		return p.passkeyProofOf(c)
 	}
 	return nil, fmt.Errorf("a current credential of the type %T is none that app.Passkeys knows, %s", current, bug)
+}
+
+// passkeyProofOf returns c, a passkey's assertion given as a credential,
+// as a proof its change's transaction checks against the step-up ceremony
+// c's flow names, whatever the account asks for otherwise: its caller
+// judges first whether the account takes a passkey there. An assertion
+// that is none is *Invalid of FieldPasskey with Malformed.
+func (p *Passkeys) passkeyProofOf(c *PasskeyCurrent) (proof, error) {
+	parsed, err := parseAssertion(strings.NewReader(c.Response))
+	if err != nil {
+		return nil, err
+	}
+	return &passkeyProof{check: func(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account) (bool,
+		error,
+	) {
+		return p.current(ctx, q, ops, acct, c.Flow, parsed)
+	}}, nil
 }
 
 // current checks parsed, an assertion given as the current credential of

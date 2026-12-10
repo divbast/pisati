@@ -1501,3 +1501,24 @@ func TestMailTextApproved(t *testing.T) {
 		t.Errorf("MailNewsletterWhy's value = %q, want the blog's address %q", why.Value, blogURL)
 	}
 }
+
+// TestAddressEventTextsApproved: the new security events and the
+// address-changed notice, in the approved words.
+func TestAddressEventTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	at := time.Date(2026, 11, 26, 14, 5, 59, 0, time.FixedZone("AEDT", 11*60*60))
+	for name, c := range map[string]struct{ got, want string }{
+		"NoticeAddressChanged": {msg.NoticeAddressChanged(en, at), "Your email address changed on 26 November 2026, 03:05 UTC. If this wasn't you, sign out everywhere else, then contact the site's admin."},
+		"EventAddressAdded":    {msg.EventAddressAdded(en), "Email address added"},
+		"EventAddressChanged":  {msg.EventAddressChanged(en), "Email address changed"},
+		"EventAddressRemoved":  {msg.EventAddressRemoved(en), "Email address removed"},
+		"EventAddressReported": {msg.EventAddressReported(en), "Email change reported as not yours, and undone"},
+		"EventPasswordReset":   {msg.EventPasswordReset(en), "Password reset with an emailed link"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}

@@ -240,6 +240,30 @@ func (q *Queries) DeleteResetToken(ctx context.Context, userID int64) (int64, er
 	return result.RowsAffected()
 }
 
+const endAddressChange = `-- name: EndAddressChange :execrows
+UPDATE address_changes
+SET confirmed_at = coalesce(confirmed_at, ?1), confirm_token = NULL, report_token = NULL
+WHERE id = ?2 AND report_token IS NOT NULL
+`
+
+type EndAddressChangeParams struct {
+	EndedAt sql.NullInt64
+	ID      int64
+}
+
+// EndAddressChange ends the change id, which its report link reported:
+// one that waited no longer waits, as if confirmed at ended_at, and
+// neither of its links works any more. The row stays, as the messages to
+// the admins about it name it. It returns how many rows it changed: 0
+// once its report link no longer works, so a report counts once.
+func (q *Queries) EndAddressChange(ctx context.Context, arg EndAddressChangeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, endAddressChange, arg.EndedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertAddressChange = `-- name: InsertAddressChange :one
 INSERT INTO address_changes (public_id, user_id, kind, new_address, new_lookup, old_address, created_at, confirm_by,
     report_by, confirmed_at)
@@ -367,12 +391,13 @@ func (q *Queries) PendingAddressChange(ctx context.Context, userID int64) (Pendi
 const privilegedWithAddress = `-- name: PrivilegedWithAddress :many
 SELECT u.id FROM users AS u
 JOIN account_addresses AS a ON a.user_id = u.id
-WHERE u.role IN ('owner', 'admin') AND u.id <> ?1
+WHERE u.role IN ('owner', 'admin') AND u.state = 'active' AND u.id <> ?1
 ORDER BY u.id
 `
 
-// PrivilegedWithAddress returns each owner and admin with a confirmed
-// address, but the account except_id, in the order of their IDs.
+// PrivilegedWithAddress returns each active owner and admin with a
+// confirmed address, but the account except_id, in the order of their
+// IDs.
 func (q *Queries) PrivilegedWithAddress(ctx context.Context, exceptID int64) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, privilegedWithAddress, exceptID)
 	if err != nil {

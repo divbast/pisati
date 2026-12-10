@@ -1331,3 +1331,14 @@ func (english) mailAdminFooter(site string) string {
 	return "—\nThis is a service message from the admins of " + site + " to every account with an email " +
 		"address. It is not marketing, and you can't turn it off while you have an address here."
 }
+
+func (english) noticeAddressChanged(date string) string {
+	return "Your email address changed on " + date +
+		". If this wasn't you, sign out everywhere else, then contact the site's admin."
+}
+
+func (english) eventAddressAdded() string    { return "Email address added" }
+func (english) eventAddressChanged() string  { return "Email address changed" }
+func (english) eventAddressRemoved() string  { return "Email address removed" }
+func (english) eventAddressReported() string { return "Email change reported as not yours, and undone" }
+func (english) eventPasswordReset() string   { return "Password reset with an emailed link" }

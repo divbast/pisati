@@ -99,6 +99,21 @@ const (
 	// EventShareWithdrawn is a share link withdrawn, as EventShareMade
 	// names no post.
 	EventShareWithdrawn
+	// EventAddressAdded is an email address confirmed for an account that
+	// had none.
+	EventAddressAdded
+	// EventAddressChanged is a new email address confirmed in place of
+	// the account's old one.
+	EventAddressChanged
+	// EventAddressRemoved is the account's email address removed.
+	EventAddressRemoved
+	// EventAddressReported is a change of the account's email address
+	// reported as not the account's own, by the link sent to its old
+	// address, and undone.
+	EventAddressReported
+	// EventPasswordReset is the password replaced through a reset link
+	// sent by email.
+	EventPasswordReset
 )
 
 // String returns k as the database spells it, as in method-added; "" for
@@ -151,23 +166,37 @@ func (k EventKind) String() string {
 		return "share-made"
 	case EventShareWithdrawn:
 		return "share-withdrawn"
+	case EventAddressAdded:
+		return "address-added"
+	case EventAddressChanged:
+		return "address-changed"
+	case EventAddressRemoved:
+		return "address-removed"
+	case EventAddressReported:
+		return "address-reported"
+	case EventPasswordReset:
+		return "password-reset"
 	}
 	return ""
 }
 
 // Notice returns the notice an event of kind k raises, and false for a
-// kind that raises none: a change to the account's sign-in methods raises
-// NoticeMethodChanged, and a sign-in with a recovery code NoticeRecovery.
+// kind that raises none: a change to the account's sign-in methods, a
+// reset of its password by email among them, raises NoticeMethodChanged, a
+// sign-in with a recovery code NoticeRecovery, and a change of its email
+// address NoticeAddressChanged.
 func (k EventKind) Notice() (NoticeKind, bool) {
 	switch k {
 	case EventMethodAdded, EventMethodRemoved, EventPasswordChanged, EventRecoveryCodesMade, EventProviderLinked,
-		EventProviderUnlinked, EventReset, EventRecoveryCompleted:
+		EventProviderUnlinked, EventReset, EventRecoveryCompleted, EventPasswordReset:
 		return NoticeMethodChanged, true
 	case EventRecoveryCodeUsed:
 		return NoticeRecovery, true
+	case EventAddressAdded, EventAddressChanged, EventAddressRemoved:
+		return NoticeAddressChanged, true
 	case EventAccountCreated, EventSignedIn, EventSessionRevoked, EventOtherSessionsRevoked, EventSignedOutEverywhere,
 		EventExported, EventRoleChanged, EventDisabled, EventEnabled, EventBecameOwner, EventGaveOwnership,
-		EventApproved, EventShareMade, EventShareWithdrawn:
+		EventApproved, EventShareMade, EventShareWithdrawn, EventAddressReported:
 	}
 	return 0, false
 }
@@ -189,6 +218,9 @@ const (
 	// NoticeNewBrowser says the account signed in from a browser it had not
 	// signed in from before, which it names.
 	NoticeNewBrowser
+	// NoticeAddressChanged says the account's email address was added,
+	// changed or removed.
+	NoticeAddressChanged
 )
 
 // String returns n as the database spells it, as in method-changed; ""
@@ -204,6 +236,8 @@ func (n NoticeKind) String() string {
 		return "second-step-failed"
 	case NoticeNewBrowser:
 		return "new-browser"
+	case NoticeAddressChanged:
+		return "address-changed"
 	}
 	return ""
 }
@@ -214,7 +248,7 @@ func (n NoticeKind) namesAgent() bool {
 	switch n {
 	case NoticeSecondStepFailed, NoticeNewBrowser:
 		return true
-	case NoticeMethodChanged, NoticeRecovery:
+	case NoticeMethodChanged, NoticeRecovery, NoticeAddressChanged:
 	}
 	return false
 }

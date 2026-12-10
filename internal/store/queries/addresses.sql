@@ -22,11 +22,12 @@ ON CONFLICT (user_id) DO UPDATE SET
 DELETE FROM account_addresses WHERE user_id = ?;
 
 -- name: PrivilegedWithAddress :many
--- PrivilegedWithAddress returns each owner and admin with a confirmed
--- address, but the account except_id, in the order of their IDs.
+-- PrivilegedWithAddress returns each active owner and admin with a
+-- confirmed address, but the account except_id, in the order of their
+-- IDs.
 SELECT u.id FROM users AS u
 JOIN account_addresses AS a ON a.user_id = u.id
-WHERE u.role IN ('owner', 'admin') AND u.id <> sqlc.arg(except_id)
+WHERE u.role IN ('owner', 'admin') AND u.state = 'active' AND u.id <> sqlc.arg(except_id)
 ORDER BY u.id;
 
 -- name: MailableAccountsAfter :many
@@ -109,6 +110,16 @@ FROM address_changes WHERE report_token = ?;
 -- still waits, and returns how many rows it changed.
 UPDATE address_changes SET confirmed_at = sqlc.arg(confirmed_at), confirm_token = NULL
 WHERE id = sqlc.arg(id) AND confirmed_at IS NULL;
+
+-- name: EndAddressChange :execrows
+-- EndAddressChange ends the change id, which its report link reported:
+-- one that waited no longer waits, as if confirmed at ended_at, and
+-- neither of its links works any more. The row stays, as the messages to
+-- the admins about it name it. It returns how many rows it changed: 0
+-- once its report link no longer works, so a report counts once.
+UPDATE address_changes
+SET confirmed_at = coalesce(confirmed_at, sqlc.arg(ended_at)), confirm_token = NULL, report_token = NULL
+WHERE id = sqlc.arg(id) AND report_token IS NOT NULL;
 
 -- name: DeleteAddressChange :execrows
 -- DeleteAddressChange deletes the change id, and returns how many rows it

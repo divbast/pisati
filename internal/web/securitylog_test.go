@@ -212,6 +212,11 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		operator("approved", "", "Application approved"),
 		you("share-made", "", "", "", "Share link made for a draft"),
 		you("share-withdrawn", "", "", "", "Share link withdrawn"),
+		you("address-added", "", "", "", "Email address added"),
+		you("address-changed", "", "", "", "Email address changed"),
+		you("address-removed", "", "", "", "Email address removed"),
+		you("address-reported", "", "", "", "Email change reported as not yours, and undone"),
+		you("password-reset", "", "", "", "Password reset with an emailed link"),
 	}
 	from := at.Add(time.Minute)
 	p.storeEvents(vic, from, events)

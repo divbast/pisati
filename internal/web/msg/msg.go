@@ -2023,3 +2023,25 @@ func MailNewsletterFooter(l Lang, blog, blogURL, unsubscribeURL, postal string) 
 // MailAdminFooter ends a message the admins of the site named site send
 // to every account: a rule, then what the message is.
 func MailAdminFooter(l Lang, site string) string { return l.text().mailAdminFooter(site) }
+
+// NoticeAddressChanged tells every session of an account that its email
+// address was added, changed or removed at at.
+func NoticeAddressChanged(l Lang, at time.Time) string {
+	return l.text().noticeAddressChanged(DateTime(l, at))
+}
+
+// EventAddressAdded tells of an email address added to the account.
+func EventAddressAdded(l Lang) string { return l.text().eventAddressAdded() }
+
+// EventAddressChanged tells of the account's email address changed.
+func EventAddressChanged(l Lang) string { return l.text().eventAddressChanged() }
+
+// EventAddressRemoved tells of the account's email address removed.
+func EventAddressRemoved(l Lang) string { return l.text().eventAddressRemoved() }
+
+// EventAddressReported tells of a change of the account's email address
+// reported as not its own, and undone.
+func EventAddressReported(l Lang) string { return l.text().eventAddressReported() }
+
+// EventPasswordReset tells of the password reset with an emailed link.
+func EventPasswordReset(l Lang) string { return l.text().eventPasswordReset() }
