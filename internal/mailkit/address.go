@@ -58,8 +58,9 @@ const (
 	// ReasonTooLong is an address over MaxAddressBytes, in the case given or
 	// as the Fold writes it.
 	ReasonTooLong
-	// ReasonDomain is a domain IDNA refuses, or one without a dot, with an
-	// empty label or with a label over 63 bytes.
+	// ReasonDomain is a domain IDNA refuses, as given or in the ASCII form
+	// it writes for it, or one without a dot, with an empty label or with
+	// a label over 63 bytes.
 	ReasonDomain
 	// ReasonIPLiteral is an address whose domain is an IP address in
 	// square brackets, as in a@[192.0.2.1].
@@ -124,7 +125,8 @@ type Address struct {
 // mail to such an address needs SMTPUTF8 (see [Address.ASCII]). It writes
 // the domain in ASCII with IDNA's lookup profile, which also refuses a
 // label that starts or ends with a hyphen and any character other than a
-// letter, a digit or a hyphen. It refuses a local part over MaxLocalBytes
+// letter, a digit or a hyphen, and a domain whose ASCII form IDNA refuses
+// when it reads it back. It refuses a local part over MaxLocalBytes
 // and a whole address over MaxAddressBytes, in the case given or as the
 // Fold writes it, so that the Fold of every address it keeps
 // parses too; and it refuses a domain without a dot, with an empty label
@@ -164,7 +166,12 @@ func ParseAddress(s string) (Address, error) {
 		return Address{}, refuse(ReasonDomain)
 	}
 	ascii = strings.ToLower(ascii)
-	if !hostName(ascii) {
+	// IDNA checks the bidi rule on the labels as given, before it maps
+	// them, so the alef symbol, a left-to-right letter, passes beside a
+	// label that starts with a digit, though the A-label it maps to, the
+	// Hebrew alef, does not. Reading the ASCII back keeps only a domain
+	// whose String parses too.
+	if again, err := idna.Lookup.ToASCII(ascii); err != nil || again != ascii || !hostName(ascii) {
 		return Address{}, refuse(ReasonDomain)
 	}
 	if localBytes+1+len(ascii) > MaxAddressBytes {

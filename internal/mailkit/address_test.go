@@ -53,6 +53,9 @@ func TestParseAddressTable(t *testing.T) {
 		// NFC keeps a ligature: only a compatibility normalisation would
 		// split it into f and i.
 		{"fi ligature", "\ufb01@x.org", "\ufb01@x.org", "\ufb01@x.org", "x.org", false},
+		// IDNA maps the alef symbol, a left-to-right letter, to the Hebrew
+		// alef, a right-to-left one.
+		{"alef symbol in the domain", "a@\u2135.org", "a@xn--4db.org", "a@xn--4db.org", "xn--4db.org", true},
 	}
 	for _, c := range kept {
 		a, err := mailkit.ParseAddress(c.in)
@@ -105,6 +108,11 @@ func TestParseAddressTable(t *testing.T) {
 		{"a@x_y.org", mailkit.ReasonDomain},
 		{"a@" + strings.Repeat("d", 64) + ".org", mailkit.ReasonDomain},
 		{"a@xn--a.org", mailkit.ReasonDomain},
+		// IDNA's lookup accepts the alef symbol beside a label that starts
+		// with a digit, but refuses the A-label it writes for it, xn--4db.0,
+		// under the bidi rule (fuzz seed beb3aaf296549d45).
+		{"0@\u2135.0", mailkit.ReasonDomain},
+		{"0@xn--4db.0", mailkit.ReasonDomain},
 		{"a@[127.0.0.1]", mailkit.ReasonIPLiteral},
 		{"a@[IPv6:::1]", mailkit.ReasonIPLiteral},
 		{"a@b.org\r\nBcc: c@d.org", mailkit.ReasonSyntax},
