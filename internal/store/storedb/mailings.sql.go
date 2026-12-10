@@ -650,6 +650,26 @@ func (q *Queries) PostMailSkip(ctx context.Context, id int64) (int64, error) {
 	return mail_skip, err
 }
 
+const retryChunkRecipients = `-- name: RetryChunkRecipients :execrows
+UPDATE mailing_recipients SET tries = tries + 1 WHERE mailing_id = ? AND chunk = ?
+`
+
+type RetryChunkRecipientsParams struct {
+	MailingID int64
+	Chunk     int64
+}
+
+// RetryChunkRecipients counts one more try of every recipient left in the
+// chunk chunk of the mailing mailing_id, which waits for mail to be on
+// again, and returns how many rows it changed.
+func (q *Queries) RetryChunkRecipients(ctx context.Context, arg RetryChunkRecipientsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryChunkRecipients, arg.MailingID, arg.Chunk)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const retryMailingRecipient = `-- name: RetryMailingRecipient :execrows
 UPDATE mailing_recipients SET tries = tries + 1 WHERE id = ?
 `

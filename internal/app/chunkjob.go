@@ -84,8 +84,9 @@ type ChunkDeps struct {
 // limit on tries never ends a chunk before it. A run that has sent for
 // chunkBudget closes its connection and snoozes for chunkPause. The run
 // that settles a mailing's last recipient ends the mailing in its final
-// state. With mail off a chunk sends nothing, and snoozes until mail is
-// on again or its cut-off.
+// state. With mail off a chunk sends nothing, counts a try of each of its
+// recipients, and snoozes as above, until mail is on again or its
+// cut-off.
 //
 // The chunk of an admin message sends each account left in it the one
 // message the mailing stored, to the account's confirmed address as it is
@@ -175,9 +176,16 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 	}
 	r := &chunkRun{w: w, m: m}
 	if !w.d.Mail.On {
+		// Each run with mail off counts a try, so that the chunk backs off
+		// as one the relay keeps failing would.
+		if _, err := q.RetryChunkRecipients(ctx, storedb.RetryChunkRecipientsParams{
+			MailingID: m.ID, Chunk: int64(job.Args.Chunk),
+		}); err != nil {
+			return fmt.Errorf("a chunk's recipients' tries cannot be counted in the database: %w", err)
+		}
 		r.left = int64(len(rows))
 		for _, row := range rows {
-			r.tries = max(r.tries, row.Tries)
+			r.tries = max(r.tries, row.Tries+1)
 		}
 		return r.after(ctx)
 	}

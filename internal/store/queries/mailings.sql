@@ -118,6 +118,12 @@ DELETE FROM mailing_recipients WHERE mailing_id = ? AND chunk = ?;
 -- changed.
 UPDATE mailing_recipients SET tries = tries + 1 WHERE id = ?;
 
+-- name: RetryChunkRecipients :execrows
+-- RetryChunkRecipients counts one more try of every recipient left in the
+-- chunk chunk of the mailing mailing_id, which waits for mail to be on
+-- again, and returns how many rows it changed.
+UPDATE mailing_recipients SET tries = tries + 1 WHERE mailing_id = ? AND chunk = ?;
+
 -- name: DeleteMailingRecipients :execrows
 -- DeleteMailingRecipients deletes every recipient left of the mailing
 -- mailing_id, and returns how many it deleted.
