@@ -156,3 +156,46 @@ func TestDeletedPostLeavesNoOutboxBytes(t *testing.T) {
 		}
 	}
 }
+
+// subscriberMarker stands for a subscriber's sealed address in
+// TestDeletedSubscriberLeavesNoBytes, found nowhere else in the database.
+const subscriberMarker = "Vbqzxkwjhyp sealed address of one subscriber"
+
+// TestDeletedSubscriberLeavesNoBytes: once a subscriber is deleted, as
+// unsubscribing deletes one, neither its sealed address nor its keyed
+// hash is in any byte of the database file, its write-ahead log or a
+// backup made afterwards.
+func TestDeletedSubscriberLeavesNoBytes(t *testing.T) {
+	path := dbPath(t)
+	s := migratedStore(t, path)
+	address := []byte(subscriberMarker)
+	lookup := bytes.Repeat([]byte("Lk"), 16)
+	exec(t, s, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	before := diskBytes(t, path)
+	for _, n := range [][]byte{address, lookup} {
+		if bytes.Contains(before, n) {
+			t.Fatalf("the database holds %q before the subscriber is written, so the test proves nothing", n)
+		}
+	}
+
+	addAuthor(t, s, 1, 1, "public")
+	mustInsert(t, s, "subscribers", row{
+		"id": 1, "public_id": "s1", "blog_id": 1, "address": address, "lookup": lookup, "created_at": 1,
+		"confirmed_at": 2, "nonce": bytes.Repeat([]byte{7}, 16),
+	})
+	exec(t, s, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	if disk := diskBytes(t, path); !bytes.Contains(disk, address) || !bytes.Contains(disk, lookup) {
+		t.Fatal("the subscriber is not in the database file before it is deleted, so the test proves nothing")
+	}
+
+	exec(t, s, `DELETE FROM subscribers WHERE id = 1`)
+	exec(t, s, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	for where, b := range map[string][]byte{"the database file": diskBytes(t, path), "a backup": backupBytes(t, s)} {
+		if bytes.Contains(b, address) {
+			t.Errorf("%s holds the subscriber's address once it is deleted", where)
+		}
+		if bytes.Contains(b, lookup) {
+			t.Errorf("%s holds the subscriber's keyed hash once it is deleted", where)
+		}
+	}
+}

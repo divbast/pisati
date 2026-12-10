@@ -42,7 +42,7 @@ ORDER BY id;
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal
 FROM blogs
 WHERE public_id = sqlc.arg(public_id) AND user_id = sqlc.arg(user_id);
 
@@ -51,7 +51,7 @@ WHERE public_id = sqlc.arg(public_id) AND user_id = sqlc.arg(user_id);
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal
 FROM blogs
 WHERE id = ?;
 

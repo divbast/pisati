@@ -8,6 +8,36 @@ import (
 	"database/sql"
 )
 
+type AccountAddress struct {
+	UserID      int64
+	Address     []byte
+	Lookup      []byte
+	ConfirmedAt int64
+}
+
+type AddressChange struct {
+	ID           int64
+	PublicID     string
+	UserID       int64
+	Kind         string
+	NewAddress   []byte
+	NewLookup    []byte
+	OldAddress   []byte
+	ConfirmToken []byte
+	ReportToken  []byte
+	CreatedAt    int64
+	ConfirmBy    int64
+	ReportBy     int64
+	ConfirmedAt  sql.NullInt64
+}
+
+type AdminMessage struct {
+	ID        int64
+	Subject   string
+	Body      []byte
+	CreatedAt int64
+}
+
 type Blog struct {
 	ID                     int64
 	PublicID               string
@@ -40,6 +70,11 @@ type Blog struct {
 	CreatedAt              int64
 	FeedContent            string
 	ChangedAt              int64
+	MailOn                 int64
+	MailFormat             string
+	MailLength             string
+	MailHoldMinutes        int64
+	MailPostal             string
 }
 
 type BlogBlock struct {
@@ -59,6 +94,14 @@ type BlogCss struct {
 	RemoteFonts   int64
 	RewrittenRole string
 	UpdatedAt     int64
+}
+
+type BlogReplyTo struct {
+	BlogID      int64
+	Address     []byte
+	Token       []byte
+	ExpiresAt   sql.NullInt64
+	ConfirmedAt sql.NullInt64
 }
 
 type BlogTombstone struct {
@@ -151,6 +194,64 @@ type LocalActor struct {
 	MadeAt     int64
 	RotatedAt  sql.NullInt64
 	DepartedAt sql.NullInt64
+}
+
+type MailKey struct {
+	ID     int64
+	Sealed []byte
+}
+
+type MailOutbox struct {
+	ID           int64
+	Kind         string
+	UserID       sql.NullInt64
+	ChangeID     sql.NullInt64
+	SubscriberID sql.NullInt64
+	BlogID       sql.NullInt64
+	PostID       sql.NullInt64
+	NoticeID     sql.NullInt64
+	Detail       string
+	CreatedAt    int64
+	CutoffAt     int64
+	Tries        int64
+	NextAt       int64
+}
+
+type MailWindow struct {
+	Lookup      []byte
+	Purpose     string
+	Count       int64
+	WindowStart int64
+	LastAt      int64
+}
+
+type Mailing struct {
+	ID         int64
+	PublicID   string
+	Kind       string
+	PostID     sql.NullInt64
+	BlogID     sql.NullInt64
+	MessageID  sql.NullInt64
+	State      string
+	Reason     string
+	DueAt      int64
+	CutoffAt   int64
+	Subject    sql.NullString
+	Html       []byte
+	Text       []byte
+	Total      int64
+	Sent       int64
+	Refused    int64
+	Dropped    int64
+	FinishedAt sql.NullInt64
+}
+
+type MailingRecipient struct {
+	ID           int64
+	MailingID    int64
+	Chunk        int64
+	SubscriberID sql.NullInt64
+	UserID       sql.NullInt64
 }
 
 type NameFailure struct {
@@ -260,6 +361,7 @@ type Post struct {
 	ObjectNumber      int64
 	ObjectPublishedAt sql.NullInt64
 	CountsChangedAt   int64
+	MailSkip          int64
 }
 
 type PostMention struct {
@@ -321,6 +423,13 @@ type RemoteHost struct {
 	FailingDays   sql.NullInt64
 	LastFailedDay sql.NullInt64
 	DeliveredAt   sql.NullInt64
+}
+
+type ResetToken struct {
+	UserID    int64
+	Token     []byte
+	MadeAt    int64
+	ExpiresAt int64
 }
 
 type Revision struct {
@@ -443,6 +552,23 @@ type SiteSetting struct {
 	FederationMode    string
 	NodeinfoUsage     int64
 	FederatedMode     string
+	Subscriptions     int64
+}
+
+type Subscriber struct {
+	ID             int64
+	PublicID       string
+	BlogID         int64
+	UserID         sql.NullInt64
+	Address        []byte
+	Lookup         []byte
+	ConfirmToken   []byte
+	Nonce          []byte
+	CreatedAt      int64
+	ExpiresAt      sql.NullInt64
+	ConfirmedAt    sql.NullInt64
+	RefusalDays    int64
+	LastRefusalDay sql.NullInt64
 }
 
 type ThrottleKey struct {

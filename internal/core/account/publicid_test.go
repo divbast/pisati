@@ -86,6 +86,21 @@ func TestPublicID(t *testing.T) {
 	}
 }
 
+// TestPublicIDBytes: a PublicID gives back the 16 bytes it was made
+// from, and the zero PublicID 16 zero bytes, which NewPublicID refuses.
+func TestPublicIDBytes(t *testing.T) {
+	id, err := account.NewPublicID(counting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := id.Bytes(); got != counting {
+		t.Errorf("Bytes() = %x, want %x", got, counting)
+	}
+	if got := (account.PublicID{}).Bytes(); got != ([16]byte{}) {
+		t.Errorf("the zero PublicID's Bytes() = %x, want 16 zero bytes", got)
+	}
+}
+
 func TestNewPublicIDRefusesZeroBytes(t *testing.T) {
 	id, err := account.NewPublicID([16]byte{})
 	if !errors.Is(err, account.ErrInvalid) || id != (account.PublicID{}) {
