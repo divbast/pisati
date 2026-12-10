@@ -46,7 +46,11 @@ async function expectMailLooks(
   // The mail is a page of a host of its own, answered for here, on which
   // Pisati's policy does not hold, as it does not in a mail app; WebKit
   // loads no image through a route into a page set as content.
-  const html = (await mail.rendered(message)).replaceAll(site, "http://127.0.0.1:8080");
+  // Each link's token is new on each run, so a link shown as text, as
+  // the confirmation's is, shows one fixed token in its place.
+  const html = (await mail.rendered(message))
+    .replaceAll(site, "http://127.0.0.1:8080")
+    .replaceAll(/(\/_\/[a-z-]+\/)[\w-]{40,}/gu, `$1${"A".repeat(43)}`);
   await page.route(`${mailHost}/`, (route: Readonly<Route>) =>
     route.fulfill({ contentType: "text/html", body: html }),
   );
