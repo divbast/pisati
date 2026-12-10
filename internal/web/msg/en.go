@@ -1146,3 +1146,10 @@ func (english) boostsCount(n int, f plural.Form) string {
 }
 
 func (english) followContinue() string { return "Continue to your server" }
+
+func (english) mailRelayTestSubject() string { return "Pisati test message" }
+
+func (english) mailRelayTestBody(site string) string {
+	return "This message was sent by pisati mail test, to check that " + site +
+		" can send mail through its relay. You can delete it."
+}

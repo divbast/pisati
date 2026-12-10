@@ -1801,3 +1801,11 @@ func BoostsCount(l Lang, n int) string { return l.text().boostsCount(n, l.form(n
 // FollowContinue is the link to the reader's own server, where they
 // confirm the follow.
 func FollowContinue(l Lang) string { return l.text().followContinue() }
+
+// MailRelayTestSubject is the subject of the message pisati mail test
+// sends.
+func MailRelayTestSubject(l Lang) string { return l.text().mailRelayTestSubject() }
+
+// MailRelayTestBody is the text of the message pisati mail test sends,
+// naming site, the site whose relay it checks.
+func MailRelayTestBody(l Lang, site string) string { return l.text().mailRelayTestBody(site) }

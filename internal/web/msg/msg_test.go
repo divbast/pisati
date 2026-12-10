@@ -199,6 +199,7 @@ var messages = map[string]func(msg.Lang) string{
 	"FediverseOffSite":       msg.FediverseOffSite,
 	"FediverseOffVisibility": msg.FediverseOffVisibility,
 	"FediverseHidden":        msg.FediverseHidden,
+	"MailRelayTestSubject":   msg.MailRelayTestSubject,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -1323,6 +1324,25 @@ func TestTextIsTheApprovedTable(t *testing.T) {
 		"LikesCount(2)":          {msg.LikesCount(en, 2), "2 likes"},
 		"BoostsCount(1)":         {msg.BoostsCount(en, 1), "1 boost"},
 		"BoostsCount(3)":         {msg.BoostsCount(en, 3), "3 boosts"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestMailRelayTestTextApproved: the message pisati mail test sends, in
+// the approved words.
+func TestMailRelayTestTextApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"MailRelayTestSubject": {msg.MailRelayTestSubject(en), "Pisati test message"},
+		"MailRelayTestBody": {
+			msg.MailRelayTestBody(en, "Riverside"),
+			"This message was sent by pisati mail test, to check that Riverside can send mail through its relay. You can delete it.",
+		},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

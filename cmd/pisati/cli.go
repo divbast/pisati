@@ -86,6 +86,7 @@ type cli struct {
 	Signup     signupCmd     `cmd:"" help:"List the applications waiting for approval, and approve or decline them. pisati serve can keep running."`
 	Settings   settingsCmd   `cmd:"" help:"Show or change the site's settings: who may sign up, and who may make invites. pisati serve can keep running."`
 	Federation federationCmd `cmd:"" help:"Look after federation: block and allow servers, list them, show how federation stands, and give a blog or the site a new key. pisati serve can keep running."`
+	Mail       mailCmd       `cmd:"" help:"Check that Pisati can send mail through the relay the smtp section names."`
 	Health     healthCmd     `cmd:"" help:"Send GET /healthz to the running pisati serve, on server.internal_listen. Print nothing and exit 0 when it answers 200, which means that it runs and its database answers. Otherwise print why, and exit 1."`
 	Version    versionCmd    `cmd:"" help:"Print the version of Pisati."`
 }
