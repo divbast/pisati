@@ -31,8 +31,8 @@ RETURNING id;
 
 -- name: Mailing :one
 -- Mailing returns the mailing id: no row once it is gone.
-SELECT id, public_id, kind, post_id, blog_id, message_id, state, reason, due_at, cutoff_at, subject, html, text, total,
-    sent, refused, dropped, finished_at
+SELECT id, public_id, kind, post_id, blog_id, message_id, state, reason, due_at, cutoff_at, subject, html, text,
+    placeholder, total, sent, refused, dropped, finished_at
 FROM mailings WHERE id = ?;
 
 -- name: MailingOfPost :one
@@ -41,11 +41,12 @@ FROM mailings WHERE id = ?;
 SELECT id, state, reason, due_at, total, sent, refused, dropped, finished_at FROM mailings WHERE post_id = ?;
 
 -- name: StartMailing :execrows
--- StartMailing stores the mailing's subject and parts, rendered once, and
--- its count of recipients, and moves it from waiting to sending, dropped
--- past cutoff_at; it returns how many rows it changed.
+-- StartMailing stores the mailing's subject and parts, rendered once,
+-- with the placeholder each recipient's unsubscribe link replaces, and its
+-- count of recipients, and moves it from waiting to sending, dropped past
+-- cutoff_at; it returns how many rows it changed.
 UPDATE mailings SET state = 'sending', subject = sqlc.narg(subject), html = sqlc.narg(html), text = sqlc.narg(text),
-    total = sqlc.arg(total), cutoff_at = sqlc.arg(cutoff_at)
+    placeholder = sqlc.narg(placeholder), total = sqlc.arg(total), cutoff_at = sqlc.arg(cutoff_at)
 WHERE id = sqlc.arg(id) AND state = 'waiting';
 
 -- name: AddMailingTotal :exec
@@ -64,16 +65,16 @@ UPDATE mailings SET refused = refused + sqlc.arg(n) WHERE id = sqlc.arg(id);
 
 -- name: AddMailingDropped :exec
 -- AddMailingDropped counts n more messages of the mailing id dropped,
--- with the reason, when it has none yet.
-UPDATE mailings SET dropped = dropped + sqlc.arg(n), reason = CASE WHEN reason = '' THEN sqlc.arg(reason) ELSE reason END
-WHERE id = sqlc.arg(id);
+-- and stores reason as its reason, which the caller chooses from the one
+-- it has and the new drops'.
+UPDATE mailings SET dropped = dropped + sqlc.arg(n), reason = sqlc.arg(reason) WHERE id = sqlc.arg(id);
 
 -- name: FinishMailing :execrows
 -- FinishMailing ends the mailing id in state, sent, partly or dropped,
 -- with the reason, '' for none, at finished_at, and deletes its rendered
 -- parts; it returns how many rows it changed: 1, or 0 once it ended.
 UPDATE mailings SET state = sqlc.arg(state), reason = sqlc.arg(reason), finished_at = sqlc.arg(finished_at),
-    subject = NULL, html = NULL, text = NULL
+    subject = NULL, html = NULL, text = NULL, placeholder = NULL
 WHERE id = sqlc.arg(id) AND finished_at IS NULL;
 
 -- name: SetPostMailSkip :execrows
@@ -94,7 +95,7 @@ VALUES (sqlc.arg(mailing_id), sqlc.arg(chunk), sqlc.narg(subscriber_id), sqlc.na
 -- name: ChunkRecipients :many
 -- ChunkRecipients returns the recipients of the chunk chunk of the
 -- mailing mailing_id not yet settled, in the order they were stored.
-SELECT id, subscriber_id, user_id FROM mailing_recipients WHERE mailing_id = ? AND chunk = ? ORDER BY id;
+SELECT id, subscriber_id, user_id, tries FROM mailing_recipients WHERE mailing_id = ? AND chunk = ? ORDER BY id;
 
 -- name: DeleteMailingRecipient :execrows
 -- DeleteMailingRecipient deletes the recipient id, once its message is
@@ -105,6 +106,53 @@ DELETE FROM mailing_recipients WHERE id = ?;
 -- DeleteChunkRecipients deletes every recipient left in the chunk chunk
 -- of the mailing mailing_id, and returns how many it deleted.
 DELETE FROM mailing_recipients WHERE mailing_id = ? AND chunk = ?;
+
+-- name: RetryMailingRecipient :execrows
+-- RetryMailingRecipient counts one more try of the recipient id, which
+-- the relay refused for now or failed at, and returns how many rows it
+-- changed.
+UPDATE mailing_recipients SET tries = tries + 1 WHERE id = ?;
+
+-- name: DeleteMailingRecipients :execrows
+-- DeleteMailingRecipients deletes every recipient left of the mailing
+-- mailing_id, and returns how many it deleted.
+DELETE FROM mailing_recipients WHERE mailing_id = ?;
+
+-- name: NewslettersPastCutoff :many
+-- NewslettersPastCutoff returns the IDs of up to batch of the newsletters
+-- not yet ended whose cut-off is at or before now, the earliest first.
+SELECT id FROM mailings
+WHERE finished_at IS NULL AND cutoff_at <= sqlc.arg(now) AND kind = 'newsletter'
+ORDER BY cutoff_at
+LIMIT sqlc.arg(batch);
+
+-- name: NewsletterPost :one
+-- NewsletterPost returns the post id as its newsletter reads it: its
+-- kind, state, slug and writer's choice not to email it, and its public
+-- revision's title, HTML, excerpt, language and direction, each NULL when
+-- it has none; no row for a post that is gone.
+SELECT p.id, p.public_id, p.blog_id, p.kind, p.state, p.slug, p.mail_skip, r.title, r.html, r.excerpt_html, r.lang,
+    r.dir
+FROM posts AS p
+LEFT JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
+WHERE p.id = ?;
+
+-- name: NewsletterRecipientsAfter :many
+-- NewsletterRecipientsAfter returns up to limit of the confirmed
+-- subscribers of the blog blog_id confirmed after the one confirmed at
+-- confirmed_at with the ID id, the oldest first: a newsletter's
+-- recipients, a batch at a time. A member comes with the state of their
+-- account and whether it has a confirmed address; an address subscriber
+-- with NULL for both.
+SELECT s.id, s.confirmed_at, s.user_id, u.state AS member_state,
+    CAST(a.user_id IS NOT NULL AS INTEGER) AS member_has_address
+FROM subscribers AS s
+LEFT JOIN users AS u ON u.id = s.user_id
+LEFT JOIN account_addresses AS a ON a.user_id = s.user_id
+WHERE s.blog_id = sqlc.arg(blog_id) AND s.confirmed_at IS NOT NULL
+    AND (s.confirmed_at, s.id) > (sqlc.arg(confirmed_at), sqlc.arg(id))
+ORDER BY s.confirmed_at, s.id
+LIMIT sqlc.arg(limit);
 
 -- name: MailingRecipientsLeft :one
 -- MailingRecipientsLeft reports whether any recipient of the mailing

@@ -727,7 +727,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		{What: "keys of departed blogs with nothing left to send", Run: fed.SweepDepartedKeys},
 	}
 	mailSweeps, err := app.NewMailSweeps(app.MailSweepsDeps{
-		On: sendMail.opts.On, Store: st.db, Jobs: queue, Clock: h.Clock,
+		On: sendMail.opts.On, Store: st.db, Jobs: queue, Clock: h.Clock, Log: log,
 	})
 	if err != nil {
 		return nil, err

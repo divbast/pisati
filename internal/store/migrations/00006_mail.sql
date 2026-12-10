@@ -296,7 +296,9 @@ CREATE TABLE admin_messages (
 -- admin message. It waits until due_at, is sent, and ends sent, partly
 -- sent or dropped, with the reason when not all went; past cutoff_at what
 -- is left is dropped. Its subject and parts are rendered once, when it
--- starts sending. It keeps only counts of what went, never who got it.
+-- starts sending, with placeholder, made for it alone, where each
+-- recipient's unsubscribe link goes. It keeps only counts of what went,
+-- never who got it.
 CREATE TABLE mailings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     public_id TEXT NOT NULL UNIQUE,
@@ -313,6 +315,7 @@ CREATE TABLE mailings (
     subject TEXT,
     html BLOB,
     text BLOB,
+    placeholder TEXT,
     total INTEGER NOT NULL DEFAULT 0 CHECK (total >= 0),
     sent INTEGER NOT NULL DEFAULT 0 CHECK (sent >= 0),
     refused INTEGER NOT NULL DEFAULT 0 CHECK (refused >= 0),
@@ -327,15 +330,21 @@ CREATE TABLE mailings (
 CREATE INDEX mailings_by_blog ON mailings (blog_id);
 CREATE INDEX mailings_by_message ON mailings (message_id);
 
+-- For the sweep, which ends the mailings left unfinished past their
+-- cut-off.
+CREATE INDEX mailings_open ON mailings (cutoff_at) WHERE finished_at IS NULL;
+
 -- Who a mailing is still to reach, a chunk at a time: a subscriber of a
 -- newsletter, or an account of an admin message, each once. A row goes as
--- soon as the relay accepts or refuses its message.
+-- soon as the relay accepts or refuses its message; tries counts the
+-- relay's temporary refusals and failures while it waits.
 CREATE TABLE mailing_recipients (
     id INTEGER PRIMARY KEY,
     mailing_id INTEGER NOT NULL REFERENCES mailings (id) ON DELETE CASCADE,
     chunk INTEGER NOT NULL CHECK (chunk >= 0),
     subscriber_id INTEGER REFERENCES subscribers (id) ON DELETE CASCADE,
     user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
+    tries INTEGER NOT NULL DEFAULT 0 CHECK (tries >= 0),
     CHECK ((subscriber_id IS NULL) != (user_id IS NULL))
 ) STRICT;
 

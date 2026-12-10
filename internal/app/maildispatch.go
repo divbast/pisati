@@ -110,13 +110,18 @@ type BlogMail struct {
 	Palette mail.Palette
 }
 
-// MailText writes the words and looks of each message the dispatcher
-// sends: internal/mailview in Pisati, which sits above this package.
+// MailText writes the words and looks of each message the dispatcher and
+// the newsletters send: internal/mailview in Pisati, which sits above
+// this package.
 type MailText interface {
 	// Account returns the account message of kind k, from v.
 	Account(k mail.Kind, v AccountMail) (MailParts, error)
 	// Blog returns the blog confirmation of kind k, in format f, from v.
 	Blog(k mail.Kind, f mail.Format, v BlogMail) (MailParts, error)
+	// Newsletter returns the newsletter of a post, in the blog's format
+	// f, from v, written once for every subscriber, with a placeholder
+	// made from v's Unique where each one's unsubscribe link goes.
+	Newsletter(f mail.Format, v NewsletterMail) (Snapshot, error)
 }
 
 // DispatchDeps is what NewDispatchWorker builds a DispatchWorker from,
@@ -710,7 +715,7 @@ func (w *DispatchWorker) blogMessage(ctx context.Context, q *storedb.Queries, k 
 			})
 			return wrap(err, "a subscription's confirmation token")
 		}
-		if b.replyTo, err = w.replyTo(ctx, q, to.blog.ID); err != nil {
+		if b.replyTo, err = confirmedReplyTo(ctx, q, w.d.Keys, to.blog.ID); err != nil {
 			return builder{}, err
 		}
 	case mail.KindReplyToConfirm:
@@ -735,9 +740,9 @@ func (w *DispatchWorker) blogMessage(ctx context.Context, q *storedb.Queries, k 
 	return b, nil
 }
 
-// replyTo returns the blog's confirmed reply-to address, or the zero
-// Address for none.
-func (w *DispatchWorker) replyTo(ctx context.Context, q *storedb.Queries, blogID int64) (mailkit.Address, error) {
+// confirmedReplyTo returns, through q, the blog's confirmed reply-to
+// address, opened with keys, or the zero Address for none.
+func confirmedReplyTo(ctx context.Context, q *storedb.Queries, keys *crypto.Keyring, blogID int64) (mailkit.Address, error) {
 	rt, err := q.BlogReplyTo(ctx, blogID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return mailkit.Address{}, nil
@@ -748,7 +753,7 @@ func (w *DispatchWorker) replyTo(ctx context.Context, q *storedb.Queries, blogID
 	if !rt.ConfirmedAt.Valid {
 		return mailkit.Address{}, nil
 	}
-	plain, err := w.d.Keys.Open(rt.Address, ReplyToField().Assoc(blogID))
+	plain, err := keys.Open(rt.Address, ReplyToField().Assoc(blogID))
 	if err != nil {
 		return mailkit.Address{}, unbuildablef("a blog's reply-to address cannot be opened: %w", err)
 	}

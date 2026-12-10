@@ -1,0 +1,440 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"html"
+	"io"
+	"log/slog"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/riverqueue/river"
+
+	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/address"
+	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/jobs"
+	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/divbast/pisati/internal/store/storedb"
+)
+
+// NewsletterLife is how long after its hold ends a newsletter may still
+// go out: what is left unsent then is dropped, as late mail about a post
+// is worse than none.
+const NewsletterLife = 24 * time.Hour
+
+// NewsletterChunk is how many recipients one chunk of a mailing holds:
+// one connection to the relay, about a minute at the default rate.
+const NewsletterChunk = 50
+
+// recipientBatch is how many subscribers a snapshot reads at a time.
+const recipientBatch = 500
+
+// chunkBudget is how long a chunk sends before it closes its connection
+// and pauses for chunkPause, so that at a low rate it never meets the
+// jobs' time limit of 5 minutes.
+const (
+	chunkBudget = 4 * time.Minute
+	chunkPause  = time.Second
+)
+
+// unsubscribePath is the path of a newsletter's unsubscribe link,
+// followed by its token.
+const unsubscribePath = "/_/unsubscribe/"
+
+// What the operator's log is told of a newsletter that did not go to
+// everyone, and of a subscriber removed after its refusals.
+const (
+	newsletterNotSentMsg = "a newsletter was not sent"
+	subscriberRemovedMsg = "a subscriber was removed after refusals on 3 different days"
+)
+
+// MailingArgs are the arguments of the job that takes a newsletter's
+// snapshot when its hold ends, on the bulk mail queue: the mailing, by
+// its row's ID. It is queued once while one of it waits.
+type MailingArgs struct {
+	Mailing int64 `json:"mailing"`
+}
+
+// Kind returns mailing, the kind River runs MailingWorker for.
+func (MailingArgs) Kind() string { return "mailing" }
+
+// InsertOpts puts the job on the bulk mail queue.
+func (MailingArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: jobs.QueueBulk}
+}
+
+// WaitingOnce marks the job as queued once while one of it waits.
+func (MailingArgs) WaitingOnce() {}
+
+// ChunkArgs are the arguments of the job that sends one chunk of a
+// mailing, on the bulk mail queue: the mailing, by its row's ID, and the
+// chunk's number. It is queued once while one of it waits.
+type ChunkArgs struct {
+	Mailing int64 `json:"mailing"`
+	Chunk   int   `json:"chunk"`
+}
+
+// Kind returns mailing-chunk, the kind River runs ChunkWorker for.
+func (ChunkArgs) Kind() string { return "mailing-chunk" }
+
+// InsertOpts puts the job on the bulk mail queue.
+func (ChunkArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: jobs.QueueBulk}
+}
+
+// WaitingOnce marks the job as queued once while one of it waits.
+func (ChunkArgs) WaitingOnce() {}
+
+// mailingState is a mailing's state, as the database spells it.
+type mailingState string
+
+// The states of a mailing.
+const (
+	mailingWaiting mailingState = "waiting"
+	mailingSending mailingState = "sending"
+	mailingSent    mailingState = "sent"
+	mailingPartly  mailingState = "partly"
+	mailingDropped mailingState = "dropped"
+)
+
+// NewsletterMail are the values a newsletter shows, which MailText's
+// Newsletter writes once for every subscriber.
+type NewsletterMail struct {
+	// Title is the post's title, or "" for a post with none.
+	Title string
+	// Blog is the blog's title, and BlogURL its address.
+	Blog, BlogURL string
+	// PostURL is the post's address.
+	PostURL string
+	// Body is the post's mail form (mail.Content), or its excerpt
+	// (mail.Excerpt).
+	Body string
+	// Excerpt: Body is an excerpt, which a link to the post follows.
+	Excerpt bool
+	// Postal is the blog's postal address, or "".
+	Postal string
+	// Palette is the blog's colours, for HTML.
+	Palette mail.Palette
+	// Lang and Dir are the post's language and direction, or "".
+	Lang, Dir string
+	// Unique is 16 bytes from crypto/rand, read for this mailing alone,
+	// from which its unsubscribe placeholder is made.
+	Unique [16]byte
+}
+
+// Snapshot is a newsletter written once for every subscriber: its
+// subject, its HTML ("" for a blog that sends text alone) and its text
+// before it is flowed, each holding Placeholder where a subscriber's
+// unsubscribe link goes.
+type Snapshot struct {
+	Subject, HTML, Text, Placeholder string
+}
+
+// For returns the parts of s for the subscriber whose unsubscribe link
+// is unsubscribeURL: every Placeholder, and nothing else, replaced with
+// it, escaped in the HTML, then the text flowed. A Snapshot with no
+// placeholder gives its parts with nothing replaced.
+func (s Snapshot) For(unsubscribeURL string) MailParts {
+	text, doc := s.Text, s.HTML
+	if s.Placeholder != "" {
+		text = strings.ReplaceAll(text, s.Placeholder, unsubscribeURL)
+		doc = strings.ReplaceAll(doc, s.Placeholder, html.EscapeString(unsubscribeURL))
+	}
+	return MailParts{Subject: s.Subject, Flowed: mailkit.EncodeFlowed(text, mailkit.FlowedWidth), HTML: doc}
+}
+
+// dropRank is how much a reason for drops weighs when a mailing names one
+// reason for all of them: the relay failing first, then addresses it
+// could not take, then subscribers by address a members-only site leaves
+// out. Any other reason, and none, weighs nothing.
+func dropRank(r mail.DropReason) int {
+	switch r {
+	case mail.DropRelayFailing:
+		return 3
+	case mail.DropNoSMTPUTF8:
+		return 2
+	case mail.DropSiteOff:
+		return 1
+	case mail.DropMailOff, mail.DropBlogOff, mail.DropNotPublic, mail.DropWriterOff, mail.DropSkipped:
+	}
+	return 0
+}
+
+// worseDrop returns whichever of a and b weighs more by dropRank, a when
+// they weigh the same.
+func worseDrop(a, b mail.DropReason) mail.DropReason {
+	if dropRank(b) > dropRank(a) {
+		return b
+	}
+	return a
+}
+
+// finalState returns the state a mailing ends in, with its reason: sent
+// when nothing was dropped; partly when some went and some were dropped;
+// dropped when none went. reason is the weightiest reason of its drops.
+func finalState(sent, dropped int64, reason mail.DropReason) (mailingState, mail.DropReason) {
+	switch {
+	case dropped == 0:
+		return mailingSent, 0
+	case sent > 0:
+		return mailingPartly, reason
+	default:
+		return mailingDropped, reason
+	}
+}
+
+// dropIn counts, through q, n more recipients of the mailing m dropped
+// for reason, 0 for a drop that gives none, keeping the weightiest
+// reason as the mailing's.
+func dropIn(ctx context.Context, q *storedb.Queries, m int64, n int64, reason mail.DropReason) error {
+	if n == 0 {
+		return nil
+	}
+	row, err := q.Mailing(ctx, m)
+	if err != nil {
+		return fmt.Errorf("a mailing cannot be read from the database: %w", err)
+	}
+	had, _ := mail.ParseDropReason(row.Reason)
+	if err := q.AddMailingDropped(ctx, storedb.AddMailingDroppedParams{
+		ID: m, N: n, Reason: worseDrop(had, reason).String(),
+	}); err != nil {
+		return fmt.Errorf("a mailing's drops cannot be counted in the database: %w", err)
+	}
+	return nil
+}
+
+// mailingEnd is how a mailing ended, for the operator's log: the public
+// ID of its post, its state and its reason. The zero mailingEnd is a
+// mailing that has not ended.
+type mailingEnd struct {
+	post   string
+	state  mailingState
+	reason mail.DropReason
+}
+
+// endMailing ends, through q, the mailing m at now in state, for reason,
+// and returns how it ended; the zero mailingEnd when it had ended before.
+func endMailing(ctx context.Context, q *storedb.Queries, m storedb.Mailing, state mailingState,
+	reason mail.DropReason, now time.Time,
+) (mailingEnd, error) {
+	n, err := q.FinishMailing(ctx, storedb.FinishMailingParams{
+		ID: m.ID, State: string(state), Reason: reason.String(), FinishedAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
+	})
+	if err != nil {
+		return mailingEnd{}, fmt.Errorf("a mailing cannot be ended in the database: %w", err)
+	}
+	if n == 0 {
+		return mailingEnd{}, nil
+	}
+	end := mailingEnd{state: state, reason: reason}
+	if m.PostID.Valid {
+		p, err := q.NewsletterPost(ctx, m.PostID.Int64)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return mailingEnd{}, fmt.Errorf("a newsletter's post cannot be read from the database: %w", err)
+		}
+		end.post = p.PublicID
+	}
+	return end, nil
+}
+
+// endIfSettled ends, through q, the mailing id at now once none of its
+// recipients is left, in its final state (finalState), and returns how it
+// ended; the zero mailingEnd while some are left, or once it had ended.
+func endIfSettled(ctx context.Context, q *storedb.Queries, id int64, now time.Time) (mailingEnd, error) {
+	left, err := q.MailingRecipientsLeft(ctx, id)
+	if err != nil {
+		return mailingEnd{}, fmt.Errorf("a mailing's recipients cannot be read from the database: %w", err)
+	}
+	if left {
+		return mailingEnd{}, nil
+	}
+	m, err := q.Mailing(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return mailingEnd{}, nil
+	}
+	if err != nil {
+		return mailingEnd{}, fmt.Errorf("a mailing cannot be read from the database: %w", err)
+	}
+	if m.FinishedAt.Valid {
+		return mailingEnd{}, nil
+	}
+	had, _ := mail.ParseDropReason(m.Reason)
+	state, reason := finalState(m.Sent, m.Dropped, had)
+	return endMailing(ctx, q, m, state, reason, now)
+}
+
+// dropPastCutoff deletes, through q, every recipient left of the mailing
+// id, counting them dropped as the relay failing, and ends it: dropped
+// for relay-failing when it never started sending, else in its final
+// state. It returns how it ended, and how many recipients it deleted.
+func dropPastCutoff(ctx context.Context, q *storedb.Queries, id int64, now time.Time) (mailingEnd, int64, error) {
+	m, err := q.Mailing(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return mailingEnd{}, 0, nil
+	}
+	if err != nil {
+		return mailingEnd{}, 0, fmt.Errorf("a mailing cannot be read from the database: %w", err)
+	}
+	if m.FinishedAt.Valid {
+		return mailingEnd{}, 0, nil
+	}
+	if m.State == string(mailingWaiting) {
+		end, err := endMailing(ctx, q, m, mailingDropped, mail.DropRelayFailing, now)
+		return end, 0, err
+	}
+	n, err := q.DeleteMailingRecipients(ctx, id)
+	if err != nil {
+		return mailingEnd{}, 0, fmt.Errorf("a mailing's recipients cannot be deleted from the database: %w", err)
+	}
+	if err := dropIn(ctx, q, id, n, mail.DropRelayFailing); err != nil {
+		return mailingEnd{}, 0, err
+	}
+	end, err := endIfSettled(ctx, q, id, now)
+	return end, n, err
+}
+
+// logEnd tells log of a newsletter that ended without going to everyone:
+// one that ended dropped or partly.
+func logEnd(ctx context.Context, log *slog.Logger, end mailingEnd) {
+	if end.state == mailingDropped || end.state == mailingPartly {
+		log.InfoContext(ctx, newsletterNotSentMsg, "post", end.post, "reason", end.reason.String())
+	}
+}
+
+// newsletterFacts are a post and its blog as a newsletter reads them at
+// one moment: the post and its public revision, the blog, its newsletter
+// settings, and the state of its owner's account.
+type newsletterFacts struct {
+	post     storedb.NewsletterPostRow
+	blog     storedb.Blog
+	settings mail.Settings
+	vis      blog.Visibility
+	writer   account.State
+}
+
+// readNewsletterFacts reads, through q, the post id and its blog as its
+// newsletter reads them, and true; or false when the post, its blog or
+// its owner is gone.
+func readNewsletterFacts(ctx context.Context, q *storedb.Queries, id int64) (newsletterFacts, bool, error) {
+	p, err := q.NewsletterPost(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return newsletterFacts{}, false, nil
+	}
+	if err != nil {
+		return newsletterFacts{}, false, fmt.Errorf("a newsletter's post cannot be read from the database: %w", err)
+	}
+	r, ok, err := blogOwner(ctx, q, p.BlogID)
+	if err != nil || !ok {
+		return newsletterFacts{}, false, err
+	}
+	settings, err := mailSettingsOf(r.blog)
+	if err != nil {
+		return newsletterFacts{}, false, err
+	}
+	vis, ok := blog.ParseVisibility(r.blog.Visibility)
+	if !ok {
+		return newsletterFacts{}, false, errors.New("a blog in the database has a visibility that is not one, " + bug)
+	}
+	return newsletterFacts{post: p, blog: r.blog, settings: settings, vis: vis, writer: r.state}, true, nil
+}
+
+// gate returns what decides, under set, the site's settings, and with
+// mail on or off, whether f's newsletter goes.
+func (f newsletterFacts) gate(set site.Settings, on bool) mail.Gate {
+	return mail.Gate{
+		Relay: on, Site: set.Subscriptions, MembersOnly: set.MembersOnly == site.On, Blog: f.settings,
+		Visibility: f.vis, Writer: f.writer,
+	}
+}
+
+// postFacts returns what the newsletter rules read of f's post now: it is
+// public when it is a published post with a public revision.
+func (f newsletterFacts) postFacts() mail.PostFacts {
+	kind, _ := post.ParseKind(f.post.Kind)
+	return mail.PostFacts{
+		Kind:   kind,
+		Public: kind == post.KindPost && f.post.State == post.StateName(post.Published{}) && f.post.Html.Valid,
+		Skip:   f.post.MailSkip == 1,
+	}
+}
+
+// newsletterBuilder writes a post's newsletter: with Text, under the
+// site's address base and mode, reading the placeholder's bytes from
+// rand.
+type newsletterBuilder struct {
+	text MailText
+	base config.BaseURL
+	mode site.Mode
+	rand io.Reader
+}
+
+// snapshot returns the newsletter of f's post, as the blog's settings
+// ask: the post in mail form, whole or its excerpt, with a placeholder
+// made for it alone. It returns an unbuildable error for a post or blog
+// the database holds that is not one, and for a newsletter the text
+// cannot write.
+func (b newsletterBuilder) snapshot(f newsletterFacts) (Snapshot, error) {
+	if !f.post.Html.Valid {
+		return Snapshot{}, unbuildablef("a newsletter's post has no public revision, %s", bug)
+	}
+	name, err := blog.ParseName(f.blog.Name)
+	if err != nil {
+		return Snapshot{}, unbuildablef("a blog in the database has a name that is not one: %w", err)
+	}
+	slug, err := post.ParseSlug(f.post.Slug)
+	if err != nil {
+		return Snapshot{}, unbuildablef("a post in the database has a slug that is not one: %w", err)
+	}
+	hue, err := blog.ParseAccentHue(strconv.FormatInt(f.blog.AccentHue, 10))
+	if err != nil {
+		return Snapshot{}, unbuildablef("a blog in the database has an accent hue that is not one: %w", err)
+	}
+	site := strings.TrimSuffix(b.base.String(), "/")
+	postURL := site + address.Path(b.mode, address.Post{Blog: name, Slug: slug})
+	page, err := url.Parse(postURL)
+	if err != nil {
+		return Snapshot{}, unbuildablef("a post's address cannot be read back: %w", err)
+	}
+	body, err := mail.Content(f.post.Html.String, page)
+	if err != nil {
+		return Snapshot{}, unbuildablef("a post's mail form cannot be made: %w", err)
+	}
+	v := NewsletterMail{
+		Title: f.post.Title.String, Blog: f.blog.Title, BlogURL: site + address.Path(b.mode, address.BlogHome{Blog: name}),
+		PostURL: postURL, Body: body, Postal: f.settings.Postal.String(), Palette: mail.PaletteFor(hue),
+		Lang: f.post.Lang.String, Dir: f.post.Dir.String,
+	}
+	if f.settings.Length == mail.LengthExcerpt {
+		var stored string
+		if f.post.ExcerptHtml.Valid && strings.TrimSpace(f.post.ExcerptHtml.String) != "" {
+			if stored, err = mail.Content(f.post.ExcerptHtml.String, page); err != nil {
+				return Snapshot{}, unbuildablef("a post's excerpt in mail form cannot be made: %w", err)
+			}
+		}
+		if v.Body, err = mail.Excerpt(body, stored, mail.ExcerptWords); err != nil {
+			return Snapshot{}, unbuildablef("a post's excerpt cannot be made: %w", err)
+		}
+		v.Excerpt = true
+	}
+	if _, err := io.ReadFull(b.rand, v.Unique[:]); err != nil {
+		return Snapshot{}, fmt.Errorf("the random bytes of a newsletter's placeholder cannot be read: %w", err)
+	}
+	s, err := b.text.Newsletter(f.settings.Format, v)
+	if err != nil {
+		return Snapshot{}, unbuildablef("a newsletter cannot be written, %s: %w", bug, err)
+	}
+	return s, nil
+}

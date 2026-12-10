@@ -310,6 +310,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"mailings":                          "strict table",
 		"mailings_by_blog":                  "index",
 		"mailings_by_message":               "index",
+		"mailings_open":                     "index",
 		"mailing_recipients":                "strict table",
 		"mailing_recipients_one_subscriber": "index",
 		"mailing_recipients_one_account":    "index",

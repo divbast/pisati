@@ -139,7 +139,7 @@ func TestSweepNotHeldByLaterDispatch(t *testing.T) {
 		if err := app.QueueMail(t.Context(), s, noJobs, app.OutboxMessage{Kind: mail.KindReset, User: bob}); err != nil {
 			t.Fatal(err)
 		}
-		sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: true, Store: s, Jobs: c, Clock: time.Now})
+		sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: true, Store: s, Jobs: c, Clock: time.Now, Log: slog.New(slog.DiscardHandler)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +208,7 @@ func TestSweepKeepsReportedChange(t *testing.T) {
 	clock.set(clock.now().Add(app.ReportLinkLife - time.Hour))
 	w.put(t, app.OutboxMessage{Kind: mail.KindAddressReported, User: ana, Change: ch})
 	clock.set(clock.now().Add(2 * time.Hour))
-	sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: true, Store: w.s, Jobs: w.jobs, Clock: clock.now})
+	sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: true, Store: w.s, Jobs: w.jobs, Clock: clock.now, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}

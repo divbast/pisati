@@ -226,24 +226,25 @@ type MailWindow struct {
 }
 
 type Mailing struct {
-	ID         int64
-	PublicID   string
-	Kind       string
-	PostID     sql.NullInt64
-	BlogID     sql.NullInt64
-	MessageID  sql.NullInt64
-	State      string
-	Reason     string
-	DueAt      int64
-	CutoffAt   int64
-	Subject    sql.NullString
-	Html       []byte
-	Text       []byte
-	Total      int64
-	Sent       int64
-	Refused    int64
-	Dropped    int64
-	FinishedAt sql.NullInt64
+	ID          int64
+	PublicID    string
+	Kind        string
+	PostID      sql.NullInt64
+	BlogID      sql.NullInt64
+	MessageID   sql.NullInt64
+	State       string
+	Reason      string
+	DueAt       int64
+	CutoffAt    int64
+	Subject     sql.NullString
+	Html        []byte
+	Text        []byte
+	Placeholder sql.NullString
+	Total       int64
+	Sent        int64
+	Refused     int64
+	Dropped     int64
+	FinishedAt  sql.NullInt64
 }
 
 type MailingRecipient struct {
@@ -252,6 +253,7 @@ type MailingRecipient struct {
 	Chunk        int64
 	SubscriberID sql.NullInt64
 	UserID       sql.NullInt64
+	Tries        int64
 }
 
 type NameFailure struct {

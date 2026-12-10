@@ -40,3 +40,14 @@ func (t Texts) Blog(k mail.Kind, f mail.Format, v app.BlogMail) (app.MailParts, 
 	p, err := Blog(t.Lang, k, f, BlogValues{Blog: v.Blog, Owner: v.Owner, Link: v.Link, Palette: v.Palette})
 	return app.MailParts(p), err
 }
+
+// Newsletter returns the newsletter of a post, in the blog's format f,
+// from v, as Newsletter writes it in t's Lang, with the placeholder
+// Placeholder makes from v's Unique.
+func (t Texts) Newsletter(f mail.Format, v app.NewsletterMail) (app.Snapshot, error) {
+	s, err := Newsletter(t.Lang, f, NewsletterValues{
+		Title: v.Title, Blog: v.Blog, BlogURL: v.BlogURL, PostURL: v.PostURL, Body: v.Body, Excerpt: v.Excerpt,
+		Postal: v.Postal, Palette: v.Palette, Lang: v.Lang, Dir: v.Dir, Placeholder: Placeholder(v.Unique),
+	})
+	return app.Snapshot(s), err
+}

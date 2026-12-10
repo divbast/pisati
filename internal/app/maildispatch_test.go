@@ -568,7 +568,7 @@ func TestQueuedAfterCommitAndBySweep(t *testing.T) {
 				t.Errorf("logged %s, want nothing", logs)
 			}
 			swept := &queuedJobs{}
-			sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: true, Store: w.s, Jobs: swept, Clock: clock.now})
+			sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: true, Store: w.s, Jobs: swept, Clock: clock.now, Log: slog.New(slog.DiscardHandler)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -604,7 +604,7 @@ func TestMailSweeps(t *testing.T) {
 	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: ana})
 	clock.set(later)
 	jobs := &queuedJobs{}
-	sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: false, Store: w.s, Clock: clock.now})
+	sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: false, Store: w.s, Clock: clock.now, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -622,7 +622,7 @@ func TestMailSweeps(t *testing.T) {
 	if len(jobs.args) != 0 {
 		t.Errorf("with mail off the sweeps queued %d jobs, want none", len(jobs.args))
 	}
-	if _, err := app.NewMailSweeps(app.MailSweepsDeps{On: true, Store: w.s, Clock: clock.now}); err == nil {
+	if _, err := app.NewMailSweeps(app.MailSweepsDeps{On: true, Store: w.s, Clock: clock.now, Log: slog.New(slog.DiscardHandler)}); err == nil {
 		t.Error("NewMailSweeps with mail on and no Jobs = nil error, want one")
 	}
 }
@@ -641,7 +641,7 @@ func TestMailSweepsKeepWhatLives(t *testing.T) {
 	w.exec(t, `INSERT INTO mail_windows (lookup, purpose, count, window_start, last_at) VALUES (?, 'reset', 1, 1, ?)`,
 		lookup(t), now.Add(-23*time.Hour).UnixMilli())
 	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: ana})
-	sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: false, Store: w.s, Clock: clock.now})
+	sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: false, Store: w.s, Clock: clock.now, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}

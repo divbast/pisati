@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -396,7 +397,7 @@ func TestUnconfirmedExpire(t *testing.T) {
 		if _, err := subs.Subscribe(t.Context(), ana.blog.PublicID, "reader@example.org"); err != nil {
 			t.Fatal(err)
 		}
-		sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: true, Store: w.s, Jobs: &queuedJobs{}, Clock: time.Now})
+		sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: true, Store: w.s, Jobs: &queuedJobs{}, Clock: time.Now, Log: slog.New(slog.DiscardHandler)})
 		if err != nil {
 			t.Fatal(err)
 		}

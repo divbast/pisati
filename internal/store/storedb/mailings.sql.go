@@ -11,8 +11,7 @@ import (
 )
 
 const addMailingDropped = `-- name: AddMailingDropped :exec
-UPDATE mailings SET dropped = dropped + ?1, reason = CASE WHEN reason = '' THEN ?2 ELSE reason END
-WHERE id = ?3
+UPDATE mailings SET dropped = dropped + ?1, reason = ?2 WHERE id = ?3
 `
 
 type AddMailingDroppedParams struct {
@@ -22,7 +21,8 @@ type AddMailingDroppedParams struct {
 }
 
 // AddMailingDropped counts n more messages of the mailing id dropped,
-// with the reason, when it has none yet.
+// and stores reason as its reason, which the caller chooses from the one
+// it has and the new drops'.
 func (q *Queries) AddMailingDropped(ctx context.Context, arg AddMailingDroppedParams) error {
 	_, err := q.db.ExecContext(ctx, addMailingDropped, arg.N, arg.Reason, arg.ID)
 	return err
@@ -94,7 +94,7 @@ func (q *Queries) AdminMessage(ctx context.Context, id int64) (AdminMessageRow, 
 }
 
 const chunkRecipients = `-- name: ChunkRecipients :many
-SELECT id, subscriber_id, user_id FROM mailing_recipients WHERE mailing_id = ? AND chunk = ? ORDER BY id
+SELECT id, subscriber_id, user_id, tries FROM mailing_recipients WHERE mailing_id = ? AND chunk = ? ORDER BY id
 `
 
 type ChunkRecipientsParams struct {
@@ -106,6 +106,7 @@ type ChunkRecipientsRow struct {
 	ID           int64
 	SubscriberID sql.NullInt64
 	UserID       sql.NullInt64
+	Tries        int64
 }
 
 // ChunkRecipients returns the recipients of the chunk chunk of the
@@ -119,7 +120,12 @@ func (q *Queries) ChunkRecipients(ctx context.Context, arg ChunkRecipientsParams
 	var items []ChunkRecipientsRow
 	for rows.Next() {
 		var i ChunkRecipientsRow
-		if err := rows.Scan(&i.ID, &i.SubscriberID, &i.UserID); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.SubscriberID,
+			&i.UserID,
+			&i.Tries,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -177,9 +183,23 @@ func (q *Queries) DeleteMailingRecipient(ctx context.Context, id int64) (int64, 
 	return result.RowsAffected()
 }
 
+const deleteMailingRecipients = `-- name: DeleteMailingRecipients :execrows
+DELETE FROM mailing_recipients WHERE mailing_id = ?
+`
+
+// DeleteMailingRecipients deletes every recipient left of the mailing
+// mailing_id, and returns how many it deleted.
+func (q *Queries) DeleteMailingRecipients(ctx context.Context, mailingID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteMailingRecipients, mailingID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const finishMailing = `-- name: FinishMailing :execrows
 UPDATE mailings SET state = ?1, reason = ?2, finished_at = ?3,
-    subject = NULL, html = NULL, text = NULL
+    subject = NULL, html = NULL, text = NULL, placeholder = NULL
 WHERE id = ?4 AND finished_at IS NULL
 `
 
@@ -308,8 +328,8 @@ func (q *Queries) InsertNewsletterMailing(ctx context.Context, arg InsertNewslet
 }
 
 const mailing = `-- name: Mailing :one
-SELECT id, public_id, kind, post_id, blog_id, message_id, state, reason, due_at, cutoff_at, subject, html, text, total,
-    sent, refused, dropped, finished_at
+SELECT id, public_id, kind, post_id, blog_id, message_id, state, reason, due_at, cutoff_at, subject, html, text,
+    placeholder, total, sent, refused, dropped, finished_at
 FROM mailings WHERE id = ?
 `
 
@@ -331,6 +351,7 @@ func (q *Queries) Mailing(ctx context.Context, id int64) (Mailing, error) {
 		&i.Subject,
 		&i.Html,
 		&i.Text,
+		&i.Placeholder,
 		&i.Total,
 		&i.Sent,
 		&i.Refused,
@@ -388,6 +409,157 @@ func (q *Queries) MailingRecipientsLeft(ctx context.Context, mailingID int64) (b
 	return exists, err
 }
 
+const newsletterPost = `-- name: NewsletterPost :one
+SELECT p.id, p.public_id, p.blog_id, p.kind, p.state, p.slug, p.mail_skip, r.title, r.html, r.excerpt_html, r.lang,
+    r.dir
+FROM posts AS p
+LEFT JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
+WHERE p.id = ?
+`
+
+type NewsletterPostRow struct {
+	ID          int64
+	PublicID    string
+	BlogID      int64
+	Kind        string
+	State       string
+	Slug        string
+	MailSkip    int64
+	Title       sql.NullString
+	Html        sql.NullString
+	ExcerptHtml sql.NullString
+	Lang        sql.NullString
+	Dir         sql.NullString
+}
+
+// NewsletterPost returns the post id as its newsletter reads it: its
+// kind, state, slug and writer's choice not to email it, and its public
+// revision's title, HTML, excerpt, language and direction, each NULL when
+// it has none; no row for a post that is gone.
+func (q *Queries) NewsletterPost(ctx context.Context, id int64) (NewsletterPostRow, error) {
+	row := q.db.QueryRowContext(ctx, newsletterPost, id)
+	var i NewsletterPostRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.BlogID,
+		&i.Kind,
+		&i.State,
+		&i.Slug,
+		&i.MailSkip,
+		&i.Title,
+		&i.Html,
+		&i.ExcerptHtml,
+		&i.Lang,
+		&i.Dir,
+	)
+	return i, err
+}
+
+const newsletterRecipientsAfter = `-- name: NewsletterRecipientsAfter :many
+SELECT s.id, s.confirmed_at, s.user_id, u.state AS member_state,
+    CAST(a.user_id IS NOT NULL AS INTEGER) AS member_has_address
+FROM subscribers AS s
+LEFT JOIN users AS u ON u.id = s.user_id
+LEFT JOIN account_addresses AS a ON a.user_id = s.user_id
+WHERE s.blog_id = ?1 AND s.confirmed_at IS NOT NULL
+    AND (s.confirmed_at, s.id) > (?2, ?3)
+ORDER BY s.confirmed_at, s.id
+LIMIT ?4
+`
+
+type NewsletterRecipientsAfterParams struct {
+	BlogID      int64
+	ConfirmedAt sql.NullInt64
+	ID          sql.NullInt64
+	Limit       int64
+}
+
+type NewsletterRecipientsAfterRow struct {
+	ID               int64
+	ConfirmedAt      sql.NullInt64
+	UserID           sql.NullInt64
+	MemberState      sql.NullString
+	MemberHasAddress int64
+}
+
+// NewsletterRecipientsAfter returns up to limit of the confirmed
+// subscribers of the blog blog_id confirmed after the one confirmed at
+// confirmed_at with the ID id, the oldest first: a newsletter's
+// recipients, a batch at a time. A member comes with the state of their
+// account and whether it has a confirmed address; an address subscriber
+// with NULL for both.
+func (q *Queries) NewsletterRecipientsAfter(ctx context.Context, arg NewsletterRecipientsAfterParams) ([]NewsletterRecipientsAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, newsletterRecipientsAfter,
+		arg.BlogID,
+		arg.ConfirmedAt,
+		arg.ID,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NewsletterRecipientsAfterRow
+	for rows.Next() {
+		var i NewsletterRecipientsAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConfirmedAt,
+			&i.UserID,
+			&i.MemberState,
+			&i.MemberHasAddress,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const newslettersPastCutoff = `-- name: NewslettersPastCutoff :many
+SELECT id FROM mailings
+WHERE finished_at IS NULL AND cutoff_at <= ?1 AND kind = 'newsletter'
+ORDER BY cutoff_at
+LIMIT ?2
+`
+
+type NewslettersPastCutoffParams struct {
+	Now   int64
+	Batch int64
+}
+
+// NewslettersPastCutoff returns the IDs of up to batch of the newsletters
+// not yet ended whose cut-off is at or before now, the earliest first.
+func (q *Queries) NewslettersPastCutoff(ctx context.Context, arg NewslettersPastCutoffParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, newslettersPastCutoff, arg.Now, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const postMailSkip = `-- name: PostMailSkip :one
 SELECT mail_skip FROM posts WHERE id = ?
 `
@@ -398,6 +570,21 @@ func (q *Queries) PostMailSkip(ctx context.Context, id int64) (int64, error) {
 	var mail_skip int64
 	err := row.Scan(&mail_skip)
 	return mail_skip, err
+}
+
+const retryMailingRecipient = `-- name: RetryMailingRecipient :execrows
+UPDATE mailing_recipients SET tries = tries + 1 WHERE id = ?
+`
+
+// RetryMailingRecipient counts one more try of the recipient id, which
+// the relay refused for now or failed at, and returns how many rows it
+// changed.
+func (q *Queries) RetryMailingRecipient(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retryMailingRecipient, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setPostMailSkip = `-- name: SetPostMailSkip :execrows
@@ -421,27 +608,30 @@ func (q *Queries) SetPostMailSkip(ctx context.Context, arg SetPostMailSkipParams
 
 const startMailing = `-- name: StartMailing :execrows
 UPDATE mailings SET state = 'sending', subject = ?1, html = ?2, text = ?3,
-    total = ?4, cutoff_at = ?5
-WHERE id = ?6 AND state = 'waiting'
+    placeholder = ?4, total = ?5, cutoff_at = ?6
+WHERE id = ?7 AND state = 'waiting'
 `
 
 type StartMailingParams struct {
-	Subject  sql.NullString
-	Html     []byte
-	Text     []byte
-	Total    int64
-	CutoffAt int64
-	ID       int64
+	Subject     sql.NullString
+	Html        []byte
+	Text        []byte
+	Placeholder sql.NullString
+	Total       int64
+	CutoffAt    int64
+	ID          int64
 }
 
-// StartMailing stores the mailing's subject and parts, rendered once, and
-// its count of recipients, and moves it from waiting to sending, dropped
-// past cutoff_at; it returns how many rows it changed.
+// StartMailing stores the mailing's subject and parts, rendered once,
+// with the placeholder each recipient's unsubscribe link replaces, and its
+// count of recipients, and moves it from waiting to sending, dropped past
+// cutoff_at; it returns how many rows it changed.
 func (q *Queries) StartMailing(ctx context.Context, arg StartMailingParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, startMailing,
 		arg.Subject,
 		arg.Html,
 		arg.Text,
+		arg.Placeholder,
 		arg.Total,
 		arg.CutoffAt,
 		arg.ID,

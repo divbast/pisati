@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/divbast/pisati/internal/store"
@@ -29,16 +30,19 @@ type MailSweeps struct {
 	store *store.Store
 	jobs  Jobs
 	clock func() time.Time
+	log   *slog.Logger
 }
 
 // MailSweepsDeps is what NewMailSweeps builds MailSweeps from: On,
 // whether mail is on; the store; Jobs, which queues the job that sends
-// account mail, needed with mail on; and Clock.
+// account mail, needed with mail on; Clock; and Log, the operator's
+// log.
 type MailSweepsDeps struct {
 	On    bool
 	Store *store.Store
 	Jobs  Jobs
 	Clock func() time.Time
+	Log   *slog.Logger
 }
 
 // NewMailSweeps returns the sweeps d describes, or an error naming each
@@ -54,16 +58,21 @@ func NewMailSweeps(d MailSweepsDeps) (*MailSweeps, error) {
 	if d.Clock == nil {
 		errs = append(errs, errors.New("app.NewMailSweeps was given no clock, "+bug))
 	}
+	if d.Log == nil {
+		errs = append(errs, errors.New("app.NewMailSweeps was given no logger, "+bug))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &MailSweeps{on: d.On, store: d.Store, jobs: d.Jobs, clock: d.Clock}, nil
+	return &MailSweeps{on: d.On, store: d.Store, jobs: d.Jobs, clock: d.Clock, log: d.Log}, nil
 }
 
 // Sweeps returns each of mail's sweeps, named for the log: the reset
 // links that ended, the subscriptions and the blogs' reply-to addresses
 // never confirmed in time, the address changes past their report links,
-// and the mail windows a day past their last request; then, with mail
+// the mail windows a day past their last request, and the newsletters
+// left unfinished past their cut-off, as when River gave up their jobs;
+// then, with mail
 // on, the queueing of the job that sends account mail when a message is
 // due, or, with mail off, the deletion of the messages past their
 // cut-off, which no job will send.
@@ -90,6 +99,7 @@ func (m *MailSweeps) Sweeps() []Sweep {
 				before := now - windowKept.Milliseconds()
 				return q.SweepMailWindows(ctx, storedb.SweepMailWindowsParams{Before: before, Batch: rowBatch})
 			})},
+		{What: "newsletters past their cut-off", Run: m.endPastCutoff},
 	}
 	if m.on {
 		return append(sweeps, Sweep{What: "account mail that is due", Run: m.queueDispatchIfDue})
@@ -128,4 +138,40 @@ func (m *MailSweeps) queueDispatchIfDue(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 	return 0, queueDispatch(ctx, m.store, m.jobs)
+}
+
+// endPastCutoff ends each newsletter not yet ended whose cut-off has
+// passed, in a transaction of its own, as its chunk does at its cut-off:
+// its recipients left are deleted, counted dropped as the relay failing,
+// and it ends in its final state, logged when not everyone got it; one
+// that never started ends dropped. It returns how many recipients it
+// deleted.
+func (m *MailSweeps) endPastCutoff(ctx context.Context) (int, error) {
+	now := m.clock()
+	deleted := 0
+	for {
+		ids, err := m.store.Queries().NewslettersPastCutoff(ctx, storedb.NewslettersPastCutoffParams{
+			Now: now.UnixMilli(), Batch: rowBatch,
+		})
+		if err != nil {
+			return deleted, fmt.Errorf("the newsletters past their cut-off cannot be read from the database: %w", err)
+		}
+		for _, id := range ids {
+			var end mailingEnd
+			err := m.store.InTx(ctx, func(q *storedb.Queries) error {
+				var n int64
+				var err error
+				end, n, err = dropPastCutoff(ctx, q, id, now)
+				deleted += int(n)
+				return err
+			})
+			if err != nil {
+				return deleted, err
+			}
+			logEnd(ctx, m.log, end)
+		}
+		if len(ids) < rowBatch {
+			return deleted, nil
+		}
+	}
 }

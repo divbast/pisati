@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/riverqueue/river"
@@ -24,8 +25,12 @@ const (
 	mailOffLine = "mail is off: no smtp section is set"
 )
 
-// serveMail is how pisati serve sends mail: whether it does, and, with
-// mail on, what registers the worker that sends account and blog mail.
+// serveMail is how pisati serve sends mail: whether it does, and what
+// registers the workers of mail's jobs: with mail on, those that send
+// account and blog mail, take each newsletter's snapshot and send its
+// chunks, all sharing one budget of messages; with mail off, those that
+// drop each newsletter whose hold ends, and hold its chunks until mail is
+// on again or their cut-off.
 type serveMail struct {
 	opts     app.MailOptions
 	register func(*river.Workers) error
@@ -42,7 +47,17 @@ func newServeMail(ctx context.Context, cfg config.Config, given secrets, db *sto
 	host, on := cfg.SMTP.Host.Get()
 	if !on {
 		log.InfoContext(ctx, mailOffLine)
-		return serveMail{}, nil
+		mailing, err := app.NewMailingWorker(app.MailingDeps{Store: db, Clock: h.Clock, Log: log})
+		if err != nil {
+			return serveMail{}, err
+		}
+		chunk, err := app.NewChunkWorker(app.ChunkDeps{Store: db, Clock: h.Clock, Rand: h.Rand, Log: log})
+		if err != nil {
+			return serveMail{}, err
+		}
+		return serveMail{register: func(w *river.Workers) error {
+			return errors.Join(river.AddWorkerSafely(w, mailing), river.AddWorkerSafely(w, chunk))
+		}}, nil
 	}
 	opts := app.MailOptions{
 		On: true, Sender: cfg.SMTP.Sender, Base: cfg.Server.BaseURL, RelayHost: host, RelayPort: cfg.SMTP.Port,
@@ -67,14 +82,32 @@ func newServeMail(ctx context.Context, cfg config.Config, given secrets, db *sto
 	if err != nil {
 		return serveMail{}, err
 	}
+	mailing, err := app.NewMailingWorker(app.MailingDeps{
+		Store: db, Text: mailview.Texts{}, Mail: opts, Mode: cfg.Site.Mode, Jobs: jobs.Running{}, Clock: h.Clock,
+		Rand: h.Rand, Log: log,
+	})
+	if err != nil {
+		return serveMail{}, err
+	}
+	keys, err := app.LoadMailKeys(ctx, db, keyring, h.Rand)
+	if err != nil {
+		return serveMail{}, err
+	}
+	chunk, err := app.NewChunkWorker(app.ChunkDeps{
+		Store: db, Keys: keyring, MailKeys: keys, Relay: app.RelayOf(r), Pacer: pacer, Mail: opts, Clock: h.Clock,
+		Rand: h.Rand, Log: log,
+	})
+	if err != nil {
+		return serveMail{}, err
+	}
 	log.InfoContext(ctx, mailOnLine, "host", host, "port", cfg.SMTP.Port, "security", cfg.SMTP.Security.String())
 	return serveMail{opts: opts, register: func(w *river.Workers) error {
-		return river.AddWorkerSafely(w, dispatch)
+		return errors.Join(river.AddWorkerSafely(w, dispatch), river.AddWorkerSafely(w, mailing),
+			river.AddWorkerSafely(w, chunk))
 	}}, nil
 }
 
-// and returns what registers first's workers, then, with mail on, the
-// worker that sends account and blog mail.
+// and returns what registers first's workers, then mail's.
 func (m serveMail) and(first func(*river.Workers) error) func(*river.Workers) error {
 	if m.register == nil {
 		return first
