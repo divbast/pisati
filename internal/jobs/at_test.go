@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -202,5 +203,72 @@ func TestWaitingOnceQueuesWhileOneRuns(t *testing.T) {
 	}
 	if n := len(jobRows(t, s)); n != 3 {
 		t.Errorf("%d jobs, want 3", n)
+	}
+}
+
+// soonestArgs are a kind of job queued once while one waits, which an
+// insert for now brings forward from a later time.
+type soonestArgs struct {
+	N int `json:"n"`
+}
+
+func (soonestArgs) Kind() string { return "test.soonest" }
+
+func (soonestArgs) WaitingOnce() {}
+
+func (soonestArgs) RunsSoonest() {}
+
+// TestRunsSoonestBringsForward: a job of RunsSoonest arguments held for
+// later is replaced by one due now when InsertTx asks for one now; one
+// due now already, or an InsertTxAt for later, skips the insert as
+// WaitingOnce does; and other WaitingOnce arguments held for later still
+// skip an insert for now.
+func TestRunsSoonestBringsForward(t *testing.T) {
+	s := newStore(t)
+	ws := registry{}.workers(t)
+	noop := func(context.Context, *river.Job[soonestArgs]) error { return nil }
+	if err := errors.Join(
+		river.AddWorkerSafely(ws, &worker[soonestArgs]{work: noop}),
+		river.AddWorkerSafely(ws, &worker[waitingArgs]{work: func(context.Context, *river.Job[waitingArgs]) error {
+			return nil
+		}}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := newLogger()
+	c, err := jobs.New(jobs.Deps{Store: s, Workers: ws, Clock: time.Now, Rand: half, Log: log, Options: jobs.DefaultOptions()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	later := func(args river.JobArgs) bool {
+		t.Helper()
+		var queued bool
+		if err := s.InSQLTx(ctx, func(tx *sql.Tx, _ *storedb.Queries) error {
+			queued, err = c.InsertTxAt(ctx, tx, args, time.Now().Add(6*time.Hour))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return queued
+	}
+	if !later(soonestArgs{N: 1}) || !later(waitingArgs{N: 1}) {
+		t.Fatal("the jobs for later were not queued")
+	}
+	if later(soonestArgs{N: 1}) {
+		t.Error("InsertTxAt queued the same RunsSoonest arguments while one waits")
+	}
+	if q := insert(t, s, c, soonestArgs{N: 1}, waitingArgs{N: 1}); !q[0] || q[1] {
+		t.Errorf("queued %v, want the RunsSoonest job brought forward and the WaitingOnce one skipped", q)
+	}
+	if q := insert(t, s, c, soonestArgs{N: 1}); q[0] {
+		t.Error("queued the same RunsSoonest arguments twice while one is due")
+	}
+	var states []string
+	for _, r := range jobRows(t, s) {
+		states = append(states, r.kind+" "+r.state)
+	}
+	if want := []string{"test.waiting scheduled", "test.soonest available"}; !slices.Equal(states, want) {
+		t.Errorf("the jobs are %v, want %v", states, want)
 	}
 }
