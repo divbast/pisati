@@ -113,6 +113,9 @@ type accountsState struct {
 	// change are checked against, and modeFrom where it was given.
 	mode     coresite.Mode
 	modeFrom config.Given
+	// mail says whether the site sends mail, as pisati settings show
+	// words it: on, with the relay and how it is secured, or off.
+	mail string
 }
 
 // jobsNeed is whether a command queues jobs, and so needs the jobs
@@ -342,7 +345,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	}
 	return &accountsState{
 		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, fed: fed, jobs: queue,
-		base: cfg.Server.BaseURL, log: log, mode: cfg.Site.Mode, modeFrom: cfg.Site.ModeFrom,
+		base: cfg.Server.BaseURL, log: log, mode: cfg.Site.Mode, modeFrom: cfg.Site.ModeFrom, mail: mailLine(cfg.SMTP),
 	}, nil
 }
 

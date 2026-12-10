@@ -1419,3 +1419,78 @@ func (english) resetWrong() string { return "That code or passkey was not right.
 func (english) resetTooMany(seconds int, f plural.Form) string {
 	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
 }
+
+func (english) newsletterHeading() string { return "Email newsletter" }
+func (english) newsletterLink() string    { return "Email newsletter" }
+func (english) newsletterOn() string      { return "Let readers subscribe by email" }
+func (english) newsletterOnHint() string {
+	return "Each new public post is emailed to subscribers once. You will see their addresses."
+}
+func (english) newsletterFormat() string     { return "Format" }
+func (english) newsletterFormatHTML() string { return "Simple HTML" }
+func (english) newsletterFormatHTMLHint() string {
+	return "Readable in every mail app, with a plain text copy."
+}
+func (english) newsletterFormatText() string     { return "Plain text only" }
+func (english) newsletterFormatTextHint() string { return "No styling at all." }
+func (english) newsletterContent() string        { return "What to send" }
+func (english) newsletterFull() string           { return "The whole post" }
+func (english) newsletterExcerpt() string        { return "The start, with a link to the rest" }
+func (english) newsletterHold() string           { return "Wait before sending (minutes)" }
+func (english) newsletterHoldHint() string {
+	return "Time to fix a mistake. 0 sends at once; up to 1,440."
+}
+func (english) newsletterReplyTo() string { return "Reply-to address" }
+func (english) newsletterReplyToHint() string {
+	return "Replies to the newsletter go here, once you confirm it. Leave empty for none."
+}
+func (english) newsletterPostal() string { return "Postal address (optional)" }
+func (english) newsletterPostalHint() string {
+	return "Shown at the end of each newsletter, if your country's law asks for one."
+}
+func (english) newsletterSave() string  { return "Save" }
+func (english) newsletterSaved() string { return "Saved." }
+func (english) newsletterPausedSite() string {
+	return "Paused: the site's admins have turned email subscriptions off. Your subscribers are kept."
+}
+
+func (english) newsletterPausedVisibility() string {
+	return "Paused: only public blogs can send newsletters. Your subscribers are kept."
+}
+
+func (english) newsletterPausedOff() string {
+	return "Paused: subscriptions are off. Your subscribers are kept, and get the next post if you turn them on again."
+}
+func (english) newsletterHoldInvalid() string { return "Type a number of minutes from 0 to 1,440." }
+func (english) newsletterPostalInvalid() string {
+	return "Use at most 300 characters on at most 5 lines."
+}
+
+func (english) newsletterReplyToASCII() string {
+	return "Use an address whose part before the @ has no letters outside English: it appears in every newsletter's headers."
+}
+
+func (english) newsletterMembersOnly() string {
+	return "This site is for members only, so only its members can subscribe, each with their own account's address."
+}
+func (english) replyToConfirmTitle() string  { return "Confirm a reply-to address" }
+func (english) replyToConfirmButton() string { return "Confirm" }
+func (english) newsletterReplyToPending(address string) string {
+	return "Waiting for " + address + " to be confirmed."
+}
+
+func (english) newsletterCount(n int, f plural.Form) string {
+	word := "subscribers"
+	if f == plural.One {
+		word = "subscriber"
+	}
+	return strconv.Itoa(n) + " " + word + " will receive the next post."
+}
+
+func (english) replyToConfirmBody(address, blog string) string {
+	return "Use " + address + " as the reply-to address of " + blog + "'s newsletter?"
+}
+
+func (english) replyToConfirmed(address string) string {
+	return "Done. Replies will go to " + address + "."
+}

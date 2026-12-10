@@ -57,10 +57,10 @@ func TestTokenPathsHidden(t *testing.T) {
 
 	if got := web.TokenPaths(); !slices.Equal(got, []string{
 		"/link/{token}", "/invite/{token}", "/share/{token}", "/_/email/{token}", "/_/email-report/{token}",
-		"/login/reset/{token}",
+		"/login/reset/{token}", "/_/reply-to/{token}",
 	}) {
 		t.Errorf("TokenPaths() = %q, want the one-time link's, the invite's, the share link's, the two mailed "+
-			"links of an account's address and the password reset's", got)
+			"links of an account's address, the password reset's and the reply-to address's", got)
 	}
 	p := newPisati(t, options{})
 	for _, target := range []string{

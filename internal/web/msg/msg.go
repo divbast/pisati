@@ -2179,3 +2179,108 @@ func ResetWrong(l Lang) string { return l.text().resetWrong() }
 func ResetTooMany(l Lang, seconds int) string {
 	return l.text().resetTooMany(seconds, l.form(seconds))
 }
+
+// NewsletterHeading heads a blog's newsletter page.
+func NewsletterHeading(l Lang) string { return l.text().newsletterHeading() }
+
+// NewsletterLink is the link to a blog's newsletter page.
+func NewsletterLink(l Lang) string { return l.text().newsletterLink() }
+
+// NewsletterOn labels the switch that turns subscriptions on.
+func NewsletterOn(l Lang) string { return l.text().newsletterOn() }
+
+// NewsletterOnHint describes that switch.
+func NewsletterOnHint(l Lang) string { return l.text().newsletterOnHint() }
+
+// NewsletterFormat labels the choice of format.
+func NewsletterFormat(l Lang) string { return l.text().newsletterFormat() }
+
+// NewsletterFormatHTML is the choice of simple HTML.
+func NewsletterFormatHTML(l Lang) string { return l.text().newsletterFormatHTML() }
+
+// NewsletterFormatHTMLHint describes simple HTML.
+func NewsletterFormatHTMLHint(l Lang) string { return l.text().newsletterFormatHTMLHint() }
+
+// NewsletterFormatText is the choice of plain text.
+func NewsletterFormatText(l Lang) string { return l.text().newsletterFormatText() }
+
+// NewsletterFormatTextHint describes plain text.
+func NewsletterFormatTextHint(l Lang) string { return l.text().newsletterFormatTextHint() }
+
+// NewsletterContent labels the choice of length.
+func NewsletterContent(l Lang) string { return l.text().newsletterContent() }
+
+// NewsletterFull is the choice of the whole post.
+func NewsletterFull(l Lang) string { return l.text().newsletterFull() }
+
+// NewsletterExcerpt is the choice of an excerpt.
+func NewsletterExcerpt(l Lang) string { return l.text().newsletterExcerpt() }
+
+// NewsletterHold labels the hold.
+func NewsletterHold(l Lang) string { return l.text().newsletterHold() }
+
+// NewsletterHoldHint describes the hold.
+func NewsletterHoldHint(l Lang) string { return l.text().newsletterHoldHint() }
+
+// NewsletterReplyTo labels the reply-to address.
+func NewsletterReplyTo(l Lang) string { return l.text().newsletterReplyTo() }
+
+// NewsletterReplyToHint describes the reply-to address.
+func NewsletterReplyToHint(l Lang) string { return l.text().newsletterReplyToHint() }
+
+// NewsletterPostal labels the postal address.
+func NewsletterPostal(l Lang) string { return l.text().newsletterPostal() }
+
+// NewsletterPostalHint describes the postal address.
+func NewsletterPostalHint(l Lang) string { return l.text().newsletterPostalHint() }
+
+// NewsletterSave is the button that saves the newsletter settings.
+func NewsletterSave(l Lang) string { return l.text().newsletterSave() }
+
+// NewsletterSaved says the newsletter settings are saved.
+func NewsletterSaved(l Lang) string { return l.text().newsletterSaved() }
+
+// NewsletterPausedSite says the site's admins paused subscriptions.
+func NewsletterPausedSite(l Lang) string { return l.text().newsletterPausedSite() }
+
+// NewsletterPausedVisibility says the blog is not public.
+func NewsletterPausedVisibility(l Lang) string { return l.text().newsletterPausedVisibility() }
+
+// NewsletterPausedOff says the blog's switch is off.
+func NewsletterPausedOff(l Lang) string { return l.text().newsletterPausedOff() }
+
+// NewsletterHoldInvalid says the hold is not a number of minutes in range.
+func NewsletterHoldInvalid(l Lang) string { return l.text().newsletterHoldInvalid() }
+
+// NewsletterPostalInvalid says the postal address is too long.
+func NewsletterPostalInvalid(l Lang) string { return l.text().newsletterPostalInvalid() }
+
+// NewsletterReplyToASCII says the reply-to address is not ASCII.
+func NewsletterReplyToASCII(l Lang) string { return l.text().newsletterReplyToASCII() }
+
+// NewsletterMembersOnly says a members-only site offers subscriptions to members alone.
+func NewsletterMembersOnly(l Lang) string { return l.text().newsletterMembersOnly() }
+
+// ReplyToConfirmTitle heads the page of a reply-to confirmation link.
+func ReplyToConfirmTitle(l Lang) string { return l.text().replyToConfirmTitle() }
+
+// ReplyToConfirmButton is the button that confirms a reply-to address.
+func ReplyToConfirmButton(l Lang) string { return l.text().replyToConfirmButton() }
+
+// NewsletterReplyToPending says the reply-to address waits to be confirmed.
+func NewsletterReplyToPending(l Lang, address string) string {
+	return l.text().newsletterReplyToPending(address)
+}
+
+// NewsletterCount says how many subscribers will receive the next post, n,
+// in the plural form n takes.
+func NewsletterCount(l Lang, n int) string { return l.text().newsletterCount(n, l.form(n)) }
+
+// ReplyToConfirmBody asks whether address is to be the reply-to address
+// of the newsletter of the blog titled blog.
+func ReplyToConfirmBody(l Lang, address, blog string) string {
+	return l.text().replyToConfirmBody(address, blog)
+}
+
+// ReplyToConfirmed says replies now go to address.
+func ReplyToConfirmed(l Lang, address string) string { return l.text().replyToConfirmed(address) }

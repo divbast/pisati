@@ -26,7 +26,7 @@ import (
 // settingsCmd is pisati settings.
 type settingsCmd struct {
 	Show   settingsShowCmd   `cmd:"" help:"Show the site's settings."`
-	Set    settingsSetCmd    `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open), invites (admins or everyone), blogs-per-account (a whole number from 1 to 10), default-visibility (public, unlisted or private), site-name (one line of 1 to 60 characters), site-description (one line of at most 200 characters), reader, chorus, members-only, federation or nodeinfo-usage (on or off), federation-mode (open or allow-list). Chorus needs the reader. Federation needs the site's address to be https, and members-only off. The change applies at once, also to a pisati serve that runs. site.mode is set in the file or by PISATI_SITE_MODE."`
+	Set    settingsSetCmd    `cmd:"" help:"Change one of the site's settings: signup-mode (closed, approval or open), invites (admins or everyone), blogs-per-account (a whole number from 1 to 10), default-visibility (public, unlisted or private), site-name (one line of 1 to 60 characters), site-description (one line of at most 200 characters), reader, chorus, members-only, subscriptions, federation or nodeinfo-usage (on or off), federation-mode (open or allow-list). Chorus needs the reader. Federation needs the site's address to be https, and members-only off. The change applies at once, also to a pisati serve that runs. site.mode is set in the file or by PISATI_SITE_MODE."`
 	Add    settingsAddCmd    `cmd:"" help:"Add a host to embed-hosts, the hosts whose frames and media the posts of users may embed. Posts are drawn again with the new list."`
 	Remove settingsRemoveCmd `cmd:"" help:"Remove a host from embed-hosts. Posts are drawn again with the new list."`
 }
@@ -36,8 +36,8 @@ type settingsShowCmd struct{}
 
 // settingsSetCmd is pisati settings set.
 type settingsSetCmd struct {
-	Name  string `arg:"" help:"The setting: signup-mode, invites, blogs-per-account, default-visibility, site-name, site-description, reader, chorus, members-only, federation, federation-mode or nodeinfo-usage."`
-	Value string `arg:"" help:"Its new value: for signup-mode, closed, approval or open; for invites, admins or everyone; for blogs-per-account, a whole number from 1 to 10; for default-visibility, public, unlisted or private; for site-name, one line of 1 to 60 characters; for site-description, one line of at most 200 characters; for reader, chorus, members-only, federation and nodeinfo-usage, on or off; for federation-mode, open or allow-list."`
+	Name  string `arg:"" help:"The setting: signup-mode, invites, blogs-per-account, default-visibility, site-name, site-description, reader, chorus, members-only, subscriptions, federation, federation-mode or nodeinfo-usage."`
+	Value string `arg:"" help:"Its new value: for signup-mode, closed, approval or open; for invites, admins or everyone; for blogs-per-account, a whole number from 1 to 10; for default-visibility, public, unlisted or private; for site-name, one line of 1 to 60 characters; for site-description, one line of at most 200 characters; for reader, chorus, members-only, subscriptions, federation and nodeinfo-usage, on or off; for federation-mode, open or allow-list."`
 }
 
 // settingsAddCmd is pisati settings add.
@@ -202,6 +202,9 @@ func siteSettings() []siteSetting {
 		},
 		// Showing the counts of use shows more of the site.
 		federationSwitch("nodeinfo-usage", func(s *siteValues) *coresite.Switch { return &s.fed.Usage }),
+		// Subscriptions open nothing to the reader, so neither value is
+		// a warning.
+		switchSetting("subscriptions", func(s *siteValues) *coresite.Switch { return &s.site.Subscriptions }),
 	}
 }
 
@@ -356,6 +359,15 @@ func cutRefused(v string) string {
 	return string(runes[:refusedRunes]) + "…"
 }
 
+// mailSetting is how pisati settings show names whether the site sends
+// mail, which only the smtp section sets.
+const mailSetting = "mail"
+
+// subscriptionsOff is what pisati settings set says once it turns the
+// site's email subscriptions off.
+const subscriptionsOff = "Email subscriptions are off on this site. Subscribers are kept, and nothing is sent until they " +
+	"are on again."
+
 // modeSetting is how pisati settings show names the site's mode, which
 // only the file or the environment sets.
 const modeSetting = "site.mode"
@@ -392,6 +404,9 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 			if _, err := fmt.Fprintf(h.Stdout, "%s: %s\n", setting.name, setting.get(s)); err != nil {
 				return err
 			}
+		}
+		if _, err := fmt.Fprintf(h.Stdout, "%s: %s\n", mailSetting, st.mail); err != nil {
+			return err
 		}
 		var source string
 		switch st.modeFrom {
@@ -492,6 +507,10 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 			_, err = fmt.Fprintln(h.Stdout, federationIsOn)
 			return err
 		}
+		if setting.name == "subscriptions" && now == coresite.Off.String() {
+			_, err = fmt.Fprintln(h.Stdout, subscriptionsOff)
+			return err
+		}
 		_, err = fmt.Fprintf(h.Stdout, "The setting %s is now %s.\n", setting.name, now)
 		return err
 	})
@@ -582,4 +601,15 @@ func changeHosts(ctx context.Context, h Host, name, raw string, lc listChange) e
 			now)
 		return err
 	})
+}
+
+// mailLine returns smtp as pisati settings show words it: on, naming the
+// relay's host and port and how the connection is secured, or off when no
+// smtp section is set.
+func mailLine(smtp config.SMTP) string {
+	host, on := smtp.Host.Get()
+	if !on {
+		return "off (no smtp section)"
+	}
+	return fmt.Sprintf("on (relay %s:%d, %s)", host, smtp.Port, smtp.Security)
 }

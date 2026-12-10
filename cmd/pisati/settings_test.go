@@ -73,7 +73,7 @@ func TestSettingsShowSet(t *testing.T) {
 // starterShow is what pisati settings show writes of a new site's
 // settings.
 const starterShow = "signup-mode: closed\ninvites: admins\nblogs-per-account: 1\ndefault-visibility: unlisted\n" +
-	starterSite + starterFederation + "site.mode: multi (the default)\n" + "embed-hosts: open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com\n"
+	starterSite + starterFederation + starterMail + "site.mode: multi (the default)\n" + "embed-hosts: open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com\n"
 
 // TestSettingsBlogs: pisati settings sets how many blogs an account may
 // have and the visibility a new one starts with, shows them, and refuses
@@ -165,10 +165,14 @@ const starterSite = "site-name: Pisati\nsite-description: \nreader: off\nchorus:
 // federation settings.
 const starterFederation = "federation: off\nfederation-mode: open\nnodeinfo-usage: off\n"
 
+// starterMail is what pisati settings show writes of a new site's mail:
+// its switch for subscriptions, on, and that no smtp section is set.
+const starterMail = "subscriptions: on\nmail: off (no smtp section)\n"
+
 // settingsListed is how a refusal lists the settings pisati settings set
 // changes.
 const settingsListed = "signup-mode, invites, blogs-per-account, default-visibility, site-name, site-description, " +
-	"reader, chorus, members-only, federation, federation-mode and nodeinfo-usage"
+	"reader, chorus, members-only, federation, federation-mode, nodeinfo-usage and subscriptions"
 
 // TestSettingsSetSite: pisati settings sets the site's name, description,
 // reader, Chorus and members-only reading, shows them and the mode, logs
@@ -238,5 +242,43 @@ func TestSettingsSetSite(t *testing.T) {
 	help := strings.Join(strings.Fields(s.mustRun(t, "settings", "set", "--help").stdout), " ")
 	if strings.Contains(help, "not here") || !strings.Contains(help, "site.mode is set in the file or by PISATI_SITE_MODE.") {
 		t.Errorf("the help of settings set does not say where site.mode is set:\n%s", help)
+	}
+}
+
+// TestSiteSwitch: pisati settings sets the site's switch for email
+// subscriptions, which is on on a new site, in the approved words: off
+// says that subscribers are kept and nothing is sent, and on is said as
+// any switch is. Show writes the switch and, beside it, whether the site
+// sends mail, through which relay and how it is secured. Turning it on or
+// off is logged at info level, as it opens nothing.
+func TestSiteSwitch(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.migrate(t)
+	wantSaid(t, s.run(t, "settings", "show"), starterShow)
+	wantSaidLogging(t, s.run(t, "settings", "set", "subscriptions", "off"),
+		"Email subscriptions are off on this site. Subscribers are kept, and nothing is sent until they are on again.\n",
+		settingSet("INFO", "subscriptions", "on", "off"))
+	wantSaid(t, s.run(t, "settings", "show"), strings.Replace(starterShow, "subscriptions: on", "subscriptions: off", 1))
+	wantRefused(t, s.run(t, "settings", "set", "subscriptions", "maybe"),
+		`pisati: "maybe" is not a value of subscriptions. Give on or off.`)
+	wantSaidLogging(t, s.run(t, "settings", "set", "subscriptions", "on"), "The setting subscriptions is now on.\n",
+		settingSet("INFO", "subscriptions", "off", "on"))
+	wantSaid(t, s.run(t, "settings", "show"), starterShow)
+
+	// With an smtp section, show names the relay and how it is secured,
+	// and never the password.
+	s.env["PISATI_SMTP_HOST"] = "smtp.example.org"
+	s.env["PISATI_SMTP_PORT"] = "2525"
+	s.env["PISATI_SMTP_SECURITY"] = "starttls"
+	s.env["PISATI_SMTP_USERNAME"] = mailTestUser
+	s.env["PISATI_SMTP_SENDER"] = "noreply@blog.example"
+	s.env["PISATI_SMTP_PASSWORD_FILE"] = writeSMTPPassword(t, smtpPasswordSeed+"\n", 0o400)
+	r := s.mustRun(t, "settings", "show")
+	if want := "subscriptions: on\nmail: on (relay smtp.example.org:2525, starttls)\n"; !strings.Contains(r.stdout, want) {
+		t.Errorf("settings show with an smtp section wrote %q, want it to hold %q", r.stdout, want)
+	}
+	if n := strings.Count(r.stdout+r.stderr, smtpPasswordSeed); n != 0 {
+		t.Errorf("settings show wrote the password %d times", n)
 	}
 }

@@ -27,6 +27,9 @@ templ blogsContent(l msg.Lang, v blogsView) {
 					<p>
 						<a href={ templ.SafeURL(b.posts) } aria-describedby={ "blog-" + b.id }>{ msg.PostsLink(l) }</a>
 						<a href={ templ.SafeURL(b.settings) } aria-describedby={ "blog-" + b.id }>{ msg.SettingsLink(l) }</a>
+						if b.newsletter != "" {
+							<a href={ templ.SafeURL(b.newsletter) } aria-describedby={ "blog-" + b.id }>{ msg.NewsletterLink(l) }</a>
+						}
 						if b.followers != "" {
 							<a href={ templ.SafeURL(b.followersHref) } aria-describedby={ "blog-" + b.id }>{ b.followers }</a>
 						}

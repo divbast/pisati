@@ -506,7 +506,7 @@ func (q *Queries) SetMailWindow(ctx context.Context, arg SetMailWindowParams) er
 }
 
 const setSiteSubscriptions = `-- name: SetSiteSubscriptions :exec
-UPDATE site_settings SET subscriptions = ?1, changed_at = ?2 WHERE id = 1
+UPDATE site_settings SET subscriptions = ?1, changed_at = max(changed_at, CAST(?2 AS INTEGER)) WHERE id = 1
 `
 
 type SetSiteSubscriptionsParams struct {
@@ -515,7 +515,7 @@ type SetSiteSubscriptionsParams struct {
 }
 
 // SetSiteSubscriptions sets the site's switch for subscriptions, and when
-// the site's settings last changed.
+// the site's settings last changed, never moving that back.
 func (q *Queries) SetSiteSubscriptions(ctx context.Context, arg SetSiteSubscriptionsParams) error {
 	_, err := q.db.ExecContext(ctx, setSiteSubscriptions, arg.Subscriptions, arg.ChangedAt)
 	return err

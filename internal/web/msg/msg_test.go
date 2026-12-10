@@ -1596,3 +1596,50 @@ func TestResetTextsApproved(t *testing.T) {
 		}
 	}
 }
+
+// TestNewsletterTextsApproved: the newsletter settings and the reply-to confirmation, in the approved words.
+func TestNewsletterTextsApproved(t *testing.T) {
+	t.Parallel()
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"NewsletterHeading":          {msg.NewsletterHeading(en), "Email newsletter"},
+		"NewsletterLink":             {msg.NewsletterLink(en), "Email newsletter"},
+		"NewsletterOn":               {msg.NewsletterOn(en), "Let readers subscribe by email"},
+		"NewsletterOnHint":           {msg.NewsletterOnHint(en), "Each new public post is emailed to subscribers once. You will see their addresses."},
+		"NewsletterFormat":           {msg.NewsletterFormat(en), "Format"},
+		"NewsletterFormatHTML":       {msg.NewsletterFormatHTML(en), "Simple HTML"},
+		"NewsletterFormatHTMLHint":   {msg.NewsletterFormatHTMLHint(en), "Readable in every mail app, with a plain text copy."},
+		"NewsletterFormatText":       {msg.NewsletterFormatText(en), "Plain text only"},
+		"NewsletterFormatTextHint":   {msg.NewsletterFormatTextHint(en), "No styling at all."},
+		"NewsletterContent":          {msg.NewsletterContent(en), "What to send"},
+		"NewsletterFull":             {msg.NewsletterFull(en), "The whole post"},
+		"NewsletterExcerpt":          {msg.NewsletterExcerpt(en), "The start, with a link to the rest"},
+		"NewsletterHold":             {msg.NewsletterHold(en), "Wait before sending (minutes)"},
+		"NewsletterHoldHint":         {msg.NewsletterHoldHint(en), "Time to fix a mistake. 0 sends at once; up to 1,440."},
+		"NewsletterReplyTo":          {msg.NewsletterReplyTo(en), "Reply-to address"},
+		"NewsletterReplyToHint":      {msg.NewsletterReplyToHint(en), "Replies to the newsletter go here, once you confirm it. Leave empty for none."},
+		"NewsletterPostal":           {msg.NewsletterPostal(en), "Postal address (optional)"},
+		"NewsletterPostalHint":       {msg.NewsletterPostalHint(en), "Shown at the end of each newsletter, if your country's law asks for one."},
+		"NewsletterSave":             {msg.NewsletterSave(en), "Save"},
+		"NewsletterSaved":            {msg.NewsletterSaved(en), "Saved."},
+		"NewsletterPausedSite":       {msg.NewsletterPausedSite(en), "Paused: the site's admins have turned email subscriptions off. Your subscribers are kept."},
+		"NewsletterPausedVisibility": {msg.NewsletterPausedVisibility(en), "Paused: only public blogs can send newsletters. Your subscribers are kept."},
+		"NewsletterPausedOff":        {msg.NewsletterPausedOff(en), "Paused: subscriptions are off. Your subscribers are kept, and get the next post if you turn them on again."},
+		"NewsletterHoldInvalid":      {msg.NewsletterHoldInvalid(en), "Type a number of minutes from 0 to 1,440."},
+		"NewsletterPostalInvalid":    {msg.NewsletterPostalInvalid(en), "Use at most 300 characters on at most 5 lines."},
+		"NewsletterReplyToASCII":     {msg.NewsletterReplyToASCII(en), "Use an address whose part before the @ has no letters outside English: it appears in every newsletter's headers."},
+		"NewsletterMembersOnly":      {msg.NewsletterMembersOnly(en), "This site is for members only, so only its members can subscribe, each with their own account's address."},
+		"ReplyToConfirmTitle":        {msg.ReplyToConfirmTitle(en), "Confirm a reply-to address"},
+		"ReplyToConfirmButton":       {msg.ReplyToConfirmButton(en), "Confirm"},
+		"NewsletterReplyToPending":   {msg.NewsletterReplyToPending(en, "a@b.example"), "Waiting for a@b.example to be confirmed."},
+		"NewsletterCount(0)":         {msg.NewsletterCount(en, 0), "0 subscribers will receive the next post."},
+		"NewsletterCount(1)":         {msg.NewsletterCount(en, 1), "1 subscriber will receive the next post."},
+		"NewsletterCount(101)":       {msg.NewsletterCount(en, 101), "101 subscribers will receive the next post."},
+		"ReplyToConfirmBody":         {msg.ReplyToConfirmBody(en, "a@b.example", "Notes"), "Use a@b.example as the reply-to address of Notes's newsletter?"},
+		"ReplyToConfirmed":           {msg.ReplyToConfirmed(en, "a@b.example"), "Done. Replies will go to a@b.example."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}

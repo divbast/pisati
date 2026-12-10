@@ -65,6 +65,9 @@ type blogItem struct {
 	// followersHref its address, both "" for a blog that is not on the
 	// fediverse and has no followers.
 	followers, followersHref string
+	// newsletter is the address of the blog's newsletter page, "" when the
+	// site sends no mail.
+	newsletter string
 }
 
 // blogsView is what the blogs page shows: the account's blogs, and the
@@ -135,6 +138,9 @@ func (s *Site) renderBlogs(w http.ResponseWriter, r *http.Request, list []app.Bl
 		}
 		if b.Fediverse == app.FediverseOn || b.Followers > 0 {
 			item.followers, item.followersHref = msg.FollowersLink(l, b.Followers), blogHref(b.PublicID, "/followers")
+		}
+		if s.mail {
+			item.newsletter = blogHref(b.PublicID, "/newsletter")
 		}
 		v.blogs = append(v.blogs, item)
 	}

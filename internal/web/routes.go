@@ -262,6 +262,8 @@ type Site struct {
 	// password by a mailed link, and mail is whether the site sends mail.
 	addresses *app.Addresses
 	resets    *app.Resets
+	news      *app.Newsletter
+	replyTo   *app.ReplyTo
 	mail      bool
 	// maths are the files a page showing maths loads.
 	maths *mathsAssets
@@ -461,6 +463,18 @@ func NewSite(d Deps) (*Site, error) {
 		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Resets was made with MailOn %t, "+
 			"which is a bug in Pisati", d.Mail, d.Resets.MailOn()))
 	}
+	if d.Newsletter.Made() != nil {
+		missing("Newsletter", "Newsletter that app.NewNewsletter made")
+	} else if d.Newsletter.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Newsletter was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Newsletter.MailOn()))
+	}
+	if d.ReplyTo.Made() != nil {
+		missing("ReplyTo", "ReplyTo that app.NewReplyTo made")
+	} else if d.ReplyTo.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.ReplyTo was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.ReplyTo.MailOn()))
+	}
 	if d.Mode.String() == "" {
 		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
 			"in Pisati", d.Mode))
@@ -483,7 +497,7 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, addresses: d.Addresses, resets: d.Resets, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, replyTo: d.ReplyTo, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
@@ -666,6 +680,11 @@ func (s *Site) routes(mux *http.ServeMux) {
 		s.Route(mux, "POST "+resetPath, &Public{}, httpx.Isolated, httpx.FormLimit,
 			s.resetLimit(storeNothing(http.HandlerFunc(s.resetPost))))
 	}
+	// The reply-to link's page and button are anyone's, as the other mailed
+	// links are: showing it changes nothing.
+	s.Route(mux, "GET "+replyToPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.replyToPage))
+	s.Route(mux, "POST "+replyToPattern, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.replyToPost)))
 	s.Route(mux, "GET "+resetPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.resetLinkPage))
 	s.Route(mux, "POST "+resetPattern, &Public{}, httpx.Isolated, httpx.PasskeyLimit,
 		s.signInLimit(storeNothing(http.HandlerFunc(s.resetLinkPost))))
@@ -723,6 +742,12 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(http.HandlerFunc(s.blogSettingsPage)))
 	s.Route(mux, "POST "+blogSettingsPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.saveBlogSettings)))
+	// A blog's newsletter page: with the site sending no mail, its use
+	// case finds nothing, and the page is the site's 404.
+	s.Route(mux, "GET "+newsletterPattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.newsletterPage)))
+	s.Route(mux, "POST "+newsletterPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.saveNewsletter)))
 	s.Route(mux, "POST "+blogCSSPattern, &SignedIn{}, httpx.Isolated, httpx.CSSLimit,
 		storeNothing(http.HandlerFunc(s.saveBlogCSS)))
 	// A blog's followers page, and the forms that remove and block a

@@ -94,6 +94,8 @@ func (m serveMail) and(first func(*river.Workers) error) func(*river.Workers) er
 type mailUses struct {
 	addresses *app.Addresses
 	resets    *app.Resets
+	news      *app.Newsletter
+	replyTo   *app.ReplyTo
 }
 
 // mailDeps are what newMailUses makes the mail's use cases from.
@@ -125,7 +127,15 @@ func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mai
 		if err != nil {
 			return mailUses{}, err
 		}
-		return mailUses{addresses: addresses, resets: resets}, nil
+		news, err := app.NewNewsletter(app.NewsletterDeps{Store: d.db})
+		if err != nil {
+			return mailUses{}, err
+		}
+		replyTo, err := app.NewReplyTo(app.ReplyToDeps{Store: d.db})
+		if err != nil {
+			return mailUses{}, err
+		}
+		return mailUses{addresses: addresses, resets: resets, news: news, replyTo: replyTo}, nil
 	}
 	keys, err := app.LoadMailKeys(ctx, d.db, d.keyring, h.Rand)
 	if err != nil {
@@ -145,5 +155,15 @@ func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mai
 	if err != nil {
 		return mailUses{}, err
 	}
-	return mailUses{addresses: addresses, resets: resets}, nil
+	news, err := app.NewNewsletter(app.NewsletterDeps{
+		MailOn: true, Store: d.db, Keyring: d.keyring, Keys: keys, Mail: d.queue, Clock: h.Clock,
+	})
+	if err != nil {
+		return mailUses{}, err
+	}
+	replyTo, err := app.NewReplyTo(app.ReplyToDeps{MailOn: true, Store: d.db, Keyring: d.keyring, Clock: h.Clock})
+	if err != nil {
+		return mailUses{}, err
+	}
+	return mailUses{addresses: addresses, resets: resets, news: news, replyTo: replyTo}, nil
 }

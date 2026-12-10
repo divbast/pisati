@@ -14,8 +14,8 @@ SELECT subscriptions FROM site_settings WHERE id = 1;
 
 -- name: SetSiteSubscriptions :exec
 -- SetSiteSubscriptions sets the site's switch for subscriptions, and when
--- the site's settings last changed.
-UPDATE site_settings SET subscriptions = sqlc.arg(subscriptions), changed_at = sqlc.arg(changed_at) WHERE id = 1;
+-- the site's settings last changed, never moving that back.
+UPDATE site_settings SET subscriptions = sqlc.arg(subscriptions), changed_at = max(changed_at, CAST(sqlc.arg(changed_at) AS INTEGER)) WHERE id = 1;
 
 -- name: BlogMailSettings :one
 -- BlogMailSettings returns the newsletter settings of the blog id.

@@ -111,6 +111,8 @@ type Deps struct {
 	Search      *app.Search
 	Addresses   *app.Addresses
 	Resets      *app.Resets
+	Newsletter  *app.Newsletter
+	ReplyTo     *app.ReplyTo
 	Mail        bool
 	Mode        site.Mode
 	OIDC        *app.OIDC

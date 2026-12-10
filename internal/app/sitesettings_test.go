@@ -81,7 +81,8 @@ func TestChangeSiteRunsTheCheck(t *testing.T) {
 		s.Name, s.Description, s.MembersOnly = name, desc, site.On
 		return nil
 	})
-	want := site.Settings{Name: name, Description: desc, MembersOnly: site.On}
+	want := site.DefaultSettings()
+	want.Name, want.Description, want.MembersOnly = name, desc, site.On
 	if err != nil || saved != want {
 		t.Fatalf("ChangeSite = %+v, %v; want %+v", saved, err, want)
 	}
@@ -468,5 +469,38 @@ func TestFeedSettingSaves(t *testing.T) {
 	}
 	if got := blogChangedAt(t, w, id); got != at.Add(time.Minute).UnixMilli() {
 		t.Errorf("the CSS saved changed_at = %d, want %d", got, at.Add(time.Minute).UnixMilli())
+	}
+}
+
+// TestSiteSwitchSaves: the site's switch for subscriptions is on on a
+// new site, is saved by ChangeSite alone, and leaves the other settings
+// as they were.
+func TestSiteSwitchSaves(t *testing.T) {
+	t.Parallel()
+	w := newSignupWorld(t)
+	ctx := t.Context()
+	if got, err := w.settings.Site(ctx); err != nil || got.Subscriptions != site.On {
+		t.Fatalf("Site on a new site = %+v, %v; want subscriptions on", got, err)
+	}
+	saved, err := w.settings.ChangeSite(ctx, site.ModeMulti, func(s *site.Settings) error {
+		s.Subscriptions = site.Off
+		return nil
+	})
+	want := site.DefaultSettings()
+	want.Subscriptions = site.Off
+	if err != nil || saved != want {
+		t.Fatalf("ChangeSite = %+v, %v; want %+v", saved, err, want)
+	}
+	if got, err := w.settings.Site(ctx); err != nil || got != want {
+		t.Fatalf("Site = %+v, %v; want %+v", got, err, want)
+	}
+	if _, err := w.settings.ChangeSite(ctx, site.ModeMulti, func(s *site.Settings) error {
+		s.Subscriptions = site.Switch(9)
+		return nil
+	}); err == nil {
+		t.Error("ChangeSite saved a subscriptions switch that is neither on nor off")
+	}
+	if got, err := w.settings.Site(ctx); err != nil || got != want {
+		t.Errorf("Site after a refused change = %+v, %v; want %+v", got, err, want)
 	}
 }
