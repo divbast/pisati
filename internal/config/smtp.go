@@ -112,6 +112,9 @@ func (h SMTPHost) String() string {
 const smtpHostFix = "Set it to the relay's host name or IP address, such as smtp.example.org, with no https:// before " +
 	"it and no port after it; or set it to nothing, for no mail"
 
+// smtpHostHidden is why a refused host is never shown.
+const smtpHostHidden = "an address pasted as a URL may hold a password"
+
 // ParseSMTPHost returns s as an SMTPHost: an empty s gives one that holds
 // nothing. It returns an error wrapping ErrInvalid when s is neither a host
 // name nor an IP address.
@@ -121,17 +124,17 @@ func ParseSMTPHost(s string) (SMTPHost, error) {
 	}
 	if addr, err := netip.ParseAddr(s); err == nil {
 		if addr.Zone() != "" {
-			return SMTPHost{}, &badValue{value: s, why: "has a zone in it, which a relay's address never has", fix: smtpHostFix}
+			return SMTPHost{}, &badValue{hidden: smtpHostHidden, why: "has a zone in it, which a relay's address never has", fix: smtpHostFix}
 		}
 		return SMTPHost{name: addr.String()}, nil
 	}
 	switch {
 	case strings.Contains(s, "://"):
-		return SMTPHost{}, &badValue{value: s, why: "starts with a scheme, such as smtp://", fix: smtpHostFix}
+		return SMTPHost{}, &badValue{hidden: smtpHostHidden, why: "starts with a scheme, such as smtp://", fix: smtpHostFix}
 	case strings.ContainsAny(s, ":[]"):
-		return SMTPHost{}, &badValue{value: s, why: "has a port or brackets in it", fix: smtpHostFix}
+		return SMTPHost{}, &badValue{hidden: smtpHostHidden, why: "has a port or brackets in it", fix: smtpHostFix}
 	case !hostName(s):
-		return SMTPHost{}, &badValue{value: s, why: "is neither a host name nor an IP address", fix: smtpHostFix}
+		return SMTPHost{}, &badValue{hidden: smtpHostHidden, why: "is neither a host name nor an IP address", fix: smtpHostFix}
 	}
 	return SMTPHost{name: strings.ToLower(s)}, nil
 }

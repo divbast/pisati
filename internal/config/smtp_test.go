@@ -140,22 +140,23 @@ func TestSMTPTable(t *testing.T) {
 	const (
 		hostFix = "Set it to the relay's host name or IP address, such as smtp.example.org, with no https:// before it and " +
 			"no port after it; or set it to nothing, for no mail"
-		senderFix = "Set it to the address the site's mail comes from, such as noreply@example.org"
-		userFix   = "Set it to the user name the relay asks for: 1 to 256 characters, none of them outside printable ASCII"
-		portFix   = "Set it to a number from 1 to 65535, such as 465 for tls or 587 for starttls"
-		rateFix   = "Set it to a number from 1 to 6000, such as 60"
+		hostHidden = ". Pisati does not show the value, because an address pasted as a URL may hold a password"
+		senderFix  = "Set it to the address the site's mail comes from, such as noreply@example.org"
+		userFix    = "Set it to the user name the relay asks for: 1 to 256 characters, none of them outside printable ASCII"
+		portFix    = "Set it to a number from 1 to 65535, such as 465 for tls or 587 for starttls"
+		rateFix    = "Set it to a number from 1 to 6000, such as 60"
 	)
 	tests := []struct {
 		name, variable, value, want string
 	}{
-		{"host with a scheme", "PISATI_SMTP_HOST", "smtp://mail.example.org", `smtp.host (PISATI_SMTP_HOST) is set to ` +
-			`"smtp://mail.example.org", which starts with a scheme, such as smtp://. ` + hostFix},
-		{"host with a port", "PISATI_SMTP_HOST", "mail.example.org:587", `smtp.host (PISATI_SMTP_HOST) is set to ` +
-			`"mail.example.org:587", which has a port or brackets in it. ` + hostFix},
-		{"host in brackets", "PISATI_SMTP_HOST", "[::1]", `smtp.host (PISATI_SMTP_HOST) is set to "[::1]", which has a ` +
-			`port or brackets in it. ` + hostFix},
-		{"host with a space", "PISATI_SMTP_HOST", "mail example", `smtp.host (PISATI_SMTP_HOST) is set to "mail example", ` +
-			`which is neither a host name nor an IP address. ` + hostFix},
+		{"host with a scheme", "PISATI_SMTP_HOST", "smtp://mail.example.org", `smtp.host (PISATI_SMTP_HOST) is set to a ` +
+			`value that starts with a scheme, such as smtp://. ` + hostFix + hostHidden},
+		{"host with a port", "PISATI_SMTP_HOST", "mail.example.org:587", `smtp.host (PISATI_SMTP_HOST) is set to a ` +
+			`value that has a port or brackets in it. ` + hostFix + hostHidden},
+		{"host in brackets", "PISATI_SMTP_HOST", "[::1]", `smtp.host (PISATI_SMTP_HOST) is set to a value ` +
+			`that has a port or brackets in it. ` + hostFix + hostHidden},
+		{"host with a space", "PISATI_SMTP_HOST", "mail example", `smtp.host (PISATI_SMTP_HOST) is set to a value ` +
+			`that is neither a host name nor an IP address. ` + hostFix + hostHidden},
 		{"port zero", "PISATI_SMTP_PORT", "0", `smtp.port (PISATI_SMTP_PORT) is set to "0", which is not a port. ` + portFix},
 		{"port too big", "PISATI_SMTP_PORT", "65536", `smtp.port (PISATI_SMTP_PORT) is set to "65536", which is not a ` +
 			`port. ` + portFix},
@@ -324,5 +325,30 @@ func TestSMTPWithoutHost(t *testing.T) {
 	_, err = setup{env: env{"PISATI_SERVER_BASE_URL": baseURL, "PISATI_SMTP_HOST": ""}}.load(t.Context())
 	if err != nil {
 		t.Errorf("an empty host alone: %v", err)
+	}
+}
+
+// TestSMTPHostNeverShowsAURL: a host pasted as a URL with a password in it
+// is refused without showing any of it, in each branch of the rule.
+func TestSMTPHostNeverShowsAURL(t *testing.T) {
+	t.Parallel()
+
+	for name, value := range map[string]string{
+		"scheme":        "smtp://user:secret@mail.example.org:587",
+		"port":          "user:secret@mail.example.org:587",
+		"brackets":      "[user:secret@mail.example.org]",
+		"neither":       "secret@mail.example.org",
+		"zone":          "fe80::1%secret",
+		"unclassified ": "se cret.example.org",
+	} {
+		_, err := setup{env: relayEnv(env{"PISATI_SMTP_HOST": value})}.load(t.Context())
+		if !errors.Is(err, config.ErrInvalid) {
+			t.Errorf("%s: error %v does not wrap ErrInvalid", name, err)
+			continue
+		}
+		msg := err.Error()
+		if strings.Contains(msg, "secret") || strings.Contains(msg, value) || !strings.Contains(msg, "smtp.host (PISATI_SMTP_HOST)") {
+			t.Errorf("%s: error %q shows the value, or does not name the key", name, msg)
+		}
 	}
 }
