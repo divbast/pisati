@@ -128,18 +128,11 @@ function relayOf(mail: Mail | null): Mail {
   return mail;
 }
 
-// The confirmation's HTML has no level-one heading, which axe-core's
-// page-has-heading-one asks of a page. The check stays as it is: the test
-// is expected to fail until the mail has one, and then fails, to say the
-// expectation is over.
-test.fail(
-  "the subscription's confirmation mail",
-  async ({ newContext, page, mail: relay, pisati }) => {
-    const mail = relayOf(relay);
-    const { confirm } = await askedToConfirm(page, newContext, mail, {});
-    await expectMailLooks(page, mail, pisati.url, confirm, "mail-subscribe");
-  },
-);
+test("the subscription's confirmation mail", async ({ newContext, page, mail: relay, pisati }) => {
+  const mail = relayOf(relay);
+  const { confirm } = await askedToConfirm(page, newContext, mail, {});
+  await expectMailLooks(page, mail, pisati.url, confirm, "mail-subscribe");
+});
 
 test("the newsletter, whole and in part", async ({ newContext, page, mail: relay, pisati }) => {
   const mail = relayOf(relay);

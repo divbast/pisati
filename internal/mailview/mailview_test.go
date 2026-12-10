@@ -268,7 +268,8 @@ func newsletterValues(t *testing.T) mailview.NewsletterValues {
 }
 
 // TestNewsletterGolden: a newsletter in each format, whole, as an
-// excerpt and untitled, each subscriber's copy against its golden files.
+// excerpt and untitled, each subscriber's copy against its golden files,
+// and its HTML accessible.
 func TestNewsletterGolden(t *testing.T) {
 	for _, f := range []mail.Format{mail.FormatHTML, mail.FormatText} {
 		for _, c := range []struct {
@@ -294,7 +295,11 @@ func TestNewsletterGolden(t *testing.T) {
 				if (s.HTML != "") != (f == mail.FormatHTML) {
 					t.Errorf("Newsletter(%s) has HTML: %v", f, s.HTML != "")
 				}
-				goldenParts(t, "newsletter-"+f.String()+"-"+c.name, s.For(unsubURL))
+				p := s.For(unsubURL)
+				goldenParts(t, "newsletter-"+f.String()+"-"+c.name, p)
+				if p.HTML != "" {
+					checkAccessible(t, p.HTML)
+				}
 			})
 		}
 	}
@@ -492,8 +497,8 @@ func checkInlined(t *testing.T, s string) {
 }
 
 // checkAccessible fails the test unless the HTML message s has a lang, a
-// dir and a title, headings that never skip a level, and no link without
-// text.
+// dir and a title, a level-one heading first, headings that never skip a
+// level, and no link without text.
 func checkAccessible(t *testing.T, s string) {
 	t.Helper()
 	doc := parseDoc(t, s)
@@ -509,8 +514,12 @@ func checkAccessible(t *testing.T, s string) {
 	if len(elements(doc, "main")) != 1 {
 		t.Error("the message has no main")
 	}
+	headings := elements(doc, "h1", "h2", "h3", "h4", "h5", "h6")
+	if len(headings) == 0 || headings[0].Data != "h1" || strings.TrimSpace(text(headings[0])) == "" {
+		t.Error("the message has no level-one heading first")
+	}
 	level := 0
-	for _, h := range elements(doc, "h1", "h2", "h3", "h4", "h5", "h6") {
+	for _, h := range headings {
 		n := int(h.Data[1] - '0')
 		if n > level+1 {
 			t.Errorf("an %s follows an h%d", h.Data, level)
@@ -640,8 +649,8 @@ func TestSnapshotFor(t *testing.T) {
 }
 
 // TestHTMLAccessible: every HTML message has a lang, a dir and a title,
-// headings in order, and no link without text; a newsletter's main is
-// in the post's language.
+// a level-one heading, headings in order, and no link without text; a
+// newsletter's main is in the post's language.
 func TestHTMLAccessible(t *testing.T) {
 	s, err := mailview.Newsletter(msg.English, mail.FormatHTML, newsletterValues(t))
 	if err != nil {

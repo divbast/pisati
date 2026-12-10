@@ -25,8 +25,8 @@ type BlogValues struct {
 // Blog returns the blog confirmation of kind k, in l, in the blog's
 // newsletter format f, from v: the confirmation of a subscription, or
 // of a reply-to address. Its words are the catalogue's, so the HTML is
-// in l's language, its link standing alone in its paragraph, and its
-// text part holds the same words. It returns ErrKind for a kind that is
+// in l's language, headed by its subject, its link standing alone in its
+// paragraph, and its text part holds the same words. It returns ErrKind for a kind that is
 // not a blog confirmation's, ErrFormat for a format that is not one of
 // mail's, and ErrMissing for v without a value k's message names.
 func Blog(l msg.Lang, k mail.Kind, f mail.Format, v BlogValues) (Parts, error) {
@@ -41,7 +41,7 @@ func Blog(l msg.Lang, k mail.Kind, f mail.Format, v BlogValues) (Parts, error) {
 	case mail.FormatHTML:
 		doc, err := render(page{
 			lang: l.Code(), dir: l.Dir(), title: parts.Subject, style: stylesheet(v.Palette),
-		}, blocks(blocksOf(body, v.Link)))
+		}, blogMain(parts.Subject, blocksOf(body, v.Link)))
 		if err != nil {
 			return Parts{}, err
 		}

@@ -50,6 +50,13 @@ type block struct {
 	link  bool
 }
 
+// blogMain is a blog confirmation's content: its subject as the
+// message's heading, then its text as blocks writes it.
+templ blogMain(subject string, bs []block) {
+	<h1>{ subject }</h1>
+	@blocks(bs)
+}
+
 // blocks writes a message's text as paragraphs, each line after the
 // first after a line break, and a link that stands alone as a link.
 templ blocks(bs []block) {
@@ -76,20 +83,21 @@ templ lines(ls []string) {
 
 // newsletter is what a newsletter's main shows.
 type newsletter struct {
-	// title is the post's title, or "".
-	title string
+	// heading is the post's title, or for a post with none the
+	// newsletter's subject, in the catalogue's language, which
+	// headingAttrs then name when main's differ.
+	heading      string
+	headingAttrs templ.Attributes
 	// body is the post's mail form, or its excerpt's.
 	body string
 	// readMore is the link to the post that ends an excerpt, or "".
 	readMore, postURL string
 }
 
-// newsletterMain is a newsletter's content: the post's title, its text,
-// and, after an excerpt, the link to the rest.
+// newsletterMain is a newsletter's content: its heading, the post's
+// text, and, after an excerpt, the link to the rest.
 templ newsletterMain(n newsletter) {
-	if n.title != "" {
-		<h1>{ n.title }</h1>
-	}
+	<h1 { n.headingAttrs... }>{ n.heading }</h1>
 	@templ.Raw(n.body)
 	if n.readMore != "" {
 		<p><a href={ templ.URL(n.postURL) }>{ n.readMore }</a></p>

@@ -135,7 +135,20 @@ func Newsletter(l msg.Lang, f mail.Format, v NewsletterValues) (Snapshot, error)
 	if f == mail.FormatText {
 		return s, nil
 	}
-	n := newsletter{title: title, body: v.Body, postURL: v.PostURL}
+	n := newsletter{heading: title, body: v.Body, postURL: v.PostURL}
+	attrs := templ.Attributes{}
+	if v.Lang != "" {
+		attrs["lang"] = v.Lang
+	}
+	if v.Dir != "" {
+		attrs["dir"] = v.Dir
+	}
+	if n.heading == "" {
+		n.heading = subject
+		if len(attrs) > 0 {
+			n.headingAttrs = templ.Attributes{"lang": l.Code(), "dir": l.Dir()}
+		}
+	}
 	if v.Excerpt {
 		n.readMore = msg.MailReadFullPost(l)
 	}
@@ -145,13 +158,6 @@ func Newsletter(l msg.Lang, f mail.Format, v NewsletterValues) (Snapshot, error)
 	}
 	if postal != "" {
 		ft.postal = strings.Split(postal, "\n")
-	}
-	attrs := templ.Attributes{}
-	if v.Lang != "" {
-		attrs["lang"] = v.Lang
-	}
-	if v.Dir != "" {
-		attrs["dir"] = v.Dir
 	}
 	s.HTML, err = render(page{
 		lang: l.Code(), dir: l.Dir(), title: subject, style: stylesheet(v.Palette),
