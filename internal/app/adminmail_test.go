@@ -418,3 +418,15 @@ func TestAdminMailNeverLogsAsNewsletter(t *testing.T) {
 		t.Errorf("an admin message was logged as a newsletter:\n%s", w.logs)
 	}
 }
+
+// TestAdminMessageLife: an admin message is cut off 24 hours after it is
+// due, the same time as a newsletter, which the sweep's rule for a mailing
+// that waits relies on.
+func TestAdminMessageLife(t *testing.T) {
+	if got, want := app.AdminMessageLife, 24*time.Hour; got != want {
+		t.Errorf("AdminMessageLife = %v, want %v", got, want)
+	}
+	if app.AdminMessageLife != app.NewsletterLife {
+		t.Errorf("AdminMessageLife = %v, NewsletterLife = %v; want them equal", app.AdminMessageLife, app.NewsletterLife)
+	}
+}

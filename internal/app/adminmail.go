@@ -26,11 +26,11 @@ const (
 	AdminSubjectMax = 200
 	// AdminBodyMax is the most bytes its text holds.
 	AdminBodyMax = 64 << 10
-	// AdminMessageLife is how long after it is queued an admin message
-	// may still go out: what is left unsent then is dropped. It equals
-	// NewsletterLife, which the sweep reads the cut-off of a mailing that
-	// waits by.
-	AdminMessageLife = NewsletterLife
+	// AdminMessageLife is how long after it is due an admin message may
+	// still go out: what is left unsent then is dropped. A decision of the
+	// site's owner: 24 hours, as a newsletter's (NewsletterLife), which the
+	// sweep reads the cut-off of a mailing that waits by.
+	AdminMessageLife = 24 * time.Hour
 )
 
 var (

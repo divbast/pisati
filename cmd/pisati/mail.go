@@ -26,7 +26,7 @@ import (
 // mailCmd is pisati mail.
 type mailCmd struct {
 	Test  mailTestCmd  `cmd:"" help:"Send a test message to address through the relay the smtp section names. Print each step as it passes; when one fails, print why, and exit 1. It needs no database, so pisati serve can keep running."`
-	Users mailUsersCmd `cmd:"" help:"Send a service message to every active account with a confirmed email address, or to one account with --to. Service messages only: a notice the accounts need, never marketing. The text comes from --file, or from standard input. pisati serve sends it in the background, so it must run, and can keep running."`
+	Users mailUsersCmd `cmd:"" help:"Send a service message to every active account with a confirmed email address, or to one account with --to. Use it only for notices the accounts need, never for marketing. The text comes from --file, or from standard input. pisati serve sends it in the background."`
 }
 
 // mailUsersCmd is pisati mail users.
@@ -40,8 +40,9 @@ type mailUsersCmd struct {
 const (
 	mailUsersSent = "%d account(s) with a confirmed address will get the message. It goes out in the background " +
 		"while pisati serve runs.\n"
-	mailUsersSubject = "nothing was sent: the subject must be 1 to 200 characters of text, and not only spaces"
+	mailUsersSubject = "nothing was sent: the subject must be 1 to 200 characters, and not only spaces"
 	mailUsersText    = "nothing was sent: the text must be UTF-8, at most 64 KiB, and not only spaces"
+	mailUsersNobody  = "nothing was sent: no active account has a confirmed email address"
 )
 
 // Run queues the message c describes: the text read from c's file or from
@@ -89,6 +90,9 @@ func (c mailUsersCmd) Run(ctx context.Context, h Host) error {
 			return fmt.Errorf("nothing was sent: %s has no confirmed email address, or is not active", c.To)
 		case err != nil:
 			return err
+		}
+		if n == 0 {
+			return errors.New(mailUsersNobody)
 		}
 		_, err = fmt.Fprintf(h.Stdout, mailUsersSent, n)
 		return err

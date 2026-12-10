@@ -439,7 +439,7 @@ func TestMailUsersCmd(t *testing.T) {
 	})
 	t.Run("out of bounds", func(t *testing.T) {
 		s := mailUsersSite(t)
-		subject := "pisati: nothing was sent: the subject must be 1 to 200 characters of text, and not only spaces."
+		subject := "pisati: nothing was sent: the subject must be 1 to 200 characters, and not only spaces."
 		body := "pisati: nothing was sent: the text must be UTF-8, at most 64 KiB, and not only spaces."
 		wantRefused(t, s.runIn(t, text, "mail", "users", "--subject", ""), subject)
 		wantRefused(t, s.runIn(t, text, "mail", "users", "--subject", strings.Repeat("x", 201)), subject)
@@ -448,9 +448,19 @@ func TestMailUsersCmd(t *testing.T) {
 		wantRefused(t, s.runIn(t, strings.Repeat("a", 64<<10+1), "mail", "users", "--subject", "S"), body)
 		wantRefused(t, s.runIn(t, "bad \xff text", "mail", "users", "--subject", "S"), body)
 		r := s.runIn(t, text, "mail", "users", "--subject", "S", "--file", filepath.Join(t.TempDir(), "none.txt"))
-		if r.code != 1 || r.stdout != "" || !strings.HasPrefix(r.stderr, "pisati: nothing was sent: Pisati cannot read the file ") {
+		if r.code != 1 || r.stdout != "" || !strings.HasPrefix(r.stderr, "pisati: nothing was sent: Pisati cannot read the file ") ||
+			!strings.HasSuffix(r.stderr, ".\n") {
 			t.Errorf("a missing file: exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
 		}
+		if n := queued(s); n != 0 {
+			t.Errorf("%d rows were stored, want none", n)
+		}
+	})
+	t.Run("no account qualifies", func(t *testing.T) {
+		s := mailUsersSite(t)
+		execIn(t, s.state, `DELETE FROM account_addresses`)
+		wantRefused(t, s.runIn(t, text, "mail", "users", "--subject", "S"),
+			"pisati: nothing was sent: no active account has a confirmed email address.")
 		if n := queued(s); n != 0 {
 			t.Errorf("%d rows were stored, want none", n)
 		}
@@ -471,8 +481,8 @@ func TestMailUsersCmd(t *testing.T) {
 	t.Run("help", func(t *testing.T) {
 		s := newSite(t)
 		r := s.run(t, "mail", "users", "--help")
-		if r.code != 0 || !strings.Contains(r.stdout, "Service messages only") {
-			t.Errorf("help: exit %d, stdout %q; want 0 and the words Service messages only", r.code, r.stdout)
+		if r.code != 0 || !strings.Contains(r.stdout, "marketing") {
+			t.Errorf("help: exit %d, stdout %q; want 0 and the word marketing", r.code, r.stdout)
 		}
 	})
 }
