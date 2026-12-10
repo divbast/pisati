@@ -89,6 +89,11 @@ SELECT count(*) FROM subscribers WHERE blog_id = ?;
 -- blog blog_id has.
 SELECT count(*) FROM subscribers WHERE blog_id = ? AND confirmed_at IS NOT NULL;
 
+-- name: CountConfirmedMembers :one
+-- CountConfirmedMembers returns how many of the confirmed subscribers of
+-- the blog blog_id are members, subscribed with their own account.
+SELECT count(*) FROM subscribers WHERE blog_id = ? AND confirmed_at IS NOT NULL AND user_id IS NOT NULL;
+
 -- name: NewestSubscribers :many
 -- NewestSubscribers returns up to limit of the confirmed subscribers of
 -- the blog blog_id, the newest confirmed first, each member with their

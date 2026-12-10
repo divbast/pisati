@@ -85,6 +85,19 @@ func (q *Queries) ConfirmedSubscribersAfter(ctx context.Context, arg ConfirmedSu
 	return items, nil
 }
 
+const countConfirmedMembers = `-- name: CountConfirmedMembers :one
+SELECT count(*) FROM subscribers WHERE blog_id = ? AND confirmed_at IS NOT NULL AND user_id IS NOT NULL
+`
+
+// CountConfirmedMembers returns how many of the confirmed subscribers of
+// the blog blog_id are members, subscribed with their own account.
+func (q *Queries) CountConfirmedMembers(ctx context.Context, blogID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countConfirmedMembers, blogID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countConfirmedSubscribers = `-- name: CountConfirmedSubscribers :one
 SELECT count(*) FROM subscribers WHERE blog_id = ? AND confirmed_at IS NOT NULL
 `

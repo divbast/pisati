@@ -374,6 +374,63 @@ func TestReplyToAddressWindow(t *testing.T) {
 	}
 }
 
+// TestReplyToHeldIsRetried: an address the window held back, because the
+// address was asked of another blog a moment ago, gets its link once the
+// window has passed and the writer saves it again; a save of it inside the
+// window queues nothing.
+func TestReplyToHeldIsRetried(t *testing.T) {
+	t.Parallel()
+	w := newNewsWorld(t)
+	ana := w.writer(t, "ana", account.RoleUser)
+	bob := w.writer(t, "bob", account.RoleUser)
+	f := offered()
+	f.ReplyTo = "shared@example.org"
+	w.save(t, bob, f)
+	w.save(t, ana, f)
+	count := func() int {
+		n := 0
+		if err := w.s.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM mail_outbox`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("%d messages after the held request, want 1 (bob's)", n)
+	}
+	w.save(t, ana, f)
+	if n := count(); n != 1 {
+		t.Errorf("a second save inside the window left %d messages, want 1", n)
+	}
+	exec(t, w.s, `UPDATE mail_windows SET window_start = window_start - ?`, (25 * time.Hour).Milliseconds())
+	w.save(t, ana, f)
+	if n := count(); n != 2 {
+		t.Errorf("a save after the window left %d messages, want 2: the held address's link", n)
+	}
+	w.save(t, ana, f)
+	if n := count(); n != 2 {
+		t.Errorf("a save right after that left %d messages, want 2", n)
+	}
+}
+
+// TestNewsletterCountMembersOnly: on a members-only site address
+// subscribers get no mail, so the count is of members alone.
+func TestNewsletterCountMembersOnly(t *testing.T) {
+	t.Parallel()
+	w := newNewsWorld(t)
+	ana := w.writer(t, "ana", account.RoleUser)
+	m1 := w.writer(t, "mia", account.RoleUser)
+	w.confirmed(t, ana, "one@example.org", 0)
+	w.confirmed(t, ana, "two@example.org", 0)
+	w.confirmed(t, ana, "", int64(m1.acct.ID))
+	if got := w.show(t, ana).Count; got != 3 {
+		t.Errorf("an open site's Count = %d, want 3", got)
+	}
+	exec(t, w.s, `UPDATE site_settings SET members_only = 1`)
+	if got := w.show(t, ana).Count; got != 1 {
+		t.Errorf("a members-only site's Count = %d, want 1: the member", got)
+	}
+}
+
 // TestNewsletterCount: the page counts the blog's confirmed subscribers,
 // addresses and members both, and not those who have yet to confirm.
 func TestNewsletterCount(t *testing.T) {

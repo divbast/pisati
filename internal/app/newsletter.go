@@ -196,7 +196,12 @@ func (n *Newsletter) Show(ctx context.Context, s Session, id account.PublicID) (
 	v.PauseReason, v.Paused = mail.Paused(mail.Gate{
 		Relay: true, Site: own.Subscriptions, MembersOnly: v.MembersOnly, Blog: settings, Visibility: vis, Writer: owner.state,
 	})
-	count, err := q.CountConfirmedSubscribers(ctx, row.ID)
+	// On a members-only site address subscribers get no mail.
+	countOf := q.CountConfirmedSubscribers
+	if v.MembersOnly {
+		countOf = q.CountConfirmedMembers
+	}
+	count, err := countOf(ctx, row.ID)
 	if err != nil {
 		return NewsletterView{}, fmt.Errorf("a blog's subscribers cannot be counted in the database: %w", err)
 	}
@@ -357,20 +362,26 @@ func (n *Newsletter) saveReplyTo(ctx context.Context, q *storedb.Queries, ops *o
 		}
 		return nil
 	}
-	if has && cur.addr.Fold() == addr.Fold() {
+	now := n.d.Clock()
+	same := has && cur.addr.Fold() == addr.Fold()
+	if same && cur.confirmed {
 		return nil
 	}
-	now := n.d.Clock()
-	sealed, err := n.d.Keyring.Seal([]byte(addr.String()), ReplyToField().Assoc(blogID))
-	if err != nil {
-		return fmt.Errorf("a reply-to address cannot be sealed: %w", err)
+	if !same {
+		sealed, err := n.d.Keyring.Seal([]byte(addr.String()), ReplyToField().Assoc(blogID))
+		if err != nil {
+			return fmt.Errorf("a reply-to address cannot be sealed: %w", err)
+		}
+		if err := q.SetBlogReplyTo(ctx, storedb.SetBlogReplyToParams{
+			BlogID: blogID, Address: sealed,
+			ExpiresAt: sql.NullInt64{Int64: now.Add(ReplyToLinkLife).UnixMilli(), Valid: true},
+		}); err != nil {
+			return fmt.Errorf("a blog's reply-to address cannot be stored in the database: %w", err)
+		}
 	}
-	if err := q.SetBlogReplyTo(ctx, storedb.SetBlogReplyToParams{
-		BlogID: blogID, Address: sealed,
-		ExpiresAt: sql.NullInt64{Int64: now.Add(ReplyToLinkLife).UnixMilli(), Valid: true},
-	}); err != nil {
-		return fmt.Errorf("a blog's reply-to address cannot be stored in the database: %w", err)
-	}
+	// The window decides whether a link goes, for an address that waits as
+	// for a new one: a link that was held back goes once the window has
+	// passed, and the one that was sent is left working until then.
 	w, err := openWindow(ctx, q, mail.WindowReplyTo, n.d.Keys.AddressLookup(addr), now)
 	if err != nil {
 		return err

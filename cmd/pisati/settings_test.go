@@ -281,4 +281,12 @@ func TestSiteSwitch(t *testing.T) {
 	if n := strings.Count(r.stdout+r.stderr, smtpPasswordSeed); n != 0 {
 		t.Errorf("settings show wrote the password %d times", n)
 	}
+
+	// An IPv6 relay prints with its address in brackets, so that the port
+	// reads apart from it.
+	s.env["PISATI_SMTP_HOST"] = "2001:db8::25"
+	r = s.mustRun(t, "settings", "show")
+	if want := "mail: on (relay [2001:db8::25]:2525, starttls)\n"; !strings.Contains(r.stdout, want) {
+		t.Errorf("settings show with an IPv6 relay wrote %q, want it to hold %q", r.stdout, want)
+	}
 }
