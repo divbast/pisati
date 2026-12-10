@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// postEmailContent is a post's email page: its heading; that a test is on
+// its way, or that no more may be sent now, when the page answers one;
+// where its newsletter stands; the form that stops it being emailed, while
+// that can be done; and the button that sends the writer a test, or, for
+// a writer with no address, the line that says to add one.
+templ postEmailContent(l msg.Lang, v postEmailView) {
+	<h1>{ msg.PostEmailTitle(l, v.title) }</h1>
+	if v.tested != "" {
+		<p role="status">{ v.tested }</p>
+	}
+	if v.refused != "" {
+		<p role="alert">{ v.refused }</p>
+	}
+	<p>{ v.state }</p>
+	if v.skipOpen {
+		<form method="post" action={ templ.SafeURL(postEmailHref(v.id, "/skip")) }>
+			<div>
+				<input
+					id={ string(skipField) }
+					name={ string(skipField) }
+					type="checkbox"
+					value={ skipOn }
+					if v.skip {
+						checked
+					}
+				/>
+				<label for={ string(skipField) }>{ msg.PostEmailSkip(l) }</label>
+			</div>
+			<button type="submit">{ msg.PostEmailSkipSave(l) }</button>
+		</form>
+	}
+	if v.canTest {
+		<form method="post" action={ templ.SafeURL(postEmailHref(v.id, "/test")) }>
+			<button type="submit">{ msg.PostEmailTest(l) }</button>
+		</form>
+	} else {
+		<p>{ msg.PostEmailTestNoAddress(l) }</p>
+	}
+}

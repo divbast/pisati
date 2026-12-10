@@ -25,6 +25,9 @@ type postItem struct {
 	id, title, when string
 	changed         bool
 	edit, preview   string
+	// email is the address of the post's email page, "" for a post that
+	// has none.
+	email string
 }
 
 // postGroup is a page of one group of a blog's posts, under its
@@ -189,6 +192,9 @@ func postItemOf(l msg.Lang, p app.PostItem, zone *time.Location) postItem {
 	item := postItem{
 		id: p.PublicID.String(), title: p.Title, changed: p.Changed,
 		edit: padPath(p.PublicID), preview: previewHref(p.PublicID),
+	}
+	if p.Email {
+		item.email = postEmailHref(p.PublicID, "")
 	}
 	if item.title == "" {
 		item.title = msg.Untitled(l)

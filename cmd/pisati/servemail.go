@@ -75,9 +75,13 @@ func newServeMail(ctx context.Context, cfg config.Config, given secrets, db *sto
 	if err != nil {
 		return serveMail{}, err
 	}
+	keys, err := app.LoadMailKeys(ctx, db, keyring, h.Rand)
+	if err != nil {
+		return serveMail{}, err
+	}
 	dispatch, err := app.NewDispatchWorker(app.DispatchDeps{
-		Store: db, Keys: keyring, Relay: app.RelayOf(r), Pacer: pacer, Text: mailview.Texts{}, Mail: opts,
-		Jobs: jobs.Running{}, Clock: h.Clock, Rand: h.Rand, Log: log,
+		Store: db, Keys: keyring, MailKeys: keys, Relay: app.RelayOf(r), Pacer: pacer, Text: mailview.Texts{}, Mail: opts,
+		Mode: cfg.Site.Mode, Jobs: jobs.Running{}, Clock: h.Clock, Rand: h.Rand, Log: log,
 	})
 	if err != nil {
 		return serveMail{}, err
@@ -86,10 +90,6 @@ func newServeMail(ctx context.Context, cfg config.Config, given secrets, db *sto
 		Store: db, Text: mailview.Texts{}, Mail: opts, Mode: cfg.Site.Mode, Jobs: jobs.Running{}, Clock: h.Clock,
 		Rand: h.Rand, Log: log,
 	})
-	if err != nil {
-		return serveMail{}, err
-	}
-	keys, err := app.LoadMailKeys(ctx, db, keyring, h.Rand)
 	if err != nil {
 		return serveMail{}, err
 	}
@@ -128,6 +128,7 @@ type mailUses struct {
 	addresses *app.Addresses
 	resets    *app.Resets
 	news      *app.Newsletter
+	postEmail *app.PostEmail
 	replyTo   *app.ReplyTo
 	subs      *app.Subscriptions
 	owner     *app.Subscribers
@@ -167,6 +168,10 @@ func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mai
 		if err != nil {
 			return mailUses{}, err
 		}
+		postEmail, err := app.NewPostEmail(app.PostEmailDeps{Store: d.db})
+		if err != nil {
+			return mailUses{}, err
+		}
 		replyTo, err := app.NewReplyTo(app.ReplyToDeps{Store: d.db})
 		if err != nil {
 			return mailUses{}, err
@@ -184,7 +189,7 @@ func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mai
 			return mailUses{}, err
 		}
 		return mailUses{
-			addresses: addresses, resets: resets, news: news, replyTo: replyTo, subs: subs, owner: owner, unsub: unsub,
+			addresses: addresses, resets: resets, news: news, postEmail: postEmail, replyTo: replyTo, subs: subs, owner: owner, unsub: unsub,
 		}, nil
 	}
 	keys, err := app.LoadMailKeys(ctx, d.db, d.keyring, h.Rand)
@@ -211,6 +216,12 @@ func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mai
 	if err != nil {
 		return mailUses{}, err
 	}
+	postEmail, err := app.NewPostEmail(app.PostEmailDeps{
+		MailOn: true, Store: d.db, Keyring: d.keyring, Keys: keys, Mail: d.queue, Clock: h.Clock,
+	})
+	if err != nil {
+		return mailUses{}, err
+	}
 	replyTo, err := app.NewReplyTo(app.ReplyToDeps{MailOn: true, Store: d.db, Keyring: d.keyring, Clock: h.Clock})
 	if err != nil {
 		return mailUses{}, err
@@ -230,6 +241,6 @@ func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mai
 		return mailUses{}, err
 	}
 	return mailUses{
-		addresses: addresses, resets: resets, news: news, replyTo: replyTo, subs: subs, owner: owner, unsub: unsub,
+		addresses: addresses, resets: resets, news: news, postEmail: postEmail, replyTo: replyTo, subs: subs, owner: owner, unsub: unsub,
 	}, nil
 }

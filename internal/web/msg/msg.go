@@ -2408,3 +2408,87 @@ func UnsubscribeButton(l Lang) string { return l.text().unsubscribeButton() }
 
 // Unsubscribed says the reader is unsubscribed, whatever the link was.
 func Unsubscribed(l Lang) string { return l.text().unsubscribed() }
+
+// PostEmailLink is the link to a post's email page.
+func PostEmailLink(l Lang) string { return l.text().postEmailLink() }
+
+// PostEmailTitle heads the email page of the post titled post.
+func PostEmailTitle(l Lang, post string) string { return l.text().postEmailTitle(post) }
+
+// PostEmailWaiting says a newsletter goes out at at, a time as the page
+// writes it.
+func PostEmailWaiting(l Lang, at string) string { return l.text().postEmailWaiting(at) }
+
+// PostEmailSending says a newsletter is going out: sent of total.
+func PostEmailSending(l Lang, sent, total int) string { return l.text().postEmailSending(sent, total) }
+
+// PostEmailSent says a newsletter went to n subscribers, in the plural
+// form n takes.
+func PostEmailSent(l Lang, n int) string { return l.text().postEmailSent(n, l.form(n)) }
+
+// PostEmailPartly says a newsletter went to sent of total subscribers, and
+// why not to the rest: reason, one of the Drop texts.
+func PostEmailPartly(l Lang, sent, total int, reason string) string {
+	return l.text().postEmailPartly(sent, total, reason)
+}
+
+// PostEmailNot says a newsletter went to no one, and why: reason, one of
+// the Drop texts.
+func PostEmailNot(l Lang, reason string) string { return l.text().postEmailNot(reason) }
+
+// PostEmailNotYet says a post that is not public yet is emailed when it
+// first is.
+func PostEmailNotYet(l Lang) string { return l.text().postEmailNotYet() }
+
+// PostEmailNever says a post published before its blog had a newsletter
+// is not emailed.
+func PostEmailNever(l Lang) string { return l.text().postEmailNever() }
+
+// PostEmailSkip labels the box that stops a post being emailed.
+func PostEmailSkip(l Lang) string { return l.text().postEmailSkip() }
+
+// PostEmailSkipSave is the button that saves that choice.
+func PostEmailSkipSave(l Lang) string { return l.text().postEmailSkipSave() }
+
+// PostEmailTest is the button that sends the writer a test.
+func PostEmailTest(l Lang) string { return l.text().postEmailTest() }
+
+// PostEmailTestSent says a test is on its way to address.
+func PostEmailTestSent(l Lang, address string) string { return l.text().postEmailTestSent(address) }
+
+// PostEmailTestNoAddress tells a writer with no confirmed address to add
+// one to send themselves a test.
+func PostEmailTestNoAddress(l Lang) string { return l.text().postEmailTestNoAddress() }
+
+// PostEmailTestTooMany says the writer has sent the most tests an hour
+// takes.
+func PostEmailTestTooMany(l Lang) string { return l.text().postEmailTestTooMany() }
+
+// DropMailOff says a newsletter was not sent as mail was off when it was
+// due.
+func DropMailOff(l Lang) string { return l.text().dropMailOff() }
+
+// DropSiteOff says it was not sent as the site's subscriptions were off.
+func DropSiteOff(l Lang) string { return l.text().dropSiteOff() }
+
+// DropBlogOff says it was not sent as the blog's newsletter was off.
+func DropBlogOff(l Lang) string { return l.text().dropBlogOff() }
+
+// DropNotPublic says it was not sent as the post or the blog was not
+// public.
+func DropNotPublic(l Lang) string { return l.text().dropNotPublic() }
+
+// DropWriterOff says it was not sent as the writer's account was turned
+// off.
+func DropWriterOff(l Lang) string { return l.text().dropWriterOff() }
+
+// DropSkipped says it was not sent as the writer chose not to email it.
+func DropSkipped(l Lang) string { return l.text().dropSkipped() }
+
+// DropRelayFailing says the rest was not sent as the mail server kept
+// failing.
+func DropRelayFailing(l Lang) string { return l.text().dropRelayFailing() }
+
+// DropNoSMTPUTF8 says n subscribers got nothing as the mail server takes
+// no address with letters outside English, in the plural form n takes.
+func DropNoSMTPUTF8(l Lang, n int) string { return l.text().dropNoSMTPUTF8(n, l.form(n)) }

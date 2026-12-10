@@ -295,7 +295,8 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		if err != nil {
 			return nil, err
 		}
-		if queue, err = newJobs(db, keyring, renderer, cfg.Server.BaseURL, h, log, snd.register); err != nil {
+		_, mailOn := cfg.SMTP.Host.Get()
+		if queue, err = newJobs(db, keyring, renderer, cfg.Server.BaseURL, mailOn, h, log, snd.register); err != nil {
 			return nil, err
 		}
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/mailkit"
@@ -126,22 +127,26 @@ type MailText interface {
 
 // DispatchDeps is what NewDispatchWorker builds a DispatchWorker from,
 // each required: the store whose outbox it sends; Keys, which open the
-// addresses; Relay; Pacer, the site's one budget of messages; Text, which
-// writes each message; Mail, how the site sends mail; Jobs, which queues
-// the worker's next run (jobs.Running in Pisati); Clock; Rand, the source
-// of tokens, Message-IDs and the backoff's jitter (crypto/rand's Reader in
-// Pisati); and Log, the operator's log.
+// addresses; MailKeys, under which the unsubscribe link of a test of a
+// newsletter is made; Relay; Pacer, the site's one budget of messages;
+// Text, which writes each message; Mail, how the site sends mail; Mode,
+// the site's mode, which says where a post's address is; Jobs, which
+// queues the worker's next run (jobs.Running in Pisati); Clock; Rand, the
+// source of tokens, Message-IDs and the backoff's jitter (crypto/rand's
+// Reader in Pisati); and Log, the operator's log.
 type DispatchDeps struct {
-	Store *store.Store
-	Keys  *crypto.Keyring
-	Relay Relay
-	Pacer *Pacer
-	Text  MailText
-	Mail  MailOptions
-	Jobs  Jobs
-	Clock func() time.Time
-	Rand  io.Reader
-	Log   *slog.Logger
+	Store    *store.Store
+	Keys     *crypto.Keyring
+	MailKeys MailKeys
+	Relay    Relay
+	Pacer    *Pacer
+	Text     MailText
+	Mail     MailOptions
+	Mode     site.Mode
+	Jobs     Jobs
+	Clock    func() time.Time
+	Rand     io.Reader
+	Log      *slog.Logger
 }
 
 // DispatchWorker runs mail-dispatch jobs. Each takes the messages of the
@@ -189,6 +194,7 @@ func NewDispatchWorker(d DispatchDeps) (*DispatchWorker, error) {
 		what    string
 	}{
 		{d.Keys == nil, "keyring"},
+		{d.MailKeys.unsubscribe == nil, "mail keys"},
 		{d.Relay == nil, "relay"},
 		{d.Pacer == nil, "pacer"},
 		{d.Text == nil, "mail text"},
@@ -202,6 +208,9 @@ func NewDispatchWorker(d DispatchDeps) (*DispatchWorker, error) {
 		if c.missing {
 			errs = append(errs, fmt.Errorf("app.NewDispatchWorker was given no %s, %s", c.what, bug))
 		}
+	}
+	if err := modeKnown(d.Mode); err != nil {
+		errs = append(errs, err)
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
@@ -502,6 +511,10 @@ func (w *DispatchWorker) build(ctx context.Context, q *storedb.Queries, k mail.K
 	case mail.GroupSecurity, mail.GroupService:
 		b, err = w.accountMessage(ctx, q, k, row, to, now)
 	case mail.GroupBlog:
+		if k == mail.KindTest {
+			b, err = w.testMessage(ctx, q, row, to)
+			break
+		}
 		b, err = w.blogMessage(ctx, q, k, to, now)
 	case mail.GroupBulk:
 		err = unbuildablef("a message of kind %s is not sent from the outbox, %s", k, bug)
@@ -521,8 +534,11 @@ func (w *DispatchWorker) build(ctx context.Context, q *storedb.Queries, k mail.K
 type builder struct {
 	from    string
 	replyTo mailkit.Address
-	parts   MailParts
-	save    func(context.Context, *storedb.Queries) error
+	// list is what a newsletter's list headers name, the zero List for a
+	// message that is no newsletter.
+	list  mail.List
+	parts MailParts
+	save  func(context.Context, *storedb.Queries) error
 }
 
 // message returns the message b makes, to to, of kind k, dated now.
@@ -531,7 +547,7 @@ func (w *DispatchWorker) message(b builder, to mailkit.Address, k mail.Kind, now
 	var e mail.Envelope
 	var err error
 	if k.Group() == mail.GroupBlog {
-		e, err = mail.BlogEnvelope(from, b.replyTo, to, k, mail.List{})
+		e, err = mail.BlogEnvelope(from, b.replyTo, to, k, b.list)
 	} else {
 		e, err = mail.AccountEnvelope(from, to, k)
 	}

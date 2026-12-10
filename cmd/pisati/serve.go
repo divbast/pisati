@@ -478,7 +478,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	queue, err := newJobs(st.db, keyring, renderer, cfg.Server.BaseURL, h, log, sendMail.and(snd.register))
+	queue, err := newJobs(st.db, keyring, renderer, cfg.Server.BaseURL, sendMail.opts.On, h, log, sendMail.and(snd.register))
 	if err != nil {
 		return nil, err
 	}
@@ -647,7 +647,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	posts, err := app.NewPosts(app.PostsDeps{
 		Store: st.db, Renderer: renderer, Blogs: blogs, Shares: shares, Jobs: queue, Clock: h.Clock, Rand: h.Rand,
-		Base: cfg.Server.BaseURL,
+		Base: cfg.Server.BaseURL, MailOn: sendMail.opts.On,
 	})
 	if err != nil {
 		return nil, err
@@ -776,7 +776,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
 		reading: reading, reader: reader, feeds: feeds, sitemaps: sitemaps, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
-		search: search, addresses: mailUC.addresses, resets: mailUC.resets, news: mailUC.news, replyTo: mailUC.replyTo, subs: mailUC.subs, owner: mailUC.owner, unsub: mailUC.unsub, mail: sendMail.opts.On, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
+		search: search, addresses: mailUC.addresses, resets: mailUC.resets, news: mailUC.news, postEmail: mailUC.postEmail, replyTo: mailUC.replyTo, subs: mailUC.subs, owner: mailUC.owner, unsub: mailUC.unsub, mail: sendMail.opts.On, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -906,6 +906,7 @@ type accountUseCases struct {
 	addresses *app.Addresses
 	resets    *app.Resets
 	news      *app.Newsletter
+	postEmail *app.PostEmail
 	replyTo   *app.ReplyTo
 	subs      *app.Subscriptions
 	owner     *app.Subscribers
@@ -1009,7 +1010,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
-		Search: uc.search, Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,
+		Search: uc.search, Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, PostEmail: uc.postEmail, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,
 	})
 	if err != nil {
 		return nil, err

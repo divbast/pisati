@@ -174,7 +174,7 @@ func (m MailQueue) queue(ctx context.Context, q *storedb.Queries, ops *opLog, ms
 	}
 	refs := outboxRefs{
 		kind: msg.Kind, user: int64(msg.User), change: msg.Change, subscriber: msg.Subscriber, blog: msg.Blog,
-		notice: msg.Notice,
+		post: msg.Post, notice: msg.Notice,
 	}
 	to, ok, err := resolveRecipient(ctx, q, refs)
 	if err != nil || !ok || !mail.Receives(msg.Kind, to.state, to.confirmation) {
@@ -265,15 +265,15 @@ func queueDispatch(ctx context.Context, s *store.Store, j Jobs) error {
 // outboxRefs is what an outbox message is about, by internal ID, 0 for
 // none.
 type outboxRefs struct {
-	kind                                   mail.Kind
-	user, change, subscriber, blog, notice int64
+	kind                                         mail.Kind
+	user, change, subscriber, blog, post, notice int64
 }
 
 // refsOf returns what row is about.
 func refsOf(k mail.Kind, row storedb.MailOutbox) outboxRefs {
 	return outboxRefs{
 		kind: k, user: row.UserID.Int64, change: row.ChangeID.Int64, subscriber: row.SubscriberID.Int64,
-		blog: row.BlogID.Int64, notice: row.NoticeID.Int64,
+		blog: row.BlogID.Int64, post: row.PostID.Int64, notice: row.NoticeID.Int64,
 	}
 }
 
@@ -310,7 +310,10 @@ func resolveRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) 
 	case mail.KindReplyToConfirm:
 		return replyToRecipient(ctx, q, refs)
 	case mail.KindTest:
-		return recipient{}, false, unbuildablef("a test of a newsletter is not sent from the outbox yet, %s", bug)
+		if refs.post == 0 {
+			return recipient{}, false, unbuildablef("a test of a newsletter names no post, %s", bug)
+		}
+		return accountRecipient(ctx, q, refs)
 	case mail.KindNewsletter, mail.KindAdminMessage:
 	}
 	return recipient{}, false, unbuildablef("a message of kind %q is not one the outbox sends, %s", refs.kind, bug)

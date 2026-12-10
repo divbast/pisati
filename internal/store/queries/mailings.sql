@@ -40,6 +40,11 @@ FROM mailings WHERE id = ?;
 -- post post_id: no row for none.
 SELECT id, state, reason, due_at, total, sent, refused, dropped, finished_at FROM mailings WHERE post_id = ?;
 
+-- name: MailingPostsOfBlog :many
+-- MailingPostsOfBlog returns the public IDs of the posts of the blog
+-- blog_id that have a newsletter, whatever its state.
+SELECT p.public_id FROM mailings AS m JOIN posts AS p ON p.id = m.post_id WHERE m.blog_id = ?;
+
 -- name: StartMailing :execrows
 -- StartMailing stores the mailing's subject and parts, rendered once,
 -- with the placeholder each recipient's unsubscribe link replaces, and its

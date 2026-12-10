@@ -106,6 +106,7 @@ type pisati struct {
 	addresses *app.Addresses
 	resets    *app.Resets
 	news      *app.Newsletter
+	postEmail *app.PostEmail
 	replyTo   *app.ReplyTo
 	subs      *app.Subscriptions
 	owner     *app.Subscribers
@@ -350,7 +351,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.posts, err = app.NewPosts(app.PostsDeps{
 		Store: o.store, Renderer: p.renderer, Blogs: p.blogs, Shares: p.shares, Jobs: queuedJobs{}, Clock: o.clock,
-		Rand: rand.Reader, Base: base,
+		Rand: rand.Reader, Base: base, MailOn: o.mail,
 	}); err != nil {
 		t.Fatalf("NewPosts: %v", err)
 	}
@@ -428,7 +429,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
+		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -454,6 +455,9 @@ func (p *pisati) newAddresses(t testing.TB, o options, securityLog *app.Security
 		}
 		if p.news, err = app.NewNewsletter(app.NewsletterDeps{Store: o.store}); err != nil {
 			t.Fatalf("NewNewsletter: %v", err)
+		}
+		if p.postEmail, err = app.NewPostEmail(app.PostEmailDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewPostEmail: %v", err)
 		}
 		if p.replyTo, err = app.NewReplyTo(app.ReplyToDeps{Store: o.store}); err != nil {
 			t.Fatalf("NewReplyTo: %v", err)
@@ -492,6 +496,11 @@ func (p *pisati) newAddresses(t testing.TB, o options, securityLog *app.Security
 		MailOn: true, Store: o.store, Keyring: p.keys, Keys: p.mailKeys, Mail: queue, Clock: o.clock,
 	}); err != nil {
 		t.Fatalf("NewNewsletter: %v", err)
+	}
+	if p.postEmail, err = app.NewPostEmail(app.PostEmailDeps{
+		MailOn: true, Store: o.store, Keyring: p.keys, Keys: p.mailKeys, Mail: queue, Clock: o.clock,
+	}); err != nil {
+		t.Fatalf("NewPostEmail: %v", err)
 	}
 	if p.replyTo, err = app.NewReplyTo(app.ReplyToDeps{MailOn: true, Store: o.store, Keyring: p.keys, Clock: o.clock}); err != nil {
 		t.Fatalf("NewReplyTo: %v", err)

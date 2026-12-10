@@ -33,7 +33,7 @@ func (w *mailWorld) dispatchJobs(t *testing.T, r app.Relay) *jobs.Client {
 		t.Fatal(err)
 	}
 	wk, err := app.NewDispatchWorker(app.DispatchDeps{
-		Store: w.s, Keys: w.keys, Relay: r, Pacer: pacer, Text: mailview.Texts{},
+		Store: w.s, Keys: w.keys, MailKeys: w.mailKeys(t), Relay: r, Pacer: pacer, Text: mailview.Texts{},
 		Mail: w.mailOptions(t, "relay.example", 465), Jobs: jobs.Running{}, Clock: w.clock, Rand: rand.Reader, Log: w.log,
 	})
 	if err != nil {

@@ -396,6 +396,35 @@ func (q *Queries) MailingOfPost(ctx context.Context, postID sql.NullInt64) (Mail
 	return i, err
 }
 
+const mailingPostsOfBlog = `-- name: MailingPostsOfBlog :many
+SELECT p.public_id FROM mailings AS m JOIN posts AS p ON p.id = m.post_id WHERE m.blog_id = ?
+`
+
+// MailingPostsOfBlog returns the public IDs of the posts of the blog
+// blog_id that have a newsletter, whatever its state.
+func (q *Queries) MailingPostsOfBlog(ctx context.Context, blogID sql.NullInt64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, mailingPostsOfBlog, blogID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var public_id string
+		if err := rows.Scan(&public_id); err != nil {
+			return nil, err
+		}
+		items = append(items, public_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const mailingRecipientsLeft = `-- name: MailingRecipientsLeft :one
 SELECT EXISTS (SELECT 1 FROM mailing_recipients WHERE mailing_id = ?)
 `

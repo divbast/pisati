@@ -230,6 +230,23 @@ var messages = map[string]func(msg.Lang) string{
 	"UnsubscribeBody":   msg.UnsubscribeBody,
 	"UnsubscribeButton": msg.UnsubscribeButton,
 	"Unsubscribed":      msg.Unsubscribed,
+
+	// A post's email page.
+	"PostEmailLink":          msg.PostEmailLink,
+	"PostEmailNotYet":        msg.PostEmailNotYet,
+	"PostEmailNever":         msg.PostEmailNever,
+	"PostEmailSkip":          msg.PostEmailSkip,
+	"PostEmailSkipSave":      msg.PostEmailSkipSave,
+	"PostEmailTest":          msg.PostEmailTest,
+	"PostEmailTestNoAddress": msg.PostEmailTestNoAddress,
+	"PostEmailTestTooMany":   msg.PostEmailTestTooMany,
+	"DropMailOff":            msg.DropMailOff,
+	"DropSiteOff":            msg.DropSiteOff,
+	"DropBlogOff":            msg.DropBlogOff,
+	"DropNotPublic":          msg.DropNotPublic,
+	"DropWriterOff":          msg.DropWriterOff,
+	"DropSkipped":            msg.DropSkipped,
+	"DropRelayFailing":       msg.DropRelayFailing,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -1729,6 +1746,45 @@ func TestSubscribersTextsApproved(t *testing.T) {
 		"UnsubscribeBody":       {msg.UnsubscribeBody(en), "Stop getting new posts by email?"},
 		"UnsubscribeButton":     {msg.UnsubscribeButton(en), "Unsubscribe"},
 		"Unsubscribed":          {msg.Unsubscribed(en), "You're unsubscribed. You will get no more posts from this blog."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestPostEmailTextsApproved: a post's email page and the reasons a
+// newsletter was not sent, in the approved words.
+func TestPostEmailTextsApproved(t *testing.T) {
+	t.Parallel()
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"PostEmailLink":          {msg.PostEmailLink(en), "Email"},
+		"PostEmailTitle":         {msg.PostEmailTitle(en, "Hello"), "Email: Hello"},
+		"PostEmailWaiting":       {msg.PostEmailWaiting(en, "10 Dec 2026, 09:40"), "Goes out to subscribers at 10 Dec 2026, 09:40."},
+		"PostEmailSending":       {msg.PostEmailSending(en, 3, 7), "Sending: 3 of 7."},
+		"PostEmailSent(0)":       {msg.PostEmailSent(en, 0), "Emailed to 0 subscribers."},
+		"PostEmailSent(1)":       {msg.PostEmailSent(en, 1), "Emailed to 1 subscriber."},
+		"PostEmailSent(101)":     {msg.PostEmailSent(en, 101), "Emailed to 101 subscribers."},
+		"PostEmailPartly":        {msg.PostEmailPartly(en, 5, 7, "Why."), "Partly emailed: 5 of 7. Why."},
+		"PostEmailNot":           {msg.PostEmailNot(en, "Why."), "Not emailed. Why."},
+		"PostEmailNotYet":        {msg.PostEmailNotYet(en), "Emailed to subscribers when it is first published."},
+		"PostEmailNever":         {msg.PostEmailNever(en), "Not emailed: it was published before this blog had a newsletter."},
+		"PostEmailSkip":          {msg.PostEmailSkip(en), "Don't email this post"},
+		"PostEmailSkipSave":      {msg.PostEmailSkipSave(en), "Save"},
+		"PostEmailTest":          {msg.PostEmailTest(en), "Send me a test"},
+		"PostEmailTestSent":      {msg.PostEmailTestSent(en, "a@b.example"), "A test is on its way to a@b.example."},
+		"PostEmailTestNoAddress": {msg.PostEmailTestNoAddress(en), "Add an email address to your account to send yourself a test."},
+		"PostEmailTestTooMany":   {msg.PostEmailTestTooMany(en), "You have sent 5 tests this hour. Try again later."},
+		"DropMailOff":            {msg.DropMailOff(en), "Mail was off when it was due."},
+		"DropSiteOff":            {msg.DropSiteOff(en), "Email subscriptions were off on this site when it was due."},
+		"DropBlogOff":            {msg.DropBlogOff(en), "The newsletter was off when it was due."},
+		"DropNotPublic":          {msg.DropNotPublic(en), "The post or the blog was not public when it was due."},
+		"DropWriterOff":          {msg.DropWriterOff(en), "Your account was turned off when it was due."},
+		"DropSkipped":            {msg.DropSkipped(en), "You chose not to email it."},
+		"DropRelayFailing":       {msg.DropRelayFailing(en), "The mail server kept failing for a day, so the rest was not sent."},
+		"DropNoSMTPUTF8(1)":      {msg.DropNoSMTPUTF8(en, 1), "The mail server can't take addresses with letters outside English, so 1 subscriber got nothing."},
+		"DropNoSMTPUTF8(2)":      {msg.DropNoSMTPUTF8(en, 2), "The mail server can't take addresses with letters outside English, so 2 subscribers got nothing."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

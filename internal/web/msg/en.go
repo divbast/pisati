@@ -5,6 +5,7 @@ package msg
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/text/feature/plural"
@@ -1557,4 +1558,66 @@ func (english) unsubscribeBody() string   { return "Stop getting new posts by em
 func (english) unsubscribeButton() string { return "Unsubscribe" }
 func (english) unsubscribed() string {
 	return "You're unsubscribed. You will get no more posts from this blog."
+}
+
+func (english) postEmailLink() string             { return "Email" }
+func (english) postEmailTitle(post string) string { return "Email: " + post }
+func (english) postEmailWaiting(at string) string { return "Goes out to subscribers at " + at + "." }
+
+func (english) postEmailSending(sent, total int) string {
+	return "Sending: " + strconv.Itoa(sent) + " of " + strconv.Itoa(total) + "."
+}
+
+func (english) postEmailSent(n int, f plural.Form) string {
+	return "Emailed to " + strconv.Itoa(n) + " " + subscriberWord(f) + "."
+}
+
+func (english) postEmailPartly(sent, total int, reason string) string {
+	return strings.TrimSpace("Partly emailed: " + strconv.Itoa(sent) + " of " + strconv.Itoa(total) + ". " + reason)
+}
+
+func (english) postEmailNot(reason string) string { return strings.TrimSpace("Not emailed. " + reason) }
+
+func (english) postEmailNotYet() string { return "Emailed to subscribers when it is first published." }
+
+func (english) postEmailNever() string {
+	return "Not emailed: it was published before this blog had a newsletter."
+}
+func (english) postEmailSkip() string     { return "Don't email this post" }
+func (english) postEmailSkipSave() string { return "Save" }
+func (english) postEmailTest() string     { return "Send me a test" }
+func (english) postEmailTestSent(address string) string {
+	return "A test is on its way to " + address + "."
+}
+
+func (english) postEmailTestNoAddress() string {
+	return "Add an email address to your account to send yourself a test."
+}
+
+func (english) postEmailTestTooMany() string {
+	return "You have sent 5 tests this hour. Try again later."
+}
+func (english) dropMailOff() string { return "Mail was off when it was due." }
+func (english) dropSiteOff() string {
+	return "Email subscriptions were off on this site when it was due."
+}
+func (english) dropBlogOff() string   { return "The newsletter was off when it was due." }
+func (english) dropNotPublic() string { return "The post or the blog was not public when it was due." }
+func (english) dropWriterOff() string { return "Your account was turned off when it was due." }
+func (english) dropSkipped() string   { return "You chose not to email it." }
+func (english) dropRelayFailing() string {
+	return "The mail server kept failing for a day, so the rest was not sent."
+}
+
+func (english) dropNoSMTPUTF8(n int, f plural.Form) string {
+	return "The mail server can't take addresses with letters outside English, so " + strconv.Itoa(n) + " " +
+		subscriberWord(f) + " got nothing."
+}
+
+// subscriberWord returns subscriber in the plural form f.
+func subscriberWord(f plural.Form) string {
+	if f == plural.One {
+		return "subscriber"
+	}
+	return "subscribers"
 }

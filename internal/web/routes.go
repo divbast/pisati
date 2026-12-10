@@ -265,6 +265,8 @@ type Site struct {
 	addresses *app.Addresses
 	resets    *app.Resets
 	news      *app.Newsletter
+	// postEmail is a post's email page.
+	postEmail *app.PostEmail
 	replyTo   *app.ReplyTo
 	subs      *app.Subscriptions
 	// subscribers is a blog's subscribers page, and unsub the newsletter's
@@ -479,6 +481,12 @@ func NewSite(d Deps) (*Site, error) {
 		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Newsletter was made with MailOn %t, "+
 			"which is a bug in Pisati", d.Mail, d.Newsletter.MailOn()))
 	}
+	if d.PostEmail.Made() != nil {
+		missing("PostEmail", "PostEmail that app.NewPostEmail made")
+	} else if d.PostEmail.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.PostEmail was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.PostEmail.MailOn()))
+	}
 	if d.ReplyTo.Made() != nil {
 		missing("ReplyTo", "ReplyTo that app.NewReplyTo made")
 	} else if d.ReplyTo.MailOn() != d.Mail {
@@ -525,7 +533,7 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
@@ -801,6 +809,15 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(http.HandlerFunc(s.newsletterPage)))
 	s.Route(mux, "POST "+newsletterPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.saveNewsletter)))
+	// A post's email page and its two forms, the writer's alone: with the
+	// site sending no mail, their use case finds nothing, and each is the
+	// site's 404.
+	s.Route(mux, "GET "+postEmailPattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.postEmailPage)))
+	s.Route(mux, "POST "+postEmailSkipPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.saveSkip)))
+	s.Route(mux, "POST "+postEmailTestPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.sendTest)))
 	// A blog's subscribers page, the form that removes one, and the
 	// export of them all, for its owner: with the site sending no mail,
 	// their use case finds nothing, and each is the site's 404.

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"time"
 
@@ -54,8 +55,11 @@ type PublishWorker struct {
 // document; Jobs, which queues what a publication sends to other servers
 // (jobs.Running in Pisati); Base, the site's address, which names those
 // activities' objects; Clock, which times each decision; and Log, the
-// operator's log. It takes no jobs Client, so that it can be registered
-// before the Client that runs it is made.
+// operator's log. MailOn is whether the site sends mail, and Rand, the
+// source of public IDs (crypto/rand's Reader in Pisati), is required with
+// it: a post published then has its newsletter queued. It takes no jobs
+// Client, so that it can be registered before the Client that runs it is
+// made.
 type PublishDeps struct {
 	Store    *store.Store
 	Renderer *Renderer
@@ -63,6 +67,8 @@ type PublishDeps struct {
 	Base     config.BaseURL
 	Clock    func() time.Time
 	Log      *slog.Logger
+	MailOn   bool
+	Rand     io.Reader
 }
 
 // NewPublishWorker returns the worker of publish-post jobs d describes,
@@ -87,10 +93,13 @@ func NewPublishWorker(d PublishDeps) (*PublishWorker, error) {
 	if d.Log == nil {
 		errs = append(errs, errors.New("app.NewPublishWorker was given no logger, "+bug))
 	}
+	if d.MailOn && d.Rand == nil {
+		errs = append(errs, errors.New("app.NewPublishWorker was given mail on and no random source, "+bug))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &PublishWorker{store: d.Store, r: d.Renderer, send: newSender(d.Jobs, d.Base, d.Renderer), clock: d.Clock, log: d.Log}, nil
+	return &PublishWorker{store: d.Store, r: d.Renderer, send: newSender(d.Jobs, d.Base, d.Renderer, d.MailOn, d.Rand), clock: d.Clock, log: d.Log}, nil
 }
 
 // Work runs the job j. Arguments that name no post, which no Pisati
@@ -128,7 +137,11 @@ func (w *PublishWorker) Work(ctx context.Context, j *river.Job[PublishArgs]) err
 		if err := publishScheduled(ctx, q, w.r, p, now); err != nil {
 			return err
 		}
-		return w.send.federatePost(ctx, tx, q, id, before, now)
+		if err := w.send.federatePost(ctx, tx, q, id, before, now); err != nil {
+			return err
+		}
+		_, wasPublic := p.FirstPublic.Time()
+		return w.send.queueNewsletter(ctx, tx, q, id, wasPublic, now)
 	})
 	if err != nil {
 		return err

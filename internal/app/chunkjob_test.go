@@ -567,7 +567,7 @@ func TestBulkWaitsForAccountMail(t *testing.T) {
 		f := &addressRelay{}
 		chunk := w.chunkWorker(t, f, pacer)
 		dispatcher, err := app.NewDispatchWorker(app.DispatchDeps{
-			Store: s, Keys: keys, Relay: f, Pacer: pacer, Text: mailview.Texts{}, Mail: w.mailOptions(t, "relay.example", 465),
+			Store: s, Keys: keys, MailKeys: w.mailKeys, Relay: f, Pacer: pacer, Text: mailview.Texts{}, Mail: w.mailOptions(t, "relay.example", 465),
 			Jobs: w.jobs, Clock: time.Now, Rand: rand.Reader, Log: w.log,
 		})
 		if err != nil {

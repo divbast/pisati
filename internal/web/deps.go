@@ -112,14 +112,16 @@ type Deps struct {
 	Addresses   *app.Addresses
 	Resets      *app.Resets
 	Newsletter  *app.Newsletter
-	ReplyTo     *app.ReplyTo
-	Mail        bool
-	Mode        site.Mode
-	OIDC        *app.OIDC
-	Federation  *app.Federation
-	FedDocs     *app.FedDocs
-	Verifier    *app.Verifier
-	Inbox       *app.Inbox
+	// PostEmail shows a post's email page to its writer.
+	PostEmail  *app.PostEmail
+	ReplyTo    *app.ReplyTo
+	Mail       bool
+	Mode       site.Mode
+	OIDC       *app.OIDC
+	Federation *app.Federation
+	FedDocs    *app.FedDocs
+	Verifier   *app.Verifier
+	Inbox      *app.Inbox
 	// Subscriptions lets readers subscribe to a blog by email.
 	Subscriptions *app.Subscriptions
 	// Subscribers shows a blog's subscribers to its owner, and

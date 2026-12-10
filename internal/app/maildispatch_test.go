@@ -242,6 +242,16 @@ func (w *mailWorld) mailOptions(t *testing.T, host string, port int) app.MailOpt
 	}
 }
 
+// mailKeys returns the keys mail is made under in w's store.
+func (w *mailWorld) mailKeys(t *testing.T) app.MailKeys {
+	t.Helper()
+	k, err := app.LoadMailKeys(t.Context(), w.s, w.keys, rand.Reader)
+	if err != nil {
+		t.Fatalf("LoadMailKeys: %v", err)
+	}
+	return k
+}
+
 // worker returns the dispatcher of w's outbox, through r, at host:port.
 func (w *mailWorld) worker(t *testing.T, r app.Relay, host string, port int) *app.DispatchWorker {
 	t.Helper()
@@ -250,8 +260,8 @@ func (w *mailWorld) worker(t *testing.T, r app.Relay, host string, port int) *ap
 		t.Fatal(err)
 	}
 	wk, err := app.NewDispatchWorker(app.DispatchDeps{
-		Store: w.s, Keys: w.keys, Relay: r, Pacer: pacer, Text: mailview.Texts{}, Mail: w.mailOptions(t, host, port),
-		Jobs: w.jobs, Clock: w.clock, Rand: rand.Reader, Log: w.log,
+		Store: w.s, Keys: w.keys, MailKeys: w.mailKeys(t), Relay: r, Pacer: pacer, Text: mailview.Texts{},
+		Mail: w.mailOptions(t, host, port), Jobs: w.jobs, Clock: w.clock, Rand: rand.Reader, Log: w.log,
 	})
 	if err != nil {
 		t.Fatalf("NewDispatchWorker: %v", err)
@@ -715,12 +725,26 @@ var everyKind = []kindCase{
 		w.replyTo(t, blog, "ana.replies@example.org")
 		return app.OutboxMessage{Kind: mail.KindSubscribeConfirm, Subscriber: w.subscriber(t, blog, "ana@example.org")}
 	}},
+	{kind: mail.KindTest, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
+		ana := anaOf(t, w)
+		blog := w.blog(t, ana, "Ana Writes", mail.FormatHTML)
+		w.replyTo(t, blog, "ana.replies@example.org")
+		return app.OutboxMessage{Kind: mail.KindTest, User: ana, Post: w.publicPost(t, blog, "Hello", "<p>A new post.</p>")}
+	}},
 	{kind: mail.KindReplyToConfirm, token: `SELECT token FROM blog_reply_to`, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
 		blog := w.blog(t, anaOf(t, w), "Ana Writes", mail.FormatText)
 		w.pendingReplyTo(t, blog, "ana@example.org")
 		return app.OutboxMessage{Kind: mail.KindReplyToConfirm, Blog: blog}
 	}},
 }
+
+// textUnsubscribeLink matches the unsubscribe link of a newsletter, in a
+// message's text.
+var textUnsubscribeLink = regexp.MustCompile(`(/_/unsubscribe/)[A-Za-z0-9_-]{64}`)
+
+// listID matches the blog's public ID in a List-Id header, which each run
+// draws anew.
+var listID = regexp.MustCompile(`(?m)^(List-Id: .*<)[a-z2-7]{26}(\.list)`)
 
 // anaOf returns ana's account in w, storing it on first use.
 func anaOf(t *testing.T, w *mailWorld) auth.UserID {
@@ -756,7 +780,9 @@ func TestDispatchGolden(t *testing.T) {
 				t.Fatalf("the relay got %d messages, want 1", len(msgs))
 			}
 			got, text := readable(t, msgs[0].Raw)
-			mailGolden(t, c.kind.String()+".txt", tokenLink.ReplaceAllString(got, "${1}TOKEN"))
+			mailGolden(t, c.kind.String()+".txt",
+				tokenLink.ReplaceAllString(listID.ReplaceAllString(textUnsubscribeLink.ReplaceAllString(got, "${1}TOKEN"),
+					"${1}BLOG${2}"), "${1}TOKEN"))
 			m := tokenLink.FindStringSubmatch(text)
 			if c.token == "" {
 				if m != nil {
@@ -937,7 +963,7 @@ func TestNewDispatchWorkerRefuses(t *testing.T) {
 		t.Fatal("NewDispatchWorker of nothing = nil error, want one")
 	}
 	for _, want := range []string{
-		"store", "keyring", "relay", "pacer", "mail text", "sender", "base URL", "Jobs", "clock",
+		"store", "keyring", "mail keys", "relay", "pacer", "mail text", "sender", "base URL", "Jobs", "clock",
 		"random source", "logger",
 	} {
 		if !strings.Contains(err.Error(), want) {

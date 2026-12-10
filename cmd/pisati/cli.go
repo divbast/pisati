@@ -698,7 +698,8 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 // newJobs returns the jobs Client of the database db: River, running
 // the re-encryption of every field Pisati seals with keyring, and, with
 // renderer, the jobs a post's change queues (addPostWorkers), whose
-// activities name their objects at base, the site's address, reading h's
+// activities name their objects at base, the site's address, and which
+// queue each new public post's newsletter when mailOn, reading h's
 // clock and random source, logging to log, and stopping within serve's
 // deadline. Every command that queues a job builds its Client here, with
 // the real workers, as a Client queues only the kinds it has a worker
@@ -708,8 +709,8 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 // made, as serve's fan-out and delivery workers (newDeliveryWorkers); a
 // command passes nil when it queues none of their jobs. It queues jobs
 // only until Run is called, as pisati keys rotate's does.
-func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, base config.BaseURL, h Host,
-	log *slog.Logger, register func(*river.Workers) error,
+func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, base config.BaseURL, mailOn bool,
+	h Host, log *slog.Logger, register func(*river.Workers) error,
 ) (*jobs.Client, error) {
 	reencrypt, err := crypto.NewReencrypter(keyring, app.SealedFields()...)
 	if err != nil {
@@ -721,7 +722,7 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, b
 			"bug in Pisati")
 	}
 	if renderer != nil {
-		if err := addPostWorkers(workers, db, renderer, base, h, log); err != nil {
+		if err := addPostWorkers(workers, db, renderer, base, mailOn, h, log); err != nil {
 			return nil, err
 		}
 	}
@@ -739,12 +740,14 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, b
 // change queues, each of which takes its text with renderer: those that
 // publish scheduled posts, draw posts again, index a post's working copy
 // and write every post's search documents again. A publication's
-// activities name their objects at base.
-func addPostWorkers(workers *river.Workers, db *store.Store, renderer *app.Renderer, base config.BaseURL, h Host,
-	log *slog.Logger,
+// activities name their objects at base, and a post published, when mailOn,
+// has its newsletter queued.
+func addPostWorkers(workers *river.Workers, db *store.Store, renderer *app.Renderer, base config.BaseURL, mailOn bool,
+	h Host, log *slog.Logger,
 ) error {
 	publish, err := app.NewPublishWorker(app.PublishDeps{
-		Store: db, Renderer: renderer, Jobs: jobs.Running{}, Base: base, Clock: h.Clock, Log: log,
+		Store: db, Renderer: renderer, Jobs: jobs.Running{}, Base: base, Clock: h.Clock, Log: log, MailOn: mailOn,
+		Rand: h.Rand,
 	})
 	if err != nil {
 		return err
