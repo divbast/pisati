@@ -213,6 +213,7 @@ var messages = map[string]func(msg.Lang) string{
 	"SubscribeAsMember":         msg.SubscribeAsMember,
 	"SubscribedAsMember":        msg.SubscribedAsMember,
 	"SubscribeNeedsAddress":     msg.SubscribeNeedsAddress,
+	"SubscribeMemberFull":       msg.SubscribeMemberFull,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -1679,6 +1680,7 @@ func TestSubscribeTextsApproved(t *testing.T) {
 		"SubscribeAsMember":         {msg.SubscribeAsMember(en), "Subscribe with your account's address"},
 		"SubscribedAsMember":        {msg.SubscribedAsMember(en), "You're subscribed. Each new post will reach your account's email address."},
 		"SubscribeNeedsAddress":     {msg.SubscribeNeedsAddress(en), "To subscribe, add an email address to your account first."},
+		"SubscribeMemberFull":       {msg.SubscribeMemberFull(en), "This blog can't take more subscribers right now."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

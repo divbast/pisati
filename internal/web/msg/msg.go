@@ -2346,3 +2346,7 @@ func SubscribedAsMember(l Lang) string { return l.text().subscribedAsMember() }
 // SubscribeNeedsAddress tells a member with no confirmed address to add
 // one before subscribing; it links to the account's email page.
 func SubscribeNeedsAddress(l Lang) string { return l.text().subscribeNeedsAddress() }
+
+// SubscribeMemberFull tells a member that a blog at its cap of
+// subscribers takes no more.
+func SubscribeMemberFull(l Lang) string { return l.text().subscribeMemberFull() }

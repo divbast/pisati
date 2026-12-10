@@ -185,6 +185,14 @@ func TestSubscribeAnswersAreIdentical(t *testing.T) {
 		{"a blog that offers nothing", func(p *pisati, bw blogWriter) {
 			p.exec(`UPDATE blogs SET mail_on = 0 WHERE id = ?`, int64(bw.blog.ID))
 		}, nil, false},
+		{"no such blog", func(p *pisati, bw blogWriter) {
+			// The blog moves to another public ID, so none has the one
+			// posted to.
+			p.exec(`UPDATE blogs SET public_id = lower(hex(randomblob(16))) WHERE id = ?`, int64(bw.blog.ID))
+		}, nil, false},
+		{"an address for a members-only site's blog", func(p *pisati, _ blogWriter) {
+			p.changeSite(func(s *sitecfg.Settings) { s.MembersOnly = sitecfg.On })
+		}, nil, false},
 	})
 	l := msg.English
 	if got := text(parse(t, landings[0])); !strings.Contains(got, msg.SubscribeSentBody(l, "Notes")) ||
@@ -493,6 +501,7 @@ func TestSubscribeMembersOnly(t *testing.T) {
 		if w.Code != http.StatusOK || !strings.Contains(text(parse(t, w)), msg.SubscribedAsMember(l)) {
 			t.Fatalf("a member's press = %d\n%s", w.Code, w.Body)
 		}
+		wantMemberPage(t, parse(t, w), "a member's press")
 	}
 	if n := p.count(`SELECT count(*) FROM subscribers WHERE user_id = ? AND confirmed_at IS NOT NULL`, int64(mia.acct.ID)); n != 1 {
 		t.Errorf("%d subscriptions of the member, want 1", n)
@@ -507,6 +516,7 @@ func TestSubscribeMembersOnly(t *testing.T) {
 	if w.Code != http.StatusOK || len(byAttr(parse(t, w), "a", "href", "/account/email")) != 1 {
 		t.Errorf("a press by a member with no address = %d, want the link to add one", w.Code)
 	}
+	wantMemberPage(t, parse(t, w), "a press by a member with no address")
 	if w := p.post(subscribePath(ana), url.Values{"member": {"1"}}); w.Code != http.StatusSeeOther {
 		t.Errorf("a member's form posted with no session = %d, want 303", w.Code)
 	}
@@ -515,6 +525,53 @@ func TestSubscribeMembersOnly(t *testing.T) {
 	}
 	if got := p.outboxKinds(); len(got) != 0 {
 		t.Errorf("the outbox holds %q", got)
+	}
+}
+
+// wantMemberPage fails the test unless doc, the answer to a member's
+// press, is shaped as the other subscribe pages are: headed as the form
+// is, with the way back to the blog, Notes, at /ana/.
+func wantMemberPage(t *testing.T, doc *html.Node, what string) {
+	t.Helper()
+	l := msg.English
+	if h := trimmedText(one(t, all(doc, "h1"), what+": headings")); h != msg.SubscribeHeading(l) {
+		t.Errorf("%s: headed %q", what, h)
+	}
+	back := one(t, byAttr(doc, "a", "href", "/ana/"), what+": links back")
+	if trimmedText(back) != msg.SubscribeBack(l, "Notes") {
+		t.Errorf("%s: the link back says %q", what, trimmedText(back))
+	}
+}
+
+// TestSubscribeMemberFull: on a members-only site, a member pressing the
+// button of a blog at its cap of subscribers is told it takes no more,
+// on the page the other answers have, and is not subscribed. Filling the
+// blog takes seconds.
+func TestSubscribeMemberFull(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	l := msg.English
+	p := newPisati(t, options{mail: true})
+	ana := p.writer("ana", account.RoleUser)
+	p.offering(ana)
+	mia := p.writer("mia", account.RoleUser)
+	p.giveAddress(mia.acct, "mia@example.org")
+	p.changeSite(func(s *sitecfg.Settings) { s.MembersOnly = sitecfg.On })
+	p.exec(`WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < ?)
+		INSERT INTO subscribers (public_id, blog_id, address, lookup, nonce, created_at, confirmed_at)
+		SELECT lower(hex(randomblob(16))), ?, x'00', randomblob(32), randomblob(16), 1, 1 FROM k`,
+		app.MaxSubscribers, int64(ana.blog.ID))
+	w := p.post(subscribePath(ana), url.Values{"member": {"1"}}, mia.cookie)
+	if w.Code != http.StatusOK {
+		t.Fatalf("the press = %d, want 200", w.Code)
+	}
+	doc := parse(t, w)
+	if got := text(doc); !strings.Contains(got, msg.SubscribeMemberFull(l)) || strings.Contains(got, msg.SubscribedAsMember(l)) {
+		t.Errorf("the answer does not say the blog takes no more:\n%s", got)
+	}
+	wantMemberPage(t, doc, "a full blog")
+	if n := p.count(`SELECT count(*) FROM subscribers WHERE user_id = ?`, int64(mia.acct.ID)); n != 0 {
+		t.Errorf("the member has %d subscriptions, want none", n)
 	}
 }
 

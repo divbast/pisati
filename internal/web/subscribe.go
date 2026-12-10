@@ -132,13 +132,25 @@ func (s *Site) subscribePost(w http.ResponseWriter, r *http.Request) {
 		s.subscribeAgain(w, r, id, typed, msg.SubscribeInvalid(l))
 	case *app.SubscribedMember:
 		//nolint:contextcheck // templ's generated components take their context from Render, which renderPage passes; contextcheck reads the closures they are built from as functions that drop it
-		s.render(w, r, http.StatusOK, msg.SubscribeHeading(l), subscribeMemberDone(l, subscribeView{}))
+		s.subscribeMemberAnswer(w, r, a.Blog, subscribeView{}, msg.SubscribedAsMember(l))
 	case *app.SubscribeNeedsAddress:
 		//nolint:contextcheck // templ's generated components take their context from Render, which renderPage passes; contextcheck reads the closures they are built from as functions that drop it
-		s.render(w, r, http.StatusOK, msg.SubscribeHeading(l), subscribeMemberDone(l, subscribeView{form: subscribeAddAddress}))
+		s.subscribeMemberAnswer(w, r, a.Blog, subscribeView{form: subscribeAddAddress}, "")
+	case *app.SubscribeMemberFull:
+		//nolint:contextcheck // templ's generated components take their context from Render, which renderPage passes; contextcheck reads the closures they are built from as functions that drop it
+		s.subscribeMemberAnswer(w, r, a.Blog, subscribeView{}, msg.SubscribeMemberFull(l))
 	default:
 		s.serverError(w, r, fmt.Errorf("app.Subscriptions gave %T, which web does not know, which is a bug in Pisati", a))
 	}
+}
+
+// subscribeMemberAnswer answers a member's press with 200 and the page
+// the other subscribe answers have: under the form's heading, said, or,
+// for v's link to add an address, that link; then the way back to b.
+func (s *Site) subscribeMemberAnswer(w http.ResponseWriter, r *http.Request, b app.SubscribeBlog, v subscribeView, said string) {
+	l := msg.English
+	home := address.Path(s.mode, address.BlogHome{Blog: b.Name})
+	s.renderPage(w, r, http.StatusOK, s.readingPage(r, msg.SubscribeHeading(l)), subscribeMemberDone(l, v, said, b.Title, home))
 }
 
 // subscribeAgain answers 200 with the form of the blog id again, holding

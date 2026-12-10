@@ -82,14 +82,16 @@ templ subscribeSent(l msg.Lang, blog, home string) {
 	<p><a href={ templ.SafeURL(home) }>{ msg.SubscribeBack(l, blog) }</a></p>
 }
 
-// subscribeMemberDone is the page a member's subscription is answered
-// with: subscribed, or, for an account with no address, the link to add
-// one.
-templ subscribeMemberDone(l msg.Lang, v subscribeView) {
+// subscribeMemberDone is the page a member's press is answered with, as
+// the other subscribe pages are: what came of it, said, or, for an
+// account with no address, the link to add one; then the way back to
+// the blog.
+templ subscribeMemberDone(l msg.Lang, v subscribeView, said, blog, home string) {
 	<h1>{ msg.SubscribeHeading(l) }</h1>
 	if v.form == subscribeAddAddress {
 		@subscribeFields(l, v)
 	} else {
-		<p role="status">{ msg.SubscribedAsMember(l) }</p>
+		<p role="status">{ said }</p>
 	}
+	<p><a href={ templ.SafeURL(home) }>{ msg.SubscribeBack(l, blog) }</a></p>
 }

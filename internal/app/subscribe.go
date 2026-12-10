@@ -37,8 +37,9 @@ const nonceBytes = 16
 // answer every address gets, whatever its state, the blog's or the
 // window's; *SubscribeInvalid, what was typed being no address, which
 // tells nothing of any state; and, for a member of a members-only site,
-// *SubscribedMember, subscribed with the account's address, and
-// *SubscribeNeedsAddress, an account with no confirmed address. Each is a
+// *SubscribedMember, subscribed with the account's address,
+// *SubscribeNeedsAddress, an account with no confirmed address, and
+// *SubscribeMemberFull, a blog at MaxSubscribers. Each is a
 // pointer type, so a value of the struct alone is no SubscribeAnswer.
 //
 //sumtype:decl
@@ -58,17 +59,29 @@ type SubscribeInvalid struct {
 }
 
 // SubscribedMember is a member subscribed with their account's confirmed
-// address, now or before.
-type SubscribedMember struct{}
+// address to Blog, now or before.
+type SubscribedMember struct {
+	Blog SubscribeBlog
+}
 
 // SubscribeNeedsAddress is a member whose account has no confirmed
-// address to subscribe with.
-type SubscribeNeedsAddress struct{}
+// address to subscribe to Blog with.
+type SubscribeNeedsAddress struct {
+	Blog SubscribeBlog
+}
+
+// SubscribeMemberFull is a member not subscribed to Blog, which keeps
+// MaxSubscribers already. A member is signed in, and the cap says nothing
+// of any address, so they are told.
+type SubscribeMemberFull struct {
+	Blog SubscribeBlog
+}
 
 func (*SubscribeSent) subscribeAnswer()         {}
 func (*SubscribeInvalid) subscribeAnswer()      {}
 func (*SubscribedMember) subscribeAnswer()      {}
 func (*SubscribeNeedsAddress) subscribeAnswer() {}
+func (*SubscribeMemberFull) subscribeAnswer()   {}
 
 // Each variant is a SubscribeAnswer as a pointer, and only as one.
 var (
@@ -76,6 +89,7 @@ var (
 	_ SubscribeAnswer = (*SubscribeInvalid)(nil)
 	_ SubscribeAnswer = (*SubscribedMember)(nil)
 	_ SubscribeAnswer = (*SubscribeNeedsAddress)(nil)
+	_ SubscribeAnswer = (*SubscribeMemberFull)(nil)
 )
 
 // SubscriptionView is what the page of a subscription's confirmation link
@@ -230,11 +244,20 @@ func (s *Subscriptions) Offered(ctx context.Context, id account.PublicID) (Subsc
 	if err != nil || !ok || b.offer != mail.OfferByAddress {
 		return SubscribeBlog{}, false, err
 	}
+	named, err := b.named()
+	if err != nil {
+		return SubscribeBlog{}, false, err
+	}
+	return named, true, nil
+}
+
+// named returns b as the pages that answer a subscription name it.
+func (b offeredBlog) named() (SubscribeBlog, error) {
 	name, err := blog.ParseName(b.row.Name)
 	if err != nil {
-		return SubscribeBlog{}, false, fmt.Errorf("a blog's name in the database: %w", err)
+		return SubscribeBlog{}, fmt.Errorf("a blog's name in the database: %w", err)
 	}
-	return SubscribeBlog{Name: name, Title: b.row.Title, Owner: b.owner}, true, nil
+	return SubscribeBlog{Name: name, Title: b.row.Title, Owner: b.owner}, nil
 }
 
 // Subscribe subscribes the address typed, as it was typed, to the blog
@@ -384,8 +407,8 @@ func (s *Subscriptions) nonce() ([]byte, error) {
 // *SubscribeNeedsAddress for one whose account has no confirmed address,
 // and *SubscribeSent, doing nothing, for a session that is not a member's
 // and a blog that does not offer subscriptions to members, as for a blog
-// that offers nothing. At MaxSubscribers no row is added. It returns
-// *NotFound with mail off.
+// that offers nothing. At MaxSubscribers no row is added, and it returns
+// *SubscribeMemberFull. It returns *NotFound with mail off.
 func (s *Subscriptions) SubscribeMember(ctx context.Context, sess Session, id account.PublicID) (SubscribeAnswer, error) {
 	if err := s.Made(); err != nil {
 		return nil, err
@@ -418,15 +441,19 @@ func (s *Subscriptions) memberIn(ctx context.Context, q *storedb.Queries, user a
 	if !ok || b.offer != mail.OfferToMembers {
 		return &SubscribeSent{}, nil
 	}
+	named, err := b.named()
+	if err != nil {
+		return nil, err
+	}
 	if _, err := q.AccountAddress(ctx, int64(user)); errors.Is(err, sql.ErrNoRows) {
-		return &SubscribeNeedsAddress{}, nil
+		return &SubscribeNeedsAddress{Blog: named}, nil
 	} else if err != nil {
 		return nil, fmt.Errorf("an account's address cannot be read from the database: %w", err)
 	}
 	member := sql.NullInt64{Int64: int64(user), Valid: true}
 	switch _, err := q.MemberSubscriber(ctx, storedb.MemberSubscriberParams{BlogID: b.row.ID, UserID: member}); {
 	case err == nil:
-		return &SubscribedMember{}, nil
+		return &SubscribedMember{Blog: named}, nil
 	case !errors.Is(err, sql.ErrNoRows):
 		return nil, fmt.Errorf("a member's subscription cannot be read from the database: %w", err)
 	}
@@ -435,7 +462,7 @@ func (s *Subscriptions) memberIn(ctx context.Context, q *storedb.Queries, user a
 		return nil, fmt.Errorf("a blog's subscribers cannot be counted in the database: %w", err)
 	}
 	if n >= MaxSubscribers {
-		return &SubscribedMember{}, nil
+		return &SubscribeMemberFull{Blog: named}, nil
 	}
 	public, err := s.publicID()
 	if err != nil {
@@ -450,7 +477,7 @@ func (s *Subscriptions) memberIn(ctx context.Context, q *storedb.Queries, user a
 	}); err != nil {
 		return nil, fmt.Errorf("a member's subscription cannot be stored in the database: %w", err)
 	}
-	return &SubscribedMember{}, nil
+	return &SubscribedMember{Blog: named}, nil
 }
 
 // confirmable returns what the link whose token is token confirms, with

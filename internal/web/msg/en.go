@@ -1526,3 +1526,7 @@ func (english) subscribedAsMember() string {
 func (english) subscribeNeedsAddress() string {
 	return "To subscribe, add an email address to your account first."
 }
+
+func (english) subscribeMemberFull() string {
+	return "This blog can't take more subscribers right now."
+}
