@@ -1153,3 +1153,181 @@ func (english) mailRelayTestBody(site string) string {
 	return "This message was sent by pisati mail test, to check that " + site +
 		" can send mail through its relay. You can delete it."
 }
+
+func (english) dir() string { return "ltr" }
+
+// mailTime writes the moment t as mail text names it, in UTC, with no
+// zone: each message says UTC itself.
+func mailTime(t time.Time) string { return t.UTC().Format("2 January 2006, 15:04") }
+
+func (english) mailMethodChangedSubject(site string) string {
+	return site + ": a sign-in method on your account changed"
+}
+
+func (english) mailMethodChangedBody(username string, at time.Time, base string) string {
+	return "A sign-in method on your account " + username + " changed at " + mailTime(at) + " (UTC).\n\n" +
+		"If you did this, there is nothing to do. If not, sign in and check your account's security page now:\n" +
+		base + "/account\n\nIf you can't sign in, ask the site's admins for help."
+}
+
+func (english) mailRecoveryUsedSubject(site string) string {
+	return site + ": a recovery code was used"
+}
+
+func (english) mailRecoveryUsedBody(username string, at time.Time, left int, f plural.Form, base string) string {
+	word := "codes"
+	if f == plural.One {
+		word = "code"
+	}
+	return "A recovery code for " + username + " was used to sign in at " + mailTime(at) + " (UTC). You have " +
+		strconv.Itoa(left) + " " + word + " left.\n\n" +
+		"If this wasn't you, sign in and check your security page:\n" + base + "/account"
+}
+
+func (english) mailSecondStepFailedSubject(site string) string {
+	return site + ": someone has your password"
+}
+
+func (english) mailSecondStepFailedBody(username string, at time.Time, browser, system, base string) string {
+	return "Someone typed the right password for " + username + " at " + mailTime(at) + " (UTC), from " +
+		browser + " on " + system + ", but not the second step.\n\n" +
+		"If this wasn't you, change your password now:\n" + base + "/account/password"
+}
+
+func (english) mailNewBrowserSubject(site, browser, system string) string {
+	return site + ": new sign-in from " + browser + " on " + system
+}
+
+func (english) mailNewBrowserBody(username, browser, system string, at time.Time, base string) string {
+	return "Your account " + username + " was signed in to from a browser we had not seen before:\n\n" +
+		browser + " on " + system + ", at " + mailTime(at) + " (UTC).\n\n" +
+		"If this was you, there is nothing to do. If not, sign out everywhere and change your password:\n" +
+		base + "/account\n\nYour security log:\n" + base + "/account"
+}
+
+func (english) mailAdminResetSubject(site string) string {
+	return site + ": an admin reset your sign-in"
+}
+
+func (english) mailAdminResetBody(site, what, username string, at time.Time) string {
+	return "An admin of " + site + " reset " + what + " for " + username + " at " + mailTime(at) +
+		" (UTC), and signed you out everywhere. They will send you a link to set it up again.\n\n" +
+		"If you didn't ask for this, contact the site's admins."
+}
+
+func (english) mailAdminResetWhat(k app.ResetKind) string {
+	switch k {
+	case app.ResetPassword:
+		return "your password"
+	case app.ResetMethods:
+	}
+	return "your sign-in methods"
+}
+
+func (english) mailResetSubject(site string) string { return site + ": reset your password" }
+
+func (english) mailResetBody(username, link string) string {
+	return "Someone asked to reset the password of " + username +
+		". To choose a new one, open this link within 30 minutes:\n\n" + link +
+		"\n\nYou will also need your authenticator app, a recovery code or a passkey.\n\n" +
+		"If you didn't ask, ignore this message. Your password has not changed."
+}
+
+func (english) mailAddressConfirmSubject(site string) string {
+	return site + ": confirm your email address"
+}
+
+func (english) mailAddressConfirmBody(username, link string) string {
+	return "Confirm that this address belongs to the account " + username +
+		". Open this link within 24 hours:\n\n" + link + "\n\nIf you didn't ask for this, ignore this message."
+}
+
+func (english) mailAddressChangingSubject(site string) string {
+	return site + ": your email address is changing"
+}
+
+func (english) mailAddressChangingBody(username string, at time.Time, link string) string {
+	return "Someone asked to change the email address of " + username + " away from this address, at " +
+		mailTime(at) + " (UTC). Nothing else is needed from you if it was you.\n\n" +
+		"If it wasn't you, report it within 7 days. We will undo the change, sign every session out and " +
+		"tell the site's admins:\n\n" + link
+}
+
+func (english) mailAddressRemovedSubject(site string) string {
+	return site + ": this address was removed from your account"
+}
+
+func (english) mailAddressRemovedBody(username string, at time.Time, link string) string {
+	return "This address is no longer the email address of " + username + " (since " + mailTime(at) +
+		", UTC).\n\nIf you didn't do this, report it:\n\n" + link
+}
+
+func (english) mailAddressTakenSubject(site string) string {
+	return site + ": someone tried to add this address"
+}
+
+func (english) mailAddressTakenBody(site string, at time.Time) string {
+	return "Someone tried to add this address to another account on " + site + ", at " + mailTime(at) +
+		" (UTC). It stays with your account, and nothing has changed.\n\nYou don't need to do anything."
+}
+
+func (english) mailAddressReportedSubject(site string) string {
+	return site + ": a user reported an email change"
+}
+
+func (english) mailAddressReportedBody(username string) string {
+	return "The account " + username + " reported a change of its email address that it says it did not " +
+		"make. The change is undone, and the account was signed out everywhere.\n\n" +
+		"To look at the account, run: pisati user show " + username
+}
+
+func (english) mailSignature(site, base string) string { return "-- \n" + site + "\n" + base }
+
+func (english) mailSubscribeConfirmSubject(blog string) string {
+	return "Confirm your subscription to " + blog
+}
+
+func (english) mailSubscribeConfirmBody(blog, link string) string {
+	return "Someone asked to get new posts from " + blog +
+		" at this address. To confirm, open this link within 3 days:\n\n" + link +
+		"\n\nIf it wasn't you, ignore this message: nothing will be sent."
+}
+
+func (english) mailReplyToConfirmSubject(blog string) string {
+	return "Confirm the reply-to address of " + blog
+}
+
+func (english) mailReplyToConfirmBody(owner, blog, link string) string {
+	return owner + " asked for replies to " + blog +
+		"'s newsletter to come to this address. To agree, open this link within 3 days:\n\n" + link +
+		"\n\nIf you don't know about this, ignore this message."
+}
+
+func (english) mailNewsletterUntitled(blog string) string { return "New post on " + blog }
+func (english) mailTestSubject(subject string) string     { return "[Test] " + subject }
+func (english) mailReadFullPost() string                  { return "Read the full post" }
+
+func (e english) mailReadFullPostText(postURL string) string {
+	return e.mailReadFullPost() + ": " + postURL
+}
+
+func (english) mailNewsletterWhy(blog, blogURL string) Framed {
+	return Framed{Before: "You're getting this because you subscribed to " + blog + " at ", Value: blogURL, After: "."}
+}
+
+func (english) mailUnsubscribe() string { return "Unsubscribe" }
+
+func (e english) mailUnsubscribeText(url string) string { return e.mailUnsubscribe() + ": " + url }
+
+func (e english) mailNewsletterFooter(blog, blogURL, unsubscribeURL, postal string) string {
+	footer := "—\n" + e.mailNewsletterWhy(blog, blogURL).String() + "\n" + e.mailUnsubscribeText(unsubscribeURL)
+	if postal != "" {
+		footer += "\n" + postal
+	}
+	return footer
+}
+
+func (english) mailAdminFooter(site string) string {
+	return "—\nThis is a service message from the admins of " + site + " to every account with an email " +
+		"address. It is not marketing, and you can't turn it off while you have an address here."
+}

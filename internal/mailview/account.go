@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package mailview
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// AccountValues are the values an account message names. Each kind
+// names some of them, and Account refuses one without them.
+type AccountValues struct {
+	// Site is the site's name, and Base its address, with no slash at
+	// its end; every message names both.
+	Site, Base string
+	// Username is the account's username.
+	Username string
+	// Browser and System name the browser and its system, as
+	// msg.BrowserName and msg.SystemName do.
+	Browser, System string
+	// What is what an admin reset, as msg.MailAdminResetWhat words it.
+	What string
+	// Link is the message's link, with its token.
+	Link string
+	// At is when it happened, written in UTC.
+	At time.Time
+	// CodesLeft is how many recovery codes the account has left.
+	CodesLeft int
+}
+
+// Account returns the account message of kind k, in l, from v: plain
+// text alone, in the words of msg's catalogue, ending with the site's
+// signature (msg.MailSignature). It returns ErrKind for a kind that is
+// not an account message's, and ErrMissing for v without a value k's
+// message names.
+func Account(l msg.Lang, k mail.Kind, v AccountValues) (Parts, error) {
+	v.Base = strings.TrimSuffix(v.Base, "/")
+	subject, body, err := accountText(l, k, v)
+	if err != nil {
+		return Parts{}, err
+	}
+	if err := need(k, v.Site != "", v.Base != ""); err != nil {
+		return Parts{}, err
+	}
+	return Parts{
+		Subject: mail.CleanSubject(subject),
+		Flowed:  flowed(body + "\n\n" + msg.MailSignature(l, v.Site, v.Base)),
+	}, nil
+}
+
+// accountText returns the subject and the text of k's message, or the
+// error Account returns.
+func accountText(l msg.Lang, k mail.Kind, v AccountValues) (subject, body string, err error) {
+	user, at, link := v.Username != "", !v.At.IsZero(), v.Link != ""
+	switch k {
+	case mail.KindMethodChanged:
+		return msg.MailMethodChangedSubject(l, v.Site), msg.MailMethodChangedBody(l, v.Username, v.At, v.Base),
+			need(k, user, at)
+	case mail.KindRecoveryUsed:
+		return msg.MailRecoveryUsedSubject(l, v.Site),
+			msg.MailRecoveryUsedBody(l, v.Username, v.At, v.CodesLeft, v.Base), need(k, user, at)
+	case mail.KindSecondStepFailed:
+		return msg.MailSecondStepFailedSubject(l, v.Site),
+			msg.MailSecondStepFailedBody(l, v.Username, v.At, v.Browser, v.System, v.Base),
+			need(k, user, at, v.Browser != "", v.System != "")
+	case mail.KindNewBrowser:
+		return msg.MailNewBrowserSubject(l, v.Site, v.Browser, v.System),
+			msg.MailNewBrowserBody(l, v.Username, v.Browser, v.System, v.At, v.Base),
+			need(k, user, at, v.Browser != "", v.System != "")
+	case mail.KindAdminReset:
+		return msg.MailAdminResetSubject(l, v.Site), msg.MailAdminResetBody(l, v.Site, v.What, v.Username, v.At),
+			need(k, user, at, v.What != "")
+	case mail.KindReset:
+		return msg.MailResetSubject(l, v.Site), msg.MailResetBody(l, v.Username, v.Link), need(k, user, link)
+	case mail.KindAddressConfirm:
+		return msg.MailAddressConfirmSubject(l, v.Site), msg.MailAddressConfirmBody(l, v.Username, v.Link),
+			need(k, user, link)
+	case mail.KindAddressChanging:
+		return msg.MailAddressChangingSubject(l, v.Site), msg.MailAddressChangingBody(l, v.Username, v.At, v.Link),
+			need(k, user, at, link)
+	case mail.KindAddressRemoved:
+		return msg.MailAddressRemovedSubject(l, v.Site), msg.MailAddressRemovedBody(l, v.Username, v.At, v.Link),
+			need(k, user, at, link)
+	case mail.KindAddressTaken:
+		return msg.MailAddressTakenSubject(l, v.Site), msg.MailAddressTakenBody(l, v.Site, v.At), need(k, at)
+	case mail.KindAddressReported:
+		return msg.MailAddressReportedSubject(l, v.Site), msg.MailAddressReportedBody(l, v.Username), need(k, user)
+	case mail.KindSubscribeConfirm, mail.KindReplyToConfirm, mail.KindTest, mail.KindNewsletter,
+		mail.KindAdminMessage:
+	}
+	return "", "", fmt.Errorf("%w: %q is not an account message", ErrKind, k)
+}
+
+// need returns ErrMissing, naming k, unless every one of have holds.
+func need(k mail.Kind, have ...bool) error {
+	for _, h := range have {
+		if !h {
+			return fmt.Errorf("%w for %s", ErrMissing, k)
+		}
+	}
+	return nil
+}
+
+// Admin returns the message the site's admins send to every account
+// with an address: subject, fit for the header, and text, the admin's
+// own words, with the line that says what the message is after them
+// (msg.MailAdminFooter), as plain text alone. It returns ErrMissing for
+// no site, a subject with nothing but spaces, or text with nothing but
+// spaces.
+func Admin(l msg.Lang, site, subject, text string) (Parts, error) {
+	subject, text = mail.CleanSubject(subject), cleanText(text)
+	if site == "" || subject == "" || strings.TrimSpace(text) == "" {
+		return Parts{}, fmt.Errorf("%w for %s", ErrMissing, mail.KindAdminMessage)
+	}
+	return Parts{Subject: subject, Flowed: flowed(text + "\n\n" + msg.MailAdminFooter(l, site))}, nil
+}

@@ -12,7 +12,8 @@
 // ([PlanChange]); who a message goes from and to, and the header fields
 // its kind carries ([AccountEnvelope], [BlogEnvelope], [CleanSubject]);
 // a post's HTML made fit for mail, and its excerpt ([Content],
-// [Excerpt]); the colours of an HTML message ([PaletteFor]); and a cell
+// [Excerpt]); a message's HTML made ready for a converter to plain text
+// ([TextFormOf]); the colours of an HTML message ([PaletteFor]); and a cell
 // of an exported CSV file ([CSVCell]). It does no I/O, reads no clock and
 // logs nothing.
 package mail

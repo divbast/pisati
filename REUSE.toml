@@ -145,6 +145,13 @@ path = [
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
+# The mail views' golden messages, which their tests compare byte for
+# byte with what they write, so none can carry a header.
+[[annotations]]
+path = "internal/mailview/testdata/golden/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
 # The search core's fuzz inputs, in the same fixed format.
 [[annotations]]
 path = "internal/core/search/testdata/fuzz/**"

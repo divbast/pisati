@@ -1809,3 +1809,217 @@ func MailRelayTestSubject(l Lang) string { return l.text().mailRelayTestSubject(
 // MailRelayTestBody is the text of the message pisati mail test sends,
 // naming site, the site whose relay it checks.
 func MailRelayTestBody(l Lang, site string) string { return l.text().mailRelayTestBody(site) }
+
+// Dir returns the direction l is written in, as a page's dir attribute
+// takes it: ltr for English.
+func (l Lang) Dir() string { return l.text().dir() }
+
+// The mail Pisati sends. Each account message's subject starts with the
+// site's name; its text names a moment as MailTime writes it, in UTC,
+// whatever time zone it is given in, and ends with MailSignature, which
+// the caller adds.
+
+// MailMethodChangedSubject is the subject of the message that tells an
+// account a sign-in method changed, on the site named site.
+func MailMethodChangedSubject(l Lang, site string) string {
+	return l.text().mailMethodChangedSubject(site)
+}
+
+// MailMethodChangedBody is the text of that message: the account
+// username's sign-in method changed at at, and the security page under
+// base, the site's address, to check.
+func MailMethodChangedBody(l Lang, username string, at time.Time, base string) string {
+	return l.text().mailMethodChangedBody(username, at, base)
+}
+
+// MailRecoveryUsedSubject is the subject of the message that tells an
+// account a recovery code was used.
+func MailRecoveryUsedSubject(l Lang, site string) string {
+	return l.text().mailRecoveryUsedSubject(site)
+}
+
+// MailRecoveryUsedBody is the text of that message: username signed in
+// with a recovery code at at, and has left codes left, in the plural form
+// left takes in l.
+func MailRecoveryUsedBody(l Lang, username string, at time.Time, left int, base string) string {
+	return l.text().mailRecoveryUsedBody(username, at, left, l.form(left), base)
+}
+
+// MailSecondStepFailedSubject is the subject of the message that tells an
+// account someone typed its password but not its second step.
+func MailSecondStepFailedSubject(l Lang, site string) string {
+	return l.text().mailSecondStepFailedSubject(site)
+}
+
+// MailSecondStepFailedBody is the text of that message: when, and from
+// which browser and system, as BrowserName and SystemName name them.
+func MailSecondStepFailedBody(l Lang, username string, at time.Time, browser, system, base string) string {
+	return l.text().mailSecondStepFailedBody(username, at, browser, system, base)
+}
+
+// MailNewBrowserSubject is the subject of the message that tells an
+// account it was signed in to from a browser not seen before, named by
+// browser and system.
+func MailNewBrowserSubject(l Lang, site, browser, system string) string {
+	return l.text().mailNewBrowserSubject(site, browser, system)
+}
+
+// MailNewBrowserBody is the text of that message.
+func MailNewBrowserBody(l Lang, username, browser, system string, at time.Time, base string) string {
+	return l.text().mailNewBrowserBody(username, browser, system, at, base)
+}
+
+// MailAdminResetSubject is the subject of the message that tells an
+// account an admin reset its sign-in.
+func MailAdminResetSubject(l Lang, site string) string { return l.text().mailAdminResetSubject(site) }
+
+// MailAdminResetBody is the text of that message: an admin of site reset
+// what, as MailAdminResetWhat words it, for username at at.
+func MailAdminResetBody(l Lang, site, what, username string, at time.Time) string {
+	return l.text().mailAdminResetBody(site, what, username, at)
+}
+
+// MailAdminResetWhat names what a reset of kind k reset, for
+// MailAdminResetBody. The zero ResetKind, and any value no constant
+// names, get the words for every sign-in method, which hold for any
+// reset.
+func MailAdminResetWhat(l Lang, k app.ResetKind) string { return l.text().mailAdminResetWhat(k) }
+
+// MailResetSubject is the subject of the message that holds a link to
+// reset a password.
+func MailResetSubject(l Lang, site string) string { return l.text().mailResetSubject(site) }
+
+// MailResetBody is the text of that message, with the link, link.
+func MailResetBody(l Lang, username, link string) string {
+	return l.text().mailResetBody(username, link)
+}
+
+// MailAddressConfirmSubject is the subject of the message that holds a
+// link to confirm an account's new address.
+func MailAddressConfirmSubject(l Lang, site string) string {
+	return l.text().mailAddressConfirmSubject(site)
+}
+
+// MailAddressConfirmBody is the text of that message, with the link.
+func MailAddressConfirmBody(l Lang, username, link string) string {
+	return l.text().mailAddressConfirmBody(username, link)
+}
+
+// MailAddressChangingSubject is the subject of the message that tells an
+// account's old address it is being changed.
+func MailAddressChangingSubject(l Lang, site string) string {
+	return l.text().mailAddressChangingSubject(site)
+}
+
+// MailAddressChangingBody is the text of that message, with the link
+// that reports the change.
+func MailAddressChangingBody(l Lang, username string, at time.Time, link string) string {
+	return l.text().mailAddressChangingBody(username, at, link)
+}
+
+// MailAddressRemovedSubject is the subject of the message that tells an
+// address it was removed from an account.
+func MailAddressRemovedSubject(l Lang, site string) string {
+	return l.text().mailAddressRemovedSubject(site)
+}
+
+// MailAddressRemovedBody is the text of that message, with the link that
+// reports the change.
+func MailAddressRemovedBody(l Lang, username string, at time.Time, link string) string {
+	return l.text().mailAddressRemovedBody(username, at, link)
+}
+
+// MailAddressTakenSubject is the subject of the message that tells an
+// account's address someone tried to add it to another account.
+func MailAddressTakenSubject(l Lang, site string) string {
+	return l.text().mailAddressTakenSubject(site)
+}
+
+// MailAddressTakenBody is the text of that message.
+func MailAddressTakenBody(l Lang, site string, at time.Time) string {
+	return l.text().mailAddressTakenBody(site, at)
+}
+
+// MailAddressReportedSubject is the subject of the message that tells an
+// admin an account reported a change of its address.
+func MailAddressReportedSubject(l Lang, site string) string {
+	return l.text().mailAddressReportedSubject(site)
+}
+
+// MailAddressReportedBody is the text of that message, naming the
+// account, username, and the command that shows it.
+func MailAddressReportedBody(l Lang, username string) string {
+	return l.text().mailAddressReportedBody(username)
+}
+
+// MailSignature ends every account message: the signature separator, a
+// line of its own, then the site's name, site, and its address, base.
+func MailSignature(l Lang, site, base string) string { return l.text().mailSignature(site, base) }
+
+// MailSubscribeConfirmSubject is the subject of the message that holds a
+// link to confirm a subscription to the blog titled blog.
+func MailSubscribeConfirmSubject(l Lang, blog string) string {
+	return l.text().mailSubscribeConfirmSubject(blog)
+}
+
+// MailSubscribeConfirmBody is the text of that message, with the link.
+func MailSubscribeConfirmBody(l Lang, blog, link string) string {
+	return l.text().mailSubscribeConfirmBody(blog, link)
+}
+
+// MailReplyToConfirmSubject is the subject of the message that holds a
+// link to confirm an address as the reply-to address of a blog's
+// newsletter.
+func MailReplyToConfirmSubject(l Lang, blog string) string {
+	return l.text().mailReplyToConfirmSubject(blog)
+}
+
+// MailReplyToConfirmBody is the text of that message: owner, the blog's
+// owner, asked for it; with the link.
+func MailReplyToConfirmBody(l Lang, owner, blog, link string) string {
+	return l.text().mailReplyToConfirmBody(owner, blog, link)
+}
+
+// MailNewsletterUntitled is the subject of the newsletter of a post with
+// no title, on the blog titled blog.
+func MailNewsletterUntitled(l Lang, blog string) string { return l.text().mailNewsletterUntitled(blog) }
+
+// MailTestSubject is the subject of a test of a newsletter whose subject
+// is subject.
+func MailTestSubject(l Lang, subject string) string { return l.text().mailTestSubject(subject) }
+
+// MailReadFullPost is the link that ends a newsletter's excerpt, in HTML.
+func MailReadFullPost(l Lang) string { return l.text().mailReadFullPost() }
+
+// MailReadFullPostText is the line that ends a newsletter's excerpt, in
+// text, with the post's address, postURL.
+func MailReadFullPostText(l Lang, postURL string) string {
+	return l.text().mailReadFullPostText(postURL)
+}
+
+// MailNewsletterWhy is the newsletter footer's line that says why the
+// reader gets it: they subscribed to the blog titled blog, whose address,
+// blogURL, is its value, for HTML to link.
+func MailNewsletterWhy(l Lang, blog, blogURL string) Framed {
+	return l.text().mailNewsletterWhy(blog, blogURL)
+}
+
+// MailUnsubscribe is the newsletter footer's link that unsubscribes, in
+// HTML.
+func MailUnsubscribe(l Lang) string { return l.text().mailUnsubscribe() }
+
+// MailUnsubscribeText is the newsletter footer's line that unsubscribes,
+// in text, with the reader's own address for it, url.
+func MailUnsubscribeText(l Lang, url string) string { return l.text().mailUnsubscribeText(url) }
+
+// MailNewsletterFooter is a newsletter's footer, in text: a rule, the
+// line that says why the reader gets it, the line that unsubscribes, and
+// postal, the blog's postal address, on lines of its own when it is not
+// "".
+func MailNewsletterFooter(l Lang, blog, blogURL, unsubscribeURL, postal string) string {
+	return l.text().mailNewsletterFooter(blog, blogURL, unsubscribeURL, postal)
+}
+
+// MailAdminFooter ends a message the admins of the site named site send
+// to every account: a rule, then what the message is.
+func MailAdminFooter(l Lang, site string) string { return l.text().mailAdminFooter(site) }

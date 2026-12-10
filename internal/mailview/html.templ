@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package mailview
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// page is what the layout of an HTML message shows.
+type page struct {
+	// lang and dir are the catalogue's, which the message's own words
+	// are written in.
+	lang, dir string
+	// title is the message's subject.
+	title string
+	// style is the stylesheet, which go-premailer inlines.
+	style string
+	// mainAttrs are main's lang and dir, when its content is written in
+	// a language of its own, as a post is.
+	mainAttrs templ.Attributes
+	// footer follows main, or is nil.
+	footer templ.Component
+}
+
+// layout is every HTML message: one column, the content in main, then
+// the footer, if any.
+templ layout(p page) {
+	<!DOCTYPE html>
+	<html lang={ p.lang } dir={ p.dir }>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="light dark"/>
+			<title>{ p.title }</title>
+			@templ.Raw("<style>" + p.style + "</style>")
+		</head>
+		<body>
+			<main { p.mainAttrs... }>
+				{ children... }
+			</main>
+			if p.footer != nil {
+				@p.footer
+			}
+		</body>
+	</html>
+}
+
+// block is a paragraph of a message's text: its lines, or a link alone.
+type block struct {
+	lines []string
+	link  bool
+}
+
+// blocks writes a message's text as paragraphs, each line after the
+// first after a line break, and a link that stands alone as a link.
+templ blocks(bs []block) {
+	for _, b := range bs {
+		<p>
+			if b.link {
+				<a href={ templ.URL(b.lines[0]) }>{ b.lines[0] }</a>
+			} else {
+				@lines(b.lines)
+			}
+		</p>
+	}
+}
+
+// lines writes each line after the first after a line break.
+templ lines(ls []string) {
+	for i, l := range ls {
+		if i > 0 {
+			<br/>
+		}
+		{ l }
+	}
+}
+
+// newsletter is what a newsletter's main shows.
+type newsletter struct {
+	// title is the post's title, or "".
+	title string
+	// body is the post's mail form, or its excerpt's.
+	body string
+	// readMore is the link to the post that ends an excerpt, or "".
+	readMore, postURL string
+}
+
+// newsletterMain is a newsletter's content: the post's title, its text,
+// and, after an excerpt, the link to the rest.
+templ newsletterMain(n newsletter) {
+	if n.title != "" {
+		<h1>{ n.title }</h1>
+	}
+	@templ.Raw(n.body)
+	if n.readMore != "" {
+		<p><a href={ templ.URL(n.postURL) }>{ n.readMore }</a></p>
+	}
+}
+
+// footer is what a newsletter's footer shows.
+type footer struct {
+	// why says why the reader gets the newsletter, its value the
+	// blog's address.
+	why msg.Framed
+	// unsubscribe and unsubscribeURL are the link that unsubscribes.
+	unsubscribe, unsubscribeURL string
+	// postal is the blog's postal address, by lines, or none.
+	postal []string
+}
+
+// newsletterFooter is a newsletter's footer: a rule, why the reader gets
+// it, the link that unsubscribes, and the blog's postal address, if any.
+templ newsletterFooter(f footer) {
+	<footer>
+		<hr/>
+		<p>{ f.why.Before }<a href={ templ.URL(f.why.Value) }>{ f.why.Value }</a>{ f.why.After }</p>
+		<p><a href={ templ.URL(f.unsubscribeURL) }>{ f.unsubscribe }</a></p>
+		if len(f.postal) > 0 {
+			<p>
+				@lines(f.postal)
+			</p>
+		}
+	</footer>
+}

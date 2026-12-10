@@ -200,6 +200,8 @@ var messages = map[string]func(msg.Lang) string{
 	"FediverseOffVisibility": msg.FediverseOffVisibility,
 	"FediverseHidden":        msg.FediverseHidden,
 	"MailRelayTestSubject":   msg.MailRelayTestSubject,
+	"MailReadFullPost":       msg.MailReadFullPost,
+	"MailUnsubscribe":        msg.MailUnsubscribe,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -1347,5 +1349,155 @@ func TestMailRelayTestTextApproved(t *testing.T) {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
 		}
+	}
+}
+
+// TestMailTextApproved: every subject and text of the mail Pisati sends,
+// in the approved words, for fixed values: the account messages, each
+// signed with the site's name and address, the blog confirmations, and
+// the newsletter's and the admin message's own lines.
+func TestMailTextApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	const (
+		site     = "Riverside"
+		base     = "https://riverside.example"
+		user     = "ana"
+		browser  = "Firefox"
+		system   = "Linux"
+		link     = "https://riverside.example/_/email/TOKEN"
+		blog     = "Notes"
+		blogURL  = "https://riverside.example/notes/"
+		postURL  = "https://riverside.example/notes/a-post"
+		unsubURL = "https://riverside.example/_/unsubscribe/TOKEN"
+	)
+	at := time.Date(2026, time.November, 26, 14, 5, 0, 0, time.FixedZone("CET", 3600))
+	for name, c := range map[string]struct{ got, want string }{
+		"MailMethodChangedSubject": {msg.MailMethodChangedSubject(en, site), "Riverside: a sign-in method on your account changed"},
+		"MailMethodChangedBody": {
+			msg.MailMethodChangedBody(en, user, at, base),
+			"A sign-in method on your account ana changed at 26 November 2026, 13:05 (UTC).\n\n" +
+				"If you did this, there is nothing to do. If not, sign in and check your account's security page now:\n" +
+				"https://riverside.example/account\n\nIf you can't sign in, ask the site's admins for help.",
+		},
+		"MailRecoveryUsedSubject": {msg.MailRecoveryUsedSubject(en, site), "Riverside: a recovery code was used"},
+		"MailRecoveryUsedBody(1)": {
+			msg.MailRecoveryUsedBody(en, user, at, 1, base),
+			"A recovery code for ana was used to sign in at 26 November 2026, 13:05 (UTC). You have 1 code left.\n\n" +
+				"If this wasn't you, sign in and check your security page:\nhttps://riverside.example/account",
+		},
+		"MailRecoveryUsedBody(0)": {
+			msg.MailRecoveryUsedBody(en, user, at, 0, base),
+			"A recovery code for ana was used to sign in at 26 November 2026, 13:05 (UTC). You have 0 codes left.\n\n" +
+				"If this wasn't you, sign in and check your security page:\nhttps://riverside.example/account",
+		},
+		"MailSecondStepFailedSubject": {msg.MailSecondStepFailedSubject(en, site), "Riverside: someone has your password"},
+		"MailSecondStepFailedBody": {
+			msg.MailSecondStepFailedBody(en, user, at, browser, system, base),
+			"Someone typed the right password for ana at 26 November 2026, 13:05 (UTC), from Firefox on Linux, " +
+				"but not the second step.\n\nIf this wasn't you, change your password now:\nhttps://riverside.example/account/password",
+		},
+		"MailNewBrowserSubject": {msg.MailNewBrowserSubject(en, site, browser, system), "Riverside: new sign-in from Firefox on Linux"},
+		"MailNewBrowserBody": {
+			msg.MailNewBrowserBody(en, user, browser, system, at, base),
+			"Your account ana was signed in to from a browser we had not seen before:\n\n" +
+				"Firefox on Linux, at 26 November 2026, 13:05 (UTC).\n\n" +
+				"If this was you, there is nothing to do. If not, sign out everywhere and change your password:\n" +
+				"https://riverside.example/account\n\nYour security log:\nhttps://riverside.example/account",
+		},
+		"MailAdminResetSubject": {msg.MailAdminResetSubject(en, site), "Riverside: an admin reset your sign-in"},
+		"MailAdminResetBody": {
+			msg.MailAdminResetBody(en, site, msg.MailAdminResetWhat(en, app.ResetPassword), user, at),
+			"An admin of Riverside reset your password for ana at 26 November 2026, 13:05 (UTC), and signed you out " +
+				"everywhere. They will send you a link to set it up again.\n\nIf you didn't ask for this, contact the site's admins.",
+		},
+		"MailAdminResetWhat(ResetPassword)": {msg.MailAdminResetWhat(en, app.ResetPassword), "your password"},
+		"MailAdminResetWhat(ResetMethods)":  {msg.MailAdminResetWhat(en, app.ResetMethods), "your sign-in methods"},
+		"MailAdminResetWhat(0)":             {msg.MailAdminResetWhat(en, 0), "your sign-in methods"},
+		"MailResetSubject":                  {msg.MailResetSubject(en, site), "Riverside: reset your password"},
+		"MailResetBody": {
+			msg.MailResetBody(en, user, link),
+			"Someone asked to reset the password of ana. To choose a new one, open this link within 30 minutes:\n\n" +
+				link + "\n\nYou will also need your authenticator app, a recovery code or a passkey.\n\n" +
+				"If you didn't ask, ignore this message. Your password has not changed.",
+		},
+		"MailAddressConfirmSubject": {msg.MailAddressConfirmSubject(en, site), "Riverside: confirm your email address"},
+		"MailAddressConfirmBody": {
+			msg.MailAddressConfirmBody(en, user, link),
+			"Confirm that this address belongs to the account ana. Open this link within 24 hours:\n\n" + link +
+				"\n\nIf you didn't ask for this, ignore this message.",
+		},
+		"MailAddressChangingSubject": {msg.MailAddressChangingSubject(en, site), "Riverside: your email address is changing"},
+		"MailAddressChangingBody": {
+			msg.MailAddressChangingBody(en, user, at, link),
+			"Someone asked to change the email address of ana away from this address, at 26 November 2026, 13:05 (UTC). " +
+				"Nothing else is needed from you if it was you.\n\nIf it wasn't you, report it within 7 days. We will undo " +
+				"the change, sign every session out and tell the site's admins:\n\n" + link,
+		},
+		"MailAddressRemovedSubject": {msg.MailAddressRemovedSubject(en, site), "Riverside: this address was removed from your account"},
+		"MailAddressRemovedBody": {
+			msg.MailAddressRemovedBody(en, user, at, link),
+			"This address is no longer the email address of ana (since 26 November 2026, 13:05, UTC).\n\n" +
+				"If you didn't do this, report it:\n\n" + link,
+		},
+		"MailAddressTakenSubject": {msg.MailAddressTakenSubject(en, site), "Riverside: someone tried to add this address"},
+		"MailAddressTakenBody": {
+			msg.MailAddressTakenBody(en, site, at),
+			"Someone tried to add this address to another account on Riverside, at 26 November 2026, 13:05 (UTC). " +
+				"It stays with your account, and nothing has changed.\n\nYou don't need to do anything.",
+		},
+		"MailAddressReportedSubject": {msg.MailAddressReportedSubject(en, site), "Riverside: a user reported an email change"},
+		"MailAddressReportedBody": {
+			msg.MailAddressReportedBody(en, user),
+			"The account ana reported a change of its email address that it says it did not make. The change is " +
+				"undone, and the account was signed out everywhere.\n\nTo look at the account, run: pisati user show ana",
+		},
+		"MailSignature":               {msg.MailSignature(en, site, base), "-- \nRiverside\nhttps://riverside.example"},
+		"MailSubscribeConfirmSubject": {msg.MailSubscribeConfirmSubject(en, blog), "Confirm your subscription to Notes"},
+		"MailSubscribeConfirmBody": {
+			msg.MailSubscribeConfirmBody(en, blog, link),
+			"Someone asked to get new posts from Notes at this address. To confirm, open this link within 3 days:\n\n" +
+				link + "\n\nIf it wasn't you, ignore this message: nothing will be sent.",
+		},
+		"MailReplyToConfirmSubject": {msg.MailReplyToConfirmSubject(en, blog), "Confirm the reply-to address of Notes"},
+		"MailReplyToConfirmBody": {
+			msg.MailReplyToConfirmBody(en, "Ana", blog, link),
+			"Ana asked for replies to Notes's newsletter to come to this address. To agree, open this link within 3 days:\n\n" +
+				link + "\n\nIf you don't know about this, ignore this message.",
+		},
+		"MailNewsletterUntitled": {msg.MailNewsletterUntitled(en, blog), "New post on Notes"},
+		"MailTestSubject":        {msg.MailTestSubject(en, "A post"), "[Test] A post"},
+		"MailReadFullPost":       {msg.MailReadFullPost(en), "Read the full post"},
+		"MailReadFullPostText":   {msg.MailReadFullPostText(en, postURL), "Read the full post: " + postURL},
+		"MailNewsletterWhy": {
+			msg.MailNewsletterWhy(en, blog, blogURL).String(),
+			"You're getting this because you subscribed to Notes at " + blogURL + ".",
+		},
+		"MailUnsubscribe":     {msg.MailUnsubscribe(en), "Unsubscribe"},
+		"MailUnsubscribeText": {msg.MailUnsubscribeText(en, unsubURL), "Unsubscribe: " + unsubURL},
+		"MailNewsletterFooter": {
+			msg.MailNewsletterFooter(en, blog, blogURL, unsubURL, "1 Quay Street\nRiverside"),
+			"—\nYou're getting this because you subscribed to Notes at " + blogURL + ".\nUnsubscribe: " + unsubURL +
+				"\n1 Quay Street\nRiverside",
+		},
+		"MailNewsletterFooter(no postal)": {
+			msg.MailNewsletterFooter(en, blog, blogURL, unsubURL, ""),
+			"—\nYou're getting this because you subscribed to Notes at " + blogURL + ".\nUnsubscribe: " + unsubURL,
+		},
+		"MailAdminFooter": {
+			msg.MailAdminFooter(en, site),
+			"—\nThis is a service message from the admins of Riverside to every account with an email address. " +
+				"It is not marketing, and you can't turn it off while you have an address here.",
+		},
+		"Dir": {en.Dir(), "ltr"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+	why := msg.MailNewsletterWhy(en, blog, blogURL)
+	if why.Value != blogURL {
+		t.Errorf("MailNewsletterWhy's value = %q, want the blog's address %q", why.Value, blogURL)
 	}
 }

@@ -130,16 +130,28 @@ var urlAttrs = map[string]bool{
 }
 
 // checkMailForm fails the test when s, parsed, holds a script, a frame, an
-// event handler or a script address.
+// event handler, a script address, or a class but chroma's.
 func checkMailForm(t *testing.T, s string) {
 	t.Helper()
 	nodes, err := html.ParseFragment(strings.NewReader(s), bodyNode())
 	if err != nil {
 		t.Fatalf("the mail form does not parse: %v\n%q", err, s)
 	}
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
+	var walk func(n *html.Node, code bool)
+	walk = func(n *html.Node, code bool) {
 		if n.Type == html.ElementNode {
+			for _, a := range n.Attr {
+				if a.Key != "class" {
+					continue
+				}
+				switch {
+				case n.Data == "pre" && a.Val == "chroma" && !code:
+					code = true
+				case n.Data == "span" && code:
+				default:
+					t.Errorf("the mail form holds a class %q on a %s: %q", a.Val, n.Data, s)
+				}
+			}
 			switch n.Data {
 			case "script", "iframe", "object", "embed", "form", "frame", "frameset", "base", "meta", "link", "style":
 				t.Errorf("the mail form holds a %s: %q", n.Data, s)
@@ -166,16 +178,17 @@ func checkMailForm(t *testing.T, s string) {
 			}
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
+			walk(c, code)
 		}
 	}
 	for _, n := range nodes {
-		walk(n)
+		walk(n, false)
 	}
 }
 
 // FuzzMailContent: Content never panics, and what it gives parses and
-// holds no script, frame, event handler or script address.
+// holds no script, frame, event handler or script address; its text form
+// never fails, and Finish leaves none of the form's marks in the text.
 func FuzzMailContent(f *testing.F) {
 	for _, s := range []string{
 		"", "<p>a</p>", `<a href="javascript:x">y</a>`, `<img src=x onerror=y>`, "<iframe></iframe>",
@@ -183,6 +196,8 @@ func FuzzMailContent(f *testing.F) {
 		"<svg><script>x</script></svg>", "<noscript><script>x</script></noscript>", "<!--emailsub-->",
 		"<table><form><tr><td>x</td></tr></form></table>", "<select><script>x</script></select>",
 		`<a href="java&#x09;script:x">t</a>`, "<math><mtext><table><mglyph><style><img src=x onerror=y>",
+		`<pre class="chroma"><code class="c"><span class="k">x</span></code></pre><p class="p">y</p>`,
+		"<blockquote><pre>\ufffc</pre><a href=\"https://e.org/\">\ufff9</a></blockquote>",
 	} {
 		f.Add(s)
 	}
@@ -195,5 +210,34 @@ func FuzzMailContent(f *testing.F) {
 			return
 		}
 		checkMailForm(t, got)
+		form, err := mail.TextFormOf(got)
+		if err != nil {
+			t.Fatalf("TextFormOf(%q) = %v", got, err)
+		}
+		if text := form.Finish(form.HTML()); strings.ContainsAny(text, "\ufffc\ufff9\ufffb") {
+			t.Fatalf("Finish of the text form of %q = %q, which holds a mark", got, text)
+		}
 	})
+}
+
+// TestContentKeepsOnlyChromaClasses: the web page's classes say nothing
+// to a mail client, so Content keeps a class only where the mail's
+// stylesheet reads one: chroma on a highlighted block's pre, and the
+// token classes of the spans inside it.
+func TestContentKeepsOnlyChromaClasses(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{`<p class="font-serif">a</p>`, `<p>a</p>`},
+		{
+			`<pre class="x chroma y"><code class="language-go"><span class="k">f</span></code></pre>`,
+			`<pre class="chroma"><code><span class="k">f</span></code></pre>`,
+		},
+		{`<pre class="plain"><code><span class="k">f</span></code></pre>`, `<pre><code><span>f</span></code></pre>`},
+		{`<span class="k">outside</span><div class="chroma"><span class="k">x</span></div>`, `<span>outside</span><div><span>x</span></div>`},
+		{`<pre class="chroma"><b class="k">x</b></pre>`, `<pre class="chroma"><b>x</b></pre>`},
+	} {
+		got, err := mail.Content(c.in, page)
+		if err != nil || got != c.want {
+			t.Errorf("Content(%q) = %q, %v; want %q", c.in, got, err, c.want)
+		}
+	}
 }

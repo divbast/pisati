@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package mailview
+
+import (
+	_ "embed"
+	"strings"
+
+	"github.com/divbast/pisati/internal/core/mail"
+)
+
+// The colours of highlighted code in HTML mail, which cmd/genchroma
+// writes from the styles web/css/code.css is written from: the light
+// ones, with each weight, slant and underline, and the dark ones alone.
+var (
+	//go:embed code-light.css
+	codeLight string
+	//go:embed code-dark.css
+	codeDark string
+)
+
+// The system's font stacks, as web/css/tokens.css gives them, so a
+// message never names a font a reader lacks or loads one.
+const (
+	fontSans = `system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif`
+	fontMono = `ui-monospace, "SF Mono", "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, ` +
+		`"DejaVu Sans Mono", "Liberation Mono", monospace`
+)
+
+// textElements are the elements whose text a stylesheet colours, since
+// a mail client may not let them inherit the body's colour.
+const textElements = "h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,td,th,caption"
+
+// stylesheet returns the stylesheet of an HTML message in p's colours:
+// rules for go-premailer to inline, then one prefers-color-scheme block
+// with the dark colours, which premailer leaves in the head, every
+// declaration made !important, so it wins over the inlined light ones.
+// Every rule is one a mail client keeps inline: no pseudo-class, no
+// universal selector and no other at-rule, which premailer would leave
+// in the head too.
+func stylesheet(p mail.Palette) string {
+	var b strings.Builder
+	l, d := p.Light, p.Dark
+	rule := func(selector string, declarations ...string) {
+		b.WriteString(selector + "{" + strings.Join(declarations, ";") + "}\n")
+	}
+	rule("html", "color-scheme:light dark")
+	rule("body", "margin:0", "padding:0", "background-color:"+l.Canvas, "color:"+l.Text, "font-family:"+fontSans)
+	rule("main,footer", "display:block", "max-width:640px", "margin:0 auto", "padding:16px")
+	rule(textElements, "font-family:"+fontSans, "color:"+l.Text)
+	rule("p,li,dt,dd,td,th", "font-size:16px", "line-height:1.5")
+	rule("p,ul,ol,dl,table,figure", "margin:0 0 16px")
+	rule("h1", "font-size:28px", "line-height:1.25", "margin:0 0 16px")
+	rule("h2", "font-size:22px", "line-height:1.3", "margin:24px 0 12px")
+	rule("h3,h4,h5,h6", "font-size:18px", "line-height:1.35", "margin:24px 0 8px")
+	rule("a", "color:"+l.Accent, "text-decoration:underline")
+	rule("blockquote", "margin:0 0 16px", "padding:0 0 0 16px", "border-left:3px solid "+l.Rule)
+	rule("pre", "margin:0 0 16px", "padding:12px", "border:1px solid "+l.Rule, "font-family:"+fontMono,
+		"font-size:14px", "line-height:1.45", "white-space:pre-wrap", "word-wrap:break-word")
+	rule("code", "font-family:"+fontMono, "font-size:0.9em")
+	rule("pre code", "font-size:inherit")
+	rule("td,th", "padding:4px 8px", "border-bottom:1px solid "+l.Rule, "text-align:start")
+	rule("hr", "border:0", "border-top:1px solid "+l.Rule, "margin:24px 0")
+	rule("img", "max-width:100%", "height:auto")
+	rule("footer p", "font-size:14px", "color:"+l.Muted)
+	b.WriteString(codeLight)
+	b.WriteString("@media (prefers-color-scheme: dark){\n")
+	rule("body", "background-color:"+d.Canvas, "color:"+d.Text)
+	rule(textElements, "color:"+d.Text)
+	rule("a", "color:"+d.Accent)
+	rule("blockquote", "border-left-color:"+d.Rule)
+	rule("pre", "border-color:"+d.Rule)
+	rule("td,th", "border-bottom-color:"+d.Rule)
+	rule("hr", "border-top-color:"+d.Rule)
+	rule("footer p", "color:"+d.Muted)
+	b.WriteString(codeDark)
+	b.WriteString("}\n")
+	return b.String()
+}

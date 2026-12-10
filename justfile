@@ -347,7 +347,7 @@ generate-check:
         echo "generate-check: the generated files above differ from their sources; run just generate and commit what it writes" >&2
         exit 1
     fi
-    untracked=$(git ls-files --others --exclude-standard -- '*_templ.go' internal/web/icons internal/store/storedb internal/maths web/css/code.css)
+    untracked=$(git ls-files --others --exclude-standard -- '*_templ.go' internal/web/icons internal/store/storedb internal/maths web/css/code.css internal/mailview/code-light.css internal/mailview/code-dark.css)
     if [[ -n "${untracked}" ]]; then
         printf 'generate-check: generated, but not committed:\n%s\n' "${untracked}" >&2
         exit 1

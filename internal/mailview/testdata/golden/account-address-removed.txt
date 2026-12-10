@@ -1,0 +1,10 @@
+This address is no longer the email address of ana (since 26 November 
+2026, 14:05, UTC).
+
+If you didn't do this, report it:
+
+https://riverside.example/login/reset/CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+
+-- 
+Riverside
+https://riverside.example

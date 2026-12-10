@@ -48,9 +48,11 @@ const (
 // of its public revision, made fit for a mail client, for the post at
 // page. Each <math> becomes its TeX (render.MathTeX) in <code>, inside
 // <pre> too for display maths where a block may stand. Every relative
-// URL is made absolute against page (feed.Absolute). An iframe, video,
-// audio, object, embed or form becomes a link to page, in a paragraph
-// where a block may stand, or goes inside a link. Comments go, the
+// URL is made absolute against page (feed.Absolute). The web page's
+// classes go, but chroma on a highlighted block's pre and the token
+// classes of the spans inside it, which the mail's stylesheet colours.
+// An iframe, video, audio, object, embed or form becomes a link to page,
+// in a paragraph where a block may stand, or goes inside a link. Comments go, the
 // subscribe placeholder among them. An image keeps its source and alt
 // text, and loses its referrer policy. As a guard on HTML that was not
 // cleaned, scripts, styles, SVG and the other elements a page alone
@@ -110,7 +112,14 @@ type place struct {
 	blocks bool
 	// link: inside a link, where no other link may stand.
 	link bool
+	// code: inside a pre highlighted by chroma, whose spans keep their
+	// token classes.
+	code bool
 }
+
+// chromaClass is the class chroma gives a highlighted block's pre, which
+// the mail's stylesheet reads, with the token classes of the spans inside.
+const chromaClass = "chroma"
 
 // mailForm makes the children of n fit for mail, in place.
 func mailForm(n *html.Node, post string, at place) {
@@ -138,11 +147,34 @@ func element(n *html.Node, post string, at place) {
 		embedded(n, post, at)
 	default:
 		n.Attr = slices.DeleteFunc(n.Attr, unsafeAttr)
+		code := classes(n, at)
 		mailForm(n, post, place{
 			blocks: at.blocks && named(blockHolders, n.Data),
 			link:   at.link || n.DataAtom == atom.A,
+			code:   code,
 		})
 	}
+}
+
+// classes leaves n the classes the mail's stylesheet reads, and no
+// other: chroma alone on a pre that has it, and its classes on a span
+// inside such a pre. It reports whether n's children are inside one.
+func classes(n *html.Node, at place) bool {
+	i := slices.IndexFunc(n.Attr, func(a html.Attribute) bool { return a.Key == "class" && a.Namespace == "" })
+	switch {
+	case at.code:
+		if n.DataAtom != atom.Span && i >= 0 {
+			n.Attr = slices.Delete(n.Attr, i, i+1)
+		}
+		return true
+	case i < 0:
+		return false
+	case n.DataAtom == atom.Pre && slices.Contains(strings.Fields(n.Attr[i].Val), chromaClass):
+		n.Attr[i].Val = chromaClass
+		return true
+	}
+	n.Attr = slices.Delete(n.Attr, i, i+1)
+	return false
 }
 
 // named reports whether list, names separated by spaces, holds name.

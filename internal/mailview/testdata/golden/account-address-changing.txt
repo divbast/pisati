@@ -1,0 +1,12 @@
+Someone asked to change the email address of ana away from this 
+address, at 26 November 2026, 14:05 (UTC). Nothing else is needed from 
+you if it was you.
+
+If it wasn't you, report it within 7 days. We will undo the change, 
+sign every session out and tell the site's admins:
+
+https://riverside.example/login/reset/CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+
+-- 
+Riverside
+https://riverside.example
