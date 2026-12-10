@@ -97,6 +97,8 @@ type mailUses struct {
 	news      *app.Newsletter
 	replyTo   *app.ReplyTo
 	subs      *app.Subscriptions
+	owner     *app.Subscribers
+	unsub     *app.Unsubscribe
 }
 
 // mailDeps are what newMailUses makes the mail's use cases from.
@@ -140,7 +142,17 @@ func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mai
 		if err != nil {
 			return mailUses{}, err
 		}
-		return mailUses{addresses: addresses, resets: resets, news: news, replyTo: replyTo, subs: subs}, nil
+		owner, err := app.NewSubscribers(app.SubscribersDeps{Store: d.db})
+		if err != nil {
+			return mailUses{}, err
+		}
+		unsub, err := app.NewUnsubscribe(app.UnsubscribeDeps{Store: d.db})
+		if err != nil {
+			return mailUses{}, err
+		}
+		return mailUses{
+			addresses: addresses, resets: resets, news: news, replyTo: replyTo, subs: subs, owner: owner, unsub: unsub,
+		}, nil
 	}
 	keys, err := app.LoadMailKeys(ctx, d.db, d.keyring, h.Rand)
 	if err != nil {
@@ -176,5 +188,15 @@ func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mai
 	if err != nil {
 		return mailUses{}, err
 	}
-	return mailUses{addresses: addresses, resets: resets, news: news, replyTo: replyTo, subs: subs}, nil
+	owner, err := app.NewSubscribers(app.SubscribersDeps{MailOn: true, Store: d.db, Keyring: d.keyring})
+	if err != nil {
+		return mailUses{}, err
+	}
+	unsub, err := app.NewUnsubscribe(app.UnsubscribeDeps{MailOn: true, Store: d.db, Keys: keys})
+	if err != nil {
+		return mailUses{}, err
+	}
+	return mailUses{
+		addresses: addresses, resets: resets, news: news, replyTo: replyTo, subs: subs, owner: owner, unsub: unsub,
+	}, nil
 }

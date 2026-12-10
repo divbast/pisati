@@ -122,6 +122,10 @@ type Deps struct {
 	Inbox       *app.Inbox
 	// Subscriptions lets readers subscribe to a blog by email.
 	Subscriptions *app.Subscriptions
+	// Subscribers shows a blog's subscribers to its owner, and
+	// Unsubscribe takes a newsletter's unsubscribe link.
+	Subscribers *app.Subscribers
+	Unsubscribe *app.Unsubscribe
 	// Ways is how the site lets an account sign in, as the use cases were
 	// built with: while it lets no password sign in, no page offers or
 	// takes one.

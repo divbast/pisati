@@ -54,6 +54,25 @@ func ServerPost(r *http.Request) bool {
 	return r.Method == http.MethodPost && matchesAny(r.URL.EscapedPath(), inboxPatterns())
 }
 
+// OneClickPost reports whether r is a POST to a newsletter's unsubscribe
+// link, by its escaped path: what a mail client's server sends to
+// unsubscribe in one click (RFC 8058), with neither Sec-Fetch-Site nor
+// Origin. serve gives it to httpx.CrossOrigin, through HeaderlessPost,
+// which lets such a POST through to the handler, and the handler refuses
+// one whose form is not the one click. It is no federation route, so the
+// page limiter still holds it.
+func OneClickPost(r *http.Request) bool {
+	return r.Method == http.MethodPost && matches(r.URL.EscapedPath(), unsubscribePattern)
+}
+
+// HeaderlessPost reports whether r is a POST that may come with neither
+// Sec-Fetch-Site nor Origin: a server's POST to an inbox (ServerPost), or
+// a mail client's server's one-click unsubscribe (OneClickPost). serve
+// gives it to httpx.CrossOrigin.
+func HeaderlessPost(r *http.Request) bool {
+	return ServerPost(r) || OneClickPost(r)
+}
+
 // matchesAny reports whether path matches one of patterns, as
 // FederationRoute reads them.
 func matchesAny(path string, patterns []string) bool {

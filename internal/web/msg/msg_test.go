@@ -214,6 +214,21 @@ var messages = map[string]func(msg.Lang) string{
 	"SubscribedAsMember":        msg.SubscribedAsMember,
 	"SubscribeNeedsAddress":     msg.SubscribeNeedsAddress,
 	"SubscribeMemberFull":       msg.SubscribeMemberFull,
+
+	// The subscribers page and the unsubscribe page.
+	"SubscribersEmpty":  msg.SubscribersEmpty,
+	"SubscriberAddress": msg.SubscriberAddress,
+	"SubscriberSince":   msg.SubscriberSince,
+	"SubscriberActions": msg.SubscriberActions,
+	"SubscriberRemove":  msg.SubscriberRemove,
+	"SubscriberRemoved": msg.SubscriberRemoved,
+	"SubscribersExport": msg.SubscribersExport,
+	"SubscribersNewer":  msg.SubscribersNewer,
+	"SubscribersOlder":  msg.SubscribersOlder,
+	"UnsubscribeTitle":  msg.UnsubscribeTitle,
+	"UnsubscribeBody":   msg.UnsubscribeBody,
+	"UnsubscribeButton": msg.UnsubscribeButton,
+	"Unsubscribed":      msg.Unsubscribed,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -1681,6 +1696,37 @@ func TestSubscribeTextsApproved(t *testing.T) {
 		"SubscribedAsMember":        {msg.SubscribedAsMember(en), "You're subscribed. Each new post will reach your account's email address."},
 		"SubscribeNeedsAddress":     {msg.SubscribeNeedsAddress(en), "To subscribe, add an email address to your account first."},
 		"SubscribeMemberFull":       {msg.SubscribeMemberFull(en), "This blog can't take more subscribers right now."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestSubscribersTextsApproved: the subscribers page and the unsubscribe
+// page, in the approved words.
+func TestSubscribersTextsApproved(t *testing.T) {
+	t.Parallel()
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SubscribersTitle":      {msg.SubscribersTitle(en, "Notes"), "Subscribers of Notes"},
+		"SubscribersCount(0)":   {msg.SubscribersCount(en, 0), "0 confirmed subscribers"},
+		"SubscribersCount(1)":   {msg.SubscribersCount(en, 1), "1 confirmed subscriber"},
+		"SubscribersCount(101)": {msg.SubscribersCount(en, 101), "101 confirmed subscribers"},
+		"SubscribersEmpty":      {msg.SubscribersEmpty(en), "No one subscribes yet."},
+		"SubscriberAddress":     {msg.SubscriberAddress(en), "Address"},
+		"SubscriberSince":       {msg.SubscriberSince(en), "Subscribed"},
+		"SubscriberActions":     {msg.SubscriberActions(en), "Actions"},
+		"SubscriberRemove":      {msg.SubscriberRemove(en), "Remove"},
+		"SubscriberRemoveLabel": {msg.SubscriberRemoveLabel(en, "a@b.example"), "Remove a@b.example"},
+		"SubscriberRemoved":     {msg.SubscriberRemoved(en), "The subscriber is removed. They get no more posts."},
+		"SubscribersExport":     {msg.SubscribersExport(en), "Download as CSV"},
+		"SubscribersNewer":      {msg.SubscribersNewer(en), "Newer"},
+		"SubscribersOlder":      {msg.SubscribersOlder(en), "Older"},
+		"UnsubscribeTitle":      {msg.UnsubscribeTitle(en), "Unsubscribe"},
+		"UnsubscribeBody":       {msg.UnsubscribeBody(en), "Stop getting new posts by email?"},
+		"UnsubscribeButton":     {msg.UnsubscribeButton(en), "Unsubscribe"},
+		"Unsubscribed":          {msg.Unsubscribed(en), "You're unsubscribed. You will get no more posts from this blog."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

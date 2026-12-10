@@ -655,7 +655,7 @@ func TestDeleteBlogPage(t *testing.T) {
 }
 
 // randomPublicID returns a public ID no row holds.
-func randomPublicID(t *testing.T) account.PublicID {
+func randomPublicID(t testing.TB) account.PublicID {
 	t.Helper()
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {

@@ -2350,3 +2350,57 @@ func SubscribeNeedsAddress(l Lang) string { return l.text().subscribeNeedsAddres
 // SubscribeMemberFull tells a member that a blog at its cap of
 // subscribers takes no more.
 func SubscribeMemberFull(l Lang) string { return l.text().subscribeMemberFull() }
+
+// SubscribersTitle heads the subscribers page of the blog titled blog.
+func SubscribersTitle(l Lang, blog string) string { return l.text().subscribersTitle(blog) }
+
+// SubscribersCount says how many confirmed subscribers a blog has, n, in
+// the plural form n takes.
+func SubscribersCount(l Lang, n int) string { return l.text().subscribersCount(n, l.form(n)) }
+
+// SubscribersEmpty says a blog has no confirmed subscriber.
+func SubscribersEmpty(l Lang) string { return l.text().subscribersEmpty() }
+
+// SubscriberAddress heads the subscribers table's column of addresses,
+// which shows a member's username in place of an address.
+func SubscriberAddress(l Lang) string { return l.text().subscriberAddress() }
+
+// SubscriberSince heads the column of when each subscriber was confirmed.
+func SubscriberSince(l Lang) string { return l.text().subscriberSince() }
+
+// SubscriberActions heads the column of each subscriber's button.
+func SubscriberActions(l Lang) string { return l.text().subscriberActions() }
+
+// SubscriberRemove is the button that removes a subscriber.
+func SubscriberRemove(l Lang) string { return l.text().subscriberRemove() }
+
+// SubscriberRemoveLabel names that button for the subscriber address, as
+// the row shows it.
+func SubscriberRemoveLabel(l Lang, address string) string {
+	return l.text().subscriberRemoveLabel(address)
+}
+
+// SubscriberRemoved says a subscriber is removed.
+func SubscriberRemoved(l Lang) string { return l.text().subscriberRemoved() }
+
+// SubscribersExport is the link that downloads a blog's subscribers as
+// CSV.
+func SubscribersExport(l Lang) string { return l.text().subscribersExport() }
+
+// SubscribersNewer is the link to the page of newer subscribers.
+func SubscribersNewer(l Lang) string { return l.text().subscribersNewer() }
+
+// SubscribersOlder is the link to the page of older subscribers.
+func SubscribersOlder(l Lang) string { return l.text().subscribersOlder() }
+
+// UnsubscribeTitle heads the page of a newsletter's unsubscribe link.
+func UnsubscribeTitle(l Lang) string { return l.text().unsubscribeTitle() }
+
+// UnsubscribeBody asks whether to stop getting new posts by email.
+func UnsubscribeBody(l Lang) string { return l.text().unsubscribeBody() }
+
+// UnsubscribeButton is the button that unsubscribes.
+func UnsubscribeButton(l Lang) string { return l.text().unsubscribeButton() }
+
+// Unsubscribed says the reader is unsubscribed, whatever the link was.
+func Unsubscribed(l Lang) string { return l.text().unsubscribed() }

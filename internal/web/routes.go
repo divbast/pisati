@@ -267,7 +267,11 @@ type Site struct {
 	news      *app.Newsletter
 	replyTo   *app.ReplyTo
 	subs      *app.Subscriptions
-	mail      bool
+	// subscribers is a blog's subscribers page, and unsub the newsletter's
+	// unsubscribe link.
+	subscribers *app.Subscribers
+	unsub       *app.Unsubscribe
+	mail        bool
 	// maths are the files a page showing maths loads.
 	maths *mathsAssets
 	// oidc is the site's OIDC provider's use case: the zero OIDC, as serve
@@ -487,6 +491,18 @@ func NewSite(d Deps) (*Site, error) {
 		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Subscriptions was made with MailOn %t, "+
 			"which is a bug in Pisati", d.Mail, d.Subscriptions.MailOn()))
 	}
+	if d.Subscribers.Made() != nil {
+		missing("Subscribers", "Subscribers that app.NewSubscribers made")
+	} else if d.Subscribers.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Subscribers was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Subscribers.MailOn()))
+	}
+	if d.Unsubscribe.Made() != nil {
+		missing("Unsubscribe", "Unsubscribe that app.NewUnsubscribe made")
+	} else if d.Unsubscribe.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Unsubscribe was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Unsubscribe.MailOn()))
+	}
 	if d.Mode.String() == "" {
 		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
 			"in Pisati", d.Mode))
@@ -509,7 +525,7 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, replyTo: d.ReplyTo, subs: d.Subscriptions, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
@@ -714,6 +730,14 @@ func (s *Site) routes(mux *http.ServeMux) {
 	s.Route(mux, "GET "+subscriptionPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.subscriptionPage))
 	s.Route(mux, "POST "+subscriptionPattern, &Public{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.subscriptionPost)))
+	// A newsletter's unsubscribe link is anyone's, as the other mailed
+	// links are. Its POST takes the page's button and a mail client's
+	// one-click POST (RFC 8058), which serve's cross-origin check lets
+	// through with neither Sec-Fetch-Site nor Origin, and which still
+	// meets the page limiter.
+	s.Route(mux, "GET "+unsubscribePattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.unsubscribePage))
+	s.Route(mux, "POST "+unsubscribePattern, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.unsubscribePost)))
 	s.Route(mux, "GET "+resetPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.resetLinkPage))
 	s.Route(mux, "POST "+resetPattern, &Public{}, httpx.Isolated, httpx.PasskeyLimit,
 		s.signInLimit(storeNothing(http.HandlerFunc(s.resetLinkPost))))
@@ -777,6 +801,15 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(http.HandlerFunc(s.newsletterPage)))
 	s.Route(mux, "POST "+newsletterPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.saveNewsletter)))
+	// A blog's subscribers page, the form that removes one, and the
+	// export of them all, for its owner: with the site sending no mail,
+	// their use case finds nothing, and each is the site's 404.
+	s.Route(mux, "GET "+subscribersPattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.subscribersPage)))
+	s.Route(mux, "POST "+subscriberRemovePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.removeSubscriber)))
+	s.Route(mux, "GET "+subscribersExportPath, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.exportSubscribers)))
 	s.Route(mux, "POST "+blogCSSPattern, &SignedIn{}, httpx.Isolated, httpx.CSSLimit,
 		storeNothing(http.HandlerFunc(s.saveBlogCSS)))
 	// A blog's followers page, and the forms that remove and block a

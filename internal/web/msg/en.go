@@ -1530,3 +1530,30 @@ func (english) subscribeNeedsAddress() string {
 func (english) subscribeMemberFull() string {
 	return "This blog can't take more subscribers right now."
 }
+
+func (english) subscribersTitle(blog string) string { return "Subscribers of " + blog }
+func (english) subscribersCount(n int, f plural.Form) string {
+	word := "subscribers"
+	if f == plural.One {
+		word = "subscriber"
+	}
+	return strconv.Itoa(n) + " confirmed " + word
+}
+func (english) subscribersEmpty() string                    { return "No one subscribes yet." }
+func (english) subscriberAddress() string                   { return "Address" }
+func (english) subscriberSince() string                     { return "Subscribed" }
+func (english) subscriberActions() string                   { return "Actions" }
+func (english) subscriberRemove() string                    { return "Remove" }
+func (english) subscriberRemoveLabel(address string) string { return "Remove " + address }
+func (english) subscriberRemoved() string {
+	return "The subscriber is removed. They get no more posts."
+}
+func (english) subscribersExport() string { return "Download as CSV" }
+func (english) subscribersNewer() string  { return "Newer" }
+func (english) subscribersOlder() string  { return "Older" }
+func (english) unsubscribeTitle() string  { return "Unsubscribe" }
+func (english) unsubscribeBody() string   { return "Stop getting new posts by email?" }
+func (english) unsubscribeButton() string { return "Unsubscribe" }
+func (english) unsubscribed() string {
+	return "You're unsubscribed. You will get no more posts from this blog."
+}

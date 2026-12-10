@@ -108,6 +108,8 @@ type pisati struct {
 	news      *app.Newsletter
 	replyTo   *app.ReplyTo
 	subs      *app.Subscriptions
+	owner     *app.Subscribers
+	unsub     *app.Unsubscribe
 	mailKeys  app.MailKeys
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
@@ -426,7 +428,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, ReplyTo: p.replyTo, Subscriptions: p.subs, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
+		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -435,7 +437,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("NewBadCookies: %v", err)
 	}
 	h := web.SessionMiddleware(p.sessions, p.bad, log)(p.site.Handler())
-	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site, web.ServerPost))
+	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site, web.HeaderlessPost))
 	return p
 }
 
@@ -458,6 +460,12 @@ func (p *pisati) newAddresses(t testing.TB, o options, securityLog *app.Security
 		}
 		if p.subs, err = app.NewSubscriptions(app.SubscriptionsDeps{Store: o.store}); err != nil {
 			t.Fatalf("NewSubscriptions: %v", err)
+		}
+		if p.owner, err = app.NewSubscribers(app.SubscribersDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewSubscribers: %v", err)
+		}
+		if p.unsub, err = app.NewUnsubscribe(app.UnsubscribeDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewUnsubscribe: %v", err)
 		}
 		return
 	}
@@ -492,6 +500,12 @@ func (p *pisati) newAddresses(t testing.TB, o options, securityLog *app.Security
 		MailOn: true, Store: o.store, Keyring: p.keys, Keys: p.mailKeys, Mail: queue, Clock: o.clock, Rand: rand.Reader,
 	}); err != nil {
 		t.Fatalf("NewSubscriptions: %v", err)
+	}
+	if p.owner, err = app.NewSubscribers(app.SubscribersDeps{MailOn: true, Store: o.store, Keyring: p.keys}); err != nil {
+		t.Fatalf("NewSubscribers: %v", err)
+	}
+	if p.unsub, err = app.NewUnsubscribe(app.UnsubscribeDeps{MailOn: true, Store: o.store, Keys: p.mailKeys}); err != nil {
+		t.Fatalf("NewUnsubscribe: %v", err)
 	}
 }
 
