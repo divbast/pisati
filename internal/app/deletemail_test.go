@@ -4,6 +4,7 @@
 package app_test
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/relay/relaytest"
 )
 
 // mailTables are the tables stage 5's mail is kept in that an account, a
@@ -30,18 +32,19 @@ var mailTables = []string{
 // message waiting.
 type erasureWorld struct {
 	*mailPostWorld
-	bob    blogWriter
-	notes  blogWriter
-	drafts map[string]account.PublicID
-	mails  map[string]int64
-	worker *app.MailingWorker
-	chunks *app.ChunkWorker
-	relay  *fakeRelay
+	bob     blogWriter
+	notes   blogWriter
+	drafts  map[string]account.PublicID
+	mails   map[string]int64
+	worker  *app.MailingWorker
+	chunks  *app.ChunkWorker
+	relay   *relaytest.Server
+	readers map[string]int64
 }
 
 func newErasureWorld(t *testing.T) *erasureWorld {
 	t.Helper()
-	w := &erasureWorld{mailPostWorld: newMailPostWorld(t, &queuedJobs{}), drafts: map[string]account.PublicID{}, mails: map[string]int64{}}
+	w := &erasureWorld{mailPostWorld: newMailPostWorld(t, &queuedJobs{}), drafts: map[string]account.PublicID{}, mails: map[string]int64{}, readers: map[string]int64{}}
 	w.perAccount(t, "2")
 	w.bob = w.writer(t, "bob", account.RoleUser)
 	w.mail.address(t, w.bob.acct.ID, "bob@example.org")
@@ -59,8 +62,8 @@ func newErasureWorld(t *testing.T) *erasureWorld {
 	for name, bw := range map[string]blogWriter{"main": w.alice, "notes": w.notes} {
 		w.stock(t, name, bw)
 	}
-	r := &fakeRelay{}
-	w.relay = r
+	srv, r := startTestRelay(t, relaytest.Config{}, mailRelaySeed)
+	w.relay = srv
 	mw := &mailingWorld{mailWorld: w.mail, mailKeys: w.mail.mailKeys(t)}
 	w.worker, w.chunks = mw.mailingWorker(t, true), mw.chunkWorker(t, r, nil)
 	return w
@@ -75,6 +78,7 @@ func (w *erasureWorld) stock(t *testing.T, name string, bw blogWriter) {
 	w.mail.exec(t, `UPDATE subscribers SET confirmed_at = 1, expires_at = NULL, nonce = randomblob(16) WHERE id = ?`, confirmed)
 	member := w.mail.id(t, `INSERT INTO subscribers (public_id, blog_id, user_id, nonce, created_at, confirmed_at)
 		VALUES (?, ?, ?, randomblob(16), 1, 1) RETURNING id`, newPublicID(t).String(), blog, w.bob.acct.ID)
+	w.readers[name] = confirmed
 	w.mail.replyTo(t, blog, name+"-reply@example.org")
 	w.drafts[name] = w.create(t, bw, titled("A post of "+name, "Words of "+name), app.HowSave)
 	postID := w.row(t, w.drafts[name]).id
@@ -130,11 +134,39 @@ func (w *erasureWorld) wantNothingSent(t *testing.T, deleted ...string) {
 			t.Errorf("the chunk job of the deleted %s newsletter: %v", name, err)
 		}
 	}
-	if n, opened := w.relay.sentCount(), w.relay.opens; n != 0 || opened != 0 {
-		t.Errorf("the relay was opened %d times and given %d messages, want neither", opened, n)
+	if n := w.relay.Mails(); n != 0 {
+		t.Errorf("the relay took %d messages, want none", n)
 	}
 	if n := count(t, w.s, `SELECT count(*) FROM mailings WHERE id IN (?, ?)`, w.mails["main"], w.mails["notes"]); n != len(w.mails)-len(deleted) {
 		t.Errorf("%d of the two newsletters are left, want %d", n, len(w.mails)-len(deleted))
+	}
+}
+
+// wantRecipients fails the test unless each newsletter is left with the one
+// confirmed address reader of its blog as its only recipient, and with no
+// member: so that nothing can be mailed to the deleted member, and the
+// readers still get theirs.
+func (w *erasureWorld) wantRecipients(t *testing.T) {
+	t.Helper()
+	for name, mailing := range w.mails {
+		rows, err := w.s.DB().QueryContext(t.Context(), `SELECT subscriber_id FROM mailing_recipients WHERE mailing_id = ?`, mailing)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int64
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, id)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0] != w.readers[name] {
+			t.Errorf("the %s newsletter's recipients are %v, want the reader %d alone", name, got, w.readers[name])
+		}
 	}
 }
 
@@ -201,6 +233,7 @@ func TestDeletingEraseMail(t *testing.T) {
 		if n := count(t, w.s, `SELECT count(*) FROM subscribers WHERE user_id IS NOT NULL`); n != 0 {
 			t.Errorf("%d member subscriptions are left of the deleted account, want none", n)
 		}
+		w.wantRecipients(t)
 		w.wantNothingSent(t)
 	})
 }

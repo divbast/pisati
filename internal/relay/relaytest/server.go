@@ -98,9 +98,12 @@ type Server struct {
 	Host string
 	Port int
 
-	t        testing.TB
-	cfg      Config
-	smtp     *smtp.Server
+	t    testing.TB
+	cfg  Config
+	smtp *smtp.Server
+	// listener is the raw listener, which close shuts too: the serve loop
+	// may not have registered it with smtp when close runs.
+	listener net.Listener
 	serving  sync.WaitGroup
 	conns    sync.WaitGroup
 	mu       sync.Mutex
@@ -157,6 +160,7 @@ func Start(t testing.TB, c Config) *Server {
 		t.Fatalf("relaytest: %v is not a TCP address", ln.Addr())
 	}
 	s.Host, s.Port = "127.0.0.1", addr.Port
+	s.listener = ln
 	var served net.Listener = &recording{Listener: ln, s: s}
 	switch c.Security {
 	case Implicit:
@@ -174,11 +178,16 @@ func Start(t testing.TB, c Config) *Server {
 	return s
 }
 
-// close stops the server, closes every connection, and waits for its
-// goroutines to end.
+// close stops the server, closes its listener and every connection, and
+// waits for its goroutines to end.
 func (s *Server) close() {
 	if err := s.smtp.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 		s.t.Errorf("relaytest: close the server: %v", err)
+	}
+	// The serve loop may not have registered its listener when smtp.Close
+	// ran, which then closed none, and Serve would wait in Accept for ever.
+	if err := s.listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		s.t.Errorf("relaytest: close the listener: %v", err)
 	}
 	s.serving.Wait()
 	s.conns.Wait()
