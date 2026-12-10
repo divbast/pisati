@@ -30,11 +30,13 @@ type resetView struct {
 	sent bool
 }
 
-// resetFormView is what a reset link's page shows: the account's ask,
+// resetFormView is what a reset link's page shows: the path its form
+// posts to, the link's own without its query; the account's ask,
 // the passkey's form for an account that gives a passkey, and what was
 // wrong with the form it answers: the new password, beside its field, and
 // the second factor, or a wait, beside the code's field or the button.
 type resetFormView struct {
+	action          string
 	ask             app.FactorAsk
 	passkey         passkeyView
 	passwordProblem string
@@ -88,6 +90,7 @@ func (s *Site) resetLinkPage(w http.ResponseWriter, r *http.Request) {
 // for the link r asks for.
 func (s *Site) showResetForm(w http.ResponseWriter, r *http.Request, status int, v resetFormView) {
 	l := msg.English
+	v.action = r.URL.Path
 	if v.ask == app.FactorPasskey {
 		v.passkey = passkeyView{
 			id: "passkey-reset", action: r.URL.Path, options: r.URL.Path + "?" + resetOptionsQuery, ceremony: getPasskey,

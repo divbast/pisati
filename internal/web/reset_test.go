@@ -306,3 +306,27 @@ func TestNoScriptPasskeyLine(t *testing.T) {
 		t.Errorf("passkey options for an account that gives a code: %d, want 404", w.Code)
 	}
 }
+
+// TestResetLinkWithQuery: a reset link a mail client opens with a query
+// added, such as utm_source, shows its form, which posts to the link's
+// path alone, so that the right code still sets the password.
+func TestResetLinkWithQuery(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{mail: true})
+	pia, key := p.withCode("pia")
+	p.giveAddress(pia, "pia@example.org")
+	link := p.resetLink(pia)
+	_, doc := p.page(link+"?utm_source=x", http.StatusOK)
+	form := one(t, slices.DeleteFunc(all(doc, "form"), func(f *html.Node) bool {
+		_, theme := attr(f, "data-theme-form")
+		return theme
+	}), "reset forms")
+	action := valueOfAttr(form, "action")
+	if action != link {
+		t.Fatalf("the form posts to %q, want the link's path, %q", action, link)
+	}
+	w := p.post(action, resetFields(resetPhrase, p.code(key)))
+	if got := text(parse(t, w)); w.Code != http.StatusOK || !strings.Contains(got, msg.ResetDone(msg.English)) {
+		t.Errorf("the right code, posted to the form's action: %d, %q", w.Code, got)
+	}
+}

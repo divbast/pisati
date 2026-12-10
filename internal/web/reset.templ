@@ -31,7 +31,8 @@ templ resetContent(l msg.Lang, v resetView) {
 
 // resetFormContent is a reset link's page: the new password's field, then
 // the account's second factor. For an account that gives a code, a plain
-// form posting both to the link's own path; for one that gives a passkey,
+// form posting both to the link's own path, v's action, with no query a
+// mail client may have added to the link; for one that gives a passkey,
 // the passkey's ceremony, which posts the password with the credential,
 // and a noscript line that says it needs script. What was wrong with the
 // password is said beside its field, and with the factor beside the code's
@@ -45,7 +46,7 @@ templ resetFormContent(l msg.Lang, v resetFormView) {
 		}
 		<noscript><p>{ msg.ResetPasskeyNoScript(l) }</p></noscript>
 	} else {
-		<form method="post">
+		<form method="post" action={ templ.SafeURL(v.action) }>
 			@resetPasswordField(l, v.passwordProblem)
 			@resetCodeField(l, v.factorProblem)
 			<button type="submit">{ msg.ResetSave(l) }</button>
