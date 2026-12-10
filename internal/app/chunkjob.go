@@ -47,7 +47,8 @@ type ChunkDeps struct {
 
 // ChunkWorker runs mailing-chunk jobs. A run reads its mailing (one gone,
 // or not sending, ends it) and, past the mailing's cut-off, deletes the
-// chunk's recipients left, counted dropped as the relay failing. Before
+// chunk's recipients left, counted dropped as mail off, when it is, else
+// as the relay failing. Before
 // it, it opens one connection to the relay and sends each recipient left
 // in the chunk its newsletter, one at a time, each taking the pacer's
 // budget at PriorityBulk: the snapshot, with the recipient's own
@@ -195,7 +196,7 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 var errPastCutoff = errors.New("the newsletter's cut-off has passed")
 
 // cutOff deletes the recipients left of the chunk of m, counted dropped
-// as the relay failing, and ends m once none is left.
+// for mailSwitch.cut, and ends m once none is left.
 func (w *ChunkWorker) cutOff(ctx context.Context, m storedb.Mailing, chunk int) error {
 	var end mailingEnd
 	err := w.d.Store.InTx(ctx, func(q *storedb.Queries) error {
@@ -203,7 +204,7 @@ func (w *ChunkWorker) cutOff(ctx context.Context, m storedb.Mailing, chunk int) 
 		if err != nil {
 			return fmt.Errorf("a chunk's recipients cannot be deleted from the database: %w", err)
 		}
-		if err := dropIn(ctx, q, m.ID, n, mail.DropRelayFailing); err != nil {
+		if err := dropIn(ctx, q, m.ID, n, mailSwitch(w.d.Mail.On).cut()); err != nil {
 			return err
 		}
 		end, err = endIfSettled(ctx, q, m.ID, w.d.Clock())

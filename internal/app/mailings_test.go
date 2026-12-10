@@ -766,8 +766,8 @@ func TestMailingCutoffFromDue(t *testing.T) {
 		if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
 			t.Fatal(err)
 		}
-		if got := w.row(t, id); got != (mailingRow{state: "dropped"}) {
-			t.Errorf("the mailing is %+v, want dropped with no reason", got)
+		if got := w.row(t, id); got != (mailingRow{state: "dropped", reason: "relay-failing"}) {
+			t.Errorf("the mailing is %+v, want dropped for relay-failing", got)
 		}
 	})
 }
@@ -779,10 +779,11 @@ func (failingText) Newsletter(mail.Format, app.NewsletterMail) (app.Snapshot, er
 	return app.Snapshot{}, errors.New("a newsletter cannot be built")
 }
 
-// TestSnapshotBugNotRelayFailing: a newsletter whose snapshot cannot be
-// built fails its job with the error, every try, and stays waiting; at
-// its cut-off it ends dropped with no reason, never as the relay failing.
-func TestSnapshotBugNotRelayFailing(t *testing.T) {
+// TestSnapshotBugAtCutoff: a newsletter whose snapshot cannot be built
+// fails its job every try, logged at error level with the mailing and
+// the cause, and stays waiting; at its cut-off it ends dropped for
+// relay-failing, the nearest reason there is.
+func TestSnapshotBugAtCutoff(t *testing.T) {
 	for _, by := range []string{"job", "sweep"} {
 		t.Run(by, func(t *testing.T) {
 			w, clock := newMailingWorldAt(t)
@@ -796,11 +797,21 @@ func TestSnapshotBugNotRelayFailing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := runMailing(t, wk, id); err == nil || !strings.Contains(err.Error(), "cannot be built") {
-				t.Fatalf("the mailing job = %v, want the snapshot's error", err)
+			if err := runMailing(t, wk, id); err == nil {
+				t.Fatal("the mailing job succeeded, want an error")
 			}
 			if got := w.row(t, id); got.state != "waiting" {
 				t.Fatalf("the mailing is %+v, want waiting", got)
+			}
+			var public string
+			if err := w.s.DB().QueryRowContext(t.Context(), `SELECT public_id FROM mailings WHERE id = ?`, id).
+				Scan(&public); err != nil {
+				t.Fatal(err)
+			}
+			wantLogged(t, w.logs, "a newsletter was not sent", "ERROR", 1, "")
+			if got := w.logs.String(); !strings.Contains(got, `"mailing":"`+public+`"`) ||
+				!strings.Contains(got, "a newsletter cannot be built") || !strings.Contains(got, `"reason":"relay-failing"`) {
+				t.Errorf("the log does not name the mailing, the cause and the reason:\n%s", got)
 			}
 			clock.set(clock.now().Add(app.NewsletterLife + time.Hour))
 			if by == "job" {
@@ -810,8 +821,8 @@ func TestSnapshotBugNotRelayFailing(t *testing.T) {
 			} else {
 				sweep(t, w, clock.now)
 			}
-			if got := w.row(t, id); got != (mailingRow{state: "dropped"}) {
-				t.Errorf("the mailing is %+v, want dropped with no reason", got)
+			if got := w.row(t, id); got != (mailingRow{state: "dropped", reason: "relay-failing"}) {
+				t.Errorf("the mailing is %+v, want dropped for relay-failing", got)
 			}
 		})
 	}

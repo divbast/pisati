@@ -54,11 +54,12 @@ type MailingDeps struct {
 // confirmed address, is no recipient at all, neither counted nor
 // dropped. A mailing with no recipient ends at once. A mailing still
 // waiting at its cut-off, NewsletterLife after it was due whatever its
-// row's cutoff_at holds, ends dropped with no reason.
+// row's cutoff_at holds, ends dropped for mailSwitch.cut.
 //
-// An error, of the database or a snapshot that cannot be built, ends the
-// job with it, and River tries it again; should River's tries run out
-// first, the sweep ends the mailing after its cut-off.
+// An error of the database ends the job with it, and River tries it
+// again; so does a snapshot that cannot be built, whose cause is logged
+// at error level. Should River's tries run out first, the sweep ends the
+// mailing after its cut-off.
 type MailingWorker struct {
 	river.WorkerDefaults[MailingArgs]
 
@@ -132,8 +133,7 @@ func (w *MailingWorker) take(ctx context.Context, tx *sql.Tx, q *storedb.Queries
 	}
 	now := w.d.Clock()
 	if now.UnixMilli() >= newsletterCutoff(m.DueAt) {
-		// Its job never managed to start it: nothing was tried.
-		return endMailing(ctx, q, m, mailingDropped, 0, now)
+		return endMailing(ctx, q, m, mailingDropped, mailSwitch(w.d.Mail.On).cut(), now)
 	}
 	f, ok, err := readNewsletterFacts(ctx, q, m.PostID.Int64)
 	if err != nil || !ok {
@@ -163,7 +163,12 @@ func (w *MailingWorker) start(ctx context.Context, tx *sql.Tx, q *storedb.Querie
 ) (mailingEnd, error) {
 	snap, err := w.builder.snapshot(f)
 	if err != nil {
-		return mailingEnd{}, err
+		// The cause is logged here, once, for the operator, as the reason
+		// the mailing will end with at its cut-off is only the nearest;
+		// River is given the error alone, and tries again.
+		w.d.Log.ErrorContext(ctx, newsletterNotSentMsg, "post", f.post.PublicID, "mailing", m.PublicID,
+			"reason", mailSwitch(true).cut().String(), "error", err)
+		return mailingEnd{}, fmt.Errorf("the newsletter of mailing %s cannot be built, %s", m.PublicID, bug)
 	}
 	var stored, siteOff int64
 	after := storedb.NewsletterRecipientsAfterParams{

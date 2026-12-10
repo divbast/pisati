@@ -325,13 +325,69 @@ func TestCutoffDrops(t *testing.T) {
 		if got := w.row(t, started); got != (mailingRow{state: "dropped", reason: "relay-failing", total: 3, dropped: 3}) {
 			t.Errorf("the mailing started is %+v, want dropped for relay-failing", got)
 		}
-		if got := w.row(t, waiting); got != (mailingRow{state: "dropped"}) {
-			t.Errorf("the mailing never started is %+v, want dropped with no reason", got)
+		if got := w.row(t, waiting); got != (mailingRow{state: "dropped", reason: "relay-failing"}) {
+			t.Errorf("the mailing never started is %+v, want dropped for relay-failing", got)
 		}
 		if n := w.recipients(t); n != 0 {
 			t.Errorf("%d recipients are kept, want none", n)
 		}
 		wantLogged(t, w.logs, "a newsletter was not sent", "INFO", 2, "@example.org")
+	})
+	t.Run("mail off", func(t *testing.T) {
+		// Chunks that wait out mail being off until the cut-off end for
+		// mail-off, whether the chunk or the sweep ends them; so does a
+		// mailing never started.
+		for _, by := range []string{"chunk", "sweep"} {
+			t.Run(by, func(t *testing.T) {
+				inBubble(t, func(t *testing.T, s *store.Store) {
+					keys, _ := newKeyring(t, s)
+					w := newMailingWorld(t, s, keys, time.Now)
+					w.readers(t, 3)
+					id := w.news(t)
+					waiting := w.news(t)
+					if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+						t.Fatal(err)
+					}
+					if by == "chunk" {
+						wk, err := app.NewChunkWorker(app.ChunkDeps{Store: w.s, Clock: time.Now, Rand: rand.Reader, Log: w.log})
+						if err != nil {
+							t.Fatal(err)
+						}
+						// Its last few minutes are enough: with mail off a
+						// chunk polls about every 30 s.
+						time.Sleep(app.NewsletterLife - 5*time.Minute)
+						for runs := 0; ; runs++ {
+							d, ok := snoozed(runChunk(t.Context(), wk, id, 0))
+							if !ok {
+								break
+							}
+							if runs > 5000 {
+								t.Fatal("the chunk still snoozes")
+							}
+							time.Sleep(d)
+						}
+						if err := runMailing(t, w.mailingWorker(t, false), waiting); err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						time.Sleep(app.NewsletterLife + time.Hour)
+						sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{Store: w.s, Clock: time.Now, Log: w.log})
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err := app.SweepNow(t.Context(), slog.New(slog.DiscardHandler), sweeps.Sweeps()...); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if got := w.row(t, id); got != (mailingRow{state: "dropped", reason: "mail-off", total: 3, dropped: 3}) {
+						t.Errorf("the mailing is %+v, want dropped for mail-off", got)
+					}
+					if got := w.row(t, waiting); got != (mailingRow{state: "dropped", reason: "mail-off"}) {
+						t.Errorf("the mailing never started is %+v, want dropped for mail-off", got)
+					}
+				})
+			})
+		}
 	})
 	t.Run("message in flight", func(t *testing.T) {
 		// A message begun just before the cut-off may still be with the

@@ -142,9 +142,9 @@ func (m *MailSweeps) queueDispatchIfDue(ctx context.Context) (int, error) {
 
 // endPastCutoff ends each newsletter not yet ended that is cutoffGrace
 // past its cut-off, in a transaction of its own, as its chunk does at its
-// cut-off: its recipients left are deleted, counted dropped as the relay
-// failing, and it ends in its final state, logged when not everyone got
-// it; one that never started ends dropped with no reason. It returns how
+// cut-off: its recipients left are deleted, counted dropped for
+// mailSwitch.cut, and it ends in its final state, logged when not everyone got
+// it; one that never started ends dropped for mailSwitch.cut. It returns how
 // many recipients it deleted.
 func (m *MailSweeps) endPastCutoff(ctx context.Context) (int, error) {
 	now := m.clock()
@@ -162,7 +162,7 @@ func (m *MailSweeps) endPastCutoff(ctx context.Context) (int, error) {
 			err := m.store.InTx(ctx, func(q *storedb.Queries) error {
 				var n int64
 				var err error
-				end, n, err = dropPastCutoff(ctx, q, id, now)
+				end, n, err = dropPastCutoff(ctx, q, id, mailSwitch(m.on).cut(), now)
 				deleted += int(n)
 				return err
 			})

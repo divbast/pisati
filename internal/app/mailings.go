@@ -171,18 +171,19 @@ func (s Snapshot) For(unsubscribeURL string) MailParts {
 }
 
 // dropRank is how much a reason for drops weighs when a mailing names one
-// reason for all of them: the relay failing first, then addresses it
-// could not take, then subscribers by address a members-only site leaves
-// out. Any other reason, and none, weighs nothing.
+// reason for all of them: the relay failing, or mail off, at the cut-off
+// first, the one that came first kept, then addresses the relay could not
+// take, then subscribers by address a members-only site leaves out. Any
+// other reason, and none, weighs nothing.
 func dropRank(r mail.DropReason) int {
 	switch r {
-	case mail.DropRelayFailing:
+	case mail.DropRelayFailing, mail.DropMailOff:
 		return 3
 	case mail.DropNoSMTPUTF8:
 		return 2
 	case mail.DropSiteOff:
 		return 1
-	case mail.DropMailOff, mail.DropBlogOff, mail.DropNotPublic, mail.DropWriterOff, mail.DropSkipped:
+	case mail.DropBlogOff, mail.DropNotPublic, mail.DropWriterOff, mail.DropSkipped:
 	}
 	return 0
 }
@@ -292,11 +293,12 @@ func endIfSettled(ctx context.Context, q *storedb.Queries, id int64, now time.Ti
 
 // dropPastCutoff ends, through q, the mailing id, which the sweep found
 // cutoffGrace past its cut-off, and returns how it ended, and how many
-// recipients it deleted. One still waiting, whose job never managed to
-// start it, ends dropped with no reason: nothing was tried. Of one
-// sending, every recipient left is deleted, counted dropped as the relay
-// failing, and it ends in its final state.
-func dropPastCutoff(ctx context.Context, q *storedb.Queries, id int64, now time.Time) (mailingEnd, int64, error) {
+// recipients it deleted. cut is why what is left goes: mailSwitch.cut. One
+// still waiting, whose job never managed to start it, ends dropped for
+// cut. Of one sending, every recipient left is deleted, counted dropped
+// for cut, and it ends in its final state.
+func dropPastCutoff(ctx context.Context, q *storedb.Queries, id int64, cut mail.DropReason, now time.Time,
+) (mailingEnd, int64, error) {
 	m, err := q.Mailing(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return mailingEnd{}, 0, nil
@@ -308,18 +310,32 @@ func dropPastCutoff(ctx context.Context, q *storedb.Queries, id int64, now time.
 		return mailingEnd{}, 0, nil
 	}
 	if m.State == string(mailingWaiting) {
-		end, err := endMailing(ctx, q, m, mailingDropped, 0, now)
+		end, err := endMailing(ctx, q, m, mailingDropped, cut, now)
 		return end, 0, err
 	}
 	n, err := q.DeleteMailingRecipients(ctx, id)
 	if err != nil {
 		return mailingEnd{}, 0, fmt.Errorf("a mailing's recipients cannot be deleted from the database: %w", err)
 	}
-	if err := dropIn(ctx, q, id, n, mail.DropRelayFailing); err != nil {
+	if err := dropIn(ctx, q, id, n, cut); err != nil {
 		return mailingEnd{}, 0, err
 	}
 	end, err := endIfSettled(ctx, q, id, now)
 	return end, n, err
+}
+
+// mailSwitch is whether the site's mail is on.
+type mailSwitch bool
+
+// cut returns why what is left of a mailing at its cut-off is dropped:
+// mail being off, when it is; else the relay failing, the nearest reason
+// for anything else that kept it from going, a newsletter that could not
+// be built among them.
+func (on mailSwitch) cut() mail.DropReason {
+	if on {
+		return mail.DropRelayFailing
+	}
+	return mail.DropMailOff
 }
 
 // logEnd tells log of a newsletter that ended without going to everyone:
