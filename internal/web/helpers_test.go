@@ -63,17 +63,20 @@ const (
 // CrossOrigin, SessionMiddleware, then the site's own handler, with the
 // use cases it was built with.
 type pisati struct {
-	t         testing.TB
-	site      *web.Site
-	deps      web.Deps
-	h         http.Handler
-	logs      *logBuffer
-	log       *slog.Logger
-	store     *store.Store
-	sessions  *app.Sessions
-	accounts  *app.Accounts
-	settings  *app.Settings
-	clock     func() time.Time
+	t        testing.TB
+	site     *web.Site
+	deps     web.Deps
+	h        http.Handler
+	logs     *logBuffer
+	log      *slog.Logger
+	store    *store.Store
+	sessions *app.Sessions
+	accounts *app.Accounts
+	settings *app.Settings
+	clock    func() time.Time
+	// held is the site's clock when the test gave none: the wall clock,
+	// which atOneInstant holds still.
+	held      *heldClock
 	keys      *crypto.Keyring
 	creds     *app.Credentials
 	flows     *app.Flows
@@ -208,8 +211,10 @@ func newPisati(t testing.TB, o options) *pisati {
 	if o.oidc && o.provider == "" {
 		o.provider = "Example ID"
 	}
+	var held *heldClock
 	if o.clock == nil {
-		o.clock = time.Now
+		held = &heldClock{}
+		o.clock = held.now
 	}
 	base := baseURL(t, o.base)
 	if o.build == nil {
@@ -229,7 +234,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	logs := &logBuffer{}
 	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: o.level}))
-	p := &pisati{t: t, logs: logs, log: log, store: o.store}
+	p := &pisati{t: t, logs: logs, log: log, store: o.store, held: held}
 	// The fake provider first, so that every use case reads an account's
 	// links at its issuer, and the accounts' export knows it, as serve
 	// gives them the site's provider.
@@ -897,6 +902,36 @@ func (p *pisati) loads(value string) bool {
 		p.t.Fatalf("Load: %v", err)
 	}
 	return live
+}
+
+// heldClock reads the wall clock, but while hold holds it at an instant,
+// it reads that instant. Safe for concurrent use.
+type heldClock struct {
+	// at is the instant held, in Unix nanoseconds; 0 while none is.
+	at atomic.Int64
+}
+
+func (c *heldClock) now() time.Time {
+	if at := c.at.Load(); at != 0 {
+		return time.Unix(0, at)
+	}
+	return time.Now()
+}
+
+// atOneInstant runs f with the site's clock held at the instant f is
+// given, so that what f works out from that instant, as an app's code of
+// a TOTP step, is what the site reads too, however long f takes: no step
+// edge falls between them. A site whose clock the test gave runs f at its
+// clock's reading, unheld.
+func (p *pisati) atOneInstant(f func(now time.Time)) {
+	if p.held == nil {
+		f(p.clock())
+		return
+	}
+	now := time.Now()
+	p.held.at.Store(now.UnixNano())
+	defer p.held.at.Store(0)
+	f(now)
 }
 
 // testClock is a clock a test sets, safe for concurrent use. When onRead
