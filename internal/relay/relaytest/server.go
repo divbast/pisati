@@ -68,6 +68,9 @@ type Config struct {
 	// InsecureAuth offers AUTH before TLS. By default it is offered, and
 	// taken, only over TLS.
 	InsecureAuth bool
+	// DropOnAuth closes the connection as soon as a client sends AUTH,
+	// before any answer, as a relay that goes away mid sign-in would.
+	DropOnAuth bool
 	// Rcpt answers RCPT TO for the recipients it names, by the address
 	// as the client sent it; every other recipient is accepted.
 	Rcpt map[string]Reply
@@ -283,6 +286,12 @@ func (x *session) Auth(mech string) (sasl.Server, error) {
 	x.s.mu.Lock()
 	x.s.auths = append(x.s.auths, mech)
 	x.s.mu.Unlock()
+	if x.s.cfg.DropOnAuth {
+		if err := x.conn.Conn().Close(); err != nil {
+			return nil, err
+		}
+		return nil, net.ErrClosed
+	}
 	check := func(username, password string) error {
 		if username != x.s.cfg.Username || password != x.s.cfg.Secret {
 			return &smtp.SMTPError{Code: 535, EnhancedCode: smtp.EnhancedCode{5, 7, 8}, Message: "Authentication credentials invalid"}

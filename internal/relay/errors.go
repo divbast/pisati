@@ -30,8 +30,12 @@ var (
 	// config.SecurityStartTLS requires.
 	ErrNoStartTLS = errors.New("relay: the relay does not offer STARTTLS")
 	// ErrAuth is a sign-in that failed: the relay refused the username or
-	// password, or offers neither PLAIN nor LOGIN.
+	// password, or offers neither PLAIN nor LOGIN. A connection lost
+	// while signing in is ErrConnect instead.
 	ErrAuth = errors.New("relay: could not sign in to the relay")
+	// ErrNoMechanism is the cause of an ErrAuth for a relay that offers
+	// neither PLAIN nor LOGIN, the only mechanisms Pisati signs in with.
+	ErrNoMechanism = errors.New("relay: the relay offers neither PLAIN nor LOGIN")
 	// ErrNoSMTPUTF8 is a message to or from an address whose local part
 	// is not ASCII, through a relay that does not offer SMTPUTF8. Send
 	// returns it before MAIL FROM, so nothing is sent.

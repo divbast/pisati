@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"mime/quotedprintable"
 	netmail "net/mail"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/relay"
 	"github.com/divbast/pisati/internal/relay/relaytest"
 )
 
@@ -179,6 +182,15 @@ func TestMailTestSteps(t *testing.T) {
 				},
 			},
 			{
+				name:     "connection lost while signing in",
+				server:   relaytest.Config{Security: relaytest.Implicit, Cert: ca.Cert, DropOnAuth: true},
+				security: "tls", ca: true, to: "reader@example.org",
+				stdout: func(srv *relaytest.Server) []string { return steps(srv)[:2] },
+				stderr: func(srv *relaytest.Server) string {
+					return fmt.Sprintf("pisati: could not connect to %s:%d: EOF.", srv.Host, srv.Port)
+				},
+			},
+			{
 				name: "message refused", security: "tls", ca: true, to: "reader@example.org",
 				server: relaytest.Config{
 					Security: relaytest.Implicit, Cert: ca.Cert,
@@ -266,4 +278,26 @@ func TestMailTestSteps(t *testing.T) {
 			})
 		}
 	})
+}
+
+// TestCheckFailureNeitherLineOnlyForNoMechanism: the line that says the
+// relay offers neither PLAIN nor LOGIN is printed for ErrNoMechanism
+// alone, never for another failure of the sign-in.
+func TestCheckFailureNeitherLineOnlyForNoMechanism(t *testing.T) {
+	t.Parallel()
+
+	const neither = "the relay offers neither PLAIN nor LOGIN, the only ways Pisati signs in, so it did not sign in"
+	other := errors.New("some other failure")
+	for name, c := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"no mechanism":         {&relay.Failure{Kind: relay.ErrAuth, Cause: relay.ErrNoMechanism}, true},
+		"another auth failure": {&relay.Failure{Kind: relay.ErrAuth, Cause: other}, false},
+	} {
+		got := checkFailure(c.err, config.SMTP{Port: 465})
+		if (got != nil && got.Error() == neither) != c.want {
+			t.Errorf("%s: checkFailure = %v; the neither line printed: want %v", name, got, c.want)
+		}
+	}
 }

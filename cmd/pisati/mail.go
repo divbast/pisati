@@ -144,7 +144,7 @@ func checkFailure(err error, s config.SMTP) error {
 			innermost(failure.Cause))
 	case errors.Is(err, relay.ErrAuth) && isRefusal:
 		return fmt.Errorf("the relay refused the username or password (%d)", refusal.Reply.Code)
-	case errors.Is(err, relay.ErrAuth):
+	case errors.Is(err, relay.ErrNoMechanism):
 		return errors.New("the relay offers neither PLAIN nor LOGIN, the only ways Pisati signs in, so it did not sign in")
 	case isRefusal && refusal.Stage == mail.StageConnect:
 		return fmt.Errorf("could not connect to %s: %s", addr, replyLine(refusal))

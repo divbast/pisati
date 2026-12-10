@@ -152,6 +152,61 @@ func TestRelayRefusesWrongPassword(t *testing.T) {
 	}
 }
 
+// TestSignInFailures: a sign-in that fails says why. The relay's answer
+// is ErrAuth with its Refusal; a relay that offers neither PLAIN nor
+// LOGIN is ErrAuth with ErrNoMechanism; a connection lost in the middle
+// of the sign-in is ErrConnect, never ErrAuth.
+func TestSignInFailures(t *testing.T) {
+	ca := relaytest.NewCA(t, "127.0.0.1")
+	for name, c := range map[string]struct {
+		server  relaytest.Config
+		check   func(error) bool
+		wantMsg string
+	}{
+		"answered 535": {
+			server: relaytest.Config{Secret: "another"},
+			check: func(err error) bool {
+				refusal, ok := errors.AsType[*relay.Refusal](err)
+				return errors.Is(err, relay.ErrAuth) && ok && refusal.Reply.Code == 535 &&
+					!errors.Is(err, relay.ErrNoMechanism) && !errors.Is(err, relay.ErrConnect)
+			},
+			wantMsg: "ErrAuth with the relay's 535",
+		},
+		"neither PLAIN nor LOGIN": {
+			server: relaytest.Config{Mechanisms: []string{"CRAM-MD5"}},
+			check: func(err error) bool {
+				_, isRefusal := errors.AsType[*relay.Refusal](err)
+				return errors.Is(err, relay.ErrAuth) && errors.Is(err, relay.ErrNoMechanism) && !isRefusal &&
+					!errors.Is(err, relay.ErrConnect)
+			},
+			wantMsg: "ErrAuth with ErrNoMechanism",
+		},
+		"connection lost after AUTH": {
+			server: relaytest.Config{DropOnAuth: true},
+			check: func(err error) bool {
+				return errors.Is(err, relay.ErrConnect) && !errors.Is(err, relay.ErrAuth) &&
+					!errors.Is(err, relay.ErrNoMechanism)
+			},
+			wantMsg: "ErrConnect, not ErrAuth",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c.server.Security, c.server.Cert = relaytest.Implicit, ca.Cert
+			s := startRelay(t, c.server)
+			r := newRelay(t, options(t, s, config.SecurityTLS, ca))
+			conn, err := r.Open(t.Context())
+			if err == nil {
+				if closeErr := conn.Close(); closeErr != nil {
+					t.Error(closeErr)
+				}
+			}
+			if !c.check(err) {
+				t.Fatalf("Open: %v, want %s", err, c.wantMsg)
+			}
+		})
+	}
+}
+
 // send opens a connection with r, sends m and closes the connection.
 func send(t *testing.T, r *relay.Relay, m relay.Message) error {
 	t.Helper()

@@ -49,7 +49,10 @@ func secret(t *testing.T, s string) config.Secret {
 // other settings.
 func startRelay(t *testing.T, c relaytest.Config) *relaytest.Server {
 	t.Helper()
-	c.Username, c.Secret = testUsername, testSeed
+	c.Username = testUsername
+	if c.Secret == "" {
+		c.Secret = testSeed
+	}
 	return relaytest.Start(t, c)
 }
 

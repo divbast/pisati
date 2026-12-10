@@ -151,10 +151,11 @@ type Conn struct {
 // over a connection without TLS, and uses no other mechanism.
 //
 // It returns a *Failure wrapping ErrConnect when the relay cannot be
-// reached or stops answering, ErrTLS when TLS fails or the certificate
-// is refused, ErrNoStartTLS when STARTTLS is required and not offered,
-// and ErrAuth when signing in fails, with the relay's *Refusal as its
-// cause when the relay refused it; and a *Refusal at
+// reached or stops answering, the sign-in included, ErrTLS when TLS
+// fails or the certificate is refused, ErrNoStartTLS when STARTTLS is
+// required and not offered, and ErrAuth when signing in fails, with the
+// relay's *Refusal as its cause when the relay refused it, and
+// ErrNoMechanism when it offers neither PLAIN nor LOGIN; and a *Refusal at
 // mail.StageConnect when the relay refuses the connection, its greeting
 // or STARTTLS. When ctx ends, Open stops at once, with an error that
 // wraps ctx's.
@@ -250,11 +251,12 @@ func (op *opening) classify(err error) error {
 		return err
 	}
 	refusal, isReply := refusalOf(err, stageConnect)
+	// A lost connection is ErrConnect whatever step it ended, the sign-in
+	// among them: only the relay's own answer, or a sign-in Pisati
+	// refused to start, is ErrAuth.
 	switch {
 	case op.signingIn && isReply:
 		return &Failure{Kind: ErrAuth, Cause: refusal}
-	case op.signingIn:
-		return &Failure{Kind: ErrAuth, Cause: err}
 	case op.wire.sentStartTLS() && op.version == 0 && !isReply:
 		// STARTTLS was answered, and its handshake failed.
 		return &Failure{Kind: ErrTLS, Cause: err}
@@ -262,6 +264,8 @@ func (op *opening) classify(err error) error {
 		return refusal
 	case ioError(err):
 		return &Failure{Kind: ErrConnect, Cause: err}
+	case op.signingIn:
+		return &Failure{Kind: ErrAuth, Cause: err}
 	case op.r.o.Security == config.SecurityStartTLS && op.connected && !op.wire.sentStartTLS():
 		// The relay greeted, and answered EHLO without STARTTLS: go-mail
 		// sends STARTTLS after every other EHLO, as TLSMandatory requires.
@@ -298,11 +302,9 @@ type auth struct {
 	inner smtp.Auth
 }
 
-// The ways auth refuses to sign in.
-var (
-	errAuthBeforeTLS = errors.New("relay: the connection has no TLS, so the password was not sent")
-	errNoMechanism   = errors.New("relay: the relay offers neither PLAIN nor LOGIN")
-)
+// errAuthBeforeTLS is auth refusing to sign in on a connection without
+// TLS; ErrNoMechanism is its other refusal.
+var errAuthBeforeTLS = errors.New("relay: the connection has no TLS, so the password was not sent")
 
 func (a *auth) Start(server *smtp.ServerInfo) (string, []byte, error) {
 	a.op.signingIn = true
@@ -319,14 +321,14 @@ func (a *auth) Start(server *smtp.ServerInfo) (string, []byte, error) {
 	case offers(server.Auth, "LOGIN"):
 		a.inner = smtp.LoginAuth(o.Username, password, o.Host, false)
 	default:
-		return "", nil, errNoMechanism
+		return "", nil, ErrNoMechanism
 	}
 	return a.inner.Start(server)
 }
 
 func (a *auth) Next(fromServer []byte, more bool) ([]byte, error) {
 	if a.inner == nil {
-		return nil, errNoMechanism
+		return nil, ErrNoMechanism
 	}
 	return a.inner.Next(fromServer, more)
 }
