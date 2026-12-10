@@ -124,9 +124,11 @@ func NewChunkWorker(d ChunkDeps) (*ChunkWorker, error) {
 // chunkRun is one run of a chunk: its mailing, what each message shares,
 // its connection, opened at the first message, and what came of it.
 type chunkRun struct {
-	w       *ChunkWorker
-	m       storedb.Mailing
-	snap    Snapshot
+	w    *ChunkWorker
+	m    storedb.Mailing
+	snap Snapshot
+	// news is snap laid out for a newsletter's recipients.
+	news    PreparedSnapshot
 	blog    storedb.Blog
 	site    string
 	replyTo mailkit.Address
@@ -264,6 +266,7 @@ func (r *chunkRun) prepare(ctx context.Context, q *storedb.Queries) error {
 		r.site = set.Name.String()
 		return err
 	}
+	r.news = r.snap.Prepare()
 	b, err := q.BlogByID(ctx, r.m.BlogID.Int64)
 	if err != nil {
 		return fmt.Errorf("a newsletter's blog cannot be read from the database: %w", err)
@@ -502,7 +505,7 @@ func (r *chunkRun) recipient(ctx context.Context, id int64) (to, bool, error) {
 // message returns the newsletter to t.
 func (r *chunkRun) message(t to) (relay.Message, error) {
 	w := r.w
-	parts := r.snap.For(t.link)
+	parts := r.news.For(t.link)
 	e, err := mail.BlogEnvelope(mail.Sender{Name: r.blog.Title, Address: w.d.Mail.Sender}, r.replyTo, t.addr,
 		mail.KindNewsletter, mail.List{ID: r.blog.PublicID, Host: w.d.Mail.Base.Hostname(), UnsubscribeURL: t.link})
 	if err != nil {

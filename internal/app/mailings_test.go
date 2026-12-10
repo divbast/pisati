@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	netmail "net/mail"
 	"regexp"
@@ -837,5 +838,60 @@ func sweep(t *testing.T, w *mailingWorld, clock func() time.Time) {
 	}
 	if err := app.SweepNow(t.Context(), slog.New(slog.DiscardHandler), sweeps.Sweeps()...); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestSnapshotForLaysOutEachRecipient: the text of a Snapshot's copy for
+// one recipient is the snapshot's text with the placeholder replaced by
+// the recipient's link, then laid out as format=flowed, line for line as
+// mailkit.EncodeFlowed lays out the whole, however long the link makes
+// the line it is on; a prepared snapshot gives every recipient the same.
+func TestSnapshotForLaysOutEachRecipient(t *testing.T) {
+	const ph = "PISATI-UNSUBSCRIBE-URL-00112233445566778899aabbccddeeff"
+	long := "https://blog.example/_/unsubscribe/" + strings.Repeat("A", 60)
+	cases := []struct{ name, text, placeholder string }{
+		{"no placeholder", strings.Repeat("words ", 40) + "\n\nend", ""},
+		{"footer line", strings.Repeat("words ", 40) + "\n\n> quoted " + strings.Repeat("deep ", 20) +
+			"\n\n—\nYou're getting this.\nUnsubscribe: " + ph + "\n1 Street", ph},
+		{"twice on a line", "a " + ph + " b " + ph + " c", ph},
+		{"first and last line", ph + "\nmiddle " + strings.Repeat("x ", 50) + "\n" + ph, ph},
+		{"quoted", "> see " + ph, ph},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := app.Snapshot{Subject: "S", HTML: "<p>" + c.placeholder + "</p>", Text: c.text, Placeholder: c.placeholder}
+			p := s.Prepare()
+			for _, link := range []string{long, "https://b.example/u/x", long + "&b"} {
+				text := c.text
+				if c.placeholder != "" {
+					text = strings.ReplaceAll(text, c.placeholder, link)
+				}
+				want := mailkit.EncodeFlowed(text, mailkit.FlowedWidth)
+				for _, got := range []app.MailParts{s.For(link), p.For(link)} {
+					if got.Flowed != want {
+						t.Errorf("the text for %q is\n%q\nwant\n%q", link, got.Flowed, want)
+					}
+					if got.Subject != "S" {
+						t.Errorf("the subject is %q, want S", got.Subject)
+					}
+					if c.placeholder != "" && got.HTML != "<p>"+html.EscapeString(link)+"</p>" {
+						t.Errorf("the HTML is %q, want the link escaped in it", got.HTML)
+					}
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkSnapshotFor makes 50 recipients' copies, a chunk's worth, of
+// a snapshot whose post is one line of 256 KiB.
+func BenchmarkSnapshotFor(b *testing.B) {
+	const ph = "PISATI-UNSUBSCRIBE-URL-00112233445566778899aabbccddeeff"
+	s := app.Snapshot{Text: strings.Repeat("words ", 256<<10/6) + "\n\nUnsubscribe: " + ph, Placeholder: ph}
+	for b.Loop() {
+		p := s.Prepare()
+		for range app.NewsletterChunk {
+			p.For("https://blog.example/_/unsubscribe/token")
+		}
 	}
 }

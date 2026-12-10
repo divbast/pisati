@@ -167,14 +167,76 @@ type Snapshot struct {
 // For returns the parts of s for the subscriber whose unsubscribe link
 // is unsubscribeURL: every Placeholder, and nothing else, replaced with
 // it, escaped in the HTML, then the text flowed. A Snapshot with no
-// placeholder gives its parts with nothing replaced.
+// placeholder gives its parts with nothing replaced. For one copy of
+// many, Prepare s once.
 func (s Snapshot) For(unsubscribeURL string) MailParts {
-	text, doc := s.Text, s.HTML
-	if s.Placeholder != "" {
-		text = strings.ReplaceAll(text, s.Placeholder, unsubscribeURL)
-		doc = strings.ReplaceAll(doc, s.Placeholder, html.EscapeString(unsubscribeURL))
+	return s.Prepare().For(unsubscribeURL)
+}
+
+// PreparedSnapshot is a Snapshot whose text is laid out as format=flowed
+// once for every subscriber: each line that holds no placeholder is laid
+// out already, and only the lines that hold one are laid out for each
+// subscriber, as their link's length changes where they break.
+type PreparedSnapshot struct {
+	subject, html, placeholder string
+	// lines are the text's runs of lines, in order, each laid out or, when
+	// its raw is set, a line that holds the placeholder, not laid out.
+	lines []preparedLine
+}
+
+// preparedLine is a run of a prepared text's lines.
+type preparedLine struct {
+	text string
+	raw  bool
+}
+
+// Prepare lays out s's text once for every subscriber.
+func (s Snapshot) Prepare() PreparedSnapshot {
+	p := PreparedSnapshot{subject: s.Subject, html: s.HTML, placeholder: s.Placeholder}
+	if s.Placeholder == "" {
+		p.lines = []preparedLine{{text: mailkit.EncodeFlowed(s.Text, mailkit.FlowedWidth)}}
+		return p
 	}
-	return MailParts{Subject: s.Subject, Flowed: mailkit.EncodeFlowed(text, mailkit.FlowedWidth), HTML: doc}
+	// EncodeFlowed lays out each line on its own, so a run of lines laid
+	// out together reads as each laid out alone.
+	var run []string
+	flush := func() {
+		if run != nil {
+			p.lines = append(p.lines, preparedLine{text: mailkit.EncodeFlowed(strings.Join(run, "\n"), mailkit.FlowedWidth)})
+			run = nil
+		}
+	}
+	for line := range strings.SplitSeq(s.Text, "\n") {
+		if strings.Contains(line, s.Placeholder) {
+			flush()
+			p.lines = append(p.lines, preparedLine{text: line, raw: true})
+			continue
+		}
+		run = append(run, line)
+	}
+	flush()
+	return p
+}
+
+// For returns the parts of p for the subscriber whose unsubscribe link
+// is unsubscribeURL, as Snapshot.For does.
+func (p PreparedSnapshot) For(unsubscribeURL string) MailParts {
+	doc := p.html
+	if p.placeholder != "" {
+		doc = strings.ReplaceAll(doc, p.placeholder, html.EscapeString(unsubscribeURL))
+	}
+	var b strings.Builder
+	for i, l := range p.lines {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		if l.raw {
+			b.WriteString(mailkit.EncodeFlowed(strings.ReplaceAll(l.text, p.placeholder, unsubscribeURL), mailkit.FlowedWidth))
+			continue
+		}
+		b.WriteString(l.text)
+	}
+	return MailParts{Subject: p.subject, Flowed: b.String(), HTML: doc}
 }
 
 // dropRank is how much a reason for drops weighs when a mailing names one
