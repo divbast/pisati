@@ -38,9 +38,11 @@ const textElements = "h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,td,th,c
 // every declaration !important, so it wins over the inlined light ones.
 // Every other rule is one the inliner inlines: no pseudo-class or
 // pseudo-element and no other at-rule, which it would leave in the head
-// too. No rule sets text-align, vertical-align, float or a background on
-// anything but the body, which the inliner would copy into an attribute
-// of the element.
+// too. The inliner copies text-align, vertical-align, float and
+// backgrounds into the element's presentational attributes: the body
+// gets bgcolor, and table cells get align="start", a value no client
+// reads, so their inline text-align: start decides; th would centre
+// without it.
 func stylesheet(p mail.Palette) string {
 	var b strings.Builder
 	l, d := p.Light, p.Dark
@@ -65,7 +67,7 @@ func stylesheet(p mail.Palette) string {
 		"font-size:14px", "line-height:1.45", "white-space:pre-wrap", "word-wrap:break-word")
 	rule("code", "font-family:"+fontMono, "font-size:0.9em")
 	rule("pre code", "font-size:inherit")
-	rule("td,th", "padding:4px 8px", "border-bottom:1px solid "+l.Rule)
+	rule("td,th", "padding:4px 8px", "border-bottom:1px solid "+l.Rule, "text-align:start")
 	rule("hr", "border:0", "border-top:1px solid "+l.Rule, "margin:24px 0")
 	rule("img", "max-width:100%", "height:auto")
 	rule("footer p", "font-size:14px", "color:"+l.Muted)
