@@ -1540,7 +1540,8 @@ func (english) subscribersCount(n int, f plural.Form) string {
 	return strconv.Itoa(n) + " confirmed " + word
 }
 func (english) subscribersEmpty() string                    { return "No one subscribes yet." }
-func (english) subscriberAddress() string                   { return "Address" }
+func (english) subscriberColumn() string                    { return "Subscriber" }
+func (english) subscribersLink() string                     { return "Subscribers" }
 func (english) subscriberSince() string                     { return "Subscribed" }
 func (english) subscriberActions() string                   { return "Actions" }
 func (english) subscriberRemove() string                    { return "Remove" }

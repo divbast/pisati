@@ -2361,9 +2361,13 @@ func SubscribersCount(l Lang, n int) string { return l.text().subscribersCount(n
 // SubscribersEmpty says a blog has no confirmed subscriber.
 func SubscribersEmpty(l Lang) string { return l.text().subscribersEmpty() }
 
-// SubscriberAddress heads the subscribers table's column of addresses,
-// which shows a member's username in place of an address.
-func SubscriberAddress(l Lang) string { return l.text().subscriberAddress() }
+// SubscriberColumn heads the subscribers table's first column: each
+// subscriber's address, or a member's username.
+func SubscriberColumn(l Lang) string { return l.text().subscriberColumn() }
+
+// SubscribersLink is the newsletter page's link to the blog's
+// subscribers page.
+func SubscribersLink(l Lang) string { return l.text().subscribersLink() }
 
 // SubscriberSince heads the column of when each subscriber was confirmed.
 func SubscriberSince(l Lang) string { return l.text().subscriberSince() }

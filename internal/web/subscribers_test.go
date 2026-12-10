@@ -62,6 +62,9 @@ func TestSubscribersOwnerOnly(t *testing.T) {
 	if !strings.Contains(page, msg.SubscribersCount(l, 151)) || strings.Contains(page, "waiting@") {
 		t.Errorf("the page does not count 151 confirmed subscribers, or shows a waiting one:\n%s", page)
 	}
+	if th := all(one(t, all(doc, "thead"), "the table's head"), "th"); len(th) == 0 || text(th[0]) != msg.SubscriberColumn(l) {
+		t.Errorf("the first column is not headed %q", msg.SubscriberColumn(l))
+	}
 	rows := all(one(t, all(doc, "tbody"), "the table's body"), "tr")
 	if len(rows) != 100 {
 		t.Fatalf("the first page has %d rows, want 100", len(rows))
@@ -128,6 +131,34 @@ func TestSubscribersOwnerOnly(t *testing.T) {
 		if w := off.do(request{target: target, cookies: []*http.Cookie{cy.cookie}}); w.Code != http.StatusNotFound {
 			t.Errorf("with mail off, GET %s = %d, want 404", target, w.Code)
 		}
+	}
+	// With mail off there are no mail keys, so the row is a member's.
+	gone := randomPublicID(t)
+	off.exec(`INSERT INTO subscribers (public_id, blog_id, user_id, nonce, created_at, confirmed_at)
+		VALUES (?, ?, ?, randomblob(16), 1, 1)`, gone.String(), int64(cy.blog.ID), int64(cy.acct.ID))
+	if w := off.post(subscribersPath(cy, "/"+gone.String()+"/remove"), url.Values{}, cy.cookie); w.Code != http.StatusNotFound {
+		t.Errorf("with mail off, the Remove POST = %d, want 404", w.Code)
+	}
+	if n := off.count(`SELECT count(*) FROM subscribers`); n != 1 {
+		t.Error("with mail off, the Remove POST deleted the subscriber")
+	}
+}
+
+// TestNewsletterLinksSubscribers: the newsletter page links the blog's
+// subscribers page, under the count line.
+func TestNewsletterLinksSubscribers(t *testing.T) {
+	t.Parallel()
+	l := msg.English
+	p := newPisati(t, options{mail: true})
+	ana := p.writer("ana", account.RoleUser)
+	_, doc := p.page(newsletterPath(ana), http.StatusOK, ana.cookie)
+	links := linkTo(doc, subscribersPath(ana, ""))
+	if len(links) != 1 || text(links[0]) != msg.SubscribersLink(l) {
+		t.Fatalf("the newsletter page does not link %s as %q", subscribersPath(ana, ""), msg.SubscribersLink(l))
+	}
+	page := text(doc)
+	if c, s := strings.Index(page, msg.NewsletterCount(l, 0)), strings.Index(page, msg.SubscribersLink(l)); c < 0 || s < c {
+		t.Error("the link is not under the count line")
 	}
 }
 

@@ -217,7 +217,8 @@ var messages = map[string]func(msg.Lang) string{
 
 	// The subscribers page and the unsubscribe page.
 	"SubscribersEmpty":  msg.SubscribersEmpty,
-	"SubscriberAddress": msg.SubscriberAddress,
+	"SubscriberColumn":  msg.SubscriberColumn,
+	"SubscribersLink":   msg.SubscribersLink,
 	"SubscriberSince":   msg.SubscriberSince,
 	"SubscriberActions": msg.SubscriberActions,
 	"SubscriberRemove":  msg.SubscriberRemove,
@@ -1714,7 +1715,8 @@ func TestSubscribersTextsApproved(t *testing.T) {
 		"SubscribersCount(1)":   {msg.SubscribersCount(en, 1), "1 confirmed subscriber"},
 		"SubscribersCount(101)": {msg.SubscribersCount(en, 101), "101 confirmed subscribers"},
 		"SubscribersEmpty":      {msg.SubscribersEmpty(en), "No one subscribes yet."},
-		"SubscriberAddress":     {msg.SubscriberAddress(en), "Address"},
+		"SubscriberColumn":      {msg.SubscriberColumn(en), "Subscriber"},
+		"SubscribersLink":       {msg.SubscribersLink(en), "Subscribers"},
 		"SubscriberSince":       {msg.SubscriberSince(en), "Subscribed"},
 		"SubscriberActions":     {msg.SubscriberActions(en), "Actions"},
 		"SubscriberRemove":      {msg.SubscriberRemove(en), "Remove"},

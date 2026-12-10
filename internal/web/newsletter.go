@@ -56,6 +56,9 @@ type newsletterView struct {
 	paused   string
 	members  string
 	pending  string
+	// subscribers is the address of the blog's subscribers page, linked
+	// under the count.
+	subscribers string
 }
 
 // problem returns what was wrong with the field f, "" for nothing.
@@ -111,7 +114,10 @@ func (s *Site) showNewsletter(w http.ResponseWriter, r *http.Request, change fun
 		return
 	}
 	l := msg.English
-	v := newsletterView{id: id, values: newsletterValuesOf(nv), count: msg.NewsletterCount(l, nv.Count)}
+	v := newsletterView{
+		id: id, values: newsletterValuesOf(nv), count: msg.NewsletterCount(l, nv.Count),
+		subscribers: subscribersHref(id, account.PublicID{}),
+	}
 	if nv.Paused {
 		if v.paused, err = pausedLine(l, nv.PauseReason); err != nil {
 			s.WriteError(w, r, err)

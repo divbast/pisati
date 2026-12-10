@@ -11,7 +11,7 @@ import (
 
 // newsletterContent is a blog's newsletter page: its heading; that the
 // settings are saved, when the page answers a save; how many subscribers
-// will receive the next post; why the blog is paused, when it is, and that
+// will receive the next post, and the link to the page that lists them; why the blog is paused, when it is, and that
 // the site is for members only, when it is; the links to the blog's posts
 // and settings; then the plain form: the switch, the choice of format and
 // of length, each choice with its hint, the hold, the reply-to address and
@@ -23,6 +23,7 @@ templ newsletterContent(l msg.Lang, v newsletterView) {
 		<p role="status">{ msg.NewsletterSaved(l) }</p>
 	}
 	<p>{ v.count }</p>
+	<p><a href={ templ.SafeURL(v.subscribers) }>{ msg.SubscribersLink(l) }</a></p>
 	if v.paused != "" {
 		<p>{ v.paused }</p>
 	}
