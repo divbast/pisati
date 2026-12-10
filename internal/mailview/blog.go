@@ -34,7 +34,7 @@ func Blog(l msg.Lang, k mail.Kind, f mail.Format, v BlogValues) (Parts, error) {
 	if err != nil {
 		return Parts{}, err
 	}
-	parts := Parts{Subject: mail.CleanSubject(subject), Flowed: flowed(body)}
+	parts := Parts{Subject: mail.CleanSubject(subject), Flowed: flowed(mail.Unquoted(body))}
 	switch f {
 	case mail.FormatText:
 		return parts, nil

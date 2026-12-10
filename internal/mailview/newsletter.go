@@ -92,7 +92,9 @@ func (s Snapshot) For(unsubscribeURL string) Parts {
 // the reader gets it, the line that unsubscribes and the postal address.
 // The text part holds the same: the post written from its HTML by
 // k3a/html2text, each link kept as its text and its address, and the
-// catalogue's lines in their text form. It
+// catalogue's lines in their text form; only the post's blockquotes are
+// quoted, and every other line that starts with ">" is space-stuffed
+// (mail.Unquoted). It
 // adds no image, no link but the post's, the blog's and the unsubscribe
 // address, and changes none of the post's. It returns ErrFormat for a
 // format that is not one of mail's, ErrMissing for v without a blog,
@@ -119,16 +121,16 @@ func Newsletter(l msg.Lang, f mail.Format, v NewsletterValues) (Snapshot, error)
 		return Snapshot{}, err
 	}
 	var text []string
-	for _, part := range []string{title, body} {
+	for _, part := range []string{mail.Unquoted(title), body} {
 		if part != "" {
 			text = append(text, part)
 		}
 	}
 	if v.Excerpt {
-		text = append(text, msg.MailReadFullPostText(l, v.PostURL))
+		text = append(text, mail.Unquoted(msg.MailReadFullPostText(l, v.PostURL)))
 	}
 	postal := cleanText(v.Postal)
-	text = append(text, msg.MailNewsletterFooter(l, v.Blog, v.BlogURL, v.Placeholder, postal))
+	text = append(text, mail.Unquoted(msg.MailNewsletterFooter(l, v.Blog, v.BlogURL, v.Placeholder, postal)))
 	s := Snapshot{Subject: subject, Text: strings.Join(text, "\n\n"), Placeholder: v.Placeholder}
 	if f == mail.FormatText {
 		return s, nil

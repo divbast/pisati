@@ -35,7 +35,8 @@ type AccountValues struct {
 
 // Account returns the account message of kind k, in l, from v: plain
 // text alone, in the words of msg's catalogue, ending with the site's
-// signature (msg.MailSignature). It returns ErrKind for a kind that is
+// signature (msg.MailSignature), with no line quoted (mail.Unquoted). It
+// returns ErrKind for a kind that is
 // not an account message's, and ErrMissing for v without a value k's
 // message names.
 func Account(l msg.Lang, k mail.Kind, v AccountValues) (Parts, error) {
@@ -49,7 +50,7 @@ func Account(l msg.Lang, k mail.Kind, v AccountValues) (Parts, error) {
 	}
 	return Parts{
 		Subject: mail.CleanSubject(subject),
-		Flowed:  flowed(body + "\n\n" + msg.MailSignature(l, v.Site, v.Base)),
+		Flowed:  flowed(mail.Unquoted(body + "\n\n" + msg.MailSignature(l, v.Site, v.Base))),
 	}, nil
 }
 
@@ -109,7 +110,8 @@ func need(k mail.Kind, have ...bool) error {
 // Admin returns the message the site's admins send to every account
 // with an address: subject, fit for the header, and text, the admin's
 // own words, with the line that says what the message is after them
-// (msg.MailAdminFooter), as plain text alone. It returns ErrMissing for
+// (msg.MailAdminFooter), as plain text alone, with no line quoted: one
+// that starts with ">" is space-stuffed (mail.Unquoted). It returns ErrMissing for
 // no site, a subject with nothing but spaces, or text with nothing but
 // spaces.
 func Admin(l msg.Lang, site, subject, text string) (Parts, error) {
@@ -117,5 +119,5 @@ func Admin(l msg.Lang, site, subject, text string) (Parts, error) {
 	if site == "" || subject == "" || strings.TrimSpace(text) == "" {
 		return Parts{}, fmt.Errorf("%w for %s", ErrMissing, mail.KindAdminMessage)
 	}
-	return Parts{Subject: subject, Flowed: flowed(text + "\n\n" + msg.MailAdminFooter(l, site))}, nil
+	return Parts{Subject: subject, Flowed: flowed(mail.Unquoted(text + "\n\n" + msg.MailAdminFooter(l, site)))}, nil
 }

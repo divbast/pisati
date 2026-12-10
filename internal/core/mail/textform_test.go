@@ -69,6 +69,9 @@ func TestTextFormFinish(t *testing.T) {
 			"\ufff9\n\n\ufffc\n\n\ufffb", "> x\n>\n> y",
 		},
 		{"marks on one line", "<blockquote>a</blockquote>", "\ufff9 a \ufffb b", "> a\n\nb"},
+		{"a pre line starting with >", "<pre>&gt;&gt;&gt; x\n1</pre>", "\ufffc", " >>> x\n1"},
+		{"a paragraph starting with >", "<p>&gt; not a quote</p>", "> not a quote", " > not a quote"},
+		{"a quote's line starting with >", "<blockquote><p>&gt; q</p></blockquote>", "\ufff9\n\n> q\n\n\ufffb", "> > q"},
 		{"a close with no open", "<p>a</p>", "\ufffb a", "a"},
 		{"more marks than pres", "<p>a</p>", "a \ufffc", "a"},
 		{"nothing", "", "", ""},
@@ -83,5 +86,20 @@ func TestTextFormFinish(t *testing.T) {
 	}
 	if got := (mail.TextForm{}).Finish("a\ufffc"); got != "a" {
 		t.Errorf("the zero TextForm's Finish(%q) = %q, want %q", "a\ufffc", got, "a")
+	}
+}
+
+// TestUnquoted: Unquoted puts a space before each line that starts with
+// ">", and changes no other line.
+func TestUnquoted(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"", ""},
+		{"a > b", "a > b"},
+		{">", " >"},
+		{"> a\nb\n>> c\n >d", " > a\nb\n >> c\n >d"},
+	} {
+		if got := mail.Unquoted(c.in); got != c.want {
+			t.Errorf("Unquoted(%q) = %q, want %q", c.in, got, c.want)
+		}
 	}
 }

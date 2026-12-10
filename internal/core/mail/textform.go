@@ -76,7 +76,10 @@ func (f TextForm) HTML() string {
 // between paragraphs, each pre's text as it was written, and each line
 // inside a blockquote quoted with one > for each blockquote around it,
 // as RFC 3676 quotes, with a space after the quote marks when the line
-// holds text. Line breaks are LF, and the text ends with no line break.
+// holds text. A line outside every blockquote that starts with ">" gets
+// a space before it, as RFC 3676 space-stuffs a line, so it is not read
+// as a quote: only a blockquote's lines start with ">". Line breaks are
+// LF, and the text ends with no line break.
 func (f TextForm) Finish(text string) string {
 	var b strings.Builder
 	pre := 0
@@ -166,11 +169,12 @@ func (f TextForm) fill(line string, next *int) string {
 	return b.String()
 }
 
-// quoted returns line inside depth blockquotes.
+// quoted returns line inside depth blockquotes; outside every
+// blockquote, a line that starts with ">" has a space put before it.
 func quoted(depth int, line string) string {
 	switch {
 	case depth == 0:
-		return line
+		return Unquoted(line)
 	case line == "":
 		return strings.Repeat(">", depth)
 	}
@@ -278,4 +282,20 @@ func unmarked(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// Unquoted returns text with a space before each line that starts with
+// ">", so that format=flowed text (RFC 3676), which reads a line's
+// leading ">" as quote marks, shows the line as text.
+func Unquoted(text string) string {
+	if !strings.Contains(text, ">") {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		if strings.HasPrefix(l, ">") {
+			lines[i] = " " + l
+		}
+	}
+	return strings.Join(lines, "\n")
 }

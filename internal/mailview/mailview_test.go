@@ -280,6 +280,9 @@ func TestNewsletterGolden(t *testing.T) {
 				v.Excerpt, v.Body, v.Postal = true, "<p>The river rose again this week.</p>\n", ""
 			}},
 			{"untitled", func(v *mailview.NewsletterValues) { v.Title, v.Body = "", "<p>Short.</p>" }},
+			{"quote-marks", func(v *mailview.NewsletterValues) {
+				v.Title, v.Body, v.Postal = quoteMarksTitle, quoteMarksBody, quoteMarksPostal
+			}},
 		} {
 			t.Run(f.String()+"-"+c.name, func(t *testing.T) {
 				v := newsletterValues(t)
@@ -295,6 +298,67 @@ func TestNewsletterGolden(t *testing.T) {
 			})
 		}
 	}
+}
+
+// quoteMarksTitle, quoteMarksBody and quoteMarksPostal are a newsletter
+// whose lines start with ">" outside a blockquote, in its title, in code
+// and in a paragraph, then a blockquote, and a postal address line that
+// starts with ">" too.
+const (
+	quoteMarksTitle  = "> Signs"
+	quoteMarksBody   = "<pre><code>&gt;&gt;&gt; level = 3\nlevel\n</code></pre>\n<p>&gt; not a quote</p>\n<blockquote><p>A real quote.</p></blockquote>\n"
+	quoteMarksPostal = "> Dock 4\nRiverside"
+)
+
+// TestTextQuotesOnlyBlockquotes: in the text part, only a blockquote's
+// lines are quoted. Every other line that starts with ">", in a post's
+// code or paragraphs, its title, a postal address or an admin's text,
+// is space-stuffed, so a format=flowed reader shows it as text.
+func TestTextQuotesOnlyBlockquotes(t *testing.T) {
+	type line struct{ raw, decoded string }
+	check := func(t *testing.T, flowed string, want []line, notQuoted []string) {
+		t.Helper()
+		raw := strings.Split(flowed, "\n")
+		decoded := strings.Split(mailkit.DecodeFlowed(flowed), "\n")
+		for _, w := range want {
+			if !slices.Contains(raw, w.raw) {
+				t.Errorf("the flowed text has no line %q:\n%s", w.raw, flowed)
+			}
+			if !slices.Contains(decoded, w.decoded) {
+				t.Errorf("the decoded text has no line %q:\n%s", w.decoded, strings.Join(decoded, "\n"))
+			}
+		}
+		for _, l := range raw {
+			if strings.HasPrefix(l, ">") && !slices.Contains(notQuoted, l) {
+				t.Errorf("the flowed line %q is quoted, but holds no blockquote's text", l)
+			}
+		}
+	}
+	for _, f := range []mail.Format{mail.FormatHTML, mail.FormatText} {
+		t.Run("newsletter-"+f.String(), func(t *testing.T) {
+			v := newsletterValues(t)
+			v.Title, v.Body, v.Postal = quoteMarksTitle, quoteMarksBody, quoteMarksPostal
+			s, err := mailview.Newsletter(msg.English, f, v)
+			if err != nil {
+				t.Fatalf("Newsletter = %v", err)
+			}
+			check(t, s.For(unsubURL).Flowed, []line{
+				{"  > Signs", " > Signs"},
+				{"  >>> level = 3", " >>> level = 3"},
+				{"level", "level"},
+				{"  > not a quote", " > not a quote"},
+				{"> A real quote.", "> A real quote."},
+				{"  > Dock 4", " > Dock 4"},
+			}, []string{"> A real quote."})
+		})
+	}
+	t.Run("admin", func(t *testing.T) {
+		p, err := mailview.Admin(msg.English, "Riverside", "News", "> not a quote\n>> nor this")
+		if err != nil {
+			t.Fatalf("Admin = %v", err)
+		}
+		check(t, p.Flowed, []line{{"  > not a quote", " > not a quote"}, {"  >> nor this", " >> nor this"}}, nil)
+	})
 }
 
 // TestNewsletterRefusals: Newsletter refuses a format it does not know,
