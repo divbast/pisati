@@ -317,9 +317,11 @@ func (a *Addresses) userLookup(acct account.Account) []byte {
 //     mail.PlanChange decides, *AddressSent for a new address, now
 //     pending in place of any other pending change, with its confirmation
 //     queued, and a notice to the old address, with a report link;
-//     *AddressSent for an address another account holds, whose holder is
-//     told, once a day at most, and nothing changes; and *AddressUnchanged
-//     for the account's own address.
+//     *AddressSent for an address another account holds, which is pending
+//     all the same, with the old address told as for a new address, but no
+//     confirmation, so that it never confirms, and whose holder is told,
+//     once a day at most; and *AddressUnchanged for the account's own
+//     address.
 func (a *Addresses) Change(ctx context.Context, s Session, in ChangeForm, device DeviceCookie) (AddressAnswer, error) {
 	if err := a.page(s); err != nil {
 		return nil, err
@@ -398,17 +400,40 @@ func (a *Addresses) change(ctx context.Context, q *storedb.Queries, ops *opLog, 
 	if !admitted {
 		return &AddressTooMany{}, nil
 	}
+	var old *mailkit.Address
+	if hasCurrent {
+		old = &cur.addr
+	}
 	switch p := plan.(type) {
 	case mail.ConfirmNew:
-		var old *mailkit.Address
-		if hasCurrent {
-			old = &cur.addr
-		}
-		if err := a.pending(ctx, q, ops, acct.ID, proposed, lookup, old, p, now); err != nil {
+		id, err := a.pending(ctx, q, acct.ID, proposed, lookup, old, now)
+		if err != nil {
 			return nil, err
+		}
+		if err := a.d.Mail.queue(ctx, q, ops, OutboxMessage{Kind: mail.KindAddressConfirm, Change: id}); err != nil {
+			return nil, err
+		}
+		if p.NotifyOld {
+			if err := a.d.Mail.queue(ctx, q, ops, OutboxMessage{Kind: mail.KindAddressChanging, Change: id}); err != nil {
+				return nil, err
+			}
 		}
 		return &AddressSent{}, nil
 	case mail.TellTaken:
+		// Another account's address waits as the account's pending one all
+		// the same, and its old address is told, so that neither the page
+		// nor the old inbox tells it apart from an address no one holds.
+		// No confirmation is sent, so its row never has the link that
+		// confirms it, and it ends as any pending change does.
+		id, err := a.pending(ctx, q, acct.ID, proposed, lookup, old, now)
+		if err != nil {
+			return nil, err
+		}
+		if hasCurrent {
+			if err := a.d.Mail.queue(ctx, q, ops, OutboxMessage{Kind: mail.KindAddressChanging, Change: id}); err != nil {
+				return nil, err
+			}
+		}
 		if tell {
 			if err := a.d.Mail.queue(ctx, q, ops, OutboxMessage{Kind: mail.KindAddressTaken, User: holder}); err != nil {
 				return nil, err
@@ -439,32 +464,22 @@ func ownerOf(ctx context.Context, q *storedb.Queries, lookup []byte, user auth.U
 
 // pending stores proposed, whose keyed hash is lookup, as the pending
 // change of user's address, from old, nil for none, in place of any
-// change that waited before, whose messages go with it; and queues its
-// confirmation, and, when p says to, the old address's notice.
-func (a *Addresses) pending(ctx context.Context, q *storedb.Queries, ops *opLog, user auth.UserID, proposed mailkit.Address,
-	lookup []byte, old *mailkit.Address, p mail.ConfirmNew, now time.Time,
-) error {
+// change that waited before, whose messages go with it, and returns its
+// ID.
+func (a *Addresses) pending(ctx context.Context, q *storedb.Queries, user auth.UserID, proposed mailkit.Address,
+	lookup []byte, old *mailkit.Address, now time.Time,
+) (int64, error) {
 	if _, err := q.DeletePendingAddressChange(ctx, int64(user)); err != nil {
-		return fmt.Errorf("an account's pending address change cannot be deleted from the database: %w", err)
+		return 0, fmt.Errorf("an account's pending address change cannot be deleted from the database: %w", err)
 	}
 	kind := changeAdd
 	if old != nil {
 		kind = changeChange
 	}
-	id, err := a.insertChange(ctx, q, storedb.InsertAddressChangeParams{
+	return a.insertChange(ctx, q, storedb.InsertAddressChangeParams{
 		UserID: int64(user), Kind: kind, NewLookup: lookup, CreatedAt: now.UnixMilli(),
 		ConfirmBy: now.Add(AddressLinkLife).UnixMilli(), ReportBy: now.Add(ReportLinkLife).UnixMilli(),
 	}, &proposed, old)
-	if err != nil {
-		return err
-	}
-	if err := a.d.Mail.queue(ctx, q, ops, OutboxMessage{Kind: mail.KindAddressConfirm, Change: id}); err != nil {
-		return err
-	}
-	if !p.NotifyOld {
-		return nil
-	}
-	return a.d.Mail.queue(ctx, q, ops, OutboxMessage{Kind: mail.KindAddressChanging, Change: id})
 }
 
 // insertChange stores the change p describes, with a public ID drawn
@@ -822,6 +837,8 @@ func (a *Addresses) undo(ctx context.Context, q *storedb.Queries, user auth.User
 		if err != nil {
 			return err
 		}
+		// An old address another account has added since stays theirs: the
+		// reporter disowned the new one, and is left with none.
 		if owner != mail.OwnerOther {
 			return a.setAddress(ctx, q, user, old, lookup, now)
 		}

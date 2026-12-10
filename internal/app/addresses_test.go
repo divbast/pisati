@@ -325,9 +325,11 @@ func (w *addrWorld) windowRows(t *testing.T) []string {
 
 // TestChangeDoesAlikeWork: an address no account holds, the account's own
 // and another account's each write the account's change window and the
-// address's taken window, and get an answer the page shows alike; the
-// outbox gets a confirmation and the old address's notice, nothing, and
-// the holder's notice respectively.
+// address's taken window, and get an answer the page shows alike. An
+// address no account holds and another account's both wait as the
+// account's pending address, and both tell the old address; the first
+// gets its confirmation, the second tells its holder instead. The
+// account's own changes nothing.
 func TestChangeDoesAlikeWork(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -336,7 +338,7 @@ func TestChangeDoesAlikeWork(t *testing.T) {
 	}{
 		{"free", "new@example.org", []string{"address-confirm", "address-changing"}},
 		{"own", "Pia@Example.org", nil},
-		{"another's", "olga@example.org", []string{"address-taken"}},
+		{"another's", "olga@example.org", []string{"address-changing", "address-taken"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -367,11 +369,71 @@ func TestChangeDoesAlikeWork(t *testing.T) {
 				t.Errorf("windows %q, want %q", got, want)
 			}
 			if tc.name == "another's" {
-				if rows := w.outboxRows(t); len(rows) != 1 || !strings.HasPrefix(rows[0], "address-taken:"+itoa(int64(olga.ID))+":") {
+				if rows := w.outboxRows(t); len(rows) != 2 || !strings.HasPrefix(rows[1], "address-taken:"+itoa(int64(olga.ID))+":") {
 					t.Errorf("the taken notice %q, want it to go to olga", rows)
 				}
 			}
+			wantPending := tc.addr
+			if tc.name == "own" {
+				wantPending = ""
+			}
+			if v := w.shown(t, w.fresh(t, pia)); v.Pending != wantPending || v.Current != "pia@example.org" {
+				t.Errorf("the page shows %+v, want pia@example.org with %q pending", v, wantPending)
+			}
 		})
+	}
+}
+
+// TestTakenAddressNeverConfirms: the pending change to an address another
+// account holds has no confirmation link, so it never confirms; the old
+// address's report link cancels it as it cancels any pending change.
+func TestTakenAddressNeverConfirms(t *testing.T) {
+	t.Parallel()
+	w := newAddrWorld(t)
+	pia := w.providerOnly(t, "pia", account.RoleUser)
+	olga := w.providerOnly(t, "olga", account.RoleUser)
+	w.giveAddress(t, pia.ID, "pia@example.org")
+	w.giveAddress(t, olga.ID, "olga@example.org")
+	w.mustChange(t, w.fresh(t, pia), "olga@example.org", nil)
+	id := w.pendingID(t, pia.ID)
+	if n := w.count(t, `SELECT count(*) FROM mail_outbox WHERE kind = 'address-confirm'`); n != 0 {
+		t.Errorf("%d confirmations queued for another account's address, want none", n)
+	}
+	if n := w.count(t, `SELECT count(*) FROM address_changes WHERE id = ? AND confirm_token IS NULL`, id); n != 1 {
+		t.Error("the pending change to another account's address has a confirmation link")
+	}
+	if ok, err := w.addrs.Report(t.Context(), w.reportLink(t, id)); err != nil || !ok {
+		t.Fatalf("Report = %t, %v", ok, err)
+	}
+	if v := w.shown(t, w.fresh(t, pia)); v.Current != "pia@example.org" || v.Pending != "" {
+		t.Errorf("after the report the page shows %+v, want pia@example.org alone", v)
+	}
+	if v := w.shown(t, w.fresh(t, olga)); v.Current != "olga@example.org" {
+		t.Errorf("olga's page shows %+v, want her address kept", v)
+	}
+}
+
+// TestReportLeavesNoAddressWhenOldTaken: a report of a confirmed change
+// whose old address another account has added since gives the reporter
+// no address: the new one is disowned, and the old one is not theirs.
+func TestReportLeavesNoAddressWhenOldTaken(t *testing.T) {
+	t.Parallel()
+	w := newAddrWorld(t)
+	rita := w.providerOnly(t, "rita", account.RoleUser)
+	olga := w.providerOnly(t, "olga", account.RoleUser)
+	w.giveAddress(t, rita.ID, "old@example.org")
+	w.mustChange(t, w.fresh(t, rita), "new@example.org", nil)
+	report := w.reportLink(t, w.pendingID(t, rita.ID))
+	w.confirm(t, rita.ID)
+	w.giveAddress(t, olga.ID, "old@example.org")
+	if ok, err := w.addrs.Report(t.Context(), report); err != nil || !ok {
+		t.Fatalf("Report = %t, %v", ok, err)
+	}
+	if v := w.shown(t, w.fresh(t, rita)); v.Current != "" || v.Pending != "" {
+		t.Errorf("rita's page after the report shows %+v, want no address", v)
+	}
+	if v := w.shown(t, w.fresh(t, olga)); v.Current != "old@example.org" {
+		t.Errorf("olga's page shows %+v, want old@example.org kept", v)
 	}
 }
 

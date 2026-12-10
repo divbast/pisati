@@ -87,24 +87,68 @@ func unNonced(w *httptest.ResponseRecorder) *httptest.ResponseRecorder {
 // TestEmailAnswersAreIdentical: a request for an address no account
 // holds, for the account's own, and for another account's gets the same
 // answer, byte for byte: 303 to the page that says a link may be on its
-// way.
+// way. The page it lands on is the same for an address no account holds
+// and for another account's, but for the address itself: each waits as
+// the account's pending address. Each tells the old address; the first
+// alone gets a confirmation, the second tells its holder instead; the
+// account's own changes nothing.
 func TestEmailAnswersAreIdentical(t *testing.T) {
 	t.Parallel()
-	var answers []*httptest.ResponseRecorder
-	for _, addr := range []string{"new@example.org", "pia@example.org", "olga@example.org"} {
+	var answers, landings []*httptest.ResponseRecorder
+	for _, c := range []struct {
+		addr string
+		want []string
+	}{
+		{"new@example.org", []string{"address-confirm", "address-changing"}},
+		{"pia@example.org", nil},
+		{"olga@example.org", []string{"address-changing", "address-taken"}},
+	} {
 		p := newPisati(t, options{mail: true})
 		pia := p.account("pia", account.RoleUser)
 		p.giveAddress(pia, "pia@example.org")
 		p.giveAddress(p.account("olga", account.RoleUser), "olga@example.org")
-		w := p.post("/account/email", url.Values{"email": {addr}}, p.signIn(pia, auth.MethodPasskey, firefoxOnMac))
+		session := p.signIn(pia, auth.MethodPasskey, firefoxOnMac)
+		w := p.post("/account/email", url.Values{"email": {c.addr}}, session)
 		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/account/email?sent" {
-			t.Errorf("%s: %d to %q, want 303 to /account/email?sent", addr, w.Code, w.Header().Get("Location"))
+			t.Errorf("%s: %d to %q, want 303 to /account/email?sent", c.addr, w.Code, w.Header().Get("Location"))
 		}
 		answers = append(answers, unNonced(w))
+		if got := p.outboxKinds(); !slices.Equal(got, c.want) {
+			t.Errorf("%s: outbox %q, want %q", c.addr, got, c.want)
+		}
+		landing := p.do(request{target: "/account/email?sent", cookies: []*http.Cookie{session}})
+		landings = append(landings, asAddress(unNonced(landing), c.addr))
 	}
 	for i, w := range answers[1:] {
 		sameAnswer(t, fmt.Sprintf("request %d", i+2), answers[0], w)
 	}
+	sameAnswer(t, "the page after a request for another account's address", landings[0], landings[2])
+	if !strings.Contains(landings[0].Body.String(), msg.EmailPending(msg.English, "pending@example.invalid")) {
+		t.Errorf("the page after a request shows no pending address:\n%s", landings[0].Body)
+	}
+}
+
+// asAddress returns w with addr made pending@example.invalid.
+func asAddress(w *httptest.ResponseRecorder, addr string) *httptest.ResponseRecorder {
+	out := httptest.NewRecorder()
+	out.Code = w.Code
+	for k, vs := range w.Header() {
+		for _, v := range vs {
+			out.Header().Add(k, strings.ReplaceAll(v, addr, "pending@example.invalid"))
+		}
+	}
+	out.Body.WriteString(strings.ReplaceAll(w.Body.String(), addr, "pending@example.invalid"))
+	return out
+}
+
+// outboxKinds returns the kinds of the outbox's rows, in order.
+func (p *pisati) outboxKinds() []string {
+	p.t.Helper()
+	var out []string
+	for _, r := range p.tableRows("mail_outbox") {
+		out = append(out, fmt.Sprint(r["kind"]))
+	}
+	return out
 }
 
 // TestEmailConfirmIsAPost: the link's page, fetched twice, by HEAD and as
