@@ -710,6 +710,65 @@ func TestReportCancelsLaterPending(t *testing.T) {
 	}
 }
 
+// TestReportEndsLaterChanges: after a change from A to X and one from X
+// to Y, both confirmed, a report of the first from A restores A, and the
+// second's report link, which went to X, no longer works: it can't bring
+// X back. A report of the later change first leaves the earlier one's
+// link working, which then restores A.
+func TestReportEndsLaterChanges(t *testing.T) {
+	t.Parallel()
+	setUp := func(t *testing.T) (*addrWorld, account.Account, string, string) {
+		t.Helper()
+		w := newAddrWorld(t)
+		pia := w.providerOnly(t, "pia", account.RoleUser)
+		w.giveAddress(t, pia.ID, "a@example.org")
+		w.mustChange(t, w.fresh(t, pia), "x@example.org", nil)
+		first := w.reportLink(t, w.pendingID(t, pia.ID))
+		w.confirm(t, pia.ID)
+		w.mustChange(t, w.fresh(t, pia), "y@example.org", nil)
+		second := w.reportLink(t, w.pendingID(t, pia.ID))
+		w.confirm(t, pia.ID)
+		return w, pia, first, second
+	}
+
+	t.Run("the first reported first", func(t *testing.T) {
+		t.Parallel()
+		w, pia, first, second := setUp(t)
+		if ok, err := w.addrs.Report(t.Context(), first); err != nil || !ok {
+			t.Fatalf("Report of A to X = %t, %v", ok, err)
+		}
+		if got := w.shown(t, w.fresh(t, pia)).Current; got != "a@example.org" {
+			t.Fatalf("after the first report: %q, want a@example.org", got)
+		}
+		if ok, err := w.addrs.CheckReport(t.Context(), second); err != nil || ok {
+			t.Errorf("CheckReport of X to Y after the report = %t, %v; want the link gone", ok, err)
+		}
+		if ok, err := w.addrs.Report(t.Context(), second); err != nil || ok {
+			t.Errorf("Report of X to Y after the report = %t, %v; want the link gone", ok, err)
+		}
+		if got := w.shown(t, w.fresh(t, pia)).Current; got != "a@example.org" {
+			t.Errorf("after the second link: %q, want a@example.org kept", got)
+		}
+	})
+
+	t.Run("the later reported first", func(t *testing.T) {
+		t.Parallel()
+		w, pia, first, second := setUp(t)
+		if ok, err := w.addrs.Report(t.Context(), second); err != nil || !ok {
+			t.Fatalf("Report of X to Y = %t, %v", ok, err)
+		}
+		if got := w.shown(t, w.fresh(t, pia)).Current; got != "x@example.org" {
+			t.Fatalf("after the later report: %q, want x@example.org", got)
+		}
+		if ok, err := w.addrs.Report(t.Context(), first); err != nil || !ok {
+			t.Fatalf("Report of A to X after the later one = %t, %v; want it working", ok, err)
+		}
+		if got := w.shown(t, w.fresh(t, pia)).Current; got != "a@example.org" {
+			t.Errorf("after both reports: %q, want a@example.org", got)
+		}
+	})
+}
+
 // TestRemoveCancelsPending: removing the address cancels a request that
 // waits, a taken address's included, whose link then no longer works.
 func TestRemoveCancelsPending(t *testing.T) {

@@ -44,7 +44,7 @@ func (q *Queries) AccountByAddress(ctx context.Context, lookup []byte) (int64, e
 
 const addressChange = `-- name: AddressChange :one
 SELECT id, public_id, user_id, kind, new_address, new_lookup, old_address, created_at, confirm_by, report_by,
-    confirmed_at
+    confirmed_at, ended_at
 FROM address_changes WHERE id = ?
 `
 
@@ -60,6 +60,7 @@ type AddressChangeRow struct {
 	ConfirmBy   int64
 	ReportBy    int64
 	ConfirmedAt sql.NullInt64
+	EndedAt     sql.NullInt64
 }
 
 // AddressChange returns the change id: no row once it is gone.
@@ -78,13 +79,14 @@ func (q *Queries) AddressChange(ctx context.Context, id int64) (AddressChangeRow
 		&i.ConfirmBy,
 		&i.ReportBy,
 		&i.ConfirmedAt,
+		&i.EndedAt,
 	)
 	return i, err
 }
 
 const addressChangeByConfirmToken = `-- name: AddressChangeByConfirmToken :one
 SELECT id, public_id, user_id, kind, new_address, new_lookup, old_address, created_at, confirm_by, report_by,
-    confirmed_at
+    confirmed_at, ended_at
 FROM address_changes WHERE confirm_token = ?
 `
 
@@ -100,6 +102,7 @@ type AddressChangeByConfirmTokenRow struct {
 	ConfirmBy   int64
 	ReportBy    int64
 	ConfirmedAt sql.NullInt64
+	EndedAt     sql.NullInt64
 }
 
 // AddressChangeByConfirmToken returns the change the token hashing to
@@ -119,13 +122,14 @@ func (q *Queries) AddressChangeByConfirmToken(ctx context.Context, confirmToken 
 		&i.ConfirmBy,
 		&i.ReportBy,
 		&i.ConfirmedAt,
+		&i.EndedAt,
 	)
 	return i, err
 }
 
 const addressChangeByReportToken = `-- name: AddressChangeByReportToken :one
 SELECT id, public_id, user_id, kind, new_address, new_lookup, old_address, created_at, confirm_by, report_by,
-    confirmed_at
+    confirmed_at, ended_at
 FROM address_changes WHERE report_token = ?
 `
 
@@ -141,6 +145,7 @@ type AddressChangeByReportTokenRow struct {
 	ConfirmBy   int64
 	ReportBy    int64
 	ConfirmedAt sql.NullInt64
+	EndedAt     sql.NullInt64
 }
 
 // AddressChangeByReportToken returns the change the token hashing to
@@ -160,6 +165,7 @@ func (q *Queries) AddressChangeByReportToken(ctx context.Context, reportToken []
 		&i.ConfirmBy,
 		&i.ReportBy,
 		&i.ConfirmedAt,
+		&i.EndedAt,
 	)
 	return i, err
 }
@@ -242,8 +248,9 @@ func (q *Queries) DeleteResetToken(ctx context.Context, userID int64) (int64, er
 
 const endAddressChange = `-- name: EndAddressChange :execrows
 UPDATE address_changes
-SET confirmed_at = coalesce(confirmed_at, ?1), confirm_token = NULL, report_token = NULL
-WHERE id = ?2 AND report_token IS NOT NULL
+SET confirmed_at = coalesce(confirmed_at, ?1), confirm_token = NULL, report_token = NULL,
+    ended_at = ?1
+WHERE id = ?2 AND report_token IS NOT NULL AND ended_at IS NULL
 `
 
 type EndAddressChangeParams struct {
@@ -251,13 +258,35 @@ type EndAddressChangeParams struct {
 	ID      int64
 }
 
-// EndAddressChange ends the change id, which its report link reported:
-// one that waited no longer waits, as if confirmed at ended_at, and
+// EndAddressChange ends the change id, which its report link reported,
+// at ended_at: one that waited no longer waits, as if confirmed then, and
 // neither of its links works any more. The row stays, as the messages to
 // the admins about it name it. It returns how many rows it changed: 0
 // once its report link no longer works, so a report counts once.
 func (q *Queries) EndAddressChange(ctx context.Context, arg EndAddressChangeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, endAddressChange, arg.EndedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const endLaterAddressChanges = `-- name: EndLaterAddressChanges :execrows
+UPDATE address_changes SET confirm_token = NULL, report_token = NULL, ended_at = coalesce(ended_at, ?1)
+WHERE user_id = ?2 AND id > ?3 AND confirmed_at IS NOT NULL
+`
+
+type EndLaterAddressChangesParams struct {
+	EndedAt sql.NullInt64
+	UserID  int64
+	ID      int64
+}
+
+// EndLaterAddressChanges ends, at ended_at, every confirmed change of the
+// account user_id made after the change id, which a report undid: none
+// of their links works any more, and returns how many rows it changed.
+func (q *Queries) EndLaterAddressChanges(ctx context.Context, arg EndLaterAddressChangesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, endLaterAddressChanges, arg.EndedAt, arg.UserID, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -490,7 +519,8 @@ func (q *Queries) SetAccountAddress(ctx context.Context, arg SetAccountAddressPa
 }
 
 const setAddressConfirmToken = `-- name: SetAddressConfirmToken :execrows
-UPDATE address_changes SET confirm_token = ?1 WHERE id = ?2 AND confirmed_at IS NULL
+UPDATE address_changes SET confirm_token = ?1
+WHERE id = ?2 AND confirmed_at IS NULL AND ended_at IS NULL
 `
 
 type SetAddressConfirmTokenParams struct {
@@ -510,7 +540,7 @@ func (q *Queries) SetAddressConfirmToken(ctx context.Context, arg SetAddressConf
 }
 
 const setAddressReportToken = `-- name: SetAddressReportToken :execrows
-UPDATE address_changes SET report_token = ?1 WHERE id = ?2
+UPDATE address_changes SET report_token = ?1 WHERE id = ?2 AND ended_at IS NULL
 `
 
 type SetAddressReportTokenParams struct {
@@ -519,7 +549,8 @@ type SetAddressReportTokenParams struct {
 }
 
 // SetAddressReportToken stores the hash of the token of the change's
-// report link, and returns how many rows it changed.
+// report link, and returns how many rows it changed: none for a change a
+// report has ended, whose links never work again.
 func (q *Queries) SetAddressReportToken(ctx context.Context, arg SetAddressReportTokenParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setAddressReportToken, arg.ReportToken, arg.ID)
 	if err != nil {

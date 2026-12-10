@@ -359,7 +359,7 @@ func mailAccount(ctx context.Context, q *storedb.Queries, id int64) (recipient, 
 
 // changeRecipient returns the address the change refs.change moves to,
 // for its confirmation, or the one it moves from, for the old address's
-// notice.
+// notice; or false for a change a report has ended.
 func changeRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	if refs.change == 0 {
 		return recipient{}, false, unbuildablef("a message of kind %q names no address change, %s", refs.kind, bug)
@@ -374,6 +374,10 @@ func changeRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (
 	r, ok, err := mailAccount(ctx, q, ch.UserID)
 	if err != nil || !ok {
 		return recipient{}, false, err
+	}
+	if ch.EndedAt.Valid {
+		// A report ended the change: its links never work again.
+		return recipient{}, false, nil
 	}
 	r.change = ch
 	if refs.kind == mail.KindAddressConfirm {

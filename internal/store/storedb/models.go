@@ -29,6 +29,7 @@ type AddressChange struct {
 	ConfirmBy    int64
 	ReportBy     int64
 	ConfirmedAt  sql.NullInt64
+	EndedAt      sql.NullInt64
 }
 
 type AdminMessage struct {

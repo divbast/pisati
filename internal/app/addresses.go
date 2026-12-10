@@ -746,8 +746,9 @@ func (a *Addresses) setAddress(ctx context.Context, q *storedb.Queries, user aut
 }
 
 // reportable returns the change the report link whose token is token
-// reports, if it still may be at now: mail is on, the token is one, and
-// its link has not ended nor been used; else false.
+// reports, if it still may be at now: mail is on, the token is one, its
+// link has not ended nor been used, and no report has ended its change;
+// else false.
 func (a *Addresses) reportable(ctx context.Context, q *storedb.Queries, token string, now time.Time) (storedb.AddressChangeRow,
 	bool, error,
 ) {
@@ -767,7 +768,9 @@ func (a *Addresses) reportable(ctx context.Context, q *storedb.Queries, token st
 		return storedb.AddressChangeRow{}, false, fmt.Errorf("an address change cannot be read from the database: %w", err)
 	}
 	ch := storedb.AddressChangeRow(row)
-	if now.UnixMilli() >= ch.ReportBy {
+	// A change a report has ended, its own or an earlier change's, is no
+	// longer the account's history: its link must not bring it back.
+	if now.UnixMilli() >= ch.ReportBy || ch.EndedAt.Valid {
 		return storedb.AddressChangeRow{}, false, nil
 	}
 	return ch, true, nil
@@ -789,7 +792,8 @@ func (a *Addresses) CheckReport(ctx context.Context, token string) (bool, error)
 // cancelled; one confirmed, within the link's life, is undone: the old
 // address, if any, is the account's again, unless another account holds
 // it now, and the new one goes. Then, always, any other change that waits
-// is cancelled, every session and every
+// is cancelled, every change confirmed after it is ended, so that its
+// report link no longer works, every session and every
 // browser of the account is signed out, address-reported is recorded, and
 // each active owner and admin with a confirmed address, the account
 // itself excepted, is mailed. The link then works no more.
@@ -828,9 +832,15 @@ func (a *Addresses) Report(ctx context.Context, token string) (bool, error) {
 			}
 		}
 		// A request made since, by whoever made the reported change, must
-		// not bring it back.
+		// not bring it back, nor may a change made since: its report link
+		// went to an address the reported change gave the account.
 		if err := cancelPending(ctx, q, user); err != nil {
 			return err
+		}
+		if _, err := q.EndLaterAddressChanges(ctx, storedb.EndLaterAddressChangesParams{
+			UserID: ch.UserID, ID: ch.ID, EndedAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
+		}); err != nil {
+			return fmt.Errorf("an account's later address changes cannot be ended in the database: %w", err)
 		}
 		if _, err := a.d.Sessions.endAll(ctx, q, ops, user, public, endSignedOutEverywhere); err != nil {
 			return err

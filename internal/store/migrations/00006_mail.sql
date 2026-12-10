@@ -165,7 +165,9 @@ CREATE TABLE account_addresses (
 -- confirmation link carries; the old address's notice carries the token
 -- of its report link, which works until report_by. Each token is made
 -- when its message is sent, and the confirm token goes once the change is
--- confirmed. An account has at most one change waiting.
+-- confirmed. An account has at most one change waiting. A report ends
+-- the change it reports and every later change of the account, at
+-- ended_at: neither of their links works again.
 CREATE TABLE address_changes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     public_id TEXT NOT NULL UNIQUE,
@@ -180,10 +182,12 @@ CREATE TABLE address_changes (
     confirm_by INTEGER NOT NULL,
     report_by INTEGER NOT NULL,
     confirmed_at INTEGER,
+    ended_at INTEGER,
     CHECK ((new_address IS NULL) = (new_lookup IS NULL)),
     CHECK ((kind = 'remove') = (new_address IS NULL)),
     CHECK ((kind = 'add') = (old_address IS NULL)),
-    CHECK (confirmed_at IS NULL OR confirm_token IS NULL)
+    CHECK (confirmed_at IS NULL OR confirm_token IS NULL),
+    CHECK (ended_at IS NULL OR (confirmed_at IS NOT NULL AND confirm_token IS NULL AND report_token IS NULL))
 ) STRICT;
 
 -- One change waiting an account.

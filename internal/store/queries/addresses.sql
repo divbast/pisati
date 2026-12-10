@@ -65,7 +65,7 @@ WHERE id = sqlc.arg(id);
 -- name: AddressChange :one
 -- AddressChange returns the change id: no row once it is gone.
 SELECT id, public_id, user_id, kind, new_address, new_lookup, old_address, created_at, confirm_by, report_by,
-    confirmed_at
+    confirmed_at, ended_at
 FROM address_changes WHERE id = ?;
 
 -- name: PendingAddressChange :one
@@ -84,25 +84,27 @@ DELETE FROM address_changes WHERE user_id = ? AND confirmed_at IS NULL;
 -- SetAddressConfirmToken stores the hash of the token of the change's
 -- confirmation link, while it waits, and returns how many rows it
 -- changed.
-UPDATE address_changes SET confirm_token = sqlc.arg(confirm_token) WHERE id = sqlc.arg(id) AND confirmed_at IS NULL;
+UPDATE address_changes SET confirm_token = sqlc.arg(confirm_token)
+WHERE id = sqlc.arg(id) AND confirmed_at IS NULL AND ended_at IS NULL;
 
 -- name: SetAddressReportToken :execrows
 -- SetAddressReportToken stores the hash of the token of the change's
--- report link, and returns how many rows it changed.
-UPDATE address_changes SET report_token = sqlc.arg(report_token) WHERE id = sqlc.arg(id);
+-- report link, and returns how many rows it changed: none for a change a
+-- report has ended, whose links never work again.
+UPDATE address_changes SET report_token = sqlc.arg(report_token) WHERE id = sqlc.arg(id) AND ended_at IS NULL;
 
 -- name: AddressChangeByConfirmToken :one
 -- AddressChangeByConfirmToken returns the change the token hashing to
 -- confirm_token confirms: no row for none.
 SELECT id, public_id, user_id, kind, new_address, new_lookup, old_address, created_at, confirm_by, report_by,
-    confirmed_at
+    confirmed_at, ended_at
 FROM address_changes WHERE confirm_token = ?;
 
 -- name: AddressChangeByReportToken :one
 -- AddressChangeByReportToken returns the change the token hashing to
 -- report_token reports: no row for none.
 SELECT id, public_id, user_id, kind, new_address, new_lookup, old_address, created_at, confirm_by, report_by,
-    confirmed_at
+    confirmed_at, ended_at
 FROM address_changes WHERE report_token = ?;
 
 -- name: ConfirmAddressChange :execrows
@@ -112,14 +114,22 @@ UPDATE address_changes SET confirmed_at = sqlc.arg(confirmed_at), confirm_token 
 WHERE id = sqlc.arg(id) AND confirmed_at IS NULL;
 
 -- name: EndAddressChange :execrows
--- EndAddressChange ends the change id, which its report link reported:
--- one that waited no longer waits, as if confirmed at ended_at, and
+-- EndAddressChange ends the change id, which its report link reported,
+-- at ended_at: one that waited no longer waits, as if confirmed then, and
 -- neither of its links works any more. The row stays, as the messages to
 -- the admins about it name it. It returns how many rows it changed: 0
 -- once its report link no longer works, so a report counts once.
 UPDATE address_changes
-SET confirmed_at = coalesce(confirmed_at, sqlc.arg(ended_at)), confirm_token = NULL, report_token = NULL
-WHERE id = sqlc.arg(id) AND report_token IS NOT NULL;
+SET confirmed_at = coalesce(confirmed_at, sqlc.arg(ended_at)), confirm_token = NULL, report_token = NULL,
+    ended_at = sqlc.arg(ended_at)
+WHERE id = sqlc.arg(id) AND report_token IS NOT NULL AND ended_at IS NULL;
+
+-- name: EndLaterAddressChanges :execrows
+-- EndLaterAddressChanges ends, at ended_at, every confirmed change of the
+-- account user_id made after the change id, which a report undid: none
+-- of their links works any more, and returns how many rows it changed.
+UPDATE address_changes SET confirm_token = NULL, report_token = NULL, ended_at = coalesce(ended_at, sqlc.arg(ended_at))
+WHERE user_id = sqlc.arg(user_id) AND id > sqlc.arg(id) AND confirmed_at IS NOT NULL;
 
 -- name: DeleteAddressChange :execrows
 -- DeleteAddressChange deletes the change id, and returns how many rows it

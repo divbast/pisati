@@ -467,6 +467,32 @@ func TestDispatchRechecksReceiver(t *testing.T) {
 	}
 }
 
+// TestDispatchSkipsEndedChange: the old address's notice of a change a
+// report ended while the notice waited is not sent, and the change gets
+// no report link; another change's notice still goes.
+func TestDispatchSkipsEndedChange(t *testing.T) {
+	w, _ := newMailWorldAt(t)
+	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
+	ended := w.change(t, ana, "remove", "", "x@example.org")
+	live := w.change(t, w.user(t, "bob", account.RoleUser, account.StateActive, ""), "remove", "", "y@example.org")
+	w.put(t, app.OutboxMessage{Kind: mail.KindAddressRemoved, Change: ended})
+	w.put(t, app.OutboxMessage{Kind: mail.KindAddressRemoved, Change: live})
+	w.exec(t, `UPDATE address_changes SET ended_at = confirmed_at WHERE id = ?`, ended)
+	f := &fakeRelay{}
+	if err := dispatch(t, w.worker(t, f, "relay.example", 465)); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if len(f.sent) != 1 || f.sent[0].Envelope.To.String() != "y@example.org" {
+		t.Errorf("sent %d messages, want the live change's notice alone", len(f.sent))
+	}
+	if n := w.outbox(t); n != 0 {
+		t.Errorf("%d messages wait, want none", n)
+	}
+	if n := w.id(t, `SELECT count(*) FROM address_changes WHERE id = ? AND report_token IS NOT NULL`, ended); n != 0 {
+		t.Error("the ended change got a report link")
+	}
+}
+
 // TestDispatchUnsendable: a message to an address whose local part is not
 // ASCII, through a relay without SMTPUTF8, is dropped unsent, with the
 // approved line in the log.
