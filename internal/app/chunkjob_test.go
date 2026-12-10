@@ -475,7 +475,8 @@ func TestChunkStopsAtCutoff(t *testing.T) {
 }
 
 // TestChunkPausesAtBudget: at 10 messages a minute a chunk of 50 stops
-// after 4 minutes and snoozes for a second, then finishes in later runs.
+// after 2 minutes 30 seconds and snoozes for a second, then finishes in
+// later runs.
 func TestChunkPausesAtBudget(t *testing.T) {
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		keys, _ := newKeyring(t, s)
@@ -496,11 +497,11 @@ func TestChunkPausesAtBudget(t *testing.T) {
 		if d, ok := snoozed(err); !ok || d != time.Second {
 			t.Fatalf("the chunk = %v, want a snooze of 1 s", err)
 		}
-		if took := time.Since(start); took < 4*time.Minute || took > 4*time.Minute+6*time.Second {
-			t.Errorf("the chunk paused after %v, want 4 minutes", took)
+		if budget := 150 * time.Second; time.Since(start) < budget || time.Since(start) > budget+6*time.Second {
+			t.Errorf("the chunk paused after %v, want 2 minutes 30 seconds", time.Since(start))
 		}
-		if n := f.sentCount(); n < 40 || n > 42 {
-			t.Errorf("the chunk sent %d messages in 4 minutes, want about 41", n)
+		if n := f.sentCount(); n < 25 || n > 27 {
+			t.Errorf("the chunk sent %d messages in 2 minutes 30 seconds, want about 26", n)
 		}
 		time.Sleep(time.Second)
 		if err := runChunk(t.Context(), wk, id, 0); err != nil {

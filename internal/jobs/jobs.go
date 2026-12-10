@@ -118,6 +118,10 @@ type Options struct {
 	KeepDone, KeepDead time.Duration
 }
 
+// DefaultJobTimeout is the time limit on each try that DefaultOptions
+// gives, which the mail jobs' budgets are set against.
+const DefaultJobTimeout = 5 * time.Minute
+
 // DefaultOptions returns the Options Pisati runs with: 4 workers, 8
 // more for the deliveries queue, 1 for the mail queue and 2 for the bulk
 // mail queue, a 5 min
@@ -131,7 +135,7 @@ func DefaultOptions() Options {
 		DeliveryWorkers: 8,
 		MailWorkers:     1,
 		BulkWorkers:     2,
-		JobTimeout:      5 * time.Minute,
+		JobTimeout:      DefaultJobTimeout,
 		RescueAfter:     6 * time.Minute,
 		BackoffBase:     30 * time.Second,
 		BackoffCap:      6 * time.Hour,

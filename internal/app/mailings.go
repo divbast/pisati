@@ -27,6 +27,7 @@ import (
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/divbast/pisati/internal/relay"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
@@ -62,10 +63,24 @@ const recipientBatch = 500
 
 // chunkBudget is how long a chunk sends before it closes its connection
 // and pauses for chunkPause, so that at a low rate it never meets the
-// jobs' time limit of 5 minutes.
+// jobs' time limit, as sendMargin says.
 const (
-	chunkBudget = 4 * time.Minute
+	chunkBudget = 150 * time.Second
 	chunkPause  = time.Second
+)
+
+// sendMargin is what a run that sends mail, the dispatcher's or a
+// chunk's, keeps before the jobs' time limit: a message it begins as its
+// budget ends may take relay.DefaultMessageTimeout, and the run still
+// has sendMargin left to close its connection and record what was sent.
+// So budget + relay.DefaultMessageTimeout + sendMargin must stay under
+// jobs.DefaultJobTimeout, for each budget. The constants below fail to
+// compile when it does not: a constant below zero has no uint.
+const sendMargin = 20 * time.Second
+
+const (
+	_ = uint(jobs.DefaultJobTimeout - (chunkBudget + relay.DefaultMessageTimeout + sendMargin) - 1)
+	_ = uint(jobs.DefaultJobTimeout - (dispatchBudget + relay.DefaultMessageTimeout + sendMargin) - 1)
 )
 
 // unsubscribePath is the path of a newsletter's unsubscribe link,

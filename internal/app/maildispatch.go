@@ -35,8 +35,8 @@ const dispatchBatch = 50
 
 // dispatchBudget is how long one run of the dispatcher sends before it
 // stops and queues itself again, so that at a low rate a run never meets
-// the jobs' time limit of 5 minutes: as a newsletter's chunk.
-const dispatchBudget = 4 * time.Minute
+// the jobs' time limit, as sendMargin says: as a newsletter's chunk.
+const dispatchBudget = 150 * time.Second
 
 // The paths of the links account and blog messages carry, each followed
 // by its token.
