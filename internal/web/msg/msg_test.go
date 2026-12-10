@@ -1563,3 +1563,36 @@ func TestEmailTextsApproved(t *testing.T) {
 		}
 	}
 }
+
+// TestResetTextsApproved: the password reset's pages, in the approved
+// words.
+func TestResetTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"ForgotLink":         {msg.ForgotLink(en), "Forgot your password?"},
+		"ResetTitle":         {msg.ResetTitle(en), "Reset your password"},
+		"ResetLabel":         {msg.ResetLabel(en), "Username or email address"},
+		"ResetButton":        {msg.ResetButton(en), "Send me a link"},
+		"ResetSent":          {msg.ResetSent(en), "If an account matches and has a confirmed email address, we've sent a link to it. It works for 30 minutes."},
+		"ResetNoMail":        {msg.ResetNoMail(en), "No email? An admin can reset your sign-in."},
+		"ResetFormTitle":     {msg.ResetFormTitle(en), "Choose a new password"},
+		"ResetPasswordLabel": {msg.ResetPasswordLabel(en), "New password"},
+		"ResetCodeLabel":     {msg.ResetCodeLabel(en), "Code from your app, or a recovery code"},
+		"ResetPasskeyHint":   {msg.ResetPasskeyHint(en), "Then confirm with one of your passkeys."},
+		"ResetPasskeyNoScript": {
+			msg.ResetPasskeyNoScript(en),
+			"Confirming with a passkey needs JavaScript. Turn it on, or ask an admin to reset your sign-in.",
+		},
+		"ResetSave":       {msg.ResetSave(en), "Save new password"},
+		"ResetDone":       {msg.ResetDone(en), "Your password is changed and every session is signed out. Sign in with your new password."},
+		"ResetWrong":      {msg.ResetWrong(en), "That code or passkey was not right. Try again."},
+		"ResetTooMany 1":  {msg.ResetTooMany(en, 1), "Too many tries. Try again in 1 second."},
+		"ResetTooMany 30": {msg.ResetTooMany(en, 30), "Too many tries. Try again in 30 seconds."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}

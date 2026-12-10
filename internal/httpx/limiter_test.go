@@ -789,6 +789,11 @@ func TestLimiterAcceptsTheStageOneValues(t *testing.T) {
 			"60", "8",
 		},
 		{
+			"reset", httpx.ResetLimiterOptions,
+			httpx.LimiterOptions{Rate: 1.0 / 60, Burst: 5, MaxEntries: 65536, Idle: 10 * time.Minute},
+			"60", "8",
+		},
+		{
 			// 200 a day, alone: the 201st at once is refused, for the 432 s
 			// one token takes.
 			"sign-in by the day", httpx.SignInDailyLimiterOptions,

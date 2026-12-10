@@ -660,7 +660,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
-	addresses, err := newAddresses(ctx, sendMail.opts, st.db, keyring, sessions, signIn, passkeys, securityLog, mailQueue, h, log)
+	mailUC, err := newMailUses(ctx, mailDeps{
+		opts: sendMail.opts, db: st.db, keyring: keyring, sessions: sessions, credentials: credentials, signIn: signIn,
+		passkeys: passkeys, securityLog: securityLog, hasher: hasher, queue: mailQueue,
+	}, h, log)
 	if err != nil {
 		return nil, err
 	}
@@ -773,7 +776,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
 		reading: reading, reader: reader, feeds: feeds, sitemaps: sitemaps, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
-		search: search, addresses: addresses, mail: sendMail.opts.On, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
+		search: search, addresses: mailUC.addresses, resets: mailUC.resets, mail: sendMail.opts.On, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -897,9 +900,11 @@ type accountUseCases struct {
 	sitemaps    *app.Sitemaps
 	unlocks     *app.Unlocks
 	search      *app.Search
-	// addresses keeps each account's email address, and mail is whether
-	// the site sends mail, as addresses was made with.
+	// addresses keeps each account's email address, resets resets a
+	// password by a mailed link, and mail is whether the site sends mail,
+	// as both were made with.
 	addresses *app.Addresses
+	resets    *app.Resets
 	mail      bool
 	// mode is the site's mode, and started when Pisati started.
 	mode    coresite.Mode
@@ -999,7 +1004,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
-		Search: uc.search, Addresses: uc.addresses, Mail: uc.mail,
+		Search: uc.search, Addresses: uc.addresses, Resets: uc.resets, Mail: uc.mail,
 	})
 	if err != nil {
 		return nil, err
@@ -1026,7 +1031,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 
 // accountLimiters returns the site's own limiters, each made with its
 // presets, reading the time from clock: the sign-in's of its 5 minutes'
-// and its day's; the invites form's, of the new-account limiter's values,
+// and its day's; the reset form's; the invites form's, of the new-account limiter's values,
 // its own; the previews', the share links', the pad's saves', the
 // tries at a password blog's password and the searches'; and the
 // federation's: the inboxes', by address and by the signing server's
@@ -1041,6 +1046,10 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 		return web.Limiters{}, err
 	}
 	setup, err := httpx.NewLimiter(httpx.SetupLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	reset, err := httpx.NewLimiter(httpx.ResetLimiterOptions(), clock)
 	if err != nil {
 		return web.Limiters{}, err
 	}
@@ -1091,7 +1100,7 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 		return web.Limiters{}, err
 	}
 	return web.Limiters{
-		SignIn: signIn, NewAccount: newAccount, Setup: setup, Invites: invites, Preview: preview, Share: share,
+		SignIn: signIn, NewAccount: newAccount, Setup: setup, Reset: reset, Invites: invites, Preview: preview, Share: share,
 		Autosave: autosave, Unlock: unlock, Search: search,
 		Inbox: inbox, InboxHost: inboxHost, Documents: documents, WebFinger: finger, Follow: follow,
 	}, nil

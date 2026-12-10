@@ -47,6 +47,9 @@ type signInView struct {
 	// noPassword is whether the operator turned password sign-in off, so
 	// that the page has no password's form.
 	noPassword bool
+	// forgot is whether the password's form links to the page that asks
+	// for a password reset link, as it does while the site sends mail.
+	forgot bool
 }
 
 // codeView is what a second step's page shows: the next its form
@@ -123,6 +126,7 @@ func (s *Site) showSignIn(w http.ResponseWriter, r *http.Request, status int, v 
 	}
 	v.signUp = site.SignUpOpen(s.mode, set.Signup) != account.SignupClosed
 	v.provider, v.noPassword = s.oidc.Name(), !s.ways.Passwords.Allows()
+	v.forgot = s.mail && !v.noPassword
 	l := msg.English
 	if v.passkeys = s.passkeys.Offered(); v.passkeys {
 		flow, _ := flowToken(r, s.flows)

@@ -1395,3 +1395,27 @@ func (english) reported() string {
 	return "Thank you. The change is undone and every session is signed out. Sign in again, and check your " +
 		"account's security page."
 }
+
+func (english) forgotLink() string     { return "Forgot your password?" }
+func (english) resetTitle() string     { return "Reset your password" }
+func (english) resetLabel() string     { return "Username or email address" }
+func (english) resetButton() string    { return "Send me a link" }
+func (english) resetFormTitle() string { return "Choose a new password" }
+func (english) resetSent() string {
+	return "If an account matches and has a confirmed email address, we've sent a link to it. It works for 30 minutes."
+}
+func (english) resetNoMail() string        { return "No email? An admin can reset your sign-in." }
+func (english) resetPasswordLabel() string { return "New password" }
+func (english) resetCodeLabel() string     { return "Code from your app, or a recovery code" }
+func (english) resetPasskeyHint() string   { return "Then confirm with one of your passkeys." }
+func (english) resetPasskeyNoScript() string {
+	return "Confirming with a passkey needs JavaScript. Turn it on, or ask an admin to reset your sign-in."
+}
+func (english) resetSave() string { return "Save new password" }
+func (english) resetDone() string {
+	return "Your password is changed and every session is signed out. Sign in with your new password."
+}
+func (english) resetWrong() string { return "That code or passkey was not right. Try again." }
+func (english) resetTooMany(seconds int, f plural.Form) string {
+	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
+}

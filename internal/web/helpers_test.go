@@ -104,6 +104,7 @@ type pisati struct {
 	// addresses keeps the accounts' email addresses, and mailKeys are the
 	// keys their lookups are made under, while options turned mail on.
 	addresses *app.Addresses
+	resets    *app.Resets
 	mailKeys  app.MailKeys
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
@@ -421,7 +422,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search, Addresses: p.addresses, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
+		Search: p.search, Addresses: p.addresses, Resets: p.resets, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -442,6 +443,9 @@ func (p *pisati) newAddresses(t testing.TB, o options, securityLog *app.Security
 		if p.addresses, err = app.NewAddresses(app.AddressesDeps{Store: o.store}); err != nil {
 			t.Fatalf("NewAddresses: %v", err)
 		}
+		if p.resets, err = app.NewResets(app.ResetsDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewResets: %v", err)
+		}
 		return
 	}
 	if p.mailKeys, err = app.LoadMailKeys(t.Context(), o.store, p.keys, rand.Reader); err != nil {
@@ -456,6 +460,12 @@ func (p *pisati) newAddresses(t testing.TB, o options, securityLog *app.Security
 		Keyring: p.keys, Keys: p.mailKeys, Mail: queue, Clock: o.clock, Rand: rand.Reader, Logger: log,
 	}); err != nil {
 		t.Fatalf("NewAddresses: %v", err)
+	}
+	if p.resets, err = app.NewResets(app.ResetsDeps{
+		MailOn: true, Store: o.store, Sessions: p.sessions, Credentials: p.creds, SignIn: p.steps, Passkeys: p.passkeys,
+		Log: securityLog, Hasher: newCheapVerifier(t), Keys: p.mailKeys, Mail: queue, Clock: o.clock,
+	}); err != nil {
+		t.Fatalf("NewResets: %v", err)
 	}
 }
 
@@ -520,6 +530,7 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		SignIn:     signIn,
 		NewAccount: made(httpx.NewAccountLimiterOptions()),
 		Setup:      made(httpx.SetupLimiterOptions()),
+		Reset:      made(httpx.ResetLimiterOptions()),
 		Invites:    made(httpx.NewAccountLimiterOptions()),
 		Preview:    made(httpx.PreviewLimiterOptions()),
 		Share:      made(httpx.ShareLimiterOptions()),

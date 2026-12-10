@@ -2128,3 +2128,54 @@ func ReportButton(l Lang) string { return l.text().reportButton() }
 
 // Reported says the change is undone, and what to do next.
 func Reported(l Lang) string { return l.text().reported() }
+
+// ForgotLink is the sign-in page's link to the page that asks for a
+// password reset link.
+func ForgotLink(l Lang) string { return l.text().forgotLink() }
+
+// ResetTitle heads the page that asks for a password reset link.
+func ResetTitle(l Lang) string { return l.text().resetTitle() }
+
+// ResetLabel labels the field that names the account to reset.
+func ResetLabel(l Lang) string { return l.text().resetLabel() }
+
+// ResetButton is the button that asks for a reset link.
+func ResetButton(l Lang) string { return l.text().resetButton() }
+
+// ResetSent is the answer to every request for a reset link, whatever it
+// names.
+func ResetSent(l Lang) string { return l.text().resetSent() }
+
+// ResetNoMail says where to turn without a confirmed address.
+func ResetNoMail(l Lang) string { return l.text().resetNoMail() }
+
+// ResetFormTitle heads the page of a reset link.
+func ResetFormTitle(l Lang) string { return l.text().resetFormTitle() }
+
+// ResetPasswordLabel labels the new password's field.
+func ResetPasswordLabel(l Lang) string { return l.text().resetPasswordLabel() }
+
+// ResetCodeLabel labels the field of the second factor's code.
+func ResetCodeLabel(l Lang) string { return l.text().resetCodeLabel() }
+
+// ResetPasskeyHint asks for one of the account's passkeys after the new
+// password.
+func ResetPasskeyHint(l Lang) string { return l.text().resetPasskeyHint() }
+
+// ResetPasskeyNoScript says a reset with a passkey needs JavaScript, and
+// what to do without it.
+func ResetPasskeyNoScript(l Lang) string { return l.text().resetPasskeyNoScript() }
+
+// ResetSave is the button that sets the new password.
+func ResetSave(l Lang) string { return l.text().resetSave() }
+
+// ResetDone says the password is changed and every session signed out.
+func ResetDone(l Lang) string { return l.text().resetDone() }
+
+// ResetWrong says the code or passkey given was not right.
+func ResetWrong(l Lang) string { return l.text().resetWrong() }
+
+// ResetTooMany says how many seconds to wait after too many tries.
+func ResetTooMany(l Lang, seconds int) string {
+	return l.text().resetTooMany(seconds, l.form(seconds))
+}

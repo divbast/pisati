@@ -203,6 +203,9 @@ type Site struct {
 	// sign-up page's and an invite's; and inviteLimit the form's that
 	// makes an invite.
 	reports, signInLimit, setupLimit, newAccountLimit, inviteLimit httpx.Middleware
+	// resetLimit is the limiter of the form that asks for a password reset
+	// link.
+	resetLimit httpx.Middleware
 	// previewLimit is the limiter of the writer's previews, shareLimit
 	// that of the views of share links, and autosaveLimit that of the
 	// pad's saves as the writer types; unlockLimit that of the tries at a
@@ -255,9 +258,10 @@ type Site struct {
 	posts       *app.Posts
 	shares      *app.Shares
 	unlocks     *app.Unlocks
-	// addresses keeps the account's email address, and mail is whether
-	// the site sends mail.
+	// addresses keeps the account's email address, resets resets a
+	// password by a mailed link, and mail is whether the site sends mail.
 	addresses *app.Addresses
+	resets    *app.Resets
 	mail      bool
 	// maths are the files a page showing maths loads.
 	maths *mathsAssets
@@ -316,6 +320,9 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	if d.Limiters.Setup == nil {
 		missing("Limiters.Setup", "the limiter of the setup page")
+	}
+	if d.Limiters.Reset == nil {
+		missing("Limiters.Reset", "the limiter of the form that asks for a password reset link")
 	}
 	if d.Limiters.Invites == nil {
 		missing("Limiters.Invites", "the limiter of the form that makes an invite")
@@ -448,6 +455,12 @@ func NewSite(d Deps) (*Site, error) {
 		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Addresses was made with MailOn %t, "+
 			"which is a bug in Pisati", d.Mail, d.Addresses.MailOn()))
 	}
+	if d.Resets.Made() != nil {
+		missing("Resets", "Resets that app.NewResets made")
+	} else if d.Resets.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Resets was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Resets.MailOn()))
+	}
 	if d.Mode.String() == "" {
 		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
 			"in Pisati", d.Mode))
@@ -470,12 +483,13 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, addresses: d.Addresses, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, addresses: d.Addresses, resets: d.Resets, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
 	s.setupLimit, s.newAccountLimit = d.Limiters.Setup.Middleware(d.IP, s), d.Limiters.NewAccount.Middleware(d.IP, s)
+	s.resetLimit = d.Limiters.Reset.Middleware(d.IP, s)
 	s.inviteLimit = d.Limiters.Invites.Middleware(d.IP, s)
 	s.previewLimit, s.shareLimit = d.Limiters.Preview.Middleware(d.IP, s), d.Limiters.Share.Middleware(d.IP, s)
 	s.autosaveLimit = d.Limiters.Autosave.Middleware(d.IP, s)
@@ -640,6 +654,21 @@ func (s *Site) routes(mux *http.ServeMux) {
 		s.Route(mux, "POST "+accountEmailRemovePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 			s.signInLimit(storeNothing(http.HandlerFunc(s.removeEmail))))
 	}
+	// The page that asks for a password reset link is there only while
+	// the site sends mail; its form passes a limiter of its own. A reset
+	// link's page is anyone's, as the link is all its visitor has, and is
+	// there with mail off too, saying the link no longer works; Route hides
+	// its token. Its posts, the passkey's options and the form that checks
+	// the second factor, pass the sign-in's limiter, as a sign-in's code
+	// does.
+	if s.mail {
+		s.Route(mux, "GET "+resetPath, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.resetPage))
+		s.Route(mux, "POST "+resetPath, &Public{}, httpx.Isolated, httpx.FormLimit,
+			s.resetLimit(storeNothing(http.HandlerFunc(s.resetPost))))
+	}
+	s.Route(mux, "GET "+resetPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.resetLinkPage))
+	s.Route(mux, "POST "+resetPattern, &Public{}, httpx.Isolated, httpx.PasskeyLimit,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.resetLinkPost))))
 	s.Route(mux, "GET "+emailConfirmPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.emailConfirmPage))
 	s.Route(mux, "POST "+emailConfirmPattern, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.emailConfirmPost))
 	s.Route(mux, "GET "+emailReportPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.emailReportPage))

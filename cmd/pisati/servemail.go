@@ -89,22 +89,61 @@ func (m serveMail) and(first func(*river.Workers) error) func(*river.Workers) er
 	}
 }
 
-// newAddresses returns the use case of each account's email address. With
-// mail on, as opts say, it loads the keys an address's lookup is made under, made on
-// the first start that sends mail; with mail off it needs none, and the
-// use case offers no page.
-func newAddresses(ctx context.Context, opts app.MailOptions, db *store.Store, keyring *crypto.Keyring, sessions *app.Sessions,
-	signIn *app.SignIn, passkeys *app.Passkeys, securityLog *app.SecurityLog, queue app.MailQueue, h Host, log *slog.Logger,
-) (*app.Addresses, error) {
-	if !opts.On {
-		return app.NewAddresses(app.AddressesDeps{Store: db})
+// mailUses are the use cases of the mail an account receives: its email
+// address, and the reset of its password by a mailed link.
+type mailUses struct {
+	addresses *app.Addresses
+	resets    *app.Resets
+}
+
+// mailDeps are what newMailUses makes the mail's use cases from.
+type mailDeps struct {
+	opts        app.MailOptions
+	db          *store.Store
+	keyring     *crypto.Keyring
+	sessions    *app.Sessions
+	credentials *app.Credentials
+	signIn      *app.SignIn
+	passkeys    *app.Passkeys
+	securityLog *app.SecurityLog
+	hasher      *app.Hasher
+	queue       app.MailQueue
+}
+
+// newMailUses returns the use cases of each account's email address and
+// of its password's reset by a mailed link. With mail on, as d's opts
+// say, it loads the keys an address's lookup is made under, made on the
+// first start that sends mail; with mail off it needs none, and neither
+// use case offers a page.
+func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mailUses, error) {
+	if !d.opts.On {
+		addresses, err := app.NewAddresses(app.AddressesDeps{Store: d.db})
+		if err != nil {
+			return mailUses{}, err
+		}
+		resets, err := app.NewResets(app.ResetsDeps{Store: d.db})
+		if err != nil {
+			return mailUses{}, err
+		}
+		return mailUses{addresses: addresses, resets: resets}, nil
 	}
-	keys, err := app.LoadMailKeys(ctx, db, keyring, h.Rand)
+	keys, err := app.LoadMailKeys(ctx, d.db, d.keyring, h.Rand)
 	if err != nil {
-		return nil, err
+		return mailUses{}, err
 	}
-	return app.NewAddresses(app.AddressesDeps{
-		MailOn: true, Store: db, Sessions: sessions, SignIn: signIn, Passkeys: passkeys, Log: securityLog,
-		Keyring: keyring, Keys: keys, Mail: queue, Clock: h.Clock, Rand: h.Rand, Logger: log,
+	addresses, err := app.NewAddresses(app.AddressesDeps{
+		MailOn: true, Store: d.db, Sessions: d.sessions, SignIn: d.signIn, Passkeys: d.passkeys, Log: d.securityLog,
+		Keyring: d.keyring, Keys: keys, Mail: d.queue, Clock: h.Clock, Rand: h.Rand, Logger: log,
 	})
+	if err != nil {
+		return mailUses{}, err
+	}
+	resets, err := app.NewResets(app.ResetsDeps{
+		MailOn: true, Store: d.db, Sessions: d.sessions, Credentials: d.credentials, SignIn: d.signIn,
+		Passkeys: d.passkeys, Log: d.securityLog, Hasher: d.hasher, Keys: keys, Mail: d.queue, Clock: h.Clock,
+	})
+	if err != nil {
+		return mailUses{}, err
+	}
+	return mailUses{addresses: addresses, resets: resets}, nil
 }

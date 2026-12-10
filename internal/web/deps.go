@@ -55,6 +55,9 @@ import (
 //     and the pages of its links; Mail is whether the site sends mail, as
 //     Addresses was made with: while it does not, no page offers a form
 //     that mails, and the links' pages say the link no longer works;
+//     Resets resets a password by a mailed link, through the reset page,
+//     which the sign-in page links to, and the page of its link, made
+//     with the same Mail;
 //   - Mode is the site's mode, config.Site.Mode: in single mode the one
 //     blog's addresses start at the site's root;
 //   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
@@ -107,6 +110,7 @@ type Deps struct {
 	Unlocks     *app.Unlocks
 	Search      *app.Search
 	Addresses   *app.Addresses
+	Resets      *app.Resets
 	Mail        bool
 	Mode        site.Mode
 	OIDC        *app.OIDC
@@ -130,7 +134,9 @@ type Deps struct {
 // minutes and by the day; NewAccount,
 // with httpx.NewAccountLimiterOptions, the forms that make an account,
 // the sign-up page's and an invite's, which share it;
-// Setup, with httpx.SetupLimiterOptions, the setup page; and Invites, with
+// Setup, with httpx.SetupLimiterOptions, the setup page; Reset, with
+// httpx.ResetLimiterOptions, the form that asks for a password reset
+// link; and Invites, with
 // httpx.NewAccountLimiterOptions too, but a Limiter of its own, the form
 // that makes an invite; Preview, with httpx.PreviewLimiterOptions, the
 // writer's previews; Share, with httpx.ShareLimiterOptions, the views
@@ -152,6 +158,6 @@ type Deps struct {
 // blog from another server, by the reader's address, beside the page
 // limiter. Each is required.
 type Limiters struct {
-	SignIn, NewAccount, Setup, Invites, Preview, Share, Autosave, Unlock, Search *httpx.Limiter
-	Inbox, InboxHost, Documents, WebFinger, Follow                               *httpx.Limiter
+	SignIn, NewAccount, Setup, Reset, Invites, Preview, Share, Autosave, Unlock, Search *httpx.Limiter
+	Inbox, InboxHost, Documents, WebFinger, Follow                                      *httpx.Limiter
 }

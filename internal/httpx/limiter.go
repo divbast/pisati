@@ -52,7 +52,7 @@ const maxRate = Rate(time.Second) / networkFactor
 // any field outside its range, the zero LimiterOptions included.
 // PageLimiterOptions, CSPReportLimiterOptions, SignInLimiterOptions,
 // SignInDailyLimiterOptions, NewAccountLimiterOptions,
-// SetupLimiterOptions, AutosaveLimiterOptions, PreviewLimiterOptions,
+// SetupLimiterOptions, ResetLimiterOptions, AutosaveLimiterOptions, PreviewLimiterOptions,
 // ShareLimiterOptions, UnlockLimiterOptions, SearchLimiterOptions,
 // InboxLimiterOptions, InboxHostLimiterOptions, DocumentLimiterOptions,
 // WebFingerLimiterOptions, FollowLimiterOptions and FollowHostLimiterOptions return the values
@@ -163,6 +163,15 @@ func SearchLimiterOptions() LimiterOptions {
 // minute in bursts of up to 5, in up to 65,536 buckets, each forgotten
 // after 10 minutes unused.
 func SetupLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1.0 / 60, Burst: 5, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// ResetLimiterOptions returns the LimiterOptions Pisati limits the form
+// that asks for a password reset link with, by the visitor's address,
+// beside the page limiter, as a person resets rarely: a request a minute,
+// in bursts of up to 5, in up to 65,536 buckets, each forgotten after 10
+// minutes unused.
+func ResetLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 1.0 / 60, Burst: 5, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
 }
 
