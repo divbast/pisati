@@ -4,7 +4,8 @@
 /*
  * The parts pages share, by their semantic classes: the skip link, the
  * header, and the theme switch in it; the QR code and the key of an
- * authenticator app's set-up; and the comparison of a post's version.
+ * authenticator app's set-up; the comparison of a post's version; and
+ * the table of a blog's subscribers.
  */
 @layer components {
   /*
@@ -126,6 +127,15 @@
 
     .comparison ins {
       text-decoration-line: underline;
+    }
+
+    /*
+     * A blog's subscribers: a long address breaks across lines, so the
+     * table fits a phone's screen and nothing scrolls sideways. Only the
+     * address breaks anywhere: the dates and buttons break between words.
+     */
+    .subscribers th[scope="row"] {
+      overflow-wrap: anywhere;
     }
   }
 }

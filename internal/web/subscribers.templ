@@ -23,7 +23,7 @@ templ subscribersContent(l msg.Lang, count int, v subscribersView) {
 	} else {
 		<p>{ v.count }</p>
 		<p><a href={ templ.SafeURL(v.export) }>{ msg.SubscribersExport(l) }</a></p>
-		<table>
+		<table class="subscribers">
 			<thead>
 				<tr>
 					<th scope="col">{ msg.SubscriberColumn(l) }</th>

@@ -13,7 +13,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { signedInWriter } from "./blogs.ts";
 import { expect, test, themeCookie } from "./fixtures.ts";
 import { elsewhere, enrolled, phrase } from "./journeys.ts";
-import { expectEveryLook, reload, startLight } from "./looks.ts";
+import { expectEveryLook, phone, reload, startLight } from "./looks.ts";
 import { confirmAddress, turnNewsletterOn } from "./mailjourneys.ts";
 import type { Mail } from "./mailbox.ts";
 import { clickAndLoad } from "./navigation.ts";
@@ -126,6 +126,16 @@ test("the newsletter's settings and its subscribers", async ({
   await expect(page.getByRole("rowheader", { name: "mina" })).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "reader@example.org" })).toBeVisible();
   await expectEveryLook(page, "subscribers", { retheme: reload });
+  // At a phone's width the table fits the screen, a long address broken
+  // across lines, so that nothing scrolls sideways.
+  const size = page.viewportSize();
+  await page.setViewportSize(phone);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    phone.width,
+  );
+  if (size !== null) {
+    await page.setViewportSize(size);
+  }
 
   await clickAndLoad(page, page.getByRole("button", { name: "Remove reader@example.org" }));
   await expect(page.getByRole("status")).toHaveText(
