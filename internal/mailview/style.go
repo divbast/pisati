@@ -33,17 +33,22 @@ const (
 const textElements = "h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,td,th,caption"
 
 // stylesheet returns the stylesheet of an HTML message in p's colours:
-// rules for go-premailer to inline, then one prefers-color-scheme block
-// with the dark colours, which premailer leaves in the head, every
-// declaration made !important, so it wins over the inlined light ones.
-// Every rule is one a mail client keeps inline: no pseudo-class, no
-// universal selector and no other at-rule, which premailer would leave
-// in the head too.
+// rules for douceur's inliner to inline, then one prefers-color-scheme
+// block with the dark colours, which the inliner leaves in the head,
+// every declaration !important, so it wins over the inlined light ones.
+// Every other rule is one the inliner inlines: no pseudo-class or
+// pseudo-element and no other at-rule, which it would leave in the head
+// too. No rule sets text-align, vertical-align, float or a background on
+// anything but the body, which the inliner would copy into an attribute
+// of the element.
 func stylesheet(p mail.Palette) string {
 	var b strings.Builder
 	l, d := p.Light, p.Dark
 	rule := func(selector string, declarations ...string) {
 		b.WriteString(selector + "{" + strings.Join(declarations, ";") + "}\n")
+	}
+	dark := func(selector string, declarations ...string) {
+		rule(selector, strings.Join(declarations, " !important;")+" !important")
 	}
 	rule("html", "color-scheme:light dark")
 	rule("body", "margin:0", "padding:0", "background-color:"+l.Canvas, "color:"+l.Text, "font-family:"+fontSans)
@@ -60,20 +65,20 @@ func stylesheet(p mail.Palette) string {
 		"font-size:14px", "line-height:1.45", "white-space:pre-wrap", "word-wrap:break-word")
 	rule("code", "font-family:"+fontMono, "font-size:0.9em")
 	rule("pre code", "font-size:inherit")
-	rule("td,th", "padding:4px 8px", "border-bottom:1px solid "+l.Rule, "text-align:start")
+	rule("td,th", "padding:4px 8px", "border-bottom:1px solid "+l.Rule)
 	rule("hr", "border:0", "border-top:1px solid "+l.Rule, "margin:24px 0")
 	rule("img", "max-width:100%", "height:auto")
 	rule("footer p", "font-size:14px", "color:"+l.Muted)
 	b.WriteString(codeLight)
 	b.WriteString("@media (prefers-color-scheme: dark){\n")
-	rule("body", "background-color:"+d.Canvas, "color:"+d.Text)
-	rule(textElements, "color:"+d.Text)
-	rule("a", "color:"+d.Accent)
-	rule("blockquote", "border-left-color:"+d.Rule)
-	rule("pre", "border-color:"+d.Rule)
-	rule("td,th", "border-bottom-color:"+d.Rule)
-	rule("hr", "border-top-color:"+d.Rule)
-	rule("footer p", "color:"+d.Muted)
+	dark("body", "background-color:"+d.Canvas, "color:"+d.Text)
+	dark(textElements, "color:"+d.Text)
+	dark("a", "color:"+d.Accent)
+	dark("blockquote", "border-left-color:"+d.Rule)
+	dark("pre", "border-color:"+d.Rule)
+	dark("td,th", "border-bottom-color:"+d.Rule)
+	dark("hr", "border-top-color:"+d.Rule)
+	dark("footer p", "color:"+d.Muted)
 	b.WriteString(codeDark)
 	b.WriteString("}\n")
 	return b.String()

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -403,7 +404,7 @@ func checkInlined(t *testing.T, s string) {
 		t.Fatalf("the message has %d style elements, want the head's one", len(styles))
 	}
 	css := strings.TrimSpace(text(styles[0]))
-	if !strings.HasPrefix(css, "@media (prefers-color-scheme: dark){") || !strings.HasSuffix(css, "}") ||
+	if !regexp.MustCompile(`^@media \(prefers-color-scheme: dark\)\s*\{`).MatchString(css) || !strings.HasSuffix(css, "}") ||
 		strings.Count(css, "@media") != 1 {
 		t.Errorf("the head's style is not one prefers-color-scheme block:\n%s", css)
 	}
@@ -493,10 +494,10 @@ func TestNewsletterHTMLIsInlined(t *testing.T) {
 	}
 	p := s.For(unsubURL)
 	checkInlined(t, p.HTML)
-	if !strings.Contains(p.HTML, `<span class="kd" style="color:#cf222e">func</span>`) {
+	if !strings.Contains(p.HTML, `<span class="kd" style="color: #cf222e;">func</span>`) {
 		t.Error("the keyword func does not carry github's colour inline")
 	}
-	if !strings.Contains(p.HTML, ".chroma .kd {\ncolor: #ff7b72 !important\n}") {
+	if !regexp.MustCompile(`\.chroma \.kd \{\s*color: #ff7b72 !important;\s*\}`).MatchString(p.HTML) {
 		t.Error("the head's block does not give the keyword github-dark's colour")
 	}
 	pal := palette(t)

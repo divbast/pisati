@@ -176,9 +176,10 @@ func GenerateMail() (lightCSS, darkCSS []byte, err error) {
 // hex, since a mail client knows neither oklch() nor light-dark(). The
 // light one holds light's colours, and each weight, slant and underline,
 // which hold in both schemes, for a mail client to inline into each
-// span. The dark one holds dark's colours alone, for the block a mail
-// client reads when it asks for the dark scheme. It returns the errors
-// CSS returns.
+// span. The dark one holds dark's colours alone, each !important, for
+// the block a mail client reads when it asks for the dark scheme, which
+// must win over the light colours inlined into each span. It returns
+// the errors CSS returns.
 func MailCSS(light, dark *chroma.Style) (lightCSS, darkCSS []byte, err error) {
 	rs, err := rules(light, dark)
 	if err != nil {
@@ -195,11 +196,11 @@ func MailCSS(light, dark *chroma.Style) (lightCSS, darkCSS []byte, err error) {
 				lightColour = builtinPseudoLightHex
 			}
 			ls = append(ls, "color: "+lightColour)
-			ds = append(ds, "color: "+r.colour.dark.String())
+			ds = append(ds, "color: "+r.colour.dark.String()+" !important")
 		}
 		if r.background != nil {
 			ls = append(ls, "background-color: "+r.background.light.String())
-			ds = append(ds, "background-color: "+r.background.dark.String())
+			ds = append(ds, "background-color: "+r.background.dark.String()+" !important")
 		}
 		ls = append(ls, r.flags()...)
 		selector := ".chroma"

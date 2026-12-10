@@ -8,21 +8,17 @@ import (
 	"strings"
 
 	"github.com/a-h/templ"
-	"github.com/vanng822/go-premailer/premailer"
+	"github.com/aymerick/douceur/inliner"
 )
 
 // render writes an HTML message, p's layout around content, then has
-// go-premailer inline its stylesheet into each element it styles; what
-// premailer cannot inline, the dark block, it leaves in the head.
+// douceur's inliner inline its stylesheet into each element it styles;
+// what the inliner cannot inline, the dark block, it leaves in the head.
 // Writing to a string does no I/O, so the context is one of its own.
 func render(p page, content templ.Component) (string, error) {
 	var b strings.Builder
 	if err := layout(p).Render(templ.WithChildren(context.Background(), content), &b); err != nil {
 		return "", err
 	}
-	pm, err := premailer.NewPremailerFromString(b.String(), premailer.NewOptions(premailer.WithCssToAttributes(false)))
-	if err != nil {
-		return "", err
-	}
-	return pm.Transform()
+	return inliner.Inline(b.String())
 }

@@ -6,222 +6,222 @@
 
 /* The colours of highlighted code in HTML mail, in the dark scheme, as web/css/code.css gives them. */
 .chroma {
-  color: #e6edf3;
-  background-color: #0d1117;
+  color: #e6edf3 !important;
+  background-color: #0d1117 !important;
 }
 .chroma .err {
-  color: #f85149;
-  background-color: #0d1117;
+  color: #f85149 !important;
+  background-color: #0d1117 !important;
 }
 .chroma .k {
-  color: #ff7b72;
+  color: #ff7b72 !important;
 }
 .chroma .kc {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .kd {
-  color: #ff7b72;
+  color: #ff7b72 !important;
 }
 .chroma .kn {
-  color: #ff7b72;
+  color: #ff7b72 !important;
 }
 .chroma .kp {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .kr {
-  color: #ff7b72;
+  color: #ff7b72 !important;
 }
 .chroma .kt {
-  color: #ff7b72;
+  color: #ff7b72 !important;
 }
 .chroma .na {
-  color: #f0883e;
+  color: #f0883e !important;
 }
 .chroma .nc {
-  color: #f0883e;
+  color: #f0883e !important;
 }
 .chroma .no {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .nd {
-  color: #d2a8ff;
+  color: #d2a8ff !important;
 }
 .chroma .ni {
-  color: #ffa657;
+  color: #ffa657 !important;
 }
 .chroma .ne {
-  color: #f0883e;
+  color: #f0883e !important;
 }
 .chroma .nl {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .nn {
-  color: #ff7b72;
+  color: #ff7b72 !important;
 }
 .chroma .nx {
-  color: #e6edf3;
+  color: #e6edf3 !important;
 }
 .chroma .py {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .nt {
-  color: #7ee787;
+  color: #7ee787 !important;
 }
 .chroma .nb {
-  color: #e6edf3;
+  color: #e6edf3 !important;
 }
 .chroma .bp {
-  color: #e6edf3;
+  color: #e6edf3 !important;
 }
 .chroma .nv {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .vc {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .vg {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .vi {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .vm {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .nf {
-  color: #d2a8ff;
+  color: #d2a8ff !important;
 }
 .chroma .fm {
-  color: #d2a8ff;
+  color: #d2a8ff !important;
 }
 .chroma .l {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .ld {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .s {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .sa {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .sb {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .sc {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .dl {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .sd {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .s2 {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .se {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .sh {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .si {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .sx {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .sr {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .s1 {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .ss {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .m {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .mb {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .mf {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .mh {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .mi {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .il {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .mo {
-  color: #a5d6ff;
+  color: #a5d6ff !important;
 }
 .chroma .o {
-  color: #ff7b72;
+  color: #ff7b72 !important;
 }
 .chroma .ow {
-  color: #ff7b72;
+  color: #ff7b72 !important;
 }
 .chroma .or {
-  color: #ff7b72;
+  color: #ff7b72 !important;
 }
 .chroma .p {
-  color: #e6edf3;
+  color: #e6edf3 !important;
 }
 .chroma .c {
-  color: #8b949e;
+  color: #8b949e !important;
 }
 .chroma .ch {
-  color: #8b949e;
+  color: #8b949e !important;
 }
 .chroma .cm {
-  color: #8b949e;
+  color: #8b949e !important;
 }
 .chroma .c1 {
-  color: #8b949e;
+  color: #8b949e !important;
 }
 .chroma .cs {
-  color: #8b949e;
+  color: #8b949e !important;
 }
 .chroma .cp {
-  color: #8b949e;
+  color: #8b949e !important;
 }
 .chroma .cpf {
-  color: #8b949e;
+  color: #8b949e !important;
 }
 .chroma .gd {
-  color: #ffa198;
-  background-color: #490202;
+  color: #ffa198 !important;
+  background-color: #490202 !important;
 }
 .chroma .ge {
-  color: #e6edf3;
+  color: #e6edf3 !important;
 }
 .chroma .gr {
-  color: #ffa198;
+  color: #ffa198 !important;
 }
 .chroma .gh {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .gi {
-  color: #56d364;
-  background-color: #0f5323;
+  color: #56d364 !important;
+  background-color: #0f5323 !important;
 }
 .chroma .go {
-  color: #8b949e;
+  color: #8b949e !important;
 }
 .chroma .gp {
-  color: #8b949e;
+  color: #8b949e !important;
 }
 .chroma .gu {
-  color: #79c0ff;
+  color: #79c0ff !important;
 }
 .chroma .gt {
-  color: #ff7b72;
+  color: #ff7b72 !important;
 }

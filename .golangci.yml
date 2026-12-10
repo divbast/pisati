@@ -492,10 +492,7 @@ linters:
             # relay: exactly these two packages
             - github.com/wneessen/go-mail$ # the message, its parts and header fields, and the client that dials, starts TLS and signs in
             - github.com/wneessen/go-mail/smtp$ # the SMTP session beneath: its extensions, for SMTPUTF8, and the sign-in mechanism the relay owns
-            # HTML mail, written by internal/mailview: exactly these two
-            # packages; goquery, vanng822/css and inbucket/html2text beneath
-            # go-premailer are its own, never imported here
-            - github.com/vanng822/go-premailer/premailer$ # inlines the mail's stylesheet into each element it styles, as mail clients that drop a head's style need
+            - github.com/aymerick/douceur/inliner$ # inlines the mail's stylesheet into each element it styles, as mail clients that drop a head's style need; goquery and cascadia beneath it are its own, never imported here
             - github.com/k3a/html2text$ # writes the text part of an HTML message from its HTML
           deny:
             - pkg: log$

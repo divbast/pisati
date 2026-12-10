@@ -9,7 +9,7 @@
 //
 // HTML mail is one column on the system's fonts, in the blog's colours
 // for the light scheme and the dark one, with every style inlined into
-// the element it styles, by go-premailer, but the block a mail client
+// the element it styles, by douceur's inliner, but the block a mail client
 // reads when it asks for the dark scheme, which stays in the head. Its
 // text part is made from the HTML by k3a/html2text, each link kept as
 // its text and its address. Every text part is laid out as format=flowed

@@ -250,10 +250,15 @@ func TestGenerateMailCSS(t *testing.T) {
 		t.Errorf("the light mail stylesheet has rules for\n%v\nwant the page's\n%v", got, pageSelectors)
 	}
 	for selector, decls := range darkRules {
-		for property := range decls {
+		for property, value := range decls {
 			if !strings.HasSuffix(property, "color") {
 				t.Errorf("the dark mail stylesheet sets %s on %s, not a colour", property, selector)
 			}
+			v, ok := strings.CutSuffix(value, " !important")
+			if !ok {
+				t.Errorf("the dark mail stylesheet's %s on %s is %q, not !important", property, selector, value)
+			}
+			decls[property] = v
 		}
 		if lightRules[selector] == nil {
 			t.Errorf("the dark mail stylesheet has a rule for %s, which the light one lacks", selector)
