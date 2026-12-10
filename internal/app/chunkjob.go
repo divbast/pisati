@@ -77,6 +77,13 @@ type ChunkDeps struct {
 // that settles a mailing's last recipient ends the mailing in its final
 // state. With mail off a chunk sends nothing, and snoozes until mail is
 // on again or its cut-off.
+//
+// The chunk of an admin message sends each account left in it the one
+// message the mailing stored, to the account's confirmed address as it is
+// now, as account mail, with no unsubscribe link, when the account is
+// still active (mail.Receives); one that is not any more, or whose address
+// the relay refuses for good, is counted dropped, with no refusal day to
+// count it on.
 type ChunkWorker struct {
 	river.WorkerDefaults[ChunkArgs]
 
@@ -121,6 +128,7 @@ type chunkRun struct {
 	m       storedb.Mailing
 	snap    Snapshot
 	blog    storedb.Blog
+	site    string
 	replyTo mailkit.Address
 	conn    RelayConn
 	// left is how many recipients the run leaves for a later one, and
@@ -247,9 +255,15 @@ func (r *chunkRun) after(ctx context.Context) error {
 }
 
 // prepare reads, through q, what every message of the run shares: the
-// mailing's snapshot, its blog and the blog's confirmed reply-to address.
+// mailing's snapshot, and for a newsletter its blog and the blog's
+// confirmed reply-to address, for an admin message the site's name.
 func (r *chunkRun) prepare(ctx context.Context, q *storedb.Queries) error {
 	r.snap = Snapshot{Subject: r.m.Subject.String, HTML: string(r.m.Html), Text: string(r.m.Text), Placeholder: r.m.Placeholder.String}
+	if r.m.Kind == mailingKindAdmin {
+		set, err := siteSettingsIn(ctx, q)
+		r.site = set.Name.String()
+		return err
+	}
 	b, err := q.BlogByID(ctx, r.m.BlogID.Int64)
 	if err != nil {
 		return fmt.Errorf("a newsletter's blog cannot be read from the database: %w", err)
@@ -281,7 +295,9 @@ type to struct {
 // it. It returns an error only for what ends the run: the database
 // failing, ctx ending, or errPastCutoff, with row left unsent.
 func (r *chunkRun) one(ctx context.Context, row storedb.ChunkRecipientsRow) error {
-	w := r.w
+	if r.m.Kind == mailingKindAdmin {
+		return r.oneAccount(ctx, row)
+	}
 	if !row.SubscriberID.Valid {
 		r.errs = append(r.errs, fmt.Errorf("a newsletter's recipient names no subscriber, %s", bug))
 		return r.drop(ctx, row, 0)
@@ -305,6 +321,44 @@ func (r *chunkRun) one(ctx context.Context, row storedb.ChunkRecipientsRow) erro
 	if err != nil {
 		return err
 	}
+	return r.deliver(ctx, row, msg, rcpt)
+}
+
+// oneAccount is one for a recipient of an admin message: an account, which
+// receives it only while it is active with a confirmed address, as when
+// the message was queued. A refusal of its address settles it dropped:
+// there is no subscriber to count a refusal day on.
+func (r *chunkRun) oneAccount(ctx context.Context, row storedb.ChunkRecipientsRow) error {
+	if !row.UserID.Valid {
+		r.errs = append(r.errs, fmt.Errorf("an admin message's recipient names no account, %s", bug))
+		return r.drop(ctx, row, 0)
+	}
+	addr, ok, err := r.accountAddress(ctx, row.UserID.Int64)
+	if _, bad := errors.AsType[unbuildable](err); bad {
+		r.errs = append(r.errs, err)
+		return r.drop(ctx, row, 0)
+	}
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return r.drop(ctx, row, 0)
+	}
+	msg, err := r.adminMessage(addr)
+	if _, bad := errors.AsType[unbuildable](err); bad {
+		r.errs = append(r.errs, err)
+		return r.drop(ctx, row, 0)
+	}
+	if err != nil {
+		return err
+	}
+	return r.deliver(ctx, row, msg, to{addr: addr})
+}
+
+// deliver sends msg to t, opening the run's connection when it has none,
+// takes the pacer's budget, and settles row by the relay's answer.
+func (r *chunkRun) deliver(ctx context.Context, row storedb.ChunkRecipientsRow, msg relay.Message, rcpt to) error {
+	w := r.w
 	if r.conn == nil {
 		c, err := w.d.Relay.Open(ctx)
 		if ctx.Err() != nil {
@@ -331,7 +385,7 @@ func (r *chunkRun) one(ctx context.Context, row storedb.ChunkRecipientsRow) erro
 		return ctx.Err()
 	}
 	if errors.Is(sendErr, relay.ErrMessage) {
-		r.errs = append(r.errs, fmt.Errorf("a newsletter could not be written, %s: %w", bug, sendErr))
+		r.errs = append(r.errs, fmt.Errorf("a mailing's message could not be written, %s: %w", bug, sendErr))
 		return r.drop(ctx, row, 0)
 	}
 	switch outcomeOf(sendErr).(type) {
@@ -350,6 +404,53 @@ func (r *chunkRun) one(ctx context.Context, row storedb.ChunkRecipientsRow) erro
 	default:
 		return fmt.Errorf("a send came to an outcome mail does not name, %s", bug)
 	}
+}
+
+// accountAddress returns the confirmed address of the account id, and
+// true, when an admin message goes to it now; or false when it is gone,
+// not active, or has none.
+func (r *chunkRun) accountAddress(ctx context.Context, id int64) (mailkit.Address, bool, error) {
+	q := r.w.d.Store.Queries()
+	acc, ok, err := mailAccount(ctx, q, id)
+	if err != nil || !ok || !receivesAdmin(acc.state) {
+		return mailkit.Address{}, false, err
+	}
+	a, err := q.AccountAddress(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return mailkit.Address{}, false, nil
+	}
+	if err != nil {
+		return mailkit.Address{}, false, fmt.Errorf("an account's address cannot be read from the database: %w", err)
+	}
+	plain, err := r.w.d.Keys.Open(a.Address, AccountAddressField().Assoc(id))
+	if err != nil {
+		return mailkit.Address{}, false, unbuildablef("an address in the database cannot be opened: %w", err)
+	}
+	addr, err := mailkit.ParseAddress(string(plain))
+	clear(plain)
+	if err != nil {
+		return mailkit.Address{}, false, unbuildablef("an address in the database is not one, %s: %w", bug, err)
+	}
+	return addr, true, nil
+}
+
+// adminMessage returns the admin message to addr: from the site, marked as
+// automatic, with the text the mailing stored, already laid out, and no
+// unsubscribe link.
+func (r *chunkRun) adminMessage(addr mailkit.Address) (relay.Message, error) {
+	w := r.w
+	e, err := mail.AccountEnvelope(mail.Sender{Name: r.site, Address: w.d.Mail.Sender}, addr, mail.KindAdminMessage)
+	if err != nil {
+		return relay.Message{}, unbuildablef("an admin message has no envelope, %s: %w", bug, err)
+	}
+	var id [16]byte
+	if _, err := io.ReadFull(w.d.Rand, id[:]); err != nil {
+		return relay.Message{}, fmt.Errorf("the random bytes of a Message-ID cannot be read: %w", err)
+	}
+	return relay.Message{
+		Envelope: e, Subject: r.snap.Subject, Date: w.d.Clock().UTC(),
+		MessageID: mailkit.MessageID(id, w.d.Mail.Base.Hostname()), Flowed: r.snap.Text,
+	}, nil
 }
 
 // recipient returns the subscriber id as its message goes to it, and
@@ -448,11 +549,14 @@ func (r *chunkRun) settle(ctx context.Context, row storedb.ChunkRecipientsRow,
 }
 
 // accepted settles row, which the relay accepted: counted sent, with its
-// subscriber's refusal days set back to none.
+// subscriber's, if it has one, refusal days set back to none.
 func (r *chunkRun) accepted(ctx context.Context, row storedb.ChunkRecipientsRow, t to) error {
 	return r.settle(ctx, row, func(q *storedb.Queries) error {
 		if err := q.AddMailingSent(ctx, storedb.AddMailingSentParams{ID: r.m.ID, N: 1}); err != nil {
 			return fmt.Errorf("a mailing's messages sent cannot be counted in the database: %w", err)
+		}
+		if t.subscriber.ID == 0 {
+			return nil
 		}
 		if _, err := q.SetSubscriberRefusals(ctx, storedb.SetSubscriberRefusalsParams{ID: t.subscriber.ID}); err != nil {
 			return fmt.Errorf("a subscriber's refusal days cannot be stored in the database: %w", err)
@@ -463,9 +567,13 @@ func (r *chunkRun) accepted(ctx context.Context, row storedb.ChunkRecipientsRow,
 
 // refused settles row, which the relay refused for good: counted
 // refused, with one more refusal day for its subscriber, who is deleted,
-// and logged, at the last.
+// and logged, at the last. An account's row is counted dropped instead.
 func (r *chunkRun) refused(ctx context.Context, row storedb.ChunkRecipientsRow, t to) error {
 	w := r.w
+	if t.subscriber.ID == 0 {
+		// An account has no subscriber row to count a refusal day on.
+		return r.drop(ctx, row, 0)
+	}
 	removed := false
 	err := r.settle(ctx, row, func(q *storedb.Queries) error {
 		if err := q.AddMailingRefused(ctx, storedb.AddMailingRefusedParams{ID: r.m.ID, N: 1}); err != nil {

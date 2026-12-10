@@ -49,6 +49,10 @@ func newsletterCutoff(due int64) int64 {
 // sweep then never counts dropped a recipient whose message went.
 const cutoffGrace = 5 * time.Minute
 
+// mailingKindAdmin is the kind of a mailing's row that is an admin
+// message, as the database spells it.
+const mailingKindAdmin = "admin"
+
 // NewsletterChunk is how many recipients one chunk of a mailing holds:
 // one connection to the relay, about a minute at the default rate.
 const NewsletterChunk = 50
@@ -75,11 +79,14 @@ const (
 	subscriberRemovedMsg = "a subscriber was removed after refusals on 3 different days"
 )
 
-// MailingArgs are the arguments of the job that takes a newsletter's
-// snapshot when its hold ends, on the bulk mail queue: the mailing, by
-// its row's ID. It is queued once while one of it waits.
+// MailingArgs are the arguments of the job that takes a mailing's
+// snapshot when it is due, on the bulk mail queue: the mailing, by its
+// row's ID; and, for an admin message to one account, that account, by its
+// row's ID, 0 for every account that receives it. It is queued once while
+// one of it waits.
 type MailingArgs struct {
 	Mailing int64 `json:"mailing"`
+	Account int64 `json:"account,omitempty"`
 }
 
 // Kind returns mailing, the kind River runs MailingWorker for.
@@ -232,16 +239,19 @@ func dropIn(ctx context.Context, q *storedb.Queries, m int64, n int64, reason ma
 }
 
 // mailingEnd is how a mailing ended, for the operator's log: the public
-// ID of its post, its state and its reason. The zero mailingEnd is a
+// ID of its post, or that it was an admin message, its state and its
+// reason. The zero mailingEnd is a
 // mailing that has not ended.
 type mailingEnd struct {
 	post   string
+	admin  bool
 	state  mailingState
 	reason mail.DropReason
 }
 
 // endMailing ends, through q, the mailing m at now in state, for reason,
 // and returns how it ended; the zero mailingEnd when it had ended before.
+// An admin message's text is deleted with it, whichever way it ends.
 func endMailing(ctx context.Context, q *storedb.Queries, m storedb.Mailing, state mailingState,
 	reason mail.DropReason, now time.Time,
 ) (mailingEnd, error) {
@@ -255,6 +265,12 @@ func endMailing(ctx context.Context, q *storedb.Queries, m storedb.Mailing, stat
 		return mailingEnd{}, nil
 	}
 	end := mailingEnd{state: state, reason: reason}
+	if m.MessageID.Valid {
+		if err := q.ClearAdminMessage(ctx, m.MessageID.Int64); err != nil {
+			return mailingEnd{}, fmt.Errorf("an admin message's text cannot be deleted from the database: %w", err)
+		}
+		end.admin = true
+	}
 	if m.PostID.Valid {
 		p, err := q.NewsletterPost(ctx, m.PostID.Int64)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -339,8 +355,12 @@ func (on mailSwitch) cut() mail.DropReason {
 }
 
 // logEnd tells log of a newsletter that ended without going to everyone:
-// one that ended dropped or partly.
+// one that ended dropped or partly. An admin message is told of when it
+// is queued alone.
 func logEnd(ctx context.Context, log *slog.Logger, end mailingEnd) {
+	if end.admin {
+		return
+	}
 	if end.state == mailingDropped || end.state == mailingPartly {
 		log.InfoContext(ctx, newsletterNotSentMsg, "post", end.post, "reason", end.reason.String())
 	}

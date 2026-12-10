@@ -8,12 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/mailkit"
 	"github.com/divbast/pisati/internal/relay"
 	"github.com/divbast/pisati/internal/telemetry"
@@ -22,7 +25,97 @@ import (
 
 // mailCmd is pisati mail.
 type mailCmd struct {
-	Test mailTestCmd `cmd:"" help:"Send a test message to address through the relay the smtp section names. Print each step as it passes; when one fails, print why, and exit 1. It needs no database, so pisati serve can keep running."`
+	Test  mailTestCmd  `cmd:"" help:"Send a test message to address through the relay the smtp section names. Print each step as it passes; when one fails, print why, and exit 1. It needs no database, so pisati serve can keep running."`
+	Users mailUsersCmd `cmd:"" help:"Send a service message to every active account with a confirmed email address, or to one account with --to. Service messages only: a notice the accounts need, never marketing. The text comes from --file, or from standard input. pisati serve sends it in the background, so it must run, and can keep running."`
+}
+
+// mailUsersCmd is pisati mail users.
+type mailUsersCmd struct {
+	Subject string `required:"" help:"The message's subject: 1 to 200 characters."`
+	To      string `help:"Send the message to this account alone, when it is active and has a confirmed email address."`
+	File    string `help:"Read the message's text from this file: UTF-8, at most 64 KiB. Without it, the text comes from standard input."`
+}
+
+// The lines pisati mail users answers with, besides mailOff's.
+const (
+	mailUsersSent = "%d account(s) with a confirmed address will get the message. It goes out in the background " +
+		"while pisati serve runs.\n"
+	mailUsersSubject = "nothing was sent: the subject must be 1 to 200 characters of text, and not only spaces"
+	mailUsersText    = "nothing was sent: the text must be UTF-8, at most 64 KiB, and not only spaces"
+)
+
+// Run queues the message c describes: the text read from c's file or from
+// standard input, with c's subject, to every account that receives it or
+// to the one c names. It prints how many accounts will get it, or, when
+// it queues nothing, one line that says why. Mail off is refused before
+// the database is opened, and a database no serve has used, as the other
+// commands that queue jobs refuse it. It needs no running serve: pisati
+// serve sends the message once it runs.
+func (c mailUsersCmd) Run(ctx context.Context, h Host) error {
+	return untilHalt(h, func() (err error) {
+		cfg, _, err := loadConfig(ctx, h)
+		if err != nil {
+			return err
+		}
+		if !cfg.SMTP.On() {
+			return errors.New(mailOff)
+		}
+		to := app.ToEveryAccount()
+		if c.To != "" {
+			u, err := parseUsernameArg(c.To)
+			if err != nil {
+				return err
+			}
+			to = app.ToAccount(u)
+		}
+		st, err := openAccounts(ctx, h, queuesMail)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			err = errors.Join(err, st.db.Close())
+		}()
+		text, err := c.text(h)
+		if err != nil {
+			return err
+		}
+		n, err := st.admin.Queue(ctx, app.ActorOperatorCLI, c.Subject, text, to)
+		switch {
+		case errors.Is(err, app.ErrAdminSubject):
+			return errors.New(mailUsersSubject)
+		case errors.Is(err, app.ErrAdminBody):
+			return errors.New(mailUsersText)
+		case errors.Is(err, app.ErrAdminNoRecipient):
+			return fmt.Errorf("nothing was sent: %s has no confirmed email address, or is not active", c.To)
+		case err != nil:
+			return err
+		}
+		_, err = fmt.Fprintf(h.Stdout, mailUsersSent, n)
+		return err
+	})
+}
+
+// text returns the message's text: what c's file holds, or, with none, what
+// standard input gives, as far as the message may hold, and one byte more,
+// so that Queue can tell it is too long.
+func (c mailUsersCmd) text(h Host) ([]byte, error) {
+	in := h.Stdin
+	if c.File != "" {
+		f, err := os.Open(c.File)
+		if err != nil {
+			return nil, explain.New(err, "nothing was sent: Pisati cannot read the file %s: %s", c.File, reason(err))
+		}
+		defer f.Close() //nolint:errcheck // a file opened to read: closing it can change nothing read
+		in = f
+	}
+	if in == nil {
+		return nil, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(in, app.AdminBodyMax+1))
+	if err != nil {
+		return nil, explain.New(err, "nothing was sent: Pisati cannot read the text: %s", reason(err))
+	}
+	return b, nil
 }
 
 // mailTestCmd is pisati mail test.

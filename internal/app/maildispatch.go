@@ -123,6 +123,10 @@ type MailText interface {
 	// f, from v, written once for every subscriber, with a placeholder
 	// made from v's Unique where each one's unsubscribe link goes.
 	Newsletter(f mail.Format, v NewsletterMail) (Snapshot, error)
+	// Admin returns the message the site's admins send to its accounts,
+	// from the site's name, the admin's subject and text: the text laid
+	// out as format=flowed already, and ending with its own footer.
+	Admin(site, subject, text string) (MailParts, error)
 }
 
 // DispatchDeps is what NewDispatchWorker builds a DispatchWorker from,

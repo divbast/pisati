@@ -105,7 +105,7 @@ func (w *MailingWorker) Work(ctx context.Context, job *river.Job[MailingArgs]) e
 	var end mailingEnd
 	err := w.d.Store.InSQLTx(ctx, func(tx *sql.Tx, q *storedb.Queries) error {
 		var err error
-		end, err = w.take(ctx, tx, q, job.Args.Mailing)
+		end, err = w.take(ctx, tx, q, job.Args.Mailing, job.Args.Account)
 		return err
 	})
 	if err != nil {
@@ -115,9 +115,9 @@ func (w *MailingWorker) Work(ctx context.Context, job *river.Job[MailingArgs]) e
 	return nil
 }
 
-// take decides, through q, in tx, the mailing id, and returns how it
-// ended, if it did.
-func (w *MailingWorker) take(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id int64) (mailingEnd, error) {
+// take decides, through q, in tx, the mailing id, to the account only when it
+// is an admin message to one, and returns how it ended, if it did.
+func (w *MailingWorker) take(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id, only int64) (mailingEnd, error) {
 	m, err := q.Mailing(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return mailingEnd{}, nil
@@ -127,6 +127,9 @@ func (w *MailingWorker) take(ctx context.Context, tx *sql.Tx, q *storedb.Queries
 	}
 	if m.State != string(mailingWaiting) {
 		return mailingEnd{}, nil
+	}
+	if m.Kind == mailingKindAdmin {
+		return w.takeAdmin(ctx, tx, q, m, only)
 	}
 	if m.Kind != mail.KindNewsletter.String() || !m.PostID.Valid {
 		return mailingEnd{}, fmt.Errorf("the mailing job was given a mailing of kind %q, which it does not send, %s", m.Kind, bug)
@@ -231,4 +234,81 @@ func nullBytes(s string) []byte {
 		return nil
 	}
 	return []byte(s)
+}
+
+// takeAdmin takes, through q, in tx, the snapshot of the admin message
+// mailing m, to the account only when it is not 0, else to every account
+// that receives one, and returns how it ended, if it did. A mailing past
+// its cut-off, or with mail off, ends dropped. Otherwise its message is
+// written once, by the text (MailText.Admin), with the site's name as it
+// is now, and stored on the mailing; each account that receives it now
+// becomes a recipient, in chunks of NewsletterChunk, each with a chunk
+// job; one with no recipient ends at once.
+func (w *MailingWorker) takeAdmin(ctx context.Context, tx *sql.Tx, q *storedb.Queries, m storedb.Mailing, only int64,
+) (mailingEnd, error) {
+	now := w.d.Clock()
+	if now.UnixMilli() >= adminCutoff(m.DueAt) {
+		return endMailing(ctx, q, m, mailingDropped, mailSwitch(w.d.Mail.On).cut(), now)
+	}
+	if !w.d.Mail.On {
+		return endMailing(ctx, q, m, mailingDropped, mail.DropMailOff, now)
+	}
+	if !m.MessageID.Valid {
+		return mailingEnd{}, fmt.Errorf("an admin message's mailing names no message, %s", bug)
+	}
+	msg, err := q.AdminMessage(ctx, m.MessageID.Int64)
+	if err != nil {
+		return mailingEnd{}, fmt.Errorf("an admin message cannot be read from the database: %w", err)
+	}
+	if len(msg.Body) == 0 {
+		return mailingEnd{}, fmt.Errorf("an admin message's text is gone before its mailing started, %s", bug)
+	}
+	set, err := siteSettingsIn(ctx, q)
+	if err != nil {
+		return mailingEnd{}, err
+	}
+	parts, err := w.d.Text.Admin(set.Name.String(), msg.Subject, string(msg.Body))
+	if err != nil {
+		return mailingEnd{}, fmt.Errorf("the admin message of mailing %s cannot be built, %s: %w", m.PublicID, bug, err)
+	}
+	var stored int64
+	add := func(id int64) error {
+		if err := q.InsertMailingRecipient(ctx, storedb.InsertMailingRecipientParams{
+			MailingID: m.ID, Chunk: stored / NewsletterChunk, UserID: sql.NullInt64{Int64: id, Valid: true},
+		}); err != nil {
+			return fmt.Errorf("an admin message's recipient cannot be stored in the database: %w", err)
+		}
+		stored++
+		return nil
+	}
+	if only != 0 {
+		ok, err := adminReaches(ctx, q, only)
+		if err != nil {
+			return mailingEnd{}, err
+		}
+		if ok {
+			err = add(only)
+		}
+		if err != nil {
+			return mailingEnd{}, err
+		}
+	} else if err := eachAdminRecipient(ctx, q, add); err != nil {
+		return mailingEnd{}, err
+	}
+	n, err := q.StartMailing(ctx, storedb.StartMailingParams{
+		Subject: sql.NullString{String: parts.Subject, Valid: true}, Text: []byte(parts.Flowed), Total: stored,
+		CutoffAt: adminCutoff(m.DueAt), ID: m.ID,
+	})
+	if err != nil {
+		return mailingEnd{}, fmt.Errorf("an admin message's snapshot cannot be stored in the database: %w", err)
+	}
+	if n != 1 {
+		return mailingEnd{}, fmt.Errorf("an admin message waiting could not be started, %s", bug)
+	}
+	for c := range (stored + NewsletterChunk - 1) / NewsletterChunk {
+		if _, err := w.d.Jobs.InsertTx(ctx, tx, ChunkArgs{Mailing: m.ID, Chunk: int(c)}); err != nil {
+			return mailingEnd{}, err
+		}
+	}
+	return endIfSettled(ctx, q, m.ID, now)
 }

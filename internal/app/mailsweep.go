@@ -70,7 +70,7 @@ func NewMailSweeps(d MailSweepsDeps) (*MailSweeps, error) {
 // Sweeps returns each of mail's sweeps, named for the log: the reset
 // links that ended, the subscriptions and the blogs' reply-to addresses
 // never confirmed in time, the address changes past their report links,
-// the mail windows a day past their last request, and the newsletters
+// the mail windows a day past their last request, and the mailings
 // left unfinished past their cut-off, as when River gave up their jobs;
 // then, with mail
 // on, the queueing of the job that sends account mail when a message is
@@ -99,7 +99,7 @@ func (m *MailSweeps) Sweeps() []Sweep {
 				before := now - windowKept.Milliseconds()
 				return q.SweepMailWindows(ctx, storedb.SweepMailWindowsParams{Before: before, Batch: rowBatch})
 			})},
-		{What: "newsletters past their cut-off", Run: m.endPastCutoff},
+		{What: "mailings past their cut-off", Run: m.endPastCutoff},
 	}
 	if m.on {
 		return append(sweeps, Sweep{What: "account mail that is due", Run: m.queueDispatchIfDue})
@@ -140,22 +140,22 @@ func (m *MailSweeps) queueDispatchIfDue(ctx context.Context) (int, error) {
 	return 0, queueDispatch(ctx, m.store, m.jobs)
 }
 
-// endPastCutoff ends each newsletter not yet ended that is cutoffGrace
-// past its cut-off, in a transaction of its own, as its chunk does at its
-// cut-off: its recipients left are deleted, counted dropped for
-// mailSwitch.cut, and it ends in its final state, logged when not everyone got
-// it; one that never started ends dropped for mailSwitch.cut. It returns how
-// many recipients it deleted.
+// endPastCutoff ends each mailing, a newsletter or an admin message, not
+// yet ended that is cutoffGrace past its cut-off, in a transaction of its
+// own, as its chunk does at its cut-off: its recipients left are deleted,
+// counted dropped for mailSwitch.cut, and it ends in its final state,
+// logged when not everyone got a newsletter; one that never started ends
+// dropped for mailSwitch.cut. It returns how many recipients it deleted.
 func (m *MailSweeps) endPastCutoff(ctx context.Context) (int, error) {
 	now := m.clock()
 	deleted := 0
 	for {
 		by := now.Add(-cutoffGrace)
-		ids, err := m.store.Queries().NewslettersPastCutoff(ctx, storedb.NewslettersPastCutoffParams{
+		ids, err := m.store.Queries().MailingsPastCutoff(ctx, storedb.MailingsPastCutoffParams{
 			By: by.UnixMilli(), DueBy: by.Add(-NewsletterLife).UnixMilli(), Batch: rowBatch,
 		})
 		if err != nil {
-			return deleted, fmt.Errorf("the newsletters past their cut-off cannot be read from the database: %w", err)
+			return deleted, fmt.Errorf("the mailings past their cut-off cannot be read from the database: %w", err)
 		}
 		for _, id := range ids {
 			var end mailingEnd

@@ -51,3 +51,11 @@ func (t Texts) Newsletter(f mail.Format, v app.NewsletterMail) (app.Snapshot, er
 	})
 	return app.Snapshot(s), err
 }
+
+// Admin returns the message the site's admins send to its accounts, from
+// the site's name, the admin's subject and text, as Admin writes it in
+// t's Lang.
+func (t Texts) Admin(site, subject, text string) (app.MailParts, error) {
+	p, err := Admin(t.Lang, site, subject, text)
+	return app.MailParts(p), err
+}

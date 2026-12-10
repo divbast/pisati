@@ -104,6 +104,9 @@ type accountsState struct {
 	// jobs queues the jobs a command's change causes, for a command that
 	// may queue one (withQueueingAccounts); nil for any other.
 	jobs app.Jobs
+	// admin queues the messages the operator sends to the accounts, for
+	// a command that needs it (queuesMail); nil for any other.
+	admin *app.AdminMail
 	// base is the site's base URL, which a one-time link is at.
 	base config.BaseURL
 	// log is the operator's log, on stderr, as log.format and log.level
@@ -138,6 +141,9 @@ const (
 	// key's rotation, an account's deletion, or a change of the hosts
 	// posts may embed from.
 	queuesJobs
+	// queuesMail is a command that queues the jobs of mail alone, and
+	// needs the secrets serve makes: pisati mail users.
+	queuesMail
 )
 
 // withAccounts reads the configuration, opens the database in the state
@@ -286,6 +292,12 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	// real workers, those that send activities among them: the renderer
 	// compiles Temml, once.
 	var queue app.Jobs
+	if need == queuesMail {
+		var err error
+		if queue, err = newMailJobs(db, keyring, cfg, h, log); err != nil {
+			return nil, err
+		}
+	}
 	if need == queuesJobs {
 		renderer, err := newRenderer(db, h.Clock, log, cfg.Site.Mode)
 		if err != nil {
@@ -344,8 +356,17 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
+	var admin *app.AdminMail
+	if need == queuesMail {
+		admin, err = app.NewAdminMail(app.AdminMailDeps{
+			On: mailOn, Store: db, Jobs: queue, Clock: h.Clock, Rand: h.Rand, Log: log,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &accountsState{
-		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, fed: fed, jobs: queue,
+		db: db, admin: admin, accounts: accounts, settings: settings, signups: signups, invites: invites, fed: fed, jobs: queue,
 		base: cfg.Server.BaseURL, log: log, mode: cfg.Site.Mode, modeFrom: cfg.Site.ModeFrom, mail: mailLine(cfg.SMTP),
 	}, nil
 }

@@ -29,6 +29,7 @@ import (
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/jobs"
+	"github.com/divbast/pisati/internal/mailview"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/throttle"
@@ -49,6 +50,9 @@ type Host struct {
 	// Rand is the random source, crypto/rand's Reader. It must be safe for
 	// concurrent use.
 	Rand io.Reader
+	// Stdin gives a command the text it reads when it is given no file,
+	// as pisati mail users does. Nil is an empty input.
+	Stdin io.Reader
 	// Stdout takes a command's result, and serve's log. Stderr takes the
 	// other commands' logs, and the errors that end a command.
 	Stdout, Stderr io.Writer
@@ -86,7 +90,7 @@ type cli struct {
 	Signup     signupCmd     `cmd:"" help:"List the applications waiting for approval, and approve or decline them. pisati serve can keep running."`
 	Settings   settingsCmd   `cmd:"" help:"Show or change the site's settings: who may sign up, and who may make invites. pisati serve can keep running."`
 	Federation federationCmd `cmd:"" help:"Look after federation: block and allow servers, list them, show how federation stands, and give a blog or the site a new key. pisati serve can keep running."`
-	Mail       mailCmd       `cmd:"" help:"Check that Pisati can send mail through the relay the smtp section names."`
+	Mail       mailCmd       `cmd:"" help:"Check that Pisati can send mail through the relay the smtp section names, and send service messages to the accounts."`
 	Health     healthCmd     `cmd:"" help:"Send GET /healthz to the running pisati serve, on server.internal_listen. Print nothing and exit 0 when it answers 200, which means that it runs and its database answers. Otherwise print why, and exit 1."`
 	Version    versionCmd    `cmd:"" help:"Print the version of Pisati."`
 }
@@ -734,6 +738,31 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, b
 	opts := jobs.DefaultOptions()
 	opts.Drain = drain
 	return jobs.New(jobs.Deps{Store: db, Workers: workers, Clock: h.Clock, Rand: h.Rand, Log: log, Options: opts})
+}
+
+// newMailJobs returns the jobs Client of the database db for a command that
+// queues the jobs of mail alone, with the one worker whose kind it
+// queues, the mailing's, as serve builds it with mail on: a Client queues
+// only the kinds it has a worker for. It is never run.
+func newMailJobs(db *store.Store, keyring *crypto.Keyring, cfg config.Config, h Host, log *slog.Logger) (*jobs.Client, error) {
+	host, on := cfg.SMTP.Host.Get()
+	if !on {
+		return nil, explain.New(nil, "%s", mailOff)
+	}
+	opts := app.MailOptions{
+		On: true, Sender: cfg.SMTP.Sender, Base: cfg.Server.BaseURL, RelayHost: host, RelayPort: cfg.SMTP.Port,
+		Rate: cfg.SMTP.Rate,
+	}
+	mailing, err := app.NewMailingWorker(app.MailingDeps{
+		Store: db, Text: mailview.Texts{}, Mail: opts, Mode: cfg.Site.Mode, Jobs: jobs.Running{}, Clock: h.Clock,
+		Rand: h.Rand, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return newJobs(db, keyring, nil, cfg.Server.BaseURL, true, h, log, func(w *river.Workers) error {
+		return river.AddWorkerSafely(w, mailing)
+	})
 }
 
 // addPostWorkers registers with workers the workers of the jobs a post's

@@ -123,13 +123,13 @@ UPDATE mailing_recipients SET tries = tries + 1 WHERE id = ?;
 -- mailing_id, and returns how many it deleted.
 DELETE FROM mailing_recipients WHERE mailing_id = ?;
 
--- name: NewslettersPastCutoff :many
--- NewslettersPastCutoff returns the IDs of up to batch of the newsletters
--- not yet ended whose cut-off is at or before by, the earliest first: of
--- one still waiting, whose cutoff_at may be no later than its due time,
--- only when it was due at or before due_by too.
+-- name: MailingsPastCutoff :many
+-- MailingsPastCutoff returns the IDs of up to batch of the mailings, of
+-- either kind, not yet ended whose cut-off is at or before by, the
+-- earliest first: of one still waiting, whose cutoff_at may be no later
+-- than its due time, only when it was due at or before due_by too.
 SELECT id FROM mailings
-WHERE finished_at IS NULL AND cutoff_at <= sqlc.arg(by) AND kind = 'newsletter'
+WHERE finished_at IS NULL AND cutoff_at <= sqlc.arg(by)
     AND (state <> 'waiting' OR due_at <= sqlc.arg(due_by))
 ORDER BY cutoff_at
 LIMIT sqlc.arg(batch);
@@ -160,6 +160,17 @@ LEFT JOIN account_addresses AS a ON a.user_id = s.user_id
 WHERE s.blog_id = sqlc.arg(blog_id) AND s.confirmed_at IS NOT NULL
     AND (s.confirmed_at, s.id) > (sqlc.arg(confirmed_at), sqlc.arg(id))
 ORDER BY s.confirmed_at, s.id
+LIMIT sqlc.arg(limit);
+
+-- name: AdminRecipientsAfter :many
+-- AdminRecipientsAfter returns up to limit of the accounts with a
+-- confirmed address whose ID is above id, the lowest first, each with its
+-- state: the accounts an admin message may go to, a batch at a time, the
+-- state left for the core's rule to judge.
+SELECT u.id, u.state FROM users AS u
+JOIN account_addresses AS a ON a.user_id = u.id
+WHERE u.id > sqlc.arg(id)
+ORDER BY u.id
 LIMIT sqlc.arg(limit);
 
 -- name: MailingRecipientsLeft :one

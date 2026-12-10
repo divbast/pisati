@@ -93,6 +93,51 @@ func (q *Queries) AdminMessage(ctx context.Context, id int64) (AdminMessageRow, 
 	return i, err
 }
 
+const adminRecipientsAfter = `-- name: AdminRecipientsAfter :many
+SELECT u.id, u.state FROM users AS u
+JOIN account_addresses AS a ON a.user_id = u.id
+WHERE u.id > ?1
+ORDER BY u.id
+LIMIT ?2
+`
+
+type AdminRecipientsAfterParams struct {
+	ID    int64
+	Limit int64
+}
+
+type AdminRecipientsAfterRow struct {
+	ID    int64
+	State string
+}
+
+// AdminRecipientsAfter returns up to limit of the accounts with a
+// confirmed address whose ID is above id, the lowest first, each with its
+// state: the accounts an admin message may go to, a batch at a time, the
+// state left for the core's rule to judge.
+func (q *Queries) AdminRecipientsAfter(ctx context.Context, arg AdminRecipientsAfterParams) ([]AdminRecipientsAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, adminRecipientsAfter, arg.ID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminRecipientsAfterRow
+	for rows.Next() {
+		var i AdminRecipientsAfterRow
+		if err := rows.Scan(&i.ID, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const chunkRecipients = `-- name: ChunkRecipients :many
 SELECT id, subscriber_id, user_id, tries FROM mailing_recipients WHERE mailing_id = ? AND chunk = ? ORDER BY id
 `
@@ -438,6 +483,47 @@ func (q *Queries) MailingRecipientsLeft(ctx context.Context, mailingID int64) (b
 	return exists, err
 }
 
+const mailingsPastCutoff = `-- name: MailingsPastCutoff :many
+SELECT id FROM mailings
+WHERE finished_at IS NULL AND cutoff_at <= ?1
+    AND (state <> 'waiting' OR due_at <= ?2)
+ORDER BY cutoff_at
+LIMIT ?3
+`
+
+type MailingsPastCutoffParams struct {
+	By    int64
+	DueBy int64
+	Batch int64
+}
+
+// MailingsPastCutoff returns the IDs of up to batch of the mailings, of
+// either kind, not yet ended whose cut-off is at or before by, the
+// earliest first: of one still waiting, whose cutoff_at may be no later
+// than its due time, only when it was due at or before due_by too.
+func (q *Queries) MailingsPastCutoff(ctx context.Context, arg MailingsPastCutoffParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, mailingsPastCutoff, arg.By, arg.DueBy, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const newsletterPost = `-- name: NewsletterPost :one
 SELECT p.id, p.public_id, p.blog_id, p.kind, p.state, p.slug, p.mail_skip, r.title, r.html, r.excerpt_html, r.lang,
     r.dir
@@ -542,47 +628,6 @@ func (q *Queries) NewsletterRecipientsAfter(ctx context.Context, arg NewsletterR
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const newslettersPastCutoff = `-- name: NewslettersPastCutoff :many
-SELECT id FROM mailings
-WHERE finished_at IS NULL AND cutoff_at <= ?1 AND kind = 'newsletter'
-    AND (state <> 'waiting' OR due_at <= ?2)
-ORDER BY cutoff_at
-LIMIT ?3
-`
-
-type NewslettersPastCutoffParams struct {
-	By    int64
-	DueBy int64
-	Batch int64
-}
-
-// NewslettersPastCutoff returns the IDs of up to batch of the newsletters
-// not yet ended whose cut-off is at or before by, the earliest first: of
-// one still waiting, whose cutoff_at may be no later than its due time,
-// only when it was due at or before due_by too.
-func (q *Queries) NewslettersPastCutoff(ctx context.Context, arg NewslettersPastCutoffParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, newslettersPastCutoff, arg.By, arg.DueBy, arg.Batch)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

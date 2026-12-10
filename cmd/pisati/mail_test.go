@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -16,8 +17,10 @@ import (
 	"testing"
 
 	"github.com/divbast/pisati/internal/config"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/relay"
 	"github.com/divbast/pisati/internal/relay/relaytest"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // mailTestUser is the account the test relays sign pisati mail test in.
@@ -300,4 +303,176 @@ func TestCheckFailureNeitherLineOnlyForNoMechanism(t *testing.T) {
 			t.Errorf("%s: checkFailure = %v; the neither line printed: want %v", name, got, c.want)
 		}
 	}
+}
+
+// withMailOn gives s an smtp section whose relay is never reached: the
+// commands that queue mail only write the database.
+func withMailOn(t *testing.T, s *site) {
+	t.Helper()
+	s.env["PISATI_SMTP_HOST"] = "relay.example"
+	s.env["PISATI_SMTP_USERNAME"] = mailTestUser
+	s.env["PISATI_SMTP_SENDER"] = "noreply@blog.example"
+	s.env["PISATI_SMTP_PASSWORD_FILE"] = writeSMTPPassword(t, smtpPasswordSeed+"\n", 0o400)
+}
+
+// runIn runs a command of s with stdin as its standard input.
+func (s *site) runIn(t *testing.T, stdin string, args ...string) result {
+	t.Helper()
+	h, stdout, stderr := s.host(args...)
+	h.Stdin = strings.NewReader(stdin)
+	ctx, cancel := context.WithTimeout(t.Context(), runWithin)
+	defer cancel()
+	code := run(ctx, h)
+	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
+}
+
+// confirmed gives the account name a confirmed address, which the
+// commands that queue mail count and never open.
+func confirmed(t *testing.T, s *site, name string) {
+	t.Helper()
+	execIn(t, s.state, `INSERT INTO account_addresses (user_id, address, lookup, confirmed_at)
+		SELECT id, x'00', randomblob(32), 1 FROM users WHERE username = ?`, name)
+}
+
+// mailUsersSite returns a migrated site with mail on and serve started once,
+// with the accounts ana, bob and cy, active with an address; dis, disabled,
+// with one; and bare, active with none.
+func mailUsersSite(t *testing.T) *site {
+	t.Helper()
+	s := newSite(t)
+	withMailOn(t, s)
+	s.mustRun(t, "migrate")
+	for _, c := range []struct {
+		name string
+		st   account.State
+		addr bool
+	}{
+		{"ana", account.StateActive, true},
+		{"bob", account.StateActive, true},
+		{"cy", account.StateActive, true},
+		{"dis", account.StateDisabled, true},
+		{"bare", account.StateActive, false},
+	} {
+		makeAccount(t, s, c.name, account.RoleUser, c.st)
+		if c.addr {
+			confirmed(t, s, c.name)
+		}
+	}
+	s.servedOnce(t)
+	return s
+}
+
+// TestMailUsersCmd: pisati mail users queues the message, reading its
+// text from standard input or a file, and says in the approved words how
+// many accounts will get it; to one account, it says the same of one; it
+// logs that it queued it, never its subject or text. Each refusal is one
+// line and queues nothing: mail off, serve not started once, an account
+// that cannot get it, a subject or text out of bounds.
+func TestMailUsersCmd(t *testing.T) {
+	testtier.Slow(t)
+	const text = "The site will be down on Sunday.\n"
+	done := func(n int) string {
+		return strconv.Itoa(n) + " account(s) with a confirmed address will get the message. It goes out in the " +
+			"background while pisati serve runs.\n"
+	}
+	queued := func(s *site) int {
+		return query(t, s.state, `SELECT count(*) FROM mailings WHERE kind = 'admin'`) +
+			query(t, s.state, `SELECT count(*) FROM admin_messages`)
+	}
+
+	t.Run("mail off", func(t *testing.T) {
+		s := newSite(t)
+		s.mustRun(t, "migrate")
+		wantRefused(t, s.runIn(t, text, "mail", "users", "--subject", "Maintenance"),
+			"pisati: nothing was sent: mail is off. Set the smtp section first.")
+	})
+	t.Run("serve first", func(t *testing.T) {
+		s := newSite(t)
+		withMailOn(t, s)
+		s.mustRun(t, "migrate")
+		before := stateFiles(t, s.state)
+		wantRefused(t, s.runIn(t, text, "mail", "users", "--subject", "Maintenance"), serveFirst)
+		wantUnchanged(t, s.state, before)
+	})
+	t.Run("everyone, from standard input", func(t *testing.T) {
+		s := mailUsersSite(t)
+		r := s.runIn(t, text, "mail", "users", "--subject", "Maintenance")
+		wantSaidLogging(t, r, done(3), logged{
+			level: "INFO", msg: "an admin message was queued",
+			fields: map[string]string{"by": "operator-cli", "recipients": "3"},
+		})
+		if strings.Contains(r.stderr, "Maintenance") || strings.Contains(r.stderr, "Sunday") {
+			t.Errorf("the log holds the subject or the text:\n%s", r.stderr)
+		}
+		if n := query(t, s.state, `SELECT count(*) FROM admin_messages WHERE subject = 'Maintenance' AND CAST(body AS TEXT) = ?`, text); n != 1 {
+			t.Errorf("%d admin messages hold the subject and text, want 1", n)
+		}
+		if n := query(t, s.state, `SELECT count(*) FROM mailings WHERE kind = 'admin' AND state = 'waiting'`); n != 1 {
+			t.Errorf("%d admin mailings wait, want 1", n)
+		}
+		if n := query(t, s.state, `SELECT count(*) FROM river_job WHERE kind = 'mailing'`); n != 1 {
+			t.Errorf("%d mailing jobs are queued, want 1", n)
+		}
+	})
+	t.Run("one account, from a file", func(t *testing.T) {
+		s := mailUsersSite(t)
+		path := filepath.Join(t.TempDir(), "message.txt")
+		writeMode(t, path, text, 0o600)
+		r := s.run(t, "mail", "users", "--subject", "Maintenance", "--to", "bob", "--file", path)
+		wantSaidLogging(t, r, done(1), logged{
+			level: "INFO", msg: "an admin message was queued",
+			fields: map[string]string{"by": "operator-cli", "recipients": "1"},
+		})
+		if n := query(t, s.state, `SELECT count(*) FROM river_job WHERE kind = 'mailing' AND instr(CAST(args AS TEXT), 'account') > 0`); n != 1 {
+			t.Errorf("%d mailing jobs name the account, want 1", n)
+		}
+	})
+	t.Run("an account that cannot get it", func(t *testing.T) {
+		s := mailUsersSite(t)
+		for _, name := range []string{"dis", "bare", "zed"} {
+			wantRefused(t, s.runIn(t, text, "mail", "users", "--subject", "Maintenance", "--to", name),
+				"pisati: nothing was sent: "+name+" has no confirmed email address, or is not active.")
+		}
+		if n := queued(s); n != 0 {
+			t.Errorf("%d rows were stored, want none", n)
+		}
+	})
+	t.Run("out of bounds", func(t *testing.T) {
+		s := mailUsersSite(t)
+		subject := "pisati: nothing was sent: the subject must be 1 to 200 characters of text, and not only spaces."
+		body := "pisati: nothing was sent: the text must be UTF-8, at most 64 KiB, and not only spaces."
+		wantRefused(t, s.runIn(t, text, "mail", "users", "--subject", ""), subject)
+		wantRefused(t, s.runIn(t, text, "mail", "users", "--subject", strings.Repeat("x", 201)), subject)
+		wantRefused(t, s.runIn(t, "", "mail", "users", "--subject", "S"), body)
+		wantRefused(t, s.runIn(t, "  \n", "mail", "users", "--subject", "S"), body)
+		wantRefused(t, s.runIn(t, strings.Repeat("a", 64<<10+1), "mail", "users", "--subject", "S"), body)
+		wantRefused(t, s.runIn(t, "bad \xff text", "mail", "users", "--subject", "S"), body)
+		r := s.runIn(t, text, "mail", "users", "--subject", "S", "--file", filepath.Join(t.TempDir(), "none.txt"))
+		if r.code != 1 || r.stdout != "" || !strings.HasPrefix(r.stderr, "pisati: nothing was sent: Pisati cannot read the file ") {
+			t.Errorf("a missing file: exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+		}
+		if n := queued(s); n != 0 {
+			t.Errorf("%d rows were stored, want none", n)
+		}
+	})
+	t.Run("the limits", func(t *testing.T) {
+		s := mailUsersSite(t)
+		r := s.runIn(t, strings.Repeat("a", 64<<10), "mail", "users", "--subject", strings.Repeat("x", 200))
+		if r.code != 0 || r.stdout != done(3) {
+			t.Errorf("at the limits: exit %d, stdout %q, stderr %q; want 0", r.code, r.stdout, r.stderr)
+		}
+	})
+	t.Run("no subject", func(t *testing.T) {
+		s := mailUsersSite(t)
+		if r := s.runIn(t, text, "mail", "users"); r.code != exitUsage || r.stdout != "" {
+			t.Errorf("exit %d, stdout %q; want %d, nothing", r.code, r.stdout, exitUsage)
+		}
+	})
+	t.Run("help", func(t *testing.T) {
+		s := newSite(t)
+		r := s.run(t, "mail", "users", "--help")
+		if r.code != 0 || !strings.Contains(r.stdout, "Service messages only") {
+			t.Errorf("help: exit %d, stdout %q; want 0 and the words Service messages only", r.code, r.stdout)
+		}
+	})
 }
