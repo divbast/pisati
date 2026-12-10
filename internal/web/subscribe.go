@@ -158,6 +158,8 @@ func (s *Site) subscribeMemberAnswer(w http.ResponseWriter, r *http.Request, b a
 // form's post, titled from heading, whose theme form comes back to the
 // page the form was on, or to home, the blog's page, when the post does
 // not say which.
+// The answer loads no script, so its theme form reloads that page and
+// the answer's words are not shown again: this is accepted.
 func (s *Site) answerPage(r *http.Request, heading, home string) page {
 	p := s.readingPage(r, heading)
 	p.next = s.returnPage(r, localPath{path: home})
