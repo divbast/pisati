@@ -121,7 +121,7 @@ func TestMigrateToAccounts(t *testing.T) {
 		if want := []string{
 			"id", "signup_mode", "invite_makers", "blogs_per_account", "default_visibility", "site_name",
 			"site_description", "reader", "chorus", "members_only", "changed_at", "federation", "federation_mode",
-			"nodeinfo_usage", "federated_mode",
+			"nodeinfo_usage", "federated_mode", "subscriptions",
 		}; !slices.Equal(columns, want) {
 			t.Errorf("site_settings has the columns %q, want %q", columns, want)
 		}
@@ -491,7 +491,8 @@ func TestCheckSchema(t *testing.T) {
 		path := dbPath(t)
 		fsys := newerMigrations(t)
 		delete(fsys, "99999_newer.sql")
-		fsys["00006_next.sql"] = migration("CREATE TABLE next (id INTEGER PRIMARY KEY) STRICT;\n")
+		// The migration after this Pisati's newest.
+		fsys[fmt.Sprintf("%05d_next.sql", newestVersion+1)] = migration("CREATE TABLE next (id INTEGER PRIMARY KEY) STRICT;\n")
 		newer := openStore(t, path, store.WithMigrations(fsys))
 		if _, _, err := migrate(t, newer, path); err != nil {
 			t.Fatal(err)
