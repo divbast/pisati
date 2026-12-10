@@ -241,18 +241,18 @@ func (p PreparedSnapshot) For(unsubscribeURL string) MailParts {
 
 // dropRank is how much a reason for drops weighs when a mailing names one
 // reason for all of them: the relay failing, or mail off, at the cut-off
-// first, the one that came first kept, then addresses the relay could not
-// take, then subscribers by address a members-only site leaves out. Any
-// other reason, and none, weighs nothing.
+// first, the one that came first kept, then the newsletter stopped while
+// it sent, as its blog, post or writer changed, or addresses the relay
+// could not take, then subscribers by address a members-only site leaves
+// out, or a site switched off while it sent. None weighs nothing.
 func dropRank(r mail.DropReason) int {
 	switch r {
 	case mail.DropRelayFailing, mail.DropMailOff:
 		return 3
-	case mail.DropNoSMTPUTF8:
+	case mail.DropNoSMTPUTF8, mail.DropBlogOff, mail.DropNotPublic, mail.DropWriterOff, mail.DropSkipped:
 		return 2
 	case mail.DropSiteOff:
 		return 1
-	case mail.DropBlogOff, mail.DropNotPublic, mail.DropWriterOff, mail.DropSkipped:
 	}
 	return 0
 }

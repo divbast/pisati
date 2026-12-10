@@ -17,12 +17,14 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/mailkit"
 	"github.com/divbast/pisati/internal/mailview"
 	"github.com/divbast/pisati/internal/relay"
 	"github.com/divbast/pisati/internal/relay/relaytest"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // stopAfter is a relay that passes each message on to its inner relay,
@@ -616,4 +618,97 @@ func TestChunkWaitsWhileMailOff(t *testing.T) {
 	if n := w.recipients(t); n != 2 {
 		t.Errorf("%d recipients wait, want both", n)
 	}
+}
+
+// TestSendingStopsWhenGateCloses: a newsletter that changes so that it
+// must not go while it sends, after its first chunk went, sends nothing
+// more: its later chunk's recipients are dropped with the reason, and it
+// ends partly, logged once. A site made members-only drops the later
+// chunk's subscribers by address for site-off and still sends to its
+// members.
+func TestSendingStopsWhenGateCloses(t *testing.T) {
+	testtier.Slow(t)
+	for _, c := range []struct {
+		name, reason string
+		during       func(t *testing.T, w *mailingWorld, post int64)
+	}{
+		{"site-off", "site-off", func(t *testing.T, w *mailingWorld, _ int64) {
+			w.exec(t, `UPDATE site_settings SET subscriptions = 0`)
+		}},
+		{"blog-off", "blog-off", func(t *testing.T, w *mailingWorld, _ int64) { w.exec(t, `UPDATE blogs SET mail_on = 0`) }},
+		{"unpublished", "not-public", func(t *testing.T, w *mailingWorld, post int64) {
+			w.exec(t, `UPDATE posts SET state = 'draft' WHERE id = ?`, post)
+			w.exec(t, `DELETE FROM revisions WHERE post_id = ?`, post)
+		}},
+		{"private", "not-public", func(t *testing.T, w *mailingWorld, _ int64) {
+			w.exec(t, `UPDATE blogs SET visibility = 'private'`)
+		}},
+		{"writer-off", "writer-off", func(t *testing.T, w *mailingWorld, _ int64) {
+			w.exec(t, `UPDATE users SET state = 'disabled' WHERE id = ?`, w.owner)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, _ := newMailingWorldAt(t)
+			w.readers(t, app.NewsletterChunk+2)
+			post := w.post(t, "Hello", "<p>A new post.</p>")
+			id := w.mailing(t, post)
+			if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+				t.Fatal(err)
+			}
+			srv, r := startTestRelay(t, relaytest.Config{}, mailRelaySeed)
+			wk := w.chunkWorker(t, r, nil)
+			if err := runChunk(t.Context(), wk, id, 0); err != nil {
+				t.Fatal(err)
+			}
+			c.during(t, w, post)
+			if err := runChunk(t.Context(), wk, id, 1); err != nil {
+				t.Fatal(err)
+			}
+			if n := len(srv.Messages()); n != app.NewsletterChunk {
+				t.Errorf("the relay took %d messages, want the first chunk's %d alone", n, app.NewsletterChunk)
+			}
+			want := mailingRow{
+				state: "partly", reason: c.reason, total: app.NewsletterChunk + 2, sent: app.NewsletterChunk, dropped: 2,
+			}
+			if got := w.row(t, id); got != want {
+				t.Errorf("the mailing is %+v, want %+v", got, want)
+			}
+			if n := w.recipients(t); n != 0 {
+				t.Errorf("%d recipients are kept, want none", n)
+			}
+			wantLogged(t, w.logs, "a newsletter was not sent", "INFO", 1, "reader-")
+		})
+	}
+
+	t.Run("members-only", func(t *testing.T) {
+		w, _ := newMailingWorldAt(t)
+		w.readers(t, app.NewsletterChunk+1)
+		w.member(t, w.user(t, "mel", account.RoleUser, account.StateActive, "mel@example.org"))
+		id := w.news(t)
+		if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+			t.Fatal(err)
+		}
+		srv, r := startTestRelay(t, relaytest.Config{}, mailRelaySeed)
+		wk := w.chunkWorker(t, r, nil)
+		if err := runChunk(t.Context(), wk, id, 0); err != nil {
+			t.Fatal(err)
+		}
+		w.exec(t, `UPDATE site_settings SET members_only = 1`)
+		if err := runChunk(t.Context(), wk, id, 1); err != nil {
+			t.Fatal(err)
+		}
+		msgs := srv.Messages()
+		if n := len(msgs); n != app.NewsletterChunk+1 || !slices.Contains(msgs[n-1].To, "mel@example.org") {
+			t.Errorf("the relay took %d messages, the last to %v; want the first chunk's and mel's", n, msgs[n-1].To)
+		}
+		want := mailingRow{
+			state: "partly", reason: "site-off", total: app.NewsletterChunk + 2, sent: app.NewsletterChunk + 1, dropped: 1,
+		}
+		if got := w.row(t, id); got != want {
+			t.Errorf("the mailing is %+v, want %+v", got, want)
+		}
+		if n := w.id(t, `SELECT count(*) FROM subscribers`); n != app.NewsletterChunk+2 {
+			t.Errorf("%d subscribers are kept, want every one", n)
+		}
+	})
 }

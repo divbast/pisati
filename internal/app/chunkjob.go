@@ -66,6 +66,15 @@ type ChunkDeps struct {
 // on. A relay that fails, to connect or to take a message, ends the run,
 // with the recipient in hand's try counted, and is logged.
 //
+// A newsletter's run asks again, before it sends, whether it still goes,
+// as at its hold's end (mail.AtHoldEnd), as its post, its blog and the
+// site are now: one that must not any more, as its post was unpublished,
+// its blog made private or its newsletter turned off, its writer turned
+// off or the site's subscriptions switched off, sends nothing more, and
+// the chunk's recipients left are dropped for that reason. On a site made
+// members-only since, its subscribers by address are dropped for site-off,
+// and its members still get it.
+//
 // The cut-off is checked again just before each message goes: past it,
 // the run sends nothing more, and drops the chunk's recipients left as at
 // its start.
@@ -137,7 +146,10 @@ type chunkRun struct {
 	// tries the most tries of any of them.
 	left, tries int64
 	fault       bool
-	errs        []error
+	// addressesOff is set when the newsletter no longer goes to the
+	// subscribers by address, as on a site made members-only since.
+	addressesOff bool
+	errs         []error
 }
 
 // Work runs one chunk job.
@@ -168,6 +180,16 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 			r.tries = max(r.tries, row.Tries)
 		}
 		return r.after(ctx)
+	}
+	if len(rows) > 0 && m.Kind != mailingKindAdmin {
+		reason, addresses, ok, err := w.gateNow(ctx, q, m)
+		if err != nil || !ok {
+			return err
+		}
+		if reason != 0 {
+			return w.dropChunk(ctx, m, job.Args.Chunk, reason)
+		}
+		r.addressesOff = !addresses
 	}
 	if len(rows) > 0 {
 		if err := r.prepare(ctx, q); err != nil {
@@ -208,13 +230,49 @@ var errPastCutoff = errors.New("the newsletter's cut-off has passed")
 // cutOff deletes the recipients left of the chunk of m, counted dropped
 // for mailSwitch.cut, and ends m once none is left.
 func (w *ChunkWorker) cutOff(ctx context.Context, m storedb.Mailing, chunk int) error {
+	return w.dropChunk(ctx, m, chunk, mailSwitch(w.d.Mail.On).cut())
+}
+
+// gateNow asks again, through q, whether the newsletter m still goes, as
+// the post, its blog and the site are now: it returns the reason it must
+// not, or 0 when it goes, then whether it goes to the subscribers by
+// address too, and true; or false when its post is gone, which takes the
+// mailing with it.
+func (w *ChunkWorker) gateNow(ctx context.Context, q *storedb.Queries, m storedb.Mailing) (mail.DropReason, bool, bool,
+	error,
+) {
+	if !m.PostID.Valid {
+		return 0, false, false, fmt.Errorf("a newsletter's mailing names no post, %s", bug)
+	}
+	f, ok, err := readNewsletterFacts(ctx, q, m.PostID.Int64)
+	if err != nil || !ok {
+		return 0, false, false, err
+	}
+	set, err := siteSettingsIn(ctx, q)
+	if err != nil {
+		return 0, false, false, err
+	}
+	g := f.gate(set, w.d.Mail.On)
+	switch d := mail.AtHoldEnd(g, f.postFacts()).(type) {
+	case mail.Drop:
+		return d.Reason, false, true, nil
+	case mail.Send:
+		return 0, mail.ReachesAddresses(g), true, nil
+	default:
+		return 0, false, false, fmt.Errorf("mail.AtHoldEnd returned a decision mail does not name, %s", bug)
+	}
+}
+
+// dropChunk deletes the recipients left of the chunk of m, counted
+// dropped for reason, and ends m once none is left.
+func (w *ChunkWorker) dropChunk(ctx context.Context, m storedb.Mailing, chunk int, reason mail.DropReason) error {
 	var end mailingEnd
 	err := w.d.Store.InTx(ctx, func(q *storedb.Queries) error {
 		n, err := q.DeleteChunkRecipients(ctx, storedb.DeleteChunkRecipientsParams{MailingID: m.ID, Chunk: int64(chunk)})
 		if err != nil {
 			return fmt.Errorf("a chunk's recipients cannot be deleted from the database: %w", err)
 		}
-		if err := dropIn(ctx, q, m.ID, n, mailSwitch(w.d.Mail.On).cut()); err != nil {
+		if err := dropIn(ctx, q, m.ID, n, reason); err != nil {
 			return err
 		}
 		end, err = endIfSettled(ctx, q, m.ID, w.d.Clock())
@@ -315,6 +373,9 @@ func (r *chunkRun) one(ctx context.Context, row storedb.ChunkRecipientsRow) erro
 	}
 	if !ok {
 		return r.drop(ctx, row, 0)
+	}
+	if r.addressesOff && !rcpt.subscriber.UserID.Valid {
+		return r.drop(ctx, row, mail.DropSiteOff)
 	}
 	msg, err := r.message(rcpt)
 	if _, bad := errors.AsType[unbuildable](err); bad {
