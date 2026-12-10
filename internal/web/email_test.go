@@ -311,3 +311,41 @@ func TestEmailPageAsksForTheFactor(t *testing.T) {
 		t.Error("no passkey form on the page posts the address with the credential")
 	}
 }
+
+// TestReportEndsALaterRequest: an address changed from A to X and
+// confirmed, then asked from X to Y; the report of the first change from
+// A's inbox leaves Y's link saying it no longer works, and A stays.
+func TestReportEndsALaterRequest(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{mail: true})
+	pia := p.account("pia", account.RoleUser)
+	p.giveAddress(pia, "a@example.org")
+	l := msg.English
+	ask := func(addr string) {
+		t.Helper()
+		if w := p.post("/account/email", url.Values{"email": {addr}}, p.signIn(pia, auth.MethodPasskey, firefoxOnMac)); w.Code != http.StatusSeeOther {
+			t.Fatalf("the request for %s: %d", addr, w.Code)
+		}
+	}
+	ask("x@example.org")
+	report := p.mailedLink(pia, "report_token", "/_/email-report/")
+	if w := p.post(p.mailedLink(pia, "confirm_token", "/_/email/"), url.Values{}); w.Code != http.StatusOK {
+		t.Fatalf("the confirmation of x: %d", w.Code)
+	}
+	ask("y@example.org")
+	later := p.mailedLink(pia, "confirm_token", "/_/email/")
+	if w := p.post(report, url.Values{}); !strings.Contains(text(parse(t, w)), msg.Reported(l)) {
+		t.Fatalf("the report: %d, %q", w.Code, text(parse(t, w)))
+	}
+	for what, w := range map[string]*httptest.ResponseRecorder{
+		"its page": p.do(request{target: later}), "its button": p.post(later, url.Values{}),
+	} {
+		if got := text(parse(t, w)); w.Code != http.StatusOK || !strings.Contains(got, msg.LinkGoneTitle(l)) {
+			t.Errorf("y's link after the report, %s: %d, %q; want the page that says it no longer works", what, w.Code, got)
+		}
+	}
+	_, doc := p.page("/account/email", http.StatusOK, p.signIn(pia, auth.MethodPasskey, firefoxOnMac))
+	if got := text(doc); !strings.Contains(got, msg.EmailCurrent(l, "a@example.org")) || strings.Contains(got, "y@example.org") {
+		t.Errorf("the email page after the report says %q, want a@example.org alone", got)
+	}
+}

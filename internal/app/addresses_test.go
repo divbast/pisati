@@ -682,6 +682,90 @@ func TestReportCancelsOrRestores(t *testing.T) {
 	})
 }
 
+// TestReportCancelsLaterPending: once a change from A to X is confirmed,
+// a later request from X to Y waits; a report of the first change from A
+// restores A and cancels the later request too, whose link then no longer
+// works, and A stays.
+func TestReportCancelsLaterPending(t *testing.T) {
+	t.Parallel()
+	w := newAddrWorld(t)
+	pia := w.providerOnly(t, "pia", account.RoleUser)
+	w.giveAddress(t, pia.ID, "a@example.org")
+	w.mustChange(t, w.fresh(t, pia), "x@example.org", nil)
+	report := w.reportLink(t, w.pendingID(t, pia.ID))
+	w.confirm(t, pia.ID)
+	w.mustChange(t, w.fresh(t, pia), "y@example.org", nil)
+	later := w.confirmLink(t, w.pendingID(t, pia.ID))
+	if ok, err := w.addrs.Report(t.Context(), report); err != nil || !ok {
+		t.Fatalf("Report = %t, %v", ok, err)
+	}
+	if _, ok, err := w.addrs.CheckConfirm(t.Context(), later); err != nil || ok {
+		t.Errorf("CheckConfirm of the later request after the report: %t, %v; want the link gone", ok, err)
+	}
+	if _, ok, err := w.addrs.Confirm(t.Context(), later); err != nil || ok {
+		t.Errorf("Confirm of the later request after the report: %t, %v; want the link gone", ok, err)
+	}
+	if v := w.shown(t, w.fresh(t, pia)); v.Current != "a@example.org" || v.Pending != "" {
+		t.Errorf("after the report the page shows %+v, want a@example.org alone", v)
+	}
+}
+
+// TestRemoveCancelsPending: removing the address cancels a request that
+// waits, a taken address's included, whose link then no longer works.
+func TestRemoveCancelsPending(t *testing.T) {
+	t.Parallel()
+	w := newAddrWorld(t)
+	pia := w.providerOnly(t, "pia", account.RoleUser)
+	olga := w.providerOnly(t, "olga", account.RoleUser)
+	w.giveAddress(t, pia.ID, "a@example.org")
+	w.giveAddress(t, olga.ID, "olga@example.org")
+	for _, addr := range []string{"x@example.org", "olga@example.org"} {
+		w.mustChange(t, w.fresh(t, pia), addr, nil)
+		link := w.confirmLink(t, w.pendingID(t, pia.ID))
+		if err := w.addrs.Remove(t.Context(), w.fresh(t, pia), nil, app.DeviceCookie{}); err != nil {
+			t.Fatalf("Remove: %v", err)
+		}
+		if n := w.count(t, `SELECT count(*) FROM address_changes WHERE user_id = ? AND confirmed_at IS NULL`, pia.ID); n != 0 {
+			t.Errorf("%s: %d changes still wait after the removal", addr, n)
+		}
+		if _, ok, err := w.addrs.Confirm(t.Context(), link); err != nil || ok {
+			t.Errorf("%s: Confirm after the removal: %t, %v; want the link gone", addr, ok, err)
+		}
+		w.giveAddress(t, pia.ID, "a@example.org")
+	}
+}
+
+// TestConfirmNeedsTheSameOldAddress: a change confirms only while the
+// account's address is still the one the change was asked from: none for
+// an add.
+func TestConfirmNeedsTheSameOldAddress(t *testing.T) {
+	t.Parallel()
+	w := newAddrWorld(t)
+	pia := w.providerOnly(t, "pia", account.RoleUser)
+	w.giveAddress(t, pia.ID, "a@example.org")
+	w.mustChange(t, w.fresh(t, pia), "x@example.org", nil)
+	moved := w.confirmLink(t, w.pendingID(t, pia.ID))
+	exec(t, w.s, `DELETE FROM account_addresses WHERE user_id = ?`, pia.ID)
+	w.giveAddress(t, pia.ID, "b@example.org")
+	if _, ok, err := w.addrs.CheckConfirm(t.Context(), moved); err != nil || ok {
+		t.Errorf("CheckConfirm from an address no longer the account's: %t, %v; want the link gone", ok, err)
+	}
+	if _, ok, err := w.addrs.Confirm(t.Context(), moved); err != nil || ok {
+		t.Errorf("Confirm from an address no longer the account's: %t, %v; want the link gone", ok, err)
+	}
+
+	olaf := w.providerOnly(t, "olaf", account.RoleUser)
+	w.mustChange(t, w.fresh(t, olaf), "o@example.org", nil)
+	added := w.confirmLink(t, w.pendingID(t, olaf.ID))
+	w.giveAddress(t, olaf.ID, "p@example.org")
+	if _, ok, err := w.addrs.Confirm(t.Context(), added); err != nil || ok {
+		t.Errorf("Confirm of an add once the account has an address: %t, %v; want the link gone", ok, err)
+	}
+	if v := w.shown(t, w.fresh(t, olaf)); v.Current != "p@example.org" {
+		t.Errorf("olaf's page shows %+v, want p@example.org kept", v)
+	}
+}
+
 // TestRemoveNotifiesRemovedAddress: removing the address needs the
 // factor, tells the removed address with a report link, and its report
 // gives it back.

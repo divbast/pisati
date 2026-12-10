@@ -469,8 +469,8 @@ func ownerOf(ctx context.Context, q *storedb.Queries, lookup []byte, user auth.U
 func (a *Addresses) pending(ctx context.Context, q *storedb.Queries, user auth.UserID, proposed mailkit.Address,
 	lookup []byte, old *mailkit.Address, now time.Time,
 ) (int64, error) {
-	if _, err := q.DeletePendingAddressChange(ctx, int64(user)); err != nil {
-		return 0, fmt.Errorf("an account's pending address change cannot be deleted from the database: %w", err)
+	if err := cancelPending(ctx, q, user); err != nil {
+		return 0, err
 	}
 	kind := changeAdd
 	if old != nil {
@@ -521,8 +521,9 @@ func (a *Addresses) insertChange(ctx context.Context, q *storedb.Queries, p stor
 
 // Remove removes the address of s's account, once cur, its second factor,
 // is right, as Change checks it: the removed address is told, with a link
-// that reports the removal, and address-removed is recorded, which raises
-// its notice. An account with no address is left as it is. It returns
+// that reports the removal, any change that waits is cancelled, and
+// address-removed is recorded, which raises its notice. An account with no
+// address is left as it is. It returns
 // page's errors, sensitive's and the factor's, as Change does.
 func (a *Addresses) Remove(ctx context.Context, s Session, cur Current, device DeviceCookie) error {
 	if err := a.page(s); err != nil {
@@ -539,6 +540,9 @@ func (a *Addresses) Remove(ctx context.Context, s Session, cur Current, device D
 		func(q *storedb.Queries, ops *opLog, acct account.Account) error {
 			old, ok, err := a.current(ctx, q, acct.ID)
 			if err != nil || !ok {
+				return err
+			}
+			if err := cancelPending(ctx, q, acct.ID); err != nil {
 				return err
 			}
 			if _, err := q.DeleteAccountAddress(ctx, int64(acct.ID)); err != nil {
@@ -599,7 +603,38 @@ func (a *Addresses) confirmable(ctx context.Context, q *storedb.Queries, token s
 	if err != nil {
 		return storedb.AddressChangeRow{}, false, err
 	}
+	same, err := a.fromCurrent(ctx, q, ch)
+	if err != nil || !same {
+		return storedb.AddressChangeRow{}, false, err
+	}
 	return ch, true, nil
+}
+
+// fromCurrent reports whether the account's address is still the one the
+// change ch was asked from: none for an add. A change asked from an
+// address the account no longer has does not confirm.
+func (a *Addresses) fromCurrent(ctx context.Context, q *storedb.Queries, ch storedb.AddressChangeRow) (bool, error) {
+	cur, has, err := a.current(ctx, q, auth.UserID(ch.UserID))
+	if err != nil {
+		return false, err
+	}
+	if len(ch.OldAddress) == 0 || !has {
+		return len(ch.OldAddress) == 0 && !has, nil
+	}
+	old, err := a.open(ch.OldAddress, OldAddressField().Assoc(ch.ID))
+	if err != nil {
+		return false, err
+	}
+	return old.Fold() == cur.addr.Fold(), nil
+}
+
+// cancelPending cancels the change of user's address that waits, if any,
+// with the messages that wait about it.
+func cancelPending(ctx context.Context, q *storedb.Queries, user auth.UserID) error {
+	if _, err := q.DeletePendingAddressChange(ctx, int64(user)); err != nil {
+		return fmt.Errorf("an account's pending address change cannot be deleted from the database: %w", err)
+	}
+	return nil
 }
 
 // stateOf returns the state of the account id.
@@ -616,7 +651,9 @@ func stateOf(ctx context.Context, q *storedb.Queries, id int64) (account.State, 
 
 // CheckConfirm returns what the page of the confirmation link whose
 // token is token shows, and true; or false when the link does not work:
-// mail is off, or it is wrong, used, ended or its change gone. It reads
+// mail is off, or it is wrong, used, ended or its change gone, or the
+// account's address is no longer the one the change was asked from. It
+// reads
 // once, and changes nothing, so that a GET of the link, as a mail
 // client's scanner makes, leaves it working.
 func (a *Addresses) CheckConfirm(ctx context.Context, token string) (ConfirmView, bool, error) {
@@ -751,7 +788,8 @@ func (a *Addresses) CheckReport(ctx context.Context, token string) (bool, error)
 // nothing, when the link does not work. A change that still waits is
 // cancelled; one confirmed, within the link's life, is undone: the old
 // address, if any, is the account's again, unless another account holds
-// it now, and the new one goes. Then, always, every session and every
+// it now, and the new one goes. Then, always, any other change that waits
+// is cancelled, every session and every
 // browser of the account is signed out, address-reported is recorded, and
 // each active owner and admin with a confirmed address, the account
 // itself excepted, is mailed. The link then works no more.
@@ -788,6 +826,11 @@ func (a *Addresses) Report(ctx context.Context, token string) (bool, error) {
 			if err := a.undo(ctx, q, user, ch, now); err != nil {
 				return err
 			}
+		}
+		// A request made since, by whoever made the reported change, must
+		// not bring it back.
+		if err := cancelPending(ctx, q, user); err != nil {
+			return err
 		}
 		if _, err := a.d.Sessions.endAll(ctx, q, ops, user, public, endSignedOutEverywhere); err != nil {
 			return err
