@@ -23,11 +23,12 @@ templ subscribeForm(l msg.Lang, v subscribeView) {
 
 // subscribeFields is subscribeForm's form, or its link, alone. A problem
 // with the address is said first, and the field marked invalid and
-// described by it.
+// described by it. The form by address leaves the address's check to the
+// server, as browsers refuse letters beyond ASCII before the @.
 templ subscribeFields(l msg.Lang, v subscribeView) {
 	switch v.form {
 		case subscribeByAddress:
-			<form class="subscribe-form" method="post" action={ templ.SafeURL(v.action) }>
+			<form class="subscribe-form" method="post" action={ templ.SafeURL(v.action) } novalidate>
 				if v.problem != "" {
 					<p id={ v.id + "-error" } role="alert">{ v.problem }</p>
 				}

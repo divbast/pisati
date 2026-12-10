@@ -43,6 +43,9 @@ templ passkeyForm(l msg.Lang, v passkeyView) {
 		if v.autofill {
 			data-autofill={ autofillOptionsPath }
 		}
+		if v.noValidate {
+			novalidate
+		}
 	>
 		if v.next != "" {
 			<input type="hidden" name="next" value={ v.next }/>

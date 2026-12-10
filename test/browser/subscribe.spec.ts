@@ -198,3 +198,22 @@ test("on a site for its members, a member subscribes with the account's address"
     await expectEveryLook(member, "subscribed-member", { retheme: "attributes" });
   });
 });
+
+test("an address with letters beyond ASCII before the @ is taken", async ({
+  newContext,
+  page,
+  pisati,
+}) => {
+  const { blog } = await signedInWriter(page);
+  await setVisibility(page, blog, "public");
+  await turnNewsletterOn(page, blog);
+
+  // The browser's own check refuses such an address, so the form leaves
+  // the check to the server.
+  await asVisitor(newContext, pisati.url, async (reader) => {
+    await reader.goto("/uma");
+    await reader.getByLabel("Your email address").fill("élodie@example.org");
+    await clickAndLoad(reader, reader.getByRole("button", { name: "Subscribe" }));
+    await expect(reader.getByRole("status")).toContainText("a link to confirm is on its way");
+  });
+});

@@ -349,3 +349,47 @@ func TestReportEndsALaterRequest(t *testing.T) {
 		t.Errorf("the email page after the report says %q, want a@example.org alone", got)
 	}
 }
+
+// TestAddressFormsLeaveTheCheckToTheServer: every form with an address
+// field, the blog's subscribe form and the account's address forms, by
+// code and by passkey, carries novalidate, as the browsers' own check
+// refuses letters beyond ASCII before the @, and the server takes such
+// an address.
+func TestAddressFormsLeaveTheCheckToTheServer(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{mail: true})
+	ana := p.writer("ana", account.RoleUser)
+	p.offering(ana)
+	pia := p.account("pia", account.RoleUser)
+	p.totp(pia)
+	cora := p.account("cora", account.RoleUser)
+	p.passkey(cora)
+	pages := []struct {
+		name string
+		path string
+		with []*http.Cookie
+	}{
+		{"the blog's page", "/ana/", nil},
+		{"the address page by code", "/account/email", []*http.Cookie{p.signIn(pia, auth.MethodPasswordTOTP, firefoxOnMac)}},
+		{"the address page by passkey", "/account/email", []*http.Cookie{p.signIn(cora, auth.MethodPasskey, firefoxOnMac)}},
+	}
+	for _, c := range pages {
+		_, doc := p.page(c.path, http.StatusOK, c.with...)
+		found := 0
+		for _, f := range all(doc, "form") {
+			if !slices.ContainsFunc(all(f, "input"), func(in *html.Node) bool { return valueOfAttr(in, "type") == "email" }) {
+				continue
+			}
+			found++
+			if _, ok := attr(f, "novalidate"); !ok {
+				t.Errorf("%s: the form to %q has an address field but no novalidate", c.name, valueOfAttr(f, "action"))
+			}
+		}
+		if found == 0 {
+			t.Errorf("%s has no form with an address field", c.name)
+		}
+	}
+	if w := p.subscribe(ana, "élodie@example.org"); w.Code != http.StatusSeeOther {
+		t.Errorf("élodie@example.org = %d, want 303", w.Code)
+	}
+}

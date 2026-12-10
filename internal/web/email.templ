@@ -35,13 +35,13 @@ templ emailContent(l msg.Lang, v emailView) {
 		@passkeyForm(l, passkeyView{
 			id: emailChangeForm, action: accountEmailPath, options: confirmPasskeyPath + optionsSuffix,
 			ceremony: getPasskey, label: v.changeLabel(l), describedBy: emailChangeForm + "-passkey-hint",
-			problem: v.factorProblem,
+			problem: v.factorProblem, noValidate: true,
 		}) {
 			@emailField(l, v)
 			<p id={ emailChangeForm + "-passkey-hint" }>{ msg.EmailPasskeyHint(l) }</p>
 		}
 	} else {
-		<form method="post" action={ templ.SafeURL(accountEmailPath) }>
+		<form method="post" action={ templ.SafeURL(accountEmailPath) } novalidate>
 			@emailField(l, v)
 			@factorCodeField(l, v.ask, emailChangeForm, v.factorProblem)
 			<button type="submit">{ v.changeLabel(l) }</button>
@@ -66,7 +66,8 @@ templ emailContent(l msg.Lang, v emailView) {
 
 // emailField is the field of the address a change asks for, holding the
 // address as it was typed, with what was wrong with it and its hint
-// beside it.
+// beside it. Its forms leave the address's check to the server, as
+// browsers refuse letters beyond ASCII before the @.
 templ emailField(l msg.Lang, v emailView) {
 	<div>
 		<label for={ emailChangeForm + "-address" }>{ msg.EmailLabel(l) }</label>
