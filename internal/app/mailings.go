@@ -35,6 +35,20 @@ import (
 // is worse than none.
 const NewsletterLife = 24 * time.Hour
 
+// newsletterCutoff returns the cut-off of a newsletter due at due, in
+// Unix milliseconds: NewsletterLife after it. A newsletter still waiting
+// is cut off then, whatever its row's cutoff_at holds; starting it stores
+// it there.
+func newsletterCutoff(due int64) int64 {
+	return time.UnixMilli(due).Add(NewsletterLife).UnixMilli()
+}
+
+// cutoffGrace is how long past a mailing's cut-off the sweep leaves it,
+// so that a message its chunk began just before the cut-off has had its
+// time with the relay (relay.DefaultMessageTimeout) and been settled: the
+// sweep then never counts dropped a recipient whose message went.
+const cutoffGrace = 5 * time.Minute
+
 // NewsletterChunk is how many recipients one chunk of a mailing holds:
 // one connection to the relay, about a minute at the default rate.
 const NewsletterChunk = 50
@@ -276,10 +290,12 @@ func endIfSettled(ctx context.Context, q *storedb.Queries, id int64, now time.Ti
 	return endMailing(ctx, q, m, state, reason, now)
 }
 
-// dropPastCutoff deletes, through q, every recipient left of the mailing
-// id, counting them dropped as the relay failing, and ends it: dropped
-// for relay-failing when it never started sending, else in its final
-// state. It returns how it ended, and how many recipients it deleted.
+// dropPastCutoff ends, through q, the mailing id, which the sweep found
+// cutoffGrace past its cut-off, and returns how it ended, and how many
+// recipients it deleted. One still waiting, whose job never managed to
+// start it, ends dropped with no reason: nothing was tried. Of one
+// sending, every recipient left is deleted, counted dropped as the relay
+// failing, and it ends in its final state.
 func dropPastCutoff(ctx context.Context, q *storedb.Queries, id int64, now time.Time) (mailingEnd, int64, error) {
 	m, err := q.Mailing(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -292,7 +308,7 @@ func dropPastCutoff(ctx context.Context, q *storedb.Queries, id int64, now time.
 		return mailingEnd{}, 0, nil
 	}
 	if m.State == string(mailingWaiting) {
-		end, err := endMailing(ctx, q, m, mailingDropped, mail.DropRelayFailing, now)
+		end, err := endMailing(ctx, q, m, mailingDropped, 0, now)
 		return end, 0, err
 	}
 	n, err := q.DeleteMailingRecipients(ctx, id)

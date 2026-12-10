@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	netmail "net/mail"
 	"regexp"
 	"slices"
@@ -422,15 +423,14 @@ func TestChunksAndMarks(t *testing.T) {
 func TestRecipientsLeaveNoTrace(t *testing.T) {
 	w, _ := newMailingWorldAt(t)
 	w.readers(t, 3)
-	w.reader(t, "jöran@example.org")
 	sent := w.news(t)
 	srv, r := startTestRelay(t, relaytest.Config{}, mailRelaySeed)
 	w.send(t, r, sent)
 	if n := len(srv.Messages()); n != 3 {
 		t.Fatalf("the relay took %d messages, want 3", n)
 	}
-	if got := w.row(t, sent); got.state != "partly" {
-		t.Errorf("the mailing is %+v, want partly", got)
+	if got := w.row(t, sent); got != (mailingRow{state: "sent", total: 3, sent: 3}) {
+		t.Errorf("the mailing is %+v, want sent to 3", got)
 	}
 	if n := w.recipients(t); n != 0 {
 		t.Errorf("%d recipients are kept once the mailing ended, want none", n)
@@ -505,8 +505,8 @@ func TestMembersOnlyReachesMembers(t *testing.T) {
 	if !slices.Equal(to, []string{"mel@example.org"}) {
 		t.Errorf("the relay took messages to %v, want mel@example.org alone", to)
 	}
-	if got := w.row(t, id); got != (mailingRow{state: "partly", reason: "site-off", total: 6, sent: 1, dropped: 5}) {
-		t.Errorf("the mailing is %+v, want partly: 1 sent and 5 dropped for site-off", got)
+	if got := w.row(t, id); got != (mailingRow{state: "partly", reason: "site-off", total: 3, sent: 1, dropped: 2}) {
+		t.Errorf("the mailing is %+v, want partly: 1 sent and 2 dropped for site-off, the members left out", got)
 	}
 	if n := w.id(t, `SELECT count(*) FROM subscribers WHERE refusal_days > 0`); n != 0 {
 		t.Errorf("%d subscribers have refusal days, want none", n)
@@ -699,3 +699,132 @@ var refusedForGood = &relay.Refusal{Reply: mailkit.ParseReply(550, "5.1.1 No suc
 
 // relayDown is a relay that cannot be reached.
 var relayDown = &relay.Failure{Kind: relay.ErrConnect, Cause: errors.New("connection refused")}
+
+// TestMembersLeftOutAtSnapshot: members who are disabled, pending or have
+// no confirmed address when the mailing starts are left out of it
+// entirely: no recipient, and counted neither in its total nor dropped,
+// so a mailing that reached everyone else ends sent.
+func TestMembersLeftOutAtSnapshot(t *testing.T) {
+	w, _ := newMailingWorldAt(t)
+	w.reader(t, "reader@example.org")
+	w.member(t, w.user(t, "mel", account.RoleUser, account.StateActive, "mel@example.org"))
+	w.member(t, w.user(t, "dis", account.RoleUser, account.StateDisabled, "dis@example.org"))
+	w.member(t, w.user(t, "pen", account.RoleUser, account.StatePending, "pen@example.org"))
+	w.member(t, w.user(t, "bare", account.RoleUser, account.StateActive, ""))
+	id := w.news(t)
+	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.recipients(t); n != 2 {
+		t.Errorf("the mailing has %d recipients, want 2: the reader and mel", n)
+	}
+	_, r := startTestRelay(t, relaytest.Config{}, mailRelaySeed)
+	wk := w.chunkWorker(t, r, nil)
+	for _, c := range w.chunks() {
+		if err := runChunk(t.Context(), wk, c.Mailing, c.Chunk); err != nil {
+			t.Fatalf("chunk %d: %v", c.Chunk, err)
+		}
+	}
+	if got := w.row(t, id); got != (mailingRow{state: "sent", total: 2, sent: 2}) {
+		t.Errorf("the mailing is %+v, want sent to 2, the members left out uncounted", got)
+	}
+}
+
+// TestMailingCutoffFromDue: a newsletter stored with no cut-off of its
+// own, 0 or its due time, is cut off a day after it was due all the same:
+// the sweep leaves it until then, and its job sends it.
+func TestMailingCutoffFromDue(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		cutoff func(due time.Time) int64
+	}{
+		{"zero", func(time.Time) int64 { return 0 }},
+		{"due", func(due time.Time) int64 { return due.UnixMilli() }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, clock := newMailingWorldAt(t)
+			w.readers(t, 2)
+			id := w.news(t)
+			w.exec(t, `UPDATE mailings SET cutoff_at = ? WHERE id = ?`, c.cutoff(clock.now()), id)
+			sweep(t, w, clock.now)
+			if got := w.row(t, id); got.state != "waiting" {
+				t.Fatalf("after the sweep the mailing is %+v, want waiting", got)
+			}
+			_, r := startTestRelay(t, relaytest.Config{}, mailRelaySeed)
+			w.send(t, r, id)
+			if got := w.row(t, id); got != (mailingRow{state: "sent", total: 2, sent: 2}) {
+				t.Errorf("the mailing is %+v, want sent to 2", got)
+			}
+		})
+	}
+	t.Run("a day on", func(t *testing.T) {
+		w, clock := newMailingWorldAt(t)
+		w.readers(t, 2)
+		id := w.news(t)
+		w.exec(t, `UPDATE mailings SET cutoff_at = 0 WHERE id = ?`, id)
+		clock.set(clock.now().Add(app.NewsletterLife))
+		if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.row(t, id); got != (mailingRow{state: "dropped"}) {
+			t.Errorf("the mailing is %+v, want dropped with no reason", got)
+		}
+	})
+}
+
+// failingText builds every message as mailview does, but no newsletter.
+type failingText struct{ mailview.Texts }
+
+func (failingText) Newsletter(mail.Format, app.NewsletterMail) (app.Snapshot, error) {
+	return app.Snapshot{}, errors.New("a newsletter cannot be built")
+}
+
+// TestSnapshotBugNotRelayFailing: a newsletter whose snapshot cannot be
+// built fails its job with the error, every try, and stays waiting; at
+// its cut-off it ends dropped with no reason, never as the relay failing.
+func TestSnapshotBugNotRelayFailing(t *testing.T) {
+	for _, by := range []string{"job", "sweep"} {
+		t.Run(by, func(t *testing.T) {
+			w, clock := newMailingWorldAt(t)
+			w.readers(t, 2)
+			id := w.news(t)
+			opts := w.mailOptions(t, "relay.example", 465)
+			wk, err := app.NewMailingWorker(app.MailingDeps{
+				Store: w.s, Text: failingText{}, Mail: opts, Mode: site.ModeMulti, Jobs: w.jobs, Clock: w.clock,
+				Rand: rand.Reader, Log: w.log,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := runMailing(t, wk, id); err == nil || !strings.Contains(err.Error(), "cannot be built") {
+				t.Fatalf("the mailing job = %v, want the snapshot's error", err)
+			}
+			if got := w.row(t, id); got.state != "waiting" {
+				t.Fatalf("the mailing is %+v, want waiting", got)
+			}
+			clock.set(clock.now().Add(app.NewsletterLife + time.Hour))
+			if by == "job" {
+				if err := runMailing(t, wk, id); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				sweep(t, w, clock.now)
+			}
+			if got := w.row(t, id); got != (mailingRow{state: "dropped"}) {
+				t.Errorf("the mailing is %+v, want dropped with no reason", got)
+			}
+		})
+	}
+}
+
+// sweep runs every mail sweep of w once, as of clock.
+func sweep(t *testing.T, w *mailingWorld, clock func() time.Time) {
+	t.Helper()
+	sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{On: true, Store: w.s, Jobs: w.jobs, Clock: clock, Log: w.log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.SweepNow(t.Context(), slog.New(slog.DiscardHandler), sweeps.Sweeps()...); err != nil {
+		t.Fatal(err)
+	}
+}

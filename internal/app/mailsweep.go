@@ -140,18 +140,19 @@ func (m *MailSweeps) queueDispatchIfDue(ctx context.Context) (int, error) {
 	return 0, queueDispatch(ctx, m.store, m.jobs)
 }
 
-// endPastCutoff ends each newsletter not yet ended whose cut-off has
-// passed, in a transaction of its own, as its chunk does at its cut-off:
-// its recipients left are deleted, counted dropped as the relay failing,
-// and it ends in its final state, logged when not everyone got it; one
-// that never started ends dropped. It returns how many recipients it
-// deleted.
+// endPastCutoff ends each newsletter not yet ended that is cutoffGrace
+// past its cut-off, in a transaction of its own, as its chunk does at its
+// cut-off: its recipients left are deleted, counted dropped as the relay
+// failing, and it ends in its final state, logged when not everyone got
+// it; one that never started ends dropped with no reason. It returns how
+// many recipients it deleted.
 func (m *MailSweeps) endPastCutoff(ctx context.Context) (int, error) {
 	now := m.clock()
 	deleted := 0
 	for {
+		by := now.Add(-cutoffGrace)
 		ids, err := m.store.Queries().NewslettersPastCutoff(ctx, storedb.NewslettersPastCutoffParams{
-			Now: now.UnixMilli(), Batch: rowBatch,
+			By: by.UnixMilli(), DueBy: by.Add(-NewsletterLife).UnixMilli(), Batch: rowBatch,
 		})
 		if err != nil {
 			return deleted, fmt.Errorf("the newsletters past their cut-off cannot be read from the database: %w", err)

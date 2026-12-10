@@ -120,9 +120,12 @@ DELETE FROM mailing_recipients WHERE mailing_id = ?;
 
 -- name: NewslettersPastCutoff :many
 -- NewslettersPastCutoff returns the IDs of up to batch of the newsletters
--- not yet ended whose cut-off is at or before now, the earliest first.
+-- not yet ended whose cut-off is at or before by, the earliest first: of
+-- one still waiting, whose cutoff_at may be no later than its due time,
+-- only when it was due at or before due_by too.
 SELECT id FROM mailings
-WHERE finished_at IS NULL AND cutoff_at <= sqlc.arg(now) AND kind = 'newsletter'
+WHERE finished_at IS NULL AND cutoff_at <= sqlc.arg(by) AND kind = 'newsletter'
+    AND (state <> 'waiting' OR due_at <= sqlc.arg(due_by))
 ORDER BY cutoff_at
 LIMIT sqlc.arg(batch);
 

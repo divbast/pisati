@@ -325,13 +325,94 @@ func TestCutoffDrops(t *testing.T) {
 		if got := w.row(t, started); got != (mailingRow{state: "dropped", reason: "relay-failing", total: 3, dropped: 3}) {
 			t.Errorf("the mailing started is %+v, want dropped for relay-failing", got)
 		}
-		if got := w.row(t, waiting); got.state != "dropped" || got.reason != "relay-failing" {
-			t.Errorf("the mailing never started is %+v, want dropped for relay-failing", got)
+		if got := w.row(t, waiting); got != (mailingRow{state: "dropped"}) {
+			t.Errorf("the mailing never started is %+v, want dropped with no reason", got)
 		}
 		if n := w.recipients(t); n != 0 {
 			t.Errorf("%d recipients are kept, want none", n)
 		}
 		wantLogged(t, w.logs, "a newsletter was not sent", "INFO", 2, "@example.org")
+	})
+	t.Run("message in flight", func(t *testing.T) {
+		// A message begun just before the cut-off may still be with the
+		// relay: the sweep leaves its mailing until that message's time is
+		// surely up, so that it never counts dropped what went.
+		w, clock := newMailingWorldAt(t)
+		w.readers(t, 3)
+		id := w.news(t)
+		if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+			t.Fatal(err)
+		}
+		clock.set(clock.now().Add(app.NewsletterLife + time.Minute))
+		sweep(t, w, clock.now)
+		if got := w.row(t, id); got.state != "sending" {
+			t.Fatalf("a minute past its cut-off the mailing is %+v, want still sending", got)
+		}
+		clock.set(clock.now().Add(10 * time.Minute))
+		sweep(t, w, clock.now)
+		if got := w.row(t, id); got != (mailingRow{state: "dropped", reason: "relay-failing", total: 3, dropped: 3}) {
+			t.Errorf("the mailing is %+v, want dropped for relay-failing", got)
+		}
+	})
+}
+
+// timedRelay is a fakeRelay that records when each message reached it.
+type timedRelay struct {
+	fakeRelay
+
+	at []time.Time
+}
+
+func (r *timedRelay) Open(context.Context) (app.RelayConn, error) { return timedConn{r}, nil }
+
+// timedConn is a connection to a timedRelay.
+type timedConn struct{ r *timedRelay }
+
+func (c timedConn) Send(ctx context.Context, m relay.Message) error {
+	c.r.mu.Lock()
+	c.r.at = append(c.r.at, time.Now())
+	c.r.mu.Unlock()
+	return fakeConn{&c.r.fakeRelay}.Send(ctx, m)
+}
+
+func (timedConn) Close() error { return nil }
+
+// TestChunkStopsAtCutoff: a chunk that starts 30 s before its mailing's
+// cut-off, at 10 messages a minute, sends nothing after the cut-off, and
+// drops the recipients it did not reach.
+func TestChunkStopsAtCutoff(t *testing.T) {
+	inBubble(t, func(t *testing.T, s *store.Store) {
+		keys, _ := newKeyring(t, s)
+		w := newMailingWorld(t, s, keys, time.Now)
+		w.readers(t, 50)
+		id := w.news(t)
+		if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+			t.Fatal(err)
+		}
+		cutoff := time.Now().Add(30 * time.Second)
+		w.exec(t, `UPDATE mailings SET cutoff_at = ? WHERE id = ?`, cutoff.UnixMilli(), id)
+		pacer, err := app.NewPacer(10, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := &timedRelay{}
+		if err := runChunk(t.Context(), w.chunkWorker(t, f, pacer), id, 0); err != nil {
+			t.Fatalf("the chunk = %v, want it ended", err)
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if len(f.at) == 0 || len(f.at) > 6 {
+			t.Errorf("the chunk sent %d messages in 30 s, want about 5", len(f.at))
+		}
+		for _, at := range f.at {
+			if !at.Before(cutoff) {
+				t.Errorf("a message went %v after the cut-off", at.Sub(cutoff))
+			}
+		}
+		n := int64(len(f.at))
+		if got := w.row(t, id); got != (mailingRow{state: "partly", reason: "relay-failing", total: 50, sent: n, dropped: 50 - n}) {
+			t.Errorf("the mailing is %+v, want partly: %d sent, the rest dropped for relay-failing", got, n)
+		}
 	})
 }
 

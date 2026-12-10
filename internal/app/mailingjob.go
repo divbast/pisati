@@ -51,13 +51,14 @@ type MailingDeps struct {
 // sending, and cut off NewsletterLife after it was due. On a members-only
 // site the subscribers by address are left out, counted dropped for
 // site-off; a member subscriber whose account is not active, or has no
-// confirmed address, is left out, counted dropped with no reason. A
-// mailing with no recipient ends at once. A mailing still waiting past
-// its cut-off ends dropped as the relay failing.
+// confirmed address, is no recipient at all, neither counted nor
+// dropped. A mailing with no recipient ends at once. A mailing still
+// waiting at its cut-off, NewsletterLife after it was due whatever its
+// row's cutoff_at holds, ends dropped with no reason.
 //
-// An error of the database ends the job with it, and River tries it
-// again; should River's tries run out first, the sweep ends the mailing
-// at its cut-off.
+// An error, of the database or a snapshot that cannot be built, ends the
+// job with it, and River tries it again; should River's tries run out
+// first, the sweep ends the mailing after its cut-off.
 type MailingWorker struct {
 	river.WorkerDefaults[MailingArgs]
 
@@ -130,8 +131,9 @@ func (w *MailingWorker) take(ctx context.Context, tx *sql.Tx, q *storedb.Queries
 		return mailingEnd{}, fmt.Errorf("the mailing job was given a mailing of kind %q, which it does not send, %s", m.Kind, bug)
 	}
 	now := w.d.Clock()
-	if now.UnixMilli() >= m.CutoffAt {
-		return endMailing(ctx, q, m, mailingDropped, mail.DropRelayFailing, now)
+	if now.UnixMilli() >= newsletterCutoff(m.DueAt) {
+		// Its job never managed to start it: nothing was tried.
+		return endMailing(ctx, q, m, mailingDropped, 0, now)
 	}
 	f, ok, err := readNewsletterFacts(ctx, q, m.PostID.Int64)
 	if err != nil || !ok {
@@ -163,7 +165,7 @@ func (w *MailingWorker) start(ctx context.Context, tx *sql.Tx, q *storedb.Querie
 	if err != nil {
 		return mailingEnd{}, err
 	}
-	var stored, siteOff, unreached int64
+	var stored, siteOff int64
 	after := storedb.NewsletterRecipientsAfterParams{
 		BlogID: f.blog.ID, ConfirmedAt: sql.NullInt64{Int64: -1, Valid: true}, ID: sql.NullInt64{Valid: true},
 		Limit: recipientBatch,
@@ -179,7 +181,8 @@ func (w *MailingWorker) start(ctx context.Context, tx *sql.Tx, q *storedb.Querie
 				siteOff++
 				continue
 			case r.UserID.Valid && (r.MemberState.String != account.StateActive.String() || r.MemberHasAddress == 0):
-				unreached++
+				// A member the site sends no mail to is not one of the
+				// mailing's recipients at all: neither counted nor dropped.
 				continue
 			}
 			if err := q.InsertMailingRecipient(ctx, storedb.InsertMailingRecipientParams{
@@ -198,7 +201,7 @@ func (w *MailingWorker) start(ctx context.Context, tx *sql.Tx, q *storedb.Querie
 	n, err := q.StartMailing(ctx, storedb.StartMailingParams{
 		Subject: sql.NullString{String: snap.Subject, Valid: true}, Html: nullBytes(snap.HTML), Text: []byte(snap.Text),
 		Placeholder: sql.NullString{String: snap.Placeholder, Valid: snap.Placeholder != ""},
-		Total:       stored + siteOff + unreached, CutoffAt: time.UnixMilli(m.DueAt).Add(NewsletterLife).UnixMilli(), ID: m.ID,
+		Total:       stored + siteOff, CutoffAt: newsletterCutoff(m.DueAt), ID: m.ID,
 	})
 	if err != nil {
 		return mailingEnd{}, fmt.Errorf("a newsletter's snapshot cannot be stored in the database: %w", err)
@@ -207,9 +210,6 @@ func (w *MailingWorker) start(ctx context.Context, tx *sql.Tx, q *storedb.Querie
 		return mailingEnd{}, fmt.Errorf("a newsletter waiting could not be started, %s", bug)
 	}
 	if err := dropIn(ctx, q, m.ID, siteOff, mail.DropSiteOff); err != nil {
-		return mailingEnd{}, err
-	}
-	if err := dropIn(ctx, q, m.ID, unreached, 0); err != nil {
 		return mailingEnd{}, err
 	}
 	for c := range (stored + NewsletterChunk - 1) / NewsletterChunk {

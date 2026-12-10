@@ -65,6 +65,10 @@ type ChunkDeps struct {
 // on. A relay that fails, to connect or to take a message, ends the run,
 // with the recipient in hand's try counted, and is logged.
 //
+// The cut-off is checked again just before each message goes: past it,
+// the run sends nothing more, and drops the chunk's recipients left as at
+// its start.
+//
 // A run that leaves recipients snoozes, never fails, for jobs.Backoff of
 // their most tries, at the latest until the cut-off, so that River's
 // limit on tries never ends a chunk before it. A run that has sent for
@@ -164,7 +168,12 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 			r.close()
 			return river.JobSnooze(chunkPause)
 		}
-		if err := r.one(ctx, row); err != nil {
+		err := r.one(ctx, row)
+		if errors.Is(err, errPastCutoff) {
+			r.close()
+			return errors.Join(append(r.errs, w.cutOff(ctx, m, job.Args.Chunk))...)
+		}
+		if err != nil {
 			r.close()
 			return err
 		}
@@ -180,6 +189,10 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 	r.close()
 	return r.after(ctx)
 }
+
+// errPastCutoff is what one returns when the mailing's cut-off has come
+// before the message in hand went: it is not sent.
+var errPastCutoff = errors.New("the newsletter's cut-off has passed")
 
 // cutOff deletes the recipients left of the chunk of m, counted dropped
 // as the relay failing, and ends m once none is left.
@@ -265,7 +278,7 @@ type to struct {
 
 // one sends the recipient row its newsletter, or drops it, and settles
 // it. It returns an error only for what ends the run: the database
-// failing, or ctx ending.
+// failing, ctx ending, or errPastCutoff, with row left unsent.
 func (r *chunkRun) one(ctx context.Context, row storedb.ChunkRecipientsRow) error {
 	w := r.w
 	if !row.SubscriberID.Valid {
@@ -304,6 +317,13 @@ func (r *chunkRun) one(ctx context.Context, row storedb.ChunkRecipientsRow) erro
 	}
 	if err := w.d.Pacer.Take(ctx, PriorityBulk); err != nil {
 		return err
+	}
+	// The last moment before the message goes: the pacer may have waited.
+	// The sweep leaves the mailing for cutoffGrace past the cut-off, longer
+	// than a message begun before it can take, so it never drops this
+	// recipient while its message is with the relay.
+	if !w.d.Clock().Before(time.UnixMilli(r.m.CutoffAt)) {
+		return errPastCutoff
 	}
 	sendErr := r.conn.Send(ctx, msg)
 	if ctx.Err() != nil {

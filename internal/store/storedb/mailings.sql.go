@@ -526,19 +526,23 @@ func (q *Queries) NewsletterRecipientsAfter(ctx context.Context, arg NewsletterR
 const newslettersPastCutoff = `-- name: NewslettersPastCutoff :many
 SELECT id FROM mailings
 WHERE finished_at IS NULL AND cutoff_at <= ?1 AND kind = 'newsletter'
+    AND (state <> 'waiting' OR due_at <= ?2)
 ORDER BY cutoff_at
-LIMIT ?2
+LIMIT ?3
 `
 
 type NewslettersPastCutoffParams struct {
-	Now   int64
+	By    int64
+	DueBy int64
 	Batch int64
 }
 
 // NewslettersPastCutoff returns the IDs of up to batch of the newsletters
-// not yet ended whose cut-off is at or before now, the earliest first.
+// not yet ended whose cut-off is at or before by, the earliest first: of
+// one still waiting, whose cutoff_at may be no later than its due time,
+// only when it was due at or before due_by too.
 func (q *Queries) NewslettersPastCutoff(ctx context.Context, arg NewslettersPastCutoffParams) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, newslettersPastCutoff, arg.Now, arg.Batch)
+	rows, err := q.db.QueryContext(ctx, newslettersPastCutoff, arg.By, arg.DueBy, arg.Batch)
 	if err != nil {
 		return nil, err
 	}
