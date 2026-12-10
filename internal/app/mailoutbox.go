@@ -84,8 +84,8 @@ type MailOptions struct {
 // what it is about, by internal ID, 0 for none. Which it names is its
 // kind's to say:
 //   - the security notices, the alerts, a reset link and the
-//     address-taken notice name the account (User); a new-browser alert
-//     and a second-step-failed notice name their notice too (Notice);
+//     address-taken notice name the account (User); the message of a
+//     notice names the notice too (Notice), whose withdrawal deletes it;
 //   - an admin reset names the account, with Detail what it reset, as
 //     ResetKind.String spells it;
 //   - an address's confirmation, the old address's notice and a removed

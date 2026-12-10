@@ -69,7 +69,7 @@ type mailWorld struct {
 
 // newMailWorld returns a mailWorld on s, whose fields keys open, reading
 // the time with clock.
-func newMailWorld(t *testing.T, s *store.Store, keys *crypto.Keyring, clock func() time.Time) *mailWorld {
+func newMailWorld(t testing.TB, s *store.Store, keys *crypto.Keyring, clock func() time.Time) *mailWorld {
 	t.Helper()
 	logs := &logBuffer{}
 	log := slog.New(slog.NewJSONHandler(logs, nil))

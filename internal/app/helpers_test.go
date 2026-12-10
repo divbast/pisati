@@ -467,10 +467,18 @@ func newLogKey(t testing.TB) auth.LogKey {
 // Example ID.
 func newSecurityLog(t testing.TB, s *store.Store, key auth.LogKey, clock func() time.Time) (*app.SecurityLog, *logBuffer) {
 	t.Helper()
+	return newSecurityLogMail(t, s, key, clock, app.MailQueue{})
+}
+
+// newSecurityLogMail returns the security log newSecurityLog does, which
+// queues the mail its notices send through mail.
+func newSecurityLogMail(t testing.TB, s *store.Store, key auth.LogKey, clock func() time.Time, mail app.MailQueue,
+) (*app.SecurityLog, *logBuffer) {
+	t.Helper()
 	logs := &logBuffer{}
 	log, err := app.NewSecurityLog(app.SecurityLogDeps{
 		Store: s, Key: key, Clock: clock, Rand: rand.Reader, Provider: "Example ID",
-		Logger: slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		Logger: slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})), Mail: mail,
 	})
 	if err != nil {
 		t.Fatalf("NewSecurityLog: %v", err)
@@ -483,6 +491,15 @@ func newSecurityLog(t testing.TB, s *store.Store, key auth.LogKey, clock func() 
 func newFlows(t testing.TB, s *store.Store, k *crypto.Keyring, clock func() time.Time, base string) *app.Flows {
 	t.Helper()
 	log, _ := newSecurityLog(t, s, newLogKey(t), clock)
+	return newFlowsLog(t, s, k, log, clock, base)
+}
+
+// newFlowsLog returns the Flows newFlows does, raising their notices
+// through log.
+func newFlowsLog(t testing.TB, s *store.Store, k *crypto.Keyring, log *app.SecurityLog, clock func() time.Time,
+	base string,
+) *app.Flows {
+	t.Helper()
 	f, err := app.NewFlows(s, k, log, baseURL(t, base), clock, rand.Reader)
 	if err != nil {
 		t.Fatalf("NewFlows: %v", err)

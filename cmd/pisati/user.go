@@ -296,8 +296,15 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 			return nil, err
 		}
 	}
+	// The mail a command's change sends waits in the outbox: a command
+	// with no jobs Client leaves it to the next sweep of pisati serve.
+	_, mailOn := cfg.SMTP.Host.Get()
+	mailQueue, err := app.NewMailQueue(app.MailQueueDeps{On: mailOn, Store: db, Jobs: queue, Clock: h.Clock, Log: log})
+	if err != nil {
+		return nil, err
+	}
 	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
-		Store: db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg),
+		Store: db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg), Mail: mailQueue,
 	})
 	if err != nil {
 		return nil, err

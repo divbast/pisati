@@ -192,6 +192,28 @@ func (q *Queries) DueMailOutbox(ctx context.Context, arg DueMailOutboxParams) ([
 	return items, nil
 }
 
+const holdNoticeMail = `-- name: HoldNoticeMail :execrows
+UPDATE mail_outbox
+SET next_at = min(max(next_at, CAST(?1 AS INTEGER)), cutoff_at)
+WHERE notice_id IN (SELECT id FROM notices WHERE withdrawn_by = ?2)
+`
+
+type HoldNoticeMailParams struct {
+	NextAt      int64
+	WithdrawnBy []byte
+}
+
+// HoldNoticeMail makes each message of a notice that the flow whose ID
+// hashes to withdrawn_by withdraws wait until next_at, when it waits less,
+// or until its cut-off when that is sooner, and returns how many it moved.
+func (q *Queries) HoldNoticeMail(ctx context.Context, arg HoldNoticeMailParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, holdNoticeMail, arg.NextAt, arg.WithdrawnBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertMailKey = `-- name: InsertMailKey :exec
 INSERT INTO mail_key (id, sealed) VALUES (1, ?)
 `

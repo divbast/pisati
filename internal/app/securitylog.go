@@ -19,6 +19,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -240,6 +241,25 @@ func (n NoticeKind) String() string {
 		return "address-changed"
 	}
 	return ""
+}
+
+// mailKind returns the kind of message a notice of kind n sends to its
+// account's confirmed address, and false for a kind that sends none: a
+// changed address's notice, as the old address is told of the change and
+// the new one asked to confirm it, each by a message of its own.
+func (n NoticeKind) mailKind() (mail.Kind, bool) {
+	switch n {
+	case NoticeMethodChanged:
+		return mail.KindMethodChanged, true
+	case NoticeRecovery:
+		return mail.KindRecoveryUsed, true
+	case NoticeSecondStepFailed:
+		return mail.KindSecondStepFailed, true
+	case NoticeNewBrowser:
+		return mail.KindNewBrowser, true
+	case NoticeAddressChanged:
+	}
+	return 0, false
 }
 
 // namesAgent reports whether a notice of kind n names the browser and
@@ -574,17 +594,28 @@ func (t *logTx) insert(ctx context.Context, user auth.UserID, e Event) (time.Tim
 // and expiring NoticeWindow after at: unless this transaction has raised
 // one of that kind for user already, or user has not yet set up how it
 // signs in. A first enrolment is no change to warn of, so the enrolment
-// records its events before it marks the account set up. A kind that is
-// not one of the constants is a bug, and an error.
+// records its events before it marks the account set up. With the notice,
+// it queues the message its kind sends (mailKind), naming the notice, as
+// queueMail does: due at once. A kind that is not one of the constants is
+// a bug, and an error.
 func (t *logTx) notice(ctx context.Context, user auth.UserID, kind NoticeKind, at time.Time, agent auth.Agent) error {
-	return t.raise(ctx, user, kind, at, agent, auth.Digest{})
+	return t.raise(ctx, user, kind, at, agent, withdrawal{})
 }
 
-// raise is notice, for a notice that the flow whose ID hashes to by
-// withdraws by a sign-in to user, as signedInFrom does: none for the zero
-// Digest.
+// withdrawal is the flow whose sign-in to a notice's account withdraws the
+// notice, as signedInFrom does: the hash of its ID, and when it expires,
+// until which the notice's message waits, so that a sign-in there
+// withdraws the notice, and the message with it, before it is sent. The
+// zero withdrawal is none.
+type withdrawal struct {
+	by    auth.Digest
+	until time.Time
+}
+
+// raise is notice, for a notice that w withdraws, whose message waits
+// until w.until.
 func (t *logTx) raise(ctx context.Context, user auth.UserID, kind NoticeKind, at time.Time, agent auth.Agent,
-	by auth.Digest,
+	w withdrawal,
 ) error {
 	if err := t.log.Made(); err != nil {
 		return err
@@ -625,14 +656,27 @@ func (t *logTx) raise(ctx context.Context, user auth.UserID, kind NoticeKind, at
 		p.AgentBrowser = nullable(agent.Browser.String())
 		p.AgentSystem = nullable(agent.System.String())
 	}
-	if by != (auth.Digest{}) {
-		p.WithdrawnBy = by[:]
+	if w.by != (auth.Digest{}) {
+		p.WithdrawnBy = w.by[:]
 	}
-	if err := t.q.InsertNotice(ctx, p); err != nil {
+	notice, err := t.q.InsertNotice(ctx, p)
+	if err != nil {
 		return fmt.Errorf("the notice %s cannot be stored: %w", kind, err)
 	}
 	t.raised[raisedNotice{user, kind}] = true
-	return nil
+	k, mails := kind.mailKind()
+	if !mails {
+		return nil
+	}
+	// Deleting the notice, as its withdrawal does, deletes its message.
+	return t.queueMail(ctx, OutboxMessage{Kind: k, User: user, Notice: notice, NotBefore: w.until})
+}
+
+// queueMail queues m in the transaction, through the log's MailQueue, as
+// MailQueue.queue says: nothing with mail off, or for a recipient who
+// does not receive m's kind.
+func (t *logTx) queueMail(ctx context.Context, m OutboxMessage) error {
+	return t.log.mail.queue(ctx, t.q, t.ops, m)
 }
 
 // nullable returns s as a column that may be NULL: NULL for "".

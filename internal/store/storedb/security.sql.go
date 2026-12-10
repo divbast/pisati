@@ -189,9 +189,10 @@ func (q *Queries) DeleteSweptSecurityEvents(ctx context.Context, arg DeleteSwept
 	return result.RowsAffected()
 }
 
-const insertNotice = `-- name: InsertNotice :exec
+const insertNotice = `-- name: InsertNotice :one
 INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, withdrawn_by, created_at, expires_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id
 `
 
 type InsertNoticeParams struct {
@@ -208,9 +209,9 @@ type InsertNoticeParams struct {
 // InsertNotice raises a notice for user_id, which its sessions show until
 // expires_at, naming the browser and system of what it tells of, when its
 // kind names one, and the flow whose sign-in to the account would
-// withdraw it, NULL for none.
-func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) error {
-	_, err := q.db.ExecContext(ctx, insertNotice,
+// withdraw it, NULL for none; it returns the notice's ID.
+func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, insertNotice,
 		arg.PublicID,
 		arg.UserID,
 		arg.Kind,
@@ -220,7 +221,9 @@ func (q *Queries) InsertNotice(ctx context.Context, arg InsertNoticeParams) erro
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertSecurityEvent = `-- name: InsertSecurityEvent :exec
