@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// subscribeForm is what a blog's pages offer of subscriptions, in their
+// footer and where a post marks it, under one heading: the form that
+// takes an address, with its label and its hint, which says who sees
+// the address; on a members-only site, to a member, the form with one
+// button that subscribes with the account's address, or, to a member
+// whose account has none, the link to add one; and nothing for a page
+// that offers nothing. Each is a plain form, which holds no script.
+templ subscribeForm(l msg.Lang, v subscribeView) {
+	if v.form != subscribeNone {
+		<section class="subscribe" aria-labelledby={ v.id + "-heading" }>
+			<h2 id={ v.id + "-heading" }>{ msg.SubscribeHeading(l) }</h2>
+			@subscribeFields(l, v)
+		</section>
+	}
+}
+
+// subscribeFields is subscribeForm's form, or its link, alone. A problem
+// with the address is said first, and the field marked invalid and
+// described by it.
+templ subscribeFields(l msg.Lang, v subscribeView) {
+	switch v.form {
+		case subscribeByAddress:
+			<form class="subscribe-form" method="post" action={ templ.SafeURL(v.action) }>
+				if v.problem != "" {
+					<p id={ v.id + "-error" } role="alert">{ v.problem }</p>
+				}
+				<div>
+					<label for={ v.id + "-email" }>{ msg.SubscribeLabel(l) }</label>
+					<input
+						class="subscribe-input"
+						id={ v.id + "-email" }
+						name="email"
+						type="email"
+						autocomplete="email"
+						autocapitalize="none"
+						spellcheck="false"
+						required
+						value={ v.typed }
+						if v.problem != "" {
+							aria-invalid="true"
+							aria-describedby={ v.id + "-error " + v.id + "-hint" }
+						} else {
+							aria-describedby={ v.id + "-hint" }
+						}
+					/>
+					<p id={ v.id + "-hint" }>{ msg.SubscribeHint(l, v.owner) }</p>
+				</div>
+				<button type="submit">{ msg.SubscribeButton(l) }</button>
+			</form>
+		case subscribeAsMember:
+			<form class="subscribe-form" method="post" action={ templ.SafeURL(v.action) }>
+				<input type="hidden" name="member" value="1"/>
+				<button type="submit">{ msg.SubscribeAsMember(l) }</button>
+			</form>
+		case subscribeAddAddress:
+			<p><a href={ templ.SafeURL(accountEmailPath) }>{ msg.SubscribeNeedsAddress(l) }</a></p>
+	}
+}
+
+// subscribeAgain is the page an address that is no address is answered
+// with: the form again, the problem said first, and the way back to the
+// blog.
+templ subscribeAgain(l msg.Lang, v subscribeView, blog, home string) {
+	<h1>{ msg.SubscribeHeading(l) }</h1>
+	@subscribeFields(l, v)
+	<p><a href={ templ.SafeURL(home) }>{ msg.SubscribeBack(l, blog) }</a></p>
+}
+
+// subscribeSent is the page every subscription by address is answered
+// with, after a redirect, so that a reload posts nothing again: a link
+// may be on its way, and the way back to the blog.
+templ subscribeSent(l msg.Lang, blog, home string) {
+	<h1>{ msg.SubscribeSentTitle(l) }</h1>
+	<p role="status">{ msg.SubscribeSentBody(l, blog) }</p>
+	<p><a href={ templ.SafeURL(home) }>{ msg.SubscribeBack(l, blog) }</a></p>
+}
+
+// subscribeMemberDone is the page a member's subscription is answered
+// with: subscribed, or, for an account with no address, the link to add
+// one.
+templ subscribeMemberDone(l msg.Lang, v subscribeView) {
+	<h1>{ msg.SubscribeHeading(l) }</h1>
+	if v.form == subscribeAddAddress {
+		@subscribeFields(l, v)
+	} else {
+		<p role="status">{ msg.SubscribedAsMember(l) }</p>
+	}
+}

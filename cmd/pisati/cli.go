@@ -823,8 +823,10 @@ func newSenders(ctx context.Context, db *store.Store, keyring *crypto.Keyring, r
 	if err != nil {
 		return senders{}, err
 	}
+	_, mailOn := cfg.SMTP.Host.Get()
 	reading, err := app.NewReading(app.ReadingDeps{
 		Store: db, Renderer: renderer, Unlocks: unlocks, Zones: time.LoadLocation, Started: started, Federation: fed,
+		MailOn: mailOn,
 	})
 	if err != nil {
 		return senders{}, err

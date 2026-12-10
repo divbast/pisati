@@ -776,7 +776,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
 		reading: reading, reader: reader, feeds: feeds, sitemaps: sitemaps, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
-		search: search, addresses: mailUC.addresses, resets: mailUC.resets, news: mailUC.news, replyTo: mailUC.replyTo, mail: sendMail.opts.On, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
+		search: search, addresses: mailUC.addresses, resets: mailUC.resets, news: mailUC.news, replyTo: mailUC.replyTo, subs: mailUC.subs, mail: sendMail.opts.On, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -907,6 +907,7 @@ type accountUseCases struct {
 	resets    *app.Resets
 	news      *app.Newsletter
 	replyTo   *app.ReplyTo
+	subs      *app.Subscriptions
 	mail      bool
 	// mode is the site's mode, and started when Pisati started.
 	mode    coresite.Mode
@@ -1006,7 +1007,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
-		Search: uc.search, Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, ReplyTo: uc.replyTo, Mail: uc.mail,
+		Search: uc.search, Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Mail: uc.mail,
 	})
 	if err != nil {
 		return nil, err
@@ -1101,10 +1102,15 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	if err != nil {
 		return web.Limiters{}, err
 	}
+	subscribe, err := httpx.NewLimiter(httpx.SubscribeLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
 	return web.Limiters{
 		SignIn: signIn, NewAccount: newAccount, Setup: setup, Reset: reset, Invites: invites, Preview: preview, Share: share,
 		Autosave: autosave, Unlock: unlock, Search: search,
 		Inbox: inbox, InboxHost: inboxHost, Documents: documents, WebFinger: finger, Follow: follow,
+		Subscribe: subscribe,
 	}, nil
 }
 

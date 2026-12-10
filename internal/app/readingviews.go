@@ -76,6 +76,33 @@ type Frame struct {
 	Modified time.Time
 }
 
+// SubscribeOffer is how a blog's pages offer subscriptions to the reader
+// who asks. The zero SubscribeOffer is SubscribeNone.
+type SubscribeOffer uint8
+
+// The offers.
+const (
+	// SubscribeNone offers nothing: the blog does not offer subscriptions,
+	// or, on a members-only site, the asker is no member.
+	SubscribeNone SubscribeOffer = iota
+	// SubscribeByAddress offers the form that takes an address.
+	SubscribeByAddress
+	// SubscribeAsMember offers a member of a members-only site to
+	// subscribe with their account's confirmed address.
+	SubscribeAsMember
+	// SubscribeAddAddress tells a member of a members-only site whose
+	// account has no confirmed address to add one first.
+	SubscribeAddAddress
+)
+
+// Subscribing is how a blog's pages offer subscriptions: Offer, and Owner,
+// the username of the blog's owner, who sees the addresses that
+// subscribe; "" with SubscribeNone.
+type Subscribing struct {
+	Offer SubscribeOffer
+	Owner string
+}
+
 // More is whether a list has an older page. The zero More is NoMore.
 type More uint8
 

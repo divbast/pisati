@@ -74,6 +74,9 @@ type BlogPage struct {
 	// Handle is the blog's handle on the fediverse, "@name@host", and ""
 	// when the blog is not on the fediverse.
 	Handle string
+	// Subscribe is how the blog's pages offer subscriptions to the reader
+	// who asks; nothing on a writer's preview.
+	Subscribe Subscribing
 }
 
 // MenuPage is a published page as its blog's menu shows it: its title,

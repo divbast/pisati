@@ -313,6 +313,26 @@ func (q *Queries) NewestSubscribers(ctx context.Context, arg NewestSubscribersPa
 	return items, nil
 }
 
+const renewSubscriber = `-- name: RenewSubscriber :execrows
+UPDATE subscribers SET expires_at = ?1 WHERE id = ?2 AND confirmed_at IS NULL
+`
+
+type RenewSubscriberParams struct {
+	ExpiresAt sql.NullInt64
+	ID        int64
+}
+
+// RenewSubscriber has the subscriber id, while it waits for its
+// confirmation, wait until expires_at, as a new confirmation is queued,
+// and returns how many rows it changed.
+func (q *Queries) RenewSubscriber(ctx context.Context, arg RenewSubscriberParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewSubscriber, arg.ExpiresAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const sealSubscriber = `-- name: SealSubscriber :exec
 UPDATE subscribers SET address = ?1 WHERE id = ?2 AND address IS NOT NULL
 `
@@ -370,6 +390,67 @@ func (q *Queries) SetSubscriberRefusals(ctx context.Context, arg SetSubscriberRe
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const subscribeBlog = `-- name: SubscribeBlog :one
+SELECT b.id, b.public_id, b.user_id, b.name, b.title, b.description, b.description_html, b.visibility, b.password_hash, b.format, b.lang, b.dir, b.time_zone, b.maths, b.signature, b.signature_html, b.description_needs_styles, b.signature_needs_styles, b.signature_frame_origins, b.signature_media_origins, b.accent_hue, b.width, b.scheme, b.verification_url, b.renderer_version, b.renderer_fingerprint, b.rendered_role, b.render_stamp, b.created_at, b.feed_content, b.changed_at, b.mail_on, b.mail_format, b.mail_length, b.mail_hold_minutes, b.mail_postal, u.state AS writer_state, u.username AS writer_username
+FROM blogs AS b
+CROSS JOIN users AS u ON u.id = b.user_id
+WHERE b.public_id = ?
+`
+
+type SubscribeBlogRow struct {
+	Blog           Blog
+	WriterState    string
+	WriterUsername string
+}
+
+// SubscribeBlog returns the blog public_id as its subscribe form needs
+// it: the blog, and its writer's account's state and username.
+func (q *Queries) SubscribeBlog(ctx context.Context, publicID string) (SubscribeBlogRow, error) {
+	row := q.db.QueryRowContext(ctx, subscribeBlog, publicID)
+	var i SubscribeBlogRow
+	err := row.Scan(
+		&i.Blog.ID,
+		&i.Blog.PublicID,
+		&i.Blog.UserID,
+		&i.Blog.Name,
+		&i.Blog.Title,
+		&i.Blog.Description,
+		&i.Blog.DescriptionHtml,
+		&i.Blog.Visibility,
+		&i.Blog.PasswordHash,
+		&i.Blog.Format,
+		&i.Blog.Lang,
+		&i.Blog.Dir,
+		&i.Blog.TimeZone,
+		&i.Blog.Maths,
+		&i.Blog.Signature,
+		&i.Blog.SignatureHtml,
+		&i.Blog.DescriptionNeedsStyles,
+		&i.Blog.SignatureNeedsStyles,
+		&i.Blog.SignatureFrameOrigins,
+		&i.Blog.SignatureMediaOrigins,
+		&i.Blog.AccentHue,
+		&i.Blog.Width,
+		&i.Blog.Scheme,
+		&i.Blog.VerificationUrl,
+		&i.Blog.RendererVersion,
+		&i.Blog.RendererFingerprint,
+		&i.Blog.RenderedRole,
+		&i.Blog.RenderStamp,
+		&i.Blog.CreatedAt,
+		&i.Blog.FeedContent,
+		&i.Blog.ChangedAt,
+		&i.Blog.MailOn,
+		&i.Blog.MailFormat,
+		&i.Blog.MailLength,
+		&i.Blog.MailHoldMinutes,
+		&i.Blog.MailPostal,
+		&i.WriterState,
+		&i.WriterUsername,
+	)
+	return i, err
 }
 
 const subscriber = `-- name: Subscriber :one

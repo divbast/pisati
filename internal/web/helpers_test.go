@@ -107,6 +107,7 @@ type pisati struct {
 	resets    *app.Resets
 	news      *app.Newsletter
 	replyTo   *app.ReplyTo
+	subs      *app.Subscriptions
 	mailKeys  app.MailKeys
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
@@ -370,6 +371,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.reading, err = app.NewReading(app.ReadingDeps{
 		Store: o.store, Renderer: p.renderer, Unlocks: p.unlocks, Zones: time.LoadLocation, Started: started, Federation: p.fed,
+		MailOn: o.mail,
 	}); err != nil {
 		t.Fatalf("NewReading: %v", err)
 	}
@@ -424,7 +426,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, ReplyTo: p.replyTo, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
+		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, ReplyTo: p.replyTo, Subscriptions: p.subs, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -454,6 +456,9 @@ func (p *pisati) newAddresses(t testing.TB, o options, securityLog *app.Security
 		if p.replyTo, err = app.NewReplyTo(app.ReplyToDeps{Store: o.store}); err != nil {
 			t.Fatalf("NewReplyTo: %v", err)
 		}
+		if p.subs, err = app.NewSubscriptions(app.SubscriptionsDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewSubscriptions: %v", err)
+		}
 		return
 	}
 	if p.mailKeys, err = app.LoadMailKeys(t.Context(), o.store, p.keys, rand.Reader); err != nil {
@@ -482,6 +487,11 @@ func (p *pisati) newAddresses(t testing.TB, o options, securityLog *app.Security
 	}
 	if p.replyTo, err = app.NewReplyTo(app.ReplyToDeps{MailOn: true, Store: o.store, Keyring: p.keys, Clock: o.clock}); err != nil {
 		t.Fatalf("NewReplyTo: %v", err)
+	}
+	if p.subs, err = app.NewSubscriptions(app.SubscriptionsDeps{
+		MailOn: true, Store: o.store, Keyring: p.keys, Keys: p.mailKeys, Mail: queue, Clock: o.clock, Rand: rand.Reader,
+	}); err != nil {
+		t.Fatalf("NewSubscriptions: %v", err)
 	}
 }
 
@@ -558,6 +568,7 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		Documents:  made(httpx.DocumentLimiterOptions()),
 		WebFinger:  made(httpx.WebFingerLimiterOptions()),
 		Follow:     made(httpx.FollowLimiterOptions()),
+		Subscribe:  made(httpx.SubscribeLimiterOptions()),
 	}
 }
 

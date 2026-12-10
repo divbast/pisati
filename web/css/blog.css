@@ -226,6 +226,31 @@
       inline-size: 100%;
     }
 
+    /*
+     * The subscribe form, in a blog's footer and where a post marks it:
+     * laid out as the Follow form is.
+     */
+    .blog-footer {
+      margin-block-start: var(--space-l);
+    }
+
+    .subscribe {
+      max-inline-size: var(--content-width-narrow);
+    }
+
+    .subscribe > * + *,
+    .subscribe-form > * + * {
+      margin-block-start: var(--space-s);
+    }
+
+    .subscribe-form p:not([role="alert"]) {
+      color: var(--color-text-muted);
+    }
+
+    .subscribe-input {
+      inline-size: 100%;
+    }
+
     .reactions {
       display: flex;
       flex-wrap: wrap;

@@ -16,6 +16,7 @@ import (
 	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/federation"
+	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
@@ -41,6 +42,9 @@ type ReadingDeps struct {
 	// Federation names the handle a blog has on the fediverse, and its
 	// settings, read with each page, decide whether the blog has one.
 	Federation *Federation
+	// MailOn is whether the site sends mail, without which no blog offers
+	// subscriptions.
+	MailOn bool
 }
 
 // Reading reads a blog's pages for its readers: its home, a post, a tag
@@ -56,6 +60,7 @@ type Reading struct {
 	zones    Zones
 	started  time.Time
 	fed      *Federation
+	mailOn   bool
 	// group runs the draws of stale renders and texts, which gate and
 	// texts start, by revision and by blog.
 	group *draws
@@ -107,7 +112,7 @@ func NewReading(d ReadingDeps) (*Reading, error) {
 	group := &draws{}
 	return &Reading{
 		store: d.Store, renderer: d.Renderer, unlocks: d.Unlocks, zones: d.Zones, started: d.Started.UTC(), fed: d.Federation,
-		group: group, gate: newOnceFor[drawnRender](group, d.Renderer.log, "revision"),
+		mailOn: d.MailOn, group: group, gate: newOnceFor[drawnRender](group, d.Renderer.log, "revision"),
 		texts: newOnceFor[struct{}](group, d.Renderer.log, "blog"),
 	}, nil
 }
@@ -323,6 +328,10 @@ func (r *Reading) frameIn(ctx context.Context, q *storedb.Queries, a Asking, b b
 	if err != nil {
 		return readerFrame{}, false, err
 	}
+	subscribe, err := r.subscribingIn(ctx, q, a, rb)
+	if err != nil {
+		return readerFrame{}, false, err
+	}
 	row := rb.row.Blog
 	descText, err := r.renderer.descriptionText(rb.blog)
 	if err != nil {
@@ -331,7 +340,7 @@ func (r *Reading) frameIn(ctx context.Context, q *storedb.Queries, a Asking, b b
 	f.Frame = Frame{
 		Blog: BlogPage{
 			Blog: rb.blog, Description: StoredHTML{s: row.DescriptionHtml}, Signature: StoredHTML{s: row.SignatureHtml},
-			DescriptionText: descText, Handle: handle,
+			DescriptionText: descText, Handle: handle, Subscribe: subscribe,
 			DescriptionStyles: row.DescriptionNeedsStyles == 1, SignatureStyles: row.SignatureNeedsStyles == 1,
 			SignatureFrames: strings.Fields(row.SignatureFrameOrigins), SignatureMedia: strings.Fields(row.SignatureMediaOrigins),
 			CSS: rb.row.CssHash.String, RemoteFonts: rb.row.CssRemoteFonts.Int64 == 1, Menu: menu,
@@ -357,6 +366,38 @@ func (r *Reading) handleIn(ctx context.Context, q *storedb.Queries, rb readerBlo
 		return "", nil
 	}
 	return r.fed.Handle(rb.blog.Name), nil
+}
+
+// subscribingIn returns how the blog rb offers subscriptions to a, through
+// q: by address to anyone; on a members-only site to a member alone, by
+// whether their account has a confirmed address.
+func (r *Reading) subscribingIn(ctx context.Context, q *storedb.Queries, a Asking, rb readerBlog) (Subscribing, error) {
+	g, err := subscribeGate(r.mailOn, rb.site, rb.row.Blog, rb.row.WriterState)
+	if err != nil {
+		return Subscribing{}, err
+	}
+	out := Subscribing{Owner: rb.row.WriterUsername}
+	switch mail.Offers(g) {
+	case mail.OfferNone:
+		return Subscribing{}, nil
+	case mail.OfferByAddress:
+		out.Offer = SubscribeByAddress
+		return out, nil
+	case mail.OfferToMembers:
+	}
+	m, ok := a.Who.(access.Member)
+	if !ok {
+		return Subscribing{}, nil
+	}
+	switch _, err := q.AccountAddress(ctx, int64(m.User)); {
+	case errors.Is(err, sql.ErrNoRows):
+		out.Offer = SubscribeAddAddress
+	case err != nil:
+		return Subscribing{}, fmt.Errorf("an account's address cannot be read from the database: %w", err)
+	default:
+		out.Offer = SubscribeAsMember
+	}
+	return out, nil
 }
 
 // menuOf returns the menu of the blog id, through q, and when any page in

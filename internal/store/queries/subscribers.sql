@@ -147,6 +147,20 @@ WHERE id IN (
     LIMIT sqlc.arg(batch)
 );
 
+-- name: SubscribeBlog :one
+-- SubscribeBlog returns the blog public_id as its subscribe form needs
+-- it: the blog, and its writer's account's state and username.
+SELECT sqlc.embed(b), u.state AS writer_state, u.username AS writer_username
+FROM blogs AS b
+CROSS JOIN users AS u ON u.id = b.user_id
+WHERE b.public_id = ?;
+
+-- name: RenewSubscriber :execrows
+-- RenewSubscriber has the subscriber id, while it waits for its
+-- confirmation, wait until expires_at, as a new confirmation is queued,
+-- and returns how many rows it changed.
+UPDATE subscribers SET expires_at = sqlc.arg(expires_at) WHERE id = sqlc.arg(id) AND confirmed_at IS NULL;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

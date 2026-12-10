@@ -345,6 +345,13 @@ func (n *Newsletter) Save(ctx context.Context, s Session, id account.PublicID, i
 		if changed != 1 {
 			return &NotFound{}
 		}
+		// The blog's pages show the subscribe form by the switch, so a
+		// page a browser keeps changes with it.
+		if on != row.MailOn {
+			if err := q.SetBlogChangedAt(ctx, storedb.SetBlogChangedAtParams{ChangedAt: n.d.Clock().UnixMilli(), ID: row.ID}); err != nil {
+				return fmt.Errorf("when a blog's pages changed cannot be stored in the database: %w", err)
+			}
+		}
 		return n.saveReplyTo(ctx, q, ops, row.ID, p.replyTo)
 	})
 }

@@ -202,6 +202,17 @@ var messages = map[string]func(msg.Lang) string{
 	"MailRelayTestSubject":   msg.MailRelayTestSubject,
 	"MailReadFullPost":       msg.MailReadFullPost,
 	"MailUnsubscribe":        msg.MailUnsubscribe,
+
+	// The subscribe form and its pages.
+	"SubscribeHeading":          msg.SubscribeHeading,
+	"SubscribeLabel":            msg.SubscribeLabel,
+	"SubscribeButton":           msg.SubscribeButton,
+	"SubscribeInvalid":          msg.SubscribeInvalid,
+	"SubscribeSentTitle":        msg.SubscribeSentTitle,
+	"SubscriptionConfirmButton": msg.SubscriptionConfirmButton,
+	"SubscribeAsMember":         msg.SubscribeAsMember,
+	"SubscribedAsMember":        msg.SubscribedAsMember,
+	"SubscribeNeedsAddress":     msg.SubscribeNeedsAddress,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -1637,6 +1648,37 @@ func TestNewsletterTextsApproved(t *testing.T) {
 		"NewsletterCount(101)":       {msg.NewsletterCount(en, 101), "101 subscribers will receive the next post."},
 		"ReplyToConfirmBody":         {msg.ReplyToConfirmBody(en, "a@b.example", "Notes"), "Use a@b.example as the reply-to address of Notes's newsletter?"},
 		"ReplyToConfirmed":           {msg.ReplyToConfirmed(en, "a@b.example"), "Done. Replies will go to a@b.example."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestSubscribeTextsApproved: the subscribe form, its answers and the
+// confirmation link's page, members-only sites' included, in the approved
+// words.
+func TestSubscribeTextsApproved(t *testing.T) {
+	t.Parallel()
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SubscribeHeading":          {msg.SubscribeHeading(en), "Get new posts by email"},
+		"SubscribeLabel":            {msg.SubscribeLabel(en), "Your email address"},
+		"SubscribeHint":             {msg.SubscribeHint(en, "ana"), "We send a link to confirm. ana will see your address. Unsubscribe any time."},
+		"SubscribeButton":           {msg.SubscribeButton(en), "Subscribe"},
+		"SubscribeInvalid":          {msg.SubscribeInvalid(en), "Type an address such as you@example.org."},
+		"SubscribeTooMany(1)":       {msg.SubscribeTooMany(en, 1), "Too many tries. Try again in 1 second."},
+		"SubscribeTooMany(10)":      {msg.SubscribeTooMany(en, 10), "Too many tries. Try again in 10 seconds."},
+		"SubscribeSentTitle":        {msg.SubscribeSentTitle(en), "Check your inbox"},
+		"SubscribeSentBody":         {msg.SubscribeSentBody(en, "Notes"), "If this address can subscribe to Notes, a link to confirm is on its way. Nothing is sent until you open it."},
+		"SubscribeBack":             {msg.SubscribeBack(en, "Notes"), "Back to Notes"},
+		"SubscriptionConfirmTitle":  {msg.SubscriptionConfirmTitle(en, "Notes"), "Subscribe to Notes?"},
+		"SubscriptionConfirmBody":   {msg.SubscriptionConfirmBody(en, "a@b.example"), "New posts will be emailed to a@b.example."},
+		"SubscriptionConfirmButton": {msg.SubscriptionConfirmButton(en), "Confirm subscription"},
+		"SubscriptionConfirmed":     {msg.SubscriptionConfirmed(en, "Notes"), "You're subscribed to Notes. Every email has a link to unsubscribe."},
+		"SubscribeAsMember":         {msg.SubscribeAsMember(en), "Subscribe with your account's address"},
+		"SubscribedAsMember":        {msg.SubscribedAsMember(en), "You're subscribed. Each new post will reach your account's email address."},
+		"SubscribeNeedsAddress":     {msg.SubscribeNeedsAddress(en), "To subscribe, add an email address to your account first."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

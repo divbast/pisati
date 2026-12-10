@@ -1494,3 +1494,35 @@ func (english) replyToConfirmBody(address, blog string) string {
 func (english) replyToConfirmed(address string) string {
 	return "Done. Replies will go to " + address + "."
 }
+
+func (english) subscribeHeading() string { return "Get new posts by email" }
+func (english) subscribeLabel() string   { return "Your email address" }
+func (english) subscribeHint(owner string) string {
+	return "We send a link to confirm. " + owner + " will see your address. Unsubscribe any time."
+}
+func (english) subscribeButton() string  { return "Subscribe" }
+func (english) subscribeInvalid() string { return "Type an address such as you@example.org." }
+func (english) subscribeTooMany(seconds int, f plural.Form) string {
+	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
+}
+func (english) subscribeSentTitle() string { return "Check your inbox" }
+func (english) subscribeSentBody(blog string) string {
+	return "If this address can subscribe to " + blog + ", a link to confirm is on its way. Nothing is sent until you open it."
+}
+func (english) subscribeBack(blog string) string            { return "Back to " + blog }
+func (english) subscriptionConfirmTitle(blog string) string { return "Subscribe to " + blog + "?" }
+func (english) subscriptionConfirmBody(address string) string {
+	return "New posts will be emailed to " + address + "."
+}
+func (english) subscriptionConfirmButton() string { return "Confirm subscription" }
+func (english) subscriptionConfirmed(blog string) string {
+	return "You're subscribed to " + blog + ". Every email has a link to unsubscribe."
+}
+func (english) subscribeAsMember() string { return "Subscribe with your account's address" }
+func (english) subscribedAsMember() string {
+	return "You're subscribed. Each new post will reach your account's email address."
+}
+
+func (english) subscribeNeedsAddress() string {
+	return "To subscribe, add an email address to your account first."
+}

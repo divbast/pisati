@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -157,6 +158,19 @@ func (h StoredHTML) String() string { return h.s }
 // subscribe form shows the post this way.
 func (h StoredHTML) WithoutSubscribe() StoredHTML {
 	return StoredHTML{s: render.RemoveSubscribe(h.s)}
+}
+
+// SplitSubscribe returns the part of h before its first subscribe
+// placeholder (render.SubscribePlaceholder), the part after it, with any
+// other placeholder taken out, and true; or h, nothing, and false when h
+// holds none. A page that offers the subscribe form shows it between the
+// two.
+func (h StoredHTML) SplitSubscribe() (before, after StoredHTML, found bool) {
+	b, a, ok := strings.Cut(h.s, render.SubscribePlaceholder)
+	if !ok {
+		return h, StoredHTML{}, false
+	}
+	return StoredHTML{s: b}, StoredHTML{s: render.RemoveSubscribe(a)}, true
 }
 
 // IsZero reports whether h holds nothing.

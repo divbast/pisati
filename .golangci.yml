@@ -68,7 +68,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/core/auth\.(Verdict|SessionState)$'
         - 'github\.com/divbast/pisati/internal/core/federation\.(Send|Intent|Decision)$'
         - 'github\.com/divbast/pisati/internal/core/mail\.(Decision|Plan|Outcome)$'
-        - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|UnlockResult|proof|Current|InboxAnswer|FollowAnswer|RelayConn|AddressAnswer|ResetAnswer)$'
+        - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|UnlockResult|proof|Current|InboxAnswer|FollowAnswer|RelayConn|AddressAnswer|ResetAnswer|SubscribeAnswer)$'
         - 'github\.com/divbast/pisati/internal/activitypub\.Document$'
         - 'github\.com/divbast/pisati/internal/activitypub/webfinger\.Resource$'
     iface:

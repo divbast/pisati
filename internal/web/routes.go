@@ -219,6 +219,8 @@ type Site struct {
 	// server.
 	inboxLimit, documentLimit, webFingerLimit, followLimit httpx.Middleware
 	inboxHosts                                             *httpx.Limiter
+	// subscribeLimit is the limiter of the subscribe form's posts.
+	subscribeLimit httpx.Middleware
 	// fed says whether federation is on; docs builds the documents the
 	// federation's routes serve; verifier checks the signature of a
 	// request for one; and inbox receives activities, nil for a site that
@@ -264,6 +266,7 @@ type Site struct {
 	resets    *app.Resets
 	news      *app.Newsletter
 	replyTo   *app.ReplyTo
+	subs      *app.Subscriptions
 	mail      bool
 	// maths are the files a page showing maths loads.
 	maths *mathsAssets
@@ -343,6 +346,9 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	if d.Limiters.Search == nil {
 		missing("Limiters.Search", "the limiter of searches")
+	}
+	if d.Limiters.Subscribe == nil {
+		missing("Limiters.Subscribe", "the limiter of the subscribe form")
 	}
 	for field, l := range map[string]*httpx.Limiter{
 		"Inbox": d.Limiters.Inbox, "InboxHost": d.Limiters.InboxHost, "Documents": d.Limiters.Documents,
@@ -475,6 +481,12 @@ func NewSite(d Deps) (*Site, error) {
 		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.ReplyTo was made with MailOn %t, "+
 			"which is a bug in Pisati", d.Mail, d.ReplyTo.MailOn()))
 	}
+	if d.Subscriptions.Made() != nil {
+		missing("Subscriptions", "Subscriptions that app.NewSubscriptions made")
+	} else if d.Subscriptions.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Subscriptions was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Subscriptions.MailOn()))
+	}
 	if d.Mode.String() == "" {
 		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
 			"in Pisati", d.Mode))
@@ -497,7 +509,7 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, replyTo: d.ReplyTo, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, replyTo: d.ReplyTo, subs: d.Subscriptions, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
@@ -510,6 +522,7 @@ func NewSite(d Deps) (*Site, error) {
 	s.unlockLimit, s.searchLimit = d.Limiters.Unlock.Middleware(d.IP, s), d.Limiters.Search.Middleware(d.IP, s)
 	s.inboxLimit, s.documentLimit = d.Limiters.Inbox.Middleware(d.IP, s), d.Limiters.Documents.Middleware(d.IP, s)
 	s.webFingerLimit, s.followLimit = d.Limiters.WebFinger.Middleware(d.IP, s), d.Limiters.Follow.Middleware(d.IP, s)
+	s.subscribeLimit = d.Limiters.Subscribe.Middleware(d.IP, subscribeRefuser{s: s})
 	s.mux = http.NewServeMux()
 	s.routes(s.mux)
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -685,6 +698,22 @@ func (s *Site) routes(mux *http.ServeMux) {
 	s.Route(mux, "GET "+replyToPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.replyToPage))
 	s.Route(mux, "POST "+replyToPattern, &Public{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.replyToPost)))
+	// The subscribe form on a blog's pages is anyone's, and there only
+	// while the site sends mail: its answer depends on what the reader
+	// typed, so no cache keeps it, and it passes the subscribe limiter,
+	// beside the page limiter. The page it sends every address to is
+	// anyone's too. The subscription link's page and button are anyone's,
+	// as the other mailed links are, and are there with mail off too,
+	// saying the link no longer works: showing it changes nothing.
+	if s.mail {
+		s.Route(mux, "POST "+subscribePattern, &Public{}, httpx.NotIsolated, httpx.FormLimit,
+			storeNothing(s.subscribeLimit(http.HandlerFunc(s.subscribePost))))
+		s.Route(mux, "GET "+subscribeSentPattern, &Public{}, httpx.Isolated, noBody,
+			storeNothing(http.HandlerFunc(s.subscribeSentPage)))
+	}
+	s.Route(mux, "GET "+subscriptionPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.subscriptionPage))
+	s.Route(mux, "POST "+subscriptionPattern, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.subscriptionPost)))
 	s.Route(mux, "GET "+resetPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.resetLinkPage))
 	s.Route(mux, "POST "+resetPattern, &Public{}, httpx.Isolated, httpx.PasskeyLimit,
 		s.signInLimit(storeNothing(http.HandlerFunc(s.resetLinkPost))))

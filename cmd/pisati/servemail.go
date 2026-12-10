@@ -96,6 +96,7 @@ type mailUses struct {
 	resets    *app.Resets
 	news      *app.Newsletter
 	replyTo   *app.ReplyTo
+	subs      *app.Subscriptions
 }
 
 // mailDeps are what newMailUses makes the mail's use cases from.
@@ -135,7 +136,11 @@ func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mai
 		if err != nil {
 			return mailUses{}, err
 		}
-		return mailUses{addresses: addresses, resets: resets, news: news, replyTo: replyTo}, nil
+		subs, err := app.NewSubscriptions(app.SubscriptionsDeps{Store: d.db})
+		if err != nil {
+			return mailUses{}, err
+		}
+		return mailUses{addresses: addresses, resets: resets, news: news, replyTo: replyTo, subs: subs}, nil
 	}
 	keys, err := app.LoadMailKeys(ctx, d.db, d.keyring, h.Rand)
 	if err != nil {
@@ -165,5 +170,11 @@ func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mai
 	if err != nil {
 		return mailUses{}, err
 	}
-	return mailUses{addresses: addresses, resets: resets, news: news, replyTo: replyTo}, nil
+	subs, err := app.NewSubscriptions(app.SubscriptionsDeps{
+		MailOn: true, Store: d.db, Keyring: d.keyring, Keys: keys, Mail: d.queue, Clock: h.Clock, Rand: h.Rand,
+	})
+	if err != nil {
+		return mailUses{}, err
+	}
+	return mailUses{addresses: addresses, resets: resets, news: news, replyTo: replyTo, subs: subs}, nil
 }

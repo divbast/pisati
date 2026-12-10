@@ -2284,3 +2284,65 @@ func ReplyToConfirmBody(l Lang, address, blog string) string {
 
 // ReplyToConfirmed says replies now go to address.
 func ReplyToConfirmed(l Lang, address string) string { return l.text().replyToConfirmed(address) }
+
+// SubscribeHeading heads the subscribe form of a blog.
+func SubscribeHeading(l Lang) string { return l.text().subscribeHeading() }
+
+// SubscribeLabel labels the subscribe form's address field.
+func SubscribeLabel(l Lang) string { return l.text().subscribeLabel() }
+
+// SubscribeHint describes that field: a link confirms the address, owner,
+// the blog's owner's username, will see it, and it can be unsubscribed.
+func SubscribeHint(l Lang, owner string) string { return l.text().subscribeHint(owner) }
+
+// SubscribeButton is the subscribe form's button.
+func SubscribeButton(l Lang) string { return l.text().subscribeButton() }
+
+// SubscribeInvalid says the subscribe form's address is no address.
+func SubscribeInvalid(l Lang) string { return l.text().subscribeInvalid() }
+
+// SubscribeTooMany says the visitor has tried to subscribe too often, and
+// may try again in seconds, in the plural form seconds takes.
+func SubscribeTooMany(l Lang, seconds int) string {
+	return l.text().subscribeTooMany(seconds, l.form(seconds))
+}
+
+// SubscribeSentTitle heads the page every subscription is answered with.
+func SubscribeSentTitle(l Lang) string { return l.text().subscribeSentTitle() }
+
+// SubscribeSentBody is that page's text, the same whatever the address,
+// of the blog titled blog.
+func SubscribeSentBody(l Lang, blog string) string { return l.text().subscribeSentBody(blog) }
+
+// SubscribeBack is that page's link back to the blog titled blog.
+func SubscribeBack(l Lang, blog string) string { return l.text().subscribeBack(blog) }
+
+// SubscriptionConfirmTitle heads the page of a subscription's
+// confirmation link, to the blog titled blog.
+func SubscriptionConfirmTitle(l Lang, blog string) string {
+	return l.text().subscriptionConfirmTitle(blog)
+}
+
+// SubscriptionConfirmBody says new posts will go to address.
+func SubscriptionConfirmBody(l Lang, address string) string {
+	return l.text().subscriptionConfirmBody(address)
+}
+
+// SubscriptionConfirmButton is the button that confirms a subscription.
+func SubscriptionConfirmButton(l Lang) string { return l.text().subscriptionConfirmButton() }
+
+// SubscriptionConfirmed says the subscription to the blog titled blog is
+// confirmed.
+func SubscriptionConfirmed(l Lang, blog string) string { return l.text().subscriptionConfirmed(blog) }
+
+// SubscribeAsMember is the button with which a member of a members-only
+// site subscribes with their account's address.
+func SubscribeAsMember(l Lang) string { return l.text().subscribeAsMember() }
+
+// SubscribedAsMember says a member is subscribed with their account's
+// address.
+func SubscribedAsMember(l Lang) string { return l.text().subscribedAsMember() }
+
+// SubscribeNeedsAddress tells a member with no confirmed address to add
+// one before subscribing; it links to the account's email page.
+func SubscribeNeedsAddress(l Lang) string { return l.text().subscribeNeedsAddress() }

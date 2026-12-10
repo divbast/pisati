@@ -120,6 +120,8 @@ type Deps struct {
 	FedDocs     *app.FedDocs
 	Verifier    *app.Verifier
 	Inbox       *app.Inbox
+	// Subscriptions lets readers subscribe to a blog by email.
+	Subscriptions *app.Subscriptions
 	// Ways is how the site lets an account sign in, as the use cases were
 	// built with: while it lets no password sign in, no page offers or
 	// takes one.
@@ -158,8 +160,11 @@ type Deps struct {
 // httpx.WebFingerLimiterOptions, WebFinger and NodeInfo. Follow, with
 // httpx.FollowLimiterOptions, is the limiter of a reader's follows of a
 // blog from another server, by the reader's address, beside the page
-// limiter. Each is required.
+// limiter. Subscribe, with httpx.SubscribeLimiterOptions, is the limiter
+// of the subscribe form's posts, beside the page limiter. Each is
+// required.
 type Limiters struct {
 	SignIn, NewAccount, Setup, Reset, Invites, Preview, Share, Autosave, Unlock, Search *httpx.Limiter
 	Inbox, InboxHost, Documents, WebFinger, Follow                                      *httpx.Limiter
+	Subscribe                                                                           *httpx.Limiter
 }

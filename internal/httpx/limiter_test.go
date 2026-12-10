@@ -794,6 +794,12 @@ func TestLimiterAcceptsTheStageOneValues(t *testing.T) {
 			"60", "8",
 		},
 		{
+			// The 11th within 10 s is refused, for the 10 s one token takes.
+			"subscribe", httpx.SubscribeLimiterOptions,
+			httpx.LimiterOptions{Rate: 0.1, Burst: 10, MaxEntries: 65536, Idle: 10 * time.Minute},
+			"10", "2",
+		},
+		{
 			// 200 a day, alone: the 201st at once is refused, for the 432 s
 			// one token takes.
 			"sign-in by the day", httpx.SignInDailyLimiterOptions,

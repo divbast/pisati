@@ -40,6 +40,9 @@ type frameView struct {
 	// shows no handle and no form; follow is the form's state.
 	name, handle string
 	follow       followView
+	// subscribe is the subscribe form its footer shows, none for a page
+	// that offers none.
+	subscribe subscribeView
 }
 
 // followView is the Follow form's state: the text typed back into its
@@ -82,7 +85,7 @@ func (s *Site) frameViewOf(r *http.Request, bp app.BlogPage, how frameTitle) fra
 		search:  address.Path(s.mode, address.BlogSearch{Blog: b.Name}),
 		area:    render.BlogAreaClass + " width-" + b.Settings.Look.Width.String(),
 		lang:    b.Settings.Lang.String(), dir: b.Settings.Dir.String(),
-		name: b.Name.String(), handle: bp.Handle,
+		name: b.Name.String(), handle: bp.Handle, subscribe: subscribeViewOf(bp, subscribeFooterID),
 	}
 	// A reader's own theme wins: the blog's scheme is only for a reader
 	// with no theme cookie.
@@ -137,8 +140,11 @@ type postView struct {
 	date, datetime string
 	// body is the post's HTML; excerpt, in a list, the part before its
 	// "Read more" mark, zero for a post shown whole; signature the blog's,
-	// where it follows the post.
+	// where it follows the post. On its own page, a post that marks where
+	// the subscribe form goes shows inPost there, between body and after.
 	body, excerpt app.StoredHTML
+	after         app.StoredHTML
+	inPost        subscribeView
 	signature     app.StoredHTML
 	tags          []tagItem
 	// likes and boosts are the post's counts as shown on its own page, ""
@@ -178,6 +184,13 @@ func (s *Site) postViewOf(f app.Frame, p app.PublicPost, place postPlace) postVi
 	case postInList:
 		v.excerpt = p.Excerpt.WithoutSubscribe()
 	case postOwnPage:
+		// A post's mark shows the form the blog's pages offer, and goes
+		// when they offer none.
+		if offered := subscribeViewOf(f.Blog, subscribeInPostID); offered.form != subscribeNone {
+			if before, after, found := p.Render.Body.SplitSubscribe(); found {
+				v.body, v.after, v.inPost = before, after, offered
+			}
+		}
 		if signatureOn(p) {
 			v.signature = f.Blog.Signature
 		}
