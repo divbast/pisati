@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/divbast/pisati/internal/mailkit"
@@ -149,6 +150,44 @@ func TestFlowedRoundTrip(t *testing.T) {
 				t.Errorf("width %d: DecodeFlowed(EncodeFlowed(%q)) = %q (encoded %q)", width, text, got, enc)
 			}
 		}
+	}
+}
+
+// longLine is a paragraph of 1 MiB on one line, words of five letters
+// and a space, as a long text pasted with no paragraph breaks gives.
+func longLine() string {
+	return strings.Repeat("words ", 1<<20/6)
+}
+
+// longLineBound is how long EncodeFlowed may take on longLine: a layout
+// that rescans the rest of the line for each piece takes seconds on it,
+// while one that reads each rune a bounded number of times takes a few
+// milliseconds, even under the race detector on a slow machine.
+const longLineBound = time.Second
+
+// TestEncodeFlowedLongLineIsLinear lays out a 1 MiB line within
+// longLineBound, and every piece but the last is soft-broken.
+func TestEncodeFlowedLongLineIsLinear(t *testing.T) {
+	text := longLine()
+	start := time.Now()
+	got := mailkit.EncodeFlowed(text, mailkit.FlowedWidth)
+	if took := time.Since(start); took > longLineBound {
+		t.Errorf("EncodeFlowed of a %d-byte line took %v, want at most %v", len(text), took, longLineBound)
+	}
+	lines := strings.Split(got, "\n")
+	for i, line := range lines[:len(lines)-1] {
+		if !strings.HasSuffix(line, " ") || utf8.RuneCountInString(line) > mailkit.FlowedWidth {
+			t.Fatalf("piece %d is %q, want a soft-broken piece of at most %d characters", i, line, mailkit.FlowedWidth)
+		}
+	}
+}
+
+// BenchmarkEncodeFlowedLongLine lays out longLine.
+func BenchmarkEncodeFlowedLongLine(b *testing.B) {
+	text := longLine()
+	b.SetBytes(int64(len(text)))
+	for b.Loop() {
+		mailkit.EncodeFlowed(text, mailkit.FlowedWidth)
 	}
 }
 

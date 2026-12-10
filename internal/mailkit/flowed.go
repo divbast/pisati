@@ -3,10 +3,7 @@
 
 package mailkit
 
-import (
-	"strings"
-	"unicode/utf8"
-)
+import "strings"
 
 // FlowedWidth is the width, in characters, EncodeFlowed is meant to
 // wrap at: short enough that a reader without format=flowed sees lines
@@ -102,9 +99,10 @@ func needsStuffing(piece string, depth int) bool {
 // longest prefix that ends in a space and fits in room runes, or else the
 // shortest that ends in a space, or else all of content. It never ends a
 // piece that is not the last as "-- ", which a reader would take for the
-// signature separator.
+// signature separator. It reads content only up to the first space
+// past room runes, so that laying out a line is linear in its length.
 func breakAt(content string, room int) int {
-	if utf8.RuneCountInString(content) <= room {
+	if fits(content, room) {
 		return len(content)
 	}
 	best, runes := 0, 0
@@ -125,6 +123,22 @@ func breakAt(content string, room int) int {
 		return len(content)
 	}
 	return best
+}
+
+// fits reports whether content is at most room runes long, reading at
+// most room+1 of them.
+func fits(content string, room int) bool {
+	if len(content) <= room {
+		return true
+	}
+	n := 0
+	for range content {
+		n++
+		if n > room {
+			return false
+		}
+	}
+	return true
 }
 
 // DecodeFlowed reads RFC 3676 format=flowed text with DelSp=No back into
