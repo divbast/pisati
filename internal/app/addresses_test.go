@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/mailkit"
 	"github.com/divbast/pisati/internal/passkeytest"
+	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
@@ -765,6 +766,91 @@ func TestReportEndsLaterChanges(t *testing.T) {
 		}
 		if got := w.shown(t, w.fresh(t, pia)).Current; got != "a@example.org" {
 			t.Errorf("after both reports: %q, want a@example.org", got)
+		}
+	})
+}
+
+// memberOf makes member a member subscriber of a public blog of owner's,
+// as on a members-only site.
+func memberOf(t *testing.T, s *store.Store, owner, member auth.UserID) {
+	t.Helper()
+	var blog int64
+	if err := s.DB().QueryRowContext(t.Context(), `INSERT INTO blogs (public_id, user_id, name, title, description,
+		visibility, maths, signature, renderer_version, renderer_fingerprint, rendered_role, render_stamp, created_at,
+		mail_on) VALUES (?, ?, ?, 'Notes', '', 'public', 0, '', 0, '', 'user', 'old', 1, 1) RETURNING id`,
+		newPublicID(t).String(), owner, "notes-"+newPublicID(t).String()[:8]).Scan(&blog); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, s, `INSERT INTO subscribers (public_id, blog_id, user_id, nonce, created_at, confirmed_at)
+		VALUES (?, ?, ?, randomblob(16), 1, 1)`, newPublicID(t).String(), blog, member)
+}
+
+// memberSubscriptions returns how many blogs member subscribes to.
+func memberSubscriptions(t *testing.T, s *store.Store, member auth.UserID) int {
+	t.Helper()
+	return count(t, s, `SELECT count(*) FROM subscribers WHERE user_id = ?`, member)
+}
+
+// TestAddressGoneEndsMemberSubscriptions: a member's subscriptions end
+// when the member removes their address, and when a report leaves the
+// account with none; a report that gives the old address back keeps them,
+// and another member's are kept throughout.
+func TestAddressGoneEndsMemberSubscriptions(t *testing.T) {
+	t.Parallel()
+	setUp := func(t *testing.T) (*addrWorld, account.Account, account.Account) {
+		t.Helper()
+		w := newAddrWorld(t)
+		owner := w.providerOnly(t, "olga", account.RoleUser)
+		pia := w.providerOnly(t, "pia", account.RoleUser)
+		memberOf(t, w.s, owner.ID, pia.ID)
+		memberOf(t, w.s, owner.ID, owner.ID)
+		return w, owner, pia
+	}
+
+	t.Run("removed", func(t *testing.T) {
+		t.Parallel()
+		w, owner, pia := setUp(t)
+		w.giveAddress(t, pia.ID, "a@example.org")
+		if err := w.addrs.Remove(t.Context(), w.fresh(t, pia), nil, app.DeviceCookie{}); err != nil {
+			t.Fatalf("Remove: %v", err)
+		}
+		if n := memberSubscriptions(t, w.s, pia.ID); n != 0 {
+			t.Errorf("%d subscriptions of pia's after the removal, want none", n)
+		}
+		if n := memberSubscriptions(t, w.s, owner.ID); n != 1 {
+			t.Errorf("%d subscriptions of olga's, want hers kept", n)
+		}
+	})
+
+	t.Run("reported away", func(t *testing.T) {
+		t.Parallel()
+		w, owner, pia := setUp(t)
+		w.mustChange(t, w.fresh(t, pia), "x@example.org", nil)
+		report := w.reportLink(t, w.pendingID(t, pia.ID))
+		w.confirm(t, pia.ID)
+		if ok, err := w.addrs.Report(t.Context(), report); err != nil || !ok {
+			t.Fatalf("Report = %t, %v", ok, err)
+		}
+		if n := memberSubscriptions(t, w.s, pia.ID); n != 0 {
+			t.Errorf("%d subscriptions of pia's after a report left no address, want none", n)
+		}
+		if n := memberSubscriptions(t, w.s, owner.ID); n != 1 {
+			t.Errorf("%d subscriptions of olga's, want hers kept", n)
+		}
+	})
+
+	t.Run("reported back", func(t *testing.T) {
+		t.Parallel()
+		w, _, pia := setUp(t)
+		w.giveAddress(t, pia.ID, "a@example.org")
+		w.mustChange(t, w.fresh(t, pia), "x@example.org", nil)
+		report := w.reportLink(t, w.pendingID(t, pia.ID))
+		w.confirm(t, pia.ID)
+		if ok, err := w.addrs.Report(t.Context(), report); err != nil || !ok {
+			t.Fatalf("Report = %t, %v", ok, err)
+		}
+		if n := memberSubscriptions(t, w.s, pia.ID); n != 1 {
+			t.Errorf("%d subscriptions of pia's after a report gave her address back, want hers kept", n)
 		}
 	})
 }

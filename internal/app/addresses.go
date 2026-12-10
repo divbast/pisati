@@ -521,7 +521,8 @@ func (a *Addresses) insertChange(ctx context.Context, q *storedb.Queries, p stor
 
 // Remove removes the address of s's account, once cur, its second factor,
 // is right, as Change checks it: the removed address is told, with a link
-// that reports the removal, any change that waits is cancelled, and
+// that reports the removal, any change that waits is cancelled, every
+// blog subscription the account holds as a member ends, and
 // address-removed is recorded, which raises its notice. An account with no
 // address is left as it is. It returns
 // page's errors, sensitive's and the factor's, as Change does.
@@ -545,8 +546,8 @@ func (a *Addresses) Remove(ctx context.Context, s Session, cur Current, device D
 			if err := cancelPending(ctx, q, acct.ID); err != nil {
 				return err
 			}
-			if _, err := q.DeleteAccountAddress(ctx, int64(acct.ID)); err != nil {
-				return fmt.Errorf("an account's address cannot be deleted from the database: %w", err)
+			if err := dropAddress(ctx, q, acct.ID); err != nil {
+				return err
 			}
 			now := a.d.Clock()
 			id, err := a.insertChange(ctx, q, storedb.InsertAddressChangeParams{
@@ -876,7 +877,8 @@ func (a *Addresses) Report(ctx context.Context, token string) (bool, error) {
 
 // undo undoes ch, a confirmed change of user's address: its old address,
 // if any, is the account's again, unless another account holds it now;
-// any other address goes.
+// any other address goes, and with none left every blog subscription the
+// account holds as a member ends.
 func (a *Addresses) undo(ctx context.Context, q *storedb.Queries, user auth.UserID, ch storedb.AddressChangeRow,
 	now time.Time,
 ) error {
@@ -896,8 +898,24 @@ func (a *Addresses) undo(ctx context.Context, q *storedb.Queries, user auth.User
 			return a.setAddress(ctx, q, user, old, lookup, now)
 		}
 	}
+	return dropAddress(ctx, q, user)
+}
+
+// dropAddress deletes the address of user, and with it every blog
+// subscription user holds as a member: a member's subscription ends with
+// the address it reaches.
+func dropAddress(ctx context.Context, q *storedb.Queries, user auth.UserID) error {
 	if _, err := q.DeleteAccountAddress(ctx, int64(user)); err != nil {
 		return fmt.Errorf("an account's address cannot be deleted from the database: %w", err)
+	}
+	return endMemberSubscriptions(ctx, q, user)
+}
+
+// endMemberSubscriptions deletes every blog subscription user holds as a
+// member.
+func endMemberSubscriptions(ctx context.Context, q *storedb.Queries, user auth.UserID) error {
+	if _, err := q.DeleteMemberSubscriptions(ctx, sql.NullInt64{Int64: int64(user), Valid: true}); err != nil {
+		return fmt.Errorf("an account's subscriptions as a member cannot be deleted from the database: %w", err)
 	}
 	return nil
 }

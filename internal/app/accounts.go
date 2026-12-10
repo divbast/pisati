@@ -782,7 +782,8 @@ func setState(ctx context.Context, q *storedb.Queries, id auth.UserID, st accoun
 // ErrOwnerDisabled; a pending account, whose application is approved or
 // declined instead, a *Conflict wrapping ErrAwaitingApproval; and no
 // account u a *NotFound. Every invite the account made that still works
-// is withdrawn for good, so that none works again once it is turned on.
+// is withdrawn for good, so that none works again once it is turned on,
+// and every blog subscription it holds as a member ends.
 func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) error {
 	return a.change(ctx, u, func(_ *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
 		if acct.Role == account.RoleOwner {
@@ -808,6 +809,9 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 			return err
 		}
 		if err := revokeInvitesOf(ctx, q, log.ops, a.logger, acct.ID, a.clock(), revokedTurnedOff); err != nil {
+			return err
+		}
+		if err := endMemberSubscriptions(ctx, q, acct.ID); err != nil {
 			return err
 		}
 		if err := endSecondSteps(ctx, log, acct.ID, allSteps); err != nil {
