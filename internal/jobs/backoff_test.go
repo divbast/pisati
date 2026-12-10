@@ -23,6 +23,8 @@ func TestDefaultOptions(t *testing.T) {
 	want := jobs.Options{
 		Workers:         4,
 		DeliveryWorkers: 8,
+		MailWorkers:     1,
+		BulkWorkers:     2,
 		JobTimeout:      5 * time.Minute,
 		RescueAfter:     6 * time.Minute,
 		BackoffBase:     base,

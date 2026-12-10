@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package mailview
+
+import (
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// Texts writes, in Lang, the messages app's dispatcher sends: it is the
+// app.MailText Pisati gives it, as app sits below this package and cannot
+// import it. The zero Texts writes in the zero Lang, English.
+type Texts struct {
+	Lang msg.Lang
+}
+
+// Account returns the account message of kind k from v, as Account
+// writes it, naming v's browser and system, and what an admin reset, in
+// t's Lang.
+func (t Texts) Account(k mail.Kind, v app.AccountMail) (app.MailParts, error) {
+	values := AccountValues{
+		Site: v.Site, Base: v.Base, Username: v.Username, Link: v.Link, At: v.At, CodesLeft: v.CodesLeft,
+	}
+	if v.Agent != (auth.Agent{}) {
+		values.Browser, values.System = msg.BrowserName(t.Lang, v.Agent.Browser), msg.SystemName(t.Lang, v.Agent.System)
+	}
+	if k == mail.KindAdminReset {
+		values.What = msg.MailAdminResetWhat(t.Lang, v.Reset)
+	}
+	p, err := Account(t.Lang, k, values)
+	return app.MailParts(p), err
+}
+
+// Blog returns the blog confirmation of kind k, in format f, from v, as
+// Blog writes it, in t's Lang.
+func (t Texts) Blog(k mail.Kind, f mail.Format, v app.BlogMail) (app.MailParts, error) {
+	p, err := Blog(t.Lang, k, f, BlogValues{Blog: v.Blog, Owner: v.Owner, Link: v.Link, Palette: v.Palette})
+	return app.MailParts(p), err
+}

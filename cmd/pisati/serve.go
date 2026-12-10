@@ -474,9 +474,25 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		return nil, err
 	}
 	hasher, unlocks, reading, fed := snd.hasher, snd.unlocks, snd.reading, snd.fed
-	queue, err := newJobs(st.db, keyring, renderer, cfg.Server.BaseURL, h, log, snd.register)
+	sendMail, err := newServeMail(ctx, cfg, given, st.db, keyring, h, log)
 	if err != nil {
 		return nil, err
+	}
+	queue, err := newJobs(st.db, keyring, renderer, cfg.Server.BaseURL, h, log, sendMail.and(snd.register))
+	if err != nil {
+		return nil, err
+	}
+	mailQueue, err := app.NewMailQueue(app.MailQueueDeps{
+		On: sendMail.opts.On, Store: st.db, Jobs: queue, Clock: h.Clock, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// What waits in the outbox from before this start is sent at once.
+	if sendMail.opts.On {
+		if err := app.QueueMailDispatch(ctx, st.db, queue); err != nil {
+			return nil, err
+		}
 	}
 	// A change of the site's mode changes every actor's addresses, which
 	// their followers' servers are told once.
@@ -502,6 +518,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
 		Store: st.db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg),
+		Mail: mailQueue,
 	})
 	if err != nil {
 		return nil, err
@@ -702,6 +719,13 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		{What: "remote accounts unused for 30 days", Run: fed.SweepUnusedAccounts},
 		{What: "keys of departed blogs with nothing left to send", Run: fed.SweepDepartedKeys},
 	}
+	mailSweeps, err := app.NewMailSweeps(app.MailSweepsDeps{
+		On: sendMail.opts.On, Store: st.db, Jobs: queue, Clock: h.Clock,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sweeps = append(sweeps, mailSweeps.Sweeps()...)
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
 		return nil, err
 	}

@@ -1,0 +1,16 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Pisati: someone has your password
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+Someone typed the right password for ana at 10 December 2026, 09:29 
+(UTC), from Firefox on Linux, but not the second step.
+
+If this wasn't you, change your password now:
+https://blog.example/account/password
+
+-- 
+Pisati
+https://blog.example

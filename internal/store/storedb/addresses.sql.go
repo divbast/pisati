@@ -529,13 +529,25 @@ func (q *Queries) SetResetToken(ctx context.Context, arg SetResetTokenParams) er
 }
 
 const sweepAddressChanges = `-- name: SweepAddressChanges :execrows
-DELETE FROM address_changes WHERE report_by <= ?
+DELETE FROM address_changes
+WHERE id IN (
+    SELECT old.id FROM address_changes AS old
+    WHERE old.report_by <= ?1
+    ORDER BY old.report_by
+    LIMIT ?2
+)
 `
 
-// SweepAddressChanges deletes the changes whose report links ended by
-// now, and returns how many it deleted.
-func (q *Queries) SweepAddressChanges(ctx context.Context, reportBy int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sweepAddressChanges, reportBy)
+type SweepAddressChangesParams struct {
+	Now   int64
+	Batch int64
+}
+
+// SweepAddressChanges deletes at most batch of the changes whose report
+// links ended by now, the first to end first, and returns how many it
+// deleted.
+func (q *Queries) SweepAddressChanges(ctx context.Context, arg SweepAddressChangesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sweepAddressChanges, arg.Now, arg.Batch)
 	if err != nil {
 		return 0, err
 	}
@@ -543,13 +555,24 @@ func (q *Queries) SweepAddressChanges(ctx context.Context, reportBy int64) (int6
 }
 
 const sweepResetTokens = `-- name: SweepResetTokens :execrows
-DELETE FROM reset_tokens WHERE expires_at <= ?
+DELETE FROM reset_tokens
+WHERE user_id IN (
+    SELECT old.user_id FROM reset_tokens AS old
+    WHERE old.expires_at <= ?1
+    ORDER BY old.expires_at
+    LIMIT ?2
+)
 `
 
-// SweepResetTokens deletes the reset links that ended by now, and returns
-// how many it deleted.
-func (q *Queries) SweepResetTokens(ctx context.Context, expiresAt int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sweepResetTokens, expiresAt)
+type SweepResetTokensParams struct {
+	Now   int64
+	Batch int64
+}
+
+// SweepResetTokens deletes at most batch of the reset links that ended by
+// now, the first to end first, and returns how many it deleted.
+func (q *Queries) SweepResetTokens(ctx context.Context, arg SweepResetTokensParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sweepResetTokens, arg.Now, arg.Batch)
 	if err != nil {
 		return 0, err
 	}

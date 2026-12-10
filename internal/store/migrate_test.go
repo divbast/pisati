@@ -318,6 +318,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"mailing_recipients_by_user":        "index",
 		"mail_outbox":                       "strict table",
 		"mail_outbox_by_next":               "index",
+		"mail_outbox_by_cutoff":             "index",
 		"mail_outbox_by_user":               "index",
 		"mail_outbox_by_change":             "index",
 		"mail_outbox_by_subscriber":         "index",

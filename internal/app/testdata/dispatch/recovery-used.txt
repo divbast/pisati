@@ -1,0 +1,16 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Pisati: a recovery code was used
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+A recovery code for ana was used to sign in at 10 December 2026, 09:30 
+(UTC). You have 2 codes left.
+
+If this wasn't you, sign in and check your security page:
+https://blog.example/account
+
+-- 
+Pisati
+https://blog.example

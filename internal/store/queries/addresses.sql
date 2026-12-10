@@ -116,9 +116,16 @@ WHERE id = sqlc.arg(id) AND confirmed_at IS NULL;
 DELETE FROM address_changes WHERE id = ?;
 
 -- name: SweepAddressChanges :execrows
--- SweepAddressChanges deletes the changes whose report links ended by
--- now, and returns how many it deleted.
-DELETE FROM address_changes WHERE report_by <= ?;
+-- SweepAddressChanges deletes at most batch of the changes whose report
+-- links ended by now, the first to end first, and returns how many it
+-- deleted.
+DELETE FROM address_changes
+WHERE id IN (
+    SELECT old.id FROM address_changes AS old
+    WHERE old.report_by <= sqlc.arg(now)
+    ORDER BY old.report_by
+    LIMIT sqlc.arg(batch)
+);
 
 -- name: SetResetToken :exec
 -- SetResetToken stores the hash of the token of the account's reset link,
@@ -138,9 +145,15 @@ SELECT user_id, made_at, expires_at FROM reset_tokens WHERE token = sqlc.arg(tok
 DELETE FROM reset_tokens WHERE user_id = ?;
 
 -- name: SweepResetTokens :execrows
--- SweepResetTokens deletes the reset links that ended by now, and returns
--- how many it deleted.
-DELETE FROM reset_tokens WHERE expires_at <= ?;
+-- SweepResetTokens deletes at most batch of the reset links that ended by
+-- now, the first to end first, and returns how many it deleted.
+DELETE FROM reset_tokens
+WHERE user_id IN (
+    SELECT old.user_id FROM reset_tokens AS old
+    WHERE old.expires_at <= sqlc.arg(now)
+    ORDER BY old.expires_at
+    LIMIT sqlc.arg(batch)
+);
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes

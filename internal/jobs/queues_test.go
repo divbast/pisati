@@ -6,6 +6,7 @@ package jobs_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -26,6 +27,45 @@ func TestDeliveryWorkersDefault(t *testing.T) {
 	if jobs.QueueDeliveries != "deliveries" {
 		t.Errorf("QueueDeliveries = %q, want deliveries", jobs.QueueDeliveries)
 	}
+}
+
+// TestMailQueuesDefault: Pisati sends account mail on a queue of one
+// worker, and bulk mail on a queue of two, beside the others.
+func TestMailQueuesDefault(t *testing.T) {
+	o := jobs.DefaultOptions()
+	if o.MailWorkers != 1 || o.BulkWorkers != 2 {
+		t.Errorf("DefaultOptions has %d mail workers and %d bulk mail workers, want 1 and 2", o.MailWorkers, o.BulkWorkers)
+	}
+	if jobs.QueueMail != "mail" || jobs.QueueBulk != "bulk-mail" {
+		t.Errorf("QueueMail = %q and QueueBulk = %q, want mail and bulk-mail", jobs.QueueMail, jobs.QueueBulk)
+	}
+}
+
+// TestMailQueuesRun: a Client works the jobs of the mail queue and of
+// the bulk mail queue.
+func TestMailQueuesRun(t *testing.T) {
+	inBubble(t, func(t *testing.T, s *store.Store) {
+		opts := jobs.DefaultOptions()
+		var mu sync.Mutex
+		var ran []string
+		r := registry{queued: func(_ context.Context, j *river.Job[queuedArgs]) error {
+			mu.Lock()
+			defer mu.Unlock()
+			ran = append(ran, j.Args.Q)
+			return nil
+		}}
+		c, _ := newClient(t, s, r, opts, half)
+		insert(t, s, c, queuedArgs{Q: jobs.QueueMail}, queuedArgs{Q: jobs.QueueBulk})
+		stop := start(t, c)
+		time.Sleep(2 * opts.Poll)
+		stopped(t, stop)
+		mu.Lock()
+		defer mu.Unlock()
+		slices.Sort(ran)
+		if !slices.Equal(ran, []string{jobs.QueueBulk, jobs.QueueMail}) {
+			t.Errorf("ran the jobs of %v, want one of each mail queue", ran)
+		}
+	})
 }
 
 // TestDeliveriesHaveTheirOwnWorkers: jobs of the deliveries queue run on

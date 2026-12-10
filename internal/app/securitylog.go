@@ -370,6 +370,8 @@ type SecurityLog struct {
 	// provider is the name each event of the provider records; "" for a
 	// site with none.
 	provider string
+	// mail queues the mail an event's notice sends.
+	mail MailQueue
 	// mu guards checked, when CheckChains last checked every chain: the
 	// zero time before it first has.
 	mu      sync.Mutex
@@ -385,7 +387,8 @@ type SecurityLog struct {
 // name the site's OIDC provider goes by, which each event of the provider
 // records as it is written, so that the event keeps it when the provider
 // is renamed or removed; "" for a site with none, which writes no such
-// event.
+// event. Mail, which may be the zero MailQueue, queues the mail a notice
+// sends: the zero MailQueue, mail off, queues none.
 type SecurityLogDeps struct {
 	Store    *store.Store
 	Key      auth.LogKey
@@ -393,6 +396,7 @@ type SecurityLogDeps struct {
 	Rand     io.Reader
 	Logger   *slog.Logger
 	Provider string
+	Mail     MailQueue
 }
 
 // NewSecurityLog returns the security log d describes. It returns an
@@ -423,7 +427,7 @@ func NewSecurityLog(d SecurityLogDeps) (*SecurityLog, error) {
 		return nil, err
 	}
 	return &SecurityLog{
-		store: d.Store, key: d.Key, clock: d.Clock, rnd: d.Rand, logger: d.Logger, provider: d.Provider,
+		store: d.Store, key: d.Key, clock: d.Clock, rnd: d.Rand, logger: d.Logger, provider: d.Provider, mail: d.Mail,
 	}, nil
 }
 

@@ -131,9 +131,16 @@ UPDATE subscribers SET refusal_days = sqlc.arg(refusal_days), last_refusal_day =
 WHERE id = sqlc.arg(id);
 
 -- name: SweepSubscribers :execrows
--- SweepSubscribers deletes the subscribers never confirmed by now, and
--- returns how many it deleted.
-DELETE FROM subscribers WHERE expires_at <= ?;
+-- SweepSubscribers deletes at most batch of the subscribers never
+-- confirmed by now, the first to expire first, and returns how many it
+-- deleted.
+DELETE FROM subscribers
+WHERE id IN (
+    SELECT old.id FROM subscribers AS old
+    WHERE old.expires_at <= sqlc.arg(now)
+    ORDER BY old.expires_at
+    LIMIT sqlc.arg(batch)
+);
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes

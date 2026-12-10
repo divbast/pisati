@@ -43,9 +43,16 @@ ON CONFLICT (lookup, purpose) DO UPDATE SET
     count = excluded.count, window_start = excluded.window_start, last_at = excluded.last_at;
 
 -- name: SweepMailWindows :execrows
--- SweepMailWindows deletes the windows whose last request was before
--- before, and returns how many it deleted.
-DELETE FROM mail_windows WHERE last_at < ?;
+-- SweepMailWindows deletes at most batch of the windows whose last
+-- request was before before, the oldest first, and returns how many it
+-- deleted.
+DELETE FROM mail_windows
+WHERE (lookup, purpose) IN (
+    SELECT old.lookup, old.purpose FROM mail_windows AS old
+    WHERE old.last_at < sqlc.arg(before)
+    ORDER BY old.last_at
+    LIMIT sqlc.arg(batch)
+);
 
 -- name: InsertMailOutbox :one
 -- InsertMailOutbox stores a message to send, of kind, about what its IDs
@@ -96,6 +103,23 @@ SELECT next_at FROM mail_outbox ORDER BY next_at LIMIT 1;
 -- before.
 SELECT EXISTS (SELECT 1 FROM mail_outbox WHERE next_at <= sqlc.arg(now));
 
+-- name: SweepMailOutbox :execrows
+-- SweepMailOutbox deletes at most batch of the messages past their
+-- cut-off at now, the first to pass it first, and returns how many it
+-- deleted.
+DELETE FROM mail_outbox
+WHERE id IN (
+    SELECT old.id FROM mail_outbox AS old
+    WHERE old.cutoff_at <= sqlc.arg(now)
+    ORDER BY old.cutoff_at
+    LIMIT sqlc.arg(batch)
+);
+
+-- name: MailNotice :one
+-- MailNotice returns the browser and system the notice id names, NULL for
+-- none, and when it was raised: no row once it is gone.
+SELECT agent_browser, agent_system, created_at FROM notices WHERE id = ?;
+
 -- name: BlogReplyTo :one
 -- BlogReplyTo returns the reply-to address of the blog blog_id, sealed,
 -- with its token's end and when it was confirmed: no row for none.
@@ -135,9 +159,16 @@ WHERE token = sqlc.arg(token) AND expires_at > sqlc.arg(now);
 DELETE FROM blog_reply_to WHERE blog_id = ?;
 
 -- name: SweepBlogReplyTo :execrows
--- SweepBlogReplyTo deletes the reply-to addresses never confirmed by
--- now, and returns how many it deleted.
-DELETE FROM blog_reply_to WHERE expires_at <= ?;
+-- SweepBlogReplyTo deletes at most batch of the reply-to addresses never
+-- confirmed by now, the first to expire first, and returns how many it
+-- deleted.
+DELETE FROM blog_reply_to
+WHERE blog_id IN (
+    SELECT old.blog_id FROM blog_reply_to AS old
+    WHERE old.expires_at <= sqlc.arg(now)
+    ORDER BY old.expires_at
+    LIMIT sqlc.arg(batch)
+);
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes

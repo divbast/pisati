@@ -378,6 +378,10 @@ CREATE TABLE mail_outbox (
 -- For the messages due, oldest first.
 CREATE INDEX mail_outbox_by_next ON mail_outbox (next_at);
 
+-- For the sweep, which deletes the messages past their cut-off while mail
+-- is off.
+CREATE INDEX mail_outbox_by_cutoff ON mail_outbox (cutoff_at);
+
 -- For the deletion of each thing a message is about.
 CREATE INDEX mail_outbox_by_user ON mail_outbox (user_id);
 CREATE INDEX mail_outbox_by_change ON mail_outbox (change_id);

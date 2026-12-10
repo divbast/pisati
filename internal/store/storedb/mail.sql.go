@@ -244,6 +244,25 @@ func (q *Queries) MailKey(ctx context.Context) ([]byte, error) {
 	return sealed, err
 }
 
+const mailNotice = `-- name: MailNotice :one
+SELECT agent_browser, agent_system, created_at FROM notices WHERE id = ?
+`
+
+type MailNoticeRow struct {
+	AgentBrowser sql.NullString
+	AgentSystem  sql.NullString
+	CreatedAt    int64
+}
+
+// MailNotice returns the browser and system the notice id names, NULL for
+// none, and when it was raised: no row once it is gone.
+func (q *Queries) MailNotice(ctx context.Context, id int64) (MailNoticeRow, error) {
+	row := q.db.QueryRowContext(ctx, mailNotice, id)
+	var i MailNoticeRow
+	err := row.Scan(&i.AgentBrowser, &i.AgentSystem, &i.CreatedAt)
+	return i, err
+}
+
 const mailOutboxDue = `-- name: MailOutboxDue :one
 SELECT EXISTS (SELECT 1 FROM mail_outbox WHERE next_at <= ?1)
 `
@@ -474,13 +493,51 @@ func (q *Queries) SiteSubscriptions(ctx context.Context) (int64, error) {
 }
 
 const sweepBlogReplyTo = `-- name: SweepBlogReplyTo :execrows
-DELETE FROM blog_reply_to WHERE expires_at <= ?
+DELETE FROM blog_reply_to
+WHERE blog_id IN (
+    SELECT old.blog_id FROM blog_reply_to AS old
+    WHERE old.expires_at <= ?1
+    ORDER BY old.expires_at
+    LIMIT ?2
+)
 `
 
-// SweepBlogReplyTo deletes the reply-to addresses never confirmed by
-// now, and returns how many it deleted.
-func (q *Queries) SweepBlogReplyTo(ctx context.Context, expiresAt sql.NullInt64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sweepBlogReplyTo, expiresAt)
+type SweepBlogReplyToParams struct {
+	Now   sql.NullInt64
+	Batch int64
+}
+
+// SweepBlogReplyTo deletes at most batch of the reply-to addresses never
+// confirmed by now, the first to expire first, and returns how many it
+// deleted.
+func (q *Queries) SweepBlogReplyTo(ctx context.Context, arg SweepBlogReplyToParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sweepBlogReplyTo, arg.Now, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const sweepMailOutbox = `-- name: SweepMailOutbox :execrows
+DELETE FROM mail_outbox
+WHERE id IN (
+    SELECT old.id FROM mail_outbox AS old
+    WHERE old.cutoff_at <= ?1
+    ORDER BY old.cutoff_at
+    LIMIT ?2
+)
+`
+
+type SweepMailOutboxParams struct {
+	Now   int64
+	Batch int64
+}
+
+// SweepMailOutbox deletes at most batch of the messages past their
+// cut-off at now, the first to pass it first, and returns how many it
+// deleted.
+func (q *Queries) SweepMailOutbox(ctx context.Context, arg SweepMailOutboxParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sweepMailOutbox, arg.Now, arg.Batch)
 	if err != nil {
 		return 0, err
 	}
@@ -488,13 +545,25 @@ func (q *Queries) SweepBlogReplyTo(ctx context.Context, expiresAt sql.NullInt64)
 }
 
 const sweepMailWindows = `-- name: SweepMailWindows :execrows
-DELETE FROM mail_windows WHERE last_at < ?
+DELETE FROM mail_windows
+WHERE (lookup, purpose) IN (
+    SELECT old.lookup, old.purpose FROM mail_windows AS old
+    WHERE old.last_at < ?1
+    ORDER BY old.last_at
+    LIMIT ?2
+)
 `
 
-// SweepMailWindows deletes the windows whose last request was before
-// before, and returns how many it deleted.
-func (q *Queries) SweepMailWindows(ctx context.Context, lastAt int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sweepMailWindows, lastAt)
+type SweepMailWindowsParams struct {
+	Before int64
+	Batch  int64
+}
+
+// SweepMailWindows deletes at most batch of the windows whose last
+// request was before before, the oldest first, and returns how many it
+// deleted.
+func (q *Queries) SweepMailWindows(ctx context.Context, arg SweepMailWindowsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sweepMailWindows, arg.Before, arg.Batch)
 	if err != nil {
 		return 0, err
 	}

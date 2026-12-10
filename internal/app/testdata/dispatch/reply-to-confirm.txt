@@ -1,0 +1,12 @@
+From: "Ana Writes" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Confirm the reply-to address of Ana Writes
+MIME-Version: 1.0
+HTML part: false
+
+ana asked for replies to Ana Writes's newsletter to come to this 
+address. To agree, open this link within 3 days:
+
+https://blog.example/_/reply-to/TOKEN
+
+If you don't know about this, ignore this message.

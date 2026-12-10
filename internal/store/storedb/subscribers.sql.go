@@ -549,13 +549,25 @@ func (q *Queries) SubscribersBefore(ctx context.Context, arg SubscribersBeforePa
 }
 
 const sweepSubscribers = `-- name: SweepSubscribers :execrows
-DELETE FROM subscribers WHERE expires_at <= ?
+DELETE FROM subscribers
+WHERE id IN (
+    SELECT old.id FROM subscribers AS old
+    WHERE old.expires_at <= ?1
+    ORDER BY old.expires_at
+    LIMIT ?2
+)
 `
 
-// SweepSubscribers deletes the subscribers never confirmed by now, and
-// returns how many it deleted.
-func (q *Queries) SweepSubscribers(ctx context.Context, expiresAt sql.NullInt64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, sweepSubscribers, expiresAt)
+type SweepSubscribersParams struct {
+	Now   sql.NullInt64
+	Batch int64
+}
+
+// SweepSubscribers deletes at most batch of the subscribers never
+// confirmed by now, the first to expire first, and returns how many it
+// deleted.
+func (q *Queries) SweepSubscribers(ctx context.Context, arg SweepSubscribersParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sweepSubscribers, arg.Now, arg.Batch)
 	if err != nil {
 		return 0, err
 	}
