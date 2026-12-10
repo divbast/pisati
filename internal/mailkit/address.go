@@ -19,11 +19,11 @@ import (
 // brackets.
 const (
 	// MaxLocalBytes is the most bytes a local part holds, in NFC, in the
-	// case given and lower-cased.
+	// case given and as the Fold writes it.
 	MaxLocalBytes = 64
 	// MaxAddressBytes is the most bytes a whole address holds: the local
 	// part in NFC, the @ and the domain in ASCII, with the local part
-	// in the case given and lower-cased.
+	// in the case given and as the Fold writes it.
 	MaxAddressBytes = 254
 )
 
@@ -53,10 +53,10 @@ const (
 	// in "a b"@example.org.
 	ReasonQuoted
 	// ReasonLocalTooLong is a local part over MaxLocalBytes, in the case given
-	// or lower-cased.
+	// or as the Fold writes it.
 	ReasonLocalTooLong
 	// ReasonTooLong is an address over MaxAddressBytes, in the case given or
-	// with its local part lower-cased.
+	// as the Fold writes it.
 	ReasonTooLong
 	// ReasonDomain is a domain IDNA refuses, or one without a dot, with an
 	// empty label or with a label over 63 bytes.
@@ -125,8 +125,8 @@ type Address struct {
 // the domain in ASCII with IDNA's lookup profile, which also refuses a
 // label that starts or ends with a hyphen and any character other than a
 // letter, a digit or a hyphen. It refuses a local part over MaxLocalBytes
-// and a whole address over MaxAddressBytes, in the case given or with the
-// local part lower-cased, so that the Fold of every address it keeps
+// and a whole address over MaxAddressBytes, in the case given or as the
+// Fold writes it, so that the Fold of every address it keeps
 // parses too; and it refuses a domain without a dot, with an empty label
 // or with a label over 63 bytes.
 func ParseAddress(s string) (Address, error) {
@@ -152,10 +152,10 @@ func ParseAddress(s string) (Address, error) {
 	if !dotAtom(local) {
 		return Address{}, refuse(ReasonSyntax)
 	}
-	// Lower case can take more bytes than the given case, as U+023A takes
-	// two and U+2C65 three, so the limits hold for the longer of the two,
-	// and every kept address's Fold parses too.
-	localBytes := max(len(local), len(strings.ToLower(local)))
+	// The Fold can take more bytes than the given case, as U+023A takes
+	// two and its lower case, U+2C65, three, so the limits hold for the
+	// longer of the two, and every kept address's Fold parses too.
+	localBytes := max(len(local), len(foldLocal(local)))
 	if localBytes > MaxLocalBytes {
 		return Address{}, refuse(ReasonLocalTooLong)
 	}
@@ -297,15 +297,25 @@ func (a Address) String() string {
 	return a.local + "@" + a.domain
 }
 
-// Fold returns String with the local part lower-cased, so that every way
-// of writing one address gives the same Fold. ParseAddress reads a Fold
-// back as an Address whose Fold is itself. It returns "" for the zero
-// Address.
+// Fold returns String with the local part lower-cased and then put in
+// NFC again, so that every way of writing one address gives the same
+// Fold. ParseAddress reads a Fold back as an Address whose Fold is
+// itself. It returns "" for the zero Address.
 func (a Address) Fold() string {
 	if a.IsZero() {
 		return ""
 	}
-	return strings.ToLower(a.local) + "@" + a.domain
+	return foldLocal(a.local) + "@" + a.domain
+}
+
+// foldLocal gives the Fold of local, a local part in NFC: lower-cased,
+// then in NFC again. Lower case can undo NFC: T and a combining diaeresis
+// is NFC, as no capital T with a diaeresis is encoded, but t and the
+// diaeresis compose to U+1E97. Without the second NFC that Fold would
+// differ from the Fold of U+1E97 typed as such, and would not fold to
+// itself once parsed.
+func foldLocal(local string) string {
+	return norm.NFC.String(strings.ToLower(local))
 }
 
 // Domain returns the domain in ASCII, lower-case, or "" for the zero

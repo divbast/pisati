@@ -27,26 +27,44 @@ func TestLongestFixture(t *testing.T) {
 // it keeps, and the reason it gives for what it refuses.
 func TestParseAddressTable(t *testing.T) {
 	kept := []struct {
-		in, str, fold, domain string
+		name, in, str, fold, domain string
+		ascii                       bool
 	}{
-		{"a@example.org", "a@example.org", "a@example.org", "example.org"},
-		{"A.B+tag@Example.ORG", "A.B+tag@example.org", "a.b+tag@example.org", "example.org"},
-		{"user@bücher.example", "user@xn--bcher-kva.example", "user@xn--bcher-kva.example", "xn--bcher-kva.example"},
-		{"user@XN--BCHER-KVA.example", "user@xn--bcher-kva.example", "user@xn--bcher-kva.example", "xn--bcher-kva.example"},
-		{"!#$%&'*+-/=?^_`{|}~@x.org", "!#$%&'*+-/=?^_`{|}~@x.org", "!#$%&'*+-/=?^_`{|}~@x.org", "x.org"},
-		{longest, longest, longest, longest[mailkit.MaxLocalBytes+1:]},
+		{"plain", "a@example.org", "a@example.org", "a@example.org", "example.org", true},
+		{"upper case", "A.B+tag@Example.ORG", "A.B+tag@example.org", "a.b+tag@example.org", "example.org", true},
+		{"IDNA domain", "user@bücher.example", "user@xn--bcher-kva.example", "user@xn--bcher-kva.example", "xn--bcher-kva.example", true},
+		{"upper-case A-label", "user@XN--BCHER-KVA.example", "user@xn--bcher-kva.example", "user@xn--bcher-kva.example", "xn--bcher-kva.example", true},
+		{"atext specials", "!#$%&'*+-/=?^_`{|}~@x.org", "!#$%&'*+-/=?^_`{|}~@x.org", "!#$%&'*+-/=?^_`{|}~@x.org", "x.org", true},
+		{"longest", longest, longest, longest, longest[mailkit.MaxLocalBytes+1:], true},
+		// T with a combining diaeresis has no precomposed capital, but its
+		// lower case, t and the diaeresis, composes to U+1E97, so the Fold
+		// must be normalised after it is lower-cased (fuzz seed 209ff6db3dbd8f88).
+		{"capital T, combining diaeresis", "T\u0308@0.0", "T\u0308@0.0", "\u1e97@0.0", "0.0", false},
+		{"precomposed t with diaeresis", "\u1e97@0.0", "\u1e97@0.0", "\u1e97@0.0", "0.0", false},
+		{"capital J, combining caron", "J\u030c@x.org", "J\u030c@x.org", "\u01f0@x.org", "x.org", false},
+		{"capital W, combining ring above", "W\u030a@x.org", "W\u030a@x.org", "\u1e98@x.org", "x.org", false},
+		// Go lower-cases the Turkish dotted capital I to a plain i, as
+		// Unicode's simple case mapping does; I with a combining dot
+		// above is the same letter in NFC. The dotless i has no other
+		// case form and stays apart from i.
+		{"Turkish dotted capital I", "\u0130@x.org", "\u0130@x.org", "i@x.org", "x.org", false},
+		{"I, combining dot above", "I\u0307@x.org", "\u0130@x.org", "i@x.org", "x.org", false},
+		{"Turkish dotless i", "\u0131@x.org", "\u0131@x.org", "\u0131@x.org", "x.org", false},
+		// NFC keeps a ligature: only a compatibility normalisation would
+		// split it into f and i.
+		{"fi ligature", "\ufb01@x.org", "\ufb01@x.org", "\ufb01@x.org", "x.org", false},
 	}
 	for _, c := range kept {
 		a, err := mailkit.ParseAddress(c.in)
 		if err != nil {
-			t.Errorf("ParseAddress(%q) = %v, want it kept", c.in, err)
+			t.Errorf("%s: ParseAddress(%q) = %v, want it kept", c.name, c.in, err)
 			continue
 		}
 		if got := a.String(); got != c.str {
 			t.Errorf("ParseAddress(%q).String() = %q, want %q", c.in, got, c.str)
 		}
 		if got := a.Fold(); got != c.fold {
-			t.Errorf("ParseAddress(%q).Fold() = %q, want %q", c.in, got, c.fold)
+			t.Errorf("%s: ParseAddress(%+q).Fold() = %+q, want %+q", c.name, c.in, got, c.fold)
 		}
 		if got := a.Domain(); got != c.domain {
 			t.Errorf("ParseAddress(%q).Domain() = %q, want %q", c.in, got, c.domain)
@@ -54,8 +72,8 @@ func TestParseAddressTable(t *testing.T) {
 		if a.IsZero() {
 			t.Errorf("ParseAddress(%q) is the zero Address", c.in)
 		}
-		if !a.ASCII() {
-			t.Errorf("ParseAddress(%q).ASCII() = false, want true", c.in)
+		if a.ASCII() != c.ascii {
+			t.Errorf("%s: ParseAddress(%q).ASCII() = %t, want %t", c.name, c.in, a.ASCII(), c.ascii)
 		}
 	}
 
@@ -180,7 +198,7 @@ func TestUTF8LocalParts(t *testing.T) {
 // TestFoldIsIdempotent checks that an address's Fold, parsed, folds to
 // itself.
 func TestFoldIsIdempotent(t *testing.T) {
-	for _, in := range []string{"a@example.org", "A.B+tag@Example.ORG", "JO\u0308RAN@B\u00dcCHER.example", "Ǆ@x.org", "ΣΑΣ@x.org", "\u212a@x.org", longest} {
+	for _, in := range []string{"a@example.org", "A.B+tag@Example.ORG", "JO\u0308RAN@B\u00dcCHER.example", "Ǆ@x.org", "ΣΑΣ@x.org", "\u212a@x.org", "T\u0308@x.org", "H\u0302\u0331@x.org", longest} {
 		a, err := mailkit.ParseAddress(in)
 		if err != nil {
 			t.Fatalf("ParseAddress(%q) = %v", in, err)
@@ -199,7 +217,7 @@ func checkFold(t *testing.T, a mailkit.Address) {
 		t.Fatalf("the Fold %q of %q does not parse: %v", f, a.String(), err)
 	}
 	if b.String() != f || b.Fold() != f {
-		t.Fatalf("the Fold %q of %q parses to %q, folding to %q", f, a.String(), b.String(), b.Fold())
+		t.Fatalf("the Fold %+q of %+q parses to %+q, folding to %+q", f, a.String(), b.String(), b.Fold())
 	}
 }
 
