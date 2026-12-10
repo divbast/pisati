@@ -53,6 +53,14 @@ func TestParseAddressTable(t *testing.T) {
 		// NFC keeps a ligature: only a compatibility normalisation would
 		// split it into f and i.
 		{"fi ligature", "\ufb01@x.org", "\ufb01@x.org", "\ufb01@x.org", "x.org", false},
+		// H with a circumflex and a macron below is U+0124 U+0331 in NFC,
+		// four bytes, and four lower-cased; NFC after lower case composes
+		// h and the macron below to U+1E96, and the Fold takes five. So
+		// this local part of 63 bytes folds to the limit, 64.
+		{
+			"Fold at the limit after NFC", strings.Repeat("a", 59) + "H\u0302\u0331@x.org",
+			strings.Repeat("a", 59) + "\u0124\u0331@x.org", strings.Repeat("a", 59) + "\u1e96\u0302@x.org", "x.org", false,
+		},
 		// IDNA maps the alef symbol, a left-to-right letter, to the Hebrew
 		// alef, a right-to-left one.
 		{"alef symbol in the domain", "a@\u2135.org", "a@xn--4db.org", "a@xn--4db.org", "xn--4db.org", true},
@@ -93,6 +101,8 @@ func TestParseAddressTable(t *testing.T) {
 		{`"a\"b"@x.org`, mailkit.ReasonQuoted},
 		{strings.Repeat("l", mailkit.MaxLocalBytes+1) + "@x.org", mailkit.ReasonLocalTooLong},
 		{strings.Repeat("ö", 33) + "@x.org", mailkit.ReasonLocalTooLong},
+		// 64 bytes as given and lower-cased, but 65 in the Fold.
+		{strings.Repeat("a", 60) + "H\u0302\u0331@x.org", mailkit.ReasonLocalTooLong},
 		{longest + "c", mailkit.ReasonTooLong},
 		{strings.Repeat("l", mailkit.MaxLocalBytes) + "@" + strings.Repeat("d.", 95) + "org", mailkit.ReasonTooLong},
 		{"a@.x.org", mailkit.ReasonDomain},
