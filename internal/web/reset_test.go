@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/web/msg"
@@ -328,5 +329,32 @@ func TestResetLinkWithQuery(t *testing.T) {
 	w := p.post(action, resetFields(resetPhrase, p.code(key)))
 	if got := text(parse(t, w)); w.Code != http.StatusOK || !strings.Contains(got, msg.ResetDone(msg.English)) {
 		t.Errorf("the right code, posted to the form's action: %d, %q", w.Code, got)
+	}
+}
+
+// TestResetHiddenWhenPasswordsOff: with mail on and password sign-in off,
+// the reset page is not there, and a reset link, even one made while it
+// was on, says it no longer works, its form setting nothing.
+func TestResetHiddenWhenPasswordsOff(t *testing.T) {
+	t.Parallel()
+	l := msg.English
+	p := newPisati(t, options{mail: true, oidc: true, passwords: config.PasswordSignInOff})
+	p.page("/login/reset", http.StatusNotFound)
+	if w := p.post("/login/reset", url.Values{"username": {"pia"}}); w.Code != http.StatusNotFound &&
+		w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("a post to the reset page with password sign-in off: %d", w.Code)
+	}
+	pia, key := p.withCode("pia")
+	p.giveAddress(pia, "pia@example.org")
+	link := p.resetLink(pia)
+	if _, doc := p.page(link, http.StatusOK); !strings.Contains(text(doc), msg.LinkGoneTitle(l)) {
+		t.Errorf("a reset link's page with password sign-in off says %q", text(doc))
+	}
+	w := p.post(link, resetFields(resetPhrase, p.code(key)))
+	if got := text(parse(t, w)); w.Code != http.StatusOK || !strings.Contains(got, msg.LinkGoneTitle(l)) {
+		t.Errorf("a reset link's form with password sign-in off: %d, %q", w.Code, got)
+	}
+	if n := p.count(`SELECT count(*) FROM reset_tokens`); n != 1 {
+		t.Errorf("%d reset tokens left, want the link unspent", n)
 	}
 }

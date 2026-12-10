@@ -706,13 +706,14 @@ func (s *Site) routes(mux *http.ServeMux) {
 			s.signInLimit(storeNothing(http.HandlerFunc(s.removeEmail))))
 	}
 	// The page that asks for a password reset link is there only while
-	// the site sends mail; its form passes a limiter of its own. A reset
-	// link's page is anyone's, as the link is all its visitor has, and is
-	// there with mail off too, saying the link no longer works; Route hides
-	// its token. Its posts, the passkey's options and the form that checks
+	// the site sends mail and lets an account sign in with a password,
+	// which is what a reset sets; its form passes a limiter of its own. A
+	// reset link's page is anyone's, as the link is all its visitor has,
+	// and is there otherwise too, saying the link no longer works; Route
+	// hides its token. Its posts, the passkey's options and the form that checks
 	// the second factor, pass the sign-in's limiter, as a sign-in's code
 	// does.
-	if s.mail {
+	if s.mail && s.ways.Passwords.Allows() {
 		s.Route(mux, "GET "+resetPath, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.resetPage))
 		s.Route(mux, "POST "+resetPath, &Public{}, httpx.Isolated, httpx.FormLimit,
 			s.resetLimit(storeNothing(http.HandlerFunc(s.resetPost))))

@@ -185,6 +185,12 @@ func (r *Resets) MailOn() bool {
 	return r != nil && r.d.MailOn
 }
 
+// offered reports whether the site offers resets: it sends mail, and
+// lets an account sign in with a password, which is what a reset sets.
+func (r *Resets) offered() bool {
+	return r.d.MailOn && r.ways().Passwords.Allows()
+}
+
 // ways returns how the site lets an account sign in, which counts an
 // account's links to providers.
 func (r *Resets) ways() SignInWays {
@@ -194,12 +200,12 @@ func (r *Resets) ways() SignInWays {
 // Request asks for a reset link for the account typed names, a username
 // or an address, as it was typed. It returns nil whatever typed names,
 // once its one write transaction has committed, as Resets describes; and
-// *NotFound with mail off.
+// *NotFound with mail off, or with password sign-in off.
 func (r *Resets) Request(ctx context.Context, typed string) error {
 	if err := r.Made(); err != nil {
 		return err
 	}
-	if !r.d.MailOn {
+	if !r.offered() {
 		return &NotFound{}
 	}
 	typed = strings.TrimSpace(typed)
@@ -341,7 +347,7 @@ func (r *Resets) linkOf(ctx context.Context, q *storedb.Queries, token string, n
 // It reads, and changes nothing, so that a GET of the link, as a mail
 // client's scanner makes, leaves it working.
 func (r *Resets) Check(ctx context.Context, token string) (ResetView, bool, error) {
-	if err := r.Made(); err != nil || !r.d.MailOn {
+	if err := r.Made(); err != nil || !r.offered() {
 		return ResetView{}, false, err
 	}
 	acct, ok, err := r.linkOf(ctx, r.d.Store.Queries(), token, r.d.Clock())
@@ -364,7 +370,7 @@ func (r *Resets) PasskeyOptions(ctx context.Context, token string, prev auth.Tok
 	if err := r.Made(); err != nil {
 		return nil, http.Cookie{}, err
 	}
-	if !r.d.MailOn || r.d.Passkeys.ready() != nil {
+	if !r.offered() || r.d.Passkeys.ready() != nil {
 		return nil, http.Cookie{}, &NotFound{}
 	}
 	var opts json.RawMessage
@@ -402,7 +408,7 @@ func (r *Resets) Finish(ctx context.Context, in ResetForm) (ResetAnswer, error) 
 	if err := r.Made(); err != nil {
 		return nil, err
 	}
-	if !r.d.MailOn {
+	if !r.offered() {
 		return &ResetGone{}, nil
 	}
 	acct, ok, err := r.linkOf(ctx, r.d.Store.Queries(), in.Token, r.d.Clock())
