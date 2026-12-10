@@ -101,6 +101,10 @@ type pisati struct {
 	feeds      *app.Feeds
 	sitemaps   *app.Sitemaps
 	search     *app.Search
+	// addresses keeps the accounts' email addresses, and mailKeys are the
+	// keys their lookups are made under, while options turned mail on.
+	addresses *app.Addresses
+	mailKeys  app.MailKeys
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
 	authn *passkeytest.Authenticator
@@ -167,6 +171,10 @@ type options struct {
 	followHosts *httpx.Limiter
 	// limiters are the site's limiters, limiters(t, clock) when nil.
 	limiters *web.Limiters
+	// mail is whether the site sends mail: off, the zero value, as with
+	// no smtp section, unless a test turns it on. Its messages wait in
+	// the outbox, which no dispatcher sends.
+	mail bool
 }
 
 // idExample returns the provider at https://id.example, named Example ID,
@@ -400,6 +408,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewFollowerControls: %v", err)
 	}
+	p.newAddresses(t, o, securityLog, log)
 	lims := limiters(t, o.clock)
 	if o.limiters != nil {
 		lims = *o.limiters
@@ -412,7 +421,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
+		Search: p.search, Addresses: p.addresses, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -423,6 +432,31 @@ func newPisati(t testing.TB, o options) *pisati {
 	h := web.SessionMiddleware(p.sessions, p.bad, log)(p.site.Handler())
 	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site, web.ServerPost))
 	return p
+}
+
+// newAddresses makes p's addresses' use case, sending mail as o says.
+func (p *pisati) newAddresses(t testing.TB, o options, securityLog *app.SecurityLog, log *slog.Logger) {
+	t.Helper()
+	var err error
+	if !o.mail {
+		if p.addresses, err = app.NewAddresses(app.AddressesDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewAddresses: %v", err)
+		}
+		return
+	}
+	if p.mailKeys, err = app.LoadMailKeys(t.Context(), o.store, p.keys, rand.Reader); err != nil {
+		t.Fatalf("LoadMailKeys: %v", err)
+	}
+	queue, err := app.NewMailQueue(app.MailQueueDeps{On: true, Store: o.store, Clock: o.clock, Log: log})
+	if err != nil {
+		t.Fatalf("NewMailQueue: %v", err)
+	}
+	if p.addresses, err = app.NewAddresses(app.AddressesDeps{
+		MailOn: true, Store: o.store, Sessions: p.sessions, SignIn: p.steps, Passkeys: p.passkeys, Log: securityLog,
+		Keyring: p.keys, Keys: p.mailKeys, Mail: queue, Clock: o.clock, Rand: rand.Reader, Logger: log,
+	}); err != nil {
+		t.Fatalf("NewAddresses: %v", err)
+	}
 }
 
 // newSiteOIDC returns the OIDC of p's fake provider, named name, for a

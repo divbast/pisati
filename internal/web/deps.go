@@ -51,6 +51,10 @@ import (
 //     Sitemaps writes the sitemap and robots.txt;
 //   - Search searches a blog for its readers, the site's listed blogs
 //     for the reader's, and a writer's own posts;
+//   - Addresses keeps an account's email address, through the email page
+//     and the pages of its links; Mail is whether the site sends mail, as
+//     Addresses was made with: while it does not, no page offers a form
+//     that mails, and the links' pages say the link no longer works;
 //   - Mode is the site's mode, config.Site.Mode: in single mode the one
 //     blog's addresses start at the site's root;
 //   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
@@ -102,6 +106,8 @@ type Deps struct {
 	Sitemaps    *app.Sitemaps
 	Unlocks     *app.Unlocks
 	Search      *app.Search
+	Addresses   *app.Addresses
+	Mail        bool
 	Mode        site.Mode
 	OIDC        *app.OIDC
 	Federation  *app.Federation

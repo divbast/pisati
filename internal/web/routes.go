@@ -255,6 +255,10 @@ type Site struct {
 	posts       *app.Posts
 	shares      *app.Shares
 	unlocks     *app.Unlocks
+	// addresses keeps the account's email address, and mail is whether
+	// the site sends mail.
+	addresses *app.Addresses
+	mail      bool
 	// maths are the files a page showing maths loads.
 	maths *mathsAssets
 	// oidc is the site's OIDC provider's use case: the zero OIDC, as serve
@@ -438,6 +442,12 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Search.Made() != nil {
 		missing("Search", "Search that app.NewSearch made")
 	}
+	if d.Addresses.Made() != nil {
+		missing("Addresses", "Addresses that app.NewAddresses made")
+	} else if d.Addresses.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Addresses was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Addresses.MailOn()))
+	}
 	if d.Mode.String() == "" {
 		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
 			"in Pisati", d.Mode))
@@ -460,7 +470,7 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, addresses: d.Addresses, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
@@ -617,6 +627,23 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(s.inviteLimit(http.HandlerFunc(s.makeInvite))))
 	s.Route(mux, "POST "+accountRevokeInvite, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.revokeInvite)))
+	// The email page is a full session's, and only while the site sends
+	// mail. Its forms check the second factor, a code among them, so they
+	// pass the sign-in's limiter, as a sign-in's code does. The pages of
+	// the links its messages carry are anyone's, as the link is all its
+	// visitor has, and are there with mail off too, saying the link no
+	// longer works; Route hides the token of each. Only their buttons act.
+	if s.mail {
+		s.Route(mux, "GET "+accountEmailPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.emailPage)))
+		s.Route(mux, "POST "+accountEmailPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+			s.signInLimit(storeNothing(http.HandlerFunc(s.changeEmail))))
+		s.Route(mux, "POST "+accountEmailRemovePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+			s.signInLimit(storeNothing(http.HandlerFunc(s.removeEmail))))
+	}
+	s.Route(mux, "GET "+emailConfirmPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.emailConfirmPage))
+	s.Route(mux, "POST "+emailConfirmPattern, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.emailConfirmPost))
+	s.Route(mux, "GET "+emailReportPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.emailReportPage))
+	s.Route(mux, "POST "+emailReportPattern, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.emailReportPost))
 	// The sign-in with the OIDC provider. Its start and its callback pass
 	// the sign-in's limiter, as every step of a sign-in does, and the form
 	// that makes an account with it the new-account limiter, as the

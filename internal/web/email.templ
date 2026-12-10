@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// emailContent is the account's email page: its heading; what the form
+// it answers came to, or what was wrong with it as a whole; the account's
+// address, or that it has none, and the address a change waits for; the
+// form that adds or changes the address, and, while it has one, the form
+// that removes it. Each form asks for the second factor beside its
+// change, as v's ask says: a code typed, a passkey through the passkey
+// script, or nothing more.
+templ emailContent(l msg.Lang, v emailView) {
+	<h1>{ msg.EmailHeading(l) }</h1>
+	if v.notice != "" {
+		<p role="status">{ v.notice }</p>
+	}
+	if v.problem != "" {
+		<p role="alert">{ v.problem }</p>
+	}
+	if v.current != "" {
+		<p>{ msg.EmailCurrent(l, v.current) }</p>
+	} else {
+		<p>{ msg.EmailNone(l) }</p>
+	}
+	if v.pending != "" {
+		<p>{ msg.EmailPending(l, v.pending) }</p>
+	}
+	if v.ask == app.FactorPasskey {
+		@passkeyForm(l, passkeyView{
+			id: emailChangeForm, action: accountEmailPath, options: confirmPasskeyPath + optionsSuffix,
+			ceremony: getPasskey, label: v.changeLabel(l), describedBy: emailChangeForm + "-passkey-hint",
+			problem: v.factorProblem,
+		}) {
+			@emailField(l, v)
+			<p id={ emailChangeForm + "-passkey-hint" }>{ msg.EmailPasskeyHint(l) }</p>
+		}
+	} else {
+		<form method="post" action={ templ.SafeURL(accountEmailPath) }>
+			@emailField(l, v)
+			@factorCodeField(l, v.ask, emailChangeForm, v.factorProblem)
+			<button type="submit">{ v.changeLabel(l) }</button>
+		</form>
+	}
+	if v.current != "" {
+		<p id={ emailRemoveForm + "-hint" }>{ msg.EmailRemoveHint(l) }</p>
+		if v.ask == app.FactorPasskey {
+			@passkeyForm(l, passkeyView{
+				id: emailRemoveForm, action: accountEmailRemovePath, options: confirmPasskeyPath + optionsSuffix,
+				ceremony: getPasskey, label: msg.EmailRemove(l), describedBy: emailRemoveForm + "-hint",
+				problem: v.removeProblem,
+			})
+		} else {
+			<form method="post" action={ templ.SafeURL(accountEmailRemovePath) }>
+				@factorCodeField(l, v.ask, emailRemoveForm, v.removeProblem)
+				<button type="submit" aria-describedby={ emailRemoveForm + "-hint" }>{ msg.EmailRemove(l) }</button>
+			</form>
+		}
+	}
+}
+
+// emailField is the field of the address a change asks for, holding the
+// address as it was typed, with what was wrong with it and its hint
+// beside it.
+templ emailField(l msg.Lang, v emailView) {
+	<div>
+		<label for={ emailChangeForm + "-address" }>{ msg.EmailLabel(l) }</label>
+		@fieldProblem(emailChangeForm+"-address-error", v.addressProblem)
+		<input
+			id={ emailChangeForm + "-address" }
+			name={ string(app.FieldEmail) }
+			type="email"
+			autocomplete="email"
+			value={ v.address }
+			required
+			if v.addressProblem != "" {
+				aria-invalid="true"
+				aria-describedby={ emailChangeForm + "-address-error " + emailChangeForm + "-address-hint" }
+			} else {
+				aria-describedby={ emailChangeForm + "-address-hint" }
+			}
+		/>
+		<p id={ emailChangeForm + "-address-hint" }>{ msg.EmailHint(l) }</p>
+	</div>
+}
+
+// factorCodeField is the field of the second factor's code, for an
+// account that asks for one, as ask says, in the form named form, with
+// problem, what was wrong with it, beside it: a code of the app or a
+// recovery code, which holds letters, so no numeric keypad is asked for.
+// For any other ask it is nothing.
+templ factorCodeField(l msg.Lang, ask app.FactorAsk, form, problem string) {
+	if ask == app.FactorCode {
+		<div>
+			<label for={ form + "-code" }>{ msg.EmailCodeLabel(l) }</label>
+			@fieldProblem(form+"-code-error", problem)
+			<input
+				id={ form + "-code" }
+				name={ string(app.FieldCurrentCode) }
+				type="text"
+				autocomplete="one-time-code"
+				required
+				if problem != "" {
+					aria-invalid="true"
+					aria-describedby={ form + "-code-error" }
+				}
+			/>
+		</div>
+	} else if problem != "" {
+		<p role="alert">{ problem }</p>
+	}
+}

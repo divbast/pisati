@@ -28,7 +28,9 @@ import (
 // loads. A next, the name field of a passkey being made, with what was
 // wrong with the name beside it, and the field of the account's current
 // password, which the browser's password manager may fill, with what was
-// wrong with it beside it, go in the form beside the credential.
+// wrong with it beside it, go in the form beside the credential, and so
+// do the fields its caller gives as children, which the form submits with
+// the credential.
 templ passkeyForm(l msg.Lang, v passkeyView) {
 	<form
 		method="post"
@@ -84,6 +86,7 @@ templ passkeyForm(l msg.Lang, v passkeyView) {
 				/>
 			</div>
 		}
+		{ children... }
 		<button
 			type="submit"
 			hidden

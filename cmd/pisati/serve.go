@@ -660,6 +660,10 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err != nil {
 		return nil, err
 	}
+	addresses, err := newAddresses(ctx, sendMail.opts, st.db, keyring, sessions, signIn, passkeys, securityLog, mailQueue, h, log)
+	if err != nil {
+		return nil, err
+	}
 	feeds, err := app.NewFeeds(app.FeedsDeps{
 		Reading: reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, ReadTheRest: msg.FeedReadTheRest(msg.English),
 		ReaderTitle: func(siteName string) string { return msg.ReaderFeedTitle(msg.English, siteName) },
@@ -769,7 +773,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
 		reading: reading, reader: reader, feeds: feeds, sitemaps: sitemaps, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
-		search: search, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
+		search: search, addresses: addresses, mail: sendMail.opts.On, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -893,6 +897,10 @@ type accountUseCases struct {
 	sitemaps    *app.Sitemaps
 	unlocks     *app.Unlocks
 	search      *app.Search
+	// addresses keeps each account's email address, and mail is whether
+	// the site sends mail, as addresses was made with.
+	addresses *app.Addresses
+	mail      bool
 	// mode is the site's mode, and started when Pisati started.
 	mode    coresite.Mode
 	started time.Time
@@ -991,7 +999,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
-		Search: uc.search,
+		Search: uc.search, Addresses: uc.addresses, Mail: uc.mail,
 	})
 	if err != nil {
 		return nil, err

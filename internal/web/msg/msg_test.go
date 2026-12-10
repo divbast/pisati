@@ -1522,3 +1522,44 @@ func TestAddressEventTextsApproved(t *testing.T) {
 		}
 	}
 }
+
+// TestEmailTextsApproved: the account's email page and its links' pages,
+// in the approved words.
+func TestEmailTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"EmailHeading":       {msg.EmailHeading(en), "Email"},
+		"EmailNone":          {msg.EmailNone(en), "No email address. Add one to get security notices and to reset your password by email."},
+		"EmailCurrent":       {msg.EmailCurrent(en, "a@b.example"), "Your email address is a@b.example."},
+		"EmailPending":       {msg.EmailPending(en, "a@b.example"), "We sent a link to a@b.example. Your address changes when you open it."},
+		"EmailLabel":         {msg.EmailLabel(en), "Email address"},
+		"EmailHint":          {msg.EmailHint(en), "We send a link to confirm it. Only you and the site's admins see it."},
+		"EmailCodeLabel":     {msg.EmailCodeLabel(en), "Code from your app, or a recovery code"},
+		"EmailPasskeyHint":   {msg.EmailPasskeyHint(en), "Confirm with one of your passkeys."},
+		"EmailSave":          {msg.EmailSave(en), "Add address"},
+		"EmailChange":        {msg.EmailChange(en), "Change address"},
+		"EmailRemove":        {msg.EmailRemove(en), "Remove address"},
+		"EmailRemoveHint":    {msg.EmailRemoveHint(en), "You will no longer get security notices or reset links by email."},
+		"EmailSent":          {msg.EmailSent(en), "Check your inbox. If the address can be used, a link to confirm it is on its way."},
+		"EmailRemoved":       {msg.EmailRemoved(en), "Your email address is removed."},
+		"EmailInvalid":       {msg.EmailInvalid(en), "Type an address such as you@example.org."},
+		"EmailWrongCode":     {msg.EmailWrongCode(en), "That code is not right. Try again."},
+		"EmailTooMany":       {msg.EmailTooMany(en), "You have asked for 5 confirmation links today. Try again tomorrow."},
+		"EmailConfirmTitle":  {msg.EmailConfirmTitle(en), "Confirm your email address"},
+		"EmailConfirmBody":   {msg.EmailConfirmBody(en, "a@b.example"), "Use a@b.example for this account?"},
+		"EmailConfirmButton": {msg.EmailConfirmButton(en), "Confirm"},
+		"EmailConfirmed":     {msg.EmailConfirmed(en, "a@b.example"), "Done. a@b.example is now your email address."},
+		"LinkGoneTitle":      {msg.LinkGoneTitle(en), "This link no longer works"},
+		"LinkGoneBody":       {msg.LinkGoneBody(en), "It may have expired, or been used already."},
+		"ReportTitle":        {msg.ReportTitle(en), "Report an email change"},
+		"ReportBody":         {msg.ReportBody(en), "If you did not change your email address, report it. We will undo the change, sign you out everywhere and tell the site's admins."},
+		"ReportButton":       {msg.ReportButton(en), "Report it"},
+		"Reported":           {msg.Reported(en), "Thank you. The change is undone and every session is signed out. Sign in again, and check your account's security page."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}

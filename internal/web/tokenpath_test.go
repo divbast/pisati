@@ -55,8 +55,11 @@ func themeNext(t *testing.T, doc *html.Node) string {
 func TestTokenPathsHidden(t *testing.T) {
 	t.Parallel()
 
-	if got := web.TokenPaths(); !slices.Equal(got, []string{"/link/{token}", "/invite/{token}", "/share/{token}"}) {
-		t.Errorf("TokenPaths() = %q, want the one-time link's, the invite's and the share link's", got)
+	if got := web.TokenPaths(); !slices.Equal(got, []string{
+		"/link/{token}", "/invite/{token}", "/share/{token}", "/_/email/{token}", "/_/email-report/{token}",
+	}) {
+		t.Errorf("TokenPaths() = %q, want the one-time link's, the invite's, the share link's and the two mailed "+
+			"links of an account's address", got)
 	}
 	p := newPisati(t, options{})
 	for _, target := range []string{

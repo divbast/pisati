@@ -2045,3 +2045,86 @@ func EventAddressReported(l Lang) string { return l.text().eventAddressReported(
 
 // EventPasswordReset tells of the password reset with an emailed link.
 func EventPasswordReset(l Lang) string { return l.text().eventPasswordReset() }
+
+// EmailHeading heads the account's email page, and its link.
+func EmailHeading(l Lang) string { return l.text().emailHeading() }
+
+// EmailNone says the account has no email address, and what one is for.
+func EmailNone(l Lang) string { return l.text().emailNone() }
+
+// EmailCurrent names the account's email address, address.
+func EmailCurrent(l Lang, address string) string { return l.text().emailCurrent(address) }
+
+// EmailPending says a link went to address, which becomes the account's
+// once it is opened.
+func EmailPending(l Lang, address string) string { return l.text().emailPending(address) }
+
+// EmailLabel labels the email address field.
+func EmailLabel(l Lang) string { return l.text().emailLabel() }
+
+// EmailHint says what happens to the address typed, and who sees it.
+func EmailHint(l Lang) string { return l.text().emailHint() }
+
+// EmailCodeLabel labels the field of the second factor's code.
+func EmailCodeLabel(l Lang) string { return l.text().emailCodeLabel() }
+
+// EmailPasskeyHint asks for one of the account's passkeys.
+func EmailPasskeyHint(l Lang) string { return l.text().emailPasskeyHint() }
+
+// EmailSave is the button that adds an address, for an account with none.
+func EmailSave(l Lang) string { return l.text().emailSave() }
+
+// EmailChange is the button that changes the account's address.
+func EmailChange(l Lang) string { return l.text().emailChange() }
+
+// EmailRemove is the button that removes the account's address.
+func EmailRemove(l Lang) string { return l.text().emailRemove() }
+
+// EmailRemoveHint says what removing the address takes away.
+func EmailRemoveHint(l Lang) string { return l.text().emailRemoveHint() }
+
+// EmailSent is the answer to every request for a new address, whoever
+// holds it.
+func EmailSent(l Lang) string { return l.text().emailSent() }
+
+// EmailRemoved says the account's address is removed.
+func EmailRemoved(l Lang) string { return l.text().emailRemoved() }
+
+// EmailInvalid says what was typed is no address.
+func EmailInvalid(l Lang) string { return l.text().emailInvalid() }
+
+// EmailWrongCode says the second factor given was not right.
+func EmailWrongCode(l Lang) string { return l.text().emailWrongCode() }
+
+// EmailTooMany says the account has asked for its 5 links today.
+func EmailTooMany(l Lang) string { return l.text().emailTooMany() }
+
+// EmailConfirmTitle heads the page of an address's confirmation link.
+func EmailConfirmTitle(l Lang) string { return l.text().emailConfirmTitle() }
+
+// EmailConfirmBody asks whether address is to be the account's.
+func EmailConfirmBody(l Lang, address string) string { return l.text().emailConfirmBody(address) }
+
+// EmailConfirmButton is the button that confirms an address.
+func EmailConfirmButton(l Lang) string { return l.text().emailConfirmButton() }
+
+// EmailConfirmed says address is now the account's.
+func EmailConfirmed(l Lang, address string) string { return l.text().emailConfirmed(address) }
+
+// LinkGoneTitle heads the page of a mailed link that no longer works.
+func LinkGoneTitle(l Lang) string { return l.text().linkGoneTitle() }
+
+// LinkGoneBody says why a mailed link may no longer work.
+func LinkGoneBody(l Lang) string { return l.text().linkGoneBody() }
+
+// ReportTitle heads the page of an email change's report link.
+func ReportTitle(l Lang) string { return l.text().reportTitle() }
+
+// ReportBody says what reporting an email change does.
+func ReportBody(l Lang) string { return l.text().reportBody() }
+
+// ReportButton is the button that reports an email change.
+func ReportButton(l Lang) string { return l.text().reportButton() }
+
+// Reported says the change is undone, and what to do next.
+func Reported(l Lang) string { return l.text().reported() }

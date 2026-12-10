@@ -88,3 +88,23 @@ func (m serveMail) and(first func(*river.Workers) error) func(*river.Workers) er
 		return m.register(w)
 	}
 }
+
+// newAddresses returns the use case of each account's email address. With
+// mail on, as opts say, it loads the keys an address's lookup is made under, made on
+// the first start that sends mail; with mail off it needs none, and the
+// use case offers no page.
+func newAddresses(ctx context.Context, opts app.MailOptions, db *store.Store, keyring *crypto.Keyring, sessions *app.Sessions,
+	signIn *app.SignIn, passkeys *app.Passkeys, securityLog *app.SecurityLog, queue app.MailQueue, h Host, log *slog.Logger,
+) (*app.Addresses, error) {
+	if !opts.On {
+		return app.NewAddresses(app.AddressesDeps{Store: db})
+	}
+	keys, err := app.LoadMailKeys(ctx, db, keyring, h.Rand)
+	if err != nil {
+		return nil, err
+	}
+	return app.NewAddresses(app.AddressesDeps{
+		MailOn: true, Store: db, Sessions: sessions, SignIn: signIn, Passkeys: passkeys, Log: securityLog,
+		Keyring: keyring, Keys: keys, Mail: queue, Clock: h.Clock, Rand: h.Rand, Logger: log,
+	})
+}

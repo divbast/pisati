@@ -1342,3 +1342,56 @@ func (english) eventAddressChanged() string  { return "Email address changed" }
 func (english) eventAddressRemoved() string  { return "Email address removed" }
 func (english) eventAddressReported() string { return "Email change reported as not yours, and undone" }
 func (english) eventPasswordReset() string   { return "Password reset with an emailed link" }
+
+func (english) emailHeading() string { return "Email" }
+func (english) emailNone() string {
+	return "No email address. Add one to get security notices and to reset your password by email."
+}
+
+func (english) emailCurrent(address string) string { return "Your email address is " + address + "." }
+
+func (english) emailPending(address string) string {
+	return "We sent a link to " + address + ". Your address changes when you open it."
+}
+func (english) emailLabel() string { return "Email address" }
+func (english) emailHint() string {
+	return "We send a link to confirm it. Only you and the site's admins see it."
+}
+func (english) emailCodeLabel() string   { return "Code from your app, or a recovery code" }
+func (english) emailPasskeyHint() string { return "Confirm with one of your passkeys." }
+func (english) emailSave() string        { return "Add address" }
+func (english) emailChange() string      { return "Change address" }
+func (english) emailRemove() string      { return "Remove address" }
+func (english) emailRemoveHint() string {
+	return "You will no longer get security notices or reset links by email."
+}
+
+func (english) emailSent() string {
+	return "Check your inbox. If the address can be used, a link to confirm it is on its way."
+}
+func (english) emailRemoved() string   { return "Your email address is removed." }
+func (english) emailInvalid() string   { return "Type an address such as you@example.org." }
+func (english) emailWrongCode() string { return "That code is not right. Try again." }
+func (english) emailTooMany() string {
+	return "You have asked for 5 confirmation links today. Try again tomorrow."
+}
+func (english) emailConfirmTitle() string { return "Confirm your email address" }
+func (english) emailConfirmBody(address string) string {
+	return "Use " + address + " for this account?"
+}
+func (english) emailConfirmButton() string { return "Confirm" }
+func (english) emailConfirmed(address string) string {
+	return "Done. " + address + " is now your email address."
+}
+func (english) linkGoneTitle() string { return "This link no longer works" }
+func (english) linkGoneBody() string  { return "It may have expired, or been used already." }
+func (english) reportTitle() string   { return "Report an email change" }
+func (english) reportBody() string {
+	return "If you did not change your email address, report it. We will undo the change, sign you out " +
+		"everywhere and tell the site's admins."
+}
+func (english) reportButton() string { return "Report it" }
+func (english) reported() string {
+	return "Thank you. The change is undone and every session is signed out. Sign in again, and check your " +
+		"account's security page."
+}
