@@ -93,6 +93,11 @@ DELETE FROM mail_outbox WHERE id = ?;
 -- is tried next; it returns how many rows it changed.
 UPDATE mail_outbox SET tries = tries + 1, next_at = sqlc.arg(next_at) WHERE id = sqlc.arg(id);
 
+-- name: DeferMailOutbox :execrows
+-- DeferMailOutbox makes each message due by now due at next_at instead,
+-- or at its cut-off when that is sooner, and returns how many it moved.
+UPDATE mail_outbox SET next_at = min(CAST(sqlc.arg(next_at) AS INTEGER), cutoff_at) WHERE next_at <= sqlc.arg(now);
+
 -- name: NextMailOutbox :one
 -- NextMailOutbox returns when the earliest message is to be tried: no row
 -- when none waits.

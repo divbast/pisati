@@ -56,6 +56,24 @@ const (
 	relayFailMsg  = "the relay failed"
 )
 
+// unbuildable is an error building a message that no later try can mend:
+// what the message is about, or Pisati, is wrong. The dispatcher counts it
+// a try of the message, so that the message moves out of the way of the
+// others until its cut-off, and reports it once the run ends. Any other
+// error building a message, as the database failing, ends the run, and the
+// message is not counted a try.
+type unbuildable struct{ err error }
+
+func (u unbuildable) Error() string { return u.err.Error() }
+
+func (u unbuildable) Unwrap() error { return u.err }
+
+// unbuildablef returns an unbuildable error, formatted as fmt.Errorf
+// formats it.
+func unbuildablef(format string, a ...any) error {
+	return unbuildable{err: fmt.Errorf(format, a...)}
+}
+
 // MailParts are a message's subject, fit for its header, its text, laid
 // out as format=flowed, and its HTML, "" for none.
 type MailParts struct {
@@ -134,15 +152,20 @@ type DispatchDeps struct {
 // stored as its hash in the transaction that deletes the message once the
 // relay accepts it, so that a message sent again leaves only its newest
 // link working. A message the relay refuses for good, or whose address
-// the relay cannot take, is deleted and logged; one it refuses for now,
-// or that the relay fails to take, is tried again after jobs.Backoff of
-// its own tries, at the latest at its cut-off. A relay that fails ends
-// the run.
+// the relay cannot take, is deleted and logged; one it refuses for now
+// is tried again after jobs.Backoff of its own tries, at the latest at
+// its cut-off. A relay that fails, to connect or to take a message, ends
+// the run, and every message due waits the backoff, so that a relay that
+// is down is tried, and logged, once each time.
 //
-// A run never relies on River's retries: it queues itself again for the
-// earliest message left, and snoozes, rather than fail, when the relay
-// failed. It returns an error only for what no try could do better, such
-// as a message it cannot build, after it has dealt with the others.
+// A run never relies on River's retries for the relay: it queues itself
+// again for the earliest message left, and snoozes, rather than fail,
+// when the relay failed. It returns an error for a message it cannot
+// build, after it has dealt with the others, and ends at once with the
+// error of a database that fails, counting no try of the message in hand.
+//
+// It relies on running alone, as the mail queue's one worker does: two
+// runs at once would send the same messages twice.
 type DispatchWorker struct {
 	river.WorkerDefaults[DispatchArgs]
 
@@ -184,13 +207,17 @@ func NewDispatchWorker(d DispatchDeps) (*DispatchWorker, error) {
 // run is one run of the dispatcher: its connection, opened at the first
 // message that needs it, and what went wrong.
 type run struct {
-	w     *DispatchWorker
-	conn  RelayConn
-	fault bool
-	errs  []error
+	w    *DispatchWorker
+	conn RelayConn
+	// fault is set when the relay failed, with faulted the message in
+	// hand then.
+	fault   bool
+	faulted storedb.MailOutbox
+	errs    []error
 }
 
-// Work runs the job j.
+// Work runs one dispatch job: it sends what is due, then queues the next
+// run.
 func (w *DispatchWorker) Work(ctx context.Context, _ *river.Job[DispatchArgs]) error {
 	start := w.d.Clock()
 	rows, err := w.d.Store.Queries().DueMailOutbox(ctx, storedb.DueMailOutboxParams{
@@ -218,7 +245,7 @@ func (w *DispatchWorker) Work(ctx context.Context, _ *river.Job[DispatchArgs]) e
 	var again error
 	switch {
 	case r.fault:
-		again = w.snooze(ctx)
+		again = w.backOff(ctx, r.faulted)
 	case more:
 		again = w.queueAt(ctx, w.d.Clock())
 	default:
@@ -240,15 +267,29 @@ func (w *DispatchWorker) nextDue(ctx context.Context) (time.Time, bool, error) {
 	return time.UnixMilli(next), true, nil
 }
 
-// snooze returns the error that has River run this job again when the
-// earliest message left is due, after a relay that failed; or nil when
-// none is left.
-func (w *DispatchWorker) snooze(ctx context.Context) error {
-	at, ok, err := w.nextDue(ctx)
-	if err != nil || !ok {
+// backOff deals with a relay that failed with row in hand: it counts one
+// more try of row, and makes it and every other message due now due again
+// after jobs.Backoff of row's tries, or at its cut-off when that is
+// sooner; then it returns the error that has River run this job again
+// then. So a relay that is down is tried once each time, however many
+// messages wait.
+func (w *DispatchWorker) backOff(ctx context.Context, row storedb.MailOutbox) error {
+	now := w.d.Clock()
+	wait := jobs.Backoff(int(row.Tries)+1, w.jitter)
+	next := now.Add(wait).UnixMilli()
+	err := w.d.Store.InTx(ctx, func(q *storedb.Queries) error {
+		if _, err := q.RetryMailOutbox(ctx, storedb.RetryMailOutboxParams{
+			ID: row.ID, NextAt: min(next, row.CutoffAt),
+		}); err != nil {
+			return err
+		}
+		_, err := q.DeferMailOutbox(ctx, storedb.DeferMailOutboxParams{NextAt: next, Now: now.UnixMilli()})
 		return err
+	})
+	if err != nil {
+		return fmt.Errorf("the next try of the messages due cannot be stored in the database's outbox: %w", err)
 	}
-	return river.JobSnooze(max(at.Sub(w.d.Clock()), 0))
+	return river.JobSnooze(wait)
 }
 
 // queueNext queues the next run for when the earliest message left is
@@ -315,9 +356,12 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 		return nil
 	}
 	p, send, err := w.build(ctx, q, kind, row, now)
-	if err != nil {
+	if _, ok := errors.AsType[unbuildable](err); ok {
 		r.errs = append(r.errs, err)
 		return w.retry(ctx, row)
+	}
+	if err != nil {
+		return err
 	}
 	if !send {
 		return w.delete(ctx, row)
@@ -328,9 +372,9 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 			return ctx.Err()
 		}
 		if err != nil {
-			r.fault = true
+			r.fault, r.faulted = true, row
 			w.relayFailed(ctx, err)
-			return w.retry(ctx, row)
+			return nil
 		}
 		r.conn = c
 	}
@@ -349,10 +393,13 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 	case mail.Accepted:
 		return w.sent(ctx, row, p)
 	case mail.Refused:
+		if err := w.delete(ctx, row); err != nil {
+			return err
+		}
 		stage, code := relayFault(sendErr)
 		w.d.Log.InfoContext(ctx, refusedMsg, append([]any{"kind", kind.String(), "stage", stage, "code", code},
 			p.who...)...)
-		return w.delete(ctx, row)
+		return nil
 	case mail.Unsendable:
 		if err := w.delete(ctx, row); err != nil {
 			return err
@@ -362,10 +409,10 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 	case mail.TryLater:
 		return w.retry(ctx, row)
 	case mail.RelayFault:
-		r.fault = true
+		r.fault, r.faulted = true, row
 		w.relayFailed(ctx, sendErr)
 		r.close()
-		return w.retry(ctx, row)
+		return nil
 	default:
 		return fmt.Errorf("a send came to an outcome mail does not name, %s", bug)
 	}
@@ -438,12 +485,12 @@ func (w *DispatchWorker) build(ctx context.Context, q *storedb.Queries, k mail.K
 	}
 	plain, err := w.d.Keys.Open(to.sealed, to.assoc)
 	if err != nil {
-		return prepared{}, false, fmt.Errorf("an address in the database cannot be opened: %w", err)
+		return prepared{}, false, unbuildablef("an address in the database cannot be opened: %w", err)
 	}
 	addr, err := mailkit.ParseAddress(string(plain))
 	clear(plain)
 	if err != nil {
-		return prepared{}, false, fmt.Errorf("an address in the database is not one, %s: %w", bug, err)
+		return prepared{}, false, unbuildablef("an address in the database is not one, %s: %w", bug, err)
 	}
 	var b builder
 	switch k.Group() {
@@ -452,7 +499,7 @@ func (w *DispatchWorker) build(ctx context.Context, q *storedb.Queries, k mail.K
 	case mail.GroupBlog:
 		b, err = w.blogMessage(ctx, q, k, to, now)
 	case mail.GroupBulk:
-		err = fmt.Errorf("a message of kind %s is not sent from the outbox, %s", k, bug)
+		err = unbuildablef("a message of kind %s is not sent from the outbox, %s", k, bug)
 	}
 	if err != nil {
 		return prepared{}, false, err
@@ -484,7 +531,7 @@ func (w *DispatchWorker) message(b builder, to mailkit.Address, k mail.Kind, now
 		e, err = mail.AccountEnvelope(from, to, k)
 	}
 	if err != nil {
-		return relay.Message{}, fmt.Errorf("a message of kind %s has no envelope, %s: %w", k, bug, err)
+		return relay.Message{}, unbuildablef("a message of kind %s has no envelope, %s: %w", k, bug, err)
 	}
 	var id [16]byte
 	if _, err := io.ReadFull(w.d.Rand, id[:]); err != nil {
@@ -537,7 +584,7 @@ func (w *DispatchWorker) accountMessage(ctx context.Context, q *storedb.Queries,
 		case ResetMethods.String():
 			v.Reset = ResetMethods
 		default:
-			return builder{}, fmt.Errorf("an admin reset in the outbox says it reset %q, which is nothing, %s", row.Detail, bug)
+			return builder{}, unbuildablef("an admin reset in the outbox says it reset %q, which is nothing, %s", row.Detail, bug)
 		}
 	case mail.KindReset:
 		var t auth.Token
@@ -580,7 +627,7 @@ func (w *DispatchWorker) accountMessage(ctx context.Context, q *storedb.Queries,
 	}
 	parts, err := w.d.Text.Account(k, v)
 	if err != nil {
-		return builder{}, fmt.Errorf("a message of kind %s cannot be written, %s: %w", k, bug, err)
+		return builder{}, unbuildablef("a message of kind %s cannot be written, %s: %w", k, bug, err)
 	}
 	return builder{from: set.Name.String(), parts: parts, save: save}, nil
 }
@@ -597,7 +644,7 @@ func wrap(err error, what string) error {
 // when it was raised.
 func noticeAgent(ctx context.Context, q *storedb.Queries, row storedb.MailOutbox) (auth.Agent, time.Time, error) {
 	if !row.NoticeID.Valid {
-		return auth.Agent{}, time.Time{}, fmt.Errorf("a message of kind %s names no notice, %s", row.Kind, bug)
+		return auth.Agent{}, time.Time{}, unbuildablef("a message of kind %s names no notice, %s", row.Kind, bug)
 	}
 	n, err := q.MailNotice(ctx, row.NoticeID.Int64)
 	if err != nil {
@@ -606,7 +653,7 @@ func noticeAgent(ctx context.Context, q *storedb.Queries, row storedb.MailOutbox
 	b, berr := auth.ParseBrowser(n.AgentBrowser.String)
 	s, serr := auth.ParseSystem(n.AgentSystem.String)
 	if err := errors.Join(berr, serr); err != nil {
-		return auth.Agent{}, time.Time{}, fmt.Errorf("a notice in the database names no browser and system: %w", err)
+		return auth.Agent{}, time.Time{}, unbuildablef("a notice in the database names no browser and system: %w", err)
 	}
 	return auth.Agent{Browser: b, System: s}, time.UnixMilli(n.CreatedAt).UTC(), nil
 }
@@ -615,7 +662,7 @@ func noticeAgent(ctx context.Context, q *storedb.Queries, row storedb.MailOutbox
 // row names.
 func reporterOf(ctx context.Context, q *storedb.Queries, row storedb.MailOutbox) (string, error) {
 	if !row.ChangeID.Valid {
-		return "", fmt.Errorf("an address-reported message names no change, %s", bug)
+		return "", unbuildablef("an address-reported message names no change, %s", bug)
 	}
 	ch, err := q.AddressChange(ctx, row.ChangeID.Int64)
 	if err != nil {
@@ -626,7 +673,7 @@ func reporterOf(ctx context.Context, q *storedb.Queries, row storedb.MailOutbox)
 		return "", err
 	}
 	if !ok {
-		return "", fmt.Errorf("the account of an address change is gone, though deleting it deletes the change, %s", bug)
+		return "", unbuildablef("the account of an address change is gone, though deleting it deletes the change, %s", bug)
 	}
 	return r.account.Username, nil
 }
@@ -642,11 +689,11 @@ func (w *DispatchWorker) blogMessage(ctx context.Context, q *storedb.Queries, k 
 	}
 	f, ok := mail.ParseFormat(settings.MailFormat)
 	if !ok {
-		return builder{}, fmt.Errorf("a blog in the database has the newsletter format %q, which is none", settings.MailFormat)
+		return builder{}, unbuildablef("a blog in the database has the newsletter format %q, which is none", settings.MailFormat)
 	}
 	hue, err := blog.ParseAccentHue(strconv.FormatInt(to.blog.AccentHue, 10))
 	if err != nil {
-		return builder{}, fmt.Errorf("a blog in the database has an accent hue that is not one: %w", err)
+		return builder{}, unbuildablef("a blog in the database has an accent hue that is not one: %w", err)
 	}
 	v := BlogMail{Blog: to.blog.Title, Owner: to.account.Username, Palette: mail.PaletteFor(hue)}
 	b := builder{from: to.blog.Title}
@@ -680,10 +727,10 @@ func (w *DispatchWorker) blogMessage(ctx context.Context, q *storedb.Queries, k 
 	case mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 		mail.KindAdminReset, mail.KindReset, mail.KindAddressConfirm, mail.KindAddressChanging, mail.KindAddressRemoved,
 		mail.KindAddressTaken, mail.KindAddressReported, mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage:
-		return builder{}, fmt.Errorf("a message of kind %s is not a blog's confirmation, %s", k, bug)
+		return builder{}, unbuildablef("a message of kind %s is not a blog's confirmation, %s", k, bug)
 	}
 	if b.parts, err = w.d.Text.Blog(k, f, v); err != nil {
-		return builder{}, fmt.Errorf("a message of kind %s cannot be written, %s: %w", k, bug, err)
+		return builder{}, unbuildablef("a message of kind %s cannot be written, %s: %w", k, bug, err)
 	}
 	return b, nil
 }
@@ -703,12 +750,12 @@ func (w *DispatchWorker) replyTo(ctx context.Context, q *storedb.Queries, blogID
 	}
 	plain, err := w.d.Keys.Open(rt.Address, ReplyToField().Assoc(blogID))
 	if err != nil {
-		return mailkit.Address{}, fmt.Errorf("a blog's reply-to address cannot be opened: %w", err)
+		return mailkit.Address{}, unbuildablef("a blog's reply-to address cannot be opened: %w", err)
 	}
 	a, err := mailkit.ParseAddress(string(plain))
 	clear(plain)
 	if err != nil {
-		return mailkit.Address{}, fmt.Errorf("a blog's reply-to address in the database is not one, %s: %w", bug, err)
+		return mailkit.Address{}, unbuildablef("a blog's reply-to address in the database is not one, %s: %w", bug, err)
 	}
 	return a, nil
 }

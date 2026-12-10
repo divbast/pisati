@@ -118,11 +118,13 @@ DELETE FROM address_changes WHERE id = ?;
 -- name: SweepAddressChanges :execrows
 -- SweepAddressChanges deletes at most batch of the changes whose report
 -- links ended by now, the first to end first, and returns how many it
--- deleted.
+-- deleted. A change a waiting message is about is kept until the message
+-- has gone, as deleting the change would delete the message.
 DELETE FROM address_changes
 WHERE id IN (
     SELECT old.id FROM address_changes AS old
     WHERE old.report_by <= sqlc.arg(now)
+        AND NOT EXISTS (SELECT 1 FROM mail_outbox WHERE mail_outbox.change_id = old.id)
     ORDER BY old.report_by
     LIMIT sqlc.arg(batch)
 );

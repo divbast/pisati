@@ -533,6 +533,7 @@ DELETE FROM address_changes
 WHERE id IN (
     SELECT old.id FROM address_changes AS old
     WHERE old.report_by <= ?1
+        AND NOT EXISTS (SELECT 1 FROM mail_outbox WHERE mail_outbox.change_id = old.id)
     ORDER BY old.report_by
     LIMIT ?2
 )
@@ -545,7 +546,8 @@ type SweepAddressChangesParams struct {
 
 // SweepAddressChanges deletes at most batch of the changes whose report
 // links ended by now, the first to end first, and returns how many it
-// deleted.
+// deleted. A change a waiting message is about is kept until the message
+// has gone, as deleting the change would delete the message.
 func (q *Queries) SweepAddressChanges(ctx context.Context, arg SweepAddressChangesParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, sweepAddressChanges, arg.Now, arg.Batch)
 	if err != nil {

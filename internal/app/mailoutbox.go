@@ -239,6 +239,11 @@ func (DispatchArgs) InsertOpts() river.InsertOpts {
 // WaitingOnce marks the job as queued once while one waits.
 func (DispatchArgs) WaitingOnce() {}
 
+// RunsSoonest has a job queued for now replace one the dispatcher queued
+// for later, as for its next message's retry, so that a message queued
+// meanwhile, a reset link among them, is sent at once.
+func (DispatchArgs) RunsSoonest() {}
+
 // QueueMailDispatch queues the job that sends the messages that are due,
 // through j, in a transaction of s of its own, unless one waits already:
 // as pisati serve does once as it starts.
@@ -305,17 +310,17 @@ func resolveRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) 
 	case mail.KindReplyToConfirm:
 		return replyToRecipient(ctx, q, refs)
 	case mail.KindTest:
-		return recipient{}, false, fmt.Errorf("a test of a newsletter is not sent from the outbox yet, %s", bug)
+		return recipient{}, false, unbuildablef("a test of a newsletter is not sent from the outbox yet, %s", bug)
 	case mail.KindNewsletter, mail.KindAdminMessage:
 	}
-	return recipient{}, false, fmt.Errorf("a message of kind %q is not one the outbox sends, %s", refs.kind, bug)
+	return recipient{}, false, unbuildablef("a message of kind %q is not one the outbox sends, %s", refs.kind, bug)
 }
 
 // accountRecipient returns the account refs.user, at its confirmed
 // address.
 func accountRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	if refs.user == 0 {
-		return recipient{}, false, fmt.Errorf("a message of kind %q names no account, %s", refs.kind, bug)
+		return recipient{}, false, unbuildablef("a message of kind %q names no account, %s", refs.kind, bug)
 	}
 	r, ok, err := mailAccount(ctx, q, refs.user)
 	if err != nil || !ok {
@@ -344,7 +349,7 @@ func mailAccount(ctx context.Context, q *storedb.Queries, id int64) (recipient, 
 	}
 	state, err := account.ParseState(row.State)
 	if err != nil {
-		return recipient{}, false, fmt.Errorf("an account in the database has a state that is not one: %w", err)
+		return recipient{}, false, unbuildablef("an account in the database has a state that is not one: %w", err)
 	}
 	return recipient{state: state, account: row, who: []any{"account", row.PublicID}}, true, nil
 }
@@ -354,7 +359,7 @@ func mailAccount(ctx context.Context, q *storedb.Queries, id int64) (recipient, 
 // notice.
 func changeRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	if refs.change == 0 {
-		return recipient{}, false, fmt.Errorf("a message of kind %q names no address change, %s", refs.kind, bug)
+		return recipient{}, false, unbuildablef("a message of kind %q names no address change, %s", refs.kind, bug)
 	}
 	ch, err := q.AddressChange(ctx, refs.change)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -389,7 +394,7 @@ func changeRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (
 // its blog's owner.
 func subscriberRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	if refs.subscriber == 0 {
-		return recipient{}, false, fmt.Errorf("a message of kind %q names no subscriber, %s", refs.kind, bug)
+		return recipient{}, false, unbuildablef("a message of kind %q names no subscriber, %s", refs.kind, bug)
 	}
 	sub, err := q.Subscriber(ctx, refs.subscriber)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -414,7 +419,7 @@ func subscriberRecipient(ctx context.Context, q *storedb.Queries, refs outboxRef
 // while it waits for its confirmation, with the state of its owner.
 func replyToRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	if refs.blog == 0 {
-		return recipient{}, false, fmt.Errorf("a message of kind %q names no blog, %s", refs.kind, bug)
+		return recipient{}, false, unbuildablef("a message of kind %q names no blog, %s", refs.kind, bug)
 	}
 	rt, err := q.BlogReplyTo(ctx, refs.blog)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -296,6 +296,25 @@ type fakeRelay struct {
 	opens int
 }
 
+// answer has f answer every message from now on with reply.
+func (f *fakeRelay) answer(reply error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reply = reply
+}
+
+// sentTo returns the kinds of the messages f was given, each with its
+// recipient.
+func (f *fakeRelay) sentTo() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, m := range f.sent {
+		out = append(out, m.Envelope.Kind.String()+" "+m.Envelope.To.String())
+	}
+	return out
+}
+
 func (f *fakeRelay) Open(context.Context) (app.RelayConn, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

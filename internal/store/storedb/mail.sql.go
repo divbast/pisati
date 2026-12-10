@@ -96,6 +96,25 @@ func (q *Queries) ConfirmBlogReplyTo(ctx context.Context, arg ConfirmBlogReplyTo
 	return result.RowsAffected()
 }
 
+const deferMailOutbox = `-- name: DeferMailOutbox :execrows
+UPDATE mail_outbox SET next_at = min(CAST(?1 AS INTEGER), cutoff_at) WHERE next_at <= ?2
+`
+
+type DeferMailOutboxParams struct {
+	NextAt int64
+	Now    int64
+}
+
+// DeferMailOutbox makes each message due by now due at next_at instead,
+// or at its cut-off when that is sooner, and returns how many it moved.
+func (q *Queries) DeferMailOutbox(ctx context.Context, arg DeferMailOutboxParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deferMailOutbox, arg.NextAt, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteBlogReplyTo = `-- name: DeleteBlogReplyTo :exec
 DELETE FROM blog_reply_to WHERE blog_id = ?
 `
