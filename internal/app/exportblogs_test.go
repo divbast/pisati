@@ -50,6 +50,8 @@ type exportedBlog struct {
 	Handle    string   `json:"fediverse_handle"`
 	Followers []string `json:"followers"`
 	Blocked   []string `json:"blocked"`
+	// Newsletter is what mail adds: the blog's newsletter settings.
+	Newsletter exportedNewsletter `json:"newsletter"`
 }
 
 // blogOfZip returns the blog.json at name in u, decoded strictly.
@@ -731,11 +733,11 @@ var stage4Stores = map[string]string{
 // forgotten, and a table the export comes to hold leaves the list.
 var stage5Stores = map[string]string{
 	"mail_key":           "the key mail's lookups and unsubscribe links are made under, which the export never holds",
-	"account_addresses":  "an account's address, which the export is to hold when it holds mail",
+	"account_addresses":  "an account's address, which the export holds as its email",
 	"address_changes":    "a change of an account's address in flight, which is no part of an export",
 	"reset_tokens":       "a digest of a reset link's token, which the export never holds",
-	"subscribers":        "a blog's subscribers, which the export is to hold when it holds mail",
-	"blog_reply_to":      "a blog's reply-to address, which the export is to hold when it holds mail",
+	"subscribers":        "a blog's subscribers, whose confirmed ones the export holds as subscribers.csv",
+	"blog_reply_to":      "a blog's reply-to address, which the export holds in blog.json when confirmed",
 	"mail_windows":       "the windows that limit mail, under keyed hashes, which are the site's",
 	"admin_messages":     "the site's admin messages, which are no account's",
 	"mailings":           "a newsletter's state and counts, which are in flight and no part of an export",

@@ -133,6 +133,12 @@ type subscriberRow struct {
 
 // subscriber returns r as its owner sees it, its address opened.
 func (s *Subscribers) subscriber(r subscriberRow) (Subscriber, error) {
+	return subscriberOf(s.d.Keyring, r)
+}
+
+// subscriberOf returns r as its owner sees it, its address opened with
+// keys.
+func subscriberOf(keys *crypto.Keyring, r subscriberRow) (Subscriber, error) {
 	public, ok := account.ParsePublicID(r.public)
 	if !ok || !r.confirmed.Valid {
 		return Subscriber{}, errors.New("a confirmed subscriber in the database has no public ID or no time of confirmation, " + bug)
@@ -142,7 +148,10 @@ func (s *Subscribers) subscriber(r subscriberRow) (Subscriber, error) {
 		out.Member = r.username.String
 		return out, nil
 	}
-	plain, err := s.d.Keyring.Open(r.address, SubscriberAddressField().Assoc(r.id))
+	if keys == nil {
+		return Subscriber{}, errors.New("a subscriber's address was to be opened with no keyring, " + bug)
+	}
+	plain, err := keys.Open(r.address, SubscriberAddressField().Assoc(r.id))
 	if err != nil {
 		return Subscriber{}, fmt.Errorf("a subscriber's address cannot be opened: %w", err)
 	}
@@ -315,6 +324,16 @@ func (s *Subscribers) Export(ctx context.Context, sess Session, id account.Publi
 	if err != nil {
 		return blog.Name{}, fmt.Errorf("a blog's name in the database: %w", err)
 	}
+	if err := writeSubscribersCSV(ctx, q, s.d.Keyring, row.ID, w); err != nil {
+		return blog.Name{}, err
+	}
+	return name, nil
+}
+
+// writeSubscribersCSV writes every confirmed subscriber of the blog blogID
+// to w as CSV, read through q, addresses opened with keys: the file Export
+// and an account's export hold. It is written as Export says.
+func writeSubscribersCSV(ctx context.Context, q *storedb.Queries, keys *crypto.Keyring, blogID int64, w io.Writer) error {
 	out := csv.NewWriter(w)
 	write := func(cells ...string) error {
 		for i, c := range cells {
@@ -323,21 +342,21 @@ func (s *Subscribers) Export(ctx context.Context, sess Session, id account.Publi
 		return out.Write(cells)
 	}
 	if err := write(csvAddress, csvMember, csvConfirmed); err != nil {
-		return blog.Name{}, fmt.Errorf("a blog's subscribers file cannot be written: %w", err)
+		return fmt.Errorf("a blog's subscribers file cannot be written: %w", err)
 	}
 	var c cursor
 	for {
-		rows, err := subscriberBatch(ctx, q, row.ID, c, exportBatch)
+		rows, err := subscriberBatch(ctx, q, blogID, c, exportBatch)
 		if err != nil {
-			return blog.Name{}, err
+			return err
 		}
 		for _, r := range rows {
-			sub, err := s.subscriber(r)
+			sub, err := subscriberOf(keys, r)
 			if err != nil {
-				return blog.Name{}, err
+				return err
 			}
 			if err := write(sub.Address, sub.Member, sub.Since.Format(time.RFC3339)); err != nil {
-				return blog.Name{}, fmt.Errorf("a blog's subscribers file cannot be written: %w", err)
+				return fmt.Errorf("a blog's subscribers file cannot be written: %w", err)
 			}
 		}
 		if len(rows) < exportBatch {
@@ -348,7 +367,7 @@ func (s *Subscribers) Export(ctx context.Context, sess Session, id account.Publi
 	}
 	out.Flush()
 	if err := out.Error(); err != nil {
-		return blog.Name{}, fmt.Errorf("a blog's subscribers file cannot be written: %w", err)
+		return fmt.Errorf("a blog's subscribers file cannot be written: %w", err)
 	}
-	return name, nil
+	return nil
 }

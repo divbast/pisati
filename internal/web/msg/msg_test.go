@@ -880,7 +880,9 @@ func TestExportReadme(t *testing.T) {
 		"file each, in every state: draft, scheduled and published. Each file starts with a block between two --- " +
 		"lines, which gives its title, address, kind, state, date, when it was first published, tags, language, " +
 		"direction and font. Old versions and share links aren't included. When a post has changes you haven't " +
-		"published, the published text is in a second file ending .published.md (or .scheduled.md). Times are in UTC."
+		"published, the published text is in a second file ending .published.md (or .scheduled.md). " +
+		"account.json holds your email address, if you added one. subscribers.csv holds each blog's confirmed " +
+		"subscribers: you are responsible for them under your country's law. Times are in UTC."
 	if got := msg.ExportReadme(en); got != readme {
 		t.Errorf("ExportReadme = %q, want %q", got, readme)
 	}

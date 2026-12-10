@@ -189,7 +189,7 @@ func newSignInWorldWays(t testing.TB, s *store.Store, now func() time.Time, inne
 	if w.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: w.sessions, Log: w.log, Clock: now, Rand: rand.Reader,
 		Logger: slog.New(slog.NewJSONHandler(w.accountLogs, nil)), Provider: provider, Ways: ways, Jobs: &queuedJobs{},
-		Core: newCore(t), Base: baseURL(t, httpsBase),
+		Core: newCore(t), Keyring: k, Base: baseURL(t, httpsBase),
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}

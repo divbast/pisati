@@ -16,6 +16,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -34,7 +35,8 @@ const exportDate = "20060102"
 
 // exportDocument is account.json, the account's data as its export holds
 // it: its username, public ID, role and state, when it was made, the note
-// it wrote as it applied, left out when it wrote none, the names and dates
+// it wrote as it applied, left out when it wrote none, its email address,
+// left out when it has none, the names and dates
 // of its passkeys, its link to the site's provider, left out when it has
 // none, the invites it made that still work, its live sessions, and its
 // security log within SecurityLogRetention, oldest first.
@@ -49,12 +51,22 @@ type exportDocument struct {
 	State             string          `json:"state"`
 	Created           time.Time       `json:"created"`
 	ApplicationNote   string          `json:"application_note,omitempty"`
+	Email             *exportEmail    `json:"email,omitempty"`
 	Passkeys          []exportPasskey `json:"passkeys"`
 	Provider          exportProvider  `json:"provider,omitzero"`
 	Invites           []exportInvite  `json:"invites"`
 	Sessions          []exportSession `json:"sessions"`
 	SecurityLog       []exportEvent   `json:"security_log"`
 	SecurityLogIntact bool            `json:"security_log_intact"`
+}
+
+// exportEmail is the account's email address as its export holds it: its
+// confirmed address, or, when it has none, the one that waits for its
+// confirmation, Confirmed false. It holds no history of the address and no
+// token.
+type exportEmail struct {
+	Address   string `json:"address"`
+	Confirmed bool   `json:"confirmed"`
 }
 
 // exportProvider is the account's link to the site's OIDC provider: the
@@ -120,6 +132,8 @@ type DataExport struct {
 	at       time.Time
 	store    *store.Store
 	core     *render.Renderer
+	// keys opens the addresses the export holds; nil for none.
+	keys *crypto.Keyring
 	// host is the site's host, which a blog's fediverse handle ends with,
 	// "" for none.
 	host string
@@ -138,8 +152,9 @@ func (e DataExport) Name() string {
 // data; README.md, readme, which says what the export holds, in the
 // visitor's language; and the folder blogs, with a folder for each of the
 // account's blogs, which holds its blog.json, its style.css when it has
-// CSS, and its posts' and pages' files, in posts and pages. Each file is
-// stored as it is, not compressed.
+// CSS, its subscribers.csv when it has confirmed subscribers, and its
+// posts' and pages' files, in posts and pages. Each file is stored as it
+// is, not compressed.
 //
 // The blogs are read in one read transaction, which blocks no writer.
 // Its snapshot of the database begins at its first read, that of the
@@ -164,6 +179,12 @@ func (e DataExport) WriteZip(ctx context.Context, w io.Writer, readme string) er
 		if err != nil {
 			return fmt.Errorf("the export's %s cannot be added to its zip: %w", f.called(), err)
 		}
+		if f.write != nil {
+			if err := f.write(fw); err != nil {
+				return fmt.Errorf("the export's %s cannot be written: %w", f.called(), err)
+			}
+			return nil
+		}
 		if _, err := fw.Write(f.content); err != nil {
 			return fmt.Errorf("the export's %s cannot be written: %w", f.called(), err)
 		}
@@ -181,7 +202,7 @@ func (e DataExport) WriteZip(ctx context.Context, w io.Writer, readme string) er
 				return err
 			}
 		}
-		return streamBlogs(ctx, q, e.user, e.core, e.host, put)
+		return streamBlogs(ctx, q, e.user, e.core, e.keys, e.host, put)
 	})
 	if err != nil {
 		return err
@@ -240,7 +261,7 @@ func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 		return DataExport{}, fmt.Errorf("the account's data cannot be written as JSON: %w", err)
 	}
 	return DataExport{
-		username: doc.Username, user: id, doc: append(b, '\n'), at: now, store: a.store, core: a.core, host: a.host,
+		username: doc.Username, user: id, doc: append(b, '\n'), at: now, store: a.store, core: a.core, keys: a.keys, host: a.host,
 	}, nil
 }
 
@@ -262,6 +283,12 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 	doc.ApplicationNote = note.String
 	if err := a.gatherProvider(ctx, q, acct.ID, &doc); err != nil {
 		return exportDocument{}, err
+	}
+	switch email, found, err := a.gatherEmail(ctx, q, acct.ID, now); {
+	case err != nil:
+		return exportDocument{}, err
+	case found:
+		doc.Email = &email
 	}
 	invites, err := q.OpenInvitesOf(ctx, storedb.OpenInvitesOfParams{
 		MakerID: sql.NullInt64{Int64: int64(acct.ID), Valid: true}, Now: now.UnixMilli(), Most: InvitesPerAccount,
@@ -331,6 +358,52 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 		doc.SecurityLog = append(doc.SecurityLog, x)
 	}
 	return doc, nil
+}
+
+// gatherEmail returns, through q, the email address of the account user for
+// its export at now: its confirmed address, or, when it has none, the one
+// a change that has not run out waits to confirm; false for none. A key to
+// open them with is needed only when there is one.
+func (a *Accounts) gatherEmail(ctx context.Context, q *storedb.Queries, user auth.UserID, now time.Time,
+) (exportEmail, bool, error) {
+	var sealed, assoc []byte
+	confirmed := true
+	switch row, err := q.AccountAddress(ctx, int64(user)); {
+	case err == nil:
+		sealed, assoc = row.Address, AccountAddressField().Assoc(int64(user))
+	case errors.Is(err, sql.ErrNoRows):
+		change, err := q.PendingAddressChange(ctx, int64(user))
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return exportEmail{}, false, nil
+		case err != nil:
+			return exportEmail{}, false, fmt.Errorf("the account's address change cannot be read from the database: %w", err)
+		case change.Kind == "remove" || now.UnixMilli() >= change.ConfirmBy:
+			return exportEmail{}, false, nil
+		}
+		sealed, assoc, confirmed = change.NewAddress, NewAddressField().Assoc(change.ID), false
+	default:
+		return exportEmail{}, false, fmt.Errorf("the account's address cannot be read from the database: %w", err)
+	}
+	address, err := openForExport(a.keys, sealed, assoc)
+	if err != nil {
+		return exportEmail{}, false, err
+	}
+	return exportEmail{Address: address, Confirmed: confirmed}, true, nil
+}
+
+// openForExport opens sealed, an address sealed for assoc, with keys,
+// which an export of an address needs: it is an error, a bug, when nil.
+func openForExport(keys *crypto.Keyring, sealed, assoc []byte) (string, error) {
+	if keys == nil {
+		return "", errors.New("an export holds an address, and app.NewAccounts was given no keyring to open it with, " + bug)
+	}
+	plain, err := keys.Open(sealed, assoc)
+	if err != nil {
+		return "", fmt.Errorf("an address in the database cannot be opened: %w", err)
+	}
+	defer clear(plain)
+	return string(plain), nil
 }
 
 // gatherProvider puts in doc the link of the account user to the site's

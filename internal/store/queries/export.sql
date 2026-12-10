@@ -24,9 +24,10 @@ SELECT created_at FROM oidc_identities WHERE user_id = ? AND issuer = ?;
 -- ExportBlogsOfUser returns at most most of the blogs of the account
 -- user_id, oldest first, for its export: each one's settings as its
 -- writer wrote them, and its CSS as written, '' for none; never its
--- password's hash or a render.
+-- password's hash or a render. It holds the blog's newsletter settings.
 SELECT b.id, b.public_id, b.name, b.title, b.description, b.visibility, b.format, b.lang, b.dir, b.time_zone, b.maths,
     b.signature, b.accent_hue, b.width, b.scheme, b.verification_url, b.created_at, b.feed_content,
+    b.mail_on, b.mail_format, b.mail_length, b.mail_hold_minutes, b.mail_postal,
     CAST(coalesce(c.source, '') AS TEXT) AS css
 FROM blogs AS b
 LEFT JOIN blog_css AS c ON c.blog_id = b.id
