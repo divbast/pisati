@@ -287,6 +287,11 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 		t.Fatalf("SaveCSS: %v", err)
 	}
 
+	// Newsletter settings that are not the defaults, so that the export is
+	// proved to carry the blog's own.
+	exec(t, w.s, `UPDATE blogs SET mail_on = 1, mail_format = 'text', mail_length = 'excerpt', mail_hold_minutes = 30,
+		mail_postal = '1 Example Road, Town' WHERE id = ?`, int64(notes.ID))
+
 	// A draft whose saved revision is not its working copy, with a share
 	// link.
 	const title = `He said "hi": #1 🙂 سلام <b>&</b>` + "\uFFFE"
@@ -362,6 +367,9 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 		Signature: "With **love**", Accent: 120, Width: "wide", Scheme: "dark",
 		Verification: "https://mastodon.example/@alice", Created: made, Feed: "full",
 		Followers: []string{}, Blocked: []string{},
+		Newsletter: exportedNewsletter{
+			On: true, Format: "text", Content: "excerpt", HoldMinutes: 30, Postal: "1 Example Road, Town",
+		},
 	}
 	if !nb.Created.Equal(made) || nb.Created.Location() != time.UTC {
 		t.Errorf("notes was made at %v, want %v in UTC", nb.Created, made)
