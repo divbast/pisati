@@ -105,7 +105,8 @@ function runArgs(name: string, dir: string): string[] {
     "127.0.0.1::8025",
     "--volume",
     `${dir}:/certs:ro,z`,
-    mailpitImage,
+    // Podman has no registry to search for a short name.
+    `docker.io/${mailpitImage}`,
     "--smtp-tls-cert",
     "/certs/cert.pem",
     "--smtp-tls-key",
