@@ -37,6 +37,11 @@ const maxEncodedWord = 75
 // brackets are never encoded, so the value must be written to the
 // message as it is.
 //
+// The value is never folded: the encoded words, and the angle brackets,
+// are separated by single spaces, and a long value is one line. The
+// caller folds it, replacing a space with a CRLF and a space, to keep the
+// header's lines short (RFC 5322 section 2.2.3).
+//
 // id and host are written as they are: each must be a dot-atom, such as
 // a public ID and a host name in ASCII, with no port.
 func ListID(name, id, host string) string {

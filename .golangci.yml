@@ -427,6 +427,7 @@ linters:
             - "!**/internal/tokenizer/**"
             - "!**/internal/mailkit/**"
             - "!**/internal/activitypub/**"
+            - "!**/internal/relay/relaytest/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
           allow:
@@ -487,6 +488,27 @@ linters:
             # beneath them is its own, never imported here
             - github.com/coreos/go-oidc/v3/oidc$ # the provider's discovery document, and the ID token's checks: its signature, issuer, audience and expiry
             - golang.org/x/oauth2$ # the authorization code flow's requests: the authorize URL with PKCE S256, and the code's exchange
+            # go-mail, which writes messages and speaks SMTP to the operator's
+            # relay: exactly these two packages
+            - github.com/wneessen/go-mail$ # the message, its parts and header fields, and the client that dials, starts TLS and signs in
+            - github.com/wneessen/go-mail/smtp$ # the SMTP session beneath: its extensions, for SMTPUTF8, and the sign-in mechanism the relay owns
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        # internal/relay/relaytest is the in-process SMTP relay of the
+        # tests, which the shell rule leaves out, though its files are not
+        # _test.go files: it imports the standard library, go-smtp's server
+        # and go-sasl's mechanisms, and internal/relay alone.
+        relaytest:
+          list-mode: strict
+          files:
+            - "**/internal/relay/relaytest/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/emersion/go-smtp$
+            - github.com/emersion/go-sasl$
+            - github.com/divbast/pisati/internal/relay$
           deny:
             - pkg: log$
               desc: use log/slog
@@ -523,6 +545,8 @@ linters:
             - github.com/tdewolff/parse/v2$ # the input tdewolff's CSS parser reads
             - github.com/tdewolff/parse/v2/css$ # reads rewritten blog CSS back as a stylesheet, to check every rule it holds
             - github.com/alecthomas/chroma/v3$ # reads chroma's per-match limit, which New sets
+            - github.com/emersion/go-smtp$ # the in-process relay's server, which the relay's tests script
+            - github.com/emersion/go-sasl$ # the relay's sign-in mechanisms, PLAIN among them
         # cmd/genicons writes Go source, and its tests check that what it
         # writes is Go, formatted. $gostd leaves out the go/ packages, so
         # these two rules allow the ones it needs, there alone. Between them
