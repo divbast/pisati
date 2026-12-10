@@ -1098,10 +1098,16 @@ const (
 // page returns what the layout shows around the answer to r, with the
 // site's name and whether it is in Chorus from its settings
 // (siteSettings): titled heading, the page's own name, with the site's
-// name after it, or the site's name alone for an empty heading.
+// name after it, or the site's name alone for an empty heading. Its
+// theme form comes back to the page r asks for; for a post, which no GET
+// of its path shows again, to the page the post came from, as
+// returnPage gives it, or the home page.
 func (s *Site) page(r *http.Request, heading string) page {
 	// A path refused is the zero localPath: the home page.
 	next, _ := parseLocalPath(r.URL.RequestURI())
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		next = s.returnPage(r, localPath{})
+	}
 	_, signedIn := SessionFrom(r.Context())
 	set := s.siteSettings(r)
 	l := msg.English

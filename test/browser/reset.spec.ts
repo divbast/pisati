@@ -80,7 +80,7 @@ test.describe("an account with an app", () => {
     await expect(
       page.getByText("Your password is changed and every session is signed out."),
     ).toBeVisible();
-    await expectEveryLook(page, "reset-done", { retheme: "attributes" });
+    await expectEveryLook(page, "reset-done");
     await signedInWithNew(page, second, link);
   });
 });

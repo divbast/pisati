@@ -98,7 +98,7 @@ async function subscribedWithLooks(reader: Page, mail: Mail, base: string): Prom
   await expectEveryLook(reader, "subscribe-confirm", { retheme: reload });
   await clickAndLoad(reader, reader.getByRole("button", { name: "Confirm subscription" }));
   await expect(reader.getByRole("status")).toContainText("You're subscribed to uma.");
-  await expectEveryLook(reader, "subscribe-confirmed", { retheme: "attributes" });
+  await expectEveryLook(reader, "subscribe-confirmed");
 }
 
 /** Opens the unsubscribe link, looking at its page and its answer, and presses its button. */
@@ -110,7 +110,7 @@ async function unsubscribedWithLooks(reader: Page, link: string): Promise<void> 
   await expect(reader.getByRole("status")).toHaveText(
     "You're unsubscribed. You will get no more posts from this blog.",
   );
-  await expectEveryLook(reader, "unsubscribed", { retheme: "attributes" });
+  await expectEveryLook(reader, "unsubscribed");
 }
 
 test("readers subscribe from the blog, a post reaches them, and one unsubscribes", async ({

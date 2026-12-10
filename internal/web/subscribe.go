@@ -150,7 +150,18 @@ func (s *Site) subscribePost(w http.ResponseWriter, r *http.Request) {
 func (s *Site) subscribeMemberAnswer(w http.ResponseWriter, r *http.Request, b app.SubscribeBlog, v subscribeView, said string) {
 	l := msg.English
 	home := address.Path(s.mode, address.BlogHome{Blog: b.Name})
-	s.renderPage(w, r, http.StatusOK, s.readingPage(r, msg.SubscribeHeading(l)), subscribeMemberDone(l, v, said, b.Title, home))
+	s.renderPage(w, r, http.StatusOK, s.answerPage(r, msg.SubscribeHeading(l), home),
+		subscribeMemberDone(l, v, said, b.Title, home))
+}
+
+// answerPage returns readingPage's page for the answer to a subscribe
+// form's post, titled from heading, whose theme form comes back to the
+// page the form was on, or to home, the blog's page, when the post does
+// not say which.
+func (s *Site) answerPage(r *http.Request, heading, home string) page {
+	p := s.readingPage(r, heading)
+	p.next = s.returnPage(r, localPath{path: home})
+	return p
 }
 
 // subscribeAgain answers 200 with the form of the blog id again, holding
@@ -173,7 +184,7 @@ func (s *Site) subscribeAgain(w http.ResponseWriter, r *http.Request, id account
 	}
 	home := address.Path(s.mode, address.BlogHome{Blog: b.Name})
 	//nolint:contextcheck // templ's generated components take their context from Render, which renderPage passes; contextcheck reads the closures they are built from as functions that drop it
-	s.renderPage(w, r, http.StatusOK, s.readingPage(r, msg.SubscribeHeading(l)), subscribeAgain(l, v, b.Title, home))
+	s.renderPage(w, r, http.StatusOK, s.answerPage(r, msg.SubscribeHeading(l), home), subscribeAgain(l, v, b.Title, home))
 }
 
 // subscribeSentPage serves the page every subscription by address is

@@ -514,3 +514,20 @@ func TestAlternateLinkAndCreator(t *testing.T) {
 		t.Error("a blog off the fediverse links its actor or names a creator")
 	}
 }
+
+// TestFollowAnswerThemeComesBack: the theme form of the Follow form's
+// answer comes back to the page the form was on, as its Referer names it,
+// or to the home page when it names none, never to /_/follow, which no
+// GET serves.
+func TestFollowAnswerThemeComesBack(t *testing.T) {
+	t.Parallel()
+	w := newFedWorld(t, options{})
+	body := url.Values{"blog": {"ann"}, "handle": {"nobody"}}.Encode()
+	for referer, want := range map[string]string{origin + "/ann/": "/ann/", "": "/"} {
+		rec := w.do(request{method: http.MethodPost, target: "/_/follow", body: body, header: map[string]string{"Referer": referer}})
+		form := one(t, byAttr(parse(t, rec), "form", "data-theme-form", ""), "theme forms")
+		if got := valueOfAttr(one(t, byAttr(form, "input", "name", "next"), "next fields"), "value"); got != want {
+			t.Errorf("Referer %q: the theme form comes back to %q, want %q", referer, got, want)
+		}
+	}
+}

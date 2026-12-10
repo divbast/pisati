@@ -594,3 +594,39 @@ func renderNode(n *html.Node) string {
 	}
 	return b.String()
 }
+
+// TestAnswerThemeComesBack: the theme form of a page that answers a post
+// comes back to the page the post came from, as its Referer names it, or
+// to the blog's page when it names none, never to the post's own path,
+// which no GET serves.
+func TestAnswerThemeComesBack(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{mail: true})
+	ana := p.writer("ana", account.RoleUser)
+	p.offering(ana)
+	themeNext := func(w *httptest.ResponseRecorder) string {
+		t.Helper()
+		form := one(t, byAttr(parse(t, w), "form", "data-theme-form", ""), "theme forms")
+		return valueOfAttr(one(t, byAttr(form, "input", "name", "next"), "next fields"), "value")
+	}
+	body := url.Values{"email": {"not an address"}}.Encode()
+	for _, c := range []struct {
+		name, referer, want string
+	}{
+		{"from the blog's page", origin + "/ana/", "/ana/"},
+		{"from a post", origin + "/ana/welcome", "/ana/welcome"},
+		{"with no Referer", "", "/ana/"},
+		{"from elsewhere", "https://elsewhere.example/ana/", "/ana/"},
+	} {
+		w := p.do(request{
+			method: http.MethodPost, target: subscribePath(ana), body: body,
+			header: map[string]string{"Referer": c.referer},
+		})
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d, want the form again", c.name, w.Code)
+		}
+		if got := themeNext(w); got != c.want {
+			t.Errorf("%s: the theme form comes back to %q, want %q", c.name, got, c.want)
+		}
+	}
+}
