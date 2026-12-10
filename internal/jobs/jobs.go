@@ -400,7 +400,7 @@ func insertTx(ctx context.Context, rc *river.Client[*sql.Tx], tx *sql.Tx, args r
 			"bug in Pisati", args.Kind())
 	}
 	if _, soonest := args.(RunsSoonest); soonest && opts == nil {
-		if err := dropScheduledWith(ctx, tx, args); err != nil {
+		if err := dropLaterWith(ctx, tx, args); err != nil {
 			return false, err
 		}
 	}
@@ -439,9 +439,11 @@ type WaitingOnce interface {
 
 // RunsSoonest marks WaitingOnce job arguments for which an insert that
 // asks for a run now, through InsertTx, is never skipped for a job of
-// them that waits for a later time: that job is deleted, and the new one
-// queued due now. So a job that queues itself again for later, as one
-// that retries its work at a set time does, never holds back work that
+// them that waits for a later time, scheduled or waiting to be tried
+// again after a failed try: that job is deleted, and the new one queued
+// due now. So a job that queues itself again for later, as one that
+// retries its work at a set time does, or one whose tries failed, as one
+// left from a start without its worker does, never holds back work that
 // is due now. A job due now already still skips the insert, as with
 // WaitingOnce, and InsertTxAt skips it for any job that waits.
 type RunsSoonest interface {
@@ -450,14 +452,15 @@ type RunsSoonest interface {
 	RunsSoonest()
 }
 
-// dropScheduledWith deletes, in tx, the jobs of args' kind and arguments
-// that River holds as scheduled, for a later time. None of them runs.
-func dropScheduledWith(ctx context.Context, tx *sql.Tx, args river.JobArgs) error {
+// dropLaterWith deletes, in tx, the jobs of args' kind and arguments
+// that River holds for a later time: scheduled, or retryable after a
+// failed try. None of them runs.
+func dropLaterWith(ctx context.Context, tx *sql.Tx, args river.JobArgs) error {
 	encoded, err := json.Marshal(args)
 	if err != nil {
 		return explain.Wrap(err, "Pisati cannot write the arguments of a %s job as JSON", args.Kind())
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM river_job WHERE kind = ? AND state = 'scheduled'
+	if _, err := tx.ExecContext(ctx, `DELETE FROM river_job WHERE kind = ? AND state IN ('scheduled', 'retryable')
 		AND json(args) = json(?)`, args.Kind(), string(encoded)); err != nil {
 		return explain.Wrap(err, "Pisati cannot bring a %s job forward", args.Kind())
 	}

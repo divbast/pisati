@@ -153,6 +153,42 @@ func TestSweepNotHeldByLaterDispatch(t *testing.T) {
 	})
 }
 
+// TestStartNotHeldByFailedDispatch: a dispatch job left waiting to be
+// tried again hours out, as a start with mail off leaves one whose tries
+// failed for want of its worker, does not hold back the job pisati serve
+// queues as it starts with mail on: a reset link queued meanwhile goes
+// within seconds.
+func TestStartNotHeldByFailedDispatch(t *testing.T) {
+	s, _ := newStore(t)
+	keys, _ := newKeyring(t, s)
+	synctest.Test(t, func(t *testing.T) {
+		w := newMailWorld(t, s, keys, time.Now)
+		f := &fakeRelay{}
+		c := w.dispatchJobs(t, f)
+		if err := app.QueueMailDispatch(t.Context(), s, c); err != nil {
+			t.Fatal(err)
+		}
+		w.exec(t, `UPDATE river_job SET state = 'retryable', attempt = 5, scheduled_at = ? WHERE kind = 'mail-dispatch'`,
+			time.Now().Add(6*time.Hour).UTC().Format("2006-01-02 15:04:05.000"))
+		bob := w.user(t, "bob", account.RoleUser, account.StateActive, "bob@example.org")
+		noJobs, err := app.NewMailQueue(app.MailQueueDeps{On: true, Store: s, Clock: time.Now, Log: w.log})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := app.QueueMail(t.Context(), s, noJobs, app.OutboxMessage{Kind: mail.KindReset, User: bob}); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.QueueMailDispatch(t.Context(), s, c); err != nil {
+			t.Fatal(err)
+		}
+		startJobs(t, c)
+		time.Sleep(5 * time.Second)
+		if got := f.sentTo(); !slices.Contains(got, "reset bob@example.org") {
+			t.Errorf("5 s after the start, the relay was given %v, want the reset to bob", got)
+		}
+	})
+}
+
 // TestDispatchRelayFaultBacksOffAll: with five messages due and the relay
 // down, a run tries the relay once, logs once, moves every due message
 // back by the backoff, and snoozes until then.

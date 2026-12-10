@@ -272,3 +272,46 @@ func TestRunsSoonestBringsForward(t *testing.T) {
 		t.Errorf("the jobs are %v, want %v", states, want)
 	}
 }
+
+// TestRunsSoonestReplacesRetryable: a job of RunsSoonest arguments that
+// failed and waits to be tried again later does not hold back an insert
+// for now either: it is deleted, and the new one queued due now; a
+// WaitingOnce job that waits to retry still skips its insert.
+func TestRunsSoonestReplacesRetryable(t *testing.T) {
+	s := newStore(t)
+	ws := registry{}.workers(t)
+	if err := errors.Join(
+		river.AddWorkerSafely(ws, &worker[soonestArgs]{work: func(context.Context, *river.Job[soonestArgs]) error {
+			return nil
+		}}),
+		river.AddWorkerSafely(ws, &worker[waitingArgs]{work: func(context.Context, *river.Job[waitingArgs]) error {
+			return nil
+		}}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := newLogger()
+	c, err := jobs.New(jobs.Deps{Store: s, Workers: ws, Clock: time.Now, Rand: half, Log: log, Options: jobs.DefaultOptions()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := insert(t, s, c, soonestArgs{N: 2}, waitingArgs{N: 2}); !q[0] || !q[1] {
+		t.Fatalf("queued %v, want both", q)
+	}
+	// As River leaves a job whose try failed: retryable, due after its
+	// backoff.
+	if _, err := s.DB().ExecContext(t.Context(), `UPDATE river_job SET state = 'retryable', attempt = 1,
+		scheduled_at = strftime('%Y-%m-%d %H:%M:%f', 'now', '+6 hours')`); err != nil {
+		t.Fatal(err)
+	}
+	if q := insert(t, s, c, soonestArgs{N: 2}, waitingArgs{N: 2}); !q[0] || q[1] {
+		t.Errorf("queued %v, want the RunsSoonest job queued for now and the WaitingOnce one skipped", q)
+	}
+	var states []string
+	for _, r := range jobRows(t, s) {
+		states = append(states, r.kind+" "+r.state)
+	}
+	if want := []string{"test.waiting retryable", "test.soonest available"}; !slices.Equal(states, want) {
+		t.Errorf("the jobs are %v, want %v", states, want)
+	}
+}
