@@ -28,10 +28,12 @@ jobs:
   fuzz:
     name: fuzz ${{ matrix.shard }}/6
     runs-on: ubuntu-26.04
-    # 101 targets at 10 minutes are about 17 hours, far past one job's
-    # limit: each shard takes every sixth of them, about 17 targets, or
-    # some 3 hours with building each for fuzzing. More targets need more
-    # shards. A failed shard leaves the others to finish.
+    # 109 targets at 10 minutes are about 18 hours, far past one job's
+    # limit: each shard takes every sixth of them, up to 19 targets, or
+    # some 190 minutes of fuzzing, beside building each for fuzzing, which
+    # is slower on a runner than on a laptop. A shard that nears the
+    # 240-minute limit means a seventh shard. A failed shard leaves the
+    # others to finish.
     strategy:
       fail-fast: false
       matrix:
