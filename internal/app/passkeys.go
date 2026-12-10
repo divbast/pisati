@@ -1707,24 +1707,41 @@ func (p *Passkeys) StepUpOptions(ctx context.Context, s Session, prev auth.Token
 		case !ok:
 			return &Unauthenticated{}
 		}
-		u, keys, err := p.userOf(ctx, q, acct)
-		if err != nil {
-			return err
-		}
-		if len(keys) == 0 {
-			return &Forbidden{}
-		}
-		a, data, err := p.wa.BeginLogin(u)
-		if err != nil {
-			return fmt.Errorf("a passkey step-up's options cannot be made: %w", err)
-		}
-		if opts, err = optionsJSON(a.Response); err != nil {
-			return err
-		}
-		c, err = p.flows.start(ctx, q, ops, prev, FlowPasskey, ForUser(user), s.Agent(),
-			&PasskeyState{Purpose: PasskeyStepUp, Data: *data})
+		opts, c, err = p.beginStepUp(ctx, q, ops, acct, prev, s.Agent())
 		return err
 	})
+	if err != nil {
+		return nil, http.Cookie{}, err
+	}
+	return opts, c, nil
+}
+
+// beginStepUp begins, through q, a ceremony for one of acct's passkeys,
+// from agent, as StepUpOptions describes it: a new flow, of acct, which
+// replaces the browser's, prev, and whose cookie it returns, with the
+// ceremony's options, acct's passkeys listed. The flow's ceremony is
+// what passkeyProofOf checks a current credential against. It is
+// *Forbidden for an account with no passkey.
+func (p *Passkeys) beginStepUp(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account, prev auth.Token,
+	agent auth.Agent,
+) (json.RawMessage, http.Cookie, error) {
+	u, keys, err := p.userOf(ctx, q, acct)
+	if err != nil {
+		return nil, http.Cookie{}, err
+	}
+	if len(keys) == 0 {
+		return nil, http.Cookie{}, &Forbidden{}
+	}
+	a, data, err := p.wa.BeginLogin(u)
+	if err != nil {
+		return nil, http.Cookie{}, fmt.Errorf("a passkey step-up's options cannot be made: %w", err)
+	}
+	opts, err := optionsJSON(a.Response)
+	if err != nil {
+		return nil, http.Cookie{}, err
+	}
+	c, err := p.flows.start(ctx, q, ops, prev, FlowPasskey, ForUser(acct.ID), agent,
+		&PasskeyState{Purpose: PasskeyStepUp, Data: *data})
 	if err != nil {
 		return nil, http.Cookie{}, err
 	}
