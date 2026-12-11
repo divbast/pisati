@@ -14,7 +14,7 @@ const (
 	// Version names the rules by which text becomes tokens. It changes
 	// with any change to what Tokens yields, and an index built by
 	// another version must be built again.
-	Version = 4
+	Version = 5
 	// Name is the name FTS5 knows the tokenizer by.
 	Name = "pisati"
 	// MaxTokenRunes is the most runes a token holds: a longer word is cut
@@ -79,7 +79,8 @@ const (
 //   - outside CJK, a token is a longest run of letters, marks and decimal
 //     digits, cut into tokens of MaxTokenRunes runes when it is longer.
 //     A cut never parts a letter from its marks, nor the runes one
-//     character folds to.
+//     character folds to, and a letter with more marks than a token
+//     holds keeps those that fit.
 func Tokens(text string, yield func(Token) error) error {
 	return tokenize(text, document, yield)
 }
@@ -89,6 +90,16 @@ func tokenize(text string, m mode, yield func(Token) error) error {
 	f := folder{caser: cases.Fold(), cut: &cutter{mode: m, yield: yield}}
 	return f.text(text)
 }
+
+// kind says what a rune of a word is.
+type kind uint8
+
+const (
+	// letterRune is a letter or a decimal digit.
+	letterRune kind = iota
+	// markRune is a mark, which belongs to the letter before it.
+	markRune
+)
 
 // cutter cuts folded runes into tokens.
 type cutter struct {
@@ -139,7 +150,7 @@ func (c *cutter) rune(r rune, start, end int) error {
 		if err := c.endRun(); err != nil {
 			return err
 		}
-		return c.wordRune(r, start, end, false)
+		return c.wordRune(r, start, end, letterRune)
 	default:
 		return c.boundary()
 	}
@@ -158,13 +169,7 @@ func (c *cutter) mark(r rune, start, end int) error {
 		c.cjkEnd = end
 		return nil
 	case len(c.word) > 0 && !unicode.Is(unicode.Nd, c.word[len(c.word)-1]):
-		if err := c.wordRune(r, start, end, true); err != nil {
-			return err
-		}
-		if c.dirty {
-			c.recompose()
-		}
-		return nil
+		return c.wordRune(r, start, end, markRune)
 	default:
 		c.dropped(end)
 		return nil
@@ -194,54 +199,78 @@ func (c *cutter) composeCJK(r rune) bool {
 	return true
 }
 
-// recompose normalises the word's last cluster again, after a removed
-// rune, so that a mark that followed it composes with the base, and the
-// marks stand in their canonical order. Each part of the cluster is NFKC
-// already, so this never makes it longer.
-func (c *cutter) recompose() {
-	cluster := norm.NFKC.String(string(c.word[c.cluster:]))
-	c.word = append(c.word[:c.cluster], []rune(cluster)...)
-}
-
 // wordRune adds r to the word being read. A word of MaxTokenRunes is cut
 // before the cluster that would make it longer; a cluster that alone
-// holds MaxTokenRunes takes no more marks.
-func (c *cutter) wordRune(r rune, start, end int, mark bool) error {
-	fresh := len(c.word) == 0 || (!mark && start != c.lastStart)
-	if len(c.word) == MaxTokenRunes {
-		switch {
-		case !fresh && c.cluster > 0:
-			tok := Token{Text: string(c.word[:c.cluster]), Start: c.wordStart, End: c.beforeCluster}
-			c.word = append(c.word[:0], c.word[c.cluster:]...)
-			c.wordStart, c.cluster = c.clusterStart, 0
-			if err := c.yield(tok); err != nil {
-				return err
-			}
-		case !fresh && mark:
-			// A cluster of MaxTokenRunes takes no more marks, but one
-			// that composes with it changes no length.
-			if c.dirty {
-				if composed := []rune(norm.NFKC.String(string(c.word[c.cluster:]) + string(r))); len(composed) <= len(c.word)-c.cluster {
-					c.word = append(c.word[:c.cluster], composed...)
-				}
-			}
-			c.wordEnd = end
-			return nil
-		default:
-			if err := c.endWord(); err != nil {
-				return err
-			}
-			fresh = true
+// would hold more than MaxTokenRunes takes no more marks.
+func (c *cutter) wordRune(r rune, start, end int, k kind) error {
+	if len(c.word) > 0 && (k == markRune || start == c.lastStart) {
+		return c.join(r, start, end, k)
+	}
+	if len(c.word) >= MaxTokenRunes {
+		if err := c.endWord(); err != nil {
+			return err
 		}
 	}
+	c.begin(r, start, end)
+	return nil
+}
+
+// begin starts a new cluster with r, which came from [start, end) of the
+// text. The word has room for it.
+func (c *cutter) begin(r rune, start, end int) {
 	if len(c.word) == 0 {
 		c.wordStart = start
 	}
-	if fresh {
-		c.cluster, c.clusterStart, c.beforeCluster = len(c.word), start, c.wordEnd
-		c.dirty = false
-	}
+	c.cluster, c.clusterStart, c.beforeCluster = len(c.word), start, c.wordEnd
+	c.dirty = false
 	c.word = append(c.word, r)
+	c.wordEnd, c.lastStart = end, start
+}
+
+// join adds r, a mark or another of the runes one character folds to, to
+// the word's last cluster. After a removed rune, a mark is normalised
+// again with the cluster, so that it composes with the base, and the
+// marks stand in their canonical order.
+//
+// The length is checked on the cluster as it would be, since NFKC can
+// make it longer than its parts: after 30 marks in a row, Go's NFKC adds
+// the combining grapheme joiner, U+034F, as the Stream-Safe Text Format
+// asks. So no path makes a word longer than MaxTokenRunes.
+func (c *cutter) join(r rune, start, end int, k kind) error {
+	n := len(c.word) - c.cluster + 1
+	var composed []rune
+	if k == markRune && c.dirty {
+		composed = []rune(norm.NFKC.String(string(c.word[c.cluster:]) + string(r)))
+		n = len(composed)
+	}
+	switch {
+	case c.cluster+n <= MaxTokenRunes:
+	case c.cluster > 0 && n <= MaxTokenRunes:
+		tok := Token{Text: string(c.word[:c.cluster]), Start: c.wordStart, End: c.beforeCluster}
+		c.word = append(c.word[:0], c.word[c.cluster:]...)
+		c.wordStart, c.cluster = c.clusterStart, 0
+		if err := c.yield(tok); err != nil {
+			return err
+		}
+	case k == markRune:
+		c.wordEnd = end
+		return nil
+	default:
+		// r is a letter folded from the same characters as the
+		// cluster, those of one NFKC segment, and the cluster has no
+		// room for it even alone: the word ends before r rather than
+		// grow past MaxTokenRunes.
+		if err := c.endWord(); err != nil {
+			return err
+		}
+		c.begin(r, start, end)
+		return nil
+	}
+	if composed != nil {
+		c.word = append(c.word[:c.cluster], composed...)
+	} else {
+		c.word = append(c.word, r)
+	}
 	c.wordEnd, c.lastStart = end, start
 	return nil
 }

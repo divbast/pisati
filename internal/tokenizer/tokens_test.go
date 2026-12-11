@@ -127,10 +127,44 @@ var tableRows = map[string]struct {
 	"a letter with more marks than a token holds": {"\u0431" + strings.Repeat("\u0903", 70), []tokenizer.Token{
 		own("\u0431"+strings.Repeat("\u0903", 63), 0, 212),
 	}},
+	// Go's NFKC follows the Stream-Safe Text Format: after 30 marks in a
+	// row it adds U+034F, the combining grapheme joiner, itself a mark.
+	// So normalising a cluster again after a removed rune can make it
+	// longer, and the cluster stops at MaxTokenRunes all the same.
+	"a ligature and 70 marks": {"\u0587" + strings.Repeat("\u0654", 70), []tokenizer.Token{
+		own("\u0565\u0582"+strings.Repeat("\u0654", 30)+"\u034f"+strings.Repeat("\u0654", 30)+"\u034f", 0, 142),
+	}},
+	"a ligature, a tatweel and 70 marks": {"\u0587\u0640" + strings.Repeat("\u0654", 70), []tokenizer.Token{
+		own("\u0565\u0582"+strings.Repeat("\u0654", 30)+"\u034f"+strings.Repeat("\u0654", 30)+"\u034f", 0, 144),
+	}},
+	"mixed marks after a ligature": {mixedMarks, []tokenizer.Token{own(
+		"\u0565\u0582"+strings.Repeat("\u064e", 8)+strings.Repeat("\u0654", 7)+"\u0658\u0654\u0654\u0658"+
+			strings.Repeat("\u0654", 11)+"\u034f"+strings.Repeat("\u064e", 10)+"\u0654\u0658\u0654\u0654\u0654\u0658"+
+			strings.Repeat("\u0654", 7)+"\u0658"+strings.Repeat("\u0654", 6)+"\u034f", 0, 142,
+	)}},
+	// FuzzTokens found this: the tatweels have each mark normalised again
+	// with the cluster, which grew past MaxTokenRunes.
+	"mixed marks after a ligature and tatweels": {
+		"\u0587\u0640" + mixedMarks[2:70] + "\u0640" + mixedMarks[70:],
+		[]tokenizer.Token{own(
+			"\u0565\u0582"+strings.Repeat("\u064e", 8)+strings.Repeat("\u0654", 7)+"\u0658\u0654\u0654\u0658"+
+				strings.Repeat("\u0654", 11)+"\u034f"+strings.Repeat("\u064e", 11)+"\u0654\u0658\u0654\u0654\u0654\u0658"+
+				strings.Repeat("\u0654", 7)+"\u0658"+strings.Repeat("\u0654", 5)+"\u034f", 0, 146,
+		)},
+	},
 	"invalid utf-8 between words": {"foo\xffbar", []tokenizer.Token{own("foo", 0, 3), own("bar", 4, 7)}},
 	"invalid utf-8 inside han":    {"東\xff京", []tokenizer.Token{own("東", 0, 3), own("京", 4, 7)}},
 	"nothing":                     {"", nil},
 }
+
+// mixedMarks is a ligature that folds to two runes, then 70 Arabic
+// marks of two canonical classes, which NFKC reorders.
+const mixedMarks = "\u0587" +
+	"\u0654\u0654\u0654\u0654\u064E\u0654\u0654\u0654\u064E\u0658\u0654\u0654\u064E\u0658\u0654\u064E\u0654" +
+	"\u0654\u064E\u0654\u064E\u0654\u0654\u064E\u0654\u0654\u0654\u064E\u0654\u0654\u0654\u064E\u0658\u0654" +
+	"\u0654\u0654\u064E\u0658\u0654\u064E\u0654\u0654\u064E\u0654\u064E\u0654\u0654\u064E\u0654\u064E\u0658" +
+	"\u0654\u064E\u0654\u0654\u064E\u0654\u064E\u0654\u0654\u064E\u0654\u0654\u0654\u0654\u064E\u0658\u0654" +
+	"\u064E\u0654"
 
 func TestTokensTable(t *testing.T) {
 	for name, tt := range tableRows {
