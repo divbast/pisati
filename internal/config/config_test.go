@@ -647,7 +647,9 @@ var knownEnv = []string{
 	"PISATI_TELEMETRY_PPROF", "PISATI_KEYS_MAIN_KEY", "PISATI_KEYS_MAIN_KEY_FILE",
 	"PISATI_SETUP_TOKEN", "PISATI_SETUP_TOKEN_FILE", "PISATI_OIDC_ISSUER", "PISATI_OIDC_CLIENT_ID",
 	"PISATI_OIDC_CLIENT_SECRET", "PISATI_OIDC_CLIENT_SECRET_FILE", "PISATI_OIDC_SCOPES", "PISATI_OIDC_NAME",
-	"PISATI_OIDC_MFA_AMR", "PISATI_OIDC_MFA_ACR", "PISATI_AUTH_PASSWORD_SIGN_IN", "PISATI_SITE_MODE", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
+	"PISATI_OIDC_MFA_AMR", "PISATI_OIDC_MFA_ACR", "PISATI_SMTP_HOST", "PISATI_SMTP_PORT", "PISATI_SMTP_SECURITY",
+	"PISATI_SMTP_USERNAME", "PISATI_SMTP_PASSWORD", "PISATI_SMTP_PASSWORD_FILE", "PISATI_SMTP_SENDER",
+	"PISATI_SMTP_RATE", "PISATI_SMTP_CA_FILE", "PISATI_AUTH_PASSWORD_SIGN_IN", "PISATI_SITE_MODE", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
 	"PISATI_DEV_VITE_KEY_FILE",
 }
 
@@ -767,6 +769,13 @@ func TestNoSettingIsShapedAsAServiceLink(t *testing.T) {
 	t.Parallel()
 
 	for _, r := range config.Table() {
+		// smtp.port is the user's key (the stage 5 design), and its variable
+		// has a service link's shape: a Service named pisati-smtp would have
+		// Kubernetes write PISATI_SMTP_PORT=tcp://… over it, which the setting
+		// then refuses as no port, naming it.
+		if r.Key == "smtp.port" {
+			continue
+		}
 		if serviceLinkShape.MatchString(r.Env) {
 			t.Errorf("%s's variable, %s, is shaped as a Kubernetes service link, which Load would not refuse when "+
 				"misspelt", r.Key, r.Env)
@@ -815,6 +824,11 @@ func TestSettingsTable(t *testing.T) {
 	for _, r := range table {
 		switch r.Absent {
 		case "default":
+			// Any smtp key without smtp.host is refused: TestSMTPDefaults
+			// holds the smtp defaults.
+			if strings.HasPrefix(r.Key, "smtp.") {
+				continue
+			}
 			cfg, err := setup{env: env{"PISATI_SERVER_BASE_URL": baseURL, r.Env: r.Default}}.load(t.Context())
 			// Where the mode was given differs, as the variable gives it:
 			// TestSiteMode holds that.

@@ -1,0 +1,16 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Pisati: a user reported an email change
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+The account bob reported a change of its email address that it says it 
+did not make. The change is undone, and the account was signed out 
+everywhere.
+
+To look at the account, run: pisati user show bob
+
+-- 
+Pisati
+https://blog.example

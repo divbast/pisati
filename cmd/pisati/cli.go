@@ -29,6 +29,7 @@ import (
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/jobs"
+	"github.com/divbast/pisati/internal/mailview"
 	"github.com/divbast/pisati/internal/maths"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/throttle"
@@ -49,6 +50,9 @@ type Host struct {
 	// Rand is the random source, crypto/rand's Reader. It must be safe for
 	// concurrent use.
 	Rand io.Reader
+	// Stdin gives a command the text it reads when it is given no file,
+	// as pisati mail users does. Nil is an empty input.
+	Stdin io.Reader
 	// Stdout takes a command's result, and serve's log. Stderr takes the
 	// other commands' logs, and the errors that end a command.
 	Stdout, Stderr io.Writer
@@ -86,6 +90,7 @@ type cli struct {
 	Signup     signupCmd     `cmd:"" help:"List the applications waiting for approval, and approve or decline them. pisati serve can keep running."`
 	Settings   settingsCmd   `cmd:"" help:"Show or change the site's settings: who may sign up, and who may make invites. pisati serve can keep running."`
 	Federation federationCmd `cmd:"" help:"Look after federation: block and allow servers, list them, show how federation stands, and give a blog or the site a new key. pisati serve can keep running."`
+	Mail       mailCmd       `cmd:"" help:"Check that Pisati can send mail through the relay the smtp section names, and send service messages to the accounts."`
 	Health     healthCmd     `cmd:"" help:"Send GET /healthz to the running pisati serve, on server.internal_listen. Print nothing and exit 0 when it answers 200, which means that it runs and its database answers. Otherwise print why, and exit 1."`
 	Version    versionCmd    `cmd:"" help:"Print the version of Pisati."`
 }
@@ -697,7 +702,8 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 // newJobs returns the jobs Client of the database db: River, running
 // the re-encryption of every field Pisati seals with keyring, and, with
 // renderer, the jobs a post's change queues (addPostWorkers), whose
-// activities name their objects at base, the site's address, reading h's
+// activities name their objects at base, the site's address, and which
+// queue each new public post's newsletter when mailOn, reading h's
 // clock and random source, logging to log, and stopping within serve's
 // deadline. Every command that queues a job builds its Client here, with
 // the real workers, as a Client queues only the kinds it has a worker
@@ -707,8 +713,8 @@ func openKeyring(ctx context.Context, db *store.Store, dir config.StateDir, src 
 // made, as serve's fan-out and delivery workers (newDeliveryWorkers); a
 // command passes nil when it queues none of their jobs. It queues jobs
 // only until Run is called, as pisati keys rotate's does.
-func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, base config.BaseURL, h Host,
-	log *slog.Logger, register func(*river.Workers) error,
+func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, base config.BaseURL, mailOn bool,
+	h Host, log *slog.Logger, register func(*river.Workers) error,
 ) (*jobs.Client, error) {
 	reencrypt, err := crypto.NewReencrypter(keyring, app.SealedFields()...)
 	if err != nil {
@@ -720,7 +726,7 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, b
 			"bug in Pisati")
 	}
 	if renderer != nil {
-		if err := addPostWorkers(workers, db, renderer, base, h, log); err != nil {
+		if err := addPostWorkers(workers, db, renderer, base, mailOn, h, log); err != nil {
 			return nil, err
 		}
 	}
@@ -734,16 +740,43 @@ func newJobs(db *store.Store, keyring *crypto.Keyring, renderer *app.Renderer, b
 	return jobs.New(jobs.Deps{Store: db, Workers: workers, Clock: h.Clock, Rand: h.Rand, Log: log, Options: opts})
 }
 
+// newMailJobs returns the jobs Client of the database db for a command that
+// queues the jobs of mail alone, with the one worker whose kind it
+// queues, the mailing's, as serve builds it with mail on: a Client queues
+// only the kinds it has a worker for. It is never run.
+func newMailJobs(db *store.Store, keyring *crypto.Keyring, cfg config.Config, h Host, log *slog.Logger) (*jobs.Client, error) {
+	host, on := cfg.SMTP.Host.Get()
+	if !on {
+		return nil, explain.New(nil, "%s", mailOff)
+	}
+	opts := app.MailOptions{
+		On: true, Sender: cfg.SMTP.Sender, Base: cfg.Server.BaseURL, RelayHost: host, RelayPort: cfg.SMTP.Port,
+		Rate: cfg.SMTP.Rate,
+	}
+	mailing, err := app.NewMailingWorker(app.MailingDeps{
+		Store: db, Text: mailview.Texts{}, Mail: opts, Mode: cfg.Site.Mode, Jobs: jobs.Running{}, Clock: h.Clock,
+		Rand: h.Rand, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return newJobs(db, keyring, nil, cfg.Server.BaseURL, true, h, log, func(w *river.Workers) error {
+		return river.AddWorkerSafely(w, mailing)
+	})
+}
+
 // addPostWorkers registers with workers the workers of the jobs a post's
 // change queues, each of which takes its text with renderer: those that
 // publish scheduled posts, draw posts again, index a post's working copy
 // and write every post's search documents again. A publication's
-// activities name their objects at base.
-func addPostWorkers(workers *river.Workers, db *store.Store, renderer *app.Renderer, base config.BaseURL, h Host,
-	log *slog.Logger,
+// activities name their objects at base, and a post published, when mailOn,
+// has its newsletter queued.
+func addPostWorkers(workers *river.Workers, db *store.Store, renderer *app.Renderer, base config.BaseURL, mailOn bool,
+	h Host, log *slog.Logger,
 ) error {
 	publish, err := app.NewPublishWorker(app.PublishDeps{
-		Store: db, Renderer: renderer, Jobs: jobs.Running{}, Base: base, Clock: h.Clock, Log: log,
+		Store: db, Renderer: renderer, Jobs: jobs.Running{}, Base: base, Clock: h.Clock, Log: log, MailOn: mailOn,
+		Rand: h.Rand,
 	})
 	if err != nil {
 		return err
@@ -822,8 +855,10 @@ func newSenders(ctx context.Context, db *store.Store, keyring *crypto.Keyring, r
 	if err != nil {
 		return senders{}, err
 	}
+	_, mailOn := cfg.SMTP.Host.Get()
 	reading, err := app.NewReading(app.ReadingDeps{
 		Store: db, Renderer: renderer, Unlocks: unlocks, Zones: time.LoadLocation, Started: started, Federation: fed,
+		MailOn: mailOn,
 	})
 	if err != nil {
 		return senders{}, err

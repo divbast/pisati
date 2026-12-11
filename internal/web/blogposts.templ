@@ -12,8 +12,8 @@ import "github.com/divbast/pisati/internal/web/msg"
 // links to its newer and older pages, each described by the heading. Each post shows its
 // title, when it was saved, published or is to be, or that its time passed
 // while the account was off, whether it has changes its readers do not
-// see, and its links to its pad and its preview, each described by its
-// title.
+// see, and its links to its pad, its preview and, when it has one, its
+// email page, each described by its title.
 templ blogPostsContent(l msg.Lang, v blogPostsView) {
 	<h1>{ v.title }</h1>
 	if v.status != "" {
@@ -41,6 +41,9 @@ templ blogPostsContent(l msg.Lang, v blogPostsView) {
 							<p>
 								<a href={ templ.SafeURL(p.edit) } aria-describedby={ "post-" + p.id }>{ msg.EditLink(l) }</a>
 								<a href={ templ.SafeURL(p.preview) } aria-describedby={ "post-" + p.id }>{ msg.PreviewLink(l) }</a>
+								if p.email != "" {
+									<a href={ templ.SafeURL(p.email) } aria-describedby={ "post-" + p.id }>{ msg.PostEmailLink(l) }</a>
+								}
 							</p>
 						</li>
 					}

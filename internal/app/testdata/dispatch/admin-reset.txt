@@ -1,0 +1,16 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Pisati: an admin reset your sign-in
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+An admin of Pisati reset your password for ana at 10 December 2026, 
+09:30 (UTC), and signed you out everywhere. They will send you a link 
+to set it up again.
+
+If you didn't ask for this, contact the site's admins.
+
+-- 
+Pisati
+https://blog.example

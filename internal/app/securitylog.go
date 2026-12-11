@@ -19,6 +19,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -99,6 +100,21 @@ const (
 	// EventShareWithdrawn is a share link withdrawn, as EventShareMade
 	// names no post.
 	EventShareWithdrawn
+	// EventAddressAdded is an email address confirmed for an account that
+	// had none.
+	EventAddressAdded
+	// EventAddressChanged is a new email address confirmed in place of
+	// the account's old one.
+	EventAddressChanged
+	// EventAddressRemoved is the account's email address removed.
+	EventAddressRemoved
+	// EventAddressReported is a change of the account's email address
+	// reported as not the account's own, by the link sent to its old
+	// address, and undone.
+	EventAddressReported
+	// EventPasswordReset is the password replaced through a reset link
+	// sent by email.
+	EventPasswordReset
 )
 
 // String returns k as the database spells it, as in method-added; "" for
@@ -151,23 +167,37 @@ func (k EventKind) String() string {
 		return "share-made"
 	case EventShareWithdrawn:
 		return "share-withdrawn"
+	case EventAddressAdded:
+		return "address-added"
+	case EventAddressChanged:
+		return "address-changed"
+	case EventAddressRemoved:
+		return "address-removed"
+	case EventAddressReported:
+		return "address-reported"
+	case EventPasswordReset:
+		return "password-reset"
 	}
 	return ""
 }
 
 // Notice returns the notice an event of kind k raises, and false for a
-// kind that raises none: a change to the account's sign-in methods raises
-// NoticeMethodChanged, and a sign-in with a recovery code NoticeRecovery.
+// kind that raises none: a change to the account's sign-in methods, a
+// reset of its password by email among them, raises NoticeMethodChanged, a
+// sign-in with a recovery code NoticeRecovery, and a change of its email
+// address NoticeAddressChanged.
 func (k EventKind) Notice() (NoticeKind, bool) {
 	switch k {
 	case EventMethodAdded, EventMethodRemoved, EventPasswordChanged, EventRecoveryCodesMade, EventProviderLinked,
-		EventProviderUnlinked, EventReset, EventRecoveryCompleted:
+		EventProviderUnlinked, EventReset, EventRecoveryCompleted, EventPasswordReset:
 		return NoticeMethodChanged, true
 	case EventRecoveryCodeUsed:
 		return NoticeRecovery, true
+	case EventAddressAdded, EventAddressChanged, EventAddressRemoved:
+		return NoticeAddressChanged, true
 	case EventAccountCreated, EventSignedIn, EventSessionRevoked, EventOtherSessionsRevoked, EventSignedOutEverywhere,
 		EventExported, EventRoleChanged, EventDisabled, EventEnabled, EventBecameOwner, EventGaveOwnership,
-		EventApproved, EventShareMade, EventShareWithdrawn:
+		EventApproved, EventShareMade, EventShareWithdrawn, EventAddressReported:
 	}
 	return 0, false
 }
@@ -189,6 +219,9 @@ const (
 	// NoticeNewBrowser says the account signed in from a browser it had not
 	// signed in from before, which it names.
 	NoticeNewBrowser
+	// NoticeAddressChanged says the account's email address was added,
+	// changed or removed.
+	NoticeAddressChanged
 )
 
 // String returns n as the database spells it, as in method-changed; ""
@@ -204,8 +237,29 @@ func (n NoticeKind) String() string {
 		return "second-step-failed"
 	case NoticeNewBrowser:
 		return "new-browser"
+	case NoticeAddressChanged:
+		return "address-changed"
 	}
 	return ""
+}
+
+// mailKind returns the kind of message a notice of kind n sends to its
+// account's confirmed address, and false for a kind that sends none: a
+// changed address's notice, as the old address is told of the change and
+// the new one asked to confirm it, each by a message of its own.
+func (n NoticeKind) mailKind() (mail.Kind, bool) {
+	switch n {
+	case NoticeMethodChanged:
+		return mail.KindMethodChanged, true
+	case NoticeRecovery:
+		return mail.KindRecoveryUsed, true
+	case NoticeSecondStepFailed:
+		return mail.KindSecondStepFailed, true
+	case NoticeNewBrowser:
+		return mail.KindNewBrowser, true
+	case NoticeAddressChanged:
+	}
+	return 0, false
 }
 
 // namesAgent reports whether a notice of kind n names the browser and
@@ -214,7 +268,7 @@ func (n NoticeKind) namesAgent() bool {
 	switch n {
 	case NoticeSecondStepFailed, NoticeNewBrowser:
 		return true
-	case NoticeMethodChanged, NoticeRecovery:
+	case NoticeMethodChanged, NoticeRecovery, NoticeAddressChanged:
 	}
 	return false
 }
@@ -370,6 +424,8 @@ type SecurityLog struct {
 	// provider is the name each event of the provider records; "" for a
 	// site with none.
 	provider string
+	// mail queues the mail an event's notice sends.
+	mail MailQueue
 	// mu guards checked, when CheckChains last checked every chain: the
 	// zero time before it first has.
 	mu      sync.Mutex
@@ -385,7 +441,8 @@ type SecurityLog struct {
 // name the site's OIDC provider goes by, which each event of the provider
 // records as it is written, so that the event keeps it when the provider
 // is renamed or removed; "" for a site with none, which writes no such
-// event.
+// event. Mail, which may be the zero MailQueue, queues the mail a notice
+// sends: the zero MailQueue, mail off, queues none.
 type SecurityLogDeps struct {
 	Store    *store.Store
 	Key      auth.LogKey
@@ -393,6 +450,7 @@ type SecurityLogDeps struct {
 	Rand     io.Reader
 	Logger   *slog.Logger
 	Provider string
+	Mail     MailQueue
 }
 
 // NewSecurityLog returns the security log d describes. It returns an
@@ -423,7 +481,7 @@ func NewSecurityLog(d SecurityLogDeps) (*SecurityLog, error) {
 		return nil, err
 	}
 	return &SecurityLog{
-		store: d.Store, key: d.Key, clock: d.Clock, rnd: d.Rand, logger: d.Logger, provider: d.Provider,
+		store: d.Store, key: d.Key, clock: d.Clock, rnd: d.Rand, logger: d.Logger, provider: d.Provider, mail: d.Mail,
 	}, nil
 }
 
@@ -536,17 +594,28 @@ func (t *logTx) insert(ctx context.Context, user auth.UserID, e Event) (time.Tim
 // and expiring NoticeWindow after at: unless this transaction has raised
 // one of that kind for user already, or user has not yet set up how it
 // signs in. A first enrolment is no change to warn of, so the enrolment
-// records its events before it marks the account set up. A kind that is
-// not one of the constants is a bug, and an error.
+// records its events before it marks the account set up. With the notice,
+// it queues the message its kind sends (mailKind), naming the notice, as
+// queueMail does: due at once. A kind that is not one of the constants is
+// a bug, and an error.
 func (t *logTx) notice(ctx context.Context, user auth.UserID, kind NoticeKind, at time.Time, agent auth.Agent) error {
-	return t.raise(ctx, user, kind, at, agent, auth.Digest{})
+	return t.raise(ctx, user, kind, at, agent, withdrawal{})
 }
 
-// raise is notice, for a notice that the flow whose ID hashes to by
-// withdraws by a sign-in to user, as signedInFrom does: none for the zero
-// Digest.
+// withdrawal is the flow whose sign-in to a notice's account withdraws the
+// notice, as signedInFrom does: the hash of its ID, and when it expires,
+// until which the notice's message waits, so that a sign-in there
+// withdraws the notice, and the message with it, before it is sent. The
+// zero withdrawal is none.
+type withdrawal struct {
+	by    auth.Digest
+	until time.Time
+}
+
+// raise is notice, for a notice that w withdraws, whose message waits
+// until w.until.
 func (t *logTx) raise(ctx context.Context, user auth.UserID, kind NoticeKind, at time.Time, agent auth.Agent,
-	by auth.Digest,
+	w withdrawal,
 ) error {
 	if err := t.log.Made(); err != nil {
 		return err
@@ -587,14 +656,27 @@ func (t *logTx) raise(ctx context.Context, user auth.UserID, kind NoticeKind, at
 		p.AgentBrowser = nullable(agent.Browser.String())
 		p.AgentSystem = nullable(agent.System.String())
 	}
-	if by != (auth.Digest{}) {
-		p.WithdrawnBy = by[:]
+	if w.by != (auth.Digest{}) {
+		p.WithdrawnBy = w.by[:]
 	}
-	if err := t.q.InsertNotice(ctx, p); err != nil {
+	notice, err := t.q.InsertNotice(ctx, p)
+	if err != nil {
 		return fmt.Errorf("the notice %s cannot be stored: %w", kind, err)
 	}
 	t.raised[raisedNotice{user, kind}] = true
-	return nil
+	k, mails := kind.mailKind()
+	if !mails {
+		return nil
+	}
+	// Deleting the notice, as its withdrawal does, deletes its message.
+	return t.queueMail(ctx, OutboxMessage{Kind: k, User: user, Notice: notice, NotBefore: w.until})
+}
+
+// queueMail queues m in the transaction, through the log's MailQueue, as
+// MailQueue.queue says: nothing with mail off, or for a recipient who
+// does not receive m's kind.
+func (t *logTx) queueMail(ctx context.Context, m OutboxMessage) error {
+	return t.log.mail.queue(ctx, t.q, t.ops, m)
 }
 
 // nullable returns s as a column that may be NULL: NULL for "".

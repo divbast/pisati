@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// resetContent is the page that asks for a password reset link: a form
+// posting a username or an address to its own path, and where to turn
+// without a confirmed address. The page every request is sent to says a
+// link may be on its way, the same whatever the request named, in place
+// of the form.
+templ resetContent(l msg.Lang, v resetView) {
+	<h1>{ msg.ResetTitle(l) }</h1>
+	if v.sent {
+		<p role="status">{ msg.ResetSent(l) }</p>
+	} else {
+		<form method="post" action={ templ.SafeURL(resetPath) }>
+			<div>
+				<label for="username">{ msg.ResetLabel(l) }</label>
+				<input id="username" name={ string(app.FieldUsername) } type="text" autocomplete="username" required/>
+			</div>
+			<button type="submit">{ msg.ResetButton(l) }</button>
+		</form>
+	}
+	<p>{ msg.ResetNoMail(l) }</p>
+}
+
+// resetFormContent is a reset link's page: the new password's field, then
+// the account's second factor. For an account that gives a code, a plain
+// form posting both to the link's own path, v's action, with no query a
+// mail client may have added to the link; for one that gives a passkey,
+// the passkey's ceremony, which posts the password with the credential,
+// and a noscript line that says it needs script. What was wrong with the
+// password is said beside its field, and with the factor beside the code's
+// field or the ceremony's button.
+templ resetFormContent(l msg.Lang, v resetFormView) {
+	<h1>{ msg.ResetFormTitle(l) }</h1>
+	if v.ask == app.FactorPasskey {
+		@passkeyForm(l, v.passkey) {
+			@resetPasswordField(l, v.passwordProblem)
+			<p>{ msg.ResetPasskeyHint(l) }</p>
+		}
+		<noscript><p>{ msg.ResetPasskeyNoScript(l) }</p></noscript>
+	} else {
+		<form method="post" action={ templ.SafeURL(v.action) }>
+			@resetPasswordField(l, v.passwordProblem)
+			@resetCodeField(l, v.factorProblem)
+			<button type="submit">{ msg.ResetSave(l) }</button>
+		</form>
+	}
+}
+
+// resetPasswordField is the new password's field, with problem, what was
+// wrong with it, beside it.
+templ resetPasswordField(l msg.Lang, problem string) {
+	<div>
+		<label for="reset-password">{ msg.ResetPasswordLabel(l) }</label>
+		@fieldProblem("reset-password-error", problem)
+		<input
+			id="reset-password"
+			name={ string(app.FieldPassword) }
+			type="password"
+			autocomplete="new-password"
+			required
+			if problem != "" {
+				aria-invalid="true"
+				aria-describedby="reset-password-error"
+			}
+		/>
+	</div>
+}
+
+// resetCodeField is the field of the second factor's code: a code of the
+// app or a recovery code, which holds letters, so no numeric keypad is
+// asked for; with problem, what was wrong with it, or a wait, beside it.
+templ resetCodeField(l msg.Lang, problem string) {
+	<div>
+		<label for="reset-code">{ msg.ResetCodeLabel(l) }</label>
+		@fieldProblem("reset-code-error", problem)
+		<input
+			id="reset-code"
+			name={ string(app.FieldCurrentCode) }
+			type="text"
+			autocomplete="one-time-code"
+			autocapitalize="none"
+			spellcheck="false"
+			required
+			if problem != "" {
+				aria-invalid="true"
+				aria-describedby="reset-code-error"
+			}
+		/>
+	</div>
+}

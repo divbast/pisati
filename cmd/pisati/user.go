@@ -104,6 +104,9 @@ type accountsState struct {
 	// jobs queues the jobs a command's change causes, for a command that
 	// may queue one (withQueueingAccounts); nil for any other.
 	jobs app.Jobs
+	// admin queues the messages the operator sends to the accounts, for
+	// a command that needs it (queuesMail); nil for any other.
+	admin *app.AdminMail
 	// base is the site's base URL, which a one-time link is at.
 	base config.BaseURL
 	// log is the operator's log, on stderr, as log.format and log.level
@@ -113,6 +116,9 @@ type accountsState struct {
 	// change are checked against, and modeFrom where it was given.
 	mode     coresite.Mode
 	modeFrom config.Given
+	// mail says whether the site sends mail, as pisati settings show
+	// words it: on, with the relay and how it is secured, or off.
+	mail string
 }
 
 // jobsNeed is whether a command queues jobs, and so needs the jobs
@@ -135,6 +141,9 @@ const (
 	// key's rotation, an account's deletion, or a change of the hosts
 	// posts may embed from.
 	queuesJobs
+	// queuesMail is a command that queues the jobs of mail alone, and
+	// needs the secrets serve makes: pisati mail users.
+	queuesMail
 )
 
 // withAccounts reads the configuration, opens the database in the state
@@ -283,6 +292,12 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	// real workers, those that send activities among them: the renderer
 	// compiles Temml, once.
 	var queue app.Jobs
+	if need == queuesMail {
+		var err error
+		if queue, err = newMailJobs(db, keyring, cfg, h, log); err != nil {
+			return nil, err
+		}
+	}
 	if need == queuesJobs {
 		renderer, err := newRenderer(db, h.Clock, log, cfg.Site.Mode)
 		if err != nil {
@@ -292,12 +307,20 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		if err != nil {
 			return nil, err
 		}
-		if queue, err = newJobs(db, keyring, renderer, cfg.Server.BaseURL, h, log, snd.register); err != nil {
+		_, mailOn := cfg.SMTP.Host.Get()
+		if queue, err = newJobs(db, keyring, renderer, cfg.Server.BaseURL, mailOn, h, log, snd.register); err != nil {
 			return nil, err
 		}
 	}
+	// The mail a command's change sends waits in the outbox: a command
+	// with no jobs Client leaves it to the next sweep of pisati serve.
+	_, mailOn := cfg.SMTP.Host.Get()
+	mailQueue, err := app.NewMailQueue(app.MailQueueDeps{On: mailOn, Store: db, Jobs: queue, Clock: h.Clock, Log: log})
+	if err != nil {
+		return nil, err
+	}
 	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
-		Store: db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg),
+		Store: db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg), Mail: mailQueue,
 	})
 	if err != nil {
 		return nil, err
@@ -333,9 +356,18 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
+	var admin *app.AdminMail
+	if need == queuesMail {
+		admin, err = app.NewAdminMail(app.AdminMailDeps{
+			On: mailOn, Store: db, Jobs: queue, Clock: h.Clock, Rand: h.Rand, Log: log,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &accountsState{
-		db: db, accounts: accounts, settings: settings, signups: signups, invites: invites, fed: fed, jobs: queue,
-		base: cfg.Server.BaseURL, log: log, mode: cfg.Site.Mode, modeFrom: cfg.Site.ModeFrom,
+		db: db, admin: admin, accounts: accounts, settings: settings, signups: signups, invites: invites, fed: fed, jobs: queue,
+		base: cfg.Server.BaseURL, log: log, mode: cfg.Site.Mode, modeFrom: cfg.Site.ModeFrom, mail: mailLine(cfg.SMTP),
 	}, nil
 }
 

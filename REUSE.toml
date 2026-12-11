@@ -125,6 +125,40 @@ path = "internal/tokenizer/testdata/fuzz/**"
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
+# The mail library's fuzz inputs, in the same fixed format, and its
+# format=flowed inputs and golden files, which its tests compare byte for
+# byte with what the encoder writes, so neither can carry a header.
+[[annotations]]
+path = ["internal/mailkit/testdata/fuzz/**", "internal/mailkit/testdata/flowed/**"]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The mail core's inputs and golden files, which its tests compare byte
+# for byte with what it writes, so neither can carry a header, and its
+# fuzz inputs, in the same fixed format.
+[[annotations]]
+path = [
+  "internal/core/mail/testdata/content/**",
+  "internal/core/mail/testdata/palette/**",
+  "internal/core/mail/testdata/fuzz/**",
+]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The mail views' golden messages, which their tests compare byte for
+# byte with what they write, so none can carry a header.
+[[annotations]]
+path = "internal/mailview/testdata/golden/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The messages the mail dispatcher's tests expect it to send, compared
+# byte for byte with what the relay took, so none can carry a header.
+[[annotations]]
+path = "internal/app/testdata/dispatch/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
 # The search core's fuzz inputs, in the same fixed format.
 [[annotations]]
 path = "internal/core/search/testdata/fuzz/**"

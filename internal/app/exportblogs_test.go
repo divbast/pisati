@@ -50,6 +50,8 @@ type exportedBlog struct {
 	Handle    string   `json:"fediverse_handle"`
 	Followers []string `json:"followers"`
 	Blocked   []string `json:"blocked"`
+	// Newsletter is what mail adds: the blog's newsletter settings.
+	Newsletter exportedNewsletter `json:"newsletter"`
 }
 
 // blogOfZip returns the blog.json at name in u, decoded strictly.
@@ -285,6 +287,11 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 		t.Fatalf("SaveCSS: %v", err)
 	}
 
+	// Newsletter settings that are not the defaults, so that the export is
+	// proved to carry the blog's own.
+	exec(t, w.s, `UPDATE blogs SET mail_on = 1, mail_format = 'text', mail_length = 'excerpt', mail_hold_minutes = 30,
+		mail_postal = '1 Example Road, Town' WHERE id = ?`, int64(notes.ID))
+
 	// A draft whose saved revision is not its working copy, with a share
 	// link.
 	const title = `He said "hi": #1 🙂 سلام <b>&</b>` + "\uFFFE"
@@ -360,6 +367,9 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 		Signature: "With **love**", Accent: 120, Width: "wide", Scheme: "dark",
 		Verification: "https://mastodon.example/@alice", Created: made, Feed: "full",
 		Followers: []string{}, Blocked: []string{},
+		Newsletter: exportedNewsletter{
+			On: true, Format: "text", Content: "excerpt", HoldMinutes: 30, Postal: "1 Example Road, Town",
+		},
 	}
 	if !nb.Created.Equal(made) || nb.Created.Location() != time.UTC {
 		t.Errorf("notes was made at %v, want %v in UTC", nb.Created, made)
@@ -726,6 +736,26 @@ var stage4Stores = map[string]string{
 	"outbox_inboxes":     "the inboxes an activity is still to reach, which are in flight and no part of an export",
 }
 
+// stage5Stores are the tables stage 5's migration made or made again,
+// with the same duty as stage3Stores: each is named, so that none is
+// forgotten, and a table the export comes to hold leaves the list.
+var stage5Stores = map[string]string{
+	"mail_key":           "the key mail's lookups and unsubscribe links are made under, which the export never holds",
+	"account_addresses":  "an account's address, which the export holds as its email",
+	"address_changes":    "a change of an account's address in flight, which is no part of an export",
+	"reset_tokens":       "a digest of a reset link's token, which the export never holds",
+	"subscribers":        "a blog's subscribers, whose confirmed ones the export holds as subscribers.csv",
+	"blog_reply_to":      "a blog's reply-to address, which the export holds in blog.json when confirmed",
+	"mail_windows":       "the windows that limit mail, under keyed hashes, which are the site's",
+	"admin_messages":     "the site's admin messages, which are no account's",
+	"mailings":           "a newsletter's state and counts, which are in flight and no part of an export",
+	"mailing_recipients": "who a mailing is still to reach, which is in flight and no part of an export",
+	"mail_outbox":        "the account mail waiting to be sent, which is in flight and no part of an export",
+	"security_events":    "the security log, made again with mail's kinds, which the export holds as it did",
+	"notices":            "the notices, made again with mail's kind, which the export holds as it did",
+	"notice_dismissals":  "which sessions dismissed a notice, made again beside notices, which the export holds as it did",
+}
+
 // TestExportHoldsEverythingStage3Stores: the export's blogs carry their
 // feed content; nothing else stage 3 stores is the writer's, so that the
 // export holds no unlock, no search document and none of the site's own
@@ -744,8 +774,8 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	exec(t, w.s, `UPDATE site_settings SET site_name = '`+siteName+`', site_description = '`+siteDescription+`'`)
 
 	// Every table is named, or a later migration made one.
-	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 5 {
-		t.Fatalf("the schema is at version %d, and this test knows stage 4's, 5: name each table of the later "+
+	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 6 {
+		t.Fatalf("the schema is at version %d, and this test knows stage 5's, 6: name each table of the later "+
 			"migrations in stage3Stores, with why the export holds it or not", got)
 	}
 	for name := range stage3Stores {
@@ -756,6 +786,11 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	for name := range stage4Stores {
 		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
 			t.Errorf("stage4Stores names %s, which is no table", name)
+		}
+	}
+	for name := range stage5Stores {
+		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
+			t.Errorf("stage5Stores names %s, which is no table", name)
 		}
 	}
 

@@ -1,0 +1,10 @@
+Confirm that this address belongs to the account ana. Open this link 
+within 24 hours:
+
+https://riverside.example/login/reset/CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+
+If you didn't ask for this, ignore this message.
+
+-- 
+Riverside
+https://riverside.example

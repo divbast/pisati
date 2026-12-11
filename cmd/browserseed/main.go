@@ -26,6 +26,14 @@
 // With the password in the place of PW:
 //
 //	echo '[{"username": "robin", "password": PW}]' | browserseed /tmp/state http://127.0.0.1:8080
+//
+// With ca in the place of the state directory, and a full path to a
+// directory and a host after it, it makes instead what the suite's mail
+// relay needs, new on each run: an authority, written to ca.pem, a
+// certificate for the host that it signs, and its key, to cert.pem and
+// key.pem. The certificate is good for a day, and is never kept:
+//
+//	browserseed ca /tmp/certs 127.0.0.1
 package main
 
 import (
@@ -110,6 +118,9 @@ func main() {
 // run is browserseed, with its arguments, stdin and stdout, and the
 // clock the accounts are made by.
 func run(ctx context.Context, args []string, in io.Reader, out io.Writer, clock func() time.Time) error {
+	if len(args) > 0 && args[0] == "ca" {
+		return authorityCommand(args[1:], clock)
+	}
 	if len(args) != 2 {
 		return fmt.Errorf("give the state directory and the base URL, and nothing else: %d arguments were given",
 			len(args))
@@ -225,7 +236,7 @@ func accountsOf(ctx context.Context, db *store.Store, keyring *crypto.Keyring, b
 	}
 	return app.NewAccounts(app.AccountsDeps{
 		Store: db, Sessions: sessions, Log: securityLog, Clock: clock, Rand: rand.Reader, Logger: log,
-		Ways: app.SignInWays{}, Core: core,
+		Ways: app.SignInWays{}, Core: core, Keyring: keyring,
 	})
 }
 

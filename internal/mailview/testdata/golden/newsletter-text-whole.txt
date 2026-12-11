@@ -1,0 +1,36 @@
+High water
+
+The river rose again this week. Read the earlier note 
+(https://riverside.example/notes/earlier) or the gauge at 
+https://gauge.example/r/12.
+
+Readings
+
+func level() int {
+	return 42
+}
+
+> The water stops at the third step.
+>
+> It always has.
+
+- Monday: 3.1 m
+- Tuesday: 3.4 m
+
+Day Level
+
+Wed 3.6
+
+[The river at the bridge]
+
+Next
+
+More on Friday.
+
+—
+You're getting this because you subscribed to Notes at 
+https://riverside.example/notes/.
+Unsubscribe: 
+https://riverside.example/_/unsubscribe/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+1 Quay Street
+Riverside

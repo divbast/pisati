@@ -51,6 +51,13 @@ import (
 //     Sitemaps writes the sitemap and robots.txt;
 //   - Search searches a blog for its readers, the site's listed blogs
 //     for the reader's, and a writer's own posts;
+//   - Addresses keeps an account's email address, through the email page
+//     and the pages of its links; Mail is whether the site sends mail, as
+//     Addresses was made with: while it does not, no page offers a form
+//     that mails, and the links' pages say the link no longer works;
+//     Resets resets a password by a mailed link, through the reset page,
+//     which the sign-in page links to, and the page of its link, made
+//     with the same Mail;
 //   - Mode is the site's mode, config.Site.Mode: in single mode the one
 //     blog's addresses start at the site's root;
 //   - OIDC signs visitors in with the site's OIDC provider; the zero OIDC,
@@ -102,12 +109,25 @@ type Deps struct {
 	Sitemaps    *app.Sitemaps
 	Unlocks     *app.Unlocks
 	Search      *app.Search
-	Mode        site.Mode
-	OIDC        *app.OIDC
-	Federation  *app.Federation
-	FedDocs     *app.FedDocs
-	Verifier    *app.Verifier
-	Inbox       *app.Inbox
+	Addresses   *app.Addresses
+	Resets      *app.Resets
+	Newsletter  *app.Newsletter
+	// PostEmail shows a post's email page to its writer.
+	PostEmail  *app.PostEmail
+	ReplyTo    *app.ReplyTo
+	Mail       bool
+	Mode       site.Mode
+	OIDC       *app.OIDC
+	Federation *app.Federation
+	FedDocs    *app.FedDocs
+	Verifier   *app.Verifier
+	Inbox      *app.Inbox
+	// Subscriptions lets readers subscribe to a blog by email.
+	Subscriptions *app.Subscriptions
+	// Subscribers shows a blog's subscribers to its owner, and
+	// Unsubscribe takes a newsletter's unsubscribe link.
+	Subscribers *app.Subscribers
+	Unsubscribe *app.Unsubscribe
 	// Ways is how the site lets an account sign in, as the use cases were
 	// built with: while it lets no password sign in, no page offers or
 	// takes one.
@@ -124,7 +144,9 @@ type Deps struct {
 // minutes and by the day; NewAccount,
 // with httpx.NewAccountLimiterOptions, the forms that make an account,
 // the sign-up page's and an invite's, which share it;
-// Setup, with httpx.SetupLimiterOptions, the setup page; and Invites, with
+// Setup, with httpx.SetupLimiterOptions, the setup page; Reset, with
+// httpx.ResetLimiterOptions, the form that asks for a password reset
+// link; and Invites, with
 // httpx.NewAccountLimiterOptions too, but a Limiter of its own, the form
 // that makes an invite; Preview, with httpx.PreviewLimiterOptions, the
 // writer's previews; Share, with httpx.ShareLimiterOptions, the views
@@ -144,8 +166,11 @@ type Deps struct {
 // httpx.WebFingerLimiterOptions, WebFinger and NodeInfo. Follow, with
 // httpx.FollowLimiterOptions, is the limiter of a reader's follows of a
 // blog from another server, by the reader's address, beside the page
-// limiter. Each is required.
+// limiter. Subscribe, with httpx.SubscribeLimiterOptions, is the limiter
+// of the subscribe form's posts, beside the page limiter. Each is
+// required.
 type Limiters struct {
-	SignIn, NewAccount, Setup, Invites, Preview, Share, Autosave, Unlock, Search *httpx.Limiter
-	Inbox, InboxHost, Documents, WebFinger, Follow                               *httpx.Limiter
+	SignIn, NewAccount, Setup, Reset, Invites, Preview, Share, Autosave, Unlock, Search *httpx.Limiter
+	Inbox, InboxHost, Documents, WebFinger, Follow                                      *httpx.Limiter
+	Subscribe                                                                           *httpx.Limiter
 }

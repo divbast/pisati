@@ -82,6 +82,8 @@ func noticeText(l msg.Lang, n app.Notice) (string, error) {
 		return msg.NoticeSecondStepFailed(l, n.At, n.Agent), nil
 	case app.NoticeNewBrowser:
 		return msg.NoticeNewBrowser(l, n.At, n.Agent), nil
+	case app.NoticeAddressChanged:
+		return msg.NoticeAddressChanged(l, n.At), nil
 	}
 	return "", fmt.Errorf("a notice of the kind %d, which web does not know, which is a bug in Pisati", n.Kind)
 }

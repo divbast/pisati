@@ -8,6 +8,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 import type { Options } from "./fixtures.ts";
+import { engineOf } from "./mailpit.ts";
 
 export default defineConfig<Options>({
   testDir: ".",
@@ -27,6 +28,7 @@ export default defineConfig<Options>({
     trace: "retain-on-failure",
     pisatiBinary: process.env["BROWSER_PISATI"] ?? "",
     seedBinary: process.env["BROWSER_SEED"] ?? "",
+    engine: engineOf(process.env["ENGINE"]),
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },

@@ -4,6 +4,7 @@
 package store_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/testtier"
 )
@@ -119,7 +121,7 @@ func TestMigrateToAccounts(t *testing.T) {
 		if want := []string{
 			"id", "signup_mode", "invite_makers", "blogs_per_account", "default_visibility", "site_name",
 			"site_description", "reader", "chorus", "members_only", "changed_at", "federation", "federation_mode",
-			"nodeinfo_usage", "federated_mode",
+			"nodeinfo_usage", "federated_mode", "subscriptions",
 		}; !slices.Equal(columns, want) {
 			t.Errorf("site_settings has the columns %q, want %q", columns, want)
 		}
@@ -489,7 +491,8 @@ func TestCheckSchema(t *testing.T) {
 		path := dbPath(t)
 		fsys := newerMigrations(t)
 		delete(fsys, "99999_newer.sql")
-		fsys["00006_next.sql"] = migration("CREATE TABLE next (id INTEGER PRIMARY KEY) STRICT;\n")
+		// The migration after this Pisati's newest.
+		fsys[fmt.Sprintf("%05d_next.sql", newestVersion+1)] = migration("CREATE TABLE next (id INTEGER PRIMARY KEY) STRICT;\n")
 		newer := openStore(t, path, store.WithMigrations(fsys))
 		if _, _, err := migrate(t, newer, path); err != nil {
 			t.Fatal(err)
@@ -981,6 +984,558 @@ func TestFederationSchema(t *testing.T) {
 		exec(t, s, `DELETE FROM local_actors WHERE id = 2`)
 		if n := countRows(t, s, `SELECT count(*) FROM outbox`); n != 0 {
 			t.Errorf("%d activities of a deleted actor are left", n)
+		}
+	})
+}
+
+// beforeMail is what stage 4's Pisati was built with: every migration
+// before mail's.
+func beforeMail(t *testing.T) fstest.MapFS {
+	t.Helper()
+	ours := os.DirFS("migrations")
+	names, err := fs.Glob(ours, "*.sql")
+	if err != nil || len(names) == 0 {
+		t.Fatalf("Pisati's migrations: %v, %v", names, err)
+	}
+	fsys := fstest.MapFS{}
+	for _, name := range names {
+		if name >= "00006" {
+			continue
+		}
+		data, err := fs.ReadFile(ours, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fsys[name] = &fstest.MapFile{Data: data}
+	}
+	return fsys
+}
+
+// TestMailSchema: the tables mail needs, each STRICT, with its columns'
+// defaults and checks, its keys, and what goes with what it belongs to: a
+// user's address, address changes, reset token, outbox rows, blogs'
+// subscribers, mailings and their recipients go with the user; a post's
+// mailing goes with the post; a subscriber's recipient rows go with the
+// subscriber. The rebuilt notices keep every session's dismissals.
+func TestMailSchema(t *testing.T) {
+	testtier.Slow(t)
+
+	t.Run("a dismissal outlives the migration", func(t *testing.T) {
+		path := dbPath(t)
+		lock := lockOn(t, filepath.Dir(path))
+		old, err := store.Open(t.Context(), path, store.WithMigrations(beforeMail(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, to, err := old.Migrate(t.Context(), lock); err != nil || to != 5 {
+			t.Fatalf("Migrate to stage 4's schema = %d, %v; want 5", to, err)
+		}
+		if err := insertUser(t, old, 1, "alice", "user"); err != nil {
+			t.Fatal(err)
+		}
+		session, err := insertSessionRow(t, old, 1, "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(t, old, `INSERT INTO notices (id, public_id, user_id, kind, created_at, expires_at)
+			VALUES (7, 'n7', 1, 'recovery', 1, 99)`)
+		exec(t, old, `INSERT INTO notice_dismissals (notice_id, session_id) VALUES (7, ?)`, session)
+		if err := old.Close(); err != nil {
+			t.Fatal(err)
+		}
+		s := openStore(t, path)
+		if from, to, err := s.Migrate(t.Context(), lock); err != nil || from != 5 || to != newestVersion {
+			t.Fatalf("Migrate = %d, %d, %v; want 5, %d", from, to, err, newestVersion)
+		}
+		if n := countRows(t, s, `SELECT count(*) FROM notice_dismissals WHERE notice_id = 7 AND session_id = ?`, session); n != 1 {
+			t.Fatalf("%d dismissals after the migration, want the one made before", n)
+		}
+		if n := countRows(t, s, `SELECT count(*) FROM pragma_foreign_key_list('notice_dismissals') WHERE "table" = 'notices'`); n != 1 {
+			t.Errorf("notice_dismissals refers to notices %d times, want once", n)
+		}
+		exec(t, s, `DELETE FROM notices WHERE id = 7`)
+		if n := countRows(t, s, `SELECT count(*) FROM notice_dismissals`); n != 0 {
+			t.Errorf("%d dismissals of a deleted notice are left", n)
+		}
+	})
+
+	s := migratedStore(t, dbPath(t))
+
+	t.Run("the site offers subscriptions, and each blog starts with its newsletter off", func(t *testing.T) {
+		if n := countRows(t, s, `SELECT subscriptions FROM site_settings WHERE id = 1`); n != 1 {
+			t.Errorf("subscriptions = %d, want 1", n)
+		}
+		refusedBy(t, s, `UPDATE site_settings SET subscriptions = 2`, `UPDATE site_settings SET subscriptions = NULL`)
+		exec(t, s, `UPDATE site_settings SET subscriptions = 0`)
+		exec(t, s, `UPDATE site_settings SET subscriptions = 1`)
+	})
+
+	for id, name := range map[int64]string{1: "alice", 2: "bob", 3: "carol"} {
+		if err := insertUser(t, s, id, name, "user"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustInsert(t, s, "blogs", blogRow(1, 1, "notes"))
+	mustInsert(t, s, "blogs", blogRow(2, 2, "other"))
+	mustInsert(t, s, "posts", postRow(1, 1, "first"))
+	mustInsert(t, s, "posts", postRow(2, 1, "second"))
+	mustInsert(t, s, "posts", postRow(3, 2, "third"))
+
+	t.Run("a blog's newsletter settings and a post's skip start as the defaults", func(t *testing.T) {
+		var on, hold, skip int
+		var format, length, postal string
+		if err := s.DB().QueryRowContext(t.Context(), `SELECT mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal
+			FROM blogs WHERE id = 1`).Scan(&on, &format, &length, &hold, &postal); err != nil {
+			t.Fatal(err)
+		}
+		if on != 0 || format != "html" || length != "full" || hold != 10 || postal != "" {
+			t.Errorf("settings = %d, %q, %q, %d, %q; want 0, html, full, 10, none", on, format, length, hold, postal)
+		}
+		if err := s.DB().QueryRowContext(t.Context(), `SELECT mail_skip FROM posts WHERE id = 1`).Scan(&skip); err != nil || skip != 0 {
+			t.Errorf("mail_skip = %d, %v; want 0", skip, err)
+		}
+		refusedBy(t, s,
+			`UPDATE blogs SET mail_on = 2 WHERE id = 1`,
+			`UPDATE blogs SET mail_format = 'rich' WHERE id = 1`,
+			`UPDATE blogs SET mail_length = 'summary' WHERE id = 1`,
+			`UPDATE blogs SET mail_hold_minutes = -1 WHERE id = 1`,
+			`UPDATE blogs SET mail_hold_minutes = 1441 WHERE id = 1`,
+			`UPDATE blogs SET mail_postal = NULL WHERE id = 1`,
+			`UPDATE blogs SET mail_postal = '`+strings.Repeat("a", 301)+`' WHERE id = 1`,
+			`UPDATE posts SET mail_skip = 2 WHERE id = 1`)
+		exec(t, s, `UPDATE blogs SET mail_on = 1, mail_format = 'text', mail_length = 'excerpt', mail_hold_minutes = 1440,
+			mail_postal = '`+strings.Repeat("a", 300)+`' WHERE id = 2`)
+		exec(t, s, `UPDATE blogs SET mail_hold_minutes = 0 WHERE id = 2`)
+		exec(t, s, `UPDATE posts SET mail_skip = 1 WHERE id = 3`)
+	})
+
+	t.Run("the log and the notices take the kinds mail adds", func(t *testing.T) {
+		for seq, kind := range []string{"address-added", "address-changed", "address-removed", "address-reported", "password-reset"} {
+			exec(t, s, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
+				VALUES (3, ?, zeroblob(32), zeroblob(32), ?, 'account', 1)`, seq+1, kind)
+		}
+		exec(t, s, `INSERT INTO notices (id, public_id, user_id, kind, created_at, expires_at)
+			VALUES (1, 'n1', 1, 'address-changed', 1, 99)`)
+		refusedBy(t, s,
+			`INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
+				VALUES (3, 99, zeroblob(32), zeroblob(32), 'address-moved', 'account', 1)`,
+			`INSERT INTO notices (public_id, user_id, kind, created_at, expires_at) VALUES ('n9', 1, 'address-moved', 1, 99)`,
+			`INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, created_at, expires_at)
+				VALUES ('n9', 1, 'address-changed', 'firefox', 'linux', 1, 99)`)
+	})
+
+	t.Run("every table is strict, and the keyed ones have no rowid", func(t *testing.T) {
+		all := []string{
+			"mail_key", "account_addresses", "address_changes", "reset_tokens", "subscribers", "blog_reply_to",
+			"mail_windows", "admin_messages", "mailings", "mailing_recipients", "mail_outbox",
+		}
+		for _, name := range all {
+			if kind := tables(t, s)[name]; kind != "strict table" {
+				t.Errorf("%s is a %q, want a strict table", name, kind)
+			}
+		}
+		for _, name := range []string{"account_addresses", "reset_tokens", "blog_reply_to", "mail_windows"} {
+			if n := countRows(t, s, `SELECT wr FROM pragma_table_list WHERE name = ?`, name); n != 1 {
+				t.Errorf("%s is not WITHOUT ROWID", name)
+			}
+		}
+		if n := countRows(t, s, `
+			SELECT count(*) FROM sqlite_schema AS s, pragma_table_info(s.name) AS c
+			WHERE s.type = 'table' AND s.name IN ('mail_key', 'account_addresses', 'address_changes', 'reset_tokens',
+				'subscribers', 'blog_reply_to', 'mail_windows', 'admin_messages', 'mailings', 'mailing_recipients',
+				'mail_outbox') AND c.name LIKE '%ip%'`); n != 0 {
+			t.Errorf("%d columns of the mail tables are named for an IP address", n)
+		}
+	})
+
+	t.Run("the mail key is one row", func(t *testing.T) {
+		exec(t, s, `INSERT INTO mail_key (id, sealed) VALUES (1, x'01')`)
+		refusedBy(t, s, `INSERT INTO mail_key (id, sealed) VALUES (2, x'01')`, `INSERT INTO mail_key (id, sealed) VALUES (1, x'02')`,
+			`UPDATE mail_key SET sealed = NULL`)
+	})
+
+	lookup := func(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
+	hash := func(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
+
+	t.Run("an account has one address, and an address one account", func(t *testing.T) {
+		mustInsert(t, s, "account_addresses", row{"user_id": 1, "address": []byte("sealed a"), "lookup": lookup(1), "confirmed_at": 1})
+		mustInsert(t, s, "account_addresses", row{"user_id": 2, "address": []byte("sealed b"), "lookup": lookup(2), "confirmed_at": 1})
+		for name, r := range map[string]row{
+			"a second address":         {"user_id": 1, "address": []byte("x"), "lookup": lookup(9), "confirmed_at": 1},
+			"another account's lookup": {"user_id": 3, "address": []byte("x"), "lookup": lookup(1), "confirmed_at": 1},
+			"a short lookup":           {"user_id": 3, "address": []byte("x"), "lookup": []byte{1}, "confirmed_at": 1},
+			"no address":               {"user_id": 3, "lookup": lookup(9), "confirmed_at": 1},
+			"no confirmation time":     {"user_id": 3, "address": []byte("x"), "lookup": lookup(9)},
+			"a missing account":        {"user_id": 99, "address": []byte("x"), "lookup": lookup(9), "confirmed_at": 1},
+		} {
+			if err := insertRow(t, s, "account_addresses", r); err == nil {
+				t.Errorf("%s was stored", name)
+			}
+		}
+	})
+
+	change := func(id int64, user int64, kind string, over row) row {
+		r := row{
+			"id": id, "public_id": "c" + strconv.FormatInt(id, 10), "user_id": user, "kind": kind,
+			"created_at": 1, "confirm_by": 2, "report_by": 3,
+		}
+		switch kind {
+		case "add":
+			r = r.with(row{"new_address": []byte("new"), "new_lookup": lookup(7)})
+		case "change":
+			r = r.with(row{"new_address": []byte("new"), "new_lookup": lookup(7), "old_address": []byte("old")})
+		case "remove":
+			r = r.with(row{"old_address": []byte("old"), "confirmed_at": 1})
+		}
+		return r.with(over)
+	}
+
+	t.Run("an address change is an add, a change or a removal, one pending at a time", func(t *testing.T) {
+		mustInsert(t, s, "address_changes", change(1, 1, "change", row{"confirm_token": hash(1), "report_token": hash(2)}))
+		mustInsert(t, s, "address_changes", change(2, 1, "remove", nil))
+		mustInsert(t, s, "address_changes", change(3, 2, "add", nil))
+		for name, r := range map[string]row{
+			"a second pending change":         change(9, 1, "add", nil),
+			"another kind":                    change(9, 3, "move", nil),
+			"an add with an old address":      change(9, 3, "add", row{"old_address": []byte("old")}),
+			"a change with no old address":    change(9, 3, "change", row{"old_address": nil}),
+			"a removal with a new address":    change(9, 3, "remove", row{"new_address": []byte("n"), "new_lookup": lookup(9)}),
+			"a new address with no lookup":    change(9, 3, "add", row{"new_lookup": nil}),
+			"a confirm token used twice":      change(9, 3, "add", row{"confirm_token": hash(1)}),
+			"a report token used twice":       change(9, 3, "add", row{"report_token": hash(2)}),
+			"a short token":                   change(9, 3, "add", row{"confirm_token": []byte{1}}),
+			"a confirmed change with a token": change(9, 3, "add", row{"confirmed_at": 5, "confirm_token": hash(9)}),
+			"a public ID used twice":          change(9, 3, "add", row{"public_id": "c1"}),
+			"no time to confirm by":           change(9, 3, "add", row{"confirm_by": nil}),
+			"no time to report by":            change(9, 3, "add", row{"report_by": nil}),
+			"a change of a missing account":   change(9, 99, "add", nil),
+		} {
+			if err := insertRow(t, s, "address_changes", r); err == nil {
+				t.Errorf("%s was stored", name)
+			}
+		}
+		exec(t, s, `UPDATE address_changes SET confirmed_at = 4, confirm_token = NULL WHERE id = 1`)
+		mustInsert(t, s, "address_changes", change(4, 1, "change", nil))
+	})
+
+	t.Run("an account has one reset token", func(t *testing.T) {
+		mustInsert(t, s, "reset_tokens", row{"user_id": 1, "token": hash(3), "made_at": 1, "expires_at": 2})
+		mustInsert(t, s, "reset_tokens", row{"user_id": 2, "token": hash(4), "made_at": 1, "expires_at": 2})
+		refusedBy(t, s,
+			`INSERT INTO reset_tokens (user_id, token, made_at, expires_at) VALUES (1, zeroblob(32), 1, 2)`,
+			`INSERT INTO reset_tokens (user_id, token, made_at, expires_at) VALUES (3, x'`+strings.Repeat("03", 32)+`', 1, 2)`,
+			`INSERT INTO reset_tokens (user_id, token, made_at, expires_at) VALUES (3, x'00', 1, 2)`,
+			`INSERT INTO reset_tokens (user_id, token, made_at) VALUES (3, zeroblob(32), 1)`,
+			`INSERT INTO reset_tokens (user_id, token, made_at, expires_at) VALUES (99, zeroblob(32), 1, 2)`)
+	})
+
+	pending := func(id, blog int64, b byte) row {
+		return row{
+			"id": id, "public_id": "s" + strconv.FormatInt(id, 10), "blog_id": blog, "address": []byte("sealed"),
+			"lookup": lookup(b), "created_at": 1, "expires_at": 9,
+		}
+	}
+	confirmed := func(id, blog int64, b byte) row {
+		return pending(id, blog, b).with(row{"expires_at": nil, "confirmed_at": 2, "nonce": bytes.Repeat([]byte{b}, 16)})
+	}
+	member := func(id, blog, user int64) row {
+		return row{
+			"id": id, "public_id": "s" + strconv.FormatInt(id, 10), "blog_id": blog, "user_id": user,
+			"created_at": 1, "confirmed_at": 1, "nonce": bytes.Repeat([]byte{7}, 16),
+		}
+	}
+
+	t.Run("a subscriber is an address or a member, once a blog", func(t *testing.T) {
+		mustInsert(t, s, "subscribers", pending(1, 1, 1).with(row{"confirm_token": hash(5)}))
+		mustInsert(t, s, "subscribers", confirmed(2, 1, 2))
+		mustInsert(t, s, "subscribers", confirmed(3, 2, 1))
+		mustInsert(t, s, "subscribers", member(4, 2, 3))
+		mustInsert(t, s, "subscribers", member(5, 1, 3))
+		mustInsert(t, s, "subscribers", confirmed(6, 2, 2))
+		for name, r := range map[string]row{
+			"an address twice on one blog":     pending(9, 1, 2),
+			"a member twice on one blog":       member(9, 2, 3),
+			"an address with no lookup":        pending(9, 1, 9).with(row{"lookup": nil}),
+			"a lookup with no address":         pending(9, 1, 9).with(row{"address": nil}),
+			"both an address and a member":     pending(9, 1, 9).with(row{"user_id": 2}),
+			"neither an address nor a member":  member(9, 1, 2).with(row{"user_id": nil}),
+			"a short lookup":                   pending(9, 1, 9).with(row{"lookup": []byte{9}}),
+			"a short nonce":                    confirmed(9, 1, 9).with(row{"nonce": []byte{9}}),
+			"a confirm token used twice":       pending(9, 1, 9).with(row{"confirm_token": hash(5)}),
+			"a confirmed row with a token":     confirmed(9, 1, 9).with(row{"confirm_token": hash(9)}),
+			"a confirmed row with no nonce":    confirmed(9, 1, 9).with(row{"nonce": nil}),
+			"a confirmed row that expires":     confirmed(9, 1, 9).with(row{"expires_at": 9}),
+			"a pending row that never expires": pending(9, 1, 9).with(row{"expires_at": nil}),
+			"a pending row with a nonce":       pending(9, 1, 9).with(row{"nonce": bytes.Repeat([]byte{9}, 16)}),
+			"a negative count of refusals":     confirmed(9, 1, 9).with(row{"refusal_days": -1}),
+			"a missing blog":                   pending(9, 99, 9),
+			"a missing member":                 member(9, 1, 99),
+			"a public ID used twice":           pending(9, 1, 9).with(row{"public_id": "s1"}),
+		} {
+			if err := insertRow(t, s, "subscribers", r); err == nil {
+				t.Errorf("%s was stored", name)
+			}
+		}
+		if n := countRows(t, s, `SELECT refusal_days FROM subscribers WHERE id = 2`); n != 0 {
+			t.Errorf("refusal_days = %d, want 0", n)
+		}
+		for _, c := range []struct{ table, column string }{
+			{"subscribers", "blog_id"},
+			{"subscribers", "expires_at"},
+			{"subscribers", "user_id"},
+			{"address_changes", "user_id"},
+			{"address_changes", "report_by"},
+			{"reset_tokens", "expires_at"},
+			{"blog_reply_to", "expires_at"},
+			{"mail_windows", "last_at"},
+			{"mail_outbox", "next_at"},
+			{"mail_outbox", "user_id"},
+			{"mail_outbox", "change_id"},
+			{"mail_outbox", "subscriber_id"},
+			{"mail_outbox", "blog_id"},
+			{"mail_outbox", "post_id"},
+			{"mail_outbox", "notice_id"},
+			{"mailings", "blog_id"},
+			{"mailings", "message_id"},
+			{"mailing_recipients", "mailing_id"},
+			{"mailing_recipients", "subscriber_id"},
+			{"mailing_recipients", "user_id"},
+		} {
+			if !leadingIndex(t, s, c.table, c.column) {
+				t.Errorf("no index of %s starts with %s", c.table, c.column)
+			}
+		}
+	})
+
+	t.Run("a blog has one reply-to address, with a token only until confirmed", func(t *testing.T) {
+		mustInsert(t, s, "blog_reply_to", row{"blog_id": 1, "address": []byte("sealed"), "token": hash(6), "expires_at": 9})
+		mustInsert(t, s, "blog_reply_to", row{"blog_id": 2, "address": []byte("sealed"), "confirmed_at": 3})
+		refusedBy(t, s,
+			`INSERT INTO blog_reply_to (blog_id, address) VALUES (1, x'01')`,
+			`INSERT INTO blog_reply_to (blog_id, address) VALUES (99, x'01')`,
+			`UPDATE blog_reply_to SET confirmed_at = 4 WHERE blog_id = 1`,
+			`UPDATE blog_reply_to SET token = x'00' WHERE blog_id = 1`,
+			`UPDATE blog_reply_to SET expires_at = NULL WHERE blog_id = 1`,
+			`UPDATE blog_reply_to SET address = NULL WHERE blog_id = 1`)
+	})
+
+	t.Run("a window counts one value for one purpose", func(t *testing.T) {
+		// The column takes every window mail counts, and only those.
+		windows := 0
+		for w := mail.Window(1); w.String() != ""; w++ {
+			exec(t, s, `INSERT INTO mail_windows (lookup, purpose, count, window_start, last_at) VALUES (?, ?, 1, 1, 1)`,
+				lookup(1), w.String())
+			windows++
+		}
+		if windows != 6 {
+			t.Errorf("%d windows, want 6", windows)
+		}
+		refusedBy(t, s,
+			`INSERT INTO mail_windows (lookup, purpose, count, window_start, last_at) VALUES (zeroblob(32), 'other', 1, 1, 1)`,
+			`INSERT INTO mail_windows (lookup, purpose, count, window_start, last_at) VALUES (x'`+strings.Repeat("01", 32)+`', 'reset', 1, 1, 1)`,
+			`INSERT INTO mail_windows (lookup, purpose, count, window_start, last_at) VALUES (x'01', 'reset', 1, 1, 1)`,
+			`INSERT INTO mail_windows (lookup, purpose, count, window_start, last_at) VALUES (zeroblob(32), 'reset', -1, 1, 1)`)
+	})
+
+	mailing := func(id int64, kind string, over row) row {
+		r := row{"id": id, "public_id": "m" + strconv.FormatInt(id, 10), "kind": kind, "due_at": 1, "cutoff_at": 2}
+		return r.with(over)
+	}
+
+	t.Run("a mailing is a post's newsletter or an admin message, with its counts", func(t *testing.T) {
+		mustInsert(t, s, "admin_messages", row{"id": 1, "subject": "Maintenance", "body": []byte("text"), "created_at": 1})
+		refusedBy(t, s,
+			`INSERT INTO admin_messages (subject, body, created_at) VALUES ('', x'01', 1)`,
+			`INSERT INTO admin_messages (subject, body, created_at) VALUES ('`+strings.Repeat("a", 201)+`', x'01', 1)`,
+			`INSERT INTO admin_messages (subject, body, created_at) VALUES ('s', zeroblob(65537), 1)`)
+		exec(t, s, `INSERT INTO admin_messages (id, subject, body, created_at) VALUES (2, '`+strings.Repeat("a", 200)+`', zeroblob(65536), 1)`)
+		exec(t, s, `UPDATE admin_messages SET body = NULL WHERE id = 2`)
+
+		mustInsert(t, s, "mailings", mailing(1, "newsletter", row{"post_id": 1, "blog_id": 1}))
+		mustInsert(t, s, "mailings", mailing(2, "newsletter", row{"post_id": 3, "blog_id": 2}))
+		mustInsert(t, s, "mailings", mailing(3, "admin", row{"message_id": 1}))
+		mustInsert(t, s, "mailings", mailing(4, "newsletter", row{
+			"post_id": 2, "blog_id": 1, "state": "dropped", "reason": "no-smtputf8", "finished_at": 3,
+		}))
+		var state, reason string
+		var total, sent, refused, dropped int
+		if err := s.DB().QueryRowContext(t.Context(), `SELECT state, reason, total, sent, refused, dropped FROM mailings
+			WHERE id = 1`).Scan(&state, &reason, &total, &sent, &refused, &dropped); err != nil {
+			t.Fatal(err)
+		}
+		if state != "waiting" || reason != "" || total+sent+refused+dropped != 0 {
+			t.Errorf("a new mailing = %q, %q, %d, %d, %d, %d; want waiting, no reason, no counts", state, reason, total, sent,
+				refused, dropped)
+		}
+		for name, r := range map[string]row{
+			"a second newsletter of a post":    mailing(9, "newsletter", row{"post_id": 1, "blog_id": 1}),
+			"another kind":                     mailing(9, "digest", row{"post_id": 2, "blog_id": 1}),
+			"a newsletter with no post":        mailing(9, "newsletter", row{"blog_id": 1}),
+			"a newsletter with no blog":        mailing(9, "newsletter", row{"post_id": 2}),
+			"a newsletter with a message":      mailing(9, "newsletter", row{"post_id": 2, "blog_id": 1, "message_id": 1}),
+			"an admin message with no message": mailing(9, "admin", nil),
+			"an admin message with a post":     mailing(9, "admin", row{"message_id": 1, "post_id": 2}),
+			"another state":                    mailing(9, "admin", row{"message_id": 1, "state": "paused"}),
+			"another reason":                   mailing(9, "admin", row{"message_id": 1, "reason": "late"}),
+			"a finished mailing with no time":  mailing(9, "admin", row{"message_id": 1, "state": "sent"}),
+			"a waiting mailing with an end":    mailing(9, "admin", row{"message_id": 1, "finished_at": 3}),
+			"a negative count":                 mailing(9, "admin", row{"message_id": 1, "sent": -1}),
+			"a missing post":                   mailing(9, "newsletter", row{"post_id": 99, "blog_id": 1}),
+			"no due time":                      mailing(9, "admin", row{"message_id": 1, "due_at": nil}),
+			"no cut-off":                       mailing(9, "admin", row{"message_id": 1, "cutoff_at": nil}),
+		} {
+			if err := insertRow(t, s, "mailings", r); err == nil {
+				t.Errorf("%s was stored", name)
+			}
+		}
+		exec(t, s, `UPDATE mailings SET state = 'sending', subject = 'Hello', html = x'01', text = x'02', total = 3 WHERE id = 1`)
+	})
+
+	t.Run("a recipient is a subscriber or an account, once a mailing", func(t *testing.T) {
+		recipient := func(mailing, chunk int64, over row) row {
+			return row{"mailing_id": mailing, "chunk": chunk}.with(over)
+		}
+		mustInsert(t, s, "mailing_recipients", recipient(1, 0, row{"subscriber_id": 2}))
+		mustInsert(t, s, "mailing_recipients", recipient(1, 0, row{"subscriber_id": 5}))
+		mustInsert(t, s, "mailing_recipients", recipient(2, 0, row{"subscriber_id": 3}))
+		mustInsert(t, s, "mailing_recipients", recipient(2, 1, row{"subscriber_id": 6}))
+		mustInsert(t, s, "mailing_recipients", recipient(3, 0, row{"user_id": 1}))
+		mustInsert(t, s, "mailing_recipients", recipient(3, 0, row{"user_id": 2}))
+		for name, r := range map[string]row{
+			"a subscriber twice":   recipient(1, 1, row{"subscriber_id": 2}),
+			"an account twice":     recipient(3, 1, row{"user_id": 1}),
+			"both":                 recipient(1, 0, row{"subscriber_id": 1, "user_id": 3}),
+			"neither":              recipient(1, 0, nil),
+			"a negative chunk":     recipient(1, -1, row{"subscriber_id": 1}),
+			"a missing mailing":    recipient(99, 0, row{"subscriber_id": 1}),
+			"a missing subscriber": recipient(1, 0, row{"subscriber_id": 99}),
+		} {
+			if err := insertRow(t, s, "mailing_recipients", r); err == nil {
+				t.Errorf("%s was stored", name)
+			}
+		}
+	})
+
+	t.Run("an outbox row is account or blog mail, with what it is about", func(t *testing.T) {
+		out := func(id int64, kind string, over row) row {
+			return row{"id": id, "kind": kind, "created_at": 1, "cutoff_at": 9, "next_at": 1}.with(over)
+		}
+		kinds := []string{
+			"method-changed", "recovery-used", "second-step-failed", "new-browser", "admin-reset", "reset",
+			"address-confirm", "address-changing", "address-removed", "address-taken", "address-reported",
+			"subscribe-confirm", "reply-to-confirm", "test",
+		}
+		for i, kind := range kinds {
+			mustInsert(t, s, "mail_outbox", out(int64(100+i), kind, row{"user_id": 3}))
+		}
+		exec(t, s, `DELETE FROM mail_outbox WHERE id >= 100`)
+		mustInsert(t, s, "mail_outbox", out(1, "address-confirm", row{"user_id": 1, "change_id": 4}))
+		mustInsert(t, s, "mail_outbox", out(2, "subscribe-confirm", row{"subscriber_id": 1, "blog_id": 1}))
+		mustInsert(t, s, "mail_outbox", out(3, "test", row{"user_id": 1, "post_id": 2, "blog_id": 1}))
+		mustInsert(t, s, "mail_outbox", out(4, "method-changed", row{"user_id": 1, "notice_id": 1}))
+		mustInsert(t, s, "mail_outbox", out(5, "reply-to-confirm", row{"blog_id": 2}))
+		mustInsert(t, s, "mail_outbox", out(6, "admin-reset", row{"user_id": 2, "detail": "password", "tries": 2, "next_at": 50}))
+		refusedBy(t, s, `INSERT INTO mail_outbox (kind, user_id, detail, created_at, cutoff_at, next_at) VALUES ('reset', 1, NULL, 1, 9, 1)`)
+		if n := countRows(t, s, `SELECT tries FROM mail_outbox WHERE id = 1`); n != 0 {
+			t.Errorf("tries = %d, want 0", n)
+		}
+		for name, r := range map[string]row{
+			"a newsletter":         out(9, "newsletter", row{"user_id": 1}),
+			"an admin message":     out(9, "admin-message", row{"user_id": 1}),
+			"another kind":         out(9, "hello", row{"user_id": 1}),
+			"a negative count":     out(9, "reset", row{"user_id": 1, "tries": -1}),
+			"no cut-off":           out(9, "reset", row{"user_id": 1, "cutoff_at": nil}),
+			"no time to send":      out(9, "reset", row{"user_id": 1, "next_at": nil}),
+			"a missing account":    out(9, "reset", row{"user_id": 99}),
+			"a missing change":     out(9, "address-confirm", row{"user_id": 1, "change_id": 99}),
+			"a missing subscriber": out(9, "subscribe-confirm", row{"subscriber_id": 99}),
+			"a missing notice":     out(9, "method-changed", row{"user_id": 1, "notice_id": 99}),
+		} {
+			if err := insertRow(t, s, "mail_outbox", r); err == nil {
+				t.Errorf("%s was stored", name)
+			}
+		}
+	})
+
+	t.Run("deleting a subscriber removes its recipient rows and its outbox rows", func(t *testing.T) {
+		exec(t, s, `DELETE FROM subscribers WHERE id = 6`)
+		for table, want := range map[string]int{
+			"mailing_recipients WHERE subscriber_id = 6": 0, "mailing_recipients WHERE mailing_id = 2": 1,
+		} {
+			if n := countRows(t, s, `SELECT count(*) FROM `+table); n != want {
+				t.Errorf("%s: %d rows, want %d", table, n, want)
+			}
+		}
+		exec(t, s, `DELETE FROM subscribers WHERE id = 1`)
+		if n := countRows(t, s, `SELECT count(*) FROM mail_outbox WHERE id = 2`); n != 0 {
+			t.Errorf("%d outbox rows of a deleted subscriber are left", n)
+		}
+	})
+
+	t.Run("deleting a post removes its mailing, its recipients and its outbox rows", func(t *testing.T) {
+		exec(t, s, `DELETE FROM posts WHERE id = 3`)
+		for table, want := range map[string]int{
+			"mailings WHERE post_id = 3 OR id = 2": 0, "mailing_recipients WHERE mailing_id = 2": 0, "mailings": 3,
+		} {
+			if n := countRows(t, s, `SELECT count(*) FROM `+table); n != want {
+				t.Errorf("%s: %d rows, want %d", table, n, want)
+			}
+		}
+		exec(t, s, `DELETE FROM posts WHERE id = 2`)
+		if n := countRows(t, s, `SELECT count(*) FROM mail_outbox WHERE id = 3`); n != 0 {
+			t.Errorf("%d outbox rows of a deleted post are left", n)
+		}
+	})
+
+	t.Run("deleting a notice removes its outbox row", func(t *testing.T) {
+		exec(t, s, `DELETE FROM notices WHERE id = 1`)
+		if n := countRows(t, s, `SELECT count(*) FROM mail_outbox WHERE id = 4`); n != 0 {
+			t.Errorf("%d outbox rows of a deleted notice are left", n)
+		}
+	})
+
+	t.Run("deleting an admin message removes its mailing", func(t *testing.T) {
+		exec(t, s, `INSERT INTO admin_messages (id, subject, body, created_at) VALUES (3, 'Gone', x'01', 1)`)
+		mustInsert(t, s, "mailings", mailing(5, "admin", row{"message_id": 3}))
+		exec(t, s, `DELETE FROM admin_messages WHERE id = 3`)
+		if n := countRows(t, s, `SELECT count(*) FROM mailings WHERE id = 5`); n != 0 {
+			t.Errorf("%d mailings of a deleted message are left", n)
+		}
+	})
+
+	t.Run("deleting a user removes all mail holds of it", func(t *testing.T) {
+		exec(t, s, `DELETE FROM users WHERE id = 1`)
+		for table, want := range map[string]int{
+			"account_addresses WHERE user_id = 1": 0, "address_changes WHERE user_id = 1": 0,
+			"reset_tokens WHERE user_id = 1": 0, "mail_outbox WHERE user_id = 1": 0,
+			"mail_outbox WHERE id = 1": 0, "subscribers WHERE blog_id = 1": 0, "mailings WHERE blog_id = 1": 0,
+			"mailing_recipients WHERE mailing_id = 1": 0, "mailing_recipients WHERE user_id = 1": 0,
+			"blog_reply_to WHERE blog_id = 1": 0,
+			"account_addresses":               1, "address_changes": 1, "reset_tokens": 1, "mail_outbox": 2,
+			"subscribers": 2, "mailings": 1, "mailing_recipients": 1, "blog_reply_to": 1,
+		} {
+			if n := countRows(t, s, `SELECT count(*) FROM `+table); n != want {
+				t.Errorf("%s: %d rows, want %d", table, n, want)
+			}
+		}
+	})
+
+	t.Run("deleting a member removes their subscriptions to other blogs", func(t *testing.T) {
+		exec(t, s, `DELETE FROM users WHERE id = 3`)
+		if n := countRows(t, s, `SELECT count(*) FROM subscribers WHERE user_id = 3`); n != 0 {
+			t.Errorf("%d subscriptions of a deleted member are left", n)
+		}
+		if n := countRows(t, s, `SELECT count(*) FROM subscribers`); n != 1 {
+			t.Errorf("%d subscribers left, want the one by address", n)
+		}
+	})
+
+	t.Run("deleting a blog removes its reply-to address and its outbox rows", func(t *testing.T) {
+		exec(t, s, `DELETE FROM blogs WHERE id = 2`)
+		for _, table := range []string{"blog_reply_to", "mail_outbox WHERE id = 5", "subscribers"} {
+			if n := countRows(t, s, `SELECT count(*) FROM `+table); n != 0 {
+				t.Errorf("%s: %d rows of the deleted blog are left", table, n)
+			}
 		}
 	})
 }

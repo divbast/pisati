@@ -63,17 +63,20 @@ const (
 // CrossOrigin, SessionMiddleware, then the site's own handler, with the
 // use cases it was built with.
 type pisati struct {
-	t         testing.TB
-	site      *web.Site
-	deps      web.Deps
-	h         http.Handler
-	logs      *logBuffer
-	log       *slog.Logger
-	store     *store.Store
-	sessions  *app.Sessions
-	accounts  *app.Accounts
-	settings  *app.Settings
-	clock     func() time.Time
+	t        testing.TB
+	site     *web.Site
+	deps     web.Deps
+	h        http.Handler
+	logs     *logBuffer
+	log      *slog.Logger
+	store    *store.Store
+	sessions *app.Sessions
+	accounts *app.Accounts
+	settings *app.Settings
+	clock    func() time.Time
+	// held is the site's clock when the test gave none: the wall clock,
+	// which atOneInstant holds still.
+	held      *heldClock
 	keys      *crypto.Keyring
 	creds     *app.Credentials
 	flows     *app.Flows
@@ -101,6 +104,17 @@ type pisati struct {
 	feeds      *app.Feeds
 	sitemaps   *app.Sitemaps
 	search     *app.Search
+	// addresses keeps the accounts' email addresses, and mailKeys are the
+	// keys their lookups are made under, while options turned mail on.
+	addresses *app.Addresses
+	resets    *app.Resets
+	news      *app.Newsletter
+	postEmail *app.PostEmail
+	replyTo   *app.ReplyTo
+	subs      *app.Subscriptions
+	owner     *app.Subscribers
+	unsub     *app.Unsubscribe
+	mailKeys  app.MailKeys
 	// authn is the authenticator of the browser the tests' requests come
 	// from, for a page of the site's origin.
 	authn *passkeytest.Authenticator
@@ -167,6 +181,10 @@ type options struct {
 	followHosts *httpx.Limiter
 	// limiters are the site's limiters, limiters(t, clock) when nil.
 	limiters *web.Limiters
+	// mail is whether the site sends mail: off, the zero value, as with
+	// no smtp section, unless a test turns it on. Its messages wait in
+	// the outbox, which no dispatcher sends.
+	mail bool
 }
 
 // idExample returns the provider at https://id.example, named Example ID,
@@ -193,8 +211,10 @@ func newPisati(t testing.TB, o options) *pisati {
 	if o.oidc && o.provider == "" {
 		o.provider = "Example ID"
 	}
+	var held *heldClock
 	if o.clock == nil {
-		o.clock = time.Now
+		held = &heldClock{}
+		o.clock = held.now
 	}
 	base := baseURL(t, o.base)
 	if o.build == nil {
@@ -214,7 +234,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	logs := &logBuffer{}
 	log := slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: o.level}))
-	p := &pisati{t: t, logs: logs, log: log, store: o.store}
+	p := &pisati{t: t, logs: logs, log: log, store: o.store, held: held}
 	// The fake provider first, so that every use case reads an account's
 	// links at its issuer, and the accounts' export knows it, as serve
 	// gives them the site's provider.
@@ -336,7 +356,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.posts, err = app.NewPosts(app.PostsDeps{
 		Store: o.store, Renderer: p.renderer, Blogs: p.blogs, Shares: p.shares, Jobs: queuedJobs{}, Clock: o.clock,
-		Rand: rand.Reader, Base: base,
+		Rand: rand.Reader, Base: base, MailOn: o.mail,
 	}); err != nil {
 		t.Fatalf("NewPosts: %v", err)
 	}
@@ -359,6 +379,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	if p.reading, err = app.NewReading(app.ReadingDeps{
 		Store: o.store, Renderer: p.renderer, Unlocks: p.unlocks, Zones: time.LoadLocation, Started: started, Federation: p.fed,
+		MailOn: o.mail,
 	}); err != nil {
 		t.Fatalf("NewReading: %v", err)
 	}
@@ -400,6 +421,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewFollowerControls: %v", err)
 	}
+	p.newAddresses(t, o, securityLog, log)
 	lims := limiters(t, o.clock)
 	if o.limiters != nil {
 		lims = *o.limiters
@@ -412,7 +434,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
+		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
@@ -421,8 +443,84 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("NewBadCookies: %v", err)
 	}
 	h := web.SessionMiddleware(p.sessions, p.bad, log)(p.site.Handler())
-	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site, web.ServerPost))
+	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site, web.HeaderlessPost))
 	return p
+}
+
+// newAddresses makes p's addresses' use case, sending mail as o says.
+func (p *pisati) newAddresses(t testing.TB, o options, securityLog *app.SecurityLog, log *slog.Logger) {
+	t.Helper()
+	var err error
+	if !o.mail {
+		if p.addresses, err = app.NewAddresses(app.AddressesDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewAddresses: %v", err)
+		}
+		if p.resets, err = app.NewResets(app.ResetsDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewResets: %v", err)
+		}
+		if p.news, err = app.NewNewsletter(app.NewsletterDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewNewsletter: %v", err)
+		}
+		if p.postEmail, err = app.NewPostEmail(app.PostEmailDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewPostEmail: %v", err)
+		}
+		if p.replyTo, err = app.NewReplyTo(app.ReplyToDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewReplyTo: %v", err)
+		}
+		if p.subs, err = app.NewSubscriptions(app.SubscriptionsDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewSubscriptions: %v", err)
+		}
+		if p.owner, err = app.NewSubscribers(app.SubscribersDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewSubscribers: %v", err)
+		}
+		if p.unsub, err = app.NewUnsubscribe(app.UnsubscribeDeps{Store: o.store}); err != nil {
+			t.Fatalf("NewUnsubscribe: %v", err)
+		}
+		return
+	}
+	if p.mailKeys, err = app.LoadMailKeys(t.Context(), o.store, p.keys, rand.Reader); err != nil {
+		t.Fatalf("LoadMailKeys: %v", err)
+	}
+	queue, err := app.NewMailQueue(app.MailQueueDeps{On: true, Store: o.store, Clock: o.clock, Log: log})
+	if err != nil {
+		t.Fatalf("NewMailQueue: %v", err)
+	}
+	if p.addresses, err = app.NewAddresses(app.AddressesDeps{
+		MailOn: true, Store: o.store, Sessions: p.sessions, SignIn: p.steps, Passkeys: p.passkeys, Log: securityLog,
+		Keyring: p.keys, Keys: p.mailKeys, Mail: queue, Clock: o.clock, Rand: rand.Reader, Logger: log,
+	}); err != nil {
+		t.Fatalf("NewAddresses: %v", err)
+	}
+	if p.resets, err = app.NewResets(app.ResetsDeps{
+		MailOn: true, Store: o.store, Sessions: p.sessions, Credentials: p.creds, SignIn: p.steps, Passkeys: p.passkeys,
+		Log: securityLog, Hasher: newCheapVerifier(t), Keys: p.mailKeys, Mail: queue, Clock: o.clock,
+	}); err != nil {
+		t.Fatalf("NewResets: %v", err)
+	}
+	if p.news, err = app.NewNewsletter(app.NewsletterDeps{
+		MailOn: true, Store: o.store, Keyring: p.keys, Keys: p.mailKeys, Mail: queue, Clock: o.clock,
+	}); err != nil {
+		t.Fatalf("NewNewsletter: %v", err)
+	}
+	if p.postEmail, err = app.NewPostEmail(app.PostEmailDeps{
+		MailOn: true, Store: o.store, Keyring: p.keys, Keys: p.mailKeys, Mail: queue, Clock: o.clock,
+	}); err != nil {
+		t.Fatalf("NewPostEmail: %v", err)
+	}
+	if p.replyTo, err = app.NewReplyTo(app.ReplyToDeps{MailOn: true, Store: o.store, Keyring: p.keys, Clock: o.clock}); err != nil {
+		t.Fatalf("NewReplyTo: %v", err)
+	}
+	if p.subs, err = app.NewSubscriptions(app.SubscriptionsDeps{
+		MailOn: true, Store: o.store, Keyring: p.keys, Keys: p.mailKeys, Mail: queue, Clock: o.clock, Rand: rand.Reader,
+	}); err != nil {
+		t.Fatalf("NewSubscriptions: %v", err)
+	}
+	if p.owner, err = app.NewSubscribers(app.SubscribersDeps{MailOn: true, Store: o.store, Keyring: p.keys}); err != nil {
+		t.Fatalf("NewSubscribers: %v", err)
+	}
+	if p.unsub, err = app.NewUnsubscribe(app.UnsubscribeDeps{MailOn: true, Store: o.store, Keys: p.mailKeys}); err != nil {
+		t.Fatalf("NewUnsubscribe: %v", err)
+	}
 }
 
 // newSiteOIDC returns the OIDC of p's fake provider, named name, for a
@@ -486,6 +584,7 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		SignIn:     signIn,
 		NewAccount: made(httpx.NewAccountLimiterOptions()),
 		Setup:      made(httpx.SetupLimiterOptions()),
+		Reset:      made(httpx.ResetLimiterOptions()),
 		Invites:    made(httpx.NewAccountLimiterOptions()),
 		Preview:    made(httpx.PreviewLimiterOptions()),
 		Share:      made(httpx.ShareLimiterOptions()),
@@ -497,6 +596,7 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		Documents:  made(httpx.DocumentLimiterOptions()),
 		WebFinger:  made(httpx.WebFingerLimiterOptions()),
 		Follow:     made(httpx.FollowLimiterOptions()),
+		Subscribe:  made(httpx.SubscribeLimiterOptions()),
 	}
 }
 
@@ -802,6 +902,36 @@ func (p *pisati) loads(value string) bool {
 		p.t.Fatalf("Load: %v", err)
 	}
 	return live
+}
+
+// heldClock reads the wall clock, but while hold holds it at an instant,
+// it reads that instant. Safe for concurrent use.
+type heldClock struct {
+	// at is the instant held, in Unix nanoseconds; 0 while none is.
+	at atomic.Int64
+}
+
+func (c *heldClock) now() time.Time {
+	if at := c.at.Load(); at != 0 {
+		return time.Unix(0, at)
+	}
+	return time.Now()
+}
+
+// atOneInstant runs f with the site's clock held at the instant f is
+// given, so that what f works out from that instant, as an app's code of
+// a TOTP step, is what the site reads too, however long f takes: no step
+// edge falls between them. A site whose clock the test gave runs f at its
+// clock's reading, unheld.
+func (p *pisati) atOneInstant(f func(now time.Time)) {
+	if p.held == nil {
+		f(p.clock())
+		return
+	}
+	now := time.Now()
+	p.held.at.Store(now.UnixNano())
+	defer p.held.at.Store(0)
+	f(now)
 }
 
 // testClock is a clock a test sets, safe for concurrent use. When onRead

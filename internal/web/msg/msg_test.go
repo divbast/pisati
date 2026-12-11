@@ -199,6 +199,54 @@ var messages = map[string]func(msg.Lang) string{
 	"FediverseOffSite":       msg.FediverseOffSite,
 	"FediverseOffVisibility": msg.FediverseOffVisibility,
 	"FediverseHidden":        msg.FediverseHidden,
+	"MailRelayTestSubject":   msg.MailRelayTestSubject,
+	"MailReadFullPost":       msg.MailReadFullPost,
+	"MailUnsubscribe":        msg.MailUnsubscribe,
+
+	// The subscribe form and its pages.
+	"SubscribeHeading":          msg.SubscribeHeading,
+	"SubscribeLabel":            msg.SubscribeLabel,
+	"SubscribeButton":           msg.SubscribeButton,
+	"SubscribeInvalid":          msg.SubscribeInvalid,
+	"SubscribeSentTitle":        msg.SubscribeSentTitle,
+	"SubscriptionConfirmButton": msg.SubscriptionConfirmButton,
+	"SubscribeAsMember":         msg.SubscribeAsMember,
+	"SubscribedAsMember":        msg.SubscribedAsMember,
+	"SubscribeNeedsAddress":     msg.SubscribeNeedsAddress,
+	"SubscribeMemberFull":       msg.SubscribeMemberFull,
+
+	// The subscribers page and the unsubscribe page.
+	"SubscribersEmpty":  msg.SubscribersEmpty,
+	"SubscriberColumn":  msg.SubscriberColumn,
+	"SubscribersLink":   msg.SubscribersLink,
+	"SubscriberSince":   msg.SubscriberSince,
+	"SubscriberActions": msg.SubscriberActions,
+	"SubscriberRemove":  msg.SubscriberRemove,
+	"SubscriberRemoved": msg.SubscriberRemoved,
+	"SubscribersExport": msg.SubscribersExport,
+	"SubscribersNewer":  msg.SubscribersNewer,
+	"SubscribersOlder":  msg.SubscribersOlder,
+	"UnsubscribeTitle":  msg.UnsubscribeTitle,
+	"UnsubscribeBody":   msg.UnsubscribeBody,
+	"UnsubscribeButton": msg.UnsubscribeButton,
+	"Unsubscribed":      msg.Unsubscribed,
+
+	// A post's email page.
+	"PostEmailLink":          msg.PostEmailLink,
+	"PostEmailNotYet":        msg.PostEmailNotYet,
+	"PostEmailNever":         msg.PostEmailNever,
+	"PostEmailSkip":          msg.PostEmailSkip,
+	"PostEmailSkipSave":      msg.PostEmailSkipSave,
+	"PostEmailTest":          msg.PostEmailTest,
+	"PostEmailTestNoAddress": msg.PostEmailTestNoAddress,
+	"PostEmailTestTooMany":   msg.PostEmailTestTooMany,
+	"DropMailOff":            msg.DropMailOff,
+	"DropSiteOff":            msg.DropSiteOff,
+	"DropBlogOff":            msg.DropBlogOff,
+	"DropNotPublic":          msg.DropNotPublic,
+	"DropWriterOff":          msg.DropWriterOff,
+	"DropSkipped":            msg.DropSkipped,
+	"DropRelayFailing":       msg.DropRelayFailing,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -832,7 +880,9 @@ func TestExportReadme(t *testing.T) {
 		"file each, in every state: draft, scheduled and published. Each file starts with a block between two --- " +
 		"lines, which gives its title, address, kind, state, date, when it was first published, tags, language, " +
 		"direction and font. Old versions and share links aren't included. When a post has changes you haven't " +
-		"published, the published text is in a second file ending .published.md (or .scheduled.md). Times are in UTC."
+		"published, the published text is in a second file ending .published.md (or .scheduled.md). " +
+		"account.json holds your email address, if you added one. subscribers.csv holds each blog's confirmed " +
+		"subscribers: you are responsible for them under your country's law. Times are in UTC."
 	if got := msg.ExportReadme(en); got != readme {
 		t.Errorf("ExportReadme = %q, want %q", got, readme)
 	}
@@ -1323,6 +1373,420 @@ func TestTextIsTheApprovedTable(t *testing.T) {
 		"LikesCount(2)":          {msg.LikesCount(en, 2), "2 likes"},
 		"BoostsCount(1)":         {msg.BoostsCount(en, 1), "1 boost"},
 		"BoostsCount(3)":         {msg.BoostsCount(en, 3), "3 boosts"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestMailRelayTestTextApproved: the message pisati mail test sends, in
+// the approved words.
+func TestMailRelayTestTextApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"MailRelayTestSubject": {msg.MailRelayTestSubject(en), "Pisati test message"},
+		"MailRelayTestBody": {
+			msg.MailRelayTestBody(en, "Riverside"),
+			"This message was sent by pisati mail test, to check that Riverside can send mail through its relay. You can delete it.",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestMailTextApproved: every subject and text of the mail Pisati sends,
+// in the approved words, for fixed values: the account messages, each
+// signed with the site's name and address, the blog confirmations, and
+// the newsletter's and the admin message's own lines.
+func TestMailTextApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	const (
+		site     = "Riverside"
+		base     = "https://riverside.example"
+		user     = "ana"
+		browser  = "Firefox"
+		system   = "Linux"
+		link     = "https://riverside.example/_/email/TOKEN"
+		blog     = "Notes"
+		blogURL  = "https://riverside.example/notes/"
+		postURL  = "https://riverside.example/notes/a-post"
+		unsubURL = "https://riverside.example/_/unsubscribe/TOKEN"
+	)
+	at := time.Date(2026, time.November, 26, 14, 5, 0, 0, time.FixedZone("CET", 3600))
+	for name, c := range map[string]struct{ got, want string }{
+		"MailMethodChangedSubject": {msg.MailMethodChangedSubject(en, site), "Riverside: a sign-in method on your account changed"},
+		"MailMethodChangedBody": {
+			msg.MailMethodChangedBody(en, user, at, base),
+			"A sign-in method on your account ana changed at 26 November 2026, 13:05 (UTC).\n\n" +
+				"If you did this, there is nothing to do. If not, sign in and check your account's security page now:\n" +
+				"https://riverside.example/account\n\nIf you can't sign in, ask the site's admins for help.",
+		},
+		"MailRecoveryUsedSubject": {msg.MailRecoveryUsedSubject(en, site), "Riverside: a recovery code was used"},
+		"MailRecoveryUsedBody(1)": {
+			msg.MailRecoveryUsedBody(en, user, at, 1, base),
+			"A recovery code for ana was used to sign in at 26 November 2026, 13:05 (UTC). You have 1 code left.\n\n" +
+				"If this wasn't you, sign in and check your security page:\nhttps://riverside.example/account",
+		},
+		"MailRecoveryUsedBody(0)": {
+			msg.MailRecoveryUsedBody(en, user, at, 0, base),
+			"A recovery code for ana was used to sign in at 26 November 2026, 13:05 (UTC). You have 0 codes left.\n\n" +
+				"If this wasn't you, sign in and check your security page:\nhttps://riverside.example/account",
+		},
+		"MailSecondStepFailedSubject": {msg.MailSecondStepFailedSubject(en, site), "Riverside: someone has your password"},
+		"MailSecondStepFailedBody": {
+			msg.MailSecondStepFailedBody(en, user, at, browser, system, base),
+			"Someone typed the right password for ana at 26 November 2026, 13:05 (UTC), from Firefox on Linux, " +
+				"but not the second step.\n\nIf this wasn't you, change your password now:\nhttps://riverside.example/account/password",
+		},
+		"MailNewBrowserSubject": {msg.MailNewBrowserSubject(en, site, browser, system), "Riverside: new sign-in from Firefox on Linux"},
+		"MailNewBrowserBody": {
+			msg.MailNewBrowserBody(en, user, browser, system, at, base),
+			"Your account ana was signed in to from a browser we had not seen before:\n\n" +
+				"Firefox on Linux, at 26 November 2026, 13:05 (UTC).\n\n" +
+				"If this was you, there is nothing to do. If not, sign out everywhere and change your password:\n" +
+				"https://riverside.example/account\n\nYour security log:\nhttps://riverside.example/account",
+		},
+		"MailAdminResetSubject": {msg.MailAdminResetSubject(en, site), "Riverside: an admin reset your sign-in"},
+		"MailAdminResetBody": {
+			msg.MailAdminResetBody(en, site, msg.MailAdminResetWhat(en, app.ResetPassword), user, at),
+			"An admin of Riverside reset your password for ana at 26 November 2026, 13:05 (UTC), and signed you out " +
+				"everywhere. They will send you a link to set it up again.\n\nIf you didn't ask for this, contact the site's admins.",
+		},
+		"MailAdminResetWhat(ResetPassword)": {msg.MailAdminResetWhat(en, app.ResetPassword), "your password"},
+		"MailAdminResetWhat(ResetMethods)":  {msg.MailAdminResetWhat(en, app.ResetMethods), "your sign-in methods"},
+		"MailAdminResetWhat(0)":             {msg.MailAdminResetWhat(en, 0), "your sign-in methods"},
+		"MailResetSubject":                  {msg.MailResetSubject(en, site), "Riverside: reset your password"},
+		"MailResetBody": {
+			msg.MailResetBody(en, user, link),
+			"Someone asked to reset the password of ana. To choose a new one, open this link within 30 minutes:\n\n" +
+				link + "\n\nYou will also need your authenticator app, a recovery code or a passkey.\n\n" +
+				"If you didn't ask, ignore this message. Your password has not changed.",
+		},
+		"MailAddressConfirmSubject": {msg.MailAddressConfirmSubject(en, site), "Riverside: confirm your email address"},
+		"MailAddressConfirmBody": {
+			msg.MailAddressConfirmBody(en, user, link),
+			"Confirm that this address belongs to the account ana. Open this link within 24 hours:\n\n" + link +
+				"\n\nIf you didn't ask for this, ignore this message.",
+		},
+		"MailAddressChangingSubject": {msg.MailAddressChangingSubject(en, site), "Riverside: your email address is changing"},
+		"MailAddressChangingBody": {
+			msg.MailAddressChangingBody(en, user, at, link),
+			"Someone asked to change the email address of ana away from this address, at 26 November 2026, 13:05 (UTC). " +
+				"Nothing else is needed from you if it was you.\n\nIf it wasn't you, report it within 7 days. We will undo " +
+				"the change, sign every session out and tell the site's admins:\n\n" + link,
+		},
+		"MailAddressRemovedSubject": {msg.MailAddressRemovedSubject(en, site), "Riverside: this address was removed from your account"},
+		"MailAddressRemovedBody": {
+			msg.MailAddressRemovedBody(en, user, at, link),
+			"This address is no longer the email address of ana (since 26 November 2026, 13:05, UTC).\n\n" +
+				"If you didn't do this, report it:\n\n" + link,
+		},
+		"MailAddressTakenSubject": {msg.MailAddressTakenSubject(en, site), "Riverside: someone tried to add this address"},
+		"MailAddressTakenBody": {
+			msg.MailAddressTakenBody(en, site, at),
+			"Someone tried to add this address to another account on Riverside, at 26 November 2026, 13:05 (UTC). " +
+				"It stays with your account, and nothing has changed.\n\nYou don't need to do anything.",
+		},
+		"MailAddressReportedSubject": {msg.MailAddressReportedSubject(en, site), "Riverside: a user reported an email change"},
+		"MailAddressReportedBody": {
+			msg.MailAddressReportedBody(en, user),
+			"The account ana reported a change of its email address that it says it did not make. The change is " +
+				"undone, and the account was signed out everywhere.\n\nTo look at the account, run: pisati user show ana",
+		},
+		"MailSignature":               {msg.MailSignature(en, site, base), "-- \nRiverside\nhttps://riverside.example"},
+		"MailSubscribeConfirmSubject": {msg.MailSubscribeConfirmSubject(en, blog), "Confirm your subscription to Notes"},
+		"MailSubscribeConfirmBody": {
+			msg.MailSubscribeConfirmBody(en, blog, link),
+			"Someone asked to get new posts from Notes at this address. To confirm, open this link within 3 days:\n\n" +
+				link + "\n\nIf it wasn't you, ignore this message: nothing will be sent.",
+		},
+		"MailReplyToConfirmSubject": {msg.MailReplyToConfirmSubject(en, blog), "Confirm the reply-to address of Notes"},
+		"MailReplyToConfirmBody": {
+			msg.MailReplyToConfirmBody(en, "Ana", blog, link),
+			"Ana asked for replies to Notes's newsletter to come to this address. To agree, open this link within 3 days:\n\n" +
+				link + "\n\nIf you don't know about this, ignore this message.",
+		},
+		"MailNewsletterUntitled": {msg.MailNewsletterUntitled(en, blog), "New post on Notes"},
+		"MailTestSubject":        {msg.MailTestSubject(en, "A post"), "[Test] A post"},
+		"MailReadFullPost":       {msg.MailReadFullPost(en), "Read the full post"},
+		"MailReadFullPostText":   {msg.MailReadFullPostText(en, postURL), "Read the full post: " + postURL},
+		"MailNewsletterWhy": {
+			msg.MailNewsletterWhy(en, blog, blogURL).String(),
+			"You're getting this because you subscribed to Notes at " + blogURL + ".",
+		},
+		"MailUnsubscribe":     {msg.MailUnsubscribe(en), "Unsubscribe"},
+		"MailUnsubscribeText": {msg.MailUnsubscribeText(en, unsubURL), "Unsubscribe: " + unsubURL},
+		"MailNewsletterFooter": {
+			msg.MailNewsletterFooter(en, blog, blogURL, unsubURL, "1 Quay Street\nRiverside"),
+			"—\nYou're getting this because you subscribed to Notes at " + blogURL + ".\nUnsubscribe: " + unsubURL +
+				"\n1 Quay Street\nRiverside",
+		},
+		"MailNewsletterFooter(no postal)": {
+			msg.MailNewsletterFooter(en, blog, blogURL, unsubURL, ""),
+			"—\nYou're getting this because you subscribed to Notes at " + blogURL + ".\nUnsubscribe: " + unsubURL,
+		},
+		"MailAdminFooter": {
+			msg.MailAdminFooter(en, site),
+			"—\nThis is a service message from the admins of Riverside to every account with an email address. " +
+				"It is not marketing, and you can't turn it off while you have an address here.",
+		},
+		"Dir": {en.Dir(), "ltr"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+	why := msg.MailNewsletterWhy(en, blog, blogURL)
+	if why.Value != blogURL {
+		t.Errorf("MailNewsletterWhy's value = %q, want the blog's address %q", why.Value, blogURL)
+	}
+}
+
+// TestAddressEventTextsApproved: the new security events and the
+// address-changed notice, in the approved words.
+func TestAddressEventTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	at := time.Date(2026, 11, 26, 14, 5, 59, 0, time.FixedZone("AEDT", 11*60*60))
+	for name, c := range map[string]struct{ got, want string }{
+		"NoticeAddressChanged": {msg.NoticeAddressChanged(en, at), "Your email address changed on 26 November 2026, 03:05 UTC. If this wasn't you, sign out everywhere else, then contact the site's admin."},
+		"EventAddressAdded":    {msg.EventAddressAdded(en), "Email address added"},
+		"EventAddressChanged":  {msg.EventAddressChanged(en), "Email address changed"},
+		"EventAddressRemoved":  {msg.EventAddressRemoved(en), "Email address removed"},
+		"EventAddressReported": {msg.EventAddressReported(en), "Email change reported as not yours, and undone"},
+		"EventPasswordReset":   {msg.EventPasswordReset(en), "Password reset with an emailed link"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestEmailTextsApproved: the account's email page and its links' pages,
+// in the approved words.
+func TestEmailTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"EmailHeading":       {msg.EmailHeading(en), "Email"},
+		"EmailNone":          {msg.EmailNone(en), "No email address. Add one to get security notices and to reset your password by email."},
+		"EmailCurrent":       {msg.EmailCurrent(en, "a@b.example"), "Your email address is a@b.example."},
+		"EmailPending":       {msg.EmailPending(en, "a@b.example"), "We sent a link to a@b.example. Your address changes when you open it."},
+		"EmailLabel":         {msg.EmailLabel(en), "Email address"},
+		"EmailHint":          {msg.EmailHint(en), "We send a link to confirm it. Only you and the site's admins see it."},
+		"EmailCodeLabel":     {msg.EmailCodeLabel(en), "Code from your app, or a recovery code"},
+		"EmailPasskeyHint":   {msg.EmailPasskeyHint(en), "Confirm with one of your passkeys."},
+		"EmailSave":          {msg.EmailSave(en), "Add address"},
+		"EmailChange":        {msg.EmailChange(en), "Change address"},
+		"EmailRemove":        {msg.EmailRemove(en), "Remove address"},
+		"EmailRemoveHint":    {msg.EmailRemoveHint(en), "You will no longer get security notices or reset links by email."},
+		"EmailSent":          {msg.EmailSent(en), "Check your inbox. If the address can be used, a link to confirm it is on its way."},
+		"EmailRemoved":       {msg.EmailRemoved(en), "Your email address is removed."},
+		"EmailInvalid":       {msg.EmailInvalid(en), "Type an address such as you@example.org."},
+		"EmailWrongCode":     {msg.EmailWrongCode(en), "That code is not right. Try again."},
+		"EmailTooMany":       {msg.EmailTooMany(en), "You have asked for 5 confirmation links today. Try again tomorrow."},
+		"EmailConfirmTitle":  {msg.EmailConfirmTitle(en), "Confirm your email address"},
+		"EmailConfirmBody":   {msg.EmailConfirmBody(en, "a@b.example"), "Use a@b.example for this account?"},
+		"EmailConfirmButton": {msg.EmailConfirmButton(en), "Confirm"},
+		"EmailConfirmed":     {msg.EmailConfirmed(en, "a@b.example"), "Done. a@b.example is now your email address."},
+		"LinkGoneTitle":      {msg.LinkGoneTitle(en), "This link no longer works"},
+		"LinkGoneBody":       {msg.LinkGoneBody(en), "It may have expired, or been used already."},
+		"ReportTitle":        {msg.ReportTitle(en), "Report an email change"},
+		"ReportBody":         {msg.ReportBody(en), "If you did not change your email address, report it. We will undo the change, sign you out everywhere and tell the site's admins."},
+		"ReportButton":       {msg.ReportButton(en), "Report it"},
+		"Reported":           {msg.Reported(en), "Thank you. The change is undone and every session is signed out. Sign in again, and check your account's security page."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestResetTextsApproved: the password reset's pages, in the approved
+// words.
+func TestResetTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"ForgotLink":         {msg.ForgotLink(en), "Forgot your password?"},
+		"ResetTitle":         {msg.ResetTitle(en), "Reset your password"},
+		"ResetLabel":         {msg.ResetLabel(en), "Username or email address"},
+		"ResetButton":        {msg.ResetButton(en), "Send me a link"},
+		"ResetSent":          {msg.ResetSent(en), "If an account matches and has a confirmed email address, we've sent a link to it. It works for 30 minutes."},
+		"ResetNoMail":        {msg.ResetNoMail(en), "No email? An admin can reset your sign-in."},
+		"ResetFormTitle":     {msg.ResetFormTitle(en), "Choose a new password"},
+		"ResetPasswordLabel": {msg.ResetPasswordLabel(en), "New password"},
+		"ResetCodeLabel":     {msg.ResetCodeLabel(en), "Code from your app, or a recovery code"},
+		"ResetPasskeyHint":   {msg.ResetPasskeyHint(en), "Then confirm with one of your passkeys."},
+		"ResetPasskeyNoScript": {
+			msg.ResetPasskeyNoScript(en),
+			"Confirming with a passkey needs JavaScript. Turn it on, or ask an admin to reset your sign-in.",
+		},
+		"ResetSave":       {msg.ResetSave(en), "Save new password"},
+		"ResetDone":       {msg.ResetDone(en), "Your password is changed and every session is signed out. Sign in with your new password."},
+		"ResetWrong":      {msg.ResetWrong(en), "That code or passkey was not right. Try again."},
+		"ResetTooMany 1":  {msg.ResetTooMany(en, 1), "Too many tries. Try again in 1 second."},
+		"ResetTooMany 30": {msg.ResetTooMany(en, 30), "Too many tries. Try again in 30 seconds."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestNewsletterTextsApproved: the newsletter settings and the reply-to confirmation, in the approved words.
+func TestNewsletterTextsApproved(t *testing.T) {
+	t.Parallel()
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"NewsletterHeading":          {msg.NewsletterHeading(en), "Email newsletter"},
+		"NewsletterLink":             {msg.NewsletterLink(en), "Email newsletter"},
+		"NewsletterOn":               {msg.NewsletterOn(en), "Let readers subscribe by email"},
+		"NewsletterOnHint":           {msg.NewsletterOnHint(en), "Each new public post is emailed to subscribers once. You will see their addresses."},
+		"NewsletterFormat":           {msg.NewsletterFormat(en), "Format"},
+		"NewsletterFormatHTML":       {msg.NewsletterFormatHTML(en), "Simple HTML"},
+		"NewsletterFormatHTMLHint":   {msg.NewsletterFormatHTMLHint(en), "Readable in every mail app, with a plain text copy."},
+		"NewsletterFormatText":       {msg.NewsletterFormatText(en), "Plain text only"},
+		"NewsletterFormatTextHint":   {msg.NewsletterFormatTextHint(en), "No styling at all."},
+		"NewsletterContent":          {msg.NewsletterContent(en), "What to send"},
+		"NewsletterFull":             {msg.NewsletterFull(en), "The whole post"},
+		"NewsletterExcerpt":          {msg.NewsletterExcerpt(en), "The start, with a link to the rest"},
+		"NewsletterHold":             {msg.NewsletterHold(en), "Wait before sending (minutes)"},
+		"NewsletterHoldHint":         {msg.NewsletterHoldHint(en), "Time to fix a mistake. 0 sends at once; up to 1,440."},
+		"NewsletterReplyTo":          {msg.NewsletterReplyTo(en), "Reply-to address"},
+		"NewsletterReplyToHint":      {msg.NewsletterReplyToHint(en), "Replies to the newsletter go here, once you confirm it. Leave empty for none."},
+		"NewsletterPostal":           {msg.NewsletterPostal(en), "Postal address (optional)"},
+		"NewsletterPostalHint":       {msg.NewsletterPostalHint(en), "Shown at the end of each newsletter, if your country's law asks for one."},
+		"NewsletterSave":             {msg.NewsletterSave(en), "Save"},
+		"NewsletterSaved":            {msg.NewsletterSaved(en), "Saved."},
+		"NewsletterPausedSite":       {msg.NewsletterPausedSite(en), "Paused: the site's admins have turned email subscriptions off. Your subscribers are kept."},
+		"NewsletterPausedVisibility": {msg.NewsletterPausedVisibility(en), "Paused: only public blogs can send newsletters. Your subscribers are kept."},
+		"NewsletterPausedOff":        {msg.NewsletterPausedOff(en), "Paused: subscriptions are off. Your subscribers are kept, and get the next post if you turn them on again."},
+		"NewsletterHoldInvalid":      {msg.NewsletterHoldInvalid(en), "Type a number of minutes from 0 to 1,440."},
+		"NewsletterPostalInvalid":    {msg.NewsletterPostalInvalid(en), "Use at most 300 characters on at most 5 lines."},
+		"NewsletterReplyToASCII":     {msg.NewsletterReplyToASCII(en), "Use an address whose part before the @ has no letters outside English: it appears in every newsletter's headers."},
+		"NewsletterMembersOnly":      {msg.NewsletterMembersOnly(en), "This site is for members only, so only its members can subscribe, each with their own account's address."},
+		"ReplyToConfirmTitle":        {msg.ReplyToConfirmTitle(en), "Confirm a reply-to address"},
+		"ReplyToConfirmButton":       {msg.ReplyToConfirmButton(en), "Confirm"},
+		"NewsletterReplyToPending":   {msg.NewsletterReplyToPending(en, "a@b.example"), "Waiting for a@b.example to be confirmed."},
+		"NewsletterCount(0)":         {msg.NewsletterCount(en, 0), "0 subscribers will receive the next post."},
+		"NewsletterCount(1)":         {msg.NewsletterCount(en, 1), "1 subscriber will receive the next post."},
+		"NewsletterCount(101)":       {msg.NewsletterCount(en, 101), "101 subscribers will receive the next post."},
+		"ReplyToConfirmBody":         {msg.ReplyToConfirmBody(en, "a@b.example", "Notes"), "Use a@b.example as the reply-to address of Notes's newsletter?"},
+		"ReplyToConfirmed":           {msg.ReplyToConfirmed(en, "a@b.example"), "Done. Replies will go to a@b.example."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestSubscribeTextsApproved: the subscribe form, its answers and the
+// confirmation link's page, members-only sites' included, in the approved
+// words.
+func TestSubscribeTextsApproved(t *testing.T) {
+	t.Parallel()
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SubscribeHeading":          {msg.SubscribeHeading(en), "Get new posts by email"},
+		"SubscribeLabel":            {msg.SubscribeLabel(en), "Your email address"},
+		"SubscribeHint":             {msg.SubscribeHint(en, "ana"), "We send a link to confirm. ana will see your address. Unsubscribe any time."},
+		"SubscribeButton":           {msg.SubscribeButton(en), "Subscribe"},
+		"SubscribeInvalid":          {msg.SubscribeInvalid(en), "Type an address such as you@example.org."},
+		"SubscribeTooMany(1)":       {msg.SubscribeTooMany(en, 1), "Too many tries. Try again in 1 second."},
+		"SubscribeTooMany(10)":      {msg.SubscribeTooMany(en, 10), "Too many tries. Try again in 10 seconds."},
+		"SubscribeSentTitle":        {msg.SubscribeSentTitle(en), "Check your inbox"},
+		"SubscribeSentBody":         {msg.SubscribeSentBody(en, "Notes"), "If this address can subscribe to Notes, a link to confirm is on its way. Nothing is sent until you open it."},
+		"SubscribeBack":             {msg.SubscribeBack(en, "Notes"), "Back to Notes"},
+		"SubscriptionConfirmTitle":  {msg.SubscriptionConfirmTitle(en, "Notes"), "Subscribe to Notes?"},
+		"SubscriptionConfirmBody":   {msg.SubscriptionConfirmBody(en, "a@b.example"), "New posts will be emailed to a@b.example."},
+		"SubscriptionConfirmButton": {msg.SubscriptionConfirmButton(en), "Confirm subscription"},
+		"SubscriptionConfirmed":     {msg.SubscriptionConfirmed(en, "Notes"), "You're subscribed to Notes. Every email has a link to unsubscribe."},
+		"SubscribeAsMember":         {msg.SubscribeAsMember(en), "Subscribe with your account's address"},
+		"SubscribedAsMember":        {msg.SubscribedAsMember(en), "You're subscribed. Each new post will reach your account's email address."},
+		"SubscribeNeedsAddress":     {msg.SubscribeNeedsAddress(en), "To subscribe, add an email address to your account first."},
+		"SubscribeMemberFull":       {msg.SubscribeMemberFull(en), "This blog can't take more subscribers right now."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestSubscribersTextsApproved: the subscribers page and the unsubscribe
+// page, in the approved words.
+func TestSubscribersTextsApproved(t *testing.T) {
+	t.Parallel()
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"SubscribersTitle":      {msg.SubscribersTitle(en, "Notes"), "Subscribers of Notes"},
+		"SubscribersCount(0)":   {msg.SubscribersCount(en, 0), "0 confirmed subscribers"},
+		"SubscribersCount(1)":   {msg.SubscribersCount(en, 1), "1 confirmed subscriber"},
+		"SubscribersCount(101)": {msg.SubscribersCount(en, 101), "101 confirmed subscribers"},
+		"SubscribersEmpty":      {msg.SubscribersEmpty(en), "No one subscribes yet."},
+		"SubscriberColumn":      {msg.SubscriberColumn(en), "Subscriber"},
+		"SubscribersLink":       {msg.SubscribersLink(en), "Subscribers"},
+		"SubscriberSince":       {msg.SubscriberSince(en), "Subscribed"},
+		"SubscriberActions":     {msg.SubscriberActions(en), "Actions"},
+		"SubscriberRemove":      {msg.SubscriberRemove(en), "Remove"},
+		"SubscriberRemoveLabel": {msg.SubscriberRemoveLabel(en, "a@b.example"), "Remove a@b.example"},
+		"SubscriberRemoved":     {msg.SubscriberRemoved(en), "The subscriber is removed. They get no more posts."},
+		"SubscribersExport":     {msg.SubscribersExport(en), "Download as CSV"},
+		"SubscribersNewer":      {msg.SubscribersNewer(en), "Newer"},
+		"SubscribersOlder":      {msg.SubscribersOlder(en), "Older"},
+		"UnsubscribeTitle":      {msg.UnsubscribeTitle(en), "Unsubscribe"},
+		"UnsubscribeBody":       {msg.UnsubscribeBody(en), "Stop getting new posts by email?"},
+		"UnsubscribeButton":     {msg.UnsubscribeButton(en), "Unsubscribe"},
+		"Unsubscribed":          {msg.Unsubscribed(en), "You're unsubscribed. You will get no more posts from this blog."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestPostEmailTextsApproved: a post's email page and the reasons a
+// newsletter was not sent, in the approved words.
+func TestPostEmailTextsApproved(t *testing.T) {
+	t.Parallel()
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"PostEmailLink":          {msg.PostEmailLink(en), "Email"},
+		"PostEmailTitle":         {msg.PostEmailTitle(en, "Hello"), "Email: Hello"},
+		"PostEmailWaiting":       {msg.PostEmailWaiting(en, "10 Dec 2026, 09:40"), "Goes out to subscribers at 10 Dec 2026, 09:40."},
+		"PostEmailSending":       {msg.PostEmailSending(en, 3, 7), "Sending: 3 of 7."},
+		"PostEmailSent(0)":       {msg.PostEmailSent(en, 0), "Emailed to 0 subscribers."},
+		"PostEmailSent(1)":       {msg.PostEmailSent(en, 1), "Emailed to 1 subscriber."},
+		"PostEmailSent(101)":     {msg.PostEmailSent(en, 101), "Emailed to 101 subscribers."},
+		"PostEmailPartly":        {msg.PostEmailPartly(en, 5, 7, "Why."), "Partly emailed: 5 of 7. Why."},
+		"PostEmailNot":           {msg.PostEmailNot(en, "Why."), "Not emailed. Why."},
+		"PostEmailNotYet":        {msg.PostEmailNotYet(en), "Emailed to subscribers when it is first published."},
+		"PostEmailNever":         {msg.PostEmailNever(en), "Not emailed: it was published before this blog had a newsletter."},
+		"PostEmailSkip":          {msg.PostEmailSkip(en), "Don't email this post"},
+		"PostEmailSkipSave":      {msg.PostEmailSkipSave(en), "Save"},
+		"PostEmailTest":          {msg.PostEmailTest(en), "Send me a test"},
+		"PostEmailTestSent":      {msg.PostEmailTestSent(en, "a@b.example"), "A test is on its way to a@b.example."},
+		"PostEmailTestNoAddress": {msg.PostEmailTestNoAddress(en), "Add an email address to your account to send yourself a test."},
+		"PostEmailTestTooMany":   {msg.PostEmailTestTooMany(en), "You have sent 5 tests this hour. Try again later."},
+		"DropMailOff":            {msg.DropMailOff(en), "Mail was off when it was due."},
+		"DropSiteOff":            {msg.DropSiteOff(en), "Email subscriptions were off on this site when it was due."},
+		"DropBlogOff":            {msg.DropBlogOff(en), "The newsletter was off when it was due."},
+		"DropNotPublic":          {msg.DropNotPublic(en), "The post or the blog was not public when it was due."},
+		"DropWriterOff":          {msg.DropWriterOff(en), "Your account was turned off when it was due."},
+		"DropSkipped":            {msg.DropSkipped(en), "You chose not to email it."},
+		"DropRelayFailing":       {msg.DropRelayFailing(en), "The mail server kept failing for a day, so the rest was not sent."},
+		"DropNoSMTPUTF8(1)":      {msg.DropNoSMTPUTF8(en, 1), "The mail server can't take addresses with letters outside English, so 1 subscriber got nothing."},
+		"DropNoSMTPUTF8(2)":      {msg.DropNoSMTPUTF8(en, 2), "The mail server can't take addresses with letters outside English, so 2 subscribers got nothing."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

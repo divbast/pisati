@@ -53,6 +53,9 @@ var siteTables = map[string]string{
 	"remote_actors":       "the accounts of other servers the site has heard of, which no account owns: a deletion takes those only its rows named",
 	"remote_hosts":        "what is known of the servers the site sends to",
 	"local_actors":        "the accounts that sign: a deleted blog's that has signed keeps its row, with the blog gone, for its address",
+	"mail_key":            "the key mail's lookups and unsubscribe links are made under",
+	"mail_windows":        "the windows that limit mail to one address, account or name, each under a keyed hash",
+	"admin_messages":      "the text of the site's admin messages to every account",
 }
 
 // isIndexTable reports whether name is a full-text index over
@@ -283,6 +286,22 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 		SELECT l.id, 'create', p.id, 0, ? FROM posts AS p, local_actors AS l WHERE p.public_id = ? AND l.public_id = ?`, now, post, blog)
 	p.exec(`INSERT INTO outbox_inboxes (outbox_id, inbox, host)
 		SELECT o.id, 'https://far.example/inbox', 'far.example' FROM outbox AS o, posts AS p WHERE o.post_id = p.id AND p.public_id = ?`, post)
+	p.exec(`INSERT INTO account_addresses (user_id, address, lookup, confirmed_at) VALUES (?, x'01', ?, ?)`,
+		a.ID, hash("address"), now)
+	p.exec(`INSERT INTO address_changes (public_id, user_id, kind, new_address, new_lookup, old_address, confirm_token,
+		created_at, confirm_by, report_by) VALUES (?, ?, 'change', x'02', ?, x'01', ?, ?, ?, ?)`,
+		public(), a.ID, hash("new address"), hash("confirm"), now, later, later)
+	p.exec(`INSERT INTO reset_tokens (user_id, token, made_at, expires_at) VALUES (?, ?, ?, ?)`, a.ID, hash("reset"), now, later)
+	p.exec(`INSERT INTO subscribers (public_id, blog_id, address, lookup, created_at, confirmed_at, nonce)
+		SELECT ?, id, x'03', ?, ?, ?, zeroblob(16) FROM blogs WHERE public_id = ?`, public(), hash("subscriber"), now, now, blog)
+	p.exec(`INSERT INTO blog_reply_to (blog_id, address, confirmed_at) SELECT id, x'04', ? FROM blogs WHERE public_id = ?`, now, blog)
+	p.exec(`INSERT INTO mailings (public_id, kind, post_id, blog_id, due_at, cutoff_at)
+		SELECT ?, 'newsletter', id, blog_id, ?, ? FROM posts WHERE public_id = ?`, public(), now, later, post)
+	p.exec(`INSERT INTO mailing_recipients (mailing_id, chunk, subscriber_id)
+		SELECT m.id, 0, s.id FROM mailings AS m, subscribers AS s, posts AS p
+		WHERE m.post_id = p.id AND s.blog_id = p.blog_id AND p.public_id = ?`, post)
+	p.exec(`INSERT INTO mail_outbox (kind, user_id, created_at, cutoff_at, next_at) VALUES ('new-browser', ?, ?, ?, ?)`,
+		a.ID, now, later, later)
 	deleted := "d" + blog[:12]
 	p.exec(`INSERT INTO username_tombstones (username) VALUES (?)`, deleted)
 	p.exec(`INSERT INTO blog_tombstones (user_id, name) VALUES (?, ?)`, a.ID, deleted)

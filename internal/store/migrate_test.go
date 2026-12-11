@@ -30,7 +30,7 @@ import (
 )
 
 // newestVersion is the version of Pisati's newest migration.
-const newestVersion store.SchemaVersion = 5
+const newestVersion store.SchemaVersion = 6
 
 // newestJobsVersion is the version of the newest of River's migrations,
 // which make the job tables: River v0.51.2's.
@@ -288,6 +288,44 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"outbox_inboxes":               "strict table",
 		"outbox_inboxes_by_outbox":     "index",
 		"outbox_inboxes_by_host":       "index",
+		// Stage 5's: mail.
+		"mail_key":                          "strict table",
+		"account_addresses":                 "strict table",
+		"address_changes":                   "strict table",
+		"address_changes_one_pending":       "index",
+		"address_changes_by_user":           "index",
+		"address_changes_by_report":         "index",
+		"reset_tokens":                      "strict table",
+		"reset_tokens_by_expiry":            "index",
+		"subscribers":                       "strict table",
+		"subscribers_by_blog":               "index",
+		"subscribers_by_expiry":             "index",
+		"subscribers_one_member":            "index",
+		"subscribers_by_user":               "index",
+		"blog_reply_to":                     "strict table",
+		"blog_reply_to_by_expiry":           "index",
+		"mail_windows":                      "strict table",
+		"mail_windows_by_last":              "index",
+		"admin_messages":                    "strict table",
+		"mailings":                          "strict table",
+		"mailings_by_blog":                  "index",
+		"mailings_by_message":               "index",
+		"mailings_open":                     "index",
+		"mailing_recipients":                "strict table",
+		"mailing_recipients_one_subscriber": "index",
+		"mailing_recipients_one_account":    "index",
+		"mailing_recipients_by_chunk":       "index",
+		"mailing_recipients_by_subscriber":  "index",
+		"mailing_recipients_by_user":        "index",
+		"mail_outbox":                       "strict table",
+		"mail_outbox_by_next":               "index",
+		"mail_outbox_by_cutoff":             "index",
+		"mail_outbox_by_user":               "index",
+		"mail_outbox_by_change":             "index",
+		"mail_outbox_by_subscriber":         "index",
+		"mail_outbox_by_blog":               "index",
+		"mail_outbox_by_post":               "index",
+		"mail_outbox_by_notice":             "index",
 	}
 	if got := tables(t, s); !maps.Equal(got, want) {
 		t.Errorf("schema = %v, want %v", got, want)

@@ -188,3 +188,108 @@ func TestCSSRefusesAChangedStyle(t *testing.T) {
 		t.Errorf("CSS with no dark text colour: %v, want ErrNoTextColour", err)
 	}
 }
+
+// reMailRule is one rule of a mail stylesheet: its selector, its class
+// and its declarations, one to a line.
+var reMailRule = regexp.MustCompile(`(?m)^(\.chroma(?: \.([a-z0-9]+))?) \{\n((?:  [^\n]*\n)*)\}\n`)
+
+// mailRules returns each rule of the mail stylesheet css by its selector,
+// as its declarations by property, failing the test on anything but
+// comments and rules, or a rule twice.
+func mailRules(t *testing.T, name, css string) map[string]map[string]string {
+	t.Helper()
+	rules := map[string]map[string]string{}
+	rest := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(css, "")
+	for _, m := range reMailRule.FindAllStringSubmatch(rest, -1) {
+		if rules[m[1]] != nil {
+			t.Errorf("%s has two rules for %s", name, m[1])
+		}
+		rules[m[1]] = map[string]string{}
+		for line := range strings.Lines(m[3]) {
+			d, ok := strings.CutSuffix(strings.TrimSpace(line), ";")
+			property, value, found := strings.Cut(d, ": ")
+			if !ok || !found || !slices.Contains(declared, property) {
+				t.Errorf("%s: %s holds %q, not a declaration of %v", name, m[1], line, declared)
+				continue
+			}
+			rules[m[1]][property] = value
+		}
+	}
+	if left := strings.TrimSpace(reMailRule.ReplaceAllString(rest, "")); left != "" {
+		t.Errorf("%s holds %q, neither a comment nor a rule", name, left)
+	}
+	return rules
+}
+
+// TestGenerateMailCSS: the mail's stylesheets of highlighted code hold
+// the same rules as the page's, with each colour as the sRGB hex the
+// style gives: the light one each class's colours, background and
+// weight, slant or underline, for a mail client to inline, and the dark
+// one each class's dark colours alone, for a mail client that asks for
+// the dark scheme.
+func TestGenerateMailCSS(t *testing.T) {
+	light, dark := style(t, chromagen.LightStyle), style(t, chromagen.DarkStyle)
+	lightCSS, darkCSS, err := chromagen.MailCSS(light, dark)
+	if err != nil {
+		t.Fatalf("MailCSS: %v", err)
+	}
+	genLight, genDark, err := chromagen.GenerateMail()
+	if err != nil || !bytes.Equal(lightCSS, genLight) || !bytes.Equal(darkCSS, genDark) {
+		t.Fatalf("GenerateMail does not write the stylesheets of github and github-dark: %v", err)
+	}
+	page, err := chromagen.CSS(light, dark)
+	if err != nil {
+		t.Fatalf("CSS: %v", err)
+	}
+	var pageSelectors []string
+	for _, m := range reRule.FindAllStringSubmatch(string(page), -1) {
+		pageSelectors = append(pageSelectors, m[1])
+	}
+	lightRules, darkRules := mailRules(t, "light", string(lightCSS)), mailRules(t, "dark", string(darkCSS))
+	if got := slices.Sorted(maps.Keys(lightRules)); !slices.Equal(got, slices.Sorted(slices.Values(pageSelectors))) {
+		t.Errorf("the light mail stylesheet has rules for\n%v\nwant the page's\n%v", got, pageSelectors)
+	}
+	for selector, decls := range darkRules {
+		for property, value := range decls {
+			if !strings.HasSuffix(property, "color") {
+				t.Errorf("the dark mail stylesheet sets %s on %s, not a colour", property, selector)
+			}
+			v, ok := strings.CutSuffix(value, " !important")
+			if !ok {
+				t.Errorf("the dark mail stylesheet's %s on %s is %q, not !important", property, selector, value)
+			}
+			decls[property] = v
+		}
+		if lightRules[selector] == nil {
+			t.Errorf("the dark mail stylesheet has a rule for %s, which the light one lacks", selector)
+		}
+	}
+	for _, css := range [][]byte{lightCSS, darkCSS} {
+		if strings.Contains(string(css), "oklch(") || regexp.MustCompile(`(?m)^\s*@`).Match(css) {
+			t.Errorf("a mail stylesheet holds oklch() or an at-rule:\n%s", css)
+		}
+	}
+	for _, c := range []struct {
+		rules             map[string]map[string]string
+		selector, p, want string
+	}{
+		{lightRules, ".chroma", "color", chromagen.LightText},
+		{lightRules, ".chroma", "background-color", "#f7f7f7"},
+		{darkRules, ".chroma", "color", "#e6edf3"},
+		{darkRules, ".chroma", "background-color", "#0d1117"},
+		{lightRules, ".chroma .k", "color", light.Get(chroma.Keyword).Colour.String()},
+		{darkRules, ".chroma .k", "color", dark.Get(chroma.Keyword).Colour.String()},
+		{lightRules, ".chroma .ne", "color", chromagen.LightText},
+		{darkRules, ".chroma .ne", "color", "#f0883e"},
+		{lightRules, ".chroma .bp", "color", "#69727c"},
+		{lightRules, ".chroma .err", "background-color", "#82071e"},
+		{lightRules, ".chroma .gs", "font-weight", "bold"},
+	} {
+		if got := c.rules[c.selector][c.p]; got != c.want {
+			t.Errorf("%s's %s is %q, want %q", c.selector, c.p, got, c.want)
+		}
+	}
+	if _, ok := darkRules[".chroma .gs"]["font-weight"]; ok {
+		t.Error("the dark mail stylesheet sets a weight, which the light one already gives both schemes")
+	}
+}

@@ -37,6 +37,13 @@ func TestNoQueryScans(t *testing.T) {
 	for _, file := range files {
 		all[file] = queriesIn(t, file)
 	}
+	// Mail's queries, every one of which later work names, are planned
+	// here with the rest.
+	for _, file := range []string{"mail.sql", "subscribers.sql", "mailings.sql", "addresses.sql"} {
+		if _, ok := all[file]; !ok {
+			t.Errorf("no query file %s", file)
+		}
+	}
 	for file, queries := range all {
 		if len(queries) == 0 {
 			t.Errorf("%s holds no query", file)
@@ -125,6 +132,9 @@ var scansAllowed = map[string][]string{
 	// The names whose last failure is oldest are dropped first: the scan
 	// reads the time index from its oldest end, and stops at the LIMIT.
 	"DropOldestNames": {"SCAN old USING COVERING INDEX name_failures_by_time"},
+	// The earliest message waiting to be sent: the scan reads the time
+	// index from its earliest end, and stops at the LIMIT of 1.
+	"NextMailOutbox": {"SCAN mail_outbox USING COVERING INDEX mail_outbox_by_next"},
 	// The embed-host list is read whole, for it is the whole table, of
 	// at most 50 rows: the key's order is the list's.
 	"EmbedHosts": {"SCAN embed_hosts"},

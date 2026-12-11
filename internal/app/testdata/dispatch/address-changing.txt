@@ -1,0 +1,19 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Pisati: your email address is changing
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+Someone asked to change the email address of ana away from this 
+address, at 10 December 2026, 09:29 (UTC). Nothing else is needed from 
+you if it was you.
+
+If it wasn't you, report it within 7 days. We will undo the change, 
+sign every session out and tell the site's admins:
+
+https://blog.example/_/email-report/TOKEN
+
+-- 
+Pisati
+https://blog.example

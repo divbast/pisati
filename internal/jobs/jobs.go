@@ -50,6 +50,16 @@ var ErrInvalid = errors.New("invalid")
 // back a job of the default queue, such as a scheduled post's.
 const QueueDeliveries = "deliveries"
 
+// QueueMail is the queue of the job that sends account and blog mail,
+// one message at a time, on workers of its own (Options.MailWorkers), so
+// that a long newsletter never holds a worker an account message needs.
+const QueueMail = "mail"
+
+// QueueBulk is the queue of the jobs that send mail to many, a chunk at a
+// time, and take a newsletter's snapshot, on workers of their own
+// (Options.BulkWorkers).
+const QueueBulk = "bulk-mail"
+
 // Options are how a Client runs its jobs, each mapped onto River's
 // configuration. New refuses Options with any field outside its range,
 // the zero Options included. DefaultOptions returns the values Pisati
@@ -61,6 +71,12 @@ type Options struct {
 	// DeliveryWorkers is how many jobs of QueueDeliveries run at once,
 	// beside Workers: the MaxWorkers of that queue. 1 to 10,000.
 	DeliveryWorkers int
+	// MailWorkers is how many jobs of QueueMail run at once: the
+	// MaxWorkers of that queue. 1 to 10,000.
+	MailWorkers int
+	// BulkWorkers is how many jobs of QueueBulk run at once: the
+	// MaxWorkers of that queue. 1 to 10,000.
+	BulkWorkers int
 	// JobTimeout is how long one try may run, after which its context
 	// ends with context.DeadlineExceeded, and the try counts as failed.
 	// Positive.
@@ -102,8 +118,13 @@ type Options struct {
 	KeepDone, KeepDead time.Duration
 }
 
-// DefaultOptions returns the Options Pisati runs with: 4 workers and 8
-// more for the deliveries queue, a 5 min
+// DefaultJobTimeout is the time limit on each try that DefaultOptions
+// gives, which the mail jobs' budgets are set against.
+const DefaultJobTimeout = 5 * time.Minute
+
+// DefaultOptions returns the Options Pisati runs with: 4 workers, 8
+// more for the deliveries queue, 1 for the mail queue and 2 for the bulk
+// mail queue, a 5 min
 // time limit on each try, a try given back 6 min after it began, a
 // backoff of 30 s doubling to 6 h with ±20% jitter, 12 attempts, a poll
 // every second, an 8 s drain whose last second is kept for recording
@@ -112,7 +133,9 @@ func DefaultOptions() Options {
 	return Options{
 		Workers:         4,
 		DeliveryWorkers: 8,
-		JobTimeout:      5 * time.Minute,
+		MailWorkers:     1,
+		BulkWorkers:     2,
+		JobTimeout:      DefaultJobTimeout,
 		RescueAfter:     6 * time.Minute,
 		BackoffBase:     30 * time.Second,
 		BackoffCap:      6 * time.Hour,
@@ -132,9 +155,18 @@ func (o Options) problems() []error {
 	if o.Workers < 1 || o.Workers > river.QueueNumWorkersMax {
 		errs = append(errs, badOptions("Workers is %d, but it must be from 1 to %d", o.Workers, river.QueueNumWorkersMax))
 	}
-	if o.DeliveryWorkers < 1 || o.DeliveryWorkers > river.QueueNumWorkersMax {
-		errs = append(errs, badOptions("DeliveryWorkers is %d, but it must be from 1 to %d", o.DeliveryWorkers,
-			river.QueueNumWorkersMax))
+	for _, w := range []struct {
+		name  string
+		value int
+	}{
+		{"DeliveryWorkers", o.DeliveryWorkers},
+		{"MailWorkers", o.MailWorkers},
+		{"BulkWorkers", o.BulkWorkers},
+	} {
+		if w.value < 1 || w.value > river.QueueNumWorkersMax {
+			errs = append(errs, badOptions("%s is %d, but it must be from 1 to %d", w.name, w.value,
+				river.QueueNumWorkersMax))
+		}
 	}
 	if o.MaxAttempts < 1 {
 		errs = append(errs, badOptions("MaxAttempts is %d, but it must be at least 1", o.MaxAttempts))
@@ -272,6 +304,8 @@ func New(d Deps) (*Client, error) {
 		Queues: map[string]river.QueueConfig{
 			river.QueueDefault: {MaxWorkers: o.Workers},
 			QueueDeliveries:    {MaxWorkers: o.DeliveryWorkers},
+			QueueMail:          {MaxWorkers: o.MailWorkers},
+			QueueBulk:          {MaxWorkers: o.BulkWorkers},
 		},
 		// River's reindexer runs at midnight UTC, and its own list of
 		// indexes names three that its SQLite schema does not have, for
@@ -369,6 +403,11 @@ func insertTx(ctx context.Context, rc *river.Client[*sql.Tx], tx *sql.Tx, args r
 		return false, explain.New(ErrInvalid, "jobs.Client.InsertTx was given no transaction for a %s job, which is a "+
 			"bug in Pisati", args.Kind())
 	}
+	if _, soonest := args.(RunsSoonest); soonest && opts == nil {
+		if err := dropLaterWith(ctx, tx, args); err != nil {
+			return false, err
+		}
+	}
 	if _, once := args.(WaitingOnce); once {
 		waiting, err := waitingWith(ctx, tx, args)
 		if err != nil {
@@ -400,6 +439,36 @@ type WaitingOnce interface {
 	river.JobArgs
 	// WaitingOnce marks the type; it does nothing.
 	WaitingOnce()
+}
+
+// RunsSoonest marks WaitingOnce job arguments for which an insert that
+// asks for a run now, through InsertTx, is never skipped for a job of
+// them that waits for a later time, scheduled or waiting to be tried
+// again after a failed try: that job is deleted, and the new one queued
+// due now. So a job that queues itself again for later, as one that
+// retries its work at a set time does, or one whose tries failed, as one
+// left from a start without its worker does, never holds back work that
+// is due now. A job due now already still skips the insert, as with
+// WaitingOnce, and InsertTxAt skips it for any job that waits.
+type RunsSoonest interface {
+	WaitingOnce
+	// RunsSoonest marks the type; it does nothing.
+	RunsSoonest()
+}
+
+// dropLaterWith deletes, in tx, the jobs of args' kind and arguments
+// that River holds for a later time: scheduled, or retryable after a
+// failed try. None of them runs.
+func dropLaterWith(ctx context.Context, tx *sql.Tx, args river.JobArgs) error {
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return explain.Wrap(err, "Pisati cannot write the arguments of a %s job as JSON", args.Kind())
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM river_job WHERE kind = ? AND state IN ('scheduled', 'retryable')
+		AND json(args) = json(?)`, args.Kind(), string(encoded)); err != nil {
+		return explain.Wrap(err, "Pisati cannot bring a %s job forward", args.Kind())
+	}
+	return nil
 }
 
 // waitingWith reports whether a job of args' kind and arguments waits in

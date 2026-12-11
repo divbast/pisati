@@ -1,0 +1,14 @@
+Your account ana was signed in to from a browser we had not seen before:
+
+Firefox on Linux, at 26 November 2026, 14:05 (UTC).
+
+If this was you, there is nothing to do. If not, sign out everywhere 
+and change your password:
+https://riverside.example/account
+
+Your security log:
+https://riverside.example/account
+
+-- 
+Riverside
+https://riverside.example

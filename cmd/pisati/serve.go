@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -106,7 +107,11 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 	// wrong with both.
 	token, tokenErr := loadSetupToken(ctx, cfg.Setup.Token, creds, log)
 	secret, secretErr := loadClientSecret(ctx, cfg.OIDC.ClientSecret, creds, log)
-	if err := errors.Join(tokenErr, secretErr); err != nil {
+	// The mail relay's password and the roots its certificate may chain to
+	// are read there too, the zero Secret with mail off.
+	relayPassword, passwordErr := loadSMTPPassword(ctx, cfg.SMTP.Password, creds, log)
+	roots, rootsErr := loadRelayRoots(ctx, cfg.SMTP.CAFile)
+	if err := errors.Join(tokenErr, secretErr, passwordErr, rootsErr); err != nil {
 		return ignoreStop(ctx, err)
 	}
 
@@ -121,7 +126,7 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 			log.InfoContext(ctx, "stopped")
 		}
 	}()
-	r, err = start(ctx, h, cfg, creds, secrets{token: token, client: secret}, st, log, l)
+	r, err = start(ctx, h, cfg, creds, secrets{token: token, client: secret, relayPassword: relayPassword, relayRoots: roots}, st, log, l)
 	if err != nil {
 		return ignoreStop(ctx, err)
 	}
@@ -409,10 +414,14 @@ type running struct {
 
 // secrets are the secrets serve reads before it touches the state
 // directory: the setup token, the zero SetupToken for none, and the OIDC
-// provider's client secret, the zero Secret for no provider.
+// provider's client secret, the zero Secret for no provider; and the mail
+// relay's password, the zero Secret with mail off, with the roots its
+// certificate may chain to: the system's, and those of smtp.ca_file.
 type secrets struct {
-	token  auth.SetupToken
-	client config.Secret
+	token         auth.SetupToken
+	client        config.Secret
+	relayPassword config.Secret
+	relayRoots    *x509.CertPool
 }
 
 // start makes everything serve runs, in the database st has open: the
@@ -465,9 +474,25 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		return nil, err
 	}
 	hasher, unlocks, reading, fed := snd.hasher, snd.unlocks, snd.reading, snd.fed
-	queue, err := newJobs(st.db, keyring, renderer, cfg.Server.BaseURL, h, log, snd.register)
+	sendMail, err := newServeMail(ctx, cfg, given, st.db, keyring, h, log)
 	if err != nil {
 		return nil, err
+	}
+	queue, err := newJobs(st.db, keyring, renderer, cfg.Server.BaseURL, sendMail.opts.On, h, log, sendMail.and(snd.register))
+	if err != nil {
+		return nil, err
+	}
+	mailQueue, err := app.NewMailQueue(app.MailQueueDeps{
+		On: sendMail.opts.On, Store: st.db, Jobs: queue, Clock: h.Clock, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// What waits in the outbox from before this start is sent at once.
+	if sendMail.opts.On {
+		if err := app.QueueMailDispatch(ctx, st.db, queue); err != nil {
+			return nil, err
+		}
 	}
 	// A change of the site's mode changes every actor's addresses, which
 	// their followers' servers are told once.
@@ -493,6 +518,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
 		Store: st.db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg),
+		Mail: mailQueue,
 	})
 	if err != nil {
 		return nil, err
@@ -503,7 +529,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: cfg.OIDC,
-		Ways: ways, Jobs: queue, Core: core, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL,
+		Ways: ways, Jobs: queue, Core: core, Keyring: keyring, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL,
 	})
 	if err != nil {
 		return nil, err
@@ -621,7 +647,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	posts, err := app.NewPosts(app.PostsDeps{
 		Store: st.db, Renderer: renderer, Blogs: blogs, Shares: shares, Jobs: queue, Clock: h.Clock, Rand: h.Rand,
-		Base: cfg.Server.BaseURL,
+		Base: cfg.Server.BaseURL, MailOn: sendMail.opts.On,
 	})
 	if err != nil {
 		return nil, err
@@ -631,6 +657,13 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		return nil, err
 	}
 	search, err := app.NewSearch(app.SearchDeps{Reading: reading, Mode: cfg.Site.Mode})
+	if err != nil {
+		return nil, err
+	}
+	mailUC, err := newMailUses(ctx, mailDeps{
+		opts: sendMail.opts, db: st.db, keyring: keyring, sessions: sessions, credentials: credentials, signIn: signIn,
+		passkeys: passkeys, securityLog: securityLog, hasher: hasher, queue: mailQueue,
+	}, h, log)
 	if err != nil {
 		return nil, err
 	}
@@ -693,6 +726,13 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		{What: "remote accounts unused for 30 days", Run: fed.SweepUnusedAccounts},
 		{What: "keys of departed blogs with nothing left to send", Run: fed.SweepDepartedKeys},
 	}
+	mailSweeps, err := app.NewMailSweeps(app.MailSweepsDeps{
+		On: sendMail.opts.On, Store: st.db, Jobs: queue, Clock: h.Clock, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sweeps = append(sweeps, mailSweeps.Sweeps()...)
 	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
 		return nil, err
 	}
@@ -736,7 +776,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
 		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
 		reading: reading, reader: reader, feeds: feeds, sitemaps: sitemaps, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
-		search: search, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
+		search: search, addresses: mailUC.addresses, resets: mailUC.resets, news: mailUC.news, postEmail: mailUC.postEmail, replyTo: mailUC.replyTo, subs: mailUC.subs, owner: mailUC.owner, unsub: mailUC.unsub, mail: sendMail.opts.On, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
 	}, log)
 	if err != nil {
 		return nil, err
@@ -860,6 +900,18 @@ type accountUseCases struct {
 	sitemaps    *app.Sitemaps
 	unlocks     *app.Unlocks
 	search      *app.Search
+	// addresses keeps each account's email address, resets resets a
+	// password by a mailed link, and mail is whether the site sends mail,
+	// as both were made with.
+	addresses *app.Addresses
+	resets    *app.Resets
+	news      *app.Newsletter
+	postEmail *app.PostEmail
+	replyTo   *app.ReplyTo
+	subs      *app.Subscriptions
+	owner     *app.Subscribers
+	unsub     *app.Unsubscribe
+	mail      bool
 	// mode is the site's mode, and started when Pisati started.
 	mode    coresite.Mode
 	started time.Time
@@ -958,7 +1010,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
-		Search: uc.search,
+		Search: uc.search, Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, PostEmail: uc.postEmail, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,
 	})
 	if err != nil {
 		return nil, err
@@ -975,9 +1027,11 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		tel.HTTP(h.Clock, cfg.Server.TrustedProxies),
 		httpx.AccessLog(log, h.Clock, tokens),
 		httpx.SecurityHeaders(base, cfg.Server.HSTS, cfg.Dev),
-		// Other servers post to the inboxes with neither Sec-Fetch-Site nor
-		// Origin, and the federation's routes have limiters of their own.
-		httpx.CrossOrigin(base, site, web.ServerPost),
+		// Other servers post to the inboxes, and mail clients' servers to an
+		// unsubscribe link (RFC 8058), with neither Sec-Fetch-Site nor
+		// Origin. The federation's routes have limiters of their own; the
+		// unsubscribe link keeps the page limiter.
+		httpx.CrossOrigin(base, site, web.HeaderlessPost),
 		pages.MiddlewareSkipping(clientIP, site, web.FederationRoute),
 		web.SessionMiddleware(uc.sessions, uc.badCookies, log),
 	), nil
@@ -985,7 +1039,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 
 // accountLimiters returns the site's own limiters, each made with its
 // presets, reading the time from clock: the sign-in's of its 5 minutes'
-// and its day's; the invites form's, of the new-account limiter's values,
+// and its day's; the reset form's; the invites form's, of the new-account limiter's values,
 // its own; the previews', the share links', the pad's saves', the
 // tries at a password blog's password and the searches'; and the
 // federation's: the inboxes', by address and by the signing server's
@@ -1000,6 +1054,10 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 		return web.Limiters{}, err
 	}
 	setup, err := httpx.NewLimiter(httpx.SetupLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
+	reset, err := httpx.NewLimiter(httpx.ResetLimiterOptions(), clock)
 	if err != nil {
 		return web.Limiters{}, err
 	}
@@ -1049,10 +1107,15 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	if err != nil {
 		return web.Limiters{}, err
 	}
+	subscribe, err := httpx.NewLimiter(httpx.SubscribeLimiterOptions(), clock)
+	if err != nil {
+		return web.Limiters{}, err
+	}
 	return web.Limiters{
-		SignIn: signIn, NewAccount: newAccount, Setup: setup, Invites: invites, Preview: preview, Share: share,
+		SignIn: signIn, NewAccount: newAccount, Setup: setup, Reset: reset, Invites: invites, Preview: preview, Share: share,
 		Autosave: autosave, Unlock: unlock, Search: search,
 		Inbox: inbox, InboxHost: inboxHost, Documents: documents, WebFinger: finger, Follow: follow,
+		Subscribe: subscribe,
 	}, nil
 }
 

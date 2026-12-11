@@ -42,6 +42,7 @@ type exportedDoc struct {
 	Invites           []exportedInvite   `json:"invites"`
 	Sessions          []exportedSession  `json:"sessions"`
 	SecurityLog       []exportedLogEntry `json:"security_log"`
+	Email             *exportedEmail     `json:"email"`
 	SecurityLogIntact bool               `json:"security_log_intact"`
 }
 

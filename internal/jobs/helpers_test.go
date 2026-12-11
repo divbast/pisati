@@ -81,6 +81,17 @@ func (deliveryArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: jobs.QueueDeliveries}
 }
 
+// queuedArgs are the arguments of test.queued, a job of the queue Q.
+type queuedArgs struct {
+	Q string `json:"q"`
+}
+
+func (queuedArgs) Kind() string { return "test.queued" }
+
+func (a queuedArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: a.Q}
+}
+
 // unregisteredArgs are a kind of job no worker runs.
 type unregisteredArgs struct{}
 
@@ -106,13 +117,17 @@ type registry struct {
 	do       work[testArgs]
 	once     work[onceArgs]
 	delivery work[deliveryArgs]
+	queued   work[queuedArgs]
 }
 
 // workers returns r as River's registry of workers.
 func (r registry) workers(t *testing.T) *river.Workers {
 	t.Helper()
 	ws := river.NewWorkers()
-	do, once, delivery := r.do, r.once, r.delivery
+	do, once, delivery, queued := r.do, r.once, r.delivery, r.queued
+	if queued == nil {
+		queued = func(context.Context, *river.Job[queuedArgs]) error { return nil }
+	}
 	if delivery == nil {
 		delivery = func(context.Context, *river.Job[deliveryArgs]) error { return nil }
 	}
@@ -126,6 +141,7 @@ func (r registry) workers(t *testing.T) *river.Workers {
 		river.AddWorkerSafely(ws, &worker[testArgs]{work: do}),
 		river.AddWorkerSafely(ws, &worker[onceArgs]{work: once}),
 		river.AddWorkerSafely(ws, &worker[deliveryArgs]{work: delivery}),
+		river.AddWorkerSafely(ws, &worker[queuedArgs]{work: queued}),
 	); err != nil {
 		t.Fatal(err)
 	}

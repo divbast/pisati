@@ -59,7 +59,7 @@ func TestHelp(t *testing.T) {
 			"user role <username> <role>", "user disable <username>", "user enable <username>",
 			"user transfer-owner <username>", "user sign-out [<username>]", "--all", "user delete <username>", "invite create", "invite list",
 			"invite revoke <id>", "signup list", "signup approve <username>", "signup decline <username>", "settings show",
-			"settings set <name> <value>", "health", "version",
+			"settings set <name> <value>", "mail test <address>", "health", "version",
 		} {
 			if !strings.Contains(r.stdout, want) {
 				t.Errorf("pisati %q: the help does not name %q:\n%s", args, want, r.stdout)

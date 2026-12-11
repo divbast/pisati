@@ -17,7 +17,8 @@ import "github.com/divbast/pisati/internal/web/msg"
 // and password that do not match are said first in the form, both fields
 // marked invalid and described by it, and anything else first on the
 // page. Below the
-// form, while the site has an OIDC provider, its button; and, while
+// form, while the site sends mail, a link to the page that asks for a
+// password reset link; while the site has an OIDC provider, its button; and, while
 // anyone may sign up or apply, a link to the sign-up page. While the
 // operator has turned password sign-in off, the page has neither the
 // password's form nor its heading.
@@ -77,6 +78,9 @@ templ signInForm(l msg.Lang, v signInView) {
 			</div>
 			<button type="submit">{ msg.SignInButton(l) }</button>
 		</form>
+		if v.forgot {
+			<p><a href={ templ.SafeURL(resetPath) }>{ msg.ForgotLink(l) }</a></p>
+		}
 	}
 	if v.provider != "" {
 		@providerButton(templ.SafeURL(oidcStartPath), v.next, "", "", msg.ProviderSignInButton(l, v.provider))

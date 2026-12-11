@@ -1,0 +1,5 @@
+<p onclick="alert(1)" style="color: red">Styled <a href="javascript:alert(1)">a script link</a>, <a href=" JaVaScRiPt:alert(2)">another</a>, <a href="data:text/html,x">data</a> and <img src="https://e.org/i.png" onerror="alert(3)" srcset="https://e.org/i2.png 2x"/>.</p>
+<script>alert(4)</script><style>p { color: red }</style><noscript><p>no script</p></noscript>
+<svg><script>alert(5)</script><a href="javascript:alert(6)">svg link</a></svg>
+<template><p>template</p></template><meta http-equiv="refresh" content="0;url=javascript:alert(7)"/><link rel="stylesheet" href="https://e.org/s.css"/><base href="https://evil.example/"/>
+<p><button formaction="javascript:alert(8)">button</button></p>

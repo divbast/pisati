@@ -1801,3 +1801,694 @@ func BoostsCount(l Lang, n int) string { return l.text().boostsCount(n, l.form(n
 // FollowContinue is the link to the reader's own server, where they
 // confirm the follow.
 func FollowContinue(l Lang) string { return l.text().followContinue() }
+
+// MailRelayTestSubject is the subject of the message pisati mail test
+// sends.
+func MailRelayTestSubject(l Lang) string { return l.text().mailRelayTestSubject() }
+
+// MailRelayTestBody is the text of the message pisati mail test sends,
+// naming site, the site whose relay it checks.
+func MailRelayTestBody(l Lang, site string) string { return l.text().mailRelayTestBody(site) }
+
+// Dir returns the direction l is written in, as a page's dir attribute
+// takes it: ltr for English.
+func (l Lang) Dir() string { return l.text().dir() }
+
+// The mail Pisati sends. Each account message's subject starts with the
+// site's name; its text names a moment as MailTime writes it, in UTC,
+// whatever time zone it is given in, and ends with MailSignature, which
+// the caller adds.
+
+// MailMethodChangedSubject is the subject of the message that tells an
+// account a sign-in method changed, on the site named site.
+func MailMethodChangedSubject(l Lang, site string) string {
+	return l.text().mailMethodChangedSubject(site)
+}
+
+// MailMethodChangedBody is the text of that message: the account
+// username's sign-in method changed at at, and the security page under
+// base, the site's address, to check.
+func MailMethodChangedBody(l Lang, username string, at time.Time, base string) string {
+	return l.text().mailMethodChangedBody(username, at, base)
+}
+
+// MailRecoveryUsedSubject is the subject of the message that tells an
+// account a recovery code was used.
+func MailRecoveryUsedSubject(l Lang, site string) string {
+	return l.text().mailRecoveryUsedSubject(site)
+}
+
+// MailRecoveryUsedBody is the text of that message: username signed in
+// with a recovery code at at, and has left codes left, in the plural form
+// left takes in l.
+func MailRecoveryUsedBody(l Lang, username string, at time.Time, left int, base string) string {
+	return l.text().mailRecoveryUsedBody(username, at, left, l.form(left), base)
+}
+
+// MailSecondStepFailedSubject is the subject of the message that tells an
+// account someone typed its password but not its second step.
+func MailSecondStepFailedSubject(l Lang, site string) string {
+	return l.text().mailSecondStepFailedSubject(site)
+}
+
+// MailSecondStepFailedBody is the text of that message: when, and from
+// which browser and system, as BrowserName and SystemName name them.
+func MailSecondStepFailedBody(l Lang, username string, at time.Time, browser, system, base string) string {
+	return l.text().mailSecondStepFailedBody(username, at, browser, system, base)
+}
+
+// MailNewBrowserSubject is the subject of the message that tells an
+// account it was signed in to from a browser not seen before, named by
+// browser and system.
+func MailNewBrowserSubject(l Lang, site, browser, system string) string {
+	return l.text().mailNewBrowserSubject(site, browser, system)
+}
+
+// MailNewBrowserBody is the text of that message.
+func MailNewBrowserBody(l Lang, username, browser, system string, at time.Time, base string) string {
+	return l.text().mailNewBrowserBody(username, browser, system, at, base)
+}
+
+// MailAdminResetSubject is the subject of the message that tells an
+// account an admin reset its sign-in.
+func MailAdminResetSubject(l Lang, site string) string { return l.text().mailAdminResetSubject(site) }
+
+// MailAdminResetBody is the text of that message: an admin of site reset
+// what, as MailAdminResetWhat words it, for username at at.
+func MailAdminResetBody(l Lang, site, what, username string, at time.Time) string {
+	return l.text().mailAdminResetBody(site, what, username, at)
+}
+
+// MailAdminResetWhat names what a reset of kind k reset, for
+// MailAdminResetBody. The zero ResetKind, and any value no constant
+// names, get the words for every sign-in method, which hold for any
+// reset.
+func MailAdminResetWhat(l Lang, k app.ResetKind) string { return l.text().mailAdminResetWhat(k) }
+
+// MailResetSubject is the subject of the message that holds a link to
+// reset a password.
+func MailResetSubject(l Lang, site string) string { return l.text().mailResetSubject(site) }
+
+// MailResetBody is the text of that message, with the link, link.
+func MailResetBody(l Lang, username, link string) string {
+	return l.text().mailResetBody(username, link)
+}
+
+// MailAddressConfirmSubject is the subject of the message that holds a
+// link to confirm an account's new address.
+func MailAddressConfirmSubject(l Lang, site string) string {
+	return l.text().mailAddressConfirmSubject(site)
+}
+
+// MailAddressConfirmBody is the text of that message, with the link.
+func MailAddressConfirmBody(l Lang, username, link string) string {
+	return l.text().mailAddressConfirmBody(username, link)
+}
+
+// MailAddressChangingSubject is the subject of the message that tells an
+// account's old address it is being changed.
+func MailAddressChangingSubject(l Lang, site string) string {
+	return l.text().mailAddressChangingSubject(site)
+}
+
+// MailAddressChangingBody is the text of that message, with the link
+// that reports the change.
+func MailAddressChangingBody(l Lang, username string, at time.Time, link string) string {
+	return l.text().mailAddressChangingBody(username, at, link)
+}
+
+// MailAddressRemovedSubject is the subject of the message that tells an
+// address it was removed from an account.
+func MailAddressRemovedSubject(l Lang, site string) string {
+	return l.text().mailAddressRemovedSubject(site)
+}
+
+// MailAddressRemovedBody is the text of that message, with the link that
+// reports the change.
+func MailAddressRemovedBody(l Lang, username string, at time.Time, link string) string {
+	return l.text().mailAddressRemovedBody(username, at, link)
+}
+
+// MailAddressTakenSubject is the subject of the message that tells an
+// account's address someone tried to add it to another account.
+func MailAddressTakenSubject(l Lang, site string) string {
+	return l.text().mailAddressTakenSubject(site)
+}
+
+// MailAddressTakenBody is the text of that message.
+func MailAddressTakenBody(l Lang, site string, at time.Time) string {
+	return l.text().mailAddressTakenBody(site, at)
+}
+
+// MailAddressReportedSubject is the subject of the message that tells an
+// admin an account reported a change of its address.
+func MailAddressReportedSubject(l Lang, site string) string {
+	return l.text().mailAddressReportedSubject(site)
+}
+
+// MailAddressReportedBody is the text of that message, naming the
+// account, username, and the command that shows it.
+func MailAddressReportedBody(l Lang, username string) string {
+	return l.text().mailAddressReportedBody(username)
+}
+
+// MailSignature ends every account message: the signature separator, a
+// line of its own, then the site's name, site, and its address, base.
+func MailSignature(l Lang, site, base string) string { return l.text().mailSignature(site, base) }
+
+// MailSubscribeConfirmSubject is the subject of the message that holds a
+// link to confirm a subscription to the blog titled blog.
+func MailSubscribeConfirmSubject(l Lang, blog string) string {
+	return l.text().mailSubscribeConfirmSubject(blog)
+}
+
+// MailSubscribeConfirmBody is the text of that message, with the link.
+func MailSubscribeConfirmBody(l Lang, blog, link string) string {
+	return l.text().mailSubscribeConfirmBody(blog, link)
+}
+
+// MailReplyToConfirmSubject is the subject of the message that holds a
+// link to confirm an address as the reply-to address of a blog's
+// newsletter.
+func MailReplyToConfirmSubject(l Lang, blog string) string {
+	return l.text().mailReplyToConfirmSubject(blog)
+}
+
+// MailReplyToConfirmBody is the text of that message: owner, the blog's
+// owner, asked for it; with the link.
+func MailReplyToConfirmBody(l Lang, owner, blog, link string) string {
+	return l.text().mailReplyToConfirmBody(owner, blog, link)
+}
+
+// MailNewsletterUntitled is the subject of the newsletter of a post with
+// no title, on the blog titled blog.
+func MailNewsletterUntitled(l Lang, blog string) string { return l.text().mailNewsletterUntitled(blog) }
+
+// MailTestSubject is the subject of a test of a newsletter whose subject
+// is subject.
+func MailTestSubject(l Lang, subject string) string { return l.text().mailTestSubject(subject) }
+
+// MailReadFullPost is the link that ends a newsletter's excerpt, in HTML.
+func MailReadFullPost(l Lang) string { return l.text().mailReadFullPost() }
+
+// MailReadFullPostText is the line that ends a newsletter's excerpt, in
+// text, with the post's address, postURL.
+func MailReadFullPostText(l Lang, postURL string) string {
+	return l.text().mailReadFullPostText(postURL)
+}
+
+// MailNewsletterWhy is the newsletter footer's line that says why the
+// reader gets it: they subscribed to the blog titled blog, whose address,
+// blogURL, is its value, for HTML to link.
+func MailNewsletterWhy(l Lang, blog, blogURL string) Framed {
+	return l.text().mailNewsletterWhy(blog, blogURL)
+}
+
+// MailUnsubscribe is the newsletter footer's link that unsubscribes, in
+// HTML.
+func MailUnsubscribe(l Lang) string { return l.text().mailUnsubscribe() }
+
+// MailUnsubscribeText is the newsletter footer's line that unsubscribes,
+// in text, with the reader's own address for it, url.
+func MailUnsubscribeText(l Lang, url string) string { return l.text().mailUnsubscribeText(url) }
+
+// MailNewsletterFooter is a newsletter's footer, in text: a rule, the
+// line that says why the reader gets it, the line that unsubscribes, and
+// postal, the blog's postal address, on lines of its own when it is not
+// "".
+func MailNewsletterFooter(l Lang, blog, blogURL, unsubscribeURL, postal string) string {
+	return l.text().mailNewsletterFooter(blog, blogURL, unsubscribeURL, postal)
+}
+
+// MailAdminFooter ends a message the admins of the site named site send
+// to every account: a rule, then what the message is.
+func MailAdminFooter(l Lang, site string) string { return l.text().mailAdminFooter(site) }
+
+// NoticeAddressChanged tells every session of an account that its email
+// address was added, changed or removed at at.
+func NoticeAddressChanged(l Lang, at time.Time) string {
+	return l.text().noticeAddressChanged(DateTime(l, at))
+}
+
+// EventAddressAdded tells of an email address added to the account.
+func EventAddressAdded(l Lang) string { return l.text().eventAddressAdded() }
+
+// EventAddressChanged tells of the account's email address changed.
+func EventAddressChanged(l Lang) string { return l.text().eventAddressChanged() }
+
+// EventAddressRemoved tells of the account's email address removed.
+func EventAddressRemoved(l Lang) string { return l.text().eventAddressRemoved() }
+
+// EventAddressReported tells of a change of the account's email address
+// reported as not its own, and undone.
+func EventAddressReported(l Lang) string { return l.text().eventAddressReported() }
+
+// EventPasswordReset tells of the password reset with an emailed link.
+func EventPasswordReset(l Lang) string { return l.text().eventPasswordReset() }
+
+// EmailHeading heads the account's email page, and its link.
+func EmailHeading(l Lang) string { return l.text().emailHeading() }
+
+// EmailNone says the account has no email address, and what one is for.
+func EmailNone(l Lang) string { return l.text().emailNone() }
+
+// EmailCurrent names the account's email address, address.
+func EmailCurrent(l Lang, address string) string { return l.text().emailCurrent(address) }
+
+// EmailPending says a link went to address, which becomes the account's
+// once it is opened.
+func EmailPending(l Lang, address string) string { return l.text().emailPending(address) }
+
+// EmailLabel labels the email address field.
+func EmailLabel(l Lang) string { return l.text().emailLabel() }
+
+// EmailHint says what happens to the address typed, and who sees it.
+func EmailHint(l Lang) string { return l.text().emailHint() }
+
+// EmailCodeLabel labels the field of the second factor's code.
+func EmailCodeLabel(l Lang) string { return l.text().emailCodeLabel() }
+
+// EmailPasskeyHint asks for one of the account's passkeys.
+func EmailPasskeyHint(l Lang) string { return l.text().emailPasskeyHint() }
+
+// EmailSave is the button that adds an address, for an account with none.
+func EmailSave(l Lang) string { return l.text().emailSave() }
+
+// EmailChange is the button that changes the account's address.
+func EmailChange(l Lang) string { return l.text().emailChange() }
+
+// EmailRemove is the button that removes the account's address.
+func EmailRemove(l Lang) string { return l.text().emailRemove() }
+
+// EmailRemoveHint says what removing the address takes away.
+func EmailRemoveHint(l Lang) string { return l.text().emailRemoveHint() }
+
+// EmailSent is the answer to every request for a new address, whoever
+// holds it.
+func EmailSent(l Lang) string { return l.text().emailSent() }
+
+// EmailRemoved says the account's address is removed.
+func EmailRemoved(l Lang) string { return l.text().emailRemoved() }
+
+// EmailInvalid says what was typed is no address.
+func EmailInvalid(l Lang) string { return l.text().emailInvalid() }
+
+// EmailWrongCode says the second factor given was not right.
+func EmailWrongCode(l Lang) string { return l.text().emailWrongCode() }
+
+// EmailTooMany says the account has asked for its 5 links today.
+func EmailTooMany(l Lang) string { return l.text().emailTooMany() }
+
+// EmailConfirmTitle heads the page of an address's confirmation link.
+func EmailConfirmTitle(l Lang) string { return l.text().emailConfirmTitle() }
+
+// EmailConfirmBody asks whether address is to be the account's.
+func EmailConfirmBody(l Lang, address string) string { return l.text().emailConfirmBody(address) }
+
+// EmailConfirmButton is the button that confirms an address.
+func EmailConfirmButton(l Lang) string { return l.text().emailConfirmButton() }
+
+// EmailConfirmed says address is now the account's.
+func EmailConfirmed(l Lang, address string) string { return l.text().emailConfirmed(address) }
+
+// LinkGoneTitle heads the page of a mailed link that no longer works.
+func LinkGoneTitle(l Lang) string { return l.text().linkGoneTitle() }
+
+// LinkGoneBody says why a mailed link may no longer work.
+func LinkGoneBody(l Lang) string { return l.text().linkGoneBody() }
+
+// ReportTitle heads the page of an email change's report link.
+func ReportTitle(l Lang) string { return l.text().reportTitle() }
+
+// ReportBody says what reporting an email change does.
+func ReportBody(l Lang) string { return l.text().reportBody() }
+
+// ReportButton is the button that reports an email change.
+func ReportButton(l Lang) string { return l.text().reportButton() }
+
+// Reported says the change is undone, and what to do next.
+func Reported(l Lang) string { return l.text().reported() }
+
+// ForgotLink is the sign-in page's link to the page that asks for a
+// password reset link.
+func ForgotLink(l Lang) string { return l.text().forgotLink() }
+
+// ResetTitle heads the page that asks for a password reset link.
+func ResetTitle(l Lang) string { return l.text().resetTitle() }
+
+// ResetLabel labels the field that names the account to reset.
+func ResetLabel(l Lang) string { return l.text().resetLabel() }
+
+// ResetButton is the button that asks for a reset link.
+func ResetButton(l Lang) string { return l.text().resetButton() }
+
+// ResetSent is the answer to every request for a reset link, whatever it
+// names.
+func ResetSent(l Lang) string { return l.text().resetSent() }
+
+// ResetNoMail says where to turn without a confirmed address.
+func ResetNoMail(l Lang) string { return l.text().resetNoMail() }
+
+// ResetFormTitle heads the page of a reset link.
+func ResetFormTitle(l Lang) string { return l.text().resetFormTitle() }
+
+// ResetPasswordLabel labels the new password's field.
+func ResetPasswordLabel(l Lang) string { return l.text().resetPasswordLabel() }
+
+// ResetCodeLabel labels the field of the second factor's code.
+func ResetCodeLabel(l Lang) string { return l.text().resetCodeLabel() }
+
+// ResetPasskeyHint asks for one of the account's passkeys after the new
+// password.
+func ResetPasskeyHint(l Lang) string { return l.text().resetPasskeyHint() }
+
+// ResetPasskeyNoScript says a reset with a passkey needs JavaScript, and
+// what to do without it.
+func ResetPasskeyNoScript(l Lang) string { return l.text().resetPasskeyNoScript() }
+
+// ResetSave is the button that sets the new password.
+func ResetSave(l Lang) string { return l.text().resetSave() }
+
+// ResetDone says the password is changed and every session signed out.
+func ResetDone(l Lang) string { return l.text().resetDone() }
+
+// ResetWrong says the code or passkey given was not right.
+func ResetWrong(l Lang) string { return l.text().resetWrong() }
+
+// ResetTooMany says how many seconds to wait after too many tries.
+func ResetTooMany(l Lang, seconds int) string {
+	return l.text().resetTooMany(seconds, l.form(seconds))
+}
+
+// NewsletterHeading heads a blog's newsletter page.
+func NewsletterHeading(l Lang) string { return l.text().newsletterHeading() }
+
+// NewsletterLink is the link to a blog's newsletter page.
+func NewsletterLink(l Lang) string { return l.text().newsletterLink() }
+
+// NewsletterOn labels the switch that turns subscriptions on.
+func NewsletterOn(l Lang) string { return l.text().newsletterOn() }
+
+// NewsletterOnHint describes that switch.
+func NewsletterOnHint(l Lang) string { return l.text().newsletterOnHint() }
+
+// NewsletterFormat labels the choice of format.
+func NewsletterFormat(l Lang) string { return l.text().newsletterFormat() }
+
+// NewsletterFormatHTML is the choice of simple HTML.
+func NewsletterFormatHTML(l Lang) string { return l.text().newsletterFormatHTML() }
+
+// NewsletterFormatHTMLHint describes simple HTML.
+func NewsletterFormatHTMLHint(l Lang) string { return l.text().newsletterFormatHTMLHint() }
+
+// NewsletterFormatText is the choice of plain text.
+func NewsletterFormatText(l Lang) string { return l.text().newsletterFormatText() }
+
+// NewsletterFormatTextHint describes plain text.
+func NewsletterFormatTextHint(l Lang) string { return l.text().newsletterFormatTextHint() }
+
+// NewsletterContent labels the choice of length.
+func NewsletterContent(l Lang) string { return l.text().newsletterContent() }
+
+// NewsletterFull is the choice of the whole post.
+func NewsletterFull(l Lang) string { return l.text().newsletterFull() }
+
+// NewsletterExcerpt is the choice of an excerpt.
+func NewsletterExcerpt(l Lang) string { return l.text().newsletterExcerpt() }
+
+// NewsletterHold labels the hold.
+func NewsletterHold(l Lang) string { return l.text().newsletterHold() }
+
+// NewsletterHoldHint describes the hold.
+func NewsletterHoldHint(l Lang) string { return l.text().newsletterHoldHint() }
+
+// NewsletterReplyTo labels the reply-to address.
+func NewsletterReplyTo(l Lang) string { return l.text().newsletterReplyTo() }
+
+// NewsletterReplyToHint describes the reply-to address.
+func NewsletterReplyToHint(l Lang) string { return l.text().newsletterReplyToHint() }
+
+// NewsletterPostal labels the postal address.
+func NewsletterPostal(l Lang) string { return l.text().newsletterPostal() }
+
+// NewsletterPostalHint describes the postal address.
+func NewsletterPostalHint(l Lang) string { return l.text().newsletterPostalHint() }
+
+// NewsletterSave is the button that saves the newsletter settings.
+func NewsletterSave(l Lang) string { return l.text().newsletterSave() }
+
+// NewsletterSaved says the newsletter settings are saved.
+func NewsletterSaved(l Lang) string { return l.text().newsletterSaved() }
+
+// NewsletterPausedSite says the site's admins paused subscriptions.
+func NewsletterPausedSite(l Lang) string { return l.text().newsletterPausedSite() }
+
+// NewsletterPausedVisibility says the blog is not public.
+func NewsletterPausedVisibility(l Lang) string { return l.text().newsletterPausedVisibility() }
+
+// NewsletterPausedOff says the blog's switch is off.
+func NewsletterPausedOff(l Lang) string { return l.text().newsletterPausedOff() }
+
+// NewsletterHoldInvalid says the hold is not a number of minutes in range.
+func NewsletterHoldInvalid(l Lang) string { return l.text().newsletterHoldInvalid() }
+
+// NewsletterPostalInvalid says the postal address is too long.
+func NewsletterPostalInvalid(l Lang) string { return l.text().newsletterPostalInvalid() }
+
+// NewsletterReplyToASCII says the reply-to address is not ASCII.
+func NewsletterReplyToASCII(l Lang) string { return l.text().newsletterReplyToASCII() }
+
+// NewsletterMembersOnly says a members-only site offers subscriptions to members alone.
+func NewsletterMembersOnly(l Lang) string { return l.text().newsletterMembersOnly() }
+
+// ReplyToConfirmTitle heads the page of a reply-to confirmation link.
+func ReplyToConfirmTitle(l Lang) string { return l.text().replyToConfirmTitle() }
+
+// ReplyToConfirmButton is the button that confirms a reply-to address.
+func ReplyToConfirmButton(l Lang) string { return l.text().replyToConfirmButton() }
+
+// NewsletterReplyToPending says the reply-to address waits to be confirmed.
+func NewsletterReplyToPending(l Lang, address string) string {
+	return l.text().newsletterReplyToPending(address)
+}
+
+// NewsletterCount says how many subscribers will receive the next post, n,
+// in the plural form n takes.
+func NewsletterCount(l Lang, n int) string { return l.text().newsletterCount(n, l.form(n)) }
+
+// ReplyToConfirmBody asks whether address is to be the reply-to address
+// of the newsletter of the blog titled blog.
+func ReplyToConfirmBody(l Lang, address, blog string) string {
+	return l.text().replyToConfirmBody(address, blog)
+}
+
+// ReplyToConfirmed says replies now go to address.
+func ReplyToConfirmed(l Lang, address string) string { return l.text().replyToConfirmed(address) }
+
+// SubscribeHeading heads the subscribe form of a blog.
+func SubscribeHeading(l Lang) string { return l.text().subscribeHeading() }
+
+// SubscribeLabel labels the subscribe form's address field.
+func SubscribeLabel(l Lang) string { return l.text().subscribeLabel() }
+
+// SubscribeHint describes that field: a link confirms the address, owner,
+// the blog's owner's username, will see it, and it can be unsubscribed.
+func SubscribeHint(l Lang, owner string) string { return l.text().subscribeHint(owner) }
+
+// SubscribeButton is the subscribe form's button.
+func SubscribeButton(l Lang) string { return l.text().subscribeButton() }
+
+// SubscribeInvalid says the subscribe form's address is no address.
+func SubscribeInvalid(l Lang) string { return l.text().subscribeInvalid() }
+
+// SubscribeTooMany says the visitor has tried to subscribe too often, and
+// may try again in seconds, in the plural form seconds takes.
+func SubscribeTooMany(l Lang, seconds int) string {
+	return l.text().subscribeTooMany(seconds, l.form(seconds))
+}
+
+// SubscribeSentTitle heads the page every subscription is answered with.
+func SubscribeSentTitle(l Lang) string { return l.text().subscribeSentTitle() }
+
+// SubscribeSentBody is that page's text, the same whatever the address,
+// of the blog titled blog.
+func SubscribeSentBody(l Lang, blog string) string { return l.text().subscribeSentBody(blog) }
+
+// SubscribeBack is that page's link back to the blog titled blog.
+func SubscribeBack(l Lang, blog string) string { return l.text().subscribeBack(blog) }
+
+// SubscriptionConfirmTitle heads the page of a subscription's
+// confirmation link, to the blog titled blog.
+func SubscriptionConfirmTitle(l Lang, blog string) string {
+	return l.text().subscriptionConfirmTitle(blog)
+}
+
+// SubscriptionConfirmBody says new posts will go to address.
+func SubscriptionConfirmBody(l Lang, address string) string {
+	return l.text().subscriptionConfirmBody(address)
+}
+
+// SubscriptionConfirmButton is the button that confirms a subscription.
+func SubscriptionConfirmButton(l Lang) string { return l.text().subscriptionConfirmButton() }
+
+// SubscriptionConfirmed says the subscription to the blog titled blog is
+// confirmed.
+func SubscriptionConfirmed(l Lang, blog string) string { return l.text().subscriptionConfirmed(blog) }
+
+// SubscribeAsMember is the button with which a member of a members-only
+// site subscribes with their account's address.
+func SubscribeAsMember(l Lang) string { return l.text().subscribeAsMember() }
+
+// SubscribedAsMember says a member is subscribed with their account's
+// address.
+func SubscribedAsMember(l Lang) string { return l.text().subscribedAsMember() }
+
+// SubscribeNeedsAddress tells a member with no confirmed address to add
+// one before subscribing; it links to the account's email page.
+func SubscribeNeedsAddress(l Lang) string { return l.text().subscribeNeedsAddress() }
+
+// SubscribeMemberFull tells a member that a blog at its cap of
+// subscribers takes no more.
+func SubscribeMemberFull(l Lang) string { return l.text().subscribeMemberFull() }
+
+// SubscribersTitle heads the subscribers page of the blog titled blog.
+func SubscribersTitle(l Lang, blog string) string { return l.text().subscribersTitle(blog) }
+
+// SubscribersCount says how many confirmed subscribers a blog has, n, in
+// the plural form n takes.
+func SubscribersCount(l Lang, n int) string { return l.text().subscribersCount(n, l.form(n)) }
+
+// SubscribersEmpty says a blog has no confirmed subscriber.
+func SubscribersEmpty(l Lang) string { return l.text().subscribersEmpty() }
+
+// SubscriberColumn heads the subscribers table's first column: each
+// subscriber's address, or a member's username.
+func SubscriberColumn(l Lang) string { return l.text().subscriberColumn() }
+
+// SubscribersLink is the newsletter page's link to the blog's
+// subscribers page.
+func SubscribersLink(l Lang) string { return l.text().subscribersLink() }
+
+// SubscriberSince heads the column of when each subscriber was confirmed.
+func SubscriberSince(l Lang) string { return l.text().subscriberSince() }
+
+// SubscriberActions heads the column of each subscriber's button.
+func SubscriberActions(l Lang) string { return l.text().subscriberActions() }
+
+// SubscriberRemove is the button that removes a subscriber.
+func SubscriberRemove(l Lang) string { return l.text().subscriberRemove() }
+
+// SubscriberRemoveLabel names that button for the subscriber address, as
+// the row shows it.
+func SubscriberRemoveLabel(l Lang, address string) string {
+	return l.text().subscriberRemoveLabel(address)
+}
+
+// SubscriberRemoved says a subscriber is removed.
+func SubscriberRemoved(l Lang) string { return l.text().subscriberRemoved() }
+
+// SubscribersExport is the link that downloads a blog's subscribers as
+// CSV.
+func SubscribersExport(l Lang) string { return l.text().subscribersExport() }
+
+// SubscribersNewer is the link to the page of newer subscribers.
+func SubscribersNewer(l Lang) string { return l.text().subscribersNewer() }
+
+// SubscribersOlder is the link to the page of older subscribers.
+func SubscribersOlder(l Lang) string { return l.text().subscribersOlder() }
+
+// UnsubscribeTitle heads the page of a newsletter's unsubscribe link.
+func UnsubscribeTitle(l Lang) string { return l.text().unsubscribeTitle() }
+
+// UnsubscribeBody asks whether to stop getting new posts by email.
+func UnsubscribeBody(l Lang) string { return l.text().unsubscribeBody() }
+
+// UnsubscribeButton is the button that unsubscribes.
+func UnsubscribeButton(l Lang) string { return l.text().unsubscribeButton() }
+
+// Unsubscribed says the reader is unsubscribed, whatever the link was.
+func Unsubscribed(l Lang) string { return l.text().unsubscribed() }
+
+// PostEmailLink is the link to a post's email page.
+func PostEmailLink(l Lang) string { return l.text().postEmailLink() }
+
+// PostEmailTitle heads the email page of the post titled post.
+func PostEmailTitle(l Lang, post string) string { return l.text().postEmailTitle(post) }
+
+// PostEmailWaiting says a newsletter goes out at at, a time as the page
+// writes it.
+func PostEmailWaiting(l Lang, at string) string { return l.text().postEmailWaiting(at) }
+
+// PostEmailSending says a newsletter is going out: sent of total.
+func PostEmailSending(l Lang, sent, total int) string { return l.text().postEmailSending(sent, total) }
+
+// PostEmailSent says a newsletter went to n subscribers, in the plural
+// form n takes.
+func PostEmailSent(l Lang, n int) string { return l.text().postEmailSent(n, l.form(n)) }
+
+// PostEmailPartly says a newsletter went to sent of total subscribers, and
+// why not to the rest: reason, one of the Drop texts.
+func PostEmailPartly(l Lang, sent, total int, reason string) string {
+	return l.text().postEmailPartly(sent, total, reason)
+}
+
+// PostEmailNot says a newsletter went to no one, and why: reason, one of
+// the Drop texts.
+func PostEmailNot(l Lang, reason string) string { return l.text().postEmailNot(reason) }
+
+// PostEmailNotYet says a post that is not public yet is emailed when it
+// first is.
+func PostEmailNotYet(l Lang) string { return l.text().postEmailNotYet() }
+
+// PostEmailNever says a post published before its blog had a newsletter
+// is not emailed.
+func PostEmailNever(l Lang) string { return l.text().postEmailNever() }
+
+// PostEmailSkip labels the box that stops a post being emailed.
+func PostEmailSkip(l Lang) string { return l.text().postEmailSkip() }
+
+// PostEmailSkipSave is the button that saves that choice.
+func PostEmailSkipSave(l Lang) string { return l.text().postEmailSkipSave() }
+
+// PostEmailTest is the button that sends the writer a test.
+func PostEmailTest(l Lang) string { return l.text().postEmailTest() }
+
+// PostEmailTestSent says a test is on its way to address.
+func PostEmailTestSent(l Lang, address string) string { return l.text().postEmailTestSent(address) }
+
+// PostEmailTestNoAddress tells a writer with no confirmed address to add
+// one to send themselves a test.
+func PostEmailTestNoAddress(l Lang) string { return l.text().postEmailTestNoAddress() }
+
+// PostEmailTestTooMany says the writer has sent the most tests an hour
+// takes.
+func PostEmailTestTooMany(l Lang) string { return l.text().postEmailTestTooMany() }
+
+// DropMailOff says a newsletter was not sent as mail was off when it was
+// due.
+func DropMailOff(l Lang) string { return l.text().dropMailOff() }
+
+// DropSiteOff says it was not sent as the site's subscriptions were off.
+func DropSiteOff(l Lang) string { return l.text().dropSiteOff() }
+
+// DropBlogOff says it was not sent as the blog's newsletter was off.
+func DropBlogOff(l Lang) string { return l.text().dropBlogOff() }
+
+// DropNotPublic says it was not sent as the post or the blog was not
+// public.
+func DropNotPublic(l Lang) string { return l.text().dropNotPublic() }
+
+// DropWriterOff says it was not sent as the writer's account was turned
+// off.
+func DropWriterOff(l Lang) string { return l.text().dropWriterOff() }
+
+// DropSkipped says it was not sent as the writer chose not to email it.
+func DropSkipped(l Lang) string { return l.text().dropSkipped() }
+
+// DropRelayFailing says the rest was not sent as the mail server kept
+// failing.
+func DropRelayFailing(l Lang) string { return l.text().dropRelayFailing() }
+
+// DropNoSMTPUTF8 says n subscribers got nothing as the mail server takes
+// no address with letters outside English, in the plural form n takes.
+func DropNoSMTPUTF8(l Lang, n int) string { return l.text().dropNoSMTPUTF8(n, l.form(n)) }

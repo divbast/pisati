@@ -7,6 +7,6 @@
 <p>Before.</p>
 
 <p>After,  and <code>&lt;!--more--&gt;</code>.</p>
-
+<div data-pisati="subscribe"></div>
 <!-- excerpt -->
 <p>Before.</p>

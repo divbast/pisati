@@ -143,6 +143,10 @@ type signInWorld struct {
 	signIn *app.SignIn
 	// ways is how the world's site lets an account sign in.
 	ways app.SignInWays
+	// mail is the world's outbox, with mail on: its security log and
+	// flows queue through mail.queue the mail a notice sends, which only
+	// an account given an address (mailWorld.address) gets.
+	mail *mailWorld
 }
 
 // newSignInWorld returns a sign-in on a new store, its clock a fake one
@@ -180,16 +184,17 @@ func newSignInWorldWays(t testing.TB, s *store.Store, now func() time.Time, inne
 	}
 	var err error
 	w.logKey = newLogKey(t)
-	w.log, w.chainLogs = newSecurityLog(t, s, w.logKey, now)
+	w.mail = newMailWorld(t, s, k, now)
+	w.log, w.chainLogs = newSecurityLogMail(t, s, w.logKey, now, w.mail.queue)
 	if w.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: w.sessions, Log: w.log, Clock: now, Rand: rand.Reader,
 		Logger: slog.New(slog.NewJSONHandler(w.accountLogs, nil)), Provider: provider, Ways: ways, Jobs: &queuedJobs{},
-		Core: newCore(t), Base: baseURL(t, httpsBase),
+		Core: newCore(t), Keyring: k, Base: baseURL(t, httpsBase),
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
 	w.creds = newCredentials(t, s, k, now)
-	w.flows = newFlows(t, s, k, now, httpsBase)
+	w.flows = newFlowsLog(t, s, k, w.log, now, httpsBase)
 	if w.throttle, err = app.NewThrottle(s, k, baseURL(t, httpsBase), now, rand.Reader, app.DefaultThrottleOptions()); err != nil {
 		t.Fatalf("NewThrottle: %v", err)
 	}

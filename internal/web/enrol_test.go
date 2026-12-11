@@ -198,8 +198,10 @@ func enrolTOTP(t *testing.T, b *browser) (auth.TOTPKey, []string) {
 func enrolTOTPWith(t *testing.T, b *browser, current string) (auth.TOTPKey, []string) {
 	t.Helper()
 	key := shownKey(t, b.page("/enrol/totp", http.StatusOK))
-	wantRedirect(t, b.post("/enrol/totp", appForm(codeAt(t, key, b.p.clock().Add(-30*time.Second)), current)),
-		"/enrol/recovery-codes", "the right code")
+	b.p.atOneInstant(func(now time.Time) {
+		wantRedirect(t, b.post("/enrol/totp", appForm(codeAt(t, key, now.Add(-30*time.Second)), current)),
+			"/enrol/recovery-codes", "the right code")
+	})
 	return key, shownCodes(t, b.page("/enrol/recovery-codes", http.StatusOK))
 }
 

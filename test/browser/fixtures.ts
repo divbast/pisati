@@ -15,19 +15,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import {
-  test as base,
-  expect,
-  type BrowserContext,
-  type Locator,
-  type Page,
-} from "@playwright/test";
+import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
 import { shooting, shot, violationsOf, watchViolations } from "./cspwatch.ts";
 
 import { retryHungNavigation } from "./navigation.ts";
 import { startFront, type Front } from "./front.ts";
 import { attachLog, expectChainsHeld } from "./serverlog.ts";
+import { test as base, type MailOptions } from "./mailfixture.ts";
 import { serve, type Host, type Pisati, type SetUp } from "./pisati.ts";
 import { startProvider, type Provider, type User as ProviderUser } from "./provider.ts";
 import type { User } from "./users.ts";
@@ -39,14 +34,9 @@ export interface ContextWish {
 }
 
 /** The options the configuration sets for every test. */
-export interface Options {
+export interface Options extends MailOptions {
   /** The pisati binary to serve, which just browser builds. */
   readonly pisatiBinary: string;
-  /**
-   * The browserseed binary, which just browser builds beside it, and
-   * which hashes the test's users' passwords as Pisati does.
-   */
-  readonly seedBinary: string;
 }
 
 /**
@@ -72,10 +62,9 @@ export const test = base.extend<
     front: Front | null;
     newContext: (options?: ContextWish) => Promise<BrowserContext>;
   },
-  Options
+  { pisatiBinary: string }
 >({
   pisatiBinary: ["", { option: true, scope: "worker" }],
-  seedBinary: ["", { option: true, scope: "worker" }],
   users: [[], { option: true }],
   setUp: ["token", { option: true }],
   host: ["127.0.0.1", { option: true }],
@@ -102,7 +91,7 @@ export const test = base.extend<
     }
   },
   pisati: async (
-    { pisatiBinary, seedBinary, users, setUp, host, provider, environment, origin },
+    { pisatiBinary, seedBinary, users, setUp, host, provider, environment, origin, mail },
     use,
     testInfo,
   ) => {
@@ -122,8 +111,11 @@ export const test = base.extend<
           setUp,
           host,
           oidc: provider,
-          environment:
-            origin === "" ? environment : { PISATI_SERVER_BASE_URL: origin, ...environment },
+          environment: {
+            ...(origin === "" ? {} : { PISATI_SERVER_BASE_URL: origin }),
+            ...mail?.environment,
+            ...environment,
+          },
         },
         use,
       );

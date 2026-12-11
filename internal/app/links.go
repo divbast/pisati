@@ -15,6 +15,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -518,8 +519,12 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 // remove; and for a spend, only when acct held anything k removes, so that
 // the spend of a reset at once's link, which finds nothing left, records
 // none. The reset raises no notice here: the enrolment that follows raises
-// the change's one, once the account has set up what the reset removed. An
-// at that is none of the times is a bug, and an error.
+// the change's one, once the account has set up what the reset removed. A
+// reset at once also queues the admin-reset message, naming k, to the
+// account, which then learns of the reset before anyone uses its link; a
+// spend queues none, as the person spending the link knows of it, and the
+// enrolment's notice mails the change. An at that is none of the times is
+// a bug, and an error.
 func resetSignIn(ctx context.Context, sessions *Sessions, log *logTx, acct account.Account, k ResetKind, at ResetTime) error {
 	why := endReset
 	switch at {
@@ -561,7 +566,13 @@ func resetSignIn(ctx context.Context, sessions *Sessions, log *logTx, acct accou
 	if !held && at == ResetWhenLinkUsed {
 		return nil
 	}
-	return log.recordWithoutNotice(ctx, user, Event{Kind: EventReset, Detail: DetailReset(k), Actor: ActorOperatorCLI})
+	if err := log.recordWithoutNotice(ctx, user, Event{Kind: EventReset, Detail: DetailReset(k), Actor: ActorOperatorCLI}); err != nil {
+		return err
+	}
+	if at == ResetWhenLinkUsed {
+		return nil
+	}
+	return log.queueMail(ctx, OutboxMessage{Kind: mail.KindAdminReset, User: user, Detail: k.String()})
 }
 
 // Sweep deletes every one-time link that has expired by now, and returns

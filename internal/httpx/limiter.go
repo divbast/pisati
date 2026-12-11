@@ -52,7 +52,7 @@ const maxRate = Rate(time.Second) / networkFactor
 // any field outside its range, the zero LimiterOptions included.
 // PageLimiterOptions, CSPReportLimiterOptions, SignInLimiterOptions,
 // SignInDailyLimiterOptions, NewAccountLimiterOptions,
-// SetupLimiterOptions, AutosaveLimiterOptions, PreviewLimiterOptions,
+// SetupLimiterOptions, ResetLimiterOptions, SubscribeLimiterOptions, AutosaveLimiterOptions, PreviewLimiterOptions,
 // ShareLimiterOptions, UnlockLimiterOptions, SearchLimiterOptions,
 // InboxLimiterOptions, InboxHostLimiterOptions, DocumentLimiterOptions,
 // WebFingerLimiterOptions, FollowLimiterOptions and FollowHostLimiterOptions return the values
@@ -164,6 +164,23 @@ func SearchLimiterOptions() LimiterOptions {
 // after 10 minutes unused.
 func SetupLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 1.0 / 60, Burst: 5, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// ResetLimiterOptions returns the LimiterOptions Pisati limits the form
+// that asks for a password reset link with, by the visitor's address,
+// beside the page limiter, as a person resets rarely: a request a minute,
+// in bursts of up to 5, in up to 65,536 buckets, each forgotten after 10
+// minutes unused.
+func ResetLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1.0 / 60, Burst: 5, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// SubscribeLimiterOptions returns the LimiterOptions Pisati limits a
+// blog's subscribe form with, by the visitor's address, beside the page
+// limiter, as Follow's: a request every 10 seconds, in bursts of up to
+// 10, in up to 65,536 buckets, each forgotten after 10 minutes unused.
+func SubscribeLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 0.1, Burst: 10, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
 }
 
 // InboxLimiterOptions returns the LimiterOptions Pisati limits the posts

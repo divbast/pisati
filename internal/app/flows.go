@@ -644,6 +644,9 @@ func (f *Flows) startIn(ctx context.Context, q *storedb.Queries, ops *opLog, pre
 			return http.Cookie{}, ErrAccountGone
 		}
 	}
+	// This flow withdraws, by a sign-in, the notices of the flow it
+	// replaces.
+	w := withdrawal{by: digest, until: now.Add(k.Lifetime())}
 	var prevHash []byte
 	if old := prev.Digest(); old != (auth.Digest{}) {
 		prevHash = old[:]
@@ -652,10 +655,16 @@ func (f *Flows) startIn(ctx context.Context, q *storedb.Queries, ops *opLog, pre
 			return http.Cookie{}, fmt.Errorf("the browser's flow before this one cannot be deleted from the database: %w", err)
 		}
 		// A notice the browser's flow would have withdrawn by a sign-in, the
-		// new flow withdraws by one in its place.
+		// new flow withdraws by one in its place, and its message waits for
+		// the new flow to expire.
 		if err := q.PassNoticeWithdrawal(ctx, storedb.PassNoticeWithdrawalParams{NewHash: digest[:], OldHash: old[:]}); err != nil {
 			return http.Cookie{}, fmt.Errorf("the notices the browser's flow before this one names cannot be passed on in "+
 				"the database: %w", err)
+		}
+		if _, err := q.HoldNoticeMail(ctx, storedb.HoldNoticeMailParams{
+			NextAt: w.until.UnixMilli(), WithdrawnBy: digest[:],
+		}); err != nil {
+			return http.Cookie{}, fmt.Errorf("the messages of the notices passed on cannot be held back in the database: %w", err)
 		}
 		log := f.log.in(q, ops)
 		for _, r := range replaced {
@@ -663,7 +672,7 @@ func (f *Flows) startIn(ctx context.Context, q *storedb.Queries, ops *opLog, pre
 			// that password again: the step it replaces tells of nothing.
 			// Any other flow tells of it, until it signs the account in.
 			if user, ok := passwordUnfinished(storedb.SweepFlowsRow(r)); ok && (k != FlowSecondStep || who != ForUser(user)) {
-				if err := noticeUnfinished(ctx, log, user, storedb.SweepFlowsRow(r), digest); err != nil {
+				if err := noticeUnfinished(ctx, log, user, storedb.SweepFlowsRow(r), w); err != nil {
 					return http.Cookie{}, err
 				}
 			}
@@ -684,7 +693,7 @@ func (f *Flows) startIn(ctx context.Context, q *storedb.Queries, ops *opLog, pre
 	id, err := q.InsertFlow(ctx, storedb.InsertFlowParams{
 		IDHash: digest[:], Kind: k.String(), UserID: who.column(), FirstFactor: first, AgentBrowser: agent.Browser.String(),
 		AgentSystem: agent.System.String(), PrevHash: prevHash, SessionID: session, CreatedAt: now.UnixMilli(),
-		ExpiresAt: now.Add(k.Lifetime()).UnixMilli(),
+		ExpiresAt: w.until.UnixMilli(),
 	})
 	if err != nil {
 		return http.Cookie{}, fmt.Errorf("the new flow cannot be saved in the database: %w", err)
@@ -719,16 +728,16 @@ func passwordUnfinished(g storedb.SweepFlowsRow) (auth.UserID, bool) {
 
 // noticeUnfinished raises NoticeSecondStepFailed for user, through log,
 // for g, a second step after its right password that will never come to
-// its code, naming when the step began and the browser it began in. by,
-// when it is not the zero Digest, is the ID's hash of the flow that
-// replaced g in its browser, whose sign-in to user withdraws the notice,
-// as signedInFrom does.
-func noticeUnfinished(ctx context.Context, log *logTx, user auth.UserID, g storedb.SweepFlowsRow, by auth.Digest) error {
+// its code, naming when the step began and the browser it began in. w,
+// when it is not the zero withdrawal, is the flow that replaced g in its
+// browser, whose sign-in to user withdraws the notice, as signedInFrom
+// does, and until whose expiry the notice's message waits.
+func noticeUnfinished(ctx context.Context, log *logTx, user auth.UserID, g storedb.SweepFlowsRow, w withdrawal) error {
 	agent, err := agentOf(g.AgentBrowser, g.AgentSystem)
 	if err != nil {
 		return fmt.Errorf("a flow in the database cannot be read: %w", err)
 	}
-	return log.raise(ctx, user, NoticeSecondStepFailed, time.UnixMilli(g.CreatedAt).UTC(), agent, by)
+	return log.raise(ctx, user, NoticeSecondStepFailed, time.UnixMilli(g.CreatedAt).UTC(), agent, w)
 }
 
 // signedInFrom withdraws, through q, the notices that the browser's flow,
@@ -1226,7 +1235,7 @@ func endSecondSteps(ctx context.Context, log *logTx, user auth.UserID, which ste
 	}
 	for _, g := range ended {
 		if owner, ok := passwordUnfinished(g); ok {
-			if err := noticeUnfinished(ctx, log, owner, g, auth.Digest{}); err != nil {
+			if err := noticeUnfinished(ctx, log, owner, g, withdrawal{}); err != nil {
 				return err
 			}
 		}
@@ -1257,7 +1266,7 @@ func (f *Flows) Sweep(ctx context.Context) (int, error) {
 		log := f.log.in(q, ops)
 		for _, g := range gone {
 			if user, ok := passwordUnfinished(g); ok {
-				if err := noticeUnfinished(ctx, log, user, g, auth.Digest{}); err != nil {
+				if err := noticeUnfinished(ctx, log, user, g, withdrawal{}); err != nil {
 					return 0, err
 				}
 			}

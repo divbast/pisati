@@ -100,13 +100,14 @@ SELECT sealed FROM security_log_key WHERE id = 1;
 -- chained under, sealed.
 INSERT INTO security_log_key (id, sealed) VALUES (1, ?);
 
--- name: InsertNotice :exec
+-- name: InsertNotice :one
 -- InsertNotice raises a notice for user_id, which its sessions show until
 -- expires_at, naming the browser and system of what it tells of, when its
 -- kind names one, and the flow whose sign-in to the account would
--- withdraw it, NULL for none.
+-- withdraw it, NULL for none; it returns the notice's ID.
 INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, withdrawn_by, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id;
 
 -- name: PassNoticeWithdrawal :exec
 -- PassNoticeWithdrawal hands the notices the flow whose ID hashes to

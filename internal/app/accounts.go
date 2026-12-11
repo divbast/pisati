@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
@@ -149,6 +150,11 @@ type AccountsDeps struct {
 	Ways     SignInWays
 	Jobs     Jobs
 	Core     *render.Renderer
+	// Keyring opens the addresses an export holds: the account's own, and
+	// its blogs' reply-to and subscribers. It may be nil for Accounts that
+	// never export, as the command line's do: an export of an account that
+	// holds an address then fails, as a bug.
+	Keyring *crypto.Keyring
 	// Mode is the site's mode: in single mode, no account is made once
 	// the site has one. The zero Mode is multi.
 	Mode site.Mode
@@ -179,6 +185,8 @@ type Accounts struct {
 	jobs Jobs
 	// core finds the tags of the posts an export holds.
 	core *render.Renderer
+	// keys opens the addresses an export holds; nil for none.
+	keys *crypto.Keyring
 	// mode is the site's mode.
 	mode site.Mode
 	// host is the site's host, "" when the site's address is not known.
@@ -242,7 +250,7 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	}
 	return &Accounts{
 		store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand, logger: d.Logger,
-		provider: provider, ways: d.Ways, jobs: d.Jobs, core: d.Core, mode: d.Mode, host: d.Base.Hostname(),
+		provider: provider, ways: d.Ways, jobs: d.Jobs, core: d.Core, keys: d.Keyring, mode: d.Mode, host: d.Base.Hostname(),
 	}, nil
 }
 
@@ -774,7 +782,8 @@ func setState(ctx context.Context, q *storedb.Queries, id auth.UserID, st accoun
 // ErrOwnerDisabled; a pending account, whose application is approved or
 // declined instead, a *Conflict wrapping ErrAwaitingApproval; and no
 // account u a *NotFound. Every invite the account made that still works
-// is withdrawn for good, so that none works again once it is turned on.
+// is withdrawn for good, so that none works again once it is turned on,
+// and every blog subscription it holds as a member ends.
 func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) error {
 	return a.change(ctx, u, func(_ *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
 		if acct.Role == account.RoleOwner {
@@ -800,6 +809,9 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 			return err
 		}
 		if err := revokeInvitesOf(ctx, q, log.ops, a.logger, acct.ID, a.clock(), revokedTurnedOff); err != nil {
+			return err
+		}
+		if err := endMemberSubscriptions(ctx, q, acct.ID); err != nil {
 			return err
 		}
 		if err := endSecondSteps(ctx, log, acct.ID, allSteps); err != nil {

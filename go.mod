@@ -11,11 +11,15 @@ require (
 	github.com/a-h/templ v0.3.1118
 	github.com/alecthomas/chroma/v3 v3.1.0
 	github.com/alecthomas/kong v1.17.0
+	github.com/aymerick/douceur v0.2.0
 	github.com/boombuler/barcode v1.1.1
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/dop251/goja v0.0.0-20261203221755-2444fb574d84
 	github.com/dunglas/httpsfv v1.1.2
+	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6
+	github.com/emersion/go-smtp v0.26.0
 	github.com/go-webauthn/webauthn v0.18.2
+	github.com/k3a/html2text v1.5.2
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/ncruces/go-sqlite3 v0.38.2
 	github.com/pelletier/go-toml/v2 v2.4.3
@@ -27,6 +31,7 @@ require (
 	github.com/sergi/go-diff v1.4.5
 	github.com/tdewolff/parse/v2 v2.25.0
 	github.com/tink-crypto/tink-go/v2 v2.9.0
+	github.com/wneessen/go-mail v0.8.2
 	github.com/yuin/goldmark/v2 v2.1.16
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.48.0
@@ -47,7 +52,8 @@ require (
 )
 
 require (
-	github.com/aymerick/douceur v0.2.0 // indirect
+	github.com/PuerkitoBio/goquery v1.14.0 // indirect
+	github.com/andybalholm/cascadia v1.3.5 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"time"
 
@@ -31,13 +32,18 @@ type sender struct {
 	addrs federation.Addresses
 	core  *render.Renderer
 	ok    bool
+	// mailOn is whether the site sends mail, which a post's newsletter
+	// needs; rnd makes the public ID of each mailing queued.
+	mailOn bool
+	rnd    io.Reader
 }
 
 // newSender returns the sender that queues through j for the site at
-// base, finding mentions with r's core.
-func newSender(j Jobs, base config.BaseURL, r *Renderer) sender {
+// base, finding mentions with r's core. With mailOn, it queues each new
+// public post's newsletter too, making the mailing's public ID from rnd.
+func newSender(j Jobs, base config.BaseURL, r *Renderer, mailOn bool, rnd io.Reader) sender {
 	addrs, err := federation.NewAddresses(base.String())
-	return sender{jobs: j, addrs: addrs, core: r.core, ok: err == nil}
+	return sender{jobs: j, addrs: addrs, core: r.core, ok: err == nil, mailOn: mailOn, rnd: rnd}
 }
 
 // postFed is a post as federation sees it at one moment: its state, as
