@@ -23,7 +23,7 @@ concurrency:
 env:
   # The mise release jdx/mise-action installs. Renovate moves it.
   # renovate: datasource=github-releases depName=jdx/mise
-  MISE_VERSION: 2026.12.4
+  MISE_VERSION: 2026.12.5
 
 jobs:
   interop:
