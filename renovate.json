@@ -25,7 +25,7 @@
       "description": "test/acceptance follows the root module: after a Go update of the root module, and once go mod tidy has run, cmd/modsync gives test/acceptance the root's version, and the root go.sum's lines, of each module both require, and the PR commits test/acceptance's go.mod and go.sum with the update. It reads the two modules alone, with no network and no checkout of divbast/ci, and runs once for a branch however many updates it holds. A rule below that sets tasks of its own for the root module replaces these, since Renovate does not merge them, so it runs cmd/modsync too. Go is the release mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml.",
       "matchManagers": ["gomod"],
       "matchFileNames": ["go.mod"],
-      "constraints": { "golang": "1.27.4" },
+      "constraints": { "golang": "1.27.5" },
       "postUpgradeTasks": {
         "commands": ["go run ./cmd/modsync"],
         "fileFilters": ["test/acceptance/go.mod", "test/acceptance/go.sum"],
@@ -39,7 +39,7 @@
       "matchFileNames": ["go.mod", "tools/go.mod"],
       "matchDepNames": ["github.com/a-h/templ"],
       "groupName": "templ",
-      "constraints": { "golang": "1.27.4" },
+      "constraints": { "golang": "1.27.5" },
       "postUpgradeTasks": {
         "commands": ["go tool -modfile=tools/go.mod templ generate", "go run ./cmd/modsync"],
         "fileFilters": ["**/*_templ.go", "test/acceptance/go.mod", "test/acceptance/go.sum"],
@@ -52,7 +52,7 @@
       "matchManagers": ["gomod"],
       "matchFileNames": ["go.mod"],
       "matchDepNames": ["github.com/alecthomas/chroma/v3"],
-      "constraints": { "golang": "1.27.4" },
+      "constraints": { "golang": "1.27.5" },
       "postUpgradeTasks": {
         "commands": ["go run ./cmd/genchroma", "go run ./cmd/modsync"],
         "fileFilters": ["web/css/code.css", "test/acceptance/go.mod", "test/acceptance/go.sum"],
@@ -65,7 +65,7 @@
       "matchManagers": ["gomod"],
       "matchFileNames": ["tools/go.mod"],
       "matchDepNames": ["github.com/sqlc-dev/sqlc"],
-      "constraints": { "golang": "1.27.4" },
+      "constraints": { "golang": "1.27.5" },
       "postUpgradeTasks": {
         "commands": ["go tool -modfile=tools/go.mod sqlc generate"],
         "fileFilters": ["internal/store/storedb/**"],
@@ -77,7 +77,7 @@
       "matchManagers": ["npm"],
       "matchFileNames": ["package.json"],
       "matchDepNames": ["lucide-static"],
-      "constraints": { "golang": "1.27.4", "node": "26.14.0" },
+      "constraints": { "golang": "1.27.5", "node": "26.14.0" },
       "postUpgradeTasks": {
         "commands": [
           "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile",
@@ -92,7 +92,7 @@
       "matchManagers": ["npm"],
       "matchFileNames": ["package.json"],
       "matchDepNames": ["temml"],
-      "constraints": { "golang": "1.27.4", "node": "26.14.0" },
+      "constraints": { "golang": "1.27.5", "node": "26.14.0" },
       "postUpgradeTasks": {
         "commands": [
           "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile",
