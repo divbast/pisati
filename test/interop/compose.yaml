@@ -124,7 +124,7 @@ services:
 
   mastodon-setup:
     profiles: [mastodon]
-    image: ghcr.io/mastodon/mastodon:v5.0.0@sha256:03dd77547446b48e1a1039609885cd370fa161cea148daed68665b2f14c7aecc
+    image: ghcr.io/mastodon/mastodon:v5.0.1@sha256:2e0ed71321396391fe80e64d82aac38e83ab731a5c2408d8465c1bde5f2f0119
     command: ["bundle", "exec", "rails", "db:setup"]
     restart: "no"
     env_file: ${LAB_DIR}/mastodon.env
@@ -155,7 +155,7 @@ services:
 
   mastodon-web:
     profiles: [mastodon]
-    image: ghcr.io/mastodon/mastodon:v5.0.0@sha256:03dd77547446b48e1a1039609885cd370fa161cea148daed68665b2f14c7aecc
+    image: ghcr.io/mastodon/mastodon:v5.0.1@sha256:2e0ed71321396391fe80e64d82aac38e83ab731a5c2408d8465c1bde5f2f0119
     command: ["bundle", "exec", "puma", "-C", "config/puma.rb"]
     env_file: ${LAB_DIR}/mastodon.env
     environment: *mastodon-environment
@@ -173,7 +173,7 @@ services:
 
   mastodon-sidekiq:
     profiles: [mastodon]
-    image: ghcr.io/mastodon/mastodon:v5.0.0@sha256:03dd77547446b48e1a1039609885cd370fa161cea148daed68665b2f14c7aecc
+    image: ghcr.io/mastodon/mastodon:v5.0.1@sha256:2e0ed71321396391fe80e64d82aac38e83ab731a5c2408d8465c1bde5f2f0119
     command: ["bundle", "exec", "sidekiq"]
     env_file: ${LAB_DIR}/mastodon.env
     environment: *mastodon-environment
