@@ -27,7 +27,7 @@ require (
 	github.com/sergi/go-diff v1.4.5
 	github.com/tdewolff/parse/v2 v2.25.0
 	github.com/tink-crypto/tink-go/v2 v2.9.0
-	github.com/yuin/goldmark/v2 v2.1.16
+	github.com/yuin/goldmark/v2 v2.1.17
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.48.0
 	go.opentelemetry.io/otel/exporters/prometheus v0.70.0
