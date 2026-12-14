@@ -19,6 +19,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/storetest"
 	"github.com/divbast/pisati/internal/testtier"
 )
 
@@ -117,11 +118,14 @@ func (w *subWorld) windows(t *testing.T) (rows, counted int) {
 }
 
 // fillSubscribers gives the blog blogID n confirmed subscribers by address at once.
+// Their public IDs and lookups count up, so that the indexes on them grow
+// at their end as the rows go in, and none is a lookup an address hashes
+// to.
 func fillSubscribers(t *testing.T, s *store.Store, blogID int64, n int) {
 	t.Helper()
-	exec(t, s, `WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < ?)
+	storetest.Bulk(t, s, `WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < ?)
 		INSERT INTO subscribers (public_id, blog_id, address, lookup, nonce, created_at, confirmed_at)
-		SELECT lower(hex(randomblob(16))), ?, x'00', randomblob(32), randomblob(16), 1, 1 FROM k`, n, blogID)
+		SELECT printf('%032x', n), ?, x'00', unhex(printf('%064x', n)), randomblob(16), 1, 1 FROM k`, n, blogID)
 }
 
 // confirmLink gives the subscriber id a confirmation link, live for
