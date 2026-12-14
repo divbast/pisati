@@ -83,7 +83,7 @@ func newDelivWorld(t *testing.T) *delivWorld {
 func (w *delivWorld) rig(t *testing.T, change func(*outbound.Options), hosts ...string) {
 	t.Helper()
 	w.clock = time.Now
-	w.verse = fedtest.New(t, hosts...)
+	w.verse = fedKeys.New(t, hosts...)
 	w.logs = &logBuffer{}
 	log := slog.New(slog.NewJSONHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	var err error
