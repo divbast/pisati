@@ -559,6 +559,8 @@ func TestPublishJobDecides(t *testing.T) {
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
+			// Each row has a world, and a bubble, of its own.
+			t.Parallel()
 			w := newPostWorld(t)
 			alice := w.writer(t, "alice", account.RoleUser)
 			var blog account.PublicID
