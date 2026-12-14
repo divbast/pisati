@@ -167,6 +167,60 @@ func TestOpenWritesAtThePath(t *testing.T) {
 	}
 }
 
+// TestWriteLeavesTheCopyClosed: Write leaves only the copy and the lock
+// file in the state directory, nothing holding either, and the copy opens
+// at Pisati's schema.
+func TestWriteLeavesTheCopyClosed(t *testing.T) {
+	t.Parallel()
+	var tmpl storetest.Template
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pisati.db")
+	tmpl.Write(t, path)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if !slices.Equal(names, []string{"pisati.db", "pisati.lock"}) {
+		t.Errorf("the state directory holds %v, want the copy and the lock file alone", names)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("the copy's mode = %v, want -rw-------", mode)
+	}
+	state, err := config.ParseStateDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := store.AcquireLock(t.Context(), state)
+	if err != nil {
+		t.Fatalf("the lock is still held once Write returned: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := lock.Release(); err != nil {
+			t.Error(err)
+		}
+	})
+	s, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := s.CheckSchema(t.Context()); err != nil {
+		t.Errorf("CheckSchema of the copy: %v", err)
+	}
+}
+
 func TestBulkPutsTheCacheBack(t *testing.T) {
 	t.Parallel()
 	var tmpl storetest.Template

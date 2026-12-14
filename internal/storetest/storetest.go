@@ -47,11 +47,29 @@ func (tp *Template) Store(t testing.TB) (*store.Store, string) {
 	return tp.Open(t, filepath.Join(dir, "pisati.db")), dir
 }
 
-// Open writes a copy of the template's database at path, which must not
-// exist yet, in a state directory that does, and opens it, as store.Open
-// does. The copy is written under the lock on that directory, as Migrate
-// is run, and has mode 0600. The store is closed when the test ends.
+// Open writes a copy of the template's database at path, as Write does,
+// and opens it, as store.Open does. The store is closed when the test
+// ends.
 func (tp *Template) Open(t testing.TB, path string) *store.Store {
+	t.Helper()
+	tp.Write(t, path)
+	s, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open(%s): %v", path, err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("Close(%s): %v", path, err)
+		}
+	})
+	return s
+}
+
+// Write writes a copy of the template's database at path, which must not
+// exist yet, in a state directory that does, as a database that Migrate
+// has run on and nothing has used since. The copy is written under the
+// lock on that directory, as Migrate is run, and has mode 0600.
+func (tp *Template) Write(t testing.TB, path string) {
 	t.Helper()
 	image, err := tp.migrated(t.Context())
 	if err != nil {
@@ -69,16 +87,6 @@ func (tp *Template) Open(t testing.TB, path string) *store.Store {
 	if err := errors.Join(err, lock.Release()); err != nil {
 		t.Fatalf("copying the template database to %s: %v", path, err)
 	}
-	s, err := store.Open(t.Context(), path)
-	if err != nil {
-		t.Fatalf("Open(%s): %v", path, err)
-	}
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Errorf("Close(%s): %v", path, err)
-		}
-	})
-	return s
 }
 
 // migrated returns the template's database, migrating it the first time
