@@ -59,6 +59,16 @@ const (
 	// SQLite runs one writer at a time, and WAL lets the readers share
 	// the file.
 	maxConns = 64
+
+	// connMaxIdle is how long the pool keeps a connection no one uses.
+	// The pool keeps idle every connection it opens, so that the ones in
+	// constant use, River's poll loops' among them, are never closed and
+	// opened again, which parses the whole schema each time. Those are
+	// used every second or more often. A connection opened for a burst of
+	// callers is not, and keeps its instance of SQLite, its page cache of
+	// up to about 2 MiB and three file descriptors while open: it closes
+	// a minute after its last use.
+	connMaxIdle = time.Minute
 )
 
 // Store is Pisati's database: a pool of connections to one SQLite file,
@@ -154,9 +164,11 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	// and the next caller opened a new one, which parsed the whole schema
 	// again: River's poll loops alone hold about six at once. Each one
 	// kept keeps an instance of SQLite, with its cache, so the pool holds
-	// as many as the most callers at once, never more than maxConns.
+	// as many as the most callers at once, never more than maxConns, and
+	// closes each once it is idle for connMaxIdle.
 	db.SetMaxOpenConns(maxConns)
 	db.SetMaxIdleConns(maxConns)
+	db.SetConnMaxIdleTime(connMaxIdle)
 	// sql.Open connects to nothing; a connection opens the file.
 	if err := db.PingContext(ctx); err != nil {
 		return nil, errors.Join(cannotOpen(ctx, err, path), db.Close())

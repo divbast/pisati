@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/divbast/pisati/internal/config"
@@ -251,6 +252,43 @@ func TestOpenKeepsItsConnections(t *testing.T) {
 		t.Errorf("after %d connections held at once and given back, %d are idle and %d were closed, want %d and 0",
 			conns, st.Idle, st.MaxIdleClosed, conns)
 	}
+}
+
+// A burst's connections close once they have been idle a minute: the pool
+// keeps none of them for good, with its instance of SQLite and its cache.
+func TestOpenLetsIdleConnectionsGo(t *testing.T) {
+	const idleFor = time.Minute
+	t.Parallel()
+	path := dbPath(t)
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t, path)
+		ctx := t.Context()
+		const conns = 6
+		held := make([]*sql.Conn, 0, conns)
+		for i := range conns {
+			conn, err := s.DB().Conn(ctx)
+			if err != nil {
+				t.Fatalf("connection %d: %v", i, err)
+			}
+			held = append(held, conn)
+		}
+		for i, conn := range held {
+			if err := conn.Close(); err != nil {
+				t.Fatalf("close connection %d: %v", i, err)
+			}
+		}
+		time.Sleep(idleFor - time.Second)
+		synctest.Wait()
+		if idle := s.DB().Stats().Idle; idle != conns {
+			t.Errorf("%d connections idle a second before the idle time ends, want %d", idle, conns)
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if st := s.DB().Stats(); st.Idle != 0 || st.MaxIdleTimeClosed != conns {
+			t.Errorf("a second after the idle time ended, %d connections are idle and %d were closed as idle too long; "+
+				"want 0 and %d", st.Idle, st.MaxIdleTimeClosed, conns)
+		}
+	})
 }
 
 func TestOpenSetsPragmas(t *testing.T) {
