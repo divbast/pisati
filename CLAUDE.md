@@ -209,8 +209,10 @@ breaking change.
     `test/acceptance/go.mod` requires through
     `replace github.com/divbast/ci => ../../.ci`: the suite is a Go module of
     its own, so the root module imports nothing from ci;
-  - `.github/actionlint.yaml`. golangci-lint runs under this repository's
-    own `.golangci.yml`, never ci's `go/golangci.yml`.
+  - `.github/actionlint.yaml` and `.shellcheckrc`. `shell-lint` refuses a
+    `.shellcheckrc` at this repository's root, so there is none.
+    golangci-lint runs under this repository's own `.golangci.yml`, never
+    ci's `go/golangci.yml`.
 
   A change to ci reaches this repository only through the Renovate PR that
   moves every pin of it at once. `just setup`, and the pin check
@@ -277,7 +279,9 @@ breaking change.
 - `just lint` — pinact, zizmor, actionlint, ShellCheck and shfmt,
   `generate-check`, the Go
   gates (`go-gates`, `go-unit`, `vuln` and `secrets`), `fe-check`,
-  `reuse lint`, hadolint and `docker build --check`. `go-gates` runs the
+  `reuse lint`, hadolint, `docker build --check` and
+  `divbast-generated-check`, which fails on a file a Renovate
+  post-upgrade command should have written and did not. `go-gates` runs the
   compiler, `go fix -diff`, `go mod tidy -diff`, `go mod verify` and `golangci-lint
   run`, which reports formatting too, in the root module and the
   acceptance module, and tidies and verifies `tools/`. It also fails,
