@@ -95,7 +95,7 @@ func TestServeRefusesClientSecretFiles(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := newSite(t)
+			s := newEmptySite(t)
 			path := tc.file(t)
 			withProvider(s, "https://id.example.org", path)
 			holdPorts(t, s)

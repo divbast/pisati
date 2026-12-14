@@ -12,8 +12,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/divbast/pisati/internal/storetest"
 	"go.uber.org/goleak"
 )
+
+// templateDB is the migrated database that newSite copies into each
+// site's state directory.
+var templateDB storetest.Template
 
 // proxied counts the connections made to the proxy that the test
 // process's environment names, which TestMain stands in for: net/http's

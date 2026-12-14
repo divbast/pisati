@@ -360,7 +360,7 @@ func migrationsUpTo(t *testing.T, last string) fstest.MapFS {
 
 func TestUserCommandsRefuseOldSchema(t *testing.T) {
 	testtier.Slow(t)
-	s := newSite(t)
+	s := newEmptySite(t)
 	migrateWith(t, s.state, migrationsUpTo(t, "00001_init.sql"))
 	for _, args := range accountCommands() {
 		wantRefused(t, s.run(t, args...), "pisati: the database's schema is older than this Pisati's. Run pisati migrate, "+
@@ -373,7 +373,7 @@ func TestUserCommandsRefuseOldSchema(t *testing.T) {
 		t.Error("a refused command made the table of users")
 	}
 
-	newer := newSite(t)
+	newer := newEmptySite(t)
 	fsys := migrationsUpTo(t, "99999")
 	fsys["99999_newer.sql"] = &fstest.MapFile{Data: []byte("-- +goose Up\nCREATE TABLE newer (id INTEGER PRIMARY KEY) STRICT;\n")}
 	migrateWith(t, newer.state, fsys)
@@ -384,7 +384,7 @@ func TestUserCommandsRefuseOldSchema(t *testing.T) {
 }
 
 func TestUserCommandsRefuseEmptyState(t *testing.T) {
-	s := newSite(t)
+	s := newEmptySite(t)
 	for _, args := range accountCommands() {
 		wantRefused(t, s.run(t, args...), "pisati: there is no database at "+filepath.Join(s.state, "pisati.db")+
 			". Check that storage.state_dir (PISATI_STORAGE_STATE_DIR) names Pisati's state directory. If it does, run "+
@@ -401,7 +401,7 @@ func TestUserCommandsRefuseEmptyState(t *testing.T) {
 
 func TestUserCommandsRefuseEmptyDatabaseFile(t *testing.T) {
 	t.Run("a file of 0 bytes", func(t *testing.T) {
-		s := newSite(t)
+		s := newEmptySite(t)
 		path := filepath.Join(s.state, "pisati.db")
 		if err := os.WriteFile(path, nil, 0o600); err != nil {
 			t.Fatal(err)
@@ -418,7 +418,7 @@ func TestUserCommandsRefuseEmptyDatabaseFile(t *testing.T) {
 	})
 
 	t.Run("a symbolic link to no file", func(t *testing.T) {
-		s := newSite(t)
+		s := newEmptySite(t)
 		path := filepath.Join(s.state, "pisati.db")
 		target := filepath.Join(t.TempDir(), "elsewhere.db")
 		if err := os.Symlink(target, path); err != nil {
@@ -436,7 +436,7 @@ func TestUserCommandsRefuseEmptyDatabaseFile(t *testing.T) {
 	})
 
 	t.Run("a directory", func(t *testing.T) {
-		s := newSite(t)
+		s := newEmptySite(t)
 		path := filepath.Join(s.state, "pisati.db")
 		if err := os.Mkdir(path, 0o700); err != nil {
 			t.Fatal(err)

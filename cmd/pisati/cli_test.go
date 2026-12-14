@@ -211,7 +211,9 @@ func TestSecondSignalStopsOtherCommands(t *testing.T) {
 		{"keys rewrap, waiting for the write lock", []string{"keys", "rewrap", "--new-main-key-file", "new.key"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := newSite(t)
+			// Empty, so that pisati migrate has migrations to run, and
+			// waits for the write lock to run them.
+			s := newEmptySite(t)
 			if tc.migrate {
 				s.mustRun(t, "migrate")
 			}
@@ -248,7 +250,7 @@ func TestSecondSignalStopsOtherCommands(t *testing.T) {
 			}
 			close(accepted)
 		}()
-		s := newSite(t)
+		s := newEmptySite(t)
 		s.env["PISATI_SERVER_INTERNAL_LISTEN"] = fmt.Sprintf("127.0.0.1:%d", portOf(t, ln))
 		halt, wait := s.halting(t, "health")
 		time.Sleep(500 * time.Millisecond)
