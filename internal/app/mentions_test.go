@@ -194,6 +194,7 @@ func mentionTags(t *testing.T, body []byte) []string {
 // post with none queues its fan-out at once and no lookup; a mention in
 // code is none.
 func TestPublishWithMentionsHoldsTheCopy(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	w.create(t, w.ann, titled("Plain", "No one here, `@a@e.org` in code."), app.HowPublish)
 	id := w.create(t, w.ann, titled("Hi", "Hello @alice@social.example."), app.HowPublish)
@@ -240,6 +241,7 @@ func TestPublishWithMentionsHoldsTheCopy(t *testing.T) {
 // shows the link. The drawing again sends nothing of its own; and the
 // held fan-out, run after, finds the Create fanned out and stops.
 func TestResolveLinksAndNotifies(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example")
 	alice := w.verse.Account("social.example", "alice")
@@ -298,6 +300,7 @@ func TestResolveLinksAndNotifies(t *testing.T) {
 // fediverse is found with no request, linked to the blog's page and named
 // in the Create; one of a hidden blog, or of no blog, stays text.
 func TestLocalMentionNeedsNoNetwork(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example")
 	bob := w.blogOf(t, "bob", "blog")
@@ -333,6 +336,7 @@ func TestLocalMentionNeedsNoNetwork(t *testing.T) {
 // address each leave the mention text, reach no inbox, and fail nothing;
 // the mention found beside them is linked.
 func TestFailedLookupLeavesText(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	inBubbleWith(t, func(t *testing.T) {
 		w.names["private.example"] = netip.MustParseAddr("10.0.0.7")
@@ -376,6 +380,7 @@ func TestFailedLookupLeavesText(t *testing.T) {
 // not notified.
 func TestEleventhMentionStaysText(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example")
 	var accounts []*fedtest.Account
@@ -408,6 +413,7 @@ func TestEleventhMentionStaysText(t *testing.T) {
 // asks no server, stores nothing, leaves the mentions text, and keeps the
 // links of a post whose mentions were found before.
 func TestNoLookupWhileFederationIsOff(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example")
 	w.verse.Account("social.example", "alice")
@@ -454,6 +460,7 @@ func TestNoLookupWhileFederationIsOff(t *testing.T) {
 // server, and one on a server the allow-list leaves out, are not looked
 // up and stay text.
 func TestBlockedMentionIsNotNotified(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example", "shun.example", "blocked.example", "other.example")
 	ok := w.verse.Account("social.example", "ok")
@@ -514,6 +521,7 @@ func TestBlockedMentionIsNotNotified(t *testing.T) {
 // the page, but adds no inbox to the
 // Create and queues no fan-out: the account found late is not notified.
 func TestLateMentionsGetNothingMore(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example", "other.example")
 	alice := w.verse.Account("social.example", "alice")
@@ -552,6 +560,7 @@ func TestLateMentionsGetNothingMore(t *testing.T) {
 // TestMentionLinksOutliveDrawingAgain: a post drawn again by a rerender
 // job, and a post edited, keep the links of the mentions found.
 func TestMentionLinksOutliveDrawingAgain(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example")
 	alice := w.verse.Account("social.example", "alice")
@@ -586,6 +595,7 @@ func TestMentionLinksOutliveDrawingAgain(t *testing.T) {
 // reaches the account it mentions as soon as the lookup is done, well
 // before the 30 s its fan-out is held for.
 func TestCreateGoesOnceLookupsFinish(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	_, row := w.mentioning(t, "Hi @alice@social.example.")
 	inBubbleWith(t, func(t *testing.T) {
@@ -616,6 +626,7 @@ func TestCreateGoesOnceLookupsFinish(t *testing.T) {
 // follower without the mention.
 func TestCopyWaitsAtMostThirtySeconds(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	w := newMentionWorld(t)
 	_, row := w.mentioning(t, "Hi @alice@social.example.")
 	inBubbleWith(t, func(t *testing.T) {
@@ -690,6 +701,7 @@ func (w *mentionWorld) replay(t *testing.T, c app.Jobs) {
 // tags it, and the object served names it no more; a mention that stays,
 // written in other case, is still tagged and still reached.
 func TestRemovedMentionGetsNoUpdate(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example", "other.example")
 	alice := w.verse.Account("social.example", "alice")
@@ -788,6 +800,7 @@ func (w *mentionWorld) requestsTo(host string) int {
 // Update and queues the fan-out at once; the Update tags both accounts,
 // and the new one's inbox gets it.
 func TestEditAddingAMentionLooksItUp(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example", "other.example")
 	alice := w.verse.Account("social.example", "alice")
@@ -846,6 +859,7 @@ func TestEditAddingAMentionLooksItUp(t *testing.T) {
 // mentions are those it had, one written in other case, and one that was
 // not found before, queues no lookup and sends its Update at once.
 func TestEditKeepingMentionsLooksNothingUp(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example")
 	w.verse.Account("social.example", "alice")
@@ -877,6 +891,7 @@ func TestEditKeepingMentionsLooksNothingUp(t *testing.T) {
 // found stays text, the mentions found before stay linked and stored,
 // the job fails nothing, and the Update goes to the accounts found.
 func TestEditAddingAMentionNotFound(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example")
 	alice := w.verse.Account("social.example", "alice")
@@ -912,6 +927,7 @@ func TestEditAddingAMentionNotFound(t *testing.T) {
 // mentions alone: the account the edit removed gets neither the Create nor
 // the Update, and the one it added gets both.
 func TestEditDuringALookupIsLookedUpAgain(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example", "carol.example", "other.example")
 	alice := w.verse.Account("social.example", "alice")
@@ -995,6 +1011,7 @@ func TestEditDuringALookupIsLookedUpAgain(t *testing.T) {
 // before is checked again at each lookup, with no request: once the blog
 // is no longer on the fediverse, the mention is text again.
 func TestBlogThatLeftIsNotLinkedAgain(t *testing.T) {
+	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example")
 	bob := w.blogOf(t, "bob", "blog")

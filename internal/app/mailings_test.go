@@ -277,6 +277,7 @@ func sentTexts(t *testing.T, srv *relaytest.Server) map[string]string {
 // relay, and its mailing ends dropped with the reason, logged once; a
 // post deleted during the hold takes its mailing with it.
 func TestNothingSentThatMustNotBe(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		reason string
 		during func(t *testing.T, w *mailingWorld, post int64)
@@ -352,6 +353,7 @@ func TestNothingSentThatMustNotBe(t *testing.T) {
 // TestEditDuringHoldSendsNewText: an edit of the public text during the
 // hold is what goes out, as the snapshot is taken when the hold ends.
 func TestEditDuringHoldSendsNewText(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.reader(t, "reader@example.org")
 	post := w.post(t, "Hello", "<p>The first words.</p>")
@@ -373,6 +375,7 @@ var unsubscribeLink = regexp.MustCompile(`^<https://blog\.example/_/unsubscribe/
 // gets one message, and each message carries its own unsubscribe link,
 // in its header and its text, whose token checks.
 func TestChunksAndMarks(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	addresses := w.readers(t, 120)
 	id := w.news(t)
@@ -422,6 +425,7 @@ func TestChunksAndMarks(t *testing.T) {
 // TestRecipientsLeaveNoTrace: once a mailing ends, sent or partly, none
 // of its recipients is kept, nor its rendered parts.
 func TestRecipientsLeaveNoTrace(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.readers(t, 3)
 	sent := w.news(t)
@@ -447,6 +451,7 @@ func TestRecipientsLeaveNoTrace(t *testing.T) {
 // some were dropped; and dropped when none went, for no-smtputf8 when
 // every drop was an address the relay could not take.
 func TestFinalStates(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name      string
 		addresses []string
@@ -489,6 +494,7 @@ func TestFinalStates(t *testing.T) {
 // disabled or pending, or has no address, is dropped, with no refusal
 // day.
 func TestMembersOnlyReachesMembers(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.exec(t, `UPDATE site_settings SET members_only = 1`)
 	w.readers(t, 2)
@@ -521,6 +527,7 @@ func TestMembersOnlyReachesMembers(t *testing.T) {
 // are all by address sends nothing, and its mailing ends dropped for
 // site-off, as a site switched off would.
 func TestMembersOnlyAddressesAlone(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.exec(t, `UPDATE site_settings SET members_only = 1`)
 	w.readers(t, 2)
@@ -540,6 +547,7 @@ func TestMembersOnlyAddressesAlone(t *testing.T) {
 // address as it is when the mailing is sent; and the relay's refusal of
 // that address counts a refusal day on the member's subscription.
 func TestMemberAtCurrentAddress(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.reader(t, "reader@example.org")
 	mel := w.user(t, "mel", account.RoleUser, account.StateActive, "mel@example.org")
@@ -570,6 +578,7 @@ func TestMemberAtCurrentAddress(t *testing.T) {
 // which a post's text cannot know, so the prefix written in a post stays
 // as written and takes no subscriber's link.
 func TestPlaceholderPerMailing(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.reader(t, "reader@example.org")
 	first := w.mailing(t, w.post(t, "One", "<p>Write PISATI-UNSUBSCRIBE-URL here.</p>"))
@@ -601,6 +610,7 @@ func TestPlaceholderPerMailing(t *testing.T) {
 // TestExcerptNewsletter: a blog that sends excerpts sends the post's
 // start and a link to the rest.
 func TestExcerptNewsletter(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.exec(t, `UPDATE blogs SET mail_length = 'excerpt'`)
 	w.reader(t, "reader@example.org")
@@ -617,6 +627,7 @@ func TestExcerptNewsletter(t *testing.T) {
 // TestNewMailingWorkerRefuses: NewMailingWorker refuses deps without what
 // it needs, and with mail off needs no text, relay or random source.
 func TestNewMailingWorkerRefuses(t *testing.T) {
+	t.Parallel()
 	if _, err := app.NewMailingWorker(app.MailingDeps{}); err == nil {
 		t.Error("NewMailingWorker of nothing = nil error, want one")
 	}
@@ -706,6 +717,7 @@ var relayDown = &relay.Failure{Kind: relay.ErrConnect, Cause: errors.New("connec
 // entirely: no recipient, and counted neither in its total nor dropped,
 // so a mailing that reached everyone else ends sent.
 func TestMembersLeftOutAtSnapshot(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.reader(t, "reader@example.org")
 	w.member(t, w.user(t, "mel", account.RoleUser, account.StateActive, "mel@example.org"))
@@ -735,6 +747,7 @@ func TestMembersLeftOutAtSnapshot(t *testing.T) {
 // own, 0 or its due time, is cut off a day after it was due all the same:
 // the sweep leaves it until then, and its job sends it.
 func TestMailingCutoffFromDue(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		cutoff func(due time.Time) int64
@@ -785,6 +798,7 @@ func (failingText) Newsletter(mail.Format, app.NewsletterMail) (app.Snapshot, er
 // the cause, and stays waiting; at its cut-off it ends dropped for
 // relay-failing, the nearest reason there is.
 func TestSnapshotBugAtCutoff(t *testing.T) {
+	t.Parallel()
 	for _, by := range []string{"job", "sweep"} {
 		t.Run(by, func(t *testing.T) {
 			w, clock := newMailingWorldAt(t)
@@ -847,6 +861,7 @@ func sweep(t *testing.T, w *mailingWorld, clock func() time.Time) {
 // mailkit.EncodeFlowed lays out the whole, however long the link makes
 // the line it is on; a prepared snapshot gives every recipient the same.
 func TestSnapshotForLaysOutEachRecipient(t *testing.T) {
+	t.Parallel()
 	const ph = "PISATI-UNSUBSCRIBE-URL-00112233445566778899aabbccddeeff"
 	long := "https://blog.example/_/unsubscribe/" + strings.Repeat("A", 60)
 	cases := []struct{ name, text, placeholder string }{

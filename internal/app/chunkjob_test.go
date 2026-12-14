@@ -81,6 +81,7 @@ func snoozed(err error) (time.Duration, bool) {
 // 20 messages of a chunk of 50 sends, when the chunk runs again, the 30
 // left; only the message in flight when it stopped goes twice.
 func TestChunkResumesAfterLastMark(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	addresses := w.readers(t, 50)
 	id := w.news(t)
@@ -124,6 +125,7 @@ func TestChunkResumesAfterLastMark(t *testing.T) {
 // it waiting, with a try counted, while the others get theirs; the chunk
 // snoozes, and its next run tries that recipient alone.
 func TestOneRecipientsFailureDelaysNoOther(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.readers(t, 4)
 	w.reader(t, "late@example.org")
@@ -171,6 +173,7 @@ func refusalDay(t *testing.T, w *mailingWorld, f app.Relay) {
 // one day counts no more, and an accepted message between starts the
 // count again.
 func TestRefusalDaysRemove(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		keys, _ := newKeyring(t, s)
 		w := newMailingWorld(t, s, keys, time.Now)
@@ -212,6 +215,7 @@ func TestRefusalDaysRemove(t *testing.T) {
 // fault: it counts no refusal day, stops the chunk, which snoozes, and is
 // logged as the relay failing.
 func TestRelayFaultCountsNoRefusal(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.readers(t, 3)
 	id := w.news(t)
@@ -261,6 +265,7 @@ func untilDone(t *testing.T, wk *app.ChunkWorker, id int64) int {
 // or partly when some went, for relay-failing, and is logged. The sweep
 // ends a mailing whose chunk no longer runs, and one never started.
 func TestCutoffDrops(t *testing.T) {
+	t.Parallel()
 	t.Run("down", func(t *testing.T) {
 		inBubble(t, func(t *testing.T, s *store.Store) {
 			keys, _ := newKeyring(t, s)
@@ -439,6 +444,7 @@ func (timedConn) Close() error { return nil }
 // cut-off, at 10 messages a minute, sends nothing after the cut-off, and
 // drops the recipients it did not reach.
 func TestChunkStopsAtCutoff(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		keys, _ := newKeyring(t, s)
 		w := newMailingWorld(t, s, keys, time.Now)
@@ -478,6 +484,7 @@ func TestChunkStopsAtCutoff(t *testing.T) {
 // after 2 minutes 30 seconds and snoozes for a second, then finishes in
 // later runs.
 func TestChunkPausesAtBudget(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		keys, _ := newKeyring(t, s)
 		w := newMailingWorld(t, s, keys, time.Now)
@@ -516,6 +523,7 @@ func TestChunkPausesAtBudget(t *testing.T) {
 // TestUnsubscribeBeforeNextChunk: a subscriber who unsubscribes after the
 // first chunk went gets nothing from the second.
 func TestUnsubscribeBeforeNextChunk(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.readers(t, 59)
 	quitter := w.reader(t, "quitter@example.org")
@@ -555,6 +563,7 @@ func TestUnsubscribeBeforeNextChunk(t *testing.T) {
 // TestBulkWaitsForAccountMail: an account message queued while a chunk
 // sends goes before the chunk's next message, as both share one budget.
 func TestBulkWaitsForAccountMail(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		keys, _ := newKeyring(t, s)
 		w := newMailingWorld(t, s, keys, time.Now)
@@ -605,6 +614,7 @@ func TestBulkWaitsForAccountMail(t *testing.T) {
 // each snooze twice the one before, from 30 s, so that a mailing's chunks
 // don't run every 30 s for a day.
 func TestChunkWaitsWhileMailOff(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.readers(t, 2)
 	id := w.news(t)
@@ -637,6 +647,7 @@ func TestChunkWaitsWhileMailOff(t *testing.T) {
 // members.
 func TestSendingStopsWhenGateCloses(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	for _, c := range []struct {
 		name, reason string
 		during       func(t *testing.T, w *mailingWorld, post int64)

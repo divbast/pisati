@@ -284,6 +284,7 @@ func (w *mailWorld) publicPost(t *testing.T, blog int64, title, html string) int
 // newsletter is made as a subscriber's is, but names none: opening it, and
 // posting it, checks as no subscriber's and deletes no one's.
 func TestTestMessageUnsubscribeIsInert(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailWorldAt(t)
 	ana := anaOf(t, w)
 	blog := w.blog(t, ana, "Ana Writes", mail.FormatHTML)

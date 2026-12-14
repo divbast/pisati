@@ -315,6 +315,7 @@ func wantRetried(t *testing.T, what string, err error) {
 // a shared inbox get one delivery there, and a follower on a server
 // without one gets its own.
 func TestFanOutReachesEachSharedInboxOnce(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "big.example", "small.example")
 	for _, u := range []string{"a", "b", "c"} {
@@ -348,6 +349,7 @@ func TestFanOutReachesEachSharedInboxOnce(t *testing.T) {
 // POST, by the blog's key, that the receiving server verifies, of the
 // Create the fan-out built.
 func TestDeliveryIsSignedAndVerifies(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example")
 	bob := w.follower(t, "remote.example", "bob", ownInbox)
@@ -380,6 +382,7 @@ func TestDeliveryIsSignedAndVerifies(t *testing.T) {
 // marked failing.
 func TestFinalAnswersCancel(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	for _, c := range []struct {
 		status int
 		final  bool
@@ -423,6 +426,7 @@ func TestFinalAnswersCancel(t *testing.T) {
 // TestUntrustedCertificateIsRetried: an inbox whose certificate does not
 // verify is tried again, as an expired certificate is often renewed soon.
 func TestUntrustedCertificateIsRetried(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, func(o *outbound.Options) { o.RootCAs = x509.NewCertPool() }, "remote.example")
 	w.follower(t, "remote.example", "bob", ownInbox)
@@ -438,6 +442,7 @@ func TestUntrustedCertificateIsRetried(t *testing.T) {
 // sent to no one.
 func TestDeletedPostIsNeverSent(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	t.Run("before the fan-out", func(t *testing.T) {
 		w := newDelivWorld(t)
 		w.rig(t, nil, "remote.example")
@@ -483,6 +488,7 @@ func TestDeletedPostIsNeverSent(t *testing.T) {
 // post's deletion, its inboxes copied first, reaches them after the post
 // is gone, as a Tombstone of the object.
 func TestDeletingAPublishedPostSendsItsDelete(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example")
 	bob := w.follower(t, "remote.example", "bob", ownInbox)
@@ -510,6 +516,7 @@ func TestDeletingAPublishedPostSendsItsDelete(t *testing.T) {
 // and nothing connects.
 func TestDeliveryNeverReachesAPrivateAddress(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, func(o *outbound.Options) {
 		inner := o.Lookup
@@ -559,6 +566,7 @@ func TestDeliveryNeverReachesAPrivateAddress(t *testing.T) {
 // departed blog's, sent whatever its blog was, while federation is off.
 func TestBlockedOrOffDropsAtRunTime(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	for name, change := range map[string]func(t *testing.T, w *delivWorld){
 		"federation off": func(t *testing.T, w *delivWorld) {
 			exec(t, w.s, `UPDATE site_settings SET federation = 0`)
@@ -608,6 +616,7 @@ func TestBlockedOrOffDropsAtRunTime(t *testing.T) {
 // blog blocked, or that is on a blocked domain, gets nothing; the
 // account mentioned beside it does.
 func TestBlockedMentionGetsNothing(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example", "blocked.example")
 	ok := w.verse.Account("remote.example", "ok")
@@ -646,6 +655,7 @@ func TestBlockedMentionGetsNothing(t *testing.T) {
 // text, stays only while a delivery waits; once the last is done the
 // activity is gone, and a departed actor's key is erased with it.
 func TestOutboxBodyGoesWhenDone(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "a.example", "b.example")
 	w.follower(t, "a.example", "one", ownInbox)
@@ -691,6 +701,7 @@ func TestOutboxBodyGoesWhenDone(t *testing.T) {
 // no follower to reach is deleted by its fan-out, the key with it, and
 // the sweep erases the key of one whose outbox emptied otherwise.
 func TestDepartedKeyGoesWithNoRecipients(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example")
 	exec(t, w.s, `UPDATE local_actors SET departed_at = 5 WHERE id = ?`, w.actor)
@@ -717,6 +728,7 @@ func TestDepartedKeyGoesWithNoRecipients(t *testing.T) {
 // row, with no key, when its first activity is queued.
 func TestQueueOutboxMakesTheActorRow(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example")
 	ben := w.blogOf(t, "ben", "blog")
@@ -749,6 +761,7 @@ func TestQueueOutboxMakesTheActorRow(t *testing.T) {
 // days loses its followers and the deliveries waiting for it, logged once;
 // one that failed on 6 keeps them; and the next sweep does nothing again.
 func TestDeadHostLosesFollowersOnce(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "dead.example", "ill.example")
 	w.follower(t, "dead.example", "a", ownInbox)
@@ -787,6 +800,7 @@ func TestDeadHostLosesFollowersOnce(t *testing.T) {
 // between them, and one that failed many times on a single day. The
 // warning names the server's host alone.
 func TestDeadHostCountsFailingDays(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	inBubbleWith(t, func(t *testing.T) {
 		hosts := []string{"seven.example", "six.example", "reset.example", "oneday.example"}
@@ -865,6 +879,7 @@ func TestDeadHostCountsFailingDays(t *testing.T) {
 // delivery arrived before its followers were removed, keeps them: the
 // removal checks its failing days again, in its own transaction.
 func TestDeadHostRecheckedWhenRemoved(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "back.example")
 	w.follower(t, "back.example", "f", ownInbox)
@@ -902,6 +917,7 @@ const deadHostMsgText = "a server that failed on 7 different days lost its follo
 // TestUnusedRemoteAccountsAreSwept: an account no row names, last used 30
 // days ago, is deleted; one used since, and a follower, stay.
 func TestUnusedRemoteAccountsAreSwept(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	inBubbleWith(t, func(t *testing.T) {
 		w.rig(t, nil, "remote.example")
@@ -981,6 +997,7 @@ func inBubbleWith(t *testing.T, f func(t *testing.T)) {
 // TestSlowHostDelaysNoOther: a server that takes 15 s to answer holds up
 // no delivery to any other: theirs arrive at once.
 func TestSlowHostDelaysNoOther(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	inBubbleWith(t, func(t *testing.T) {
 		w.rig(t, nil, "slow.example", "a.example", "b.example", "c.example")
@@ -1010,6 +1027,7 @@ func TestSlowHostDelaysNoOther(t *testing.T) {
 // at a time; the third waits 5 s, and is sent once a slot is free.
 func TestHostSlotsSnooze(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	w := newDelivWorld(t)
 	inBubbleWith(t, func(t *testing.T) {
 		w.rig(t, nil, "remote.example")
@@ -1052,6 +1070,7 @@ func TestHostSlotsSnooze(t *testing.T) {
 // TestRestartSendsTheSameActivity: a delivery cut off by a stop is sent
 // again after the next start, with the same activity.
 func TestRestartSendsTheSameActivity(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	inBubbleWith(t, func(t *testing.T) {
 		w.rig(t, nil, "remote.example")
@@ -1087,6 +1106,7 @@ func TestRestartSendsTheSameActivity(t *testing.T) {
 // once.
 func TestDeliveriesDoNotStarveTheDefaultQueue(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	w := newDelivWorld(t)
 	ed := text("Later.")
 	ed.Date = at.Add(time.Hour).Format("2006-01-02T15:04")
@@ -1168,6 +1188,7 @@ func (w *delivWorld) clock2(t *testing.T) *fakeClock {
 // had one delivered reaches it too, though the first's rows are gone and
 // its delivery is kept as done, and the outbox empties after each.
 func TestTwoActivitiesReachTheSameInbox(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	inBubbleWith(t, func(t *testing.T) {
 		w.rig(t, nil, "remote.example")
@@ -1214,6 +1235,7 @@ func (skippingJobs) InsertTxAt(context.Context, *sql.Tx, river.JobArgs, time.Tim
 // TestFanOutNotesDeliveriesQueuedAlready: a fan-out whose deliveries were
 // queued already says how many, at debug, naming no inbox.
 func TestFanOutNotesDeliveriesQueuedAlready(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example")
 	bob := w.follower(t, "remote.example", "bob", ownInbox)
@@ -1243,6 +1265,7 @@ func TestFanOutNotesDeliveriesQueuedAlready(t *testing.T) {
 // so that server does not show it the post; the account mentioned beside
 // it is.
 func TestBlockedMentionIsLeftOutOfTheBody(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example", "blocked.example")
 	w.follower(t, "remote.example", "fan", sharedInbox)
@@ -1286,6 +1309,7 @@ func TestBlockedMentionIsLeftOutOfTheBody(t *testing.T) {
 // TestDoneDeliveryDoesNotHoldItsArguments: a delivery kept as done does
 // not stop a later one of the same arguments from being queued and sent.
 func TestDoneDeliveryDoesNotHoldItsArguments(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	inBubbleWith(t, func(t *testing.T) {
 		w.rig(t, nil, "remote.example")
@@ -1345,6 +1369,7 @@ func (j *failOnceJobs) InsertTxAt(ctx context.Context, tx *sql.Tx, args river.Jo
 // of them when it runs again, and the activity is finished once they are
 // delivered.
 func TestHeldFanOutRetryQueuesEveryDelivery(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example")
 	bob := w.follower(t, "remote.example", "bob", ownInbox)

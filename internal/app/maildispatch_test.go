@@ -361,6 +361,7 @@ var tryLater = &relay.Refusal{Reply: mailkit.ParseReply(451, "4.3.0 Try again la
 // recipient's address, and its row is gone; with nothing left to send,
 // the dispatcher queues no next run.
 func TestDispatchSendsAndDeletes(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: ana})
@@ -385,6 +386,7 @@ func TestDispatchSendsAndDeletes(t *testing.T) {
 // next try by the backoff, and queues the next run for then; past its
 // cut-off the message is dropped, unsent, with one record in the log.
 func TestDispatchRetriesThenDrops(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	keys, _ := newKeyring(t, s)
 	synctest.Test(t, func(t *testing.T) {
@@ -426,6 +428,7 @@ func TestDispatchRetriesThenDrops(t *testing.T) {
 // the message for a later try, and the run snoozes until then rather
 // than fail, with one warning naming the relay.
 func TestDispatchSnoozesOnRelayFault(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: ana})
@@ -447,6 +450,7 @@ func TestDispatchSnoozesOnRelayFault(t *testing.T) {
 // TestDispatchRechecksReceiver: an account disabled between the queueing
 // and the send gets no reset link, but still gets its new-browser alert.
 func TestDispatchRechecksReceiver(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	w.put(t, app.OutboxMessage{Kind: mail.KindReset, User: ana})
@@ -471,6 +475,7 @@ func TestDispatchRechecksReceiver(t *testing.T) {
 // report ended while the notice waited is not sent, and the change gets
 // no report link; another change's notice still goes.
 func TestDispatchSkipsEndedChange(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	ended := w.change(t, ana, "remove", "", "x@example.org")
@@ -497,6 +502,7 @@ func TestDispatchSkipsEndedChange(t *testing.T) {
 // ASCII, through a relay without SMTPUTF8, is dropped unsent, with the
 // approved line in the log.
 func TestDispatchUnsendable(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailWorldAt(t)
 	jo := w.user(t, "joran", account.RoleUser, account.StateActive, "jöran@example.org")
 	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: jo})
@@ -519,6 +525,7 @@ func TestDispatchUnsendable(t *testing.T) {
 // TestMailOffQueuesNothing: with mail off, queueing writes nothing and
 // queues no job.
 func TestMailOffQueuesNothing(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	off, err := app.NewMailQueue(app.MailQueueDeps{On: false})
@@ -539,6 +546,7 @@ func TestMailOffQueuesNothing(t *testing.T) {
 // receives its kind: none for an account with no address, a pending
 // account, or a disabled account's reset link.
 func TestQueueChecksReceiver(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailWorldAt(t)
 	bare := w.user(t, "bare", account.RoleUser, account.StateActive, "")
 	pending := w.user(t, "pending", account.RoleUser, account.StatePending, "pending@example.org")
@@ -571,6 +579,7 @@ func (failingInsertJobs) InsertTxAt(context.Context, *sql.Tx, river.JobArgs, tim
 // with no jobs, or when queueing it fails, which is logged once, the
 // sweep queues it while a message is due.
 func TestQueuedAfterCommitAndBySweep(t *testing.T) {
+	t.Parallel()
 	w, clock := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: ana})
@@ -624,6 +633,7 @@ func TestQueuedAfterCommitAndBySweep(t *testing.T) {
 // with mail off, the messages past their cut-off go too, and no job is
 // queued.
 func TestMailSweeps(t *testing.T) {
+	t.Parallel()
 	w, clock := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	bob := w.user(t, "bob", account.RoleUser, account.StateActive, "bob@example.org")
@@ -665,6 +675,7 @@ func TestMailSweeps(t *testing.T) {
 
 // TestMailSweepsKeepWhatLives: a sweep keeps what has not run out.
 func TestMailSweepsKeepWhatLives(t *testing.T) {
+	t.Parallel()
 	w, clock := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	now := clock.now()
@@ -793,6 +804,7 @@ var tokenLink = regexp.MustCompile(`(/login/reset/|/_/email/|/_/email-report/|/_
 // golden file holds it, headers and text, its token aside; and stores the
 // hash of the token its link carries.
 func TestDispatchGolden(t *testing.T) {
+	t.Parallel()
 	for _, c := range everyKind {
 		t.Run(c.kind.String(), func(t *testing.T) {
 			w, _ := newMailWorldAt(t)
@@ -929,6 +941,7 @@ func mailGolden(t *testing.T, name, got string) {
 // of the log holds an address, a token, a link with a token, or the
 // relay's password.
 func TestNoSecretInLogs(t *testing.T) {
+	t.Parallel()
 	for _, c := range everyKind {
 		t.Run(c.kind.String(), func(t *testing.T) {
 			w, clock := newMailWorldAt(t)
@@ -984,6 +997,7 @@ func TestNoSecretInLogs(t *testing.T) {
 
 // TestNewDispatchWorkerRefuses: each missing dependency is named.
 func TestNewDispatchWorkerRefuses(t *testing.T) {
+	t.Parallel()
 	_, err := app.NewDispatchWorker(app.DispatchDeps{})
 	if err == nil {
 		t.Fatal("NewDispatchWorker of nothing = nil error, want one")
@@ -1001,6 +1015,7 @@ func TestNewDispatchWorkerRefuses(t *testing.T) {
 // TestDispatchNamesRelayStage: a relay that refuses the password is
 // logged at the auth stage, with no password and no address.
 func TestDispatchNamesRelayStage(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: ana})

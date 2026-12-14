@@ -112,6 +112,7 @@ func (r *laterFailingRand) Read(p []byte) (int, error) {
 
 func TestHasherBoundsConcurrency(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		rnd := newGatedRand()

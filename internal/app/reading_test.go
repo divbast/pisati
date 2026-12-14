@@ -214,6 +214,7 @@ func (w *readingWorld) everyPage(t *testing.T, a app.Asking, b blog.Name, slug p
 // posts make a page, and the eleventh an older page.
 func TestHomeFollowsTheFormat(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	w := newReadingWorld(t)
 	for _, format := range []string{"blog", "novel", "notebook"} {
 		bw := w.blogOf(t, "w"+format, format)
@@ -264,6 +265,7 @@ func reversed(s []string) []string {
 // an empty home; a page past the last of the home, the archive or a tag is
 // *NotFound.
 func TestPagePastTheLastIsNotFound(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	if h := w.home(t, stranger(), bw, 1); len(h.Posts) != 0 || h.Older != app.NoMore {
@@ -282,6 +284,7 @@ func TestPagePastTheLastIsNotFound(t *testing.T) {
 // TestHomeShowsExcerptUpToMore: a post with a <!--more--> mark has an
 // excerpt of what comes before it; one without has none.
 func TestHomeShowsExcerptUpToMore(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, dated("Long", "Before the mark.\n\n<!--more-->\n\nAfter the mark.", "2025-01-02T10:00"))
@@ -306,6 +309,7 @@ func TestHomeShowsExcerptUpToMore(t *testing.T) {
 // saved and autosaved newer text since shows its public revision's title,
 // text and tags, and its date and first public time.
 func TestPostShowsThePublicVersionOnly(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	id, slug := w.publish(t, bw, dated("Public", "The public text #alpha", "2025-05-01T08:00"))
@@ -328,6 +332,7 @@ func TestPostShowsThePublicVersionOnly(t *testing.T) {
 // was published once, and a scheduled post are *NotFound by their slug,
 // to their writer too, and no home lists them.
 func TestDraftsAndScheduledAreMissingToTheirWriterToo(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	draft := w.create(t, bw, titled("Draft", "Not yet"), app.HowSave)
@@ -355,6 +360,7 @@ func TestDraftsAndScheduledAreMissingToTheirWriterToo(t *testing.T) {
 // page of a private blog is the same *NotFound as a blog that does not
 // exist, and reads no post: it answers so with the posts table gone.
 func TestPrivateAnswersAsMissing(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	_, slug := w.publish(t, bw, titled("Hidden", "Text #alpha"))
@@ -385,6 +391,7 @@ func TestPrivateAnswersAsMissing(t *testing.T) {
 // TestOldSlugRedirects: a post's old slug, in its blog, is *Moved to its
 // address now: its new slug, or its slug in the blog it moved to.
 func TestOldSlugRedirects(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	w.perAccount(t, "2")
 	bw := w.blogOf(t, "alice", "blog")
@@ -417,6 +424,7 @@ func TestOldSlugRedirects(t *testing.T) {
 // *Moved, when the post moved into a blog the asker may not read, private
 // or locked, when it is no longer published, and when its writer is off.
 func TestOldSlugNeverNamesAHiddenBlog(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	w.perAccount(t, "3")
 	bw := w.blogOf(t, "alice", "blog")
@@ -490,6 +498,7 @@ func (w *readingWorld) passwordBlog(t *testing.T, name, phrase string) (blogWrit
 // cache; another blog's unlock opens nothing. The unlock form is the
 // blog's name while locked, and *Moved to its home once unlocked.
 func TestPasswordBlogIsLockedUntilUnlocked(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	const phrase = "a long blog password"
 	bw, slug := w.passwordBlog(t, "alice", phrase)
@@ -554,6 +563,7 @@ func (w *readingWorld) try(t *testing.T, b blog.Name, typed string) app.UnlockRe
 // unlock, and its unlock form sends them on to its home; a blog that is
 // not a password blog has no unlock form, for its writer too.
 func TestOwnerNeedsNoPassword(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw, slug := w.passwordBlog(t, "alice", "a long blog password")
 	for page, err := range w.everyPage(t, asMember(bw), bw.blog.Name, slug, tagKey(t, "alpha")) {
@@ -576,6 +586,7 @@ func TestOwnerNeedsNoPassword(t *testing.T) {
 // public, a private and a missing blog alike; a member reads a public
 // blog, kept by no shared cache and hidden from search engines.
 func TestMembersOnlyAsksStrangersToSignIn(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	open := w.blogOf(t, "alice", "blog")
 	_, slug := w.publish(t, open, titled("Open", "Text #alpha"))
@@ -606,6 +617,7 @@ func TestMembersOnlyAsksStrangersToSignIn(t *testing.T) {
 // TestWriterOffIsMissingEverywhere: a blog whose writer's account is
 // disabled is *NotFound on every page, to its writer too.
 func TestWriterOffIsMissingEverywhere(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	_, slug := w.publish(t, bw, titled("Text", "Text #alpha"))
@@ -621,6 +633,7 @@ func TestWriterOffIsMissingEverywhere(t *testing.T) {
 // revision has the tag, as a post first wrote it; a tag that only a
 // draft, or only a published post's newer saved copy, has is *NotFound.
 func TestTagListsPublicTagsOnly(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	id, _ := w.publish(t, bw, titled("Tagged", "Text #Alpha"))
@@ -641,6 +654,7 @@ func TestTagListsPublicTagsOnly(t *testing.T) {
 // TestTagWithNoPublishedPostIsNotFound: a tag no post has, and a tag only
 // a page has, are *NotFound.
 func TestTagWithNoPublishedPostIsNotFound(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	page := titled("About", "A page #about")
@@ -656,6 +670,7 @@ func TestTagWithNoPublishedPostIsNotFound(t *testing.T) {
 // title and date by year in the blog's time zone, newest first: a post at
 // 23:30 UTC on 31 December sits in the next year in Australia/Sydney.
 func TestArchiveGroupsByYearInTheBlogsZone(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.settle(t, bw, func(f *app.SettingsForm) { f.Zone = "Australia/Sydney" })
@@ -679,6 +694,7 @@ func TestArchiveGroupsByYearInTheBlogsZone(t *testing.T) {
 // TestNovelHasNeighbours: a novel's post links to the posts before and
 // after it in the novel's order, and the first and last to none.
 func TestNovelHasNeighbours(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "novel")
 	_, one := w.publish(t, bw, dated("One", "Text", "2025-01-01T10:00"))
@@ -701,6 +717,7 @@ func TestNovelHasNeighbours(t *testing.T) {
 // TestBlogHasNoNeighbours: a post in a blog that is not a novel links to
 // no other.
 func TestBlogHasNoNeighbours(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, dated("One", "Text", "2025-01-01T10:00"))
@@ -722,6 +739,7 @@ func (w *readingWorld) staleAll(t *testing.T) {
 // the archive comes from a render drawn again when the stored one is
 // stale, and that render is stored; a titled post's title needs none.
 func TestArchiveDrawsStaleTitlesAgain(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, dated("", "Words from the text", "2025-01-02T10:00"))
@@ -747,6 +765,7 @@ func TestArchiveDrawsStaleTitlesAgain(t *testing.T) {
 // the page shows it drawn again, which is stored, recording when, so the
 // next page draws nothing.
 func TestStaleRenderIsDrawnAgainAndStored(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("Post", "The real text"))
@@ -770,6 +789,7 @@ func TestStaleRenderIsDrawnAgainAndStored(t *testing.T) {
 // post whose render is stale, together, wait for one draw, and each gets
 // the page.
 func TestStaleRenderIsDrawnOnceForManyAskers(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	_, slug := w.publish(t, bw, titled("Post", "The real text"))
@@ -805,6 +825,7 @@ func TestStaleRenderIsDrawnOnceForManyAskers(t *testing.T) {
 // it draws or waits; the draw goes on, and a reader asking while it does
 // gets the page once it ends.
 func TestStaleRenderPastItsLimitIsBusy(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	_, slug := w.publish(t, bw, titled("Post", "The real text"))
@@ -843,6 +864,7 @@ func TestStaleRenderPastItsLimitIsBusy(t *testing.T) {
 // set for a trusted writer is shown drawn again with the safe set once
 // the writer is a user.
 func TestDemotedWritersRichRenderIsNeverShown(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.writer(t, "alice", account.RoleTrusted)
 	w.settle(t, bw, func(*app.SettingsForm) {})
@@ -861,6 +883,7 @@ func TestDemotedWritersRichRenderIsNeverShown(t *testing.T) {
 // a post it shows was saved, or drawn again, when the blog's settings and
 // the site's last changed, and when Pisati started.
 func TestModifiedFollowsEveryInput(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	ctx := t.Context()
@@ -908,6 +931,7 @@ func TestModifiedFollowsEveryInput(t *testing.T) {
 // TestNewReadingRefusesMissing: NewReading names each part it is not
 // given, and the zero Reading refuses every call.
 func TestNewReadingRefusesMissing(t *testing.T) {
+	t.Parallel()
 	if _, err := app.NewReading(app.ReadingDeps{}); err == nil {
 		t.Error("NewReading with nothing = nil error")
 	}
@@ -921,6 +945,7 @@ func TestNewReadingRefusesMissing(t *testing.T) {
 // member; the zero session, and one signed in with a password alone, as
 // a stranger.
 func TestSessionAsker(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.writer(t, "alice", account.RoleUser)
 	if got := w.sess(t, bw).Asker(); got != access.Asker(access.Member{User: bw.acct.ID}) {
@@ -940,6 +965,7 @@ func TestSessionAsker(t *testing.T) {
 // writer has now, shows them drawn again, and stores them, with a CSS
 // file rewritten for the writer's trust.
 func TestStaleBlogTextsAreDrawnAgain(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.settle(t, bw, func(f *app.SettingsForm) { f.Description, f.Signature = "A *short* line", "With **love**" })
@@ -962,6 +988,7 @@ func TestStaleBlogTextsAreDrawnAgain(t *testing.T) {
 // answers ErrRenderBusy; the draw goes on and stores its render, which the
 // next reader, after it ends, is shown without a draw of its own.
 func TestStaleRenderDrawerAnswersByTheLimit(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	_, slug := w.publish(t, bw, titled("Post", "The real text"))
@@ -990,6 +1017,7 @@ func TestStaleRenderDrawerAnswersByTheLimit(t *testing.T) {
 // request, or answers ctx's error when ctx ends first; once closed, a
 // stale render is not drawn, and its page answers ErrRenderBusy.
 func TestCloseWaitsForDraws(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	_, first := w.publish(t, bw, titled("First", "Text"))
@@ -1027,6 +1055,7 @@ func TestCloseWaitsForDraws(t *testing.T) {
 // served; a draw that outlives StaleRenderLimit answers ErrRenderBusy by
 // then, and stores the texts for the readers after it.
 func TestStaleBlogTextsAreDrawnOnceForManyAskers(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.settle(t, bw, func(f *app.SettingsForm) { f.Description = "A *short* line" })
@@ -1086,6 +1115,7 @@ func TestStaleBlogTextsAreDrawnOnceForManyAskers(t *testing.T) {
 // writer's role changed, for a trust other than the one the page was read
 // for, is never shown: the page answers ErrRenderBusy.
 func TestRenderDrawnForAnotherTrustIsBusy(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("One", richBody))
@@ -1115,6 +1145,7 @@ func TestRenderDrawnForAnotherTrustIsBusy(t *testing.T) {
 // they read of a post moves: unpublished, renamed, deleted, moved to
 // another blog, or published by its job.
 func TestModifiedNeverMovesBack(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	w.perAccount(t, "3")
 	bw := w.blogOf(t, "alice", "blog")

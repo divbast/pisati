@@ -279,6 +279,7 @@ func TestDispatchedAlertNamesBrowser(t *testing.T) {
 // passes the notice on to, has expired: a sign-in there withdraws the
 // notice first, and nothing is sent; left alone, it is sent once after.
 func TestSecondStepFailedWaitsOutTheFlow(t *testing.T) {
+	t.Parallel()
 	for _, signsIn := range []bool{true, false} {
 		name := "left alone"
 		if signsIn {

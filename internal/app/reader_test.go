@@ -102,6 +102,7 @@ func entryTitles(entries []app.ReaderEntry) []string {
 // slug; unlisted, private and password blogs, and a disabled writer's
 // public blog, are left out, for a stranger and a member alike.
 func TestReaderListsPublicBlogsOfActiveWritersOnly(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -142,6 +143,7 @@ func TestReaderListsPublicBlogsOfActiveWritersOnly(t *testing.T) {
 // that went public last, so a post backdated by its writer sits where it
 // first went public, not at its date.
 func TestReaderOrdersByFirstPublic(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -169,6 +171,7 @@ func TestReaderOrdersByFirstPublic(t *testing.T) {
 // can hold a writer's HTML: no field is a StoredHTML, and a summary is
 // the render's plain text.
 func TestReaderShowsNoWriterHTML(t *testing.T) {
+	t.Parallel()
 	html := reflect.TypeFor[app.StoredHTML]()
 	for _, typ := range []reflect.Type{reflect.TypeFor[app.ReaderEntry](), reflect.TypeFor[app.ReaderPage]()} {
 		for f := range typ.Fields() {
@@ -192,6 +195,7 @@ func TestReaderShowsNoWriterHTML(t *testing.T) {
 // with that tag, from every listed blog, as one of them writes it; a tag
 // only a private blog's post has, and one no post has, are *NotFound.
 func TestReaderTagAcrossBlogs(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -245,6 +249,7 @@ func (w *discoveryWorld) cloneListed(t *testing.T, id int64, n int) {
 // hold, the reader's fiftieth page is full and says no older page
 // follows, and the fifty-first is *NotFound.
 func TestReaderGoesBackFiftyPages(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -270,6 +275,7 @@ func TestReaderGoesBackFiftyPages(t *testing.T) {
 // asked to sign in first, whatever the reader's switch, and a member's
 // page is kept by no shared cache and hidden.
 func TestReaderOffIsNotFound(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	ann := w.blogOf(t, "ann", "blog")
 	w.publish(t, ann, titled("Post", "Plovers"))
@@ -307,6 +313,7 @@ func TestReaderOffIsNotFound(t *testing.T) {
 // stale shows the summary and display title of a render drawn again,
 // which is stored, so that the next page draws nothing.
 func TestReaderDrawsStaleSummariesAgain(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -331,6 +338,7 @@ func TestReaderDrawsStaleSummariesAgain(t *testing.T) {
 // mode that is none of the site's; Page of a Reader it did not make is an
 // error.
 func TestNewReaderRefusesMissing(t *testing.T) {
+	t.Parallel()
 	_, err := app.NewReader(app.ReaderDeps{Mode: site.Mode(9)})
 	if err == nil || !strings.Contains(err.Error(), "Reading") || !strings.Contains(err.Error(), "mode") {
 		t.Errorf("NewReader of nothing: %v, want it to name the Reading and the mode", err)

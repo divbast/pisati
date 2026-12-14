@@ -86,6 +86,7 @@ func TestTransientMathsFailureQueuesARerender(t *testing.T) {
 // It runs outside a synctest bubble, so that the engine's budget passes;
 // it waits only for the first try.
 func TestTransientMathsFailureRetriesTheRerender(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, text string
 		transient  bool
@@ -125,6 +126,7 @@ func TestTransientMathsFailureRetriesTheRerender(t *testing.T) {
 // ends, rather than drawing its whole batch again. It runs outside a
 // synctest bubble, so that the engine's budget passes.
 func TestTransientMathsFailureInAWideScopeQueuesThePost(t *testing.T) {
+	t.Parallel()
 	for _, scope := range []app.RerenderScope{app.RerenderStale, app.RerenderUser, app.RerenderBlog, app.RerenderEmbeds} {
 		t.Run(string(scope), func(t *testing.T) {
 			t.Parallel()

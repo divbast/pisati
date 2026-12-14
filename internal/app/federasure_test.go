@@ -65,6 +65,7 @@ func readUnder(t *testing.T, path string) []byte {
 // either half of the actor's key. The actor's public ID and when it left
 // stay, which its address needs to answer as gone.
 func TestAccountDeletionLeavesNoFederationBytes(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example", "other.example")
 	bob := w.verse.Account("remote.example", "bob")
@@ -169,6 +170,7 @@ func TestAccountDeletionLeavesNoFederationBytes(t *testing.T) {
 // accounts of other servers that only it named, and keeps those that
 // another follow, like or boost still names.
 func TestBlogDeletionKeepsAccountsOtherRowsName(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example", "other.example")
 	other := w.secondBlog(t, w.ann, "anntwo", "UTC")

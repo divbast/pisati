@@ -20,6 +20,7 @@ import (
 // reader's feed and the sitemap each say they changed then, never at an
 // older time from the posts left.
 func TestReaderModifiedNeverMovesBack(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	ann := w.blogOf(t, "ann", "blog")

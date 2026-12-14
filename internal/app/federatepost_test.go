@@ -157,6 +157,7 @@ func objectIRI(b, p account.PublicID, n string) string {
 // public, and queue its Create, with its fan-out, from their blog; the
 // Create's body is built, a tag that is not ASCII among its addresses.
 func TestPublishSendsCreate(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	id := w.create(t, w.ann, titled("Café", "A #café and a #東京 tour."), app.HowPublish)
 	rows := w.outbox(t)
@@ -207,6 +208,7 @@ func TestPublishSendsCreate(t *testing.T) {
 // published post each queue its Update, made at the save; a save of its
 // working copy alone queues nothing.
 func TestUpdateSendsUpdate(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	id := w.create(t, w.ann, titled("Hello", "Hello."), app.HowPublish)
 	w.saved(t, w.ann, id, 1, titled("Hello", "Hello again."), app.HowPublish)
@@ -231,6 +233,7 @@ func TestUpdateSendsUpdate(t *testing.T) {
 // the Delete of its object, by its address and no post, to its
 // followers, and its Create that waits goes.
 func TestUnpublishSendsDelete(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	w.followedBy(t, w.ann.blog.ID, "remote.example", "bob")
 	id := w.create(t, w.ann, titled("Hello", "Hello."), app.HowPublish)
@@ -245,6 +248,7 @@ func TestUnpublishSendsDelete(t *testing.T) {
 // TestRepublishIsANewObject: a post published again after a draft is
 // object 2, sent as a new Create, and the likes of object 1 are gone.
 func TestRepublishIsANewObject(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	id := w.create(t, w.ann, titled("Hello", "Hello."), app.HowPublish)
 	liker := w.remoteAccount(t, "remote.example", "liker")
@@ -268,6 +272,7 @@ func TestRepublishIsANewObject(t *testing.T) {
 // other blog is the Delete of its object from the first blog, and the
 // Create of a new object from the second; the Create that waited goes.
 func TestMoveIsDeleteAndCreate(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	other := w.secondBlog(t, w.ann, "anntwo", "UTC")
 	id := w.create(t, w.ann, titled("Hello", "Hello."), app.HowPublish)
@@ -292,6 +297,7 @@ func TestMoveIsDeleteAndCreate(t *testing.T) {
 // writer is disabled, while federation is off and on a members-only site,
 // publishing, updating, unpublishing and deleting a post queue nothing.
 func TestNothingIsSentForAHiddenBlog(t *testing.T) {
+	t.Parallel()
 	for name, hide := range map[string]func(t *testing.T, w *sendWorld){
 		"unlisted": func(t *testing.T, w *sendWorld) {
 			t.Helper()
@@ -346,6 +352,7 @@ func TestNothingIsSentForAHiddenBlog(t *testing.T) {
 // TestPagesAreNeverSent: a page published, updated, returned to a draft
 // and deleted queues nothing.
 func TestPagesAreNeverSent(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	page := func(text string) app.Edit {
 		return app.Edit{Title: "About", Text: text, Lang: "en", Kind: post.KindPage, Menu: "1"}
@@ -367,6 +374,7 @@ func TestPagesAreNeverSent(t *testing.T) {
 // mentions and those that liked it, their inboxes copied before the post
 // and its likes go.
 func TestDeleteReachesLikersAndMentions(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	_, follower := w.followedBy(t, w.ann.blog.ID, "follow.example", "f")
 	id := w.create(t, w.ann, titled("Hello", "Hello @m@mention.example."), app.HowPublish)
@@ -412,6 +420,7 @@ func TestDeleteReachesLikersAndMentions(t *testing.T) {
 // is mentioned in another post, stays, and so does one the post never
 // named.
 func TestPostDeletionErasesAccountsOnlyItNamed(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	id := w.create(t, w.ann, titled("Hello", "Hello @m@mention.example."), app.HowPublish)
 	other := w.create(t, w.ann, titled("Again", "Hello again."), app.HowPublish)
@@ -482,6 +491,7 @@ func TestPostDeletionErasesAccountsOnlyItNamed(t *testing.T) {
 // and so does any change of a blog with no follower or one that is
 // hidden.
 func TestBlogSettingsSendActorUpdate(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	quiet := w.blogOf(t, "ben", "blog")
 	w.settle(t, quiet, func(f *app.SettingsForm) { f.Title = "Ben's" })
@@ -553,6 +563,7 @@ func (w *fedDocsWorld) actorRowOf(t *testing.T, public account.PublicID) (actorR
 // to the followers it had; its address then answers as gone, and its key
 // is erased once the Delete is delivered.
 func TestBlogDeletionDeparts(t *testing.T) {
+	t.Parallel()
 	w := newDelivWorld(t)
 	w.rig(t, nil, "remote.example")
 	other := w.secondBlog(t, w.ann, "anntwo", "UTC")
@@ -614,6 +625,7 @@ func (w *delivWorld) knownKey(t *testing.T, b blog.ID) int64 {
 // key erased at once and sends nothing; one whose actor never signed
 // leaves nothing.
 func TestAccountDeletionDepartsEachBlog(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	hidden := w.secondBlog(t, w.ann, "annhidden", "UTC")
 	w.settle(t, blogWriter{acct: w.ann.acct, value: w.ann.value, blog: hidden}, func(f *app.SettingsForm) {
@@ -650,6 +662,7 @@ func TestAccountDeletionDepartsEachBlog(t *testing.T) {
 // sends nothing, and its actor keeps its public ID and when it left
 // alone, so that its address answers as gone.
 func TestHiddenBlogDeletionLeavesOnlyTheAddress(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	other := w.secondBlog(t, w.ann, "anntwo", "UTC")
 	w.followedBy(t, other.ID, "remote.example", "bob")
@@ -679,6 +692,7 @@ func TestHiddenBlogDeletionLeavesOnlyTheAddress(t *testing.T) {
 // on the fediverse, and then records the mode, so that the next start
 // queues none.
 func TestModeChangeAnnouncesActors(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	w.followedBy(t, w.ann.blog.ID, "remote.example", "bob")
 	w.blogOf(t, "ben", "blog")
@@ -730,6 +744,7 @@ func TestModeChangeAnnouncesActors(t *testing.T) {
 // TestRotateKeyTellsFollowers: a blog's new key queues its actor's
 // Update to its followers, made when the key was rotated.
 func TestRotateKeyTellsFollowers(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	w.followedBy(t, w.ann.blog.ID, "remote.example", "bob")
 	w.keyed(t, w.ann.blog.ID)
@@ -751,6 +766,7 @@ func TestRotateKeyTellsFollowers(t *testing.T) {
 // the post's audience, an actor's update or deletion its followers, and
 // an answer one account; any other pairing stores nothing.
 func TestOutboxEntryTiesRecipientsToKind(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	id := w.create(t, w.ann, titled("Hello", "Hello."), app.HowPublish)
 	exec(t, w.s, `DELETE FROM outbox`)
@@ -794,6 +810,7 @@ func TestOutboxEntryTiesRecipientsToKind(t *testing.T) {
 // indexed again, write their public search documents and queue nothing:
 // neither changes what the post's followers were sent.
 func TestRerenderAndReindexSendNothing(t *testing.T) {
+	t.Parallel()
 	w := newSendWorld(t)
 	w.followedBy(t, w.ann.blog.ID, "remote.example", "bob")
 	id := w.create(t, w.ann, titled("Hello", "Hello $x^2$."), app.HowPublish)

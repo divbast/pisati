@@ -393,6 +393,7 @@ func TestSubscriptionLinkGone(t *testing.T) {
 // TestUnconfirmedExpire: a subscription never confirmed is kept for 72
 // hours, and the next sweep after deletes it.
 func TestUnconfirmedExpire(t *testing.T) {
+	t.Parallel()
 	w := newSubWorld(t)
 	ana := w.writer(t, "ana", account.RoleUser)
 	w.offering(t, ana)

@@ -113,6 +113,7 @@ func hitTitles(r app.Results) []string {
 // word lang first, then those holding it inside a word, golang, though
 // golang is in the latter's title.
 func TestWholeWordsComeBeforeSubstrings(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("Golang tips", "Notes on golang and its tools"))
@@ -133,6 +134,7 @@ func TestWholeWordsComeBeforeSubstrings(t *testing.T) {
 // TestTitleAndTagsOutrankText: a match in the title comes before one in
 // the tags, and one in the tags before one in the text alone.
 func TestTitleAndTagsOutrankText(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("Text", "Some words about kestrel birds here"))
@@ -147,6 +149,7 @@ func TestTitleAndTagsOutrankText(t *testing.T) {
 // whole words only; and a query that holds one is never widened by the
 // parts of words its longer terms match, as every term must match.
 func TestTwoCharacterTermsSkipSubstrings(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("Whole", "We go home"))
@@ -168,6 +171,7 @@ func TestTwoCharacterTermsSkipSubstrings(t *testing.T) {
 // TestAllWordsMustMatch: every word typed must be in a post, in either
 // pass.
 func TestAllWordsMustMatch(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("Both", "The heron and the egret"))
@@ -181,6 +185,7 @@ func TestAllWordsMustMatch(t *testing.T) {
 // TestPhraseMatchesInOrder: a phrase in double quotes matches its words
 // next to each other, in order.
 func TestPhraseMatchesInOrder(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("In order", "The quick fox ran"))
@@ -196,6 +201,7 @@ func TestPhraseMatchesInOrder(t *testing.T) {
 // TestCJKQueryOfOneCharacter: one Han character finds the post holding
 // it, though it is no word of its own.
 func TestCJKQueryOfOneCharacter(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("Tokyo", "東京は大きい"))
@@ -211,6 +217,7 @@ func TestCJKQueryOfOneCharacter(t *testing.T) {
 // past the first, is *NotFound.
 func TestPagesOfTwentyAndTenPagesAtMost(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	if app.SearchPageSize != 20 || app.SearchDepth != 200 || app.SearchLimit != 2*time.Second {
 		t.Errorf("SearchPageSize %d, SearchDepth %d, SearchLimit %v; want 20, 200 and 2s", app.SearchPageSize,
 			app.SearchDepth, app.SearchLimit)
@@ -285,6 +292,7 @@ func wantSameError(t *testing.T, what string, got, want error) {
 // of an unlisted, a password or a private blog, of a writer who is off,
 // or a draft, to anyone, their writers included.
 func TestSearchNeverReturnsWhatTheSearcherCannotOpen(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	w.readerOn(t)
 	listed := w.blogOf(t, "lister", "blog")
@@ -344,6 +352,7 @@ func TestSearchNeverReturnsWhatTheSearcherCannotOpen(t *testing.T) {
 // for a stranger on a public blog; a missing blog is *NotFound; a zero
 // query reads the frame and finds nothing.
 func TestBlogSearchIsInItsFrame(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("Post", "A word on terns"))
@@ -368,6 +377,7 @@ func TestBlogSearchIsInItsFrame(t *testing.T) {
 // drafts, scheduled and published posts and pages, in both their blogs,
 // each with its kind, state and blog; and never another account's.
 func TestOwnSearchCoversEveryBlogOfTheWriter(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	alice := w.blogOf(t, "alice", "blog")
 	second := w.secondBlog(t, alice, "second", "UTC")
@@ -422,6 +432,7 @@ func TestOwnSearchCoversEveryBlogOfTheWriter(t *testing.T) {
 // untitled post shows its newest revision's display title, as the
 // writer's list of posts does.
 func TestOwnSearchReadsTheWorkingCopy(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	id, _ := w.publish(t, bw, titled("Public", "On avocets"))
@@ -452,6 +463,7 @@ func TestOwnSearchReadsTheWorkingCopy(t *testing.T) {
 // sent to sign in first, whatever the reader's switch; its results are
 // in no blog's frame.
 func TestSiteSearchNeedsTheReader(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("Post", "On dunlins"))
@@ -515,6 +527,7 @@ func holdDatabase(t *testing.T, w *searchWorld) {
 // connection holds, stops at SearchLimit with ErrSearchSlow; a request
 // that ends first answers its own end.
 func TestSearchStopsAtItsLimit(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	w.readerOn(t)
 	bw := w.blogOf(t, "alice", "blog")
@@ -557,6 +570,7 @@ func TestSearchStopsAtItsLimit(t *testing.T) {
 // segments, the matched words marked, with no markup of the post's
 // Markdown and no mark character left in any segment.
 func TestSnippetIsSegmentsNotMarkup(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.publish(t, bw, titled("Post", "Some **bold** text, a <b>tag</b> & the godwit"))
@@ -588,6 +602,7 @@ func TestSnippetIsSegmentsNotMarkup(t *testing.T) {
 // search returns, names the query: on a search that finds, one that is
 // refused, one past its limit and one whose index fails.
 func TestQueryNeverLogged(t *testing.T) {
+	t.Parallel()
 	const secret = "zanzibarquux"
 	w := newSearchWorld(t)
 	w.readerOn(t)
@@ -657,6 +672,7 @@ func TestNewSearchRefusesMissing(t *testing.T) {
 // in a blog's search and site-wide, though a newer saved copy, which
 // readers never see, draws one.
 func TestPublicHitNeverShowsAnUnpublishedTitle(t *testing.T) {
+	t.Parallel()
 	w := newSearchWorld(t)
 	w.readerOn(t)
 	bw := w.blogOf(t, "alice", "blog")
@@ -712,6 +728,7 @@ type ruleBlog struct {
 // may search the site.
 func TestSearchFollowsTheReadRule(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	const phrase = "a long blog password"
 	w := newSearchWorld(t)
 	// A fixed seed, so that every run makes the same cases.

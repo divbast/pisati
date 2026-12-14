@@ -109,6 +109,7 @@ func adminUser(t *testing.T, s string) account.Username {
 // the site, marked automatic, with the admin's text and the line that says
 // what the message is, and no unsubscribe link.
 func TestAdminMailRecipients(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.accounts(t)
 	n, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
@@ -157,6 +158,7 @@ func TestAdminMailRecipients(t *testing.T) {
 // active and has a confirmed address; for any other, or none by that name,
 // nothing is stored or queued.
 func TestAdminMailOne(t *testing.T) {
+	t.Parallel()
 	t.Run("goes", func(t *testing.T) {
 		w, _ := newMailingWorldAt(t)
 		w.accounts(t)
@@ -191,6 +193,7 @@ func TestAdminMailOne(t *testing.T) {
 // TestAdminMailNobody: with no account to go to, nothing is queued, and
 // the count is 0.
 func TestAdminMailNobody(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.exec(t, `DELETE FROM account_addresses`)
 	n, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
@@ -211,6 +214,7 @@ func TestAdminMailNobody(t *testing.T) {
 // that is not UTF-8 is refused, and nothing is stored; the limits
 // themselves are allowed.
 func TestAdminMailRefusals(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("é", app.AdminSubjectMax+1)
 	for _, c := range []struct {
 		name, subject string
@@ -252,6 +256,7 @@ func TestAdminMailRefusals(t *testing.T) {
 
 // TestAdminMailOffRefused: with mail off, nothing is queued.
 func TestAdminMailOffRefused(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	n, err := w.adminMail(t, false).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
 		app.ToEveryAccount())
@@ -266,6 +271,7 @@ func TestAdminMailOffRefused(t *testing.T) {
 // TestAdminMailLog: queueing logs one line, naming the operator and the
 // count, and never the subject or the text.
 func TestAdminMailLog(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.accounts(t)
 	if _, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
@@ -288,6 +294,7 @@ func TestAdminMailLog(t *testing.T) {
 // address the relay refuses is counted dropped too, with no refusal day to
 // count it on.
 func TestAdminMailRechecksAtSend(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.accounts(t)
 	if _, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
@@ -316,6 +323,7 @@ func TestAdminMailRechecksAtSend(t *testing.T) {
 // and deleted when it ends, however it ends: sent, at its chunk's cut-off,
 // by the sweep, while waiting or sending, or dropped at once with mail off.
 func TestAdminBodyErasedAfterSend(t *testing.T) {
+	t.Parallel()
 	queue := func(t *testing.T) (*mailingWorld, *fakeClock, int64) {
 		t.Helper()
 		w, clock := newMailingWorldAt(t)
@@ -406,6 +414,7 @@ func TestAdminBodyErasedAfterSend(t *testing.T) {
 // TestAdminMailNeverLogsAsNewsletter: an admin message that does not go
 // to everyone is not told of as a newsletter.
 func TestAdminMailNeverLogsAsNewsletter(t *testing.T) {
+	t.Parallel()
 	w, clock := newMailingWorldAt(t)
 	w.accounts(t)
 	if _, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
@@ -423,6 +432,7 @@ func TestAdminMailNeverLogsAsNewsletter(t *testing.T) {
 // due, the same time as a newsletter, which the sweep's rule for a mailing
 // that waits relies on.
 func TestAdminMessageLife(t *testing.T) {
+	t.Parallel()
 	if got, want := app.AdminMessageLife, 24*time.Hour; got != want {
 		t.Errorf("AdminMessageLife = %v, want %v", got, want)
 	}

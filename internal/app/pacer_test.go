@@ -28,6 +28,7 @@ func newPacer(t *testing.T, perMinute int) *app.Pacer {
 // TestPacerRate: at 60 messages a minute the first 6, the burst, go at
 // once; the 7th waits one second, and the 61st waits 55 s from the first.
 func TestPacerRate(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		p := newPacer(t, 60)
 		start := time.Now()
@@ -49,6 +50,7 @@ func TestPacerRate(t *testing.T) {
 // TestPacerPriority: with 20 bulk messages waiting for the budget, an
 // account message is served next, before any of them.
 func TestPacerPriority(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		p := newPacer(t, 60)
 		for range 6 {
@@ -85,6 +87,7 @@ func TestPacerPriority(t *testing.T) {
 // TestPacerStopsWithItsContext: a Take that waits returns its context's
 // error once it ends, and takes nothing from the budget.
 func TestPacerStopsWithItsContext(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		p := newPacer(t, 60)
 		for range 6 {
@@ -110,6 +113,7 @@ func TestPacerStopsWithItsContext(t *testing.T) {
 // TestNewPacerRefuses: a rate outside 1 to 6,000 a minute, or no clock,
 // is refused; so is a Take of no priority.
 func TestNewPacerRefuses(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{0, -1, 6001} {
 		if _, err := app.NewPacer(n, time.Now); err == nil {
 			t.Errorf("NewPacer(%d) = nil error, want one", n)

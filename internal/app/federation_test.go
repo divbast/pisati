@@ -323,6 +323,7 @@ func TestBlockRemovesFollowersAndReactions(t *testing.T) {
 // than one statement takes, all in the one call.
 func TestBlockRemovesInBatches(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	w := newFedWorld(t, httpsBase)
 	alice := publicBlog(t, w.s, "alice")
 	exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)
@@ -525,6 +526,7 @@ func actorRows(t *testing.T, s *store.Store, public string) int {
 // that has none, with no row and with a row that holds no key, make one
 // row and one key, and both get it.
 func TestKeyIsMadeOnceUnderRace(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		row  bool
@@ -583,6 +585,7 @@ func countOfID(t *testing.T, s *store.Store, public string) int64 {
 // encoding; it opens only at its own row; and the key it opens to is the
 // one that signs and the one the public PEM names.
 func TestKeyIsSealed(t *testing.T) {
+	t.Parallel()
 	w := newFedWorld(t, httpsBase)
 	ctx := t.Context()
 	alice, bob := publicBlog(t, w.s, "alice"), publicBlog(t, w.s, "bob")
@@ -656,6 +659,7 @@ func TestKeyIsSealed(t *testing.T) {
 // TestSiteKey: the site's own actor has a key, at its own address, made
 // once, and rotated like a blog's.
 func TestSiteKey(t *testing.T) {
+	t.Parallel()
 	w := newFedWorld(t, httpsBase)
 	ctx := t.Context()
 	key, err := w.f.SiteKey(ctx)
@@ -679,6 +683,7 @@ func TestSiteKey(t *testing.T) {
 // fediverse and for one that does not exist; a blog that had no key gets
 // its first.
 func TestRotateKeyChangesTheKey(t *testing.T) {
+	t.Parallel()
 	w := newFedWorld(t, httpsBase)
 	ctx := t.Context()
 	w.turnOn(t)
@@ -726,6 +731,7 @@ func TestRotateKeyChangesTheKey(t *testing.T) {
 // holds its key, as a row with no blog, and has none to give once the key
 // is erased; an unknown row has none either.
 func TestActorKeyOfADepartedActor(t *testing.T) {
+	t.Parallel()
 	w := newFedWorld(t, httpsBase)
 	ctx := t.Context()
 	alice := publicBlog(t, w.s, "alice")

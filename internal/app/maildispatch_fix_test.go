@@ -97,6 +97,7 @@ func heldBackSixHours(t *testing.T, w *mailWorld, f *fakeRelay, c *jobs.Client) 
 // dispatcher's next run waits 6 hours out, after a 451, goes within
 // seconds, through the job its transaction queues.
 func TestNewMailNotHeldByLaterDispatch(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	keys, _ := newKeyring(t, s)
 	synctest.Test(t, func(t *testing.T) {
@@ -120,6 +121,7 @@ func TestNewMailNotHeldByLaterDispatch(t *testing.T) {
 // TestSweepNotHeldByLaterDispatch: the same, with a reset link queued by
 // a command that runs no jobs: the next sweep has it sent within seconds.
 func TestSweepNotHeldByLaterDispatch(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	keys, _ := newKeyring(t, s)
 	synctest.Test(t, func(t *testing.T) {
@@ -159,6 +161,7 @@ func TestSweepNotHeldByLaterDispatch(t *testing.T) {
 // queues as it starts with mail on: a reset link queued meanwhile goes
 // within seconds.
 func TestStartNotHeldByFailedDispatch(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	keys, _ := newKeyring(t, s)
 	synctest.Test(t, func(t *testing.T) {
@@ -193,6 +196,7 @@ func TestStartNotHeldByFailedDispatch(t *testing.T) {
 // down, a run tries the relay once, logs once, moves every due message
 // back by the backoff, and snoozes until then.
 func TestDispatchRelayFaultBacksOffAll(t *testing.T) {
+	t.Parallel()
 	w, clock := newMailWorldAt(t)
 	for _, name := range []string{"ana", "bob", "cai", "dee", "eve"} {
 		u := w.user(t, name, account.RoleUser, account.StateActive, name+"@example.org")
@@ -217,6 +221,7 @@ func TestDispatchRelayFaultBacksOffAll(t *testing.T) {
 // the database, not on the message, ends the run with the error, and is
 // not counted a try.
 func TestDispatchDatabaseErrorChargesNoTry(t *testing.T) {
+	t.Parallel()
 	w, _ := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	w.put(t, app.OutboxMessage{Kind: mail.KindRecoveryUsed, User: ana})
@@ -237,6 +242,7 @@ func TestDispatchDatabaseErrorChargesNoTry(t *testing.T) {
 // kept while the message telling an admin it was reported waits, and
 // swept once that message is gone.
 func TestSweepKeepsReportedChange(t *testing.T) {
+	t.Parallel()
 	w, clock := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleAdmin, account.StateActive, "ana@example.org")
 	bob := w.user(t, "bob", account.RoleUser, account.StateActive, "")
