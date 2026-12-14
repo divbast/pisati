@@ -223,6 +223,46 @@ func (e *pubEnv) wantState(t *testing.T, when string, id account.PublicID, state
 	return r
 }
 
+// wantWaiting fails the test unless the post id is still scheduled, and
+// the job that publishes it is due at t0 + d, to the millisecond, with
+// no job of the post due before then. A Client polls every pubPoll, so a
+// job due a few seconds early could run after the check that the post is
+// still scheduled: the job's own time shows such a job, however early.
+func (e *pubEnv) wantWaiting(t *testing.T, when string, id account.PublicID, d time.Duration) {
+	t.Helper()
+	e.wantState(t, when, id, "scheduled")
+	rows, err := e.w.s.DB().QueryContext(t.Context(), `SELECT scheduled_at FROM river_job
+		WHERE kind = 'publish-post' AND state IN ('available', 'scheduled', 'retryable')
+		AND json_extract(args, '$.post') = (SELECT id FROM posts WHERE public_id = ?)`, id.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	at, onTime := e.t0.Add(d), 0
+	for rows.Next() {
+		var due time.Time
+		if err := rows.Scan(&due); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case due.Before(at):
+			t.Errorf("%s: a job of the post is due at %v, before its time, %v", when, due.UTC(), at.UTC())
+		case due.Equal(at):
+			onTime++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if onTime != 1 {
+		t.Errorf("%s: %d jobs of the post are due at %v, want one", when, onTime, at.UTC())
+	}
+}
+
 // wantPublishedAt fails the test unless the post id is published, first
 // public within the minute that begins at t0 + d, and returns its row.
 func (e *pubEnv) wantPublishedAt(t *testing.T, when string, id account.PublicID, d time.Duration) postRow {
@@ -323,7 +363,7 @@ func TestPublishJobDecides(t *testing.T) {
 			id := e.schedule(t, e.alice.blog.PublicID, "Scheduled text #first", due)
 			e.save(t, id, 1, text("Typed after"), app.HowAutosave)
 			e.save(t, id, 2, text("Saved after #later"), app.HowSave)
-			e.around(t, due, func() { e.wantState(t, "just before t", id, "scheduled") }, func() {
+			e.around(t, due, func() { e.wantWaiting(t, "just before t", id, due) }, func() {
 				r := e.wantPublishedAt(t, "at t", id, due)
 				e.wantOnePublic(t, id, "Scheduled text #first")
 				if r.body != "Saved after #later" {
@@ -345,7 +385,7 @@ func TestPublishJobDecides(t *testing.T) {
 			id := e.schedule(t, e.alice.blog.PublicID, "Moved on", due)
 			e.reschedule(t, id, 1, "Moved on", 2*due)
 			e.around(t, due, nil, func() { e.wantState(t, "at t", id, "scheduled") })
-			e.around(t, 2*due, func() { e.wantState(t, "just before t+1h", id, "scheduled") }, func() {
+			e.around(t, 2*due, func() { e.wantWaiting(t, "just before t+1h", id, 2*due) }, func() {
 				e.wantPublishedAt(t, "at t+1h", id, 2*due)
 			})
 			e.wantOnePublic(t, id, "Moved on")
@@ -365,7 +405,7 @@ func TestPublishJobDecides(t *testing.T) {
 				t.Errorf("the post is scheduled at %v, want t+1h", r.scheduled)
 			}
 			e.around(t, due, nil, func() { e.wantState(t, "at its old time", id, "scheduled") })
-			e.around(t, 2*due, func() { e.wantState(t, "just before t+1h", id, "scheduled") }, func() {
+			e.around(t, 2*due, func() { e.wantWaiting(t, "just before t+1h", id, 2*due) }, func() {
 				e.wantPublishedAt(t, "at t+1h", id, 2*due)
 			})
 			// What publishes is the text scheduled, not the one saved.
@@ -380,7 +420,7 @@ func TestPublishJobDecides(t *testing.T) {
 			ed := text("Kept")
 			ed.Date = e.local(t, e.alice.blog.PublicID, -due)
 			e.save(t, id, 1, ed, app.HowSave)
-			e.around(t, due, func() { e.wantState(t, "just before t", id, "scheduled") }, func() {
+			e.around(t, due, func() { e.wantWaiting(t, "just before t", id, due) }, func() {
 				e.wantPublishedAt(t, "at t", id, due)
 			})
 			e.wantOnePublic(t, id, "Kept")
@@ -394,7 +434,7 @@ func TestPublishJobDecides(t *testing.T) {
 			e.reschedule(t, id, 2, "Back again", due+30*time.Minute)
 			e.around(t, due, nil, func() { e.wantState(t, "at t", id, "scheduled") })
 			var first sql.NullInt64
-			e.around(t, due+30*time.Minute, func() { e.wantState(t, "just before t+30m", id, "scheduled") }, func() {
+			e.around(t, due+30*time.Minute, func() { e.wantWaiting(t, "just before t+30m", id, due+30*time.Minute) }, func() {
 				first = e.wantPublishedAt(t, "at t+30m", id, due+30*time.Minute).firstPublic
 			})
 			e.around(t, 2*due, nil, func() {
@@ -543,7 +583,7 @@ func TestPublishJobDecides(t *testing.T) {
 					t.Errorf("the moved post is in blog %d, scheduled at %v; want %d, %v", r.blog,
 						time.UnixMilli(r.scheduled.Int64), blogID, e.t0.Add(due))
 				}
-				e.around(t, due, func() { e.wantState(t, "just before t", id, "scheduled") }, func() {
+				e.around(t, due, func() { e.wantWaiting(t, "just before t", id, due) }, func() {
 					e.wantPublishedAt(t, "at t", id, due)
 				})
 				e.wantOnePublic(t, id, "Travels")
