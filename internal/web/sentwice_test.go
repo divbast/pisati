@@ -72,6 +72,7 @@ func (p *pisati) postAsTheOtherCommits(target string, form url.Values, session *
 // submit that commits second goes where the first went, and is not the
 // confirm page saying the code is wrong.
 func TestStepUpSentTwiceAtOnce(t *testing.T) {
+	t.Parallel()
 	p, clock, _, key, _, b := managed(t)
 	clock.set(manageAt.Add(auth.StepUpWindow + time.Minute))
 	session := b.cookies["__Host-sid"]
@@ -86,6 +87,7 @@ func TestStepUpSentTwiceAtOnce(t *testing.T) {
 // the submit that commits second goes to the account's page, as the
 // first does, and is not the page saying the code is wrong.
 func TestProveSentTwiceAtOnce(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	rae := p.account("rae", account.RoleUser)
 	key := p.totp(rae)

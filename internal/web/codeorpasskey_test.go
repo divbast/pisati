@@ -23,6 +23,7 @@ import (
 // that ceremony, and changes nothing; one that proves the account removes
 // the app.
 func TestCodeOrPasskeyOnSecurityPage(t *testing.T) {
+	t.Parallel()
 	l := msg.English
 	p := newPisati(t, options{})
 	cora := p.enrolPasskey("cora")

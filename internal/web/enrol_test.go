@@ -222,6 +222,7 @@ func appForm(code, current string) url.Values {
 // it set up, its session given a new ID that proves both, with full
 // scope, and its codes never shown again.
 func TestEnrolPasswordAndTOTP(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	nina := p.account("nina", account.RoleUser)
 	b := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
@@ -328,6 +329,7 @@ func mustToken(t *testing.T, value string) auth.Token {
 // TestTOTPNotActiveUntilSaved: until the box is ticked, the app is not
 // the account's, and its password signs in asking for no code.
 func TestTOTPNotActiveUntilSaved(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	nina := p.account("nina", account.RoleUser)
 	b := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
@@ -345,6 +347,7 @@ func TestTOTPNotActiveUntilSaved(t *testing.T) {
 // however often it is shown; a finish with the box left unticked says so
 // and shows them again; once they are saved, they are never shown.
 func TestRecoveryCodesStableUntilSaved(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	nina := p.account("nina", account.RoleUser)
 	b := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
@@ -371,6 +374,7 @@ func TestRecoveryCodesStableUntilSaved(t *testing.T) {
 // TestEnrolPendingEndsWaiting: an applicant whose account waits for an
 // admin sets it up, and is then told it is waiting, its session ended.
 func TestEnrolPendingEndsWaiting(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	pat := p.account("pat", account.RoleUser)
 	p.exec(`UPDATE users SET state = 'pending' WHERE id = ?`, pat.ID)
@@ -402,6 +406,7 @@ func TestEnrolPendingEndsWaiting(t *testing.T) {
 // TestEnrolWrongCodeNotCounted: a wrong code at the TOTP page says so,
 // with the same key, and counts no failure anywhere.
 func TestEnrolWrongCodeNotCounted(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	nina := p.account("nina", account.RoleUser)
 	b := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
@@ -435,6 +440,7 @@ func TestEnrolWrongCodeNotCounted(t *testing.T) {
 // sets up an app, confirming its current password on the app's form, and
 // is then full.
 func TestPromotedAdminEnrols(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	sam := p.account("sam", account.RoleUser)
 	p.password(sam, newPhrase)
@@ -481,6 +487,7 @@ func TestPromotedAdminEnrols(t *testing.T) {
 // form count as a sign-in's do, and once they pass the free ones, even the
 // right one gets the app's page with 429, saying how long to wait.
 func TestEnrolHeldBackCurrentPassword(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	sam := p.account("sam", account.RoleUser)
 	p.password(sam, newPhrase)
@@ -505,6 +512,7 @@ func TestEnrolHeldBackCurrentPassword(t *testing.T) {
 // own set-up, is sent to start again, and its key is never the
 // account's.
 func TestSecondBrowserCannotReplaceTheApp(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	nina := p.account("nina", account.RoleUser)
 	a := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
@@ -534,6 +542,7 @@ func TestSecondBrowserCannotReplaceTheApp(t *testing.T) {
 // method of which was reset, sets a new password and then an app, whose
 // form asks for no password: the session has just set it.
 func TestResetReenrolsWithoutPasswordAgain(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	rae := p.account("rae", account.RoleUser)
 	p.exec(`UPDATE users SET enrolled_at = 1 WHERE id = ?`, rae.ID)
@@ -550,6 +559,7 @@ func TestResetReenrolsWithoutPasswordAgain(t *testing.T) {
 // session that sets a password alone, then proves its app's code; a
 // wrong one says so.
 func TestProveAfterReset(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	rae := p.account("rae", account.RoleUser)
 	key := p.totp(rae)
@@ -576,6 +586,7 @@ func TestProveAfterReset(t *testing.T) {
 // TestEnrolPasswordRefused: a new password the rules refuse gets the
 // enrolment page again, saying why, and sets nothing.
 func TestEnrolPasswordRefused(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	nina := p.account("nina", account.RoleUser)
 	b := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
@@ -598,6 +609,7 @@ func TestEnrolPasswordRefused(t *testing.T) {
 // TestEnrolFormsMalformed: a form body no form parser reads is refused
 // with 400, at each enrolment step, and changes nothing.
 func TestEnrolFormsMalformed(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	nina := p.account("nina", account.RoleUser)
 	b := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
@@ -619,6 +631,7 @@ func TestEnrolFormsMalformed(t *testing.T) {
 // count as a sign-in's do, and once they pass the free ones, even the
 // right code gets the page with 429, saying how long to wait.
 func TestProveCodeMalformedAndHeldBack(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	rae := p.account("rae", account.RoleUser)
 	key := p.totp(rae)
@@ -646,6 +659,7 @@ func TestProveCodeMalformedAndHeldBack(t *testing.T) {
 // sets up an app, which asks for no password and gives no recovery codes:
 // the right code finishes the set-up at once.
 func TestEnrolProviderAccountWeb(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{linked: idExample(t)})
 	pia := p.account("pia", account.RoleUser)
 	p.exec(`INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, 'https://id.example', 'pia', 1)`,
@@ -667,6 +681,7 @@ func TestEnrolProviderAccountWeb(t *testing.T) {
 // offered a new second step, and sets up a new app, confirming its
 // current password on the app's form, with new codes: then it is full.
 func TestEnrolRecoveredWeb(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	alice := p.account("alice", account.RoleUser)
 	p.password(alice, newPhrase)
@@ -687,6 +702,7 @@ func TestEnrolRecoveredWeb(t *testing.T) {
 // browser to its account's page, expiring the cookie, and changes
 // nothing.
 func TestEnrolFinishSentAgain(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	nina := p.account("nina", account.RoleUser)
 	b := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
@@ -719,6 +735,7 @@ var enrolRoutes = []struct{ method, target string }{
 // TestEnrolPagesNeedSession: with no session, every enrolment route sends
 // the browser to sign in, and does nothing.
 func TestEnrolPagesNeedSession(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	for _, rt := range enrolRoutes {
 		body := ""
@@ -740,6 +757,7 @@ func TestEnrolPagesNeedSession(t *testing.T) {
 // cross-origin isolated and stored by no cache, with no inline script;
 // the password's strength line is hidden until the script shows it.
 func TestEnrolWorksWithoutJS(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	nina := p.account("nina", account.RoleUser)
 	b := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))
@@ -800,6 +818,7 @@ func TestEnrolWorksWithoutJS(t *testing.T) {
 // on the enrolment pages, which send it to its account's page, and starts
 // no set-up of its own.
 func TestEnrolFullSessionSentToAccount(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	ada := p.account("ada", account.RoleUser)
 	p.password(ada, newPhrase)
@@ -817,6 +836,7 @@ func TestEnrolFullSessionSentToAccount(t *testing.T) {
 // that signs it out, once, in the header; a page with no session has
 // none.
 func TestSignOutOnEverySignedInPage(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	nina := p.account("nina", account.RoleUser)
 	enrolling := p.newBrowser(t, p.signIn(nina, auth.MethodEnrolment, firefoxOnMac))

@@ -149,6 +149,7 @@ var tags = []struct {
 }
 
 func TestAssetsHashedImmutableWithSRI(t *testing.T) {
+	t.Parallel()
 	fsys := build(manifest)
 	a := production(t, fsys)
 	for _, tt := range []struct {
@@ -219,6 +220,7 @@ func TestAssetsHashedImmutableWithSRI(t *testing.T) {
 }
 
 func TestAssetsServeOnlyBuiltFiles(t *testing.T) {
+	t.Parallel()
 	a := production(t, build(manifest))
 	h := a.Handler()
 
@@ -260,6 +262,7 @@ func TestAssetsServeOnlyBuiltFiles(t *testing.T) {
 }
 
 func TestAssetsAbsentManifestRendersWithout(t *testing.T) {
+	t.Parallel()
 	for name, fsys := range map[string]fs.FS{
 		"a fresh checkout": fstest.MapFS{"PLACEHOLDER": {Data: []byte("keeps go:embed compiling")}},
 		"nothing at all":   fstest.MapFS{},
@@ -281,12 +284,14 @@ func TestAssetsAbsentManifestRendersWithout(t *testing.T) {
 // TestDistHoldsThePlaceholder checks that the embedded build has the one
 // file every checkout tracks, whether or not just fe-build has run.
 func TestDistHoldsThePlaceholder(t *testing.T) {
+	t.Parallel()
 	if _, err := fs.Stat(web.Dist(), "PLACEHOLDER"); err != nil {
 		t.Fatalf("Dist: %v", err)
 	}
 }
 
 func TestNewAssetsRefusesABadBuild(t *testing.T) {
+	t.Parallel()
 	big := `{"web/ts/main.ts": {"file": "assets/main-BvRk9kiK.js", "isEntry": true, "name": "` +
 		strings.Repeat("x", 1<<20) + `"}}`
 	for _, tt := range []struct{ name, manifest string }{
@@ -332,6 +337,7 @@ func TestNewAssetsRefusesABadBuild(t *testing.T) {
 // manifest that builds an input to the other kind of file is refused,
 // naming the input.
 func TestNewAssetsRefusesAnInputOfTheWrongKind(t *testing.T) {
+	t.Parallel()
 	for input, m := range map[string]string{
 		"web/css/layers.css": `{"web/css/layers.css": {"file": "assets/main-BvRk9kiK.js", "isEntry": true}}`,
 		"web/ts/main.ts":     `{"web/ts/main.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
@@ -349,6 +355,7 @@ func TestNewAssetsRefusesAnInputOfTheWrongKind(t *testing.T) {
 }
 
 func TestNewAssetsStopsWhenCancelled(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if _, err := web.NewAssets(ctx, build(manifest), baseURL(t, "https://blog.example.org"), config.Dev{}); !errors.Is(err, context.Canceled) {
@@ -357,6 +364,7 @@ func TestNewAssetsStopsWhenCancelled(t *testing.T) {
 }
 
 func TestDevModeOnlyOnLocalhost(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ name, base, vite string }{
 		{name: "a public Vite server", base: "http://localhost:8080", vite: "http://vite.example.org:5173"},
 		{name: "a private address", base: "http://localhost:8080", vite: "http://192.168.1.10:5173"},
@@ -455,6 +463,7 @@ func viteInputs(t *testing.T) []string {
 // PasskeyTag answer for exactly the inputs vite.config.ts builds: a
 // stylesheet and three scripts, by the keys Vite's manifest gives them.
 func TestTagsAreViteInputs(t *testing.T) {
+	t.Parallel()
 	inputs := viteInputs(t)
 	if len(inputs) != len(tags) {
 		t.Fatalf("vite.config.ts builds %q, and Assets has tags for %d inputs", inputs, len(tags))
@@ -480,6 +489,7 @@ func TestTagsAreViteInputs(t *testing.T) {
 // TestTagsOnlyForTheBuildInputs checks that no other entry of the
 // manifest, nor a chunk keyed by an input that is no entry, gets a tag.
 func TestTagsOnlyForTheBuildInputs(t *testing.T) {
+	t.Parallel()
 	for name, m := range map[string]string{
 		"other entries": `{"web/css/other.css": {"file": "assets/layers-CzttEyLW.css", "isEntry": true},
 			"web/ts/other.ts": {"file": "assets/main-BvRk9kiK.js", "isEntry": true}}`,
@@ -501,6 +511,7 @@ func TestTagsOnlyForTheBuildInputs(t *testing.T) {
 }
 
 func TestAssetKindString(t *testing.T) {
+	t.Parallel()
 	for kind, want := range map[web.AssetKind]string{
 		web.Stylesheet:    "stylesheet",
 		web.Script:        "script",
@@ -514,6 +525,7 @@ func TestAssetKindString(t *testing.T) {
 }
 
 func TestZeroAssetTag(t *testing.T) {
+	t.Parallel()
 	var tag web.AssetTag
 	if _, ok := tag.Integrity(); ok || tag.URL() != "" || tag.Kind() != 0 || tag.CrossOrigin() {
 		t.Errorf("the zero AssetTag = %+v, want one that refers to nothing", tag)

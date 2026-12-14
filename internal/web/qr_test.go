@@ -189,6 +189,7 @@ func wantGrid(t testing.TB, content string, rendered []byte) {
 }
 
 func TestQRSVG(t *testing.T) {
+	t.Parallel()
 	uri := fixedURI(t)
 	got := drawn(t, uri)
 	if *updateGolden {
@@ -234,6 +235,7 @@ func TestQRSVG(t *testing.T) {
 // level M is an error, which never repeats the content: an otpauth URI
 // holds the key.
 func TestQRSVGRefusesWhatNoQRCodeHolds(t *testing.T) {
+	t.Parallel()
 	content := "otpauth://totp/x?secret=" + strings.Repeat("A", 4000)
 	c, err := web.QRSVG(msg.English, content)
 	if err == nil || c != nil {

@@ -875,6 +875,7 @@ func TestManageHeldBack(t *testing.T) {
 // the catalogue's words, from when the app confirms it is the account's
 // user, and the session is not stepped up.
 func TestStepUpAfterRecoverySaysFromWhen(t *testing.T) {
+	t.Parallel()
 	p, clock, a, key, _, b := managed(t)
 	p.exec(`UPDATE users SET totp_recovered_at = ? WHERE id = ?`, manageAt.UnixMilli(), a.ID)
 	clock.set(manageAt.Add(auth.StepUpWindow + time.Minute))
