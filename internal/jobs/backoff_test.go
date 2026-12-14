@@ -20,6 +20,7 @@ const (
 )
 
 func TestDefaultOptions(t *testing.T) {
+	t.Parallel()
 	want := jobs.Options{
 		Workers:         4,
 		DeliveryWorkers: 8,
@@ -43,6 +44,7 @@ func TestDefaultOptions(t *testing.T) {
 }
 
 func TestBackoffBounds(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		attempt int
 		want    time.Duration // before jitter

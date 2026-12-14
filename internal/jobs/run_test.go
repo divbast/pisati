@@ -37,6 +37,7 @@ const deadlineWarning = "jobs still running at the stop deadline were left unfin
 	"next starts, once its try is older than the rescue time"
 
 func TestRunsAJob(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var ts tries[testArgs]
 		opts := jobs.DefaultOptions()
@@ -72,6 +73,7 @@ func TestRunsAJob(t *testing.T) {
 
 func TestRetryBacksOffThenDiscards(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var ts tries[testArgs]
 		opts := jobs.DefaultOptions()
@@ -177,6 +179,7 @@ func TestRetryBacksOffThenDiscards(t *testing.T) {
 }
 
 func TestRetryJitterComesFromRnd(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		rnd  io.Reader
@@ -234,6 +237,7 @@ func TestRetryJitterComesFromRnd(t *testing.T) {
 
 func TestJobTimeoutEndsTheTry(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		type end struct {
 			after time.Duration
@@ -268,6 +272,7 @@ func TestJobTimeoutEndsTheTry(t *testing.T) {
 
 func TestPanicCancelsAtOnce(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	// The arguments are a number the log must never show.
 	const args = 7_340_219
 	for _, c := range []struct {
@@ -332,6 +337,7 @@ func TestPanicCancelsAtOnce(t *testing.T) {
 
 func TestCancelledJobLogged(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var ts tries[testArgs]
 		opts := jobs.DefaultOptions()
@@ -362,6 +368,7 @@ func TestCancelledJobLogged(t *testing.T) {
 }
 
 func TestLoggedErrorsAreBounded(t *testing.T) {
+	t.Parallel()
 	// 3,000 bytes of two-byte letters: past the 1 KiB a logged error takes.
 	long := strings.Repeat("é", 1500)
 	inBubble(t, func(t *testing.T, s *store.Store) {
@@ -400,6 +407,7 @@ func TestLoggedErrorsAreBounded(t *testing.T) {
 }
 
 func TestStuckJobRescued(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var ts tries[testArgs]
 		opts := jobs.DefaultOptions()
@@ -438,6 +446,7 @@ func TestStuckJobRescued(t *testing.T) {
 
 func TestRunDrainsOnShutdown(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		opts := jobs.DefaultOptions()
 		running := make(chan struct{}, 3)
@@ -522,6 +531,7 @@ func TestRunDrainsOnShutdown(t *testing.T) {
 
 func TestRunReturnsAtTheDeadline(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		opts := jobs.DefaultOptions()
 		running := make(chan struct{}, 1)
@@ -559,6 +569,7 @@ func TestRunReturnsAtTheDeadline(t *testing.T) {
 }
 
 func TestRunRefusesSecondCall(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		c, _ := newClient(t, s, registry{}, jobs.DefaultOptions(), half)
 		// A Run refused in error would serve until its context ended.
@@ -584,6 +595,7 @@ func TestRunRefusesSecondCall(t *testing.T) {
 
 func TestFinishedJobsDeleted(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		opts := jobs.DefaultOptions()
 		r := registry{
@@ -654,6 +666,7 @@ func TestFinishedJobsDeleted(t *testing.T) {
 
 func TestRiverLogsWarningsOnly(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		// River's reindexer runs at midnight UTC. The bubble's clock starts
 		// at midnight, so the first run spans the next.

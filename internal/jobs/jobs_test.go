@@ -19,6 +19,7 @@ import (
 )
 
 func TestNewRefusesInvalid(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	log, _ := newLogger()
 	good := jobs.Deps{
@@ -97,6 +98,7 @@ func TestNewRefusesInvalid(t *testing.T) {
 }
 
 func TestInsertTxCommitsWithTheCaller(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	c, _ := newClient(t, s, registry{}, jobs.DefaultOptions(), half)
 	ctx := t.Context()
@@ -126,6 +128,7 @@ func TestInsertTxCommitsWithTheCaller(t *testing.T) {
 }
 
 func TestInsertTxOnceByArgs(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	c, _ := newClient(t, s, registry{}, jobs.DefaultOptions(), half)
 
@@ -146,6 +149,7 @@ func TestInsertTxOnceByArgs(t *testing.T) {
 }
 
 func TestInsertRefusesAnUnregisteredKind(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	c, _ := newClient(t, s, registry{}, jobs.DefaultOptions(), half)
 	ctx := t.Context()
@@ -193,6 +197,7 @@ func TestInsertRefusesAnUnregisteredKind(t *testing.T) {
 }
 
 func TestRiverReadsTheInjectedClock(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		// SQLite's own time, which River would write without the clock it is
 		// given, comes from time.Now through the SQLite driver, and so is the

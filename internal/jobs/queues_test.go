@@ -20,6 +20,7 @@ import (
 // TestDeliveryWorkersDefault: Pisati runs 8 deliveries at once by
 // default, beside the 4 workers of the default queue.
 func TestDeliveryWorkersDefault(t *testing.T) {
+	t.Parallel()
 	o := jobs.DefaultOptions()
 	if o.DeliveryWorkers != 8 || o.Workers != 4 {
 		t.Errorf("DefaultOptions has %d delivery workers and %d others, want 8 and 4", o.DeliveryWorkers, o.Workers)
@@ -32,6 +33,7 @@ func TestDeliveryWorkersDefault(t *testing.T) {
 // TestMailQueuesDefault: Pisati sends account mail on a queue of one
 // worker, and bulk mail on a queue of two, beside the others.
 func TestMailQueuesDefault(t *testing.T) {
+	t.Parallel()
 	o := jobs.DefaultOptions()
 	if o.MailWorkers != 1 || o.BulkWorkers != 2 {
 		t.Errorf("DefaultOptions has %d mail workers and %d bulk mail workers, want 1 and 2", o.MailWorkers, o.BulkWorkers)
@@ -44,6 +46,7 @@ func TestMailQueuesDefault(t *testing.T) {
 // TestMailQueuesRun: a Client works the jobs of the mail queue and of
 // the bulk mail queue.
 func TestMailQueuesRun(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		opts := jobs.DefaultOptions()
 		var mu sync.Mutex
@@ -72,6 +75,7 @@ func TestMailQueuesRun(t *testing.T) {
 // its own workers, at most DeliveryWorkers at once, and a job of the
 // default queue runs while every one of them is busy.
 func TestDeliveriesHaveTheirOwnWorkers(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		opts := jobs.DefaultOptions()
 		opts.Workers, opts.DeliveryWorkers = 1, 2

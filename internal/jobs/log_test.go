@@ -52,6 +52,7 @@ func reelection(err string) slog.Record {
 // stopping or not. No record's keeping hangs on the timing of a stop, as
 // a test of a real stop's would.
 func TestRiverFilter(t *testing.T) {
+	t.Parallel()
 	interrupt := sqlite3.INTERRUPT.Error()
 	wrapped := "sqlite3: invalid _pragma: " + interrupt
 	asValue := slog.NewRecord(time.Time{}, slog.LevelError, "leadership.Elector: Error attempting reelection", 0)
