@@ -41,6 +41,7 @@ import (
 	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/passkeytest"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/storetest"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/throttle"
 	"github.com/divbast/pisati/internal/web"
@@ -755,6 +756,18 @@ func (p *pisati) exec(query string, args ...any) {
 	if _, err := p.store.DB().ExecContext(p.t.Context(), query, args...); err != nil {
 		p.t.Fatalf("%s: %v", query, err)
 	}
+}
+
+// fillSubscribers gives bw's blog n confirmed subscribers by address at
+// once, through storetest.Bulk. Their public IDs and lookups count up, so
+// that the indexes on them grow at their end as the rows go in, and none
+// is a lookup an address hashes to.
+func (p *pisati) fillSubscribers(bw blogWriter, n int) {
+	p.t.Helper()
+	storetest.Bulk(p.t, p.store, `WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < ?)
+		INSERT INTO subscribers (public_id, blog_id, address, lookup, nonce, created_at, confirmed_at)
+		SELECT printf('%032x', n), ?, x'00', unhex(printf('%064x', n)), randomblob(16), 1, 1 FROM k`,
+		n, int64(bw.blog.ID))
 }
 
 // password gives a the password typed, hashed with cheapParams.

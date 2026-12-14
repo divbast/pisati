@@ -211,10 +211,7 @@ func TestSubscribeAnswerAtCapIsIdentical(t *testing.T) {
 	subscribeAnswers(t, []subscribeCase{
 		freshAddress,
 		{"a blog at its cap", func(p *pisati, bw blogWriter) {
-			p.exec(`WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < ?)
-				INSERT INTO subscribers (public_id, blog_id, address, lookup, nonce, created_at, confirmed_at)
-				SELECT lower(hex(randomblob(16))), ?, x'00', randomblob(32), randomblob(16), 1, 1 FROM k`,
-				app.MaxSubscribers, int64(bw.blog.ID))
+			p.fillSubscribers(bw, app.MaxSubscribers)
 		}, nil, true},
 	})
 }
@@ -557,10 +554,7 @@ func TestSubscribeMemberFull(t *testing.T) {
 	mia := p.writer("mia", account.RoleUser)
 	p.giveAddress(mia.acct, "mia@example.org")
 	p.changeSite(func(s *sitecfg.Settings) { s.MembersOnly = sitecfg.On })
-	p.exec(`WITH RECURSIVE k(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM k WHERE n < ?)
-		INSERT INTO subscribers (public_id, blog_id, address, lookup, nonce, created_at, confirmed_at)
-		SELECT lower(hex(randomblob(16))), ?, x'00', randomblob(32), randomblob(16), 1, 1 FROM k`,
-		app.MaxSubscribers, int64(ana.blog.ID))
+	p.fillSubscribers(ana, app.MaxSubscribers)
 	w := p.post(subscribePath(ana), url.Values{"member": {"1"}}, mia.cookie)
 	if w.Code != http.StatusOK {
 		t.Fatalf("the press = %d, want 200", w.Code)
