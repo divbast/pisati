@@ -66,12 +66,17 @@ type Fediverse struct {
 	serving  sync.WaitGroup
 	handlers sync.WaitGroup
 	now      func() time.Time
+	// keySource gives the accounts their keys.
+	keySource *Keys
 
 	mu       sync.Mutex
 	closing  bool
 	accounts map[string]*Account // by host, then "/", then user
 	keys     map[string]*rsa.PublicKey
 	requests []Request
+	// heldKeys are the accounts' keys, which go back to keySource once
+	// the Fediverse has closed.
+	heldKeys []*rsa.PrivateKey
 	// held is how many recorded requests are being answered now, and
 	// most the most there ever were.
 	held int
@@ -92,16 +97,23 @@ type Request struct {
 }
 
 // New returns a fediverse of the servers hosts, each a DNS name, served
-// until the test ends. It fails the test when hosts is empty, holds a name
-// twice, holds more than 254, or holds a name with a port.
+// until the test ends, whose accounts each have a key made for them. It
+// fails the test when hosts is empty, holds a name twice, holds more than
+// 254, or holds a name with a port.
 func New(t testing.TB, hosts ...string) *Fediverse {
+	t.Helper()
+	return newFediverse(t, &Keys{}, hosts)
+}
+
+// newFediverse is New, with its accounts' keys from keys.
+func newFediverse(t testing.TB, keys *Keys, hosts []string) *Fediverse {
 	t.Helper()
 	if len(hosts) == 0 || len(hosts) > 254 {
 		t.Fatalf("fedtest.New was given %d hosts, want 1 to 254", len(hosts))
 	}
 	f := &Fediverse{
 		t: t, hosts: map[string]netip.Addr{}, served: map[netip.Addr]bool{},
-		accounts: map[string]*Account{}, keys: map[string]*rsa.PublicKey{},
+		accounts: map[string]*Account{}, keys: map[string]*rsa.PublicKey{}, keySource: keys,
 		// A test fake: the test's clock, which a synctest bubble fakes.
 		now: time.Now, //nolint:forbidigo // a fake server for tests reads the clock the test runs on
 	}
@@ -162,6 +174,10 @@ func (f *Fediverse) close() {
 	f.handlers.Wait()
 	f.serving.Wait()
 	f.client.CloseIdleConnections()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.keySource.give(f.heldKeys)
+	f.heldKeys = nil
 }
 
 // certificate returns a certificate for hosts, signed by a new authority,

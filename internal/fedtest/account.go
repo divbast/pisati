@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
@@ -27,7 +26,8 @@ import (
 const documentType = "application/activity+json"
 
 // Account is one account on a server of the fediverse, with an RSA key of
-// 2,048 bits. It serves, as Mastodon does:
+// 2,048 bits, which no other account of an open Fediverse has: it may be
+// one an account of a Fediverse that has closed had. It serves, as Mastodon does:
 //
 //   - its actor at https://host/users/user, with its key at the fragment
 //     #main-key, its inbox at /users/user/inbox and the server's shared
@@ -80,7 +80,7 @@ func (f *Fediverse) Account(host, user string) *Account {
 	if !validUser(user) {
 		f.t.Fatalf("fedtest: %q is not a user name of ASCII letters, digits and underscores", user)
 	}
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := f.keySource.take()
 	if err != nil {
 		f.t.Fatalf("fedtest: make a key: %v", err)
 	}
@@ -91,6 +91,7 @@ func (f *Fediverse) Account(host, user string) *Account {
 	a := &Account{f: f, host: host, user: user, key: key, pem: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.heldKeys = append(f.heldKeys, key)
 	if _, ok := f.accounts[host+"/"+user]; ok {
 		f.t.Fatalf("fedtest: the account %s@%s exists already", user, host)
 	}
