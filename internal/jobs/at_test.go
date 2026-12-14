@@ -23,6 +23,7 @@ import (
 
 func TestInsertTxAtRunsAtTime(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var ts tries[testArgs]
 		opts := jobs.DefaultOptions()
@@ -31,7 +32,11 @@ func TestInsertTxAtRunsAtTime(t *testing.T) {
 			return nil
 		}}, opts, half)
 		ctx := t.Context()
-		at := time.Now().Add(time.Hour)
+		// A minute on: River's scheduler runs twelve times, and the Client
+		// polls sixty times, before then, each a chance to run the job
+		// early. Every second the Client runs costs real time in the
+		// bubble, as each poll is a query.
+		at := time.Now().Add(time.Minute)
 		if err := s.InSQLTx(ctx, func(tx *sql.Tx, _ *storedb.Queries) error {
 			queued, err := c.InsertTxAt(ctx, tx, testArgs{N: 1}, at)
 			if !queued {
@@ -64,6 +69,7 @@ func TestInsertTxAtRunsAtTime(t *testing.T) {
 }
 
 func TestInsertTxAtRefuses(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	c, _ := newClient(t, s, registry{}, jobs.DefaultOptions(), half)
 	ctx := t.Context()
@@ -88,6 +94,7 @@ func TestInsertTxAtRefuses(t *testing.T) {
 }
 
 func TestRunningQueuesFromAWorker(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var mu sync.Mutex
 		var refused []error
@@ -133,6 +140,7 @@ func TestRunningQueuesFromAWorker(t *testing.T) {
 }
 
 func TestRunningOutsideAWorker(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	at := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -160,6 +168,7 @@ func (waitingArgs) Kind() string { return "test.waiting" }
 func (waitingArgs) WaitingOnce() {}
 
 func TestWaitingOnceQueuesWhileOneRuns(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ws := registry{}.workers(t)
 	if err := river.AddWorkerSafely(ws, &worker[waitingArgs]{work: func(context.Context, *river.Job[waitingArgs]) error {
@@ -224,6 +233,7 @@ func (soonestArgs) RunsSoonest() {}
 // WaitingOnce does; and other WaitingOnce arguments held for later still
 // skip an insert for now.
 func TestRunsSoonestBringsForward(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ws := registry{}.workers(t)
 	noop := func(context.Context, *river.Job[soonestArgs]) error { return nil }
@@ -278,6 +288,7 @@ func TestRunsSoonestBringsForward(t *testing.T) {
 // for now either: it is deleted, and the new one queued due now; a
 // WaitingOnce job that waits to retry still skips its insert.
 func TestRunsSoonestReplacesRetryable(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ws := registry{}.workers(t)
 	if err := errors.Join(
