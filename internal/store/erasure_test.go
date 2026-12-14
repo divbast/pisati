@@ -69,6 +69,7 @@ func backupBytes(t *testing.T, s *store.Store) []byte {
 // log or a backup made afterwards: not in search_docs, and not in either
 // full-text index, which remove a deleted document's entries at once.
 func TestDeletedPostLeavesNoIndexBytes(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := migratedStore(t, path)
 	needles := erasedNeedles()
@@ -122,6 +123,7 @@ const outboxMarker = "Qwvzkjhxmpfa tells of a thing nobody else wrote"
 // write-ahead log or a backup made afterwards; the activity that tells of
 // the deletion stays, and holds no text of the post.
 func TestDeletedPostLeavesNoOutboxBytes(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := migratedStore(t, path)
 	needle := []byte(outboxMarker)
@@ -166,6 +168,7 @@ const subscriberMarker = "Vbqzxkwjhyp sealed address of one subscriber"
 // hash is in any byte of the database file, its write-ahead log or a
 // backup made afterwards.
 func TestDeletedSubscriberLeavesNoBytes(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := migratedStore(t, path)
 	address := []byte(subscriberMarker)
@@ -221,6 +224,7 @@ var addressMarkers = map[string][]byte{
 // change of it, the address of a subscriber of its blog, the blog's
 // reply-to address.
 func TestErasureLeavesNoAddressBytes(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	s := migratedStore(t, path)
 	exec(t, s, `PRAGMA wal_checkpoint(TRUNCATE)`)

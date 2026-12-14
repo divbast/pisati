@@ -29,6 +29,7 @@ func accountsIn(t *testing.T, q *storedb.Queries) int {
 // the database as it was at the first, whatever another connection
 // writes meanwhile, and they write nothing.
 func TestInReadTxReadsOneSnapshot(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	add := func(name string) {
 		t.Helper()
@@ -112,6 +113,7 @@ func queriesIn(t *testing.T, path string) map[string]string {
 // operator's, search by the public ID's unique index or by the key; and
 // none scans the table.
 func TestInviteQueryPlans(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	wantPlans(t, s, "invites.sql", inviteQueries(t), map[string]string{
 		"ListInvitesOf":  "SEARCH i USING INDEX invites_by_maker (maker_id=? AND rowid<?)",
@@ -131,6 +133,7 @@ func TestInviteQueryPlans(t *testing.T) {
 // that change one passkey search its public ID's unique index or its key;
 // and none scans the table.
 func TestPasskeyQueryPlans(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	wantPlans(t, s, "passkeys.sql", queriesIn(t, "passkeys.sql"), map[string]string{
 		"UserPasskeys":  "INDEX passkeys_by_user (user_id=?)",
@@ -147,6 +150,7 @@ func TestPasskeyQueryPlans(t *testing.T) {
 // their maker's index, its link to the provider by the link's unique key
 // of account and issuer, and its note by its row, and none scans a table.
 func TestExportQueryPlans(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	wantPlans(t, s, "export.sql", queriesIn(t, "export.sql"), map[string]string{
 		"ApplicationNote":  "SEARCH users USING INTEGER PRIMARY KEY (rowid=?)",
@@ -161,6 +165,7 @@ func TestExportQueryPlans(t *testing.T) {
 // reads every account nor every event; and the chain's queries read an
 // account's events by that index.
 func TestSecurityLogQueryPlans(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	wantPlans(t, s, "security.sql", queriesIn(t, "security.sql"), map[string]string{
 		"SweepableAccounts": "SEARCH old USING INDEX security_events_by_time (at<?); CORRELATED SCALAR SUBQUERY 1; " +

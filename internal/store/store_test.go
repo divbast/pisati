@@ -210,6 +210,7 @@ func checksum(t *testing.T, path string) [sha256.Size]byte {
 }
 
 func TestPath(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	if got := openStore(t, path).Path(); got != path {
 		t.Errorf("Path = %q, want the path Open was given, %q", got, path)
@@ -224,6 +225,7 @@ func TestPath(t *testing.T) {
 }
 
 func TestOpenSetsPragmas(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, dbPath(t))
 	ctx := t.Context()
 
@@ -287,12 +289,15 @@ func overwrite(t *testing.T, path string, from int, b byte) {
 
 func TestCheckReadsTheFiles(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	t.Run("a database just migrated", func(t *testing.T) {
+		t.Parallel()
 		if err := migratedStore(t, dbPath(t)).Check(t.Context(), within); err != nil {
 			t.Errorf("Check: %v", err)
 		}
 	})
 	t.Run("a context ended, or no time left", func(t *testing.T) {
+		t.Parallel()
 		s := migratedStore(t, dbPath(t))
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
@@ -344,6 +349,7 @@ func TestCheckReadsTheFiles(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			path := dbPath(t)
 			// Migrated here, not copied: the damage is to a database
 			// whose pages are still in its log, as Migrate leaves them.
@@ -357,6 +363,7 @@ func TestCheckReadsTheFiles(t *testing.T) {
 	}
 
 	t.Run("its directory moved", func(t *testing.T) {
+		t.Parallel()
 		parent := t.TempDir()
 		dir := filepath.Join(parent, "state")
 		if err := os.Mkdir(dir, 0o700); err != nil {
@@ -394,6 +401,7 @@ func TestCheckReadsTheFiles(t *testing.T) {
 }
 
 func TestOpenNamesUnopenablePath(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for name, path := range map[string]string{
 		"a directory that does not exist": filepath.Join(dir, "missing", "pisati.db"),
@@ -418,6 +426,7 @@ func TestOpenNamesUnopenablePath(t *testing.T) {
 }
 
 func TestInTxRollsBackOnError(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addSessionOwner(t, s)
 
@@ -480,6 +489,7 @@ func TestInTxRollsBackOnError(t *testing.T) {
 }
 
 func TestInSQLTx(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addSessionOwner(t, s)
 	// One session through the transaction itself, as a library given the
@@ -545,6 +555,7 @@ func TestInSQLTx(t *testing.T) {
 // goroutines, not in a synctest bubble: what is under test is SQLite's
 // file locking, which waits in system calls a bubble cannot see.
 func TestInTxConcurrentReadThenWrite(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	ctx := t.Context()
 	insertSession(t, s, "shared", 0)
@@ -599,6 +610,7 @@ func TestInTxConcurrentReadThenWrite(t *testing.T) {
 // touch has moved on since writes nothing, so last_seen_at never goes
 // back.
 func TestTouchSessionOnlyWhenDue(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	ctx := t.Context()
 	insertSession(t, s, "touched", 90_000)

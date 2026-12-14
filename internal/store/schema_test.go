@@ -85,6 +85,7 @@ func stageZeroMigrations(t *testing.T) fstest.MapFS {
 
 func TestMigrateToAccounts(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	path := dbPath(t)
 	s := openStore(t, path)
 	if from, to, err := migrate(t, s, path); err != nil || from != 0 || to != newestVersion {
@@ -378,6 +379,7 @@ func insertSessionRow(t *testing.T, s *store.Store, user int64, tag string) (int
 }
 
 func TestSessionsForeignKey(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	for id, name := range map[int64]string{1: "alice", 2: "bob"} {
 		if err := insertUser(t, s, id, name, "user"); err != nil {
@@ -453,6 +455,7 @@ func TestSessionsForeignKey(t *testing.T) {
 
 func TestCheckSchema(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	t.Run("the schema this Pisati makes", func(t *testing.T) {
 		s := migratedStore(t, dbPath(t))
 		if err := s.CheckSchema(t.Context()); err != nil {
@@ -588,6 +591,7 @@ func TestCheckSchema(t *testing.T) {
 // the two full-text indexes, which FTS5 makes as virtual tables, and the
 // tables FTS5 keeps each one in.
 func TestOnlyTheIndexesAreNotStrict(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	rows, err := s.DB().QueryContext(t.Context(), `
 		SELECT name, type FROM pragma_table_list
@@ -662,6 +666,7 @@ func refusedBy(t *testing.T, s *store.Store, statements ...string) {
 // tells of the post's deletion, which names its object and no post, stays.
 func TestFederationSchema(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 
 	t.Run("the site's federation settings start off", func(t *testing.T) {
@@ -1019,6 +1024,7 @@ func beforeMail(t *testing.T) fstest.MapFS {
 // subscriber. The rebuilt notices keep every session's dismissals.
 func TestMailSchema(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 
 	t.Run("a dismissal outlives the migration", func(t *testing.T) {
 		path := dbPath(t)

@@ -19,6 +19,7 @@ import (
 )
 
 func TestBackupRoundTrip(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	ctx := t.Context()
 	insertSession(t, s, "committed", 42)
@@ -79,6 +80,7 @@ func TestBackupRoundTrip(t *testing.T) {
 }
 
 func TestBackupRefusesExisting(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	// A write-ahead log left without its database counts as well: SQLite
 	// would read it as the new copy's own.
@@ -114,6 +116,7 @@ func TestBackupRefusesExisting(t *testing.T) {
 // be unknown. A name of 250 bytes is one the system takes, while its
 // rollback journal's, 258 bytes, is too long to look up.
 func TestBackupRefusesUncheckableSidecar(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	dir := t.TempDir()
 	name := strings.Repeat("b", 250)
@@ -142,6 +145,7 @@ func backup(t *testing.T, s *store.Store, name string) string {
 }
 
 func TestBackupTracked(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	t.Run("made first, and the finished copy removed", func(t *testing.T) {
 		dir := t.TempDir()
