@@ -34,7 +34,7 @@ const (
 // pubEnv is a post world inside a synctest bubble whose posts queue
 // their publish jobs on a jobs Client, and whose jobs run, in the windows
 // between start and stop, on a Client of their own with the real publish
-// worker, reading the bubble's clock. A Client polls every second, which
+// worker, reading the bubble's clock. A Client polls every pubPoll, which
 // costs real time in the bubble, so each runs only around the times a
 // row looks at. Times are given from t0, when the bubble began; due is
 // the hour the rows schedule their posts for.
@@ -50,6 +50,9 @@ type pubEnv struct {
 }
 
 const due = time.Hour
+
+// pubPoll is how often the env's Clients poll.
+const pubPoll = 10 * time.Second
 
 // newPubEnv returns the env of w and alice, in the bubble the caller
 // runs in, with no Client running.
@@ -99,8 +102,14 @@ func (e *pubEnv) client(t *testing.T) *jobs.Client {
 		river.AddWorkerSafely(workers, iw)); err != nil {
 		t.Fatal(err)
 	}
+	// Each window runs a Client for 40 s around a time, and the rows look
+	// at what was published within a minute of it: a poll every 10 s,
+	// rather than Pisati's every second, still runs each job inside its
+	// window, with a tenth of the polls, each a query on every queue.
+	opts := jobs.DefaultOptions()
+	opts.Poll = pubPoll
 	c, err := jobs.New(jobs.Deps{
-		Store: e.w.s, Workers: workers, Clock: time.Now, Rand: rand.Reader, Log: e.log, Options: jobs.DefaultOptions(),
+		Store: e.w.s, Workers: workers, Clock: time.Now, Rand: rand.Reader, Log: e.log, Options: opts,
 	})
 	if err != nil {
 		t.Fatal(err)
