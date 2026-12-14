@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -189,5 +190,33 @@ func TestStoreKeepsItsConnections(t *testing.T) {
 	}
 	if st := s.DB().Stats(); st.Idle != n || st.MaxIdleClosed != 0 {
 		t.Errorf("%d connections idle and %d closed as idle once %d were used, want %d and 0", st.Idle, st.MaxIdleClosed, n, n)
+	}
+}
+
+func TestBulkPutsTheCacheBack(t *testing.T) {
+	t.Parallel()
+	var tmpl storetest.Template
+	s, _ := tmpl.Store(t)
+	c, err := s.DB().Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var was int64
+	if err := c.QueryRowContext(t.Context(), "PRAGMA cache_size").Scan(&was); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	storetest.Bulk(t, s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3)
+		INSERT INTO embed_hosts (host) SELECT 'bulk' || i || '.example' FROM n`)
+	if n := rows(t, s, `SELECT count(*) FROM embed_hosts WHERE host LIKE 'bulk%'`); len(n) != 1 || n[0] != "3" {
+		t.Errorf("Bulk stored %v rows, want 3", n)
+	}
+	if st := s.DB().Stats(); st.OpenConnections != 1 {
+		t.Fatalf("%d connections open, want the one Bulk used", st.OpenConnections)
+	}
+	if got := rows(t, s, `PRAGMA cache_size`); len(got) != 1 || got[0] != strconv.FormatInt(was, 10) {
+		t.Errorf("the cache size after Bulk is %v, want %d as before", got, was)
 	}
 }

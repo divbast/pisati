@@ -148,6 +148,44 @@ func build(ctx context.Context) (_ []byte, err error) {
 	return image, nil
 }
 
+// bulkCacheKiB is the page cache Bulk gives its connection while its
+// statement runs, 64 MiB: room for the pages a fill of a hundred
+// thousand rows, and their indexes, dirties.
+const bulkCacheKiB = 64 << 10
+
+// Bulk runs query, a statement that writes many rows at once, such as a
+// test's fill of a table up to a cap, on s, failing the test on an error.
+// It runs on a connection of its own whose page cache is bulkCacheKiB
+// while it does, and is put back as it was before the connection goes
+// back to the pool. SQLite's default cache holds about 2 MiB of pages: a
+// fill that dirties more spills them to the write-ahead log, and writes
+// and reads them again, page by page, each time the cache fills.
+func Bulk(t testing.TB, s *store.Store, query string, args ...any) {
+	t.Helper()
+	ctx := t.Context()
+	conn, err := s.DB().Conn(ctx)
+	if err != nil {
+		t.Fatalf("a connection for %s: %v", query, err)
+	}
+	var was int64
+	err = conn.QueryRowContext(ctx, "PRAGMA cache_size").Scan(&was)
+	if err == nil {
+		_, err = conn.ExecContext(ctx, fmt.Sprintf("PRAGMA cache_size = %d", -bulkCacheKiB))
+	}
+	if err == nil {
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Errorf("%s: %v", query, err)
+		}
+		_, err = conn.ExecContext(ctx, fmt.Sprintf("PRAGMA cache_size = %d", was))
+	}
+	if err := errors.Join(err, conn.Close()); err != nil {
+		t.Fatalf("the page cache for %s: %v", query, err)
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
+}
+
 // writeNew writes image to path, a file it creates with mode 0600,
 // refusing one that exists, and syncs it.
 func writeNew(path string, image []byte) (err error) {
