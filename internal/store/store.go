@@ -95,8 +95,9 @@ func WithMigrations(fsys fs.FS) Option {
 }
 
 // Open opens the SQLite database at path, creating it when it does not
-// exist, and returns it once a first connection has opened. On every
-// connection it opens:
+// exist, and returns it once a first connection has opened. Only Open
+// creates it: a connection the pool opens later, once the file was moved
+// or removed, fails. On every connection it opens:
 //   - busy_timeout is 5 s, set first so that the settings after it wait
 //     out a lock rather than fail on one;
 //   - the journal is a write-ahead log (WAL), so that readers and the one
@@ -130,7 +131,21 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		}
 	}
 
-	db, err := driver.Open(dataSourceName(path), tokenizer.Register)
+	// When there is no database yet, a connection of its own creates it,
+	// and closes. Every connection of the pool opens the file that is
+	// there, and fails when there is none: had one created it, a database
+	// removed while Pisati ran would be replaced by an empty one, which
+	// Check would find in good order, and in which later writes would land.
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		first, err := sqlite3.OpenContext(ctx, dataSourceName(path, openOrCreate))
+		if err != nil {
+			return nil, cannotOpen(ctx, err, path)
+		}
+		if err := first.Close(); err != nil {
+			return nil, cannotOpen(ctx, err, path)
+		}
+	}
+	db, err := driver.Open(dataSourceName(path, openOnly), tokenizer.Register)
 	if err != nil {
 		return nil, cannotOpen(ctx, err, path)
 	}
@@ -163,11 +178,24 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	}, nil
 }
 
-// dataSourceName returns the URI that has the driver open path with the
-// settings Open describes. They go in the URI so that the driver applies
-// them to every connection the pool opens, not to the first alone.
-func dataSourceName(path string) string {
+// The modes in which dataSourceName's URI opens a database, as SQLite
+// names them.
+const (
+	// openOrCreate opens the database at the path, or creates it.
+	openOrCreate = "rwc"
+	// openOnly opens the database at the path, and fails when there is
+	// none. The write-ahead log and its index are still made beside it as
+	// they are needed.
+	openOnly = "rw"
+)
+
+// dataSourceName returns the URI that has the driver open path in mode,
+// openOrCreate or openOnly, with the settings Open describes. They go in
+// the URI so that the driver applies them to every connection the pool
+// opens, not to the first alone.
+func dataSourceName(path, mode string) string {
 	q := url.Values{}
+	q.Set("mode", mode)
 	for _, pragma := range []string{
 		fmt.Sprintf("busy_timeout(%d)", busyTimeoutMillis),
 		"journal_mode(wal)",

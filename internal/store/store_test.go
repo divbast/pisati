@@ -22,6 +22,7 @@ import (
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 	"github.com/divbast/pisati/internal/testtier"
+	"github.com/ncruces/go-sqlite3"
 )
 
 // stateDir returns dir as a state directory, failing the test unless it is
@@ -425,6 +426,61 @@ func TestCheckReadsTheFiles(t *testing.T) {
 	var zero store.Store
 	if err := zero.Check(t.Context(), within); err == nil {
 		t.Error("Check of the zero Store succeeded, want an error")
+	}
+}
+
+// TestOpenNeverMakesTheDatabaseAgain: a database removed while its store
+// is open stays removed. A connection the pool opens after the removal
+// fails, rather than make a new, empty database at the path, which Check
+// would find in good order.
+func TestOpenNeverMakesTheDatabaseAgain(t *testing.T) {
+	t.Parallel()
+	path := dbPath(t)
+	s := migratedStore(t, path)
+	ctx := t.Context()
+	// Every connection the pool has is let go, so that the next query
+	// opens a new one.
+	s.DB().SetMaxIdleConns(0)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	var n int64
+	err := s.DB().QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema`).Scan(&n)
+	if !errors.Is(err, sqlite3.CANTOPEN) {
+		t.Errorf("a query on a new connection, with the database removed: %v, having read %d schema entries; want "+
+			"SQLite's CANTOPEN", err, n)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the database's path after a new connection: %v; want it absent still", err)
+	}
+	err = s.Check(ctx, time.Minute)
+	if err == nil || !strings.Contains(err.Error(), "Pisati cannot find its database file "+path) {
+		t.Errorf("Check with the database removed: %v; want that Pisati cannot find its database file", err)
+	}
+}
+
+// TestOpenMakesTheLogBesideTheDatabase: the pool's connections, which may
+// not create the database, still make its write-ahead log and the log's
+// index when neither is there, as when the database was closed cleanly.
+func TestOpenMakesTheLogBesideTheDatabase(t *testing.T) {
+	t.Parallel()
+	path := dbPath(t)
+	if err := migratedStore(t, path).Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{path + "-wal", path + "-shm"} {
+		if _, err := os.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s once the store closed: %v; want it absent", name, err)
+		}
+	}
+	s := openStore(t, path)
+	if _, err := s.DB().ExecContext(t.Context(), `CREATE TABLE written (x)`); err != nil {
+		t.Fatalf("a write with no log beside the database: %v", err)
+	}
+	for _, name := range []string{path + "-wal", path + "-shm"} {
+		if _, err := os.Lstat(name); err != nil {
+			t.Errorf("%s after a write: %v; want it made", name, err)
+		}
 	}
 }
 
