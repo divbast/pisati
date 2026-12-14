@@ -134,9 +134,14 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	if err != nil {
 		return nil, cannotOpen(ctx, err, path)
 	}
-	// Idle connections stay at database/sql's default of two: each one
-	// kept keeps an instance of SQLite, with its cache.
+	// The pool keeps idle every connection it opens. With database/sql's
+	// default of two idle, a connection given back past those two closed,
+	// and the next caller opened a new one, which parsed the whole schema
+	// again: River's poll loops alone hold about six at once. Each one
+	// kept keeps an instance of SQLite, with its cache, so the pool holds
+	// as many as the most callers at once, never more than maxConns.
 	db.SetMaxOpenConns(maxConns)
+	db.SetMaxIdleConns(maxConns)
 	// sql.Open connects to nothing; a connection opens the file.
 	if err := db.PingContext(ctx); err != nil {
 		return nil, errors.Join(cannotOpen(ctx, err, path), db.Close())

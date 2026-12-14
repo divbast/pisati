@@ -224,6 +224,34 @@ func TestPath(t *testing.T) {
 	}
 }
 
+// The pool keeps idle every connection it opens. River's poll loops hold
+// several connections at once; with database/sql's default of two idle,
+// the rest closed as soon as they were given back, and each one opened in
+// their place parsed the whole schema again.
+func TestOpenKeepsItsConnections(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, dbPath(t))
+	ctx := t.Context()
+	const conns = 6
+	held := make([]*sql.Conn, 0, conns)
+	for i := range conns {
+		conn, err := s.DB().Conn(ctx)
+		if err != nil {
+			t.Fatalf("connection %d: %v", i, err)
+		}
+		held = append(held, conn)
+	}
+	for i, conn := range held {
+		if err := conn.Close(); err != nil {
+			t.Fatalf("close connection %d: %v", i, err)
+		}
+	}
+	if st := s.DB().Stats(); st.Idle != conns || st.MaxIdleClosed != 0 {
+		t.Errorf("after %d connections held at once and given back, %d are idle and %d were closed, want %d and 0",
+			conns, st.Idle, st.MaxIdleClosed, conns)
+	}
+}
+
 func TestOpenSetsPragmas(t *testing.T) {
 	t.Parallel()
 	s := openStore(t, dbPath(t))
