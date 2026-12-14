@@ -49,9 +49,8 @@ func (tp *Template) Store(t testing.TB) (*store.Store, string) {
 
 // Open writes a copy of the template's database at path, which must not
 // exist yet, in a state directory that does, and opens it, as store.Open
-// does, except that its pool keeps idle every connection it opens. The
-// copy is written under the lock on that directory, as Migrate is run,
-// and has mode 0600. The store is closed when the test ends.
+// does. The copy is written under the lock on that directory, as Migrate
+// is run, and has mode 0600. The store is closed when the test ends.
 func (tp *Template) Open(t testing.TB, path string) *store.Store {
 	t.Helper()
 	image, err := tp.migrated(t.Context())
@@ -74,16 +73,6 @@ func (tp *Template) Open(t testing.TB, path string) *store.Store {
 	if err != nil {
 		t.Fatalf("Open(%s): %v", path, err)
 	}
-	// The pool keeps every connection it opens, up to the most it may
-	// open, rather than database/sql's two idle ones. A jobs Client's
-	// queues each poll at once, so that with two kept the pool closes a
-	// connection after each poll and opens another for the next: SQLite
-	// then reads the schema and its pages again for it. In a synctest
-	// bubble, whose clock passes an hour of polls in moments, that was
-	// most of what a test of the jobs did. What the tests prove does not
-	// depend on how many connections stay open between queries.
-	db := s.DB()
-	db.SetMaxIdleConns(db.Stats().MaxOpenConnections)
 	t.Cleanup(func() {
 		if err := s.Close(); err != nil {
 			t.Errorf("Close(%s): %v", path, err)

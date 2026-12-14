@@ -4,7 +4,6 @@
 package storetest_test
 
 import (
-	"database/sql"
 	"errors"
 	"io/fs"
 	"os"
@@ -165,31 +164,6 @@ func TestOpenWritesAtThePath(t *testing.T) {
 	// The state directory holds the lock file, as one Migrate ran in does.
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "pisati.lock")); errors.Is(err, fs.ErrNotExist) {
 		t.Error("no pisati.lock beside the copy")
-	}
-}
-
-// TestStoreKeepsItsConnections: a store's pool keeps the connections it
-// opened once they are idle, rather than close all but two of them.
-func TestStoreKeepsItsConnections(t *testing.T) {
-	t.Parallel()
-	var tmpl storetest.Template
-	s, _ := tmpl.Store(t)
-	const n = 5
-	conns := make([]*sql.Conn, n)
-	for i := range conns {
-		c, err := s.DB().Conn(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		conns[i] = c
-	}
-	for _, c := range conns {
-		if err := c.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if st := s.DB().Stats(); st.Idle != n || st.MaxIdleClosed != 0 {
-		t.Errorf("%d connections idle and %d closed as idle once %d were used, want %d and 0", st.Idle, st.MaxIdleClosed, n, n)
 	}
 }
 
