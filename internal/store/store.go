@@ -93,6 +93,18 @@ type Option func(*options)
 
 type options struct {
 	migrations fs.FS
+	existing   bool
+}
+
+// Existing has Open open only a database that is already at its path. It
+// creates none, not even with its first connection, and when there is
+// none it fails with an error that wraps fs.ErrNotExist. The commands that
+// work on a site's database pass it: only pisati migrate and pisati serve
+// make one.
+func Existing() Option {
+	return func(o *options) {
+		o.existing = true
+	}
 }
 
 // WithMigrations has Migrate apply the goose migrations at the root of
@@ -146,7 +158,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	// there, and fails when there is none: had one created it, a database
 	// removed while Pisati ran would be replaced by an empty one, which
 	// Check would find in good order, and in which later writes would land.
-	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) && !o.existing {
 		first, err := sqlite3.OpenContext(ctx, dataSourceName(path, openOrCreate))
 		if err != nil {
 			return nil, cannotOpen(ctx, err, path)
@@ -171,6 +183,9 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	db.SetConnMaxIdleTime(connMaxIdle)
 	// sql.Open connects to nothing; a connection opens the file.
 	if err := db.PingContext(ctx); err != nil {
+		if _, gone := os.Lstat(path); errors.Is(gone, fs.ErrNotExist) && errors.Is(err, sqlite3.CANTOPEN) {
+			return nil, errors.Join(explain.New(gone, "there is no database at %s", path), db.Close())
+		}
 		return nil, errors.Join(cannotOpen(ctx, err, path), db.Close())
 	}
 	dirPath, name := filepath.Split(path)

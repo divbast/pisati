@@ -196,7 +196,7 @@ func openAccounts(ctx context.Context, h Host, need jobsNeed) (*accountsState, e
 	if err := databaseThere(path); err != nil {
 		return nil, err
 	}
-	db, err := store.Open(ctx, path)
+	db, err := openThere(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +205,19 @@ func openAccounts(ctx context.Context, h Host, need jobsNeed) (*accountsState, e
 		return nil, errors.Join(err, db.Close())
 	}
 	return st, nil
+}
+
+// openThere opens the database at path, which databaseThere has found
+// there, and never creates one, not even with its first connection. Had
+// the database gone since, the error says so, as databaseThere does.
+func openThere(ctx context.Context, path string) (*store.Store, error) {
+	db, err := store.Open(ctx, path, store.Existing())
+	if errors.Is(err, fs.ErrNotExist) {
+		if gone := databaseThere(path); gone != nil {
+			return nil, gone
+		}
+	}
+	return db, err
 }
 
 // databaseThere returns nil when path, followed through any symbolic

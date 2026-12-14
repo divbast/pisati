@@ -678,3 +678,26 @@ func TestAccountCommandNeedsServesMainKey(t *testing.T) {
 		t.Errorf("pisati user create with serve's key printed %q", r.stdout)
 	}
 }
+
+// TestOpenThereMakesNoDatabase: the account commands open the database
+// without ever creating it. Had it gone after databaseThere found it,
+// the open says there is none, as databaseThere does, and leaves the
+// state directory empty.
+func TestOpenThereMakesNoDatabase(t *testing.T) {
+	state := t.TempDir()
+	path := filepath.Join(state, "pisati.db")
+	db, err := openThere(t.Context(), path)
+	if err == nil {
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if want := databaseThere(path); err == nil || want == nil || err.Error() != want.Error() {
+		t.Errorf("openThere(%s) with no database there: %v; want %v", path, err, want)
+	}
+	if entries, err := os.ReadDir(state); err != nil || len(entries) != 0 {
+		t.Errorf("the state directory holds %v (%v) after the open, want nothing", entries, err)
+	}
+}

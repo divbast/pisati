@@ -522,6 +522,38 @@ func TestOpenMakesTheLogBesideTheDatabase(t *testing.T) {
 	}
 }
 
+// TestOpenExistingMakesNoDatabase: with Existing, Open opens only a
+// database that is there. At a path that holds none it creates nothing,
+// not even with its first connection, and says there is none.
+func TestOpenExistingMakesNoDatabase(t *testing.T) {
+	t.Parallel()
+	path := dbPath(t)
+	s, err := store.Open(t.Context(), path, store.Existing())
+	if err == nil {
+		t.Cleanup(func() {
+			if err := s.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), path) {
+		t.Errorf("Open(%s, Existing()) with no database there: %v; want an error that names the path, and wraps "+
+			"fs.ErrNotExist", path, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(entries) != 0 {
+		t.Errorf("the directory holds %v (%v) after the open, want nothing", entries, err)
+	}
+	// A database that is there opens as without Existing.
+	there := dbPath(t)
+	if err := migratedStore(t, there).Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := openStore(t, there, store.Existing()).CheckSchema(t.Context()); err != nil {
+		t.Errorf("CheckSchema of a database opened with Existing: %v", err)
+	}
+}
+
 func TestOpenNamesUnopenablePath(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
