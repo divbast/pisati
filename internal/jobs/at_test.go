@@ -35,7 +35,11 @@ func TestInsertTxAtRunsAtTime(t *testing.T) {
 		// A minute on: River's scheduler runs twelve times, and the Client
 		// polls sixty times, before then, each a chance to run the job
 		// early. Every second the Client runs costs real time in the
-		// bubble, as each poll is a query.
+		// bubble, as each poll is a query. The minute covers the scheduler
+		// and the poll, not every River maintenance service: none of the
+		// ones Pisati sets runs at an interval between a minute and an
+		// hour today. A maintainer added with such an interval would need
+		// this window revisited, so that it too runs before the job's time.
 		at := time.Now().Add(time.Minute)
 		if err := s.InSQLTx(ctx, func(tx *sql.Tx, _ *storedb.Queries) error {
 			queued, err := c.InsertTxAt(ctx, tx, testArgs{N: 1}, at)
